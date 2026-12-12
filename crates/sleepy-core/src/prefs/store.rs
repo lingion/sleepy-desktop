@@ -18,7 +18,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-/// 单文件键值存储抽象。类型不符的读取返回默认值 (Kotlin `as?` 语义)。
+/// 单文件键值存储抽象。
+///
+/// 语义单点 (对齐 Android SharedPreferencesImpl): typed 读取键缺失→默认值;
+/// 键存在但类型不符→panic (消息含 ClassCastException 与实际类型) — 带默认值的
+/// getString/getInt/getLong/getFloat/getBoolean/getStringSet 在基线同样抛, 默认值不得吞类型损坏。
+/// 唯一例外是基线显式安全 cast 的读取点 (AppPrefs.kt:191 `all[KEY_DARK] as? Boolean`),
+/// 由 get_bool_lenient 单独承担。
 pub trait PrefsStore {
     fn contains(&self, key: &str) -> bool;
     fn all(&self) -> IndexMap<String, PrefValue>;
@@ -28,10 +34,12 @@ pub trait PrefsStore {
     fn get_long(&self, key: &str, default: i64) -> i64;
     fn get_float(&self, key: &str, default: f32) -> f32;
     fn get_string(&self, key: &str, default: &str) -> String;
-    /// 严格 string 读取: 键存在但类型不符 → panic (对齐 Kotlin getString 的 ClassCastException
-    /// 崩溃语义, 类型损坏不得吞成静默回退); 键缺失 → None (对齐 getString(key, null))。
-    fn get_string_strict(&self, key: &str) -> Option<String>;
+    /// getString(key, null) 对位: 键缺失→None; 类型不符同样 panic (与 get_string 同一语义单点)。
+    fn get_string_opt(&self, key: &str) -> Option<String>;
     fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String>;
+    /// 安全 cast 读取 (`as? Boolean`) 对位: 键缺失或类型不符→None, 不抛。
+    /// 只服务基线显式安全 cast 的读取点, 不得用于普通 typed getter。
+    fn get_bool_lenient(&self, key: &str) -> Option<bool>;
     fn put_bool(&mut self, key: &str, value: bool);
     fn put_int(&mut self, key: &str, value: i32);
     fn put_long(&mut self, key: &str, value: i64);
@@ -95,6 +103,18 @@ impl JsonFilePrefs {
         Ok(())
     }
 
+    /// 类型判别单点: 键缺失→None; 类型不符→panic(ClassCastException); 命中→Some。
+    fn cast_or_panic(&self, key: &str, kind: PrefType) -> Option<&PrefValue> {
+        match self.entries.get(key) {
+            None => None,
+            Some(v) if v.kind == kind => Some(v),
+            Some(v) => panic!(
+                "ClassCastException: pref {key:?} holds {:?}, expected {:?}",
+                v.kind, kind
+            ),
+        }
+    }
+
     fn typed(&self, key: &str, kind: PrefType) -> Option<&PrefValue> {
         self.entries.get(key).filter(|v| v.kind == kind)
     }
@@ -114,44 +134,41 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn get_bool(&self, key: &str, default: bool) -> bool {
-        self.typed(key, PrefType::BOOL).map(|v| v.bool).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::BOOL).map(|v| v.bool).unwrap_or(default)
     }
 
     fn get_int(&self, key: &str, default: i32) -> i32 {
-        self.typed(key, PrefType::INT)
+        self.cast_or_panic(key, PrefType::INT)
             .map(|v| v.number as i32)
             .unwrap_or(default)
     }
 
     fn get_long(&self, key: &str, default: i64) -> i64 {
-        self.typed(key, PrefType::LONG).map(|v| v.number).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::LONG).map(|v| v.number).unwrap_or(default)
     }
 
     fn get_float(&self, key: &str, default: f32) -> f32 {
-        self.typed(key, PrefType::FLOAT).map(|v| v.float).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::FLOAT).map(|v| v.float).unwrap_or(default)
     }
 
     fn get_string(&self, key: &str, default: &str) -> String {
-        self.typed(key, PrefType::STRING)
+        self.cast_or_panic(key, PrefType::STRING)
             .map(|v| v.string.clone())
             .unwrap_or_else(|| default.to_string())
     }
 
-    fn get_string_strict(&self, key: &str) -> Option<String> {
-        match self.entries.get(key) {
-            None => None,
-            Some(v) if v.kind == PrefType::STRING => Some(v.string.clone()),
-            Some(v) => panic!(
-                "ClassCastException: pref {key:?} holds {:?}, expected STRING",
-                v.kind
-            ),
-        }
+    fn get_string_opt(&self, key: &str) -> Option<String> {
+        self.cast_or_panic(key, PrefType::STRING).map(|v| v.string.clone())
     }
 
     fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String> {
-        self.typed(key, PrefType::STRING_SET)
+        self.cast_or_panic(key, PrefType::STRING_SET)
             .map(|v| v.string_set.clone())
             .unwrap_or_else(|| default.iter().map(|s| s.to_string()).collect())
+    }
+
+    fn get_bool_lenient(&self, key: &str) -> Option<bool> {
+        self.typed(key, PrefType::BOOL).map(|v| v.bool)
     }
 
     fn put_bool(&mut self, key: &str, value: bool) {
@@ -332,8 +349,9 @@ impl<S: PrefsStore> AppPrefs<S> {
     /// 向后兼容: 无新三态时旧 boolean KEY_DARK 生效。
     pub fn is_dark_mode(&self, is_system_dark: bool) -> bool {
         if !self.store.contains(KEY_THEME_MODE) {
-            if self.store.contains(KEY_DARK) {
-                return self.store.get_bool(KEY_DARK, false);
+            // 基线 :191 all[KEY_DARK] as? Boolean — 安全 cast, 类型不符落三态路径不抛
+            if let Some(legacy) = self.store.get_bool_lenient(KEY_DARK) {
+                return legacy;
             }
         }
         match self.get_theme_mode().as_str() {
@@ -578,8 +596,8 @@ impl<S: PrefsStore> AppPrefs<S> {
 
     pub fn get_ui_style(&self) -> UiStyle {
         let key = if self.store.contains(KEY_UI_STYLE) { KEY_UI_STYLE } else { KEY_DOCK_THEME };
-        // getString(key, null): 类型不符抛 ClassCastException (strict 变体 panic 对齐), 缺失 null
-        UiStyle::from_key(self.store.get_string_strict(key).as_deref())
+        // getString(key, null): 类型不符抛 ClassCastException (语义单点), 缺失 null
+        UiStyle::from_key(self.store.get_string_opt(key).as_deref())
     }
 
     pub fn set_ui_style(&mut self, style: UiStyle) {

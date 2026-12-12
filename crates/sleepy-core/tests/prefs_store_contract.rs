@@ -23,22 +23,76 @@ fn date(s: &str) -> NaiveDate {
 // ───────── SharedPreferences 类型化读取语义 ─────────
 
 #[test]
-fn typed_getters_return_default_on_missing_or_wrong_type() {
-    let mut store = JsonFilePrefs::in_memory();
-    store.put_string("s", "text");
-    store.put_int("n", 7);
-    // 缺失 → 默认
+fn typed_getters_return_default_on_missing_key() {
+    let store = JsonFilePrefs::in_memory();
+    // 缺失 → 默认 (SharedPreferencesImpl 默认值只在键缺失时生效)
     assert_eq!(store.get_bool("absent", true), true);
     assert_eq!(store.get_int("absent", 42), 42);
     assert_eq!(store.get_long("absent", -1), -1);
     assert_eq!(store.get_float("absent", 1.5), 1.5);
     assert_eq!(store.get_string("absent", "d"), "d");
     assert_eq!(store.get_string_set("absent", &["x"]), vec!["x".to_string()]);
-    // 类型不符 → 默认 (Kotlin as? 语义)
-    assert_eq!(store.get_bool("s", false), false);
-    assert_eq!(store.get_int("s", 9), 9);
-    assert_eq!(store.get_string("n", "d"), "d");
-    assert_eq!(store.get_bool("n", true), true);
+}
+
+// 类型不符 → panic(ClassCastException): SharedPreferencesImpl 带默认值的 typed getter
+// 对存量类型不符值同样抛, 默认值不得吞类型损坏 (core-2b 控制器裁决)
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_bool_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_string("k", "text");
+    let _ = store.get_bool("k", false);
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_int_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_string("k", "text");
+    let _ = store.get_int("k", 9);
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_long_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_bool("k", true);
+    let _ = store.get_long("k", -1);
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_float_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_int("k", 7);
+    let _ = store.get_float("k", 1.0);
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_string_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_int("k", 7);
+    let _ = store.get_string("k", "d");
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn get_string_set_wrong_type_panics_like_class_cast() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_string("k", "text");
+    let _ = store.get_string_set("k", &["x"]);
+}
+
+#[test]
+fn dark_mode_legacy_read_stays_lenient_as_safe_cast() {
+    // 基线 :191 是 all[KEY_DARK] as? Boolean — 全文件唯一宽松读取点:
+    // 类型不符 → null → 落到三态路径, 不抛 (含缺陷保留, 不得顺手改严格)
+    let mut p = fresh();
+    p.store_mut().put_string(KEY_DARK, "corrupt");
+    assert!(p.is_dark_mode(true));
+    assert!(!p.is_dark_mode(false));
 }
 
 #[test]
