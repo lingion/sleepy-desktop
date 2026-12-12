@@ -5,7 +5,7 @@
 
 use chrono::{Datelike, NaiveDate};
 use sleepy_core::model::Course;
-use sleepy_core::wakeup::compat::grammar::{kotlin_trim, kotlin_trim_start};
+use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 
 use crate::widgets::fixed_window::{entries_of, window, Mode, WindowResult};
 use crate::widgets::lanes::{week_lane_rows, WeekLaneRow};
@@ -535,6 +535,29 @@ pub fn intersect_period_span(start_index: i32, end_exclusive: i32, window: Perio
     }
 }
 
+/// org.json JSONObject.optInt(name, fallback) 语义(WeekGridWideRenderer.kt:38):
+/// Number → intValue(浮点向零截断, 超 i32 域按 Java 窄化取低 32 位);
+/// String → Integer.parseInt(Unicode Nd 含全角, 不 trim), 失败回退;
+/// 缺失/null/布尔/对象/数组 → 回退。core 各 optInt 为私有跨域不可消费,
+/// 本域按 org.json 契约直译; 整数解析复用 grammar::java_parse_int。
+fn opt_int(node: Option<&serde_json::Value>, fallback: i32) -> i32 {
+    match node {
+        Some(serde_json::Value::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                i as i32
+            } else if let Some(u) = n.as_u64() {
+                u as i32
+            } else {
+                n.as_f64().map(|f| f as i32).unwrap_or(fallback)
+            }
+        }
+        Some(serde_json::Value::String(s)) => {
+            sleepy_core::wakeup::compat::grammar::java_parse_int(s).unwrap_or(fallback)
+        }
+        _ => fallback,
+    }
+}
+
 /// WeekGridWideRenderer.periods(:35-43): node 缺省 index+1; 分钟钟面解析(HH:mm[:ss]);
 /// 非对象行跳过; 按 node 稳定排序; 坏 JSON → 空。
 pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
@@ -555,7 +578,7 @@ pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
                 Some((t.hour() * 3600 + t.minute() * 60 + t.second()) as i32 / 60)
             };
             Some(WidePeriod {
-                node: obj.get("node").and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(index as i32 + 1),
+                node: opt_int(obj.get("node"), index as i32 + 1),
                 start_minute: minute("start"),
                 end_minute: minute("end"),
             })

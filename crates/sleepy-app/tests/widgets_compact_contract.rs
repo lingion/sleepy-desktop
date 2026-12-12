@@ -382,6 +382,36 @@ fn wide_periods_bad_json_returns_empty_and_bad_rows_are_skipped() {
 }
 
 #[test]
+fn wide_periods_node_follows_org_json_opt_int_semantics() {
+    // W5: 基线 optInt("node", index+1) — Number 整数直取截 i32 / 浮点向零截断;
+    // String 经 Integer.parseInt(Unicode Nd 含全角, 不 trim); 其余类型/非法 → 回退。
+    let json = "[\
+        {\"node\":\"7\",\"start\":\"08:00\",\"end\":\"08:45\"},\
+        {\"node\":\"\u{FF12}\",\"start\":\"09:00\",\"end\":\"09:45\"},\
+        {\"node\":9.7,\"start\":\"10:00\",\"end\":\"10:45\"},\
+        {\"node\":-3.9,\"start\":\"11:00\",\"end\":\"11:45\"},\
+        {\"node\":true,\"start\":\"12:00\",\"end\":\"12:45\"},\
+        {\"node\":null,\"start\":\"13:00\",\"end\":\"13:45\"},\
+        {\"node\":\"bad\",\"start\":\"14:00\",\"end\":\"14:45\"},\
+        {\"node\":{},\"start\":\"15:00\",\"end\":\"15:45\"},\
+        {\"node\":[9],\"start\":\"16:00\",\"end\":\"16:45\"},\
+        {\"node\":\" 8\",\"start\":\"17:00\",\"end\":\"17:45\"},\
+        {\"node\":\"\u{1D7D8}\",\"start\":\"18:00\",\"end\":\"18:45\"}\
+    ]";
+    let periods = wide_periods(json);
+    // 按原始行序核对: (行号, 期望 node)。用 start 分钟锚回原始行。
+    // 行 9 字符串 " 8" 带前导空格 → Integer.parseInt 不 trim 失败 → 回退行号+1=10;
+    // 行 10 增补平面数字 → 代理半字拒绝 → 回退 11。
+    let expected = [(0, 7), (1, 2), (2, 9), (3, -3), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11)];
+    for (row, want) in expected {
+        let start = 8 * 60 + row as i32 * 60;
+        let p = periods.iter().find(|p| p.start_minute == Some(start))
+            .unwrap_or_else(|| panic!("行 {row} 应保留"));
+        assert_eq!(p.node, want, "行 {row} node 语义不符");
+    }
+}
+
+#[test]
 fn wide_capacity_floors_and_clamps_at_four() {
     // floor((heightPx/density − 12) / (36*font)), 至少 4。
     assert_eq!(wide_capacity(1200.0, 2.0, 1.0), 16);
