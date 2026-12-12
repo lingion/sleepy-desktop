@@ -160,8 +160,15 @@ pub fn drain_login_shell_commands<S: ShellCommandSink>(
 }
 
 /// Set-Cookie 值 → 带 URL 派生 domain/path 缺省的 cookie (纯函数, 可测)。
-/// CookieManager.setCookie(url, value) 对位: domain 缺省取 URL host,
-/// path 缺省 "/" (wry/NSHTTPCookie 约定; RFC default-path 差异记报告)。
+/// CookieManager.setCookie(url, value) 对位 = Chromium 网络栈 RFC 6265 语义
+/// (审查 I2 裁决: reqwest cookie_store 侧即此口径, WebView 侧向其对齐):
+/// - domain 缺省取 URL host, **无前缀点** — NSHTTPCookie 语义下裸 host 即
+///   host-only (不带子域), 与 cookie_store 一致; 显式 Domain 保留原值。
+/// - path 缺省按 RFC 6265 §5.1.4 default-path: 取请求 uri-path 最右 "/" 前
+///   的目录 ("/portal/x" → "/portal"; "/x"/"/"/空路径 → "/"), **非恒 "/"**。
+/// 双 store 分歧裁决: 本函数为 WebView 侧唯一缺省注入点, 与 reqwest jar
+/// (add_cookie_str 自算) 同口径 → 同一条无属性 Set-Cookie 两侧可见域/
+/// 路径一致 (dual_store_defaults_agree 契约锁)。
 /// 解析失败或 URL 无 host → None (回写丢弃, 对位 runCatching 容忍)。
 pub fn cookie_with_url_defaults(
     url: &str,
@@ -172,9 +179,31 @@ pub fn cookie_with_url_defaults(
         cookie.set_domain(crate::jw_login::config::uri_host(url)?);
     }
     if cookie.path().is_none() {
-        cookie.set_path("/");
+        cookie.set_path(rfc6265_default_path(url));
     }
     Some(cookie)
+}
+
+/// RFC 6265 §5.1.4 default-path: uri-path 为空/非 "/" 开头/最右 "/" 在首位
+/// → "/"; 否则取最右 "/" 前子串。query/fragment 不参与 (按 uri-path)。
+fn rfc6265_default_path(url: &str) -> String {
+    // 剥 scheme://authority 后的 uri-path (到 ? 或 # 止)。
+    let path = url
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(url);
+    let path = match path.find('/') {
+        Some(i) => &path[i..],
+        None => "",
+    };
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    if path.is_empty() || !path.starts_with('/') {
+        return "/".to_string();
+    }
+    match path.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
 }
 
 impl ShellWebView for WebView {

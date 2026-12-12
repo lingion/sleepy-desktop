@@ -345,13 +345,34 @@ fn ua_rebuild_with_production_capture_enqueues_cancel_before_rebuild_command() {
     );
 }
 
+/// 修复轮 I2: RFC 6265 缺省口径 — 无 Domain → host-only (裸 host, 无前缀点,
+/// NSHTTPCookie 语义下即 host-only), 无 Path → default-path = 请求 URI 目录
+/// (最右 "/" 前), 非恒 "/"。原放宽值断言 (path 恒 "/") 已废, 改锁正确口径。
 #[test]
-fn cookie_defaults_fill_host_domain_and_root_path_but_keep_explicit_values() {
+fn cookie_defaults_follow_rfc6265_host_only_and_default_path() {
+    // /appStore 的 default-path: 最右 '/' 在 index 0 → "/"。
     let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/appStore", "a=1").unwrap();
     assert_eq!(c.name(), "a");
     assert_eq!(c.value(), "1");
     assert_eq!(c.domain(), Some("sep.ucas.ac.cn"));
+    assert!(!c.domain().unwrap().starts_with('.'), "host-only 禁前缀点");
     assert_eq!(c.path(), Some("/"));
+    // /portal/appStore 的 default-path = "/portal" (RFC 6265 §5.1.4)。
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/portal/appStore", "a=1").unwrap();
+    assert_eq!(c.path(), Some("/portal"));
+    // 根路径 "/" 自身 → default-path "/"。
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/", "a=1").unwrap();
+    assert_eq!(c.path(), Some("/"));
+    // 无路径 → default-path "/"。
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn", "a=1").unwrap();
+    assert_eq!(c.path(), Some("/"));
+    // 深层路径取最右 '/' 前目录, 不取首段。
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/a/b/c.html", "a=1").unwrap();
+    assert_eq!(c.path(), Some("/a/b"));
+    // query 不参与 default-path (RFC 按 uri-path)。
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/portal/x?q=1", "a=1").unwrap();
+    assert_eq!(c.path(), Some("/portal"));
+    // 显式属性原样保留 (Domain 前缀点归一为裸域, cookie crate parse 行为)。
     let c = cookie_with_url_defaults(
         "https://sep.ucas.ac.cn/appStore",
         "b=2; Domain=ucas.ac.cn; Path=/portal; Secure",
@@ -361,4 +382,28 @@ fn cookie_defaults_fill_host_domain_and_root_path_but_keep_explicit_values() {
     assert_eq!(c.path(), Some("/portal"));
     assert_eq!(c.secure(), Some(true));
     assert!(cookie_with_url_defaults("not a url", "a=1").is_none());
+}
+
+/// 双 store 分歧裁决契约 (I2): 同一条无属性 Set-Cookie, reqwest jar 侧
+/// (RFC 权威口径) 的可见域/路径 = WebView 侧 cookie 的 domain/path。
+/// host-only: 子域不可见; default-path: 目录外不可见。两侧同口径。
+#[test]
+fn dual_store_defaults_agree_on_host_only_and_default_path() {
+    use std::sync::Arc;
+    let jar = Arc::new(reqwest::cookie::Jar::default());
+    let mut bridge = sleepy_app::jw_login::cookie_bridge::ReqwestCookieJar::new(jar.clone());
+    use sleepy_app::jw_login::cookies::CookieJar;
+    bridge.set_cookie("https://sep.ucas.ac.cn/portal/appStore", "sid=9");
+    let webview_cookie = cookie_with_url_defaults("https://sep.ucas.ac.cn/portal/appStore", "sid=9").unwrap();
+
+    // host-only: 裸 host 一致, 子域两侧都不可见。
+    assert_eq!(webview_cookie.domain(), Some("sep.ucas.ac.cn"));
+    assert!(bridge.cookie_header("https://sub.sep.ucas.ac.cn/portal/x").is_none());
+    // default-path: 两侧同为 /portal; 目录内可见, 目录外不可见。
+    assert_eq!(webview_cookie.path(), Some("/portal"));
+    assert_eq!(
+        bridge.cookie_header("https://sep.ucas.ac.cn/portal/other"),
+        Some("sid=9".to_string())
+    );
+    assert!(bridge.cookie_header("https://sep.ucas.ac.cn/elsewhere").is_none());
 }
