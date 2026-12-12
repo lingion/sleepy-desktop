@@ -1,5 +1,5 @@
-//! 逐条移植安卓 `SleepyNativeParserTest`(b356e2349:SleepyNativeParserTest.kt:10-359), 33 用例一一对应。
-//! 另加 P 区块(issue#40)/来源元数据保真/fixedDate 严格解析的补锁(标注 added, 安卓本类未覆盖但源码契约)。
+//! 逐条移植安卓 `SleepyNativeParserTest`(b356e2349:SleepyNativeParserTest.kt:10-359), 36 用例一一对应。
+//! 另加 P 区块(issue#40)/来源元数据保真/fixedDate 严格解析等 7 条补锁(标注 added, 安卓本类未覆盖但源码契约)。
 
 use sleepy_core::format::native::AUTO_COLOR;
 use sleepy_core::format::native_parser::{parse, ParseResult};
@@ -445,4 +445,23 @@ fn added_group_id_matches_java_name_uuid_oracle() {
     assert_eq!("99c99f6e-de75-39af-bc91-fde2cdb9a57b", r.courses[0].group_id);
     let r2 = p("#sleepy-v1\nC甲课|1|1-2|1-16");
     assert_eq!("6d3c276b-ebc6-35ec-865e-8e02616e7c97", r2.courses[0].group_id);
+}
+
+// ---- added: shorten 截断 = Kotlin take(40) 的 UTF-16 code unit 口径(基线 Parser.kt:541) ----
+
+#[test]
+fn added_dropped_line_shorten_utf16_units() {
+    // "C" + 38 ASCII + 增补字符 😀(2 units) + 竖线尾 = 42 units: Kotlin take(40) 把代理对劈开,
+    // 保留 39 units + 半个字符; Rust String 无法承载孤立代理, 以 U+FFFD 替换(展示层唯一分歧)。
+    // chars().take(40) 的错误实现会完整保留 😀(41 units), 此锁必须先红。
+    // day 列 "x" 形状非法 → 整行丢弃并 shorten(课名本身合法, 不走去重/乱码路径)。
+    let bad = format!("C{}😀|x", "b".repeat(38));
+    // 附一条合法课, 避免全 C 丢弃触发 §7.8 失败路径
+    let doc = format!("#sleepy-v1\n{bad}\nC正常课|1|1-2|1-16");
+    let r = p(&doc);
+    assert_eq!(1, r.dropped_lines.len());
+    let line = &r.dropped_lines[0];
+    assert_eq!(40, line.encode_utf16().count(), "截断按 UTF-16 unit: {line:?}");
+    assert!(line.ends_with('\u{FFFD}'), "半个代理对以 U+FFFD 替换: {line:?}");
+    assert!(!line.contains('😀'));
 }

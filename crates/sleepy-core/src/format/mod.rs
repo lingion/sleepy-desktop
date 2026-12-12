@@ -31,19 +31,23 @@ pub(crate) fn kotlin_to_long(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
 }
 
-/// Kotlin String.trim(): 剥去首尾 code <= U+0020 的字符(Java isWhitespace 的 trim 口径,
-/// 全角空格 U+3000 不算空白)。Rust str::trim 是 Unicode 口径, 不能直接替代。
-pub(crate) fn kotlin_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c <= '\u{20}')
+/// Kotlin Char.isWhitespace = java.lang.Character.isWhitespace ∪ isSpaceChar:
+/// (ASCII 0x09..0x0D / 0x1C..0x20) ∪ Unicode 空格分隔符 Zs(含 NBSP U+00A0, 不含 U+2007/U+202F)
+/// ∪ U+2028/U+2029。注意 NEL U+0085 不在其中(Java isWhitespace 排除), Rust char::is_whitespace 含它。
+pub(crate) fn kotlin_char_is_whitespace(c: char) -> bool {
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
+        || (c.is_whitespace() && !matches!(c, '\u{0085}' | '\u{2007}' | '\u{202F}'))
 }
 
-/// Kotlin String.isBlank(): 空串或全部字符 Java Character.isWhitespace。
-/// 覆盖 ASCII 0x09..0x0D、0x1C..0x20 与 Unicode 空格(不含 NBSP U+00A0 / U+2007 / U+202F)。
+/// Kotlin String.trim(): 剥去首尾 Char.isWhitespace(见上, Unicode 口径, 含全角空格/NBSP)。
+/// Java String.trim 的 <=U+0020 口径不是这里的语义。
+pub(crate) fn kotlin_trim(s: &str) -> &str {
+    s.trim_matches(kotlin_char_is_whitespace)
+}
+
+/// Kotlin String.isBlank(): 空串或全部字符 Char.isWhitespace。
 pub(crate) fn kotlin_is_blank(s: &str) -> bool {
-    s.chars().all(|c| {
-        matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
-            || (c.is_whitespace() && !matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}'))
-    })
+    s.chars().all(kotlin_char_is_whitespace)
 }
 
 /// Java String.lines() 语义: 按 \n / \r\n / \r 切行, 终止符不算行内容,

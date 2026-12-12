@@ -272,6 +272,46 @@ fn added_parse_week_spec_explicit_set() {
     }
 }
 
+// ---- added: Kotlin/Java 字符口径 parity 锁(自审发现, 先红后绿) ----
+
+#[test]
+fn added_kotlin_trim_covers_unicode_whitespace() {
+    // Kotlin String.trim = Char.isWhitespace(Character.isWhitespace ∪ isSpaceChar):
+    // NBSP U+00A0 与全角空格 U+3000 都要剥(Java String.trim 的 <=0x20 口径是错的)
+    assert_eq!(Some(t(8, 0)), parse_clock("8:00\u{00A0}"));
+    assert_eq!(Some(t(8, 0)), parse_clock("\u{3000}08:00"));
+    assert_eq!(Some("2026-03-02".into()), parse_date("2026-03-02\u{3000}"));
+    assert_eq!(Some((1, 2)), parse_node_span("1-2\u{00A0}"));
+    assert_eq!(Some(ws(1, 16, 0)), parse_week_spec("1-16\u{3000}"));
+    assert_eq!(Some(3), parse_day("周三\u{00A0}"));
+    // U+0085 NEL 不属于 Kotlin isWhitespace(既非 isWhitespace 也非 isSpaceChar) → 不剥
+    assert_eq!(None, parse_clock("8:00\u{0085}"));
+}
+
+#[test]
+fn added_parse_day_unicode_nd_code_unit_subtraction() {
+    // Kotlin Char.isDigit = Unicode Nd; 值 = code unit - '0'(不是数字语义转换):
+    // 全角'１'(0xFF11) → 65249, 阿拉伯-印度'٣'(0x0663) → 1587, 越界交调用方钳制
+    assert_eq!(Some(0xFF11 - 0x30), parse_day("１"));
+    assert_eq!(Some(0x0663 - 0x30), parse_day("٣"));
+    assert_eq!(Some(0xFF13 - 0x30), parse_day("周３"));
+    // 增补平面 Nd(如 𑓑 U+114D1): Kotlin t.length==2 → 形状非法 None, 不能按 char 数误判单数字
+    assert_eq!(None, parse_day("𑓑"));
+}
+
+#[test]
+fn added_color_hex_check_unicode_nd() {
+    // hex 校验 = Char.isDigit(Unicode Nd) 或 'A'..'F'(ASCII 区间, 全角字母不在内):
+    // 6 位分支无校验 → 全角串原样补 FF; 8 位分支全角字母 → AUTO; 全角数字 → 原样保留
+    assert_eq!("#FFＥＡＤＤＦＦ", color_from_token("#ＥＡＤＤＦＦ"));
+    assert_eq!(AUTO_COLOR, color_from_token("#８０３８８Ｅ３Ｃ"));
+    assert_eq!("#８０３８８８３０", color_from_token("#８０３８８８３０"));
+    // colorToToken: normalizeColor 的 8 位校验全角字母不通过 → 垃圾 → 空(自动色)
+    assert_eq!("", color_to_token("#ＦＦＥＡＤＤＦＦ"));
+    // 全角数字 8 位可过校验 → 字面量原样, 但命不中 ASCII 调色板表
+    assert_eq!("#８０３８８８３０", color_to_token("#８０３８８８３０"));
+}
+
 #[test]
 fn added_week_spec_to_token_all_branches() {
     assert_eq!("8-8", week_spec_to_token(8, 8, 0, None));

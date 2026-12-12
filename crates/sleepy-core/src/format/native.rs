@@ -204,10 +204,11 @@ pub fn color_from_token(token: &str) -> String {
         return PALETTE.get(&idx).unwrap_or(&AUTO_COLOR).to_string();
     }
     if let Some(hex) = t.strip_prefix('#') {
-        let hex = hex.to_ascii_uppercase();
-        return match hex.len() {
+        let hex = hex.to_uppercase();
+        // Kotlin uppercase() 是 Unicode 口径(全角字母也转大写), length 是 UTF-16 code unit 数
+        return match hex.encode_utf16().count() {
             6 => format!("#FF{hex}"),
-            8 if hex.chars().all(|c| c.is_ascii_digit() || ('A'..='F').contains(&c)) => {
+            8 if hex.chars().all(|c| java_is_digit(c) || ('A'..='F').contains(&c)) => {
                 format!("#{hex}")
             }
             _ => AUTO_COLOR.to_string(),
@@ -216,16 +217,24 @@ pub fn color_from_token(token: &str) -> String {
     AUTO_COLOR.to_string()
 }
 
+/// Java Character.isDigit(int codePoint) = Unicode Nd 类别(十进制数字), 含全角/阿拉伯-印度数字等。
+/// Rust char::to_digit(10) 只认 ASCII, 不能替代; 用 general_category=Nd 正则判定(表随 unicode 版本)。
+fn java_is_digit(c: char) -> bool {
+    static ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
+    let mut buf = [0u8; 4];
+    ND.is_match(c.encode_utf8(&mut buf)).unwrap_or(false)
+}
+
 /// 归一为 8 位 #AARRGGBB 大写; 非法 → None(基线 :127-137)。
-/// Kotlin Char.isDigit 收 Unicode 十进制数字(如全角), 但随后 toIntOrNull 之外无消费方,
-/// 这里 isDigit 等价放宽为 is_ascii_digit + Unicode Nd 判定见下(与安卓逐值对齐)。
+/// hex 校验用 Java isDigit(Unicode Nd)口径: 全角数字色串在安卓可命中调色板/字面量,
+/// 不能收紧成 ASCII(与 colorFromToken :119 同口径)。
 fn normalize_color(color: &str) -> Option<String> {
     let t = kotlin_trim(color).to_uppercase();
     let hex = t.strip_prefix('#')?;
-    if hex.chars().any(|c| !(c.is_ascii_digit() || ('A'..='F').contains(&c))) {
+    if hex.chars().any(|c| !(java_is_digit(c) || ('A'..='F').contains(&c))) {
         return None;
     }
-    match hex.len() {
+    match hex.encode_utf16().count() {
         6 => Some(format!("#FF{hex}")),
         8 => Some(format!("#{hex}")),
         _ => None,
@@ -442,15 +451,22 @@ pub fn week_spec_to_token(
 // ---- 星期 (§3.1 day 列, 基线 :249-265) ----
 
 /// `1..7` / `周X` / `星期X` / `礼拜X` / 裸`三`; 非法形状 → None。越界单数字(0/8/9)交调用方钳制。
-/// 形状层只认单 ASCII 数字(Java isDigit 非 Unicode), 多位(13/2026)属形状非法。
+/// 形状层只认单数字, 但 Kotlin Char.isDigit 是 Unicode Nd 口径: 全角'１'等也算单数字,
+/// 返回值 = code unit - '0'(基线 :259 原样减法, 不是数字语义转换), 越界大数交调用方钳。
+/// 多位(13/2026)属形状非法。
 pub fn parse_day(s: &str) -> Option<i32> {
     let t = kotlin_trim(s);
     if t.is_empty() {
         return None;
     }
-    let chars: Vec<char> = t.chars().collect();
-    if chars.len() == 1 && chars[0].is_ascii_digit() {
-        return Some(chars[0] as i32 - '0' as i32);
+    // Kotlin t.length / t[0] 是 UTF-16 code unit 口径: 增补平面 Nd 长度 2 → 形状非法
+    let units: Vec<u16> = t.encode_utf16().collect();
+    if units.len() == 1 {
+        if let Some(c) = char::from_u32(units[0] as u32) {
+            if java_is_digit(c) {
+                return Some(units[0] as i32 - '0' as i32);
+            }
+        }
     }
     // 链式剥离顺序: 礼拜 → 星期 → 周(基线 :260)
     let stripped = t.strip_prefix("礼拜").unwrap_or(t);
@@ -465,9 +481,13 @@ pub fn parse_day(s: &str) -> Option<i32> {
             return Some(day);
         }
     }
-    let s_chars: Vec<char> = stripped.chars().collect();
-    if s_chars.len() == 1 && s_chars[0].is_ascii_digit() {
-        return Some(s_chars[0] as i32 - '0' as i32);
+    let s_units: Vec<u16> = stripped.encode_utf16().collect();
+    if s_units.len() == 1 {
+        if let Some(c) = char::from_u32(s_units[0] as u32) {
+            if java_is_digit(c) {
+                return Some(s_units[0] as i32 - '0' as i32);
+            }
+        }
     }
     None
 }
