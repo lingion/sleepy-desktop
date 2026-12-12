@@ -150,6 +150,44 @@ pub fn resolve_date_str(base_json: &str, combo_json: &str, date: &str) -> Result
     resolve(base_json, combo_json, parsed)
 }
 
+/// ImportedPeriodTableDraft.usableComboScheduleJson(:9-13): 组合仅当对确认
+/// base 行可用才保留, 否则 ""。不可用季节规则不阻断导入: 课程仍按 base 作息。
+pub fn usable_combo_schedule_json(confirmed_time_json: &str, combo_schedule_json: &str) -> String {
+    if crate::format::kotlin_is_blank(combo_schedule_json) {
+        return String::new();
+    }
+    if validate(confirmed_time_json, combo_schedule_json).is_ok() {
+        combo_schedule_json.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// ImportedPeriodTableDraft.importedPeriodTableDraft(:16-28): 绑定既有共享
+/// 作息表 → 不建表(None); 组合非空白 + 绑定 → Err(require 文案逐字)。
+/// 否则确认行自建新表, nodes = 行数下限 1。
+pub fn imported_period_table_draft(
+    binding_id: Option<i64>,
+    name: &str,
+    confirmed_time_json: &str,
+    combo_schedule_json: &str,
+) -> Result<Option<crate::model::PeriodTable>, String> {
+    if binding_id.is_some() {
+        if !crate::format::kotlin_is_blank(combo_schedule_json) {
+            return Err("组合时段不能绑定已有共享作息表，请选择新建作息表".to_string());
+        }
+        return Ok(None);
+    }
+    let nodes = parse_time_slot_rows(confirmed_time_json).len().max(1) as i32;
+    Ok(Some(crate::model::PeriodTable {
+        name: name.to_string(),
+        nodes_per_day: nodes,
+        time_json: confirmed_time_json.to_string(),
+        combo_schedule_json: usable_combo_schedule_json(confirmed_time_json, combo_schedule_json),
+        ..Default::default()
+    }))
+}
+
 /// parseJson(:116-122): 先严格语法, 再独立重复键扫描。
 fn parse_json(raw: &str, path: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(raw).map_err(|_| format!("{path} must be valid JSON"))?;
