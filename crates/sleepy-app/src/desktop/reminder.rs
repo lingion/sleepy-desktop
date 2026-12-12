@@ -377,64 +377,11 @@ pub(crate) fn parse_clock(raw: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(h as u32, m as u32, 0)
 }
 
-/// Kotlin String.toIntOrNull 逐字语义 (基线 :317-318 消费口径)。
-/// core format/mod.rs kotlin_to_int 是 pub(crate) 不可消费, 且其 ASCII 判定对
-/// Character.digit 的 Unicode Nd 口径有偏差 (见报告 concern), 此处按 JDK oracle 实现。
-pub(crate) fn kotlin_to_int_or_null(s: &str) -> Option<i32> {
-    let (negative, digits) = match s.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, s.strip_prefix('+').unwrap_or(s)),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    // Java Integer.parseInt 口径: 逐位累加负值域避免 i32::MIN 边界特判。
-    let mut acc: i32 = 0;
-    for c in digits.chars() {
-        let d = character_digit_10(c)? as i32;
-        acc = acc.checked_mul(10)?.checked_sub(d)?;
-    }
-    if negative {
-        Some(acc)
-    } else {
-        acc.checked_neg() // i32::MIN 取反溢出 → None (parseInt 同语义)
-    }
-}
-
-/// Java Character.digit(ch, 10): Unicode Nd 类别按块内偏移取值, 其他 → None。
-/// Kotlin toIntOrNull 按 UTF-16 Char 迭代, char 重载只及 BMP: 增补平面 Nd
-/// (如数学双线数字 U+1D7D8..) 在安卓 null 跳课 (JDK oracle SuppOracle 实证),
-/// 入口收窄 >0xFFFF 一律 None; BMP 内 Nd 块自 Unicode 13 无增删, 同时消除
-/// JDK Unicode 版本漂移。Rust char::to_digit(10) 只认 ASCII 不能替代;
-/// Nd 判定用 fancy-regex \p{Nd} (对位 core format/native.rs java_is_digit 先例)。
-/// Nd 恒为 10 连续码点一块, 自块首向后走 ≤9 步命中块首即得偏移; 非 Nd 字符
-/// ≤9 步内必遇非 Nd 提前退出, 常见路径 O(1), 免全码点扫描。
-fn character_digit_10(c: char) -> Option<u32> {
-    if c as u32 > 0xFFFF {
-        return None;
-    }
-    if c.is_ascii_digit() {
-        return Some(c as u32 - '0' as u32);
-    }
-    use fancy_regex::Regex;
-    use std::sync::LazyLock;
-    static ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
-    let is_nd = |ch: char| {
-        let mut buf = [0u8; 4];
-        ND.is_match(ch.encode_utf8(&mut buf)).unwrap_or(false)
-    };
-    if !is_nd(c) {
-        return None;
-    }
-    let mut cp = c as u32;
-    for offset in 0..9u32 {
-        match cp.checked_sub(1).and_then(char::from_u32) {
-            Some(prev) if is_nd(prev) => cp -= 1,
-            _ => return Some(offset), // 前一码点非 Nd (或不存在) → c 距块首 offset
-        }
-    }
-    Some(9) // 连退 9 步皆 Nd, Nd 块恒 10 码点 → c 必为块内第 9 位
-}
+/// Kotlin String.toIntOrNull (基线 :317-318 消费口径) — core-5 收敛后直接
+/// re-export core 公共单点 (真源 = sleepy_core::format::kotlin_to_int,
+/// 底层 JDK17 oracle 冻结表: UTF-16 迭代增补平面拒/i32 溢出拒/不 trim),
+/// 本地副本与 character_digit_10 助手已删。
+pub(crate) use sleepy_core::format::kotlin_to_int as kotlin_to_int_or_null;
 
 pub(crate) fn format_hm(time: NaiveTime) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
