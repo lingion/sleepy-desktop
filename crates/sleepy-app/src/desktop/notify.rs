@@ -88,7 +88,7 @@ pub fn before_class_notification<S: PrefsStore>(
     if !fluid && !prefs.is_before_class_banner_enabled() {
         return None;
     }
-    let room_str = if extras.room.trim().is_empty() {
+    let room_str = if crate::theme::course_color::kotlin_is_blank(&extras.room) {
         UNKNOWN_ROOM.to_string()
     } else {
         extras.room.clone()
@@ -103,10 +103,10 @@ pub fn before_class_notification<S: PrefsStore>(
         if fields.contains("time") {
             parts.push(extras.start_time.clone());
         }
-        if fields.contains("room") && !extras.room.trim().is_empty() {
+        if fields.contains("room") && !crate::theme::course_color::kotlin_is_blank(&extras.room) {
             parts.push(room_str.clone());
         }
-        if fields.contains("teacher") && !extras.teacher.trim().is_empty() {
+        if fields.contains("teacher") && !crate::theme::course_color::kotlin_is_blank(&extras.teacher) {
             parts.push(extras.teacher.clone());
         }
         if parts.is_empty() {
@@ -123,7 +123,7 @@ pub fn before_class_notification<S: PrefsStore>(
         });
     }
     // :792-794 横幅紧凑行: "HH:mm 开始 · 教室" + 〔来源〕。
-    let start = if extras.start_time.trim().is_empty() {
+    let start = if crate::theme::course_color::kotlin_is_blank(&extras.start_time) {
         UNKNOWN_TIME
     } else {
         &extras.start_time

@@ -153,6 +153,31 @@ fn fluid_blank_room_and_teacher_are_dropped_and_empty_fields_fall_back_to_name()
     assert_eq!("高等数学", n2.body);
 }
 
+// ==================== Fix round 1 M2: ifBlank/isNotBlank 走 Kotlin 口径 (JDK oracle 实证) ====================
+
+#[test]
+fn figure_space_only_room_falls_back_to_unknown_room() {
+    // handle :777 room.ifBlank; JDK oracle isBlank(U+2007)=true → 未知教室。
+    let p = prefs_before_class("banner");
+    let tbl = owner(true);
+    let mut e = extras();
+    e.room = "\u{2007}".into();
+    let n = fire(&p, &e, Some(&tbl), Some(1), true, None).unwrap();
+    assert_eq!("08:00 开始 · 未知教室", n.body);
+}
+
+#[test]
+fn nel_only_room_is_non_blank_and_kept_in_fluid_body() {
+    // JDK oracle isBlank(U+0085)=false → 流体 room 字段保留原串。
+    // Rust trim 误剥 NEL → 曾误丢字段。
+    let p = prefs_before_class("fluid");
+    let tbl = owner(true);
+    let mut e = extras();
+    e.room = "\u{0085}".into();
+    let n = fire(&p, &e, Some(&tbl), Some(1), true, None).unwrap();
+    assert_eq!("高等数学  ·  08:00  ·  \u{0085}  ·  张三", n.body);
+}
+
 // ==================== 每日/明日摘要 (sendScheduleSummary) ====================
 
 fn agenda_with(courses: Vec<Course>, tables: Vec<TimeTable>, date: NaiveDate) -> sleepy_app::desktop::agenda::DailyAgenda {
