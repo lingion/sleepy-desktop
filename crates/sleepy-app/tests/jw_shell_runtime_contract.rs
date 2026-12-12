@@ -5,14 +5,20 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sleepy_app::jw_login::config::DESKTOP_VIEWPORT_JS;
 use sleepy_app::jw_login::runtime::{
     dispatch_page_load, toggle_desktop_ua_and_rebuild, CaptureControl, ShellWebView,
-    ViewportScheduler, WebContextIdentity,
+    ViewportScheduler, ViewportTimer, WebContextIdentity,
 };
-use sleepy_app::jw_login::shell::{LoginShellConfig, PageLoadAction};
+use sleepy_app::jw_login::shell::{
+    cookie_with_url_defaults, drain_login_shell_commands, ChannelViewportScheduler,
+    LoginCaptureState, LoginShellCommand, LoginShellConfig, PageLoadAction,
+    QueuedWebView, ShellCommandSink,
+};
 
 #[derive(Default)]
 struct FakeWebView {
@@ -202,4 +208,157 @@ fn repeated_toggles_increment_generation_and_never_replace_context() {
         assert_eq!(config.desktop_ua, expected_desktop);
         assert_eq!(config.recreate_key, expected_key);
     }
+}
+
+// ══ shell.rs 生产适配器契约 (通道/定时器/capture/cookie 缺省; 零真实 WebView) ══
+
+#[derive(Default)]
+struct ManualTimer {
+    tasks: Mutex<Vec<(Duration, Box<dyn FnOnce() + Send + 'static>)>>,
+}
+
+impl ViewportTimer for ManualTimer {
+    fn spawn_after(&self, delay: Duration, task: Box<dyn FnOnce() + Send + 'static>) {
+        self.tasks.lock().unwrap().push((delay, task));
+    }
+}
+
+impl ManualTimer {
+    fn fire_all(&self) {
+        let tasks: Vec<_> = self.tasks.lock().unwrap().drain(..).collect();
+        for (_, task) in tasks {
+            task();
+        }
+    }
+}
+
+#[derive(Default)]
+struct FakeSink {
+    evaluated: Mutex<Vec<String>>,
+    cookies: Mutex<Vec<(String, String)>>,
+}
+
+impl ShellWebView for FakeSink {
+    fn evaluate_script(&self, js: &str) -> Result<(), String> {
+        self.evaluated.lock().unwrap().push(js.to_string());
+        Ok(())
+    }
+}
+
+impl ShellCommandSink for FakeSink {
+    fn set_cookie(&self, url: &str, value: &str) -> Result<(), String> {
+        self.cookies.lock().unwrap().push((url.to_string(), value.to_string()));
+        Ok(())
+    }
+}
+
+#[test]
+fn channel_scheduler_queues_immediate_first_then_reinject_on_timer_fire() {
+    let (tx, rx) = channel();
+    let timer = Arc::new(ManualTimer::default());
+    let sched = ChannelViewportScheduler {
+        commands: tx.clone(),
+        timer: timer.clone(),
+    };
+    let view = QueuedWebView { commands: tx };
+    let action = dispatch_page_load(&view, &sched, true, "https://sep.ucas.ac.cn/", true);
+    assert!(matches!(action, PageLoadAction::InjectViewportTwice { .. }));
+    // 立即路已同步入队; 定时器未触发前通道只有一条。
+    assert_eq!(
+        rx.try_recv(),
+        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+    );
+    assert!(rx.try_recv().is_err());
+    timer.fire_all();
+    assert_eq!(
+        rx.try_recv(),
+        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+    );
+    let tasks = timer.tasks.lock().unwrap();
+    assert!(tasks.is_empty());
+}
+
+#[test]
+fn drain_executes_evaluate_and_set_cookie_in_fifo_order() {
+    let (tx, rx) = channel();
+    tx.send(LoginShellCommand::EvaluateScript("first".into())).unwrap();
+    tx.send(LoginShellCommand::SetCookie {
+        url: "https://sep.ucas.ac.cn/a".into(),
+        value: "JSESSIONID=x; Path=/".into(),
+    })
+    .unwrap();
+    tx.send(LoginShellCommand::EvaluateScript("second".into())).unwrap();
+    let sink = FakeSink::default();
+    assert_eq!(drain_login_shell_commands(&rx, &sink), 3);
+    assert_eq!(*sink.evaluated.lock().unwrap(), ["first", "second"]);
+    assert_eq!(
+        *sink.cookies.lock().unwrap(),
+        [("https://sep.ucas.ac.cn/a".to_string(), "JSESSIONID=x; Path=/".to_string())]
+    );
+}
+
+#[test]
+fn cancel_capture_quotes_sg_session_js_and_clears_session_once() {
+    let (tx, rx) = channel();
+    let mut capture = LoginCaptureState::new(tx);
+    capture.set_sg_session("s\"1\n".to_string());
+    capture.cancel_capture();
+    assert_eq!(capture.sg_session_id(), None);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(LoginShellCommand::EvaluateScript(
+            "window.SleepySgShim && window.SleepySgShim.cancelSession(\"s\\\"1\\n\");".to_string()
+        ))
+    );
+    capture.cancel_capture();
+    assert!(rx.try_recv().is_err(), "无会话时不发 JS (基线 sgSessionId?.let)");
+}
+
+#[test]
+fn ua_rebuild_with_production_capture_enqueues_cancel_before_rebuild_command() {
+    let (tx, rx) = channel();
+    let mut capture = LoginCaptureState::new(tx.clone());
+    capture.set_sg_session("sess-1".to_string());
+    let mut context = FakeContext { id: 9 };
+    let mut config = config();
+    let rebuilt = toggle_desktop_ua_and_rebuild(
+        &mut config,
+        &mut capture,
+        &mut context,
+        |_, cfg| {
+            let _ = tx.send(LoginShellCommand::EvaluateScript(format!(
+                "rebuild-marker:{}",
+                cfg.recreate_key
+            )));
+            cfg.recreate_key
+        },
+    );
+    assert_eq!(rebuilt.webview, 8);
+    // cancelCapture 的 JS 必须先于重建标记入队 (字段序的通道级证据)。
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(LoginShellCommand::EvaluateScript(js)) if js.contains("cancelSession(\"sess-1\")")
+    ));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(LoginShellCommand::EvaluateScript("rebuild-marker:8".to_string()))
+    );
+}
+
+#[test]
+fn cookie_defaults_fill_host_domain_and_root_path_but_keep_explicit_values() {
+    let c = cookie_with_url_defaults("https://sep.ucas.ac.cn/appStore", "a=1").unwrap();
+    assert_eq!(c.name(), "a");
+    assert_eq!(c.value(), "1");
+    assert_eq!(c.domain(), Some("sep.ucas.ac.cn"));
+    assert_eq!(c.path(), Some("/"));
+    let c = cookie_with_url_defaults(
+        "https://sep.ucas.ac.cn/appStore",
+        "b=2; Domain=ucas.ac.cn; Path=/portal; Secure",
+    )
+    .unwrap();
+    assert_eq!(c.domain(), Some("ucas.ac.cn"));
+    assert_eq!(c.path(), Some("/portal"));
+    assert_eq!(c.secure(), Some(true));
+    assert!(cookie_with_url_defaults("not a url", "a=1").is_none());
 }

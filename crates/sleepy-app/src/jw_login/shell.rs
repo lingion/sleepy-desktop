@@ -12,7 +12,9 @@
 //! - :1014-1051 DownloadListener → with_download_started_handler +
 //!   with_download_completed_handler; 实体字节走 cookies::download_fetch_plan。
 //! - JwWebViewClientBuilder.kt:149-154 onPageFinished 双注入 →
-//!   with_on_page_load_handler(PageLoadEvent::Finished) 立即注入 + 300ms 重注入。
+//!   with_on_page_load_handler(PageLoadEvent::Finished) 立即注入 + 300ms 重注入
+//!   (shell-4 实接: 两路都经命令通道, 宿主主循环 drain 执行; wry handler 拿不到
+//!   WebView 引用, "立即"= handler 内同步入队, 通道 FIFO+延迟保证次序)。
 //! - :2946-2970 captureOnce → evaluate_script_with_callback (结果已是 JSON 字符串,
 //!   wry 不再套一层引号 — unwrap_capture_response 对两种形态都兼容)。
 //! - cookie 提取: WebView::cookies_for_url → reqwest cookie jar (shell-3 接线)。
@@ -22,6 +24,7 @@
 //! onProgressChanged 无对位 API → 进度条降级为 PageLoadEvent 二态。
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,6 +35,10 @@ use crate::jw_login::config::{
     VIEWPORT_REINJECT_DELAY_MS,
 };
 use crate::jw_login::frames::capture_script;
+use crate::jw_login::runtime::{
+    dispatch_page_load, toggle_desktop_ua_and_rebuild, CaptureControl, ShellWebView,
+    UaRebuild, ViewportScheduler, ViewportTimer, WebContextIdentity,
+};
 
 /// 登录壳会话配置 (纯数据, 可测)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +86,148 @@ pub fn page_load_action(
     }
 }
 
+/// 宿主主循环命令 (shell-4): wry handler 与定时器线程都拿不到 WebView 引用
+/// (wry WebView 非 Send, 且 on_page_load handler 是 Fn 闭包), 所有跨线程
+/// WebView 动作经本通道排队, 宿主主循环 drain 后在真实 WebView 上执行。
+/// 立即注入路 = handler 内同步入队 (队首), 300ms 回投路 = 定时器线程到点入队;
+/// 通道 FIFO + 300ms 延迟保证双路次序 (契约测试锁)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginShellCommand {
+    /// 在 WebView 上 evaluate 一段 JS (viewport 注入 / sg 会话取消)。
+    EvaluateScript(String),
+    /// 把一条 Set-Cookie 回写进 WebView cookie store (SEP 代理逐跳回写)。
+    SetCookie { url: String, value: String },
+}
+
+/// 排队版 WebView 句柄: handler 内的"立即 evaluate"= 同步入队,
+/// 宿主 drain 时真正 evaluate (wry 架构边界, 见 LoginShellCommand 文档)。
+pub struct QueuedWebView {
+    pub commands: Sender<LoginShellCommand>,
+}
+
+impl ShellWebView for QueuedWebView {
+    fn evaluate_script(&self, js: &str) -> Result<(), String> {
+        self.commands
+            .send(LoginShellCommand::EvaluateScript(js.to_string()))
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// 生产 viewport 定时器: 到点把重注入命令投回宿主通道 (定时器线程不触 WebView)。
+pub struct ChannelViewportScheduler {
+    pub commands: Sender<LoginShellCommand>,
+    pub timer: Arc<dyn ViewportTimer + Send + Sync>,
+}
+
+impl ViewportScheduler for ChannelViewportScheduler {
+    fn schedule(&self, delay: Duration, js: &'static str) {
+        let commands = self.commands.clone();
+        self.timer.spawn_after(
+            delay,
+            Box::new(move || {
+                let _ = commands.send(LoginShellCommand::EvaluateScript(js.to_string()));
+            }),
+        );
+    }
+}
+
+/// cookie 回写 sink (drain 消费 SetCookie 命令的能力面)。
+pub trait ShellCommandSink: ShellWebView {
+    fn set_cookie(&self, url: &str, value: &str) -> Result<(), String>;
+}
+
+/// 宿主主循环消费命令 (返回处理条数)。测试用 fake sink; 生产传真实 WebView。
+pub fn drain_login_shell_commands<S: ShellCommandSink>(
+    commands: &Receiver<LoginShellCommand>,
+    sink: &S,
+) -> usize {
+    let mut n = 0;
+    while let Ok(cmd) = commands.try_recv() {
+        match cmd {
+            LoginShellCommand::EvaluateScript(js) => {
+                let _ = sink.evaluate_script(&js);
+            }
+            LoginShellCommand::SetCookie { url, value } => {
+                let _ = sink.set_cookie(&url, &value);
+            }
+        }
+        n += 1;
+    }
+    n
+}
+
+/// Set-Cookie 值 → 带 URL 派生 domain/path 缺省的 cookie (纯函数, 可测)。
+/// CookieManager.setCookie(url, value) 对位: domain 缺省取 URL host,
+/// path 缺省 "/" (wry/NSHTTPCookie 约定; RFC default-path 差异记报告)。
+/// 解析失败或 URL 无 host → None (回写丢弃, 对位 runCatching 容忍)。
+pub fn cookie_with_url_defaults(
+    url: &str,
+    value: &str,
+) -> Option<wry::cookie::Cookie<'static>> {
+    let mut cookie = wry::cookie::Cookie::parse(value.to_string()).ok()?.into_owned();
+    if cookie.domain().is_none() {
+        cookie.set_domain(crate::jw_login::config::uri_host(url)?);
+    }
+    if cookie.path().is_none() {
+        cookie.set_path("/");
+    }
+    Some(cookie)
+}
+
+impl ShellWebView for WebView {
+    fn evaluate_script(&self, js: &str) -> Result<(), String> {
+        WebView::evaluate_script(self, js).map_err(|e| e.to_string())
+    }
+}
+
+impl ShellCommandSink for WebView {
+    fn set_cookie(&self, url: &str, value: &str) -> Result<(), String> {
+        let cookie = cookie_with_url_defaults(url, value)
+            .ok_or_else(|| format!("cookie 无法解析或 URL 无 host: {url}"))?;
+        WebView::set_cookie(self, &cookie).map_err(|e| e.to_string())
+    }
+}
+
+impl WebContextIdentity for WebContext {
+    fn context_id(&self) -> usize {
+        self as *const WebContext as usize
+    }
+}
+
+/// 登录壳 capture 会话态 (基线 cancelCapture :199-212 的桌面现状承载):
+/// sg 会话取消 JS + 会话清空。fetchBudget / sgAdapterDialog / sgInteraction
+/// 属 fetch 协议批与渲染批, 未落地部分记报告缺口, 本结构不吞已有语义。
+pub struct LoginCaptureState {
+    sg_session_id: Option<String>,
+    commands: Sender<LoginShellCommand>,
+}
+
+impl LoginCaptureState {
+    pub fn new(commands: Sender<LoginShellCommand>) -> Self {
+        Self { sg_session_id: None, commands }
+    }
+
+    pub fn set_sg_session(&mut self, session_id: String) {
+        self.sg_session_id = Some(session_id);
+    }
+
+    pub fn sg_session_id(&self) -> Option<&str> {
+        self.sg_session_id.as_deref()
+    }
+}
+
+impl CaptureControl for LoginCaptureState {
+    fn cancel_capture(&mut self) {
+        if let Some(id) = self.sg_session_id.take() {
+            // JSONObject.quote 对位 (JSON 字符串字面量转义)。
+            let quoted = serde_json::Value::String(id).to_string();
+            let _ = self.commands.send(LoginShellCommand::EvaluateScript(format!(
+                "window.SleepySgShim && window.SleepySgShim.cancelSession({quoted});"
+            )));
+        }
+    }
+}
+
 /// 登录壳事件出口 (宿主 egui 侧消费; 全部 Send, 不触 GUI)。
 #[derive(Debug, Clone)]
 pub enum LoginShellEvent {
@@ -100,11 +249,15 @@ pub enum LoginShellEvent {
 ///
 /// CI 冒烟标注: linux (WebKit2GTK 4.1 + egui/GLFW 循环共存) / windows (WebView2) /
 /// macOS (WKWebView) 三平台各开一次本函数并 evaluate capture_script。
+/// 命令通道由宿主创建并持有 Receiver (主循环 drain_login_shell_commands);
+/// Sender 交 handler/定时器/capture 控制器共享。
 pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     parent: &W,
     context: &mut WebContext,
     config: &LoginShellConfig,
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
+    commands: Sender<LoginShellCommand>,
+    timer: Arc<dyn ViewportTimer + Send + Sync>,
 ) -> wry::Result<WebView> {
     let mut builder = WebViewBuilder::new_with_web_context(context)
         .with_url(config.url.clone())
@@ -121,6 +274,11 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
         .with_on_page_load_handler({
             let events = events.clone();
             let desktop = config.desktop_ua;
+            let scheduler = ChannelViewportScheduler {
+                commands: commands.clone(),
+                timer,
+            };
+            let view = QueuedWebView { commands: commands.clone() };
             move |event, url| {
                 let finished = matches!(event, PageLoadEvent::Finished);
                 if finished {
@@ -128,9 +286,10 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
                         sink.push(LoginShellEvent::PageFinished(url.clone()));
                     }
                 }
-                // viewport 双注入的立即注入在 handler 线程执行; 300ms 重注入
-                // 由宿主定时器回投 (wry handler 内不能拿 WebView 引用)。
-                let _ = page_load_action(finished, &url, desktop);
+                // 双路真实接线 (shell-4): 立即路同步入队, 300ms 回投路由
+                // ChannelViewportScheduler 定时线程到点入队; 宿主主循环 drain
+                // 后在真实 WebView evaluate。js 串只来自 page_load_action。
+                let _ = dispatch_page_load(&view, &scheduler, finished, &url, desktop);
             }
         })
         .with_download_started_handler({
@@ -154,6 +313,29 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
         builder = builder.with_user_agent(ua);
     }
     builder.build_as_child(parent)
+}
+
+/// UA 切换生产入口 (测试禁调用 — 重建闭包创建真实 WebView):
+/// 转移函数保证 cancelCapture→取反→key++ 后, 用调用方持有的同一 WebContext
+/// 走唯一窗口创建点重建。旧 WebView 由宿主 drop (wry 析构即销毁, 对位安卓
+/// onRelease destroy)。返回新 WebView + 上下文恒等证据 + 字段序轨迹。
+pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
+    parent: &W,
+    context: &mut WebContext,
+    config: &mut LoginShellConfig,
+    capture: &mut LoginCaptureState,
+    events: Arc<Mutex<Vec<LoginShellEvent>>>,
+    commands: Sender<LoginShellCommand>,
+    timer: Arc<dyn ViewportTimer + Send + Sync>,
+) -> wry::Result<UaRebuild<WebView>> {
+    let rebuilt = toggle_desktop_ua_and_rebuild(config, capture, context, |ctx, cfg| {
+        open_login_webview(parent, ctx, cfg, events.clone(), commands.clone(), timer.clone())
+    });
+    Ok(UaRebuild {
+        webview: rebuilt.webview?,
+        context_id: rebuilt.context_id,
+        steps: rebuilt.steps,
+    })
 }
 
 /// 多帧捕获触发 (对已创建 WebView; 测试禁调用)。回传原文进事件出口,
