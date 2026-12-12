@@ -10,6 +10,8 @@
 use bytemuck::{Pod, Zeroable};
 
 /// 全译 WGSL 源码(编译期内嵌)。
+pub mod reference;
+
 pub const LIQUID_GLASS_WGSL: &str = include_str!("liquid_glass.wgsl");
 
 /// uniform 块 GPU 侧布局(2784 字节,16 对齐)。字段序 = WGSL 声明序;
