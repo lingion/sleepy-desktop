@@ -5,6 +5,7 @@ pub mod db;
 pub mod format;
 pub mod model;
 pub mod prefs;
+pub mod smart_period;
 pub mod time_table;
 pub mod wakeup;
 
