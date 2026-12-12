@@ -532,3 +532,489 @@ impl SecondsOfDay for NaiveTime {
         (self.hour() * 3600 + self.minute() * 60 + self.second()) as i32
     }
 }
+
+// ---- 渲染/预览/边缘节次层(core-4 单元 8b, TimeTableUtils.kt 其余纯函数) ----
+
+/// formatTime(:146-147): 恒 HH:mm。
+fn format_time(t: NaiveTime) -> String {
+    use chrono::Timelike;
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
+/// java.time.LocalTime.parse 语义(HH:mm 或 HH:mm:ss, 严格补零)。
+fn parse_local_time(s: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(s, "%H:%M:%S")
+        .or_else(|_| NaiveTime::parse_from_str(s, "%H:%M"))
+        .ok()
+}
+
+/// LocalTime.toString: 零秒省略秒段。
+fn local_time_to_string(t: NaiveTime) -> String {
+    use chrono::Timelike;
+    if t.second() == 0 {
+        format!("{:02}:{:02}", t.hour(), t.minute())
+    } else {
+        format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second())
+    }
+}
+
+/// 渲染槽位(ui/component/CourseTableView.kt:113-130 TimeSlot)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeSlot {
+    pub label: String,
+    pub start: NaiveTime,
+    pub end: NaiveTime,
+    pub display_start: String,
+    pub display_end: String,
+    pub node_start: i32,
+    pub node_end: i32,
+}
+
+impl TimeSlot {
+    pub fn time_string(&self) -> String {
+        format!("{}-{}", self.display_start, self.display_end)
+    }
+
+    /// 渲染期占位节次: label 为空即占位行(:124-129)。
+    pub fn is_placeholder(&self) -> bool {
+        self.label.is_empty()
+    }
+}
+
+/// timeSlotsFor(:103-121): 每节独立一行; parseNodes 失败 → 空(不是编辑层 12 行兜底)。
+pub fn time_slots_for(time_json: &str) -> Vec<TimeSlot> {
+    parse_nodes(time_json)
+        .into_iter()
+        .map(|n| TimeSlot {
+            label: n.node.to_string(),
+            start: n.start,
+            end: n.end,
+            display_start: format_time(n.start),
+            display_end: format_time(n.end),
+            node_start: n.node,
+            node_end: n.node,
+        })
+        .collect()
+}
+
+/// courseTimeParts(:134-144): ownTime 且双时间非空白 → 原样返回(不归一);
+/// 否则取首节 start 与末节 end, 任一缺 → None。
+pub fn course_time_parts(
+    course_start_node: i32,
+    course_step: i32,
+    time_json: &str,
+    own_time: bool,
+    start_time: &str,
+    end_time: &str,
+) -> Option<(String, String)> {
+    if own_time
+        && !crate::format::kotlin_is_blank(start_time)
+        && !crate::format::kotlin_is_blank(end_time)
+    {
+        return Some((start_time.to_string(), end_time.to_string()));
+    }
+    let nodes = parse_nodes(time_json);
+    if nodes.is_empty() {
+        return None;
+    }
+    let end_node = course_start_node + course_step - 1;
+    let first = nodes.iter().find(|n| n.node == course_start_node)?;
+    let last = nodes.iter().find(|n| n.node == end_node)?;
+    Some((format_time(first.start), format_time(last.end)))
+}
+
+/// courseTimeString(:127-130)。
+pub fn course_time_string(
+    course_start_node: i32,
+    course_step: i32,
+    time_json: &str,
+    own_time: bool,
+    start_time: &str,
+    end_time: &str,
+) -> Option<String> {
+    course_time_parts(course_start_node, course_step, time_json, own_time, start_time, end_time)
+        .map(|(a, b)| format!("{a}-{b}"))
+}
+
+/// timeToFractionalRows(:198-221): 行坐标小数(1.0 = 一整行)。
+/// 槽内 → 行下标 + 分钟比例; 空隙 → 下一行顶端; 界外 → 0 / 槽位总数; 退化 → None。
+pub fn time_to_fractional_rows(start_time: &str, end_time: &str, slots: &[TimeSlot]) -> Option<(f32, f32)> {
+    if slots.is_empty() {
+        return None;
+    }
+    let st = parse_local_time(start_time)?;
+    let et = parse_local_time(end_time)?;
+    if et <= st {
+        return None;
+    }
+    let minutes_between = |a: NaiveTime, b: NaiveTime| -> i32 {
+        (b.num_seconds_from_midnight_pub() - a.num_seconds_from_midnight_pub()) / 60
+    };
+    let pos = |t: NaiveTime| -> f32 {
+        if t <= slots.first().unwrap().start {
+            0.0
+        } else if t >= slots.last().unwrap().end {
+            slots.len() as f32
+        } else if let Some(i) = slots.iter().position(|s| t >= s.start && t <= s.end) {
+            let dur = minutes_between(slots[i].start, slots[i].end).max(1);
+            i as f32 + minutes_between(slots[i].start, t) as f32 / dur as f32
+        } else {
+            // 空隙: 全部归属下一行顶端
+            slots.iter().position(|s| s.start > t).unwrap() as f32
+        }
+    };
+    let start_frac = pos(st);
+    let end_frac = pos(et);
+    if end_frac <= start_frac {
+        return None;
+    }
+    Some((start_frac, end_frac))
+}
+
+/// 占位行权重可见下限(:233)。
+pub const PLACEHOLDER_MIN_WEIGHT: f32 = 0.36;
+
+/// 渲染期槽位方案(:260): weights 全 None = 全标准行等高。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderSlotPlan {
+    pub slots: Vec<TimeSlot>,
+    pub slot_weights: Option<Vec<f32>>,
+}
+
+/// buildRenderSlotPlan(:276-277): 基槽位 = timeSlotsFor(timeJson)。
+pub fn build_render_slot_plan(courses: &[crate::model::Course], time_json: &str) -> RenderSlotPlan {
+    build_render_slot_plan_with_base(courses, time_json, time_slots_for(time_json))
+}
+
+/// buildRenderSlotPlan(:284-347): 课尾终止在空隙内(leftEnd < et <= rightStart)时合成占位行,
+/// 范围 = 各溢出课贪心并包(起点最小, 终点最大); 占位行权重 = 自身分钟 / 左邻行分钟,
+/// 下限 PLACEHOLDER_MIN_WEIGHT。渲染期产物, 绝不写回 timeJson。
+pub fn build_render_slot_plan_with_base(
+    courses: &[crate::model::Course],
+    _time_json: &str,
+    base: Vec<TimeSlot>,
+) -> RenderSlotPlan {
+    if base.is_empty() {
+        return RenderSlotPlan { slots: base, slot_weights: None };
+    }
+    // 空隙下标 → (占位起点, 占位终点)
+    let mut placeholder_by_gap: std::collections::HashMap<usize, (NaiveTime, NaiveTime)> =
+        std::collections::HashMap::new();
+    for c in courses {
+        if !c.own_time {
+            continue;
+        }
+        let (Some(st), Some(et)) = (parse_local_time(&c.start_time), parse_local_time(&c.end_time)) else {
+            continue;
+        };
+        if et <= st {
+            continue;
+        }
+        for gi in 0..base.len() - 1 {
+            let left_end = base[gi].end;
+            let right_start = base[gi + 1].start;
+            if et > left_end && et <= right_start {
+                placeholder_by_gap
+                    .entry(gi)
+                    .and_modify(|cur| {
+                        cur.0 = cur.0.min(left_end);
+                        cur.1 = cur.1.max(et);
+                    })
+                    .or_insert((left_end, et));
+            }
+        }
+    }
+    if placeholder_by_gap.is_empty() {
+        return RenderSlotPlan { slots: base, slot_weights: None };
+    }
+    let minutes = |a: NaiveTime, b: NaiveTime| -> i32 {
+        ((b.num_seconds_from_midnight_pub() - a.num_seconds_from_midnight_pub()) / 60).max(1)
+    };
+    let mut out = Vec::new();
+    let mut weights = Vec::new();
+    for (i, slot) in base.iter().enumerate() {
+        out.push(slot.clone());
+        weights.push(1.0f32);
+        if let Some((lo, hi)) = placeholder_by_gap.get(&i) {
+            out.push(TimeSlot {
+                label: String::new(),
+                start: *lo,
+                end: *hi,
+                display_start: format_time(*lo),
+                display_end: format_time(*hi),
+                node_start: slot.node_end,
+                node_end: slot.node_end,
+            });
+            weights.push(
+                (minutes(*lo, *hi) as f32 / minutes(slot.start, slot.end) as f32)
+                    .max(PLACEHOLDER_MIN_WEIGHT),
+            );
+        }
+    }
+    RenderSlotPlan { slots: out, slot_weights: Some(weights) }
+}
+
+/// parseFlexibleLocalTime(:1030-1040): split(':') 至少 2 段; 秒段不可解析 → 0(基线 ?: 0 怪癖)。
+fn parse_flexible_local_time(raw: &str) -> Option<NaiveTime> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let hour = crate::format::kotlin_to_int(parts[0])?;
+    let minute = crate::format::kotlin_to_int(parts[1])?;
+    let second = parts.get(2).and_then(|s| crate::format::kotlin_to_int(s)).unwrap_or(0);
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=59).contains(&second) {
+        return None;
+    }
+    NaiveTime::from_hms_opt(hour as u32, minute as u32, second as u32)
+}
+
+/// effectiveCourseTime(:1008-1028): irregular → 自带覆盖时间(toString 归一);
+/// step<=0 / endNode 溢出 Int / 节次缺行 → None, 不静默给值。
+pub fn effective_course_time(
+    is_irregular_time: bool,
+    start_time: &str,
+    end_time: &str,
+    start_node: i32,
+    step: i32,
+    time_json: &str,
+) -> Option<(String, String)> {
+    if is_irregular_time {
+        let s = parse_flexible_local_time(start_time)?;
+        let e = parse_flexible_local_time(end_time)?;
+        return Some((local_time_to_string(s), local_time_to_string(e)));
+    }
+    if step <= 0 {
+        return None;
+    }
+    let end_node = start_node as i64 + step as i64 - 1;
+    if end_node < i32::MIN as i64 || end_node > i32::MAX as i64 {
+        return None;
+    }
+    let nodes = parse_nodes(time_json);
+    let first = nodes.iter().find(|n| n.node == start_node)?;
+    let last = nodes.iter().find(|n| n.node == end_node as i32)?;
+    Some((format_time(first.start), format_time(last.end)))
+}
+
+/// 预览里单门课程的时间变化行(:1097-1108)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CourseTimeChange {
+    pub course_id: i64,
+    pub course_name: String,
+    pub start_node: i32,
+    pub step: i32,
+    pub old_time: Option<String>,
+    pub new_time: Option<String>,
+    pub changed_nodes: Vec<i32>,
+}
+
+/// 预览结果(:1111-1114)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodTablePreview {
+    pub changed_courses: Vec<CourseTimeChange>,
+    pub unchanged_count: usize,
+}
+
+/// previewPeriodTableChange(:1126-1164): 逐节 (start,end) 对比, 任一节变了即变;
+/// ownTime/isIrregularTime 课不参与解释(既不算变化也不算无变化)。
+pub fn preview_period_table_change(
+    old_time_json: &str,
+    new_time_json: &str,
+    courses: &[crate::model::Course],
+) -> PeriodTablePreview {
+    let mut changed = Vec::new();
+    let mut unchanged = 0usize;
+    let old_nodes = parse_nodes(old_time_json);
+    let new_nodes = parse_nodes(new_time_json);
+    let node_time = |nodes: &[NodeTime], n: i32| -> Option<(String, String)> {
+        nodes.iter().find(|x| x.node == n).map(|x| (format_time(x.start), format_time(x.end)))
+    };
+    for c in courses {
+        if c.own_time || c.is_irregular_time() {
+            continue;
+        }
+        let end_node = c.start_node + c.step - 1;
+        let mut changed_nodes = Vec::new();
+        let mut n = c.start_node;
+        while n <= end_node {
+            if node_time(&old_nodes, n) != node_time(&new_nodes, n) {
+                changed_nodes.push(n);
+            }
+            n += 1;
+        }
+        let old_parts = course_time_parts(c.start_node, c.step, old_time_json, false, "", "");
+        let new_parts = course_time_parts(c.start_node, c.step, new_time_json, false, "", "");
+        if changed_nodes.is_empty() {
+            unchanged += 1;
+        } else {
+            changed.push(CourseTimeChange {
+                course_id: c.id,
+                course_name: c.course_name.clone(),
+                start_node: c.start_node,
+                step: c.step,
+                old_time: old_parts.map(|(a, b)| format!("{a}-{b}")),
+                new_time: new_parts.map(|(a, b)| format!("{a}-{b}")),
+                changed_nodes,
+            });
+        }
+    }
+    PeriodTablePreview { changed_courses: changed, unchanged_count: unchanged }
+}
+
+/// maxContiguousFromOne(:919-925): 标准行(edge 恒非标准) 1..N 最大连续 N。
+fn max_contiguous_from_one(rows: &[TimeSlotRow]) -> i32 {
+    let standard: std::collections::HashSet<i32> =
+        rows.iter().filter(|r| r.edge_class.is_none()).map(|r| r.node).collect();
+    if !standard.contains(&1) {
+        return 0;
+    }
+    let mut n = 1;
+    while standard.contains(&(n + 1)) {
+        n += 1;
+    }
+    n
+}
+
+/// maxStandardNode(:1043)。
+pub fn max_standard_node(time_json: &str) -> i32 {
+    max_contiguous_from_one(&parse_time_slot_rows(time_json))
+}
+
+/// insertEdgeNode(:935-949): Before 无前置 = 0 否则 min-1; After 无后置 = maxStd+1 否则 max+1。
+pub fn insert_edge_node(time_json: &str, edge_class: EdgeClass, start: &str, end: &str) -> String {
+    let rows = parse_time_slot_rows(time_json);
+    let new_node = match edge_class {
+        EdgeClass::Before => {
+            let existing: Vec<i32> =
+                rows.iter().filter(|r| r.edge_class == Some(EdgeClass::Before)).map(|r| r.node).collect();
+            if existing.is_empty() { 0 } else { existing.iter().min().unwrap() - 1 }
+        }
+        EdgeClass::After => {
+            let max_std = max_contiguous_from_one(&rows);
+            let existing: Vec<i32> =
+                rows.iter().filter(|r| r.edge_class == Some(EdgeClass::After)).map(|r| r.node).collect();
+            if existing.is_empty() { max_std + 1 } else { existing.iter().max().unwrap() + 1 }
+        }
+    };
+    let mut all = rows;
+    all.push(TimeSlotRow {
+        node: new_node,
+        start: start.to_string(),
+        end: end.to_string(),
+        edge_class: Some(edge_class),
+    });
+    build_time_json_from_rows(&all)
+}
+
+/// removeEdgeNodeIfUnused(:956-962): 仅边缘且无课程引用才回收, 否则原样。
+pub fn remove_edge_node_if_unused(
+    time_json: &str,
+    edge_node: i32,
+    used_nodes: &std::collections::HashSet<i32>,
+) -> String {
+    let rows = parse_time_slot_rows(time_json);
+    let Some(target) = rows.iter().find(|r| r.node == edge_node) else {
+        return time_json.to_string();
+    };
+    if target.edge_class.is_none() || used_nodes.contains(&edge_node) {
+        return time_json.to_string();
+    }
+    build_time_json_from_rows(&rows.into_iter().filter(|r| r.node != edge_node).collect::<Vec<_>>())
+}
+
+/// edgeNodesOf(:986-994): Before 降序, After 升序。
+pub fn edge_nodes_of(time_json: &str, edge_class: EdgeClass) -> Vec<i32> {
+    let mut nodes: Vec<i32> = parse_time_slot_rows(time_json)
+        .iter()
+        .filter(|r| r.edge_class == Some(edge_class))
+        .map(|r| r.node)
+        .collect();
+    match edge_class {
+        EdgeClass::Before => nodes.sort_unstable_by(|a, b| b.cmp(a)),
+        EdgeClass::After => nodes.sort_unstable(),
+    }
+    nodes
+}
+
+/// reclaimUnusedEdgeNodes(:970-979): 先 Before 后 After 逐个回收未引用边缘节点。
+pub fn reclaim_unused_edge_nodes(
+    time_json: &str,
+    used_nodes: &std::collections::HashSet<i32>,
+) -> String {
+    let mut json = time_json.to_string();
+    for n in edge_nodes_of(&json, EdgeClass::Before) {
+        json = remove_edge_node_if_unused(&json, n, used_nodes);
+    }
+    for n in edge_nodes_of(&json, EdgeClass::After) {
+        json = remove_edge_node_if_unused(&json, n, used_nodes);
+    }
+    json
+}
+
+/// 候选节次(:1047-1056)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdgeCandidate {
+    pub node: i32,
+    pub start: String,
+    pub end: String,
+    pub exists: bool,
+}
+
+impl EdgeCandidate {
+    /// 候选归属: node <= 0 → Before, 否则 After(:1054-1055)。
+    pub fn edge_class(&self) -> EdgeClass {
+        if self.node <= 0 { EdgeClass::Before } else { EdgeClass::After }
+    }
+}
+
+/// edgeCandidates(:1063-1075): Before 组升序 + After 组升序, 每组含紧贴边界的一个新建候选。
+pub fn edge_candidates(time_json: &str) -> Vec<EdgeCandidate> {
+    let rows = parse_time_slot_rows(time_json);
+    let mut before: Vec<&TimeSlotRow> =
+        rows.iter().filter(|r| r.edge_class == Some(EdgeClass::Before)).collect();
+    before.sort_by_key(|r| r.node);
+    let mut after: Vec<&TimeSlotRow> =
+        rows.iter().filter(|r| r.edge_class == Some(EdgeClass::After)).collect();
+    after.sort_by_key(|r| r.node);
+    let max_std = max_contiguous_from_one(&rows);
+    let new_before = before.first().map(|r| r.node).unwrap_or(1) - 1;
+    let new_after = after.last().map(|r| r.node).unwrap_or(max_std) + 1;
+    let existing = |r: &TimeSlotRow| EdgeCandidate {
+        node: r.node,
+        start: r.start.clone(),
+        end: r.end.clone(),
+        exists: true,
+    };
+    let mut out = vec![EdgeCandidate { node: new_before, start: String::new(), end: String::new(), exists: false }];
+    out.extend(before.iter().map(|r| existing(r)));
+    out.extend(after.iter().map(|r| existing(r)));
+    out.push(EdgeCandidate { node: new_after, start: String::new(), end: String::new(), exists: false });
+    out
+}
+
+/// updateEdgeNodeTimes(:1081-1088): 仅 edgeClass != null 的行可改; 否则原样返回入参。
+pub fn update_edge_node_times(time_json: &str, node: i32, start: &str, end: &str) -> String {
+    let rows = parse_time_slot_rows(time_json);
+    let Some(target) = rows.iter().find(|r| r.node == node) else {
+        return time_json.to_string();
+    };
+    if target.edge_class.is_none() {
+        return time_json.to_string();
+    }
+    let updated: Vec<TimeSlotRow> = rows
+        .into_iter()
+        .map(|mut r| {
+            if r.node == node {
+                r.start = start.to_string();
+                r.end = end.to_string();
+            }
+            r
+        })
+        .collect();
+    build_time_json_from_rows(&updated)
+}
