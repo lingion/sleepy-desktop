@@ -151,7 +151,10 @@ fn clock_rows(times: &[&str]) -> Vec<Row> {
         .iter()
         .enumerate()
         .map(|(index, time)| {
-            // substringBefore/After('-'): missing '-' means whole string / empty.
+            // Kotlin substringBefore('-')/substringAfter('-') both return the
+            // whole string when '-' is missing. This port returns "" for the
+            // after side instead; unreachable for the static tables below
+            // (every row contains '-'), so the divergence is inert.
             let (before, after) = match time.split_once('-') {
                 Some((a, b)) => (a, b),
                 None => (*time, ""),
