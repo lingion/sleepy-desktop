@@ -2,7 +2,8 @@
 //! `app/src/main/java/com/lingion/sleepy/widget/WeekGridWidgetProvider.kt`。
 //!
 //! 契约七条(行号为基线 blob):
-//! 1. 真实可用高不夹下限(:700-702, :772-775);
+//! 1. 真实可用高两期口径:预算期 availCardHPre 夹 0(:700),绘制期
+//!    availCardH 不夹(:772),nameAvailH 两期终夹 0(:702/:775);
 //! 2. 统一字号 = 全表最小 ideal 夹 [11dp, min(headH×0.24, 13dp)](:682-710);
 //! 3. tokenize: CJK/标点逐字,Latin ≥2 整组旋转不拆(:789, :807-810, :968-1001);
 //! 4. 截断: CJK/标点逐字贪心,Latin 整组放不下即断,省略号占 1 字高、
