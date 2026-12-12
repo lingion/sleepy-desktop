@@ -125,8 +125,8 @@
       "android_evidence": "SleepyNavHost.kt:634-642,778-822,652,1019",
       "rust_target": "sleepy-app/src/shell",
       "test": "双栏判定不变量 + 右半派生 + tab 顺序 + 返回契约(锁顺序本身, 红绿)",
-      "status": "in_progress",
-      "notes": "宽>=600dp 且 宽>=高; 子页恒全屏; 桌面无 API 门槛, 玻璃可用性由管线成败决定; shell-1 已派单(22:16)"
+      "status": "done",
+      "notes": "宽>=600dp 且 宽>=高; 子页恒全屏; 桌面无 API 门槛, 玻璃可用性由管线成败决定; shell-1 c6c6603..fa55b46 审查干净: is_split width>=600 且 width>=height, 双栏等分扣 44(三子项 spacedBy 16 两段)黄金值 462/602, 四分支 32 组合真值表, tab/rail 顺序锁顺序本身, back 2000ms 严格小于+假时钟+开机起点时钟契约; 51 tests green; 接线面归 shell-3"
     },
     {
       "id": "shell-nav-variants",
@@ -134,8 +134,8 @@
       "android_evidence": "PillNavigationBar.kt:105-147, SleepyNavHost.kt:825-998, GlasmioChromeBridge.kt:153-225, LiquidGlassNavigationBar.kt:374-404",
       "rust_target": "sleepy-app/src/nav",
       "test": "四分支形态 + Dock 几何常量 + 滚动余量注入",
-      "status": "pending",
-      "notes": "Glasmio 0.1.4 按 tag 对版后复刻; 64dp 滚动阈值系误记, 实际 pinnedScrollBehavior"
+      "status": "done",
+      "notes": "Glasmio 0.1.4 按 tag 对版后复刻; 64dp 滚动阈值系误记, 实际 pinnedScrollBehavior; shell-1 c6c6603..fa55b46 审查干净: is_split width>=600 且 width>=height, 双栏等分扣 44(三子项 spacedBy 16 两段)黄金值 462/602, 四分支 32 组合真值表, tab/rail 顺序锁顺序本身, back 2000ms 严格小于+假时钟+开机起点时钟契约; 51 tests green; 接线面归 shell-3"
     },
     {
       "id": "shell-theme",
