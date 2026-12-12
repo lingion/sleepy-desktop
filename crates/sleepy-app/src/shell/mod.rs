@@ -4,4 +4,5 @@
 //! 渲染接线最小: 判定/几何/决策全部纯函数, 由宿主每帧注入实际几何与设置。
 
 pub mod layout;
+pub mod nav;
 pub mod tabs;
