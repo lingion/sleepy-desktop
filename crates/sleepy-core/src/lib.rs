@@ -3,6 +3,7 @@
 
 pub mod db;
 pub mod model;
+pub mod prefs;
 pub mod time_table;
 
 /// Parity baseline commit of the Android source this crate mirrors.
