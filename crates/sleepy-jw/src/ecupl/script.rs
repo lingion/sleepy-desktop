@@ -119,7 +119,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     let bound_re = Regex::new(&format!(r"\A(?:{})\z", grammar::java_s(&bound_prefix)))
         .expect("bound prefix regex");
     let declaration_re = format!(r"(?:var|let|const)\s+({})\s*;", js_identifier());
-    let code_re = regex(r"[A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*");
+    // Kotlin code.matches(Regex(...)) = matchEntire; anchor both ends so a
+    // code containing out-of-class characters (e.g. CJK) keeps the rawName.
+    let code_re = regex(r"\A(?:[A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*)\z");
     let assignments = script.assignments();
     for (i, m) in starts.iter().enumerate() {
         let start = m.range.start;

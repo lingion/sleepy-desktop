@@ -135,6 +135,16 @@ fn school_week_ranges_deduplicates_identical_triples() {
     assert_eq!(school_week_ranges("1-5,1-5,8", false), vec![(1, 5, 0), (8, 8, 0)]);
 }
 
+#[test]
+fn school_week_ranges_dedup_is_global_and_order_preserving() {
+    // Kotlin result.distinct() is global order-preserving dedup, not adjacent
+    // dedup: "1-5,8,1-5" yields two triples with 8 kept between them.
+    assert_eq!(school_week_ranges("1-5,8,1-5", false), vec![(1, 5, 0), (8, 8, 0)]);
+    // Same range with different parity is a distinct triple and survives.
+    assert_eq!(school_week_ranges("1-5单,8,1-5", false), vec![(1, 5, 1), (8, 8, 0), (1, 5, 0)]);
+    assert_eq!(school_week_ranges("1-5,8,1-5,8", false), vec![(1, 5, 0), (8, 8, 0)]);
+}
+
 // ---- JwUcasParserTest: splitWeekRuns covers parity gaps and mixed steps ----
 
 #[test]

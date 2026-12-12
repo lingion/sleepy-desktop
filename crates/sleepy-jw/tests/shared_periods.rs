@@ -642,6 +642,32 @@ fn fixture_unmatched_minutes_and_overflowing_bitmap_emit_no_invented_courses() {
 }
 
 #[test]
+fn fixture_code_with_out_of_class_characters_keeps_raw_name() {
+    // JwEcuplScriptParser.kt:100 uses code.matches(Regex(...)) = matchEntire.
+    // A code containing CJK fails matchEntire, so Kotlin keeps the rawName
+    // verbatim instead of stripping the "(code)" suffix.
+    let sample = script_sample();
+    let base = sample.replace("民法(总则)", "民法(A1)");
+    let ascii = script_generate(&base);
+    assert_eq!(ascii.len(), 4);
+    assert!(
+        ascii.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法"),
+        "ASCII code strips suffix"
+    );
+    let cjk = script_generate(&sample.replace("民法(总则)", "民法(总1)"));
+    assert_eq!(cjk.len(), 4);
+    assert!(
+        cjk.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法(总1)"),
+        "CJK code keeps rawName"
+    );
+    let spaced = script_generate(&sample.replace("民法(总则)", "民法(A 1)"));
+    assert!(
+        spaced.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法(A 1)"),
+        "space keeps rawName"
+    );
+}
+
+#[test]
 fn fixture_sparse_decimal_bitmap_retains_gaps_and_date_offset() {
     let html = script_sample().replace("\"2024-02-26\",131070", "\"2024-03-04\",42");
     let all = script_generate(&html);

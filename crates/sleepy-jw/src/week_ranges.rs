@@ -74,7 +74,10 @@ pub fn school_week_ranges(raw: &str, trailing_parity_applies_to_all: bool) -> Ve
         };
         result.push((first, last, parity));
     }
-    result.dedup();
+    // Kotlin result.distinct(): global order-preserving dedup. Vec::dedup only
+    // removes adjacent duplicates ("1-5,8,1-5" would keep both 1-5 triples).
+    let mut seen = std::collections::HashSet::new();
+    result.retain(|triple| seen.insert(*triple));
     result
 }
 
