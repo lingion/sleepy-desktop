@@ -2,6 +2,7 @@
 //! (`ui/theme/Theme.kt`, frozen reference b356e2349).
 
 pub mod course_color;
+pub mod custom;
 pub mod fonts;
 pub mod palette;
 pub mod shape;
