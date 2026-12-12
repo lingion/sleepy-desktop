@@ -44,8 +44,8 @@
       "android_evidence": "ScheduleParser.kt:118-138,497-708,1059-1465",
       "rust_target": "sleepy-core/src/format/legacy",
       "test": "分派顺序 + ICS 轮转 + ownTime 六格式契约",
-      "status": "pending",
-      "notes": "room 不进 ICS 聚合键; UNTIL 对齐同星期几; NEU 块模型; frameset 报错先于 HTML"
+      "status": "done",
+      "notes": "room 不进 ICS 聚合键; UNTIL 对齐同星期几; NEU 块模型; frameset 报错先于 HTML; core-4 收口(481 用例, 两轮修复复审 APPROVED: 桶内首插序/ICS ownTime 回退/jz 四路溢出 errors 通道); WakeUp 兼容族与分派链落地"
     },
     {
       "id": "core-period-model",
