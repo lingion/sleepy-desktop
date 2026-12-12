@@ -120,15 +120,6 @@ fn f32_to_int(x: f32) -> i32 {
     }
 }
 
-/// Kotlin Float.roundToInt(): floor(x+0.5), NaN→0, 越界钳。
-fn f32_round_to_int(x: f32) -> i32 {
-    if x.is_nan() {
-        0
-    } else {
-        f32_to_int((x + 0.5).floor())
-    }
-}
-
 /// Compose sRGB Color(Float…) 通道量化: (coerceIn(0,1)*255+0.5).toInt()
 /// (ComposeColor.kt:413-419)。
 fn compose_quant(v: f32) -> i32 {
