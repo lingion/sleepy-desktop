@@ -2825,6 +2825,7 @@ dependencies = [
  "crc32fast",
  "fancy-regex",
  "indexmap",
+ "md-5",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2846,6 +2847,7 @@ dependencies = [
 name = "sleepy-jw"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "fancy-regex",
  "indexmap",
  "scraper",

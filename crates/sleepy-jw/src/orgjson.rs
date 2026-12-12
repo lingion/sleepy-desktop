@@ -22,6 +22,39 @@ pub fn next_string(input: &str) -> Option<String> {
     }
 }
 
+/// `new JSONObject(source)` / `new JSONArray(source)`: the constructors demand
+/// full consumption (JSONTokener.nextClean() == 0 afterwards), unlike a bare
+/// nextValue(). Trailing chars <= U+0020 are whitespace for nextClean().
+pub fn strict_value(input: &str) -> Option<Value> {
+    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let value = p.value()?;
+    p.skip_ws();
+    (p.i == p.u.len()).then_some(value)
+}
+
+pub fn strict_object(input: &str) -> Option<Map<String, Value>> {
+    match strict_value(input)? {
+        Value::Object(map) => Some(map),
+        _ => None,
+    }
+}
+
+pub fn strict_array(input: &str) -> Option<Vec<Value>> {
+    match strict_value(input)? {
+        Value::Array(items) => Some(items),
+        _ => None,
+    }
+}
+
+/// org.json `opt(key).toString()`: strings stay unquoted, numbers print via
+/// numberToString, everything else uses compact JSON text.
+pub fn value_to_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 struct Parser {
     u: Vec<u16>,
     i: usize,

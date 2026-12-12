@@ -6,9 +6,13 @@
 //! TYPE_PRIORITY order is behavior.
 
 pub mod bounds;
+pub mod clock;
 pub mod course;
+pub mod ecupl;
+pub mod html;
 pub mod orgjson;
 pub mod parity;
+pub mod periods;
 pub mod script;
 pub mod week_ranges;
 pub mod weeks;

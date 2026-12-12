@@ -85,6 +85,21 @@ impl ScriptSource {
         String::from_utf16_lossy(&self.text_u16[range])
     }
 
+    /// Kotlin `text.length` — UTF-16 code units, matching match ranges.
+    pub fn text_len(&self) -> usize {
+        self.text_u16.len()
+    }
+
+    /// Kotlin `text.substring(start, end)` with UTF-16 offsets.
+    pub fn text_slice(&self, range: Range<usize>) -> String {
+        self.slice(range)
+    }
+
+    /// Kotlin `code.substring(start, end)` with UTF-16 offsets.
+    pub fn code_slice(&self, range: Range<usize>) -> String {
+        String::from_utf16_lossy(&self.code_u16[range])
+    }
+
     /// Kotlin Regex.findAll(text), filtered to matches whose first code unit is
     /// still visible in `code` and is not Kotlin whitespace.
     pub fn matches_regex(&self, regex: &Regex) -> Vec<ScriptMatch> {

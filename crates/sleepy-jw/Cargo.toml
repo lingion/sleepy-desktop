@@ -13,3 +13,4 @@ indexmap.workspace = true
 fancy-regex.workspace = true
 scraper.workspace = true
 thiserror.workspace = true
+chrono.workspace = true

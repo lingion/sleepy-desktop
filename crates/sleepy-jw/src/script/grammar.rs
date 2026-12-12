@@ -330,6 +330,33 @@ pub fn java_parse_int(s: &str) -> Option<i32> {
     }
 }
 
+/// Kotlin String.toLongOrNull() = Long.parseLong(s, 10): same Character.digit
+/// acceptance as toIntOrNull, with the i64 overflow bound.
+pub fn java_parse_long(s: &str) -> Option<i64> {
+    let u: Vec<u16> = s.encode_utf16().collect();
+    if u.is_empty() {
+        return None;
+    }
+    let (negative, digits) = match u[0] {
+        c if c == u16::from(b'-') => (true, &u[1..]),
+        c if c == u16::from(b'+') => (false, &u[1..]),
+        _ => (false, &u[..]),
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    let bound: i128 = if negative { 9_223_372_036_854_775_808 } else { 9_223_372_036_854_775_807 };
+    let mut acc: i128 = 0;
+    for &c in digits {
+        let d = digit10(c)?;
+        acc = acc * 10 + d as i128;
+        if acc > bound {
+            return None;
+        }
+    }
+    Some(if negative { (-acc) as i64 } else { acc as i64 })
+}
+
 fn digit10(c: u16) -> Option<u32> {
     let table = &scans().digit10;
     table
