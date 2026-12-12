@@ -222,12 +222,36 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::zf_class::matched_features(html),
             exception: None,
         }),
+        // jw-3 qz 系 HTML 14 键: generate Err(NoTable) 对位 JwParseException,
+        // attempt.parserName 恒 JwQzParser、type 恒 qz(基线 attempts 构造)。
+        ty if crate::parsers::qz::variant_for_key(ty).is_some() => {
+            let variant = crate::parsers::qz::variant_for_key(ty).expect("qz variant");
+            Some(match crate::parsers::qz::generate(variant, html) {
+                Ok(courses) => ParserOutput {
+                    courses,
+                    confidence: crate::parsers::qz::confidence(variant, html),
+                    matched_features: crate::parsers::qz::matched_features(variant, html),
+                    exception: None,
+                },
+                Err(no_table) => ParserOutput {
+                    courses: Vec::new(),
+                    confidence: no_table.confidence,
+                    matched_features: no_table.matched_features,
+                    exception: no_table.exception.map(str::to_string),
+                },
+            })
+        }
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 5] = ["ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls"];
+pub const IMPLEMENTED_KEYS: [&str; 19] = [
+    "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
+    "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
+    "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
+    "qz_fspt", "qz_ustb",
+];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
 pub fn factory_gap_keys() -> Vec<&'static str> {

@@ -25,7 +25,8 @@ fn probe_attrs(name: &str) -> scraper::node::Attributes {
 }
 
 /// 可写 DOM: 持有 Html 树, 按 NodeId 定位后以 NodeMut 修改。
-struct Dom {
+/// qz 变体钩子(Fspt/Ustb)复用: fragment 模式 + 属性定位 + 删除/追加。
+pub(crate) struct Dom {
     html: Html,
 }
 
@@ -34,11 +35,64 @@ impl Dom {
         Self { html: Html::parse_document(source) }
     }
 
+    /// Jsoup.parseBodyFragment 对位: 根 html 直接挂内容节点。
+    pub(crate) fn parse_fragment(source: &str) -> Self {
+        Self { html: Html::parse_fragment(source) }
+    }
+
+    pub(crate) fn root_el(&self) -> ElementRef<'_> {
+        self.html.root_element()
+    }
+
+    /// getElementsByAttributeValue(...).firstOrNull()(含根自身)。
+    pub(crate) fn first_by_attr(&self, key: &str, value: &str) -> Option<NodeId> {
+        c::by_attr_value(self.root_el(), key, value).first().map(|el| el.id())
+    }
+
+    pub(crate) fn all_by_attr(&self, key: &str, value: &str) -> Vec<NodeId> {
+        c::by_attr_value(self.root_el(), key, value).iter().map(|el| el.id()).collect()
+    }
+
+    /// Elements.remove() 单节点。
+    pub(crate) fn remove(&mut self, id: NodeId) {
+        if let Some(mut node) = self.html.tree.get_mut(id) {
+            node.detach();
+        }
+    }
+
+    pub(crate) fn element_html(&self, id: NodeId) -> String {
+        self.el(id).inner_html()
+    }
+
+    /// body.html() 对位(fragment 模式): 根内容序列化。
+    pub(crate) fn inner_html(&self) -> String {
+        self.html.root_element().inner_html()
+    }
+
+    /// appendElement/append(html) 对位: fragment 内容并入目标尾部, 空壳移除。
+    /// reparent_from_id_append(from) 语义 = 把 from 的全部子节点移入 self 尾部
+    /// (不是移动 from 本身); 对 merged_root 调用一次即可搬空。
+    pub(crate) fn append_fragment(&mut self, id: NodeId, fragment: &str) {
+        let frag = Html::parse_fragment(fragment);
+        let merged_root = {
+            let mut node = self.html.tree.get_mut(id).expect("node");
+            let _ = node.append_subtree(frag.tree);
+            node.last_child().expect("merged root").id()
+        };
+        {
+            let mut node = self.html.tree.get_mut(id).expect("node");
+            node.reparent_from_id_append(merged_root);
+        }
+        if let Some(mut node) = self.html.tree.get_mut(merged_root) {
+            node.detach();
+        }
+    }
+
     fn by_id(&self, id: &str) -> Option<NodeId> {
         c::by_id(self.html.root_element(), id).map(|el| el.id())
     }
 
-    fn el(&self, id: NodeId) -> ElementRef<'_> {
+    pub(crate) fn el(&self, id: NodeId) -> ElementRef<'_> {
         ElementRef::wrap(self.html.tree.get(id).expect("node")).expect("element")
     }
 
@@ -56,7 +110,7 @@ impl Dom {
     }
 
     /// Jsoup Element.text(v): 清空子节点后放一个文本节点。
-    fn set_text(&mut self, id: NodeId, value: &str) {
+    pub(crate) fn set_text(&mut self, id: NodeId, value: &str) {
         let mut node = self.html.tree.get_mut(id).expect("node");
         while let Some(mut child) = node.first_child() {
             child.detach();
@@ -255,6 +309,6 @@ fn parse_nested(table: ElementRef<'_>) -> Vec<Course> {
 }
 
 /// Jsoup .text(v) 的实体化输出(& < > 转义; Entities.EscapeMode.base)。
-fn escape_text(s: &str) -> String {
+pub(crate) fn escape_text(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }

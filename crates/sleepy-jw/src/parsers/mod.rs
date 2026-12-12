@@ -4,6 +4,9 @@
 //! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
 
 pub mod common;
+pub mod qz;
+pub mod qz_modern;
+pub mod qz_timetable;
 pub mod zf_class;
 pub mod zf_new;
 pub mod zf_variant;
@@ -11,14 +14,14 @@ pub mod zf_variant;
 use crate::course::Course;
 
 /// JwQzParser(source).generateCourseList() 的 total 化接缝:
-/// zf_new 第 5 路兜底捕获 JwParseException 返回空。qz 节落地后接线。
-pub(crate) fn qz_generate_total(_source: &str) -> Vec<Course> {
-    Vec::new()
+/// zf_new 第 5 路兜底捕获 JwParseException 返回空。
+pub(crate) fn qz_generate_total(source: &str) -> Vec<Course> {
+    qz::generate(qz::Variant::Base, source).unwrap_or_default()
 }
 
 /// JwQzParser("").convert(day, nodeCount, cellHtml, out) 接缝(variant table_tb 消费)。
-pub(crate) fn qz_convert(_day: i32, _node_count: i32, _cell_html: &str) -> Vec<Course> {
-    Vec::new()
+pub(crate) fn qz_convert(day: i32, node_count: i32, cell_html: &str) -> Vec<Course> {
+    qz::convert_base(day, node_count, cell_html)
 }
 
 /// JwOldZfParser(source).generateCourseList() 接缝 — 老正方归 jw-4,
