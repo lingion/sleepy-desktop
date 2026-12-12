@@ -461,3 +461,56 @@ fn injected_clock_supplies_today_and_model_uses_it() {
     // 10:00 已过 1-2 节(08:00-09:40), 无进行中; 时钟只供 today。
     assert!(ongoing_course_ids(&model, clock.now_local()).is_empty());
 }
+
+// ===== 修复轮 1: next_course 真实分钟最小口径 + 无效区间守卫(FixedWindowCore.kt) =====
+
+#[test]
+fn next_course_picks_earliest_start_minutes_not_display_order() {
+    // FixedWindowCore.kt:103-104 minByOrNull { it.startMin!! }: 节次序与分钟序倒挂反例。
+    // id2 ownTime 14:00-14:50 保留占位节次 1(展示序在前); id3 常规第 3 节 = 10:00 更早。
+    // (DEFAULT_TIME_JSON 节3=10:00-10:45, 节5=14:00 — 用节3 才构成真倒挂, 节5 与 14:00 平局。)
+    let mut irregular = own(2, 1, "14:00", "14:50");
+    irregular.is_irregular_node = true;
+    let model = vm(&input(vec![irregular, c(3, 1, 3, 1)]));
+    assert_eq!(
+        Some(3),
+        next_course(&model, at(8, 0)).map(|c| c.id),
+        "倒挂时必须选真实分钟最小的课(10:00 < 14:00), 而非展示序首个"
+    );
+    // 展示序未变(分栏仍按节次), 仅下一节口径改分钟最小。
+    assert_eq!(vec![2, 3], model.courses.iter().map(|c| c.id).collect::<Vec<_>>());
+}
+
+#[test]
+fn cross_midnight_and_zero_length_courses_excluded_from_time_calcs() {
+    // FixedWindowCore.kt:56 e<=s → null: 跨午夜/零长/负长整课排除出时刻计算。
+    let cross = own(7, 1, "23:00", "01:00");
+    let zero = own(8, 1, "23:00", "23:00");
+    let negative = own(9, 1, "14:00", "08:00");
+    let tj = DEFAULT_TIME_JSON;
+    assert_eq!(None, course_window(&cross, tj), "e<s 跨零点 → None");
+    assert_eq!(None, course_window(&zero, tj), "e==s 零长 → None");
+    assert_eq!(None, course_window(&negative, tj), "e<s 负长 → None");
+
+    let model = vm(&input(vec![cross, zero, negative]));
+    assert!(ongoing_course_ids(&model, at(23, 30)).is_empty(), "跨午夜课不进入进行中");
+    assert!(ongoing_course_ids(&model, at(23, 0)).is_empty(), "零长课恰好起点也不算进行中");
+    assert_eq!(None, next_course(&model, at(8, 0)).map(|c| c.id), "无效区间课不参与下一节");
+}
+
+#[test]
+fn own_time_seconds_parse_failure_defaults_to_zero_locked() {
+    // 基线 TimeTableUtils.kt:1037 parts.getOrNull(2)?.toIntOrNull() ?: 0:
+    // 秒段解析失败(非数字)归 0 怪癖 — 修"错"即回归, 本测试钉死。
+    // 注意: ?: 0 只接 toIntOrNull 的 null(解析失败), 越界秒(99)仍被 :1038 范围检查拒绝。
+    let weird_end = own(1, 1, "08:00:xx", "09:40:yy");
+    assert_eq!(Some((480, 580)), course_window(&weird_end, DEFAULT_TIME_JSON));
+    let model = vm(&input(vec![weird_end]));
+    assert_eq!(vec![1], ongoing_course_ids(&model, at(8, 30)), "08:00:xx 按 08:00:00 解析, 08:30 进行中");
+    assert_eq!(vec![1], ongoing_course_ids(&model, at(9, 39)), "09:40:yy 按 09:40:00 解析");
+    assert!(ongoing_course_ids(&model, at(9, 40)).is_empty());
+    // 对照一: 越界秒段不归 0, 整端 None(基线 :1038 second !in 0..59)。
+    assert_eq!(None, course_window(&own(2, 1, "08:00", "09:40:99"), DEFAULT_TIME_JSON));
+    // 对照二: 小时段/分钟段解析失败仍 None(只有秒段有归 0 怪癖)。
+    assert_eq!(None, course_window(&own(3, 1, "08:xx:00", "09:40"), DEFAULT_TIME_JSON));
+}

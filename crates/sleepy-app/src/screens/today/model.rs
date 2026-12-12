@@ -218,25 +218,31 @@ fn parse_flexible_minutes_of_day(raw: &str) -> Option<i32> {
     Some(hour * 60 + minute)
 }
 
-/// 课程起止分钟(effectiveCourseTime + parseMinutesOfDay 同链); 任一端不可解析 → None。
+/// 课程起止分钟(FixedWindowCore.courseStartEndMin :48-58 同链); 任一端不可解析 → None;
+/// e<=s(跨午夜/零长/负长)整课排除(:56 `if (e <= s) return null`)。
 /// ownTime/isIrregularTime 直接走 Kotlin trim 口径(与基线 parseFlexibleLocalTime 一致);
 /// 节次课走 core::time_table::effective_course_time 的节次反查单点。
 fn course_start_end_minutes(course: &Course, time_json: &str) -> Option<(i32, i32)> {
-    if course.is_irregular_time() || course.own_time {
-        return Some((
+    let (s, e) = if course.is_irregular_time() || course.own_time {
+        (
             parse_flexible_minutes_of_day(&course.start_time)?,
             parse_flexible_minutes_of_day(&course.end_time)?,
-        ));
+        )
+    } else {
+        let (start, end) = effective_course_time(
+            false,
+            &course.start_time,
+            &course.end_time,
+            course.start_node,
+            course.step,
+            time_json,
+        )?;
+        (parse_minutes_of_day(&start)?, parse_minutes_of_day(&end)?)
+    };
+    if e <= s {
+        return None;
     }
-    let (start, end) = effective_course_time(
-        false,
-        &course.start_time,
-        &course.end_time,
-        course.start_node,
-        course.step,
-        time_json,
-    )?;
-    Some((parse_minutes_of_day(&start)?, parse_minutes_of_day(&end)?))
+    Some((s, e))
 }
 
 fn now_minutes(now: NaiveDateTime) -> i32 {
@@ -260,15 +266,23 @@ pub fn ongoing_course_ids(model: &TodayViewModel, now: NaiveDateTime) -> Vec<i64
         .collect()
 }
 
-/// 下一节: 展示序中最早 start > now 的可解析课程; 无则 None(空课表/已收尾)。
+/// 下一节: start > now 的可解析课程中真实开始分钟最小者
+/// (FixedWindowCore.kt:103-104 upcoming.minByOrNull { it.startMin!! };
+/// 边缘槽位课节次序与分钟序倒挂时展示序首个不等于分钟最小)。
+/// Kotlin minByOrNull 平局取首个 → 展示序遍历下 min_by_key 同语义。无则 None。
 pub fn next_course(model: &TodayViewModel, now: NaiveDateTime) -> Option<&Course> {
     let tj = model.time_json.as_deref()?;
     let now_min = now_minutes(now);
-    model.courses.iter().find(|c| {
-        course_start_end_minutes(c, tj)
-            .map(|(s, _)| s > now_min)
-            .unwrap_or(false)
-    })
+    model
+        .courses
+        .iter()
+        .filter_map(|c| {
+            course_start_end_minutes(c, tj)
+                .filter(|(s, _)| *s > now_min)
+                .map(|(s, _)| (s, c))
+        })
+        .min_by_key(|(s, _)| *s)
+        .map(|(_, c)| c)
 }
 
 /// 单课起止分钟窗口(渲染层高亮/倒计时用; 与进行中判定同一解析链)。
