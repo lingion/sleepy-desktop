@@ -5,6 +5,7 @@
 
 pub mod atlas;
 pub mod blur;
+pub mod decide;
 pub mod frame;
 pub mod luma;
 pub mod scenes;
