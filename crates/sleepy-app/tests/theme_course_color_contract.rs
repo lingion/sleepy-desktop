@@ -452,6 +452,44 @@ fn with_group_rows_custom_mode_uses_row_color_over_neutral() {
 }
 
 #[test]
+fn with_group_rows_int_variant_matches_compose_bits() {
+    // int 版与 compose 版逐位一致: CUSTOM 无哨兵检查缺陷同样保留
+    let mut cache = CourseColorCache::new();
+    let c = multi_course(1, "#FF6750A4", course_color_mode::CUSTOM);
+    let as_int = pick_course_color_int_with_group_rows(
+        &c, &[c.clone()], false, 0xFF808080, false, None, &mut cache,
+    );
+    let as_compose = pick_course_color_compose_with_group_rows(
+        &c, &[c.clone()], false, color_from_argb(0xFF808080), false, None, &mut cache,
+    );
+    // 哨兵串在 WithGroupRows CUSTOM 分支被当真色解析(缺陷保留)
+    assert_eq!(as_int, 0xFF6750A4);
+    assert_eq!(as_int, to_argb(as_compose));
+}
+
+#[test]
+fn with_group_rows_int_variant_auto_uses_group_source() {
+    let mut cache = CourseColorCache::new();
+    let rows = [
+        multi_course(1, "#FFFF0000", course_color_mode::GROUP),
+        multi_course(2, "#FF00FF00", course_color_mode::AUTO),
+    ];
+    let as_int = pick_course_color_int_with_group_rows(
+        &rows[1], &rows, false, 0xFF808080, false, None, &mut cache,
+    );
+    // int 路径走 hslToColorInt 的 Canvas 截断量化, 与 compose +0.5 量化不同(源语义)
+    assert_eq!(
+        as_int,
+        hsl_to_color_int(f32::from_bits(0x4309820C), 0.55, 0.82)
+    );
+    // colorless 时回退中性色
+    let colorless = pick_course_color_int_with_group_rows(
+        &rows[1], &rows, false, 0xFF808080, true, None, &mut cache,
+    );
+    assert_eq!(colorless, 0xFF808080);
+}
+
+#[test]
 fn with_group_rows_auto_mode_ignores_row_color_field() {
     let mut cache = CourseColorCache::new();
     let rows = [
