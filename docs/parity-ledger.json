@@ -35,8 +35,8 @@
       "android_evidence": "SleepyNativeFormat.kt:23-243, SleepyNativeParser.kt:399-564, SleepyNativeExporter.kt",
       "rust_target": "sleepy-core/src/format/native",
       "test": "安卓 SleepyNativeFormatTest 等逐条移植",
-      "status": "in_progress",
-      "notes": "v3 UUID=MD5(tableName|key); crc32 对原文字节; C 恒 10 列+alias/fixedDate 可选; 规范文档用户私有, 以代码+测试为真源; core-3 已派单(22:26)"
+      "status": "done",
+      "notes": "v3 UUID=MD5(tableName|key); crc32 对原文字节; C 恒 10 列+alias/fixedDate 可选; 规范文档用户私有, 以代码+测试为真源; core-3 89c22c4..adf2327 审查干净: 纯函数 12 契约点/解析三态表含基线怪癖/导出三形态+T11/别名 8/分派 10/行序独立字面量锁(16 处标题基线逐字核)/往返 300 语料 crc32 字节恒等; Kotlin 字符语义系统收敛(trim/isDigit/uppercase/UTF-16); 233 tests green; 唯一表达力分歧 shorten 孤立代理 U+FFFD 已声明并锁"
     },
     {
       "id": "core-legacy-formats",
@@ -116,8 +116,8 @@
       "android_evidence": "WeekGridWidgetProvider.kt:682-1025(基线 blob)",
       "rust_target": "sleepy-glass/src/vertical_text",
       "test": "token 化/统一字号/截断/极矮卡 + 金像对照",
-      "status": "pending",
-      "notes": "Latin>=2 整组旋转 90 度不拆; 度量模型 harfrust 实测对齐"
+      "status": "done",
+      "notes": "Latin>=2 整组旋转 90 度不拆; 度量模型 harfrust 实测对齐; glass-4 5c582d1..4707919 审查干净: 七契约逐式对基线无差(两期口径/全表统一字号/tokenize 44 标点+22 Vertical Forms/贪心截断+省略号回退/极矮卡/卡样式/色带), Noto hmtx 双度量表 fontTools 4.60.2 可复现脚本入库, 增补平面三层路径锁, Latin 旋转 mesh 编译级验证像素归 CI; 竖排 56 用例; 整卡编排归 widgets 批"
     },
     {
       "id": "shell-adaptive",
