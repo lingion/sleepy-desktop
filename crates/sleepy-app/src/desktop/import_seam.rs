@@ -10,8 +10,17 @@
 //! 通道扩容归 shell-3 单实例接线; screens-5 落位后实现 ImportSink,
 //! 协议字段不得静默漂移 (本契约测试锁编解码)。
 //!
+//! 二进制安全 (修复轮 1 I4): .sleepybackup 是 ZIP 二进制, 文本路由
+//! (native/text) 保持明文 UTF-8; backup 路由内容 base64 封装
+//! (标准字母表带 padding), 头与 tag 不变。decode_import_payload_bytes
+//! 统一按字节消费: backup 解 base64, 文本路由原样字节 (UTF-8 校验
+//! 归消费端 parser)。文本版 decode_import_payload 保持整载荷 UTF-8
+//! 语义 (明文路由专用), backup 载荷必须走字节版。
+//!
 //! TODO(screens-5): ImportSink 真实实现 = 读 ParseResult → ImportSheet 预览;
 //! TODO(shell-3): 载荷经单实例 IPC 的传输接线 (现通道单字节, 需带长度帧)。
+
+use base64::Engine as _;
 
 use crate::desktop::file_assoc::{decide_open_content, AssocRoute, OpenDecision};
 
@@ -67,4 +76,72 @@ pub fn deliver_open(path: &str, content: &str, sink: &dyn ImportSink) -> OpenDec
         sink.deliver(route, content);
     }
     decision
+}
+
+/// screens-5 receiver 字节消费接缝 (.sleepybackup ZIP 二进制走此口)。
+pub trait ImportByteSink {
+    /// 内容非空; 消费方负责解析与预览 (解析失败静默回主窗)。
+    fn deliver_bytes(&self, route: AssocRoute, content: &[u8]);
+}
+
+/// 字节编码: backup 路由内容 base64 封装 (标准字母表带 padding),
+/// 文本路由 (native/text) 保持明文原样字节; 头/tag 帧格式不变。
+pub fn encode_import_payload_bytes(route: AssocRoute, content: &[u8]) -> Vec<u8> {
+    let mut bytes = format!("{IMPORT_PAYLOAD_HEADER}\n{}\n", route_tag(route)).into_bytes();
+    match route {
+        AssocRoute::BackupMigration => {
+            bytes.extend(
+                base64::engine::general_purpose::STANDARD
+                    .encode(content)
+                    .into_bytes(),
+            );
+        }
+        AssocRoute::NativeSchedule | AssocRoute::ScheduleText => bytes.extend_from_slice(content),
+    }
+    bytes
+}
+
+fn split_frame(bytes: &[u8]) -> Option<(AssocRoute, &[u8])> {
+    let first = bytes.iter().position(|&b| b == b'\n')?;
+    if &bytes[..first] != IMPORT_PAYLOAD_HEADER.as_bytes() {
+        return None;
+    }
+    let rest = &bytes[first + 1..];
+    let second = rest.iter().position(|&b| b == b'\n')?;
+    let tag = std::str::from_utf8(&rest[..second]).ok()?;
+    let route = route_from_tag(tag)?;
+    Some((route, &rest[second + 1..]))
+}
+
+/// 字节解码: backup 严格解 base64 (坏 base64 → None),
+/// 文本路由原样字节 (明文 v1 载荷可交叉解码, UTF-8 校验归消费端)。
+pub fn decode_import_payload_bytes(bytes: &[u8]) -> Option<(AssocRoute, Vec<u8>)> {
+    let (route, body) = split_frame(bytes)?;
+    let content = match route {
+        AssocRoute::BackupMigration => base64::engine::general_purpose::STANDARD
+            .decode(body)
+            .ok()?,
+        AssocRoute::NativeSchedule | AssocRoute::ScheduleText => body.to_vec(),
+    };
+    Some((route, content))
+}
+
+/// 字节版打开决策 + 投递: 可路由且内容非空才触达 sink;
+/// 空白判定仅对文本路由生效 (二进制字节无空白语义, ZIP 头可含 0x00)。
+pub fn deliver_open_bytes(path: &str, content: &[u8], sink: &dyn ImportByteSink) -> OpenDecision {
+    let route = match crate::desktop::file_assoc::decide_open(path) {
+        OpenDecision::ImportPreview(route) => route,
+        OpenDecision::MainWindowOnly => return OpenDecision::MainWindowOnly,
+    };
+    let blank = match route {
+        AssocRoute::BackupMigration => content.is_empty(),
+        AssocRoute::NativeSchedule | AssocRoute::ScheduleText => std::str::from_utf8(content)
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(false),
+    };
+    if blank {
+        return OpenDecision::MainWindowOnly;
+    }
+    sink.deliver_bytes(route, content);
+    OpenDecision::ImportPreview(route)
 }
