@@ -317,18 +317,41 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::kingosoft::matched_features(html),
             exception: None,
         }),
+        // jw-3 chaoxing 族: chaoxing = JwChaoxingParser(基类 confidence 0,
+        // matchedFeatures 空); login_chaoxing = JwChaoxingLegacyParser(消费
+        // core compat::chaoxing, markers 静态锚); chaoxing_share =
+        // JwChaoxingShareParser(LessonArray, mergeCourseWeeks 共享单点)。
+        "chaoxing" => Some(ParserOutput {
+            courses: crate::parsers::chaoxing::generate(html),
+            confidence: 0,
+            matched_features: Vec::new(),
+            exception: None,
+        }),
+        "login_chaoxing" => Some(ParserOutput {
+            courses: crate::parsers::chaoxing::legacy_generate(html),
+            confidence: crate::parsers::chaoxing::legacy_confidence(html),
+            matched_features: crate::parsers::chaoxing::legacy_matched_features(html),
+            exception: None,
+        }),
+        "chaoxing_share" => Some(ParserOutput {
+            courses: crate::parsers::chaoxing_share::generate(html),
+            confidence: 0,
+            matched_features: Vec::new(),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 30] = [
+pub const IMPLEMENTED_KEYS: [&str; 33] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
     "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
     "qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "hnust",
     "kingo_new", "kingo_zx", "kg_zx", "kingosoft",
+    "chaoxing", "login_chaoxing", "chaoxing_share",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
