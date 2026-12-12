@@ -26,18 +26,9 @@ fn flexible_local_time(raw: &str) -> Option<NaiveTime> {
     if parts.len() < 2 {
         return None;
     }
-    let kotlin_int = |s: &str| -> Option<i32> {
-        if s.is_empty() || s.starts_with(' ') {
-            return None;
-        }
-        let t = if let Some(rest) = s.strip_prefix('+') {
-            if rest.is_empty() { return None; }
-            rest
-        } else {
-            s
-        };
-        t.parse::<i32>().ok()
-    };
+    // TimeTableUtils.kt:1035-1037 三段全走 Kotlin toIntOrNull(UTF-16 Char /
+    // Character.digit 口径: BMP Nd 合法, 增补平面 None)。委托 draft.rs 单点。
+    let kotlin_int = crate::draft::kotlin_to_int_or_null;
     let hour = kotlin_int(parts[0])?;
     let minute = kotlin_int(parts[1])?;
     let second = parts.get(2).and_then(|s| kotlin_int(s)).unwrap_or(0);

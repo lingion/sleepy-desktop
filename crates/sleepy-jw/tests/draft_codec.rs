@@ -313,3 +313,83 @@ fn custom_source_cannot_use_unsafe_url_or_missing_trust_marker() {
         None
     );
 }
+// ---- toIntOrNull / toLongOrNull Unicode Nd 语义(修复轮 1 Important 2) ----
+// Kotlin toIntOrNull 按 UTF-16 Char 走 Character.digit(cp,10): BMP 内 Nd
+// (全角/阿拉伯-印度数字等)合法; 增补平面(U+1D7D8 数学双线体等)char 重载
+// 不识别 → None。红证形态: 单位数(两位数会被范围检查偶然拒)。
+
+#[test]
+fn fullwidth_week_text_is_accepted_like_android() {
+    // 全角 "１６" 安卓 toIntOrNull=16 → 确认通过; 恢复链 count 同步。
+    let jw_courses = [Course::new("课", "", "", 1, 1, 2, 1, 16)];
+    assert_eq!(
+        sleepy_jw::draft::validate_confirmed_weeks(&jw_courses, "１６").unwrap(),
+        16
+    );
+    let mut snap = snapshot();
+    snap.term_week_text = Some("１６".into());
+    let restored = sleepy_jw::draft::restore_draft_config(&snap);
+    assert_eq!(restored.term_week_text, "１６");
+    assert_eq!(restored.term_week_count, 16);
+}
+
+#[test]
+fn supplementary_plane_digits_are_rejected_even_single_digit() {
+    // U+1D7E0 = 数学双线体 8(增补平面), 单位数分钟/周数形态。
+    let jw_courses = [Course::new("课", "", "", 1, 1, 2, 1, 1)];
+    assert!(sleepy_jw::draft::validate_confirmed_weeks(&jw_courses, "\u{1D7D8}").is_err());
+    let mut snap = snapshot();
+    snap.term_week_text = Some("\u{1D7E0}".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+    // Codec termWeekCount 走同一解析: 全角字符串数字合法, 增补平面拒绝。
+    let ok = mutate(&snapshot(), |v| { v["termWeekCount"] = json!("２４"); });
+    assert_eq!(JwImportDraftCodec::from_json(&ok).unwrap().term_week_count, 24);
+    let bad = mutate(&snapshot(), |v| { v["termWeekCount"] = json!("\u{1D7DA}\u{1D7DC}"); });
+    assert!(JwImportDraftCodec::from_json(&bad).is_none());
+}
+
+#[test]
+fn arabic_indic_and_other_bmp_nd_digits_parse() {
+    // 阿拉伯-印度数字 ٢٤ (U+0662 U+0664) = 24; 天城体 २४ (U+0968 U+096A) = 24。
+    let mut snap = snapshot();
+    snap.term_week_text = Some("٢٤".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 24);
+    snap.term_week_text = Some("२४".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 24);
+}
+
+#[test]
+fn ascii_quirks_are_preserved_after_unicode_fix() {
+    let mut snap = snapshot();
+    // 无 trim: 首尾空白拒绝。
+    snap.term_week_text = Some(" 24".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+    // +/- 前缀合法; 溢出 None; i32 边界。
+    snap.term_week_text = Some("+24".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 24);
+    snap.term_week_text = Some("-0".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+    snap.term_week_text = Some("2147483648".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+    snap.term_week_text = Some("-2147483648".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, -2147483648);
+    snap.term_week_text = Some("24x".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+    // 非 Nd 的字母数字形态(罗马数字/带圈数字)拒绝。
+    snap.term_week_text = Some("②④".into());
+    assert_eq!(sleepy_jw::draft::restore_draft_config(&snap).term_week_count, 0);
+}
+
+#[test]
+fn source_metadata_long_path_ascii_and_bounds_are_preserved() {
+    // JwSgSourceMetadata.kt:41 value.toString().toLongOrNull(): 消费点限定
+    // value is Number(org.json 数字串会转 Number, 但全角串 Character.digit
+    // 判 ASCII 才转 → 全角串在安卓仍是 String 被 is Number 拒), 故 long 路径
+    // 实际输入恒 ASCII; 修复不得改变 Number 主路径与边界。
+    let ok = r#"{"schemaVersion":1,"config":{"semesterTotalWeeks":24,"firstDayOfWeek":7}}"#;
+    assert!(sleepy_jw::draft::JwSgSourceMetadata::read(ok).is_some());
+    let over = r#"{"schemaVersion":1,"config":{"semesterTotalWeeks":367}}"#;
+    assert!(sleepy_jw::draft::JwSgSourceMetadata::read(over).is_none());
+    let neg = r#"{"schemaVersion":1,"config":{"defaultBreakDuration":-1}}"#;
+    assert!(sleepy_jw::draft::JwSgSourceMetadata::read(neg).is_none());
+}

@@ -305,3 +305,49 @@ fn blank_name_is_never_taken_and_blank_base_falls_back_to_default() {
     assert_eq!(suggest_unique_name("  ", &[], &[], "默认"), "默认");
     assert_eq!(suggest_unique_name("我的表", &[], &[], "默认"), "我的表");
 }
+
+// ---- parseFlexibleLocalTime toIntOrNull Unicode Nd 语义(修复轮 1 Important 2) ----
+// TimeTableUtils.kt:1035-1037 三段全走 toIntOrNull; BMP Nd 合法, 增补平面拒绝。
+
+#[test]
+fn fullwidth_clock_digits_are_accepted_in_flexible_time() {
+    use sleepy_jw::pipeline::import_policy::effective_course_time;
+    // 全角 "８:５" → 08:05(段宽不限怪癖保留)。
+    assert_eq!(
+        effective_course_time(true, "８:５", "９:４５", 1, 1, ""),
+        Some(("08:05".to_string(), "09:45".to_string()))
+    );
+    // 全角两位 "１６:００"。
+    assert_eq!(
+        effective_course_time(true, "１６:００", "１７:３０", 1, 1, ""),
+        Some(("16:00".to_string(), "17:30".to_string()))
+    );
+}
+
+#[test]
+fn supplementary_plane_single_digit_minute_is_rejected_in_flexible_time() {
+    use sleepy_jw::pipeline::import_policy::effective_course_time;
+    // U+1D7E0=8(单位数分钟, 不会被 0..59 范围检查偶然拒): 安卓 toIntOrNull
+    // 按 UTF-16 char 迭代, 增补平面代理对 Character.digit(char) = -1 → null。
+    assert_eq!(effective_course_time(true, "8:\u{1D7E0}", "9:00", 1, 1, ""), None);
+    // 小时位同理(U+1D7D8=0, 单位数小时)。
+    assert_eq!(effective_course_time(true, "\u{1D7D8}:00", "9:00", 1, 1, ""), None);
+    // 第三段(秒)解析失败怪癖保留: parts.getOrNull(2)?.toIntOrNull() ?: 0 —
+    // 段存在但 toIntOrNull=null 时 ?: 0 兜底, 秒回退 0 而非整卡拒绝。
+    assert_eq!(
+        effective_course_time(true, "8:00:\u{1D7E0}", "9:00", 1, 1, ""),
+        Some(("08:00".to_string(), "09:00".to_string()))
+    );
+}
+
+#[test]
+fn flexible_time_ascii_quirks_are_preserved_after_unicode_fix() {
+    use sleepy_jw::pipeline::import_policy::effective_course_time;
+    // 分量内不 trim; 缺第三段补 0; 越界拒绝。
+    assert_eq!(effective_course_time(true, "8: 5", "9:00", 1, 1, ""), None);
+    assert_eq!(
+        effective_course_time(true, "8:5", "9:0:30", 1, 1, ""),
+        Some(("08:05".to_string(), "09:00:30".to_string()))
+    );
+    assert_eq!(effective_course_time(true, "24:00", "25:00", 1, 1, ""), None);
+}
