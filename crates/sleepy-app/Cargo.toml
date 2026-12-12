@@ -28,3 +28,8 @@ auto-launch.workspace = true
 # 版本对位 Cargo.lock 已锁 0.2.191。
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+
+# desktop-2: GTK 共存冒烟(wry 0.58 build_gtk 实物核验用 gtk 0.19, 不 re-export)。
+# CI only, 本机禁执行; 控制器批准接线(NEEDS_CONTEXT 答复)。
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gtk = "0.19"

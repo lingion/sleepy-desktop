@@ -3818,6 +3818,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "fancy-regex",
+ "gtk",
  "libc",
  "notify-rust",
  "scraper",
