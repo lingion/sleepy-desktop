@@ -402,11 +402,17 @@ pub(crate) fn kotlin_to_int_or_null(s: &str) -> Option<i32> {
 }
 
 /// Java Character.digit(ch, 10): Unicode Nd 类别按块内偏移取值, 其他 → None。
-/// Rust char::to_digit(10) 只认 ASCII 不能替代; Nd 判定用 fancy-regex \p{Nd}
-/// (对位 core format/native.rs java_is_digit 先例)。Nd 恒为 10 连续码点一块,
-/// 自块首向后走 ≤9 步命中块首即得偏移; 非 Nd 字符 ≤9 步内必遇非 Nd 提前退出,
-/// 常见路径 O(1), 免全码点扫描。
+/// Kotlin toIntOrNull 按 UTF-16 Char 迭代, char 重载只及 BMP: 增补平面 Nd
+/// (如数学双线数字 U+1D7D8..) 在安卓 null 跳课 (JDK oracle SuppOracle 实证),
+/// 入口收窄 >0xFFFF 一律 None; BMP 内 Nd 块自 Unicode 13 无增删, 同时消除
+/// JDK Unicode 版本漂移。Rust char::to_digit(10) 只认 ASCII 不能替代;
+/// Nd 判定用 fancy-regex \p{Nd} (对位 core format/native.rs java_is_digit 先例)。
+/// Nd 恒为 10 连续码点一块, 自块首向后走 ≤9 步命中块首即得偏移; 非 Nd 字符
+/// ≤9 步内必遇非 Nd 提前退出, 常见路径 O(1), 免全码点扫描。
 fn character_digit_10(c: char) -> Option<u32> {
+    if c as u32 > 0xFFFF {
+        return None;
+    }
     if c.is_ascii_digit() {
         return Some(c as u32 - '0' as u32);
     }

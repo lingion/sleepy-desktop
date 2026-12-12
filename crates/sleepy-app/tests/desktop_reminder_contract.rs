@@ -476,6 +476,19 @@ fn own_time_inner_whitespace_is_not_trimmed_and_skips_course() {
 }
 
 #[test]
+fn own_time_supplementary_plane_digits_are_skipped_like_kotlin_char_iteration() {
+    // Kotlin toIntOrNull 按 UTF-16 Char 迭代, Character.digit(char,10) 只及 BMP;
+    // 增补平面 Nd (数学双线数字 U+1D7E0/U+1D7D8) 在安卓 null 跳课
+    // (JDK oracle SuppOracle: toIntOrNull(supp8)=null; digit(codePoint)=8 但 char 代理项=-1)。
+    // 单位数分钟形态 "𝟠:𝟘": 旧实现块首回退算法在相邻增补 Nd 块间永不遇非 Nd,
+    // 全部增补数字误映射 9 → 误排 09:09 闹钟 (方向与 F1 相反: 收了安卓拒的课)。
+    // 复审原例 "𝟠:𝟘𝟘" 因 m=99 越界被范围检查偶然拒绝, 不构成红证, 故用单位数分钟。
+    assert!(resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}").armed.is_empty());
+    // 双位数分钟形态一并锁定 (修复后两形态皆跳)。
+    assert!(resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}\u{1D7D8}").armed.is_empty());
+}
+
+#[test]
 fn own_time_overflow_component_is_skipped_not_wrapped() {
     assert!(resync_single_own_time_course("99999999999:00").armed.is_empty());
 }
