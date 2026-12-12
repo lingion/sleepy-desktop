@@ -12,6 +12,7 @@ pub mod migration;
 pub mod model;
 pub mod period_deletion;
 pub mod prefs;
+pub mod share;
 pub mod smart_period;
 pub mod time_table;
 pub mod undo;

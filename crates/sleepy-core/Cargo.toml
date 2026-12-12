@@ -20,4 +20,13 @@ scraper.workspace = true
 ego-tree = "0.11"
 md-5 = "0.10"
 base64.workspace = true
+aes-gcm.workspace = true
+rand.workspace = true
+# 分享链接编码必须 zlib-rs 后端: 输出与 java.util.zip.Deflater 逐字节一致
+# (miniz_oxide 输出不同, 黄金向量锁定禁回退)。
+flate2 = { workspace = true, features = ["zlib-rs"] }
 zip = { workspace = true, default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+# 分享密钥表派生关系锁(运行时硬编码字节表逐值, sha2 仅测试用)。
+sha2.workspace = true
