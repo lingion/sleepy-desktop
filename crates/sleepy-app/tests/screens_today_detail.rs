@@ -212,16 +212,8 @@ fn blank_layer_member_names_fall_back_placeholder() {
     assert!(top.rows.iter().flat_map(|r| r.label.split('、')).any(|n| n == "—"), "空名图层成员显示 —");
 }
 
-// ===== 删除守卫与撤回(core-6 接缝) =====
-
-#[test]
-fn delete_guard_blocks_while_pending_and_allows_otherwise() {
-    let pending = DeleteState::Pending { course_id: 1, active: true };
-    assert_eq!(DeleteGuard::Blocked, delete_guard(&pending, 1));
-    assert_eq!(DeleteGuard::Allowed, delete_guard(&pending, 2), "仅守卫当前删除目标");
-    let idle = DeleteState::Idle;
-    assert_eq!(DeleteGuard::Allowed, delete_guard(&idle, 1));
-}
+// ===== 撤回(core-6 接缝) =====
+// 修复轮 1(⚠️3): delete_guard 测试随超规格守卫一并移除(基线无实锚, 检索证据见修复报告)。
 
 #[test]
 fn undo_availability_is_read_only_from_injected_source() {

@@ -219,30 +219,12 @@ pub fn edit_entry_decision(course_id: i64) -> EditEntryDecision {
     EditEntryDecision { dismiss: true, route_course_id: Some(course_id) }
 }
 
-// ==================== 删除守卫与撤回(core-6 接缝) ====================
-
-/// 宿主注入的待撤回删除快照(删除动作本体在宿主编辑流, 本层只判守卫)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeleteState {
-    Idle,
-    Pending { course_id: i64, active: bool },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeleteGuard {
-    Allowed,
-    Blocked,
-}
-
-/// 删除守卫: 同课删除待撤回期间禁止再次删除(防重复入栈), 其余放行。
-pub fn delete_guard(state: &DeleteState, course_id: i64) -> DeleteGuard {
-    match state {
-        DeleteState::Pending { course_id: pending, active: true } if *pending == course_id => {
-            DeleteGuard::Blocked
-        }
-        _ => DeleteGuard::Allowed,
-    }
-}
+// ==================== 撤回(core-6 接缝) ====================
+// 修复轮 1(⚠️3): 原 delete_guard/DeleteState/DeleteGuard 已删除 —
+// 基线全库检索无 pending 删除守卫实锚(CourseDetailSheet/TodayScreen 无删除入口;
+// ScheduleViewModel.deleteCourse:833-838 直通 repo; ScheduleRepository.deleteCourse:737-744
+// captureForUndo 后直删无守卫; AddCourseScreen:942-962 只有 showDeleteConfirm 确认弹窗),
+// 属超规格发明, 按裁决移除。删除动作本体在宿主编辑流, 本层只留撤回接缝。
 
 /// core-6 UndoManager 只读注入接缝(参照 screens-1 ScheduleUndoSource):
 /// 撤销栈本体由 core-6 提供, 本层只消费可用性快照, 严禁第二份实现。
