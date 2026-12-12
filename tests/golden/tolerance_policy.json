@@ -1,0 +1,52 @@
+{
+  "status": "proposal_pending_controller_adjudication",
+  "note": "desktop-2 金像容差提案 (brief 控制器增补 1): 逐条覆盖 glass-3 审查移交验收点, 禁笼统全图容差。数值未经实跑标定, CI 首跑后按实测收敛, 改动须控制器裁决。像素容差 = 8bit 通道绝对差上限; max_fraction = 该区域内超差像素占比上限。区域矩形 rel_rect = [x0,y0,x1,y1] 归一化。区域参数化说明: 发丝/AA 坡是沿轮廓的窄环带, 静态矩形近似会吞掉轮廓外大片默认区, 故发丝类规则限定 glass_light/glass_dark 主题的小窗与 Dock 区域, 细粒度环带裁切待渲染批提供 pane 轮廓元数据后升级为几何掩码 (记档不阻塞)。",
+  "density_assumption": "截屏 DPI=1.0, 1px=1dp; density=2 标定值经换算落 8bit 通道域 (0.75 峰值覆盖率 ≈ 覆盖率域, 非通道差直译)。",
+  "default": {
+    "per_pixel_max_abs": 6,
+    "max_fraction": 0.002,
+    "rationale": "文本光栅化 (vello_cpu) 与 GPU 光栅化的全局亚像素差; 6/255 ≈ 2.4% 通道漂移, 占比 0.2% 防大面积结构位移。禁按全图一刀切放宽到更高值。"
+  },
+  "regions": [
+    {
+      "name": "glass3_hairline_outer_half_band",
+      "target_glob": "widget/**/glass_*.png",
+      "rel_rect": [0.0, 0.0, 1.0, 0.06],
+      "per_pixel_max_abs": 10,
+      "max_fraction": 0.02,
+      "acceptance_point": "发丝线外半带 0.25dp 区: 预乘 SRC_OVER 合成, 外半带输出恰为 border.rgb*ha (glass-3 N1)。验收方式是逐值断言 (RGB 通道预期 = border 色×ha), 容差只吸收 llvmpipe 覆盖率量化: ha 离散化到 8bit 预乘域后单像素最大误差 border.a*0.5/255 量级, 提案 10/255 覆盖覆盖率斜坡 ±1 档; 禁混入 tint 色, 若实测外半带色偏向 tint 即判失败不看占比。"
+    },
+    {
+      "name": "glass3_aa_slope_1dp_calibration",
+      "target_glob": "widget/**/glass_*.png",
+      "rel_rect": [0.0, 0.0, 1.0, 0.06],
+      "per_pixel_max_abs": 16,
+      "max_fraction": 0.03,
+      "acceptance_point": "AA 坡按 1dp 校准非 1px: density=2 时中心线峰值覆盖率 0.75, 带宽积分约 0.56dp (glass-3 坑位 4 像素注记)。DPI=1 截屏下 1dp=1px, 峰值覆盖率按 0.75×(density 换算) 标定; 容差 16/255 ≈ 覆盖率 ±0.0625 (1/16 亚像素档), 禁按理想 0.5dp 积分值验收。"
+    },
+    {
+      "name": "glass3_sdf_tail_truncation_05_075",
+      "target_glob": "widget/**/glass_*.png",
+      "rel_rect": [0.0, 0.94, 1.0, 1.0],
+      "per_pixel_max_abs": 8,
+      "max_fraction": 0.0,
+      "acceptance_point": "sdf∈[0.5,0.75) 尾部被早退截断 (glass-3 坑位 4): 该尾带实际无输出, 基线必须同为截断态; 区域超差占比上限 0 = 禁出现『理想 AA 尾』像素, 若 actual 在尾带长出基线没有的覆盖率像素即失败 (方向性判据, 防实现回摆到无早退)。"
+    },
+    {
+      "name": "glass3_corner_radius_u8_quantization",
+      "target_glob": "shell/**/glass_*.png",
+      "rel_rect": [0.0, 0.0, 0.12, 0.12],
+      "per_pixel_max_abs": 4,
+      "max_fraction": 0.05,
+      "acceptance_point": "角半径 u8 量化容差: 角弧覆盖率经 u8 量化后相邻像素最多差 1 档, 提案 4/255 吸收量化+亚像素采样双误差; 仅角部 12% 方区适用, 直边不适用。"
+    }
+  ],
+  "global_checks": [
+    {
+      "name": "glass3_rt_gamma_and_mip1",
+      "type": "mean_channel_shift",
+      "max_mean_abs_shift": 2.0,
+      "acceptance_point": "RT gamma 格式约束与 mip_level_count=1 (glass-3 坑位 3): sRGB/linear 混接是系统性整图色偏 (linear 入口会把中间调抬亮约 20-40/255), mip>1 平均化同理; 用全图 RGB 通道均值差 ≤2/255 判系统性漂移, 与区域像素容差正交, 不挤占文本亚像素容差。超阈值即失败并点名 gamma/mip 嫌疑。"
+    }
+  ]
+}
