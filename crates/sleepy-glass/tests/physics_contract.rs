@@ -325,10 +325,23 @@ fn spring_state_acceleration_matches_spring_force_balance() {
     let spring = physics::springs::press();
     state.spring_to(1.0, spring);
     state.tick_delta(0.016);
-    let expected = ((spring.stiffness * (state.target as f64 - state.value as f64)
+    let expected = ((spring.stiffness * (state.target - state.value) as f64
         - spring.damping * state.velocity as f64)
         / spring.mass) as f32;
     close_f32(state.acceleration(), expected, 1e-3);
+}
+
+#[test]
+fn spring_state_acceleration_subtracts_in_f32_before_f64_promotion() {
+    // LiquidGlassPhysics.kt:234: target 与 value 都是 Float，Kotlin 先执行
+    // Float 减法，再由 Double stiffness 把差值提升为 Double。
+    // 2^25 的 f32 ULP 为 4，target-value 的真实值 33554427 在 f32 中
+    // 舍入为 33554428；先提升 f64 再减则保留 33554427。
+    let mut state = SpringState::new(5.0);
+    state.spring_to(33_554_432.0, physics::springs::press());
+    // mass=1, stiffness=311, velocity=0:
+    // (311 * 33554428) as f32 = 10435427328。
+    close_f32(state.acceleration(), 10_435_427_328.0, 0.0);
 }
 
 // ---------------------------------------------------------------------

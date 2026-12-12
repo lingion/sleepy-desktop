@@ -227,7 +227,9 @@ impl SpringState {
         if self.simulation.is_none() {
             return 0.0;
         }
-        ((sp.stiffness * (self.target as f64 - self.value as f64)
+        // Kotlin :234 `target - value` 两操作数均为 Float, 先在 f32 中相减,
+        // 再被 Double stiffness 提升为 f64; 先提升再减会少一次 f32 舍入。
+        ((sp.stiffness * (self.target - self.value) as f64
             - sp.damping * self.velocity as f64)
             / sp.mass) as f32
     }
