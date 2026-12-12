@@ -3,4 +3,5 @@
 
 pub mod boot_clock;
 pub mod prefs_bridge;
+pub mod session;
 pub mod window;
