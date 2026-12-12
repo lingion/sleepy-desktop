@@ -13,6 +13,16 @@ fn format_hm(time: NaiveTime) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
+/// Kotlin Char.isWhitespace = Character.isWhitespace ∪ Character.isSpaceChar。
+/// 判定式逐字对齐 theme/course_color.rs kotlin_char_is_whitespace (该函数私有,
+/// 公开面只导出 kotlin_is_blank; trim 消费点在此复刻并承担同步义务:
+/// course_color/custom.rs/core format 三处副本变更时本副本须同轮跟改)。
+/// = {09..0D, 1C..20, 2007} ∪ Rust White_Space 去 NEL U+0085。
+fn kotlin_char_is_whitespace(c: char) -> bool {
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
+        || (c.is_whitespace() && c != '\u{0085}')
+}
+
 /// 单表课程 (DailyTableCourses :8)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DailyTableCourses {
@@ -40,7 +50,7 @@ pub fn build_daily_schedule_summary(tables: &[DailyTableCourses]) -> DailySchedu
         .flat_map(|t| {
             let nodes = parse_nodes(&t.table.time_json);
             t.courses.iter().map(move |course| {
-                let start_time = if course.own_time && !course.start_time.trim().is_empty() {
+                let start_time = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
                     parse_local_time(&course.start_time)
                 } else {
                     nodes
@@ -115,7 +125,7 @@ impl DailyAgendaItem {
             .start_time
             .map(format_hm)
             .unwrap_or_else(|| unknown_time.to_string());
-        let room = if self.first().course.room.trim().is_empty() {
+        let room = if crate::theme::course_color::kotlin_is_blank(&self.first().course.room) {
             unknown_room.to_string()
         } else {
             self.first().course.room.clone()
@@ -190,7 +200,7 @@ pub fn build_daily_agenda(
         let start = entry.start_time;
         let identity = match (start, end) {
             (Some(start), Some(end))
-                if end > start && !course.course_name.trim().is_empty() && !course.room.trim().is_empty() =>
+                if end > start && !crate::theme::course_color::kotlin_is_blank(&course.course_name) && !crate::theme::course_color::kotlin_is_blank(&course.room) =>
             {
                 Some(Identity {
                     date,
@@ -258,7 +268,9 @@ pub fn notification_source_labels(tables: &[TimeTable], unknown_table: &str) -> 
     let mut labels: BTreeMap<i64, String> = distinct
         .iter()
         .map(|t| {
-            let name = t.name.trim();
+            // :71 name.trim().ifBlank; trim/isBlank 皆 Kotlin Char.isWhitespace 口径
+            // (含 NBSP/2007/202F, 不含 NEL), 走 theme course_color 单点谓词 (JDK 核验)。
+            let name = t.name.trim_matches(kotlin_char_is_whitespace);
             let name = if name.is_empty() { unknown_table } else { name };
             (t.id, shorten(name))
         })

@@ -314,6 +314,62 @@ fn long_source_labels_preserve_ends_and_disambiguate_omitted_middle() {
     assert_eq!(16, shortened.chars().count());
 }
 
+// ==================== Fix round 1 M2: isNotBlank/trim 走 Kotlin 口径 (JDK oracle 实证) ====================
+
+#[test]
+fn figure_space_only_room_is_blank_and_blocks_merge_identity() {
+    // JDK oracle: isBlank(U+2007)=true → room 判空白 → 无 Identity 不合并。
+    // Rust trim 不剥 U+2007 → 曾误判非空白参与合并。
+    let r = agenda(&[
+        entry_with(1, 1, "08:00", "09:00", "A", "\u{2007}"),
+        entry_with(2, 2, "08:00", "09:00", "A", "\u{2007}"),
+    ]);
+    assert_eq!(2, r.items.len());
+}
+
+#[test]
+fn nel_only_room_is_non_blank_and_still_merges_across_tables() {
+    // JDK oracle: isBlank(U+0085)=false → room 非空白参与 Identity → 跨表合并。
+    // Rust trim 误剥 NEL → 曾判空白拒绝合并拆两条。
+    let r = agenda(&[
+        entry_with(1, 1, "08:00", "09:00", "A", "\u{0085}"),
+        entry_with(2, 2, "08:00", "09:00", "A", "\u{0085}"),
+    ]);
+    assert_eq!(1, r.items.len());
+}
+
+#[test]
+fn nbsp_padded_source_name_is_kotlin_trimmed_to_same_label_and_disambiguated() {
+    // Kotlin trim 剥 NBSP (U+00A0): "主修\u{A0}" 与 "主修" 同标签 → #id 消歧。
+    let mut a = entry(1).table;
+    a.name = "主修\u{00A0}".into();
+    let mut b = entry(2).table;
+    b.name = "主修".into();
+    let labels = notification_source_labels(&[a, b], "Unnamed");
+    assert_eq!(Some(&"主修 #1".to_string()), labels.get(&1));
+    assert_eq!(Some(&"主修 #2".to_string()), labels.get(&2));
+}
+
+#[test]
+fn figure_space_only_source_name_is_blank_and_uses_unknown_fallback() {
+    // JDK oracle: trim(U+2007)="" → ifBlank 兜底。Rust trim 不剥 → 曾漏兜底。
+    let mut a = entry(1).table;
+    a.name = "\u{2007}".into();
+    let b = entry(2).table;
+    let labels = notification_source_labels(&[a, b], "Unnamed");
+    assert!(labels.get(&1).unwrap().starts_with("Unnamed"));
+}
+
+#[test]
+fn nel_only_own_start_is_non_blank_and_does_not_fall_back_to_nodes() {
+    // DailyScheduleSummary.kt: ownTime && startTime.isNotBlank; NEL 非空白 →
+    // 用原串 parse 失败 → None 排尾, 不回退节次时间。
+    let mut c = summary_course(1, 1, 1, Some("\u{0085}"));
+    c.start_time = "\u{0085}".into();
+    let s = build_daily_schedule_summary(&[wrap(summary_table(1, "主课表", "08:00"), vec![c])]);
+    assert_eq!(None, s.entries[0].start_time);
+}
+
 #[test]
 fn relative_notifications_expire_at_next_local_midnight_with_minimum_one_ms() {
     // Naive 注入: 时区/DST 归生产 Clock 实现 (安卓 ZoneId.systemDefault 对位)。
