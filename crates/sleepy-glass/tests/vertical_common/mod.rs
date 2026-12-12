@@ -1,13 +1,14 @@
-//! 竖排契约测试共用:固定度量表(Noto Sans SC 三档子集实测 advance / upem)
-//! 与 mock measure 注入。
+//! 竖排契约测试共用:固定度量表(Noto Sans SC Regular/Bold 两档子集实测
+//! advance / upem)与 mock measure 注入。
 //!
 //! 度量分离裁决(控制器 2026-12-12): 契约测试锁**算法行为**(token 边界/
 //! 截断决策/字号选择/兜底触发),度量经 `Measure` trait 注入;黄金值用
 //! 本文件的「Noto Sans SC 子集 + 固定度量表」。真实 egui 度量下的像素级
 //! 对照归金像轨(CI),不在本文件范围。
 //!
-//! 表来源: fontTools 读 crates/sleepy-app/assets/fonts/NotoSansSC-Regular.otf
+//! 表来源: fontTools 4.60.2 读 crates/sleepy-app/assets/fonts/NotoSansSC-Regular.otf
 //! 与 NotoSansSC-Bold.otf 的 hmtx,advance / unitsPerEm(upem=1000),f32。
+//! 再生成脚本与完整命令见同目录 gen_metrics.py 头注。
 //! 基线同源双 Paint(:688 measurePaint=NORMAL 测单位高,:142/:782 BOLD 测
 //! 截断),故 Regular 表服务 measure_unit_height,Bold 表服务截断测量。
 //! 子集缺字(U+0009/U+FFFD/U+20000)按满宽 1.0 兜底;涉及这些字符的测试

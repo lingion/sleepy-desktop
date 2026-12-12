@@ -49,9 +49,9 @@ pub fn week_grid_body_geom_px(
     let body_h = (h_px - dp(6.0, density) * 2 - dp(56.0, density)).max(dp(20.0, density));
     let total_gap_h = dp(1.5, density) * (max_node + 1);
     let bands = meal_break_band_px(density, font_scale) * meal_break_count as f32;
-    // :175 (bodyH-totalGapH-bands)/maxNode.coerceAtLeast(1) — f32 整除后
-    // Kotlin 表达式为 Float(Int/Int)?源 :175 是 (bodyH - totalGapH - bands) / maxNode,
-    // bands 为 Float → Float 除法,再 coerceAtLeast(dp(3).toFloat())。
+    // :175 (bodyH - totalGapH - bands) / maxNode.coerceAtLeast(1):
+    // bands 为 Float → 整个表达式 Float 除法(非整除),
+    // 再 coerceAtLeast(dp(3).toFloat())。
     let slot_h = ((body_h as f32 - total_gap_h as f32 - bands) / max_node.max(1) as f32)
         .max(dp(3.0, density) as f32);
     (body_h, slot_h)
