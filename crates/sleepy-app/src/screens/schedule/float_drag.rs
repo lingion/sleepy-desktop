@@ -226,6 +226,16 @@ pub enum FloatMenuLayout {
 
 // ---- CourseFloatState(FloatOccurrence.kt:79-292) ----
 
+/// 归位动画启动凭据(修复轮1 F1): 宿主渲染批以此为动画作用域取消键。
+/// generation 单调递增, lift/spring_float_back/dismiss 都会翻新;
+/// 旧凭据在 return_animation_admits 下必被拒, 即使 tick 数值回到同值(1→0→1)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReturnAnimationLaunch {
+    pub generation: u64,
+    pub return_tick: i32,
+    pub course_id: i64,
+}
+
 /// 长按浮起状态容器 — 调用方持有, 翻页/周切换不丢。
 /// Compose 专属字段(overlayDragOwner/Animatable/cardBounds 订阅)以值字段/计数接缝表达。
 #[derive(Debug, Clone)]
@@ -262,6 +272,11 @@ pub struct CourseFloatState {
     pub snap_y: f32,
     pub snap_height: f32,
     pub return_tick: i32,
+    /// 动画代次键(修复轮1 F1): 每次 lift/spring_float_back/dismiss 单调递增。
+    /// 基线用 lift 归零 returnTick 重启 LaunchedEffect(CourseTableView.kt:655)取消旧
+    /// 归位协程; 纯逻辑层无协程, 以代次键把「旧动画作废」落进接缝 — tick 序列 1→0→1
+    /// 碰撞时仅比 tick 会误放行, 代次键仍拒绝。宿主渲染批以本键做取消判据。
+    pub return_animation_gen: u64,
     pub card_bounds: Option<FloatRect>,
     pub popup_row_bounds: Option<FloatRect>,
     pub popup_edit_bounds: Option<FloatRect>,
@@ -303,6 +318,7 @@ impl Default for CourseFloatState {
             snap_y: 0.0,
             snap_height: 0.0,
             return_tick: 0,
+            return_animation_gen: 0,
             card_bounds: None,
             popup_row_bounds: None,
             popup_edit_bounds: None,
@@ -328,8 +344,10 @@ impl CourseFloatState {
     }
 
     /// lift(:244-280): 快照原位并清全部瞬态拖拽字段; returnTick 归零取消归位任务。
+    /// 代次键递增: 归位中同 id 重 lift, 旧归位动画立即作废(基线靠协程取消, 此处落接缝)。
     pub fn lift(&mut self, course: Course, lift: FloatLift) {
         self.return_tick = 0;
+        self.return_animation_gen += 1;
         self.course = Some(course);
         self.day = lift.day;
         self.week = lift.week;
@@ -361,7 +379,9 @@ impl CourseFloatState {
     }
 
     /// dismiss(:283-293): 收层清瞬态; 原位快照保留(下一张卡 lift 重写)。
+    /// 代次键递增: 在途归位动画作废(基线 course===anchored 门闩翻 false 的等价物)。
     pub fn dismiss(&mut self) {
+        self.return_animation_gen += 1;
         self.course = None;
         self.dragging = false;
         self.edge_dir = 0;
@@ -396,11 +416,38 @@ impl CourseFloatState {
     }
 
     /// springFloatBack(CourseTableView.kt:783-788): 收拖拽 + returnTick 自增唤醒宿主弹簧归位。
+    /// 代次键递增: 新归位动画取代任何在途旧动画。
     pub fn spring_float_back(&mut self) {
         self.dragging = false;
         self.last_drag_dir_y = 0;
         self.drop_target = None;
         self.return_tick += 1;
+        self.return_animation_gen += 1;
+    }
+
+    /// 归位动画启动凭据(CourseTableView.kt:655-659 LaunchedEffect(returnTick) 的纯逻辑面):
+    /// returnTick>0 且有浮起卡时发出, 携代次+tick+课程身份快照。
+    /// 宿主渲染批以此为动画作用域键: 每次凭据变化即取消旧作用域(LaunchedEffect 等价物)。
+    pub fn return_animation_launch(&self) -> Option<ReturnAnimationLaunch> {
+        let course = self.course.as_ref()?;
+        if self.return_tick <= 0 {
+            return None;
+        }
+        Some(ReturnAnimationLaunch {
+            generation: self.return_animation_gen,
+            return_tick: self.return_tick,
+            course_id: course.id,
+        })
+    }
+
+    /// 归位动画逐帧写回门闩(FloatOccurrence.kt:225/:231 `!dragging && course === anchored`
+    /// 的纯逻辑等价): 代次相符(未被 lift/dismiss/新 spring 作废) + tick 相符 +
+    /// 同 id 浮起 + 非拖拽, 四者同时成立才准写 x/y。
+    pub fn return_animation_admits(&self, launch: &ReturnAnimationLaunch) -> bool {
+        !self.dragging
+            && self.return_animation_gen == launch.generation
+            && self.return_tick == launch.return_tick
+            && self.course.as_ref().map(|c| c.id) == Some(launch.course_id)
     }
 
     /// commitFloatDrop 提交前收拖拽(:826-833, issue #276):

@@ -973,3 +973,118 @@ fn slots_hit(state: &CourseFloatState, point: FloatRect) -> bool {
             .iter()
             .any(|r| r.contains(point.left, point.top))
 }
+// ===== 修复轮1 F1: 归位动画取消键(FloatOccurrence.kt:215-235/:259 + CourseTableView.kt:653-658) =====
+// 基线靠 lift 归零 returnTick 重启 LaunchedEffect 取消旧归位协程; 纯逻辑接缝以
+// 单调动画代次键 return_animation_gen 表达取消: 归位中同 id 重 lift, 旧协程写回必须被拒。
+
+#[test]
+fn relift_same_course_during_return_voids_the_old_return_animation() {
+    let mut state = lifted_state();
+    state.dragging = true;
+    state.spring_float_back();
+    let launch = state.return_animation_launch().expect("归位请求已发出");
+    assert!(state.return_animation_admits(&launch));
+    // 归位途中同 id 重 lift: returnTick 归零 + 代次递增, 旧协程作废。
+    let gen_before = state.return_animation_gen;
+    state.lift(
+        c(7, 2, 1, 2),
+        FloatLift {
+            day: 2, week: 1, start_node: 1, end_node: 2,
+            x: 140.0, y: 20.0, width: 40.0, height: 108.0, is_grey: false,
+        },
+    );
+    assert_eq!(0, state.return_tick);
+    assert!(state.return_animation_gen > gen_before);
+    assert!(state.return_animation_launch().is_none());
+    assert!(!state.return_animation_admits(&launch));
+}
+
+#[test]
+fn animation_generation_survives_the_one_zero_one_tick_collision() {
+    // tick 序列 1→0→1: 仅比 tick 会误放行旧协程, 代次键必须仍然拒绝。
+    let mut state = lifted_state();
+    state.spring_float_back();
+    let stale = state.return_animation_launch().unwrap();
+    assert_eq!(1, stale.return_tick);
+    state.lift(
+        c(7, 2, 1, 2),
+        FloatLift {
+            day: 2, week: 1, start_node: 1, end_node: 2,
+            x: 100.0, y: 0.0, width: 40.0, height: 108.0, is_grey: false,
+        },
+    );
+    state.spring_float_back();
+    assert_eq!(1, state.return_tick);
+    assert_eq!(stale.return_tick, state.return_tick);
+    assert!(!state.return_animation_admits(&stale));
+    let fresh = state.return_animation_launch().unwrap();
+    assert!(state.return_animation_admits(&fresh));
+}
+
+#[test]
+fn relift_different_course_voids_return_by_identity_and_generation() {
+    let mut state = lifted_state();
+    state.spring_float_back();
+    let launch = state.return_animation_launch().unwrap();
+    state.lift(
+        c(8, 3, 3, 1),
+        FloatLift {
+            day: 3, week: 1, start_node: 3, end_node: 3,
+            x: 80.0, y: 112.0, width: 40.0, height: 52.0, is_grey: false,
+        },
+    );
+    state.spring_float_back();
+    assert!(!state.return_animation_admits(&launch));
+}
+
+#[test]
+fn dragging_blocks_return_animation_writes() {
+    let mut state = lifted_state();
+    state.spring_float_back();
+    let launch = state.return_animation_launch().unwrap();
+    state.dragging = true;
+    assert!(!state.return_animation_admits(&launch));
+    state.dragging = false;
+    assert!(state.return_animation_admits(&launch));
+}
+
+#[test]
+fn dismiss_voids_inflight_return_animation() {
+    let mut state = lifted_state();
+    state.spring_float_back();
+    let launch = state.return_animation_launch().unwrap();
+    state.dismiss();
+    assert!(!state.return_animation_admits(&launch));
+    assert!(state.return_animation_launch().is_none());
+}
+
+#[test]
+fn generation_is_monotonic_across_lift_spring_and_dismiss() {
+    let mut state = lifted_state();
+    let g0 = state.return_animation_gen;
+    state.spring_float_back();
+    let g1 = state.return_animation_gen;
+    state.dismiss();
+    let g2 = state.return_animation_gen;
+    state.lift(
+        c(7, 2, 1, 2),
+        FloatLift {
+            day: 2, week: 1, start_node: 1, end_node: 2,
+            x: 100.0, y: 0.0, width: 40.0, height: 108.0, is_grey: false,
+        },
+    );
+    let g3 = state.return_animation_gen;
+    assert!(g1 > g0 && g2 > g1 && g3 > g2);
+}
+
+#[test]
+fn no_launch_without_pending_return_or_active_course() {
+    let mut state = CourseFloatState::default();
+    assert!(state.return_animation_launch().is_none());
+    let mut state = lifted_state();
+    assert!(state.return_animation_launch().is_none());
+    state.spring_float_back();
+    let launch = state.return_animation_launch().unwrap();
+    assert_eq!(1, launch.return_tick);
+    assert_eq!(7, launch.course_id);
+}
