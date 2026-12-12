@@ -32,9 +32,10 @@ pub struct NodeTime {
     pub end: NaiveTime,
 }
 
-/// 严格分钟钟面 "(?:[01]\d|2[0-3]):[0-5]\d", 先 trim(TimeTableUtils.parsePeriodClock)。
+/// 严格分钟钟面 "(?:[01]\d|2[0-3]):[0-5]\d", 先 Kotlin trim(JDK 空白集,
+/// U+001C 剥/U+0085 留; core-5 修 Rust trim 偏差)。TimeTableUtils.parsePeriodClock。
 fn parse_period_clock(raw: &str) -> Option<NaiveTime> {
-    let v = raw.trim();
+    let v = crate::format::kotlin_trim(raw);
     let b = v.as_bytes();
     if b.len() != 5 || b[2] != b':' {
         return None;
@@ -1123,4 +1124,166 @@ pub fn remap_renumbered_edge_courses(
             crate::model::Course { start_node: start, ..course.clone() }
         })
         .collect()
+}
+
+/// isPeriodTableValid(:755-756)。
+pub fn is_period_table_valid(time_json: &str) -> bool {
+    matches!(validate_time_json(time_json), PeriodValidationResult::Valid)
+}
+
+/// sanitizeTimeJsonForDisplayUncached(:766-782): 仅格式化归一, 真实钟面/身份/
+/// 元数据永不改。有效钟面且首尾有空白 → Kotlin trim 剥; 无效值原样可诊断;
+/// 非字符串 start/end 不动; 解析失败原样返回。键序保持文本插入序。
+/// 平台缝: 安卓 JSONArray.toString() 输出 HashMap 桶序, 此处保插入序 —
+/// 语义等价(键集合与值不变), 偏差记录见 task-core-5-report。
+pub fn sanitize_time_json_for_display(time_json: &str) -> String {
+    let Some((value, order)) = crate::wakeup::compat::orgjson::strict_value_ordered(time_json) else {
+        return time_json.to_string();
+    };
+    let serde_json::Value::Array(items) = &value else {
+        return time_json.to_string();
+    };
+    let array_orders = order.array_items();
+    let mut changed = false;
+    let mut rendered: Vec<String> = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let child = array_orders.get(index).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
+        let Some(obj) = item.as_object() else {
+            rendered.push(crate::wakeup::compat::orgjson::value_to_string(item));
+            continue;
+        };
+        let mut entries: Vec<(String, serde_json::Value)> = Vec::new();
+        for (key, _) in child.object_entries() {
+            let Some(v) = obj.get(key) else { continue };
+            let mut value = v.clone();
+            if (key == "start" || key == "end") && changed_flag_trim(v, &mut value) {
+                changed = true;
+            }
+            entries.push((key.clone(), value));
+        }
+        rendered.push(render_object(&entries));
+    }
+    if !changed {
+        return time_json.to_string();
+    }
+    format!("[{}]", rendered.join(","))
+}
+
+/// start/end 值: 字符串原语 + 有效钟面 + raw != kotlin_trim(raw) → 改写。
+fn changed_flag_trim(v: &serde_json::Value, out: &mut serde_json::Value) -> bool {
+    let serde_json::Value::String(raw) = v else { return false };
+    if parse_period_clock(raw).is_none() {
+        return false;
+    }
+    let trimmed = crate::format::kotlin_trim(raw);
+    if trimmed == raw {
+        return false;
+    }
+    *out = serde_json::Value::String(trimmed.to_string());
+    true
+}
+
+/// 对象紧凑渲染(org.json JSONObject.toString 无空白), 键序按传入序。
+fn render_object(entries: &[(String, serde_json::Value)]) -> String {
+    let parts: Vec<String> = entries
+        .iter()
+        .map(|(k, v)| {
+            // JSONObject.toString 对字符串带引号(value_to_string 是 optString
+            // 语义裸串, 不能用于序列化)。
+            format!("{}:{}", serde_json::to_string(k).unwrap(), serde_json::to_string(v).unwrap())
+        })
+        .collect();
+    format!("{{{}}}", parts.join(","))
+}
+
+/// findConflictForSlot(:785-813): 单节实时冲突检测。双空白豁免; 重复 node →
+/// DuplicateNode; 坏钟面 → InvalidFormat; end<=start → EndBeforeStart;
+/// 前后最近非空白邻节判 Overlap。无冲突/未知 node → None。
+pub fn find_conflict_for_slot(rows: &[TimeSlotRow], target_node: i32) -> Option<PeriodValidationResult> {
+    let blank = crate::format::kotlin_is_blank;
+    let target = rows.iter().find(|r| r.node == target_node)?;
+    if blank(&target.start) && blank(&target.end) {
+        return None;
+    }
+    if rows.iter().filter(|r| r.node == target_node).count() > 1 {
+        return Some(PeriodValidationResult::DuplicateNode { node: target_node });
+    }
+    let start = parse_period_clock(&target.start);
+    let end = parse_period_clock(&target.end);
+    let (Some(start), Some(end)) = (start, end) else {
+        return Some(PeriodValidationResult::InvalidFormat {
+            node: target.node,
+            raw_start: target.start.clone(),
+            raw_end: target.end.clone(),
+        });
+    };
+    if end <= start {
+        return Some(PeriodValidationResult::EndBeforeStart {
+            node: target.node,
+            start: target.start.clone(),
+            end: target.end.clone(),
+        });
+    }
+    let others: Vec<&TimeSlotRow> = rows
+        .iter()
+        .filter(|r| r.node != target_node && !blank(&r.start) && !blank(&r.end))
+        .collect();
+    let prev = others.iter().filter(|r| r.node < target_node).max_by_key(|r| r.node);
+    if let Some(prev) = prev {
+        if let Some(p_end) = parse_period_clock(&prev.end) {
+            if start < p_end {
+                return Some(PeriodValidationResult::Overlap {
+                    prev_node: prev.node,
+                    prev_end: prev.end.clone(),
+                    next_node: target.node,
+                    next_start: target.start.clone(),
+                });
+            }
+        }
+    }
+    let next = others.iter().filter(|r| r.node > target_node).min_by_key(|r| r.node);
+    if let Some(next) = next {
+        if let Some(n_start) = parse_period_clock(&next.start) {
+            if n_start < end {
+                return Some(PeriodValidationResult::Overlap {
+                    prev_node: target.node,
+                    prev_end: target.end.clone(),
+                    next_node: next.node,
+                    next_start: next.start.clone(),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// isTimeSlotOrderValid(:815-828): node 去重 + 双空白行豁免 + 按列表序
+/// start<end 且 start>=previousEnd。
+pub fn is_time_slot_order_valid(rows: &[TimeSlotRow]) -> bool {
+    let blank = crate::format::kotlin_is_blank;
+    let mut seen = std::collections::HashSet::new();
+    for row in rows {
+        if !seen.insert(row.node) {
+            return false;
+        }
+    }
+    let mut previous_end: Option<NaiveTime> = None;
+    for row in rows {
+        if blank(&row.start) && blank(&row.end) {
+            continue;
+        }
+        let (Some(start), Some(end)) = (parse_period_clock(&row.start), parse_period_clock(&row.end)) else {
+            return false;
+        };
+        if start >= end {
+            return false;
+        }
+        if let Some(prev) = previous_end {
+            if start < prev {
+                return false;
+            }
+        }
+        previous_end = Some(end);
+    }
+    true
 }
