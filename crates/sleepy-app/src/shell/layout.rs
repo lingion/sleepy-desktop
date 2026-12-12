@@ -30,6 +30,23 @@ pub const HALF_SPACING: f32 = 16.0;
 pub const GUTTER_WIDTH: f32 = 12.0;
 /// 左右卡圆角 (:786/:812 RoundedCornerShape(16.dp))。
 pub const CARD_CORNER_RADIUS: f32 = 16.0;
+/// 悬浮 Dock 胶囊本体高 (PillNavigationBar.kt:108 NavDockSpec.capsuleHeight)。
+/// 注意与玻璃 Dock BAR_HEIGHT 62 (glass::physics::dock) 是两个控件的常量,
+/// 禁止合并: 此处是经典/首帧估算用的自研 Pill 胶囊。
+pub const DOCK_CAPSULE_HEIGHT: f32 = 64.0;
+/// 胶囊底边悬浮高度 (PillNavigationBar.kt:107 NavDockSpec.bottomFloat)。
+pub const DOCK_BOTTOM_FLOAT: f32 = 12.0;
+
+/// Dock 遮挡余量 (DESIGN.md 不变量 8; :853-855):
+/// 实测遮挡高度 > 0 时注入实测值, 首帧 (0) 用 capsuleHeight+bottomFloat 估算。
+pub fn dock_bottom_inset(measured_overlay: f32) -> f32 {
+    if measured_overlay > 0.0 {
+        measured_overlay
+    } else {
+        DOCK_CAPSULE_HEIGHT + DOCK_BOTTOM_FLOAT
+    }
+}
+
 /// Rail 跑道胶囊宽 (:1019 size(width = 64.dp))。
 pub const COMBINED_CAPSULE_WIDTH: f32 = 64.0;
 /// Rail 跑道胶囊高 (:1019 size(height = 32.dp))。

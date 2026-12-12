@@ -3,9 +3,10 @@
 //! 锁的不变量: 600dp 阈值/横屏并列闸/逐帧重判/全部 dp 逐值/右半课表派生。
 
 use sleepy_app::shell::layout::{
-    effective_right_tab, is_split, split_geometry, split_panes, CARD_CORNER_RADIUS,
-    COMBINED_CAPSULE_HEIGHT, COMBINED_CAPSULE_WIDTH, GUTTER_WIDTH, HALF_SPACING,
-    OUTER_PADDING_HORIZONTAL, OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
+    dock_bottom_inset, effective_right_tab, is_split, split_geometry, split_panes,
+    CARD_CORNER_RADIUS, COMBINED_CAPSULE_HEIGHT, COMBINED_CAPSULE_WIDTH, DOCK_BOTTOM_FLOAT,
+    DOCK_CAPSULE_HEIGHT, GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL,
+    OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
 };
 use sleepy_app::shell::tabs::Tab;
 
@@ -73,6 +74,24 @@ fn effective_right_tab_maps_only_schedule_to_today() {
     assert_eq!(effective_right_tab(Tab::Today), Tab::Today);
     assert_eq!(effective_right_tab(Tab::Manage), Tab::Manage);
     assert_eq!(effective_right_tab(Tab::Mine), Tab::Mine);
+}
+
+#[test]
+fn dock_first_frame_inset_estimates_capsule_plus_float() {
+    // DESIGN.md 不变量 8 / :855 首帧 = NavDockSpec.capsuleHeight + bottomFloat。
+    // PillNavigationBar.kt:107-108: bottomFloat=12, capsuleHeight=64。
+    assert_eq!(DOCK_CAPSULE_HEIGHT.to_bits(), 64.0_f32.to_bits());
+    assert_eq!(DOCK_BOTTOM_FLOAT.to_bits(), 12.0_f32.to_bits());
+    assert_eq!(dock_bottom_inset(0.0).to_bits(), 76.0_f32.to_bits());
+}
+
+#[test]
+fn dock_measured_overlay_replaces_estimate() {
+    // :853-855 dockOverlayPx > 0 → 实测遮挡高度注入, 不再用估算。
+    assert_eq!(dock_bottom_inset(91.0).to_bits(), 91.0_f32.to_bits());
+    assert_eq!(dock_bottom_inset(0.5).to_bits(), 0.5_f32.to_bits());
+    // 实测尚未产生 (0) 时回到估算, 不出现零余量遮挡。
+    assert_eq!(dock_bottom_inset(0.0).to_bits(), 76.0_f32.to_bits());
 }
 
 #[test]
