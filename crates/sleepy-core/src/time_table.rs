@@ -1287,3 +1287,176 @@ pub fn is_time_slot_order_valid(rows: &[TimeSlotRow]) -> bool {
     }
     true
 }
+
+// ===== 手动节次编辑器生命周期(TimeTableUtils.kt:369/484/611-668/870-880) =====
+
+/// Kotlin 编辑器行(:369): 第五字段 pendingManualInsertion 是存储字段,
+/// 默认值 start.isBlank||end.isBlank。updateManualRowTime 完成失败(回绕钟面)
+/// 时保持 true, 已确立卡改成非法钟面保持 false — 无法从钟面纯派生。
+/// core TimeSlotRow 四字段不动(jw 四字段字面量构造禁破坏),
+/// 编辑器生命周期以本包装类型承载存储 flag。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualEditorRow {
+    pub row: TimeSlotRow,
+    pub pending_manual_insertion: bool,
+}
+
+impl From<TimeSlotRow> for ManualEditorRow {
+    /// Kotlin 数据类第五字段默认值(:369)。
+    fn from(row: TimeSlotRow) -> Self {
+        let pending_manual_insertion =
+            crate::format::kotlin_is_blank(&row.start) || crate::format::kotlin_is_blank(&row.end);
+        Self { row, pending_manual_insertion }
+    }
+}
+
+/// renumberManualRows(:619-630): 标准行重编 1..N; Before 保身份按 node 排序;
+/// After 顺延标准上界; 未完成卡(存储 flag)留尾部, 顺序 =
+/// before + established + after + unfinished。
+fn renumber_manual_rows(rows: &[ManualEditorRow]) -> Vec<ManualEditorRow> {
+    let standard: Vec<ManualEditorRow> = rows
+        .iter()
+        .filter(|r| r.row.edge_class.is_none())
+        .enumerate()
+        .map(|(index, r)| ManualEditorRow {
+            row: TimeSlotRow { node: index as i32 + 1, ..r.row.clone() },
+            ..r.clone()
+        })
+        .collect();
+    let mut before: Vec<ManualEditorRow> =
+        rows.iter().filter(|r| r.row.edge_class == Some(EdgeClass::Before)).cloned().collect();
+    before.sort_by_key(|r| r.row.node);
+    let mut after: Vec<ManualEditorRow> =
+        rows.iter().filter(|r| r.row.edge_class == Some(EdgeClass::After)).cloned().collect();
+    after.sort_by_key(|r| r.row.node);
+    let after: Vec<ManualEditorRow> = after
+        .into_iter()
+        .enumerate()
+        .map(|(index, r)| ManualEditorRow {
+            row: TimeSlotRow { node: standard.len() as i32 + index as i32 + 1, ..r.row },
+            ..r
+        })
+        .collect();
+    let (established, unfinished): (Vec<ManualEditorRow>, Vec<ManualEditorRow>) =
+        standard.into_iter().partition(|r| !r.pending_manual_insertion);
+    let mut result = before;
+    result.extend(established);
+    result.extend(after);
+    result.extend(unfinished);
+    result
+}
+
+/// removeAndRenumber(:484-485): 删除某 node 后重排标准节次 1..N,
+/// 保留 Before 身份并顺延 After 节次。
+pub fn remove_and_renumber(rows: &[ManualEditorRow], node: i32) -> Vec<ManualEditorRow> {
+    let kept: Vec<ManualEditorRow> = rows.iter().filter(|r| r.row.node != node).cloned().collect();
+    renumber_manual_rows(&kept)
+}
+
+/// appendEmptyRow(:611-617): 追加标准空行(时间留空, pending=true),
+/// 后置边缘随标准上界顺延; 新空卡移到视觉尾部(即使有边缘行)。
+pub fn append_empty_row(rows: &[ManualEditorRow]) -> Vec<ManualEditorRow> {
+    let next_node = rows.iter().filter(|r| r.row.edge_class.is_none()).count() as i32 + 1;
+    let mut extended = rows.to_vec();
+    extended.push(ManualEditorRow {
+        row: TimeSlotRow { node: next_node, start: String::new(), end: String::new(), edge_class: None },
+        pending_manual_insertion: true,
+    });
+    let numbered = renumber_manual_rows(&extended);
+    // single { edgeClass == null && node == nextNode }: 恰一行, 否则安卓抛异常。
+    let added_index = numbered
+        .iter()
+        .position(|r| r.row.edge_class.is_none() && r.row.node == next_node)
+        .expect("appendEmptyRow: renumbered rows must contain the new standard node");
+    let added = numbered[added_index].clone();
+    let mut result: Vec<ManualEditorRow> = numbered
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| *i != added_index)
+        .map(|(_, r)| r)
+        .collect();
+    result.push(added);
+    result
+}
+
+/// completeManualStart(:632-636): 双钟面有效且 end>start 才给 start。
+fn complete_manual_start(row: &TimeSlotRow) -> Option<NaiveTime> {
+    let first = parse_period_clock(&row.start)?;
+    let last = parse_period_clock(&row.end)?;
+    (last > first).then_some(first)
+}
+
+/// updateManualRowTime(:643-668): pending 卡双钟面有效且 end>start 才完成
+/// (置 pending=false 并按钟面插入既有确立卡序列, 相等 start 既有在前);
+/// 部分/回绕输入留原位且存储 flag 不变; 已确立卡改时间保 node 保 flag。
+/// start/end=None 表示不改该字段(Kotlin 默认参数)。
+pub fn update_manual_row_time(
+    rows: &[ManualEditorRow],
+    node: i32,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Vec<ManualEditorRow> {
+    let Some(previous) = rows.iter().find(|r| r.row.node == node) else {
+        return rows.to_vec();
+    };
+    let updated_row = TimeSlotRow {
+        start: start.unwrap_or(&previous.row.start).to_string(),
+        end: end.unwrap_or(&previous.row.end).to_string(),
+        ..previous.row.clone()
+    };
+    let completed_start = if previous.row.edge_class.is_none() && previous.pending_manual_insertion {
+        complete_manual_start(&updated_row)
+    } else {
+        None
+    };
+    // 完成失败/部分输入: 保持原存储 flag(回绕 pending 卡仍 true,
+    // 已确立卡非法钟面仍 false); 完成成功: 显式置 false(:664)。
+    let updated = ManualEditorRow {
+        row: updated_row,
+        pending_manual_insertion: if completed_start.is_some() {
+            false
+        } else {
+            previous.pending_manual_insertion
+        },
+    };
+    let edited: Vec<ManualEditorRow> = rows
+        .iter()
+        .map(|r| if r.row.node == node { updated.clone() } else { r.clone() })
+        .collect();
+    let Some(completed_start) = completed_start else { return edited };
+
+    let (established, unfinished): (Vec<ManualEditorRow>, Vec<ManualEditorRow>) = edited
+        .iter()
+        .filter(|r| r.row.edge_class.is_none() && r.row.node != node)
+        .cloned()
+        .partition(|r| !r.pending_manual_insertion);
+    // 只插新完成卡; 既有卡可能钟面非法, 相等 start 保持既有在前。
+    let insertion_index = established
+        .iter()
+        .position(|r| parse_period_clock(&r.row.start).is_some_and(|s| s > completed_start))
+        .unwrap_or(established.len());
+    let mut ordered = established;
+    ordered.insert(insertion_index, updated);
+    ordered.extend(unfinished);
+    let mut with_edges: Vec<ManualEditorRow> =
+        edited.iter().filter(|r| r.row.edge_class.is_some()).cloned().collect();
+    with_edges.extend(ordered);
+    renumber_manual_rows(&with_edges)
+}
+
+/// effectiveRowsForConfirm(:870-880): 确认流唯一真源。绑既有表(id>0 且在
+/// 列表中) → 该表 timeJson 解析行; None/-1/找不到 → 手动行原样穿透。
+pub fn effective_rows_for_confirm(
+    manual_rows: &[TimeSlotRow],
+    bind_id: Option<i64>,
+    tables: &[(i64, String)],
+) -> Vec<TimeSlotRow> {
+    let Some(id) = bind_id else { return manual_rows.to_vec() };
+    if id <= 0 {
+        return manual_rows.to_vec();
+    }
+    let Some(json) = tables.iter().find(|(tid, _)| *tid == id).map(|(_, j)| j) else {
+        return manual_rows.to_vec();
+    };
+    parse_time_slot_rows(json)
+}
