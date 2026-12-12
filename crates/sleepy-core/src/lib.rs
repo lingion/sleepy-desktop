@@ -15,7 +15,6 @@ pub mod prefs;
 pub mod smart_period;
 pub mod time_table;
 pub mod undo;
-pub mod undo;
 pub mod wakeup;
 
 /// Parity baseline commit of the Android source this crate mirrors.
