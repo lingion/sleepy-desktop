@@ -10,3 +10,4 @@ pub mod frame;
 pub mod luma;
 pub mod scenes;
 pub mod uniforms;
+pub mod wire;

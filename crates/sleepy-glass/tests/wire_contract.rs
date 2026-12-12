@@ -1,0 +1,104 @@
+//! 接线层纯数据契约:uniform 字节化与 haze 高斯 pass 参数装配(不触 GPU)。
+//! 真源: haze_blur.wgsl BlurUniforms 布局(direction_size/origin/weights[16]);
+//! LiquidGlassEffect.kt:275-277 TileMode.CLAMP 两趟分离;glass-2 uniform 布局契约。
+
+use bytemuck::Zeroable;
+use sleepy_glass::pipeline::atlas::haze_atlas;
+use sleepy_glass::pipeline::blur::gaussian_kernel_1d;
+use sleepy_glass::pipeline::wire::{
+    blur_uniform, blur_uniform_bytes, haze_blur_pass_pair, uniform_bytes, MAX_BLUR_RADIUS,
+};
+use sleepy_glass::shader::{uniform_size_bytes, GlassUniforms};
+
+#[test]
+fn uniform_bytes_round_trips_and_preserves_padding() {
+    let mut u = GlassUniforms::zeroed();
+    u.u_size = [640.0, 480.0];
+    u.u_frame = [-0.0, -0.0, 0.5, 0.5];
+    u.u_haze = 12.0;
+    let bytes = uniform_bytes(&u);
+    assert_eq!(bytes.len(), uniform_size_bytes());
+    // u_size 在偏移 0,u_frame 在偏移 16(shader/mod.rs 布局)。
+    assert_eq!(&bytes[0..8], &[640.0f32, 480.0].map(f32::to_le_bytes).concat()[..]);
+    let frame: [f32; 4] = [
+        f32::from_le_bytes(bytes[16..20].try_into().unwrap()),
+        f32::from_le_bytes(bytes[20..24].try_into().unwrap()),
+        f32::from_le_bytes(bytes[24..28].try_into().unwrap()),
+        f32::from_le_bytes(bytes[28..32].try_into().unwrap()),
+    ];
+    assert_eq!(frame[0].to_bits(), (-0.0f32).to_bits(), "负零怪癖必须逐位保留");
+    // pad0(偏移 8..16)保持零。
+    assert!(bytes[8..16].iter().all(|&b| b == 0));
+    let back: GlassUniforms = bytemuck::pod_read_unaligned(&bytes);
+    assert_eq!(back.u_size, u.u_size);
+    assert_eq!(back.u_haze, 12.0);
+}
+
+#[test]
+fn blur_uniform_packs_symmetric_weights_center_first() {
+    let kernel = gaussian_kernel_1d(1.0); // 半径 ceil(3)=3,7 权重。
+    assert_eq!(kernel.len(), 7);
+    let b = blur_uniform(&kernel, [100.0, 60.0], [40.0, 60.0], false);
+    assert_eq!(b.direction_size, [0.0, 3.0, 100.0, 60.0]);
+    assert_eq!(b.origin, [40.0, 60.0, 0.0, 0.0]);
+    // 中心在 index 0;±j 共用 weights[j/4][j%4]。
+    assert_eq!(b.weights[0][0], kernel[3]);
+    assert_eq!(b.weights[0][1], kernel[4]);
+    assert_eq!(b.weights[0][3], kernel[6]);
+    assert_eq!(b.weights[1][0], 0.0, "半径外权重必须为 0");
+    assert_eq!(b.weights[15][3], 0.0);
+}
+
+#[test]
+fn blur_uniform_bytes_layout_is_288() {
+    let kernel = gaussian_kernel_1d(2.0);
+    let b = blur_uniform(&kernel, [10.0, 20.0], [0.0, 0.0], true);
+    let bytes = blur_uniform_bytes(&b);
+    assert_eq!(bytes.len(), 288); // 2×vec4 + 16×vec4,16 对齐。
+    assert_eq!(&bytes[0..4], &1.0f32.to_le_bytes(), "horizontal 标志在 x");
+}
+
+#[test]
+fn max_radius_63_is_accepted_and_64_panics() {
+    // 半径 63:核长 127。
+    let kernel = vec![1.0 / 127.0; 2 * MAX_BLUR_RADIUS + 1];
+    let b = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], true);
+    assert_eq!(b.direction_size[1], 63.0);
+}
+
+#[test]
+#[should_panic]
+fn radius_beyond_63_panics() {
+    let kernel = vec![0.0; 2 * (MAX_BLUR_RADIUS + 1) + 1];
+    let _ = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], true);
+}
+
+#[test]
+fn haze_pass_pair_reads_atlas_then_temp_writes_haze_slot() {
+    // 100×60 效果域,haze 12σ、sampled 0:padding=ceil(max(30,36,0))=36。
+    let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
+    let pair = haze_blur_pass_pair(&atlas, 12.0).expect("σ=12 半径 36 ≤63");
+    let [h, v] = pair;
+    // 第一趟:src=atlas 整图,clear 槽在 (0,0),输出 BlurTemp 全尺寸。
+    assert_eq!(h.direction_size[0], 1.0);
+    assert_eq!(&h.direction_size[2..4], &atlas.size_px);
+    assert_eq!(h.origin, [0.0, 0.0, 0.0, 0.0]);
+    // 第二趟:src=BlurTemp(clear 槽尺寸),frag_coord−haze 槽原点→temp 像素。
+    assert_eq!(v.direction_size[0], 0.0);
+    assert_eq!(
+        &v.direction_size[2..4],
+        &[atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()]
+    );
+    assert_eq!(v.origin[0], atlas.haze_bounds_px.left);
+    assert_eq!(v.origin[1], atlas.haze_bounds_px.top);
+    // 两趟同核(半径 ceil(3×12)=36)。
+    assert_eq!(h.direction_size[1], 36.0);
+    assert_eq!(v.direction_size[1], 36.0);
+    assert_eq!(h.weights, v.weights);
+}
+
+#[test]
+fn haze_pass_pair_skips_identity_kernel() {
+    let atlas = haze_atlas([100.0, 60.0], [0.0, 0.0], 0.0, 0.0, 0.0);
+    assert!(haze_blur_pass_pair(&atlas, 0.0).is_none(), "σ≤0 恒等,pass 跳过");
+}
