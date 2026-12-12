@@ -1,0 +1,5 @@
+//! Sleepy desktop app library: theme tokens (fonts/type scale/shape) and,
+//! later, the adaptive shell and screens. The binary (`main.rs`) wires these
+//! into eframe; integration tests consume this library in-memory.
+
+pub mod theme;
