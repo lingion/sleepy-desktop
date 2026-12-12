@@ -8,6 +8,7 @@ pub mod agenda;
 pub mod autostart;
 pub mod dnd;
 pub mod file_assoc;
+pub mod import_seam;
 pub mod notify;
 pub mod platform;
 pub mod reminder;
