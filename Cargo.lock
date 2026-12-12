@@ -3580,6 +3580,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "fancy-regex",
+ "libc",
  "scraper",
  "serde",
  "serde_json",

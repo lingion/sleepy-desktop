@@ -20,3 +20,7 @@ chrono.workspace = true
 fancy-regex.workspace = true
 wry.workspace = true
 scraper.workspace = true
+
+# shell-3 交付 2: Linux CLOCK_BOOTTIME 开机起点单调毫秒 (版本对位 Cargo.lock 已锁 0.2.191)。
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
