@@ -13,5 +13,6 @@ pub mod cookie_bridge;
 pub mod cookies;
 pub mod detect;
 pub mod frames;
+pub mod parsers_wiring;
 pub mod runtime;
 pub mod shell;
