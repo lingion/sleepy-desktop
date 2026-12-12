@@ -28,6 +28,9 @@ pub trait PrefsStore {
     fn get_long(&self, key: &str, default: i64) -> i64;
     fn get_float(&self, key: &str, default: f32) -> f32;
     fn get_string(&self, key: &str, default: &str) -> String;
+    /// 严格 string 读取: 键存在但类型不符 → panic (对齐 Kotlin getString 的 ClassCastException
+    /// 崩溃语义, 类型损坏不得吞成静默回退); 键缺失 → None (对齐 getString(key, null))。
+    fn get_string_strict(&self, key: &str) -> Option<String>;
     fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String>;
     fn put_bool(&mut self, key: &str, value: bool);
     fn put_int(&mut self, key: &str, value: i32);
@@ -130,6 +133,17 @@ impl PrefsStore for JsonFilePrefs {
         self.typed(key, PrefType::STRING)
             .map(|v| v.string.clone())
             .unwrap_or_else(|| default.to_string())
+    }
+
+    fn get_string_strict(&self, key: &str) -> Option<String> {
+        match self.entries.get(key) {
+            None => None,
+            Some(v) if v.kind == PrefType::STRING => Some(v.string.clone()),
+            Some(v) => panic!(
+                "ClassCastException: pref {key:?} holds {:?}, expected STRING",
+                v.kind
+            ),
+        }
     }
 
     fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String> {
@@ -562,11 +576,8 @@ impl<S: PrefsStore> AppPrefs<S> {
 
     pub fn get_ui_style(&self) -> UiStyle {
         let key = if self.store.contains(KEY_UI_STYLE) { KEY_UI_STYLE } else { KEY_DOCK_THEME };
-        if self.store.contains(key) {
-            UiStyle::from_key(Some(&self.store.get_string(key, "")))
-        } else {
-            UiStyle::from_key(None)
-        }
+        // getString(key, null): 类型不符抛 ClassCastException (strict 变体 panic 对齐), 缺失 null
+        UiStyle::from_key(self.store.get_string_strict(key).as_deref())
     }
 
     pub fn set_ui_style(&mut self, style: UiStyle) {

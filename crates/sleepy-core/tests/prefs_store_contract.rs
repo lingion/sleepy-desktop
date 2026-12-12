@@ -190,6 +190,25 @@ fn invalid_new_value_falls_back_without_resurrecting_old_glass() {
 }
 
 #[test]
+#[should_panic(expected = "ClassCastException")]
+fn ui_style_wrong_type_value_panics_like_class_cast() {
+    // 基线语义: prefs.getString(key, null) 对类型不符的存量值抛 ClassCastException,
+    // 不是静默降级 Classic (备份导入/手改 JSON 可造出此损坏)
+    let mut p = fresh();
+    p.store_mut().put_bool(KEY_UI_STYLE, true);
+    let _ = p.get_ui_style();
+}
+
+#[test]
+#[should_panic(expected = "ClassCastException")]
+fn dock_theme_wrong_type_value_panics_like_class_cast() {
+    // 无新键时走 legacy dock_theme 读取路径, 同样崩溃语义
+    let mut p = fresh();
+    p.store_mut().put_int(KEY_DOCK_THEME, 3);
+    let _ = p.get_ui_style();
+}
+
+#[test]
 fn legacy_accessors_use_the_new_single_source() {
     let mut p = fresh();
     p.set_dock_theme(DOCK_THEME_LIQUID_GLASS);
