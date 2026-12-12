@@ -28,16 +28,33 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            RANGE="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+            # PR 事件: base/head 不可解析或 rev-list 失败一律显式失败。
+            # 禁静默回退 (回退会跳过待检提交, 造成 commit-lint 假绿)。
+            if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
+               || ! git rev-parse --verify --quiet "${head}^{commit}" >/dev/null; then
+              echo "FAIL commit-lint: PR base/head 不可解析, 待检范围未知"; exit 2
+            fi
+            if ! shas=$(git rev-list "${base}..${head}"); then
+              echo "FAIL commit-lint: git rev-list ${base}..${head} 失败"; exit 2
+            fi
           else
-            RANGE="${{ github.event.before }}..${{ github.sha }}"
-            # 首推/强推 before 全零时退化为最近 50 条 (仅 push 事件)。
-            if ! git rev-parse "${{ github.event.before }}" >/dev/null 2>&1; then
-              RANGE="HEAD~50..HEAD"
+            # push 事件独有语义: 首推/强推 before 全零或不可解析时退化为
+            # 最近 50 条 (该回退只在 push 事件允许, 并在日志中显式声明)。
+            if git rev-parse --verify --quiet "${{ github.event.before }}^{commit}" >/dev/null; then
+              range="${{ github.event.before }}..${{ github.sha }}"
+            else
+              echo "NOTE commit-lint: push before 不可解析, 退化为 HEAD~50..HEAD"
+              range="HEAD~50..HEAD"
+            fi
+            if ! shas=$(git rev-list "$range"); then
+              echo "FAIL commit-lint: git rev-list $range 失败"; exit 2
             fi
           fi
           fail=0
           while read -r sha; do
+            [ -n "$sha" ] || continue
             author=$(git log -1 --format='%ae' "$sha")
             if [ "$author" != "lingion@hrbeu.edu.cn" ]; then
               echo "FAIL $sha author email: $author"; fail=1
@@ -46,10 +63,10 @@ jobs:
             if echo "$body" | grep -qiE '^Co-Authored-By:.*(Claude|Anthropic)'; then
               echo "FAIL $sha banned Co-Authored-By trailer"; fail=1
             fi
-            if echo "$body" | grep -qE '(Fixes|Closes|Resolves):?[[:space:]]+#[0-9]+'; then
+            if echo "$body" | grep -qEi '(Fixes|Closes|Resolves):?[[:space:]]+#[0-9]+'; then
               echo "FAIL $sha auto-close keyword"; fail=1
             fi
-          done < <(git rev-list "$RANGE" 2>/dev/null || git rev-list -50 HEAD)
+          done <<< "$shas"
           exit "$fail"
 
   fmt-clippy-test:
@@ -128,10 +145,15 @@ jobs:
         if: matrix.container != ''
         shell: bash
         run: |
+          set -euo pipefail
           bash packaging/linux/build_deb.sh target/release/sleepy-app dist
-          # appimagetool 官方 release (直连, 校验 sha256 后使用)。
+          # appimagetool 钉 1.9.1 (continuous 滚动无版本可复现), sha256 取
+          # 官方 release digest, 不匹配即失败 (sha256sum -c 非零退出)。
+          APPIMAGETOOL_VERSION=1.9.1
+          APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
           curl -fsSL -o /tmp/appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c -
           chmod +x /tmp/appimagetool
           # AppImage 自身需 FUSE; 容器内用 --appimage-extract-and-run。
           APPIMAGE_EXTRACT_AND_RUN=1 PATH="/tmp:$PATH" \
