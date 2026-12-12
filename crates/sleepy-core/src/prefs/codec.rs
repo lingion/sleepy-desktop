@@ -19,6 +19,7 @@ pub enum PrefType {
     LONG,
     FLOAT,
     STRING,
+    #[allow(non_camel_case_types)]
     STRING_SET,
 }
 
