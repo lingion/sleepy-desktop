@@ -2,5 +2,6 @@
 //! 真源: task-screens-1-brief.md; 行号证据一律冻结基线 b356e2349 blob。
 
 pub mod conflict;
+pub mod float_drag;
 pub mod grid;
 pub mod week;
