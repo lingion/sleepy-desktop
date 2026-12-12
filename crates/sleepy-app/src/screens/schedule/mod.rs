@@ -4,4 +4,5 @@
 pub mod conflict;
 pub mod float_drag;
 pub mod grid;
+pub mod header;
 pub mod week;
