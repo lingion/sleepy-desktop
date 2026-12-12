@@ -150,3 +150,74 @@ fn optical_constants_are_verbatim_in_wgsl() {
         assert!(LIQUID_GLASS_WGSL.contains(lit), "constant literal {lit} missing");
     }
 }
+#[test]
+fn every_uniform_field_offset_matches_rust_pod_layout() {
+    // 全字段偏移锁:WGSL struct 成员 offset 必须与 Rust Pod struct 的
+    // offset_of 一致(pad 字段跳过,但其占位由相邻实字段偏移间接锁定)。
+    let (module, _) = parse_and_validate();
+    let (_, ty) = module
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("GlassUniforms"))
+        .unwrap();
+    let naga::TypeInner::Struct { ref members, .. } = ty.inner else { panic!() };
+    macro_rules! check {
+        ($wgsl:literal, $rust:ident) => {{
+            let m = members
+                .iter()
+                .find(|m| m.name.as_deref() == Some($wgsl))
+                .unwrap_or_else(|| panic!("missing member {}", $wgsl));
+            assert_eq!(
+                m.offset as usize,
+                core::mem::offset_of!(GlassUniforms, $rust),
+                "offset mismatch for {}",
+                $wgsl
+            );
+        }};
+    }
+    check!("uSize", u_size);
+    check!("uFrame", u_frame);
+    check!("uSample", u_sample);
+    check!("uClamp", u_clamp);
+    check!("uTexels", u_texels);
+    check!("uHazeSample", u_haze_sample);
+    check!("uHazeClamp", u_haze_clamp);
+    check!("uHaze", u_haze);
+    check!("uVeil", u_veil);
+    check!("uShape", u_shape);
+    check!("uFrostRadiusMode", u_frost_radius_mode);
+    check!("uCorners", u_corners);
+    check!("uCircularCorners", u_circular_corners);
+    check!("uCurves", u_curves);
+    check!("uOptics", u_optics);
+    check!("uRefractionLimit", u_refraction_limit);
+    check!("uRefractionProfilePower", u_refraction_profile_power);
+    check!("uRefractionShoulder", u_refraction_shoulder);
+    check!("uFrostBand", u_frost_band);
+    check!("uFrostBandBlend", u_frost_band_blend);
+    check!("uLateralRefractionGain", u_lateral_refraction_gain);
+    check!("uEdgeFrost", u_edge_frost);
+    check!("uContourStroke", u_contour_stroke);
+    check!("uTint", u_tint);
+    check!("uLight", u_light);
+    check!("uGlow", u_glow);
+    check!("uGlowSpread", u_glow_spread);
+    check!("uEdge", u_edge);
+    check!("uDispersionProfile", u_dispersion_profile);
+    check!("uRim", u_rim);
+    check!("uOutlined", u_outlined);
+    check!("uProfile", u_profile);
+    check!("uProfile2", u_profile2);
+    check!("uProfileCenters", u_profile_centers);
+    check!("uExact1", u_exact1);
+    check!("uExact2", u_exact2);
+    check!("uShineTurns", u_shine_turns);
+    check!("uShineLit", u_shine_lit);
+    check!("uShineFloorLit", u_shine_floor_lit);
+    check!("uShineEnds", u_shine_ends);
+    check!("uShineShares", u_shine_shares);
+    check!("uPills", u_pills);
+    check!("uGoo", u_goo);
+    check!("uPillCurves", u_pill_curves);
+    check!("uPillCenters", u_pill_centers);
+}
