@@ -17,3 +17,4 @@ crc32fast.workspace = true
 chrono.workspace = true
 fancy-regex.workspace = true
 md-5 = "0.10"
+base64.workspace = true
