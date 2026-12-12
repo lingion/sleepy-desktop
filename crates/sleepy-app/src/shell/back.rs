@@ -4,8 +4,12 @@
 //! - :619-621 BackHandler(currentTab != homeTab) → setCurrentTab(homeTab)。
 //! - :622-630 BackHandler(currentTab == homeTab):
 //!   now - lastBackAt < 2000L → finish(); 否则 lastBackAt = now + Toast。
-//! 桌面对位: Esc/鼠标侧键 = 一次 back; 时间源注入 (假时钟可测),
-//! 桌面宿主用单调时钟毫秒对位 elapsedRealtime。
+//! 桌面对位: Esc/鼠标侧键 = 一次 back; 时间源注入 (假时钟可测)。
+//! 时钟契约 (接线批必读): now_ms 必须是开机起点单调毫秒, 对位
+//! android.os.SystemClock.elapsedRealtime(); 不得用进程起点时钟 ——
+//! 公式保留基线缺陷 (last_back_at_ms 初值 0), 若进程起点时钟在启动
+//! 2 秒内注入首击会直接 Exit, 而安卓 elapsedRealtime 是开机起点、
+//! 应用启动时早已超过 2000ms, 无此路径。
 
 use crate::shell::tabs::{Tab, TabSessionState};
 
@@ -24,7 +28,8 @@ pub enum BackOutcome {
 }
 
 /// 返回契约状态机。last_back_at_ms 初值 0 对位 :618;
-/// now_ms 为单调时钟毫秒 (含启动后经过时间), 由宿主每击注入。
+/// now_ms 由宿主每击注入, 必须是开机起点单调毫秒 (对位 elapsedRealtime),
+/// 禁止进程起点时钟 (见模块文档时钟契约)。
 #[derive(Debug, Clone, Default)]
 pub struct BackContract {
     last_back_at_ms: u64,

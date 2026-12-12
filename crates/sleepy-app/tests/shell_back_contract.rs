@@ -75,9 +75,10 @@ fn slow_presses_never_exit() {
 
 #[test]
 fn first_press_after_boot_never_exits() {
-    // :618 lastBackAt=0: 启动后 >2s 的首击, now-0 >= 2000 → 不退出;
-    // 假时钟从 0 起步的首击语义同安卓 (启动后立刻按也不该退, 但 0-0<2000
-    // 在安卓真实时钟下不存在, 桌面用同一公式, 此处锁 >2s 主路径)。
+    // :618 lastBackAt=0: 时钟为开机起点单调毫秒 (elapsedRealtime 语义),
+    // 应用启动时 now 早已 >= 2000, 首击 now-0 >= 2000 → 不退出。
+    // 接线批若误用进程起点时钟, 启动 2 秒内首击会直接 Exit —— 那是接线
+    // 违约, 不是本公式的问题; 此处锁开机起点时钟下的 >2s 主路径。
     let mut state = TabSessionState::new("cards");
     let mut back = BackContract::new();
     assert_eq!(back.press(&mut state, 5_000), BackOutcome::PressAgainToExit);
