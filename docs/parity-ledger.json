@@ -98,8 +98,8 @@
       "android_evidence": "liquid_glass.agsl:179-1233, LiquidGlassStyle.kt:400-618",
       "rust_target": "sleepy-glass/src/shader",
       "test": "材质工厂常量表逐值 + 降级阶梯",
-      "status": "in_progress",
-      "notes": "B 级; AGSL half 精度差记台账; DockToneResponse 等休眠分支不移植(dormant); glass-2 已派单(22:16)"
+      "status": "done",
+      "notes": "B 级; AGSL half 精度差记台账; DockToneResponse 等休眠分支不移植(dormant); glass-2 8651233..83553a7 审查干净: 916 行 WGSL 全译对 agsl 1233 行逐段抽验零数学偏差, 45 字段偏移契约锁偏移本身, 休眠 20 uniform 双向 grep 证据闭环, fallback 阶梯逐值对照, naga 30 纯 CPU 零错误, 105 tests green; 5 minor 留终审(blur require 守卫对称性优先)"
     },
     {
       "id": "glass-backdrop-pipeline",
