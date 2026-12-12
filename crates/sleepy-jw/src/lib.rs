@@ -5,7 +5,12 @@
 //! Parser registry must preserve insertion order (IndexMap, never HashMap) —
 //! TYPE_PRIORITY order is behavior.
 
+pub mod bounds;
+pub mod course;
 pub mod orgjson;
+pub mod parity;
 pub mod script;
+pub mod week_ranges;
+pub mod weeks;
 
 pub const BASELINE: &str = "b356e2349";
