@@ -4,6 +4,7 @@
 pub mod native;
 pub mod native_exporter;
 pub mod native_parser;
+pub mod order_contract;
 
 use std::collections::BTreeSet;
 
