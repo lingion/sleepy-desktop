@@ -12,4 +12,5 @@
 //! - core-6 UndoManager 未落地: 撤回只保留参数/接缝, 本层不实现撤回栈。
 
 pub mod courses;
+pub mod edit_table;
 pub mod tables;
