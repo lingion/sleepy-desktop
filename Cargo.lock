@@ -3579,6 +3579,8 @@ dependencies = [
  "eframe",
  "egui",
  "egui-wgpu",
+ "fancy-regex",
+ "scraper",
  "serde",
  "serde_json",
  "sleepy-core",
