@@ -3,8 +3,7 @@
 //! GlasmioChromeBridge.kt:93 (API31 且 LiquidGlass; 桌面 API 门槛换管线成败)。
 //! 锁的不变量: 五输入全组合真值表 32 行, 玻璃失败降级不黑屏。
 
-use sleepy_app::shell::nav::{decide_nav_form, NavForm};
-use sleepy_core::prefs::store::UiStyle;
+use sleepy_app::shell::nav::{decide_nav_form, NavForm, UiStyle};
 
 /// 全组合真值表: is_compact × portrait × nav_dock × ui_style × glass_available。
 /// 期望行为逐行手写 (非从实现反推):
