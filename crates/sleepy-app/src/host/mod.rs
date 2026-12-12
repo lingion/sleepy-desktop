@@ -2,6 +2,7 @@
 //! Dock 实测遮挡注入。纯逻辑决策可测; 真实平台行为归 CI (本机禁 GUI/GPU)。
 
 pub mod boot_clock;
+pub mod dock_inset;
 pub mod prefs_bridge;
 pub mod session;
 pub mod window;
