@@ -1,0 +1,173 @@
+//! desktop-2 CI-only GUI 冒烟 (brief 交付 5 + 控制器增补 2)。
+//! cargo test -p sleepy-app --test smoke -- --ignored
+//!
+//! 本机 (Hackintosh GuC 固件缺陷) 禁跑任何 GUI/GPU/软件渲染路径,
+//! 全部用例 #[ignore], 只在 CI xvfb+llvmpipe (Linux) / windows-latest 执行。
+//! 冒烟 = 窗口创建→首帧→退出码 0; 观察项只记日志不判失败
+//! (shell-3/desktop-1 移交清单, 真实行为归 CI 观察 + verify-3 收口)。
+//!
+//! 渲染入口未收口记档: 首帧用最小 egui 面板 (真实 eframe/wgpu 通路);
+//! 金像截屏走 golden_harness; 玻璃管线真实帧归渲染批收口。
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+/// 首帧计数; 第二帧发 ViewportCommand::Close (对位 main.rs:76 退出通路)。
+/// 首帧只 request_repaint 保证至少一帧真实上屏后再关。
+struct FirstFrameApp {
+    frames: Arc<AtomicU32>,
+    label: &'static str,
+}
+
+impl eframe::App for FirstFrameApp {
+    // eframe 0.38 App trait 换代: ui(&mut Ui, &mut Frame), 非旧 update(ctx)。
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.label(self.label);
+        let ctx = ui.ctx().clone();
+        let n = self.frames.fetch_add(1, Ordering::SeqCst);
+        if n >= 1 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            ctx.request_repaint();
+        }
+    }
+}
+
+#[test]
+#[ignore = "CI only: 窗口创建→首帧→退出码 0; 本机 Hackintosh 禁跑 GUI"]
+fn smoke_window_first_frame_exit_zero() {
+    let frames = Arc::new(AtomicU32::new(0));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
+        ..Default::default()
+    };
+    let frames2 = frames.clone();
+    let result = eframe::run_native(
+        "sleepy-smoke",
+        options,
+        Box::new(move |_cc| {
+            Ok(Box::new(FirstFrameApp { frames: frames2, label: "sleepy smoke: first frame" }))
+        }),
+    );
+    assert!(result.is_ok(), "eframe run_native failed: {result:?}");
+    assert!(frames.load(Ordering::SeqCst) >= 1, "first frame never rendered");
+}
+
+// wry Linux GTK 共存冒烟 (jw-2 遗留 P0): wry 0.58 build_gtk 需 gtk crate
+// 直依赖 (gtk::init + Window + main_iteration_do 泵循环), sleepy-app 现无
+// gtk dev-dependency; 依赖增补提案归控制器 (报告 NEEDS_CONTEXT 项)。
+// 真实实现落 packaging/smoke_gtk_coexist.sh + 本文件 TODO 接缝:
+// TODO(gtk-dev-dep): gtk = "0.19" (Linux dev-dep) 批准后, 在此实现
+// gtk::init → eframe 主窗存活期 gtk::Window + build_gtk → evaluate_script
+// 回读 → 每帧 gtk::main_iteration_do(false) 泵 GTK 循环 → 关窗退出。
+// 观察项 (增补 2): wry 进度/console/SSL 错误回调无对位 (jw-2 声明缺口)。
+
+#[test]
+#[ignore = "CI only: Windows 互斥/命名管道真实行为观察 (instance.rs:218-255)"]
+#[cfg(target_os = "windows")]
+fn smoke_windows_single_instance_pipe_behavior() {
+    // 观察项 (增补 2): 陈旧 GetLastError / 取消后 Disconnect 竞态。
+    // 真锁真管道: Primary acquire → Secondary notify → wait_notification
+    // 收到载荷 → 超时路径可重入 → release。全部纯 IPC, 无 GUI。
+    use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
+    use sleepy_app::desktop::single_instance::{launch_instance, InstanceBackend, InstanceLaunch};
+    use std::time::Duration;
+
+    let dir = std::env::temp_dir().join(format!("sleepy-smoke-instance-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("instance.sock");
+    let primary = LocalInstanceBackend::new(sock.clone());
+    let secondary = LocalInstanceBackend::new(sock.clone());
+    assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
+    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    let payload = primary.wait_notification(Duration::from_secs(5));
+    assert_eq!(payload, Some(1u8), "wake payload lost through named pipe");
+    // 超时路径: 无二次唤起, 应在 timeout 附近返回 None 且管道可重入。
+    let t0 = std::time::Instant::now();
+    let again = primary.wait_notification(Duration::from_millis(300));
+    let elapsed = t0.elapsed();
+    assert_eq!(again, None);
+    assert!(elapsed >= Duration::from_millis(250), "timeout returned too early: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(3), "timeout blocked too long: {elapsed:?}");
+    // 取消后再唤起: 观察 Disconnect 竞态是否吞掉下一次通知。
+    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    let payload2 = primary.wait_notification(Duration::from_secs(5));
+    println!("[smoke-observe] post-cancel re-wake payload: {payload2:?}");
+    assert_eq!(payload2, Some(1u8), "re-wake after cancel lost (Disconnect race)");
+    primary.release();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "CI only: unix 对端不写时读超时观察 (instance.rs:63 无读超时遗留)"]
+#[cfg(unix)]
+fn smoke_unix_peer_silent_read_timeout_observation() {
+    // 观察项 (增补 2): unix wait_notification 的 stream.read 无读超时 —
+    // 对端 connect 后不写字节时是否永久阻塞。本用例连上但不写,
+    // 用子线程 + 通道超时观察; 阻塞即记观察 (不判失败, 归 shell-3 修复裁决)。
+    use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
+    use sleepy_app::desktop::single_instance::InstanceBackend;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let dir = std::env::temp_dir().join(format!("sleepy-smoke-silent-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("instance.sock");
+    let primary = LocalInstanceBackend::new(sock.clone());
+    primary.try_acquire().unwrap();
+    let silent = UnixStream::connect(&sock).unwrap(); // connect 后不写
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let out = primary.wait_notification(Duration::from_millis(500));
+        let _ = tx.send(out);
+        primary
+    });
+    let observation = match rx.recv_timeout(Duration::from_secs(3)) {
+        Ok(v) => format!("returned {v:?} within guard window"),
+        Err(_) => "BLOCKED: stream.read has no read timeout (instance.rs:63)".to_string(),
+    };
+    println!("[smoke-observe] unix silent peer: {observation}");
+    drop(silent); // 断开对端解除可能的阻塞
+    let primary = handle.join().expect("observer thread");
+    primary.release();
+    let _ = std::fs::remove_dir_all(&dir);
+    // 观察项语义: 只记录不判失败; 阻塞结论进 CI 日志供控制器裁决。
+}
+
+#[test]
+#[ignore = "CI only: notify-rust/tray-icon/auto-launch 真实效果观察 (增补 2)"]
+fn smoke_desktop_surfaces_observation() {
+    // 观察项 (增补 2): NotificationSink expanded 展开区无 XDG 对位;
+    // notify-rust/tray-icon/auto-launch 真实效果。CI 无真实桌面会话时
+    // 预期降级/报错, 全部记观察不判失败 (真实效果归真机 verify 批)。
+    match notify_rust::Notification::new()
+        .summary("sleepy smoke")
+        .body("desktop surface observation")
+        .show()
+    {
+        Ok(_) => println!("[smoke-observe] notify-rust: sent"),
+        Err(e) => println!("[smoke-observe] notify-rust failed: {e}"),
+    }
+    match tray_icon::TrayIconBuilder::new()
+        .with_tooltip("sleepy smoke")
+        .build()
+    {
+        Ok(_) => println!("[smoke-observe] tray-icon: built"),
+        Err(e) => println!("[smoke-observe] tray-icon failed: {e}"),
+    }
+    println!("[smoke-observe] NotificationSink expanded 展开区: XDG 无对位, 记台账 (desktop-1 移交)");
+    println!("[smoke-observe] AlarmPort 真实休眠/墙钟回拨: CI 无法模拟休眠, 归真机 verify 批");
+    // auto-launch 写注册表/desktop file 属系统状态变更, CI 冒烟只做
+    // is_enabled 只读查询, 不写自启项。
+    match auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("sleepy-desktop-smoke")
+        .set_app_path("/usr/bin/true")
+        .build()
+    {
+        Ok(al) => match al.is_enabled() {
+            Ok(v) => println!("[smoke-observe] auto-launch is_enabled: {v}"),
+            Err(e) => println!("[smoke-observe] auto-launch query failed: {e}"),
+        },
+        Err(e) => println!("[smoke-observe] auto-launch build failed: {e}"),
+    }
+}
