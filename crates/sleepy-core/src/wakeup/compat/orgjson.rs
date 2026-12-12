@@ -5,10 +5,58 @@
 
 use serde_json::{Map, Number, Value};
 
+/// 对象键插入序树 — HashMap.put 语义: 重复键覆盖值但保持首插位置。
+/// serde_json Map 默认 BTreeMap(字母序), keys() 丢失 JSON 文本插入序;
+/// Parser 在 map.insert 处同步记录首插键序, java_hash_order 按本树装桶。
+#[derive(Debug, Clone)]
+pub enum KeyOrder {
+    Object(Vec<(String, KeyOrder)>),
+    Array(Vec<KeyOrder>),
+    Leaf,
+}
+
+impl KeyOrder {
+    pub fn object_entries(&self) -> &[(String, KeyOrder)] {
+        match self {
+            KeyOrder::Object(entries) => entries,
+            _ => &[],
+        }
+    }
+
+    pub fn array_items(&self) -> &[KeyOrder] {
+        match self {
+            KeyOrder::Array(items) => items,
+            _ => &[],
+        }
+    }
+
+    /// 按路径取子树: 字符串段 = 对象键, 数字段 = 数组下标。
+    pub fn child(&self, path: &[&str]) -> Option<&KeyOrder> {
+        let mut node = self;
+        for seg in path {
+            node = match node {
+                KeyOrder::Object(entries) => {
+                    &entries.iter().find(|(k, _)| k == seg)?.1
+                }
+                KeyOrder::Array(items) => items.get(seg.parse::<usize>().ok()?)?,
+                KeyOrder::Leaf => return None,
+            };
+        }
+        Some(node)
+    }
+}
+
 /// JSONTokener.nextValue(): 单值解析, 尾随输入忽略。
 pub fn next_value(input: &str) -> Option<Value> {
-    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let mut p = Parser { u: input.encode_utf16().collect(), i: 0, sidecar: false, root_order: None };
     p.value()
+}
+
+/// next_value + 键插入序树(sidecar 开启)。
+pub fn next_value_ordered(input: &str) -> Option<(Value, KeyOrder)> {
+    let mut p = Parser { u: input.encode_utf16().collect(), i: 0, sidecar: true, root_order: None };
+    let value = p.value()?;
+    Some((value, p.root_order.take().unwrap_or(KeyOrder::Leaf)))
 }
 
 /// JSONTokener(literal).nextValue() as? String。
@@ -22,10 +70,21 @@ pub fn next_string(input: &str) -> Option<String> {
 /// new JSONObject(source) / new JSONArray(source): 要求全消费
 /// (JSONTokener.nextClean() == 0), 尾随 <= U+0020 视为空白。
 pub fn strict_value(input: &str) -> Option<Value> {
-    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let mut p = Parser { u: input.encode_utf16().collect(), i: 0, sidecar: false, root_order: None };
     let value = p.value()?;
     p.skip_ws();
     (p.i == p.u.len()).then_some(value)
+}
+
+/// strict_value + 键插入序树(sidecar 开启)。
+pub fn strict_value_ordered(input: &str) -> Option<(Value, KeyOrder)> {
+    let mut p = Parser { u: input.encode_utf16().collect(), i: 0, sidecar: true, root_order: None };
+    let value = p.value()?;
+    p.skip_ws();
+    if p.i != p.u.len() {
+        return None;
+    }
+    Some((value, p.root_order.take().unwrap_or(KeyOrder::Leaf)))
 }
 
 pub fn strict_object(input: &str) -> Option<Map<String, Value>> {
@@ -86,9 +145,17 @@ pub fn opt_array<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a Vec<V
 struct Parser {
     u: Vec<u16>,
     i: usize,
+    sidecar: bool,
+    root_order: Option<KeyOrder>,
 }
 
 impl Parser {
+    fn finish(&mut self, order: KeyOrder) {
+        if self.sidecar {
+            self.root_order = Some(order);
+        }
+    }
+
     fn peek(&self) -> Option<u16> {
         self.u.get(self.i).copied()
     }
@@ -118,9 +185,12 @@ impl Parser {
     fn object(&mut self) -> Option<Value> {
         self.i += 1; // '{'
         let mut map = Map::new();
+        // 首插键序(HashMap.put 语义): 重复键覆盖值但保持首插位置。
+        let mut entries: Vec<(String, KeyOrder)> = Vec::new();
         self.skip_ws();
         if self.peek() == Some(u16::from(b'}')) {
             self.i += 1;
+            self.finish(KeyOrder::Object(entries));
             return Some(Value::Object(map));
         }
         loop {
@@ -134,7 +204,14 @@ impl Parser {
                 return None;
             }
             let value = self.value()?;
-            map.insert(key.trim().to_string(), value);
+            let child_order = self.root_order.take().unwrap_or(KeyOrder::Leaf);
+            let key = key.trim().to_string();
+            map.insert(key.clone(), value);
+            if let Some(slot) = entries.iter_mut().find(|(k, _)| *k == key) {
+                slot.1 = child_order;
+            } else {
+                entries.push((key, child_order));
+            }
             self.skip_ws();
             match self.bump()? {
                 c if c == u16::from(b',') => {
@@ -142,10 +219,14 @@ impl Parser {
                     // org.json tolerates a trailing comma before '}'.
                     if self.peek() == Some(u16::from(b'}')) {
                         self.i += 1;
+                        self.finish(KeyOrder::Object(entries));
                         return Some(Value::Object(map));
                     }
                 }
-                c if c == u16::from(b'}') => return Some(Value::Object(map)),
+                c if c == u16::from(b'}') => {
+                    self.finish(KeyOrder::Object(entries));
+                    return Some(Value::Object(map));
+                }
                 _ => return None,
             }
         }
@@ -154,23 +235,30 @@ impl Parser {
     fn array(&mut self) -> Option<Value> {
         self.i += 1; // '['
         let mut out = Vec::new();
+        let mut items: Vec<KeyOrder> = Vec::new();
         self.skip_ws();
         if self.peek() == Some(u16::from(b']')) {
             self.i += 1;
+            self.finish(KeyOrder::Array(items));
             return Some(Value::Array(out));
         }
         loop {
             out.push(self.value()?);
+            items.push(self.root_order.take().unwrap_or(KeyOrder::Leaf));
             self.skip_ws();
             match self.bump()? {
                 c if c == u16::from(b',') => {
                     self.skip_ws();
                     if self.peek() == Some(u16::from(b']')) {
                         self.i += 1;
+                        self.finish(KeyOrder::Array(items));
                         return Some(Value::Array(out));
                     }
                 }
-                c if c == u16::from(b']') => return Some(Value::Array(out)),
+                c if c == u16::from(b']') => {
+                    self.finish(KeyOrder::Array(items));
+                    return Some(Value::Array(out));
+                }
                 _ => return None,
             }
         }

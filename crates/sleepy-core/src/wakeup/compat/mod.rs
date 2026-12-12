@@ -37,8 +37,8 @@ use helpers::{contains_ignore_case, parse_json_courses, parse_marked_table};
 
 /// WakeUpCompat.parse(:13-22)。jsonHint 在基线体内未使用, 保留签名对位。
 pub fn parse(source: &str, markers: &[&str], _json_hint: bool) -> Vec<JwCourse> {
-    if let Some(root) = helpers::parse_json(source) {
-        let courses = parse_json_courses(&root);
+    if let Some((root, order)) = helpers::parse_json_ordered(source) {
+        let courses = parse_json_courses(&root, &order);
         if !courses.is_empty() {
             return courses;
         }

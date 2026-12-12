@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::course::JwCourse;
 use super::grammar::{java_parse_int, kotlin_trim};
-use super::helpers::{distinct_courses, java_hash_order, kotlin_is_blank, parse_activity, parse_json};
+use super::helpers::{distinct_courses, java_hash_order, kotlin_is_blank, parse_activity, parse_json_ordered};
 use super::orgjson;
 
 pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
@@ -15,7 +15,7 @@ pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
         .split_once("index.js');")
         .map(|(_, tail)| tail)
         .unwrap_or(source);
-    let Some(root) = parse_json(after) else { return Vec::new() };
+    let Some((root, order)) = parse_json_ordered(after) else { return Vec::new() };
     if let Value::Object(map) = &root {
         if let Some(slots) = orgjson::opt_array(map, "activities") {
             if slots.iter().any(|s| s.is_array()) {
@@ -66,11 +66,13 @@ pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
         }
     }
     let mut result = Vec::new();
-    fn visit(value: &Value, result: &mut Vec<JwCourse>) {
+    fn visit(value: &Value, order: &orgjson::KeyOrder, result: &mut Vec<JwCourse>) {
         match value {
             Value::Array(items) => {
-                for item in items {
-                    visit(item, result);
+                let item_orders = order.array_items();
+                for (i, item) in items.iter().enumerate() {
+                    let child = item_orders.get(i).unwrap_or(&orgjson::KeyOrder::Leaf);
+                    visit(item, child, result);
                 }
             }
             Value::Object(map) => {
@@ -85,17 +87,24 @@ pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
                         }
                     }
                 }
-                // value.keys() = org.json HashMap 迭代序。
-                for key in java_hash_order(map) {
+                // value.keys() = org.json HashMap 迭代序(桶序 + 桶内首插序)。
+                let entries = order.object_entries();
+                let inserted: Vec<String> = entries.iter().map(|(k, _)| k.clone()).collect();
+                for key in java_hash_order(map, &inserted) {
                     if let Some(v) = map.get(key) {
-                        visit(v, result);
+                        let child = entries
+                            .iter()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, o)| o)
+                            .unwrap_or(&orgjson::KeyOrder::Leaf);
+                        visit(v, child, result);
                     }
                 }
             }
             _ => {}
         }
     }
-    visit(&root, &mut result);
+    visit(&root, &order, &mut result);
     distinct_courses(result)
 }
 

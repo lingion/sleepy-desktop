@@ -11,6 +11,7 @@ use sleepy_core::wakeup::compat::{
     cumtb::generate as cumtb_generate,
     jz::generate as jz_generate,
     kingo::{generate as kingo_generate, parse_kingo_super_html},
+    parse as compat_parse,
     shuwei::generate as shuwei_generate,
     south_soft::generate as south_soft_generate,
     suda::generate as suda_generate,
@@ -306,3 +307,56 @@ fn jz_super_returns_empty_list_when_el_table_body_wrapper_marker_absent() {
 fn resource_bound_constant_matches_baseline() {
     assert_eq!(366, EXPLICIT_SCHEDULE_RESOURCE_BOUND);
 }
+
+// ---- 修复轮 F1: org.json HashMap 桶内插入序 ----
+// "Aa"/"BB" Java String.hashCode 同为 2112, spread 后同落容量 16 的桶 0;
+// 字母序 Aa < BB, JSON 文本插入序与之相反。桶内必须按首次插入序遍历。
+
+fn activity_value(name: &str, day: i32) -> String {
+    format!(
+        r#"{{"courseName":"{name}","weekday":{day},"startSection":1,"endSection":2,"weeksStr":"1-16","room":"A-101","teacher":"张老师"}}"#
+    )
+}
+
+#[test]
+fn json_courses_same_bucket_keys_follow_text_insertion_order() {
+    let source = format!(
+        r#"{{"BB":[{}],"Aa":[{}]}}"#,
+        activity_value("先插课", 1),
+        activity_value("后插课", 2),
+    );
+    let courses = compat_parse(&source, &[], false);
+    assert_eq!(2, courses.len());
+    assert_eq!("先插课", courses[0].name, "桶内序 = JSON 文本插入序, 非字母序");
+    assert_eq!("后插课", courses[1].name);
+}
+
+#[test]
+fn json_courses_duplicate_key_keeps_first_insertion_slot() {
+    // HashMap.put 语义: 重复键覆盖值但保持首插桶内位置 → BB(值三) 仍先于 Aa。
+    let source = format!(
+        r#"{{"BB":[{}],"Aa":[{}],"BB":[{}]}}"#,
+        activity_value("旧值", 1),
+        activity_value("中插课", 2),
+        activity_value("新值", 3),
+    );
+    let courses = compat_parse(&source, &[], false);
+    assert_eq!(2, courses.len());
+    assert_eq!("新值", courses[0].name);
+    assert_eq!(3, courses[0].day);
+    assert_eq!("中插课", courses[1].name);
+}
+
+#[test]
+fn shuwei_visit_same_bucket_keys_follow_text_insertion_order() {
+    let source = format!(
+        r#"{{"BB":{{"courseUnits":[{}]}},"Aa":{{"courseUnits":[{}]}}}}"#,
+        activity_value("先插课", 1),
+        activity_value("后插课", 2),
+    );
+    let courses = shuwei_generate(&source);
+    assert_eq!(2, courses.len());
+    assert_eq!("先插课", courses[0].name, "shuwei visit 桶内序 = JSON 文本插入序");
+    assert_eq!("后插课", courses[1].name);
+}
+

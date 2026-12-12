@@ -2,7 +2,8 @@
 //! parseWeekTokens / parseJson / parseActivity / parseJsonCourses / parseMarkedTable /
 //! first / firstInt / stripMarkup / extractDay / extractNode / timeToNode / durationToNodes。
 //! org.json JSONObject 的键迭代是 HashMap 顺序: 本层用 java_hash_order 仿真
-//! (32 位 hash 散布 + 桶序, 桶内插入序), serde_json 开 preserve_order 保住插入序。
+//! (32 位 hash 散布 + 桶序, 桶内插入序)。serde_json Map 默认 BTreeMap 字母序,
+//! 插入序由 orgjson Parser 在 map.insert 处捕获(KeyOrder sidecar)传入。
 //! 偏差记录: Kotlin toInt() 溢出抛 NumberFormatException, Rust 侧解析器保持 total,
 //! 溢出的数字 token 丢弃(等价于 native 链 catch 后该路为空)。
 
@@ -47,19 +48,25 @@ fn java_string_hash(s: &str) -> i32 {
     h
 }
 
-/// org.json JSONObject.keys() = Java HashMap 迭代序(桶序 + 桶内插入序)。
+/// org.json JSONObject.keys() = Java HashMap 迭代序(桶序 + 桶内首插序)。
 /// 默认容量 16, 阈值 3/4, 扩容保持桶内相对序(Java 8 split); 桶树化情形不仿真。
-pub(crate) fn java_hash_order<'a>(map: &'a Map<String, Value>) -> Vec<&'a String> {
+/// inserted 是 JSON 文本首插键序(orgjson::KeyOrder 捕获), 桶内按它装桶。
+pub(crate) fn java_hash_order<'a>(
+    map: &'a Map<String, Value>,
+    inserted: &[String],
+) -> Vec<&'a String> {
     let n = map.len();
     let mut cap = 16usize;
     while n > cap * 3 / 4 {
         cap *= 2;
     }
     let mut buckets: Vec<Vec<&String>> = vec![Vec::new(); cap];
-    for k in map.keys() {
-        let h = java_string_hash(k) as u32;
-        let spread = h ^ (h >> 16);
-        buckets[(spread as usize) & (cap - 1)].push(k);
+    for key in inserted {
+        if let Some((k, _)) = map.get_key_value(key) {
+            let h = java_string_hash(k) as u32;
+            let spread = h ^ (h >> 16);
+            buckets[(spread as usize) & (cap - 1)].push(k);
+        }
     }
     buckets.into_iter().flatten().collect()
 }
@@ -108,6 +115,11 @@ pub(crate) fn parse_json(source: &str) -> Option<Value> {
     } else {
         None
     }
+}
+
+/// parse_json + 首插键序树(HashMap 桶内序仿真需要)。
+pub(crate) fn parse_json_ordered(source: &str) -> Option<(Value, orgjson::KeyOrder)> {
+    orgjson::strict_value_ordered(grammar::kotlin_trim(source))
 }
 
 pub(crate) fn first(o: &Map<String, Value>, keys: &[&str]) -> String {
@@ -177,35 +189,44 @@ pub(crate) fn parse_activity(row: &Map<String, Value>) -> Option<Vec<JwCourse>> 
 }
 
 /// WakeUpCompat.parseJsonCourses(:1293-1307): 深度限 5; 数组内对象先试 parseActivity;
-/// 对象按键迭代序递归(org.json HashMap 序)。
-pub(crate) fn parse_json_courses(root: &Value) -> Vec<JwCourse> {
+/// 对象按键迭代序递归(org.json HashMap 序)。order 是同一棵树的首插键序 sidecar。
+pub(crate) fn parse_json_courses(root: &Value, order: &orgjson::KeyOrder) -> Vec<JwCourse> {
     let mut result = Vec::new();
-    fn walk(value: &Value, depth: i32, result: &mut Vec<JwCourse>) {
+    fn walk(value: &Value, order: &orgjson::KeyOrder, depth: i32, result: &mut Vec<JwCourse>) {
         if depth > 5 {
             return;
         }
         match value {
             Value::Array(items) => {
-                for item in items {
+                let item_orders = order.array_items();
+                for (i, item) in items.iter().enumerate() {
                     if let Value::Object(map) = item {
                         if let Some(courses) = parse_activity(map) {
                             result.extend(courses);
                         }
                     }
-                    walk(item, depth + 1, result);
+                    let child = item_orders.get(i).unwrap_or(&orgjson::KeyOrder::Leaf);
+                    walk(item, child, depth + 1, result);
                 }
             }
             Value::Object(map) => {
-                for key in java_hash_order(map) {
+                let entries = order.object_entries();
+                let inserted: Vec<String> = entries.iter().map(|(k, _)| k.clone()).collect();
+                for key in java_hash_order(map, &inserted) {
                     if let Some(v) = map.get(key) {
-                        walk(v, depth + 1, result);
+                        let child = entries
+                            .iter()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, o)| o)
+                            .unwrap_or(&orgjson::KeyOrder::Leaf);
+                        walk(v, child, depth + 1, result);
                     }
                 }
             }
             _ => {}
         }
     }
-    walk(root, 0, &mut result);
+    walk(root, order, 0, &mut result);
     result
 }
 
