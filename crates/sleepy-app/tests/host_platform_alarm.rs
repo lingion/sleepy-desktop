@@ -2,7 +2,7 @@
 //! 决策核心 AlarmRegistry 与 FakeAlarmPort 契约一致 (同码 set 原地覆盖/
 //! cancel 撤账/单次触发消费); 线程定时器只做 sleep-until 单发不轮询。
 
-use sleepy_app::desktop::platform::alarm::{AlarmRegistry, TimerAlarmPort};
+use sleepy_app::desktop::platform::alarm::{AlarmRegistry, TimerAlarmPort, WakeDecision};
 use sleepy_app::desktop::reminder::{AlarmExtras, AlarmPort};
 
 fn extras(name: &str, epoch: i64) -> AlarmExtras {
@@ -85,4 +85,95 @@ fn timer_port_overwrite_fires_only_latest_generation() {
     let (_, first) = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("新代必须触发");
     assert_eq!(first.course_name, "新代", "旧代到点必须静默");
     assert!(rx.recv_timeout(std::time::Duration::from_millis(150)).is_err(), "只发一次");
+}
+
+// ==================== 修复轮 1 F1: 墙钟回拨/休眠跳变契约 ====================
+
+#[test]
+fn wake_decision_fires_at_deadline_and_sleeps_before() {
+    let slot = Some((7_u64, 2_000_i64));
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(1_500, slot, 7),
+        WakeDecision::Sleep(500)
+    );
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(2_000, slot, 7),
+        WakeDecision::Fire
+    );
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(9_000, slot, 7),
+        WakeDecision::Fire,
+        "休眠后跳变晚醒仍必须触发"
+    );
+}
+
+#[test]
+fn wake_decision_exits_only_on_cancel_or_generation_change() {
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(1_000, None, 7),
+        WakeDecision::Exit,
+        "撤账退出"
+    );
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(1_000, Some((8, 2_000)), 7),
+        WakeDecision::Exit,
+        "覆盖换代旧线程退出"
+    );
+}
+
+#[test]
+fn wall_clock_rollback_keeps_alarm_alive_and_reschedules() {
+    // 假时钟模拟: 到点判定 Fire 后墙钟回拨 (take_due 落空),
+    // 槽必须仍在账上, 决策重排 Sleep, 回拨恢复后照常触发 — 闹钟不丢。
+    let mut reg = AlarmRegistry::new();
+    let g = reg.set_exact(107, 2_000, &extras("回拨课", 2_000));
+    // 第一次醒来: 墙钟 2000 判 Fire。
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(2_000, reg.peek(107), g),
+        WakeDecision::Fire
+    );
+    // take_due 瞬间墙钟已回拨到 1500: 落空。
+    assert!(reg.take_due(107, g, 1_500).is_none());
+    assert_eq!(reg.len(), 1, "落空不得丢槽");
+    // 循环存活: 重判得 Sleep(500) 重排, 不是 Exit。
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(1_500, reg.peek(107), g),
+        WakeDecision::Sleep(500)
+    );
+    // 墙钟恢复到 2000: 触发成功。
+    let fired = reg.take_due(107, g, 2_000).expect("回拨恢复后必须触发");
+    assert_eq!(fired.course_name, "回拨课");
+}
+
+#[test]
+fn hibernation_jump_fires_late_but_never_drops() {
+    // 假时钟模拟休眠: 线程按 500ms 睡, 醒来墙钟已跳到 60_000 (休眠 58s)。
+    let mut reg = AlarmRegistry::new();
+    let g = reg.set_exact(107, 2_000, &extras("休眠课", 2_000));
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(1_500, reg.peek(107), g),
+        WakeDecision::Sleep(500)
+    );
+    let woke_at = 60_000_i64;
+    assert_eq!(
+        sleepy_app::desktop::platform::alarm::wake_decision(woke_at, reg.peek(107), g),
+        WakeDecision::Fire
+    );
+    let fired = reg.take_due(107, g, woke_at).expect("晚醒必须补触发");
+    assert_eq!(fired.course_name, "休眠课");
+}
+
+#[test]
+fn repeated_rollback_never_exits_scheduler_loop() {
+    // 连续三次回拨: 每次落空后决策都是 Sleep 重排, 循环永不因落空退出。
+    let mut reg = AlarmRegistry::new();
+    let g = reg.set_exact(107, 5_000, &extras("反复回拨", 5_000));
+    for now_after_rollback in [4_000_i64, 3_000, 4_500] {
+        assert!(reg.take_due(107, g, now_after_rollback).is_none());
+        assert_eq!(
+            sleepy_app::desktop::platform::alarm::wake_decision(now_after_rollback, reg.peek(107), g),
+            WakeDecision::Sleep((5_000 - now_after_rollback) as u64)
+        );
+    }
+    assert!(reg.take_due(107, g, 5_000).is_some());
 }
