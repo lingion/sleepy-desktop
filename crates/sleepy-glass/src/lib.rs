@@ -10,5 +10,6 @@ pub mod fallback;
 pub mod geometry;
 pub mod material;
 pub mod physics;
+pub mod pipeline;
 pub mod shader;
 pub mod shape;
