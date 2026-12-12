@@ -6,6 +6,7 @@ pub mod db;
 pub mod effective_period;
 pub mod format;
 pub mod model;
+pub mod period_deletion;
 pub mod prefs;
 pub mod smart_period;
 pub mod time_table;
