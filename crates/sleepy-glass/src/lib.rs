@@ -9,4 +9,5 @@ pub const BASELINE: &str = "b356e2349";
 pub mod geometry;
 pub mod material;
 pub mod physics;
+pub mod shader;
 pub mod shape;

@@ -2823,6 +2823,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "crc32fast",
+ "fancy-regex",
  "indexmap",
  "rusqlite",
  "serde",
@@ -2835,6 +2836,8 @@ dependencies = [
 name = "sleepy-glass"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
+ "naga",
  "serde",
  "serde_json",
 ]
@@ -2848,7 +2851,6 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
- "sleepy-core",
  "thiserror 2.0.21",
 ]
 

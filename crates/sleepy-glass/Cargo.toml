@@ -8,6 +8,8 @@ description = "Sleepy desktop liquid glass: superellipse, spring physics, WGSL o
 
 [dependencies]
 serde.workspace = true
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+naga.workspace = true
