@@ -47,12 +47,17 @@ fn split_geometry_pads_window_and_leaves_two_equal_halves() {
     let g = split_geometry(1000.0, 800.0);
     assert_eq!(g.content_width.to_bits(), 968.0_f32.to_bits());
     assert_eq!(g.content_height.to_bits(), 776.0_f32.to_bits());
-    // 两半 weight(1f) 等分: 968 = half + 12(沟槽) + 16(间距) + half → half = 470。
-    assert_eq!(g.half_width.to_bits(), 470.0_f32.to_bits());
+    // 内容 Row 三子项 (左 weight(1f) / 沟槽 width(12) / 右 weight(1f)),
+    // spacedBy(16) 在每对相邻子项间各放 16 (:779): 固定占用 16+12+16=44。
+    // 968 = half + 44 + half → half = 462。
+    assert_eq!(g.half_width.to_bits(), 462.0_f32.to_bits());
     assert_eq!(
-        (2.0 * g.half_width + GUTTER_WIDTH + HALF_SPACING).to_bits(),
+        (2.0 * g.half_width + 2.0 * HALF_SPACING + GUTTER_WIDTH).to_bits(),
         g.content_width.to_bits()
     );
+    // 第二组黄金值: 1280x800 → 内容宽 1248, half = (1248-44)/2 = 602。
+    let g2 = split_geometry(1280.0, 800.0);
+    assert_eq!(g2.half_width.to_bits(), 602.0_f32.to_bits());
 }
 
 #[test]

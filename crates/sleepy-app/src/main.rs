@@ -72,7 +72,7 @@ impl eframe::App for SpikeApp {
                     egui::FontId::proportional(14.0),
                     ui.visuals().text_color(),
                 );
-                ui.add_space(GUTTER_WIDTH + HALF_SPACING);
+                ui.add_space(2.0 * HALF_SPACING + GUTTER_WIDTH);
                 let (right, _) = ui.allocate_exact_size(
                     egui::vec2(g.half_width, g.content_height),
                     egui::Sense::hover(),

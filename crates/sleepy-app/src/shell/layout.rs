@@ -64,11 +64,13 @@ pub struct SplitGeometry {
 }
 
 /// 双栏几何纯函数 (:777-816): padding 16/12, spacedBy 16, 沟槽 12,
-/// 两半 weight(1f) 等分剩余宽度。仅在 is_split 为真时由宿主调用。
+/// 两半 weight(1f) 等分剩余宽度。
+/// 内容 Row 三子项 (左/沟槽/右), spacedBy(16) 在每对相邻子项间各放 16,
+/// 固定占用 = 16 + 12 + 16 = 44dp。仅在 is_split 为真时由宿主调用。
 pub fn split_geometry(width: f32, height: f32) -> SplitGeometry {
     let content_width = width - 2.0 * OUTER_PADDING_HORIZONTAL;
     let content_height = height - 2.0 * OUTER_PADDING_VERTICAL;
-    let half_width = (content_width - GUTTER_WIDTH - HALF_SPACING) / 2.0;
+    let half_width = (content_width - GUTTER_WIDTH - 2.0 * HALF_SPACING) / 2.0;
     SplitGeometry {
         content_width,
         content_height,
