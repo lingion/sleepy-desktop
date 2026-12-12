@@ -1,0 +1,13 @@
+Package: sleepy-desktop
+Version: 0.1.0
+Section: education
+Priority: optional
+Architecture: amd64
+Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libayatana-appindicator3-1
+Maintainer: lingion <lingion@hrbeu.edu.cn>
+Description: Sleepy course schedule with liquid glass UI
+ Native Rust desktop port of Sleepy Android v1.1.0: adaptive phone/tablet
+ layout, classic and liquid glass themes, WakeUp/ICS/native formats,
+ jw import, reminders, backup and WebDAV, floating widgets.
+ Registers .sleepy/.sleepybackup/.ics file associations via desktop file
+ and shared-mime-info.

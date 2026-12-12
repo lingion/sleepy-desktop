@@ -1,0 +1,91 @@
+//! desktop-2 packaging 注册面对齐契约 (brief 交付 2/3)。
+//! 安装器写入面 (Windows 注册表片段/Linux desktop file+MIME) 必须与
+//! file_assoc.rs REGISTERED_EXTENSIONS 逐字一致; portable 模式跳过注册。
+//! 纯文件文本检查, 本机可跑, 零平台调用。
+
+use sleepy_app::desktop::file_assoc::REGISTERED_EXTENSIONS;
+
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root")
+}
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
+
+#[test]
+fn packaging_registration_matches_router_table() {
+    let reg = read("packaging/windows/file_assoc.reg");
+    let desktop = read("packaging/linux/sleepy-desktop.desktop");
+    let mime = read("packaging/linux/mime/sleepy.xml");
+    for ext in REGISTERED_EXTENSIONS {
+        assert!(reg.contains(&format!("[HKEY_CURRENT_USER\\Software\\Classes\\.{ext}]")),
+            "windows reg missing .{ext}");
+        assert!(reg.contains("\"%1\""), "open command must pass file path");
+    }
+    // Linux: sleepy/sleepybackup 自定义 MIME + ics 复用 text/calendar。
+    assert!(desktop.contains("application/x-sleepy;"));
+    assert!(desktop.contains("application/x-sleepybackup;"));
+    assert!(desktop.contains("text/calendar"));
+    assert!(mime.contains("glob pattern=\"*.sleepy\""));
+    assert!(mime.contains("glob pattern=\"*.sleepybackup\""));
+    // Exec 必须带 %f 把文件路径传给进程 (file_assoc 消费 argv)。
+    assert!(desktop.contains("Exec=sleepy-desktop %f"));
+}
+
+#[test]
+fn portable_paths_skip_registration() {
+    // zip 脚本不得写注册表; AppRun 不得刷 MIME 数据库。
+    let zip = read("packaging/windows/build_zip.ps1");
+    assert!(!zip.contains("reg import") && !zip.contains("New-ItemProperty"),
+        "portable zip must not write registry");
+    let apprun = read("packaging/linux/AppRun");
+    assert!(!apprun.contains("update-mime-database"));
+    assert!(!apprun.contains("update-desktop-database"));
+    // 注册只发生在 deb postinst (安装器语义)。
+    let postinst = read("packaging/linux/deb/postinst");
+    assert!(postinst.contains("update-mime-database"));
+    assert!(postinst.contains("update-desktop-database"));
+}
+
+#[test]
+fn deb_control_identity_and_deps() {
+    let control = read("packaging/linux/deb/control");
+    assert!(control.contains("Maintainer: lingion <lingion@hrbeu.edu.cn>"));
+    assert!(control.contains("libwebkit2gtk-4.1-0"), "wry Linux runtime dep");
+    assert!(control.contains("libgtk-3-0"));
+}
+
+#[test]
+fn icon_asset_matches_reference_sha256() {
+    // 图标 = 参照树 b356e2349 xxxhdpi ic_launcher.png 原样搬运。
+    let bytes = std::fs::read(
+        repo_root().join("packaging/linux/icons/hicolor/192x192/apps/sleepy-desktop.png"),
+    )
+    .expect("icon asset");
+    // sha256 用系统 shasum 计算 (零新增依赖; CI ubuntu/windows 均带
+    // sha256sum/shasum 之一, 缺失时跳过并打印说明, 资产字节锁由 git 承担)。
+    let icon = repo_root().join("packaging/linux/icons/hicolor/192x192/apps/sleepy-desktop.png");
+    let output = std::process::Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(&icon)
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("sha256sum").arg(&icon).output()
+        });
+    let Ok(output) = output else {
+        println!("[skip] no shasum/sha256sum on PATH; byte lock relies on git");
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let hex = text.split_whitespace().next().unwrap_or("");
+    assert!(!bytes.is_empty());
+    assert_eq!(
+        hex,
+        "bef4afec09879a67057b2e79a3513598ba005b1dba97a21672f2bba141526009",
+        "icon must be byte-identical to reference tree asset"
+    );
+}

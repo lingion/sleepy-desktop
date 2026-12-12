@@ -1,0 +1,44 @@
+Windows Registry Editor Version 5.00
+
+; desktop-2 Windows 文件关联注册片段 (DESIGN.md:141)。
+; 安装器写入 HKCU (per-user, 无需管理员); portable zip 跳过本注册。
+; 扩展名面与 file_assoc.rs REGISTERED_EXTENSIONS 逐字一致:
+; sleepy / sleepybackup / ics。
+; %1 传文件路径给 exe, file_assoc 路由到导入预览。
+; 安装器把 {EXE_PATH} 替换为实际安装路径 (双反斜杠转义)。
+
+[HKEY_CURRENT_USER\Software\Classes\.sleepy]
+@="Sleepy.Schedule"
+
+[HKEY_CURRENT_USER\Software\Classes\.sleepybackup]
+@="Sleepy.Backup"
+
+[HKEY_CURRENT_USER\Software\Classes\.ics]
+@="Sleepy.Calendar"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Schedule]
+@="Sleepy 原生课表"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Schedule\DefaultIcon]
+@="\"{EXE_PATH}\",0"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Schedule\shell\open\command]
+@="\"{EXE_PATH}\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Backup]
+@="Sleepy 迁移备份包"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Backup\DefaultIcon]
+@="\"{EXE_PATH}\",0"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Backup\shell\open\command]
+@="\"{EXE_PATH}\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Calendar]
+@="Sleepy 日历课表"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Calendar\DefaultIcon]
+@="\"{EXE_PATH}\",0"
+
+[HKEY_CURRENT_USER\Software\Classes\Sleepy.Calendar\shell\open\command]
+@="\"{EXE_PATH}\" \"%1\""

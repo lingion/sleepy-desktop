@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- desktop-2 文件关联 MIME 注册 (DESIGN.md:141)。
+     扩展名面与 file_assoc.rs REGISTERED_EXTENSIONS 逐字一致:
+     sleepy / sleepybackup / ics。ics 复用系统 text/calendar, 不另立类型。 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-sleepy">
+    <comment>Sleepy native schedule</comment>
+    <comment xml:lang="zh_CN">Sleepy 原生课表</comment>
+    <glob pattern="*.sleepy"/>
+  </mime-type>
+  <mime-type type="application/x-sleepybackup">
+    <comment>Sleepy migration backup</comment>
+    <comment xml:lang="zh_CN">Sleepy 迁移备份包</comment>
+    <glob pattern="*.sleepybackup"/>
+  </mime-type>
+</mime-info>

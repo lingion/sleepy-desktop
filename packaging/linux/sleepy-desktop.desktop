@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Sleepy
+Name[zh_CN]=Sleepy 课表
+GenericName=Course Schedule
+GenericName[zh_CN]=课表
+Comment=Course schedule with liquid glass UI
+Comment[zh_CN]=液态玻璃课表
+Exec=sleepy-desktop %f
+Icon=sleepy-desktop
+Terminal=false
+Categories=Office;Education;
+MimeType=application/x-sleepy;application/x-sleepybackup;text/calendar;
+StartupNotify=true
+StartupWMClass=sleepy-desktop
