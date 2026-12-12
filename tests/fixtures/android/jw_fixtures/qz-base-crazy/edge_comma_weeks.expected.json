@@ -1,0 +1,105 @@
+{
+  "_doc": "依据同名 HTML 的七个星期列和数据行逐项核对。左侧说明列不计入星期，星期表头不计入课程行。原始 HTML 保持不变。",
+  "courses": [
+    {
+      "name": "多段单周课",
+      "day": 1,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 5,
+      "endWeek": 15,
+      "type": 0,
+      "teacher": "钱老师",
+      "room": "D101"
+    },
+    {
+      "name": "多段单周课",
+      "day": 1,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 17,
+      "endWeek": 17,
+      "type": 0,
+      "teacher": "钱老师",
+      "room": "D101"
+    },
+    {
+      "name": "双周混合段",
+      "day": 3,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 1,
+      "endWeek": 8,
+      "type": 0,
+      "teacher": "周老师",
+      "room": "E202"
+    },
+    {
+      "name": "双周混合段",
+      "day": 3,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 10,
+      "endWeek": 10,
+      "type": 0,
+      "teacher": "周老师",
+      "room": "E202"
+    },
+    {
+      "name": "双周混合段",
+      "day": 3,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 12,
+      "endWeek": 16,
+      "type": 2,
+      "teacher": "周老师",
+      "room": "E202"
+    },
+    {
+      "name": "单周单点",
+      "day": 5,
+      "startNode": 1,
+      "endNode": 2,
+      "startWeek": 9,
+      "endWeek": 9,
+      "type": 0,
+      "teacher": "吴老师",
+      "room": "F303"
+    },
+    {
+      "name": "多段单周-同格双课",
+      "day": 1,
+      "startNode": 3,
+      "endNode": 4,
+      "startWeek": 3,
+      "endWeek": 7,
+      "type": 0,
+      "teacher": "郑老师",
+      "room": "G404"
+    },
+    {
+      "name": "多段单周-同格双课",
+      "day": 1,
+      "startNode": 3,
+      "endNode": 4,
+      "startWeek": 11,
+      "endWeek": 15,
+      "type": 0,
+      "teacher": "郑老师",
+      "room": "G404"
+    },
+    {
+      "name": "双周单段",
+      "day": 1,
+      "startNode": 3,
+      "endNode": 4,
+      "startWeek": 4,
+      "endWeek": 14,
+      "type": 2,
+      "teacher": "王老师",
+      "room": "H505"
+    }
+  ],
+  "_audit": "2026-11-03 纠正旧期望中固化的星期和节次偏移。周次、教师、教室及原有隐藏视图语义保持原页面证据。"
+}
