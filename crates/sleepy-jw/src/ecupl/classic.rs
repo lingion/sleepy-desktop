@@ -358,6 +358,46 @@ fn merge_consecutive_nodes(pairs: &[(i32, i32)]) -> Vec<(i32, i32, i32)> {
     out
 }
 
+/// JwClassicEamsParser.confidence: 三锚(table+TaskActivity+unitCount)95 /
+/// table+TaskActivity 90 / TaskActivity+unitCount 70 / 仅TaskActivity 55 / 否则 0。
+/// 静态锚判定不调生成(decoded_activities 私有出口保持关闭)。
+pub fn confidence(source: &str) -> i32 {
+    let script = ScriptSource::new(source);
+    let table = source.contains("manualArrangeCourseTable");
+    let task = !script.matches(TASK_PATTERN).is_empty();
+    let unit = unit_count_from_page(&script).is_some();
+    match (table, task, unit) {
+        (true, true, true) => 95,
+        (true, true, false) => 90,
+        (false, true, true) => 70,
+        (false, true, false) => 55,
+        _ => 0,
+    }
+}
+
+/// JwClassicEamsParser.matchedFeatures 五锚顺序: table / TaskActivity /
+/// unitCount / marshalTable / courseTableForStd。
+pub fn matched_features(source: &str) -> Vec<String> {
+    let script = ScriptSource::new(source);
+    let mut out = Vec::new();
+    if source.contains("manualArrangeCourseTable") {
+        out.push("table#manualArrangeCourseTable".to_string());
+    }
+    if !script.matches(TASK_PATTERN).is_empty() {
+        out.push("new TaskActivity(...)".to_string());
+    }
+    if unit_count_from_page(&script).is_some() {
+        out.push("var unitCount = N".to_string());
+    }
+    if source.contains("marshalTable") {
+        out.push("table0.marshalTable".to_string());
+    }
+    if source.contains("courseTableForStd") {
+        out.push("courseTableForStd".to_string());
+    }
+    out
+}
+
 fn is_quoted(value: &str) -> bool {
     let chars: Vec<char> = value.chars().collect();
     chars.len() >= 2 && (chars[0] == '"' || chars[0] == '\'') && chars[chars.len() - 1] == chars[0]

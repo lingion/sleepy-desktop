@@ -339,12 +339,27 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: Vec::new(),
             exception: None,
         }),
+        // jw-3 classic_eams 族: classic_eams = JwClassicEamsParser(生成面复用
+        // ecupl::classic 含 newActivity 分叉, 静态锚单点同文件);
+        // eams5/nwpu/jmu/shuwei_new = JwEams5Parser(三形态优先序)。
+        "classic_eams" => Some(ParserOutput {
+            courses: crate::parsers::classic_eams::generate(html),
+            confidence: crate::parsers::classic_eams::confidence(html),
+            matched_features: crate::parsers::classic_eams::matched_features(html),
+            exception: None,
+        }),
+        "eams5" | "nwpu" | "jmu" | "shuwei_new" => Some(ParserOutput {
+            courses: crate::parsers::eams5::generate(html),
+            confidence: crate::parsers::eams5::confidence(html),
+            matched_features: crate::parsers::eams5::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 33] = [
+pub const IMPLEMENTED_KEYS: [&str; 38] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
@@ -352,6 +367,7 @@ pub const IMPLEMENTED_KEYS: [&str; 33] = [
     "qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "hnust",
     "kingo_new", "kingo_zx", "kg_zx", "kingosoft",
     "chaoxing", "login_chaoxing", "chaoxing_share",
+    "classic_eams", "eams5", "nwpu", "jmu", "shuwei_new",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
