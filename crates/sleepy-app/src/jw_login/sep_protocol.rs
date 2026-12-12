@@ -12,8 +12,15 @@
 //! 页内 JS 发起的真实 https SEP 子请求不经本处理器 → CI 观察项。
 //!
 //! 安卓 null 兜底 (handle() catch Exception → null = WebView 原生加载) 的
-//! 桌面对位: 自定义 scheme 无法"放行", 门不命中/异常 → 302 Location=真实
-//! https URL, WebView 原生跟随 (语义等价: 同一 URL 走原生网络栈)。
+//! 桌面对位: 自定义 scheme 无法"放行", GET 门不命中/异常 → 302 Location=
+//! 真实 https URL, WebView 原生跟随 (语义等价: 同一 URL 走原生网络栈)。
+//!
+//! 方法门裁决 (修复轮 I1, 基线 :167-169 只拦 GET, POST /slogin 放行原生):
+//! handler 读真实 request.method() 传入 should_proxy; 非 GET 一律 307
+//! Temporary Redirect 回投真实 https (RFC 9110 §15.4.8 保方法保体, 302 对
+//! POST 会转 GET 丢体)。wry Request<Vec<u8>> 的 body 可达但代理只拦 GET
+//! (无体), POST body 由 WebView 按 307 原生重放 — 跨 scheme 307 重放是否
+//! 携带 body 属平台行为, 归 CI 活体观察 (报告显式声明, 非静默丢体)。
 //!
 //! 本机 GUI 禁跑: 执行体全部纯内存可测 (SepTransport trait 注入);
 //! 生产传输 = reqwest blocking + cookie_bridge::MirroredCookieJar。
@@ -195,7 +202,7 @@ fn content_type_header(mime: &str, encoding: Option<&str>) -> String {
 }
 
 fn native_fallback(https_url: &str) -> wry::http::Response<Vec<u8>> {
-    // 安卓 null 兜底对位: 302 回真实 https, WebView 原生加载。
+    // 安卓 null 兜底对位 (GET 通路): 302 回真实 https, WebView 原生加载。
     wry::http::Response::builder()
         .status(302)
         .header("Location", https_url)
@@ -204,20 +211,45 @@ fn native_fallback(https_url: &str) -> wry::http::Response<Vec<u8>> {
         .expect("固定合法响应头")
 }
 
+/// 非 GET 原生放行对位 (基线 shouldProxy :167-169 只拦 GET, POST /slogin
+/// 放行原生, 请求体与 method 完整保留): 自定义 scheme 无法"放行", 用 307
+/// Temporary Redirect 回投真实 https — RFC 9110 §15.4.8 307 保方法保体,
+/// WebView 原生以原 method + 原 body 重放到 https URL (302 在主流内核对
+/// POST 会转 GET 丢体, 故非 GET 一律 307)。
+/// 残余缺口 (报告声明): 跨 scheme 307 重放的实际行为 (WKWebView/WebView2/
+/// WebKitGTK 是否携带自定义 scheme 请求的 body 重放到 https) 归 CI 活体观察。
+fn native_fallback_preserving_method(https_url: &str) -> wry::http::Response<Vec<u8>> {
+    wry::http::Response::builder()
+        .status(307)
+        .header("Location", https_url)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .body(Vec::new())
+        .expect("固定合法响应头")
+}
+
 /// 自定义协议请求处理 (with_asynchronous_custom_protocol handler 的同步核)。
-/// 门: sep_url_to_https 可映射 + should_proxy(host, GET)。
-/// 不命中/异常 → 302 回真实 https (原生兜底)。
+/// 门: sep_url_to_https 可映射 + should_proxy(host, 真实 method)。
+/// 非 GET (POST/PUT/...) → 307 回真实 https 保方法保体 (不进代理);
+/// GET 门不命中/异常 → 302 回真实 https (原生兜底)。
 pub fn handle_sep_request<J: CookieJar + ?Sized>(
     custom_url: &str,
     original_headers: &[(String, String)],
     webview_user_agent: Option<&str>,
+    method: &str,
     jar: &mut J,
     transport: &dyn SepTransport,
 ) -> wry::http::Response<Vec<u8>> {
     let Some(https_url) = sep_url_to_https(custom_url) else {
-        return native_fallback(custom_url);
+        // 不可映射的 URL 无法回投 https; 保方法语义仍用 307 (Location 原样,
+        // WebView 对未知 scheme 的 307 会失败呈现 — 与基线 null 后原生加载
+        // 未知 scheme 同样失败, 行为等价)。
+        return native_fallback_preserving_method(custom_url);
     };
-    if !should_proxy(uri_host(&https_url).as_deref(), Some("GET")) {
+    if !method.eq_ignore_ascii_case("GET") {
+        // 基线 :167-169: 非 GET 一律原生放行, POST /slogin 实测与 XRW 无关。
+        return native_fallback_preserving_method(&https_url);
+    }
+    if !should_proxy(uri_host(&https_url).as_deref(), Some(method)) {
         return native_fallback(&https_url);
     }
     let request = SepTransportRequest {
@@ -300,6 +332,10 @@ pub fn attach_sep_protocol(
         SEP_CUSTOM_SCHEME.to_string(),
         move |_id, request, responder| {
             let url = request.uri().to_string();
+            // 修复轮 I1: 读真实 method (wry Request<Vec<u8>> 携带 method/body;
+            // body 仅在非 GET 放行通路经 307 由 WebView 原生重放, 代理只拦
+            // GET 无体, 故不读 body — 禁静默丢体的裁决见模块头与报告)。
+            let method = request.method().as_str().to_string();
             let headers: Vec<(String, String)> = request
                 .headers()
                 .iter()
@@ -312,6 +348,7 @@ pub fn attach_sep_protocol(
                     &url,
                     &headers,
                     webview_user_agent.as_deref(),
+                    &method,
                     &mut *jar,
                     &*transport,
                 ),

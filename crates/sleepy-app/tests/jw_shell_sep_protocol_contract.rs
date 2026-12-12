@@ -359,6 +359,7 @@ fn handle_request_serve_builds_http_response() {
         "sleepy-sep://sep.ucas.ac.cn/a",
         &[],
         Some("TestUA/1.0"),
+        "GET",
         &mut jar,
         &*t,
     );
@@ -380,6 +381,7 @@ fn gate_reject_falls_back_to_native_https_redirect() {
         "sleepy-sep://other.example.com/x",
         &[],
         None,
+        "GET",
         &mut jar,
         &*t,
     );
@@ -405,6 +407,7 @@ fn transport_error_falls_back_to_native_https_redirect() {
         "sleepy-sep://sep.ucas.ac.cn/a",
         &[],
         None,
+        "GET",
         &mut jar,
         &Boom,
     );
@@ -431,6 +434,7 @@ fn leave_host_builds_302_http_response() {
         "sleepy-sep://sep.ucas.ac.cn/s/login",
         &[],
         None,
+        "GET",
         &mut jar,
         &*t,
     );
@@ -444,6 +448,91 @@ fn leave_host_builds_302_http_response() {
         "text/plain; charset=utf-8"
     );
     assert!(resp.body().is_empty());
+}
+
+// ---- 修复轮 I1: 方法门对位基线 :167-169 (仅拦 GET, POST 原生放行) ----
+
+/// POST 表单提交 (/slogin): 基线 shouldProxy 双条件非 GET 放行原生。
+/// 桌面自定义 scheme 下 POST 也落 handler → 必须 307 回投真实 https
+/// (307 保方法保体, 302 会把 POST 转 GET 丢体), 且不经代理 transport。
+#[test]
+fn post_passthrough_uses_307_preserving_method_not_get_proxy() {
+    let t = FakeTransport::new().with_plan();
+    let mut jar = FakeJar::default();
+    let resp = handle_sep_request(
+        "sleepy-sep://sep.ucas.ac.cn/slogin",
+        &[("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())],
+        None,
+        "POST",
+        &mut jar,
+        &*t,
+    );
+    assert_eq!(resp.status(), 307, "POST 必须 307 保方法回投, got {}", resp.status());
+    assert_eq!(
+        resp.headers().get("location").unwrap().to_str().unwrap(),
+        "https://sep.ucas.ac.cn/slogin"
+    );
+    assert!(
+        t.requests.lock().unwrap().is_empty(),
+        "POST 绝不进代理 transport (基线 :167-169 非 GET 放行)"
+    );
+}
+
+/// 小写/混合 method 也按基线 eq_ignore_ascii_case 放行。
+#[test]
+fn lowercase_post_also_bypasses_proxy() {
+    let t = FakeTransport::new().with_plan();
+    let mut jar = FakeJar::default();
+    let resp = handle_sep_request(
+        "sleepy-sep://sep.ucas.ac.cn/slogin",
+        &[],
+        None,
+        "post",
+        &mut jar,
+        &*t,
+    );
+    assert_eq!(resp.status(), 307);
+    assert!(t.requests.lock().unwrap().is_empty());
+}
+
+/// 非 SEP host 的 GET 仍是 302 回真实 https (门不命中兜底语义不变)。
+#[test]
+fn non_sep_host_get_still_302() {
+    let t = FakeTransport::new().with_plan();
+    let mut jar = FakeJar::default();
+    let resp = handle_sep_request(
+        "sleepy-sep://other.example.com/x",
+        &[],
+        None,
+        "GET",
+        &mut jar,
+        &*t,
+    );
+    assert_eq!(resp.status(), 302);
+    assert_eq!(
+        resp.headers().get("location").unwrap().to_str().unwrap(),
+        "https://other.example.com/x"
+    );
+}
+
+/// SEP host 的 GET 仍走代理 (门命中)。
+#[test]
+fn sep_host_get_still_proxied() {
+    let t = FakeTransport::new();
+    t.stub("https://sep.ucas.ac.cn/a", 200, &[], b"proxied");
+    let t = t.with_plan();
+    let mut jar = FakeJar::default();
+    let resp = handle_sep_request(
+        "sleepy-sep://sep.ucas.ac.cn/a",
+        &[],
+        None,
+        "GET",
+        &mut jar,
+        &*t,
+    );
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.body(), b"proxied");
+    assert_eq!(t.requests.lock().unwrap().len(), 1);
 }
 
 // ---- 装配面源码扫描锁 (基线 SepXrwStripInterceptorContractTest 同款形态:
@@ -493,4 +582,13 @@ fn sep_protocol_source_uses_wry_async_custom_protocol() {
     assert!(src.contains("should_proxy("));
     assert!(src.contains("sync_set_cookies("));
     assert!(src.contains("hop_decision("));
+    // I1: handler 必须读真实 method, 禁硬编码 GET 实参进门。
+    assert!(
+        src.contains("request.method()"),
+        "attach_sep_protocol 必须读真实 request.method()"
+    );
+    assert!(
+        src.contains("should_proxy(uri_host(&https_url).as_deref(), Some(method))"),
+        "should_proxy 必须收真实 method 实参"
+    );
 }
