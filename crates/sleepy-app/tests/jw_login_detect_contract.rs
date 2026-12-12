@@ -17,15 +17,31 @@ fn fixture(rel: &str) -> String {
 }
 
 /// 指纹表逐字锁 (19 条, 顺序保持 — 计分与来源标注依赖)。
+/// 期望值独立书写, 对位基线 JwWebViewFrameCapture.kt:197-220 全表。
 #[test]
 fn login_fingerprints_verbatim_ordered() {
-    assert_eq!(LOGIN_FINGERPRINTS.len(), 19);
-    assert_eq!(LOGIN_FINGERPRINTS[0], ("__viewstate", "zf/ASP.NET"));
-    assert_eq!(LOGIN_FINGERPRINTS[1], ("type=\"password\"", "zf/ASP.NET"));
-    assert_eq!(LOGIN_FINGERPRINTS[7], ("/authserver/login", "cf"));
-    assert_eq!(LOGIN_FINGERPRINTS[13], ("password_account_input", "nankai-iam"));
-    assert_eq!(LOGIN_FINGERPRINTS[14], ("iam.nankai.edu.cn", "nankai-iam"));
-    assert_eq!(LOGIN_FINGERPRINTS[18], ("您的账号在其它地方登录", "qz-顶号"));
+    let expected: [(&str, &str); 19] = [
+        ("__viewstate", "zf/ASP.NET"),
+        ("type=\"password\"", "zf/ASP.NET"),
+        ("checkcode.aspx", "zf"),
+        ("logon.do", "qz"),
+        ("verifycode.servlet", "qz"),
+        ("logintoxk", "qz"),
+        ("login_slogin.html", "zf_new"),
+        ("/authserver/login", "cf"),
+        ("/iaaa/oauth.jsp", "pku"),
+        ("appid=syllabus", "pku"),
+        ("action=\"default.aspx\"", "bnuz"),
+        ("j_spring_security_check", "urp_new"),
+        ("cas/login", "sso-cas"),
+        ("password_account_input", "nankai-iam"),
+        ("iam.nankai.edu.cn", "nankai-iam"),
+        ("请输入密码", "通用"),
+        ("会话已超时", "通用"),
+        ("请重新登录", "通用"),
+        ("您的账号在其它地方登录", "qz-顶号"),
+    ];
+    assert_eq!(LOGIN_FINGERPRINTS, expected);
 }
 
 /// LOGOUT_REDIRECT 正则逐字锁 (containsMatchIn 子串语义, (?is) 保留)。
