@@ -7,6 +7,7 @@
 
 pub mod bounds;
 pub mod calendar;
+pub mod catalog;
 pub mod clock;
 pub mod course;
 pub mod ecupl;
