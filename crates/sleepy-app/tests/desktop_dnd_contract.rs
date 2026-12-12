@@ -133,6 +133,33 @@ fn end_not_after_start_is_skipped() {
     assert_eq!(None, course_interval(today(), &own_course("10:00", "09:00"), &[]));
 }
 
+// ==================== Fix round 1 F1: split+toIntOrNull 第三段忽略 (JDK oracle 实证) ====================
+
+#[test]
+fn own_time_with_seconds_third_segment_is_ignored() {
+    // ClassDndScheduler.kt:101-105 split 后只取前两段, "09:30:15" 安卓正常成区间。
+    let iv = course_interval(today(), &own_course("09:30:15", "11:00:59"), &[]);
+    assert_eq!(Some((dt(9, 30), dt(11, 0))), iv);
+}
+
+// ==================== Fix round 1 M2: isNotBlank 是 Kotlin 口径, 不是 Rust trim ====================
+
+#[test]
+fn nel_only_own_start_is_non_blank_and_skips_course() {
+    // JDK oracle: isBlank(U+0085)=false → 用自定义原串 → parse 失败 → None, 不回退节次。
+    // Rust trim 误剥 NEL → 曾错误回退节次成区间。
+    let c = own_course("\u{0085}", "11:00");
+    assert_eq!(None, course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")])));
+}
+
+#[test]
+fn figure_space_only_own_start_is_blank_and_falls_back_to_nodes() {
+    // JDK oracle: isBlank(U+2007)=true (isSpaceChar 系) → 回退节次。
+    // Rust trim 不剥 U+2007 → 曾误判非空白走自定义 parse 失败跳课。
+    let c = own_course("\u{2007}", "11:00");
+    assert_eq!(Some((dt(8, 0), dt(11, 0))), course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")])));
+}
+
 // ==================== build intervals (DND plan) ====================
 
 #[test]

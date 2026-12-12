@@ -49,7 +49,7 @@ pub fn course_interval(
     course: &Course,
     nodes: &[sleepy_core::time_table::NodeTime],
 ) -> Option<(NaiveDateTime, NaiveDateTime)> {
-    let start_str = if course.own_time && !course.start_time.trim().is_empty() {
+    let start_str = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
         course.start_time.clone()
     } else {
         nodes
@@ -58,7 +58,7 @@ pub fn course_interval(
             .map(|n| format_hm(n.start))?
     };
     let end_node = course.start_node + course.step - 1;
-    let end_str = if course.own_time && !course.end_time.trim().is_empty() {
+    let end_str = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.end_time) {
         course.end_time.clone()
     } else {
         nodes
