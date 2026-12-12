@@ -107,7 +107,7 @@
       "android_evidence": "GlassLayerRecorder.kt:14-22, LiquidGlassShader.kt:93, LiquidGlassEffect.kt:245-283",
       "rust_target": "sleepy-app/src/glass_pipeline",
       "test": "离屏 RT 层序 + haze 双槽 + 帧率/DPI",
-      "status": "in_progress",
+      "status": "done",
       "notes": "C 级, 最大结构工程; wgpu 锁 30.x; glass-3 已派(BASE f716f57): pipeline 纯逻辑 atlas/blur/scenes/luma + app glass_host 接线编译验证; RT mip_level_count=1 契约(glass-2 textureSampleLevel lod0 前提)"
     },
     {
