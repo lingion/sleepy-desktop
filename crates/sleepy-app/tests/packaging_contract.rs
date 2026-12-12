@@ -22,9 +22,15 @@ fn packaging_registration_matches_router_table() {
     let desktop = read("packaging/linux/sleepy-desktop.desktop");
     let mime = read("packaging/linux/mime/sleepy.xml");
     for ext in REGISTERED_EXTENSIONS {
-        assert!(reg.contains(&format!("[HKEY_CURRENT_USER\\Software\\Classes\\.{ext}]")),
-            "windows reg missing .{ext}");
-        assert!(reg.contains("\"%1\""), "open command must pass file path");
+        assert!(
+            reg.contains(&format!("[HKEY_CURRENT_USER\\Software\\Classes\\.{ext}]")),
+            "windows reg missing .{ext}"
+        );
+        // .reg 文件格式引号转义为 \" — 文件里是 \"%1\" 而非 "%1"。
+        assert!(
+            reg.contains("\\\"%1\\\""),
+            "open command must pass file path"
+        );
     }
     // Linux: sleepy/sleepybackup 自定义 MIME + ics 复用 text/calendar。
     assert!(desktop.contains("application/x-sleepy;"));
@@ -40,8 +46,10 @@ fn packaging_registration_matches_router_table() {
 fn portable_paths_skip_registration() {
     // zip 脚本不得写注册表; AppRun 不得刷 MIME 数据库。
     let zip = read("packaging/windows/build_zip.ps1");
-    assert!(!zip.contains("reg import") && !zip.contains("New-ItemProperty"),
-        "portable zip must not write registry");
+    assert!(
+        !zip.contains("reg import") && !zip.contains("New-ItemProperty"),
+        "portable zip must not write registry"
+    );
     let apprun = read("packaging/linux/AppRun");
     assert!(!apprun.contains("update-mime-database"));
     assert!(!apprun.contains("update-desktop-database"));
@@ -55,7 +63,10 @@ fn portable_paths_skip_registration() {
 fn deb_control_identity_and_deps() {
     let control = read("packaging/linux/deb/control");
     assert!(control.contains("Maintainer: lingion <lingion@hrbeu.edu.cn>"));
-    assert!(control.contains("libwebkit2gtk-4.1-0"), "wry Linux runtime dep");
+    assert!(
+        control.contains("libwebkit2gtk-4.1-0"),
+        "wry Linux runtime dep"
+    );
     assert!(control.contains("libgtk-3-0"));
 }
 
@@ -73,9 +84,7 @@ fn icon_asset_matches_reference_sha256() {
         .args(["-a", "256"])
         .arg(&icon)
         .output()
-        .or_else(|_| {
-            std::process::Command::new("sha256sum").arg(&icon).output()
-        });
+        .or_else(|_| std::process::Command::new("sha256sum").arg(&icon).output());
     let Ok(output) = output else {
         println!("[skip] no shasum/sha256sum on PATH; byte lock relies on git");
         return;
@@ -84,8 +93,7 @@ fn icon_asset_matches_reference_sha256() {
     let hex = text.split_whitespace().next().unwrap_or("");
     assert!(!bytes.is_empty());
     assert_eq!(
-        hex,
-        "bef4afec09879a67057b2e79a3513598ba005b1dba97a21672f2bba141526009",
+        hex, "bef4afec09879a67057b2e79a3513598ba005b1dba97a21672f2bba141526009",
         "icon must be byte-identical to reference tree asset"
     );
 }
