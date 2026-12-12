@@ -259,6 +259,17 @@ pub fn number_string(v: &Value) -> String {
     crate::orgjson::value_to_string(v)
 }
 
+/// Kotlin Regex("\\d+").findAll(text).map { it.value.toInt() }: 任一 toInt
+/// 溢出(抛 NumberFormatException)返回 None, 由消费侧决定 total 化口径。
+pub fn regex_find_all_numbers(text: &str) -> Option<Vec<i32>> {
+    let re = java_regex(r"\d+");
+    let mut out = Vec::new();
+    for m in re.find_iter(text).flatten() {
+        out.push(to_int(m.as_str())?);
+    }
+    Some(out)
+}
+
 /// EXPLICIT_SCHEDULE_RESOURCE_BOUND = 366(bounds.rs 单点)。
 pub const BOUND: i32 = 366;
 

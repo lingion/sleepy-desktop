@@ -182,7 +182,7 @@ pub const FACTORY_DIAG_NAMES: [(&str, &str); 182] = [
     ("qz_ieas", "JwQzIeasParser"), ("ucas", "JwUcasParser"),
     ("cf_new", "JwCfNewParser"), ("cf", "JwChengFangParser"),
     ("pku", "JwPekingParser"), ("bnuz", "JwBnuzParser"),
-    ("hnust", "JwHnustParser"), ("hniu", "JwHniuparser"),
+    ("hnust", "JwHnustParser(oldQzType=-1)"), ("hniu", "JwHniuparser"),
     ("sustech", "JwUndergradSchoolParser"), ("uic", "JwUndergradSchoolParser"),
     ("cityu", "JwUndergradSchoolParser"), ("stu", "JwUndergradSchoolParser"),
     ("nfu", "JwUndergradSchoolParser"), ("scau", "JwScauParser"),
@@ -224,6 +224,49 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         }),
         // jw-3 qz 系 HTML 14 键: generate Err(NoTable) 对位 JwParseException,
         // attempt.parserName 恒 JwQzParser、type 恒 qz(基线 attempts 构造)。
+        // jw-3 qz_app: JSON 协议; 解析失败映射基线 runCatching 异常出口
+        // (kotlinx JsonDecodingException; 本实现 serde_json 消息, 只取前 60 字)。
+        "qz_app" => Some(match crate::parsers::qz_app::generate(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::qz_app::confidence(html),
+                matched_features: crate::parsers::qz_app::matched_features(html),
+                exception: None,
+            },
+            Err(message) => {
+                let brief: String = message.chars().take(60).collect();
+                ParserOutput {
+                    courses: Vec::new(),
+                    confidence: crate::parsers::qz_app::confidence(html),
+                    matched_features: crate::parsers::qz_app::matched_features(html),
+                    exception: Some(format!("JsonDecodingException: {brief}")),
+                }
+            }
+        }),
+        "qz_ieas" => Some(ParserOutput {
+            courses: crate::parsers::qz_ieas::generate(html),
+            confidence: crate::parsers::qz_ieas::confidence(html),
+            matched_features: crate::parsers::qz_ieas::matched_features(html),
+            exception: None,
+        }),
+        // jw-3 hnust: 工厂恒默认 oldQzType=-1(现代协议不按可见性过滤)。
+        "hnust" => Some(ParserOutput {
+            courses: crate::parsers::hnust::generate(html, -1),
+            confidence: crate::parsers::hnust::confidence(html),
+            matched_features: crate::parsers::hnust::matched_features(html),
+            exception: None,
+        }),
+        // jw-3 老强智四键: qz_old 纯委托(declaredForm=None), 三个声明变体各锁形态;
+        // confidence 基线违约(调 generate)按基线保留, 报告记档。
+        ty if crate::parsers::old_qz_super::form_for_key(ty).is_some() => {
+            let form = crate::parsers::old_qz_super::form_for_key(ty).expect("old qz form");
+            Some(ParserOutput {
+                courses: crate::parsers::old_qz_super::generate(html, form),
+                confidence: crate::parsers::old_qz_super::confidence(html, form),
+                matched_features: crate::parsers::old_qz_super::matched_features(html),
+                exception: None,
+            })
+        }
         ty if crate::parsers::qz::variant_for_key(ty).is_some() => {
             let variant = crate::parsers::qz::variant_for_key(ty).expect("qz variant");
             Some(match crate::parsers::qz::generate(variant, html) {
@@ -246,11 +289,12 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 19] = [
+pub const IMPLEMENTED_KEYS: [&str; 26] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
-    "qz_fspt", "qz_ustb",
+    "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
+    "qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "hnust",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
