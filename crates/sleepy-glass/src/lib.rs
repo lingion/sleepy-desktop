@@ -13,3 +13,4 @@ pub mod physics;
 pub mod pipeline;
 pub mod shader;
 pub mod shape;
+pub mod vertical;
