@@ -99,3 +99,39 @@ pub fn split_panes(current: crate::shell::tabs::Tab) -> SplitPanes {
         right: effective_right_tab(current),
     }
 }
+
+/// Rail 单项 (:673-771 when(effectiveRightTab) 三分支 + :1055/:1130)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RailItem {
+    /// 合成跑道胶囊: 课表 + 派生当前 tab, 强高亮。
+    Combined { tab: crate::shell::tabs::Tab, selected: bool },
+    /// 普通 NavigationRailItem 单图标。
+    Plain { tab: crate::shell::tabs::Tab, selected: bool },
+}
+
+impl RailItem {
+    pub fn tab(self) -> crate::shell::tabs::Tab {
+        match self {
+            RailItem::Combined { tab, .. } | RailItem::Plain { tab, .. } => tab,
+        }
+    }
+
+    /// 更新红点 (:616/:673-770): 仅 Mine 项且 updateNoticeVisible。
+    pub fn show_update_dot(self, update_notice_visible: bool) -> bool {
+        update_notice_visible && self.tab() == crate::shell::tabs::Tab::Mine
+    }
+}
+
+/// Rail 项合成: 顺序恒为 Today/Manage/Mine (与 when 三分支逐项一致),
+/// 派生当前 tab 位置落合成跑道胶囊 (选中), 其余两项普通未选。
+pub fn rail_items(current: crate::shell::tabs::Tab) -> [RailItem; 3] {
+    use crate::shell::tabs::Tab;
+    let effective = effective_right_tab(current);
+    [Tab::Today, Tab::Manage, Tab::Mine].map(|tab| {
+        if tab == effective {
+            RailItem::Combined { tab, selected: true }
+        } else {
+            RailItem::Plain { tab, selected: false }
+        }
+    })
+}

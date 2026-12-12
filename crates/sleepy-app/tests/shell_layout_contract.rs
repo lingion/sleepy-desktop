@@ -3,10 +3,10 @@
 //! 锁的不变量: 600dp 阈值/横屏并列闸/逐帧重判/全部 dp 逐值/右半课表派生。
 
 use sleepy_app::shell::layout::{
-    dock_bottom_inset, effective_right_tab, is_split, split_geometry, split_panes,
-    CARD_CORNER_RADIUS, COMBINED_CAPSULE_HEIGHT, COMBINED_CAPSULE_WIDTH, DOCK_BOTTOM_FLOAT,
-    DOCK_CAPSULE_HEIGHT, GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL,
-    OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
+    dock_bottom_inset, effective_right_tab, is_split, rail_items, split_geometry, split_panes,
+    RailItem, CARD_CORNER_RADIUS, COMBINED_CAPSULE_HEIGHT, COMBINED_CAPSULE_WIDTH,
+    DOCK_BOTTOM_FLOAT, DOCK_CAPSULE_HEIGHT, GUTTER_WIDTH, HALF_SPACING,
+    OUTER_PADDING_HORIZONTAL, OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
 };
 use sleepy_app::shell::tabs::Tab;
 
@@ -74,6 +74,48 @@ fn effective_right_tab_maps_only_schedule_to_today() {
     assert_eq!(effective_right_tab(Tab::Today), Tab::Today);
     assert_eq!(effective_right_tab(Tab::Manage), Tab::Manage);
     assert_eq!(effective_right_tab(Tab::Mine), Tab::Mine);
+}
+
+#[test]
+fn rail_items_order_is_always_today_manage_mine_with_combined_at_current() {
+    // 锁顺序本身: :673-771 三个 when 分支的项序恒为 Today/Manage/Mine,
+    // 合成跑道胶囊 (课表+当前 tab) 落在当前 tab 的位置, 其余两项普通。
+    for (current, combined_position) in [
+        (Tab::Schedule, 0), // 派生 Today
+        (Tab::Today, 0),
+        (Tab::Manage, 1),
+        (Tab::Mine, 2),
+    ] {
+        let items = rail_items(current);
+        let tabs: Vec<Tab> = items.iter().map(|item| item.tab()).collect();
+        assert_eq!(tabs, vec![Tab::Today, Tab::Manage, Tab::Mine], "current={current:?}");
+        for (idx, item) in items.iter().enumerate() {
+            if idx == combined_position {
+                assert!(
+                    matches!(item, RailItem::Combined { tab, selected: true } if *tab == effective_right_tab(current)),
+                    "current={current:?} idx={idx} 应为选中合成胶囊"
+                );
+            } else {
+                assert!(
+                    matches!(item, RailItem::Plain { selected: false, .. }),
+                    "current={current:?} idx={idx} 应为普通未选项"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rail_update_dot_only_rides_mine_item() {
+    // :675-770 只有 Mine 项接 updateNoticeVisible, 合成项的从 tab 为 Mine 时同样带点。
+    let items = rail_items(Tab::Today);
+    assert!(!items[0].show_update_dot(true));
+    assert!(!items[1].show_update_dot(true));
+    assert!(items[2].show_update_dot(true));
+    assert!(!items[2].show_update_dot(false));
+    let mine_combined = rail_items(Tab::Mine);
+    assert!(mine_combined[2].show_update_dot(true));
+    assert!(!mine_combined[0].show_update_dot(true));
 }
 
 #[test]
