@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveTime, Timelike};
 use sleepy_core::model::Course;
+use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 use sleepy_core::time_table::{
     self, course_time_parts, parse_time_slot_rows, TimeSlot,
 };
@@ -351,10 +352,6 @@ fn org_opt_string(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -
     }
 }
 
-fn java_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c <= '\u{0020}')
-}
-
 fn plus_minutes_wrapping(t: NaiveTime, minutes: i64) -> NaiveTime {
     let secs = (seconds_of_day(t) + minutes * 60).rem_euclid(86_400);
     NaiveTime::from_num_seconds_from_midnight_opt(secs as u32, 0).unwrap()
@@ -385,8 +382,8 @@ fn course_crosses(
     ) else {
         return false;
     };
-    let Some(start) = parse_local_time(&s) else { return false };
-    let Some(end) = parse_local_time(&e) else { return false };
+    let Some(start) = parse_local_time(kotlin_trim(&s)) else { return false };
+    let Some(end) = parse_local_time(kotlin_trim(&e)) else { return false };
     start < gap_end && end > gap_start
 }
 
@@ -405,8 +402,8 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         if !row.contains_key("node") || !row.contains_key("start") || !row.contains_key("end") {
             return Vec::new();
         }
-        if parse_local_time(java_trim(&org_opt_string(row, "start"))).is_none()
-            || parse_local_time(java_trim(&org_opt_string(row, "end"))).is_none()
+        if parse_local_time(kotlin_trim(&org_opt_string(row, "start"))).is_none()
+            || parse_local_time(kotlin_trim(&org_opt_string(row, "end"))).is_none()
         {
             return Vec::new();
         }
@@ -416,8 +413,8 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         return Vec::new();
     }
     for row in &rows {
-        let Some(start) = parse_local_time(java_trim(&row.start)) else { return Vec::new() };
-        let Some(end) = parse_local_time(java_trim(&row.end)) else { return Vec::new() };
+        let Some(start) = parse_local_time(kotlin_trim(&row.start)) else { return Vec::new() };
+        let Some(end) = parse_local_time(kotlin_trim(&row.end)) else { return Vec::new() };
         if !(end > start) {
             return Vec::new();
         }
@@ -429,8 +426,8 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         if left.edge_class.is_some() || right.edge_class.is_some() || right.node != left.node + 1 {
             continue;
         }
-        let Some(left_end) = parse_local_time(java_trim(&left.end)) else { continue };
-        let Some(right_start) = parse_local_time(java_trim(&right.start)) else { continue };
+        let Some(left_end) = parse_local_time(kotlin_trim(&left.end)) else { continue };
+        let Some(right_start) = parse_local_time(kotlin_trim(&right.start)) else { continue };
         let gap_minutes = (seconds_of_day(right_start) - seconds_of_day(left_end)) / 60;
         if gap_minutes <= 45 || gap_minutes > 240 || !(right_start > left_end) {
             continue;

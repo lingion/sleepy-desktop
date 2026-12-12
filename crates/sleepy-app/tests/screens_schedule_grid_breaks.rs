@@ -246,3 +246,46 @@ fn two_character_line_is_centered_inside_text_box() {
     let out = (72.0f32 - 58.0) / 2.0;
     assert_eq!(out.to_bits(), 7.0f32.to_bits());
 }
+// ===== 修复轮1 F3: 餐段检测时间串合法性 = Kotlin trim(MealBreakDetector.kt:86) =====
+// parse(value.trim()) 是 Kotlin String.trim, 不是 Java <=U+0020 口径。
+// 分叉码点下的整表弃检/误检行为按 Kotlin 语义锁定。
+
+#[test]
+fn figure_space_u2007_padded_bell_times_are_valid_like_kotlin() {
+    // Kotlin trim 剥 U+2007 → 两行全合法 → 正常检出午休 120 分钟。
+    let json = "[{\"node\":1,\"start\":\"\u{2007}10:00\u{2007}\",\"end\":\"10:45\"},\
+                {\"node\":2,\"start\":\"12:45\",\"end\":\"\u{2007}13:30\u{2007}\"}]";
+    let breaks = grid::detect_meal_breaks(json, &[]);
+    assert_eq!(1, breaks.len());
+    assert_eq!(0, breaks[0].after_row_index);
+    assert_eq!(120, breaks[0].minutes);
+}
+
+#[test]
+fn nel_u0085_padded_bell_times_reject_the_whole_table_like_kotlin() {
+    // NEL 不是 Kotlin 空白 → 剥不掉 → LocalTime.parse 失败 → 整表弃检。
+    // (Java <=0x20 口径同样拒 0x85, 但 Rust str::trim 会剥掉造成误检 — 三向都锁。)
+    let json = "[{\"node\":1,\"start\":\"\u{0085}10:00\u{0085}\",\"end\":\"10:45\"},\
+                {\"node\":2,\"start\":\"12:45\",\"end\":\"13:30\"}]";
+    assert!(grid::detect_meal_breaks(json, &[]).is_empty());
+}
+
+#[test]
+fn file_separator_u001c_padded_bell_times_are_valid_like_kotlin() {
+    // U+001C 在 Kotlin isWhitespace 的 1C..20 段内 → 剥掉 → 合法。
+    // 控制字符按 JSON 规范用 \\u 转义写入(裸控制字符是非法 JSON, 会在解析层就被拒,
+    // 测不到 trim 分叉); 转义后两个解析器都还原出真实控制字符, 分歧落在 trim 上。
+    let json = "[{\"node\":1,\"start\":\"\\u001C10:00\\u001D\",\"end\":\"10:45\"},\
+                {\"node\":2,\"start\":\"12:45\",\"end\":\"13:30\"}]";
+    let breaks = grid::detect_meal_breaks(json, &[]);
+    assert_eq!(1, breaks.len());
+    assert_eq!(120, breaks[0].minutes);
+}
+
+#[test]
+fn kotlin_whitespace_only_time_string_rejects_the_whole_table() {
+    // 全 U+2007 时间串: Kotlin trim 后为空串 → parse 失败 → 整表弃检。
+    let json = "[{\"node\":1,\"start\":\"\u{2007}\u{2007}\",\"end\":\"10:45\"},\
+                {\"node\":2,\"start\":\"12:45\",\"end\":\"13:30\"}]";
+    assert!(grid::detect_meal_breaks(json, &[]).is_empty());
+}
