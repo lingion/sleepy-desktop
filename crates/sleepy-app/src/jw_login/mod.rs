@@ -9,6 +9,7 @@
 //! sleepy-jw 落位, 收口后由 shell 接线批注入真实实现, 本批用契约 fake 锁决策序。
 
 pub mod config;
+pub mod cookie_bridge;
 pub mod cookies;
 pub mod detect;
 pub mod frames;
