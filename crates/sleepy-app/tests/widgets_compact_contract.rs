@@ -429,3 +429,17 @@ fn sanitize_skips_non_object_rows_but_processes_the_rest() {
     let out = sanitize_time_json_for_display(src);
     assert_eq!(out, "[7,{\"node\":1,\"start\":\"08:00\",\"end\":\"08:45\"}]");
 }
+
+#[test]
+fn sanitize_trim_follows_kotlin_char_whitespace_not_rust() {
+    // W3: U+001C/1F 属 Kotlin 空白 → 剥且序列化; NEL U+0085 非空白 → 原串不动。
+    // 1C/1F 用 JSON \u 转义写入(裸控制符是非法 JSON, 解析器宽容度归递延 sanitize 口径项)。
+    let src = "[{\"node\":1,\"start\":\"\\u001C08:00\\u001F\",\"end\":\"08:45\"}]";
+    assert_eq!(
+        sanitize_time_json_for_display(src),
+        "[{\"node\":1,\"start\":\"08:00\",\"end\":\"08:45\"}]",
+        "1C/1F 包裹的可解析钟面必须 trim"
+    );
+    let nel = "[{\"node\":1,\"start\":\"\u{85}08:00\u{85}\",\"end\":\"08:45\"}]";
+    assert_eq!(sanitize_time_json_for_display(nel), nel, "NEL 非 Kotlin 空白 → 原串逐字节");
+}

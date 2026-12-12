@@ -92,7 +92,7 @@ fn course_end_minutes(course: &Course, time_json: &str) -> Option<i32> {
 
 /// parseMinutesOfDay(:183-193): 兼容 H:mm/HH:mm/HH:mm:ss 与空白; 越界 → None。
 fn parse_minutes_of_day(raw: &str) -> Option<i32> {
-    let trimmed = raw.trim();
+    let trimmed = sleepy_core::wakeup::compat::grammar::kotlin_trim(raw);
     if trimmed.is_empty() {
         return None;
     }

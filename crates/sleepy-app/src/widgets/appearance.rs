@@ -42,7 +42,7 @@ pub const PRESET_BACKGROUND_HEXES: [&str; 5] =
 /// parseHexRgb(:28-35): #RRGGBB / #AARRGGBB → 不透明 ARGB; 无效 → None。
 /// Kotlin toLongOrNull(16) 接受正负号(怪癖照搬), 溢出 Long 拒绝。
 pub fn parse_hex_rgb(hex: Option<&str>) -> Option<u32> {
-    let s = hex?.trim();
+    let s = sleepy_core::wakeup::compat::grammar::kotlin_trim(hex?);
     if !s.starts_with('#') || (s.len() != 7 && s.len() != 9) {
         return None;
     }

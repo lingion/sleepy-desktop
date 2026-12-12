@@ -5,6 +5,7 @@
 
 use chrono::{Datelike, NaiveDate};
 use sleepy_core::model::Course;
+use sleepy_core::wakeup::compat::grammar::{kotlin_trim, kotlin_trim_start};
 
 use crate::widgets::fixed_window::{entries_of, window, Mode, WindowResult};
 use crate::widgets::lanes::{week_lane_rows, WeekLaneRow};
@@ -546,7 +547,7 @@ pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
         .filter_map(|(index, row)| {
             let obj = row.as_object()?;
             let minute = |key: &str| -> Option<i32> {
-                let raw = obj.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                let raw = kotlin_trim(obj.get(key).and_then(|v| v.as_str()).unwrap_or("")).to_string();
                 let t = chrono::NaiveTime::parse_from_str(&raw, "%H:%M:%S")
                     .or_else(|_| chrono::NaiveTime::parse_from_str(&raw, "%H:%M"))
                     .ok()?;
@@ -575,7 +576,7 @@ pub fn wide_capacity(height_px: f32, density: f32, font_scale: f32) -> i32 {
 
 /// 严格分钟钟面 "(?:[01]\d|2[0-3]):[0-5]\d"(core parse_period_clock 私有, 本域同款复刻)。
 fn is_period_clock(raw: &str) -> bool {
-    let v = raw.trim();
+    let v = kotlin_trim(raw);
     let b = v.as_bytes();
     if b.len() != 5 || b[2] != b':' {
         return false;
@@ -684,8 +685,9 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
         for (key, value) in entries {
             if key == "start" || key == "end" {
                 if let OrderedJson::String(raw) = &value {
-                    if is_period_clock(raw) && raw != raw.trim() {
-                        new_entries.push((key, OrderedJson::String(raw.trim().to_string())));
+                    let trimmed = kotlin_trim(raw);
+                    if is_period_clock(raw) && raw != trimmed {
+                        new_entries.push((key, OrderedJson::String(trimmed.to_string())));
                         changed = true;
                         continue;
                     }

@@ -97,7 +97,7 @@ fn type_key_to_receiver() -> &'static HashMap<String, &'static str> {
 /// PinWidgetRouting.resolveClass: 未知/空/None 一律回落 WeekGrid(永不空)。
 pub fn pin_resolve(widget_type: Option<&str>) -> &'static str {
     widget_type
-        .map(|t| t.trim().to_ascii_lowercase())
+        .map(|t| sleepy_core::wakeup::compat::grammar::kotlin_trim(t).to_ascii_lowercase())
         .and_then(|k| type_key_to_receiver().get(k.as_str()).copied())
         .unwrap_or("WeekGridWidgetProvider")
 }

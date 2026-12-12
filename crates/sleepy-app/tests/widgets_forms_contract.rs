@@ -191,6 +191,13 @@ fn pin_unknown_empty_or_none_falls_back_to_weekgrid() {
 }
 
 #[test]
+fn pin_trim_follows_kotlin_char_whitespace_not_rust() {
+    // W3: U+001C/1F 属 Kotlin 空白(剥后可路由); NEL U+0085 非空白(保留则未知回落)。
+    assert_eq!(pin_resolve(Some("\u{1C}today\u{1F}")), "TodayWidgetReceiver");
+    assert_eq!(pin_resolve(Some("\u{85}today\u{85}")), "WeekGridWidgetProvider");
+}
+
+#[test]
 fn pin_legacy_handwritten_keys_keep_resolving() {
     assert_eq!(pin_resolve(Some("weekgrid")), "WeekGridWidgetProvider");
     assert_eq!(pin_resolve(Some("today")), "TodayWidgetReceiver");

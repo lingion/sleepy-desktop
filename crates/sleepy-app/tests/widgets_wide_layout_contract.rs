@@ -176,6 +176,38 @@ fn wide_partial_invalid_times_keep_physical_rows() {
 // ---- textLine/layoutText 自建契约锁(测量注入) ----
 
 #[test]
+fn text_line_trim_start_follows_kotlin_char_whitespace_not_rust() {
+    // W3: 首字形测量取 trimStart 后首字(影响缩字); 绘制正文只做换行归一,
+    // 前导控制符保留在行内(Kotlin 口径)。U+001C 属 Kotlin 空白, NEL U+0085 不是。
+    let rect = sleepy_app::widgets::wide_layout::RectF { left: 0.0, top: 0.0, right: 100.0, bottom: 30.0 };
+    let out = text_line("\u{1C}AB", rect, 22.0, measure_at, metrics_of);
+    assert_eq!(out.text, "\u{1C}AB", "1C 在 Kotlin trimStart 剥去后首字 A; 正文原样");
+    // 缩字分支: bounds 宽 5, 首字 A 宽 13.2 > 5 → size *= 5/13.2。
+    let narrow = sleepy_app::widgets::wide_layout::RectF { left: 0.0, top: 0.0, right: 5.0, bottom: 30.0 };
+    let out = text_line("\u{1C}AB", narrow, 22.0, measure_at, metrics_of);
+    assert!((out.size - 22.0 * (5.0 / 13.2)).abs() < 1e-4, "1C 剥去后首字 A 触发缩字");
+    // NEL 非 Kotlin 空白 → trimStart 保留; 用 NEL 极窄度量把缩字分支与 A 区分:
+    // 两个 NEL 都保留时首字宽 0.22 不缩; Rust trimStart 剥到 A 则宽 13.2 必缩。
+    let narrow_nel = |text: &str, size: f32| {
+        if text == "\u{85}" { size * 0.01 } else { measure_at(text, size) }
+    };
+    let out = text_line("\u{85}\u{85}AB", narrow, 22.0, narrow_nel, metrics_of);
+    assert!((out.size - 22.0).abs() < 1e-5, "NEL 非 Kotlin 空白, 首字仍为 NEL 不得缩字");
+    let out = text_line("\u{85}AB", rect, 22.0, measure_at, metrics_of);
+    assert_eq!(out.text, "\u{85}AB", "NEL 非 Kotlin 空白必须保留");
+}
+
+#[test]
+fn wide_period_minute_trim_follows_kotlin_char_whitespace_not_rust() {
+    // W3: wide_periods 分钟钟面 trim 为 Kotlin 口径。
+    // 1C/1F 用 JSON \u 转义写入(裸控制符是非法 JSON)。
+    let json = "[{\"node\":1,\"start\":\"\\u001C08:00\\u001F\",\"end\":\"\u{85}08:45\u{85}\"}]";
+    let periods = wide_periods(json);
+    assert_eq!(periods[0].start_minute, Some(480), "1C/1F 剥去后可解析");
+    assert_eq!(periods[0].end_minute, None, "NEL 保留则钟面不可解析");
+}
+
+#[test]
 fn text_line_prefers_preferred_size_capped_by_height() {
     let rect = sleepy_app::widgets::wide_layout::RectF { left: 0.0, top: 0.0, right: 100.0, bottom: 30.0 };
     // preferred=22, h*0.8=24 → 22; "ABCDEF" 宽 79.2 <= 100 → 单行原文。

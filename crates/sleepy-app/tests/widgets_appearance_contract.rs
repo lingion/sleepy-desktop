@@ -148,6 +148,13 @@ fn parse_hex_accepts_rgb_and_argb_dropping_alpha() {
 }
 
 #[test]
+fn parse_hex_trim_follows_kotlin_char_whitespace_not_rust() {
+    // W3: U+001C/1F 属 Kotlin 空白(剥后合法); NEL U+0085 非空白(保留则非法)。
+    assert_eq!(parse_hex_rgb(Some("\u{1C}#1a2b3c\u{1F}")), Some(0xFF1A2B3C));
+    assert_eq!(parse_hex_rgb(Some("\u{85}#1a2b3c\u{85}")), None);
+}
+
+#[test]
 fn normalize_and_format_are_uppercase_six_digit() {
     assert_eq!(normalize_hex(Some("#ff1a2b3c")).as_deref(), Some("#1A2B3C"));
     assert_eq!(normalize_hex(Some(" #1a2b3c ")).as_deref(), Some("#1A2B3C"));

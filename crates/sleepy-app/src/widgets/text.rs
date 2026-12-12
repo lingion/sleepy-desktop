@@ -5,6 +5,7 @@
 //! 度量/断行以闭包注入: 契约测试锁算法, 真实 egui 度量在渲染接线批换入。
 
 use sleepy_core::model::Course;
+use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 
 use crate::theme::course_color::kotlin_is_blank;
 use crate::widgets::models::{SemesterStatus, TwoDayData, WeekDisplayStatus, WidgetData};
@@ -16,7 +17,7 @@ pub fn display_name(course: &Course, use_alias: bool) -> String {
     if !use_alias {
         return course.course_name.clone();
     }
-    let trimmed = course.alias.trim();
+    let trimmed = kotlin_trim(&course.alias);
     if trimmed.is_empty() {
         course.course_name.clone()
     } else {
@@ -159,8 +160,8 @@ pub fn course_meta_lines(
     time_str: &str,
     room: &str,
 ) -> Vec<String> {
-    let time = time_str.trim();
-    let place = room.trim();
+    let time = kotlin_trim(time_str);
+    let place = kotlin_trim(room);
     if kotlin_is_blank(time) && kotlin_is_blank(place) {
         return Vec::new();
     }

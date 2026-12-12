@@ -256,7 +256,7 @@ pub fn text_line(
     metrics_of: impl Fn(f32) -> FontMetrics,
 ) -> WideText {
     let mut size = preferred.min(bounds.height() * 0.8).max(0.1);
-    let trimmed = value.trim_start();
+    let trimmed = sleepy_core::wakeup::compat::grammar::kotlin_trim_start(value);
     let first_glyph: String = trimmed.chars().take(1).collect();
     if !first_glyph.is_empty() {
         let glyph_width = measure_at(&first_glyph, size);

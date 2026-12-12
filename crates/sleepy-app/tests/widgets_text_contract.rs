@@ -78,6 +78,25 @@ fn display_name_alias_on_blank_alias_falls_back_to_original() {
     assert_eq!(display_name(&course("大学英语", "   ", 3), true), "大学英语");
 }
 
+#[test]
+fn display_name_alias_trim_follows_kotlin_char_whitespace_not_rust() {
+    // W3: Kotlin Char.isWhitespace 含 U+001C..U+001F(Rust trim 不剥),
+    // 不含 NEL U+0085(Rust trim 剥)。别名 trim 必须走 Kotlin 口径。
+    let c = course("高等数学", "\u{1C}高数\u{1F}", 1);
+    assert_eq!(display_name(&c, true), "高数", "1C/1F 控制符属 Kotlin 空白必须剥");
+    let c = course("高等数学", "\u{85}高数\u{85}", 1);
+    assert_eq!(display_name(&c, true), "\u{85}高数\u{85}", "NEL 非 Kotlin 空白必须保留");
+}
+
+#[test]
+fn course_meta_lines_trim_follows_kotlin_char_whitespace() {
+    // W3: time/room 各自 trim 为 Kotlin 口径; 单空时另一项原样(trim 后)。
+    let lines = course_meta_lines(|_| 10.0, 100.0, "\u{1C}3-4节\u{1F}", "");
+    assert_eq!(lines, vec!["3-4节"], "1C/1F 必须剥");
+    let lines = course_meta_lines(|_| 10.0, 100.0, " ", "\u{85}教3\u{85}");
+    assert_eq!(lines, vec!["\u{85}教3\u{85}"], "NEL 必须保留");
+}
+
 // ---- today 紧凑档(WidgetVariantRenderTest + WidgetAliasRenderTextTest) ----
 
 #[test]
