@@ -1064,3 +1064,63 @@ pub fn update_edge_node_times(time_json: &str, node: i32, start: &str, end: &str
         .collect();
     build_time_json_from_rows(&updated)
 }
+/// PeriodTableEdgeRemapping.kt:7-39 逐行直译 — 增标准节导致 After 节号平移时
+/// 保边缘课身份。等量按序配对(时钟非稳定身份, 同稿改钟仍按组内序迁移);
+/// 缺边只迁幸存的唯一时钟匹配, 防把被删边缘的课挂到邻位。
+pub fn remap_renumbered_edge_courses(
+    courses: &[crate::model::Course],
+    old_time_json: &str,
+    new_time_json: &str,
+) -> Vec<crate::model::Course> {
+    let old_edges: Vec<TimeSlotRow> =
+        parse_time_slot_rows(old_time_json).into_iter().filter(|r| r.edge_class.is_some()).collect();
+    if old_edges.is_empty() {
+        return courses.to_vec();
+    }
+    let new_edges: Vec<TimeSlotRow> =
+        parse_time_slot_rows(new_time_json).into_iter().filter(|r| r.edge_class.is_some()).collect();
+    let mut identities: std::collections::HashMap<i32, i32> = std::collections::HashMap::new();
+    // EdgeClass.entries 序 = Before, After。
+    for direction in [EdgeClass::Before, EdgeClass::After] {
+        let mut previous: Vec<&TimeSlotRow> =
+            old_edges.iter().filter(|r| r.edge_class == Some(direction)).collect();
+        previous.sort_by_key(|r| r.node);
+        let mut next: Vec<&TimeSlotRow> =
+            new_edges.iter().filter(|r| r.edge_class == Some(direction)).collect();
+        next.sort_by_key(|r| r.node);
+        if previous.len() == next.len() {
+            for (old, updated) in previous.iter().zip(next.iter()) {
+                identities.insert(old.node, updated.node);
+            }
+        } else {
+            for old in &previous {
+                let matches: Vec<&TimeSlotRow> = next
+                    .iter()
+                    .filter(|n| n.start == old.start && n.end == old.end)
+                    .copied()
+                    .collect();
+                if let [single] = matches.as_slice() {
+                    identities.insert(old.node, single.node);
+                }
+            }
+        }
+    }
+    courses
+        .iter()
+        .map(|course| {
+            if !course.is_irregular_node || course.step < 1 {
+                return course.clone();
+            }
+            let Some(&start) = identities.get(&course.start_node) else {
+                return course.clone();
+            };
+            let Some(&end) = identities.get(&(course.start_node + course.step - 1)) else {
+                return course.clone();
+            };
+            if end - start + 1 != course.step {
+                return course.clone();
+            }
+            crate::model::Course { start_node: start, ..course.clone() }
+        })
+        .collect()
+}
