@@ -19,16 +19,16 @@ fn main() -> eframe::Result {
 struct SpikeApp;
 
 impl eframe::App for SpikeApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Sleepy Desktop");
-            ui.label(format!(
-                "parity baseline: {}",
-                sleepy_core::ANDROID_BASELINE
-            ));
-            let size = ui.available_size();
-            let tablet = size.x >= 600.0 && size.x >= size.y;
-            ui.label(if tablet { "tablet split" } else { "phone" });
-        });
+    // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197),
+    // 旧 update(&Context) 签名已废;宿主已提供中央面板 Ui。
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.heading("Sleepy Desktop");
+        ui.label(format!(
+            "parity baseline: {}",
+            sleepy_core::ANDROID_BASELINE
+        ));
+        let size = ui.available_size();
+        let tablet = size.x >= 600.0 && size.x >= size.y;
+        ui.label(if tablet { "tablet split" } else { "phone" });
     }
 }
