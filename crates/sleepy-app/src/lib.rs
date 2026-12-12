@@ -2,6 +2,7 @@
 //! later, the adaptive shell and screens. The binary (`main.rs`) wires these
 //! into eframe; integration tests consume this library in-memory.
 
+pub mod desktop;
 pub mod glass_host;
 pub mod shell;
 pub mod theme;
