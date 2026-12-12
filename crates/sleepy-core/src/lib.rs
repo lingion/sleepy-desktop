@@ -6,6 +6,7 @@ pub mod date_utils;
 pub mod db;
 pub mod effective_period;
 pub mod format;
+pub mod holiday_manager;
 pub mod model;
 pub mod period_deletion;
 pub mod prefs;
