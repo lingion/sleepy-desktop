@@ -96,6 +96,24 @@ fn json_file_missing_file_opens_empty_and_unknown_fields_tolerated() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+#[test]
+fn json_file_corrupt_document_opens_empty_like_shared_preferences() {
+    // 安卓 SharedPreferences 文件损坏时系统回空继续可用, open 不得 Err
+    let dir = std::env::temp_dir().join(format!("sleepy-prefs-corrupt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sleepy_prefs.json");
+    std::fs::write(&path, "{ this is not valid json ]").unwrap();
+    let store = JsonFilePrefs::open(&path).unwrap();
+    assert!(store.all().is_empty());
+    assert_eq!(store.get_bool(KEY_DARK, true), true);
+    assert_eq!(store.get_string(KEY_DISPLAY_MODE, "time"), "time");
+    // 结构合法但 entries 类型损坏同样回空
+    std::fs::write(&path, r#"{"entries": 42}"#).unwrap();
+    let store2 = JsonFilePrefs::open(&path).unwrap();
+    assert!(store2.all().is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 // ───────── 跨文件隔离 (AppPrefsIsolationTest 折算) ─────────
 
 #[test]

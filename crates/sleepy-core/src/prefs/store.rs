@@ -65,13 +65,15 @@ impl JsonFilePrefs {
         }
     }
 
-    /// 打开 (或创建空) 一个 JSON 文档。未知字段容忍; 文件不存在 = 空文档。
+    /// 打开 (或创建空) 一个 JSON 文档。未知字段容忍; 文件不存在 = 空文档;
+    /// 文档损坏 = 回空继续可用 (对齐 SharedPreferences 损坏容错, 与 decodeDefaultTopMap
+    /// 坏 JSON→空同哲学); 仅真实 IO 错误 (权限等) 返回 Err。
     pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         let entries = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str::<FileDoc>(&text)
                 .map(|doc| doc.entries)
-                .map_err(std::io::Error::other)?,
+                .unwrap_or_default(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexMap::new(),
             Err(e) => return Err(e),
         };
