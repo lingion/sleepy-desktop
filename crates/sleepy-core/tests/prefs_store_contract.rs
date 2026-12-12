@@ -32,6 +32,51 @@ fn typed_getters_return_default_on_missing_key() {
     assert_eq!(store.get_float("absent", 1.5), 1.5);
     assert_eq!(store.get_string("absent", "d"), "d");
     assert_eq!(store.get_string_set("absent", &["x"]), vec!["x".to_string()]);
+    // getString(key, null) 缺失 → None
+    assert_eq!(store.get_string_opt("absent"), None);
+}
+
+#[test]
+fn bool_lenient_wrong_type_returns_none_without_panic() {
+    // 安全 cast (as? Boolean) 类型不符 → None, 不抛
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_string("k", "text");
+    assert_eq!(store.get_bool_lenient("k"), None);
+    assert_eq!(store.get_bool_lenient("absent"), None);
+}
+
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else if let Some(s) = payload.downcast_ref::<&str>() {
+        s.to_string()
+    } else {
+        String::new()
+    }
+}
+
+#[test]
+fn string_class_cast_message_names_actual_and_expected_type() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_int("k", 7);
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get_string("k", "d")))
+        .expect_err("wrong-type string read must panic");
+    let msg = panic_message(err);
+    assert!(msg.contains("ClassCastException"), "消息缺 ClassCastException: {msg}");
+    assert!(msg.contains("INT"), "消息缺实际类型 INT: {msg}");
+    assert!(msg.contains("STRING"), "消息缺期望类型 STRING: {msg}");
+}
+
+#[test]
+fn int_class_cast_message_names_actual_and_expected_type() {
+    let mut store = JsonFilePrefs::in_memory();
+    store.put_string("k", "text");
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get_int("k", 9)))
+        .expect_err("wrong-type int read must panic");
+    let msg = panic_message(err);
+    assert!(msg.contains("ClassCastException"), "消息缺 ClassCastException: {msg}");
+    assert!(msg.contains("STRING"), "消息缺实际类型 STRING: {msg}");
+    assert!(msg.contains("INT"), "消息缺期望类型 INT: {msg}");
 }
 
 // 类型不符 → panic(ClassCastException): SharedPreferencesImpl 带默认值的 typed getter
