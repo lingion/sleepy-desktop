@@ -26,6 +26,11 @@
 //! - 极矮卡首字无论原 token 类型一律按 CJK 直立绘制(:838);
 //! - 方案B 省略号用 '︙'(U+FE19) 但按水平基线 0.82 绘制、不旋转(:795,:880)。
 
+pub mod fit;
 pub mod tokenize;
 
+pub use fit::{
+    day_avail_width, fit_vertical_name, measure_unit_height, name_avail_height, name_budget,
+    room_reserve, unified_char_size, CardBudget, DrawnToken, Measure, NameBudget, VerticalFit,
+};
 pub use tokenize::{is_cjk, is_latin, is_punct, tokenize_name, NameToken, TokenType};
