@@ -27,10 +27,17 @@
 //! - 方案B 省略号用 '︙'(U+FE19) 但按水平基线 0.82 绘制、不旋转(:795,:880)。
 
 pub mod fit;
+pub mod layout;
 pub mod tokenize;
 
 pub use fit::{
     day_avail_width, fit_vertical_name, measure_unit_height, name_avail_height, name_budget,
     room_reserve, unified_char_size, CardBudget, DrawnToken, Measure, NameBudget, VerticalFit,
+};
+pub use layout::{
+    color_band, color_band_radius, layout_name, meal_break_band_px, name_block_top,
+    span_height_px, week_grid_body_geom_px, week_grid_color_band, week_grid_room_label_layout,
+    week_grid_row_top_px, NameLayout, PlacedEllipsis, PlacedToken, CARD_CORNER_RADIUS_DP,
+    CARD_STROKE_WIDTH_DP,
 };
 pub use tokenize::{is_cjk, is_latin, is_punct, tokenize_name, NameToken, TokenType};
