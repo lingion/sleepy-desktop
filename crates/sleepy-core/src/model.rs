@@ -225,12 +225,7 @@ pub fn decode_selected_weeks(raw: &str) -> Option<Vec<i32>> {
     let mut set: Vec<i32> = raw
         .split(',')
         .filter_map(|part| {
-            let t = part.trim();
-            let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            t.parse::<i32>().ok().filter(|w| *w > 0)
+            crate::format::kotlin_to_int(part.trim()).filter(|w| *w > 0)
         })
         .collect();
     set.sort_unstable();

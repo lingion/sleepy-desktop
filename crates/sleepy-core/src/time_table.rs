@@ -4,6 +4,8 @@
 
 use chrono::NaiveTime;
 
+use crate::format::kotlin_to_int;
+
 /// timeJson 的唯一权威默认值(12 节 / 45-50 分钟)。
 /// 与安卓 DEFAULT_TIME_JSON 逐字节一致: Kotlin 原始字符串不做缩进剥离,
 /// 首行 "[" 后每行 12 空格, 末行 "]" 前 8 空格(TimeTableUtils.kt:53-66)。
@@ -44,15 +46,6 @@ fn parse_period_clock(raw: &str) -> Option<NaiveTime> {
         return None;
     }
     NaiveTime::parse_from_str(v, "%H:%M").ok()
-}
-
-/// Kotlin String.toIntOrNull 语义: 可选 +/- 前缀 + 纯 ASCII 数字, 溢出返回 None, 不 trim。
-fn kotlin_to_int(s: &str) -> Option<i32> {
-    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse::<i32>().ok()
 }
 
 /// 解析 timeJson → 按 node 升序去重列表; 兼容无 node 键旧格式按数组序号补(1 起)。
