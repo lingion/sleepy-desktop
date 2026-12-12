@@ -1,0 +1,4 @@
+//! shell-3 宿主接线层: AppPrefs 消费/时钟原点/窗口矩形判定/会话态作用域/
+//! Dock 实测遮挡注入。纯逻辑决策可测; 真实平台行为归 CI (本机禁 GUI/GPU)。
+
+pub mod prefs_bridge;

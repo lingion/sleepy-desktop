@@ -4,6 +4,7 @@
 
 pub mod desktop;
 pub mod glass_host;
+pub mod host;
 pub mod jw_login;
 pub mod screens;
 pub mod shell;
