@@ -101,11 +101,59 @@ fn unix_instance_lock_is_exclusive_and_releasable() {
 
     // 二次实例 notify_primary 必须送达首实例监听端 (回调由宿主接主窗唤起)。
     assert!(secondary.notify_primary().is_ok());
-    primary.wait_notification(std::time::Duration::from_secs(2));
+    // 修复轮 1 F2: 真断言送达 — 收到唤起载荷字节, 不是丢弃返回值。
+    assert_eq!(
+        primary.wait_notification(std::time::Duration::from_secs(2)),
+        Some(1u8),
+        "Primary 必须收到 Secondary 写入的唤起载荷"
+    );
+    assert!(primary.was_notified());
 
     InstanceLaunch::Primary.release(&primary);
     let again = LocalInstanceBackend::new(dir.join("instance.sock"));
     assert_eq!(launch_instance(&again).unwrap(), InstanceLaunch::Primary, "释放后可再拿锁");
     again.release();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+#[cfg(unix)]
+#[test]
+fn wait_notification_times_out_without_writer_and_returns_promptly() {
+    use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
+    use sleepy_app::desktop::single_instance::{launch_instance, InstanceBackend, InstanceLaunch};
+
+    let dir = std::env::temp_dir().join(format!(
+        "sleepy-instance-timeout-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let primary = LocalInstanceBackend::new(dir.join("instance.sock"));
+    assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
+
+    // 无写入: 按 timeout 返回 None, 不得永久阻塞。
+    let start = std::time::Instant::now();
+    let result = primary.wait_notification(std::time::Duration::from_millis(150));
+    let elapsed = start.elapsed();
+    assert_eq!(result, None, "无唤起必须返回 None");
+    assert!(
+        elapsed >= std::time::Duration::from_millis(140),
+        "必须真等满 timeout: {elapsed:?}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "必须按时返回而非无限阻塞: {elapsed:?}"
+    );
+    assert!(!primary.was_notified());
+
+    // 超时后再写入仍能收到 (等待面可重入, 超时不消费监听端)。
+    let secondary = LocalInstanceBackend::new(dir.join("instance.sock"));
+    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert!(secondary.notify_primary().is_ok());
+    assert_eq!(
+        primary.wait_notification(std::time::Duration::from_secs(2)),
+        Some(1u8)
+    );
+
+    primary.release();
     let _ = std::fs::remove_dir_all(&dir);
 }
