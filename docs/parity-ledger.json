@@ -26,8 +26,8 @@
       "android_evidence": "AppPrefs.kt:25-182, MigrationPrefsCodec.kt:14-98",
       "rust_target": "sleepy-core/src/prefs",
       "test": "类型信封往返 + 备份 preferences 模块互通",
-      "status": "in_progress",
-      "notes": "93 键 + holiday_transfer_<id> 动态键; Android 专有键保留不消费; core-2 已实现 734dbe7..fdd5d0c, 103 用例绿, 任务审查在飞"
+      "status": "done",
+      "notes": "93 键 + holiday_transfer_<id> 动态键; Android 专有键保留不消费; core-2 734dbe7..d6c13d2 + core-2b 6dba582..aa08187 审查干净: typed getter 崩溃语义单点 cast_or_panic(键缺失回默认/类型不符 panic 含 ClassCastException 与实际类型), 基线 :191 as? Boolean 唯一宽松例外 get_bool_lenient, 盘点 28 getString/值读取点 97(含 contains 探针 101)经复审独立 grep 复算印证; 损坏 JSON 回空; store 契约 42, crate 207 tests green"
     },
     {
       "id": "core-native-format",
@@ -107,8 +107,8 @@
       "android_evidence": "GlassLayerRecorder.kt:14-22, LiquidGlassShader.kt:93, LiquidGlassEffect.kt:245-283",
       "rust_target": "sleepy-app/src/glass_pipeline",
       "test": "离屏 RT 层序 + haze 双槽 + 帧率/DPI",
-      "status": "pending",
-      "notes": "C 级, 最大结构工程; wgpu 锁 30.x"
+      "status": "in_progress",
+      "notes": "C 级, 最大结构工程; wgpu 锁 30.x; glass-3 已派(BASE f716f57): pipeline 纯逻辑 atlas/blur/scenes/luma + app glass_host 接线编译验证; RT mip_level_count=1 契约(glass-2 textureSampleLevel lod0 前提)"
     },
     {
       "id": "glass-vertical-text",
