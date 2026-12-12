@@ -13,4 +13,5 @@
 
 pub mod courses;
 pub mod edit_table;
+pub mod periods;
 pub mod tables;
