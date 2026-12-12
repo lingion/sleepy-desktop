@@ -36,28 +36,31 @@ fn vibrancy(c: vec3f) -> vec3f {
   return m * c;
 }
 
-// 圆角矩形 SDF 覆盖率(四角独立半径,dp)。
-fn rounded_coverage(p: vec2f, size: vec2f, corners: vec4f) -> f32 {
+// 圆角矩形 SDF 有符号距离(四角独立半径,dp;负=轮廓内,正=轮廓外)。
+fn rounded_sdf(p: vec2f, size: vec2f, corners: vec4f) -> f32 {
   let half = size * 0.5;
   let q = p - half;
   // 象限选角:TL/TR/BR/BL。
   var r = select(select(corners.w, corners.z, q.x >= 0.0), select(corners.x, corners.y, q.x >= 0.0), q.y < 0.0);
   r = min(r, min(half.x, half.y));
   let d = abs(q) - (half - vec2f(r));
-  let dist = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - r;
-  return clamp(0.5 - dist, 0.0, 1.0);
+  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
   let dp = frag_coord.xy * f.frame.zw + f.frame.xy;
   let size = f.size_shape.zw;
-  let cover = rounded_coverage(dp, size, f.corners);
-  if (cover <= 0.0) {
+  let sdf = rounded_sdf(dp, size, f.corners);
+  // 0.5dp 发丝中心线跨轮廓内外各 0.25dp(GlassControlModifier.kt:266-272
+  // Stroke 语义),外半带也要画,早退域放宽到发丝半宽。
+  let hair_dp = f.params.y * f.frame.z;
+  let cover = clamp(0.5 - sdf, 0.0, 1.0);
+  if (cover <= 0.0 && sdf >= hair_dp * 0.5) {
     return vec4f(0.0);
   }
   var rgb = f.tint.rgb;
-  var alpha = f.tint.a;
+  var alpha = f.tint.a * cover;
   if (f.params.x > 0.5) {
     // sampleGlass 同构:pane dp → 纹理 px → 归一化(clamp 槽像素中心)。
     let px = (dp - f.sample.xy) / f.sample.zw;
@@ -67,16 +70,17 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let sat = clamp(vibrancy(behind.rgb / ba), vec3f(0.0), vec3f(1.0));
     // tint SRC_OVER 直 alpha 合成(GlassControlModifier.kt:275-278 drawRect)。
     rgb = f.tint.rgb * f.tint.a + sat * (1.0 - f.tint.a);
-    alpha = 1.0;
+    alpha = cover;
   }
-  // 0.5dp 发丝(实色,渐变 alpha 属形状批):距边缘 hairlinePx 折 dp 内。
-  let hair_dp = f.params.y * f.frame.z;
-  let edge = min(min(dp.x, size.x - dp.x), min(dp.y, size.y - dp.y));
-  let inner = rounded_coverage(dp, size, f.corners);
-  if (edge < hair_dp && inner > 0.0) {
-    rgb = f.border.rgb * f.border.a + rgb * (1.0 - f.border.a);
-    alpha = f.border.a + alpha * (1.0 - f.border.a);
+  // 0.5dp 发丝(实色,渐变 alpha 属形状批):Stroke 中心线语义
+  // (GlassControlModifier.kt:266-272 Stroke(width=0.5f*density)),
+  // |sdf| < hairlinePx 折 dp 的一半,跨轮廓内外各 0.25dp。
+  let hair_coverage = clamp(0.5 - (abs(sdf) - hair_dp * 0.5), 0.0, 1.0);
+  if (hair_coverage > 0.0) {
+    let ha = f.border.a * hair_coverage;
+    rgb = f.border.rgb * ha + rgb * (1.0 - ha);
+    alpha = ha + alpha * (1.0 - ha);
   }
-  // 预乘输出(egui/wgpu One,OneMinusSrcAlpha 契约)。
-  return vec4f(rgb * alpha * cover, alpha * cover);
+  // 预乘输出(egui/wgpu One,OneMinusSrcAlpha 契约;alpha 已含覆盖率)。
+  return vec4f(rgb * alpha, alpha);
 }

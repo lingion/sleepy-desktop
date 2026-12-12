@@ -71,3 +71,18 @@ fn blit_validates_with_fragment_entry() {
     let m = validate(BLIT, "blit");
     assert!(m.entry_points.iter().any(|ep| ep.stage == naga::ShaderStage::Fragment && ep.name == "fs_main"));
 }
+
+#[test]
+fn fallback_hairline_is_centered_stroke_semantics() {
+    // FINDING 3: 基线 GlassControlModifier.kt:266-272 Stroke(width=0.5f*density)
+    // 中心线跨轮廓内外各 0.25dp;旧内侧带(edge<hair && inner>0)已被替换。
+    // 锁源码结构(naga 验证之外):SDF 原始距离暴露 + abs(sdf) 中心线判定,
+    // 冗余的 inner 覆盖率重算已清。
+    assert!(FALLBACK.contains("fn rounded_sdf"), "必须暴露原始 SDF 距离");
+    assert!(
+        FALLBACK.contains("abs(sdf) - hair_dp * 0.5"),
+        "发丝必须 abs(sdf)<hairline/2 中心线语义"
+    );
+    assert!(!FALLBACK.contains("rounded_coverage"), "旧内侧带覆盖率函数须移除");
+    assert!(!FALLBACK.contains("let inner"), "inner 冗余重算须清除");
+}
