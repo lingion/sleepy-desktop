@@ -7,7 +7,6 @@ repository.workspace = true
 description = "Sleepy desktop jw import: shared static layer, parsers, catalog (Android v1.1.0 parity)"
 
 [dependencies]
-sleepy-core = { path = "../sleepy-core" }
 serde.workspace = true
 serde_json.workspace = true
 indexmap.workspace = true

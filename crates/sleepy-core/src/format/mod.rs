@@ -2,6 +2,7 @@
 //! 证据基线: b356e2349 SleepyNativeFormat.kt / SleepyNativeParser.kt / SleepyNativeExporter.kt。
 
 pub mod native;
+pub mod native_parser;
 
 use std::collections::BTreeSet;
 

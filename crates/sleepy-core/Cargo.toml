@@ -16,3 +16,4 @@ thiserror.workspace = true
 crc32fast.workspace = true
 chrono.workspace = true
 fancy-regex.workspace = true
+md-5 = "0.10"
