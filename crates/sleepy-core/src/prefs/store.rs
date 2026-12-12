@@ -1,0 +1,1428 @@
+//! PrefsStore 抽象 + JsonFilePrefs 落盘实现 + AppPrefs 类型化访问层 (core-2)。
+//! 安卓源: com/lingion/sleepy/util/AppPrefs.kt (基线 b356e2349)。
+//! 桌面映射 (控制器裁决): 每个 SharedPreferences 文件 = 一个 JSON 文档,
+//! 内容 = 该文件 entries 的类型信封 (与备份 codec 同构, 备份互通零转换)。
+//! 落盘路径由 app 层注入 (JsonFilePrefs::open), core 不定路径。
+
+use super::codec::{PrefType, PrefValue};
+use super::holiday::{
+    decode_overrides, decode_transfers, encode_overrides, encode_transfers,
+    with_target_exclusivity, HolidayRange, HolidayTransferEntry,
+};
+use super::keys::*;
+use chrono::NaiveDate;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+/// 单文件键值存储抽象。类型不符的读取返回默认值 (Kotlin `as?` 语义)。
+pub trait PrefsStore {
+    fn contains(&self, key: &str) -> bool;
+    fn all(&self) -> IndexMap<String, PrefValue>;
+    fn entries_mut(&mut self) -> &mut IndexMap<String, PrefValue>;
+    fn get_bool(&self, key: &str, default: bool) -> bool;
+    fn get_int(&self, key: &str, default: i32) -> i32;
+    fn get_long(&self, key: &str, default: i64) -> i64;
+    fn get_float(&self, key: &str, default: f32) -> f32;
+    fn get_string(&self, key: &str, default: &str) -> String;
+    fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String>;
+    fn put_bool(&mut self, key: &str, value: bool);
+    fn put_int(&mut self, key: &str, value: i32);
+    fn put_long(&mut self, key: &str, value: i64);
+    fn put_float(&mut self, key: &str, value: f32);
+    fn put_string(&mut self, key: &str, value: &str);
+    fn put_string_set(&mut self, key: &str, values: &[&str]);
+    fn remove(&mut self, key: &str);
+    fn clear(&mut self);
+}
+
+/// 文件文档形态: 与备份 PrefsFileSnapshot 同构。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct FileDoc {
+    #[serde(default)]
+    entries: IndexMap<String, PrefValue>,
+}
+
+/// 每文件一个 JSON 文档的 PrefsStore 实现。
+#[derive(Debug, Clone)]
+pub struct JsonFilePrefs {
+    entries: IndexMap<String, PrefValue>,
+    path: Option<PathBuf>,
+}
+
+impl JsonFilePrefs {
+    /// 纯内存实例 (测试/未注入路径时用)。
+    pub fn in_memory() -> Self {
+        Self {
+            entries: IndexMap::new(),
+            path: None,
+        }
+    }
+
+    /// 打开 (或创建空) 一个 JSON 文档。未知字段容忍; 文件不存在 = 空文档。
+    pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let entries = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str::<FileDoc>(&text)
+                .map(|doc| doc.entries)
+                .map_err(std::io::Error::other)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexMap::new(),
+            Err(e) => return Err(e),
+        };
+        Ok(Self {
+            entries,
+            path: Some(path),
+        })
+    }
+
+    /// 显式落盘 (对齐 SharedPreferences apply/commit 的持久化点; 纯内存实例为空操作)。
+    pub fn persist(&self) -> std::io::Result<()> {
+        if let Some(path) = &self.path {
+            let doc = FileDoc {
+                entries: self.entries.clone(),
+            };
+            let text = serde_json::to_string(&doc).map_err(std::io::Error::other)?;
+            std::fs::write(path, text)?;
+        }
+        Ok(())
+    }
+
+    fn typed(&self, key: &str, kind: PrefType) -> Option<&PrefValue> {
+        self.entries.get(key).filter(|v| v.kind == kind)
+    }
+}
+
+impl PrefsStore for JsonFilePrefs {
+    fn contains(&self, key: &str) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    fn all(&self) -> IndexMap<String, PrefValue> {
+        self.entries.clone()
+    }
+
+    fn entries_mut(&mut self) -> &mut IndexMap<String, PrefValue> {
+        &mut self.entries
+    }
+
+    fn get_bool(&self, key: &str, default: bool) -> bool {
+        self.typed(key, PrefType::BOOL).map(|v| v.bool).unwrap_or(default)
+    }
+
+    fn get_int(&self, key: &str, default: i32) -> i32 {
+        self.typed(key, PrefType::INT)
+            .map(|v| v.number as i32)
+            .unwrap_or(default)
+    }
+
+    fn get_long(&self, key: &str, default: i64) -> i64 {
+        self.typed(key, PrefType::LONG).map(|v| v.number).unwrap_or(default)
+    }
+
+    fn get_float(&self, key: &str, default: f32) -> f32 {
+        self.typed(key, PrefType::FLOAT).map(|v| v.float).unwrap_or(default)
+    }
+
+    fn get_string(&self, key: &str, default: &str) -> String {
+        self.typed(key, PrefType::STRING)
+            .map(|v| v.string.clone())
+            .unwrap_or_else(|| default.to_string())
+    }
+
+    fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String> {
+        self.typed(key, PrefType::STRING_SET)
+            .map(|v| v.string_set.clone())
+            .unwrap_or_else(|| default.iter().map(|s| s.to_string()).collect())
+    }
+
+    fn put_bool(&mut self, key: &str, value: bool) {
+        self.entries.insert(key.to_string(), PrefValue::bool(value));
+    }
+
+    fn put_int(&mut self, key: &str, value: i32) {
+        self.entries.insert(key.to_string(), PrefValue::int(value));
+    }
+
+    fn put_long(&mut self, key: &str, value: i64) {
+        self.entries.insert(key.to_string(), PrefValue::long(value));
+    }
+
+    fn put_float(&mut self, key: &str, value: f32) {
+        self.entries.insert(key.to_string(), PrefValue::float(value));
+    }
+
+    fn put_string(&mut self, key: &str, value: &str) {
+        self.entries.insert(key.to_string(), PrefValue::string(value));
+    }
+
+    fn put_string_set(&mut self, key: &str, values: &[&str]) {
+        self.entries
+            .insert(key.to_string(), PrefValue::string_set(values.iter().copied()));
+    }
+
+    fn remove(&mut self, key: &str) {
+        self.entries.shift_remove(key);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+/// 应用材质选择 — 与配色/明暗/底栏几何互相独立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiStyle {
+    Classic,
+    LiquidGlass,
+}
+
+impl UiStyle {
+    pub fn key(self) -> &'static str {
+        match self {
+            UiStyle::Classic => DOCK_THEME_CLASSIC,
+            UiStyle::LiquidGlass => DOCK_THEME_LIQUID_GLASS,
+        }
+    }
+
+    pub fn from_key(key: Option<&str>) -> Self {
+        match key {
+            Some(DOCK_THEME_LIQUID_GLASS) => UiStyle::LiquidGlass,
+            _ => UiStyle::Classic,
+        }
+    }
+}
+
+/// changeBus 等价实现 (回调注册式): replay=1 + extraBufferCapacity=16 + DROP_OLDEST。
+/// 每订阅者一条有界队列 (上限 16, 满则丢最旧), 新订阅者立即收到最近一次变更键。
+/// 安卓 MutableSharedFlow 无订阅者时不缓冲, 只留 replay — 此处 last 同语义。
+const CHANGE_BUFFER_CAPACITY: usize = 16;
+
+#[derive(Default)]
+struct ChangeBus {
+    last: Option<String>,
+    subscribers: Vec<Arc<Mutex<VecDeque<String>>>>,
+}
+
+impl ChangeBus {
+    fn emit(&mut self, key: &str) {
+        self.last = Some(key.to_string());
+        for queue in &self.subscribers {
+            let mut q = queue.lock().expect("change bus queue poisoned");
+            if q.len() >= CHANGE_BUFFER_CAPACITY {
+                q.pop_front();
+            }
+            q.push_back(key.to_string());
+        }
+    }
+
+    fn subscribe(&mut self) -> ChangeSubscription {
+        let queue = Arc::new(Mutex::new(VecDeque::new()));
+        if let Some(last) = &self.last {
+            queue
+                .lock()
+                .expect("change bus queue poisoned")
+                .push_back(last.clone());
+        }
+        self.subscribers.push(Arc::clone(&queue));
+        ChangeSubscription { queue }
+    }
+}
+
+/// 变更订阅句柄。try_recv 先吐 replay (最近一次变更键), 再吐后续广播; 空则 Err(Empty)。
+pub struct ChangeSubscription {
+    queue: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl ChangeSubscription {
+    pub fn try_recv(&self) -> Result<String, mpsc::TryRecvError> {
+        self.queue
+            .lock()
+            .expect("change bus queue poisoned")
+            .pop_front()
+            .ok_or(mpsc::TryRecvError::Empty)
+    }
+}
+
+/// 六内存高速缓存 (零反序列化与穿透开销), 写后更新, clear 测试钩子整体失效。
+#[derive(Default)]
+struct MemoryCaches {
+    visible_days: Option<BTreeSet<i32>>,
+    holiday_ranges: Option<Vec<HolidayRange>>,
+    holiday_transfers: HashMap<i64, Vec<HolidayTransferEntry>>,
+    recent_jw_school_keys: Option<Vec<String>>,
+    grid_sub_info: Option<String>,
+    holiday_style: Option<String>,
+}
+
+/// AppPrefs 桌面等价: 单文件 (sleepy_prefs) 类型化访问 + 派生读取 + 缓存 + changeBus。
+/// 泛型 S 由 app 层注入 (桌面 = JsonFilePrefs::open(注入路径))。
+pub struct AppPrefs<S: PrefsStore> {
+    store: S,
+    caches: MemoryCaches,
+    conflict_default_top: IndexMap<String, i64>,
+    bus: ChangeBus,
+}
+
+impl<S: PrefsStore> AppPrefs<S> {
+    pub fn new(store: S) -> Self {
+        Self {
+            store,
+            caches: MemoryCaches::default(),
+            conflict_default_top: IndexMap::new(),
+            bus: ChangeBus::default(),
+        }
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn store_mut(&mut self) -> &mut S {
+        &mut self.store
+    }
+
+    /// 对齐 clearMemoryCachesForTesting: 六缓存整体失效 (conflictDefaultTop 内存真相源不在此列)。
+    pub fn clear_memory_caches_for_testing(&mut self) {
+        self.caches = MemoryCaches::default();
+    }
+
+    /// 新订阅者立即收到最近一次变更键 (replay=1)。
+    pub fn subscribe_changes(&mut self) -> ChangeSubscription {
+        self.bus.subscribe()
+    }
+
+    fn emit(&mut self, key: &str) {
+        self.bus.emit(key);
+    }
+
+    // ===== 主题 =====
+
+    pub fn get_theme_mode(&self) -> String {
+        self.store.get_string(KEY_THEME_MODE, THEME_MODE_SYSTEM)
+    }
+
+    pub fn set_theme_mode(&mut self, mode: &str) {
+        assert!(
+            mode == THEME_MODE_LIGHT || mode == THEME_MODE_DARK || mode == THEME_MODE_SYSTEM,
+            "invalid theme mode"
+        );
+        self.store.put_string(KEY_THEME_MODE, mode);
+    }
+
+    /// 实际是否深色: dark→true, light→false, system→is_system_dark。
+    /// 向后兼容: 无新三态时旧 boolean KEY_DARK 生效。
+    pub fn is_dark_mode(&self, is_system_dark: bool) -> bool {
+        if !self.store.contains(KEY_THEME_MODE) {
+            if self.store.contains(KEY_DARK) {
+                return self.store.get_bool(KEY_DARK, false);
+            }
+        }
+        match self.get_theme_mode().as_str() {
+            THEME_MODE_DARK => true,
+            THEME_MODE_LIGHT => false,
+            _ => is_system_dark,
+        }
+    }
+
+    pub fn set_dark(&mut self, value: bool) {
+        self.store.put_bool(KEY_DARK, value);
+    }
+
+    pub fn get_theme_key(&self) -> String {
+        self.store.get_string(KEY_THEME, THEME_KEY_DEFAULT)
+    }
+
+    pub fn set_theme_key(&mut self, key: &str) {
+        self.store.put_string(KEY_THEME, key);
+    }
+
+    // ===== 提醒 =====
+
+    pub fn is_reminder_enabled(&self) -> bool {
+        self.store.get_bool(KEY_REMINDER, false)
+    }
+
+    pub fn set_reminder_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_REMINDER, v);
+    }
+
+    pub fn is_daily_reminder_enabled(&self) -> bool {
+        self.store.get_bool(KEY_DAILY_ENABLED, true)
+    }
+
+    pub fn set_daily_reminder_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_DAILY_ENABLED, v);
+    }
+
+    pub fn get_daily_reminder_time(&self) -> String {
+        self.store.get_string(KEY_DAILY_TIME, "07:00")
+    }
+
+    pub fn set_daily_reminder_time(&mut self, time: &str) {
+        self.store.put_string(KEY_DAILY_TIME, time);
+    }
+
+    pub fn is_today_reminder_enabled(&self) -> bool {
+        self.store.get_bool(KEY_TODAY_REMINDER_ENABLED, DEFAULT_TODAY_REMINDER_ENABLED)
+    }
+
+    pub fn set_today_reminder_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_TODAY_REMINDER_ENABLED, v);
+    }
+
+    pub fn is_tomorrow_reminder_enabled(&self) -> bool {
+        self.store.get_bool(KEY_TOMORROW_REMINDER_ENABLED, DEFAULT_TOMORROW_REMINDER_ENABLED)
+    }
+
+    pub fn set_tomorrow_reminder_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_TOMORROW_REMINDER_ENABLED, v);
+    }
+
+    pub fn get_tomorrow_reminder_time(&self) -> String {
+        self.store.get_string(KEY_TOMORROW_REMINDER_TIME, DEFAULT_TOMORROW_REMINDER_TIME)
+    }
+
+    pub fn set_tomorrow_reminder_time(&mut self, time: &str) {
+        self.store.put_string(KEY_TOMORROW_REMINDER_TIME, time);
+    }
+
+    pub fn is_before_class_enabled(&self) -> bool {
+        self.store.get_bool(KEY_BEFORE_CLASS_ENABLED, false)
+    }
+
+    pub fn set_before_class_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_BEFORE_CLASS_ENABLED, v);
+    }
+
+    pub fn is_class_dnd_enabled(&self) -> bool {
+        self.store.get_bool(KEY_CLASS_DND_ENABLED, false)
+    }
+
+    pub fn set_class_dnd_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_CLASS_DND_ENABLED, v);
+    }
+
+    pub fn get_before_class_minutes(&self) -> i32 {
+        self.store.get_int(KEY_BEFORE_CLASS_MINUTES, 10)
+    }
+
+    pub fn set_before_class_minutes(&mut self, minutes: i32) {
+        self.store.put_int(KEY_BEFORE_CLASS_MINUTES, minutes);
+    }
+
+    pub fn get_undo_depth(&self) -> i32 {
+        self.store.get_int(KEY_UNDO_DEPTH, UNDO_DEFAULT_MAX_DEPTH)
+    }
+
+    pub fn set_undo_depth(&mut self, v: i32) {
+        self.store.put_int(KEY_UNDO_DEPTH, v);
+    }
+
+    // ===== 日历导出 =====
+
+    pub fn get_calendar_target_id(&self) -> i64 {
+        self.store.get_long(KEY_CALENDAR_TARGET_ID, -1)
+    }
+
+    pub fn set_calendar_target_id(&mut self, id: i64) {
+        self.store.put_long(KEY_CALENDAR_TARGET_ID, id);
+    }
+
+    pub fn get_calendar_import_range(&self) -> String {
+        self.store.get_string(KEY_CALENDAR_IMPORT_RANGE, "NEXT_WEEK")
+    }
+
+    pub fn set_calendar_import_range(&mut self, range: &str) {
+        assert!(
+            range == "NEXT_WEEK" || range == "NEXT_MONTH" || range == "SEMESTER",
+            "invalid calendar import range"
+        );
+        self.store.put_string(KEY_CALENDAR_IMPORT_RANGE, range);
+    }
+
+    pub fn is_calendar_apply_transfers(&self) -> bool {
+        self.store.get_bool(KEY_CALENDAR_APPLY_TRANSFERS, true)
+    }
+
+    pub fn set_calendar_apply_transfers(&mut self, v: bool) {
+        self.store.put_bool(KEY_CALENDAR_APPLY_TRANSFERS, v);
+    }
+
+    /// None = 日历事件不带普通提醒 (盘上 -1)。
+    pub fn get_calendar_reminder_minutes(&self) -> Option<i32> {
+        let v = self.store.get_int(KEY_CALENDAR_REMINDER_MINUTES, 15);
+        if v >= 0 { Some(v) } else { None }
+    }
+
+    pub fn set_calendar_reminder_minutes(&mut self, minutes: Option<i32>) {
+        let v = minutes.map(|m| m.clamp(0, 999)).unwrap_or(-1);
+        self.store.put_int(KEY_CALENDAR_REMINDER_MINUTES, v);
+    }
+
+    pub fn is_calendar_first_alarm_enabled(&self) -> bool {
+        self.store.get_bool(KEY_CALENDAR_FIRST_ALARM, false)
+    }
+
+    pub fn set_calendar_first_alarm_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_CALENDAR_FIRST_ALARM, v);
+    }
+
+    pub fn get_calendar_first_alarm_minutes(&self) -> i32 {
+        self.store.get_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, 60).clamp(0, 999)
+    }
+
+    pub fn set_calendar_first_alarm_minutes(&mut self, minutes: i32) {
+        self.store.put_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, minutes.clamp(0, 999));
+    }
+
+    // ===== 课前提醒形态 (互斥, legacy 双开关无损迁移) =====
+
+    pub fn get_before_class_mode(&self) -> String {
+        if self.store.contains(KEY_BEFORE_CLASS_MODE) {
+            return self.store.get_string(KEY_BEFORE_CLASS_MODE, BEFORE_CLASS_MODE_BANNER);
+        }
+        if self.store.get_bool(KEY_BEFORE_CLASS_FLUID, false) {
+            BEFORE_CLASS_MODE_FLUID.to_string()
+        } else {
+            BEFORE_CLASS_MODE_BANNER.to_string()
+        }
+    }
+
+    pub fn set_before_class_mode(&mut self, mode: &str) {
+        self.store.put_string(KEY_BEFORE_CLASS_MODE, mode);
+    }
+
+    pub fn is_before_class_fluid_enabled(&self) -> bool {
+        self.get_before_class_mode() == BEFORE_CLASS_MODE_FLUID
+    }
+
+    pub fn is_before_class_banner_enabled(&self) -> bool {
+        self.get_before_class_mode() == BEFORE_CLASS_MODE_BANNER
+    }
+
+    pub fn get_before_class_fluid_fields(&self) -> BTreeSet<String> {
+        self.store
+            .get_string(KEY_BEFORE_CLASS_FLUID_FIELDS, "name,time,room,teacher")
+            .split(',')
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    pub fn get_before_class_fluid_primary(&self) -> String {
+        self.store.get_string(KEY_BEFORE_CLASS_FLUID_PRIMARY, "room")
+    }
+
+    pub fn set_before_class_fluid_primary(&mut self, value: &str) {
+        assert!(
+            value == "name" || value == "time" || value == "room" || value == "countdown",
+            "invalid fluid primary"
+        );
+        // 只写 PRIMARY, 不覆盖 FIELDS (多选字段集)
+        self.store.put_string(KEY_BEFORE_CLASS_FLUID_PRIMARY, value);
+    }
+
+    pub fn get_language(&self) -> String {
+        self.store.get_string(KEY_LANG, "zh-CN")
+    }
+
+    pub fn set_language(&mut self, lang: &str) {
+        self.store.put_string(KEY_LANG, lang);
+    }
+
+    pub fn get_display_mode(&self) -> String {
+        self.store.get_string(KEY_DISPLAY_MODE, "time")
+    }
+
+    pub fn set_display_mode(&mut self, mode: &str) {
+        self.store.put_string(KEY_DISPLAY_MODE, mode);
+    }
+
+    pub fn is_high_refresh(&self) -> bool {
+        self.store.get_bool(KEY_HIGH_REFRESH, true)
+    }
+
+    pub fn set_high_refresh(&mut self, v: bool) {
+        self.store.put_bool(KEY_HIGH_REFRESH, v);
+    }
+
+    pub fn is_nav_dock(&self) -> bool {
+        self.store.get_bool(KEY_NAV_DOCK, false)
+    }
+
+    pub fn set_nav_dock(&mut self, v: bool) {
+        self.store.put_bool(KEY_NAV_DOCK, v);
+        self.emit(KEY_NAV_DOCK);
+    }
+
+    // ===== 应用材质 (ui_style 单一真相源, dock_theme 停写只读迁移) =====
+
+    pub fn get_ui_style(&self) -> UiStyle {
+        let key = if self.store.contains(KEY_UI_STYLE) { KEY_UI_STYLE } else { KEY_DOCK_THEME };
+        if self.store.contains(key) {
+            UiStyle::from_key(Some(&self.store.get_string(key, "")))
+        } else {
+            UiStyle::from_key(None)
+        }
+    }
+
+    pub fn set_ui_style(&mut self, style: UiStyle) {
+        self.store.put_string(KEY_UI_STYLE, style.key());
+        self.emit(KEY_UI_STYLE);
+    }
+
+    /// 兼容 API: 旧调用方读写同一个应用材质选择。
+    pub fn get_dock_theme(&self) -> String {
+        self.get_ui_style().key().to_string()
+    }
+
+    pub fn set_dock_theme(&mut self, theme: &str) {
+        assert!(
+            theme == DOCK_THEME_CLASSIC || theme == DOCK_THEME_LIQUID_GLASS,
+            "invalid dock theme"
+        );
+        self.set_ui_style(UiStyle::from_key(Some(theme)));
+    }
+
+    pub fn get_update_notice_dismissed_version(&self) -> String {
+        self.store.get_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, "")
+    }
+
+    pub fn set_update_notice_dismissed_version(&mut self, version: &str) {
+        self.store.put_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, version);
+    }
+
+    // ===== 网格卡片副信息 (缓存) =====
+
+    pub fn get_grid_sub_info(&mut self) -> String {
+        if let Some(cached) = &self.caches.grid_sub_info {
+            return cached.clone();
+        }
+        let value = self.store.get_string(KEY_GRID_SUB_INFO, "room");
+        self.caches.grid_sub_info = Some(value.clone());
+        value
+    }
+
+    pub fn set_grid_sub_info(&mut self, value: &str) {
+        assert!(
+            value == "room" || value == "teacher" || value == "none",
+            "invalid grid sub info"
+        );
+        self.caches.grid_sub_info = Some(value.to_string());
+        self.store.put_string(KEY_GRID_SUB_INFO, value);
+    }
+
+    // ===== 冲突样式与收窄量 (stack/rail 首读从停写共用键迁移一次) =====
+
+    pub fn get_conflict_style(&self) -> String {
+        self.store.get_string(KEY_CONFLICT_STYLE, "rail")
+    }
+
+    pub fn set_conflict_style(&mut self, value: &str) {
+        assert!(
+            value == "stack" || value == "fold" || value == "rail",
+            "invalid conflict style"
+        );
+        self.store.put_string(KEY_CONFLICT_STYLE, value);
+    }
+
+    fn migrated_inset(&mut self, key: &str) -> f32 {
+        if !self.store.contains(key) {
+            let legacy = self.store.get_float(KEY_CONFLICT_TOP_INSET, CONFLICT_TOP_INSET_DEFAULT);
+            self.store.put_float(key, legacy);
+        }
+        self.store.get_float(key, CONFLICT_TOP_INSET_DEFAULT)
+    }
+
+    pub fn get_conflict_stack_inset(&mut self) -> f32 {
+        self.migrated_inset(KEY_CONFLICT_STACK_INSET)
+    }
+
+    pub fn set_conflict_stack_inset(&mut self, value: f32) {
+        assert!(
+            (CONFLICT_TOP_INSET_RANGE.0..=CONFLICT_TOP_INSET_RANGE.1).contains(&value),
+            "conflict stack inset out of range"
+        );
+        self.store.put_float(KEY_CONFLICT_STACK_INSET, value);
+    }
+
+    pub fn get_conflict_rail_inset(&mut self) -> f32 {
+        self.migrated_inset(KEY_CONFLICT_RAIL_INSET)
+    }
+
+    pub fn set_conflict_rail_inset(&mut self, value: f32) {
+        assert!(
+            (CONFLICT_TOP_INSET_RANGE.0..=CONFLICT_TOP_INSET_RANGE.1).contains(&value),
+            "conflict rail inset out of range"
+        );
+        self.store.put_float(KEY_CONFLICT_RAIL_INSET, value);
+    }
+
+    pub fn get_conflict_fold_size(&self) -> f32 {
+        self.store.get_float(KEY_CONFLICT_FOLD_SIZE, CONFLICT_FOLD_SIZE_DEFAULT)
+    }
+
+    pub fn set_conflict_fold_size(&mut self, value: f32) {
+        assert!(
+            (CONFLICT_FOLD_SIZE_RANGE.0..=CONFLICT_FOLD_SIZE_RANGE.1).contains(&value),
+            "conflict fold size out of range"
+        );
+        self.store.put_float(KEY_CONFLICT_FOLD_SIZE, value);
+    }
+
+    // ===== 冲突簇默认置顶 (内存真相源 + prime 装载) =====
+
+    pub fn get_conflict_default_top(&self) -> &IndexMap<String, i64> {
+        &self.conflict_default_top
+    }
+
+    pub fn set_conflict_default_top(&mut self, map: IndexMap<String, i64>) {
+        self.conflict_default_top = map.clone();
+        let text = serde_json::to_string(&map).expect("map of i64 is serializable");
+        self.store.put_string(KEY_CONFLICT_DEFAULT_TOP, &text);
+        self.emit(KEY_CONFLICT_DEFAULT_TOP);
+    }
+
+    /// 修改单个 clusterKey ("day:startNode:step"); None = 删除该键 (回退系统默认)。
+    pub fn put_conflict_default_top(&mut self, cluster_key: &str, layer_rep_id: Option<i64>) {
+        let mut current = self.conflict_default_top.clone();
+        match layer_rep_id {
+            None => {
+                current.shift_remove(cluster_key);
+            }
+            Some(id) => {
+                current.insert(cluster_key.to_string(), id);
+            }
+        }
+        self.set_conflict_default_top(current);
+    }
+
+    /// 冷启动装载磁盘值进内存真相源, 幂等。坏 JSON → 空 (安卓 decodeDefaultTopMap 同语义)。
+    pub fn prime_conflict_default_top(&mut self) {
+        let text = self.store.get_string(KEY_CONFLICT_DEFAULT_TOP, "{}");
+        let disk: IndexMap<String, i64> = if text.trim().is_empty() {
+            IndexMap::new()
+        } else {
+            serde_json::from_str(&text).unwrap_or_default()
+        };
+        if self.conflict_default_top != disk {
+            self.conflict_default_top = disk;
+        }
+    }
+
+    // ===== 启动默认页 / 视图开关 =====
+
+    pub fn get_start_view(&self) -> String {
+        self.store.get_string(KEY_START_VIEW, "cards")
+    }
+
+    pub fn set_start_view(&mut self, value: &str) {
+        assert!(
+            value == "full" || value == "cards" || value == "today",
+            "invalid start view"
+        );
+        self.store.put_string(KEY_START_VIEW, value);
+        self.emit(KEY_START_VIEW);
+    }
+
+    pub fn is_show_view_switcher(&self) -> bool {
+        self.store.get_bool(KEY_SHOW_VIEW_SWITCHER, true)
+    }
+
+    pub fn set_show_view_switcher(&mut self, v: bool) {
+        self.store.put_bool(KEY_SHOW_VIEW_SWITCHER, v);
+        self.emit(KEY_SHOW_VIEW_SWITCHER);
+    }
+
+    pub fn is_show_date(&self) -> bool {
+        self.store.get_bool(KEY_SHOW_DATE, true)
+    }
+
+    pub fn set_show_date(&mut self, v: bool) {
+        self.store.put_bool(KEY_SHOW_DATE, v);
+    }
+
+    // ===== 可见天 (缓存, 写盘排序) =====
+
+    pub fn get_visible_days(&mut self) -> BTreeSet<i32> {
+        if let Some(cached) = &self.caches.visible_days {
+            return cached.clone();
+        }
+        let raw = self.store.get_string(KEY_VISIBLE_DAYS, "1,2,3,4,5,6,7");
+        let parsed: BTreeSet<i32> = raw
+            .split(',')
+            .filter_map(|s| s.trim().parse::<i32>().ok())
+            .collect();
+        self.caches.visible_days = Some(parsed.clone());
+        parsed
+    }
+
+    pub fn set_visible_days(&mut self, days: &BTreeSet<i32>) {
+        self.caches.visible_days = Some(days.clone());
+        let text = days.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+        self.store.put_string(KEY_VISIBLE_DAYS, &text);
+    }
+
+    pub fn is_compact_window_today_first(&self) -> bool {
+        self.store.get_bool(KEY_COMPACT_WINDOW_TODAY_FIRST, true)
+    }
+
+    pub fn set_compact_window_today_first(&mut self, v: bool) {
+        self.store.put_bool(KEY_COMPACT_WINDOW_TODAY_FIRST, v);
+    }
+
+    pub fn is_vert_punct_replace(&self) -> bool {
+        self.store.get_bool(KEY_VERT_PUNCT_REPLACE, false)
+    }
+
+    pub fn set_vert_punct_replace(&mut self, v: bool) {
+        self.store.put_bool(KEY_VERT_PUNCT_REPLACE, v);
+    }
+
+    pub fn is_widget_colorless(&self) -> bool {
+        self.store.get_bool(KEY_WIDGET_COLORLESS, false)
+    }
+
+    pub fn set_widget_colorless(&mut self, v: bool) {
+        self.store.put_bool(KEY_WIDGET_COLORLESS, v);
+    }
+
+    pub fn is_course_colorless(&self) -> bool {
+        self.store.get_bool(KEY_COURSE_COLORLESS, false)
+    }
+
+    pub fn set_course_colorless(&mut self, v: bool) {
+        self.store.put_bool(KEY_COURSE_COLORLESS, v);
+    }
+
+    // ===== 课程配色三档 + 种子色 =====
+
+    pub fn get_course_color_mode(&self) -> i32 {
+        self.store.get_int(KEY_COURSE_COLOR_MODE, COURSE_COLOR_MODE_CLASSIC)
+    }
+
+    pub fn set_course_color_mode(&mut self, v: i32) {
+        assert!(
+            (COURSE_COLOR_MODE_CLASSIC..=COURSE_COLOR_MODE_CUSTOM).contains(&v),
+            "invalid course color mode"
+        );
+        self.store.put_int(KEY_COURSE_COLOR_MODE, v);
+        self.emit(KEY_COURSE_COLOR_MODE);
+    }
+
+    pub fn get_course_color_seed_hue(&self) -> f32 {
+        self.store.get_float(KEY_COURSE_COLOR_SEED_HUE, COURSE_COLOR_SEED_UNSET)
+    }
+
+    pub fn set_course_color_seed_hue(&mut self, hue: f32) {
+        assert!(
+            (0.0..=360.0).contains(&hue) || hue == COURSE_COLOR_SEED_UNSET,
+            "invalid seed hue"
+        );
+        self.store.put_float(KEY_COURSE_COLOR_SEED_HUE, hue);
+        self.emit(KEY_COURSE_COLOR_SEED_HUE);
+    }
+
+    pub fn is_widget_separator(&self) -> bool {
+        self.store.get_bool(KEY_WIDGET_SEPARATOR, true)
+    }
+
+    pub fn set_widget_separator(&mut self, v: bool) {
+        self.store.put_bool(KEY_WIDGET_SEPARATOR, v);
+    }
+
+    // ===== 视图缩放 (issue#8) =====
+
+    pub fn get_grid_scale(&self) -> f32 {
+        self.store.get_float(KEY_GRID_SCALE, 1.0).clamp(0.7, 1.3)
+    }
+
+    pub fn set_grid_scale(&mut self, v: f32) {
+        self.store.put_float(KEY_GRID_SCALE, v.clamp(0.7, 1.3));
+        self.emit(KEY_GRID_SCALE);
+    }
+
+    pub fn is_grid_auto_hide_empty_evening(&self) -> bool {
+        self.store.get_bool(KEY_GRID_AUTO_HIDE_EMPTY_EVENING, false)
+    }
+
+    pub fn set_grid_auto_hide_empty_evening(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_AUTO_HIDE_EMPTY_EVENING, v);
+        self.emit(KEY_GRID_AUTO_HIDE_EMPTY_EVENING);
+    }
+
+    pub fn is_grid_adaptive_height(&self) -> bool {
+        self.store.get_bool(KEY_GRID_ADAPTIVE_HEIGHT, false)
+    }
+
+    pub fn set_grid_adaptive_height(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_ADAPTIVE_HEIGHT, v);
+        self.emit(KEY_GRID_ADAPTIVE_HEIGHT);
+    }
+
+    pub fn is_grid_pinch_zoom(&self) -> bool {
+        self.store.get_bool(KEY_GRID_PINCH_ZOOM, DEFAULT_GRID_PINCH_ZOOM)
+    }
+
+    pub fn set_grid_pinch_zoom(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_PINCH_ZOOM, v);
+        self.emit(KEY_GRID_PINCH_ZOOM);
+    }
+
+    pub fn is_grid_show_separators(&self) -> bool {
+        self.store.get_bool(KEY_GRID_SHOW_SEPARATORS, DEFAULT_GRID_SHOW_SEPARATORS)
+    }
+
+    pub fn set_grid_show_separators(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_SHOW_SEPARATORS, v);
+        self.emit(KEY_GRID_SHOW_SEPARATORS);
+    }
+
+    pub fn is_grid_long_break_spacing(&self) -> bool {
+        self.store.get_bool(KEY_GRID_LONG_BREAK_SPACING, DEFAULT_GRID_LONG_BREAK_SPACING)
+    }
+
+    pub fn set_grid_long_break_spacing(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_LONG_BREAK_SPACING, v);
+        self.emit(KEY_GRID_LONG_BREAK_SPACING);
+    }
+
+    // ===== 最近有课日 (总开关 + 六场景子开关, 子开关双发射) =====
+
+    pub fn is_nearest_busy_day(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY, DEFAULT_NEAREST_BUSY_DAY)
+    }
+
+    pub fn set_nearest_busy_day(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY, v);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn get_nearest_busy_day_trigger_raw(&self) -> String {
+        self.store.get_string(KEY_NEAREST_BUSY_DAY_TRIGGER, NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES)
+    }
+
+    pub fn is_nearest_busy_day_empty_day_trigger(&self) -> bool {
+        self.get_nearest_busy_day_trigger_raw() == NEAREST_BUSY_DAY_TRIGGER_EMPTY_DAY
+    }
+
+    pub fn set_nearest_busy_day_trigger(&mut self, mode: &str) {
+        let normalized = if mode == NEAREST_BUSY_DAY_TRIGGER_EMPTY_DAY {
+            NEAREST_BUSY_DAY_TRIGGER_EMPTY_DAY
+        } else {
+            NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES
+        };
+        self.store.put_string(KEY_NEAREST_BUSY_DAY_TRIGGER, normalized);
+        self.emit(KEY_NEAREST_BUSY_DAY_TRIGGER);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_schedule(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_SCHEDULE, true)
+    }
+
+    pub fn set_nearest_busy_day_schedule(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_SCHEDULE, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_SCHEDULE);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_today(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_TODAY, true)
+    }
+
+    pub fn set_nearest_busy_day_today(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_TODAY, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_TODAY);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_widget_today(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TODAY, true)
+    }
+
+    pub fn set_nearest_busy_day_widget_today(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TODAY, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_WIDGET_TODAY);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_widget_two_day(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY, true)
+    }
+
+    pub fn set_nearest_busy_day_widget_two_day(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_widget_week_grid(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID, true)
+    }
+
+    pub fn set_nearest_busy_day_widget_week_grid(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_widget_week_list(&self) -> bool {
+        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST, true)
+    }
+
+    pub fn set_nearest_busy_day_widget_week_list(&mut self, v: bool) {
+        self.store.put_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST, v);
+        self.emit(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST);
+        self.emit(KEY_NEAREST_BUSY_DAY);
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_schedule(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_schedule()
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_today(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_today()
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_widget_today(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_widget_today()
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_widget_two_day(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_widget_two_day()
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_widget_week_grid(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_widget_week_grid()
+    }
+
+    pub fn is_nearest_busy_day_enabled_for_widget_week_list(&self) -> bool {
+        self.is_nearest_busy_day() && self.is_nearest_busy_day_widget_week_list()
+    }
+
+    pub fn get_grid_evening_start(&self) -> String {
+        self.store.get_string(KEY_GRID_EVENING_START, "18:00")
+    }
+
+    pub fn set_grid_evening_start(&mut self, v: &str) {
+        self.store.put_string(KEY_GRID_EVENING_START, v);
+        self.emit(KEY_GRID_EVENING_START);
+    }
+
+    pub fn get_grid_row_scale(&self) -> f32 {
+        self.store.get_float(KEY_GRID_ROW_SCALE, 1.0)
+    }
+
+    pub fn set_grid_row_scale(&mut self, v: f32) {
+        self.store.put_float(KEY_GRID_ROW_SCALE, v);
+        self.emit(KEY_GRID_ROW_SCALE);
+    }
+
+    pub fn get_week_scale(&self) -> f32 {
+        self.store.get_float(KEY_WEEK_SCALE, 1.0).clamp(0.7, 1.3)
+    }
+
+    pub fn set_week_scale(&mut self, v: f32) {
+        self.store.put_float(KEY_WEEK_SCALE, v.clamp(0.7, 1.3));
+        self.emit(KEY_WEEK_SCALE);
+    }
+
+    pub fn get_grid_corner_ratio(&self) -> f32 {
+        self.store.get_float(KEY_GRID_CORNER_RATIO, 1.0).clamp(0.0, 2.0)
+    }
+
+    pub fn set_grid_corner_ratio(&mut self, v: f32) {
+        self.store.put_float(KEY_GRID_CORNER_RATIO, v.clamp(0.0, 2.0));
+        self.emit(KEY_GRID_CORNER_RATIO);
+    }
+
+    // ===== 期次表头 (legacy 三线) =====
+
+    /// 老版本存 horizontal/vertical, 读取时映射回两态, 升级不丢选择。
+    pub fn get_period_header_layout(&self) -> String {
+        match self.store.get_string(KEY_PERIOD_HEADER_LAYOUT, "legacy").as_str() {
+            "three_line" | "vertical" => "three_line".to_string(),
+            _ => "legacy".to_string(),
+        }
+    }
+
+    pub fn set_period_header_layout(&mut self, value: &str) {
+        assert!(value == "legacy" || value == "three_line", "invalid header layout");
+        self.store.put_string(KEY_PERIOD_HEADER_LAYOUT, value);
+        self.emit(KEY_PERIOD_HEADER_LAYOUT);
+    }
+
+    pub fn get_period_header_style(&self) -> String {
+        self.store.get_string(KEY_PERIOD_HEADER_STYLE, "arabic")
+    }
+
+    pub fn set_period_header_style(&mut self, value: &str) {
+        assert!(
+            ["arabic", "chinese", "financial", "circled", "roman"].contains(&value),
+            "invalid header style"
+        );
+        self.store.put_string(KEY_PERIOD_HEADER_STYLE, value);
+        self.emit(KEY_PERIOD_HEADER_STYLE);
+    }
+
+    pub fn get_period_header_hanging(&self) -> f32 {
+        self.store.get_float(KEY_PERIOD_HEADER_HANGING, 0.0).clamp(-1.0, 1.0)
+    }
+
+    pub fn set_period_header_hanging(&mut self, value: f32) {
+        self.store.put_float(KEY_PERIOD_HEADER_HANGING, value.clamp(-1.0, 1.0));
+        self.emit(KEY_PERIOD_HEADER_HANGING);
+    }
+
+    pub fn is_period_header_show_x(&self) -> bool {
+        self.store.get_bool(KEY_PERIOD_HEADER_SHOW_X, false)
+    }
+
+    pub fn set_period_header_show_x(&mut self, value: bool) {
+        self.store.put_bool(KEY_PERIOD_HEADER_SHOW_X, value);
+        self.emit(KEY_PERIOD_HEADER_SHOW_X);
+    }
+
+    pub fn is_period_header_hide_time(&self) -> bool {
+        self.store.get_bool(KEY_PERIOD_HEADER_HIDE_TIME, false)
+    }
+
+    pub fn set_period_header_hide_time(&mut self, value: bool) {
+        self.store.put_bool(KEY_PERIOD_HEADER_HIDE_TIME, value);
+        self.emit(KEY_PERIOD_HEADER_HIDE_TIME);
+    }
+
+    pub fn get_period_header_time_alignment(&self) -> String {
+        match self.store.get_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, "dash").as_str() {
+            "center" => "center".to_string(),
+            _ => "dash".to_string(),
+        }
+    }
+
+    pub fn set_period_header_time_alignment(&mut self, value: &str) {
+        assert!(value == "dash" || value == "center", "invalid time alignment");
+        self.store.put_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, value);
+        self.emit(KEY_PERIOD_HEADER_TIME_ALIGNMENT);
+    }
+
+    // ===== 周视图两栏 / 别名 (issue#8 / issue#26) =====
+
+    pub fn is_week_two_column(&self) -> bool {
+        self.store.get_bool(KEY_WEEK_TWO_COLUMN, false)
+    }
+
+    pub fn set_week_two_column(&mut self, v: bool) {
+        self.store.put_bool(KEY_WEEK_TWO_COLUMN, v);
+        self.emit(KEY_WEEK_TWO_COLUMN);
+    }
+
+    pub fn get_week_two_column_mode(&self) -> String {
+        self.store.get_string(KEY_WEEK_TWO_COLUMN_MODE, "days")
+    }
+
+    pub fn set_week_two_column_mode(&mut self, v: &str) {
+        let normalized = if v == "balance" { "balance" } else { "days" };
+        self.store.put_string(KEY_WEEK_TWO_COLUMN_MODE, normalized);
+        self.emit(KEY_WEEK_TWO_COLUMN_MODE);
+    }
+
+    pub fn is_week_hide_empty_days(&self) -> bool {
+        self.store.get_bool(KEY_WEEK_HIDE_EMPTY_DAYS, false)
+    }
+
+    pub fn set_week_hide_empty_days(&mut self, v: bool) {
+        self.store.put_bool(KEY_WEEK_HIDE_EMPTY_DAYS, v);
+        self.emit(KEY_WEEK_HIDE_EMPTY_DAYS);
+    }
+
+    pub fn is_week_use_alias(&self) -> bool {
+        self.store.get_bool(KEY_WEEK_USE_ALIAS, false)
+    }
+
+    pub fn set_week_use_alias(&mut self, v: bool) {
+        self.store.put_bool(KEY_WEEK_USE_ALIAS, v);
+        self.emit(KEY_WEEK_USE_ALIAS);
+    }
+
+    pub fn is_grid_use_alias(&self) -> bool {
+        self.store.get_bool(KEY_GRID_USE_ALIAS, false)
+    }
+
+    pub fn set_grid_use_alias(&mut self, v: bool) {
+        self.store.put_bool(KEY_GRID_USE_ALIAS, v);
+        self.emit(KEY_GRID_USE_ALIAS);
+    }
+
+    pub fn is_widget_use_alias(&self) -> bool {
+        self.store.get_bool(KEY_WIDGET_USE_ALIAS, false)
+    }
+
+    pub fn set_widget_use_alias(&mut self, v: bool) {
+        self.store.put_bool(KEY_WIDGET_USE_ALIAS, v);
+        self.emit(KEY_WIDGET_USE_ALIAS);
+    }
+
+    /// 强制滚动只作「从未显式设置过的实例」的迁移默认, 不再写入。
+    pub fn is_widget_scroll_enabled(&self) -> bool {
+        self.store.get_bool(KEY_WIDGET_SCROLL_ENABLED, false)
+    }
+
+    pub fn is_update_check_enabled(&self) -> bool {
+        self.store.get_bool(KEY_UPDATE_CHECK_ENABLED, true)
+    }
+
+    pub fn set_update_check_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_UPDATE_CHECK_ENABLED, v);
+    }
+
+    // ===== 节假日灰显 / 提醒规则 =====
+
+    pub fn is_holiday_grey_holiday(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_GREY_HOLIDAY, true)
+    }
+
+    pub fn set_holiday_grey_holiday(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_GREY_HOLIDAY, v);
+    }
+
+    pub fn is_holiday_grey_weekend(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_GREY_WEEKEND, true)
+    }
+
+    pub fn set_holiday_grey_weekend(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_GREY_WEEKEND, v);
+    }
+
+    pub fn get_holiday_style(&mut self) -> String {
+        if let Some(cached) = &self.caches.holiday_style {
+            return cached.clone();
+        }
+        let style = self.store.get_string(KEY_HOLIDAY_STYLE, "grey");
+        self.caches.holiday_style = Some(style.clone());
+        style
+    }
+
+    pub fn set_holiday_style(&mut self, style: &str) {
+        assert!(style == "grey" || style == "strikethrough", "invalid holiday style");
+        self.caches.holiday_style = Some(style.to_string());
+        self.store.put_string(KEY_HOLIDAY_STYLE, style);
+    }
+
+    pub fn is_holiday_ignore_workday(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_IGNORE_WORKDAY, true)
+    }
+
+    pub fn set_holiday_ignore_workday(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_IGNORE_WORKDAY, v);
+    }
+
+    pub fn is_holiday_reminder_rules_enabled(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_REMINDER_RULES_ENABLED, false)
+    }
+
+    pub fn set_holiday_reminder_rules_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_REMINDER_RULES_ENABLED, v);
+    }
+
+    pub fn is_holiday_reminder_public_holiday_enabled(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY, true)
+    }
+
+    pub fn set_holiday_reminder_public_holiday_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY, v);
+    }
+
+    pub fn is_holiday_reminder_transfer_holiday_enabled(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, true)
+    }
+
+    pub fn set_holiday_reminder_transfer_holiday_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, v);
+    }
+
+    pub fn is_holiday_reminder_makeup_workday_enabled(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY, true)
+    }
+
+    pub fn set_holiday_reminder_makeup_workday_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY, v);
+    }
+
+    pub fn is_holiday_reminder_ordinary_weekend_enabled(&self) -> bool {
+        self.store.get_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, true)
+    }
+
+    pub fn set_holiday_reminder_ordinary_weekend_enabled(&mut self, v: bool) {
+        self.store.put_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, v);
+    }
+
+    // ===== 节假日用户覆盖段 (缓存) =====
+
+    pub fn get_holiday_ranges(&mut self) -> Vec<HolidayRange> {
+        if let Some(cached) = &self.caches.holiday_ranges {
+            return cached.clone();
+        }
+        let raw = self.store.get_string(KEY_HOLIDAY_OVERRIDES, "[]");
+        let parsed = decode_overrides(&raw);
+        self.caches.holiday_ranges = Some(parsed.clone());
+        parsed
+    }
+
+    pub fn set_holiday_ranges(&mut self, ranges: Vec<HolidayRange>) {
+        self.caches.holiday_ranges = Some(ranges.clone());
+        let text = encode_overrides(&ranges);
+        self.store.put_string(KEY_HOLIDAY_OVERRIDES, &text);
+    }
+
+    // ===== issue#44 调休映射 (按课表隔离的动态键 holiday_transfer_<tableId>, 缓存) =====
+
+    fn transfer_key(table_id: i64) -> String {
+        format!("holiday_transfer_{table_id}")
+    }
+
+    pub fn get_holiday_transfers(&mut self, table_id: i64) -> Vec<HolidayTransferEntry> {
+        if let Some(cached) = self.caches.holiday_transfers.get(&table_id) {
+            return cached.clone();
+        }
+        let raw = self.store.get_string(&Self::transfer_key(table_id), "[]");
+        let parsed = decode_transfers(&raw);
+        self.caches.holiday_transfers.insert(table_id, parsed.clone());
+        parsed
+    }
+
+    pub fn set_holiday_transfers(&mut self, table_id: i64, transfers: Vec<HolidayTransferEntry>) {
+        self.caches.holiday_transfers.insert(table_id, transfers.clone());
+        let text = encode_transfers(&transfers);
+        self.store.put_string(&Self::transfer_key(table_id), &text);
+    }
+
+    /// 设/改某放假日的映射; target_date=None → 清除该放假日 (回到自然星期)。
+    /// 互斥 (后选覆盖前选): 写入前移除同 targetDate 或同 sourceDate 的既有条目。
+    pub fn update_holiday_transfer(
+        &mut self,
+        table_id: i64,
+        source_date: NaiveDate,
+        target_date: Option<NaiveDate>,
+        segment_id: &str,
+    ) {
+        let existing = self.get_holiday_transfers(table_id);
+        let next = match target_date {
+            None => existing
+                .into_iter()
+                .filter(|e| e.source_date != source_date)
+                .collect(),
+            Some(target) => with_target_exclusivity(
+                &existing,
+                HolidayTransferEntry {
+                    source_date,
+                    target_date: target,
+                    segment_id: segment_id.to_string(),
+                },
+            ),
+        };
+        self.set_holiday_transfers(table_id, next);
+    }
+
+    /// 删表时清掉该表映射 (键 + 缓存)。
+    pub fn clear_holiday_transfers(&mut self, table_id: i64) {
+        self.caches.holiday_transfers.remove(&table_id);
+        self.store.remove(&Self::transfer_key(table_id));
+    }
+
+    // ===== 当前选中课表 =====
+
+    /// 盘上默认 -1; 只有正 ID 视为已选中。
+    pub fn get_current_table_id(&self) -> Option<i64> {
+        let id = self.store.get_long(KEY_CURRENT_TABLE_ID, -1);
+        if id > 0 { Some(id) } else { None }
+    }
+
+    pub fn set_current_table_id(&mut self, table_id: i64) {
+        self.store.put_long(KEY_CURRENT_TABLE_ID, table_id);
+    }
+
+    pub fn clear_current_table_id(&mut self) {
+        self.store.remove(KEY_CURRENT_TABLE_ID);
+    }
+
+    // ===== 教务直连最近导入学校 (缓存 + JSON 数组, 最多 3 个) =====
+
+    pub fn get_recent_jw_school_keys(&mut self) -> Vec<String> {
+        if let Some(cached) = &self.caches.recent_jw_school_keys {
+            return cached.clone();
+        }
+        let raw = self.store.get_string(KEY_RECENT_JW_SCHOOLS, "[]");
+        let decoded = decode_recent_jw_school_keys(&raw);
+        let parsed = recent_jw_sanitize(&decoded, RECENT_JW_MAX_ENTRIES);
+        self.caches.recent_jw_school_keys = Some(parsed.clone());
+        parsed
+    }
+
+    /// 仅在一次教务直连导入真正成功后调用; 空 key 不写盘不打乱既有顺序。
+    pub fn record_recent_jw_school(&mut self, stable_key: &str) {
+        if stable_key.trim().is_empty() {
+            return;
+        }
+        let current = self.get_recent_jw_school_keys();
+        let next = recent_jw_merge(&current, stable_key, RECENT_JW_MAX_ENTRIES);
+        self.caches.recent_jw_school_keys = Some(next.clone());
+        let text = serde_json::to_string(&next).expect("string list is serializable");
+        self.store.put_string(KEY_RECENT_JW_SCHOOLS, &text);
+    }
+}
+
+/// RecentJwSchools.MAX_ENTRIES
+pub const RECENT_JW_MAX_ENTRIES: usize = 3;
+
+/// RecentJwSchools.merge 直译: 新 key 提最前, 去重截断; 空 key 只 sanitize 既有。
+fn recent_jw_merge(existing: &[String], imported_key: &str, limit: usize) -> Vec<String> {
+    assert!(limit > 0, "recent school limit must be positive");
+    if imported_key.trim().is_empty() {
+        return recent_jw_sanitize(existing, limit);
+    }
+    let mut next = vec![imported_key.to_string()];
+    for key in existing {
+        if key.trim().is_empty() || key == imported_key || next.contains(key) {
+            continue;
+        }
+        next.push(key.clone());
+        if next.len() == limit {
+            break;
+        }
+    }
+    next.truncate(limit);
+    next
+}
+
+/// RecentJwSchools.sanitize 直译: 坏数据/重复项/超长列表收敛。
+fn recent_jw_sanitize(keys: &[String], limit: usize) -> Vec<String> {
+    assert!(limit > 0, "recent school limit must be positive");
+    let mut out: Vec<String> = Vec::new();
+    for key in keys {
+        if key.trim().is_empty() || out.contains(key) {
+            continue;
+        }
+        out.push(key.clone());
+        if out.len() == limit {
+            break;
+        }
+    }
+    out
+}
+
+/// AppPrefs.decodeRecentJwSchoolKeys 直译: 坏 JSON → 空; 非字符串/空白项跳过。
+fn decode_recent_jw_school_keys(text: &str) -> Vec<String> {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
