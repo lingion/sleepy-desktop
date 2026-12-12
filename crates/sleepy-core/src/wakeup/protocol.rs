@@ -599,3 +599,111 @@ fn primitive_content(el: Option<&Value>) -> Option<String> {
         _ => None,
     }
 }
+// ---- shareData → WakeUp JSON(WakeUpShareClient.kt:45-50/127-200, core-4) ----
+
+/// 粘贴文本是否为 WakeUP 分享口令形态(在线拉取通路唯一入口)。
+/// 窄窗: 全文 trim 后恰为裸口令, 或含「分享口令」且 validateKey 通过。
+pub fn looks_like_share_code(text: &str) -> bool {
+    let trimmed = kotlin_trim(text);
+    if trimmed.is_empty() {
+        return false;
+    }
+    if key_pattern().is_match(trimmed).unwrap_or(false) && trimmed.len() >= 8 {
+        // KEY_PATTERN 是全匹配语义(Regex.matches) — 检查整串覆盖
+        if let Ok(Some(m)) = key_pattern().find(trimmed) {
+            if m.start() == 0 && m.end() == trimmed.len() {
+                return true;
+            }
+        }
+    }
+    trimmed.contains("分享口令") && validate_key(Some(trimmed)).is_none()
+}
+
+/// contentOrNullSafe2(:196-200): JsonPrimitive 非 JsonNull 的 content, 空串视为 None。
+fn content_or_null_safe2(el: Option<&Value>) -> Option<String> {
+    content_or_null_safe(el).filter(|s| !s.is_empty())
+}
+
+fn json_escape(s: &str) -> String {
+    serde_json::to_string(s).unwrap()
+}
+
+/// 五段 ShareParts → {"name","startDate","courses":[...],"tableInfo":{...}}。
+/// 键序逐字(:167-193): name, startDate(可省略), courses, tableInfo;
+/// 课程 name,teacher,position,note,day,startNode,step,startWeek,endWeek,type[,startTime,endTime];
+/// tableInfo timeList, nodesPerDay(validNodes.max), maxWeek(可省略)。
+/// ownTime 判定 = detail.ownTime 的 content == "true" 字面比较(:157)。
+/// startDate 为 null 省略字段 — parseWakeUpJson 自带当日兜底, 不伪造 1970。
+pub fn build_schedule_json(parts: &ShareParts) -> String {
+    let valid_nodes = normalize_nodes(&parts.ui_config);
+    let time_list = convert_time_slots(&parts.time_slots_raw, &valid_nodes);
+    // coursesRaw id → courseName(首条命中)
+    let mut course_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for el in &parts.courses_raw {
+        let Some(obj) = el.as_object() else { continue };
+        let Some(id) = primitive_content(obj.get("id")) else { continue };
+        if !course_map.contains_key(&id) {
+            if let Some(name) = content_or_null_safe2(obj.get("courseName")) {
+                course_map.insert(id, name);
+            }
+        }
+    }
+    let mut courses_json: Vec<String> = Vec::new();
+    for el in &parts.course_detail_raw {
+        let Some(detail) = el.as_object() else { continue };
+        let Some(id) = primitive_content(detail.get("id")) else { continue };
+        let Some(course_name) = course_map.get(&id) else { continue };
+        let (Some(day), Some(start_node), Some(step), Some(start_week), Some(end_week), Some(ty)) = (
+            kotlinx_int_or_null(detail.get("day")),
+            kotlinx_int_or_null(detail.get("startNode")),
+            kotlinx_int_or_null(detail.get("step")),
+            kotlinx_int_or_null(detail.get("startWeek")),
+            kotlinx_int_or_null(detail.get("endWeek")),
+            kotlinx_int_or_null(detail.get("type")),
+        ) else { continue };
+        let mut s = format!(
+            "{{\"name\":{},\"teacher\":{},\"position\":{},\"note\":{},\"day\":{day},\"startNode\":{start_node},\"step\":{step},\"startWeek\":{start_week},\"endWeek\":{end_week},\"type\":{ty}",
+            json_escape(course_name),
+            json_escape(&content_or_null_safe2(detail.get("teacher")).unwrap_or_default()),
+            json_escape(&content_or_null_safe2(detail.get("room")).unwrap_or_default()),
+            json_escape(&content_or_null_safe2(detail.get("courseNote")).unwrap_or_default()),
+        );
+        if primitive_content(detail.get("ownTime")).as_deref() == Some("true") {
+            s.push_str(&format!(
+                ",\"startTime\":{},\"endTime\":{}",
+                json_escape(&content_or_null_safe2(detail.get("startTime")).unwrap_or_default()),
+                json_escape(&content_or_null_safe2(detail.get("endTime")).unwrap_or_default()),
+            ));
+        }
+        s.push('}');
+        courses_json.push(s);
+    }
+    let start_date = convert_to_semester_start_date(content_or_null_safe2(parts.ui_config.get("startDate")).as_deref());
+    let max_week = kotlinx_int_or_null(parts.ui_config.get("maxWeek"));
+    let name = content_or_null_safe2(parts.ui_config.get("tableName")).unwrap_or_else(|| "WakeUP 分享课表".into());
+    let mut sb = format!("{{\"name\":{}", json_escape(&name));
+    if let Some(date) = start_date {
+        sb.push_str(&format!(",\"startDate\":{}", json_escape(&date)));
+    }
+    sb.push_str(&format!(",\"courses\":[{}]", courses_json.join(",")));
+    let mut slots = String::new();
+    for (i, (node, start, end)) in time_list.iter().enumerate() {
+        if i > 0 {
+            slots.push(',');
+        }
+        slots.push_str(&format!(
+            "{{\"node\":{node},\"startTime\":{},\"endTime\":{}}}",
+            json_escape(start),
+            json_escape(end)
+        ));
+    }
+    sb.push_str(&format!(",\"tableInfo\":{{\"timeList\":[{slots}]"));
+    if let Some(max_node) = valid_nodes.iter().next_back() {
+        sb.push_str(&format!(",\"nodesPerDay\":{max_node}"));
+    }
+    if let Some(mw) = max_week {
+        sb.push_str(&format!(",\"maxWeek\":{mw}"));
+    }
+    sb.push_str("}}");
+    sb
+}
