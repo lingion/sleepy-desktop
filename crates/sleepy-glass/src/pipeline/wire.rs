@@ -20,9 +20,9 @@ pub fn uniform_bytes(u: &GlassUniforms) -> [u8; core::mem::size_of::<GlassUnifor
 /// haze_blur.wgsl @group(0) @binding(0) 的 288 字节 uniform(GPU 侧 16 对齐)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlurUniform {
-    /// x=horizontal(1/0), y=radius, z=srcWidth, w=srcHeight。
+    /// x=horizontal(1/0), y=radius, zw=CLAMP 域尺寸(内容域,边缘夹取用)。
     pub direction_size: [f32; 4],
-    /// xy=输出槽原点(atlas px),zw 保留。
+    /// xy=输出槽原点(atlas px),zw=源纹理整图尺寸(uv 归一化用)。
     pub origin: [f32; 4],
     /// 中心权重在 [0][0];±j 共用 [j/4][j%4];半径外补 0。
     pub weights: [[f32; 4]; 16],
@@ -32,8 +32,9 @@ pub struct BlurUniform {
 /// 空核按恒等处理(radius 0,中心权重 1),调用方通常已按 None 跳过 pass。
 pub fn blur_uniform(
     kernel: &[f32],
-    src_size_px: [f32; 2],
+    clamp_size_px: [f32; 2],
     out_origin_px: [f32; 2],
+    tex_size_px: [f32; 2],
     horizontal: bool,
 ) -> BlurUniform {
     let mut weights = [[0.0f32; 4]; 16];
@@ -53,10 +54,10 @@ pub fn blur_uniform(
         direction_size: [
             if horizontal { 1.0 } else { 0.0 },
             radius as f32,
-            src_size_px[0],
-            src_size_px[1],
+            clamp_size_px[0],
+            clamp_size_px[1],
         ],
-        origin: [out_origin_px[0], out_origin_px[1], 0.0, 0.0],
+        origin: [out_origin_px[0], out_origin_px[1], tex_size_px[0], tex_size_px[1]],
         weights,
     }
 }
@@ -93,11 +94,15 @@ pub fn haze_blur_pass_pair(atlas: &HazeAtlas, sigma_px: f32) -> Option<[BlurUnif
         return None;
     }
     let content = [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()];
-    let h = blur_uniform(&kernel, atlas.size_px, [0.0, 0.0], true);
+    // 第一趟:CLAMP 域=内容尺寸(Android 只对内容位图做 CLAMP 高斯,
+    // 越槽会吸到空槽),uv 归一化用 atlas 整图(clear 槽在 (0,0))。
+    let h = blur_uniform(&kernel, content, [0.0, 0.0], atlas.size_px, true);
+    // 第二趟:源=BlurTemp(内容尺寸),CLAMP 域与 uv 归一化都是内容尺寸。
     let v = blur_uniform(
         &kernel,
         content,
         [atlas.haze_bounds_px.left, atlas.haze_bounds_px.top],
+        content,
         false,
     );
     Some([h, v])

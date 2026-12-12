@@ -38,9 +38,9 @@ fn uniform_bytes_round_trips_and_preserves_padding() {
 fn blur_uniform_packs_symmetric_weights_center_first() {
     let kernel = gaussian_kernel_1d(1.0); // 半径 ceil(3)=3,7 权重。
     assert_eq!(kernel.len(), 7);
-    let b = blur_uniform(&kernel, [100.0, 60.0], [40.0, 60.0], false);
+    let b = blur_uniform(&kernel, [100.0, 60.0], [40.0, 60.0], [100.0, 60.0], false);
     assert_eq!(b.direction_size, [0.0, 3.0, 100.0, 60.0]);
-    assert_eq!(b.origin, [40.0, 60.0, 0.0, 0.0]);
+    assert_eq!(b.origin, [40.0, 60.0, 100.0, 60.0]);
     // 中心在 index 0;±j 共用 weights[j/4][j%4]。
     assert_eq!(b.weights[0][0], kernel[3]);
     assert_eq!(b.weights[0][1], kernel[4]);
@@ -52,7 +52,7 @@ fn blur_uniform_packs_symmetric_weights_center_first() {
 #[test]
 fn blur_uniform_bytes_layout_is_288() {
     let kernel = gaussian_kernel_1d(2.0);
-    let b = blur_uniform(&kernel, [10.0, 20.0], [0.0, 0.0], true);
+    let b = blur_uniform(&kernel, [10.0, 20.0], [0.0, 0.0], [10.0, 20.0], true);
     let bytes = blur_uniform_bytes(&b);
     assert_eq!(bytes.len(), 288); // 2×vec4 + 16×vec4,16 对齐。
     assert_eq!(&bytes[0..4], &1.0f32.to_le_bytes(), "horizontal 标志在 x");
@@ -62,7 +62,7 @@ fn blur_uniform_bytes_layout_is_288() {
 fn max_radius_63_is_accepted_and_64_panics() {
     // 半径 63:核长 127。
     let kernel = vec![1.0 / 127.0; 2 * MAX_BLUR_RADIUS + 1];
-    let b = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], true);
+    let b = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], [8.0, 8.0], true);
     assert_eq!(b.direction_size[1], 63.0);
 }
 
@@ -70,7 +70,7 @@ fn max_radius_63_is_accepted_and_64_panics() {
 #[should_panic]
 fn radius_beyond_63_panics() {
     let kernel = vec![0.0; 2 * (MAX_BLUR_RADIUS + 1) + 1];
-    let _ = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], true);
+    let _ = blur_uniform(&kernel, [8.0, 8.0], [0.0, 0.0], [8.0, 8.0], true);
 }
 
 #[test]
@@ -79,18 +79,19 @@ fn haze_pass_pair_reads_atlas_then_temp_writes_haze_slot() {
     let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
     let pair = haze_blur_pass_pair(&atlas, 12.0).expect("σ=12 半径 36 ≤63");
     let [h, v] = pair;
-    // 第一趟:src=atlas 整图,clear 槽在 (0,0),输出 BlurTemp 全尺寸。
+    let content = [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()];
+    // 第一趟:src=atlas,CLAMP 域=clear 槽内容尺寸(越槽采样会吸到空槽,
+    // 对位 Android 只对内容位图做 CLAMP 高斯);uv 归一化用 atlas 整图尺寸。
     assert_eq!(h.direction_size[0], 1.0);
-    assert_eq!(&h.direction_size[2..4], &atlas.size_px);
-    assert_eq!(h.origin, [0.0, 0.0, 0.0, 0.0]);
-    // 第二趟:src=BlurTemp(clear 槽尺寸),frag_coord−haze 槽原点→temp 像素。
+    assert_eq!(&h.direction_size[2..4], &content);
+    assert_eq!(h.origin, [0.0, 0.0, atlas.size_px[0], atlas.size_px[1]]);
+    // 第二趟:src=BlurTemp(内容尺寸),frag_coord−haze 槽原点→temp 像素;
+    // CLAMP 域与 uv 归一化都是内容尺寸。
     assert_eq!(v.direction_size[0], 0.0);
-    assert_eq!(
-        &v.direction_size[2..4],
-        &[atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()]
-    );
+    assert_eq!(&v.direction_size[2..4], &content);
     assert_eq!(v.origin[0], atlas.haze_bounds_px.left);
     assert_eq!(v.origin[1], atlas.haze_bounds_px.top);
+    assert_eq!(&v.origin[2..4], &content);
     // 两趟同核(半径 ceil(3×12)=36)。
     assert_eq!(h.direction_size[1], 36.0);
     assert_eq!(v.direction_size[1], 36.0);

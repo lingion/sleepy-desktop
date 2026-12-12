@@ -6,8 +6,8 @@
 // 边缘 CLAMP:像素坐标夹到 [0, size−1](对应 Android TileMode.CLAMP)。
 
 struct BlurUniforms {
-  direction_size: vec4f,  // x=horizontal(1/0), y=radius, z=srcWidth, w=srcHeight
-  origin: vec4f,          // xy=输出槽原点(atlas 像素),zw=保留(本趟输出全尺寸)
+  direction_size: vec4f,  // x=horizontal(1/0), y=radius, zw=CLAMP 域尺寸(内容域)
+  origin: vec4f,          // xy=输出槽原点(atlas 像素), zw=源纹理整图尺寸(uv 归一化)
   weights: array<vec4f, 16>,
 }
 
@@ -38,7 +38,9 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
       p.y = clamp(p.y + i, 0, i32(size.y) - 1);
     }
     let w = b.weights[u32(abs(i) / 4)][u32(abs(i) % 4)];
-    let uv = (vec2f(p) + vec2f(0.5)) / size;
+    // CLAMP 域(size)是内容尺寸;uv 归一化用源纹理整图尺寸(origin.zw),
+    // 第一趟源是 atlas 整图(clear 槽在 (0,0)),第二趟源是 BlurTemp(内容尺寸)。
+    let uv = (vec2f(p) + vec2f(0.5)) / b.origin.zw;
     acc += textureSampleLevel(srcTex, srcSampler, uv, 0.0) * w;
   }
   return acc;
