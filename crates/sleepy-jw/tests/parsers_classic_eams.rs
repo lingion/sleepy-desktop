@@ -353,6 +353,49 @@ fn nbcc_shuwei_mixed_json_classic_zero_anchor_shuwei_hits() {
     assert_eq!(2, sleepy_core::wakeup::compat::shuwei::generate(&json).len());
 }
 
+// ══ JwNbccOccurrenceParityTest(1 例): 38 period occurrences 全集双路 ══
+
+#[test]
+fn nbcc_fixture_and_declared_registry_preserve_all_38_period_occurrences() {
+    let html = fixture("nbcc-course-table-action.html");
+    type Occ = (String, String, String, i32, i32, i32);
+    let mut expected: Vec<Occ> = Vec::new();
+    for week in [5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17] {
+        for node in 3..=4 {
+            expected.push(("体育健康-1(020D01G35)".into(), "赵老师/钱老师".into(), "体育馆-201乒乓球馆".into(), week, 4, node));
+        }
+    }
+    for week in [1, 3, 5, 7, 9] {
+        for node in 10..=11 {
+            expected.push(("毛泽东思想和中国特色社会主义理论体系概论(032A04C02)".into(), "孙老师".into(), "教学楼-101".into(), week, 1, node));
+        }
+    }
+    for week in [2, 4, 6, 8] {
+        expected.push(("高等数学(下)(032A04C03)".into(), "李老师".into(), "教学楼-202".into(), week, 4, 7));
+    }
+    let expand = |courses: &[Course]| -> Vec<Occ> {
+        let mut out = Vec::new();
+        for c in courses {
+            for week in c.start_week..=c.end_week {
+                if c.course_type != 0 && week % 2 != c.course_type % 2 {
+                    continue;
+                }
+                for node in c.start_node..=c.end_node {
+                    out.push((c.name.clone(), c.teacher.clone(), c.room.clone(), week, c.day, node));
+                }
+            }
+        }
+        out
+    };
+    let expected_set: BTreeSet<Occ> = expected.iter().cloned().collect();
+    for courses in [classic::generate(&html), select_best(&html, Some("classic_eams")).0] {
+        let actual = expand(&courses);
+        assert_eq!(38, actual.len());
+        let actual_set: BTreeSet<Occ> = actual.into_iter().collect();
+        assert_eq!(expected_set, actual_set);
+    }
+}
+
 // ══ JwClassicEamsStringLiteralTest ══
 
 #[test]
