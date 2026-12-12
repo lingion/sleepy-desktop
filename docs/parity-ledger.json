@@ -206,8 +206,8 @@
       "android_evidence": "JwParserRegistry.kt, CourseImportPolicy.kt, NewTableImport.kt:8-62, JwImportDraft.kt:12-50",
       "rust_target": "sleepy-jw/src/pipeline",
       "test": "守卫/保序/草稿两阶段/来源资格",
-      "status": "in_progress",
-      "notes": "IndexMap 保 TYPE_PRIORITY 序; DECLARED_ONLY 与 QZ title 守卫"
+      "status": "done",
+      "notes": "IndexMap 保 TYPE_PRIORITY 序; DECLARED_ONLY 与 QZ title 守卫; jw-1 收口(305 用例, FACTORY 182 键序全等, 修复轮 1 BMP Nd 复审 APPROVED); 真解析器族归 jw-3/4/5"
     },
     {
       "id": "jw-webview-shell",
