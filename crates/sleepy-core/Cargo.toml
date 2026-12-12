@@ -25,7 +25,13 @@ rand.workspace = true
 # 分享链接编码必须 zlib-rs 后端: 输出与 java.util.zip.Deflater 逐字节一致
 # (miniz_oxide 输出不同, 黄金向量锁定禁回退)。
 flate2 = { workspace = true, features = ["zlib-rs"] }
-zip = { workspace = true, default-features = false, features = ["deflate"] }
+# .sleepybackup ZIP 容器 (MigrationPackageCodec)。瘦身到 deflate-only 需在 workspace
+# 根声明 default-features=false (edition 2021 成员级覆盖被 cargo 忽略), 归控制器裁决。
+zip.workspace = true
+# WebDAV: workspace 已锁栈 (default-features=false + rustls + blocking + cookies), 零新解析
+reqwest.workspace = true
+# WebDAV 凭据: 安卓 EncryptedSharedPreferences → keyring (shell-3 期已入 workspace)
+keyring.workspace = true
 
 [dev-dependencies]
 # 分享密钥表派生关系锁(运行时硬编码字节表逐值, sha2 仅测试用)。

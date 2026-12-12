@@ -1,6 +1,7 @@
 //! Sleepy desktop core. Parity baseline: Android v1.1.0 (b356e2349).
 //! Module map mirrors the capability map in docs/DESIGN.md.
 
+pub mod backup;
 pub mod conflict;
 pub mod date_utils;
 pub mod db;
