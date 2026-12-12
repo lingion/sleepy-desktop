@@ -3813,6 +3813,7 @@ name = "sleepy-app"
 version = "0.1.0"
 dependencies = [
  "auto-launch",
+ "base64 0.22.1",
  "chrono",
  "eframe",
  "egui",
