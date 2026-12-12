@@ -194,3 +194,71 @@ fn fallback_uniform_bytes_layout_is_128_and_tier_drives_blur_flag() {
     let x = f32::from_le_bytes(bytes[0..4].try_into().unwrap());
     assert_eq!(x.to_bits(), (-0.0f32).to_bits());
 }
+
+#[test]
+fn no_blur_pipeline_implies_u_haze_zero() {
+    // FINDING 5 组合契约:compose_haze_atlas 的 blur_pipeline=None ⇒ 两趟
+    // blur 不跑,haze 槽是垃圾;此时 pane uniform 必须走 fill_head
+    // haze_sampling=None 分支 ⇒ u_haze==0(shader 不采 haze)。
+    // 把「注释约定」升级为纯逻辑锁:None 进,None 出的映射 + fill_head 落地。
+    use sleepy_glass::material::{Color, LiquidGlassStyle};
+    use sleepy_glass::pipeline::uniforms::{
+        fill_head, HeadInput, NO_HAZE_CLAMP, NO_HAZE_SAMPLE,
+    };
+    let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
+    let (clear, haze) = haze_sampling_pair(&atlas, 2.0);
+    // style 默认 haze=0 会让对照组失去判别力,显式启用 haze(基线 :439 值)。
+    let style = {
+        let mut s = LiquidGlassStyle::new(Color::TRANSPARENT);
+        s.haze = 0.72;
+        s.haze_blur = 15.6;
+        s
+    };
+    // 执行层映射:blur_pipeline 缺席 ⇒ pane 不传 haze_sampling。
+    let blur_pipeline_present = false;
+    let haze_sampling = blur_pipeline_present.then_some(haze);
+    let mut u = GlassUniforms::zeroed();
+    fill_head(
+        &mut u,
+        &HeadInput {
+            size_dp: [50.0, 30.0],
+            origin_px: atlas.source_origin_px,
+            density: 2.0,
+            stretch: 1.0,
+            atlas_size_px: atlas.size_px,
+            sampling: clear,
+            haze_sampling,
+            held_frost_texel_px: 0.0,
+            frost_radius_sampling: false,
+            veil: [0.0; 4],
+            corners_dp: [0.0; 4],
+            circular_corners: false,
+        },
+        &style,
+    );
+    assert_eq!(u.u_haze, 0.0, "blur 缺席时 u_haze 必须为 0");
+    assert_eq!(u.u_haze_sample, NO_HAZE_SAMPLE);
+    assert_eq!(u.u_haze_clamp, NO_HAZE_CLAMP);
+    // 对照:blur 在位 ⇒ 同一装配 u_haze=style.haze,证明映射真的开关了 haze。
+    let haze_sampling = true.then_some(haze);
+    let mut v = GlassUniforms::zeroed();
+    fill_head(
+        &mut v,
+        &HeadInput {
+            size_dp: [50.0, 30.0],
+            origin_px: atlas.source_origin_px,
+            density: 2.0,
+            stretch: 1.0,
+            atlas_size_px: atlas.size_px,
+            sampling: clear,
+            haze_sampling,
+            held_frost_texel_px: 0.0,
+            frost_radius_sampling: false,
+            veil: [0.0; 4],
+            corners_dp: [0.0; 4],
+            circular_corners: false,
+        },
+        &style,
+    );
+    assert_ne!(v.u_haze, 0.0, "blur 在位时 haze 必须启用(对照组)");
+}
