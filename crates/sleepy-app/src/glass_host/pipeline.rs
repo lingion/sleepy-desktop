@@ -23,7 +23,7 @@ use sleepy_glass::pipeline::wire::{
 };
 use sleepy_glass::shader::{GlassUniforms, LIQUID_GLASS_WGSL};
 
-use super::{FALLBACK_WGSL, FULLSCREEN_WGSL, HAZE_BLUR_WGSL};
+use super::{BLIT_WGSL, FALLBACK_WGSL, FULLSCREEN_WGSL, HAZE_BLUR_WGSL};
 
 /// egui 偏好的 gamma 空间格式(sRGB 直 alpha 语义,AGSL 无色彩管理对位);
 /// 离屏 RT 与 capture 渲染器共用,主屏 target 同格式时无需额外转换。
@@ -64,6 +64,8 @@ pub struct GlassPipeline {
     fallback_pipeline: Option<wgpu::RenderPipeline>,
     /// haze 两趟高斯 pipeline;None=blur 能力缺失(TintOnly 优先信号)。
     blur_pipeline: Option<wgpu::RenderPipeline>,
+    /// lensBackdrop 合成 blit pipeline(SRC_OVER 叠图)。
+    blit_pipeline: Option<wgpu::RenderPipeline>,
     /// uniform/texture/sampler 三 binding 布局(glass/blur/fallback 同构)。
     bind_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -188,6 +190,15 @@ impl GlassPipeline {
             build_pipeline(device, &layout, &vs, &blur_module, "fs_main", replace_blend());
         let blur_err = poll_scope(device, scope);
 
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("glass-blit"),
+            source: wgpu::ShaderSource::Wgsl(BLIT_WGSL.into()),
+        });
+        let blit_pipeline =
+            build_pipeline(device, &layout, &vs, &blit_module, "fs_main", premultiplied_over());
+        let blit_err = poll_scope(device, scope);
+
         let failure = PipelineFailure {
             shader_compile_failed: glass_err.is_some(),
             pipeline_init_failed: fallback_err.is_some(),
@@ -199,6 +210,7 @@ impl GlassPipeline {
             glass_pipeline: if failure.shader_compile_failed { None } else { Some(glass_pipeline) },
             fallback_pipeline: if failure.pipeline_init_failed { None } else { Some(fallback_pipeline) },
             blur_pipeline: if failure.blur_unavailable { None } else { Some(blur_pipeline) },
+            blit_pipeline: if blit_err.is_some() { None } else { Some(blit_pipeline) },
             bind_layout,
             sampler,
         }
@@ -272,6 +284,69 @@ impl GlassPipeline {
                 hx, hy, content_w, content_h,
             ]);
         }
+    }
+
+    /// Dock lensBackdrop 合成(NavigationBar: lensBackdrop=combine(external,platter)):
+    /// 先 copy 外部 backdrop 到目标,再把 platterBackdrop 以预乘 SRC_OVER 叠上。
+    /// 两块源 RT 须与目标同尺寸域;编码进调用方 encoder(主 pass 之前提交)。
+    pub fn compose_lens_backdrop(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        external: &RenderTarget,
+        platter: &RenderTarget,
+        dst: &RenderTarget,
+        size_px: [u32; 2],
+    ) {
+        let extent = wgpu::Extent3d {
+            width: size_px[0],
+            height: size_px[1],
+            depth_or_array_layers: 1,
+        };
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &external.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &dst.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            extent,
+        );
+        let Some(pipeline) = &self.blit_pipeline else { return };
+        let mut bytes = [0u8; 16];
+        bytes[0..4].copy_from_slice(&(size_px[0] as f32).to_le_bytes());
+        bytes[4..8].copy_from_slice(&(size_px[1] as f32).to_le_bytes());
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blit-uniform"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, &bytes);
+        let bg = self.bind_group(device, &buffer, &platter.view);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("lens-backdrop-compose"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &dst.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     #[allow(clippy::too_many_arguments)]

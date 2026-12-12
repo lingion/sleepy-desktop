@@ -7,6 +7,7 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 const HAZE_BLUR: &str = include_str!("../../sleepy-app/src/glass_host/haze_blur.wgsl");
 const FULLSCREEN: &str = include_str!("../../sleepy-app/src/glass_host/fullscreen.wgsl");
 const FALLBACK: &str = include_str!("../../sleepy-app/src/glass_host/fallback.wgsl");
+const BLIT: &str = include_str!("../../sleepy-app/src/glass_host/blit.wgsl");
 
 fn validate(src: &str, name: &str) -> naga::Module {
     let module = naga::front::wgsl::parse_str(src)
@@ -64,4 +65,9 @@ fn glass_vertex_plus_glass_fragment_link_into_pipeline() {
     assert!(v_ep.stage == naga::ShaderStage::Vertex);
     assert!(f_ep.stage == naga::ShaderStage::Fragment);
     // fragment 无用户输入 varying(全部 builtin/uniform),vertex 无需提供 varyings。
+}
+#[test]
+fn blit_validates_with_fragment_entry() {
+    let m = validate(BLIT, "blit");
+    assert!(m.entry_points.iter().any(|ep| ep.stage == naga::ShaderStage::Fragment && ep.name == "fs_main"));
 }

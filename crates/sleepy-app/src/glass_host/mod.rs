@@ -15,3 +15,6 @@ pub const FULLSCREEN_WGSL: &str = include_str!("fullscreen.wgsl");
 
 /// 降级档 tint/vibrancy 合成 shader。
 pub const FALLBACK_WGSL: &str = include_str!("fallback.wgsl");
+
+/// Dock lensBackdrop 合成 blit(预乘 SRC_OVER 叠图)。
+pub const BLIT_WGSL: &str = include_str!("blit.wgsl");
