@@ -7,4 +7,5 @@ pub mod fixed_window;
 pub mod lanes;
 pub mod models;
 pub mod size;
+pub mod text;
 pub mod today_nav;
