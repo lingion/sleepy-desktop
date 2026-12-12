@@ -354,12 +354,33 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::eams5::matched_features(html),
             exception: None,
         }),
+        // jw-3 wisedu 族: wisedu = JwWiseduParser(xskcb 单路径直通);
+        // whut = JwWhutParser(legacyTable 优先 + 三别名 + 动态节次映射);
+        // nuit = JwNuitParser(datas 数组 classDateAndPlace 串)。
+        "wisedu" => Some(ParserOutput {
+            courses: crate::parsers::wisedu::generate(html),
+            confidence: crate::parsers::wisedu::confidence(html),
+            matched_features: crate::parsers::wisedu::matched_features(html),
+            exception: None,
+        }),
+        "whut" => Some(ParserOutput {
+            courses: crate::parsers::whut::generate(html),
+            confidence: crate::parsers::whut::confidence(html),
+            matched_features: crate::parsers::whut::matched_features(html),
+            exception: None,
+        }),
+        "nuit" => Some(ParserOutput {
+            courses: crate::parsers::nuit::generate(html),
+            confidence: crate::parsers::nuit::confidence(html),
+            matched_features: crate::parsers::nuit::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 38] = [
+pub const IMPLEMENTED_KEYS: [&str; 41] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
@@ -368,6 +389,7 @@ pub const IMPLEMENTED_KEYS: [&str; 38] = [
     "kingo_new", "kingo_zx", "kg_zx", "kingosoft",
     "chaoxing", "login_chaoxing", "chaoxing_share",
     "classic_eams", "eams5", "nwpu", "jmu", "shuwei_new",
+    "wisedu", "whut", "nuit",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
