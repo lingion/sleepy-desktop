@@ -126,8 +126,12 @@ pub fn escape(s: &str) -> String {
 }
 
 /// 导入端: \n→换行 \t→制表; 其余 \x → 字面 x; 尾部孤立 \ → 字面 \。
-/// 按 UTF-16 code unit 走(基线 Kotlin 按 char 索引): BMP 内两字符转义对语义一致,
-/// 尾随孤立 \ + 非 BMP 字符这类畸形输入不产生半个代理对。
+/// 按 UTF-16 code unit 走(基线 Kotlin 按 char 索引): BMP 内两字符转义对语义一致。
+/// 畸形输入「\ + 增补平面字符」(基线 :72-79): Kotlin 消费反斜杠+高位代理后,
+/// 低位代理在下轮原样追加, 两半在 StringBuilder 里相邻重组回完整字符;
+/// 本实现 out 里两半同样相邻, from_utf16_lossy 对合法代理对无损重组 → 与 Kotlin 逐字节一致,
+/// 不产生 U+FFFD(契约测试锁定; 审查修复轮1 FINDING 3 的「两个 U+FFFD」假设经实测不成立)。
+/// 孤立代理只有在输入本身含未配对代理时才可能出现, 而 Rust &str 与文件解码器都不产生该输入。
 pub fn unescape(s: &str) -> String {
     if !s.contains('\\') {
         return s.to_string();

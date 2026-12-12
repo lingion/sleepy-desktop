@@ -465,3 +465,42 @@ fn added_dropped_line_shorten_utf16_units() {
     assert!(line.ends_with('\u{FFFD}'), "半个代理对以 U+FFFD 替换: {line:?}");
     assert!(!line.contains('😀'));
 }
+
+// ---- added(修复轮1 FINDING 2): 归一改变剥除范围 → 原文行数分叉 → Internal 方向锁 ----
+
+#[test]
+fn added_normalize_marker_divergence_locks_internal_direction() {
+    // 前置全角ｂｅｇｉｎ marker: 原文侧不命中(括号内字母全角), ASCII BEGIN/END 剥出 4 行;
+    // 归一侧全角ｂｅｇｉｎ变 ASCII 后 BEGIN 匹配点前移 → 剥除范围扩大成 6 行。
+    // z_idx=5 在归一行上定位后切原文(4 行)越界 → Internal。
+    // 基线同构: subList 抛 IndexOutOfBounds 被 runCatching 吞成 failure(方向一致)。
+    let doc = "<<<SLEEPY-ｂｅｇｉｎ>>>\n闲聊一\n闲聊二\n<<<SLEEPY-BEGIN>>>\n#sleepy-v1\nT表|2026-03-02|20|12\nC高数|1|1-2|1-16\nz|chk=crc32:00000000\n<<<SLEEPY-END>>>";
+    let err = parse(doc, 7, AUTO_COLOR).unwrap_err();
+    assert!(
+        matches!(err, sleepy_core::format::native_parser::ParseError::Internal(_)),
+        "分叉输入必须走 Internal 失败方向, 实际: {err:?}"
+    );
+    assert!(err.to_string().contains("chk 定位越界"), "错误话术: {err}");
+}
+
+#[test]
+fn added_ascii_marker_both_sides_stripped_no_divergence() {
+    // 对照组: ASCII END 两侧同样剥除, 行数不分叉; crc 不符只 warning 不失败。
+    let doc = "#sleepy-v1\nT表|2026-03-02|20|12\nC高数|1|1-2|1-16\nz|chk=crc32:00000000\n<<<SLEEPY-end>>>";
+    let r = p(doc);
+    assert_eq!(1, r.courses.len());
+    assert!(r.warnings.iter().any(|w| w.contains("完整性校验不符")));
+}
+
+// ---- added(修复轮1 FINDING 3): split_respecting_escape 同路径无损重组锁 ----
+
+#[test]
+fn added_course_line_backslash_supplementary_name_survives() {
+    // 手输畸形「课名内 \+😀」: 切列保留转义对, unescape 消费 \+高位代理后两半相邻重组,
+    // 课名无损为 😀(与 Kotlin 一致), 不触发 U+FFFD 乱码丢弃。
+    let doc = "#sleepy-v1\nC\\😀|1|1-2|1-16";
+    let r = p(doc);
+    assert_eq!(1, r.courses.len());
+    assert_eq!("😀", r.courses[0].course_name);
+    assert!(r.dropped_lines.is_empty());
+}

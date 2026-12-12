@@ -330,3 +330,19 @@ fn added_week_spec_to_token_all_branches() {
     let token = week_spec_to_token(3, 9, 3, set(&[3, 5, 7, 8, 9]));
     assert_eq!(set(&[3, 5, 7, 8, 9]), parse_week_spec(&token).unwrap().selected);
 }
+
+// ---- added(修复轮1 FINDING 3): 畸形转义「\+增补平面字符」路径行为锁 ----
+
+#[test]
+fn added_unescape_backslash_supplementary_recombines() {
+    // Kotlin(基线 :72-79): 消费 \+高位代理, 低位代理下轮原样追加, 两半在 StringBuilder
+    // 相邻重组回完整字符。本实现 out 里两半同样相邻, from_utf16_lossy 合法代理对无损重组
+    // → 与 Kotlin 一致, 无 U+FFFD。审查提出的「两个 U+FFFD」假设经实测不成立(此锁即证)。
+    assert_eq!("😀", unescape("\\😀"));
+    assert_eq!("a😀b", unescape("a\\😀b"));
+    // 连续两组同样重组
+    assert_eq!("😀😀", unescape("\\😀\\😀"));
+    // 正常字符与 BMP 转义对不受影响
+    assert_eq!("😀", unescape("😀"));
+    assert_eq!("a|b", unescape("a\\|b"));
+}

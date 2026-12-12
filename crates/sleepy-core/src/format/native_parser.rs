@@ -185,8 +185,10 @@ fn is_magic_line(line: &str) -> bool {
 }
 
 /// Kotlin String.take(40) = UTF-16 code unit 截断(基线 :541)。增补字符跨界时
-/// Kotlin 会留下孤立高位代理; Rust String 无法承载, 用 U+FFFD 替换该半个字符(唯一分歧点,
-/// 仅影响 droppedLines 展示文本, 不影响解析判定)。
+/// Kotlin 会留下孤立高位代理; Rust String 无法承载, 用 U+FFFD 替换该半个字符
+/// (全仓唯一表达力分歧, 仅影响 droppedLines 展示文本, 不影响解析判定)。
+/// 对照: unescape/split_respecting_escape 的「\+增补字符」畸形输入两半相邻无损重组,
+/// 与 Kotlin 一致无分歧(修复轮1 FINDING 3 实测, 契约锁在 native_format_tests)。
 fn shorten(line: &str) -> String {
     let units: Vec<u16> = line.encode_utf16().take(40).collect();
     String::from_utf16_lossy(&units)
