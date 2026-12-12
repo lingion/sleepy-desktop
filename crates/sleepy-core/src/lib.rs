@@ -2,6 +2,7 @@
 //! Module map mirrors the capability map in docs/DESIGN.md.
 
 pub mod db;
+pub mod format;
 pub mod model;
 pub mod prefs;
 pub mod time_table;
