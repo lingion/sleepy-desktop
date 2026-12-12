@@ -166,4 +166,10 @@ pub mod edit {
     pub fn display_binding(raw: Option<i64>) -> Option<i64> {
         raw.filter(|v| *v > 0)
     }
+
+    /// filterAvailableTables(WidgetEditCore.kt:26-30): 只留有课的表,
+    /// 保输入序; countCourses 每表恰调一次(注入闭包, 不引入协程)。
+    pub fn filter_available_tables(all: &[i64], count_courses: impl Fn(i64) -> i32) -> Vec<i64> {
+        all.iter().copied().filter(|id| count_courses(*id) > 0).collect()
+    }
 }
