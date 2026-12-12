@@ -219,3 +219,21 @@ pub const GLOBAL_WIDGET_VENDORS: [GlobalWidgetVendor; 29] = [
 pub fn vendor_by_id(id: &str) -> Option<&'static GlobalWidgetVendor> {
     GLOBAL_WIDGET_VENDORS.iter().find(|v| v.id == id)
 }
+
+// ── 刷新广播清单与厂商动作(WidgetUpdaterWiringTest / WidgetVendorActionsTest) ──
+
+/// WidgetUpdater.remoteViewsReceiverClasses: 全部变体 receiver 的声明序清单,
+/// 数据变更同步广播覆盖每一类(普通与小尺寸都在内)。
+pub fn refresh_receiver_names() -> Vec<&'static str> {
+    all_widget_variants().iter().map(|v| v.receiver_name).collect()
+}
+
+/// WidgetEditWideGridSection.appliesTo: 宽网格编辑段只出现在可解析模式的
+/// 两个显式 4x2 新接收器上, 旧宽接收器与其余家族都不出现。
+pub fn edit_wide_grid_applies_to(receiver_simple_name: Option<&str>) -> bool {
+    crate::widgets::wide_layout::mode_for_receiver_name(receiver_simple_name).is_some()
+}
+
+/// WidgetVendorActions.XIAOMI_UPDATE_ACTION: 小米公开 AppVault 广播,
+/// 复用接收器正常更新路径, 不引入厂商专属渲染。
+pub const XIAOMI_UPDATE_ACTION: &str = "miui.appwidget.action.APPWIDGET_UPDATE";

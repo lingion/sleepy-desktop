@@ -355,6 +355,39 @@ pub fn truncate_name_tokens(
     TruncatedName { drawn, cum_h, show_ellipsis }
 }
 
+/// 餐段检测行 → 显示行(renderBitmap :259-267): slots.indexOfLast { nodeEnd == leftNode };
+/// displayIndex 必须落在 0 until slots.lastIndex(末行后的空隙不画带), 越界/未命中 → None。
+/// displayed_node_ends = allSlots.take(maxNode) 的 nodeEnd 序列(可含合并槽重复值)。
+pub fn meal_break_display_index(displayed_node_ends: &[i32], left_node: i32) -> Option<usize> {
+    let index = displayed_node_ends.iter().rposition(|n| *n == left_node)?;
+    if displayed_node_ends.is_empty() || index >= displayed_node_ends.len() - 1 {
+        None
+    } else {
+        Some(index)
+    }
+}
+
+/// mealBreakMinutes(:259-267): 检测结果(配置行数组下标 → 分钟)映射为
+/// (显示行下标, 分钟); 配置行越界或显示行不可画则丢弃, 其余保序,
+/// 同显示行重复时后者覆盖前者(Kotlin toMap 语义)。
+pub fn meal_break_display_map(
+    displayed_node_ends: &[i32],
+    detected: &[(usize, i64)],
+    configured_row_nodes: &[i32],
+) -> Vec<(usize, i32)> {
+    let mut out: Vec<(usize, i32)> = Vec::new();
+    for (after_row_index, minutes) in detected {
+        let Some(left_node) = configured_row_nodes.get(*after_row_index).copied() else { continue };
+        let Some(display_index) = meal_break_display_index(displayed_node_ends, left_node) else { continue };
+        if let Some(entry) = out.iter_mut().find(|(idx, _)| *idx == display_index) {
+            entry.1 = *minutes as i32;
+        } else {
+            out.push((display_index, *minutes as i32));
+        }
+    }
+    out
+}
+
 /// 教室角标截断(renderBitmap :860-866): 去换行/空格;
 /// maxChars = floor(availRoomW/(roomSize*0.55)) 地板 2; 超长 take(max-1)+"…"。
 pub fn room_label_text(room: &str, avail_room_w: f32, room_size: f32) -> String {

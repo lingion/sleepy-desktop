@@ -12,6 +12,7 @@ pub mod grid_card;
 pub mod lanes;
 pub mod management;
 pub mod models;
+pub mod preview;
 pub mod size;
 pub mod text;
 pub mod today_nav;
