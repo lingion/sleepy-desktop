@@ -398,6 +398,41 @@ fn circular_path_points_lie_exactly_on_their_arcs() {
 }
 
 #[test]
+fn tall_circular_path_points_lie_exactly_on_their_arcs() {
+    // 竖胶囊(h > w): 圆弧门(CircularGlassCornerTest.kt 语义, min 短边/2)
+    // 对竖矩形同样成立, 轮廓必须是「左右竖直边 + 上下半圆」, 不是横胶囊。
+    let rect = Rect2::new(0.0, 0.0, 24.0, 60.0);
+    let radius = 12.0f32;
+    let points = shape::circular_path_points(rect, radius, 0.05);
+    assert!(points.len() > 30);
+    let cx = 12.0f32;
+    let top_center = SVec::new(cx, radius);
+    let bottom_center = SVec::new(cx, 60.0 - radius);
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for p in &points {
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+        if p.y < top_center.y {
+            let d = ((p.x - top_center.x).powi(2) + (p.y - top_center.y).powi(2)).sqrt();
+            close(d, radius, 1e-3);
+        } else if p.y > bottom_center.y {
+            let d = ((p.x - bottom_center.x).powi(2) + (p.y - bottom_center.y).powi(2)).sqrt();
+            close(d, radius, 1e-3);
+        } else {
+            // 直边段只允许出现在左右两条竖直边
+            assert!(
+                (p.x - 0.0).abs() < 1e-3 || (p.x - 24.0).abs() < 1e-3,
+                "interior point off the straight edges: {p:?}"
+            );
+        }
+    }
+    // 上下半圆必须覆盖整个高度, 而不是退化成 y=18..42 的圆
+    close(min_y, 0.0, 1e-3);
+    close(max_y, 60.0, 1e-3);
+}
+
+#[test]
 fn empty_and_non_finite_bounds_degrade_without_panic() {
     // LiquidGlassSuperellipse.kt:529-533: 非有限 bounds 归零
     let ops = shape::build_path(Rect2::new(0.0, 0.0, f32::NAN, 100.0), Radii::make_radius(10.0));

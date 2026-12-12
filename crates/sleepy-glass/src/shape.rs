@@ -984,7 +984,10 @@ pub fn circular_glass_corner_radii(rect: Rect2, radii: Radii, density: f32) -> O
 }
 
 /// 正圆胶囊的精确圆弧路径点(桌面消费端,对位 uCircularCorners 的圆弧 SDF 语义):
-/// 两端半圆按角度精确采样,直边只保留端点。radius 先钳到 min(w/2, h/2)。
+/// 两端半圆按角度精确采样,直边只保留端点。radius 先钳到 min(w/2, h/2)
+/// (圆弧门取 min 短边/2,与朝向无关,CircularGlassCornerTest.kt 语义)。
+/// 胶囊沿矩形长轴构建: w>=h 为横胶囊(上下直边+左右半圆),
+/// h>w 为竖胶囊(左右直边+上下半圆);两者均顺时针,首尾闭合。
 pub fn circular_path_points(rect: Rect2, radius: f32, tolerance: f32) -> std::vec::Vec<Vec> {
     let r = radius.max(0.0).min(rect.width() / 2.0).min(rect.height() / 2.0);
     let tol = tolerance.max(1e-4);
@@ -992,23 +995,46 @@ pub fn circular_path_points(rect: Rect2, radius: f32, tolerance: f32) -> std::ve
     let dtheta = if r > tol { 2.0 * (1.0 - tol / r).acos() } else { std::f32::consts::PI };
     let steps = (std::f32::consts::PI / dtheta).ceil().max(2.0) as usize;
     let mut points = std::vec::Vec::new();
-    let cy = rect.top + rect.height() / 2.0;
-    let left_cx = rect.left + r;
-    let right_cx = rect.right - r;
-    // 上边: 左端弧顶 → 右端弧顶
-    points.push(Vec::new(left_cx, rect.top));
-    points.push(Vec::new(right_cx, rect.top));
-    // 右半圆: 从顶部(-pi/2)顺时针到(pi/2)
-    for i in 1..=steps {
-        let theta = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * (i as f32 / steps as f32);
-        points.push(Vec::new(right_cx + r * theta.cos(), cy + r * theta.sin()));
-    }
-    // 下边: 右端弧底 → 左端弧底
-    points.push(Vec::new(left_cx, rect.bottom));
-    // 左半圆: 从底部(pi/2)顺时针到(3pi/2)
-    for i in 1..=steps {
-        let theta = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * (i as f32 / steps as f32);
-        points.push(Vec::new(left_cx + r * theta.cos(), cy + r * theta.sin()));
+    if rect.width() >= rect.height() {
+        let cy = rect.top + rect.height() / 2.0;
+        let left_cx = rect.left + r;
+        let right_cx = rect.right - r;
+        // 上边: 左端弧顶 → 右端弧顶
+        points.push(Vec::new(left_cx, rect.top));
+        points.push(Vec::new(right_cx, rect.top));
+        // 右半圆: 从顶部(-pi/2)顺时针到(pi/2)
+        for i in 1..=steps {
+            let theta =
+                -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * (i as f32 / steps as f32);
+            points.push(Vec::new(right_cx + r * theta.cos(), cy + r * theta.sin()));
+        }
+        // 下边: 右端弧底 → 左端弧底
+        points.push(Vec::new(left_cx, rect.bottom));
+        // 左半圆: 从底部(pi/2)顺时针到(3pi/2)
+        for i in 1..=steps {
+            let theta =
+                std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * (i as f32 / steps as f32);
+            points.push(Vec::new(left_cx + r * theta.cos(), cy + r * theta.sin()));
+        }
+    } else {
+        let cx = rect.left + rect.width() / 2.0;
+        let top_cy = rect.top + r;
+        let bottom_cy = rect.bottom - r;
+        // 右边: 上半圆右端 → 下半圆右端
+        points.push(Vec::new(rect.right, top_cy));
+        points.push(Vec::new(rect.right, bottom_cy));
+        // 下半圆: 从右端(0)顺时针到左端(pi)
+        for i in 1..=steps {
+            let theta = std::f32::consts::PI * (i as f32 / steps as f32);
+            points.push(Vec::new(cx + r * theta.cos(), bottom_cy + r * theta.sin()));
+        }
+        // 左边: 下半圆左端 → 上半圆左端
+        points.push(Vec::new(rect.left, top_cy));
+        // 上半圆: 从左端(pi)顺时针到右端(2pi)
+        for i in 1..=steps {
+            let theta = std::f32::consts::PI + std::f32::consts::PI * (i as f32 / steps as f32);
+            points.push(Vec::new(cx + r * theta.cos(), top_cy + r * theta.sin()));
+        }
     }
     points
 }
