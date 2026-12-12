@@ -68,6 +68,22 @@ fn parse_all_on_empty_map_returns_empty() {
 }
 
 #[test]
+fn parse_all_id_follows_kotlin_to_int_or_null_unicode_digits() {
+    // W4: sel/anchor 双 key 的 id 解析 = toIntOrNull(Unicode Nd 含全角);
+    // 增补平面代理半字拒绝; i32 溢出拒绝。
+    let mut raw = BTreeMap::new();
+    raw.insert("today_nav_sel_\u{FF14}\u{FF12}".to_string(), PrefValue::Long(100));
+    raw.insert("today_nav_anchor_\u{FF14}\u{FF12}".to_string(), PrefValue::Long(100));
+    raw.insert("today_nav_sel_\u{1D7D8}".to_string(), PrefValue::Long(7));
+    raw.insert("today_nav_anchor_\u{1D7D8}".to_string(), PrefValue::Long(7));
+    raw.insert("today_nav_sel_2147483648".to_string(), PrefValue::Long(8));
+    raw.insert("today_nav_anchor_2147483648".to_string(), PrefValue::Long(8));
+    let parsed = parse_all(&raw);
+    assert_eq!(parsed.len(), 1, "仅全角 id 42 合法; 增补平面/溢出拒绝");
+    assert_eq!(parsed.get(&42).unwrap().selected_epoch_day, 100);
+}
+
+#[test]
 fn resolve_target_returns_today_when_nothing_stored() {
     assert_eq!(resolve_target_epoch_day(None, today_epoch()), today_epoch());
 }

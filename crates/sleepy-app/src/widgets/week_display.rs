@@ -100,8 +100,8 @@ fn parse_minutes_of_day(raw: &str) -> Option<i32> {
     if parts.len() < 2 {
         return None;
     }
-    let hour: i32 = parts[0].parse().ok()?;
-    let minute: i32 = parts[1].parse().ok()?;
+    let hour: i32 = sleepy_core::wakeup::compat::grammar::java_parse_int(parts[0])?;
+    let minute: i32 = sleepy_core::wakeup::compat::grammar::java_parse_int(parts[1])?;
     if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) {
         return None;
     }

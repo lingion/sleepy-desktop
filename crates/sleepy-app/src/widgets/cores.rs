@@ -129,7 +129,7 @@ pub mod binding {
         let mut out = HashMap::new();
         for (k, v) in raw {
             let stripped = k.strip_prefix(KEY_PREFIX).unwrap_or(k.as_str());
-            if let Ok(id) = stripped.parse::<i32>() {
+            if let Some(id) = sleepy_core::wakeup::compat::grammar::java_parse_int(stripped) {
                 out.insert(id, *v);
             }
         }

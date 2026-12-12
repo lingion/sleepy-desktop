@@ -148,6 +148,29 @@ fn parse_hex_accepts_rgb_and_argb_dropping_alpha() {
 }
 
 #[test]
+fn parse_hex_radix16_follows_kotlin_to_long_or_null_unicode_digits() {
+    // W4: 基线 body.toLongOrNull(16) 逐 UTF-16 字符 Character.digit(c,16):
+    // BMP Nd(含全角)取 0..9, A-F/a-f 取 10..15; 增补平面拒绝; 正负号怪癖照搬;
+    // i64 溢出拒绝。
+    assert_eq!(
+        parse_hex_rgb(Some("#\u{FF11}A2B3C")),
+        Some(0xFF1A2B3C),
+        "全角１按 digit 1 接受"
+    );
+    assert_eq!(parse_hex_rgb(Some("#\u{1D7D8}A2B3C")), None, "增补平面数字拒绝");
+    assert_eq!(
+        parse_hex_rgb(Some("#-A2B3C")),
+        Some(0xFF000000 | 0xF5D4C4),
+        "负号怪癖照搬: -0xA2B3C & 0xFFFFFF = 0xF5D4C4"
+    );
+    assert_eq!(parse_hex_rgb(Some("#+A2B3C")), Some(0xFF0A2B3C), "正号接受");
+    // 基线长度闸(7/9 字符 → body 6/8 位)先于解析, 8 位十六进制不可能溢出 i64;
+    // i64 溢出拒绝在实现内防御性保留, 公共面无溢出可达例, 用 8 位上界锁边界。
+    assert_eq!(parse_hex_rgb(Some("#FFFFFFFF")), Some(0xFF000000 | 0xFFFFFF), "8 位上界接受");
+    assert_eq!(parse_hex_rgb(Some("#123456789")), None, "9 位 body 超长度闸拒绝");
+}
+
+#[test]
 fn parse_hex_trim_follows_kotlin_char_whitespace_not_rust() {
     // W3: U+001C/1F 属 Kotlin 空白(剥后合法); NEL U+0085 非空白(保留则非法)。
     assert_eq!(parse_hex_rgb(Some("\u{1C}#1a2b3c\u{1F}")), Some(0xFF1A2B3C));

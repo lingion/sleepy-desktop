@@ -4,6 +4,38 @@
 //! half-away-from-zero 在负数域不同, 本域数值恒非负但照搬公式防漂移。
 
 use crate::theme::course_color::{kotlin_is_blank, luminance_argb};
+use sleepy_core::wakeup::compat::grammar::java_parse_int;
+
+/// Kotlin toLongOrNull(16) 直译(TodayWidgetAppearanceCore.kt:31):
+/// 可选 ASCII +/- 前缀后逐 UTF-16 码元 Character.digit(c, 16), i64 溢出拒绝。
+/// A-F/a-f 取 10..15; 其余字符经 core java_parse_int 取得冻结 JDK17 表的
+/// Unicode Nd 0..9(不另造第三份数字分类表); 增补平面代理半字自然拒绝。
+fn kotlin_to_long_radix16(s: &str) -> Option<i64> {
+    let mut units = s.encode_utf16();
+    let negative = match s.as_bytes().first() {
+        Some(b'-') => {
+            units.next();
+            true
+        }
+        Some(b'+') => {
+            units.next();
+            false
+        }
+        _ => false,
+    };
+    let mut value = 0i64;
+    let mut any = false;
+    for unit in units {
+        let digit = match char::from_u32(unit as u32)? {
+            c @ 'A'..='F' => (c as i64) - ('A' as i64) + 10,
+            c @ 'a'..='f' => (c as i64) - ('a' as i64) + 10,
+            c => java_parse_int(&c.to_string())? as i64,
+        };
+        any = true;
+        value = value.checked_mul(16)?.checked_add(if negative { -digit } else { digit })?;
+    }
+    if any { Some(value) } else { None }
+}
 
 /// TodayWidgetAppearance(TodayWidgetAppearance.kt:6-13)。
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +79,7 @@ pub fn parse_hex_rgb(hex: Option<&str>) -> Option<u32> {
         return None;
     }
     let body = &s[1..];
-    let parsed = i64::from_str_radix(body, 16).ok()?;
+    let parsed = kotlin_to_long_radix16(body)?;
     let rgb = (parsed & 0xFF_FFFF) as u32;
     Some(0xFF00_0000 | rgb)
 }

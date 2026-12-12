@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use chrono::NaiveDate;
+use sleepy_core::wakeup::compat::grammar::java_parse_int;
 
 /// PREFS_NAME(TodayDateNavCore.kt:19)。
 pub const PREFS_NAME: &str = "widget_today_nav";
@@ -50,11 +51,11 @@ pub fn parse_all(raw: &BTreeMap<String, PrefValue>) -> BTreeMap<i32, Entry> {
     for (k, v) in raw {
         let PrefValue::Long(v) = v else { continue };
         if let Some(rest) = k.strip_prefix(KEY_SEL_PREFIX) {
-            if let Ok(id) = rest.parse::<i32>() {
+            if let Some(id) = java_parse_int(rest) {
                 sel_tmp.insert(id, *v);
             }
         } else if let Some(rest) = k.strip_prefix(KEY_ANCHOR_PREFIX) {
-            if let Ok(id) = rest.parse::<i32>() {
+            if let Some(id) = java_parse_int(rest) {
                 anchor_tmp.insert(id, *v);
             }
         }

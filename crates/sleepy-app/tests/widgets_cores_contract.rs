@@ -229,6 +229,25 @@ fn binding_parse_all_remove_prefix_quirk_lets_bare_numeric_keys_in() {
 }
 
 #[test]
+fn binding_parse_all_id_follows_kotlin_to_int_or_null_unicode_digits() {
+    // W4: 基线 toIntOrNull = Integer.parseInt 逐 UTF-16 字符 Character.digit,
+    // BMP Unicode Nd(含全角)接受; 增补平面代理半字拒绝; i32 溢出拒绝。
+    let raw: std::collections::HashMap<String, i64> = [
+        ("app_widget_\u{FF14}\u{FF12}".to_string(), 7), // 全角"４２" → 42
+        ("app_widget_\u{1D7D8}".to_string(), 8),        // 数学粗体数字 0(增补平面) → 拒绝
+        ("app_widget_2147483648".to_string(), 9),       // i32 溢出 → 拒绝
+        ("app_widget_2147483647".to_string(), 10),      // i32 上界 → 接受
+        ("app_widget_ 1".to_string(), 11),              // 不 trim → 拒绝
+    ]
+    .into_iter()
+    .collect();
+    let parsed = binding::parse_all(&raw);
+    assert_eq!(parsed.get(&42), Some(&7), "全角数字 id 必须接受");
+    assert_eq!(parsed.get(&i32::MAX), Some(&10), "i32 上界必须接受");
+    assert_eq!(parsed.len(), 2, "增补平面/溢出/带空白 id 必须拒绝");
+}
+
+#[test]
 fn binding_negative_id_and_sentinel_round_trip() {
     let mut data = std::collections::HashMap::new();
     binding::write(&mut data, -1, 5);
