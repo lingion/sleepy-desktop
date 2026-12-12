@@ -240,9 +240,11 @@ pub fn parse_time_slot_rows(time_json: &str) -> Vec<TimeSlotRow> {
     rows
 }
 
-/// 编辑行 → timeJson(:460-473)。start/end 做 Java String.trim(<=U+0020 口径)。
+/// 编辑行 → timeJson(:460-473)。row.start.trim() 是 Kotlin stdlib trim
+/// (Char.isWhitespace, JDK 集含 >U+0020 的 Zs), core-5 修正 core-4 的 Java
+/// String.trim(<=U+0020) 偏差, 单点 = format::kotlin_trim。
 pub fn build_time_json_from_rows(rows: &[TimeSlotRow]) -> String {
-    let java_trim = |s: &str| s.trim_matches(|c: char| c <= '\u{0020}').to_string();
+    let kotlin_trim = |s: &str| crate::format::kotlin_trim(s).to_string();
     let mut sb = String::from("[");
     for (i, row) in rows.iter().enumerate() {
         if i > 0 {
@@ -251,8 +253,8 @@ pub fn build_time_json_from_rows(rows: &[TimeSlotRow]) -> String {
         sb.push_str(&format!(
             "{{\"node\":{},\"start\":{},\"end\":{}",
             row.node,
-            serde_json::to_string(&java_trim(&row.start)).unwrap(),
-            serde_json::to_string(&java_trim(&row.end)).unwrap()
+            serde_json::to_string(&kotlin_trim(&row.start)).unwrap(),
+            serde_json::to_string(&kotlin_trim(&row.end)).unwrap()
         ));
         if let Some(edge) = row.edge_class {
             let name = match edge {

@@ -76,6 +76,22 @@ fn build_time_json_from_rows_round_trips_with_edge_and_trim() {
     assert_eq!(Some(EdgeClass::Before), parse_time_slot_rows(&json)[0].edge_class);
 }
 
+/// TimeTableUtils.kt:460-473 的 row.start.trim() 是 Kotlin stdlib trim
+/// (Char.isWhitespace, JDK 集), 不是 Java String.trim(<=U+0020)。
+/// 分叉码点 = U+00A0/U+2007/U+3000(>U+0020): Kotlin trim 剥, Java trim 留。
+/// core-4 用 Java trim 是偏差, 此处红证修正。
+#[test]
+fn build_time_json_from_rows_trim_is_kotlin_not_java() {
+    let rows = vec![TimeSlotRow {
+        node: 1,
+        start: "\u{3000}07:00\u{00A0}".into(),
+        end: "\u{2007}07:45\u{1C}".into(),
+        edge_class: None,
+    }];
+    let json = build_time_json_from_rows(&rows);
+    assert_eq!(r#"[{"node":1,"start":"07:00","end":"07:45"}]"#, json);
+}
+
 #[test]
 fn validate_period_rows_valid() {
     assert_eq!(
