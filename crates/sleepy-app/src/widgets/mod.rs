@@ -10,3 +10,4 @@ pub mod models;
 pub mod size;
 pub mod text;
 pub mod today_nav;
+pub mod week_display;
