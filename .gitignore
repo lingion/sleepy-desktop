@@ -5,3 +5,4 @@ Cargo.lock.orig
 /dist
 /out
 *.log
+.superpowers/
