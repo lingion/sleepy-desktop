@@ -210,6 +210,107 @@ fn repeated_toggles_increment_generation_and_never_replace_context() {
     }
 }
 
+// ══ 修复轮 I3: UA 重建保留当前导航 URL (基线 :973/:1071/:1079 lastUrl) ══
+
+use sleepy_app::jw_login::runtime::{prepare_rebuild_url, NavigationUrlState};
+
+/// lastUrl 语义: 初值 = 初始 URL (:973); onPageFinished 非空更新 (:1071);
+/// finished 为 null/空 → 回落初始 URL (finished ?: url)。
+#[test]
+fn navigation_state_tracks_finished_url_with_initial_fallback() {
+    let mut nav = NavigationUrlState::new("https://sep.ucas.ac.cn/appStore");
+    assert_eq!(nav.last_url(), "https://sep.ucas.ac.cn/appStore");
+    nav.on_page_finished(Some("https://sep.ucas.ac.cn/s/login"));
+    assert_eq!(nav.last_url(), "https://sep.ucas.ac.cn/s/login");
+    // null → 回落初始 URL, 不是上一跳。
+    nav.on_page_finished(None);
+    assert_eq!(nav.last_url(), "https://sep.ucas.ac.cn/appStore");
+    nav.on_page_finished(Some("https://sep.ucas.ac.cn/portal"));
+    nav.on_page_finished(Some(""));
+    assert_eq!(nav.last_url(), "https://sep.ucas.ac.cn/appStore");
+}
+
+/// 回退入口页反例 (审查 I3): 登录中途切 UA, 重建必须加载当前登录页,
+/// 不是学校入口 URL。纯逻辑次序锁: 导航事件 → lastUrl 更新 →
+/// prepare_rebuild_url → 转移函数闭包收到当前 URL。
+#[test]
+fn rebuild_consumes_current_navigation_url_not_initial() {
+    let mut config = LoginShellConfig {
+        url: "https://sep.ucas.ac.cn/appStore".to_string(),
+        desktop_ua: true,
+        recreate_key: 0,
+        declared_type: None,
+    };
+    let mut nav = NavigationUrlState::new(&config.url);
+    // 用户已导航到登录页 (onPageFinished 事件流)。
+    nav.on_page_finished(Some("https://sep.ucas.ac.cn/s/login?from=app"));
+
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut capture = FakeCapture { log };
+    let mut context = FakeContext { id: 7 };
+    prepare_rebuild_url(&mut config, &nav);
+    let seen_url = Rc::new(RefCell::new(String::new()));
+    let seen = seen_url.clone();
+    toggle_desktop_ua_and_rebuild(
+        &mut config,
+        &mut capture,
+        &mut context,
+        |_, cfg| {
+            *seen.borrow_mut() = cfg.url.clone();
+        },
+    );
+    assert_eq!(
+        seen_url.borrow().as_str(),
+        "https://sep.ucas.ac.cn/s/login?from=app",
+        "重建必须消费当前导航 URL, 回退入口页即 I3 缺陷"
+    );
+    assert_eq!(config.url, "https://sep.ucas.ac.cn/s/login?from=app");
+}
+
+/// 无导航事件时 prepare_rebuild_url 保持初始 URL (初值语义)。
+#[test]
+fn rebuild_without_navigation_keeps_initial_url() {
+    let mut config = LoginShellConfig {
+        url: "https://jw.example.edu/".to_string(),
+        desktop_ua: false,
+        recreate_key: 3,
+        declared_type: None,
+    };
+    let nav = NavigationUrlState::new(&config.url);
+    prepare_rebuild_url(&mut config, &nav);
+    assert_eq!(config.url, "https://jw.example.edu/");
+}
+
+/// 生产接线义务锁 (源码扫描): open_login_webview 的 page-load handler 必须
+/// 在 Finished 时更新 navigation.on_page_finished; rebuild_login_webview
+/// 必须在转移函数前 prepare_rebuild_url 消费 lastUrl。
+#[test]
+fn shell_source_wires_navigation_state_into_handler_and_rebuild() {
+    let src = include_str!("../src/jw_login/shell.rs");
+    let open_start = src.find("pub fn open_login_webview").unwrap();
+    let rebuild_start = src.find("pub fn rebuild_login_webview").unwrap();
+    let open_body = &src[open_start..rebuild_start];
+    let rebuild_body = &src[rebuild_start..];
+    assert!(
+        open_body.contains("on_page_finished("),
+        "page-load handler 必须把 Finished URL 喂给 NavigationUrlState"
+    );
+    assert!(
+        open_body.contains("navigation"),
+        "open_login_webview 必须持有 navigation 接缝"
+    );
+    let prepare_pos = rebuild_body
+        .find("prepare_rebuild_url(")
+        .expect("rebuild 必须消费 lastUrl (prepare_rebuild_url)");
+    let toggle_pos = rebuild_body
+        .find("toggle_desktop_ua_and_rebuild(")
+        .expect("rebuild 走转移函数");
+    assert!(
+        prepare_pos < toggle_pos,
+        "prepare_rebuild_url 必须先于转移函数 (重建闭包读 config.url)"
+    );
+}
+
 // ══ shell.rs 生产适配器契约 (通道/定时器/capture/cookie 缺省; 零真实 WebView) ══
 
 #[derive(Default)]

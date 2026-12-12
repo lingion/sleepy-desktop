@@ -39,8 +39,9 @@ use crate::jw_login::sep_protocol::{
     attach_sep_protocol, sep_initial_url, ReqwestSepTransport,
 };
 use crate::jw_login::runtime::{
-    dispatch_page_load, toggle_desktop_ua_and_rebuild, CaptureControl, ShellWebView,
-    UaRebuild, ViewportScheduler, ViewportTimer, WebContextIdentity,
+    dispatch_page_load, prepare_rebuild_url, toggle_desktop_ua_and_rebuild, CaptureControl,
+    NavigationUrlState, ShellWebView, UaRebuild, ViewportScheduler, ViewportTimer,
+    WebContextIdentity,
 };
 
 /// 登录壳会话配置 (纯数据, 可测)。
@@ -291,6 +292,7 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     commands: Sender<LoginShellCommand>,
     timer: Arc<dyn ViewportTimer + Send + Sync>,
     sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
+    navigation: Arc<Mutex<NavigationUrlState>>,
 ) -> wry::Result<WebView> {
     // SEP XRW 装配门 (基线 JwWebViewClientBuilder.kt:82,90):
     // school.url.contains("ucas.ac.cn") 才挂剥离处理器; 初始 SEP URL 改写
@@ -328,11 +330,18 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
                 timer,
             };
             let view = QueuedWebView { commands: commands.clone() };
+            let navigation = navigation.clone();
             move |event, url| {
                 let finished = matches!(event, PageLoadEvent::Finished);
                 if finished {
                     if let Ok(mut sink) = events.lock() {
                         sink.push(LoginShellEvent::PageFinished(url.clone()));
+                    }
+                    // I3: onPageFinished 更新 lastUrl (基线 :1071), UA 重建
+                    // 前经 prepare_rebuild_url 消费 — 登录中途切 UA 停在
+                    // 当前页, 不回退入口页。
+                    if let Ok(mut nav) = navigation.lock() {
+                        nav.on_page_finished(Some(&url));
                     }
                 }
                 // 双路真实接线 (shell-4): 立即路同步入队, 300ms 回投路由
@@ -372,6 +381,9 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
 /// 转移函数保证 cancelCapture→取反→key++ 后, 用调用方持有的同一 WebContext
 /// 走唯一窗口创建点重建。旧 WebView 由宿主 drop (wry 析构即销毁, 对位安卓
 /// onRelease destroy)。返回新 WebView + 上下文恒等证据 + 字段序轨迹。
+/// I3: 转移函数前先 prepare_rebuild_url — 重建加载当前导航 URL (基线
+/// :1079 loadUrl(lastUrl)), 不回退入口页。navigation 由宿主创建并以
+/// Arc 共享给 page-load handler (Finished 自动更新)。
 pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     parent: &W,
     context: &mut WebContext,
@@ -381,7 +393,12 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     commands: Sender<LoginShellCommand>,
     timer: Arc<dyn ViewportTimer + Send + Sync>,
     sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
+    navigation: Arc<Mutex<NavigationUrlState>>,
 ) -> wry::Result<UaRebuild<WebView>> {
+    // I3: 先消费 lastUrl 再转移 (闭包经 config.url 传给 with_url)。
+    if let Ok(nav) = navigation.lock() {
+        prepare_rebuild_url(config, &nav);
+    }
     let rebuilt = toggle_desktop_ua_and_rebuild(config, capture, context, |ctx, cfg| {
         open_login_webview(
             parent,
@@ -391,6 +408,7 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
             commands.clone(),
             timer.clone(),
             sep_jar.clone(),
+            navigation.clone(),
         )
     });
     Ok(UaRebuild {

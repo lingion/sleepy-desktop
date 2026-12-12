@@ -68,6 +68,44 @@ pub trait CaptureControl {
     fn cancel_capture(&mut self);
 }
 
+/// 当前导航 URL 承载 (修复轮 I3, 基线 JwWebViewLoginScreen.kt lastUrl):
+/// :973 初值 = 初始 URL; :1071 onPageFinished 更新 `lastUrl = finished ?: url`
+/// (finished 为 null/空 → 回落初始 URL); :1079 重建 factory 后 loadUrl(lastUrl)。
+/// 桌面生产接线: open_login_webview 的 page-load handler 在 Finished 时
+/// 调 on_page_finished (wry 的 Finished URL 恒非空字符串, 空串按基线 null
+/// 处理); rebuild_login_webview 在转移函数前调 prepare_rebuild_url。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavigationUrlState {
+    initial_url: String,
+    last_url: String,
+}
+
+impl NavigationUrlState {
+    pub fn new(initial_url: &str) -> Self {
+        Self { initial_url: initial_url.to_string(), last_url: initial_url.to_string() }
+    }
+
+    /// onPageFinished 对位 (:1071): 非空 finished 更新 lastUrl; None/空串
+    /// → 回落初始 URL (finished ?: url, 不是保持上一跳)。
+    pub fn on_page_finished(&mut self, finished: Option<&str>) {
+        self.last_url = match finished {
+            Some(url) if !url.is_empty() => url.to_string(),
+            _ => self.initial_url.clone(),
+        };
+    }
+
+    pub fn last_url(&self) -> &str {
+        &self.last_url
+    }
+}
+
+/// 重建前置义务 (:1079 loadUrl(lastUrl) 对位): 把当前导航 URL 写进
+/// config.url, 使转移函数的重建闭包 (经 open_login_webview 的 with_url)
+/// 加载当前页而非入口页。无导航事件时 lastUrl == 初始 URL, 写回即恒等。
+pub fn prepare_rebuild_url(config: &mut LoginShellConfig, navigation: &NavigationUrlState) {
+    config.url = navigation.last_url().to_string();
+}
+
 /// WebContext 恒等证明口 (生产 = 引用地址; 测试 = 固定标签)。
 /// 重建必须复用调用方持有的同一 WebContext, 否则 cookie jar 数据目录换实例,
 /// 登录态丢失 (基线 CookieManager 全局共享语义)。
