@@ -1,0 +1,7 @@
+//! Sleepy desktop core. Parity baseline: Android v1.1.0 (b356e2349).
+//! Module map mirrors the capability map in docs/DESIGN.md.
+
+pub mod model;
+
+/// Parity baseline commit of the Android source this crate mirrors.
+pub const ANDROID_BASELINE: &str = "b356e2349f2faa35fb760a9d76a66e573ba207dc";

@@ -1,0 +1,18 @@
+[package]
+name = "sleepy-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sleepy desktop app: egui shell, adaptive layout, screens, floating widgets, desktop integration"
+
+[dependencies]
+sleepy-core = { path = "../sleepy-core" }
+sleepy-glass = { path = "../sleepy-glass" }
+sleepy-jw = { path = "../sleepy-jw" }
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+egui = "0.38.0"
+egui-wgpu = "0.38.0"
+wgpu = "30"
+serde.workspace = true
+serde_json.workspace = true

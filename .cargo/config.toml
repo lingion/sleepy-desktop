@@ -1,0 +1,13 @@
+# 项目级镜像覆盖: tuna 对本机反爬拒绝(2026-12-12 实测), rsproxy 稀疏索引全通。
+# 不改用户全局 ~/.cargo/config.toml。CI runner 上直连 crates.io(见 .github/workflows)。
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[registries.rsproxy]
+index = "https://rsproxy.cn/crates.io-index"
+
+[net]
+git-fetch-with-cli = true

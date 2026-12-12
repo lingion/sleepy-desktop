@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sleepy-core",
+    "crates/sleepy-glass",
+    "crates/sleepy-jw",
+    "crates/sleepy-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/lingion/sleepy-desktop"
+
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+uuid = { version = "1", features = ["v3", "v4"] }
+indexmap = { version = "2", features = ["serde"] }
+fancy-regex = "0.16"
+scraper = "0.29"
+thiserror = "2"
+crc32fast = "1"
+flate2 = "1"
+aes-gcm = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+zip = "9.9"
+chrono = { version = "0.4", features = ["serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

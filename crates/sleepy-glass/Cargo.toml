@@ -1,0 +1,10 @@
+[package]
+name = "sleepy-glass"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sleepy desktop liquid glass: superellipse, spring physics, WGSL optics (FLClash-derived, GPL-3.0)"
+
+[dependencies]
+serde.workspace = true
