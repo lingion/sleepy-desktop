@@ -209,12 +209,25 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         }),
         // jw_home 登记型: 恒空、恒零置信、无特征(JwHomeParser.kt)。
         "jw_home" => Some(ParserOutput::default()),
+        // jw-3 zf_new 族。
+        "zf_new" => Some(ParserOutput {
+            courses: crate::parsers::zf_new::generate(html),
+            confidence: crate::parsers::zf_new::confidence(html),
+            matched_features: crate::parsers::zf_new::matched_features(html),
+            exception: None,
+        }),
+        "zf_cls" => Some(ParserOutput {
+            courses: crate::parsers::zf_class::generate(html),
+            confidence: crate::parsers::zf_class::confidence(html),
+            matched_features: crate::parsers::zf_class::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 3] = ["ecupl_script", "ecupl_super", "jw_home"];
+pub const IMPLEMENTED_KEYS: [&str; 5] = ["ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls"];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
 pub fn factory_gap_keys() -> Vec<&'static str> {

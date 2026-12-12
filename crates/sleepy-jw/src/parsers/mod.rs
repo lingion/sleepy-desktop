@@ -1,0 +1,28 @@
+//! jw-3 头部六族解析器: zf_new / qz 系 / kingo_new / chaoxing / classic_eams / wisedu。
+//! JwParser 基类(generateCourseList/confidence 静态锚/matchedFeatures)以
+//! 每族自由函数 generate/confidence/matched_features 对位; 共享 Jsoup 语义
+//! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
+
+pub mod common;
+pub mod zf_class;
+pub mod zf_new;
+pub mod zf_variant;
+
+use crate::course::Course;
+
+/// JwQzParser(source).generateCourseList() 的 total 化接缝:
+/// zf_new 第 5 路兜底捕获 JwParseException 返回空。qz 节落地后接线。
+pub(crate) fn qz_generate_total(_source: &str) -> Vec<Course> {
+    Vec::new()
+}
+
+/// JwQzParser("").convert(day, nodeCount, cellHtml, out) 接缝(variant table_tb 消费)。
+pub(crate) fn qz_convert(_day: i32, _node_count: i32, _cell_html: &str) -> Vec<Course> {
+    Vec::new()
+}
+
+/// JwOldZfParser(source).generateCourseList() 接缝 — 老正方归 jw-4,
+/// zf_variant 的 Table6/table6 重写产物交由其消费; 本批保持空出口并记档。
+pub(crate) fn old_zf_generate(_source: &str) -> Vec<Course> {
+    Vec::new()
+}

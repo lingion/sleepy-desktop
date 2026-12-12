@@ -15,6 +15,7 @@ pub mod ecupl;
 pub mod html;
 pub mod orgjson;
 pub mod parity;
+pub mod parsers;
 pub mod periods;
 pub mod pipeline;
 pub mod registry;

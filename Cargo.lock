@@ -3865,6 +3865,7 @@ name = "sleepy-jw"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "ego-tree",
  "fancy-regex",
  "indexmap",
  "rusqlite",
