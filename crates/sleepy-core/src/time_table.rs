@@ -997,6 +997,50 @@ pub fn edge_candidates(time_json: &str) -> Vec<EdgeCandidate> {
     out
 }
 
+/// remapCourseNodes(:587-606, issue#28 P3): 节次编号只是旧表绝对时间窗的载体 —
+/// 取课程首节旧表 start 与末节旧表 end, 在新表找重叠区间(首节 = 第一个 end 晚于
+/// 课程起点的节, 末节 = 最后一个 start 早于课程终点的节, 字符串字典序比较)。
+/// 旧表缺锚行 / 新表无重叠 → 原值(孤儿课不猜不丢)。
+pub fn remap_course_nodes(
+    start_node: i32,
+    step: i32,
+    old_time_json: &str,
+    new_time_json: &str,
+) -> (i32, i32) {
+    if start_node < 1 || step < 1 {
+        return (start_node, step);
+    }
+    let mut old_rows = parse_time_slot_rows(old_time_json);
+    old_rows.sort_by_key(|r| r.node);
+    let mut new_rows = parse_time_slot_rows(new_time_json);
+    new_rows.sort_by_key(|r| r.node);
+    let old_start = old_rows
+        .iter()
+        .find(|r| r.node == start_node)
+        .map(|r| r.start.clone())
+        .unwrap_or_default();
+    let old_end = old_rows
+        .iter()
+        .find(|r| r.node == start_node + step - 1)
+        .map(|r| r.end.clone())
+        .unwrap_or_default();
+    if crate::format::kotlin_is_blank(&old_start) || crate::format::kotlin_is_blank(&old_end) {
+        return (start_node, step);
+    }
+    let Some(first_idx) = new_rows.iter().position(|r| r.end > old_start) else {
+        return (start_node, step);
+    };
+    let Some(last_idx) = new_rows.iter().rposition(|r| r.start < old_end) else {
+        return (start_node, step);
+    };
+    if last_idx < first_idx {
+        return (start_node, step);
+    }
+    let first_node = new_rows[first_idx].node;
+    let last_node = new_rows[last_idx].node;
+    (first_node, (last_node - first_node + 1).max(1))
+}
+
 /// updateEdgeNodeTimes(:1081-1088): 仅 edgeClass != null 的行可改; 否则原样返回入参。
 pub fn update_edge_node_times(time_json: &str, node: i32, start: &str, end: &str) -> String {
     let rows = parse_time_slot_rows(time_json);
