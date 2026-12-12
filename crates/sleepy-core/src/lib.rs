@@ -3,6 +3,7 @@
 
 pub mod conflict;
 pub mod db;
+pub mod effective_period;
 pub mod format;
 pub mod model;
 pub mod prefs;
