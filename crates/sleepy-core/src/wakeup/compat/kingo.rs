@@ -49,25 +49,42 @@ pub fn confidence(source: &str) -> i32 {
 }
 
 /// JwKingoParser.generateCourseList(:1350-1366) — 三级降级。
+/// 基线全失败抛 IllegalStateException; core 保持 total 返回空, 错误文案经
+/// generate_with_errors 出口暴露(jw-3 registry 诊断接线消费)。
 pub fn generate(source: &str) -> Vec<JwCourse> {
+    generate_with_errors(source).0
+}
+
+/// 全链失败时基线 IllegalStateException 的 message 逐字对位(:1363-1365)。
+pub fn failure_message(errors: &[String]) -> String {
+    format!(
+        "JwKingoParser (新青果 super 2026-10) 全链降级失败:\n{}",
+        errors.join("\n")
+    )
+}
+
+/// generate + 失败聚合文案通道: (courses, errors)。
+/// 成功路径 errors 为空; 全链为空时 errors 按基线顺序 =
+/// 三链诊断 + "Classic EAMS TaskActivity 回退解析为空" + "父类 WakeUpMarkerParser 链 (markers 命中回退) 解析为空"。
+pub fn generate_with_errors(source: &str) -> (Vec<JwCourse>, Vec<String>) {
     let mut errors = Vec::new();
     let super_html = parse_kingo_super_html(source, &mut errors);
     if !super_html.is_empty() {
-        return super_html;
+        return (super_html, Vec::new());
     }
     let task_activity = classic::generate(source);
     if !task_activity.is_empty() {
-        return task_activity;
+        return (task_activity, Vec::new());
     }
     let parent = super::parse(source, &MARKERS, false);
     if !parent.is_empty() {
-        return parent;
+        return (parent, Vec::new());
     }
     errors.push("Classic EAMS TaskActivity 回退解析为空".to_string());
     errors.push("父类 WakeUpMarkerParser 链 (markers 命中回退) 解析为空".to_string());
-    // 基线在此抛 IllegalStateException("JwKingoParser (新青果 super 2026-10) 全链降级失败:\n"+errors);
-    // core 解析器保持 total: 返回空, 聚合文案见 parse_kingo_super_html 的 errors 通道。
-    Vec::new()
+    // 基线在此抛 IllegalStateException(failure_message(errors));
+    // core 保持 total 返回空, 文案由调用方经 failure_message 重建。
+    (Vec::new(), errors)
 }
 
 /// Kotlin substringBefore(默认返回原串)。

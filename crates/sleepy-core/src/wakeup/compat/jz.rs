@@ -71,24 +71,55 @@ pub fn features(source: &str) -> Vec<String> {
 
 /// WakeUpCompat.parseJzNativeChain(:25-51) — 九路有序尝试, 首个非空即返。
 pub fn parse_jz_native_chain(source: &str) -> Vec<JwCourse> {
-    let parsers: [fn(&str) -> Vec<JwCourse>; 9] = [
-        parse_jz_html,
-        parse_jz_mtt,
-        parse_jz_wist,
-        parse_jz_hqu,
-        parse_jz_xjtu,
-        parse_jz_x,
-        parse_jz_post,
-        parse_jz_x_table,
-        parse_jz_xmu,
+    parse_jz_native_chain_with_errors(source).0
+}
+
+/// native 链九路的基线声明名(:29-39), 供诊断文案与出口对位。
+pub const NATIVE_CHAIN_NAMES: [&str; 9] = [
+    "JinZhiCourseFormTable",
+    "JinZhiMtt",
+    "WIST",
+    "JinZhiHqu",
+    "JinZhiXjtu",
+    "JinZhiX",
+    "JinZhiPost",
+    "JinZhiXTable",
+    "XMU",
+];
+
+/// 基线 :47-49 全空且有异常时 IllegalStateException 的 message:
+/// errors.joinToString("\n") { "$name: ${error.message.orEmpty()}" }。
+pub fn failure_message(errors: &[(String, String)]) -> String {
+    errors
+        .iter()
+        .map(|(name, message)| format!("{name}: {message}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// parseJzNativeChain + (路名, 异常文案) 错误通道。
+/// 基线九路 catch(Exception) 聚合; Rust 侧九路均 total(溢出/畸形 token 丢弃
+/// 等价该路为空), 无异常产生点 → errors 恒空, 通道结构保留供 jw-3 诊断接线。
+pub fn parse_jz_native_chain_with_errors(source: &str) -> (Vec<JwCourse>, Vec<(String, String)>) {
+    let parsers: [(&str, fn(&str) -> Vec<JwCourse>); 9] = [
+        (NATIVE_CHAIN_NAMES[0], parse_jz_html),
+        (NATIVE_CHAIN_NAMES[1], parse_jz_mtt),
+        (NATIVE_CHAIN_NAMES[2], parse_jz_wist),
+        (NATIVE_CHAIN_NAMES[3], parse_jz_hqu),
+        (NATIVE_CHAIN_NAMES[4], parse_jz_xjtu),
+        (NATIVE_CHAIN_NAMES[5], parse_jz_x),
+        (NATIVE_CHAIN_NAMES[6], parse_jz_post),
+        (NATIVE_CHAIN_NAMES[7], parse_jz_x_table),
+        (NATIVE_CHAIN_NAMES[8], parse_jz_xmu),
     ];
-    for parser in parsers {
+    let errors: Vec<(String, String)> = Vec::new();
+    for (_name, parser) in parsers {
         let courses = parser(source);
         if !courses.is_empty() {
-            return courses;
+            return (courses, errors);
         }
     }
-    Vec::new()
+    (Vec::new(), errors)
 }
 
 /// WakeUpCompat.parseJzJson(:54-57): root 是 JSONArray → JwXbellsoftParser。

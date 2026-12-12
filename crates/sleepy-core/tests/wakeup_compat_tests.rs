@@ -9,8 +9,8 @@ use sleepy_core::wakeup::compat::{
     bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND,
     chaoxing::generate as chaoxing_generate,
     cumtb::generate as cumtb_generate,
-    jz::generate as jz_generate,
-    kingo::{generate as kingo_generate, parse_kingo_super_html},
+    jz::{failure_message as jz_native_failure_message, generate as jz_generate, parse_jz_native_chain_with_errors},
+    kingo::{failure_message as kingo_failure_message, generate as kingo_generate, generate_with_errors as kingo_generate_with_errors, parse_kingo_super_html},
     parse as compat_parse,
     shuwei::generate as shuwei_generate,
     south_soft::generate as south_soft_generate,
@@ -345,6 +345,58 @@ fn json_courses_duplicate_key_keeps_first_insertion_slot() {
     assert_eq!("新值", courses[0].name);
     assert_eq!(3, courses[0].day);
     assert_eq!("中插课", courses[1].name);
+}
+
+// ---- 修复轮 F3: 失败聚合文案的出口可达性 ----
+
+#[test]
+fn kingo_generate_with_errors_aggregates_baseline_message_verbatim() {
+    let (courses, errors) = kingo_generate_with_errors("<html><body>没有课表</body></html>");
+    assert!(courses.is_empty());
+    assert_eq!(
+        vec![
+            "chain1 #mytable: no valid weekday cell",
+            "chain2 thead: no valid course row",
+            "chain3 #kbDiv: no valid timetable cell",
+            "Classic EAMS TaskActivity 回退解析为空",
+            "父类 WakeUpMarkerParser 链 (markers 命中回退) 解析为空",
+        ],
+        errors,
+    );
+    assert_eq!(
+        "JwKingoParser (新青果 super 2026-10) 全链降级失败:\nchain1 #mytable: no valid weekday cell\nchain2 thead: no valid course row\nchain3 #kbDiv: no valid timetable cell\nClassic EAMS TaskActivity 回退解析为空\n父类 WakeUpMarkerParser 链 (markers 命中回退) 解析为空",
+        kingo_failure_message(&errors),
+    );
+}
+
+#[test]
+fn kingo_generate_with_errors_success_path_keeps_errors_empty() {
+    let source = r#"<script>var unitCount=12; var activity=null;
+activity=new TaskActivity('T1','钱老师','C1','线性代数','R1','教2-301','0111');
+index=4*unitCount+3; table0.marshalTable(1,1,3);</script>"#;
+    let (courses, errors) = kingo_generate_with_errors(source);
+    assert_eq!(3, courses.len());
+    assert!(errors.is_empty(), "成功路径不产生错误文案: {errors:?}");
+    assert_eq!(kingo_generate(source), courses);
+}
+
+#[test]
+fn jz_native_chain_with_errors_channel_reachable_on_total_failure() {
+    // 基线九路 catch(Exception) 聚合抛错; Rust 侧解析器 total 化, 畸形 token 丢弃
+    // 等价该路为空 → errors 恒空, 通道结构保留供 registry 诊断接线(jw-3)。
+    let (courses, errors) = parse_jz_native_chain_with_errors("<html><body>没有课表</body></html>");
+    assert!(courses.is_empty());
+    assert!(errors.is_empty(), "total 化后九路无异常产生点: {errors:?}");
+}
+
+#[test]
+fn jz_native_failure_message_format_matches_baseline_join() {
+    // 基线 :47-49 IllegalStateException(errors.joinToString("\n"){"$name: ${error.message.orEmpty()}"})。
+    let errors = vec![
+        ("JinZhiMtt".to_string(), "boom".to_string()),
+        ("XMU".to_string(), String::new()),
+    ];
+    assert_eq!("JinZhiMtt: boom\nXMU: ", jz_native_failure_message(&errors));
 }
 
 #[test]
