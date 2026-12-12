@@ -109,25 +109,44 @@ def compare_pair(baseline: Path, actual: Path, policy: dict, target_id: str) -> 
     regions = [(rel_rect_pixels(rule["rel_rect"], w, h), rule)
                for rule in policy.get("regions", [])
                if fnmatch.fnmatch(target_id, rule.get("target_glob", "**/*.png"))]
+    # I5: 全命中记账 — 像素落入的每条区域规则都独立记账, 禁首命中即退出
+    # (首命中会让同域后置规则成为死条款)。区域外像素记 default。
     counts = [0] * (len(regions) + 1)
+    areas = [max(1, (x1 - x0) * (y1 - y0)) for (x0, y0, x1, y1), _ in regions]
+    # I6: 方向性统计 — 每区域带符号通道和 (signed_mean_shift) 与
+    # 正向增长像素数 (coverage_growth)。
+    signed_sums = [[0, 0, 0] for _ in regions]
+    growth_counts = [0] * len(regions)
     shift_sums = [0, 0, 0]
     diff_rows = [bytearray(w * 4) for _ in range(h)]
     for y in range(h):
         for x in range(w):
             bi, ai = x * bch, x * ach
-            delta = max(abs(brows[y][bi + c] - arows[y][ai + c]) for c in range(3))
+            signed = [arows[y][ai + c] - brows[y][bi + c] for c in range(3)]
+            delta = max(abs(d) for d in signed)
+            max_signed = max(signed)
             for c in range(3):
-                shift_sums[c] += arows[y][ai + c] - brows[y][bi + c]
-            rule_idx = len(regions)
-            for idx, ((x0, y0, x1, y1), _rule) in enumerate(regions):
-                if x0 <= x < x1 and y0 <= y < y1:
-                    rule_idx = idx
-                    break
-            limit = (regions[rule_idx][1]["per_pixel_max_abs"] if rule_idx < len(regions)
-                     else default["per_pixel_max_abs"])
+                shift_sums[c] += signed[c]
+            matched = [idx for idx, ((x0, y0, x1, y1), _rule) in enumerate(regions)
+                       if x0 <= x < x1 and y0 <= y < y1]
             di = x * 4
-            if delta > limit:
-                counts[rule_idx] += 1
+            over = False
+            if matched:
+                for idx in matched:
+                    rule = regions[idx][1]
+                    if delta > rule["per_pixel_max_abs"]:
+                        counts[idx] += 1
+                        over = True
+                    for c in range(3):
+                        signed_sums[idx][c] += signed[c]
+                    directional = rule.get("directional")
+                    if (directional and directional["type"] == "coverage_growth"
+                            and max_signed >= directional["min_growth_delta"]):
+                        growth_counts[idx] += 1
+            elif delta > default["per_pixel_max_abs"]:
+                counts[-1] += 1
+                over = True
+            if over:
                 diff_rows[y][di:di + 4] = bytes([255, 0, 0, 255])
             else:
                 diff_rows[y][di:di + 4] = bytes([brows[y][bi], brows[y][bi + 1], brows[y][bi + 2], 64])
@@ -136,11 +155,28 @@ def compare_pair(baseline: Path, actual: Path, policy: dict, target_id: str) -> 
     if counts[-1] / total > default["max_fraction"]:
         failures.append({"region": "default", "fraction": counts[-1] / total,
                          "limit": default["max_fraction"]})
-    for idx, ((x0, y0, x1, y1), rule) in enumerate(regions):
-        area = max(1, (x1 - x0) * (y1 - y0))
+    for idx, (_rect, rule) in enumerate(regions):
+        area = areas[idx]
         if counts[idx] / area > rule["max_fraction"]:
             failures.append({"region": rule["name"], "fraction": counts[idx] / area,
                              "limit": rule["max_fraction"]})
+        directional = rule.get("directional")
+        if not directional:
+            continue
+        if directional["type"] == "signed_mean_shift":
+            # tint 偏向 = 带内系统性有符号偏移; 量化噪声零均值不触发。
+            means = [s / area for s in signed_sums[idx]]
+            if max(abs(m) for m in means) > directional["max_signed_mean_abs"]:
+                failures.append({"region": rule["name"], "check": "signed_mean_shift",
+                                 "signed_mean": means,
+                                 "limit": directional["max_signed_mean_abs"]})
+        elif directional["type"] == "coverage_growth":
+            # sdf 尾部回摆 = actual 长出基线没有的覆盖率 (正向差)。
+            fraction = growth_counts[idx] / area
+            if fraction > directional["max_fraction"]:
+                failures.append({"region": rule["name"], "check": "coverage_growth",
+                                 "fraction": fraction,
+                                 "limit": directional["max_fraction"]})
     mean_shift = [abs(s) / total for s in shift_sums]
     for check in policy.get("global_checks", []):
         if check["type"] == "mean_channel_shift" and max(mean_shift) > check["max_mean_abs_shift"]:

@@ -121,6 +121,188 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "size_mismatch")
         self.assertIsNone(diff)
 
+    # ===== 修复轮 1 I5: 重叠区域全命中记账, AA 规则可被执行到 =====
+
+    def test_overlapping_rules_are_all_enforced(self):
+        # 同矩形两条规则: 宽 20 / 严 5。差 10 时宽规则放行,
+        # 严规则必须仍然记账判失败 (首命中即退出会吞掉严规则 = I5 根因)。
+        policy = {
+            "default": {"per_pixel_max_abs": 6, "max_fraction": 0.0},
+            "regions": [
+                {"name": "lenient", "target_glob": "widget/**/glass_*.png",
+                 "rel_rect": [0.0, 0.0, 1.0, 0.5],
+                 "per_pixel_max_abs": 20, "max_fraction": 1.0},
+                {"name": "strict", "target_glob": "widget/**/glass_*.png",
+                 "rel_rect": [0.0, 0.0, 1.0, 0.5],
+                 "per_pixel_max_abs": 5, "max_fraction": 0.0},
+            ],
+            "global_checks": [],
+        }
+        w, h = 8, 8
+        b = self.root / "baselines/widget/today/glass_light.png"
+        a = self.root / "actual/widget/today/glass_light.png"
+        base_rows = solid_rows(w, h, (100, 100, 100, 255))
+        actual_rows = solid_rows(w, h, (100, 100, 100, 255))
+        actual_rows[0] = bytearray(bytes((110, 100, 100, 255)) * w)
+        compare.write_png_rgba(b, w, h, base_rows, 4)
+        compare.write_png_rgba(a, w, h, actual_rows, 4)
+        outcome, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome["status"], "fail")
+        self.assertIn("strict", [f["region"] for f in outcome["failures"]])
+        self.assertNotIn("lenient", [f["region"] for f in outcome["failures"]])
+
+    def test_real_policy_aa_rule_is_executable(self):
+        # 真源 tolerance_policy.json: 构造只命中 AA 规则的像素差。
+        # AA 带内差 12: AA 上限 16 放行; 若发丝矩形仍覆盖同区 (上限 10)
+        # 或 AA 规则死条款, 该差要么被发丝误杀要么落 default 误杀。
+        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
+        policy = dict(policy, global_checks=[])
+        aa = next(r for r in policy["regions"]
+                  if r["name"] == "glass3_aa_slope_1dp_calibration")
+        hair = next(r for r in policy["regions"]
+                    if r["name"] == "glass3_hairline_outer_half_band")
+        self.assertNotEqual(aa["rel_rect"], hair["rel_rect"],
+                            "发丝与 AA 矩形必须区分, 否则首命中语义下 AA 是死条款")
+        w, h = 100, 100
+        b = self.root / "baselines/widget/today/glass_light.png"
+        a = self.root / "actual/widget/today/glass_light.png"
+        base_rows = solid_rows(w, h, (100, 100, 100, 255))
+        actual_rows = solid_rows(w, h, (100, 100, 100, 255))
+        x0, y0, x1, y1 = compare.rel_rect_pixels(aa["rel_rect"], w, h)
+        # 只在 AA 矩形内造差 12 (≤ AA 16, > 发丝 10, > default 6),
+        # 占比控制在 AA max_fraction 内。
+        band_rows = max(1, y1 - y0)
+        n_pixels = max(1, int(w * band_rows * aa["max_fraction"] * 0.5))
+        placed = 0
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if placed >= n_pixels:
+                    break
+                actual_rows[y][x * 4] = 112
+                placed += 1
+        compare.write_png_rgba(b, w, h, base_rows, 4)
+        compare.write_png_rgba(a, w, h, actual_rows, 4)
+        outcome, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome["status"], "pass",
+                         f"AA 规则应放行本差异: {outcome['failures']}")
+        # 判别力对照: 同样的差放进发丝带 (上限 10) 必须失败。
+        # 发丝占比上限 0.02, 造超过该占比的超差像素 (带符号均值仍低于
+        # 方向性阈值, 保证失败归因是像素上限而非 tint 偏向)。
+        hx0, hy0, hx1, hy1 = compare.rel_rect_pixels(hair["rel_rect"], w, h)
+        actual_rows2 = solid_rows(w, h, (100, 100, 100, 255))
+        hair_area = max(1, (hx1 - hx0) * (hy1 - hy0))
+        n_over = int(hair_area * hair["max_fraction"]) + 8
+        placed2 = 0
+        for y in range(hy0, hy1):
+            for x in range(hx0, hx1):
+                if placed2 >= n_over:
+                    break
+                actual_rows2[y][x * 4] = 112
+                placed2 += 1
+        compare.write_png_rgba(a, w, h, actual_rows2, 4)
+        outcome2, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome2["status"], "fail")
+        self.assertIn("glass3_hairline_outer_half_band",
+                      [f["region"] for f in outcome2["failures"]])
+
+    # ===== 修复轮 1 I6: 方向性判据可执行 (tint 偏向 / sdf 尾部增长) =====
+
+    def test_tint_bias_directional_check_fails_systematic_shift(self):
+        # 发丝带内每像素 R+4 (< 像素上限 10, 占比上限内), 但带符号均值
+        # +4 > 1.0: 系统性偏向 tint 方向, 不看占比直接失败。
+        policy = {
+            "default": {"per_pixel_max_abs": 6, "max_fraction": 1.0},
+            "regions": [
+                {"name": "hairline", "target_glob": "widget/**/glass_*.png",
+                 "rel_rect": [0.0, 0.0, 1.0, 0.5],
+                 "per_pixel_max_abs": 10, "max_fraction": 1.0,
+                 "directional": {"type": "signed_mean_shift",
+                                 "max_signed_mean_abs": 1.0}},
+            ],
+            "global_checks": [],
+        }
+        w, h = 8, 8
+        b = self.root / "baselines/widget/today/glass_light.png"
+        a = self.root / "actual/widget/today/glass_light.png"
+        base_rows = solid_rows(w, h, (100, 100, 100, 255))
+        actual_rows = solid_rows(w, h, (100, 100, 100, 255))
+        for y in range(h // 2):
+            actual_rows[y] = bytearray(bytes((104, 100, 100, 255)) * w)
+        compare.write_png_rgba(b, w, h, base_rows, 4)
+        compare.write_png_rgba(a, w, h, actual_rows, 4)
+        outcome, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome["status"], "fail")
+        self.assertIn("hairline", [f["region"] for f in outcome["failures"]])
+
+    def test_zero_mean_noise_passes_directional_check(self):
+        # 交替 +4/-4: 带符号均值 0, 量化噪声不触发 tint 偏向。
+        policy = {
+            "default": {"per_pixel_max_abs": 6, "max_fraction": 1.0},
+            "regions": [
+                {"name": "hairline", "target_glob": "widget/**/glass_*.png",
+                 "rel_rect": [0.0, 0.0, 1.0, 0.5],
+                 "per_pixel_max_abs": 10, "max_fraction": 1.0,
+                 "directional": {"type": "signed_mean_shift",
+                                 "max_signed_mean_abs": 1.0}},
+            ],
+            "global_checks": [],
+        }
+        w, h = 8, 8
+        b = self.root / "baselines/widget/today/glass_light.png"
+        a = self.root / "actual/widget/today/glass_light.png"
+        base_rows = solid_rows(w, h, (100, 100, 100, 255))
+        actual_rows = solid_rows(w, h, (100, 100, 100, 255))
+        for y in range(h // 2):
+            row = bytearray()
+            for x in range(w):
+                v = 104 if x % 2 == 0 else 96
+                row += bytes((v, 100, 100, 255))
+            actual_rows[y] = row
+        compare.write_png_rgba(b, w, h, base_rows, 4)
+        compare.write_png_rgba(a, w, h, actual_rows, 4)
+        outcome, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome["status"], "pass")
+
+    def test_sdf_tail_growth_directional_fails_even_below_pixel_limit(self):
+        # 尾带 actual 比 baseline 亮 +4 (< 像素上限 8): 正向长出覆盖率
+        # ≥ min_growth_delta 3 → 失败; 反向 -4 (收缩) 不触发增长判据。
+        policy = {
+            "default": {"per_pixel_max_abs": 6, "max_fraction": 1.0},
+            "regions": [
+                {"name": "sdf_tail", "target_glob": "widget/**/glass_*.png",
+                 "rel_rect": [0.0, 0.5, 1.0, 1.0],
+                 "per_pixel_max_abs": 8, "max_fraction": 0.0,
+                 "directional": {"type": "coverage_growth",
+                                 "min_growth_delta": 3, "max_fraction": 0.0}},
+            ],
+            "global_checks": [],
+        }
+        w, h = 8, 8
+        b = self.root / "baselines/widget/today/glass_light.png"
+        a = self.root / "actual/widget/today/glass_light.png"
+        base_rows = solid_rows(w, h, (100, 100, 100, 255))
+        compare.write_png_rgba(b, w, h, base_rows, 4)
+        grow_rows = solid_rows(w, h, (100, 100, 100, 255))
+        grow_rows[h - 1] = bytearray(bytes((104, 100, 100, 255)) * w)
+        compare.write_png_rgba(a, w, h, grow_rows, 4)
+        outcome, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome["status"], "fail")
+        self.assertIn("sdf_tail", [f["region"] for f in outcome["failures"]])
+        shrink_rows = solid_rows(w, h, (100, 100, 100, 255))
+        shrink_rows[h - 1] = bytearray(bytes((96, 100, 100, 255)) * w)
+        compare.write_png_rgba(a, w, h, shrink_rows, 4)
+        outcome2, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
+        self.assertEqual(outcome2["status"], "pass")
+
+    def test_real_policy_declares_executable_directional_checks(self):
+        # 真源提案: 发丝带与 sdf 尾带必须带可执行方向性字段, 禁死条款。
+        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
+        by_name = {r["name"]: r for r in policy["regions"]}
+        hair = by_name["glass3_hairline_outer_half_band"]
+        self.assertEqual(hair["directional"]["type"], "signed_mean_shift")
+        tail = by_name["glass3_sdf_tail_truncation_05_075"]
+        self.assertEqual(tail["directional"]["type"], "coverage_growth")
+
     def test_policy_file_is_valid_json_and_covers_glass3_points(self):
         policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
         names = {r["name"] for r in policy["regions"]} | {
