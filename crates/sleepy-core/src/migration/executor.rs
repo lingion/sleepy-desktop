@@ -1,0 +1,198 @@
+//! MigrationExecutor.kt 直译 (基线 b356e2349)。
+//! 全量迁移编排层: 把协议层 (ZIP) 与各模块 codec (prefs/database) 接起来。
+//!
+//! 约束:
+//! - 导出选中 DATABASE 自动带上 PERSISTED_STATE 依赖闭包;
+//! - 导入先完整读包校验, 坏包在写任何本机数据前被拒绝;
+//! - 包内缺失的文件/模块不动本机 (设备自有设置优先于默认);
+//! - CREDENTIALS 枚举保留但当前两端均无内容, 暂不进包。
+//!
+//! prefs codec 消费 core-2 公共 API (prefs::codec), 语义单点不复制。
+//! 文件清单消费 core-2 prefs::codec::{PREFERENCES, WIDGETS, PERSISTED_STATE}。
+
+use std::collections::HashSet;
+
+use indexmap::IndexMap;
+
+use crate::prefs::codec::{self, PrefValue, PrefsFileSnapshot, PrefsSnapshot};
+
+use super::database::{self, CourseDao, ImportDraftDao, PeriodTableDao, TimeTableDao};
+use super::{package, Manifest, MigrationModule, MigrationModuleDeps, MigrationPackageException};
+
+/// prefs 文件访问抽象 (文件名 → 信封键值), 便于测试注入。
+/// 桌面映射: 每个 SharedPreferences 文件 = 一个信封文档 (core-2 JsonFilePrefs 同构)。
+pub trait MigrationPrefsStore {
+    fn entries(&self, file_name: &str) -> IndexMap<String, PrefValue>;
+    fn entries_mut(&mut self, file_name: &str) -> &mut IndexMap<String, PrefValue>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Overwrite,
+    Merge,
+}
+
+#[derive(Debug)]
+pub struct ExportResult {
+    pub bytes: Vec<u8>,
+    /// 实际进包模块, 枚举 ordinal 序。
+    pub modules: Vec<MigrationModule>,
+    pub manifest: Manifest,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportCounts {
+    pub period_tables: usize,
+    pub time_tables: usize,
+    pub courses: usize,
+    pub import_drafts: usize,
+    pub pref_files: usize,
+    pub pref_keys: usize,
+}
+
+#[derive(Debug)]
+pub struct ImportReport {
+    pub mode: ImportMode,
+    pub applied_modules: Vec<MigrationModule>,
+    pub unknown_modules: Vec<String>,
+    pub counts: ImportCounts,
+}
+
+/// 模块文件清单 (MigrationPrefsFileMap.filesOf), 消费 core-2 常量。
+fn files_of(module: MigrationModule) -> &'static [&'static str] {
+    match module {
+        MigrationModule::Preferences => &codec::PREFERENCES,
+        MigrationModule::Widgets => &codec::WIDGETS,
+        MigrationModule::PersistedState => &codec::PERSISTED_STATE,
+        _ => &[],
+    }
+}
+
+/// 导出。created_at 由调用方注入 (AppClock.millis() 对位)。
+pub fn export(
+    selected: &HashSet<MigrationModule>,
+    prefs_store: &dyn MigrationPrefsStore,
+    course_dao: &dyn CourseDao,
+    time_table_dao: &dyn TimeTableDao,
+    period_table_dao: &dyn PeriodTableDao,
+    import_draft_dao: &dyn ImportDraftDao,
+    created_at: i64,
+) -> Result<ExportResult, MigrationPackageException> {
+    let mut modules: Vec<MigrationModule> = MigrationModuleDeps::resolve(selected)
+        .into_iter()
+        .filter(|m| *m != MigrationModule::Credentials) // 暂无内容, 不进包
+        .collect();
+    modules.sort(); // 枚举 ordinal 序
+    let mut payloads: IndexMap<MigrationModule, String> = IndexMap::new();
+    for module in modules {
+        let payload = match module {
+            MigrationModule::Database => database::encode(&database::collect(
+                course_dao,
+                time_table_dao,
+                period_table_dao,
+                import_draft_dao,
+            )),
+            MigrationModule::Preferences
+            | MigrationModule::Widgets
+            | MigrationModule::PersistedState => codec::encode(&collect_prefs(prefs_store, module)),
+            MigrationModule::Credentials => continue,
+        };
+        payloads.insert(module, payload);
+    }
+    let manifest = Manifest {
+        created_at,
+        modules: payloads.keys().map(|m| m.entry_name().to_string()).collect(),
+        ..Default::default()
+    };
+    let bytes = package::write(&payloads, created_at)?;
+    Ok(ExportResult {
+        bytes,
+        modules: payloads.keys().copied().collect(),
+        manifest,
+    })
+}
+
+fn collect_prefs(prefs_store: &dyn MigrationPrefsStore, module: MigrationModule) -> PrefsSnapshot {
+    let mut files: IndexMap<String, PrefsFileSnapshot> = IndexMap::new();
+    for file_name in files_of(module) {
+        // 空 prefs 文件不进包: 无信息量, 且让接收端保留自有设置 (设备设置优先于默认)
+        let entries = prefs_store.entries(file_name);
+        if !entries.is_empty() {
+            files.insert(file_name.to_string(), codec::collect(entries));
+        }
+    }
+    PrefsSnapshot { files }
+}
+
+/// 导入。先完整校验并解码, 任何坏包都在触碰本机数据之前失败。
+pub fn import(
+    bytes: &[u8],
+    mode: ImportMode,
+    prefs_store: &mut dyn MigrationPrefsStore,
+    course_dao: &mut dyn CourseDao,
+    time_table_dao: &mut dyn TimeTableDao,
+    period_table_dao: &mut dyn PeriodTableDao,
+    import_draft_dao: &mut dyn ImportDraftDao,
+) -> Result<ImportReport, MigrationPackageException> {
+    let content = package::read(bytes)?;
+    let mut counts = ImportCounts::default();
+    let mut applied: Vec<MigrationModule> = Vec::new();
+
+    let mut entries: Vec<(MigrationModule, &String)> =
+        content.modules.iter().map(|(m, p)| (*m, p)).collect();
+    entries.sort_by_key(|(m, _)| *m); // 枚举 ordinal 序
+
+    for (module, payload) in entries {
+        match module {
+            MigrationModule::Database => {
+                let snapshot = database::decode(payload).map_err(|e| {
+                    MigrationPackageException::with_source("database module unreadable", e)
+                })?;
+                match mode {
+                    ImportMode::Overwrite => database::apply_overwrite(
+                        &snapshot,
+                        course_dao,
+                        time_table_dao,
+                        period_table_dao,
+                        import_draft_dao,
+                    ),
+                    ImportMode::Merge => database::apply_merge(
+                        &snapshot,
+                        course_dao,
+                        time_table_dao,
+                        period_table_dao,
+                        import_draft_dao,
+                    ),
+                }
+                counts.period_tables = snapshot.period_tables.len();
+                counts.time_tables = snapshot.time_tables.len();
+                counts.courses = snapshot.courses.len();
+                counts.import_drafts = snapshot.import_drafts.len();
+                applied.push(module);
+            }
+            MigrationModule::Preferences
+            | MigrationModule::Widgets
+            | MigrationModule::PersistedState => {
+                let snapshot = codec::decode(payload).map_err(|e| {
+                    MigrationPackageException::with_source("prefs module unreadable", e)
+                })?;
+                // 包内缺失的 prefs 文件不动本机; 包内文件按 mode 整文件替换或同名覆盖
+                for (file_name, file_snapshot) in &snapshot.files {
+                    let local = prefs_store.entries_mut(file_name);
+                    codec::apply(local, file_snapshot, mode == ImportMode::Merge);
+                }
+                counts.pref_files += snapshot.files.len();
+                counts.pref_keys += snapshot.files.values().map(|f| f.entries.len()).sum::<usize>();
+                applied.push(module);
+            }
+            MigrationModule::Credentials => continue, // 未知历史内容, 忽略
+        }
+    }
+    applied.sort();
+    Ok(ImportReport {
+        mode,
+        applied_modules: applied,
+        unknown_modules: content.unknown_modules,
+        counts,
+    })
+}

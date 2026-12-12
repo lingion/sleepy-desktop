@@ -8,11 +8,13 @@ pub mod effective_period;
 pub mod format;
 pub mod holiday_manager;
 pub mod holiday_reminder_policy;
+pub mod migration;
 pub mod model;
 pub mod period_deletion;
 pub mod prefs;
 pub mod smart_period;
 pub mod time_table;
+pub mod undo;
 pub mod undo;
 pub mod wakeup;
 
