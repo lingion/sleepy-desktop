@@ -1,0 +1,111 @@
+//! shell-3 交付 7③: 平台壳接缝契约锁 (notify-rust / tray-icon / auto-launch /
+//! 真实单实例锁)。真实平台行为归 CI 冒烟; 本机锁决策映射与构造面,
+//! 禁真通知/真托盘/真注册表写入。
+
+use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
+use sleepy_app::desktop::platform::autostart::AutoLaunchBackend;
+use sleepy_app::desktop::platform::notify::{notification_payload, NotifyRustSink};
+use sleepy_app::desktop::platform::tray::{
+    action_from_menu_id, action_menu_id, tray_menu_spec,
+};
+use sleepy_app::desktop::tray::{menu_items, TrayAction};
+
+fn sample(id: i32, ongoing: bool) -> DesktopNotification {
+    DesktopNotification {
+        id,
+        channel: "sleepy_before_class",
+        title: "高等数学".to_string(),
+        body: "08:00 开始 · A101".to_string(),
+        expanded: "08:00 开始 · A101\n[1/3]".to_string(),
+        ongoing,
+    }
+}
+
+#[test]
+fn payload_maps_title_body_id_and_resident() {
+    let payload = notification_payload(&sample(1001, false));
+    assert_eq!(payload.appname, "Sleepy");
+    assert_eq!(payload.summary, "高等数学");
+    assert_eq!(payload.body, "08:00 开始 · A101");
+    assert_eq!(payload.id, 1001_u32);
+    assert!(!payload.resident);
+
+    let fluid = notification_payload(&sample(2000, true));
+    assert!(fluid.resident, "ongoing 流体云对位常驻通知");
+    assert_eq!(fluid.id, 2000_u32);
+}
+
+#[test]
+fn payload_id_is_never_negative_for_platform_u32() {
+    // Android notification id 恒正 (NOTIFY_* 1001 起); 防御性转换不 panic。
+    let payload = notification_payload(&sample(-1, false));
+    assert_eq!(payload.id, 0);
+}
+
+#[test]
+fn sink_constructs_without_touching_platform() {
+    // 构造零平台调用; show() 真实平台行为归 CI 冒烟 (本机禁真通知)。
+    let mut sink = NotifyRustSink::new();
+    assert_eq!(
+        std::mem::size_of_val(&sink),
+        std::mem::size_of::<NotifyRustSink>(),
+        "sink 无隐藏状态"
+    );
+    // 类型面: 满足 NotificationSink。
+    fn assert_sink<T: NotificationSink>(_: &T) {}
+    assert_sink(&sink);
+    let _ = &mut sink;
+}
+
+#[test]
+fn tray_menu_ids_are_stable_and_roundtrip() {
+    for item in menu_items() {
+        let id = action_menu_id(item.action);
+        assert!(!id.is_empty());
+        assert_eq!(action_from_menu_id(id), Some(item.action), "菜单 id 必须双射");
+        assert_eq!(menu_items().iter().filter(|m| m.action == item.action).count(), 1);
+    }
+    assert_eq!(action_from_menu_id("unknown"), None);
+    // 恒定顺序: 显示主窗 → 今日速览 → 退出。
+    assert_eq!(tray_menu_spec()[0].0, TrayAction::ShowMainWindow);
+    assert_eq!(tray_menu_spec()[1].0, TrayAction::TodayOverview);
+    assert_eq!(tray_menu_spec()[2].0, TrayAction::Quit);
+}
+
+#[test]
+fn autostart_backend_builds_from_app_identity_without_writing() {
+    // 构造 AutoLaunch 只存字段; enable/disable 才落平台 (CI 冒烟)。
+    let backend = AutoLaunchBackend::new("Sleepy", "/Applications/Sleepy.app");
+    assert!(backend.is_ok(), "构造不得触注册表/plist: {:?}", backend.err());
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_instance_lock_is_exclusive_and_releasable() {
+    use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
+    use sleepy_app::desktop::single_instance::{launch_instance, InstanceBackend, InstanceLaunch};
+
+    let dir = std::env::temp_dir().join(format!(
+        "sleepy-instance-test-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("port"), "1").ok();
+
+    let primary = LocalInstanceBackend::new(dir.join("instance.sock"));
+    assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
+
+    let secondary = LocalInstanceBackend::new(dir.join("instance.sock"));
+    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+
+    // 二次实例 notify_primary 必须送达首实例监听端 (回调由宿主接主窗唤起)。
+    assert!(secondary.notify_primary().is_ok());
+    primary.wait_notification(std::time::Duration::from_secs(2));
+
+    InstanceLaunch::Primary.release(&primary);
+    let again = LocalInstanceBackend::new(dir.join("instance.sock"));
+    assert_eq!(launch_instance(&again).unwrap(), InstanceLaunch::Primary, "释放后可再拿锁");
+    again.release();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -20,7 +20,11 @@ chrono.workspace = true
 fancy-regex.workspace = true
 wry.workspace = true
 scraper.workspace = true
+notify-rust.workspace = true
+tray-icon.workspace = true
+auto-launch.workspace = true
 
-# shell-3 交付 2: Linux CLOCK_BOOTTIME 开机起点单调毫秒 (版本对位 Cargo.lock 已锁 0.2.191)。
-[target.'cfg(target_os = "linux")'.dependencies]
+# shell-3: Linux CLOCK_BOOTTIME (交付 2) 与 unix flock 单实例锁 (交付 7③)。
+# 版本对位 Cargo.lock 已锁 0.2.191。
+[target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

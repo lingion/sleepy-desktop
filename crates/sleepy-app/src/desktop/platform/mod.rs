@@ -9,3 +9,7 @@
 
 pub mod alarm;
 pub mod clock;
+pub mod autostart;
+pub mod instance;
+pub mod notify;
+pub mod tray;
