@@ -278,8 +278,8 @@
       "android_evidence": "无(桌面新增), 参照 sleepy ci.yml 镜像教训",
       "rust_target": ".github/workflows",
       "test": "windows-latest + jammy 容器全绿 + xvfb 冒烟",
-      "status": "pending",
-      "notes": "portable zip/deb/AppImage; runner 直连 crates.io"
+      "status": "in_progress",
+      "notes": "portable zip/deb/AppImage; runner 直连 crates.io; desktop-2 文件面收口(CI 矩阵/打包配方/金像 harness/容差脚本, 修复轮 1 复审 APPROVED); CI 首跑+金像标定等渲染批收口后用户批准; sdf 方向判据浅色盲区升级归渲染批"
     },
     {
       "id": "dormant-shader-branches",
