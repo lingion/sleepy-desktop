@@ -635,14 +635,14 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
             location.clone()
         };
 
-        // issue#55: Sleepy 自家 ICS 的 ownTime 时间行。基线契约(:539-544)写 descLines[3],
-        // 但 exportIcs(:187-191)在教室/教师缺任一时该行落在 [1]/[2] —
-        // Issue55IcsOwnTimeRoundTripTest 要求往返恒保真, 以行为契约为准: 任一行命中即恢复。
-        // WakeUp 原生 DESCRIPTION 无钟点对, 不受影响(IcsWakeUpImportTest 锁 ownTime=false)。
+        // issue#55: Sleepy 自家 ICS 的 ownTime 时间行, 基线(:539-544)只读 descLines[3]:
+        // 布局 [0]=第X-Y节 [1]=教室 [2]=教师 [3]=HH:mm-HH:mm(ownTime 时)。
+        // 缺陷保留: exportIcs 教室/教师缺任一时时间行落 [1]/[2], 基线读不到 → 丢 ownTime;
+        // 第三方教室/教师行含钟点对也不会误判。WakeUp 原生 DESCRIPTION 无钟点对不受影响。
         static OWN_LINE: LazyLock<Regex> = LazyLock::new(|| jregex(r"(\d{1,2}:\d{2})-(\d{1,2}:\d{2})"));
         let own_match = desc_lines
-            .iter()
-            .find_map(|l| OWN_LINE.captures(kotlin_trim(l)).ok().flatten());
+            .get(3)
+            .and_then(|l| OWN_LINE.captures(kotlin_trim(l)).ok().flatten());
         let own_start = own_match.as_ref().and_then(|m| m.get(1)).map(|g| g.as_str().to_string()).unwrap_or_default();
         let own_end = own_match.as_ref().and_then(|m| m.get(2)).map(|g| g.as_str().to_string()).unwrap_or_default();
 

@@ -730,6 +730,31 @@ fn ics_wakeup_native_without_time_line_stays_false() {
     assert_eq!("王老师", c.teacher);
 }
 
+#[test]
+fn ics_room_line_clock_pair_does_not_set_own_time() {
+    // 修复轮 F2 缺陷锁: 基线 ownTime 只读 descLines[3](ScheduleParser.kt:539-544)。
+    // 第三方 ICS 教室行含 HH:mm-HH:mm 不得被判成 ownTime 时间行。
+    let ics = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//ThirdParty//Schedule//CN\nBEGIN:VEVENT\nUID:1@third\nDTSTAMP:20260922T000000Z\nDTSTART:20260908T205000\nDTEND:20260908T220000\nRRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261222T235959Z\nSUMMARY:ThirdPartyCourse\nLOCATION:B201\nDESCRIPTION:第11 - 12节\\nB201(19:00-21:00)\\n王老师\nEND:VEVENT\nEND:VCALENDAR";
+    let pr = parse(ics).unwrap();
+    let c = &pr.courses[0];
+    assert!(!c.own_time, "教室行含钟点对不得置 ownTime");
+    assert_eq!("", c.start_time);
+    assert_eq!("", c.end_time);
+    assert_eq!("B201(19:00-21:00)", c.room);
+    assert_eq!("王老师", c.teacher);
+}
+
+#[test]
+fn ics_time_line_at_index_one_is_not_read_as_own_time() {
+    // 基线缺陷保留: exportIcs 教室/教师缺失时时间行落 [1], 基线只读 [3] → 往返丢 ownTime。
+    let ics = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Sleepy//课程表//ZH\nBEGIN:VEVENT\nUID:1@sleepy\nDTSTAMP:20260922T000000Z\nDTSTART:20260908T205000\nDTEND:20260908T220000\nRRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261222T235959Z\nSUMMARY:PartialCourse\nDESCRIPTION:第11 - 12节\\n20:50-22:00\nEND:VEVENT\nEND:VCALENDAR";
+    let pr = parse(ics).unwrap();
+    let c = &pr.courses[0];
+    assert!(!c.own_time, "基线只读第 4 行, [1] 的时间行按基线缺陷丢弃");
+    assert_eq!("", c.start_time);
+    assert_eq!("", c.end_time);
+}
+
 // ---- ICS: 换教室合并(room 不进键)+ 真双周 ----
 
 #[test]
