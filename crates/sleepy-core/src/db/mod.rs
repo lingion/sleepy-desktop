@@ -1,7 +1,8 @@
 //! SQLite 数据层: sleepy.db 打开/创建, schema v19 与安卓 Room 19.json 逐列一致。
 //! 证据: AppDatabase.kt:21-73, 19.json(tests/fixtures/android/schemas)。
-//! 严禁破坏性兜底(AppDatabase.kt:66-67): 非 v19 旧库一律报错, 数据不动。
+//! 迁移链见 migrations 模块; 严禁破坏性兜底(AppDatabase.kt:66-67)。
 
+pub mod migrations;
 pub mod schema;
 
 use std::path::Path;
@@ -10,43 +11,19 @@ use rusqlite::Connection;
 
 use crate::model::{Course, TimeTable};
 
-/// 打开/创建 sleepy.db: 新建 → v19; 每次打开跑 onOpen 修复。
+/// 打开/创建 sleepy.db: 新建 → v19; 旧库 → 迁移链升到 19; 每次打开跑 onOpen 修复。
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     open_connection(conn)
 }
 
-/// 对已打开连接执行完整开库流程(建库/版本校验 + Room identity + onOpen 修复)。
+/// 对已打开连接执行完整开库流程(迁移 + Room identity + onOpen 修复)。
 pub fn open_connection(conn: Connection) -> rusqlite::Result<Connection> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version == 0 {
-        let existing: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'room_master_table'",
-            [],
-            |r| r.get(0),
-        )?;
-        if existing > 0 {
-            return Err(unsupported_version(0));
-        }
-        conn.execute_batch(schema::CREATE_V19)?;
-        conn.execute_batch(&format!("PRAGMA user_version = {}", schema::SCHEMA_VERSION))?;
-    } else if version != schema::SCHEMA_VERSION as i64 {
-        return Err(unsupported_version(version));
-    }
+    migrations::migrate_to(&conn, schema::SCHEMA_VERSION)?;
     schema::write_room_identity(&conn)?;
     repair_invalid_week_counts(&conn)?;
     Ok(conn)
-}
-
-fn unsupported_version(version: i64) -> rusqlite::Error {
-    rusqlite::Error::SqliteFailure(
-        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
-        Some(format!(
-            "sleepy.db user_version {version} is not {} and has no non-destructive upgrade path here",
-            schema::SCHEMA_VERSION
-        )),
-    )
 }
 
 /// 新建内存库(v19), 测试与预览用。
