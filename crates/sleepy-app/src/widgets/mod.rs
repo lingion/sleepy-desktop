@@ -2,4 +2,6 @@
 //! 基线 = 安卓冻结 b356e2349 widget/ 家族; 位图 RemoteViews 改直接 egui 绘制,
 //! 几何与字号预算契约逐值不变。渲染接线在 widgets-2 与 screens 合流后。
 
+pub mod fixed_window;
+pub mod lanes;
 pub mod size;
