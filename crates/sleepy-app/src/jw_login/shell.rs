@@ -35,6 +35,9 @@ use crate::jw_login::config::{
     VIEWPORT_REINJECT_DELAY_MS,
 };
 use crate::jw_login::frames::capture_script;
+use crate::jw_login::sep_protocol::{
+    attach_sep_protocol, sep_initial_url, ReqwestSepTransport,
+};
 use crate::jw_login::runtime::{
     dispatch_page_load, toggle_desktop_ua_and_rebuild, CaptureControl, ShellWebView,
     UaRebuild, ViewportScheduler, ViewportTimer, WebContextIdentity,
@@ -258,9 +261,26 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands: Sender<LoginShellCommand>,
     timer: Arc<dyn ViewportTimer + Send + Sync>,
+    sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
 ) -> wry::Result<WebView> {
+    // SEP XRW 装配门 (基线 JwWebViewClientBuilder.kt:82,90):
+    // school.url.contains("ucas.ac.cn") 才挂剥离处理器; 初始 SEP URL 改写
+    // 自定义 scheme 走 with_asynchronous_custom_protocol (wry 缺口对位,
+    // 见 sep_protocol 模块头)。非 SEP 学校零改动。transport 构建失败
+    // (TLS 后端等) → 降级原生 https 直连不改写不挂处理器 (基线异常兜底对位)。
+    let sep_transport = if crate::jw_login::config::assemble_sep_xrw(&config.url) {
+        ReqwestSepTransport::new().ok()
+    } else {
+        None
+    };
+    let sep_enabled = sep_transport.is_some();
+    let initial_url = if sep_enabled {
+        sep_initial_url(&config.url)
+    } else {
+        config.url.clone()
+    };
     let mut builder = WebViewBuilder::new_with_web_context(context)
-        .with_url(config.url.clone())
+        .with_url(initial_url)
         .with_hotkeys_zoom(true)
         .with_navigation_handler({
             let events = events.clone();
@@ -312,6 +332,10 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     if let Some(ua) = user_agent_for(config.desktop_ua) {
         builder = builder.with_user_agent(ua);
     }
+    if let Some(transport) = sep_transport {
+        let ua = user_agent_for(config.desktop_ua).map(str::to_string);
+        builder = attach_sep_protocol(builder, sep_jar, Arc::new(transport), ua);
+    }
     builder.build_as_child(parent)
 }
 
@@ -327,9 +351,18 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands: Sender<LoginShellCommand>,
     timer: Arc<dyn ViewportTimer + Send + Sync>,
+    sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
 ) -> wry::Result<UaRebuild<WebView>> {
     let rebuilt = toggle_desktop_ua_and_rebuild(config, capture, context, |ctx, cfg| {
-        open_login_webview(parent, ctx, cfg, events.clone(), commands.clone(), timer.clone())
+        open_login_webview(
+            parent,
+            ctx,
+            cfg,
+            events.clone(),
+            commands.clone(),
+            timer.clone(),
+            sep_jar.clone(),
+        )
     });
     Ok(UaRebuild {
         webview: rebuilt.webview?,
