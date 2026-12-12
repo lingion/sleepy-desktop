@@ -8,6 +8,7 @@ pub mod agenda;
 pub mod autostart;
 pub mod dnd;
 pub mod notify;
+pub mod platform;
 pub mod reminder;
 pub mod reminder_holiday;
 pub mod single_instance;
