@@ -86,3 +86,23 @@ fn fallback_hairline_is_centered_stroke_semantics() {
     assert!(!FALLBACK.contains("rounded_coverage"), "旧内侧带覆盖率函数须移除");
     assert!(!FALLBACK.contains("let inner"), "inner 冗余重算须清除");
 }
+
+#[test]
+fn fallback_hairline_over_is_premultiplied() {
+    // N1(修复轮 2):发丝合成在预乘域做 SRC_OVER,填充 rgb 必须乘其
+    // fill_alpha 再被发丝覆盖;外半带零 alpha 填充色不得污染外环颜色。
+    // 与 wire::fallback_hairline_over 同式,此处锁 shader 源码结构。
+    assert!(
+        FALLBACK.contains("fill_rgb * fill_alpha * (1.0 - ha)"),
+        "发丝合成必须把填充 rgb 先乘其 alpha(预乘 SRC_OVER)"
+    );
+    assert!(
+        FALLBACK.contains("let out_alpha = ha + fill_alpha * (1.0 - ha)"),
+        "alpha 通道同式"
+    );
+    assert!(
+        FALLBACK.contains("return vec4f(out_rgb, out_alpha)"),
+        "输出已是预乘域,不得再乘一次 alpha"
+    );
+    assert!(!FALLBACK.contains("rgb * alpha"), "旧非预乘合成式必须移除");
+}

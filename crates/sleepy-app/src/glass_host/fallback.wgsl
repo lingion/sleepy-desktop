@@ -5,7 +5,9 @@
 // 系数 0.213/0.715/0.072 与 shader kLuma 不同源,逐字保留);
 // GlassControlModifier.kt:266-278 CPU 0.5dp 发丝 + tint。
 // 渐变发丝的 side/corner/flat alpha 来自材质 rim(形状批消费面),本 pass 画
-// 实色发丝,宽度 params.y(px);TintOnly 档 params.x=0 不采样。
+// 实色发丝,宽度 params.y(px)。TintOnly 档走纯 CPU 色块绘制
+// (pipeline.rs tint_only_pane_shape),不进本 shader;params.x=0 仅保留
+// 数据装配语义(wire::fallback_uniform)。
 
 struct FallbackUniforms {
   frame: vec4f,       // −origin/density, 1/density(物理 px → pane dp)
@@ -59,8 +61,9 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
   if (cover <= 0.0 && sdf >= hair_dp * 0.5) {
     return vec4f(0.0);
   }
-  var rgb = f.tint.rgb;
-  var alpha = f.tint.a * cover;
+  // 填充直色与含覆盖率的填充 alpha(分开持有,发丝合成在预乘域做)。
+  var fill_rgb = f.tint.rgb;
+  var fill_alpha = f.tint.a * cover;
   if (f.params.x > 0.5) {
     // sampleGlass 同构:pane dp → 纹理 px → 归一化(clamp 槽像素中心)。
     let px = (dp - f.sample.xy) / f.sample.zw;
@@ -69,18 +72,19 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let ba = max(behind.a, 1e-4);
     let sat = clamp(vibrancy(behind.rgb / ba), vec3f(0.0), vec3f(1.0));
     // tint SRC_OVER 直 alpha 合成(GlassControlModifier.kt:275-278 drawRect)。
-    rgb = f.tint.rgb * f.tint.a + sat * (1.0 - f.tint.a);
-    alpha = cover;
+    fill_rgb = f.tint.rgb * f.tint.a + sat * (1.0 - f.tint.a);
+    fill_alpha = cover;
   }
   // 0.5dp 发丝(实色,渐变 alpha 属形状批):Stroke 中心线语义
   // (GlassControlModifier.kt:266-272 Stroke(width=0.5f*density)),
   // |sdf| < hairlinePx 折 dp 的一半,跨轮廓内外各 0.25dp。
+  // N1:发丝合成必须在预乘域 SRC_OVER——填充 rgb 先乘 fill_alpha 再被
+  // 覆盖。外半带 fill_alpha=0,输出恰为 border.rgb*ha / ha(纯发丝色),
+  // 零 alpha 填充色不得污染外环。与 wire::fallback_hairline_over 同式。
   let hair_coverage = clamp(0.5 - (abs(sdf) - hair_dp * 0.5), 0.0, 1.0);
-  if (hair_coverage > 0.0) {
-    let ha = f.border.a * hair_coverage;
-    rgb = f.border.rgb * ha + rgb * (1.0 - ha);
-    alpha = ha + alpha * (1.0 - ha);
-  }
-  // 预乘输出(egui/wgpu One,OneMinusSrcAlpha 契约;alpha 已含覆盖率)。
-  return vec4f(rgb * alpha, alpha);
+  let ha = f.border.a * hair_coverage;
+  let out_rgb = f.border.rgb * ha + fill_rgb * fill_alpha * (1.0 - ha);
+  let out_alpha = ha + fill_alpha * (1.0 - ha);
+  // 预乘输出(egui/wgpu One,OneMinusSrcAlpha 契约;rgb/alpha 均已在预乘域)。
+  return vec4f(out_rgb, out_alpha);
 }

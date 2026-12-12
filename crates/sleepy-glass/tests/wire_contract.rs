@@ -262,3 +262,38 @@ fn no_blur_pipeline_implies_u_haze_zero() {
     );
     assert_ne!(v.u_haze, 0.0, "blur 在位时 haze 必须启用(对照组)");
 }
+
+#[test]
+fn hairline_over_fill_premul_outer_ring_is_pure_border() {
+    // N1(修复轮 2):外半带 cover=0 ⇒ 填充 alpha=0,发丝合成必须在预乘域
+    // 做 SRC_OVER(填充 rgb 先乘其 alpha),否则零 alpha 填充色污染外环。
+    // 基线 Stroke 叠真实背景:外环预乘 rgb 恰为 border.rgb*border.a*cov、
+    // alpha 恰为 border.a*cov。锁颜色通道,不只 alpha。
+    use sleepy_glass::pipeline::wire::fallback_hairline_over;
+    let border = [0.2, 0.4, 0.6, 0.12];
+    // 外环:fill_alpha=0,任意 fill_rgb(污染色)都必须被完全消掉。
+    let out = fallback_hairline_over([1.0, 0.0, 1.0], 0.0, border, 1.0);
+    assert_eq!(out[3], 0.12);
+    assert_eq!(&out[0..3], &[0.2 * 0.12, 0.4 * 0.12, 0.6 * 0.12]);
+    // AA 半覆盖同构:cov=0.5 ⇒ ha=0.06,rgb=border.rgb*0.06。
+    let out = fallback_hairline_over([1.0, 0.0, 1.0], 0.0, border, 0.5);
+    assert_eq!(out[3], 0.06);
+    assert_eq!(&out[0..3], &[0.2 * 0.06, 0.4 * 0.06, 0.6 * 0.06]);
+}
+
+#[test]
+fn hairline_over_fill_premul_inner_matches_src_over() {
+    // 内带:fill_alpha=1 ⇒ 标准直 alpha SRC_OVER 数学不受影响。
+    use sleepy_glass::pipeline::wire::fallback_hairline_over;
+    let border = [0.0, 0.0, 0.0, 0.5];
+    let fill_rgb = [0.8, 0.2, 0.4];
+    let out = fallback_hairline_over(fill_rgb, 1.0, border, 1.0);
+    // ha=0.5:rgb=border*0.5+fill*0.5,预乘 alpha=1 ⇒ 输出 rgb 同直值。
+    assert_eq!(out[3], 1.0);
+    assert_eq!(&out[0..3], &[0.4, 0.1, 0.2]);
+    // 半透明填充:fill_alpha=0.5,ha=0.5 ⇒ alpha=0.75,
+    // 预乘 rgb=border*0.5+fill_rgb*0.5*0.5。
+    let out = fallback_hairline_over(fill_rgb, 0.5, border, 1.0);
+    assert_eq!(out[3], 0.75);
+    assert_eq!(&out[0..3], &[0.8 * 0.25, 0.2 * 0.25, 0.4 * 0.25]);
+}

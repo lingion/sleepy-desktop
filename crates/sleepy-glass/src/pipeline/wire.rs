@@ -177,6 +177,26 @@ pub fn fallback_uniform(
     }
 }
 
+/// 发丝叠填充的预乘域 SRC_OVER(N1 修复):填充色必须先乘其 alpha 再被
+/// 发丝覆盖,否则外半带 cover=0 时零 alpha 填充色会污染外环颜色。
+/// 输入 fill_rgb=直色、fill_alpha=含覆盖率的填充 alpha;输出预乘 RGBA。
+/// 数学:ha=border.a*hair_coverage;out_rgb=border.rgb*ha+fill_rgb*fill_alpha*(1−ha);
+/// out_a=ha+fill_alpha*(1−ha)。fill_alpha=0 时外环恰为 border.rgb*ha / ha。
+pub fn fallback_hairline_over(
+    fill_rgb: [f32; 3],
+    fill_alpha: f32,
+    border: [f32; 4],
+    hair_coverage: f32,
+) -> [f32; 4] {
+    let ha = border[3] * hair_coverage;
+    [
+        border[0] * ha + fill_rgb[0] * fill_alpha * (1.0 - ha),
+        border[1] * ha + fill_rgb[1] * fill_alpha * (1.0 - ha),
+        border[2] * ha + fill_rgb[2] * fill_alpha * (1.0 - ha),
+        ha + fill_alpha * (1.0 - ha),
+    ]
+}
+
 /// 8×vec4f=128 字节,字段序与 WGSL FallbackUniforms 一致。
 pub fn fallback_uniform_bytes(f: &FallbackUniform) -> [u8; 128] {
     let mut bytes = [0u8; 128];
