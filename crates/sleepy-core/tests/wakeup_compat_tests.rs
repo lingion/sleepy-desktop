@@ -382,11 +382,89 @@ index=4*unitCount+3; table0.marshalTable(1,1,3);</script>"#;
 
 #[test]
 fn jz_native_chain_with_errors_channel_reachable_on_total_failure() {
-    // 基线九路 catch(Exception) 聚合抛错; Rust 侧解析器 total 化, 畸形 token 丢弃
-    // 等价该路为空 → errors 恒空, 通道结构保留供 registry 诊断接线(jw-3)。
+    // 无溢出 token 的纯失配输入: 九路皆空且无异常 → errors 空(基线同形返回空列表)。
     let (courses, errors) = parse_jz_native_chain_with_errors("<html><body>没有课表</body></html>");
     assert!(courses.is_empty());
-    assert!(errors.is_empty(), "total 化后九路无异常产生点: {errors:?}");
+    assert!(errors.is_empty(), "无异常产生点时 errors 为空: {errors:?}");
+}
+
+// ---- 修复轮 2: parseWeekTokens .toInt() 溢出异常接入 errors 通道 ----
+// 基线 :1278 Regex("\\d+").findAll.map { it.value.toInt() } 溢出抛
+// NumberFormatException("For input string: \"...\""), 四路可达(:200/:227/:251/:387),
+// :44-45 catch 聚合 (路名, message), 全空时 :47-49 抛 IllegalStateException。
+
+#[test]
+fn jz_x_table_overflow_week_token_reports_number_format_exception() {
+    // 复审裁决书构造性反例(rereview-core4-fix1-verdict.md F3-③);
+    // 容器改写为 div.x-table: 裁决书原 table>div 直挂会被 HTML5 foster-parenting
+    // 移出表外(实测 select 命中 0), Jsoup 与 scraper 同为 WHATWG 树构建, 该形态
+    // 两端都到不了 parseWeekTokens; 语义意图(进 JinZhiXTable 路)不变。
+    let source = "<div class=\"x-table\"><div>课程名<br>张老师<br>1-99999999999周，星期一，第1-2节，A101</div></div>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert!(courses.is_empty());
+    assert_eq!(
+        vec![("JinZhiXTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        errors,
+    );
+    assert_eq!(
+        "JinZhiXTable: For input string: \"99999999999\"",
+        jz_native_failure_message(&errors),
+    );
+}
+
+#[test]
+fn jz_html_overflow_week_token_reachable() {
+    let source = "<table id=\"1\"><tr><td>数据结构<br>1-99999999999<br>钱老师<br>第5-6节<br>教2-301</td></tr></table>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert!(courses.is_empty());
+    assert_eq!(
+        vec![("JinZhiCourseFormTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        errors,
+    );
+}
+
+#[test]
+fn jz_x_overflow_week_token_reachable() {
+    let source = "<table class=\"wut_tablex\"><tr><td data-role=\"item\" data-week=\"1\"><div><div></div><div>《线性代数》</div><div>x&nbsp;张老师&nbsp;1-99999999999&nbsp;第1-2节&nbsp;A101</div></div></td></tr></table>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert!(courses.is_empty());
+    assert_eq!(
+        vec![("JinZhiX".to_string(), "For input string: \"99999999999\"".to_string())],
+        errors,
+    );
+}
+
+#[test]
+fn jz_post_overflow_week_token_reachable() {
+    let source = "<table id=\"jsTbl_1\"><tr><td xq=\"1\" jc=\"1\"><div class=\"arrage\"><span>1-99999999999(教1)</span><span>课程名</span><span>张老师</span></div></td></tr></table>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert!(courses.is_empty());
+    assert_eq!(
+        vec![("JinZhiPost".to_string(), "For input string: \"99999999999\"".to_string())],
+        errors,
+    );
+}
+
+#[test]
+fn jz_route_overflow_aborts_whole_route_discarding_earlier_rows() {
+    // 基线异常从 buildList 抛出 → 该路已积累课程全弃, 不是只丢溢出 token。
+    let source = "<div class=\"x-table\"><div>课程甲<br>张老师<br>1-16周，星期一，第1-2节，A101</div><div>课程乙<br>李老师<br>1-99999999999周，星期二，第3-4节，B202</div></div>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert!(courses.is_empty(), "溢出前的合法行也须随整路中止丢弃: {courses:?}");
+    assert_eq!(
+        vec![("JinZhiXTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        errors,
+    );
+}
+
+#[test]
+fn jz_later_route_success_swallows_earlier_overflow_errors() {
+    // 基线 :42 首个非空即 return, 已聚合 errors 丢弃(不抛)。
+    let source = "<table id=\"1\"><tr><td>数据结构<br>1-99999999999<br>钱老师<br>第5-6节<br>教2-301</td></tr></table><div class=\"x-table\"><div>课程甲<br>张老师<br>1-16周，星期一，第1-2节，A101</div></div>";
+    let (courses, errors) = parse_jz_native_chain_with_errors(source);
+    assert_eq!(1, courses.len());
+    assert_eq!("课程甲", courses[0].name);
+    assert!(errors.is_empty(), "后续路成功时基线不抛, errors 须为空: {errors:?}");
 }
 
 #[test]

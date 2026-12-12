@@ -1,8 +1,10 @@
 //! JZ(金智)兼容解析族 — JwWakeUpCompatParsers.kt:25-57,70-478 对位。
 //! native 链九路有序, 首个非空即返(:25-51); JwJzParser.generateCourseList =
 //! WakeUpCompat.parse(source, JZ_MARKERS)(nativeFeatures 只影响 confidence/features)。
-//! 基线 native 链 catch(Exception) 聚合抛错; Rust 侧解析器保持 total,
-//! 溢出/畸形 token 丢弃, 等价该路为空(偏差在 helpers.rs 注释记录)。
+//! 基线 native 链 catch(Exception) 聚合抛错; parseWeekTokens(:1278)的 .toInt()
+//! 溢出 NumberFormatException 在四路(Html/X/XTable/Post)可达, checked 版本
+//! 中止整路并把 (路名, message) 送入 errors 通道; 其余路解析器 total,
+//! 畸形 token 丢弃等价该路为空(偏差在 helpers.rs 注释记录)。
 
 use std::sync::OnceLock;
 
@@ -14,7 +16,8 @@ use super::bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND;
 use super::course::JwCourse;
 use super::grammar::{self, java_parse_int, kotlin_trim};
 use super::helpers::{
-    distinct_courses, extract_day, first_int, kotlin_is_blank, parse_week_tokens, strip_markup,
+    distinct_courses, extract_day, first_int, kotlin_is_blank, parse_week_tokens_checked,
+    strip_markup,
 };
 use super::html;
 use super::orgjson;
@@ -89,6 +92,7 @@ pub const NATIVE_CHAIN_NAMES: [&str; 9] = [
 
 /// 基线 :47-49 全空且有异常时 IllegalStateException 的 message:
 /// errors.joinToString("\n") { "$name: ${error.message.orEmpty()}" }。
+/// errors 由 parse_jz_native_chain_with_errors 产出, 含四路溢出文案。
 pub fn failure_message(errors: &[(String, String)]) -> String {
     errors
         .iter()
@@ -98,28 +102,36 @@ pub fn failure_message(errors: &[(String, String)]) -> String {
 }
 
 /// parseJzNativeChain + (路名, 异常文案) 错误通道。
-/// 基线九路 catch(Exception) 聚合; Rust 侧九路均 total(溢出/畸形 token 丢弃
-/// 等价该路为空), 无异常产生点 → errors 恒空, 通道结构保留供 jw-3 诊断接线。
+/// 基线 :42 首个非空即 return 并丢弃已聚合 errors; 四路(Html/X/XTable/Post)的
+/// parseWeekTokens .toInt() 溢出中止整路(buildList 抛出, 已积累课程全弃),
+/// (路名, "For input string: \"数字串\"") 进入 errors; 其余路 total 无异常产生点。
 pub fn parse_jz_native_chain_with_errors(source: &str) -> (Vec<JwCourse>, Vec<(String, String)>) {
-    let parsers: [(&str, fn(&str) -> Vec<JwCourse>); 9] = [
-        (NATIVE_CHAIN_NAMES[0], parse_jz_html),
-        (NATIVE_CHAIN_NAMES[1], parse_jz_mtt),
-        (NATIVE_CHAIN_NAMES[2], parse_jz_wist),
-        (NATIVE_CHAIN_NAMES[3], parse_jz_hqu),
-        (NATIVE_CHAIN_NAMES[4], parse_jz_xjtu),
-        (NATIVE_CHAIN_NAMES[5], parse_jz_x),
-        (NATIVE_CHAIN_NAMES[6], parse_jz_post),
-        (NATIVE_CHAIN_NAMES[7], parse_jz_x_table),
-        (NATIVE_CHAIN_NAMES[8], parse_jz_xmu),
-    ];
-    let errors: Vec<(String, String)> = Vec::new();
-    for (_name, parser) in parsers {
-        let courses = parser(source);
-        if !courses.is_empty() {
-            return (courses, errors);
+    let mut errors: Vec<(String, String)> = Vec::new();
+    for (name, parser) in parsers() {
+        match parser(source) {
+            Ok(courses) if !courses.is_empty() => return (courses, Vec::new()),
+            Ok(_) => {}
+            Err(message) => errors.push((name.to_string(), message)),
         }
     }
     (Vec::new(), errors)
+}
+
+type RouteResult = Result<Vec<JwCourse>, String>;
+type Route = fn(&str) -> RouteResult;
+
+fn parsers() -> [(&'static str, Route); 9] {
+    [
+        (NATIVE_CHAIN_NAMES[0], parse_jz_html_checked),
+        (NATIVE_CHAIN_NAMES[1], |s| Ok(parse_jz_mtt(s))),
+        (NATIVE_CHAIN_NAMES[2], |s| Ok(parse_jz_wist(s))),
+        (NATIVE_CHAIN_NAMES[3], |s| Ok(parse_jz_hqu(s))),
+        (NATIVE_CHAIN_NAMES[4], |s| Ok(parse_jz_xjtu(s))),
+        (NATIVE_CHAIN_NAMES[5], parse_jz_x_checked),
+        (NATIVE_CHAIN_NAMES[6], parse_jz_post_checked),
+        (NATIVE_CHAIN_NAMES[7], parse_jz_x_table_checked),
+        (NATIVE_CHAIN_NAMES[8], |s| Ok(parse_jz_xmu(s))),
+    ]
 }
 
 /// WakeUpCompat.parseJzJson(:54-57): root 是 JSONArray → JwXbellsoftParser。
@@ -301,12 +313,17 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
 // ---------------------------------------------------------------------------
 
 pub fn parse_jz_html(source: &str) -> Vec<JwCourse> {
+    // total 旧出口: 溢出视为整路为空(旧行为), native 链走 checked 版。
+    parse_jz_html_checked(source).unwrap_or_default()
+}
+
+fn parse_jz_html_checked(source: &str) -> RouteResult {
     let doc = scraper::Html::parse_document(source);
     let table = html::select(&doc, "[id]")
         .into_iter()
         .find(|el| html::id(*el) == "1")
         .or_else(|| html::select_first(&doc, ".CourseFormTable, #CourseFormTable"));
-    let Some(table) = table else { return Vec::new() };
+    let Some(table) = table else { return Ok(Vec::new()) };
     let mut occupied_until = [0usize; 7];
     static NBSP_BR: OnceLock<Regex> = OnceLock::new();
     let nbsp_br = NBSP_BR.get_or_init(|| grammar::regex(r"(?i)&nbsp;\s*<br\s*/?>|<br\s*/?>\s*&nbsp;"));
@@ -326,7 +343,7 @@ pub fn parse_jz_html(source: &str) -> Vec<JwCourse> {
                 continue;
             }
             if html::has_class(td, "NotFixCourseTableTd") || html::has_class(td, "commentAlign") {
-                return out;
+                return Ok(out);
             }
             while day_index < 7 && occupied_until[day_index] > row_index {
                 day_index += 1;
@@ -377,7 +394,7 @@ pub fn parse_jz_html(source: &str) -> Vec<JwCourse> {
                     .and_then(|s| s.strip_suffix(')'))
                     .unwrap_or(after_paren);
                 let note = kotlin_trim(unparen).to_string();
-                for (from, to, course_type) in parse_week_tokens(&fields[week_index]) {
+                for (from, to, course_type) in parse_week_tokens_checked(&fields[week_index])? {
                     if from > 0 && to >= from {
                         out.push(JwCourse {
                             course_type,
@@ -398,7 +415,7 @@ pub fn parse_jz_html(source: &str) -> Vec<JwCourse> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// Character.isDigit(首字符): JDK17 digit 真值表(U+FFFF 以下), 补充平面数字对课表输入不可达。
@@ -414,8 +431,13 @@ fn unicode_decimal_first(s: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
+    // total 旧出口: 溢出视为整路为空(旧行为), native 链走 checked 版。
+    parse_jz_x_checked(source).unwrap_or_default()
+}
+
+fn parse_jz_x_checked(source: &str) -> RouteResult {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, ".wut_tablex") else { return Vec::new() };
+    let Some(table) = html::select_first(&doc, ".wut_tablex") else { return Ok(Vec::new()) };
     static NBSP: OnceLock<Regex> = OnceLock::new();
     let nbsp = NBSP.get_or_init(|| grammar::regex(r"&nbsp;|\u{00a0}"));
     let mut out = Vec::new();
@@ -441,7 +463,7 @@ pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
             let Some(nodes) = parse_jz_nodes(&strip_markup(fields[3 - shift])) else { continue };
             let teacher = strip_markup(fields[1 - shift]);
             let room = strip_markup(&fields[4 - shift..].join(""));
-            for (from, to, course_type) in parse_week_tokens(&strip_markup(fields[2 - shift])) {
+            for (from, to, course_type) in parse_week_tokens_checked(&strip_markup(fields[2 - shift]))? {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
                         course_type,
@@ -451,7 +473,7 @@ pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -459,8 +481,13 @@ pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
 // ---------------------------------------------------------------------------
 
 pub fn parse_jz_x_table(source: &str) -> Vec<JwCourse> {
+    // total 旧出口: 溢出视为整路为空(旧行为), native 链走 checked 版。
+    parse_jz_x_table_checked(source).unwrap_or_default()
+}
+
+fn parse_jz_x_table_checked(source: &str) -> RouteResult {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, ".x-table") else { return Vec::new() };
+    let Some(table) = html::select_first(&doc, ".x-table") else { return Ok(Vec::new()) };
     static BR: OnceLock<Regex> = OnceLock::new();
     let br = BR.get_or_init(|| grammar::regex(r"(?i)<br\s*/?>"));
     let mut out = Vec::new();
@@ -483,7 +510,7 @@ pub fn parse_jz_x_table(source: &str) -> Vec<JwCourse> {
             }
             let Some(day) = extract_day(&arrangement[1]) else { continue };
             let Some(nodes) = parse_jz_nodes(&arrangement[2]) else { continue };
-            for (from, to, course_type) in parse_week_tokens(&arrangement[0]) {
+            for (from, to, course_type) in parse_week_tokens_checked(&arrangement[0])? {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
                         course_type,
@@ -502,7 +529,7 @@ pub fn parse_jz_x_table(source: &str) -> Vec<JwCourse> {
             }
         }
     }
-    distinct_courses(out)
+    Ok(distinct_courses(out))
 }
 
 /// WakeUpCompat.parseJzNodes(:260-275) — 阿拉伯/中文节次。
@@ -769,9 +796,14 @@ fn parse_mtt_weeks(value: &str) -> Vec<(i32, i32, i32)> {
 // ---------------------------------------------------------------------------
 
 pub fn parse_jz_post(source: &str) -> Vec<JwCourse> {
+    // total 旧出口: 溢出视为整路为空(旧行为), native 链走 checked 版。
+    parse_jz_post_checked(source).unwrap_or_default()
+}
+
+fn parse_jz_post_checked(source: &str) -> RouteResult {
     let doc = scraper::Html::parse_document(source);
     let Some(table) = html::select_first(&doc, "[id^=jsTbl_], table.MsoNormalTable.mtt_table") else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     static HIDDEN: OnceLock<Regex> = OnceLock::new();
     let hidden = HIDDEN.get_or_init(|| grammar::regex(r"(?i)display\s*:\s*none"));
@@ -832,7 +864,7 @@ pub fn parse_jz_post(source: &str) -> Vec<JwCourse> {
                 })
                 .collect::<Vec<_>>()
                 .join(",");
-            for (from, to, course_type) in parse_week_tokens(&weeks_text) {
+            for (from, to, course_type) in parse_week_tokens_checked(&weeks_text)? {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
                         course_type,
@@ -842,7 +874,7 @@ pub fn parse_jz_post(source: &str) -> Vec<JwCourse> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------

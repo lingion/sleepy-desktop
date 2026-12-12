@@ -4,8 +4,9 @@
 //! org.json JSONObject 的键迭代是 HashMap 顺序: 本层用 java_hash_order 仿真
 //! (32 位 hash 散布 + 桶序, 桶内插入序)。serde_json Map 默认 BTreeMap 字母序,
 //! 插入序由 orgjson Parser 在 map.insert 处捕获(KeyOrder sidecar)传入。
-//! 偏差记录: Kotlin toInt() 溢出抛 NumberFormatException, Rust 侧解析器保持 total,
-//! 溢出的数字 token 丢弃(等价于 native 链 catch 后该路为空)。
+//! 偏差记录: 非 jz 链解析器保持 total, 溢出数字 token 丢弃; jz native 链四路
+//! (Html/X/XTable/Post)的 parseWeekTokens .toInt() 溢出经 parse_week_tokens_checked
+//! 上抛中止整路, 进入 errors 通道(NumberFormatException 文案逐字)。
 
 use std::sync::OnceLock;
 
@@ -102,6 +103,42 @@ pub(crate) fn parse_week_tokens(value: &str) -> Vec<(i32, i32, i32)> {
             }
         })
         .collect()
+}
+
+/// parseWeekTokens 的异常传播版(:1268-1281): Kotlin .toInt() 对 Int 范围外
+/// 数字串抛 NumberFormatException, message = For input string: "数字串"。
+/// 基线该异常从调用路 buildList 抛出中止整路, jz native 链四路
+/// (parseJzHtml/X/XTable/Post)经本函数把异常送入 errors 通道。
+pub(crate) fn parse_week_tokens_checked(value: &str) -> Result<Vec<(i32, i32, i32)>, String> {
+    if kotlin_is_blank(value) {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for raw in value.replace('周', "").split([',', '，', ';', '；']) {
+        let token = grammar::kotlin_trim(raw);
+        if token.is_empty() {
+            continue;
+        }
+        let course_type = if token.contains('单') {
+            1
+        } else if token.contains('双') {
+            2
+        } else {
+            0
+        };
+        let mut numbers: Vec<i32> = Vec::new();
+        for run in ascii_number_runs(token) {
+            // run 是纯 ASCII 数字串, java_parse_int 返回 None 只可能是 Int 溢出。
+            let n = grammar::java_parse_int(run)
+                .ok_or_else(|| format!("For input string: \"{run}\""))?;
+            numbers.push(n);
+        }
+        if numbers.is_empty() {
+            continue;
+        }
+        out.push((numbers[0], numbers.get(1).copied().unwrap_or(numbers[0]), course_type));
+    }
+    Ok(out)
 }
 
 /// WakeUpCompat.parseJson(:1283-1291): trim 后 { → JSONObject, [ → JSONArray, 其余 null;
