@@ -1,0 +1,84 @@
+//! 双栏/单栏几何判定与双栏排版常量 (DESIGN.md 不变量 1/2/3)。
+//! 基线证据 (b356e2349, ui/nav/SleepyNavHost.kt):
+//! - :636 isCompact = widthSizeClass Compact (M3 窗口类: 宽 < 600dp);
+//!   sizeClass == null 也按 Compact (桌面宿主已提供窗口类, 该分支不移植)。
+//! - :640 portrait = screenWidthDp < screenHeightDp (逐帧真实几何, 不用 orientation 枚举)。
+//! - :642 if (!isCompact && !portrait) 双栏。
+//! - :777-779 外层 padding horizontal 16 vertical 12, spacedBy(16)。
+//! - :784/:810 两半 weight(1f) 等分; :786/:812 clip RoundedCornerShape(16.dp)。
+//! - :803 沟槽 width(12.dp) 背景色。
+//! - :652 effectiveRightTab = currentTab == Schedule ? Today : currentTab。
+//! 桌面 dp 换算: egui 逻辑像素即 dp (pixels_per_point 处理 DPI)。
+
+/// 双栏宽度阈: M3 WindowWidthSizeClass.Compact 上界 (宽 >= 600dp 非 Compact)。
+pub const SPLIT_MIN_WIDTH: f32 = 600.0;
+
+/// 双栏/单栏判定 (DESIGN.md 不变量 1)。纯函数无缓存: 宿主每帧用当前窗口
+/// 逻辑尺寸调用, 几何变化当帧生效。当且仅当 宽>=600 且 宽>=高 时双栏;
+/// 竖屏 (宽<高) 永远单栏; 正方形 (宽==高>=600) 双栏。
+pub fn is_split(width: f32, height: f32) -> bool {
+    width >= SPLIT_MIN_WIDTH && width >= height
+}
+
+/// 外层水平 padding (:778 padding(horizontal = 16.dp))。
+pub const OUTER_PADDING_HORIZONTAL: f32 = 16.0;
+/// 外层垂直 padding (:778 padding(vertical = 12.dp))。
+pub const OUTER_PADDING_VERTICAL: f32 = 12.0;
+/// 两半间距 (:779 Arrangement.spacedBy(16.dp))。
+pub const HALF_SPACING: f32 = 16.0;
+/// 背景色沟槽宽 (:803 width(12.dp))。
+pub const GUTTER_WIDTH: f32 = 12.0;
+/// 左右卡圆角 (:786/:812 RoundedCornerShape(16.dp))。
+pub const CARD_CORNER_RADIUS: f32 = 16.0;
+/// Rail 跑道胶囊宽 (:1019 size(width = 64.dp))。
+pub const COMBINED_CAPSULE_WIDTH: f32 = 64.0;
+/// Rail 跑道胶囊高 (:1019 size(height = 32.dp))。
+pub const COMBINED_CAPSULE_HEIGHT: f32 = 32.0;
+
+/// 双栏排版解算结果 (逻辑 dp)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitGeometry {
+    /// 外层 padding 之后的内容宽。
+    pub content_width: f32,
+    /// 外层 padding 之后的内容高。
+    pub content_height: f32,
+    /// 左右两半各自宽度 (weight(1f) 等分, 扣沟槽与间距)。
+    pub half_width: f32,
+}
+
+/// 双栏几何纯函数 (:777-816): padding 16/12, spacedBy 16, 沟槽 12,
+/// 两半 weight(1f) 等分剩余宽度。仅在 is_split 为真时由宿主调用。
+pub fn split_geometry(width: f32, height: f32) -> SplitGeometry {
+    let content_width = width - 2.0 * OUTER_PADDING_HORIZONTAL;
+    let content_height = height - 2.0 * OUTER_PADDING_VERTICAL;
+    let half_width = (content_width - GUTTER_WIDTH - HALF_SPACING) / 2.0;
+    SplitGeometry {
+        content_width,
+        content_height,
+        half_width,
+    }
+}
+
+/// 右半 tab 派生 (:652): 课表选中时右半显示今日, 其余原样。
+pub fn effective_right_tab(current: crate::shell::tabs::Tab) -> crate::shell::tabs::Tab {
+    use crate::shell::tabs::Tab;
+    if current == Tab::Schedule {
+        Tab::Today
+    } else {
+        current
+    }
+}
+
+/// 双栏左右分派: 左半课表永久固定, 右半为派生 tab。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitPanes {
+    pub left: crate::shell::tabs::Tab,
+    pub right: crate::shell::tabs::Tab,
+}
+
+pub fn split_panes(current: crate::shell::tabs::Tab) -> SplitPanes {
+    SplitPanes {
+        left: crate::shell::tabs::Tab::Schedule,
+        right: effective_right_tab(current),
+    }
+}
