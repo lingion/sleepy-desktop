@@ -33,12 +33,16 @@ pub(crate) fn kotlin_to_long(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
 }
 
-/// Kotlin Char.isWhitespace = java.lang.Character.isWhitespace ∪ isSpaceChar:
-/// (ASCII 0x09..0x0D / 0x1C..0x20) ∪ Unicode 空格分隔符 Zs(含 NBSP U+00A0, 不含 U+2007/U+202F)
-/// ∪ U+2028/U+2029。注意 NEL U+0085 不在其中(Java isWhitespace 排除), Rust char::is_whitespace 含它。
+/// Kotlin Char.isWhitespace = java.lang.Character.isWhitespace ∪ isSpaceChar。
+/// isSpaceChar 对全部 Zs/Zl/Zp 为 true(含 NBSP U+00A0、FIGURE SPACE U+2007、NARROW NBSP U+202F);
+/// isWhitespace 覆盖 0x09..0x0D/0x1C..0x20 与 Zs/Zl/Zp 但排除非断行空格 A0/2007/202F, 不含 NEL U+0085。
+/// 并集 = {09..0D, 1C..20} ∪ 全部 Zs/Zl/Zp。实现 = 显式 09..0D/1C..20/2007
+/// + Rust White_Space(含 A0/202F/2028/2029, 不含 2007, 含 0085)去 0085。
+/// 全 Unicode 码点已对 JDK 两函数语义逐点核验零分歧(shell-2 Fix round 2)。
+/// theme 域 course_color.rs/custom.rs 两副本同判定式, 变更须三处同步。
 pub(crate) fn kotlin_char_is_whitespace(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
-        || (c.is_whitespace() && !matches!(c, '\u{0085}' | '\u{2007}' | '\u{202F}'))
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
+        || (c.is_whitespace() && c != '\u{0085}')
 }
 
 /// Kotlin String.trim(): 剥去首尾 Char.isWhitespace(见上, Unicode 口径, 含全角空格/NBSP)。
@@ -103,3 +107,34 @@ pub(crate) fn monday_of(date: NaiveDate) -> NaiveDate {
 
 /// Kotlin sortedSetOf<Int>: 升序去重集合的 Rust 对位。
 pub(crate) type IntSet = BTreeSet<i32>;
+
+#[cfg(test)]
+mod whitespace_tests {
+    use super::{kotlin_char_is_whitespace, kotlin_is_blank, kotlin_trim};
+
+    #[test]
+    fn figure_space_and_narrow_nbsp_are_whitespace() {
+        // JDK Character.isSpaceChar 对全部 Zs 为 true(含 U+2007/U+202F),
+        // isWhitespace 虽排除二者, Kotlin Char.isWhitespace 取并集仍 true。
+        assert!(kotlin_char_is_whitespace('\u{2007}'), "FIGURE SPACE 应为空白");
+        assert!(kotlin_char_is_whitespace('\u{202F}'), "NARROW NBSP 应为空白");
+        assert!(kotlin_is_blank("\u{2007}"));
+        assert!(kotlin_is_blank("\u{202F}"));
+        assert_eq!(kotlin_trim("\u{202F}x\u{2007}"), "x");
+    }
+
+    #[test]
+    fn jdk_edge_chars_1c_1f_true_nel_false_nbsp_true() {
+        for c in ['\u{1C}', '\u{1D}', '\u{1E}', '\u{1F}'] {
+            assert!(kotlin_char_is_whitespace(c), "U+{:04X} 应为空白", c as u32);
+        }
+        assert!(!kotlin_char_is_whitespace('\u{0085}'), "NEL 非空白");
+        assert!(!kotlin_is_blank("\u{0085}"));
+        assert_eq!(kotlin_trim("\u{0085}x\u{0085}"), "\u{0085}x\u{0085}");
+        assert!(kotlin_char_is_whitespace('\u{00A0}'), "NBSP 应为空白");
+        assert!(kotlin_char_is_whitespace('\u{2028}'), "Zl 应为空白");
+        assert!(kotlin_char_is_whitespace('\u{2029}'), "Zp 应为空白");
+        assert!(kotlin_char_is_whitespace('\u{3000}'), "全角空格应为空白");
+        assert!(!kotlin_char_is_whitespace('x'));
+    }
+}
