@@ -2851,6 +2851,7 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
+ "sleepy-core",
  "thiserror 2.0.21",
 ]
 
