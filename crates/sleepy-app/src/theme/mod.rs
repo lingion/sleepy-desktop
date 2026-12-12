@@ -2,5 +2,6 @@
 //! (`ui/theme/Theme.kt`, frozen reference b356e2349).
 
 pub mod fonts;
+pub mod palette;
 pub mod shape;
 pub mod type_scale;
