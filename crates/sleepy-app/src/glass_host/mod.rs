@@ -4,6 +4,7 @@
 //! 只有 cargo check;真实渲染验证归 CI xvfb+llvmpipe(desktop-2 矩阵)。
 
 pub mod plan;
+pub mod vertical_paint;
 
 /// haze 第二槽分离高斯 shader(两趟一维,CLAMP 边缘,权重上限半径 63)。
 pub const HAZE_BLUR_WGSL: &str = include_str!("haze_blur.wgsl");
