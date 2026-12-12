@@ -610,6 +610,29 @@ fn both_modes_share_seed_theme_but_differ_in_brightness() {
 // ============================ 派生引擎探针逐位锁 ============================
 
 #[test]
+fn trim_treats_file_separators_1c_1f_as_whitespace() {
+    // JDK Character.isWhitespace 对 U+001C..U+001F 返回 true(Kotlin trim 剥除);
+    // Rust White_Space 不含它们, 判定式必须显式覆盖(与 core format 同口径)。
+    assert_eq!(CustomSchemeDeriver::parse_hex_argb(" #6750A4\u{1C}"), Some(0xFF6750A4));
+    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{1F}#6750A4\u{1E}"), Some(0xFF6750A4));
+}
+
+#[test]
+fn nel_0085_is_not_whitespace_for_blank_checks() {
+    // Java isWhitespace 排除 NEL U+0085: 包裹 NEL 的 id 非 blank,
+    // 主题 id 存取与 save_draft 均不得当空白处理。
+    // 纯 NEL id 是判别点: Java 口径非 blank(保留), Rust White_Space 口径误判 blank(被换/被跳)。
+    let nel_id = "\u{85}";
+    let mut draft = sample();
+    draft.id = nel_id.to_string();
+    let saved = save_draft(&draft, &|| "SHOULD-NOT-BE-USED".to_string());
+    assert_eq!(saved.id, nel_id, "NEL 包裹 id 非 blank, 不注入 UUID");
+    let json = CustomThemeCore::to_json(&[saved.clone()]);
+    let parsed = CustomThemeCore::parse(&json);
+    assert_eq!(parsed, vec![saved], "NEL id 行不得被 blank 过滤跳过");
+}
+
+#[test]
 fn parse_hex_valid_and_invalid_cases() {
     for (hex, expected) in [
         ("#7C4DFF", Some(0xFF7C4DFFu32)),
@@ -625,7 +648,7 @@ fn parse_hex_valid_and_invalid_cases() {
     ] {
         assert_eq!(CustomSchemeDeriver::parse_hex_argb(hex), expected, "parse_hex({hex:?})");
     }
-    // Long.parseLong 带符号 + toInt 截断: "#-00001" → -1L → or 无(9位) → toInt = 0xFFFFFFFF
+    // Long.parseLong 带符号 + toInt 截断: "#-00001"(7 字符, 6 位 body 含符号) → -1L → 0xFF000000 or → toInt = 0xFFFFFFFF
     assert_eq!(CustomSchemeDeriver::parse_hex_argb("#-00001"), Some(0xFFFFFFFF));
     // 8 位 body 带 alpha 原样保留
     assert_eq!(CustomSchemeDeriver::parse_hex_argb("#807C4DFF"), Some(0x807C4DFF));

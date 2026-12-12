@@ -50,18 +50,14 @@ pub fn java_string_hash_code(s: &str) -> i32 {
 }
 
 /// Kotlin Char.isWhitespace = Character.isWhitespace || Character.isSpaceChar。
-/// 与 core format 模块 kotlin_char_is_whitespace 同语义(core 侧 pub(crate) 不可消费,
-/// 此处按同一 JDK 定义复刻)。
+/// 判定式逐字对齐 core format/mod.rs:39-42 kotlin_char_is_whitespace(core 侧
+/// pub(crate) 不可消费, 此处复刻并承担同步义务: core 该函数变更时本副本须跟改)。
+/// ASCII 0x09..0x0D 与 0x1C..0x20 显式覆盖(含文件/组/记录/单元分隔符);
+/// Rust White_Space 补集排除 NEL U+0085(Java isWhitespace 不含)与 2007/202F
+/// (NBSP 类经 isSpaceChar 已含 00A0)。
 fn kotlin_char_is_whitespace(c: char) -> bool {
-    // Character.isSpaceChar: Unicode 空间分隔符(Zs/Zl/Zp)。
-    let space_char = matches!(
-        c,
-        '\u{0020}' | '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}'
-            | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    );
-    // Character.isWhitespace: Unicode 空白但排除 NBSP/2007/202F。
-    let java_ws = c.is_whitespace() && !matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}');
-    space_char || java_ws
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
+        || (c.is_whitespace() && !matches!(c, '\u{0085}' | '\u{2007}' | '\u{202F}'))
 }
 
 /// Kotlin String.isBlank。

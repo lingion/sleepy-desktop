@@ -38,14 +38,12 @@ pub const DEFAULT_SURFACE_CHROMA: f64 = 8.0;
 
 // ============================ JVM 语义助手 (与 course_color 同源, 源文件各自独立实现) ============================
 
+/// 判定式逐字对齐 core format/mod.rs:39-42 kotlin_char_is_whitespace(core 侧
+/// pub(crate) 不可消费, 此处复刻并承担同步义务: core 该函数变更时本副本须跟改;
+/// course_color.rs 同名副本同口径)。U+001C..U+001F 为 Java true, NEL U+0085 为 Java false。
 fn kotlin_char_is_whitespace(c: char) -> bool {
-    let space_char = matches!(
-        c,
-        '\u{0020}' | '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}'
-            | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    );
-    let java_ws = c.is_whitespace() && !matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}');
-    space_char || java_ws
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
+        || (c.is_whitespace() && !matches!(c, '\u{0085}' | '\u{2007}' | '\u{202F}'))
 }
 
 fn kotlin_is_blank(s: &str) -> bool {

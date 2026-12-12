@@ -8,7 +8,7 @@
 use egui::Color32;
 use sleepy_app::theme::course_color::{
     group_source_color_hex, has_custom_color, has_custom_color_hex, hue_of_argb, hue_of_color,
-    hsl_to_color, hsl_to_color_int, is_palette_dark, luminance_argb, luminance_color,
+    hsl_to_color, hsl_to_color_int, is_palette_dark, kotlin_is_blank, luminance_argb, luminance_color,
     pick_course_color_compose, pick_course_color_compose_with_group_rows, pick_course_color_int,
     pick_course_color_int_with_group_rows, plan_hues_for_groups, resolve_anchor,
     resolve_hue_with_spacing, safe_arc_hue, stable_hue, text_color_on_color, text_color_on_int,
@@ -521,6 +521,17 @@ fn group_source_color_hex_picks_min_id_group_row() {
         multi_course(2, "#FF00FF00", course_color_mode::CUSTOM),
     ];
     assert_eq!(group_source_color_hex(&rows), "#FFFF0000");
+}
+
+#[test]
+fn kotlin_is_blank_jdk_edge_chars_1c_1f_true_nel_false() {
+    // JDK Character.isWhitespace: U+001C..U+001F true, NEL U+0085 false。
+    // 组 id 过滤/哨兵判定共用此口径(与 core format 同判定式)。
+    for c in ['\u{1C}', '\u{1D}', '\u{1E}', '\u{1F}'] {
+        assert!(kotlin_is_blank(&c.to_string()), "U+{:04X} 应为 blank", c as u32);
+    }
+    assert!(!kotlin_is_blank("\u{85}"), "NEL 非 blank");
+    assert!(!kotlin_is_blank("\u{85}g1\u{85}"), "NEL 包裹组 id 非 blank");
 }
 
 #[test]
