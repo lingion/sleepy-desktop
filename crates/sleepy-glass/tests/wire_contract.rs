@@ -6,7 +6,8 @@ use bytemuck::Zeroable;
 use sleepy_glass::pipeline::atlas::haze_atlas;
 use sleepy_glass::pipeline::blur::gaussian_kernel_1d;
 use sleepy_glass::pipeline::wire::{
-    blur_uniform, blur_uniform_bytes, haze_blur_pass_pair, uniform_bytes, MAX_BLUR_RADIUS,
+    blur_uniform, blur_uniform_bytes, fallback_uniform, fallback_uniform_bytes,
+    haze_blur_pass_pair, haze_sampling_pair, uniform_bytes, FallbackInput, MAX_BLUR_RADIUS,
 };
 use sleepy_glass::shader::{uniform_size_bytes, GlassUniforms};
 
@@ -102,4 +103,44 @@ fn haze_pass_pair_reads_atlas_then_temp_writes_haze_slot() {
 fn haze_pass_pair_skips_identity_kernel() {
     let atlas = haze_atlas([100.0, 60.0], [0.0, 0.0], 0.0, 0.0, 0.0);
     assert!(haze_blur_pass_pair(&atlas, 0.0).is_none(), "σ≤0 恒等,pass 跳过");
+}
+#[test]
+fn haze_sampling_pair_offsets_slots_in_dp() {
+    // 100×60 内容,12σ,padding 36;density=2(纹理 px per dp=2)。
+    let atlas = haze_atlas([100.0, 60.0], [0.0, 0.0], 12.0, 0.0, 0.0);
+    let (clear, haze) = haze_sampling_pair(&atlas, 2.0);
+    // pane 原点=sourceOrigin(36,36)+槽原点:clear=(36,36) → −18 dp。
+    // (Shader.kt sampling 契约:originPx 是 pane 原点在纹理中的 px,含 padding。)
+    assert_eq!(&clear[0..4], &[-18.0, -18.0, 0.5, 0.5]);
+    // 100×60:width>height → horizontal=false,haze 槽在下(短轴规则),
+    // 原点=(36+0,36+60)=(36,96) → −18,−48 dp。
+    assert_eq!(haze[0], -18.0);
+    assert_eq!(haze[1], -48.0);
+    // clamp 是槽像素中心 [l+.5,t+.5,r−.5,b−.5]。
+    assert_eq!(&clear[4..8], &[0.5, 0.5, 99.5, 59.5]);
+    assert_eq!(&haze[4..8], &[0.5, 60.5, 99.5, 119.5]);
+}
+
+#[test]
+fn fallback_uniform_bytes_layout_is_128_and_tier_drives_blur_flag() {
+    let input = FallbackInput {
+        origin_px: [0.0, 0.0],
+        density: 2.0,
+        sampling: [0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 99.5, 59.5],
+        atlas_size_px: [100.0, 60.0],
+        pane_size_dp: [50.0, 30.0],
+        tint: [1.0, 1.0, 1.0, 0.5],
+        corners_dp: [12.0, 12.0, 12.0, 12.0],
+        border: [1.0, 1.0, 1.0, 0.12],
+    };
+    let v = fallback_uniform(&input, sleepy_glass::pipeline::decide::PipelineTier::BlurVibrancy);
+    assert_eq!(v.params[0], 1.0, "BlurVibrancy 档采样+vibrancy");
+    assert_eq!(v.params[1], 1.0, "0.5dp×density=1px 发丝");
+    let t = fallback_uniform(&input, sleepy_glass::pipeline::decide::PipelineTier::TintOnly);
+    assert_eq!(t.params[0], 0.0, "TintOnly 不采样");
+    let bytes = fallback_uniform_bytes(&v);
+    assert_eq!(bytes.len(), 128);
+    // frame 在偏移 0:0 原点负零怪癖。
+    let x = f32::from_le_bytes(bytes[0..4].try_into().unwrap());
+    assert_eq!(x.to_bits(), (-0.0f32).to_bits());
 }

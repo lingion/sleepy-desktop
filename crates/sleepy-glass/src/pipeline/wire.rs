@@ -107,3 +107,98 @@ pub fn haze_blur_pass_pair(atlas: &HazeAtlas, sigma_px: f32) -> Option<[BlurUnif
     );
     Some([h, v])
 }
+/// haze 双槽 sampling 对(clear/haze 各 8 float,uSample+uClamp)。
+/// Effect.kt:250-262:两槽各自 origin=(sourceOrigin+slotOrigin) 折 dp 取负,
+/// clamp=槽像素中心(atlas::sampling 逐字复用)。
+pub fn haze_sampling_pair(atlas: &HazeAtlas, texels_per_dp: f32) -> ([f32; 8], [f32; 8]) {
+    let clear_origin = [
+        atlas.source_origin_px[0] + atlas.clear_bounds_px.left,
+        atlas.source_origin_px[1] + atlas.clear_bounds_px.top,
+    ];
+    let haze_origin = [
+        atlas.source_origin_px[0] + atlas.haze_bounds_px.left,
+        atlas.source_origin_px[1] + atlas.haze_bounds_px.top,
+    ];
+    (
+        super::atlas::sampling(clear_origin, texels_per_dp, atlas.clear_bounds_px),
+        super::atlas::sampling(haze_origin, texels_per_dp, atlas.haze_bounds_px),
+    )
+}
+
+/// 降级档 tint/blur 合成 pass 的输入(纯数据)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FallbackInput {
+    pub origin_px: [f32; 2],
+    pub density: f32,
+    pub sampling: [f32; 8],
+    pub atlas_size_px: [f32; 2],
+    pub pane_size_dp: [f32; 2],
+    pub tint: [f32; 4],
+    pub corners_dp: [f32; 4],
+    pub border: [f32; 4],
+}
+
+/// 降级档 uniform 装配(GPU 侧布局见 fallback_uniform_bytes)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FallbackUniform {
+    pub frame: [f32; 4],
+    pub sample: [f32; 4],
+    pub clamp: [f32; 4],
+    pub size_shape: [f32; 4],
+    pub tint: [f32; 4],
+    pub corners: [f32; 4],
+    pub border: [f32; 4],
+    pub params: [f32; 4],
+}
+
+/// 降级档装配:BlurVibrancy=采样+sat1.5 vibrancy+tint+0.5dp 发丝
+/// (Effect.kt:59-74);TintOnly=不采样,仅 tint+发丝(GlassControlModifier:275-278)。
+/// params=(blurEnabled, hairlinePx, 保留, 保留)。
+pub fn fallback_uniform(
+    input: &FallbackInput,
+    tier: crate::pipeline::decide::PipelineTier,
+) -> FallbackUniform {
+    let blur_enabled = tier == crate::pipeline::decide::PipelineTier::BlurVibrancy;
+    FallbackUniform {
+        frame: super::frame::frame_uniform(input.origin_px, input.density),
+        sample: [input.sampling[0], input.sampling[1], input.sampling[2], input.sampling[3]],
+        clamp: [input.sampling[4], input.sampling[5], input.sampling[6], input.sampling[7]],
+        size_shape: [
+            input.atlas_size_px[0],
+            input.atlas_size_px[1],
+            input.pane_size_dp[0],
+            input.pane_size_dp[1],
+        ],
+        tint: input.tint,
+        corners: input.corners_dp,
+        border: input.border,
+        params: [
+            if blur_enabled { 1.0 } else { 0.0 },
+            crate::fallback::cpu_hairline_width_dp(input.density),
+            0.0,
+            0.0,
+        ],
+    }
+}
+
+/// 8×vec4f=128 字节,字段序与 WGSL FallbackUniforms 一致。
+pub fn fallback_uniform_bytes(f: &FallbackUniform) -> [u8; 128] {
+    let mut bytes = [0u8; 128];
+    let mut off = 0;
+    for v in f
+        .frame
+        .into_iter()
+        .chain(f.sample)
+        .chain(f.clamp)
+        .chain(f.size_shape)
+        .chain(f.tint)
+        .chain(f.corners)
+        .chain(f.border)
+        .chain(f.params)
+    {
+        bytes[off..off + 4].copy_from_slice(&v.to_le_bytes());
+        off += 4;
+    }
+    debug_assert_eq!(off, 128);
+    bytes
+}
