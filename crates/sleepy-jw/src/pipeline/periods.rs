@@ -294,7 +294,7 @@ pub fn resolve_combo(base_json: &str, combo_json: &str, date: NaiveDate) -> Opti
 /// ImportedPeriodTableDraft.usableComboScheduleJson(:8-12): 不可用组合清空,
 /// 课程仍按 base 作息导入。
 pub fn usable_combo_schedule_json(confirmed_time_json: &str, combo_schedule_json: &str) -> String {
-    if combo_schedule_json.chars().all(char::is_whitespace) {
+    if sleepy_core::format::kotlin_is_blank(combo_schedule_json) {
         return String::new();
     }
     if validate_combo(confirmed_time_json, combo_schedule_json).is_some() {
@@ -313,7 +313,7 @@ pub fn imported_period_table_draft(
     combo_schedule_json: &str,
 ) -> Result<Option<PeriodTable>, String> {
     if binding_id.is_some() {
-        if !combo_schedule_json.chars().all(char::is_whitespace) {
+        if !sleepy_core::format::kotlin_is_blank(combo_schedule_json) {
             return Err("组合时段不能绑定已有共享作息表，请选择新建作息表".to_string());
         }
         return Ok(None);

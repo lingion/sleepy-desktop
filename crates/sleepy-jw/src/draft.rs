@@ -15,61 +15,10 @@ use crate::script::grammar::kotlin_trim;
 // org.json opt 语义(草稿 Codec 依赖, 与 serde 默认强类型不同)
 // ---------------------------------------------------------------------------
 
-/// Kotlin String.toIntOrNull 逐字语义: 按 UTF-16 Char 迭代走
-/// Character.digit(cp,10) — BMP 内 Unicode Nd(全角/阿拉伯-印度/天城体等)
-/// 合法; 增补平面(U+1D7D8 数学数字族等)char 重载不识别 → None。
-/// 无 trim、+/- 前缀、i32 负值域累加(-2147483648 合法, +2147483648 拒绝)。
-/// 同步义务: 与 crates/sleepy-app/src/desktop/reminder.rs 的收口版
-/// kotlin_to_int_or_null/character_digit_10 同语义(core-5 将做 pub 收敛,
-/// 收敛前任一侧改动必须三副本同步)。
-pub fn kotlin_to_int_or_null(raw: &str) -> Option<i32> {
-    let (negative, digits) = match raw.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, raw.strip_prefix('+').unwrap_or(raw)),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    // Java Integer.parseInt 口径: 逐位累加负值域避免 i32::MIN 边界特判。
-    let mut acc: i32 = 0;
-    for c in digits.chars() {
-        let d = character_digit_10(c)? as i32;
-        acc = acc.checked_mul(10)?.checked_sub(d)?;
-    }
-    if negative { Some(acc) } else { acc.checked_neg() }
-}
-
-/// Java Character.digit(ch, 10): BMP 内 Unicode Nd 按块内偏移取值, 其他 → None。
-/// Kotlin toIntOrNull 按 UTF-16 Char 迭代, char 重载只及 BMP: 入口收窄
-/// >0xFFFF 一律 None(增补平面代理对 digit=-1)。Nd 恒为 10 连续码点一块,
-/// 自块首向后走 ≤9 步命中块首即得偏移; 非 Nd ≤9 步内必遇非 Nd 提前退出。
-/// 同步义务: 与 sleepy-app/src/desktop/reminder.rs character_digit_10 同实现。
-fn character_digit_10(c: char) -> Option<u32> {
-    if c as u32 > 0xFFFF {
-        return None;
-    }
-    if c.is_ascii_digit() {
-        return Some(c as u32 - '0' as u32);
-    }
-    use fancy_regex::Regex;
-    use std::sync::LazyLock;
-    static ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
-    let is_nd = |ch: char| {
-        let mut buf = [0u8; 4];
-        ND.is_match(ch.encode_utf8(&mut buf)).unwrap_or(false)
-    };
-    if !is_nd(c) {
-        return None;
-    }
-    let mut cp = c as u32;
-    for offset in 0..9u32 {
-        match cp.checked_sub(1).and_then(char::from_u32) {
-            Some(prev) if is_nd(prev) => cp -= 1,
-            _ => return Some(offset),
-        }
-    }
-    Some(9) // 连退 9 步皆 Nd, Nd 块恒 10 码点 → c 必为块内第 9 位
-}
+/// Kotlin String.toIntOrNull — core-5 收敛后直接 re-export core 公共单点
+/// (真源 = sleepy_core::format::kotlin_to_int, 底层 JDK17 oracle 冻结表,
+/// UTF-16 迭代增补平面拒/i32 溢出拒/不 trim), 本地副本与同步义务已删。
+pub use sleepy_core::format::kotlin_to_int as kotlin_to_int_or_null;
 
 /// JSONObject.optString(key, fallback): NULL/缺失 → fallback, 其余 toString。
 fn opt_string(map: &Map<String, Value>, key: &str, fallback: &str) -> String {
@@ -566,25 +515,10 @@ impl JwSgSourceMetadata {
     }
 }
 
-/// Kotlin String.toLongOrNull 逐字语义(基线消费点 JwSgSourceMetadata.kt:41):
-/// 与 toIntOrNull 同一 UTF-16 Char / Character.digit(cp,10) 口径, i64 负值域
-/// 累加。该消费点上游限定 value is Number(org.json 只把 ASCII 数字串转
-/// Number), 实际输入恒 ASCII, 但函数本体保持完整 Kotlin 语义。
-/// 同步义务: character_digit_10 与 sleepy-app reminder.rs 副本同实现(core-5 收敛)。
+/// Kotlin String.toLongOrNull(基线消费点 JwSgSourceMetadata.kt:41) —
+/// core-5 收敛: 消费 core 公共单点(JDK17 oracle 口径), 本地副本已删。
 fn kotlin_to_int64_or_null(raw: &str) -> Option<i64> {
-    let (negative, digits) = match raw.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, raw.strip_prefix('+').unwrap_or(raw)),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let mut acc: i64 = 0;
-    for c in digits.chars() {
-        let d = character_digit_10(c)? as i64;
-        acc = acc.checked_mul(10)?.checked_sub(d)?;
-    }
-    if negative { Some(acc) } else { acc.checked_neg() }
+    sleepy_core::format::kotlin_to_long(raw)
 }
 
 // ---------------------------------------------------------------------------

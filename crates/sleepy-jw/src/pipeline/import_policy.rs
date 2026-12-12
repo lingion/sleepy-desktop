@@ -18,7 +18,8 @@ use sleepy_core::time_table::{
 /// parseFlexibleLocalTime(TimeTableUtils.kt:1043-1053): trim 后 split(':'),
 /// 至少两段, 段宽不限(可 8:5), 可带秒; 超界/非数返回 None。
 fn flexible_local_time(raw: &str) -> Option<NaiveTime> {
-    let trimmed = raw.trim();
+    // Kotlin trim (JDK 空白集) — core-5 收敛: 不用 Rust trim(U+001C-001F/U+0085 分叉)。
+    let trimmed = sleepy_core::format::kotlin_trim(raw);
     if trimmed.is_empty() {
         return None;
     }
@@ -186,7 +187,8 @@ pub fn time_json_for_append(current: &str, incoming: &str, required_nodes: i32, 
 /// CourseImportPolicy.mergeTimeJson(:12-19): 保既有槽含边缘槽, 只补缺节,
 /// node 键去重(末次值优先)后按 node 排序, 无增量原样返回。
 pub fn merge_time_json(current: &str, incoming: &str, required_nodes: i32) -> String {
-    let blank = |s: &str| s.chars().all(char::is_whitespace);
+    // Kotlin isBlank (JDK 空白集) — core-5 收敛, 不用 Rust White_Space。
+    let blank = sleepy_core::format::kotlin_is_blank;
     let current_rows = if blank(current) { Vec::new() } else { parse_time_slot_rows(current) };
     let incoming_rows = if blank(incoming) { Vec::new() } else { parse_time_slot_rows(incoming) };
     // Kotlin: mergeMostComplete(incoming, current, ...) — 入参序不可颠倒。
@@ -299,7 +301,7 @@ pub fn required_nodes_for_import(parse_result: &ParseResult) -> i32 {
 
 /// PeriodTableEntity.effectiveTimeJson(:78-88): 组合可用则按日解析, 损坏回退 base。
 pub fn effective_time_json(period: &PeriodTable, date: chrono::NaiveDate) -> String {
-    if period.combo_schedule_json.chars().all(char::is_whitespace) {
+    if sleepy_core::format::kotlin_is_blank(&period.combo_schedule_json) {
         return period.time_json.clone();
     }
     crate::pipeline::periods::resolve_combo(&period.time_json, &period.combo_schedule_json, date)
