@@ -4,7 +4,7 @@
 
 use std::io::Write;
 
-use sleepy_core::migration::package::{self, MigrationPackageException};
+use sleepy_core::migration::package;
 use sleepy_core::migration::{Manifest, MigrationModule, MigrationModuleDeps, FORMAT, VERSION};
 
 fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
