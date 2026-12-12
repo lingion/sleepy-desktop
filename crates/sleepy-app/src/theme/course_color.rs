@@ -49,23 +49,9 @@ pub fn java_string_hash_code(s: &str) -> i32 {
     h
 }
 
-/// Kotlin Char.isWhitespace = Character.isWhitespace ∪ Character.isSpaceChar。
-/// isSpaceChar 对全部 Zs/Zl/Zp 为 true(含 NBSP U+00A0、FIGURE SPACE U+2007、
-/// NARROW NBSP U+202F); isWhitespace 覆盖 09..0D/1C..20 与 Zs/Zl/Zp 但排除
-/// 非断行空格 A0/2007/202F, 不含 NEL U+0085。并集 = {09..0D, 1C..20} ∪ 全部 Zs/Zl/Zp。
-/// 实现 = 显式 09..0D/1C..20/2007 + Rust White_Space(含 A0/202F, 不含 2007,
-/// 含 0085)去 0085。判定式逐字对齐 core format/mod.rs kotlin_char_is_whitespace
-/// (core 侧 pub(crate) 不可消费, 此处复刻; 三处副本同语义, 变更须同轮同步,
-/// custom.rs 同名副本同口径)。全 Unicode 码点已对 JDK 两函数语义核验零分歧。
-fn kotlin_char_is_whitespace(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
-        || (c.is_whitespace() && c != '\u{0085}')
-}
-
-/// Kotlin String.isBlank。
-pub fn kotlin_is_blank(s: &str) -> bool {
-    s.chars().all(kotlin_char_is_whitespace)
-}
+/// Kotlin String.isBlank — core-5 收敛后直接 re-export core 单点
+/// (真源 = sleepy_core::format, 底层 JDK17 oracle 冻结表), 本地副本已删。
+pub use sleepy_core::format::kotlin_is_blank;
 
 /// Kotlin Float.coerceIn(比较式, NaN 原样返回)。
 fn coerce_in(x: f32, min: f32, max: f32) -> f32 {

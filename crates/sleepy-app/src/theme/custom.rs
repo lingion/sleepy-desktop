@@ -36,27 +36,11 @@ pub const PREFS_NAME: &str = "custom_themes";
 pub const DEFAULT_SURFACE_HUE: f64 = 265.0;
 pub const DEFAULT_SURFACE_CHROMA: f64 = 8.0;
 
-// ============================ JVM 语义助手 (与 course_color 同源, 源文件各自独立实现) ============================
+// ============================ JVM 语义助手 (谓词已收敛 core 单点, core-5) ============================
 
-/// Kotlin Char.isWhitespace = Character.isWhitespace ∪ Character.isSpaceChar。
-/// 并集 = {09..0D, 1C..20} ∪ 全部 Zs/Zl/Zp(含 A0/2007/202F); NEL U+0085 为 false。
-/// 实现 = 显式 09..0D/1C..20/2007 + Rust White_Space(含 A0/202F, 不含 2007,
-/// 含 0085)去 0085。判定式逐字对齐 core format/mod.rs kotlin_char_is_whitespace
-/// (core 侧 pub(crate) 不可消费, 此处复刻; 三处副本同语义, 变更须同轮同步,
-/// course_color.rs 同名副本同口径)。
-fn kotlin_char_is_whitespace(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
-        || (c.is_whitespace() && c != '\u{0085}')
-}
-
-fn kotlin_is_blank(s: &str) -> bool {
-    s.chars().all(kotlin_char_is_whitespace)
-}
-
-/// Kotlin String.trim(): 首尾 Char.isWhitespace。
-fn kotlin_trim(s: &str) -> &str {
-    s.trim_matches(kotlin_char_is_whitespace)
-}
+// Kotlin isBlank/trim 直接消费 core 公共谓词(真源 = JDK17 oracle 冻结表),
+// 本地三函数副本已删, 同步义务随之解除。
+use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 
 fn coerce_in_f32(x: f32, min: f32, max: f32) -> f32 {
     if x < min {

@@ -13,15 +13,9 @@ fn format_hm(time: NaiveTime) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
-/// Kotlin Char.isWhitespace = Character.isWhitespace ∪ Character.isSpaceChar。
-/// 判定式逐字对齐 theme/course_color.rs kotlin_char_is_whitespace (该函数私有,
-/// 公开面只导出 kotlin_is_blank; trim 消费点在此复刻并承担同步义务:
-/// course_color/custom.rs/core format 三处副本变更时本副本须同轮跟改)。
-/// = {09..0D, 1C..20, 2007} ∪ Rust White_Space 去 NEL U+0085。
-fn kotlin_char_is_whitespace(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
-        || (c.is_whitespace() && c != '\u{0085}')
-}
+/// Kotlin Char.isWhitespace — core-5 收敛后表名 trim 消费 core 公共谓词单点
+/// (真源 = sleepy_core::format, JDK17 oracle 冻结表), 本地副本已删。
+use sleepy_core::format::kotlin_char_is_whitespace;
 
 /// 单表课程 (DailyTableCourses :8)。
 #[derive(Debug, Clone, PartialEq)]
