@@ -108,19 +108,15 @@ pub fn haze_blur_pass_pair(atlas: &HazeAtlas, sigma_px: f32) -> Option<[BlurUnif
     Some([h, v])
 }
 /// haze 双槽 sampling 对(clear/haze 各 8 float,uSample+uClamp)。
-/// Effect.kt:250-262:两槽各自 origin=(sourceOrigin+slotOrigin) 折 dp 取负,
+/// 基线调用方语义(Effect.kt:133-144):clear originPx=Offset.Zero、
+/// haze originPx=hazeBoundsPx.topLeft,均不含 sourceOrigin;padding 折 dp
+/// 由 uFrame 的 paneOrigin=sourceOriginPx(Effect.kt:125)单独承担,
+/// agsl sampleGlass/sampleHaze 无第二次 frame 折算,禁双重偏移。
 /// clamp=槽像素中心(atlas::sampling 逐字复用)。
 pub fn haze_sampling_pair(atlas: &HazeAtlas, texels_per_dp: f32) -> ([f32; 8], [f32; 8]) {
-    let clear_origin = [
-        atlas.source_origin_px[0] + atlas.clear_bounds_px.left,
-        atlas.source_origin_px[1] + atlas.clear_bounds_px.top,
-    ];
-    let haze_origin = [
-        atlas.source_origin_px[0] + atlas.haze_bounds_px.left,
-        atlas.source_origin_px[1] + atlas.haze_bounds_px.top,
-    ];
+    let haze_origin = [atlas.haze_bounds_px.left, atlas.haze_bounds_px.top];
     (
-        super::atlas::sampling(clear_origin, texels_per_dp, atlas.clear_bounds_px),
+        super::atlas::sampling([0.0, 0.0], texels_per_dp, atlas.clear_bounds_px),
         super::atlas::sampling(haze_origin, texels_per_dp, atlas.haze_bounds_px),
     )
 }

@@ -109,16 +109,66 @@ fn haze_sampling_pair_offsets_slots_in_dp() {
     // 100×60 内容,12σ,padding 36;density=2(纹理 px per dp=2)。
     let atlas = haze_atlas([100.0, 60.0], [0.0, 0.0], 12.0, 0.0, 0.0);
     let (clear, haze) = haze_sampling_pair(&atlas, 2.0);
-    // pane 原点=sourceOrigin(36,36)+槽原点:clear=(36,36) → −18 dp。
-    // (Shader.kt sampling 契约:originPx 是 pane 原点在纹理中的 px,含 padding。)
-    assert_eq!(&clear[0..4], &[-18.0, -18.0, 0.5, 0.5]);
-    // 100×60:width>height → horizontal=false,haze 槽在下(短轴规则),
-    // 原点=(36+0,36+60)=(36,96) → −18,−48 dp。
-    assert_eq!(haze[0], -18.0);
-    assert_eq!(haze[1], -48.0);
+    // 基线 Effect.kt:133-144 调用方语义:clear originPx=Offset.Zero、
+    // haze originPx=hazeBoundsPx.topLeft(不含 sourceOrigin;padding 折 dp
+    // 由 uFrame 的 paneOrigin=sourceOriginPx 单独承担,禁双重偏移)。
+    assert_eq!(&clear[0..4], &[0.0, 0.0, 0.5, 0.5]);
+    // 100×60:width>height → horizontal=false,haze 槽在下(0,60) → 0,−30 dp。
+    assert_eq!(haze[0], 0.0);
+    assert_eq!(haze[1], -30.0);
     // clamp 是槽像素中心 [l+.5,t+.5,r−.5,b−.5]。
     assert_eq!(&clear[4..8], &[0.5, 0.5, 99.5, 59.5]);
     assert_eq!(&haze[4..8], &[0.5, 60.5, 99.5, 119.5]);
+}
+
+#[test]
+fn pair_plus_fill_head_matches_baseline_caller_sampling() {
+    // 组合契约(FINDING 1):pair 产物 + fill_head(origin=sourceOrigin)组合后,
+    // pane 左上 dp(0,0) 的采样点必须落 clear 槽(0,0)与 haze 槽 topLeft——
+    // 与基线 Effect.kt:125-144 调用方语义逐值一致,任何双重 padding 偏移都会破。
+    use sleepy_glass::material::{Color, LiquidGlassStyle};
+    use sleepy_glass::pipeline::uniforms::{fill_head, HeadInput};
+    let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
+    let (clear, haze) = haze_sampling_pair(&atlas, 2.0);
+    let mut u = GlassUniforms::zeroed();
+    let input = HeadInput {
+        size_dp: [50.0, 30.0],
+        origin_px: atlas.source_origin_px, // Effect.kt:125 paneOrigin=sourceOriginPx。
+        density: 2.0,
+        stretch: 1.0,
+        atlas_size_px: atlas.size_px,
+        sampling: clear,
+        haze_sampling: Some(haze),
+        held_frost_texel_px: 0.0,
+        frost_radius_sampling: false,
+        veil: [0.0; 4],
+        corners_dp: [0.0; 4],
+        circular_corners: false,
+    };
+    let style = LiquidGlassStyle::new(Color::TRANSPARENT);
+    fill_head(&mut u, &input, &style);
+    // 基线 fragCoord 空间 = atlas 纹理 px(packed() 的 OffsetEffect 把 shader 放进
+    // 图谱坐标);pane 左上 = sourceOriginPx。uFrame 折 dp → 0。
+    let dp = [
+        atlas.source_origin_px[0] * u.u_frame[2] + u.u_frame[0],
+        atlas.source_origin_px[1] * u.u_frame[3] + u.u_frame[1],
+    ];
+    assert_eq!(dp, [0.0, 0.0]);
+    // agsl sampleGlass: px=(point−uSample.xy)/uSample.zw。
+    let clear_px = [
+        (dp[0] - u.u_sample[0]) / u.u_sample[2],
+        (dp[1] - u.u_sample[1]) / u.u_sample[3],
+    ];
+    assert_eq!(clear_px, [0.0, 0.0], "clear 采样点=槽(0,0),无 padding 双偏移");
+    let haze_px = [
+        (dp[0] - u.u_haze_sample[0]) / u.u_haze_sample[2],
+        (dp[1] - u.u_haze_sample[1]) / u.u_haze_sample[3],
+    ];
+    assert_eq!(
+        haze_px,
+        [atlas.haze_bounds_px.left, atlas.haze_bounds_px.top],
+        "haze 采样点=槽 topLeft"
+    );
 }
 
 #[test]
