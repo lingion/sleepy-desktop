@@ -9,3 +9,4 @@ pub mod jw_login;
 pub mod screens;
 pub mod shell;
 pub mod theme;
+pub mod widgets;
