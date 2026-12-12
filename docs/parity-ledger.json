@@ -215,7 +215,7 @@
       "android_evidence": "JwWebViewLoginScreen.kt:99-121,553,971-1048, JwImportActivity.kt:517",
       "rust_target": "sleepy-app/src/jw_login",
       "test": "cookie 提取/UA 重建/viewport 钉宽/下载监听",
-      "status": "pending",
+      "status": "done",
       "notes": "wry 0.58.2; Linux GTK 共存 P0 先验; 逐跳 Set-Cookie 回写等价物按校验证"
     },
     {
