@@ -284,17 +284,51 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                 },
             })
         }
+        // jw-3 kingo 族: kingo_new = JwKingoParser(消费 core-4 compat kingo 三链,
+        // 全链失败 Err 对位基线 IllegalStateException, registry 映射
+        // "${simpleName}: ${message.take(60)}"); kingo_zx/kg_zx = JwKingoZxParser,
+        // kingosoft = JwKingosoftParser(数组位置 = 学期周)。
+        "kingo_new" => Some(match crate::parsers::kingo::generate(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::kingo::confidence(html),
+                matched_features: crate::parsers::kingo::matched_features(html),
+                exception: None,
+            },
+            Err(message) => {
+                let brief: String = message.chars().take(60).collect();
+                ParserOutput {
+                    courses: Vec::new(),
+                    confidence: crate::parsers::kingo::confidence(html),
+                    matched_features: crate::parsers::kingo::matched_features(html),
+                    exception: Some(format!("IllegalStateException: {brief}")),
+                }
+            }
+        }),
+        "kingo_zx" | "kg_zx" => Some(ParserOutput {
+            courses: crate::parsers::kingo_zx::generate(html),
+            confidence: crate::parsers::kingo_zx::confidence(html),
+            matched_features: crate::parsers::kingo_zx::matched_features(html),
+            exception: None,
+        }),
+        "kingosoft" => Some(ParserOutput {
+            courses: crate::parsers::kingosoft::generate(html),
+            confidence: crate::parsers::kingosoft::confidence(html),
+            matched_features: crate::parsers::kingosoft::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 26] = [
+pub const IMPLEMENTED_KEYS: [&str; 30] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
     "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
     "qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "hnust",
+    "kingo_new", "kingo_zx", "kg_zx", "kingosoft",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

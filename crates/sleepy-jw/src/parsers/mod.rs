@@ -5,6 +5,9 @@
 
 pub mod common;
 pub mod hnust;
+pub mod kingo;
+pub mod kingo_zx;
+pub mod kingosoft;
 pub mod old_qz_super;
 pub mod qz;
 pub mod qz_app;

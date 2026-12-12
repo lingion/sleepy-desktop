@@ -173,9 +173,74 @@ pub fn text(el: ElementRef<'_>) -> String {
     sleepy_core::wakeup::compat::html::text(el)
 }
 
-/// Kotlin toFloatOrNull 口径 crate 内单点(ecupl 已收口)。
+/// Kotlin String.toFloatOrNull 口径(parsers 单点): Java Float.parseFloat 接受面。
+/// 自持实现原因: crate::ecupl::java_parse_float 与 core ecupl_script 同款存在
+/// 「负号双乘」缺陷("-1" → 1.0), 报 concerns 归控制器; parsers 侧禁依赖错误值。
 pub fn to_float(s: &str) -> Option<f32> {
-    crate::ecupl::java_parse_float(s)
+    let t = trim(s);
+    if t.is_empty() {
+        return None;
+    }
+    let body = match t.chars().last() {
+        Some('f' | 'F' | 'd' | 'D') => &t[..t.len() - 1],
+        _ => t,
+    };
+    if body.is_empty() {
+        return None;
+    }
+    let (sign, unsigned) = match body.as_bytes()[0] {
+        b'+' => (1.0f32, &body[1..]),
+        b'-' => (-1.0f32, &body[1..]),
+        _ => (1.0f32, body),
+    };
+    match unsigned {
+        "NaN" => return Some(f32::NAN * sign),
+        "Infinity" => return Some(f32::INFINITY * sign),
+        _ => {}
+    }
+    if unsigned.starts_with("0x") || unsigned.starts_with("0X") {
+        return None; // 十六进制浮点不出现在这些表格
+    }
+    let valid = {
+        let b = unsigned.as_bytes();
+        let mut i = 0;
+        let mut digits_before = 0;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            digits_before += 1;
+        }
+        let mut digits_after = 0;
+        if i < b.len() && b[i] == b'.' {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+                digits_after += 1;
+            }
+        }
+        if digits_before + digits_after == 0 {
+            false
+        } else {
+            if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+                i += 1;
+                if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+                    i += 1;
+                }
+                let start = i;
+                while i < b.len() && b[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i == start {
+                    return None;
+                }
+            }
+            i == b.len()
+        }
+    };
+    if !valid {
+        return None;
+    }
+    // 只解析无号主体, 符号单次相乘(负号双乘缺陷的修正点)。
+    unsigned.parse::<f32>().ok().map(|v| v * sign)
 }
 
 /// Java HashMap 键迭代序(org.json JSONObject.keys())。
