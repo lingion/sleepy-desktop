@@ -1,0 +1,308 @@
+//! JwWakeUpCompatParserTest.kt(b356e2349, 353 行)逐条对位 — WakeUp 兼容解析链。
+//! 源: data/jw/JwWakeUpCompatParsers.kt + JwXbellsoftParser.kt + JwClassicEamsParser.kt。
+//! registry 测试的两处改法(基线接口在 sleepy-jw, 本批落 core):
+//!   1. JwParserRegistry.selectBest(xju) → 直接 JwXjuParser 语义(parse_xju + sundayFirst 翻转);
+//!   2. JwParserRegistry.parserFor(TYPE_JZ) → jz 声明入口 = 父类 WakeUpCompat.parse(JZ markers)。
+//! 夹具: tests/fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html(原树拷贝)。
+
+use sleepy_core::wakeup::compat::{
+    bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND,
+    chaoxing::generate as chaoxing_generate,
+    cumtb::generate as cumtb_generate,
+    jz::generate as jz_generate,
+    kingo::{generate as kingo_generate, parse_kingo_super_html},
+    shuwei::generate as shuwei_generate,
+    south_soft::generate as south_soft_generate,
+    suda::generate as suda_generate,
+    xju::generate as xju_generate,
+    JwCourse,
+};
+
+const JZ_SAMPLE: &str =
+    include_str!("fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html");
+
+/// 测试夹具工厂: 9 参形态对应 JwCourse(name, room, teacher, day, startNode, endNode, from, to[, type])。
+fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> JwCourse {
+    JwCourse::new(name, room, teacher, day, sn, en, from, to)
+}
+
+#[test]
+fn legacy_chaoxing_uses_kckb_data_schema() {
+    let source = r#"{"data":{"kckbData":[{"kcmc":"<b>高等数学</b>","xq":"2","djc":3,"tmc":"张老师","croommc":"教一-101","zc":"1-16,18","zctype":"0"}]}}"#;
+    let courses = chaoxing_generate(source);
+    assert_eq!(2, courses.len());
+    assert_eq!("高等数学", courses[0].name);
+    assert_eq!(2, courses[0].day);
+    assert_eq!(3, courses[0].start_node);
+    assert_eq!(16, courses[0].end_week);
+    assert_eq!(18, courses[1].start_week);
+}
+
+#[test]
+fn cumtb_joins_lesson_names_to_schedule_rows_and_converts_time() {
+    let source = r#"{"result":{"lessonList":[{"id":7,"courseName":"数据库"}],"scheduleList":[{"lessonId":7,"personName":"李老师","weekday":4,"weekIndex":6,"startTime":800,"endTime":945,"room":{"nameZh":"信科-201"}}]}}"#;
+    let courses = cumtb_generate(source);
+    assert_eq!(1, courses.len());
+    let c = &courses[0];
+    assert_eq!("数据库", c.name);
+    assert_eq!(4, c.day);
+    assert_eq!(1, c.start_node);
+    assert_eq!(2, c.end_node);
+    assert_eq!("信科-201", c.room);
+    assert_eq!(6, c.start_week);
+}
+
+#[test]
+fn cumtb_unknown_lesson_falls_back_to_placeholder_not_dropped() {
+    // WakeUp oo000o.java:45 — lessonList 缺失的 lessonId → "未知", 行不丢
+    let source = r#"{"result":{"lessonList":[],"scheduleList":[{"lessonId":99,"personName":"王老师","weekday":2,"weekIndex":3,"startTime":1400,"endTime":1535,"room":{"nameZh":"教1-102"}}]}}"#;
+    let courses = cumtb_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!("未知", courses[0].name);
+    assert_eq!(2, courses[0].day);
+    assert_eq!(5, courses[0].start_node);
+    assert_eq!("教1-102", courses[0].room);
+}
+
+#[test]
+fn south_soft_parses_xq_key_and_odd_even_week_tokens() {
+    let source = r#"[{"KCWZSM":"线性代数","KEY":"xq3_jc2","SKSJ":"[数学][周1-16单][张老师][A-101][第2-3节]"}]"#;
+    let courses = south_soft_generate(source);
+    assert!(!courses.is_empty());
+    let c = &courses[0];
+    assert_eq!("线性代数", c.name);
+    assert_eq!(3, c.day);
+    assert_eq!(2, c.start_node);
+    assert_eq!(3, c.end_node);
+    assert_eq!(1, c.course_type);
+    assert_eq!(16, c.end_week);
+}
+
+#[test]
+fn jz_json_array_uses_jz_hand_course_info_item_schema() {
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":6,"qmz":"1-8;10-16","bjmc":"计科21","xkkh":"(2025-2026-1)-","lx":1,"mz":2,"qz":0,"rwlx":1}]"#;
+    let courses = jz_generate(source);
+    assert_eq!(2, courses.len());
+    assert_eq!("数据结构", courses[0].name);
+    assert_eq!(3, courses[0].day);
+    assert_eq!(5, courses[0].start_node);
+    assert_eq!("教2-301", courses[0].room);
+    assert_eq!("钱老师", courses[0].teacher);
+    assert_eq!(1, courses[0].start_week);
+    assert_eq!(8, courses[0].end_week);
+    assert_eq!(10, courses[1].start_week);
+    assert_eq!(16, courses[1].end_week);
+}
+
+#[test]
+fn jz_html_course_form_table_br_split_cells() {
+    let source = r#"<html><body><table id="CourseFormTable">
+<tr><td class="firstHiddenTd">&nbsp;</td><td style="text-align:center">星期一</td></tr>
+<tr><td style="text-align:center">第5节</td>
+<td>数据结构<br>1-16单,18<br>钱老师<br>第5-6节<br>教2-301</td></tr>
+</table></body></html>"#;
+    let courses = jz_generate(source);
+    assert!(!courses.is_empty());
+    assert_eq!("数据结构", courses[0].name);
+    assert_eq!(1, courses[0].day);
+    assert_eq!(1, courses[0].course_type);
+    assert_eq!("教2-301", courses[0].room);
+    assert_eq!("钱老师", courses[0].teacher);
+}
+
+#[test]
+fn legacy_declared_route_accepts_real_seven_argument_eams_activities() {
+    let source = r#"<script>var unitCount=12; var activity=null;
+activity=new TaskActivity('T1','钱老师','C1','线性代数','R1','教2-301','0111');
+index=4*unitCount+3; table0.marshalTable(1,1,3);</script>"#;
+    let expect: Vec<JwCourse> = (1..=3).map(|w| jc("线性代数", "教2-301", "钱老师", 5, 4, 4, w, w)).collect();
+    assert_eq!(expect, kingo_generate(source));
+}
+
+#[test]
+fn legacy_declared_route_keeps_sparse_eams_weeks_and_literal_parentheses() {
+    let source = r#"<script>var unitCount=12; var activity=null;
+activity=new TaskActivity('T1','孙老师','C1','高等代数(上)','R1','博学楼A-302','010101');
+index=3*unitCount+2; table0.marshalTable(1,1,5);</script>"#;
+    let expect: Vec<JwCourse> = [1, 3, 5].iter().map(|&w| jc("高等代数(上)", "博学楼A-302", "孙老师", 4, 3, 3, w, w)).collect();
+    assert_eq!(expect, kingo_generate(source));
+}
+
+#[test]
+fn xju_dg_data_brace_blocks_with_week_parity() {
+    let source = r#"<html><body><table id="ctl00_contentParent_dgData">
+<tr><th>节次</th><th>星期一</th><th>星期二</th></tr>
+<tr><td align="center">第1-2节</td>
+<td>{大学物理(1-16周单)[教师:李老师,地点:物理楼-1]}</td><td>&nbsp;</td></tr>
+<tr><td align="center">第3-4节</td><td>&nbsp;</td>
+<td>{有机化学(2-15周双)[教师:周老师,地点:化学楼-2]}</td></tr>
+</table></body></html>"#;
+    let courses = xju_generate(source);
+    assert!(!courses.is_empty());
+    assert_eq!("大学物理", courses[0].name);
+    assert_eq!(1, courses[0].day);
+    assert_eq!(1, courses[0].start_node);
+    assert_eq!("李老师", courses[0].teacher);
+    assert_eq!(1, courses[0].course_type);
+    assert_eq!("化学楼-2", courses[1].room);
+    assert_eq!(2, courses[1].day);
+    assert_eq!(2, courses[1].course_type);
+}
+
+#[test]
+fn suda_grid_rows_use_course_teacher_labels() {
+    let source = r#"<html><body><table id="MainWork_DataGrid1">
+<tr align="center"><td>星期一</td><td>星期二</td></tr>
+<tr><td>高等数学<br>课程:高等数学<br>(博远楼-101)<br>第1-16周<br>主讲教师:张老师</td><td>&nbsp;</td></tr>
+<tr><td>&nbsp;</td><td>大学英语<br>课程:大学英语<br>(博远楼-202)<br>第1-16周双<br>主讲教师:刘老师</td></tr>
+</table></body></html>"#;
+    let courses = suda_generate(source);
+    assert!(!courses.is_empty());
+    assert_eq!("高等数学", courses[0].name);
+    assert_eq!(1, courses[0].day);
+    assert_eq!(1, courses[0].start_week);
+    assert_eq!(16, courses[0].end_week);
+    assert_eq!("张老师", courses[0].teacher);
+    assert_eq!("博远楼-101", courses[0].room);
+    assert_eq!(2, courses[1].day);
+    assert_eq!(2, courses[1].course_type);
+}
+
+#[test]
+fn suda_rowspan_cell_extends_end_node() {
+    // WakeUp dex L00e9 rowspan 折叠: 连堂课单元格占 2 节
+    let source = r#"<html><body><table id="MainWork_DataGrid1">
+<tr align="center"><td>星期一</td><td>星期二</td></tr>
+<tr><td>高等数学<br>课程:高等数学<br>(博远楼-101)<br>第1-16周<br>主讲教师:张老师</td><td rowspan="2">数据结构<br>课程:数据结构<br>(教2-301)<br>第1-16周<br>主讲教师:钱老师</td></tr>
+<tr><td>&nbsp;</td></tr>
+</table></body></html>"#;
+    let courses = suda_generate(source);
+    assert!(!courses.is_empty());
+    let ds = courses.iter().find(|c| c.name == "数据结构").expect("数据结构课");
+    assert_eq!(2, ds.day);
+    assert_eq!(1, ds.start_node);
+    assert_eq!(2, ds.end_node);
+}
+
+#[test]
+fn shuwei_activities_preserve_odd_even_week_ranges() {
+    let source = r#"{"activities":[{"courseName":"编译原理","weekday":5,"startSection":7,"endSection":8,"weeksStr":"1-15单,2-16双","room":"C-201","teacher":"王老师"}]}"#;
+    let courses = shuwei_generate(source);
+    assert_eq!(2, courses.len());
+    assert_eq!(1, courses[0].course_type);
+    assert_eq!(15, courses[0].end_week);
+    assert_eq!(2, courses[1].course_type);
+    assert_eq!(16, courses[1].end_week);
+}
+
+#[test]
+fn xju_dg_data_html_routes_to_xju_parser_with_sunday_first_flip() {
+    // 基线走 JwParserRegistry.selectBest; 本批落 core 直测 JwXjuParser 语义。
+    let source = r#"<html><head><title>学生课表查询</title></head><body>
+<table id="ctl00_contentParent_dgData" border="1">
+<tr><th>节次</th><th>星期日</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th></tr>
+<tr><td align="center">1</td><td></td><td>｛高等数学(1-16周)[教师：张三,地点：X101]｝</td><td></td><td></td><td></td><td></td><td></td></tr>
+</table></body></html>"#;
+    let courses = xju_generate(source);
+    assert!(!courses.is_empty(), "应解析出课程");
+    assert_eq!("高等数学", courses[0].name);
+    // sundayFirst: 周日列在周一前, 课程在"星期一"列 → day 1
+    assert_eq!(1, courses[0].day);
+}
+
+#[test]
+fn jz_super_parses_el_table_body_wrapper_fixture_without_error() {
+    let courses = jz_generate(JZ_SAMPLE);
+    assert!(!courses.is_empty(), "应从 sample2021-2 真实 SPA HTML 解析到至少 1 门课程, 实际 0");
+}
+
+#[test]
+fn jz_super_fixture_yields_expected_course_count() {
+    let courses = jz_generate(JZ_SAMPLE);
+    assert!(courses.len() >= 5, "应至少解析 5 门课 (sample2021-2 真实 HTML), 实际 {}", courses.len());
+}
+
+#[test]
+fn jz_super_strips_leading_asterisk_prefix_from_course_names() {
+    let source = r#"<html><body><div class="el-table__body-wrapper"><table><colgroup><col><col><col><col><col><col><col><col></colgroup><tbody>
+<tr><td><div class="cell"><span>1-2节</span></div></td>
+<td><div class="cell el-tooltip"><div class="cell"><div style="position: relative;"><div></div><div></div><div style="display:none;">* 数 学(1-8周) 1-2节</div><div>* 数学分析</div><div>李老师</div><div>计科21</div><div>1-2节(1-8周)</div><div>A-101</div></div></div></td>
+<td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</tbody></table></div></body></html>"#;
+    let courses = jz_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!("数学分析", courses[0].name);
+    assert_eq!("李老师", courses[0].teacher);
+    assert_eq!("A-101", courses[0].room);
+    assert_eq!(1, courses[0].day);
+    assert_eq!(1, courses[0].start_node);
+    assert_eq!(2, courses[0].end_node);
+}
+
+#[test]
+fn jz_super_extracts_teacher_room_sections_and_weeks_from_8_div_offsets() {
+    let source = r#"<html><body><div class="el-table__body-wrapper"><table><colgroup><col><col><col><col><col><col><col><col></colgroup><tbody>
+<tr><td><div class="cell"><span>3-5节</span></div></td>
+<td></td>
+<td><div class="cell el-tooltip"><div class="cell"><div style="position: relative;"><div></div><div></div><div style="display:none;">线性代数(2-16周)</div><div>线性代数</div><div>王老师</div><div>软工22</div><div>03-04节(2-16周)</div><div>B-202</div></div></div></td>
+<td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</tbody></table></div></body></html>"#;
+    let courses = jz_generate(source);
+    assert_eq!(1, courses.len());
+    let c = &courses[0];
+    assert_eq!("线性代数", c.name);
+    assert_eq!("王老师", c.teacher);
+    assert_eq!("B-202", c.room);
+    assert_eq!(2, c.day);
+    assert_eq!(3, c.start_node);
+    assert_eq!(4, c.end_node);
+    assert_eq!(2, c.start_week);
+    assert_eq!(16, c.end_week);
+    assert_eq!(0, c.course_type);
+}
+
+#[test]
+fn jz_super_row_fallback_sets_default_sections_when_jie_keyword_missing() {
+    let source = r#"<html><body><div class="el-table__body-wrapper"><table><colgroup><col><col><col><col><col><col><col><col></colgroup><tbody>
+<tr><td><div class="cell"><span>1-2节</span></div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><div class="cell"><span>3-5节</span></div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><div class="cell"><span>6-7节</span></div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><div class="cell"><span>8-9节</span></div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><div class="cell"><span>10-12节</span></div></td>
+<td><div class="cell el-tooltip"><div class="cell"><div style="position: relative;"><div></div><div></div><div style="display:none;">编译原理(1-15周)</div><div>编译原理</div><div>陈老师</div><div>计科21</div><div>(1-15周)</div><div>C-301</div></div></div></td>
+<td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td><div class="cell"><span>13-15节</span></div></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</tbody></table></div></body></html>"#;
+    let courses = jz_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!(10, courses[0].start_node);
+    assert_eq!(12, courses[0].end_node);
+}
+
+#[test]
+fn jz_super_handles_single_week_parity_keyword() {
+    let source = r#"<html><body><div class="el-table__body-wrapper"><table><colgroup><col><col><col><col><col><col><col><col></colgroup><tbody>
+<tr><td><div class="cell"><span>1-2节</span></div></td>
+<td></td>
+<td><div class="cell el-tooltip"><div class="cell"><div style="position: relative;"><div></div><div></div><div style="display:none;">英语(1-15单周)</div><div>大学英语</div><div>赵老师</div><div>软工22</div><div>1-2节(1-15单周)</div><div>D-405</div></div></div></td>
+<td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</tbody></table></div></body></html>"#;
+    let courses = jz_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!(1, courses[0].course_type);
+    assert_eq!(15, courses[0].end_week);
+}
+
+#[test]
+fn jz_super_returns_empty_list_when_el_table_body_wrapper_marker_absent() {
+    let source = "<html><body><table id='CourseFormTable'><tr><td>fallback</td></tr></table></body></html>";
+    let mut errors = Vec::new();
+    let courses = parse_kingo_super_html(source, &mut errors);
+    assert_eq!(0, courses.len());
+    assert!(!errors.is_empty(), "全链降级须聚合错误文案");
+}
+
+#[test]
+fn resource_bound_constant_matches_baseline() {
+    assert_eq!(366, EXPLICIT_SCHEDULE_RESOURCE_BOUND);
+}
