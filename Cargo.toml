@@ -36,6 +36,7 @@ naga = { version = "30", features = ["wgsl-in"] }
 notify-rust = "4.19"
 tray-icon = "0.28"
 auto-launch = "0.6.1"
+wry = "0.58.2"
 
 [profile.release]
 lto = "thin"
