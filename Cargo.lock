@@ -2823,6 +2823,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "crc32fast",
+ "indexmap",
  "rusqlite",
  "serde",
  "serde_json",
