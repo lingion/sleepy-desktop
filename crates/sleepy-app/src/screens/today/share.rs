@@ -9,12 +9,15 @@
 //! SleepyShareLinkCodec(AES-GCM+DEFLATE)未合入 Rust: 以 [`ShareLinkEncoder`] 注入接缝表达,
 //! 缺省走显式错误通道, 本层绝不拼简化链接。
 //! 时间注入: 文件名 stamp 用 now_local(基线 Date() 本地钟), ICS DTSTAMP 用 now_utc(core 契约)。
-//! ICS transfers 非空路径归 core CourseOccurrences/HolidayRangeOps(未移植, 基线缺陷按原样保留)。
+//! ICS transfers 是移植缺口而非基线缺陷: 基线 ShareScheduleSheet.kt:178 实传
+//! AppPrefs.getHolidayTransfers, core CourseOccurrences/HolidayRangeOps 未移植前
+//! 非空 transfers 走显式错误通道(TransfersUnsupported), 归属 core 后续批, 禁静默丢弃。
 
 use chrono::{DateTime, NaiveDateTime, Timelike, Utc};
 use sleepy_core::format::native_exporter::{export_raw_body, export_share_text};
 use sleepy_core::format::schedule_exporter::{export_ics_at, export_wakeup_json, ExportError};
 use sleepy_core::model::{Course, TimeTable};
+use sleepy_core::prefs::holiday::HolidayTransferEntry;
 
 /// strings.xml:361 share_sheet_title。
 pub const SHARE_SHEET_TITLE: &str = "分享课表";
@@ -86,12 +89,14 @@ pub enum SharePayload {
     File { file_name: String, mime: &'static str, content: String, display_name: String },
 }
 
-/// 载荷错误通道(编码器缺失/编码失败/core 导出失败)。
+/// 载荷错误通道(编码器缺失/编码失败/core 导出失败/调休导出缺口)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShareError {
     EncoderMissing,
     EncoderFailed(String),
     Export(ExportError),
+    /// ICS 非空 transfers: core CourseOccurrences/HolidayRangeOps 未移植的显式缺口。
+    TransfersUnsupported,
 }
 
 impl std::fmt::Display for ShareError {
@@ -100,6 +105,7 @@ impl std::fmt::Display for ShareError {
             ShareError::EncoderMissing => write!(f, "分享链接编码器未接入"),
             ShareError::EncoderFailed(msg) => write!(f, "分享链接编码失败: {msg}"),
             ShareError::Export(e) => write!(f, "{e}"),
+            ShareError::TransfersUnsupported => write!(f, "ICS 调休导出未移植(CourseOccurrences/HolidayRangeOps)"),
         }
     }
 }
@@ -123,10 +129,12 @@ pub fn share_file_name(table_name: &str, stamp: &str, ext: &str) -> String {
 }
 
 /// 四格式载荷决策(ShareScheduleSheet 各 onClick 直译)。
+/// transfers 只有 ICS 入口消费(基线 :178); 其余入口基线不传, 本层同样忽略。
 pub fn share_payload(
     format: ShareFormat,
     table: &TimeTable,
     courses: &[Course],
+    transfers: &[HolidayTransferEntry],
     now_local: NaiveDateTime,
     now_utc: DateTime<Utc>,
     link_encoder: Option<&dyn ShareLinkEncoder>,
@@ -168,11 +176,18 @@ pub fn share_payload(
             content: export_wakeup_json(table, courses),
             display_name: table.name.clone(),
         }),
-        ShareFormat::Ics => Ok(SharePayload::File {
-            file_name: share_file_name(&table.name, &share_stamp(now_local), "ics"),
-            mime: "text/calendar",
-            content: export_ics_at(table, courses, now_utc).map_err(ShareError::Export)?,
-            display_name: table.name.clone(),
-        }),
+        ShareFormat::Ics => {
+            // 基线 :178 实传 AppPrefs.getHolidayTransfers; 非空路径 core 未移植,
+            // 显式报错而非静默丢调休(缺口归 CourseOccurrences/HolidayRangeOps 批)。
+            if !transfers.is_empty() {
+                return Err(ShareError::TransfersUnsupported);
+            }
+            Ok(SharePayload::File {
+                file_name: share_file_name(&table.name, &share_stamp(now_local), "ics"),
+                mime: "text/calendar",
+                content: export_ics_at(table, courses, now_utc).map_err(ShareError::Export)?,
+                display_name: table.name.clone(),
+            })
+        }
     }
 }

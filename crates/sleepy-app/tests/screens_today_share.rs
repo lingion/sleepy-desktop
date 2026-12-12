@@ -63,7 +63,7 @@ impl ShareLinkEncoder for FakeEncoder {
 }
 
 fn payload(format: ShareFormat, link: Option<&dyn ShareLinkEncoder>) -> SharePayload {
-    share_payload(format, &table(), &courses(), local_now(), utc_now(), link).expect("载荷生成")
+    share_payload(format, &table(), &courses(), &[], local_now(), utc_now(), link).expect("载荷生成")
 }
 
 // ===== 入口清单(:69-184): 顺序即 UI 顺序 =====
@@ -115,7 +115,7 @@ fn web_link_consumes_raw_body_without_private_source_metadata() {
 #[test]
 fn web_link_without_codec_reports_explicit_gap() {
     // 基线 encodeScheduleLink 未合入 Rust: 缺接缝时走错误通道, 禁止拼简化链接。
-    let err = share_payload(ShareFormat::WebLink, &table(), &courses(), local_now(), utc_now(), None)
+    let err = share_payload(ShareFormat::WebLink, &table(), &courses(), &[], local_now(), utc_now(), None)
         .expect_err("缺编码器必须报错");
     assert!(err.to_string().contains("分享链接编码器"), "错误文案: {err}");
 }
@@ -170,7 +170,7 @@ fn json_file_name_mime_and_content_consume_core_exporter() {
 fn json_escapes_control_characters_in_table_name() {
     let mut t = table();
     t.name = "A\"B\nC\tD".into();
-    let p = share_payload(ShareFormat::WakeUpJson, &t, &courses(), local_now(), utc_now(), None)
+    let p = share_payload(ShareFormat::WakeUpJson, &t, &courses(), &[], local_now(), utc_now(), None)
         .expect("载荷生成");
     let SharePayload::File { content, .. } = p else { panic!("文件形态") };
     assert!(content.contains(r#"A\"B\nC\tD"#), "名字里的引号/换行/制表符必须转义: {content}");
@@ -201,9 +201,28 @@ fn ics_file_name_mime_and_content_consume_core_exporter() {
 fn ics_invalid_start_date_surfaces_export_error() {
     let mut t = table();
     t.start_date = "not-a-date".into();
-    let err = share_payload(ShareFormat::Ics, &t, &courses(), local_now(), utc_now(), None)
+    let err = share_payload(ShareFormat::Ics, &t, &courses(), &[], local_now(), utc_now(), None)
         .expect_err("非法学期起始日必须报错");
     assert!(err.to_string().contains("非法日期"), "错误通道透传 core ExportError: {err}");
+}
+
+#[test]
+fn ics_non_empty_transfers_report_porting_gap_explicitly() {
+    // 修复轮 1(Minor-7): 基线 ShareScheduleSheet.kt:178 实传 AppPrefs.getHolidayTransfers,
+    // 非空 transfers 是基线生产路径; core CourseOccurrences/HolidayRangeOps 未移植 →
+    // 显式 TransfersUnsupported, 禁止静默丢调休按空路径导出。
+    let transfers = vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
+        source_date: NaiveDate::from_ymd_opt(2026, 9, 28).unwrap(),
+        target_date: NaiveDate::from_ymd_opt(2026, 10, 3).unwrap(),
+        segment_id: "holiday".into(),
+    }];
+    let err = share_payload(ShareFormat::Ics, &table(), &courses(), &transfers, local_now(), utc_now(), None)
+        .expect_err("非空 transfers 必须显式报缺口");
+    assert_eq!(ShareError::TransfersUnsupported, err);
+    assert!(err.to_string().contains("未移植"), "缺口路径显式可观测: {err}");
+    // 其余入口基线不传 transfers, 非空也不受影响。
+    let native = share_payload(ShareFormat::Native, &table(), &courses(), &transfers, local_now(), utc_now(), None);
+    assert!(native.is_ok(), "transfers 只归 ICS 入口消费");
 }
 
 // ===== 文件名时间戳(:631-632) =====
