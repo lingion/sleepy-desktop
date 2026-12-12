@@ -2,40 +2,311 @@
   "baseline": "b356e2349f2faa35fb760a9d76a66e573ba207dc",
   "baseline_tag": "v1.1.0",
   "created": "2026-12-12",
-  "status_enum": ["pending", "in_progress", "done", "skip", "dormant", "needs_user"],
+  "status_enum": [
+    "pending",
+    "in_progress",
+    "done",
+    "skip",
+    "dormant",
+    "needs_user"
+  ],
   "items": [
-    {"id": "core-schema-v19", "domain": "core", "android_evidence": "AppDatabase.kt:21-68, Migrations.kt:185-230, app/schemas 10..19", "rust_target": "sleepy-core/src/db", "test": "迁移链逐条 SQL 对 schemas JSON", "status": "pending", "notes": "v1-9 无导出 schema, 按 Migrations.kt SQL 反推; 7→8 每表生成同 id 作息表必须复刻"},
-    {"id": "core-prefs", "domain": "core", "android_evidence": "AppPrefs.kt:25-182, MigrationPrefsCodec.kt:14-98", "rust_target": "sleepy-core/src/prefs", "test": "类型信封往返 + 备份 preferences 模块互通", "status": "pending", "notes": "93 键 + holiday_transfer_<id> 动态键; Android 专有键保留不消费"},
-    {"id": "core-native-format", "domain": "core", "android_evidence": "SleepyNativeFormat.kt:23-243, SleepyNativeParser.kt:399-564, SleepyNativeExporter.kt", "rust_target": "sleepy-core/src/format/native", "test": "安卓 SleepyNativeFormatTest 等逐条移植", "status": "pending", "notes": "v3 UUID=MD5(tableName|key); crc32 对原文字节; C 恒 10 列+alias/fixedDate 可选; 规范文档用户私有, 以代码+测试为真源"},
-    {"id": "core-legacy-formats", "domain": "core", "android_evidence": "ScheduleParser.kt:118-138,497-708,1059-1465", "rust_target": "sleepy-core/src/format/legacy", "test": "分派顺序 + ICS 轮转 + ownTime 六格式契约", "status": "pending", "notes": "room 不进 ICS 聚合键; UNTIL 对齐同星期几; NEU 块模型; frameset 报错先于 HTML"},
-    {"id": "core-period-model", "domain": "core", "android_evidence": "TimeTableEntity.kt:48-127, PeriodTableEntity.kt:22-55, EffectivePeriodResolver.kt:26-147, HolidayRange.kt:138-244, TimeTableUtils.kt:587-606", "rust_target": "sleepy-core/src/period", "test": "水合不回写/快照恢复/combo fail-closed/调休 last-wins/remap 几何", "status": "pending", "notes": "combo 重复键检测自写扫描器, serde_json 默认吞重复键"},
-    {"id": "core-undo", "domain": "core", "android_evidence": "UndoManager.kt:43-68, ScheduleRepository.kt:38-45", "rust_target": "sleepy-core/src/undo", "test": "写方法内快照/批锚定/深度裁剪/恢复顺序", "status": "pending", "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认)"},
-    {"id": "core-backup-webdav", "domain": "core", "android_evidence": "MigrationPackageCodec.kt:14-78, MigrationExecutor.kt:93-103, WebDavClient.kt:175-300, WebDavCredentialStore.kt:21-118", "rust_target": "sleepy-core/src/backup", "test": "坏包写库前拒绝/OVERWRITE 与 MERGE/HTTPS-only/禁重定向/白名单", "status": "pending", "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账; 密码走 keyring"},
-    {"id": "core-share-link", "domain": "core", "android_evidence": "SleepyShareLinkCodec.kt:15-50", "rust_target": "sleepy-core/src/share", "test": "与 Web 端编解码互通向量", "status": "pending", "notes": "raw DEFLATE + AES-128-GCM + SHA-256 常量密钥前 16B + AAD sleepy-share-v1 + 版本字节 0x01"},
-    {"id": "glass-superellipse-physics", "domain": "glass", "android_evidence": "LiquidGlassSuperellipse.kt:25-135, LiquidGlassPhysics.kt:374-404", "rust_target": "sleepy-glass/src/shape, src/physics", "test": "查表常数逐值 + 弹簧数值契约", "status": "pending", "notes": "A 级直译"},
-    {"id": "glass-wgsl-optics", "domain": "glass", "android_evidence": "liquid_glass.agsl:179-1233, LiquidGlassStyle.kt:400-618", "rust_target": "sleepy-glass/src/shader", "test": "材质工厂常量表逐值 + 降级阶梯", "status": "pending", "notes": "B 级; AGSL half 精度差记台账; DockToneResponse 等休眠分支不移植(dormant)"},
-    {"id": "glass-backdrop-pipeline", "domain": "glass", "android_evidence": "GlassLayerRecorder.kt:14-22, LiquidGlassShader.kt:93, LiquidGlassEffect.kt:245-283", "rust_target": "sleepy-app/src/glass_pipeline", "test": "离屏 RT 层序 + haze 双槽 + 帧率/DPI", "status": "pending", "notes": "C 级, 最大结构工程; wgpu 锁 30.x"},
-    {"id": "glass-vertical-text", "domain": "glass", "android_evidence": "WeekGridWidgetProvider.kt:682-1025(基线 blob)", "rust_target": "sleepy-glass/src/vertical_text", "test": "token 化/统一字号/截断/极矮卡 + 金像对照", "status": "pending", "notes": "Latin>=2 整组旋转 90 度不拆; 度量模型 harfrust 实测对齐"},
-    {"id": "shell-adaptive", "domain": "ui-shell", "android_evidence": "SleepyNavHost.kt:634-642,778-822,652,1019", "rust_target": "sleepy-app/src/shell", "test": "双栏判定不变量 + 右半派生 + tab 顺序 + 返回契约(锁顺序本身, 红绿)", "status": "pending", "notes": "宽>=600dp 且 宽>=高; 子页恒全屏; 桌面无 API 门槛, 玻璃可用性由管线成败决定"},
-    {"id": "shell-nav-variants", "domain": "ui-shell", "android_evidence": "PillNavigationBar.kt:105-147, SleepyNavHost.kt:825-998, GlasmioChromeBridge.kt:153-225, LiquidGlassNavigationBar.kt:374-404", "rust_target": "sleepy-app/src/nav", "test": "四分支形态 + Dock 几何常量 + 滚动余量注入", "status": "pending", "notes": "Glasmio 0.1.4 按 tag 对版后复刻; 64dp 滚动阈值系误记, 实际 pinnedScrollBehavior"},
-    {"id": "shell-theme", "domain": "ui-shell", "android_evidence": "Theme.kt:241-415, UiStyle.kt:6-13, CustomThemeStore.kt:14-25", "rust_target": "sleepy-app/src/theme", "test": "M3 15 档字阶逐值 + 色板 + 间距阶", "status": "pending", "notes": "字体 Noto Sans SC 子集内嵌; 自定义主题存种子色"},
-    {"id": "screen-schedule", "domain": "screens", "android_evidence": "ScheduleScreen.kt:691, CourseTableView.kt:1739-1767(基线), FloatOccurrence.kt:493, Theme.kt:400", "rust_target": "sleepy-app/src/screens/schedule", "test": "课程卡几何 + dragDim=0.38 仅占位卡 + 磁吸浮卡", "status": "pending", "notes": ""},
-    {"id": "screen-today", "domain": "screens", "android_evidence": "today/ 包 + CourseDetailSheet + ShareScheduleSheet", "rust_target": "sleepy-app/src/screens/today", "test": "详情弹层/四格式分享契约", "status": "pending", "notes": ""},
-    {"id": "screen-manage", "domain": "screens", "android_evidence": "mine/ AllTablesScreen/CourseListScreen/EditTableScreen/PeriodTablesScreen/PeriodTableEditScreen", "rust_target": "sleepy-app/src/screens/manage", "test": "切表/编辑/新建取消清孤儿/撤回守卫", "status": "pending", "notes": ""},
-    {"id": "screen-mine-settings", "domain": "screens", "android_evidence": "MineScreen.kt:109-138 + 设置全家族 + SettingsLayout.kt:72,469(基线)", "rust_target": "sleepy-app/src/screens/mine", "test": "三标题四卡顺序 + 行高 52/68 + 分组圆角 26", "status": "pending", "notes": ""},
-    {"id": "screen-import-entry", "domain": "screens", "android_evidence": "ImportSheet.kt:414-517,1362-2165, ImportReceiverActivity.kt:17-24", "rust_target": "sleepy-app/src/screens/import", "test": "预览/冲突闸/草稿三选/落库事务", "status": "pending", "notes": ""},
-    {"id": "jw-static-layer", "domain": "jw", "android_evidence": "JwScriptMask.kt:3-5, JwScriptSource.kt:6-55, JwScriptJson.kt:6-11", "rust_target": "sleepy-jw/src/script", "test": "104 夹具红绿 + 三端 invariant", "status": "pending", "notes": "lookbehind 用 fancy-regex; Unicode 标识符类逐字符 parity"},
-    {"id": "jw-import-pipeline", "domain": "jw", "android_evidence": "JwParserRegistry.kt, CourseImportPolicy.kt, NewTableImport.kt:8-62, JwImportDraft.kt:12-50", "rust_target": "sleepy-jw/src/pipeline", "test": "守卫/保序/草稿两阶段/来源资格", "status": "pending", "notes": "IndexMap 保 TYPE_PRIORITY 序; DECLARED_ONLY 与 QZ title 守卫"},
-    {"id": "jw-webview-shell", "domain": "jw", "android_evidence": "JwWebViewLoginScreen.kt:99-121,553,971-1048, JwImportActivity.kt:517", "rust_target": "sleepy-app/src/jw_login", "test": "cookie 提取/UA 重建/viewport 钉宽/下载监听", "status": "pending", "notes": "wry 0.58.2; Linux GTK 共存 P0 先验; 逐跳 Set-Cookie 回写等价物按校验证"},
-    {"id": "jw-head-families", "domain": "jw", "android_evidence": "zf_new/qz/kingo_new/chaoxing/classic_eams/wisedu 解析器 + 258 测试类对应子集", "rust_target": "sleepy-jw/src/parsers", "test": "夹具逐族红绿", "status": "pending", "notes": "约 1680 校覆盖"},
-    {"id": "jw-secondary-families", "domain": "jw", "android_evidence": "zf/urp/cf/shuwei/sg_asset + vendored third_party 292 文件", "rust_target": "sleepy-jw/src/parsers", "test": "vendored sha256 复核 + 夹具", "status": "pending", "notes": "sg_asset JS 桥需脚本执行等价物"},
-    {"id": "jw-long-tail", "domain": "jw", "android_evidence": "9 参数化行映射 + 研究生院 + 约 50 单校 + JwWakeUpCompatParsers", "rust_target": "sleepy-jw/src/parsers", "test": "声明型守卫 + WakeUp 分享码向量", "status": "pending", "notes": "WakeUp 纯 HTTP 可提前"},
-    {"id": "widgets-floating", "domain": "widgets", "android_evidence": "widget/ 包五形态 + WidgetSizeCore.kt:24-69 + 滚动归属裁决", "rust_target": "sleepy-app/src/widgets", "test": "尺寸档位/画廊行缩放/滚动归属/紧凑窗", "status": "pending", "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚"},
-    {"id": "widgets-management", "domain": "widgets", "android_evidence": "WidgetManagementScreen/WidgetGalleryScreen/WidgetEditScreen/WidgetSettingsScreen", "rust_target": "sleepy-app/src/screens/widgets", "test": "管理/样式库/编辑全保留", "status": "pending", "notes": "添加到桌面语义改为创建悬浮小窗"},
-    {"id": "desktop-integration", "domain": "desktop", "android_evidence": "提醒调度(AlarmManager 语义)/通知/自启", "rust_target": "sleepy-app/src/desktop", "test": "课前/明日/每日/免打扰调度契约 + 托盘/单实例冒烟", "status": "pending", "notes": "notify-rust/tray-icon/auto-launch/keyring"},
-    {"id": "desktop-packaging-ci", "domain": "desktop", "android_evidence": "无(桌面新增), 参照 sleepy ci.yml 镜像教训", "rust_target": ".github/workflows", "test": "windows-latest + jammy 容器全绿 + xvfb 冒烟", "status": "pending", "notes": "portable zip/deb/AppImage; runner 直连 crates.io"},
-    {"id": "dormant-shader-branches", "domain": "glass", "android_evidence": "LiquidGlassStyle.kt:81-84 DockToneResponse 等, 全仓无构造点", "rust_target": null, "test": null, "status": "dormant", "notes": "生产未启用, 不移植(主代理默认, 用户可否决)"},
-    {"id": "android-backup-dto-gap", "domain": "core", "android_evidence": "MigrationDatabaseCodec.kt:52-69 缺 jwSchoolSourceVerified", "rust_target": "sleepy-core/src/backup", "test": "现状保留回归", "status": "needs_user", "notes": "安卓现状缺陷: 1:1 保留为默认, 修复需用户裁决"},
-    {"id": "collector-tool", "domain": "jw", "android_evidence": "tools/sleepy-collector Go+chromedp v1.4", "rust_target": null, "test": null, "status": "skip", "notes": "维护者工具非 app 运行时, 原样复用不移植"}
+    {
+      "id": "core-schema-v19",
+      "domain": "core",
+      "android_evidence": "AppDatabase.kt:21-68, Migrations.kt:185-230, app/schemas 10..19",
+      "rust_target": "sleepy-core/src/db",
+      "test": "迁移链逐条 SQL 对 schemas JSON",
+      "status": "done",
+      "notes": "v1-9 无导出 schema, 按 Migrations.kt SQL 反推; 7→8 每表生成同 id 作息表必须复刻; core-1 审查通过 7aa1e37..e4b979f, 58 契约用例; 3 minor 台账化"
+    },
+    {
+      "id": "core-prefs",
+      "domain": "core",
+      "android_evidence": "AppPrefs.kt:25-182, MigrationPrefsCodec.kt:14-98",
+      "rust_target": "sleepy-core/src/prefs",
+      "test": "类型信封往返 + 备份 preferences 模块互通",
+      "status": "in_progress",
+      "notes": "93 键 + holiday_transfer_<id> 动态键; Android 专有键保留不消费; core-2 已实现 734dbe7..fdd5d0c, 103 用例绿, 任务审查在飞"
+    },
+    {
+      "id": "core-native-format",
+      "domain": "core",
+      "android_evidence": "SleepyNativeFormat.kt:23-243, SleepyNativeParser.kt:399-564, SleepyNativeExporter.kt",
+      "rust_target": "sleepy-core/src/format/native",
+      "test": "安卓 SleepyNativeFormatTest 等逐条移植",
+      "status": "in_progress",
+      "notes": "v3 UUID=MD5(tableName|key); crc32 对原文字节; C 恒 10 列+alias/fixedDate 可选; 规范文档用户私有, 以代码+测试为真源; core-3 已派单(22:26)"
+    },
+    {
+      "id": "core-legacy-formats",
+      "domain": "core",
+      "android_evidence": "ScheduleParser.kt:118-138,497-708,1059-1465",
+      "rust_target": "sleepy-core/src/format/legacy",
+      "test": "分派顺序 + ICS 轮转 + ownTime 六格式契约",
+      "status": "pending",
+      "notes": "room 不进 ICS 聚合键; UNTIL 对齐同星期几; NEU 块模型; frameset 报错先于 HTML"
+    },
+    {
+      "id": "core-period-model",
+      "domain": "core",
+      "android_evidence": "TimeTableEntity.kt:48-127, PeriodTableEntity.kt:22-55, EffectivePeriodResolver.kt:26-147, HolidayRange.kt:138-244, TimeTableUtils.kt:587-606",
+      "rust_target": "sleepy-core/src/period",
+      "test": "水合不回写/快照恢复/combo fail-closed/调休 last-wins/remap 几何",
+      "status": "pending",
+      "notes": "combo 重复键检测自写扫描器, serde_json 默认吞重复键"
+    },
+    {
+      "id": "core-undo",
+      "domain": "core",
+      "android_evidence": "UndoManager.kt:43-68, ScheduleRepository.kt:38-45",
+      "rust_target": "sleepy-core/src/undo",
+      "test": "写方法内快照/批锚定/深度裁剪/恢复顺序",
+      "status": "pending",
+      "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认)"
+    },
+    {
+      "id": "core-backup-webdav",
+      "domain": "core",
+      "android_evidence": "MigrationPackageCodec.kt:14-78, MigrationExecutor.kt:93-103, WebDavClient.kt:175-300, WebDavCredentialStore.kt:21-118",
+      "rust_target": "sleepy-core/src/backup",
+      "test": "坏包写库前拒绝/OVERWRITE 与 MERGE/HTTPS-only/禁重定向/白名单",
+      "status": "pending",
+      "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账; 密码走 keyring"
+    },
+    {
+      "id": "core-share-link",
+      "domain": "core",
+      "android_evidence": "SleepyShareLinkCodec.kt:15-50",
+      "rust_target": "sleepy-core/src/share",
+      "test": "与 Web 端编解码互通向量",
+      "status": "pending",
+      "notes": "raw DEFLATE + AES-128-GCM + SHA-256 常量密钥前 16B + AAD sleepy-share-v1 + 版本字节 0x01"
+    },
+    {
+      "id": "glass-superellipse-physics",
+      "domain": "glass",
+      "android_evidence": "LiquidGlassSuperellipse.kt:25-135, LiquidGlassPhysics.kt:374-404",
+      "rust_target": "sleepy-glass/src/shape, src/physics",
+      "test": "查表常数逐值 + 弹簧数值契约",
+      "status": "done",
+      "notes": "A 级直译; glass-1 审查+修复轮 1 收口 b596e6c..531d16d, 79 用例(竖胶囊/f32 序两 finding ADDRESSED)"
+    },
+    {
+      "id": "glass-wgsl-optics",
+      "domain": "glass",
+      "android_evidence": "liquid_glass.agsl:179-1233, LiquidGlassStyle.kt:400-618",
+      "rust_target": "sleepy-glass/src/shader",
+      "test": "材质工厂常量表逐值 + 降级阶梯",
+      "status": "in_progress",
+      "notes": "B 级; AGSL half 精度差记台账; DockToneResponse 等休眠分支不移植(dormant); glass-2 已派单(22:16)"
+    },
+    {
+      "id": "glass-backdrop-pipeline",
+      "domain": "glass",
+      "android_evidence": "GlassLayerRecorder.kt:14-22, LiquidGlassShader.kt:93, LiquidGlassEffect.kt:245-283",
+      "rust_target": "sleepy-app/src/glass_pipeline",
+      "test": "离屏 RT 层序 + haze 双槽 + 帧率/DPI",
+      "status": "pending",
+      "notes": "C 级, 最大结构工程; wgpu 锁 30.x"
+    },
+    {
+      "id": "glass-vertical-text",
+      "domain": "glass",
+      "android_evidence": "WeekGridWidgetProvider.kt:682-1025(基线 blob)",
+      "rust_target": "sleepy-glass/src/vertical_text",
+      "test": "token 化/统一字号/截断/极矮卡 + 金像对照",
+      "status": "pending",
+      "notes": "Latin>=2 整组旋转 90 度不拆; 度量模型 harfrust 实测对齐"
+    },
+    {
+      "id": "shell-adaptive",
+      "domain": "ui-shell",
+      "android_evidence": "SleepyNavHost.kt:634-642,778-822,652,1019",
+      "rust_target": "sleepy-app/src/shell",
+      "test": "双栏判定不变量 + 右半派生 + tab 顺序 + 返回契约(锁顺序本身, 红绿)",
+      "status": "in_progress",
+      "notes": "宽>=600dp 且 宽>=高; 子页恒全屏; 桌面无 API 门槛, 玻璃可用性由管线成败决定; shell-1 已派单(22:16)"
+    },
+    {
+      "id": "shell-nav-variants",
+      "domain": "ui-shell",
+      "android_evidence": "PillNavigationBar.kt:105-147, SleepyNavHost.kt:825-998, GlasmioChromeBridge.kt:153-225, LiquidGlassNavigationBar.kt:374-404",
+      "rust_target": "sleepy-app/src/nav",
+      "test": "四分支形态 + Dock 几何常量 + 滚动余量注入",
+      "status": "pending",
+      "notes": "Glasmio 0.1.4 按 tag 对版后复刻; 64dp 滚动阈值系误记, 实际 pinnedScrollBehavior"
+    },
+    {
+      "id": "shell-theme",
+      "domain": "ui-shell",
+      "android_evidence": "Theme.kt:241-415, UiStyle.kt:6-13, CustomThemeStore.kt:14-25",
+      "rust_target": "sleepy-app/src/theme",
+      "test": "M3 15 档字阶逐值 + 色板 + 间距阶",
+      "status": "in_progress",
+      "notes": "字体 Noto Sans SC 子集内嵌; 自定义主题存种子色; app-font 批完成 04d89e3..2a84fc4(字体子集内嵌+15 档字阶+5 形状, 审查 APPROVED); 31 角色色板/课程色归 shell-2"
+    },
+    {
+      "id": "screen-schedule",
+      "domain": "screens",
+      "android_evidence": "ScheduleScreen.kt:691, CourseTableView.kt:1739-1767(基线), FloatOccurrence.kt:493, Theme.kt:400",
+      "rust_target": "sleepy-app/src/screens/schedule",
+      "test": "课程卡几何 + dragDim=0.38 仅占位卡 + 磁吸浮卡",
+      "status": "pending",
+      "notes": ""
+    },
+    {
+      "id": "screen-today",
+      "domain": "screens",
+      "android_evidence": "today/ 包 + CourseDetailSheet + ShareScheduleSheet",
+      "rust_target": "sleepy-app/src/screens/today",
+      "test": "详情弹层/四格式分享契约",
+      "status": "pending",
+      "notes": ""
+    },
+    {
+      "id": "screen-manage",
+      "domain": "screens",
+      "android_evidence": "mine/ AllTablesScreen/CourseListScreen/EditTableScreen/PeriodTablesScreen/PeriodTableEditScreen",
+      "rust_target": "sleepy-app/src/screens/manage",
+      "test": "切表/编辑/新建取消清孤儿/撤回守卫",
+      "status": "pending",
+      "notes": ""
+    },
+    {
+      "id": "screen-mine-settings",
+      "domain": "screens",
+      "android_evidence": "MineScreen.kt:109-138 + 设置全家族 + SettingsLayout.kt:72,469(基线)",
+      "rust_target": "sleepy-app/src/screens/mine",
+      "test": "三标题四卡顺序 + 行高 52/68 + 分组圆角 26",
+      "status": "pending",
+      "notes": ""
+    },
+    {
+      "id": "screen-import-entry",
+      "domain": "screens",
+      "android_evidence": "ImportSheet.kt:414-517,1362-2165, ImportReceiverActivity.kt:17-24",
+      "rust_target": "sleepy-app/src/screens/import",
+      "test": "预览/冲突闸/草稿三选/落库事务",
+      "status": "pending",
+      "notes": ""
+    },
+    {
+      "id": "jw-static-layer",
+      "domain": "jw",
+      "android_evidence": "JwScriptMask.kt:3-5, JwScriptSource.kt:6-55, JwScriptJson.kt:6-11",
+      "rust_target": "sleepy-jw/src/script",
+      "test": "104 夹具红绿 + 三端 invariant",
+      "status": "in_progress",
+      "notes": "lookbehind 用 fancy-regex; Unicode 标识符类逐字符 parity; jw-0 续做代理在飞; 夹具缺口 514 文件已补齐(4310b90), oracle 锚就位"
+    },
+    {
+      "id": "jw-import-pipeline",
+      "domain": "jw",
+      "android_evidence": "JwParserRegistry.kt, CourseImportPolicy.kt, NewTableImport.kt:8-62, JwImportDraft.kt:12-50",
+      "rust_target": "sleepy-jw/src/pipeline",
+      "test": "守卫/保序/草稿两阶段/来源资格",
+      "status": "pending",
+      "notes": "IndexMap 保 TYPE_PRIORITY 序; DECLARED_ONLY 与 QZ title 守卫"
+    },
+    {
+      "id": "jw-webview-shell",
+      "domain": "jw",
+      "android_evidence": "JwWebViewLoginScreen.kt:99-121,553,971-1048, JwImportActivity.kt:517",
+      "rust_target": "sleepy-app/src/jw_login",
+      "test": "cookie 提取/UA 重建/viewport 钉宽/下载监听",
+      "status": "pending",
+      "notes": "wry 0.58.2; Linux GTK 共存 P0 先验; 逐跳 Set-Cookie 回写等价物按校验证"
+    },
+    {
+      "id": "jw-head-families",
+      "domain": "jw",
+      "android_evidence": "zf_new/qz/kingo_new/chaoxing/classic_eams/wisedu 解析器 + 258 测试类对应子集",
+      "rust_target": "sleepy-jw/src/parsers",
+      "test": "夹具逐族红绿",
+      "status": "pending",
+      "notes": "约 1680 校覆盖"
+    },
+    {
+      "id": "jw-secondary-families",
+      "domain": "jw",
+      "android_evidence": "zf/urp/cf/shuwei/sg_asset + vendored third_party 292 文件",
+      "rust_target": "sleepy-jw/src/parsers",
+      "test": "vendored sha256 复核 + 夹具",
+      "status": "pending",
+      "notes": "sg_asset JS 桥需脚本执行等价物"
+    },
+    {
+      "id": "jw-long-tail",
+      "domain": "jw",
+      "android_evidence": "9 参数化行映射 + 研究生院 + 约 50 单校 + JwWakeUpCompatParsers",
+      "rust_target": "sleepy-jw/src/parsers",
+      "test": "声明型守卫 + WakeUp 分享码向量",
+      "status": "pending",
+      "notes": "WakeUp 纯 HTTP 可提前"
+    },
+    {
+      "id": "widgets-floating",
+      "domain": "widgets",
+      "android_evidence": "widget/ 包五形态 + WidgetSizeCore.kt:24-69 + 滚动归属裁决",
+      "rust_target": "sleepy-app/src/widgets",
+      "test": "尺寸档位/画廊行缩放/滚动归属/紧凑窗",
+      "status": "pending",
+      "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚"
+    },
+    {
+      "id": "widgets-management",
+      "domain": "widgets",
+      "android_evidence": "WidgetManagementScreen/WidgetGalleryScreen/WidgetEditScreen/WidgetSettingsScreen",
+      "rust_target": "sleepy-app/src/screens/widgets",
+      "test": "管理/样式库/编辑全保留",
+      "status": "pending",
+      "notes": "添加到桌面语义改为创建悬浮小窗"
+    },
+    {
+      "id": "desktop-integration",
+      "domain": "desktop",
+      "android_evidence": "提醒调度(AlarmManager 语义)/通知/自启",
+      "rust_target": "sleepy-app/src/desktop",
+      "test": "课前/明日/每日/免打扰调度契约 + 托盘/单实例冒烟",
+      "status": "pending",
+      "notes": "notify-rust/tray-icon/auto-launch/keyring"
+    },
+    {
+      "id": "desktop-packaging-ci",
+      "domain": "desktop",
+      "android_evidence": "无(桌面新增), 参照 sleepy ci.yml 镜像教训",
+      "rust_target": ".github/workflows",
+      "test": "windows-latest + jammy 容器全绿 + xvfb 冒烟",
+      "status": "pending",
+      "notes": "portable zip/deb/AppImage; runner 直连 crates.io"
+    },
+    {
+      "id": "dormant-shader-branches",
+      "domain": "glass",
+      "android_evidence": "LiquidGlassStyle.kt:81-84 DockToneResponse 等, 全仓无构造点",
+      "rust_target": null,
+      "test": null,
+      "status": "dormant",
+      "notes": "生产未启用, 不移植(主代理默认, 用户可否决)"
+    },
+    {
+      "id": "android-backup-dto-gap",
+      "domain": "core",
+      "android_evidence": "MigrationDatabaseCodec.kt:52-69 缺 jwSchoolSourceVerified",
+      "rust_target": "sleepy-core/src/backup",
+      "test": "现状保留回归",
+      "status": "needs_user",
+      "notes": "安卓现状缺陷: 1:1 保留为默认, 修复需用户裁决"
+    },
+    {
+      "id": "collector-tool",
+      "domain": "jw",
+      "android_evidence": "tools/sleepy-collector Go+chromedp v1.4",
+      "rust_target": null,
+      "test": null,
+      "status": "skip",
+      "notes": "维护者工具非 app 运行时, 原样复用不移植"
+    }
   ]
 }
