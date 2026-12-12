@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod fixed_window;
+pub mod geometry;
 pub mod lanes;
 pub mod models;
 pub mod size;
