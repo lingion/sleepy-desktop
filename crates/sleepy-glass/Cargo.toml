@@ -8,3 +8,6 @@ description = "Sleepy desktop liquid glass: superellipse, spring physics, WGSL o
 
 [dependencies]
 serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
