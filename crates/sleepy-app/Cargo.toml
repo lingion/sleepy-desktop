@@ -17,4 +17,6 @@ wgpu = "30"
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+fancy-regex.workspace = true
 wry.workspace = true
+scraper.workspace = true
