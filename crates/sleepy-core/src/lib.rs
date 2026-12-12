@@ -2,6 +2,7 @@
 //! Module map mirrors the capability map in docs/DESIGN.md.
 
 pub mod model;
+pub mod time_table;
 
 /// Parity baseline commit of the Android source this crate mirrors.
 pub const ANDROID_BASELINE: &str = "b356e2349f2faa35fb760a9d76a66e573ba207dc";
