@@ -426,6 +426,60 @@ fn broken_own_time_is_skipped_without_crash() {
     assert!(port.armed.is_empty());
 }
 
+// ==================== Fix round 1 F1: split+toIntOrNull 逐字语义 (JDK oracle 实证) ====================
+// oracle: kotlin-stdlib 2.4.21 StringsKt.split + toIntOrNull (JDK 直跑):
+// "08:00:30"→ok(8,0) 第三段忽略; "+8:+30"→ok(8,30); "99999999999:00"→null 跳过;
+// "８:００" 全角数字→ok(8,0) (Character.digit); "8 : 00" 分量内空白→null 跳过
+// (审查修法描述中该形态"可排闹钟"与实测相反, 以 oracle 为准, 见报告 Fix round 1)。
+
+fn resync_single_own_time_course(start: &str) -> FakeAlarmPort {
+    let mut c = course(9, 5, 1);
+    c.own_time = true;
+    c.start_time = start.into();
+    let src = FakeSource::new(
+        vec![table(1, today() - chrono::Duration::days(7), 20)],
+        BTreeMap::from([(5, vec![c])]),
+    );
+    let mut port = FakeAlarmPort::default();
+    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
+    port
+}
+
+#[test]
+fn own_time_with_seconds_third_segment_is_ignored() {
+    // :316-320 split 后只取前两段, "08:00:30" 安卓正常排闹钟。
+    let port = resync_single_own_time_course("08:00:30");
+    let expected = epoch(today() + chrono::Duration::days(2), 7, 50);
+    assert_eq!(port.armed.get(&(RC_BEFORE_CLASS_BASE + 9)), Some(&expected));
+}
+
+#[test]
+fn own_time_plus_sign_components_parse_like_kotlin() {
+    let port = resync_single_own_time_course("+8:+30");
+    let expected = epoch(today() + chrono::Duration::days(2), 8, 20);
+    assert_eq!(port.armed.get(&(RC_BEFORE_CLASS_BASE + 9)), Some(&expected));
+}
+
+#[test]
+fn own_time_fullwidth_digits_parse_like_character_digit() {
+    // toIntOrNull 走 Character.digit, 全角数字合法 (oracle 实证 ok=true)。
+    let port = resync_single_own_time_course("８:００");
+    let expected = epoch(today() + chrono::Duration::days(2), 7, 50);
+    assert_eq!(port.armed.get(&(RC_BEFORE_CLASS_BASE + 9)), Some(&expected));
+}
+
+#[test]
+fn own_time_inner_whitespace_is_not_trimmed_and_skips_course() {
+    // toIntOrNull 不剥分量内空白: "8 : 00" h=null → 跳课 (oracle 实证 ok=false)。
+    assert!(resync_single_own_time_course("8 : 00").armed.is_empty());
+}
+
+#[test]
+fn own_time_overflow_component_is_skipped_not_wrapped() {
+    assert!(resync_single_own_time_course("99999999999:00").armed.is_empty());
+}
+
 #[test]
 fn window_is_seven_calendar_days_from_today() {
     assert_eq!(7, BEFORE_CLASS_WINDOW_DAYS);

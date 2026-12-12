@@ -337,8 +337,9 @@ fn collect_table_slots<C: Clock, S: CoursesSource>(
 }
 
 /// 单课开始时间: ownTime 自定义优先, 否则按 startNode 查作息 (:310-315)。
+/// isNotBlank 走 theme course_color kotlin_is_blank 单点 (Kotlin 口径, JDK oracle 已核验)。
 fn course_start_time(course: &Course, nodes: &[sleepy_core::time_table::NodeTime]) -> Option<NaiveTime> {
-    let raw = if course.own_time && !course.start_time.trim().is_empty() {
+    let raw = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
         course.start_time.clone()
     } else {
         nodes
@@ -351,7 +352,7 @@ fn course_start_time(course: &Course, nodes: &[sleepy_core::time_table::NodeTime
 
 /// 单课结束时间 (:335-340)。
 fn course_end_time(course: &Course, nodes: &[sleepy_core::time_table::NodeTime]) -> String {
-    if course.own_time && !course.end_time.trim().is_empty() {
+    if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.end_time) {
         return course.end_time.clone();
     }
     nodes
@@ -361,15 +362,72 @@ fn course_end_time(course: &Course, nodes: &[sleepy_core::time_table::NodeTime])
         .unwrap_or_default()
 }
 
-/// `HH:mm` 严格解析 (对应 Android split+toIntOrNull+范围钳制; 破损返回 None 跳过)。
+/// `HH:mm[:...]` 解析 (CourseNotificationScheduler.kt:316-320 / ClassDndScheduler.kt:101-105):
+/// split(':') → getOrNull(0/1) → toIntOrNull → 范围检查 0..23 / 0..59, 非法跳过。
+/// toIntOrNull 语义 (JDK oracle kotlin-stdlib 2.4.21 实证): 可选 +/- 前缀; 逐字符
+/// Character.digit(ch,10) (Unicode Nd, 含全角/阿拉伯-印度数字); 不剥分量内空白
+/// ("8 : 00" → null); 溢出 → null; 第三段及以后忽略 ("08:00:30" 合法)。
 pub(crate) fn parse_clock(raw: &str) -> Option<NaiveTime> {
     let mut parts = raw.split(':');
-    let h: u32 = parts.next()?.trim().parse().ok()?;
-    let m: u32 = parts.next()?.trim().parse().ok()?;
-    if h > 23 || m > 59 || parts.next().is_some() {
+    let h = kotlin_to_int_or_null(parts.next()?)?;
+    let m = kotlin_to_int_or_null(parts.next()?)?;
+    if !(0..=23).contains(&h) || !(0..=59).contains(&m) {
         return None;
     }
-    NaiveTime::from_hms_opt(h, m, 0)
+    NaiveTime::from_hms_opt(h as u32, m as u32, 0)
+}
+
+/// Kotlin String.toIntOrNull 逐字语义 (基线 :317-318 消费口径)。
+/// core format/mod.rs kotlin_to_int 是 pub(crate) 不可消费, 且其 ASCII 判定对
+/// Character.digit 的 Unicode Nd 口径有偏差 (见报告 concern), 此处按 JDK oracle 实现。
+pub(crate) fn kotlin_to_int_or_null(s: &str) -> Option<i32> {
+    let (negative, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    // Java Integer.parseInt 口径: 逐位累加负值域避免 i32::MIN 边界特判。
+    let mut acc: i32 = 0;
+    for c in digits.chars() {
+        let d = character_digit_10(c)? as i32;
+        acc = acc.checked_mul(10)?.checked_sub(d)?;
+    }
+    if negative {
+        Some(acc)
+    } else {
+        acc.checked_neg() // i32::MIN 取反溢出 → None (parseInt 同语义)
+    }
+}
+
+/// Java Character.digit(ch, 10): Unicode Nd 类别按块内偏移取值, 其他 → None。
+/// Rust char::to_digit(10) 只认 ASCII 不能替代; Nd 判定用 fancy-regex \p{Nd}
+/// (对位 core format/native.rs java_is_digit 先例)。Nd 恒为 10 连续码点一块,
+/// 自块首向后走 ≤9 步命中块首即得偏移; 非 Nd 字符 ≤9 步内必遇非 Nd 提前退出,
+/// 常见路径 O(1), 免全码点扫描。
+fn character_digit_10(c: char) -> Option<u32> {
+    if c.is_ascii_digit() {
+        return Some(c as u32 - '0' as u32);
+    }
+    use fancy_regex::Regex;
+    use std::sync::LazyLock;
+    static ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
+    let is_nd = |ch: char| {
+        let mut buf = [0u8; 4];
+        ND.is_match(ch.encode_utf8(&mut buf)).unwrap_or(false)
+    };
+    if !is_nd(c) {
+        return None;
+    }
+    let mut cp = c as u32;
+    for offset in 0..9u32 {
+        match cp.checked_sub(1).and_then(char::from_u32) {
+            Some(prev) if is_nd(prev) => cp -= 1,
+            _ => return Some(offset), // 前一码点非 Nd (或不存在) → c 距块首 offset
+        }
+    }
+    Some(9) // 连退 9 步皆 Nd, Nd 块恒 10 码点 → c 必为块内第 9 位
 }
 
 pub(crate) fn format_hm(time: NaiveTime) -> String {
@@ -433,16 +491,17 @@ impl ReminderSchedule {
 
 /// scheduleDailyAlarm :213-225: split(':') → getOrNull(0/1) → toIntOrNull → fallback →
 /// coerceIn(0,23)/(0,59); 目标 <= 当前时刻 (含相等) → 次日。
+/// toIntOrNull 走 kotlin_to_int_or_null 单点 (不剥分量内空白, 第三段忽略)。
 fn next_recurring(time_str: &str, fallback: (u32, u32), today: NaiveDate, now: NaiveDateTime) -> Option<NaiveDateTime> {
     let mut parts = time_str.split(':');
     let hour = parts
         .next()
-        .and_then(|s| s.trim().parse::<i32>().ok())
+        .and_then(kotlin_to_int_or_null)
         .unwrap_or(fallback.0 as i32)
         .clamp(0, 23) as u32;
     let minute = parts
         .next()
-        .and_then(|s| s.trim().parse::<i32>().ok())
+        .and_then(kotlin_to_int_or_null)
         .unwrap_or(fallback.1 as i32)
         .clamp(0, 59) as u32;
     let target = NaiveTime::from_hms_opt(hour, minute, 0)?;
