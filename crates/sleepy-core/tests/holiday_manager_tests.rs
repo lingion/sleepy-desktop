@@ -13,6 +13,7 @@ use sleepy_core::holiday_manager::{
     decide_grey, decide_skip_public_holiday, fast_compute_grey_days, is_weekend, parse_entries,
     refreshed_entries, should_grey_pure, year_data, HolidayEntry,
 };
+use sleepy_core::holiday_reminder_policy::{decide as policy_decide, Category, HolidayPolicyInput};
 use sleepy_core::prefs::holiday::{
     merge_segments, to_sets, transfer_for, HolidayRange, HolidayTransferEntry, REMOVED,
     TYPE_PUBLIC_HOLIDAY, TYPE_TRANSFER_WORKDAY,
@@ -314,6 +315,62 @@ fn is_weekend_matches_saturday_and_sunday() {
     assert!(is_weekend(sunday_workday()));
     assert!(!is_weekend(weekday()));
     assert!(!is_weekend(holiday())); // 2025-01-01 周三
+}
+
+fn policy_input(date: NaiveDate, holidays: BTreeSet<NaiveDate>, workdays: BTreeSet<NaiveDate>, available: bool) -> HolidayPolicyInput {
+    HolidayPolicyInput {
+        date,
+        public_holidays: holidays,
+        transfer_workdays: workdays,
+        transfers: Vec::new(),
+        rules_enabled: true,
+        public_holiday_reminder: false,
+        transfer_holiday_reminder: true,
+        makeup_workday_reminder: true,
+        ordinary_weekend_reminder: true,
+        data_available: available,
+    }
+}
+
+#[test]
+fn merged_user_override_participates_in_policy_classification() {
+    let override_range = HolidayRange {
+        id: "user-holiday".into(), name: "User holiday".into(),
+        start_date: holiday(), end_date: holiday(),
+        kind: TYPE_PUBLIC_HOLIDAY.into(), source_key: None,
+    };
+    let merged = merge_segments(&[], &[override_range]);
+    let (holidays, workdays) = to_sets(&merged.active);
+    let result = policy_decide(&policy_input(holiday(), holidays.clone(), workdays, true));
+    assert!(holidays.contains(&holiday()));
+    assert_eq!(Category::PublicHoliday, result.category);
+    assert!(!result.allow_reminder);
+}
+
+#[test]
+fn unavailable_empty_fetch_yields_data_unavailable_policy_decision() {
+    let unavailable = year_data(vec![], true, false);
+    let i = HolidayPolicyInput {
+        public_holiday_reminder: false,
+        transfer_holiday_reminder: false,
+        makeup_workday_reminder: false,
+        ordinary_weekend_reminder: false,
+        ..policy_input(holiday(), BTreeSet::new(), BTreeSet::new(), unavailable.available)
+    };
+    let decision = policy_decide(&i);
+    assert_eq!(Category::DataUnavailable, decision.category);
+    assert!(decision.allow_reminder);
+}
+
+#[test]
+fn override_entries_do_not_make_failed_year_authoritative_for_policy() {
+    let override_entries = vec![entry(holiday(), "User holiday", TYPE_PUBLIC_HOLIDAY)];
+    let result = year_data(override_entries, true, false);
+    let decision = policy_decide(&policy_input(
+        holiday(), BTreeSet::from([holiday()]), BTreeSet::new(), result.available,
+    ));
+    assert_eq!(Category::DataUnavailable, decision.category);
+    assert!(decision.allow_reminder);
 }
 
 // ===== mergeSegments → toSets 与 decideGrey 联动(HolidayManagerTest 非 policy 部分) =====
