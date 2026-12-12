@@ -3,7 +3,9 @@
 //! 几何与字号预算契约逐值不变。渲染接线在 widgets-2 与 screens 合流后。
 
 pub mod appearance;
+pub mod cores;
 pub mod fixed_window;
+pub mod forms;
 pub mod geometry;
 pub mod lanes;
 pub mod models;
