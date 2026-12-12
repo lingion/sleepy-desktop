@@ -240,3 +240,33 @@ fn alias_scene_keys_are_three_independent_switches() {
     assert_eq!("grid_use_alias", KEY_GRID_USE_ALIAS);
     assert_eq!("widget_use_alias", KEY_WIDGET_USE_ALIAS);
 }
+// ===== 修复轮1 F2: display_name 必须走 Kotlin trim(CourseDisplayUtil.kt:20) =====
+// 三向分叉码点: U+2007 Kotlin 剥/Rust str::trim 不剥; U+0085 Rust 剥/Kotlin 不剥;
+// U+001C Kotlin 剥/Rust str::trim 不剥。ASCII 空格测试测不出这三处。
+
+#[test]
+fn alias_trim_strips_figure_space_u2007_like_kotlin() {
+    assert_eq!("高数", display_name(&named("高等数学", "\u{2007}高数\u{2007}"), true));
+}
+
+#[test]
+fn alias_trim_keeps_nel_u0085_like_kotlin() {
+    // NEL 不是 Kotlin Char.isWhitespace: 两端保留, 别名非空不回退原名。
+    assert_eq!(
+        "\u{0085}高数\u{0085}",
+        display_name(&named("高等数学", "\u{0085}高数\u{0085}"), true)
+    );
+}
+
+#[test]
+fn alias_trim_strips_file_separator_u001c_like_kotlin() {
+    assert_eq!("高数", display_name(&named("高等数学", "\u{001C}高数\u{001F}"), true));
+}
+
+#[test]
+fn alias_of_only_kotlin_whitespace_falls_back_but_nel_alias_does_not() {
+    // 全 U+2007 别名: Kotlin trim 后为空 → 回退原名。
+    assert_eq!("大学英语", display_name(&named("大学英语", "\u{2007}\u{2007}"), true));
+    // 全 NEL 别名: Kotlin trim 后非空 → 原样展示。
+    assert_eq!("\u{0085}", display_name(&named("大学英语", "\u{0085}"), true));
+}

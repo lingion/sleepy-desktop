@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use sleepy_core::model::Course;
+use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 
 /// week_display_days(:2167-2169): visibleDays.sorted() 后按需过滤无课日。
 /// 过滤发生在分栏判定之前, 单栏/两栏同规(基线实码语义)。
@@ -96,11 +97,13 @@ pub fn day_courses_sorted(courses: &[Course]) -> Vec<Course> {
 
 /// CourseDisplayUtil.displayName(:18-22): 场景开关开 → trim 别名, 空回退原名; 关 → 原名。
 /// 别名只是展示名, 不参与身份场景(匹配/导出/通知/详情直接读 course_name)。
+/// trim = Kotlin String.trim(:20), 消费 core kotlin_trim 单点(修复轮1 F2):
+/// U+2007/U+001C..001F Kotlin 剥而 Rust str::trim 不剥; U+0085 反之。
 pub fn display_name(course: &Course, use_alias: bool) -> String {
     if !use_alias {
         return course.course_name.clone();
     }
-    let trimmed = course.alias.trim();
+    let trimmed = kotlin_trim(&course.alias);
     if trimmed.is_empty() {
         course.course_name.clone()
     } else {
