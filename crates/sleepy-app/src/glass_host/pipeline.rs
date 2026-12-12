@@ -13,6 +13,7 @@
 use std::sync::{Arc, Mutex};
 
 use egui::epaint::PaintCallbackInfo;
+use super::plan::PlanError;
 use egui_wgpu::{Callback, CallbackResources, CallbackTrait, Renderer, RendererOptions, ScreenDescriptor};
 use sleepy_glass::pipeline::atlas::HazeAtlas;
 use sleepy_glass::pipeline::decide::{decide_tier, PipelineFailure, PipelineTier};
@@ -25,8 +26,13 @@ use sleepy_glass::shader::{GlassUniforms, LIQUID_GLASS_WGSL};
 
 use super::{BLIT_WGSL, FALLBACK_WGSL, FULLSCREEN_WGSL, HAZE_BLUR_WGSL};
 
-/// egui 偏好的 gamma 空间格式(sRGB 直 alpha 语义,AGSL 无色彩管理对位);
-/// 离屏 RT 与 capture 渲染器共用,主屏 target 同格式时无需额外转换。
+/// gamma 空间格式(sRGB 直 alpha 语义,AGSL 无色彩管理对位);离屏 RT 与
+/// capture 渲染器共用。硬约束(desktop-2 消费批必须遵守,不是建议):
+/// egui-wgpu 0.38 的 Renderer 只偏好 gamma 格式(Rgba8Unorm/Bgra8Unorm);
+/// 主屏 target 若是 sRGB 格式(如 Rgba8UnormSrgb),egui 会警告并改走 linear
+/// 入口(renderer.rs:441-448),玻璃色域会整体漂移。desktop-2 必须二选一:
+/// 主屏 surface 统一用本 gamma 格式,或在主屏合成处显式加 gamma 转换,
+/// 禁止让 sRGB target 与本 RT 直接混接。
 pub const RT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// 一块离屏 RT(纹理+整图 view)。
@@ -462,10 +468,29 @@ impl GlassHostState {
         }
     }
 
+    /// capture id 必须已注册(plan.rs 同一不变量的执行层):缺失显式报
+    /// MissingCapture,不静默——漏一层 = 整块玻璃采样错背景。
+    pub fn resolve_capture(ids: &[u32], capture_id: u32) -> Result<(), PlanError> {
+        if ids.contains(&capture_id) {
+            Ok(())
+        } else {
+            Err(PlanError::MissingCapture(capture_id))
+        }
+    }
+
+    /// 已注册 capture id 视图(resolve_capture / prepare / paint 收紧路径共用)。
+    pub fn capture_target(&self, capture_id: u32) -> Result<(), PlanError> {
+        let ids: Vec<u32> = self.targets.keys().copied().collect();
+        Self::resolve_capture(&ids, capture_id)
+    }
+
     /// 把玻璃下方内容(egui ClippedPrimitive)录进 capture RT。
     /// 捕获 pass 编码进调用方 encoder(在 egui 主 pass 之前提交);返回
     /// update_buffers 产生的 staging CommandBuffer(调用方在 encoder.finish() 后
-    /// 连同主 pass 一起提交)。egui 纹理 delta 由主 renderer 的 update_textures 处理。
+    /// 连同主 pass 一起提交)。egui 纹理表 per-Renderer(egui-wgpu 0.38
+    /// renderer.rs:261):本函数产生的纹理 delta 必须由调用方对 capture_renderer
+    /// 自行 update_texture(renderer.rs:706),推给主 renderer 无效。
+    /// capture id 缺失返回 Err(MissingCapture),与 plan_frame 同一不变量。
     pub fn render_capture(
         &mut self,
         device: &wgpu::Device,
@@ -474,8 +499,9 @@ impl GlassHostState {
         capture_id: u32,
         primitives: &[egui::epaint::ClippedPrimitive],
         screen: &ScreenDescriptor,
-    ) -> Vec<wgpu::CommandBuffer> {
-        let Some(rt) = self.targets.get(&capture_id) else { return Vec::new() };
+    ) -> Result<Vec<wgpu::CommandBuffer>, PlanError> {
+        self.capture_target(capture_id)?;
+        let rt = &self.targets[&capture_id];
         let extra = self.capture_renderer.update_buffers(device, queue, encoder, primitives, screen);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -498,7 +524,7 @@ impl GlassHostState {
             let mut pass = pass.forget_lifetime();
             self.capture_renderer.render(&mut pass, primitives, screen);
         }
-        extra
+        Ok(extra)
     }
 }
 
@@ -530,8 +556,14 @@ impl CallbackTrait for GlassPaneCallback {
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        let Some(state) = resources.get::<GlassHostState>() else { return Vec::new() };
-        let Some(rt) = state.targets.get(&self.source_capture) else { return Vec::new() };
+        // plan.rs 不变量执行层收紧:资源/RT 缺失是宿主接线错误,显式暴露不静默。
+        let state = resources
+            .get::<GlassHostState>()
+            .expect("GlassHostState must be inserted into callback_resources before glass panes");
+        state.capture_target(self.source_capture).unwrap_or_else(|e| {
+            panic!("glass pane {} source capture unresolved: {e:?}", self.source_capture)
+        });
+        let rt = &state.targets[&self.source_capture];
         let (bytes, _size) = match state.pipeline.tier {
             PipelineTier::Full => (uniform_bytes(&self.uniforms).to_vec(), 0),
             PipelineTier::BlurVibrancy | PipelineTier::TintOnly => {
@@ -556,16 +588,25 @@ impl CallbackTrait for GlassPaneCallback {
         render_pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
-        let Some(state) = resources.get::<GlassHostState>() else { return };
+        // prepare/paint 由 egui 同帧成对调用;走到这里缺资源/缺 bind group/
+        // tier 与 pipeline 不符都是宿主接线错误,显式暴露不静默(唯一合法缺席:
+        // 本 pane 尚未 prepare 过的极端时序,由 expect 一并抓出)。
+        let state = resources
+            .get::<GlassHostState>()
+            .expect("GlassHostState must be inserted into callback_resources before glass panes");
         let vp = info.viewport_in_pixels();
         let viewport = [vp.left_px as f32, vp.top_px as f32, vp.width_px as f32, vp.height_px as f32];
         let guard = self.prepared.lock().unwrap();
-        let Some(bg) = guard.as_ref() else { return };
+        let bg = guard
+            .as_ref()
+            .expect("glass pane paint before prepare produced a bind group");
         let pipeline = match state.pipeline.tier {
             PipelineTier::Full => &state.pipeline.glass_pipeline,
             PipelineTier::BlurVibrancy | PipelineTier::TintOnly => &state.pipeline.fallback_pipeline,
         };
-        let Some(p) = pipeline else { return };
+        let p = pipeline.as_ref().unwrap_or_else(|| {
+            panic!("tier {:?} selected but matching pipeline missing", state.pipeline.tier)
+        });
         render_pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
         render_pass.set_pipeline(p);
         render_pass.set_bind_group(0, bg, &[]);

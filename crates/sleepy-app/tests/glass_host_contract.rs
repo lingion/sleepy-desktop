@@ -82,3 +82,21 @@ fn dock_fallback_paint_matches_tier_and_theme() {
     assert_eq!(dark.border_color(true), [1.0, 1.0, 1.0, 0.12]);
     assert_eq!(dark.border_color(false), [0.0, 0.0, 0.0, 31.0 / 255.0]);
 }
+#[test]
+fn render_capture_missing_id_is_result_error() {
+    // 执行层与 plan.rs 同一不变量(FINDING 2): 缺失 capture id 必须显式报错,
+    // 不许静默空返回——漏一层 = 整块玻璃采样错背景,plan 期的错误在执行期
+    // 同样必须可观测。纯逻辑锁 API 形状,不触 GPU。
+    use sleepy_app::glass_host::pipeline::GlassHostState;
+    use sleepy_app::glass_host::plan::PlanError;
+    fn assert_result<F, T>(_: F)
+    where
+        F: FnOnce(&mut GlassHostState) -> Result<T, PlanError>,
+    {
+    }
+    assert_result(|state| state.capture_target(0));
+    assert_eq!(
+        GlassHostState::resolve_capture(&[], 3),
+        Err(PlanError::MissingCapture(3))
+    );
+}
