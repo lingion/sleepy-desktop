@@ -2,6 +2,7 @@
 //! Module map mirrors the capability map in docs/DESIGN.md.
 
 pub mod conflict;
+pub mod date_utils;
 pub mod db;
 pub mod effective_period;
 pub mod format;
