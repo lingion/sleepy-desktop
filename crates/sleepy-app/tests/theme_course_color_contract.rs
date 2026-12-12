@@ -535,6 +535,15 @@ fn kotlin_is_blank_jdk_edge_chars_1c_1f_true_nel_false() {
 }
 
 #[test]
+fn kotlin_is_blank_figure_space_and_narrow_nbsp_true() {
+    // isSpaceChar 对全部 Zs 为 true: U+2007/U+202F 经并集应 blank。
+    // U+202F 是回归证明 — ca877d0 旧实现 true, Fix round 1 误改 false, 本轮修回。
+    assert!(kotlin_is_blank("\u{2007}"), "FIGURE SPACE 应 blank");
+    assert!(kotlin_is_blank("\u{202F}"), "NARROW NBSP 应 blank");
+    assert!(kotlin_is_blank("\u{202F}\u{2007}\u{A0}"), "Zs 混合应 blank");
+}
+
+#[test]
 fn group_source_color_hex_falls_back_to_min_id_row() {
     let rows = [
         multi_course(2, "#FF00FF00", course_color_mode::CUSTOM),

@@ -38,12 +38,15 @@ pub const DEFAULT_SURFACE_CHROMA: f64 = 8.0;
 
 // ============================ JVM 语义助手 (与 course_color 同源, 源文件各自独立实现) ============================
 
-/// 判定式逐字对齐 core format/mod.rs:39-42 kotlin_char_is_whitespace(core 侧
-/// pub(crate) 不可消费, 此处复刻并承担同步义务: core 该函数变更时本副本须跟改;
-/// course_color.rs 同名副本同口径)。U+001C..U+001F 为 Java true, NEL U+0085 为 Java false。
+/// Kotlin Char.isWhitespace = Character.isWhitespace ∪ Character.isSpaceChar。
+/// 并集 = {09..0D, 1C..20} ∪ 全部 Zs/Zl/Zp(含 A0/2007/202F); NEL U+0085 为 false。
+/// 实现 = 显式 09..0D/1C..20/2007 + Rust White_Space(含 A0/202F, 不含 2007,
+/// 含 0085)去 0085。判定式逐字对齐 core format/mod.rs kotlin_char_is_whitespace
+/// (core 侧 pub(crate) 不可消费, 此处复刻; 三处副本同语义, 变更须同轮同步,
+/// course_color.rs 同名副本同口径)。
 fn kotlin_char_is_whitespace(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}')
-        || (c.is_whitespace() && !matches!(c, '\u{0085}' | '\u{2007}' | '\u{202F}'))
+    matches!(c, '\t'..='\r' | '\u{1C}'..='\u{20}' | '\u{2007}')
+        || (c.is_whitespace() && c != '\u{0085}')
 }
 
 fn kotlin_is_blank(s: &str) -> bool {

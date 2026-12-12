@@ -633,6 +633,24 @@ fn nel_0085_is_not_whitespace_for_blank_checks() {
 }
 
 #[test]
+fn trim_treats_figure_space_and_narrow_nbsp_as_whitespace() {
+    // isSpaceChar 对全部 Zs 为 true: U+2007/U+202F 经并集应为空白。
+    // U+202F 用例是回归证明 — ca877d0 旧实现 true, Fix round 1 误改 false, 本轮修回。
+    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{202F}#6750A4\u{202F}"), Some(0xFF6750A4));
+    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{2007}#6750A4\u{2007}"), Some(0xFF6750A4));
+    // 纯 202F/2007 id 非 blank 之外: 应 blank → save_draft 注入 UUID, parse 跳行
+    let mut draft = sample();
+    draft.id = "\u{202F}".to_string();
+    let saved = save_draft(&draft, &|| "INJECTED".to_string());
+    assert_eq!(saved.id, "INJECTED", "纯 NARROW NBSP id 应 blank 被注入 UUID");
+    let mut other = sample();
+    other.id = "\u{2007}".to_string();
+    let json = CustomThemeCore::to_json(&[sample(), other]);
+    let parsed = CustomThemeCore::parse(&json);
+    assert_eq!(parsed, vec![sample()], "纯 FIGURE SPACE id 行应 blank 被跳过");
+}
+
+#[test]
 fn parse_hex_valid_and_invalid_cases() {
     for (hex, expected) in [
         ("#7C4DFF", Some(0xFF7C4DFFu32)),
