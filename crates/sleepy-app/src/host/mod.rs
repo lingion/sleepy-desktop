@@ -6,3 +6,4 @@ pub mod dock_inset;
 pub mod prefs_bridge;
 pub mod session;
 pub mod window;
+pub mod wiring;
