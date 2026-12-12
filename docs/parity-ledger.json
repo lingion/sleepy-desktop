@@ -197,7 +197,7 @@
       "android_evidence": "JwScriptMask.kt:3-5, JwScriptSource.kt:6-55, JwScriptJson.kt:6-11",
       "rust_target": "sleepy-jw/src/script",
       "test": "104 夹具红绿 + 三端 invariant",
-      "status": "in_progress",
+      "status": "done",
       "notes": "lookbehind 用 fancy-regex; Unicode 标识符类逐字符 parity; jw-0 续做代理在飞; 夹具缺口 514 文件已补齐(4310b90), oracle 锚就位"
     },
     {
@@ -206,7 +206,7 @@
       "android_evidence": "JwParserRegistry.kt, CourseImportPolicy.kt, NewTableImport.kt:8-62, JwImportDraft.kt:12-50",
       "rust_target": "sleepy-jw/src/pipeline",
       "test": "守卫/保序/草稿两阶段/来源资格",
-      "status": "pending",
+      "status": "in_progress",
       "notes": "IndexMap 保 TYPE_PRIORITY 序; DECLARED_ONLY 与 QZ title 守卫"
     },
     {
