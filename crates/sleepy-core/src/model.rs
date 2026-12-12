@@ -306,6 +306,78 @@ impl Default for TimeTable {
     }
 }
 
+impl TimeTable {
+    /// issue#40 有效时间表水合(TimeTableEntity.kt:89-94): 绑定存在 →
+    /// nodesPerDay/timeJson(按日 effectiveTimeJson)/smartConfigJson 以所绑
+    /// periodTable 覆盖; 未绑定或 None → 原样返回(读兼容列)。
+    /// 课程行 startNode/step 不因水合而变。
+    pub fn hydrated_with(&self, period_table: Option<&PeriodTable>, date: chrono::NaiveDate) -> TimeTable {
+        match period_table {
+            None => self.clone(),
+            Some(p) => TimeTable {
+                nodes_per_day: p.nodes_per_day,
+                time_json: p.effective_time_json(date),
+                smart_config_json: p.smart_config_json.clone(),
+                ..self.clone()
+            },
+        }
+    }
+
+    /// C2 首绑快照(TimeTableEntity.kt:101-109): 兼容列不变, 只写 periodTableId
+    /// 并把绑定前 {t,n,s} 三元组存进快照列。键序 = 插入序 t,n,s。
+    pub fn snapshot_for_bind(&self, target_id: i64) -> TimeTable {
+        TimeTable {
+            period_table_id: Some(target_id),
+            pre_bind_snapshot_json: format!(
+                "{{\"t\":{},\"n\":{},\"s\":{}}}",
+                serde_json::to_string(&self.time_json).unwrap(),
+                self.nodes_per_day,
+                serde_json::to_string(&self.smart_config_json).unwrap()
+            ),
+            ..self.clone()
+        }
+    }
+
+    /// C2 解绑(TimeTableEntity.kt:116-127): 快照存在则恢复绑定前兼容列再清空;
+    /// 快照缺失(空白/损坏/非对象)按原样解绑, 兼容列保持绑定期间最后一次已知值。
+    /// 字段回退 = org.json optInt("n")/optString("t"/"s") 逐字段。
+    pub fn restored_for_unbind(&self) -> TimeTable {
+        let snapshot = if crate::format::kotlin_is_blank(&self.pre_bind_snapshot_json) {
+            None
+        } else {
+            crate::wakeup::compat::orgjson::strict_object(&self.pre_bind_snapshot_json)
+        };
+        let Some(snapshot) = snapshot else {
+            return TimeTable {
+                period_table_id: None,
+                pre_bind_snapshot_json: String::new(),
+                ..self.clone()
+            };
+        };
+        let opt_string = |key: &str, fallback: &str| match snapshot.get(key) {
+            None | Some(serde_json::Value::Null) => fallback.to_string(),
+            Some(v) => crate::wakeup::compat::orgjson::value_to_string(v),
+        };
+        let nodes = match snapshot.get("n") {
+            Some(serde_json::Value::Number(n)) => {
+                n.as_i64().map(|i| i as i32).unwrap_or_else(|| n.as_f64().map(|f| f as i32).unwrap_or(self.nodes_per_day))
+            }
+            Some(serde_json::Value::String(s)) => {
+                crate::format::kotlin_to_int(s).unwrap_or(self.nodes_per_day)
+            }
+            _ => self.nodes_per_day,
+        };
+        TimeTable {
+            period_table_id: None,
+            nodes_per_day: nodes,
+            time_json: opt_string("t", &self.time_json),
+            smart_config_json: opt_string("s", &self.smart_config_json),
+            pre_bind_snapshot_json: String::new(),
+            ..self.clone()
+        }
+    }
+}
+
 /// 独立时间节次表(PeriodTableEntity.kt:22-46)。
 /// combo 夏令冬令解析(EffectivePeriodResolver)归 core-5; 本切片只存列与默认值。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -328,6 +400,18 @@ pub struct PeriodTable {
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
+}
+
+impl PeriodTable {
+    /// effectiveTimeJson(PeriodTableEntity.kt:48-55): combo 非空白则按日解析;
+    /// 解析失败只可能是损坏存量数据 — 回退 base timeJson(缺陷保留, Log.w 归壳层)。
+    pub fn effective_time_json(&self, date: chrono::NaiveDate) -> String {
+        if crate::format::kotlin_is_blank(&self.combo_schedule_json) {
+            return self.time_json.clone();
+        }
+        crate::effective_period::resolve(&self.time_json, &self.combo_schedule_json, date)
+            .unwrap_or_else(|_| self.time_json.clone())
+    }
 }
 
 impl Default for PeriodTable {
