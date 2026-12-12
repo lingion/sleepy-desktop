@@ -2,12 +2,12 @@
 # desktop-2 wry Linux GTK 共存冒烟 (jw-2 遗留 P0, brief 交付 5)。
 # CI only (xvfb + llvmpipe); 本机禁跑。
 #
-# 现状记档: wry 0.58 build_gtk 需 gtk crate 直依赖
-# (gtk::init + gtk::Window + main_iteration_do 泵循环), sleepy-app 现无
-# gtk dev-dependency, 增补提案归控制器 (desktop-2 报告 NEEDS_CONTEXT 项)。
-# 批准 gtk = "0.19" (Linux dev-dep) 后, 本脚本跑共存用例:
+# 依赖状态: gtk = "0.19" (Linux dev-dep) 控制器已批准接线 (d60895f),
+# wry 0.58 build_gtk 需 gtk 直依赖 (gtk::init + gtk::Window +
+# main_iteration_do 泵循环)。本脚本依赖闸为已批准态。
+# 共存用例实现仍归 CI 收口批 (Minor 递延项), 接缝在
+# crates/sleepy-app/tests/smoke.rs TODO(gtk-dev-dep); 接线后执行:
 #   cargo test -p sleepy-app --test smoke smoke_gtk_coexist -- --ignored
-# 用例实现接缝在 crates/sleepy-app/tests/smoke.rs TODO(gtk-dev-dep)。
 #
 # 共存冒烟设计 (验收判据):
 # 1. gtk::init 成功 (WebKit2GTK 4.1 运行时在位);
@@ -34,8 +34,9 @@ export WGPU_BACKEND=gl
 export WEBKIT_DISABLE_COMPOSITING_MODE=1
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
 
+# 已批准态闸: 依赖在位则通过; 缺席 = 依赖被回退 (非待批准), 显式报错。
 if ! grep -q '^gtk' crates/sleepy-app/Cargo.toml; then
-    echo "[blocked] gtk dev-dependency 未批准 (控制器裁决项); 共存用例未接线" >&2
+    echo "[error] gtk dev-dependency 已批准 (d60895f) 但 Cargo.toml 缺席, 依赖被回退" >&2
     exit 3
 fi
 
