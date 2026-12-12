@@ -4,7 +4,14 @@
 //! 只有 cargo check;真实渲染验证归 CI xvfb+llvmpipe(desktop-2 矩阵)。
 
 pub mod plan;
+pub mod pipeline;
 pub mod vertical_paint;
 
 /// haze 第二槽分离高斯 shader(两趟一维,CLAMP 边缘,权重上限半径 63)。
 pub const HAZE_BLUR_WGSL: &str = include_str!("haze_blur.wgsl");
+
+/// 公共全屏三角形 vertex(glass-2 liquid_glass.wgsl 只有 fragment)。
+pub const FULLSCREEN_WGSL: &str = include_str!("fullscreen.wgsl");
+
+/// 降级档 tint/vibrancy 合成 shader。
+pub const FALLBACK_WGSL: &str = include_str!("fallback.wgsl");
