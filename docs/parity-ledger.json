@@ -269,8 +269,8 @@
       "android_evidence": "提醒调度(AlarmManager 语义)/通知/自启",
       "rust_target": "sleepy-app/src/desktop",
       "test": "课前/明日/每日/免打扰调度契约 + 托盘/单实例冒烟",
-      "status": "pending",
-      "notes": "notify-rust/tray-icon/auto-launch/keyring"
+      "status": "done",
+      "notes": "notify-rust/tray-icon/auto-launch/keyring; 纯逻辑+契约层收口(127 用例, Minor 波 BMP 收窄复审 APPROVE); 平台 trait 真实接线归 shell-3 交付 7, 真实行为冒烟归 CI"
     },
     {
       "id": "desktop-packaging-ci",
