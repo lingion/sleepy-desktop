@@ -1,7 +1,9 @@
 //! Liquid glass rendering primitives, ported from Sleepy Android v1.1.0
 //! libraries/liquid-glass/runtime (FLClash 1:1 AGSL port, GPL-3.0).
-//! WGSL shader translation and wgpu backdrop pipeline land in batch glass-1.
+//! 玻璃域批 1(A 级直译): 超椭圆路径、弹簧/jelly 物理、材质工厂、dp 几何契约。
+//! WGSL shader translation and wgpu backdrop pipeline land in later glass batches.
 
-/// Placeholder module anchor; superellipse tables and spring constants
-/// are ported in the glass batch with contract tests against the Kotlin source.
+/// 冻结参照基线 commit(release: Sleepy v1.1.0)。
 pub const BASELINE: &str = "b356e2349";
+
+pub mod shape;
