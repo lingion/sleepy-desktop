@@ -16,7 +16,9 @@ struct RecordingSink {
 
 impl ImportSink for RecordingSink {
     fn deliver(&self, route: AssocRoute, content: &str) {
-        self.received.borrow_mut().push((route, content.to_string()));
+        self.received
+            .borrow_mut()
+            .push((route, content.to_string()));
     }
 }
 
@@ -68,7 +70,10 @@ fn payload_rejects_invalid_utf8() {
 fn deliver_open_routes_and_hands_content_to_sink() {
     let sink = RecordingSink::default();
     let decision = deliver_open("/x/a.sleepy", "{}", &sink);
-    assert_eq!(decision, OpenDecision::ImportPreview(AssocRoute::NativeSchedule));
+    assert_eq!(
+        decision,
+        OpenDecision::ImportPreview(AssocRoute::NativeSchedule)
+    );
     assert_eq!(
         sink.received.borrow().as_slice(),
         [(AssocRoute::NativeSchedule, "{}".to_string())]

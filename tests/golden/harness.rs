@@ -42,8 +42,10 @@ fn every_target_has_baseline_slot_documented() {
     // 本测试锁目标表与基线目录约定一致, 不要求 PNG 已存在。
     for target in golden_targets() {
         let path = target.baseline_path();
-        assert!(path.starts_with("tests/golden/baselines/shell/")
-            || path.starts_with("tests/golden/baselines/widget/"));
+        assert!(
+            path.starts_with("tests/golden/baselines/shell/")
+                || path.starts_with("tests/golden/baselines/widget/")
+        );
     }
 }
 

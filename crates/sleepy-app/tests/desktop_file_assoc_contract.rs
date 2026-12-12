@@ -104,7 +104,10 @@ fn windows_backslash_path_uses_basename() {
         OpenDecision::ImportPreview(AssocRoute::NativeSchedule)
     );
     // 目录名带点不影响: 扩展名只看 basename。
-    assert_eq!(decide_open(r"C:\dir.sleepy\file"), OpenDecision::MainWindowOnly);
+    assert_eq!(
+        decide_open(r"C:\dir.sleepy\file"),
+        OpenDecision::MainWindowOnly
+    );
 }
 
 #[test]

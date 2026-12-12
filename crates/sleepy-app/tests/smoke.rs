@@ -46,11 +46,17 @@ fn smoke_window_first_frame_exit_zero() {
         "sleepy-smoke",
         options,
         Box::new(move |_cc| {
-            Ok(Box::new(FirstFrameApp { frames: frames2, label: "sleepy smoke: first frame" }))
+            Ok(Box::new(FirstFrameApp {
+                frames: frames2,
+                label: "sleepy smoke: first frame",
+            }))
         }),
     );
     assert!(result.is_ok(), "eframe run_native failed: {result:?}");
-    assert!(frames.load(Ordering::SeqCst) >= 1, "first frame never rendered");
+    assert!(
+        frames.load(Ordering::SeqCst) >= 1,
+        "first frame never rendered"
+    );
 }
 
 // wry Linux GTK 共存冒烟 (jw-2 遗留 P0): wry 0.58 build_gtk 需 gtk crate
@@ -79,7 +85,10 @@ fn smoke_windows_single_instance_pipe_behavior() {
     let primary = LocalInstanceBackend::new(sock.clone());
     let secondary = LocalInstanceBackend::new(sock.clone());
     assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
-    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert_eq!(
+        launch_instance(&secondary).unwrap(),
+        InstanceLaunch::Secondary
+    );
     let payload = primary.wait_notification(Duration::from_secs(5));
     assert_eq!(payload, Some(1u8), "wake payload lost through named pipe");
     // 超时路径: 无二次唤起, 应在 timeout 附近返回 None 且管道可重入。
@@ -87,13 +96,26 @@ fn smoke_windows_single_instance_pipe_behavior() {
     let again = primary.wait_notification(Duration::from_millis(300));
     let elapsed = t0.elapsed();
     assert_eq!(again, None);
-    assert!(elapsed >= Duration::from_millis(250), "timeout returned too early: {elapsed:?}");
-    assert!(elapsed < Duration::from_secs(3), "timeout blocked too long: {elapsed:?}");
+    assert!(
+        elapsed >= Duration::from_millis(250),
+        "timeout returned too early: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "timeout blocked too long: {elapsed:?}"
+    );
     // 取消后再唤起: 观察 Disconnect 竞态是否吞掉下一次通知。
-    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert_eq!(
+        launch_instance(&secondary).unwrap(),
+        InstanceLaunch::Secondary
+    );
     let payload2 = primary.wait_notification(Duration::from_secs(5));
     println!("[smoke-observe] post-cancel re-wake payload: {payload2:?}");
-    assert_eq!(payload2, Some(1u8), "re-wake after cancel lost (Disconnect race)");
+    assert_eq!(
+        payload2,
+        Some(1u8),
+        "re-wake after cancel lost (Disconnect race)"
+    );
     primary.release();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -155,7 +177,9 @@ fn smoke_desktop_surfaces_observation() {
         Ok(_) => println!("[smoke-observe] tray-icon: built"),
         Err(e) => println!("[smoke-observe] tray-icon failed: {e}"),
     }
-    println!("[smoke-observe] NotificationSink expanded 展开区: XDG 无对位, 记台账 (desktop-1 移交)");
+    println!(
+        "[smoke-observe] NotificationSink expanded 展开区: XDG 无对位, 记台账 (desktop-1 移交)"
+    );
     println!("[smoke-observe] AlarmPort 真实休眠/墙钟回拨: CI 无法模拟休眠, 归真机 verify 批");
     // auto-launch 写注册表/desktop file 属系统状态变更, CI 冒烟只做
     // is_enabled 只读查询, 不写自启项。

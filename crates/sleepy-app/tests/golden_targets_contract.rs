@@ -12,16 +12,15 @@ use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 fn targets_include_dual_and_single_pane() {
     let targets = golden_targets();
     assert!(targets.iter().any(|t| t.id.starts_with("shell/dual_pane/")));
-    assert!(targets.iter().any(|t| t.id.starts_with("shell/single_pane/")));
+    assert!(targets
+        .iter()
+        .any(|t| t.id.starts_with("shell/single_pane/")));
 }
 
 #[test]
 fn targets_include_all_five_widget_families() {
     let targets = golden_targets();
-    let forms: BTreeSet<WidgetForm> = targets
-        .iter()
-        .filter_map(|t| t.widget_form)
-        .collect();
+    let forms: BTreeSet<WidgetForm> = targets.iter().filter_map(|t| t.widget_form).collect();
     let expected = [
         WidgetForm::Today,
         WidgetForm::TwoDay,
