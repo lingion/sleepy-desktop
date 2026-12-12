@@ -26,13 +26,16 @@ pub struct PipelineFailure {
 
 /// 决策纯函数(可单测,不触 GPU)。
 /// blur 能力缺失优先(对位 Platform.kt:7 API<31 gate,RenderEffect 整体不可用);
-/// 其次 shader 编译/管线初始化失败 → BlurVibrancy(Effect.kt:206-226 catch 同
-/// :59-74 API<33 分支);全健康 → Full。
+/// fallback 管线初始化失败 → TintOnly(该档纯 CPU 色块绘制,不依赖任何
+/// GPU 管线;裁到 BlurVibrancy 会选中失败的 fallback_pipeline,paint 必然
+/// 崩溃/漏画,违背「不黑屏不崩溃」降级契约);
+/// 仅 glass shader 编译失败且 fallback 健康 → BlurVibrancy(Effect.kt:206-226
+/// catch 同 :59-74 API<33 分支);全健康 → Full。
 pub fn decide_tier(failure: PipelineFailure) -> PipelineTier {
-    if failure.blur_unavailable {
+    if failure.blur_unavailable || failure.pipeline_init_failed {
         return PipelineTier::TintOnly;
     }
-    if failure.shader_compile_failed || failure.pipeline_init_failed {
+    if failure.shader_compile_failed {
         return PipelineTier::BlurVibrancy;
     }
     PipelineTier::Full

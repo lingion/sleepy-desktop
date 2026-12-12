@@ -24,8 +24,19 @@ fn shader_compile_failure_falls_to_blur_vibrancy() {
 }
 
 #[test]
-fn pipeline_init_failure_falls_to_blur_vibrancy() {
+fn pipeline_init_failure_falls_to_tint_only_no_gpu_tier() {
+    // N2 裁决(修复轮 2):fallback 管线不可用时必须裁到不依赖任何 GPU
+    // 管线的档。BlurVibrancy 的 paint 选用的正是失败的 fallback_pipeline,
+    // 裁到它 = 可达路径必然 panic/漏画,违背「不黑屏不崩溃」硬约束。
+    // TintOnly 走纯 CPU 色块(pipeline.rs tint_only_pane_shape),无管线可执行。
     let f = PipelineFailure { pipeline_init_failed: true, ..ok() };
+    assert_eq!(decide_tier(f), PipelineTier::TintOnly);
+}
+
+#[test]
+fn shader_compile_failure_with_healthy_fallback_stays_blur_vibrancy() {
+    // glass shader 失败但 fallback 管线健康:BlurVibrancy 可被 paint 执行。
+    let f = PipelineFailure { shader_compile_failed: true, pipeline_init_failed: false, blur_unavailable: false };
     assert_eq!(decide_tier(f), PipelineTier::BlurVibrancy);
 }
 

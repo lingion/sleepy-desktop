@@ -100,3 +100,48 @@ fn render_capture_missing_id_is_result_error() {
         Err(PlanError::MissingCapture(3))
     );
 }
+
+#[test]
+fn tint_only_pane_shape_is_pure_cpu_centered_stroke() {
+    // N2 裁决执行锁(修复轮 2):TintOnly 档纯 CPU 色块绘制,不依赖任何
+    // GPU 管线;色块=tint 直 alpha,发丝=Stroke 中心线(StrokeKind::Middle,
+    // 0.5dp),对位 GlassControlModifier.kt:266-278。RectShape 是 epaint
+    // 纯数据,构造与断言全程不触 GPU。
+    use sleepy_app::glass_host::pipeline::tint_only_pane_shape;
+    use sleepy_glass::pipeline::wire::{fallback_uniform, FallbackInput};
+    let input = FallbackInput {
+        origin_px: [0.0, 0.0],
+        density: 2.0,
+        sampling: [0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 99.5, 59.5],
+        atlas_size_px: [100.0, 60.0],
+        pane_size_dp: [50.0, 30.0],
+        tint: [1.0, 1.0, 1.0, 0.5],
+        corners_dp: [12.0, 12.0, 12.0, 12.0],
+        border: [0.0, 0.0, 0.0, 0.12],
+    };
+    let f = fallback_uniform(&input, PipelineTier::TintOnly);
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(50.0, 30.0));
+    let shape = tint_only_pane_shape(rect, &f, 2.0);
+    assert_eq!(shape.rect, rect);
+    assert_eq!(shape.stroke_kind, egui::epaint::StrokeKind::Middle, "中心线跨内外各 0.25dp");
+    assert_eq!(shape.stroke.width, 0.5, "0.5dp 发丝(params.y=1px ÷ density=2)");
+    assert_eq!(shape.fill.a(), 128, "tint α=0.5 → 128/255");
+    assert_eq!(shape.stroke.color.a(), 31, "border α=0.12 → 31/255(取整)");
+    assert_eq!(shape.corner_radius.nw, 12);
+}
+
+#[test]
+fn tint_only_tier_never_selects_gpu_pipeline() {
+    // N2 决策一致性(执行层视角):pipeline_init_failed=true 时 decide_tier
+    // 必裁 TintOnly;TintOnly 的绘制入口是 tint_only_pane_shape(纯 CPU),
+    // 不是 fallback_pipeline。锁「决策档可被无管线执行」这条链的两端。
+    use sleepy_glass::pipeline::decide::{decide_tier, PipelineFailure};
+    let tier = decide_tier(PipelineFailure {
+        shader_compile_failed: false,
+        pipeline_init_failed: true,
+        blur_unavailable: false,
+    });
+    assert_eq!(tier, PipelineTier::TintOnly);
+    // dock 背板同档退色块(plan.rs 直通),同样无管线。
+    assert!(dock_fallback_paint(tier).is_some());
+}

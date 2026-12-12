@@ -560,15 +560,19 @@ impl CallbackTrait for GlassPaneCallback {
         let state = resources
             .get::<GlassHostState>()
             .expect("GlassHostState must be inserted into callback_resources before glass panes");
+        // TintOnly 是纯 CPU 色块档(tint_only_pane_shape),消费批不装
+        // callback;即便误装也立即空操作,不取 capture、不创建 GPU 资源。
+        if state.pipeline.tier == PipelineTier::TintOnly {
+            return Vec::new();
+        }
         state.capture_target(self.source_capture).unwrap_or_else(|e| {
             panic!("glass pane {} source capture unresolved: {e:?}", self.source_capture)
         });
         let rt = &state.targets[&self.source_capture];
         let (bytes, _size) = match state.pipeline.tier {
             PipelineTier::Full => (uniform_bytes(&self.uniforms).to_vec(), 0),
-            PipelineTier::BlurVibrancy | PipelineTier::TintOnly => {
-                (fallback_uniform_bytes(&self.fallback).to_vec(), 0)
-            }
+            PipelineTier::BlurVibrancy => (fallback_uniform_bytes(&self.fallback).to_vec(), 0),
+            PipelineTier::TintOnly => unreachable!("TintOnly returned above"),
         };
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pane-uniform"),
@@ -588,12 +592,15 @@ impl CallbackTrait for GlassPaneCallback {
         render_pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
-        // prepare/paint 由 egui 同帧成对调用;走到这里缺资源/缺 bind group/
-        // tier 与 pipeline 不符都是宿主接线错误,显式暴露不静默(唯一合法缺席:
-        // 本 pane 尚未 prepare 过的极端时序,由 expect 一并抓出)。
+        // prepare/paint 由 egui 同帧成对调用;走到这里缺资源/缺 bind group
+        // 都是宿主接线错误,显式暴露不静默。TintOnly 纯 CPU 档不进 wgpu
+        // callback,误装也空操作(N2 裁决:自产降级路径永不 panic)。
         let state = resources
             .get::<GlassHostState>()
             .expect("GlassHostState must be inserted into callback_resources before glass panes");
+        if state.pipeline.tier == PipelineTier::TintOnly {
+            return;
+        }
         let vp = info.viewport_in_pixels();
         let viewport = [vp.left_px as f32, vp.top_px as f32, vp.width_px as f32, vp.height_px as f32];
         let guard = self.prepared.lock().unwrap();
@@ -602,8 +609,11 @@ impl CallbackTrait for GlassPaneCallback {
             .expect("glass pane paint before prepare produced a bind group");
         let pipeline = match state.pipeline.tier {
             PipelineTier::Full => &state.pipeline.glass_pipeline,
-            PipelineTier::BlurVibrancy | PipelineTier::TintOnly => &state.pipeline.fallback_pipeline,
+            PipelineTier::BlurVibrancy => &state.pipeline.fallback_pipeline,
+            PipelineTier::TintOnly => unreachable!("TintOnly returned above"),
         };
+        // decide_tier 保证:Full ⇒ glass 在位;BlurVibrancy ⇒ fallback 在位。
+        // 走到这里管线缺失只可能是宿主在 decide 之外改坏了状态,属接线错误。
         let p = pipeline.as_ref().unwrap_or_else(|| {
             panic!("tier {:?} selected but matching pipeline missing", state.pipeline.tier)
         });
@@ -612,6 +622,39 @@ impl CallbackTrait for GlassPaneCallback {
         render_pass.set_bind_group(0, bg, &[]);
         render_pass.draw(0..3, 0..1);
     }
+}
+
+/// TintOnly 档 pane 的纯 CPU 色块绘制(N2 裁决:该档不依赖任何 GPU 管线,
+/// paint 不进 wgpu callback)。真源 GlassControlModifier.kt:266-278:
+/// tint drawRect + Stroke(width=0.5f*density) 中心线发丝。
+/// RectShape 是 epaint 纯数据,消费批把它加进 tessellation 即可;
+/// StrokeKind::Middle 对位基线 Stroke 中心线(跨轮廓内外各 0.25dp)。
+pub fn tint_only_pane_shape(
+    rect: egui::Rect,
+    f: &FallbackUniform,
+    density: f32,
+) -> egui::epaint::RectShape {
+    let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let tint = egui::Color32::from_rgba_unmultiplied(
+        to_u8(f.tint[0]), to_u8(f.tint[1]), to_u8(f.tint[2]), to_u8(f.tint[3]),
+    );
+    let border = egui::Color32::from_rgba_unmultiplied(
+        to_u8(f.border[0]), to_u8(f.border[1]), to_u8(f.border[2]), to_u8(f.border[3]),
+    );
+    let corner = |dp: f32| dp.clamp(0.0, 255.0).round() as u8;
+    egui::epaint::RectShape::new(
+        rect,
+        egui::CornerRadius {
+            nw: corner(f.corners[0]), // TL
+            ne: corner(f.corners[1]), // TR
+            se: corner(f.corners[2]), // BR
+            sw: corner(f.corners[3]), // BL
+        },
+        tint,
+        // params.y=hairlinePx;折回 dp(0.5dp),epaint 按 points_per_pixel 放大。
+        egui::Stroke::new(f.params[1] / density, border),
+        egui::epaint::StrokeKind::Middle,
+    )
 }
 
 /// 把 pane callback 装进 epaint::PaintCallback(pane 矩形 dp)。
