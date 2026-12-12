@@ -143,7 +143,7 @@
       "android_evidence": "Theme.kt:241-415, UiStyle.kt:6-13, CustomThemeStore.kt:14-25",
       "rust_target": "sleepy-app/src/theme",
       "test": "M3 15 档字阶逐值 + 色板 + 间距阶",
-      "status": "in_progress",
+      "status": "done",
       "notes": "字体 Noto Sans SC 子集内嵌; 自定义主题存种子色; app-font 批完成 04d89e3..2a84fc4(字体子集内嵌+15 档字阶+5 形状, 审查 APPROVED); 31 角色色板/课程色归 shell-2"
     },
     {
