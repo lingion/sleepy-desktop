@@ -620,3 +620,81 @@ fn parser_test_new_urp_handles_empty_html_gracefully() {
 fn parser_test_new_urp_handles_malformed_json_gracefully() {
     assert!(new_urp_generate("not json").is_empty());
 }
+
+// ─── JwOld19ExplicitBoundsTest:115-137 本族七方法(fix1 F4 搬入) ───
+// 基线 routes(type, source) = parserFor + selectBest 声明路由一致;
+// 桌面侧 urp_new 与 urp_new_ajax 同工厂, 每例双路由断言。
+// bit61 与 367 位图既有覆盖: parsers_secondary_urp.rs super_two_adjacent_
+// weeks_and_invalid_bitmaps(:135-136), 此处不重复。
+
+fn old19_nested(first: i64, length: i64, bits: &str) -> String {
+    format!(r#"{{"dateList":[{{"selectCourseList":[{{"courseName":"课程甲","attendClassTeacher":"甲老师","timeAndPlaceList":[{{"classDay":1,"classSessions":{first},"continuingSession":{length},"classWeek":"{bits}","campusName":"A","teachingBuildingName":"1","classroomName":"01"}}]}}]}}]}}"#)
+}
+
+fn old19_flat(first: i64, length: i64, bits: &str) -> String {
+    format!(r#"[[{{"kcm":"课程甲","jsm":"甲老师","jxlm":"A","jasm":"01","cxjc":{length},"id":{{"skxq":1,"skjc":{first},"skzc":"{bits}"}}}}]]"#)
+}
+
+fn old19_flat_expected(first: i32, last: i32, from: i32, to: i32) -> Vec<Course> {
+    vec![jc("课程甲", "A01", "甲老师", 1, first, last, from, to)]
+}
+
+fn old19_routes(source: &str) -> Vec<Course> {
+    let direct = select_best(source, Some("urp_new")).0;
+    assert_eq!(direct, select_best(source, Some("urp_new_ajax")).0, "同工厂双键");
+    direct
+}
+
+fn old19_expected(first: i32, last: i32, from: i32, to: i32) -> Vec<Course> {
+    vec![jc("课程甲", "A101", "甲老师", 1, first, last, from, to)]
+}
+
+#[test]
+fn old19_primary_retains_explicit_start_above_thirty() {
+    assert_eq!(old19_expected(31, 32, 1, 2), old19_routes(&old19_nested(31, 2, "11")));
+}
+
+#[test]
+fn old19_primary_retains_explicit_duration_above_thirty() {
+    assert_eq!(old19_expected(1, 31, 1, 2), old19_routes(&old19_nested(1, 31, "11")));
+}
+
+#[test]
+fn old19_primary_retains_bit_sixty_one() {
+    let bits = format!("{}1", "0".repeat(60));
+    assert_eq!(old19_expected(1, 2, 61, 61), old19_routes(&old19_nested(1, 2, &bits)));
+}
+
+#[test]
+fn old19_fallback_retains_explicit_start_above_thirty() {
+    assert_eq!(old19_flat_expected(31, 32, 1, 2), old19_routes(&old19_flat(31, 2, "11")));
+}
+
+#[test]
+fn old19_fallback_retains_explicit_duration_above_thirty() {
+    assert_eq!(old19_flat_expected(1, 31, 1, 2), old19_routes(&old19_flat(1, 31, "11")));
+}
+
+#[test]
+fn old19_fallback_retains_bit_one_hundred() {
+    let bits = format!("{}1", "0".repeat(99));
+    assert_eq!(old19_flat_expected(1, 2, 100, 100), old19_routes(&old19_flat(1, 2, &bits)));
+}
+
+#[test]
+fn old19_resource_guard_rejects_overflow_before_adding_duration() {
+    let max = i32::MAX as i64;
+    let ones367 = "1".repeat(367);
+    for source in [
+        old19_nested(max, 2, "11"),
+        old19_nested(366, 2, "11"),
+        old19_nested(1, 0, "11"),
+        old19_nested(1, 2, &ones367),
+        old19_flat(max, 2, "11"),
+        old19_flat(366, 2, "11"),
+        old19_flat(1, 0, "11"),
+        old19_flat(1, 2, &ones367),
+    ] {
+        assert!(old19_routes(&source).is_empty(), "{source}");
+    }
+}
