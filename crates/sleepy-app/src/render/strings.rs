@@ -232,6 +232,8 @@ fn zh_table(key: &str) -> &str {
         "theme_appearance" => "外观",
         "today_nav_back_to_today" => "回到今天",
         "today_today" => "今天",
+        // host-runtime 义务 8: 非 WebDavFailure 异常兜底(values-zh-rCN strings.xml:459)。
+        "webdav_error_generic" => "WebDAV 操作失败，请检查配置后重试。",
         "webdav_section_title" => "WebDAV 备份",
         "widget_add_unsupported_hint" => "当前桌面不支持快捷添加,请长按桌面 → 小组件 → 选 Sleepy。",
         "widget_appearance_section_title" => "小组件外观",

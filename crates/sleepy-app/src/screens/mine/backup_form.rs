@@ -36,7 +36,8 @@
 //!   归 core-6; 本批消费其结果字段。
 //! - 守卫常量 MAX_BACKUP_BYTES=100MiB / MAX_XML_BYTES=2MiB
 //!   (WebDavClient.kt:286-287) 以 WebDavGuards 显式参数注入, 本文件禁私藏副本;
-//!   core-6 收口后调用方切消费 sleepy_core::backup 常量。
+//!   core-6 已收口: WebDavGuards::core_defaults() 直取 sleepy_core::backup
+//!   常量(host-runtime 义务 8), 数值真源唯一。
 
 use sleepy_core::format::kotlin_is_blank;
 
@@ -45,6 +46,16 @@ use sleepy_core::format::kotlin_is_blank;
 pub struct WebDavGuards {
     pub max_backup_bytes: u64,
     pub max_xml_bytes: u64,
+}
+
+impl WebDavGuards {
+    /// core-6 收口后的标准构造: 直取 core 常量, 本层禁数值副本。
+    pub fn core_defaults() -> Self {
+        Self {
+            max_backup_bytes: sleepy_core::backup::MAX_BACKUP_BYTES,
+            max_xml_bytes: sleepy_core::backup::MAX_XML_BYTES,
+        }
+    }
 }
 
 /// 上传体积闸 (WebDavClient.kt:87 bytes.size > MAX → FILE_TOO_LARGE)。

@@ -12,5 +12,6 @@
 
 pub mod about;
 pub mod backup_form;
+pub mod backup_host;
 pub mod model;
 pub mod settings;
