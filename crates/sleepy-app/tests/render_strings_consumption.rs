@@ -178,8 +178,10 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
         texts.iter().any(|t| t.ends_with("（多尺寸）")),
         "多尺寸组头应带基线后缀: {texts:?}"
     );
+    // N2: 大档标签 zh 无「· 大」后缀; 完整尺寸标签以 zh 小档/4×2 的「· 」为准
+    // (values-zh-rCN 小档「（网格）· 小」无前导空格)。
     assert!(
-        texts.iter().any(|t| t.contains(" · ")),
+        texts.iter().any(|t| t.contains("· ")),
         "变体卡应出完整尺寸标签: {texts:?}"
     );
     assert_no_bare_keys(&texts);

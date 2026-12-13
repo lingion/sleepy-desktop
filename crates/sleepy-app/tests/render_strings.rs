@@ -89,7 +89,13 @@ fn widget_family_resolves_verbatim_zh_and_desktop_new() {
     assert_eq!(resolve_string("widget_manage_title"), "添加或管理桌面小组件");
     assert_eq!(resolve_string("widget_manage_entry"), "添加或管理桌面小组件");
     assert_eq!(resolve_string("widget_gallery_title"), "添加小组件");
-    assert_eq!(resolve_string("widget_today_label"), "今日课程 · 大");
+    // N2: 五大档标签逐字对 values-zh-rCN(:3/7/8/9/11), 无「· 大」后缀;
+    // 尺寸区分归画廊 collapsed_display_name, 禁给键加后缀。
+    assert_eq!(resolve_string("widget_today_label"), "今日课程");
+    assert_eq!(resolve_string("widget_twoday_label"), "最近两天");
+    assert_eq!(resolve_string("widget_week_grid_label"), "本周课表（网格）");
+    assert_eq!(resolve_string("widget_week_list_label"), "本周课表（列表）");
+    assert_eq!(resolve_string("widget_week_view_label"), "本周课表（周视图）");
     assert_eq!(resolve_string("widget_week_grid_vertical_label"), "本周课表（竖向七天）· 4×2");
     assert_eq!(resolve_string("widget_edit_default_label"), "默认（跟随当前课表）");
     assert_eq!(resolve_string("widget_edit_alias"), "课程名显示");
