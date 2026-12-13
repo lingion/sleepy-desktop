@@ -5,6 +5,7 @@
 
 pub mod display;
 pub mod general;
+pub mod holiday;
 pub mod layout;
 pub mod reminder;
 pub mod table_reminder;
