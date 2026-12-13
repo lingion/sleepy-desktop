@@ -32,6 +32,7 @@ pub mod undergrad_b;
 pub mod undergrad_b_grid;
 pub mod undergrad_c;
 pub mod undergrad_clock;
+pub mod undergrad_html;
 pub mod undergrad_legacy;
 pub mod urp;
 pub mod whut;

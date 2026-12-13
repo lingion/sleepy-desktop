@@ -20,6 +20,7 @@ pub mod periods;
 pub mod pipeline;
 pub mod registry;
 pub mod script;
+pub mod table_candidates;
 pub mod week_ranges;
 pub mod weeks;
 
