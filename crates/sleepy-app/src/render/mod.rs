@@ -3,6 +3,7 @@
 //! 禁重写任何决策/几何/文案逻辑, 禁发明基线没有的视觉行为。
 
 pub mod easing;
+pub mod measure;
 pub mod peek;
 pub mod return_scope;
 pub mod units;
