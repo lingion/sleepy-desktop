@@ -187,6 +187,53 @@ pub fn show_bottom_nav(
     clicked
 }
 
+/// P2-6: 合成跑道胶囊(CombinedRailItem, SleepyNavHost.kt:1055-1121)。
+/// 外 padding(h8,v4); 内胶囊 width56 RoundedCornerShape(percent=50)
+/// bg selected?primaryContainer:Transparent padding(vertical4);
+/// 上下 Box28 各塞 Icon22, 中线 HorizontalDivider padding(h10)
+/// thickness0.5 onSurfaceVariant@hairline; 无 label。
+/// 图标资源缺位: 22dp 描边占位框(assets 批归属, 报告第四节记档)。
+fn combined_rail_item(ui: &mut Ui, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
+    // 外形 72×72.5 = 8+56+8 / 4+64.5+4; 胶囊高 4+28+0.5+28+4=64.5。
+    let (outer, response) = ui.allocate_exact_size(Vec2::new(72.0, 72.5), Sense::click());
+    let capsule = outer.shrink2(Vec2::new(8.0, 4.0));
+    let scheme = &style.scheme;
+    let container = if selected { scheme.primary_container } else { Color32::TRANSPARENT };
+    let icon_color = if selected { scheme.on_primary_container } else { scheme.on_surface_variant };
+    let painter = ui.painter();
+    // percent=50 圆角 = 短边一半(竖胶囊短边为宽 56 → 28)。
+    painter.rect_filled(capsule, capsule.width() / 2.0, container);
+    let top_box_center = Pos2::new(capsule.center().x, capsule.top() + 4.0 + 14.0);
+    let bottom_box = Rect::from_center_size(
+        Pos2::new(capsule.center().x, capsule.bottom() - 4.0 - 14.0),
+        Vec2::new(28.0, 28.0),
+    );
+    for center in [top_box_center, bottom_box.center()] {
+        let slot = Rect::from_center_size(center, Vec2::new(22.0, 22.0));
+        painter.rect_stroke(slot, 4.0, Stroke::new(1.5, icon_color), StrokeKind::Middle);
+    }
+    let mid_y = capsule.center().y;
+    painter.line_segment(
+        [
+            Pos2::new(capsule.left() + 10.0, mid_y),
+            Pos2::new(capsule.right() - 10.0, mid_y),
+        ],
+        Stroke::new(
+            0.5,
+            crate::render::theme::with_alpha(scheme.on_surface_variant, crate::theme::mode::alpha::HAIRLINE),
+        ),
+    );
+    if update_dot {
+        // 下半 Box28 TopEnd 7dp primary 圆点(:1113-1119)。
+        painter.circle_filled(
+            Pos2::new(bottom_box.right() - 3.5, bottom_box.top() + 3.5),
+            3.5,
+            scheme.primary,
+        );
+    }
+    response.clicked()
+}
+
 /// 双栏 Rail(:642/:1019): Today/Manage/Mine 恒序; 派生当前 tab 落合成
 /// 跑道胶囊(选中), 其余普通项。点击回传 tab, 宿主 select。
 pub fn show_rail(
@@ -203,9 +250,16 @@ pub fn show_rail(
         ui.vertical_centered(|ui| {
             ui.add_space(24.0);
             for item in items {
-                let selected = matches!(item, RailItem::Combined { .. });
                 let tab = item.tab();
-                if nav_item(ui, tab, selected, item.show_update_dot(update_notice_visible), style) {
+                let hit = match item {
+                    RailItem::Combined { selected, .. } => {
+                        combined_rail_item(ui, selected, item.show_update_dot(update_notice_visible), style)
+                    }
+                    RailItem::Plain { selected, .. } => {
+                        nav_item(ui, tab, selected, item.show_update_dot(update_notice_visible), style)
+                    }
+                };
+                if hit {
                     clicked = Some(tab);
                 }
                 ui.add_space(12.0);
