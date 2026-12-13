@@ -114,3 +114,28 @@ fn quote_android_face_session_and_text_injection_vectors() {
         quote("\"\n</script>);unexpected();//\u{2028}")
     );
 }
+/// NFKC 双源 oracle 对照(裁决要求的 JDK Normalizer 证据落测试):
+/// 语料 fixtures/oracle/nfkc_corpus.tsv 由 JDK17 java.text.Normalizer
+/// 实测生成(kotlin trim 先行),python unicodedata 13.0.0 独立复算
+/// 16 行零分歧(证据 /tmp/sg_bridge_oracle/nfk/)。
+#[test]
+fn nfk_matches_jdk17_normalizer_oracle_corpus() {
+    let corpus = include_str!("fixtures/oracle/nfkc_corpus.tsv");
+    let mut rows = 0usize;
+    for line in corpus.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        rows += 1;
+        let (input_hex, expected_hex) = line.split_once('\t').expect("语料行 = input<TAB>nfkc");
+        let decode = |hex: &str| -> String {
+            hex.split_whitespace()
+                .map(|h| char::from_u32(u32::from_str_radix(h, 16).unwrap()).unwrap())
+                .collect()
+        };
+        let input = decode(input_hex);
+        let expected = decode(expected_hex);
+        assert_eq!(expected, sleepy_jw::parsers::sg_bridge::nfk(&input), "input={input_hex}");
+    }
+    assert_eq!(16, rows, "NFKC 语料行数固定 16");
+}
