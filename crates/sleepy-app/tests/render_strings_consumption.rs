@@ -174,10 +174,41 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
         let interaction = GalleryInteraction::default();
         sleepy_app::screens::widgets::ui::show_gallery(ui, &scheme, &groups, &rows, &interaction);
     });
-    assert!(
-        texts.iter().any(|t| t.ends_with("（多尺寸）")),
-        "多尺寸组头应带基线后缀: {texts:?}"
-    );
+    // N3(基线 WidgetGalleryScreen.kt:375-378/:431-433):
+    // 折叠卡标题 = collapsed_display_name(base+多尺寸后缀);
+    // 展开组头 = expanded_display_name(仅基名, 无后缀)。期望值全部取自已锁单点。
+    use sleepy_app::screens::widgets::gallery::{collapsed_display_name, expanded_display_name};
+    let rows = build_gallery_rows(&groups, Some(&multi_key));
+    for row in &rows {
+        match row {
+            sleepy_app::screens::widgets::gallery::GalleryRow::Collapsed { first, second, .. } => {
+                for group in [Some(first), second.as_ref()].into_iter().flatten() {
+                    let full = sleepy_app::render::strings::resolve_string(
+                        group.primary_variant.display_name_res,
+                    );
+                    let want = collapsed_display_name(group, &full);
+                    assert!(
+                        texts.iter().any(|t| *t == want),
+                        "折叠卡应消费已锁 collapsed_display_name({want}): {texts:?}"
+                    );
+                }
+            }
+            sleepy_app::screens::widgets::gallery::GalleryRow::Expanded { group } => {
+                let full = sleepy_app::render::strings::resolve_string(
+                    group.primary_variant.display_name_res,
+                );
+                let base = expanded_display_name(group, &full);
+                assert!(
+                    texts.iter().any(|t| *t == base),
+                    "展开组头应为纯基名({base}): {texts:?}"
+                );
+                assert!(
+                    !texts.iter().any(|t| *t == format!("{base}（多尺寸）")),
+                    "展开组头禁带（多尺寸）后缀(基线 :431-433): {texts:?}"
+                );
+            }
+        }
+    }
     // N2: 大档标签 zh 无「· 大」后缀; 完整尺寸标签以 zh 小档/4×2 的「· 」为准
     // (values-zh-rCN 小档「（网格）· 小」无前导空格)。
     assert!(

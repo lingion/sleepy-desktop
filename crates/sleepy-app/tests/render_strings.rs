@@ -4,7 +4,7 @@
 //! 桌面新增键(desktop_new)按 widgets-2 报告 §7 建议文案。
 //! 禁裸键上屏: 全部绘制消费点必须经本单点。
 
-use sleepy_app::render::strings::{gallery_group_title, resolve_string};
+use sleepy_app::render::strings::resolve_string;
 
 #[test]
 fn settings_family_resolves_verbatim_zh() {
@@ -125,17 +125,32 @@ fn version_detail_format_fills_two_slots_in_order() {
 }
 
 #[test]
-fn gallery_group_title_uses_primary_label_base_name() {
-    // 基线 WidgetGalleryScreen.kt:375-377/:87-89:
-    // fullName = primary.displayNameRes 文案; baseName = split(" · ").first;
-    // 多尺寸组加 widget_multi_size_suffix 模板。
+fn gallery_titles_consume_locked_single_points_semantics() {
+    // N3(基线 WidgetGalleryScreen.kt:375-378/:431-433): 标题决策唯一真源 =
+    // screens/widgets/gallery.rs 已锁单点。展开组头 = 仅基名(无后缀);
+    // 折叠卡 = 基名 +（多尺寸）后缀(多尺寸组)。render 层禁重写决策。
+    use sleepy_app::screens::widgets::gallery::{collapsed_display_name, expanded_display_name};
     let groups = sleepy_app::widgets::gallery::build_groups();
     for group in &groups {
-        let title = gallery_group_title(group);
-        assert!(!title.contains('_'), "组头不得裸键上屏: {title}");
-        assert!(!title.contains(" · "), "组头应取基名(去尺寸后缀): {title}");
+        let full = resolve_string(group.primary_variant.display_name_res);
+        let expanded = expanded_display_name(group, &full);
+        assert!(!expanded.contains('_'), "组头不得裸键上屏: {expanded}");
+        assert!(!expanded.contains(" · "), "展开组头应取基名: {expanded}");
+        assert!(
+            !expanded.contains("（多尺寸）"),
+            "展开组头无后缀(基线 :431-433): {expanded}"
+        );
+        let collapsed = collapsed_display_name(group, &full);
+        assert!(!collapsed.contains('_'), "折叠卡不得裸键上屏: {collapsed}");
+        assert!(!collapsed.contains(" · "), "折叠卡应取基名: {collapsed}");
         if group.is_multi_size {
-            assert!(title.ends_with("（多尺寸）"), "多尺寸组头带后缀: {title}");
+            assert!(
+                collapsed.ends_with("（多尺寸）"),
+                "多尺寸折叠卡带后缀(基线 :375-378): {collapsed}"
+            );
+            assert_eq!(collapsed, format!("{expanded}（多尺寸）"));
+        } else {
+            assert_eq!(collapsed, expanded, "单尺寸折叠卡无后缀");
         }
     }
 }

@@ -229,10 +229,18 @@ pub fn show_gallery(
                         let enabled = card_enabled(interaction, group.primary_variant.receiver_name);
                         let index = groups.iter().position(|g| g.key == group.key).unwrap_or(0);
                         let size = collapsed_card_size(ui, &primary_ratios, index);
+                        // N3: 折叠卡标题消费已锁单点 collapsed_display_name
+                        // (基线 :375-378 base+多尺寸后缀), render 层只出文案不重写决策。
+                        let full = crate::render::strings::resolve_string(
+                            group.primary_variant.display_name_res,
+                        );
+                        let title = crate::screens::widgets::gallery::collapsed_display_name(
+                            group, &full,
+                        );
                         if gallery_card(
                             ui,
                             scheme,
-                            group.primary_variant.display_name_res,
+                            &title,
                             enabled,
                             size,
                         ) {
@@ -245,9 +253,15 @@ pub fn show_gallery(
                 });
             }
             GalleryRow::Expanded { group } => {
+                // N3: 展开组头消费已锁单点 expanded_display_name
+                // (基线 :431-433 仅基名, 无「（多尺寸）」后缀)。
+                let full = crate::render::strings::resolve_string(
+                    group.primary_variant.display_name_res,
+                );
+                let title = crate::screens::widgets::gallery::expanded_display_name(group, &full);
                 styled_label(
                     ui,
-                    &crate::render::strings::gallery_group_title(group),
+                    &title,
                     TypeToken::TitleSmall,
                     scheme.on_surface,
                 );

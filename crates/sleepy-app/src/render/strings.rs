@@ -258,15 +258,6 @@ pub fn resolve_string(key: &str) -> String {
     .to_string()
 }
 
-/// 画廊展开组头(基线 WidgetGalleryScreen.kt:375-377/:87-89):
-/// fullName = 主变体 displayNameRes 文案; baseName = split(" · ").first;
-/// 多尺寸组套 widget_multi_size_suffix 模板。
-pub fn gallery_group_title(group: &crate::widgets::gallery::WidgetGalleryGroup) -> String {
-    let full = resolve_string(group.primary_variant.display_name_res);
-    let base = full.split(" · ").next().unwrap_or(&full).to_string();
-    if group.is_multi_size {
-        resolve_string("widget_multi_size_suffix").replacen("%1$s", &base, 1)
-    } else {
-        base
-    }
-}
+// N3: 画廊标题决策唯一真源 = screens/widgets/gallery.rs 已锁单点
+// collapsed_display_name(:375-378 base+多尺寸) / expanded_display_name(:431-433 base only)。
+// render 层原 gallery_group_title 重写决策且放置错位, 已删除; 调用点直接消费已锁单点。
