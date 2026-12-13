@@ -24,7 +24,7 @@ fn events_of(session: &mut SgBridgeSession) -> Vec<BridgeEvent> {
 
 #[test]
 fn evaluate_contract_collects_result_and_marks_sg_asset() {
-    let mut session = SgBridgeSession::start("sess", VENDOR_OK).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", VENDOR_OK);
     session.run_until_idle();
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
@@ -47,8 +47,18 @@ fn shim_rejects_second_install_like_reloaded_document() {
   window.SleepySgShim.install('again');
 })();
 "#;
-    let err = SgBridgeSession::start("sess", js).err().expect("二次 install 必须抛错");
-    assert!(err.contains("再次导入前请重新加载页面"), "err={err}");
+    // 基线 evaluateJavascript 对脚本同步异常表现为 console 报错且无回调,
+    // 调用方无异常路径: start 吞掉异常记日志, 返回可用会话。
+    let mut session = SgBridgeSession::start("sess", js);
+    session.run_until_idle();
+    assert!(
+        session.error_log().iter().any(|e| e.contains("再次导入前请重新加载页面")),
+        "同步异常必须记日志, log={:?}",
+        session.error_log()
+    );
+    // 抛错前已入队的回调仍按 main.post 语义送达; 抛错后无新回调。
+    let events = session.drain_events();
+    assert!(events.is_empty(), "saveImportedCourses 只暂存, 无回调事件");
 }
 
 #[test]
@@ -60,7 +70,7 @@ fn interaction_request_round_trips_through_respond_ack_and_resolution() {
   });
 })();
 "#;
-    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
@@ -98,7 +108,7 @@ fn prompt_rejection_keeps_request_pending_until_new_attempt() {
   window.validateYearInput = function(v){ return v === '2026' ? false : '请输入正确学年'; };
 })();
 "#;
-    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     assert_eq!(1, events_of(&mut session).len());
     session.respond("sess", 1, 1, RespondValue::Text("bad".into())).expect("respond");
@@ -125,7 +135,7 @@ fn cancel_session_resolves_typed_values_and_suppresses_later_result() {
   window.shiguangBridgePromise.showPrompt('p', 't', 'd', '').then(function(v){ window.__prompt = v; });
 })();
 "#;
-    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     assert_eq!(2, events_of(&mut session).len(), "两条交互请求");
     session.cancel_session();
@@ -152,7 +162,7 @@ fn session_mismatch_and_stale_attempt_are_ignored() {
   window.shiguangBridgePromise.showAlert('a', 'b', 'c').then(function(v){ window.__v = v; });
 })();
 "#;
-    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     let _ = events_of(&mut session);
     session.respond("other", 1, 1, RespondValue::Bool(true)).expect("执行但不生效");
@@ -173,7 +183,7 @@ fn session_id_and_text_are_embedded_as_values_not_program() {
   window.shiguangBridgePromise.showPrompt('p', 't', 'd', '').then(function(v){ window.__v = v; });
 })();
 "#;
-    let mut session = SgBridgeSession::start(session_id, vendor).expect("注入值是字符串");
+    let mut session = SgBridgeSession::start(session_id, vendor);
     session.run_until_idle();
     let events = events_of(&mut session);
     match &events[0] {
@@ -189,7 +199,7 @@ fn session_id_and_text_are_embedded_as_values_not_program() {
 #[test]
 fn finish_is_noop_and_completion_without_submission_reports_error() {
     let vendor = "window.shiguangBridge.notifyTaskCompletion();";
-    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
@@ -211,7 +221,7 @@ fn wisedu_result_data_string_feeds_sg_asset_parser_seam_unchanged() {
         "(function(){{ window.shiguangBridgePromise.saveImportedCourses('{}').then(function(){{ window.shiguangBridge.notifyTaskCompletion(); }}); }})();",
         courses_json.replace('\\', "\\\\").replace('\'', "\\'")
     );
-    let mut session = SgBridgeSession::start("sess", &vendor).expect("脚本执行成功");
+    let mut session = SgBridgeSession::start("sess", &vendor);
     session.run_until_idle();
     let events = session.drain_events();
     assert_eq!(1, events.len());

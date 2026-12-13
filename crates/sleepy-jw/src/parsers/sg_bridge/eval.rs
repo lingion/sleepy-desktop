@@ -102,21 +102,26 @@ pub struct SgBridgeSession {
     context: Context,
     queue: EventQueue,
     session_id: String,
+    errors: Vec<String>,
 }
 
 impl SgBridgeSession {
     /// 基线 evaluateJavascript 的等价入口: 注入 `__sleepyBridge` + window,
-    /// 装配并执行整段 bridgeJs。同步段异常原样上抛(WebView 侧表现为
-    /// console 报错且无回调), 因此返回 Err。
-    pub fn start(session_id: &str, vendor_js: &str) -> Result<Self, String> {
+    /// 装配并执行整段 bridgeJs。基线对脚本同步异常表现为 console 报错
+    /// 且无回调, 调用方无异常路径(evaluateJavascript(script, null)):
+    /// 同步异常吞掉记入 error_log, 返回可用会话。
+    pub fn start(session_id: &str, vendor_js: &str) -> Self {
         let queue = EventQueue(Rc::new(RefCell::new(VecDeque::new())));
         let mut context = Context::default();
+        let mut errors = Vec::new();
 
         // window === globalThis(WebView 文档面), 平台对象本身不注入。
         let global = context.global_object();
-        context
+        if let Err(e) = context
             .register_global_property(js_string!("window"), global.clone(), Attribute::all())
-            .map_err(|e| e.to_string())?;
+        {
+            errors.push(e.to_string());
+        }
 
         let bridge = ObjectInitializer::new(&mut context)
             .function(
@@ -136,17 +141,27 @@ impl SgBridgeSession {
             )
             .build();
 
-        context
+        if let Err(e) = context
             .register_global_property(js_string!("__sleepyBridge"), bridge, Attribute::all())
-            .map_err(|e| e.to_string())?;
+        {
+            errors.push(e.to_string());
+        }
 
         let script = super::assemble_bridge_js(session_id, vendor_js);
-        context
-            .eval(Source::from_bytes(script.as_bytes()))
-            .map_err(|e| e.to_string())?;
-        context.run_jobs().map_err(|e| e.to_string())?;
+        if let Err(e) = context.eval(Source::from_bytes(script.as_bytes())) {
+            // 基线 console 报错面: 只记日志, 不上抛。
+            errors.push(e.to_string());
+        }
+        if let Err(e) = context.run_jobs() {
+            errors.push(e.to_string());
+        }
 
-        Ok(Self { context, queue, session_id: session_id.to_string() })
+        Self { context, queue, session_id: session_id.to_string(), errors }
+    }
+
+    /// 同步段异常日志(基线 console 报错面的桌面对位)。
+    pub fn error_log(&self) -> &[String] {
+        &self.errors
     }
 
     /// 排空 microtask(Promise 链): 基线 evaluate 的同步段结束点。
