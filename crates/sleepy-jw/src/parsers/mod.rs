@@ -21,6 +21,7 @@ pub mod old_zf;
 pub mod sg_asset;
 pub mod shuwei;
 pub mod south_soft;
+pub mod suda;
 pub mod umooc;
 pub mod urp;
 pub mod whut;
