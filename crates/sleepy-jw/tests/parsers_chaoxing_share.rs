@@ -36,9 +36,12 @@ fn share_url_is_recognized_independently_of_academic_tenant_domains() {
 
 #[test]
 fn fetch_js_constant_matches_baseline_byte_for_byte() {
-    // 基线 JwChaoxingShareCapture.FETCH_JS 逐字(Kotlin raw string 首尾换行)。
-    let baseline = include_str!("../../../tests/fixtures/android/jw/fixtures/chaoxing_share_fetch.js");
-    assert_eq!(baseline, chaoxing_share::FETCH_JS);
+    // 基线侧独立来源(审查 F4): 冻结参照树 JwChaoxingShareCapture.kt blob
+    // (b356e2349) 内 FETCH_JS raw string 逐字 python 导出的第二份快照,
+    // 与实现侧常量消费的 chaoxing_share_fetch.js 夹具来源分离,
+    // 任一侧偏离基线原文即可检出。
+    let baseline_blob = include_str!("../../../tests/fixtures/android/jw/fixtures/chaoxing_share_fetch_baseline_blob.js");
+    assert_eq!(baseline_blob, chaoxing_share::FETCH_JS);
     assert_eq!(r"^https?://kb\.chaoxing\.com/[^?#]*\.html\?[^#]+(?:#.*)?$", chaoxing_share::URL_PATTERN);
 }
 
