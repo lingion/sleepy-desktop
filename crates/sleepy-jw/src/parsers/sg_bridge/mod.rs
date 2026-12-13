@@ -9,6 +9,10 @@
 //! 不消费 serde_json::Value; 跨型转换只经显式函数, 禁静默混用。
 
 pub(crate) mod java_dtoa;
+mod shim_js;
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 use indexmap::IndexMap;
 use unicode_normalization::UnicodeNormalization;
@@ -130,4 +134,99 @@ fn android_opt_string(entries: &[(String, AndroidValue)], key: &str) -> String {
         Some(v) => v.opt_string(),
         None => String::new(),
     }
+}
+
+/// 基线 :25 MANIFEST_ASSET。
+pub const MANIFEST_ASSET: &str = "third_party/shiguang/manifest.json";
+
+/// 基线 :97-294 SG_ASSET_SHIM_JS 逐字节原文(shim_js.rs)。
+pub const SG_ASSET_SHIM_JS: &str = shim_js::SG_ASSET_SHIM_JS;
+
+/// 基线 :33 manifestCache(ConcurrentHashMap<String, Map<...>>),
+/// 键 = context.applicationInfo.dataDir ?: "app"。
+fn manifest_cache() -> &'static Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 基线 :64-73 manifest(context): 缓存命中即回; runCatching 读资产 +
+/// parseManifest, 失败落 emptyMap; 结果(含空)写缓存。
+/// 桌面对位: Context.assets.open(path).readText() → read_asset 回调,
+/// dataDir → data_dir 入参。
+pub fn manifest(
+    data_dir: &str,
+    read_asset: &dyn Fn(&str) -> Option<String>,
+) -> IndexMap<String, Vec<SchoolEntry>> {
+    {
+        let cache = manifest_cache().lock().unwrap();
+        if let Some(hit) = cache.get(data_dir) {
+            return hit.clone();
+        }
+    }
+    let parsed = read_asset(MANIFEST_ASSET)
+        .as_deref()
+        .and_then(parse_manifest)
+        .unwrap_or_default();
+    let mut cache = manifest_cache().lock().unwrap();
+    cache.insert(data_dir.to_string(), parsed.clone());
+    parsed
+}
+
+/// 基线 :75-76 entries(context, schoolName) = manifest[nfk(name)] ?: 空。
+pub fn entries(
+    data_dir: &str,
+    school_name: &str,
+    read_asset: &dyn Fn(&str) -> Option<String>,
+) -> Vec<SchoolEntry> {
+    manifest(data_dir, read_asset)
+        .get(&nfk(school_name))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// 基线 :78-87 bridgeJs: selected==null 取唯一候选, 否则在候选里
+/// singleOrNull { it == selected }(全字段相等); vendor 读取失败 → null;
+/// 成功 = SHIM + "\n;SleepySgShim.install(quote(sessionId));\n" + vendorJs
+/// + "\n;SleepySgShim.finish();\n"。
+pub fn bridge_js(
+    data_dir: &str,
+    school_name: &str,
+    session_id: &str,
+    selected: Option<&SchoolEntry>,
+    read_asset: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let candidates = entries(data_dir, school_name, read_asset);
+    let entry = match selected {
+        None => {
+            if candidates.len() == 1 {
+                &candidates[0]
+            } else {
+                return None;
+            }
+        }
+        Some(sel) => {
+            let hits: Vec<&SchoolEntry> = candidates.iter().filter(|e| *e == sel).collect();
+            if hits.len() == 1 {
+                hits[0]
+            } else {
+                return None;
+            }
+        }
+    };
+    let vendor_js = read_asset(&entry.js_asset_path)?;
+    Some(format!(
+        "{}\n;SleepySgShim.install({});\n{}\n;SleepySgShim.finish();\n",
+        SG_ASSET_SHIM_JS,
+        quote(session_id),
+        vendor_js
+    ))
+}
+
+/// 基线 :90-91 hasAsset = entries 非空(dispatch 前置判定)。
+pub fn has_asset(
+    data_dir: &str,
+    school_name: &str,
+    read_asset: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    !entries(data_dir, school_name, read_asset).is_empty()
 }
