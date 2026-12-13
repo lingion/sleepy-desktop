@@ -4,6 +4,7 @@
 
 pub mod easing;
 pub mod grid_card_paint;
+pub mod manage;
 pub mod measure;
 pub mod nav;
 pub mod peek;
