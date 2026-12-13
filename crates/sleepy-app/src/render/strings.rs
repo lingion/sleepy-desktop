@@ -126,6 +126,8 @@ fn zh_table(key: &str) -> &str {
         "import_manual" => "手动添加",
         "import_paste" => "粘贴课表文本",
         "import_preview" => "预览导入",
+        // host-runtime 义务 3: THU 跳课红条(values-zh-rCN strings.xml:1149 逐字)。
+        "jw_thu_skipped_courses" => "有 %1$d 条清华课程安排因信息不完整或周次、时段格式不受支持而跳过。请核对教务课表并手动补录。",
         "mine_refresh_widgets" => "刷新所有小组件",
         "reminder_before_class_preview" => "示例：下节课 高等数学 于 08:00 在 教学楼A101 上课",
         "reminder_before_class_title" => "每节课前提醒",
