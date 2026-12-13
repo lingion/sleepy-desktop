@@ -552,6 +552,7 @@ pub fn show_week_grid_compact_widget(
     break_after_rows: &std::collections::BTreeSet<i32>,
     meal_break_count: i32,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     color_of: impl Fn(&Course) -> u32,
 ) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w_px, h_px), egui::Sense::hover());
@@ -571,6 +572,7 @@ pub fn show_week_grid_compact_widget(
         break_after_rows,
         meal_break_count,
         scheme,
+        prefs,
         color_of,
     );
 }
@@ -591,8 +593,12 @@ fn paint_week_grid_compact(
     break_after_rows: &std::collections::BTreeSet<i32>,
     meal_break_count: i32,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     color_of: impl Fn(&Course) -> u32,
 ) {
+    // 义务 16: appearanceScheme 覆写决议(WeekGridWidgetProvider.kt:219-236),
+    // 基底按小组件自身 theme_key 决议, bgToday 恒取 app scheme。
+    let header_colors = crate::widgets::scheme_host::compact_header_colors(prefs, data, scheme);
     let measure = EguiMeasure::new(painter, FontFamily::Proportional);
     let days = compact_shown_days(data, &data.visible_days, today.weekday().number_from_monday() as i32);
     let day_count = days.len().clamp(1, 7) as f32;
@@ -631,7 +637,11 @@ fn paint_week_grid_compact(
                 egui::vec2(day_w, head_h),
             ),
             dp(14.0),
-            if is_today { scheme.primary_container } else { scheme.surface },
+            if is_today {
+                crate::widgets::scheme_host::argb_to_color32(header_colors.bg_today)
+            } else {
+                crate::widgets::scheme_host::argb_to_color32(header_colors.bg_surface)
+            },
         );
         let cx = col_x + day_w / 2.0;
         paint_widget_baseline_text(
@@ -641,7 +651,11 @@ fn paint_week_grid_compact(
             head_y + head_h * 0.4,
             head_size,
             crate::theme::fonts::bold_family(),
-            if is_today { scheme.primary } else { scheme.on_surface },
+            if is_today {
+                crate::widgets::scheme_host::argb_to_color32(header_colors.fg_primary)
+            } else {
+                crate::widgets::scheme_host::argb_to_color32(header_colors.fg_on_surface)
+            },
         );
         let date_str = if data.show_date {
             day_data.map(|d| format!("{:02}-{:02}", d.date.month(), d.date.day()))
@@ -658,7 +672,7 @@ fn paint_week_grid_compact(
             head_y + head_h * 0.72,
             sub_size,
             FontFamily::Proportional,
-            scheme.on_surface_variant,
+            crate::widgets::scheme_host::argb_to_color32(header_colors.fg_on_surface_var),
         );
     }
 

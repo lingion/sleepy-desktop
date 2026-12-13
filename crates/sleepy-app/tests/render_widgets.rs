@@ -120,10 +120,11 @@ mod compact_header_fix {
         };
         let data = data.clone();
         let scheme = light_scheme();
+        let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
         let mut output = ctx.run_ui(input, |ui| {
             show_week_grid_compact_widget(
                 ui, &data, d("2026-12-07"), 700.0, 900.0, 2.0, 1.0, 12, false, false, false,
-                "dot", &Default::default(), 0, &scheme, |_| 0xFFE57373,
+                "dot", &Default::default(), 0, &scheme, &prefs, |_| 0xFFE57373,
             );
         });
         output.textures_delta.clear();
