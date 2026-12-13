@@ -227,8 +227,16 @@ struct ShellApp {
     // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
     instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
     channel_rx: Option<std::sync::mpsc::Receiver<sleepy_app::desktop::single_instance::ChannelMessage>>,
-    // 通道 backup 载荷暂存(.sleepybackup 恢复链归义务 11 数据管线)。
+    // 通道 backup 载荷暂存(消费点 = backup_chain.stage_import_bytes)。
     pending_backup_bytes: Option<Vec<u8>>,
+    /// 义务 11: 备份恢复链状态机(BackupScreen migrationBusy/pending/弹窗/toast)。
+    backup_chain: sleepy_app::host::backup_chain::BackupChain,
+    /// 义务 11: migrationPrefsStore 对位(getSharedPreferences(name) 文件族)。
+    prefs_files: sleepy_app::host::backup_chain::PrefsFiles,
+    /// 导出收集成功待 launcher 的文件名(平台对话框 CI, 本机只留请求)。
+    pending_export_filename: Option<String>,
+    /// Toast 上屏槽(安卓 Toast 平台面折算为底部短条, desktop_new 记档)。
+    backup_toast: Option<String>,
     edit_form: EditTableForm,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
@@ -331,6 +339,13 @@ impl ShellApp {
             instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
             channel_rx: None,
             pending_backup_bytes: None,
+            backup_chain: sleepy_app::host::backup_chain::BackupChain::default(),
+            prefs_files: sleepy_app::host::backup_chain::PrefsFiles::open(
+                std::path::PathBuf::from("."),
+                std::path::PathBuf::from(PREFS_FILE),
+            ),
+            pending_export_filename: None,
+            backup_toast: None,
             edit_form: EditTableForm {
                 name: String::new(),
                 start_date: String::new(),
@@ -508,6 +523,112 @@ impl ShellApp {
             self.confirm_copy();
         } else if dismiss {
             self.copy_dialog = None;
+        }
+    }
+
+    /// 义务 11: onMigrationExportClick(BackupScreen.kt:198-215)。
+    /// 收集成功 → 文件名(yyyyMMdd-HHmmss, :201-202) + 等 launcher 回调;
+    /// CreateDocument 平台对话框归 CI, 本机保留请求与字节。
+    fn on_backup_export_click(&mut self) {
+        use chrono::{Datelike, Timelike};
+        let now = self.data_now();
+        let stamp = sleepy_app::screens::mine::backup_form::StampParts {
+            year: now.year(),
+            month: now.month(),
+            day: now.day(),
+            hour: now.hour(),
+            minute: now.minute(),
+            second: now.second(),
+            millis: now.and_utc().timestamp_subsec_millis(),
+        };
+        let bytes = self.backup_chain.on_export_click(
+            &self.repo,
+            &self.prefs_files,
+            now.and_utc().timestamp_millis(),
+        );
+        if bytes.is_some() {
+            self.pending_export_filename =
+                Some(sleepy_app::screens::mine::backup_form::local_export_filename(&stamp));
+        }
+    }
+
+    /// 义务 11: 导入弹窗(BackupScreen.kt:465-513)。dismiss/Cancel 清
+    /// pending; Merge/Overwrite 关弹窗即执行; 按钮序消费
+    /// import_dialog_buttons(nativeDialogActions) 单点。
+    fn paint_backup_import_dialog(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+    ) {
+        use sleepy_app::screens::mine::backup_form::{import_dialog_buttons, ImportAction};
+        use sleepy_core::migration::executor::ImportMode;
+        if !self.backup_chain.show_import_dialog() {
+            return;
+        }
+        let layout = import_dialog_buttons(settings_style.is_glasmio());
+        let mut picked: Option<ImportAction> = None;
+        egui::Area::new(egui::Id::new("backup_import_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("settings_migration_import_dialog_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(ui, &resolve_string("settings_migration_import_dialog_text"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            let mut button = |ui: &mut egui::Ui, action: ImportAction| {
+                                let label = match action {
+                                    ImportAction::Cancel => resolve_string("cancel"),
+                                    ImportAction::Merge => resolve_string("settings_migration_import_merge"),
+                                    ImportAction::Overwrite => resolve_string("settings_migration_import_overwrite"),
+                                };
+                                if ui.button(label).clicked() {
+                                    picked = Some(action);
+                                }
+                            };
+                            if let Some(dismiss) = layout.separate_dismiss {
+                                ui.horizontal(|ui| button(ui, dismiss));
+                            }
+                            if layout.stacked {
+                                for action in &layout.buttons {
+                                    button(ui, *action);
+                                }
+                            } else {
+                                ui.horizontal(|ui| {
+                                    for action in &layout.buttons {
+                                        button(ui, *action);
+                                    }
+                                });
+                            }
+                        });
+                    });
+            });
+        match picked {
+            Some(ImportAction::Cancel) => self.backup_chain.dismiss_import_dialog(),
+            Some(ImportAction::Merge) => self.run_backup_import(ImportMode::Merge),
+            Some(ImportAction::Overwrite) => self.run_backup_import(ImportMode::Overwrite),
+            None => {}
+        }
+    }
+
+    /// 义务 11: confirm_import 宿主装配 + 成功后重跑装载链与 prefs 重读
+    /// (基线 StateFlow 自动重组的桌面显式对位)。
+    fn run_backup_import(&mut self, mode: sleepy_core::migration::executor::ImportMode) {
+        let result = self.backup_chain.confirm_import(mode, &mut self.repo, &mut self.prefs_files);
+        if result.is_some() {
+            let _ = self.prefs_files.persist_all();
+            self.reload_data();
+        }
+    }
+
+    /// Toast 队列逐条上屏(桌面短条折算, 真实 Toast 平台面 CI)。
+    fn drain_backup_toasts(&mut self) {
+        if let Some(msg) = self.backup_chain.take_toast() {
+            self.backup_toast = Some(msg);
         }
     }
 
@@ -1213,7 +1334,23 @@ impl ShellApp {
                 );
             }
             MineRoute::Backup => {
-                show_backup_page(ui, scheme, settings_style, false, false);
+                // 义务 11: 双 busy 真值 + 行点击路由(BackupScreen.kt:322-400)。
+                let clicked = show_backup_page(
+                    ui, scheme, settings_style,
+                    self.backup_chain.migration_busy(),
+                    self.backup_chain.webdav_busy(),
+                );
+                match clicked {
+                    Some("backup_local_create") => self.on_backup_export_click(),
+                    Some("backup_local_restore") => {
+                        // importLauncher 文件对话框平台面归 CI; 通道字节
+                        // 已在 consume_channel_pending 进 stage, 此处无平台
+                        // 选择器时空操作(基线 launcher.launch 对位)。
+                    }
+                    _ => {}
+                }
+                self.paint_backup_import_dialog(ui, scheme, settings_style);
+                self.drain_backup_toasts();
             }
             MineRoute::About => {
                 // P2-4: 版本详情消费基线 about_version_detail 双槽模板,
@@ -1282,7 +1419,9 @@ impl ShellApp {
                 }
             }
             PendingPayload::BackupBytes(bytes) => {
-                self.pending_backup_bytes = Some(bytes);
+                // 义务 11: importLauncher 读到字节 → pending + 导入弹窗。
+                self.pending_backup_bytes = Some(bytes.clone());
+                self.backup_chain.stage_import_bytes(bytes);
             }
         }
         ctx.request_repaint();
@@ -2202,6 +2341,127 @@ mod host_tables_wiring {
         assert_eq!(app.edit_form.max_week_text, "20");
         assert!(!app.edit_form.rows.is_empty(), "作息行从 timeJson 播种");
         assert_eq!(app.subpages.last().copied(), Some(Subpage::EditTable));
+    }
+}
+
+#[cfg(test)]
+mod host_backup_wiring {
+    //! host-runtime 义务 11 (备份恢复链宿主接线): BackupScreen.kt
+    //! :122-150 runMigrationImport / :186-195 importLauncher /
+    //! :198-215 onMigrationExportClick + exportLauncher /
+    //! :465-513 导入弹窗 dismiss 清 pending、Merge/Overwrite 才执行。
+    //! 纯内存 db + PrefsFiles::in_memory, 文件对话框平台面归 CI。
+
+    use super::*;
+    use sleepy_app::host::backup_chain::{BackupChain, PrefsFiles};
+    use sleepy_core::migration::executor::ImportMode;
+    use sleepy_core::model::TimeTable;
+
+    fn backup_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        app
+    }
+
+    #[test]
+    fn export_click_produces_package_and_launcher_result_toasts() {
+        let mut app = backup_app();
+        let prefs = PrefsFiles::in_memory();
+        let bytes = app.backup_chain.on_export_click(&app.repo, &prefs, 1_700_000_000_000)
+            .expect("导出收集应成功");
+        assert!(bytes.starts_with(b"PK"), "sleepybackup = ZIP 容器");
+        assert!(app.backup_chain.migration_busy(), "launcher 回调前 busy 保持");
+        app.backup_chain.export_launcher_result(true, true);
+        assert!(!app.backup_chain.migration_busy());
+        assert_eq!(Some("已导出 .sleepybackup".to_owned()), app.backup_chain.take_toast());
+    }
+
+    #[test]
+    fn import_bytes_stage_dialog_then_merge_imports_and_reloads() {
+        let mut app = backup_app();
+        let mut prefs = PrefsFiles::in_memory();
+        let bytes = BackupChain::export_complete_backup(&app.repo, &prefs, 1_700_000_000_000)
+            .expect("导出成功");
+        // 清空本机表模拟新设备, 再走恢复链。
+        app.repo.delete_table(app.repo.get_all_tables()[0].id);
+        app.reload_data();
+        assert!(app.pipeline.tables().is_empty());
+        app.backup_chain.stage_import_bytes(bytes);
+        assert!(app.backup_chain.show_import_dialog(), "importLauncher 成功 → 弹窗");
+        let toast = app.backup_chain.confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
+            .expect("合并导入应执行");
+        assert_eq!("导入完成：1 张课表、0 门课程", toast);
+        assert!(!app.backup_chain.show_import_dialog());
+        assert!(app.backup_chain.pending_import_bytes().is_none());
+        assert_eq!(1, app.backup_chain.refresh_widgets_requests(), "导入成功统一刷新小组件");
+        app.reload_data();
+        assert_eq!(1, app.pipeline.tables().len(), "宿主重跑装载链见到恢复表");
+    }
+
+    #[test]
+    fn import_dialog_cancel_clears_pending_without_import() {
+        let mut app = backup_app();
+        let mut prefs = PrefsFiles::in_memory();
+        let bytes = BackupChain::export_complete_backup(&app.repo, &prefs, 1_700_000_000_000).unwrap();
+        app.backup_chain.stage_import_bytes(bytes);
+        app.backup_chain.dismiss_import_dialog();
+        assert!(app.backup_chain.pending_import_bytes().is_none(), "dismiss 清 pending (:467)");
+        assert!(app.backup_chain.confirm_import(ImportMode::Overwrite, &mut app.repo, &mut prefs).is_none());
+        assert!(app.backup_chain.take_toast().is_none());
+    }
+
+    #[test]
+    fn backup_page_rows_click_routes_export_and_restore() {
+        let mut app = backup_app();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let mut first = ctx.run_ui(base.clone(), |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        first.textures_delta.clear();
+        let pos = first.shapes.iter().find_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == "创建完整备份" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("备份页应有创建完整备份行");
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = ctx.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = ctx.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        assert!(app.backup_chain.migration_busy(), "点创建完整备份 → 收集成功后等 launcher 回调");
+        assert!(app.pending_export_filename.as_deref().is_some_and(|n| n.starts_with("sleepy-backup-") && n.ends_with(".sleepybackup")), "文件名时间戳格式");
     }
 }
 

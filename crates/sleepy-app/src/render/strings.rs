@@ -94,6 +94,11 @@ fn en_table(key: &str) -> Option<&'static str> {
         "settings_migration_export_fail" => Some("Export failed"),
         "settings_migration_import_done" => Some("Imported %1$d timetables and %2$d courses"),
         "settings_migration_import_fail" => Some("Import failed: backup file could not be read"),
+        // host-runtime 义务 11: 导入弹窗四键(values-en strings.xml:381-384 逐字)。
+        "settings_migration_import_dialog_title" => Some("Import migration backup"),
+        "settings_migration_import_dialog_text" => Some("Overwrite clears all local timetables and settings, then restores from the backup. Merge keeps local data and only appends backup content."),
+        "settings_migration_import_overwrite" => Some("Overwrite"),
+        "settings_migration_import_merge" => Some("Merge"),
         // host-runtime 义务 11: 教务抓取报错族(values-en strings.xml:528-540 逐字)。
         "jw_fetch_timeout" => Some("Fetch timed out: the server did not respond for a long time. Check your network and retry"),
         "jw_fetch_failed_no_response" => Some("Fetch failed: No response from page (may still be loading)"),
@@ -230,6 +235,11 @@ fn zh_table(key: &str) -> &str {
         "settings_migration_export_fail" => "导出失败",
         "settings_migration_import_done" => "导入完成：%1$d 张课表、%2$d 门课程",
         "settings_migration_import_fail" => "导入失败：备份文件无法读取",
+        // host-runtime 义务 11: 导入弹窗四键(values/strings.xml:462-465 逐字)。
+        "settings_migration_import_dialog_title" => "导入迁移备份",
+        "settings_migration_import_dialog_text" => "覆盖导入会清空本机全部课表与设置后按备份还原；合并导入保留本机数据，仅追加备份中的内容。",
+        "settings_migration_import_overwrite" => "覆盖导入",
+        "settings_migration_import_merge" => "合并导入",
         "settings_name_alias" => "别名",
         "settings_name_original" => "原名",
         "settings_nearest_busy_day" => "没课时显示最近有课的一天",
