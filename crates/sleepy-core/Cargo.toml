@@ -33,6 +33,17 @@ reqwest.workspace = true
 # WebDAV 凭据: 安卓 EncryptedSharedPreferences → keyring (shell-3 期已入 workspace)
 keyring.workspace = true
 
+# 平台后端按 keyring 3.6.3 实物 features 表启用; 成员级 features 为加法叠加,
+# 根 Cargo.toml 保持零触碰。非三平台维持无后端 (mock) 的显式降级, 与旧行为一致。
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { workspace = true, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { workspace = true, features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { workspace = true, features = ["sync-secret-service", "crypto-rust"] }
+
 [dev-dependencies]
 # 分享密钥表派生关系锁(运行时硬编码字节表逐值, sha2 仅测试用)。
 sha2.workspace = true
