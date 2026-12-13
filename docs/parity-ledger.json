@@ -260,8 +260,8 @@
       "android_evidence": "WidgetManagementScreen/WidgetGalleryScreen/WidgetEditScreen/WidgetSettingsScreen",
       "rust_target": "sleepy-app/src/screens/widgets",
       "test": "管理/样式库/编辑全保留",
-      "status": "pending",
-      "notes": "添加到桌面语义改为创建悬浮小窗"
+      "status": "done",
+      "notes": "添加到桌面语义改为创建悬浮小窗; widgets-2 收口 1f89497..2253f30 (修复轮 1 复审 7/7 ADDRESSED, 105+2 契约, 全量 1872): 四屏决策/清理语句序/pin 通路逐行对基线; 桌面新增三项标 desktop_new, 穿透→锁定位耦合系控制器裁决桌面约定; hash 切 theme 单点, roundToInt/hash 私有副本挂 core 收敛账; AppearancePreview 6-9 归实例批, WidePreview 三例决策面归 desktop/实例批, 四文案键待注入"
     },
     {
       "id": "desktop-integration",
