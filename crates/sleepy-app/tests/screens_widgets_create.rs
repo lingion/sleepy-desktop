@@ -60,23 +60,38 @@ fn pinned_callback_constants_are_literal() {
 
 #[test]
 fn request_code_is_java_string_hash_of_full_class_name() {
-    // Kotlin String.hashCode 口径: 31 进位, i32 环绕。
+    // Kotlin String.hashCode 口径: 31 进位, i32 环绕(字面真值为独立 oracle)。
     assert_eq!(java_string_hash_code(""), 0);
     assert_eq!(java_string_hash_code("a"), 97);
     assert_eq!(java_string_hash_code("abc"), 96354);
-    let full = "com.lingion.sleepy.widget.TodayWidgetReceiver";
-    let mut expected: i32 = 0;
-    for ch in full.chars() {
-        expected = expected.wrapping_mul(31).wrapping_add(ch as i32);
-    }
-    assert_eq!(java_string_hash_code(full), expected);
-    assert_eq!(request_code_for("TodayWidgetReceiver"), java_string_hash_code(full));
+    // 类全名 hash 字面真值(JDK String.hashCode 语义外部核算), 测试内零公式重算。
+    assert_eq!(
+        java_string_hash_code("com.lingion.sleepy.widget.TodayWidgetReceiver"),
+        17784141
+    );
+    assert_eq!(request_code_for("TodayWidgetReceiver"), 17784141);
     // 不同变体 requestCode 互不覆盖(:43 注释语义)。
     let codes: Vec<i32> = all_widget_variants().iter().map(|v| request_code_for(v.receiver_name)).collect();
     let mut sorted = codes.clone();
     sorted.sort();
     sorted.dedup();
     assert_eq!(sorted.len(), codes.len(), "15 变体 requestCode 互异");
+}
+
+#[test]
+fn hash_code_non_ascii_and_supplementary_plane_literal_oracles() {
+    // 独立 oracle(JDK String.hashCode 外部核算字面真值):
+    // BMP 非 ASCII 单码元直接累加。
+    assert_eq!(java_string_hash_code("é"), 233);
+    assert_eq!(java_string_hash_code("中"), 20013);
+    assert_eq!(java_string_hash_code("中文"), 646394);
+    // 增补平面反例: 😀 = U+1F600 → 代理对 0xD83D,0xDE00,
+    // hash = 0xD83D*31 + 0xDE00 = 1772899; 若误按 chars/码点口径结果必不同。
+    assert_eq!(java_string_hash_code("😀"), 1772899);
+    assert_eq!(java_string_hash_code("é中😀"), 27946695);
+    // Java 著名同 hash 对(31 进位 i32 环绕成立)。
+    assert_eq!(java_string_hash_code("Aa"), 2112);
+    assert_eq!(java_string_hash_code("BB"), 2112);
 }
 
 // ---- 窗口请求模型(桌面新增承载) ----

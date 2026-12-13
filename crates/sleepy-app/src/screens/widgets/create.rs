@@ -13,10 +13,15 @@
 //! 壳层创建请求; callback 身份保留常量与 requestCode 语义供壳层回灌实例 id。
 //! 单点消费(widgets-1): forms::all_widget_variants、size::pick_size_dp/
 //! fallback_size_dp、cores::configure/binding/edit::display_binding。
-//! java_string_hash_code: Kotlin String.hashCode(31 进位 i32 环绕)仓内无公共
-//! 单点, 本模块首份实现并记档, 后续消费点一律复用此处, 禁第二份。
+//! java_string_hash_code: 复用同 crate 既有 pub 单点
+//! theme::course_color::java_string_hash_code(公式逐字相同), 本模块只 re-export;
+//! 修正前本模块曾另写一份(审查 F2: 实为仓内第五份/sleepy-app 内第二份), 已删。
+//! 该函数全仓仍有多份(core helpers/schedule_exporter、sleepy-jw common), core
+//! 收敛挂账与 roundToInt 同口径, 各消费点随迁。
 
 use std::collections::HashMap;
+
+pub use crate::theme::course_color::java_string_hash_code;
 
 use crate::screens::widgets::settings::DesktopWidgetSettings;
 use crate::widgets::cores::{binding, configure, edit as edit_core};
@@ -30,16 +35,6 @@ pub fn pinned_callback_action() -> &'static str {
 /// PINNED_URI_PREFIX + receiver simpleName(:29/:39)。
 pub fn pin_callback_uri(receiver_simple_name: &str) -> String {
     format!("sleepy-widget://pinned/{receiver_simple_name}")
-}
-
-/// Kotlin String.hashCode: h = 31*h + c, i32 环绕(UTF-16 码元口径; receiver
-/// 类名全 ASCII, 码元与 char 一致)。
-pub fn java_string_hash_code(s: &str) -> i32 {
-    let mut h: i32 = 0;
-    for unit in s.encode_utf16() {
-        h = h.wrapping_mul(31).wrapping_add(unit as i32);
-    }
-    h
 }
 
 /// requestCode(:43): receiver 类全名 hash。
