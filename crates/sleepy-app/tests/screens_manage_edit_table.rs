@@ -43,6 +43,15 @@ fn week_count_uses_kotlin_integer_parser_and_validation_precedes_every_write() {
     // BMP Nd fullwidth digit is accepted by Kotlin toIntOrNull (no trim, sign optional).
     valid.max_week_text = "＋１".replace('＋', "+");
     assert!(matches!(plan_edit_table_save(&table(), &valid, Some(4), None, &mut ScheduleEditPolicyState::new(7, None)), EditTableSave::Error(EditTableError::PeriodLoading)));
+    // singleWeekTimetableCanStartSaving 正例(EditTableDraftRestoreTest:112):
+    // 合法 "1" 允许启动保存 — 未绑定表直达普通写, 不落入 WeekCount 错误。
+    let mut single = form();
+    single.max_week_text = "1".into();
+    let decision = plan_edit_table_save(&table(), &single, None, None, &mut ScheduleEditPolicyState::new(7, None));
+    let EditTableSave::Write(EditTableWrite::UnbindAndRemap { updated }) = decision else {
+        panic!("合法单周必须放行到写入")
+    };
+    assert_eq!(1, updated.max_week);
 }
 
 #[test]
