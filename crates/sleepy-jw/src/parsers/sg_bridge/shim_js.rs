@@ -1,8 +1,11 @@
 //! SG_ASSET_SHIM_JS 基线逐字节拷贝(JwSgAssetBridge.kt :97-294 raw string)。
-//! 生成方式: 从冻结基线 b356e2349 的 Kotlin raw string 体按原文抽取
-//! (首尾三引号与 trimIndent 公共缩进语义除外, 内容零改动)。
+//! 生成方式: 从冻结基线 b356e2349 的 Kotlin raw string 值按原文抽取,
+//! 含首尾各一个换行, 共 9968 字符(基线无 trimIndent, 值即三引号之间
+//! 全部字节)。sha256 =
+//! 39a13af82d7ed7f5c1c77ce595d6d50a53995f95d522dfed3abca25c7c5391d2。
 
-pub(crate) const SG_ASSET_SHIM_JS: &str = r#"(function(){
+pub(crate) const SG_ASSET_SHIM_JS: &str = r#"
+(function(){
   if (window.SleepySgShim) return;
   var state;
   function out(payload){ try{ window.__sleepyBridge.onWiseduResult(JSON.stringify(payload)); }catch(e){} }
@@ -197,4 +200,5 @@ pub(crate) const SG_ASSET_SHIM_JS: &str = r#"(function(){
     },
     _out: out
   };
-})();"#;
+})();
+"#;

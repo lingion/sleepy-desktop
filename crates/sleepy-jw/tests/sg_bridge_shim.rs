@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use sha2::{Digest, Sha256};
 use sleepy_jw::parsers::sg_bridge::{
     bridge_js, entries, has_asset, manifest, quote, restore_choice, SchoolEntry,
 };
@@ -198,4 +199,37 @@ fn gap_rows_are_fully_covered_or_explicitly_skipped_like_assume_true() {
     let _ = (rows, read);
     // 本夹具仅含一校; 完整 vendored 覆盖断言在 sg_asset 已锁清单面执行。
     eprintln!("本地 gap-rows 存在; 完整覆盖由 vendored manifest 清单锁承接");
+}
+#[test]
+fn shim_blob_is_byte_identical_to_baseline_raw_string() {
+    // 基线 JwSgAssetBridge.kt :97-294 Kotlin raw string 值含首尾各一个
+    // 换行, 共 9968 字符; sha256 取 UTF-8 字节(生成方式: 从冻结基线
+    // b356e2349 按三引号定界抽取, /tmp/sg_bridge_fix1_hex/shim_baseline_blob.txt)。
+    assert_eq!(9968, SHIM.chars().count(), "raw string 首尾换行不得剥除");
+    assert!(SHIM.starts_with('\n'), "首换行必须在");
+    assert!(SHIM.ends_with('\n'), "尾换行必须在");
+    let digest = Sha256::digest(SHIM.as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        "39a13af82d7ed7f5c1c77ce595d6d50a53995f95d522dfed3abca25c7c5391d2",
+        hex,
+        "shim 字节漂移"
+    );
+}
+
+#[test]
+fn bridge_js_product_matches_baseline_concatenation_byte_for_byte() {
+    // 基线 bridgeJs(:85-86) = SHIM + "\n;SleepySgShim.install(quote(sid));\n"
+    // + vendorJs + "\n;SleepySgShim.finish();\n", 全字节拼接。
+    let assets = Assets::new();
+    let read = |path: &str| assets.read(path);
+    let js = bridge_js("byte-lock", "学校", "s", None, &read).expect("唯一候选可装配");
+    let expected = format!(
+        "{}\n;SleepySgShim.install({});\n{}\n;SleepySgShim.finish();\n",
+        SHIM,
+        quote("s"),
+        "vendor();"
+    );
+    assert_eq!(expected, js, "装配产物必须与基线拼接逐字节相同");
+    assert!(js.starts_with("\n(function(){"), "产物开头 = raw string 首换行");
 }
