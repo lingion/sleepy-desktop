@@ -24,6 +24,7 @@
 //! onProgressChanged 无对位 API → 进度条降级为 PageLoadEvent 二态。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -133,6 +134,48 @@ impl ViewportScheduler for ChannelViewportScheduler {
             }),
         );
     }
+}
+
+/// host-runtime 义务 10 (shell-4 M2): 代次门控 viewport 回投调度器。
+/// 登记时记当前代次; 到点代次已变(UA 重建发生)则丢弃不投 —
+/// 旧代 300ms 定时器穿不过重建, 不会注入新 WebView。
+/// 立即路仍走 QueuedWebView 同步入队(重建前 flush 保证在旧页执行)。
+pub struct GatedChannelViewportScheduler {
+    pub commands: Sender<LoginShellCommand>,
+    pub timer: Arc<dyn ViewportTimer + Send + Sync>,
+    pub generation: Arc<AtomicU32>,
+}
+
+impl ViewportScheduler for GatedChannelViewportScheduler {
+    fn schedule(&self, delay: Duration, js: &'static str) {
+        let commands = self.commands.clone();
+        let generation = self.generation.clone();
+        let scheduled_at = generation.load(Ordering::SeqCst);
+        self.timer.spawn_after(
+            delay,
+            Box::new(move || {
+                if generation.load(Ordering::SeqCst) != scheduled_at {
+                    return; // 旧代命令: 重建已发生, 丢弃。
+                }
+                let _ = commands.send(LoginShellCommand::EvaluateScript(js.to_string()));
+            }),
+        );
+    }
+}
+
+/// host-runtime 义务 10 (shell-4 M2): 重建前冲刷。
+/// 把通道积压命令全部在旧 WebView(sink)上执行清空 — SetCookie 落共享
+/// WebContext store 不丢, viewport/cancel JS 在旧页执行(幂等);
+/// 执行完代次 +1, 在飞的旧代定时器到点被门控丢弃。
+/// 返回冲刷条数。必须在 UA 转移与重建之前调用(生产接线锁)。
+pub fn flush_before_rebuild<S: ShellCommandSink>(
+    commands: &Receiver<LoginShellCommand>,
+    old_sink: &S,
+    generation: &AtomicU32,
+) -> usize {
+    let n = drain_login_shell_commands(commands, old_sink);
+    generation.fetch_add(1, Ordering::SeqCst);
+    n
 }
 
 /// cookie 回写 sink (drain 消费 SetCookie 命令的能力面)。
@@ -293,6 +336,7 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     timer: Arc<dyn ViewportTimer + Send + Sync>,
     sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
     navigation: Arc<Mutex<NavigationUrlState>>,
+    generation: Arc<AtomicU32>,
 ) -> wry::Result<WebView> {
     // SEP XRW 装配门 (基线 JwWebViewClientBuilder.kt:82,90):
     // school.url.contains("ucas.ac.cn") 才挂剥离处理器; 初始 SEP URL 改写
@@ -325,9 +369,11 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
         .with_on_page_load_handler({
             let events = events.clone();
             let desktop = config.desktop_ua;
-            let scheduler = ChannelViewportScheduler {
+            // 义务 10 (M2): 回投路走代次门控 — 重建后旧代定时器到点丢弃。
+            let scheduler = GatedChannelViewportScheduler {
                 commands: commands.clone(),
                 timer,
+                generation: generation.clone(),
             };
             let view = QueuedWebView { commands: commands.clone() };
             let navigation = navigation.clone();
@@ -391,14 +437,20 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     capture: &mut LoginCaptureState,
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands: Sender<LoginShellCommand>,
+    pending: &Receiver<LoginShellCommand>,
     timer: Arc<dyn ViewportTimer + Send + Sync>,
     sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
     navigation: Arc<Mutex<NavigationUrlState>>,
+    generation: Arc<AtomicU32>,
+    old_webview: &WebView,
 ) -> wry::Result<UaRebuild<WebView>> {
     // I3: 先消费 lastUrl 再转移 (闭包经 config.url 传给 with_url)。
     if let Ok(nav) = navigation.lock() {
         prepare_rebuild_url(config, &nav);
     }
+    // 义务 10 (M2): 重建前冲刷 — 旧代积压命令全部在旧 WebView 执行清空,
+    // 代次 +1 使在飞旧代定时器到点被门控丢弃。必须先于 UA 转移与重建。
+    flush_before_rebuild(pending, old_webview, &generation);
     let rebuilt = toggle_desktop_ua_and_rebuild(config, capture, context, |ctx, cfg| {
         open_login_webview(
             parent,
@@ -409,6 +461,7 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
             timer.clone(),
             sep_jar.clone(),
             navigation.clone(),
+            generation.clone(),
         )
     });
     Ok(UaRebuild {
