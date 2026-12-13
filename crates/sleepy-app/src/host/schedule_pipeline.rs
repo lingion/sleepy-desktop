@@ -1,0 +1,410 @@
+//! host-runtime 义务 11 (数据管线之课表状态机): ScheduleViewModel 宿主装配。
+//! 冻结基线 b356e2349 ScheduleViewModel.kt (ui/screen/schedule):
+//! - :40-88 ScheduleState/displayMaxWeek/withWeekRange/effectiveCurrentTable/
+//!   effectiveRenderTimeJson/currentWeekCourses。
+//! - :345-394 loadTables: 空表清选中+clearCurrentTableId; !manualSelectDone &&
+//!   pref 命中 → pref; 否则 resolveSelectedTableId; changed → 周语境复位;
+//!   withWeekRange(tables, getHolidayTransfers(targetId))。
+//! - :397-465 loadCourses: hydratedWith(periodTable) → WeekDisplayResolver.resolve
+//!   双开关(schedule/today) → currentWeek=actualWeek?:1; selectedWeek 三分支
+//!   (v7.10.16s 手动周保持); nodesPerDay=table?:12。
+//! - :469-489 selectTable: manualSelectDone + setCurrentTableId + 周语境复位 +
+//!   loadCourses + repo.setDefault(失败静默, 基线 try/catch)。
+//! - :719-724 changeWeek: 越界拒绝, 命中 → selectedWeek + weekSelectionManual。
+//! SchedulePresentationCache.kt:112-148 weekGreyDays: startDate blank 空集;
+//! 双灰开关全关空集; dateOfWeek(1..7) → HolidayManager.fastComputeGreyDays。
+//! HolidayManager.kt:59-104 getCachedYearEntries: holiday_entries_<year> +
+//! _loaded 同文件缓存, 只读缓存零网络(网络刷新归 CI 平台面)。
+//! 基线协程流折算: loadTables/loadCourses 拆为宿主显式两步(单线程等价,
+//! main.rs 帧循环先 load_tables 再 load_courses), 语义分支逐条对位。
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use chrono::{Datelike, NaiveDateTime};
+use sleepy_core::date_utils::{current_week, date_of_week, semester_status, SemesterStatus};
+use sleepy_core::holiday_manager::{fast_compute_grey_days, parse_entries};
+use sleepy_core::model::{Course, PeriodTable, TimeTable};
+use sleepy_core::prefs::holiday::{HolidayEntry, HolidayTransferEntry};
+use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
+use sleepy_core::time_table::sanitize_time_json_for_display;
+
+use crate::host::repo::{resolve_selected_table_id, Repo};
+use crate::render::pages::ScheduleCardStyle;
+use crate::screens::mine::model::MineCourse;
+use crate::widgets::week_display::{self, NearestBusyDayTrigger, WeekDisplayContext};
+
+/// ScheduleState 宿主对位(对话框/错误字段归详情弹层批, 此处只装数据域)。
+#[derive(Debug, Clone)]
+pub struct SchedulePipeline {
+    tables: Vec<TimeTable>,
+    selected_table_id: Option<i64>,
+    courses: Vec<Course>,
+    current_week: i32,
+    selected_week: i32,
+    week_display_context: Option<WeekDisplayContext>,
+    today_display_context: Option<WeekDisplayContext>,
+    week_selection_manual: bool,
+    initial_week_settled: bool,
+    nodes_per_day: i32,
+    effective_period_table: Option<PeriodTable>,
+    transfers: Vec<HolidayTransferEntry>,
+    manual_select_done: bool,
+    effective_current_table: Option<TimeTable>,
+}
+
+impl Default for SchedulePipeline {
+    fn default() -> Self {
+        Self {
+            tables: Vec::new(),
+            selected_table_id: None,
+            courses: Vec::new(),
+            current_week: 1,
+            selected_week: 1,
+            week_display_context: None,
+            today_display_context: None,
+            week_selection_manual: false,
+            initial_week_settled: false,
+            nodes_per_day: 12,
+            effective_period_table: None,
+            transfers: Vec::new(),
+            manual_select_done: false,
+            effective_current_table: None,
+        }
+    }
+}
+
+impl SchedulePipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn tables(&self) -> &[TimeTable] {
+        &self.tables
+    }
+
+    pub fn selected_table_id(&self) -> Option<i64> {
+        self.selected_table_id
+    }
+
+    pub fn courses(&self) -> &[Course] {
+        &self.courses
+    }
+
+    pub fn current_week(&self) -> i32 {
+        self.current_week
+    }
+
+    pub fn selected_week(&self) -> i32 {
+        self.selected_week
+    }
+
+    pub fn week_display_context(&self) -> Option<&WeekDisplayContext> {
+        self.week_display_context.as_ref()
+    }
+
+    pub fn today_display_context(&self) -> Option<&WeekDisplayContext> {
+        self.today_display_context.as_ref()
+    }
+
+    pub fn week_selection_manual(&self) -> bool {
+        self.week_selection_manual
+    }
+
+    pub fn initial_week_settled(&self) -> bool {
+        self.initial_week_settled
+    }
+
+    pub fn nodes_per_day(&self) -> i32 {
+        self.nodes_per_day
+    }
+
+    pub fn transfers(&self) -> &[HolidayTransferEntry] {
+        &self.transfers
+    }
+
+    pub fn effective_period_table(&self) -> Option<&PeriodTable> {
+        self.effective_period_table.as_ref()
+    }
+
+    /// 原始行(库内数据, timeJson 兼容列可能过期)。
+    pub fn current_table(&self) -> Option<&TimeTable> {
+        self.tables.iter().find(|t| Some(t.id) == self.selected_table_id)
+    }
+
+    /// issue#40 水合后的当前表(loadCourses 时按当日水合)。
+    pub fn effective_current_table(&self) -> Option<&TimeTable> {
+        self.effective_current_table.as_ref()
+    }
+
+    /// effectiveTableFor(date): 指定日期的有效时间表。
+    pub fn effective_table_for(&self, date: chrono::NaiveDate) -> Option<TimeTable> {
+        self.current_table()
+            .map(|t| t.hydrated_with(self.effective_period_table.as_ref(), date))
+    }
+
+    /// effectiveRenderTimeJson(:98-100): 水合表 timeJson → 展示消毒。
+    pub fn effective_render_time_json(&self) -> Option<String> {
+        self.effective_current_table
+            .as_ref()
+            .map(|t| sanitize_time_json_for_display(&t.time_json))
+    }
+
+    /// displayMaxWeek(:73-78): 在学期内调休的目标周扩张; 无表 20。
+    pub fn display_max_week(&self) -> i32 {
+        match self.current_table() {
+            None => 20,
+            Some(table) => {
+                let transfer_max = self
+                    .transfers
+                    .iter()
+                    .filter(|t| {
+                        semester_status(&table.start_date, table.max_week, t.source_date)
+                            == SemesterStatus::InRange
+                    })
+                    .map(|t| current_week(&table.start_date, t.target_date))
+                    .max()
+                    .unwrap_or(table.max_week);
+                1.max(table.max_week).max(transfer_max)
+            }
+        }
+    }
+
+    /// withWeekRange(:80-88): selectedWeek coerceIn(1, displayMaxWeek)。
+    fn clamp_week_range(&mut self) {
+        self.selected_week = self.selected_week.clamp(1, self.display_max_week());
+    }
+
+    /// currentWeekCourses(:62-68): inWeek 过滤, 渲染 tj 存在才 normalizeNode。
+    pub fn current_week_courses(&self) -> Vec<Course> {
+        let list: Vec<Course> = self
+            .courses
+            .iter()
+            .filter(|c| c.in_week(self.selected_week))
+            .cloned()
+            .collect();
+        match self.effective_render_time_json() {
+            None => list,
+            Some(tj) => list.iter().map(|c| c.normalize_node(&tj)).collect(),
+        }
+    }
+
+    /// loadTables(:345-394) 的表发射分支(课程流由宿主接 load_courses)。
+    pub fn load_tables<S: PrefsStore, F: Fn() -> i64 + Clone>(&mut self, repo: &mut Repo<S, F>) {
+        let tables = repo.get_all_tables();
+        if tables.is_empty() {
+            // 没有课表就老实空着, 不强行造占位表。
+            repo.prefs_mut().clear_current_table_id();
+            self.tables = Vec::new();
+            self.selected_table_id = None;
+            self.week_display_context = None;
+            self.week_selection_manual = false;
+            return;
+        }
+        let pref_table_id = repo.prefs().get_current_table_id();
+        let previous_default = self.tables.iter().find(|t| t.is_default).map(|t| t.id);
+        let target_id = if !self.manual_select_done
+            && pref_table_id.is_some()
+            && tables.iter().any(|t| Some(t.id) == pref_table_id)
+        {
+            pref_table_id
+        } else {
+            resolve_selected_table_id(
+                &tables,
+                self.selected_table_id,
+                previous_default,
+                self.manual_select_done,
+            )
+        };
+        let Some(target_id) = target_id else { return };
+        let changed = self.selected_table_id != Some(target_id);
+        self.tables = tables;
+        self.selected_table_id = Some(target_id);
+        if changed {
+            self.initial_week_settled = false;
+            self.week_selection_manual = false;
+            self.week_display_context = None;
+        }
+        self.transfers = repo.prefs_mut().get_holiday_transfers(target_id);
+        self.clamp_week_range();
+    }
+
+    /// loadCourses(:397-465) 的课程+时间表合并发射分支。
+    pub fn load_courses<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &mut self,
+        repo: &mut Repo<S, F>,
+        now: NaiveDateTime,
+    ) {
+        let Some(table_id) = self.selected_table_id else { return };
+        let courses = repo.get_courses(table_id);
+        let raw_table = self.tables.iter().find(|t| t.id == table_id);
+        let period_table = raw_table
+            .and_then(|t| t.period_table_id)
+            .and_then(|pid| repo.get_period(pid));
+        // 水合: 绑定存在时 nodesPerDay/timeJson/smartConfigJson 以时间节次表为准。
+        let table = raw_table.map(|t| t.hydrated_with(period_table.as_ref(), now.date()));
+        let trigger = if repo.prefs().is_nearest_busy_day_empty_day_trigger() {
+            NearestBusyDayTrigger::EmptyDay
+        } else {
+            NearestBusyDayTrigger::AfterClasses
+        };
+        let display_context = table.as_ref().map(|t| {
+            week_display::resolve(
+                &t.start_date,
+                t.max_week,
+                now,
+                &courses,
+                &t.time_json,
+                repo.prefs().is_nearest_busy_day_enabled_for_schedule(),
+                &self.transfers,
+                trigger,
+            )
+        });
+        let today_context = table.as_ref().map(|t| {
+            week_display::resolve(
+                &t.start_date,
+                t.max_week,
+                now,
+                &courses,
+                &t.time_json,
+                repo.prefs().is_nearest_busy_day_enabled_for_today(),
+                &self.transfers,
+                trigger,
+            )
+        });
+        let week = display_context.as_ref().map(|c| c.actual_week).unwrap_or(1);
+        // v7.10.16s: 只更新真实周; 首次加载/非手动仍落 targetWeek, 手动保持。
+        self.selected_week = if !self.initial_week_settled || !self.week_selection_manual {
+            display_context.as_ref().map(|c| c.target_week).unwrap_or(week)
+        } else {
+            self.selected_week
+        };
+        self.courses = courses;
+        self.current_week = week;
+        self.week_display_context = display_context;
+        self.today_display_context = today_context;
+        self.initial_week_settled = true;
+        self.nodes_per_day = table.as_ref().map(|t| t.nodes_per_day).unwrap_or(12);
+        self.effective_period_table = period_table;
+        self.effective_current_table = table;
+    }
+
+    /// selectTable(:469-489): 切表 = 新学期语境 + prefs 写入 + isDefault 同步。
+    pub fn select_table<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &mut self,
+        repo: &mut Repo<S, F>,
+        id: i64,
+        now: NaiveDateTime,
+    ) {
+        self.manual_select_done = true;
+        repo.prefs_mut().set_current_table_id(id);
+        self.selected_table_id = Some(id);
+        self.initial_week_settled = false;
+        self.week_selection_manual = false;
+        self.week_display_context = None;
+        self.transfers = repo.prefs_mut().get_holiday_transfers(id);
+        self.clamp_week_range();
+        self.load_courses(repo, now);
+        // 基线 try/catch 静默: setDefault 失败不阻断切表。
+        let _ = repo.set_default(id);
+    }
+
+    /// changeWeek(:719-724): 防呆下限 1 上限 displayMaxWeek。
+    pub fn change_week(&mut self, week: i32) -> bool {
+        if week < 1 || week > self.display_max_week() {
+            return false;
+        }
+        self.selected_week = week;
+        self.week_selection_manual = true;
+        true
+    }
+
+    /// SchedulePresentationCache.weekGreyDays(:112-148)。
+    /// 年份缓存 = getCachedYearEntries 磁盘分支(HolidayManager.kt:59-70):
+    /// loaded 标记与数据同写, 未加载年份 → 空条目; 零网络。
+    pub fn week_grey_days<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        repo: &mut Repo<S, F>,
+        week: i32,
+    ) -> BTreeSet<i32> {
+        let start_date = self.current_table().map(|t| t.start_date.clone());
+        let Some(start_date) = start_date else { return BTreeSet::new() };
+        if sleepy_core::format::kotlin_is_blank(&start_date) {
+            return BTreeSet::new();
+        }
+        let grey_holiday = repo.prefs().is_holiday_grey_holiday();
+        let grey_weekend = repo.prefs().is_holiday_grey_weekend();
+        if !grey_holiday && !grey_weekend {
+            return BTreeSet::new();
+        }
+        let ignore_workday = repo.prefs().is_holiday_ignore_workday();
+        let ranges = repo.prefs_mut().get_holiday_ranges();
+        let table_id = self
+            .effective_current_table
+            .as_ref()
+            .or_else(|| self.current_table())
+            .map(|t| t.id);
+        let mut dates_by_day = BTreeMap::new();
+        for day in 1..=7 {
+            dates_by_day.insert(day, date_of_week(&start_date, week, day));
+        }
+        let year_entries = cached_year_entries(repo.prefs(), dates_by_day.values().map(|d| d.year()));
+        fast_compute_grey_days(
+            &dates_by_day,
+            grey_holiday,
+            grey_weekend,
+            ignore_workday,
+            table_id,
+            &self.transfers,
+            &ranges,
+            &year_entries,
+        )
+    }
+}
+
+/// getCachedYearEntries 磁盘缓存读取(只读, 零网络): holiday_entries_<year>
+/// 须 holiday_entries_<year>_loaded=true 才生效; JSON 数组包 {"dates":[]}
+/// 后走 parse_entries(基线 diskCache 同款包装)。
+fn cached_year_entries<S: PrefsStore>(
+    prefs: &AppPrefs<S>,
+    years: impl Iterator<Item = i32>,
+) -> BTreeMap<i32, Vec<HolidayEntry>> {
+    let mut out = BTreeMap::new();
+    for year in years {
+        if out.contains_key(&year) {
+            continue;
+        }
+        let loaded_key = format!("holiday_entries_{year}_loaded");
+        if !prefs.store().get_bool(&loaded_key, false) {
+            continue;
+        }
+        let Some(json) = prefs.store().get_string_opt(&format!("holiday_entries_{year}")) else {
+            continue;
+        };
+        let wrapped = format!("{{\"dates\":{json}}}");
+        out.insert(year, parse_entries(&wrapped));
+    }
+    out
+}
+
+/// MineScreen.kt:149-151 distinctBy{courseName.ifBlank{"#$groupId"}} 的输入映射:
+/// Course.group_id 是字符串, MineCourse.group_id 是 i64 — 按首现顺序分配稳定
+/// 索引, 等值关系逐条保持(同串同索引, 异串异索引), 去重键语义不变。
+pub fn mine_input_courses(courses: &[Course]) -> Vec<MineCourse> {
+    let mut ids: HashMap<&str, i64> = HashMap::new();
+    courses
+        .iter()
+        .map(|c| {
+            let next = ids.len() as i64;
+            let group_id = *ids.entry(c.group_id.as_str()).or_insert(next);
+            MineCourse { course_name: c.course_name.clone(), group_id }
+        })
+        .collect()
+}
+
+/// ScheduleScreen 卡片样式单点: grid_sub_info + holiday_style 从 prefs 读。
+pub fn schedule_card_style<S: PrefsStore>(prefs: &mut AppPrefs<S>) -> ScheduleCardStyle {
+    ScheduleCardStyle {
+        sub_info: prefs.get_grid_sub_info(),
+        holiday_style: prefs.get_holiday_style(),
+    }
+}
