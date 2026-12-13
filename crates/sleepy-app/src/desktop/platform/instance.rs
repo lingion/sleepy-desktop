@@ -36,11 +36,78 @@ mod unix_impl {
             }
         }
 
-        /// 宿主等待唤起通知 (Primary 侧)。poll(POLLIN) 带真 timeout:
-        /// 送达返回唤起载荷字节 Some(payload); 超时/无监听返回 None,
-        /// 绝不永久阻塞 (修复轮 1 F2)。超时不消费监听端, 可重入等待。
-        /// 真实宿主在专用线程等待后转主循环事件。
+        /// 宿主等待唤起通知 (Primary 侧), 已锁单字节语义原样保留:
+        /// 返回线上首字节 tag (纯唤起 0x01 / 载荷 0x02); 超时/坏帧 None。
         pub fn wait_notification(&self, timeout: std::time::Duration) -> Option<u8> {
+            match crate::desktop::single_instance::PayloadChannel::wait_message(self, timeout) {
+                Some(crate::desktop::single_instance::ChannelMessage::Wake) => Some(1u8),
+                Some(crate::desktop::single_instance::ChannelMessage::Payload(_)) => Some(2u8),
+                None => None,
+            }
+        }
+
+        pub fn was_notified(&self) -> bool {
+            self.notified.load(Ordering::SeqCst)
+        }
+    }
+
+    /// 带截止时刻的整段读: poll(POLLIN) 逐段等 + 非阻塞 read,
+    /// 沉默对端按剩余时限截断 (macOS 对 accept 出的流 set_read_timeout
+    /// 报 EINVAL, 不用 SO_RCVTIMEO); 截断/EOF/超时 → None (坏帧不投递)。
+    fn read_exact_deadline(
+        stream: &mut UnixStream,
+        buf: &mut [u8],
+        deadline: std::time::Instant,
+    ) -> Option<()> {
+        use std::os::unix::io::AsRawFd;
+        stream.set_nonblocking(true).ok()?;
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let timeout_ms = remaining.as_millis().min(i32::MAX as u128).max(1) as i32;
+            let mut pfd = libc::pollfd {
+                fd: stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: pfd 为栈上合法单元素; fd 来自活连接流。
+            let ready = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+            if ready <= 0 {
+                return None;
+            }
+            match stream.read(&mut buf[filled..]) {
+                Ok(0) => return None,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(_) => return None,
+            }
+        }
+        Some(())
+    }
+
+    impl crate::desktop::single_instance::PayloadChannel for LocalInstanceBackend {
+        fn notify_primary_payload(&self, payload: &[u8]) -> Result<(), String> {
+            // 超上限在连接前拒绝 (防坏帧撑爆 Primary 内存, 与消费端同帽)。
+            if payload.len() > crate::desktop::import_seam::MAX_CHANNEL_PAYLOAD_BYTES {
+                return Err("payload exceeds channel cap".to_string());
+            }
+            let mut stream = UnixStream::connect(&self.sock_path).map_err(|e| e.to_string())?;
+            let mut wire = vec![2u8];
+            wire.extend(crate::desktop::import_seam::frame_payload(payload));
+            stream.write_all(&wire).map_err(|e| e.to_string())
+        }
+
+        /// poll(POLLIN) 带真 timeout (修复轮 1 F2 语义原样):
+        /// 送达 Some(Wake/Payload); 超时/无监听/坏帧 None, 绝不永久阻塞。
+        /// 超时不消费监听端, 可重入等待。真实宿主在专用线程等待后转主循环。
+        fn wait_message(
+            &self,
+            timeout: std::time::Duration,
+        ) -> Option<crate::desktop::single_instance::ChannelMessage> {
+            use crate::desktop::single_instance::ChannelMessage;
             use std::os::unix::io::AsRawFd;
             let listener_guard = self.listener.lock().expect("listener poisoned");
             let listener = listener_guard.as_ref()?;
@@ -59,17 +126,26 @@ mod unix_impl {
                 .set_nonblocking(true)
                 .expect("listener nonblocking mode");
             let (mut stream, _) = listener.accept().ok()?;
-            let mut buf = [0u8; 1];
-            let n = stream.read(&mut buf).ok()?;
-            if n == 0 {
-                return None;
-            }
+            let deadline = std::time::Instant::now() + timeout;
+            let mut tag = [0u8; 1];
+            read_exact_deadline(&mut stream, &mut tag, deadline)?;
+            let message = match tag[0] {
+                1 => ChannelMessage::Wake,
+                2 => {
+                    let mut len_buf = [0u8; 4];
+                    read_exact_deadline(&mut stream, &mut len_buf, deadline)?;
+                    let len = u32::from_be_bytes(len_buf) as usize;
+                    if len > crate::desktop::import_seam::MAX_CHANNEL_PAYLOAD_BYTES {
+                        return None; // 坏帧声明超大长度: 不分配不投递
+                    }
+                    let mut payload = vec![0u8; len];
+                    read_exact_deadline(&mut stream, &mut payload, deadline)?;
+                    ChannelMessage::Payload(payload)
+                }
+                _ => return None, // 未知 tag: 坏帧静默
+            };
             self.notified.store(true, Ordering::SeqCst);
-            Some(buf[0])
-        }
-
-        pub fn was_notified(&self) -> bool {
-            self.notified.load(Ordering::SeqCst)
+            Some(message)
         }
     }
 
@@ -200,10 +276,107 @@ mod windows_impl {
             }
         }
 
-        /// 宿主等待唤起通知 (Primary 侧), 与 unix 同语义:
-        /// 送达 Some(payload); 超时/无管道 None, timeout 真生效不永久阻塞。
-        /// overlapped ConnectNamedPipe/ReadFile + WaitForSingleObject(timeout)。
+        /// 已锁单字节语义: 线上首字节 tag (纯唤起 0x01 / 载荷 0x02)。
         pub fn wait_notification(&self, timeout: std::time::Duration) -> Option<u8> {
+            match crate::desktop::single_instance::PayloadChannel::wait_message(self, timeout) {
+                Some(crate::desktop::single_instance::ChannelMessage::Wake) => Some(1u8),
+                Some(crate::desktop::single_instance::ChannelMessage::Payload(_)) => Some(2u8),
+                None => None,
+            }
+        }
+
+        /// 带截止时刻的 overlapped 整段读 (与 unix read_exact_deadline 同构):
+        /// 截断/超时/失败 → None。全部句柄来自本结构合法创建调用。
+        unsafe fn read_exact_deadline(
+            pipe: isize,
+            buf: &mut [u8],
+            deadline: std::time::Instant,
+        ) -> Option<()> {
+            let mut filled = 0usize;
+            while filled < buf.len() {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return None;
+                }
+                let timeout_ms = remaining.as_millis().min(u32::MAX as u128) as u32;
+                let event = CreateEventW(core::ptr::null(), 1, 0, core::ptr::null());
+                if event == 0 {
+                    return None;
+                }
+                let mut ov = core::mem::zeroed::<Overlapped>();
+                ov.h_event = event;
+                let mut read = 0u32;
+                let ok = ReadFile(
+                    pipe,
+                    buf[filled..].as_mut_ptr(),
+                    (buf.len() - filled) as u32,
+                    &mut read,
+                    &mut ov,
+                );
+                let err = GetLastError();
+                let got = if ok != 0 {
+                    read as usize
+                } else if err == ERROR_IO_PENDING {
+                    if WaitForSingleObject(event, timeout_ms) != WAIT_OBJECT_0 {
+                        CancelIoEx(pipe, &mut ov);
+                        CloseHandle(event);
+                        return None;
+                    }
+                    let mut transferred = 0u32;
+                    if GetOverlappedResult(pipe, &mut ov, &mut transferred, 0) == 0 {
+                        CloseHandle(event);
+                        return None;
+                    }
+                    transferred as usize
+                } else {
+                    CloseHandle(event);
+                    return None;
+                };
+                CloseHandle(event);
+                if got == 0 {
+                    return None;
+                }
+                filled += got;
+            }
+            Some(())
+        }
+    }
+
+    impl crate::desktop::single_instance::PayloadChannel for LocalInstanceBackend {
+        fn notify_primary_payload(&self, payload: &[u8]) -> Result<(), String> {
+            if payload.len() > crate::desktop::import_seam::MAX_CHANNEL_PAYLOAD_BYTES {
+                return Err("payload exceeds channel cap".to_string());
+            }
+            let name = wide(&self.pipe_name);
+            // SAFETY: name 合法宽串。
+            if unsafe { WaitNamedPipeW(name.as_ptr(), 1000) } == 0 {
+                return Err("primary pipe not available".to_string());
+            }
+            // SAFETY: GENERIC_WRITE=0x40000000, OPEN_EXISTING=3; name 合法。
+            let file = unsafe {
+                CreateFileW(name.as_ptr(), 0x4000_0000, 0, core::ptr::null(), 3, 0, 0)
+            };
+            if file == -1 {
+                return Err("connect primary pipe failed".to_string());
+            }
+            let mut wire = vec![2u8];
+            wire.extend(crate::desktop::import_seam::frame_payload(payload));
+            let mut written = 0u32;
+            // SAFETY: wire 为本地缓冲; file 为刚打开的合法句柄。
+            let ok = unsafe {
+                WriteFile(file, wire.as_ptr(), wire.len() as u32, &mut written, core::ptr::null_mut())
+            };
+            unsafe { CloseHandle(file) };
+            if ok == 0 { Err("write primary pipe failed".to_string()) } else { Ok(()) }
+        }
+
+        /// 与 unix 同语义: overlapped ConnectNamedPipe + 截止时刻整段读;
+        /// 超时/坏帧 None, 管道保留可重入。本机只编译验证, CI Windows 冒烟。
+        fn wait_message(
+            &self,
+            timeout: std::time::Duration,
+        ) -> Option<crate::desktop::single_instance::ChannelMessage> {
+            use crate::desktop::single_instance::ChannelMessage;
             let guard = self.pipe_server.lock().expect("pipe server poisoned");
             let pipe = *guard.as_ref()?;
             let timeout_ms = timeout.as_millis().min(u32::MAX as u128) as u32;
@@ -227,34 +400,39 @@ mod windows_impl {
                     CloseHandle(event);
                     return None;
                 }
-                // 已连接: 读唤起载荷, 同 timeout。
-                let mut ov_read = core::mem::zeroed::<Overlapped>();
-                ov_read.h_event = event;
-                let mut buf = [0u8; 1];
-                let mut read = 0u32;
-                let ok = ReadFile(pipe, buf.as_mut_ptr(), 1, &mut read, &mut ov_read);
-                let err = GetLastError();
-                let payload = if ok != 0 {
-                    Some(buf[0])
-                } else if err == ERROR_IO_PENDING {
-                    if WaitForSingleObject(event, timeout_ms) != WAIT_OBJECT_0 {
-                        CancelIoEx(pipe, &mut ov_read);
-                        None
-                    } else {
-                        let mut transferred = 0u32;
-                        if GetOverlappedResult(pipe, &mut ov_read, &mut transferred, 0) != 0 && transferred > 0 {
-                            Some(buf[0])
-                        } else {
-                            None
+                // 已连接: 截止时刻内读 tag, 载荷帧整段读。
+                let deadline = std::time::Instant::now() + timeout;
+                CloseHandle(event);
+                let mut tag = [0u8; 1];
+                let message = if Self::read_exact_deadline(pipe, &mut tag, deadline).is_some() {
+                    match tag[0] {
+                        1 => Some(ChannelMessage::Wake),
+                        2 => {
+                            let mut len_buf = [0u8; 4];
+                            if Self::read_exact_deadline(pipe, &mut len_buf, deadline).is_none() {
+                                None
+                            } else {
+                                let len = u32::from_be_bytes(len_buf) as usize;
+                                if len > crate::desktop::import_seam::MAX_CHANNEL_PAYLOAD_BYTES {
+                                    None
+                                } else {
+                                    let mut payload = vec![0u8; len];
+                                    if Self::read_exact_deadline(pipe, &mut payload, deadline).is_some() {
+                                        Some(ChannelMessage::Payload(payload))
+                                    } else {
+                                        None
+                                    }
+                                }
+                            }
                         }
+                        _ => None,
                     }
                 } else {
                     None
                 };
                 // 断开本次连接, 管道实例保留供下次唤起。
                 DisconnectNamedPipe(pipe);
-                CloseHandle(event);
-                payload
+                message
             }
         }
     }

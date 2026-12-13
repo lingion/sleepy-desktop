@@ -15,6 +15,29 @@ pub trait InstanceBackend {
     fn release(&self);
 }
 
+/// host-runtime 义务 2: 通道消息面(长度帧扩容, 锁语义零触碰)。
+/// 线格式: 首字节 tag — 0x01 = 纯唤起(已锁单字节语义原样保留);
+/// 0x02 = 载荷消息, 后随 import_seam::frame_payload
+/// (u32 BE 长度 + 载荷字节), 上限 MAX_CHANNEL_PAYLOAD_BYTES(64MiB)。
+/// 坏帧(超限/截断/沉默对端)不投递不阻塞, 通道保留可重入。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelMessage {
+    /// 纯唤起(Secondary 无文件载荷): 主窗显示并聚焦。
+    Wake,
+    /// 导入载荷原始字节(import_seam 编码), 消费端走
+    /// ImportReceiver.receive_channel_frame → consume_pending。
+    Payload(Vec<u8>),
+}
+
+/// 载荷通道接缝(平台实现: unix socket / Windows 命名管道)。
+pub trait PayloadChannel {
+    /// Secondary → Primary 送导入载荷; 超上限在连接前拒绝。
+    fn notify_primary_payload(&self, payload: &[u8]) -> Result<(), String>;
+    /// Primary 等待消息: 送达 Some(Wake/Payload); 超时/坏帧 None。
+    /// timeout 真生效, 绝不永久阻塞; 超时不消费监听端, 可重入。
+    fn wait_message(&self, timeout: std::time::Duration) -> Option<ChannelMessage>;
+}
+
 /// Secondary 收到 Primary 确认后的固定动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecondaryAction {
