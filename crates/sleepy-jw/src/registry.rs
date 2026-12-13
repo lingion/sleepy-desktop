@@ -423,6 +423,13 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::cf::matched_features(html),
             exception: None,
         }),
+        // jw-4 sg_asset 族: 拾光桥接课程 JSON(纯字符串协议, 无脚本执行)。
+        "sg_asset" => Some(ParserOutput {
+            courses: crate::parsers::sg_asset::generate(html),
+            confidence: crate::parsers::sg_asset::confidence(html),
+            matched_features: crate::parsers::sg_asset::matched_features(html),
+            exception: None,
+        }),
         // jw-4 shuwei 族: 八源别名 + shuwei_json 同工厂 JwShuweiParser
         // (解析本体 core compat::shuwei, confidence/features 走 marker 语义)。
         "shuwei_m" | "shuwei_json" | "xatu_shuwei" | "sias_shuwei"
@@ -443,9 +450,9 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 57] = [
+pub const IMPLEMENTED_KEYS: [&str; 58] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
-    "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new",
+    "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
     "snut_shuwei", "uestc_shuwei", "hunnu_shuwei", "xsyu_shuwei",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
