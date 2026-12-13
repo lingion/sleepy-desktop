@@ -47,6 +47,52 @@ fn d(s: &str) -> NaiveDate {
 }
 
 #[test]
+fn undo_last_change_resets_manual_selection_and_reloads_default_table() {
+    // 基线 undoLastChange(:773-777): restoreLastSnapshot 成功后
+    // manualSelectDone=false, 选中态交回 default 表(宿主重跑 loadTables)。
+    let mut r = repo();
+    let a = r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
+    let b = r.insert_table(table("乙", "2026-09-07", 20, 200)).unwrap();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    p.select_table(&mut r, b, now());
+    assert_eq!(p.selected_table_id(), Some(b));
+    assert!(p.undo_last_change(&mut r, now()), "有快照应撤回成功");
+    assert_eq!(p.selected_table_id(), Some(a), "撤回后选中态交回 default 表");
+    assert!(!p.week_selection_manual());
+}
+
+#[test]
+fn undo_without_snapshot_returns_false_and_keeps_selection() {
+    // insert_table 自带 capture_for_undo, 无快照场景须裸 DAO 插入绕开捕获。
+    let mut r = repo();
+    use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
+    let a = TimeTableDao::insert(&mut SqliteDaos::new(r.connection()), table("甲", "2026-09-07", 20, 100));
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    assert!(!p.undo_last_change(&mut r, now()), "无快照 false");
+    assert_eq!(p.selected_table_id(), Some(a), "失败不动选中态");
+}
+
+#[test]
+fn redo_last_undo_reverses_restore_and_reloads() {
+    // 基线 redoLastUndo(:783-787): redoLastUndo 成功同 reset manual。
+    let mut r = repo();
+    let a = r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
+    let b = r.insert_table(table("乙", "2026-09-07", 20, 200)).unwrap();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    p.select_table(&mut r, b, now());
+    assert!(p.undo_last_change(&mut r, now()));
+    assert_eq!(p.selected_table_id(), Some(a));
+    assert!(p.redo_last_undo(&mut r, now()), "有已撤回快照应可取消撤回");
+    assert_eq!(p.selected_table_id(), Some(b), "redo 恢复撤回前选中表");
+}
+
+#[test]
 fn load_tables_empty_clears_selection_prefs_and_week_context() {
     let mut r = repo();
     let mut p = SchedulePipeline::new();

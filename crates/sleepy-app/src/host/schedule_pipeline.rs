@@ -308,6 +308,37 @@ impl SchedulePipeline {
         let _ = repo.set_default(id);
     }
 
+    /// undoLastChange(:773-777): restoreLastSnapshot 成功 →
+    /// manualSelectDone=false(选中态交回 default 表), 宿主重跑装载链。
+    pub fn undo_last_change<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &mut self,
+        repo: &mut Repo<S, F>,
+        now: NaiveDateTime,
+    ) -> bool {
+        let ok = repo.restore_last_snapshot();
+        if ok {
+            self.manual_select_done = false;
+            self.load_tables(repo);
+            self.load_courses(repo, now);
+        }
+        ok
+    }
+
+    /// redoLastUndo(:783-787): 取消最近一次撤回, 成功同 reset manual。
+    pub fn redo_last_undo<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &mut self,
+        repo: &mut Repo<S, F>,
+        now: NaiveDateTime,
+    ) -> bool {
+        let ok = repo.redo_last_undo();
+        if ok {
+            self.manual_select_done = false;
+            self.load_tables(repo);
+            self.load_courses(repo, now);
+        }
+        ok
+    }
+
     /// changeWeek(:719-724): 防呆下限 1 上限 displayMaxWeek。
     pub fn change_week(&mut self, week: i32) -> bool {
         if week < 1 || week > self.display_max_week() {
