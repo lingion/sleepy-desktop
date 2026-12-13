@@ -3,6 +3,7 @@
 //! Dock 字形 lensContent 独立 RT。本机禁 GPU 实跑(GuC 固件缺陷),接线层验证
 //! 只有 cargo check;真实渲染验证归 CI xvfb+llvmpipe(desktop-2 矩阵)。
 
+pub mod availability;
 pub mod plan;
 pub mod pipeline;
 pub mod vertical_paint;
