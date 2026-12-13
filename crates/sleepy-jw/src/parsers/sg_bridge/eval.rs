@@ -7,7 +7,7 @@
 //!    由 WebView 平台自带, 不属于本模块注入面; 桌面侧平台面缺口见报告
 //!    缺口归属表(不虚构 DOM/网络实现)。
 //! 2. 执行口径: sg_asset 整段 bridgeJs = SHIM + install + vendor + finish
-//!    一次 evaluate(JwWebViewLoginScreen.kt :650-685), 本模块
+//!    一次 evaluate(JwWebViewLoginScreen.kt :654-683), 本模块
 //!    `start` 用同一 `assemble_bridge_js` 装配后一次 `Context::eval`。
 //! 3. 结果回收: 只经 `__sleepyBridge.onWiseduResult(json)` 字符串;
 //!    基线三回调各自 `main.post{...}`(:2562-2570) = 执行线程与回调线程
@@ -16,7 +16,7 @@
 //! 4. 交互回灌: `window.SleepySgShim.respond(sessionId, requestId,
 //!    attemptId, value)` 二次 evaluate; 值编码 null→"null",
 //!    String→JSONObject.quote, Boolean/Int→toString
-//!    (JwSgAssetInteraction.kt reply :250-262)。
+//!    (JwSgAssetInteraction.kt reply :202-213)。
 //! 5. 超时: SG_ASSET_TIMEOUT_MS = 120_000(:96)属宿主调度面
 //!    (scheduleFetchTimeout), 纯 CPU 解释器无墙钟定时器, 常量在此登记,
 //!    闸门行为归桌面宿主事件循环, 见报告缺口归属。
@@ -45,7 +45,7 @@ pub enum BridgeEvent {
     SgInteractionAcknowledged(String),
 }
 
-/// 基线 reply 的值编码面(JwSgAssetInteraction.kt :250-262):
+/// 基线 reply 的值编码面(JwSgAssetInteraction.kt :202-213):
 /// null 恒 "null"; String 走 JSONObject.quote; Boolean/Int 走 toString。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RespondValue {
@@ -56,7 +56,7 @@ pub enum RespondValue {
 }
 
 impl RespondValue {
-    /// 基线 reply 的值编码(JwSgAssetInteraction.kt :203-208),
+    /// 基线 reply 的值编码(JwSgAssetInteraction.kt :203-207),
     /// interaction.rs 回灌共用此单点。
     pub fn encode(&self) -> String {
         match self {

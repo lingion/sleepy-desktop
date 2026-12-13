@@ -1,6 +1,6 @@
 //! boa_engine 0.22 执行面 — 基线 WebView evaluateJavascript 等价物。
 //!
-//! 基线合同(JwWebViewLoginScreen.kt :415-428, :2558-2575, :650-685):
+//! 基线合同(JwWebViewLoginScreen.kt :415-428, :2558-2575, :654-683):
 //! 1. `__sleepyBridge` 以 JavascriptInterface 注入, 三个回调各自 main.post
 //!    延迟投递(执行线程与回调线程解耦, 本测试以事件队列对位);
 //! 2. sg_asset 整段 = bridgeJs(shim + install + vendor + finish)一次 evaluate;

@@ -1,6 +1,6 @@
 //! JwSgAssetBridge.kt(拾光 sg_asset JS 桥)1:1 移植。
 //!
-//! 基线: android-v110-reference b356e2349 `JwSgAssetBridge.kt` 全文 96 行,
+//! 基线: android-v110-reference b356e2349 `JwSgAssetBridge.kt` 全文 295 行,
 //! 权威合同 `task-sg-bridge-brief.md`; 运行时面 org.json 语义取安卓
 //! API 35(android-all-instrumented-15)字节码 + 双 oracle 实测, 与
 //! 桌面仓既有 JVM 口径单点(jvm org.json 20260814)并存互不影响。
@@ -21,7 +21,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::orgjson::{android_object, AndroidValue};
 
-/// `SchoolEntry`(基线 :12-20): sgName / jsPath / importUrl / adapterId /
+/// `SchoolEntry`(基线 :27-31): sgName / jsPath / importUrl / adapterId /
 /// adapterName / category / schoolId=""; 同 jsPath 不同 importUrl 不去重。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchoolEntry {
@@ -41,13 +41,13 @@ pub fn nfk(name: &str) -> String {
     crate::parsers::common::trim(name).nfkc().collect()
 }
 
-/// 基线 :44 `JSONObject.quote(sessionId)`: 安卓生产面
+/// 基线 :85 `JSONObject.quote(sessionId)`: 安卓生产面
 /// (org.json JSONStringer.string): '/' 恒转义, U+2028/2029 原样。
 pub fn quote(s: &str) -> String {
     crate::orgjson::android_quote(s)
 }
 
-/// 基线 :50-56 restoreChoice: savedId 空取唯一候选, 否则按 adapterId
+/// 基线 :36-37 restoreChoice: savedId 空取唯一候选, 否则按 adapterId
 /// 精确回选; 候选数 != 1 一律 null(不回退到"第一个")。
 pub fn restore_choice<'a>(entries: &'a [SchoolEntry], saved_id: &str) -> Option<&'a SchoolEntry> {
     if saved_id.is_empty() {
@@ -58,7 +58,7 @@ pub fn restore_choice<'a>(entries: &'a [SchoolEntry], saved_id: &str) -> Option<
     }
 }
 
-/// 基线 :22-33 parseManifest: JSONObject(text).getJSONArray("schools"),
+/// 基线 :43-62 parseManifest: JSONObject(text).getJSONArray("schools"),
 /// 每校 getString("sgName") + optJSONArray("adapters"); 每个 adapter
 /// optString("jsPath") isBlank 跳过; 键 = nfk(sgName), 同键追加;
 /// 每项 SchoolEntry(name, jsPath, optString importUrl, getString adapterId,
@@ -219,7 +219,7 @@ pub fn bridge_js(
     Some(assemble_bridge_js(session_id, &vendor_js))
 }
 
-/// 基线 :84-87 的装配式单点(eval.rs 复用):
+/// 基线 :85-86 的装配式单点(eval.rs 复用):
 /// SHIM + "\n;SleepySgShim.install(quote(sessionId));\n" + vendorJs
 /// + "\n;SleepySgShim.finish();\n"。
 pub(crate) fn assemble_bridge_js(session_id: &str, vendor_js: &str) -> String {
