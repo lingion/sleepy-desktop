@@ -3,6 +3,8 @@
 //! 每族自由函数 generate/confidence/matched_features 对位; 共享 Jsoup 语义
 //! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
 
+pub mod cf;
+pub mod cf_new;
 pub mod chaoxing;
 pub mod chaoxing_share;
 pub mod classic_eams;
@@ -15,6 +17,7 @@ pub mod kingosoft;
 pub mod nuit;
 pub mod new_urp;
 pub mod old_zf;
+pub mod shuwei;
 pub mod urp;
 pub mod whut;
 pub mod wisedu;

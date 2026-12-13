@@ -398,6 +398,31 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::new_urp::features_super(html),
             exception: None,
         }),
+        // jw-4 CF 族: cf_new 的 requestedWeeks 校验失败 = 基线 require
+        // IllegalArgumentException, 只取消息前 60 字。
+        "cf_new" => Some(match crate::parsers::cf_new::generate(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::cf_new::confidence(html),
+                matched_features: crate::parsers::cf_new::matched_features(html),
+                exception: None,
+            },
+            Err(message) => {
+                let brief: String = message.chars().take(60).collect();
+                ParserOutput {
+                    courses: Vec::new(),
+                    confidence: crate::parsers::cf_new::confidence(html),
+                    matched_features: crate::parsers::cf_new::matched_features(html),
+                    exception: Some(format!("IllegalArgumentException: {brief}")),
+                }
+            }
+        }),
+        "cf" => Some(ParserOutput {
+            courses: crate::parsers::cf::generate(html),
+            confidence: crate::parsers::cf::confidence(html),
+            matched_features: crate::parsers::cf::matched_features(html),
+            exception: None,
+        }),
         "urp" => Some(ParserOutput {
             courses: crate::parsers::urp::generate(html),
             confidence: crate::parsers::urp::confidence(html),
@@ -409,9 +434,9 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 47] = [
+pub const IMPLEMENTED_KEYS: [&str; 49] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
-    "urp", "urp_new", "urp_new_ajax", "new_urp_super",
+    "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
     "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
