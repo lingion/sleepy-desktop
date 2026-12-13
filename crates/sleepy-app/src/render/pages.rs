@@ -139,15 +139,24 @@ pub enum TodayPageAction {
 }
 
 /// 今日页整页绘制(CompactTodayPane 结构: header → 空态/分段头 → 卡片)。
+/// N1: dark 随主题(基线 TodayScreen.kt:576 isPaletteDark(palette) 探针),
+/// 与 paint_course_card 的 dark 分支同构。
 pub fn show_today_page(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
     model: &TodayViewModel,
     now: NaiveDateTime,
+    dark: bool,
     color_of: impl Fn(&Course) -> u32,
 ) -> Option<TodayPageAction> {
     let header = today_header(model);
     let ongoing = ongoing_course_ids(model, now);
+    // isPaletteDark 读 CoursePalette.primary 亮度, 浅/暗色板单点在 theme::palette。
+    let palette_dark = crate::theme::course_color::is_palette_dark(if dark {
+        crate::theme::palette::dark_course_palette_primary()
+    } else {
+        crate::theme::palette::light_course_palette_primary()
+    });
     let mut action = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Frame::new()
@@ -226,7 +235,7 @@ pub fn show_today_page(
                     for row in &model.rows {
                         if row.lane_count <= 1 {
                             for course in &row.courses {
-                                if let Some(clicked) = today_card(ui, scheme, course, model, &ongoing, &color_of) {
+                                if let Some(clicked) = today_card(ui, scheme, course, model, &ongoing, palette_dark, &color_of) {
                                     action = Some(TodayPageAction::OpenCourse(clicked));
                                 }
                             }
@@ -261,7 +270,7 @@ pub fn show_today_page(
                                         |ui| {
                                             for course in courses {
                                                 if let Some(clicked) = today_card(
-                                                    ui, scheme, course, model, &ongoing, &color_of,
+                                                    ui, scheme, course, model, &ongoing, palette_dark, &color_of,
                                                 ) {
                                                     action = Some(TodayPageAction::OpenCourse(clicked));
                                                 }
@@ -293,6 +302,7 @@ fn today_card(
     course: &Course,
     model: &TodayViewModel,
     ongoing: &[i64],
+    palette_dark: bool,
     color_of: &impl Fn(&Course) -> u32,
 ) -> Option<i64> {
     // 修复轮 P2-3: TodayCourseCard 逐字对基线 TodayScreen.kt:570-640:
@@ -311,9 +321,8 @@ fn today_card(
         ((argb >> 8) & 0xFF) as u8,
         (argb & 0xFF) as u8,
     );
-    let palette_dark = crate::theme::course_color::is_palette_dark(
-        crate::theme::palette::light_course_palette_primary(),
-    );
+    // N1: palette_dark 由 show_today_page 按主题分支传入(基线 TodayScreen.kt:576
+    // isPaletteDark(palette) 随主题), 禁恒 light 探针 — 暗色+浅自定义课色切 BLACK。
     let fg = crate::theme::course_color::text_color_on_color(fill, palette_dark, scheme.on_surface);
     let fg_sub = with_alpha(fg, alpha::HIGH_CONTENT);
     let corner = crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Large);

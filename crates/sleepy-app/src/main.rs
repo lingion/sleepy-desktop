@@ -527,7 +527,8 @@ impl ShellApp {
             colors.insert(course.id, color);
         }
         let now = self.production_clock.now_local();
-        let action = show_today_page(ui, scheme, &model, now, |course| {
+        // N1: dark 随主题传入, 今日页 palette 探针与课表页同构。
+        let action = show_today_page(ui, scheme, &model, now, dark, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
         match action {

@@ -116,7 +116,7 @@ mod today_page_fix {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            show_today_page(ui, &scheme, &m, now, |_| argb);
+            show_today_page(ui, &scheme, &m, now, false, |_| argb);
         });
         output.textures_delta.clear();
         let mut rec = Rec { texts: Vec::new(), rects: Vec::new() };
@@ -172,5 +172,44 @@ mod today_page_fix {
         let time = rec.texts.iter().find(|(t, ..)| t.contains(':') && t.contains('-')).expect("时间");
         assert!((time.2 - 11.0).abs() < 0.01, "时间 labelSmall 11");
         assert_eq!(time.1.a(), (255.0f32 * 0.8).round() as u8, "时间 fg@highContent");
+    }
+
+    #[test]
+    fn today_card_dark_theme_light_custom_color_fg_black() {
+        // N1(基线 TodayScreen.kt:576 textColorOn(bg, isPaletteDark(palette), onSurface)):
+        // palette 随主题; 暗色主题 isPaletteDark=true, 浅自定义课色
+        // (pick CUSTOM 分支直返用户色, 不受 dark HSL 约束)上 fg 切 BLACK。
+        // 与同批 paint_course_card 的 dark 分支同构, 今日页禁恒 light 探针。
+        use egui::{Context, RawInput, Shape};
+        use sleepy_app::theme::palette::dark_scheme;
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let scheme = dark_scheme();
+        let m = model();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            ..Default::default()
+        };
+        const LIGHT_CUSTOM: u32 = 0xFFFFF8EB; // 浅自定义课色, luminance > 0.5
+        let mut output = ctx.run_ui(input, |ui| {
+            show_today_page(ui, &scheme, &m, now, true, |_| LIGHT_CUSTOM);
+        });
+        output.textures_delta.clear();
+        let mut name_color = None;
+        for clipped in &output.shapes {
+            if let Shape::Text(t) = &clipped.shape {
+                if t.galley.job.text == "高等数学" {
+                    name_color = Some(t.galley.job.sections[0].format.color);
+                }
+            }
+        }
+        let fg = name_color.expect("课名应被绘制");
+        assert_eq!(
+            fg,
+            egui::Color32::BLACK,
+            "暗色主题+浅课色 fg 应切 BLACK(基线 isPaletteDark 随主题), 实际 {fg:?}"
+        );
+        assert_ne!(fg, scheme.on_surface, "暗色 onSurface 为浅字, 浅底浅字不可读");
     }
 }
