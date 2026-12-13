@@ -1,0 +1,203 @@
+//! boa_engine 0.22 执行面 — 基线 WebView evaluateJavascript 等价物。
+//!
+//! 基线合同(JwWebViewLoginScreen.kt :415-428, :2558-2575, :650-685):
+//! 1. `__sleepyBridge` 以 JavascriptInterface 注入, 三个回调各自 main.post
+//!    延迟投递(执行线程与回调线程解耦, 本测试以事件队列对位);
+//! 2. sg_asset 整段 = bridgeJs(shim + install + vendor + finish)一次 evaluate;
+//! 3. 结果只经 `__sleepyBridge.onWiseduResult(json)` 回收;
+//! 4. 交互 answer 经 `window.SleepySgShim.respond(session,id,attempt,value)`
+//!    二次 evaluate 回灌, ack 经 __sleepyBridge 回传;
+//! 5. 超时闸 SG_ASSET_TIMEOUT_MS=120_000 属宿主调度面(见报告归属)。
+
+use sleepy_jw::parsers::sg_bridge::eval::{BridgeEvent, RespondValue, SgBridgeSession};
+
+const VENDOR_OK: &str = r#"
+(function(){
+  window.shiguangBridgePromise.saveImportedCourses('{"courses":[{"name":"高数"}]}')
+    .then(function(){ window.shiguangBridge.notifyTaskCompletion(); });
+})();
+"#;
+
+fn events_of(session: &mut SgBridgeSession) -> Vec<BridgeEvent> {
+    session.drain_events()
+}
+
+#[test]
+fn evaluate_contract_collects_result_and_marks_sg_asset() {
+    let mut session = SgBridgeSession::start("sess", VENDOR_OK).expect("脚本执行成功");
+    session.run_until_idle();
+    let events = events_of(&mut session);
+    assert_eq!(1, events.len());
+    match &events[0] {
+        BridgeEvent::WiseduResult(json) => {
+            assert!(json.contains("\"ok\":true"), "payload={json}");
+            assert!(json.contains("\"captureId\":\"sess\""));
+            assert!(json.contains("\"sgAsset\":\"saveImportedCourses\""));
+            assert!(json.contains("\"data\":\"{\\\"courses\\\":[{\\\"name\\\":\\\"高数\\\"}]}\""));
+        }
+        other => panic!("期望 WiseduResult, 实际 {other:?}"),
+    }
+}
+
+#[test]
+fn shim_rejects_second_install_like_reloaded_document() {
+    let js = r#"
+(function(){
+  window.shiguangBridgePromise.saveImportedCourses('{"a":1}');
+  window.SleepySgShim.install('again');
+})();
+"#;
+    let err = SgBridgeSession::start("sess", js).err().expect("二次 install 必须抛错");
+    assert!(err.contains("再次导入前请重新加载页面"), "err={err}");
+}
+
+#[test]
+fn interaction_request_round_trips_through_respond_ack_and_resolution() {
+    let vendor = r#"
+(function(){
+  window.shiguangBridgePromise.showAlert('导入', '确认？', '开始').then(function(value){
+    window.__alertValue = value;
+  });
+})();
+"#;
+    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    let events = events_of(&mut session);
+    assert_eq!(1, events.len());
+    let request = match &events[0] {
+        BridgeEvent::SgInteraction(json) => json.clone(),
+        other => panic!("期望 SgInteraction, 实际 {other:?}"),
+    };
+    assert!(request.contains("\"kind\":\"alert\""));
+    assert!(request.contains("\"sessionId\":\"sess\""));
+    assert!(request.contains("\"requestId\":1"));
+
+    // 用户确认: answer=true → shim 先回 ack, 无 error 才 resolve。
+    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("respond 执行");
+    let events = events_of(&mut session);
+    assert_eq!(1, events.len(), "至少一条 ack");
+    match &events[0] {
+        BridgeEvent::SgInteractionAcknowledged(json) => {
+            assert!(json.contains("\"accepted\":true"));
+            assert!(json.contains("\"attemptId\":1"));
+        }
+        other => panic!("期望 ack, 实际 {other:?}"),
+    }
+    let value = session.eval_global("window.__alertValue").expect("读取 promise 结果");
+    assert_eq!("true", value);
+}
+
+#[test]
+fn prompt_rejection_keeps_request_pending_until_new_attempt() {
+    let vendor = r#"
+(function(){
+  window.shiguangBridgePromise.showPrompt('年份', '起始学年', 'bad', 'validateYearInput').then(
+    function(v){ window.__promptValue = v; },
+    function(e){ window.__promptError = String(e); });
+  // d.ts :26-27: 返回 false 表示通过, 返回字符串表示错误信息。
+  window.validateYearInput = function(v){ return v === '2026' ? false : '请输入正确学年'; };
+})();
+"#;
+    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    assert_eq!(1, events_of(&mut session).len());
+    session.respond("sess", 1, 1, RespondValue::Text("bad".into())).expect("respond");
+    let events = events_of(&mut session);
+    assert_eq!(1, events.len());
+    match &events[0] {
+        BridgeEvent::SgInteractionAcknowledged(json) => {
+            assert!(json.contains("\"accepted\":false"), "json={json}");
+            assert!(json.contains("请输入正确学年"));
+        }
+        other => panic!("期望 ack, 实际 {other:?}"),
+    }
+    // 拒绝后请求仍挂起, 新 attempt 再答正确值才 resolve。
+    session.respond("sess", 1, 2, RespondValue::Text("2026".into())).expect("respond");
+    let value = session.eval_global("window.__promptValue").expect("promise 已 resolve");
+    assert_eq!("\"2026\"", value);
+}
+
+#[test]
+fn cancel_session_resolves_typed_values_and_suppresses_later_result() {
+    let vendor = r#"
+(function(){
+  window.shiguangBridgePromise.showAlert('a', 'b', 'c').then(function(v){ window.__alert = v; });
+  window.shiguangBridgePromise.showPrompt('p', 't', 'd', '').then(function(v){ window.__prompt = v; });
+})();
+"#;
+    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    assert_eq!(2, events_of(&mut session).len(), "两条交互请求");
+    session.cancel_session();
+    session.run_until_idle();
+    // 基线 cancelSession 只 resolve 挂起项(shim :186-193),
+    // 不发 ack、不产生结果事件; 挂起项按 kind 回放 typed 值。
+    assert!(events_of(&mut session).is_empty(), "cancel 不产生任何回调事件");
+    assert_eq!("false", session.eval_global("window.__alert").unwrap());
+    assert_eq!("null", session.eval_global("window.__prompt").unwrap());
+    assert_eq!("null", session.eval_global("window.__promptError").unwrap());
+    // 会话结束后提交课表返回 rejected promise(shim :60), 不是同步抛错;
+    // 拒绝被捕获后不产生任何结果事件。
+    session
+        .eval_statement("window.shiguangBridgePromise.saveImportedCourses('{}').catch(function(){})")
+        .expect("脚本本身可执行");
+    session.run_until_idle();
+    assert!(events_of(&mut session).is_empty());
+}
+
+#[test]
+fn session_mismatch_and_stale_attempt_are_ignored() {
+    let vendor = r#"
+(function(){
+  window.shiguangBridgePromise.showAlert('a', 'b', 'c').then(function(v){ window.__v = v; });
+})();
+"#;
+    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    let _ = events_of(&mut session);
+    session.respond("other", 1, 1, RespondValue::Bool(true)).expect("执行但不生效");
+    let events = events_of(&mut session);
+    assert!(events.is_empty(), "外会话 respond 必须被 shim 忽略");
+    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("respond");
+    let _ = events_of(&mut session);
+    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("重复 attempt");
+    let events = events_of(&mut session);
+    assert!(events.is_empty(), "重复 attemptId 必须被忽略");
+}
+
+#[test]
+fn session_id_and_text_are_embedded_as_values_not_program() {
+    let session_id = "s\"\n);unexpected();//";
+    let vendor = r#"
+(function(){
+  window.shiguangBridgePromise.showPrompt('p', 't', 'd', '').then(function(v){ window.__v = v; });
+})();
+"#;
+    let mut session = SgBridgeSession::start(session_id, vendor).expect("注入值是字符串");
+    session.run_until_idle();
+    let events = events_of(&mut session);
+    match &events[0] {
+        BridgeEvent::SgInteraction(json) => assert!(json.contains("sessionId")),
+        other => panic!("期望 SgInteraction, 实际 {other:?}"),
+    }
+    session
+        .respond(session_id, 1, 1, RespondValue::Text("2026".into()))
+        .expect("respond");
+    assert_eq!("\"2026\"", session.eval_global("window.__v").unwrap());
+}
+
+#[test]
+fn finish_is_noop_and_completion_without_submission_reports_error() {
+    let vendor = "window.shiguangBridge.notifyTaskCompletion();";
+    let mut session = SgBridgeSession::start("sess", vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    let events = events_of(&mut session);
+    assert_eq!(1, events.len());
+    match &events[0] {
+        BridgeEvent::WiseduResult(json) => {
+            assert!(json.contains("\"ok\":false"));
+            assert!(json.contains("未提交课表"));
+        }
+        other => panic!("期望 WiseduResult, 实际 {other:?}"),
+    }
+}

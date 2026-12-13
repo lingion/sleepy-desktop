@@ -8,6 +8,7 @@
 //! 类型边界(裁决 2026-12-13): 本模块消费 crate::orgjson::AndroidValue,
 //! 不消费 serde_json::Value; 跨型转换只经显式函数, 禁静默混用。
 
+pub mod eval;
 pub(crate) mod java_dtoa;
 mod shim_js;
 
@@ -214,12 +215,19 @@ pub fn bridge_js(
         }
     };
     let vendor_js = read_asset(&entry.js_asset_path)?;
-    Some(format!(
+    Some(assemble_bridge_js(session_id, &vendor_js))
+}
+
+/// 基线 :84-87 的装配式单点(eval.rs 复用):
+/// SHIM + "\n;SleepySgShim.install(quote(sessionId));\n" + vendorJs
+/// + "\n;SleepySgShim.finish();\n"。
+pub(crate) fn assemble_bridge_js(session_id: &str, vendor_js: &str) -> String {
+    format!(
         "{}\n;SleepySgShim.install({});\n{}\n;SleepySgShim.finish();\n",
         SG_ASSET_SHIM_JS,
         quote(session_id),
         vendor_js
-    ))
+    )
 }
 
 /// 基线 :90-91 hasAsset = entries 非空(dispatch 前置判定)。

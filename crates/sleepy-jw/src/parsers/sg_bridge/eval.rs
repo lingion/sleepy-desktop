@@ -1,0 +1,216 @@
+//! boa_engine 0.22 执行面 — 基线 WebView `evaluateJavascript` 等价物。
+//!
+//! 基线合同逐点对位(JwSgAssetBridge.kt / JwWebViewLoginScreen.kt b356e2349):
+//! 1. 注入口径: WebView 侧只有 `__sleepyBridge` 三个 JavascriptInterface 方法
+//!    (onWiseduResult / onSgInteraction / onSgInteractionAcknowledged,
+//!    JwWebViewLoginScreen.kt :2558-2575), 其余 window/document/fetch/timer
+//!    由 WebView 平台自带, 不属于本模块注入面; 桌面侧平台面缺口见报告
+//!    缺口归属表(不虚构 DOM/网络实现)。
+//! 2. 执行口径: sg_asset 整段 bridgeJs = SHIM + install + vendor + finish
+//!    一次 evaluate(JwWebViewLoginScreen.kt :650-685), 本模块
+//!    `start` 用同一 `assemble_bridge_js` 装配后一次 `Context::eval`。
+//! 3. 结果回收: 只经 `__sleepyBridge.onWiseduResult(json)` 字符串;
+//!    基线三回调各自 `main.post{...}`(:2562-2570) = 执行线程与回调线程
+//!    解耦, 本模块以事件队列对位: 原生回调只入队, 宿主在 JS 同步段与
+//!    microtask 排空之后取(兼容同步/异步脚本两种卡点)。
+//! 4. 交互回灌: `window.SleepySgShim.respond(sessionId, requestId,
+//!    attemptId, value)` 二次 evaluate; 值编码 null→"null",
+//!    String→JSONObject.quote, Boolean/Int→toString
+//!    (JwSgAssetInteraction.kt reply :250-262)。
+//! 5. 超时: SG_ASSET_TIMEOUT_MS = 120_000(:96)属宿主调度面
+//!    (scheduleFetchTimeout), 纯 CPU 解释器无墙钟定时器, 常量在此登记,
+//!    闸门行为归桌面宿主事件循环, 见报告缺口归属。
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use boa_engine::{
+    js_string, object::ObjectInitializer, property::Attribute, Context, JsValue, NativeFunction,
+    Source,
+};
+use boa_engine::gc::{Finalize, Trace};
+
+use super::quote;
+
+/// 基线 JwWebViewLoginScreen.kt :96 `SG_ASSET_TIMEOUT_MS = 120_000L`。
+/// 本批只登记常量; 计时与取消由宿主调度面执行(报告缺口表)。
+pub const SG_ASSET_TIMEOUT_MS: u64 = 120_000;
+
+/// 基线 `__sleepyBridge` 三回调的载荷, 按到达顺序入队。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BridgeEvent {
+    WiseduResult(String),
+    SgInteraction(String),
+    SgInteractionAcknowledged(String),
+}
+
+/// 基线 reply 的值编码面(JwSgAssetInteraction.kt :250-262):
+/// null 恒 "null"; String 走 JSONObject.quote; Boolean/Int 走 toString。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RespondValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Text(String),
+}
+
+impl RespondValue {
+    fn encode(&self) -> String {
+        match self {
+            RespondValue::Null => "null".to_string(),
+            RespondValue::Bool(v) => v.to_string(),
+            RespondValue::Int(v) => v.to_string(),
+            RespondValue::Text(v) => quote(v),
+        }
+    }
+}
+
+/// 三回调共享的延迟队列(main.post 对位)。
+#[derive(Clone)]
+struct EventQueue(Rc<RefCell<VecDeque<BridgeEvent>>>);
+
+impl Finalize for EventQueue {}
+
+// SAFETY: 队列只含 String/枚举, 不含任何 Gc 指针。
+unsafe impl Trace for EventQueue {
+    boa_engine::gc::empty_trace!();
+}
+
+fn callback_native(
+    queue: &EventQueue,
+    pick: fn(String) -> BridgeEvent,
+) -> NativeFunction {
+    let captures = queue.clone();
+    NativeFunction::from_copy_closure_with_captures(
+        move |_this, args, queue: &EventQueue, context| {
+            let Some(arg) = args.first() else {
+                return Ok(JsValue::undefined());
+            };
+            let text = arg.to_string(context)?.to_std_string_escaped();
+            queue.0.borrow_mut().push_back(pick(text));
+            Ok(JsValue::undefined())
+        },
+        captures,
+    )
+}
+
+/// 一次 sg_asset 采集会话: 持有解释器与事件队列。
+pub struct SgBridgeSession {
+    context: Context,
+    queue: EventQueue,
+    session_id: String,
+}
+
+impl SgBridgeSession {
+    /// 基线 evaluateJavascript 的等价入口: 注入 `__sleepyBridge` + window,
+    /// 装配并执行整段 bridgeJs。同步段异常原样上抛(WebView 侧表现为
+    /// console 报错且无回调), 因此返回 Err。
+    pub fn start(session_id: &str, vendor_js: &str) -> Result<Self, String> {
+        let queue = EventQueue(Rc::new(RefCell::new(VecDeque::new())));
+        let mut context = Context::default();
+
+        // window === globalThis(WebView 文档面), 平台对象本身不注入。
+        let global = context.global_object();
+        context
+            .register_global_property(js_string!("window"), global.clone(), Attribute::all())
+            .map_err(|e| e.to_string())?;
+
+        let bridge = ObjectInitializer::new(&mut context)
+            .function(
+                callback_native(&queue, BridgeEvent::WiseduResult),
+                js_string!("onWiseduResult"),
+                1,
+            )
+            .function(
+                callback_native(&queue, BridgeEvent::SgInteraction),
+                js_string!("onSgInteraction"),
+                1,
+            )
+            .function(
+                callback_native(&queue, BridgeEvent::SgInteractionAcknowledged),
+                js_string!("onSgInteractionAcknowledged"),
+                1,
+            )
+            .build();
+
+        context
+            .register_global_property(js_string!("__sleepyBridge"), bridge, Attribute::all())
+            .map_err(|e| e.to_string())?;
+
+        let script = super::assemble_bridge_js(session_id, vendor_js);
+        context
+            .eval(Source::from_bytes(script.as_bytes()))
+            .map_err(|e| e.to_string())?;
+        context.run_jobs().map_err(|e| e.to_string())?;
+
+        Ok(Self { context, queue, session_id: session_id.to_string() })
+    }
+
+    /// 排空 microtask(Promise 链): 基线 evaluate 的同步段结束点。
+    pub fn run_until_idle(&mut self) {
+        let _ = self.context.run_jobs();
+    }
+
+    /// 取走截至当前的延迟回调事件(顺序 = 到达顺序)。
+    pub fn drain_events(&mut self) -> Vec<BridgeEvent> {
+        self.queue.0.borrow_mut().drain(..).collect()
+    }
+
+    /// 基线 reply 的二次 evaluate(含 microtask 排空)。
+    pub fn respond(
+        &mut self,
+        session_id: &str,
+        request_id: i64,
+        attempt_id: i64,
+        value: RespondValue,
+    ) -> Result<(), String> {
+        let js = format!(
+            "window.SleepySgShim.respond({},{},{},{});",
+            quote(session_id),
+            request_id,
+            attempt_id,
+            value.encode()
+        );
+        self.eval(&js)
+    }
+
+    /// 基线 JwSgAssetInteraction.cancelSession 的 shim 口:
+    /// `SleepySgShim.cancelSession(quote(sessionId))` — 挂起项按 kind
+    /// 回放 typed 值(alert→false, 其余 null), 会话转 cancelled。
+    pub fn cancel_session(&mut self) {
+        let js = format!("window.SleepySgShim.cancelSession({});", quote(&self.session_id));
+        let _ = self.eval(&js);
+    }
+
+    /// 执行一段语句(二次 evaluate 语义), 同步异常上抛。
+    pub fn eval_statement(&mut self, js: &str) -> Result<(), String> {
+        self.eval(js)
+    }
+
+    /// 基线 evaluateJavascript 的结果字符串: `JSON.stringify(expr)`,
+    /// undefined 按安卓序列化面回 "null"。
+    pub fn eval_global(&mut self, expr: &str) -> Result<String, String> {
+        let js = format!("JSON.stringify({expr})");
+        self.context.run_jobs().map_err(|e| e.to_string())?;
+        let value = self
+            .context
+            .eval(Source::from_bytes(js.as_bytes()))
+            .map_err(|e| e.to_string())?;
+        self.context.run_jobs().map_err(|e| e.to_string())?;
+        if value.is_undefined() {
+            return Ok("null".to_string());
+        }
+        value
+            .to_string(&mut self.context)
+            .map(|s| s.to_std_string_escaped())
+            .map_err(|e| e.to_string())
+    }
+
+    fn eval(&mut self, js: &str) -> Result<(), String> {
+        self.context.run_jobs().map_err(|e| e.to_string())?;
+        self.context.eval(Source::from_bytes(js.as_bytes())).map_err(|e| e.to_string())?;
+        self.context.run_jobs().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
