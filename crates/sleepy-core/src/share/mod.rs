@@ -220,12 +220,14 @@ pub fn extract_token(input: &str) -> Option<&str> {
     let hash_idx = trimmed.find('#')?;
     let hash = &trimmed[hash_idx..];
     // HASH_TOKEN_REGEX(基线 :49): Kotlin RegexOption.IGNORE_CASE = CASE_INSENSITIVE
-    // | UNICODE_CASE(Unicode 折叠: 长 s ſ U+017F 匹配 s, JDK 探针全域枚举 share 各字母
-    // 闭包确认仅 s 多出 U+017F); fancy-regex 不支持 (?i-u), 以显式字符类表达同一语义。
+    // | UNICODE_CASE, 折叠作用于整个模式含捕获组。JDK17 全字符域(U+0000..U+10FFFF)
+    // 枚举: 字面量 share 仅 s 多出 U+017F; 捕获组 [A-Za-z0-9_-] 额外闭包恰为
+    // U+0130(İ→i) U+0131(ı→I) U+017F(ſ→S) U+212A(K→k)。fancy-regex 不支持
+    // (?i-u), 以显式字符类表达同一语义; 捕获返回原文(group(1) 不转写)。
     // `.` 排除 Java 行终止符 \n \r U+0085 U+2028 U+2029; matchEntire = 全串匹配。
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"^#/?[sS\u{017F}][hH][aA][rR][eE]=([A-Za-z0-9_-]+={0,2})(?:&[^\n\r\u{0085}\u{2028}\u{2029}]*)?$")
+        Regex::new(r"^#/?[sS\u{017F}][hH][aA][rR][eE]=([A-Za-z0-9_\-\u{0130}\u{0131}\u{017F}\u{212A}]+={0,2})(?:&[^\n\r\u{0085}\u{2028}\u{2029}]*)?$")
             .expect("hash token regex")
     });
     let caps = re.captures(hash).ok().flatten()?;
@@ -237,7 +239,9 @@ pub fn extract_token(input: &str) -> Option<&str> {
 }
 
 /// java.util.Base64.getUrlDecoder().decode(String) 逐字移植(JDK17 decode0 慢路径,
-/// 快路径与慢路径字节/异常语义等价)。String→bytes 走 ISO_8859_1(每 UTF-16 单元取低 8 位)。
+/// 快路径与慢路径字节/异常语义等价)。String→bytes 走 String.getBytes(ISO_8859_1):
+/// 码点 <=0xFF 取原字节, 否则整体替换 '?'(0x3F)(代理对作为一个码点替换一次,
+/// JDK CharsetEncoder REPLACE 语义, 非低 8 位截断)。
 /// 容忍非规范尾位(低位丢弃)与缺省 padding; 错误消息逐字对 JDK。
 pub fn java_base64_url_decode(text: &str) -> Result<Vec<u8>, ShareLinkError> {
     fn val(b: u8) -> i32 {
@@ -251,7 +255,10 @@ pub fn java_base64_url_decode(text: &str) -> Result<Vec<u8>, ShareLinkError> {
             _ => -1,
         }
     }
-    let src: Vec<u8> = text.chars().map(|c| c as u32 as u8).collect();
+    let src: Vec<u8> = text
+        .chars()
+        .map(|c| if (c as u32) <= 0xFF { c as u32 as u8 } else { b'?' })
+        .collect();
     let sl = src.len();
     if sl == 0 {
         return Ok(Vec::new());
@@ -281,10 +288,16 @@ pub fn java_base64_url_decode(text: &str) -> Result<Vec<u8>, ShareLinkError> {
                 }
                 break;
             }
-            // Integer.toString(byte, 16): 有符号 byte 的十六进制。
+            // Integer.toString(byte, 16): 负 byte 输出 "-" + 绝对值 hex
+            // (JDK 实测 0xFF→-1, 0x80→-80, 0xA5→-5b), 非补码 hex。
+            let sb = raw as i8;
+            let hex = if sb < 0 {
+                format!("-{:x}", sb.unsigned_abs())
+            } else {
+                format!("{:x}", sb)
+            };
             return Err(ShareLinkError::InvalidBase64(format!(
-                "Illegal base64 character {:x}",
-                raw as i8
+                "Illegal base64 character {hex}"
             )));
         }
         bits |= b << shiftto;

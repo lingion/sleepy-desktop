@@ -320,6 +320,102 @@ fn kotlin_full_codec_fixed_iv_tokens_match_byte_for_byte() {
     assert_eq!(body3, decode_token(token3).unwrap());
 }
 
+// ---- 修复轮 1: Important 1 — JDK ISO_8859_1 替换语义(String.getBytes) ----
+
+#[test]
+fn jdk_iso8859_1_replaces_non_latin1_with_question_mark() {
+    // JDK17 实测(EscProbe/SurProbe2): 码点 >0xFF 的 UTF-16 编码单元整体替换 '?'(0x3F),
+    // 不是低 8 位截断; 代理对(U+1D400)整体一个 '?', 孤代理各一个 '?'(Rust &str 无孤代理)。
+    let cases: &[(&str, &str)] = &[
+        ("\u{0141}g==", "Illegal base64 character 3f"), // Łg== iso=3f673d3d
+        ("Z\u{017f}", "Illegal base64 character 3f"),   // Zſ iso=5a3f
+        ("A\u{1d400}", "Illegal base64 character 3f"),  // A+数学粗体A iso=413f
+        ("\u{0130}g==", "Illegal base64 character 3f"), // İg== iso=3f673d3d
+        ("\u{0131}g==", "Illegal base64 character 3f"), // ıg== iso=3f673d3d
+    ];
+    for (text, message) in cases {
+        match java_base64_url_decode(text) {
+            Err(ShareLinkError::InvalidBase64(actual)) => {
+                assert_eq!(*message, actual.as_str(), "input={text:?}");
+            }
+            other => panic!("input={text:?}: {other:?}"),
+        }
+        // decode_token 入口同分类(Kotlin trim 不剥非空白字符)。
+        match decode_token(text) {
+            Err(ShareLinkError::InvalidBase64(actual)) => {
+                assert_eq!(*message, actual.as_str(), "decode input={text:?}");
+            }
+            other => panic!("decode input={text:?}: {other:?}"),
+        }
+    }
+    // 替换后仅 1 字节: 走 2 字节下限分支而不是非法字符分支(JDK "Ł"/"𝐀" 实测)。
+    for text in ["\u{0141}", "\u{1d400}", "\u{017f}"] {
+        assert!(matches!(
+            java_base64_url_decode(text),
+            Err(ShareLinkError::InvalidBase64(m))
+                if m == "Input byte[] should at least have 2 bytes for base64 bytes"
+        ), "input={text:?}");
+    }
+    // Latin-1 域(<=0xFF)仍取原字节: ÿg== iso=ff673d3d → Integer.toString(byte,16)
+    // 负数格式 "-" + 绝对值 hex(JDK 实测 0xFF→-1, 0x80→-80, 0xA5→-5b)。
+    for (text, message) in [
+        ("\u{00ff}g==", "Illegal base64 character -1"),
+        ("\u{0080}g==", "Illegal base64 character -80"),
+        ("\u{00a5}g==", "Illegal base64 character -5b"),
+    ] {
+        assert!(matches!(
+            java_base64_url_decode(text),
+            Err(ShareLinkError::InvalidBase64(m)) if m == message
+        ), "input={text:?}");
+    }
+}
+
+// ---- 修复轮 1: Important 2 — 捕获组字符类的 UNICODE_CASE 全类折叠 ----
+
+#[test]
+fn extract_capture_class_folds_unicode_case_like_kotlin() {
+    // JDK17 全字符域(U+0000..U+10FFFF)枚举 [A-Za-z0-9_-] 在
+    // CASE_INSENSITIVE|UNICODE_CASE 下的额外闭包恰为 U+0130 U+0131 U+017F U+212A。
+    // 捕获返回原文(group(1) 不转写): ſ/K/ı/İ 原样保留。
+    assert_eq!(Some("\u{017f}"), extract_token("#share=\u{017f}"));
+    assert_eq!(Some("ab\u{212a}cd"), extract_token("#share=ab\u{212a}cd"));
+    assert_eq!(Some("\u{212a}"), extract_token("#share=\u{212a}"));
+    assert_eq!(Some("\u{0131}"), extract_token("#share=\u{0131}"));
+    assert_eq!(Some("\u{0130}"), extract_token("#share=\u{0130}"));
+    assert_eq!(Some("\u{017f}g=="), extract_token("#share=\u{017f}g=="));
+    // 真反例: 折叠闭包外的字符仍拒绝(Å 不折进 a, Ł 不折进 L, 数学粗体 A 不折进 A)。
+    assert_eq!(None, extract_token("#share=\u{00c5}"));
+    assert_eq!(None, extract_token("#share=\u{0141}"));
+    assert_eq!(None, extract_token("#share=\u{1d400}"));
+}
+
+#[test]
+fn folded_capture_feeds_iso8859_1_replacement_on_decode() {
+    // 两条修复的交互路径: 折叠命中后取原文捕获串, 后续 base64 解码对非 ASCII
+    // 走 Important 1 的 '?' 替换语义(JDK 组合链实测)。
+    let captured = extract_token("#\u{017f}hare=ab\u{212a}cd").unwrap();
+    assert_eq!("ab\u{212a}cd", captured);
+    // "abKcd" → iso 61 62 3f 63 64: '?' 在 sp=2 处非法。
+    match decode_token(captured) {
+        Err(ShareLinkError::InvalidBase64(m)) => assert_eq!("Illegal base64 character 3f", m),
+        other => panic!("{other:?}"),
+    }
+    let captured = extract_token("#share=\u{017f}g==").unwrap();
+    assert_eq!("\u{017f}g==", captured);
+    match decode_token(captured) {
+        Err(ShareLinkError::InvalidBase64(m)) => assert_eq!("Illegal base64 character 3f", m),
+        other => panic!("{other:?}"),
+    }
+    // 单字符折叠 token: 替换后 1 字节 → 2 字节下限分支。
+    let captured = extract_token("#share=\u{212a}").unwrap();
+    match decode_token(captured) {
+        Err(ShareLinkError::InvalidBase64(m)) => {
+            assert_eq!("Input byte[] should at least have 2 bytes for base64 bytes", m);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn extract_suffix_dot_excludes_java_line_terminators() {
     // Java `.` 默认排除 \n \r \u0085    (Rust regex 默认只排 \n, 须显式收窄)。
