@@ -11,3 +11,4 @@
 //! 协程状态机折算为同步状态机并锁调用序 (与 screens-3 同约定)。
 
 pub mod model;
+pub mod settings;
