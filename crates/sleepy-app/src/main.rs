@@ -35,7 +35,9 @@ use sleepy_app::render::settings::{
     show_reminder_page, show_settings_row, show_widget_page,
 };
 use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
+use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::strings::resolve_string;
+use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
@@ -151,6 +153,12 @@ struct ShellApp {
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
     gallery_interaction: GalleryInteraction,
+    // P2-8: 浮卡归位动画宿主循环(screens-1 §7 F1)。真实长按/拖拽
+    // 手势输入平台面归 host-runtime 批(修复报告记档); 本批接通
+    // sync/凭据取消/贝塞尔插值/admits 写回/complete 全链。
+    float_state: CourseFloatState,
+    float_return: FloatReturnHost,
+    last_frame_time: Option<f64>,
 }
 
 impl ShellApp {
@@ -207,6 +215,9 @@ impl ShellApp {
             draft_box: DraftBox::new(),
             gallery_expanded: None,
             gallery_interaction: GalleryInteraction::default(),
+            float_state: CourseFloatState::default(),
+            float_return: FloatReturnHost::new(),
+            last_frame_time: None,
         }
     }
 
@@ -278,6 +289,13 @@ impl eframe::App for ShellApp {
         // prefs 快照逐帧刷新 (nav_dock/ui_style/start_view 改动当帧生效)。
         self.snapshot = HostPrefsSnapshot::read(&self.prefs);
 
+        // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
+        // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
+        let now = ui.input(|i| i.time);
+        let dt = self.last_frame_time.map(|t| (now - t) as f32).unwrap_or(0.0);
+        self.last_frame_time = Some(now);
+        self.float_return.advance(&mut self.float_state, dt);
+
         // Esc = 一次 back: 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.detail_sheet.is_some() {
@@ -337,6 +355,10 @@ impl eframe::App for ShellApp {
                 }
             }
         }
+
+        // P2-8: 浮卡覆盖层(基线 CourseTableView 浮起卡 overlay 语义),
+        // 画在内容层之上; 位置真源 = 归位循环写回的 float_state。
+        sleepy_app::render::float_host::paint_float_card(ui, &self.float_state, scheme);
     }
 }
 
