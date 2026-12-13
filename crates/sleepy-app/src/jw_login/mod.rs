@@ -14,6 +14,7 @@ pub mod cookies;
 pub mod detect;
 pub mod frames;
 pub mod parsers_wiring;
+pub mod protocol_detect;
 pub mod runtime;
 pub mod sep_protocol;
 pub mod shell;
