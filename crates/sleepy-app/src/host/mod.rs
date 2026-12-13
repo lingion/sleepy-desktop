@@ -9,6 +9,7 @@ pub mod float_shell;
 pub mod instance_wiring;
 pub mod jw_fetch;
 pub mod jw_fetch_runtime;
+pub mod jw_frame_host;
 pub mod jw_wisedu;
 pub mod prefs_bridge;
 pub mod repo;

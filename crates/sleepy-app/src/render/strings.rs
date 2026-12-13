@@ -102,6 +102,9 @@ fn en_table(key: &str) -> Option<&'static str> {
         "jw_page_not_loaded" => Some("Page not fully loaded"),
         "jw_fetch_no_courses" => Some("Fetched successfully but no courses were parsed: make sure the page shows this semester's timetable and the semester is correct"),
         "jw_fetch_fallback_periods" => Some("Period times were not returned by the portal; filled in automatically with the SWJTU standard timetable"),
+        // host-runtime 义务 11: WRONG_PAGE hint 覆盖族(values-en strings.xml:1194/518 逐字)。
+        "jw_err_thu_course_page" => Some("No THU Overall Timetable course script was found. Sign in, open Overall Timetable, select the semester, then tap Import This Page."),
+        "jw_err_ucas_sep_portal" => Some("You are still on the UCAS SEP portal page. After signing in, open \"Course Selection System\" from the app list, then import on the timetable page"),
         _ => None,
     }
 }
@@ -149,6 +152,9 @@ fn zh_table(key: &str) -> &str {
         "jw_page_not_loaded" => "页面尚未完全加载",
         "jw_fetch_no_courses" => "抓取成功但未解析到课程：请确认页面已显示本学期课表且学期选择正确",
         "jw_fetch_fallback_periods" => "节次时间接口未返回，已按西南交通大学标准作息自动填入",
+        // host-runtime 义务 11: WRONG_PAGE hint 覆盖族(values strings.xml:1220/686 逐字)。
+        "jw_err_thu_course_page" => "尚未检测到清华大学「整体课表」的课程脚本。请登录选课系统、打开「整体课表」、选好学期后再点「导入此页」",
+        "jw_err_ucas_sep_portal" => "您还停在中国科学院大学 SEP 门户页。请登录后在应用列表里点「选课系统」，进入课表页后再点导入",
         "mine_refresh_widgets" => "刷新所有小组件",
         // host-runtime 义务 12: 边缘预览条周文案(values-zh-rCN strings.xml:856 逐字)。
         "schedule_week_prefix" => "第 %1$d 周",
