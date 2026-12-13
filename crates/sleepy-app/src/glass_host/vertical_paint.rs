@@ -30,8 +30,9 @@
 //! 像素级验证归 CI 金像轨;本机 GuC 固件缺陷禁 GPU 实跑,本文件只过
 //! `cargo check -p sleepy-app`(几何/决策纯逻辑在 sleepy-glass 有契约锁)。
 
-use egui::epaint::{Mesh, TessellationOptions, Tessellator, TextShape};
-use egui::{pos2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke, StrokeKind};
+use egui::epaint::{Galley, Mesh, TessellationOptions, Tessellator, TextShape};
+use egui::text::LayoutJob;
+use egui::{pos2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke, StrokeKind, TextFormat};
 use sleepy_glass::vertical::fit::Measure;
 use sleepy_glass::vertical::layout::NameLayout;
 use sleepy_glass::vertical::tokenize::TokenType;
@@ -98,18 +99,43 @@ fn first_baseline_offset(galley: &egui::Galley) -> f32 {
 
 /// 直立 CJK/省略号(:851/:880):基线 cy+size×0.82,Paint.Align.CENTER。
 /// galley 原点=左上角 → (center_x-行宽/2, baseline-ascent)。
-fn paint_upright(
+/// `strike` = 灰日删除线(:762-764 STRIKE_THRU_TEXT_FLAG), None 不画线。
+pub fn paint_upright(
     painter: &Painter,
     text: &str,
     center_x: f32,
     baseline_y: f32,
     font_id: FontId,
     color: Color32,
+    strike: Option<Stroke>,
 ) {
-    let galley = painter.layout_no_wrap(text.to_string(), font_id, color);
+    let galley = layout_with_strike(painter, text, font_id, color, strike);
     let ascent = first_baseline_offset(&galley);
     let origin = pos2(center_x - galley.size().x / 2.0, baseline_y - ascent);
     painter.galley(origin, galley, color);
+}
+
+/// 带可选删除线的单行 galley:对位 Paint.flags OR STRIKE_THRU_TEXT_FLAG。
+/// egui 在 TextFormat.strikethrough 内画线, 宽度/位置由字体行几何决定。
+fn layout_with_strike(
+    painter: &Painter,
+    text: &str,
+    font_id: FontId,
+    color: Color32,
+    strike: Option<Stroke>,
+) -> std::sync::Arc<Galley> {
+    let Some(strike) = strike else {
+        return painter.layout_no_wrap(text.to_string(), font_id, color);
+    };
+    let format = TextFormat {
+        font_id,
+        color,
+        strikethrough: strike,
+        ..Default::default()
+    };
+    let mut job = LayoutJob::single_section(text.to_string(), format);
+    job.wrap.max_width = f32::INFINITY;
+    painter.layout_job(job)
 }
 
 /// 旋转 token(Latin≥2 整组 / 单字标点)(:854-874)。
@@ -129,8 +155,9 @@ fn paint_rotated(
     local_baseline: f32,
     font_id: FontId,
     color: Color32,
+    strike: Option<Stroke>,
 ) {
-    let galley = painter.layout_no_wrap(text.to_string(), font_id.clone(), color);
+    let galley = layout_with_strike(painter, text, font_id, color, strike);
     if galley.is_empty() {
         return;
     }
@@ -165,17 +192,23 @@ pub fn paint_vertical_name(
     center_x: f32,
     bold: bool,
     color: Color32,
+    strikethrough: bool,
 ) {
     let family = if bold {
         crate::theme::fonts::bold_family()
     } else {
         FontFamily::Proportional
     };
+    // Android Paint STRIKE_THRU_TEXT_FLAG 线宽 = textSize/20, 随 token 字号。
+    let strike_of = |size: f32| {
+        strikethrough.then(|| Stroke::new(size / 20.0, color))
+    };
     for tok in &layout.tokens {
+        let strike = strike_of(tok.size);
         let font_id = FontId::new(tok.size, family.clone());
         match tok.kind {
             TokenType::Cjk => {
-                paint_upright(painter, &tok.text, center_x, tok.baseline, font_id, color);
+                paint_upright(painter, &tok.text, center_x, tok.baseline, font_id, color, strike);
             }
             TokenType::Latin | TokenType::Punct => {
                 let (cx, cy) = tok
@@ -188,6 +221,7 @@ pub fn paint_vertical_name(
                     tok.baseline, // 局部基线=size×0.35(:861/:872)
                     font_id,
                     color,
+                    strike,
                 );
             }
         }
@@ -201,6 +235,7 @@ pub fn paint_vertical_name(
             e.baseline,
             font_id,
             color,
+            strike_of(e.size),
         );
     }
 }

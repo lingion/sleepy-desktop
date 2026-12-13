@@ -3,6 +3,7 @@
 //! 禁重写任何决策/几何/文案逻辑, 禁发明基线没有的视觉行为。
 
 pub mod easing;
+pub mod grid_card_paint;
 pub mod measure;
 pub mod nav;
 pub mod peek;
