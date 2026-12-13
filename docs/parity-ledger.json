@@ -234,7 +234,7 @@
       "rust_target": "sleepy-jw/src/parsers",
       "test": "vendored sha256 复核 + 夹具",
       "status": "done",
-      "notes": "jw-4 收口 f1e3fe1..e8895c2 (两轮修复复审全 ADDRESSED, 927 用例): zf 老族/urp/cf/shuwei/sg_asset+vendored 292 三方哈希零分歧; URP 最近表格过滤/calendar opt_int 单点 pub 化/old_zf 异常映射 exception 含 Table6 Result 通路(甲案裁决)/UTF-16 口径/HEU 三课+Old19 边界搬入; sg_asset JS 执行面 16 项 NEEDS_CONTEXT 归 sg-bridge 批(boa_engine 0.22+unicode-normalization 已入根)"
+      "notes": "jw-4 收口 f1e3fe1..e8895c2 (两轮修复复审全 ADDRESSED, 927 用例): zf 老族/urp/cf/shuwei/sg_asset+vendored 292 三方哈希零分歧; URP 最近表格过滤/calendar opt_int 单点 pub 化/old_zf 异常映射 exception 含 Table6 Result 通路(甲案裁决)/UTF-16 口径/HEU 三课+Old19 边界搬入; sg_asset JS 执行面 16 项 NEEDS_CONTEXT 归 sg-bridge 批(boa_engine 0.22+unicode-normalization 已入根); sg_asset JS 执行面 16 项由 sg-bridge 批收口 cb5c221..6310521 (七笔实现+修复轮 1 七笔复审 7 addressed 0 open): boa 0.22 执行面/shim 9968 字节锁/dtoa 833 双源+hex parseHexString 忠实直译 632+3000 fuzz 零分歧/NFKC 16 行零分歧/interaction 11 方法+UTF-16 回调保真/gap 264 校真覆盖断言; 平台面 WebView 宿主与输入控件挂接归 host-runtime, gap 真文件绿归 CI"
     },
     {
       "id": "jw-long-tail",
