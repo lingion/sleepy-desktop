@@ -561,6 +561,14 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::undergrad_b::matched_features(html),
             exception: None,
         }),
+        // jw-5 UndergradBGrid 族: JwUndergradBGridParser 四键(共用 BHtml
+        // companion weeks/endNode/valid; 基类 0/空)。
+        "sicnu" | "nuist" | "sit" | "sysu" => Some(ParserOutput {
+            courses: crate::parsers::undergrad_b_grid::generate(html, ty),
+            confidence: crate::parsers::undergrad_b_grid::confidence(html),
+            matched_features: crate::parsers::undergrad_b_grid::matched_features(html),
+            exception: None,
+        }),
         // jw-5 undergrad_legacy 族: JwUndergradLegacyParser(jnu 第二文档捕获 +
         // 相邻同课合并 / swust 末七列物理行号; 两键均在 DECLARED_ONLY_TYPES)。
         "jnu" | "swust" => Some(ParserOutput {
@@ -581,7 +589,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 80] = [
+pub const IMPLEMENTED_KEYS: [&str; 84] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -604,6 +612,7 @@ pub const IMPLEMENTED_KEYS: [&str; 80] = [
     "jz_1", "jz_x", "wist", "xmu", "swjtu_post",
     "jnu", "swust",
     "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
+    "sicnu", "nuist", "sit", "sysu",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

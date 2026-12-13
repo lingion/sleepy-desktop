@@ -26,6 +26,7 @@ pub mod south_soft;
 pub mod suda;
 pub mod umooc;
 pub mod undergrad_b;
+pub mod undergrad_b_grid;
 pub mod undergrad_legacy;
 pub mod urp;
 pub mod whut;
