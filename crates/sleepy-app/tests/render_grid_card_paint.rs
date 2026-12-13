@@ -153,6 +153,38 @@ fn plan_card_room_label_clamps_to_reserve_band_and_truncates() {
 }
 
 #[test]
+fn plan_card_routes_latin_group_into_rotated_mesh_path() {
+    // Latin>=2 整组不可拆且带旋转中心(:854-863), 编排必须把整组送进
+    // paint_rotated 的 mesh 路径(rotation_center=Some), 而非拆成直立字。
+    let c = course("大学英语AB", 1, 1, "");
+    let env = CardBitmapEnv {
+        unified_pad: 4.0,
+        name_min: 11.0,
+        char_size: 13.0,
+        colorless: false,
+        use_alias: false,
+        use_vert_forms: false,
+        holiday_style: "dot",
+        dp5: 5.0,
+        dp8: 8.0,
+    };
+    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(40.0, 200.0));
+    let plan = plan_card(rect, &c, false, 0xFFFF_F8EB, &env, &TableMeasure);
+    let latin = plan
+        .name
+        .tokens
+        .iter()
+        .find(|t| t.kind == sleepy_app::widgets::grid_card::TokenType::Latin)
+        .expect("Latin>=2 必须成组保留");
+    assert_eq!(latin.text, "AB");
+    let (cx, cy) = latin.rotation_center.expect("Latin 组必有旋转中心");
+    assert_eq!(cx, rect.center().x);
+    assert!(cy > latin.top);
+    // 局部基线 = size×0.35(:861)。
+    assert!((latin.baseline - latin.size * 0.35).abs() < 1e-5);
+}
+
+#[test]
 fn plan_card_without_room_skips_label_and_uses_full_height() {
     let c = course("高等数学", 1, 1, "  \n ");
     let env = CardBitmapEnv {
