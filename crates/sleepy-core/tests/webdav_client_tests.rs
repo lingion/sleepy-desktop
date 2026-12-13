@@ -568,6 +568,99 @@ fn list_backups_sorts_by_last_modified_descending_and_bad_timestamps_sink() {
 }
 
 #[test]
+fn list_backups_accepts_last_modified_without_weekday_prefix() {
+    // 基线 WebDavClient.kt:257-258 用 RFC_1123_DATE_TIME: 星期前缀是可选字段,
+    // "14 Nov 2026 12:34:56 GMT" 合法且必须参与排序; chrono RFC2822 公共入口拒绝该形态,
+    // 会把这类时间戳归零沉底, 与安卓排序分歧。
+    let listing = multistatus(&format!(
+        "{}{}{}",
+        file_response(&format!("{DIR}/no-weekday.sleepybackup"), "14 Nov 2026 12:34:56 GMT", "1"),
+        file_response(&format!("{DIR}/old.sleepybackup"), "Fri, 13 Nov 2026 12:00:00 GMT", "2"),
+        file_response(&format!("{DIR}/bad.sleepybackup"), "not a date", "3"),
+    ));
+    let client = client_with(vec![MockResponse::new(207, listing)]);
+    let backups = client.list_backups(&config(), "secret").unwrap();
+    assert_eq!(
+        backups.iter().map(|b| b.file_name.as_str()).collect::<Vec<_>>(),
+        vec!["no-weekday.sleepybackup", "old.sleepybackup", "bad.sleepybackup"]
+    );
+}
+
+#[test]
+fn list_backups_timestamp_forms_match_java_rfc1123() {
+    // Java RFC_1123_DATE_TIME 探针实测 (jdk 17.0.18, /tmp/m1probe): 年份是字面值无 +2000 窗口
+    // ("26" 解析为公元 26 年, millis 为负沉到最底); 时分秒各允许一位, 秒可省, 星期前缀可选;
+    // GMT 与 ±HHMM 数字偏移之外一律拒绝 (EST/UT/注释/冒号偏移), 尾部空格与多余空白拒绝。
+    // chrono RFC2822 会接受 EST/尾随空格并把两位年份套 2026 窗口, 这条锁真实分叉。
+    let listing = multistatus(&format!(
+        "{}{}{}{}{}{}{}{}{}{}",
+        file_response(&format!("{DIR}/lowercase-gmt.sleepybackup"), "sat, 14 nov 2026 12:34:56 gmt", "1"),
+        file_response(&format!("{DIR}/no-seconds.sleepybackup"), "Sat, 14 Nov 2026 12:34 GMT", "2"),
+        file_response(&format!("{DIR}/short-time.sleepybackup"), "Sat, 14 Nov 2026 2:34:56 GMT", "3"),
+        file_response(&format!("{DIR}/two-digit-year.sleepybackup"), "14 Nov 26 12:34:56 GMT", "4"),
+        file_response(&format!("{DIR}/bad-est.sleepybackup"), "Sat, 14 Nov 2026 12:34:56 EST", "5"),
+        // 基线 :233 提取层 .text()?.trim(): 首尾空白在进 parse_timestamp 前已被裁掉, 合法。
+        file_response(&format!("{DIR}/trimmed-trailing.sleepybackup"), "  Sat, 14 Nov 2026 12:34:56 GMT  ", "6"),
+        file_response(&format!("{DIR}/bad-weekday.sleepybackup"), "Mon, 14 Nov 2026 12:34:56 GMT", "7"),
+        file_response(&format!("{DIR}/bad-comment.sleepybackup"), "Sat, 14 Nov 2026 12:34:56 GMT (comment)", "8"),
+        file_response(&format!("{DIR}/bad-ut.sleepybackup"), "Sat, 14 Nov 2026 12:34:56 UT", "9"),
+        file_response(&format!("{DIR}/bad-colon-offset.sleepybackup"), "Sat, 14 Nov 2026 12:34:56 +08:00", "10"),
+    ));
+    let client = client_with(vec![MockResponse::new(207, listing)]);
+    let backups = client.list_backups(&config(), "secret").unwrap();
+    // 期望顺序 (Java 口径): lowercase-gmt 与 trimmed-trailing 同值 1794659696000 (稳定排序按原序),
+    // no-seconds 1794659640000, short-time 1794623696000; 五个非法形态归 0 按原序沉底;
+    // two-digit-year 公元 26 年 millis 为负最底。
+    assert_eq!(
+        backups.iter().map(|b| b.file_name.as_str()).collect::<Vec<_>>(),
+        vec![
+            "lowercase-gmt.sleepybackup",
+            "trimmed-trailing.sleepybackup",
+            "no-seconds.sleepybackup",
+            "short-time.sleepybackup",
+            "bad-est.sleepybackup",
+            "bad-weekday.sleepybackup",
+            "bad-comment.sleepybackup",
+            "bad-ut.sleepybackup",
+            "bad-colon-offset.sleepybackup",
+            "two-digit-year.sleepybackup",
+        ]
+    );
+}
+
+#[test]
+fn list_backups_timestamp_smart_resolution_matches_java() {
+    // Java SMART 归整实测: 日超月末钳到月末 (31 Apr 归 30, 31 Feb 归 28), 24:00:00 翻次日零点,
+    // 24:01 拒绝; 星期前缀在钳制后的日期上校验; 数字偏移小时上限 18 (+1800 合法, +1900 拒绝)。
+    let listing = multistatus(&format!(
+        "{}{}{}{}{}{}{}",
+        file_response(&format!("{DIR}/midnight-roll.sleepybackup"), "14 Nov 2026 24:00:00 GMT", "1"),
+        file_response(&format!("{DIR}/offset-1800.sleepybackup"), "14 Nov 2026 12:34:56 +1800", "2"),
+        file_response(&format!("{DIR}/clamp-day.sleepybackup"), "31 Apr 2026 12:34:56 GMT", "3"),
+        file_response(&format!("{DIR}/sat-clamp.sleepybackup"), "Sat, 31 Feb 2026 12:34:56 GMT", "4"),
+        file_response(&format!("{DIR}/bad-offset-1900.sleepybackup"), "14 Nov 2026 12:34:56 +1900", "5"),
+        file_response(&format!("{DIR}/bad-hour24.sleepybackup"), "14 Nov 2026 24:01:00 GMT", "6"),
+        file_response(&format!("{DIR}/bad-weekday-clamped.sleepybackup"), "Tue, 31 Feb 2026 12:34:56 GMT", "7"),
+    ));
+    let client = client_with(vec![MockResponse::new(207, listing)]);
+    let backups = client.list_backups(&config(), "secret").unwrap();
+    // midnight-roll 1794700800000, offset-1800 1794594896000, clamp-day 1777552496000,
+    // sat-clamp 1772282096000; 三个非法形态归 0 按原序沉底。
+    assert_eq!(
+        backups.iter().map(|b| b.file_name.as_str()).collect::<Vec<_>>(),
+        vec![
+            "midnight-roll.sleepybackup",
+            "offset-1800.sleepybackup",
+            "clamp-day.sleepybackup",
+            "sat-clamp.sleepybackup",
+            "bad-offset-1900.sleepybackup",
+            "bad-hour24.sleepybackup",
+            "bad-weekday-clamped.sleepybackup",
+        ]
+    );
+}
+
+#[test]
 fn list_backups_invalid_size_falls_back_to_zero() {
     let listing = multistatus(&file_response(
         &format!("{DIR}/x.sleepybackup"),

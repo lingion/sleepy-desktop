@@ -545,11 +545,180 @@ fn is_safe_backup_name(file_name: &str) -> bool {
         && file_name != ".."
 }
 
-/// RFC_1123_DATE_TIME 解析 → epoch millis; 失败 → 0。
+/// RFC_1123_DATE_TIME 解析 → epoch millis; 失败 → 0 (基线 WebDavClient.kt:257-261 catch Exception 归 0)。
+///
+/// java.time 的 RFC_1123_DATE_TIME 是 STRICT 解析 + SMART 日期归整, 与 chrono RFC2822 口径不同,
+/// 按 jdk 17.0.18 探针实测逐条对位:
+/// - 星期前缀可选, 存在时必须与归整后日期一致 (SMART 先钳日, 再校验星期);
+/// - 日/年/时/分/秒是变宽无符号数字 (日可带 '+'), 月名与星期大小写不敏感;
+/// - 年份是字面值, 无 RFC2822 的 +2000 两位窗口 ("26" 解析为公元 26 年, millis 为负);
+/// - SMART: 日超当月天数钳到月末 (31 Apr 归 30), 时=24 且分秒为 0 翻次日零点, 其余 24 时拒绝;
+/// - 时区只认字面 GMT 或 ±HHMM (小时上限 18, 分钟 0..59), EST/UT/注释/冒号偏移全拒;
+/// - 尾部残留 (含空格) 一律拒绝。
 fn parse_timestamp(value: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc2822(value)
-        .map(|t| t.timestamp_millis())
-        .unwrap_or(0)
+    // 任何形态错误 (含尾部残留) 一律归 0, 对位基线 catch Exception 归 0L。
+    match parse_rfc1123_fields(value) {
+        Some((millis, consumed)) if consumed == value.len() => millis,
+        _ => 0,
+    }
+}
+
+/// 解析到字段并返回 (millis, 已消费字节数); 调用方检查尾部残留。
+fn parse_rfc1123_fields(value: &str) -> Option<(i64, usize)> {
+    use chrono::{Datelike, FixedOffset, NaiveDate, TimeZone, Weekday};
+
+    const WEEKDAYS: [(&str, Weekday); 7] = [
+        ("mon", Weekday::Mon),
+        ("tue", Weekday::Tue),
+        ("wed", Weekday::Wed),
+        ("thu", Weekday::Thu),
+        ("fri", Weekday::Fri),
+        ("sat", Weekday::Sat),
+        ("sun", Weekday::Sun),
+    ];
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+
+    let bytes = value.as_bytes();
+    let mut i = 0usize;
+
+    fn word_at(bytes: &[u8], i: usize, words: &[&str]) -> Option<(usize, usize)> {
+        for (idx, word) in words.iter().enumerate() {
+            let end = i + word.len();
+            if end <= bytes.len() && bytes[i..end].eq_ignore_ascii_case(word.as_bytes()) {
+                return Some((idx, end));
+            }
+        }
+        None
+    }
+    fn digits_at(bytes: &[u8], mut i: usize) -> Option<(i64, usize)> {
+        let start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start || i - start > 9 {
+            return None;
+        }
+        let n: i64 = std::str::from_utf8(&bytes[start..i]).ok()?.parse().ok()?;
+        Some((n, i))
+    }
+    fn space_at(bytes: &[u8], i: usize) -> Option<usize> {
+        if bytes.get(i) == Some(&b' ') {
+            Some(i + 1)
+        } else {
+            None
+        }
+    }
+
+    // 可选星期前缀 "E, " (三字母缩写紧跟逗号再一个空格, 大小写不敏感; 探针 "Sat,14" 无空格拒绝)。
+    let mut weekday: Option<Weekday> = None;
+    if let Some((idx, end)) = word_at(bytes, i, &WEEKDAYS.iter().map(|(w, _)| *w).collect::<Vec<_>>()) {
+        if bytes.get(end) != Some(&b',') {
+            return None;
+        }
+        i = space_at(bytes, end + 1)?;
+        weekday = Some(WEEKDAYS[idx].1);
+    }
+
+    // 日: 可选 '+' 前缀后跟变宽数字 (探针 "+4" 合法, 负号拒绝)。
+    if bytes.get(i) == Some(&b'+') {
+        i += 1;
+    }
+    let (day, next) = digits_at(bytes, i)?;
+    if !(1..=31).contains(&day) {
+        return None;
+    }
+    i = space_at(bytes, next)?;
+
+    // 月名: 三字母缩写。
+    let (month_idx, next) = word_at(bytes, i, &MONTHS)?;
+    i = space_at(bytes, next)?;
+
+    // 年: 字面年份, 无两位窗口。
+    let (year, next) = digits_at(bytes, i)?;
+    i = space_at(bytes, next)?;
+
+    // 时:分[:秒], 各段变宽。
+    let (hour, next) = digits_at(bytes, i)?;
+    if bytes.get(next) != Some(&b':') {
+        return None;
+    }
+    let (minute, next) = digits_at(bytes, next + 1)?;
+    if !(0..=59).contains(&minute) {
+        return None;
+    }
+    i = next;
+    let mut second = 0i64;
+    if bytes.get(i) == Some(&b':') {
+        let (sec, next) = digits_at(bytes, i + 1)?;
+        if !(0..=59).contains(&sec) {
+            return None;
+        }
+        second = sec;
+        i = next;
+    }
+    if !(0..=24).contains(&hour) || (hour == 24 && (minute != 0 || second != 0)) {
+        return None;
+    }
+    i = space_at(bytes, i)?;
+
+    // 时区: 字面 GMT 或 ±HHMM。
+    let offset_seconds: i32 = if let Some((_, end)) = word_at(bytes, i, &["gmt"]) {
+        i = end;
+        0
+    } else {
+        let sign = match bytes.get(i) {
+            Some(&b'+') => 1,
+            Some(&b'-') => -1,
+            _ => return None,
+        };
+        let rest = &bytes[i + 1..];
+        if rest.len() != 4 || !rest.iter().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let hh: i32 = std::str::from_utf8(&rest[..2]).ok()?.parse().ok()?;
+        let mm: i32 = std::str::from_utf8(&rest[2..]).ok()?.parse().ok()?;
+        if hh > 18 || mm > 59 {
+            return None;
+        }
+        i += 5;
+        sign * (hh * 3600 + mm * 60)
+    };
+
+    // SMART 归整: 日钳到当月天数 (闰年二月 29)。
+    let month = month_idx as u32 + 1;
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month: [i64; 12] = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let day = day.min(days_in_month[month_idx]);
+    let mut date = NaiveDate::from_ymd_opt(year as i32, month, day as u32)?;
+    let mut hour = hour;
+    if hour == 24 {
+        // SMART: 24:00:00 翻次日零点; NaiveTime 只认 0..23, 手动进位。
+        date = date.succ_opt()?;
+        hour = 0;
+    }
+    if let Some(expected) = weekday {
+        if date.weekday() != expected {
+            return None;
+        }
+    }
+    let offset = FixedOffset::east_opt(offset_seconds)?;
+    let dt = offset.from_local_datetime(&date.and_hms_opt(hour as u32, minute as u32, second as u32)?).single()?;
+    Some((dt.timestamp_millis(), i))
 }
 
 /// bodyText(maxBytes): 声明长度超限 → INVALID_RESPONSE; 流读超限 → FILE_TOO_LARGE。
