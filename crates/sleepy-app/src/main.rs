@@ -133,6 +133,9 @@ struct ShellApp {
     color_cache: CourseColorCache,
     display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
+    // P3-3: Segmented 行本地选中态(key→选项key), 默认首项;
+    // 持久化写回递延 host-runtime prefs 管线(修复报告记档)。
+    display_segments: HashMap<String, String>,
     general_high_refresh: bool,
     general_undo_depth: String,
     widget_colorless: bool,
@@ -180,6 +183,7 @@ impl ShellApp {
             color_cache: CourseColorCache::new(),
             display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
+            display_segments: HashMap::new(),
             general_high_refresh: false,
             general_undo_depth: String::new(),
             widget_colorless: false,
@@ -766,11 +770,23 @@ impl ShellApp {
                 });
             }
             DisplayRowKind::Segmented { options } => {
+                // P3-3: 本地选中态默认首项, 点击回传 key; 持久化递延记档。
+                let selected = self
+                    .display_segments
+                    .entry(row.key.to_owned())
+                    .or_insert_with(|| options.first().map(|(k, _)| (*k).to_owned()).unwrap_or_default())
+                    .clone();
+                let mut picked = None;
                 ui.horizontal(|ui| {
-                    for (_, label) in options {
-                        let _ = ui.selectable_label(false, *label);
+                    for (key, label) in options {
+                        if ui.selectable_label(selected == *key, *label).clicked() {
+                            picked = Some((*key).to_owned());
+                        }
                     }
                 });
+                if let Some(key) = picked {
+                    self.display_segments.insert(row.key.to_owned(), key);
+                }
             }
             DisplayRowKind::Slider => {
                 let value = self.display_sliders.entry(row.key.to_owned()).or_insert(1.0);
@@ -903,6 +919,113 @@ mod shell_capability_tests {
         assert!(!app.sheet_glass_present(), "TintOnly 弹层头底色应走 surfaceContainer 而非透明");
         let full = self::app(Some(PipelineTier::Full));
         assert!(full.sheet_glass_present());
+    }
+}
+
+#[cfg(test)]
+mod segmented_fix {
+    //! 修复轮 P3-3: Segmented 行必须持本地选中态并回传点击,
+    //! 不再恒 selectable_label(false)。首帧默认首项选中,
+    //! 点击他项后下一帧选中态跟随。持久化递延 host-runtime 记档。
+    //! 无头三帧: 首帧布局 → 点击 → 复读; 不开窗口不建渲染上下文。
+
+    use super::*;
+    use egui::{Context, RawInput, Shape};
+
+    fn seg_row() -> DisplayRow {
+        DisplayRow {
+            key: "settings_grid_sub_info",
+            kind: DisplayRowKind::Segmented {
+                options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")],
+            },
+            show_top_separator: false,
+        }
+    }
+
+    fn app_ctx() -> Context {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        ctx
+    }
+
+    #[test]
+    fn segmented_first_frame_defaults_to_first_option_selected() {
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let row = seg_row();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            ..Default::default()
+        };
+        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
+        let mut output = ctx.run_ui(input, |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        output.textures_delta.clear();
+        let room = output.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "教室" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("教室选项");
+        let has_selected_bg = output.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(room),
+            _ => false,
+        });
+        assert!(has_selected_bg, "首帧首项(教室)应默认选中, 而不是三项全灰");
+        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("room"));
+    }
+
+    #[test]
+    fn segmented_click_writes_back_and_next_frame_shows_selection() {
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let row = seg_row();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            ..Default::default()
+        };
+        // 帧1: 布局并取教师项中心。
+        let mut first = ctx.run_ui(base.clone(), |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        first.textures_delta.clear();
+        let teacher = first.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("教师选项");
+        // 帧2: 在教师中心按下并抬起。
+        let click = RawInput {
+            events: vec![
+                egui::Event::PointerMoved(teacher),
+                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut second = ctx.run_ui(click, |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        second.textures_delta.clear();
+        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("teacher"), "点击应回传选中 key");
+        // 帧3: 教师项应带选中底色, 教室项不再选中。
+        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
+        let mut third = ctx.run_ui(base, |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        third.textures_delta.clear();
+        let center_of = |text: &str| third.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect(text);
+        let bg_covers = |p: egui::Pos2| third.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
+            _ => false,
+        });
+        assert!(bg_covers(center_of("教师")), "点击后教师项应显示选中态");
+        assert!(!bg_covers(center_of("教室")), "教室项应让出选中态");
     }
 }
 
