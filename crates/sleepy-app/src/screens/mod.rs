@@ -2,5 +2,6 @@
 //! 渲染接线由后续批次消费; 本层禁 GUI/GPU, 全部纯内存可测。
 
 pub mod manage;
+pub mod mine;
 pub mod schedule;
 pub mod today;
