@@ -96,6 +96,55 @@ impl std::fmt::Display for WebDavFailure {
 
 impl std::error::Error for WebDavFailure {}
 
+/// 公共方法错误面: 基线 execute (WebDavClient.kt:149-154) 只把请求发送期 IOException
+/// 包成 WebDavFailure.NETWORK; bodyText/download 里 readLimited (:269-283) 的响应体
+/// 读取 IOException 原样外抛, 不包装。Io 变体对位后一条路径。
+#[derive(Debug)]
+pub enum WebDavError {
+    Failure(WebDavFailure),
+    Io(io::Error),
+}
+
+impl WebDavError {
+    /// 失败分类断言便利面; Io 变体返回 None。
+    pub fn failure(&self) -> Option<&WebDavFailure> {
+        match self {
+            Self::Failure(f) => Some(f),
+            Self::Io(_) => None,
+        }
+    }
+}
+
+impl From<WebDavFailure> for WebDavError {
+    fn from(failure: WebDavFailure) -> Self {
+        Self::Failure(failure)
+    }
+}
+
+impl From<io::Error> for WebDavError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl std::fmt::Display for WebDavError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failure(failure) => failure.fmt(f),
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for WebDavError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Failure(failure) => Some(failure),
+            Self::Io(error) => Some(error),
+        }
+    }
+}
+
 /// 请求构造层描述 — 守卫断言的可观测面。
 #[derive(Debug, Clone)]
 pub struct DavRequest {
@@ -177,7 +226,7 @@ impl<T: WebDavTransport> WebDavClient<T> {
         &self.transport
     }
 
-    pub fn test_connection(&self, config: &WebDavConfig, password: &str) -> Result<(), WebDavFailure> {
+    pub fn test_connection(&self, config: &WebDavConfig, password: &str) -> Result<(), WebDavError> {
         let target = Target::resolve(config, password)?;
         let initial = self.execute(&build_request(
             &target.directory_url,
@@ -192,7 +241,7 @@ impl<T: WebDavTransport> WebDavClient<T> {
                 .iter()
                 .any(|e| e.collection && same_path(&e.url, &target.directory_url))
             {
-                return Err(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None));
+                return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
             }
             return Ok(());
         }
@@ -218,7 +267,7 @@ impl<T: WebDavTransport> WebDavClient<T> {
             .iter()
             .any(|e| e.collection && same_path(&e.url, &target.directory_url))
         {
-            return Err(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None));
+            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
         }
         Ok(())
     }
@@ -229,10 +278,10 @@ impl<T: WebDavTransport> WebDavClient<T> {
         password: &str,
         file_name: &str,
         bytes: &[u8],
-    ) -> Result<(), WebDavFailure> {
+    ) -> Result<(), WebDavError> {
         validate_file_name(file_name)?;
         if bytes.len() as u64 > MAX_BACKUP_BYTES {
-            return Err(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None));
+            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
         }
         let target = Target::resolve(config, password)?;
         let file_url = add_path_segment(&target.directory_url, file_name);
@@ -243,14 +292,14 @@ impl<T: WebDavTransport> WebDavClient<T> {
             None,
             &target,
         ))?;
-        require_status(response.status, &[200, 201, 204])
+        Ok(require_status(response.status, &[200, 201, 204])?)
     }
 
     pub fn list_backups(
         &self,
         config: &WebDavConfig,
         password: &str,
-    ) -> Result<Vec<WebDavRemoteBackup>, WebDavFailure> {
+    ) -> Result<Vec<WebDavRemoteBackup>, WebDavError> {
         let target = Target::resolve(config, password)?;
         let response = self.execute(&build_request(
             &target.directory_url,
@@ -294,16 +343,16 @@ impl<T: WebDavTransport> WebDavClient<T> {
         config: &WebDavConfig,
         password: &str,
         file_name: &str,
-    ) -> Result<Vec<u8>, WebDavFailure> {
+    ) -> Result<Vec<u8>, WebDavError> {
         validate_file_name(file_name)?;
         let target = Target::resolve(config, password)?;
         let file_url = add_path_segment(&target.directory_url, file_name);
         let response = self.execute(&build_request(&file_url, "GET", None, None, &target))?;
         require_status(response.status, &[200])?;
         if response.content_length.unwrap_or(0) > MAX_BACKUP_BYTES {
-            return Err(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None));
+            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
         }
-        read_limited(response.body, MAX_BACKUP_BYTES)
+        Ok(read_limited(response.body, MAX_BACKUP_BYTES)?)
     }
 
     fn execute(&self, request: &DavRequest) -> Result<DavResponse, WebDavFailure> {
@@ -721,31 +770,31 @@ fn parse_rfc1123_fields(value: &str) -> Option<(i64, usize)> {
     Some((dt.timestamp_millis(), i))
 }
 
-/// bodyText(maxBytes): 声明长度超限 → INVALID_RESPONSE; 流读超限 → FILE_TOO_LARGE。
-fn body_text(response: DavResponse, max_bytes: u64) -> Result<String, WebDavFailure> {
+/// bodyText(maxBytes): 声明长度超限 → INVALID_RESPONSE; 流读超限 → FILE_TOO_LARGE;
+/// 流读 IOException 原样外抛 (Io), 对位基线 :269-283 不包装。
+fn body_text(response: DavResponse, max_bytes: u64) -> Result<String, WebDavError> {
     if response.content_length.unwrap_or(0) > max_bytes {
-        return Err(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None));
+        return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
     }
     let bytes = read_limited(response.body.take(max_bytes.saturating_add(1)), max_bytes)?;
     // Kotlin toString(Charsets.UTF_8) 对非法字节替换 U+FFFD, 不抛。
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// readLimited: 8192 缓冲累计, total > maxBytes → FILE_TOO_LARGE。
-fn read_limited(mut body: impl Read, max_bytes: u64) -> Result<Vec<u8>, WebDavFailure> {
+/// readLimited: 8192 缓冲累计, total > maxBytes → FILE_TOO_LARGE;
+/// read 的 IOException 原样外抛 (Io), 基线 :269-283 从 bodyText/download 直接上抛。
+fn read_limited(mut body: impl Read, max_bytes: u64) -> Result<Vec<u8>, WebDavError> {
     let mut output = Vec::new();
     let mut buffer = [0u8; 8192];
     let mut total: u64 = 0;
     loop {
-        let read = body
-            .read(&mut buffer)
-            .map_err(|_| WebDavFailure::new(WebDavFailureKind::Network, None))?;
+        let read = body.read(&mut buffer)?;
         if read == 0 {
             break;
         }
         total += read as u64;
         if total > max_bytes {
-            return Err(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None));
+            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
         }
         output.extend_from_slice(&buffer[..read]);
     }

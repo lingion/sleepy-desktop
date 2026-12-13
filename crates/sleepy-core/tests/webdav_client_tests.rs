@@ -7,8 +7,8 @@ use std::io::{self, Read};
 use std::sync::Mutex;
 
 use sleepy_core::backup::webdav::{
-    DavRequest, DavResponse, WebDavClient, WebDavConfig, WebDavFailureKind, WebDavTransport,
-    MAX_BACKUP_BYTES, MAX_XML_BYTES,
+    DavRequest, DavResponse, WebDavClient, WebDavConfig, WebDavError, WebDavFailureKind,
+    WebDavTransport, MAX_BACKUP_BYTES, MAX_XML_BYTES,
 };
 
 #[derive(Debug, Clone)]
@@ -89,6 +89,23 @@ impl WebDavTransport for MockTransport {
             content_length: response.content_length,
             body: response.body,
         })
+    }
+}
+
+/// 先吐一段字节再抛 IO 错误的响应体: 模拟响应流中断 (基线 readLimited 的 IOException 原样外抛)。
+struct InterruptedBody {
+    sent: bool,
+}
+
+impl Read for InterruptedBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !self.sent {
+            self.sent = true;
+            let n = buf.len().min(4);
+            buf[..n].fill(b'x');
+            return Ok(n);
+        }
+        Err(io::Error::new(io::ErrorKind::ConnectionReset, "stream broke"))
     }
 }
 
@@ -195,8 +212,8 @@ fn test_connection_207_without_collection_entry_is_invalid_response() {
         multistatus(&file_response(&format!("{DIR}/x.sleepybackup"), "Sat, 14 Nov 2026 12:34:56 GMT", "4")),
     )]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::InvalidResponse);
-    assert_eq!(err.message(), "WebDAV request failed: INVALID_RESPONSE");
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidResponse);
+    assert_eq!(err.failure().unwrap().message(), "WebDAV request failed: INVALID_RESPONSE");
 }
 
 #[test]
@@ -208,16 +225,16 @@ fn test_connection_verify_step_without_collection_is_invalid_response() {
         MockResponse::new(207, multistatus("")),
     ]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::InvalidResponse);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidResponse);
 }
 
 #[test]
 fn test_connection_unexpected_status_maps_http_status_with_code() {
     let client = client_with(vec![MockResponse::new(500, vec![])]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::HttpStatus);
-    assert_eq!(err.status_code, Some(500));
-    assert_eq!(err.message(), "WebDAV request failed: HTTP_STATUS (500)");
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::HttpStatus);
+    assert_eq!(err.failure().unwrap().status_code, Some(500));
+    assert_eq!(err.failure().unwrap().message(), "WebDAV request failed: HTTP_STATUS (500)");
 }
 
 #[test]
@@ -229,9 +246,9 @@ fn authentication_forbidden_and_payload_too_large_map_kinds() {
     ] {
         let client = client_with(vec![MockResponse::new(code, vec![])]);
         let err = client.test_connection(&config(), "secret").unwrap_err();
-        assert_eq!(err.kind, kind);
-        assert_eq!(err.status_code, Some(code));
-        assert_eq!(err.message(), format!("WebDAV request failed: {name} ({code})"));
+        assert_eq!(err.failure().unwrap().kind, kind);
+        assert_eq!(err.failure().unwrap().status_code, Some(code));
+        assert_eq!(err.failure().unwrap().message(), format!("WebDAV request failed: {name} ({code})"));
     }
 }
 
@@ -240,8 +257,8 @@ fn redirect_status_is_not_followed_and_surfaces_http_status() {
     // followRedirects(false): 302 不追, 直接按非接受状态失败。
     let client = client_with(vec![MockResponse::new(302, vec![])]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::HttpStatus);
-    assert_eq!(err.status_code, Some(302));
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::HttpStatus);
+    assert_eq!(err.failure().unwrap().status_code, Some(302));
     assert_eq!(client.transport().request_count(), 1);
 }
 
@@ -249,8 +266,8 @@ fn redirect_status_is_not_followed_and_surfaces_http_status() {
 fn transport_io_error_maps_network() {
     let client = WebDavClient::new(NetworkFailTransport);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::Network);
-    assert_eq!(err.message(), "WebDAV request failed: NETWORK");
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::Network);
+    assert_eq!(err.failure().unwrap().message(), "WebDAV request failed: NETWORK");
 }
 
 // ── 配置守卫: 全部在任何请求之前拒绝 ──
@@ -261,8 +278,8 @@ fn plaintext_server_is_rejected_before_any_request() {
     let mut cfg = config();
     cfg.server_url = "http://example.test/dav".into();
     let err = client.test_connection(&cfg, "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::HttpsRequired);
-    assert_eq!(err.message(), "WebDAV request failed: HTTPS_REQUIRED");
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::HttpsRequired);
+    assert_eq!(err.failure().unwrap().message(), "WebDAV request failed: HTTPS_REQUIRED");
     assert_eq!(client.transport().request_count(), 0);
 }
 
@@ -281,7 +298,7 @@ fn invalid_configuration_variants_rejected_before_any_request() {
         let mut cfg = config();
         cfg.server_url = url.into();
         let err = client.test_connection(&cfg, "secret").unwrap_err();
-        assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration, "url={url}");
+        assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration, "url={url}");
         assert_eq!(client.transport().request_count(), 0);
     }
 }
@@ -293,7 +310,7 @@ fn invalid_usernames_rejected_before_any_request() {
         let mut cfg = config();
         cfg.username = username.into();
         let err = client.test_connection(&cfg, "secret").unwrap_err();
-        assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration, "username={username:?}");
+        assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration, "username={username:?}");
         assert_eq!(client.transport().request_count(), 0);
     }
     // 空用户名 + 非空密码 → 拒绝
@@ -301,7 +318,7 @@ fn invalid_usernames_rejected_before_any_request() {
     let mut cfg = config();
     cfg.username = "  ".into();
     let err = client.test_connection(&cfg, "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration);
     // 空用户名 + 空密码 → 匿名合法, 无 Authorization 头
     let client = client_with(vec![MockResponse::new(
         207,
@@ -338,10 +355,10 @@ fn invalid_directories_rejected_before_any_request() {
         let result = client.test_connection(&cfg, "secret");
         if directory == "/a/" {
             // 合法目录会走到网络层 (mock 队列空 → NETWORK), 证明未拦配置
-            assert_eq!(result.unwrap_err().kind, WebDavFailureKind::Network);
+            assert_eq!(result.unwrap_err().failure().unwrap().kind, WebDavFailureKind::Network);
         } else {
             assert_eq!(
-                result.unwrap_err().kind,
+                result.unwrap_err().failure().unwrap().kind,
                 WebDavFailureKind::InvalidConfiguration,
                 "directory={directory:?}"
             );
@@ -441,7 +458,7 @@ fn upload_accepts_200_201_204() {
 fn remote_file_name_cannot_escape_backup_directory() {
     let client = client_with(vec![]);
     let err = client.download(&config(), "secret", "../other.zip").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration);
     assert_eq!(client.transport().request_count(), 0);
 }
 
@@ -461,9 +478,9 @@ fn unsafe_file_names_rejected_for_upload_and_download() {
     for name in bad_names {
         let client = client_with(vec![]);
         let err = client.upload(&config(), "secret", &name, &[1]).unwrap_err();
-        assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration, "name={name:?}");
+        assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration, "name={name:?}");
         let err = client.download(&config(), "secret", &name).unwrap_err();
-        assert_eq!(err.kind, WebDavFailureKind::InvalidConfiguration, "name={name:?}");
+        assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidConfiguration, "name={name:?}");
         assert_eq!(client.transport().request_count(), 0);
     }
     // 后缀大小写不敏感 + 180 词干上限边界合法
@@ -477,8 +494,8 @@ fn upload_over_limit_is_file_too_large_before_any_request() {
     let client = client_with(vec![]);
     let bytes = vec![0u8; MAX_BACKUP_BYTES as usize + 1];
     let err = client.upload(&config(), "secret", "a.sleepybackup", &bytes).unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::FileTooLarge);
-    assert_eq!(err.message(), "WebDAV request failed: FILE_TOO_LARGE");
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::FileTooLarge);
+    assert_eq!(err.failure().unwrap().message(), "WebDAV request failed: FILE_TOO_LARGE");
     assert_eq!(client.transport().request_count(), 0);
     // 恰在限上合法
     let client = client_with(vec![MockResponse::new(204, vec![])]);
@@ -494,7 +511,7 @@ fn download_declared_length_over_limit_is_file_too_large() {
         vec![1, 2, 3],
     )]);
     let err = client.download(&config(), "secret", "a.sleepybackup").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::FileTooLarge);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::FileTooLarge);
 }
 
 #[test]
@@ -502,15 +519,47 @@ fn download_stream_over_limit_is_file_too_large_even_without_content_length() {
     let reader = io::repeat(0).take(MAX_BACKUP_BYTES + 1);
     let client = client_with(vec![MockResponse::streamed(200, Box::new(reader))]);
     let err = client.download(&config(), "secret", "a.sleepybackup").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::FileTooLarge);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::FileTooLarge);
+}
+
+#[test]
+fn download_stream_read_error_propagates_raw_io_not_network_failure() {
+    // 基线 WebDavClient.kt:269-283 readLimited 的 IOException 从 download 直接外抛,
+    // execute :149-154 只把请求发送期 IOException 包成 NETWORK; 响应体读取错误不包装。
+    let client = client_with(vec![MockResponse::streamed(
+        200,
+        Box::new(InterruptedBody { sent: false }),
+    )]);
+    let err = client.download(&config(), "secret", "a.sleepybackup").unwrap_err();
+    match err {
+        WebDavError::Io(io_err) => {
+            assert_eq!(io_err.kind(), io::ErrorKind::ConnectionReset);
+            assert_eq!(io_err.to_string(), "stream broke");
+        }
+        other => panic!("expected raw Io error, got {other:?}"),
+    }
+}
+
+#[test]
+fn xml_stream_read_error_propagates_raw_io_not_network_failure() {
+    // bodyText 路径同口径: 207 响应体读取中断原样外抛 IOException, 不归 NETWORK。
+    let client = client_with(vec![MockResponse::streamed(
+        207,
+        Box::new(InterruptedBody { sent: false }),
+    )]);
+    let err = client.test_connection(&config(), "secret").unwrap_err();
+    match err {
+        WebDavError::Io(io_err) => assert_eq!(io_err.kind(), io::ErrorKind::ConnectionReset),
+        other => panic!("expected raw Io error, got {other:?}"),
+    }
 }
 
 #[test]
 fn download_requires_200() {
     let client = client_with(vec![MockResponse::new(206, vec![])]);
     let err = client.download(&config(), "secret", "a.sleepybackup").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::HttpStatus);
-    assert_eq!(err.status_code, Some(206));
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::HttpStatus);
+    assert_eq!(err.failure().unwrap().status_code, Some(206));
 }
 
 #[test]
@@ -521,7 +570,7 @@ fn xml_declared_length_over_limit_is_invalid_response() {
         multistatus(&collection_response(DIR)),
     )]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::InvalidResponse);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::InvalidResponse);
 }
 
 #[test]
@@ -529,7 +578,7 @@ fn xml_stream_over_limit_is_file_too_large() {
     let reader = io::repeat(b' ').take(MAX_XML_BYTES + 1);
     let client = client_with(vec![MockResponse::streamed(207, Box::new(reader))]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::FileTooLarge);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::FileTooLarge);
 }
 
 #[test]
@@ -751,7 +800,7 @@ fn mkcol_failure_maps_kind_and_stops_chain() {
         MockResponse::new(403, vec![]),
     ]);
     let err = client.test_connection(&config(), "secret").unwrap_err();
-    assert_eq!(err.kind, WebDavFailureKind::Forbidden);
+    assert_eq!(err.failure().unwrap().kind, WebDavFailureKind::Forbidden);
     assert_eq!(client.transport().request_count(), 2);
 }
 
