@@ -20,6 +20,7 @@ pub mod new_urp;
 pub mod old_zf;
 pub mod sg_asset;
 pub mod shuwei;
+pub mod south_soft;
 pub mod urp;
 pub mod whut;
 pub mod wisedu;

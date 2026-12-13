@@ -41,6 +41,13 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                     static SPLIT: OnceLock<Regex> = OnceLock::new();
                     let split_re = SPLIT.get_or_init(|| grammar::regex(r"(<[/]*((?!br).)*?> *)+"));
                     let inner = html::inner_html(block);
+                    // Jsoup Element.html() 默认 prettyPrint: 文本节点连续空白
+                    // 折叠为单空格。scraper 保留源缩进换行时, 下列正则的 ` *`
+                    // 吃不掉标签后的换行, 会留下空字段并让 teacher/room 错位;
+                    // 先在 kb 块消费点折叠空白, 标签随后仍由 split 丢弃。
+                    static PRETTY_WS: OnceLock<Regex> = OnceLock::new();
+                    let pretty_ws = PRETTY_WS.get_or_init(|| grammar::regex(r"\s+"));
+                    let inner = pretty_ws.replace_all(&inner, " ");
                     let fields: Vec<String> = split_re
                         .split(&inner)
                         .filter_map(Result::ok)

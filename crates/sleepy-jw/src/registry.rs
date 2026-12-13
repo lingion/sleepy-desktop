@@ -480,12 +480,19 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::cumtb::matched_features(html),
             exception: None,
         }),
+        // jw-5 south_soft 族: JwSouthSoftParser(解析本体 core compat::south_soft)。
+        "south_soft" => Some(ParserOutput {
+            courses: crate::parsers::south_soft::generate(html),
+            confidence: crate::parsers::south_soft::confidence(html),
+            matched_features: crate::parsers::south_soft::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 61] = [
+pub const IMPLEMENTED_KEYS: [&str; 62] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -499,6 +506,7 @@ pub const IMPLEMENTED_KEYS: [&str; 61] = [
     "classic_eams", "eams5", "nwpu", "jmu", "shuwei_new",
     "wisedu", "whut", "nuit",
     "cumtb", "ahnu", "hfu",
+    "south_soft",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
