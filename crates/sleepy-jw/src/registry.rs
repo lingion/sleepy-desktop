@@ -385,13 +385,33 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                 exception: None,
             })
         }
+        // jw-4 URP 族: urp_new_ajax 与 urp_new 同工厂(JwNewUrpParser)。
+        "urp_new" | "urp_new_ajax" => Some(ParserOutput {
+            courses: crate::parsers::new_urp::generate(html),
+            confidence: crate::parsers::new_urp::confidence(html),
+            matched_features: crate::parsers::new_urp::matched_features(html),
+            exception: None,
+        }),
+        "new_urp_super" => Some(ParserOutput {
+            courses: crate::parsers::new_urp::super_generate(html),
+            confidence: crate::parsers::new_urp::confidence_super(html),
+            matched_features: crate::parsers::new_urp::features_super(html),
+            exception: None,
+        }),
+        "urp" => Some(ParserOutput {
+            courses: crate::parsers::urp::generate(html),
+            confidence: crate::parsers::urp::confidence(html),
+            matched_features: crate::parsers::urp::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 43] = [
+pub const IMPLEMENTED_KEYS: [&str; 47] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
+    "urp", "urp_new", "urp_new_ajax", "new_urp_super",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
     "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
