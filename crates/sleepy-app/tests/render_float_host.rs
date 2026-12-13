@@ -131,20 +131,12 @@ fn idle_host_without_lift_is_noop() {
     assert!(host.scope().active_launch().is_none());
     assert_eq!(state.x, 0.0);
 }
-// ==================== peek 圆角宿主消费(义务1 三件套之 peek) ====================
+// ==================== 浮卡卡体绘制(N4: CourseOverlayCard 对位) ====================
 
-#[test]
-fn float_card_paint_consumes_peek_corner_side_on_edge_drag() {
-    // 基线 EdgePeek.kt:86-90: 左 peek 外缘直角内缘圆角 16×scale。
-    // 浮卡绘制面必须消费 peek_corner_radii 取侧, 不是恒 16 圆角。
+/// 录制浮卡矩形(圆角, 底色)。
+fn record_card(state: &CourseFloatState, scale: f32, corner_ratio: f32, argb: u32) -> (egui::CornerRadius, egui::Color32) {
     use egui::{Context, RawInput, Shape};
     use sleepy_app::theme::fonts::install_fonts;
-    use sleepy_app::theme::palette::light_scheme;
-    let scheme = light_scheme();
-    let mut state = lifted_state();
-    state.dragging = true;
-    state.edge_dir = -1;
-    state.peek_progress = 1.0;
     let ctx = Context::default();
     install_fonts(&ctx);
     let input = RawInput {
@@ -152,52 +144,77 @@ fn float_card_paint_consumes_peek_corner_side_on_edge_drag() {
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
-        sleepy_app::render::float_host::paint_float_card(ui, &state, &scheme);
+        sleepy_app::render::float_host::paint_float_card(ui, state, scale, corner_ratio, |_| argb);
     });
     output.textures_delta.clear();
-    let card = output
+    output
         .shapes
         .iter()
         .filter_map(|c| match &c.shape {
-            Shape::Rect(r) if (r.rect.width() - 80.0).abs() < 0.5 => Some(r.corner_radius),
+            Shape::Rect(r) if (r.rect.width() - 80.0).abs() < 0.5 => Some((r.corner_radius, r.fill)),
             _ => None,
         })
         .next()
-        .expect("浮卡矩形应被绘制");
-    assert_eq!(card.nw, 0, "左 peek 外缘(左上)直角: {card:?}");
-    assert_eq!(card.sw, 0, "左 peek 外缘(左下)直角: {card:?}");
-    assert_eq!(card.ne, 16, "左 peek 内缘(右上)圆角 16×scale: {card:?}");
-    assert_eq!(card.se, 16, "左 peek 内缘(右下)圆角: {card:?}");
+        .expect("浮卡矩形应被绘制")
 }
 
 #[test]
-fn float_card_paint_idle_uses_uniform_corner() {
-    use egui::{Context, RawInput, Shape};
-    use sleepy_app::theme::fonts::install_fonts;
+fn float_card_corner_follows_scale_not_peek_progress_even_on_edge_drag() {
+    // N4(基线 FloatOccurrence.kt:487/CourseTableView.kt:1739): 拖拽浮卡 =
+    // CourseOverlayCard, 圆角恒 course_card_corner_dp(12*scale*cornerRatio),
+    // 与 peek_progress/edge_dir 无关。scale=2.0 progress=0.3 定向破
+    // progress 当 scale 的 conflating(16*0.3=4.8 是发明值);
+    // peek 0/16 取侧(16*scale=32)属 FloatEdgePeek 预览条, 禁 graft 到卡体。
+    let mut state = lifted_state();
+    state.dragging = true;
+    state.edge_dir = -1;
+    state.peek_progress = 0.3;
+    let (corner, _) = record_card(&state, 2.0, 1.0, 0xFF303F9F);
+    assert_eq!(corner.nw, 24, "卡体圆角 12*scale=24, 非 16*progress=4.8: {corner:?}");
+    assert_eq!(corner.ne, 24, "卡体四角同值, 无 peek 取侧: {corner:?}");
+    assert_eq!(corner.se, 24);
+    assert_eq!(corner.sw, 24);
+    // progress 推到 1.0 圆角恒定(基线 progress 只驱动预览条 alpha/shrink)。
+    state.peek_progress = 1.0;
+    let (corner_full, _) = record_card(&state, 2.0, 1.0, 0xFF303F9F);
+    assert_eq!(corner_full, corner, "圆角禁随拖拽进度变化");
+    // cornerRatio 消费单点: 0.5 → 12。
+    let (corner_half, _) = record_card(&state, 2.0, 0.5, 0xFF303F9F);
+    assert_eq!(corner_half.nw, 12, "12*scale*cornerRatio=12: {corner_half:?}");
+}
+
+#[test]
+fn float_card_body_paints_course_color_not_surface_gray() {
+    // N4: 卡体底 = pick 课色(CourseOverlayCard bg=pickCourseColor),
+    // 禁 surface_container_high 灰底发明。
     use sleepy_app::theme::palette::light_scheme;
-    let scheme = light_scheme();
     let state = lifted_state();
-    let ctx = Context::default();
-    install_fonts(&ctx);
-    let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
-        ..Default::default()
-    };
-    let mut output = ctx.run_ui(input, |ui| {
-        sleepy_app::render::float_host::paint_float_card(ui, &state, &scheme);
-    });
-    output.textures_delta.clear();
-    let card = output
-        .shapes
-        .iter()
-        .filter_map(|c| match &c.shape {
-            Shape::Rect(r) if (r.rect.width() - 80.0).abs() < 0.5 => Some(r.corner_radius),
-            _ => None,
-        })
-        .next()
-        .expect("浮卡矩形应被绘制");
-    assert_eq!(card.nw, 16);
-    assert_eq!(card.ne, 16);
-    assert_eq!(card.se, 16);
-    assert_eq!(card.sw, 16);
+    let (_, fill) = record_card(&state, 1.0, 1.0, 0xFF303F9F);
+    assert_eq!(fill, egui::Color32::from_rgb(0x30, 0x3F, 0x9F), "卡体底应为课色");
+    assert_ne!(fill, light_scheme().surface_container_high, "禁灰底");
+}
+
+#[test]
+fn float_card_paint_idle_uses_course_card_corner() {
+    // 非拖拽同构: 圆角仍走 course_card_corner_dp 单点(scale=1 ratio=1 → 12),
+    // 非 16dp 硬编码。
+    let state = lifted_state();
+    let (corner, _) = record_card(&state, 1.0, 1.0, 0xFF303F9F);
+    assert_eq!(corner.nw, 12);
+    assert_eq!(corner.ne, 12);
+    assert_eq!(corner.se, 12);
+    assert_eq!(corner.sw, 12);
+}
+
+#[test]
+fn peek_corner_single_point_scale_slot_semantics_for_deferred_preview_bar() {
+    // N4 记档锁: peek 0/16 取侧属 FloatEdgePeek 预览条(EdgePeek.kt:91-95,
+    // 圆角恒 16*scale, progress 只驱动 alpha/shrink)。预览条绘制本批递延
+    // (host-runtime/后续绘制批), 此锁保证未来接线时 scale 槽语义不被
+    // progress 污染: scale=2.0 → 32, 而非 progress=0.3 → 4.8。
+    let c = sleepy_app::render::peek::peek_corner_radii(-1, 2.0);
+    assert_eq!(c.top_right, 32.0, "16*scale=32");
+    assert_eq!(c.bottom_right, 32.0);
+    assert_eq!(c.top_left, 0.0, "左 peek 外缘直角");
+    assert_eq!(c.bottom_left, 0.0);
 }

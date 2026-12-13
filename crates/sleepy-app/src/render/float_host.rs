@@ -89,30 +89,39 @@ impl FloatReturnHost {
     }
 }
 
-/// 浮卡绘制面(P2-8 peek 宿主消费): 拖拽贴边时圆角走 peek_corner_radii
-/// 取侧单点(EdgePeek.kt:86-90 外缘直角内缘 16×scale), 非贴边恒 16 圆角。
+/// 浮卡卡体绘制(N4 对位 CourseOverlayCard): 拖拽浮卡 = 课程卡复用,
+/// 圆角恒 course_card_corner_dp(12*scale*cornerRatio)
+/// (FloatOccurrence.kt:487 / CourseTableView.kt:1739), 底 = pick 课色;
+/// peek_progress/edge_dir 不驱动卡体形状(基线 progress 只驱动预览条
+/// alpha/shrink, EdgePeek.kt:84-90)。peek 0/16 取侧(16*scale)属
+/// FloatEdgePeek 预览条绘制面, 本批不交付, 记档递延(host-runtime/后续
+/// 绘制批), 禁 graft 到卡体。
 /// 位置/尺寸取 CourseFloatState x/y/width/height(归位循环写回的同一真源)。
-/// 卡内课程文本/编辑弹窗绘制归 host-runtime 手势批, 本层只落卡体。
+/// 卡内课程文本/编辑弹窗/阴影/把手绘制归 host-runtime 手势批, 本层只落卡体。
 pub fn paint_float_card(
     ui: &mut egui::Ui,
     state: &CourseFloatState,
-    scheme: &crate::theme::palette::WakeUpColorScheme,
+    scale: f32,
+    corner_ratio: f32,
+    color_of: impl Fn(&sleepy_core::model::Course) -> u32,
 ) {
-    if !state.active() {
+    let Some(course) = state.course.as_ref() else {
         return;
-    }
+    };
     let rect = egui::Rect::from_min_size(
         egui::pos2(state.x, state.y),
         egui::vec2(state.width, state.height),
     );
-    let corner = if state.dragging && state.edge_dir != 0 {
-        crate::render::peek::to_egui_corner_radius(&crate::render::peek::peek_corner_radii(
-            state.edge_dir,
-            state.peek_progress,
-        ))
-    } else {
-        // 非贴边恒 16dp(基线浮卡 RoundedCornerShape(16.dp))。
-        egui::CornerRadius::same(16)
-    };
-    ui.painter().rect_filled(rect, corner, scheme.surface_container_high);
+    let corner = crate::screens::schedule::grid::course_card_corner_dp(scale, corner_ratio);
+    let argb = color_of(course);
+    let mut fill = egui::Color32::from_rgb(
+        ((argb >> 16) & 0xFF) as u8,
+        ((argb >> 8) & 0xFF) as u8,
+        (argb & 0xFF) as u8,
+    );
+    if state.is_grey {
+        // 灰日整卡降透明度(基线 effectiveBg inactive, CourseTableView.kt:1752)。
+        fill = crate::render::theme::with_alpha(fill, crate::theme::mode::alpha::INACTIVE);
+    }
+    ui.painter().rect_filled(rect, corner, fill);
 }

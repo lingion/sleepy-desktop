@@ -358,7 +358,17 @@ impl eframe::App for ShellApp {
 
         // P2-8: 浮卡覆盖层(基线 CourseTableView 浮起卡 overlay 语义),
         // 画在内容层之上; 位置真源 = 归位循环写回的 float_state。
-        sleepy_app::render::float_host::paint_float_card(ui, &self.float_state, scheme);
+        // N4: 卡体 = CourseOverlayCard(course_card_corner_dp + pick 课色),
+        // scale/cornerRatio 与课表页同源 env(prefs 管线归 host-runtime,
+        // 当前默认 1.0 与 paint_schedule 同口径)。
+        if let Some(course) = self.float_state.course.as_ref() {
+            let env = SchedulePageEnv::default();
+            let neutral = to_argb_color(scheme.surface_container_high);
+            let argb = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            sleepy_app::render::float_host::paint_float_card(
+                ui, &self.float_state, env.scale, env.corner_ratio, |_| argb,
+            );
+        }
     }
 }
 
