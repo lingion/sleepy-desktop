@@ -10,6 +10,7 @@ pub mod jw_fetch;
 pub mod jw_fetch_runtime;
 pub mod jw_wisedu;
 pub mod prefs_bridge;
+pub mod repo;
 pub mod session;
 pub mod window;
 pub mod wiring;

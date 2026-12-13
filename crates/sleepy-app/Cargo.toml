@@ -16,6 +16,10 @@ egui-wgpu = "0.38.0"
 wgpu = "30"
 serde.workspace = true
 serde_json.workspace = true
+# host-runtime 义务 11: repo 宿主装配直连 SQLite(core SqliteDaos 同一连接),
+# indexmap 供 conflict_default_top 保序回写。均为 workspace 既有依赖复用, 零新增。
+rusqlite.workspace = true
+indexmap.workspace = true
 chrono.workspace = true
 fancy-regex.workspace = true
 wry.workspace = true
