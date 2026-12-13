@@ -247,6 +247,22 @@ fn creation_failure_does_not_invent_an_id_to_discard() {
     assert!(matches!(creation.state(), EditorCreationState::Failed(_)));
 }
 
+// ===== F4: 已选策略但草稿为空 = executePolicyAndSave 返回 null(ScheduleViewModel:260), 零写入 =====
+
+#[test]
+fn selected_policy_with_empty_draft_writes_nothing_instead_of_falling_into_double_write() {
+    let effective = period(4, &sleepy_core::time_table::build_time_json_from_rows(&rows()));
+    let mut state = ScheduleEditPolicyState::new(7, None);
+    state.select_policy(SchedulePolicy::Sync);
+    let mut f = form();
+    // baseline 对账值 = 本次输入 → inputChanged=false, 不重建草稿, 精确命中 draft==null 分支。
+    f.baseline_time_json = sleepy_core::time_table::build_time_json_from_rows(&f.rows);
+    f.baseline_config_json = encode_matching_smart_period_config(&f.rows, None);
+    assert_eq!(None, state.draft());
+    let decision = plan_edit_table_save(&table(), &f, Some(4), Some(&effective), &mut state);
+    assert_eq!(EditTableSave::NoOp, decision, "policy!=NONE 且 draft==null → null, 禁落入双写");
+}
+
 // ===== EditTableDraftSavers.kt v2/legacy 全字段往返 =====
 
 fn manual(node: i32, start: &str, end: &str, pending: bool) -> ManualEditorRow {

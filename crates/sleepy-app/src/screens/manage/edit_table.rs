@@ -153,6 +153,8 @@ pub enum EditTableSave {
     AwaitRebind(PendingRebind),
     /// 改了作息+无策略: 先弹三选项, 零写库。
     AwaitPolicy,
+    /// executePolicyAndSave 返回 null(ScheduleViewModel:260, policy!=NONE 且 draft==null): 零写入。
+    NoOp,
     Write(EditTableWrite),
 }
 
@@ -259,19 +261,22 @@ pub fn plan_edit_table_save(
                 return EditTableSave::AwaitPolicy;
             }
             if policy != SchedulePolicy::None {
-                if let Some(draft) = policy_state.draft().cloned() {
-                    return EditTableSave::Write(EditTableWrite::ExecutePolicy(PolicySavePlan {
-                        table_id: table.id,
-                        policy,
-                        edited_table: updated,
-                        draft,
-                        new_time_json,
-                        smart_config_json,
-                        nodes_per_day,
-                        // :267 — 解绑/换绑前真正生效的共享作息。
-                        previous_time_json: effective.time_json.clone(),
-                    }));
-                }
+                // ScheduleViewModel:260 — policy!=NONE 且 draft==null 时 executePolicyAndSave
+                // 返回 null, 零写入; 禁落空到下面的双写分支。
+                let Some(draft) = policy_state.draft().cloned() else {
+                    return EditTableSave::NoOp;
+                };
+                return EditTableSave::Write(EditTableWrite::ExecutePolicy(PolicySavePlan {
+                    table_id: table.id,
+                    policy,
+                    edited_table: updated,
+                    draft,
+                    new_time_json,
+                    smart_config_json,
+                    nodes_per_day,
+                    // :267 — 解绑/换绑前真正生效的共享作息。
+                    previous_time_json: effective.time_json.clone(),
+                }));
             }
             return EditTableSave::Write(EditTableWrite::MetadataAndPeriod {
                 updated,
