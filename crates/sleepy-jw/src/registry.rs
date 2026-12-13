@@ -577,6 +577,32 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::undergrad_legacy::matched_features(html),
             exception: None,
         }),
+        // jw-5 UndergradC 族: JwUndergradCParser 九布局(confidence 锚 100/0,
+        // distinct() 全序去重; 基类以外的 matchedFeatures 为空)。
+        "xhtd" | "xytc" | "cidp" | "sdpei" | "shu" | "jmpt" | "lngd" | "vatuu" | "yzzy" => {
+            Some(ParserOutput {
+                courses: crate::parsers::undergrad_c::generate(html, ty),
+                confidence: crate::parsers::undergrad_c::confidence(html, ty),
+                matched_features: crate::parsers::undergrad_c::matched_features(html),
+                exception: None,
+            })
+        }
+        // cqu 双路由(:170-173): 以 < 开头且含 print-schedule-table 才是
+        // JwUndergradCParser(layout=cqu); 其余归 JwCquParser(JSON, 单校园批)。
+        "cqu" => {
+            if crate::script::grammar::kotlin_trim_start(html).starts_with('<')
+                && html.contains("print-schedule-table")
+            {
+                Some(ParserOutput {
+                    courses: crate::parsers::undergrad_c::generate(html, "cqu"),
+                    confidence: crate::parsers::undergrad_c::confidence(html, "cqu"),
+                    matched_features: crate::parsers::undergrad_c::matched_features(html),
+                    exception: None,
+                })
+            } else {
+                None
+            }
+        }
         // jw-5 xju_post 族: JwXjuParser(contentParent_dgData 命中不回退)。
         "xju_post" => Some(ParserOutput {
             courses: crate::parsers::xju::generate(html),
@@ -589,7 +615,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 84] = [
+pub const IMPLEMENTED_KEYS: [&str; 94] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -613,6 +639,7 @@ pub const IMPLEMENTED_KEYS: [&str; 84] = [
     "jnu", "swust",
     "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
     "sicnu", "nuist", "sit", "sysu",
+    "xhtd", "xytc", "cidp", "sdpei", "shu", "cqu", "jmpt", "lngd", "vatuu", "yzzy",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
