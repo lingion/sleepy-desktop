@@ -89,6 +89,8 @@ fn en_table(key: &str) -> Option<&'static str> {
         "settings_widget_click_through" => Some("Click-through"),
         "settings_widget_position_locked" => Some("Lock position"),
         "widget_create_floating_title" => Some("Create floating widget"),
+        // host-runtime 义务 11: 顶栏分享入口(values-en strings.xml:52 逐字)。
+        "schedule_share_table" => Some("Share Schedule"),
         // host-runtime 义务 11: 备份迁移 toast 族(values-en strings.xml:377-380 逐字)。
         "settings_migration_export_ok" => Some(".sleepybackup exported"),
         "settings_migration_export_fail" => Some("Export failed"),
@@ -210,6 +212,8 @@ fn zh_table(key: &str) -> &str {
         "settings_backup" => "备份与恢复",
         "settings_backup_create" => "创建完整备份",
         "settings_backup_restore" => "从备份恢复",
+        // host-runtime 义务 11: 顶栏分享入口(values/strings.xml:55 逐字)。
+        "schedule_share_table" => "分享课表",
         "settings_conflict_fold_size" => "折角幅度",
         "settings_conflict_rail_inset" => "右缘让宽",
         "settings_conflict_stack_inset" => "叠层偏移量",

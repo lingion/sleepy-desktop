@@ -237,6 +237,10 @@ struct ShellApp {
     pending_export_filename: Option<String>,
     /// Toast 上屏槽(安卓 Toast 平台面折算为底部短条, desktop_new 记档)。
     backup_toast: Option<String>,
+    /// 义务 11: 分享弹层展开态(ScheduleScreen.kt:309 showShareSheet)。
+    show_share_sheet: bool,
+    /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
+    last_share_payload: Option<sleepy_app::screens::today::share::SharePayload>,
     edit_form: EditTableForm,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
@@ -346,6 +350,8 @@ impl ShellApp {
             ),
             pending_export_filename: None,
             backup_toast: None,
+            show_share_sheet: false,
+            last_share_payload: None,
             edit_form: EditTableForm {
                 name: String::new(),
                 start_date: String::new(),
@@ -622,6 +628,68 @@ impl ShellApp {
         if result.is_some() {
             let _ = self.prefs_files.persist_all();
             self.reload_data();
+        }
+    }
+
+    /// 义务 11: 顶栏分享触发(ScheduleScreen.kt:309 onShare →
+    /// showShareSheet=true; :313-319 currentTable null 不弹)。
+    fn open_share_sheet(&mut self) {
+        if self.pipeline.current_table().is_some() {
+            self.show_share_sheet = true;
+        }
+    }
+
+    /// 分享载荷装配: share_payload 单点 + core encode_link 真实编码器
+    /// (SleepyShareLinkCodec 已合入 core share, screens-2 注入接缝接真)。
+    fn run_share(&mut self, format: sleepy_app::screens::today::share::ShareFormat) {
+        use sleepy_app::screens::today::share::{share_payload, ShareLinkEncoder};
+        struct CoreEncoder;
+        impl ShareLinkEncoder for CoreEncoder {
+            fn encode_link(&self, raw_body: &str) -> Result<String, String> {
+                sleepy_core::share::encode_link(raw_body, sleepy_core::share::SHARE_LINK_BASE_URL)
+                    .map_err(|e| e.to_string())
+            }
+        }
+        let Some(table) = self.pipeline.current_table().cloned() else { return };
+        // 基线 :315 courses = state.courses(全表课程, 非周投影)。
+        let courses = self.pipeline.courses().to_vec();
+        let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
+        let now_local = self.data_now();
+        let now_utc = now_local.and_utc();
+        match share_payload(format, &table, &courses, &transfers, now_local, now_utc, Some(&CoreEncoder)) {
+            Ok(payload) => {
+                // 系统分享通道(shareText/exportAndShare)平台面归 CI;
+                // 载荷产物保留供通道接线与契约测试。
+                self.last_share_payload = Some(payload);
+            }
+            Err(e) => {
+                self.backup_toast = Some(e.to_string());
+            }
+        }
+    }
+
+    /// 分享弹层(ScheduleScreen.kt:313-319): 底部浮层与详情弹层同款,
+    /// 选中即分享保持展开(sheet_dismiss_on_select=false)。
+    fn paint_share_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, ui_style: UiStyle) {
+        if !self.show_share_sheet {
+            return;
+        }
+        let mut picked = None;
+        egui::Area::new(egui::Id::new("schedule_share_sheet"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                let top = sheet_top_corner(ui_style) as u8;
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
+                    .show(ui, |ui| {
+                        picked = sleepy_app::render::sheets::show_share_sheet(
+                            ui, scheme, ui_style, self.sheet_glass_present(),
+                        );
+                    });
+            });
+        if let Some(format) = picked {
+            self.run_share(format);
         }
     }
 
@@ -1074,6 +1142,16 @@ impl ShellApp {
     }
 
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+        // 义务 11: 顶栏分享触发点(ScheduleScreen.kt:840-843 schedule_share)。
+        // 周导航/加课按钮的完整顶栏归渲染批, 图标资源缺位走文字按钮(assets 批),
+        // 本批只落分享入口最小行, 记档接缝。
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(resolve_string("schedule_share_table")).frame(false)).clicked() {
+                    self.open_share_sheet();
+                }
+            });
+        });
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
         // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
@@ -1115,6 +1193,8 @@ impl ShellApp {
         if self.schedule_snapshot.is_none() {
             self.schedule_grid_rect = None;
         }
+        let ui_style = self.repo.prefs().get_ui_style();
+        self.paint_share_sheet(ui, scheme, ui_style);
     }
 
     fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
@@ -2462,6 +2542,169 @@ mod host_backup_wiring {
         out.textures_delta.clear();
         assert!(app.backup_chain.migration_busy(), "点创建完整备份 → 收集成功后等 launcher 回调");
         assert!(app.pending_export_filename.as_deref().is_some_and(|n| n.starts_with("sleepy-backup-") && n.ends_with(".sleepybackup")), "文件名时间戳格式");
+    }
+}
+
+#[cfg(test)]
+mod host_share_wiring {
+    //! host-runtime 义务 11 (分享弹层壳层触发点): ScheduleScreen.kt
+    //! :309 onShare → showShareSheet, :313-319 currentTable?.let 才弹;
+    //! ShareScheduleSheet.kt 选中即走系统分享, 弹窗保持展开
+    //! (sheet_dismiss_on_select=false); :75-82 网页链接 encodeScheduleLink。
+    //! 系统分享通道/剪贴板平台面归 CI, 本机载荷落 last_share_payload。
+
+    use super::*;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn share_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g-1".to_owned(), ..Course::default()
+        });
+        app.reload_data();
+        app
+    }
+
+    fn paint_schedule(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn click_text(c: &egui::Context, app: &mut ShellApp, text: &str) {
+        let first = paint_schedule(c, app);
+        let pos = first.shapes.iter().find_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).unwrap_or_else(|| panic!("找不到文本 {text}"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn share_trigger_opens_sheet_and_native_entry_produces_payload_keeping_sheet() {
+        use sleepy_app::screens::today::share::SharePayload;
+        let mut app = share_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_text(&c, &mut app, "分享课表");
+        assert!(app.show_share_sheet, "顶栏分享触发点打开弹层");
+        click_text(&c, &mut app, "Sleepy 原生格式");
+        let payload = app.last_share_payload.as_ref().expect("选中即分享产载荷");
+        match payload {
+            SharePayload::Text { content, subject } => {
+                assert_eq!("甲", subject);
+                assert!(content.contains("高数"), "全表课程进分享文本(基线 state.courses)");
+            }
+            other => panic!("原生格式应为文本载荷, 实际 {other:?}"),
+        }
+        assert!(app.show_share_sheet, "选中后弹窗保持展开 (sheet_dismiss_on_select=false)");
+    }
+
+    #[test]
+    fn web_link_entry_encodes_real_preview_link() {
+        use sleepy_app::screens::today::share::SharePayload;
+        let mut app = share_app();
+        app.show_share_sheet = true;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        // Area 首帧尺寸未知, 先跑一帧布局再取文本坐标。
+        paint_schedule(&c, &mut app);
+        click_text(&c, &mut app, "分享网页预览链接");
+        match app.last_share_payload.as_ref().expect("网页链接载荷") {
+            SharePayload::Text { content, .. } => {
+                assert!(
+                    content.starts_with("https://sleepy.is-my.app/preview/#share="),
+                    "core encode_link 真实编码器, 实际 {content}"
+                );
+            }
+            other => panic!("网页链接应为文本载荷, 实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ics_with_transfers_reports_gap_without_payload() {
+        let mut app = share_app();
+        let id = app.pipeline.selected_table_id().unwrap();
+        app.repo.prefs_mut().set_holiday_transfers(id, vec![
+            sleepy_core::prefs::holiday::HolidayTransferEntry {
+                source_date: chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+                target_date: chrono::NaiveDate::from_ymd_opt(2026, 9, 27).unwrap(),
+                segment_id: "seg-1".to_owned(),
+            },
+        ]);
+        app.show_share_sheet = true;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_schedule(&c, &mut app);
+        click_text(&c, &mut app, "ICS 日历");
+        assert!(app.last_share_payload.is_none(), "非空调休显式缺口, 禁静默丢弃");
+        assert_eq!(
+            Some("ICS 调休导出未移植(CourseOccurrences/HolidayRangeOps)".to_owned()),
+            app.backup_toast,
+            "缺口走 toast 显式报出"
+        );
+    }
+
+    #[test]
+    fn share_sheet_without_current_table_does_not_open() {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.reload_data();
+        app.open_share_sheet();
+        assert!(!app.show_share_sheet, "currentTable null → let 不弹 (:313-319)");
     }
 }
 
