@@ -238,9 +238,26 @@ fn editor_save_applies_custom_key_and_delete_current_falls_back_to_default() {
 
 #[test]
 fn color_mode_snapshot_exposes_three_plus_colorless() {
-    // 表述锁: ColorMode 枚举与常量一一对应 (缺陷保留: COLORLESS 即无色档)。
-    use sleepy_app::screens::mine::settings::appearance::ColorMode as _;
-    let _ = ColorMode::Classic;
-    let _ = dock_theme_row("classic");
-    let _ = dock_theme_row("liquid_glass");
+    // :656-668 四档: null(colorless)/CLASSIC(0)/FOLLOW_THEME(1)/CUSTOM(2),
+    // 键序锁定; 枚举与 core prefs 常量一一对应; 界面风格行锁标签与实验徽标。
+    let options = course_color_options();
+    assert_eq!(
+        options.map(|(mode, label)| (mode, label)),
+        [
+            (None, "统一底色"),
+            (Some(COURSE_COLOR_MODE_CLASSIC), "不跟随主题"),
+            (Some(COURSE_COLOR_MODE_FOLLOW_THEME), "跟随主题"),
+            (Some(COURSE_COLOR_MODE_CUSTOM), "自定义"),
+        ]
+    );
+    assert_eq!(ColorMode::Classic as i32, COURSE_COLOR_MODE_CLASSIC);
+    assert_eq!(ColorMode::FollowTheme as i32, COURSE_COLOR_MODE_FOLLOW_THEME);
+    assert_eq!(ColorMode::Custom as i32, COURSE_COLOR_MODE_CUSTOM);
+    let classic = dock_theme_row(DOCK_THEME_CLASSIC).expect("classic 行");
+    assert_eq!(classic.label, "Material Design");
+    assert_eq!(classic.badge, None);
+    let glass = dock_theme_row(DOCK_THEME_LIQUID_GLASS).expect("liquid_glass 行");
+    assert_eq!(glass.label, "液态玻璃");
+    assert_eq!(glass.badge, Some("实验"));
+    assert!(dock_theme_row("unknown").is_none());
 }
