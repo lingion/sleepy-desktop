@@ -4,8 +4,8 @@
 
 use sleepy_app::screens::import::preview_ui::{
     conflict_lines, decision_actions, preview_badge, preview_metrics, preview_sections,
-    preview_subtitle, preview_title, PreviewAction, PreviewBadge, PreviewDialogState,
-    PreviewSectionKind, LAYOUT,
+    preview_sections_with_warning, preview_subtitle, preview_title, PreviewAction, PreviewBadge,
+    PreviewDialogState, PreviewSectionKind, LAYOUT,
 };
 use sleepy_core::format::native_parser::ParseResult;
 use sleepy_core::model::Course;
@@ -269,5 +269,44 @@ fn diagnostics_toggle_only_when_export_hook_supplied() {
     let expanded = state.diagnostics_row(true).unwrap();
     assert_eq!(expanded.toggle_label, "点击收起");
     assert_eq!(expanded.export_label.as_deref(), Some("导出排查全量包"));
+    assert!(expanded.export_enabled);
     let _ = p;
+}
+
+#[test]
+fn diagnostics_export_disabled_while_applying() {
+    // ImportSheet.kt:1639-1641 导出按钮 enabled = !isApplying。
+    let mut state = PreviewDialogState::new(7);
+    state.toggle_diagnostics();
+    state.set_applying(true);
+    let row = state.diagnostics_row(true).unwrap();
+    assert_eq!(row.export_label.as_deref(), Some("导出排查全量包"));
+    assert!(!row.export_enabled);
+    state.set_applying(false);
+    assert!(state.diagnostics_row(true).unwrap().export_enabled);
+}
+
+#[test]
+fn parser_warning_renders_red_bar_first_only_when_supplied() {
+    // ImportSheet.kt:1390 parserWarning 参数; :1432-1435 红条
+    // (errorContainer 底 / onErrorContainer 字 / padding 12.dp), 正文首条。
+    let p = preview(7, vec![], vec![], vec![], vec![]);
+    // 不传 (ImportSheet.kt:719 调用) → 无 ParserWarning 分区, 与 preview_sections 一致。
+    let without = preview_sections_with_warning(&p, None);
+    assert!(without.iter().all(|s| s.kind != PreviewSectionKind::ParserWarning));
+    assert_eq!(without, preview_sections(&p));
+    // 传入 → 红条在正文分区首位, 单条原文, 无截断无溢出。
+    let with = preview_sections_with_warning(&p, Some("检测到跳课，部分课程未导入"));
+    assert_eq!(with[0].kind, PreviewSectionKind::ParserWarning);
+    assert_eq!(with[0].container, "errorContainer");
+    assert_eq!(with[0].fg, Some("onErrorContainer"));
+    assert_eq!(with[0].items, vec!["检测到跳课，部分课程未导入".to_string()]);
+    assert!(with[0].title.is_none() && with[0].overflow.is_none());
+    assert_eq!(with[1..], without[..]);
+    // 空串 Some("") 也是非 null → 照渲 (基线仅判 null)。
+    let empty = preview_sections_with_warning(&p, Some(""));
+    assert_eq!(empty[0].kind, PreviewSectionKind::ParserWarning);
+    assert_eq!(empty[0].items, vec![String::new()]);
+    // LAYOUT: 红条 padding 12.dp (:1434), 前景 token onErrorContainer。
+    assert_eq!(LAYOUT.parser_warning_padding_dp, 12.0);
 }

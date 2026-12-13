@@ -118,6 +118,8 @@ pub struct PreviewLayout {
     pub warning_cap: usize,
     /// L295 错误弹窗正文 heightIn(max=320.dp)。
     pub error_dialog_max_height_dp: f32,
+    /// L1434 parserWarning 红条 padding(12.dp)。
+    pub parser_warning_padding_dp: f32,
 }
 
 pub const LAYOUT: PreviewLayout = PreviewLayout {
@@ -139,6 +141,7 @@ pub const LAYOUT: PreviewLayout = PreviewLayout {
     conflict_cap: 3,
     warning_cap: 4,
     error_dialog_max_height_dp: 320.0,
+    parser_warning_padding_dp: 12.0,
 };
 
 // ==================== 标题/副标题/指标卡 ====================
@@ -264,6 +267,8 @@ pub enum PreviewSectionKind {
 pub struct PreviewSection {
     pub kind: PreviewSectionKind,
     pub container: &'static str,
+    /// 显式前景 token (基线仅红条显式给字色); 其余分区由 container 配对推导。
+    pub fg: Option<&'static str>,
     pub title: Option<String>,
     pub hint: Option<String>,
     pub items: Vec<String>,
@@ -276,6 +281,7 @@ impl PreviewSection {
         Self {
             kind,
             container,
+            fg: None,
             title: None,
             hint: None,
             items: Vec::new(),
@@ -292,10 +298,29 @@ pub struct InfoRow {
     pub value: String,
 }
 
-/// 正文分区列表 (非 Info 区), 顺序 = 基线渲染顺序:
+/// 正文分区列表 (无 parserWarning), 顺序 = 基线渲染顺序:
 /// MultiLocation → Conflicts → Dropped → Warnings。
 pub fn preview_sections(preview: &ImportPreview) -> Vec<PreviewSection> {
+    preview_sections_with_warning(preview, None)
+}
+
+/// 带 parserWarning 的正文分区列表: 红条 (L1432-1435, errorContainer 底 /
+/// onErrorContainer 字 / padding 12.dp) 恒在正文分区首位, 仅外部传入时产出。
+/// 实际调用方 JwImportActivity.kt:821 (THU 跳课提示) 归宿主批接线;
+/// ImportSheet.kt:719 调用不传 (None)。
+pub fn preview_sections_with_warning(
+    preview: &ImportPreview,
+    parser_warning: Option<&str>,
+) -> Vec<PreviewSection> {
     let mut sections = Vec::new();
+
+    // parserWarning 红条 L1432-1435: 基线仅判 null, 空串照渲。
+    if let Some(warning) = parser_warning {
+        let mut section = PreviewSection::base(PreviewSectionKind::ParserWarning, "errorContainer");
+        section.fg = Some("onErrorContainer");
+        section.items.push(warning.to_string());
+        sections.push(section);
+    }
 
     // 信息区: 名称/日期/建议行以 InfoRow 表达, 在 items 中按 "label|value" 不合适 —
     // 直接由 preview_info_rows 独立提供, 此处以键值串行化对位测试断言。
@@ -424,6 +449,8 @@ pub fn decision_actions(is_applying: bool) -> PinnedActions {
 pub struct DiagnosticsRow {
     pub toggle_label: &'static str,
     pub export_label: Option<&'static str>,
+    /// L1639-1641 导出按钮 enabled = !isApplying。
+    pub export_enabled: bool,
 }
 
 /// ImportPreviewDialog 的 rememberSaveable(preview.targetTableId) 三态 + isApplying。
@@ -539,6 +566,7 @@ impl PreviewDialogState {
         Some(DiagnosticsRow {
             toggle_label: if self.diagnostics_expanded { MSG_COLLAPSE } else { MSG_DIAG_EXPAND },
             export_label: if self.diagnostics_expanded { Some(MSG_DIAG_EXPORT) } else { None },
+            export_enabled: !self.is_applying,
         })
     }
 }
