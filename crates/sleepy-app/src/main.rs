@@ -448,7 +448,13 @@ impl eframe::App for ShellApp {
         // scale/cornerRatio 与课表页同源 env(prefs 管线归 host-runtime,
         // 当前默认 1.0 与 paint_schedule 同口径)。
         if let Some(course) = self.float_state.course.as_ref() {
-            let env = SchedulePageEnv::default();
+            // 义务 15: prefs 实值装配(scale/cornerRatio/长课间/别名),
+            // density=ctx.pixels_per_point, font_scale=ctx.zoom_factor。
+            let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+                &self.prefs,
+                ui.ctx().pixels_per_point(),
+                ui.ctx().zoom_factor(),
+            );
             let neutral = course_neutral_argb(scheme);
             let argb = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             sleepy_app::render::float_host::paint_float_card(
@@ -600,7 +606,12 @@ impl ShellApp {
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
         // 数据管线归 host-runtime: 课程空, 作息 None → 绘制面空态早退。
         let courses: Vec<sleepy_core::model::Course> = Vec::new();
-        let env = SchedulePageEnv::default();
+        // 义务 15: 课表页与浮卡同源 prefs 实值 env。
+        let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+            &self.prefs,
+            ui.ctx().pixels_per_point(),
+            ui.ctx().zoom_factor(),
+        );
         // 取色预算表 (与今日页同型): Fn 闭包不可携带 &mut cache, 先算后查。
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &courses {

@@ -50,3 +50,24 @@ impl HostPrefsSnapshot {
         TabSessionState::new(&self.start_view)
     }
 }
+
+/// host-runtime 义务 15: 课表页/浮卡环境实值装配。
+/// 基线读取点(CourseTableView.kt): :323 getGridScale, :324
+/// getGridCornerRatio, :248 isGridLongBreakSpacing, :1743 isGridUseAlias;
+/// 钳位语义在 core typed getter 单点。density/font_scale 为平台注入
+/// (LocalDensity.density / LocalConfiguration.fontScale 对位:
+/// ctx.pixels_per_point / ctx.zoom_factor), 本层只透传。
+pub fn schedule_page_env<S: PrefsStore>(
+    prefs: &AppPrefs<S>,
+    density: f32,
+    font_scale: f32,
+) -> crate::render::pages::SchedulePageEnv {
+    crate::render::pages::SchedulePageEnv {
+        scale: prefs.get_grid_scale(),
+        density,
+        font_scale,
+        corner_ratio: prefs.get_grid_corner_ratio(),
+        long_break_spacing: prefs.is_grid_long_break_spacing(),
+        use_alias: prefs.is_grid_use_alias(),
+    }
+}
