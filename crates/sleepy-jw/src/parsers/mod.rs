@@ -21,6 +21,7 @@ pub mod nuit;
 pub mod new_urp;
 pub mod old_zf;
 pub mod school_grid;
+pub mod school_table;
 pub mod sg_asset;
 pub mod sg_bridge;
 pub mod shuwei;
