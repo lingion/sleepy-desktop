@@ -247,9 +247,187 @@ fn creation_failure_does_not_invent_an_id_to_discard() {
     assert!(matches!(creation.state(), EditorCreationState::Failed(_)));
 }
 
-// ===== F4: 已选策略但草稿为空 = executePolicyAndSave 返回 null(ScheduleViewModel:260), 零写入 =====
+// ===== EditorCreationTest.kt(ui/nav)12 条逐条对照: 同步折算 =====
+// 协程专属面(阻塞中状态/scope 取消/join 时序)折算为同步调用序与布尔闩, 归属见修复报告。
+
+/// 可脚本化的创建/丢弃接缝: 每次 create/discard 结果按队列吐出, 事件全量记录。
+struct ScriptedCreation {
+    creates: Vec<Result<i64, String>>,
+    discards: Vec<Result<(), String>>,
+    events: Vec<String>,
+}
+
+impl ScriptedCreation {
+    fn new(creates: Vec<Result<i64, String>>, discards: Vec<Result<(), String>>) -> Self {
+        Self { creates, discards, events: vec![] }
+    }
+}
+
+impl EditorCreationOps for ScriptedCreation {
+    fn create(&mut self) -> Result<i64, String> {
+        self.events.push("create".into());
+        self.creates.remove(0)
+    }
+    fn discard(&mut self, id: i64) -> Result<(), String> {
+        self.events.push(format!("discard:{id}"));
+        self.discards.remove(0)
+    }
+    fn publish_list(&mut self, id: i64) { self.events.push(format!("published:{id}")); }
+    fn publish_removed(&mut self, id: i64) { self.events.push(format!("removed:{id}")); }
+}
 
 #[test]
+fn editor_creation_repeated_starts_insert_once_while_blocked_and_after_ready() {
+    let mut ops = ScriptedCreation::new(vec![Ok(42)], vec![]);
+    let mut creation = EditorCreation::new(None);
+    assert_eq!(EditorCreationState::Initializing, creation.state());
+    for _ in 0..3 { creation.start(&mut ops).unwrap(); }
+    assert_eq!(EditorCreationState::Ready(42), creation.state());
+    creation.start(&mut ops).unwrap();
+    assert_eq!(vec!["create", "published:42"], ops.events, "阻塞中/Ready 后重复 start 都只插一次");
+}
+
+#[test]
+fn editor_creation_early_back_waits_for_insert_and_deletion_before_revealing_parent() {
+    let mut ops = ScriptedCreation::new(vec![Ok(42)], vec![Ok(())]);
+    let mut creation = EditorCreation::new(None);
+    creation.start(&mut ops).unwrap();
+    assert!(!creation.closed(), "插入完成前未进入关闭闩");
+    creation.discard_and_close(&mut ops).unwrap();
+    assert_eq!(
+        vec!["create", "published:42", "discard:42", "removed:42"],
+        ops.events,
+        "insert finished → delete started/finished → parent revealed 的同步对位: 顺序禁反"
+    );
+    assert!(creation.closed());
+}
+
+#[test]
+fn editor_creation_repeated_back_closes_and_discards_once() {
+    let mut ops = ScriptedCreation::new(vec![Ok(42)], vec![Ok(())]);
+    let mut creation = EditorCreation::new(None);
+    creation.start(&mut ops).unwrap();
+    for _ in 0..3 { creation.discard_and_close(&mut ops).unwrap(); }
+    creation.discard_and_close(&mut ops).unwrap();
+    assert_eq!(vec!["create", "published:42", "discard:42", "removed:42"], ops.events);
+    assert!(creation.closed());
+}
+
+#[test]
+fn editor_creation_failed_creation_remains_closable_without_deleting_an_unrelated_record() {
+    let mut ops = ScriptedCreation::new(vec![Err("Insert failed".into())], vec![]);
+    let mut creation = EditorCreation::new(None);
+    assert!(creation.start(&mut ops).is_err());
+    assert_eq!(EditorCreationState::Failed("Insert failed".into()), creation.state());
+    creation.start(&mut ops).unwrap(); // 已失败过: start 幂等早返回, 零重建
+    creation.discard_and_close(&mut ops).unwrap();
+    assert!(creation.closed());
+    assert_eq!(vec!["create"], ops.events, "失败创建零 discard, 不误删无关记录");
+}
+
+#[test]
+fn editor_creation_restored_record_is_reused_and_can_be_discarded_without_inserting_again() {
+    let mut ops = ScriptedCreation::new(vec![], vec![Ok(())]);
+    let mut creation = EditorCreation::new(Some(73));
+    assert_eq!(EditorCreationState::Ready(73), creation.state());
+    for _ in 0..3 { creation.start(&mut ops).unwrap(); }
+    creation.discard_and_close(&mut ops).unwrap();
+    assert_eq!(vec!["discard:73", "removed:73"], ops.events, "restoredId 零 create");
+}
+
+#[test]
+fn editor_creation_back_before_first_frame_prevents_a_deferred_start_from_inserting() {
+    let mut ops = ScriptedCreation::new(vec![], vec![]);
+    let mut creation = EditorCreation::new(None);
+    creation.discard_and_close(&mut ops).unwrap();
+    creation.start(&mut ops).unwrap();
+    creation.start(&mut ops).unwrap();
+    assert!(creation.closed());
+    assert!(ops.events.is_empty(), "先返回后 start: 0 create 0 discard");
+}
+
+#[test]
+fn editor_creation_accepted_save_prevents_back_from_discarding_the_record_or_closing_again() {
+    let mut ops = ScriptedCreation::new(vec![], vec![]);
+    let mut creation = EditorCreation::new(Some(42));
+    assert!(creation.try_begin_save());
+    for _ in 0..3 { creation.discard_and_close(&mut ops).unwrap(); }
+    assert!(!creation.try_begin_save());
+    assert_eq!(EditorCreationState::Ready(42), creation.state());
+    assert!(ops.events.is_empty());
+}
+
+#[test]
+fn editor_creation_back_accepted_before_save_prevents_saving_during_and_after_deletion() {
+    let mut ops = ScriptedCreation::new(vec![], vec![Ok(())]);
+    let mut creation = EditorCreation::new(Some(42));
+    creation.discard_and_close(&mut ops).unwrap();
+    assert!(!creation.try_begin_save(), "closing 闩在删除期间与之后都拒绝保存");
+    assert_eq!(EditorCreationState::Ready(42), creation.state());
+    assert_eq!(vec!["discard:42", "removed:42"], ops.events);
+    assert!(!creation.try_begin_save());
+}
+
+#[test]
+fn editor_creation_failed_deletion_keeps_its_record_id_and_retries_cleanup_before_closing() {
+    let mut ops = ScriptedCreation::new(vec![], vec![Err("Delete failed".into()), Ok(())]);
+    let mut creation = EditorCreation::new(Some(42));
+    assert!(creation.discard_and_close(&mut ops).is_err());
+    assert_eq!(EditorCreationState::Failed("Delete failed".into()), creation.state());
+    assert!(!creation.closed(), "删除失败解锁返回(closing=false)");
+    creation.discard_and_close(&mut ops).unwrap();
+    assert!(creation.closed());
+    assert_eq!(vec!["discard:42", "discard:42", "removed:42"], ops.events, "重试丢弃同一 id");
+}
+
+#[test]
+fn editor_creation_save_completion_survives_the_editor_scope_being_cancelled() {
+    let mut ops = ScriptedCreation::new(vec![], vec![]);
+    let mut creation = EditorCreation::new(Some(42));
+    assert!(creation.try_begin_save());
+    // 同步折算: 外部(ViewModel 侧)任务成功完成 = track_save(cancelled=false, completed=true)。
+    // scope 取消后编辑器内回调不执行属协程专属面, 对位为仅外部 complete_save 生效。
+    creation.track_save(false, true);
+    creation.complete_save().unwrap();
+    assert_eq!(EditorCreationState::Saved(42), creation.state());
+    creation.discard_and_close(&mut ops).unwrap();
+    creation.complete_save().unwrap();
+    assert_eq!(EditorCreationState::Saved(42), creation.state(), "completeSave 幂等");
+    assert!(ops.events.is_empty(), "已保存记录零 discard");
+}
+
+#[test]
+fn editor_creation_failed_write_unlocks_back_and_retains_the_id_for_discard() {
+    let mut ops = ScriptedCreation::new(vec![], vec![Ok(())]);
+    let mut creation = EditorCreation::new(Some(42));
+    assert!(creation.try_begin_save());
+    creation.track_save(false, true);
+    // invokeOnCompletion failure 分支(EditorCreation.kt:66-72)同步对位。
+    creation.fail_save("Write failed".into());
+    // 陈旧页面回调不得把失败写成 Saved。
+    creation.complete_save().unwrap();
+    assert_eq!(EditorCreationState::Failed("Write failed".into()), creation.state());
+    assert!(!creation.try_begin_save(), "Failed 非 Ready, 禁止再次保存");
+    assert!(!creation.closed(), "保存失败解锁返回");
+    creation.discard_and_close(&mut ops).unwrap();
+    assert!(creation.closed());
+    assert_eq!(vec!["discard:42", "removed:42"], ops.events, "保留的 createdId 供丢弃");
+}
+
+#[test]
+fn editor_creation_policy_completion_marks_saved_once_without_a_separate_tracked_job() {
+    let mut ops = ScriptedCreation::new(vec![], vec![]);
+    let mut creation = EditorCreation::new(Some(42));
+    assert!(creation.try_begin_save());
+    creation.complete_save().unwrap();
+    creation.complete_save().unwrap();
+    assert_eq!(EditorCreationState::Saved(42), creation.state());
+    assert!(!creation.try_begin_save());
+    creation.discard_and_close(&mut ops).unwrap();
+    assert!(ops.events.is_empty());
+}
+
+// ===== F4: 已选策略但草稿为空 = executePolicyAndSave 返回 null(ScheduleViewModel:260), 零写入 =====#[test]
 fn selected_policy_with_empty_draft_writes_nothing_instead_of_falling_into_double_write() {
     let effective = period(4, &sleepy_core::time_table::build_time_json_from_rows(&rows()));
     let mut state = ScheduleEditPolicyState::new(7, None);

@@ -563,6 +563,21 @@ impl EditorCreation {
         self.save_job_completed = completed;
     }
 
+    /// trackSave 的 invokeOnCompletion failure 分支(:66-72)同步折算:
+    /// 保存失败解锁返回(saving=false、closing=false), 转 Failed 并保留 createdId 供丢弃。
+    /// 陈旧 completeSave 因 saving=false 不得把失败改写成 Saved。
+    pub fn fail_save(&mut self, failure: String) {
+        if !self.saving || !self.save_job_tracked {
+            return;
+        }
+        self.saving = false;
+        self.closing = false;
+        // 异常完成的 Job 在协程语义下 isCancelled=true、isCompleted=true。
+        self.save_job_cancelled = true;
+        self.save_job_completed = true;
+        self.state = EditorCreationState::Failed(failure);
+    }
+
     /// completeSave(:86-90): saving 且任务未取消且已完成才转 Saved。
     pub fn complete_save(&mut self) -> Result<(), String> {
         if !self.saving
