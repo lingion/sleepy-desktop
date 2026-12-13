@@ -51,6 +51,37 @@ impl HostPrefsSnapshot {
     }
 }
 
+/// host-runtime 义务 14: Segmented 行选中态 prefs 播种。
+/// 基线初值点(ScheduleDisplayGroups.kt): :294 subInfo =
+/// AppPrefs.getGridSubInfo(默认 "room", AppPrefs.kt:469),
+/// :380 style = getHolidayStyle(默认 "grey", :1082)。
+/// 无 core 对位键的行返回 None, 宿主回退首项本地态。
+pub fn read_segmented<S: PrefsStore>(prefs: &mut AppPrefs<S>, row_key: &str) -> Option<String> {
+    match row_key {
+        "settings_grid_sub_info" => Some(prefs.get_grid_sub_info()),
+        "settings_holiday_style" => Some(prefs.get_holiday_style()),
+        _ => None,
+    }
+}
+
+/// host-runtime 义务 14: Segmented 点击写穿 core typed setter。
+/// 基线 onSelect(ScheduleDisplayGroups.kt:315/:408)直接 setXxx,
+/// 值域 require 崩溃语义在 core setter 单点。返回是否命中持久化行
+/// (true = 已写穿, 宿主负责显式落盘; false = 无对位键, 只留本地态)。
+pub fn write_segmented<S: PrefsStore>(prefs: &mut AppPrefs<S>, row_key: &str, value: &str) -> bool {
+    match row_key {
+        "settings_grid_sub_info" => {
+            prefs.set_grid_sub_info(value);
+            true
+        }
+        "settings_holiday_style" => {
+            prefs.set_holiday_style(value);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// host-runtime 义务 15: 课表页/浮卡环境实值装配。
 /// 基线读取点(CourseTableView.kt): :323 getGridScale, :324
 /// getGridCornerRatio, :248 isGridLongBreakSpacing, :1743 isGridUseAlias;

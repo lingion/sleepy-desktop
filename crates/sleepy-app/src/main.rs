@@ -188,8 +188,9 @@ struct ShellApp {
     color_cache: CourseColorCache,
     display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
-    // P3-3: Segmented 行本地选中态(key→选项key), 默认首项;
-    // 持久化写回递延 host-runtime prefs 管线(修复报告记档)。
+    // P3-3 + host-runtime 义务 14: Segmented 行选中态(key→选项key)。
+    // 初值从 prefs 播种(read_segmented, 基线 remember getGridSubInfo/
+    // getHolidayStyle 对位), 无对位键回退首项; 点击写穿 typed setter 并落盘。
     display_segments: HashMap<String, String>,
     general_high_refresh: bool,
     general_undo_depth: String,
@@ -973,12 +974,17 @@ impl ShellApp {
                 });
             }
             DisplayRowKind::Segmented { options } => {
-                // P3-3: 本地选中态默认首项, 点击回传 key; 持久化递延记档。
-                let selected = self
-                    .display_segments
-                    .entry(row.key.to_owned())
-                    .or_insert_with(|| options.first().map(|(k, _)| (*k).to_owned()).unwrap_or_default())
-                    .clone();
+                // host-runtime 义务 14: 初值从 prefs 播种(基线
+                // ScheduleDisplayGroups.kt:294/:380 remember 初值读 prefs),
+                // 无对位键回退首项; 点击写穿 typed setter + 显式落盘
+                // (:315/:408 onSelect setXxx 的 apply 对位)。
+                if !self.display_segments.contains_key(row.key) {
+                    let seeded = sleepy_app::host::prefs_bridge::read_segmented(&mut self.prefs, row.key)
+                        .or_else(|| options.first().map(|(k, _)| (*k).to_owned()))
+                        .unwrap_or_default();
+                    self.display_segments.insert(row.key.to_owned(), seeded);
+                }
+                let selected = self.display_segments[row.key].clone();
                 let mut picked = None;
                 ui.horizontal(|ui| {
                     for (key, label) in options {
@@ -988,6 +994,10 @@ impl ShellApp {
                     }
                 });
                 if let Some(key) = picked {
+                    if sleepy_app::host::prefs_bridge::write_segmented(&mut self.prefs, row.key, &key) {
+                        // apply 对位: 落盘失败不吞(崩溃语义与写坏盘可见)。
+                        self.prefs.store().persist().expect("prefs persist failed");
+                    }
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
             }
@@ -1137,7 +1147,9 @@ mod shell_capability_tests {
 mod segmented_fix {
     //! 修复轮 P3-3: Segmented 行必须持本地选中态并回传点击,
     //! 不再恒 selectable_label(false)。首帧默认首项选中,
-    //! 点击他项后下一帧选中态跟随。持久化递延 host-runtime 记档。
+    //! 点击他项后下一帧选中态跟随。
+    //! host-runtime 义务 14 补: 初值从 prefs 播种(有存值不回首项),
+    //! 点击写穿 core typed setter(host_segmented_persistence.rs 锁)。
     //! 无头三帧: 首帧布局 → 点击 → 复读; 不开窗口不建渲染上下文。
 
     use super::*;
@@ -1237,6 +1249,93 @@ mod segmented_fix {
         });
         assert!(bg_covers(center_of("教师")), "点击后教师项应显示选中态");
         assert!(!bg_covers(center_of("教室")), "教室项应让出选中态");
+    }
+
+    #[test]
+    fn segmented_first_frame_seeds_from_stored_prefs_not_first_option() {
+        // host-runtime 义务 14: 有存值时初值取 prefs, 禁回首项
+        // (基线 remember mutableStateOf(getGridSubInfo) :294)。
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_grid_sub_info("none");
+        let mut app = ShellApp::new(prefs, None);
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let row = seg_row();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            ..Default::default()
+        };
+        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
+        let mut output = ctx.run_ui(input, |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        output.textures_delta.clear();
+        let center_of = |text: &str| output.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect(text);
+        let bg_covers = |p: egui::Pos2| output.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
+            _ => false,
+        });
+        assert!(bg_covers(center_of("无")), "存值 none 应首帧选中");
+        assert!(!bg_covers(center_of("教室")), "首项不得抢占存值选中态");
+        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("none"));
+    }
+
+    #[test]
+    fn segmented_click_writes_through_to_prefs_and_survives_restart() {
+        // host-runtime 义务 14: 点击写穿 core typed setter,
+        // 新 ShellApp(同 prefs)首帧仍见选中(基线 :315 onSelect 持久化)。
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let row = seg_row();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            ..Default::default()
+        };
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let style = app.settings_style(UiStyle::Classic);
+        let mut first = ctx.run_ui(base.clone(), |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        first.textures_delta.clear();
+        let teacher = first.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("教师选项");
+        let click = RawInput {
+            events: vec![
+                egui::Event::PointerMoved(teacher),
+                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut second = ctx.run_ui(click, |ui| {
+            app.paint_display_row(ui, &scheme, style, &row);
+        });
+        second.textures_delta.clear();
+        prefs = app.prefs;
+        assert_eq!(prefs.get_grid_sub_info(), "teacher", "点击必须写穿 prefs");
+        // 重启对位: 新 app 用同 prefs, 首帧选中教师。
+        let mut restarted = ShellApp::new(prefs, None);
+        let style2 = restarted.settings_style(UiStyle::Classic);
+        let mut third = ctx.run_ui(base, |ui| {
+            restarted.paint_display_row(ui, &scheme, style2, &row);
+        });
+        third.textures_delta.clear();
+        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
+        let teacher2 = third.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("教师选项");
+        assert!(third.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(teacher2),
+            _ => false,
+        }), "重启后选中态必须由 prefs 恢复");
     }
 }
 
