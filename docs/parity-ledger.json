@@ -62,8 +62,8 @@
       "android_evidence": "UndoManager.kt:43-68, ScheduleRepository.kt:38-45",
       "rust_target": "sleepy-core/src/undo",
       "test": "写方法内快照/批锚定/深度裁剪/恢复顺序",
-      "status": "in_progress",
-      "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认); core-6 实现 309531f..becf884 审查 Approved 条件 I1(keyring 平台 feature), 修复轮 1 在飞(I1+M1-M5 升级); UndoManager 19 直译+3 附加 22 用例已绿"
+      "status": "done",
+      "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认); core-6 收口 309531f..6b4bcc2 (两轮修复复审 APPROVED): UndoManager 19 直译+3 附加/备份容器与执行序逐字锁/DTO 缺列缺陷双锁保留; 修复轮闭合 keyring 三平台真后端+RFC1123 严格口径(JDK 57+39 形态双探针)+IO 原样外抛 WebDavError+独立列+timeJson 必需+reentry 解耦; D1 三位分秒边缘递延; keyring 真实存取归 CI"
     },
     {
       "id": "core-backup-webdav",
@@ -71,8 +71,8 @@
       "android_evidence": "MigrationPackageCodec.kt:14-78, MigrationExecutor.kt:93-103, WebDavClient.kt:175-300, WebDavCredentialStore.kt:21-118",
       "rust_target": "sleepy-core/src/backup",
       "test": "坏包写库前拒绝/OVERWRITE 与 MERGE/HTTPS-only/禁重定向/白名单",
-      "status": "in_progress",
-      "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账(双重测试锁); 密码走 keyring; core-6 备份/WebDAV 118 用例已绿, 修复轮 1 在飞: keyring 成员级 features 补真后端 + RFC1123 时间戳 + IO 错误原样外抛 + isIrregularTime 独立列 + timeJson 去 default 已落 0ea7184..e5270a8; reqwest blocking 无 read/write 独立旋钮, 30s 读停滞并入 45s 总时限(收紧已记档)"
+      "status": "done",
+      "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账(双重测试锁); 密码走 keyring 三平台原生后端(成员级 target features, 真实存取归 CI); core-6 收口 309531f..6b4bcc2, 131 用例七目标全绿; reqwest blocking 无 read/write 独立旋钮, 30s 读停滞并入 45s 总时限(收紧已记档); WebDavError 公共面 screens-mine 接线归收口批"
     },
     {
       "id": "core-share-link",
