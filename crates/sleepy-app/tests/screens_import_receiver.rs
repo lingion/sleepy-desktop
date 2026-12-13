@@ -88,8 +88,60 @@ fn backup_bytes_are_preserved_exactly_through_byte_sink() {
     }
     // 空字节 → 静默回主窗 (:58-61 空白判据对二进制 = 空)。
     assert_eq!(rx.receive_bytes("x.sleepybackup", &[]), ReceiverOutcome::SilentMainWindow);
-    // 无效 UTF-8 文本路由 → 静默 (导入流按文本消费)。
-    assert_eq!(rx.receive_bytes("x.json", &[0xff, 0xfe]), ReceiverOutcome::SilentMainWindow);
+}
+
+#[test]
+fn invalid_utf8_text_route_decodes_with_replacement_and_still_delivers() {
+    // 基线 ImportReceiverActivity.kt:41-57 readText() UTF-8 REPLACE 解码,
+    // 坏字节变 U+FFFD 不抛异常, :58-64 非空白即投递 (解析失败走 import_failed 弹窗)。
+    let rx = ImportReceiver::new();
+    assert_eq!(
+        rx.receive_bytes("x.json", &[0xff, 0xfe]),
+        ReceiverOutcome::Delivered(AssocRoute::ScheduleText)
+    );
+    match rx.consume_pending().unwrap() {
+        PendingPayload::Text { route, text } => {
+            assert_eq!(route, AssocRoute::ScheduleText);
+            assert_eq!(text, "\u{fffd}\u{fffd}");
+        }
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn byte_sink_deliver_and_slot_stay_consistent() {
+    use sleepy_app::desktop::import_seam::{deliver_open_bytes, ImportByteSink};
+    let rx = ImportReceiver::new();
+    // ImportByteSink::deliver_bytes 文本路由 lossy 后写槽: Delivered 与槽一致。
+    let decision = deliver_open_bytes("x.json", &[0xff], &rx as &dyn ImportByteSink);
+    assert_eq!(decision, sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(AssocRoute::ScheduleText));
+    match rx.consume_pending().unwrap() {
+        PendingPayload::Text { text, .. } => assert_eq!(text, "\u{fffd}"),
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn nel_only_text_is_not_blank_under_kotlin_semantics_and_delivers() {
+    // U+0085 (NEL): Kotlin isBlank 非空白 (core kotlin_is_blank 单点),
+    // Rust trim 判空白 — 基线照常投递。
+    let rx = ImportReceiver::new();
+    let nel_text = "\u{0085}";
+    let payload = encode_import_payload_bytes(AssocRoute::ScheduleText, nel_text.as_bytes());
+    let frame = sleepy_app::desktop::import_seam::frame_payload(&payload);
+    assert_eq!(
+        rx.receive_channel_frame(&frame),
+        ReceiverOutcome::Delivered(AssocRoute::ScheduleText)
+    );
+    match rx.consume_pending().unwrap() {
+        PendingPayload::Text { text, .. } => assert_eq!(text, nel_text),
+        _ => panic!(),
+    }
+    // 普通空白仍静默 (反例: 空格/换行/制表符全空白)。
+    let blank = encode_import_payload_bytes(AssocRoute::ScheduleText, " \n\t".as_bytes());
+    let blank_frame = sleepy_app::desktop::import_seam::frame_payload(&blank);
+    assert_eq!(rx.receive_channel_frame(&blank_frame), ReceiverOutcome::SilentMainWindow);
+    assert!(rx.consume_pending().is_none());
 }
 
 #[test]

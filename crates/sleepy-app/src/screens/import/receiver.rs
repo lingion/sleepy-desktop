@@ -2,9 +2,11 @@
 //!
 //! 行为对位:
 //! - :31-35 uri == null → finishWithError("no_uri") 静默回主窗;
-//! - :52-53 路由决策 (桌面 file_assoc 承担扩展名/MIME 对应面);
-//! - :58-61 内容 isNullOrBlank → finishWithError("empty") 静默回主窗;
-//! - :63-71 成功 → companion.pendingImportText 覆盖写 + 转发 MainActivity;
+//! - :41-57 readText() UTF-8 默认 REPLACE 解码 (坏字节 → U+FFFD, 不抛异常);
+//! - :58-64 非空白即投递, isNullOrBlank 判空白 (Kotlin 语义, 单一真源
+//!   sleepy_core::format::kotlin_is_blank), :64 companion.pendingImportText 覆盖写;
+//! - MIME 过滤在 AndroidManifest.xml:106-121 注册面; 扩展名路由是 desktop-2
+//!   file_assoc 的桌面适配 (基线全文件无扩展名判定, DESIGN.md 定令);
 //! - ImportSheet.kt:221-236 一次性消费 (take 即清)。
 //!
 //! 多文件处置: 基线 manifest 只注册 ACTION_VIEW 单文件 (无 ACTION_SEND_MULTIPLE),
@@ -15,7 +17,9 @@
 
 use std::cell::RefCell;
 
-use crate::desktop::file_assoc::{decide_open, AssocRoute, OpenDecision};
+use sleepy_core::format::kotlin_is_blank;
+
+use crate::desktop::file_assoc::{AssocRoute, OpenDecision};
 use crate::desktop::import_seam::{
     decode_import_payload_bytes, deliver_open, deliver_open_bytes, unframe_payload, ImportByteSink,
     ImportSink,
@@ -48,7 +52,7 @@ pub const FORBIDDEN_MIME_PREFIXES: [&str; 6] = [
     "audio/",
 ];
 
-/// ImportReceiverActivity companion extras 键 (:20-21, 转发 MainActivity 用)。
+/// ImportReceiverActivity companion extras 键 (:94-95, 转发 MainActivity 用)。
 pub const EXTRA_FROM_IMPORT_RECEIVER: &str = "extra_from_import_receiver";
 pub const EXTRA_IMPORT_TEXT: &str = "extra_import_text";
 
@@ -81,7 +85,7 @@ impl ImportReceiver {
         Self { pending: RefCell::new(None) }
     }
 
-    /// 文本投递 (ImportReceiverActivity :52-71): 空白/未知扩展名静默回主窗。
+    /// 文本投递 (ImportReceiverActivity :41-75): 空白/未知扩展名静默回主窗。
     pub fn receive_text(&self, path: &str, text: &str) -> ReceiverOutcome {
         if path.is_empty() {
             return ReceiverOutcome::SilentMainWindow;
@@ -92,14 +96,9 @@ impl ImportReceiver {
         }
     }
 
-    /// 字节投递 (.sleepybackup ZIP 二进制走 ImportByteSink;
-    /// 文本路由无效 UTF-8 → 静默, 导入流按文本消费)。
+    /// 字节投递 (.sleepybackup ZIP 二进制走 ImportByteSink; 文本路由按基线
+    /// readText 的 UTF-8 REPLACE 语义解码, 坏字节变 U+FFFD 照常投递)。
     pub fn receive_bytes(&self, path: &str, content: &[u8]) -> ReceiverOutcome {
-        if let OpenDecision::ImportPreview(route) = decide_open(path) {
-            if route != AssocRoute::BackupMigration && std::str::from_utf8(content).is_err() {
-                return ReceiverOutcome::SilentMainWindow;
-            }
-        }
         match deliver_open_bytes(path, content, self) {
             OpenDecision::ImportPreview(route) => ReceiverOutcome::Delivered(route),
             OpenDecision::MainWindowOnly => ReceiverOutcome::SilentMainWindow,
@@ -132,13 +131,13 @@ impl ImportReceiver {
                 self.deliver_bytes(route, &content);
             }
             AssocRoute::NativeSchedule | AssocRoute::ScheduleText => {
-                let Ok(text) = std::str::from_utf8(&content) else {
-                    return ReceiverOutcome::SilentMainWindow;
-                };
-                if text.trim().is_empty() {
+                // 基线 readText REPLACE 解码 + isNullOrBlank: 空白判定走 core
+                // kotlin_is_blank 单点 (U+0085 NEL 在 Kotlin 非空白)。
+                let text = String::from_utf8_lossy(&content).into_owned();
+                if kotlin_is_blank(&text) {
                     return ReceiverOutcome::SilentMainWindow;
                 }
-                self.deliver(route, text);
+                self.deliver(route, &text);
             }
         }
         ReceiverOutcome::Delivered(route)
@@ -171,8 +170,8 @@ impl ImportByteSink for ImportReceiver {
         let payload = match route {
             AssocRoute::BackupMigration => PendingPayload::BackupBytes(content.to_vec()),
             AssocRoute::NativeSchedule | AssocRoute::ScheduleText => {
-                let Ok(text) = std::str::from_utf8(content) else { return };
-                PendingPayload::Text { route, text: text.to_string() }
+                // 与 Delivered 决策保持一致: lossy 解码后写槽 (基线 REPLACE 语义)。
+                PendingPayload::Text { route, text: String::from_utf8_lossy(content).into_owned() }
             }
         };
         *self.pending.borrow_mut() = Some(payload);
