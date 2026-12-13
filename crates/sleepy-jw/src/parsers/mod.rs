@@ -9,6 +9,7 @@ pub mod chaoxing;
 pub mod chaoxing_share;
 pub mod classic_eams;
 pub mod common;
+pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
 pub mod kingo;
