@@ -1,0 +1,133 @@
+//! JwSgAssetBridge.kt(拾光 sg_asset JS 桥)1:1 移植。
+//!
+//! 基线: android-v110-reference b356e2349 `JwSgAssetBridge.kt` 全文 96 行,
+//! 权威合同 `task-sg-bridge-brief.md`; 运行时面 org.json 语义取安卓
+//! API 35(android-all-instrumented-15)字节码 + 双 oracle 实测, 与
+//! 桌面仓既有 JVM 口径单点(jvm org.json 20260814)并存互不影响。
+//!
+//! 类型边界(裁决 2026-12-13): 本模块消费 crate::orgjson::AndroidValue,
+//! 不消费 serde_json::Value; 跨型转换只经显式函数, 禁静默混用。
+
+pub(crate) mod java_dtoa;
+
+use indexmap::IndexMap;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::orgjson::{android_object, AndroidValue};
+
+/// `SchoolEntry`(基线 :12-20): sgName / jsPath / importUrl / adapterId /
+/// adapterName / category / schoolId=""; 同 jsPath 不同 importUrl 不去重。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchoolEntry {
+    pub sg_name: String,
+    pub js_asset_path: String,
+    pub import_url: String,
+    pub adapter_id: String,
+    pub adapter_name: String,
+    pub category: String,
+    pub school_id: String,
+}
+
+/// 基线 :40 `Normalizer.normalize(name.trim(), NFKC)`。
+/// 顺序: 先 Kotlin trim(Char.isWhitespace|isSpaceChar), 后 NFKC;
+/// 反序在 U+00A8 等分解出空白字符的入参上分叉(测试锁定)。
+pub fn nfk(name: &str) -> String {
+    crate::parsers::common::trim(name).nfkc().collect()
+}
+
+/// 基线 :44 `JSONObject.quote(sessionId)`: 安卓生产面
+/// (org.json JSONStringer.string): '/' 恒转义, U+2028/2029 原样。
+pub fn quote(s: &str) -> String {
+    crate::orgjson::android_quote(s)
+}
+
+/// 基线 :50-56 restoreChoice: savedId 空取唯一候选, 否则按 adapterId
+/// 精确回选; 候选数 != 1 一律 null(不回退到"第一个")。
+pub fn restore_choice<'a>(entries: &'a [SchoolEntry], saved_id: &str) -> Option<&'a SchoolEntry> {
+    if saved_id.is_empty() {
+        if entries.len() == 1 { Some(&entries[0]) } else { None }
+    } else {
+        let hits: Vec<&SchoolEntry> = entries.iter().filter(|e| e.adapter_id == saved_id).collect();
+        if hits.len() == 1 { Some(hits[0]) } else { None }
+    }
+}
+
+/// 基线 :22-33 parseManifest: JSONObject(text).getJSONArray("schools"),
+/// 每校 getString("sgName") + optJSONArray("adapters"); 每个 adapter
+/// optString("jsPath") isBlank 跳过; 键 = nfk(sgName), 同键追加;
+/// 每项 SchoolEntry(name, jsPath, optString importUrl, getString adapterId,
+/// optString adapterName, optString category, school.optString("sgId"))。
+pub fn parse_manifest(text: &str) -> Option<IndexMap<String, Vec<SchoolEntry>>> {
+    let root = android_object(text)?;
+    let schools = match android_get(&root, "schools")? {
+        AndroidValue::Array(items) => items,
+        _ => return None,
+    };
+    let mut out: IndexMap<String, Vec<SchoolEntry>> = IndexMap::new();
+    for school in schools {
+        // getJSONObject(i): 非对象抛 JSONException → 整次解析失败。
+        let school = match school {
+            AndroidValue::Object(entries) => entries,
+            _ => return None,
+        };
+        // getString("sgName"): 缺键或 Java null 抛 → 整次解析失败。
+        let name = android_get_string(&school, "sgName")?;
+        // optJSONArray("adapters") ?: continue(缺键/非数组只跳该校)。
+        let adapters = match android_opt(&school, "adapters") {
+            Some(AndroidValue::Array(items)) => items,
+            _ => continue,
+        };
+        let key = nfk(&name);
+        let school_id = android_opt_string(&school, "sgId");
+        for adapter in adapters {
+            // getJSONObject(j): 非对象抛 → 整次解析失败。
+            let adapter = match adapter {
+                AndroidValue::Object(entries) => entries,
+                _ => return None,
+            };
+            let js_path = android_opt_string(&adapter, "jsPath");
+            if crate::parsers::common::is_blank(&js_path) {
+                continue;
+            }
+            // getString("adapterId"): 缺键或 Java null 抛 → 整次解析失败。
+            let adapter_id = android_get_string(&adapter, "adapterId")?;
+            out.entry(key.clone()).or_insert_with(Vec::new).push(SchoolEntry {
+                sg_name: name.clone(),
+                js_asset_path: js_path,
+                import_url: android_opt_string(&adapter, "importUrl"),
+                adapter_id,
+                adapter_name: android_opt_string(&adapter, "adapterName"),
+                category: android_opt_string(&adapter, "category"),
+                school_id: school_id.clone(),
+            });
+        }
+    }
+    Some(out)
+}
+
+/// JSONObject.get(key): 缺键 → JSONException; JavaNull 视为 null 值。
+fn android_get<'a>(entries: &'a [(String, AndroidValue)], key: &str) -> Option<&'a AndroidValue> {
+    entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+/// JSONObject.opt(key): 缺键 → null; JSONObject.NULL 是哨兵不是 null。
+fn android_opt<'a>(entries: &'a [(String, AndroidValue)], key: &str) -> Option<&'a AndroidValue> {
+    entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+/// JSONObject.getString(key): get 非空后 JSON.toString; Java null → 异常。
+fn android_get_string(entries: &[(String, AndroidValue)], key: &str) -> Option<String> {
+    match android_get(entries, key)? {
+        AndroidValue::JavaNull => None,
+        v => v.get_string(),
+    }
+}
+
+/// JSONObject.optString(key): JSON.toString 为 null 时回退 ""。
+fn android_opt_string(entries: &[(String, AndroidValue)], key: &str) -> String {
+    match android_opt(entries, key) {
+        Some(AndroidValue::JavaNull) => String::new(),
+        Some(v) => v.opt_string(),
+        None => String::new(),
+    }
+}

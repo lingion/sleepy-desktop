@@ -21,6 +21,7 @@ pub mod nuit;
 pub mod new_urp;
 pub mod old_zf;
 pub mod sg_asset;
+pub mod sg_bridge;
 pub mod shuwei;
 pub mod south_soft;
 pub mod suda;
