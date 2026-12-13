@@ -9,3 +9,4 @@ pub mod edit;
 pub mod gallery;
 pub mod management;
 pub mod settings;
+pub mod ui;
