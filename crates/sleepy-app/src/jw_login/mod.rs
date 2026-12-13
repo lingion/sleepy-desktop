@@ -12,6 +12,7 @@ pub mod config;
 pub mod cookie_bridge;
 pub mod cookies;
 pub mod detect;
+pub mod diagnostics;
 pub mod frames;
 pub mod parsers_wiring;
 pub mod protocol_detect;
