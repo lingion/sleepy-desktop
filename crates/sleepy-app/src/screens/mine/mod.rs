@@ -10,6 +10,7 @@
 //! 移植边界: Compose 渲染、对话框几何、协程/Flow 容器不移植;
 //! 协程状态机折算为同步状态机并锁调用序 (与 screens-3 同约定)。
 
+pub mod about;
 pub mod backup_form;
 pub mod model;
 pub mod settings;
