@@ -183,3 +183,57 @@ fn keyring_store_constructs_without_touching_keychain() {
         sleepy_core::backup::credentials::KEY_ALIAS,
     );
 }
+
+/// 测试进程内把 keyring 默认凭据库换成官方进程内 mock (keyring 3.6.3 pub mod mock,
+/// 无 feature 门控)。mock 持久化是 EntryOnly: 每次 Entry::new 都是全新凭据,
+/// get_password 必 NoEntry — 正好复现「标记齐全但系统凭据库无密文」链, 不触真实 Keychain。
+fn install_keyring_mock() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+    });
+}
+
+#[test]
+fn keyring_noentry_with_full_markers_flags_reentry_after_key_removal() {
+    // N1 回归锁: KeyringCredentialStore::load 双键标记齐全 → get_password NoEntry →
+    // 先 remove 双键再以 Err 调 load_settings。基线 WebDavCredentialStore.kt:41-45
+    // 解密失败: passwordNeedsReentry=true, password="",
+    // hasStoredPassword = cipherText != null && !passwordNeedsReentry = false。
+    // Err 消费必须与双键门槛解耦: 键已删仍要置 reentry, 否则 UI 静默呈现「未存密码」。
+    install_keyring_mock();
+    let store = sleepy_core::backup::credentials::KeyringCredentialStore::new(
+        "sleepy-desktop-test-n1",
+        sleepy_core::backup::credentials::KEY_ALIAS,
+    );
+    let mut prefs = JsonFilePrefs::in_memory();
+    use sleepy_core::prefs::store::PrefsStore;
+    prefs.put_string(SERVER_URL, "https://example.test/dav");
+    prefs.put_string(PASSWORD_CIPHER_TEXT, "keyring");
+    prefs.put_string(PASSWORD_IV, "keyring");
+    let loaded = store.load(&mut prefs).unwrap().unwrap();
+    assert!(loaded.password_needs_reentry, "NoEntry 解密失败必须置 reentry");
+    assert_eq!(loaded.password, "");
+    assert!(!loaded.has_stored_password, "基线 :54 公式在 reentry=true 时为 false");
+    // NoEntry 路径清双键 (基线 :42 remove 两键)。
+    assert!(prefs.get_string_opt(PASSWORD_CIPHER_TEXT).is_none());
+    assert!(prefs.get_string_opt(PASSWORD_IV).is_none());
+}
+
+#[test]
+fn keyring_noentry_without_markers_keeps_no_reentry() {
+    // 对照: 无标记时不尝试 get_password (基线 :36-37 cipher/iv 任一缺失不尝试解密),
+    // 即使 mock 必 NoEntry 也不得置 reentry。
+    install_keyring_mock();
+    let store = sleepy_core::backup::credentials::KeyringCredentialStore::new(
+        "sleepy-desktop-test-n1-b",
+        sleepy_core::backup::credentials::KEY_ALIAS,
+    );
+    let mut prefs = JsonFilePrefs::in_memory();
+    use sleepy_core::prefs::store::PrefsStore;
+    prefs.put_string(SERVER_URL, "https://example.test/dav");
+    let loaded = store.load(&mut prefs).unwrap().unwrap();
+    assert!(!loaded.password_needs_reentry);
+    assert!(!loaded.has_stored_password);
+    assert_eq!(loaded.password, "");
+}

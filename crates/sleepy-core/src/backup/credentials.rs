@@ -58,18 +58,17 @@ fn load_settings(
     let has_cipher = prefs.get_string_opt(PASSWORD_CIPHER_TEXT).is_some();
     // 基线 :36-37: cipher 与 iv 任一缺失 → 不尝试解密, 密码空 (不置 reentry)。
     let can_decrypt = has_cipher && prefs.get_string_opt(PASSWORD_IV).is_some();
+    // 基线 :41-45: 解密失败 (NoEntry) 必置 reentry, 且这一分支优先于键存在性门槛 ——
+    // KeyringCredentialStore::load 的 NoEntry 路径先清双键再调本函数 (Err 变体),
+    // 键已删不得吞掉 reentry。门槛只控制 Ok 的密码取值, Err 一律置 reentry。
     let mut password_needs_reentry = false;
-    let password = if can_decrypt {
-        match password_result {
-            Some(Ok(p)) => p,
-            Some(Err(())) => {
-                password_needs_reentry = true;
-                String::new()
-            }
-            None => String::new(),
+    let password = match password_result {
+        Some(Err(())) => {
+            password_needs_reentry = true;
+            String::new()
         }
-    } else {
-        String::new()
+        Some(Ok(p)) if can_decrypt => p,
+        Some(Ok(_)) | None => String::new(),
     };
     Some(SavedWebDavSettings {
         config: WebDavConfig {
