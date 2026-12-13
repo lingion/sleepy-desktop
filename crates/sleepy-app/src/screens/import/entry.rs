@@ -155,6 +155,11 @@ impl ImportEntryState {
         }
     }
 
+    /// 更新路目标表注入判定(JwImportActivity EXTRA_TARGET_TABLE_ID 对位)。
+    pub fn context_has_target(&self) -> bool {
+        self.ctx.has_target_table && self.ctx.target_table_id > 0
+    }
+
     /// 入口行列表, 顺序即渲染顺序 (完整 Vec 由契约测试锁死)。
     pub fn rows(&self) -> Vec<EntryRow> {
         let enabled = can_import(

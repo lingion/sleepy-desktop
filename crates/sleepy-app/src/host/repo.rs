@@ -341,6 +341,11 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         WriteGlue::persist_new_group_hues(mode, anchor, &mut dao, courses);
     }
 
+    /// 契约测试直改表行(jw 源字段播种), 绕开捕获与守卫 — 仅测试用。
+    pub fn update_table_row_for_test(&self, t: &TimeTable) {
+        self.update_table_row(t).expect("test table row update");
+    }
+
     fn update_table_row(&self, t: &TimeTable) -> Result<(), String> {
         self.conn
             .execute(

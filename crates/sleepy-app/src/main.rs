@@ -249,7 +249,23 @@ struct ShellApp {
     float_gestures: sleepy_app::host::float_gestures::FloatGestureHost,
     schedule_snapshot: Option<sleepy_app::render::pages::ScheduleGridSnapshot>,
     last_tapped_course: Option<sleepy_core::model::Course>,
+    /// 义务 11: 学校目录(schools.json 内嵌, jw_login_jou_adaptation.rs
+    /// include_str 先例; jwSchools 流对位, 启动解析一次)。
+    catalog: Vec<sleepy_jw::catalog::School>,
+    /// 复制命名弹窗(AllTablesScreen.kt:303-333 copyTarget/copyName)。
+    copy_dialog: Option<sleepy_app::screens::manage::tables::TableCopyDialog>,
 }
+
+/// 教务更新请求(SleepyNavHost onUpdateFromJw → JwImportActivity
+/// EXTRA_TARGET_TABLE_ID + EXTRA_UPDATE_TABLE=true 对位)。
+#[derive(Debug, Clone)]
+struct JwUpdateRequest {
+    table_id: i64,
+    school: sleepy_jw::catalog::School,
+}
+
+/// schools.json 内嵌单点(基线 assets 同源文件, 禁手抄)。
+const SCHOOLS_JSON: &str = include_str!("../../sleepy-jw/assets/schools.json");
 
 impl ShellApp {
     /// 设置族风格判定: 修复轮 P1-2 消费能力单点(TintOnly 是 Some 但
@@ -336,6 +352,8 @@ impl ShellApp {
             float_gestures: sleepy_app::host::float_gestures::FloatGestureHost::new(),
             schedule_snapshot: None,
             last_tapped_course: None,
+            catalog: sleepy_jw::catalog::parse_schools_json(SCHOOLS_JSON).unwrap_or_default(),
+            copy_dialog: None,
         }
     }
 
@@ -400,6 +418,112 @@ impl ShellApp {
         if self.pipeline.change_week(week) {
             self.schedule_week = self.pipeline.selected_week();
         }
+    }
+
+    /// 教务更新源解析(JwImportActivity.kt:160-176): verified 表 +
+    /// 目录命中 → 请求; null → 基线 finish 对位不开路。
+    fn jw_update_request(&self, table_id: i64) -> Option<JwUpdateRequest> {
+        let table = self.repo.get_table(table_id)?;
+        let school = sleepy_jw::draft::JwImportDraftCodec::school_from_source_json(
+            &table.jw_school_source_json,
+            &self.catalog,
+            table.jw_school_source_verified,
+        )?;
+        Some(JwUpdateRequest { table_id, school })
+    }
+
+    /// onUpdateFromJw 宿主消费: 打开导入壳并注入目标表(WebView 登录
+    /// 平台面归 CI; 更新 diff 链归 jw 批, 本层只落路由与目标语境)。
+    fn start_jw_update(&mut self, table_id: i64) {
+        let Some(req) = self.jw_update_request(table_id) else { return };
+        self.import_adding_courses = false;
+        self.import_state = Some(ImportEntryState::new(EntryContext {
+            adding_courses: false,
+            target_table_id: req.table_id,
+            has_target_table: true,
+        }));
+        self.subpages.push(Subpage::ImportEntry);
+        self.host.session_mut().open_subpage();
+    }
+
+    /// 复制确认(AllTablesScreen.kt:318-329): duplicateTable 单点,
+    /// newId>0 才关弹窗; 成功后重跑装载链(表集合变更)。
+    fn confirm_copy(&mut self) {
+        let Some(dialog) = self.copy_dialog.clone() else { return };
+        let result = sleepy_app::screens::manage::tables::confirm_table_copy(
+            &mut self.repo,
+            dialog.source_id,
+            &dialog.name,
+        );
+        let new_id = result.unwrap_or(None);
+        if sleepy_app::screens::manage::tables::table_copy_dialog_closes(new_id) {
+            self.copy_dialog = None;
+            self.reload_data();
+        }
+    }
+
+    /// 复制命名弹窗(CopyNameDialog.kt:25-73 对位): 标题/名输入/撞名
+    /// 错误提示/确定(非空白且不撞名才可点)/取消。桌面经典形态浮层,
+    /// 玻璃光学分支归 CI(与详情弹层同款 Area+Frame)。
+    fn paint_copy_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(dialog) = self.copy_dialog.as_mut() else { return };
+        let candidate = sleepy_app::screens::manage::tables::table_copy_candidate(&dialog.name);
+        let taken = sleepy_app::screens::manage::tables::table_copy_name_taken(
+            &candidate,
+            self.pipeline.tables(),
+            &self.repo.get_all_period_tables(),
+        );
+        let mut confirm = false;
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::new("table_copy_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("all_tables_duplicate"), TypeToken::TitleMedium, scheme.on_surface);
+                            ui.label(resolve_string("edit_table_name"));
+                            ui.add(egui::TextEdit::singleline(&mut dialog.name));
+                            if taken {
+                                styled_label(ui, &resolve_string("period_table_name_taken"), TypeToken::BodySmall, scheme.error);
+                            }
+                            ui.horizontal(|ui| {
+                                // confirmEnabled = name 非空白 && !nameTaken(:43)。
+                                let enabled = !sleepy_core::format::kotlin_is_blank(&candidate) && !taken;
+                                if ui.add_enabled(enabled, egui::Button::new(resolve_string("ok"))).clicked() {
+                                    confirm = true;
+                                }
+                                if ui.button(resolve_string("cancel")).clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if confirm {
+            self.confirm_copy();
+        } else if dismiss {
+            self.copy_dialog = None;
+        }
+    }
+
+    /// 编辑课表入口: 表单从真实表行播种(onOpenEditTable 对位)。
+    fn open_edit_table(&mut self, table_id: i64) {
+        let Some(table) = self.repo.get_table(table_id) else { return };
+        self.edit_form = EditTableForm {
+            name: table.name.clone(),
+            start_date: table.start_date.clone(),
+            max_week_text: table.max_week.to_string(),
+            rows: sleepy_core::time_table::parse_time_slot_rows(&table.time_json),
+            stored_config: serde_json::from_str(&table.smart_config_json).ok(),
+            baseline_time_json: table.time_json.clone(),
+            baseline_config_json: table.smart_config_json.clone(),
+        };
+        self.push_subpage(Subpage::EditTable);
     }
 
     fn today_model(&mut self) -> sleepy_app::screens::today::model::TodayViewModel {
@@ -978,21 +1102,49 @@ impl ShellApp {
         let ui_style = self.repo.prefs().get_ui_style();
         match route {
             MineRoute::AllTables => {
-                let action = show_all_tables(ui, scheme, ui_style, &[], 0, 1, &[]);
+                // 义务 11: 真实表集合/选中态/当前周 + 学校目录(教务更新入口判定)。
+                let tables = self.pipeline.tables().to_vec();
+                let selected = self.pipeline.selected_table_id().unwrap_or(0);
+                let current_week = self.pipeline.current_week();
+                let action = show_all_tables(ui, scheme, ui_style, &tables, selected, current_week, &self.catalog);
                 match action {
-                    Some(TablesPageAction::Edit(_)) => self.push_subpage(Subpage::EditTable),
+                    Some(TablesPageAction::Edit(id)) => self.open_edit_table(id),
                     Some(TablesPageAction::CreateNew) => self.push_import_entry(false),
-                    Some(TablesPageAction::Select(_))
-                    | Some(TablesPageAction::Copy(_))
-                    | Some(TablesPageAction::UpdateFromJw(_)) => {
-                        // 数据管线动作归 host-runtime (本批只接线导航)。
+                    Some(TablesPageAction::Select(id)) => {
+                        // AllTablesScreen.kt:140-146: 点非当前行 selectTable,
+                        // 留在本页(v7.10.16w 选中态就地高亮)。
+                        if sleepy_app::screens::manage::tables::table_tap_decision(selected, id)
+                            != sleepy_app::screens::manage::tables::TableTapDecision::Noop
+                        {
+                            let now = self.data_now();
+                            self.pipeline.select_table(&mut self.repo, id, now);
+                            self.schedule_week = self.pipeline.selected_week();
+                            self.schedule_max_week = self.pipeline.display_max_week();
+                        }
                     }
+                    Some(TablesPageAction::Copy(id)) => {
+                        // :211-224 复制先命名弹窗(suggestUniqueName 预填)。
+                        let periods = self.repo.get_all_period_tables();
+                        self.copy_dialog = sleepy_app::screens::manage::tables::open_table_copy_dialog(
+                            &tables, &periods, id,
+                        );
+                    }
+                    Some(TablesPageAction::UpdateFromJw(id)) => self.start_jw_update(id),
                     None => {}
                 }
+                self.paint_copy_dialog(ui, scheme);
             }
-            MineRoute::CourseList => show_course_list(ui, scheme, ui_style, &[]),
+            MineRoute::CourseList => {
+                // 义务 11: 当前表课程分组(CourseListScreen groupBy 键首见序)。
+                let groups = sleepy_app::screens::manage::courses::group_courses_for_list(
+                    self.pipeline.courses(),
+                );
+                show_course_list(ui, scheme, ui_style, &groups);
+            }
             MineRoute::PeriodTables => {
-                show_period_tables(ui, scheme, ui_style, &[], &[]);
+                let periods = self.repo.get_all_period_tables();
+                let tables = self.pipeline.tables().to_vec();
+                show_period_tables(ui, scheme, ui_style, &periods, &tables);
             }
             MineRoute::Appearance => {
                 let current = self.appearance_mode.clone();
@@ -1877,6 +2029,179 @@ mod host_data_wiring {
         assert_eq!(app.schedule_week, 4, "越下界拒绝保持原周");
         let courses = app.pipeline.week_courses(&mut app.repo, app.schedule_week);
         assert_eq!(courses.len(), 1, "第 4 周仍含全周课");
+    }
+}
+
+#[cfg(test)]
+mod host_tables_wiring {
+    //! host-runtime 义务 11 (选表/复制/教务更新): AllTablesScreen.kt
+    //! :140-146 点非当前行 selectTable 留本页; :211-224 复制先命名弹窗
+    //! (suggestUniqueName 预填), :318-329 确认才建副本; SleepyNavHost
+    //! onUpdateFromJw → JwImportActivity(update=true, targetTableId),
+    //! JwImportActivity.kt:160-176 verified 源学校解析, null → finish。
+    //! 纯内存 db + 固定时钟 + 无头 ctx.run_ui。
+
+    use super::*;
+    use chrono::{NaiveDate, NaiveDateTime};
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    fn two_table_app() -> (ShellApp, i64, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(now());
+        let a = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            created_at: 100, ..TimeTable::default()
+        }).unwrap();
+        let b = app.repo.insert_table(TimeTable {
+            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            created_at: 200, ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: a, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g-1".to_owned(), ..Course::default()
+        });
+        app.reload_data();
+        app.host.session_mut().select(Tab::Mine);
+        (app, a, b)
+    }
+
+    fn ctx() -> egui::Context {
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c
+    }
+
+    fn paint_tables(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_mine_route(ui, MineRoute::AllTables, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 同 ctx 三帧: 布局帧登记交互矩形 → 按下帧 → 抬起帧
+    /// (egui clicked() = 本帧 released 且 press 命中同 widget,
+    /// 单帧塞按下+抬起事件不触发)。occurrence 选同文本第几处(0 起)。
+    fn click_text(c: &egui::Context, app: &mut ShellApp, text: &str, occurrence: usize) {
+        let first = paint_tables(c, app);
+        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).nth(occurrence).unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::AllTables, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::AllTables, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn all_tables_paints_real_rows_and_tap_selects_staying_on_page() {
+        let (mut app, a, b) = two_table_app();
+        let c = ctx();
+        let out = paint_tables(&c, &mut app);
+        let texts: Vec<String> = out.shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "甲") && texts.iter().any(|t| t == "乙"), "两行真实表名 {texts:?}");
+        assert_eq!(app.pipeline.selected_table_id(), Some(a));
+        click_text(&c, &mut app, "乙", 0);
+        assert_eq!(app.pipeline.selected_table_id(), Some(b), "点非当前行 selectTable");
+        assert_eq!(app.repo.prefs().get_current_table_id(), Some(b), "写穿 prefs");
+        assert!(app.repo.get_default_table().is_some_and(|t| t.id == b), "setDefault 同步");
+        assert_eq!(app.subpages.last().copied(), None, "留在本页不弹层 (v7.10.16w)");
+        assert_eq!(app.host.session().selected(), Tab::Mine);
+    }
+
+    #[test]
+    fn copy_action_opens_named_dialog_and_confirm_duplicates() {
+        let (mut app, a, _b) = two_table_app();
+        let c = ctx();
+        // 列表按 createdAt 降序: 乙行在上、甲行在下, 甲的副本按钮是第二处。
+        click_text(&c, &mut app, "副本", 1);
+        let dialog = app.copy_dialog.as_ref().expect("复制先命名弹窗");
+        assert_eq!(dialog.source_id, a);
+        assert_ne!(dialog.name, "甲", "suggestUniqueName 预填避让撞名");
+        let name = dialog.name.clone();
+        app.confirm_copy();
+        assert!(app.copy_dialog.is_none(), "新 id>0 关弹窗");
+        let tables = app.repo.get_all_tables();
+        let copy = tables.iter().find(|t| t.name == name).expect("副本落库");
+        assert_ne!(copy.id, a);
+        assert_eq!(app.repo.get_courses(copy.id).len(), 1, "课程随副本");
+        assert!(!copy.is_default, "副本不抢默认");
+    }
+
+    #[test]
+    fn jw_update_resolves_verified_source_and_routes_with_target() {
+        let (mut app, a, _b) = two_table_app();
+        let school = app.catalog.iter()
+            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        let mut t = app.repo.get_table(a).unwrap();
+        t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+        t.jw_school_source_verified = true;
+        app.repo.update_table_row_for_test(&t);
+        app.reload_data();
+        let req = app.jw_update_request(a).expect("verified 源应解析出学校");
+        assert_eq!(req.table_id, a);
+        assert_eq!(req.school.name, school.name);
+        app.start_jw_update(a);
+        let state = app.import_state.as_ref().expect("更新路打开导入壳");
+        assert!(state.context_has_target(), "targetTableId 注入");
+        // 未验证源 → None(基线 finish 对位: 不开路)。
+        assert!(app.jw_update_request(_b).is_none());
+    }
+
+    #[test]
+    fn edit_action_seeds_form_from_real_table() {
+        let (mut app, a, _b) = two_table_app();
+        app.open_edit_table(a);
+        assert_eq!(app.edit_form.name, "甲", "表单预填真实表名");
+        assert_eq!(app.edit_form.start_date, "2026-09-07");
+        assert_eq!(app.edit_form.max_week_text, "20");
+        assert!(!app.edit_form.rows.is_empty(), "作息行从 timeJson 播种");
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::EditTable));
     }
 }
 

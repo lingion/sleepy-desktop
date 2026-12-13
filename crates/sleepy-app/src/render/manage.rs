@@ -341,16 +341,29 @@ fn paint_table_row(
                 });
             };
             // 动作序恒为 复制 → 教务更新 → 编辑(:213-257), 图标资源缺位走文字按钮(assets 批)。
-            let paint_actions = |ui: &mut egui::Ui, action: &mut Option<TablesPageAction>| {
+            // egui 命中后注册者优先: 行级 interact 最后注册会吞掉按钮点击,
+            // Compose 语义是子 IconButton 先消费 → 按钮矩形登记, 行点击按几何分派。
+            let mut button_hits: Vec<(TablesPageAction, egui::Rect)> = Vec::new();
+            let paint_actions = |ui: &mut egui::Ui,
+                                 action: &mut Option<TablesPageAction>,
+                                 hits: &mut Vec<(TablesPageAction, egui::Rect)>| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if ui.add(egui::Button::new("副本").frame(false)).clicked() {
+                    let copy = ui.add(egui::Button::new("副本").frame(false));
+                    hits.push((TablesPageAction::Copy(table.id), copy.rect));
+                    if copy.clicked() {
                         *action = Some(TablesPageAction::Copy(table.id));
                     }
-                    if jw_entry && ui.add(egui::Button::new("更新").frame(false)).clicked() {
-                        *action = Some(TablesPageAction::UpdateFromJw(table.id));
+                    if jw_entry {
+                        let update = ui.add(egui::Button::new("更新").frame(false));
+                        hits.push((TablesPageAction::UpdateFromJw(table.id), update.rect));
+                        if update.clicked() {
+                            *action = Some(TablesPageAction::UpdateFromJw(table.id));
+                        }
                     }
-                    if ui.add(egui::Button::new("设置").frame(false)).clicked() {
+                    let edit = ui.add(egui::Button::new("设置").frame(false));
+                    hits.push((TablesPageAction::Edit(table.id), edit.rect));
+                    if edit.clicked() {
                         *action = Some(TablesPageAction::Edit(table.id));
                     }
                 });
@@ -360,7 +373,7 @@ fn paint_table_row(
                     .horizontal(|ui| {
                         identity(ui);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.horizontal(|ui| paint_actions(ui, &mut action));
+                            ui.horizontal(|ui| paint_actions(ui, &mut action, &mut button_hits));
                         });
                     })
                     .response
@@ -369,7 +382,7 @@ fn paint_table_row(
                     .vertical(|ui| {
                         ui.horizontal(|ui| identity(ui));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            paint_actions(ui, &mut action);
+                            paint_actions(ui, &mut action, &mut button_hits);
                         });
                     })
                     .response
@@ -389,14 +402,21 @@ fn paint_table_row(
                     styled_label(ui, &format!("导入于 {stamp}"), TypeToken::BodySmall, colors.subtitle);
                 });
             }
-            if action.is_none() {
-                let row = ui.interact(
-                    row_rect,
-                    ui.scope_id().with(("table_row", table.id)),
-                    egui::Sense::click(),
-                );
-                if row.clicked() && !is_current {
-                    action = Some(TablesPageAction::Select(table.id));
+            // 行级 interact 最后注册(压过文本 label 的 hover 感应, 行任意处可点);
+            // 点击落点若命中按钮矩形则分派按钮动作, 对位 Compose 子组件先消费。
+            let row = ui.interact(
+                row_rect,
+                ui.scope_id().with(("table_row", table.id)),
+                egui::Sense::click(),
+            );
+            if action.is_none() && row.clicked() {
+                let hit = row.interact_pointer_pos().and_then(|p| {
+                    button_hits.iter().find(|(_, r)| r.contains(p)).map(|(a, _)| *a)
+                });
+                match hit {
+                    Some(button_action) => action = Some(button_action),
+                    None if !is_current => action = Some(TablesPageAction::Select(table.id)),
+                    None => {}
                 }
             }
         });

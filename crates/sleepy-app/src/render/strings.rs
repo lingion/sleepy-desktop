@@ -105,6 +105,11 @@ fn en_table(key: &str) -> Option<&'static str> {
         // host-runtime 义务 11: WRONG_PAGE hint 覆盖族(values-en strings.xml:1194/518 逐字)。
         "jw_err_thu_course_page" => Some("No THU Overall Timetable course script was found. Sign in, open Overall Timetable, select the semester, then tap Import This Page."),
         "jw_err_ucas_sep_portal" => Some("You are still on the UCAS SEP portal page. After signing in, open \"Course Selection System\" from the app list, then import on the timetable page"),
+        // host-runtime 义务 11: 复制命名弹窗族(values-en strings.xml:88/470/471/1065 逐字)。
+        "all_tables_duplicate" => Some("Duplicate"),
+        "ok" => Some("OK"),
+        "cancel" => Some("Cancel"),
+        "period_table_name_taken" => Some("This name is already used by another table"),
         _ => None,
     }
 }
@@ -155,6 +160,11 @@ fn zh_table(key: &str) -> &str {
         // host-runtime 义务 11: WRONG_PAGE hint 覆盖族(values strings.xml:1220/686 逐字)。
         "jw_err_thu_course_page" => "尚未检测到清华大学「整体课表」的课程脚本。请登录选课系统、打开「整体课表」、选好学期后再点「导入此页」",
         "jw_err_ucas_sep_portal" => "您还停在中国科学院大学 SEP 门户页。请登录后在应用列表里点「选课系统」，进入课表页后再点导入",
+        // host-runtime 义务 11: 复制命名弹窗族(values strings.xml:92/623/624/1117 逐字)。
+        "all_tables_duplicate" => "创建副本",
+        "ok" => "确定",
+        "cancel" => "取消",
+        "period_table_name_taken" => "该名称已被其他课表或作息表使用",
         "mine_refresh_widgets" => "刷新所有小组件",
         // host-runtime 义务 12: 边缘预览条周文案(values-zh-rCN strings.xml:856 逐字)。
         "schedule_week_prefix" => "第 %1$d 周",
