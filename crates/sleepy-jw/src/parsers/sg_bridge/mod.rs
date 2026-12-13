@@ -9,6 +9,7 @@
 //! 不消费 serde_json::Value; 跨型转换只经显式函数, 禁静默混用。
 
 pub mod eval;
+pub mod interaction;
 pub(crate) mod java_dtoa;
 mod shim_js;
 

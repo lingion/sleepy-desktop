@@ -56,7 +56,9 @@ pub enum RespondValue {
 }
 
 impl RespondValue {
-    fn encode(&self) -> String {
+    /// 基线 reply 的值编码(JwSgAssetInteraction.kt :203-208),
+    /// interaction.rs 回灌共用此单点。
+    pub fn encode(&self) -> String {
         match self {
             RespondValue::Null => "null".to_string(),
             RespondValue::Bool(v) => v.to_string(),
