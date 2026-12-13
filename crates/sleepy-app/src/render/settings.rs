@@ -1,0 +1,528 @@
+//! render-1 义务4: screens-4 mine/设置族绘制接线。
+//! 决策唯一真源 = screens/mine 已锁模型(model/about/backup_form/settings/*),
+//! 本文件只做像素折算与绘制, 行序/键/文案一律消费模型输出。
+//! 基线视觉证据(冻结 b356e2349):
+//! - SettingsLayout.kt:64-73 pageInset/cardInset 16, cardGap/controlGap 12,
+//!   sectionGap 24, headerGap 8, descriptionGap 4, dividerInset 16, minRowHeight 52;
+//! - :390-406 classic SettingsListRow: min 52, horizontal cardInset 16,
+//!   vertical 12, disabled alpha 0.38, 间距 controlGap 12;
+//! - :349-359 glasmio 委托 SettingsPreferenceEntry(行高/内边距走
+//!   settings/layout.rs preference_row_height / preference_row_vertical_padding);
+//! - :120-124 separatorColor: glasmio LocalGlassColors.separator(glasmio 库
+//!   颜色未移植, 本层以 outlineVariant@hairline 兜底并记档 CI 金像标定),
+//!   classic outlineVariant.copy(alpha=hairline 0.3);
+//! - MineScreen.kt:129-142 header headlineMedium Bold + bodyMedium 副标题,
+//!   间距 xxs 4, 列间距 sectionGap 24;
+//! - :272-310 StatsCard: groupShape 圆角 surfaceContainer,
+//!   pad vertical md 16 / horizontal xs 8, SpaceEvenly 三列;
+//!   StatItem value headlineSmall Bold primary / label labelMedium
+//!   onSurfaceVariant, 间距 xxs 4, pad sm 12 / xxs 4;
+//!   VerticalDivider height 36 width 1 separatorColor;
+//! - :317-345 leading: classic 36dp medium 盒 primaryContainer 内 20dp
+//!   onPrimaryContainer 图标; glasmio 22dp 裸图标 primary;
+//!   highlighted 标题 primary(glasmio accent 未移植, primary 兜底记档);
+//! - :364-382 MineSettingsSection: classic headerGap 8, glasmio 无间距。
+
+use egui::Color32;
+
+use crate::screens::mine::model::{MineRoute, MineViewModel};
+use crate::screens::mine::settings::layout::{
+    disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
+    section_top_pad, SettingsStyle, CARD_GAP_DP, MIN_ROW_HEIGHT_DP, SECTION_GAP_DP,
+};
+use crate::theme::mode::alpha;
+use crate::theme::palette::WakeUpColorScheme;
+use crate::theme::shape::{corner_radius, ShapeToken};
+use crate::theme::type_scale::{text_format, TypeToken};
+
+/// 页面内边距 SettingsLayout.pageInset。
+pub const PAGE_INSET_DP: f32 = 16.0;
+/// 分组标题与卡间距 headerGap。
+pub const HEADER_GAP_DP: f32 = 8.0;
+/// 描述行距 descriptionGap。
+pub const DESCRIPTION_GAP_DP: f32 = 4.0;
+/// 行内水平间距 controlGap。
+pub const CONTROL_GAP_DP: f32 = 12.0;
+/// 分隔线内缩 dividerInset。
+pub const DIVIDER_INSET_DP: f32 = 16.0;
+
+/// classic SettingsListRow 最小行高(:72); glasmio 走 preference 单点(:469)。
+pub fn list_row_min_height(style: SettingsStyle, has_description: bool) -> f32 {
+    preference_row_height(has_description, false, style.is_glasmio())
+}
+
+/// classic vertical pad 恒 12(:404); glasmio rich?12:8(:490)。
+pub fn list_row_vertical_padding(style: SettingsStyle, has_description: bool) -> f32 {
+    if style.is_glasmio() {
+        preference_row_vertical_padding(has_description, false)
+    } else {
+        12.0
+    }
+}
+
+/// MineScreen leading 形态(:317-345)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LeadingBox {
+    Boxed { box_size: f32, icon_size: f32 },
+    BareIcon { icon_size: f32 },
+}
+
+/// classic 36dp medium 盒内 20dp 图标; glasmio 22dp 裸图标。
+pub fn mine_leading_box(style: SettingsStyle) -> LeadingBox {
+    if style.is_glasmio() {
+        LeadingBox::BareIcon { icon_size: 22.0 }
+    } else {
+        LeadingBox::Boxed { box_size: 36.0, icon_size: 20.0 }
+    }
+}
+
+/// StatItem value 色(:301): primary。
+pub fn stat_item_value_color(scheme: &WakeUpColorScheme) -> Color32 {
+    scheme.primary
+}
+
+/// StatsCard 竖分隔线高(:283): 36dp。
+pub fn stat_divider_height() -> f32 {
+    36.0
+}
+
+/// separatorColor(:120-124)。glasmio LocalGlassColors.separator 未移植,
+/// 以 outlineVariant@hairline 兜底(CI 金像标定清单记录)。
+pub fn mine_separator_color(scheme: &WakeUpColorScheme, _style: SettingsStyle) -> Color32 {
+    let rgba = scheme.outline_variant.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(
+        rgba[0],
+        rgba[1],
+        rgba[2],
+        (alpha::HAIRLINE * 255.0).round() as u8,
+    )
+}
+
+fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+    let mut format = text_format(token);
+    format.color = color;
+    let job = egui::text::LayoutJob::single_section(text.to_string(), format);
+    ui.add(egui::Label::new(job));
+}
+
+/// mine 入口行帧动作: 路由目标。
+pub type SettingsAction = MineRoute;
+
+/// 通用设置行(SettingsListRow 消费面): 标题/描述/leading/开关/单选/箭头。
+/// enabled=false 时整行 alpha 走 disabled_alpha 单点。
+pub fn show_settings_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    description: Option<&str>,
+    enabled: bool,
+    highlighted: bool,
+    show_top_separator: bool,
+    leading: bool,
+) -> bool {
+    let has_desc = crate::screens::mine::settings::layout::shows_description(description);
+    if show_top_separator {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().rect_filled(
+            rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
+            0.0,
+            mine_separator_color(scheme, style),
+        );
+    }
+    let min_h = list_row_min_height(style, has_desc);
+    let pad = list_row_vertical_padding(style, has_desc);
+    let dim = if enabled { 1.0 } else { disabled_alpha(style) };
+    let title_color = if highlighted {
+        scheme.primary // glasmio accent 未移植, primary 兜底记档
+    } else {
+        scheme.on_surface
+    };
+    let response = ui
+        .horizontal(|ui| {
+            ui.set_min_height(min_h);
+            ui.add_space(pad);
+            ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
+            if leading {
+                match mine_leading_box(style) {
+                    LeadingBox::Boxed { box_size, icon_size } => {
+                        let (box_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(box_size, box_size),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().rect_filled(
+                            box_rect,
+                            corner_radius(ShapeToken::Medium),
+                            scheme.primary_container,
+                        );
+                        let inner = egui::Rect::from_center_size(box_rect.center(), egui::vec2(icon_size, icon_size));
+                        ui.painter().rect_filled(inner, icon_size / 4.0, scheme.on_primary_container);
+                    }
+                    LeadingBox::BareIcon { icon_size } => {
+                        let (icon_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(icon_size, icon_size),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().circle_filled(icon_rect.center(), icon_size / 2.0, scheme.primary);
+                    }
+                }
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                let title_rgba = title_color.to_srgba_unmultiplied();
+                let dimmed_title = Color32::from_rgba_unmultiplied(
+                    title_rgba[0],
+                    title_rgba[1],
+                    title_rgba[2],
+                    (title_rgba[3] as f32 * dim) as u8,
+                );
+                // itemStyle bodyMedium(:75-107)。
+                styled_label(ui, title, TypeToken::BodyMedium, dimmed_title);
+                if has_desc {
+                    styled_label(ui, description.unwrap_or(""), TypeToken::BodySmall, scheme.on_surface_variant);
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // disclosure 箭头资源缺位, 折算右缘小三角(assets 批)。
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 22.0), egui::Sense::hover());
+                ui.painter().line_segment(
+                    [rect.center_top(), rect.center_bottom()],
+                    egui::Stroke::new(1.0, scheme.on_surface_variant),
+                );
+            });
+            ui.add_space(pad);
+        })
+        .response;
+    let interact = ui.interact(
+        response.rect,
+        ui.scope_id().with(("settings_row", title)),
+        egui::Sense::click(),
+    );
+    enabled && interact.clicked()
+}
+
+/// 我的页整页(MineScreen 消费面): header → stats → 分组卡 → 关于卡。
+pub fn show_mine_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    view: &MineViewModel,
+) -> Option<SettingsAction> {
+    let mut action = None;
+    egui::Frame::new()
+        .inner_margin(egui::Margin::same(PAGE_INSET_DP as i8))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = SECTION_GAP_DP;
+            // Header(:129-142): headlineMedium Bold + bodyMedium, xxs 4。
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                styled_label(ui, &view.header_title, TypeToken::HeadlineMedium, scheme.on_background);
+                styled_label(ui, &view.header_subtitle, TypeToken::BodyMedium, scheme.on_surface_variant);
+            });
+            // StatsCard(:272-296): groupShape 圆角, vertical 16 / horizontal 8。
+            egui::Frame::new()
+                .fill(scheme.surface_container)
+                .corner_radius(group_corner_dp(style))
+                .inner_margin(egui::Margin::symmetric(8, 16))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let cell_width = ui.available_width() / 3.0;
+                        for (index, stat) in view.stats.iter().enumerate() {
+                            if index > 0 {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(1.0, stat_divider_height()),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter()
+                                    .rect_filled(rect, 0.0, mine_separator_color(scheme, style));
+                            }
+                            let response = ui
+                                .allocate_ui_with_layout(
+                                    egui::vec2(cell_width, 0.0),
+                                    egui::Layout::top_down(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.y = 4.0;
+                                        styled_label(ui, &stat.value, TypeToken::HeadlineSmall, stat_item_value_color(scheme));
+                                        styled_label(ui, &stat.label, TypeToken::LabelMedium, scheme.on_surface_variant);
+                                    },
+                                )
+                                .response;
+                            if ui
+                                .interact(
+                                    response.rect,
+                                    ui.scope_id().with(("mine_stat", index)),
+                                    egui::Sense::click(),
+                                )
+                                .clicked()
+                            {
+                                action = Some(stat.route);
+                            }
+                        }
+                    });
+                });
+            // 分组卡(:159-227): classic headerGap 8 / glasmio 无间距(:364-382)。
+            for (index, section) in view.sections.iter().enumerate() {
+                ui.add_space(section_top_pad(index == 0));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y =
+                        if style.is_glasmio() { 0.0 } else { HEADER_GAP_DP };
+                    // headingStyle: glasmio labelLarge / classic titleSmall(:75-107)。
+                    let title_token =
+                        if style.is_glasmio() { TypeToken::LabelLarge } else { TypeToken::TitleSmall };
+                    let title_color = if style.is_glasmio() {
+                        scheme.on_surface_variant
+                    } else {
+                        scheme.on_surface
+                    };
+                    styled_label(ui, &section.title, title_token, title_color);
+                    egui::Frame::new()
+                        .fill(scheme.surface_container)
+                        .corner_radius(group_corner_dp(style))
+                        .show(ui, |ui| {
+                            for entry in &section.entries {
+                                if show_settings_row(
+                                    ui,
+                                    scheme,
+                                    style,
+                                    &entry.label,
+                                    entry.detail.as_deref(),
+                                    true,
+                                    entry.highlighted,
+                                    entry.show_top_separator,
+                                    entry.has_icon,
+                                ) {
+                                    action = Some(entry.route);
+                                }
+                            }
+                        });
+                });
+            }
+            // 关于卡(:229-241): 无分组标题。
+            ui.add_space(CARD_GAP_DP);
+            egui::Frame::new()
+                .fill(scheme.surface_container)
+                .corner_radius(group_corner_dp(style))
+                .show(ui, |ui| {
+                    if show_settings_row(
+                        ui,
+                        scheme,
+                        style,
+                        &view.about.label,
+                        view.about.detail.as_deref(),
+                        true,
+                        view.about.highlighted,
+                        view.about.show_top_separator,
+                        view.about.has_icon,
+                    ) {
+                        action = Some(view.about.route);
+                    }
+                });
+            ui.add_space(MIN_ROW_HEIGHT_DP * 0.0); // 底部 navExtra 由宿主壳注入
+        });
+    action
+}
+
+/// 通用设置页(GeneralSettingsScreen 消费面): 行序走 general_page_rows 单点。
+/// 语言五段/撤回三段的选择回传由宿主按 key 路由, 本层只画行与开关。
+pub fn show_general_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    language_label: &str,
+    high_refresh: &mut bool,
+    undo_depth_text: &mut String,
+) -> Option<&'static str> {
+    let mut clicked_key = None;
+    for row in crate::screens::mine::settings::general::general_page_rows() {
+        if row.is_section_title {
+            styled_label(ui, row.key, TypeToken::TitleSmall, scheme.on_surface);
+            continue;
+        }
+        match row.key {
+            "settings_language" => {
+                if show_settings_row(
+                    ui, scheme, style, row.key, Some(language_label), true, false,
+                    row.show_top_separator, false,
+                ) {
+                    clicked_key = Some(row.key);
+                }
+            }
+            "settings_high_refresh" => {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(list_row_min_height(style, false));
+                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.checkbox(high_refresh, "");
+                    });
+                });
+            }
+            "settings_undo_field" => {
+                ui.add(egui::TextEdit::singleline(undo_depth_text));
+            }
+            _ => {
+                if show_settings_row(
+                    ui, scheme, style, row.key, None, true, false,
+                    row.show_top_separator, false,
+                ) {
+                    clicked_key = Some(row.key);
+                }
+            }
+        }
+    }
+    clicked_key
+}
+
+/// 小组件设置页行序消费(widget_page_rows 单点): 回传被点行 key 或被拨开关。
+pub fn show_widget_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    items_non_empty: bool,
+    colorless: &mut bool,
+    separator: &mut bool,
+    vert_punct: &mut bool,
+) -> Option<&'static str> {
+    use crate::screens::mine::settings::widget::{widget_page_rows, WidgetRowKind};
+    let mut clicked_key = None;
+    for row in widget_page_rows(items_non_empty) {
+        match row.kind {
+            WidgetRowKind::CardTitle | WidgetRowKind::SectionTitle => {
+                styled_label(ui, row.key, TypeToken::TitleSmall, scheme.on_surface);
+            }
+            WidgetRowKind::Toggle(kind) => {
+                let value: &mut bool = match kind {
+                    crate::screens::mine::settings::widget::WidgetToggle::Colorless => &mut *colorless,
+                    crate::screens::mine::settings::widget::WidgetToggle::Separator => &mut *separator,
+                    crate::screens::mine::settings::widget::WidgetToggle::VertPunct => &mut *vert_punct,
+                };
+                ui.horizontal(|ui| {
+                    ui.set_min_height(list_row_min_height(style, false));
+                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.checkbox(value, "");
+                    });
+                });
+            }
+            WidgetRowKind::Navigation | WidgetRowKind::RefreshButton => {
+                if show_settings_row(
+                    ui, scheme, style, row.key, None, true, false, false, false,
+                ) {
+                    clicked_key = Some(row.key);
+                }
+            }
+        }
+    }
+    clicked_key
+}
+
+/// 提醒页行序消费(reminder_page_rows 单点): 卡片标题按 key 画, 开关状态回传宿主。
+pub fn show_reminder_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    gates: &crate::screens::mine::settings::reminder::ReminderGatesSnapshot,
+    attention: bool,
+    master: &mut bool,
+) -> Option<&'static str> {
+    use crate::screens::mine::settings::reminder::{reminder_page_rows, ReminderPageRowKind};
+    let mut clicked_key = None;
+    for row in reminder_page_rows(gates, attention) {
+        match row.kind {
+            ReminderPageRowKind::MasterCard => {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(list_row_min_height(style, false));
+                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.checkbox(master, "");
+                    });
+                });
+            }
+            ReminderPageRowKind::AttentionBanner => {
+                styled_label(ui, row.key, TypeToken::BodySmall, scheme.error);
+            }
+            ReminderPageRowKind::TableReminderCard { master_enabled } => {
+                if show_settings_row(
+                    ui, scheme, style, row.key, None, master_enabled, false, false, false,
+                ) {
+                    clicked_key = Some(row.key);
+                }
+            }
+            ReminderPageRowKind::Card | ReminderPageRowKind::Navigate => {
+                if show_settings_row(
+                    ui, scheme, style, row.key, None, true, false, false, false,
+                ) {
+                    clicked_key = Some(row.key);
+                }
+            }
+        }
+    }
+    clicked_key
+}
+
+/// 备份页行序消费(backup_page_rows 单点): 本地动作可用性走 local_actions_enabled。
+pub fn show_backup_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    migration_busy: bool,
+    webdav_busy: bool,
+) -> Option<&'static str> {
+    use crate::screens::mine::backup_form::{backup_page_rows, local_actions_enabled, BackupRowKind};
+    let enabled = local_actions_enabled(migration_busy, webdav_busy);
+    let mut clicked_key = None;
+    for row in backup_page_rows() {
+        match row {
+            BackupRowKind::Description => {
+                styled_label(ui, "backup_description", TypeToken::BodySmall, scheme.on_surface_variant);
+            }
+            BackupRowKind::LocalCreate | BackupRowKind::LocalRestore | BackupRowKind::WebDavCard => {
+                let key = match row {
+                    BackupRowKind::LocalCreate => "backup_local_create",
+                    BackupRowKind::LocalRestore => "backup_local_restore",
+                    _ => "backup_webdav_card",
+                };
+                if show_settings_row(ui, scheme, style, key, None, enabled, false, false, false) {
+                    clicked_key = Some(key);
+                }
+            }
+        }
+    }
+    clicked_key
+}
+
+/// 关于页卡片序消费(about_page_cards 单点)。
+pub fn show_about_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    version_detail: &str,
+) -> Option<&'static str> {
+    let mut clicked_key = None;
+    for card in crate::screens::mine::about::about_page_cards() {
+        let detail = if card.key == "about_version_detail" { Some(version_detail) } else { None };
+        if show_settings_row(ui, scheme, style, card.key, detail, true, false, false, false) {
+            clicked_key = Some(card.key);
+        }
+    }
+    clicked_key
+}
+
+/// 外观页分区序消费(appearance_sections 单点): 分区标题 + 选项行由宿主注入内容。
+/// section_first 决定 section_top_pad(0 / sectionGap-cardGap)。
+pub fn show_appearance_sections(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    mut content: impl FnMut(&mut egui::Ui, &str),
+) {
+    for section in crate::screens::mine::settings::appearance::appearance_sections() {
+        ui.add_space(section_top_pad(section.first));
+        let title_token =
+            if style.is_glasmio() { TypeToken::LabelLarge } else { TypeToken::TitleSmall };
+        styled_label(ui, section.key, title_token, scheme.on_surface);
+        egui::Frame::new()
+            .fill(scheme.surface_container)
+            .corner_radius(group_corner_dp(style))
+            .show(ui, |ui| content(ui, section.key));
+    }
+}
