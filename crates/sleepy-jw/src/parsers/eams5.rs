@@ -105,7 +105,9 @@ fn parse_week_ranges(week_indexes: &str) -> Vec<(i32, i32, i32)> {
         if first < 1 || last < first {
             return Vec::new();
         }
-        let marker = [g(3), g(4)].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_lowercase();
+        // 基线 L329 groupValues.drop(3).firstOrNull { isNotEmpty }: 组 3 裸标记 /
+        // 组 4 周(单) / 组 5 无周前缀裸括号, 三组按序取首个非空(审查 F1 补组 5)。
+        let marker = [g(3), g(4), g(5)].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_lowercase();
         let parity = match marker.as_str() {
             "单" | "odd" => 1,
             "双" | "even" => 2,

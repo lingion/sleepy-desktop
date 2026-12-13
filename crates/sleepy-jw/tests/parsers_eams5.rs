@@ -282,6 +282,73 @@ fn parse_week_ranges_empty_weeks_no_courses() {
     assert!(gen(&one_activity("")).is_empty());
 }
 
+// ══ 裸括号 parity 形态(审查 F1 回归锁) ══
+// 基线 JwEams5Parser.kt L322 正则第三备选 `\(([单双]|odd|even)周?\)` 为捕获组 5,
+// L329 drop(3) 读组 3/4/5; 基线测试类 42 例未覆盖该形态, 本锁按基线正则语义补对照。
+
+#[test]
+fn parse_week_ranges_bare_paren_odd_1_16_type_1() {
+    let cs = gen(&one_activity("1-16(单)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((1, 16, 1), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_even_start_lifts_to_2() {
+    let cs = gen(&one_activity("1-16(双)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((2, 16, 2), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_english_odd_type_1() {
+    let cs = gen(&one_activity("1-16(odd)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((1, 16, 1), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_english_even_case_insensitive() {
+    let cs = gen(&one_activity("1-16(EVEN)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((2, 16, 2), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_odd_zhou_suffix() {
+    let cs = gen(&one_activity("1-16(单周)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((1, 16, 1), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_fullwidth_paren_normalized() {
+    let cs = gen(&one_activity("1-16（双）"));
+    assert_eq!(1, cs.len());
+    assert_eq!((2, 16, 2), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_2_16_even_start_stays_2() {
+    let cs = gen(&one_activity("2-16(双)"));
+    assert_eq!(1, cs.len());
+    assert_eq!((2, 16, 2), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+}
+
+#[test]
+fn parse_week_ranges_bare_paren_2_2_odd_start_exceeds_last_drops_segment() {
+    // 2-2(单): parity=1, start 抬到 3 > last 2, continue 丢段, 整体无课。
+    assert!(gen(&one_activity("2-2(单)")).is_empty());
+}
+
+#[test]
+fn parse_week_ranges_mixed_bare_paren_per_segment() {
+    let cs = gen(&one_activity("1-8(单),9-16(双)"));
+    assert_eq!(2, cs.len());
+    assert_eq!((1, 8, 1), (cs[0].start_week, cs[0].end_week, cs[0].course_type));
+    assert_eq!((10, 16, 2), (cs[1].start_week, cs[1].end_week, cs[1].course_type));
+}
+
 // ══ teacher 多形态 fallback ══
 
 fn teacher_activity(fields: &str) -> String {
