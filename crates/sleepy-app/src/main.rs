@@ -221,6 +221,12 @@ struct ShellApp {
     float_state: CourseFloatState,
     float_return: FloatReturnHost,
     last_frame_time: Option<f64>,
+    // 义务 12: 边缘预览条挂点 — 课表外壳矩形(paint_schedule 逐帧登记,
+    // 基线触发线锚可视表格外壳缘) + 当前周/最大周(数据管线接真值前的
+    // 会话态; 周翻页手势归义务 13/数据管线批)。
+    schedule_grid_rect: Option<egui::Rect>,
+    schedule_week: i32,
+    schedule_max_week: i32,
 }
 
 impl ShellApp {
@@ -285,6 +291,9 @@ impl ShellApp {
             float_state: CourseFloatState::default(),
             float_return: FloatReturnHost::new(),
             last_frame_time: None,
+            schedule_grid_rect: None,
+            schedule_week: 1,
+            schedule_max_week: 0,
         }
     }
 
@@ -458,9 +467,32 @@ impl eframe::App for ShellApp {
             );
             let neutral = course_neutral_argb(scheme);
             let argb = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            // 义务 12: 阴影/把手/卡内文字随 CourseOverlayCard 管线补齐,
+            // 副信息/灰显样式取 prefs 真值(与课表页卡同源)。
+            let style = sleepy_app::render::pages::ScheduleCardStyle {
+                sub_info: self.prefs.get_grid_sub_info(),
+                holiday_style: self.prefs.get_holiday_style(),
+            };
             sleepy_app::render::float_host::paint_float_card(
-                ui, &self.float_state, env.scale, env.corner_ratio, |_| argb,
+                ui, &self.float_state, &env, scheme, &style, dark, |_| argb,
             );
+        }
+        // 义务 12: 边缘预览条(CourseTableView.kt:1468-1484) — 拖拽压边
+        // 期间左右各挂一候选, 容器 = 课表外壳矩形(paint_schedule 逐帧登记)。
+        if let Some(container) = self.schedule_grid_rect {
+            let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+                &self.prefs,
+                ui.ctx().pixels_per_point(),
+                ui.ctx().zoom_factor(),
+            );
+            if let Some((left, right)) = sleepy_app::render::peek::edge_peek_candidates(
+                &self.float_state,
+                self.schedule_week,
+                self.schedule_max_week,
+            ) {
+                sleepy_app::render::peek::paint_edge_peek(ui, container, &left, env.scale, scheme);
+                sleepy_app::render::peek::paint_edge_peek(ui, container, &right, env.scale, scheme);
+            }
         }
     }
 }
@@ -605,6 +637,8 @@ impl ShellApp {
     }
 
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+        // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
+        self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
         // 数据管线归 host-runtime: 课程空, 作息 None → 绘制面空态早退。
         let courses: Vec<sleepy_core::model::Course> = Vec::new();
         // 义务 15: 课表页与浮卡同源 prefs 实值 env。

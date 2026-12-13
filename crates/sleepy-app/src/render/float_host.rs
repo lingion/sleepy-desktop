@@ -94,15 +94,20 @@ impl FloatReturnHost {
 /// (FloatOccurrence.kt:487 / CourseTableView.kt:1739), 底 = pick 课色;
 /// peek_progress/edge_dir 不驱动卡体形状(基线 progress 只驱动预览条
 /// alpha/shrink, EdgePeek.kt:84-90)。peek 0/16 取侧(16*scale)属
-/// FloatEdgePeek 预览条绘制面, 本批不交付, 记档递延(host-runtime/后续
-/// 绘制批), 禁 graft 到卡体。
+/// FloatEdgePeek 预览条(render::peek::paint_edge_peek), 禁 graft 到卡体。
 /// 位置/尺寸取 CourseFloatState x/y/width/height(归位循环写回的同一真源)。
-/// 卡内课程文本/编辑弹窗/阴影/把手绘制归 host-runtime 手势批, 本层只落卡体。
+/// host-runtime 义务 12 补齐: 阴影 6*scale(FloatOccurrence.kt:493,
+/// 桌面以 epaint Shadow blur 对位 Compose elevation, 黑影 alpha 0.30
+/// 为桌面标定值列 CI 清单); 上下 14dp 把手区中央 16x3 primary 胶囊
+/// (:513-531, dp 不乘 scale 基线原样); 卡内文字复用 CourseOverlayCard
+/// 管线单点 paint_course_card_contents。编辑弹窗绘制归后续批。
 pub fn paint_float_card(
     ui: &mut egui::Ui,
     state: &CourseFloatState,
-    scale: f32,
-    corner_ratio: f32,
+    env: &crate::render::pages::SchedulePageEnv,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    style: &crate::render::pages::ScheduleCardStyle,
+    dark: bool,
     color_of: impl Fn(&sleepy_core::model::Course) -> u32,
 ) {
     let Some(course) = state.course.as_ref() else {
@@ -112,16 +117,45 @@ pub fn paint_float_card(
         egui::pos2(state.x, state.y),
         egui::vec2(state.width, state.height),
     );
-    let corner = crate::screens::schedule::grid::course_card_corner_dp(scale, corner_ratio);
+    let corner =
+        crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
     let argb = color_of(course);
-    let mut fill = egui::Color32::from_rgb(
+    let bg = egui::Color32::from_rgb(
         ((argb >> 16) & 0xFF) as u8,
         ((argb >> 8) & 0xFF) as u8,
         (argb & 0xFF) as u8,
     );
-    if state.is_grey {
+    let fill = if state.is_grey {
         // 灰日整卡降透明度(基线 effectiveBg inactive, CourseTableView.kt:1752)。
-        fill = crate::render::theme::with_alpha(fill, crate::theme::mode::alpha::INACTIVE);
+        crate::render::theme::with_alpha(bg, crate::theme::mode::alpha::INACTIVE)
+    } else {
+        bg
+    };
+    let painter = ui.painter();
+    // 阴影投自卡体矩形, 先画(shadow 在 background 之下)。
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 0],
+        blur: (6.0 * env.scale).round().clamp(0.0, 255.0) as u8,
+        spread: 0,
+        color: egui::Color32::from_black_alpha(77),
+    };
+    painter.add(shadow.as_shape(rect, corner));
+    painter.rect_filled(rect, corner, fill);
+    // 卡内文字(CourseOverlayCard 复用单点)。
+    let palette_dark = crate::theme::course_color::is_palette_dark(if dark {
+        crate::theme::palette::dark_course_palette_primary()
+    } else {
+        crate::theme::palette::light_course_palette_primary()
+    });
+    crate::render::pages::paint_course_card_contents(
+        painter, scheme, rect, course, bg, env, style, state.is_grey, palette_dark,
+    );
+    // 上下把手: 14dp 命中区中央 16x3 primary 胶囊(FloatOccurrence.kt:513-531)。
+    let handle = egui::vec2(16.0, 3.0);
+    let pill = ((handle.y / 2.0).round().max(1.0)) as u8;
+    for top in [true, false] {
+        let cy = if top { rect.top() + 7.0 } else { rect.bottom() - 7.0 };
+        let hr = egui::Rect::from_center_size(egui::pos2(rect.center().x, cy), handle);
+        painter.rect_filled(hr, pill, scheme.primary);
     }
-    ui.painter().rect_filled(rect, corner, fill);
 }

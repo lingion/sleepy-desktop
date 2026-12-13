@@ -599,24 +599,38 @@ fn paint_course_card(
     is_grey: bool,
     palette_dark: bool,
 ) {
-    use crate::render::theme::with_alpha;
-    use crate::theme::course_color::text_color_on_color;
-    use crate::theme::mode::alpha;
-
     let bg = Color32::from_rgb(
         ((base_argb >> 16) & 0xFF) as u8,
         ((base_argb >> 8) & 0xFF) as u8,
         (base_argb & 0xFF) as u8,
     );
-    let fg = text_color_on_color(bg, palette_dark, scheme.on_surface);
-    let (bg, fg) = if is_grey {
-        (with_alpha(bg, alpha::INACTIVE), with_alpha(fg, alpha::INACTIVE))
-    } else {
-        (bg, fg)
-    };
-    let strike = is_grey && style.holiday_style == "strikethrough";
     let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
     painter.rect_filled(card_rect, corner, bg);
+    paint_course_card_contents(painter, scheme, card_rect, course, bg, env, style, is_grey, palette_dark);
+}
+
+/// 卡内文字管线(CourseOverlayCard 文字段): 浮卡(FloatingOccurrenceCard
+/// 复用 CourseOverlayCard)与网格卡共用单点。底色由调用方落形后传入
+/// (浮卡灰日只降底 alpha, 文字基线走 effectiveFg 同网格 — 保持一致)。
+#[allow(clippy::too_many_arguments)]
+pub fn paint_course_card_contents(
+    painter: &egui::Painter,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    card_rect: Rect,
+    course: &Course,
+    bg: Color32,
+    env: &SchedulePageEnv,
+    style: &ScheduleCardStyle,
+    is_grey: bool,
+    palette_dark: bool,
+) {
+    use crate::render::theme::with_alpha;
+    use crate::theme::course_color::text_color_on_color;
+    use crate::theme::mode::alpha;
+
+    let fg = text_color_on_color(bg, palette_dark, scheme.on_surface);
+    let fg = if is_grey { with_alpha(fg, alpha::INACTIVE) } else { fg };
+    let strike = is_grey && style.holiday_style == "strikethrough";
 
     let inner = 4.0 * env.scale;
     let content = Rect::from_min_max(

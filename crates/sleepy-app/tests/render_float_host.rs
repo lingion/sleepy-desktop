@@ -143,15 +143,25 @@ fn record_card(state: &CourseFloatState, scale: f32, corner_ratio: f32, argb: u3
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
         ..Default::default()
     };
+    let env = sleepy_app::render::pages::SchedulePageEnv {
+        scale,
+        corner_ratio,
+        ..Default::default()
+    };
+    let scheme = sleepy_app::theme::palette::light_scheme();
+    let style = sleepy_app::render::pages::ScheduleCardStyle::default();
     let mut output = ctx.run_ui(input, |ui| {
-        sleepy_app::render::float_host::paint_float_card(ui, state, scale, corner_ratio, |_| argb);
+        sleepy_app::render::float_host::paint_float_card(ui, state, &env, &scheme, &style, false, |_| argb);
     });
     output.textures_delta.clear();
     output
         .shapes
         .iter()
         .filter_map(|c| match &c.shape {
-            Shape::Rect(r) if (r.rect.width() - 80.0).abs() < 0.5 => Some((r.corner_radius, r.fill)),
+            // 义务 12 后卡体前先落阴影(同矩形 blur>0), 卡体取无 blur 矩形。
+            Shape::Rect(r) if (r.rect.width() - 80.0).abs() < 0.5 && r.blur_width == 0.0 => {
+                Some((r.corner_radius, r.fill))
+            }
             _ => None,
         })
         .next()
