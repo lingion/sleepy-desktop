@@ -201,3 +201,31 @@ fn finish_is_noop_and_completion_without_submission_reports_error() {
         other => panic!("期望 WiseduResult, 实际 {other:?}"),
     }
 }
+#[test]
+fn wisedu_result_data_string_feeds_sg_asset_parser_seam_unchanged() {
+    // 桥执行面出口 → jw-4 已落地解析面的字符串接缝:
+    // WiseduResult 载荷的 data 字段(saveImportedCourses 暂存原文)
+    // 逐字节喂 sg_asset::generate, 与直接调用解析面结果一致。
+    let courses_json = r#"[{"name":"高等数学","teacher":"张","position":"A101","day":1,"startSection":1,"endSection":2,"weeks":[1,2,3,4,5,6,7,8],"credit":4}]"#;
+    let vendor = format!(
+        "(function(){{ window.shiguangBridgePromise.saveImportedCourses('{}').then(function(){{ window.shiguangBridge.notifyTaskCompletion(); }}); }})();",
+        courses_json.replace('\\', "\\\\").replace('\'', "\\'")
+    );
+    let mut session = SgBridgeSession::start("sess", &vendor).expect("脚本执行成功");
+    session.run_until_idle();
+    let events = session.drain_events();
+    assert_eq!(1, events.len());
+    let payload = match &events[0] {
+        BridgeEvent::WiseduResult(json) => json.clone(),
+        other => panic!("期望 WiseduResult, 实际 {other:?}"),
+    };
+    let root = sleepy_jw::orgjson::next_value(&payload).expect("载荷是 JSON 对象");
+    let data = root.get("data").and_then(|v| v.as_str()).expect("data 是字符串");
+    assert_eq!(courses_json, data, "暂存原文逐字节回收");
+    let via_bridge = sleepy_jw::parsers::sg_asset::generate(data);
+    let direct = sleepy_jw::parsers::sg_asset::generate(courses_json);
+    assert_eq!(direct, via_bridge);
+    assert_eq!(1, via_bridge.len());
+    assert_eq!("高等数学", via_bridge[0].name);
+    assert_eq!((1, 1, 2, 1, 8), (via_bridge[0].day, via_bridge[0].start_node, via_bridge[0].end_node, via_bridge[0].start_week, via_bridge[0].end_week));
+}
