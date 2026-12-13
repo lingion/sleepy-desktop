@@ -1,0 +1,67 @@
+//! host-runtime 义务 7(widgets-2 F7 递延): 四桌面文案键中英双语补齐。
+//! 真源 = task-widgets-2-report.md §7 建议表(基线 res 无条目, desktop_new)。
+//! 机制沿用 render-1 单点惯例: 文案单点只在 strings.rs 存一份,
+//! 别名先 canonical 再查表; 英文表缺席键回落中文单点(禁裸键上屏);
+//! 未知键原样返回(数据面课程名/表名不误伤)。
+
+use sleepy_app::render::strings::{resolve_string, resolve_string_locale};
+
+#[test]
+fn four_desktop_keys_resolve_verbatim_en_per_widgets2_report() {
+    assert_eq!(
+        resolve_string_locale("settings_widget_always_on_top", "en"),
+        "Always on top"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_widget_click_through", "en"),
+        "Click-through"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_widget_position_locked", "en"),
+        "Lock position"
+    );
+    assert_eq!(
+        resolve_string_locale("widget_create_floating_title", "en"),
+        "Create floating widget"
+    );
+}
+
+#[test]
+fn four_desktop_keys_zh_unchanged_single_point() {
+    // zh-CN 与旧入口 resolve_string 完全一致(单点唯一真源)。
+    for (key, zh) in [
+        ("settings_widget_always_on_top", "总在最前"),
+        ("settings_widget_click_through", "点击穿透"),
+        ("settings_widget_position_locked", "锁定位置"),
+        ("widget_create_floating_title", "创建悬浮小窗"),
+    ] {
+        assert_eq!(resolve_string_locale(key, "zh-CN"), zh);
+        assert_eq!(resolve_string(key), zh);
+    }
+}
+
+#[test]
+fn en_absent_key_falls_back_to_zh_single_point_no_bare_keys() {
+    // 英文表未覆盖的基线键回落中文单点, 禁裸键上屏。
+    assert_eq!(resolve_string_locale("settings_language", "en"), "语言 / Language");
+    assert_eq!(resolve_string_locale("today_today", "en"), "今天");
+}
+
+#[test]
+fn unknown_key_passes_through_in_any_locale() {
+    assert_eq!(resolve_string_locale("高等数学", "en"), "高等数学");
+    assert_eq!(resolve_string_locale("高等数学", "zh-CN"), "高等数学");
+}
+
+#[test]
+fn en_locale_variants_and_aliases_share_canonical_layer() {
+    // en-US/en-GB 等变体一律按 en 前缀; 别名先 canonical 再查表。
+    assert_eq!(
+        resolve_string_locale("settings_widget_always_on_top", "en-US"),
+        "Always on top"
+    );
+    assert_eq!(
+        resolve_string_locale("widget_edit_wide_grid", "en"),
+        resolve_string("widget_wide_grid_preview")
+    );
+}

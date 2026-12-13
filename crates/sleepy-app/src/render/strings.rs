@@ -64,6 +64,36 @@ fn canonical(key: &str) -> &str {
 
 /// 键 → 中文文案单点。未知键原样返回。
 pub fn resolve_string(key: &str) -> String {
+    resolve_string_locale(key, "zh-CN")
+}
+
+/// host-runtime 义务 7: 带 locale 的单点解析。en 前缀走英文表
+/// (widgets-2 §7 desktop_new 四键), 表缺席键回落中文单点(禁裸键上屏);
+/// 其余 locale 一律中文(基线运行时只有 zh-CN/en 两档)。
+/// 别名层共用 canonical, 文案仍只存一份。
+pub fn resolve_string_locale(key: &str, locale: &str) -> String {
+    let key = canonical(key);
+    if locale.starts_with("en") {
+        if let Some(en) = en_table(key) {
+            return en.to_string();
+        }
+    }
+    zh_table(key).to_string()
+}
+
+/// desktop_new 英文表(task-widgets-2-report.md §7 建议英文逐字)。
+/// 基线 res 无这四键条目, 英文真源即该建议表。
+fn en_table(key: &str) -> Option<&'static str> {
+    match key {
+        "settings_widget_always_on_top" => Some("Always on top"),
+        "settings_widget_click_through" => Some("Click-through"),
+        "settings_widget_position_locked" => Some("Lock position"),
+        "widget_create_floating_title" => Some("Create floating widget"),
+        _ => None,
+    }
+}
+
+fn zh_table(key: &str) -> &str {
     let key = canonical(key);
     match key {
         "about_author" => "作者",
@@ -255,7 +285,6 @@ pub fn resolve_string(key: &str) -> String {
         "edit_policy_none" => "不更改作息表",
         other => other,
     }
-    .to_string()
 }
 
 // N3: 画廊标题决策唯一真源 = screens/widgets/gallery.rs 已锁单点
