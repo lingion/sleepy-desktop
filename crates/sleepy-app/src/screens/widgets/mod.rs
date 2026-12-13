@@ -4,6 +4,7 @@
 //! 五形态几何/尺寸档位/画廊分组单点全在 widgets-1 widgets/ 域, 本层只消费;
 //! 平台窗口壳(egui viewport 创建/置顶/穿透)归 desktop 批, 本层交付窗口请求模型。
 
+pub mod create;
 pub mod edit;
 pub mod gallery;
 pub mod management;
