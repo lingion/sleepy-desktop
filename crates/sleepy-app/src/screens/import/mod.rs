@@ -4,5 +4,6 @@
 pub mod ai_prompt;
 pub mod draft_box;
 pub mod entry;
+pub mod preview_chain;
 pub mod preview_ui;
 pub mod receiver;
