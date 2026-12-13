@@ -4,8 +4,10 @@
 //!   sectionGap=24(lg), headerGap=8(xs), descriptionGap=4(xxs), dividerInset=16,
 //!   minRowHeight=52 (:72); Theme.kt:408-415 Spacing 值;
 //! - :75-76 isGlasmioSettings = LiquidGlass && GlassHost != null;
-//! - :102-107 groupShape = glasmio medium / classic shapes.large;
-//!   SettingsCards.kt:123,241 LiquidGlass classic 分支 FlClashGlassShape(26f);
+//! - :102-107 groupShape = glasmio medium (Glasmio 0.1.4 = 26dp,
+//!   glasmio-core GlasmioTheme.kt:33) / classic SleepyTheme.shapes.large = 16dp
+//!   (Theme.kt:344); SettingsCards.kt:123,241 FlClashGlassShape(26f) 是
+//!   LiquidGlass 非 glasmio 卡片形状, 不是分组形状;
 //! - :390-447 SettingsListRow classic 行: min 52, disabled alpha 0.38 (:406);
 //! - :452-535 SettingsPreferenceEntry glasmio: hasDescription=description 非 blank (:468),
 //!   minimumHeight = hasDescription||content!=null ? 68 : 52 (:469), disabled alpha 0.5,
@@ -20,12 +22,28 @@
 
 use sleepy_core::format::kotlin_trim;
 
+use crate::theme::shape::{corner_radius, ShapeToken};
+
 /// SettingsLayout.minRowHeight (:72)。
 pub const MIN_ROW_HEIGHT_DP: f32 = 52.0;
 /// SettingsPreferenceEntry 富内容行高 (:469)。
 pub const RICH_ROW_HEIGHT_DP: f32 = 68.0;
-/// LiquidGlass 卡片圆角 (SettingsCards.kt:123,241; SettingsLayout.kt:102-107 medium 对应 26dp)。
-pub const GROUP_CORNER_DP: f32 = 26.0;
+/// LiquidGlass 非 glasmio 卡片圆角 FlClashGlassShape(26f) (SettingsCards.kt:123,241)。
+/// 与 sleepy-glass geometry::settings::CARD_CORNER_RADIUS 同一单点。
+pub const LIQUID_GLASS_CARD_CORNER_DP: f32 = sleepy_glass::geometry::settings::CARD_CORNER_RADIUS;
+/// Glasmio 分组形状 medium = ContinuousRoundedRectangle(26.dp)
+/// (glasmio-ui 0.1.4, glasmio-core GlasmioTheme.kt:33; 本地库对版 tag v0.1.4)。
+pub const GLASMIO_MEDIUM_CORNER_DP: f32 = 26.0;
+
+/// SettingsLayout.groupShape() (:102-107): glasmio → LocalGlasmioShapes.medium;
+/// 经典(含 LiquidGlass 非 glasmio 分支) → SleepyTheme.shapes.large。
+pub fn group_corner_dp(style: SettingsStyle) -> f32 {
+    if style.is_glasmio() {
+        GLASMIO_MEDIUM_CORNER_DP
+    } else {
+        corner_radius(ShapeToken::Large)
+    }
+}
 /// SettingsSection top pad 补差 (:545)。
 pub const SECTION_GAP_DP: f32 = 24.0;
 pub const CARD_GAP_DP: f32 = 12.0;
@@ -81,6 +99,10 @@ pub const fn preference_row_vertical_padding(has_description: bool, has_content:
 /// SettingsFlatCard 选项布局形态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChoiceLayout {
+    /// 无选项: 仅标题 + 调用方 content, 不渲染任何选项控件
+    /// (SettingsCards.kt:176 glasmio content 为 null; :232 空选项只调 content();
+    /// :266 inline 要求非空; :293-307 两分支皆不渲染分段)。
+    TitleAndContentOnly,
     /// classic 标题与选项同行 (SettingsCards.kt:293-301)。
     ClassicInline,
     /// classic 标题在上, 选项换行, 分段控件 (:302-307, tabWidth<=maxWidth :268)。
@@ -94,6 +116,7 @@ pub enum ChoiceLayout {
 }
 
 /// SettingsFlatCard 选项布局决策 (纯算术, 输入为已测 dp 宽度)。
+/// - 空选项: 两风格一律 TitleAndContentOnly, 分段/单选行都不渲染 (:176,:232,:266,:305)。
 /// - glasmio: requiredWidth=(maxLabel+28)*n, <= maxWidth → 分段 (:187-188)。
 /// - classic: tabWidth=(maxLabel+32)*n+8 (:258-259);
 ///   inline = options 非空 && titleWidth+controlGap+tabWidth <= maxWidth (:266);
@@ -105,6 +128,9 @@ pub fn flat_card_choice_layout(
     max_width: f32,
     style: SettingsStyle,
 ) -> ChoiceLayout {
+    if option_count == 0 {
+        return ChoiceLayout::TitleAndContentOnly;
+    }
     let n = option_count as f32;
     if style.is_glasmio() {
         let required_width = (max_label_width + 28.0) * n;

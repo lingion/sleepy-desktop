@@ -7,16 +7,30 @@
 //! :538-550 (SettingsSection top pad); SettingsCards.kt:181-196/:252-291 (段宽算术).
 
 use sleepy_app::screens::mine::settings::layout::{
-    flat_card_choice_layout, preference_row_height, preference_row_vertical_padding, section_top_pad,
-    shows_description, ChoiceLayout, SettingsStyle, DISABLED_ALPHA_CLASSIC, DISABLED_ALPHA_GLASMIO,
-    GROUP_CORNER_DP, MIN_ROW_HEIGHT_DP, RICH_ROW_HEIGHT_DP, SECTION_GAP_DP, CARD_GAP_DP,
+    flat_card_choice_layout, group_corner_dp, preference_row_height, preference_row_vertical_padding,
+    section_top_pad, shows_description, ChoiceLayout, SettingsStyle, DISABLED_ALPHA_CLASSIC,
+    DISABLED_ALPHA_GLASMIO, GLASMIO_MEDIUM_CORNER_DP, LIQUID_GLASS_CARD_CORNER_DP, MIN_ROW_HEIGHT_DP,
+    RICH_ROW_HEIGHT_DP, SECTION_GAP_DP, CARD_GAP_DP,
 };
 
 #[test]
 fn row_height_tokens_are_52_and_68() {
     assert_eq!(MIN_ROW_HEIGHT_DP, 52.0);
     assert_eq!(RICH_ROW_HEIGHT_DP, 68.0);
-    assert_eq!(GROUP_CORNER_DP, 26.0);
+}
+
+#[test]
+fn group_corner_is_classic_large_16_and_glasmio_medium_26() {
+    // SettingsLayout.kt:102-107 groupShape: glasmio → LocalGlasmioShapes.medium;
+    // 经典(含非 glasmio 的 LiquidGlass) → SleepyTheme.shapes.large = 16 (Theme.kt:344)。
+    // SettingsCards.kt:123,241 FlClashGlassShape(26f) 是 LiquidGlass 卡片形状, 不是分组形状。
+    // Glasmio 0.1.4 medium = ContinuousRoundedRectangle(26.dp) (glasmio-core GlasmioTheme.kt:33, tag v0.1.4)。
+    assert_eq!(group_corner_dp(SettingsStyle::resolve(false, false)), 16.0);
+    assert_eq!(group_corner_dp(SettingsStyle::resolve(true, false)), 16.0);
+    assert_eq!(group_corner_dp(SettingsStyle::resolve(false, true)), 16.0);
+    assert_eq!(group_corner_dp(SettingsStyle::resolve(true, true)), 26.0);
+    assert_eq!(GLASMIO_MEDIUM_CORNER_DP, 26.0);
+    assert_eq!(LIQUID_GLASS_CARD_CORNER_DP, 26.0);
 }
 
 #[test]
@@ -121,16 +135,20 @@ fn inline_decision_is_equality_inclusive_on_both_boundaries() {
 }
 
 #[test]
-fn empty_options_never_inline_in_classic_and_honors_glasmio_container() {
-    // 基线缺陷保留: 空选项时 classic tabWidth=(max+32)*0+8=8<=maxWidth,
-    // 仍走分段分支 (SettingsCards.kt:268), 渲染空分段控件; 内容开关由 content 自行露出。
+fn empty_options_render_title_and_content_only_in_both_styles() {
+    // SettingsCards.kt:176 glasmio content = if (options.isNotEmpty()) → 空选项为 null,
+    // :232 空选项只调 content(); :266 inline 要求 options 非空;
+    // :293-307 两分支都不在空选项时渲染分段控件。两风格一律只出标题 + 调用方 content。
     assert_eq!(
         flat_card_choice_layout(10.0, 10.0, 0, 400.0, SettingsStyle::resolve(false, false)),
-        ChoiceLayout::ClassicStackedSegmented
+        ChoiceLayout::TitleAndContentOnly
     );
-    // glasmio: required=(max+28)*0=0<=maxWidth → 分段容器 (allowOverflow=false)。
     assert_eq!(
         flat_card_choice_layout(10.0, 10.0, 0, 400.0, SettingsStyle::resolve(true, true)),
-        ChoiceLayout::GlasmioSegmented
+        ChoiceLayout::TitleAndContentOnly
+    );
+    assert_eq!(
+        flat_card_choice_layout(10.0, 10.0, 0, 400.0, SettingsStyle::resolve(true, false)),
+        ChoiceLayout::TitleAndContentOnly
     );
 }
