@@ -506,16 +506,18 @@ fn registry_zf_new_factory_wired() {
 }
 
 #[test]
-fn registry_zf_cls_declared_only_stays_empty_until_jw4_old_zf() {
-    // Table6 重写产物交 JwOldZfParser(jw-4 接缝): declared-only 守卫下
-    // 空结果不得回退通用行, 本批锁定守卫行为与静态锚。
+fn registry_zf_cls_declared_only_consumes_jw4_old_zf() {
+    // Table6 重写产物交 JwOldZfParser(jw-4 已接线): declared-only 路由
+    // 命中真解析, 锁全字段输出与静态锚(JwZfRoundTwoVariantTest declared 例)。
     let html = "<table id='Table6'><tr><td>第1节</td><td rowspan='2'>\
 <a href='#'>离散数学<br>1-5单(1-2节)<br>陈老师<br>理科楼305</a></td></tr></table>";
     let out = sleepy_jw::registry::parser_for("zf_cls", html).expect("registered");
     assert_eq!(100, out.confidence);
     assert_eq!(vec!["zf-class-table6".to_string()], out.matched_features);
     let (best, attempts) = sleepy_jw::registry::select_best(html, Some("zf_cls"));
-    assert!(best.is_empty());
+    let mut expected = Course::new("离散数学", "理科楼305", "陈老师", 1, 1, 2, 1, 5);
+    expected.course_type = 1;
+    assert_eq!(vec![expected], best);
     let zf_cls = attempts.iter().find(|a| a.ty.as_deref() == Some("zf_cls")).expect("attempt");
     assert_eq!("JwZfClassParser", zf_cls.parser_name);
     assert_eq!(100, zf_cls.confidence);

@@ -13,6 +13,7 @@ pub mod kingo;
 pub mod kingo_zx;
 pub mod kingosoft;
 pub mod nuit;
+pub mod old_zf;
 pub mod whut;
 pub mod wisedu;
 pub mod old_qz_super;
@@ -38,8 +39,9 @@ pub(crate) fn qz_convert(day: i32, node_count: i32, cell_html: &str) -> Vec<Cour
     qz::convert_base(day, node_count, cell_html)
 }
 
-/// JwOldZfParser(source).generateCourseList() 接缝 — 老正方归 jw-4,
-/// zf_variant 的 Table6/table6 重写产物交由其消费; 本批保持空出口并记档。
-pub(crate) fn old_zf_generate(_source: &str) -> Vec<Course> {
-    Vec::new()
+/// JwOldZfParser(source).generateCourseList() 接缝 — jw-4 已落地老正方,
+/// zf_variant 的 Table6/table6 重写产物交由 type=0 正式链消费
+/// (重写已把 Table6 改名 Table1, variant 再入返回 None, 递归一层收敛)。
+pub(crate) fn old_zf_generate(source: &str) -> Vec<Course> {
+    old_zf::generate(source, 0)
 }

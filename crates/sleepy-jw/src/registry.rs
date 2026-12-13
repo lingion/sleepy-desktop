@@ -375,13 +375,23 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::nuit::matched_features(html),
             exception: None,
         }),
+        // jw-4 老正方两键: JwOldZfParser(type=0/1)。
+        "zf" | "zf_1" => {
+            let ty = if ty == "zf_1" { 1 } else { 0 };
+            Some(ParserOutput {
+                courses: crate::parsers::old_zf::generate(html, ty),
+                confidence: crate::parsers::old_zf::confidence(html),
+                matched_features: crate::parsers::old_zf::matched_features(html),
+                exception: None,
+            })
+        }
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 41] = [
-    "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls",
+pub const IMPLEMENTED_KEYS: [&str; 43] = [
+    "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
     "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
     "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",

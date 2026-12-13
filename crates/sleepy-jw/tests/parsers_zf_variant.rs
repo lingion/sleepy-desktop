@@ -42,8 +42,8 @@ fn generic_zf_replays_positional_p_fields() {
     );
 }
 
-// jw-4 接缝记档: Table6 重写后交 JwOldZfParser(本批空出口), 锁重写产物
-// 归 jw-4; 本批验证 parse_class 空出口 + parse 对 Table6 不 panic。
+// jw-4 接缝已消费: Table6 重写后交 JwOldZfParser 正式链, 锁全字段输出
+// (JwZfRoundTwoVariantTest: class table six teacher distinct from room)。
 #[test]
 fn class_table_six_routes_to_old_zf_seam() {
     let html = r#"
@@ -51,6 +51,7 @@ fn class_table_six_routes_to_old_zf_seam() {
         <a href='#'>离散数学<br>1-5单(1-2节)<br>陈老师<br>理科楼305</a>
         </td></tr></table>
     "#;
-    assert!(zf_variant::parse_class(html).is_empty());
-    assert_eq!(Some(Vec::new()), zf_variant::parse(html));
+    let expected = vec![typed(jc("离散数学", "理科楼305", "陈老师", 1, 1, 2, 1, 5), 1)];
+    assert_eq!(expected, zf_variant::parse_class(html));
+    assert_eq!(Some(expected), zf_variant::parse(html));
 }
