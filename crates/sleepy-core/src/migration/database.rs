@@ -412,6 +412,14 @@ pub trait CourseDao {
     fn insert_keep_id(&mut self, course: Course) -> i64;
     fn delete_all(&mut self);
     fn get_all(&self) -> Vec<Course>;
+
+    /// 备份导出面 (MigrationDatabaseCodec.kt:116): CourseRow.isIrregularTime 取实体
+    /// 独立列 (CourseEntity.kt:110 @ColumnInfo, 仅注释约定与 ownTime 同值)。
+    /// 桌面 Course 模型无独立字段, 默认实现经 course_to_row 派生 (正常不变量下等价);
+    /// SQLite 实现覆写为直读 isIrregularTime 列, 两列漂移的异常数据不被派生值抹掉。
+    fn get_all_rows(&self) -> Vec<CourseRow> {
+        self.get_all().iter().map(course_to_row).collect()
+    }
 }
 
 pub trait TimeTableDao {
@@ -701,6 +709,21 @@ impl CourseDao for SqliteDaos<'_> {
         )
         .expect("courses getAll failed")
     }
+
+    /// 覆写导出面: 尾列直读 isIrregularTime 独立列 (基线 :116),
+    /// 两列漂移的异常库数据不被 ownTime 派生值抹掉。
+    fn get_all_rows(&self) -> Vec<CourseRow> {
+        rows(
+            self.conn,
+            &format!("SELECT {COURSE_COLUMNS}, isIrregularTime FROM courses"),
+            |r| {
+                let mut row = course_to_row(&course_from_sql(r)?);
+                row.is_irregular_time = r.get(24)?;
+                Ok(row)
+            },
+        )
+        .expect("courses getAll rows failed")
+    }
 }
 
 impl TimeTableDao for SqliteDaos<'_> {
@@ -788,7 +811,7 @@ pub fn collect(
     DatabaseSnapshot {
         period_tables: period_table_dao.get_all().iter().map(period_table_to_row).collect(),
         time_tables: time_table_dao.get_all().iter().map(time_table_to_row).collect(),
-        courses: course_dao.get_all().iter().map(course_to_row).collect(),
+        courses: course_dao.get_all_rows(),
         import_drafts: import_draft_dao.get_all().iter().map(draft_to_row).collect(),
     }
 }

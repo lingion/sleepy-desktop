@@ -280,6 +280,39 @@ fn collect_roundtrips_real_schema_rows() {
 }
 
 #[test]
+fn collect_preserves_drifted_irregular_time_column_from_real_schema() {
+    // 基线 MigrationDatabaseCodec.kt:116 CourseRow.isIrregularTime 读实体独立列
+    // (CourseEntity.kt:110 独立 @ColumnInfo, 仅注释约定与 ownTime 同值)。
+    // 两列漂移的异常库数据下, 备份 DTO 必须原样保留独立列, 不得从 ownTime 派生。
+    let conn = open();
+    conn.execute(
+        "INSERT INTO time_tables (id, name, startDate, maxWeek, nodesPerDay, timeJson, color, isDefault, smartConfigJson, createdAt, periodTableId, preBindSnapshotJson, reminderEnabled, reminderOverride, importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified)
+         VALUES (2, 'T', '2026-09-07', 20, 12, '[]', '#FF6750A4', 0, '', 1, NULL, '', 0, NULL, '', '', 0)",
+        [],
+    ).unwrap();
+    // ownTime=0 而 isIrregularTime=1: 违反注释约定但库层合法的漂移数据。
+    conn.execute(
+        "INSERT INTO courses (id, groupId, tableId, courseName, teacher, room, note, alias, day, startNode, step, startWeek, endWeek, type, color, colorMode, ownTime, isIrregularNode, isIrregularTime, startTime, endTime, credit, level, fixedDate, selectedWeeks)
+         VALUES (10, 'g', 2, 'Drift', '', '', '', '', 1, 1, 1, 1, 10, 0, '#6750A4', 0, 0, 0, 1, '', '', 0, 0, NULL, '')",
+        [],
+    ).unwrap();
+    // 反向漂移: ownTime=1 而 isIrregularTime=0。
+    conn.execute(
+        "INSERT INTO courses (id, groupId, tableId, courseName, teacher, room, note, alias, day, startNode, step, startWeek, endWeek, type, color, colorMode, ownTime, isIrregularNode, isIrregularTime, startTime, endTime, credit, level, fixedDate, selectedWeeks)
+         VALUES (11, 'g', 2, 'Drift2', '', '', '', '', 1, 1, 1, 1, 10, 0, '#6750A4', 0, 1, 0, 0, '', '', 0, 0, NULL, '')",
+        [],
+    ).unwrap();
+    let daos = SqliteDaos::new(&conn);
+    let snapshot = database::collect(&daos, &daos, &daos, &daos);
+    let row10 = snapshot.courses.iter().find(|c| c.id == 10).unwrap();
+    assert!(!row10.own_time);
+    assert!(row10.is_irregular_time, "isIrregularTime 独立列 1 必须原样进 DTO");
+    let row11 = snapshot.courses.iter().find(|c| c.id == 11).unwrap();
+    assert!(row11.own_time);
+    assert!(!row11.is_irregular_time, "isIrregularTime 独立列 0 必须原样进 DTO");
+}
+
+#[test]
 fn merge_skips_orphan_course_on_real_schema() {
     let conn = open();
     let backup = DatabaseSnapshot {
