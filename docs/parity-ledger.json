@@ -233,8 +233,8 @@
       "android_evidence": "zf/urp/cf/shuwei/sg_asset + vendored third_party 292 文件",
       "rust_target": "sleepy-jw/src/parsers",
       "test": "vendored sha256 复核 + 夹具",
-      "status": "in_progress",
-      "notes": "sg_asset JS 桥需脚本执行等价物; jw-4 在飞(BASE e5270a8): zf 老族/urp/cf/shuwei/sg_asset+vendored 292 sha256; 共享 JwZfVariantHtml 消费 jw-3; jw-3 记档 zf_old VariantTest 3+registry zf_old 2 随批"
+      "status": "done",
+      "notes": "jw-4 收口 f1e3fe1..e8895c2 (两轮修复复审全 ADDRESSED, 927 用例): zf 老族/urp/cf/shuwei/sg_asset+vendored 292 三方哈希零分歧; URP 最近表格过滤/calendar opt_int 单点 pub 化/old_zf 异常映射 exception 含 Table6 Result 通路(甲案裁决)/UTF-16 口径/HEU 三课+Old19 边界搬入; sg_asset JS 执行面 16 项 NEEDS_CONTEXT 归 sg-bridge 批(boa_engine 0.22+unicode-normalization 已入根)"
     },
     {
       "id": "jw-long-tail",
