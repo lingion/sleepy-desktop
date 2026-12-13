@@ -29,6 +29,11 @@ pub struct JwCaptureError {
 }
 
 impl JwCaptureError {
+    /// onCaptureError(FrameCaptureResult(status=UNKNOWN, hint), hint) 对位。
+    pub fn unknown(hint: &str) -> Self {
+        Self::bare(FrameCaptureStatus::Unknown, hint)
+    }
+
     fn bare(status: FrameCaptureStatus, hint: &str) -> Self {
         Self {
             result: FrameCaptureResult {
@@ -60,10 +65,15 @@ pub struct JwFetchRuntime<F: Fn() -> i64 + Clone> {
     timers: Vec<(i64, String)>,
     pending_scripts: Vec<String>,
     waiting_seen: usize,
+    /// currentUrl(:158): 导航回调回写, handleWiseduResult chaoxing-share 判型消费。
+    current_url: String,
+    /// sgAdapterChoice(:180): 会话内适配器选择, 信封 adapter 键与 url 改判消费。
+    sg_adapter_choice: Option<sleepy_jw::parsers::sg_bridge::SchoolEntry>,
 }
 
 impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
     pub fn new(now: F, school: School) -> Self {
+        let current_url = school.url.clone();
         Self {
             budget: JwFetchBudget::new(now.clone()),
             now,
@@ -73,7 +83,32 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
             timers: Vec::new(),
             pending_scripts: Vec::new(),
             waiting_seen: 0,
+            current_url,
+            sg_adapter_choice: None,
         }
+    }
+
+    /// onNavigationUrlChanged(:869-871): currentUrl 回写。
+    pub fn set_current_url(&mut self, url: &str) {
+        self.current_url = url.to_owned();
+    }
+
+    pub fn current_url(&self) -> &str {
+        &self.current_url
+    }
+
+    /// sgAdapterChoice 会话内选择(:216-221 chooseSgAdapter 回调对位)。
+    pub fn set_sg_adapter_choice(&mut self, adapter: Option<sleepy_jw::parsers::sg_bridge::SchoolEntry>) {
+        self.sg_adapter_choice = adapter;
+    }
+
+    pub fn sg_adapter_choice(&self) -> Option<&sleepy_jw::parsers::sg_bridge::SchoolEntry> {
+        self.sg_adapter_choice.as_ref()
+    }
+
+    /// handleWiseduResult 过门清会话(:290 sgSessionId=null), 不发 shim 脚本。
+    pub(crate) fn clear_sg_session(&mut self) {
+        self.sg_session_id = None;
     }
 
     pub fn school(&self) -> &School {
