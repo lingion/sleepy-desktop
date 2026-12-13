@@ -318,6 +318,116 @@ impl SchedulePipeline {
         true
     }
 
+    /// SchedulePresentationCache.buildWeekCourses(:51-70): 有表 → 按日
+    /// coursesForDate(dateOfWeek) 投影 + copy(day=列日) + 按日作息 normalizeNode
+    /// (组合季节作息按周内实际日期解析); 无表 → inWeek 过滤 +
+    /// effectiveCurrentTable.timeJson normalize(未 sanitize, 按实码)。
+    pub fn week_courses<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        _repo: &mut Repo<S, F>,
+        week: i32,
+    ) -> Vec<Course> {
+        match self.current_table() {
+            None => {
+                let tj = self.effective_current_table.as_ref().map(|t| t.time_json.clone());
+                self.courses
+                    .iter()
+                    .filter(|c| c.in_week(week))
+                    .map(|c| match &tj {
+                        Some(tj) => c.normalize_node(tj),
+                        None => c.clone(),
+                    })
+                    .collect()
+            }
+            Some(table) => {
+                let mut out = Vec::new();
+                for day in 1..=7 {
+                    let date = date_of_week(&table.start_date, week, day);
+                    let tj = self.effective_table_for(date).map(|t| t.time_json);
+                    for course in week_display::courses_for_date(
+                        date,
+                        &table.start_date,
+                        table.max_week,
+                        &self.courses,
+                        &self.transfers,
+                    ) {
+                        let projected = Course { day, ..course };
+                        out.push(match &tj {
+                            Some(tj) => projected.normalize_node(tj),
+                            None => projected,
+                        });
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    /// TodayScreen.kt:83-101 输入装配: todayDisplayContext + renderTj
+    /// (effectiveTableFor(displayDate) sanitize, 回退 effectiveCurrentTable
+    /// 未 sanitize)。displayDate 三分支与 nearestTarget 判定同 build_today_view_model。
+    pub fn today_input<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        repo: &mut Repo<S, F>,
+        today: chrono::NaiveDate,
+        show_today_override: bool,
+    ) -> crate::screens::today::model::TodayInput {
+        use crate::screens::today::model::TodayInput;
+        use crate::widgets::models::WeekDisplayStatus;
+        let ctx = self.today_display_context.as_ref();
+        let nearest_target = ctx
+            .filter(|c| c.status == WeekDisplayStatus::NearestBusyDay && c.today == today)
+            .map(|c| c.target_date);
+        let display_date = if nearest_target.is_some() && !show_today_override {
+            nearest_target.unwrap()
+        } else {
+            today
+        };
+        let render_tj = self
+            .effective_table_for(display_date)
+            .map(|t| sanitize_time_json_for_display(&t.time_json))
+            .or_else(|| self.effective_current_table.as_ref().map(|t| t.time_json.clone()));
+        let trigger = if repo.prefs().is_nearest_busy_day_empty_day_trigger() {
+            NearestBusyDayTrigger::EmptyDay
+        } else {
+            NearestBusyDayTrigger::AfterClasses
+        };
+        TodayInput {
+            today,
+            current_table: self.current_table().cloned(),
+            current_week: self.current_week,
+            courses: self.courses.clone(),
+            transfers: self.transfers.clone(),
+            time_json: render_tj,
+            week_display: self.today_display_context.clone(),
+            show_today_override,
+            trigger,
+        }
+    }
+
+    /// MineScreen.kt:147-156 StatsCard 输入装配: tableCount=tables.size,
+    /// courseCount=当前表 courses distinctBy, periodTableCount=periodTables.size。
+    pub fn mine_input<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        repo: &mut Repo<S, F>,
+        liquid_glass: bool,
+        start_view: String,
+        version_name: String,
+    ) -> crate::screens::mine::model::MineInput {
+        use crate::screens::mine::model::MineInput;
+        MineInput {
+            table_count: self.tables.len(),
+            courses: mine_input_courses(&self.courses),
+            period_table_count: repo.get_all_period_tables().len(),
+            liquid_glass,
+            start_view,
+            reminder_enabled: repo.prefs().is_reminder_enabled(),
+            language: repo.prefs().get_language(),
+            update_notice_visible: false,
+            version_name,
+        }
+    }
+
     /// SchedulePresentationCache.weekGreyDays(:112-148)。
     /// 年份缓存 = getCachedYearEntries 磁盘分支(HolidayManager.kt:59-70):
     /// loaded 标记与数据同写, 未加载年份 → 空条目; 零网络。
