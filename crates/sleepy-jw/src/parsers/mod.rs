@@ -27,6 +27,7 @@ pub mod umooc;
 pub mod urp;
 pub mod whut;
 pub mod wisedu;
+pub mod xju;
 pub mod yl;
 pub mod old_qz_super;
 pub mod qz;
