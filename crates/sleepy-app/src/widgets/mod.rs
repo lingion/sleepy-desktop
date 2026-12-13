@@ -9,6 +9,7 @@ pub mod forms;
 pub mod gallery;
 pub mod geometry;
 pub mod grid_card;
+pub mod instance_data;
 pub mod lanes;
 pub mod management;
 pub mod models;
