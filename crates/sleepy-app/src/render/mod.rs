@@ -10,3 +10,4 @@ pub mod peek;
 pub mod return_scope;
 pub mod theme;
 pub mod units;
+pub mod wide_shell;

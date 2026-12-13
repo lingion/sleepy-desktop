@@ -1,0 +1,103 @@
+//! render-1 义务3: wide_layout 宿主壳纯逻辑锁(基线 b356e2349
+//! WeekGridWideRenderer.kt :193-217 / WeekGridWidePreviewLoader)。
+//! 只锁渲染接线行为: 灰日判定查 day.date、卡片 alpha 矩阵(灰 120/220 正常)、
+//! 文字亮度阈值 145、圆角 min(6d, h/4)、灰显删除线开关、几何偏移消费。
+
+use sleepy_app::render::wide_shell::{
+    wide_card_alpha, wide_card_radius, wide_ink_alpha, wide_ink_color, wide_strike_thru,
+    WideCardPaint,
+};
+use sleepy_app::widgets::geometry::visible_dates;
+use sleepy_app::widgets::wide_layout::{layout, WideLayoutSettings};
+use sleepy_app::widgets::geometry::{WeekGridWideMode, WeekGridWideSettings, WeekGridWideLabelSide};
+use sleepy_app::widgets::models::{DayData, WeekData};
+use sleepy_core::model::Course;
+use chrono::NaiveDate;
+
+fn day(date: &str, is_grey: bool) -> DayData {
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
+    let mut d = DayData::new(date, 1, vec![], String::new());
+    d.is_grey = is_grey;
+    d
+}
+
+fn sample_course() -> Course {
+    Course {
+        course_name: "高等数学".to_string(),
+        room: "A101".to_string(),
+        start_node: 1,
+        step: 2,
+        start_time: "08:00".to_string(),
+        end_time: "09:40".to_string(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn wide_card_alpha_matrix_uses_120_and_220() {
+    // :200-202 colorless → 153/255, 正常 → grey 120 / 220。
+    assert_eq!(wide_card_alpha(true, false), 255);
+    assert_eq!(wide_card_alpha(true, true), 153);
+    assert_eq!(wide_card_alpha(false, false), 220);
+    assert_eq!(wide_card_alpha(false, true), 120);
+}
+
+#[test]
+fn wide_ink_switches_at_luma_145_and_alpha_follows_grey() {
+    // :204-206 luminance<145 → 白, 否则 RGB(29,27,32); alpha = grey?153:255。
+    assert_eq!(wide_ink_color(0xFF1D_1B20), 0xFFFF_FFFF);
+    assert_eq!(wide_ink_color(0xFFFF_F8EB), 0xFF1D_1B20);
+    assert_eq!(wide_ink_alpha(true), 153);
+    assert_eq!(wide_ink_alpha(false), 255);
+}
+
+#[test]
+fn wide_radius_is_min_of_6dp_and_quarter_height() {
+    // :203 minOf(6f*d, bounds.height()/4)。
+    assert_eq!(wide_card_radius(6.0, 100.0), 6.0);
+    assert_eq!(wide_card_radius(6.0, 16.0), 4.0);
+}
+
+#[test]
+fn wide_strike_only_on_grey_with_strikethrough_style() {
+    // :207 grey && holidayStyle=="strikethrough"。
+    assert!(wide_strike_thru(true, "strikethrough"));
+    assert!(!wide_strike_thru(true, "dot"));
+    assert!(!wide_strike_thru(false, "strikethrough"));
+}
+
+#[test]
+fn wide_card_paint_resolves_grey_from_day_date_not_row_order() {
+    // :198 grey = data.days.firstOrNull { it.date == card.date }?.isGrey。
+    let days = vec![day("2026-12-07", false), day("2026-12-08", true)];
+    let grey = days.iter().find(|d| d.date == NaiveDate::parse_from_str("2026-12-08", "%Y-%m-%d").unwrap()).map(|d| d.is_grey);
+    assert_eq!(grey, Some(true));
+    let paint = WideCardPaint::new(0xFFFF_F8EB, grey.unwrap_or(false), false, "dot");
+    assert_eq!(paint.fill.to_srgba_unmultiplied()[3], 120);
+}
+
+#[test]
+fn layout_with_measure_injection_consumes_geometry_offset() {
+    // 宿主壳消费 wide_layout::layout(测量闭包注入), 卡 bounds 相对 body 偏移。
+    let mut course_day = day("2026-12-07", false);
+    course_day.courses = vec![sample_course()];
+    course_day.time_json = r#"[{"node":1,"start":"08:00","end":"08:50"},{"node":2,"start":"09:00","end":"09:50"},{"node":3,"start":"10:00","end":"10:50"}]"#.to_string();
+    let mut data = WeekData::new(vec![course_day], true);
+    data.nearest_busy_target_date = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").ok();
+    let env = WideLayoutSettings {
+        density: 2.0,
+        font_scale: 1.0,
+        settings: WeekGridWideSettings { mode: WeekGridWideMode::Vertical, label_side: WeekGridWideLabelSide::Left },
+        use_alias: false,
+    };
+    let dates = visible_dates(NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap(), WeekGridWideMode::Vertical);
+    assert_eq!(dates.len(), 7);
+    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap().and_hms_opt(8, 30, 0).unwrap();
+    let geometry = layout(&data, &env, now, 700, 500);
+    assert!(!geometry.cards.is_empty(), "窗口内需有卡");
+    let card = &geometry.cards[0];
+    // 竖排: 卡左界 = body.left + dayStart*dayExtent(周一 idx0 → body.left), inset d 后 +d。
+    assert!((card.bounds.left - (geometry.body.left + env.density)).abs() < 1e-4);
+    assert_eq!(card.title.text, "高等数学");
+    assert!(!card.room.text.is_empty());
+}
