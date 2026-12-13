@@ -434,17 +434,17 @@ pub fn show_schedule_page(
         row_y = y_next + gap_h;
     }
 
-    for (index, _dow) in visible_days.iter().enumerate() {
+    for (index, dow) in visible_days.iter().enumerate() {
         let col_x = cols_left + (day_w + gap_w) * index as f32;
+        // 修复轮 P1-1: grid_day_lanes 是单日语义(merge_overlapping 不看 day),
+        // 每列必须先过滤当日课程再调, 否则跨天同节次课被并簇错成半宽
+        // (基线 CourseTableView.kt:2365-2394 按列冲突簇消费)。
         let day_courses: Vec<Course> = courses
             .iter()
-            .filter(|c| visible_days.contains(&c.day))
+            .filter(|c| c.day == *dow)
             .cloned()
             .collect();
-        let lanes = crate::screens::schedule::conflict::grid_day_lanes(&day_courses, Some(json))
-            .into_iter()
-            .filter(|lane| lane.course.day == visible_days[index])
-            .collect::<Vec<_>>();
+        let lanes = crate::screens::schedule::conflict::grid_day_lanes(&day_courses, Some(json));
         for lane in lanes {
             let start_idx = (lane.course.start_node - 1).max(0) as f32;
             let end_idx = start_idx + lane.course.step.max(1) as f32;
