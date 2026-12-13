@@ -153,7 +153,7 @@
       "rust_target": "sleepy-app/src/screens/schedule",
       "test": "课程卡几何 + dragDim=0.38 仅占位卡 + 磁吸浮卡",
       "status": "done",
-      "notes": "screens-1 收口 0f8b953..336e649 (审查干净, Minor 6 递延台账); 宿主接线义务(凭据变更取消旧动画 scope+per-frame admits)报告 §7 归 widgets-2/渲染批携带; UndoSource 只读接缝已对 core-6"
+      "notes": "screens-1 收口 0f8b953..336e649 (审查干净, Minor 6 递延台账); 宿主接线义务(凭据变更取消旧动画 scope+per-frame admits)报告 §7 归 widgets-2/渲染批携带; UndoSource 只读接缝已对 core-6; render-1 渲染接线收口 ab56abe..b8cb960 (33 笔两轮修复复审 clean, 2017 passed): 五屏+widgets 五形态+shell 双栏真实内容替换占位, glass 能力闸/竖排整卡/I6 sdf 亮度定向/字阶色板/文案单点 183 键消费; 浮卡动画宿主循环三件套+tick 碰撞锁落地; 真实手势输入/FloatEdgePeek 预览条/Segmented 持久化/prefs scale与cornerRatio 实值管线记档归 host-runtime; 金像截屏入口接真实离屏渲染归 verify 批"
     },
     {
       "id": "screen-today",
