@@ -89,6 +89,14 @@ fn en_table(key: &str) -> Option<&'static str> {
         "settings_widget_click_through" => Some("Click-through"),
         "settings_widget_position_locked" => Some("Lock position"),
         "widget_create_floating_title" => Some("Create floating widget"),
+        // host-runtime 义务 11: 教务抓取报错族(values-en strings.xml:528-540 逐字)。
+        "jw_fetch_timeout" => Some("Fetch timed out: the server did not respond for a long time. Check your network and retry"),
+        "jw_fetch_failed_no_response" => Some("Fetch failed: No response from page (may still be loading)"),
+        "jw_fetch_format_error" => Some("Fetch returned invalid format"),
+        "jw_fetch_failed" => Some("Fetch failed: %1$s"),
+        "jw_page_not_loaded" => Some("Page not fully loaded"),
+        "jw_fetch_no_courses" => Some("Fetched successfully but no courses were parsed: make sure the page shows this semester's timetable and the semester is correct"),
+        "jw_fetch_fallback_periods" => Some("Period times were not returned by the portal; filled in automatically with the SWJTU standard timetable"),
         _ => None,
     }
 }
@@ -128,6 +136,14 @@ fn zh_table(key: &str) -> &str {
         "import_preview" => "预览导入",
         // host-runtime 义务 3: THU 跳课红条(values-zh-rCN strings.xml:1149 逐字)。
         "jw_thu_skipped_courses" => "有 %1$d 条清华课程安排因信息不完整或周次、时段格式不受支持而跳过。请核对教务课表并手动补录。",
+        // host-runtime 义务 11: 抓取超时报错(values-zh-rCN strings.xml:648 逐字)。
+        "jw_fetch_timeout" => "抓取超时：教务服务器长时间无响应，请检查网络后重试",
+        "jw_fetch_failed_no_response" => "抓取失败：网页无响应（可能还在加载）",
+        "jw_fetch_format_error" => "抓取返回格式异常",
+        "jw_fetch_failed" => "抓取失败：%1$s",
+        "jw_page_not_loaded" => "页面尚未完全加载",
+        "jw_fetch_no_courses" => "抓取成功但未解析到课程：请确认页面已显示本学期课表且学期选择正确",
+        "jw_fetch_fallback_periods" => "节次时间接口未返回，已按西南交通大学标准作息自动填入",
         "mine_refresh_widgets" => "刷新所有小组件",
         // host-runtime 义务 12: 边缘预览条周文案(values-zh-rCN strings.xml:856 逐字)。
         "schedule_week_prefix" => "第 %1$d 周",
