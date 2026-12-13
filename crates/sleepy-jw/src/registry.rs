@@ -375,14 +375,27 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::nuit::matched_features(html),
             exception: None,
         }),
-        // jw-4 老正方两键: JwOldZfParser(type=0/1)。
+        // jw-4 老正方两键: JwOldZfParser(type=0/1)。fix1 F6: 两个基线异常点
+        // (split[4] 越界 / "节/" 串首 substring(-1,0))映射 Err, 按 cf_new 先例
+        // 输出 exception(消息已含 Kotlin simpleName, 只取前 60 字), 零课程。
         "zf" | "zf_1" => {
             let ty = if ty == "zf_1" { 1 } else { 0 };
-            Some(ParserOutput {
-                courses: crate::parsers::old_zf::generate(html, ty),
-                confidence: crate::parsers::old_zf::confidence(html),
-                matched_features: crate::parsers::old_zf::matched_features(html),
-                exception: None,
+            Some(match crate::parsers::old_zf::generate_result(html, ty) {
+                Ok(courses) => ParserOutput {
+                    courses,
+                    confidence: crate::parsers::old_zf::confidence(html),
+                    matched_features: crate::parsers::old_zf::matched_features(html),
+                    exception: None,
+                },
+                Err(message) => {
+                    let brief: String = message.chars().take(60).collect();
+                    ParserOutput {
+                        courses: Vec::new(),
+                        confidence: crate::parsers::old_zf::confidence(html),
+                        matched_features: crate::parsers::old_zf::matched_features(html),
+                        exception: Some(brief),
+                    }
+                }
             })
         }
         // jw-4 URP 族: urp_new_ajax 与 urp_new 同工厂(JwNewUrpParser)。

@@ -2,8 +2,10 @@
 //! 表格链 Table1 → kbgrid_table → table1 → table.blacktab → 含"星期一"首个 table;
 //! 行头"第N节"首段解析(G6), (N-M节) 写回 startNode(G1), result[1]=step(G12),
 //! hasTypeFlag 每课复位(G3) 与末尾 token 边界守卫(G4) 按基线保留。
-//! Kotlin 未捕获异常点(total 化, 报告记档): 属性分支 size==3 越界读 split[3],
-//! "节/" 位于串首时 substring(-1) 越界 — 前者跳过该块, 后者 step 记 0。
+//! Kotlin 未捕获异常点按基线保留(fix1 F6): 属性分支 size==3 越界读 split[4]
+//! (=IndexOutOfBoundsException)与 "节/" 位于串首 substring(-1,0)
+//! (=StringIndexOutOfBoundsException)均映射 Err, 由 registry exception 字段
+//! 输出; 整次解析异常终止, 已积累部分课程一并丢弃, 不产残缺课表。
 
 use ego_tree::NodeId;
 use scraper::{ElementRef, Html};
@@ -177,7 +179,7 @@ struct ImportBean {
     span: i32,
 }
 
-fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Vec<ImportBean> {
+fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Result<Vec<ImportBean>, String> {
     let mut courses = Vec::new();
     let mut is_abnormal = false;
     let inner = substring_before_last(html, "</td>");
@@ -209,9 +211,13 @@ fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Vec<ImportBean> {
                     span: 1,
                 }
             } else {
-                // 基线在此越界读 split[4]/split[3](size==3 时抛异常); total 化跳过。
+                // 基线 size==3 时先读 split[4] 抛 IndexOutOfBoundsException;
+                // fix1 F6: 映射 Err 终止整次解析, 禁静默跳过。
                 if split.len() < 5 {
-                    continue;
+                    return Err(format!(
+                        "IndexOutOfBoundsException: Index 4 out of bounds for length {}",
+                        split.len()
+                    ));
                 }
                 ImportBean {
                     start_node: node,
@@ -258,7 +264,7 @@ fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Vec<ImportBean> {
         };
         courses.push(temp);
     }
-    courses
+    Ok(courses)
 }
 
 fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
@@ -345,7 +351,7 @@ fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
 }
 
 /// 返回 [day, step, startWeek, endWeek, type]; G1 写回 bean.start_node。
-fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> [i32; 5] {
+fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5], String> {
     let mut result = [0i32; 5];
     if time.starts_with('周') {
         let head: String = time.chars().take(2).collect();
@@ -372,11 +378,17 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> [i32; 5] {
     let mut step = 0i32;
     if time.contains("节/") {
         let num_locate = time.find("节/").unwrap_or(0);
-        if num_locate >= 1 {
-            let start = time[..num_locate].chars().next_back().map(|ch| ch.len_utf8()).unwrap_or(0);
-            let prev = &time[num_locate - start..num_locate];
-            step = c::to_int(prev).unwrap_or(0);
+        // 基线 substring(numLocate-1, numLocate): numLocate==0 时 substring(-1,0)
+        // 抛 StringIndexOutOfBoundsException(fix1 F6 映射 Err)。
+        if num_locate == 0 {
+            return Err(format!(
+                "StringIndexOutOfBoundsException: begin -1, end 0, length {}",
+                time.chars().count()
+            ));
         }
+        let start = time[..num_locate].chars().next_back().map(|ch| ch.len_utf8()).unwrap_or(0);
+        let prev = &time[num_locate - start..num_locate];
+        step = c::to_int(prev).unwrap_or(0);
     } else if time.contains(',') {
         step = 1 + time.matches(',').count() as i32;
     } else if time.contains(&format!("第{}节", bean.start_node)) {
@@ -433,15 +445,15 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> [i32; 5] {
     } else if time.contains("双周") {
         result[4] = 2;
     }
-    result
+    Ok(result)
 }
 
-fn import_list_to_courses(mut beans: Vec<ImportBean>, source: &str) -> Vec<Course> {
+fn import_list_to_courses(mut beans: Vec<ImportBean>, source: &str) -> Result<Vec<Course>, String> {
     let mut out = Vec::new();
     for i in 0..beans.len() {
         let time_info = beans[i].time_info.clone();
         let bean = &mut beans[i];
-        let time = parse_time(bean, &time_info, source);
+        let time = parse_time(bean, &time_info, source)?;
         let head: String = time_info.chars().take(2).collect();
         let day = if time_info.chars().count() >= 2 && get_week_from_chinese(&head) > 0 {
             time[0]
@@ -461,7 +473,7 @@ fn import_list_to_courses(mut beans: Vec<ImportBean>, source: &str) -> Vec<Cours
         course.course_type = time[4];
         out.push(course);
     }
-    out
+    Ok(out)
 }
 
 fn closest_table(el: ElementRef<'_>) -> Option<NodeId> {
@@ -486,10 +498,19 @@ fn pick_table_by_monday(root: ElementRef<'_>) -> Option<ElementRef<'_>> {
     })
 }
 
+/// 兼容接缝(Vec): mod.rs old_zf_generate 与 jw-3 zf_variant 现有签名消费。
+/// 异常通道收口在 generate_result; 本包装仅把 Err 收敛为空表, 不产残缺课表。
+/// Table6 重写路径要透出异常需 zf_variant 侧签名升级(jw-3 所有), 记 NEEDS_CONTEXT。
 pub fn generate(source: &str, ty: i32) -> Vec<Course> {
+    generate_result(source, ty).unwrap_or_default()
+}
+
+/// 正式入口: 两个基线异常点映射 Err, registry zf 臂输出 exception 字段,
+/// 整次解析终止, 已积累部分课程丢弃(cf_new 先例)。
+pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
     if ty == 0 {
         if let Some(courses) = zf_variant::parse(source) {
-            return courses;
+            return Ok(courses);
         }
     }
     let doc = Html::parse_document(source);
@@ -499,7 +520,7 @@ pub fn generate(source: &str, ty: i32) -> Vec<Course> {
         .or_else(|| c::by_id(root, "table1"))
         .or_else(|| c::element_select_first(root, "table.blacktab"))
         .or_else(|| pick_table_by_monday(root));
-    let Some(table1) = table1 else { return Vec::new() };
+    let Some(table1) = table1 else { return Ok(Vec::new()) };
     let trs: Vec<ElementRef<'_>> = c::by_tag(table1, "tr").into_iter()
         .filter(|tr| closest_table(*tr) == Some(table1.id()))
         .collect();
@@ -550,7 +571,7 @@ pub fn generate(source: &str, ty: i32) -> Vec<Course> {
                 continue;
             }
             let parsed = if ty == 0 {
-                parse_import_bean(count_day, &td.inner_html(), node)
+                parse_import_bean(count_day, &td.inner_html(), node)?
             } else {
                 parse_import_bean1(count_day, &course_source, node)
             };
@@ -560,11 +581,11 @@ pub fn generate(source: &str, ty: i32) -> Vec<Course> {
             }
         }
     }
-    let courses = import_list_to_courses(beans, source);
+    let courses = import_list_to_courses(beans, source)?;
     if courses.is_empty() && ty == 0 {
-        return generate(source, 1);
+        return generate_result(source, 1);
     }
-    courses
+    Ok(courses)
 }
 
 pub fn confidence(source: &str) -> i32 {

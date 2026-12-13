@@ -3,8 +3,8 @@
 //! 基线 b356e2349, 逐字段与顺序断言; host 帧/URL/目录用例归他批, 报告记档。
 
 use sleepy_jw::course::Course;
-use sleepy_jw::parsers::old_zf::{confidence, generate, matched_features};
-use sleepy_jw::registry::select_best;
+use sleepy_jw::parsers::old_zf::{confidence, generate, generate_result, matched_features};
+use sleepy_jw::registry::{run_factory, select_best};
 
 fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> Course {
     Course::new(name, room, teacher, day, sn, en, from, to)
@@ -248,6 +248,34 @@ fn registry_zf_old_xskbcx_has_old_zf_winner() {
     assert!(best.len() >= 5);
     let winner = attempts.iter().filter(|a| a.course_count > 0).max_by_key(|a| a.confidence).unwrap();
     assert!(winner.parser_name.contains("JwOldZfParser"));
+}
+
+// fix1 F6: 基线 JwOldZfParser.kt:114 属性分支 split.size==3 时读 split[4]
+// 抛 IndexOutOfBoundsException, 整次 generateCourseList 异常终止, 已积累的
+// 前序课程一并丢弃; 经 registry exception 字段输出(cf_new 先例), 禁部分课表。
+#[test]
+fn f6_three_field_property_block_aborts_whole_page_with_exception() {
+    let html = r#"<table id="Table1"><tr><td>第1节</td><td><a>高等数学<br>通识必修<br>周一第1,2节{第1-16周}<br>张老师<br>A101</a></td><td><a>大学英语<br>必修<br>周二第1,2节{第1-16周}</a></td></tr><tr><td>第3节</td><td><a>大学物理<br>{第1-8周}<br>李老师<br>C303</a></td><td></td></tr></table>"#;
+    let output = run_factory("zf", html);
+    let exception = output.exception.expect("zf attempt exception");
+    assert!(exception.starts_with("IndexOutOfBoundsException:"), "{exception}");
+    assert!(output.courses.is_empty(), "异常终止须丢弃已积累课程");
+    assert!(generate_result(html, 0).is_err());
+    // type=1 走 parseImportBean1, 不经该异常点。
+    let retry = run_factory("zf_1", html);
+    assert!(retry.exception.is_none());
+}
+
+// fix1 F6: 基线 JwOldZfParser.kt:255-257 "节/" 位于时间串串首时
+// substring(numLocate-1, numLocate) 即 substring(-1,0) 抛
+// StringIndexOutOfBoundsException; 前序课程一并丢弃, 异常先于 ifEmpty 重试。
+#[test]
+fn f6_leading_period_slash_aborts_whole_page_with_exception() {
+    let html = r#"<table id="Table1"><tr><td>第1节</td><td><a>高等数学<br>{第1-16周}<br>张老师<br>A101</a></td><td><a>离散数学<br>节/周(1-5)<br>陈老师<br>B202</a></td></tr></table>"#;
+    let output = run_factory("zf", html);
+    let exception = output.exception.expect("zf attempt exception");
+    assert!(exception.starts_with("StringIndexOutOfBoundsException:"), "{exception}");
+    assert!(output.courses.is_empty(), "异常终止须丢弃已积累课程");
 }
 
 #[test]
