@@ -15,6 +15,49 @@ fn fixture(path: &str) -> String {
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
+/// 基线 JwParserRegistryTest.kt L91 `maxByOrNull { it.confidence }`: 平票保留
+/// 先出现者。Rust `max_by_key` 平票保留后者, 语义相反(审查 F2), 故手写折叠。
+fn winner_of(attempts: &[sleepy_jw::registry::ParserAttempt]) -> &sleepy_jw::registry::ParserAttempt {
+    attempts.iter().filter(|a| a.course_count > 0)
+        .fold(None::<&sleepy_jw::registry::ParserAttempt>, |best, a| match best {
+            None => Some(a),
+            Some(b) if a.confidence > b.confidence => Some(a),
+            _ => best,
+        }).expect("必须有赢家")
+}
+
+fn attempt(name: &str, confidence: i32, course_count: usize) -> sleepy_jw::registry::ParserAttempt {
+    sleepy_jw::registry::ParserAttempt {
+        parser_name: name.to_string(),
+        ty: None,
+        course_count,
+        confidence,
+        matched_features: Vec::new(),
+        exception: None,
+    }
+}
+
+// ══ 平票反例(审查 F2): 基线 maxByOrNull 平票取先出现者 ══
+
+#[test]
+fn winner_of_tie_keeps_first_occurrence_like_max_by_or_null() {
+    // 两个候选同 confidence=100, 先出现者必须胜出(Kotlin maxByOrNull 语义)。
+    let attempts = vec![attempt("FirstParser", 100, 3), attempt("SecondParser", 100, 5)];
+    assert_eq!("FirstParser", winner_of(&attempts).parser_name);
+}
+
+#[test]
+fn winner_of_strictly_higher_confidence_beats_earlier() {
+    let attempts = vec![attempt("EarlyParser", 80, 9), attempt("LateParser", 100, 1)];
+    assert_eq!("LateParser", winner_of(&attempts).parser_name);
+}
+
+#[test]
+fn winner_of_skips_zero_course_attempts() {
+    let attempts = vec![attempt("EmptyParser", 100, 0), attempt("RealParser", 70, 2)];
+    assert_eq!("RealParser", winner_of(&attempts).parser_name);
+}
+
 // ══ JwParserRegistryTest: selectBest picks JwNewZfParser for zf_new kblist ══
 
 #[test]
@@ -22,8 +65,7 @@ fn select_best_picks_new_zf_parser_for_zf_new_kblist() {
     let html = fixture("jw_fixtures/detection-pages/zf-new-xskbcx-kblist.html");
     let (best, attempts) = select_best(&html, None);
     assert!(best.len() >= 2, "至少 2 门课, 实际 {}", best.len());
-    let winner = attempts.iter().filter(|a| a.course_count > 0)
-        .max_by_key(|a| a.confidence).expect("必须有赢家");
+    let winner = winner_of(&attempts);
     assert!(winner.parser_name.contains("JwNewZfParser"), "{}", winner.parser_name);
 }
 
@@ -36,12 +78,7 @@ fn select_best_picks_qz_parser_for_qz_base_xskb_courses() {
     assert_eq!(5, best.len());
     // 基线赢家断言 startsWith("JwQzParser")(JwQzCrazyParser 前缀同容,
     // JwQzWithNodeParser 不在容许集), 且 maxByOrNull 平票取先出现者。
-    let winner = attempts.iter().filter(|a| a.course_count > 0)
-        .fold(None::<&sleepy_jw::registry::ParserAttempt>, |best, a| match best {
-            None => Some(a),
-            Some(b) if a.confidence > b.confidence => Some(a),
-            _ => best,
-        }).expect("必须有赢家");
+    let winner = winner_of(&attempts);
     assert!(winner.parser_name.starts_with("JwQzParser"), "{}", winner.parser_name);
 }
 
@@ -55,12 +92,7 @@ fn select_best_handles_qz_html_into_newzf_cross_fp() {
     assert!(best.len() >= 6, "至少 6 门课, 实际 {}", best.len());
     // 裁决关键: kbtable 锚 100 分赢家须是 JwQzParser 前缀系而非 NewZf;
     // maxByOrNull 平票取先出现者(qz 在 qz_with_node 之前)。
-    let winner = attempts.iter().filter(|a| a.course_count > 0)
-        .fold(None::<&sleepy_jw::registry::ParserAttempt>, |best, a| match best {
-            None => Some(a),
-            Some(b) if a.confidence > b.confidence => Some(a),
-            _ => best,
-        }).expect("必须有赢家");
+    let winner = winner_of(&attempts);
     assert!(winner.parser_name.starts_with("JwQzParser"), "高置信赢家必须是 Qz 系: {}", winner.parser_name);
 }
 
