@@ -34,7 +34,7 @@ use sleepy_app::render::settings::{
     show_about_page, show_appearance_sections, show_backup_page, show_general_page, show_mine_page,
     show_reminder_page, show_settings_row, show_widget_page,
 };
-use sleepy_app::render::sheets::{show_course_detail_sheet, DetailSheetAction};
+use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
@@ -723,9 +723,12 @@ impl ShellApp {
         egui::Area::new(egui::Id::unique("course_detail_sheet"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
+                // P2-5: 顶角消费 sheet_top_corner 单点(Classic 28/LiquidGlass 0),
+                // 底部浮层底角恒 0(基线 RoundedCornerShape(topStart/topEnd))。
+                let top = sheet_top_corner(ui_style) as u8;
                 egui::Frame::new()
                     .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius::same(16))
+                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
                     .show(ui, |ui| {
                         action = show_course_detail_sheet(
                             ui,
@@ -900,5 +903,71 @@ mod shell_capability_tests {
         assert!(!app.sheet_glass_present(), "TintOnly 弹层头底色应走 surfaceContainer 而非透明");
         let full = self::app(Some(PipelineTier::Full));
         assert!(full.sheet_glass_present());
+    }
+}
+
+#[cfg(test)]
+mod sheet_corner_fix {
+    //! 修复轮 P2-5: 详情弹层外框角必须消费 sheet_top_corner 单点:
+    //! Classic 顶角 28 底角 0, LiquidGlass 全 0, 而不是四角同 16。
+    //! 无头 ctx.run_ui 录制 RectShape, 不开窗口不建渲染上下文。
+
+    use super::*;
+    use egui::{Context, RawInput, Shape};
+
+    /// 无头画一帧详情弹层, 返回外框(面积最大的 surfaceContainer 矩形)的四角。
+    fn outer_corner(style: UiStyle) -> egui::CornerRadius {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let course = sleepy_core::model::Course {
+            course_name: "高等数学".to_owned(),
+            ..Default::default()
+        };
+        app.detail_sheet = Some(course_detail(&course, None, std::slice::from_ref(&course), None, false));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        // Area 首帧是 sizing pass(不可见), 第二帧才落形;
+        // 第二帧时间推进越过 fade-in, 否则整层 alpha 会乘进 fill。
+        let mut warm = ctx.run_ui(input.clone(), |ui| {
+            app.paint_detail_sheet(ui, &scheme, style);
+        });
+        warm.textures_delta.clear();
+        let settled = egui::RawInput { time: Some(10.0), ..input };
+        let mut output = ctx.run_ui(settled, |ui| {
+            app.paint_detail_sheet(ui, &scheme, style);
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Rect(r) if r.fill == scheme.surface_container => Some((r.rect.area(), r.corner_radius)),
+                _ => None,
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("弹层外框矩形")
+            .1
+    }
+
+    #[test]
+    fn classic_sheet_top_corner_28_bottom_corner_0() {
+        let corner = outer_corner(UiStyle::Classic);
+        assert_eq!(28, corner.nw, "Classic 顶角应消费 sheet_top_corner=28");
+        assert_eq!(28, corner.ne);
+        assert_eq!(0, corner.sw, "底部浮层底角应为 0");
+        assert_eq!(0, corner.se);
+    }
+
+    #[test]
+    fn liquid_glass_sheet_all_corners_zero() {
+        let corner = outer_corner(UiStyle::LiquidGlass);
+        assert_eq!(0, corner.nw, "LiquidGlass 顶角 0");
+        assert_eq!(0, corner.ne);
+        assert_eq!(0, corner.sw);
+        assert_eq!(0, corner.se);
     }
 }
