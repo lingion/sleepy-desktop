@@ -192,13 +192,17 @@ fn gap_rows_are_fully_covered_or_explicitly_skipped_like_assume_true() {
         eprintln!("SKIP: 基线 assumeTrue 对位, 本地 gap-rows.json 不存在; 归 CI 观察清单");
         return;
     }
+    run_gap_coverage(path);
+}
+
+/// gap 存在分支的覆盖断言(基线 :180-193 对位): 读真 vendored manifest,
+/// rows 逐行 name.trim()→NFKC 必须命中 matchKey 集合, 缺失即断言失败。
+fn run_gap_coverage(path: &std::path::Path) {
     let text = std::fs::read_to_string(path).expect("本地 gap-rows 可读");
-    let rows = sleepy_jw::orgjson::android_array(&text).expect("gap-rows 是数组");
-    let assets = Assets::new();
-    let read = |p: &str| assets.read(p);
-    let _ = (rows, read);
-    // 本夹具仅含一校; 完整 vendored 覆盖断言在 sg_asset 已锁清单面执行。
-    eprintln!("本地 gap-rows 存在; 完整覆盖由 vendored manifest 清单锁承接");
+    let manifest_path = format!("{}/assets/third_party/shiguang/manifest.json", env!("CARGO_MANIFEST_DIR"));
+    let manifest_json = std::fs::read_to_string(manifest_path).expect("vendored manifest 可读");
+    let missing = gap_missing_names(&text, &manifest_json);
+    assert!(missing.is_empty(), "gap 校必须全被 manifest 覆盖, 缺: {missing:?}");
 }
 #[test]
 fn shim_blob_is_byte_identical_to_baseline_raw_string() {
@@ -232,4 +236,95 @@ fn bridge_js_product_matches_baseline_concatenation_byte_for_byte() {
     );
     assert_eq!(expected, js, "装配产物必须与基线拼接逐字节相同");
     assert!(js.starts_with("\n(function(){"), "产物开头 = raw string 首换行");
+}
+
+// 修复轮 1(P3): gap 存在分支的真覆盖断言逻辑, 按基线
+// SgAssetVendorInvariantTest.manifest_covers_full_shiguang_gap_locally
+// (:180-193) 对位: rows 每行 name.trim() 经 NFKC 归一后必须落在
+// manifest schools 的 matchKey 集合内, missing 必须为空。
+// 测试侧独立归一(基线 :195-197 同口径, 防实现侧改坏)。
+fn test_side_nfk(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    sleepy_jw::parsers::common::trim(name).nfkc().collect()
+}
+
+fn gap_missing_names(rows_json: &str, manifest_json: &str) -> Vec<String> {
+    use sleepy_jw::orgjson::{android_array, android_object, AndroidValue};
+    let rows = android_array(rows_json).expect("gap-rows 是数组");
+    let root = android_object(manifest_json).expect("manifest 是对象");
+    let schools = match root.iter().find(|(k, _)| k == "schools").map(|(_, v)| v) {
+        Some(AndroidValue::Array(items)) => items.clone(),
+        _ => panic!("manifest.schools 必须是数组"),
+    };
+    let mut match_keys = std::collections::HashSet::new();
+    for school in &schools {
+        let entries = match school {
+            AndroidValue::Object(entries) => entries,
+            _ => panic!("schools 每项必须是对象"),
+        };
+        // getString("matchKey"): 缺键抛(基线同语义)。
+        let key = entries.iter().find(|(k, _)| k == "matchKey").and_then(|(_, v)| v.get_string());
+        match_keys.insert(key.expect("每校必须有 matchKey"));
+    }
+    let mut missing = Vec::new();
+    for row in &rows {
+        let entries = match row {
+            AndroidValue::Object(entries) => entries,
+            _ => panic!("rows 每项必须是对象"),
+        };
+        let name = entries.iter().find(|(k, _)| k == "name").and_then(|(_, v)| v.get_string())
+            .expect("每行必须有 name");
+        let key = test_side_nfk(&name);
+        if !match_keys.contains(&key) {
+            missing.push(name);
+        }
+    }
+    missing
+}
+
+#[test]
+fn gap_coverage_logic_rejects_uncovered_and_accepts_full_cover() {
+    let manifest = r#"{"schools":[{"sgName":"甲大学","matchKey":"甲大学"},{"sgName":"乙学院","matchKey":"乙学院"}]}"#;
+    // 全角 ABC 经 NFKC 归一为 ABC, 与 matchKey "ABC" 命中。
+    let manifest_abc = r#"{"schools":[{"sgName":"ABC","matchKey":"ABC"}]}"#;
+    let full = r#"[{"name":"甲大学"},{"name":" 乙学院 "}]"#;
+    assert!(gap_missing_names(full, manifest).is_empty(), "全覆盖必须零 missing");
+    let partial = r#"[{"name":"甲大学"},{"name":"丙大学"}]"#;
+    assert_eq!(vec!["丙大学".to_string()], gap_missing_names(partial, manifest), "未覆盖校必须逐一列出");
+    let nfkc_row = r#"[{"name":"ＡＢＣ"}]"#;
+    assert!(gap_missing_names(nfkc_row, manifest_abc).is_empty(), "NFKC 归一后必须命中 matchKey");
+}
+
+#[test]
+fn gap_exists_branch_end_to_end_against_real_vendored_manifest() {
+    // exists 分支端到端证明(本地 gap-rows.json 缺席, 用临时夹具走同一
+    // run_gap_coverage 路径): 真 vendored manifest 的全部 matchKey 作
+    // rows → 零缺失绿; 掺入未覆盖校 → 断言必须失败(catch_unwind 证红)。
+    let manifest_path = format!("{}/assets/third_party/shiguang/manifest.json", env!("CARGO_MANIFEST_DIR"));
+    let manifest_json = std::fs::read_to_string(manifest_path).expect("vendored manifest 可读");
+    let root = sleepy_jw::orgjson::android_object(&manifest_json).expect("manifest 是对象");
+    let schools = match root.iter().find(|(k, _)| k == "schools").map(|(_, v)| v) {
+        Some(sleepy_jw::orgjson::AndroidValue::Array(items)) => items.clone(),
+        _ => panic!("schools 必须是数组"),
+    };
+    let keys: Vec<String> = schools.iter().map(|school| match school {
+        sleepy_jw::orgjson::AndroidValue::Object(entries) => entries.iter()
+            .find(|(k, _)| k == "matchKey").and_then(|(_, v)| v.get_string())
+            .expect("每校必须有 matchKey"),
+        _ => panic!("schools 每项必须是对象"),
+    }).collect();
+    assert!(keys.len() >= 264, "vendored manifest 至少 264 校, 实际 {}", keys.len());
+    let rows: Vec<String> = keys.iter().map(|k| format!("{{\"name\":{}}}", sleepy_jw::orgjson::android_quote(k))).collect();
+    let full = format!("[{}]", rows.join(","));
+    let dir = std::env::temp_dir().join(format!("sg_bridge_gap_fixture_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let full_path = dir.join("full.json");
+    std::fs::write(&full_path, &full).unwrap();
+    run_gap_coverage(&full_path);
+    let partial = format!("[{},{{\"name\":\"不存在大学_xyz\"}}]", rows.join(","));
+    let partial_path = dir.join("partial.json");
+    std::fs::write(&partial_path, &partial).unwrap();
+    let result = std::panic::catch_unwind(|| run_gap_coverage(&partial_path));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(result.is_err(), "未覆盖校必须触发覆盖断言失败");
 }
