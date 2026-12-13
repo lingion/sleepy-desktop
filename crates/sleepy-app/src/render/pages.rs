@@ -100,6 +100,26 @@ fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
     ui.label(egui::RichText::new(text).size(size).color(color));
 }
 
+/// 字阶 token 文本(修复轮 P2-3): 尺寸/行高走 TypeToken 单点,
+/// bold=true 切 NotoSansSC-Bold(基线 fontWeight Bold), 其余走 token 字重族。
+fn token_label(
+    ui: &mut Ui,
+    text: &str,
+    token: crate::theme::type_scale::TypeToken,
+    color: Color32,
+    bold: bool,
+) {
+    let mut format = crate::theme::type_scale::text_format(token);
+    format.color = color;
+    if bold {
+        format.font_id.family = crate::theme::fonts::bold_family();
+    }
+    ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        format,
+    )));
+}
+
 fn day_name(dow: i32) -> String {
     if dow >= 1 && (dow as usize) <= DAY_NAMES.len() {
         DAY_NAMES[(dow - 1) as usize].to_string()
@@ -135,13 +155,37 @@ pub fn show_today_page(
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 12.0;
-                    // TodayHeader: 标题 headlineMedium + 日期/星期 + 周次与课数 chip。
-                    label(ui, &header.title, 24.0, scheme.on_background);
-                    let mut line = header.date_text.clone();
-                    if !header.day_name.is_empty() {
-                        line = format!("{line} · {}", header.day_name);
-                    }
-                    label(ui, &line, 12.0, scheme.on_surface_variant);
+                    // 修复轮 P2-3: TodayHeader 逐字对基线 TodayScreen.kt:394-455:
+                    // 顶行"今天/最近有课日横幅" labelMedium 12, nearest 时 primary;
+                    // 日期行 date_long_format headlineMedium 28 onSurface +
+                    // 星期 titleMedium 16 onSurfaceVariant 同行基线对齐(:443-455)。
+                    let nearest = model.showing_nearest_busy_day;
+                    token_label(
+                        ui,
+                        &header.title,
+                        crate::theme::type_scale::TypeToken::LabelMedium,
+                        if nearest { scheme.primary } else { scheme.on_surface_variant },
+                        false,
+                    );
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        token_label(
+                            ui,
+                            &header.date_text,
+                            crate::theme::type_scale::TypeToken::HeadlineMedium,
+                            scheme.on_surface,
+                            false,
+                        );
+                        if !header.day_name.is_empty() {
+                            token_label(
+                                ui,
+                                &header.day_name,
+                                crate::theme::type_scale::TypeToken::TitleMedium,
+                                scheme.on_surface_variant,
+                                false,
+                            );
+                        }
+                    });
                     ui.horizontal(|ui| {
                         chip(ui, scheme, &header.week_chip);
                         chip(ui, scheme, &header.count_chip);
@@ -251,36 +295,59 @@ fn today_card(
     ongoing: &[i64],
     color_of: &impl Fn(&Course) -> u32,
 ) -> Option<i64> {
+    // 修复轮 P2-3: TodayCourseCard 逐字对基线 TodayScreen.kt:570-640:
+    // bg 全不透明 background(bg)(无小组件 alpha); fg = textColorOn(bg);
+    // shape = shapes.large; pad 12; 时间槽 76dp;
+    // 节次 titleMedium Bold fg; 时间 labelSmall fg@highContent 单行不换行;
+    // 课名 titleMedium SemiBold fg maxLines2; meta bodySmall fg@highContent。
+    use crate::render::theme::with_alpha;
+    use crate::theme::mode::alpha;
+    use crate::theme::type_scale::TypeToken;
+
     let card = course_card(course, model.time_json.as_deref());
     let argb = color_of(course);
-    let fill = Color32::from_rgba_unmultiplied(
+    let fill = Color32::from_rgb(
         ((argb >> 16) & 0xFF) as u8,
         ((argb >> 8) & 0xFF) as u8,
         (argb & 0xFF) as u8,
-        crate::widgets::grid_card::card_alpha(false, false) as u8,
     );
+    let palette_dark = crate::theme::course_color::is_palette_dark(
+        crate::theme::palette::light_course_palette_primary(),
+    );
+    let fg = crate::theme::course_color::text_color_on_color(fill, palette_dark, scheme.on_surface);
+    let fg_sub = with_alpha(fg, alpha::HIGH_CONTENT);
+    let corner = crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Large);
     let response = egui::Frame::new()
         .fill(fill)
-        .corner_radius(16.0)
+        .corner_radius(corner)
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
                 ui.allocate_ui_with_layout(
                     Vec2::new(76.0, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        label(ui, &card.node_text, 15.0, scheme.on_surface);
+                        token_label(ui, &card.node_text, TypeToken::TitleMedium, fg, true);
                         if let Some(time) = &card.time_text {
-                            label(ui, time, 10.0, scheme.on_surface_variant);
+                            let mut format = crate::theme::type_scale::text_format(TypeToken::LabelSmall);
+                            format.color = fg_sub;
+                            let mut job = egui::text::LayoutJob::single_section(time.clone(), format);
+                            job.wrap.max_width = f32::INFINITY; // maxLines1 softWrap=false
+                            ui.add(egui::Label::new(job));
                         }
                     },
                 );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    label(ui, &card.name, 15.0, scheme.on_surface);
+                    let mut format = crate::theme::type_scale::text_format(TypeToken::TitleMedium);
+                    format.color = fg;
+                    format.font_id.family = crate::theme::fonts::medium_family();
+                    let job = egui::text::LayoutJob::single_section(card.name.clone(), format);
+                    ui.add(egui::Label::new(job).truncate()); // maxLines2 归 CI 金像标定
                     if let Some(meta) = &card.meta_text {
-                        label(ui, meta, 11.0, scheme.on_surface_variant);
+                        token_label(ui, meta, TypeToken::BodySmall, fg_sub, false);
                     }
                 });
             });
@@ -290,7 +357,7 @@ fn today_card(
     if ongoing.contains(&course.id) {
         ui.painter().rect_stroke(
             rect,
-            16.0,
+            corner,
             egui::Stroke::new(2.0, scheme.primary),
             egui::StrokeKind::Inside,
         );

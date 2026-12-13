@@ -56,3 +56,121 @@ fn today_empty_message_semester_out_carries_reference_hint() {
     assert_eq!(after, "学期已结束");
     assert_eq!(after_hint, Some(TODAY_SEMESTER_OUT_HINT));
 }
+
+// ==================== 修复轮 P2-3: 今日页字阶/透明度/前景色 ====================
+
+mod today_page_fix {
+    use chrono::{NaiveDate, NaiveDateTime};
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::render::pages::show_today_page;
+    use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::{Course, TimeTable};
+
+    const DARK_ARGB: u32 = 0xFF303F9F;
+
+    fn model() -> sleepy_app::screens::today::model::TodayViewModel {
+        let course = Course {
+            id: 1,
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            course_name: "高等数学".to_owned(),
+            teacher: "张三".to_owned(),
+            room: "A101".to_owned(),
+            ..Course::default()
+        };
+        let input = TodayInput {
+            today: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            current_table: Some(TimeTable {
+                id: 1,
+                name: "大三上".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            }),
+            current_week: 14,
+            courses: vec![course],
+            time_json: Some(sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned()),
+            ..TodayInput::default()
+        };
+        build_today_view_model(&input)
+    }
+
+    struct Rec {
+        texts: Vec<(String, egui::Color32, f32, egui::FontFamily)>,
+        rects: Vec<(egui::Color32, u8)>,
+    }
+
+    fn record(argb: u32) -> Rec {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let scheme = light_scheme();
+        let m = model();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show_today_page(ui, &scheme, &m, now, |_| argb);
+        });
+        output.textures_delta.clear();
+        let mut rec = Rec { texts: Vec::new(), rects: Vec::new() };
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                Shape::Text(t) => {
+                    let f = &t.galley.job.sections[0].format;
+                    rec.texts.push((t.galley.job.text.clone(), f.color, f.font_id.size, f.font_id.family.clone()));
+                }
+                Shape::Rect(r) => rec.rects.push((r.fill, r.corner_radius.nw)),
+                _ => {}
+            }
+        }
+        rec
+    }
+
+    #[test]
+    fn today_header_date_headline_28_day_title_16_topline_label_12() {
+        let scheme = light_scheme();
+        let rec = record(0xFFFFF8EB);
+        let date = rec.texts.iter().find(|(t, ..)| t == "12月7日").expect("date_long_format 日期");
+        assert!((date.2 - 28.0).abs() < 0.01, "日期 headlineMedium 28, 实际 {}", date.2);
+        assert_eq!(date.1, scheme.on_surface, "日期色 onSurface");
+        let day = rec.texts.iter().find(|(t, ..)| t == "周一").expect("星期");
+        assert!((day.2 - 16.0).abs() < 0.01, "星期 titleMedium 16, 实际 {}", day.2);
+        assert_eq!(day.1, scheme.on_surface_variant, "星期色 onSurfaceVariant");
+        let top = rec.texts.iter().find(|(t, ..)| t == "今天").expect("顶行今天");
+        assert!((top.2 - 12.0).abs() < 0.01, "顶行 labelMedium 12, 实际 {}", top.2);
+    }
+
+    #[test]
+    fn today_card_bg_full_opacity_no_widget_alpha() {
+        let rec = record(DARK_ARGB);
+        let dark_rgb = egui::Color32::from_rgb(0x30, 0x3F, 0x9F);
+        let card = rec.rects.iter().find(|(f, _)| *f == dark_rgb);
+        assert!(card.is_some(), "卡底应为全不透明课色 background(bg), 不带小组件 alpha");
+    }
+
+    #[test]
+    fn today_card_texts_use_text_color_on_and_token_sizes() {
+        let rec = record(DARK_ARGB);
+        let white = egui::Color32::WHITE;
+        let name = rec.texts.iter().find(|(t, ..)| t == "高等数学").expect("课名");
+        assert_eq!(name.1, white, "深课色 fg 切白");
+        assert!((name.2 - 16.0).abs() < 0.01, "课名 titleMedium 16");
+        let node = rec.texts.iter().find(|(t, ..)| t == "1-2节").expect("节次");
+        assert_eq!(node.1, white, "节次 fg");
+        assert!((node.2 - 16.0).abs() < 0.01, "节次 titleMedium 16 Bold");
+        assert_eq!(node.3, egui::FontFamily::Name("NotoSansSC-Bold".into()), "节次 Bold 字族");
+        let meta = rec.texts.iter().find(|(t, ..)| t == "张三 · A101").expect("meta");
+        assert!((meta.2 - 12.0).abs() < 0.01, "meta bodySmall 12");
+        assert_eq!(meta.1.a(), (255.0f32 * 0.8).round() as u8, "meta fg@highContent");
+        let time = rec.texts.iter().find(|(t, ..)| t.contains(':') && t.contains('-')).expect("时间");
+        assert!((time.2 - 11.0).abs() < 0.01, "时间 labelSmall 11");
+        assert_eq!(time.1.a(), (255.0f32 * 0.8).round() as u8, "时间 fg@highContent");
+    }
+}
