@@ -36,7 +36,7 @@ use crate::render::grid_card_paint::{
 };
 use crate::render::units::rounded_dp;
 use crate::render::wide_shell::{paint_wide_shell, WideCardPaint, WideShellEnv};
-use crate::screens::today::model::{localized_day, BACK_TO_TODAY, DAY_NAMES};
+use crate::screens::today::model::{localized_day, DAY_NAMES};
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 use crate::widgets::fixed_window::{Status, WindowEntry, WindowResult};
@@ -51,7 +51,7 @@ use crate::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
 use crate::widgets::text::{
     course_meta_lines, display_name, ellipsize_by, today_header_parts, wrap_max_2_lines,
 };
-use crate::widgets::wide_layout::{layout_with, FontMetrics, WideLayoutSettings};
+use crate::widgets::wide_layout::{layout_with, WideLayoutSettings};
 
 /// ALL_DONE 状态行文案(strings.xml widget_status_all_done)。
 pub const ALL_DONE_TEXT: &str = "今日课程已结束";
@@ -764,7 +764,7 @@ pub fn show_week_grid_wide_widget(
         rect.width() as i32,
         rect.height() as i32,
         |text, size| measure.measure_text(text, size),
-        |size| FontMetrics { ascent: -0.8 * size, descent: 0.2 * size },
+        |size| crate::render::wide_shell::measured_font_metrics(&painter, size),
     );
     let paints: Vec<WideCardPaint> = geometry
         .cards
@@ -786,7 +786,6 @@ pub fn show_week_grid_wide_widget(
         rect.height(),
         &geometry,
         data,
-        &settings,
         env,
         &paints,
         |date: NaiveDate| localized_day(date.weekday().number_from_monday() as i32, &DAY_NAMES),
@@ -795,7 +794,7 @@ pub fn show_week_grid_wide_widget(
                 .map(|m| format!("{:02}:{:02}", m / 60, m % 60))
                 .unwrap_or_default()
         },
-        |size| FontMetrics { ascent: -0.8 * size, descent: 0.2 * size },
+        |size| crate::render::wide_shell::measured_font_metrics(&painter, size),
         empty_hint,
     );
 }

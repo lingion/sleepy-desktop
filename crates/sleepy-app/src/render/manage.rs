@@ -537,9 +537,14 @@ pub fn show_edit_table_form(
             ui.add(egui::TextEdit::singleline(&mut form.max_week_text));
             ui.separator();
             ui.label(crate::render::strings::resolve_string("time_slot_rows"));
-            for row in form.rows.iter_mut() {
+            for (index, row) in form.rows.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut row.node.to_string()));
+                    // P3-4: 节次列基线只读标签(TimeSlotEditor.kt:455
+                    // course_node_format(index+1)), 死绑定 TextEdit 删除。
+                    ui.label(
+                        crate::render::strings::resolve_string("course_node_format")
+                            .replacen("%1$s", &(index + 1).to_string(), 1),
+                    );
                     ui.add(egui::TextEdit::singleline(&mut row.start));
                     ui.add(egui::TextEdit::singleline(&mut row.end));
                 });

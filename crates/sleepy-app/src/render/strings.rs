@@ -239,6 +239,7 @@ pub fn resolve_string(key: &str) -> String {
         "widget_wide_grid_right" => "星期标签放右侧",
         "widget_wide_grid_unavailable" => "此小组件已删除或不可用",
         "widget_wide_grid_vertical" => "竖向七天，逐节推进",
+        "course_node_format" => "第%1$s节",
         "widget_multi_size_suffix" => "%1$s（多尺寸）",
         "widget_wide_grid_preview" => "组件预览",
         "widget_edit_scroll_subtitle" => "默认固定窗口，全部厂商桌面可用；开启后课程超出时可滚动（实验）",

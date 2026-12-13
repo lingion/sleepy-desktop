@@ -227,7 +227,6 @@ fn shell_shows_empty_hint(data: &WeekData, hint: &str) -> bool {
             500.0,
             &geometry,
             &data,
-            &WeekGridWideSettings { mode: WeekGridWideMode::Horizontal, label_side: WeekGridWideLabelSide::Left },
             &env,
             &[],
             |_| "DAY".to_string(),
@@ -252,4 +251,56 @@ fn wide_empty_hint_only_when_no_table_even_if_week_has_no_courses() {
     assert!(!shell_shows_empty_hint(&data, "暂无课表"), "有课表空周不应出现空态点题");
     data.has_table = false;
     assert!(shell_shows_empty_hint(&data, "暂无课表"), "无课表必须出现空态点题");
+}
+
+// ==================== 修复轮 P3-4: 宽壳字体度量真实测量 ====================
+
+#[test]
+fn wide_font_metrics_measured_from_installed_fonts_not_ratio_guess() {
+    // 基线 WeekGridWideRenderer.kt:214-217 用 Paint.fontMetrics 真实值,
+    // 禁 -0.8/+0.2 比例猜测。真实测量: ascent=负 galley 首字基线偏移,
+    // descent-ascent=Fonts::row_height(同字体同字号)。
+    use egui::FontFamily;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let size = 14.0f32;
+    let metrics = ctx.fonts_mut(|f| {
+        let galley = f.layout_no_wrap(
+            "高".to_string(),
+            egui::FontId::new(size, FontFamily::Proportional),
+            egui::Color32::WHITE,
+        );
+        let ascent = galley
+            .rows
+            .first()
+            .and_then(|r| r.row.glyphs.first())
+            .map(|g| g.pos.y)
+            .unwrap_or(0.0);
+        let row_height = f.row_height(&egui::FontId::new(size, FontFamily::Proportional));
+        sleepy_app::widgets::wide_layout::FontMetrics {
+            ascent: -ascent,
+            descent: row_height - ascent,
+        }
+    });
+    assert!(metrics.ascent < 0.0, "ascent 应为负基线偏移: {}", metrics.ascent);
+    let advance = metrics.descent - metrics.ascent;
+    assert!(advance > 0.0);
+    // 与比例猜测显著不同(NotoSansSC 行高约 1.4-1.5em, 非 1.0em)。
+    assert!(
+        (advance - size).abs() > 0.05 * size,
+        "真实行距应偏离 1.0em 比例猜测: advance={advance}, size={size}"
+    );
+    // 单点函数与手工测量一致。
+    let painter_ctx = Context::default();
+    install_fonts(&painter_ctx);
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0))),
+        ..Default::default()
+    };
+    let mut output = painter_ctx.run_ui(input, |ui| {
+        let m = sleepy_app::render::wide_shell::measured_font_metrics(ui.painter(), size);
+        assert!((m.ascent - metrics.ascent).abs() < 0.01, "ascent 单点应等于实测: {} vs {}", m.ascent, metrics.ascent);
+        assert!((m.descent - metrics.descent).abs() < 0.01, "descent 单点应等于实测: {} vs {}", m.descent, metrics.descent);
+    });
+    output.textures_delta.clear();
 }

@@ -9,7 +9,6 @@
 
 use egui::{pos2, Align2, Color32, FontFamily, FontId, Painter, Rect, Stroke, StrokeKind};
 
-use crate::widgets::geometry::WeekGridWideSettings;
 use crate::widgets::models::WeekData;
 use crate::widgets::wide_layout::{FontMetrics, WideCard, WideGridLayout, WideText};
 
@@ -285,6 +284,30 @@ fn paint_baseline_centered(
     );
 }
 
+/// P3-4: 字体度量真实测量(基线 WeekGridWideRenderer.kt:214-217
+/// Paint.fontMetrics)。ascent = 负 galley 首字基线偏移(与
+/// paint_baseline_centered 同口径); descent - ascent = Fonts::row_height
+/// (ascent-descent+line_gap, 与 Android fontMetrics 行距同源)。
+pub fn measured_font_metrics(painter: &Painter, size: f32) -> crate::widgets::wide_layout::FontMetrics {
+    let galley = painter.layout_no_wrap(
+        "高".to_string(),
+        FontId::new(size, FontFamily::Proportional),
+        Color32::WHITE,
+    );
+    let ascent = galley
+        .rows
+        .first()
+        .and_then(|r| r.row.glyphs.first())
+        .map(|g| g.pos.y)
+        .unwrap_or(0.0);
+    let row_height = painter
+        .fonts_mut(|f| f.row_height(&FontId::new(size, FontFamily::Proportional)));
+    crate::widgets::wide_layout::FontMetrics {
+        ascent: -ascent,
+        descent: row_height - ascent,
+    }
+}
+
 /// 无课表占位(:219-222): 居中 12dp 点题。
 pub fn paint_wide_empty_hint(
     painter: &Painter,
@@ -314,7 +337,6 @@ pub fn paint_wide_shell(
     height_px: f32,
     geometry: &WideGridLayout,
     data: &WeekData,
-    settings: &WeekGridWideSettings,
     env: &WideShellEnv<'_>,
     card_paints: &[WideCardPaint],
     day_label: impl Fn(chrono::NaiveDate) -> String,
@@ -322,7 +344,6 @@ pub fn paint_wide_shell(
     metrics_of: impl Fn(f32) -> FontMetrics,
     empty_hint: &str,
 ) {
-    let _ = settings;
     let rect = Rect::from_min_size(origin, egui::vec2(width_px, height_px));
     paint_wide_background(painter, rect, env.density, env.bg);
     paint_wide_headers(painter, origin, width_px, geometry, env, &day_label, &time_label);

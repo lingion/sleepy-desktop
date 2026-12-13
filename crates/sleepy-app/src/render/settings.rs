@@ -28,7 +28,7 @@ use egui::Color32;
 use crate::screens::mine::model::{MineRoute, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
-    section_top_pad, SettingsStyle, CARD_GAP_DP, MIN_ROW_HEIGHT_DP, SECTION_GAP_DP,
+    section_top_pad, SettingsStyle, CARD_GAP_DP, SECTION_GAP_DP,
 };
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
@@ -320,7 +320,6 @@ pub fn show_mine_page(
                         action = Some(view.about.route);
                     }
                 });
-            ui.add_space(MIN_ROW_HEIGHT_DP * 0.0); // 底部 navExtra 由宿主壳注入
         });
     action
 }

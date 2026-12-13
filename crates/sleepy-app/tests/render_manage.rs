@@ -87,3 +87,52 @@ fn marker_size_helper_matches_ladder() {
     assert_eq!(table_marker_size(true), 24.0);
     assert_eq!(table_marker_size(false), 20.0);
 }
+// ==================== 修复轮 P3-4: 节次列只读标签 ====================
+
+#[test]
+fn edit_form_node_column_paints_readonly_baseline_label_not_dead_textedit() {
+    // 基线 TimeSlotEditor.kt:455 courseNodeLabel = course_node_format(index+1)
+    // 是只读 Text; 死绑定 TextEdit(row.node.to_string() 临时值) 删除。
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let mut form = EditTableForm {
+                name: "大三上".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week_text: "20".to_owned(),
+                rows: vec![sleepy_core::time_table::TimeSlotRow {
+                    node: 1,
+                    start: "08:00".to_owned(),
+                    end: "08:45".to_owned(),
+                    edge_class: None,
+                }],
+                stored_config: None,
+                baseline_time_json: String::new(),
+                baseline_config_json: String::new(),
+            };
+            sleepy_app::render::manage::show_edit_table_form(
+                ui, &scheme, &mut form, SchedulePolicy::None, false,
+            );
+        });
+    });
+    output.textures_delta.clear();
+    let texts: Vec<String> = output
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|t| t == "第1节"), "节次列应画基线只读标签: {texts:?}");
+}
