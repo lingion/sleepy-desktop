@@ -1,5 +1,6 @@
 //! 导入入口家族 UI 状态模型 (安卓 v1.1.0 b356e2349 ImportSheet.kt 直译)。
 //! 纯决策层: 渲染接线由后续批次消费; 本层禁 GUI/GPU。
 
+pub mod ai_prompt;
 pub mod entry;
 pub mod preview_ui;
