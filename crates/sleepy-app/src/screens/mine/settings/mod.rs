@@ -10,3 +10,4 @@ pub mod holiday;
 pub mod layout;
 pub mod reminder;
 pub mod table_reminder;
+pub mod widget;
