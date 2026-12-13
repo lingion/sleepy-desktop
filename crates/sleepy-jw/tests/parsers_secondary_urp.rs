@@ -520,3 +520,103 @@ fn nested_table_does_not_pollute_rowspan_carry_or_metadata_inheritance() {
     // 次行靠 rowspan 进位拿教师; 内层行一旦计入 rowIndex, 进位提前到期教师丢失。
     assert_eq!(credited(jc("课程甲", "B202", "甲老师", 4, 7, 8, 5, 5), 3.0), courses[1]);
 }
+
+// ─── JwParserTest 本族四方法(fix1 F4 搬入) ──────────────
+// 基线 JwParserTest.kt:79/123/129/135; 夹具逐字(mockHeuHtml trimIndent 后),
+// 第 5 方法 QZ 归 jw-3 报告记档。基线断言 c1 全字段与 c2 name/day/type,
+// 本批按 brief 扩为三课全字段锁(期望值由基线算法对夹具推导, 非发明行为)。
+
+const MOCK_HEU_HTML: &str = r#"<!DOCTYPE html><html><head><title>个人课表</title>
+<script>
+var kbxx_json = {
+  "dateList": [
+    {
+      "selectCourseList": [
+        {
+          "courseName": "高等数学",
+          "attendClassTeacher": "张三",
+          "timeAndPlaceList": [
+            {
+              "classDay": 1,
+              "classSessions": 1,
+              "continuingSession": 2,
+              "classWeek": "11111111111111111111",
+              "campusName": "",
+              "teachingBuildingName": "主楼",
+              "classroomName": "A101"
+            }
+          ]
+        },
+        {
+          "courseName": "大学物理",
+          "attendClassTeacher": "李四",
+          "timeAndPlaceList": [
+            {
+              "classDay": 3,
+              "classSessions": 3,
+              "continuingSession": 1,
+              "classWeek": "10101010101010101010",
+              "campusName": "",
+              "teachingBuildingName": "实验楼",
+              "classroomName": "B202"
+            }
+          ]
+        },
+        {
+          "courseName": "英语",
+          "attendClassTeacher": "王五",
+          "timeAndPlaceList": [
+            {
+              "classDay": 5,
+              "classSessions": 5,
+              "continuingSession": 2,
+              "classWeek": "11111111111111110000",
+              "campusName": "",
+              "teachingBuildingName": "文科楼",
+              "classroomName": "C303"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+};
+</script>
+</head><body><h1>个人课表</h1></body></html>"#;
+
+#[test]
+fn parser_test_new_urp_parses_heu_mock_html() {
+    let courses = new_urp_generate(MOCK_HEU_HTML);
+    assert_eq!(3, courses.len(), "3 门课");
+    // 基线原断言: c1 全字段(endWeek>=16), c2 name/day/type=1。
+    assert_eq!("高等数学", courses[0].name);
+    assert_eq!("张三", courses[0].teacher);
+    assert_eq!(1, courses[0].day);
+    assert_eq!(1, courses[0].start_node);
+    assert_eq!(2, courses[0].end_node);
+    assert!(courses[0].start_week == 1 && courses[0].end_week >= 16, "周次应包含 1-20");
+    assert_eq!(0, courses[0].course_type);
+    assert_eq!("大学物理", courses[1].name);
+    assert_eq!(3, courses[1].day);
+    assert_eq!(1, courses[1].course_type);
+    // brief 三课全字段锁: 位图 20 个 1 → 1-20; 1010… → 奇周 1-19 type1;
+    // 16 个 1 后 4 个 0 → 1-16 type0。room = campus+building+classroom。
+    assert_eq!(jc("高等数学", "主楼A101", "张三", 1, 1, 2, 1, 20), courses[0]);
+    assert_eq!(typed(jc("大学物理", "实验楼B202", "李四", 3, 3, 3, 1, 19), 1, 0.0), courses[1]);
+    assert_eq!(jc("英语", "文科楼C303", "王五", 5, 5, 6, 1, 16), courses[2]);
+}
+
+#[test]
+fn parser_test_old_urp_handles_empty_html_gracefully() {
+    assert!(generate("<html><body>空</body></html>").is_empty());
+}
+
+#[test]
+fn parser_test_new_urp_handles_empty_html_gracefully() {
+    assert!(new_urp_generate("<html><body>空</body></html>").is_empty());
+}
+
+#[test]
+fn parser_test_new_urp_handles_malformed_json_gracefully() {
+    assert!(new_urp_generate("not json").is_empty());
+}
