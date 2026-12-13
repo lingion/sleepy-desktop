@@ -294,10 +294,12 @@ pub fn paint_wide_empty_hint(
     env: &WideShellEnv<'_>,
     hint: &str,
 ) {
+    // P2-4: hint 可为资源键(widget_wide_grid_empty 等), 绘制前过单点;
+    // 已解析中文/数据面文本原样透传。
     painter.text(
         pos2(origin.x + width_px / 2.0, origin.y + height_px / 2.0),
         Align2::CENTER_CENTER,
-        hint,
+        crate::render::strings::resolve_string(hint),
         FontId::new(12.0 * env.density, FontFamily::Proportional),
         argb_with_alpha(env.on_surface, 255),
     );

@@ -270,7 +270,12 @@ pub fn show_import_entry(
 ) -> Option<EntryPaintAction> {
     let mut action = None;
     if state.shows_missing_target_hint() {
-        styled_label(ui, "import_missing_target", TypeToken::BodySmall, scheme.error);
+        styled_label(
+            ui,
+            &crate::render::strings::resolve_string("import_missing_target"),
+            TypeToken::BodySmall,
+            scheme.error,
+        );
     }
     for row in state.rows() {
         let label = match row.kind {
@@ -282,7 +287,10 @@ pub fn show_import_entry(
             EntryKind::File => "import_file",
         };
         if ui
-            .add_enabled(row.enabled, egui::Button::new(label))
+            .add_enabled(
+                row.enabled,
+                egui::Button::new(crate::render::strings::resolve_string(label)),
+            )
             .clicked()
         {
             action = Some(if row.kind == EntryKind::PasteText {
@@ -294,7 +302,7 @@ pub fn show_import_entry(
         if row.kind == EntryKind::PasteText && state.text_expanded() {
             ui.add(egui::TextEdit::multiline(input_text));
             if ui
-                .add_enabled(state.parse_enabled(), egui::Button::new("import_parse"))
+                .add_enabled(state.parse_enabled(), egui::Button::new(crate::render::strings::resolve_string("import_parse")))
                 .clicked()
             {
                 action = Some(EntryPaintAction::ParseText);

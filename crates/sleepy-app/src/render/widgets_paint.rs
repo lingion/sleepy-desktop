@@ -104,12 +104,8 @@ pub fn footer_label(result: &WindowResult) -> Option<String> {
 
 /// 资源键解析(widgets 文案族): 与 strings.xml zh-rCN 逐字一致。
 pub fn resolve_widget_string(key: &str) -> String {
-    match key {
-        "today_today" => "今天".to_string(),
-        "today_nav_back_to_today" => BACK_TO_TODAY.to_string(),
-        "schedule_nearest_busy_day" => "最近有课的一天".to_string(),
-        other => other.to_string(),
-    }
+    // P2-4: 委托文案单点(基线 zh 真源逐字), 本函数保留为 widgets 族入口。
+    crate::render::strings::resolve_string(key)
 }
 
 /// 基线位居中文本(对位 Canvas.drawText(text, cx, baselineY, p)):

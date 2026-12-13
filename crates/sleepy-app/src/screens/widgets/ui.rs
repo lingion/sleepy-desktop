@@ -37,8 +37,10 @@ use crate::widgets::management::PlacedWidgetItem;
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Color32) {
     let mut format = text_format(token);
     format.color = color;
+    // P2-4: 资源键经单点解析出中文; 数据面文本原样透传。
+    let text = crate::render::strings::resolve_string(text);
     ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-        text.to_string(),
+        text,
         format,
     )));
 }
@@ -65,7 +67,7 @@ fn radio_row(
         ui.painter().text(
             egui::pos2(rect.left() + 44.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
-            label,
+            crate::render::strings::resolve_string(label),
             egui::FontId::proportional(14.0),
             color,
         );
@@ -109,7 +111,7 @@ pub fn show_management_page(
             ManagementRowKind::EmptyGalleryButton => {
                 if ui
                     .add(
-                        egui::Button::new(row.title_res)
+                        egui::Button::new(crate::render::strings::resolve_string(row.title_res))
                             .fill(scheme.primary_container)
                             .min_size(egui::vec2(ui.available_width(), 48.0)),
                     )
@@ -122,7 +124,10 @@ pub fn show_management_page(
                 let subtitle = row
                     .subtitle
                     .clone()
-                    .or_else(|| row.subtitle_res.map(str::to_string))
+                    .or_else(|| {
+                        row.subtitle_res
+                            .map(crate::render::strings::resolve_string)
+                    })
                     .unwrap_or_default();
                 let (rect, resp) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), 68.0),
@@ -133,7 +138,7 @@ pub fn show_management_page(
                     ui.painter().text(
                         egui::pos2(rect.left() + 16.0, rect.center().y - 10.0),
                         egui::Align2::LEFT_CENTER,
-                        row.title_res,
+                        crate::render::strings::resolve_string(row.title_res),
                         egui::FontId::proportional(14.0),
                         scheme.on_surface,
                     );
@@ -195,7 +200,7 @@ fn gallery_card(
         ui.painter().text(
             egui::pos2(rect.center().x, rect.bottom() - 14.0),
             egui::Align2::CENTER_BOTTOM,
-            title,
+            crate::render::strings::resolve_string(title),
             egui::FontId::proportional(12.0),
             color,
         );
@@ -240,7 +245,12 @@ pub fn show_gallery(
                 });
             }
             GalleryRow::Expanded { group } => {
-                styled_label(ui, &group.key, TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    &crate::render::strings::gallery_group_title(group),
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 let mut index = 0usize;
                 while index < group.all_variants.len() {
                     ui.horizontal(|ui| {
@@ -364,7 +374,10 @@ pub fn show_edit_page(
                         }
                     }
                 });
-                if ui.button("widget_appearance_reset").clicked() {
+                if ui
+                    .button(crate::render::strings::resolve_string("widget_appearance_reset"))
+                    .clicked()
+                {
                     action = Some(EditPaintAction::SetAppearance(reset_appearance()));
                 }
             }
@@ -400,7 +413,13 @@ pub fn show_edit_page(
             EditSection::Scroll => {
                 styled_label(ui, "widget_edit_scroll", TypeToken::TitleSmall, scheme.on_surface);
                 let mut on = state.scroll_enabled;
-                if ui.checkbox(&mut on, "widget_edit_scroll_enable").changed() {
+                if ui
+                    .checkbox(
+                        &mut on,
+                        crate::render::strings::resolve_string("widget_edit_scroll_enable"),
+                    )
+                    .changed()
+                {
                     action = Some(EditPaintAction::Scroll(build_scroll_toggle_decision(on)));
                 }
             }
@@ -425,7 +444,7 @@ pub fn show_behavior_settings(
             ui.painter().text(
                 egui::pos2(rect.left() + 16.0, rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                row.label_res,
+                crate::render::strings::resolve_string(row.label_res),
                 egui::FontId::proportional(14.0),
                 scheme.on_surface,
             );

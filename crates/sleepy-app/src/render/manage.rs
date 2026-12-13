@@ -529,14 +529,14 @@ pub fn show_edit_table_form(
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.label("edit_table_name");
+            ui.label(crate::render::strings::resolve_string("edit_table_name"));
             ui.add(egui::TextEdit::singleline(&mut form.name));
-            ui.label("edit_table_start_date");
+            ui.label(crate::render::strings::resolve_string("edit_table_start_date"));
             ui.add(egui::TextEdit::singleline(&mut form.start_date));
-            ui.label("edit_table_max_week");
+            ui.label(crate::render::strings::resolve_string("edit_table_max_week"));
             ui.add(egui::TextEdit::singleline(&mut form.max_week_text));
             ui.separator();
-            ui.label("time_slot_rows");
+            ui.label(crate::render::strings::resolve_string("time_slot_rows"));
             for row in form.rows.iter_mut() {
                 ui.horizontal(|ui| {
                     ui.add_enabled(false, egui::TextEdit::singleline(&mut row.node.to_string()));
@@ -553,13 +553,16 @@ pub fn show_edit_table_form(
                 (SchedulePolicy::Sync, "edit_policy_sync"),
             ] {
                 if ui
-                    .add(egui::RadioButton::new(pending_policy == policy, label))
+                    .add(egui::RadioButton::new(
+                        pending_policy == policy,
+                        crate::render::strings::resolve_string(label),
+                    ))
                     .clicked()
                 {
                     action = Some(EditTableAction::PolicySelected(policy));
                 }
             }
-            if delete_visible && ui.add(egui::Button::new("edit_table_delete")).clicked() {
+            if delete_visible && ui.add(egui::Button::new(crate::render::strings::resolve_string("edit_table_delete"))).clicked() {
                 action = Some(EditTableAction::Delete);
             }
             if ui

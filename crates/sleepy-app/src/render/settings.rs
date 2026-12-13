@@ -101,7 +101,9 @@ pub fn mine_separator_color(scheme: &WakeUpColorScheme, _style: SettingsStyle) -
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     let mut format = text_format(token);
     format.color = color;
-    let job = egui::text::LayoutJob::single_section(text.to_string(), format);
+    // P2-4: 资源键经单点解析出中文; 数据面文本原样透传。
+    let text = crate::render::strings::resolve_string(text);
+    let job = egui::text::LayoutJob::single_section(text, format);
     ui.add(egui::Label::new(job));
 }
 
@@ -176,8 +178,9 @@ pub fn show_settings_row(
                     title_rgba[2],
                     (title_rgba[3] as f32 * dim) as u8,
                 );
-                // itemStyle bodyMedium(:75-107)。
-                styled_label(ui, title, TypeToken::BodyMedium, dimmed_title);
+                // itemStyle bodyMedium(:75-107)。P2-4: 标题键单点解析。
+                let title_text = crate::render::strings::resolve_string(title);
+                styled_label(ui, &title_text, TypeToken::BodyMedium, dimmed_title);
                 if has_desc {
                     styled_label(ui, description.unwrap_or(""), TypeToken::BodySmall, scheme.on_surface_variant);
                 }
@@ -499,8 +502,14 @@ pub fn show_about_page(
 ) -> Option<&'static str> {
     let mut clicked_key = None;
     for card in crate::screens::mine::about::about_page_cards() {
-        let detail = if card.key == "about_version_detail" { Some(version_detail) } else { None };
-        if show_settings_row(ui, scheme, style, card.key, detail, true, false, false, false) {
+        // P2-4: 基线版本卡(AboutScreen.kt:355)只画填充后的模板单行,
+        // 无独立标题键; 其余卡标题经单点解析。
+        let title = if card.key == "about_version_detail" {
+            version_detail.to_string()
+        } else {
+            crate::render::strings::resolve_string(card.key)
+        };
+        if show_settings_row(ui, scheme, style, &title, None, true, false, false, false) {
             clicked_key = Some(card.key);
         }
     }

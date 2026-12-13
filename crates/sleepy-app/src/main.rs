@@ -35,6 +35,7 @@ use sleepy_app::render::settings::{
     show_reminder_page, show_settings_row, show_widget_page,
 };
 use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
+use sleepy_app::render::strings::resolve_string;
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
@@ -683,7 +684,15 @@ impl ShellApp {
                 show_backup_page(ui, scheme, settings_style, false, false);
             }
             MineRoute::About => {
-                let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+                // P2-4: 版本详情消费基线 about_version_detail 双槽模板,
+                // 版本真源 = about.rs VERSION_NAME/VERSION_CODE(基线 v1.1.0/10100)。
+                let version = resolve_string("about_version_detail")
+                    .replacen("%1$s", sleepy_app::screens::mine::about::VERSION_NAME, 1)
+                    .replacen(
+                        "%2$d",
+                        &sleepy_app::screens::mine::about::VERSION_CODE.to_string(),
+                        1,
+                    );
                 show_about_page(ui, scheme, settings_style, &version);
             }
         }
@@ -763,7 +772,7 @@ impl ShellApp {
             DisplayRowKind::Toggle => {
                 let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
                 ui.horizontal(|ui| {
-                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                    styled_label(ui, &resolve_string(row.key), TypeToken::BodyMedium, scheme.on_surface);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.checkbox(on, "");
                     });
@@ -779,7 +788,7 @@ impl ShellApp {
                 let mut picked = None;
                 ui.horizontal(|ui| {
                     for (key, label) in options {
-                        if ui.selectable_label(selected == *key, *label).clicked() {
+                        if ui.selectable_label(selected == *key, resolve_string(label)).clicked() {
                             picked = Some((*key).to_owned());
                         }
                     }
@@ -790,7 +799,7 @@ impl ShellApp {
             }
             DisplayRowKind::Slider => {
                 let value = self.display_sliders.entry(row.key.to_owned()).or_insert(1.0);
-                ui.add(egui::Slider::new(value, 0.5..=2.0).text(row.key));
+                ui.add(egui::Slider::new(value, 0.5..=2.0).text(resolve_string(row.key)));
             }
             _ => {
                 show_settings_row(
@@ -820,7 +829,7 @@ impl ShellApp {
                 CommonRowKind::Toggle => {
                     let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
                     ui.horizontal(|ui| {
-                        styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                        styled_label(ui, &resolve_string(row.key), TypeToken::BodyMedium, scheme.on_surface);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.checkbox(on, "");
                         });

@@ -15,6 +15,7 @@ pub mod return_scope;
 pub mod sdf_direction;
 pub mod settings;
 pub mod sheets;
+pub mod strings;
 pub mod theme;
 pub mod units;
 pub mod wide_shell;
