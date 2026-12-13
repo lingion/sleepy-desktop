@@ -87,6 +87,14 @@ fn version_compare_ignores_prefix_and_suffix() {
 }
 
 #[test]
+#[should_panic(expected = "NumberFormatException: For input string: \"9999999999\"")]
+fn version_parts_overflow_panics_like_kotlin_to_int() {
+    // VersionUtils.kt:5-7 每段 it.value.toInt(): 超 Int 范围抛 NumberFormatException。
+    // 病态 tag (10 位以上数字段) 基线崩溃, 不得饱和继续比较。
+    compare_versions("v9999999999.0.0", "1.0.0");
+}
+
+#[test]
 fn version_constants_come_from_release_notes_asset() {
     // build.gradle.kts:18-19 versionName=tag 去 v, versionCode=major*10000+minor*100+patch。
     assert_eq!(release_notes_version(), "1.1.0");

@@ -89,9 +89,13 @@ fn version_parts(version: &str) -> Vec<i32> {
     let mut parts = Vec::new();
     let mut pos = 0;
     while let Ok(Some(m)) = re.find_from_pos(stripped, pos) {
-        // 基线 toInt(): 超 Int 范围抛 NumberFormatException; 此处饱和到 i32::MAX
-        // 只影响病态输入, 正常 semver 段远小于上限。
-        parts.push(m.as_str().parse::<i32>().unwrap_or(i32::MAX));
+        // 基线 it.value.toInt(): 超 Int 范围抛 NumberFormatException, 崩溃语义
+        // 照 core-2 cast_or_panic 先例 panic 传播 (message 含类型与输入)。
+        let token = m.as_str();
+        parts.push(match sleepy_core::wakeup::compat::grammar::java_parse_int(token) {
+            Some(v) => v,
+            None => panic!("NumberFormatException: For input string: {token:?}"),
+        });
         pos = m.end();
         if m.end() == m.start() {
             pos += 1;
