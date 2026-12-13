@@ -22,6 +22,79 @@
 //! 资产实物: assets/ATTRIBUTIONS.json (193 条) + PARSERS_NOTICE.json (1 条) +
 //! notices/ 6 份 + release-notes-v1.1.0.md, sha256 与参照树逐一相同。
 
+// 测试内 SHA-256 (FIPS 180-4 参考实现): 资产逐字节锁用, 不引入新依赖
+// (根 Cargo.toml 归控制器)。以 FIPS 已知向量自校后再消费。
+mod sha256_test_support {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+
+    pub fn sha256_hex(input: &[u8]) -> String {
+        let mut h: [u32; 8] = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        ];
+        let bit_len = (input.len() as u64) * 8;
+        let mut msg = input.to_vec();
+        msg.push(0x80);
+        while msg.len() % 64 != 56 {
+            msg.push(0);
+        }
+        msg.extend_from_slice(&bit_len.to_be_bytes());
+        for chunk in msg.chunks_exact(64) {
+            let mut w = [0u32; 64];
+            for (i, word) in chunk.chunks_exact(4).enumerate() {
+                w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+            }
+            for i in 16..64 {
+                let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+                let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+                w[i] = w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1);
+            }
+            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+            for i in 0..64 {
+                let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+                let ch = (e & f) ^ ((!e) & g);
+                let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+                let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+                let maj = (a & b) ^ (a & c) ^ (b & c);
+                let t2 = s0.wrapping_add(maj);
+                hh = g; g = f; f = e;
+                e = d.wrapping_add(t1);
+                d = c; c = b; b = a;
+                a = t1.wrapping_add(t2);
+            }
+            for (slot, v) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+                *slot = slot.wrapping_add(v);
+            }
+        }
+        h.iter().map(|v| format!("{v:08x}")).collect()
+    }
+}
+
+#[test]
+fn sha256_support_matches_fips_known_vectors() {
+    // FIPS 180-4 / NIST 示例: "abc" 与空串。
+    assert_eq!(
+        sha256_test_support::sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        sha256_test_support::sha256_hex(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+}
+
 use sleepy_app::screens::mine::about::{
     about_external_links, about_page_cards, attributions_entries, attributions_groups,
     check_update_guard, compare_versions, download_progress, github_issue_url,
@@ -468,7 +541,7 @@ fn release_notes_asset_selects_each_apk_and_preserves_both_languages() {
 
 #[test]
 fn attribution_assets_are_reference_tree_verbatim() {
-    // 实物锁: 193 条 attributions + 9 分组 + 1 条 parsers notice; sha256 与参照树一致。
+    // 实物锁: 193 条 attributions + 9 分组 + 1 条 parsers notice。
     let entries = attributions_entries();
     assert_eq!(entries.len(), 193);
     assert_eq!(
@@ -479,6 +552,45 @@ fn attribution_assets_are_reference_tree_verbatim() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].name, "本数据基于 dIT8Zv/WakeupSchedule_BUPT 修改");
     assert_eq!(notices[0].license, "Apache License 2.0");
+}
+
+#[test]
+fn asset_bytes_match_reference_tree_sha256() {
+    // 审查 M-6: verbatim 锁内容本身, 不只条数。sha256 与冻结参照树
+    // (android-v110-reference b356e2349) 逐文件一致 (审查轮人工核验同值)。
+    let hash = sha256_test_support::sha256_hex;
+    assert_eq!(
+        hash(include_str!("../src/screens/mine/assets/ATTRIBUTIONS.json").as_bytes()),
+        "650232f7c2b446ebc6b886d8a71aefd1f5d115bed45be1dc22e787604fc6dd0f"
+    );
+    assert_eq!(
+        hash(include_str!("../src/screens/mine/assets/PARSERS_NOTICE.json").as_bytes()),
+        "1674dd9cc504678d1759e04416b357813c6185578e140f3eface933efe85dfc1"
+    );
+    assert_eq!(
+        hash(release_notes_markdown().as_bytes()),
+        "2d81ea1f8e288c035b3727f00b967bccdc5d87a7c1c796d005370f8ec4a0c8cc"
+    );
+    assert_eq!(
+        hash(include_str!("../src/screens/mine/assets/ChinaGeoJson-LICENSE.txt").as_bytes()),
+        "a6389ee4eb9a6f2fc34e3c062c7341dfa96d0640f2a5d264354984f10bb63bd9"
+    );
+    assert_eq!(
+        hash(include_str!("../src/screens/mine/assets/NLSC-NOTICE.txt").as_bytes()),
+        "e0984e983702a71bf6438c86a6118803a0630d8d8c8fc489430ebe7d2e8037ee"
+    );
+    // notices/ 6 份逐文件锁 (参照树 diff -rq 一致的实物哈希)。
+    let notices: [(&str, &str); 6] = [
+        (include_str!("../src/screens/mine/assets/notices/FLClash-GPL-3.0.txt"), "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
+        (include_str!("../src/screens/mine/assets/notices/Flutter-BSD-3-Clause.txt"), "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9"),
+        (include_str!("../src/screens/mine/assets/notices/Kyant-Backdrop-Apache-2.0.txt"), "cf96a8b6ffc27b4d1e184d80afec475b09fe921c1dcc491ad74c0e8478a77d31"),
+        (include_str!("../src/screens/mine/assets/notices/NexioSchedule-AGPL-3.0.txt"), "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"),
+        (include_str!("../src/screens/mine/assets/notices/SleepDown-LICENSE.md"), "f4c89976e3986b7105d7a6d2d509fe4baa845f3a033f58bb8021629d34731023"),
+        (include_str!("../src/screens/mine/assets/notices/SleepDown-THIRD_PARTY_NOTICES.md"), "a24cd028cbc6677d941b59891809cf13e4d9f1f9b604cf7350e7dbd2d007ae68"),
+    ];
+    for (i, (text, expected)) in notices.iter().enumerate() {
+        assert_eq!(hash(text.as_bytes()), *expected, "notices 文件 {i} 内容与参照树哈希不符");
+    }
 }
 
 // ── UnlockTapCounter (AboutUnlockTest 折算) ───────────────────────────
