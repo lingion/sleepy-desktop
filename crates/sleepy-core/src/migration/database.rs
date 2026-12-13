@@ -434,6 +434,350 @@ pub trait ImportDraftDao {
     fn get_all(&self) -> Vec<ImportDraft>;
 }
 
+// ---- SQLite 实现 (Room DAO → rusqlite) ----
+// 语义对位: @Insert(REPLACE) = id==0 自增 / id!=0 按显式 id 覆盖;
+// getAll 排序照抄 @Query (time_tables/period_tables createdAt DESC,
+// import_drafts updatedAt DESC, courses 无 ORDER BY)。
+// DAO 失败在安卓侧是抛异常, 这里以 expect 中止 (导入路径不允许带伤继续)。
+
+use rusqlite::Connection;
+
+/// 四表 DAO 的 SQLite 实现。Connection 以共享引用持有 (&Connection 即可执行语句),
+/// 同一实例可分别以 &mut dyn 借用四次传给 apply_overwrite/apply_merge。
+pub struct SqliteDaos<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> SqliteDaos<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    /// TimeTableDao.getDefault (TimeTableDao.kt:52): WHERE isDefault = 1 LIMIT 1。
+    pub fn get_default(&self) -> Option<TimeTable> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {TIME_TABLE_COLUMNS} FROM time_tables WHERE isDefault = 1 LIMIT 1"
+                ),
+                [],
+                time_table_from_sql,
+            )
+            .optional()
+            .expect("time_tables getDefault failed")
+    }
+}
+
+use rusqlite::OptionalExtension;
+
+const COURSE_COLUMNS: &str = "id, groupId, tableId, courseName, teacher, room, note, alias, day, \
+startNode, step, startWeek, endWeek, type, color, colorMode, ownTime, isIrregularNode, \
+startTime, endTime, credit, level, fixedDate, selectedWeeks";
+
+const TIME_TABLE_COLUMNS: &str = "id, name, startDate, maxWeek, nodesPerDay, timeJson, color, \
+isDefault, smartConfigJson, createdAt, periodTableId, preBindSnapshotJson, reminderEnabled, \
+reminderOverride, importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified";
+
+const PERIOD_TABLE_COLUMNS: &str = "id, name, nodesPerDay, timeJson, smartConfigJson, \
+comboScheduleJson, createdAt, updatedAt";
+
+const IMPORT_DRAFT_COLUMNS: &str = "id, sourceType, sourceUrl, payloadJson, createdAt, updatedAt";
+
+/// 课程写入: id==0 省略主键走自增, 否则带 id REPLACE。
+/// ownTime/isIrregularTime 双列同值 (与 db::insert_course 同一防漂移契约)。
+fn write_course(conn: &Connection, c: &Course) -> rusqlite::Result<i64> {
+    if c.id == 0 {
+        conn.execute(
+            "INSERT OR REPLACE INTO courses (
+                groupId, tableId, courseName, teacher, room, note, alias, day, startNode, step,
+                startWeek, endWeek, type, color, colorMode, ownTime, isIrregularNode,
+                isIrregularTime, startTime, endTime, credit, level, fixedDate, selectedWeeks
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                ?17, ?16, ?18, ?19, ?20, ?21, ?22, ?23)",
+            rusqlite::params![
+                c.group_id, c.table_id, c.course_name, c.teacher, c.room, c.note, c.alias,
+                c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type, c.color,
+                c.color_mode, c.own_time, c.is_irregular_node,
+                c.start_time, c.end_time, c.credit, c.level, c.fixed_date, c.selected_weeks,
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO courses (
+                id, groupId, tableId, courseName, teacher, room, note, alias, day, startNode,
+                step, startWeek, endWeek, type, color, colorMode, ownTime, isIrregularNode,
+                isIrregularTime, startTime, endTime, credit, level, fixedDate, selectedWeeks
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+            rusqlite::params![
+                c.id, c.group_id, c.table_id, c.course_name, c.teacher, c.room, c.note, c.alias,
+                c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type, c.color,
+                c.color_mode, c.own_time, c.is_irregular_node, c.own_time,
+                c.start_time, c.end_time, c.credit, c.level, c.fixed_date, c.selected_weeks,
+            ],
+        )?;
+        Ok(c.id)
+    }
+}
+
+fn write_time_table(conn: &Connection, t: &TimeTable) -> rusqlite::Result<i64> {
+    if t.id == 0 {
+        conn.execute(
+            "INSERT OR REPLACE INTO time_tables (
+                name, startDate, maxWeek, nodesPerDay, timeJson, color, isDefault, smartConfigJson,
+                createdAt, periodTableId, preBindSnapshotJson, reminderEnabled, reminderOverride,
+                importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            rusqlite::params![
+                t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
+                t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
+                t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
+                t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO time_tables (
+                id, name, startDate, maxWeek, nodesPerDay, timeJson, color, isDefault,
+                smartConfigJson, createdAt, periodTableId, preBindSnapshotJson, reminderEnabled,
+                reminderOverride, importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            rusqlite::params![
+                t.id, t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
+                t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
+                t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
+                t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+            ],
+        )?;
+        Ok(t.id)
+    }
+}
+
+fn write_period_table(conn: &Connection, p: &PeriodTable) -> rusqlite::Result<i64> {
+    if p.id == 0 {
+        conn.execute(
+            "INSERT OR REPLACE INTO period_tables (
+                name, nodesPerDay, timeJson, smartConfigJson, comboScheduleJson, createdAt, updatedAt
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![
+                p.name, p.nodes_per_day, p.time_json, p.smart_config_json,
+                p.combo_schedule_json, p.created_at, p.updated_at,
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO period_tables (
+                id, name, nodesPerDay, timeJson, smartConfigJson, comboScheduleJson, createdAt, updatedAt
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params![
+                p.id, p.name, p.nodes_per_day, p.time_json, p.smart_config_json,
+                p.combo_schedule_json, p.created_at, p.updated_at,
+            ],
+        )?;
+        Ok(p.id)
+    }
+}
+
+fn write_import_draft(conn: &Connection, d: &ImportDraft) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO import_drafts (
+            id, sourceType, sourceUrl, payloadJson, createdAt, updatedAt
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            d.id, d.source_type, d.source_url, d.payload_json, d.created_at, d.updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+fn course_from_sql(r: &rusqlite::Row) -> rusqlite::Result<Course> {
+    Ok(Course {
+        id: r.get(0)?,
+        group_id: r.get(1)?,
+        table_id: r.get(2)?,
+        course_name: r.get(3)?,
+        teacher: r.get(4)?,
+        room: r.get(5)?,
+        note: r.get(6)?,
+        alias: r.get(7)?,
+        day: r.get(8)?,
+        start_node: r.get(9)?,
+        step: r.get(10)?,
+        start_week: r.get(11)?,
+        end_week: r.get(12)?,
+        week_type: r.get(13)?,
+        color: r.get(14)?,
+        color_mode: r.get(15)?,
+        own_time: r.get(16)?,
+        is_irregular_node: r.get(17)?,
+        start_time: r.get(18)?,
+        end_time: r.get(19)?,
+        credit: r.get(20)?,
+        level: r.get(21)?,
+        fixed_date: r.get(22)?,
+        selected_weeks: r.get(23)?,
+    })
+}
+
+fn time_table_from_sql(r: &rusqlite::Row) -> rusqlite::Result<TimeTable> {
+    Ok(TimeTable {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        start_date: r.get(2)?,
+        max_week: r.get(3)?,
+        nodes_per_day: r.get(4)?,
+        time_json: r.get(5)?,
+        color: r.get(6)?,
+        is_default: r.get(7)?,
+        smart_config_json: r.get(8)?,
+        created_at: r.get(9)?,
+        period_table_id: r.get(10)?,
+        pre_bind_snapshot_json: r.get(11)?,
+        reminder_enabled: r.get(12)?,
+        reminder_override: r.get(13)?,
+        import_source_json: r.get(14)?,
+        jw_school_source_json: r.get(15)?,
+        jw_school_source_verified: r.get(16)?,
+    })
+}
+
+fn period_table_from_sql(r: &rusqlite::Row) -> rusqlite::Result<PeriodTable> {
+    Ok(PeriodTable {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        nodes_per_day: r.get(2)?,
+        time_json: r.get(3)?,
+        smart_config_json: r.get(4)?,
+        combo_schedule_json: r.get(5)?,
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+
+fn import_draft_from_sql(r: &rusqlite::Row) -> rusqlite::Result<ImportDraft> {
+    Ok(ImportDraft {
+        id: r.get(0)?,
+        source_type: r.get(1)?,
+        source_url: r.get(2)?,
+        payload_json: r.get(3)?,
+        created_at: r.get(4)?,
+        updated_at: r.get(5)?,
+    })
+}
+
+fn rows<T>(
+    conn: &Connection,
+    sql: &str,
+    map: fn(&rusqlite::Row) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Vec<T>> {
+    let mut stmt = conn.prepare(sql)?;
+    let iter = stmt.query_map([], map)?;
+    iter.collect()
+}
+
+impl CourseDao for SqliteDaos<'_> {
+    fn insert(&mut self, course: Course) -> i64 {
+        write_course(self.conn, &course).expect("courses insert failed")
+    }
+
+    fn insert_keep_id(&mut self, course: Course) -> i64 {
+        write_course(self.conn, &course).expect("courses insertKeepId failed")
+    }
+
+    fn delete_all(&mut self) {
+        self.conn
+            .execute("DELETE FROM courses", [])
+            .expect("courses deleteAll failed");
+    }
+
+    fn get_all(&self) -> Vec<Course> {
+        rows(
+            self.conn,
+            &format!("SELECT {COURSE_COLUMNS} FROM courses"),
+            course_from_sql,
+        )
+        .expect("courses getAll failed")
+    }
+}
+
+impl TimeTableDao for SqliteDaos<'_> {
+    fn insert(&mut self, table: TimeTable) -> i64 {
+        write_time_table(self.conn, &table).expect("time_tables insert failed")
+    }
+
+    fn insert_all(&mut self, tables: Vec<TimeTable>) {
+        for table in tables {
+            write_time_table(self.conn, &table).expect("time_tables insertAll failed");
+        }
+    }
+
+    fn delete_all(&mut self) {
+        self.conn
+            .execute("DELETE FROM time_tables", [])
+            .expect("time_tables deleteAll failed");
+    }
+
+    fn get_all(&self) -> Vec<TimeTable> {
+        rows(
+            self.conn,
+            &format!("SELECT {TIME_TABLE_COLUMNS} FROM time_tables ORDER BY createdAt DESC"),
+            time_table_from_sql,
+        )
+        .expect("time_tables getAll failed")
+    }
+}
+
+impl PeriodTableDao for SqliteDaos<'_> {
+    fn insert(&mut self, table: PeriodTable) -> i64 {
+        write_period_table(self.conn, &table).expect("period_tables insert failed")
+    }
+
+    fn insert_all(&mut self, tables: Vec<PeriodTable>) {
+        for table in tables {
+            write_period_table(self.conn, &table).expect("period_tables insertAll failed");
+        }
+    }
+
+    fn delete_all(&mut self) {
+        self.conn
+            .execute("DELETE FROM period_tables", [])
+            .expect("period_tables deleteAll failed");
+    }
+
+    fn get_all(&self) -> Vec<PeriodTable> {
+        rows(
+            self.conn,
+            &format!("SELECT {PERIOD_TABLE_COLUMNS} FROM period_tables ORDER BY createdAt DESC"),
+            period_table_from_sql,
+        )
+        .expect("period_tables getAll failed")
+    }
+}
+
+impl ImportDraftDao for SqliteDaos<'_> {
+    fn upsert(&mut self, draft: ImportDraft) {
+        write_import_draft(self.conn, &draft).expect("import_drafts upsert failed");
+    }
+
+    fn delete_all(&mut self) {
+        self.conn
+            .execute("DELETE FROM import_drafts", [])
+            .expect("import_drafts deleteAll failed");
+    }
+
+    fn get_all(&self) -> Vec<ImportDraft> {
+        rows(
+            self.conn,
+            &format!("SELECT {IMPORT_DRAFT_COLUMNS} FROM import_drafts ORDER BY updatedAt DESC"),
+            import_draft_from_sql,
+        )
+        .expect("import_drafts getAll failed")
+    }
+}
+
 /// 收集四表全量快照 (MigrationDatabaseCodec.kt:177-187)。
 pub fn collect(
     course_dao: &dyn CourseDao,
