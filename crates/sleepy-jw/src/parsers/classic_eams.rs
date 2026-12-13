@@ -36,6 +36,10 @@ fn host_of(url: &str) -> Option<String> {
     let rest = rest.strip_prefix("//")?;
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
+    // 递延边缘差异(审查 F5): authority 含 '@'(userinfo)直接 None;
+    // 基线 java.net.URI 接受 userinfo 并返回其后的 host。仅影响 nbcc
+    // WebVpn host 判定在带 userinfo URL 的病态输入, 实际教务 URL 无此形态;
+    // 本轮只记档不改行为。
     if authority.is_empty() || authority.contains('@') {
         return None;
     }

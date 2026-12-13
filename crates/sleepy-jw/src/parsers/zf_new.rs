@@ -218,6 +218,9 @@ fn xqjmc_to_int(o: &Map<String, Value>) -> Option<i32> {
 /// 分段全串匹配, 任一段非法即整体为空(禁造默认学期)。
 pub(crate) fn parse_week_str(s0: &str) -> Vec<(i32, i32, i32)> {
     let raw = c::trim(s0);
+    // 递延边缘差异(审查 F6): UTF-16 长度 >= 2 守卫使单字符 "{" 走原串路径;
+    // 基线 Kotlin substring(1, length-1) 在单字符时抛 IndexOutOfBounds,
+    // registry 捕获后整页为空。病态输入下行为不同, 本轮只记档不改行为。
     let stripped = if raw.starts_with('{') && raw.ends_with('}') && raw.encode_utf16().count() >= 2 {
         let u: Vec<u16> = raw.encode_utf16().collect();
         String::from_utf16_lossy(&u[1..u.len() - 1])
