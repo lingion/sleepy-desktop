@@ -188,8 +188,8 @@
       "android_evidence": "ImportSheet.kt:414-517,1362-2165, ImportReceiverActivity.kt:17-24",
       "rust_target": "sleepy-app/src/screens/import",
       "test": "预览/冲突闸/草稿三选/落库事务",
-      "status": "in_progress",
-      "notes": "screens-5 在飞(BASE caf08a1): 入口四路分支/预览 UI 状态/receiver 文件判定/AI 提示词逐字/草稿箱; 携带 ImportSink 字节协议扩容+file_assoc 路由(desktop-2 移交)+ImportFieldIntegrity(jw-3 移交); 提前派发裁决: 与 screens-4 修复面零文件交叠"
+      "status": "done",
+      "notes": "screens-5 收口 c550ac5..3f2408f (修复轮 1 复审 APPROVED, 58 用例): 入口四路/预览 UI 状态(含 isApplying 禁用+ParserWarning 红条模型)/receiver lossy 对位 REPLACE/AI 提示词双 locale 变体逐字节锁(zh-rCN 真源裁决)/草稿箱建模证真无发明界面; ImportSink 长度帧+64MiB 上限落地, instance.rs 零触碰; fetchScheduleJson 网络链/通道传输/渲染接线归后续批; ImportFieldIntegrity 用例 2 改派 jw-5"
     },
     {
       "id": "jw-static-layer",
