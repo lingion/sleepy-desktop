@@ -142,6 +142,11 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         &self.conn
     }
 
+    /// 宿主重启对位消费: 移出 prefs(壳层单所有权, 测试重启链复用)。
+    pub fn into_prefs(self) -> AppPrefs<S> {
+        self.prefs
+    }
+
     pub fn prefs(&self) -> &AppPrefs<S> {
         &self.prefs
     }

@@ -42,7 +42,7 @@ use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
 use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
-use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput, MineRoute};
+use sleepy_app::screens::mine::model::{build_mine_view_model, MineRoute};
 use sleepy_app::screens::mine::settings::appearance::theme_mode_options;
 use sleepy_app::screens::mine::settings::display::{
     common_rows, grid_rows, holiday_rows, week_rows, CommonRow, CommonRowKind, DisplayRow,
@@ -51,7 +51,7 @@ use sleepy_app::screens::mine::settings::display::{
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot;
 use sleepy_app::screens::today::detail::{course_detail, detail_time_string, CourseDetailSheet};
-use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};
+use sleepy_app::screens::today::model::build_today_view_model;
 use sleepy_app::screens::widgets::gallery::{build_gallery_rows, GalleryInteraction};
 use sleepy_app::screens::widgets::ui::{show_gallery, show_management_page};
 use sleepy_app::shell::layout::{
@@ -72,6 +72,15 @@ use sleepy_glass::pipeline::decide::PipelineTier;
 /// prefs 落盘路径由 app 层注入 (core 不定路径)。TODO(桌面平台壳批):
 /// 换 app 数据目录统一配方; 当前工作目录 sleepy_prefs.json。
 const PREFS_FILE: &str = "sleepy_prefs.json";
+
+/// 义务 11: db 路径(基线 AppDatabase.kt:38 DB_NAME="sleepy.db";
+/// app 数据目录统一配方同 PREFS_FILE 归平台壳批记档)。
+const DB_FILE: &str = "sleepy.db";
+
+/// Repo now 闭包: epoch 毫秒(基线 System.currentTimeMillis 对位)。
+fn repo_now_ms() -> i64 {
+    chrono::Local::now().timestamp_millis()
+}
 
 /// 双栏 Rail 宽 (M3 NavigationRail 默认 80dp, 基线 :663 未覆写宽高)。
 /// 归属渲染批: 只用于 rect 分配; 双栏内容几何仍走 locked split_geometry,
@@ -148,6 +157,8 @@ fn main() -> eframe::Result {
                 tier
             });
             let mut app = ShellApp::new(prefs, tier);
+            // 义务 11: 启动装载链(基线 ScheduleViewModel init loadDataSync)。
+            app.reload_data();
             app.channel_rx = Some(channel_rx);
             Ok(Box::new(app))
         }),
@@ -173,7 +184,14 @@ enum Subpage {
 }
 
 struct ShellApp {
-    prefs: AppPrefs<JsonFilePrefs>,
+    /// host-runtime 义务 11: repo 持 prefs 单所有权(写穿即全壳可见),
+    /// 读点一律 self.repo.prefs()/prefs_mut()。
+    repo: sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+    /// 课表页/今日页/我的页共用数据管线(loadTables/loadCourses 宿主装配)。
+    pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline,
+    /// 契约测试固定 now 注入点(生产 None → production_clock.now_local)。
+    #[cfg(test)]
+    test_now: Option<chrono::NaiveDateTime>,
     host: ShellHostState,
     snapshot: HostPrefsSnapshot,
     dock_seam: DockOverlaySeam,
@@ -246,11 +264,28 @@ impl ShellApp {
     }
 
     fn new(prefs: AppPrefs<JsonFilePrefs>, glass_tier: Option<PipelineTier>) -> Self {
-        let snapshot = HostPrefsSnapshot::read(&prefs);
+        // 生产入口: db 打开失败回纯内存(不崩启动, 与 prefs 同语义)。
+        let conn = sleepy_core::db::open(std::path::Path::new(DB_FILE))
+            .unwrap_or_else(|_| sleepy_core::db::open_memory().expect("memory db"));
+        Self::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, repo_now_ms),
+            glass_tier,
+        )
+    }
+
+    /// 义务 11: 可注入 repo 构造(契约测试内存 db + 固定时钟)。
+    fn with_repo(
+        repo: sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+        glass_tier: Option<PipelineTier>,
+    ) -> Self {
+        let snapshot = HostPrefsSnapshot::read(repo.prefs());
         let host = ShellHostState::new(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
         Self {
-            prefs,
+            repo,
+            pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline::new(),
+            #[cfg(test)]
+            test_now: None,
             host,
             snapshot,
             dock_seam: DockOverlaySeam::new(),
@@ -340,22 +375,46 @@ impl ShellApp {
         }
     }
 
-    fn today_model(&self) -> sleepy_app::screens::today::model::TodayViewModel {
-        let input = TodayInput {
-            today: self.production_clock.today(),
-            show_today_override: self.today_override,
-            ..TodayInput::default()
-        };
+    /// 业务 now: 测试注入固定值, 生产走 ProductionClock 本地时区。
+    fn data_now(&self) -> chrono::NaiveDateTime {
+        #[cfg(test)]
+        if let Some(now) = self.test_now {
+            return now;
+        }
+        self.production_clock.now_local()
+    }
+
+    /// 义务 11: loadTables + loadCourses 宿主装载链(基线 VM init 协程
+    /// 折叠为显式两步, 单线程等价)。启动一次; 数据变更后重跑。
+    fn reload_data(&mut self) {
+        let now = self.data_now();
+        self.pipeline.load_tables(&mut self.repo);
+        self.pipeline.load_courses(&mut self.repo, now);
+        self.schedule_week = self.pipeline.selected_week();
+        self.schedule_max_week = self.pipeline.display_max_week();
+    }
+
+    /// 周翻页落定(ScheduleScreen.kt:361 onWeekSettled=changeWeek):
+    /// 越界拒绝保持原周; 接受则写穿管线并同步宿主周字段。
+    fn apply_week_bump(&mut self, week: i32) {
+        if self.pipeline.change_week(week) {
+            self.schedule_week = self.pipeline.selected_week();
+        }
+    }
+
+    fn today_model(&mut self) -> sleepy_app::screens::today::model::TodayViewModel {
+        let today = self.data_now().date();
+        let input = self.pipeline.today_input(&mut self.repo, today, self.today_override);
         build_today_view_model(&input)
     }
 
-    fn mine_model(&self, ui_style: UiStyle) -> sleepy_app::screens::mine::model::MineViewModel {
-        let input = MineInput {
-            liquid_glass: ui_style == UiStyle::LiquidGlass,
-            start_view: self.snapshot.start_view.clone(),
-            version_name: env!("CARGO_PKG_VERSION").to_owned(),
-            ..MineInput::default()
-        };
+    fn mine_model(&mut self, ui_style: UiStyle) -> sleepy_app::screens::mine::model::MineViewModel {
+        let input = self.pipeline.mine_input(
+            &mut self.repo,
+            ui_style == UiStyle::LiquidGlass,
+            self.snapshot.start_view.clone(),
+            env!("CARGO_PKG_VERSION").to_owned(),
+        );
         build_mine_view_model(&input)
     }
 }
@@ -366,11 +425,11 @@ impl eframe::App for ShellApp {
         // 主题注入 (义务8): prefs + OS 深浅 → ThemeResolution → egui Style,
         // 逐帧重解 (设置页改动下一帧生效), 无跨帧缓存。
         let os = EguiOsTheme(ui.ctx().system_theme());
-        let dark = resolve_theme(&self.prefs, &os);
-        let theme = resolve_theme_scheme(&self.prefs, dark);
+        let dark = resolve_theme(self.repo.prefs(), &os);
+        let theme = resolve_theme_scheme(self.repo.prefs(), dark);
         ui.set_style(scheme_to_style(&theme.scheme, theme.dark));
         // prefs 快照逐帧刷新 (nav_dock/ui_style/start_view 改动当帧生效)。
-        self.snapshot = HostPrefsSnapshot::read(&self.prefs);
+        self.snapshot = HostPrefsSnapshot::read(self.repo.prefs());
 
         // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
         // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
@@ -473,7 +532,7 @@ impl eframe::App for ShellApp {
             // 义务 15: prefs 实值装配(scale/cornerRatio/长课间/别名),
             // density=ctx.pixels_per_point, font_scale=ctx.zoom_factor。
             let env = sleepy_app::host::prefs_bridge::schedule_page_env(
-                &self.prefs,
+                self.repo.prefs(),
                 ui.ctx().pixels_per_point(),
                 ui.ctx().zoom_factor(),
             );
@@ -482,8 +541,8 @@ impl eframe::App for ShellApp {
             // 义务 12: 阴影/把手/卡内文字随 CourseOverlayCard 管线补齐,
             // 副信息/灰显样式取 prefs 真值(与课表页卡同源)。
             let style = sleepy_app::render::pages::ScheduleCardStyle {
-                sub_info: self.prefs.get_grid_sub_info(),
-                holiday_style: self.prefs.get_holiday_style(),
+                sub_info: self.repo.prefs_mut().get_grid_sub_info(),
+                holiday_style: self.repo.prefs_mut().get_holiday_style(),
             };
             // 义务 13 坐标域: 手势状态全程网格本地域, 绘制平移回 origin。
             let mut paint_state = self.float_state.clone();
@@ -499,7 +558,7 @@ impl eframe::App for ShellApp {
         // 期间左右各挂一候选, 容器 = 课表外壳矩形(paint_schedule 逐帧登记)。
         if let Some(container) = self.schedule_grid_rect {
             let env = sleepy_app::host::prefs_bridge::schedule_page_env(
-                &self.prefs,
+                self.repo.prefs(),
                 ui.ctx().pixels_per_point(),
                 ui.ctx().zoom_factor(),
             );
@@ -745,9 +804,11 @@ impl ShellApp {
                             ));
                         }
                     }
-                    // 翻页周状态同步(基线 currentWeek 跟随 floatState.week)。
+                    // 翻页落定 = viewModel::changeWeek(ScheduleScreen.kt:361),
+                    // 越界拒绝保持原周(基线 :719-724)。
                     sleepy_app::host::float_gestures::GestureEffect::WeekBumped(_) => {
-                        self.schedule_week = self.float_state.week;
+                        let week = self.float_state.week;
+                        self.apply_week_bump(week);
                     }
                     // Submit 落库回调/编辑页归数据管线批(义务 11 记档)。
                     _ => {}
@@ -770,25 +831,40 @@ impl ShellApp {
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
-        // 数据管线归 host-runtime: 课程空, 作息 None → 绘制面空态早退。
-        let courses: Vec<sleepy_core::model::Course> = Vec::new();
+        // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
+        // ScheduleScreen.kt:376) + effectiveRenderTimeJson(sanitize)。
+        let week = self.pipeline.selected_week();
+        let courses = self.pipeline.week_courses(&mut self.repo, week);
+        let time_json = self.pipeline.effective_render_time_json();
+        let visible_days: Vec<i32> = self.repo.prefs_mut().get_visible_days().into_iter().collect();
+        let grey_days: Vec<i32> = self.pipeline.week_grey_days(&mut self.repo, week).into_iter().collect();
         // 义务 15: 课表页与浮卡同源 prefs 实值 env。
         let env = sleepy_app::host::prefs_bridge::schedule_page_env(
-            &self.prefs,
+            self.repo.prefs(),
             ui.ctx().pixels_per_point(),
             ui.ctx().zoom_factor(),
         );
-        // 取色预算表 (与今日页同型): Fn 闭包不可携带 &mut cache, 先算后查。
+        // 取色预算表: 持久化 hue 单表读取(CourseColorDao.getHueMap 对位),
+        // colorless prefs 消费; Fn 闭包不可携带 &mut cache, 先算后查。
+        let hue_map: HashMap<String, f32> = {
+            let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
+            sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
+                &mut dao,
+                sleepy_core::model::CourseColor::GLOBAL_TABLE_KEY,
+            )
+            .into_iter()
+            .collect()
+        };
+        let colorless = self.repo.prefs().is_course_colorless();
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &courses {
-            let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            let hue = hue_map.get(&course.group_id).copied();
+            let color = pick_course_color_int(course, dark, neutral, colorless, hue, &mut self.color_cache);
             colors.insert(course.id, color);
         }
-        // 卡样式决议(sub_info/holiday_style)与灰日判定归 host-runtime prefs 管线,
-        // 数据为空时默认样式即可。
-        let card_style = sleepy_app::render::pages::ScheduleCardStyle::default();
+        let card_style = sleepy_app::host::schedule_pipeline::schedule_card_style(self.repo.prefs_mut());
         // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
-        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, &[], dark, |course| {
+        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, time_json.as_deref(), &visible_days, &env, &card_style, &grey_days, dark, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
         if self.schedule_snapshot.is_none() {
@@ -828,8 +904,12 @@ impl ShellApp {
     }
 
     fn paint_manage(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        // 无当前课表 (数据管线归 host-runtime): 管理 tab 走空态文案分支。
-        match show_manage_tab(ui, scheme, None, 1, 0) {
+        // 义务 11: ManagementPage.kt:119 table_info = currentWeek +
+        // state.courses.size(当前表课程条数, 非 distinct)。
+        let table = self.pipeline.current_table().cloned();
+        let current_week = self.pipeline.current_week();
+        let course_count = self.pipeline.courses().len();
+        match show_manage_tab(ui, scheme, table.as_ref(), current_week, course_count) {
             Some(ManageTabAction::AddTable) => self.push_import_entry(false),
             Some(ManageTabAction::ManualAdd) => self.push_import_entry(true),
             Some(ManageTabAction::PeriodTables) => self.push_subpage(Subpage::Mine(MineRoute::PeriodTables)),
@@ -895,7 +975,7 @@ impl ShellApp {
         scheme: &WakeUpColorScheme,
         settings_style: SettingsStyle,
     ) {
-        let ui_style = self.prefs.get_ui_style();
+        let ui_style = self.repo.prefs().get_ui_style();
         match route {
             MineRoute::AllTables => {
                 let action = show_all_tables(ui, scheme, ui_style, &[], 0, 1, &[]);
@@ -1148,7 +1228,7 @@ impl ShellApp {
                 // 无对位键回退首项; 点击写穿 typed setter + 显式落盘
                 // (:315/:408 onSelect setXxx 的 apply 对位)。
                 if !self.display_segments.contains_key(row.key) {
-                    let seeded = sleepy_app::host::prefs_bridge::read_segmented(&mut self.prefs, row.key)
+                    let seeded = sleepy_app::host::prefs_bridge::read_segmented(self.repo.prefs_mut(), row.key)
                         .or_else(|| options.first().map(|(k, _)| (*k).to_owned()))
                         .unwrap_or_default();
                     self.display_segments.insert(row.key.to_owned(), seeded);
@@ -1163,9 +1243,9 @@ impl ShellApp {
                     }
                 });
                 if let Some(key) = picked {
-                    if sleepy_app::host::prefs_bridge::write_segmented(&mut self.prefs, row.key, &key) {
+                    if sleepy_app::host::prefs_bridge::write_segmented(self.repo.prefs_mut(), row.key, &key) {
                         // apply 对位: 落盘失败不吞(崩溃语义与写坏盘可见)。
-                        self.prefs.store().persist().expect("prefs persist failed");
+                        self.repo.prefs().store().persist().expect("prefs persist failed");
                     }
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
@@ -1457,7 +1537,6 @@ mod segmented_fix {
     fn segmented_click_writes_through_to_prefs_and_survives_restart() {
         // host-runtime 义务 14: 点击写穿 core typed setter,
         // 新 ShellApp(同 prefs)首帧仍见选中(基线 :315 onSelect 持久化)。
-        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
         let ctx = app_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let row = seg_row();
@@ -1487,10 +1566,13 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         second.textures_delta.clear();
-        prefs = app.prefs;
-        assert_eq!(prefs.get_grid_sub_info(), "teacher", "点击必须写穿 prefs");
-        // 重启对位: 新 app 用同 prefs, 首帧选中教师。
-        let mut restarted = ShellApp::new(prefs, None);
+        assert_eq!(app.repo.prefs_mut().get_grid_sub_info(), "teacher", "点击必须写穿 prefs");
+        // 重启对位: 新 app 用同 prefs(内存库随取), 首帧选中教师。
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut restarted = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, app.repo.into_prefs(), repo_now_ms),
+            None,
+        );
         let style2 = restarted.settings_style(UiStyle::Classic);
         let mut third = ctx.run_ui(base, |ui| {
             restarted.paint_display_row(ui, &scheme, style2, &row);
@@ -1658,6 +1740,143 @@ mod import_parse_wiring {
         assert_eq!(None, state.error_message());
         assert_eq!(1, app.import_parsed.as_ref().unwrap().courses.len());
         assert!(state.dismiss_allowed());
+    }
+}
+
+#[cfg(test)]
+mod host_data_wiring {
+    //! host-runtime 义务 11 (主壳数据接线): 页面空模型补真。
+    //! 基线 ScheduleScreen.kt:353-376 pager 消费 state.selectedWeek/
+    //! displayMaxWeek + presentationCache.weekCourses; ManagementPage.kt:119
+    //! table_info = currentWeek + courses.size; MineScreen.kt:147-156
+    //! StatsCard 三计数; TodayScreen.kt:83-101 今日课装配。
+    //! 周翻页落定 = viewModel::changeWeek(:361), 越界拒绝保持原周。
+    //! 全部纯内存 db + 固定时钟 + 无头 ctx.run_ui, 零窗口零 GPU。
+
+    use super::*;
+    use chrono::{NaiveDate, NaiveDateTime};
+    use sleepy_app::host::repo::Repo;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn fixed_now_ms() -> i64 {
+        1_700_000_000_000
+    }
+
+    fn test_now() -> NaiveDateTime {
+        // 2026-09-21 = startDate 2026-09-07 第 3 周周一。
+        NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    fn wired_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(Repo::new(conn, prefs, fixed_now_ms), None);
+        app.test_now = Some(test_now());
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(),
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            created_at: 100,
+            ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id,
+            course_name: "周一课".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-mon".to_owned(),
+            ..Course::default()
+        });
+        app.reload_data();
+        app
+    }
+
+    fn app_ctx() -> egui::Context {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx
+    }
+
+    #[test]
+    fn schedule_paint_renders_real_week_courses_and_week_fields() {
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        output.textures_delta.clear();
+        let snap = app.schedule_snapshot.as_ref().expect("有课有作息应产网格快照");
+        assert_eq!(snap.cards.len(), 1, "第 3 周周一课应上屏");
+        assert_eq!(snap.cards[0].0.course_name, "周一课");
+        assert_eq!(app.schedule_week, 3, "首载 selectedWeek = 真实周 3");
+        assert_eq!(app.schedule_max_week, 20, "displayMaxWeek = maxWeek 20");
+    }
+
+    #[test]
+    fn manage_tab_shows_real_table_name_week_and_course_count() {
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            app.paint_manage(ui, &scheme);
+        });
+        output.textures_delta.clear();
+        let texts: Vec<String> = output.shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "甲"), "管理 tab 应显示真实表名, 实际 {texts:?}");
+        assert!(
+            texts.iter().any(|t| t.contains("第3周") && t.contains("1个上课安排")),
+            "table_info = currentWeek + courses.size (ManagementPage.kt:119)"
+        );
+    }
+
+    #[test]
+    fn mine_stats_come_from_real_repo() {
+        let mut app = wired_app();
+        let view = app.mine_model(UiStyle::Classic);
+        let values: Vec<&str> = view.stats.iter().map(|s| s.value.as_str()).collect();
+        assert_eq!(values, vec!["1", "1", "0"], "课表数/课程数(distinct)/作息表数");
+    }
+
+    #[test]
+    fn today_model_lists_real_courses_on_class_day() {
+        let mut app = wired_app();
+        let model = app.today_model();
+        assert_eq!(model.display_date, test_now().date());
+        assert!(model.courses.iter().any(|c| c.course_name == "周一课"), "周一今日应有课");
+        assert_eq!(model.actual_week, 3);
+    }
+
+    #[test]
+    fn week_bump_settles_through_change_week_guard() {
+        let mut app = wired_app();
+        app.apply_week_bump(4);
+        assert_eq!(app.schedule_week, 4, "落定周写穿管线 selectedWeek");
+        assert!(app.pipeline.week_selection_manual(), "changeWeek 置手动标志");
+        app.apply_week_bump(99);
+        assert_eq!(app.schedule_week, 4, "越上界拒绝保持原周");
+        app.apply_week_bump(0);
+        assert_eq!(app.schedule_week, 4, "越下界拒绝保持原周");
+        let courses = app.pipeline.week_courses(&mut app.repo, app.schedule_week);
+        assert_eq!(courses.len(), 1, "第 4 周仍含全周课");
     }
 }
 
