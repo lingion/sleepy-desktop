@@ -171,7 +171,6 @@ fn credit_follows_header_when_format_two_columns_move() {
 // 该实现「负号双乘」("-1" → Some(1.0)), 基线 toFloatOrNull("-1") = -1.0 被
 // >=0 闸滤成 0。core 归 core-4 所有权禁改, 断言保持基线期望原样, 控制器修复后解封。
 #[test]
-#[ignore = "core-4 ecupl_script::java_parse_float 负号双乘分叉, 归控制器; 基线期望保持原样"]
 fn missing_blank_invalid_negative_and_nonfinite_credit_defaults_to_zero() {
     for value in [None, Some(""), Some("invalid"), Some("-1"), Some("NaN"), Some("Infinity"), Some("1e99")] {
         assert_format_two_import(&format_two_credit_source(value, false), 0.0);
@@ -235,7 +234,6 @@ fn mytable_compact_xkinfo() {
 // (缺分隔符返回原串), core sa 缺分隔符返回空串 → 无 ] 前缀课程被丢行。
 // core 归 core-4 所有权禁改, 断言保持基线期望原样, 控制器修复后解封。
 #[test]
-#[ignore = "core-4 kingo chain2 sa 缺分隔符语义分叉(基线单参返回原串), 归控制器; 基线期望保持原样"]
 fn format_two_day_and_sections_share_cell() {
     let html = r#"<table><thead><tr><th>课程</th><th>教师</th><th>地点</th><th>周次</th><th>节次</th><th>单双周</th></tr></thead>
         <tbody><tr><td>算法</td><td>王五</td><td>教二</td><td>1-8</td><td>周三[3-4节]</td><td>单</td></tr></tbody></table>"#;
@@ -489,7 +487,6 @@ fn mytable_retains_three_digit_boundary_range() {
 
 // core-4 分叉封印: 同上 chain2 sa 单参语义分叉(无 ] 前缀课程被丢行)。
 #[test]
-#[ignore = "core-4 kingo chain2 sa 缺分隔符语义分叉(基线单参返回原串), 归控制器; 基线期望保持原样"]
 fn format_two_retains_high_sections_and_credit() {
     let html = r#"<table><thead><tr><th>课程</th><th>教师</th><th>地点</th><th>周次</th><th>节次</th><th>单双周</th><th>学分</th></tr></thead>
         <tbody><tr><td>高节次实验</td><td>李老师</td><td>B202</td><td>1-7</td><td>周二[100-101节]</td><td>单</td><td>2.5</td></tr></tbody></table>"#;
