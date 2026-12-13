@@ -1,12 +1,12 @@
 //! 通用设置页纯逻辑: 语言列表 / 行序 / 撤回深度三态分段状态机。
 //! 基线证据 (冻结 b356e2349):
-//! - GeneralSettingsScreen.kt:47 languages 五项列表;
+//! - GeneralSettingsScreen.kt:48 languages 五项列表;
 //!   :49-55 undoDepth/customDepth 初值 + setUndoDepth 双写;
-//!   :85-101 GlassLanguageMenu (语言切换后 recreate);
-//!   :104-124 性能分组 高刷新开关;
-//!   :126-163 编辑分组 三段 SegmentedSwitcher + TextField;
-//!   :128 selected = depth==0→0 / depth<0→2 / else→1;
-//!   :129-131 onSelect: 0→0, 2→-1, else→customDepth.toIntOrNull>0 ?: 5;
+//!   :73-84 GlassLanguageMenu (语言切换后 recreate);
+//!   :94-114 性能分组 高刷新开关;
+//!   :116-158 编辑分组 三段 SegmentedSwitcher + TextField;
+//!   :125 selected = depth==0→0 / depth<0→2 / else→1;
+//!   :126-131 onSelect: 0→0, 2→-1, else→customDepth.toIntOrNull>0 ?: 5;
 //!     mode==1 时 customDepth=next.toString();
 //!   :134 TextField 可见 iff undoDepth>0;
 //!   :137-141 onValueChange: length<=6 (UTF-16 码元) && 每 char.isDigit (BMP Nd) 才收;
@@ -20,7 +20,7 @@
 
 use sleepy_core::wakeup::compat::grammar::{char_is_java_digit, java_parse_int};
 
-/// 语言五项 (GeneralSettingsScreen.kt:47)。
+/// 语言五项 (GeneralSettingsScreen.kt:48)。
 pub const LANGUAGE_OPTIONS: [(&str, &str); 5] = [
     ("zh-CN", "简体中文"),
     ("zh-TW", "繁體中文"),
