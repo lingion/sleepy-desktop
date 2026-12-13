@@ -34,6 +34,7 @@ pub mod undergrad_c;
 pub mod undergrad_clock;
 pub mod undergrad_html;
 pub mod undergrad_legacy;
+pub mod undergrad_school;
 pub mod urp;
 pub mod whut;
 pub mod wisedu;

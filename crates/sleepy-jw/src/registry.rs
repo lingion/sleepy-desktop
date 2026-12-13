@@ -628,6 +628,14 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::undergrad_html::matched_features(html),
             exception: None,
         }),
+        // jw-5 UndergradSchool 族: JwUndergradSchoolParser 六协议
+        // (hniu/sustech/uic/cityu/stu/nfu), 统一尾过滤, 私有 range 闸 366。
+        "hniu" | "sustech" | "uic" | "cityu" | "stu" | "nfu" => Some(ParserOutput {
+            courses: crate::parsers::undergrad_school::generate(html, ty),
+            confidence: crate::parsers::undergrad_school::confidence(html),
+            matched_features: crate::parsers::undergrad_school::matched_features(html),
+            exception: None,
+        }),
         // jw-5 SchoolGrid 族: JwSchoolGridParser 四协议(gxic/gxnu/jxnu/nnutc),
         // 统一尾过滤, 基类 confidence=0/matchedFeatures 空。
         "gxic" | "gxnu" | "jxnu" | "nnutc" => Some(ParserOutput {
@@ -648,7 +656,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 111] = [
+pub const IMPLEMENTED_KEYS: [&str; 117] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -677,6 +685,7 @@ pub const IMPLEMENTED_KEYS: [&str; 111] = [
     "gxic", "gxnu", "jxnu", "nnutc",
     "hbut", "hnjm", "lz", "nau", "nju", "cqupt",
     "jmucy", "nuaajc", "qmu", "javtc", "hitsz",
+    "hniu", "sustech", "uic", "cityu", "stu", "nfu",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
