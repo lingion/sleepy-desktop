@@ -326,8 +326,23 @@ impl Default for SchedulePageEnv {
     }
 }
 
+/// 课卡样式决议(基线 CourseCard 入参, AppPrefs 决议归宿主注入):
+/// sub_info = "room"/"teacher"/其余空; holiday_style = "strikethrough" 灰日画线。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduleCardStyle {
+    pub sub_info: String,
+    pub holiday_style: String,
+}
+
+impl Default for ScheduleCardStyle {
+    fn default() -> Self {
+        Self { sub_info: String::new(), holiday_style: String::new() }
+    }
+}
+
 /// 周网格页(基线 CourseTableView 几何消费): 表头日名 + 时间列 + 课程卡。
 /// visible_days 为空时不画任何天列(无课表态)。
+#[allow(clippy::too_many_arguments)]
 pub fn show_schedule_page(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
@@ -335,6 +350,9 @@ pub fn show_schedule_page(
     time_json: Option<&str>,
     visible_days: &[i32],
     env: &SchedulePageEnv,
+    card_style: &ScheduleCardStyle,
+    is_grey: bool,
+    dark: bool,
     color_of: impl Fn(&Course) -> u32,
 ) {
     if visible_days.is_empty() {
@@ -357,6 +375,13 @@ pub fn show_schedule_page(
     if visible.slots.is_empty() {
         return;
     }
+    // isPaletteDark 读 CoursePalette.primary 亮度(基线 :226-230 注释:
+    // 勿用 scheme.primary), 浅/暗色板单点在 theme::palette。
+    let palette_dark = crate::theme::course_color::is_palette_dark(if dark {
+        crate::theme::palette::dark_course_palette_primary()
+    } else {
+        crate::theme::palette::light_course_palette_primary()
+    });
     let pad = grid_padding_dp(env.scale, env.density);
     let gap_h = row_gap_scaled_dp(env.scale);
     let gap_w = col_gap_scaled_dp(env.scale);
@@ -451,29 +476,195 @@ pub fn show_schedule_page(
             let y0 = body_y0 + geometry.y_of_rows(start_idx, row_h, band);
             let y1 = body_y0 + geometry.y_of_rows(end_idx, row_h, band) - gap_h;
             let x0 = col_x + lane.lane_start_fraction * day_w;
+            // 修复轮 P2-2: 外 padding sd(2f) + 卡高由节次几何决定(基线 :1760-1768,
+            // y0+8 魔数删除)。
+            let outer = 2.0 * env.scale;
             let card_rect = Rect::from_min_max(
-                egui::pos2(x0, y0),
-                egui::pos2(x0 + lane.lane_width_fraction * day_w, y1.max(y0 + 8.0)),
+                egui::pos2(x0 + outer, y0 + outer),
+                egui::pos2(x0 + lane.lane_width_fraction * day_w - outer, y1 - outer),
             );
-            let argb = color_of(&lane.course);
-            let fill = Color32::from_rgba_unmultiplied(
-                ((argb >> 16) & 0xFF) as u8,
-                ((argb >> 8) & 0xFF) as u8,
-                (argb & 0xFF) as u8,
-                crate::widgets::grid_card::card_alpha(false, false) as u8,
-            );
-            painter.rect_filled(card_rect, 12.0 * env.scale * env.corner_ratio, fill);
-            let name = crate::widgets::text::display_name(&lane.course, env.use_alias);
-            let chars = ((card_rect.width() / (12.0 * env.scale)).floor() as usize).max(1);
-            let line1: String = name.chars().take(chars).collect();
-            painter.text(
-                card_rect.left_top() + Vec2::new(4.0, 4.0),
-                Align2::LEFT_TOP,
-                line1,
-                FontId::proportional(12.0 * env.scale),
-                scheme.on_surface,
+            paint_course_card(
+                painter,
+                scheme,
+                card_rect,
+                &lane.course,
+                color_of(&lane.course),
+                env,
+                card_style,
+                is_grey,
+                palette_dark,
             );
         }
+    }
+}
+
+/// 课卡绘制(基线 CourseTableView.kt:1738-1822):
+/// fg = textColorOn(bg) 亮度自适应, 灰日 bg/fg 均 alpha inactive;
+/// 圆角消费 course_card_corner_dp 单点; 内 padding sd(4f);
+/// 课名 labelSmall SemiBold 10×scale lineHeight13×scale 居中 maxLines6 Ellipsis;
+/// 有副信息: 课名上半区居中 + 副信息贴底 9×scale maxLines2 fg@highContent;
+/// 灰日 holidayStyle=="strikethrough" → 删除线。
+#[allow(clippy::too_many_arguments)]
+fn paint_course_card(
+    painter: &egui::Painter,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    card_rect: Rect,
+    course: &Course,
+    base_argb: u32,
+    env: &SchedulePageEnv,
+    style: &ScheduleCardStyle,
+    is_grey: bool,
+    palette_dark: bool,
+) {
+    use crate::render::theme::with_alpha;
+    use crate::theme::course_color::text_color_on_color;
+    use crate::theme::mode::alpha;
+
+    let bg = Color32::from_rgb(
+        ((base_argb >> 16) & 0xFF) as u8,
+        ((base_argb >> 8) & 0xFF) as u8,
+        (base_argb & 0xFF) as u8,
+    );
+    let fg = text_color_on_color(bg, palette_dark, scheme.on_surface);
+    let (bg, fg) = if is_grey {
+        (with_alpha(bg, alpha::INACTIVE), with_alpha(fg, alpha::INACTIVE))
+    } else {
+        (bg, fg)
+    };
+    let strike = is_grey && style.holiday_style == "strikethrough";
+    let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
+    painter.rect_filled(card_rect, corner, bg);
+
+    let inner = 4.0 * env.scale;
+    let content = Rect::from_min_max(
+        card_rect.left_top() + Vec2::splat(inner),
+        card_rect.right_bottom() - Vec2::splat(inner),
+    );
+    if content.width() <= 0.0 || content.height() <= 0.0 {
+        return;
+    }
+    let name = crate::widgets::text::display_name(course, env.use_alias);
+    let sub_text = match style.sub_info.as_str() {
+        "room" => course.room.trim().to_string(),
+        "teacher" => course.teacher.trim().to_string(),
+        _ => String::new(),
+    };
+    let name_size = 10.0 * env.scale;
+    let name_line_h = 13.0 * env.scale;
+    let name_font = FontId::new(name_size, crate::theme::fonts::medium_family());
+    let strike_stroke = strike.then(|| egui::Stroke::new(name_size / 20.0, fg));
+
+    // maxLines6 逐行换行 + 末行省略号(基线 maxLines=6 Ellipsis):
+    // 用真实测量断行(ellipsize_by 单点做末行收尾), 不做字符数截断。
+    let measure = |t: &str| {
+        painter
+            .layout_no_wrap(t.to_string(), name_font.clone(), fg)
+            .size()
+            .x
+    };
+    let wrap_lines = |text: &str, max_w: f32, max_lines: usize| -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() && lines.len() < max_lines {
+            let mut fit = 0usize;
+            for (i, ch) in rest.char_indices() {
+                if measure(&rest[..i + ch.len_utf8()]) > max_w {
+                    break;
+                }
+                fit = i + ch.len_utf8();
+            }
+            if fit == 0 {
+                // 一个字符都放不下: 裸省略号(基线同口径)。
+                lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+                return lines;
+            }
+            if fit >= rest.len() {
+                lines.push(rest.to_string());
+                return lines;
+            }
+            if lines.len() + 1 == max_lines {
+                lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+                return lines;
+            }
+            lines.push(rest[..fit].to_string());
+            rest = &rest[fit..];
+        }
+        lines
+    };
+
+    let paint_lines = |lines: &[String], font: &FontId, color: Color32, line_h: f32, center: egui::Pos2| {
+        let total_h = line_h * lines.len() as f32;
+        let mut y = center.y - total_h / 2.0;
+        for line in lines {
+            let mut format = egui::TextFormat {
+                font_id: font.clone(),
+                color,
+                ..Default::default()
+            };
+            format.line_height = Some(line_h);
+            if let Some(stroke) = strike_stroke {
+                format.strikethrough = stroke;
+            }
+            let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
+            job.wrap.max_width = f32::INFINITY;
+            job.halign = egui::Align::Center;
+            let galley = painter.layout_job(job);
+            painter.galley(
+                egui::pos2(center.x - galley.size().x / 2.0, y),
+                galley,
+                color,
+            );
+            y += line_h;
+        }
+    };
+
+    if sub_text.is_empty() {
+        let lines = wrap_lines(&name, content.width(), 6);
+        paint_lines(&lines, &name_font, fg, name_line_h, content.center());
+    } else {
+        // 副信息贴卡底 maxLines2, 课名在剩余上半区居中(基线 Column SpaceBetween)。
+        let sub_size = 9.0 * env.scale;
+        let sub_line_h = 11.0 * env.scale;
+        let sub_font = FontId::proportional(sub_size);
+        let sub_color = with_alpha(fg, alpha::HIGH_CONTENT);
+        let sub_measure = |t: &str| {
+            painter
+                .layout_no_wrap(t.to_string(), sub_font.clone(), sub_color)
+                .size()
+                .x
+        };
+        let sub_lines: Vec<String> = {
+            let mut lines = Vec::new();
+            let mut rest = sub_text.as_str();
+            while !rest.is_empty() && lines.len() < 2 {
+                let mut fit = 0usize;
+                for (i, ch) in rest.char_indices() {
+                    if sub_measure(&rest[..i + ch.len_utf8()]) > content.width() {
+                        break;
+                    }
+                    fit = i + ch.len_utf8();
+                }
+                if fit == 0 || (fit < rest.len() && lines.len() + 1 == 2) {
+                    lines.push(crate::widgets::text::ellipsize_by(&sub_measure, rest, content.width()));
+                    break;
+                }
+                lines.push(rest[..fit].to_string());
+                rest = &rest[fit..];
+            }
+            lines
+        };
+        let sub_h = sub_line_h * sub_lines.len() as f32;
+        let name_area = Rect::from_min_max(
+            content.left_top(),
+            egui::pos2(content.right(), (content.bottom() - sub_h).max(content.top())),
+        );
+        let lines = wrap_lines(&name, name_area.width(), 6);
+        paint_lines(&lines, &name_font, fg, name_line_h, name_area.center());
+        let sub_center = egui::pos2(
+            content.center().x,
+            content.bottom() - sub_h / 2.0,
+        );
+        paint_lines(&sub_lines, &sub_font, sub_color, sub_line_h, sub_center);
     }
 }
 

@@ -484,7 +484,10 @@ impl ShellApp {
             let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             colors.insert(course.id, color);
         }
-        show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, |course| {
+        // 卡样式决议(sub_info/holiday_style)与灰日判定归 host-runtime prefs 管线,
+        // 数据为空时默认样式即可。
+        let card_style = sleepy_app::render::pages::ScheduleCardStyle::default();
+        show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, false, dark, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
     }
