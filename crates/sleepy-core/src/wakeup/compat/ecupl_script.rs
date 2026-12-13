@@ -378,5 +378,8 @@ pub fn java_parse_float(s: &str) -> Option<f32> {
     if !valid {
         return None;
     }
-    body.parse::<f32>().ok().map(|v| v * sign)
+    // Java Float.parseFloat 全串一次解析: body 仍含前导符号, parse 自带符号,
+    // 再乘 sign 会把负数翻正。NaN/Infinity 分支在上面已按 sign 处理(-NaN 无符号概念,
+    // -Infinity 为负无穷), 此处不得重复乘。
+    body.parse::<f32>().ok()
 }
