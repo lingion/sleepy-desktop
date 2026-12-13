@@ -353,8 +353,15 @@ fn today_card(
                     let mut format = crate::theme::type_scale::text_format(TypeToken::TitleMedium);
                     format.color = fg;
                     format.font_id.family = crate::theme::fonts::medium_family();
-                    let job = egui::text::LayoutJob::single_section(card.name.clone(), format);
-                    ui.add(egui::Label::new(job).truncate()); // maxLines2 归 CI 金像标定
+                    // 义务 18: maxLines2 真两行换行 + 省略号收尾(基线 :615-619
+                    // Compose Text softWrap=true + Ellipsis)。egui 对位 =
+                    // wrap.max_width 有限 + max_rows=2 + overflow_character;
+                    // 禁 truncate()(单行截断)。断行字形级差异归 CI 金像标定。
+                    let mut job = egui::text::LayoutJob::single_section(card.name.clone(), format);
+                    job.wrap.max_width = ui.available_width();
+                    job.wrap.max_rows = 2;
+                    job.wrap.overflow_character = Some('…');
+                    ui.add(egui::Label::new(job).wrap());
                     if let Some(meta) = &card.meta_text {
                         token_label(ui, meta, TypeToken::BodySmall, fg_sub, false);
                     }
