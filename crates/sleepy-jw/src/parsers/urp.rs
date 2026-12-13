@@ -58,10 +58,20 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
     if [name_index, week_index, day_index, node_index].iter().any(|&i| i < 0) {
         return Vec::new();
     }
+    // 基线:38 rows = table.select("tbody > tr").filter { it.closest("table") == table }
+    // 候选行含全部后代 tbody 的 tr, 逐行校验最近 table 祖先等于当前表,
+    // 内嵌布局小表的行不得被外层列位消费。
     let rows: Vec<ElementRef<'_>> = c::by_tag(table, "tbody")
         .into_iter()
         .flat_map(|b| b.children().filter_map(ElementRef::wrap))
         .filter(|tr| tr.value().name() == "tr")
+        .filter(|tr| {
+            tr.ancestors()
+                .filter_map(ElementRef::wrap)
+                .find(|el| el.value().name() == "table")
+                .map(|nearest| nearest.id() == table.id())
+                .unwrap_or(false)
+        })
         .collect();
     let mut carried: Vec<Option<(ElementRef<'_>, usize)>> = vec![None; headers.len()];
     let mut previous_metadata: Option<Vec<String>> = None;

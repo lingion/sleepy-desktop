@@ -487,3 +487,36 @@ fn urp_oracle_five_cases() {
     assert_expected("jw_fixtures/hnust-urp/urp_grid_empty.expected.json", &generate(&fixture("jw_fixtures/hnust-urp/urp_grid_empty.html")));
     assert_expected("jw_fixtures/detection-pages/urp-new-schedule-courses.expected.json", &new_urp_generate(&fixture("jw_fixtures/detection-pages/urp-new-schedule-courses.html")));
 }
+// ─── fix1 F1: 最近表格归属过滤(基线 JwUrpParser.kt:38) ──
+
+/// 外层课表单元格内嵌布局小表: 内层 tr 的最近 table 不是外层表,
+/// 禁被外层列位消费, carried rowspan 与 previousMetadata 继承链不被污染。
+#[test]
+fn nested_layout_table_rows_are_not_consumed_as_outer_course_rows() {
+    let inner = "<table><tbody><tr><td>嵌套课</td><td>3-4周</td><td>星期二</td><td>5</td><td>1</td><td>内楼</td><td>内室</td></tr></tbody></table>";
+    let outer = format!(
+        "<table class='displayTag'><thead><tr><th>课程名</th><th>周次</th><th>星期</th><th>节次</th><th>节数</th><th>教学楼</th><th>教室</th></tr></thead><tbody><tr><td>真课</td><td>1-2周</td><td>星期一</td><td>1</td><td>2</td><td>A</td><td>{inner}</td></tr></tbody></table>"
+    );
+    let courses = generate(&outer);
+    // Jsoup text() 含后代文本: 教室格文本带内嵌小表内容, 基线同样如此;
+    // 分叉点只在行收集: 内层 tr 不得成为外层课程行。
+    assert_eq!(vec![jc("真课", "A嵌套课 3-4周 星期二 5 1 内楼 内室", "", 1, 1, 2, 1, 2)], courses, "内层布局小表行不得产出课程");
+}
+
+/// 内层行若混入外层行序, rowspan 进位会按错误 rowIndex 提前到期:
+/// 外层首行教师 rowspan=2, 次行靠进位继承; 中间夹一张内嵌小表。
+#[test]
+fn nested_table_does_not_pollute_rowspan_carry_or_metadata_inheritance() {
+    // 内嵌小表放在课程名格: Jsoup text() 含后代文本(基线同), 只锁行序与进位。
+    let inner = "<table><tbody><tr><td>5周</td><td>星期四</td><td>7</td><td>2</td><td>B2</td><td>02</td></tr></tbody></table>";
+    let row2 = "<tr><td>课程甲</td><td>3.0</td><td>5周</td><td>星期四</td><td>7</td><td>2</td><td>B2</td><td>02</td></tr>";
+    let outer = format!(
+        "<table class='displayTag'><thead><tr><th>课程名称</th><th>教师</th><th>学分</th><th>周次</th><th>星期</th><th>节次</th><th>节数</th><th>教学楼</th><th>教室</th></tr></thead><tbody><tr><td>课程甲{inner}</td><td rowspan='2'>甲老师</td><td>2.5</td><td>1-2周</td><td>星期一</td><td>1</td><td>2</td><td>A1</td><td>01</td></tr>{row2}</tbody></table>"
+    );
+    let courses = generate(&outer);
+    assert_eq!(2, courses.len(), "内嵌小表行不得插入外层行序");
+    let name = "课程甲 5周 星期四 7 2 B2 02";
+    assert_eq!(credited(jc(name, "A101", "甲老师", 1, 1, 2, 1, 2), 2.5), courses[0]);
+    // 次行靠 rowspan 进位拿教师; 内层行一旦计入 rowIndex, 进位提前到期教师丢失。
+    assert_eq!(credited(jc("课程甲", "B202", "甲老师", 4, 7, 8, 5, 5), 3.0), courses[1]);
+}
