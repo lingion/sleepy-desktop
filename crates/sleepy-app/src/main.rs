@@ -1,27 +1,79 @@
-//! Sleepy desktop entry。shell-3 交付 6: spike 占位框退役,
-//! 换真实 shell 布局调用 (host::wiring 纯决策 + egui 渲染接线)。
+//! Sleepy desktop entry (render-1 义务8: 壳层真实内容接线)。
+//! 双栏/单栏左右半从占位卡框换成真实页面绘制面 (render::pages + render::nav),
+//! 子页全屏覆盖消费已交付的 settings/manage/import/widgets 绘制入口,
+//! 每帧按 prefs + OS 深浅注入主题。
 //! 判定输入 = 窗口逻辑尺寸 (ctx.viewport_rect), 不是面板 available_size。
-//! 渲染正确性归 CI 金像轨 (desktop-2 矩阵); 本机验证 = cargo check
-//! (禁跑 GUI/GPU, 固件缺陷)。字阶中文样例保留供目视批次对字。
+//! 页面数据管线 (loadDataSync/repo) 归 host-runtime 批: 本层页面数据暂为空/
+//! 默认模型, 动作只做导航接线, 持久化写入记档 host-runtime。
+//! 渲染正确性归 CI 金像轨; 本机验证 = cargo check (禁跑 GUI/GPU)。
 
+use std::collections::HashMap;
+
+use sleepy_app::desktop::platform::clock::ProductionClock;
+use sleepy_app::desktop::reminder::Clock;
+use sleepy_app::glass_host::availability::glass_pipeline_available;
+use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::boot_clock::{BootClock, SystemBootClock};
 use sleepy_app::host::dock_inset::DockOverlaySeam;
 use sleepy_app::host::prefs_bridge::HostPrefsSnapshot;
 use sleepy_app::host::session::ShellHostState;
 use sleepy_app::host::window::window_logical_size;
 use sleepy_app::host::wiring::{decide_shell_frame, handle_esc, EscOutcome, ShellFrameDecision};
-use sleepy_app::shell::layout::{
-    split_panes, CARD_CORNER_RADIUS, GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL,
-    OUTER_PADDING_VERTICAL,
+use sleepy_app::render::import::{show_draft_box, show_import_entry};
+use sleepy_app::render::manage::{
+    show_all_tables, show_course_list, show_edit_table_form, show_period_tables, TablesPageAction,
 };
+use sleepy_app::render::nav::{
+    report_dock_measurement, show_bottom_nav, show_rail, NavStyle, ATTACHED_BAR_FALLBACK_DP,
+};
+use sleepy_app::render::pages::{
+    show_manage_tab, show_schedule_page, show_today_page, ManageTabAction, SchedulePageEnv,
+    TodayPageAction,
+};
+use sleepy_app::render::settings::{
+    show_about_page, show_appearance_sections, show_backup_page, show_general_page, show_mine_page,
+    show_reminder_page, show_settings_row, show_widget_page,
+};
+use sleepy_app::render::sheets::{show_course_detail_sheet, DetailSheetAction};
+use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
+use sleepy_app::screens::import::draft_box::DraftBox;
+use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
+use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
+use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput, MineRoute};
+use sleepy_app::screens::mine::settings::appearance::theme_mode_options;
+use sleepy_app::screens::mine::settings::display::{
+    common_rows, grid_rows, holiday_rows, week_rows, CommonRow, CommonRowKind, DisplayRow,
+    DisplayRowKind,
+};
+use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot;
+use sleepy_app::screens::today::detail::{course_detail, detail_time_string, CourseDetailSheet};
+use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};
+use sleepy_app::screens::widgets::gallery::{build_gallery_rows, GalleryInteraction};
+use sleepy_app::screens::widgets::ui::{show_gallery, show_management_page};
+use sleepy_app::shell::layout::{
+    split_geometry, split_panes, CARD_CORNER_RADIUS, DOCK_BOTTOM_FLOAT, DOCK_CAPSULE_HEIGHT,
+    GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL, OUTER_PADDING_VERTICAL,
+};
+use sleepy_app::shell::nav::NavForm;
 use sleepy_app::shell::tabs::Tab;
+use sleepy_app::theme::course_color::{pick_course_color_int, to_argb_color, CourseColorCache};
 use sleepy_app::theme::fonts::install_fonts;
+use sleepy_app::theme::mode::{resolve_theme, resolve_theme_scheme};
+use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::{text_format, TypeToken};
-use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+use sleepy_app::widgets::gallery::build_groups;
+use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, UiStyle};
+use sleepy_glass::pipeline::decide::PipelineTier;
 
 /// prefs 落盘路径由 app 层注入 (core 不定路径)。TODO(桌面平台壳批):
 /// 换 app 数据目录统一配方; 当前工作目录 sleepy_prefs.json。
 const PREFS_FILE: &str = "sleepy_prefs.json";
+
+/// 双栏 Rail 宽 (M3 NavigationRail 默认 80dp, 基线 :663 未覆写宽高)。
+/// 归属渲染批: 只用于 rect 分配; 双栏内容几何仍走 locked split_geometry,
+/// 入参 = 去掉 Rail 后的剩余宽 (基线 Row{Rail, weight(1f) Row})。
+const RAIL_WIDTH_DP: f32 = 80.0;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -38,43 +90,193 @@ fn main() -> eframe::Result {
             // 启动快照: typed getter 崩溃语义单点; 打开失败回纯内存默认 (不崩启动)。
             let store = JsonFilePrefs::open(PREFS_FILE).unwrap_or_else(|_| JsonFilePrefs::in_memory());
             let prefs = AppPrefs::new(store);
-            Ok(Box::new(ShellApp::new(prefs)))
+            // 玻璃管线初始化 (render-1 义务2): wgpu 渲染状态存在时创建
+            // GlassHostState 并注入 callback_resources (glass-3 契约);
+            // 管线失败由 GlassPipeline::new 内部 error scope → decide_tier
+            // 降级阶梯裁决 (TintOnly 纯 CPU 永不 panic, Ruling 255)。
+            // 无 wgpu 状态 (非 wgpu 后端) → tier=None, 玻璃分支落经典形态。
+            let tier = cc.wgpu_render_state.as_ref().map(|rs| {
+                let state = GlassHostState::new(&rs.device);
+                let tier = state.pipeline.tier;
+                rs.renderer.write().callback_resources.insert(state);
+                tier
+            });
+            Ok(Box::new(ShellApp::new(prefs, tier)))
         }),
     )
 }
 
+/// 子页身份栈 (本地持有): TabSessionState 只有 Subpage 路由标志,
+/// 无子页身份。Esc pop 与 route 标志双向同步 (嵌套层 pop 后 re-open)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subpage {
+    Mine(MineRoute),
+    ImportEntry,
+    EditTable,
+    WidgetManagement,
+    WidgetGallery,
+}
+
 struct ShellApp {
+    prefs: AppPrefs<JsonFilePrefs>,
     host: ShellHostState,
     snapshot: HostPrefsSnapshot,
     dock_seam: DockOverlaySeam,
     clock: SystemBootClock,
-    /// 玻璃管线可用性接缝: glass_host 管线初始化接线归渲染批,
-    /// 初始化前按不可用降级 (nav.rs 管线失败不黑屏语义)。
+    production_clock: ProductionClock,
+    /// 管线档位 (render-1 义务2): 启动时 GlassHostState::new 的 tier 快照。
+    glass_tier: Option<PipelineTier>,
     glass_available: bool,
+    subpages: Vec<Subpage>,
+    today_override: bool,
+    detail_sheet: Option<CourseDetailSheet>,
+    color_cache: CourseColorCache,
+    display_toggles: HashMap<String, bool>,
+    display_sliders: HashMap<String, f32>,
+    general_high_refresh: bool,
+    general_undo_depth: String,
+    widget_colorless: bool,
+    widget_separator: bool,
+    widget_vert_punct: bool,
+    reminder_master: bool,
+    appearance_mode: String,
+    import_state: Option<ImportEntryState>,
+    import_text: String,
+    import_adding_courses: bool,
+    edit_form: EditTableForm,
+    draft_box: DraftBox,
+    gallery_expanded: Option<String>,
+    gallery_interaction: GalleryInteraction,
 }
 
 impl ShellApp {
-    fn new(prefs: AppPrefs<JsonFilePrefs>) -> Self {
+    fn new(prefs: AppPrefs<JsonFilePrefs>, glass_tier: Option<PipelineTier>) -> Self {
         let snapshot = HostPrefsSnapshot::read(&prefs);
         let host = ShellHostState::new(&snapshot.start_view);
+        let appearance_mode = snapshot.theme_mode.clone();
         Self {
+            prefs,
             host,
             snapshot,
             dock_seam: DockOverlaySeam::new(),
             clock: SystemBootClock,
-            glass_available: false,
+            production_clock: ProductionClock::new(),
+            glass_tier,
+            glass_available: glass_pipeline_available(glass_tier),
+            subpages: Vec::new(),
+            today_override: false,
+            detail_sheet: None,
+            color_cache: CourseColorCache::new(),
+            display_toggles: HashMap::new(),
+            display_sliders: HashMap::new(),
+            general_high_refresh: false,
+            general_undo_depth: String::new(),
+            widget_colorless: false,
+            widget_separator: false,
+            widget_vert_punct: false,
+            reminder_master: false,
+            appearance_mode,
+            import_state: None,
+            import_text: String::new(),
+            import_adding_courses: false,
+            edit_form: EditTableForm {
+                name: String::new(),
+                start_date: String::new(),
+                max_week_text: String::new(),
+                rows: Vec::new(),
+                stored_config: None,
+                baseline_time_json: String::new(),
+                baseline_config_json: String::new(),
+            },
+            draft_box: DraftBox::new(),
+            gallery_expanded: None,
+            gallery_interaction: GalleryInteraction::default(),
         }
+    }
+
+    /// 打开子页: 本地栈 + 路由标志 (全屏覆盖语义由 decide_shell_frame 消费)。
+    fn push_subpage(&mut self, page: Subpage) {
+        if page == Subpage::ImportEntry {
+            self.import_adding_courses = matches!(
+                self.subpages.last(),
+                Some(Subpage::Mine(MineRoute::CourseList))
+            );
+            self.import_state = Some(ImportEntryState::new(EntryContext {
+                adding_courses: self.import_adding_courses,
+                target_table_id: 0,
+                has_target_table: false,
+            }));
+        }
+        self.subpages.push(page);
+        self.host.session_mut().open_subpage();
+    }
+
+    fn push_import_entry(&mut self, adding_courses: bool) {
+        self.import_adding_courses = adding_courses;
+        self.import_state = Some(ImportEntryState::new(EntryContext {
+            adding_courses,
+            target_table_id: 0,
+            has_target_table: false,
+        }));
+        self.subpages.push(Subpage::ImportEntry);
+        self.host.session_mut().open_subpage();
+    }
+
+    /// 关闭一层子页: 栈空时同步路由标志回 Main。
+    fn close_subpage(&mut self) {
+        self.subpages.pop();
+        if self.subpages.is_empty() {
+            self.host.session_mut().pop_subpage();
+        }
+    }
+
+    fn today_model(&self) -> sleepy_app::screens::today::model::TodayViewModel {
+        let input = TodayInput {
+            today: self.production_clock.today(),
+            show_today_override: self.today_override,
+            ..TodayInput::default()
+        };
+        build_today_view_model(&input)
+    }
+
+    fn mine_model(&self, ui_style: UiStyle) -> sleepy_app::screens::mine::model::MineViewModel {
+        let input = MineInput {
+            liquid_glass: ui_style == UiStyle::LiquidGlass,
+            start_view: self.snapshot.start_view.clone(),
+            version_name: env!("CARGO_PKG_VERSION").to_owned(),
+            ..MineInput::default()
+        };
+        build_mine_view_model(&input)
     }
 }
 
 impl eframe::App for ShellApp {
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Esc = 一次 back (对位安卓返回; 鼠标侧键接线归输入批)。
+        // 主题注入 (义务8): prefs + OS 深浅 → ThemeResolution → egui Style,
+        // 逐帧重解 (设置页改动下一帧生效), 无跨帧缓存。
+        let os = EguiOsTheme(ui.ctx().system_theme());
+        let dark = resolve_theme(&self.prefs, &os);
+        let theme = resolve_theme_scheme(&self.prefs, dark);
+        ui.set_style(scheme_to_style(&theme.scheme, theme.dark));
+        // prefs 快照逐帧刷新 (nav_dock/ui_style/start_view 改动当帧生效)。
+        self.snapshot = HostPrefsSnapshot::read(&self.prefs);
+
+        // Esc = 一次 back: 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            match handle_esc(&mut self.host, self.clock.now_ms()) {
-                EscOutcome::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                EscOutcome::PoppedSubpage | EscOutcome::ReturnedHome(_) | EscOutcome::PressAgainToExit => {}
+            if self.detail_sheet.is_some() {
+                self.detail_sheet = None;
+            } else {
+                match handle_esc(&mut self.host, self.clock.now_ms()) {
+                    EscOutcome::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                    EscOutcome::PoppedSubpage => {
+                        self.subpages.pop();
+                        if !self.subpages.is_empty() {
+                            self.host.session_mut().open_subpage();
+                        }
+                    }
+                    EscOutcome::ReturnedHome(_) | EscOutcome::PressAgainToExit => {}
+                }
             }
         }
 
@@ -89,76 +291,561 @@ impl eframe::App for ShellApp {
             self.glass_available,
             self.dock_seam.measured_overlay(),
         );
+        let scheme = &theme.scheme;
+        ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
+        let settings_style =
+            SettingsStyle::resolve(theme.ui_style == UiStyle::LiquidGlass, self.glass_tier.is_some());
+        let nav_style = NavStyle::from_theme(&theme, self.glass_tier);
+        let ui_style = theme.ui_style;
+        let dark = theme.dark;
+
         match decision {
             ShellFrameDecision::Subpage => {
-                // 子页真实屏幕归 screens 批; 壳层只保证全屏覆盖语义。
-                ui.label("子页 (screens 批接线)");
+                if let Some(page) = self.subpages.last().copied() {
+                    self.paint_subpage(ui, page, scheme, settings_style);
+                }
             }
-            ShellFrameDecision::Main { split, geometry, nav_form, dock_bottom_inset } => {
-                if let Some(g) = geometry.filter(|_| split) {
-                    render_split(ui, g, self.host.session().selected());
+            ShellFrameDecision::Main { split, nav_form, dock_bottom_inset, .. } => {
+                if split {
+                    self.paint_split(ui, scheme, &nav_style, settings_style, ui_style, dark);
                 } else {
-                    render_single(ui, nav_form, dock_bottom_inset, self.host.session().selected());
+                    self.paint_single(
+                        ui,
+                        scheme,
+                        &nav_style,
+                        settings_style,
+                        ui_style,
+                        dark,
+                        nav_form,
+                        dock_bottom_inset,
+                    );
                 }
             }
         }
-
-        // M3 字阶样例: 供目视批次截图对字 (本机禁跑 GUI, 目视归 CI)。
-        let mut title = text_format(TypeToken::HeadlineSmall);
-        title.color = ui.visuals().text_color();
-        ui.label(egui::text::LayoutJob::single_section("课表".to_owned(), title));
-        let mut body = text_format(TypeToken::BodyMedium);
-        body.color = ui.visuals().text_color();
-        ui.label(egui::text::LayoutJob::single_section(
-            "今日课程︙高等数学，线性代数︰教室 A101。".to_owned(),
-            body,
-        ));
     }
 }
 
-/// 双栏渲染接线: 外层 padding 16/12 + 两半等分 + 沟槽 12 + spacedBy 16。
-/// 真实左右半屏幕内容归 screens 批, 此处按已锁几何画占位卡框。
-fn render_split(ui: &mut egui::Ui, g: sleepy_app::shell::layout::SplitGeometry, current: Tab) {
-    let panes = split_panes(current);
-    let rounding = egui::CornerRadius::same(CARD_CORNER_RADIUS as u8);
-    let stroke = egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
-    ui.add_space(OUTER_PADDING_VERTICAL);
-    ui.horizontal(|ui| {
-        ui.add_space(OUTER_PADDING_HORIZONTAL);
-        for (i, tab) in [panes.left, panes.right].into_iter().enumerate() {
-            if i == 1 {
-                ui.add_space(HALF_SPACING + GUTTER_WIDTH + HALF_SPACING);
-            }
-            let (rect, _) = ui.allocate_exact_size(
-                egui::vec2(g.half_width, g.content_height),
-                egui::Sense::hover(),
-            );
-            ui.painter().rect_stroke(rect, rounding, stroke, egui::StrokeKind::Inside);
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                format!("{tab:?}"),
-                egui::FontId::proportional(14.0),
-                ui.visuals().text_color(),
-            );
+impl ShellApp {
+    /// 双栏 (基线 :663-825): Rail + 外层 padding 16/12 + 两半等分 + 沟槽 12。
+    /// 左半课表永久固定, 右半按派生 tab 映射今日/管理/我的。
+    fn paint_split(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        nav_style: &NavStyle,
+        settings_style: SettingsStyle,
+        ui_style: UiStyle,
+        dark: bool,
+    ) {
+        let full = ui.max_rect();
+        let rail_rect = egui::Rect::from_min_size(
+            full.min,
+            egui::vec2(RAIL_WIDTH_DP, full.height()),
+        );
+        if let Some(tab) = show_rail(
+            ui,
+            rail_rect,
+            self.host.session().selected(),
+            false,
+            nav_style,
+        ) {
+            self.host.session_mut().select(tab);
         }
-    });
-    ui.add_space(OUTER_PADDING_VERTICAL);
+        // 基线 :777 content Row width = 窗口宽 - Rail 宽; locked split_geometry
+        // 原样复用, 入参换成剩余宽 (决策层 is_split 仍按窗口尺寸判)。
+        let content_area = egui::Rect::from_min_max(
+            egui::pos2(full.min.x + RAIL_WIDTH_DP, full.min.y),
+            full.max,
+        );
+        let geometry = split_geometry(content_area.width(), content_area.height());
+        let panes = split_panes(self.host.session().selected());
+        let origin = egui::pos2(
+            content_area.min.x + OUTER_PADDING_HORIZONTAL,
+            content_area.min.y + OUTER_PADDING_VERTICAL,
+        );
+        let left = egui::Rect::from_min_size(
+            origin,
+            egui::vec2(geometry.half_width, geometry.content_height),
+        );
+        let gutter = egui::Rect::from_min_size(
+            egui::pos2(left.max.x + HALF_SPACING, origin.y),
+            egui::vec2(GUTTER_WIDTH, geometry.content_height),
+        );
+        let right = egui::Rect::from_min_size(
+            egui::pos2(gutter.max.x + HALF_SPACING, origin.y),
+            egui::vec2(geometry.half_width, geometry.content_height),
+        );
+        ui.painter().rect_filled(left, CARD_CORNER_RADIUS, scheme.surface_container_low);
+        ui.painter().rect_filled(gutter, 0.0, scheme.background);
+        ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
+
+        let neutral = to_argb_color(scheme.surface_container_high);
+        self.paint_pane(ui, left, panes.left, scheme, settings_style, ui_style, dark, neutral);
+        self.paint_pane(ui, right, panes.right, scheme, settings_style, ui_style, dark, neutral);
+        self.paint_detail_sheet(ui, scheme, ui_style);
+    }
+
+    /// 单栏 (基线 :825-1000): 内容区预留底栏高度, 底栏按 NavForm 绘制并回写实测。
+    #[allow(clippy::too_many_arguments)]
+    fn paint_single(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        nav_style: &NavStyle,
+        settings_style: SettingsStyle,
+        ui_style: UiStyle,
+        dark: bool,
+        nav_form: NavForm,
+        inset: f32,
+    ) {
+        let full = ui.max_rect();
+        let bar_height = nav_bar_height(nav_form);
+        // 内容区预留量 = 决策注入的 dock_bottom_inset (实测>0 用实测,
+        // 首帧 76 估算, 不变量 8); 底栏绘制体高仍按形态常量。
+        let reserved = inset.max(bar_height);
+        let content_height = (full.height() - reserved).max(0.0);
+        let content = egui::Rect::from_min_size(
+            full.min,
+            egui::vec2(full.width(), content_height),
+        );
+        let neutral = to_argb_color(scheme.surface_container_high);
+        self.paint_pane(
+            ui,
+            content,
+            self.host.session().selected(),
+            scheme,
+            settings_style,
+            ui_style,
+            dark,
+            neutral,
+        );
+        // 底栏: 悬浮形态胶囊高 + 12dp bottomFloat; 贴底形态 80dp 回落栏体。
+        let bar_rect = egui::Rect::from_min_size(
+            egui::pos2(full.min.x, full.min.y + content_height),
+            egui::vec2(full.width(), bar_height),
+        );
+        if let Some(tab) = show_bottom_nav(
+            ui,
+            bar_rect,
+            nav_form,
+            self.host.session().selected(),
+            self.host.session().today_first(),
+            false,
+            nav_style,
+        ) {
+            self.host.session_mut().select(tab);
+            self.subpages.clear();
+        }
+        report_dock_measurement(&mut self.dock_seam, nav_form, bar_rect);
+        self.paint_detail_sheet(ui, scheme, ui_style);
+    }
+
+    /// 单个 tab 绘制面 (双栏 pane / 单栏内容区共用)。
+    #[allow(clippy::too_many_arguments)]
+    fn paint_pane(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        tab: Tab,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        ui_style: UiStyle,
+        dark: bool,
+        neutral: u32,
+    ) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect);
+            match tab {
+                Tab::Schedule => self.paint_schedule(ui, scheme, dark, neutral),
+                Tab::Today => self.paint_today(ui, scheme, dark, neutral),
+                Tab::Manage => self.paint_manage(ui, scheme),
+                Tab::Mine => self.paint_mine(ui, scheme, settings_style, ui_style),
+            }
+        });
+    }
+
+    fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+        // 数据管线归 host-runtime: 课程空, 作息 None → 绘制面空态早退。
+        let courses: Vec<sleepy_core::model::Course> = Vec::new();
+        let env = SchedulePageEnv::default();
+        // 取色预算表 (与今日页同型): Fn 闭包不可携带 &mut cache, 先算后查。
+        let mut colors: HashMap<i64, u32> = HashMap::new();
+        for course in &courses {
+            let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            colors.insert(course.id, color);
+        }
+        show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, |course| {
+            colors.get(&course.id).copied().unwrap_or(neutral)
+        });
+    }
+
+    fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+        let model = self.today_model();
+        let mut colors: HashMap<i64, u32> = HashMap::new();
+        for course in &model.courses {
+            let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            colors.insert(course.id, color);
+        }
+        let now = self.production_clock.now_local();
+        let action = show_today_page(ui, scheme, &model, now, |course| {
+            colors.get(&course.id).copied().unwrap_or(neutral)
+        });
+        match action {
+            Some(TodayPageAction::BackToToday) => self.today_override = true,
+            Some(TodayPageAction::JumpToNearestBusyDay) => self.today_override = false,
+            Some(TodayPageAction::OpenCourse(id)) => {
+                if let Some(course) = model.courses.iter().find(|c| c.id == id) {
+                    let time = detail_time_string(course);
+                    self.detail_sheet = Some(course_detail(
+                        course,
+                        Some(time),
+                        &model.courses,
+                        model.time_json.as_deref(),
+                        false,
+                    ));
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn paint_manage(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        // 无当前课表 (数据管线归 host-runtime): 管理 tab 走空态文案分支。
+        match show_manage_tab(ui, scheme, None, 1, 0) {
+            Some(ManageTabAction::AddTable) => self.push_import_entry(false),
+            Some(ManageTabAction::ManualAdd) => self.push_import_entry(true),
+            Some(ManageTabAction::PeriodTables) => self.push_subpage(Subpage::Mine(MineRoute::PeriodTables)),
+            Some(ManageTabAction::Export) => self.push_subpage(Subpage::Mine(MineRoute::Backup)),
+            Some(ManageTabAction::AllTables) => self.push_subpage(Subpage::Mine(MineRoute::AllTables)),
+            // 无表时 show_manage_tab 不产 EditCurrentTable; 分支保留为完整消费。
+            Some(ManageTabAction::EditCurrentTable) => self.push_subpage(Subpage::EditTable),
+            None => {}
+        }
+    }
+
+    fn paint_mine(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        ui_style: UiStyle,
+    ) {
+        let view = self.mine_model(ui_style);
+        if let Some(route) = show_mine_page(ui, scheme, settings_style, &view) {
+            self.push_subpage(Subpage::Mine(route));
+        }
+    }
+
+    /// 子页全屏覆盖: 背景 + 返回行 + 滚动内容区。
+    fn paint_subpage(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: Subpage,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+    ) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("←").clicked() {
+                    self.close_subpage();
+                }
+                styled_label(ui, subpage_title(page), TypeToken::TitleLarge, scheme.on_background);
+            });
+            ui.add_space(8.0);
+            match page {
+                Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
+                Subpage::ImportEntry => self.paint_import_entry(ui, scheme),
+                Subpage::EditTable => {
+                    show_edit_table_form(ui, scheme, &mut self.edit_form, SchedulePolicy::None, false);
+                }
+                Subpage::WidgetManagement => {
+                    let action = show_management_page(ui, scheme, Vec::new());
+                    if action == sleepy_app::screens::widgets::management::ManagementAction::OpenGallery {
+                        self.push_subpage(Subpage::WidgetGallery);
+                    }
+                }
+                Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
+            }
+        });
+    }
+
+    fn paint_mine_route(
+        &mut self,
+        ui: &mut egui::Ui,
+        route: MineRoute,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+    ) {
+        let ui_style = self.prefs.get_ui_style();
+        match route {
+            MineRoute::AllTables => {
+                let action = show_all_tables(ui, scheme, ui_style, &[], 0, 1, &[]);
+                match action {
+                    Some(TablesPageAction::Edit(_)) => self.push_subpage(Subpage::EditTable),
+                    Some(TablesPageAction::CreateNew) => self.push_import_entry(false),
+                    Some(TablesPageAction::Select(_))
+                    | Some(TablesPageAction::Copy(_))
+                    | Some(TablesPageAction::UpdateFromJw(_)) => {
+                        // 数据管线动作归 host-runtime (本批只接线导航)。
+                    }
+                    None => {}
+                }
+            }
+            MineRoute::CourseList => show_course_list(ui, scheme, ui_style, &[]),
+            MineRoute::PeriodTables => {
+                show_period_tables(ui, scheme, ui_style, &[], &[]);
+            }
+            MineRoute::Appearance => {
+                let current = self.appearance_mode.clone();
+                let mut picked: Option<&'static str> = None;
+                show_appearance_sections(ui, scheme, settings_style, |ui, key| {
+                    if key == "appearance_section_theme" {
+                        for (mode_key, label) in theme_mode_options() {
+                            if ui.selectable_label(mode_key == current.as_str(), label).clicked() {
+                                picked = Some(mode_key);
+                            }
+                        }
+                    }
+                });
+                if let Some(mode) = picked {
+                    self.appearance_mode = mode.to_owned();
+                }
+            }
+            MineRoute::ScheduleDisplay => {
+                let rows = common_rows(false);
+                self.paint_common_rows(ui, scheme, settings_style, &rows);
+                for row in week_rows(false) {
+                    self.paint_display_row(ui, scheme, settings_style, &row);
+                }
+                for row in grid_rows(false) {
+                    self.paint_display_row(ui, scheme, settings_style, &row);
+                }
+            }
+            MineRoute::Reminder => {
+                let gates = ReminderGatesSnapshot {
+                    master_enabled: self.reminder_master,
+                    before_class_enabled: false,
+                    fluid_enabled: false,
+                    daily_enabled: false,
+                    date_rules_enabled: false,
+                };
+                show_reminder_page(ui, scheme, settings_style, &gates, false, &mut self.reminder_master);
+            }
+            MineRoute::Holiday => {
+                for row in holiday_rows(true) {
+                    self.paint_display_row(ui, scheme, settings_style, &row);
+                }
+            }
+            MineRoute::Widget => {
+                let clicked = show_widget_page(
+                    ui,
+                    scheme,
+                    settings_style,
+                    false,
+                    &mut self.widget_colorless,
+                    &mut self.widget_separator,
+                    &mut self.widget_vert_punct,
+                );
+                if clicked == Some("widget_manage_entry") {
+                    self.push_subpage(Subpage::WidgetManagement);
+                }
+            }
+            MineRoute::General => {
+                let language = "简体中文";
+                show_general_page(
+                    ui,
+                    scheme,
+                    settings_style,
+                    language,
+                    &mut self.general_high_refresh,
+                    &mut self.general_undo_depth,
+                );
+            }
+            MineRoute::Backup => {
+                show_backup_page(ui, scheme, settings_style, false, false);
+            }
+            MineRoute::About => {
+                let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+                show_about_page(ui, scheme, settings_style, &version);
+            }
+        }
+    }
+
+    fn paint_import_entry(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let adding = self.import_adding_courses;
+        if self.import_state.is_none() {
+            self.import_state = Some(ImportEntryState::new(EntryContext {
+                adding_courses: adding,
+                target_table_id: 0,
+                has_target_table: false,
+            }));
+        }
+        if let Some(state) = self.import_state.as_mut() {
+            let text = &mut self.import_text;
+            show_import_entry(ui, scheme, state, text, adding);
+        }
+        show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
+    }
+
+    fn paint_widget_gallery(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let groups = build_groups();
+        let rows = build_gallery_rows(&groups, self.gallery_expanded.as_deref());
+        let interaction = self.gallery_interaction.clone();
+        if let Some(key) = show_gallery(ui, scheme, &groups, &rows, &interaction) {
+            if self.gallery_expanded.as_deref() == Some(key.as_str()) {
+                self.gallery_expanded = None;
+            } else {
+                self.gallery_expanded = Some(key);
+            }
+        }
+    }
+
+    /// 详情弹层: 底部浮层, Esc 关闭 (栈序在子页之前)。
+    fn paint_detail_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, ui_style: UiStyle) {
+        let Some(sheet) = self.detail_sheet.clone() else {
+            return;
+        };
+        let mut action = None;
+        egui::Area::new(egui::Id::unique("course_detail_sheet"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(egui::CornerRadius::same(16))
+                    .show(ui, |ui| {
+                        action = show_course_detail_sheet(
+                            ui,
+                            scheme,
+                            ui_style,
+                            self.glass_tier.is_some(),
+                            &sheet,
+                        );
+                    });
+            });
+        match action {
+            // 课程编辑页归课程编辑批 (数据管线同步)。
+            Some(DetailSheetAction::Edit) => {}
+            // conflictDefaultTop 写入归 host-runtime prefs 管线。
+            Some(DetailSheetAction::DefaultTop(_)) => {}
+            None => {}
+        }
+    }
+
+    fn paint_display_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        row: &DisplayRow,
+    ) {
+        match &row.kind {
+            DisplayRowKind::Toggle => {
+                let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
+                ui.horizontal(|ui| {
+                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.checkbox(on, "");
+                    });
+                });
+            }
+            DisplayRowKind::Segmented { options } => {
+                ui.horizontal(|ui| {
+                    for (_, label) in options {
+                        let _ = ui.selectable_label(false, *label);
+                    }
+                });
+            }
+            DisplayRowKind::Slider => {
+                let value = self.display_sliders.entry(row.key.to_owned()).or_insert(1.0);
+                ui.add(egui::Slider::new(value, 0.5..=2.0).text(row.key));
+            }
+            _ => {
+                show_settings_row(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                    None,
+                    true,
+                    false,
+                    row.show_top_separator,
+                    false,
+                );
+            }
+        }
+    }
+
+    fn paint_common_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        rows: &[CommonRow],
+    ) {
+        for row in rows {
+            match row.kind {
+                CommonRowKind::Toggle => {
+                    let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
+                    ui.horizontal(|ui| {
+                        styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.checkbox(on, "");
+                        });
+                    });
+                }
+                _ => {
+                    show_settings_row(
+                        ui,
+                        scheme,
+                        settings_style,
+                        row.key,
+                        None,
+                        true,
+                        false,
+                        row.show_top_separator,
+                        false,
+                    );
+                }
+            }
+        }
+    }
 }
 
-/// 单栏渲染接线: 内容区预留 Dock 遮挡余量 (实测>0 用实测, 否则 76 估算)。
-fn render_single(ui: &mut egui::Ui, nav_form: sleepy_app::shell::nav::NavForm, inset: f32, current: Tab) {
-    let content_height = (ui.available_size().y - inset).max(0.0);
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_size().x, content_height),
-        egui::Sense::hover(),
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        format!("{current:?} ({nav_form:?})"),
-        egui::FontId::proportional(14.0),
-        ui.visuals().text_color(),
-    );
-    ui.add_space(inset);
+/// 底栏总高 (含悬浮 bottomFloat / 贴底 80dp)。
+fn nav_bar_height(nav_form: NavForm) -> f32 {
+    match nav_form {
+        NavForm::Rail => 0.0,
+        NavForm::NavigationBar | NavForm::GlassAttachedNavigationBar => ATTACHED_BAR_FALLBACK_DP,
+        NavForm::GlassDock => sleepy_glass::physics::dock::BAR_HEIGHT + DOCK_BOTTOM_FLOAT,
+        NavForm::PillNavigationBar => DOCK_CAPSULE_HEIGHT + DOCK_BOTTOM_FLOAT,
+    }
+}
+
+/// 子页标题 (strings.xml zh 真源)。
+fn subpage_title(page: Subpage) -> &'static str {
+    match page {
+        Subpage::Mine(MineRoute::AllTables) => "所有课表",
+        Subpage::Mine(MineRoute::CourseList) => "课程清单",
+        Subpage::Mine(MineRoute::PeriodTables) => "作息表",
+        Subpage::Mine(MineRoute::Appearance) => "外观",
+        Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
+        Subpage::Mine(MineRoute::Reminder) => "提醒",
+        Subpage::Mine(MineRoute::Holiday) => "节假日与调休",
+        Subpage::Mine(MineRoute::Widget) => "小组件",
+        Subpage::Mine(MineRoute::General) => "通用",
+        Subpage::Mine(MineRoute::Backup) => "备份与恢复",
+        Subpage::Mine(MineRoute::About) => "关于",
+        Subpage::ImportEntry => "导入课表/作息表",
+        Subpage::EditTable => "编辑课表",
+        Subpage::WidgetManagement => "添加或管理桌面小组件",
+        Subpage::WidgetGallery => "添加小组件",
+    }
+}
+
+/// 主题字阶文本 (render/settings.rs 同型辅助, 本 crate 入口层需要同类小件)。
+fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Color32) {
+    let mut format = text_format(token);
+    format.color = color;
+    ui.label(egui::text::LayoutJob::single_section(text.to_owned(), format));
 }

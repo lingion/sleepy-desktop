@@ -9,6 +9,7 @@ pub mod import;
 pub mod manage;
 pub mod measure;
 pub mod nav;
+pub mod pages;
 pub mod peek;
 pub mod return_scope;
 pub mod sdf_direction;
