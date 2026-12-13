@@ -135,13 +135,13 @@ pub struct UpdateInfo {
     pub is_update_available: bool,
 }
 
-/// org.json optString 语义: 缺失 → "", 数字/布尔强转字符串, 其他对象 → ""。
+/// org.json optString 语义 (UpdateInfo.kt:34-35): 缺失/NULL → "";
+/// 字符串原样, 数字/布尔强转, 嵌套对象/数组返回紧凑 JSON 文本。
+/// 消费 core wakeup::compat::orgjson::value_to_string 单点。
 fn opt_string(value: Option<&serde_json::Value>) -> String {
     match value {
-        Some(serde_json::Value::String(s)) => s.clone(),
-        Some(serde_json::Value::Number(n)) => n.to_string(),
-        Some(serde_json::Value::Bool(b)) => b.to_string(),
-        _ => String::new(),
+        None | Some(serde_json::Value::Null) => String::new(),
+        Some(v) => sleepy_core::wakeup::compat::orgjson::value_to_string(v),
     }
 }
 

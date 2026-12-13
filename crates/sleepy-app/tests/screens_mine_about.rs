@@ -174,6 +174,24 @@ fn parse_release_accepts_new_naming_and_prefers_legacy_when_both() {
 }
 
 #[test]
+fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_empty() {
+    // UpdateInfo.kt:34-35 org.json optString: 嵌套对象/数组返回其 JSON 文本,
+    // JSONObject.NULL 与缺失返回 ""; core wakeup::compat::orgjson 单点语义。
+    let nested = "{\"tag_name\":\"v1.0.32\",\"body\":{\"zh\":\"修复\",\"en\":\"fix\"},\"assets\":[\
+{\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":{\"host\":\"https://example.com\",\"path\":\"/a.apk\"}}]}";
+    let info = parse_release_json(nested, "1.0.31", "arm64-v8a").unwrap();
+    // core orgjson::value_to_string 走 serde 序列化, 嵌套对象键序为字母序。
+    assert_eq!(info.changelog, "{\"en\":\"fix\",\"zh\":\"修复\"}");
+    assert_eq!(info.download_url, "{\"host\":\"https://example.com\",\"path\":\"/a.apk\"}");
+    let arr = "{\"tag_name\":\"v1.0.32\",\"body\":[1,\"a\",null],\"assets\":[]}";
+    let info = parse_release_json(arr, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "[1,\"a\",null]");
+    let null_body = "{\"tag_name\":\"v1.0.32\",\"body\":null}";
+    let info = parse_release_json(null_body, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "");
+}
+
+#[test]
 fn mirror_rewrite_only_touches_release_download_paths() {
     // github_asset_url_is_rewritten_to_mirror / non_github_asset_url_passes_through_untouched
     let body = "{\"tag_name\":\"v1.0.47\",\"body\":\"x\",\"assets\":[\
