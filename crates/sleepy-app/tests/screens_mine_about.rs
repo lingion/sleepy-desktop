@@ -539,6 +539,39 @@ fn release_notes_asset_selects_each_apk_and_preserves_both_languages() {
     assert_eq!(expected, rendered);
 }
 
+/// ReleaseNotesContractTest.websiteHtmlAlsoSurvivesTheMirrorFallback
+/// (ReleaseNotesContractTest.kt:32-44)。
+/// 基线用 Assume.assumeNotNull(SLEEPY_RELEASE_MIRROR_FIXTURE) 显式跳过夹具缺失的
+/// 环境; Rust 侧选运行时环境变量门控: 夹具未设置时打印 skip 标记后早退, 存在时
+/// 跑完整断言 — 输出里的 SKIP 行是显式跳过证据, 非静默通过。
+/// CI 编排: 由 sleepy-site marked 真实产物产出镜像页 HTML, 设置
+/// SLEEPY_RELEASE_MIRROR_FIXTURE=<路径> 后 cargo test -p sleepy-app
+/// --test screens_mine_about 即启用本例。
+#[test]
+fn website_html_also_survives_the_mirror_fallback() {
+    let Some(fixture) = std::env::var("SLEEPY_RELEASE_MIRROR_FIXTURE").ok() else {
+        println!("SKIP website_html_also_survives_the_mirror_fallback: requires SLEEPY_RELEASE_MIRROR_FIXTURE");
+        return;
+    };
+    let html = std::fs::read_to_string(&fixture).expect("mirror fixture 读取失败");
+    let mirrored = parse_mirror_page(&html, &format!("v{}", release_notes_version()));
+    // HTML 折行可把同一列表切成相邻 Bullet 块: 比较逐项保留类型与行内格式,
+    // 不比分组细节 (与基线 items() 摊平一致)。
+    fn items(markdown: &str) -> Vec<MarkdownBlock> {
+        markdown_parse(markdown)
+            .into_iter()
+            .flat_map(|block| match block {
+                MarkdownBlock::Bullet(list) => list
+                    .into_iter()
+                    .map(|item| MarkdownBlock::Bullet(vec![item]))
+                    .collect::<Vec<_>>(),
+                other => vec![other],
+            })
+            .collect()
+    }
+    assert_eq!(items(release_notes_markdown()), items(&mirrored));
+}
+
 #[test]
 fn attribution_assets_are_reference_tree_verbatim() {
     // 实物锁: 193 条 attributions + 9 分组 + 1 条 parsers notice。
