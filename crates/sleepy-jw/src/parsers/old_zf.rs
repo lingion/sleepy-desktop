@@ -518,9 +518,10 @@ fn pick_table_by_monday(root: ElementRef<'_>) -> Option<ElementRef<'_>> {
     })
 }
 
-/// 兼容接缝(Vec): mod.rs old_zf_generate 与 jw-3 zf_variant 现有签名消费。
-/// 异常通道收口在 generate_result; 本包装仅把 Err 收敛为空表, 不产残缺课表。
-/// Table6 重写路径要透出异常需 zf_variant 侧签名升级(jw-3 所有), 记 NEEDS_CONTEXT。
+/// 兼容接缝(Vec): jw-3 既有 Vec 消费面保留。异常通道收口在 generate_result;
+/// 本包装仅把 Err 收敛为空表, 不产残缺课表。fix2 F6 后 Table6/table6 重写通路
+/// 经 mod.rs old_zf_generate → generate_result 走 Result 传播, registry
+/// zf/zf_cls 两臂均输出 exception; 本包装不再被该通路消费。
 pub fn generate(source: &str, ty: i32) -> Vec<Course> {
     generate_result(source, ty).unwrap_or_default()
 }
@@ -529,7 +530,9 @@ pub fn generate(source: &str, ty: i32) -> Vec<Course> {
 /// 整次解析终止, 已积累部分课程丢弃(cf_new 先例)。
 pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
     if ty == 0 {
-        if let Some(courses) = zf_variant::parse(source) {
+        // fix2 F6: Table6/table6 重写通路的异常沿 Result 一路上抛
+        // (基线 JwZfVariantHtml.parseClassTable 直调 generateCourseList)。
+        if let Some(courses) = zf_variant::parse_result(source)? {
             return Ok(courses);
         }
     }

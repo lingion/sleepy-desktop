@@ -48,6 +48,8 @@ pub(crate) fn qz_convert(day: i32, node_count: i32, cell_html: &str) -> Vec<Cour
 /// JwOldZfParser(source).generateCourseList() 接缝 — jw-4 已落地老正方,
 /// zf_variant 的 Table6/table6 重写产物交由 type=0 正式链消费
 /// (重写已把 Table6 改名 Table1, variant 再入返回 None, 递归一层收敛)。
-pub(crate) fn old_zf_generate(source: &str) -> Vec<Course> {
-    old_zf::generate(source, 0)
+/// fix2 F6: 返回 Result, 重写通路的两处基线异常一路上抛进 registry
+/// exception 字段(JwZfVariantHtml.kt:36-51 直调 generateCourseList)。
+pub(crate) fn old_zf_generate(source: &str) -> Result<Vec<Course>, String> {
+    old_zf::generate_result(source, 0)
 }

@@ -216,11 +216,24 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::zf_new::matched_features(html),
             exception: None,
         }),
-        "zf_cls" => Some(ParserOutput {
-            courses: crate::parsers::zf_class::generate(html),
-            confidence: crate::parsers::zf_class::confidence(html),
-            matched_features: crate::parsers::zf_class::matched_features(html),
-            exception: None,
+        // fix2 F6: zf_cls 与 zf 同走 Table6/table6 重写通路, 老正方异常
+        // 经 parse_class_result 透出(前 60 字, 消息已含 Kotlin simpleName)。
+        "zf_cls" => Some(match crate::parsers::zf_class::generate_result(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::zf_class::confidence(html),
+                matched_features: crate::parsers::zf_class::matched_features(html),
+                exception: None,
+            },
+            Err(message) => {
+                let brief: String = message.chars().take(60).collect();
+                ParserOutput {
+                    courses: Vec::new(),
+                    confidence: crate::parsers::zf_class::confidence(html),
+                    matched_features: crate::parsers::zf_class::matched_features(html),
+                    exception: Some(brief),
+                }
+            }
         }),
         // jw-3 qz 系 HTML 14 键: generate Err(NoTable) 对位 JwParseException,
         // attempt.parserName 恒 JwQzParser、type 恒 qz(基线 attempts 构造)。

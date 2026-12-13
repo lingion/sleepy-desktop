@@ -5,8 +5,14 @@ use crate::course::Course;
 
 use super::zf_variant;
 
+/// 基线 JwZfVariantHtml.parseClass 直调 parseClassTable, 老正方异常一路上抛
+/// (fix2 F6 甲案)。Result 入口供 registry zf_cls 臂输出 exception 字段。
+pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
+    zf_variant::parse_class_result(source)
+}
+
 pub fn generate(source: &str) -> Vec<Course> {
-    zf_variant::parse_class(source)
+    generate_result(source).unwrap_or_default()
 }
 
 pub fn confidence(source: &str) -> i32 {

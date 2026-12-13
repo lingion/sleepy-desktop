@@ -278,6 +278,41 @@ fn f6_leading_period_slash_aborts_whole_page_with_exception() {
     assert!(output.courses.is_empty(), "异常终止须丢弃已积累课程");
 }
 
+// fix2 F6: Table6/table6 重写通路同样直调老正方 generateCourseList,
+// 基线 JwZfVariantHtml.kt:36-51 异常一路上抛。zf 与 zf_cls 两个注册键
+// 都必须透出 exception 且零课程, 不得把异常收敛成正常空表。
+#[test]
+fn f6_table6_three_field_property_aborts_both_registry_routes() {
+    let html = r#"<table id="Table6"><tr><td>第1节</td><td><a>高等数学<br>通识必修<br>周一第1,2节{第1-16周}<br>张老师<br>A101</a></td><td><a>大学英语<br>必修<br>周二第1,2节{第1-16周}</a></td></tr><tr><td>第3节</td><td><a>大学物理<br>{第1-8周}<br>李老师<br>C303</a></td><td></td></tr></table>"#;
+    for ty in ["zf", "zf_cls"] {
+        let output = run_factory(ty, html);
+        let exception = output.exception.unwrap_or_else(|| panic!("{ty} Table6 exception"));
+        assert!(exception.starts_with("IndexOutOfBoundsException:"), "{ty}: {exception}");
+        assert!(output.courses.is_empty(), "{ty} 异常终止须丢弃已积累课程");
+    }
+}
+
+#[test]
+fn f6_table6_leading_period_slash_aborts_both_registry_routes() {
+    let html = r#"<table id="table6"><tr><td>第1节</td><td><a>高等数学<br>{第1-16周}<br>张老师<br>A101</a></td><td><a>离散数学<br>节/周(1-5)<br>陈老师<br>B202</a></td></tr></table>"#;
+    for ty in ["zf", "zf_cls"] {
+        let output = run_factory(ty, html);
+        let exception = output.exception.unwrap_or_else(|| panic!("{ty} Table6 exception"));
+        assert!(exception.starts_with("StringIndexOutOfBoundsException:"), "{ty}: {exception}");
+        assert!(output.courses.is_empty(), "{ty} 异常终止须零课程");
+    }
+}
+
+#[test]
+fn f6_table6_empty_result_is_success_distinct_from_exception() {
+    let html = r#"<table id="Table6"><tr><td>第1节</td><td></td></tr></table>"#;
+    for ty in ["zf", "zf_cls"] {
+        let output = run_factory(ty, html);
+        assert!(output.exception.is_none(), "{ty} 正常空表不得冒充异常");
+        assert!(output.courses.is_empty());
+    }
+}
+
 // fix1 F7: 基线 courseSource.length 是 UTF-16 单元数(JwOldZfParser.kt:71/80)。
 // 无节次行头页面里, 单 emoji 单元格 length=2 过首守卫并消费一个星期列位,
 // 后续课程落 day 2; chars 标量口径 length=1 跳过该格, 课程错落在 day 1。

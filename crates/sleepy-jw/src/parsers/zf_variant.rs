@@ -172,11 +172,20 @@ impl Dom {
 }
 
 pub fn parse(source: &str) -> Option<Vec<Course>> {
+    parse_result(source).unwrap_or_default()
+}
+
+/// Table6/table6 重写通路保留基线异常上抛(fix2 F6 甲案, 控制器授权):
+/// parseClassTable 直调 JwOldZfParser.generateCourseList, 异常经 Result
+/// 传播到 registry exception 字段, 禁止静默空表冒充成功。table_tb 与
+/// table1 前两路维持 Option 语义; None 表示无 Table6/table6。
+/// Ok(None) = 无变体表; Err = Table6/table6 通路老正方异常。
+pub fn parse_result(source: &str) -> Result<Option<Vec<Course>>, String> {
     let mut dom = Dom::parse(source);
     if let Some(table_tb) = dom.by_id("table_tb") {
         let courses = parse_nested(dom.el(table_tb));
         if !courses.is_empty() {
-            return Some(courses);
+            return Ok(Some(courses));
         }
     }
     if let Some(new_table) = dom.by_id("table1") {
@@ -208,23 +217,31 @@ pub fn parse(source: &str) -> Option<Vec<Course>> {
             }
             let courses = super::zf_new::generate(&dom.outer_html());
             if !courses.is_empty() {
-                return Some(courses);
+                return Ok(Some(courses));
             }
         }
     }
-    let class_table = dom.by_id("Table6").or_else(|| dom.by_id("table6"))?;
-    Some(parse_class_table(&mut dom, class_table))
+    let Some(class_table) = dom.by_id("Table6").or_else(|| dom.by_id("table6")) else {
+        return Ok(None);
+    };
+    parse_class_table(&mut dom, class_table).map(Some)
 }
 
 pub fn parse_class(source: &str) -> Vec<Course> {
+    parse_class_result(source).unwrap_or_default()
+}
+
+/// zf_cls 通路的 Result 入口(fix2 F6): 无 Table6/table6 为空表 Ok,
+/// 重写后老正方异常为 Err, 由 registry exception 字段输出。
+pub fn parse_class_result(source: &str) -> Result<Vec<Course>, String> {
     let mut dom = Dom::parse(source);
     let Some(table) = dom.by_id("Table6").or_else(|| dom.by_id("table6")) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     parse_class_table(&mut dom, table)
 }
 
-fn parse_class_table(dom: &mut Dom, class_table: NodeId) -> Vec<Course> {
+fn parse_class_table(dom: &mut Dom, class_table: NodeId) -> Result<Vec<Course>, String> {
     dom.set_attr(class_table, "id", "Table1");
     let cells: Vec<NodeId> = c::element_select(dom.el(class_table), "td").iter().map(|t| t.id()).collect();
     for cell in cells {
