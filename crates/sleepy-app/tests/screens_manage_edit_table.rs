@@ -436,7 +436,8 @@ fn editor_creation_policy_completion_marks_saved_once_without_a_separate_tracked
     assert!(ops.events.is_empty());
 }
 
-// ===== F4: 已选策略但草稿为空 = executePolicyAndSave 返回 null(ScheduleViewModel:260), 零写入 =====#[test]
+// ===== F4: 已选策略但草稿为空 = executePolicyAndSave 返回 null(ScheduleViewModel:260), 零写入 =====
+#[test]
 fn selected_policy_with_empty_draft_writes_nothing_instead_of_falling_into_double_write() {
     let effective = period(4, &sleepy_core::time_table::build_time_json_from_rows(&rows()));
     let mut state = ScheduleEditPolicyState::new(7, None);
