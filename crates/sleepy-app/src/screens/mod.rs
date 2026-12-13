@@ -6,3 +6,4 @@ pub mod manage;
 pub mod mine;
 pub mod schedule;
 pub mod today;
+pub mod widgets;
