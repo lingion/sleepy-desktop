@@ -38,6 +38,31 @@ pub trait PayloadChannel {
     fn wait_message(&self, timeout: std::time::Duration) -> Option<ChannelMessage>;
 }
 
+/// Primary 通道等待线程: 循环 wait_message → mpsc 交宿主主循环
+/// (真实宿主在专用线程等待后转主循环事件, instance.rs 注释契约)。
+/// 返回停止旗; 置 true 后下一次消息/超时即退出 (宿主退出前应再
+/// notify 一次唤醒 poll)。B 需可跨线程共享 (平台实现内部 Mutex)。
+pub fn spawn_instance_waiter<B>(
+    backend: std::sync::Arc<B>,
+    tx: std::sync::mpsc::Sender<ChannelMessage>,
+) -> std::sync::Arc<std::sync::atomic::AtomicBool>
+where
+    B: PayloadChannel + Send + Sync + 'static,
+{
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = stop.clone();
+    std::thread::spawn(move || {
+        while !flag.load(std::sync::atomic::Ordering::SeqCst) {
+            if let Some(message) = backend.wait_message(std::time::Duration::from_millis(250)) {
+                if tx.send(message).is_err() {
+                    break; // 宿主已收通道: 退出线程
+                }
+            }
+        }
+    });
+    stop
+}
+
 /// Secondary 收到 Primary 确认后的固定动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecondaryAction {

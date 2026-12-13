@@ -79,13 +79,56 @@ const PREFS_FILE: &str = "sleepy_prefs.json";
 const RAIL_WIDTH_DP: f32 = 80.0;
 
 fn main() -> eframe::Result {
+    // host-runtime 义务 2: 单实例判定(DESIGN.md:141)。首实例拿锁成
+    // Primary 并起通道等待线程; 二次启动 → 文件参数走载荷通道/无参数
+    // 纯唤起, 送达后本进程退出(ShowMainWindowThenExit)。
+    // 锁路径与 prefs 同目录约定(app 数据目录统一配方归平台壳批记档)。
+    let backend = std::sync::Arc::new(
+        sleepy_app::desktop::platform::instance::LocalInstanceBackend::new(
+            std::path::PathBuf::from("sleepy_instance.sock"),
+        ),
+    );
+    let (channel_tx, channel_rx) = std::sync::mpsc::channel();
+    let launch = sleepy_app::desktop::single_instance::launch_instance(backend.as_ref());
+    match launch {
+        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Secondary) => {
+            // argv[1] 文件打开: 读内容 → 载荷帧送 Primary(file_assoc
+            // 路由/空白判定由 Primary 消费端 receive_channel_frame 承担)。
+            if let Some(path) = std::env::args().nth(1) {
+                if let Ok(bytes) = std::fs::read(&path) {
+                    let route = sleepy_app::desktop::file_assoc::decide_open(&path);
+                    if let sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(route) = route {
+                        let payload = sleepy_app::desktop::import_seam::encode_import_payload_bytes(
+                            route, &bytes,
+                        );
+                        let _ = sleepy_app::desktop::single_instance::PayloadChannel::notify_primary_payload(
+                            backend.as_ref(), &payload,
+                        );
+                    }
+                }
+            }
+            return Ok(());
+        }
+        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary) => {}
+        Err(_) => {
+            // 锁与通道都不可用: 降级单进程直启(不崩启动)。
+        }
+    }
+    let waiter_stop = if matches!(launch, Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary)) {
+        Some(sleepy_app::desktop::single_instance::spawn_instance_waiter(
+            backend.clone(),
+            channel_tx,
+        ))
+    } else {
+        None
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([420.0, 800.0])
             .with_title("Sleepy"),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Sleepy",
         options,
         Box::new(|cc| {
@@ -104,9 +147,18 @@ fn main() -> eframe::Result {
                 rs.renderer.write().callback_resources.insert(state);
                 tier
             });
-            Ok(Box::new(ShellApp::new(prefs, tier)))
+            let mut app = ShellApp::new(prefs, tier);
+            app.channel_rx = Some(channel_rx);
+            Ok(Box::new(app))
         }),
-    )
+    );
+    // Primary 退出: 停等待线程 + 释放锁与 socket(InstanceLaunch::release;
+    // 降级直启无锁可放, 禁误删他人 socket)。
+    if let Some(stop) = waiter_stop {
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        sleepy_app::desktop::single_instance::InstanceLaunch::Primary.release(backend.as_ref());
+    }
+    result
 }
 
 /// 子页身份栈 (本地持有): TabSessionState 只有 Subpage 路由标志,
@@ -153,6 +205,11 @@ struct ShellApp {
     // 渲染面消费; 冲突装配归义务 11 数据管线)。
     import_parsed: Option<sleepy_core::format::native_parser::ParseResult>,
     import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
+    // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
+    instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
+    channel_rx: Option<std::sync::mpsc::Receiver<sleepy_app::desktop::single_instance::ChannelMessage>>,
+    // 通道 backup 载荷暂存(.sleepybackup 恢复链归义务 11 数据管线)。
+    pending_backup_bytes: Option<Vec<u8>>,
     edit_form: EditTableForm,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
@@ -209,6 +266,9 @@ impl ShellApp {
             import_adding_courses: false,
             import_parsed: None,
             import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
+            instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
+            channel_rx: None,
+            pending_backup_bytes: None,
             edit_form: EditTableForm {
                 name: String::new(),
                 start_date: String::new(),
@@ -301,6 +361,26 @@ impl eframe::App for ShellApp {
         let dt = self.last_frame_time.map(|t| (now - t) as f32).unwrap_or(0.0);
         self.last_frame_time = Some(now);
         self.float_return.advance(&mut self.float_state, dt);
+
+        // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
+        // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
+        // MainActivity LaunchedEffect(pendingImportText) :287-291)。
+        if let Some(rx) = self.channel_rx.as_ref() {
+            let effects = sleepy_app::host::instance_wiring::drain_channel_messages(
+                rx,
+                &self.instance_wiring.receiver,
+            );
+            for effect in effects {
+                match effect {
+                    sleepy_app::host::instance_wiring::ChannelEffect::FocusMainWindow => {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    sleepy_app::host::instance_wiring::ChannelEffect::OpenImportPreview => {
+                        self.consume_channel_pending(ui.ctx());
+                    }
+                }
+            }
+        }
 
         // Esc = 一次 back: 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -772,6 +852,29 @@ impl ShellApp {
         show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
     }
 
+    /// host-runtime 义务 2: 通道槽一次性消费(基线 ImportSheet
+    /// LaunchedEffect :220-236): take 即清 → 切 Manage + 打开导入页 →
+    /// 文本载荷走同一 buildImportPreview 链; backup 字节暂存
+    /// (恢复链消费面归义务 11 数据管线, 报告记档)。
+    fn consume_channel_pending(&mut self, ctx: &egui::Context) {
+        use sleepy_app::screens::import::receiver::PendingPayload;
+        let Some(pending) = self.instance_wiring.receiver.consume_pending() else { return };
+        self.host.session_mut().select(Tab::Manage);
+        self.push_import_entry(false);
+        match pending {
+            PendingPayload::Text { text, .. } => {
+                self.import_text = text;
+                if let Some(transport) = self.import_transport.clone() {
+                    self.run_import_parse(&transport);
+                }
+            }
+            PendingPayload::BackupBytes(bytes) => {
+                self.pending_backup_bytes = Some(bytes);
+            }
+        }
+        ctx.request_repaint();
+    }
+
     /// 解析点击链(基线 :456-468): isLoading=true → buildImportPreview →
     /// 成功 acceptPreview 路由 / 失败 onError 统一错误; finally isLoading=false。
     fn run_import_parse(&mut self, transport: &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport) {
@@ -1234,6 +1337,28 @@ mod import_parse_wiring {
         );
         assert!(state.dismiss_allowed());
         assert!(app.import_parsed.is_none());
+    }
+
+    #[test]
+    fn channel_text_pending_switches_manage_and_auto_parses_once() {
+        // 义务 2 宿主消费: receiver 槽 → 切 Manage + 打开导入页 +
+        // 同一 buildImportPreview 链; take 即清, 二次消费无副作用。
+        use sleepy_app::desktop::file_assoc::AssocRoute;
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let text = r#"{"name":"外部表","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        app.instance_wiring.receiver.receive_text("外部表.json", text);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        app.consume_channel_pending(&ctx);
+        assert_eq!(Tab::Manage, app.host.session().selected());
+        assert_eq!(Some(Subpage::ImportEntry), app.subpages.last().copied());
+        assert_eq!(1, app.import_parsed.as_ref().unwrap().courses.len());
+        assert!(app.instance_wiring.receiver.consume_pending().is_none());
+        // backup 字节载荷: 暂存待恢复链(义务 11), 不进课表解析。
+        app.instance_wiring.receiver.receive_bytes("包.sleepybackup", b"PK\x03\x04x");
+        app.consume_channel_pending(&ctx);
+        assert_eq!(Some(b"PK\x03\x04x".to_vec()), app.pending_backup_bytes);
+        assert_eq!(AssocRoute::BackupMigration, AssocRoute::BackupMigration);
     }
 
     #[test]
