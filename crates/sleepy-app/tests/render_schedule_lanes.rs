@@ -54,7 +54,7 @@ fn paint_and_collect(courses: &[Course], visible_days: &[i32]) -> (Vec<Rect>, Ve
             &visible_days,
             &SchedulePageEnv::default(),
             &sleepy_app::render::pages::ScheduleCardStyle::default(),
-            false,
+            &[],
             false,
             |_| COURSE_ARGB,
         );
@@ -174,7 +174,7 @@ mod card_paint_fix {
         let courses = courses.to_vec();
         let mut output = ctx.run_ui(input, |ui| {
             show_schedule_page(
-                ui, &scheme, &courses, Some(TJ), &[1], &env, &style, false, false, |_| argb,
+                ui, &scheme, &courses, Some(TJ), &[1], &env, &style, &[], false, |_| argb,
             );
         });
         output.textures_delta.clear();
@@ -268,7 +268,7 @@ mod card_paint_fix {
         let courses = vec![named_course(1, 1, "高等数学")];
         let mut output = ctx.run_ui(input, |ui| {
             show_schedule_page(
-                ui, &scheme, &courses, Some(TJ), &[1], &SchedulePageEnv::default(), &style, true, false, |_| LIGHT_ARGB,
+                ui, &scheme, &courses, Some(TJ), &[1], &SchedulePageEnv::default(), &style, &[1], false, |_| LIGHT_ARGB,
             );
         });
         output.textures_delta.clear();

@@ -441,7 +441,10 @@ pub struct ScheduleGridSnapshot {
     pub row_h: f32,
     pub meal_gap_extra: f32,
     pub gap_h: f32,
-    pub is_grey: bool,
+    /// host-runtime 义务 11 接缝微调: 基线灰显逐日(ScheduleScreen
+    /// greyDays → isGrey = course.day in greyDays), 单 bool 无法表达;
+    /// 快照携带灰日集合供浮起 lift 逐卡判灰。
+    pub grey_days: Vec<i32>,
     pub cards: Vec<(Course, Rect)>,
 }
 
@@ -457,13 +460,14 @@ pub fn show_schedule_page(
     visible_days: &[i32],
     env: &SchedulePageEnv,
     card_style: &ScheduleCardStyle,
-    is_grey: bool,
+    grey_days: &[i32],
     dark: bool,
     color_of: impl Fn(&Course) -> u32,
 ) -> Option<ScheduleGridSnapshot> {
     if visible_days.is_empty() {
         return None;
     }
+    let grey_set: std::collections::HashSet<i32> = grey_days.iter().copied().collect();
     let Some(json) = time_json else { return None };
     let all_slots = time_slots_for(json);
     if all_slots.is_empty() {
@@ -599,7 +603,7 @@ pub fn show_schedule_page(
                 color_of(&lane.course),
                 env,
                 card_style,
-                is_grey,
+                grey_set.contains(&lane.course.day),
                 palette_dark,
             );
             card_hits.push((lane.course.clone(), card_rect.translate(-rect.left_top().to_vec2())));
@@ -624,7 +628,7 @@ pub fn show_schedule_page(
         row_h,
         meal_gap_extra: band,
         gap_h,
-        is_grey,
+        grey_days: grey_days.to_vec(),
         cards: card_hits,
     })
 }
@@ -652,6 +656,14 @@ fn paint_course_card(
         ((base_argb >> 8) & 0xFF) as u8,
         (base_argb & 0xFF) as u8,
     );
+    // 灰日卡底 alpha inactive(基线 CourseTableView background(effectiveBg),
+    // effectiveBg = bg.copy(alpha=inactive)); render-1 只降了文字 alpha,
+    // 卡底漏降 — 义务 11 灰日接缝对齐补齐。
+    let bg = if is_grey {
+        crate::render::theme::with_alpha(bg, crate::theme::mode::alpha::INACTIVE)
+    } else {
+        bg
+    };
     let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
     painter.rect_filled(card_rect, corner, bg);
     paint_course_card_contents(painter, scheme, card_rect, course, bg, env, style, is_grey, palette_dark);

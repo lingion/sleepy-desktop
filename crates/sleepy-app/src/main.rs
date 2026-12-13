@@ -681,6 +681,7 @@ impl ShellApp {
             meal_gap_extra: snapshot.meal_gap_extra,
             gap_h: snapshot.gap_h,
         };
+        let grey_days = snapshot.grey_days.clone();
         let samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
             i.events
                 .iter()
@@ -701,7 +702,7 @@ impl ShellApp {
                                         y: r.top(),
                                         width: r.width(),
                                         height: r.height(),
-                                        is_grey: snapshot.is_grey,
+                                        is_grey: grey_days.contains(&course.day),
                                     },
                                 }
                             })
@@ -787,7 +788,7 @@ impl ShellApp {
         // 数据为空时默认样式即可。
         let card_style = sleepy_app::render::pages::ScheduleCardStyle::default();
         // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
-        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, false, dark, |course| {
+        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, &[], dark, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
         if self.schedule_snapshot.is_none() {
