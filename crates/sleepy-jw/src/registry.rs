@@ -603,6 +603,14 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                 None
             }
         }
+        // jw-5 UndergradClock 族: JwUndergradClockParser(shsmu/ygu, 基类
+        // confidence=0/matchedFeatures 空, JSON 面日期与楼栋钟表)。
+        "shsmu" | "ygu" => Some(ParserOutput {
+            courses: crate::parsers::undergrad_clock::generate(html, ty),
+            confidence: crate::parsers::undergrad_clock::confidence(html),
+            matched_features: crate::parsers::undergrad_clock::matched_features(html),
+            exception: None,
+        }),
         // jw-5 xju_post 族: JwXjuParser(contentParent_dgData 命中不回退)。
         "xju_post" => Some(ParserOutput {
             courses: crate::parsers::xju::generate(html),
@@ -615,7 +623,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 94] = [
+pub const IMPLEMENTED_KEYS: [&str; 96] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -640,6 +648,7 @@ pub const IMPLEMENTED_KEYS: [&str; 94] = [
     "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
     "sicnu", "nuist", "sit", "sysu",
     "xhtd", "xytc", "cidp", "sdpei", "shu", "cqu", "jmpt", "lngd", "vatuu", "yzzy",
+    "shsmu", "ygu",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

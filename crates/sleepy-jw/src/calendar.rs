@@ -457,4 +457,83 @@ pub mod shsmu {
         let start = date(&opt_string(root, "semesterStartDate"))?;
         (start.weekday() == Weekday::Mon).then_some(start)
     }
+
+    /// JwShsmuCaptureCalendar.Basis(:11)。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Basis {
+        UserConfirmed,
+        ExistingTable,
+    }
+
+    impl Basis {
+        fn name(self) -> &'static str {
+            match self {
+                Basis::UserConfirmed => "USER_CONFIRMED",
+                Basis::ExistingTable => "EXISTING_TABLE",
+            }
+        }
+    }
+
+    /// bind(:38-58): require/error 全部以 Err(同文案)上抛。
+    pub fn bind(source: &str, first_week_date: &str, basis: Basis) -> Result<String, String> {
+        let mut root = orgjson::strict_object(source)
+            .ok_or_else(|| "不是上海交通大学医学院日期课表".to_string())?;
+        if !boolean_flag(&root, "sleepyShsmuCapture") {
+            return Err("不是上海交通大学医学院日期课表".to_string());
+        }
+        let start = monday(first_week_date).ok_or_else(|| "请确认第一周的日期".to_string())?;
+        let range_start = date(&opt_string(&root, "rangeStart"))
+            .ok_or_else(|| "缺少采集起始日期".to_string())?;
+        let range_end = date(&opt_string(&root, "rangeEnd"))
+            .ok_or_else(|| "缺少采集结束日期".to_string())?;
+        if range_end < range_start {
+            return Err("采集日期范围无效".to_string());
+        }
+        let list = root
+            .get("list")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "缺少日期课程".to_string())?;
+        for item in list {
+            let Some(item) = item.as_object() else { continue };
+            if grammar::kotlin_trim(&opt_string(item, "Curriculum")).is_empty() {
+                continue;
+            }
+            // take(10) = UTF-16 前 10 码元。
+            let head: String = opt_string(item, "Start").encode_utf16().take(10).collect::<Vec<u16>>()
+                .iter().map(|&u| char::from_u32(u as u32).unwrap_or('\u{FFFD}')).collect();
+            let Some(lesson_date) = date(&head) else { continue };
+            let week = (lesson_date - start).num_days() / 7 + 1;
+            if lesson_date < start || week > 366 {
+                return Err("第一周日期必须覆盖全部已采集课程，请核对开学日期".to_string());
+            }
+        }
+        root.insert("semesterStartDate".into(), Value::String(start.to_string()));
+        root.insert("semesterStartBasis".into(), Value::String(basis.name().to_string()));
+        Ok(Value::Object(root).to_string())
+    }
+
+    /// rebase(:61-74): 每行一门绝对日期课; ChronoUnit.WEEKS.between(next, old)
+    /// 向零截断。require/error 以 Err(同文案)上抛。
+    pub fn rebase(courses: &[crate::course::Course], old_origin: &str, first_week_date: &str) -> Result<Vec<crate::course::Course>, String> {
+        let old = date(old_origin)
+            .filter(|d| d.weekday() == Weekday::Mon)
+            .ok_or_else(|| "日期课程缺少原始学期起点".to_string())?;
+        let next = monday(first_week_date).ok_or_else(|| "请确认第一周的日期".to_string())?;
+        let shift = ((old - next).num_days() / 7) as i32;
+        let mut out = Vec::new();
+        for course in courses {
+            if course.course_type != 0 || course.start_week != course.end_week || !(1..=7).contains(&course.day) {
+                return Err("日期课程格式无效，请重新采集".to_string());
+            }
+            let week = course.start_week + shift;
+            if !(1..=366).contains(&week) {
+                return Err("第一周日期必须覆盖全部已采集课程，请核对开学日期".to_string());
+            }
+            let mut rebased = course.clone();
+            rebased.start_week = week;
+            rebased.end_week = week;
+            out.push(rebased);
+        }
+        Ok(out)
+    }
 }
