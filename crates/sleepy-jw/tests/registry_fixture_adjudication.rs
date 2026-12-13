@@ -26,6 +26,14 @@ fn winner_of(attempts: &[sleepy_jw::registry::ParserAttempt]) -> &sleepy_jw::reg
         }).expect("必须有赢家")
 }
 
+/// 基线 JwParserRegistryTest.kt L102/L115 `parserName.contains("JwQzParser")`。
+/// 注意基线是子串匹配而非 startsWith(审查 F3)。实际 attempts 的 parserName
+/// 恒为 "JwQzParser"(基线构造), 故对真实参与裁决的名字两谓词恰好等价;
+/// 差异只在子串非前缀的合成名字上出现, 锁按基线原文用 contains。
+fn baseline_winner_is_qz_family(name: &str) -> bool {
+    name.contains("JwQzParser")
+}
+
 fn attempt(name: &str, confidence: i32, course_count: usize) -> sleepy_jw::registry::ParserAttempt {
     sleepy_jw::registry::ParserAttempt {
         parser_name: name.to_string(),
@@ -35,6 +43,28 @@ fn attempt(name: &str, confidence: i32, course_count: usize) -> sleepy_jw::regis
         matched_features: Vec::new(),
         exception: None,
     }
+}
+
+// ══ 基线赢家名判定语义反例(审查 F3): contains 而非 startsWith ══
+
+#[test]
+fn baseline_qz_family_predicate_is_substring_not_prefix() {
+    // "XJwQzParserY" 含子串 "JwQzParser" 而前缀不是: 基线 contains 命中,
+    // starts_with 不命中。若此断言红, 说明谓词仍是前缀语义。
+    assert!(baseline_winner_is_qz_family("XJwQzParserY"));
+}
+
+#[test]
+fn baseline_qz_family_predicate_accepts_real_variant_names() {
+    // 实际 attempts 名字与变体名的 contains 判定: 前缀即子串者命中,
+    // 变体中间词插入者(JwQzCrazyParser/JwQzBrParser/JwQzWithNodeParser)不含
+    // 连续子串 "JwQzParser", 均不命中(基线 attempts 名字恒为 JwQzParser)。
+    assert!(baseline_winner_is_qz_family("JwQzParser"));
+    assert!(baseline_winner_is_qz_family("JwQzParser(type=0)"));
+    assert!(!baseline_winner_is_qz_family("JwQzCrazyParser"));
+    assert!(!baseline_winner_is_qz_family("JwQzBrParser"));
+    assert!(!baseline_winner_is_qz_family("JwQzWithNodeParser"));
+    assert!(!baseline_winner_is_qz_family("JwNewZfParser"));
 }
 
 // ══ 平票反例(审查 F2): 基线 maxByOrNull 平票取先出现者 ══
@@ -76,10 +106,10 @@ fn select_best_picks_qz_parser_for_qz_base_xskb_courses() {
     let html = fixture("jw_fixtures/detection-pages/qz-base-xskb-courses.html");
     let (best, attempts) = select_best(&html, None);
     assert_eq!(5, best.len());
-    // 基线赢家断言 startsWith("JwQzParser")(JwQzCrazyParser 前缀同容,
-    // JwQzWithNodeParser 不在容许集), 且 maxByOrNull 平票取先出现者。
+    // 基线赢家断言 contains("JwQzParser")(JwParserRegistryTest.kt L102 原文),
+    // 且 maxByOrNull 平票取先出现者(winner_of 单点)。
     let winner = winner_of(&attempts);
-    assert!(winner.parser_name.starts_with("JwQzParser"), "{}", winner.parser_name);
+    assert!(baseline_winner_is_qz_family(&winner.parser_name), "{}", winner.parser_name);
 }
 
 // ══ JwParserRegistryTest: qz_html_into_newzf cross-fp ══
@@ -90,10 +120,11 @@ fn select_best_handles_qz_html_into_newzf_cross_fp() {
     let (best, attempts) = select_best(&html, None);
     // case.json 写 6, _doc 自证三段周次各出 1 条(正确行为)实为 7 条; 基线断言下限 6。
     assert!(best.len() >= 6, "至少 6 门课, 实际 {}", best.len());
-    // 裁决关键: kbtable 锚 100 分赢家须是 JwQzParser 前缀系而非 NewZf;
-    // maxByOrNull 平票取先出现者(qz 在 qz_with_node 之前)。
+    // 裁决关键: kbtable 锚 100 分赢家须是 Qz 系而非 NewZf;
+    // maxByOrNull 平票取先出现者(qz 在 qz_with_node 之前, winner_of 单点);
+    // 基线断言 contains("JwQzParser")(JwParserRegistryTest.kt L115 原文)。
     let winner = winner_of(&attempts);
-    assert!(winner.parser_name.starts_with("JwQzParser"), "高置信赢家必须是 Qz 系: {}", winner.parser_name);
+    assert!(baseline_winner_is_qz_family(&winner.parser_name), "高置信赢家必须是 Qz 系: {}", winner.parser_name);
 }
 
 // ══ JwParserRegistryTest: cf_kbxx_into_newzf — NewZfParser must not steal ══
