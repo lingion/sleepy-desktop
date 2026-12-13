@@ -1,6 +1,6 @@
 {
   "status": "proposal_pending_controller_adjudication",
-  "note": "desktop-2 金像容差提案 (brief 控制器增补 1): 逐条覆盖 glass-3 审查移交验收点, 禁笼统全图容差。数值未经实跑标定, CI 首跑后按实测收敛, 改动须控制器裁决。像素容差 = 8bit 通道绝对差上限; max_fraction = 该区域内超差像素占比上限。区域矩形 rel_rect = [x0,y0,x1,y1] 归一化。区域参数化说明: 发丝/AA 坡是沿轮廓的窄环带, 静态矩形近似会吞掉轮廓外大片默认区, 故发丝类规则限定 glass_light/glass_dark 主题的小窗与 Dock 区域, 细粒度环带裁切待渲染批提供 pane 轮廓元数据后升级为几何掩码 (记档不阻塞)。矩形区分 (修复轮 1 I5): 发丝外半带取顶带 [0,0.06], AA 坡取相邻内带 [0.06,0.12], 两矩形不重叠 → 首命中/全命中语义下 AA 规则都有可执行像素域, 不构成死条款; 重叠规则按全命中逐条记账, 禁首命中即退出。",
+  "note": "desktop-2 金像容差提案 (brief 控制器增补 1): 逐条覆盖 glass-3 审查移交验收点, 禁笼统全图容差。数值未经实跑标定, CI 首跑后按实测收敛, 改动须控制器裁决。像素容差 = 8bit 通道绝对差上限; max_fraction = 该区域内超差像素占比上限。区域矩形 rel_rect = [x0,y0,x1,y1] 归一化。区域参数化说明: 发丝/AA 坡是沿轮廓的窄环带, 静态矩形近似会吞掉轮廓外大片默认区, 故发丝类规则限定 glass_light/glass_dark 主题的小窗与 Dock 区域, pane 轮廓与 border.rgb 元数据已由渲染批 render::golden_meta 供给 (targets.rs target_meta 消费), 细粒度环带几何掩码裁切待 CI 首跑标定 (记档不阻塞)。矩形区分 (修复轮 1 I5): 发丝外半带取顶带 [0,0.06], AA 坡取相邻内带 [0.06,0.12], 两矩形不重叠 → 首命中/全命中语义下 AA 规则都有可执行像素域, 不构成死条款; 重叠规则按全命中逐条记账, 禁首命中即退出。",
   "density_assumption": "截屏 DPI=1.0, 1px=1dp; density=2 标定值经换算落 8bit 通道域 (0.75 峰值覆盖率 ≈ 覆盖率域, 非通道差直译)。",
   "default": {
     "per_pixel_max_abs": 6,
@@ -39,7 +39,12 @@
         "type": "coverage_growth",
         "min_growth_delta": 3,
         "max_fraction": 0.0,
-        "executable_form": "逐像素取 max(actual-baseline) 通道带符号差, ≥ min_growth_delta 计为『长出覆盖率』像素; 该占比 > max_fraction 即失败。方向取正为执行形式: 玻璃发丝在明暗主题下均为亮色高光 (rim 提亮), 早退回摆会在尾带补出比截断基线更亮的覆盖率像素; 反向收缩不触发本判据但仍受 per_pixel_max_abs/max_fraction 约束。渲染批提供 pane 轮廓与 border.rgb 元数据后升级为朝 border 色的投影判据 (记档)。"
+        "border_rgb_by_theme": {
+          "glass_dark": [255, 255, 255],
+          "glass_light": [0, 0, 0]
+        },
+        "border_rgb_source": "crates/sleepy-app/src/render/golden_meta.rs glass_border_rgb8 (sleepy_glass::fallback dock_border_color 单点; 深 White a0.12 / 浅 黑 a31/255), Rust 判据同口径 = render::sdf_direction",
+        "executable_form": "台账 Ruling 509 升级形式: 按 target_id 主题后缀取 border.rgb (border_rgb_by_theme), 相对亮度 = 0.213r+0.715g+0.072b (与 fallback.wgsl vibrancy kLuma 同源), 亮度 >= 0.5 为亮发丝取 max(actual-baseline) 通道带符号差, 否则为暗发丝取 -min(actual-baseline) 即朝 border 色的投影量; 投影量 >= min_growth_delta 计为『长出覆盖率』像素, 该占比 > max_fraction 即失败。浅色主题 dock 发丝为黑色, 旧正向亮度判据在该场景漏检, 故方向必须按 border 色定向而非固定取正; 反方向偏移不触发本判据但仍受 per_pixel_max_abs/max_fraction 约束。pane 轮廓元数据 (widget 16dp 四角) 由 targets.rs target_meta 供给, 几何掩码裁切待 CI 首跑标定。"
       },
       "acceptance_point": "sdf∈[0.5,0.75) 尾部被早退截断 (glass-3 坑位 4): 该尾带实际无输出, 基线必须同为截断态; 区域超差占比上限 0 = 禁出现『理想 AA 尾』像素, 若 actual 在尾带长出基线没有的覆盖率像素即失败 (方向性判据见 directional 字段, 防实现回摆到无早退)。"
     },

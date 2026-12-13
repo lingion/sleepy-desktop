@@ -3,6 +3,7 @@
 //! 禁重写任何决策/几何/文案逻辑, 禁发明基线没有的视觉行为。
 
 pub mod easing;
+pub mod golden_meta;
 pub mod grid_card_paint;
 pub mod import;
 pub mod manage;
@@ -10,6 +11,7 @@ pub mod measure;
 pub mod nav;
 pub mod peek;
 pub mod return_scope;
+pub mod sdf_direction;
 pub mod settings;
 pub mod sheets;
 pub mod theme;

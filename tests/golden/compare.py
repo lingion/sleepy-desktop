@@ -23,6 +23,38 @@ import zlib
 from pathlib import Path
 
 
+def border_growth_direction(border_rgb: list[int]) -> int:
+    """台账 Ruling 509: 按 border.rgb 相对亮度定向增长判据。
+
+    亮发丝 (亮度 >= 0.5, 含边界) → +1 正增长; 暗发丝 → -1 负增长。
+    系数与 fallback.wgsl vibrancy kLuma 同源 (0.213/0.715/0.072),
+    Rust 侧同一口径 = sleepy_app::render::sdf_direction。
+    """
+    r, g, b = (c / 255.0 for c in border_rgb[:3])
+    luminance = 0.213 * r + 0.715 * g + 0.072 * b
+    return 1 if luminance >= 0.5 else -1
+
+
+def growth_projection(signed: list[int], direction: int) -> int:
+    """朝 border 色的投影量: 亮发丝 max(signed), 暗发丝 -min(signed)。"""
+    return max(signed) if direction > 0 else -min(signed)
+
+
+def resolve_border_direction(directional: dict, target_id: str) -> int:
+    """从 directional.border_rgb_by_theme 按目标 id 主题后缀取方向。
+
+    未提供元数据时回落 +1 (正向为既有默认, 与旧判据行为一致)。
+    """
+    by_theme = directional.get("border_rgb_by_theme")
+    if not by_theme:
+        return 1
+    stem = target_id.rsplit("/", 1)[-1].removesuffix(".png")
+    border = by_theme.get(stem)
+    if border is None:
+        return 1
+    return border_growth_direction(border)
+
+
 # ---- 极简 PNG 读写 (stdlib only, 禁 Pillow 依赖漂移) ----
 
 def _paeth(a: int, b: int, c: int) -> int:
@@ -114,7 +146,13 @@ def compare_pair(baseline: Path, actual: Path, policy: dict, target_id: str) -> 
     counts = [0] * (len(regions) + 1)
     areas = [max(1, (x1 - x0) * (y1 - y0)) for (x0, y0, x1, y1), _ in regions]
     # I6: 方向性统计 — 每区域带符号通道和 (signed_mean_shift) 与
-    # 正向增长像素数 (coverage_growth)。
+    # 朝 border 色投影的增长像素数 (coverage_growth, Ruling 509:
+    # 亮发丝正增长 / 暗发丝负增长, 方向按 border.rgb 亮度定向)。
+    growth_directions = [
+        resolve_border_direction(rule.get("directional") or {}, target_id)
+        if (rule.get("directional") or {}).get("type") == "coverage_growth" else 1
+        for _rect, rule in regions
+    ]
     signed_sums = [[0, 0, 0] for _ in regions]
     growth_counts = [0] * len(regions)
     shift_sums = [0, 0, 0]
@@ -141,7 +179,8 @@ def compare_pair(baseline: Path, actual: Path, policy: dict, target_id: str) -> 
                         signed_sums[idx][c] += signed[c]
                     directional = rule.get("directional")
                     if (directional and directional["type"] == "coverage_growth"
-                            and max_signed >= directional["min_growth_delta"]):
+                            and growth_projection(signed, growth_directions[idx])
+                            >= directional["min_growth_delta"]):
                         growth_counts[idx] += 1
             elif delta > default["per_pixel_max_abs"]:
                 counts[-1] += 1

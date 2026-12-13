@@ -294,6 +294,54 @@ class CompareTests(unittest.TestCase):
         outcome2, _, _, _ = compare.compare_pair(b, a, policy, "widget/today/glass_light.png")
         self.assertEqual(outcome2["status"], "pass")
 
+    def test_sdf_tail_growth_directed_by_border_luminance(self):
+        # 台账 Ruling 509: 浅色主题 dock 发丝是黑色 (border.rgb [0,0,0]),
+        # 旧正向亮度增长判据在该场景漏检。带 border_rgb_by_theme 后
+        # 「长出覆盖率」= 朝 border 色偏移: 暗发丝取 -min(signed), 亮发丝取 max(signed)。
+        border = {"glass_dark": [255, 255, 255], "glass_light": [0, 0, 0]}
+
+        def policy_with(border_by_theme):
+            return {
+                "default": {"per_pixel_max_abs": 6, "max_fraction": 1.0},
+                "regions": [
+                    {"name": "sdf_tail", "target_glob": "widget/**/glass_*.png",
+                     "rel_rect": [0.0, 0.5, 1.0, 1.0],
+                     "per_pixel_max_abs": 8, "max_fraction": 0.0,
+                     "directional": {"type": "coverage_growth",
+                                     "min_growth_delta": 3, "max_fraction": 0.0,
+                                     "border_rgb_by_theme": border_by_theme}},
+                ],
+                "global_checks": [],
+            }
+
+        w, h = 8, 8
+
+        def run(target_id, tail_rgb):
+            b = self.root / "baselines" / target_id
+            a = self.root / "actual" / target_id
+            compare.write_png_rgba(b, w, h, solid_rows(w, h, (100, 100, 100, 255)), 4)
+            rows = solid_rows(w, h, (100, 100, 100, 255))
+            rows[h - 1] = bytearray(bytes(tail_rgb) * w)
+            compare.write_png_rgba(a, w, h, rows, 4)
+            outcome, _, _, _ = compare.compare_pair(
+                b, a, policy_with(border), target_id)
+            return outcome
+
+        # 浅色主题 (暗发丝): 尾带变暗 4 → 长出覆盖率 → 失败。
+        dark_growth = run("widget/today/glass_light.png", (96, 100, 100, 255))
+        self.assertEqual(dark_growth["status"], "fail")
+        self.assertIn("sdf_tail", [f["region"] for f in dark_growth["failures"]])
+        # 浅色主题: 尾带变亮 4 = 远离 border 色, 不算长出覆盖率。
+        self.assertEqual(
+            run("widget/today/glass_light.png", (104, 100, 100, 255))["status"], "pass")
+        # 深色主题 (亮发丝): 尾带变亮 4 → 长出覆盖率 → 失败。
+        bright_growth = run("widget/today/glass_dark.png", (104, 100, 100, 255))
+        self.assertEqual(bright_growth["status"], "fail")
+        self.assertIn("sdf_tail", [f["region"] for f in bright_growth["failures"]])
+        # 深色主题: 变暗 4 = 远离 border 色。
+        self.assertEqual(
+            run("widget/today/glass_dark.png", (96, 100, 100, 255))["status"], "pass")
+
     def test_real_policy_declares_executable_directional_checks(self):
         # 真源提案: 发丝带与 sdf 尾带必须带可执行方向性字段, 禁死条款。
         policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
@@ -302,6 +350,15 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(hair["directional"]["type"], "signed_mean_shift")
         tail = by_name["glass3_sdf_tail_truncation_05_075"]
         self.assertEqual(tail["directional"]["type"], "coverage_growth")
+        # 义务6 (Ruling 509): 方向判据必须带 border.rgb 元数据,
+        # 浅色黑发丝 [0,0,0] → 负增长方向, 深色白发丝 [255,255,255] → 正增长。
+        border = tail["directional"]["border_rgb_by_theme"]
+        self.assertEqual(border["glass_light"], [0, 0, 0])
+        self.assertEqual(border["glass_dark"], [255, 255, 255])
+        self.assertEqual(compare.resolve_border_direction(
+            tail["directional"], "widget/today/glass_light.png"), -1)
+        self.assertEqual(compare.resolve_border_direction(
+            tail["directional"], "widget/today/glass_dark.png"), 1)
 
     def test_policy_file_is_valid_json_and_covers_glass3_points(self):
         policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
