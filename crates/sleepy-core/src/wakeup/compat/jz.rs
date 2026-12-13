@@ -317,7 +317,7 @@ pub fn parse_jz_html(source: &str) -> Vec<JwCourse> {
     parse_jz_html_checked(source).unwrap_or_default()
 }
 
-fn parse_jz_html_checked(source: &str) -> RouteResult {
+pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
     let table = html::select(&doc, "[id]")
         .into_iter()
@@ -435,7 +435,7 @@ pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
     parse_jz_x_checked(source).unwrap_or_default()
 }
 
-fn parse_jz_x_checked(source: &str) -> RouteResult {
+pub fn parse_jz_x_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
     let Some(table) = html::select_first(&doc, ".wut_tablex") else { return Ok(Vec::new()) };
     static NBSP: OnceLock<Regex> = OnceLock::new();
@@ -485,7 +485,7 @@ pub fn parse_jz_x_table(source: &str) -> Vec<JwCourse> {
     parse_jz_x_table_checked(source).unwrap_or_default()
 }
 
-fn parse_jz_x_table_checked(source: &str) -> RouteResult {
+pub fn parse_jz_x_table_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
     let Some(table) = html::select_first(&doc, ".x-table") else { return Ok(Vec::new()) };
     static BR: OnceLock<Regex> = OnceLock::new();
@@ -800,7 +800,7 @@ pub fn parse_jz_post(source: &str) -> Vec<JwCourse> {
     parse_jz_post_checked(source).unwrap_or_default()
 }
 
-fn parse_jz_post_checked(source: &str) -> RouteResult {
+pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
     let Some(table) = html::select_first(&doc, "[id^=jsTbl_], table.MsoNormalTable.mtt_table") else {
         return Ok(Vec::new());

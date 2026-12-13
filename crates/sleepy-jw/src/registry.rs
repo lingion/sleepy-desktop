@@ -509,13 +509,51 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             exception: None,
         }),
         // jw-5 jz 族: JwJzParser(generate=父类 markers 链, nativeFeatures
-        // 静态锚只影响 confidence/features)。
-        "jz" => Some(ParserOutput {
-            courses: crate::parsers::jz::generate(html),
-            confidence: crate::parsers::jz::confidence(html),
-            matched_features: crate::parsers::jz::matched_features(html),
-            exception: None,
+        // 静态锚只影响 confidence/features)。基线 WakeUpCompat.parse 传播
+        // parseJzNativeChain 的 IllegalStateException(message 逐行 "路名: 消息",
+        // 只取前 60 字); core-4 total parse 不传播, 此处走 parse_checked 出口。
+        "jz" => Some(match crate::parsers::jz::generate_result(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::jz::confidence(html),
+                matched_features: crate::parsers::jz::matched_features(html),
+                exception: None,
+            },
+            Err(message) => {
+                let brief: String = message.chars().take(60).collect();
+                ParserOutput {
+                    courses: Vec::new(),
+                    confidence: crate::parsers::jz::confidence(html),
+                    matched_features: crate::parsers::jz::matched_features(html),
+                    exception: Some(format!("IllegalStateException: {brief}")),
+                }
+            }
         }),
+        // jw-5 DeclaredJinZhi 五键: JwDeclaredJinZhiParser 声明路由
+        // (jz_1→parseJzHtml / jz_x→parseJzX / wist→parseJzWist / xmu→parseJzXmu /
+        // swjtu_post→parseJzNativeChain), confidence/features 基类默认 0/空。
+        // 异常类名: jz_1/jz_x = NumberFormatException(.toInt() 溢出),
+        // swjtu_post = IllegalStateException(native 链聚合), wist/xmu total。
+        "jz_1" | "jz_x" | "wist" | "xmu" | "swjtu_post" => {
+            Some(match crate::parsers::declared_jz::generate(ty, html) {
+                Ok(courses) => ParserOutput {
+                    courses,
+                    confidence: crate::parsers::declared_jz::confidence(ty, html),
+                    matched_features: crate::parsers::declared_jz::matched_features(ty, html),
+                    exception: None,
+                },
+                Err(message) => {
+                    let brief: String = message.chars().take(60).collect();
+                    let class = if ty == "swjtu_post" { "IllegalStateException" } else { "NumberFormatException" };
+                    ParserOutput {
+                        courses: Vec::new(),
+                        confidence: crate::parsers::declared_jz::confidence(ty, html),
+                        matched_features: crate::parsers::declared_jz::matched_features(ty, html),
+                        exception: Some(format!("{class}: {brief}")),
+                    }
+                }
+            })
+        }
         // jw-5 xju_post 族: JwXjuParser(contentParent_dgData 命中不回退)。
         "xju_post" => Some(ParserOutput {
             courses: crate::parsers::xju::generate(html),
@@ -528,7 +566,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 67] = [
+pub const IMPLEMENTED_KEYS: [&str; 72] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -548,6 +586,7 @@ pub const IMPLEMENTED_KEYS: [&str; 67] = [
     "suda_post",
     "jz",
     "xju_post",
+    "jz_1", "jz_x", "wist", "xmu", "swjtu_post",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

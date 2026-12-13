@@ -14,6 +14,15 @@ pub fn generate(source: &str) -> Vec<Course> {
     core_jz::generate(source).iter().map(from_core).collect()
 }
 
+/// registry exception 出口用: 基线 WakeUpCompat.parse 会传播 parseJzNativeChain
+/// 的 IllegalStateException(core-4 收口的 total parse 不传播)。
+/// Err 载荷 = 基线异常 message 逐字("路名: 消息" 逐行)。
+pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
+    sleepy_core::wakeup::compat::parse_checked(source, &core_jz::MARKERS, false)
+        .map(|items| items.iter().map(from_core).collect())
+        .map_err(|(message, _errors)| message)
+}
+
 /// JwJzParser.confidence(:1383): nativeFeatures 非空 95, 否则 super。
 pub fn confidence(source: &str) -> i32 {
     core_jz::confidence(source)

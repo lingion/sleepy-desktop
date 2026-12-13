@@ -62,6 +62,46 @@ pub fn parse(source: &str, markers: &[&str], _json_hint: bool) -> Vec<JwCourse> 
     Vec::new()
 }
 
+/// 基线 WakeUpCompat.parse(:13-22)的异常传播版: native 链九路全空但聚合了
+/// 异常时, 基线 parseJzNativeChain 抛 IllegalStateException(message =
+/// errors.joinToString("\n"), suppressed = errors)。core-4 收口的 parse()
+/// 保持 total 化偏差(返回空); 本函数供 JwJzParser/JwDeclaredJinZhiParser 的
+/// registry exception 出口消费, 链序与 parse 逐路一致。
+/// Err 载荷 = (IllegalStateException message, 各路 (名称, 消息) 列表)。
+pub fn parse_checked(
+    source: &str,
+    markers: &[&str],
+    _json_hint: bool,
+) -> Result<Vec<JwCourse>, (String, Vec<(String, String)>)> {
+    if let Some((root, order)) = helpers::parse_json_ordered(source) {
+        let courses = parse_json_courses(&root, &order);
+        if !courses.is_empty() {
+            return Ok(courses);
+        }
+        let jz_json = jz::parse_jz_json(&root);
+        if !jz_json.is_empty() {
+            return Ok(jz_json);
+        }
+    }
+    let super_courses = jz::parse_jz_super(source, &mut Vec::new());
+    if !super_courses.is_empty() {
+        return Ok(super_courses);
+    }
+    let (native, errors) = jz::parse_jz_native_chain_with_errors(source);
+    if !native.is_empty() {
+        return Ok(native);
+    }
+    if !errors.is_empty() {
+        let message = jz::failure_message(&errors);
+        return Err((message, errors));
+    }
+    let marked = parse_marked_table(source, markers);
+    if !marked.is_empty() {
+        return Ok(marked);
+    }
+    Ok(Vec::new())
+}
+
 /// WakeUpCompat.confidence(:1116-1120)。markers 空集时 any 为 false。
 pub fn confidence(source: &str, markers: &[&str]) -> i32 {
     if markers.iter().any(|m| contains_ignore_case(source, m)) {
