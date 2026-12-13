@@ -29,7 +29,8 @@ fn evaluate_contract_collects_result_and_marks_sg_asset() {
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
     match &events[0] {
-        BridgeEvent::WiseduResult(json) => {
+        BridgeEvent::WiseduResult(u) => {
+            let json = String::from_utf16_lossy(u);
             assert!(json.contains("\"ok\":true"), "payload={json}");
             assert!(json.contains("\"captureId\":\"sess\""));
             assert!(json.contains("\"sgAsset\":\"saveImportedCourses\""));
@@ -75,7 +76,7 @@ fn interaction_request_round_trips_through_respond_ack_and_resolution() {
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
     let request = match &events[0] {
-        BridgeEvent::SgInteraction(json) => json.clone(),
+        BridgeEvent::SgInteraction(u) => String::from_utf16_lossy(u),
         other => panic!("期望 SgInteraction, 实际 {other:?}"),
     };
     assert!(request.contains("\"kind\":\"alert\""));
@@ -87,7 +88,8 @@ fn interaction_request_round_trips_through_respond_ack_and_resolution() {
     let events = events_of(&mut session);
     assert_eq!(1, events.len(), "至少一条 ack");
     match &events[0] {
-        BridgeEvent::SgInteractionAcknowledged(json) => {
+        BridgeEvent::SgInteractionAcknowledged(u) => {
+            let json = String::from_utf16_lossy(u);
             assert!(json.contains("\"accepted\":true"));
             assert!(json.contains("\"attemptId\":1"));
         }
@@ -115,7 +117,8 @@ fn prompt_rejection_keeps_request_pending_until_new_attempt() {
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
     match &events[0] {
-        BridgeEvent::SgInteractionAcknowledged(json) => {
+        BridgeEvent::SgInteractionAcknowledged(u) => {
+            let json = String::from_utf16_lossy(u);
             assert!(json.contains("\"accepted\":false"), "json={json}");
             assert!(json.contains("请输入正确学年"));
         }
@@ -187,7 +190,7 @@ fn session_id_and_text_are_embedded_as_values_not_program() {
     session.run_until_idle();
     let events = events_of(&mut session);
     match &events[0] {
-        BridgeEvent::SgInteraction(json) => assert!(json.contains("sessionId")),
+        BridgeEvent::SgInteraction(u) => assert!(String::from_utf16_lossy(u).contains("sessionId")),
         other => panic!("期望 SgInteraction, 实际 {other:?}"),
     }
     session
@@ -204,7 +207,8 @@ fn finish_is_noop_and_completion_without_submission_reports_error() {
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
     match &events[0] {
-        BridgeEvent::WiseduResult(json) => {
+        BridgeEvent::WiseduResult(u) => {
+            let json = String::from_utf16_lossy(u);
             assert!(json.contains("\"ok\":false"));
             assert!(json.contains("未提交课表"));
         }
@@ -226,7 +230,7 @@ fn wisedu_result_data_string_feeds_sg_asset_parser_seam_unchanged() {
     let events = session.drain_events();
     assert_eq!(1, events.len());
     let payload = match &events[0] {
-        BridgeEvent::WiseduResult(json) => json.clone(),
+        BridgeEvent::WiseduResult(u) => String::from_utf16_lossy(u),
         other => panic!("期望 WiseduResult, 实际 {other:?}"),
     };
     let root = sleepy_jw::orgjson::next_value(&payload).expect("载荷是 JSON 对象");
@@ -238,4 +242,40 @@ fn wisedu_result_data_string_feeds_sg_asset_parser_seam_unchanged() {
     assert_eq!(1, via_bridge.len());
     assert_eq!("高等数学", via_bridge[0].name);
     assert_eq!((1, 1, 2, 1, 8), (via_bridge[0].day, via_bridge[0].start_node, via_bridge[0].end_node, via_bridge[0].start_week, via_bridge[0].end_week));
+}
+
+#[test]
+fn callback_payload_preserves_lone_surrogates_as_utf16() {
+    // 基线 @JavascriptInterface String 形参 = Java String(UTF-16),
+    // 孤立代理对原样送达(JwWebViewLoginScreen.kt :2558-2575);
+    // 回收面禁转义文本替换/禁 U+FFFD 有损。
+    let vendor = "window.__sleepyBridge.onWiseduResult(\"\\ud83d\");";
+    let mut session = SgBridgeSession::start("sess", vendor);
+    session.run_until_idle();
+    let events = session.drain_events();
+    assert_eq!(1, events.len());
+    assert_eq!(&[0xd83du16], events[0].payload_utf16(), "孤立高代理必须原样");
+    let vendor = "window.__sleepyBridge.onWiseduResult(\"\\ude00\\ud83d\");";
+    let mut session = SgBridgeSession::start("sess", vendor);
+    session.run_until_idle();
+    let events = session.drain_events();
+    assert_eq!(&[0xde00u16, 0xd83d], events[0].payload_utf16(), "逆序代理对逐单元保真");
+}
+
+#[test]
+fn callback_non_string_args_go_through_js_tostring() {
+    // Java bridge 对 String 形参做 JS ToString 强转(数字/对象/布尔),
+    // boa arg.to_string 同语义; 回收后 UTF-16 面一致。
+    let vendor = r#"
+window.__sleepyBridge.onWiseduResult(123);
+window.__sleepyBridge.onSgInteraction({a:1});
+window.__sleepyBridge.onSgInteractionAcknowledged(true);
+"#;
+    let mut session = SgBridgeSession::start("sess", vendor);
+    session.run_until_idle();
+    let events = session.drain_events();
+    assert_eq!(3, events.len());
+    assert_eq!(Some("123".to_string()), events[0].payload_text());
+    assert_eq!(Some("[object Object]".to_string()), events[1].payload_text());
+    assert_eq!(Some("true".to_string()), events[2].payload_text());
 }

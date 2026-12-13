@@ -38,11 +38,31 @@ use super::quote;
 pub const SG_ASSET_TIMEOUT_MS: u64 = 120_000;
 
 /// 基线 `__sleepyBridge` 三回调的载荷, 按到达顺序入队。
+/// 载荷 = Java String 的 UTF-16 码元序列(@JavascriptInterface String
+/// 形参面, JwWebViewLoginScreen.kt :2558-2575): 孤立代理对原样保留,
+/// 禁转义文本替换与 U+FFFD 有损转换(AndroidValue::Str 同口径)。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BridgeEvent {
-    WiseduResult(String),
-    SgInteraction(String),
-    SgInteractionAcknowledged(String),
+    WiseduResult(Vec<u16>),
+    SgInteraction(Vec<u16>),
+    SgInteractionAcknowledged(Vec<u16>),
+}
+
+impl BridgeEvent {
+    /// 原始 UTF-16 载荷(Java String 逐码元对位)。
+    pub fn payload_utf16(&self) -> &[u16] {
+        match self {
+            BridgeEvent::WiseduResult(u)
+            | BridgeEvent::SgInteraction(u)
+            | BridgeEvent::SgInteractionAcknowledged(u) => u,
+        }
+    }
+
+    /// 良构 UTF-16 时给 Rust String; 含孤立代理对时 None(调用方应走
+    /// payload_utf16 保真面)。
+    pub fn payload_text(&self) -> Option<String> {
+        String::from_utf16(self.payload_utf16()).ok()
+    }
 }
 
 /// 基线 reply 的值编码面(JwSgAssetInteraction.kt :202-213):
@@ -81,7 +101,7 @@ unsafe impl Trace for EventQueue {
 
 fn callback_native(
     queue: &EventQueue,
-    pick: fn(String) -> BridgeEvent,
+    pick: fn(Vec<u16>) -> BridgeEvent,
 ) -> NativeFunction {
     let captures = queue.clone();
     NativeFunction::from_copy_closure_with_captures(
@@ -89,8 +109,11 @@ fn callback_native(
             let Some(arg) = args.first() else {
                 return Ok(JsValue::undefined());
             };
-            let text = arg.to_string(context)?.to_std_string_escaped();
-            queue.0.borrow_mut().push_back(pick(text));
+            // 非字符串实参走 JS ToString(Java bridge String 形参同语义);
+            // JsString 内部即 UTF-16, iter() 逐码元回收, 孤代理保真。
+            let text = arg.to_string(context)?;
+            let units: Vec<u16> = text.iter().collect();
+            queue.0.borrow_mut().push_back(pick(units));
             Ok(JsValue::undefined())
         },
         captures,
