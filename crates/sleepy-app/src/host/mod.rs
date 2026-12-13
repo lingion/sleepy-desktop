@@ -3,6 +3,7 @@
 
 pub mod boot_clock;
 pub mod dock_inset;
+pub mod float_gestures;
 pub mod float_shell;
 pub mod instance_wiring;
 pub mod prefs_bridge;

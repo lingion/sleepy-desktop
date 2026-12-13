@@ -227,6 +227,10 @@ struct ShellApp {
     schedule_grid_rect: Option<egui::Rect>,
     schedule_week: i32,
     schedule_max_week: i32,
+    // 义务 13: 手势宿主 + 课表网格手势快照(paint_schedule 逐帧登记)。
+    float_gestures: sleepy_app::host::float_gestures::FloatGestureHost,
+    schedule_snapshot: Option<sleepy_app::render::pages::ScheduleGridSnapshot>,
+    last_tapped_course: Option<sleepy_core::model::Course>,
 }
 
 impl ShellApp {
@@ -294,6 +298,9 @@ impl ShellApp {
             schedule_grid_rect: None,
             schedule_week: 1,
             schedule_max_week: 0,
+            float_gestures: sleepy_app::host::float_gestures::FloatGestureHost::new(),
+            schedule_snapshot: None,
+            last_tapped_course: None,
         }
     }
 
@@ -371,6 +378,11 @@ impl eframe::App for ShellApp {
         let dt = self.last_frame_time.map(|t| (now - t) as f32).unwrap_or(0.0);
         self.last_frame_time = Some(now);
         self.float_return.advance(&mut self.float_state, dt);
+
+        // 义务 13: 真实手势输入 — egui 指针样本喂手势宿主(上一帧网格快照
+        // 供命中/几何, 基线 pointerInput 在布局后处理同序)。长按/拖拽/贴边
+        // 判定驱动同一 CourseFloatState; 落库回调归数据管线(义务 11)。
+        self.feed_float_gestures(ui, now);
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -473,8 +485,14 @@ impl eframe::App for ShellApp {
                 sub_info: self.prefs.get_grid_sub_info(),
                 holiday_style: self.prefs.get_holiday_style(),
             };
+            // 义务 13 坐标域: 手势状态全程网格本地域, 绘制平移回 origin。
+            let mut paint_state = self.float_state.clone();
+            if let Some(snapshot) = &self.schedule_snapshot {
+                paint_state.x += snapshot.origin.x;
+                paint_state.y += snapshot.origin.y;
+            }
             sleepy_app::render::float_host::paint_float_card(
-                ui, &self.float_state, &env, scheme, &style, dark, |_| argb,
+                ui, &paint_state, &env, scheme, &style, dark, |_| argb,
             );
         }
         // 义务 12: 边缘预览条(CourseTableView.kt:1468-1484) — 拖拽压边
@@ -636,6 +654,118 @@ impl ShellApp {
         });
     }
 
+    /// 义务 13: egui 指针事件 → PointerSample 序列喂手势宿主。
+    /// 坐标域换算: 窗口逻辑点 - 网格 origin = 网格本地 dp 对位(density=1 缝);
+    /// 手势宿主与 CourseFloatState 全程本地域, 绘制浮卡时平移回 origin。
+    fn feed_float_gestures(&mut self, ui: &egui::Ui, now: f64) {
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            return;
+        };
+        let origin = snapshot.origin;
+        let row_of = snapshot.row_index_of.clone();
+        let nodes = snapshot.visible_nodes.clone();
+        let days = snapshot.sorted_days.clone();
+        let geometry = snapshot.geometry.clone();
+        let ctx = sleepy_app::screens::schedule::float_drag::FloatGridContext {
+            time_w: snapshot.time_w,
+            gap_w: snapshot.gap_w,
+            col_w: snapshot.col_w,
+            anchor_root_left_px: 0.0,
+            max_width: snapshot.max_width,
+            density: 1.0,
+            sorted_days: &days,
+            visible_nodes: &nodes,
+            row_index_of: &row_of,
+            geometry: &geometry,
+            row_h: snapshot.row_h,
+            meal_gap_extra: snapshot.meal_gap_extra,
+            gap_h: snapshot.gap_h,
+        };
+        let samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                        let local = *pos - origin.to_vec2();
+                        // 命中判定只在按下拍: 逐卡矩形与 lift 几何同本地域。
+                        let hit = if *pressed {
+                            snapshot.cards.iter().find(|(_, r)| r.contains(local)).map(|(course, r)| {
+                                sleepy_app::host::float_gestures::GridCardHit {
+                                    course: course.clone(),
+                                    lift: sleepy_app::screens::schedule::float_drag::FloatLift {
+                                        day: course.day,
+                                        week: self.schedule_week,
+                                        start_node: course.start_node,
+                                        end_node: course.start_node + course.step.max(1) - 1,
+                                        x: r.left(),
+                                        y: r.top(),
+                                        width: r.width(),
+                                        height: r.height(),
+                                        is_grey: snapshot.is_grey,
+                                    },
+                                }
+                            })
+                        } else {
+                            None
+                        };
+                        Some(sleepy_app::host::float_gestures::PointerSample {
+                            pos: local,
+                            time_ms: now * 1000.0,
+                            pressed: *pressed,
+                            hit,
+                        })
+                    }
+                    egui::Event::PointerMoved(pos) => {
+                        Some(sleepy_app::host::float_gestures::PointerSample {
+                            pos: *pos - origin.to_vec2(),
+                            time_ms: now * 1000.0,
+                            pressed: true,
+                            hit: None,
+                        })
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        for sample in samples {
+            let effects = self.float_gestures.on_pointer(
+                &mut self.float_state,
+                &ctx,
+                self.schedule_max_week,
+                sample,
+            );
+            for effect in effects {
+                match effect {
+                    sleepy_app::host::float_gestures::GestureEffect::Tap => {
+                        // onTap = 课程详情弹层(基线 onCourseClick)。
+                        if let Some(hit) = self.last_tapped_course.take() {
+                            self.detail_sheet = Some(course_detail(
+                                &hit, None, std::slice::from_ref(&hit), None, false,
+                            ));
+                        }
+                    }
+                    // 翻页周状态同步(基线 currentWeek 跟随 floatState.week)。
+                    sleepy_app::host::float_gestures::GestureEffect::WeekBumped(_) => {
+                        self.schedule_week = self.float_state.week;
+                    }
+                    // Submit 落库回调/编辑页归数据管线批(义务 11 记档)。
+                    _ => {}
+                }
+            }
+        }
+        // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。
+        if self.float_state.course.is_none() {
+            if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                if ui.input(|i| i.pointer.primary_pressed()) {
+                    let local = pos - origin.to_vec2();
+                    if let Some((course, _)) = snapshot.cards.iter().find(|(_, r)| r.contains(local)) {
+                        self.last_tapped_course = Some(course.clone());
+                    }
+                }
+            }
+        }
+    }
+
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
@@ -656,9 +786,13 @@ impl ShellApp {
         // 卡样式决议(sub_info/holiday_style)与灰日判定归 host-runtime prefs 管线,
         // 数据为空时默认样式即可。
         let card_style = sleepy_app::render::pages::ScheduleCardStyle::default();
-        show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, false, dark, |course| {
+        // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
+        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, None, &[1, 2, 3, 4, 5, 6, 7], &env, &card_style, false, dark, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
+        if self.schedule_snapshot.is_none() {
+            self.schedule_grid_rect = None;
+        }
     }
 
     fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {

@@ -423,8 +423,31 @@ impl Default for ScheduleCardStyle {
     }
 }
 
+/// host-runtime 义务 13 接缝: 课表网格手势快照(宿主长按/拖拽/贴边判定
+/// 的几何注入)。坐标域 = 网格本地逻辑点(=dp 对位), origin 为网格体
+/// 左上角在窗口逻辑坐标的位置(宿主换算指针/落形平移用)。
+/// cards 为逐卡命中矩形(本地域), is_grey 透传 lift 参数。
+#[derive(Debug, Clone)]
+pub struct ScheduleGridSnapshot {
+    pub origin: egui::Pos2,
+    pub time_w: f32,
+    pub gap_w: f32,
+    pub col_w: f32,
+    pub max_width: f32,
+    pub sorted_days: Vec<i32>,
+    pub visible_nodes: Vec<i32>,
+    pub row_index_of: std::collections::HashMap<i32, usize>,
+    pub geometry: GridGeometry,
+    pub row_h: f32,
+    pub meal_gap_extra: f32,
+    pub gap_h: f32,
+    pub is_grey: bool,
+    pub cards: Vec<(Course, Rect)>,
+}
+
 /// 周网格页(基线 CourseTableView 几何消费): 表头日名 + 时间列 + 课程卡。
 /// visible_days 为空时不画任何天列(无课表态)。
+/// 返回手势快照(义务 13 接缝微调, 空态早退返回 None, 原调用方忽略返回值不受影响)。
 #[allow(clippy::too_many_arguments)]
 pub fn show_schedule_page(
     ui: &mut Ui,
@@ -437,14 +460,14 @@ pub fn show_schedule_page(
     is_grey: bool,
     dark: bool,
     color_of: impl Fn(&Course) -> u32,
-) {
+) -> Option<ScheduleGridSnapshot> {
     if visible_days.is_empty() {
-        return;
+        return None;
     }
-    let Some(json) = time_json else { return };
+    let Some(json) = time_json else { return None };
     let all_slots = time_slots_for(json);
     if all_slots.is_empty() {
-        return;
+        return None;
     }
     let day_set: std::collections::HashSet<i32> = visible_days.iter().copied().collect();
     let visible = select_visible_slots(
@@ -456,7 +479,7 @@ pub fn show_schedule_page(
         crate::screens::schedule::grid::evening_start(),
     );
     if visible.slots.is_empty() {
-        return;
+        return None;
     }
     // isPaletteDark 读 CoursePalette.primary 亮度(基线 :226-230 注释:
     // 勿用 scheme.primary), 浅/暗色板单点在 theme::palette。
@@ -542,6 +565,8 @@ pub fn show_schedule_page(
         row_y = y_next + gap_h;
     }
 
+    // 义务 13 接缝: 逐卡命中矩形(本地域, 供宿主长按浮起入口)。
+    let mut card_hits: Vec<(Course, Rect)> = Vec::new();
     for (index, dow) in visible_days.iter().enumerate() {
         let col_x = cols_left + (day_w + gap_w) * index as f32;
         // 修复轮 P1-1: grid_day_lanes 是单日语义(merge_overlapping 不看 day),
@@ -577,8 +602,31 @@ pub fn show_schedule_page(
                 is_grey,
                 palette_dark,
             );
+            card_hits.push((lane.course.clone(), card_rect.translate(-rect.left_top().to_vec2())));
         }
     }
+    let visible_nodes: Vec<i32> = visible.slots.iter().map(|s| s.node_start).collect();
+    let row_index_of: std::collections::HashMap<i32, usize> = visible_nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (*n, i))
+        .collect();
+    Some(ScheduleGridSnapshot {
+        origin: rect.left_top(),
+        time_w: pad + time_w,
+        gap_w,
+        col_w: day_w,
+        max_width: pad + time_w + gap_w + (day_w + gap_w) * visible_days.len() as f32 - gap_w + pad,
+        sorted_days: visible_days.to_vec(),
+        visible_nodes,
+        row_index_of,
+        geometry: geometry.clone(),
+        row_h,
+        meal_gap_extra: band,
+        gap_h,
+        is_grey,
+        cards: card_hits,
+    })
 }
 
 /// 课卡绘制(基线 CourseTableView.kt:1738-1822):
