@@ -112,6 +112,39 @@ pub fn resolve_widget_string(key: &str) -> String {
     }
 }
 
+/// 基线位居中文本(对位 Canvas.drawText(text, cx, baselineY, p)):
+/// galley 首字 ascent 把 top-left 换算回基线, 与 wide_shell 同口径。
+fn paint_widget_baseline_text(
+    painter: &Painter,
+    text: &str,
+    center_x: f32,
+    baseline_y: f32,
+    size: f32,
+    family: FontFamily,
+    color: Color32,
+) {
+    let mut format = egui::TextFormat {
+        font_id: egui::FontId::new(size, family),
+        color,
+        ..Default::default()
+    };
+    format.line_height = Some(size * 1.2);
+    let mut job = egui::text::LayoutJob::single_section(text.to_string(), format);
+    job.wrap.max_width = f32::INFINITY;
+    let galley = painter.layout_job(job);
+    let ascent = galley
+        .rows
+        .first()
+        .and_then(|r| r.row.glyphs.first())
+        .map(|g| g.pos.y)
+        .unwrap_or(0.0);
+    painter.galley(
+        egui::pos2(center_x - galley.size().x / 2.0, baseline_y - ascent),
+        galley,
+        color,
+    );
+}
+
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     let mut format = text_format(token);
     format.color = color;
@@ -510,7 +543,7 @@ pub fn show_week_view_widget(
 pub fn show_week_grid_compact_widget(
     ui: &mut egui::Ui,
     data: &WeekData,
-    today_dow: i32,
+    today: NaiveDate,
     w_px: f32,
     h_px: f32,
     density: f32,
@@ -522,6 +555,7 @@ pub fn show_week_grid_compact_widget(
     holiday_style: &str,
     break_after_rows: &std::collections::BTreeSet<i32>,
     meal_break_count: i32,
+    scheme: &WakeUpColorScheme,
     color_of: impl Fn(&Course) -> u32,
 ) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w_px, h_px), egui::Sense::hover());
@@ -530,7 +564,7 @@ pub fn show_week_grid_compact_widget(
         &painter,
         rect,
         data,
-        today_dow,
+        today,
         density,
         font_scale,
         max_node,
@@ -540,6 +574,7 @@ pub fn show_week_grid_compact_widget(
         holiday_style,
         break_after_rows,
         meal_break_count,
+        scheme,
         color_of,
     );
 }
@@ -549,7 +584,7 @@ fn paint_week_grid_compact(
     painter: &Painter,
     rect: egui::Rect,
     data: &WeekData,
-    today_dow: i32,
+    today: NaiveDate,
     density: f32,
     font_scale: f32,
     max_node: i32,
@@ -559,10 +594,11 @@ fn paint_week_grid_compact(
     holiday_style: &str,
     break_after_rows: &std::collections::BTreeSet<i32>,
     meal_break_count: i32,
+    scheme: &WakeUpColorScheme,
     color_of: impl Fn(&Course) -> u32,
 ) {
     let measure = EguiMeasure::new(painter, FontFamily::Proportional);
-    let days = compact_shown_days(data, &data.visible_days, today_dow);
+    let days = compact_shown_days(data, &data.visible_days, today.weekday().number_from_monday() as i32);
     let day_count = days.len().clamp(1, 7) as f32;
     let dp = |v: f32| rounded_dp(v, density);
     let outer_pad = dp(6.0);
@@ -579,24 +615,54 @@ fn paint_week_grid_compact(
     let band_px = meal_break_band_px(density, font_scale);
     let band_mode = week_grid_color_band(slot_h, density);
 
-    // 表头: 天名档位 headH*0.24 cap dp13 floor dp9(:375-378)。
+    // 修复轮 P2-1: 表头逐行对基线 WeekGridWidgetProvider.kt:364-390:
+    // 每格先画 isToday?primaryContainer:surface 圆角 dp14(:371-373);
+    // 天名 isToday?primary:onSurface, BOLD, 字号 headH*0.24 cap13 floor9,
+    // 基线位 y+headH*0.4(:375-382); 第二行 dateStr ?: count>0?count:"—",
+    // NORMAL, 字号 headH*0.18 cap10 floor7, 色 onSurfaceVariant,
+    // 基线位 y+headH*0.72(:384-389)。isToday 按日期非星期(:367)。
     let head_size = (head_h * 0.24).min(dp(13.0)).max(dp(9.0));
+    let sub_size = (head_h * 0.18).min(dp(10.0)).max(dp(7.0));
+    let head_y = body_top - head_h;
     for (idx, day) in days.iter().enumerate() {
         let col_x = rect.left() + outer_pad + time_w + gap_w + idx as f32 * (day_w + gap_w);
+        let day_data = data.days.iter().find(|d| d.day_of_week == day.day_of_week);
+        let is_today = day_data.map(|d| d.is_today(today)).unwrap_or(false);
+        let count = day_data.map(|d| d.courses.len()).unwrap_or(0);
         painter.rect_filled(
             egui::Rect::from_min_size(
-                egui::pos2(col_x, body_top - head_h),
+                egui::pos2(col_x, head_y),
                 egui::vec2(day_w, head_h),
             ),
-            0.0,
-            egui::Color32::TRANSPARENT,
+            dp(14.0),
+            if is_today { scheme.primary_container } else { scheme.surface },
         );
-        painter.text(
-            egui::pos2(col_x + day_w / 2.0, body_top - head_h / 2.0),
-            egui::Align2::CENTER_CENTER,
-            localized_day(day.day_of_week, &DAY_NAMES),
-            egui::FontId::new(head_size, FontFamily::Proportional),
-            egui::Color32::from_gray(200),
+        let cx = col_x + day_w / 2.0;
+        paint_widget_baseline_text(
+            painter,
+            &localized_day(day.day_of_week, &DAY_NAMES),
+            cx,
+            head_y + head_h * 0.4,
+            head_size,
+            crate::theme::fonts::bold_family(),
+            if is_today { scheme.primary } else { scheme.on_surface },
+        );
+        let date_str = if data.show_date {
+            day_data.map(|d| format!("{:02}-{:02}", d.date.month(), d.date.day()))
+        } else {
+            None
+        };
+        let sub = date_str.unwrap_or_else(|| {
+            if count > 0 { count.to_string() } else { "—".to_string() }
+        });
+        paint_widget_baseline_text(
+            painter,
+            &sub,
+            cx,
+            head_y + head_h * 0.72,
+            sub_size,
+            FontFamily::Proportional,
+            scheme.on_surface_variant,
         );
     }
 

@@ -77,3 +77,152 @@ fn non_grid_families_scroll_only_when_all_three_gates_open() {
         BodyMode::Scrolled
     );
 }
+// ==================== 修复轮 P2-1: 紧凑表头基线重写 ====================
+
+mod compact_header_fix {
+    use chrono::NaiveDate;
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::render::widgets_paint::show_week_grid_compact_widget;
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_app::widgets::models::{DayData, WeekData};
+    use sleepy_core::model::Course;
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn course(id: i64) -> Course {
+        Course {
+            id,
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            course_name: format!("课程{id}"),
+            ..Course::default()
+        }
+    }
+
+    struct Recorded {
+        rects: Vec<(egui::Rect, egui::Color32, u8)>,
+        texts: Vec<(String, egui::Color32, f32, egui::FontFamily)>,
+    }
+
+    /// 无头录制紧凑档一帧: rect=(矩形,fill,角半径), text=(文本,色,基线y,字族)。
+    fn record(data: &WeekData) -> Recorded {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 1000.0))),
+            ..Default::default()
+        };
+        let data = data.clone();
+        let scheme = light_scheme();
+        let mut output = ctx.run_ui(input, |ui| {
+            show_week_grid_compact_widget(
+                ui, &data, d("2026-12-07"), 700.0, 900.0, 2.0, 1.0, 12, false, false, false,
+                "dot", &Default::default(), 0, &scheme, |_| 0xFFE57373,
+            );
+        });
+        output.textures_delta.clear();
+        let mut rec = Recorded { rects: Vec::new(), texts: Vec::new() };
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                Shape::Rect(r) => rec.rects.push((r.rect, r.fill, r.corner_radius.nw)),
+                Shape::Text(t) => {
+                    let format = &t.galley.job.sections[0].format;
+                    let baseline = t.pos.y
+                        + t.galley.rows.first().and_then(|r| r.row.glyphs.first()).map(|g| g.pos.y).unwrap_or(0.0);
+                    rec.texts.push((
+                        t.galley.job.text.clone(),
+                        format.color,
+                        baseline,
+                        format.font_id.family.clone(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        rec
+    }
+
+    fn sample() -> WeekData {
+        let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_string();
+        let mut mon = DayData::new(d("2026-12-07"), 1, vec![course(1)], tj.clone());
+        mon.is_grey = false;
+        let tue = DayData::new(d("2026-12-08"), 2, vec![course(2), course(3)], tj);
+        let mut data = WeekData::new(vec![mon, tue], true);
+        data.visible_days = vec![1, 2];
+        // 固定紧凑窗含两天(空日也保留列, 与 compactWindowDates 固定三天语义一致)。
+        data.compact_window = data.days.clone();
+        data
+    }
+
+    #[test]
+    fn compact_header_cells_fill_today_primary_container_else_surface_dp14() {
+        let scheme = light_scheme();
+        let rec = record(&sample());
+        let today_fill = scheme.primary_container;
+        let surface_fill = scheme.surface;
+        let today_cells: Vec<_> = rec.rects.iter().filter(|(_, f, _)| *f == today_fill).collect();
+        let surface_cells: Vec<_> = rec.rects.iter().filter(|(_, f, _)| *f == surface_fill).collect();
+        assert_eq!(1, today_cells.len(), "今日(周一)表头格应填 primaryContainer");
+        assert_eq!(1, surface_cells.len(), "非今日(周二)表头格应填 surface");
+        for (rect, _, corner) in today_cells.iter().chain(surface_cells.iter()) {
+            assert_eq!(14, *corner, "表头格圆角 dp14(rounded_dp 逻辑口径)");
+            assert!((rect.height() - 56.0).abs() < 1.0, "表头格高 = headH dp56 逻辑口径");
+        }
+        assert!(today_cells[0].0.left() < surface_cells[0].0.left(), "周一格在周二格左侧");
+    }
+
+    #[test]
+    fn compact_header_day_name_bold_today_primary_else_on_surface_baseline_04() {
+        let scheme = light_scheme();
+        let rec = record(&sample());
+        let mon = rec.texts.iter().find(|(t, ..)| t == "周一").expect("周一天名");
+        let tue = rec.texts.iter().find(|(t, ..)| t == "周二").expect("周二天名");
+        assert_eq!(mon.1, scheme.primary, "今日天名色 fgPrimary");
+        assert_eq!(tue.1, scheme.on_surface, "非今日天名色 fgOnSurface");
+        assert_eq!(mon.3, egui::FontFamily::Name("NotoSansSC-Bold".into()), "天名 BOLD");
+        assert_eq!(tue.3, egui::FontFamily::Name("NotoSansSC-Bold".into()), "天名 BOLD");
+        // 基线位 = 表头格 top + headH*0.4(相对格自身, 不依赖面板边距)。
+        let mon_cell = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container).unwrap().0;
+        let tue_cell = rec.rects.iter().find(|(_, f, _)| *f == scheme.surface).unwrap().0;
+        let mon_expected = mon_cell.top() + mon_cell.height() * 0.4;
+        let tue_expected = tue_cell.top() + tue_cell.height() * 0.4;
+        assert!((mon.2 - mon_expected).abs() < 1.0, "周一天名基线 {} 应为 {mon_expected}", mon.2);
+        assert!((tue.2 - tue_expected).abs() < 1.0, "周二天名基线 {} 应为 {tue_expected}", tue.2);
+    }
+
+    #[test]
+    fn compact_header_second_row_count_or_dash_baseline_072_variant_color() {
+        let scheme = light_scheme();
+        let rec = record(&sample());
+        // 无 showDate: 周一 1 门 → "1", 周二 2 门 → "2"; 空日 → "—"。
+        let one = rec.texts.iter().find(|(t, ..)| t == "1").expect("周一计数行");
+        let two = rec.texts.iter().find(|(t, ..)| t == "2").expect("周二计数行");
+        assert_eq!(one.1, scheme.on_surface_variant, "第二行色 fgOnSurfaceVar");
+        assert_eq!(two.1, scheme.on_surface_variant);
+        assert_eq!(one.3, egui::FontFamily::Proportional, "第二行 NORMAL 字族");
+        let mon_cell = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container).unwrap().0;
+        let expected = mon_cell.top() + mon_cell.height() * 0.72;
+        assert!((one.2 - expected).abs() < 1.0, "第二行基线 {} 应为 {expected}", one.2);
+        assert!((two.2 - expected).abs() < 1.0);
+        // 空日画 "—"。
+        let mut data = sample();
+        data.days[1].courses.clear();
+        let rec2 = record(&data);
+        assert!(rec2.texts.iter().any(|(t, ..)| t == "—"), "空日第二行应为破折号");
+    }
+
+    #[test]
+    fn compact_header_show_date_replaces_count_with_mm_dd() {
+        let mut data = sample();
+        data.show_date = true;
+        let rec = record(&data);
+        assert!(rec.texts.iter().any(|(t, ..)| t == "12-07"), "showDate 第二行应为 MM-dd");
+        assert!(rec.texts.iter().any(|(t, ..)| t == "12-08"));
+    }
+}
