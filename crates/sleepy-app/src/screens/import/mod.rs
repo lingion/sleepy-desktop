@@ -2,6 +2,7 @@
 //! 纯决策层: 渲染接线由后续批次消费; 本层禁 GUI/GPU。
 
 pub mod ai_prompt;
+pub mod draft_box;
 pub mod entry;
 pub mod preview_ui;
 pub mod receiver;
