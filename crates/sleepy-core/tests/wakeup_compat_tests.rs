@@ -524,3 +524,23 @@ fn java_parse_float_carries_leading_sign_exactly_once() {
     assert_eq!(Some(f32::NEG_INFINITY), java_parse_float("-Infinity"));
     assert!(java_parse_float("-NaN").expect("NaN").is_nan());
 }
+
+// core-4 microfix F1: chain2 课程/教师列基线为 substringAfter(']') 单参
+// (missingDelimiterValue = this), 无 ] 前缀时保留原串而不是丢行。
+#[test]
+fn kingo_format_two_single_arg_substring_after_keeps_headless_name_and_teacher() {
+    let html = r#"<table><thead><tr><th>课程</th><th>教师</th><th>地点</th><th>周次</th><th>节次</th><th>单双周</th></tr></thead>
+        <tbody><tr><td>算法</td><td>王五</td><td>教二</td><td>1-8</td><td>周三[3-4节]</td><td>单</td></tr></tbody></table>"#;
+    let courses = kingo_generate(html);
+    assert_eq!(1, courses.len(), "基线 substringAfter(']') 单参缺分隔符保留原串, 课程不得丢行");
+    assert_eq!(
+        ("算法", "王五", 3, 3, 1),
+        (
+            courses[0].name.as_str(),
+            courses[0].teacher.as_str(),
+            courses[0].day,
+            courses[0].start_node,
+            courses[0].course_type,
+        )
+    );
+}

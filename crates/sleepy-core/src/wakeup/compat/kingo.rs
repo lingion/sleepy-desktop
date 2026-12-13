@@ -92,9 +92,16 @@ fn sb<'a>(text: &'a str, delim: char) -> &'a str {
     text.split(delim).next().unwrap_or(text)
 }
 
-/// Kotlin substringAfter(默认返回空串)。
+/// Kotlin substringAfter(delimiter) 单参: 未命中返回原串(missingDelimiterValue = this)。
+/// 基线消费点: chain2 name/teacher 列 `substringAfter(']')`(:781/:798)。
 fn sa<'a>(text: &'a str, delim: char) -> &'a str {
-    text.split_once(delim).map(|(_, tail)| tail).unwrap_or("")
+    text.split_once(delim).map(|(_, tail)| tail).unwrap_or(text)
+}
+
+/// Kotlin substringAfter(delimiter, missingDelimiterValue): 缺省值由调用方显式给出。
+/// 基线消费点: chain1 node/teacher-week(:747/:751)、chain2 node/weeks(:784/:785) 均为双参 ""。
+fn sa_or<'a>(text: &'a str, delim: char, missing: &'a str) -> &'a str {
+    text.split_once(delim).map(|(_, tail)| tail).unwrap_or(missing)
 }
 
 fn is_day_header(text: &str, day: i32) -> bool {
@@ -408,7 +415,7 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                     let name = lines.first().cloned().unwrap_or_default();
                     let detail = &lines[timing_idx];
                     let before_bracket = kotlin_trim(sb(detail, '[')).to_string();
-                    let node_text = kotlin_trim(sb(sa(detail, '['), ']')).to_string();
+                    let node_text = kotlin_trim(sb(sa_or(detail, '[', ""), ']')).to_string();
                     let compact_mode = compact
                         || (timing_idx == 1
                             && before_bracket.contains(' ')
@@ -417,7 +424,7 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                     let (teacher, week_text) = if compact_mode && before_bracket.contains(' ') {
                         (
                             kotlin_trim(sb(detail, ' ')).to_string(),
-                            kotlin_trim(sb(sa(detail, ' '), '[')).to_string(),
+                            kotlin_trim(sb(sa_or(detail, ' ', ""), '[')).to_string(),
                         )
                     } else {
                         // 基线 lines.subList(1, timingIdx): timingIdx==0 时抛异常, total 化跳过该块。
@@ -472,11 +479,11 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                 .map(|c| kotlin_trim(&html::text(c)).to_string())
                 .unwrap_or_default();
             let Some(day) = extract_day(sb(&timing, '[')) else { continue };
-            let node_text = sb(sa(&timing, '['), ']').to_string();
+            let node_text = sb(sa_or(&timing, '[', ""), ']').to_string();
             let weeks = if weeks_index >= 0 {
                 cell_at(&cells, weeks_index).map(|c| html::text(c)).unwrap_or_default()
             } else {
-                sb(sa(&timing, '('), '周').to_string()
+                sb(sa_or(&timing, '(', ""), '周').to_string()
             };
             let parity_text = cell_at(&cells, parity_index).map(|c| html::text(c)).unwrap_or_default();
             let parity = if parity_text.contains('单') {
