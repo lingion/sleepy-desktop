@@ -449,7 +449,7 @@ impl eframe::App for ShellApp {
         // 当前默认 1.0 与 paint_schedule 同口径)。
         if let Some(course) = self.float_state.course.as_ref() {
             let env = SchedulePageEnv::default();
-            let neutral = to_argb_color(scheme.surface_container_high);
+            let neutral = course_neutral_argb(scheme);
             let argb = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             sleepy_app::render::float_host::paint_float_card(
                 ui, &self.float_state, env.scale, env.corner_ratio, |_| argb,
@@ -512,7 +512,7 @@ impl ShellApp {
         ui.painter().rect_filled(gutter, 0.0, scheme.background);
         ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
 
-        let neutral = to_argb_color(scheme.surface_container_high);
+        let neutral = course_neutral_argb(scheme);
         self.paint_pane(ui, left, panes.left, scheme, settings_style, ui_style, dark, neutral);
         self.paint_pane(ui, right, panes.right, scheme, settings_style, ui_style, dark, neutral);
         self.paint_detail_sheet(ui, scheme, ui_style);
@@ -541,7 +541,7 @@ impl ShellApp {
             full.min,
             egui::vec2(full.width(), content_height),
         );
-        let neutral = to_argb_color(scheme.surface_container_high);
+        let neutral = course_neutral_argb(scheme);
         self.paint_pane(
             ui,
             content,
@@ -1036,6 +1036,14 @@ impl ShellApp {
     }
 }
 
+/// 课卡中性底色单点 (host-runtime 义务 17)。基线 CourseTableView.kt:1733
+/// (CourseOverlayCard)/:2471(周视图卡)、TodayScreen.kt:571、ConflictCard.kt
+/// :556/:1077 全部 neutralColor = colors.secondaryContainer;
+/// surface_container_high 是窗口/悬停面(render_theme 锁), 禁作课卡中性底。
+fn course_neutral_argb(scheme: &WakeUpColorScheme) -> u32 {
+    to_argb_color(scheme.secondary_container)
+}
+
 /// 底栏总高 (含悬浮 bottomFloat / 贴底 80dp)。
 fn nav_bar_height(nav_form: NavForm) -> f32 {
     match nav_form {
@@ -1371,5 +1379,26 @@ mod import_parse_wiring {
         assert_eq!(None, state.error_message());
         assert_eq!(1, app.import_parsed.as_ref().unwrap().courses.len());
         assert!(state.dismiss_allowed());
+    }
+}
+
+#[cfg(test)]
+mod neutral_color_audit {
+    //! host-runtime 义务 17: 课卡中性底色审计。
+    //! 基线 CourseTableView.kt:1733(CourseOverlayCard)/:2471(周视图卡)、
+    //! TodayScreen.kt:571、ConflictCard.kt:556/:1077 全部
+    //! neutralColor = colors.secondaryContainer; surface_container_high
+    //! 只用于窗口/悬停面(render_theme 锁), 禁作课卡中性底色。
+
+    use super::*;
+    use sleepy_app::theme::palette::{dark_scheme, light_scheme};
+
+    #[test]
+    fn course_card_neutral_is_secondary_container_not_surface_gray() {
+        for scheme in [light_scheme(), dark_scheme()] {
+            let neutral = course_neutral_argb(&scheme);
+            assert_eq!(neutral, to_argb_color(scheme.secondary_container));
+            assert_ne!(neutral, to_argb_color(scheme.surface_container_high), "禁灰底");
+        }
     }
 }
