@@ -199,3 +199,77 @@ fn quote_android_face_diverges_from_jvm_jar() {
     assert_eq!("\"\\/\"", android_quote("/"));
     assert_eq!("\"\u{2028}\u{2029}\"", android_quote("\u{2028}\u{2029}"));
 }
+// 修复轮 1(P1): 十六进制浮点收编按 OpenJDK17 FloatingDecimal.parseHexString
+// 忠实直译后的位级回归锁。oracle 双源 = Temurin JDK 17.0.18 与
+// android-all-instrumented-15(API35), 生成方法见 fixtures/oracle/
+// hex_oracle_provenance.txt。
+
+fn hex_bits(literal: &str) -> Option<u64> {
+    match android_next_value(literal) {
+        Some(AndroidValue::Double(d)) => Some(d.to_bits()),
+        _ => None,
+    }
+}
+
+#[test]
+fn hex_fixed_rows_match_jdk17_and_api35_bit_for_bit() {
+    let corpus = include_str!("fixtures/oracle/hex_fixed_rows.txt");
+    let mut rows = 0usize;
+    for line in corpus.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let (literal, expected) = line.split_once('\t').expect("行格式 字面量 TAB 期望");
+        if expected == "NFE" {
+            // readLiteral 文法拒绝 → 原样字符串保留(不是 Double)。
+            assert!(
+                matches!(android_next_value(literal), Some(AndroidValue::Str(_))),
+                "{literal} 应文法拒绝落字符串"
+            );
+        } else {
+            // Java doubleToLongBits 打印带符号 long, 位模式按补码还原。
+            let bits = expected.parse::<i64>().expect("期望是位模式十进制") as u64;
+            assert_eq!(Some(bits), hex_bits(literal), "{literal} 位级分歧");
+        }
+        rows += 1;
+    }
+    assert_eq!(32, rows);
+}
+
+#[test]
+fn hex_random_sweep_600_matches_dual_oracle_bit_for_bit() {
+    let corpus = include_str!("fixtures/oracle/hex_sweep_corpus.txt");
+    let mut rows = 0usize;
+    for line in corpus.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let (literal, expected) = line.split_once('\t').expect("行格式 字面量 TAB 期望");
+        let bits = expected.parse::<i64>().expect("sweep 无 NFE 行") as u64;
+        assert_eq!(Some(bits), hex_bits(literal), "{literal} 位级分歧");
+        rows += 1;
+    }
+    assert_eq!(600, rows);
+}
+
+#[test]
+fn hex_network_face_subnormal_overflow_and_long_mantissa() {
+    // API35 JSONObject 网络面三例(NetHex.java 实证):
+    // 次正规不归零; 指数饱和 → Infinity → checkDouble 抛 JSONException
+    // (整次解析失败); 超长尾数 sticky 只参与舍入不污染保留位。
+    let obj = android_object("{\"a\":0x1p-1074}").expect("次正规必须可解析");
+    match &obj[0].1 {
+        AndroidValue::Double(d) => assert_eq!(1u64, d.to_bits(), "0x1p-1074 必须是 4.9E-324"),
+        other => panic!("期望 Double(4.9E-324), 实际 {other:?}"),
+    }
+    assert!(android_object("{\"a\":0x1p2147483648}").is_none(), "饱和指数必须整次拒绝");
+    assert!(android_object("{\"a\":0x1p999999999999}").is_none());
+    let obj = android_object("{\"a\":0x1.0000000000000000000000000001p0}").expect("长尾数可解析");
+    match &obj[0].1 {
+        AndroidValue::Double(d) => assert_eq!(4607182418800017408u64, d.to_bits()),
+        other => panic!("期望 Double(1.0), 实际 {other:?}"),
+    }
+    // toString 网络面: 4.9E-324 与 1(整值收编)。
+    assert_eq!("{\"a\":4.9E-324}", android_next_value("{\"a\":0x1p-1074}").unwrap().java_to_string());
+    assert_eq!("{\"a\":1}", android_next_value("{\"a\":0x1.0000000000000000000000000001p0}").unwrap().java_to_string());
+}

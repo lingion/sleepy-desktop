@@ -777,8 +777,9 @@ fn parse_java_hex_int(s: &str) -> Option<u16> {
 /// JDK17 jdk/internal/math/FloatingDecimal.java:1830-2052(trim/sign/
 /// NaN/Infinity/十进制文法/尾部 f|F|d|D) 与 parseHexString:2076-(十六进制
 /// 浮点文法)。十进制到二进制的收编委托 Rust 正确舍入解析(std 与 Java
-/// A2B 同为 round-to-nearest-even, 随机样本双源核对见报告); 十六进制按
-/// 精确值收编(u128 尾数 + sticky + 2 的幂缩放)。
+/// A2B 同为 round-to-nearest-even, 随机样本双源核对见报告); 十六进制走
+/// parseHexString 忠实直译(53 位精确拷贝 + round/sticky 一次正确舍入,
+/// 指数 Integer.parseInt 溢出饱和)。
 /// 本地实现原因: calendar.rs 的同名助手是 private, 且 calendar.rs 属禁区。
 fn java_double_value_of(s: &str) -> Option<f64> {
     let t = crate::script::grammar::java_trim(s);
@@ -795,16 +796,16 @@ fn java_double_value_of(s: &str) -> Option<f64> {
     }
     let value = if unsigned == "Infinity" {
         f64::INFINITY
+    } else if unsigned.starts_with("0x") || unsigned.starts_with("0X") {
+        // readJavaFormatString :1866-1872: 0x 检测先于十进制后缀剥除,
+        // [fFdD]? 由 parseHexString 文法自身消费("0x1p0dd" 必须 NFE)。
+        parse_java_hex_float(unsigned)?
     } else {
         let body = unsigned.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(unsigned);
         if body.is_empty() {
             return None;
         }
-        if body.starts_with("0x") || body.starts_with("0X") {
-            parse_java_hex_float(body)?
-        } else {
-            parse_java_decimal(body)?
-        }
+        parse_java_decimal(body)?
     };
     Some(if negative { -value } else { value })
 }
@@ -853,65 +854,170 @@ fn valid_java_decimal_mantissa(mant: &str) -> bool {
     digit
 }
 
-/// 十六进制浮点文法: 0[xX]((hex+\.?)|(hex*\.hex+))[pP][+-]?digits+[fFdD]?,
-/// 收编为 u128 尾数(至多 28 位有效十六进制, 其余并入 sticky 低位)+ 2 的幂。
-fn parse_java_hex_float(body: &str) -> Option<f64> {
-    let rest = &body[2..];
-    let b = rest.as_bytes();
-    let mut i = 0usize;
-    let mut digits = String::new();
-    while i < b.len() && b[i].is_ascii_hexdigit() {
-        digits.push(b[i] as char);
-        i += 1;
+/// OpenJDK17 jdk/internal/math/FloatingDecimal.parseHexString(:2075-2521)
+/// 忠实直译。入参 = 去符号后的 0x 串(readJavaFormatString :1866-1872
+/// 检测到 '0' 后 x/X 即 parseHexString(in), 不走十进制后缀剥除;
+/// 单字符 [fFdD] 后缀由 HexFloatPattern.VALUE 文法自身消费。
+/// 符号由调用方施加: -(+0.0)=-0.0, -(+Inf)=-Inf, 与 JDK 带符号常量等价)。
+/// 尾数任意长: 有效位精确拷贝进 53 位, 超出位只进 round/sticky 两个
+/// 决策位(sticky 不改保留位); 正规与次正规用同一张 round-to-nearest-even
+/// 表一次收编(无先舍后乘的双舍入); 指数按 Integer.parseInt 溢出饱和
+/// (正指数→带符号 Infinity, 负指数→带符号零)。JDK 同段并行计算 float
+/// 值, double 结果与其无关, 此处只移植 double 路径。
+fn parse_java_hex_float(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    if !s.starts_with("0x") && !s.starts_with("0X") {
+        return None;
     }
-    let mut frac_len = 0usize;
+    let mut i = 2usize;
+    // 文法 (((XDigit+)\.?)|((XDigit*)\.(XDigit+))): 整数段可空仅当
+    // 有点且小数段非空; 至多一个点。
+    let int_start = i;
+    while i < b.len() && b[i].is_ascii_hexdigit() { i += 1; }
+    let int_digits = &s[int_start..i];
+    let mut frac_digits = "";
+    let mut has_dot = false;
     if i < b.len() && b[i] == b'.' {
+        has_dot = true;
         i += 1;
-        let start = i;
-        while i < b.len() && b[i].is_ascii_hexdigit() {
-            digits.push(b[i] as char);
-            i += 1;
-        }
-        frac_len = i - start;
+        let frac_start = i;
+        while i < b.len() && b[i].is_ascii_hexdigit() { i += 1; }
+        frac_digits = &s[frac_start..i];
     }
-    if digits.is_empty() {
+    if int_digits.is_empty() && (!has_dot || frac_digits.is_empty()) {
         return None;
     }
     if i == b.len() || (b[i] != b'p' && b[i] != b'P') {
         return None;
     }
     i += 1;
+    let positive_exponent = match b.get(i) {
+        Some(b'-') => { i += 1; false }
+        Some(b'+') => { i += 1; true }
+        _ => true,
+    };
     let exp_start = i;
-    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        i += 1;
-    }
-    let digit_start = i;
-    while i < b.len() && b[i].is_ascii_digit() {
-        i += 1;
-    }
-    if i == digit_start {
+    while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+    if i == exp_start {
         return None;
     }
-    let exp: i32 = rest[exp_start..i].parse().ok()?;
-    if i < b.len()
-        && (i + 1 != b.len() || !matches!(b[i], b'f' | b'F' | b'd' | b'D'))
-    {
+    let exp_text = &s[exp_start..i];
+    if i < b.len() && (i + 1 != b.len() || !matches!(b[i], b'f' | b'F' | b'd' | b'D')) {
         return None;
     }
-    let significant = digits.trim_start_matches('0');
-    if significant.is_empty() {
+    // stripLeadingZeros 与十六进制正规化指数调整(:2137-2199)。
+    let int_stripped = int_digits.trim_start_matches('0');
+    let left_digits = int_stripped.len();
+    let right_digits = frac_digits.len();
+    let combined = format!("{int_stripped}{frac_digits}");
+    let significant = combined.trim_start_matches('0');
+    let signif_length = significant.len();
+    if signif_length == 0 {
+        // 全零尾数: 指数不必再看(:2192-2197), 符号由调用方施加。
         return Some(0.0);
     }
-    let (kept, sticky) = if significant.len() > 28 {
-        (&significant[..28], significant[28..].bytes().any(|c| c != b'0'))
+    let exponent_adjust: i64 = if left_digits >= 1 {
+        4 * (left_digits as i64 - 1)
     } else {
-        (significant, false)
+        -4 * (right_digits as i64 - signif_length as i64 + 1)
     };
-    let mut mant = u128::from_str_radix(kept, 16).ok()?;
-    if sticky {
-        // 截断位并入 sticky: 最低位置 1 让正确舍入看到"低于半个 ulp"。
-        mant |= 1;
+    // Integer.parseInt(group9) 溢出 → 符号饱和(:2201-2233)。
+    let magnitude: i64 = match exp_text.parse::<i32>() {
+        Ok(v) => v as i64,
+        Err(_) => {
+            return Some(if positive_exponent { f64::INFINITY } else { 0.0 });
+        }
+    };
+    let mut exponent: i64 =
+        (if positive_exponent { magnitude } else { -magnitude }) + exponent_adjust;
+    // 首数字定位到 bit52 并按其位宽补正规化指数(:2240-2286)。
+    let hex_digit = |k: usize| -> u64 {
+        (significant.as_bytes()[k] as char).to_digit(16).unwrap() as u64
+    };
+    let leading = hex_digit(0);
+    let mut significand: u64;
+    let mut next_shift: i32;
+    if leading == 1 {
+        significand = 1 << 52;
+        next_shift = 48;
+    } else if leading <= 3 {
+        significand = leading << 51;
+        next_shift = 47;
+        exponent += 1;
+    } else if leading <= 7 {
+        significand = leading << 50;
+        next_shift = 46;
+        exponent += 2;
+    } else {
+        significand = leading << 49;
+        next_shift = 45;
+        exponent += 3;
     }
-    let total_exp = exp - 4 * frac_len as i32;
-    Some((mant as f64) * 2.0f64.powi(total_exp))
+    // 整数字逐个拷贝到放不下为止(:2305-2312)。
+    let mut round = false;
+    let mut sticky = false;
+    let mut k = 1usize;
+    while k < signif_length && next_shift >= 0 {
+        significand |= hex_digit(k) << next_shift;
+        next_shift -= 4;
+        k += 1;
+    }
+    // 末位不足 4 位: 按 nextShift 分拆保留位/round/sticky(:2318-2378)。
+    if k < signif_length {
+        let d = hex_digit(k);
+        match next_shift {
+            -1 => {
+                significand |= (d & 0xE) >> 1;
+                round = (d & 0x1) != 0;
+            }
+            -2 => {
+                significand |= (d & 0xC) >> 2;
+                round = (d & 0x2) != 0;
+                sticky = (d & 0x1) != 0;
+            }
+            -3 => {
+                significand |= (d & 0x8) >> 3;
+                round = (d & 0x4) != 0;
+                sticky = (d & 0x3) != 0;
+            }
+            -4 => {
+                round = (d & 0x8) != 0;
+                sticky = (d & 0x7) != 0;
+            }
+            _ => unreachable!("nextShift 余数必在 -1..-4"),
+        }
+        k += 1;
+        while k < signif_length && !sticky {
+            sticky = hex_digit(k) != 0;
+            k += 1;
+        }
+    }
+    // double 收编(:2416-2516): 溢出/正规/次正规一次正确舍入。
+    if exponent > 1023 {
+        return Some(f64::INFINITY);
+    }
+    if exponent >= -1022 {
+        // 正规: 指数域拼进有效位, 舍入进位自然传播(含 MAX_VALUE→Inf)。
+        significand = (((exponent + 1023) as u64) << 52) | (significand & 0xF_FFFF_FFFF_FFFF);
+    } else {
+        if exponent < -1075 {
+            return Some(0.0);
+        }
+        // 次正规: 重算 round/sticky 后右移, 指数域 = (-1023+1023)<<52 = 0。
+        sticky |= round;
+        round = false;
+        let bits_discarded: u32 = (53 - (exponent + 1075)) as u32;
+        round = (significand & (1u64 << (bits_discarded - 1))) != 0;
+        if bits_discarded > 1 {
+            let mask = (1u64 << (bits_discarded - 1)) - 1;
+            sticky |= (significand & mask) != 0;
+        }
+        significand >>= bits_discarded;
+    }
+    // Koren 表 4.7 round-to-nearest-even(:2487-2503)。
+    let least_zero = (significand & 1) == 0;
+    if (least_zero && round && sticky) || (!least_zero && round) {
+        significand += 1;
+    }
+    Some(f64::from_bits(significand))
 }
