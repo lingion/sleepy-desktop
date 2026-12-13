@@ -6,6 +6,9 @@
 //! (=IndexOutOfBoundsException)与 "节/" 位于串首 substring(-1,0)
 //! (=StringIndexOutOfBoundsException)均映射 Err, 由 registry exception 字段
 //! 输出; 整次解析异常终止, 已积累部分课程一并丢弃, 不产残缺课表。
+//! fix1 F7: 长度/下标全部按 Kotlin UTF-16 单元口径(encode_utf16, 循 zf_new
+//! 同做法本地助手); 切断代理对的孤立代理经 from_utf16_lossy 记 U+FFFD,
+//! 下游数字/字母判定与孤立代理等价(均非数字非字母)。
 
 use ego_tree::NodeId;
 use scraper::{ElementRef, Html};
@@ -32,6 +35,17 @@ const COURSE_PROPERTY: [&str; 47] = [
 ];
 
 const CHINESE_WEEK_LIST: [&str; 8] = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
+/// Kotlin String.length: UTF-16 单元数(fix1 F7, zf_new encode_utf16 同口径)。
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Kotlin substring(0, n) 的截断安全对位: 取前 n 个 UTF-16 单元。
+fn utf16_head(s: &str, n: usize) -> String {
+    let units: Vec<u16> = s.encode_utf16().take(n).collect();
+    String::from_utf16_lossy(&units)
+}
 
 fn cn_num(value: &str) -> Option<i32> {
     Some(match value {
@@ -65,17 +79,21 @@ fn is_course_property(value: &str) -> bool {
     if COURSE_PROPERTY.contains(&value) {
         return true;
     }
-    let count = value.chars().count();
+    let count = utf16_len(value);
+    // Kotlin value.all { it in 'A'..'Z' || it in 'a'..'z' }: 代理单元同样非字母,
+    // chars 全量判定与逐单元判定等价。
     (1..=2).contains(&count) && value.chars().all(|ch| ch.is_ascii_alphabetic())
 }
 
-/// Kotlin substring(1, len-1) 对位: 剥首尾一个 UTF-16 单元(此处字符均 BMP)。
+/// Kotlin substring(1, len-1) 对位: 剥首尾各一个 UTF-16 单元(fix1 F7)。
+/// 端点为增补平面字符时切断代理对, 孤立代理 lossy 成 U+FFFD(非数字非字母,
+/// 与 Kotlin 孤立代理在下游判定等价)。调用点长度均 >=2, 守卫仅防御。
 fn strip_first_last(s: &str) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() < 2 {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    if units.len() < 2 {
         return String::new();
     }
-    chars[1..chars.len() - 1].iter().collect()
+    String::from_utf16_lossy(&units[1..units.len() - 1])
 }
 
 /// Kotlin split(delim) 后 dropLastWhile { isEmpty }。
@@ -113,16 +131,16 @@ fn parse_header_node_string(s: &str) -> i32 {
 /// Kotlin countStr(str1, str2): 循环口径逐句对位。基线缺陷保留:
 /// 空 haystack 时 indexOf 返回 -1 恰等于 length-1(-1), 末段判真计 1。
 fn count_str(haystack: &str, needle: &str) -> i32 {
-    let chars: Vec<char> = haystack.chars().collect();
-    let needle_chars: Vec<char> = needle.chars().collect();
-    let len = chars.len() as i64;
+    let units: Vec<u16> = haystack.encode_utf16().collect();
+    let needle_units: Vec<u16> = needle.encode_utf16().collect();
+    let len = units.len() as i64;
     let mut times = 0;
     let mut start_index = 0i64;
-    let mut find_index = find_chars(&chars, &needle_chars, start_index);
+    let mut find_index = find_chars(&units, &needle_units, start_index);
     while find_index != -1 && find_index != len - 1 {
         times += 1;
         start_index = find_index + 1;
-        find_index = find_chars(&chars, &needle_chars, start_index);
+        find_index = find_chars(&units, &needle_units, start_index);
     }
     if find_index == len - 1 {
         times += 1;
@@ -130,7 +148,8 @@ fn count_str(haystack: &str, needle: &str) -> i32 {
     times
 }
 
-fn find_chars(haystack: &[char], needle: &[char], from: i64) -> i64 {
+/// Kotlin indexOf 对位: UTF-16 单元下标(fix1 F7), 可从代理对中间起匹配。
+fn find_chars(haystack: &[u16], needle: &[u16], from: i64) -> i64 {
     if needle.is_empty() {
         return if from >= 0 && from <= haystack.len() as i64 { from } else { -1 };
     }
@@ -354,7 +373,7 @@ fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
 fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5], String> {
     let mut result = [0i32; 5];
     if time.starts_with('周') {
-        let head: String = time.chars().take(2).collect();
+        let head = utf16_head(time, 2);
         let idx = get_week_from_chinese(&head);
         if idx > 0 {
             result[0] = idx;
@@ -377,18 +396,19 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5
 
     let mut step = 0i32;
     if time.contains("节/") {
-        let num_locate = time.find("节/").unwrap_or(0);
+        let units: Vec<u16> = time.encode_utf16().collect();
+        let needle: Vec<u16> = "节/".encode_utf16().collect();
+        let num_locate = find_chars(&units, &needle, 0);
         // 基线 substring(numLocate-1, numLocate): numLocate==0 时 substring(-1,0)
-        // 抛 StringIndexOutOfBoundsException(fix1 F6 映射 Err)。
+        // 抛 StringIndexOutOfBoundsException(fix1 F6 映射 Err, 消息长度 UTF-16)。
         if num_locate == 0 {
             return Err(format!(
                 "StringIndexOutOfBoundsException: begin -1, end 0, length {}",
-                time.chars().count()
+                units.len()
             ));
         }
-        let start = time[..num_locate].chars().next_back().map(|ch| ch.len_utf8()).unwrap_or(0);
-        let prev = &time[num_locate - start..num_locate];
-        step = c::to_int(prev).unwrap_or(0);
+        let prev = String::from_utf16_lossy(&units[(num_locate - 1) as usize..num_locate as usize]);
+        step = c::to_int(&prev).unwrap_or(0);
     } else if time.contains(',') {
         step = 1 + time.matches(',').count() as i32;
     } else if time.contains(&format!("第{}节", bean.start_node)) {
@@ -417,9 +437,9 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5
     let mut found = false;
     if let Some((whole, _, _, _)) = c::regex_find(r"\{第\d{1,2}[-]*\d*周", time) {
         found = true;
-        // 基线 substring(2, len-1): 剥掉前导 "{第" 两字与末尾 "周"。
-        let chars: Vec<char> = whole.chars().collect();
-        let body: String = if chars.len() > 3 { chars[2..chars.len() - 1].iter().collect() } else { String::new() };
+        // 基线 substring(2, len-1): 剥掉前导 "{第" 两单元与末尾 "周"(UTF-16 口径)。
+        let units: Vec<u16> = whole.encode_utf16().collect();
+        let body = if units.len() > 3 { String::from_utf16_lossy(&units[2..units.len() - 1]) } else { String::new() };
         let weeks = split_literal_drop_trailing(&body, "-");
         if !weeks.is_empty() {
             if let Some(v) = c::to_int(&weeks[0]) {
@@ -454,8 +474,8 @@ fn import_list_to_courses(mut beans: Vec<ImportBean>, source: &str) -> Result<Ve
         let time_info = beans[i].time_info.clone();
         let bean = &mut beans[i];
         let time = parse_time(bean, &time_info, source)?;
-        let head: String = time_info.chars().take(2).collect();
-        let day = if time_info.chars().count() >= 2 && get_week_from_chinese(&head) > 0 {
+        let head = utf16_head(&time_info, 2);
+        let day = if utf16_len(&time_info) >= 2 && get_week_from_chinese(&head) > 0 {
             time[0]
         } else {
             bean.c_day
@@ -548,7 +568,7 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
                 count_flag = true;
                 continue;
             }
-            if course_source.chars().count() <= 1 && !count_flag && node <= 0 {
+            if utf16_len(&course_source) <= 1 && !count_flag && node <= 0 {
                 continue;
             }
             let explicit_day = c::match_entire("([1-7])-[0-9]+", td.value().attr("id").unwrap_or(""))
@@ -567,7 +587,7 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
             let span = c::to_int(td.value().attr("rowspan").unwrap_or(""))
                 .filter(|v| *v > 0).unwrap_or(1);
             occupied_through[count_day as usize] = row_index as i32 + span - 1;
-            if course_source.chars().count() <= 1 {
+            if utf16_len(&course_source) <= 1 {
                 continue;
             }
             let parsed = if ty == 0 {

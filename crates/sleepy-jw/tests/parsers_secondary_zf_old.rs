@@ -278,6 +278,38 @@ fn f6_leading_period_slash_aborts_whole_page_with_exception() {
     assert!(output.courses.is_empty(), "异常终止须丢弃已积累课程");
 }
 
+// fix1 F7: 基线 courseSource.length 是 UTF-16 单元数(JwOldZfParser.kt:71/80)。
+// 无节次行头页面里, 单 emoji 单元格 length=2 过首守卫并消费一个星期列位,
+// 后续课程落 day 2; chars 标量口径 length=1 跳过该格, 课程错落在 day 1。
+#[test]
+fn f7_supplementary_cell_consumes_weekday_column() {
+    let html = r#"<table id="Table1"><tr><td>🍎</td><td>离散数学 A {第1-4周}(1-2节) 陈老师 理科楼305</td></tr></table>"#;
+    assert_eq!(
+        vec![jc("离散数学", "理科楼305", "陈老师", 2, 1, 2, 1, 4)],
+        generate(html, 1),
+        "单 emoji UTF-16 length=2 应过守卫消费列位"
+    );
+}
+
+// fix1 F7: 合同锁(修前即绿, 如实记档): 有节次行头时首守卫放行,
+// 列位消费发生在第二守卫之前, emoji 格两口径都消费 day 1, 课程落 day 2;
+// is_course_property(:339) 的 all-ASCII-letter 约束与 countStr needle 恒
+// "Center"(6 单元, findIndex==length-1 仅空 haystack 成立)使这两处长度
+// 口径无可观测行为分叉。本锁 emoji 混入行标记片段与课程名时全字段不回退。
+#[test]
+fn f7_supplementary_text_keeps_center_day_count_and_fields() {
+    let html = r#"<table id="Table1"><tr><td>第1节</td><td>🍎</td><td align="Center"><a>🍎数学<br>{第1-16周}<br>张老师<br>A101</a></td></tr></table>"#;
+    assert_eq!(vec![jc("🍎数学", "A101", "张老师", 2, 1, 1, 1, 16)], generate(html, 0));
+}
+
+// fix1 F7: 合同锁: 单 emoji 单元格过守卫后进 parseImportBean1, 无时间 token
+// 不产课(基线同样空), 但列位已被消费; type=1 无重试。
+#[test]
+fn f7_bare_supplementary_cell_yields_no_course_but_occupies_column() {
+    let html = r#"<table id="Table1"><tr><td>🍎</td></tr></table>"#;
+    assert!(generate(html, 1).is_empty());
+}
+
 #[test]
 fn old_zf_static_confidence_and_features_match_baseline() {
     assert_eq!(100, confidence(OLD_ZF));
