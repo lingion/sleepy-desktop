@@ -224,7 +224,12 @@ impl SgInteraction {
         }
         let answer = match active.request.kind {
             Kind::Alert => RespondValue::Bool(true),
-            Kind::Prompt => RespondValue::Text(active.input_text.clone().unwrap_or_default()),
+            // 基线 :184 `current.input?.text?.toString() ?: return`:
+            // 无输入控件静默不提交, 不是提交空串。
+            Kind::Prompt => match active.input_text.clone() {
+                Some(text) => RespondValue::Text(text),
+                None => return,
+            },
             Kind::Selection => match active.selected_index {
                 Some(index) if (0..active.request.items.len() as i32).contains(&index) => {
                     RespondValue::Int(index as i64)
@@ -315,6 +320,14 @@ impl SgInteraction {
         }
         active.selected_index = Some(which);
         active.error_visible = false;
+    }
+
+    /// 平台面: 弹窗未挂输入控件(基线 Active.input 为 EditText?,
+    ///  inflate 失败/无输入框时为 null)。submit 对此必须静默不提交。
+    pub fn detach_input_control(&mut self) {
+        if let Some(active) = self.active.as_mut() {
+            active.input_text = None;
+        }
     }
 
     /// 输入框文本(基线 :124-129 EditText.setText 对位)。

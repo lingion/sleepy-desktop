@@ -347,3 +347,18 @@ fn request_kinds_map_to_alert_prompt_selection_exactly() {
     h.request(3, "selection", &[("items", Field::Array(vec!["甲".into()]))]);
     assert_eq!(Some(Kind::Selection), h.host.active_kind());
 }
+#[test]
+fn prompt_without_input_control_does_not_submit_like_elvis_return() {
+    // 基线 JwSgAssetInteraction.kt :184
+    // `current.input?.text?.toString() ?: return`: 无输入控件静默不提交,
+    // attempt 不递增、submitting 不置位、无 reply 脚本。
+    let mut h = Harness::new();
+    h.request(1, "prompt", &[("tip", s("起始学年")), ("defaultText", s("2026"))]);
+    assert_eq!(Some(Kind::Prompt), h.host.active_kind());
+    h.host.detach_input_control();
+    assert_eq!(None, h.host.input_text());
+    h.host.click_positive();
+    assert!(h.host.scripts().is_empty(), "无输入控件必须静默不提交");
+    assert!(h.host.positive_enabled(), "submitting 未置位, 确认键仍可用");
+    assert_eq!(Some(1), h.host.active_request_id(), "请求仍挂起");
+}
