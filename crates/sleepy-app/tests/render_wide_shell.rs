@@ -203,3 +203,53 @@ fn wide_vertical_period_labels_shift_by_nonzero_origin() {
         );
     }
 }
+
+// ==================== 修复轮 P3-5: 空态只判 hasTable ====================
+
+use sleepy_app::render::wide_shell::paint_wide_shell;
+
+/// 无头跑整壳, 返回是否出现空态点题文本。
+fn shell_shows_empty_hint(data: &WeekData, hint: &str) -> bool {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let geometry = header_geometry(false);
+    let env = shell_env(false);
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 900.0))),
+        ..Default::default()
+    };
+    let data = data.clone();
+    let mut output = ctx.run_ui(input, |ui| {
+        paint_wide_shell(
+            ui.painter(),
+            egui::pos2(0.0, 0.0),
+            700.0,
+            500.0,
+            &geometry,
+            &data,
+            &WeekGridWideSettings { mode: WeekGridWideMode::Horizontal, label_side: WeekGridWideLabelSide::Left },
+            &env,
+            &[],
+            |_| "DAY".to_string(),
+            |m| m.map(|v| v.to_string()).unwrap_or_default(),
+            |size| sleepy_app::widgets::wide_layout::FontMetrics { ascent: -0.8 * size, descent: 0.2 * size },
+            hint,
+        );
+    });
+    output.textures_delta.clear();
+    output.shapes.iter().any(|clipped| match &clipped.shape {
+        Shape::Text(t) => t.galley.job.text == hint,
+        _ => false,
+    })
+}
+
+#[test]
+fn wide_empty_hint_only_when_no_table_even_if_week_has_no_courses() {
+    // 基线 WeekGridWideRenderer.kt:219 只判 !data.hasTable:
+    // 有课表但本周无课 → 只画网格, 不叠"暂无课表"点题。
+    let mut data = WeekData::new(vec![day("2026-12-07", false)], true);
+    data.nearest_busy_target_date = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").ok();
+    assert!(!shell_shows_empty_hint(&data, "暂无课表"), "有课表空周不应出现空态点题");
+    data.has_table = false;
+    assert!(shell_shows_empty_hint(&data, "暂无课表"), "无课表必须出现空态点题");
+}

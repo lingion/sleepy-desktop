@@ -328,7 +328,9 @@ pub fn paint_wide_shell(
     for (card, paint) in geometry.cards.iter().zip(card_paints) {
         paint_wide_card(painter, origin, card, paint, env, &metrics_of);
     }
-    if !data.has_table || data.days.iter().all(|d| d.courses.is_empty()) {
+    // 修复轮 P3-5: 基线 :219 只判 !data.hasTable; 有课表空周只画网格,
+    // 不叠空态点题(发明条件删除)。
+    if !data.has_table {
         paint_wide_empty_hint(painter, origin, width_px, height_px, env, empty_hint);
     }
 }
