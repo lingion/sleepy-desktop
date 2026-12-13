@@ -632,11 +632,11 @@ fn old19_nested(first: i64, length: i64, bits: &str) -> String {
 }
 
 fn old19_flat(first: i64, length: i64, bits: &str) -> String {
-    format!(r#"[[{{"kcm":"课程甲","jsm":"甲老师","jxlm":"A","jasm":"01","cxjc":{length},"id":{{"skxq":1,"skjc":{first},"skzc":"{bits}"}}}}]]"#)
+    format!(r#"[[{{"kcm":"课程甲","jsm":"甲老师","jxlm":"A1","jasm":"01","cxjc":{length},"id":{{"skxq":1,"skjc":{first},"skzc":"{bits}"}}}}]]"#)
 }
 
 fn old19_flat_expected(first: i32, last: i32, from: i32, to: i32) -> Vec<Course> {
-    vec![jc("课程甲", "A01", "甲老师", 1, first, last, from, to)]
+    vec![jc("课程甲", "A101", "甲老师", 1, first, last, from, to)]
 }
 
 fn old19_routes(source: &str) -> Vec<Course> {
