@@ -225,3 +225,45 @@ fn registry_sg_asset_routes_and_adjudicates_without_stringing_types() {
     assert_eq!(out.courses, select_best(source, Some("sg_asset")).0);
     assert_eq!(out.courses, select_best(source, None).0);
 }
+// ─── fix1 F3: hex 浮点字符串(消费 calendar stringToInt 单点) ──
+
+/// 桥接 JSON 任意字符串值经 org.json stringToInt: "0x1.0p0" 得 1.0 截断为 1。
+/// day 与 weeks 元素同形态都必须产课, 白名单缺 x/p 会整课丢弃。
+#[test]
+fn hex_float_strings_coerce_through_java_double_semantics() {
+    let c = courses(r#"[{"name":"课","day":"0x1.0p0","startSection":1,"endSection":2,"weeks":["0x1.0p0","0x1.0p1"]}]"#);
+    assert_eq!(1, c.len(), "hex day/weeks 不得丢课");
+    assert_eq!((1, 1, 2, 1, 2, 0), (c[0].day, c[0].start_node, c[0].end_node, c[0].start_week, c[0].end_week, c[0].course_type));
+}
+
+/// 小数/指数/后缀字符串节次同走 Java double 截断(org.json stringToInt 合同)。
+#[test]
+fn decimal_exponent_suffix_strings_coerce_like_org_json() {
+    let c = courses(r#"[{"name":"课","day":"2.0","startSection":"1e1","endSection":"11d","weeks":[1]}]"#);
+    assert_eq!(1, c.len());
+    assert_eq!((2, 10, 11), (c[0].day, c[0].start_node, c[0].end_node));
+}
+
+// ─── fix1 F2/F3 单点接缝 oracle(calendar opt_int/stringToInt 合同) ──
+
+#[test]
+fn calendar_single_point_matches_org_json_string_to_int_contract() {
+    use serde_json::json;
+    // stringToInt: 先 Integer.parseInt, 失败 Java double 截断(向零)。
+    for (raw, expected) in [
+        ("7", Some(7)), (" 7 ", Some(7)), ("1.0", Some(1)), ("1.9", Some(1)),
+        ("-1.9", Some(-1)), ("1e1", Some(10)), ("1d", Some(1)), ("2F", Some(2)),
+        ("0x1.0p0", Some(1)), ("0x1.8p1", Some(3)), ("+3", Some(3)),
+        ("NaN", Some(0)), ("Infinity", Some(i32::MAX)), ("-Infinity", Some(i32::MIN)),
+        ("abc", None), ("", None), ("1.2.3", None),
+    ] {
+        assert_eq!(expected, sleepy_jw::calendar::string_to_int(raw), "raw={raw:?}");
+    }
+    // optInt: Number 截断, String 同上, Boolean/null/缺失回默认。
+    let map = json!({"n": 2.9, "s": "1e1", "b": true, "z": null}).as_object().unwrap().clone();
+    assert_eq!(2, sleepy_jw::calendar::opt_int(&map, "n", -1));
+    assert_eq!(10, sleepy_jw::calendar::opt_int(&map, "s", -1));
+    assert_eq!(-1, sleepy_jw::calendar::opt_int(&map, "b", -1));
+    assert_eq!(-1, sleepy_jw::calendar::opt_int(&map, "z", -1));
+    assert_eq!(-1, sleepy_jw::calendar::opt_int(&map, "missing", -1));
+}

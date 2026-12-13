@@ -90,7 +90,9 @@ fn bounded_int(map: &Map<String, Value>, key: &str) -> Option<i32> {
 
 /// org.json optInt(key, default): Boolean falls back to default, Number uses
 /// intValue() (truncation toward zero), String goes through the numeric parser.
-fn opt_int(map: &Map<String, Value>, key: &str, default: i32) -> i32 {
+/// fix1 F2/F3 控制器授权所有权例外: 升 pub 供 parsers::cf_new 与 parsers::sg_asset
+/// 统一消费, 消除两处局部残缺副本。语义未改。
+pub fn opt_int(map: &Map<String, Value>, key: &str, default: i32) -> i32 {
     match map.get(key) {
         Some(Value::Number(n)) => n.as_f64().map(|d| d as i32).unwrap_or(default),
         Some(Value::String(s)) => string_to_int(s).unwrap_or(default),
@@ -101,7 +103,8 @@ fn opt_int(map: &Map<String, Value>, key: &str, default: i32) -> i32 {
 /// org.json JSONObject.stringToInt: Integer.parseInt, else parse the value as
 /// a Java double (Double.parseDouble accepts a leading +/-, "1d", "NaN",
 /// hex float forms) and apply Number.intValue() truncation.
-fn string_to_int(text: &str) -> Option<i32> {
+/// fix1 F2/F3: 随 opt_int 单点升 pub(sg_asset 数组元素 optInt 消费同一语义)。
+pub fn string_to_int(text: &str) -> Option<i32> {
     let trimmed = grammar::java_trim(text);
     if let Some(v) = grammar::java_parse_int(trimmed) {
         return Some(v);

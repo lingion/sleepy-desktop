@@ -4,8 +4,8 @@
 //! 顶层对象仅接受 sleepySgAsset 标记信封的 coursesJson 原文; 否则按数组解析。
 //! weeks 集合只压缩无缺口区间, 不补原文不存在的周次; 自定义时间保留 HH:mm,
 //! 缺节次时用占位节次(customTime 默认 ps=1/pe=ps)。无效星期/节次/时间/空周次跳过。
-//! org.json optInt 语义(Number 截断 / String 数值解析)与 calendar.rs 私有单点
-//! 同构未公开, 本模块局部实现并记档。
+//! org.json optInt/stringToInt 消费 crate::calendar 单点(fix1 F3: String 先
+//! Integer.parseInt 再 Java double 截断, 含小数/指数/后缀/hex 浮点 "0x1.0p0")。
 
 use serde_json::{Map, Value};
 
@@ -14,38 +14,9 @@ use crate::orgjson;
 
 use super::common as c;
 
+/// org.json optInt: 消费 calendar 单点(fix1 F3, 局部残缺副本删除)。
 fn opt_int(map: &Map<String, Value>, key: &str, default: i32) -> i32 {
-    match map.get(key) {
-        Some(Value::Number(n)) => n.as_f64().map(|d| d as i32).unwrap_or(default),
-        Some(Value::String(s)) => string_to_int(s).unwrap_or(default),
-        _ => default,
-    }
-}
-
-/// org.json stringToInt: Integer.parseInt, 否则按 Java double 解析后截断。
-fn string_to_int(text: &str) -> Option<i32> {
-    let trimmed = c::trim(text);
-    if let Some(v) = c::to_int(trimmed) {
-        return Some(v);
-    }
-    let body = trimmed.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(trimmed);
-    let (negative, unsigned) = match body.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, body.strip_prefix('+').unwrap_or(body)),
-    };
-    let value = match unsigned {
-        "NaN" => f64::NAN,
-        "Infinity" => f64::INFINITY,
-        _ => {
-            if unsigned.is_empty()
-                || !unsigned.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | 'e' | 'E' | '+' | '-'))
-            {
-                return None;
-            }
-            unsigned.parse::<f64>().ok()?
-        }
-    };
-    Some((if negative { -value } else { value }) as i32)
+    crate::calendar::opt_int(map, key, default)
 }
 
 fn opt_boolean(map: &Map<String, Value>, key: &str) -> bool {
@@ -64,11 +35,12 @@ fn weeks_of(map: &Map<String, Value>) -> Vec<i32> {
     weeks
 }
 
-/// JSONArray.optInt(index, fallback): 同 optInt 语义(数组元素版)。
+/// JSONArray.optInt(index, fallback): 同 optInt 语义(数组元素版), String 走
+/// calendar::string_to_int 单点(先 Java int 再 Java double 截断, 含 hex 浮点)。
 fn opt_int_of(value: &Value, fallback: i32) -> Option<i32> {
     match value {
         Value::Number(n) => n.as_f64().map(|d| d as i32).or(Some(fallback)),
-        Value::String(s) => Some(string_to_int(s).unwrap_or(fallback)),
+        Value::String(s) => Some(crate::calendar::string_to_int(s).unwrap_or(fallback)),
         _ => Some(fallback),
     }
 }

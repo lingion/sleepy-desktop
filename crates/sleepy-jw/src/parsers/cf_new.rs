@@ -3,13 +3,13 @@
 //! periods + 行内锚定建 时间→节点 映射, 空 ps/pe 仅接受唯一映射;
 //! 行自身 zc 优先、缺失回退请求周; LinkedHashMap 聚合 = IndexMap 首插序;
 //! requestedWeeks 完整性校验失败 → Err(基线 require IllegalArgumentException)。
-//! optInt 语义与 calendar.rs 私有单点同构(Number 截断/String Java 数值解析),
-//! 该助手未公开, 本模块局部实现并记档。
+//! optInt 消费 crate::calendar::opt_int 单点(fix1 F2: Number 截断/String 先
+//! Integer.parseInt 再 Java double 截断, 含小数/指数/后缀/hex 浮点)。
 
 use std::collections::HashMap;
 
 use indexmap::IndexMap;
-use scraper::{ElementRef, Html};
+use scraper::Html;
 use serde_json::{Map, Value};
 
 use crate::course::Course;
@@ -402,14 +402,9 @@ fn validate_capture(root: &Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-/// org.json optInt(key, default): Number 截断取整, String Java 数值解析, 其余 default。
-/// 语义与 calendar.rs 私有 opt_int 单点同构(未公开, 局部实现, 报告记档)。
+/// org.json optInt(key, default): 消费 calendar 单点(fix1 F2, 局部副本删除)。
 fn opt_int(map: &Map<String, Value>, key: &str, default: i32) -> i32 {
-    match map.get(key) {
-        Some(Value::Number(n)) => n.as_f64().map(|d| d as i32).unwrap_or(default),
-        Some(Value::String(s)) => c::to_int(c::trim(s)).unwrap_or(default),
-        _ => default,
-    }
+    crate::calendar::opt_int(map, key, default)
 }
 
 /// T8: HTML 形态或 sleepyCfNtss+kcmc/"zc" = 100; 仅标记 = 70。

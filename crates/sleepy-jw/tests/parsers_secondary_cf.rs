@@ -442,3 +442,35 @@ fn collector_malformed_duplicate_unexpected_and_missing_buckets_reject() {
         assert!(select_best(&text, Some("cf_new")).0.is_empty(), "{text}");
     }
 }
+// ─── fix1 F2: 字符串 optInt 走 org.json stringToInt(消费 calendar 单点) ──
+
+/// 周桶 week 为 "1.0" 字符串: 基线 stringToInt 先 Integer.parseInt 失败
+/// 再 Double.parseDouble 截断得 1, 行无 zc 落周 1; "1e1" 同理落周 10。
+#[test]
+fn string_bucket_week_uses_java_double_truncation() {
+    for (week, expected_week) in [("1.0", 1), ("1e1", 10), ("1d", 1)] {
+        let row = serde_json::json!({"kcmc":"离散","teaxms":"王","jxcdmc":"B2","xq":"2","ps":"3","pe":"4","zc":""});
+        let source = serde_json::json!({
+            "sleepyCfNtss": true,
+            "weeks": [{"week": week, "rows": [row]}]
+        }).to_string();
+        let courses = new_generate(&source).unwrap();
+        assert_eq!(1, courses.len(), "week={week}");
+        assert_eq!((expected_week, expected_week), (courses[0].start_week, courses[0].end_week), "week={week}");
+        assert_eq!(("离散", "B2", "王", 2, 3, 4), (courses[0].name.as_str(), courses[0].room.as_str(), courses[0].teacher.as_str(), courses[0].day, courses[0].start_node, courses[0].end_node), "week={week}");
+    }
+}
+
+/// periods node 为 "1.0" 字符串: 基线建起时间到节点唯一映射,
+/// 空 ps/pe 行反推成功; 纯整数解析会把 node=0 丢弃致课程丢失。
+#[test]
+fn string_period_node_builds_unique_time_mapping() {
+    for node in ["1.0", "1e0", "1d"] {
+        let periods = serde_json::json!([{"node": node, "start": "08:00", "end": "08:45"}]);
+        let row = serde_json::json!({"kcmc":"讲座","teaxms":"","jxcdmc":"","xq":"1","ps":"","pe":"","zc":"1","qssj":"08:00","jssj":"08:45"});
+        let source = serde_json::json!({"sleepyCfNtss": true, "periods": periods, "weeks": [{"week": 1, "rows": [row]}]}).to_string();
+        let courses = new_generate(&source).unwrap();
+        assert_eq!(1, courses.len(), "node={node}");
+        assert_eq!((1, 1), (courses[0].start_node, courses[0].end_node), "node={node}");
+    }
+}
