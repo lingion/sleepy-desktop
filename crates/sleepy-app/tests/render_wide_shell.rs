@@ -101,3 +101,105 @@ fn layout_with_measure_injection_consumes_geometry_offset() {
     assert_eq!(card.title.text, "高等数学");
     assert!(!card.room.text.is_empty());
 }
+
+// ==================== 修复轮 P2-7: 非零 origin 折算 ====================
+
+use egui::{Context, RawInput, Shape};
+use sleepy_app::render::wide_shell::{paint_wide_headers, WideShellEnv};
+use sleepy_app::theme::fonts::install_fonts;
+
+fn shell_env(vertical: bool) -> WideShellEnv<'static> {
+    WideShellEnv {
+        density: 2.0,
+        vertical,
+        label_left: true,
+        has_table: true,
+        bg: 0xFFFF_F8EB,
+        on_surface: 0xFF1D_1B20,
+        on_surface_variant: 0xFF49_454F,
+        separator: 0xFFCA_C4D0,
+        show_separators: false,
+        holiday_style: "dot",
+        colorless: false,
+    }
+}
+
+fn header_geometry(vertical: bool) -> sleepy_app::widgets::wide_layout::WideGridLayout {
+    let mut course_day = day("2026-12-07", false);
+    course_day.courses = vec![sample_course()];
+    course_day.time_json = r#"[{"node":1,"start":"08:00","end":"08:50"},{"node":2,"start":"09:00","end":"09:50"},{"node":3,"start":"10:00","end":"10:50"}]"#.to_string();
+    let mut data = WeekData::new(vec![course_day], true);
+    data.nearest_busy_target_date = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").ok();
+    let mode = if vertical { WeekGridWideMode::Vertical } else { WeekGridWideMode::Horizontal };
+    let env = WideLayoutSettings {
+        density: 2.0,
+        font_scale: 1.0,
+        settings: WeekGridWideSettings { mode, label_side: WeekGridWideLabelSide::Left },
+        use_alias: false,
+    };
+    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap().and_hms_opt(8, 30, 0).unwrap();
+    layout(&data, &env, now, 700, 500)
+}
+
+/// 无头录制表头文本, 返回 (文本, 中心x)。origin 非零时左标签
+/// 必须整体平移: x = origin.x + geometry.body.left/2(位图坐标原点 0)。
+fn record_header_centers(vertical: bool, origin: egui::Pos2) -> Vec<(String, f32)> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let geometry = header_geometry(vertical);
+    let env = shell_env(vertical);
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 900.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        paint_wide_headers(
+            ui.painter(),
+            origin,
+            700.0,
+            &geometry,
+            &env,
+            |_| "DAY".to_string(),
+            |m| m.map(|v| v.to_string()).unwrap_or_default(),
+        );
+    });
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        if let Shape::Text(t) = &clipped.shape {
+            out.push((t.galley.job.text.clone(), t.pos.x + t.galley.size().x / 2.0));
+        }
+    }
+    out
+}
+
+#[test]
+fn wide_header_left_day_labels_shift_by_nonzero_origin() {
+    let origin = egui::pos2(100.0, 50.0);
+    let geometry = header_geometry(false);
+    let expected = origin.x + geometry.body.left / 2.0;
+    let centers = record_header_centers(false, origin);
+    let day_labels: Vec<_> = centers.iter().filter(|(t, _)| t == "DAY").collect();
+    assert!(!day_labels.is_empty(), "横排左标签应有星期文案");
+    for (_, x) in day_labels {
+        assert!(
+            (x - expected).abs() < 0.5,
+            "左标签中心 {x} 应为 origin.x + body.left/2 = {expected}(未折算 origin 会错)"
+        );
+    }
+}
+
+#[test]
+fn wide_vertical_period_labels_shift_by_nonzero_origin() {
+    let origin = egui::pos2(100.0, 50.0);
+    let geometry = header_geometry(true);
+    let expected = origin.x + geometry.body.left / 2.0;
+    let centers = record_header_centers(true, origin);
+    assert!(!centers.is_empty(), "竖排应有节次号标签");
+    for (text, x) in &centers {
+        assert!(
+            (x - expected).abs() < 0.5,
+            "竖排节次 {text} 中心 {x} 应为 origin.x + body.left/2 = {expected}"
+        );
+    }
+}

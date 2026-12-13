@@ -115,7 +115,13 @@ pub fn paint_wide_headers(
     let body = shifted(geometry.body, origin);
     if !env.vertical {
         for (i, date) in geometry.dates.iter().enumerate() {
-            let x = if env.label_left { body.left() / 2.0 } else { (body.right() + origin.x + width_px) / 2.0 };
+            // 修复轮 P2-7: 基线位图坐标原点 0(WeekGridWideRenderer.kt:157-160),
+            // 宿主壳 body 已平移, 左标签 = origin.x + 未平移 body.left/2。
+            let x = if env.label_left {
+                origin.x + geometry.body.left / 2.0
+            } else {
+                origin.x + (geometry.body.right + width_px) / 2.0
+            };
             let y = body.top() + (i as f32 + 0.5) * geometry.day_extent;
             painter.text(
                 pos2(x, y - 2.0 * d),
@@ -137,7 +143,11 @@ pub fn paint_wide_headers(
         let period = geometry.periods[geometry.window.start_index as usize + i as usize];
         if env.vertical {
             painter.text(
-                pos2(body.left() / 2.0, body.top() + (i as f32 + 0.5) * geometry.period_extent + 3.0 * d),
+                // 修复轮 P2-7: 竖排节次 x 同样补 origin 折算(基线 :167)。
+                pos2(
+                    origin.x + geometry.body.left / 2.0,
+                    body.top() + (i as f32 + 0.5) * geometry.period_extent + 3.0 * d,
+                ),
                 Align2::CENTER_CENTER,
                 period.node.to_string(),
                 FontId::new(9.0 * d, FontFamily::Proportional),
