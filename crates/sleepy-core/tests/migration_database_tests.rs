@@ -581,3 +581,20 @@ fn decode_ignores_unknown_fields_and_missing_optional_fields_get_defaults() {
     assert_eq!(snapshot.courses[0].credit, 0.0);
     assert!(snapshot.time_tables.is_empty());
 }
+
+#[test]
+fn decode_rejects_time_table_row_missing_time_json() {
+    // 基线 MigrationDatabaseCodec.kt:58 timeJson 无默认值: 缺字段的畸形模块 JSON
+    // 安卓 kotlinx 解码抛 MissingFieldException 拒包, 桌面必须同样拒绝, 不得填默认时间。
+    let text = r##"{"timeTables":[{"id":1,"name":"t","startDate":"2026-09-01","createdAt":1}]}"##;
+    let err = database::decode(text).unwrap_err();
+    assert!(err.to_string().contains("timeJson"), "缺 timeJson 必须报错, 实际: {err}");
+}
+
+#[test]
+fn decode_rejects_period_table_row_missing_time_json() {
+    // 基线 :76 PeriodTableRow.timeJson 同样无默认值, 缺字段拒包。
+    let text = r##"{"periodTables":[{"id":1,"name":"p","createdAt":1,"updatedAt":1}]}"##;
+    let err = database::decode(text).unwrap_err();
+    assert!(err.to_string().contains("timeJson"), "缺 timeJson 必须报错, 实际: {err}");
+}

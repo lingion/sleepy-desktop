@@ -121,7 +121,7 @@ pub struct TimeTableRow {
     pub max_week: i32,
     #[serde(default = "default_nodes_per_day")]
     pub nodes_per_day: i32,
-    #[serde(default = "default_time_json")]
+    // 基线 :58/:76 timeJson 无默认值: 缺字段拒包 (kotlinx MissingFieldException 对位)。
     pub time_json: String,
     #[serde(default = "default_color")]
     pub color: String,
@@ -175,7 +175,7 @@ pub struct PeriodTableRow {
     pub name: String,
     #[serde(default = "default_nodes_per_day")]
     pub nodes_per_day: i32,
-    #[serde(default = "default_time_json")]
+    // 基线 :58/:76 timeJson 无默认值: 缺字段拒包 (kotlinx MissingFieldException 对位)。
     pub time_json: String,
     #[serde(default)]
     pub smart_config_json: String,
