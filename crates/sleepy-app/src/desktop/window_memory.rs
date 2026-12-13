@@ -75,6 +75,58 @@ fn finite_or(v: f32, fallback: f32) -> f32 {
     if v.is_finite() { v } else { fallback }
 }
 
+// ── 悬浮小窗每实例几何记忆 (host-runtime 义务 5, 桌面新增) ──
+// 与主窗同一编解码/钳制单点, 仅键名空间按实例分列; 创建时尺寸以
+// CreateRequest 声明档位为准, 记忆主要供给位置与用户手调后的尺寸。
+
+/// 每实例动态键 (desktop_new, 不在安卓 93 键表)。
+pub fn widget_geometry_key(widget_id: i32) -> String {
+    format!("desktop_widget_geometry_{widget_id}")
+}
+
+/// 小窗几何钳制: 尺寸钳 [1, 工作区](小窗尺寸档位可远小于主窗单栏下限,
+/// 禁把 MIN_INNER_* 主窗地板套到小窗); 位置钳整窗落进工作区。
+pub fn clamp_widget_to_work_area(g: WindowGeometry, work: WorkArea) -> WindowGeometry {
+    let width = finite_or(g.width, DEFAULT_INNER_WIDTH).clamp(1.0, work.width.max(1.0));
+    let height = finite_or(g.height, DEFAULT_INNER_HEIGHT).clamp(1.0, work.height.max(1.0));
+    let clamp_pos = |v: Option<f32>, origin: f32, extent: f32, size: f32| {
+        v.filter(|p| p.is_finite())
+            .map(|p| p.clamp(origin, (origin + extent - size).max(origin)))
+    };
+    WindowGeometry {
+        x: clamp_pos(g.x, work.x, work.width, width),
+        y: clamp_pos(g.y, work.y, work.height, height),
+        width,
+        height,
+    }
+}
+
+/// 实例冷启动恢复: 无记忆/坏记忆 → 默认; 有记忆 → 钳进当前工作区。
+pub fn restore_widget_geometry<S: PrefsStore>(
+    prefs: &mut AppPrefs<S>,
+    widget_id: i32,
+    work: WorkArea,
+) -> WindowGeometry {
+    let raw = prefs.store().get_string_opt(&widget_geometry_key(widget_id));
+    let parsed = raw.as_deref().and_then(decode);
+    clamp_widget_to_work_area(parsed.unwrap_or_default(), work)
+}
+
+/// 保存实例几何 (保存原值不钳, 与主窗同哲学)。
+pub fn save_widget_geometry<S: PrefsStore>(
+    prefs: &mut AppPrefs<S>,
+    widget_id: i32,
+    geometry: WindowGeometry,
+) {
+    let text = encode(geometry);
+    prefs.store_mut().put_string(&widget_geometry_key(widget_id), &text);
+}
+
+/// 删除实例时清除几何记忆 (onDeleted 桌面新增清理项)。
+pub fn remove_widget_geometry<S: PrefsStore>(prefs: &mut AppPrefs<S>, widget_id: i32) {
+    prefs.store_mut().entries_mut().shift_remove(&widget_geometry_key(widget_id));
+}
+
 fn encode(g: WindowGeometry) -> String {
     let mut obj = serde_json::Map::new();
     if let Some(x) = g.x {
