@@ -97,6 +97,51 @@ fn load_with_cipher_marker_but_missing_secret_flags_reentry() {
 }
 
 #[test]
+fn load_with_cipher_only_marker_keeps_stored_password_flag() {
+    // 基线 WebDavCredentialStore.kt:54 hasStoredPassword = cipherText != null && !needsReentry,
+    // 只查密文键; iv 缺失时密码为空 (:36-37 解密门槛) 但不置 reentry。
+    // 残损 prefs (仅密文键) 下桌面必须同口径: 标志 true, 密码空, reentry false。
+    let store = MemoryCredentialStore::new();
+    let mut prefs = JsonFilePrefs::in_memory();
+    use sleepy_core::prefs::store::PrefsStore;
+    prefs.put_string(SERVER_URL, "https://example.test/dav");
+    prefs.put_string(PASSWORD_CIPHER_TEXT, "stale-cipher");
+    let loaded = store.load(&mut prefs).unwrap().unwrap();
+    assert!(loaded.has_stored_password, "仅密文键残损态标志必须为 true");
+    assert_eq!(loaded.password, "");
+    assert!(!loaded.password_needs_reentry);
+}
+
+#[test]
+fn load_with_iv_only_marker_has_no_stored_password() {
+    // 反向残损: 仅 iv 键, 密文键缺失 → 标志 false (基线只查密文键)。
+    let store = MemoryCredentialStore::new();
+    let mut prefs = JsonFilePrefs::in_memory();
+    use sleepy_core::prefs::store::PrefsStore;
+    prefs.put_string(SERVER_URL, "https://example.test/dav");
+    prefs.put_string(PASSWORD_IV, "stale-iv");
+    let loaded = store.load(&mut prefs).unwrap().unwrap();
+    assert!(!loaded.has_stored_password);
+    assert_eq!(loaded.password, "");
+    assert!(!loaded.password_needs_reentry);
+}
+
+#[test]
+fn load_with_secret_but_missing_iv_returns_empty_password_and_keeps_flag() {
+    // 基线 :36-37: cipher 与 iv 任一缺失 → 不尝试解密, 密码空;
+    // 但密文键在 → hasStoredPassword 仍 true, 不置 reentry。
+    let mut store = MemoryCredentialStore::new();
+    let mut prefs = JsonFilePrefs::in_memory();
+    store.save(&mut prefs, &config(), Some("secret")).unwrap();
+    use sleepy_core::prefs::store::PrefsStore;
+    prefs.remove(PASSWORD_IV);
+    let loaded = store.load(&mut prefs).unwrap().unwrap();
+    assert_eq!(loaded.password, "", "iv 缺失不得返回密码");
+    assert!(loaded.has_stored_password);
+    assert!(!loaded.password_needs_reentry);
+}
+
+#[test]
 fn load_directory_defaults_to_sleepy_when_absent() {
     let store = MemoryCredentialStore::new();
     let mut prefs = JsonFilePrefs::in_memory();

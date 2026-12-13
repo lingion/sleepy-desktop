@@ -54,16 +54,22 @@ fn load_settings(
     if server_url.trim().is_empty() {
         return None;
     }
-    let has_cipher = prefs.get_string_opt(PASSWORD_CIPHER_TEXT).is_some()
-        && prefs.get_string_opt(PASSWORD_IV).is_some();
+    // 基线 :54 hasStoredPassword = cipherText != null && !needsReentry: 只查密文键。
+    let has_cipher = prefs.get_string_opt(PASSWORD_CIPHER_TEXT).is_some();
+    // 基线 :36-37: cipher 与 iv 任一缺失 → 不尝试解密, 密码空 (不置 reentry)。
+    let can_decrypt = has_cipher && prefs.get_string_opt(PASSWORD_IV).is_some();
     let mut password_needs_reentry = false;
-    let password = match password_result {
-        Some(Ok(p)) => p,
-        Some(Err(())) => {
-            password_needs_reentry = true;
-            String::new()
+    let password = if can_decrypt {
+        match password_result {
+            Some(Ok(p)) => p,
+            Some(Err(())) => {
+                password_needs_reentry = true;
+                String::new()
+            }
+            None => String::new(),
         }
-        None => String::new(),
+    } else {
+        String::new()
     };
     Some(SavedWebDavSettings {
         config: WebDavConfig {
