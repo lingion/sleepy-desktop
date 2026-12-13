@@ -149,6 +149,10 @@ struct ShellApp {
     import_state: Option<ImportEntryState>,
     import_text: String,
     import_adding_courses: bool,
+    // host-runtime 义务 1: buildImportPreview 成功产物暂存(预览对话框
+    // 渲染面消费; 冲突装配归义务 11 数据管线)。
+    import_parsed: Option<sleepy_core::format::native_parser::ParseResult>,
+    import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
     edit_form: EditTableForm,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
@@ -203,6 +207,8 @@ impl ShellApp {
             import_state: None,
             import_text: String::new(),
             import_adding_courses: false,
+            import_parsed: None,
+            import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
             edit_form: EditTableForm {
                 name: String::new(),
                 start_date: String::new(),
@@ -740,11 +746,52 @@ impl ShellApp {
                 has_target_table: false,
             }));
         }
+        let mut action = None;
         if let Some(state) = self.import_state.as_mut() {
             let text = &mut self.import_text;
-            show_import_entry(ui, scheme, state, text, adding);
+            action = show_import_entry(ui, scheme, state, text, adding);
+        }
+        // host-runtime 义务 1: ParseText → isLoading → buildImportPreview →
+        // acceptPreview(基线 ImportSheet.kt:456-468)。同步折算: reqwest
+        // blocking 在 UI 帧内执行(桌面单线程宿主, 真实网络延迟归 CI 冒烟)。
+        if action == Some(sleepy_app::render::import::EntryPaintAction::ParseText) {
+            if let Some(transport) = self.import_transport.clone() {
+                self.run_import_parse(&transport);
+            } else if let Some(state) = self.import_state.as_mut() {
+                state.report_error(
+                    sleepy_app::screens::import::entry::ImportError::ReadFailed,
+                    "网络客户端初始化失败",
+                );
+            }
+        }
+        if action == Some(sleepy_app::render::import::EntryPaintAction::TogglePaste) {
+            if let Some(state) = self.import_state.as_mut() {
+                state.toggle_paste();
+            }
         }
         show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
+    }
+
+    /// 解析点击链(基线 :456-468): isLoading=true → buildImportPreview →
+    /// 成功 acceptPreview 路由 / 失败 onError 统一错误; finally isLoading=false。
+    fn run_import_parse(&mut self, transport: &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport) {
+        use sleepy_app::screens::import::preview_chain::{build_import_preview_live, PreviewOutcome};
+        let Some(state) = self.import_state.as_mut() else { return };
+        state.set_loading(true);
+        let outcome = build_import_preview_live(&self.import_text, 0, transport);
+        match outcome {
+            PreviewOutcome::Parsed(parsed) => {
+                let count = parsed.courses.len();
+                let has_period = parsed.period_table.is_some();
+                state.accept_preview(count, has_period);
+                self.import_parsed = Some(parsed);
+            }
+            PreviewOutcome::Rejected { error, detail } => {
+                state.report_error(error, &detail);
+                self.import_parsed = None;
+            }
+        }
+        state.set_loading(false);
     }
 
     fn paint_widget_gallery(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
@@ -1134,5 +1181,70 @@ mod sheet_corner_fix {
         assert_eq!(0, corner.ne);
         assert_eq!(0, corner.sw);
         assert_eq!(0, corner.se);
+    }
+}
+
+#[cfg(test)]
+mod import_parse_wiring {
+    //! host-runtime 义务 1 宿主接线: ParseText 点击 → isLoading →
+    //! buildImportPreview(注入 transport) → acceptPreview 路由;
+    //! 失败 detail 进统一错误文案, finally isLoading=false
+    //! (基线 ImportSheet.kt:456-468)。零窗口零真实外呼。
+
+    use super::*;
+    use sleepy_app::desktop::wakeup_client::{PostReply, WakeUpTransport};
+
+    struct DownTransport;
+    impl WakeUpTransport for DownTransport {
+        fn post_form(
+            &self,
+            _url: &str,
+            _body: &str,
+            _headers: &[(String, String)],
+        ) -> Result<PostReply, String> {
+            Ok(PostReply { status: 503, text: String::new() })
+        }
+    }
+
+    fn app_with_text(text: &str) -> ShellApp {
+        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        app.push_import_entry(false);
+        app.import_text = text.to_string();
+        app
+    }
+
+    #[test]
+    fn blank_text_sets_content_empty_and_clears_loading() {
+        let mut app = app_with_text("   ");
+        app.run_import_parse(&DownTransport);
+        let state = app.import_state.as_ref().unwrap();
+        assert_eq!(Some("内容为空"), state.error_message());
+        assert!(state.dismiss_allowed(), "finally isLoading=false");
+        assert!(app.import_parsed.is_none());
+    }
+
+    #[test]
+    fn share_code_network_failure_sets_import_failed_vendor_detail() {
+        let mut app = app_with_text("abcdefgh12345678");
+        app.run_import_parse(&DownTransport);
+        let state = app.import_state.as_ref().unwrap();
+        assert_eq!(
+            Some("导入失败：WakeUP 服务请求失败（HTTP 503）。"),
+            state.error_message()
+        );
+        assert!(state.dismiss_allowed());
+        assert!(app.import_parsed.is_none());
+    }
+
+    #[test]
+    fn offline_wakeup_json_routes_new_table_confirm_and_stashes_parsed() {
+        let text = r#"{"name":"离线表","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        let mut app = app_with_text(text);
+        app.run_import_parse(&DownTransport);
+        let state = app.import_state.as_ref().unwrap();
+        assert!(state.has_preview(), "新建模式非空课程 → 确认框路由");
+        assert_eq!(None, state.error_message());
+        assert_eq!(1, app.import_parsed.as_ref().unwrap().courses.len());
+        assert!(state.dismiss_allowed());
     }
 }

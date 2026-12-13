@@ -241,6 +241,18 @@ impl ImportEntryState {
         self.error_msg.as_deref()
     }
 
+    /// host-runtime 义务 1 接缝微调: onError 回调对位
+    /// (ImportSheet.kt:1966 onError → errorMsg = msg)。
+    /// buildImportPreview 失败 detail(vendor/parser 文案)进统一错误弹窗。
+    pub fn report_error(&mut self, error: ImportError, detail: &str) {
+        self.error_msg = Some(error.message(detail));
+    }
+
+    /// 错误弹窗 dismiss (ImportSheet.kt:288/:301 errorMsg = null)。
+    pub fn clear_error(&mut self) {
+        self.error_msg = None;
+    }
+
     /// 预览对话框 dismiss 守卫 (:643/:688/:721): if (!isLoading)。
     pub fn dismiss_allowed(&self) -> bool {
         !self.is_loading

@@ -144,6 +144,7 @@ pub fn fetch_schedule_json(
 /// reqwest blocking 生产适配器: 15s connect + 每请求 15s 总超时,
 /// follow redirects(基线 instanceFollowRedirects=true)。
 /// 本机(Hackintosh)只做编译验证, 禁真实外呼; 真实网络链列 CI 冒烟。
+#[derive(Clone)]
 pub struct ReqwestTransport {
     client: reqwest::blocking::Client,
 }
