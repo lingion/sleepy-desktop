@@ -89,6 +89,11 @@ fn en_table(key: &str) -> Option<&'static str> {
         "settings_widget_click_through" => Some("Click-through"),
         "settings_widget_position_locked" => Some("Lock position"),
         "widget_create_floating_title" => Some("Create floating widget"),
+        // host-runtime 义务 11: 备份迁移 toast 族(values-en strings.xml:377-380 逐字)。
+        "settings_migration_export_ok" => Some(".sleepybackup exported"),
+        "settings_migration_export_fail" => Some("Export failed"),
+        "settings_migration_import_done" => Some("Imported %1$d timetables and %2$d courses"),
+        "settings_migration_import_fail" => Some("Import failed: backup file could not be read"),
         // host-runtime 义务 11: 教务抓取报错族(values-en strings.xml:528-540 逐字)。
         "jw_fetch_timeout" => Some("Fetch timed out: the server did not respond for a long time. Check your network and retry"),
         "jw_fetch_failed_no_response" => Some("Fetch failed: No response from page (may still be loading)"),
@@ -204,6 +209,11 @@ fn zh_table(key: &str) -> &str {
         "settings_holiday_weekend" => "周末课程灰显",
         "settings_language" => "语言 / Language",
         "settings_migration_sub" => "打包全部课表、作息、偏好与小组件配置为 .sleepybackup 文件，可在新设备上恢复",
+        // host-runtime 义务 11: 备份迁移 toast 族(values-zh-rCN strings.xml:409-412 逐字)。
+        "settings_migration_export_ok" => "已导出 .sleepybackup",
+        "settings_migration_export_fail" => "导出失败",
+        "settings_migration_import_done" => "导入完成：%1$d 张课表、%2$d 门课程",
+        "settings_migration_import_fail" => "导入失败：备份文件无法读取",
         "settings_name_alias" => "别名",
         "settings_name_original" => "原名",
         "settings_nearest_busy_day" => "没课时显示最近有课的一天",
