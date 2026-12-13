@@ -178,9 +178,9 @@
       "domain": "screens",
       "android_evidence": "MineScreen.kt:109-138 + 设置全家族 + SettingsLayout.kt:72,469(基线)",
       "rust_target": "sleepy-app/src/screens/mine",
-      "test": "三标题四卡顺序 + 行高 52/68 + 分组圆角 26",
-      "status": "in_progress",
-      "notes": "screens-4 在飞(BASE f6de8fb): mine 顺序锁+SettingsLayout+设置全家族联动真值表+backup_form 消费 core-6 守卫+about 许可清单"
+      "test": "三标题四卡顺序 + 行高 52/68 + 分组圆角逐分支",
+      "status": "done",
+      "notes": "screens-4 收口 637eae6..5d7ab1a (修复轮 1 复审 APPROVED, 185 用例): mine 顺序锁+SettingsLayout 52/68+七屏联动真值表+about 许可 sha256 锁内容+ReleaseNotes env 门控; 圆角裁决以基线为真源: 经典 16(Theme.kt:344)/glasmio medium 26(库仓 v0.1.4 实物)/LiquidGlass 卡片 26 三分离, brief 26 系误记; optString 消费 core orgjson 单点; backup_form 守卫切真源归收口批接缝"
     },
     {
       "id": "screen-import-entry",
@@ -188,8 +188,8 @@
       "android_evidence": "ImportSheet.kt:414-517,1362-2165, ImportReceiverActivity.kt:17-24",
       "rust_target": "sleepy-app/src/screens/import",
       "test": "预览/冲突闸/草稿三选/落库事务",
-      "status": "pending",
-      "notes": ""
+      "status": "in_progress",
+      "notes": "screens-5 在飞(BASE caf08a1): 入口四路分支/预览 UI 状态/receiver 文件判定/AI 提示词逐字/草稿箱; 携带 ImportSink 字节协议扩容+file_assoc 路由(desktop-2 移交)+ImportFieldIntegrity(jw-3 移交); 提前派发裁决: 与 screens-4 修复面零文件交叠"
     },
     {
       "id": "jw-static-layer",
