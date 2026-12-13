@@ -53,8 +53,8 @@
       "android_evidence": "TimeTableEntity.kt:48-127, PeriodTableEntity.kt:22-55, EffectivePeriodResolver.kt:26-147, HolidayRange.kt:138-244, TimeTableUtils.kt:587-606",
       "rust_target": "sleepy-core/src/period",
       "test": "水合不回写/快照恢复/combo fail-closed/调休 last-wins/remap 几何",
-      "status": "pending",
-      "notes": "combo 重复键检测自写扫描器, serde_json 默认吞重复键"
+      "status": "done",
+      "notes": "combo 重复键检测自写扫描器, serde_json 默认吞重复键; core-5 收口 1e3d1b5..e0c1c78 (680 用例, 审查干净): fail-closed 逐分支/last-wins 键序/remap 直译/HolidayReminderPolicy 迁 core 单点 desktop 改消费; kotlin_to_int BMP Nd 收敛+whitespace 四副本单点(grammar 薄转发); 2 minor 报告计数勘误台账化"
     },
     {
       "id": "core-undo",
@@ -62,8 +62,8 @@
       "android_evidence": "UndoManager.kt:43-68, ScheduleRepository.kt:38-45",
       "rust_target": "sleepy-core/src/undo",
       "test": "写方法内快照/批锚定/深度裁剪/恢复顺序",
-      "status": "pending",
-      "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认)"
+      "status": "in_progress",
+      "notes": "快照不含 course_colors/prefs/日历记录, 与安卓一致(用户裁决默认); core-6 实现 309531f..becf884 审查 Approved 条件 I1(keyring 平台 feature), 修复轮 1 在飞(I1+M1-M5 升级); UndoManager 19 直译+3 附加 22 用例已绿"
     },
     {
       "id": "core-backup-webdav",
@@ -71,8 +71,8 @@
       "android_evidence": "MigrationPackageCodec.kt:14-78, MigrationExecutor.kt:93-103, WebDavClient.kt:175-300, WebDavCredentialStore.kt:21-118",
       "rust_target": "sleepy-core/src/backup",
       "test": "坏包写库前拒绝/OVERWRITE 与 MERGE/HTTPS-only/禁重定向/白名单",
-      "status": "pending",
-      "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账; 密码走 keyring"
+      "status": "in_progress",
+      "notes": "备份 DTO 缺 jwSchoolSourceVerified 列是安卓现状, 原样保留记台账(双重测试锁); 密码走 keyring; core-6 备份/WebDAV 118 用例已绿, 修复轮 1 在飞: keyring 成员级 features 补真后端 + RFC1123 时间戳 + IO 错误原样外抛 + isIrregularTime 独立列 + timeJson 去 default 已落 0ea7184..e5270a8; reqwest blocking 无 read/write 独立旋钮, 30s 读停滞并入 45s 总时限(收紧已记档)"
     },
     {
       "id": "core-share-link",
@@ -80,8 +80,8 @@
       "android_evidence": "SleepyShareLinkCodec.kt:15-50",
       "rust_target": "sleepy-core/src/share",
       "test": "与 Web 端编解码互通向量",
-      "status": "pending",
-      "notes": "raw DEFLATE + AES-128-GCM + SHA-256 常量密钥前 16B + AAD sleepy-share-v1 + 版本字节 0x01"
+      "status": "done",
+      "notes": "raw DEFLATE + AES-128-GCM + SHA-256 常量密钥前 16B + AAD sleepy-share-v1 + 版本字节 0x01; core-7 收口 c64d4ea..8037bb8 (share 26+lib 4, 复审 APPROVED): flate2 zlib-rs 后端字节恒等(174B)/ISO_8859_1 0x3F 替换/UNICODE_CASE 全域四码点闭包/JDK 负 byte hex unsigned_abs; Kotlin oracle 11 文件入 tests/oracle; Web shareLink.ts 互通对照归 verify-2"
     },
     {
       "id": "glass-superellipse-physics",
@@ -152,8 +152,8 @@
       "android_evidence": "ScheduleScreen.kt:691, CourseTableView.kt:1739-1767(基线), FloatOccurrence.kt:493, Theme.kt:400",
       "rust_target": "sleepy-app/src/screens/schedule",
       "test": "课程卡几何 + dragDim=0.38 仅占位卡 + 磁吸浮卡",
-      "status": "pending",
-      "notes": ""
+      "status": "done",
+      "notes": "screens-1 收口 0f8b953..336e649 (审查干净, Minor 6 递延台账); 宿主接线义务(凭据变更取消旧动画 scope+per-frame admits)报告 §7 归 widgets-2/渲染批携带; UndoSource 只读接缝已对 core-6"
     },
     {
       "id": "screen-today",
@@ -161,8 +161,8 @@
       "android_evidence": "today/ 包 + CourseDetailSheet + ShareScheduleSheet",
       "rust_target": "sleepy-app/src/screens/today",
       "test": "详情弹层/四格式分享契约",
-      "status": "pending",
-      "notes": ""
+      "status": "done",
+      "notes": "screens-2 收口 04ad578..f3b6f85 (修复轮 1 复审 APPROVED, Minor 6 递延); ShareLinkEncoder 已接 core-7; ICS transfers 本体显式 TransfersUnsupported 归 core 后续批; 金样像素归 golden 批"
     },
     {
       "id": "screen-manage",
@@ -170,8 +170,8 @@
       "android_evidence": "mine/ AllTablesScreen/CourseListScreen/EditTableScreen/PeriodTablesScreen/PeriodTableEditScreen",
       "rust_target": "sleepy-app/src/screens/manage",
       "test": "切表/编辑/新建取消清孤儿/撤回守卫",
-      "status": "pending",
-      "notes": ""
+      "status": "done",
+      "notes": "screens-3 收口 96d94ed..c272d59 (两轮修复复审 APPROVED: 保存失败解锁 12 对照+空草稿零写入早退; Minor 4 递延含 jw 私有比较器第二份归收敛批); N1 教训: 行注释与 #[test] 同行吞属性致测试静默过滤, 名称过滤跑是有效检测"
     },
     {
       "id": "screen-mine-settings",
@@ -179,8 +179,8 @@
       "android_evidence": "MineScreen.kt:109-138 + 设置全家族 + SettingsLayout.kt:72,469(基线)",
       "rust_target": "sleepy-app/src/screens/mine",
       "test": "三标题四卡顺序 + 行高 52/68 + 分组圆角 26",
-      "status": "pending",
-      "notes": ""
+      "status": "in_progress",
+      "notes": "screens-4 在飞(BASE f6de8fb): mine 顺序锁+SettingsLayout+设置全家族联动真值表+backup_form 消费 core-6 守卫+about 许可清单"
     },
     {
       "id": "screen-import-entry",
@@ -216,7 +216,7 @@
       "rust_target": "sleepy-app/src/jw_login",
       "test": "cookie 提取/UA 重建/viewport 钉宽/下载监听",
       "status": "done",
-      "notes": "wry 0.58.2; Linux GTK 共存 P0 先验; 逐跳 Set-Cookie 回写等价物按校验证"
+      "notes": "wry 0.58.2; Linux GTK 共存 P0 先验; shell-4 收口 a71bc8f..c9f93da (修复轮 1 复审 APPROVED): SEP 方法门读真实 method+RFC6265 host-only/default-path+UA 重建用当前导航 URL; M2 命令代次标记递延宿主运行时批; 平台残余行为归 CI 观察清单"
     },
     {
       "id": "jw-head-families",
@@ -224,8 +224,8 @@
       "android_evidence": "zf_new/qz/kingo_new/chaoxing/classic_eams/wisedu 解析器 + 258 测试类对应子集",
       "rust_target": "sleepy-jw/src/parsers",
       "test": "夹具逐族红绿",
-      "status": "pending",
-      "notes": "约 1680 校覆盖"
+      "status": "done",
+      "notes": "约 1680 校覆盖; jw-3 收口 9d659e8..bc9ac6f (762 passed 3 ignored, 修复轮 1 复审 APPROVED): zf_new/qz/kingo_new/chaoxing/classic_eams/wisedu 全族+eams5 组5 裸括号 9 例锁+winner_of 平票取先单点+FETCH_JS 双独立来源; core 两处分叉封印(kingo sa(']')/ecupl float 负号)归 core 微修批解封; oracle 63 例全量矩阵归 jw-5"
     },
     {
       "id": "jw-secondary-families",
@@ -233,8 +233,8 @@
       "android_evidence": "zf/urp/cf/shuwei/sg_asset + vendored third_party 292 文件",
       "rust_target": "sleepy-jw/src/parsers",
       "test": "vendored sha256 复核 + 夹具",
-      "status": "pending",
-      "notes": "sg_asset JS 桥需脚本执行等价物"
+      "status": "in_progress",
+      "notes": "sg_asset JS 桥需脚本执行等价物; jw-4 在飞(BASE e5270a8): zf 老族/urp/cf/shuwei/sg_asset+vendored 292 sha256; 共享 JwZfVariantHtml 消费 jw-3; jw-3 记档 zf_old VariantTest 3+registry zf_old 2 随批"
     },
     {
       "id": "jw-long-tail",
@@ -251,8 +251,8 @@
       "android_evidence": "widget/ 包五形态 + WidgetSizeCore.kt:24-69 + 滚动归属裁决",
       "rust_target": "sleepy-app/src/widgets",
       "test": "尺寸档位/画廊行缩放/滚动归属/紧凑窗",
-      "status": "pending",
-      "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚"
+      "status": "in_progress",
+      "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚; widgets-1 收口 d207b21..4a16010 (365 passed, 修复轮 1 复审 APPROVED: 竖排域消费 glass-4 单真源/trim 切 grammar/radix16+opt_int 口径; Minor 3+长度闸残余边缘递延); W4/W5 core 入口私有故 widgets 域副本, core 路径收敛时随迁; 悬浮窗宿主接线+管理页归 widgets-2"
     },
     {
       "id": "widgets-management",
