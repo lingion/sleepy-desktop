@@ -15,3 +15,4 @@ pub mod sheets;
 pub mod theme;
 pub mod units;
 pub mod wide_shell;
+pub mod widgets_paint;
