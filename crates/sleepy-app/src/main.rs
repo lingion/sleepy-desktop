@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use sleepy_app::desktop::platform::clock::ProductionClock;
 use sleepy_app::desktop::reminder::Clock;
-use sleepy_app::glass_host::availability::glass_pipeline_available;
+use sleepy_app::glass_host::availability::{glass_pipeline_available, glass_settings_style};
 use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::boot_clock::{BootClock, SystemBootClock};
 use sleepy_app::host::dock_inset::DockOverlaySeam;
@@ -150,6 +150,17 @@ struct ShellApp {
 }
 
 impl ShellApp {
+    /// 设置族风格判定: 修复轮 P1-2 消费能力单点(TintOnly 是 Some 但
+    /// 无玻璃光学能力, 落经典形态), 与 decide_shell_frame 的 glass_available 同源。
+    fn settings_style(&self, ui_style: UiStyle) -> SettingsStyle {
+        glass_settings_style(ui_style == UiStyle::LiquidGlass, self.glass_tier)
+    }
+
+    /// 详情弹层头底色/编辑按钮玻璃判定: 修复轮 P1-2 同样消费能力单点。
+    fn sheet_glass_present(&self) -> bool {
+        self.glass_available
+    }
+
     fn new(prefs: AppPrefs<JsonFilePrefs>, glass_tier: Option<PipelineTier>) -> Self {
         let snapshot = HostPrefsSnapshot::read(&prefs);
         let host = ShellHostState::new(&snapshot.start_view);
@@ -293,8 +304,7 @@ impl eframe::App for ShellApp {
         );
         let scheme = &theme.scheme;
         ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
-        let settings_style =
-            SettingsStyle::resolve(theme.ui_style == UiStyle::LiquidGlass, self.glass_tier.is_some());
+        let settings_style = self.settings_style(theme.ui_style);
         let nav_style = NavStyle::from_theme(&theme, self.glass_tier);
         let ui_style = theme.ui_style;
         let dark = theme.dark;
@@ -718,7 +728,7 @@ impl ShellApp {
                             ui,
                             scheme,
                             ui_style,
-                            self.glass_tier.is_some(),
+                            self.sheet_glass_present(),
                             &sheet,
                         );
                     });
@@ -848,4 +858,44 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Co
     let mut format = text_format(token);
     format.color = color;
     ui.label(egui::text::LayoutJob::single_section(text.to_owned(), format));
+}
+#[cfg(test)]
+mod shell_capability_tests {
+    //! 修复轮 P1-2: 壳层玻璃消费点必须走能力单点, 不是 tier.is_some()。
+    //! TintOnly 是 Some 档但纯 CPU 色块(Ruling 255), 设置族与详情弹层
+    //! 都应落经典形态; Full/BlurVibrancy 才承载玻璃光学。
+    //! 纯内存构造 ShellApp + prefs in_memory, 不开窗口不建渲染上下文。
+
+    use super::*;
+
+    fn app(tier: Option<PipelineTier>) -> ShellApp {
+        ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), tier)
+    }
+
+    #[test]
+    fn settings_style_tint_only_falls_back_to_classic_host() {
+        let app = app(Some(PipelineTier::TintOnly));
+        let style = app.settings_style(UiStyle::LiquidGlass);
+        assert!(style.liquid_glass, "样式输入仍随 prefs");
+        assert!(!style.glass_host_present, "TintOnly 无玻璃光学能力, 宿主判定应为 false");
+        assert!(!style.is_glasmio(), "TintOnly 不得进 glasmio 分支");
+    }
+
+    #[test]
+    fn settings_style_full_and_blur_keep_glass_host() {
+        for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
+            let app = app(Some(tier));
+            assert!(app.settings_style(UiStyle::LiquidGlass).is_glasmio());
+        }
+        let none = app(None);
+        assert!(!none.settings_style(UiStyle::LiquidGlass).glass_host_present);
+    }
+
+    #[test]
+    fn detail_sheet_tint_only_header_is_not_glass() {
+        let app = app(Some(PipelineTier::TintOnly));
+        assert!(!app.sheet_glass_present(), "TintOnly 弹层头底色应走 surfaceContainer 而非透明");
+        let full = self::app(Some(PipelineTier::Full));
+        assert!(full.sheet_glass_present());
+    }
 }
