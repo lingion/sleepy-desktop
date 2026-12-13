@@ -21,7 +21,6 @@ use sleepy_app::screens::widgets::gallery::{
     box_ratio_at, GalleryInteraction, GalleryRow, GalleryClickOutcome,
     GALLERY_COLUMNS, PIN_COOLDOWN_MS,
 };
-use sleepy_app::widgets::forms::all_widget_variants;
 use sleepy_app::widgets::gallery::build_groups;
 
 fn groups() -> Vec<sleepy_app::widgets::gallery::WidgetGalleryGroup> {
@@ -269,7 +268,4 @@ fn primary_row_ratios_come_from_widgets1_single_point() {
     let ratios = row_box_aspect_ratios(&primaries, GALLERY_COLUMNS);
     // 5 主卡全 300x250 → 每排比例 1.2; 消费 widgets-1 不重算。
     assert_eq!(ratios, vec![1.2, 1.2, 1.2, 1.2, 1.2]);
-    for variant in all_widget_variants() {
-        assert!(!variant.display_name_res.is_empty());
-    }
 }

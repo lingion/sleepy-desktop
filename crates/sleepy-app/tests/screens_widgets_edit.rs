@@ -43,7 +43,7 @@ use sleepy_app::screens::widgets::edit::{
     TodayPreviewPlan, TwoDayPreviewPlan, OtherPreviewRoute,
 };
 use sleepy_app::widgets::appearance::{TodayWidgetAppearance, PRESET_BACKGROUND_HEXES};
-use sleepy_app::widgets::forms::{all_widget_variants, WidgetVariantInfo};
+use sleepy_app::widgets::forms::{all_widget_variants, edit_wide_grid_applies_to, WidgetVariantInfo};
 use sleepy_app::widgets::geometry::{WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings};
 use sleepy_app::widgets::models::{DayData, WeekDisplayStatus};
 use sleepy_app::widgets::preview::WidePreviewStatus;
@@ -146,6 +146,31 @@ fn section_order_wide_grid_receiver_preview_first() {
         vec![EditSection::WideGrid, EditSection::Appearance, EditSection::Schedule, EditSection::Alias],
         "宽网格: 预览在 WideGrid; Compact 不属; Scroll 因 WeekGrid 隐藏"
     );
+}
+
+#[test]
+fn wide_grid_applies_to_four_counterexamples_null_wide_base_grid_and_grid_small() {
+    // WeekGridWideShapeScreenTest 案例 3(:87 sectionOnlyAppliesToTheTwoNewComponents)
+    // 四反例专门断言: null / Wide 抽象基类 / WeekGrid / WeekGridSmall 全不适用,
+    // 仅两新组件(竖直/横向)适用。
+    assert!(!edit_wide_grid_applies_to(None), "null 不适用");
+    assert!(!edit_wide_grid_applies_to(Some("WeekGridWideWidgetProvider")), "Wide 抽象基类不在注册表");
+    assert!(!edit_wide_grid_applies_to(Some("WeekGridWidgetProvider")), "WeekGrid 不适用");
+    assert!(!edit_wide_grid_applies_to(Some("WeekGridSmallWidgetProvider")), "WeekGridSmall 不适用");
+    assert!(edit_wide_grid_applies_to(Some("WeekGridVerticalWidgetProvider")));
+    assert!(edit_wide_grid_applies_to(Some("WeekGridHorizontalWidgetProvider")));
+    // 分区序同口径: 四反例均无 WideGrid 分区。
+    for receiver in [
+        None,
+        Some("WeekGridWideWidgetProvider"),
+        Some("WeekGridWidgetProvider"),
+        Some("WeekGridSmallWidgetProvider"),
+    ] {
+        assert!(
+            !build_edit_sections(receiver).contains(&EditSection::WideGrid),
+            "{receiver:?} 不得出现 WideGrid 分区"
+        );
+    }
 }
 
 #[test]

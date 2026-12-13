@@ -162,7 +162,8 @@ fn behavior_rows_lock_full_order_and_marks_desktop_new() {
             BehaviorRow {
                 kind: BehaviorToggleKind::PositionLocked,
                 label_res: "settings_widget_position_locked",
-                value: position_locked_effective(&settings),
+                // 字面期望: 显式锁定 true 或 穿透 true → 生效 true(禁与实现同源现算)。
+                value: true,
                 desktop_new: true,
             },
         ],
