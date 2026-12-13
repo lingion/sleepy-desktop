@@ -508,12 +508,20 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::suda::matched_features(html),
             exception: None,
         }),
+        // jw-5 jz 族: JwJzParser(generate=父类 markers 链, nativeFeatures
+        // 静态锚只影响 confidence/features)。
+        "jz" => Some(ParserOutput {
+            courses: crate::parsers::jz::generate(html),
+            confidence: crate::parsers::jz::confidence(html),
+            matched_features: crate::parsers::jz::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 65] = [
+pub const IMPLEMENTED_KEYS: [&str; 66] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -531,6 +539,7 @@ pub const IMPLEMENTED_KEYS: [&str; 65] = [
     "umooc",
     "yl",
     "suda_post",
+    "jz",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

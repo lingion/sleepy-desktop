@@ -12,6 +12,7 @@ pub mod common;
 pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
+pub mod jz;
 pub mod kingo;
 pub mod kingo_zx;
 pub mod kingosoft;
