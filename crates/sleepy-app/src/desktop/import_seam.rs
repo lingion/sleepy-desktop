@@ -126,6 +126,29 @@ pub fn decode_import_payload_bytes(bytes: &[u8]) -> Option<(AssocRoute, Vec<u8>)
     Some((route, content))
 }
 
+/// 单实例通道载荷上限 (screens-5 消费端必要面: 防坏帧声明超大长度撑爆内存)。
+pub const MAX_CHANNEL_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+
+/// 长度帧封装 (消费端协议): u32 大端长度 + 载荷原样字节。
+/// 传输接线归 shell-3 (instance.rs 单实例锁语义不动), 本函数只定帧格式。
+pub fn frame_payload(payload: &[u8]) -> Vec<u8> {
+    let mut frame = (payload.len() as u32).to_be_bytes().to_vec();
+    frame.extend_from_slice(payload);
+    frame
+}
+
+/// 长度帧解封: 截断/长度与内容不符/超上限 → None (坏帧不投递不 panic)。
+pub fn unframe_payload(frame: &[u8]) -> Option<&[u8]> {
+    if frame.len() < 4 {
+        return None;
+    }
+    let len = u32::from_be_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
+    if len > MAX_CHANNEL_PAYLOAD_BYTES || frame.len() != 4 + len {
+        return None;
+    }
+    Some(&frame[4..])
+}
+
 /// 字节版打开决策 + 投递: 可路由且内容非空才触达 sink;
 /// 空白判定仅对文本路由生效 (二进制字节无空白语义, ZIP 头可含 0x00)。
 pub fn deliver_open_bytes(path: &str, content: &[u8], sink: &dyn ImportByteSink) -> OpenDecision {

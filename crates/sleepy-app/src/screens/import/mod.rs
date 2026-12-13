@@ -4,3 +4,4 @@
 pub mod ai_prompt;
 pub mod entry;
 pub mod preview_ui;
+pub mod receiver;
