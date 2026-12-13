@@ -487,12 +487,27 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::south_soft::matched_features(html),
             exception: None,
         }),
+        // jw-5 umooc 族: JwUmoocParser(generate 无回退, 声明守卫特判在 select_best_with)。
+        "umooc" => Some(ParserOutput {
+            courses: crate::parsers::umooc::generate(html),
+            confidence: crate::parsers::umooc::confidence(html),
+            matched_features: crate::parsers::umooc::matched_features(html),
+            exception: None,
+        }),
+        // jw-5 yl/suda 族: JwYlParser(generate 空回退 markers 链) /
+        // JwSudaParser(suda_post 单键, DataGrid1/MainWork_DataGrid1 网格)。
+        "yl" => Some(ParserOutput {
+            courses: crate::parsers::yl::generate(html),
+            confidence: crate::parsers::yl::confidence(html),
+            matched_features: crate::parsers::yl::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 62] = [
+pub const IMPLEMENTED_KEYS: [&str; 64] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -507,6 +522,8 @@ pub const IMPLEMENTED_KEYS: [&str; 62] = [
     "wisedu", "whut", "nuit",
     "cumtb", "ahnu", "hfu",
     "south_soft",
+    "umooc",
+    "yl",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
