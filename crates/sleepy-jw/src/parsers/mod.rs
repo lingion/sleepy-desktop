@@ -20,6 +20,7 @@ pub mod classic_eams;
 pub mod cnu;
 pub mod common;
 pub mod cppu;
+pub mod cqu;
 pub mod ctgu;
 pub mod cumtb;
 pub mod eams5;

@@ -588,7 +588,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             })
         }
         // cqu 双路由(:170-173): 以 < 开头且含 print-schedule-table 才是
-        // JwUndergradCParser(layout=cqu); 其余归 JwCquParser(JSON, 单校园批)。
+        // JwUndergradCParser(layout=cqu); 其余归 JwCquParser(JSON, jw-5 修复轮落地)。
         "cqu" => {
             if crate::script::grammar::kotlin_trim_start(html).starts_with('<')
                 && html.contains("print-schedule-table")
@@ -600,7 +600,12 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                     exception: None,
                 })
             } else {
-                None
+                Some(ParserOutput {
+                    courses: crate::parsers::cqu::generate(html),
+                    confidence: crate::parsers::cqu::confidence(html),
+                    matched_features: crate::parsers::cqu::matched_features(html),
+                    exception: None,
+                })
             }
         }
         // jw-5 UndergradClock 族: JwUndergradClockParser(shsmu/ygu, 基类
