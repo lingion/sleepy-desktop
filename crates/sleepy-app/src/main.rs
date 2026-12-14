@@ -411,6 +411,9 @@ impl ShellApp {
             selection_selected: Vec::new(),
             import_toast: None,
             schedule_toast: None,
+            // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败,
+            // 基线 Android HttpURLConnection 构造无对位失败分支; None 时
+            // ParseText 走 ReadFailed 报"网络客户端初始化失败"(桌面新增面)。
             import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
             instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
             channel_rx: None,
@@ -1944,6 +1947,10 @@ impl ShellApp {
             if let Some(transport) = self.import_transport.clone() {
                 self.run_import_parse(&transport);
             } else if let Some(state) = self.import_state.as_mut() {
+                // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败
+                // (TLS 后端初始化), 基线 ImportSheet.kt:1973-1981 的
+                // HttpURLConnection 构造无对位失败分支; 此报错面为桌面
+                // 新增, 复用 ReadFailed 诊断槽, 文案保留。
                 state.report_error(
                     sleepy_app::screens::import::entry::ImportError::ReadFailed,
                     "网络客户端初始化失败",
