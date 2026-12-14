@@ -1036,6 +1036,45 @@ pub fn protocol_display_name(ty: Option<&str>) -> String {
     }
 }
 
+/// JwProtocol.category(:682-709)。协议大类, WebViewLogin UI 提示文案分类;
+/// 表驱动, 未命中与 None 均落 "other"(基线 else 分支)。
+pub fn protocol_category(ty: Option<&str>) -> String {
+    const CATEGORIES: &[(&str, &str)] = &[
+        ("qz_2017", "qz"), ("qz_2024", "qz"), ("qz_fspt", "qz"), ("qz_ustb", "qz"),
+        ("zf_cls", "zf"),
+        ("simc", "other"),
+        ("qz_single_node", "qz"), ("qz_njust", "qz"), ("qz_wit", "qz"),
+        ("qz_ecust", "qz"), ("qz_ahut", "qz"), ("qz_bjfu", "qz"),
+        ("qz", "qz"), ("qz_old", "qz"), ("qz_crazy", "qz"), ("qz_br", "qz"),
+        ("qz_with_node", "qz"), ("qz_app", "qz"), ("qz_ieas", "qz"),
+        ("ucas", "other"),
+        ("zf", "zf"), ("zf_1", "zf"), ("zf_new", "zf"),
+        ("urp", "urp"), ("urp_new", "urp"),
+        ("kingo_new", "other"), ("kingo_zx", "other"), ("jz", "other"), ("south_soft", "other"),
+        ("login_chaoxing", "other"), ("shuwei_json", "other"), ("umooc", "other"), ("yl", "other"),
+        ("suda_post", "other"), ("cumtb", "other"), ("xju_post", "other"), ("thu", "other"),
+        ("nwpu_post", "other"), ("new_urp_super", "other"),
+        ("ecupl", "other"), ("ecupl_script", "other"), ("ecupl_super", "other"), ("scau", "other"),
+        ("wisedu", "wisedu"),
+        ("cqu", "cqu"),
+        ("chaoxing", "chaoxing"),
+        ("boya_pp", "other"),
+        ("eams5", "eams5"),
+        ("classic_eams", "other"), ("kust", "other"), ("nuit", "other"),
+        ("seu", "other"), ("zju", "other"), ("ustc", "other"), ("scu", "other"), ("neu", "other"), ("whut", "other"),
+        ("sg_asset", "other"),
+        ("bjtu", "other"),
+        ("yethan", "other"),
+        ("hnust", "hnust"), ("hniu", "hnust"),
+        ("cf", "cf"), ("cf_new", "cf"),
+        ("pku", "other"), ("bnuz", "other"),
+    ];
+    match ty {
+        None => "other".to_string(),
+        Some(t) => CATEGORIES.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()).unwrap_or_else(|| "other".to_string()),
+    }
+}
+
 /// JwImportReport(JwImportReport.kt)。
 pub struct JwImportReport;
 
