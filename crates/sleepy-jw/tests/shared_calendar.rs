@@ -242,3 +242,34 @@ fn strict_date_parsing_and_monday_helpers_match_java_time() {
     let monday = chrono::NaiveDate::from_ymd_opt(2026, 8, 31).unwrap();
     assert_eq!(monday_of(monday), monday);
 }
+// ---- optstring-microfix: calendar 安卓 API35 生产面 ----
+// 显式 null → "null" → 日期解析失败(与 JVM 空串同拒绝, 行为锁);
+// 对位 JwSourceCalendar.kt:58-59 / JwShsmuCaptureCalendar.kt:30-34。
+
+// 判别点 = shsmu bind 的 Curriculum isBlank 守卫(JwShsmuCaptureCalendar.kt:50):
+// Curriculum=null 安卓 optString → "null" 非 blank → 进入行处理, Start=null
+// 取 "null".take(10) 非法日期 → 行跳过 → bind 成功; JVM 面 "" isBlank → 同样
+// 跳过。为造判别, Start 给合法日期且早于第一周: 安卓进入行 → week 越界 Err;
+// JVM 面 Curriculum="" blank 跳过 → Ok。resolve 的日期拒绝两侧同, 只作行为锁。
+#[test]
+fn android_calendar_null_curriculum_enters_row_processing_in_bind() {
+    let source = r#"{"sleepyShsmuCapture":true,"rangeStart":"2025-09-01","rangeEnd":"2026-01-18","list":[{"Curriculum":null,"Start":"2025-08-25 08:00:00"}]}"#;
+    let result = shsmu::bind(source, "2025-09-01", shsmu::Basis::UserConfirmed);
+    assert_eq!(
+        Err("第一周日期必须覆盖全部已采集课程，请核对开学日期".to_string()),
+        result,
+        "Curriculum=null 安卓口径 \"null\" 非 blank 进入行, Start 早于第一周 → Err; JVM 面空串 isBlank 跳过 → Ok"
+    );
+}
+
+#[test]
+fn android_calendar_null_date_fields_reject_same_as_missing() {
+    let ccibe = r#"{"calendar":{"startTime":null,"allWeek":20}}"#;
+    assert_eq!("", resolve_start_date(ccibe, Some("ccibe"), "not-a-date"));
+    let cppu = r#"{"startDate":null}"#;
+    assert_eq!("", resolve_start_date(cppu, Some("cppu"), "not-a-date"));
+    let root: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+        r#"{"sleepyShsmuCapture":true,"rangeStart":null,"rangeEnd":"2026-09-06","semesterStartBasis":"USER_CONFIRMED","semesterStartDate":"2026-08-31"}"#,
+    ).unwrap();
+    assert_eq!(None, shsmu::resolve(&root), "rangeStart=null → \"null\" 非法日期拒绝(两侧同拒绝行为锁)");
+}

@@ -51,11 +51,11 @@ pub fn date_of_week(start_date: &str, week: i32, day_of_week: i32) -> Option<Nai
     Some(monday_of(start) + Duration::weeks((week - 1) as i64) + Duration::days((day_of_week - 1) as i64))
 }
 
-/// org.json optString(key): NULL/missing -> "", otherwise toString().
+/// org.json optString(key) 安卓 API35 生产面: 缺失 -> "";
+/// 显式 JSON null -> NULL.toString()="null"(JVM 测试面才回 ""); 其余 toString()。
 fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
+        None => String::new(),
         Some(other) => orgjson::value_to_string(other),
     }
 }
