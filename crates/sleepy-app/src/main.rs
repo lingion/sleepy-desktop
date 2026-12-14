@@ -181,6 +181,8 @@ enum Subpage {
     EditTable,
     WidgetManagement,
     WidgetGallery,
+    /// course-edit 批: AddCourseScreen 整页(编辑既有课/新建课/单次课简版)。
+    CourseEdit,
 }
 
 struct ShellApp {
@@ -279,9 +281,15 @@ struct ShellApp {
     show_share_sheet: bool,
     /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
     last_share_payload: Option<sleepy_app::screens::today::share::SharePayload>,
-    /// 义务 11: 详情编辑路由暂存(onEditCourse 消费面; AddCourseScreen
-    /// 全页移植归课程编辑批, 本批落收弹+路由决策)。
+    /// 义务 11: 详情编辑路由暂存(onEditCourse 消费面; course-edit 批接
+    /// CourseEdit 子页真实路由, 暂存保留为进入时刻的课程快照)。
     pending_edit_course: Option<sleepy_core::model::Course>,
+    /// course-edit 批: 课程编辑页会话(remember(editingCourse.id) 重建对位)。
+    course_editor: Option<sleepy_app::screens::edit::course_editor::CourseEditor>,
+    /// course-edit 批: 浮卡落库管线(同屏同表串行; 挂起期间卡钉吸附位)。
+    float_handler: Option<sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler>,
+    /// course-edit 批: 删表确认对话框暂存(表 id; 文案消费 tables::table_delete_message)。
+    delete_table_confirm: Option<i64>,
     /// 详情弹层来源课程(重建 sheet 用, selectedCourse 对位)。
     detail_course: Option<sleepy_core::model::Course>,
     edit_form: EditTableForm,
@@ -428,6 +436,9 @@ impl ShellApp {
             show_share_sheet: false,
             last_share_payload: None,
             pending_edit_course: None,
+            course_editor: None,
+            float_handler: None,
+            delete_table_confirm: None,
             detail_course: None,
             edit_form: EditTableForm {
                 name: String::new(),
@@ -542,6 +553,61 @@ impl ShellApp {
     fn apply_week_bump(&mut self, week: i32) {
         if self.pipeline.change_week(week) {
             self.schedule_week = self.pipeline.selected_week();
+        }
+    }
+
+    /// course-edit 批义务 3: commitFloatDrop 落库回调消费(CourseTableView.kt:800-853)。
+    /// Noop/Dismiss/SpringBack 已由 float_drag 决策模型处置; Submit 走
+    /// FloatOccurrenceHandler.move(起拖页 resolve → 目标格) → saveOccurrence,
+    /// saved → dismiss / 否决 → spring_float_back(C 契约)。
+    fn handle_float_dropped(
+        &mut self, decision: sleepy_app::screens::schedule::float_drag::FloatCommitDecision,
+    ) {
+        use sleepy_app::screens::schedule::float_drag::FloatCommitDecision as D;
+        let (day, node, step) = match decision {
+            D::Submit { day, start_node, step, .. } => (day, start_node, step),
+            // Noop(轻点不提交不弹回)/Dismiss(原位收层)/SpringBack(弹回)
+            // 已在 commit_float_drop 内处置, 宿主零追加动作。
+            _ => return,
+        };
+        let Some(projected) = self.float_state.course.clone() else { return };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+        let week = self.float_state.week;
+        let source_week = self.float_state.origin_week;
+        let mut handler = sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+        handler.start_move(
+            &mut self.repo, &projected, week, day, node, step,
+            sleepy_app::screens::edit::float_occurrence::FloatEditIntent::Move, source_week,
+        );
+        self.float_handler = Some(handler);
+        self.pump_float_handler();
+    }
+
+    /// 浮卡管线推进: 无挂起(几何未变/NOT_FOUND)立即收口; 有挂起等对话框回答。
+    fn pump_float_handler(&mut self) {
+        let Some(handler) = self.float_handler.as_ref() else { return };
+        if let Some(outcome) = handler.outcome() {
+            use sleepy_app::screens::edit::float_occurrence::Outcome;
+            match outcome {
+                Outcome::Saved => {
+                    self.float_state.dismiss();
+                    self.reload_data();
+                }
+                // C 契约: 否决/过期/取消 → 弹回原位浮着(拉伸 pending 随卡保留)。
+                Outcome::Stale | Outcome::Canceled | Outcome::NotFound => {
+                    self.float_state.spring_float_back();
+                }
+            }
+            self.float_handler = None;
+        }
+    }
+
+    /// 浮卡落库对话框回答(确认/返回修改/第三键)。
+    fn answer_float_dialog(&mut self, index: Option<usize>) {
+        if let Some(mut handler) = self.float_handler.take() {
+            handler.resume(&mut self.repo, index);
+            self.float_handler = Some(handler);
+            self.pump_float_handler();
         }
     }
 
@@ -801,7 +867,98 @@ impl ShellApp {
             // 基线 :563-564 state.courses.firstOrNull { it.id } ?: course。
             let resolved = self.pipeline.courses().iter().find(|c| c.id == id).cloned()
                 .unwrap_or(course);
-            self.pending_edit_course = Some(resolved);
+            self.pending_edit_course = Some(resolved.clone());
+            // course-edit 批: AddCourseScreen 全页真实路由(暂存点闭合)。
+            self.open_course_edit(Some(resolved), None);
+        }
+    }
+
+    /// course-edit 批: AddCourseScreen 进页(remember(editingCourse.id) 重建对位)。
+    fn open_course_edit(
+        &mut self, editing: Option<sleepy_core::model::Course>,
+        slot: Option<sleepy_app::screens::edit::course_editor::InitialCourseSlot>,
+    ) {
+        let time_json = self.pipeline.effective_render_time_json()
+            .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
+        let max_std = sleepy_core::time_table::max_standard_node(&time_json);
+        let mut editor = sleepy_app::screens::edit::course_editor::CourseEditor::new(
+            editing, slot, None, max_std,
+        );
+        if editor.editing_course.is_some() {
+            if let Some(tid) = self.pipeline.selected_table_id() {
+                editor.backfill(&self.repo, tid, &time_json);
+            }
+        }
+        self.course_editor = Some(editor);
+        self.push_subpage(Subpage::CourseEdit);
+    }
+
+    /// course-edit 批: CourseEdit 帧动作分派(保存/卡操作/同名 carry/组色草稿)。
+    fn handle_course_edit_action(
+        &mut self, action: sleepy_app::render::edit_paint::CourseEditAction,
+    ) {
+        use sleepy_app::render::edit_paint::CourseEditAction as A;
+        let Some(mut editor) = self.course_editor.take() else { return };
+        self.handle_course_edit_action_inner(&mut editor, action);
+        self.course_editor = Some(editor);
+        // onSaved = reload + 收页(基线 onSaved → navigator.pop)。
+        if self.course_editor.as_ref().is_some_and(|e| e.saved) {
+            self.course_editor = None;
+            self.pending_edit_course = None;
+            self.reload_data();
+            self.close_subpage();
+        }
+    }
+
+    /// course-edit 批: 动作分派本体(editor 已移出 self, 避免双借用)。
+    fn handle_course_edit_action_inner(
+        &mut self, editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
+        action: sleepy_app::render::edit_paint::CourseEditAction,
+    ) {
+        use sleepy_app::render::edit_paint::CourseEditAction as A;
+        match action {
+            A::Back => {}
+            A::Save => {
+                let tid = self.pipeline.selected_table_id();
+                let table = self.pipeline.effective_current_table().cloned();
+                let today = self.data_now().date();
+                editor.perform_save(&mut self.repo, tid, table.as_ref(), "new-group", None, today);
+            }
+            A::AddSlot => editor.add_slot(),
+            A::ToggleBlock(id) => editor.toggle_block(id),
+            A::RemoveBlock(id) => editor.remove_block(id),
+            A::DeleteCourse => editor.delete_confirm = true,
+            A::ConfirmDeleteCourse => {
+                let tid = self.pipeline.selected_table_id();
+                editor.confirm_delete_course(&mut self.repo, tid);
+            }
+            A::CancelDeleteCourse => editor.delete_confirm = false,
+            A::PickGroupColor(hex) => editor.pending_group_color_hex = Some(hex),
+            A::ConfirmGroupColor => editor.confirm_group_color(),
+            A::CancelGroupColor => editor.cancel_group_color(),
+            A::ResetGroupColor => editor.pending_group_color_hex = Some(String::new()),
+            A::ApplyWeeksToAll => editor.apply_weeks_to_all_slots(),
+            A::ShowMore => editor.show_more(),
+            A::Rename => {
+                // 光标回课名框+键盘: 桌面文本焦点归 egui 会话, 模型不动课名。
+            }
+            A::ModifyExisting => {
+                let courses = self.pipeline.courses().to_vec();
+                if let Some(existing) = editor.same_name_course(&courses) {
+                    let time_json = self.pipeline.effective_render_time_json()
+                        .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
+                    let max_std = sleepy_core::time_table::max_standard_node(&time_json);
+                    let mut next = editor.adopt(existing, max_std);
+                    if let Some(tid) = self.pipeline.selected_table_id() {
+                        next.backfill(&self.repo, tid, &time_json);
+                    }
+                    *editor = next;
+                }
+            }
+            A::DialogAnswer(index) => {
+                let today = self.data_now().date();
+                editor.answer(&mut self.repo, index, today);
+            }
         }
     }
 
@@ -1184,8 +1341,11 @@ impl eframe::App for ShellApp {
 
         // 义务 13: 真实手势输入 — egui 指针样本喂手势宿主(上一帧网格快照
         // 供命中/几何, 基线 pointerInput 在布局后处理同序)。长按/拖拽/贴边
-        // 判定驱动同一 CourseFloatState; 落库回调归数据管线(义务 11)。
+        // 判定驱动同一 CourseFloatState; 落库回调 = course-edit 批 Dropped 分支。
         self.feed_float_gestures(ui, now);
+
+        // course-edit 批: 浮卡落库对话框(移动确认/调休目的地/冲突审批)。
+        self.paint_float_dialog(ui, &theme.scheme);
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -1553,7 +1713,13 @@ impl ShellApp {
                         let week = self.float_state.week;
                         self.apply_week_bump(week);
                     }
-                    // Submit 落库回调/编辑页归数据管线批(义务 11 记档)。
+                    // course-edit 批: Dropped(Submit) 落库引擎 —
+                    // begin_move_submit 已由手势宿主钉吸附位(float_gestures:167-169),
+                    // 本分支走 FloatOccurrenceHandler.move → saveOccurrence 回调,
+                    // saved → dismiss / 否决 → spring_float_back(C 契约)。
+                    sleepy_app::host::float_gestures::GestureEffect::Dropped(decision) => {
+                        self.handle_float_dropped(decision);
+                    }
                     _ => {}
                 }
             }
@@ -1758,9 +1924,17 @@ impl ShellApp {
                                 state.select_policy(p);
                             }
                         }
-                        // 删除确认弹窗全链归课程编辑批(记档)。
-                        Some(sleepy_app::render::manage::EditTableAction::Delete) | None => {}
+                        // course-edit 批: 删除确认弹窗全链闭合(文案消费 tables 单点)。
+                        Some(sleepy_app::render::manage::EditTableAction::Delete) => {
+                            if let Some(tid) = self.edit_table_id {
+                                if sleepy_app::screens::manage::tables::table_delete_entry_visible(false) {
+                                    self.delete_table_confirm = Some(tid);
+                                }
+                            }
+                        }
+                        None => {}
                     }
+                    self.paint_delete_table_confirm(ui, scheme);
                     self.paint_conflict_sheet(ui, scheme);
                     self.paint_rebind_dialog(ui, scheme);
                 }
@@ -1771,8 +1945,91 @@ impl ShellApp {
                     }
                 }
                 Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
+                Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
             }
         });
+    }
+
+    /// course-edit 批: AddCourseScreen 绘制消费(决策全部走 screens/edit 模型)。
+    fn paint_course_edit(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(mut editor) = self.course_editor.take() else { return };
+        let courses = self.pipeline.courses().to_vec();
+        let can_save = editor.can_save(&courses);
+        let same_name = editor.same_name_course(&courses).is_some();
+        let summary = self.pipeline.effective_current_table()
+            .map(|t| editor.schedule_summary(t)).unwrap_or_default();
+        let actions = sleepy_app::render::edit_paint::show_course_editor(
+            ui, scheme, &mut editor, can_save, same_name, &summary,
+        );
+        if let Some(err) = editor.save_error.clone() {
+            styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
+        }
+        // 保存管线对话框(destinations/冲突/删除确认)。
+        let dialog_action = editor.dialogs.question.clone().and_then(|q| {
+            sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
+        });
+        self.course_editor = Some(editor);
+        if let Some(a) = dialog_action {
+            self.handle_course_edit_action(a);
+        }
+        for action in actions {
+            self.handle_course_edit_action(action);
+        }
+    }
+
+
+    /// course-edit 批: 浮卡落库对话框绘制与回答回灌。
+    fn paint_float_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(handler) = self.float_handler.as_ref() else { return };
+        let Some(q) = handler.dialogs.question.clone() else { return };
+        if let Some(action) =
+            sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
+        {
+            if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = action {
+                self.answer_float_dialog(index);
+            }
+        }
+    }
+
+    /// course-edit 批: 删表确认链(确认 → repo.deleteTable → VM:694-708 语义:
+    /// manualSelectDone=false + 回退选表; 取消零写入)。
+    fn paint_delete_table_confirm(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(tid) = self.delete_table_confirm else { return };
+        let Some(table) = self.repo.get_table(tid) else {
+            self.delete_table_confirm = None;
+            return;
+        };
+        let count = self.repo.get_courses(tid).len() as i64;
+        let message = sleepy_app::screens::manage::tables::table_delete_message(&table, count);
+        let answer = sleepy_app::render::edit_paint::show_delete_table_confirm(ui, scheme, &message);
+        match answer {
+            sleepy_app::render::edit_paint::DeleteTableAnswer::Confirm => {
+                self.delete_table_confirm = None;
+                self.confirm_delete_table(tid);
+            }
+            sleepy_app::render::edit_paint::DeleteTableAnswer::Cancel => {
+                self.delete_table_confirm = None;
+            }
+            sleepy_app::render::edit_paint::DeleteTableAnswer::None => {}
+        }
+    }
+
+    /// ScheduleViewModel.deleteTable(:694-699) + discardNewTableAndAwait(:707-717)
+    /// 回退语义: 删表 → manualSelectDone 清除 → 回退选表(fallback ?: default ?: first)。
+    fn confirm_delete_table(&mut self, tid: i64) {
+        let fallback = if self.pipeline.selected_table_id() == Some(tid) { None }
+            else { self.pipeline.selected_table_id() };
+        self.repo.delete_table(tid);
+        self.reload_data();
+        let remaining = self.repo.get_all_tables();
+        if let Some(target) = sleepy_app::screens::manage::tables::fallback_table_after_discard(
+            &remaining, tid, fallback,
+        ) {
+            let now = self.data_now();
+            self.pipeline.select_table(&mut self.repo, target, now);
+            self.reload_data();
+        }
+        self.close_subpage();
     }
 
     fn paint_mine_route(
@@ -2798,6 +3055,8 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::EditTable => "编辑课表",
         Subpage::WidgetManagement => "添加或管理桌面小组件",
         Subpage::WidgetGallery => "添加小组件",
+        // course-edit 批: 标题由编辑/新建态在页内决定, 栈标题取编辑课程口径。
+        Subpage::CourseEdit => "编辑课程",
     }
 }
 
@@ -3961,6 +4220,146 @@ mod host_detail_wiring {
         app.handle_detail_edit();
         assert!(app.detail_sheet.is_none(), "先收弹层 (TodayScreen.kt:216)");
         assert_eq!(Some(a.id), app.pending_edit_course.as_ref().map(|c| c.id), "再路由课程");
+        // course-edit 批: 暂存点闭合 — CourseEdit 子页真实路由 + 会话回填。
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::CourseEdit));
+        let editor = app.course_editor.as_ref().unwrap();
+        assert_eq!(editor.editing_course.as_ref().map(|c| c.id), Some(a.id));
+        assert!(editor.blocks.iter().any(|b| b.source_ids.contains(&a.id)), "同组回填命中卡");
+    }
+
+    // ---- course-edit 批: main.rs 三处暂存点/落库/删表链 ----
+
+    #[test]
+    fn course_edit_save_persists_and_closes_subpage() {
+        let (mut app, a, _b) = detail_app();
+        app.open_course_detail(&a);
+        app.handle_detail_edit();
+        {
+            let editor = app.course_editor.as_mut().unwrap();
+            editor.course_alias = "高数别名".into();
+        }
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+        // detail_app 两门课同格重叠: 保存停在冲突审批(基线 v7.10.16u 非阻塞明细);
+        // 「仍然保存」放行后收会话。
+        app.handle_course_edit_action(
+            sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(Some(0)),
+        );
+        assert!(app.course_editor.is_none(), "onSaved 收会话");
+        assert!(app.subpages.is_empty(), "onSaved 收子页");
+        let rows = app.repo.get_courses(a.table_id);
+        assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| c.alias == "高数别名"));
+    }
+
+    #[test]
+    fn course_edit_back_discards_without_write() {
+        let (mut app, a, _b) = detail_app();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        app.open_course_detail(&a);
+        app.handle_detail_edit();
+        app.course_editor.as_mut().unwrap().course_name = "改名不保存".into();
+        app.course_editor = None;
+        app.close_subpage();
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications, "不保存零通知");
+    }
+
+    #[test]
+    fn float_dropped_submit_lands_once_and_dismisses() {
+        use sleepy_app::screens::schedule::float_drag::FloatCommitDecision;
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.float_state.origin_week = 3;
+        app.float_state.dragging = false;
+        let before = app.repo.refresh_widgets_requests();
+        app.handle_float_dropped(FloatCommitDecision::Submit {
+            day_index: 1, day: 2, start_node: 3, step: 2,
+        });
+        // 无撞车 → 确认弹窗挂起; 回答确认后恰一次落库。
+        assert!(app.float_handler.is_some(), "停在移动确认挂起点");
+        app.answer_float_dialog(Some(0));
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.refresh_widgets_requests(), before + 1, "恰一次 onDataChanged");
+        assert!(app.float_state.course.is_none(), "saved → dismiss");
+        let rows = app.repo.get_courses(a.table_id);
+        let moved = rows.iter().find(|c| c.start_week == 3 && c.end_week == 3 && c.group_id == a.group_id).unwrap();
+        assert_eq!((moved.day, moved.start_node, moved.step), (2, 3, 2));
+    }
+
+    #[test]
+    fn float_dropped_submit_cancel_springs_back_with_zero_writes() {
+        use sleepy_app::screens::schedule::float_drag::FloatCommitDecision;
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.float_state.origin_week = 3;
+        let before = app.repo.refresh_widgets_requests();
+        let tick = app.float_state.return_tick;
+        app.handle_float_dropped(FloatCommitDecision::Submit {
+            day_index: 1, day: 2, start_node: 3, step: 2,
+        });
+        app.answer_float_dialog(None);
+        assert_eq!(app.repo.refresh_widgets_requests(), before, "取消零写入");
+        assert!(app.float_state.course.is_some(), "否决 → 弹回原位浮着");
+        assert_eq!(app.float_state.return_tick, tick + 1, "spring_float_back 唤醒归位");
+    }
+
+    #[test]
+    fn float_dropped_noop_dismiss_springback_have_no_extra_host_action() {
+        use sleepy_app::screens::schedule::float_drag::FloatCommitDecision;
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        let before = app.repo.refresh_widgets_requests();
+        for decision in [FloatCommitDecision::Noop, FloatCommitDecision::Dismiss, FloatCommitDecision::SpringBack] {
+            app.handle_float_dropped(decision);
+        }
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.refresh_widgets_requests(), before);
+        assert!(app.float_state.course.is_some(), "决策已由模型处置, 宿主零追加");
+    }
+
+    #[test]
+    fn delete_table_confirm_executes_repo_delete_and_falls_back() {
+        let (mut app, a, _b) = detail_app();
+        let tid = a.table_id;
+        let second = app.repo.insert_table(TimeTable {
+            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        app.open_edit_table(tid);
+        app.delete_table_confirm = Some(tid);
+        app.confirm_delete_table(tid);
+        assert!(app.repo.get_table(tid).is_none(), "确认 → repo 删除");
+        assert_eq!(app.repo.get_courses(tid), vec![], "课程级联删除");
+        assert_eq!(app.pipeline.selected_table_id(), Some(second), "回退选现存表");
+        assert!(app.subpages.is_empty(), "删除后收编辑页");
+    }
+
+    #[test]
+    fn delete_table_cancel_is_zero_write() {
+        let (mut app, a, _b) = detail_app();
+        let tid = a.table_id;
+        app.open_edit_table(tid);
+        app.delete_table_confirm = Some(tid);
+        let before = app.repo.refresh_widgets_requests();
+        // 取消 = 只清暂存(对话框 Cancel 分支), 不触 repo。
+        app.delete_table_confirm = None;
+        assert!(app.repo.get_table(tid).is_some());
+        assert_eq!(app.repo.refresh_widgets_requests(), before);
+    }
+
+    #[test]
+    fn delete_table_message_consumes_tables_single_point() {
+        let (mut app, a, _b) = detail_app();
+        let tid = a.table_id;
+        let table = app.repo.get_table(tid).unwrap();
+        let count = app.repo.get_courses(tid).len() as i64;
+        let msg = sleepy_app::screens::manage::tables::table_delete_message(&table, count);
+        assert!(msg.contains(&table.name));
+        assert!(msg.contains(&format!("共 {count} 门课程")));
+        assert!(sleepy_app::screens::manage::tables::table_delete_confirmed(1), "最后一张也可删");
     }
 }
 
