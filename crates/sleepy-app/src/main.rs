@@ -2152,6 +2152,7 @@ impl ShellApp {
         let parser_warning = sleepy_app::screens::import::thu_warning::thu_parser_warning(
             self.import_effective_type.as_deref(),
             &attempts,
+            &self.repo.prefs().get_language(),
         );
         let mut action = None;
         egui::Area::new(egui::Id::new("import_preview_dialog"))
@@ -4543,6 +4544,7 @@ mod host_thu_warning_wiring {
         let expected = sleepy_app::screens::import::thu_warning::thu_parser_warning(
             Some("thu"),
             &[("thu", thu_attempts().pop().unwrap().1)],
+            "zh-CN",
         )
         .unwrap();
         assert!(

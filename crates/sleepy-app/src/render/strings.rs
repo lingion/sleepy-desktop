@@ -110,6 +110,8 @@ fn en_table(key: &str) -> Option<&'static str> {
         "jw_fetch_no_courses" => Some("Fetched successfully but no courses were parsed: make sure the page shows this semester's timetable and the semester is correct"),
         "jw_fetch_fallback_periods" => Some("Period times were not returned by the portal; filled in automatically with the SWJTU standard timetable"),
         // host-runtime 义务 11: WRONG_PAGE hint 覆盖族(values-en strings.xml:1194/518 逐字)。
+        // 修复轮 1 F2: THU 跳课红条(values-en strings.xml:1195 逐字)。
+        "jw_thu_skipped_courses" => Some("%1$d THU course entries were skipped because details were incomplete or the weeks or times are unsupported. Check the official timetable and add them manually."),
         "jw_err_thu_course_page" => Some("No THU Overall Timetable course script was found. Sign in, open Overall Timetable, select the semester, then tap Import This Page."),
         "jw_err_ucas_sep_portal" => Some("You are still on the UCAS SEP portal page. After signing in, open \"Course Selection System\" from the app list, then import on the timetable page"),
         // host-runtime 义务 11: 复制命名弹窗族(values-en strings.xml:88/470/471/1065 逐字)。

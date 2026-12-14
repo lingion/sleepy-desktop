@@ -11,11 +11,7 @@
 
 use sleepy_jw::registry::ParserOutput;
 
-/// strings.xml:1149 jw_thu_skipped_courses 前段(%1$d 槽前)。
-pub const MSG_THU_SKIPPED_PREFIX: &str = "有 ";
-/// 同键后段(%1$d 槽后)。
-pub const MSG_THU_SKIPPED_SUFFIX: &str =
-    " 条清华课程安排因信息不完整或周次、时段格式不受支持而跳过。请核对教务课表并手动补录。";
+use crate::render::strings::resolve_string_locale;
 
 /// thuSkippedCount 对位(:1161-1164)。attempts = parseHtml 的尝试序
 /// (type, ParserOutput), 取首个 thu 尝试的首个前缀命中 feature。
@@ -39,13 +35,19 @@ pub fn thu_skipped_count(effective_type: Option<&str>, attempts: &[(&str, Parser
 
 /// 预览红条文案(:821-822): TYPE_THU && count>0 → 格式文案, 否则 None。
 /// 空课程错误分支(:1179-1181)消费同一判据, 文案优先于诊断映射。
+/// 修复轮 1 F2: 文案经 strings.rs jw_thu_skipped_courses 单点 %1$d 槽
+/// 格式化(仓内 replacen 惯例), zh/en 按 locale 决议, 禁硬编码常量。
 pub fn thu_parser_warning(
     effective_type: Option<&str>,
     attempts: &[(&str, ParserOutput)],
+    locale: &str,
 ) -> Option<String> {
     let count = thu_skipped_count(effective_type, attempts);
     if count > 0 {
-        Some(format!("{MSG_THU_SKIPPED_PREFIX}{count}{MSG_THU_SKIPPED_SUFFIX}"))
+        Some(
+            resolve_string_locale("jw_thu_skipped_courses", locale)
+                .replacen("%1$d", &count.to_string(), 1),
+        )
     } else {
         None
     }

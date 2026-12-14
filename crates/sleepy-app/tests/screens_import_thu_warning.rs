@@ -6,9 +6,7 @@
 //! 消费端 preview_sections_with_warning 红条已由 screens-5 锁定,
 //! 本批只落宿主生产函数与文案键。
 
-use sleepy_app::screens::import::thu_warning::{
-    thu_parser_warning, thu_skipped_count, MSG_THU_SKIPPED_PREFIX, MSG_THU_SKIPPED_SUFFIX,
-};
+use sleepy_app::screens::import::thu_warning::{thu_parser_warning, thu_skipped_count};
 use sleepy_app::screens::import::preview_ui::PreviewSectionKind;
 use sleepy_jw::registry::ParserOutput;
 
@@ -45,19 +43,35 @@ fn skipped_count_zero_when_type_not_thu_or_feature_absent_or_bad_int() {
 
 #[test]
 fn warning_text_formats_verbatim_zh_and_gates_on_type_and_count() {
+    // 修复轮 1 F2: 文案经 strings.rs jw_thu_skipped_courses 键 %1$d 槽
+    // 格式化(values-zh-rCN strings.xml:1149 逐字), 禁模块内硬编码常量。
     let attempts = vec![("thu", thu_attempt(&["thu:skipped-unsupported=3"]))];
-    let warning = thu_parser_warning(Some("thu"), &attempts).expect("THU 且 count>0 必产红条文案");
-    assert_eq!(
-        warning,
-        format!("{MSG_THU_SKIPPED_PREFIX}3{MSG_THU_SKIPPED_SUFFIX}")
-    );
+    let warning =
+        thu_parser_warning(Some("thu"), &attempts, "zh-CN").expect("THU 且 count>0 必产红条文案");
     assert_eq!(
         warning,
         "有 3 条清华课程安排因信息不完整或周次、时段格式不受支持而跳过。请核对教务课表并手动补录。"
     );
-    assert_eq!(None, thu_parser_warning(Some("qz"), &attempts));
+    assert_eq!(None, thu_parser_warning(Some("qz"), &attempts, "zh-CN"));
     let zero = vec![("thu", thu_attempt(&["thu:skipped-unsupported=0"]))];
-    assert_eq!(None, thu_parser_warning(Some("thu"), &zero));
+    assert_eq!(None, thu_parser_warning(Some("thu"), &zero, "zh-CN"));
+}
+
+#[test]
+fn warning_text_en_locale_formats_english_single_point() {
+    // 修复轮 1 F2: en locale 路径生效(values-en strings.xml:1195 逐字)。
+    let attempts = vec![("thu", thu_attempt(&["thu:skipped-unsupported=2"]))];
+    let warning =
+        thu_parser_warning(Some("thu"), &attempts, "en").expect("en 路径同判据产文案");
+    assert_eq!(
+        warning,
+        "2 THU course entries were skipped because details were incomplete or the weeks or times are unsupported. Check the official timetable and add them manually."
+    );
+    assert!(
+        sleepy_app::render::strings::resolve_string_locale("jw_thu_skipped_courses", "en")
+            .starts_with("%1$d THU course entries"),
+        "英文真源 = strings.rs 单点 en_table"
+    );
 }
 
 #[test]
@@ -80,7 +94,7 @@ fn red_banner_section_consumes_host_warning_first_in_order() {
     .unwrap();
     let preview = sleepy_jw::pipeline::preview::create_import_preview(parsed, 0, "", &[], Vec::new(), "");
     let attempts = vec![("thu", thu_attempt(&["thu:skipped-unsupported=2"]))];
-    let warning = thu_parser_warning(Some("thu"), &attempts).unwrap();
+    let warning = thu_parser_warning(Some("thu"), &attempts, "zh-CN").unwrap();
     let sections =
         sleepy_app::screens::import::preview_ui::preview_sections_with_warning(&preview, Some(&warning));
     assert_eq!(PreviewSectionKind::ParserWarning, sections[0].kind);
