@@ -393,3 +393,26 @@ fn source_metadata_long_path_ascii_and_bounds_are_preserved() {
     let neg = r#"{"schemaVersion":1,"config":{"defaultBreakDuration":-1}}"#;
     assert!(sleepy_jw::draft::JwSgSourceMetadata::read(neg).is_none());
 }
+
+// ---- optstring-microfix: 双参 optString 安卓 API35 生产面 ----
+// 安卓 optString(k,fb) 对显式 JSON null 返回 "null" 而非 fallback
+// (双 oracle /tmp/optstring_audit/optstring_null_android_sdk35.txt);
+// 对位 JwImportDraft.kt:80 phase / :194 aliases(JSONArray.optString(i,""))。
+
+#[test]
+fn android_draft_phase_null_rejects_whole_snapshot() {
+    let snap = snapshot();
+    let text = mutate(&snap, |v| v["phase"] = Value::Null);
+    assert!(JwImportDraftCodec::from_json(&text).is_none(),
+        "phase=null 安卓口径 \"null\" 非合法相位 → 整份拒绝; JVM 面回落默认相位接受");
+}
+
+#[test]
+fn android_draft_aliases_null_element_becomes_literal_null_alias() {
+    let snap = snapshot();
+    let text = mutate(&snap, |v| v["school"]["aliases"] = json!(["哈工程", null]));
+    let decoded = JwImportDraftCodec::from_json(&text)
+        .expect("aliases null 元素安卓口径成 \"null\" 别名, 草稿保留");
+    assert_eq!(vec!["哈工程".to_string(), "null".to_string()], decoded.school.aliases,
+        "JSONArray.optString(i,\"\") 对 null 返回 \"null\"; JVM 面空串触发整校拒收");
+}

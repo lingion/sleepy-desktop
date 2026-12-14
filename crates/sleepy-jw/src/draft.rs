@@ -20,10 +20,12 @@ use crate::script::grammar::kotlin_trim;
 /// UTF-16 迭代增补平面拒/i32 溢出拒/不 trim), 本地副本与同步义务已删。
 pub use sleepy_core::format::kotlin_to_int as kotlin_to_int_or_null;
 
-/// JSONObject.optString(key, fallback): NULL/缺失 → fallback, 其余 toString。
+/// JSONObject.optString(key, fallback) 安卓 API35 生产面: 缺失 → fallback;
+/// 显式 JSON null → NULL.toString()="null"(不落 fallback, JVM 测试面才落);
+/// 其余 toString。双 oracle 见 audit-optstring-null.md §1。
 fn opt_string(map: &Map<String, Value>, key: &str, fallback: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => fallback.to_string(),
+        None => fallback.to_string(),
         Some(v) => value_to_string(v),
     }
 }
@@ -189,10 +191,8 @@ impl JwImportDraftCodec {
         let mut aliases = Vec::new();
         if let Some(arr) = opt_array(map, "aliases") {
             for item in arr {
-                let alias = match item {
-                    Value::Null => String::new(),
-                    v => value_to_string(v),
-                };
+                // JSONArray.optString(index, "") 安卓口径: null 元素 → "null"。
+                let alias = value_to_string(item);
                 if kotlin_trim(&alias).is_empty() {
                     return None;
                 }
