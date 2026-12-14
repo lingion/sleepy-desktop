@@ -6,6 +6,7 @@ pub mod easing;
 pub mod float_host;
 pub mod golden_meta;
 pub mod grid_card_paint;
+pub mod icons;
 pub mod import;
 pub mod manage;
 pub mod measure;
