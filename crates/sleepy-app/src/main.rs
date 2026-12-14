@@ -290,6 +290,8 @@ struct ShellApp {
     float_handler: Option<sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler>,
     /// course-edit 批: 删表确认对话框暂存(表 id; 文案消费 tables::table_delete_message)。
     delete_table_confirm: Option<i64>,
+    /// course-edit 修复轮 1: 单次课调整弹窗(浮卡「调整本次」入口, OccurrenceEditor)。
+    occurrence_editor: Option<sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor>,
     /// 详情弹层来源课程(重建 sheet 用, selectedCourse 对位)。
     detail_course: Option<sleepy_core::model::Course>,
     edit_form: EditTableForm,
@@ -439,6 +441,7 @@ impl ShellApp {
             course_editor: None,
             float_handler: None,
             delete_table_confirm: None,
+            occurrence_editor: None,
             detail_course: None,
             edit_form: EditTableForm {
                 name: String::new(),
@@ -581,6 +584,48 @@ impl ShellApp {
         );
         self.float_handler = Some(handler);
         self.pump_float_handler();
+    }
+
+    /// 修复轮 1: 浮卡「调整本次/删除本次」入口(基线浮框菜单 OccurrenceEditor)。
+    /// 悬停/点击浮卡即开菜单态; startInEdit=true 直接表单态。
+    fn open_occurrence_editor_from_float(&mut self, start_in_edit: bool) {
+        let Some(course) = self.float_state.course.clone() else { return };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+        let week = self.float_state.week;
+        let display_date = sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
+        let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
+        let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(&course, display_date, &transfers)
+        else { return };
+        self.occurrence_editor = Some(
+            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(occ, table, start_in_edit),
+        );
+    }
+
+    /// OccurrenceEditor 帧动作分派(菜单态/表单态/对话框回答)。
+    fn handle_occurrence_edit_action(
+        &mut self, action: sleepy_app::render::edit_paint::OccurrenceEditAction,
+    ) {
+        use sleepy_app::render::edit_paint::OccurrenceEditAction as A;
+        let Some(mut editor) = self.occurrence_editor.take() else { return };
+        match action {
+            A::Dismiss => {
+                self.occurrence_editor = None;
+                return;
+            }
+            A::Adjust => editor.editing = true,
+            A::Save => editor.save(&mut self.repo, false),
+            A::Delete => editor.save(&mut self.repo, true),
+            A::Answer(index) => editor.answer(&mut self.repo, index),
+            A::SetDate(date) => editor.date = date,
+        }
+        if editor.dismissed {
+            // saveOccurrence 返 true → onDismiss: 收弹窗 + 浮卡收层 + 重载。
+            self.float_state.dismiss();
+            self.occurrence_editor = None;
+            self.reload_data();
+            return;
+        }
+        self.occurrence_editor = Some(editor);
     }
 
     /// 浮卡管线推进: 无挂起(几何未变/NOT_FOUND)立即收口; 有挂起等对话框回答。
@@ -1512,6 +1557,47 @@ impl eframe::App for ShellApp {
             sleepy_app::render::float_host::paint_float_card(
                 ui, &paint_state, &env, scheme, &style, dark, |_| argb,
             );
+            // 修复轮 1: 浮卡「调整本次」可达入口(基线浮框 edit 菜单项;
+            // 浮框 popup 像素面归渲染批, 本批以卡下按钮落可达性)。
+            // 拖拽/落库挂起期间不出入口(基线浮框随拖拽隐藏)。
+            if !self.float_state.dragging && self.float_handler.is_none() && self.occurrence_editor.is_none() {
+                let mut open_adjust = false;
+                egui::Area::new(egui::Id::unique("float_adjust_entry"))
+                    .fixed_pos(egui::pos2(paint_state.x, paint_state.y + paint_state.height + 4.0))
+                    .show(ui.ctx(), |ui| {
+                        if ui.button(resolve_string("occurrence_adjust")).clicked() {
+                            open_adjust = true;
+                        }
+                    });
+                if open_adjust {
+                    self.open_occurrence_editor_from_float(true);
+                }
+            }
+        }
+        // 编辑弹窗(OccurrenceEditor)绘制与动作回灌。
+        if self.occurrence_editor.is_some() {
+            let mut editor = self.occurrence_editor.take().unwrap();
+            let mut actions = sleepy_app::render::edit_paint::show_occurrence_editor(ui, scheme, &mut editor);
+            let dialog_action = editor.dialogs.question.clone().and_then(|q| {
+                sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
+            });
+            self.occurrence_editor = Some(editor);
+            if let Some(a) = dialog_action {
+                if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = a {
+                    self.handle_occurrence_edit_action(
+                        sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(index),
+                    );
+                }
+            }
+            if actions.is_empty() {
+                // 无动作: 保持弹窗。
+            } else {
+                let first = actions.remove(0);
+                self.handle_occurrence_edit_action(first);
+                for a in actions {
+                    self.handle_occurrence_edit_action(a);
+                }
+            }
         }
         // 义务 12: 边缘预览条(CourseTableView.kt:1468-1484) — 拖拽压边
         // 期间左右各挂一候选, 容器 = 课表外壳矩形(paint_schedule 逐帧登记)。
@@ -4337,6 +4423,56 @@ mod host_detail_wiring {
         let left = app.repo.get_courses(tid);
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].course_name, "化学", "删 A 课不连带删 B 课");
+    }
+
+    #[test]
+    fn occurrence_editor_adjust_entry_from_float_card_saves_only_this_week() {
+        // 修复轮 1 P1 接线: 浮卡「调整本次」入口 → OccurrenceEditor 弹窗可达,
+        // 改地点保存只覆盖本周(基线 OccurrenceRoomEditPipelineTest 同口径)。
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.float_state.dragging = false;
+        app.open_occurrence_editor_from_float(true);
+        assert!(app.occurrence_editor.is_some(), "调整本次打开即表单态");
+        {
+            let ed = app.occurrence_editor.as_mut().unwrap();
+            assert!(ed.editing);
+            ed.room = "B202".into();
+        }
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Save,
+        );
+        // detail_app 两课同格 → 撞车审批放行。
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(Some(0)),
+        );
+        assert!(app.occurrence_editor.is_none(), "saved → dismiss 收弹窗");
+        assert!(app.float_state.course.is_none(), "saved → 浮卡收层");
+        let rows = app.repo.get_courses(a.table_id);
+        let moved = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        assert_eq!(moved.room, "B202");
+        assert!(rows.iter().filter(|c| c.group_id == a.group_id && c.id == a.id)
+            .all(|c| c.room == a.room && !c.in_week(3)), "其余周次地点不动");
+    }
+
+    #[test]
+    fn occurrence_editor_delete_entry_removes_only_this_week() {
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.open_occurrence_editor_from_float(false);
+        assert!(!app.occurrence_editor.as_ref().unwrap().editing);
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Delete,
+        );
+        // 删除确认 destructive 弹窗 → 确认。
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(Some(0)),
+        );
+        assert!(app.occurrence_editor.is_none());
+        let rows = app.repo.get_courses(a.table_id);
+        assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| !c.in_week(3)));
     }
 
     #[test]

@@ -676,3 +676,90 @@ fn field(ui: &mut Ui, label_key: &str, value: &mut String) {
     ui.label(resolve_string(label_key));
     ui.add(egui::TextEdit::singleline(value));
 }
+/// 修复轮 1 接线: OccurrenceEditor 弹窗帧动作(OccurrenceEditor.kt:41-278)。
+#[derive(Debug, Clone, PartialEq)]
+pub enum OccurrenceEditAction {
+    Dismiss,
+    Adjust,
+    Save,
+    Delete,
+    Answer(Option<usize>),
+    SetDate(chrono::NaiveDate),
+}
+
+/// 单次课调整弹窗(OccurrenceEditor ModalBottomSheet :135-243):
+/// 菜单态(调整本次/删除本次) vs 表单态(日期/节次滑杆或文本框/自定义时间/地点/保存)。
+/// 决策全消费 screens/edit::occurrence_editor 已锁模型。
+pub fn show_occurrence_editor(
+    ui: &mut Ui, scheme: &WakeUpColorScheme,
+    editor: &mut crate::screens::edit::occurrence_editor::OccurrenceEditor,
+) -> Vec<OccurrenceEditAction> {
+    use OccurrenceEditAction as A;
+    let mut actions = Vec::new();
+    let title = editor.occurrence.course.course_name.clone();
+    let subtitle = format!(
+        "{} · {}",
+        editor.occurrence.display_date.format("%Y-%m-%d"),
+        crate::screens::today::model::node_string(&editor.occurrence.course),
+    );
+    egui::Window::new(title)
+        .collapsible(false).resizable(false)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
+        .show(ui.ctx(), |ui| {
+            ui.colored_label(scheme.on_surface_variant, subtitle);
+            if !editor.editing {
+                // 菜单态(:151-156): 调整本次 → 表单态; 删除本次 → 删除确认。
+                if ui.button(resolve_string("occurrence_adjust")).clicked() {
+                    actions.push(A::Adjust);
+                }
+                if ui.add(egui::Button::new(resolve_string("occurrence_delete")).fill(scheme.error_container)).clicked() {
+                    actions.push(A::Delete);
+                }
+            } else {
+                // 表单态: 日期 + 节次(标准域滑杆/非常规文本框) + 自定义时间 + 地点。
+                ui.horizontal(|ui| {
+                    ui.label(resolve_string("occurrence_date"));
+                    ui.label(editor.date.format("%Y-%m-%d").to_string());
+                });
+                if editor.standard_range {
+                    // 标准区间卡: 双头滑杆替换两文本框(:176-205, 用户裁决「跟编辑节次完全对齐」)。
+                    let (s, e) = editor.display_range();
+                    ui.label(crate::screens::edit::occurrence_editor::node_summary(s, e));
+                    range_drag(ui, s, e, 1, editor.max_std, |ns, ne| {
+                        editor.set_slider_values(ns, ne);
+                    });
+                    if editor.ghost_visible() {
+                        ui.colored_label(scheme.on_surface_variant, "◌ 原节次");
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(resolve_string("occurrence_node"));
+                        ui.add(egui::TextEdit::singleline(&mut editor.node).desired_width(50.0));
+                        ui.label(resolve_string("occurrence_step"));
+                        ui.add(egui::TextEdit::singleline(&mut editor.step).desired_width(50.0));
+                    });
+                }
+                let mut custom = editor.custom;
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut custom, resolve_string("occurrence_custom_time")).changed() {
+                        editor.set_custom(custom);
+                    }
+                });
+                if editor.custom {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut editor.start).desired_width(60.0));
+                        ui.add(egui::TextEdit::singleline(&mut editor.end).desired_width(60.0));
+                    });
+                }
+                ui.label(resolve_string("course_room"));
+                ui.add(egui::TextEdit::singleline(&mut editor.room));
+                if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("occurrence_save"))).clicked() {
+                    actions.push(A::Save);
+                }
+            }
+            if let Some(err) = &editor.error {
+                ui.colored_label(scheme.error, err);
+            }
+        });
+    actions
+}
