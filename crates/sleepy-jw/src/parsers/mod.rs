@@ -42,6 +42,7 @@ pub mod kingo;
 pub mod kingo_zx;
 pub mod kingosoft;
 pub mod kust;
+pub mod neu;
 pub mod nua;
 pub mod nuit;
 pub mod nwpu_post;
