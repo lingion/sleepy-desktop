@@ -93,10 +93,76 @@ fn android_time_slot_null_clocks_become_literal_null_not_smart_default() {
     assert_eq!("08:45", rows[0].end);
 }
 
+// ---- container-fold: time_table 双参包装容器口径(安卓 API35 生产面) ----
+// 双 oracle: /tmp/optstring_audit/optstring_null_android_sdk35.txt object/array 行 —
+// 对象 {"a":1} 与数组 [1,2] optString 两侧均返回 toString 紧凑 JSON, 不折 fallback。
+// 对位基线 TimeTableUtils.kt:450-452(JSONObject.optString 双参)。
 #[test]
-fn time_slot_container_clocks_keep_fallback_out_of_scope() {
-    // 容器口径偏差(安卓 toString vs 桌面 fallback)不属本批, 锁现状不变。
+fn android_time_slot_container_clocks_become_compact_json_not_smart_default() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":{},"end":[]}]"#);
-    assert_eq!("08:00", rows[0].start, "容器仍走 fallback(本批禁顺手改)");
-    assert_eq!("09:40", rows[0].end, "node1 smart_end_default=09:40");
+    assert_eq!("{}", rows[0].start,
+        "start 为对象时安卓 optString 返回紧凑文本, JVM 面才折 fallback 08:00");
+    assert_eq!("[]", rows[0].end, "end 为数组时安卓返回紧凑文本 \"[]\"; JVM 面折 09:40");
+
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"a":1},"end":"08:45"}]"#);
+    assert_eq!(r#"{"a":1}"#, rows[0].start, "嵌套对象 → 紧凑 JSON 文本");
+
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":[1,2],"end":"08:45"}]"#);
+    assert_eq!("[1,2]", rows[0].start, "数组 → 紧凑 JSON 文本");
+
+    let rows = parse_time_slot_rows(r#"[{"node":1,"end":"08:45"}]"#);
+    assert_eq!("08:00", rows[0].start, "缺键(opt==null)才折 smart fallback");
+
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":null,"end":"08:45"}]"#);
+    assert_eq!("null", rows[0].start, "显式 null 仍 \"null\"(optstring 批口径不回退)");
+}
+
+// 键序判别: 安卓 LinkedHashMap 插入序; serde_json 默认 Map=BTreeMap 字母序,
+// 若解析路径走 serde_json 默认, toString 会给出 {"a":2,"z":1}(红)。
+#[test]
+fn android_time_slot_container_object_keys_keep_insertion_order() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"z":1,"a":2},"end":"08:45"}]"#);
+    assert_eq!(r#"{"z":1,"a":2}"#, rows[0].start,
+        "安卓 JSONObject.toString 保插入序 z 前 a 后; 字母序实现输出 a 在前");
+}
+
+// 容器内数字走 JSONObject.numberToString: Double 精确 longValue 回环
+// (1.0→1), -0 特判(-0.0→-0), 与 jw orgjson number_to_string_double 同口径。
+#[test]
+fn android_time_slot_container_numbers_use_number_to_string() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"a":1.0,"b":-0.0,"c":1.5},"end":"08:45"}]"#);
+    assert_eq!(r#"{"a":1,"b":-0,"c":1.5}"#, rows[0].start,
+        "numberToString: 1.0→1(精确回环), -0.0→-0, 1.5→1.5");
+}
+
+// 容器内字符串经 JSONObject.quote 安卓面: '/' 恒转义, U+2028/2029 不转义。
+#[test]
+fn android_time_slot_container_strings_use_android_quote() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"k":"a/b\u2028c"},"end":"08:45"}]"#);
+    assert_eq!("{\"k\":\"a\\/b\u{2028}c\"}", rows[0].start,
+        "安卓 JSONStringer.string: / → \\/, U+2028 原样");
+}
+
+// ordered_value_to_string: KeyOrder 保序面; Leaf(无排序信息)段退化 serde
+// Map 现有遍历序(字母序), 但数字/转义仍走安卓口径, 逐字对位 jw orgjson.rs
+// AndroidValue::java_to_string 段。
+#[test]
+fn android_orgjson_ordered_value_to_string_leaf_uses_android_scalar_semantics() {
+    let value: serde_json::Value = serde_json::from_str(
+        r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#,
+    ).unwrap();
+    assert_eq!(r#"{"a":{"x":[2,-0],"y":1},"s":"a\/b","z":1}"#,
+        orgjson::ordered_value_to_string(&value, &orgjson::KeyOrder::Leaf),
+        "无 KeyOrder 时按 serde Map 现有遍历序(字母序), 数字/转义仍走安卓面");
+}
+
+// ordered_value_to_string + 解析 sidecar: 插入序完整保留(多键乱序判别)。
+#[test]
+fn android_orgjson_ordered_value_to_string_with_sidecar_keeps_insertion_order() {
+    let (value, order) = orgjson::strict_value_ordered(
+        r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#,
+    ).unwrap();
+    assert_eq!(r#"{"z":1,"a":{"y":1,"x":[2,-0]},"s":"a\/b"}"#,
+        orgjson::ordered_value_to_string(&value, &order),
+        "sidecar 保序: z 前 a 后, 嵌套 y 前 x 后; numberToString 1.0→1, -0.0→-0");
 }

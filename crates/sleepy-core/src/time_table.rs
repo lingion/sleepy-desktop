@@ -189,16 +189,26 @@ fn org_opt_int(obj: &serde_json::Map<String, serde_json::Value>, key: &str, fall
     }
 }
 
-/// org.json optString(key, fallback): String 原样; Number/Bool 强转字符串;
-/// 显式 null 安卓 API35 口径 → "null"(JVM 测试面才折 fallback); 缺失/嵌套 fallback
-/// (容器口径偏差另行评估, 不属本批 null 范围, 保持现状)。
-fn org_opt_string(obj: &serde_json::Map<String, serde_json::Value>, key: &str, fallback: &str) -> String {
+/// org.json optString(key, fallback) 安卓 API35 生产面(TimeTableUtils.kt:450-452):
+/// String 原样; Number/Bool 强转字符串; 显式 null → "null"; 对象/数组 →
+/// toString 紧凑 JSON(键保插入序, 数字 numberToString, 字符串 android_quote);
+/// 缺键(opt==null)才 fallback。双 oracle: audit-optstring-null.md §1。
+fn org_opt_string(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    order: &crate::wakeup::compat::orgjson::KeyOrder,
+    key: &str,
+    fallback: &str,
+) -> String {
     match obj.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         Some(serde_json::Value::Bool(b)) => b.to_string(),
         Some(serde_json::Value::Null) => "null".to_string(),
-        _ => fallback.to_string(),
+        Some(v) => crate::wakeup::compat::orgjson::ordered_value_to_string(
+            v,
+            order.child(&[key]).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
+        ),
+        None => fallback.to_string(),
     }
 }
 
@@ -223,22 +233,27 @@ pub fn parse_time_slot_rows(time_json: &str) -> Vec<TimeSlotRow> {
             })
             .collect::<Vec<_>>()
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(time_json) else {
+    // 基线 JSONArray(timeJson) 构造路径: org.json 词法(宽容单引号/裸键/尾逗号),
+    // 键插入序 LinkedHashMap。serde_json 默认 Map=BTreeMap 字母序且严格解析,
+    // 容器 toString 键序与解析宽容度都会偏离, 故走 compat orgjson 保序入口。
+    let Some((value, order)) = crate::wakeup::compat::orgjson::strict_value_ordered(time_json) else {
         return fallback();
     };
     let Some(arr) = value.as_array() else {
         return fallback();
     };
+    let array_orders = order.array_items();
     let mut rows = Vec::with_capacity(arr.len());
     for (i, item) in arr.iter().enumerate() {
         let Some(obj) = item.as_object() else {
             return fallback();
         };
+        let row_order = array_orders.get(i).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
         rows.push(TimeSlotRow {
             node: org_opt_int(obj, "node", (i + 1) as i32),
-            start: org_opt_string(obj, "start", smart_start_default((i + 1) as i32)),
-            end: org_opt_string(obj, "end", smart_end_default((i + 1) as i32)),
-            edge_class: parse_edge_class(&org_opt_string(obj, "edge", "")),
+            start: org_opt_string(obj, row_order, "start", smart_start_default((i + 1) as i32)),
+            end: org_opt_string(obj, row_order, "end", smart_end_default((i + 1) as i32)),
+            edge_class: parse_edge_class(&org_opt_string(obj, row_order, "edge", "")),
         });
     }
     rows
