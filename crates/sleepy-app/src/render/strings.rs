@@ -144,6 +144,11 @@ fn en_table(key: &str) -> Option<&'static str> {
         "select_courses_count" => Some("%1$d of %2$d selected"),
         "back" => Some("Back"),
         "course_detail_title" => Some("Course Details"),
+        // host-runtime 义务 11 (u11s): 顶栏撤回族(values-en strings.xml:82-85 逐字)。
+        "schedule_undo" => Some("Undo"),
+        "schedule_undo_none" => Some("Nothing to undo"),
+        "schedule_redo" => Some("Redo"),
+        "schedule_redo_none" => Some("Nothing to redo"),
         // host-runtime 义务 11: 编辑保存错误族(values-en strings.xml:96/103/104 逐字)。
         "edit_table_max_week_error" => Some("Total weeks must be a positive whole number"),
         "edit_table_period_loading" => Some("Schedule timing data is still loading. Try again shortly."),
@@ -246,6 +251,11 @@ fn zh_table(key: &str) -> &str {
         "select_courses_count" => "已选 %1$d / 共 %2$d 门",
         "back" => "返回",
         "course_detail_title" => "课程详情",
+        // host-runtime 义务 11 (u11s): 顶栏撤回族(values strings.xml:86-89 逐字)。
+        "schedule_undo" => "撤回",
+        "schedule_undo_none" => "没有可撤回的操作",
+        "schedule_redo" => "取消撤回",
+        "schedule_redo_none" => "没有可取消的撤回",
         "mine_refresh_widgets" => "刷新所有小组件",
         // host-runtime 义务 12: 边缘预览条周文案(values-zh-rCN strings.xml:856 逐字)。
         "schedule_week_prefix" => "第 %1$d 周",

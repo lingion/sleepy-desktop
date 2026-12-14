@@ -251,6 +251,9 @@ struct ShellApp {
     selection_selected: Vec<String>,
     /// import_success snackbar(:584-590) 折算短条(真实 Toast 平台面 CI)。
     import_toast: Option<String>,
+    /// u11s: 课表顶栏撤回失败 Toast(ScheduleScreen.kt:280-294,
+    /// schedule_undo_none/schedule_redo_none; 真实 Toast 平台面 CI)。
+    schedule_toast: Option<String>,
     import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
     // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
     instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
@@ -398,6 +401,7 @@ impl ShellApp {
             selection_groups: Vec::new(),
             selection_selected: Vec::new(),
             import_toast: None,
+            schedule_toast: None,
             import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
             instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
             channel_rx: None,
@@ -1553,13 +1557,38 @@ impl ShellApp {
         // 义务 11: 顶栏分享触发点(ScheduleScreen.kt:840-843 schedule_share)。
         // 周导航/加课按钮的完整顶栏归渲染批, 图标资源缺位走文字按钮(assets 批),
         // 本批只落分享入口最小行, 记档接缝。
+        // u11s: 历史区 hasUndo||hasRedo 才挂载(:669-673), 各半按自身
+        // 快照启用(:956-960); 图标 Undo/Redo 资源缺位走文字按钮(assets 批)。
+        let has_undo = self.repo.undo().has_snapshot();
+        let has_redo = self.repo.undo().has_redo_snapshot();
+        let mut undo_clicked = false;
+        let mut redo_clicked = false;
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Button::new(resolve_string("schedule_share_table")).frame(false)).clicked() {
                     self.open_share_sheet();
                 }
+                if has_undo || has_redo {
+                    if ui.add_enabled(has_redo, egui::Button::new(resolve_string("schedule_redo")).frame(false)).clicked() {
+                        redo_clicked = true;
+                    }
+                    if ui.add_enabled(has_undo, egui::Button::new(resolve_string("schedule_undo")).frame(false)).clicked() {
+                        undo_clicked = true;
+                    }
+                }
             });
         });
+        if undo_clicked {
+            self.handle_undo_click();
+        }
+        if redo_clicked {
+            self.handle_redo_click();
+        }
+        // u11s: 失败 Toast 短条上屏(真实 Toast 平台面 CI, 与 backup_toast
+        // 同款折算); 下一次成功操作不清除, 与安卓 Toast 自然超时语义记档。
+        if let Some(msg) = &self.schedule_toast {
+            styled_label(ui, msg, TypeToken::BodySmall, scheme.on_surface_variant);
+        }
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
         // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
@@ -2502,6 +2531,30 @@ impl ShellApp {
                     state.report_raw_error(&msg);
                 }
             }
+        }
+    }
+
+    /// u11s: onUndo(ScheduleScreen.kt:278-286) — undoLastChange 失败 →
+    /// Toast schedule_undo_none; 成功管线内部已重跑装载链, 宿主同步周字段。
+    fn handle_undo_click(&mut self) {
+        let now = self.data_now();
+        if self.pipeline.undo_last_change(&mut self.repo, now) {
+            self.schedule_week = self.pipeline.selected_week();
+            self.schedule_max_week = self.pipeline.display_max_week();
+        } else {
+            self.schedule_toast = Some(resolve_string("schedule_undo_none"));
+        }
+    }
+
+    /// u11s: onRedo(ScheduleScreen.kt:287-295) — redoLastUndo 失败 →
+    /// Toast schedule_redo_none。
+    fn handle_redo_click(&mut self) {
+        let now = self.data_now();
+        if self.pipeline.redo_last_undo(&mut self.repo, now) {
+            self.schedule_week = self.pipeline.selected_week();
+            self.schedule_max_week = self.pipeline.display_max_week();
+        } else {
+            self.schedule_toast = Some(resolve_string("schedule_redo_none"));
         }
     }
 
@@ -4268,5 +4321,113 @@ mod host_import_preview_wiring {
         assert!(!app.pure_period_confirm_enabled(), "空白禁点");
         app.pure_period_name = "新作息".to_owned();
         assert!(app.pure_period_confirm_enabled());
+    }
+}
+
+#[cfg(test)]
+mod host_undo_topbar_wiring {
+    //! host-runtime 义务 11 (u11s): 课表顶栏撤回/取消撤回接线。
+    //! 基线 ScheduleScreen.kt:278-295 onUndo/onRedo → viewModel 失败 →
+    //! Toast schedule_undo_none/schedule_redo_none; :669-673 顶栏历史区
+    //! hasUndo||hasRedo 才挂载, :956-960 各按自身快照启用。
+    //! 管线 undo_last_change/redo_last_undo(f787908)已存在, 本单元只接
+    //! 触发点+失败 toast+挂载判据。零窗口零 GPU。
+
+    use super::*;
+    use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
+    use sleepy_core::model::TimeTable;
+
+    fn undo_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        // 种子走 DAO 直插: repo.insert_table 本身捕获快照(基线可撤回),
+        // 空历史断言需要零快照起点。
+        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            is_default: true,
+            ..TimeTable::default()
+        });
+        app.reload_data();
+        (app, id)
+    }
+
+    fn rename_via_checked_update(app: &mut ShellApp, id: i64, name: &str) {
+        let mut table = app.repo.get_table(id).unwrap();
+        table.name = name.to_owned();
+        app.repo.update_table_checked(&table);
+        app.reload_data();
+    }
+
+    #[test]
+    fn undo_click_restores_snapshot_and_reloads() {
+        let (mut app, id) = undo_app();
+        rename_via_checked_update(&mut app, id, "乙");
+        assert!(app.repo.undo().has_snapshot());
+        app.handle_undo_click();
+        assert_eq!("甲", app.repo.get_table(id).unwrap().name, "快照回滚");
+        assert_eq!(
+            "甲",
+            app.pipeline.tables().iter().find(|t| t.id == id).unwrap().name,
+            "装载链重跑",
+        );
+        assert_eq!(None, app.schedule_toast, "成功无 toast");
+    }
+
+    #[test]
+    fn undo_click_without_snapshot_toasts_undo_none() {
+        let (mut app, _id) = undo_app();
+        app.handle_undo_click();
+        assert_eq!(Some("没有可撤回的操作".to_owned()), app.schedule_toast);
+    }
+
+    #[test]
+    fn redo_click_after_undo_restores_and_empty_redo_toasts() {
+        let (mut app, id) = undo_app();
+        rename_via_checked_update(&mut app, id, "乙");
+        app.handle_undo_click();
+        assert!(app.repo.undo().has_redo_snapshot());
+        app.handle_redo_click();
+        assert_eq!("乙", app.repo.get_table(id).unwrap().name, "取消撤回回到改后值");
+        assert_eq!(None, app.schedule_toast);
+        app.handle_redo_click();
+        assert_eq!(Some("没有可取消的撤回".to_owned()), app.schedule_toast);
+    }
+
+    #[test]
+    fn topbar_history_mounts_only_with_snapshot_and_enables_per_side() {
+        let (mut app, id) = undo_app();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let texts = |app: &mut ShellApp| -> Vec<String> {
+            let mut out = ctx.run_ui(input(), |ui| {
+                app.paint_schedule(ui, &scheme, false, neutral);
+            });
+            out.textures_delta.clear();
+            out.shapes.iter().filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            }).collect()
+        };
+        let none = texts(&mut app);
+        assert!(!none.iter().any(|t| t == "撤回"), "无快照历史区不挂载");
+        assert!(!none.iter().any(|t| t == "取消撤回"));
+        rename_via_checked_update(&mut app, id, "乙");
+        let with_undo = texts(&mut app);
+        assert!(with_undo.iter().any(|t| t == "撤回"), "有 undo 快照挂载");
+        assert!(with_undo.iter().any(|t| t == "取消撤回"), "历史区两按钮同挂载");
     }
 }
