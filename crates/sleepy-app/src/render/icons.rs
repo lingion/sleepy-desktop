@@ -17,12 +17,14 @@
 //!   (CourseSelectionSheet.kt:17-18), 实体即 ArrowBack, 已归并。
 //!
 //! 渲染约束: 零新 crate 依赖。epaint 0.38 tessellate_path 仅支持凸多边形
-//! 扇形三角化, Material 图标含凹多边形/孔洞, 故本层自行耳切三角化 +
-//! 孔洞桥接, 产 epaint::Mesh(Shape::Mesh), 单色 tint。fill-rule 按 SVG
-//! 属性(本库 96 实体全部 nonzero 缺省, 解析器同时支持 evenodd)。
-//! 弧线 A/a 命令已实现(端点→中心参数化→贝塞尔近似), 96 Material 实体
-//! 与 20 自绘矢量中仅 ic_notification_location/ic_notification_time 含
-//! 弧线, 偏差以采样点最大距离实测记档(报告弧线表)。
+//! 扇形三角化, Material 图标含凹多边形/孔洞/嵌套岛, 故本层自行扫描线
+//! 梯形分解(顶点 y 分带 + 带中线求交 + 填充规则取 span), 产 epaint::Mesh
+//! (Shape::Mesh), 单色 tint。fill-rule 按 SVG 属性(本库 96 实体全部
+//! nonzero 缺省, 解析器同时支持 evenodd)。
+//! 弧线 A/a 命令已实现(端点→中心参数化→贝塞尔近似)。含弧线实体共 6:
+//! Material 2(location_on/palette outlined, circle 转 A) + 自绘 4
+//! (ic_edit/ic_launcher_monochrome/ic_notification_location/ic_notification_time),
+//! 偏差以采样点最大径向距离实测记档(报告弧线表, r=10 半圆 <0.003 单位)。
 
 use std::sync::Arc;
 
