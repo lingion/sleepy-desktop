@@ -1,7 +1,6 @@
 //! UndergradClock 族(shsmu/ygu)。基线 JwUndergradClockParser.kt(b356e2349)。
 //! JwUndergradRoundTwoBatchFourTest 7 例 + JwShsmuConfirmedOriginTest 8 例逐字对位。
-//! JwShsmuDraftOriginTest 3 例归收口批(草稿 codec 面, datedCourseOrigin 校验已在
-//! draft.rs 落地, 本批只核对归属不重复搬入)。JwImportViewModel.parseHtmlStatic
+//! JwShsmuDraftOriginTest 3 例已搬入 tests/longtail_shsmu_draft_origin.rs(收口批落地)。JwImportViewModel.parseHtmlStatic
 //! 帧遍历腿尚未移植, 解析/注册/草稿三腿在 imported() 内断言。
 
 use sleepy_jw::calendar::{date_of_week, resolve_start_date, shsmu};
