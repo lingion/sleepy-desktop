@@ -4,4 +4,5 @@
 
 pub mod course_occurrence;
 pub mod meeting_block;
+pub mod save_dialogs;
 pub mod validation;
