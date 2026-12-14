@@ -590,3 +590,135 @@ fn android_goo_struct_fields() {
 fn android_exact_floats_constant() {
     assert_eq!(LIQUID_GLASS_EXACT_FLOATS, 144);
 }
+
+// ---------------------------------------------------------------------
+// 修复轮 1: NaN 传播语义(Math.max/min 对位)与单点轮廓语义
+// ---------------------------------------------------------------------
+
+use sleepy_glass::contour::{kotlin_max_f32, kotlin_max_f64, kotlin_min_f32, kotlin_min_f64};
+
+// Java Math.max: 任一操作数 NaN 即返回该 NaN; ±0 取向 +0。
+#[test]
+fn android_kotlin_max_java_semantics() {
+    assert!(kotlin_max_f64(1.0, f64::NAN).is_nan());
+    assert!(kotlin_max_f64(f64::NAN, 1.0).is_nan());
+    assert_eq!(kotlin_max_f64(-0.0, 0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(kotlin_max_f64(0.0, -0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(kotlin_max_f64(-0.0, -0.0).to_bits(), (-0.0f64).to_bits());
+    assert_eq!(kotlin_max_f64(2.0, 1.0), 2.0);
+    assert!(kotlin_max_f32(1.0, f32::NAN).is_nan());
+    assert_eq!(kotlin_max_f32(-0.0, 0.0).to_bits(), 0.0f32.to_bits());
+}
+
+// Java Math.min: 任一操作数 NaN 即返回该 NaN; ±0 取向 -0。
+#[test]
+fn android_kotlin_min_java_semantics() {
+    assert!(kotlin_min_f64(1.0, f64::NAN).is_nan());
+    assert!(kotlin_min_f64(f64::NAN, 1.0).is_nan());
+    assert_eq!(kotlin_min_f64(0.0, -0.0).to_bits(), (-0.0f64).to_bits());
+    assert_eq!(kotlin_min_f64(-0.0, 0.0).to_bits(), (-0.0f64).to_bits());
+    assert_eq!(kotlin_min_f64(0.0, 0.0).to_bits(), 0.0f64.to_bits());
+    assert!(kotlin_min_f32(1.0, f32::NAN).is_nan());
+    assert_eq!(kotlin_min_f32(0.0, -0.0).to_bits(), (-0.0f32).to_bits());
+}
+
+// roundOf NaN 传播(Geometry.kt:316-317): 半径或短边 NaN → NaN; -0 半径 → +0。
+#[test]
+fn android_round_of_nan_propagates() {
+    assert!(liquid_glass_round_of(Size2::new(150.0, 31.0), f32::NAN).is_nan());
+    assert!(liquid_glass_round_of(Size2::new(f32::NAN, 31.0), 5.0).is_nan());
+    assert!(liquid_glass_round_of(Size2::new(150.0, f32::NAN), 5.0).is_nan());
+    assert_eq!(liquid_glass_round_of(Size2::new(150.0, 31.0), -0.0).to_bits(), 0.0f32.to_bits());
+}
+
+// cornerCurves NaN 半径全链传播: 48 槽全 NaN(基线 max/min 不吞 NaN)。
+#[test]
+fn android_corner_curves_nan_radius_propagates() {
+    let curves = liquid_glass_corner_curves(Size2::new(100.0, 60.0), LiquidGlassCornerRadii::uniform(f32::NAN));
+    assert!(curves.iter().all(|v| v.is_nan()), "NaN radius must poison all 48 slots");
+}
+
+// shineTurns: 无效 round 让第 1..6 转折角 NaN, 末项 PI/2 保持。
+#[test]
+fn android_shine_turns_nan_round_propagates() {
+    let turns = liquid_glass_shine_turns(Size2::new(150.0, 31.0), f32::NAN);
+    assert_eq!(turns.len(), 8);
+    for entry in &turns[1..7] {
+        assert!(entry.0.is_nan(), "turn must be NaN, got {}", entry.0);
+    }
+    assert_eq!(turns[7].0.to_bits(), (std::f64::consts::PI / 2.0).to_bits());
+}
+
+// superellipseOctant NaN 半径: 不走 <=1e-3 早退, n/joint/radius 全 NaN。
+#[test]
+fn android_superellipse_octant_nan_radius_propagates() {
+    let oct = superellipse_octant(50.0, f64::NAN);
+    assert!(oct.n.is_nan());
+    assert!(oct.joint.x.is_nan() && oct.joint.y.is_nan());
+    assert!(oct.radius.is_nan());
+    assert!(oct.center.x.is_nan() && oct.center.y.is_nan());
+}
+
+// profile: NaN 点经 min/max 传播写入 NaN 槽, 不是有限伪值。
+#[test]
+fn android_profile_nan_point_poisons_slot() {
+    let contours = vec![vec![Vec::new(f32::NAN, 0.0), Vec::new(10.0, 0.0)]];
+    let profile = liquid_glass_profile(&contours, Vec::new(0.0, 0.0));
+    assert!(profile[0].is_nan(), "NaN point must poison slot 0, got {}", profile[0]);
+}
+
+// goo: NaN 药丸坐标经 maxDimension/minDimension 传播到 pillCurves。
+#[test]
+fn android_goo_nan_pill_propagates() {
+    let pills = [Rect2::new(0.0, 0.0, f32::NAN, 28.0)];
+    let packed = liquid_glass_goo_uniforms(&pills, &[], None);
+    // uPillCurves 区段 32..56: 8 个 n/joint/radius 槽应含 NaN。
+    assert!(packed[32..56].iter().any(|v| v.is_nan()), "NaN pill must poison pill curves");
+}
+
+// 单点轮廓: 基线 PathMeasure 长度 0, getPosTan 返回该点,
+// cross 的 facing<1e-9 分支写入一个槽(正对 +x 时 slot0=距离)。
+#[test]
+fn android_single_point_contour_writes_one_slot() {
+    let profile = liquid_glass_profile(&[vec![Vec::new(30.0, 0.0)]], Vec::new(0.0, 0.0));
+    assert_eq!(profile[0].to_bits(), 30.0f32.to_bits());
+    // 非轴对齐单点: 方向不落在整数转折上, 不写槽。
+    let off = liquid_glass_profile(&[vec![Vec::new(10.0, 3.0)]], Vec::new(0.0, 0.0));
+    assert!(off.iter().all(|v| *v == 0.0), "off-axis single point writes no slot");
+}
+
+// ---------------------------------------------------------------------
+// 修复轮 1: 缓存键装箱 Float.equals 语义(修复项 3)
+// ---------------------------------------------------------------------
+
+// NaN 半径键: Kotlin data class equals NaN==NaN 为真 → 二次 obtain 命中同一实例。
+#[test]
+fn android_cache_nan_radii_key_hits() {
+    let mut cache = LiquidGlassContourCache::default();
+    let bounds = Rect2::new(0.0, 0.0, 100.0, 60.0);
+    let radii = Radii::make_radius(f32::NAN);
+    let first_id = cache.obtain(bounds, radii).path.id();
+    let second_id = cache.obtain(bounds, radii).path.id();
+    assert_eq!(first_id, second_id, "NaN radii key must hit cache (boxed Float.equals)");
+}
+
+// ±0 半径键: 装箱 Float.equals +0.0 != -0.0 → 两键各自实例。
+#[test]
+fn android_cache_signed_zero_radii_keys_distinct() {
+    let mut cache = LiquidGlassContourCache::default();
+    let bounds = Rect2::new(0.0, 0.0, 100.0, 60.0);
+    let pos = cache.obtain(bounds, Radii::make_radius(0.0)).path.id();
+    let neg = cache.obtain(bounds, Radii::make_radius(-0.0)).path.id();
+    assert_ne!(pos, neg, "+0 and -0 radii keys must not alias");
+}
+
+// NaN bounds 键同理命中(Rect2 也是 data class)。
+#[test]
+fn android_cache_nan_bounds_key_hits() {
+    let mut cache = LiquidGlassContourCache::default();
+    let bounds = Rect2::new(0.0, 0.0, f32::NAN, 60.0);
+    let radii = Radii::make_radius(5.0);
+    let first_id = cache.obtain(bounds, radii).path.id();
+    let second_id = cache.obtain(bounds, radii).path.id();
+    assert_eq!(first_id, second_id);
+}

@@ -130,6 +130,22 @@ fn superellipse_outline(w: f32, h: f32, r: f32) -> OutlinePath {
     OutlinePath::new(build_path(Rect2::new(0.0, 0.0, w, h), Radii::make_radius(r)))
 }
 
+/// 矩形多边形轮廓(直线段; 其弧长度量与基线 PathMeasure 语义替身逐位一致)。
+fn rect_outline(w: f32, h: f32) -> OutlinePath {
+    use sleepy_glass::shape::PathOp;
+    OutlinePath::new(vec![
+        PathOp::Move { x: 0.0, y: 0.0 },
+        PathOp::Line { x: w, y: 0.0 },
+        PathOp::Line { x: w, y: h },
+        PathOp::Line { x: 0.0, y: h },
+        PathOp::Close,
+    ])
+}
+
+// 黄金剖面位模式(与 contour_parity android_parity_profile_rect_* 同源)。
+const GOLDEN_P100: [u32; 64] = [0x42480000u32, 0x4248f7bcu32, 0x424beb11u32, 0x4250ffdcu32, 0x42587a7bu32, 0x4262c712u32, 0x4257fe8au32, 0x423d2838u32, 0x4229b4a4u32, 0x421b3cbbu32, 0x421052a1u32, 0x4208110bu32, 0x4201e317u32, 0x41facca1u32, 0x41f4b3aeu32, 0x41f12948u32, 0x41f00000u32, 0x41f12948u32, 0x41f4b3aeu32, 0x41facca1u32, 0x4201e317u32, 0x4208110bu32, 0x421052a1u32, 0x421b3cbbu32, 0x4229b4a4u32, 0x423d2838u32, 0x4257fe8au32, 0x4262c712u32, 0x42587a7bu32, 0x4250ffdcu32, 0x424beb11u32, 0x4248f7bcu32, 0x42480000u32, 0x4248f7bcu32, 0x424beb11u32, 0x4250ffdcu32, 0x42587a7bu32, 0x4262c712u32, 0x4257fe8au32, 0x423d2838u32, 0x4229b4a4u32, 0x421b3cbbu32, 0x421052a1u32, 0x4208110bu32, 0x4201e317u32, 0x41facca1u32, 0x41f4b3aeu32, 0x41f12948u32, 0x41f00000u32, 0x41f12948u32, 0x41f4b3aeu32, 0x41facca1u32, 0x4201e317u32, 0x4208110bu32, 0x421052a1u32, 0x421b3cbbu32, 0x4229b4a4u32, 0x423d2838u32, 0x4257fe8au32, 0x4262c712u32, 0x42587a7bu32, 0x4250ffdcu32, 0x424beb11u32, 0x4248f7bcu32];
+const GOLDEN_P150: [u32; 64] = [0x42960000u32, 0x4296b9cdu32, 0x4298f04du32, 0x4255955cu32, 0x42220389u32, 0x42038627u32, 0x41df31b1u32, 0x41c3765cu32, 0x41af5cccu32, 0x41a0696cu32, 0x4195222fu32, 0x418c9a25u32, 0x41863775u32, 0x41819464u32, 0x417cdbceu32, 0x41793331u32, 0x41780000u32, 0x41793331u32, 0x417cdbceu32, 0x41819464u32, 0x41863775u32, 0x418c9a25u32, 0x4195222fu32, 0x41a0696cu32, 0x41af5cccu32, 0x41c3765cu32, 0x41df31b1u32, 0x42038627u32, 0x42220389u32, 0x4255955cu32, 0x4298f04du32, 0x4296b9cdu32, 0x42960000u32, 0x4296b9cdu32, 0x4298f04du32, 0x4255955cu32, 0x42220389u32, 0x42038627u32, 0x41df31b1u32, 0x41c3765cu32, 0x41af5cccu32, 0x41a0696cu32, 0x4195222fu32, 0x418c9a25u32, 0x41863775u32, 0x41819464u32, 0x417cdbceu32, 0x41793331u32, 0x41780000u32, 0x41793331u32, 0x417cdbceu32, 0x41819464u32, 0x41863775u32, 0x418c9a25u32, 0x4195222fu32, 0x41a0696cu32, 0x41af5cccu32, 0x41c3765cu32, 0x41df31b1u32, 0x42038627u32, 0x42220389u32, 0x4255955cu32, 0x4298f04du32, 0x4296b9cdu32];
+
 // uCurves 直通 cornerCurves(已对拍), uCircularCorners 归 fill_head 不重写。
 #[test]
 fn android_fill_contour_curves_from_corner_curves() {
@@ -251,27 +267,27 @@ fn android_profile_three_branches() {
     // outline 在但无 exact → 现算 profile(中心=pane 中点参与射线),
     // 但基线 :484-485 的 uProfileCenters 只取 firstContour; 本分支
     // firstContour 缺席, centers 保持全零(基线怪癖照搬)。
-    let outline = superellipse_outline(300.0, 120.0, 26.0);
+    // 用多边形轮廓逐值位级锁(矩形弧长与基线 PathMeasure 语义替身逐位一致,
+    // 黄金值同 contour_parity profile_rect_100x60; 曲线轮廓受展平容差影响
+    // 无法位级锁, 其回归由 contour_parity 的曲线剖面用例覆盖)。
+    let outline = rect_outline(150.0, 31.0);
     let mut u = GlassUniforms::zeroed();
     let input = ContourInput { outline: Some(&outline), ..contour_input() };
     fill_contour(&mut u, &input, &style);
-    assert!(u.u_profile.iter().any(|v| *v > 0.0));
+    let expected_profile: [u32; 64] = GOLDEN_P150;
+    assert_eq!(u.u_profile.map(bits), expected_profile);
     assert_eq!(u.u_profile_centers.map(bits), [0u32; 4]);
 
-    // dual → 两条轮廓各自中心与剖面。
-    let second = superellipse_outline(100.0, 40.0, 20.0);
+    // dual → 两条轮廓各自中心与剖面, 逐值位级(矩形黄金值)。
+    let second = rect_outline(100.0, 60.0);
     let mut u = GlassUniforms::zeroed();
     let input = ContourInput { dual_contours: Some((&outline, &second)), ..contour_input() };
     fill_contour(&mut u, &input, &style);
-    assert!(u.u_profile.iter().any(|v| *v > 0.0));
-    assert!(u.u_profile2.iter().any(|v| *v > 0.0));
-    // 中心来自 Compose Rect.center(bounds), bounds 是含控制点的保守包,
-    // 可略越出矩形 → 中心与标称 (w/2,h/2) 可有 1 ULP 差, 按容差断言。
-    let expected_centers = [150.0f32, 60.0, 50.0, 20.0];
-    for i in 0..4 {
-        assert!((u.u_profile_centers[i] - expected_centers[i]).abs() < 1e-3,
-            "center[{i}] actual={} expected={}", u.u_profile_centers[i], expected_centers[i]);
-    }
+    let expected2: [u32; 64] = GOLDEN_P100;
+    assert_eq!(u.u_profile.map(bits), expected_profile);
+    assert_eq!(u.u_profile2.map(bits), expected2);
+    // 矩形 bounds 无控制点外扩, 中心精确 = (w/2,h/2), 位级断言。
+    assert_eq!(u.u_profile_centers.map(bits), [75.0f32, 15.5, 50.0, 30.0].map(bits));
 }
 
 // uContourStroke: analyticStroke 分支与 opacity 钳制(build :488-492)。
@@ -473,4 +489,24 @@ fn android_two_stage_assembly_layout_contract_unchanged() {
     assert_eq!(u.u_shape.map(bits), [150.0f32, 31.0, 20.0, 2.5].map(bits));
     // exact 接受(单轮廓 + outline 在 + goo null)→ uOutlined=4。
     assert_eq!(bits(u.u_outlined), bits(4.0));
+}
+
+// 修复轮 1: minimumShine floor 的 NaN 传播(Math.max 对位)。
+#[test]
+fn android_shine_minimum_floor_nan_propagates() {
+    let style = LiquidGlassStyle::new(Color::TRANSPARENT);
+    let rim = LiquidGlassRim {
+        side: 0.0,
+        corner: 0.0,
+        flat: 0.0,
+        shine: f64::NAN,
+        minimum_shine: 0.10,
+        screen_minimum_shine: true,
+        analytic_stroke: false,
+    };
+    let mut u = GlassUniforms::zeroed();
+    let input = ContourInput { rim: Some(&rim), ..contour_input() };
+    fill_contour(&mut u, &input, &style);
+    assert!(u.u_shine_lit.iter().all(|v| v.is_nan()), "NaN shine must poison lit");
+    assert!(u.u_shine_floor_lit.iter().all(|v| v.is_nan()), "NaN floor delta must propagate");
 }

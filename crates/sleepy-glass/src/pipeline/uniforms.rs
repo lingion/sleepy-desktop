@@ -308,7 +308,7 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
         if rim.minimum_shine > 0.0 {
             for index in 8..16 {
                 let previous = shine[index];
-                shine[index] = previous.max(rim.minimum_shine as f32);
+                shine[index] = crate::contour::kotlin_max_f32(previous, rim.minimum_shine as f32);
                 if rim.screen_minimum_shine {
                     floor_light[index - 8] = shine[index] - previous;
                 }

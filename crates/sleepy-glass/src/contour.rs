@@ -63,6 +63,59 @@ impl LiquidGlassCornerRadii {
 }
 
 // ---------------------------------------------------------------------
+// Java Math.max/min 语义助手(修复轮 1)
+// ---------------------------------------------------------------------
+// Kotlin kotlin.math.max/min 编译为 Math.max/min: 任一操作数 NaN 即返回 NaN;
+// max 对 ±0 取向 +0, min 取向 -0。Rust f32/f64::max/min 吞 NaN 且 ±0 取向不定,
+// 基线语义点一律走本助手。coerceIn 对位 clamp 不在此列(NaN 双假返原值, 两语言一致)。
+
+/// Java `Math.max(double, double)`。
+pub fn kotlin_max_f64(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        return f64::NAN;
+    }
+    if a == 0.0 && b == 0.0 {
+        // +0 优先: 只要有一个 +0 就返回 +0。
+        return if a.to_bits() == 0 || b.to_bits() == 0 { 0.0 } else { -0.0 };
+    }
+    if a >= b { a } else { b }
+}
+
+/// Java `Math.min(double, double)`。
+pub fn kotlin_min_f64(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        return f64::NAN;
+    }
+    if a == 0.0 && b == 0.0 {
+        // -0 优先。
+        return if a.to_bits() != 0 || b.to_bits() != 0 { -0.0 } else { 0.0 };
+    }
+    if a <= b { a } else { b }
+}
+
+/// Java `Math.max(float, float)`。
+pub fn kotlin_max_f32(a: f32, b: f32) -> f32 {
+    if a.is_nan() || b.is_nan() {
+        return f32::NAN;
+    }
+    if a == 0.0 && b == 0.0 {
+        return if a.to_bits() == 0 || b.to_bits() == 0 { 0.0 } else { -0.0 };
+    }
+    if a >= b { a } else { b }
+}
+
+/// Java `Math.min(float, float)`。
+pub fn kotlin_min_f32(a: f32, b: f32) -> f32 {
+    if a.is_nan() || b.is_nan() {
+        return f32::NAN;
+    }
+    if a == 0.0 && b == 0.0 {
+        return if a.to_bits() != 0 || b.to_bits() != 0 { -0.0 } else { 0.0 };
+    }
+    if a <= b { a } else { b }
+}
+
+// ---------------------------------------------------------------------
 // Double 向量(Geometry.kt:61-66)
 // ---------------------------------------------------------------------
 
@@ -143,7 +196,7 @@ fn octant_fit(ratio: f64) -> (f64, f64) {
     }
     let [r0, n0, k0] = OCTANT_FITS[index];
     let [r1, n1, k1] = OCTANT_FITS[index + 1];
-    let t = (0.0f64).max((ratio - r0) / (r1 - r0));
+    let t = kotlin_max_f64(0.0, (ratio - r0) / (r1 - r0));
     (n0 * (1.0 - t) + n1 * t, 1.0 - 1.0 / (k0 * (1.0 - t) + k1 * t))
 }
 
@@ -162,7 +215,7 @@ pub fn superellipse_octant(a: f64, radius: f64) -> LiquidGlassOctant {
     let chord_x = meet - joint.x;
     let chord_y = meet - joint.y;
     let chord_distance = (chord_x * chord_x + chord_y * chord_y).sqrt();
-    let reach = (0.0f64.max(arc * arc - (chord_x * chord_x + chord_y * chord_y) / 4.0)).sqrt();
+    let reach = kotlin_max_f64(0.0, arc * arc - (chord_x * chord_x + chord_y * chord_y) / 4.0).sqrt();
     let center_x = (joint.x + meet) / 2.0 + chord_y / chord_distance * reach;
     let center_y = (joint.y + meet) / 2.0 - chord_x / chord_distance * reach;
     LiquidGlassOctant {
@@ -233,10 +286,10 @@ impl OutlinePath {
         let mut right = f32::NEG_INFINITY;
         let mut bottom = f32::NEG_INFINITY;
         let mut visit = |x: f32, y: f32| {
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x);
-            bottom = bottom.max(y);
+            left = kotlin_min_f32(left, x);
+            top = kotlin_min_f32(top, y);
+            right = kotlin_max_f32(right, x);
+            bottom = kotlin_max_f32(bottom, y);
         };
         for op in &self.ops {
             match *op {
@@ -291,11 +344,11 @@ impl OutlinePath {
 /// Compose `Rect.minDimension` / `maxDimension` 语义(goo 药丸消费)。
 /// shape.rs 的固有函数只消费不改, 扩展在本地。
 fn rect_min_dimension(rect: Rect2) -> f32 {
-    rect.width().min(rect.height())
+    kotlin_min_f32(rect.width(), rect.height())
 }
 
 fn rect_max_dimension(rect: Rect2) -> f32 {
-    rect.width().max(rect.height())
+    kotlin_max_f32(rect.width(), rect.height())
 }
 
 /// 已展平轮廓的等弧长度量(PathMeasure 对位物)。
@@ -342,6 +395,8 @@ fn profile_contour(contour: &[Vec], center: Vec2d, profile: &mut [f32; LIQUID_GL
     let step = 2.0 * std::f64::consts::PI / LIQUID_GLASS_PROFILE_TURNS as f64;
     let measure = ContourMeasure::new(contour);
     let length = measure.length as f64;
+    // 基线是 Int max(TURNS*4, ceil(length).toInt())(:249): NaN ceil→toInt=0,
+    // Int max 取 256; Rust f64::max 吞 NaN 返回 256 恰好同值, 故此处不用助手。
     let samples = (LIQUID_GLASS_PROFILE_TURNS as f64 * 4.0).max(length.ceil()) as usize;
 
     let point_at = |index: usize| -> Vec2d {
@@ -375,8 +430,8 @@ fn cross_ray(
     }
     let edge_x = to.x - from.x;
     let edge_y = to.y - from.y;
-    let first = (start.min(start + span) / step).ceil() as i64;
-    let last = (start.max(start + span) / step).floor() as i64;
+    let first = (kotlin_min_f64(start, start + span) / step).ceil() as i64;
+    let last = (kotlin_max_f64(start, start + span) / step).floor() as i64;
     for turn in first..=last {
         let ray_x = (turn as f64 * step).cos();
         let ray_y = (turn as f64 * step).sin();
@@ -384,7 +439,7 @@ fn cross_ray(
         // Dart 的 `%` 恒为非负(:236-237)。
         let slot = turn.rem_euclid(LIQUID_GLASS_PROFILE_TURNS as i64) as usize;
         profile[slot] = if facing.abs() < 1e-9 {
-            from.distance().max(to.distance()) as f32
+            kotlin_max_f64(from.distance(), to.distance()) as f32
         } else {
             ((from.x * edge_y - from.y * edge_x) / facing) as f32
         };
@@ -396,7 +451,10 @@ pub fn liquid_glass_profile(contours: &[std::vec::Vec<Vec>], center: Vec) -> [f3
     let mut profile = [0.0f32; LIQUID_GLASS_PROFILE_TURNS];
     let center = Vec2d::new(center.x as f64, center.y as f64);
     for contour in contours {
-        if contour.len() >= 2 {
+        // 单点轮廓: 基线 PathMeasure 长度 0, getPosTan 恒返该点,
+        // cross 的 facing<1e-9 分支仍写入正对槽位(修复轮 1, 基线 :247-265)。
+        // 空轮廓(无 Move)跳过: 基线空路径 measure 的 position 残留语义不复制。
+        if !contour.is_empty() {
             profile_contour(contour, center, &mut profile);
         }
     }
@@ -465,7 +523,7 @@ const SHINE_BANDS: [[f64; 3]; 9] = [
 
 /// Dart `LiquidGlassRim._roundOf`(:316-317): 圆角半径不超过短边一半。
 pub fn liquid_glass_round_of(size: Size2, radius: f32) -> f32 {
-    0.0f32.max(radius).min(size.min_dimension() / 2.0)
+    kotlin_min_f32(kotlin_max_f32(0.0, radius), kotlin_min_f32(size.width, size.height) / 2.0)
 }
 
 /// Dart `LiquidGlassRim._turns`(:323-336): 从 +x 到 +y 的高光转折表。
@@ -478,10 +536,10 @@ pub fn liquid_glass_shine_turns(size: Size2, round: f32) -> std::vec::Vec<(f64, 
         let along = entry[0];
         let down = entry[1];
         let lit = entry[2];
-        let turn = (half_width - (along * round as f64).min(half_width))
-            .atan2(half_height - (down * round as f64).min(half_height));
+        let turn = (half_width - kotlin_min_f64(along * round as f64, half_width))
+            .atan2(half_height - kotlin_min_f64(down * round as f64, half_height));
         let last = turns.last().unwrap().0;
-        turns.push((last.max(turn), lit));
+        turns.push((kotlin_max_f64(last, turn), lit));
     }
     turns.push((std::f64::consts::PI / 2.0, 0.0));
     turns
@@ -908,7 +966,7 @@ pub fn monotone_ray(points: &[Vec; 4], center: Vec) -> bool {
     for i in 0..4 {
         let x = points[i].x as f64 - center.x as f64;
         let y = points[i].y as f64 - center.y as f64;
-        scale = scale.max(x * x + y * y);
+        scale = kotlin_max_f64(scale, x * x + y * y);
         for j in 0..3 {
             let dx = 3.0 * (points[j + 1].x as f64 - points[j].x as f64);
             let dy = 3.0 * (points[j + 1].y as f64 - points[j].y as f64);
@@ -953,7 +1011,7 @@ impl LiquidGlassContourCache {
         if let Some(index) = self
             .entries
             .iter()
-            .position(|(b, r, _)| *b == bounds && radii_eq(r, &radii))
+            .position(|(b, r, _)| boxed_rect_eq(*b, bounds) && radii_eq(r, &radii))
         {
             return &self.entries[index].2;
         }
@@ -975,9 +1033,34 @@ impl LiquidGlassContourCache {
     }
 }
 
-/// Radii 的字段级相等(data class 语义; f32 NaN != NaN 与 Kotlin Float 相等一致)。
+/// Kotlin 装箱 `Float.equals` 语义(data class 生成的 equals 走此路):
+/// NaN==NaN 为真(floatToIntBits 归一化 NaN), +0.0 与 -0.0 不等。
+/// Rust PartialEq 恰好相反, 缓存键必须走本式(修复轮 1)。
+fn boxed_float_eq(a: f32, b: f32) -> bool {
+    if a.is_nan() && b.is_nan() {
+        return true;
+    }
+    a.to_bits() == b.to_bits()
+}
+
+/// Rect2 的 data class 相等(LiquidGlassSuperellipse.Rect2 四 Float 字段)。
+fn boxed_rect_eq(a: Rect2, b: Rect2) -> bool {
+    boxed_float_eq(a.left, b.left)
+        && boxed_float_eq(a.top, b.top)
+        && boxed_float_eq(a.right, b.right)
+        && boxed_float_eq(a.bottom, b.bottom)
+}
+
+/// Radii 的 data class 相等(ExactContour.kt:241 键语义, 八 Float 字段装箱比较)。
 fn radii_eq(a: &Radii, b: &Radii) -> bool {
-    a == b
+    boxed_float_eq(a.top_left.width, b.top_left.width)
+        && boxed_float_eq(a.top_left.height, b.top_left.height)
+        && boxed_float_eq(a.top_right.width, b.top_right.width)
+        && boxed_float_eq(a.top_right.height, b.top_right.height)
+        && boxed_float_eq(a.bottom_right.width, b.bottom_right.width)
+        && boxed_float_eq(a.bottom_right.height, b.bottom_right.height)
+        && boxed_float_eq(a.bottom_left.width, b.bottom_left.width)
+        && boxed_float_eq(a.bottom_left.height, b.bottom_left.height)
 }
 
 // ---------------------------------------------------------------------
