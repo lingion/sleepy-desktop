@@ -1007,6 +1007,13 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::bjtu::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾 SCAU 组(Element UI/显式节次/主路径/降级配对/老索引五策略)。
+        "scau" => Some(ParserOutput {
+            courses: crate::parsers::scau::generate(html),
+            confidence: crate::parsers::scau::confidence(html),
+            matched_features: crate::parsers::scau::matched_features(html),
+            exception: None,
+        }),
         // jw-5 长尾 UCAS 组(JSON 位图/详情面板/网格 enrich 三路径)。
         "ucas" => Some(ParserOutput {
             courses: crate::parsers::ucas::generate(html),
@@ -1019,7 +1026,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 181] = [
+pub const IMPLEMENTED_KEYS: [&str; 182] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -1073,7 +1080,7 @@ pub const IMPLEMENTED_KEYS: [&str; 181] = [
     "thu",
     "hit", "buaa",
     "nwpu_post", "boya_pp",
-    "neu", "bjtu", "ucas",
+    "neu", "bjtu", "ucas", "scau",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

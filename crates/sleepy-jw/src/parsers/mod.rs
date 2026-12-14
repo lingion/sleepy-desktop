@@ -53,6 +53,7 @@ pub mod old_zf;
 pub mod peking;
 pub mod postgrad_school;
 pub mod ruc;
+pub mod scau;
 pub mod school_grid;
 pub mod school_table;
 pub mod scu;
