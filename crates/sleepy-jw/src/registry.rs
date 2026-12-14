@@ -773,12 +773,25 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::stum::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾小校 NyistJxau 组。
+        "nyist" => Some(ParserOutput {
+            courses: crate::parsers::nyist::generate(html),
+            confidence: crate::parsers::nyist::confidence(html),
+            matched_features: crate::parsers::nyist::matched_features(html),
+            exception: None,
+        }),
+        "jxau" => Some(ParserOutput {
+            courses: crate::parsers::jxau::generate(html),
+            confidence: crate::parsers::jxau::confidence(html),
+            matched_features: crate::parsers::jxau::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 148] = [
+pub const IMPLEMENTED_KEYS: [&str; 150] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -818,6 +831,7 @@ pub const IMPLEMENTED_KEYS: [&str; 148] = [
     "sdu", "shtu_post_2024",
     "dhu", "ecjtu",
     "hbmzu", "nua", "stum",
+    "nyist", "jxau",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
