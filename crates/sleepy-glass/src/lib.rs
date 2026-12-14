@@ -6,6 +6,7 @@
 /// 冻结参照基线 commit(release: Sleepy v1.1.0)。
 pub const BASELINE: &str = "b356e2349";
 
+pub mod contour;
 pub mod fallback;
 pub mod geometry;
 pub mod material;
