@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use fancy_regex::Regex;
 use scraper::{Html, Selector};
 use serde_json::{Map, Value};
-use sleepy_jw::orgjson;
+use sleepy_core::wakeup::compat::orgjson;
 use sleepy_jw::script::json as script_json;
 
 use crate::jw_login::config::uri_host;
@@ -117,13 +117,10 @@ pub struct FrameSnapshotList {
 
 /// org.json optString(key, "") 安卓 API35 生产面: 缺失 → "";
 /// 显式 JSON null → NULL.toString()="null"(JVM 测试面才回 "");
-/// 字符串原文, 其余 toString。CAPTURE_FRAMES_JS 跨域 frame 的
-/// name/src/html=null 经此成 "null" 文本, html="null" 视为可达 frame。
-fn opt_string(map: &Map<String, Value>, key: &str) -> String {
-    match map.get(key) {
-        None => String::new(),
-        Some(other) => orgjson::value_to_string(other),
-    }
+/// 字符串原文, 其余 toString(容器保插入序, vts-fold)。CAPTURE_FRAMES_JS
+/// 跨域 frame 的 name/src/html=null 经此成 "null" 文本, html="null" 视为可达 frame。
+fn opt_string(map: &Map<String, Value>, order: &orgjson::KeyOrder, key: &str) -> String {
+    orgjson::opt_string_ordered(map, order, key)
 }
 
 /// org.json optInt(key, 0): 数字取整, 字符串尝试解析, 其余 0。
@@ -143,37 +140,47 @@ fn if_blank_none(s: String) -> Option<String> {
 impl FrameSnapshotList {
     /// 基线 fromJson (:87-113): 空白/解析异常 → ("",0,[]); ok=false 不抛;
     /// frames 缺失 → 空; 某元素非对象跳过; html/blocked 空串归 None;
-    /// path 元素 getString (数字元素 toString)。
+    /// path 元素 getString (数字 Double.toString, 容器 toString 保插入序)。
     pub fn from_json(json: &str) -> Self {
         if json.trim().is_empty() {
             return Self::default();
         }
-        let Some(Value::Object(obj)) = orgjson::strict_value(json) else {
+        // 基线 JSONObject(json): 安卓 API35 构造词法(拒对象尾逗号/NaN/Inf,
+        // 尾部垃圾容忍), LinkedHashMap 插入序; 字符串化走 core orgjson 安卓面
+        // 单点(vts-fold: 原 jw JVM strict_value + serde 序列化面双向偏差收口)。
+        let Some((obj, order)) = orgjson::android_object_construct(json) else {
             return Self::default();
         };
-        let url = opt_string(&obj, "url");
+        let url = opt_string(&obj, &order, "url");
         let depth = opt_depth(&obj, "depth");
         let mut frames = Vec::new();
         if let Some(Value::Array(arr)) = obj.get("frames") {
-            for item in arr {
+            let frame_orders = order.child(&["frames"]).map(|o| o.array_items()).unwrap_or(&[]);
+            for (index, item) in arr.iter().enumerate() {
                 let Value::Object(f) = item else { continue };
+                let f_order = frame_orders.get(index).unwrap_or(&orgjson::KeyOrder::Leaf);
+                let path_order = f_order.child(&["path"]).map(|o| o.array_items()).unwrap_or(&[]);
                 let parent_path = match f.get("path") {
                     Some(Value::Array(path)) => path
                         .iter()
-                        .map(|v| match v {
+                        .enumerate()
+                        .map(|(pi, v)| match v {
                             Value::String(s) => s.clone(),
-                            other => orgjson::value_to_string(other),
+                            other => orgjson::ordered_value_to_string(
+                                other,
+                                path_order.get(pi).unwrap_or(&orgjson::KeyOrder::Leaf),
+                            ),
                         })
                         .collect(),
                     _ => Vec::new(),
                 };
                 frames.push(FrameSnapshot {
-                    frame_name: if_blank_none(opt_string(f, "name")),
-                    frame_src: if_blank_none(opt_string(f, "src")),
+                    frame_name: if_blank_none(opt_string(f, f_order, "name")),
+                    frame_src: if_blank_none(opt_string(f, f_order, "src")),
                     depth: opt_depth(f, "depth"),
                     parent_path,
-                    outer_html: if_blank_none(opt_string(f, "html")),
-                    blocked_domain: if_blank_none(opt_string(f, "blocked")),
+                    outer_html: if_blank_none(opt_string(f, f_order, "html")),
+                    blocked_domain: if_blank_none(opt_string(f, f_order, "blocked")),
                 });
             }
         }

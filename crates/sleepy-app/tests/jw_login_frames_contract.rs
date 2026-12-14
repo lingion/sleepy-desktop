@@ -783,3 +783,53 @@ fn android_frames_null_html_counts_as_reachable_in_select_best_frame() {
     assert_eq!("当前页面未检测到课表容器", r.diagnostic_hint,
         "JVM 面 reach 空 → 页面无可读 frame");
 }
+
+// ---- vts-fold: frames fromJson 安卓口径收口 ----
+// 基线 JwWebViewFrameCapture.kt:87-113; getString(path j) 数字元素
+// Double.toString 保留 .0(容器 numberToString 折整, 两面判别)。
+
+// path 元素 Double: getString → String.valueOf(Double) = Double.toString,
+// "1.0"/"1.0E21"/"-0.0"(serde 面 1.0→"1.0" 同, 但 1e21→"1e21" 红)。
+#[test]
+fn android_frames_path_double_elements_use_double_to_string() {
+    let json = r#"{"ok":true,"url":"u","depth":1,"frames":[{"name":"a","src":"s","depth":1,"path":[1.0,1e21,-0.0,7],"html":"h","blocked":""}]}"#;
+    let parsed = FrameSnapshotList::from_json(json);
+    assert_eq!(
+        vec!["1.0".to_string(), "1.0E21".to_string(), "-0.0".to_string(), "7".to_string()],
+        parsed.frames[0].parent_path,
+        "path Double 标量 getString=Double.toString: 1e21→1.0E21(serde 面 1e21 红)");
+}
+
+// path 元素容器: getString → toString 插入序紧凑 JSON(键序/数字/quote 判别)。
+#[test]
+fn android_frames_path_container_elements_use_insertion_order_to_string() {
+    let json = r#"{"ok":true,"url":"u","depth":1,"frames":[{"name":"a","src":"s","depth":1,"path":[{"z":1.0,"a":"p/q"},[1,"a/b"]],"html":"h","blocked":""}]}"#;
+    let parsed = FrameSnapshotList::from_json(json);
+    assert_eq!(
+        vec![r#"{"z":1,"a":"p\/q"}"#.to_string(), r#"[1,"a\/b"]"#.to_string()],
+        parsed.frames[0].parent_path,
+        "path 容器 getString=toString: z 前 a 后插入序, numberToString, '/' 转义");
+}
+
+// name/src 容器: optString → toString 插入序(CAPTURE_FRAMES_JS 生产面
+// name/src 恒字符串或 null, 容器属外部脏 JSON 可达面)。
+#[test]
+fn android_frames_name_container_opt_string_insertion_order() {
+    let json = r#"{"ok":true,"url":"u","depth":1,"frames":[{"name":{"z":1,"a":2},"src":"s","depth":1,"path":[],"html":"h","blocked":""}]}"#;
+    let parsed = FrameSnapshotList::from_json(json);
+    assert_eq!(Some(r#"{"z":1,"a":2}"#.to_string()), parsed.frames[0].frame_name,
+        "name 容器 → toString 插入序(serde 字母序 a 前 z 后, 红)");
+}
+
+// 构造词法: 安卓 JSONObject(json) 拒对象尾逗号(→ 空树), 尾部垃圾容忍;
+// 原 jw JVM strict_value 双向偏差(尾逗号接受/尾部垃圾拒绝)。
+#[test]
+fn android_frames_constructor_rejects_object_trailing_comma_tolerates_garbage() {
+    let bad = r#"{"ok":true,"url":"u","depth":1,"frames":[{"name":"a","src":"s","depth":1,"path":[],"html":"h","blocked":"",}]}"#;
+    assert!(FrameSnapshotList::from_json(bad).frames.is_empty(),
+        "对象尾逗号安卓构造 JSONException → 空树; JVM 面接受出帧");
+    let garbage = r#"{"ok":true,"url":"u","depth":1,"frames":[{"name":"a","src":"s","depth":1,"path":[],"html":"h","blocked":""}]} 尾部垃圾"#;
+    let parsed = FrameSnapshotList::from_json(garbage);
+    assert_eq!(1, parsed.frames.len(), "尾部垃圾安卓构造容忍 → 正常出帧");
+    assert_eq!("u", parsed.url);
+}

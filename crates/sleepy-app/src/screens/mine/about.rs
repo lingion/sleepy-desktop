@@ -137,8 +137,9 @@ pub struct UpdateInfo {
 
 /// org.json optString 语义 (UpdateInfo.kt:34-35) 安卓 API35 生产面:
 /// 缺失 → ""; 显式 JSON null → "null"(JVM 测试面才回 "");
-/// 字符串原样, 数字/布尔强转, 嵌套对象/数组返回紧凑 JSON 文本。
-/// 消费 core wakeup::compat::orgjson::value_to_string 单点。
+/// 字符串原样, 数字 Double.toString, 嵌套对象/数组返回插入序紧凑 JSON 文本
+/// (vts-fold: 原 serde 序列化面字母序/numberToString 偏差收口)。
+/// 值级单点(资产 JSON 等无 sidecar 面)。
 fn opt_string(value: Option<&serde_json::Value>) -> String {
     match value {
         None => String::new(),
@@ -146,11 +147,24 @@ fn opt_string(value: Option<&serde_json::Value>) -> String {
     }
 }
 
+/// 保序键级 optString(发布 JSON 消费点, UpdateInfo.kt:34-35)。
+fn opt_string_ordered(
+    map: &serde_json::Map<String, serde_json::Value>,
+    order: &sleepy_core::wakeup::compat::orgjson::KeyOrder,
+    key: &str,
+) -> String {
+    sleepy_core::wakeup::compat::orgjson::opt_string_ordered(map, order, key)
+}
+
 pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Result<UpdateInfo, String> {
-    let release: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let version = opt_string(release.get("tag_name"));
+    // 基线 :34 org.json.JSONObject(json): 安卓 API35 构造词法(拒对象尾逗号/
+    // NaN/Inf, 尾部垃圾容忍), LinkedHashMap 插入序; 原 serde_json::from_str
+    // 严格面双向偏差收口(vts-fold)。
+    let (release, order) = sleepy_core::wakeup::compat::orgjson::android_object_construct(json)
+        .ok_or_else(|| "release json parse error".to_string())?;
+    let version = opt_string_ordered(&release, &order, "tag_name");
     let version = version.strip_prefix('v').unwrap_or(&version).to_string();
-    let body = opt_string(release.get("body"));
+    let body = opt_string_ordered(&release, &order, "body");
     let candidates = [
         format!("app-{abi}-release.apk"),
         format!("app-{abi}.apk"),
@@ -168,13 +182,15 @@ pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Resul
         }
         Some(a) => a,
     };
+    let asset_orders = order.child(&["assets"]).map(|o| o.array_items()).unwrap_or(&[]);
     // 基线 :44-47 按 assets 数组序取第一个名字命中候选集的元素 (非按候选名优先级)。
     let mut download_url = String::new();
-    for asset in assets {
+    for (index, asset) in assets.iter().enumerate() {
         let obj = asset.as_object().ok_or_else(|| "asset is not an object".to_string())?;
-        let name = opt_string(obj.get("name"));
+        let asset_order = asset_orders.get(index).unwrap_or(&sleepy_core::wakeup::compat::orgjson::KeyOrder::Leaf);
+        let name = opt_string_ordered(obj, asset_order, "name");
         if candidates.iter().any(|c| c == &name) {
-            download_url = mirror_download_url(&opt_string(obj.get("browser_download_url")));
+            download_url = mirror_download_url(&opt_string_ordered(obj, asset_order, "browser_download_url"));
             break;
         }
     }

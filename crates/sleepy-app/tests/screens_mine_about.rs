@@ -248,17 +248,20 @@ fn parse_release_accepts_new_naming_and_prefers_legacy_when_both() {
 
 // optstring-microfix 断言重写: 原断言 body=null 得 "" 系 JVM 测试面;
 // 安卓 API35 optString 对显式 null 返回 "null", 缺失才 ""。
+// vts-fold 再重写: 原断言键字母序/斜杠不转义系 serde 序列化面; 安卓
+// JSONObject.toString 保 LinkedHashMap 插入序 + quote('/' 恒转义)。
 // 基线 UpdateInfo.kt:34-35, 双 oracle optstring_null_android_sdk35.txt。
 #[test]
-fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_literal() {
+fn android_parse_release_opt_string_coerces_containers_to_insertion_order_json_and_null_to_literal() {
     // UpdateInfo.kt:34-35 org.json optString 安卓口径: 嵌套对象/数组返回其
-    // JSON 文本, 显式 null → "null", 缺失 → ""; core orgjson 单点语义。
+    // toString 紧凑文本(插入序), 显式 null → "null", 缺失 → ""。
     let nested = "{\"tag_name\":\"v1.0.32\",\"body\":{\"zh\":\"修复\",\"en\":\"fix\"},\"assets\":[\
-{\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":{\"host\":\"https://example.com\",\"path\":\"/a.apk\"}}]}";
+{\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":{\"path\":\"/a.apk\",\"host\":\"https://example.com\"}}]}";
     let info = parse_release_json(nested, "1.0.31", "arm64-v8a").unwrap();
-    // core orgjson::value_to_string 走 serde 序列化, 嵌套对象键序为字母序。
-    assert_eq!(info.changelog, "{\"en\":\"fix\",\"zh\":\"修复\"}");
-    assert_eq!(info.download_url, "{\"host\":\"https://example.com\",\"path\":\"/a.apk\"}");
+    // 键序判别: zh 前 en 后(serde 字母序实现会输出 en 在前, 红)。
+    assert_eq!(info.changelog, "{\"zh\":\"修复\",\"en\":\"fix\"}");
+    // quote 判别: '/' 恒转义(serde 面不转义, 红); path 前 host 后保插入序。
+    assert_eq!(info.download_url, "{\"path\":\"\\/a.apk\",\"host\":\"https:\\/\\/example.com\"}");
     let arr = "{\"tag_name\":\"v1.0.32\",\"body\":[1,\"a\",null],\"assets\":[]}";
     let info = parse_release_json(arr, "1.0.31", "arm64-v8a").unwrap();
     assert_eq!(info.changelog, "[1,\"a\",null]");
@@ -268,6 +271,41 @@ fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_lite
     let missing_body = "{\"tag_name\":\"v1.0.32\"}";
     let info = parse_release_json(missing_body, "1.0.31", "arm64-v8a").unwrap();
     assert_eq!(info.changelog, "", "缺失键才回空串");
+}
+
+// vts-fold 数字判别: 容器内 numberToString(1.0→1, -0.0→-0, 1e21→1.0E21
+// 走 Double.toString); 标量 tag_name Double 面保留 ".0"(getString 口径)。
+#[test]
+fn android_parse_release_numbers_follow_number_to_string_in_containers_and_double_to_string_scalar() {
+    let json = "{\"tag_name\":\"v1.0.32\",\"body\":{\"a\":1.0,\"b\":-0.0,\"c\":1e21,\"d\":1.5},\"assets\":[]}";
+    let info = parse_release_json(json, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "{\"a\":1,\"b\":-0,\"c\":1.0E21,\"d\":1.5}",
+        "numberToString: 1.0→1, -0.0→-0; 1e21 非 long 回环走 Double.toString=1.0E21");
+    // 标量数字 tag_name: Double.toString 保留 ".0"(容器 numberToString 才折整)。
+    let scalar = "{\"tag_name\":2.0,\"body\":\"x\",\"assets\":[]}";
+    let info = parse_release_json(scalar, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.version, "2.0", "标量 Double → Double.toString 保留 .0");
+}
+
+// vts-fold 控制字符 quote 判别: \t \n \b \f \r 缩写, 其余 C0 \u00xx 小写。
+#[test]
+fn android_parse_release_container_strings_quote_control_chars() {
+    let json = "{\"tag_name\":\"v1.0.32\",\"body\":{\"k\":\"a\\tb\\nc\\u0001d\"},\"assets\":[]}";
+    let info = parse_release_json(json, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "{\"k\":\"a\\tb\\nc\\u0001d\"}",
+        "JSONStringer.string: \\t/\\n 缩写, U+0001 → \\u0001 小写");
+}
+
+// vts-fold 构造词法判别: 安卓 JSONObject(text) 拒对象尾逗号(基线 catch →
+// Err); 尾部垃圾容忍(只取 nextValue)。serde_json::from_str 双向都偏。
+#[test]
+fn android_parse_release_constructor_rejects_object_trailing_comma_and_tolerates_trailing_garbage() {
+    let trailing_comma = "{\"tag_name\":\"v1.0.32\",\"body\":\"x\",}";
+    assert!(parse_release_json(trailing_comma, "1.0.31", "arm64-v8a").is_err(),
+        "对象尾逗号安卓构造抛 JSONException → Err; serde/JVM 面接受");
+    let garbage = "{\"tag_name\":\"v1.0.32\",\"body\":\"x\"} 尾部垃圾";
+    let info = parse_release_json(garbage, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "x", "安卓构造只取 nextValue, 尾部垃圾容忍");
 }
 
 #[test]
