@@ -383,3 +383,40 @@ fn sustech_high_sections_survive_declared_selection_import_and_draft() {
         imported("sustech", source)
     );
 }
+// ─── jw-5 修复轮 1 P1-2: JwHniuparser confidence/features 覆写 ──
+// 基线 JwHniuParser.kt:13-19: source.lowercase 含 bordercolordark="#ffffff"
+// 时 confidence=100, matchedFeatures=["bordercolordark=#FFFFFF"], 否则 0/空。
+// generate 委托 JwUndergradSchoolParser(source, "hniu") 不变。
+
+#[test]
+fn hniu_confidence_and_features_override_follows_bordercolordark_anchor() {
+    let anchored = "<table bordercolordark=\"#FFFFFF\"><tbody><tr><td align=\"center\">时间</td><td valign=\"top\">离散数学<br>王老师 [1-4,6周][3-4节]<br>理科楼201</td></tr></tbody></table>";
+    let out = parser_for("hniu", anchored).unwrap();
+    assert_eq!(100, out.confidence, "锚命中必须 100 而非基类 0");
+    assert_eq!(vec!["bordercolordark=#FFFFFF".to_string()], out.matched_features);
+    assert!(!out.courses.is_empty(), "generate 委托不变仍产课");
+    // 大小写不敏感: lowercase 比较。
+    let lower = anchored.replace("#FFFFFF", "#ffffff");
+    assert_eq!(100, parser_for("hniu", &lower).unwrap().confidence);
+    // 无锚 → 0 与空; 同族其余键不受 hniu 覆写影响。
+    let plain = "<table><tbody><tr><td>plain</td></tr></tbody></table>";
+    let out_plain = parser_for("hniu", plain).unwrap();
+    assert_eq!(0, out_plain.confidence);
+    assert!(out_plain.matched_features.is_empty());
+    let sustech = parser_for("sustech", anchored).unwrap();
+    assert_eq!(0, sustech.confidence, "覆写只属于 hniu 键");
+    assert!(sustech.matched_features.is_empty());
+}
+
+#[test]
+fn hniu_hundred_confidence_wins_select_best_competition() {
+    let anchored = "<table bordercolordark=\"#FFFFFF\"><tbody><tr><td align=\"center\">时间</td><td valign=\"top\">离散数学<br>王老师 [1-4,6周][3-4节]<br>理科楼201</td></tr></tbody></table>";
+    // 无声明竞争面: hniu 100 分强证据必须赢过其余候选(基类族 0 分)。
+    let (best, attempts) = select_best(anchored, None);
+    let hniu_attempt = attempts.iter().find(|a| a.ty.as_deref() == Some("hniu")).unwrap();
+    assert_eq!(100, hniu_attempt.confidence);
+    assert_eq!(vec!["bordercolordark=#FFFFFF".to_string()], hniu_attempt.matched_features);
+    assert_eq!(parser_for("hniu", anchored).unwrap().courses, best, "100 分应胜出竞争");
+    // 声明 hniu 时结果一致。
+    assert_eq!(best, select_best(anchored, Some("hniu")).0);
+}

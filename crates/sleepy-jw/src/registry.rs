@@ -635,12 +635,22 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         }),
         // jw-5 UndergradSchool 族: JwUndergradSchoolParser 六协议
         // (hniu/sustech/uic/cityu/stu/nfu), 统一尾过滤, 私有 range 闸 366。
-        "hniu" | "sustech" | "uic" | "cityu" | "stu" | "nfu" => Some(ParserOutput {
-            courses: crate::parsers::undergrad_school::generate(html, ty),
-            confidence: crate::parsers::undergrad_school::confidence(html),
-            matched_features: crate::parsers::undergrad_school::matched_features(html),
-            exception: None,
-        }),
+        // hniu 例外: JwHniuparser(:13-19) 覆写 confidence/features
+        // (lowercase 含 bordercolordark="#ffffff" → 100 + 锚, 否则 0/空),
+        // generate 委托不变。
+        "hniu" | "sustech" | "uic" | "cityu" | "stu" | "nfu" => {
+            let hniu_anchor = ty == "hniu" && html.to_lowercase().contains("bordercolordark=\"#ffffff\"");
+            Some(ParserOutput {
+                courses: crate::parsers::undergrad_school::generate(html, ty),
+                confidence: if hniu_anchor { 100 } else { crate::parsers::undergrad_school::confidence(html) },
+                matched_features: if hniu_anchor {
+                    vec!["bordercolordark=#FFFFFF".to_string()]
+                } else {
+                    crate::parsers::undergrad_school::matched_features(html)
+                },
+                exception: None,
+            })
+        }
         // jw-5 SchoolGrid 族: JwSchoolGridParser 四协议(gxic/gxnu/jxnu/nnutc),
         // 统一尾过滤, 基类 confidence=0/matchedFeatures 空。
         "gxic" | "gxnu" | "jxnu" | "nnutc" => Some(ParserOutput {
