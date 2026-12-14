@@ -229,6 +229,13 @@ struct ShellApp {
     import_preview: Option<sleepy_jw::pipeline::preview::ImportPreview>,
     /// ImportPreviewDialog rememberSaveable(targetTableId) 三态。
     preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState,
+    /// 修复轮 1 F1 (义务 3): parseHtml 后 effectiveType 语境
+    /// (JwImportActivity.kt:1161-1164)。native 文本导入路径无协议判型
+    /// 恒 None; jw 批 parseHtml 宿主接线时写入, 预览红条即刻贯通。
+    import_effective_type: Option<String>,
+    /// 修复轮 1 F1: lastAttempts 尝试序(type, ParserOutput), 供
+    /// thu_parser_warning 取首个 thu 尝试的 skipped-unsupported 特征。
+    import_parse_attempts: Vec<(String, sleepy_jw::registry::ParserOutput)>,
     /// confirmedStartDate(:159): ifBlank 补今天。
     confirmed_start_date: String,
     /// confirmedTableName(:158): ifBlank 补 default_table_name。
@@ -390,6 +397,8 @@ impl ShellApp {
             import_target_table_id: 0,
             import_preview: None,
             preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState::new(0),
+            import_effective_type: None,
+            import_parse_attempts: Vec::new(),
             confirmed_start_date: String::new(),
             confirmed_table_name: String::new(),
             confirmed_time_json: String::new(),
@@ -486,6 +495,9 @@ impl ShellApp {
         }));
         self.import_parsed = None;
         self.import_preview = None;
+        // F1: 重开导入壳清协议判型语境(基线 lastAttempts 随新解析重置)。
+        self.import_effective_type = None;
+        self.import_parse_attempts.clear();
         self.preview_dialog_state.reset_for_target(target);
         self.pending_selection_preview = None;
         self.selection_groups = Vec::new();
@@ -2129,6 +2141,18 @@ impl ShellApp {
     ) {
         use sleepy_app::render::import::PreviewPaintAction;
         let target_name = preview.target_table_name.clone();
+        // 修复轮 1 F1 (义务 3): 红条 = thu_parser_warning(effectiveType,
+        // lastAttempts) 真实调用(JwImportActivity.kt:821-822/:1161-1164)。
+        // thu 解析器 DECLARED_ONLY 今日 count 恒 0, jw 批补真后即刻贯通。
+        let attempts: Vec<(&str, sleepy_jw::registry::ParserOutput)> = self
+            .import_parse_attempts
+            .iter()
+            .map(|(ty, out)| (ty.as_str(), out.clone()))
+            .collect();
+        let parser_warning = sleepy_app::screens::import::thu_warning::thu_parser_warning(
+            self.import_effective_type.as_deref(),
+            &attempts,
+        );
         let mut action = None;
         egui::Area::new(egui::Id::new("import_preview_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -2144,7 +2168,7 @@ impl ShellApp {
                             preview,
                             &mut self.preview_dialog_state,
                             &target_name,
-                            None,
+                            parser_warning.as_deref(),
                             false,
                         );
                     });
@@ -4429,5 +4453,122 @@ mod host_undo_topbar_wiring {
         let with_undo = texts(&mut app);
         assert!(with_undo.iter().any(|t| t == "撤回"), "有 undo 快照挂载");
         assert!(with_undo.iter().any(|t| t == "取消撤回"), "历史区两按钮同挂载");
+    }
+}
+
+#[cfg(test)]
+mod host_thu_warning_wiring {
+    //! 修复轮 1 F1: 义务 3 THU ParserWarning 生产消费点接线。
+    //! 基线 JwImportActivity.kt:821-822 预览红条 = thu_parser_warning
+    //! (effectiveType, lastAttempts); :1161-1164 特征取首个 thu 尝试。
+    //! 生产路径 paint_conflict_preview 必须消费宿主 attempts 语境而非
+    //! 字面量 None; 本模块用真 egui 无头帧断言红条文本上屏(零窗口零 GPU)。
+
+    use super::*;
+    use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
+    use sleepy_core::model::TimeTable;
+
+    fn thu_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            is_default: true,
+            ..TimeTable::default()
+        });
+        app.reload_data();
+        (app, id)
+    }
+
+    fn preview_for(app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
+        let parsed = sleepy_core::format::schedule_parser::parse(
+            r#"{"name":"T","courses":[{"name":"C","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":2,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"}],"nodesPerDay":1}}"#,
+            table_id,
+            "#FF6750A4",
+        )
+        .unwrap();
+        sleepy_jw::pipeline::preview::create_import_preview(parsed, table_id, "甲", &[], Vec::new(), "")
+    }
+
+    fn thu_attempts() -> Vec<(String, sleepy_jw::registry::ParserOutput)> {
+        vec![(
+            "thu".to_owned(),
+            sleepy_jw::registry::ParserOutput {
+                courses: Vec::new(),
+                confidence: 0,
+                matched_features: vec!["thu:skipped-unsupported=3".to_owned()],
+                exception: None,
+            },
+        )]
+    }
+
+    fn painted_texts(app: &mut ShellApp, preview: &sleepy_jw::pipeline::preview::ImportPreview) -> Vec<String> {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        // Area 首帧尺寸未知会被裁剪成 Noop, 跑两帧取第二帧(面积落定)。
+        let mut warm = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, preview);
+        });
+        warm.textures_delta.clear();
+        let mut out = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, preview);
+        });
+        out.textures_delta.clear();
+        out.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn preview_paint_renders_thu_warning_from_host_attempts() {
+        let (mut app, id) = thu_app();
+        app.import_effective_type = Some("thu".to_owned());
+        app.import_parse_attempts = thu_attempts();
+        let preview = preview_for(&app, id);
+        let texts = painted_texts(&mut app, &preview);
+        let expected = sleepy_app::screens::import::thu_warning::thu_parser_warning(
+            Some("thu"),
+            &[("thu", thu_attempts().pop().unwrap().1)],
+        )
+        .unwrap();
+        assert!(
+            texts.iter().any(|t| t == &expected),
+            "生产路径必须消费宿主 attempts 产出红条, 禁字面量 None"
+        );
+    }
+
+    #[test]
+    fn preview_paint_without_thu_context_renders_no_warning() {
+        let (mut app, id) = thu_app();
+        let preview = preview_for(&app, id);
+        let texts = painted_texts(&mut app, &preview);
+        assert!(
+            !texts.iter().any(|t| t.contains("清华课程安排")),
+            "无 thu 语境恒无红条(DECLARED_ONLY 今日 count 恒 0)"
+        );
+    }
+
+    #[test]
+    fn opening_import_entry_resets_thu_attempt_context() {
+        let (mut app, _id) = thu_app();
+        app.import_effective_type = Some("thu".to_owned());
+        app.import_parse_attempts = thu_attempts();
+        app.push_import_entry(false);
+        assert_eq!(None, app.import_effective_type, "重开导入壳清协议语境");
+        assert!(app.import_parse_attempts.is_empty(), "重开导入壳清尝试序");
     }
 }
