@@ -870,12 +870,37 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                 exception: Some(message),
             },
         }),
+        // jw-5 长尾小校 RucCnuSeigXbellsoft 组。
+        "ruc" => Some(ParserOutput {
+            courses: crate::parsers::ruc::generate(html),
+            confidence: crate::parsers::ruc::confidence(html),
+            matched_features: crate::parsers::ruc::matched_features(html),
+            exception: None,
+        }),
+        "cnu" => Some(ParserOutput {
+            courses: crate::parsers::cnu::generate(html),
+            confidence: crate::parsers::cnu::confidence(html),
+            matched_features: crate::parsers::cnu::matched_features(html),
+            exception: None,
+        }),
+        "seig" => Some(ParserOutput {
+            courses: crate::parsers::seig::generate(html),
+            confidence: crate::parsers::seig::confidence(html),
+            matched_features: crate::parsers::seig::matched_features(html),
+            exception: None,
+        }),
+        "login_xbellsoft" => Some(ParserOutput {
+            courses: crate::parsers::xbellsoft::generate(html),
+            confidence: crate::parsers::xbellsoft::confidence(html),
+            matched_features: crate::parsers::xbellsoft::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 159] = [
+pub const IMPLEMENTED_KEYS: [&str; 163] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -920,6 +945,7 @@ pub const IMPLEMENTED_KEYS: [&str; 159] = [
     "cdut", "gzhuyjs",
     "zptc", "ctgu",
     "hust", "aic",
+    "ruc", "cnu", "seig", "login_xbellsoft",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
