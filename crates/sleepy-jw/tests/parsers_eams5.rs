@@ -461,3 +461,45 @@ fn registry_eams5_family_keys_share_one_parser() {
         assert_eq!("高等数学", parsed.courses[0].name, "{key}");
     }
 }
+
+// ══ JwUstcCrossRepositoryTest EAMS 2 例(jw-5 UstcScu 组随批补落) ══
+
+fn ustc_cross_eams_source() -> String {
+    "{\"studentTableVm\":{\"activities\":[{\
+    \"courseName\":\"拓扑学\",\"weekday\":3,\"weeksStr\":\"1-5,9-13(单)周\",\
+    \"lessonCode\":\"0708\",\"startUnit\":3,\"endUnit\":4,\
+    \"startDate\":\"09:45\",\"endDate\":\"11:20\",\"room\":null,\"customPlace\":\"线上教室\",\
+    \"teacherDeepVms\":[{\"person\":{\"nameZh\":\"王老师\"}},{\"person\":{\"nameZh\":\"李老师\"}}],\
+    \"credits\":2.5,\"lessonRemark\":\"研讨课\"\
+    }]}}"
+        .to_string()
+}
+
+// 基线: EAMS print data supports nested teachers custom place and actual clock。
+#[test]
+fn eams_print_data_supports_nested_teachers_custom_place_and_actual_clock() {
+    let text = ustc_cross_eams_source().replace("\"weeksStr\":\"1-5,9-13(单)周\"", "\"weekIndexes\":[2,6,10]");
+    let courses = gen(&text);
+    assert_eq!(vec![2, 6, 10], courses.iter().map(|c| c.start_week).collect::<Vec<_>>());
+    for c in &courses {
+        assert_eq!("王老师/李老师", c.teacher);
+        assert_eq!("线上教室", c.room);
+        assert_eq!("09:45", c.start_time);
+        assert_eq!("11:20", c.end_time);
+    }
+}
+
+// 基线: EAMS calendar dates do not replace an explicit period schedule with clock times。
+#[test]
+fn eams_calendar_dates_do_not_replace_explicit_period_schedule() {
+    let text = ustc_cross_eams_source()
+        .replace("\"weeksStr\":\"1-5,9-13(单)周\"", "\"weekIndexes\":[2]")
+        .replace("09:45", "2026-09-07")
+        .replace("11:20", "2026-12-18");
+    let courses = gen(&text);
+    assert_eq!(1, courses.len());
+    let course = &courses[0];
+    assert_eq!((3, 4), (course.start_node, course.end_node));
+    assert_eq!("", course.start_time);
+    assert_eq!("", course.end_time);
+}
