@@ -246,7 +246,6 @@ pub fn show_course_editor(
                 });
                 let max_std = max_std;
                 let max_week = max_week;
-                let time_json = time_json.as_str();
                 // ---- 修复轮 1 接线: 逐卡节次双头滑杆(MeetingBlockEditor :1518-1549) ----
                 // 标准卡才渲染滑杆; 非常规节次卡走槽位选择。
                 if !block.is_irregular_node {
