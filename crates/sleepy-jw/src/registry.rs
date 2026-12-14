@@ -914,12 +914,25 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::zju::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾 YethanPku 组。
+        "yethan" => Some(ParserOutput {
+            courses: crate::parsers::yethan::generate(html),
+            confidence: crate::parsers::yethan::confidence(html),
+            matched_features: crate::parsers::yethan::matched_features(html),
+            exception: None,
+        }),
+        "pku" => Some(ParserOutput {
+            courses: crate::parsers::peking::generate(html),
+            confidence: crate::parsers::peking::confidence(html),
+            matched_features: crate::parsers::peking::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 166] = [
+pub const IMPLEMENTED_KEYS: [&str; 168] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -966,6 +979,7 @@ pub const IMPLEMENTED_KEYS: [&str; 166] = [
     "hust", "aic",
     "ruc", "cnu", "seig", "login_xbellsoft",
     "simc", "kust", "zju",
+    "yethan", "pku",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
