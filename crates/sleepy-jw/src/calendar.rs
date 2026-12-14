@@ -353,6 +353,15 @@ pub mod thu {
     /// reschedule rows carry 2 or 4 integers, and conflicting moves for the
     /// same (week, day) fail while identical duplicates pass.
     fn valid_semester_data(root: &Map<String, Value>) -> bool {
+        semester_data(root).is_some()
+    }
+
+    /// JwThuScriptParser.semester()(:208-234) 的结构化对位: 校验语义与
+    /// valid_semester_data 单点共享, 返回 (weekCount, moves);
+    /// moves 元素 ((week, day), (targetWeek, targetDay)), distinct 保序,
+    /// 同坐标异目标整体失败, 同坐标同目标重复通过。
+    /// jw-5 长尾 THU 批消费(parsers::thu_script)。
+    pub(crate) fn semester_data(root: &Map<String, Value>) -> Option<(i32, Vec<((i32, i32), (i32, i32))>)> {
         fn integer(value: &Value) -> Option<i32> {
             let number = match value {
                 Value::Number(n) => n.as_f64()?,
@@ -363,49 +372,52 @@ pub mod thu {
         }
         let count = match root.get("weekCount") {
             None | Some(Value::Null) => 16,
-            Some(value) => match integer(value) {
-                Some(v) => v,
-                None => return false,
-            },
+            Some(value) => integer(value)?,
         };
         if !(1..=366).contains(&count) {
-            return false;
+            return None;
         }
         let rows = match root.get("reschedule") {
             None | Some(Value::Null) => None,
             Some(Value::Array(items)) => Some(items.as_slice()),
-            Some(_) => return false,
+            Some(_) => return None,
         };
         let empty: [Value; 0] = [];
         let mut moves: Vec<((i32, i32), (i32, i32))> = Vec::new();
         for row in rows.unwrap_or(&empty) {
-            let Value::Array(cells) = row else { return false };
+            let Value::Array(cells) = row else { return None };
             if cells.len() != 2 && cells.len() != 4 {
-                return false;
+                return None;
             }
-            let (Some(week), Some(day)) = (integer(&cells[0]), integer(&cells[1])) else { return false };
+            let week = integer(&cells[0])?;
+            let day = integer(&cells[1])?;
             if !(1..=366).contains(&week) || !(1..=7).contains(&day) {
-                return false;
+                return None;
             }
             let target = if cells.len() == 2 {
                 (0, 0)
             } else {
-                let (Some(week), Some(day)) = (integer(&cells[2]), integer(&cells[3])) else { return false };
-                (week, day)
+                (integer(&cells[2])?, integer(&cells[3])?)
             };
             let valid_target =
                 target == (0, 0) || ((1..=366).contains(&target.0) && (1..=7).contains(&target.1));
             if !valid_target {
-                return false;
+                return None;
             }
             moves.push(((week, day), target));
         }
         for (key, target) in &moves {
             if moves.iter().any(|(k, t)| k == key && t != target) {
-                return false;
+                return None;
             }
         }
-        true
+        let mut distinct: Vec<((i32, i32), (i32, i32))> = Vec::new();
+        for mv in moves {
+            if !distinct.contains(&mv) {
+                distinct.push(mv);
+            }
+        }
+        Some((count, distinct))
     }
 }
 

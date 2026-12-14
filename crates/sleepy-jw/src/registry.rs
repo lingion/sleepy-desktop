@@ -953,6 +953,13 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::scu::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾 THU 组(壳 + 脚本记录解析器)。
+        "thu" => Some(ParserOutput {
+            courses: crate::parsers::thu::generate(html),
+            confidence: crate::parsers::thu::confidence(html),
+            matched_features: crate::parsers::thu::matched_features(html),
+            exception: None,
+        }),
         // jw-5 长尾 SEU 组。
         "seu" => Some(ParserOutput {
             courses: crate::parsers::seu::generate(html),
@@ -965,7 +972,7 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 173] = [
+pub const IMPLEMENTED_KEYS: [&str; 174] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -1016,6 +1023,7 @@ pub const IMPLEMENTED_KEYS: [&str; 173] = [
     "ustc", "scu",
     "bnuz", "ecupl",
     "seu",
+    "thu",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

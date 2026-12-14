@@ -63,6 +63,8 @@ pub mod shuwei;
 pub mod south_soft;
 pub mod suda;
 pub mod sues;
+pub mod thu;
+pub mod thu_script;
 pub mod umooc;
 pub mod undergrad_b;
 pub mod undergrad_b_grid;
