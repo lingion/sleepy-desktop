@@ -217,6 +217,35 @@ pub fn layout_cluster(
         .collect()
 }
 
+// ============================ 会话态消费组合(app-closeout 义务 3) ============================
+
+/// ConflictClusterCard 会话态消费入口(CourseTableView.kt:1198-1206 +
+/// ConflictCard.kt:485-500): 每簇 topOverrideId = 会话态 ?: 持久化默认,
+/// rotationStep 按簇键隔离; N>=3 且 step>0 时完整轮换层序经
+/// layer_order_override 通道落地, 否则走原 topOverride 通道。
+/// 输出 (簇键, 布局结果) 对, 供网格层序消费(渲染批接线)。
+pub fn layout_for_with_session(
+    courses: &[Course],
+    style: &str,
+    session: &super::ScheduleOverrideSession,
+    defaults: &HashMap<String, i64>,
+) -> Vec<(String, Vec<LaidOutCourse>)> {
+    find_clusters(courses, None)
+        .iter()
+        .map(|cluster| {
+            let key = sleepy_core::conflict::conflict_cluster_key(cluster);
+            let top = session.effective_top_override(&key, defaults);
+            let rotation_order = super::ScheduleOverrideSession::rotation_layer_order(
+                &cluster.courses,
+                top,
+                session.rotation_steps.get(&key).copied(),
+            );
+            let laid = layout_cluster(cluster, style, top, None, rotation_order.as_deref());
+            (key, laid)
+        })
+        .collect()
+}
+
 // ============================ layoutFor(ConflictCard.kt:87-93) ============================
 
 /// UI 渲染唯一入口: findClusters(节点域, 无 timeJson)逐簇 layoutCluster(无 maxNode)展平。

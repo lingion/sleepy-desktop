@@ -364,6 +364,11 @@ struct ShellApp {
     /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
     /// displayRows 存储位/拒收态, 进入编辑页重建。
     edit_editor_state: sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState,
+    /// app-closeout 义务 3: topOverrides/rotationSteps 会话态
+    /// (ScheduleScreen.kt:134-140 两 remember map), 离开课表页重置。
+    schedule_override_session: sleepy_app::screens::schedule::ScheduleOverrideSession,
+    /// 上一帧课表页是否在组合作用域(remember 生命周期边沿检测)。
+    schedule_session_active: bool,
     /// 编辑页错误文案(error remember, 校验失败上屏)。
     edit_error: Option<String>,
     /// 三选项弹层(showConflictSheet :152)。
@@ -547,6 +552,8 @@ impl ShellApp {
             edit_table_id: None,
             edit_pending_bind: None,
             edit_editor_state: Default::default(),
+            schedule_override_session: Default::default(),
+            schedule_session_active: true,
             edit_error: None,
             show_conflict_sheet: false,
             pending_rebind: None,
@@ -1378,10 +1385,13 @@ impl ShellApp {
         ));
     }
 
-    /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:566-572):
-    /// putConflictDefaultTop 持久化 + 弹层重建勾选态。会话级网格换层
-    /// (rotationSteps 清除 + setTopOverride)归渲染批网格层序消费, 记档。
+    /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:565-572):
+    /// putConflictDefaultTop 持久化 + 弹层重建勾选态。
+    /// app-closeout 义务 3: 会话侧双写补齐(评审 #4) — 同簇轮换清除 +
+    /// setTopOverride 同帧换层, 两条通道一次写齐。
     fn apply_default_top(&mut self, change: sleepy_app::screens::today::detail::DefaultTopChange) {
+        self.schedule_override_session
+            .apply_default_top_change(&change.cluster_key, change.rep_id);
         self.repo.prefs_mut().put_conflict_default_top(&change.cluster_key, change.rep_id);
         let _ = self.repo.prefs().store().persist();
         if let Some(course) = self.detail_course.clone() {
@@ -2004,11 +2014,16 @@ impl eframe::App for ShellApp {
 
         match decision {
             ShellFrameDecision::Subpage => {
+                // 义务 3: 子页全屏覆盖 = 课表页离开组合作用域, 会话态重置。
+                self.sync_schedule_session_lifecycle(false);
                 if let Some(page) = self.subpages.last().copied() {
                     self.paint_subpage(ui, page, scheme, settings_style);
                 }
             }
             ShellFrameDecision::Main { split, nav_form, dock_bottom_inset, .. } => {
+                // 义务 3: 双栏左 pane 恒组合课表页 → 会话存活; 单栏切走即重置。
+                let schedule_visible = split || self.host.session().selected() == Tab::Schedule;
+                self.sync_schedule_session_lifecycle(schedule_visible);
                 if split {
                     self.paint_split(ui, scheme, &nav_style, settings_style, ui_style, dark);
                 } else {
@@ -2380,6 +2395,16 @@ impl ShellApp {
                 }
             }
         }
+    }
+
+    /// 义务 3: remember 生命周期边沿(ScheduleScreen.kt:134-140) —
+    /// 课表页离开组合作用域(active→inactive)两 map 重置; 翻页/周切换
+    /// 不经过此边沿, 会话态存活。切表不清(键域裁定 :551-555)。
+    fn sync_schedule_session_lifecycle(&mut self, active: bool) {
+        if self.schedule_session_active && !active {
+            self.schedule_override_session.reset();
+        }
+        self.schedule_session_active = active;
     }
 
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
@@ -5211,6 +5236,49 @@ mod host_detail_wiring {
         assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none(), "清除持久化");
         let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
         assert!(top.rows.iter().all(|r| !r.selected));
+    }
+
+    #[test]
+    fn android_default_top_change_dual_writes_session_and_clears_rotation() {
+        // 义务 3(ScheduleScreen.kt:565-571): radio 通道两条一次写齐 —
+        // 会话级 setTopOverride + 同簇轮换清除 + 持久化。
+        let (mut app, _a, b) = detail_app();
+        let key = "1:1:2".to_string();
+        app.schedule_override_session.on_rotation_step(&key, 2);
+        app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
+            cluster_key: key.clone(), rep_id: Some(b.id),
+        });
+        assert_eq!(Some(b.id), app.schedule_override_session.top_overrides.get(&key).copied(), "会话级同帧换层");
+        assert!(app.schedule_override_session.rotation_steps.get(&key).is_none(), "同簇轮换让位(评审 #4)");
+        assert_eq!(Some(&b.id), app.repo.prefs().get_conflict_default_top().get(&key), "持久化照写");
+        // rep null: 会话键删除 + 持久化清除。
+        app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
+            cluster_key: key.clone(), rep_id: None,
+        });
+        assert!(app.schedule_override_session.top_overrides.get(&key).is_none());
+        assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none());
+    }
+
+    #[test]
+    fn android_schedule_session_resets_on_leaving_page_and_survives_week_switch() {
+        // 义务 3: remember 生命周期 — 离开课表页(单栏切 tab/子页覆盖)重置;
+        // 周切换/翻页不经过边沿, 会话存活; 双栏左 pane 恒组合 → 恒存活。
+        let (mut app, _a, b) = detail_app();
+        app.schedule_override_session.set_top_override("1:1:2", Some(b.id));
+        app.schedule_override_session.on_rotation_step("1:1:2", 2);
+        // 持续在页(周切换只是重绘): active→active 不清。
+        app.sync_schedule_session_lifecycle(true);
+        assert_eq!(Some(b.id), app.schedule_override_session.top_overrides.get("1:1:2").copied(), "翻页/周切换不丢");
+        // 离开(active→inactive): 两 map 重置。
+        app.sync_schedule_session_lifecycle(false);
+        assert!(app.schedule_override_session.top_overrides.is_empty(), "离页重置 topOverrides");
+        assert!(app.schedule_override_session.rotation_steps.is_empty(), "离页重置 rotationSteps");
+        // 回页重播种后再次离页仍重置(边沿可重复)。
+        app.schedule_override_session.on_rotation_step("1:1:2", 1);
+        app.sync_schedule_session_lifecycle(true);
+        assert_eq!(Some(1), app.schedule_override_session.rotation_steps.get("1:1:2").copied());
+        app.sync_schedule_session_lifecycle(false);
+        assert!(app.schedule_override_session.rotation_steps.is_empty());
     }
 
     #[test]
