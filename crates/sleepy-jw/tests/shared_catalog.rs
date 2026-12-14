@@ -229,9 +229,8 @@ fn loader_rejects_malformed_catalogs_instead_of_partial_results() {
         "[42]",
         "[{\"sortKey\":\"A\",\"name\":\"甲\",\"aliases\":\"not-an-array\",\"catalogId\":\"x\"}] trailing",
         "{\"sortKey\":\"A\"}",
-        // JSONArray.getString throws on NULL and on nested containers.
-        "[{\"sortKey\":\"A\",\"aliases\":[null]}]",
-        "[{\"sortKey\":\"A\",\"aliases\":[{}]}]",
+        // 安卓 getString 对嵌套容器同样 toString 不抛, 只有非数组元素才
+        // 走 getString 抛路径(本表 aliases 恒为数组, 容器元素安卓口径接受)。
     ] {
         assert!(parse_schools_json(text).is_none(), "{text}");
     }
@@ -243,6 +242,18 @@ fn loader_rejects_malformed_catalogs_instead_of_partial_results() {
     // the JVM tests use), unlike a String-only serde extraction.
     let text = "[{\"sortKey\":\"A\",\"aliases\":[1,true]}]";
     assert_eq!(parse_schools_json(text).unwrap()[0].aliases, vec!["1", "true"]);
+}
+
+// ---- optstring-microfix 断言重写: 嵌套容器别名从整表拒收改为安卓 toString ----
+// 原断言(JVM 测试面): aliases=[{}] 在 loader_rejects 表内断言 parse=None,
+// 依据 JVM getString 对容器抛 JSONException; 新断言按安卓 API35 getString
+// 对容器 toString 不抛(jsonarray_null_android_sdk35.txt object-elem 行),
+// 对位 JwImportViewModel.kt:188 getString。null 元素行为锁见下方 android_ 测试。
+#[test]
+fn android_catalog_aliases_nested_container_coerces_to_json_text() {
+    let text = "[{\"sortKey\":\"A\",\"name\":\"甲\",\"aliases\":[{}]}]";
+    let schools = parse_schools_json(text).expect("容器别名安卓口径 toString 不废表");
+    assert_eq!(vec!["{}".to_string()], schools[0].aliases);
 }
 
 #[test]
@@ -284,4 +295,22 @@ fn sort_order_key_uses_first_letter_and_full_pinyin() {
     assert_eq!(missing_full.sort_order_key(), "★|通识");
     let chinese = School { sort_key: "通".into(), ..s };
     assert_eq!(chinese.sort_order_key(), "通|guangdong");
+}
+// ---- optstring-microfix: catalog 安卓 API35 生产面 ----
+// 安卓 getString(null) 返回 "null" 不抛(双 oracle
+// /tmp/optstring_audit/jsonarray_null_android_sdk35.txt);
+// 对位 JwImportViewModel.kt:188 aliases getString / :190-200 optString。
+
+#[test]
+fn android_catalog_aliases_null_element_becomes_literal_null_alias() {
+    let text = "[{\"sortKey\":\"A\",\"name\":\"甲\",\"aliases\":[null]}]";
+    let schools = parse_schools_json(text).expect("null 别名安卓口径不废表");
+    assert_eq!(vec!["null".to_string()], schools[0].aliases);
+}
+
+#[test]
+fn android_catalog_null_string_fields_become_literal_null_text() {
+    let text = "[{\"sortKey\":\"A\",\"name\":\"甲\",\"url\":null}]";
+    let schools = parse_schools_json(text).expect("url=null 不废表");
+    assert_eq!("null", schools[0].url, "optString 对显式 null 返回 \"null\"");
 }

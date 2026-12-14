@@ -210,11 +210,11 @@ fn valid_port(suffix: &str) -> bool {
     }
 }
 
-/// org.json optString(key, ""): NULL/missing -> default, otherwise toString().
+/// org.json optString(key, "") 安卓 API35 生产面: 缺失 -> "";
+/// 显式 JSON null -> NULL.toString()="null"(JVM 测试面才回 ""); 其余 toString()。
 fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
+        None => String::new(),
         Some(other) => orgjson::value_to_string(other),
     }
 }
@@ -237,9 +237,10 @@ pub fn parse_schools_json(text: &str) -> Option<Vec<School>> {
                 for alias in items {
                     match alias {
                         Value::String(s) => out.push(s.clone()),
-                        Value::Number(_) | Value::Bool(_) => out.push(orgjson::value_to_string(alias)),
-                        // getString throws on NULL and nested containers.
-                        _ => return None,
+                        // 安卓 getString: null/数字/布尔/嵌套容器全部 toString,
+                        // 不抛(JVM 20260814 才对非字符串抛, 双 oracle
+                        // jsonarray_null_android_sdk35.txt)。
+                        other => out.push(orgjson::value_to_string(other)),
                     }
                 }
                 out
