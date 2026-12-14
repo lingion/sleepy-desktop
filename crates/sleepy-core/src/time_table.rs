@@ -189,12 +189,15 @@ fn org_opt_int(obj: &serde_json::Map<String, serde_json::Value>, key: &str, fall
     }
 }
 
-/// org.json optString(key, fallback): String 原样; Number/Bool 强转字符串; null/嵌套 fallback。
+/// org.json optString(key, fallback): String 原样; Number/Bool 强转字符串;
+/// 显式 null 安卓 API35 口径 → "null"(JVM 测试面才折 fallback); 缺失/嵌套 fallback
+/// (容器口径偏差另行评估, 不属本批 null 范围, 保持现状)。
 fn org_opt_string(obj: &serde_json::Map<String, serde_json::Value>, key: &str, fallback: &str) -> String {
     match obj.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         Some(serde_json::Value::Bool(b)) => b.to_string(),
+        Some(serde_json::Value::Null) => "null".to_string(),
         _ => fallback.to_string(),
     }
 }
