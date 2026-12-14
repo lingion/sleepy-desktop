@@ -267,9 +267,12 @@ fn android_profile_three_branches() {
     // outline 在但无 exact → 现算 profile(中心=pane 中点参与射线),
     // 但基线 :484-485 的 uProfileCenters 只取 firstContour; 本分支
     // firstContour 缺席, centers 保持全零(基线怪癖照搬)。
-    // 用多边形轮廓逐值位级锁(矩形弧长与基线 PathMeasure 语义替身逐位一致,
-    // 黄金值同 contour_parity profile_rect_100x60; 曲线轮廓受展平容差影响
-    // 无法位级锁, 其回归由 contour_parity 的曲线剖面用例覆盖)。
+    // 用多边形轮廓逐值位级锁(矩形弧长与直线段 PathMeasure 语义替身双实现
+    // 交叉逐位一致, 黄金值同 contour_parity profile_rect_150x31;
+    // Skia 真值逐位性归 CI 金像)。曲线轮廓现算分支的回归由本文件
+    // android_profile_curved_outline_computed_branch 以几何不变量覆盖
+    // (全槽有限正/半径域/长短轴关系/对侧对称), 精确值受展平容差影响
+    // 不可位级锁, 像素级归 CI 金像。
     let outline = rect_outline(150.0, 31.0);
     let mut u = GlassUniforms::zeroed();
     let input = ContourInput { outline: Some(&outline), ..contour_input() };
@@ -509,4 +512,42 @@ fn android_shine_minimum_floor_nan_propagates() {
     fill_contour(&mut u, &input, &style);
     assert!(u.u_shine_lit.iter().all(|v| v.is_nan()), "NaN shine must poison lit");
     assert!(u.u_shine_floor_lit.iter().all(|v| v.is_nan()), "NaN floor delta must propagate");
+}
+
+// 修复轮 2: 曲线轮廓现算分支判别用例(修复项 2, 补真覆盖)。
+// 曲线剖面精确值受展平容差影响不可位级锁(报告记档), 此处锁几何不变量:
+// 全 64 槽有限且为正、剖面在矩形内切圆与外接半径之间、长轴方向槽 > 短轴方向槽、
+// 四象限对称。任何把曲线分支误接 FLAT_PROFILE/中心错位/量纲错误的回归都会红。
+#[test]
+fn android_profile_curved_outline_computed_branch() {
+    let style = LiquidGlassStyle::new(Color::TRANSPARENT);
+    // 300x120 超椭圆 r26: 中心 (150,60), 半短边 60、半长边 150。
+    let outline = superellipse_outline(300.0, 120.0, 26.0);
+    let mut u = GlassUniforms::zeroed();
+    // 夹具尺寸必须与轮廓一致(现算分支的射线中心取 pane 中点 size/2)。
+    let input = ContourInput { size_dp: [300.0, 120.0], outline: Some(&outline), ..contour_input() };
+    fill_contour(&mut u, &input, &style);
+    let p = u.u_profile;
+    // 全槽有限正数(现算分支真产出, 不是 FLAT_PROFILE)。
+    assert!(p.iter().all(|v| v.is_finite() && *v > 0.0), "all slots computed");
+    // 半径域: 内切半径 ≤ profile ≤ 包围盒半对角线(保守包外扩余量放宽 1dp)。
+    let half_diag = (150.0f32 * 150.0 + 60.0 * 60.0).sqrt() + 1.0;
+    assert!(p.iter().all(|v| *v >= 55.0 && *v <= half_diag),
+        "profile out of radial bounds: min={} max={}",
+        p.iter().cloned().fold(f32::INFINITY, f32::min),
+        p.iter().cloned().fold(f32::NEG_INFINITY, f32::max));
+    // slot0 = +x 方向(长轴): 接近 150; slot16 = +y 方向(短轴): 接近 60。
+    assert!((p[0] - 150.0).abs() < 1.0, "long-axis slot0={}", p[0]);
+    assert!((p[16] - 60.0).abs() < 1.0, "short-axis slot16={}", p[16]);
+    assert!(p[0] > p[16], "long axis must exceed short axis");
+    // 中心对称轮廓: slot k 与 slot k+32 在基线算法固有不对称内近似相等。
+    // 实测与展平容差无关(tol 0.01/0.001/0.0001 下最大差恒 ~1.36e-3 dp):
+    // 根因是 cross_ray 的角度量化写槽(first=ceil..last=floor), 同一几何边
+    // 的采样点方向相对槽边界略不对称时写入不同槽集合, 基线同算法同现象;
+    // 150 量级半径上取 2e-3 dp 上界(基线 Skia 弧长采样下的对称性归 CI 金像)。
+    for k in 0..32 {
+        assert!((p[k] - p[k + 32]).abs() < 2e-3, "opposite slot {k}: {} vs {}", p[k], p[k + 32]);
+    }
+    // 基线怪癖: 本分支 firstContour 缺席 → centers 全零。
+    assert_eq!(u.u_profile_centers.map(bits), [0u32; 4]);
 }

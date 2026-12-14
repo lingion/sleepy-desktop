@@ -3,8 +3,9 @@
 //! LiquidGlassSuperellipse.kt + kyant shapes 1.2.1 CornerBuilder, 以本机
 //! kotlin-compiler-embeddable 2.0.21 编译执行, 输出 IEEE754 位模式
 //! (驱动与语料: /tmp/glass_pane_parity, 报告记完整方法)。
-//! Compose Offset/Size/Rect/PathMeasure 用逐语义替身; 多边形弧长与 Skia 逐位一致,
-//! 三次曲线弧长为展平语义对位。
+//! Compose Offset/Size/Rect/PathMeasure 用逐语义替身(PathMeasure 是手写
+//! 直线段替身, 非 Skia 实测); 多边形弧长的逐位一致是移植与同算法族替身的
+//! 双实现交叉, Skia 真值逐位性归 CI 金像; 三次曲线弧长为展平语义对位。
 
 use sleepy_glass::contour::{
     capsule_continuous_path, liquid_glass_contour_profile, liquid_glass_corner_curves,
@@ -721,4 +722,49 @@ fn android_cache_nan_bounds_key_hits() {
     let first_id = cache.obtain(bounds, radii).path.id();
     let second_id = cache.obtain(bounds, radii).path.id();
     assert_eq!(first_id, second_id);
+}
+
+// ---------------------------------------------------------------------
+// 修复轮 2: DockPlatter 缓存键语义(Compose Size 原始位相等 + density 装箱 equals)
+// ---------------------------------------------------------------------
+
+// NaN density: data class Float 属性装箱 equals → NaN==NaN 真, 二次调用命中同一实例。
+#[test]
+fn android_platter_nan_density_key_hits() {
+    let mut platter = DockPlatterShape::new(0.01);
+    let size = Size2::new(300.0, 62.0);
+    let first = platter.create_outline(size, f32::NAN).map(|p| p.id());
+    let second = platter.create_outline(size, f32::NAN).map(|p| p.id());
+    assert!(first.is_some());
+    assert_eq!(first, second, "NaN density key must hit (boxed Float.equals)");
+}
+
+// ±0 density: 装箱 equals +0.0 != -0.0 → 两键各自实例。
+#[test]
+fn android_platter_signed_zero_density_keys_distinct() {
+    let mut platter = DockPlatterShape::new(0.01);
+    let size = Size2::new(300.0, 62.0);
+    let pos = platter.create_outline(size, 0.0).map(|p| p.id());
+    let neg = platter.create_outline(size, -0.0).map(|p| p.id());
+    assert_ne!(pos, neg, "+0 and -0 density keys must not alias");
+}
+
+// Compose Size 按原始位打包比较: 同载荷 NaN 相等, 异载荷 NaN 不等。
+#[test]
+fn android_platter_size_raw_bits_semantics() {
+    let mut platter = DockPlatterShape::new(0.01);
+    let nan_a = f32::from_bits(0x7fc0_0001);
+    let nan_b = f32::from_bits(0x7fc0_0002);
+    let same_payload = platter
+        .create_outline(Size2::new(nan_a, 62.0), 2.0)
+        .map(|p| p.id());
+    let same_again = platter
+        .create_outline(Size2::new(nan_a, 62.0), 2.0)
+        .map(|p| p.id());
+    assert_eq!(same_payload, same_again, "same NaN payload must hit");
+    let other_payload = platter
+        .create_outline(Size2::new(nan_b, 62.0), 2.0)
+        .map(|p| p.id());
+    assert!(other_payload.is_some(), "NaN size yields non-Generic outline entry");
+    assert_ne!(same_payload, other_payload, "different NaN payload must not alias");
 }

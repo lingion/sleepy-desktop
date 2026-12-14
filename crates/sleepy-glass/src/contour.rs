@@ -1051,6 +1051,21 @@ fn boxed_rect_eq(a: Rect2, b: Rect2) -> bool {
         && boxed_float_eq(a.bottom, b.bottom)
 }
 
+/// Compose `Size` 相等: value class 把 width/height 各以原始位(toRawBits)
+/// 打包进 Long 比较 → 同载荷 NaN 相等、异载荷 NaN 不等、±0 不等。
+/// 注意与装箱 Float.equals(归一化 NaN)不同口径(修复轮 2)。
+fn compose_size_eq(a: Size2, b: Size2) -> bool {
+    a.width.to_bits() == b.width.to_bits() && a.height.to_bits() == b.height.to_bits()
+}
+
+/// DockPlatterShape.Key(size, layoutDirection, density) 的相等
+/// (DockPlatterShape.kt:18): size 走 Compose Size 原始位;
+/// density 是 data class 的 Float 属性, 走装箱 Float.equals
+/// (NaN==NaN 真, ±0 不等); layoutDirection 桌面对称布局省略(已记档)。
+fn platter_key_eq(a: (Size2, f32), b: (Size2, f32)) -> bool {
+    compose_size_eq(a.0, b.0) && boxed_float_eq(a.1, b.1)
+}
+
 /// Radii 的 data class 相等(ExactContour.kt:241 键语义, 八 Float 字段装箱比较)。
 fn radii_eq(a: &Radii, b: &Radii) -> bool {
     boxed_float_eq(a.top_left.width, b.top_left.width)
@@ -1463,7 +1478,7 @@ impl DockPlatterShape {
     /// 返回像素路径; None = 非 Generic 分支。
     pub fn create_outline(&mut self, size: Size2, density: f32) -> Option<&OutlinePath> {
         let key = (size, density);
-        let index = if let Some(i) = self.entries.iter().position(|e| e.key == key) {
+        let index = if let Some(i) = self.entries.iter().position(|e| platter_key_eq(e.key, key)) {
             i
         } else {
             let path_px = capsule_continuous_path(size).map(OutlinePath::new);
@@ -1544,7 +1559,7 @@ impl DockPlatterShape {
             return None;
         }
         self.create_outline(size_px, density)?;
-        let entry = self.entries.iter().find(|e| e.key == (size_px, density))?;
+        let entry = self.entries.iter().find(|e| platter_key_eq(e.key, (size_px, density)))?;
         Self::optical_profile_of(entry)
     }
 
