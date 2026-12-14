@@ -310,9 +310,10 @@ fn android_grid_null_clock_fields_reject_whole_table_same_as_empty() {
 // optstring_android_semantics android_time_slot_container_* 五例。
 #[test]
 fn android_grid_container_clock_fields_reject_whole_table() {
-    // 夹具设计成突变可红: 若容器臂被突变回合法钟面(start→"08:00" 或
-    // end→"08:45"), 08:45→12:45 空隙 240 分钟中点 10:45 落午间区,
-    // 整表拒绝断言转红 — 证明断言确实观测容器取值路径(突变验证见报告)。
+    // 整表锁口径(诚实): 只锁"容器与空串同样整表拒绝"。该锁对 grid 单点
+    // 无判别 — 容器臂突变为合法钟面时仍绿(下游 core parse_time_slot_rows
+    // 已修, 容器同样非法), 实测 /tmp/container_fold_grid_mutation.log;
+    // 取值判别由 grid.rs 内 container_fold_tests 取值级单测承担。
     let object_start = r#"[{"node":1,"start":{"z":1,"a":2},"end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
     assert!(grid::detect_meal_breaks(object_start, &[]).is_empty());
     let array_end = r#"[{"node":1,"start":"08:00","end":[1,2]},{"node":2,"start":"12:45","end":"13:30"}]"#;
