@@ -248,6 +248,62 @@ fn malformed_weekday_cannot_be_repaired_by_text_alias() {
     }
 }
 
+// ══ optstring-microfix: kblist_null_fields 安卓 API35 生产面四断言 ══
+// 夹具 tests/fixtures/android/jw_fixtures/adversarial/json-boundaries/
+// kblist_null_fields.json 与基线 b356e2349 逐字节一致(sha256 53cb64ec…)。
+// 夹具 _org_json_semantics 与 .case.json 断言系 JVM 测试面(org.json 20231013
+// optString 对 NULL 回 fallback), 禁照抄; 本组按安卓运行时口径断言:
+// optString(k)/optString(k,fb) 对显式 JSON null 均返回 "null"
+// (双 oracle: /tmp/optstring_audit/optstring_null_android_sdk35.txt)。
+// 对位 JwNewZfParser.kt:73-89 firstStr(:234-240)/day 守卫(:83-85)。
+
+fn null_fields_fixture() -> String {
+    fixture("jw_fixtures/adversarial/json-boundaries/kblist_null_fields.json")
+}
+
+#[test]
+fn android_null_fields_kcmc_null_produces_dirty_course_named_null() {
+    let courses = generate(&null_fields_fixture());
+    let dirty = courses.iter().find(|c| c.name == "null")
+        .expect("kcmc=null 安卓口径产 name=\"null\" 脏课(JVM 面丢行)");
+    assert_eq!(1, dirty.day);
+    assert_eq!((1, 2), (dirty.start_node, dirty.end_node));
+    assert_eq!((1, 16), (dirty.start_week, dirty.end_week));
+    assert_eq!("张老师", dirty.teacher);
+    assert_eq!("教一101", dirty.room);
+    assert_eq!(0, dirty.course_type);
+}
+
+#[test]
+fn android_null_fields_xm_and_cdmc_null_become_literal_null_text() {
+    let courses = generate(&null_fields_fixture());
+    let eng = courses.iter().find(|c| c.name == "大学英语").expect("课2 保留");
+    assert_eq!("null", eng.teacher, "xm=null → firstStr 命中 \"null\", 不落空串");
+    assert_eq!("null", eng.room, "cdmc=null → firstStr 命中 \"null\", 不试后续别名");
+    assert_eq!(3, eng.day);
+    assert_eq!((3, 4), (eng.start_node, eng.end_node));
+    assert_eq!((1, 16), (eng.start_week, eng.end_week));
+}
+
+#[test]
+fn android_null_fields_xqj_null_drops_row_even_with_xqjmc_text() {
+    let mut fixture_value: serde_json::Value =
+        serde_json::from_str(&null_fields_fixture()).unwrap();
+    // 课3 补 xqjmc 文本: 安卓 numericDay="null" 非空 → toIntOrNull 失败 → 丢行,
+    // 不进 xqjmc 兜底(JwNewZfParser.kt:83-85); JVM 面空串才走文本兜底。
+    fixture_value["kbList"][2]["xqjmc"] = serde_json::json!("星期三");
+    let courses = generate(&fixture_value.to_string());
+    assert!(courses.iter().all(|c| c.name != "数据结构"), "xqj=null 必须丢行");
+    assert_eq!(2, courses.len(), "只剩课1(name=null)与课2(大学英语)");
+}
+
+#[test]
+fn android_null_fields_jc_and_zcd_null_still_drop_row() {
+    let courses = generate(&null_fields_fixture());
+    assert!(courses.iter().all(|c| c.name != "物理学"), "jc=null 两侧同丢行");
+    assert_eq!(2, courses.len(), "基线 JVM case 的 courseCount=1 系测试面, 安卓面为 2");
+}
+
 #[test]
 fn missing_or_unrecognized_weeks_never_manufacture_semester() {
     let mut row = cross_row();

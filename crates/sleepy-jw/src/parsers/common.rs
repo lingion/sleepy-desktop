@@ -22,12 +22,14 @@ pub fn is_blank(s: &str) -> bool {
     s.chars().all(grammar::kotlin_whitespace_char)
 }
 
-/// org.json optString(key, ""): 字符串原样, 非字符串非 null 走 toString。
+/// org.json optString(key, "") 安卓 API35 生产面: 缺失 → "";
+/// 显式 JSON null → NULL.toString()="null"; 字符串原样, 其余 toString。
+/// JVM org.json(测试面)对 null 回 ""/fallback, 系测试 classpath 假象,
+/// 双 oracle 见 audit-optstring-null.md §1。
 pub fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => crate::orgjson::value_to_string(other),
+        None => String::new(),
+        Some(v) => crate::orgjson::value_to_string(v),
     }
 }
 
