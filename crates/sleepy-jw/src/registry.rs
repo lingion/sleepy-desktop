@@ -689,12 +689,31 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::jlu_post::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾小校 FstvcGdbhGliet 组。
+        "fstvc" => Some(ParserOutput {
+            courses: crate::parsers::fstvc::generate(html),
+            confidence: crate::parsers::fstvc::confidence(html),
+            matched_features: crate::parsers::fstvc::matched_features(html),
+            exception: None,
+        }),
+        "gdbh" => Some(ParserOutput {
+            courses: crate::parsers::gdbh::generate(html),
+            confidence: crate::parsers::gdbh::confidence(html),
+            matched_features: crate::parsers::gdbh::matched_features(html),
+            exception: None,
+        }),
+        "gliet" => Some(ParserOutput {
+            courses: crate::parsers::gliet::generate(html),
+            confidence: crate::parsers::gliet::confidence(html),
+            matched_features: crate::parsers::gliet::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 135] = [
+pub const IMPLEMENTED_KEYS: [&str; 138] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -729,6 +748,7 @@ pub const IMPLEMENTED_KEYS: [&str; 135] = [
     "csv", "shuwei_old",
     "sues",
     "ahmu", "gdei", "jlu_post",
+    "fstvc", "gdbh", "gliet",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
