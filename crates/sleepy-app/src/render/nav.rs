@@ -1,7 +1,11 @@
-//! 壳层导航绘制(render-1 义务2/8): 已锁 NavForm/rail_items/ordered_tabs
-//! 的 egui 消费。色值消费 ThemeResolution.scheme(30 角色色板, shell-2 已锁),
-//! 文案消费 tab_label(strings.xml 真源)。Material 图标资源尚未入库
-//! (assets 批归属, 报告记档), 本层只画基线已有的选中指示胶囊 + 标签。
+//! 壳层导航绘制(render-1 义务2/8 + 资源批图标接线): 已锁 NavForm/
+//! rail_items/ordered_tabs 的 egui 消费。色值消费 ThemeResolution.scheme
+//! (30 角色色板, shell-2 已锁), 文案消费 tab_label(strings.xml 真源)。
+//! 资源批: nav_item 24dp tab 图标(NavigationTabIcon, SleepyNavHost.kt:1034/1038,
+//! MainActivity.kt:238-241 Outlined)与 combined_rail_item 22dp 双图标
+//! (:1099/:1110)已接真源; 图标 tint 沿用各消费点原色决议。
+//! 部件级动效(NavIconParts.kt pageFlip/hop/gear/jelly 拆分件 + driver)依赖
+//! 在飞动画面, 本批只落静态 fallback 图标, motion 归动画批记档。
 //! 玻璃 Dock 光学 callback 由 glass_host 帧规划承载; TintOnly 纯 CPU
 //! 色块走 plan::DockFallbackPaint 常量, 不复制导航决策。
 
@@ -90,6 +94,18 @@ impl NavStyle {
     }
 }
 
+/// tab 图标真源 MainActivity.kt:238-241(Outlined.CalendarMonth/Today/
+/// Settings/Person; AutoMirrored 归并无涉)。桌面 LTR 直用原形。
+pub fn tab_icon(tab: Tab) -> &'static crate::render::icons::Icon {
+    use crate::render::icons as ic;
+    match tab {
+        Tab::Schedule => &ic::CALENDAR_MONTH_OUTLINED,
+        Tab::Today => &ic::TODAY_OUTLINED,
+        Tab::Manage => &ic::SETTINGS_OUTLINED,
+        Tab::Mine => &ic::PERSON_OUTLINED,
+    }
+}
+
 fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
     let width = ui.available_width().min(96.0).max(56.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
@@ -107,20 +123,26 @@ fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &Nav
         );
         ui.painter().rect_filled(pill, 16.0, style.scheme.secondary_container);
     }
+    // NavigationTabIcon(:1030-1046): 24dp 图标居中于指示胶囊, label 在下。
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.center().y - 8.0),
+        Vec2::new(24.0, 24.0),
+    );
+    crate::render::icons::paint_icon(ui.painter(), tab_icon(tab), icon_rect, color);
     let mut format = text_format(TypeToken::LabelMedium);
     format.color = color;
     ui.painter().text(
-        rect.center(),
+        Pos2::new(rect.center().x, rect.center().y + 16.0),
         Align2::CENTER_CENTER,
         tab_label(tab),
         format.font_id,
         color,
     );
     if update_dot {
-        // :616/:673-770 更新红点: 主题色小圆点右上角。
+        // NavPartIcon 更新红点(:1039-1044): 7dp primary 圆点贴 24dp 图标 Box TopEnd。
         ui.painter().circle_filled(
-            Pos2::new(rect.center().x + 22.0, rect.center().y - 18.0),
-            4.0,
+            Pos2::new(icon_rect.right() - 3.5, icon_rect.top() + 3.5),
+            3.5,
             style.scheme.primary,
         );
     }
@@ -190,10 +212,10 @@ pub fn show_bottom_nav(
 /// P2-6: 合成跑道胶囊(CombinedRailItem, SleepyNavHost.kt:1055-1121)。
 /// 外 padding(h8,v4); 内胶囊 width56 RoundedCornerShape(percent=50)
 /// bg selected?primaryContainer:Transparent padding(vertical4);
-/// 上下 Box28 各塞 Icon22, 中线 HorizontalDivider padding(h10)
-/// thickness0.5 onSurfaceVariant@hairline; 无 label。
-/// 图标资源缺位: 22dp 描边占位框(assets 批归属, 报告第四节记档)。
-fn combined_rail_item(ui: &mut Ui, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
+/// 上下 Box28 各塞 Icon22(:1099 scheduleIcon / :1110 tabIcon), 中线
+/// HorizontalDivider padding(h10) thickness0.5 onSurfaceVariant@hairline; 无 label。
+/// 资源批: 22dp 真图标(上半 Tab.Schedule.icon, 下半从 tab 图标, MainActivity.kt:238-241)。
+fn combined_rail_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
     // 外形 72×72.5 = 8+56+8 / 4+64.5+4; 胶囊高 4+28+0.5+28+4=64.5。
     let (outer, response) = ui.allocate_exact_size(Vec2::new(72.0, 72.5), Sense::click());
     let capsule = outer.shrink2(Vec2::new(8.0, 4.0));
@@ -208,9 +230,12 @@ fn combined_rail_item(ui: &mut Ui, selected: bool, update_dot: bool, style: &Nav
         Pos2::new(capsule.center().x, capsule.bottom() - 4.0 - 14.0),
         Vec2::new(28.0, 28.0),
     );
-    for center in [top_box_center, bottom_box.center()] {
+    for (center, icon) in [
+        (top_box_center, tab_icon(Tab::Schedule)),
+        (bottom_box.center(), tab_icon(tab)),
+    ] {
         let slot = Rect::from_center_size(center, Vec2::new(22.0, 22.0));
-        painter.rect_stroke(slot, 4.0, Stroke::new(1.5, icon_color), StrokeKind::Middle);
+        crate::render::icons::paint_icon(painter, icon, slot, icon_color);
     }
     let mid_y = capsule.center().y;
     painter.line_segment(
@@ -253,7 +278,7 @@ pub fn show_rail(
                 let tab = item.tab();
                 let hit = match item {
                     RailItem::Combined { selected, .. } => {
-                        combined_rail_item(ui, selected, item.show_update_dot(update_notice_visible), style)
+                        combined_rail_item(ui, tab, selected, item.show_update_dot(update_notice_visible), style)
                     }
                     RailItem::Plain { selected, .. } => {
                         nav_item(ui, tab, selected, item.show_update_dot(update_notice_visible), style)

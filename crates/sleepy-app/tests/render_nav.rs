@@ -91,6 +91,7 @@ mod rail_combined_fix {
         lines: Vec<([egui::Pos2; 2], egui::Stroke)>,
         circles: Vec<(egui::Pos2, f32, egui::Color32)>,
         texts: Vec<String>,
+        meshes: Vec<std::sync::Arc<egui::epaint::Mesh>>,
     }
 
     fn record(current: Tab, update_dot: bool) -> Rec {
@@ -106,13 +107,14 @@ mod rail_combined_fix {
             show_rail(ui, rect, current, update_dot, &style);
         });
         output.textures_delta.clear();
-        let mut rec = Rec { rects: Vec::new(), lines: Vec::new(), circles: Vec::new(), texts: Vec::new() };
+        let mut rec = Rec { rects: Vec::new(), lines: Vec::new(), circles: Vec::new(), texts: Vec::new(), meshes: Vec::new() };
         for clipped in &output.shapes {
             match &clipped.shape {
                 Shape::Rect(r) => rec.rects.push((r.rect, r.fill, r.corner_radius.nw)),
                 Shape::LineSegment { points, stroke } => rec.lines.push((*points, *stroke)),
                 Shape::Circle(c) => rec.circles.push((c.center, c.radius, c.fill)),
                 Shape::Text(t) => rec.texts.push(t.galley.job.text.clone()),
+                Shape::Mesh(m) => rec.meshes.push(m.clone()),
                 _ => {}
             }
         }
@@ -158,13 +160,44 @@ mod rail_combined_fix {
         let scheme = light_scheme();
         let rec = record(Tab::Mine, true);
         let capsule = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container).unwrap().0;
-        // 图标缺位画占位: 上下两个 22dp 方框(图标色 onPrimaryContainer 描边或填充)。
-        let slots: Vec<_> = rec.rects.iter()
-            .filter(|(r, _, _)| (r.width() - 22.0).abs() < 0.5 && (r.height() - 22.0).abs() < 0.5)
+        // 资源批断言重写: 占位方框换真图标 Mesh(基线 :1099 scheduleIcon /
+        // :1110 tabIcon 各 22dp, MainActivity.kt:238-241 实体,
+        // tint selected=onPrimaryContainer :1071-1075)。
+        let meshes: Vec<_> = rec.meshes.iter()
+            .filter(|m| capsule.expand(1.0).contains_rect(m.calc_bounds()))
             .collect();
-        assert_eq!(2, slots.len(), "上下两个 22dp 图标占位");
+        assert_eq!(2, meshes.len(), "上下两个 22dp 真图标 Mesh");
+        let tint = scheme.on_primary_container;
+        let top_slot = egui::Rect::from_center_size(
+            egui::pos2(capsule.center().x, capsule.top() + 18.0),
+            egui::vec2(22.0, 22.0),
+        );
+        let bottom_slot = egui::Rect::from_center_size(
+            egui::pos2(capsule.center().x, capsule.bottom() - 18.0),
+            egui::vec2(22.0, 22.0),
+        );
+        // 上=课表 CalendarMonth, 下=从 tab(Tab::Mine → Person): 与库直算
+        // Mesh 全等(顶点数+包围盒)锁图标实体与 22dp 槽位。
+        let expected_top = sleepy_app::render::icons::icon_mesh(
+            &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED, top_slot, tint,
+        );
+        let expected_bottom = sleepy_app::render::icons::icon_mesh(
+            &sleepy_app::render::icons::PERSON_OUTLINED, bottom_slot, tint,
+        );
+        for (mesh, expected, slot) in [
+            (meshes[0], &expected_top, top_slot),
+            (meshes[1], &expected_bottom, bottom_slot),
+        ] {
+            assert_eq!(mesh.vertices.len(), expected.vertices.len(), "图标实体顶点数对位库直算");
+            assert_eq!(mesh.indices.len(), expected.indices.len(), "图标实体三角形数对位库直算");
+            let b = mesh.calc_bounds();
+            let eb = expected.calc_bounds();
+            assert!((b.center().x - eb.center().x).abs() < 0.01 && (b.center().y - eb.center().y).abs() < 0.01, "图标包围盒中心对位");
+            assert!(slot.expand(0.01).contains_rect(b), "图标落在 22dp 槽内");
+            assert!(mesh.vertices.iter().all(|v| v.color == tint), "tint onPrimaryContainer 单色");
+        }
         // 上槽中心距胶囊顶 = 4 + 14 = 18; 下槽中心距胶囊底同 18+0.5。
-        assert!((slots[0].0.center().y - (capsule.top() + 18.0)).abs() < 0.6, "上图标槽中心 4+28/2");
+        assert!((top_slot.center().y - (capsule.top() + 18.0)).abs() < 0.6, "上图标槽中心 4+28/2");
         // 更新红点: 7dp 直径 → 半径 3.5, primary, 下半 Box28 TopEnd。
         let dot = rec.circles.iter().find(|(_, r, f)| (*r - 3.5).abs() < 0.01 && *f == scheme.primary)
             .expect("7dp primary 更新圆点");
