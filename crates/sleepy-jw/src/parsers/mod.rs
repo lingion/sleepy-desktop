@@ -28,6 +28,7 @@ pub mod sg_bridge;
 pub mod shuwei;
 pub mod south_soft;
 pub mod suda;
+pub mod sues;
 pub mod umooc;
 pub mod undergrad_b;
 pub mod undergrad_b_grid;
