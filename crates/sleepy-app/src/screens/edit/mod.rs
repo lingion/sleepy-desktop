@@ -3,6 +3,7 @@
 //! 本层禁 GUI/GPU, 全部纯内存可测; 绘制面消费 render/edit_paint.rs。
 
 pub mod course_occurrence;
+pub mod float_occurrence;
 pub mod meeting_block;
 pub mod row_key_differ;
 pub mod save_dialogs;

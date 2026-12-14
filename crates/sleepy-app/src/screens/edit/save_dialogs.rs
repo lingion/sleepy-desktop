@@ -132,7 +132,8 @@ impl OccurrenceSaveDialogs {
         &mut self, title: &str, message: &str, choices: Vec<String>, destructive: bool,
     ) {
         self.pending = Pending::Plain;
-        self.ask(title.to_string(), message.to_string(), choices, destructive);
+        let resolved_title = self.text(title, &[]);
+        self.ask(resolved_title, message.to_string(), choices, destructive);
     }
 
     /// destinations(:48-92): 只拆受调休决策影响的日期, 普通重复区间保持紧凑。
