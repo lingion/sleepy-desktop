@@ -206,11 +206,15 @@ impl OccurrenceSaveDialogs {
                                 self.finish_destinations(None);
                                 return;
                             }
-                            let draft = st.remaining[0].clone();
+                            // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
+                    // remaining 只被拆分重赋值, 从不参与判定。
+                    let draft = st.drafts[st.draft_i].clone();
                             st.resolved = Some(at_date(&draft, incoming_source, &st.table, false));
                         }
                         Some(1) => {
-                            let draft = st.remaining[0].clone();
+                            // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
+                    // remaining 只被拆分重赋值, 从不参与判定。
+                    let draft = st.drafts[st.draft_i].clone();
                             let message = self.text(
                                 "occurrence_overwritten_message",
                                 &[draft.course_name.clone(), iso(date), iso(incoming_source)],
@@ -236,7 +240,9 @@ impl OccurrenceSaveDialogs {
                         self.finish_destinations(None);
                         return;
                     }
-                    let draft = st.remaining[0].clone();
+                    // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
+                    // remaining 只被拆分重赋值, 从不参与判定。
+                    let draft = st.drafts[st.draft_i].clone();
                     st.resolved = Some(at_date(&draft, date, &st.table, false));
                 }
                 DestPhase::AwaitTransfer { date, .. } => {
@@ -244,7 +250,9 @@ impl OccurrenceSaveDialogs {
                         self.finish_destinations(None);
                         return;
                     }
-                    let draft = st.remaining[0].clone();
+                    // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
+                    // remaining 只被拆分重赋值, 从不参与判定。
+                    let draft = st.drafts[st.draft_i].clone();
                     st.resolved = Some(at_date(&draft, date, &st.table, false));
                 }
                 _ => {}
@@ -304,7 +312,9 @@ impl OccurrenceSaveDialogs {
                     }
                     let date = st.affected[st.date_i];
                     let week = current_week(&st.table.start_date, date);
-                    let draft = st.remaining[0].clone();
+                    // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
+                    // remaining 只被拆分重赋值, 从不参与判定。
+                    let draft = st.drafts[st.draft_i].clone();
                     if semester_status(&st.table.start_date, st.table.max_week, date)
                         != SemesterStatus::InRange
                         || draft.day != weekday(date)
