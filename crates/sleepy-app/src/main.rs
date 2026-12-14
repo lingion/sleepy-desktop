@@ -921,7 +921,10 @@ impl ShellApp {
                 let tid = self.pipeline.selected_table_id();
                 let table = self.pipeline.effective_current_table().cloned();
                 let today = self.data_now().date();
-                editor.perform_save(&mut self.repo, tid, table.as_ref(), "new-group", None, today);
+                // course-edit 修复轮 1 P1: 每次保存生成新组 UUID,
+                // 两门不同名新课组不互染(基线 :525 UUID.randomUUID)。
+                let group_uuid = uuid::Uuid::new_v4().to_string();
+                editor.perform_save(&mut self.repo, tid, table.as_ref(), &group_uuid, None, today);
             }
             A::AddSlot => editor.add_slot(),
             A::ToggleBlock(id) => editor.toggle_block(id),
@@ -4241,6 +4244,42 @@ mod host_detail_wiring {
         assert!(app.subpages.is_empty(), "onSaved 收子页");
         let rows = app.repo.get_courses(a.table_id);
         assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| c.alias == "高数别名"));
+    }
+
+    #[test]
+    fn two_new_courses_get_distinct_groups_and_deleting_one_keeps_the_other() {
+        // 修复轮 1 P1: 每次保存新组 UUID(基线 :525), 常量 "new-group" 会让
+        // delete_course_group 删 A 课连带删 B 课。
+        let (mut app, _a, _b) = detail_app();
+        let tid = app.pipeline.selected_table_id().unwrap();
+        // 清掉既有课避免撞车审批。
+        for c in app.repo.get_courses(tid) {
+            app.repo.delete_course_group(tid, &c.group_id);
+        }
+        app.reload_data();
+        for name in ["物理", "化学"] {
+            app.open_course_edit(None, None);
+            {
+                let ed = app.course_editor.as_mut().unwrap();
+                ed.course_name = name.to_owned();
+            }
+            app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+            // 第二门首卡与第一门同格(周一 1-2 节)撞车 → 冲突审批「仍然保存」放行。
+            app.handle_course_edit_action(
+                sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(Some(0)),
+            );
+            assert!(app.course_editor.is_none(), "{name} 保存收会话");
+        }
+        let rows = app.repo.get_courses(tid);
+        assert_eq!(rows.len(), 2);
+        let g1 = &rows.iter().find(|c| c.course_name == "物理").unwrap().group_id;
+        let g2 = &rows.iter().find(|c| c.course_name == "化学").unwrap().group_id;
+        assert_ne!(g1, g2, "两门不同名新课组不互染");
+        assert_ne!(g1, "new-group");
+        app.repo.delete_course_group(tid, g1);
+        let left = app.repo.get_courses(tid);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].course_name, "化学", "删 A 课不连带删 B 课");
     }
 
     #[test]

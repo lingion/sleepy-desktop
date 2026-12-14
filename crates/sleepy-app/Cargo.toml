@@ -34,6 +34,9 @@ auto-launch.workspace = true
 base64.workspace = true
 # shell-4: cookie jar 真实回写 (jw-2 派单已声明 reqwest cookies 已开; 控制器预置)。
 reqwest.workspace = true
+# course-edit 修复轮 1 P1: perform_save 新建课组 id 每次保存 UUID
+# (基线 AddCourseScreen.kt:525 UUID.randomUUID), 复用 workspace 既有依赖。
+uuid.workspace = true
 
 # shell-3: Linux CLOCK_BOOTTIME (交付 2) 与 unix flock 单实例锁 (交付 7③)。
 # 版本对位 Cargo.lock 已锁 0.2.191。
