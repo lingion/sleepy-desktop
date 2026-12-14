@@ -32,6 +32,7 @@ pub mod postgrad_school;
 pub mod school_grid;
 pub mod school_table;
 pub mod sdu;
+pub mod shtu2024;
 pub mod sg_asset;
 pub mod sg_bridge;
 pub mod shuwei;
