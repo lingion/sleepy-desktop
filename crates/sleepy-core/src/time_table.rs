@@ -1318,6 +1318,69 @@ pub fn is_time_slot_order_valid(rows: &[TimeSlotRow]) -> bool {
     true
 }
 
+/// reorderTimeSlotRows(TimeTableUtils.kt:677-681): 拖拽排序唯一变换出口。
+/// 不变量: 返回值第 i 行 node == i+1 — 下游 remap/存盘全部按 node 定位,
+/// 只挪列表不重编号则 parse+sort 后顺序回老样。越界/自换位原样返回(不重编号)。
+pub fn reorder_time_slot_rows(
+    rows: &[TimeSlotRow],
+    from_index: usize,
+    to_index: usize,
+) -> Vec<TimeSlotRow> {
+    if from_index >= rows.len() || to_index >= rows.len() || from_index == to_index {
+        return rows.to_vec();
+    }
+    let mut moved = rows.to_vec();
+    let row = moved.remove(from_index);
+    moved.insert(to_index, row);
+    moved
+        .into_iter()
+        .enumerate()
+        .map(|(i, row)| TimeSlotRow { node: i as i32 + 1, ..row })
+        .collect()
+}
+
+/// canReorderTimeSlot(TimeTableUtils.kt:837-855): 拖拽落点两层防呆。
+/// 1) 时间序 — 填了起止的行按 start 非降序, 空白行豁免;
+/// 2) 多节次课连续性 — 显式排列表算旧 node → 新 node 置换(禁复用
+/// reorderTimeSlotRows 输出自映射: 已重编号会得恒等置换, 校验静默永真)。
+/// 课程 startNode 是旧 node 坐标系; ownTime 或 step<=1 的课程不参与。
+pub fn can_reorder_time_slot(
+    rows: &[TimeSlotRow],
+    from_index: usize,
+    to_index: usize,
+    courses: &[crate::model::Course],
+) -> bool {
+    if from_index >= rows.len() || to_index >= rows.len() {
+        return false;
+    }
+    if !is_time_slot_order_valid(&reorder_time_slot_rows(rows, from_index, to_index)) {
+        return false;
+    }
+    if from_index == to_index {
+        return true;
+    }
+    // permutation[旧索引] = 新索引; map key 用 1-based node 号, 与 Course.start_node 同坐标系。
+    let mut permutation: Vec<usize> = (0..rows.len()).collect();
+    let moved = permutation.remove(from_index);
+    permutation.insert(to_index, moved);
+    let old_node_to_new_node: std::collections::HashMap<i32, i32> = (0..rows.len())
+        .map(|i| (i as i32 + 1, permutation[i] as i32 + 1))
+        .collect();
+    !courses.iter().any(|course| {
+        if course.own_time || course.step <= 1 {
+            return false;
+        }
+        let mapped: Vec<i32> = (course.start_node..course.start_node + course.step)
+            .filter_map(|node| old_node_to_new_node.get(&node).copied())
+            .collect();
+        let Some(min_mapped) = mapped.iter().min().copied() else { return false };
+        let Some(max_mapped) = mapped.iter().max().copied() else { return false };
+        let mapped_set: std::collections::HashSet<i32> = mapped.iter().copied().collect();
+        let range_set: std::collections::HashSet<i32> = (min_mapped..=max_mapped).collect();
+        mapped.len() as i32 == course.step && mapped_set != range_set
+    })
+}
+
 // ===== 手动节次编辑器生命周期(TimeTableUtils.kt:369/484/611-668/870-880) =====
 
 /// Kotlin 编辑器行(:369): 第五字段 pendingManualInsertion 是存储字段,
