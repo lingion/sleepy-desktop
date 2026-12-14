@@ -161,17 +161,11 @@ fn android_hit_frame_leg_first_productive_head_second_anchor() {
 }
 
 #[test]
-fn android_hit_frame_leg_rejects_bad_ranges_no_name_borrow() {
-    for (node, raw) in [
-        ("第0节", "数学<br>王老师[1-8]周A"),
-        ("第1-2节", "数学<br>王老师[8-1]周A"),
-        ("第1-2节", "数学<br>王老师[1-367]周A"),
-        ("第1-2节", "王老师[1-8]周A"),
-        ("第1-2节", "数学<br>王老师[未知]周A"),
-    ] {
-        // expected 空 → 基线 early return; 宿主同语义: 帧腿不执行。
-        assert_declared_html_frame("hit", &hit_table(node, raw, false, "class='xfyq_con'"), &[]);
-    }
+fn android_hit_frame_leg_no_name_borrow_across_cells() {
+    // 基线 hitRejectsBadRangesAndNeverBorrowsNameAcrossCells 的坏区间五例是
+    // 解析层锁, 已由 sleepy-jw/tests/longtail_hit_buaa.rs:104 覆盖; 帧腿只锁
+    // 同格名不跨格借用的正向帧解析 (expected 空则基线 helper 直接 return,
+    // 在这里调用无断言意义)。
     let source = hit_table("第1-2节", "数学<br>王老师[1-8]周A", false, "class='xfyq_con'")
         .replacen("<td></td>", "<td>李老师[1-8]周B</td>", 1);
     assert_declared_html_frame(
@@ -387,9 +381,10 @@ fn android_thu_script_page_is_frame_anchor() {
     assert!(result.matched_anchors.contains(&"thu-setInitValue-course-grid".to_string()));
 }
 
-/// 基线 JwThuSemesterCapture.captureWith (:57-60): calendarUrl 唯一学期 →
-/// loader(target) → wrap(html, payload); 宿主以 calendar_url + wrap 组合对位,
-/// loader 注入记录请求序, 零真实外呼。
+/// NEEDS_CONTEXT (评审 P2-3): 基线 JwThuSemesterCapture.captureWith 是生产函数,
+/// 宿主生产侧对应函数缺位 (frames.rs 只读, calendar_url/wrap 在 sleepy-jw)。
+/// 本 helper 是测试内重组 (calendar_url + wrap + 基线逐字报错文案), 断言锁的是
+/// 组合契约而非生产行为; 生产 captureWith 落位归后续接线批, 届时改为直接消费。
 fn thu_capture_with(html: &str, load: impl Fn(&str) -> Result<String, String>) -> Result<String, String> {
     let target = sleepy_jw::calendar::thu::calendar_url(html)
         .ok_or_else(|| "请打开清华所选学期课表后再导入".to_string())?;
@@ -503,7 +498,9 @@ fn android_nwpu_sample_table_is_frame_anchor_and_routes_five_courses() {
     assert_eq!(5, result.course_count);
 }
 
-// ---------- UCAS HTTP 面: 环境闸 (基线 Assume 同语义) ----------
+// ---------- UCAS 编排面: 基线注入 lambda 离线语义 (无 Assume) ----------
+// 基线 UcasDetailFetchIntegrityTest 四例全部以注入 fetch 无条件离线运行,
+// 不涉及 HTTP; fetchOne 真实 HTTP 面未移植 (记档报告), 编排契约在此全链锁。
 
 fn ucas_grid(count: usize) -> String {
     (1..=count)
@@ -513,18 +510,9 @@ fn ucas_grid(count: usize) -> String {
 
 const UCAS_DETAIL: &str = "<div class=\"mc-body\"><p>课程名称：甲</p><table><tr><th>上课时间</th><td>星期一：第1节。</td></tr><tr><th>上课地点</th><td>A</td></tr><tr><th>上课周次</th><td>1、3</td></tr></table></div>";
 
-/// 基线 Assume.assumeTrue 同语义: 未提供环境闸即早退 (本机与 CI 默认跳过,
-/// 真实网络 fetchOne 仅在 SLEEPY_UCAS_HTTP_LIVE=1 的授权环境执行, 本批禁跑)。
-fn ucas_http_live_enabled() -> bool {
-    std::env::var("SLEEPY_UCAS_HTTP_LIVE").map(|v| v == "1").unwrap_or(false)
-}
-
+// 基线: UCAS all details must succeed before combined input is returned。
 #[test]
 fn android_ucas_all_details_must_succeed_before_combined_returned() {
-    if !ucas_http_live_enabled() {
-        // 环境闸早退: 编排面契约由注入 fetch 的离线腿锁定 (下两例)。
-        return;
-    }
     let success = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |_| Ok(UCAS_DETAIL.to_string())).unwrap();
     assert_eq!(2, sleepy_jw::parsers::ucas::detail_sections(&success).len());
     let failed = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |url| {
@@ -537,21 +525,17 @@ fn android_ucas_all_details_must_succeed_before_combined_returned() {
     assert!(failed.is_err(), "Partial collection must fail");
 }
 
+// 基线: UCAS login response and empty detail are failures even when HTTP succeeded。
 #[test]
 fn android_ucas_login_response_and_empty_detail_are_failures() {
-    if !ucas_http_live_enabled() {
-        return;
-    }
     for bad in ["<html><form>登录</form></html>", "<div class=\"mc-body\"><p>课程名称：甲</p></div>"] {
         assert!(sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(1), |_| Ok(bad.to_string())).is_err());
     }
 }
 
+// 基线: UCAS detail limit cannot silently truncate the schedule。
 #[test]
 fn android_ucas_detail_limit_cannot_silently_truncate() {
-    if !ucas_http_live_enabled() {
-        return;
-    }
     let requests = RefCell::new(0usize);
     let result = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(51), |_| {
         *requests.borrow_mut() += 1;
@@ -561,26 +545,9 @@ fn android_ucas_detail_limit_cannot_silently_truncate() {
     assert_eq!(0, requests.into_inner());
 }
 
+// 基线: UCAS cancellation propagates to stop remaining requests。
 #[test]
-fn android_ucas_enrich_offline_orchestration_matches_baseline_chain() {
-    // 零外呼离线腿: 断言链与基线 UcasDetailFetchIntegrityTest 四例逐条对位,
-    // fetch 注入替代 fetchOne HTTP 面 (HTTP 面 CI 归属见报告)。
-    let success = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |_| Ok(UCAS_DETAIL.to_string())).unwrap();
-    assert_eq!(2, sleepy_jw::parsers::ucas::detail_sections(&success).len());
-    let failed = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |url| {
-        if url.ends_with("/2") { Err("offline".to_string()) } else { Ok(UCAS_DETAIL.to_string()) }
-    });
-    assert!(failed.is_err());
-    for bad in ["<html><form>登录</form></html>", "<div class=\"mc-body\"><p>课程名称：甲</p></div>"] {
-        assert!(sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(1), |_| Ok(bad.to_string())).is_err());
-    }
-    let requests = RefCell::new(0usize);
-    assert!(sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(51), |_| {
-        *requests.borrow_mut() += 1;
-        Ok(UCAS_DETAIL.to_string())
-    }).is_err());
-    assert_eq!(0, requests.into_inner());
-    // 取消传播: 首个请求即 Err, 后续不再发起。
+fn android_ucas_cancellation_propagates_to_stop_remaining_requests() {
     let requests = RefCell::new(0usize);
     let result = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |_| {
         *requests.borrow_mut() += 1;
@@ -590,16 +557,47 @@ fn android_ucas_enrich_offline_orchestration_matches_baseline_chain() {
     assert_eq!(1, requests.into_inner());
 }
 
-// ---------- WakeUp 活体: 环境闸 (基线 Assume 同语义) ----------
+// ---------- WakeUp: 活体环境闸 (基线 Assume) + 离线签名链 ----------
 
+/// 基线 WakeUpLiveCrossVerifyTest.`活体握手 Kotlin直连真实服务端 全链通过`
+/// (:109-134) 逐段对位: assumeTrue(env=="1") 未置位早退 (Assume 跳过语义),
+/// 置位时真实直连 api.wakeup.fun 跑 antispam→signB→token→假口令分享全链。
+/// 本机 Hackintosh 禁真实外呼, 默认环境无该变量即跳过; 该腿只在 CI 授权
+/// 环境置 SLEEPY_WAKEUP_LIVE=1 执行 (归属见报告 §8)。
 #[test]
-fn android_wakeup_live_handshake_env_gated_offline_chain_locked() {
-    // 基线 WakeUpLiveCrossVerifyTest 活体直连例: SLEEPY_WAKEUP_LIVE=1 才真连。
-    // 本机 Hackintosh 禁真实外呼 → 环境闸早退; 签名链确定性段由注入 transport
-    // 的离线腿锁定 (下例), 活体 CI 归属见报告。
-    if std::env::var("SLEEPY_WAKEUP_LIVE").map(|v| v == "1").unwrap_or(false) {
-        panic!("本批禁真实网络外呼, SLEEPY_WAKEUP_LIVE 不得在本机置 1");
+fn android_wakeup_live_handshake_direct_full_chain() {
+    // 基线 Assume.assumeTrue("未设 SLEEPY_WAKEUP_LIVE, 跳过活体直连", env == "1")。
+    if !std::env::var("SLEEPY_WAKEUP_LIVE").map(|v| v == "1").unwrap_or(false) {
+        return;
     }
+    use sleepy_app::desktop::wakeup_client::{fetch_raw_share_data_with, ReqwestTransport};
+    use sleepy_core::wakeup::protocol::{self, Device, V6170};
+
+    let device = Device::create("0000000000000000", "", "");
+    let transport = ReqwestTransport::new().expect("reqwest client");
+    // Stage 1+2 合并入口: antispam 真请求 → signB 非空 → tokenFromSignB
+    // (rand10 自检) → 假口令全签名分享请求 → decodeSharePayload 成功空串。
+    // 基线 Stage 1 的 token 长度 10 断言由 token_from_sign_b 的 rand10 自检
+    // 蕴含 (解不出即 Err); 服务端拒绝签名链会以 Err 文案暴露。
+    let share_data = fetch_raw_share_data_with(
+        "ZzQwFakeProbeCode1234567890",
+        &device,
+        &V6170,
+        &protocol::generate_rand10(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0),
+        &transport,
+    )
+    .expect("服务端拒绝 Kotlin 签名链");
+    assert_eq!("", share_data, "假口令应答形态(签名已验通)");
+}
+
+/// 离线签名链腿: 注入 transport 锁 antispam→share 两段请求序与
+/// decodeSharePayload 成功空串分支 (零外呼, 任何环境执行)。
+#[test]
+fn android_wakeup_offline_chain_posts_antispam_then_share_and_decodes_empty() {
     use sleepy_app::desktop::wakeup_client::{fetch_raw_share_data_with, PostReply, WakeUpTransport};
     use sleepy_core::wakeup::{crypto, protocol::{self, Device, V6170}};
 
