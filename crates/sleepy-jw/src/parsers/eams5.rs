@@ -80,7 +80,8 @@ fn infer_nodes(start_time: i32, end_time: i32, periods: i32) -> Option<(i32, i32
 }
 
 /// parseWeekRanges(:319-336): 严格全串 token, 任一失败整体空; distinct 保序。
-fn parse_week_ranges(week_indexes: &str) -> Vec<(i32, i32, i32)> {
+/// pub(crate): JwUstcParser 经 JwEams5Parser("").parseWeekRanges 单点消费。
+pub(crate) fn parse_week_ranges(week_indexes: &str) -> Vec<(i32, i32, i32)> {
     let text = c::trim(week_indexes).replace('（', "(").replace('）', ")");
     if text.is_empty() {
         return Vec::new();
