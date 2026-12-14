@@ -20,7 +20,8 @@
 //!   水平 pad 16, 五入口间 4 条;
 //! - ExportScreen.kt:591-629 ExportItem classic: 行 pad 16/14, 图标盒 44dp
 //!   clip(LiquidGlass?FlClashGlassShape(12):medium) bg primaryContainer,
-//!   图标 tint onPrimaryContainer(图标资源缺位, 记档 assets 批),
+//!   图标 tint onPrimaryContainer(资源批已接真源: 五入口图标
+//!   ShareScheduleSheet.kt:70/98/123/147/169 Link/Star/Share/Code/CalendarMonth),
 //!   Spacer controlGap 12, Column spacedBy descriptionGap 4,
 //!   title=SettingsLayout.headingStyle, subtitle=bodySmall onSurfaceVariant;
 //!   glasmio 分支委托 SettingsPreferenceEntry(行高/内边距走 settings layout 单点)。
@@ -97,6 +98,22 @@ pub const DEFAULT_TOP_ROW_MIN_HEIGHT_DP: f32 = 48.0;
 pub const DETAIL_KEY_WIDTH_DP: f32 = 54.0;
 /// ExportItem classic 图标盒边长(ExportScreen.kt:610)。
 pub const SHARE_ICON_BOX_DP: f32 = 44.0;
+/// classic Icon 缺省尺寸 24dp(ExportScreen.kt:617-621 无 size 修饰);
+/// glasmio 分支 23dp(ExportScreen.kt:595)。
+pub const SHARE_ICON_DP: f32 = 24.0;
+pub const SHARE_ICON_GLASMIO_DP: f32 = 23.0;
+
+/// 五入口图标真源(ShareScheduleSheet.kt:70/98/123/147/169, 全 Outlined)。
+pub fn share_entry_icon(format: ShareFormat) -> &'static crate::render::icons::Icon {
+    use crate::render::icons as ic;
+    match format {
+        ShareFormat::WebLink => &ic::LINK_OUTLINED,
+        ShareFormat::Native => &ic::STAR_OUTLINED,
+        ShareFormat::ShareText => &ic::SHARE_OUTLINED,
+        ShareFormat::WakeUpJson => &ic::CODE_OUTLINED,
+        ShareFormat::Ics => &ic::CALENDAR_MONTH_OUTLINED,
+    }
+}
 
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) -> egui::Response {
     let mut format = text_format(token);
@@ -297,9 +314,9 @@ pub fn show_share_sheet(
             ui.painter().rect_filled(line, 0.0, share_divider_color(scheme));
         }
         let clicked = if settings_style.is_glasmio() {
-            paint_share_entry_glasmio(ui, scheme, entry.title, entry.subtitle)
+            paint_share_entry_glasmio(ui, scheme, entry.format, entry.title, entry.subtitle)
         } else {
-            paint_share_entry_classic(ui, scheme, style, entry.title, entry.subtitle)
+            paint_share_entry_classic(ui, scheme, style, entry.format, entry.title, entry.subtitle)
         };
         if clicked {
             picked = Some(entry.format);
@@ -310,12 +327,13 @@ pub fn show_share_sheet(
 }
 
 /// ExportItem classic(ExportScreen.kt:603-629): pad 16/14, 44dp 图标盒
-/// primaryContainer(图标资源缺位画底色盒, assets 批补), controlGap 12,
-/// title titleSmall / subtitle bodySmall, 行距 descriptionGap 4。
+/// primaryContainer 内 24dp 图标 tint onPrimaryContainer(资源批已接真源),
+/// controlGap 12, title titleSmall / subtitle bodySmall, 行距 descriptionGap 4。
 fn paint_share_entry_classic(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: UiStyle,
+    format: ShareFormat,
     title: &str,
     subtitle: &str,
 ) -> bool {
@@ -337,6 +355,17 @@ fn paint_share_entry_classic(
                     );
                     ui.painter()
                         .rect_filled(box_rect, icon_corner, scheme.primary_container);
+                    // Icon 24dp 缺省尺寸 tint onPrimaryContainer(:617-621)。
+                    let icon_rect = egui::Rect::from_center_size(
+                        box_rect.center(),
+                        egui::vec2(SHARE_ICON_DP, SHARE_ICON_DP),
+                    );
+                    crate::render::icons::paint_icon(
+                        ui.painter(),
+                        share_entry_icon(format),
+                        icon_rect,
+                        scheme.on_primary_container,
+                    );
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         styled_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
@@ -350,10 +379,14 @@ fn paint_share_entry_classic(
 }
 
 /// ExportItem glasmio 分支(ExportScreen.kt:591-601): 委托 SettingsPreferenceEntry,
-/// 行高/垂直内边距走 settings layout 单点(68/12), 图标 23dp accent 位缺资源记档。
+/// 行高/垂直内边距走 settings layout 单点(68/12), leading 23dp Icon
+/// (ExportScreen.kt:595); glasmio accent 未移植, primary 兜底(与
+/// render/settings.rs:139 同记档口径)。leading 盒水平 pad 4 + Spacer 12
+/// (SettingsLayout.kt:484-487)。
 fn paint_share_entry_glasmio(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    format: ShareFormat,
     title: &str,
     subtitle: &str,
 ) -> bool {
@@ -363,6 +396,19 @@ fn paint_share_entry_glasmio(
         .horizontal(|ui| {
             ui.set_min_height(min_h);
             ui.add_space(pad);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(4.0);
+            let (icon_rect, _) = ui.allocate_exact_size(
+                egui::vec2(SHARE_ICON_GLASMIO_DP, SHARE_ICON_GLASMIO_DP),
+                egui::Sense::hover(),
+            );
+            crate::render::icons::paint_icon(
+                ui.painter(),
+                share_entry_icon(format),
+                icon_rect,
+                scheme.primary, // glasmio accent 未移植, primary 兜底记档
+            );
+            ui.add_space(4.0 + 12.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 // headingStyle glasmio = labelLarge Medium(:75-107 SettingsLayout)。
