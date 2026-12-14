@@ -425,3 +425,45 @@ fn delete_course_group_blank_group_is_rejected_but_baseline_captures_first() {
     // 基线 :833 captureForUndo 在空组守卫之前 — 快照已捕获(缺陷原样保留)。
     assert!(r.undo().has_snapshot());
 }
+// ---- 修复轮 1 P2(升必修): 事务失败对位基线 catch → STALE, 禁 panic ----
+
+fn block_delete_of(r: &Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, id: i64) {
+    r.connection()
+        .execute_batch(&format!(
+            "CREATE TRIGGER block_delete BEFORE DELETE ON courses WHEN OLD.id = {id} \
+             BEGIN SELECT RAISE(ABORT, 'blocked'); END;"
+        ))
+        .unwrap();
+}
+
+#[test]
+fn save_occurrence_transaction_failure_returns_stale_not_panic() {
+    // 基线 FloatOccurrenceHandler.kt:121-123 / OccurrenceEditor.kt:126 catch(e) → STALE/错误文案。
+    let mut r = repo();
+    seed(&mut r, &[course()]);
+    let c = course();
+    let occ = resolve(&c, date("2026-10-05"), &[]).unwrap();
+    let snapshot = r.get_courses(1);
+    let expected_table = effective(&r);
+    block_delete_of(&r, c.id);
+    let before = r.refresh_widgets_requests();
+    let saved = r.save_occurrence(&occ, None, &snapshot, &expected_table, &[]);
+    assert!(!saved, "事务失败 → STALE(false), 不得 panic");
+    assert_eq!(r.get_courses(1), vec![course()], "回滚后库行原样");
+    assert_eq!(r.refresh_widgets_requests(), before, "失败零通知");
+}
+
+#[test]
+fn save_course_draft_transaction_failure_returns_stale_not_panic() {
+    // 基线 performSave catch(e) → saveError 文案, 不崩。
+    let mut r = repo();
+    let originals = vec![Course { id: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) }];
+    seed(&mut r, &originals);
+    let drafts = vec![Course { day: 3, color: "#FF00FF00".into(), ..draft_row(3, 1, "", course_color_mode::GROUP) }];
+    block_delete_of(&r, 1);
+    let before = r.refresh_widgets_requests();
+    let saved = r.save_course_draft(&drafts, Some("math"), &r.get_courses(1), &effective(&r), &effective(&r).time_json, &[]);
+    assert!(!saved, "事务失败 → STALE(false), 不得 panic");
+    assert_eq!(r.get_courses(1), originals, "回滚后库行原样");
+    assert_eq!(r.refresh_widgets_requests(), before, "失败零通知");
+}

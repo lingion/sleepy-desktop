@@ -863,8 +863,12 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             }
             r.reclaim_unused_edge_nodes(table.id)?;
             Ok(true)
-        })
-        .expect("saveOccurrence transaction failed");
+        });
+        // 修复轮 1 P2: 基线 withTransaction 异常沿 suspend 抛出, 消费方
+        // catch → STALE/错误文案(FloatOccurrenceHandler:121/OccurrenceEditor:126),
+        // 禁升级为进程崩溃。库行已由 atomic 回滚; UndoManager 内存栈不回滚
+        // (基线同口径, 文件头注释)。
+        let result = result.unwrap_or(false);
         if result {
             self.prune_default_top_prefs();
             self.on_data_changed();
@@ -939,8 +943,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             }
             r.reclaim_unused_edge_nodes(table.id)?;
             Ok(true)
-        })
-        .expect("saveCourseDraft transaction failed");
+        });
+        // 修复轮 1 P2: 基线 performSave catch → saveError 文案, 事务失败返 false。
+        let result = result.unwrap_or(false);
         if result {
             self.prune_default_top_prefs();
             self.on_data_changed();
