@@ -129,9 +129,36 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
 }
 
 #[test]
-fn render_entry_is_explicitly_unwired() {
-    // TODO(渲染批收口): glass_host 生产端/widgets 渲染接线在飞;
-    // 入口未接线必须显式报错, 禁止伪造空 PNG 当基线。
-    let err = targets::capture_via_unwired_entry(&golden_targets()[0]).unwrap_err();
-    assert!(err.contains("TODO(render-entry)"));
+fn render_entry_frame_composition_is_wired() {
+    // host-runtime 义务 11 (u11t): 截屏入口接真实离屏渲染。
+    // 帧组装纯 CPU 可验: 每个目标都能产出非空 tessellation 图元;
+    // GPU 实跑仍归 CI xvfb+llvmpipe (harness #[ignore]), 本机禁渲染执行。
+    for target in golden_targets() {
+        let mut frame = targets::compose_target_frame(&target);
+        assert!(
+            !frame.primitives.is_empty(),
+            "{}: 帧组装必须产出非空图元, 禁空帧伪造截屏",
+            target.id
+        );
+        // 纯 CPU 契约不上传字形纹理 (GPU 消费在 capture_target_to_png),
+        // 显式 clear 对位既有无头录制先例 (render_widgets record)。
+        frame.textures_delta.clear();
+    }
+}
+
+#[test]
+fn png_encoder_roundtrips_and_rejects_bad_dimensions() {
+    // 手写 PNG 编码器契约: 8bit RGBA 非交错, compare.py read_png_rgba
+    // 直接可解; 尺寸与数据长不符显式报错, 禁静默截断。
+    let rgba: Vec<u8> = vec![10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 0, 255, 0, 0, 255];
+    let png = targets::encode_png_rgba(2, 2, &rgba).expect("2x2 rgba encode");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    // IHDR 宽高/位深/彩色类型逐字段核对 (compare.py 同口径)。
+    assert_eq!(&png[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 2);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 2);
+    assert_eq!(png[24], 8, "bit depth 8");
+    assert_eq!(png[25], 6, "color type RGBA");
+    assert!(targets::encode_png_rgba(2, 2, &rgba[..15]).is_err());
+    assert!(targets::encode_png_rgba(0, 2, &[]).is_err());
 }

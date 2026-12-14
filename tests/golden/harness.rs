@@ -6,11 +6,10 @@
 //! (cargo test -p sleepy-app --test harness -- --ignored),
 //! 本机 Hackintosh 禁跑任何 GUI/GPU/软件渲染路径。
 //!
-//! 渲染入口未收口: capture_via_unwired_entry 显式 Err, 归属见 targets.rs 头注。
-//! 截屏实现收口后的接线步骤 (记档, 本批不实现):
-//! 1. 渲染批提供离屏帧函数 (egui 帧 → wgpu 离屏 RT → readback → PNG);
-//! 2. RT 必须 gamma 格式 (Rgba8Unorm/Bgra8Unorm) 且 mip_level_count=1
-//!    (glass-3 报告坑位 3 硬约束, sRGB target 禁混接);
+//! host-runtime 义务 11 (u11t) 渲染入口已收口 (targets.rs):
+//! 1. compose_target_frame 纯 CPU 帧组装 + capture_target_to_png 离屏渲染
+//!    (egui 帧 → wgpu 离屏 RT → readback → 手写 PNG);
+//! 2. RT gamma Rgba8Unorm 且 mip_level_count=1 (glass-3 坑位 3 硬约束);
 //! 3. 截屏 DPI 钉 1.0 (pixels_per_point=1), 物理 px = 逻辑 dp;
 //! 4. PNG 写 tests/golden/actual/<id>, compare.py 对 baselines 比对。
 
@@ -18,7 +17,7 @@
 #[path = "targets.rs"]
 mod targets;
 
-use targets::{capture_via_unwired_entry, golden_targets};
+use targets::{capture_target_to_png, golden_targets};
 
 fn repo_root() -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = crates/sleepy-app
@@ -52,18 +51,19 @@ fn every_target_has_baseline_slot_documented() {
 #[test]
 #[ignore = "CI only: xvfb+llvmpipe 离屏截屏; 本机 Hackintosh 禁跑渲染路径"]
 fn capture_all_targets_to_png() {
-    let mut unwired = Vec::new();
+    let actual_dir = repo_root().join("tests/golden/actual");
+    let mut failed = Vec::new();
     for target in golden_targets() {
-        // TODO(render-entry): 渲染批收口后替换为真实离屏渲染函数。
-        if let Err(e) = capture_via_unwired_entry(&target) {
-            unwired.push(e);
+        let out = actual_dir.join(target.id);
+        if let Err(e) = capture_target_to_png(&target, &out) {
+            failed.push(format!("{}: {e}", target.id));
         }
     }
-    if !unwired.is_empty() {
+    if !failed.is_empty() {
         panic!(
-            "golden capture blocked: {} targets unwired\n{}",
-            unwired.len(),
-            unwired.join("\n")
+            "golden capture failed: {} targets\n{}",
+            failed.len(),
+            failed.join("\n")
         );
     }
 }

@@ -20,6 +20,10 @@ serde_json.workspace = true
 # indexmap 供 conflict_default_top 保序回写。均为 workspace 既有依赖复用, 零新增。
 rusqlite.workspace = true
 indexmap.workspace = true
+# host-runtime 义务 11 (u11t): 金像截屏 PNG 手写编码 (IHDR/IDAT/IEND),
+# zlib 压缩与 CRC32 复用 workspace 既有依赖 (sleepy-core 同款), 零新增。
+flate2.workspace = true
+crc32fast.workspace = true
 chrono.workspace = true
 fancy-regex.workspace = true
 wry.workspace = true
