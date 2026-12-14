@@ -10,6 +10,7 @@ pub mod calendar;
 pub mod catalog;
 pub mod clock;
 pub mod course;
+pub mod diagnostics;
 pub mod draft;
 pub mod ecupl;
 pub mod html;
