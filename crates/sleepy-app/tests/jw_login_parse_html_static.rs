@@ -147,6 +147,46 @@ fn android_parse_static_aic_missing_semester_wraps_generic_exception() {
     );
 }
 
+// ---------- take(60) 窗口: 基线 class 前缀不计入 60 (评审 P3-7 真修) ----------
+
+#[test]
+fn android_parse_static_zf_index_exception_keeps_full_message_within_take60() {
+    // 基线 :294 "parser 解析异常: ${simpleName}: ${e.message?.take(60)}":
+    // take(60) 只作用于异常 message 本体 ("Index 4 out of bounds for length 3",
+    // 33 字符), class 前缀不计入窗口。宿主 registry 曾对 "Class: message"
+    // 整体 take(60) → 61 字符串丢尾 "3"。触发串取基线 F6 三字段属性块
+    // (parsers_secondary_zf_old.rs:259 同源)。
+    let html = r#"<table id="Table1"><tr><td>第1节</td><td><a>高等数学<br>通识必修<br>周一第1,2节{第1-16周}<br>张老师<br>A101</a></td><td><a>大学英语<br>必修<br>周二第1,2节{第1-16周}</a></td></tr><tr><td>第3节</td><td><a>大学物理<br>{第1-8周}<br>李老师<br>C303</a></td><td></td></tr></table>"#;
+    let err = parse_html_static(html, "zf").unwrap_err();
+    assert_eq!(
+        "parser 解析异常: IndexOutOfBoundsException: Index 4 out of bounds for length 3",
+        err.message
+    );
+    let a = &err.attempts[0];
+    assert_eq!(
+        Some("IndexOutOfBoundsException: Index 4 out of bounds for length 3".to_string()),
+        a.exception
+    );
+    assert_eq!(Some("zf".to_string()), a.ty);
+    assert_eq!(0, a.course_count);
+}
+
+#[test]
+fn android_parse_static_zf_string_index_exception_keeps_full_message_within_take60() {
+    // 基线 F6 "节/" 串首 substring(-1,0) → StringIndexOutOfBoundsException;
+    // message 本体 "begin -1, end 0, length N" 远短于 60, 前缀不占窗口。
+    let html = r#"<table id="Table1"><tr><td>第1节</td><td><a>高等数学<br>{第1-16周}<br>张老师<br>A101</a></td><td><a>离散数学<br>节/周(1-5)<br>陈老师<br>B202</a></td></tr></table>"#;
+    let err = parse_html_static(html, "zf").unwrap_err();
+    let a = &err.attempts[0];
+    let exception = a.exception.as_deref().unwrap();
+    assert!(exception.starts_with("StringIndexOutOfBoundsException: begin -1, end 0, length "), "{exception}");
+    // length 尾数不得被截: 整体 = 前缀 + message, message 全长 < 60。
+    let body = exception.strip_prefix("StringIndexOutOfBoundsException: ").unwrap();
+    assert!(body.chars().count() < 60);
+    assert!(body.chars().last().unwrap().is_ascii_digit(), "尾数字符保留: {body}");
+    assert_eq!(format!("parser 解析异常: {exception}"), err.message);
+}
+
 #[test]
 fn android_parse_static_qz_app_bad_json_wraps_json_decoding_exception() {
     let err = parse_html_static("{bad json", "qz_app").unwrap_err();

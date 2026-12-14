@@ -401,12 +401,24 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                     exception: None,
                 },
                 Err(message) => {
-                    let brief: String = message.chars().take(60).collect();
+                    // host-followup 修复轮 P3-7: 基线 JwImportViewModel:294
+                    // "${simpleName}: ${e.message?.take(60)}" — take(60) 只作用
+                    // message 本体, class 前缀不计入窗口。old_zf Err 消息形如
+                    // "IndexOutOfBoundsException: Index 4 out of bounds for
+                    // length 3"(61 字符), 对整串 take(60) 会丢尾; 先剥前缀,
+                    // message take(60) 后再拼回。
+                    let (class, body) = message.split_once(": ").unwrap_or(("", message.as_str()));
+                    let brief: String = body.chars().take(60).collect();
+                    let exception = if class.is_empty() {
+                        brief
+                    } else {
+                        format!("{class}: {brief}")
+                    };
                     ParserOutput {
                         courses: Vec::new(),
                         confidence: crate::parsers::old_zf::confidence(html),
                         matched_features: crate::parsers::old_zf::matched_features(html),
-                        exception: Some(brief),
+                        exception: Some(exception),
                     }
                 }
             })
