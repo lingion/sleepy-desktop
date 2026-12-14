@@ -1000,12 +1000,19 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::neu::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾 BJTU 组(组合源双端点裁决)。
+        "bjtu" => Some(ParserOutput {
+            courses: crate::parsers::bjtu::generate(html),
+            confidence: crate::parsers::bjtu::confidence(html),
+            matched_features: crate::parsers::bjtu::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 179] = [
+pub const IMPLEMENTED_KEYS: [&str; 180] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -1059,7 +1066,7 @@ pub const IMPLEMENTED_KEYS: [&str; 179] = [
     "thu",
     "hit", "buaa",
     "nwpu_post", "boya_pp",
-    "neu",
+    "neu", "bjtu",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

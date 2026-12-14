@@ -6,6 +6,7 @@
 pub mod ahmu;
 pub mod aic;
 pub mod bfa;
+pub mod bjtu;
 pub mod bnuz;
 pub mod boya_pp;
 pub mod buaa;
