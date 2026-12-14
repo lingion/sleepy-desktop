@@ -524,3 +524,103 @@ fn java_parse_float_carries_leading_sign_exactly_once() {
     assert_eq!(Some(f32::NEG_INFINITY), java_parse_float("-Infinity"));
     assert!(java_parse_float("-NaN").expect("NaN").is_nan());
 }
+
+// ---- vts-fold 消费点 1: xbellsoft integer 标量 Double 面 ----
+// 基线 JwXbellsoftParser.kt:14-15 opt(key).toString().trim() + Regex(-?[0-9]+)
+// + toIntOrNull: Double 标量 toString=Double.toString(保留 .0), "5.0" 正则
+// 拒绝丢行(serde/容器 numberToString 折整会错误产课, 红)。
+#[test]
+fn android_xbellsoft_integer_double_scalar_keeps_dot_zero_and_rejects_row() {
+    // 直调 xbellsoft::generate(基线 JwXbellsoftParser 直构面): jz 链先经
+    // root.toString 容器面 numberToString 折整(3.0→3), 标量面判别不可经 jz。
+    use sleepy_core::wakeup::compat::xbellsoft::generate as xb_generate;
+    let source = r#"[{"kcmc":"数据结构","xqj":3.0,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert!(xb_generate(source).is_empty(),
+        "xqj=3.0 Double.toString=\"3.0\" 正则拒绝 → 丢行; 折整实现错误产课");
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5.0,"dsz":2,"qmz":"1-8"}]"#;
+    assert!(xb_generate(source).is_empty(), "djj=5.0 同理丢行");
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5,"dsz":2.0,"qmz":"1-8"}]"#;
+    assert!(xb_generate(source).is_empty(), "dsz=2.0 同理丢行");
+    // 整数标量原样(基线正例, 口径不回退)。
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert_eq!(1, xb_generate(source).len(), "整数 xqj/djj/dsz 正常产课(单段 qmz=1-8 一课)");
+}
+
+// ---- vts-fold 消费点 2: cumtb 标量 Double 面 + 容器保序 ----
+#[test]
+fn android_cumtb_double_id_and_clock_rejected_but_string_integer_accepted() {
+    // lesson id=7.0: Double.toString="7.0" → toIntOrNull 失败 → 名字表空,
+    // 课程行回退 "未知"(折整实现会错误 join 名字, 红)。
+    let source = r#"{"result":{"lessonList":[{"id":7.0,"courseName":"数据库"}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}}"#;
+    let courses = cumtb_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!("未知", courses[0].name,
+        "id=7.0 Double.toString 拒绝入表 → 未知; 折整实现 join 数据库");
+    // 时刻 800.0: Double.toString="800.0" → 丢行(折整实现错误产课, 红)。
+    let source = r#"{"result":{"lessonList":[],"scheduleList":[{"lessonId":99,"weekday":4,"weekIndex":6,"startTime":800.0,"endTime":945}]}}"#;
+    assert!(cumtb_generate(source).is_empty(), "startTime=800.0 拒绝丢行");
+    // 字符串 "800": toIntOrNull 接受(标量 String 原样, 正例)。
+    let source = r#"{"result":{"lessonList":[],"scheduleList":[{"lessonId":99,"personName":"王老师","weekday":2,"weekIndex":3,"startTime":"800","endTime":945}]}}"#;
+    assert_eq!(1, cumtb_generate(source).len(), "字符串时刻 800 接受产课");
+}
+
+#[test]
+fn android_cumtb_container_name_and_teacher_serialize_insertion_order() {
+    // optString 容器 → toString 插入序紧凑文本(协议字段本为字符串, 容器属
+    // 异常输入但安卓口径下可达; 基线 JwWakeUpCompatParsers.kt:511/:534)。
+    let source = r#"{"result":{"lessonList":[{"id":7,"courseName":{"z":1.0,"a":"p/q"}}],"scheduleList":[{"lessonId":7,"personName":{"z":1,"a":2},"weekday":4,"weekIndex":6,"startTime":800,"endTime":945,"room":{"nameZh":"信科-201"}}]}}"#;
+    let courses = cumtb_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!(r#"{"z":1,"a":"p\/q"}"#, courses[0].name,
+        "courseName 容器 → 插入序 toString(z 前 a 后), numberToString + quote");
+    assert_eq!(r#"{"z":1,"a":2}"#, courses[0].teacher, "personName 容器同口径");
+}
+
+// vts-fold 消费点 2 构造词法: 安卓 JSONObject 拒对象尾逗号(整源空),
+// 尾部垃圾容忍; JVM parse_json 双向偏差。
+#[test]
+fn android_cumtb_constructor_rejects_object_trailing_comma_tolerates_garbage() {
+    let trailing = r#"{"result":{"lessonList":[{"id":7,"courseName":"数据库",}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}}"#;
+    assert!(cumtb_generate(trailing).is_empty(),
+        "对象尾逗号安卓构造 JSONException → 空; JVM 面接受产课");
+    let garbage = r#"{"result":{"lessonList":[{"id":7,"courseName":"数据库"}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}} 尾部垃圾"#;
+    let courses = cumtb_generate(garbage);
+    assert_eq!(1, courses.len(), "尾部垃圾安卓构造容忍 → 正常产课");
+    assert_eq!("数据库", courses[0].name);
+}
+
+// ---- vts-fold 消费点 3: parse_jz_json root.toString 序列化面 ----
+// 基线 JwWakeUpCompatParsers.kt:56 root.toString() → JwXbellsoftParser 重解析。
+#[test]
+fn android_jz_json_root_double_fields_survive_to_string_roundtrip() {
+    // xqj=3.0: root.toString 容器面 numberToString → "3" → 重解析整数接受;
+    // 标量面 Double.toString="3.0" 会被正则拒(两口径判别, 容器面才正确)。
+    let source = r#"[{"kcmc":"数据结构","xqj":3.0,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert_eq!(1, jz_generate(source).len(),
+        "root.toString numberToString 3.0→3 → 重解析接受产课");
+}
+
+#[test]
+fn android_jz_json_root_string_fields_android_quote_roundtrip() {
+    // kcmc 含 '/': root.toString quote → "a\/b" 重解析还原 "a/b"(serde quote
+    // 不转义同样还原, 锁面 = 安卓 quote 转义序列化 + 重解析字段还原)。
+    let source = r#"[{"kcmc":"a/b 数据结构","xqj":3,"jsxm":"钱/师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    let courses = jz_generate(source);
+    assert_eq!(1, courses.len());
+    assert_eq!("a/b 数据结构", courses[0].name, "quote 转义重解析还原字段");
+    assert_eq!("钱/师", courses[0].teacher);
+}
+
+// ---- vts-fold 消费点 4: ecupl_script 矩阵标量域(基线可达域恒整数) ----
+// RE_COURSE_TABLE 字符类 [\d\[\],\s]+ 只容整数; :81/:82 标量面恒整数,
+// 口径差异不可达。锁整数矩阵正常 + 整数同语义。
+#[test]
+fn android_ecupl_declared_matrix_integer_pairs_produce_periods() {
+    let source = r#"<script language="JavaScript">new CourseTable('2026-09-07',[[800,845],[900,945]]);
+var activity=newActivity("T1","甲","C2","另一课(02)","R1","A101","2026-09-07",2);
+addActivityByTime(activity,1,800,845);</script>"#;
+    let courses = sleepy_core::wakeup::compat::ecupl_script::generate(source);
+    assert!(!courses.is_empty(), "整数矩阵 [800,845] 标量面正常声明节次");
+    assert_eq!("08:00", courses[0].start_time);
+    assert_eq!("08:45", courses[0].end_time);
+}
