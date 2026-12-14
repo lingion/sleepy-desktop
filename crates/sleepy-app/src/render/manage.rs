@@ -167,6 +167,22 @@ pub fn table_actions_layout(max_width: f32, min_title_width: f32) -> TableAction
     }
 }
 
+/// IconButton 折算(AllTablesScreen.kt:209-255 / PeriodTablesScreen.kt:186-198):
+/// 48dp 触控目标(GlassControlLayout.touchTarget)内居 20dp 图标; 仅图标无底色。
+fn icon_action_button(
+    ui: &mut egui::Ui,
+    icon: &crate::render::icons::Icon,
+    tint: Color32,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
+        egui::Sense::click(),
+    );
+    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
+    crate::render::icons::paint_icon(ui.painter(), icon, icon_rect, tint);
+    response
+}
+
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     let mut format = text_format(token);
     format.color = color;
@@ -174,24 +190,40 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
     ui.add(egui::Label::new(job));
 }
 
-/// MetaRow(:136-152): 图标 14dp + 6dp + bodySmall onSurface。
-fn paint_meta_row(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, text: &str) {
+/// MetaRow(CourseListScreen.kt:143-152): Icon 14dp tint onSurfaceVariant
+/// + 6dp + bodySmall onSurface。图标实体由调用点给(teacher=Person :133,
+/// room=LocationOn :137)。
+fn paint_meta_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    icon: &crate::render::icons::Icon,
+    text: &str,
+) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-        ui.painter()
-            .rect_filled(icon_rect, 7.0, scheme.on_surface_variant);
+        crate::render::icons::paint_icon(ui.painter(), icon, icon_rect, scheme.on_surface_variant);
         styled_label(ui, text, TypeToken::BodySmall, scheme.on_surface);
     });
 }
 
-/// TeacherAndRoom(:125-134): 非空白才画, trim 单点走 core。
+/// TeacherAndRoom(CourseListScreen.kt:131-139): 非空白才画, trim 单点走 core。
 fn paint_teacher_and_room(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, row: &Course) {
     if !sleepy_core::format::kotlin_is_blank(&row.teacher) {
-        paint_meta_row(ui, scheme, sleepy_core::format::kotlin_trim(&row.teacher));
+        paint_meta_row(
+            ui,
+            scheme,
+            &crate::render::icons::PERSON_OUTLINED,
+            sleepy_core::format::kotlin_trim(&row.teacher),
+        );
     }
     if !sleepy_core::format::kotlin_is_blank(&row.room) {
-        paint_meta_row(ui, scheme, sleepy_core::format::kotlin_trim(&row.room));
+        paint_meta_row(
+            ui,
+            scheme,
+            &crate::render::icons::LOCATION_ON_OUTLINED,
+            sleepy_core::format::kotlin_trim(&row.room),
+        );
     }
 }
 
@@ -228,10 +260,16 @@ fn paint_course_group_card(
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
+                            // ArrangementRow(CourseListScreen.kt:180-186):
+                            // Icons.Outlined.Class 12dp tint onSurfaceVariant。
                             let (icon_rect, _) =
                                 ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                            ui.painter()
-                                .rect_filled(icon_rect, 6.0, scheme.on_surface_variant);
+                            crate::render::icons::paint_icon(
+                                ui.painter(),
+                                &crate::render::icons::CLASS_OUTLINED,
+                                icon_rect,
+                                scheme.on_surface_variant,
+                            );
                             styled_label(
                                 ui,
                                 &arrangement_label(row),
@@ -287,9 +325,13 @@ pub enum TablesPageAction {
 fn paint_table_marker(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, is_current: bool, size: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     if is_current {
-        // CheckCircle 资源缺位(assets 批), 折算为 primary 圆点 + 内白点。
-        ui.painter().circle_filled(rect.center(), size / 2.0, scheme.primary);
-        ui.painter().circle_filled(rect.center(), size / 5.0, Color32::WHITE);
+        // AllTablesScreen.kt:162-168: Icons.Outlined.CheckCircle, tint primary, size=markerSize。
+        crate::render::icons::paint_icon(
+            ui.painter(),
+            &crate::render::icons::CHECK_CIRCLE_OUTLINED,
+            rect,
+            scheme.primary,
+        );
     } else {
         ui.painter()
             .rect_filled(rect, corner_radius(ShapeToken::Medium), scheme.outline_variant);
@@ -340,28 +382,48 @@ fn paint_table_row(
                     });
                 });
             };
-            // 动作序恒为 复制 → 教务更新 → 编辑(:213-257), 图标资源缺位走文字按钮(assets 批)。
+            // 动作序恒为 复制 → 教务更新 → 编辑(AllTablesScreen.kt:201-256)。
+            // 图标基线实测: 复制 ContentCopy / 教务更新 Refresh / 编辑 Settings
+            // (glasmio=Rounded :210/:237/:245, classic=Outlined :228/:240/:249,
+            // 20dp); tint = isCurrent?onPrimaryContainer:onSurfaceVariant(:208)。
             // egui 命中后注册者优先: 行级 interact 最后注册会吞掉按钮点击,
             // Compose 语义是子 IconButton 先消费 → 按钮矩形登记, 行点击按几何分派。
+            let action_tint = if is_current { scheme.on_primary_container } else { scheme.on_surface_variant };
+            let glass = style == UiStyle::LiquidGlass;
             let mut button_hits: Vec<(TablesPageAction, egui::Rect)> = Vec::new();
             let paint_actions = |ui: &mut egui::Ui,
                                  action: &mut Option<TablesPageAction>,
                                  hits: &mut Vec<(TablesPageAction, egui::Rect)>| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let copy = ui.add(egui::Button::new("副本").frame(false));
+                    let copy_icon = if glass {
+                        &crate::render::icons::CONTENT_COPY_ROUNDED
+                    } else {
+                        &crate::render::icons::CONTENT_COPY_OUTLINED
+                    };
+                    let copy = icon_action_button(ui, copy_icon, action_tint);
                     hits.push((TablesPageAction::Copy(table.id), copy.rect));
                     if copy.clicked() {
                         *action = Some(TablesPageAction::Copy(table.id));
                     }
                     if jw_entry {
-                        let update = ui.add(egui::Button::new("更新").frame(false));
+                        let refresh_icon = if glass {
+                            &crate::render::icons::REFRESH_ROUNDED
+                        } else {
+                            &crate::render::icons::REFRESH_OUTLINED
+                        };
+                        let update = icon_action_button(ui, refresh_icon, action_tint);
                         hits.push((TablesPageAction::UpdateFromJw(table.id), update.rect));
                         if update.clicked() {
                             *action = Some(TablesPageAction::UpdateFromJw(table.id));
                         }
                     }
-                    let edit = ui.add(egui::Button::new("设置").frame(false));
+                    let settings_icon = if glass {
+                        &crate::render::icons::SETTINGS_ROUNDED
+                    } else {
+                        &crate::render::icons::SETTINGS_OUTLINED
+                    };
+                    let edit = icon_action_button(ui, settings_icon, action_tint);
                     hits.push((TablesPageAction::Edit(table.id), edit.rect));
                     if edit.clicked() {
                         *action = Some(TablesPageAction::Edit(table.id));
@@ -502,11 +564,40 @@ pub fn show_period_tables(
                                 );
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                // PeriodTablesScreen.kt:186-198: classic IconButton
+                                // Outlined.Edit/ContentCopy 24dp 缺省, glasmio
+                                // GlasmioIsolatedIconButton Rounded 20dp; 序 编辑→复制;
+                                // tint onSurfaceVariant(两处一致)。
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                if ui.add(egui::Button::new("编辑").frame(false)).clicked() {
+                                let glass = style == UiStyle::LiquidGlass;
+                                let (edit_icon, copy_icon) = if glass {
+                                    (&crate::render::icons::EDIT_ROUNDED, &crate::render::icons::CONTENT_COPY_ROUNDED)
+                                } else {
+                                    (&crate::render::icons::EDIT_OUTLINED, &crate::render::icons::CONTENT_COPY_OUTLINED)
+                                };
+                                let size = if glass { 20.0 } else { 24.0 };
+                                let mut icon_button = |ui: &mut egui::Ui,
+                                                       icon: &crate::render::icons::Icon| {
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
+                                        egui::Sense::click(),
+                                    );
+                                    let icon_rect = egui::Rect::from_center_size(
+                                        rect.center(),
+                                        egui::vec2(size, size),
+                                    );
+                                    crate::render::icons::paint_icon(
+                                        ui.painter(),
+                                        icon,
+                                        icon_rect,
+                                        scheme.on_surface_variant,
+                                    );
+                                    response
+                                };
+                                if icon_button(ui, edit_icon).clicked() {
                                     action = Some(PeriodsPageAction::Edit(period.id));
                                 }
-                                if ui.add(egui::Button::new("复制").frame(false)).clicked() {
+                                if icon_button(ui, copy_icon).clicked() {
                                     action = Some(PeriodsPageAction::Copy(period.id));
                                 }
                             });
