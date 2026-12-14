@@ -463,6 +463,187 @@ pub fn restore_smart_period_config(json: &str) -> Result<SmartPeriodConfig, serd
     serde_json::from_str(json)
 }
 
+// ==================== TimeSlotEditor 组件层单点(app-closeout 义务 2) ====================
+
+/// mergeAutoRows(TimeSlotEditor.kt:114-137): 自动派生行替换标准行, 保留手动边缘行。
+/// 只有撞进新标准区间的 After 组整组顺延(既有 edge 空隙与合并展示序原样,
+/// 缩减标准数不把边缘往前拉); 多出的派生行追加尾部。
+pub fn merge_auto_rows(
+    existing_rows: &[TimeSlotRow],
+    derived_standard_rows: &[TimeSlotRow],
+) -> Vec<TimeSlotRow> {
+    let last_standard_node = derived_standard_rows.iter().map(|r| r.node).max().unwrap_or(0);
+    let after: Vec<&TimeSlotRow> = existing_rows
+        .iter()
+        .filter(|r| r.edge_class == Some(EdgeClass::After))
+        .collect();
+    let after_shift = if after.iter().any(|r| (1..=last_standard_node).contains(&r.node)) {
+        last_standard_node + 1 - after.iter().map(|r| r.node).min().unwrap()
+    } else {
+        0
+    };
+    let mut next_standard = 0usize;
+    let mut merged: Vec<TimeSlotRow> = existing_rows
+        .iter()
+        .filter_map(|row| match row.edge_class {
+            Some(EdgeClass::After) => {
+                if after_shift == 0 {
+                    Some(row.clone())
+                } else {
+                    Some(TimeSlotRow { node: row.node + after_shift, ..row.clone() })
+                }
+            }
+            Some(EdgeClass::Before) => Some(row.clone()),
+            None => {
+                let out = derived_standard_rows.get(next_standard).cloned();
+                next_standard += 1;
+                out
+            }
+        })
+        .collect();
+    if next_standard < derived_standard_rows.len() {
+        merged.extend_from_slice(&derived_standard_rows[next_standard..]);
+    }
+    merged
+}
+
+/// TimeSlotEditor.Mode(:169-174)。PeriodTable Tab 的选项/选中态由调用方持有。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeSlotEditorMode {
+    Manual,
+    Auto,
+    PeriodTable,
+}
+
+/// TimeSlotEditor remember { mutableStateOf(Mode.Manual) }(:189) 的会话态等价。
+/// mode 组件内私有; rows/config 由调用方持有(基线同构)。
+#[derive(Debug, Clone)]
+pub struct TimeSlotEditorSession {
+    pub mode: TimeSlotEditorMode,
+}
+
+impl TimeSlotEditorSession {
+    /// 进入编辑器: remember 初值 Manual(:189)。
+    pub fn from_rows(_rows: &[TimeSlotRow]) -> Self {
+        Self { mode: TimeSlotEditorMode::Manual }
+    }
+
+    /// switchToAuto(:201-207, issue#23 Task 4): resolve 优先; 不可推断保
+    /// 有效 stored; 再不行最简默认。禁进自动即重置为全新默认配置。
+    pub fn switch_to_auto(
+        &mut self,
+        rows: &[TimeSlotRow],
+        smart_config: Option<&SmartPeriodConfig>,
+    ) -> SmartPeriodConfig {
+        let resolved = resolve_auto_period_config(rows, smart_config)
+            .or_else(|| smart_config.filter(|c| c.validation_error().is_none()).cloned())
+            .unwrap_or_default();
+        self.mode = TimeSlotEditorMode::Auto;
+        resolved
+    }
+}
+
+/// LaunchedEffect(mode, smartConfig)(:193-197, Bug 2 fix)的同步折算:
+/// 仅 Auto 且 validationError 为空时 derive+merge 同步给上层 rows;
+/// 其余组合返回 None(调用方保持旧 rows)。宿主逐编辑动作后调用, 幂等收敛。
+pub fn auto_derive_sync(
+    mode: TimeSlotEditorMode,
+    rows: &[TimeSlotRow],
+    smart_config: Option<&SmartPeriodConfig>,
+) -> Option<Vec<TimeSlotRow>> {
+    if mode != TimeSlotEditorMode::Auto {
+        return None;
+    }
+    let config = smart_config.filter(|c| c.validation_error().is_none())?;
+    Some(merge_auto_rows(rows, &config.derive()))
+}
+
+/// SmartPeriodEditor.updateConfig(:87-96): 候选配置校验失败 → 拒收并记
+/// rejectedChange(错误文案上屏+Toast), 返回 false; 通过 → 发射新配置。
+pub fn smart_editor_update_config(
+    candidate: &SmartPeriodConfig,
+    rejected_change: &mut Option<sleepy_jw::pipeline::smart_config::SmartPeriodValidationError>,
+) -> bool {
+    let error = candidate.validation_error();
+    *rejected_change = error;
+    error.is_none()
+}
+
+/// NumberField.updateText(SmartPeriodEditor.kt:589-594):
+/// 全数字(Character.isDigit)且长度<=4 才受理; toIntOrNull 为 null(空串)时
+/// 缓冲留新文本不回调; updateConfig 拒收 → 缓冲回滚 value.toString()。
+/// 返回新缓冲文本; on_value(number) 返回 updateConfig 的受理布尔。
+pub fn number_field_input(
+    current_text: &str,
+    new_text: &str,
+    value: i32,
+    mut on_value: impl FnMut(i32) -> bool,
+) -> String {
+    let digit_ok = new_text.chars().all(|c| {
+        let mut buf = [0u16; 2];
+        let units = c.encode_utf16(&mut buf);
+        units.len() == 1 && sleepy_core::wakeup::compat::grammar::char_is_java_digit(units[0])
+    });
+    if !digit_ok || new_text.chars().count() > 4 {
+        return current_text.to_string();
+    }
+    let number = kotlin_to_int(new_text);
+    match number {
+        None => new_text.to_string(),
+        Some(n) => {
+            if on_value(n) {
+                new_text.to_string()
+            } else {
+                value.to_string()
+            }
+        }
+    }
+}
+
+/// remapDurationAssignmentsAfterDeletion(SmartPeriodConfig.kt:170-179) =
+/// break onDelete 内联同构(SmartPeriodEditor.kt:283-291):
+/// ==deleted 清空, >deleted 减 1, 其余原样。
+pub fn remap_assignments_after_deletion(assigns: &[Option<usize>], deleted_index: usize) -> Vec<Option<usize>> {
+    assigns
+        .iter()
+        .map(|value| match value {
+            Some(v) if *v == deleted_index => None,
+            Some(v) if *v > deleted_index => Some(v - 1),
+            other => *other,
+        })
+        .collect()
+}
+
+/// BreakOption.displayLabel(SmartPeriodConfig.kt:149-154):
+/// label 非空白原样; 否则 "大课间/小课间 {minutes} 分钟"(硬编码中文, 基线同)。
+pub fn break_display_label(option: &sleepy_jw::pipeline::smart_config::BreakOption) -> String {
+    if let Some(label) = option.label.as_deref().filter(|l| !kotlin_is_blank(l)) {
+        return label.to_string();
+    }
+    let prefix = if option.is_long { "大课间" } else { "小课间" };
+    format!("{prefix} {} 分钟", option.minutes)
+}
+
+/// DurationOption.displayLabel(:162-167): "长课时/短课时 {minutes} 分钟"。
+pub fn duration_display_label(option: &sleepy_jw::pipeline::smart_config::DurationOption) -> String {
+    if let Some(label) = option.label.as_deref().filter(|l| !kotlin_is_blank(l)) {
+        return label.to_string();
+    }
+    let prefix = if option.is_long { "长课时" } else { "短课时" };
+    format!("{prefix} {} 分钟", option.minutes)
+}
+
+/// AssignmentGroupSection 每行卡数(SmartPeriodEditor.kt:445-449):
+/// minimumCell = max(48, 32*fontScale); gap=8;
+/// cardsPerRow = ((maxWidth+gap)/(minimumCell+gap)).toInt() 钳 1..8。
+/// 像素排布本身记档归 CI, 本函数锁换行决策模型面。
+pub fn assignment_cards_per_row(max_width_dp: f32, font_scale: f32) -> usize {
+    let minimum_cell = 48.0f32.max(32.0 * font_scale);
+    let gap = 8.0f32;
+    let cards = ((max_width_dp + gap) / (minimum_cell + gap)) as i32;
+    cards.clamp(1, 8) as usize
+}
+
 // ==================== EditorCreation 同步折算 ====================
 
 /// EditorCreationState(EditorCreation.kt:16-21)。
