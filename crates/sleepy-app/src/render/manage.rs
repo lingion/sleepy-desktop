@@ -576,8 +576,8 @@ pub fn show_period_tables(
                                     (&crate::render::icons::EDIT_OUTLINED, &crate::render::icons::CONTENT_COPY_OUTLINED)
                                 };
                                 let size = if glass { 20.0 } else { 24.0 };
-                                let mut icon_button = |ui: &mut egui::Ui,
-                                                       icon: &crate::render::icons::Icon| {
+                                let icon_button = |ui: &mut egui::Ui,
+                                                   icon: &crate::render::icons::Icon| {
                                     let (rect, response) = ui.allocate_exact_size(
                                         egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
                                         egui::Sense::click(),
