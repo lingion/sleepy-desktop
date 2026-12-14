@@ -37,6 +37,7 @@ pub mod jz;
 pub mod kingo;
 pub mod kingo_zx;
 pub mod kingosoft;
+pub mod kust;
 pub mod nua;
 pub mod nuit;
 pub mod new_urp;
@@ -50,6 +51,7 @@ pub mod sdu;
 pub mod seig;
 pub mod shcc;
 pub mod shtu2024;
+pub mod simc;
 pub mod stum;
 pub mod sg_asset;
 pub mod sg_bridge;
@@ -82,6 +84,7 @@ pub mod qz_timetable;
 pub mod zf_class;
 pub mod zf_new;
 pub mod zf_variant;
+pub mod zju;
 
 use crate::course::Course;
 

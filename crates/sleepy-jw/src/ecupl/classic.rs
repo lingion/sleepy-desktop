@@ -49,6 +49,18 @@ pub fn generate_with_transform(source: &str, transform: &dyn Fn(&str) -> String)
 
 type Activity = (String, String, String, Vec<i32>, Vec<(i32, i32)>);
 
+/// JwSimcParser 消费点: JwClassicEamsParser(source, ::weeks)
+/// .decodedActivities(defaultUnitCount = 14) 的 crate 内接缝。
+/// 返回 (name, teacher, room, weeks, raw indices(day, raw_slot))。
+pub(crate) fn decoded_activities_for_simc(
+    source: &str,
+    default_unit_count: Option<i32>,
+    transform: &dyn Fn(&str) -> String,
+) -> Vec<Activity> {
+    let script = ScriptSource::new(source);
+    decoded_activities(&script, default_unit_count, transform)
+}
+
 fn decoded_activities(
     script: &ScriptSource,
     default_unit_count: Option<i32>,
