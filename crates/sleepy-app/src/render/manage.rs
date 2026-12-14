@@ -27,11 +27,22 @@
 
 use egui::Color32;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
-use sleepy_core::time_table::TimeSlotRow;
+use sleepy_core::time_table::{
+    append_empty_row, find_conflict_for_slot, remove_and_renumber, update_manual_row_time,
+    ManualEditorRow, TimeSlotRow,
+};
+use sleepy_jw::pipeline::smart_config::{
+    resolve_auto_period_config, BreakOption, DurationOption, SmartPeriodConfig,
+    SmartPeriodValidationError, MAX_PERIODS_PER_DAY,
+};
 use sleepy_core::prefs::store::UiStyle;
 
 use crate::screens::manage::courses::CourseGroup;
-use crate::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
+use crate::screens::manage::edit_table::{
+    assignment_cards_per_row, auto_derive_sync, break_display_label, duration_display_label,
+    number_field_input, remap_assignments_after_deletion, smart_editor_update_config,
+    EditTableForm, SchedulePolicy, TimeSlotEditorMode, TimeSlotEditorSession, TimeSlotEditorUiState,
+};
 use crate::screens::manage::periods::period_bound_subtitle;
 use crate::screens::manage::tables::jw_update_entry_visible;
 use crate::screens::today::model::{short_node_string, DAY_NAMES};
@@ -624,16 +635,563 @@ pub enum EditTableAction {
     Save,
     Delete,
     PolicySelected(SchedulePolicy),
+    /// 作息表 Tab 选择(TimeSlotEditor.kt:232-236 onSelectPeriodTable):
+    /// None = 未绑定; 选中态由调用方持有(pendingBind), 组件内零写库。
+    SelectPeriodBind(Option<i64>),
+}
+
+/// resolve_string 简写(编辑器消费面内高频)。
+fn s(key: &str) -> String {
+    crate::render::strings::resolve_string(key)
+}
+
+/// 校验错误 → 文案键(SmartPeriodEditor.kt:311-316 messageResId)。
+fn smart_error_key(error: SmartPeriodValidationError) -> &'static str {
+    match error {
+        SmartPeriodValidationError::StartTime => "smart_period_invalid_start",
+        SmartPeriodValidationError::PeriodCount => "smart_period_invalid_count",
+        SmartPeriodValidationError::Duration => "smart_period_invalid_duration",
+        SmartPeriodValidationError::ExceedsDay => "smart_period_exceeds_day",
+    }
+}
+
+/// 添加一节按钮(TimeSlotEditor.kt:404-421): 小号色块 Button +
+/// Icons.Outlined.Add(18dp) + add_period 文案; secondaryContainer 底。
+fn add_period_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> egui::Response {
+    let label = s("add_period");
+    let width = 18.0 + 4.0 + label.chars().count() as f32 * 14.0 + 48.0;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::click());
+    let fill = if response.hovered() { scheme.secondary } else { scheme.secondary_container };
+    ui.painter().rect_filled(rect, corner_radius(ShapeToken::Medium), fill);
+    let icon_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 24.0, rect.center().y - 9.0),
+        egui::vec2(18.0, 18.0),
+    );
+    crate::render::icons::paint_icon(
+        ui.painter(),
+        &crate::render::icons::ADD_OUTLINED,
+        icon_rect,
+        scheme.on_secondary_container,
+    );
+    ui.painter().text(
+        egui::pos2(icon_rect.right() + 4.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text_format(TypeToken::LabelMedium).font_id,
+        scheme.on_secondary_container,
+    );
+    response
+}
+
+/// SmartPeriodEditor NumberField 消费(:579-637): 缓冲走 remember(value) 单点,
+/// updateText 闸 + updateConfig 拒收回滚; 拒收错误上屏+Toast 候选。
+/// 返回是否受理(受理时 new_config 已写入)。
+fn smart_number_field(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    editor: &mut TimeSlotEditorUiState,
+    key: &str,
+    label: &str,
+    unit: &str,
+    value: i32,
+    make_candidate: impl Fn(i32) -> SmartPeriodConfig,
+    new_config: &mut Option<SmartPeriodConfig>,
+) {
+    let old_buffer = editor.number_buffer(key, value);
+    let mut buffer = old_buffer.clone();
+    ui.horizontal(|ui| {
+        if !label.is_empty() {
+            styled_label(ui, label, TypeToken::LabelSmall, scheme.on_surface_variant);
+        }
+        let response = ui.add(egui::TextEdit::singleline(&mut buffer).desired_width(64.0));
+        if !unit.is_empty() {
+            styled_label(ui, unit, TypeToken::LabelSmall, scheme.on_surface_variant);
+        }
+        if response.changed() {
+            let text = number_field_input(&old_buffer, &buffer, value, |n| {
+                let candidate = make_candidate(n);
+                if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                    *new_config = Some(candidate);
+                    true
+                } else {
+                    if let Some(err) = editor.rejected_change {
+                        editor.smart_toast = Some(s(smart_error_key(err)));
+                    }
+                    false
+                }
+            });
+            editor.set_number_buffer(key, value, text);
+        }
+    });
+}
+
+/// SmartPeriodEditor 自动模式消费面(SmartPeriodEditor.kt:74-309)。
+/// 窄网格像素排布(每行卡数/48dp 触达/8dp 间隙)按基线 Compose 折叠先例记档归 CI;
+/// 换行决策消费 assignment_cards_per_row 模型单点, 功能控件(数字字段/添加组/
+/// 位置多选/删组/预览)全量接线。
+fn show_smart_period_editor(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    editor: &mut TimeSlotEditorUiState,
+    config: &SmartPeriodConfig,
+    new_config: &mut Option<SmartPeriodConfig>,
+) {
+    styled_label(ui, &s("edit_period_input"), TypeToken::TitleSmall, scheme.on_surface);
+    // 每节时长 + 总节数(:118-141)。
+    smart_number_field(
+        ui, scheme, editor, "smart_duration",
+        &s("edit_period_duration_label"), &s("unit_minutes"),
+        config.period_minutes,
+        |n| SmartPeriodConfig { period_minutes: n, ..config.clone() },
+        new_config,
+    );
+    smart_number_field(
+        ui, scheme, editor, "smart_total",
+        &s("edit_period_total_label"), &s("unit_periods"),
+        config.total_periods,
+        |n| SmartPeriodConfig { total_periods: n, ..config.clone() },
+        new_config,
+    );
+    // 第一节开始(:144-150): TimePickerField 弹窗平台面按桌面 TextEdit 先例折算。
+    ui.horizontal(|ui| {
+        styled_label(ui, &s("edit_period_first_start"), TypeToken::LabelSmall, scheme.on_surface_variant);
+        let mut start = config.start_time.clone();
+        if ui.add(egui::TextEdit::singleline(&mut start).desired_width(64.0)).changed() {
+            let candidate = SmartPeriodConfig { start_time: start, ..config.clone() };
+            if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                *new_config = Some(candidate);
+            } else if let Some(err) = editor.rejected_change {
+                editor.smart_toast = Some(s(smart_error_key(err)));
+            }
+        }
+    });
+    // rejectedChange ?: config.validationError()(:152-160)。
+    if let Some(err) = editor.rejected_change.or_else(|| config.validation_error()) {
+        styled_label(ui, &s(smart_error_key(err)), TypeToken::BodyMedium, scheme.error);
+    }
+    // 添加 duration chips(:163-181): 短 30/false, 长 60/true。
+    ui.horizontal(|ui| {
+        for (label_key, minutes, is_long) in [("short_duration", 30, false), ("long_duration", 60, true)] {
+            let chip = s("add_label").replacen("%1$s", &s(label_key), 1);
+            if ui.button(chip).clicked() {
+                let mut durations = config.durations.clone();
+                durations.push(DurationOption { minutes, is_long, label: None });
+                let candidate = SmartPeriodConfig { durations, ..config.clone() };
+                if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                    *new_config = Some(candidate);
+                } else if let Some(err) = editor.rejected_change {
+                    editor.smart_toast = Some(s(smart_error_key(err)));
+                }
+            }
+        }
+    });
+    let total = config.total_periods.clamp(0, MAX_PERIODS_PER_DAY);
+    let duration_assigns = config.effective_period_assignments();
+    // Duration 分组区(:184-225)。
+    if !config.durations.is_empty() {
+        styled_label(ui, &s("duration_assign_hint"), TypeToken::TitleSmall, scheme.on_surface);
+        for (group_idx, dur) in config.durations.iter().enumerate() {
+            let group_color = if dur.is_long { scheme.primary } else { scheme.tertiary };
+            egui::Frame::new()
+                .fill(scheme.surface_container_low)
+                .corner_radius(corner_radius(ShapeToken::Medium))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        styled_label(ui, &duration_display_label(dur), TypeToken::BodyMedium, scheme.on_surface);
+                        smart_number_field(
+                            ui, scheme, editor, &format!("dur#{group_idx}_min"),
+                            "", &s("unit_minutes"), dur.minutes,
+                            |n| {
+                                let mut durations = config.durations.clone();
+                                durations[group_idx].minutes = n;
+                                SmartPeriodConfig { durations, ..config.clone() }
+                            },
+                            new_config,
+                        );
+                        // contentDescription=delete(:434) 平台面记档: 图标钮
+                        // 语义身份由 CLOSE_OUTLINED 实体承载, 无障碍读屏归终审。
+                        if icon_action_button(ui, &crate::render::icons::CLOSE_OUTLINED, scheme.on_surface_variant).clicked() {
+                            let mut durations = config.durations.clone();
+                            durations.remove(group_idx);
+                            let assigns = remap_assignments_after_deletion(&duration_assigns, group_idx);
+                            let candidate = SmartPeriodConfig {
+                                durations, period_assignments: assigns, ..config.clone()
+                            };
+                            if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                                *new_config = Some(candidate);
+                            } else if let Some(err) = editor.rejected_change {
+                                editor.smart_toast = Some(s(smart_error_key(err)));
+                            }
+                        }
+                    });
+                    show_assignment_grid(
+                        ui, scheme, editor, config, new_config,
+                        total.max(0) as usize, group_idx, group_color,
+                        &duration_assigns, false, "duration_min_one_period",
+                    );
+                });
+        }
+    }
+    // 添加 break chips(:228-246): 短 10/false, 长 30/true。
+    ui.horizontal(|ui| {
+        for (label_key, minutes, is_long) in [("short_break", 10, false), ("long_break", 30, true)] {
+            let chip = s("add_label").replacen("%1$s", &s(label_key), 1);
+            if ui.button(chip).clicked() {
+                let mut breaks = config.breaks.clone();
+                breaks.push(BreakOption { minutes, is_long, label: None });
+                let candidate = SmartPeriodConfig { breaks, ..config.clone() };
+                if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                    *new_config = Some(candidate);
+                } else if let Some(err) = editor.rejected_change {
+                    editor.smart_toast = Some(s(smart_error_key(err)));
+                }
+            }
+        }
+    });
+    let break_assigns = config.effective_assignments();
+    // Break 分组区(:249-297): slotCount = total-1, 位置标签 "{pos+1}.5"。
+    if !config.breaks.is_empty() {
+        styled_label(ui, &s("break_assign_hint"), TypeToken::TitleSmall, scheme.on_surface);
+        for (group_idx, br) in config.breaks.iter().enumerate() {
+            let group_color = if br.is_long { scheme.primary } else { scheme.tertiary };
+            egui::Frame::new()
+                .fill(scheme.surface_container_low)
+                .corner_radius(corner_radius(ShapeToken::Medium))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        styled_label(ui, &break_display_label(br), TypeToken::BodyMedium, scheme.on_surface);
+                        smart_number_field(
+                            ui, scheme, editor, &format!("break#{group_idx}_min"),
+                            "", &s("unit_minutes"), br.minutes,
+                            |n| {
+                                let mut breaks = config.breaks.clone();
+                                breaks[group_idx].minutes = n;
+                                SmartPeriodConfig { breaks, ..config.clone() }
+                            },
+                            new_config,
+                        );
+                        if icon_action_button(ui, &crate::render::icons::CLOSE_OUTLINED, scheme.on_surface_variant).clicked() {
+                            let mut breaks = config.breaks.clone();
+                            breaks.remove(group_idx);
+                            let assigns = remap_assignments_after_deletion(&break_assigns, group_idx);
+                            let candidate = SmartPeriodConfig {
+                                breaks, transition_assignments: assigns, ..config.clone()
+                            };
+                            if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                                *new_config = Some(candidate);
+                            } else if let Some(err) = editor.rejected_change {
+                                editor.smart_toast = Some(s(smart_error_key(err)));
+                            }
+                        }
+                    });
+                    show_assignment_grid(
+                        ui, scheme, editor, config, new_config,
+                        (total - 1).max(0) as usize, group_idx, group_color,
+                        &break_assigns, true, "break_min_two_periods",
+                    );
+                });
+        }
+    }
+    // 预览(:300-307 PreviewList)。
+    ui.add_space(16.0);
+    styled_label(ui, &s("preview"), TypeToken::TitleSmall, scheme.on_surface);
+    show_smart_preview(ui, scheme, config);
+}
+
+/// AssignmentGroupSection 位置卡网格(:440-479): 换行决策消费模型单点;
+/// 点击切换分配(选中→null, 否则→groupIdx), 像素排布记档归 CI。
+#[allow(clippy::too_many_arguments)]
+fn show_assignment_grid(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    editor: &mut TimeSlotEditorUiState,
+    config: &SmartPeriodConfig,
+    new_config: &mut Option<SmartPeriodConfig>,
+    slot_count: usize,
+    group_idx: usize,
+    group_color: egui::Color32,
+    assigns: &[Option<usize>],
+    is_break: bool,
+    empty_hint_key: &str,
+) {
+    if slot_count == 0 {
+        styled_label(ui, &s(empty_hint_key), TypeToken::BodySmall, scheme.on_surface_variant);
+        return;
+    }
+    // fontScale 平台面: 桌面以 zoom_factor 承载(字体缩放语义), 记档。
+    let cards_per_row = assignment_cards_per_row(ui.available_width(), ui.ctx().zoom_factor());
+    for chunk in (0..slot_count).collect::<Vec<_>>().chunks(cards_per_row) {
+        ui.horizontal(|ui| {
+            for &pos_idx in chunk {
+                let selected = assigns.get(pos_idx).copied().flatten() == Some(group_idx);
+                let label = if is_break { format!("{}.5", pos_idx + 1) } else { format!("{}", pos_idx + 1) };
+                let fill = if selected { group_color } else { scheme.surface_container_high };
+                let fg = if selected {
+                    if group_color == scheme.tertiary { scheme.on_tertiary } else { scheme.on_primary }
+                } else {
+                    scheme.on_surface_variant
+                };
+                let response = ui.add(
+                    egui::Button::new(egui::RichText::new(label).color(fg))
+                        .fill(fill)
+                        .min_size(egui::vec2(48.0, 48.0)),
+                );
+                if response.clicked() {
+                    let mut new_assigns = assigns.to_vec();
+                    new_assigns[pos_idx] = if selected { None } else { Some(group_idx) };
+                    let candidate = if is_break {
+                        SmartPeriodConfig { transition_assignments: new_assigns, ..config.clone() }
+                    } else {
+                        SmartPeriodConfig { period_assignments: new_assigns, ..config.clone() }
+                    };
+                    if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
+                        *new_config = Some(candidate);
+                    } else if let Some(err) = editor.rejected_change {
+                        editor.smart_toast = Some(s(smart_error_key(err)));
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// PreviewList(SmartPeriodEditor.kt:517-577): derive 行 + 时长后缀 + 课间连续行。
+fn show_smart_preview(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, config: &SmartPeriodConfig) {
+    let rows = config.derive();
+    if rows.is_empty() {
+        styled_label(ui, &s("empty_placeholder"), TypeToken::BodySmall, scheme.on_surface_variant);
+        return;
+    }
+    let trans_mins = config.effective_transition_minutes();
+    let period_mins = config.effective_period_minutes();
+    let duration_assigns = config.effective_period_assignments();
+    let break_assigns = config.effective_assignments();
+    egui::Frame::new()
+        .fill(scheme.surface_container_low)
+        .corner_radius(corner_radius(ShapeToken::Medium))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            for (i, slot) in rows.iter().enumerate() {
+                let mut line = s("period_time_range")
+                    .replacen("%1$s", &slot.node.to_string(), 1)
+                    .replacen("%2$s", &slot.start, 1)
+                    .replacen("%3$s", &slot.end, 1);
+                if let Some(mins) = period_mins.get(i) {
+                    if let Some(Some(idx)) = duration_assigns.get(i) {
+                        if let Some(dur) = config.durations.get(*idx) {
+                            let label = if dur.is_long { s("long_duration") } else { s("short_duration") };
+                            line += &format!(" · {}", s("duration_period_n")
+                                .replacen("%1$d", &mins.to_string(), 1)
+                                .replacen("%2$s", &label, 1));
+                        }
+                    }
+                }
+                styled_label(ui, &line, TypeToken::BodySmall, scheme.on_surface);
+                if i < trans_mins.len() {
+                    let mins = trans_mins[i];
+                    let text = if mins == 0 {
+                        s("break_continuous_0")
+                    } else {
+                        let label = match break_assigns.get(i).copied().flatten() {
+                            Some(idx) if config.breaks.get(idx).map(|b| b.is_long).unwrap_or(false) => s("long_break"),
+                            _ => s("short_break"),
+                        };
+                        s("break_continuous_n")
+                            .replacen("%1$d", &mins.to_string(), 1)
+                            .replacen("%2$s", &label, 1)
+                    };
+                    styled_label(ui, &text, TypeToken::BodySmall, scheme.on_surface_variant);
+                }
+            }
+        });
+}
+
+/// TimeSlotEditor 三 Tab 消费面(TimeSlotEditor.kt:186-247)。
+/// 手动/自动/作息表; 拖拽手势面基线生产不可达(reorderEnabled 恒 false,
+/// app/src/main 零启用调用点), 记档归 CI; 模型单点 reorder/canReorder 已锁。
+pub fn show_time_slot_editor(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    form: &mut EditTableForm,
+    editor: &mut TimeSlotEditorUiState,
+    period_options: &[(i64, String, i32)],
+    selected_bind: Option<i64>,
+) -> Option<EditTableAction> {
+    let mut action = None;
+    let has_bind_tab = !period_options.is_empty() || selected_bind.is_some();
+    // ModeTabSwitch(:211-217): Auto 走 switchToAuto, 其余直切。
+    ui.horizontal(|ui| {
+        let mut tabs = vec![
+            (TimeSlotEditorMode::Manual, "mode_manual"),
+            (TimeSlotEditorMode::Auto, "mode_auto"),
+        ];
+        if has_bind_tab {
+            tabs.push((TimeSlotEditorMode::PeriodTable, "period_tables_tab"));
+        }
+        for (mode, key) in tabs {
+            let selected = editor.mode == mode;
+            let fill = if selected { scheme.primary_container } else { scheme.surface_container };
+            if ui.add(egui::Button::new(s(key)).fill(fill)).clicked() {
+                if mode == TimeSlotEditorMode::Auto {
+                    let mut session = TimeSlotEditorSession { mode: editor.mode };
+                    let resolved = session.switch_to_auto(&form.rows, form.stored_config.as_ref());
+                    editor.mode = TimeSlotEditorMode::Auto;
+                    form.stored_config = Some(resolved);
+                } else {
+                    editor.mode = mode;
+                }
+            }
+        }
+    });
+    match editor.mode {
+        TimeSlotEditorMode::Manual => {
+            // ManualTimeSlotEditor(:355-604): displayRows 同步 + 增删行 + 钟面编辑。
+            let editor_rows = editor.sync_editor_rows(&form.rows);
+            let plain: Vec<TimeSlotRow> = editor_rows.iter().map(|r| r.row.clone()).collect();
+            let can_delete = editor_rows.len() > 1;
+            #[derive(Clone)]
+            enum RowChange {
+                Append,
+                Delete(i32),
+                Time(i32, Option<String>, Option<String>),
+            }
+            let mut change: Option<RowChange> = None;
+            ui.horizontal(|ui| {
+                styled_label(
+                    ui,
+                    &s("n_periods").replacen("%1$d", &form.rows.len().to_string(), 1),
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
+                if add_period_button(ui, scheme).clicked() {
+                    change = Some(RowChange::Append);
+                }
+            });
+            for row in &editor_rows {
+                ui.horizontal(|ui| {
+                    // 节次列基线只读标签(TimeSlotRowItem nodeLabel)。
+                    ui.label(s("course_node_format").replacen("%1$s", &row.row.node.to_string(), 1));
+                    let mut start = row.row.start.clone();
+                    ui.vertical(|ui| {
+                        styled_label(ui, &s("start_label"), TypeToken::LabelSmall, scheme.on_surface_variant);
+                        if ui.add(egui::TextEdit::singleline(&mut start).desired_width(64.0)).changed() {
+                            change = Some(RowChange::Time(row.row.node, Some(start.clone()), None));
+                        }
+                    });
+                    let mut end = row.row.end.clone();
+                    ui.vertical(|ui| {
+                        styled_label(ui, &s("end_label"), TypeToken::LabelSmall, scheme.on_surface_variant);
+                        if ui.add(egui::TextEdit::singleline(&mut end).desired_width(64.0)).changed() {
+                            change = Some(RowChange::Time(row.row.node, None, Some(end.clone())));
+                        }
+                    });
+                    if can_delete {
+                        // contentDescription=delete_period(:719) 平台面记档:
+                        // 图标实体 REMOVE_CIRCLE_OUTLINE_OUTLINED 承载语义身份。
+                        if icon_action_button(ui, &crate::render::icons::REMOVE_CIRCLE_OUTLINE_OUTLINED, scheme.error).clicked() {
+                            change = Some(RowChange::Delete(row.row.node));
+                        }
+                    } else {
+                        // 单行禁删守卫(:727 Spacer touchTarget): 占位无入口。
+                        ui.allocate_exact_size(
+                            egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
+                            egui::Sense::hover(),
+                        );
+                    }
+                });
+                if sleepy_core::format::kotlin_is_blank(&row.row.start)
+                    && sleepy_core::format::kotlin_is_blank(&row.row.end)
+                {
+                    styled_label(ui, &s("timeslot_row_blank_hint"), TypeToken::BodySmall, scheme.on_surface_variant);
+                }
+                if let Some(conflict) = find_conflict_for_slot(&plain, row.row.node) {
+                    styled_label(ui, &conflict.error_message(), TypeToken::BodySmall, scheme.error);
+                }
+            }
+            if let Some(change) = change {
+                let new_rows: Vec<ManualEditorRow> = match change {
+                    RowChange::Append => append_empty_row(&editor_rows),
+                    RowChange::Delete(node) => remove_and_renumber(&editor_rows, node),
+                    RowChange::Time(node, start, end) => update_manual_row_time(
+                        &editor_rows, node, start.as_deref(), end.as_deref(),
+                    ),
+                };
+                // onRowsChange(EditTableScreen.kt:319-334): rows 写回 +
+                // resolveAutoPeriodConfig 同步(None 保旧配置)。
+                form.rows = editor.commit_editor_rows(new_rows);
+                form.stored_config = resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
+                    .or_else(|| form.stored_config.clone());
+            }
+        }
+        TimeSlotEditorMode::Auto => {
+            let config = form.stored_config.clone().unwrap_or_default();
+            let mut new_config: Option<SmartPeriodConfig> = None;
+            show_smart_period_editor(ui, scheme, editor, &config, &mut new_config);
+            if let Some(candidate) = new_config {
+                // onSmartConfigChange(EditTableScreen.kt:336-349)。
+                form.stored_config = Some(candidate);
+            }
+        }
+        TimeSlotEditorMode::PeriodTable => {
+            // PeriodTableBindTab(:280-313): 未绑定 + 全部作息表; 零写库。
+            if ui.add(egui::RadioButton::new(selected_bind.is_none(), s("period_table_unbound"))).clicked() {
+                action = Some(EditTableAction::SelectPeriodBind(None));
+            }
+            for (id, name, nodes_per_day) in period_options {
+                let subtitle = s("period_table_nodes_count").replacen("%1$d", &nodes_per_day.to_string(), 1);
+                if ui.add(egui::RadioButton::new(
+                    selected_bind == Some(*id),
+                    format!("{name} · {subtitle}"),
+                )).clicked() {
+                    action = Some(EditTableAction::SelectPeriodBind(Some(*id)));
+                }
+            }
+        }
+    }
+    // LaunchedEffect(mode, smartConfig)(:193-197 Bug 2 fix)同步折算:
+    // Auto+合法配置 → merge 派生行写回(保存的 timeJson 必来自自动模式数据)。
+    if let Some(merged) = auto_derive_sync(editor.mode, &form.rows, form.stored_config.as_ref()) {
+        if merged != form.rows {
+            form.rows = merged.clone();
+            editor.editor_rows = Some(merged.iter().cloned().map(ManualEditorRow::from).collect());
+            form.stored_config = resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
+                .or_else(|| form.stored_config.clone());
+        }
+    }
+    action
 }
 
 /// 编辑课表页表单(EditTableScreen 消费面): 名称/开始日期/周数/节次行/策略组。
 /// 草稿字段直接绑定 EditTableForm(模型持有), 本层只画控件与回传动作。
+/// 旧签名委托入口: 无会话态调用方(既有直调锁)以默认编辑器态折算。
 pub fn show_edit_table_form(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     form: &mut EditTableForm,
     pending_policy: SchedulePolicy,
     delete_visible: bool,
+) -> Option<EditTableAction> {
+    let mut editor = TimeSlotEditorUiState::default();
+    show_edit_table_form_with_editor(
+        ui, scheme, form, pending_policy, delete_visible, &mut editor, &[], None,
+    )
+}
+
+/// 带 TimeSlotEditor 会话态的编辑表单(main.rs 消费入口): 节次段整体走
+/// show_time_slot_editor(TimeSlotEditor.kt:186-247 三 Tab), 其余段不变。
+#[allow(clippy::too_many_arguments)]
+pub fn show_edit_table_form_with_editor(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    form: &mut EditTableForm,
+    pending_policy: SchedulePolicy,
+    delete_visible: bool,
+    editor: &mut TimeSlotEditorUiState,
+    period_options: &[(i64, String, i32)],
+    selected_bind: Option<i64>,
 ) -> Option<EditTableAction> {
     let mut action = None;
     egui::Frame::new()
@@ -648,17 +1206,10 @@ pub fn show_edit_table_form(
             ui.add(egui::TextEdit::singleline(&mut form.max_week_text));
             ui.separator();
             ui.label(crate::render::strings::resolve_string("time_slot_rows"));
-            for (index, row) in form.rows.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    // P3-4: 节次列基线只读标签(TimeSlotEditor.kt:455
-                    // course_node_format(index+1)), 死绑定 TextEdit 删除。
-                    ui.label(
-                        crate::render::strings::resolve_string("course_node_format")
-                            .replacen("%1$s", &(index + 1).to_string(), 1),
-                    );
-                    ui.add(egui::TextEdit::singleline(&mut row.start));
-                    ui.add(egui::TextEdit::singleline(&mut row.end));
-                });
+            if let Some(editor_action) = show_time_slot_editor(
+                ui, scheme, form, editor, period_options, selected_bind,
+            ) {
+                action = Some(editor_action);
             }
             ui.separator();
             // 三选项策略组(ScheduleEditPolicyState): 决策只登记, 保存时由模型落库。

@@ -361,6 +361,9 @@ struct ShellApp {
     edit_table_id: Option<i64>,
     /// pendingBind(:139-141): 初值=现绑定; 第三 Tab 改选时更新。
     edit_pending_bind: Option<i64>,
+    /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
+    /// displayRows 存储位/拒收态, 进入编辑页重建。
+    edit_editor_state: sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState,
     /// 编辑页错误文案(error remember, 校验失败上屏)。
     edit_error: Option<String>,
     /// 三选项弹层(showConflictSheet :152)。
@@ -543,6 +546,7 @@ impl ShellApp {
             edit_policy: None,
             edit_table_id: None,
             edit_pending_bind: None,
+            edit_editor_state: Default::default(),
             edit_error: None,
             show_conflict_sheet: false,
             pending_rebind: None,
@@ -1658,6 +1662,7 @@ impl ShellApp {
         ));
         self.edit_table_id = Some(table_id);
         self.edit_pending_bind = table.period_table_id;
+        self.edit_editor_state = Default::default();
         self.edit_error = None;
         self.show_conflict_sheet = false;
         self.pending_rebind = None;
@@ -2553,9 +2558,23 @@ impl ShellApp {
                     let policy = self.edit_policy.as_ref()
                         .map(|s| s.pending_policy())
                         .unwrap_or(SchedulePolicy::None);
-                    let action = show_edit_table_form(ui, scheme, &mut self.edit_form, policy, false);
+                    // TimeSlotEditor 会话态接线(app-closeout 义务 2): 三 Tab +
+                    // 自动派生同步走带编辑器态入口; periodTableOptions 全表供选。
+                    let period_options: Vec<(i64, String, i32)> = self.repo.get_all_period_tables()
+                        .into_iter()
+                        .map(|p| (p.id, p.name, p.nodes_per_day))
+                        .collect();
+                    let action = sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui, scheme, &mut self.edit_form, policy, false,
+                        &mut self.edit_editor_state, &period_options, self.edit_pending_bind,
+                    );
                     if let Some(err) = self.edit_error.clone() {
                         styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
+                    }
+                    // SmartPeriodEditor Toast 槽(SmartPeriodEditor.kt:308-317
+                    // rejectedChange → Toast): 排空进 schedule_toast 统一呈现面。
+                    if let Some(toast) = self.edit_editor_state.smart_toast.take() {
+                        self.schedule_toast = Some(toast);
                     }
                     match action {
                         Some(sleepy_app::render::manage::EditTableAction::Save) => self.handle_edit_table_save(),
@@ -2563,6 +2582,11 @@ impl ShellApp {
                             if let Some(state) = self.edit_policy.as_mut() {
                                 state.select_policy(p);
                             }
+                        }
+                        // pendingBind 改选(EditTableScreen.kt:351-353): 只登记,
+                        // 保存时由 plan 单点分流(换绑确认/解绑/双写)。
+                        Some(sleepy_app::render::manage::EditTableAction::SelectPeriodBind(id)) => {
+                            self.edit_pending_bind = id;
                         }
                         // course-edit 批: 删除确认弹窗全链闭合(文案消费 tables 单点)。
                         Some(sleepy_app::render::manage::EditTableAction::Delete) => {

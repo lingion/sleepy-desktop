@@ -633,6 +633,69 @@ pub fn duration_display_label(option: &sleepy_jw::pipeline::smart_config::Durati
     format!("{prefix} {} 分钟", option.minutes)
 }
 
+/// TimeSlotEditor + SmartPeriodEditor 组件内 remember 的会话态等价。
+/// mode(:189)/rejectedChange(SmartPeriodEditor.kt:87)/NumberField 缓冲
+/// remember(value)(:588)/displayRows+pendingManualInsertion 存储旗标
+/// (TimeSlotEditor.kt:365, LaunchedEffect(rows) :386 同步) 全部在此持有。
+/// 进入编辑页重建(open_edit_table), 基线 remember 组合生命周期对位。
+#[derive(Debug, Clone, Default)]
+pub struct TimeSlotEditorUiState {
+    pub mode: TimeSlotEditorMode,
+    pub rejected_change: Option<sleepy_jw::pipeline::smart_config::SmartPeriodValidationError>,
+    /// 字段键 → (上次 value, 缓冲文本); value 变化即重置 remember(value)。
+    pub number_buffers: std::collections::HashMap<String, (i32, String)>,
+    /// displayRows 等价: 第五存储字段 pendingManualInsertion 的载体。
+    /// None = 尚未与外部 rows 对账(首帧播种)。
+    pub editor_rows: Option<Vec<ManualEditorRow>>,
+    /// Toast 平台面候选(SmartPeriodEditor.kt:93), 壳层排入上屏槽。
+    pub smart_toast: Option<String>,
+}
+
+impl Default for TimeSlotEditorMode {
+    fn default() -> Self {
+        Self::Manual
+    }
+}
+
+impl TimeSlotEditorUiState {
+    /// LaunchedEffect(rows)(TimeSlotEditor.kt:386)同步折算:
+    /// 外部 rows 与 displayRows 不一致 → 从外部 rows 重播种
+    /// (pending 旗标 = Kotlin 数据类默认值 start.isBlank||end.isBlank)。
+    /// 一致 → 保留存储旗标(回绕 pending 卡/非法确立卡不可从钟面派生)。
+    pub fn sync_editor_rows(&mut self, rows: &[TimeSlotRow]) -> Vec<ManualEditorRow> {
+        let needs_reseed = self
+            .editor_rows
+            .as_ref()
+            .map(|editor| editor.iter().map(|r| r.row.clone()).collect::<Vec<_>>() != rows)
+            .unwrap_or(true);
+        if needs_reseed {
+            self.editor_rows = Some(rows.iter().cloned().map(ManualEditorRow::from).collect());
+        }
+        self.editor_rows.clone().unwrap_or_default()
+    }
+
+    /// 编辑器内部变换(增行/删行/改钟面/自动派生)写回:
+    /// displayRows 与外部 rows 一次写齐(onRowsChange 对位)。
+    pub fn commit_editor_rows(&mut self, rows: Vec<ManualEditorRow>) -> Vec<TimeSlotRow> {
+        let plain: Vec<TimeSlotRow> = rows.iter().map(|r| r.row.clone()).collect();
+        self.editor_rows = Some(rows);
+        plain
+    }
+
+    /// NumberField remember(value)(:588): value 变化重置缓冲。
+    pub fn number_buffer(&mut self, key: &str, value: i32) -> String {
+        let entry = self.number_buffers.entry(key.to_string()).or_insert((value, value.to_string()));
+        if entry.0 != value {
+            *entry = (value, value.to_string());
+        }
+        entry.1.clone()
+    }
+
+    pub fn set_number_buffer(&mut self, key: &str, value: i32, text: String) {
+        self.number_buffers.insert(key.to_string(), (value, text));
+    }
+}
+
 /// AssignmentGroupSection 每行卡数(SmartPeriodEditor.kt:445-449):
 /// minimumCell = max(48, 32*fontScale); gap=8;
 /// cardsPerRow = ((maxWidth+gap)/(minimumCell+gap)).toInt() 钳 1..8。
