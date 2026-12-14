@@ -241,6 +241,11 @@ struct ShellApp {
     show_share_sheet: bool,
     /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
     last_share_payload: Option<sleepy_app::screens::today::share::SharePayload>,
+    /// 义务 11: 详情编辑路由暂存(onEditCourse 消费面; AddCourseScreen
+    /// 全页移植归课程编辑批, 本批落收弹+路由决策)。
+    pending_edit_course: Option<sleepy_core::model::Course>,
+    /// 详情弹层来源课程(重建 sheet 用, selectedCourse 对位)。
+    detail_course: Option<sleepy_core::model::Course>,
     edit_form: EditTableForm,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
@@ -352,6 +357,8 @@ impl ShellApp {
             backup_toast: None,
             show_share_sheet: false,
             last_share_payload: None,
+            pending_edit_course: None,
+            detail_course: None,
             edit_form: EditTableForm {
                 name: String::new(),
                 start_date: String::new(),
@@ -628,6 +635,72 @@ impl ShellApp {
         if result.is_some() {
             let _ = self.prefs_files.persist_all();
             self.reload_data();
+        }
+    }
+
+    /// 义务 11: 详情弹层组装(ScheduleScreen.kt:535-560)。
+    /// allCourses = detailCourses 调休逐日投影(1..7 coursesForDate
+    /// 后 day 回填); timeJson = effectiveCurrentTable.timeJson
+    /// (2026-09-10 报障: 与网格同一时间域); saved = conflictDefaultTop
+    /// 快照注入(:184-186 flow collectAsState 对位)。
+    fn open_course_detail(&mut self, course: &sleepy_core::model::Course) {
+        let Some(table) = self.pipeline.current_table().cloned() else {
+            return;
+        };
+        let all = self.pipeline.courses().to_vec();
+        let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
+        let mut detail_courses: Vec<sleepy_core::model::Course> = Vec::new();
+        for day in 1..=7 {
+            let date = sleepy_core::date_utils::date_of_week(
+                &table.start_date, self.schedule_week, day,
+            );
+            for mut c in sleepy_core::prefs::holiday::courses_for_date(
+                date, &table.start_date, table.max_week, &all, &transfers,
+            ) {
+                c.day = day;
+                detail_courses.push(c);
+            }
+        }
+        let time_json = self.pipeline.effective_current_table().map(|t| t.time_json.clone());
+        let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
+            .iter().map(|(k, v)| (k.clone(), *v)).collect();
+        let time = detail_time_string(course);
+        self.detail_course = Some(course.clone());
+        self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
+            course,
+            Some(time),
+            &detail_courses,
+            time_json.as_deref(),
+            true,
+            Some(&saved),
+        ));
+    }
+
+    /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:566-572):
+    /// putConflictDefaultTop 持久化 + 弹层重建勾选态。会话级网格换层
+    /// (rotationSteps 清除 + setTopOverride)归渲染批网格层序消费, 记档。
+    fn apply_default_top(&mut self, change: sleepy_app::screens::today::detail::DefaultTopChange) {
+        self.repo.prefs_mut().put_conflict_default_top(&change.cluster_key, change.rep_id);
+        let _ = self.repo.prefs().store().persist();
+        if let Some(course) = self.detail_course.clone() {
+            self.open_course_detail(&course);
+        }
+    }
+
+    /// 义务 11: onEdit(TodayScreen.kt:215-218): 先收弹层再路由课程。
+    /// AddCourseScreen 全页移植归课程编辑批, 路由目标暂存。
+    fn handle_detail_edit(&mut self) {
+        let Some(course) = self.detail_course.clone() else { return };
+        let decision = sleepy_app::screens::today::detail::edit_entry_decision(course.id);
+        if decision.dismiss {
+            self.detail_sheet = None;
+            self.detail_course = None;
+        }
+        if let Some(id) = decision.route_course_id {
+            // 基线 :563-564 state.courses.firstOrNull { it.id } ?: course。
+            let resolved = self.pipeline.courses().iter().find(|c| c.id == id).cloned()
+                .unwrap_or(course);
+            self.pending_edit_course = Some(resolved);
         }
     }
 
@@ -1110,11 +1183,10 @@ impl ShellApp {
             for effect in effects {
                 match effect {
                     sleepy_app::host::float_gestures::GestureEffect::Tap => {
-                        // onTap = 课程详情弹层(基线 onCourseClick)。
+                        // onTap = 课程详情弹层(基线 onCourseClick →
+                        // :553-560 全表聚簇/时间域/置顶偏好注入)。
                         if let Some(hit) = self.last_tapped_course.take() {
-                            self.detail_sheet = Some(course_detail(
-                                &hit, None, std::slice::from_ref(&hit), None, false,
-                            ));
+                            self.open_course_detail(&hit);
                         }
                     }
                     // 翻页落定 = viewModel::changeWeek(ScheduleScreen.kt:361),
@@ -1214,13 +1286,21 @@ impl ShellApp {
             Some(TodayPageAction::JumpToNearestBusyDay) => self.today_override = false,
             Some(TodayPageAction::OpenCourse(id)) => {
                 if let Some(course) = model.courses.iter().find(|c| c.id == id) {
+                    // 今日页详情(TodayScreen.kt:209-218): allCourses=
+                    // todayCourses, timeJson=renderTj, onEdit 非空;
+                    // 置顶区勾选态仍读 prefs flow(:184), 无会话回调
+                    // → 行点击纯持久化(apply_default_top 同路径)。
                     let time = detail_time_string(course);
-                    self.detail_sheet = Some(course_detail(
+                    let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
+                        .iter().map(|(k, v)| (k.clone(), *v)).collect();
+                    self.detail_course = Some(course.clone());
+                    self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
                         course,
                         Some(time),
                         &model.courses,
                         model.time_json.as_deref(),
-                        false,
+                        true,
+                        Some(&saved),
                     ));
                 }
             }
@@ -1568,10 +1648,10 @@ impl ShellApp {
                     });
             });
         match action {
-            // 课程编辑页归课程编辑批 (数据管线同步)。
-            Some(DetailSheetAction::Edit) => {}
-            // conflictDefaultTop 写入归 host-runtime prefs 管线。
-            Some(DetailSheetAction::DefaultTop(_)) => {}
+            // 义务 11: 先收弹再路由(AddCourseScreen 全页归课程编辑批)。
+            Some(DetailSheetAction::Edit) => self.handle_detail_edit(),
+            // 义务 11: putConflictDefaultTop 持久化 + 弹层重建。
+            Some(DetailSheetAction::DefaultTop(change)) => self.apply_default_top(change),
             None => {}
         }
     }
@@ -2705,6 +2785,94 @@ mod host_share_wiring {
         app.reload_data();
         app.open_share_sheet();
         assert!(!app.show_share_sheet, "currentTable null → let 不弹 (:313-319)");
+    }
+}
+
+#[cfg(test)]
+mod host_detail_wiring {
+    //! host-runtime 义务 11 (详情弹层动作接线): ScheduleScreen.kt:553-572
+    //! CourseDetailSheet(allCourses=detailCourses 调休投影, timeJson=
+    //! effectiveCurrentTable.timeJson, onEdit 收弹路由, onDefaultTopChanged
+    //! 持久化 putConflictDefaultTop); CourseDetailSheet.kt:214-222 已选再点
+    //! 清除; TodayScreen.kt:215-218 编辑先收弹再路由。
+
+    use super::*;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn detail_app() -> (ShellApp, Course, Course) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        let mut a = Course {
+            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g-a".to_owned(), ..Course::default()
+        };
+        a.id = CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), a.clone());
+        let mut b = Course {
+            table_id: id, course_name: "大物".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g-b".to_owned(), ..Course::default()
+        };
+        b.id = CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), b.clone());
+        app.reload_data();
+        let courses = app.repo.get_courses(id);
+        let a = courses.iter().find(|c| c.course_name == "高数").unwrap().clone();
+        let b = courses.iter().find(|c| c.course_name == "大物").unwrap().clone();
+        (app, a, b)
+    }
+
+    #[test]
+    fn open_detail_uses_full_courses_time_json_and_edit_entry() {
+        let (mut app, a, _b) = detail_app();
+        app.open_course_detail(&a);
+        let sheet = app.detail_sheet.as_ref().expect("详情弹层组装");
+        assert!(sheet.edit_action.is_some(), "课表页 onEdit 非空 → 编辑按钮");
+        let top = sheet.default_top.as_ref().expect("两课同节真重叠 → 置顶区");
+        assert_eq!(2, top.rows.len(), "两图层各一行");
+        assert!(top.rows.iter().all(|r| !r.selected), "未存偏好无勾选");
+    }
+
+    #[test]
+    fn default_top_click_persists_and_rebuilds_selection_then_clears() {
+        let (mut app, a, b) = detail_app();
+        app.open_course_detail(&a);
+        let (key, rep) = {
+            let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
+            (top.cluster_key.clone(), top.rows.iter().find(|r| r.rep_id == b.id).unwrap().rep_id)
+        };
+        app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
+            cluster_key: key.clone(), rep_id: Some(rep),
+        });
+        assert_eq!(Some(&rep), app.repo.prefs().get_conflict_default_top().get(&key), "写穿 prefs");
+        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
+        assert!(top.rows.iter().find(|r| r.rep_id == rep).unwrap().selected, "重建后勾选");
+        // 已选再点 = 清除(:214-215 rep null)。
+        app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
+            cluster_key: key.clone(), rep_id: None,
+        });
+        assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none(), "清除持久化");
+        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
+        assert!(top.rows.iter().all(|r| !r.selected));
+    }
+
+    #[test]
+    fn edit_action_dismisses_sheet_and_records_route_course() {
+        let (mut app, a, _b) = detail_app();
+        app.open_course_detail(&a);
+        app.handle_detail_edit();
+        assert!(app.detail_sheet.is_none(), "先收弹层 (TodayScreen.kt:216)");
+        assert_eq!(Some(a.id), app.pending_edit_course.as_ref().map(|c| c.id), "再路由课程");
     }
 }
 
