@@ -607,3 +607,103 @@ fn blank_card_identity_helpers_follow_baseline() {
     assert_eq!(landing_block_index(&blocks, Some(&carried), None), 1);
     assert_eq!(landing_block_index(&blocks, None, Some(&row(7, 3, 3, "", 0))), 0);
 }
+// ---- 修复轮 1 P1 接线: 调色盘两段式/逐卡周次与节次/非常规弹层/每卡颜色 ----
+
+#[test]
+fn group_color_picker_two_stage_confirm_then_draft() {
+    // 基线 :581-599: 先 ColorPickerDialog 选色暂存 pendingGroupColorHex, 再确认进草稿。
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.open_group_picker();
+    assert!(ed.group_picker.is_some(), "改组色先开调色盘, 禁直落常量");
+    ed.group_picker.as_mut().unwrap().set_hue(120.0);
+    let picked = ed.confirm_picker();
+    assert!(ed.group_picker.is_none());
+    assert_eq!(ed.pending_group_color_hex.as_deref(), Some(picked.as_str()));
+    assert!(ed.draft_group_color_hex.is_none(), "调色盘确认只进 pending, 未进草稿");
+    ed.confirm_group_color();
+    assert_eq!(ed.draft_group_color_hex.as_deref(), Some(picked.as_str()));
+}
+
+#[test]
+fn block_week_type_switch_seeds_custom_selection_once() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.blocks[0].start_week = 3;
+    ed.blocks[0].end_week = 5;
+    ed.set_week_type(1, 3);
+    assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5], "首次切按周次以起止周为初值");
+    ed.toggle_week_on_block(1, 9);
+    assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9]);
+    assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (3, 9), "跨度随选中周更新");
+    ed.set_week_type(1, 0);
+    ed.set_week_type(1, 3);
+    assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9], "已有显式选择不被重播种");
+}
+
+#[test]
+fn block_node_slider_writeback_and_summary_consume_locked_model() {
+    use sleepy_app::screens::edit::meeting_block::MeetingBlockDraft;
+    let mut b = MeetingBlockDraft::builder(1, vec![1], 11, 4, "08:00", "09:40").build();
+    let (s, e) = sleepy_app::screens::edit::occurrence_editor::slider_display(b.start_node, b.step, 12);
+    assert_eq!((s, e), (11, 12), "显示口径夹取(落库仍按原值)");
+    b.start_node = s;
+    b.step = e - s + 1;
+    assert_eq!((b.start_node, b.step), (11, 2));
+}
+
+#[test]
+fn irregular_node_toggle_opens_picker_and_deselect_reclaims_owned_insert() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.toggle_irregular_node(1, true);
+    assert_eq!(ed.edge_pick_target, Some(1), "开启非常规节次 → 候选弹层");
+    assert!(ed.blocks[0].is_irregular_node);
+    // 新建槽位确认: 暂存 insert 记归属 + 卡绑槽位。
+    let candidates = ed.edge_candidates(Some(DEFAULT_TIME_JSON));
+    let new_before = candidates.iter().find(|c| !c.exists && c.node <= 0).unwrap().clone();
+    ed.open_new_slot(1, new_before.clone());
+    ed.confirm_new_slot("07:30", "08:00");
+    assert_eq!(ed.pending_edge_inserts.len(), 1);
+    assert_eq!(ed.pending_edge_inserts[0].owner_block_id, 1);
+    assert_eq!(ed.blocks[0].selected_edge_node, new_before.node);
+    assert!(ed.new_slot_target.is_none());
+    // 取消勾选且无他卡引用 → 回收暂存项(基线 :876-884)。
+    ed.toggle_irregular_node(1, false);
+    assert!(ed.pending_edge_inserts.is_empty(), "owned 暂存槽位回收");
+    assert_eq!(ed.blocks[0].selected_edge_node, 0);
+}
+
+#[test]
+fn slot_edit_confirm_replaces_same_node_entry() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.confirm_slot_edit(0, "07:00", "07:40");
+    ed.confirm_slot_edit(0, "07:10", "07:50");
+    assert_eq!(ed.pending_edge_edits.len(), 1, "同节点旧编辑项覆盖");
+    assert_eq!(ed.pending_edge_edits[0].start, "07:10");
+}
+
+#[test]
+fn irregular_time_toggle_prefills_effective_range_and_clears_on_off() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.blocks[0].start_time = String::new();
+    ed.blocks[0].end_time = String::new();
+    ed.toggle_irregular_time(1, true, DEFAULT_TIME_JSON);
+    assert_eq!(ed.blocks[0].start_time, "08:00", "首次开启预填本卡生效时间");
+    assert_eq!(ed.blocks[0].duration_text, "100", "派生时长文本");
+    ed.toggle_irregular_time(1, false, DEFAULT_TIME_JSON);
+    assert!(!ed.blocks[0].is_irregular_time);
+    assert_eq!(ed.blocks[0].start_time, "");
+    assert_eq!(ed.blocks[0].duration_text, "");
+}
+
+#[test]
+fn block_color_switch_and_custom_picker_flow() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.set_block_color_mode(1, course_color_mode::AUTO);
+    assert_eq!(ed.blocks[0].color_mode, course_color_mode::AUTO);
+    ed.open_block_picker(1);
+    assert!(ed.block_picker.is_some());
+    ed.block_picker.as_mut().unwrap().1.set_hue(0.0);
+    ed.confirm_block_picker();
+    assert!(ed.block_picker.is_none());
+    assert_eq!(ed.blocks[0].color_mode, course_color_mode::CUSTOM);
+    assert!(ed.blocks[0].color.starts_with("#FF"));
+}

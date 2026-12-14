@@ -12,10 +12,12 @@ use sleepy_core::time_table::{edge_candidates, max_standard_node, EdgeCandidate,
 
 use crate::host::repo::Repo;
 use crate::render::strings::resolve_string;
+use crate::screens::edit::color_picker::ColorPickerState;
 use crate::screens::edit::course_occurrence::conflict_details;
 use crate::screens::edit::meeting_block::{
     apply_group_color_draft, apply_saved_group_color_to_uncolored_rows, build_course_entity,
-    find_same_name_course, group_slots_for_edit, MeetingBlockDraft,
+    find_same_name_course, group_slots_for_edit, toggle_week, week_span_of, weeks_from_range,
+    MeetingBlockDraft,
 };
 use crate::screens::edit::save_dialogs::OccurrenceSaveDialogs;
 use crate::screens::edit::validation::{
@@ -137,6 +139,16 @@ pub struct CourseEditor {
     /// onSaved 终态信号。
     pub saved: bool,
     pub delete_confirm: bool,
+    /// 修复轮 1 接线: 改组色调色盘(两段式第一段, 基线 :581-589)。
+    pub group_picker: Option<ColorPickerState>,
+    /// 每卡颜色调色盘(卡 id, 状态; 基线 ColorSection :2301-2311)。
+    pub block_picker: Option<(i32, ColorPickerState)>,
+    /// 非常规节次候选弹层目标卡(:632-646)。
+    pub edge_pick_target: Option<i32>,
+    /// 新建槽位弹窗(卡 id, 候选; :647-661)。
+    pub new_slot_target: Option<(i32, EdgeCandidate)>,
+    /// 已有槽位默认时间编辑弹窗(节点, 起始, 结束; :662-675)。
+    pub slot_edit_target: Option<(i32, String, String)>,
     pub dialogs: OccurrenceSaveDialogs,
     /// 保存挂起前读齐的上下文。
     pending_save: Option<PendingSave>,
@@ -202,6 +214,11 @@ impl CourseEditor {
             backfills: 0,
             saved: false,
             delete_confirm: false,
+            group_picker: None,
+            block_picker: None,
+            edge_pick_target: None,
+            new_slot_target: None,
+            slot_edit_target: None,
             dialogs: OccurrenceSaveDialogs::default(),
             pending_save: None,
             phase: Phase::Idle,
@@ -405,6 +422,171 @@ impl CourseEditor {
     /// 更多(:694): 简版 → 完整编辑页, 不提前保存。
     pub fn show_more(&mut self) {
         self.show_full_editor = true;
+    }
+
+    /// 改组色第一段(:581-589): 开调色盘, initialHex = 组色源 or 默认紫。
+    pub fn open_group_picker(&mut self) {
+        let source = self.group_source_color_hex();
+        let initial = if sleepy_core::format::kotlin_is_blank(&source) { "#FF6750A4".to_string() } else { source };
+        self.group_picker = Some(ColorPickerState::new(&initial));
+    }
+
+    /// 调色盘确认 → pendingGroupColorHex 暂存(:584-587), 返回选中色。
+    pub fn confirm_picker(&mut self) -> String {
+        let hex = self.group_picker.take().map(|p| p.current_hex()).unwrap_or_default();
+        self.pending_group_color_hex = Some(hex.clone());
+        hex
+    }
+
+    pub fn cancel_picker(&mut self) {
+        self.group_picker = None;
+    }
+
+    /// 每卡颜色调色盘(ColorSection :2301-2311)。
+    pub fn open_block_picker(&mut self, block_id: i32) {
+        let initial = self.blocks.iter().find(|b| b.id == block_id)
+            .map(|b| if sleepy_core::format::kotlin_is_blank(&b.color) { "#FF6750A4".to_string() } else { b.color.clone() })
+            .unwrap_or_else(|| "#FF6750A4".into());
+        self.block_picker = Some((block_id, ColorPickerState::new(&initial)));
+    }
+
+    pub fn confirm_block_picker(&mut self) {
+        if let Some((id, picker)) = self.block_picker.take() {
+            if let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) {
+                b.color = picker.current_hex();
+                b.color_mode = sleepy_core::model::course_color_mode::CUSTOM;
+            }
+        }
+    }
+
+    pub fn cancel_block_picker(&mut self) {
+        self.block_picker = None;
+    }
+
+    /// 每卡颜色开关(ColorSection :2238-2245): ON 首开落 AUTO, OFF 回 GROUP。
+    pub fn set_block_color_mode(&mut self, block_id: i32, mode: i32) {
+        if let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) {
+            b.color_mode = mode;
+            if mode == sleepy_core::model::course_color_mode::AUTO {
+                b.color = String::new();
+            }
+        }
+    }
+
+    /// weekType 切换(:1595-1601): 首次切按周次且无显式选择 → 起止周种子。
+    pub fn set_week_type(&mut self, block_id: i32, week_type: i32) {
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        if week_type == 3 && b.selected_weeks.is_empty() {
+            let max_week = self.end_week.max(b.end_week).max(1);
+            b.selected_weeks = weeks_from_range(b.start_week, b.end_week, max_week.max(b.end_week));
+        }
+        b.week_type = week_type;
+    }
+
+    /// 按周次多选(:1609-1613): toggle 后跨度随选中周更新。
+    pub fn toggle_week_on_block(&mut self, block_id: i32, week: i32) {
+        let max_week = self.end_week.max(1);
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        b.selected_weeks = toggle_week(&b.selected_weeks, week);
+        let max_week = max_week.max(b.end_week);
+        if let Some((lo, hi)) = week_span_of(&b.selected_weeks, max_week) {
+            b.start_week = lo;
+            b.end_week = hi;
+        }
+    }
+
+    /// 非常规节次开关(:1827-1837): 开 → 候选弹层; 关 → 释放槽位并回收 owned 暂存。
+    pub fn toggle_irregular_node(&mut self, block_id: i32, on: bool) {
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        if on {
+            b.is_irregular_node = true;
+            self.edge_pick_target = Some(block_id);
+        } else {
+            let released = b.selected_edge_node;
+            b.is_irregular_node = false;
+            b.selected_edge_node = 0;
+            // :876-884 无他卡引用的 owned 暂存槽位回收。
+            let referenced = self.blocks.iter().any(|o| {
+                o.id != block_id && o.is_irregular_node && o.selected_edge_node == released
+            });
+            if !referenced {
+                self.pending_edge_inserts.retain(|ins| {
+                    !(ins.owner_block_id == block_id && ins.node == released)
+                });
+            }
+        }
+    }
+
+    /// 候选弹层选已有槽位(:635-639)。
+    pub fn pick_existing_edge(&mut self, node: i32) {
+        if let Some(id) = self.edge_pick_target.take() {
+            if let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) {
+                b.is_irregular_node = true;
+                b.selected_edge_node = node;
+            }
+        }
+    }
+
+    /// 候选弹层选新建(:640-644) → NewEdgeSlotDialog。
+    pub fn open_new_slot(&mut self, block_id: i32, candidate: EdgeCandidate) {
+        self.edge_pick_target = None;
+        self.new_slot_target = Some((block_id, candidate));
+    }
+
+    /// 新建槽位确认(:650-658): 暂存 insert 记归属 + 卡绑槽位。
+    pub fn confirm_new_slot(&mut self, start: &str, end: &str) {
+        let Some((id, candidate)) = self.new_slot_target.take() else { return };
+        self.pending_edge_inserts.push(PendingEdgeInsert {
+            edge_class: candidate.edge_class(),
+            node: candidate.node,
+            start: start.into(),
+            end: end.into(),
+            owner_block_id: id,
+        });
+        if let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) {
+            b.is_irregular_node = true;
+            b.selected_edge_node = candidate.node;
+        }
+    }
+
+    pub fn cancel_new_slot(&mut self) {
+        self.new_slot_target = None;
+    }
+
+    /// 已有槽位默认时间编辑确认(:667-671): 同节点旧编辑项覆盖。
+    pub fn confirm_slot_edit(&mut self, node: i32, start: &str, end: &str) {
+        self.pending_edge_edits.retain(|e| e.node != node);
+        self.pending_edge_edits.push(EdgeSlotEdit { node, start: start.into(), end: end.into() });
+        self.slot_edit_target = None;
+    }
+
+    /// 非常规时间开关(:1890-1912): 开 → 预填生效时间+派生时长; 关 → 清空回落。
+    pub fn toggle_irregular_time(&mut self, block_id: i32, on: bool, time_json: &str) {
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        if on {
+            b.is_irregular_time = true;
+            if sleepy_core::format::kotlin_is_blank(&b.start_time)
+                || sleepy_core::format::kotlin_is_blank(&b.end_time)
+            {
+                let node = if b.is_irregular_node { b.selected_edge_node } else { b.start_node };
+                let step = if b.is_irregular_node { 1 } else { b.step };
+                if let Some((s, e)) = sleepy_core::time_table::effective_course_time(
+                    false, "", "", node, step, time_json,
+                ) {
+                    b.start_time = s;
+                    b.end_time = e;
+                }
+            }
+            if sleepy_core::format::kotlin_is_blank(&b.duration_text) {
+                b.duration_text = crate::screens::edit::validation::minutes_between(&b.start_time, &b.end_time)
+                    .map(|m| m.to_string()).unwrap_or_default();
+            }
+        } else {
+            b.is_irregular_time = false;
+            b.start_time = String::new();
+            b.end_time = String::new();
+            b.duration_text = String::new();
+        }
     }
 
     /// 改组色确认(:595-599): 只进草稿不写库。
