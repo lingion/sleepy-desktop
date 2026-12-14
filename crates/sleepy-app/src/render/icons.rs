@@ -482,7 +482,7 @@ pub fn triangulate(polys: &[Vec<Pos2>], evenodd: bool) -> Vec<[Pos2; 3]> {
         let mut winding = 0i32;
         let mut parity = 0usize;
         let mut left: Option<&ScanEdge> = None;
-        let mut push_span = |l: &ScanEdge, r: &ScanEdge, out: &mut Vec<[Pos2; 3]>| {
+        let push_span = |l: &ScanEdge, r: &ScanEdge, out: &mut Vec<[Pos2; 3]>| {
             let (xl0, xl1, xr0, xr1) = (l.x_at(y0), l.x_at(y1), r.x_at(y0), r.x_at(y1));
             let a = Pos2::new(xl0, y0);
             let b = Pos2::new(xr0, y0);
