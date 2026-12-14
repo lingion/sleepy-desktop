@@ -371,29 +371,6 @@ fn android_custom_widget_pathdata_verbatim_and_four_subpaths() {
 
 #[test]
 fn android_custom_twenty_drawables_present_with_verbatim_paths() {
-    // 20 名实物锁(res/drawable/ic_*.xml 去重 20 个)。
-    let expected: [(&str, &Icon); 20] = [
-        ("ic_calendar.xml", &ic::IC_CALENDAR),
-        ("ic_chevron_left.xml", &ic::IC_CHEVRON_LEFT),
-        ("ic_chevron_right.xml", &ic::IC_CHEVRON_RIGHT),
-        ("ic_dark_mode.xml", &ic::IC_DARK_MODE),
-        ("ic_description.xml", &ic::IC_DESCRIPTION),
-        ("ic_edit.xml", &ic::IC_EDIT),
-        ("ic_info.xml", &ic::IC_INFO),
-        ("ic_launcher_background.xml", &ic::IC_LAUNCHER_BACKGROUND),
-        ("ic_launcher_monochrome.xml", &ic::IC_LAUNCHER_MONOCHROME),
-        ("ic_notification_location.xml", &ic::IC_NOTIFICATION_LOCATION),
-        ("ic_notification_time.xml", &ic::IC_NOTIFICATION_TIME),
-        ("ic_notifications.xml", &ic::IC_NOTIFICATIONS),
-        ("ic_palette.xml", &ic::IC_PALETTE),
-        ("ic_person.xml", &ic::IC_PERSON),
-        ("ic_qr_code.xml", &ic::IC_QR_CODE),
-        ("ic_schedule.xml", &ic::IC_SCHEDULE),
-        ("ic_share.xml", &ic::IC_SHARE),
-        ("ic_today.xml", &ic::IC_TODAY),
-        ("ic_upload.xml", &ic::IC_UPLOAD),
-        ("ic_widget.xml", &ic::IC_WIDGET),
-    ];
     assert_eq!(20, ic::custom_icons().len());
     // P3-2 修复: 逐字锁从 2/20 扩到 20 全量。19 个 vector 的 pathData 与
     // 基线 res/drawable 逐字常量全等(路径序一致); launcher_background 为
