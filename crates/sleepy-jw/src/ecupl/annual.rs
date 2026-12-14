@@ -127,6 +127,33 @@ pub fn confidence(source: &str) -> i32 {
     }
 }
 
+/// JwEcuplParser.matchedFeatures(:97-105): 六锚按序, 全空补 guard。
+pub fn matched_features(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if has_annual_schedule_data(source) {
+        out.push("ecupl:annual-week-origin".to_string());
+    }
+    if re_list_table_contains(source) {
+        out.push("ecupl:r1-listTable".to_string());
+    }
+    if regex(r"<td[^>]*>([^<]*(?:法|律|学|课)[^<]*)</td>").is_match(source).unwrap_or(false) {
+        out.push("ecupl:r3-courseName".to_string());
+    }
+    if regex(r"<td[^>]*>([^<]*(?:教授|老师|讲师|[一-龥]{2,4})[^<]*)</td>").is_match(source).unwrap_or(false) {
+        out.push("ecupl:r4-teacher".to_string());
+    }
+    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*(?:(单|双)|每周)?").is_match(source).unwrap_or(false) {
+        out.push("ecupl:r9-weekRange".to_string());
+    }
+    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*节?").is_match(source).unwrap_or(false) {
+        out.push("ecupl:r10-section".to_string());
+    }
+    if out.is_empty() {
+        out.push("guard:no-ecupl-markers".to_string());
+    }
+    out
+}
+
 /// JwEcuplSuperParser.generateCourseList: first nonempty annual result wins;
 /// the two representations are not additive.
 pub fn super_generate(source: &str) -> Vec<Course> {
