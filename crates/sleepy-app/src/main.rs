@@ -223,6 +223,34 @@ struct ShellApp {
     // host-runtime 义务 1: buildImportPreview 成功产物暂存(预览对话框
     // 渲染面消费; 冲突装配归义务 11 数据管线)。
     import_parsed: Option<sleepy_core::format::native_parser::ParseResult>,
+    /// 义务 11 (u11r): 导入目标表(AddCourseEntry(tableId) 对位, 新建=0)。
+    import_target_table_id: i64,
+    /// commitPreview(:190-201) 产物: 预览弹窗真源。
+    import_preview: Option<sleepy_jw::pipeline::preview::ImportPreview>,
+    /// ImportPreviewDialog rememberSaveable(targetTableId) 三态。
+    preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState,
+    /// confirmedStartDate(:159): ifBlank 补今天。
+    confirmed_start_date: String,
+    /// confirmedTableName(:158): ifBlank 补 default_table_name。
+    confirmed_table_name: String,
+    /// confirmedTimeJson(:160): mergeMostComplete("", parse, required)。
+    confirmed_time_json: String,
+    /// confirmedBindPeriodTableId(:163): commitPreview 重置 null。
+    confirmed_bind_period_id: Option<i64>,
+    /// ImportConfirmDialog rows remember(timeJson)(:1832-1834)。
+    confirm_rows: Vec<sleepy_core::time_table::TimeSlotRow>,
+    /// ImportConfirmDialog errorMsg remember(:1846)。
+    confirm_error: Option<String>,
+    /// purePeriodName(:165): LaunchedEffect 唯一名预填(:606-611)。
+    pure_period_name: String,
+    /// pendingSelection(:171): 加课勾选暂存预览(:753-764)。
+    pending_selection_preview: Option<sleepy_jw::pipeline::preview::ImportPreview>,
+    /// CourseSelectionSheet groups remember(parseResult)。
+    selection_groups: Vec<sleepy_jw::pipeline::selection::ImportCourseGroup>,
+    /// selected rememberSaveable(allIds): 默认全选。
+    selection_selected: Vec<String>,
+    /// import_success snackbar(:584-590) 折算短条(真实 Toast 平台面 CI)。
+    import_toast: Option<String>,
     import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
     // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
     instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
@@ -356,6 +384,20 @@ impl ShellApp {
             import_text: String::new(),
             import_adding_courses: false,
             import_parsed: None,
+            import_target_table_id: 0,
+            import_preview: None,
+            preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState::new(0),
+            confirmed_start_date: String::new(),
+            confirmed_table_name: String::new(),
+            confirmed_time_json: String::new(),
+            confirmed_bind_period_id: None,
+            confirm_rows: Vec::new(),
+            confirm_error: None,
+            pure_period_name: String::new(),
+            pending_selection_preview: None,
+            selection_groups: Vec::new(),
+            selection_selected: Vec::new(),
+            import_toast: None,
             import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
             instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
             channel_rx: None,
@@ -406,27 +448,45 @@ impl ShellApp {
     /// 打开子页: 本地栈 + 路由标志 (全屏覆盖语义由 decide_shell_frame 消费)。
     fn push_subpage(&mut self, page: Subpage) {
         if page == Subpage::ImportEntry {
-            self.import_adding_courses = matches!(
+            let adding = matches!(
                 self.subpages.last(),
                 Some(Subpage::Mine(MineRoute::CourseList))
             );
-            self.import_state = Some(ImportEntryState::new(EntryContext {
-                adding_courses: self.import_adding_courses,
-                target_table_id: 0,
-                has_target_table: false,
-            }));
+            self.open_import_shell(adding);
+            return;
         }
         self.subpages.push(page);
         self.host.session_mut().open_subpage();
     }
 
     fn push_import_entry(&mut self, adding_courses: bool) {
+        self.open_import_shell(adding_courses);
+    }
+
+    /// 导入壳打开单点(AddTableScreen 参数对位): 加课入口带目标表
+    /// (SleepyNavHost.kt:1168 openAddCourseEntry(selectedTableId ?: 0)),
+    /// 新建入口 targetTableId=0; 会话预览态全清(remember 重建)。
+    fn open_import_shell(&mut self, adding_courses: bool) {
+        let target = if adding_courses {
+            self.pipeline.selected_table_id().unwrap_or(0)
+        } else {
+            0
+        };
+        let has_target = target > 0 && self.repo.get_table(target).is_some();
         self.import_adding_courses = adding_courses;
+        self.import_target_table_id = target;
         self.import_state = Some(ImportEntryState::new(EntryContext {
             adding_courses,
-            target_table_id: 0,
-            has_target_table: false,
+            target_table_id: target,
+            has_target_table: has_target,
         }));
+        self.import_parsed = None;
+        self.import_preview = None;
+        self.preview_dialog_state.reset_for_target(target);
+        self.pending_selection_preview = None;
+        self.selection_groups = Vec::new();
+        self.selection_selected = Vec::new();
+        self.confirm_error = None;
         self.subpages.push(Subpage::ImportEntry);
         self.host.session_mut().open_subpage();
     }
@@ -483,6 +543,7 @@ impl ShellApp {
     fn start_jw_update(&mut self, table_id: i64) {
         let Some(req) = self.jw_update_request(table_id) else { return };
         self.import_adding_courses = false;
+        self.import_target_table_id = req.table_id;
         self.import_state = Some(ImportEntryState::new(EntryContext {
             adding_courses: false,
             target_table_id: req.table_id,
@@ -1854,6 +1915,323 @@ impl ShellApp {
             }
         }
         show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
+        // u11r: 预览三路弹窗 + 勾选界面(基线 :598-764 分支序)。
+        self.paint_import_dialogs(ui, scheme);
+    }
+
+    /// u11r 弹窗分发(:598-764): 纯作息命名框 → 新建确认框 → 加课冲突框;
+    /// pendingSelection 勾选界面独立于 preview。桌面经典形态 Area+Frame,
+    /// 玻璃光学分支归 CI(与复制弹窗同款折算)。
+    fn paint_import_dialogs(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        if self.pending_selection_preview.is_some() {
+            self.paint_selection_sheet(ui, scheme);
+            return;
+        }
+        let Some(preview) = self.import_preview.clone() else { return };
+        let is_pure_period = preview.parse_result.courses.is_empty()
+            && preview.parse_result.period_table.is_some();
+        if is_pure_period {
+            self.paint_pure_period_dialog(ui, scheme);
+        } else if !self.import_adding_courses {
+            self.paint_new_table_confirm(ui, scheme, &preview);
+        } else {
+            self.paint_conflict_preview(ui, scheme, &preview);
+        }
+    }
+
+    /// 纯作息命名框(:599-676): 标题/说明/名输入/撞名红字/确认(唯一名闸)。
+    fn paint_pure_period_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let mut confirm = false;
+        let mut dismiss = false;
+        let enabled = self.pure_period_confirm_enabled();
+        let candidate = self.pure_period_name.trim().to_string();
+        let course_names: Vec<String> =
+            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
+        let period_names: Vec<String> =
+            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let taken = !sleepy_core::format::kotlin_is_blank(&candidate)
+            && sleepy_jw::pipeline::import_policy::is_table_name_taken(
+                &candidate, &course_names, &period_names,
+            );
+        let dismiss_allowed = self.import_state.as_ref().map(|s| s.dismiss_allowed()).unwrap_or(true);
+        egui::Area::new(egui::Id::new("import_pure_period_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("period_table_import_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(ui, &resolve_string("period_table_import_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            ui.label(resolve_string("period_table_name_label"));
+                            ui.add(egui::TextEdit::singleline(&mut self.pure_period_name));
+                            if taken {
+                                styled_label(ui, &resolve_string("period_table_name_taken"), TypeToken::BodySmall, scheme.error);
+                            }
+                            ui.horizontal(|ui| {
+                                if ui.add_enabled(enabled, egui::Button::new(resolve_string("period_table_import_confirm"))).clicked() {
+                                    confirm = true;
+                                }
+                                if ui.add_enabled(dismiss_allowed, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if confirm {
+            self.handle_pure_period_confirm();
+        } else if dismiss {
+            self.import_preview = None;
+        }
+    }
+
+    /// ImportConfirmDialog(:1805-1960): 课程数/丢行/警告/说明/表名/日期/
+    /// 节次行编辑/绑定选项/错误红字/确认+取消。TimeSlotEditor 手动行编辑
+    /// 折算为逐行 start/end 输入(智能配置/拖拽排序归渲染批记档)。
+    fn paint_new_table_confirm(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        preview: &sleepy_jw::pipeline::preview::ImportPreview,
+    ) {
+        let mut confirm = false;
+        let mut dismiss = false;
+        let applying = self.import_state.as_ref().map(|s| !s.apply_allowed()).unwrap_or(false);
+        let periods = self.repo.get_all_period_tables();
+        egui::Area::new(egui::Id::new("import_confirm_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("import_confirm_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            ui.label(resolve_string("export_course_count")
+                                .replacen("%1$d", &preview.parse_result.courses.len().to_string(), 1));
+                            if !preview.parse_result.dropped_lines.is_empty() {
+                                styled_label(ui, &resolve_string("import_dropped_title")
+                                    .replacen("%1$d", &preview.parse_result.dropped_lines.len().to_string(), 1),
+                                    TypeToken::BodySmall, scheme.error);
+                                for line in preview.parse_result.dropped_lines.iter().take(3) {
+                                    styled_label(ui, line, TypeToken::BodySmall, scheme.on_surface_variant);
+                                }
+                            }
+                            for warning in &preview.parse_result.warnings {
+                                styled_label(ui, warning, TypeToken::BodySmall, scheme.on_surface_variant);
+                            }
+                            styled_label(ui, &resolve_string("import_confirm_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            ui.label(resolve_string("import_table_name"));
+                            ui.add(egui::TextEdit::singleline(&mut self.confirmed_table_name));
+                            ui.label(resolve_string("import_week_start"));
+                            ui.add(egui::TextEdit::singleline(&mut self.confirmed_start_date));
+                            if let Some(err) = &self.confirm_error {
+                                styled_label(ui, err, TypeToken::BodySmall, scheme.error);
+                            }
+                            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                                ui.label(resolve_string("time_slot_rows"));
+                                for (index, row) in self.confirm_rows.iter_mut().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(resolve_string("course_node_format")
+                                            .replacen("%1$s", &(index + 1).to_string(), 1));
+                                        ui.add(egui::TextEdit::singleline(&mut row.start));
+                                        ui.add(egui::TextEdit::singleline(&mut row.end));
+                                    });
+                                }
+                                // 第三 Tab 作息表选项(:1817-1823): null=未绑定。
+                                ui.label(resolve_string("period_tables_tab"));
+                                if ui.add(egui::RadioButton::new(
+                                    self.confirmed_bind_period_id.is_none(),
+                                    resolve_string("period_table_unbound"),
+                                )).clicked() {
+                                    self.confirmed_bind_period_id = None;
+                                }
+                                for p in &periods {
+                                    let label = format!(
+                                        "{} · {}",
+                                        p.name,
+                                        resolve_string("period_table_nodes_count")
+                                            .replacen("%1$d", &p.nodes_per_day.to_string(), 1),
+                                    );
+                                    if ui.add(egui::RadioButton::new(
+                                        self.confirmed_bind_period_id == Some(p.id), label,
+                                    )).clicked() {
+                                        self.confirmed_bind_period_id = Some(p.id);
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                if ui.add_enabled(!applying, egui::Button::new(resolve_string("import_confirm"))).clicked() {
+                                    confirm = true;
+                                }
+                                if ui.add_enabled(!applying, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if confirm {
+            // onTimeJsonChange(buildTimeJsonFromRows(rows)) 行编辑即时回传
+            // (:1938-1941); 确认链再按 effectiveRows 覆写。
+            self.confirmed_time_json =
+                sleepy_core::time_table::build_time_json_from_rows(&self.confirm_rows);
+            self.handle_new_table_confirm();
+        } else if dismiss {
+            self.import_preview = None;
+        }
+    }
+
+    /// ImportPreviewDialog(:719-745): show_import_preview 消费面 +
+    /// PreviewPaintAction 分发。Apply → applyCourseImport; 开关走
+    /// PreviewDialogState 单点; 诊断导出钩子缺位(has_export_hook=false,
+    /// JwImportActivity 诊断面归 jw 批记档)。
+    fn paint_conflict_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        preview: &sleepy_jw::pipeline::preview::ImportPreview,
+    ) {
+        use sleepy_app::render::import::PreviewPaintAction;
+        let target_name = preview.target_table_name.clone();
+        let mut action = None;
+        egui::Area::new(egui::Id::new("import_preview_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        action = sleepy_app::render::import::show_import_preview(
+                            ui,
+                            scheme,
+                            preview,
+                            &mut self.preview_dialog_state,
+                            &target_name,
+                            None,
+                            false,
+                        );
+                    });
+            });
+        match action {
+            Some(PreviewPaintAction::Apply { backup_original, append_conflicts }) => {
+                self.handle_preview_apply(backup_original, append_conflicts);
+            }
+            Some(PreviewPaintAction::Cancel) => {
+                if self.preview_dialog_state.dismiss().is_some() {
+                    self.import_preview = None;
+                }
+            }
+            Some(PreviewPaintAction::ToggleBackup(v)) => {
+                self.preview_dialog_state.set_backup_original(v);
+            }
+            Some(PreviewPaintAction::ToggleAppend(v)) => {
+                self.preview_dialog_state.set_append_conflicts(v);
+            }
+            Some(PreviewPaintAction::ToggleDiagnostics) => {
+                self.preview_dialog_state.toggle_diagnostics();
+            }
+            Some(PreviewPaintAction::ExportDiagnostics) | None => {}
+        }
+    }
+
+    /// CourseSelectionSheet(:92-260): 全屏勾选界面 — 标题/计数/全选开关/
+    /// 确认(非空才可点)/逐组复选卡。默认全选; 组序 CASE_INSENSITIVE 单点。
+    fn paint_selection_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let mut confirm = false;
+        let mut dismiss = false;
+        let mut toggle_all = false;
+        let total = self.selection_groups.len();
+        let selected_count = self.selection_selected.len();
+        let all_selected = selected_count == total;
+        egui::Area::new(egui::Id::new("import_selection_sheet"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.background)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            ui.horizontal(|ui| {
+                                if ui.button(resolve_string("back")).clicked() {
+                                    dismiss = true;
+                                }
+                                ui.vertical(|ui| {
+                                    styled_label(ui, &resolve_string("select_courses_title"), TypeToken::TitleMedium, scheme.on_surface);
+                                    styled_label(ui, &resolve_string("select_courses_count")
+                                        .replacen("%1$d", &selected_count.to_string(), 1)
+                                        .replacen("%2$d", &total.to_string(), 1),
+                                        TypeToken::LabelSmall, scheme.on_surface_variant);
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.add_enabled(selected_count > 0, egui::Button::new(resolve_string("import_confirm"))).clicked() {
+                                        confirm = true;
+                                    }
+                                    let toggle_label = if all_selected {
+                                        resolve_string("select_courses_none")
+                                    } else {
+                                        resolve_string("select_courses_all")
+                                    };
+                                    if ui.button(toggle_label).clicked() {
+                                        toggle_all = true;
+                                    }
+                                });
+                            });
+                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                                for group in &self.selection_groups {
+                                    let mut checked = self.selection_selected.contains(&group.id);
+                                    egui::Frame::new()
+                                        .fill(scheme.surface_container)
+                                        .corner_radius(16.0)
+                                        .inner_margin(egui::Margin::same(12))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                if ui.checkbox(&mut checked, "").changed() {
+                                                    if checked {
+                                                        self.selection_selected.push(group.id.clone());
+                                                    } else {
+                                                        self.selection_selected.retain(|id| id != &group.id);
+                                                    }
+                                                }
+                                                ui.vertical(|ui| {
+                                                    let label = if sleepy_core::format::kotlin_is_blank(&group.course_name) {
+                                                        resolve_string("course_detail_title")
+                                                    } else {
+                                                        group.course_name.clone()
+                                                    };
+                                                    styled_label(ui, &label, TypeToken::BodyMedium, scheme.on_surface);
+                                                    if !group.teacher.is_empty() {
+                                                        styled_label(ui, &group.teacher, TypeToken::BodySmall, scheme.on_surface_variant);
+                                                    }
+                                                    if !group.rooms.is_empty() {
+                                                        styled_label(ui, &group.rooms.join(" / "), TypeToken::BodySmall, scheme.on_surface_variant);
+                                                    }
+                                                });
+                                            });
+                                        });
+                                }
+                            });
+                        });
+                    });
+            });
+        if confirm {
+            self.handle_selection_confirm();
+        } else if dismiss {
+            self.pending_selection_preview = None;
+        } else if toggle_all {
+            self.selection_selected = sleepy_jw::pipeline::selection::toggle_select_all(
+                &self.selection_groups, &self.selection_selected,
+            );
+        }
     }
 
     /// host-runtime 义务 2: 通道槽一次性消费(基线 ImportSheet
@@ -1883,24 +2261,259 @@ impl ShellApp {
 
     /// 解析点击链(基线 :456-468): isLoading=true → buildImportPreview →
     /// 成功 acceptPreview 路由 / 失败 onError 统一错误; finally isLoading=false。
+    /// u11r: Parsed 产物过 build_import_preview(store) 装配 ImportPreview,
+    /// 再按路由分发(勾选暂存/commitPreview 预填/纯作息命名预填)。
     fn run_import_parse(&mut self, transport: &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport) {
+        use sleepy_app::screens::import::entry::PreviewRoute;
         use sleepy_app::screens::import::preview_chain::{build_import_preview_live, PreviewOutcome};
+        let target = self.import_target_table_id;
         let Some(state) = self.import_state.as_mut() else { return };
         state.set_loading(true);
-        let outcome = build_import_preview_live(&self.import_text, 0, transport);
+        let outcome = build_import_preview_live(&self.import_text, target, transport);
         match outcome {
             PreviewOutcome::Parsed(parsed) => {
                 let count = parsed.courses.len();
                 let has_period = parsed.period_table.is_some();
-                state.accept_preview(count, has_period);
-                self.import_parsed = Some(parsed);
+                let route = state.accept_preview(count, has_period);
+                self.import_parsed = Some(parsed.clone());
+                let today = self.data_now().date();
+                match sleepy_jw::pipeline::preview::build_import_preview(
+                    &mut self.repo, parsed, target, today,
+                ) {
+                    Ok(preview) => match route {
+                        PreviewRoute::Selection { .. } => self.stage_selection(preview),
+                        PreviewRoute::PurePeriodDialog => {
+                            self.prefill_pure_period_name(&preview);
+                            self.import_preview = Some(preview);
+                        }
+                        PreviewRoute::NewTableConfirmDialog => self.commit_preview(preview),
+                        _ => {}
+                    },
+                    Err(msg) => {
+                        // 装配失败对位 error(manage_no_table) 冒泡 → catch
+                        // readFailedFormat(:227-231)。
+                        if let Some(state) = self.import_state.as_mut() {
+                            state.report_error(
+                                sleepy_app::screens::import::entry::ImportError::ReadFailed,
+                                &msg,
+                            );
+                        }
+                        self.import_parsed = None;
+                    }
+                }
             }
             PreviewOutcome::Rejected { error, detail } => {
                 state.report_error(error, &detail);
                 self.import_parsed = None;
             }
         }
-        state.set_loading(false);
+        if let Some(state) = self.import_state.as_mut() {
+            state.set_loading(false);
+        }
+    }
+
+    /// commitPreview(:190-201): 四字段预填 + preview 就位。
+    /// startDate.ifBlank 今天(AppClock 对位 data_now); tableName.ifBlank
+    /// default_table_name; timeJson=mergeMostComplete("", parse, required);
+    /// bind 重置 null; rows/error 随 timeJson 重建。
+    fn commit_preview(&mut self, preview: sleepy_jw::pipeline::preview::ImportPreview) {
+        let parsed = &preview.parse_result;
+        self.confirmed_start_date = if sleepy_core::format::kotlin_is_blank(&parsed.start_date) {
+            self.data_now().date().to_string()
+        } else {
+            parsed.start_date.clone()
+        };
+        self.confirmed_table_name = if sleepy_core::format::kotlin_is_blank(&parsed.table_name) {
+            resolve_string("default_table_name")
+        } else {
+            parsed.table_name.clone()
+        };
+        self.confirmed_time_json = sleepy_core::time_table::merge_most_complete(
+            "",
+            &parsed.time_json,
+            sleepy_jw::pipeline::import_policy::required_nodes_for_import(parsed),
+        );
+        self.confirmed_bind_period_id = None;
+        self.confirm_rows = sleepy_core::time_table::parse_time_slot_rows(&self.confirmed_time_json);
+        self.confirm_error = None;
+        self.preview_dialog_state.reset_for_target(preview.target_table_id);
+        self.import_preview = Some(preview);
+    }
+
+    /// pendingSelection 暂存(:209-211) + CourseSelectionSheet 播种:
+    /// groups remember(parseResult), selected 默认全选(:104)。
+    fn stage_selection(&mut self, preview: sleepy_jw::pipeline::preview::ImportPreview) {
+        let groups = sleepy_jw::pipeline::selection::group_courses_for_import_selection(
+            &preview.parse_result.courses,
+        );
+        self.selection_selected = groups.iter().map(|g| g.id.clone()).collect();
+        self.selection_groups = groups;
+        self.pending_selection_preview = Some(preview);
+    }
+
+    /// 勾选确认(:753-764): 过滤 → 空提示 / 非空重建预览进冲突框。
+    fn handle_selection_confirm(&mut self) {
+        use sleepy_app::screens::import::entry::{ImportError, PreviewRoute};
+        let Some(staged) = self.pending_selection_preview.take() else { return };
+        let selected: std::collections::HashSet<String> =
+            self.selection_selected.iter().cloned().collect();
+        let filtered = sleepy_jw::pipeline::selection::filter_courses_by_selected_keys(
+            &staged.parse_result.courses, &selected,
+        );
+        let count = filtered.len();
+        let route = self.import_state.as_mut()
+            .map(|s| s.confirm_selection(count))
+            .unwrap_or(PreviewRoute::Rejected(ImportError::SelectionEmpty));
+        if route != PreviewRoute::ConflictDialog {
+            return;
+        }
+        let mut parse_result = staged.parse_result.clone();
+        parse_result.courses = filtered;
+        let today = self.data_now().date();
+        match sleepy_jw::pipeline::preview::build_import_preview(
+            &mut self.repo, parse_result, staged.target_table_id, today,
+        ) {
+            Ok(preview) => {
+                self.preview_dialog_state.reset_for_target(preview.target_table_id);
+                self.import_preview = Some(preview);
+            }
+            Err(msg) => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.report_error(ImportError::ReadFailed, &msg);
+                }
+            }
+        }
+    }
+
+    /// 纯作息命名预填(:606-611): suggestUniqueName(源名, 课程表∪作息表)。
+    fn prefill_pure_period_name(&mut self, preview: &sleepy_jw::pipeline::preview::ImportPreview) {
+        let Some(pt) = preview.parse_result.period_table.as_ref() else { return };
+        let course_names: Vec<String> =
+            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
+        let period_names: Vec<String> =
+            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        self.pure_period_name = sleepy_jw::pipeline::import_policy::suggest_unique_name(
+            &pt.name, &course_names, &period_names, "",
+        );
+    }
+
+    /// 纯作息确认闸(:640): !isLoading && candidate 非空白 && !nameTaken。
+    fn pure_period_confirm_enabled(&self) -> bool {
+        let candidate = self.pure_period_name.trim();
+        if sleepy_core::format::kotlin_is_blank(candidate) {
+            return false;
+        }
+        let course_names: Vec<String> =
+            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
+        let period_names: Vec<String> =
+            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let loading = self.import_state.as_ref().map(|s| !s.apply_allowed()).unwrap_or(false);
+        !loading && !sleepy_jw::pipeline::import_policy::is_table_name_taken(
+            candidate, &course_names, &period_names,
+        )
+    }
+
+    /// 纯作息确认(:620-637): applyPurePeriodImport → 成功关页/失败 errorMsg。
+    fn handle_pure_period_confirm(&mut self) {
+        let Some(preview) = self.import_preview.as_ref() else { return };
+        let Some(pt) = preview.parse_result.period_table.clone() else { return };
+        let candidate = self.pure_period_name.trim().to_string();
+        match sleepy_jw::pipeline::preview::apply_pure_period_import(
+            &mut self.repo, &candidate, &pt,
+        ) {
+            Ok(_) => self.finish_import_success(),
+            Err(msg) => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.report_raw_error(&msg);
+                }
+            }
+        }
+    }
+
+    /// ImportConfirmDialog onConfirm(:1852-1880): 校验序 空白→regex+parse→
+    /// effectiveRows(bind>0 以表 timeJson 为真源, 2026-09-20 修复)→节次校验;
+    /// 通过 → onTimeJsonChange(buildTimeJsonFromRows) → applyNewTableImport。
+    fn handle_new_table_confirm(&mut self) {
+        use sleepy_app::screens::import::entry::ImportError;
+        let Some(preview) = self.import_preview.clone() else { return };
+        let start = self.confirmed_start_date.clone();
+        if sleepy_core::format::kotlin_is_blank(&start) {
+            self.confirm_error = Some(resolve_string("import_start_date_required"));
+            return;
+        }
+        let shape_ok = start.len() == 10
+            && start.as_bytes()[4] == b'-'
+            && start.as_bytes()[7] == b'-'
+            && start.bytes().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
+        let parsed_date = chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d").ok();
+        if !shape_ok || parsed_date.is_none() {
+            self.confirm_error = Some(resolve_string("start_date_format"));
+            return;
+        }
+        let periods = self.repo.get_all_period_tables();
+        let tables: Vec<(i64, String)> =
+            periods.iter().map(|p| (p.id, p.time_json.clone())).collect();
+        let effective_rows = sleepy_core::time_table::effective_rows_for_confirm(
+            &self.confirm_rows, self.confirmed_bind_period_id, &tables,
+        );
+        if let Some(err) = sleepy_jw::pipeline::preview::import_period_validation_error(
+            &preview.parse_result.courses, &effective_rows,
+        ) {
+            self.confirm_error = Some(err);
+            return;
+        }
+        self.confirm_error = None;
+        self.confirmed_time_json =
+            sleepy_core::time_table::build_time_json_from_rows(&effective_rows);
+        let request = sleepy_jw::pipeline::preview::NewTableImportRequest {
+            confirmed_start_date_raw: start,
+            confirmed_table_name: self.confirmed_table_name.clone(),
+            confirmed_time_json: self.confirmed_time_json.clone(),
+            bind_period_table_id: self.confirmed_bind_period_id,
+            ..sleepy_jw::pipeline::preview::NewTableImportRequest::default()
+        };
+        match sleepy_jw::pipeline::preview::apply_new_table_import(
+            &mut self.repo, &preview, request,
+        ) {
+            Ok(_) => self.finish_import_success(),
+            Err(msg) => {
+                // :703-705 catch → readFailedFormat(e.message)。
+                if let Some(state) = self.import_state.as_mut() {
+                    state.report_error(ImportError::ReadFailed, &msg);
+                }
+            }
+        }
+    }
+
+    /// ImportPreviewDialog onApply(:722-742): applyCourseImport;
+    /// onError = { errorMsg = it } 原文透传(无 readFailed 前缀)。
+    fn handle_preview_apply(&mut self, backup_original: bool, append_conflicts: bool) {
+        let Some(preview) = self.import_preview.clone() else { return };
+        let decision = sleepy_jw::pipeline::preview::ImportDecision {
+            backup_original, append_conflicts,
+        };
+        let today = self.data_now().date();
+        match sleepy_jw::pipeline::preview::apply_course_import(
+            &mut self.repo, &preview, decision, today,
+        ) {
+            Ok(()) => self.finish_import_success(),
+            Err(msg) => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.report_raw_error(&msg);
+                }
+            }
+        }
+    }
+
+    /// 成功收口(:628/:707/:733): preview=null + importJustApplied →
+    /// import_success snackbar(:584-590) + onImported = navigator.pop。
+    fn finish_import_success(&mut self) {
+        self.import_preview = None;
+        self.import_parsed = None;
+        self.pending_selection_preview = None;
+        self.import_toast = Some(resolve_string("import_success"));
+        self.reload_data();
+        self.close_subpage();
     }
 
     fn paint_widget_gallery(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
@@ -3399,5 +4012,261 @@ mod host_edit_save_wiring {
         assert!(app.subpages.is_empty());
         let _ = EditTableSave::NoOp;
         let _ = EditTableWrite::UnboundRemap { updated: after };
+    }
+}
+
+#[cfg(test)]
+mod host_import_preview_wiring {
+    //! host-runtime 义务 11 (u11r): 导入预览弹窗宿主装配。
+    //! 基线 ImportSheet.kt: commitPreview(:190-201) 预填四字段;
+    //! acceptPreview(:203-214) 三路路由; 勾选确认(:753-764) 过滤重建;
+    //! ImportConfirmDialog(:1805-1960) 校验序 空白→格式→有效行→节次;
+    //! 纯作息命名框(:599-676) 唯一名预填+撞名闸; 成功 import_success
+    //! snackbar(:584-590) + onImported 关页。零窗口零真实外呼。
+
+    use super::*;
+    use sleepy_app::desktop::wakeup_client::{PostReply, WakeUpTransport};
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, PeriodTable, TimeTable};
+
+    struct NoNet;
+    impl WakeUpTransport for NoNet {
+        fn post_form(
+            &self,
+            _url: &str,
+            _body: &str,
+            _headers: &[(String, String)],
+        ) -> Result<PostReply, String> {
+            Ok(PostReply { status: 503, text: String::new() })
+        }
+    }
+
+    fn import_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        app
+    }
+
+    fn seed_table(app: &mut ShellApp, name: &str) -> i64 {
+        let id = app.repo.insert_table(TimeTable {
+            name: name.to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        id
+    }
+
+    fn seed_course(app: &mut ShellApp, table_id: i64, name: &str, day: i32) {
+        let c = Course {
+            table_id, course_name: name.to_owned(), day, start_node: 1, step: 2,
+            start_week: 1, end_week: 16, ..Course::default()
+        };
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), c);
+    }
+
+    const NEW_TABLE_JSON: &str = r#"{"name":"","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+
+    #[test]
+    fn new_table_parse_commits_preview_with_baseline_defaults() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        let preview = app.import_preview.as_ref().expect("commitPreview 装配");
+        assert_eq!(0, preview.target_table_id);
+        assert_eq!("当前课表", preview.target_table_name);
+        // :191 startDate.ifBlank { LocalDate.now(AppClock) }: WakeUp JSON
+        // 缺 startDate 已在解析层补今天(core 单点), 此处断言非空日期。
+        assert!(chrono::NaiveDate::parse_from_str(&app.confirmed_start_date, "%Y-%m-%d").is_ok());
+        // :192 tableName.ifBlank { default_table_name }
+        assert_eq!("默认", app.confirmed_table_name);
+        // :193-197 mergeMostComplete("", parse.timeJson, max(nodes, reach))
+        let expected = sleepy_core::time_table::merge_most_complete(
+            "", &preview.parse_result.time_json, 2,
+        );
+        assert_eq!(expected, app.confirmed_time_json);
+        assert_eq!(None, app.confirmed_bind_period_id, ":198 bind 重置 null");
+        assert_eq!(2, app.confirm_rows.len(), "rows remember(timeJson)");
+        assert_eq!(None, app.confirm_error);
+    }
+
+    #[test]
+    fn new_table_confirm_blank_date_reports_required() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "  ".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(Some("请填写学期开始日期".to_owned()), app.confirm_error);
+        assert!(app.repo.get_all_tables().is_empty(), "校验失败零落库");
+        assert!(app.import_preview.is_some(), "弹窗保持");
+    }
+
+    #[test]
+    fn new_table_confirm_bad_format_reports_format_error() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-9-7".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(Some("日期格式应为YYYY-MM-DD".to_owned()), app.confirm_error);
+        assert!(app.repo.get_all_tables().is_empty());
+    }
+
+    #[test]
+    fn new_table_confirm_missing_node_time_reports_slot_error() {
+        let text = r#"{"name":"缺口","courses":[{"name":"高数","day":1,"startNode":3,"step":1,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        // mergeMostComplete 自动补节(基线行为); 真实缺时间面 = 行编辑
+        // 清空(:1870 importPeriodValidationError 读 effectiveRows)。
+        assert_eq!(3, app.confirm_rows.len());
+        app.confirm_rows[2].start = String::new();
+        app.confirm_rows[2].end = String::new();
+        app.handle_new_table_confirm();
+        assert_eq!(Some("第 3 节时间不能为空".to_owned()), app.confirm_error);
+        assert!(app.repo.get_all_tables().is_empty());
+    }
+
+    #[test]
+    fn new_table_confirm_applies_lands_table_and_closes_with_success_toast() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_table_name = "秋季表".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert_eq!("秋季表", tables[0].name);
+        assert_eq!(app.confirmed_start_date, tables[0].start_date, "确认值透传落库");
+        assert_eq!(1, app.repo.get_courses(tables[0].id).len());
+        assert!(app.import_preview.is_none(), "preview = null");
+        assert_eq!(Some("导入成功".to_owned()), app.import_toast);
+        assert!(app.subpages.is_empty(), "onImported = navigator.pop");
+    }
+
+    #[test]
+    fn adding_selection_defaults_all_then_confirm_filters_and_applies() {
+        let mut app = import_app();
+        let id = seed_table(&mut app, "甲");
+        seed_course(&mut app, id, "已有", 3);
+        let text = r#"{"name":"进件","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0},{"name":"大物","day":2,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        app.push_import_entry(true);
+        assert!(app.import_state.as_ref().unwrap().context_has_target(), "加课入口带目标表");
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        let staged = app.pending_selection_preview.as_ref().expect("pendingSelection 暂存");
+        assert_eq!(id, staged.target_table_id);
+        assert_eq!(2, app.selection_groups.len());
+        assert_eq!(2, app.selection_selected.len(), "默认全选");
+        assert!(app.import_preview.is_none(), "勾选期 preview 仍 null");
+        // 只留第一组(排序后首组)。
+        app.selection_selected.truncate(1);
+        app.handle_selection_confirm();
+        let preview = app.import_preview.as_ref().expect("过滤重建进冲突框");
+        assert_eq!(1, preview.parse_result.courses.len());
+        assert!(app.pending_selection_preview.is_none());
+        app.handle_preview_apply(true, false);
+        assert_eq!(2, app.repo.get_courses(id).len(), "已有 1 + 进件 1");
+        assert_eq!(Some("导入成功".to_owned()), app.import_toast);
+        assert!(app.subpages.is_empty());
+    }
+
+    #[test]
+    fn selection_empty_confirm_reports_selection_empty() {
+        let mut app = import_app();
+        let id = seed_table(&mut app, "甲");
+        let text = r#"{"name":"进件","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        app.push_import_entry(true);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(app.pending_selection_preview.is_some());
+        app.selection_selected.clear();
+        app.handle_selection_confirm();
+        assert_eq!(
+            Some("未选择任何课程"),
+            app.import_state.as_ref().unwrap().error_message(),
+        );
+        assert!(app.pending_selection_preview.is_none());
+        assert!(app.import_preview.is_none());
+        assert_eq!(0, app.repo.get_courses(id).len());
+    }
+
+    #[test]
+    fn all_conflict_apply_reports_raw_error_without_prefix() {
+        let mut app = import_app();
+        let id = seed_table(&mut app, "甲");
+        seed_course(&mut app, id, "高数", 1);
+        let text = r#"{"name":"进件","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+        app.push_import_entry(true);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        app.handle_selection_confirm();
+        app.handle_preview_apply(true, false);
+        // onError = { errorMsg = it } 原文透传, 无「导入失败：」前缀。
+        assert_eq!(
+            Some("没有可追加课程，全部与现有课表冲突"),
+            app.import_state.as_ref().unwrap().error_message(),
+        );
+        assert!(app.import_preview.is_some(), "失败弹窗保持");
+        assert_eq!(1, app.repo.get_courses(id).len());
+    }
+
+    #[test]
+    fn pure_period_route_prefills_unique_name_and_applies_period_only() {
+        let mut app = import_app();
+        app.repo.insert_period_table_stamped(PeriodTable {
+            name: "作息表".to_owned(), nodes_per_day: 2,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(app.import_preview.is_some());
+        assert_eq!("作息表2", app.pure_period_name, "唯一名顺延预填");
+        assert!(app.pure_period_confirm_enabled());
+        app.handle_pure_period_confirm();
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(2, periods.len());
+        assert!(periods.iter().any(|p| p.name == "作息表2"));
+        assert!(app.repo.get_all_tables().is_empty(), "纯作息不建空课表");
+        assert_eq!(Some("导入成功".to_owned()), app.import_toast);
+        assert!(app.subpages.is_empty());
+    }
+
+    #[test]
+    fn pure_period_confirm_disabled_when_blank_or_taken() {
+        let mut app = import_app();
+        app.repo.insert_period_table_stamped(PeriodTable {
+            name: "作息表".to_owned(), nodes_per_day: 2,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        app.pure_period_name = "作息表".to_owned();
+        assert!(!app.pure_period_confirm_enabled(), "撞名禁点");
+        app.pure_period_name = "   ".to_owned();
+        assert!(!app.pure_period_confirm_enabled(), "空白禁点");
+        app.pure_period_name = "新作息".to_owned();
+        assert!(app.pure_period_confirm_enabled());
     }
 }

@@ -253,6 +253,13 @@ impl ImportEntryState {
         self.error_msg = Some(error.message(detail));
     }
 
+    /// host-runtime 义务 11 (u11r) 接缝微调: 落库 onError 原文透传对位
+    /// (ImportSheet.kt:632/:735 onError = { errorMsg = it }, 无格式前缀;
+    /// 与 buildImportPreview 的 import_failed 包装路径区分)。
+    pub fn report_raw_error(&mut self, message: &str) {
+        self.error_msg = Some(message.to_string());
+    }
+
     /// 错误弹窗 dismiss (ImportSheet.kt:288/:301 errorMsg = null)。
     pub fn clear_error(&mut self) {
         self.error_msg = None;
