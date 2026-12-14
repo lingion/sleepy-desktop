@@ -292,6 +292,8 @@ struct ShellApp {
     delete_table_confirm: Option<i64>,
     /// course-edit 修复轮 1: 单次课调整弹窗(浮卡「调整本次」入口, OccurrenceEditor)。
     occurrence_editor: Option<sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor>,
+    /// 修复轮 1: 浮卡管线是否 span 提交(D 契约否决 → revert_span, 区别于 C 的 spring)。
+    float_span_mode: bool,
     /// 详情弹层来源课程(重建 sheet 用, selectedCourse 对位)。
     detail_course: Option<sleepy_core::model::Course>,
     edit_form: EditTableForm,
@@ -442,6 +444,7 @@ impl ShellApp {
             float_handler: None,
             delete_table_confirm: None,
             occurrence_editor: None,
+            float_span_mode: false,
             detail_course: None,
             edit_form: EditTableForm {
                 name: String::new(),
@@ -583,6 +586,7 @@ impl ShellApp {
             sleepy_app::screens::edit::float_occurrence::FloatEditIntent::Move, source_week,
         );
         self.float_handler = Some(handler);
+        self.float_span_mode = false;
         self.pump_float_handler();
     }
 
@@ -628,6 +632,53 @@ impl ShellApp {
         self.occurrence_editor = Some(editor);
     }
 
+    /// 修复轮 1 义务8: D 契约宿主消费面 — 浮卡 pending 拉伸经空白点击/返回键
+    /// 提交(CourseTableView.kt:201-206 confirmPendingResizeOrDismiss):
+    /// 无拉伸直接收层; 有拉伸走 FloatOccurrenceHandler.move(SpanResize, 同周同列,
+    /// 仅改跨度), saved → dismiss / 否决 → revert_span(D 契约)。
+    /// 拉伸把手输入面归渲染批(拉伸不可达前本方法由宿主返回键/空白点击分支调用)。
+    fn submit_pending_resize(&mut self) {
+        use sleepy_app::screens::schedule::float_drag::PendingResizeOutcome;
+        match self.float_state.pending_resize_outcome() {
+            PendingResizeOutcome::Noop => {}
+            PendingResizeOutcome::Dismiss => self.float_state.dismiss(),
+            PendingResizeOutcome::Submit { day, node, step } => {
+                let Some(course) = self.float_state.course.clone() else { return };
+                let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+                let week = self.float_state.week;
+                let origin_week = self.float_state.origin_week;
+                let mut handler = sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+                handler.start_move(
+                    &mut self.repo, &course, week, day, node, step,
+                    sleepy_app::screens::edit::float_occurrence::FloatEditIntent::SpanResize, origin_week,
+                );
+                self.float_handler = Some(handler);
+                self.float_span_mode = true;
+                self.pump_float_handler_span();
+            }
+        }
+    }
+
+    /// span 提交链收口: saved → 收层 / 否决 → revert_span(D 契约, 与 C 的 spring 区分)。
+    fn pump_float_handler_span(&mut self) {
+        let Some(handler) = self.float_handler.as_ref() else { return };
+        if let Some(outcome) = handler.outcome() {
+            use sleepy_app::screens::edit::float_occurrence::Outcome;
+            match outcome {
+                Outcome::Saved => {
+                    self.float_state.dismiss();
+                    self.reload_data();
+                }
+                // D 契约: 否决/过期 → revert_span 复原原跨度与位置(拉伸 pending 随卡保留)。
+                Outcome::Stale | Outcome::Canceled | Outcome::NotFound => {
+                    self.float_state.revert_span();
+                }
+            }
+            self.float_handler = None;
+            self.float_span_mode = false;
+        }
+    }
+
     /// 浮卡管线推进: 无挂起(几何未变/NOT_FOUND)立即收口; 有挂起等对话框回答。
     fn pump_float_handler(&mut self) {
         let Some(handler) = self.float_handler.as_ref() else { return };
@@ -644,6 +695,7 @@ impl ShellApp {
                 }
             }
             self.float_handler = None;
+            self.float_span_mode = false;
         }
     }
 
@@ -652,7 +704,11 @@ impl ShellApp {
         if let Some(mut handler) = self.float_handler.take() {
             handler.resume(&mut self.repo, index);
             self.float_handler = Some(handler);
-            self.pump_float_handler();
+            if self.float_span_mode {
+                self.pump_float_handler_span();
+            } else {
+                self.pump_float_handler();
+            }
         }
     }
 
@@ -1861,6 +1917,11 @@ impl ShellApp {
                     sleepy_app::host::float_gestures::GestureEffect::Dropped(decision) => {
                         self.handle_float_dropped(decision);
                     }
+                    // 修复轮 1: 浮卡激活时返回键/空白点击的 D 契约提交口(基线 :218
+                    // BackHandler → confirmPendingResizeOrDismiss)。已锁宿主 begin_press
+                    // 空档按下先 dismiss(拉伸输入不可达前与基线无拉伸路径等价);
+                    // 拉伸把手落地后由浮卡宿主批改调 submit_pending_resize(记档)。
+                    sleepy_app::host::float_gestures::GestureEffect::Dismissed => {}
                     _ => {}
                 }
             }
@@ -4473,6 +4534,80 @@ mod host_detail_wiring {
         assert!(app.occurrence_editor.is_none());
         let rows = app.repo.get_courses(a.table_id);
         assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| !c.in_week(3)));
+    }
+
+    #[test]
+    fn pending_resize_without_span_change_dismisses_without_write() {
+        // D 契约: 无拉伸 → 直接收层, 零写库零弹窗(基线 :203)。
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.start_node = 1;
+        app.float_state.end_node = 2;
+        app.float_state.origin_start_node = 1;
+        app.float_state.origin_end_node = 2;
+        let before = app.repo.refresh_widgets_requests();
+        app.submit_pending_resize();
+        assert!(app.float_state.course.is_none(), "无拉伸直接 dismiss");
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.refresh_widgets_requests(), before);
+    }
+
+    #[test]
+    fn pending_resize_with_span_change_goes_through_span_confirm_and_reverts_on_reject() {
+        // D 契约: 有拉伸 → SpanResize 确认链; 否决 → revert_span(非 spring)。
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.day = a.day;
+        app.float_state.week = 3;
+        app.float_state.origin_week = 3;
+        app.float_state.start_node = 1;
+        app.float_state.end_node = 4;
+        app.float_state.origin_start_node = 1;
+        app.float_state.origin_end_node = 2;
+        app.float_state.y = 40.0;
+        app.float_state.height = 200.0;
+        app.float_state.origin_y = 10.0;
+        app.float_state.origin_height = 100.0;
+        app.submit_pending_resize();
+        let handler = app.float_handler.as_ref().expect("拉伸送进移动管线");
+        assert_eq!(
+            handler.dialogs.question.as_ref().unwrap().title,
+            "是否调整持续节次?",
+            "resizeOnly → SpanResize 确认标题",
+        );
+        let before = app.repo.refresh_widgets_requests();
+        app.answer_float_dialog(None);
+        assert_eq!(app.repo.refresh_widgets_requests(), before, "否决零写库");
+        assert!(app.float_state.course.is_some(), "否决卡保留");
+        assert_eq!(
+            (app.float_state.start_node, app.float_state.end_node),
+            (app.float_state.origin_start_node, app.float_state.origin_end_node),
+            "否决 → revert_span 复原跨度(D 契约, 非 spring)",
+        );
+        assert_eq!(app.float_state.y, app.float_state.origin_y);
+    }
+
+    #[test]
+    fn pending_resize_saved_lands_span_change_once() {
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.day = a.day;
+        app.float_state.week = 3;
+        app.float_state.origin_week = 3;
+        app.float_state.start_node = 1;
+        app.float_state.end_node = 4;
+        app.float_state.origin_start_node = 1;
+        app.float_state.origin_end_node = 2;
+        app.submit_pending_resize();
+        app.answer_float_dialog(Some(0)); // SpanResize 确认
+        // detail_app 两课同格: 冲突审批放行。
+        if app.float_handler.is_some() {
+            app.answer_float_dialog(Some(0));
+        }
+        assert!(app.float_state.course.is_none(), "saved → dismiss");
+        let rows = app.repo.get_courses(a.table_id);
+        let changed = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        assert_eq!(changed.step, 4, "拉伸跨度落库");
     }
 
     #[test]
