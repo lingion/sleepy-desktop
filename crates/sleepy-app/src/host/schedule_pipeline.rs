@@ -50,6 +50,10 @@ pub struct SchedulePipeline {
     transfers: Vec<HolidayTransferEntry>,
     manual_select_done: bool,
     effective_current_table: Option<TimeTable>,
+    /// 修复轮 1 F5: VM 层 WidgetUpdater.notifyDataChanged 请求计数
+    /// (:461 loadCourses 发射面/:488 selectTable/:527 duplicateTable 消费点),
+    /// 形态沿用 backup_chain.refresh_widgets_requests 先例, 平台批消费。
+    refresh_widgets_requests: usize,
 }
 
 impl Default for SchedulePipeline {
@@ -69,6 +73,7 @@ impl Default for SchedulePipeline {
             transfers: Vec::new(),
             manual_select_done: false,
             effective_current_table: None,
+            refresh_widgets_requests: 0,
         }
     }
 }
@@ -80,6 +85,17 @@ impl SchedulePipeline {
 
     pub fn tables(&self) -> &[TimeTable] {
         &self.tables
+    }
+
+    /// 修复轮 1 F5: 小组件刷新请求累计数(平台批取走消费, 形态同 backup_chain)。
+    pub fn refresh_widgets_requests(&self) -> usize {
+        self.refresh_widgets_requests
+    }
+
+    /// VM 层 notifyDataChanged 对位: 请求计数 +1。宿主消费点
+    /// (duplicateTable :527 → confirm_copy)亦经此单点。
+    pub fn request_widgets_refresh(&mut self) {
+        self.refresh_widgets_requests += 1;
     }
 
     pub fn selected_table_id(&self) -> Option<i64> {
@@ -286,6 +302,8 @@ impl SchedulePipeline {
         self.nodes_per_day = table.as_ref().map(|t| t.nodes_per_day).unwrap_or(12);
         self.effective_period_table = period_table;
         self.effective_current_table = table;
+        // :459-464 课程数据变更后刷新所有 widget(每次发射各一次)。
+        self.request_widgets_refresh();
     }
 
     /// selectTable(:469-489): 切表 = 新学期语境 + prefs 写入 + isDefault 同步。
@@ -306,6 +324,9 @@ impl SchedulePipeline {
         self.load_courses(repo, now);
         // 基线 try/catch 静默: setDefault 失败不阻断切表。
         let _ = repo.set_default(id);
+        // :486-488 setDefault 成功后再通知(链合计三次: :461 + repo :512 + 此处)。
+        // 桌面 set_default 恒 Ok, 通知无条件对位成功路径。
+        self.request_widgets_refresh();
     }
 
     /// undoLastChange(:773-777): restoreLastSnapshot 成功 →

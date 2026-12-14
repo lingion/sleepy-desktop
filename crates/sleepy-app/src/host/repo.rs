@@ -129,13 +129,16 @@ pub struct Repo<S: PrefsStore, F: Fn() -> i64 + Clone> {
     undo: UndoManager,
     os_dark: bool,
     tx_depth: i32,
+    /// 修复轮 1 F5: onDataChanged(:901-903) 小组件刷新请求计数,
+    /// 形态沿用 backup_chain.refresh_widgets_requests 先例, 平台批消费。
+    refresh_widgets_requests: usize,
 }
 
 impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     pub fn new(conn: Connection, prefs: AppPrefs<S>, now: F) -> Self {
         let mut undo = UndoManager::new();
         undo.apply_max_depth(prefs.get_undo_depth());
-        Self { conn, prefs, now, undo, os_dark: false, tx_depth: 0 }
+        Self { conn, prefs, now, undo, os_dark: false, tx_depth: 0, refresh_widgets_requests: 0 }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -161,6 +164,24 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     pub fn undo_mut(&mut self) -> &mut UndoManager {
         &mut self.undo
+    }
+
+    /// 修复轮 1 F5: 小组件刷新请求累计数(平台批取走消费, 形态同 backup_chain)。
+    pub fn refresh_widgets_requests(&self) -> usize {
+        self.refresh_widgets_requests
+    }
+
+    /// onDataChanged(:901-903) 对位: 数据变更通知面计数 +1。
+    /// 基线同点还有 ReminderRescheduler.request(闹钟重排平台面归 CI)。
+    fn on_data_changed(&mut self) {
+        self.refresh_widgets_requests += 1;
+    }
+
+    /// 宿主消费点通知入口: 基线编排层 onDataChanged(:193 added>0 /
+    /// :306 importNewTable)落在仓库编排方法内, 桌面编排在 sleepy-jw
+    /// 单点(禁触碰), 故由 app 消费点在成功分支经此产出请求。
+    pub fn notify_data_changed(&mut self) {
+        self.on_data_changed();
     }
 
     /// 系统深浅色注入 (主题 anchor 决议消费)。
@@ -251,9 +272,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             .expect("time_tables setDefault failed");
     }
 
-    /// setDefault(:507-514): 导航动作不捕获快照。
+    /// setDefault(:507-514): 导航动作不捕获快照; :512 onDataChanged。
     pub fn set_default(&mut self, id: i64) -> Result<(), String> {
         self.set_default_sql(id);
+        self.on_data_changed();
         Ok(())
     }
 
@@ -265,6 +287,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             .execute("DELETE FROM time_tables WHERE id = ?1", rusqlite::params![id])
             .expect("time_tables deleteById failed");
         self.prefs.clear_holiday_transfers(id);
+        self.on_data_changed();
         orphan_ids
     }
 
@@ -301,6 +324,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.undo.set_restoring(false);
         self.undo.record_redo(redo_snap);
         self.prune_default_top_prefs();
+        self.on_data_changed();
         true
     }
 
@@ -313,6 +337,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.undo.set_restoring(false);
         self.undo.reinsert_for_redo_symmetry(undo_snap);
         self.prune_default_top_prefs();
+        self.on_data_changed();
         true
     }
 
@@ -349,11 +374,12 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         );
     }
 
-    /// updateTable(:328-333): 守卫 → capture → 整行覆盖。
+    /// updateTable(:328-333): 守卫 → capture → 整行覆盖; :332 onDataChanged。
     pub fn update_table_checked(&mut self, table: &TimeTable) {
         self.require_positive_week_count(table);
         self.capture_for_undo();
         self.update_table_row(table).expect("tableDao.update failed");
+        self.on_data_changed();
     }
 
     /// updateTableRemappingCourses(:453-489, issue#28 P3): timeJson 变更时
@@ -411,6 +437,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             Ok(())
         })
         .expect("updateTableRemappingCourses transaction failed");
+        self.on_data_changed();
     }
 
     /// bindPeriodTable(:605-625): 首绑存快照/解绑恢复/换绑只改指针;
@@ -435,6 +462,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             r.update_table_row(&next)
         })
         .expect("bindPeriodTable transaction failed");
+        self.on_data_changed();
     }
 
     /// updateSharedPeriodPreservingEdgeCourses(:634-651, 事务内调用):
@@ -465,13 +493,15 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.update_period_row(&stamped)
     }
 
-    /// updatePeriodTable(:627-632): capture → 单事务边缘保身份写入。
+    /// updatePeriodTable(:627-632): capture → 单事务边缘保身份写入;
+    /// :630 onDataChanged。
     pub fn update_period_table_content(&mut self, period: &PeriodTable) {
         self.capture_for_undo();
         ScheduleImportStore::atomic(self, |r| {
             r.update_shared_period_preserving_edge_courses(period)
         })
         .expect("updatePeriodTable transaction failed");
+        self.on_data_changed();
     }
 
     /// updateTableMetadata(:347-364): 只写 name/startDate/maxWeek;
@@ -492,6 +522,8 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         if merged != current {
             self.update_table_row(&merged).expect("updateTableMetadata failed");
         }
+        // :363 onDataChanged 无条件(merged==current 也通知), 对位基线。
+        self.on_data_changed();
     }
 
     /// updateTableMetadataWithPeriodTable(:373-391, 2026-09-23 症状3):
@@ -514,6 +546,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             r.update_shared_period_preserving_edge_courses(period)
         })
         .expect("updateTableMetadataWithPeriodTable transaction failed");
+        self.on_data_changed();
     }
 
     /// updateTableMetadataAndBind(:402-442, 2026-09-23 症状3): 元数据 +
@@ -568,6 +601,7 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             r.update_table_row(&merged)
         })
         .expect("updateTableMetadataAndBind transaction failed");
+        self.on_data_changed();
     }
 
     /// insertPeriodTable(:559-565): createdAt==0 → now 盖章 createdAt+updatedAt。
@@ -795,7 +829,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
 }
 /// PolicySaveSink 落库适配(u11q): executePolicyAndSave 编排的持久层
 /// (screens/manage/edit_table.rs 接缝)。全部转调本文件已直译的仓库方法,
-/// on_finish = onDataChanged 对位(壳层 reload_data 由调用方触发)。
+/// 小组件刷新请求由各仓库方法内部 on_data_changed 产出(基线同口径,
+/// VM executePolicyAndSave 的 onFinish 本身不通知); on_finish 留空防双计,
+/// 壳层 reload_data 由调用方触发。
 impl<S: PrefsStore, F: Fn() -> i64 + Clone> crate::screens::manage::edit_table::PolicySaveSink
     for Repo<S, F>
 {

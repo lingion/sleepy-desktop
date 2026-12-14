@@ -584,6 +584,9 @@ impl ShellApp {
         let new_id = result.unwrap_or(None);
         if sleepy_app::screens::manage::tables::table_copy_dialog_closes(new_id) {
             self.copy_dialog = None;
+            // 修复轮 1 F5: duplicateTable(:527)成功后 notifyDataChanged,
+            // 编排在 jw 单点(禁触碰), 请求在宿主消费点产出。
+            self.pipeline.request_widgets_refresh();
             self.reload_data();
         }
     }
@@ -2536,7 +2539,12 @@ impl ShellApp {
         match sleepy_jw::pipeline::preview::apply_new_table_import(
             &mut self.repo, &preview, request,
         ) {
-            Ok(_) => self.finish_import_success(),
+            Ok(_) => {
+                // 修复轮 1 F5: importNewTable(:306) onDataChanged, 编排在
+                // jw 单点(禁触碰), 请求在宿主消费点产出。
+                self.repo.notify_data_changed();
+                self.finish_import_success();
+            }
             Err(msg) => {
                 // :703-705 catch → readFailedFormat(e.message)。
                 if let Some(state) = self.import_state.as_mut() {
@@ -2557,7 +2565,12 @@ impl ShellApp {
         match sleepy_jw::pipeline::preview::apply_course_import(
             &mut self.repo, &preview, decision, today,
         ) {
-            Ok(()) => self.finish_import_success(),
+            Ok(()) => {
+                // 修复轮 1 F5: applyCourseImport(:193) added>0 才 onDataChanged;
+                // jw 单点 Ok 即 added>0(全冲突走 Err), 消费点产出请求。
+                self.repo.notify_data_changed();
+                self.finish_import_success();
+            }
             Err(msg) => {
                 if let Some(state) = self.import_state.as_mut() {
                     state.report_raw_error(&msg);
@@ -4579,5 +4592,192 @@ mod host_thu_warning_wiring {
         app.push_import_entry(false);
         assert_eq!(None, app.import_effective_type, "重开导入壳清协议语境");
         assert!(app.import_parse_attempts.is_empty(), "重开导入壳清尝试序");
+    }
+}
+
+#[cfg(test)]
+mod host_widget_refresh_wiring {
+    //! host-runtime 修复轮 1 F5: 课表变更小组件刷新请求生产接线。
+    //! 基线锚: ScheduleRepository.kt:193(applyCourseImport added>0)/
+    //! :306(importNewTable) 的 onDataChanged 落在编排层, 桌面编排在
+    //! sleepy-jw(禁触碰), 故请求在宿主消费点产出; duplicateTable 通知
+    //! (ScheduleViewModel.kt:527)对位 confirm_copy 成功分支; 纯作息导入
+    //! 基线走 insertPeriodTable(:559-565 不通知)恒零 repo 请求。
+    //! 装载链 load_courses(:461)随 reload_data 各产一次 pipeline 请求。
+    //! 零窗口零 GPU 零真实外呼。
+
+    use super::*;
+    use sleepy_app::desktop::wakeup_client::{PostReply, WakeUpTransport};
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, PeriodTable, TimeTable};
+
+    struct NoNet;
+    impl WakeUpTransport for NoNet {
+        fn post_form(
+            &self,
+            _url: &str,
+            _body: &str,
+            _headers: &[(String, String)],
+        ) -> Result<PostReply, String> {
+            Ok(PostReply { status: 503, text: String::new() })
+        }
+    }
+
+    fn refresh_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        app
+    }
+
+    fn seed_table(app: &mut ShellApp, name: &str) -> i64 {
+        let id = app.repo.insert_table(TimeTable {
+            name: name.to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        id
+    }
+
+    const INCOMING_JSON: &str = r#"{"name":"进件","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
+
+    #[test]
+    fn course_import_apply_success_produces_repo_and_pipeline_requests() {
+        // :193 added>0 → onDataChanged 一次(宿主消费点) + reload 链 :461 一次。
+        let mut app = refresh_app();
+        let id = seed_table(&mut app, "甲");
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.push_import_entry(true);
+        app.import_text = INCOMING_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.handle_selection_confirm();
+        app.handle_preview_apply(true, false);
+        assert_eq!(1, app.repo.get_courses(id).len(), "进件落库");
+        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), ":193 消费点");
+        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "reload :461");
+    }
+
+    #[test]
+    fn all_conflict_apply_produces_no_requests() {
+        // :193 added==0 不通知; 失败不 reload, 双计数零增量。
+        let mut app = refresh_app();
+        let id = seed_table(&mut app, "甲");
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 16, ..Course::default()
+        });
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.push_import_entry(true);
+        app.import_text = INCOMING_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.handle_selection_confirm();
+        app.handle_preview_apply(true, false);
+        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "全冲突零请求");
+        assert_eq!(pipe_before, app.pipeline.refresh_widgets_requests());
+    }
+
+    #[test]
+    fn new_table_confirm_success_produces_repo_and_pipeline_requests() {
+        // :306 importNewTable → onDataChanged 一次(宿主消费点) + reload :461。
+        let mut app = refresh_app();
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.push_import_entry(false);
+        app.import_text = INCOMING_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.handle_new_table_confirm();
+        assert_eq!(1, app.repo.get_all_tables().len());
+        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), ":306 消费点");
+        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "reload :461");
+    }
+
+    #[test]
+    fn new_table_confirm_validation_failure_produces_no_requests() {
+        let mut app = refresh_app();
+        app.push_import_entry(false);
+        app.import_text = INCOMING_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "  ".to_owned();
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.handle_new_table_confirm();
+        assert!(app.confirm_error.is_some());
+        assert_eq!(repo_before, app.repo.refresh_widgets_requests());
+        assert_eq!(pipe_before, app.pipeline.refresh_widgets_requests());
+    }
+
+    #[test]
+    fn pure_period_confirm_keeps_both_counters_zero_without_tables() {
+        // 基线 applyPurePeriodImport 走 repo.insertPeriodTable(:559-565
+        // 不通知), repo 计数零增量; 无课表时 reload 链 load_courses 无选中表
+        // 先行返回, pipeline 亦零(有表场景 :461 已由其余消费点测试锁定)。
+        let mut app = refresh_app();
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.handle_pure_period_confirm();
+        assert_eq!(1, app.repo.get_all_period_tables().len());
+        assert!(app.repo.get_all_tables().is_empty(), "纯作息不建空课表");
+        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "纯作息零 repo 请求");
+        assert_eq!(pipe_before, app.pipeline.refresh_widgets_requests(), "无表零发射");
+    }
+
+    #[test]
+    fn confirm_copy_success_produces_duplicate_refresh_request() {
+        // VM :527 duplicateTable 通知 → confirm_copy 成功分支 pipeline +1;
+        // reload 链 :461 再 +1; 撞名失败双计数零增量。
+        let mut app = refresh_app();
+        let a = seed_table(&mut app, "甲");
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.copy_dialog = Some(sleepy_app::screens::manage::tables::TableCopyDialog {
+            source_id: a, name: "甲副本".to_owned(),
+        });
+        app.confirm_copy();
+        assert!(app.copy_dialog.is_none(), "成功关弹窗");
+        assert_eq!(pipe_before + 2, app.pipeline.refresh_widgets_requests(), ":527 + reload :461");
+        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "insertTable 不通知");
+        let pipe_now = app.pipeline.refresh_widgets_requests();
+        app.copy_dialog = Some(sleepy_app::screens::manage::tables::TableCopyDialog {
+            source_id: a, name: "甲".to_owned(),
+        });
+        app.confirm_copy();
+        assert!(app.copy_dialog.is_some(), "撞名留在弹窗");
+        assert_eq!(pipe_now, app.pipeline.refresh_widgets_requests(), "失败零请求");
+    }
+
+    #[test]
+    fn undo_click_success_produces_repo_and_pipeline_requests() {
+        // 生产触发点 handle_undo_click: repo :82 一次 + 装载链 :461 一次。
+        // insert_table 与 delete_table 各留一份快照(栈深 2), 连撤两次到
+        // 空栈, 第三次失败双计数零增量。
+        let mut app = refresh_app();
+        let id = seed_table(&mut app, "甲");
+        app.repo.delete_table(id);
+        let repo_before = app.repo.refresh_widgets_requests();
+        let pipe_before = app.pipeline.refresh_widgets_requests();
+        app.handle_undo_click();
+        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), "restore :82");
+        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "装载链 :461");
+        let now = app.data_now();
+        assert!(app.pipeline.undo_last_change(&mut app.repo, now), "第二份快照");
+        let repo_now = app.repo.refresh_widgets_requests();
+        let pipe_now = app.pipeline.refresh_widgets_requests();
+        app.handle_undo_click();
+        assert!(app.schedule_toast.is_some(), "空栈 toast");
+        assert_eq!(repo_now, app.repo.refresh_widgets_requests());
+        assert_eq!(pipe_now, app.pipeline.refresh_widgets_requests());
     }
 }
