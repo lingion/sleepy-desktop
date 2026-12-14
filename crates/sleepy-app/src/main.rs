@@ -897,7 +897,6 @@ impl ShellApp {
     fn handle_course_edit_action(
         &mut self, action: sleepy_app::render::edit_paint::CourseEditAction,
     ) {
-        use sleepy_app::render::edit_paint::CourseEditAction as A;
         let Some(mut editor) = self.course_editor.take() else { return };
         self.handle_course_edit_action_inner(&mut editor, action);
         self.course_editor = Some(editor);

@@ -146,7 +146,6 @@ pub struct CourseEditor {
 #[derive(Debug, Clone)]
 struct PendingSave {
     drafts: Vec<Course>,
-    group_id: String,
     editing_group: Option<String>,
     table: TimeTable,
     base: TimeTable,
@@ -505,7 +504,6 @@ impl CourseEditor {
         let editing_group = self.editing_course.as_ref().map(|c| c.group_id.clone());
         let pending = PendingSave {
             drafts: fixed_drafts.clone(),
-            group_id: group_id.clone(),
             editing_group,
             table: table.clone(),
             base: base.clone(),

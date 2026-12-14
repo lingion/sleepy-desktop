@@ -85,15 +85,6 @@ pub struct OccurrenceEditor {
     phase: Phase,
 }
 
-fn fill(key: &str, args: &[String]) -> String {
-    let mut s = resolve_string(key);
-    for (i, a) in args.iter().enumerate() {
-        let n = i + 1;
-        s = s.replace(&format!("%{n}$s"), a).replace(&format!("%{n}$d"), a);
-    }
-    s
-}
-
 impl OccurrenceEditor {
     /// 打开弹窗: startInEdit = 浮窗「调整本次」入口。
     pub fn new(occurrence: CourseOccurrence, table: TimeTable, start_in_edit: bool) -> Self {
