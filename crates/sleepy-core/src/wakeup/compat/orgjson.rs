@@ -2106,8 +2106,9 @@ fn android_parse_java_hex_float(s: &str) -> Option<f64> {
             return Some(0.0);
         }
         // 次正规: 重算 round/sticky 后右移, 指数域 = (-1023+1023)<<52 = 0。
+        // (jw 源此处有 `round = false;` 死赋值随即覆写, unused_assignments
+        // 警告; core 副本删该行, 语义零差, 与 jw 副本唯一文本偏差记收敛账。)
         sticky |= round;
-        round = false;
         let bits_discarded: u32 = (53 - (exponent + 1075)) as u32;
         round = (significand & (1u64 << (bits_discarded - 1))) != 0;
         if bits_discarded > 1 {
