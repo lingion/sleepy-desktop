@@ -20,6 +20,7 @@ pub mod kingosoft;
 pub mod nuit;
 pub mod new_urp;
 pub mod old_zf;
+pub mod postgrad_school;
 pub mod school_grid;
 pub mod school_table;
 pub mod sg_asset;
