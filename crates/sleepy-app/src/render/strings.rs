@@ -273,6 +273,8 @@ fn en_table(key: &str) -> Option<&'static str> {
         "irregular_options_section" => Some("Advanced options"),
         "irregular_options_section_sub" => Some("Edge slots / custom times for special scheduling — no need to expand for regular courses"),
         "edge_node_range" => Some("Period %1$d %2$s – %3$s"),
+        // course-edit 修复轮 2 P1: values-en strings.xml:1047 逐字。
+        "edge_node_label" => Some("Period %1$d"),
         "irregular_node_switch" => Some("Irregular period"),
         "irregular_node_switch_sub" => Some("Bind to an edge slot outside the standard grid (period 0 / -1 / N+1)"),
         "irregular_time_switch" => Some("Irregular time"),
@@ -642,6 +644,8 @@ fn zh_table(key: &str) -> &str {
         "irregular_options_section" => "非常规选项",
         "irregular_options_section_sub" => "边缘槽位 / 自定时间等特殊排课，普通课程无需展开",
         "edge_node_range" => "第 %1$d 节 %2$s – %3$s",
+        // course-edit 修复轮 2 P1: 绘制层消费键(values strings.xml:1094 逐字)。
+        "edge_node_label" => "第 %1$d 节",
         "irregular_node_switch" => "非常规节次",
         "irregular_node_switch_sub" => "绑定课表边缘槽位（第 0 节 / 第 -1 节 / 第 N+1 节）",
         "irregular_time_switch" => "非常规时间",

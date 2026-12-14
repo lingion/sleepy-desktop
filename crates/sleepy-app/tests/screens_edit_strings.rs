@@ -215,6 +215,18 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("more_unexpanded", "%1$d more unexpanded"),
 ];
 
+/// 修复轮 2 P1: 绘制层新消费键的值锁 — edge_node_label 基线 values:1094 / values-en:1047。
+#[test]
+fn edit_paint_consumed_edge_node_label_resolves_verbatim_in_both_locales() {
+    assert_eq!(resolve_string("edge_node_label"), "第 %1$d 节");
+    assert_eq!(resolve_string_locale("edge_node_label", "en"), "Period %1$d");
+    // 填充后禁裸键: 两档都必须含节次号。
+    let zh = resolve_string("edge_node_label").replace("%1$d", "13");
+    let en = resolve_string_locale("edge_node_label", "en").replace("%1$d", "13");
+    assert!(zh.contains("13") && !zh.contains("edge_node_label"), "zh 裸键上屏: {zh}");
+    assert!(en.contains("13") && !en.contains("edge_node_label"), "en 裸键上屏: {en}");
+}
+
 #[test]
 fn edit_domain_strings_en_values_match_baseline_verbatim() {
     for (key, expected) in EDIT_EN {
