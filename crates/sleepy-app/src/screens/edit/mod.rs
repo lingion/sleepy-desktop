@@ -8,5 +8,6 @@ pub mod float_occurrence;
 pub mod meeting_block;
 pub mod occurrence_editor;
 pub mod row_key_differ;
+pub mod same_name;
 pub mod save_dialogs;
 pub mod validation;
