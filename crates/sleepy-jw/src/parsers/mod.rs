@@ -3,6 +3,7 @@
 //! 每族自由函数 generate/confidence/matched_features 对位; 共享 Jsoup 语义
 //! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
 
+pub mod ahmu;
 pub mod cf;
 pub mod cf_new;
 pub mod chaoxing;
@@ -13,6 +14,8 @@ pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
 pub mod declared_jz;
+pub mod gdei;
+pub mod jlu_post;
 pub mod jz;
 pub mod kingo;
 pub mod kingo_zx;
