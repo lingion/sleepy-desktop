@@ -5216,6 +5216,11 @@ mod host_import_preview_wiring {
         app.push_import_entry(false);
         app.import_text = NEW_TABLE_JSON.to_owned();
         app.run_import_parse(&NoNet);
+        // 日期炸弹修复: 解析缺 startDate 时 core 补真实时钟今天, 非周一
+        // 会被 normalize_start_date 周一对齐导致断言随星期漂移。确认前
+        // 显式注入固定周一日期(基线 ImportPreviewTest.kt:18 固定日期
+        // 注入先例), 任何星期跑均绿; 断言零动。
+        app.confirmed_start_date = "2026-09-21".to_owned();
         app.confirmed_table_name = "秋季表".to_owned();
         app.handle_new_table_confirm();
         assert_eq!(None, app.confirm_error);
