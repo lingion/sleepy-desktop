@@ -15,6 +15,8 @@ pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
 pub mod declared_jz;
+pub mod dhu;
+pub mod ecjtu;
 pub mod fdu;
 pub mod fstvc;
 pub mod gdbh;
