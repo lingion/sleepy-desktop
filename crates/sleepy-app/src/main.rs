@@ -77,6 +77,56 @@ const PREFS_FILE: &str = "sleepy_prefs.json";
 /// app 数据目录统一配方同 PREFS_FILE 归平台壳批记档)。
 const DB_FILE: &str = "sleepy.db";
 
+/// app-closeout 义务 1: WebDAV 端点信封文档路径(基线
+/// WebDavCredentialStore PREFERENCES="sleepy_webdav" 独立
+/// SharedPreferences 文件对位; 数据目录统一配方同 PREFS_FILE 记档)。
+const WEBDAV_PREFS_FILE: &str = "sleepy_webdav.json";
+
+/// app-closeout 义务 1: 宿主 WebDAV 状态机类型(生产传输/凭据后端)。
+#[cfg(not(test))]
+type ShellWebDavHost = sleepy_app::screens::mine::backup_host::WebDavHost<
+    sleepy_core::backup::webdav::ReqwestTransport,
+    sleepy_core::backup::credentials::KeyringCredentialStore,
+>;
+
+/// 测试构建: mock 传输 + 内存凭据库(零外呼零 Keychain),
+/// new() 生产装配段整体 cfg(not(test)) 缺席。
+#[cfg(test)]
+type ShellWebDavHost = sleepy_app::screens::mine::backup_host::WebDavHost<
+    webdav_test_support::WebDavMockTransport,
+    sleepy_core::backup::credentials::MemoryCredentialStore,
+>;
+
+/// 测试构建共享 mock 传输(host_backup_wiring 逐帧探针注入)。
+#[cfg(test)]
+mod webdav_test_support {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    pub struct WebDavMockTransport {
+        pub responses: Mutex<VecDeque<(u16, Vec<u8>)>>,
+    }
+
+    impl sleepy_core::backup::webdav::WebDavTransport for WebDavMockTransport {
+        fn execute(
+            &self,
+            _request: &sleepy_core::backup::webdav::DavRequest,
+        ) -> std::io::Result<sleepy_core::backup::webdav::DavResponse> {
+            let (status, body) = self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| std::io::Error::other("mock queue exhausted"))?;
+            Ok(sleepy_core::backup::webdav::DavResponse {
+                status,
+                content_length: Some(body.len() as u64),
+                body: Box::new(std::io::Cursor::new(body)),
+            })
+        }
+    }
+}
+
 /// Repo now 闭包: epoch 毫秒(基线 System.currentTimeMillis 对位)。
 fn repo_now_ms() -> i64 {
     chrono::Local::now().timestamp_millis()
@@ -277,6 +327,14 @@ struct ShellApp {
     pending_export_filename: Option<String>,
     /// Toast 上屏槽(安卓 Toast 平台面折算为底部短条, desktop_new 记档)。
     backup_toast: Option<String>,
+    /// app-closeout 义务 1: WebDAV 宿主状态机(BackupScreen.kt:86-93 六 remember
+    /// + 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
+    /// (真实网络/Keychain 平台面归 CI/用户机); 测试构建换 mock 传输 +
+    /// 内存凭据库类型别名, 经 install_webdav_mock 注入。
+    webdav: Option<ShellWebDavHost>,
+    /// WebDAV 端点信封文档(WebDavCredentialStore PREFERENCES="sleepy_webdav",
+    /// 桌面台账裁决: 端点独立 prefs 文件, 与迁移链 PrefsFiles 同型)。
+    webdav_prefs: JsonFilePrefs,
     /// 义务 11: 分享弹层展开态(ScheduleScreen.kt:309 showShareSheet)。
     show_share_sheet: bool,
     /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
@@ -362,10 +420,31 @@ impl ShellApp {
         // 生产入口: db 打开失败回纯内存(不崩启动, 与 prefs 同语义)。
         let conn = sleepy_core::db::open(std::path::Path::new(DB_FILE))
             .unwrap_or_else(|_| sleepy_core::db::open_memory().expect("memory db"));
-        Self::with_repo(
+        let mut app = Self::with_repo(
             sleepy_app::host::repo::Repo::new(conn, prefs, repo_now_ms),
             glass_tier,
-        )
+        );
+        // app-closeout 义务 1: 生产 WebDAV 装配(BackupScreen.kt:86-87
+        // remember { WebDavClient() } + WebDavCredentialStore.load(context))。
+        // reqwest 构造失败 → None 降级(import_transport 先例); keyring
+        // 构造无 IO, load 失败在 WebDavHost::new 内折算 None 配置。
+        // 测试构建整体缺席(类型别名换 mock, 零 Keychain 触碰)。
+        #[cfg(not(test))]
+        {
+            app.webdav_prefs = JsonFilePrefs::open(std::path::Path::new(WEBDAV_PREFS_FILE))
+                .unwrap_or_else(|_| JsonFilePrefs::in_memory());
+            if let Ok(transport) = sleepy_core::backup::webdav::ReqwestTransport::new() {
+                app.webdav = Some(sleepy_app::screens::mine::backup_host::WebDavHost::new(
+                    sleepy_core::backup::webdav::WebDavClient::new(transport),
+                    sleepy_core::backup::credentials::KeyringCredentialStore::new(
+                        "sleepy",
+                        sleepy_core::backup::credentials::KEY_ALIAS,
+                    ),
+                    &mut app.webdav_prefs,
+                ));
+            }
+        }
+        app
     }
 
     /// 义务 11: 可注入 repo 构造(契约测试内存 db + 固定时钟)。
@@ -437,6 +516,12 @@ impl ShellApp {
             ),
             pending_export_filename: None,
             backup_toast: None,
+            // app-closeout 义务 1: Option 槽 — with_repo(测试)恒 None 零平台
+            // 触碰; 生产 new() 收尾注入 reqwest+keyring(真实网络/Keychain
+            // 平台面归 CI/用户机)。None 时 WebDav 卡点击为空操作(桌面新增
+            // 降级面, 与 import_transport None 先例同型, 报告记档)。
+            webdav: None,
+            webdav_prefs: JsonFilePrefs::in_memory(),
             show_share_sheet: false,
             last_share_payload: None,
             pending_edit_course: None,
@@ -903,6 +988,351 @@ impl ShellApp {
         if result.is_some() {
             let _ = self.prefs_files.persist_all();
             self.reload_data();
+        }
+    }
+
+    /// app-closeout 义务 1: 时间戳素材(基线 SimpleDateFormat(Date()) 对位,
+    /// on_backup_export_click 同型展开; 上传文件名多毫秒段 :250)。
+    fn webdav_stamp_parts(&self) -> sleepy_app::screens::mine::backup_form::StampParts {
+        use chrono::{Datelike, Timelike};
+        let now = self.data_now();
+        sleepy_app::screens::mine::backup_form::StampParts {
+            year: now.year(),
+            month: now.month(),
+            day: now.day(),
+            hour: now.hour(),
+            minute: now.minute(),
+            second: now.second(),
+            millis: now.and_utc().timestamp_subsec_millis(),
+        }
+    }
+
+    /// app-closeout 义务 1: WebDav 卡绘制 + 三回调消费(BackupScreen.kt:400-407)。
+    /// 卡行序/副标题/enabled 走 backup_form::webdav_card_rows 单点;
+    /// 行点击经 webdav_card_row_action 映射(onConfigure/onUpload/onRestore)。
+    /// busy = migrationBusy || webDavBusy(:403)。
+    fn paint_webdav_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+    ) {
+        use sleepy_app::screens::mine::backup_host::{webdav_card_row_action, WebDavCardAction};
+        use sleepy_app::screens::mine::backup_form::WebDavCardRow;
+        let busy = self.backup_chain.migration_busy() || self.backup_chain.webdav_busy();
+        let settings = self.webdav.as_ref().and_then(|h| h.settings.clone());
+        let rows = sleepy_app::screens::mine::backup_form::webdav_card_rows(settings.as_ref(), busy);
+        let mut clicked: Option<WebDavCardAction> = None;
+        egui::Frame::new()
+            .fill(scheme.surface_container)
+            .corner_radius(16.0)
+            .show(ui, |ui| {
+                for (index, row) in rows.iter().enumerate() {
+                    let (title, enabled) = match row {
+                        WebDavCardRow::Title { subtitle } => {
+                            // 标题行: webdav_section_title + 副标题(:74-76/:124-133)。
+                            if sleepy_app::render::settings::show_settings_row(
+                                ui, scheme, settings_style, "webdav_section_title",
+                                Some(subtitle), true, false, false, false,
+                            ) {
+                                clicked = webdav_card_row_action(settings.as_ref(), busy, index);
+                            }
+                            continue;
+                        }
+                        WebDavCardRow::ReentryNotice => {
+                            styled_label(ui, &resolve_string("webdav_password_reentry_notice"), TypeToken::BodySmall, scheme.error);
+                            continue;
+                        }
+                        WebDavCardRow::Upload { enabled, working } => {
+                            let title = if *working {
+                                resolve_string("webdav_working")
+                            } else {
+                                resolve_string("webdav_upload")
+                            };
+                            (title, *enabled)
+                        }
+                        WebDavCardRow::Restore { enabled } => {
+                            (resolve_string("webdav_restore"), *enabled)
+                        }
+                    };
+                    if sleepy_app::render::settings::show_settings_row(
+                        ui, scheme, settings_style, &title, None, enabled, false, false, false,
+                    ) {
+                        clicked = webdav_card_row_action(settings.as_ref(), busy, index);
+                    }
+                }
+            });
+        match clicked {
+            Some(WebDavCardAction::Configure) => {
+                // :404 onConfigure = { webDavDialogError=null; showWebDavSettings=true }。
+                if let Some(host) = self.webdav.as_mut() {
+                    host.open_settings_dialog();
+                }
+            }
+            Some(WebDavCardAction::Upload) => {
+                // :405 onUpload = { showWebDavUploadConfirm=true }。
+                if let Some(host) = self.webdav.as_mut() {
+                    host.open_upload_confirm();
+                }
+            }
+            Some(WebDavCardAction::Restore) => {
+                // :406 onRestore = ::loadRemoteBackups(:261-277 同步折算)。
+                if let Some(host) = self.webdav.as_mut() {
+                    host.load_remote(&mut self.backup_chain);
+                    self.drain_webdav_toasts();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// app-closeout 义务 1: WebDAV toast 队列 → 上屏槽(与 drain_backup_toasts 同型)。
+    fn drain_webdav_toasts(&mut self) {
+        if let Some(host) = self.webdav.as_mut() {
+            if let Some(msg) = host.take_toast() {
+                self.backup_toast = Some(msg);
+            }
+        }
+    }
+
+    /// app-closeout 义务 1: 设置对话框(WebDavBackupControls.kt:192-365 +
+    /// BackupScreen.kt:429-454)。四字段 + 密码可见切换 + 提示/告示 +
+    /// 移除入口(两态确认) + 测试保存/取消, busy 闸走 settings_dialog_controls。
+    fn paint_webdav_settings_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(host) = self.webdav.as_mut() else { return };
+        if !host.show_settings {
+            return;
+        }
+        let controls = host.dialog_controls(&self.backup_chain);
+        let hint = host.password_hint_text();
+        let needs_reentry = host.settings.as_ref().is_some_and(|s| s.password_needs_reentry);
+        let error = host.dialog_error.clone();
+        let busy = self.backup_chain.webdav_busy();
+        #[derive(PartialEq)]
+        enum Picked { None, Dismiss, Confirm, Forget, ToggleVisibility, ForgetConfirm, ForgetDismiss }
+        let mut picked = Picked::None;
+        egui::Area::new(egui::Id::new("webdav_settings_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("webdav_config_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            // :216-224 serverUrl 单行。
+                            styled_label(ui, &resolve_string("webdav_server_url"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.server_url));
+                            // :226-235 directory + supportingText。
+                            styled_label(ui, &resolve_string("webdav_directory"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.directory));
+                            styled_label(ui, &resolve_string("webdav_directory_hint"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            // :236-245 username。
+                            styled_label(ui, &resolve_string("webdav_username"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.username));
+                            // :246-285 password + supportingText + 可见切换。
+                            styled_label(ui, &resolve_string("webdav_password"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            ui.horizontal(|ui| {
+                                ui.add_enabled(
+                                    !busy,
+                                    egui::TextEdit::singleline(&mut host.dialog.password)
+                                        .password(!host.dialog.password_visible),
+                                );
+                                // :264-284 trailingIcon: 可见性切换(contentDescription
+                                // webdav_password_show/hide, 桌面按钮文本承载)。
+                                let toggle_label = if host.dialog.password_visible {
+                                    resolve_string("webdav_password_hide")
+                                } else {
+                                    resolve_string("webdav_password_show")
+                                };
+                                if ui.button(toggle_label).clicked() {
+                                    picked = Picked::ToggleVisibility;
+                                }
+                            });
+                            styled_label(ui, &hint, TypeToken::BodySmall, scheme.on_surface_variant);
+                            // :286-295 隐私/建目录告示。
+                            styled_label(ui, &resolve_string("webdav_privacy_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            styled_label(ui, &resolve_string("webdav_directory_create_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            // :296-302 reentry 提示(error 色)。
+                            if needs_reentry {
+                                styled_label(ui, &resolve_string("webdav_password_reentry_notice"), TypeToken::BodySmall, scheme.error);
+                            }
+                            // :303-309 errorMessage(error 色)。
+                            if let Some(message) = &error {
+                                styled_label(ui, message, TypeToken::BodySmall, scheme.error);
+                            }
+                            // :310-314 移除入口 iff initial != null, enabled=!busy。
+                            if controls.forget_visible {
+                                if ui.add_enabled(controls.forget_enabled, egui::Button::new(resolve_string("webdav_forget_configuration"))).clicked() {
+                                    picked = Picked::Forget;
+                                }
+                            }
+                            ui.horizontal(|ui| {
+                                // :344-346 dismissButton enabled=!busy。
+                                if ui.add_enabled(controls.dismiss_enabled, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                    picked = Picked::Dismiss;
+                                }
+                                // :317-343 confirmButton enabled=!busy; busy 换 testing 文案。
+                                let confirm_label = if busy {
+                                    resolve_string("webdav_testing")
+                                } else {
+                                    resolve_string("webdav_test_and_save")
+                                };
+                                if ui.add_enabled(controls.confirm_enabled, egui::Button::new(confirm_label)).clicked() {
+                                    picked = Picked::Confirm;
+                                }
+                            });
+                            // :349-364 移除确认弹窗(独立 AlertDialog 对位)。
+                            if host.dialog.show_forget_confirmation {
+                                egui::Frame::new()
+                                    .fill(scheme.surface_container)
+                                    .corner_radius(12.0)
+                                    .inner_margin(egui::Margin::same(12))
+                                    .show(ui, |ui| {
+                                        ui.vertical(|ui| {
+                                            styled_label(ui, &resolve_string("webdav_forget_title"), TypeToken::TitleMedium, scheme.on_surface);
+                                            styled_label(ui, &resolve_string("webdav_forget_warning"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                                            ui.horizontal(|ui| {
+                                                if ui.button(resolve_string("cancel")).clicked() {
+                                                    picked = Picked::ForgetDismiss;
+                                                }
+                                                if ui.button(resolve_string("webdav_forget_configuration")).clicked() {
+                                                    picked = Picked::ForgetConfirm;
+                                                }
+                                            });
+                                        });
+                                    });
+                            }
+                        });
+                    });
+            });
+        let Some(host) = self.webdav.as_mut() else { return };
+        match picked {
+            Picked::Dismiss => host.dismiss_settings_dialog(),
+            Picked::Confirm => {
+                host.confirm_settings_dialog(&mut self.backup_chain, &mut self.webdav_prefs);
+                let _ = self.webdav_prefs.persist();
+                self.drain_webdav_toasts();
+            }
+            Picked::Forget => host.dialog.show_forget_confirmation = true,
+            Picked::ToggleVisibility => host.dialog.password_visible = !host.dialog.password_visible,
+            Picked::ForgetConfirm => {
+                // :355-357 先关确认弹窗再 onForget。
+                host.dialog.show_forget_confirmation = false;
+                host.forget(&mut self.backup_chain, &mut self.webdav_prefs);
+                let _ = self.webdav_prefs.persist();
+                self.drain_webdav_toasts();
+            }
+            Picked::ForgetDismiss => host.dialog.show_forget_confirmation = false,
+            Picked::None => {}
+        }
+    }
+
+    /// app-closeout 义务 1: 上传确认弹窗(BackupScreen.kt:412-427 +
+    /// WebDavBackupControls.kt:167-189)。settings null 渲染期兜底清标志。
+    fn paint_webdav_upload_confirm(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(host) = self.webdav.as_mut() else { return };
+        if !host.show_upload_confirm {
+            return;
+        }
+        let Some(target) = host.upload_confirm_target() else { return };
+        let mut picked: Option<bool> = None;
+        egui::Area::new(egui::Id::new("webdav_upload_confirm"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("webdav_upload_confirm_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(ui, &target, TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(ui, &resolve_string("webdav_privacy_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            ui.horizontal(|ui| {
+                                if ui.button(resolve_string("cancel")).clicked() {
+                                    picked = Some(false);
+                                }
+                                if ui.button(resolve_string("webdav_confirm_upload")).clicked() {
+                                    picked = Some(true);
+                                }
+                            });
+                        });
+                    });
+            });
+        match picked {
+            Some(false) => {
+                if let Some(host) = self.webdav.as_mut() {
+                    host.show_upload_confirm = false;
+                }
+            }
+            Some(true) => {
+                let stamp = self.webdav_stamp_parts();
+                let now_millis = self.data_now().and_utc().timestamp_millis();
+                if let Some(host) = self.webdav.as_mut() {
+                    host.confirm_upload(
+                        &mut self.backup_chain, &self.repo, &self.prefs_files, &stamp, now_millis,
+                    );
+                }
+                self.drain_webdav_toasts();
+            }
+            None => {}
+        }
+    }
+
+    /// app-closeout 义务 1: 远端备份弹窗(BackupScreen.kt:456-463 +
+    /// WebDavBackupControls.kt:368-417)。空文案 vs keyed 列表,
+    /// busy 闸 dismiss/select 走 remote_dialog_view 单点。
+    fn paint_webdav_remote_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(host) = self.webdav.as_mut() else { return };
+        if !host.show_remote {
+            return;
+        }
+        let view = host.remote_view(&self.backup_chain);
+        let busy = self.backup_chain.webdav_busy();
+        let mut picked: Option<String> = None;
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::new("webdav_remote_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
+                            styled_label(ui, &resolve_string("webdav_remote_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            if view.empty_visible {
+                                styled_label(ui, &resolve_string("webdav_remote_empty"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            }
+                            for row in &view.rows {
+                                styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
+                                styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
+                                if ui.add_enabled(row.enabled, egui::Button::new(row.file_name.clone())).clicked() {
+                                    picked = Some(row.file_name.clone());
+                                }
+                            }
+                            // :413-415 confirmButton=取消, enabled=!busy。
+                            if ui.add_enabled(!busy, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                dismiss = true;
+                            }
+                        });
+                    });
+            });
+        if dismiss {
+            if let Some(host) = self.webdav.as_mut() {
+                host.dismiss_remote();
+            }
+        }
+        if let Some(file_name) = picked {
+            if let Some(host) = self.webdav.as_mut() {
+                host.download_remote(&mut self.backup_chain, &file_name);
+            }
+            self.drain_webdav_toasts();
         }
     }
 
@@ -2376,8 +2806,17 @@ impl ShellApp {
                     }
                     _ => {}
                 }
+                // app-closeout 义务 1: WebDav 卡真行序消费 + 三弹窗
+                // (BackupScreen.kt:400-407/:412-463)。show_backup_page 的
+                // WebDavCard 占位行保留(render 批契约), 真卡行序在此追加;
+                // 占位行点击不路由(基线卡标题行才是 onConfigure 入口)。
+                self.paint_webdav_card(ui, scheme, settings_style);
+                self.paint_webdav_settings_dialog(ui, scheme);
+                self.paint_webdav_upload_confirm(ui, scheme);
+                self.paint_webdav_remote_dialog(ui, scheme);
                 self.paint_backup_import_dialog(ui, scheme, settings_style);
                 self.drain_backup_toasts();
+                self.drain_webdav_toasts();
             }
             MineRoute::About => {
                 // P2-4: 版本详情消费基线 about_version_detail 双槽模板,
@@ -4177,6 +4616,335 @@ mod host_backup_wiring {
         out.textures_delta.clear();
         assert!(app.backup_chain.migration_busy(), "点创建完整备份 → 收集成功后等 launcher 回调");
         assert!(app.pending_export_filename.as_deref().is_some_and(|n| n.starts_with("sleepy-backup-") && n.ends_with(".sleepybackup")), "文件名时间戳格式");
+    }
+
+    // ── app-closeout 义务 1: WebDAV 设置对话框宿主消费(逐帧探针) ──
+    // BackupScreen.kt:400-407 卡回调 + :429-454 设置弹窗 +
+    // WebDavBackupControls.kt:192-365 对话框控件。mock transport 注入,
+    // 凭据 MemoryCredentialStore, 零外呼零 Keychain。
+
+    fn webdav_collection_207() -> (u16, Vec<u8>) {
+        (
+            207,
+            "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/dav/Sleepy</D:href>\
+             <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>"
+                .as_bytes()
+                .to_vec(),
+        )
+    }
+
+    fn install_webdav_mock(app: &mut ShellApp, responses: Vec<(u16, Vec<u8>)>) {
+        let transport = crate::webdav_test_support::WebDavMockTransport {
+            responses: std::sync::Mutex::new(responses.into()),
+        };
+        app.webdav = Some(sleepy_app::screens::mine::backup_host::WebDavHost::new(
+            sleepy_core::backup::webdav::WebDavClient::new(transport),
+            sleepy_core::backup::credentials::MemoryCredentialStore::new(),
+            &mut app.webdav_prefs,
+        ));
+    }
+
+    fn paint_backup_route(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 三帧点击(布局→按下→抬起), 文本锚第 occurrence 处; 与
+    /// host_tables_wiring::click_text 同构, 路由换 Backup。
+    fn click_backup_text(c: &egui::Context, app: &mut ShellApp, text: &str, occurrence: usize) {
+        let first = paint_backup_route(c, app);
+        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).nth(occurrence).unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
+    fn backup_texts(out: &egui::FullOutput) -> Vec<String> {
+        out.shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn android_webdav_card_title_click_opens_settings_dialog_with_remember_defaults() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "WebDAV 备份"), "卡标题行 {texts:?}");
+        assert!(texts.iter().any(|t| t == "可选：备份到你自己的 WebDAV 服务器"), "未配置副标题");
+        assert!(!texts.iter().any(|t| t == "设置 WebDAV 服务器"), "初始无弹窗");
+        // 卡标题行点击(onConfigure :404)。占位行与真卡行同文案, 取第 1 处。
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        let host = app.webdav.as_ref().unwrap();
+        assert!(host.show_settings, ":404 showWebDavSettings=true");
+        assert!(host.dialog_error.is_none(), ":404 先清 webDavDialogError");
+        assert_eq!("Sleepy", host.dialog.directory, ":201 directory ?: Sleepy");
+        assert_eq!("", host.dialog.password, ":203 password 恒空串");
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "设置 WebDAV 服务器"), "弹窗标题上屏");
+        assert!(texts.iter().any(|t| t == "测试连接并保存"), "confirm 按钮");
+        assert!(texts.iter().any(|t| t == "无需认证的服务器可留空"), ":254 未存密码提示");
+        assert!(!texts.iter().any(|t| t == "移除此设备上的配置"), ":310 initial null 无移除入口");
+    }
+
+    #[test]
+    fn android_webdav_settings_confirm_saves_and_closes_with_toast() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![webdav_collection_207()]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+            host.dialog.username = "alice".into();
+            host.dialog.password = "secret".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        let host = app.webdav.as_ref().unwrap();
+        assert!(!host.show_settings, ":221 成功关弹窗");
+        let saved = host.settings.as_ref().expect(":220 settings 更新");
+        assert_eq!("https://example.test/dav/", saved.server_url);
+        assert!(saved.has_stored_password);
+        assert_eq!(Some("WebDAV 配置已验证并保存".to_owned()), app.backup_toast, ":222 toast 上屏");
+        assert!(!app.backup_chain.webdav_busy(), ":238 finally");
+        // 配置后卡行序: 标题(已配置副标题)→上传→恢复(:80-103)。
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "服务器：https://example.test/dav/"), ":76 configured_sub");
+        assert!(texts.iter().any(|t| t == "上传当前完整备份"), "上传行");
+        assert!(texts.iter().any(|t| t == "从服务器选择备份恢复"), "恢复行");
+    }
+
+    #[test]
+    fn android_webdav_settings_failure_keeps_dialog_and_shows_error_text() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![(401, Vec::new())]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        let host = app.webdav.as_ref().unwrap();
+        assert!(host.show_settings, "失败弹窗保持");
+        assert_eq!(
+            Some("服务器拒绝了用户名或密码，请检查后重试。".to_owned()),
+            host.dialog_error
+        );
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(
+            texts.iter().any(|t| t == "服务器拒绝了用户名或密码，请检查后重试。"),
+            ":303-309 errorMessage 上屏 {texts:?}"
+        );
+        assert!(app.backup_toast.is_none(), "dialogError 不走 Toast");
+    }
+
+    #[test]
+    fn android_webdav_settings_cancel_closes_without_saving() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        // 弹窗内取消按钮(:344-346); 页面另有导入弹窗取消但当前未开, 唯一命中。
+        click_backup_text(&c, &mut app, "取消", 0);
+        let host = app.webdav.as_ref().unwrap();
+        assert!(!host.show_settings, ":434 onDismiss 关弹窗");
+        assert!(host.settings.is_none(), "取消零保存");
+        assert!(app.backup_toast.is_none());
+    }
+
+    #[test]
+    fn android_webdav_forget_entry_opens_confirmation_then_clears() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![webdav_collection_207()]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+            // Typed 密码路径(与 host 级 Keep 用例互补): 空密码确认走 Clear,
+            // 此处显式输入以落 hasStoredPassword=true。密码非空必须带
+            // 用户名(core Target::resolve 基线 INVALID_CONFIGURATION 语义)。
+            host.dialog.username = "alice".into();
+            host.dialog.password = "secret".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        assert!(
+            app.webdav.as_ref().unwrap().settings.is_some(),
+            "首次配置应成功(mock 207) error={:?} show={}",
+            app.webdav.as_ref().unwrap().dialog_error,
+            app.webdav.as_ref().unwrap().show_settings,
+        );
+        app.backup_toast = None;
+        // 再开弹窗: initial != null → 移除入口可见(:310-314)。
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "移除此设备上的配置"), "移除入口上屏 {texts:?}");
+        // 长提示在 600dp 宽弹窗内换行, galley 文本含换行; 去空白后包含判定。
+        let joined: String = texts.concat().chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            joined.contains("留空会保留已保存的密码；如需清除，请先移除配置"),
+            ":254 已存密码提示 {texts:?}"
+        );
+        click_backup_text(&c, &mut app, "移除此设备上的配置", 0);
+        assert!(app.webdav.as_ref().unwrap().dialog.show_forget_confirmation, ":311 确认弹窗开");
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "移除 WebDAV 配置？"), ":352 确认标题");
+        // 确认弹窗内移除按钮是第 1 处(第 0 处为设置弹窗入口)。
+        click_backup_text(&c, &mut app, "移除此设备上的配置", 1);
+        let host = app.webdav.as_ref().unwrap();
+        assert!(host.settings.is_none(), ":442 settings=null");
+        assert!(!host.show_settings, ":443 关弹窗");
+        assert!(!host.dialog.show_forget_confirmation, ":356 先关确认");
+        assert_eq!(Some("已移除此设备上的 WebDAV 配置".to_owned()), app.backup_toast, ":444");
+    }
+
+    #[test]
+    fn android_webdav_upload_row_opens_confirm_and_confirm_uploads() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![webdav_collection_207(), (201, Vec::new())]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        app.backup_toast = None;
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        click_backup_text(&c, &mut app, "上传当前完整备份", 0);
+        assert!(app.webdav.as_ref().unwrap().show_upload_confirm, ":405 确认弹窗开");
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "上传完整备份？"), ":175 确认标题");
+        assert!(
+            texts.iter().any(|t| t == "备份会发送到：https://example.test/dav//Sleepy"),
+            ":178 目标文案 {texts:?}"
+        );
+        click_backup_text(&c, &mut app, "确认上传", 0);
+        assert!(!app.webdav.as_ref().unwrap().show_upload_confirm, ":420 先关确认");
+        assert_eq!(
+            Some("已上传：sleepy-backup-20260921-100000-000.sleepybackup".to_owned()),
+            app.backup_toast,
+            ":250-252 毫秒段文件名 + upload_done"
+        );
+        assert!(!app.backup_chain.webdav_busy(), ":256 finally");
+    }
+
+    #[test]
+    fn android_webdav_restore_row_lists_remote_and_select_stages_import() {
+        let listing = "<D:multistatus xmlns:D=\"DAV:\">\
+             <D:response><D:href>/dav/Sleepy/</D:href><D:propstat><D:prop>\
+             <D:resourcetype><D:collection/></D:resourcetype></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>\
+             <D:response><D:href>/dav/Sleepy/a.sleepybackup</D:href><D:propstat><D:prop>\
+             <D:resourcetype/><D:getlastmodified>Mon, 21 Sep 2026 10:00:00 GMT</D:getlastmodified>\
+             <D:getcontentlength>2048</D:getcontentlength></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>";
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![
+            webdav_collection_207(),
+            (207, listing.as_bytes().to_vec()),
+            (200, b"PK\x03\x04remote".to_vec()),
+        ]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        app.backup_toast = None;
+        click_backup_text(&c, &mut app, "从服务器选择备份恢复", 0);
+        assert!(app.webdav.as_ref().unwrap().show_remote, ":270 远端弹窗开");
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "选择远端备份"), ":377 标题");
+        assert!(texts.iter().any(|t| t == "a.sleepybackup"), "keyed 行");
+        assert!(
+            texts.iter().any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
+            ":398-405 明细 {texts:?}"
+        );
+        // 行按钮文本 = 文件名(第 1 处; 第 0 处为明细标题文本)。
+        click_backup_text(&c, &mut app, "a.sleepybackup", 1);
+        assert!(!app.webdav.as_ref().unwrap().show_remote, ":283 下载前关弹窗");
+        assert!(app.backup_chain.show_import_dialog(), ":290 进导入弹窗");
+        assert_eq!(Some(b"PK\x03\x04remote".as_slice()), app.backup_chain.pending_import_bytes());
+    }
+
+    #[test]
+    fn android_webdav_password_visibility_toggle_flips_remember_flag() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
+        click_backup_text(&c, &mut app, "显示密码", 0);
+        assert!(app.webdav.as_ref().unwrap().dialog.password_visible, ":271 取反");
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        assert!(texts.iter().any(|t| t == "隐藏密码"), ":268-269 可见态换隐藏文案");
+        click_backup_text(&c, &mut app, "隐藏密码", 0);
+        assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
     }
 }
 

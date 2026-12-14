@@ -379,3 +379,58 @@ pub fn remote_dialog_view(backups: &[RemoteBackup], busy: bool) -> RemoteDialogV
         .collect();
     RemoteDialogView { empty_visible: false, rows }
 }
+
+/// app-closeout 义务 1: WebDAV 设置对话框会话态
+/// (WebDavBackupControls.kt:200-205 五个 remember + :311 showForgetConfirmation)。
+/// 初值走 settings_dialog_init 单点; password/passwordVisible 不随 initial 重置
+/// (基线 remember 无 key, :203-204)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebDavSettingsDialogState {
+    pub server_url: String,
+    pub directory: String,
+    pub username: String,
+    pub password: String,
+    pub password_visible: bool,
+    pub show_forget_confirmation: bool,
+}
+
+impl WebDavSettingsDialogState {
+    /// 打开对话框时的 remember 初值(:200-205); showForgetConfirmation=false(:205)。
+    pub fn open(initial: Option<&SavedWebDavSettings>) -> Self {
+        let init = settings_dialog_init(initial);
+        Self {
+            server_url: init.server_url,
+            directory: init.directory,
+            username: init.username,
+            password: init.password,
+            password_visible: init.password_visible,
+            show_forget_confirmation: false,
+        }
+    }
+
+    /// confirmButton onClick(:319-331): config 三字段原样(不 trim, trim 在
+    /// CredentialStore save 端点落盘), passwordForTest/passwordToSave 走已锁单点。
+    pub fn confirm_payload(
+        &self,
+        initial: Option<&SavedWebDavSettings>,
+    ) -> (WebDavConfigDraft, String, PasswordToSave) {
+        let config = WebDavConfigDraft {
+            server_url: self.server_url.clone(),
+            directory: self.directory.clone(),
+            username: self.username.clone(),
+        };
+        (
+            config,
+            password_for_test(&self.password, initial),
+            password_to_save(&self.password, initial),
+        )
+    }
+}
+
+/// WebDavConfig(serverUrl, directory, username) 构造素材(:320)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebDavConfigDraft {
+    pub server_url: String,
+    pub directory: String,
+    pub username: String,
+}
