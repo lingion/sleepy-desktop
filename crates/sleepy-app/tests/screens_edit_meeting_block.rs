@@ -415,3 +415,36 @@ fn irregular_options_summary_time_without_valid_range_shows_label_only() {
         "非常规时间"
     );
 }
+// ---- 修复轮 1 P1: ColorPickerDialog 模型面(基线 ui/component/ColorPickerDialog.kt:54-152) ----
+
+#[test]
+fn color_picker_seeds_hsv_from_initial_hex_and_confirms_argb_hex() {
+    use sleepy_app::screens::edit::color_picker::ColorPickerState;
+    let p = ColorPickerState::new("#FF6750A4");
+    // 确认不改色 → 原样 #FF6750A4(大写 8 位 ARGB)。
+    assert_eq!(p.current_hex(), "#FF6750A4");
+    // 色相拖到正中(180°) → 色相分量对位, alpha 恒 FF。
+    let mut q = ColorPickerState::new("#FF6750A4");
+    q.set_hue(180.0);
+    let hex = q.current_hex();
+    assert!(hex.starts_with("#FF"), "alpha 恒 FF: {hex}");
+    assert_eq!(hex.len(), 9);
+    // 非法 initialHex → 回落默认紫(基线 getOrDefault(0xFF6750A4))。
+    let bad = ColorPickerState::new("not-a-color");
+    assert_eq!(bad.current_hex(), "#FF6750A4");
+}
+
+#[test]
+fn color_picker_ghost_baseline_is_open_moment_hue() {
+    use sleepy_app::screens::edit::color_picker::ColorPickerState;
+    let mut p = ColorPickerState::new("#FF6750A4");
+    assert!(!p.ghost_visible(), "静置无幽灵");
+    let base = p.hue_baseline;
+    p.set_hue(base + 30.0);
+    assert!(p.ghost_visible(), "拖离基线幽灵出现");
+    p.set_hue(base);
+    assert!(!p.ghost_visible(), "拖回基线幽灵消失");
+    // 重开随 initialHex 重算(新实例)。
+    let q = ColorPickerState::new(&p.current_hex());
+    assert!(!q.ghost_visible());
+}
