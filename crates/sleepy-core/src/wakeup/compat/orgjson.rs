@@ -109,10 +109,12 @@ pub fn value_to_string(value: &Value) -> String {
     }
 }
 
-/// JSONObject.optString(key): 缺失/NULL → ""; 非字符串经 value_to_string。
+/// JSONObject.optString(key) 安卓 API35 生产面: 缺失 → "";
+/// 显式 JSON null → NULL.toString()="null"(JVM org.json 测试面才回 "");
+/// 非字符串经 value_to_string。双 oracle 见 audit-optstring-null.md §1。
 pub fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => String::new(),
+        None => String::new(),
         Some(v) => value_to_string(v),
     }
 }
