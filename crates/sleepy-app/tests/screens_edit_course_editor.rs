@@ -725,3 +725,27 @@ fn week_seed_and_toggle_use_table_max_week_not_course_end_week() {
     ed.toggle_week_on_block(1, 10, 16);
     assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (10, 16));
 }
+
+// ---- 修复轮 2 P3: 每卡周次滑杆幽灵基线(基线 :1580-1583 initialStartWeek/initialEndWeek) ----
+
+#[test]
+fn block_week_slider_ghost_baseline_follows_initial_weeks() {
+    use sleepy_app::screens::edit::occurrence_editor::range_ghost_visible;
+    let mut r = repo();
+    let one = vec![Course { start_week: 3, end_week: 9, ..row(1, 3, 3, GROUP_COLOR, course_color_mode::GROUP) }];
+    seed(&mut r, &one);
+    let ed = show_editing(&mut r, Some(one[0].clone()));
+    let b = &ed.blocks[0];
+    assert_eq!((b.initial_start_week, b.initial_end_week), (Some(3), Some(9)), "回填卡带原周次快照");
+    // 静置: 显示区间 == 基线 → 无幽灵。
+    assert!(!range_ghost_visible((3, 9), Some((3, 9))));
+    // 拖离 → 有幽灵; 拖回 → 消失(与节次滑杆同判据)。
+    assert!(range_ghost_visible((3, 12), Some((3, 9))));
+    assert!(!range_ghost_visible((3, 9), Some((3, 9))));
+    // 新卡无原值 → 永不画幽灵。
+    let mut fresh = CourseEditor::new(None, None, None, 12);
+    fresh.add_slot();
+    let nb = fresh.blocks.last().unwrap();
+    assert_eq!((nb.initial_start_week, nb.initial_end_week), (None, None));
+    assert!(!range_ghost_visible((1, 16), None));
+}

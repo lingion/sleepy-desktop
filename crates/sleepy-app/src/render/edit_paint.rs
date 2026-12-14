@@ -332,6 +332,15 @@ pub fn show_course_editor(
                     range_drag(ui, bw_start, bw_end, 1, max_week, |s, e| {
                         actions.push(CourseEditAction::BlockWeekSlider(id, s, e));
                     });
+                    // 修复轮 2 P3: 周次幽灵基线 = 本卡打开页面时周次(:1580-1583
+                    // initialStartWeek/initialEndWeek), 与节次滑杆同判据; 新卡 null 永不画。
+                    if let (Some(i0), Some(i1)) = (block.initial_start_week, block.initial_end_week) {
+                        if crate::screens::edit::occurrence_editor::range_ghost_visible(
+                            (bw_start, bw_end), Some((i0, i1)),
+                        ) {
+                            ui.colored_label(scheme.on_surface_variant, "◌ 原周次");
+                        }
+                    }
                 }
                 // 单双周 + 按周次 4 态(:1587-1604)。
                 ui.horizontal(|ui| {
