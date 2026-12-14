@@ -4,6 +4,7 @@
 //! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
 
 pub mod ahmu;
+pub mod bfa;
 pub mod cf;
 pub mod cf_new;
 pub mod chaoxing;
@@ -14,6 +15,7 @@ pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
 pub mod declared_jz;
+pub mod fdu;
 pub mod fstvc;
 pub mod gdbh;
 pub mod gdei;
@@ -48,6 +50,7 @@ pub mod whut;
 pub mod wisedu;
 pub mod xju;
 pub mod yl;
+pub mod ztvtit;
 pub mod old_qz_super;
 pub mod qz;
 pub mod qz_app;
