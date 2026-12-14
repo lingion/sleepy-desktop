@@ -354,8 +354,10 @@ impl TimeTable {
                 ..self.clone()
             };
         };
+        // optString(key, fallback) 安卓 API35 口径: 缺失才 fallback,
+        // 显式 null → "null"(JVM 测试面才把 null 折 fallback)。
         let opt_string = |key: &str, fallback: &str| match snapshot.get(key) {
-            None | Some(serde_json::Value::Null) => fallback.to_string(),
+            None => fallback.to_string(),
             Some(v) => crate::wakeup::compat::orgjson::value_to_string(v),
         };
         let nodes = match snapshot.get("n") {
