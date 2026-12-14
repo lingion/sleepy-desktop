@@ -191,8 +191,8 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
 }
 
 /// MetaRow(CourseListScreen.kt:143-152): Icon 14dp tint onSurfaceVariant
-/// + 6dp + bodySmall onSurface。图标实体由调用点给(teacher=Person :133,
-/// room=LocationOn :137)。
+/// + 6dp + bodySmall onSurface。图标实体由调用点给(teacher=Person :135,
+/// room=LocationOn :138, 评审 P3-6 行号实测订正)。
 fn paint_meta_row(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
