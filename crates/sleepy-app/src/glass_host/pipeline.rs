@@ -661,3 +661,20 @@ pub fn tint_only_pane_shape(
 pub fn pane_paint_callback(rect: egui::Rect, cb: GlassPaneCallback) -> egui::epaint::PaintCallback {
     Callback::new_paint_callback(rect, cb)
 }
+
+/// Full 档 pane uniforms 两段合成装配(glass-pane 批):
+/// fill_head(坐标契约段)+ fill_contour(轮廓/外观段), 对位
+/// LiquidGlassEffect.kt:146-167 的 build 调用(同一份 style/glow/outline/
+/// exactContours 依次进入两段)。产物经 GlassPaneCallback::new 进 prepare
+/// 的 uniform_bytes 上传路径(:573), Full 档光学 pane 由此可被生产装配。
+/// Dock 四层(render/nav.rs)的具体消费归 app-closeout 批。
+pub fn assemble_full_pane_uniforms(
+    head: &sleepy_glass::pipeline::uniforms::HeadInput,
+    contour: &sleepy_glass::pipeline::uniforms::ContourInput<'_>,
+    style: &sleepy_glass::material::LiquidGlassStyle,
+) -> GlassUniforms {
+    let mut uniforms: GlassUniforms = unsafe { core::mem::zeroed() };
+    sleepy_glass::pipeline::uniforms::fill_head(&mut uniforms, head, style);
+    sleepy_glass::pipeline::uniforms::fill_contour(&mut uniforms, contour, style);
+    uniforms
+}
