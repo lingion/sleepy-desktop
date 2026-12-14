@@ -238,3 +238,108 @@ fn android_time_slot_constructor_rejects_bare_numeric_object_key() {
     assert_eq!(12, rows.len(),
         "readObject 键必须 String, 裸数字键解析成 Int → JSONException → 12 行");
 }
+
+// ---- vts-fold: value_to_string 全仓安卓口径收口判别锁 ----
+// 真源 task-vts-fold-brief.md; 基线 b356e2349 逐消费点对位见
+// task-vts-fold-report.md §1。标量 Double 面 = Double.toString(保留 .0),
+// 容器面 = numberToString + android_quote + 插入序(jw orgjson.rs 已评审参照)。
+
+// 单点标量面: Double.toString 保留 ".0"/"-0.0", 科学计数 Java 词法
+// (1e21 → "1.0E21", serde 面输出 "1e21" 红)。对位 jw get_string Double 分支。
+#[test]
+fn android_orgjson_value_to_string_scalar_double_uses_double_to_string() {
+    use serde_json::json;
+    assert_eq!("1.0", orgjson::value_to_string(&json!(1.0)));
+    assert_eq!("-0.0", orgjson::value_to_string(&json!(-0.0)));
+    assert_eq!("1.0E21", orgjson::value_to_string(&json!(1e21)),
+        "Java Double.toString 科学计数; serde 面 1e21 红");
+    assert_eq!("1.0E-4", orgjson::value_to_string(&json!(1e-4)));
+    assert_eq!("1.5", orgjson::value_to_string(&json!(1.5)));
+    assert_eq!("7", orgjson::value_to_string(&json!(7)));
+    assert_eq!("s", orgjson::value_to_string(&json!("s")), "String 原样裸串");
+    assert_eq!("null", orgjson::value_to_string(&json!(null)));
+    assert_eq!("true", orgjson::value_to_string(&json!(true)));
+}
+
+// 单点容器面: numberToString(1.0→1, -0.0→-0) + android_quote('/' 恒转义)。
+// serde 序列化面 1.0 保留 .0、斜杠不转义, 双红。
+#[test]
+fn android_orgjson_value_to_string_container_uses_number_to_string_and_quote() {
+    let value: serde_json::Value =
+        serde_json::from_str(r#"{"a":1.0,"b":-0.0,"s":"a/b","c":"x\ny\u0001z"}"#).unwrap();
+    assert_eq!(
+        r#"{"a":1,"b":-0,"c":"x\ny\u0001z","s":"a\/b"}"#,
+        orgjson::value_to_string(&value),
+        "容器 numberToString 1.0→1/-0.0→-0; quote '/' 转义、\\n 缩写、U+0001 小写; Leaf 无 sidecar 退化 serde 字母序");
+}
+
+// ---- vts-fold 消费点 5: model restored_for_unbind 容器口径 ----
+// 基线 TimeTableEntity.kt:121-123 optString("t"/"s", fallback): 容器值 →
+// toString 插入序紧凑文本(历史脏数据/外部快照可达), 不折 fallback。
+#[test]
+fn android_unbind_snapshot_container_columns_restore_insertion_order_json() {
+    let table = TimeTable {
+        time_json: "current-t".into(),
+        smart_config_json: "current-s".into(),
+        pre_bind_snapshot_json: r#"{"n":1,"t":{"z":1.0,"a":"p/q"},"s":[1,"a/b",null]}"#.into(),
+        ..Default::default()
+    };
+    let unbound = table.restored_for_unbind();
+    assert_eq!(r#"{"z":1,"a":"p\/q"}"#, unbound.time_json,
+        "容器 t → toString: z 前 a 后插入序, 1.0→1 numberToString, '/' 转义");
+    assert_eq!(r#"[1,"a\/b",null]"#, unbound.smart_config_json,
+        "数组 s → toString 紧凑文本, 字符串元素带引号且 '/' 转义");
+}
+
+// vts-fold 消费点 5 构造词法: 安卓 JSONObject(preBindSnapshotJson) 拒对象
+// 尾逗号(runCatching null → 按原样解绑); 尾部垃圾容忍(只取 nextValue)。
+#[test]
+fn android_unbind_snapshot_constructor_rejects_object_trailing_comma_tolerates_garbage() {
+    let bad = TimeTable {
+        time_json: "current-t".into(),
+        pre_bind_snapshot_json: r#"{"n":9,"t":"restored",}"#.into(),
+        ..Default::default()
+    };
+    let unbound = bad.restored_for_unbind();
+    assert_eq!("current-t", unbound.time_json,
+        "对象尾逗号安卓构造抛异常 → 快照 null → 兼容列保持当前值; JVM 面接受会恢复 restored");
+    let garbage = TimeTable {
+        time_json: "current-t".into(),
+        pre_bind_snapshot_json: r#"{"n":9,"t":"restored"} 尾部垃圾"#.into(),
+        ..Default::default()
+    };
+    let unbound = garbage.restored_for_unbind();
+    assert_eq!("restored", unbound.time_json, "安卓构造只取 nextValue, 尾部垃圾容忍");
+}
+
+// ---- vts-fold 消费点 6: sanitize_time_json_for_display 非对象元素 ----
+// 基线 TimeTableUtils.kt:766-782 optJSONObject ?: continue 只跳过改写,
+// array.toString() 仍序列化全部元素(JSONStringer.value 面)。
+#[test]
+fn android_sanitize_non_object_items_serialize_with_android_value_face() {
+    use sleepy_core::time_table::sanitize_time_json_for_display;
+    // 字符串元素: toString 带引号 + '/' 转义(旧 value_to_string 裸串无引号, 红)。
+    let src = r#"["x/y",{"node":1,"start":" 08:00 ","end":"08:45"}]"#;
+    assert_eq!(
+        r#"["x\/y",{"node":1,"start":"08:00","end":"08:45"}]"#,
+        sanitize_time_json_for_display(src),
+        "非对象字符串元素进 array.toString 必须带引号且安卓 quote");
+    // 数字元素: numberToString 1.0→1, -0.0→-0(旧 serde 面保留 .0, 红)。
+    let src = r#"[1.0,-0.0,{"node":1,"start":" 08:00 ","end":"08:45"}]"#;
+    assert_eq!(
+        r#"[1,-0,{"node":1,"start":"08:00","end":"08:45"}]"#,
+        sanitize_time_json_for_display(src),
+        "非对象数字元素 numberToString: 1.0→1, -0.0→-0");
+    // 嵌套对象元素: 键保插入序 z 前 a 后(旧 serde 字母序, 红)。
+    let src = r#"[{"z":1.0,"a":"p/q"},{"node":1,"start":" 08:00 ","end":"08:45"}]"#;
+    assert_eq!(
+        r#"[{"z":1,"a":"p\/q"},{"node":1,"start":"08:00","end":"08:45"}]"#,
+        sanitize_time_json_for_display(src),
+        "非对象容器元素键保插入序 + numberToString + quote");
+    // 对象行内嵌套值键序同样保留(render_object child 子树)。
+    let src = r#"[{"node":1,"start":" 08:00 ","end":"08:45","meta":{"z":1.0,"a":"p/q"}}]"#;
+    assert_eq!(
+        r#"[{"node":1,"start":"08:00","end":"08:45","meta":{"z":1,"a":"p\/q"}}]"#,
+        sanitize_time_json_for_display(src),
+        "对象行嵌套容器值键序/数字/quote 同安卓面");
+}

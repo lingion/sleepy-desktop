@@ -342,12 +342,14 @@ impl TimeTable {
     /// 快照缺失(空白/损坏/非对象)按原样解绑, 兼容列保持绑定期间最后一次已知值。
     /// 字段回退 = org.json optInt("n")/optString("t"/"s") 逐字段。
     pub fn restored_for_unbind(&self) -> TimeTable {
+        // 基线 runCatching { JSONObject(preBindSnapshotJson) }: 安卓 API35 构造
+        // 词法(拒对象尾逗号/NaN/Inf, 尾部垃圾容忍), LinkedHashMap 插入序。
         let snapshot = if crate::format::kotlin_is_blank(&self.pre_bind_snapshot_json) {
             None
         } else {
-            crate::wakeup::compat::orgjson::strict_object(&self.pre_bind_snapshot_json)
+            crate::wakeup::compat::orgjson::android_object_construct(&self.pre_bind_snapshot_json)
         };
-        let Some(snapshot) = snapshot else {
+        let Some((snapshot, order)) = snapshot else {
             return TimeTable {
                 period_table_id: None,
                 pre_bind_snapshot_json: String::new(),
@@ -355,10 +357,11 @@ impl TimeTable {
             };
         };
         // optString(key, fallback) 安卓 API35 口径: 缺失才 fallback,
-        // 显式 null → "null"(JVM 测试面才把 null 折 fallback)。
+        // 显式 null → "null"(JVM 测试面才把 null 折 fallback);
+        // 容器 → toString 插入序紧凑文本(vts-fold 保序)。
         let opt_string = |key: &str, fallback: &str| match snapshot.get(key) {
             None => fallback.to_string(),
-            Some(v) => crate::wakeup::compat::orgjson::value_to_string(v),
+            Some(_) => crate::wakeup::compat::orgjson::opt_string_ordered(&snapshot, &order, key),
         };
         let nodes = match snapshot.get("n") {
             Some(serde_json::Value::Number(n)) => {

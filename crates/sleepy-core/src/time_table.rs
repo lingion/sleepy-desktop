@@ -1165,7 +1165,10 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
     for (index, item) in items.iter().enumerate() {
         let child = array_orders.get(index).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
         let Some(obj) = item.as_object() else {
-            rendered.push(crate::wakeup::compat::orgjson::value_to_string(item));
+            // 非对象元素仍进 array.toString()(基线 optJSONObject ?: continue 只
+            // 跳过改写, 序列化保留全部元素): JSONStringer.value 面 — 字符串带
+            // 引号、数字 numberToString、键保插入序(vts-fold :1168 收口)。
+            rendered.push(crate::wakeup::compat::orgjson::value_to_string_ordered(item, child));
             continue;
         };
         let mut entries: Vec<(String, serde_json::Value)> = Vec::new();
@@ -1177,7 +1180,7 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
             }
             entries.push((key.clone(), value));
         }
-        rendered.push(render_object(&entries));
+        rendered.push(render_object(&entries, child));
     }
     if !changed {
         return time_json.to_string();
@@ -1200,13 +1203,24 @@ fn changed_flag_trim(v: &serde_json::Value, out: &mut serde_json::Value) -> bool
 }
 
 /// 对象紧凑渲染(org.json JSONObject.toString 无空白), 键序按传入序。
-fn render_object(entries: &[(String, serde_json::Value)]) -> String {
+/// vts-fold: 键 android_quote('/' 恒转义), 值 JSONStringer.value 面
+/// (字符串带引号/数字 numberToString), 嵌套容器键序经 child 子树保留,
+/// 复用 orgjson 序列化单点禁 serde 复制。
+fn render_object(
+    entries: &[(String, serde_json::Value)],
+    order: &crate::wakeup::compat::orgjson::KeyOrder,
+) -> String {
     let parts: Vec<String> = entries
         .iter()
         .map(|(k, v)| {
-            // JSONObject.toString 对字符串带引号(value_to_string 是 optString
-            // 语义裸串, 不能用于序列化)。
-            format!("{}:{}", serde_json::to_string(k).unwrap(), serde_json::to_string(v).unwrap())
+            format!(
+                "{}:{}",
+                crate::wakeup::compat::orgjson::android_quote(k),
+                crate::wakeup::compat::orgjson::value_to_string_ordered(
+                    v,
+                    order.child(&[k]).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
+                ),
+            )
         })
         .collect();
     format!("{{{}}}", parts.join(","))

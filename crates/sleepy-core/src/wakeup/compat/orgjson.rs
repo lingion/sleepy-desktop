@@ -101,30 +101,51 @@ pub fn strict_array(input: &str) -> Option<Vec<Value>> {
     }
 }
 
-/// org.json opt(key).toString(): 字符串原样, 数字走 numberToString, 其余紧凑 JSON。
-/// 既有单点保持 serde 序列化面不动(全量消费方零波及, container-fold 批裁决);
-/// 安卓生产面容器序列化(插入序+numberToString+android_quote)走新单点
-/// ordered_value_to_string(value, key_order)。
+/// org.json opt(key).toString() / optString 标量强转面(安卓 API35 生产口径,
+/// vts-fold 批收口): String 原样; Null → "null"; Bool → "true"/"false";
+/// Number 整数原样, Double 走 Double.toString(JDK17 legacy FloatingDecimal,
+/// 保留 ".0"/"-0.0"/"1.0E21" — 与容器内 numberToString 区分, 标量面才保留);
+/// 容器 → 紧凑 JSON(插入序由 KeyOrder 给出, 无 sidecar 退化 serde Map 遍历序,
+/// 数字 numberToString, 字符串 android_quote)。与 ordered_value_to_string
+/// 同一单点(本函数 = Leaf 序便捷入口)。
+/// 标量 Double 面对位 sleepy-jw orgjson.rs AndroidValue::get_string(:289-298);
+/// 容器面对位 java_to_string/write_to(:307-346) + number_to_string_double(:357)。
 pub fn value_to_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
+    ordered_value_to_string(value, &KeyOrder::Leaf)
 }
 
-/// JSONObject.toString / JSONArray.toString(安卓 API35 生产面): 容器紧凑文本,
-/// 键序由 KeyOrder 给出(Parser sidecar 记录的插入序); 数字 numberToString,
-/// 字符串 android_quote。与 sleepy-jw orgjson.rs AndroidValue::java_to_string
-/// (:307-346) 逐字对位; 键序经 sidecar 外置而非 AndroidValue 内嵌。
+/// JSONObject.toString / JSONArray.toString / optString(安卓 API35 生产面):
+/// 标量 String 原样、Number 走 Double.toString、Bool/Null 对位文本; 容器紧凑
+/// 文本, 键序由 KeyOrder 给出(Parser sidecar 记录的插入序), 容器内数字
+/// numberToString、字符串 android_quote。与 sleepy-jw orgjson.rs
+/// AndroidValue::get_string(标量) + java_to_string/write_to(容器) 对位;
+/// 键序经 sidecar 外置而非 AndroidValue 内嵌。
 pub fn ordered_value_to_string(value: &Value, order: &KeyOrder) -> String {
     match value {
         Value::String(s) => s.clone(),
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => scalar_number_to_string(n),
         other => value_to_string_ordered(other, order),
     }
 }
 
-/// 容器序列化单点: 对象按 order 的 Object 条目序(Leaf/缺失段退化 serde 遍历序)。
-fn value_to_string_ordered(value: &Value, order: &KeyOrder) -> String {
+/// optString 标量 Number 面: 整数原样; Double → Double.toString
+/// (非 numberToString — 容器序列化才走 numberToString, 标量强转保留 ".0")。
+/// 对位 sleepy-jw orgjson.rs AndroidValue::get_string 的 Double 分支。
+fn scalar_number_to_string(n: &Number) -> String {
+    if n.is_f64() {
+        to_java_format_string(n.as_f64().unwrap())
+    } else {
+        n.to_string()
+    }
+}
+
+/// 容器/数组元素序列化单点(JSONStringer.value 面): 对象按 order 的 Object
+/// 条目序(Leaf/缺失段退化 serde 遍历序), 字符串 android_quote(带引号),
+/// 数字 numberToString。与 optString 面(顶层 String 裸串)区分 — 数组元素/
+/// 对象值序列化必须带引号, 对位 sleepy-jw write_to。
+pub fn value_to_string_ordered(value: &Value, order: &KeyOrder) -> String {
     match value {
         Value::Null => "null".into(),
         Value::Bool(b) => b.to_string(),
@@ -240,10 +261,22 @@ fn android_quote_u16_into(u: &[u16], out: &mut String) {
 /// JSONObject.optString(key) 安卓 API35 生产面: 缺失 → "";
 /// 显式 JSON null → NULL.toString()="null"(JVM org.json 测试面才回 "");
 /// 非字符串经 value_to_string。双 oracle 见 audit-optstring-null.md §1。
+/// 无 KeyOrder 入口(容器键序退化 serde Map 遍历序); 保序消费点用
+/// opt_string_ordered。
 pub fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
         None => String::new(),
         Some(v) => value_to_string(v),
+    }
+}
+
+/// JSONObject.optString(key)(安卓 API35 生产面, 保序): 缺失 → "";
+/// 其余经 ordered_value_to_string(该键 KeyOrder child) — 容器插入序紧凑文本,
+/// 标量 Double.toString。vts-fold 批保序消费点单点。
+pub fn opt_string_ordered(map: &Map<String, Value>, order: &KeyOrder, key: &str) -> String {
+    match map.get(key) {
+        None => String::new(),
+        Some(v) => ordered_value_to_string(v, order.child(&[key]).unwrap_or(&KeyOrder::Leaf)),
     }
 }
 
@@ -1515,6 +1548,21 @@ pub fn android_array_construct(input: &str) -> Option<(Vec<Value>, KeyOrder)> {
         _ => return None,
     };
     Some((items, order))
+}
+
+/// new JSONObject(text)(安卓 API35): JSONObject(JSONTokener) 构造只取
+/// nextValue 且必须为对象, 不查全量消费(尾部垃圾容忍, 与 android_array_construct
+/// 同口径, 控制器裁决 progress.md:734); 词法异常 → None, 调用方按基线
+/// runCatching/catch 走对应回退。对位 sleepy-jw orgjson.rs android_object(:417)。
+pub fn android_object_construct(input: &str) -> Option<(Map<String, Value>, KeyOrder)> {
+    let mut p = AndroidParser { u: input.encode_utf16().collect(), i: 0, root_order: None };
+    let value = p.android_value()?;
+    let order = p.root_order.take().unwrap_or(KeyOrder::Leaf);
+    let map = match value {
+        Value::Object(map) => map,
+        _ => return None,
+    };
+    Some((map, order))
 }
 
 /// JSONTokener(text).nextValue()(安卓面): 尾部垃圾容忍。
