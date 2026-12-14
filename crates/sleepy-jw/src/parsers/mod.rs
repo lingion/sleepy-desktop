@@ -5,12 +5,14 @@
 
 pub mod ahmu;
 pub mod bfa;
+pub mod ccibe;
 pub mod cf;
 pub mod cf_new;
 pub mod chaoxing;
 pub mod chaoxing_share;
 pub mod classic_eams;
 pub mod common;
+pub mod cppu;
 pub mod cumtb;
 pub mod eams5;
 pub mod hnust;
@@ -38,6 +40,7 @@ pub mod postgrad_school;
 pub mod school_grid;
 pub mod school_table;
 pub mod sdu;
+pub mod shcc;
 pub mod shtu2024;
 pub mod stum;
 pub mod sg_asset;

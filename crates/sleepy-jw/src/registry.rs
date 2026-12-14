@@ -786,12 +786,48 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::jxau::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾小校 CcibeCppuShcc 组: ccibe/cppu 基线异常经 Err 透出,
+        // 消息已含 "simpleName: 前60字"(基线 registry 同口径), 直透。
+        "ccibe" => Some(match crate::parsers::ccibe::generate_result(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::ccibe::confidence(html),
+                matched_features: crate::parsers::ccibe::matched_features(html),
+                exception: None,
+            },
+            Err(message) => ParserOutput {
+                courses: Vec::new(),
+                confidence: crate::parsers::ccibe::confidence(html),
+                matched_features: crate::parsers::ccibe::matched_features(html),
+                exception: Some(message),
+            },
+        }),
+        "cppu" => Some(match crate::parsers::cppu::generate_result(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::cppu::confidence(html),
+                matched_features: crate::parsers::cppu::matched_features(html),
+                exception: None,
+            },
+            Err(message) => ParserOutput {
+                courses: Vec::new(),
+                confidence: crate::parsers::cppu::confidence(html),
+                matched_features: crate::parsers::cppu::matched_features(html),
+                exception: Some(message),
+            },
+        }),
+        "shcc" => Some(ParserOutput {
+            courses: crate::parsers::shcc::generate(html),
+            confidence: crate::parsers::shcc::confidence(html),
+            matched_features: crate::parsers::shcc::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 150] = [
+pub const IMPLEMENTED_KEYS: [&str; 153] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -832,6 +868,7 @@ pub const IMPLEMENTED_KEYS: [&str; 150] = [
     "dhu", "ecjtu",
     "hbmzu", "nua", "stum",
     "nyist", "jxau",
+    "ccibe", "cppu", "shcc",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
