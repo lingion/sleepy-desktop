@@ -251,8 +251,8 @@
       "android_evidence": "widget/ 包五形态 + WidgetSizeCore.kt:24-69 + 滚动归属裁决",
       "rust_target": "sleepy-app/src/widgets",
       "test": "尺寸档位/画廊行缩放/滚动归属/紧凑窗",
-      "status": "in_progress",
-      "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚; widgets-1 收口 d207b21..4a16010 (365 passed, 修复轮 1 复审 APPROVED: 竖排域消费 glass-4 单真源/trim 切 grammar/radix16+opt_int 口径; Minor 3+长度闸残余边缘递延); W4/W5 core 入口私有故 widgets 域副本, core 路径收敛时随迁; 悬浮窗宿主接线+管理页归 widgets-2"
+      "status": "done",
+      "notes": "用户裁决: 复刻成悬浮小窗; 网格恒静止其余超出才滚; widgets-1 收口 d207b21..4a16010 (365 passed, 修复轮 1 复审 APPROVED: 竖排域消费 glass-4 单真源/trim 切 grammar/radix16+opt_int 口径; Minor 3+长度闸残余边缘递延); W4/W5 core 入口私有故 widgets 域副本, core 路径收敛时随迁; 悬浮窗宿主接线+管理页归 widgets-2; widgets-2 收口(1872 用例, 管理页+四屏); host-runtime 收口 7db3fe6..92759f8 (45 笔复审 clean, 2362 passed): 悬浮小窗平台壳 viewport 命令接缝+每实例几何记忆+生效值耦合消费已锁单点, 实例数据管线 loadDataSync/toggleNearestBusyDay/宽预览产出分支, appearanceScheme 覆写决议注入, 课表变更小组件刷新请求对位 onDataChanged 全触发面; 真实 viewport 置顶/穿透/锁定位平台行为归 CI 冒烟清单"
     },
     {
       "id": "widgets-management",
@@ -270,7 +270,7 @@
       "rust_target": "sleepy-app/src/desktop",
       "test": "课前/明日/每日/免打扰调度契约 + 托盘/单实例冒烟",
       "status": "done",
-      "notes": "notify-rust/tray-icon/auto-launch/keyring; 纯逻辑+契约层收口(127 用例, Minor 波 BMP 收窄复审 APPROVE); 平台 trait 真实接线归 shell-3 交付 7, 真实行为冒烟归 CI"
+      "notes": "notify-rust/tray-icon/auto-launch/keyring; 纯逻辑+契约层收口(127 用例, Minor 波 BMP 收窄复审 APPROVE); 平台 trait 真实接线归 shell-3 交付 7, 真实行为冒烟归 CI; host-runtime 收口补记: WakeUp fetchScheduleJson 网络实体(假 transport 契约锁, 真实 HTTPS 归 CI)/单实例长度帧+64MiB 字节传输真 IPC/THU ParserWarning 生产接线(语境字段待 jw 批写入即贯通)/WebDavError 公共面消费/detectProtocolFromUrl+JOU 5 例/M2 命令代次 flush 门控/金像截屏入口真实离屏渲染 PNG(ci.yml continue-on-error 去除归 verify 批)"
     },
     {
       "id": "desktop-packaging-ci",
