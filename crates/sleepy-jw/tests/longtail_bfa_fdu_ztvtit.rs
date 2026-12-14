@@ -6,7 +6,6 @@
 //! allCandidates 断言对位 candidate_types()(三键均不在 TYPE_PRIORITY)。
 
 use sleepy_jw::course::Course;
-use sleepy_jw::parsers::fdu;
 use sleepy_jw::registry::{candidate_types, parser_for, select_best};
 
 fn occurrences(rows: &[Course]) -> Vec<String> {

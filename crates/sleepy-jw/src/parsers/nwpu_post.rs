@@ -230,7 +230,7 @@ pub fn generate(source: &str) -> Vec<Course> {
                     continue;
                 }
                 let ordered: Vec<i32> = nodes.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
-                let mut emit = |sn: i32, en: i32, courses: &mut Vec<Course>| {
+                let emit = |sn: i32, en: i32, courses: &mut Vec<Course>| {
                     let mut course = Course::new(&combined_name, &room, &teacher, day, sn, en, start_week, end_week);
                     course.course_type = week_type;
                     course.credit = credit;

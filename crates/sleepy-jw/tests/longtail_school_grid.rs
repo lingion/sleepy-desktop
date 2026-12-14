@@ -47,7 +47,8 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     out.courses
 }
 
-fn gxic_table(first_day: &str, second_day: &str, node: &str, weeks: &str, title: &str, name: &str) -> String {
+// 周次实义走 title 文本注入(上课周次行), 不设独立 weeks 形参。
+fn gxic_table(first_day: &str, second_day: &str, node: &str, title: &str, name: &str) -> String {
     format!(
         "<table width='98%'><tr><th>节次</th><th>{first_day}</th><th>{second_day}</th></tr><tr><td>{node}</td><td><a title='{title}'>{name}<br>备注</a></td>{}</tr></table>",
         "<td></td>".repeat(6)
@@ -78,7 +79,7 @@ fn nnutc_table(fields: &[(&str, &str)]) -> String {
 #[test]
 fn gxic_maps_sunday_first_preserves_local_parity_and_school_clock() {
     let source = gxic_table(
-        "星期天", "星期一", "第0910节", "1-5(单),8",
+        "星期天", "星期一", "第0910节",
         "授课教师：王老师\n开课地点：A\n上课周次：1-5(单),8\n", "离散数学",
     );
     assert_eq!(
@@ -95,13 +96,13 @@ fn gxic_maps_monday_first_and_rejects_unknown_rows_and_weeks() {
     let plain = "授课教师：王老师\n开课地点：A\n上课周次：2-8(双)\n";
     assert_eq!(
         vec![timed("物理", "A", "王老师", 1, 3, 4, 2, 8, 2, "10:30", "12:00")],
-        imported("gxic", &gxic_table("星期一", "星期天", "第0304节", "2-8(双)", plain, "物理"))
+        imported("gxic", &gxic_table("星期一", "星期天", "第0304节", plain, "物理"))
     );
     for (node, week) in [("第1112节", "1-8"), ("第0102节", "8-1"), ("第0102节", "0-8"), ("第0102节", "1-367")] {
         let title = format!("授课教师：王老师\n开课地点：A\n上课周次：{week}\n");
         assert_eq!(
             Vec::<Course>::new(),
-            imported("gxic", &gxic_table("星期一", "星期天", node, week, &title, "数学")),
+            imported("gxic", &gxic_table("星期一", "星期天", node, &title, "数学")),
             "{node} {week}"
         );
     }
