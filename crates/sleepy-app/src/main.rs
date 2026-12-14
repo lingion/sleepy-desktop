@@ -3439,6 +3439,89 @@ mod host_tables_wiring {
         out.textures_delta.clear();
     }
 
+    /// 资源批定位重写: 课表行复制按钮由文字"副本"改真图标 ContentCopy
+    /// (AllTablesScreen.kt:210 glasmio / :228 classic), 文本锚消失。
+    /// 按 Mesh 顶点数 + 包围盒≈20dp 槽 + tint 顶点色三重筛复制图标,
+    /// 并断言筛中数量==课表行数(防静默错点); 按中心 y 升序取第 occurrence
+    /// 个(每行一复制图标), 走与 click_text 同构的三帧点击。
+    fn click_copy_icon(c: &egui::Context, app: &mut ShellApp, occurrence: usize) {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let first = paint_tables(c, app);
+        let slot = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(20.0, 20.0));
+        // actionTint(:208): 当前行 onPrimaryContainer / 非当前行 onSurfaceVariant。
+        let tints = [scheme.on_primary_container, scheme.on_surface_variant];
+        let expected: Vec<_> = tints
+            .iter()
+            .map(|&t| {
+                sleepy_app::render::icons::icon_mesh(
+                    &sleepy_app::render::icons::CONTENT_COPY_OUTLINED,
+                    slot,
+                    t,
+                )
+            })
+            .collect();
+        let mut hits: Vec<egui::Pos2> = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Mesh(m) => Some(m),
+                _ => None,
+            })
+            .filter(|m| {
+                expected.iter().zip(tints).any(|(e, tint)| {
+                    if m.vertices.len() != e.vertices.len() {
+                        return false;
+                    }
+                    let b = m.calc_bounds();
+                    // 包围盒尺寸≈20dp 槽内图标实际范围(等比, 允许 0.6dp 容差)。
+                    let eb = e.calc_bounds();
+                    if (b.width() - eb.width()).abs() > 0.6
+                        || (b.height() - eb.height()).abs() > 0.6
+                    {
+                        return false;
+                    }
+                    m.vertices.iter().all(|v| v.color == tint)
+                })
+            })
+            .map(|m| m.calc_bounds().center())
+            .collect();
+        hits.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
+        assert_eq!(
+            hits.len(),
+            app.repo.get_all_tables().len(),
+            "复制图标数应等于课表行数(防静默错点)"
+        );
+        let pos = *hits
+            .get(occurrence)
+            .unwrap_or_else(|| panic!("找不到第{occurrence}个复制图标"));
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::AllTables, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::AllTables, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
     #[test]
     fn all_tables_paints_real_rows_and_tap_selects_staying_on_page() {
         let (mut app, a, b) = two_table_app();
@@ -3462,8 +3545,8 @@ mod host_tables_wiring {
     fn copy_action_opens_named_dialog_and_confirm_duplicates() {
         let (mut app, a, _b) = two_table_app();
         let c = ctx();
-        // 列表按 createdAt 降序: 乙行在上、甲行在下, 甲的副本按钮是第二处。
-        click_text(&c, &mut app, "副本", 1);
+        // 列表按 createdAt 降序: 乙行在上、甲行在下, 甲的复制图标是第二处。
+        click_copy_icon(&c, &mut app, 1);
         let dialog = app.copy_dialog.as_ref().expect("复制先命名弹窗");
         assert_eq!(dialog.source_id, a);
         assert_ne!(dialog.name, "甲", "suggestUniqueName 预填避让撞名");
