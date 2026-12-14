@@ -4,6 +4,7 @@
 //! DOM 助手消费 sleepy-core compat::html(core-4 已收口, 禁重复翻译)。
 
 pub mod ahmu;
+pub mod aic;
 pub mod bfa;
 pub mod ccibe;
 pub mod cdut;
@@ -28,6 +29,7 @@ pub mod gdei;
 pub mod gliet;
 pub mod gzhuyjs;
 pub mod hbmzu;
+pub mod hust;
 pub mod jlu_post;
 pub mod jxau;
 pub mod jz;

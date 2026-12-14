@@ -848,12 +848,34 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::ctgu::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾小校 HustAic 组: aic 基线异常经 Err 透出,
+        // 消息已含 "simpleName: 前60字"(基线 registry 同口径), 直透。
+        "hust" => Some(ParserOutput {
+            courses: crate::parsers::hust::generate(html),
+            confidence: crate::parsers::hust::confidence(html),
+            matched_features: crate::parsers::hust::matched_features(html),
+            exception: None,
+        }),
+        "aic" => Some(match crate::parsers::aic::generate_result(html) {
+            Ok(courses) => ParserOutput {
+                courses,
+                confidence: crate::parsers::aic::confidence(html),
+                matched_features: crate::parsers::aic::matched_features(html),
+                exception: None,
+            },
+            Err(message) => ParserOutput {
+                courses: Vec::new(),
+                confidence: crate::parsers::aic::confidence(html),
+                matched_features: crate::parsers::aic::matched_features(html),
+                exception: Some(message),
+            },
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 157] = [
+pub const IMPLEMENTED_KEYS: [&str; 159] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -897,6 +919,7 @@ pub const IMPLEMENTED_KEYS: [&str; 157] = [
     "ccibe", "cppu", "shcc",
     "cdut", "gzhuyjs",
     "zptc", "ctgu",
+    "hust", "aic",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
