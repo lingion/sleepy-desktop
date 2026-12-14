@@ -5,6 +5,7 @@
 pub mod course_occurrence;
 pub mod float_occurrence;
 pub mod meeting_block;
+pub mod occurrence_editor;
 pub mod row_key_differ;
 pub mod save_dialogs;
 pub mod validation;
