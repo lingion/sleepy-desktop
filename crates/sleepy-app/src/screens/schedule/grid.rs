@@ -342,12 +342,15 @@ pub struct MealBreak {
     pub zone: MealZone,
 }
 
-/// org.json optString 口径: String 原样; Number/Bool 强转字符串; 其余 ""。
+/// org.json optString 口径: String 原样; Number/Bool 强转字符串;
+/// 显式 null 安卓 API35 口径 → "null"(JVM 测试面才回 ""); 缺失/容器 ""
+/// (MealBreakDetector.kt:40; 容器口径不属本批, 保持现状)。
 fn org_opt_string(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> String {
     match obj.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         Some(serde_json::Value::Bool(b)) => b.to_string(),
+        Some(serde_json::Value::Null) => "null".to_string(),
         _ => String::new(),
     }
 }

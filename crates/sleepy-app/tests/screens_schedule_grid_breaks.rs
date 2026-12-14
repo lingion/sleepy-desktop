@@ -289,3 +289,15 @@ fn kotlin_whitespace_only_time_string_rejects_the_whole_table() {
                 {\"node\":2,\"start\":\"12:45\",\"end\":\"13:30\"}]";
     assert!(grid::detect_meal_breaks(json, &[]).is_empty());
 }
+
+// ===== optstring-microfix: grid org_opt_string null 口径行为锁 =====
+// MealBreakDetector.kt:40 optString 安卓口径 null → "null" 与 "" 同样
+// parse_local_time 失败 → 整表拒绝(两侧同拒绝, 行为锁非判别;
+// 判别红证归 core time_table 包装, 见 sleepy-core optstring_android_semantics)。
+#[test]
+fn android_grid_null_clock_fields_reject_whole_table_same_as_empty() {
+    let null_start = r#"[{"node":1,"start":null,"end":"08:45"},{"node":2,"start":"08:55","end":"09:40"}]"#;
+    assert!(grid::detect_meal_breaks(null_start, &[]).is_empty());
+    let null_end = r#"[{"node":1,"start":"08:00","end":null},{"node":2,"start":"08:55","end":"09:40"}]"#;
+    assert!(grid::detect_meal_breaks(null_end, &[]).is_empty());
+}
