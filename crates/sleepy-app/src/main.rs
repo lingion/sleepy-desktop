@@ -4652,6 +4652,55 @@ mod host_detail_wiring {
     }
 
     #[test]
+    fn occurrence_editor_cancel_is_zero_write_zero_notification() {
+        // 修复轮 2 P2: 基线 ModalBottomSheet scrim/返回键 dismiss(:148), 取消零副作用;
+        // 桌面弹窗必须有取消/关闭口(想放弃改动不必走保存管线)。
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.open_occurrence_editor_from_float(true);
+        app.occurrence_editor.as_mut().unwrap().room = "B202".into();
+        let before = app.repo.refresh_widgets_requests();
+        let undo_before = app.repo.undo().has_snapshot();
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Dismiss,
+        );
+        assert!(app.occurrence_editor.is_none(), "取消收弹窗");
+        assert!(app.float_state.course.is_some(), "取消浮卡保留(基线 onDismiss 只收 sheet)");
+        assert_eq!(app.repo.refresh_widgets_requests(), before, "取消零通知");
+        assert_eq!(app.repo.undo().has_snapshot(), undo_before, "取消零撤回快照");
+        assert!(app.repo.get_courses(a.table_id).iter().all(|c| c.room != "B202"), "取消零写库");
+    }
+
+    #[test]
+    fn occurrence_editor_set_date_moves_this_occurrence_to_another_day() {
+        // 修复轮 2 P2: 基线日期行可点改日期(OccurrenceEditor.kt:158-175 Surface onClick
+        // → DatePicker), 改日期是单次课调整核心能力; SetDate 须生产可达。
+        let (mut app, a, _b) = detail_app();
+        app.float_state.course = Some(a.clone());
+        app.float_state.week = 3;
+        app.open_occurrence_editor_from_float(true);
+        // 第 3 周周一 → 改到同周周三(2026-09-23)。
+        let target = chrono::NaiveDate::parse_from_str("2026-09-23", "%Y-%m-%d").unwrap();
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::SetDate(target),
+        );
+        assert_eq!(app.occurrence_editor.as_ref().unwrap().date, target);
+        app.handle_occurrence_edit_action(
+            sleepy_app::render::edit_paint::OccurrenceEditAction::Save,
+        );
+        // 改日期走 destinations? 同周无调休 → 冲突审批(detail_app 两课同格, 周三无撞车)。
+        while app.occurrence_editor.is_some() {
+            app.handle_occurrence_edit_action(
+                sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(Some(0)),
+            );
+        }
+        let rows = app.repo.get_courses(a.table_id);
+        let moved = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        assert_eq!(moved.day, 3, "改日期落周三");
+    }
+
+    #[test]
     fn course_edit_back_discards_without_write() {
         let (mut app, a, _b) = detail_app();
         let before = app.repo.get_courses(a.table_id);

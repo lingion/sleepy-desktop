@@ -210,3 +210,22 @@ fn occurrence_slider_display_clamps_dirty_data_like_baseline() {
     assert_eq!(slider_display(13, 1, 12), (12, 12));
     assert_eq!(slider_display(3, -5, 12), (3, 3));
 }
+
+// ---- 修复轮 2 P2: 日期行编辑闸(SetDate 生产发射点的解析/变更判据) ----
+
+#[test]
+fn occurrence_editor_date_edit_gate_parses_and_emits_only_on_valid_change() {
+    use sleepy_app::render::edit_paint::{date_edit_action, OccurrenceEditAction};
+    let current = date("2026-09-21");
+    // 合法且变更 → SetDate。
+    assert_eq!(
+        date_edit_action("2026-09-23", current),
+        Some(OccurrenceEditAction::SetDate(date("2026-09-23")))
+    );
+    // 同值不发射(避免每帧重复动作)。
+    assert_eq!(date_edit_action("2026-09-21", current), None);
+    // 非法格式/非法日期不发射(基线 DatePicker selectableDates 拒非法)。
+    assert_eq!(date_edit_action("2026-9-23", current), None);
+    assert_eq!(date_edit_action("bad", current), None);
+    assert_eq!(date_edit_action("2026-02-31", current), None);
+}

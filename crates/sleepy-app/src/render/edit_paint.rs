@@ -686,6 +686,21 @@ pub enum OccurrenceEditAction {
     SetDate(chrono::NaiveDate),
 }
 
+/// 修复轮 2 P2: 日期行编辑闸 — 合法 yyyy-MM-dd 且与当前值不同才发 SetDate。
+/// 基线日期行 onClick → DatePicker(OccurrenceEditor.kt:158-175), selectableDates 拒
+/// 非学期内日期; 桌面以最小文本编辑+解析闸对位(控制器裁决允许的等价交互)。
+pub fn date_edit_action(raw: &str, current: chrono::NaiveDate) -> Option<OccurrenceEditAction> {
+    let parsed = chrono::NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").ok()?;
+    // SMART 解析同口径: 非法月日拒(如 02-31)。
+    if parsed.format("%Y-%m-%d").to_string() != raw.trim() {
+        return None;
+    }
+    if parsed == current {
+        return None;
+    }
+    Some(OccurrenceEditAction::SetDate(parsed))
+}
+
 /// 单次课调整弹窗(OccurrenceEditor ModalBottomSheet :135-243):
 /// 菜单态(调整本次/删除本次) vs 表单态(日期/节次滑杆或文本框/自定义时间/地点/保存)。
 /// 决策全消费 screens/edit::occurrence_editor 已锁模型。
@@ -714,11 +729,22 @@ pub fn show_occurrence_editor(
                 if ui.add(egui::Button::new(resolve_string("occurrence_delete")).fill(scheme.error_container)).clicked() {
                     actions.push(A::Delete);
                 }
+                // 修复轮 2 P2: 菜单态同样可关(基线 scrim/返回键 dismiss)。
+                if ui.button(resolve_string("cancel")).clicked() {
+                    actions.push(A::Dismiss);
+                }
             } else {
                 // 表单态: 日期 + 节次(标准域滑杆/非常规文本框) + 自定义时间 + 地点。
+                // 修复轮 2 P2: 日期行可编辑(基线 :158-175 可点开日期选择器)。
                 ui.horizontal(|ui| {
                     ui.label(resolve_string("occurrence_date"));
-                    ui.label(editor.date.format("%Y-%m-%d").to_string());
+                    let mut date_text = editor.date.format("%Y-%m-%d").to_string();
+                    if ui.add(egui::TextEdit::singleline(&mut date_text).desired_width(90.0)
+                        .hint_text("yyyy-MM-dd")).changed() {
+                        if let Some(a) = date_edit_action(&date_text, editor.date) {
+                            actions.push(a);
+                        }
+                    }
                 });
                 if editor.standard_range {
                     // 标准区间卡: 双头滑杆替换两文本框(:176-205, 用户裁决「跟编辑节次完全对齐」)。
@@ -752,9 +778,15 @@ pub fn show_occurrence_editor(
                 }
                 ui.label(resolve_string("course_room"));
                 ui.add(egui::TextEdit::singleline(&mut editor.room));
-                if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("occurrence_save"))).clicked() {
-                    actions.push(A::Save);
-                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("occurrence_save"))).clicked() {
+                        actions.push(A::Save);
+                    }
+                    // 修复轮 2 P2: 取消/关闭口(busy 时禁, 基线 :135 if (!busy) onDismiss)。
+                    if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("cancel"))).clicked() {
+                        actions.push(A::Dismiss);
+                    }
+                });
             }
             if let Some(err) = &editor.error {
                 ui.colored_label(scheme.error, err);
