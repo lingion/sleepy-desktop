@@ -33,7 +33,7 @@ fn with_null(key: &str) -> serde_json::Value {
 
 // ---- cf_new qssj: 非空 "null" 且 normTime 空 → 守卫丢行 (基线 :103) ----
 #[test]
-fn cf_new_qssj_null_drops_row_via_nonblank_guard() {
+fn android_cf_new_qssj_null_drops_row_via_nonblank_guard() {
     let source = ntss_source(vec![with_null("qssj")], serde_json::json!([]), 4);
     assert!(generate(&source).unwrap().is_empty(),
         "qssj=null 安卓口径 \"null\" 非空且 normTime 空 → continue; JVM 面空串不触发守卫会产课");
@@ -41,7 +41,7 @@ fn cf_new_qssj_null_drops_row_via_nonblank_guard() {
 
 // ---- cf_new jssj: 同上 (基线 :104) ----
 #[test]
-fn cf_new_jssj_null_drops_row_via_nonblank_guard() {
+fn android_cf_new_jssj_null_drops_row_via_nonblank_guard() {
     let source = ntss_source(vec![with_null("jssj")], serde_json::json!([]), 4);
     assert!(generate(&source).unwrap().is_empty(),
         "jssj=null 安卓口径 \"null\" 非空且 normTime 空 → continue");
@@ -49,7 +49,7 @@ fn cf_new_jssj_null_drops_row_via_nonblank_guard() {
 
 // ---- cf_new zc: 非空 "null" → strictWeeks 空丢行, 不回退 week_no (基线 :117) ----
 #[test]
-fn cf_new_zc_null_drops_row_without_week_bucket_fallback() {
+fn android_cf_new_zc_null_drops_row_without_week_bucket_fallback() {
     let source = ntss_source(vec![with_null("zc")], serde_json::json!([]), 4);
     assert!(generate(&source).unwrap().is_empty(),
         "zc=null 安卓口径 \"null\" 非空走 strictWeeks 空 → 丢行; JVM 面空串回退 week_no=4 产课");
@@ -57,7 +57,7 @@ fn cf_new_zc_null_drops_row_without_week_bucket_fallback() {
 
 // ---- cf_new ps: 非空 "null" → toIntOrNull 失败丢行, 不走时刻表回填 (基线 :79/:106) ----
 #[test]
-fn cf_new_ps_null_drops_row_without_period_backfill() {
+fn android_cf_new_ps_null_drops_row_without_period_backfill() {
     let mut row = base_row();
     row["ps"] = serde_json::Value::Null;
     row["qssj"] = serde_json::json!("08:00");
@@ -70,7 +70,7 @@ fn cf_new_ps_null_drops_row_without_period_backfill() {
 
 // ---- cf_new pe: 同上 (基线 :81/:107) ----
 #[test]
-fn cf_new_pe_null_drops_row_without_period_backfill() {
+fn android_cf_new_pe_null_drops_row_without_period_backfill() {
     let mut row = base_row();
     row["pe"] = serde_json::Value::Null;
     row["qssj"] = serde_json::json!("08:00");
@@ -85,7 +85,7 @@ fn cf_new_pe_null_drops_row_without_period_backfill() {
 // 基线 JwWakeUpCompatParsers.kt:1328 firstStr: optString(k,"").trim()
 // isNotBlank 即返回; 安卓 "null" 4 字符非 blank → 停止回退。
 #[test]
-fn helpers_first_str_alias_chain_stops_at_null_key() {
+fn android_helpers_first_str_alias_chain_stops_at_null_key() {
     use sleepy_jw::parsers::common::{first_str, opt_string};
     let map: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(r#"{"kcmc":null,"courseName":"真名"}"#).unwrap();
