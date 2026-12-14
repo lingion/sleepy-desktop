@@ -52,6 +52,7 @@ pub mod school_table;
 pub mod scu;
 pub mod sdu;
 pub mod seig;
+pub mod seu;
 pub mod shcc;
 pub mod shtu2024;
 pub mod simc;
