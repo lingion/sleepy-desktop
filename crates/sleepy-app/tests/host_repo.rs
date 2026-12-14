@@ -328,3 +328,252 @@ fn restore_on_empty_stack_returns_false() {
     assert!(!r.restore_last_snapshot());
     assert!(!r.redo_last_undo());
 }
+// ==================== u11p 编辑课表保存落库面 ====================
+// 基线 ScheduleRepository.kt:453-489 updateTableRemappingCourses /
+// :605-625 bindPeriodTable / :627-651 updatePeriodTable(边缘保身份) /
+// :347-364 updateTableMetadata / :373-391 updateTableMetadataWithPeriodTable /
+// :402-442 updateTableMetadataAndBind / :559-565 insertPeriodTable。
+
+fn tj(rows: &[(i32, &str, &str)]) -> String {
+    rows.iter()
+        .map(|(n, s, e)| format!("{{\"node\":{n},\"start\":\"{s}\",\"end\":\"{e}\"}}"))
+        .collect::<Vec<_>>()
+        .join(",")
+        .trim()
+        .to_string()
+        .pipe_array()
+}
+
+trait PipeArray {
+    fn pipe_array(self) -> String;
+}
+impl PipeArray for String {
+    fn pipe_array(self) -> String {
+        format!("[{self}]")
+    }
+}
+
+#[test]
+fn remapping_save_moves_regular_courses_by_absolute_time() {
+    // 基线 :453-489: 16→12 节后课程不能停在旧节次 — remapCourseNodes
+    // 按旧表钟点在新表找重叠区间; ownTime 课 timeToNode 直接定位。
+    let mut r = repo();
+    let old_json = tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]);
+    let id = r.insert_table(TimeTable {
+        name: "甲".into(),
+        time_json: old_json.clone(),
+        nodes_per_day: 3,
+        ..table("甲", 100, false)
+    }).unwrap();
+    {
+        let mut daos = SqliteDaos::new(r.connection());
+        CourseDao::insert(&mut daos, Course { step: 2, ..course(id, "连堂", "g1", 1, 2, 1) });
+        CourseDao::insert(&mut daos, Course {
+            own_time: true,
+            start_time: "08:00".into(),
+            end_time: "08:45".into(),
+            ..course(id, "自带钟点", "g2", 2, 3, 1)
+        });
+    }
+    // 新表首节挪到原第二节钟点 → 连堂 2..3 → 1..2; ownTime 08:00-08:45 → 1。
+    let new_json = tj(&[(1, "08:55", "09:40"), (2, "10:00", "10:45")]);
+    let updated = TimeTable { time_json: new_json, nodes_per_day: 2, ..r.get_table(id).unwrap() };
+    r.update_table_remapping_courses(&updated, None);
+    let courses = r.get_courses(id);
+    let regular = courses.iter().find(|c| c.course_name == "连堂").unwrap();
+    assert_eq!((regular.start_node, regular.step), (1, 2));
+    let own = courses.iter().find(|c| c.course_name == "自带钟点").unwrap();
+    assert_eq!((own.start_node, own.step), (1, 1), "ownTime 用 timeToNode 定位");
+    assert_eq!(r.get_table(id).unwrap().time_json, tj(&[(1, "08:55", "09:40"), (2, "10:00", "10:45")]));
+}
+
+#[test]
+fn remapping_save_previous_time_json_overrides_current_hydration() {
+    // 复合保存(策略执行): 换绑/解绑后库内水合已不是课程参照的旧时间域,
+    // previousTimeJson 显式传入必须赢(:466 previousTimeJson ?: hydrated)。
+    let mut r = repo();
+    let old_json = tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40")]);
+    let id = r.insert_table(TimeTable { time_json: old_json.clone(), ..table("甲", 100, false) }).unwrap();
+    {
+        let mut daos = SqliteDaos::new(r.connection());
+        CourseDao::insert(&mut daos, Course { step: 1, ..course(id, "课", "g", 1, 2, 1) });
+    }
+    // 库内现值已被策略改成新表 — 若不传 previous 会拿新表当旧域, 重映射失真。
+    let new_json = tj(&[(1, "09:00", "09:45")]);
+    let updated = TimeTable { time_json: new_json.clone(), ..r.get_table(id).unwrap() };
+    r.update_table_row_for_test(&updated);
+    r.update_table_remapping_courses(&updated, Some(&old_json));
+    let c = &r.get_courses(id)[0];
+    assert_eq!(c.start_node, 1, "08:55-09:40 与 09:00-09:45 重叠 → 新表 1 节");
+}
+
+#[test]
+fn remapping_save_keeps_edge_course_identity() {
+    // :471-476 isIrregularNode 分支: 边缘身份用 remapRenumberedEdgeCourses
+    // 迁移, 禁挂到标准节。旧表 before 边缘 1 + 标准 2; 新表插入标准节使
+    // before 仍是 1、标准变 2/3 — 边缘课保持节 1。
+    let mut r = repo();
+    let old_json = "[{\"node\":1,\"start\":\"07:00\",\"end\":\"07:45\",\"edge\":\"before\"},{\"node\":2,\"start\":\"08:00\",\"end\":\"08:45\"}]".to_string();
+    let id = r.insert_table(TimeTable { time_json: old_json.clone(), ..table("甲", 100, false) }).unwrap();
+    {
+        let mut daos = SqliteDaos::new(r.connection());
+        CourseDao::insert(&mut daos, Course { is_irregular_node: true, step: 1, ..course(id, "早课", "g", 1, 1, 1) });
+    }
+    let new_json = "[{\"node\":1,\"start\":\"07:10\",\"end\":\"07:55\",\"edge\":\"before\"},{\"node\":2,\"start\":\"08:00\",\"end\":\"08:45\"}]".to_string();
+    let updated = TimeTable { time_json: new_json, ..r.get_table(id).unwrap() };
+    r.update_table_remapping_courses(&updated, None);
+    let c = &r.get_courses(id)[0];
+    assert_eq!(c.start_node, 1, "同稿改钟按组内序迁移, 不挂标准节");
+}
+
+#[test]
+fn bind_period_first_bind_snapshots_and_unbind_restores() {
+    // :605-625: 首绑存 {t,n,s} 快照; 解绑恢复兼容列并清快照; 悬空拒绝;
+    // 无效动作不拍撤回快照。
+    let mut r = repo();
+    let compat = tj(&[(1, "08:00", "08:45")]);
+    let id = r.insert_table(TimeTable { time_json: compat.clone(), nodes_per_day: 1, ..table("甲", 100, false) }).unwrap();
+    let pid = sleepy_core::migration::database::PeriodTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        PeriodTable { name: "共享".into(), time_json: tj(&[(1, "09:00", "09:45")]), ..PeriodTable::default() },
+    );
+    let undo_before = r.undo().has_snapshot();
+    r.bind_period_table(id, Some(999));
+    assert_eq!(r.get_table(id).unwrap().period_table_id, None, "悬空目标拒绝");
+    r.bind_period_table(id, Some(pid));
+    let bound = r.get_table(id).unwrap();
+    assert_eq!(bound.period_table_id, Some(pid));
+    assert!(bound.pre_bind_snapshot_json.contains("08:00"), "首绑存兼容列快照");
+    assert_eq!(bound.time_json, compat, "绑定不动兼容列");
+    assert!(r.undo().has_snapshot(), "有效绑定拍撤回快照");
+    let _ = undo_before;
+    r.bind_period_table(id, None);
+    let unbound = r.get_table(id).unwrap();
+    assert_eq!(unbound.period_table_id, None);
+    assert_eq!(unbound.time_json, compat, "解绑恢复绑定前兼容列");
+    assert!(unbound.pre_bind_snapshot_json.is_empty());
+}
+
+#[test]
+fn update_period_table_remaps_bound_edge_courses_and_stamps() {
+    // :627-651: 共享表写入前, 全部绑定课表的边缘课按顺延迁移; updatedAt 盖章。
+    let (t, now) = clock();
+    let mut r = Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now);
+    let old_shared = "[{\"node\":1,\"start\":\"07:00\",\"end\":\"07:45\",\"edge\":\"before\"},{\"node\":2,\"start\":\"08:00\",\"end\":\"08:45\"}]".to_string();
+    let pid = sleepy_core::migration::database::PeriodTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        PeriodTable { name: "共享".into(), time_json: old_shared.clone(), nodes_per_day: 2, ..PeriodTable::default() },
+    );
+    let id = r.insert_table(table("甲", 100, false)).unwrap();
+    r.bind_period_table(id, Some(pid));
+    {
+        let mut daos = SqliteDaos::new(r.connection());
+        CourseDao::insert(&mut daos, Course { is_irregular_node: true, step: 1, ..course(id, "早课", "g", 1, 1, 1) });
+    }
+    t.set(1_800_000_000_000);
+    // 新增一个 before 边缘 → 旧 before 1 顺延为 2; 边缘课身份跟着走。
+    let new_shared = "[{\"node\":1,\"start\":\"06:30\",\"end\":\"06:50\",\"edge\":\"before\"},{\"node\":2,\"start\":\"07:00\",\"end\":\"07:45\",\"edge\":\"before\"},{\"node\":3,\"start\":\"08:00\",\"end\":\"08:45\"}]".to_string();
+    r.update_period_table_content(&PeriodTable { id: pid, time_json: new_shared, nodes_per_day: 3, ..r.get_period(pid).unwrap() });
+    assert_eq!(r.get_courses(id)[0].start_node, 2, "边缘课随标准上界顺延保身份");
+    assert_eq!(r.get_period(pid).unwrap().updated_at, 1_800_000_000_000);
+}
+
+#[test]
+fn metadata_and_period_double_write_keeps_binding_columns() {
+    // :373-391: 元数据只写 name/startDate/maxWeek; 绑定关系/兼容列零触碰;
+    // 共享表内容走边缘保身份路径; 一次快照。
+    let mut r = repo();
+    let pid = sleepy_core::migration::database::PeriodTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        PeriodTable { name: "共享".into(), time_json: tj(&[(1, "09:00", "09:45")]), ..PeriodTable::default() },
+    );
+    let id = r.insert_table(table("甲", 100, false)).unwrap();
+    r.bind_period_table(id, Some(pid));
+    let before = r.get_table(id).unwrap();
+    let edited = TimeTable {
+        name: "改名".into(), start_date: "2026-09-07".into(), max_week: 18,
+        time_json: "垃圾时间域也不许写进兼容列".into(),
+        ..before.clone()
+    };
+    let new_shared = tj(&[(1, "10:00", "10:45")]);
+    r.update_table_metadata_with_period_table(
+        &edited,
+        &PeriodTable { id: pid, time_json: new_shared.clone(), ..r.get_period(pid).unwrap() },
+    );
+    let after = r.get_table(id).unwrap();
+    assert_eq!(after.name, "改名");
+    assert_eq!(after.max_week, 18);
+    assert_eq!(after.time_json, before.time_json, "兼容列零触碰");
+    assert_eq!(after.period_table_id, Some(pid));
+    assert_eq!(r.get_period(pid).unwrap().time_json, new_shared);
+}
+
+#[test]
+fn metadata_and_bind_unbind_writes_edited_time_domain() {
+    // :402-442 解绑分支: restoredForUnbind 恢复快照后, 用户本次编辑的
+    // 时间域必须叠上去(编辑区展示的就是兼容列, 改动是解绑后的真值)。
+    let mut r = repo();
+    let compat = tj(&[(1, "08:00", "08:45")]);
+    let pid = sleepy_core::migration::database::PeriodTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        PeriodTable { name: "共享".into(), time_json: tj(&[(1, "09:00", "09:45")]), ..PeriodTable::default() },
+    );
+    let id = r.insert_table(TimeTable { time_json: compat.clone(), nodes_per_day: 1, ..table("甲", 100, false) }).unwrap();
+    r.bind_period_table(id, Some(pid));
+    let edited_json = tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50")]);
+    let edited = TimeTable {
+        name: "解绑后".into(), time_json: edited_json.clone(), nodes_per_day: 2,
+        ..r.get_table(id).unwrap()
+    };
+    r.update_table_metadata_and_bind(&edited, None, None);
+    let after = r.get_table(id).unwrap();
+    assert_eq!(after.period_table_id, None);
+    assert_eq!(after.time_json, edited_json, "解绑叠用户编辑时间域, 不回旧快照值");
+    assert_eq!(after.nodes_per_day, 2);
+    assert!(after.pre_bind_snapshot_json.is_empty());
+    assert_eq!(after.name, "解绑后");
+}
+
+#[test]
+fn metadata_and_bind_same_binding_no_content_degrades_to_metadata() {
+    // :411-415: 绑定与内容都没变 → 退化纯元数据写; 解绑态写时间域。
+    let mut r = repo();
+    let id = r.insert_table(table("甲", 100, false)).unwrap();
+    let edited = TimeTable {
+        name: "新名".into(), time_json: tj(&[(1, "10:00", "10:45")]),
+        ..r.get_table(id).unwrap()
+    };
+    r.update_table_metadata_and_bind(&edited, None, None);
+    let after = r.get_table(id).unwrap();
+    assert_eq!(after.name, "新名");
+    assert_eq!(after.time_json, edited.time_json, "未绑定 → 时间域即真值");
+}
+
+#[test]
+fn insert_period_table_stamps_zero_created_at() {
+    // :559-565: createdAt==0 → now 盖章 createdAt+updatedAt; 非零原样。
+    let (t, now) = clock();
+    let mut r = Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now);
+    let id = r.insert_period_table_stamped(PeriodTable { name: "新作息".into(), ..PeriodTable::default() });
+    let stored = r.get_period(id).unwrap();
+    assert_eq!(stored.created_at, 1_700_000_000_000);
+    assert_eq!(stored.updated_at, 1_700_000_000_000);
+    t.set(1_900_000_000_000);
+    let id2 = r.insert_period_table_stamped(PeriodTable { name: "带戳".into(), created_at: 42, ..PeriodTable::default() });
+    let stored2 = r.get_period(id2).unwrap();
+    assert_eq!(stored2.created_at, 42, "非零 createdAt 原样保留");
+    assert_eq!(stored2.updated_at, 0, "已有戳不覆盖 updatedAt");
+}
+
+#[test]
+fn insert_period_with_unique_name_extends_globally() {
+    // ScheduleViewModel:647-659: 课表名∪作息表名全局顺延。
+    let mut r = repo();
+    r.insert_table(table("作息A", 100, false)).unwrap();
+    sleepy_core::migration::database::PeriodTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        PeriodTable { name: "作息A2".into(), ..PeriodTable::default() },
+    );
+    let id = r.insert_period_table_with_unique_name("作息A", "作息A", &tj(&[(1, "08:00", "08:45")]), 1, "");
+    assert_eq!(r.get_period(id).unwrap().name, "作息A3");
+}

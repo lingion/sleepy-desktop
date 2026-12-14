@@ -333,6 +333,279 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         }
     }
 
+    // ==================== 编辑课表保存落库面(u11p) ====================
+
+    /// 注入时钟毫秒 → 本地日期(hydratedWith 默认参 LocalDate.now(AppClock) 对位)。
+    fn now_date(&self) -> chrono::NaiveDate {
+        chrono::DateTime::from_timestamp_millis((self.now)())
+            .map(|d| d.with_timezone(&chrono::Local).date_naive())
+            .unwrap_or_default()
+    }
+
+    fn require_positive_week_count(&self, table: &TimeTable) {
+        assert!(
+            table.max_week > 0,
+            "Timetable duration must be a positive number of weeks"
+        );
+    }
+
+    /// updateTable(:328-333): 守卫 → capture → 整行覆盖。
+    pub fn update_table_checked(&mut self, table: &TimeTable) {
+        self.require_positive_week_count(table);
+        self.capture_for_undo();
+        self.update_table_row(table).expect("tableDao.update failed");
+    }
+
+    /// updateTableRemappingCourses(:453-489, issue#28 P3): timeJson 变更时
+    /// 课程按绝对时间自适应新节次。边缘课保身份(remapRenumberedEdgeCourses),
+    /// ownTime 课 timeToNode 直接定位, 普通课 remapCourseNodes; 无法映射保持原值。
+    /// previous_time_json = 换绑/解绑前真实生效作息(复合保存显式传入)。
+    pub fn update_table_remapping_courses(
+        &mut self,
+        table: &TimeTable,
+        previous_time_json: Option<&str>,
+    ) {
+        self.require_positive_week_count(table);
+        self.capture_for_undo();
+        let date = self.now_date();
+        ScheduleImportStore::atomic(self, |r| {
+            let current = r.get_table(table.id);
+            let bound = current
+                .as_ref()
+                .and_then(|t| t.period_table_id)
+                .and_then(|id| r.get_period(id));
+            let old_json = match previous_time_json {
+                Some(prev) => prev.to_string(),
+                None => current
+                    .as_ref()
+                    .map(|t| t.hydrated_with(bound.as_ref(), date).time_json)
+                    .unwrap_or_default(),
+            };
+            r.update_table_row(table)?;
+            if table.time_json != old_json {
+                let courses = r.get_courses(table.id);
+                let edges = sleepy_core::time_table::remap_renumbered_edge_courses(
+                    &courses, &old_json, &table.time_json,
+                );
+                for (index, c) in courses.iter().enumerate() {
+                    let remapped = if c.is_irregular_node {
+                        edges[index].clone()
+                    } else if c.own_time {
+                        match sleepy_core::time_table::time_to_node(
+                            &c.start_time, &c.end_time, &table.time_json,
+                        ) {
+                            Some((node, step)) => Course { start_node: node, step, ..c.clone() },
+                            None => c.clone(),
+                        }
+                    } else {
+                        let (node, step) = sleepy_core::time_table::remap_course_nodes(
+                            c.start_node, c.step, &old_json, &table.time_json,
+                        );
+                        Course { start_node: node, step, ..c.clone() }
+                    };
+                    if remapped != *c {
+                        r.update_course_row(&remapped)?;
+                    }
+                }
+            }
+            Ok(())
+        })
+        .expect("updateTableRemappingCourses transaction failed");
+    }
+
+    /// bindPeriodTable(:605-625): 首绑存快照/解绑恢复/换绑只改指针;
+    /// 悬空目标拒绝, 无效动作不拍撤回快照。
+    pub fn bind_period_table(&mut self, table_id: i64, period_id: Option<i64>) {
+        let Some(table) = self.get_table(table_id) else { return };
+        if let Some(pid) = period_id {
+            if self.get_period(pid).is_none() {
+                return;
+            }
+        }
+        if table.period_table_id == period_id {
+            return;
+        }
+        self.capture_for_undo();
+        ScheduleImportStore::atomic(self, |r| {
+            let next = match (table.period_table_id, period_id) {
+                (None, Some(pid)) => table.snapshot_for_bind(pid),
+                (Some(_), None) => table.restored_for_unbind(),
+                _ => TimeTable { period_table_id: period_id, ..table.clone() },
+            };
+            r.update_table_row(&next)
+        })
+        .expect("bindPeriodTable transaction failed");
+    }
+
+    /// updateSharedPeriodPreservingEdgeCourses(:634-651, 事务内调用):
+    /// 共享表时间域变更 → 全部绑定课表边缘课保身份迁移 → 行写入 updatedAt 盖章。
+    fn update_shared_period_preserving_edge_courses(&mut self, period: &PeriodTable) -> Result<(), String> {
+        if let Some(previous) = self.get_period(period.id) {
+            if previous.time_json != period.time_json {
+                let bound_ids: Vec<i64> = self
+                    .get_all_tables()
+                    .into_iter()
+                    .filter(|t| t.period_table_id == Some(period.id))
+                    .map(|t| t.id)
+                    .collect();
+                for table_id in bound_ids {
+                    let courses = self.get_courses(table_id);
+                    let remapped = sleepy_core::time_table::remap_renumbered_edge_courses(
+                        &courses, &previous.time_json, &period.time_json,
+                    );
+                    for (index, c) in remapped.iter().enumerate() {
+                        if *c != courses[index] {
+                            self.update_course_row(c)?;
+                        }
+                    }
+                }
+            }
+        }
+        let stamped = PeriodTable { updated_at: (self.now)(), ..period.clone() };
+        self.update_period_row(&stamped)
+    }
+
+    /// updatePeriodTable(:627-632): capture → 单事务边缘保身份写入。
+    pub fn update_period_table_content(&mut self, period: &PeriodTable) {
+        self.capture_for_undo();
+        ScheduleImportStore::atomic(self, |r| {
+            r.update_shared_period_preserving_edge_courses(period)
+        })
+        .expect("updatePeriodTable transaction failed");
+    }
+
+    /// updateTableMetadata(:347-364): 只写 name/startDate/maxWeek;
+    /// write_time_domain=true 同步写时间域三列(仅解绑场景)。
+    pub fn update_table_metadata(&mut self, table: &TimeTable, write_time_domain: bool) {
+        self.require_positive_week_count(table);
+        let Some(current) = self.get_table(table.id) else { return };
+        self.capture_for_undo();
+        let merged = TimeTable {
+            name: table.name.clone(),
+            start_date: table.start_date.clone(),
+            max_week: table.max_week,
+            time_json: if write_time_domain { table.time_json.clone() } else { current.time_json.clone() },
+            smart_config_json: if write_time_domain { table.smart_config_json.clone() } else { current.smart_config_json.clone() },
+            nodes_per_day: if write_time_domain { table.nodes_per_day } else { current.nodes_per_day },
+            ..current.clone()
+        };
+        if merged != current {
+            self.update_table_row(&merged).expect("updateTableMetadata failed");
+        }
+    }
+
+    /// updateTableMetadataWithPeriodTable(:373-391, 2026-09-23 症状3):
+    /// 元数据 + 共享表内容单快照单事务双写; 兼容列/绑定关系零触碰。
+    pub fn update_table_metadata_with_period_table(&mut self, table: &TimeTable, period: &PeriodTable) {
+        self.require_positive_week_count(table);
+        let Some(current) = self.get_table(table.id) else { return };
+        if self.get_period(period.id).is_none() {
+            return;
+        }
+        self.capture_for_undo();
+        ScheduleImportStore::atomic(self, |r| {
+            let merged = TimeTable {
+                name: table.name.clone(),
+                start_date: table.start_date.clone(),
+                max_week: table.max_week,
+                ..current.clone()
+            };
+            r.update_table_row(&merged)?;
+            r.update_shared_period_preserving_edge_courses(period)
+        })
+        .expect("updateTableMetadataWithPeriodTable transaction failed");
+    }
+
+    /// updateTableMetadataAndBind(:402-442, 2026-09-23 症状3): 元数据 +
+    /// 换绑/解绑(+目标作息内容)单事务。解绑先恢复快照再叠用户编辑时间域;
+    /// 绑定与内容都没变 → 退化纯元数据写(解绑态写时间域)。
+    pub fn update_table_metadata_and_bind(
+        &mut self,
+        table: &TimeTable,
+        period_id: Option<i64>,
+        period_content: Option<&PeriodTable>,
+    ) {
+        self.require_positive_week_count(table);
+        let Some(current) = self.get_table(table.id) else { return };
+        if let Some(pid) = period_id {
+            if self.get_period(pid).is_none() {
+                return;
+            }
+        }
+        if let Some(content) = period_content {
+            if self.get_period(content.id).is_none() {
+                return;
+            }
+        }
+        if current.period_table_id == period_id && period_content.is_none() {
+            self.update_table_metadata(table, period_id.is_none());
+            return;
+        }
+        self.capture_for_undo();
+        ScheduleImportStore::atomic(self, |r| {
+            let next = match (current.period_table_id, period_id) {
+                (None, Some(pid)) => current.snapshot_for_bind(pid),
+                (Some(_), None) => {
+                    let restored = current.restored_for_unbind();
+                    TimeTable {
+                        time_json: table.time_json.clone(),
+                        smart_config_json: table.smart_config_json.clone(),
+                        nodes_per_day: table.nodes_per_day,
+                        ..restored
+                    }
+                }
+                _ => TimeTable { period_table_id: period_id, ..current.clone() },
+            };
+            if let Some(content) = period_content {
+                r.update_shared_period_preserving_edge_courses(content)?;
+            }
+            let merged = TimeTable {
+                name: table.name.clone(),
+                start_date: table.start_date.clone(),
+                max_week: table.max_week,
+                ..next
+            };
+            r.update_table_row(&merged)
+        })
+        .expect("updateTableMetadataAndBind transaction failed");
+    }
+
+    /// insertPeriodTable(:559-565): createdAt==0 → now 盖章 createdAt+updatedAt。
+    pub fn insert_period_table_stamped(&mut self, period: PeriodTable) -> i64 {
+        self.capture_for_undo();
+        let now = (self.now)();
+        let stamped = if period.created_at == 0 {
+            PeriodTable { created_at: now, updated_at: now, ..period }
+        } else {
+            period
+        };
+        PeriodTableDao::insert(&mut SqliteDaos::new(&self.conn), stamped)
+    }
+
+    /// ScheduleViewModel.insertPeriodTableWithUniqueName(:647-659):
+    /// 课表名∪作息表名全局唯一顺延, 空 name 走 default 参与顺延。
+    pub fn insert_period_table_with_unique_name(
+        &mut self,
+        name: &str,
+        default_name: &str,
+        time_json: &str,
+        nodes_per_day: i32,
+        smart_config_json: &str,
+    ) -> i64 {
+        let course_names: Vec<String> = self.get_all_tables().iter().map(|t| t.name.clone()).collect();
+        let period_names: Vec<String> = self.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let unique = sleepy_jw::pipeline::import_policy::suggest_unique_name(
+            name, &course_names, &period_names, default_name,
+        );
+        self.insert_period_table_stamped(PeriodTable {
+            name: unique,
+            nodes_per_day,
+            time_json: time_json.to_string(),
+            smart_config_json: smart_config_json.to_string(),
+            ..PeriodTable::default()
+        })
+    }
+
     /// persistNewGroupHues 装配: prefs 模式 + 主题 anchor → WriteGlue 单点。
     fn persist_hues(&mut self, courses: &[Course]) {
         let mode = self.prefs.get_course_color_mode();
