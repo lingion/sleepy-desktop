@@ -39,7 +39,12 @@ pub fn generate(source: &str, protocol: &str) -> Vec<Course> {
 }
 
 /// JSONObject.text(:91): isNull → "", 否则 optString(key).trim()。
+/// isNull(key) = 键缺位或值为 JSONObject.NULL; API35 口径 optString 对
+/// 显式 null 返回 "null" 串, 故此前置守卫必须先行(基线原文)。
 fn text(map: &Map<String, Value>, key: &str) -> String {
+    if map.get(key).map(Value::is_null).unwrap_or(true) {
+        return String::new();
+    }
     c::trim(&c::opt_string(map, key)).to_string()
 }
 
