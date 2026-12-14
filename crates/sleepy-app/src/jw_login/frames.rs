@@ -115,11 +115,13 @@ pub struct FrameSnapshotList {
     pub frames: Vec<FrameSnapshot>,
 }
 
-/// org.json optString(key, ""): JSON null/缺失 → "", 字符串原文, 其余 toString。
+/// org.json optString(key, "") 安卓 API35 生产面: 缺失 → "";
+/// 显式 JSON null → NULL.toString()="null"(JVM 测试面才回 "");
+/// 字符串原文, 其余 toString。CAPTURE_FRAMES_JS 跨域 frame 的
+/// name/src/html=null 经此成 "null" 文本, html="null" 视为可达 frame。
 fn opt_string(map: &Map<String, Value>, key: &str) -> String {
     match map.get(key) {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
+        None => String::new(),
         Some(other) => orgjson::value_to_string(other),
     }
 }

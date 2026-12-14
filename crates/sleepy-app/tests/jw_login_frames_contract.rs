@@ -368,6 +368,11 @@ fn nankai_course_grid_anchor_and_root_stub_negative() {
 
 // ---------- fromJson 容错 ----------
 
+// optstring-microfix 断言重写: 原断言 outer_html=None 系 JVM 测试面
+// (org.json optString 对 null 回 "" → ifBlank → None); 安卓 API35
+// optString("html","") 对显式 null 返回 "null" → ifBlank 不触发 →
+// outerHTML=Some("null") 视为可达 frame。基线 JwWebViewFrameCapture.kt:97/:105,
+// 双 oracle /tmp/optstring_audit/optstring_null_android_sdk35.txt。
 #[test]
 fn from_json_tolerates_null_html_blocked_and_missing_frames() {
     let parsed = FrameSnapshotList::from_json(
@@ -376,7 +381,7 @@ fn from_json_tolerates_null_html_blocked_and_missing_frames() {
             {"name":"b","src":"","depth":1,"path":[],"html":"<html></html>","blocked":""}]}"#,
     );
     assert_eq!(parsed.frames.len(), 2);
-    assert_eq!(parsed.frames[0].outer_html, None);
+    assert_eq!(parsed.frames[0].outer_html, Some("null".to_string()));
     assert_eq!(parsed.frames[0].blocked_domain.as_deref(), Some("x.example"));
     assert_eq!(parsed.frames[0].parent_path, vec!["(top)".to_string()]);
     assert_eq!(parsed.frames[1].frame_src, None);
@@ -738,4 +743,43 @@ fn blocked_frame_name_falls_back_to_src_tail_then_unknown() {
     ]);
     let blocked = find_blocked_frames(&snaps);
     assert_eq!(blocked, vec!["menu.html@a.edu".to_string(), "unknown@b.edu".to_string()]);
+}
+
+// ---------- optstring-microfix: frames 三类 null 安卓 API35 生产面 ----------
+// CAPTURE_FRAMES_JS 对跨域 frame 显式写 name/src/html=null(基线
+// JwWebViewLoginScreen.kt:2637/2644/2661); 安卓 optString 对显式 null 返回
+// "null" → ifBlank 不触发。对位 JwWebViewFrameCapture.kt:87-113 fromJson。
+
+#[test]
+fn android_frames_name_src_html_null_become_literal_null_text() {
+    let parsed = FrameSnapshotList::from_json(
+        r#"{"ok":true,"url":"u","depth":1,"frames":[
+            {"name":null,"src":null,"depth":1,"path":["(top)"],"html":null,"blocked":""}]}"#,
+    );
+    assert_eq!(1, parsed.frames.len());
+    assert_eq!(Some("null".to_string()), parsed.frames[0].frame_name,
+        "name=null → Some(\"null\"); JVM 面 None");
+    assert_eq!(Some("null".to_string()), parsed.frames[0].frame_src,
+        "src=null → \"null\"; JVM 面 None");
+    assert_eq!(Some("null".to_string()), parsed.frames[0].outer_html,
+        "html=null → outerHTML=\"null\" 视为可达; JVM 面 None 不可达");
+    assert_eq!(None, parsed.frames[0].blocked_domain, "blocked 空串仍 None");
+}
+
+#[test]
+fn android_frames_null_html_counts_as_reachable_in_select_best_frame() {
+    // selectBestFrame 分支对位基线 JwWebViewFrameCapture.kt:87-113 的
+    // outerHTML 可达判定: 唯一 frame html=null 时安卓视为可达 → WrongPage
+    // 带选中路径与 "null" html; JVM 面不可达 → reach 空 → "页面无可读 frame"。
+    let snaps = FrameSnapshotList::from_json(
+        r#"{"ok":true,"url":"https://x.edu/","depth":1,"frames":[
+            {"name":"main","src":"https://x.edu/f","depth":1,"path":["(top)"],"html":null,"blocked":""}]}"#,
+    );
+    let r = select_best_frame(&snaps, 8, None, &NoParsers);
+    assert_eq!(FrameCaptureStatus::WrongPage, r.status);
+    assert_eq!(Some(vec!["(top)".to_string(), "main".to_string()]), r.selected_frame_path,
+        "可达 frame 被选中; JVM 面 reach 空 → None");
+    assert_eq!("null", r.html);
+    assert_eq!("当前页面未检测到课表容器", r.diagnostic_hint,
+        "JVM 面 reach 空 → 页面无可读 frame");
 }
