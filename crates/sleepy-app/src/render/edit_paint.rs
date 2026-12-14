@@ -739,7 +739,8 @@ pub fn show_occurrence_editor(
                     actions.push(A::Delete);
                 }
                 // 修复轮 2 P2: 菜单态同样可关(基线 scrim/返回键 dismiss)。
-                if ui.button(resolve_string("cancel")).clicked() {
+                // 修复轮 3: 两态 dismiss 一律 if(!busy)(基线 :135), 与表单态同判据。
+                if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("cancel"))).clicked() {
                     actions.push(A::Dismiss);
                 }
             } else {
