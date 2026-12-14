@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{NaiveTime, Timelike};
 use sleepy_core::model::Course;
 use sleepy_core::wakeup::compat::grammar::kotlin_trim;
+use sleepy_core::wakeup::compat::orgjson;
 use sleepy_core::time_table::{
     self, course_time_parts, parse_time_slot_rows, TimeSlot,
 };
@@ -342,16 +343,25 @@ pub struct MealBreak {
     pub zone: MealZone,
 }
 
-/// org.json optString 口径: String 原样; Number/Bool 强转字符串;
-/// 显式 null 安卓 API35 口径 → "null"(JVM 测试面才回 ""); 缺失/容器 ""
-/// (MealBreakDetector.kt:40; 容器口径不属本批, 保持现状)。
-fn org_opt_string(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> String {
+/// org.json optString 口径(MealBreakDetector.kt:40, 安卓 API35 生产面):
+/// String 原样; Number/Bool 强转字符串; 显式 null → "null"; 对象/数组 →
+/// toString 紧凑 JSON(键保插入序, 数字 numberToString, 字符串 android_quote);
+/// 缺键 → ""。
+fn org_opt_string(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    order: &orgjson::KeyOrder,
+    key: &str,
+) -> String {
     match obj.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         Some(serde_json::Value::Bool(b)) => b.to_string(),
         Some(serde_json::Value::Null) => "null".to_string(),
-        _ => String::new(),
+        Some(v) => orgjson::ordered_value_to_string(
+            v,
+            order.child(&[key]).unwrap_or(&orgjson::KeyOrder::Leaf),
+        ),
+        None => String::new(),
     }
 }
 
@@ -393,20 +403,24 @@ fn course_crosses(
 /// detect(:32-68): 严格校验(缺数据=不推断, 绝不猜默认铃时);
 /// 空隙 (45,240] 分钟; 中点落午/晚区间; 被课程跨越则弃; 每区唯一才保留。
 pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak> {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(time_json) else {
+    // 基线 JSONArray(timeJson)(MealBreakDetector.kt:33)走 org.json 词法,
+    // 键插入序 LinkedHashMap; 容器 optString 的 toString 键序依赖该入口保序。
+    let Some((value, order)) = orgjson::strict_value_ordered(time_json) else {
         return Vec::new();
     };
     let Some(array) = value.as_array() else { return Vec::new() };
     if array.len() < 2 {
         return Vec::new();
     }
-    for item in array {
+    let array_orders = order.array_items();
+    for (i, item) in array.iter().enumerate() {
         let Some(row) = item.as_object() else { return Vec::new() };
         if !row.contains_key("node") || !row.contains_key("start") || !row.contains_key("end") {
             return Vec::new();
         }
-        if parse_local_time(kotlin_trim(&org_opt_string(row, "start"))).is_none()
-            || parse_local_time(kotlin_trim(&org_opt_string(row, "end"))).is_none()
+        let row_order = array_orders.get(i).unwrap_or(&orgjson::KeyOrder::Leaf);
+        if parse_local_time(kotlin_trim(&org_opt_string(row, row_order, "start"))).is_none()
+            || parse_local_time(kotlin_trim(&org_opt_string(row, row_order, "end"))).is_none()
         {
             return Vec::new();
         }
@@ -681,4 +695,27 @@ pub fn placeholder_expanded_weight(
     required_text_height_dp: f32,
 ) -> f32 {
     ((required_text_height_dp + gap_dp) / row_height_dp).min(0.99)
+}
+
+
+// ---- container-fold: org_opt_string 取值级判别(container-fold 批) ----
+// detect_meal_breaks 对容器/null/空串下游同为整表拒绝, 消费点无判别;
+// 取值级判别锁在本单点(私有函数直接可测), 突变验证见 task-container-fold-report。
+#[cfg(test)]
+mod container_fold_tests {
+    use super::org_opt_string;
+    use sleepy_core::wakeup::compat::orgjson;
+
+    #[test]
+    fn android_grid_opt_string_container_returns_compact_json_insertion_order() {
+        let (value, order) = orgjson::strict_value_ordered(
+            r#"{"start":{"z":1,"a":2},"end":[1,2]}"#,
+        ).unwrap();
+        let row = value.as_object().unwrap();
+        assert_eq!(r#"{"z":1,"a":2}"#, org_opt_string(row, &order, "start"),
+            "对象 → toString 紧凑文本, 插入序 z 前 a 后; 突变回空串/合法钟面即红");
+        assert_eq!("[1,2]", org_opt_string(row, &order, "end"),
+            "数组 → toString 紧凑文本");
+        assert_eq!("", org_opt_string(row, &order, "absent"), "缺键返回空串");
+    }
 }

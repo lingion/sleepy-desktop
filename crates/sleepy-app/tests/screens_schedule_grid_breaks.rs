@@ -301,3 +301,23 @@ fn android_grid_null_clock_fields_reject_whole_table_same_as_empty() {
     let null_end = r#"[{"node":1,"start":"08:00","end":null},{"node":2,"start":"08:55","end":"09:40"}]"#;
     assert!(grid::detect_meal_breaks(null_end, &[]).is_empty());
 }
+
+// ===== container-fold: grid org_opt_string 容器口径行为锁 =====
+// MealBreakDetector.kt:40 optString 安卓口径: 对象/数组 → toString 紧凑 JSON
+// (键保插入序), 该文本 parse_local_time 必失败 → 整表拒绝。
+// 取值路径与 fallback "" / JVM 面下游同为整表拒绝, 消费点无判别(行为锁);
+// 容器 toString 的判别红证归 core time_table 包装, 见 sleepy-core
+// optstring_android_semantics android_time_slot_container_* 五例。
+#[test]
+fn android_grid_container_clock_fields_reject_whole_table() {
+    // 夹具设计成突变可红: 若容器臂被突变回合法钟面(start→"08:00" 或
+    // end→"08:45"), 08:45→12:45 空隙 240 分钟中点 10:45 落午间区,
+    // 整表拒绝断言转红 — 证明断言确实观测容器取值路径(突变验证见报告)。
+    let object_start = r#"[{"node":1,"start":{"z":1,"a":2},"end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
+    assert!(grid::detect_meal_breaks(object_start, &[]).is_empty());
+    let array_end = r#"[{"node":1,"start":"08:00","end":[1,2]},{"node":2,"start":"12:45","end":"13:30"}]"#;
+    assert!(grid::detect_meal_breaks(array_end, &[]).is_empty());
+    // 对照: 同表钟面为合法字符串时该间隙可检出, 证明拒绝来自容器取值而非表结构。
+    let valid = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
+    assert_eq!(1, grid::detect_meal_breaks(valid, &[]).len());
+}
