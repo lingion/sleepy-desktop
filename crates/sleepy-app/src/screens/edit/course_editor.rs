@@ -474,21 +474,22 @@ impl CourseEditor {
     }
 
     /// weekType 切换(:1595-1601): 首次切按周次且无显式选择 → 起止周种子。
-    pub fn set_week_type(&mut self, block_id: i32, week_type: i32) {
+    pub fn set_week_type(&mut self, block_id: i32, week_type: i32, table_max_week: i32) {
+        // 修复轮 2 P3: 周次域真源 = 课表 maxWeek(:328 coerceIn(1,30)), 非课程 end_week。
+        let max_week = table_max_week.clamp(1, 30);
         let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
         if week_type == 3 && b.selected_weeks.is_empty() {
-            let max_week = self.end_week.max(b.end_week).max(1);
-            b.selected_weeks = weeks_from_range(b.start_week, b.end_week, max_week.max(b.end_week));
+            b.selected_weeks = weeks_from_range(b.start_week, b.end_week, max_week);
         }
         b.week_type = week_type;
     }
 
     /// 按周次多选(:1609-1613): toggle 后跨度随选中周更新。
-    pub fn toggle_week_on_block(&mut self, block_id: i32, week: i32) {
-        let max_week = self.end_week.max(1);
+    pub fn toggle_week_on_block(&mut self, block_id: i32, week: i32, table_max_week: i32) {
+        // 修复轮 2 P3: weekSpanOf 域同用课表 maxWeek(:1612)。
+        let max_week = table_max_week.clamp(1, 30);
         let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
         b.selected_weeks = toggle_week(&b.selected_weeks, week);
-        let max_week = max_week.max(b.end_week);
         if let Some((lo, hi)) = week_span_of(&b.selected_weeks, max_week) {
             b.start_week = lo;
             b.end_week = hi;

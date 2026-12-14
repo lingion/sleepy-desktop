@@ -629,13 +629,13 @@ fn block_week_type_switch_seeds_custom_selection_once() {
     let mut ed = CourseEditor::new(None, None, None, 12);
     ed.blocks[0].start_week = 3;
     ed.blocks[0].end_week = 5;
-    ed.set_week_type(1, 3);
+    ed.set_week_type(1, 3, 16);
     assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5], "首次切按周次以起止周为初值");
-    ed.toggle_week_on_block(1, 9);
+    ed.toggle_week_on_block(1, 9, 16);
     assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9]);
     assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (3, 9), "跨度随选中周更新");
-    ed.set_week_type(1, 0);
-    ed.set_week_type(1, 3);
+    ed.set_week_type(1, 0, 16);
+    ed.set_week_type(1, 3, 16);
     assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9], "已有显式选择不被重播种");
 }
 
@@ -706,4 +706,22 @@ fn block_color_switch_and_custom_picker_flow() {
     assert!(ed.block_picker.is_none());
     assert_eq!(ed.blocks[0].color_mode, course_color_mode::CUSTOM);
     assert!(ed.blocks[0].color.starts_with("#FF"));
+}
+
+// ---- 修复轮 2 P3: 周次种子/toggle 域用课表 maxWeek(基线 :328/:1598/:1612), 非课程 end_week ----
+
+#[test]
+fn week_seed_and_toggle_use_table_max_week_not_course_end_week() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    // 导入脏数据: 卡 end_week=40 越课表上界 16。
+    ed.blocks[0].start_week = 14;
+    ed.blocks[0].end_week = 40;
+    ed.set_week_type(1, 3, 16);
+    assert_eq!(ed.blocks[0].selected_weeks, vec![14, 15, 16], "种子夹进课表域 1..16, 不播越界周");
+    // toggle 域同样用课表 maxWeek: 勾 40(域外) → week_span_of 只计域内。
+    ed.toggle_week_on_block(1, 40, 16);
+    assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (14, 16), "跨度按域内选中周");
+    // 域内 toggle 正常。
+    ed.toggle_week_on_block(1, 10, 16);
+    assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (10, 16));
 }

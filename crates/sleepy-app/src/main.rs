@@ -1070,8 +1070,14 @@ impl ShellApp {
             A::BlockPickerConfirm => editor.confirm_block_picker(),
             A::BlockPickerCancel => editor.cancel_block_picker(),
             A::BlockColorMode(id, mode) => editor.set_block_color_mode(id, mode),
-            A::SetWeekType(id, ty) => editor.set_week_type(id, ty),
-            A::ToggleWeekOnBlock(id, week) => editor.toggle_week_on_block(id, week),
+            A::SetWeekType(id, ty) => {
+                let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
+                editor.set_week_type(id, ty, max_week);
+            }
+            A::ToggleWeekOnBlock(id, week) => {
+                let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
+                editor.toggle_week_on_block(id, week, max_week);
+            }
             A::ToggleIrregularNode(id, on) => editor.toggle_irregular_node(id, on),
             A::PickExistingEdge(node) => editor.pick_existing_edge(node),
             A::OpenNewSlot(id, node) => {
