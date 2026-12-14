@@ -32,6 +32,31 @@ pub enum CourseEditAction {
     Rename,
     /// 保存管线对话框回答: Some(0)=确认, Some(1)=第三键, None=返回修改。
     DialogAnswer(Option<usize>),
+    /// 修复轮 1 接线: 打开改组色调色盘(两段式第一段)。
+    OpenGroupPicker,
+    PickerConfirm,
+    PickerCancel,
+    OpenBlockPicker(i32),
+    BlockPickerConfirm,
+    BlockPickerCancel,
+    BlockColorMode(i32, i32),
+    SetWeekType(i32, i32),
+    ToggleWeekOnBlock(i32, i32),
+    ToggleIrregularNode(i32, bool),
+    PickExistingEdge(i32),
+    OpenNewSlot(i32, i32),
+    ConfirmNewSlot(String, String),
+    CancelNewSlot,
+    OpenSlotEdit(i32, String, String),
+    ConfirmSlotEdit(i32, String, String),
+    CancelSlotEdit,
+    ToggleIrregularTime(i32, bool),
+    CancelEdgePick,
+    ToggleIrregularOptions(i32),
+    /// 逐卡节次滑杆写回(卡 id, 起始节, 结束节): step = e-s+1。
+    BlockNodeSlider(i32, i32, i32),
+    /// 逐卡周次滑杆写回(卡 id, 起始周, 结束周)。
+    BlockWeekSlider(i32, i32, i32),
 }
 
 fn fill(key: &str, args: &[&str]) -> String {
@@ -105,6 +130,7 @@ pub fn show_delete_table_confirm(ui: &mut Ui, scheme: &WakeUpColorScheme, messag
 pub fn show_course_editor(
     ui: &mut Ui, scheme: &WakeUpColorScheme, editor: &mut CourseEditor,
     can_save: bool, same_name: bool, simple_summary: &str,
+    base_time_json: &str, max_week: i32,
 ) -> Vec<CourseEditAction> {
     let mut actions = Vec::new();
     let title_key = if editor.editing_course.is_some() { "edit_course" } else { "create_course" };
@@ -163,7 +189,8 @@ pub fn show_course_editor(
                 actions.push(CourseEditAction::ResetGroupColor);
             }
             if ui.button(resolve_string("change_group_color")).clicked() {
-                actions.push(CourseEditAction::PickGroupColor("#FF6750A4".into()));
+                // 修复轮 1 P1: 基线 :581-589 先 ColorPickerDialog 再全组确认, 禁直落常量。
+                actions.push(CourseEditAction::OpenGroupPicker);
             }
         });
     });
@@ -179,7 +206,11 @@ pub fn show_course_editor(
             actions.push(CourseEditAction::ApplyWeeksToAll);
         }
     });
-    // 时段卡。
+    // 时段卡。生效时间表 = 课表 timeJson + 暂存新建槽位 + 槽位时间编辑(:315-323)。
+    let time_json = editor.effective_time_json(Some(base_time_json));
+    let max_std = sleepy_core::time_table::max_standard_node(&time_json);
+    let candidates = sleepy_core::time_table::edge_candidates(&time_json);
+    let source_hex = editor.group_source_color_hex();
     ui.label(resolve_string("meeting_slots"));
     ui.colored_label(scheme.on_surface_variant, resolve_string("meeting_slots_sub"));
     let ids: Vec<i32> = editor.blocks.iter().map(|b| b.id).collect();
@@ -213,9 +244,153 @@ pub fn show_course_editor(
                         }
                     }
                 });
+                let max_std = max_std;
+                let max_week = max_week;
+                let time_json = time_json.as_str();
+                // ---- 修复轮 1 接线: 逐卡节次双头滑杆(MeetingBlockEditor :1518-1549) ----
+                // 标准卡才渲染滑杆; 非常规节次卡走槽位选择。
+                if !block.is_irregular_node {
+                    let (node_start, node_end) = crate::screens::edit::occurrence_editor::slider_display(
+                        block.start_node, block.step, max_std,
+                    );
+                    ui.label(crate::screens::edit::occurrence_editor::node_summary(node_start, node_end));
+                    range_drag(ui, node_start, node_end, 1, max_std, |s, e| {
+                        actions.push(CourseEditAction::BlockNodeSlider(id, s, e));
+                    });
+                    // 幽灵基线: 两值皆非 null 才有(新卡 null → 无幽灵)。
+                    if let (Some(i0), Some(i1)) = (block.initial_start_node, block.initial_step) {
+                        let ghost = crate::screens::edit::occurrence_editor::range_ghost_visible(
+                            (node_start, node_end), Some((i0, i0 + i1 - 1)),
+                        );
+                        if ghost {
+                            ui.colored_label(scheme.on_surface_variant, "◌ 原位置");
+                        }
+                    }
+                }
+                // ---- 非常规选项折叠栏(:1761-1968): 栏头摘要消费已锁 irregular_options_summary ----
+                let summary = crate::screens::edit::meeting_block::irregular_options_summary(
+                    block.is_irregular_node, block.is_irregular_time,
+                    &block.start_time, &block.end_time,
+                    &resolve_string("irregular_node_switch"),
+                    &if block.selected_edge_node != 0 {
+                        fill("edge_node_label", &[&block.selected_edge_node.to_string()])
+                    } else { String::new() },
+                    &resolve_string("irregular_time_switch"),
+                );
+                let sub = if summary.is_empty() { resolve_string("irregular_options_section_sub") } else { summary };
+                if ui.button(format!("{} {sub}", if block.irregular_options_expanded { "▴" } else { "▾" })).clicked() {
+                    block.irregular_options_expanded = !block.irregular_options_expanded;
+                    actions.push(CourseEditAction::ToggleIrregularOptions(id));
+                }
+                if block.irregular_options_expanded {
+                    ui.horizontal(|ui| {
+                        ui.label(resolve_string("irregular_node_switch"));
+                        let mut node_on = block.is_irregular_node;
+                        if ui.checkbox(&mut node_on, "").changed() {
+                            actions.push(CourseEditAction::ToggleIrregularNode(id, node_on));
+                        }
+                    });
+                    ui.colored_label(scheme.on_surface_variant, resolve_string("irregular_node_switch_sub"));
+                    if block.is_irregular_node {
+                        let candidates = &candidates;
+                        if let Some(selected) = candidates.iter().find(|c| c.node == block.selected_edge_node && c.exists) {
+                            ui.label(fill("edge_node_range", &[&selected.node.to_string(), &selected.start, &selected.end]));
+                            if ui.button(resolve_string("irregular_slot_edit_title")
+                                .replace("%1$d", &selected.node.to_string())).clicked() {
+                                actions.push(CourseEditAction::OpenSlotEdit(id, selected.start.clone(), selected.end.clone()));
+                            }
+                        } else {
+                            ui.label(fill("edge_node_label", &[&block.selected_edge_node.to_string()]));
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(resolve_string("irregular_time_switch"));
+                        let mut time_on = block.is_irregular_time;
+                        if ui.checkbox(&mut time_on, "").changed() {
+                            actions.push(CourseEditAction::ToggleIrregularTime(id, time_on));
+                        }
+                    });
+                    ui.colored_label(scheme.on_surface_variant, resolve_string("irregular_time_switch_sub"));
+                    if block.is_irregular_time {
+                        ui.horizontal(|ui| {
+                            ui.label(resolve_string("start_time"));
+                            ui.add(egui::TextEdit::singleline(&mut block.start_time).desired_width(60.0));
+                            ui.label(resolve_string("end_time"));
+                            ui.add(egui::TextEdit::singleline(&mut block.end_time).desired_width(60.0));
+                        });
+                        field(ui, "irregular_duration_label", &mut block.duration_text);
+                    }
+                }
+                // ---- 每卡周次(:1566-1584): 按周次(3)时隐藏滑杆改多选 ----
+                if block.week_type != 3 {
+                    let bw_start = block.start_week.clamp(1, max_week);
+                    let bw_end = (block.end_week).clamp(bw_start, max_week);
+                    ui.label(if bw_start == bw_end {
+                        fill("slot_summary_week_single", &[&bw_start.to_string()])
+                    } else {
+                        fill("slot_summary_week_range", &[&bw_start.to_string(), &bw_end.to_string()])
+                    });
+                    range_drag(ui, bw_start, bw_end, 1, max_week, |s, e| {
+                        actions.push(CourseEditAction::BlockWeekSlider(id, s, e));
+                    });
+                }
+                // 单双周 + 按周次 4 态(:1587-1604)。
+                ui.horizontal(|ui| {
+                    for (ty, key) in [(0, "week_every"), (1, "week_odd"), (2, "week_even"), (3, "week_custom")] {
+                        if ui.selectable_label(block.week_type == ty, resolve_string(key)).clicked() {
+                            actions.push(CourseEditAction::SetWeekType(id, ty));
+                        }
+                    }
+                });
+                if block.week_type == 3 {
+                    ui.label(fill("week_pick_summary", &[&block.selected_weeks.iter()
+                        .filter(|w| **w >= 1 && **w <= max_week).count().to_string()]));
+                    ui.horizontal_wrapped(|ui| {
+                        for week in 1..=max_week {
+                            let selected = block.selected_weeks.contains(&week);
+                            if ui.selectable_label(selected, week.to_string()).clicked() {
+                                actions.push(CourseEditAction::ToggleWeekOnBlock(id, week));
+                            }
+                        }
+                    });
+                }
                 field(ui, "course_teacher", &mut block.teacher);
                 field(ui, "course_room", &mut block.room);
                 field(ui, "course_note", &mut block.note);
+                // ---- 每卡颜色三态(ColorSection :2200-2312) ----
+                ui.horizontal(|ui| {
+                    ui.label(resolve_string("course_color"));
+                    ui.label(resolve_string("color_custom_switch"));
+                    let use_different = block.color_mode != sleepy_core::model::course_color_mode::GROUP;
+                    let mut diff_on = use_different;
+                    if ui.checkbox(&mut diff_on, "").changed() {
+                        let next = if diff_on {
+                            sleepy_core::model::course_color_mode::AUTO
+                        } else {
+                            sleepy_core::model::course_color_mode::GROUP
+                        };
+                        actions.push(CourseEditAction::BlockColorMode(id, next));
+                    }
+                });
+                if block.color_mode == sleepy_core::model::course_color_mode::GROUP {
+                    ui.label(if crate::theme::course_color::has_custom_color_hex(&source_hex) {
+                        source_hex.clone()
+                    } else {
+                        resolve_string("color_group_auto")
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(block.color_mode == sleepy_core::model::course_color_mode::AUTO, "自").clicked() {
+                            actions.push(CourseEditAction::BlockColorMode(id, sleepy_core::model::course_color_mode::AUTO));
+                        }
+                        if ui.button("＋").clicked() {
+                            actions.push(CourseEditAction::OpenBlockPicker(id));
+                        }
+                        if !block.color.is_empty() {
+                            ui.label(&block.color);
+                        }
+                    });
+                }
             }
             for issue in &issues {
                 ui.colored_label(scheme.error, issue);
@@ -269,7 +444,208 @@ pub fn show_course_editor(
                 });
             });
     }
+    // ---- 修复轮 1 接线: 调色盘(ColorPickerDialog)/候选弹层/新建槽位/槽位编辑 ----
+    if let Some(picker) = editor.group_picker.as_mut() {
+        if let Some(a) = show_color_picker(ui, scheme, picker, &resolve_string("course_group_color")) {
+            match a {
+                CourseEditAction::PickerConfirm => actions.push(CourseEditAction::PickerConfirm),
+                CourseEditAction::PickerCancel => actions.push(CourseEditAction::PickerCancel),
+                _ => {}
+            }
+        }
+    }
+    if let Some((_, picker)) = editor.block_picker.as_mut() {
+        if let Some(a) = show_color_picker(ui, scheme, picker, &resolve_string("course_color")) {
+            match a {
+                CourseEditAction::PickerConfirm => actions.push(CourseEditAction::BlockPickerConfirm),
+                CourseEditAction::PickerCancel => actions.push(CourseEditAction::BlockPickerCancel),
+                _ => {}
+            }
+        }
+    }
+    // 候选弹层(EdgeCandidatePickerDialog :1973-2034): Before 升序 + After 升序,
+    // 已有槽位显示默认时间, 新建候选点击进 NewEdgeSlotDialog。
+    if let Some(block_id) = editor.edge_pick_target {
+        let mut answer = None;
+        egui::Window::new(resolve_string("irregular_node_pick"))
+            .collapsible(false).resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    for c in &candidates {
+                        let label = if c.exists {
+                            fill("edge_node_range", &[&c.node.to_string(), &c.start, &c.end])
+                        } else {
+                            fill("irregular_node_new", &[&c.node.to_string()])
+                        };
+                        if ui.selectable_label(false, label).clicked() {
+                            answer = Some(if c.exists {
+                                CourseEditAction::PickExistingEdge(c.node)
+                            } else {
+                                CourseEditAction::OpenNewSlot(block_id, c.node)
+                            });
+                        }
+                    }
+                });
+                if ui.button(resolve_string("cancel")).clicked() {
+                    answer = Some(CourseEditAction::CancelEdgePick);
+                }
+            });
+        actions.extend(answer);
+    }
+    // 新建槽位对话框(NewEdgeSlotDialog :2038-2083): 起止时间两输入 + 添加。
+    if let Some((block_id, candidate)) = editor.new_slot_target.as_mut() {
+        let mut start = candidate.start.clone();
+        let mut end = candidate.end.clone();
+        let mut valid = true;
+        egui::Window::new(fill("irregular_node_new_title", &[&candidate.node.to_string()]))
+            .collapsible(false).resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                ui.label(resolve_string("edge_insert_start_label"));
+                ui.text_edit_singleline(&mut start);
+                ui.label(resolve_string("edge_insert_end_label"));
+                ui.text_edit_singleline(&mut end);
+                valid = parse_ok(&start) && parse_ok(&end);
+                if ui.add_enabled(valid, egui::Button::new(resolve_string("edge_insert_ok"))).clicked() {
+                    actions.push(CourseEditAction::ConfirmNewSlot(start.clone(), end.clone()));
+                    let _ = block_id;
+                }
+                if ui.button(resolve_string("cancel")).clicked() {
+                    actions.push(CourseEditAction::CancelNewSlot);
+                }
+            });
+    }
+    // 槽位默认时间编辑对话框(SlotEditDialog :2087-2134)。
+    if let Some((node, start, end)) = editor.slot_edit_target.as_mut() {
+        let mut valid = true;
+        egui::Window::new(resolve_string("irregular_slot_edit_title").replace("%1$d", &node.to_string()))
+            .collapsible(false).resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                ui.label(resolve_string("edge_insert_start_label"));
+                ui.text_edit_singleline(start);
+                ui.label(resolve_string("edge_insert_end_label"));
+                ui.text_edit_singleline(end);
+                valid = parse_ok(start) && parse_ok(end);
+                if ui.add_enabled(valid, egui::Button::new(resolve_string("edge_insert_ok"))).clicked() {
+                    actions.push(CourseEditAction::ConfirmSlotEdit(*node, start.clone(), end.clone()));
+                }
+                if ui.button(resolve_string("cancel")).clicked() {
+                    actions.push(CourseEditAction::CancelSlotEdit);
+                }
+            });
+    }
     actions
+}
+
+fn parse_ok(v: &str) -> bool {
+    crate::screens::edit::validation::parse_hm(v).is_some()
+}
+
+/// ColorPickerDialog 绘制(:54-152): SV 面板 + 色相滑条 + 预览/hex + 确定/取消。
+pub fn show_color_picker(
+    ui: &mut Ui, scheme: &WakeUpColorScheme, picker: &mut crate::screens::edit::color_picker::ColorPickerState,
+    title: &str,
+) -> Option<CourseEditAction> {
+    let mut action = None;
+    egui::Window::new(title)
+        .collapsible(false).resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .show(ui.ctx(), |ui| {
+            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相)。
+            let (w, h) = (260.0, 160.0);
+            let (resp, painter) = ui.allocate_painter(egui::vec2(w, h), egui::Sense::click_and_drag());
+            let rect = resp.rect;
+            let base = crate::theme::custom::CustomSchemeDeriver::hsv_to_color(picker.hue, 1.0, 1.0);
+            let n = 16;
+            for i in 0..n {
+                for j in 0..n {
+                    let s = (i as f32 + 0.5) / n as f32;
+                    let v = 1.0 - (j as f32 + 0.5) / n as f32;
+                    painter.rect_filled(
+                        egui::Rect::from_min_max(
+                            egui::pos2(rect.left() + rect.width() * i as f32 / n as f32, rect.top() + rect.height() * j as f32 / n as f32),
+                            egui::pos2(rect.left() + rect.width() * (i as f32 + 1.0) / n as f32, rect.top() + rect.height() * (j as f32 + 1.0) / n as f32),
+                        ),
+                        0.0,
+                        crate::theme::custom::CustomSchemeDeriver::hsv_to_color(picker.hue, s, v),
+                    );
+                }
+            }
+            let _ = base;
+            if resp.dragged() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    picker.set_sv(
+                        ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
+                        (1.0 - (p.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+                    );
+                }
+            }
+            // 色相滑条(48dp 高)。
+            let (slider, painter) = ui.allocate_painter(egui::vec2(w, 24.0), egui::Sense::click_and_drag());
+            let r = slider.rect;
+            for i in 0..64 {
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(r.left() + r.width() * i as f32 / 64.0, r.top()),
+                        egui::pos2(r.left() + r.width() * (i as f32 + 1.0) / 64.0, r.bottom()),
+                    ),
+                    0.0,
+                    crate::theme::custom::CustomSchemeDeriver::hsv_to_color(360.0 * i as f32 / 64.0, 1.0, 1.0),
+                );
+            }
+            if slider.dragged() || slider.clicked() {
+                if let Some(p) = slider.interact_pointer_pos() {
+                    picker.set_hue(360.0 * ((p.x - r.left()) / r.width()).clamp(0.0, 1.0));
+                }
+            }
+            // 预览 + hex + 幽灵基线标记。
+            ui.horizontal(|ui| {
+                let (preview, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                ui.painter().circle_filled(preview.center(), 16.0, picker.current_color());
+                ui.colored_label(scheme.on_surface_variant, picker.current_hex());
+                if picker.ghost_visible() {
+                    ui.colored_label(scheme.on_surface_variant, "◌ 原色相");
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(resolve_string("ok")).fill(scheme.primary)).clicked() {
+                    action = Some(CourseEditAction::PickerConfirm);
+                }
+                if ui.button(resolve_string("cancel")).clicked() {
+                    action = Some(CourseEditAction::PickerCancel);
+                }
+            });
+        });
+    action
+}
+
+/// 整数双头滑杆(IntRangeSlider 整数档): 起点/终点两柄 + steps 离散; snapRangeToInt 对位。
+fn range_drag(ui: &mut Ui, start: i32, end: i32, min: i32, max: i32, mut on_change: impl FnMut(i32, i32)) {
+    if max < min + 1 {
+        return;
+    }
+    let (resp, painter) = ui.allocate_painter(egui::vec2(ui.available_width(), 28.0), egui::Sense::click_and_drag());
+    let r = resp.rect.shrink2(egui::vec2(10.0, 9.0));
+    let x_of = |v: i32| r.left() + (v - min) as f32 / (max - min) as f32 * r.width();
+    painter.line_segment([egui::pos2(r.left(), r.center().y), egui::pos2(r.right(), r.center().y)],
+        egui::Stroke::new(4.0, egui::Color32::from_gray(120)));
+    painter.line_segment([egui::pos2(x_of(start), r.center().y), egui::pos2(x_of(end), r.center().y)],
+        egui::Stroke::new(6.0, ui.visuals().selection.bg_fill));
+    for v in [start, end] {
+        painter.circle_filled(egui::pos2(x_of(v), r.center().y), 10.0, ui.visuals().selection.bg_fill);
+    }
+    if resp.dragged() || resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            // 按下即吸附最近 thumb, 绝对落档(material3 RangeSlider 口径)。
+            let frac = ((p.x - r.left()) / r.width()).clamp(0.0, 1.0);
+            let v = min + (frac * (max - min) as f32).round() as i32;
+            let pick_start = (p.x - x_of(start)).abs() <= (p.x - x_of(end)).abs();
+            let (s, e) = if pick_start { (v, end.max(v)) } else { (start.min(v), v) };
+            on_change(s.clamp(min, max), e.clamp(min, max));
+        }
+    }
 }
 
 /// 同名课程提示(单段红字 + 改名在前/修改在后)。

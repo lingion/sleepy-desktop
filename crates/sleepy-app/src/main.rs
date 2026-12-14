@@ -961,6 +961,59 @@ impl ShellApp {
                 let today = self.data_now().date();
                 editor.answer(&mut self.repo, index, today);
             }
+            // ---- 修复轮 1 接线: 调色盘/弹层/逐卡控件动作 ----
+            A::OpenGroupPicker => editor.open_group_picker(),
+            A::PickerConfirm => { editor.confirm_picker(); }
+            A::PickerCancel => editor.cancel_picker(),
+            A::OpenBlockPicker(id) => editor.open_block_picker(id),
+            A::BlockPickerConfirm => editor.confirm_block_picker(),
+            A::BlockPickerCancel => editor.cancel_block_picker(),
+            A::BlockColorMode(id, mode) => editor.set_block_color_mode(id, mode),
+            A::SetWeekType(id, ty) => editor.set_week_type(id, ty),
+            A::ToggleWeekOnBlock(id, week) => editor.toggle_week_on_block(id, week),
+            A::ToggleIrregularNode(id, on) => editor.toggle_irregular_node(id, on),
+            A::PickExistingEdge(node) => editor.pick_existing_edge(node),
+            A::OpenNewSlot(id, node) => {
+                let time_json = self.pipeline.effective_render_time_json()
+                    .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
+                let json = editor.effective_time_json(Some(&time_json));
+                if let Some(c) = sleepy_core::time_table::edge_candidates(&json)
+                    .into_iter().find(|c| c.node == node && !c.exists)
+                {
+                    editor.open_new_slot(id, c);
+                }
+            }
+            A::ConfirmNewSlot(start, end) => editor.confirm_new_slot(&start, &end),
+            A::CancelNewSlot => editor.cancel_new_slot(),
+            A::OpenSlotEdit(_, start, end) => {
+                let node = editor.edge_pick_target.or(editor.blocks.iter()
+                    .find(|b| b.is_irregular_node).map(|b| b.selected_edge_node));
+                if let Some(node) = node {
+                    editor.slot_edit_target = Some((node, start, end));
+                }
+            }
+            A::ConfirmSlotEdit(node, start, end) => editor.confirm_slot_edit(node, &start, &end),
+            A::CancelSlotEdit => editor.slot_edit_target = None,
+            A::ToggleIrregularTime(id, on) => {
+                let time_json = self.pipeline.effective_render_time_json()
+                    .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
+                let json = editor.effective_time_json(Some(&time_json));
+                editor.toggle_irregular_time(id, on, &json);
+            }
+            A::CancelEdgePick => editor.edge_pick_target = None,
+            A::ToggleIrregularOptions(_) => {}
+            A::BlockNodeSlider(id, s, e) => {
+                if let Some(b) = editor.blocks.iter_mut().find(|b| b.id == id) {
+                    b.start_node = s;
+                    b.step = e - s + 1;
+                }
+            }
+            A::BlockWeekSlider(id, s, e) => {
+                if let Some(b) = editor.blocks.iter_mut().find(|b| b.id == id) {
+                    b.start_week = s;
+                    b.end_week = e;
+                }
+            }
         }
     }
 
@@ -1960,8 +2013,12 @@ impl ShellApp {
         let same_name = editor.same_name_course(&courses).is_some();
         let summary = self.pipeline.effective_current_table()
             .map(|t| editor.schedule_summary(t)).unwrap_or_default();
+        let base_time_json = self.pipeline.effective_render_time_json()
+            .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
+        let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
         let actions = sleepy_app::render::edit_paint::show_course_editor(
             ui, scheme, &mut editor, can_save, same_name, &summary,
+            &base_time_json, max_week,
         );
         if let Some(err) = editor.save_error.clone() {
             styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
