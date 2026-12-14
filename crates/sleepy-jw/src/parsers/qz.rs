@@ -77,6 +77,8 @@ pub struct NoTable {
     pub confidence: i32,
     pub matched_features: Vec<String>,
     pub exception: Option<&'static str>,
+    /// 基线 JwParseException.message(JwQzParser.kt:148-149)逐字。
+    pub message: &'static str,
 }
 
 /// Kotlin Elements.text: 逐元素 Jsoup text 以单空格连接。
@@ -450,6 +452,7 @@ pub fn generate(variant: Variant, source: &str) -> Result<Vec<Course>, NoTable> 
             confidence: confidence(variant, source),
             matched_features: matched_features(variant, source),
             exception: Some("NO_TABLE_CONTAINER_MARKER"),
+            message: "页面缺少 #kbtable，可能未到达课表页/选错教务类型",
         });
     };
     let mut courses = Vec::new();

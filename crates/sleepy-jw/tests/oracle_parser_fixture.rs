@@ -247,6 +247,7 @@ fn qz_missing_kbtable_throws_recognizable_parse_exception() {
             .err()
             .unwrap_or_else(|| panic!("{path}: 缺表必须 Err"));
         assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception, "{path}");
+        assert!(!err.message.trim().is_empty(), "{path}: 异常 message 不得为空");
         let out = parser_for("qz", &html).unwrap_or_else(|e| panic!("{path}: registry Err {e}"));
         assert_eq!(Some("NO_TABLE_CONTAINER_MARKER".to_string()), out.exception, "{path} registry exception");
         assert!(out.courses.is_empty(), "{path}: 缺表不得产课");
