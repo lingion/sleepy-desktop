@@ -6,6 +6,7 @@
 pub mod ahmu;
 pub mod bfa;
 pub mod ccibe;
+pub mod cdut;
 pub mod cf;
 pub mod cf_new;
 pub mod chaoxing;
@@ -24,6 +25,7 @@ pub mod fstvc;
 pub mod gdbh;
 pub mod gdei;
 pub mod gliet;
+pub mod gzhuyjs;
 pub mod hbmzu;
 pub mod jlu_post;
 pub mod jxau;

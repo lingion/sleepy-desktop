@@ -822,12 +822,25 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             matched_features: crate::parsers::shcc::matched_features(html),
             exception: None,
         }),
+        // jw-5 长尾小校 CdutGzhuyjs 组。
+        "cdut" => Some(ParserOutput {
+            courses: crate::parsers::cdut::generate(html),
+            confidence: crate::parsers::cdut::confidence(html),
+            matched_features: crate::parsers::cdut::matched_features(html),
+            exception: None,
+        }),
+        "gzhuyjs" => Some(ParserOutput {
+            courses: crate::parsers::gzhuyjs::generate(html),
+            confidence: crate::parsers::gzhuyjs::confidence(html),
+            matched_features: crate::parsers::gzhuyjs::matched_features(html),
+            exception: None,
+        }),
         _ => None,
     }
 }
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 153] = [
+pub const IMPLEMENTED_KEYS: [&str; 155] = [
     "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
     "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
     "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
@@ -869,6 +882,7 @@ pub const IMPLEMENTED_KEYS: [&str; 153] = [
     "hbmzu", "nua", "stum",
     "nyist", "jxau",
     "ccibe", "cppu", "shcc",
+    "cdut", "gzhuyjs",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
