@@ -233,13 +233,11 @@ pub fn parse_time_slot_rows(time_json: &str) -> Vec<TimeSlotRow> {
             })
             .collect::<Vec<_>>()
     };
-    // 基线 JSONArray(timeJson) 构造路径: org.json 词法(宽容单引号/裸键/尾逗号),
+    // 基线 JSONArray(timeJson)(:445)构造路径: 安卓 API35 词法(单引号/裸键
+    // 宽容, 拒对象尾逗号/NaN/Inf, 数组尾逗号 JavaNull 占位, 尾部垃圾容忍),
     // 键插入序 LinkedHashMap。serde_json 默认 Map=BTreeMap 字母序且严格解析,
-    // 容器 toString 键序与解析宽容度都会偏离, 故走 compat orgjson 保序入口。
-    let Some((value, order)) = crate::wakeup::compat::orgjson::strict_value_ordered(time_json) else {
-        return fallback();
-    };
-    let Some(arr) = value.as_array() else {
+    // compat JVM 词法器对脏数据过宽, 故走 android_array_construct(修复轮 P1)。
+    let Some((arr, order)) = crate::wakeup::compat::orgjson::android_array_construct(time_json) else {
         return fallback();
     };
     let array_orders = order.array_items();

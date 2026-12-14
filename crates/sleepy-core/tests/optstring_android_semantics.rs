@@ -166,3 +166,75 @@ fn android_orgjson_ordered_value_to_string_with_sidecar_keeps_insertion_order() 
         orgjson::ordered_value_to_string(&value, &order),
         "sidecar 保序: z 前 a 后, 嵌套 y 前 x 后; numberToString 1.0→1, -0.0→-0");
 }
+
+// ---- container-fold 修复轮 1: 安卓 API35 JSONArray 构造词法面(保序) ----
+// 评审 P1: strict_value_ordered 是 JVM org.json 宽容面(对象尾逗号接受/
+// NaN/Infinity 落串/字面量大小写敏感/整数只走十进制且拒尾随垃圾);
+// 安卓 API35 JSONArray(JSONTokener) 构造: 对象尾逗号/NaN/Infinity/裸数字键
+// 抛异常 → TimeTableUtils.parseTimeSlotRowsUncached catch → 12 行智能默认;
+// 保留数组尾逗号(JavaNull 占位, 转对象失败同样整表回退)/单引号/无引号键/
+// 尾部垃圾容忍(控制器裁决 progress.md:734)。
+
+#[test]
+fn android_time_slot_constructor_rejects_object_trailing_comma() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":"08:45",}]"#);
+    assert_eq!(12, rows.len(),
+        "对象尾逗号安卓构造抛 JSONException → 12 行智能默认; JVM 面接受 → 1 行");
+    assert_eq!("08:00", rows[0].start, "回退后 node1 智能默认 08:00");
+}
+
+#[test]
+fn android_time_slot_constructor_rejects_nan_and_infinity_literals() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":NaN,"end":"08:45"}]"#);
+    assert_eq!(12, rows.len(),
+        "NaN 先落 Double 再被 checkDouble 拒(构造期 JSONException) → 12 行; JVM 面落串 \"NaN\" → 1 行");
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":Infinity,"end":"08:45"}]"#);
+    assert_eq!(12, rows.len(), "Infinity 同 NaN 拒(不落串) → 12 行");
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":-Infinity,"end":"08:45"}]"#);
+    assert_eq!(12, rows.len(), "-Infinity 同拒 → 12 行");
+}
+
+#[test]
+fn android_time_slot_constructor_tolerates_trailing_garbage_after_array() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":"08:45"}] 尾部垃圾"#);
+    assert_eq!(1, rows.len(),
+        "安卓 JSONArray(JSONTokener) 只取 nextValue, 尾部垃圾容忍 → 1 行; JVM 面全量消费拒绝 → 12 行");
+}
+
+#[test]
+fn android_time_slot_constructor_accepts_single_quotes_and_unquoted_keys() {
+    let rows = parse_time_slot_rows(r#"[{node:1,start:'08:00',end:'08:45'}]"#);
+    assert_eq!(1, rows.len(), "单引号/裸键安卓 tolerant → 1 行");
+    assert_eq!("08:00", rows[0].start);
+}
+
+#[test]
+fn android_time_slot_constructor_array_trailing_comma_placeholder_fails_row_object() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":"08:45"},]"#);
+    assert_eq!(12, rows.len(),
+        "数组尾逗号追加 JavaNull 占位, getJSONObject 失败 → 整表回退 12 行");
+}
+
+#[test]
+fn android_time_slot_constructor_case_insensitive_literals() {
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":NULL,"end":"08:45"}]"#);
+    assert_eq!(1, rows.len());
+    assert_eq!("null", rows[0].start, "NULL 忽略大小写 → JSONObject.NULL → optString \"null\"");
+    let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":TRUE, "edge":null}]"#);
+    assert_eq!(1, rows.len(), "TRUE 忽略大小写 → Bool(true), 不强拒");
+}
+
+#[test]
+fn android_time_slot_constructor_hex_and_octal_numbers() {
+    let rows = parse_time_slot_rows(r#"[{"node":0x10,"start":"08:00","end":"08:45"}]"#);
+    assert_eq!(16, rows[0].node, "0x10 → 16(十六进制去前缀解析)");
+    let rows = parse_time_slot_rows(r#"[{"node":010,"start":"08:00","end":"08:45"}]"#);
+    assert_eq!(8, rows[0].node, "前导 0 且长度>1 → 八进制 010 = 8; JVM 面十进制 10");
+}
+
+#[test]
+fn android_time_slot_constructor_rejects_bare_numeric_object_key() {
+    let rows = parse_time_slot_rows(r#"[{1:2,"start":"08:00","end":"08:45"}]"#);
+    assert_eq!(12, rows.len(),
+        "readObject 键必须 String, 裸数字键解析成 Int → JSONException → 12 行");
+}

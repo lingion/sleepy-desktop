@@ -403,12 +403,12 @@ fn course_crosses(
 /// detect(:32-68): 严格校验(缺数据=不推断, 绝不猜默认铃时);
 /// 空隙 (45,240] 分钟; 中点落午/晚区间; 被课程跨越则弃; 每区唯一才保留。
 pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak> {
-    // 基线 JSONArray(timeJson)(MealBreakDetector.kt:33)走 org.json 词法,
-    // 键插入序 LinkedHashMap; 容器 optString 的 toString 键序依赖该入口保序。
-    let Some((value, order)) = orgjson::strict_value_ordered(time_json) else {
+    // 基线 JSONArray(timeJson)(MealBreakDetector.kt:33)走安卓 API35 词法
+    // (拒对象尾逗号/NaN/Inf, 尾部垃圾容忍), 键插入序 LinkedHashMap;
+    // 容器 optString 的 toString 键序依赖该入口保序(修复轮 P1)。
+    let Some((array, order)) = orgjson::android_array_construct(time_json) else {
         return Vec::new();
     };
-    let Some(array) = value.as_array() else { return Vec::new() };
     if array.len() < 2 {
         return Vec::new();
     }
