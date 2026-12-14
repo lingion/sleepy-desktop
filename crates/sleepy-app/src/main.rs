@@ -1086,10 +1086,12 @@ impl ShellApp {
             }
             A::ConfirmNewSlot(start, end) => editor.confirm_new_slot(&start, &end),
             A::CancelNewSlot => editor.cancel_new_slot(),
-            A::OpenSlotEdit(_, start, end) => {
-                let node = editor.edge_pick_target.or(editor.blocks.iter()
-                    .find(|b| b.is_irregular_node).map(|b| b.selected_edge_node));
-                if let Some(node) = node {
+            A::OpenSlotEdit(block_id, start, end) => {
+                // 修复轮 2 P2: 恒用被点卡自己的槽位节点(基线 :875/:1868-1875
+                // onEditSlot(selected.node,...) — selected 属被点卡), 禁取首张非常规卡。
+                if let Some(node) = editor.blocks.iter()
+                    .find(|b| b.id == block_id).map(|b| b.selected_edge_node)
+                {
                     editor.slot_edit_target = Some((node, start, end));
                 }
             }
@@ -4608,6 +4610,45 @@ mod host_detail_wiring {
         let rows = app.repo.get_courses(a.table_id);
         let changed = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
         assert_eq!(changed.step, 4, "拉伸跨度落库");
+    }
+
+    #[test]
+    fn open_slot_edit_targets_the_clicked_cards_own_node_not_first_irregular_card() {
+        // 修复轮 2 P2: 两张非常规卡绑不同槽位, 点第二张卡「编辑默认时间」
+        // 必须打开并确认第二张卡的槽位(基线 :875/:1868-1875 恒用被点卡节点)。
+        let (mut app, a, _b) = detail_app();
+        app.open_course_edit(Some(a.clone()), None);
+        let (id1, id2, node1, node2) = {
+            let ed = app.course_editor.as_mut().unwrap();
+            ed.add_slot();
+            let n = ed.blocks.len();
+            let id1 = ed.blocks[n - 2].id;
+            let id2 = ed.blocks[n - 1].id;
+            ed.blocks[n - 2].is_irregular_node = true;
+            ed.blocks[n - 2].selected_edge_node = 0;
+            ed.blocks[n - 1].is_irregular_node = true;
+            ed.blocks[n - 1].selected_edge_node = 13;
+            (id1, id2, 0, 13)
+        };
+        // 点第二张卡的编辑入口(携带该卡 start/end)。
+        app.handle_course_edit_action(
+            sleepy_app::render::edit_paint::CourseEditAction::OpenSlotEdit(
+                id2, "21:00".into(), "21:45".into(),
+            ),
+        );
+        let target = app.course_editor.as_ref().unwrap().slot_edit_target.clone().unwrap();
+        assert_eq!(target.0, node2, "被点第二张卡的节点 13, 不是首张非常规卡的 0");
+        app.handle_course_edit_action(
+            sleepy_app::render::edit_paint::CourseEditAction::ConfirmSlotEdit(
+                target.0, "21:05".into(), "21:50".into(),
+            ),
+        );
+        let edits = &app.course_editor.as_ref().unwrap().pending_edge_edits;
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].node, node2, "暂存编辑落在被点卡槽位");
+        // 另一卡节点零波及。
+        assert!(!edits.iter().any(|e| e.node == node1));
+        let _ = id1;
     }
 
     #[test]
