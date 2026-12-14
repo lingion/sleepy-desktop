@@ -1990,8 +1990,8 @@ impl ShellApp {
         }
     }
 
-    /// course-edit 批: 删表确认链(确认 → repo.deleteTable → VM:694-708 语义:
-    /// manualSelectDone=false + 回退选表; 取消零写入)。
+    /// course-edit 批: 删表确认链(确认 → repo.deleteTable → VM:694-699 两行语义:
+    /// manualSelectDone 复位, 不选表不改默认; 取消零写入)。
     fn paint_delete_table_confirm(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
         let Some(tid) = self.delete_table_confirm else { return };
         let Some(table) = self.repo.get_table(tid) else {
@@ -2013,21 +2013,15 @@ impl ShellApp {
         }
     }
 
-    /// ScheduleViewModel.deleteTable(:694-699) + discardNewTableAndAwait(:707-717)
-    /// 回退语义: 删表 → manualSelectDone 清除 → 回退选表(fallback ?: default ?: first)。
+    /// ScheduleViewModel.deleteTable(:694-699) 两行语义: repo.deleteTable(id) +
+    /// manualSelectDone=false; 不 selectTable 不 setDefault, 选中态交回 loadTables
+    /// 按 prefs/default 自动解析。回退选表(fallback ?: default ?: first)只属
+    /// pendingNew 丢弃路径 discardNewTableAndAwait(:707-717), 由 tables::
+    /// fallback_table_after_discard 供该入口消费(入口归 app-closeout 批)。
     fn confirm_delete_table(&mut self, tid: i64) {
-        let fallback = if self.pipeline.selected_table_id() == Some(tid) { None }
-            else { self.pipeline.selected_table_id() };
         self.repo.delete_table(tid);
+        self.pipeline.reset_manual_selection();
         self.reload_data();
-        let remaining = self.repo.get_all_tables();
-        if let Some(target) = sleepy_app::screens::manage::tables::fallback_table_after_discard(
-            &remaining, tid, fallback,
-        ) {
-            let now = self.data_now();
-            self.pipeline.select_table(&mut self.repo, target, now);
-            self.reload_data();
-        }
         self.close_subpage();
     }
 
@@ -4319,7 +4313,9 @@ mod host_detail_wiring {
     }
 
     #[test]
-    fn delete_table_confirm_executes_repo_delete_and_falls_back() {
+    fn delete_table_confirm_matches_baseline_two_line_semantics() {
+        // 修复轮 1 P1: 基线 deleteTable(:694-699) = repo.deleteTable + manualSelectDone=false,
+        // 不 selectTable 不 setDefault; 回退选表只属 pendingNew 的 discardNewTableAndAwait。
         let (mut app, a, _b) = detail_app();
         let tid = a.table_id;
         let second = app.repo.insert_table(TimeTable {
@@ -4327,13 +4323,45 @@ mod host_detail_wiring {
             ..TimeTable::default()
         }).unwrap();
         app.reload_data();
-        app.open_edit_table(tid);
-        app.delete_table_confirm = Some(tid);
-        app.confirm_delete_table(tid);
-        assert!(app.repo.get_table(tid).is_none(), "确认 → repo 删除");
-        assert_eq!(app.repo.get_courses(tid), vec![], "课程级联删除");
-        assert_eq!(app.pipeline.selected_table_id(), Some(second), "回退选现存表");
+        // 用户手选表 B(manualSelectDone=true), 在 B 的编辑页删掉 B。
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, second, now);
+        assert!(app.pipeline.manual_select_done(), "手选后 manual=true 前提");
+        let default_before = app.repo.get_default_table().map(|t| t.id);
+        app.open_edit_table(second);
+        app.delete_table_confirm = Some(second);
+        app.confirm_delete_table(second);
+        assert!(app.repo.get_table(second).is_none(), "确认 → repo 删除");
+        assert_eq!(app.repo.get_courses(second), vec![], "课程级联删除");
+        assert!(!app.pipeline.manual_select_done(), "删除后 manual 复位交回自动解析");
+        // 手选 B 时基线 selectTable 已 setDefault(B): 删 B 默认随之消失属基线语义;
+        // 不变量 = 删除动作不得把默认移交给幸存表(旧实现 fallback select_table 会擅改)。
+        let default_after = app.repo.get_default_table().map(|t| t.id);
+        assert!(
+            default_after.is_none() || default_after == default_before,
+            "默认表不被删表动作移交给幸存表: {default_after:?}"
+        );
+        assert_ne!(default_after, Some(tid), "默认不得被擅改为甲表");
         assert!(app.subpages.is_empty(), "删除后收编辑页");
+    }
+
+    #[test]
+    fn delete_non_current_table_has_no_selection_or_default_side_effect() {
+        // 基线此路径零选表动作: 删非当前表, 当前选中/默认表原样。
+        let (mut app, a, _b) = detail_app();
+        let current = a.table_id;
+        let other = app.repo.insert_table(TimeTable {
+            name: "丙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        let default_before = app.repo.get_default_table().map(|t| t.id);
+        let selected_before = app.pipeline.selected_table_id();
+        app.confirm_delete_table(other);
+        assert!(app.repo.get_table(other).is_none());
+        assert_eq!(app.pipeline.selected_table_id(), selected_before, "删非当前表零选表动作");
+        assert_eq!(app.repo.get_default_table().map(|t| t.id), default_before);
+        let _ = current;
     }
 
     #[test]

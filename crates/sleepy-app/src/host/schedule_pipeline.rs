@@ -98,6 +98,18 @@ impl SchedulePipeline {
         self.refresh_widgets_requests += 1;
     }
 
+    /// course-edit 修复轮 1: manualSelectDone 只读面(宿主不变量锁消费)。
+    pub fn manual_select_done(&self) -> bool {
+        self.manual_select_done
+    }
+
+    /// ScheduleViewModel.deleteTable(:694-699) 第二行: `manualSelectDone = false` —
+    /// 常规删表后选中态交回 loadTables 流按 prefs/default 自动解析;
+    /// 不 selectTable 不 setDefault(回退选表只属 discardNewTableAndAwait :707-717)。
+    pub fn reset_manual_selection(&mut self) {
+        self.manual_select_done = false;
+    }
+
     pub fn selected_table_id(&self) -> Option<i64> {
         self.selected_table_id
     }
