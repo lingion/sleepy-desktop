@@ -135,12 +135,13 @@ pub struct UpdateInfo {
     pub is_update_available: bool,
 }
 
-/// org.json optString 语义 (UpdateInfo.kt:34-35): 缺失/NULL → "";
+/// org.json optString 语义 (UpdateInfo.kt:34-35) 安卓 API35 生产面:
+/// 缺失 → ""; 显式 JSON null → "null"(JVM 测试面才回 "");
 /// 字符串原样, 数字/布尔强转, 嵌套对象/数组返回紧凑 JSON 文本。
 /// 消费 core wakeup::compat::orgjson::value_to_string 单点。
 fn opt_string(value: Option<&serde_json::Value>) -> String {
     match value {
-        None | Some(serde_json::Value::Null) => String::new(),
+        None => String::new(),
         Some(v) => sleepy_core::wakeup::compat::orgjson::value_to_string(v),
     }
 }

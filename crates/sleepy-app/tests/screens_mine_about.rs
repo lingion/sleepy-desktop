@@ -246,10 +246,13 @@ fn parse_release_accepts_new_naming_and_prefers_legacy_when_both() {
     assert_eq!(info.download_url, "https://example.com/new.apk");
 }
 
+// optstring-microfix 断言重写: 原断言 body=null 得 "" 系 JVM 测试面;
+// 安卓 API35 optString 对显式 null 返回 "null", 缺失才 ""。
+// 基线 UpdateInfo.kt:34-35, 双 oracle optstring_null_android_sdk35.txt。
 #[test]
-fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_empty() {
-    // UpdateInfo.kt:34-35 org.json optString: 嵌套对象/数组返回其 JSON 文本,
-    // JSONObject.NULL 与缺失返回 ""; core wakeup::compat::orgjson 单点语义。
+fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_literal() {
+    // UpdateInfo.kt:34-35 org.json optString 安卓口径: 嵌套对象/数组返回其
+    // JSON 文本, 显式 null → "null", 缺失 → ""; core orgjson 单点语义。
     let nested = "{\"tag_name\":\"v1.0.32\",\"body\":{\"zh\":\"修复\",\"en\":\"fix\"},\"assets\":[\
 {\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":{\"host\":\"https://example.com\",\"path\":\"/a.apk\"}}]}";
     let info = parse_release_json(nested, "1.0.31", "arm64-v8a").unwrap();
@@ -261,7 +264,10 @@ fn parse_release_opt_string_coerces_objects_arrays_to_json_text_and_null_to_empt
     assert_eq!(info.changelog, "[1,\"a\",null]");
     let null_body = "{\"tag_name\":\"v1.0.32\",\"body\":null}";
     let info = parse_release_json(null_body, "1.0.31", "arm64-v8a").unwrap();
-    assert_eq!(info.changelog, "");
+    assert_eq!(info.changelog, "null");
+    let missing_body = "{\"tag_name\":\"v1.0.32\"}";
+    let info = parse_release_json(missing_body, "1.0.31", "arm64-v8a").unwrap();
+    assert_eq!(info.changelog, "", "缺失键才回空串");
 }
 
 #[test]
