@@ -411,7 +411,13 @@ pub fn parse_path(d: &str) -> Vec<Subpath> {
     subs
 }
 
-// ==================== 三角化 ====================
+// ==================== 三角化(扫描线梯形分解) ====================
+//
+// 选择理由: epaint 0.38 tessellate_path 仅凸多边形扇形三角化, Material 图标
+// 含凹多边形/孔洞/嵌套岛。耳切+孔洞桥接对桥接可见性与重复桥顶点敏感(资源批
+// 红测实测环面积 88≠48), 故改扫描线梯形分解: 以全部顶点 y 为带界, 带中线
+// 求交排序, 按填充规则取 span; 梯形四角落在真实边线上, 面积对折线化轮廓
+// 精确守恒, nonzero/evenodd 两规则与嵌套岛原生支持, 无桥接无自交风险。
 
 fn signed_area(pts: &[Pos2]) -> f32 {
     let mut a = 0.0;
@@ -423,99 +429,113 @@ fn signed_area(pts: &[Pos2]) -> f32 {
     a * 0.5
 }
 
-fn point_in_tri(p: Pos2, a: Pos2, b: Pos2, c: Pos2) -> bool {
-    let d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
-    let d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
-    let d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
-    let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
-    let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
-    !(neg && pos)
+struct ScanEdge {
+    p: Pos2,
+    q: Pos2,
+    /// y 递增方向(q.y > p.y)为 up; nonzero 绕数累加用。
+    up: bool,
 }
 
-fn point_in_poly(p: Pos2, pts: &[Pos2]) -> bool {
-    let mut inside = false;
-    let n = pts.len();
-    for i in 0..n {
-        let a = pts[i];
-        let b = pts[(i + 1) % n];
-        if (a.y > p.y) != (b.y > p.y) {
-            let x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
-            if p.x < x {
-                inside = !inside;
-            }
-        }
+impl ScanEdge {
+    fn x_at(&self, y: f32) -> f32 {
+        self.p.x + (self.q.x - self.p.x) * (y - self.p.y) / (self.q.y - self.p.y)
     }
-    inside
 }
 
-/// 耳切三角化(输入须为简单多边形, 顺/逆时针均可), 返回索引三元组。
-fn ear_clip(pts: &[Pos2]) -> Vec<[usize; 3]> {
-    let n = pts.len();
-    if n < 3 {
-        return Vec::new();
-    }
-    let ccw = signed_area(pts) > 0.0;
-    let mut idx: Vec<usize> = (0..n).collect();
-    if !ccw {
-        idx.reverse();
-    }
-    let mut tris = Vec::with_capacity(n - 2);
-    let mut guard = 0usize;
-    while idx.len() > 3 && guard < n * n {
-        let m = idx.len();
-        let mut cut = None;
-        for i in 0..m {
-            let (ia, ib, ic) = (idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]);
-            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
-            let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            if cross <= 0.0 {
-                continue; // 反射角或共线, 非耳
-            }
-            let mut contains = false;
-            for &j in &idx {
-                if j == ia || j == ib || j == ic {
-                    continue;
-                }
-                if point_in_tri(pts[j], a, b, c) {
-                    contains = true;
-                    break;
-                }
-            }
-            if !contains {
-                cut = Some(i);
-                break;
+/// 闭合轮廓组(视口坐标)→ 三角形组(视口坐标)。`evenodd` 选填充规则;
+/// false 为 nonzero(绕数非零填充, 孔洞靠反向轮廓)。
+pub fn triangulate(polys: &[Vec<Pos2>], evenodd: bool) -> Vec<[Pos2; 3]> {
+    let mut edges: Vec<ScanEdge> = Vec::new();
+    let mut ys: Vec<f32> = Vec::new();
+    for poly in polys {
+        if poly.len() < 3 {
+            continue;
+        }
+        for i in 0..poly.len() {
+            let p = poly[i];
+            let q = poly[(i + 1) % poly.len()];
+            ys.push(p.y);
+            if (q.y - p.y).abs() > 1e-7 {
+                edges.push(ScanEdge { p, q, up: q.y > p.y });
             }
         }
-        match cut {
-            Some(i) => {
-                let m = idx.len();
-                tris.push([idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]]);
-                idx.remove(i);
+    }
+    let mut tris: Vec<[Pos2; 3]> = Vec::new();
+    if edges.len() < 2 {
+        return tris;
+    }
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    ys.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    for band in 0..ys.len().saturating_sub(1) {
+        let (y0, y1) = (ys[band], ys[band + 1]);
+        let ym = (y0 + y1) * 0.5;
+        // 带内与中线求交的边: 半开区间判据保证端点不重复计数。
+        let mut xs: Vec<&ScanEdge> = edges
+            .iter()
+            .filter(|e| (e.p.y <= ym) != (e.q.y <= ym))
+            .collect();
+        xs.sort_by(|a, b| {
+            a.x_at(ym)
+                .partial_cmp(&b.x_at(ym))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut winding = 0i32;
+        let mut parity = 0usize;
+        let mut left: Option<&ScanEdge> = None;
+        let mut push_span = |l: &ScanEdge, r: &ScanEdge, out: &mut Vec<[Pos2; 3]>| {
+            let (xl0, xl1, xr0, xr1) = (l.x_at(y0), l.x_at(y1), r.x_at(y0), r.x_at(y1));
+            let a = Pos2::new(xl0, y0);
+            let b = Pos2::new(xr0, y0);
+            let c = Pos2::new(xr1, y1);
+            let d = Pos2::new(xl1, y1);
+            for t in [[a, b, c], [a, c, d]] {
+                let area = (t[1].x - t[0].x) * (t[2].y - t[0].y)
+                    - (t[2].x - t[0].x) * (t[1].y - t[0].y);
+                if area.abs() > 1e-9 {
+                    out.push(t);
+                }
             }
-            None => {
-                // 数值退化兜底: 直接切当前顶点, 保证终止。
-                let m = idx.len();
-                tris.push([idx[m - 1], idx[0], idx[1]]);
-                idx.remove(0);
+        };
+        for e in xs {
+            if evenodd {
+                parity ^= 1;
+            } else {
+                winding += if e.up { 1 } else { -1 };
+            }
+            let inside = if evenodd { parity == 1 } else { winding != 0 };
+            match (left, inside) {
+                (None, true) => left = Some(e),
+                (Some(l), false) => {
+                    push_span(l, e, &mut tris);
+                    left = None;
+                }
+                _ => {}
             }
         }
-        guard += 1;
-    }
-    if idx.len() == 3 {
-        tris.push([idx[0], idx[1], idx[2]]);
     }
     tris
 }
 
-/// 填充规则归一: 把子路径组转成互不嵌套、方向已定的简单多边形组。
-/// nonzero: 外环 CCW, 孔 CW, 孔桥接进外环; evenodd: 按嵌套深度奇偶,
-/// 偶数层实体(桥接其奇数层子孔), 奇数层跳过。
-fn normalize_fill(subs: &[Subpath], evenodd: bool) -> Vec<Vec<Pos2>> {
-    // 去掉重复尾点与过短段。
+/// 路径级三角化缓存(视口坐标, 与绘制尺寸/tint 无关)。键 = path d 指针
+/// ('static 字面量地址稳定) + 填充规则; 资源库路径总数有限(约 250 条)。
+type TriCache = std::collections::HashMap<(usize, bool), Arc<Vec<[Pos2; 3]>>>;
+static TRI_CACHE: std::sync::OnceLock<std::sync::Mutex<TriCache>> = std::sync::OnceLock::new();
+
+fn path_triangles(path: &IconPath) -> Arc<Vec<[Pos2; 3]>> {
+    let evenodd = path.fill_rule == "evenodd";
+    let key = (path.d.as_ptr() as usize, evenodd);
+    let cache = TRI_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = guard.get(&key) {
+        return hit.clone();
+    }
+    let subs = parse_path(path.d);
     let polys: Vec<Vec<Pos2>> = subs
         .iter()
         .map(|s| {
+            // 去重复尾点与相邻重复点, 过短段丢弃。
             let mut pts = s.points.clone();
+            pts.dedup_by(|a, b| (*a - *b).length() < 1e-6);
             while pts.len() > 1 && (pts[0] - *pts.last().unwrap()).length() < 1e-6 {
                 pts.pop();
             }
@@ -523,107 +543,9 @@ fn normalize_fill(subs: &[Subpath], evenodd: bool) -> Vec<Vec<Pos2>> {
         })
         .filter(|p| p.len() >= 3 && signed_area(p).abs() > 1e-9)
         .collect();
-    if polys.is_empty() {
-        return Vec::new();
-    }
-    // 嵌套深度: 用首点对其余多边形做射线计数。
-    let n = polys.len();
-    let mut depth = vec![0usize; n];
-    for i in 0..n {
-        for j in 0..n {
-            if i != j && point_in_poly(polys[i][0], &polys[j]) {
-                depth[i] += 1;
-            }
-        }
-    }
-    let mut out: Vec<Vec<Pos2>> = Vec::new();
-    for i in 0..n {
-        let solid = if evenodd { depth[i] % 2 == 0 } else { depth[i] == 0 || signed_area(&polys[i]) * outer_sign(&polys, &depth, i) > 0.0 };
-        if !solid {
-            continue;
-        }
-        // 直接子孔: depth = depth[i]+1 且首点落在本多边形内。
-        let mut holes: Vec<usize> = (0..n)
-            .filter(|&j| j != i && depth[j] == depth[i] + 1 && point_in_poly(polys[j][0], &polys[i]))
-            .collect();
-        let mut poly = polys[i].clone();
-        if !evenodd {
-            // nonzero: 外环统一 CCW。
-            if signed_area(&poly) < 0.0 {
-                poly.reverse();
-            }
-        } else if signed_area(&poly) < 0.0 {
-            poly.reverse();
-        }
-        // 孔按最右点 x 降序桥接(经典 earcut 序, 降低桥接交叉概率)。
-        holes.sort_by(|&a, &b| {
-            let ax = polys[a].iter().map(|p| p.x).fold(f32::MIN, f32::max);
-            let bx = polys[b].iter().map(|p| p.x).fold(f32::MIN, f32::max);
-            bx.partial_cmp(&ax).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        for h in holes {
-            let mut hole = polys[h].clone();
-            if signed_area(&hole) > 0.0 {
-                hole.reverse(); // 孔 CW(与外环反向)
-            }
-            poly = bridge_hole(poly, hole);
-        }
-        out.push(poly);
-    }
-    out
-}
-
-/// nonzero 嵌套符号判定: 同层实体面积符号应一致, 取最外层符号。
-fn outer_sign(polys: &[Vec<Pos2>], depth: &[usize], i: usize) -> f32 {
-    // 找到包含 i 的最外层(depth 0)多边形符号。
-    for j in 0..polys.len() {
-        if depth[j] == 0 && (j == i || point_in_poly(polys[i][0], &polys[j])) {
-            return signed_area(&polys[j]).signum();
-        }
-    }
-    signed_area(&polys[i]).signum()
-}
-
-/// 孔洞桥接: 从孔最右顶点向外环引可见桥, 展开为单一弱简单多边形。
-fn bridge_hole(mut outer: Vec<Pos2>, hole: Vec<Pos2>) -> Vec<Pos2> {
-    // 孔最右点。
-    let hi = hole
-        .iter()
-        .enumerate()
-        .max_by(|a, b| a.1.x.partial_cmp(&b.1.x).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    let hp = hole[hi];
-    // 外环上 x >= hp.x 的最近可见顶点; 退化时取全环最近点。
-    let mut best: Option<(usize, f32)> = None;
-    for (oi, op) in outer.iter().enumerate() {
-        let d = (*op - hp).length_sq();
-        let visible = !outer.iter().enumerate().any(|(k, q)| {
-            k != oi && point_in_tri(*q, hp, *op, outer[(oi + 1) % outer.len()])
-        });
-        if visible && best.map(|(_, bd)| d < bd).unwrap_or(true) {
-            best = Some((oi, d));
-        }
-    }
-    let oi = best.map(|(i, _)| i).unwrap_or_else(|| {
-        outer
-            .iter()
-            .enumerate()
-            .min_by(|a, b| {
-                (*a.1 - hp).length_sq().partial_cmp(&(*b.1 - hp).length_sq()).unwrap()
-            })
-            .map(|(i, _)| i)
-            .unwrap_or(0)
-    });
-    let mut merged = Vec::with_capacity(outer.len() + hole.len() + 2);
-    merged.extend_from_slice(&outer[..=oi]);
-    for k in 0..=hole.len() {
-        merged.push(hole[(hi + k) % hole.len()]);
-    }
-    merged.extend_from_slice(&outer[oi..]);
-    // 去重复相邻点(桥接缝)。
-    merged.dedup_by(|a, b| (*a - *b).length() < 1e-6);
-    merged
+    let tris = Arc::new(triangulate(&polys, evenodd));
+    guard.insert(key, tris.clone());
+    tris
 }
 
 /// 图标 → 单色 Mesh。viewport → rect 等比缩放(短边适配, 居中),
@@ -641,24 +563,20 @@ pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
     };
     let mut mesh = Mesh::default();
     for path in icon.paths {
-        let subs = parse_path(path.d);
-        let evenodd = path.fill_rule == "evenodd";
-        let polys = normalize_fill(&subs, evenodd);
+        let tris = path_triangles(path);
         let rgba = tint.to_srgba_unmultiplied();
         let color = Color32::from_rgba_unmultiplied(
             rgba[0], rgba[1], rgba[2],
             (rgba[3] as f32 * path.alpha).round() as u8,
         );
-        for poly in polys {
-            let pts: Vec<Pos2> = poly.iter().map(|&p| map(p)).collect();
-            let tris = ear_clip(&pts);
-            let base = mesh.vertices.len() as u32;
-            for p in &pts {
-                mesh.colored_vertex(*p, color);
+        let base = mesh.vertices.len() as u32;
+        for tri in tris.iter() {
+            for p in tri {
+                mesh.colored_vertex(map(*p), color);
             }
-            for [a, b, c] in tris {
-                mesh.add_triangle(base + a as u32, base + b as u32, base + c as u32);
-            }
+        }
+        for k in 0..tris.len() as u32 {
+            mesh.add_triangle(base + k * 3, base + k * 3 + 1, base + k * 3 + 2);
         }
     }
     mesh
