@@ -793,3 +793,57 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
         (self.now)()
     }
 }
+/// PolicySaveSink 落库适配(u11q): executePolicyAndSave 编排的持久层
+/// (screens/manage/edit_table.rs 接缝)。全部转调本文件已直译的仓库方法,
+/// on_finish = onDataChanged 对位(壳层 reload_data 由调用方触发)。
+impl<S: PrefsStore, F: Fn() -> i64 + Clone> crate::screens::manage::edit_table::PolicySaveSink
+    for Repo<S, F>
+{
+    fn begin_undo_batch(&mut self) {
+        self.undo.begin_batch();
+    }
+
+    fn end_undo_batch(&mut self) {
+        self.undo.end_batch();
+    }
+
+    fn get_table(&mut self, id: i64) -> Option<TimeTable> {
+        Repo::get_table(self, id)
+    }
+
+    fn effective_period(&mut self, table_id: i64) -> Option<PeriodTable> {
+        let bound = Repo::get_table(self, table_id)?.period_table_id?;
+        self.get_period(bound)
+    }
+
+    fn bind_period_table(&mut self, table_id: i64, period_id: Option<i64>) {
+        Repo::bind_period_table(self, table_id, period_id);
+    }
+
+    fn update_table_remapping_courses(&mut self, table: &TimeTable, previous_time_json: &str) {
+        Repo::update_table_remapping_courses(self, table, Some(previous_time_json));
+    }
+
+    fn insert_period_table_with_unique_name(
+        &mut self,
+        name: &str,
+        default_name: &str,
+        time_json: &str,
+        nodes_per_day: i32,
+        smart_config_json: &str,
+    ) -> i64 {
+        Repo::insert_period_table_with_unique_name(
+            self, name, default_name, time_json, nodes_per_day, smart_config_json,
+        )
+    }
+
+    fn update_period_table(&mut self, period: &PeriodTable) {
+        Repo::update_period_table_content(self, period);
+    }
+
+    fn update_table(&mut self, table: &TimeTable) {
+        Repo::update_table_checked(self, table);
+    }
+
+    fn on_finish(&mut self) {}
+}

@@ -117,6 +117,26 @@ fn en_table(key: &str) -> Option<&'static str> {
         "ok" => Some("OK"),
         "cancel" => Some("Cancel"),
         "period_table_name_taken" => Some("This name is already used by another table"),
+        // host-runtime 义务 11: 编辑保存错误族(values-en strings.xml:96/103/104 逐字)。
+        "edit_table_max_week_error" => Some("Total weeks must be a positive whole number"),
+        "edit_table_period_loading" => Some("Schedule timing data is still loading. Try again shortly."),
+        "edit_table_validation_error" => Some("Date must be yyyy-MM-dd, time must be HH:mm with start before end"),
+        // host-runtime 义务 11: 三选项弹层族(values-en strings.xml:1081-1091 逐字)。
+        "schedule_conflict_dialog_title" => Some("Where should this schedule change go?"),
+        "schedule_conflict_dialog_summary" => Some("Current schedule: %1$s (%2$s)"),
+        "schedule_conflict_dialog_summary_only_this" => Some("only this timetable uses it"),
+        "schedule_conflict_dialog_summary_other_count" => Some("%1$d other timetables bound"),
+        "schedule_conflict_option_detach_title" => Some("Only this timetable"),
+        "schedule_conflict_option_detach_sub" => Some("This timetable gets its own schedule and stops following the shared period table"),
+        "schedule_conflict_option_create_title" => Some("Create a new schedule and bind"),
+        "schedule_conflict_option_create_sub" => Some("Creates a new schedule named after this timetable; others are unaffected"),
+        "schedule_conflict_option_sync_title" => Some("Sync changes to period table \u{201c}%1$s\u{201d}"),
+        "schedule_conflict_option_sync_sub_other" => Some("Will affect %1$d other timetables"),
+        "schedule_conflict_option_sync_sub_only" => Some("Only this timetable uses this schedule"),
+        // host-runtime 义务 11: 换绑确认族(values-en strings.xml:1078-1080 逐字)。
+        "period_table_preview_confirm" => Some("Save"),
+        "period_table_bind_preview_title" => Some("Confirm rebind"),
+        "period_table_bind_preview_body" => Some("After switching, this timetable interprets periods via the new bell schedule; custom-time courses are unaffected"),
         _ => None,
     }
 }
@@ -201,6 +221,23 @@ fn zh_table(key: &str) -> &str {
         "schedule_conflict_option_create_title" => "新建独立作息表并绑定",
         "schedule_conflict_option_detach_title" => "只改本课表作息",
         "schedule_conflict_option_sync_title" => "同步更改作息表「%1$s」",
+        // host-runtime 义务 11: 编辑保存错误族(values strings.xml:100/107/108 逐字)。
+        "edit_table_max_week_error" => "总周数必须是大于 0 的整数",
+        "edit_table_period_loading" => "作息表数据尚未加载完成，请稍候重试",
+        "edit_table_validation_error" => "日期需为 yyyy-MM-dd，时间需为 HH:mm 且开始早于结束",
+        // host-runtime 义务 11: 三选项弹层族(values strings.xml:1134-1144 逐字)。
+        "schedule_conflict_dialog_title" => "这次作息改动要改到哪里？",
+        "schedule_conflict_dialog_summary" => "当前作息：%1$s（%2$s）",
+        "schedule_conflict_dialog_summary_only_this" => "仅此课表使用",
+        "schedule_conflict_dialog_summary_other_count" => "另有 %1$d 张课表绑定",
+        "schedule_conflict_option_detach_sub" => "本课表改用独立作息，不再跟随共享节次表",
+        "schedule_conflict_option_create_sub" => "以本课表名新建作息表，其他课表不受影响",
+        "schedule_conflict_option_sync_sub_other" => "将影响另外 %1$d 张课表",
+        "schedule_conflict_option_sync_sub_only" => "仅此课表使用该作息",
+        // host-runtime 义务 11: 换绑确认族(values strings.xml:1131-1133 逐字)。
+        "period_table_preview_confirm" => "确认保存",
+        "period_table_bind_preview_title" => "换绑确认",
+        "period_table_bind_preview_body" => "切换后本课表按新作息表解释节次；自定义时间的课程不受影响",
         "schedule_nearest_busy_day" => "最近有课的一天",
         "settings_appearance_advanced_experimental" => "高级选项（实验）",
         "settings_appearance_common" => "共同设置",

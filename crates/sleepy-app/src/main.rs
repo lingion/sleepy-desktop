@@ -247,6 +247,18 @@ struct ShellApp {
     /// 详情弹层来源课程(重建 sheet 用, selectedCourse 对位)。
     detail_course: Option<sleepy_core::model::Course>,
     edit_form: EditTableForm,
+    /// 义务 11: 编辑会话(remember(table.id) editState 对位), 进入编辑页重建。
+    edit_policy: Option<sleepy_app::screens::manage::edit_table::ScheduleEditPolicyState>,
+    /// 正在编辑的表 id(pendingNewTableId 之外的常规入口)。
+    edit_table_id: Option<i64>,
+    /// pendingBind(:139-141): 初值=现绑定; 第三 Tab 改选时更新。
+    edit_pending_bind: Option<i64>,
+    /// 编辑页错误文案(error remember, 校验失败上屏)。
+    edit_error: Option<String>,
+    /// 三选项弹层(showConflictSheet :152)。
+    show_conflict_sheet: bool,
+    /// 换绑确认暂存(:142-150): (目标 id, 元数据, 目标作息内容)。
+    pending_rebind: Option<sleepy_app::screens::manage::edit_table::PendingRebind>,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
     gallery_interaction: GalleryInteraction,
@@ -368,6 +380,12 @@ impl ShellApp {
                 baseline_time_json: String::new(),
                 baseline_config_json: String::new(),
             },
+            edit_policy: None,
+            edit_table_id: None,
+            edit_pending_bind: None,
+            edit_error: None,
+            show_conflict_sheet: false,
+            pending_rebind: None,
             draft_box: DraftBox::new(),
             gallery_expanded: None,
             gallery_interaction: GalleryInteraction::default(),
@@ -776,16 +794,273 @@ impl ShellApp {
     /// 编辑课表入口: 表单从真实表行播种(onOpenEditTable 对位)。
     fn open_edit_table(&mut self, table_id: i64) {
         let Some(table) = self.repo.get_table(table_id) else { return };
+        // 义务 11: 编辑区展示有效时间表(:189 timeJson = effective ?: compat);
+        // 会话状态 remember(table.id) 重建, original = 进入时刻实际生效作息。
+        let effective = self.repo.get_table(table_id)
+            .and_then(|t| t.period_table_id)
+            .and_then(|id| self.repo.get_period(id));
+        let time_json = effective.as_ref().map(|p| p.time_json.clone())
+            .unwrap_or_else(|| table.time_json.clone());
+        let config_json = effective.as_ref().map(|p| p.smart_config_json.clone())
+            .unwrap_or_else(|| table.smart_config_json.clone());
+        let rows = sleepy_core::time_table::parse_time_slot_rows(&time_json);
+        let stored: Option<sleepy_jw::pipeline::smart_config::SmartPeriodConfig> =
+            serde_json::from_str(&config_json).ok();
+        let resolved = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(&rows, stored.as_ref());
         self.edit_form = EditTableForm {
             name: table.name.clone(),
             start_date: table.start_date.clone(),
             max_week_text: table.max_week.to_string(),
-            rows: sleepy_core::time_table::parse_time_slot_rows(&table.time_json),
-            stored_config: serde_json::from_str(&table.smart_config_json).ok(),
-            baseline_time_json: table.time_json.clone(),
-            baseline_config_json: table.smart_config_json.clone(),
+            rows,
+            stored_config: resolved,
+            // :210-215 baseline = 播种行重编码(非库内原文), 对账口径一致。
+            baseline_time_json: sleepy_core::time_table::build_time_json_from_rows(
+                &sleepy_core::time_table::parse_time_slot_rows(&time_json),
+            ),
+            baseline_config_json: self.edit_form_baseline_config(&time_json, stored.as_ref()),
         };
+        self.edit_policy = Some(sleepy_app::screens::manage::edit_table::ScheduleEditPolicyState::new(
+            table_id, effective,
+        ));
+        self.edit_table_id = Some(table_id);
+        self.edit_pending_bind = table.period_table_id;
+        self.edit_error = None;
+        self.show_conflict_sheet = false;
+        self.pending_rebind = None;
         self.push_subpage(Subpage::EditTable);
+    }
+
+    /// editorBaselineConfigJson(:213-215): resolve 后配置的 JSON 编码;
+    /// 不可推断走最简默认兜底(:203-207)。
+    fn edit_form_baseline_config(
+        &self,
+        time_json: &str,
+        stored: Option<&sleepy_jw::pipeline::smart_config::SmartPeriodConfig>,
+    ) -> String {
+        let rows = sleepy_core::time_table::parse_time_slot_rows(time_json);
+        let config = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(&rows, stored)
+            .unwrap_or_else(|| sleepy_jw::pipeline::smart_config::SmartPeriodConfig {
+                total_periods: (rows.len() as i32).max(1),
+                start_time: rows.first().map(|r| r.start.clone())
+                    .filter(|s| !sleepy_core::format::kotlin_is_blank(s))
+                    .unwrap_or_else(|| "08:00".to_owned()),
+                ..Default::default()
+            });
+        serde_json::to_string(&config).unwrap_or_default()
+    }
+
+    /// onSaveClick 宿主分流(EditTableScreen.kt:394-506): plan 单点决策,
+    /// Write 分支转调仓库落库面(u11p); AwaitPolicy 弹三选项零写库;
+    /// AwaitRebind 弹换绑确认; Error 文案上屏留页。成功 = onSaved 收页。
+    fn handle_edit_table_save(&mut self) {
+        use sleepy_app::screens::manage::edit_table::{
+            plan_edit_table_save, EditTableError, EditTableSave, EditTableWrite,
+        };
+        let Some(table_id) = self.edit_table_id else { return };
+        let Some(table) = self.repo.get_table(table_id) else { return };
+        let Some(state) = self.edit_policy.as_mut() else { return };
+        // 有效作息跟随 pendingBind(:176-178)。
+        let effective = sleepy_app::screens::manage::edit_table::effective_period_for_pending_bind(
+            None,
+            &self.repo.get_all_period_tables(),
+            self.edit_pending_bind,
+        ).cloned();
+        let decision = plan_edit_table_save(
+            &table, &self.edit_form, self.edit_pending_bind, effective.as_ref(), state,
+        );
+        match decision {
+            EditTableSave::Error(err) => {
+                self.edit_error = Some(match err {
+                    EditTableError::WeekCount => resolve_string("edit_table_max_week_error"),
+                    EditTableError::DateOrPeriod => resolve_string("edit_table_validation_error"),
+                    EditTableError::Period(v) => v.error_message(),
+                    EditTableError::PeriodLoading => resolve_string("edit_table_period_loading"),
+                });
+            }
+            EditTableSave::AwaitRebind(rebind) => {
+                self.edit_error = None;
+                self.pending_rebind = Some(rebind);
+            }
+            EditTableSave::AwaitPolicy => {
+                self.edit_error = None;
+                self.show_conflict_sheet = true;
+            }
+            EditTableSave::NoOp => {}
+            EditTableSave::Write(write) => {
+                self.edit_error = None;
+                let date = self.data_now().date();
+                match write {
+                    EditTableWrite::ExecutePolicy(plan) | EditTableWrite::AwaitPolicyExecuted(plan) => {
+                        if let Some(state) = self.edit_policy.as_mut() {
+                            sleepy_app::screens::manage::edit_table::execute_policy_save(
+                                &mut self.repo, &plan, state, date,
+                            );
+                        }
+                    }
+                    EditTableWrite::UnbindAndRemap { updated } => {
+                        self.repo.update_table_metadata_and_bind(&updated, None, None);
+                    }
+                    EditTableWrite::MetadataAndPeriod { updated, period } => {
+                        self.repo.update_table_metadata_with_period_table(&updated, &period);
+                    }
+                    EditTableWrite::UnboundRemap { updated } => {
+                        self.repo.update_table_remapping_courses(&updated, None);
+                    }
+                }
+                self.reload_data();
+                self.close_subpage();
+            }
+        }
+    }
+
+    /// 三选项 onSelect(:641-645): 只登记策略不写库, 下次保存才执行。
+    fn handle_conflict_select(&mut self, policy: SchedulePolicy) {
+        self.show_conflict_sheet = false;
+        if let Some(state) = self.edit_policy.as_mut() {
+            state.select_policy(policy);
+        }
+    }
+
+    /// 三选项 onCancel(:646-650): cancelPolicy + scheduleEpoch 对位 —
+    /// 节次行/智慧节次/baseline 回库中真值, 其他字段草稿保留。
+    fn handle_conflict_cancel(&mut self) {
+        self.show_conflict_sheet = false;
+        if let Some(state) = self.edit_policy.as_mut() {
+            state.cancel_policy();
+        }
+        let Some(table_id) = self.edit_table_id else { return };
+        let Some(table) = self.repo.get_table(table_id) else { return };
+        let effective = sleepy_app::screens::manage::edit_table::effective_period_for_pending_bind(
+            None,
+            &self.repo.get_all_period_tables(),
+            self.edit_pending_bind,
+        ).cloned();
+        let time_json = effective.as_ref().map(|p| p.time_json.clone())
+            .unwrap_or_else(|| table.time_json.clone());
+        let config_json = effective.as_ref().map(|p| p.smart_config_json.clone())
+            .unwrap_or_else(|| table.smart_config_json.clone());
+        self.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&time_json);
+        let stored = serde_json::from_str(&config_json).ok();
+        self.edit_form.stored_config = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(
+            &self.edit_form.rows, stored.as_ref(),
+        );
+        self.edit_form.baseline_time_json =
+            sleepy_core::time_table::build_time_json_from_rows(&self.edit_form.rows);
+        self.edit_form.baseline_config_json = self.edit_form_baseline_config(&time_json, stored.as_ref());
+    }
+
+    /// 换绑确认(:592-608): 确认才 updateTableMetadataAndBind, 成功收页。
+    fn confirm_rebind(&mut self) {
+        let Some(rebind) = self.pending_rebind.take() else { return };
+        self.repo.update_table_metadata_and_bind(
+            &rebind.table, Some(rebind.target_id), rebind.period.as_ref(),
+        );
+        self.reload_data();
+        self.close_subpage();
+    }
+
+    /// 三选项 BottomSheet(ScheduleConflictBottomSheet.kt:44-130):
+    /// 三选项恒显示; 摘要尾/同步副标题按绑定数分叉; 取消=撤销作息改动。
+    fn paint_conflict_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        if !self.show_conflict_sheet {
+            return;
+        }
+        let Some(state) = self.edit_policy.as_ref() else { return };
+        let Some(effective) = state.original().cloned() else { return };
+        let bound = sleepy_app::screens::manage::periods::period_bound_count(
+            effective.id, &self.repo.get_all_tables(),
+        );
+        let other = bound.saturating_sub(1);
+        let tail = if other == 0 {
+            resolve_string("schedule_conflict_dialog_summary_only_this")
+        } else {
+            resolve_string("schedule_conflict_dialog_summary_other_count")
+                .replacen("%1$d", &other.to_string(), 1)
+        };
+        let summary = resolve_string("schedule_conflict_dialog_summary")
+            .replacen("%1$s", &effective.name, 1)
+            .replacen("%2$s", &tail, 1);
+        let sync_sub = if other == 0 {
+            resolve_string("schedule_conflict_option_sync_sub_only")
+        } else {
+            resolve_string("schedule_conflict_option_sync_sub_other")
+                .replacen("%1$d", &other.to_string(), 1)
+        };
+        let options = [
+            (SchedulePolicy::DetachCopy, resolve_string("schedule_conflict_option_detach_title"), resolve_string("schedule_conflict_option_detach_sub")),
+            (SchedulePolicy::CreateNew, resolve_string("schedule_conflict_option_create_title"), resolve_string("schedule_conflict_option_create_sub")),
+            (SchedulePolicy::Sync, resolve_string("schedule_conflict_option_sync_title").replacen("%1$s", &effective.name, 1), sync_sub),
+        ];
+        let mut picked: Option<Option<SchedulePolicy>> = None;
+        let top = sheet_top_corner(self.repo.prefs().get_ui_style()) as u8;
+        egui::Area::new(egui::Id::new("schedule_conflict_sheet"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
+                    .inner_margin(egui::Margin::symmetric(16, 20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            styled_label(ui, &resolve_string("schedule_conflict_dialog_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(ui, &summary, TypeToken::BodyMedium, scheme.on_surface_variant);
+                            ui.add_space(12.0);
+                            for (policy, title, subtitle) in &options {
+                                if ui.button(title).clicked() {
+                                    picked = Some(Some(*policy));
+                                }
+                                styled_label(ui, subtitle, TypeToken::BodySmall, scheme.on_surface_variant);
+                            }
+                            ui.add_space(12.0);
+                            if ui.button(resolve_string("cancel")).clicked() {
+                                picked = Some(None);
+                            }
+                        });
+                    });
+            });
+        match picked {
+            Some(Some(policy)) => self.handle_conflict_select(policy),
+            Some(None) => self.handle_conflict_cancel(),
+            None => {}
+        }
+    }
+
+    /// 换绑确认框(EditTableScreen.kt:587-631): 确认才写; 取消清暂存。
+    fn paint_rebind_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        if self.pending_rebind.is_none() {
+            return;
+        }
+        let mut confirm = false;
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::new("period_rebind_dialog"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(20))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            styled_label(ui, &resolve_string("period_table_bind_preview_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(ui, &resolve_string("period_table_bind_preview_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            ui.horizontal(|ui| {
+                                if ui.button(resolve_string("cancel")).clicked() {
+                                    dismiss = true;
+                                }
+                                if ui.button(resolve_string("period_table_preview_confirm")).clicked() {
+                                    confirm = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if confirm {
+            self.confirm_rebind();
+        } else if dismiss {
+            self.pending_rebind = None;
+        }
     }
 
     fn today_model(&mut self) -> sleepy_app::screens::today::model::TodayViewModel {
@@ -1360,7 +1635,26 @@ impl ShellApp {
                 Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
                 Subpage::ImportEntry => self.paint_import_entry(ui, scheme),
                 Subpage::EditTable => {
-                    show_edit_table_form(ui, scheme, &mut self.edit_form, SchedulePolicy::None, false);
+                    // 义务 11: 策略选中态/错误文案接真; Save → 分流单点。
+                    let policy = self.edit_policy.as_ref()
+                        .map(|s| s.pending_policy())
+                        .unwrap_or(SchedulePolicy::None);
+                    let action = show_edit_table_form(ui, scheme, &mut self.edit_form, policy, false);
+                    if let Some(err) = self.edit_error.clone() {
+                        styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
+                    }
+                    match action {
+                        Some(sleepy_app::render::manage::EditTableAction::Save) => self.handle_edit_table_save(),
+                        Some(sleepy_app::render::manage::EditTableAction::PolicySelected(p)) => {
+                            if let Some(state) = self.edit_policy.as_mut() {
+                                state.select_policy(p);
+                            }
+                        }
+                        // 删除确认弹窗全链归课程编辑批(记档)。
+                        Some(sleepy_app::render::manage::EditTableAction::Delete) | None => {}
+                    }
+                    self.paint_conflict_sheet(ui, scheme);
+                    self.paint_rebind_dialog(ui, scheme);
                 }
                 Subpage::WidgetManagement => {
                     let action = show_management_page(ui, scheme, Vec::new());
@@ -2894,5 +3188,216 @@ mod neutral_color_audit {
             assert_eq!(neutral, to_argb_color(scheme.secondary_container));
             assert_ne!(neutral, to_argb_color(scheme.surface_container_high), "禁灰底");
         }
+    }
+}
+
+#[cfg(test)]
+mod host_edit_save_wiring {
+    //! host-runtime 义务 11 (编辑课表保存宿主接线): EditTableScreen.kt
+    //! :394-506 onSaveClick 分流消费 plan_edit_table_save; :445-479
+    //! 绑定共享表改作息 → 三选项闸门(零写库), 选策略再保存才执行;
+    //! :483-503 未绑定 → updateTableRemappingCourses 重映射;
+    //! :587-631 换绑先确认框, 确认才 updateTableMetadataAndBind;
+    //! :636-650 取消 = cancelPolicy + 节次行回库中真值(scheduleEpoch 对位)。
+
+    use super::*;
+    use sleepy_app::screens::manage::edit_table::{EditTableSave, EditTableWrite};
+    use sleepy_core::migration::database::{CourseDao, PeriodTableDao, SqliteDaos};
+    use sleepy_core::model::{Course, PeriodTable, TimeTable};
+
+    fn tj(rows: &[(i32, &str, &str)]) -> String {
+        let items: Vec<String> = rows.iter()
+            .map(|(n, s, e)| format!("{{\"node\":{n},\"start\":\"{s}\",\"end\":\"{e}\"}}"))
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    fn edit_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 3, time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id, course_name: "连堂".to_owned(), day: 1, start_node: 2, step: 2,
+            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
+        });
+        app.reload_data();
+        (app, id)
+    }
+
+    #[test]
+    fn unbound_save_remaps_courses_and_closes_subpage() {
+        let (mut app, id) = edit_app();
+        app.open_edit_table(id);
+        // 课表 3→2 节, 首节挪到原第二节钟点 → 连堂 2..3 → 1..2。
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:55", "09:40"), (2, "10:00", "10:45")]),
+        );
+        app.handle_edit_table_save();
+        let courses = app.repo.get_courses(id);
+        assert_eq!((courses[0].start_node, courses[0].step), (1, 2), "重映射落库");
+        assert!(app.subpages.is_empty(), "保存成功收子页(onSaved)");
+        assert_eq!(None, app.edit_error.as_deref());
+    }
+
+    #[test]
+    fn invalid_week_count_surfaces_error_and_keeps_page() {
+        let (mut app, id) = edit_app();
+        app.open_edit_table(id);
+        app.edit_form.max_week_text = "0".to_owned();
+        app.handle_edit_table_save();
+        assert_eq!(Some(resolve_string("edit_table_max_week_error")), app.edit_error, "错误文案上屏");
+        assert_eq!(Some(Subpage::EditTable), app.subpages.last().copied(), "校验失败留页");
+        assert_eq!(20, app.repo.get_table(id).unwrap().max_week, "零写库");
+    }
+
+    #[test]
+    fn bound_schedule_change_opens_policy_gate_without_writing() {
+        let (mut app, id) = edit_app();
+        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "共享".to_owned(),
+            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            nodes_per_day: 3,
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        // 编辑区展示共享表内容; 改节次 → 三选项闸门。
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
+        );
+        app.handle_edit_table_save();
+        assert!(app.show_conflict_sheet, "改作息+无策略 → 弹三选项");
+        assert!(app.subpages.contains(&Subpage::EditTable), "闸门期留页");
+        assert_eq!(
+            tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            app.repo.get_period(pid).unwrap().time_json,
+            "选择只登记不写库(invariant ③)",
+        );
+        // 选 Sync → 再保存 → 共享表写回 + 元数据落库 + 收页。
+        app.handle_conflict_select(SchedulePolicy::Sync);
+        assert!(!app.show_conflict_sheet);
+        app.handle_edit_table_save();
+        assert_eq!(
+            tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
+            app.repo.get_period(pid).unwrap().time_json,
+            "策略执行写回共享表",
+        );
+        assert!(app.subpages.is_empty(), "执行完成收页");
+    }
+
+    #[test]
+    fn conflict_cancel_restores_rows_from_store_and_clears_policy() {
+        let (mut app, id) = edit_app();
+        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "共享".to_owned(),
+            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            nodes_per_day: 3,
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        app.edit_form.name = "改名保留".to_owned();
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
+        );
+        app.handle_edit_table_save();
+        assert!(app.show_conflict_sheet);
+        app.handle_conflict_cancel();
+        assert!(!app.show_conflict_sheet);
+        assert_eq!(
+            sleepy_core::time_table::parse_time_slot_rows(
+                &tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            ),
+            app.edit_form.rows,
+            "取消撤销作息改动, 节次行回库中真值(scheduleEpoch 对位)",
+        );
+        assert_eq!("改名保留", app.edit_form.name, "其他字段草稿保留(invariant ⑥)");
+    }
+
+    #[test]
+    fn rebind_requires_confirm_dialog_before_write() {
+        let (mut app, id) = edit_app();
+        let target = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "目标".to_owned(), time_json: tj(&[(1, "09:00", "09:45")]), nodes_per_day: 1,
+            ..PeriodTable::default()
+        });
+        app.open_edit_table(id);
+        // 模拟第三 Tab 改选目标作息(pendingBind)。
+        app.edit_pending_bind = Some(target);
+        app.handle_edit_table_save();
+        assert!(app.pending_rebind.is_some(), "换绑先弹确认框");
+        assert_eq!(None, app.repo.get_table(id).unwrap().period_table_id, "确认前零写库");
+        app.confirm_rebind();
+        let after = app.repo.get_table(id).unwrap();
+        assert_eq!(Some(target), after.period_table_id);
+        assert!(app.subpages.is_empty(), "确认写入后收页");
+    }
+
+    #[test]
+    fn edit_session_seeds_policy_state_from_effective_period() {
+        let (mut app, id) = edit_app();
+        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "共享".to_owned(), time_json: tj(&[(1, "09:00", "09:45")]), nodes_per_day: 1,
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        let state = app.edit_policy.as_ref().expect("编辑会话状态");
+        assert_eq!(id, state.table_id());
+        assert_eq!(Some(pid), state.original().map(|p| p.id), "original=进入时刻实际生效作息");
+        // 编辑区行来自共享表而非兼容列(:189 timeJson=effective?:compat)。
+        assert_eq!(
+            sleepy_core::time_table::parse_time_slot_rows(&tj(&[(1, "09:00", "09:45")])),
+            app.edit_form.rows,
+        );
+        assert_eq!(Some(pid), app.edit_pending_bind, "pendingBind 初值=现绑定");
+    }
+
+    #[test]
+    fn policy_save_plan_executes_through_repo_sink() {
+        // execute_policy_save 编排消费 Repo 落库面(u11p): DetachCopy
+        // 先解绑恢复快照再写草稿兼容列, 课程按 previousTimeJson 重映射。
+        let (mut app, id) = edit_app();
+        let shared_json = tj(&[(1, "07:30", "08:15"), (2, "08:25", "09:10"), (3, "09:20", "10:05")]);
+        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "共享".to_owned(), time_json: shared_json.clone(), nodes_per_day: 3,
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+        );
+        app.handle_edit_table_save();
+        assert!(app.show_conflict_sheet);
+        app.handle_conflict_select(SchedulePolicy::DetachCopy);
+        app.handle_edit_table_save();
+        let after = app.repo.get_table(id).unwrap();
+        assert_eq!(None, after.period_table_id, "解绑");
+        assert!(after.pre_bind_snapshot_json.is_empty());
+        assert_eq!(
+            tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            after.time_json,
+            "草稿兼容列写入在最后保赢",
+        );
+        assert_eq!(
+            shared_json,
+            app.repo.get_period(pid).unwrap().time_json,
+            "共享表 X 零改动",
+        );
+        assert!(app.subpages.is_empty());
+        let _ = EditTableSave::NoOp;
+        let _ = EditTableWrite::UnboundRemap { updated: after };
     }
 }
