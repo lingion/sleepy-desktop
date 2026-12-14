@@ -174,6 +174,25 @@ fn hfu_schedule_keeps_actual_clock_times_through_draft_and_entity_mapping() {
     assert!(entity.is_irregular_node);
 }
 
+// 基线 JwActualTimeImportTest: invalid actual clock values are rejected
+// instead of converted into period courses。jw-5 归属核验补落: 基线 3 例中
+// HFU 全链(cbcb3c7)与自定义时间桥接(parsers_secondary_sg_asset)已落,
+// 本例坏时钟 codec 拒绝此前无对位, from_json 校验实现已在(既有实现回归锁)。
+#[test]
+fn hfu_invalid_actual_clock_values_rejected_not_converted_to_period_courses() {
+    for (start, end) in [("25:00", "26:00"), ("09:70", "10:30"), ("10:30", "09:30"), ("09:30", "")] {
+        let snapshot = JwImportDraftSnapshot {
+            school: sleepy_jw::catalog::School { sort_key: "T".to_string(), name: "时间回归".to_string(), ..Default::default() },
+            courses: vec![Course::new("课", "", "", 1, 1, 2, 1, 2)],
+            ..Default::default()
+        };
+        let mut value: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
+        value["courses"][0]["startTime"] = json!(start);
+        value["courses"][0]["endTime"] = json!(end);
+        assert_eq!(None, JwImportDraftCodec::from_json(&value.to_string()), "{start}-{end}");
+    }
+}
+
 // ─── confidence/features 静态锚(WakeUpMarkerParser 继承) ─
 
 #[test]
