@@ -708,6 +708,266 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+
+    // ==================== 课程编辑批(义务 3/5) ====================
+
+    /// CourseDao.getByGroupId(:66-69) 同表同组行(rowid 保序)。
+    pub fn get_group_courses(&self, table_id: i64, group_id: &str) -> Vec<Course> {
+        self.get_all_courses()
+            .into_iter()
+            .filter(|c| c.table_id == table_id && c.group_id == group_id)
+            .collect()
+    }
+
+    fn get_course_by_id(&self, id: i64) -> Option<Course> {
+        self.get_all_courses().into_iter().find(|c| c.id == id)
+    }
+
+    fn insert_course_row(&self, c: &Course) -> Result<(), String> {
+        CourseDao::insert(&mut SqliteDaos::new(&self.conn), c.clone());
+        Ok(())
+    }
+
+    fn delete_course_rows(&self, ids: &[i64]) -> Result<(), String> {
+        for id in ids {
+            self.conn
+                .execute("DELETE FROM courses WHERE id = ?1", rusqlite::params![id])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// mergeMatchingCourseRows(:820-829): 事务内共享同一撤回快照与通知。
+    fn merge_matching_course_rows(&self, table_id: i64, group_id: &str) -> Result<(), String> {
+        if sleepy_core::format::kotlin_is_blank(group_id) {
+            return Ok(());
+        }
+        let original = self.get_group_courses(table_id, group_id);
+        let merged = crate::screens::edit::course_occurrence::merge_matching_rows(&original);
+        let retained: std::collections::HashSet<i64> = merged.iter().map(|c| c.id).collect();
+        let removed: Vec<i64> =
+            original.iter().filter(|c| !retained.contains(&c.id)).map(|c| c.id).collect();
+        let updates: Vec<Course> = merged
+            .into_iter()
+            .filter(|row| original.iter().find(|o| o.id == row.id) != Some(row))
+            .collect();
+        if !removed.is_empty() {
+            self.delete_course_rows(&removed)?;
+        }
+        for c in &updates {
+            self.update_course_row(c)?;
+        }
+        Ok(())
+    }
+
+    /// reclaimUnusedEdgeNodes(:847-875): 删课/删组后回收无人引用边缘节点。
+    /// 直接走 tableDao.update 绕过 captureForUndo — 上层已捕获删前完整快照。
+    fn reclaim_unused_edge_nodes(&self, table_id: i64) -> Result<(), String> {
+        let Some(table) = self.get_table(table_id) else { return Ok(()) };
+        let period = table.period_table_id.and_then(|id| self.get_period(id));
+        let time_json = period.as_ref().map(|p| p.time_json.clone()).unwrap_or_else(|| table.time_json.clone());
+        // 共享槽位可能被他表引用: 绑定期全部课表参与 used 计算。
+        let owners: Vec<i64> = match &period {
+            None => vec![table.id],
+            Some(p) => self
+                .get_all_tables()
+                .into_iter()
+                .filter(|t| t.period_table_id == Some(p.id))
+                .map(|t| t.id)
+                .collect(),
+        };
+        let mut used: std::collections::HashSet<i32> = std::collections::HashSet::new();
+        for owner in owners {
+            for c in self.get_courses(owner) {
+                let eff_start = if c.own_time {
+                    sleepy_core::time_table::time_to_node(&c.start_time, &c.end_time, &time_json)
+                        .map(|(n, _)| n)
+                        .unwrap_or(c.start_node)
+                } else {
+                    c.start_node
+                };
+                let end = (eff_start + c.step - 1).max(eff_start);
+                for n in eff_start..=end {
+                    used.insert(n);
+                }
+                // 防御: 存储的 startNode 也算用户意图, normalize 位置不同仍保留。
+                let stored_end = c.start_node + c.step - 1;
+                for n in c.start_node..=stored_end {
+                    used.insert(n);
+                }
+            }
+        }
+        let reclaimed = sleepy_core::time_table::reclaim_unused_edge_nodes(&time_json, &used);
+        if reclaimed != time_json {
+            match period {
+                Some(p) => {
+                    let next = PeriodTable { time_json: reclaimed, ..p };
+                    self.update_period_row(&next)?;
+                }
+                None => {
+                    let next = TimeTable { time_json: reclaimed, ..table };
+                    self.update_table_row(&next)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// saveOccurrence(:786-817): 事务内对快照做乐观并发比较, 绝不覆盖已变更课表。
+    pub fn save_occurrence(
+        &mut self,
+        occurrence: &crate::screens::edit::course_occurrence::CourseOccurrence,
+        replacement: Option<Course>,
+        expected_courses: &[Course],
+        expected_table: &TimeTable,
+        expected_transfers: &[sleepy_core::prefs::holiday::HolidayTransferEntry],
+    ) -> bool {
+        let occurrence = occurrence.clone();
+        let expected_courses = expected_courses.to_vec();
+        let expected_table = expected_table.clone();
+        let expected_transfers = expected_transfers.to_vec();
+        let result = ScheduleImportStore::atomic(self, |r| {
+            let Some(table) = r.get_table(expected_table.id) else { return Ok(false) };
+            let period = table.period_table_id.and_then(|id| r.get_period(id));
+            let effective = table.hydrated_with(period.as_ref(), r.now_date());
+            let transfers = r.prefs_mut().get_holiday_transfers(table.id);
+            if effective != expected_table
+                || r.get_courses(table.id) != expected_courses
+                || transfers != expected_transfers
+                || r.get_course_by_id(occurrence.course.id) != Some(occurrence.course.clone())
+            {
+                return Ok(false);
+            }
+            let remaining = crate::screens::edit::course_occurrence::without(
+                &occurrence.course,
+                occurrence.source_date,
+                &table.start_date,
+            );
+            r.capture_for_undo();
+            r.delete_course_rows(&[occurrence.course.id])?;
+            for row in &remaining {
+                r.insert_course_row(row)?;
+            }
+            let has_replacement = replacement.is_some();
+            if let Some(rep) = replacement {
+                let row = Course {
+                    id: if remaining.is_empty() { occurrence.course.id } else { 0 },
+                    table_id: table.id,
+                    group_id: occurrence.course.group_id.clone(),
+                    ..rep
+                };
+                r.insert_course_row(&row)?;
+            }
+            if has_replacement {
+                r.merge_matching_course_rows(table.id, &occurrence.course.group_id)?;
+            }
+            r.reclaim_unused_edge_nodes(table.id)?;
+            Ok(true)
+        })
+        .expect("saveOccurrence transaction failed");
+        if result {
+            self.prune_default_top_prefs();
+            self.on_data_changed();
+        }
+        result
+    }
+
+    /// saveCourseDraft(:752-783): 编辑器保存整组/新建课程的乐观并发落库。
+    pub fn save_course_draft(
+        &mut self,
+        drafts: &[Course],
+        editing_group: Option<&str>,
+        expected_courses: &[Course],
+        expected_table: &TimeTable,
+        time_json: &str,
+        expected_transfers: &[sleepy_core::prefs::holiday::HolidayTransferEntry],
+    ) -> bool {
+        let drafts = drafts.to_vec();
+        let editing_group = editing_group.map(|s| s.to_string());
+        let expected_courses = expected_courses.to_vec();
+        let expected_table = expected_table.clone();
+        let time_json = time_json.to_string();
+        let expected_transfers = expected_transfers.to_vec();
+        let result = ScheduleImportStore::atomic(self, |r| {
+            let Some(table) = r.get_table(expected_table.id) else { return Ok(false) };
+            let period = table.period_table_id.and_then(|id| r.get_period(id));
+            let transfers = r.prefs_mut().get_holiday_transfers(table.id);
+            if table.hydrated_with(period.as_ref(), r.now_date()) != expected_table
+                || r.get_courses(table.id) != expected_courses
+                || transfers != expected_transfers
+            {
+                return Ok(false);
+            }
+            r.capture_for_undo();
+            if time_json != expected_table.time_json {
+                match &period {
+                    Some(p) => {
+                        let next = PeriodTable { time_json: time_json.clone(), ..p.clone() };
+                        r.update_period_row(&next)?;
+                    }
+                    None => {
+                        let next = TimeTable { time_json: time_json.clone(), ..table.clone() };
+                        r.update_table_row(&next)?;
+                    }
+                }
+            }
+            if let Some(gid) = &editing_group {
+                let server: Vec<Course> =
+                    expected_courses.iter().filter(|c| &c.group_id == gid).cloned().collect();
+                let d = crate::screens::edit::row_key_differ::diff(&drafts, &server);
+                if !d.to_delete.is_empty() {
+                    r.delete_course_rows(&d.to_delete)?;
+                }
+                for c in &d.to_update {
+                    r.update_course_row(c)?;
+                }
+                for c in &d.to_insert {
+                    r.insert_course_row(c)?;
+                }
+                r.merge_matching_course_rows(table.id, gid)?;
+            } else {
+                let roster = crate::screens::edit::course_occurrence::known_name_to_group_id(
+                    &r.get_all_courses(),
+                );
+                let rows = crate::screens::edit::course_occurrence::normalized_import_groups(
+                    &drafts, &roster,
+                );
+                for c in &rows {
+                    r.insert_course_row(c)?;
+                }
+                r.persist_hues(&rows);
+            }
+            r.reclaim_unused_edge_nodes(table.id)?;
+            Ok(true)
+        })
+        .expect("saveCourseDraft transaction failed");
+        if result {
+            self.prune_default_top_prefs();
+            self.on_data_changed();
+        }
+        result
+    }
+
+    /// deleteCourseGroup(:832-839): 删除同组全部记录。
+    /// 基线 captureForUndo 在空组守卫之前 — 空组拒删仍留快照(缺陷原样保留)。
+    pub fn delete_course_group(&mut self, table_id: i64, group_id: &str) {
+        self.capture_for_undo();
+        if sleepy_core::format::kotlin_is_blank(group_id) {
+            return;
+        }
+        ScheduleImportStore::atomic(self, |r| {
+            r.conn
+                .execute(
+                    "DELETE FROM courses WHERE tableId = ?1 AND groupId = ?2",
+                    rusqlite::params![table_id, group_id],
+                )
+                .map_err(|e| e.to_string())?;
+            r.reclaim_unused_edge_nodes(table_id)
+        })
+        .expect("deleteCourseGroup transaction failed");
+        self.on_data_changed();
+        self.prune_default_top_prefs();
+    }
 }
 
 /// jw-1 闭批 ScheduleImportStore 适配 (MemStore 参考语义):
