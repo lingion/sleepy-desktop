@@ -40,10 +40,13 @@ pub struct IconPath {
     pub alpha: f32,
 }
 
-/// 图标实体: viewport 宽高 + 可选 group 变换(scaleX, scaleY, pivotX, pivotY,
-/// 仅 ic_launcher_monochrome 的 theme_scale 组 0.7/256/256) + 路径组(绘制序)。
+/// 图标实体: 稳定命名身份 + viewport 宽高 + 可选 group 变换(scaleX, scaleY,
+/// pivotX, pivotY, 仅 ic_launcher_monochrome 的 theme_scale 组 0.7/256/256)
+/// + 路径组(绘制序)。name 随实体携带, 用于区分真源同几何孪生(const
+/// 引用/路径数组指针会被编译器合并, 不能作身份)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Icon {
+    pub name: &'static str,
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub transform: Option<(f32, f32, f32, f32)>,

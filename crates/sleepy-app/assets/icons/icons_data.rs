@@ -5,6 +5,7 @@
 
 // src/navigation/arrow_back/materialicons/24px.svg (blob 26300ebf08bc)
 pub const ARROW_BACK_FILLED: Icon = Icon {
+    name: "ARROW_BACK_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -14,6 +15,7 @@ pub const ARROW_BACK_FILLED: Icon = Icon {
 
 // src/navigation/arrow_drop_down/materialicons/24px.svg (blob e8b16b34047c)
 pub const ARROW_DROP_DOWN_FILLED: Icon = Icon {
+    name: "ARROW_DROP_DOWN_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -23,6 +25,7 @@ pub const ARROW_DROP_DOWN_FILLED: Icon = Icon {
 
 // src/action/date_range/materialicons/24px.svg (blob 170c919173dd)
 pub const DATE_RANGE_FILLED: Icon = Icon {
+    name: "DATE_RANGE_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -32,6 +35,7 @@ pub const DATE_RANGE_FILLED: Icon = Icon {
 
 // src/image/edit/materialicons/24px.svg (blob a4b3c9f6b79b)
 pub const EDIT_FILLED: Icon = Icon {
+    name: "EDIT_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -41,6 +45,7 @@ pub const EDIT_FILLED: Icon = Icon {
 
 // src/action/info/materialicons/24px.svg (blob c98b8acb3efc)
 pub const INFO_FILLED: Icon = Icon {
+    name: "INFO_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -50,6 +55,7 @@ pub const INFO_FILLED: Icon = Icon {
 
 // src/hardware/keyboard_arrow_left/materialicons/24px.svg (blob 1ad255efbc4d)
 pub const KEYBOARD_ARROW_LEFT_FILLED: Icon = Icon {
+    name: "KEYBOARD_ARROW_LEFT_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -59,6 +65,7 @@ pub const KEYBOARD_ARROW_LEFT_FILLED: Icon = Icon {
 
 // src/hardware/keyboard_arrow_right/materialicons/24px.svg (blob 530935199c7d)
 pub const KEYBOARD_ARROW_RIGHT_FILLED: Icon = Icon {
+    name: "KEYBOARD_ARROW_RIGHT_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -68,6 +75,7 @@ pub const KEYBOARD_ARROW_RIGHT_FILLED: Icon = Icon {
 
 // src/social/notifications/materialicons/24px.svg (blob 6d5dfe6abc81)
 pub const NOTIFICATIONS_FILLED: Icon = Icon {
+    name: "NOTIFICATIONS_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -77,6 +85,7 @@ pub const NOTIFICATIONS_FILLED: Icon = Icon {
 
 // src/image/palette/materialicons/24px.svg (blob d2ab24e24517)
 pub const PALETTE_FILLED: Icon = Icon {
+    name: "PALETTE_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -86,6 +95,7 @@ pub const PALETTE_FILLED: Icon = Icon {
 
 // src/content/save_alt/materialicons/24px.svg (blob 00fc8adaf353)
 pub const SAVE_ALT_FILLED: Icon = Icon {
+    name: "SAVE_ALT_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -95,6 +105,7 @@ pub const SAVE_ALT_FILLED: Icon = Icon {
 
 // src/image/tune/materialicons/24px.svg (blob f69b635e9ce8)
 pub const TUNE_FILLED: Icon = Icon {
+    name: "TUNE_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -104,6 +115,7 @@ pub const TUNE_FILLED: Icon = Icon {
 
 // src/action/view_week/materialicons/24px.svg (blob d7a248705507)
 pub const VIEW_WEEK_FILLED: Icon = Icon {
+    name: "VIEW_WEEK_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -113,6 +125,7 @@ pub const VIEW_WEEK_FILLED: Icon = Icon {
 
 // src/device/widgets/materialicons/24px.svg (blob 81f29d7b9302)
 pub const WIDGETS_FILLED: Icon = Icon {
+    name: "WIDGETS_FILLED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -122,6 +135,7 @@ pub const WIDGETS_FILLED: Icon = Icon {
 
 // src/device/access_time/materialiconsoutlined/24px.svg (blob 7eefbb9b5c89)
 pub const ACCESS_TIME_OUTLINED: Icon = Icon {
+    name: "ACCESS_TIME_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -131,6 +145,7 @@ pub const ACCESS_TIME_OUTLINED: Icon = Icon {
 
 // src/content/add/materialiconsoutlined/24px.svg (blob 902ee0104413)
 pub const ADD_OUTLINED: Icon = Icon {
+    name: "ADD_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -140,6 +155,7 @@ pub const ADD_OUTLINED: Icon = Icon {
 
 // src/navigation/arrow_back/materialiconsoutlined/24px.svg (blob 06cddd00be37)
 pub const ARROW_BACK_OUTLINED: Icon = Icon {
+    name: "ARROW_BACK_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -149,6 +165,7 @@ pub const ARROW_BACK_OUTLINED: Icon = Icon {
 
 // src/navigation/arrow_forward/materialiconsoutlined/24px.svg (blob 26d015e35257)
 pub const ARROW_FORWARD_OUTLINED: Icon = Icon {
+    name: "ARROW_FORWARD_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -158,6 +175,7 @@ pub const ARROW_FORWARD_OUTLINED: Icon = Icon {
 
 // src/image/auto_awesome/materialiconsoutlined/24px.svg (blob 2afe50c1bea9)
 pub const AUTO_AWESOME_OUTLINED: Icon = Icon {
+    name: "AUTO_AWESOME_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -169,6 +187,7 @@ pub const AUTO_AWESOME_OUTLINED: Icon = Icon {
 
 // src/action/bug_report/materialiconsoutlined/24px.svg (blob 0c38033ffca4)
 pub const BUG_REPORT_OUTLINED: Icon = Icon {
+    name: "BUG_REPORT_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -178,6 +197,7 @@ pub const BUG_REPORT_OUTLINED: Icon = Icon {
 
 // src/action/calendar_month/materialiconsoutlined/24px.svg (blob 44c518aa68f7)
 pub const CALENDAR_MONTH_OUTLINED: Icon = Icon {
+    name: "CALENDAR_MONTH_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -187,6 +207,7 @@ pub const CALENDAR_MONTH_OUTLINED: Icon = Icon {
 
 // src/navigation/check/materialiconsoutlined/24px.svg (blob c5c42b66a389)
 pub const CHECK_OUTLINED: Icon = Icon {
+    name: "CHECK_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -196,6 +217,7 @@ pub const CHECK_OUTLINED: Icon = Icon {
 
 // src/action/check_circle/materialiconsoutlined/24px.svg (blob fd3b6a239040)
 pub const CHECK_CIRCLE_OUTLINED: Icon = Icon {
+    name: "CHECK_CIRCLE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -205,6 +227,7 @@ pub const CHECK_CIRCLE_OUTLINED: Icon = Icon {
 
 // src/navigation/chevron_left/materialiconsoutlined/24px.svg (blob af1d0dac5427)
 pub const CHEVRON_LEFT_OUTLINED: Icon = Icon {
+    name: "CHEVRON_LEFT_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -214,6 +237,7 @@ pub const CHEVRON_LEFT_OUTLINED: Icon = Icon {
 
 // src/navigation/chevron_right/materialiconsoutlined/24px.svg (blob 342fd0f2c1b2)
 pub const CHEVRON_RIGHT_OUTLINED: Icon = Icon {
+    name: "CHEVRON_RIGHT_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -223,6 +247,7 @@ pub const CHEVRON_RIGHT_OUTLINED: Icon = Icon {
 
 // src/action/class/materialiconsoutlined/24px.svg (blob 9c68151549aa)
 pub const CLASS_OUTLINED: Icon = Icon {
+    name: "CLASS_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -232,6 +257,7 @@ pub const CLASS_OUTLINED: Icon = Icon {
 
 // src/navigation/close/materialiconsoutlined/24px.svg (blob 081494612aba)
 pub const CLOSE_OUTLINED: Icon = Icon {
+    name: "CLOSE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -241,6 +267,7 @@ pub const CLOSE_OUTLINED: Icon = Icon {
 
 // src/action/code/materialiconsoutlined/24px.svg (blob 0d1bba10fdbc)
 pub const CODE_OUTLINED: Icon = Icon {
+    name: "CODE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -250,6 +277,7 @@ pub const CODE_OUTLINED: Icon = Icon {
 
 // src/hardware/computer/materialiconsoutlined/24px.svg (blob 88d7c05245cf)
 pub const COMPUTER_OUTLINED: Icon = Icon {
+    name: "COMPUTER_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -259,6 +287,7 @@ pub const COMPUTER_OUTLINED: Icon = Icon {
 
 // src/content/content_copy/materialiconsoutlined/24px.svg (blob a2e8cf1ae829)
 pub const CONTENT_COPY_OUTLINED: Icon = Icon {
+    name: "CONTENT_COPY_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -268,6 +297,7 @@ pub const CONTENT_COPY_OUTLINED: Icon = Icon {
 
 // src/action/date_range/materialiconsoutlined/24px.svg (blob 701895e0761b)
 pub const DATE_RANGE_OUTLINED: Icon = Icon {
+    name: "DATE_RANGE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -277,6 +307,7 @@ pub const DATE_RANGE_OUTLINED: Icon = Icon {
 
 // src/action/delete/materialiconsoutlined/24px.svg (blob 1bcf8c7b8c1e)
 pub const DELETE_OUTLINED: Icon = Icon {
+    name: "DELETE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -286,6 +317,7 @@ pub const DELETE_OUTLINED: Icon = Icon {
 
 // src/action/description/materialiconsoutlined/24px.svg (blob fa2daeb71c37)
 pub const DESCRIPTION_OUTLINED: Icon = Icon {
+    name: "DESCRIPTION_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -295,6 +327,7 @@ pub const DESCRIPTION_OUTLINED: Icon = Icon {
 
 // src/file/download/materialiconsoutlined/24px.svg (blob 5bebb9a5b4a9)
 pub const DOWNLOAD_OUTLINED: Icon = Icon {
+    name: "DOWNLOAD_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -304,6 +337,7 @@ pub const DOWNLOAD_OUTLINED: Icon = Icon {
 
 // src/image/edit/materialiconsoutlined/24px.svg (blob bf7a7ba46f2f)
 pub const EDIT_OUTLINED: Icon = Icon {
+    name: "EDIT_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -313,6 +347,7 @@ pub const EDIT_OUTLINED: Icon = Icon {
 
 // src/communication/email/materialiconsoutlined/24px.svg (blob e5ed5664ac8d)
 pub const EMAIL_OUTLINED: Icon = Icon {
+    name: "EMAIL_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -322,6 +357,7 @@ pub const EMAIL_OUTLINED: Icon = Icon {
 
 // src/navigation/expand_more/materialiconsoutlined/24px.svg (blob bb3dcc65d6d7)
 pub const EXPAND_MORE_OUTLINED: Icon = Icon {
+    name: "EXPAND_MORE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -331,6 +367,7 @@ pub const EXPAND_MORE_OUTLINED: Icon = Icon {
 
 // src/file/file_upload/materialiconsoutlined/24px.svg (blob 1cd0f6e95364)
 pub const FILE_UPLOAD_OUTLINED: Icon = Icon {
+    name: "FILE_UPLOAD_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -340,6 +377,7 @@ pub const FILE_UPLOAD_OUTLINED: Icon = Icon {
 
 // src/social/groups/materialiconsoutlined/24px.svg (blob b6d3dd6c3474)
 pub const GROUPS_OUTLINED: Icon = Icon {
+    name: "GROUPS_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -349,6 +387,7 @@ pub const GROUPS_OUTLINED: Icon = Icon {
 
 // src/action/info/materialiconsoutlined/24px.svg (blob 6c42d1c9396d)
 pub const INFO_OUTLINED: Icon = Icon {
+    name: "INFO_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -358,6 +397,7 @@ pub const INFO_OUTLINED: Icon = Icon {
 
 // src/social/ios_share/materialiconsoutlined/24px.svg (blob 4708981738e0)
 pub const IOS_SHARE_OUTLINED: Icon = Icon {
+    name: "IOS_SHARE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -367,6 +407,7 @@ pub const IOS_SHARE_OUTLINED: Icon = Icon {
 
 // src/content/link/materialiconsoutlined/24px.svg (blob 5024c02cd60f)
 pub const LINK_OUTLINED: Icon = Icon {
+    name: "LINK_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -376,6 +417,7 @@ pub const LINK_OUTLINED: Icon = Icon {
 
 // src/communication/location_on/materialiconsoutlined/24px.svg (blob 4eb0d5850241)
 pub const LOCATION_ON_OUTLINED: Icon = Icon {
+    name: "LOCATION_ON_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -386,6 +428,7 @@ pub const LOCATION_ON_OUTLINED: Icon = Icon {
 
 // src/av/new_releases/materialiconsoutlined/24px.svg (blob 97e4136a584d)
 pub const NEW_RELEASES_OUTLINED: Icon = Icon {
+    name: "NEW_RELEASES_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -395,6 +438,7 @@ pub const NEW_RELEASES_OUTLINED: Icon = Icon {
 
 // src/social/notifications/materialiconsoutlined/24px.svg (blob 3f0fcb8f1e76)
 pub const NOTIFICATIONS_OUTLINED: Icon = Icon {
+    name: "NOTIFICATIONS_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -404,6 +448,7 @@ pub const NOTIFICATIONS_OUTLINED: Icon = Icon {
 
 // src/action/open_in_new/materialiconsoutlined/24px.svg (blob ef4718748b51)
 pub const OPEN_IN_NEW_OUTLINED: Icon = Icon {
+    name: "OPEN_IN_NEW_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -413,6 +458,7 @@ pub const OPEN_IN_NEW_OUTLINED: Icon = Icon {
 
 // src/image/palette/materialiconsoutlined/24px.svg (blob 1a702e1d5890)
 pub const PALETTE_OUTLINED: Icon = Icon {
+    name: "PALETTE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -426,6 +472,7 @@ pub const PALETTE_OUTLINED: Icon = Icon {
 
 // src/social/person/materialiconsoutlined/24px.svg (blob 6232efaceac5)
 pub const PERSON_OUTLINED: Icon = Icon {
+    name: "PERSON_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -435,6 +482,7 @@ pub const PERSON_OUTLINED: Icon = Icon {
 
 // src/hardware/phone_android/materialiconsoutlined/24px.svg (blob 6adb7614e030)
 pub const PHONE_ANDROID_OUTLINED: Icon = Icon {
+    name: "PHONE_ANDROID_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -444,6 +492,7 @@ pub const PHONE_ANDROID_OUTLINED: Icon = Icon {
 
 // src/communication/qr_code/materialiconsoutlined/24px.svg (blob c0c158359be3)
 pub const QR_CODE_OUTLINED: Icon = Icon {
+    name: "QR_CODE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -463,6 +512,7 @@ pub const QR_CODE_OUTLINED: Icon = Icon {
 
 // src/content/redo/materialiconsoutlined/24px.svg (blob 3574d67e4b35)
 pub const REDO_OUTLINED: Icon = Icon {
+    name: "REDO_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -472,6 +522,7 @@ pub const REDO_OUTLINED: Icon = Icon {
 
 // src/navigation/refresh/materialiconsoutlined/24px.svg (blob 1959c1aadb07)
 pub const REFRESH_OUTLINED: Icon = Icon {
+    name: "REFRESH_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -481,6 +532,7 @@ pub const REFRESH_OUTLINED: Icon = Icon {
 
 // src/content/remove_circle_outline/materialiconsoutlined/24px.svg (blob d8fb3e9d2062)
 pub const REMOVE_CIRCLE_OUTLINE_OUTLINED: Icon = Icon {
+    name: "REMOVE_CIRCLE_OUTLINE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -490,6 +542,7 @@ pub const REMOVE_CIRCLE_OUTLINE_OUTLINED: Icon = Icon {
 
 // src/content/save_alt/materialiconsoutlined/24px.svg (blob db6d03f96b3c)
 pub const SAVE_ALT_OUTLINED: Icon = Icon {
+    name: "SAVE_ALT_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -499,6 +552,7 @@ pub const SAVE_ALT_OUTLINED: Icon = Icon {
 
 // src/action/schedule/materialiconsoutlined/24px.svg (blob 7eefbb9b5c89)
 pub const SCHEDULE_OUTLINED: Icon = Icon {
+    name: "SCHEDULE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -508,6 +562,7 @@ pub const SCHEDULE_OUTLINED: Icon = Icon {
 
 // src/social/school/materialiconsoutlined/24px.svg (blob 4d1e9b85402e)
 pub const SCHOOL_OUTLINED: Icon = Icon {
+    name: "SCHOOL_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -517,6 +572,7 @@ pub const SCHOOL_OUTLINED: Icon = Icon {
 
 // src/action/settings/materialiconsoutlined/24px.svg (blob ce2dc8da2b38)
 pub const SETTINGS_OUTLINED: Icon = Icon {
+    name: "SETTINGS_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -526,6 +582,7 @@ pub const SETTINGS_OUTLINED: Icon = Icon {
 
 // src/social/share/materialiconsoutlined/24px.svg (blob 9d50924df30f)
 pub const SHARE_OUTLINED: Icon = Icon {
+    name: "SHARE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -535,6 +592,7 @@ pub const SHARE_OUTLINED: Icon = Icon {
 
 // src/content/shield/materialiconsoutlined/24px.svg (blob 042badf14e71)
 pub const SHIELD_OUTLINED: Icon = Icon {
+    name: "SHIELD_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -544,6 +602,7 @@ pub const SHIELD_OUTLINED: Icon = Icon {
 
 // src/hardware/smart_toy/materialiconsoutlined/24px.svg (blob f342f8f47d20)
 pub const SMART_TOY_OUTLINED: Icon = Icon {
+    name: "SMART_TOY_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -553,6 +612,7 @@ pub const SMART_TOY_OUTLINED: Icon = Icon {
 
 // src/toggle/star/materialiconsoutlined/24px.svg (blob fbbd1f094a5d)
 pub const STAR_OUTLINED: Icon = Icon {
+    name: "STAR_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -562,6 +622,7 @@ pub const STAR_OUTLINED: Icon = Icon {
 
 // src/action/today/materialiconsoutlined/24px.svg (blob b3d6cb6f2027)
 pub const TODAY_OUTLINED: Icon = Icon {
+    name: "TODAY_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -571,6 +632,7 @@ pub const TODAY_OUTLINED: Icon = Icon {
 
 // src/image/tune/materialiconsoutlined/24px.svg (blob ee88e8d1a8b6)
 pub const TUNE_OUTLINED: Icon = Icon {
+    name: "TUNE_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -580,6 +642,7 @@ pub const TUNE_OUTLINED: Icon = Icon {
 
 // src/content/undo/materialiconsoutlined/24px.svg (blob ba4c12cd7a02)
 pub const UNDO_OUTLINED: Icon = Icon {
+    name: "UNDO_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -589,6 +652,7 @@ pub const UNDO_OUTLINED: Icon = Icon {
 
 // src/action/view_week/materialiconsoutlined/24px.svg (blob ec8fc0a6749f)
 pub const VIEW_WEEK_OUTLINED: Icon = Icon {
+    name: "VIEW_WEEK_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -598,6 +662,7 @@ pub const VIEW_WEEK_OUTLINED: Icon = Icon {
 
 // src/action/visibility/materialiconsoutlined/24px.svg (blob 7c30e29600b4)
 pub const VISIBILITY_OUTLINED: Icon = Icon {
+    name: "VISIBILITY_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -607,6 +672,7 @@ pub const VISIBILITY_OUTLINED: Icon = Icon {
 
 // src/action/visibility_off/materialiconsoutlined/24px.svg (blob 0d7ae1acca23)
 pub const VISIBILITY_OFF_OUTLINED: Icon = Icon {
+    name: "VISIBILITY_OFF_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -616,6 +682,7 @@ pub const VISIBILITY_OFF_OUTLINED: Icon = Icon {
 
 // src/device/widgets/materialiconsoutlined/24px.svg (blob 7f078b2336d9)
 pub const WIDGETS_OUTLINED: Icon = Icon {
+    name: "WIDGETS_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -625,6 +692,7 @@ pub const WIDGETS_OUTLINED: Icon = Icon {
 
 // src/content/add/materialiconsround/24px.svg (blob 8e7ebc7483a9)
 pub const ADD_ROUNDED: Icon = Icon {
+    name: "ADD_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -634,6 +702,7 @@ pub const ADD_ROUNDED: Icon = Icon {
 
 // src/navigation/arrow_back/materialiconsround/24px.svg (blob a57617d3dd97)
 pub const ARROW_BACK_ROUNDED: Icon = Icon {
+    name: "ARROW_BACK_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -643,6 +712,7 @@ pub const ARROW_BACK_ROUNDED: Icon = Icon {
 
 // src/image/auto_awesome/materialiconsround/24px.svg (blob f86064d209de)
 pub const AUTO_AWESOME_ROUNDED: Icon = Icon {
+    name: "AUTO_AWESOME_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -652,6 +722,7 @@ pub const AUTO_AWESOME_ROUNDED: Icon = Icon {
 
 // src/navigation/check/materialiconsround/24px.svg (blob 2e61007b6510)
 pub const CHECK_ROUNDED: Icon = Icon {
+    name: "CHECK_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -661,6 +732,7 @@ pub const CHECK_ROUNDED: Icon = Icon {
 
 // src/action/check_circle/materialiconsround/24px.svg (blob 5ac08839c3b3)
 pub const CHECK_CIRCLE_ROUNDED: Icon = Icon {
+    name: "CHECK_CIRCLE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -670,6 +742,7 @@ pub const CHECK_CIRCLE_ROUNDED: Icon = Icon {
 
 // src/navigation/chevron_left/materialiconsround/24px.svg (blob 1c9037586c4d)
 pub const CHEVRON_LEFT_ROUNDED: Icon = Icon {
+    name: "CHEVRON_LEFT_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -679,6 +752,7 @@ pub const CHEVRON_LEFT_ROUNDED: Icon = Icon {
 
 // src/navigation/chevron_right/materialiconsround/24px.svg (blob 856840c5cbf5)
 pub const CHEVRON_RIGHT_ROUNDED: Icon = Icon {
+    name: "CHEVRON_RIGHT_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -688,6 +762,7 @@ pub const CHEVRON_RIGHT_ROUNDED: Icon = Icon {
 
 // src/navigation/close/materialiconsround/24px.svg (blob 9564726c54c3)
 pub const CLOSE_ROUNDED: Icon = Icon {
+    name: "CLOSE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -697,6 +772,7 @@ pub const CLOSE_ROUNDED: Icon = Icon {
 
 // src/hardware/computer/materialiconsround/24px.svg (blob 963759373e93)
 pub const COMPUTER_ROUNDED: Icon = Icon {
+    name: "COMPUTER_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -706,6 +782,7 @@ pub const COMPUTER_ROUNDED: Icon = Icon {
 
 // src/content/content_copy/materialiconsround/24px.svg (blob b4536dfc3192)
 pub const CONTENT_COPY_ROUNDED: Icon = Icon {
+    name: "CONTENT_COPY_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -715,6 +792,7 @@ pub const CONTENT_COPY_ROUNDED: Icon = Icon {
 
 // src/action/delete/materialiconsround/24px.svg (blob abf650c16ff4)
 pub const DELETE_ROUNDED: Icon = Icon {
+    name: "DELETE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -724,6 +802,7 @@ pub const DELETE_ROUNDED: Icon = Icon {
 
 // src/action/description/materialiconsround/24px.svg (blob 13133df58329)
 pub const DESCRIPTION_ROUNDED: Icon = Icon {
+    name: "DESCRIPTION_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -733,6 +812,7 @@ pub const DESCRIPTION_ROUNDED: Icon = Icon {
 
 // src/file/download/materialiconsround/24px.svg (blob e48bbfe6036c)
 pub const DOWNLOAD_ROUNDED: Icon = Icon {
+    name: "DOWNLOAD_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -742,6 +822,7 @@ pub const DOWNLOAD_ROUNDED: Icon = Icon {
 
 // src/image/edit/materialiconsround/24px.svg (blob 9c51aeddfc40)
 pub const EDIT_ROUNDED: Icon = Icon {
+    name: "EDIT_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -751,6 +832,7 @@ pub const EDIT_ROUNDED: Icon = Icon {
 
 // src/communication/email/materialiconsround/24px.svg (blob 119e5ebd697d)
 pub const EMAIL_ROUNDED: Icon = Icon {
+    name: "EMAIL_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -760,6 +842,7 @@ pub const EMAIL_ROUNDED: Icon = Icon {
 
 // src/file/file_upload/materialiconsround/24px.svg (blob a1f7417524cd)
 pub const FILE_UPLOAD_ROUNDED: Icon = Icon {
+    name: "FILE_UPLOAD_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -769,6 +852,7 @@ pub const FILE_UPLOAD_ROUNDED: Icon = Icon {
 
 // src/hardware/keyboard_arrow_down/materialiconsround/24px.svg (blob 4a3488da5fbf)
 pub const KEYBOARD_ARROW_DOWN_ROUNDED: Icon = Icon {
+    name: "KEYBOARD_ARROW_DOWN_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -778,6 +862,7 @@ pub const KEYBOARD_ARROW_DOWN_ROUNDED: Icon = Icon {
 
 // src/hardware/keyboard_arrow_right/materialiconsround/24px.svg (blob 3a7e3bee0364)
 pub const KEYBOARD_ARROW_RIGHT_ROUNDED: Icon = Icon {
+    name: "KEYBOARD_ARROW_RIGHT_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -787,6 +872,7 @@ pub const KEYBOARD_ARROW_RIGHT_ROUNDED: Icon = Icon {
 
 // src/hardware/keyboard_arrow_up/materialiconsround/24px.svg (blob 901565f386ee)
 pub const KEYBOARD_ARROW_UP_ROUNDED: Icon = Icon {
+    name: "KEYBOARD_ARROW_UP_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -796,6 +882,7 @@ pub const KEYBOARD_ARROW_UP_ROUNDED: Icon = Icon {
 
 // src/action/open_in_new/materialiconsround/24px.svg (blob e5a39dc1057a)
 pub const OPEN_IN_NEW_ROUNDED: Icon = Icon {
+    name: "OPEN_IN_NEW_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -805,6 +892,7 @@ pub const OPEN_IN_NEW_ROUNDED: Icon = Icon {
 
 // src/hardware/phone_android/materialiconsround/24px.svg (blob 9dd176c96d00)
 pub const PHONE_ANDROID_ROUNDED: Icon = Icon {
+    name: "PHONE_ANDROID_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -814,6 +902,7 @@ pub const PHONE_ANDROID_ROUNDED: Icon = Icon {
 
 // src/communication/qr_code/materialiconsround/24px.svg (blob b21b3ad094cb)
 pub const QR_CODE_ROUNDED: Icon = Icon {
+    name: "QR_CODE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -833,6 +922,7 @@ pub const QR_CODE_ROUNDED: Icon = Icon {
 
 // src/navigation/refresh/materialiconsround/24px.svg (blob 46db143608a2)
 pub const REFRESH_ROUNDED: Icon = Icon {
+    name: "REFRESH_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -842,6 +932,7 @@ pub const REFRESH_ROUNDED: Icon = Icon {
 
 // src/action/schedule/materialiconsround/24px.svg (blob e2c877d53a9d)
 pub const SCHEDULE_ROUNDED: Icon = Icon {
+    name: "SCHEDULE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -851,6 +942,7 @@ pub const SCHEDULE_ROUNDED: Icon = Icon {
 
 // src/social/school/materialiconsround/24px.svg (blob 9487a1f439b6)
 pub const SCHOOL_ROUNDED: Icon = Icon {
+    name: "SCHOOL_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -860,6 +952,7 @@ pub const SCHOOL_ROUNDED: Icon = Icon {
 
 // src/action/settings/materialiconsround/24px.svg (blob 683cc77db6af)
 pub const SETTINGS_ROUNDED: Icon = Icon {
+    name: "SETTINGS_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -869,6 +962,7 @@ pub const SETTINGS_ROUNDED: Icon = Icon {
 
 // src/social/share/materialiconsround/24px.svg (blob adf26c5c3651)
 pub const SHARE_ROUNDED: Icon = Icon {
+    name: "SHARE_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -878,6 +972,7 @@ pub const SHARE_ROUNDED: Icon = Icon {
 
 // src/action/visibility/materialiconsround/24px.svg (blob 45b08d9832cd)
 pub const VISIBILITY_ROUNDED: Icon = Icon {
+    name: "VISIBILITY_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -887,6 +982,7 @@ pub const VISIBILITY_ROUNDED: Icon = Icon {
 
 // src/action/visibility_off/materialiconsround/24px.svg (blob 6a1d7c3d5cd4)
 pub const VISIBILITY_OFF_ROUNDED: Icon = Icon {
+    name: "VISIBILITY_OFF_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -896,6 +992,7 @@ pub const VISIBILITY_OFF_ROUNDED: Icon = Icon {
 
 // ic_calendar.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_CALENDAR: Icon = Icon {
+    name: "IC_CALENDAR",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -905,6 +1002,7 @@ pub const IC_CALENDAR: Icon = Icon {
 
 // ic_chevron_left.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_CHEVRON_LEFT: Icon = Icon {
+    name: "IC_CHEVRON_LEFT",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -914,6 +1012,7 @@ pub const IC_CHEVRON_LEFT: Icon = Icon {
 
 // ic_chevron_right.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_CHEVRON_RIGHT: Icon = Icon {
+    name: "IC_CHEVRON_RIGHT",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -923,6 +1022,7 @@ pub const IC_CHEVRON_RIGHT: Icon = Icon {
 
 // ic_dark_mode.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_DARK_MODE: Icon = Icon {
+    name: "IC_DARK_MODE",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -932,6 +1032,7 @@ pub const IC_DARK_MODE: Icon = Icon {
 
 // ic_description.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_DESCRIPTION: Icon = Icon {
+    name: "IC_DESCRIPTION",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -941,6 +1042,7 @@ pub const IC_DESCRIPTION: Icon = Icon {
 
 // ic_edit.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_EDIT: Icon = Icon {
+    name: "IC_EDIT",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -950,6 +1052,7 @@ pub const IC_EDIT: Icon = Icon {
 
 // ic_info.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_INFO: Icon = Icon {
+    name: "IC_INFO",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -960,6 +1063,7 @@ pub const IC_INFO: Icon = Icon {
 // ic_launcher_background.xml: <shape> solid #FFFFFFFF, 无 pathData/viewport;
 // 折算 1x1 全覆盖矩形, tint 由消费点决定(报告自绘转换表记档)。
 pub const IC_LAUNCHER_BACKGROUND: Icon = Icon {
+    name: "IC_LAUNCHER_BACKGROUND",
     viewport_width: 1.0, viewport_height: 1.0,
     transform: None,
     paths: &[
@@ -969,6 +1073,7 @@ pub const IC_LAUNCHER_BACKGROUND: Icon = Icon {
 
 // ic_launcher_monochrome.xml: pathData 逐字转录, viewport 512x512。
 pub const IC_LAUNCHER_MONOCHROME: Icon = Icon {
+    name: "IC_LAUNCHER_MONOCHROME",
     viewport_width: 512.0, viewport_height: 512.0,
     transform: Some((0.7, 0.7, 256.0, 256.0)),
     paths: &[
@@ -994,6 +1099,7 @@ pub const IC_LAUNCHER_MONOCHROME: Icon = Icon {
 
 // ic_notification_location.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_NOTIFICATION_LOCATION: Icon = Icon {
+    name: "IC_NOTIFICATION_LOCATION",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1003,6 +1109,7 @@ pub const IC_NOTIFICATION_LOCATION: Icon = Icon {
 
 // ic_notification_time.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_NOTIFICATION_TIME: Icon = Icon {
+    name: "IC_NOTIFICATION_TIME",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1012,6 +1119,7 @@ pub const IC_NOTIFICATION_TIME: Icon = Icon {
 
 // ic_notifications.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_NOTIFICATIONS: Icon = Icon {
+    name: "IC_NOTIFICATIONS",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1021,6 +1129,7 @@ pub const IC_NOTIFICATIONS: Icon = Icon {
 
 // ic_palette.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_PALETTE: Icon = Icon {
+    name: "IC_PALETTE",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1030,6 +1139,7 @@ pub const IC_PALETTE: Icon = Icon {
 
 // ic_person.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_PERSON: Icon = Icon {
+    name: "IC_PERSON",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1039,6 +1149,7 @@ pub const IC_PERSON: Icon = Icon {
 
 // ic_qr_code.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_QR_CODE: Icon = Icon {
+    name: "IC_QR_CODE",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1048,6 +1159,7 @@ pub const IC_QR_CODE: Icon = Icon {
 
 // ic_schedule.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_SCHEDULE: Icon = Icon {
+    name: "IC_SCHEDULE",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1057,6 +1169,7 @@ pub const IC_SCHEDULE: Icon = Icon {
 
 // ic_share.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_SHARE: Icon = Icon {
+    name: "IC_SHARE",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1066,6 +1179,7 @@ pub const IC_SHARE: Icon = Icon {
 
 // ic_today.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_TODAY: Icon = Icon {
+    name: "IC_TODAY",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1075,6 +1189,7 @@ pub const IC_TODAY: Icon = Icon {
 
 // ic_upload.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_UPLOAD: Icon = Icon {
+    name: "IC_UPLOAD",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
@@ -1084,6 +1199,7 @@ pub const IC_UPLOAD: Icon = Icon {
 
 // ic_widget.xml: pathData 逐字转录, viewport 24x24。
 pub const IC_WIDGET: Icon = Icon {
+    name: "IC_WIDGET",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[

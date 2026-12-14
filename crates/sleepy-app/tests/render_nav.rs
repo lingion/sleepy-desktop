@@ -193,11 +193,16 @@ mod rail_combined_fix {
             let b = mesh.calc_bounds();
             let eb = expected.calc_bounds();
             assert!((b.center().x - eb.center().x).abs() < 0.01 && (b.center().y - eb.center().y).abs() < 0.01, "图标包围盒中心对位");
+            // P1-1 修复: 尺寸硬锁(与 main.rs click_copy_icon 同口径 0.5dp)。
+            // 顶点数/中心均缩放不变, 缺此两条则槽位 22→20/28dp 回归测不出。
+            assert!((b.width() - eb.width()).abs() <= 0.5, "图标墨迹宽对位 22dp 槽期望宽 {}", eb.width());
+            assert!((b.height() - eb.height()).abs() <= 0.5, "图标墨迹高对位 22dp 槽期望高 {}", eb.height());
             assert!(slot.expand(0.01).contains_rect(b), "图标落在 22dp 槽内");
             assert!(mesh.vertices.iter().all(|v| v.color == tint), "tint onPrimaryContainer 单色");
         }
-        // 上槽中心距胶囊顶 = 4 + 14 = 18; 下槽中心距胶囊底同 18+0.5。
-        assert!((top_slot.center().y - (capsule.top() + 18.0)).abs() < 0.6, "上图标槽中心 4+28/2");
+        // P3-1 修复: 原"top_slot 中心 vs 自建同表达式"恒真行删除; 槽位
+        // 竖直位置由上方 meshes[0] 包围盒中心对 expected_top(以胶囊顶+18
+        // 构造)的比较锁住, 是对生产输出的断言。
         // 更新红点: 7dp 直径 → 半径 3.5, primary, 下半 Box28 TopEnd。
         let dot = rec.circles.iter().find(|(_, r, f)| (*r - 3.5).abs() < 0.01 && *f == scheme.primary)
             .expect("7dp primary 更新圆点");

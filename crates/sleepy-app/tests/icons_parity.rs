@@ -167,14 +167,41 @@ fn android_icons_all_nonempty_paths_and_24_viewport() {
 
 #[test]
 fn android_material_table_has_96_named_entities() {
+    // P2-1 修复: 单向值集合锁改双向逐名映射。98 名去 2 别名 = 96 命名实体,
+    // 逐名在库全表找到同名项并按值全等(含 name/viewport/transform/paths);
+    // 同几何孪生(arrow_back/tune/access_time)靠实体自带 name 判别,
+    // 表项名与常量错配、重复替换均红; 反向每个表项必须回到 96 命名实体。
     let table = ic::material_icons();
     assert_eq!(96, table.len());
-    // 全表名与实体指针自洽, 且与 98 名清单实体集合一致。
-    for (name, icon) in table {
-        assert_eq!(24.0, icon.viewport_width, "{name}");
-        assert!(!icon.paths.is_empty(), "{name}");
-        let expected = ANDROID_ICON_NAMES.iter().find(|(_, i)| **i == **icon);
-        assert!(expected.is_some(), "{name} 在 98 名清单实体集合内(按值等价)");
+    let aliases = [
+        "Icons.AutoMirrored.Outlined.OutlinedArrowBack",
+        "Icons.AutoMirrored.Rounded.RoundedArrowBack",
+    ];
+    let named: Vec<(&str, &Icon)> = ANDROID_ICON_NAMES
+        .iter()
+        .filter(|(n, _)| !aliases.contains(n))
+        .map(|(n, i)| (*n, *i))
+        .collect();
+    assert_eq!(96, named.len(), "去 2 别名行 = 96 命名实体");
+    let mut names: Vec<&str> = table.iter().map(|(n, _)| *n).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(96, names.len(), "表内 96 名唯一");
+    for (tname, icon) in table {
+        assert_eq!(*tname, icon.name, "表项名与实体自带 name 一致");
+        assert_eq!(24.0, icon.viewport_width, "{tname}");
+        assert!(!icon.paths.is_empty(), "{tname}");
+    }
+    for (baseline, expected) in &named {
+        let hit = table
+            .iter()
+            .find(|(n, _)| *n == expected.name)
+            .unwrap_or_else(|| panic!("{baseline} 实体 {} 缺表项", expected.name));
+        assert_eq!(hit.1, *expected, "{baseline} 表项实体逐字段对位(name/paths)");
+    }
+    for (tname, icon) in table {
+        let back = named.iter().any(|(_, e)| e.name == *tname && e == icon);
+        assert!(back, "表项 {tname} 必须回到 96 命名实体");
     }
 }
 
@@ -196,6 +223,116 @@ const IC_CALENDAR_BASELINE: &str = "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4 3.01,4.9 3.
 /// 基线 ic_widget.xml pathData(逐字)。
 const IC_WIDGET_BASELINE: &str = "M13,13v8h8v-8h-8zM3,21h8v-8H3v8zM3,3v8h8V3H3zm13.66,-1.31L11,7.34 16.66,13l5.66,-5.66 -5.66,-5.65z";
 
+/// 基线 ic_calendar.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_CALENDAR_BASELINE_PATHS: &[&str] = &[
+    "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4 3.01,4.9 3.01,6L3,20c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V6C21,4.9 20.1,4 19,4zM19,20H5V10h14V20zM9,14H7v-2h2V14zM13,14h-2v-2h2V14zM17,14h-2v-2h2V14zM9,18H7v-2h2V18zM13,18h-2v-2h2V18zM17,18h-2v-2h2V18z",
+];
+
+/// 基线 ic_chevron_left.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_CHEVRON_LEFT_BASELINE_PATHS: &[&str] = &[
+    "M15.41,16.59L10.83,12l4.58,-4.59L14,6l-6,6 6,6 1.41,-1.41z",
+];
+
+/// 基线 ic_chevron_right.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_CHEVRON_RIGHT_BASELINE_PATHS: &[&str] = &[
+    "M8.59,16.59L13.17,12 8.59,7.41 10,6l6,6 -6,6 -1.41,-1.41z",
+];
+
+/// 基线 ic_dark_mode.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_DARK_MODE_BASELINE_PATHS: &[&str] = &[
+    "M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9 9,-4.03 9,-9c0,-0.46 -0.04,-0.92 -0.1,-1.36 -0.98,1.37 -2.58,2.26 -4.4,2.26 -2.98,0 -5.4,-2.42 -5.4,-5.4 0,-1.81 0.89,-3.42 2.26,-4.4 -0.44,-0.07 -0.9,-0.1 -1.36,-0.1z",
+];
+
+/// 基线 ic_description.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_DESCRIPTION_BASELINE_PATHS: &[&str] = &[
+    "M14,2H6c-1.1,0 -1.99,0.9 -1.99,2L4,20c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8l-6,-6zM16,18H8v-2h8v2zM16,14H8v-2h8v2zM13,9V3.5L18.5,9H13z",
+];
+
+/// 基线 ic_edit.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_EDIT_BASELINE_PATHS: &[&str] = &[
+    "M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34a0.9959,0.9959 0,0 0,-1.41 0l-1.83,1.83 3.75,3.75 1.83,-1.83z",
+];
+
+/// 基线 ic_info.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_INFO_BASELINE_PATHS: &[&str] = &[
+    "M11,7h2v2h-2zM11,11h2v6h-2zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z",
+];
+
+/// 基线 ic_launcher_monochrome.xml pathData 逐字(17 路径, 评审 P3-2 全量锁)。
+const IC_LAUNCHER_MONOCHROME_BASELINE_PATHS: &[&str] = &[
+    "M127.41,153.86h0.00a13.22,13.22 0 0 1 13.22,13.22v60.26a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-60.26a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M127.41,314.05h0.00a13.22,13.22 0 0 1 13.22,13.22v17.64a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-17.64a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M170.03,128.14h0.00a13.22,13.22 0 0 1 13.22,13.22v119.04a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-119.04a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M170.03,322.13h0.00a13.22,13.22 0 0 1 13.22,13.22v26.46a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-26.46a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M212.65,111.24h0.74a12.49,12.49 0 0 1 12.49,12.49v44.83a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-44.83a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M212.65,229.55h0.74a12.49,12.49 0 0 1 12.49,12.49v61.73a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-61.73a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M212.65,364.75h0.74a12.49,12.49 0 0 1 12.49,12.49v11.03a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-11.03a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M256.00,103.16h0.00a13.22,13.22 0 0 1 13.22,13.22v43.36a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-43.36a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M256.00,220.73h0.00a13.22,13.22 0 0 1 13.22,13.22v44.09a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-44.09a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M256.00,339.03h0.00a13.22,13.22 0 0 1 13.22,13.22v43.36a13.22,13.22 0 0 1 -13.22,13.22h-0.00a13.22,13.22 0 0 1 -13.22,-13.22v-43.36a13.22,13.22 0 0 1 13.22,-13.22z",
+    "M298.62,111.24h0.74a12.49,12.49 0 0 1 12.49,12.49v11.03a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-11.03a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M298.62,195.75h0.74a12.49,12.49 0 0 1 12.49,12.49v61.73a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-61.73a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M298.62,330.95h0.74a12.49,12.49 0 0 1 12.49,12.49v44.83a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-44.83a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M341.24,136.96h0.74a12.49,12.49 0 0 1 12.49,12.49v27.93a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-27.93a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M384.59,153.86h0.74a12.49,12.49 0 0 1 12.49,12.49v19.11a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-19.11a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M384.59,271.43h0.74a12.49,12.49 0 0 1 12.49,12.49v61.73a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-61.73a12.49,12.49 0 0 1 12.49,-12.49z",
+    "M341.24,238.36h0.74a12.49,12.49 0 0 1 12.49,12.49v119.78a12.49,12.49 0 0 1 -12.49,12.49h-0.74a12.49,12.49 0 0 1 -12.49,-12.49v-119.78a12.49,12.49 0 0 1 12.49,-12.49z",
+];
+
+/// 基线 ic_notification_location.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_NOTIFICATION_LOCATION_BASELINE_PATHS: &[&str] = &[
+    "M12,2.5A6.5,6.5 0,0 0,5.5 9c0,4.75 6.5,12.5 6.5,12.5S18.5,13.75 18.5,9A6.5,6.5 0,0 0,12 2.5zM12,6.2A2.8,2.8 0,1 1,12 11.8A2.8,2.8 0,0 1,12 6.2z",
+];
+
+/// 基线 ic_notification_time.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_NOTIFICATION_TIME_BASELINE_PATHS: &[&str] = &[
+    "M12,2A10,10 0,1 0,12 22A10,10 0,1 0,12 2M12,4A8,8 0,1 1,12 20A8,8 0,1 1,12 4M11,6L11,12.5L16.2,15.6L17.2,13.9L13,11.4L13,6Z",
+];
+
+/// 基线 ic_notifications.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_NOTIFICATIONS_BASELINE_PATHS: &[&str] = &[
+    "M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.64,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z",
+];
+
+/// 基线 ic_palette.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_PALETTE_BASELINE_PATHS: &[&str] = &[
+    "M12,2C6.49,2 2,6.49 2,12s4.49,10 10,10c1.38,0 2.5,-1.12 2.5,-2.5 0,-0.61 -0.23,-1.2 -0.64,-1.67 -0.08,-0.1 -0.13,-0.21 -0.13,-0.33 0,-0.28 0.22,-0.5 0.5,-0.5H16c3.31,0 6,-2.69 6,-6 0,-4.96 -4.49,-9 -10,-9zM17.5,13c-0.83,0 -1.5,-0.67 -1.5,-1.5S16.67,10 17.5,10s1.5,0.67 1.5,1.5S18.33,13 17.5,13zM14.5,9C13.67,9 13,8.33 13,7.5S13.67,6 14.5,6s1.5,0.67 1.5,1.5S15.33,9 14.5,9zM5,11.5C5,10.67 5.67,10 6.5,10S8,10.67 8,11.5 7.33,13 6.5,13 5,12.33 5,11.5zM11,7.5C11,8.33 10.33,9 9.5,9S8,8.33 8,7.5 8.67,6 9.5,6 11,6.67 11,7.5z",
+];
+
+/// 基线 ic_person.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_PERSON_BASELINE_PATHS: &[&str] = &[
+    "M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z",
+];
+
+/// 基线 ic_qr_code.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_QR_CODE_BASELINE_PATHS: &[&str] = &[
+    "M3,11h8V3H3v8zM5,5h4v4H5V5zM3,21h8v-8H3v8zM5,15h4v4H5v-4zM13,3v8h8V3h-8zM19,9h-4V5h4v4zM13,13h2v2h-2zM15,15h2v2h-2zM13,17h2v2h-2zM17,17h2v2h-2zM19,15h2v2h-2zM15,19h2v2h-2zM17,13h2v2h-2zM19,19h2v2h-2z",
+];
+
+/// 基线 ic_schedule.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_SCHEDULE_BASELINE_PATHS: &[&str] = &[
+    "M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8zM12.5,7H11v6l5.25,3.15 0.75,-1.23 -4.5,-2.67z",
+];
+
+/// 基线 ic_share.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_SHARE_BASELINE_PATHS: &[&str] = &[
+    "M18,16.08c-0.76,0 -1.44,0.3 -1.96,0.77L8.91,12.7c0.05,-0.23 0.09,-0.46 0.09,-0.7s-0.04,-0.47 -0.09,-0.7l7.05,-4.11c0.54,0.5 1.25,0.81 2.04,0.81 1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.5,9.31 6.79,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.79,0 1.5,-0.31 2.04,-0.81l7.12,4.16c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.61 1.31,2.92 2.92,2.92s2.92,-1.31 2.92,-2.92 -1.31,-2.92 -2.92,-2.92z",
+];
+
+/// 基线 ic_today.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_TODAY_BASELINE_PATHS: &[&str] = &[
+    "M19,3h-1V1h-2v2H8V1H6v2H5C3.89,3 3.01,3.9 3.01,5L3,19c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM19,19H5V8h14V19zM7,10h5v5L7,15z",
+];
+
+/// 基线 ic_upload.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_UPLOAD_BASELINE_PATHS: &[&str] = &[
+    "M9,16h6v-6h4l-7,-7 -7,7h4zM5,18h14v2L5,20z",
+];
+
+/// 基线 ic_widget.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
+const IC_WIDGET_BASELINE_PATHS: &[&str] = &[
+    "M13,13v8h8v-8h-8zM3,21h8v-8H3v8zM3,3v8h8V3H3zm13.66,-1.31L11,7.34 16.66,13l5.66,-5.66 -5.66,-5.65z",
+];
 #[test]
 fn android_custom_calendar_pathdata_verbatim_and_commands() {
     let icon = &ic::IC_CALENDAR;
@@ -258,8 +395,45 @@ fn android_custom_twenty_drawables_present_with_verbatim_paths() {
         ("ic_widget.xml", &ic::IC_WIDGET),
     ];
     assert_eq!(20, ic::custom_icons().len());
-    for (file, icon) in expected {
+    // P3-2 修复: 逐字锁从 2/20 扩到 20 全量。19 个 vector 的 pathData 与
+    // 基线 res/drawable 逐字常量全等(路径序一致); launcher_background 为
+    // <shape> solid 无 pathData, 锁 1x1 折算矩形这一记档形态。
+    let baselines: [(&str, &Icon, Option<&[&str]>); 20] = [
+        ("ic_calendar.xml", &ic::IC_CALENDAR, Some(IC_CALENDAR_BASELINE_PATHS)),
+        ("ic_chevron_left.xml", &ic::IC_CHEVRON_LEFT, Some(IC_CHEVRON_LEFT_BASELINE_PATHS)),
+        ("ic_chevron_right.xml", &ic::IC_CHEVRON_RIGHT, Some(IC_CHEVRON_RIGHT_BASELINE_PATHS)),
+        ("ic_dark_mode.xml", &ic::IC_DARK_MODE, Some(IC_DARK_MODE_BASELINE_PATHS)),
+        ("ic_description.xml", &ic::IC_DESCRIPTION, Some(IC_DESCRIPTION_BASELINE_PATHS)),
+        ("ic_edit.xml", &ic::IC_EDIT, Some(IC_EDIT_BASELINE_PATHS)),
+        ("ic_info.xml", &ic::IC_INFO, Some(IC_INFO_BASELINE_PATHS)),
+        ("ic_launcher_background.xml", &ic::IC_LAUNCHER_BACKGROUND, None),
+        ("ic_launcher_monochrome.xml", &ic::IC_LAUNCHER_MONOCHROME, Some(IC_LAUNCHER_MONOCHROME_BASELINE_PATHS)),
+        ("ic_notification_location.xml", &ic::IC_NOTIFICATION_LOCATION, Some(IC_NOTIFICATION_LOCATION_BASELINE_PATHS)),
+        ("ic_notification_time.xml", &ic::IC_NOTIFICATION_TIME, Some(IC_NOTIFICATION_TIME_BASELINE_PATHS)),
+        ("ic_notifications.xml", &ic::IC_NOTIFICATIONS, Some(IC_NOTIFICATIONS_BASELINE_PATHS)),
+        ("ic_palette.xml", &ic::IC_PALETTE, Some(IC_PALETTE_BASELINE_PATHS)),
+        ("ic_person.xml", &ic::IC_PERSON, Some(IC_PERSON_BASELINE_PATHS)),
+        ("ic_qr_code.xml", &ic::IC_QR_CODE, Some(IC_QR_CODE_BASELINE_PATHS)),
+        ("ic_schedule.xml", &ic::IC_SCHEDULE, Some(IC_SCHEDULE_BASELINE_PATHS)),
+        ("ic_share.xml", &ic::IC_SHARE, Some(IC_SHARE_BASELINE_PATHS)),
+        ("ic_today.xml", &ic::IC_TODAY, Some(IC_TODAY_BASELINE_PATHS)),
+        ("ic_upload.xml", &ic::IC_UPLOAD, Some(IC_UPLOAD_BASELINE_PATHS)),
+        ("ic_widget.xml", &ic::IC_WIDGET, Some(IC_WIDGET_BASELINE_PATHS)),
+    ];
+    for (file, icon, baseline) in baselines {
         assert!(!icon.paths.is_empty(), "{file}");
+        match baseline {
+            Some(paths) => {
+                assert_eq!(icon.paths.len(), paths.len(), "{file} 路径数对基线");
+                for (i, (got, want)) in icon.paths.iter().zip(paths).enumerate() {
+                    assert_eq!(got.d, *want, "{file} 第{i}路径 pathData 逐字对基线");
+                }
+            }
+            None => {
+                assert_eq!(1, icon.paths.len(), "{file} shape 折算单路径");
+                assert_eq!("M0,0H1V1H0Z", icon.paths[0].d, "{file} 1x1 折算矩形记档");
+            }
+        }
         let subs: Vec<_> = icon.paths.iter().flat_map(|p| parse_path(p.d)).collect();
         assert!(!subs.is_empty(), "{file} 可解析");
     }
@@ -319,6 +493,7 @@ fn mesh_triangles(mesh: &egui::epaint::Mesh) -> usize {
 fn android_renderer_triangle_counts_and_bounds_square() {
     // 已知 path: 4x4 正方形, 1 闭合子路径, 耳切 2 三角形, 包围盒精确。
     let icon = Icon {
+        name: "test",
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
@@ -339,6 +514,7 @@ fn android_renderer_triangle_counts_and_bounds_square() {
 fn android_renderer_concave_polygon_triangulates_to_n_minus_2() {
     // L 形凹多边形 6 顶点 → 4 三角形; 总面积 = 12(3x4 缺一角)。
     let icon = Icon {
+        name: "test",
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
@@ -372,6 +548,7 @@ fn android_renderer_ring_has_hole_evenodd_and_nonzero() {
     }];
     for (rule, paths) in [("nonzero", NZ), ("evenodd", EO)] {
         let icon = Icon {
+            name: "test",
             viewport_width: 24.0,
             viewport_height: 24.0,
             transform: None,
@@ -397,6 +574,7 @@ fn android_renderer_ring_has_hole_evenodd_and_nonzero() {
 fn android_renderer_evenodd_disjoint_solids_and_nested_hole() {
     // evenodd 分离两方块: 64+36=100 面积。
     let icon = Icon {
+        name: "test",
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
@@ -422,6 +600,7 @@ fn android_renderer_evenodd_disjoint_solids_and_nested_hole() {
 fn android_renderer_viewport_transform_and_scale_uniform() {
     // 非等 rect: 24 viewport → 48x24 槽等比缩放(scale=1, 居中)。
     let icon = Icon {
+        name: "test",
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
@@ -544,12 +723,13 @@ fn android_manage_action_icons_dual_style_variants_present() {
 
 #[test]
 fn android_nav_item_paints_24dp_icon_and_dot_top_end() {
-    // NavigationTabIcon(:1030-1046)帧级对位: 普通项 24dp 图标在指示胶囊位,
-    // label 下移, Mine 更新红点 7dp 贴图标盒 TopEnd(:1039-1044)。
+    // NavigationTabIcon(:1030-1046)帧级对位。P3-3 修复: 不只数 Mesh,
+    // 补 24dp 尺寸(墨迹宽高对 24dp 槽库直算, 0.5dp 口径)、竖直位置
+    // (指示胶囊位 center.y-8)与红点贴 Mine 图标盒 TopEnd(:1039-1044)。
     use egui::{Context, RawInput};
-    use sleepy_app::render::nav::{show_bottom_nav, NavStyle};
+    use sleepy_app::render::nav::{show_bottom_nav, tab_icon, NavStyle};
     use sleepy_app::shell::nav::NavForm;
-    use sleepy_app::shell::tabs::Tab;
+    use sleepy_app::shell::tabs::{ordered_tabs, Tab};
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::palette::light_scheme;
     let ctx = Context::default();
@@ -565,17 +745,174 @@ fn android_nav_item_paints_24dp_icon_and_dot_top_end() {
         show_bottom_nav(ui, rect, NavForm::NavigationBar, Tab::Schedule, false, true, &style);
     });
     output.textures_delta.clear();
-    let mut meshes = 0usize;
+    let mut meshes: Vec<&std::sync::Arc<egui::epaint::Mesh>> = Vec::new();
     let mut dot = None;
     for clipped in &output.shapes {
         match &clipped.shape {
-            Shape::Mesh(_) => meshes += 1,
+            Shape::Mesh(m) => meshes.push(m),
             Shape::Circle(c) if (c.radius - 3.5).abs() < 0.01 && c.fill == scheme.primary => {
                 dot = Some(c.center)
             }
             _ => {}
         }
     }
-    assert_eq!(4, meshes, "4 个 tab 各一个 24dp 图标 Mesh");
-    assert!(dot.is_some(), "Mine 更新红点 7dp primary 在场");
+    assert_eq!(4, meshes.len(), "4 个 tab 各一个图标 Mesh");
+    let tabs = ordered_tabs(false);
+    let icon_center_y = rect.center().y - 8.0;
+    for (mesh, tab) in meshes.iter().zip(tabs) {
+        let tint = if tab == Tab::Schedule {
+            scheme.on_secondary_container
+        } else {
+            scheme.on_surface_variant
+        };
+        let b = mesh.calc_bounds();
+        // 24dp 槽库直算(scale=1)。墨迹在 viewport 内可不对称(Today y1..21),
+        // 故槽位 y 断言走"生产 Mesh 中心 vs 槽中心 24dp 期望 Mesh 中心",
+        // 尺寸另由墨迹宽高硬锁; 槽改 20/28dp 两锁之一必红。
+        let slot = Rect::from_center_size(
+            Pos2::new(b.center().x, icon_center_y),
+            egui::vec2(24.0, 24.0),
+        );
+        let expected = ic::icon_mesh(tab_icon(tab), slot, tint);
+        let eb = expected.calc_bounds();
+        assert_eq!(mesh.vertices.len(), expected.vertices.len(), "{tab:?} 实体顶点数");
+        assert_eq!(mesh.indices.len(), expected.indices.len(), "{tab:?} 实体三角形数");
+        assert!((b.width() - eb.width()).abs() <= 0.5, "{tab:?} 24dp 墨迹宽 {}", b.width());
+        assert!((b.height() - eb.height()).abs() <= 0.5, "{tab:?} 24dp 墨迹高 {}", b.height());
+        assert!(
+            (b.center().x - eb.center().x).abs() <= 0.01 && (b.center().y - eb.center().y).abs() <= 0.01,
+            "{tab:?} 图标在指示胶囊位(slot center y={icon_center_y})"
+        );
+        assert!(mesh.vertices.iter().all(|v| v.color == tint), "{tab:?} tint 单色");
+    }
+    let dot = dot.expect("Mine 更新红点 7dp primary 在场");
+    // Mine 是第 4 个 tab; 图标墨迹水平对称, Mesh 中心 x = 24dp 盒中心 x。
+    let mine_cx = meshes[3].calc_bounds().center().x;
+    assert!((dot.x - (mine_cx + 12.0 - 3.5)).abs() <= 0.6, "红点贴 Mine 图标盒右缘");
+    assert!((dot.y - (icon_center_y - 12.0 + 3.5)).abs() <= 0.6, "红点贴 Mine 图标盒顶缘");
+}
+
+
+// ==================== P3-4: manage 消费点风格分支帧级锁 ====================
+
+/// 帧内是否存在指定实体在 size dp 槽、指定 tint 下的墨迹(顶点数+宽高 0.5dp)。
+fn frame_has_icon(
+    shapes: &[egui::epaint::ClippedShape],
+    icon: &Icon,
+    size: f32,
+    tint: Color32,
+) -> bool {
+    shapes.iter().any(|cl| match &cl.shape {
+        Shape::Mesh(m) => {
+            let b = m.calc_bounds();
+            let expected = ic::icon_mesh(
+                icon,
+                Rect::from_center_size(b.center(), egui::vec2(size, size)),
+                tint,
+            );
+            let eb = expected.calc_bounds();
+            m.vertices.len() == expected.vertices.len()
+                && m.indices.len() == expected.indices.len()
+                && (b.width() - eb.width()).abs() <= 0.5
+                && (b.height() - eb.height()).abs() <= 0.5
+                && m.vertices.iter().all(|v| v.color == tint)
+        }
+        _ => false,
+    })
+}
+
+#[test]
+fn android_manage_action_icons_follow_style_branch() {
+    // AllTablesScreen.kt:210/:228(复制) :237/:240(教务更新) :245/:249(编辑):
+    // glasmio=Rounded / classic=Outlined, 20dp; actionTint(:208) 当前行
+    // onPrimaryContainer。徽标 CheckCircle Outlined tint primary(:163)。
+    // 帧级锁两种 style 各选对变体: 若分支翻转, 对侧变体墨迹不匹配即红。
+    use egui::{Context, RawInput};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::TimeTable;
+    use sleepy_core::prefs::store::UiStyle;
+    use sleepy_jw::catalog::School;
+    use sleepy_jw::draft::JwImportDraftCodec;
+    // draft.rs:203-205: catalogId 非空时 sortKey 不得为空, 否则解析拒绝。
+    let school = School {
+        sort_key: "test-school".to_owned(),
+        name: "测试大学".to_owned(),
+        url: "https://jw.example.com".to_owned(),
+        catalog_id: "test-school".to_owned(),
+        ..School::default()
+    };
+    let table = TimeTable {
+        id: 1,
+        name: "甲".to_owned(),
+        start_date: "2026-09-07".to_owned(),
+        jw_school_source_json: JwImportDraftCodec::to_school_source_json(&school),
+        jw_school_source_verified: true,
+        ..TimeTable::default()
+    };
+    let catalog = vec![school];
+    let scheme = light_scheme();
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let glass = style == UiStyle::LiquidGlass;
+        let (copy, refresh, settings) = if glass {
+            (&ic::CONTENT_COPY_ROUNDED, &ic::REFRESH_ROUNDED, &ic::SETTINGS_ROUNDED)
+        } else {
+            (&ic::CONTENT_COPY_OUTLINED, &ic::REFRESH_OUTLINED, &ic::SETTINGS_OUTLINED)
+        };
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let tables = [table.clone()];
+        let cat = catalog.clone();
+        let mut output = ctx.run_ui(input, |ui| {
+            sleepy_app::render::manage::show_all_tables(ui, &scheme, style, &tables, 1, 3, &cat);
+        });
+        output.textures_delta.clear();
+        let tint = scheme.on_primary_container; // 当前行(:208)
+        assert!(frame_has_icon(&output.shapes, copy, 20.0, tint), "{style:?} 复制变体 20dp");
+        assert!(frame_has_icon(&output.shapes, refresh, 20.0, tint), "{style:?} 教务更新变体 20dp(jw 源行)");
+        assert!(frame_has_icon(&output.shapes, settings, 20.0, tint), "{style:?} 编辑=Settings 变体 20dp");
+        assert!(
+            frame_has_icon(&output.shapes, &ic::CHECK_CIRCLE_OUTLINED, 24.0, scheme.primary),
+            "{style:?} 当前行徽标 CheckCircle Outlined primary"
+        );
+    }
+}
+
+#[test]
+fn android_period_row_icons_follow_style_branch_and_size() {
+    // PeriodTablesScreen.kt:186-198: 编辑 Edit / 复制 ContentCopy,
+    // glasmio Rounded 20dp / classic Outlined 24dp 缺省, tint onSurfaceVariant。
+    use egui::{Context, RawInput};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::PeriodTable;
+    use sleepy_core::prefs::store::UiStyle;
+    let scheme = light_scheme();
+    let periods = [PeriodTable { id: 7, name: "作息".to_owned(), ..PeriodTable::default() }];
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let glass = style == UiStyle::LiquidGlass;
+        let (edit, copy, size) = if glass {
+            (&ic::EDIT_ROUNDED, &ic::CONTENT_COPY_ROUNDED, 20.0)
+        } else {
+            (&ic::EDIT_OUTLINED, &ic::CONTENT_COPY_OUTLINED, 24.0)
+        };
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let rows = periods.clone();
+        let mut output = ctx.run_ui(input, |ui| {
+            sleepy_app::render::manage::show_period_tables(ui, &scheme, style, &rows, &[]);
+        });
+        output.textures_delta.clear();
+        let tint = scheme.on_surface_variant;
+        assert!(frame_has_icon(&output.shapes, edit, size, tint), "{style:?} 编辑变体 {size}dp");
+        assert!(frame_has_icon(&output.shapes, copy, size, tint), "{style:?} 复制变体 {size}dp");
+    }
 }
