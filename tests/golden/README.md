@@ -1,8 +1,9 @@
 # 金像轨 (desktop-2 骨架批)
 
-验收双轨的金像轨落点 (docs/DESIGN.md:143-146)。本批交付 harness 骨架 +
-目标表 + 对照脚本 + 容差提案; 渲染入口未收口 (glass_host 生产端/widgets
-渲染接线在飞), 截屏用例只落文件不执行。
+验收双轨的金像轨落点 (docs/DESIGN.md:143-146)。本批交付 harness +
+目标表 + 对照脚本 + 容差提案; 渲染入口已收口 (targets.rs
+compose_target_frame 纯 CPU 帧组装 + capture_target_to_png 离屏渲染),
+截屏用例只在 CI xvfb+llvmpipe 执行, 本机禁跑渲染路径。
 
 ## 文件
 
@@ -21,19 +22,20 @@
   连 llvmpipe 也不行; 本机验证 = cargo check + cargo test 结构用例 +
   python3 test_compare.py。
 - CI: xvfb-run + llvmpipe (LIBGL_ALWAYS_SOFTWARE=1, wgpu 用 GL 后端软渲染),
-  cargo test -p sleepy-app --test harness -- --ignored 截屏到 actual/,
+  cargo test -p sleepy-app --test golden_harness -- --ignored 截屏到 actual/,
   再 python3 compare.py 比对。
 - 截屏 DPI 钉 1.0: 物理 px = 逻辑 dp, 消除 runner DPI 漂移。
 - RT 必须 gamma 格式 (Rgba8Unorm/Bgra8Unorm) 且 mip_level_count=1
   (glass-3 报告坑位 3 硬约束); sRGB target 禁与本 RT 直接混接。
 
-## 渲染入口接缝 (TODO 记档, 本批不实现渲染逻辑)
+## 渲染入口 (host-runtime 义务11 已收口)
 
-capture_via_unwired_entry (targets.rs) 显式 Err。收口归属:
-- shell 主壳帧: shell-3/host wiring 消费面;
-- widget 五形态帧: widgets 渲染批 (RemoteViews→egui 直绘);
-- 玻璃档帧: glass-3 GlassHostState capture_renderer 消费批。
-收口后替换该调用点为真实离屏渲染函数, 基线 PNG 首跑标定经控制器复核入库。
+- 帧组装: targets.rs compose_target_frame 纯 CPU (lib 绘制面直组,
+  本机契约只验非空图元与 PNG 编码器)。
+- 离屏渲染: capture_target_to_png (headless wgpu → gamma RT → readback
+  → 手写 PNG), CI xvfb+llvmpipe 专用, harness #[ignore] 闸门。
+- 基线 PNG 由 CI 首跑标定, 经控制器目检复核后入库; 标定前 compare.py
+  以零基线守卫判红 (显式标定参数放行)。
 
 ## 容差提案状态
 

@@ -1,6 +1,6 @@
 //! desktop-2 金像目标表契约 (DESIGN.md:143-146 验收双轨)。
-//! 目标表覆盖双栏/单栏/五形态小窗/主题切换; 截图渲染入口未收口,
-//! 本批只锁目标清单与 harness 骨架, 不实现渲染逻辑。
+//! 目标表覆盖双栏/单栏/五形态小窗/主题切换; 渲染入口契约见
+//! render_entry_frame_composition_is_wired (帧组装纯 CPU, GPU 实跑归 CI)。
 
 #[path = "../../../tests/golden/targets.rs"]
 mod targets;

@@ -1,9 +1,9 @@
-//! desktop-2 金像截图 harness 骨架 (brief 控制器增补 3)。
+//! desktop-2 金像截图 harness (brief 控制器增补 3; 渲染入口已收口)。
 //! 集成测试 target: cargo test -p sleepy-app --test golden_harness
 //! (crate 入口 = crates/sleepy-app/tests/golden_harness.rs 的 #[path] 引入)。
 //! 结构性契约本机可跑 (纯文件/表检查, 零渲染);
 //! 截屏用例 #[ignore] 只在 CI xvfb+llvmpipe 执行
-//! (cargo test -p sleepy-app --test harness -- --ignored),
+//! (cargo test -p sleepy-app --test golden_harness -- --ignored),
 //! 本机 Hackintosh 禁跑任何 GUI/GPU/软件渲染路径。
 //!
 //! host-runtime 义务 11 (u11t) 渲染入口已收口 (targets.rs):
