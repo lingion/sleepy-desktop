@@ -284,7 +284,7 @@ fn zone_dist(hue: f32, anchor: f32) -> f32 {
 fn assert_in_allowed_arc(hue: f32, anchor: f32, ctx: &str) {
     let dist = zone_dist(hue, anchor);
     assert!(
-        (dist >= 30.0 && dist < 150.0) || (dist >= 210.0 && dist < 330.0),
+        (30.0..150.0).contains(&dist) || (210.0..330.0).contains(&dist),
         "{ctx} hue={hue} anchor={anchor} dist={dist} 落入禁区"
     );
 }
@@ -308,7 +308,7 @@ fn stable_hue_same_group_id_is_deterministic() {
 fn stable_hue_value_in_360_range() {
     for g in ["grp-A", "grp-B", "grp-C", "高等数学", "英语", "物理实验"] {
         let h = stable_hue(g);
-        assert!(h >= 0.0 && h < 360.0, "hue 必须在 [0,360): {g} -> {h}");
+        assert!((0.0..360.0).contains(&h), "hue 必须在 [0,360): {g} -> {h}");
     }
 }
 
@@ -762,7 +762,7 @@ fn safe_arc_hue_output_range_is_always_normalized() {
     for anchor in [0.0f32, 90.0, 180.0, 270.0, 350.0] {
         for gid in GROUP_IDS {
             let hue = safe_arc_hue(anchor, gid);
-            assert!(hue >= 0.0 && hue < 360.0, "hue={hue} 越界");
+            assert!((0.0..360.0).contains(&hue), "hue={hue} 越界");
         }
     }
 }

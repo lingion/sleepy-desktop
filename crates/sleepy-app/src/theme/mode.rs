@@ -122,8 +122,8 @@ impl ThemeResolution {
 /// system 键桌面无动态取色 → byKey 未知键回落 Default; 其余 byKey 预设。
 fn resolve_scheme<S: PrefsStore>(prefs: &AppPrefs<S>, dark: bool) -> WakeUpColorScheme {
     let key = prefs.get_theme_key();
-    if key.starts_with(CUSTOM_KEY_PREFIX) {
-        let theme = CustomThemeStore::get_by_id(prefs.store(), &key[CUSTOM_KEY_PREFIX.len()..])
+    if let Some(theme_id) = key.strip_prefix(CUSTOM_KEY_PREFIX) {
+        let theme = CustomThemeStore::get_by_id(prefs.store(), theme_id)
             .unwrap_or_else(fallback_custom_theme);
         return CustomSchemeDeriver::derive(&theme, dark);
     }

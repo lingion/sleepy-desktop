@@ -30,7 +30,7 @@ pub fn period_label(node: i32, style: &str) -> String {
         _ => None,
     };
     if let Some(t) = table {
-        if node >= 1 && node <= 16 {
+        if (1..=16).contains(&node) {
             return t[(node - 1) as usize].to_string();
         }
         return node.to_string();

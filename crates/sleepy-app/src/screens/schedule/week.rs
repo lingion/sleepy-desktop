@@ -55,7 +55,7 @@ pub fn split_week_columns(
         }
         Some((left, right))
     } else {
-        let split_idx = (sorted_days.len() + 1) / 2;
+        let split_idx = sorted_days.len().div_ceil(2);
         Some((
             sorted_days[..split_idx].to_vec(),
             sorted_days[split_idx..].to_vec(),

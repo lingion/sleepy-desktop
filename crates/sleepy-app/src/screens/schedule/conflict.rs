@@ -772,8 +772,9 @@ fn normalized_for_compare(c: &Course, time_json: &str) -> Course {
 }
 
 /// nodesOverlap(:100-104)。
+/// 基线写作 `a.startNode <= b.startNode + b.step - 1`, 整数比较下与去掉 `- 1` 的 `<` 等价。
 fn nodes_overlap(a: &Course, b: &Course) -> bool {
-    a.start_node <= b.start_node + b.step - 1 && b.start_node <= a.start_node + a.step - 1
+    a.start_node < b.start_node + b.step && b.start_node < a.start_node + a.step
 }
 
 /// coursesOverlap(:110-116): 双可解析 → 秒域半开区间相交; 任一失败回落节点域。

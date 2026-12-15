@@ -436,7 +436,7 @@ pub fn restore_time_slot_rows(values: &[String]) -> Option<Vec<ManualEditorRow>>
     let versioned = values.first().map(|s| s.as_str()) == Some(TIME_SLOT_ROWS_DRAFT_V2);
     let fields: &[String] = if versioned { &values[1..] } else { values };
     let columns = if versioned { 5 } else { 4 };
-    if fields.len() % columns != 0 {
+    if !fields.len().is_multiple_of(columns) {
         return None;
     }
     let mut rows = Vec::with_capacity(fields.len() / columns);

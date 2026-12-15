@@ -28,8 +28,8 @@ pub fn resolve_widget_color_scheme(
     theme_key: &str,
     is_dark: bool,
 ) -> WakeUpColorScheme {
-    if theme_key.starts_with(CUSTOM_KEY_PREFIX) {
-        return match CustomThemeStore::get_by_id(prefs, &theme_key[CUSTOM_KEY_PREFIX.len()..]) {
+    if let Some(theme_id) = theme_key.strip_prefix(CUSTOM_KEY_PREFIX) {
+        return match CustomThemeStore::get_by_id(prefs, theme_id) {
             Some(theme) => CustomSchemeDeriver::derive(&theme, is_dark),
             // :129-132 已删/损坏 → byKey(KEY_DEFAULT), 非 App 端回落字面量。
             None => {

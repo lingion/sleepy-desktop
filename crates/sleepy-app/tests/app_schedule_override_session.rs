@@ -34,7 +34,7 @@ fn android_set_top_override_inserts_and_null_removes() {
     s.set_top_override("1:1:2", Some(9));
     assert_eq!(Some(9), s.top_overrides.get("1:1:2").copied(), "改选覆盖");
     s.set_top_override("1:1:2", None);
-    assert!(s.top_overrides.get("1:1:2").is_none(), "null 即删键");
+    assert!(!s.top_overrides.contains_key("1:1:2"), "null 即删键");
 }
 
 #[test]
@@ -44,10 +44,10 @@ fn android_rotation_step_nonpositive_removes() {
     s.on_rotation_step("1:1:2", 2);
     assert_eq!(Some(2), s.rotation_steps.get("1:1:2").copied());
     s.on_rotation_step("1:1:2", 0);
-    assert!(s.rotation_steps.get("1:1:2").is_none(), "step=0 删键");
+    assert!(!s.rotation_steps.contains_key("1:1:2"), "step=0 删键");
     s.on_rotation_step("1:1:2", 3);
     s.on_rotation_step("1:1:2", -1);
-    assert!(s.rotation_steps.get("1:1:2").is_none(), "step<0 删键");
+    assert!(!s.rotation_steps.contains_key("1:1:2"), "step<0 删键");
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn android_default_top_change_clears_rotation_and_sets_override() {
     s.on_rotation_step("1:1:2", 2);
     s.on_rotation_step("2:3:1", 1);
     s.apply_default_top_change("1:1:2", Some(9));
-    assert!(s.rotation_steps.get("1:1:2").is_none(), "同簇轮换清除");
+    assert!(!s.rotation_steps.contains_key("1:1:2"), "同簇轮换清除");
     assert_eq!(
         Some(1),
         s.rotation_steps.get("2:3:1").copied(),
@@ -68,8 +68,8 @@ fn android_default_top_change_clears_rotation_and_sets_override() {
     // rep null(已选再点清除)同样清轮换 + 删 override。
     s.on_rotation_step("1:1:2", 1);
     s.apply_default_top_change("1:1:2", None);
-    assert!(s.rotation_steps.get("1:1:2").is_none());
-    assert!(s.top_overrides.get("1:1:2").is_none());
+    assert!(!s.rotation_steps.contains_key("1:1:2"));
+    assert!(!s.top_overrides.contains_key("1:1:2"));
 }
 
 #[test]

@@ -402,7 +402,8 @@ fn course_crosses(
 ) -> bool {
     if !course.is_irregular_time()
         && course.start_node <= left_node
-        && course.start_node + course.step - 1 >= right_node
+        // 基线写作 startNode + step - 1 >= rightNode, 整数比较下与 > 等价。
+        && course.start_node + course.step > right_node
     {
         return true;
     }

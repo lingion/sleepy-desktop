@@ -251,7 +251,7 @@ fn week_filtered_thursday_has_no_phantom_conflict_at_nodes_8_10() {
         .collect();
     let nodes89: Vec<&Course> = week2
         .iter()
-        .filter(|c| c.start_node <= 8 && 8 <= c.start_node + c.step - 1)
+        .filter(|c| c.start_node <= 8 && 8 < c.start_node + c.step)
         .collect();
     assert_eq!(1, nodes89.iter().filter(|c| c.start_node == 8).count());
     let clusters = find_clusters(&week2, None);

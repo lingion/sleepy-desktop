@@ -673,7 +673,7 @@ fn android_renderer_concave_polygon_triangulates_to_n_minus_2() {
     let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
     assert_eq!(4, mesh_triangles(&mesh), "6 顶点多边形 n-2=4");
     let mut area = 0.0;
-    for tri in mesh.indices.chunks_exact(3) {
+    for tri in mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = [tri[0], tri[1], tri[2]];
         let (p, q, r) = (
             mesh.vertices[a as usize].pos,
@@ -711,7 +711,7 @@ fn android_renderer_ring_has_hole_evenodd_and_nonzero() {
         let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
         assert!(mesh_triangles(&mesh) >= 8, "{rule}: 环至少 8 三角形");
         let mut area = 0.0;
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             let (p, q, r) = (
                 mesh.vertices[tri[0] as usize].pos,
                 mesh.vertices[tri[1] as usize].pos,
@@ -745,7 +745,7 @@ fn android_renderer_evenodd_disjoint_solids_and_nested_hole() {
     // 扫描线按顶点 y 分带(0/6/8 三带), 三角形数依带切分; 锁面积守恒 100。
     assert!(mesh_triangles(&mesh) >= 4);
     let mut area = 0.0;
-    for tri in mesh.indices.chunks_exact(3) {
+    for tri in mesh.indices.as_chunks::<3>().0 {
         let (p, q, r) = (
             mesh.vertices[tri[0] as usize].pos,
             mesh.vertices[tri[1] as usize].pos,

@@ -386,8 +386,8 @@ fn java_parse_long_radix16(s: &str) -> Option<i64> {
 
 /// android.graphics.Color.parseColor (AndroidColor.java:1385-1403 + 命名色表 :1481-1506)。
 pub fn android_parse_color(color_string: &str) -> Option<u32> {
-    if color_string.starts_with('#') {
-        let mut color = java_parse_long_radix16(&color_string[1..])?;
+    if let Some(hex) = color_string.strip_prefix('#') {
+        let mut color = java_parse_long_radix16(hex)?;
         if color_string.chars().count() == 7 {
             color |= 0x0000_0000_ff00_0000;
         } else if color_string.chars().count() != 9 {

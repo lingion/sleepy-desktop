@@ -230,7 +230,7 @@ pub fn wrap_max_2_lines(
     let mut lo = 0usize;
     let mut hi = rem_chars.len();
     while lo < hi {
-        let mid = (lo + hi + 1) / 2;
+        let mid = (lo + hi).div_ceil(2);
         let candidate: String = rem_chars[..mid]
             .iter()
             .chain(std::iter::once(&'…'))

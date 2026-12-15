@@ -27,7 +27,9 @@ fn read_reg_utf16() -> String {
         &bytes[..bytes.len().min(4)]
     );
     let units: Vec<u16> = bytes[2..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     assert_eq!(bytes.len() % 2, 0, "UTF-16LE payload must be even-length");

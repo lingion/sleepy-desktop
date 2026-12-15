@@ -240,9 +240,8 @@ pub fn diagnostic_cookie_value<J: CookieJar + ?Sized>(
 /// RFC 3986 §5.3 组件重组 + §5.2.4 remove_dot_segments, 对位 java.net.URL(base, spec)。
 fn join_url(base: &str, spec: &str) -> Option<String> {
     let b = split_url(base)?;
-    if spec.starts_with("//") {
+    if let Some(rest) = spec.strip_prefix("//") {
         // 协议相对: 继承 base scheme。
-        let rest = &spec[2..];
         let (authority, path_qf) = split_authority(rest);
         if authority.is_empty() {
             return None;

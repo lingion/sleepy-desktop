@@ -241,7 +241,7 @@ fn prefix_sum_matches_loop_accumulation_for_all_fractions_and_breaks() {
     };
     let legacy_crossed = |r: f32| -> usize {
         let full = (r as i32 as usize).min(weights.len());
-        breaks.iter().filter(|b| **b + 1 <= full).count()
+        breaks.iter().filter(|b| **b < full).count()
     };
 
     let geometry = grid::GridGeometry::new(&weights, &breaks);
