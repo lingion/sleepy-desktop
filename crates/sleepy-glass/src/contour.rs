@@ -203,6 +203,10 @@ fn no_octant() -> LiquidGlassOctant {
 }
 
 /// Dart `_octantGap` = `1 - sqrt1_2`(:92)。
+// approx_constant: 基线 libraries/liquid-glass/runtime/src/androidMain/kotlin/com/lingion/sleepy/ui/
+// component/liquidglass/LiquidGlassGeometry.kt:92 写的是字面量 1.0 - 0.70710678118654752440, 不是常量,
+// 按裁决 5 保留字面量(与 FRAC_1_SQRT_2 位模式相同; 位数已按 excessive_precision 截为最短表示, 数值不变)。
+#[allow(clippy::approx_constant)]
 const OCTANT_GAP: f64 = 1.0 - 0.707_106_781_186_547_6;
 
 /// Dart `_octantFits` 表(:97-109), 每项 (ratio, n, k), k = 1/(1 - xJ/a)。
@@ -1307,8 +1311,13 @@ impl FlClashGlassShape {
 // ---------------------------------------------------------------------
 
 // 常量逐字对 KyantCornerBuilder.kt:172-174(十进制字面量, 非 sqrt 表达式)。
+// approx_constant: 基线依赖 io.github.kyant0:shapes:1.2.1 在上述位置写的是十进制字面量, 按裁决 5 保留;
+// 三者与 std::f64::consts 的 SQRT_2、FRAC_PI_4、FRAC_1_SQRT_2 位模式相同, 两种写法数值无差别。
+#[allow(clippy::approx_constant)]
 const KYANT_SQRT_2: f64 = 1.4142135623730951;
+#[allow(clippy::approx_constant)]
 const KYANT_FRAC_PI_4: f64 = 0.7853981633974483;
+#[allow(clippy::approx_constant)]
 const KYANT_FRAC_1_SQRT_2: f64 = 0.7071067811865476;
 
 /// ContinuousCurvatureRoundedRectangleCornerBuilder(:10-148)。
