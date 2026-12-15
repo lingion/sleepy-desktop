@@ -136,11 +136,29 @@ fn smoke_scene_window_first_frame() {
 // GTK 循环 → 关 webview 窗后主窗再渲一帧 → 退出码 0。
 // 观察项(增补 2): wry 进度/console/SSL 错误回调无对位(jw-2 声明缺口), 记日志不判失败。
 #[test]
-#[ignore = "CI only: Linux GTK 共存冒烟 (xvfb+WebKitGTK), 本机 Hackintosh 禁跑 GUI"]
+#[ignore = "CI only: Linux GTK 共存冒烟 (子进程隔离, xvfb+WebKitGTK), 本机禁跑 GUI"]
 #[cfg(target_os = "linux")]
 fn smoke_gtk_coexist() {
+    run_scene_subprocess("smoke_scene_gtk_coexist", "[smoke-scene-ok] gtk_coexist");
+}
+
+/// 子进程场景体: 原 smoke_gtk_coexist 全部判据原样保留。
+/// winit EVENT_LOOP_CREATED 进程级一次闸, 与其余窗口场景同进程必
+/// RecreationAttempt, 故同样走父 spawn 子进程隔离。
+#[test]
+#[ignore = "CI only: 子进程场景体, 由父测试 spawn 执行"]
+#[cfg(target_os = "linux")]
+fn smoke_scene_gtk_coexist() {
+    if std::env::var_os(CHILD_ENV).is_none() {
+        println!("[smoke-scene-skip] gtk_coexist (仅子进程执行)");
+        return;
+    }
     use gtk::prelude::*;
     use std::sync::Mutex;
+    // CI 修复批 U2 (run 49547577116 E0599): build_gtk 是 wry 0.58
+    // WebViewBuilderExtUnix 扩展 trait 方法, 必须显式 use 入作用域
+    // (wry Cargo.toml linux target gtk 依赖已默认启用, gtk 0.19 同锁)。
+    use wry::WebViewBuilderExtUnix;
 
     #[derive(Default)]
     struct GtkProbe {
@@ -224,16 +242,14 @@ fn smoke_gtk_coexist() {
         }
     }
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
-        ..Default::default()
-    };
+    let options = smoke_native_options();
     let result = eframe::run_native(
         "sleepy-smoke-gtk",
         options,
         Box::new(|_cc| Ok(Box::new(GtkProbe::default()))),
     );
     assert!(result.is_ok(), "eframe run_native failed: {result:?}");
+    println!("[smoke-scene-ok] gtk_coexist");
 }
 
 #[test]
