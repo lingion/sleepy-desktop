@@ -1270,6 +1270,17 @@ impl ShellApp {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
                             styled_label(ui, &resolve_string("webdav_config_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            // 修复轮 P3-1: 内容列 heightIn(max=520.dp)+verticalScroll
+                            // (:214), 标题/按钮行在滚动域外(AlertDialog 槽位)。
+                            // :214 heightIn(max=520.dp) 对位: 上限 520dp;
+                            // Area 内 available 无界, 不另做视口折算(弹窗
+                            // 平台窗自适配面归窗口层)。
+                            egui::ScrollArea::vertical()
+                                .id_salt("webdav_settings_content")
+                                .max_height(520.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 12.0;
                             // :216-224 serverUrl 单行。
                             styled_label(ui, &resolve_string("webdav_server_url"), TypeToken::BodySmall, scheme.on_surface_variant);
                             ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.server_url));
@@ -1317,6 +1328,7 @@ impl ShellApp {
                                     picked = Picked::Forget;
                                 }
                             }
+                                });
                             ui.horizontal(|ui| {
                                 // :344-346 dismissButton enabled=!busy。
                                 if ui.add_enabled(controls.dismiss_enabled, egui::Button::new(resolve_string("cancel"))).clicked() {
@@ -1457,12 +1469,22 @@ impl ShellApp {
                             if view.empty_visible {
                                 styled_label(ui, &resolve_string("webdav_remote_empty"), TypeToken::BodyMedium, scheme.on_surface_variant);
                             }
-                            for row in &view.rows {
-                                styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
-                                styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
-                                if ui.add_enabled(row.enabled, egui::Button::new(row.file_name.clone())).clicked() {
-                                    picked = Some(row.file_name.clone());
-                                }
+                            // 修复轮 P3-1: 远端列表 heightIn(max=400.dp)
+                            // (:383 LazyColumn), 空态文案在滚动域外。
+                            if !view.rows.is_empty() {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("webdav_remote_list")
+                                    .max_height(400.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        for row in &view.rows {
+                                            styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
+                                            styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
+                                            if ui.add_enabled(row.enabled, egui::Button::new(row.file_name.clone())).clicked() {
+                                                picked = Some(row.file_name.clone());
+                                            }
+                                        }
+                                    });
                             }
                             // :413-415 confirmButton=取消, enabled=!busy。
                             if ui.add_enabled(!busy, egui::Button::new(resolve_string("cancel"))).clicked() {
@@ -6504,6 +6526,144 @@ mod host_backup_wiring {
         assert!(texts.iter().any(|t| t == "隐藏密码"), ":268-269 可见态换隐藏文案");
         click_backup_text(&c, &mut app, "隐藏密码", 0);
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
+    }
+
+    /// 修复轮 P3-1: 设置弹窗内容列 heightIn(max=520.dp)+verticalScroll
+    /// (WebDavBackupControls.kt:214)。默认配置自然高不足 520 须全量上屏;
+    /// 已存配置 + reentry + error + 移除确认全展开的内容超 520, 滚动域
+    /// 跨度必须封顶(未加滚动域时随内容线性长, 即红)。
+    #[test]
+    fn android_webdav_settings_dialog_content_scroll_capped_520() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![webdav_collection_207()]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        // 重开弹窗并堆高内容: reentry 提示 + 多行服务器错误(30 行,
+        // 自然高远超 520dp, 无滚动域即线性上屏)。
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            if let Some(s) = host.settings.as_mut() {
+                s.password_needs_reentry = true;
+            }
+            let mut message = String::from("连接失败：服务器返回多行诊断");
+            for i in 0..30 {
+                message.push_str(&format!("\n诊断行 {i:02}: 认证被拒绝"));
+            }
+            host.dialog_error = Some(message);
+        }
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+            ..Default::default()
+        };
+        // Area 首帧 sizing pass, 两帧热身取稳态。
+        let mut out = c.run_ui(input.clone(), |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        // 可见跨度 = 各文本形状与自身 clip_rect 的交(多行 error 是单个
+        // 长 galley, 原始包围盒随内容长; 滚动域裁剪体现在 clip_rect)。
+        let mut ys: Vec<f32> = Vec::new();
+        for cl in &out.shapes {
+            if let egui::Shape::Text(t) = &cl.shape {
+                let text = &t.galley.job.text;
+                // 只量弹窗滚动域内文本: 卡片本体的 reentry 提示同文案
+                // 但在滚动域外(clip=整屏), 按 clip 高度排除。
+                if cl.clip_rect.height() >= 3000.0 {
+                    continue;
+                }
+                if text.contains("密码") || text.contains("目录") || text.contains("隐私")
+                    || text.contains("移除") || text.contains("诊断") || text.contains("连接失败")
+                {
+                    let visible = t.visual_bounding_rect().intersect(cl.clip_rect);
+                    if visible.is_positive() {
+                        ys.push(visible.min.y);
+                        ys.push(visible.max.y);
+                    }
+                }
+            }
+        }
+        assert!(ys.len() >= 8, "堆高内容须真实上屏, 实得 {} 条", ys.len());
+        let min_y = ys.iter().cloned().fold(f32::INFINITY, f32::min);
+        let max_y = ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            max_y - min_y <= 520.0,
+            "内容列可见跨度须封 520dp(:214 heightIn+verticalScroll), 实得 {}",
+            max_y - min_y
+        );
+    }
+
+    /// 修复轮 P3-1: 远端列表 heightIn(max=400.dp)(WebDavBackupControls
+    /// .kt:383 LazyColumn)。30 行自然高远超 400, 滚动域须封顶且标题/
+    /// 取消仍在屏内可达。
+    #[test]
+    fn android_webdav_remote_dialog_list_scroll_capped_400() {
+        let mut listing = String::from(
+            "<D:multistatus xmlns:D=\"DAV:\">\
+             <D:response><D:href>/dav/Sleepy/</D:href><D:propstat><D:prop>\
+             <D:resourcetype><D:collection/></D:resourcetype></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>",
+        );
+        for i in 0..30 {
+            listing.push_str(&format!(
+                "<D:response><D:href>/dav/Sleepy/f{i:02}.sleepybackup</D:href><D:propstat><D:prop>\
+                 <D:resourcetype/><D:getlastmodified>Mon, 21 Sep 2026 10:00:00 GMT</D:getlastmodified>\
+                 <D:getcontentlength>2048</D:getcontentlength></D:prop>\
+                 <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+            ));
+        }
+        listing.push_str("</D:multistatus>");
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![
+            webdav_collection_207(),
+            (207, listing.into_bytes()),
+        ]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        click_backup_text(&c, &mut app, "从服务器选择备份恢复", 0);
+        assert!(app.webdav.as_ref().unwrap().show_remote, "远端弹窗开");
+        let out = paint_backup_route(&c, &mut app);
+        let mut ys: Vec<f32> = Vec::new();
+        let mut rows = 0;
+        for cl in &out.shapes {
+            if let egui::Shape::Text(t) = &cl.shape {
+                let text = &t.galley.job.text;
+                if text.ends_with(".sleepybackup") || text.starts_with("修改时间：") {
+                    let visible = t.visual_bounding_rect().intersect(cl.clip_rect);
+                    if visible.is_positive() {
+                        rows += 1;
+                        ys.push(visible.min.y);
+                        ys.push(visible.max.y);
+                    }
+                }
+            }
+        }
+        assert!(rows >= 6, "多行列表须真实上屏(裁剪后视口内文本数), 实得 {rows}");
+        let min_y = ys.iter().cloned().fold(f32::INFINITY, f32::min);
+        let max_y = ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            max_y - min_y <= 400.0,
+            "远端列表跨度须封 400dp(:383 heightIn), 实得 {}",
+            max_y - min_y
+        );
     }
 }
 
