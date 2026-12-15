@@ -119,7 +119,7 @@ fn case_r_real_samples_reverse_matrix() {
             -1,
             detect_version(s.trim()),
             "sample: {}",
-            &s.chars().take(30).collect::<String>()
+            s.chars().take(30).collect::<String>()
         );
     }
 }

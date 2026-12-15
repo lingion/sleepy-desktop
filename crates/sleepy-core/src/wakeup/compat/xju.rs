@@ -292,10 +292,10 @@ fn extract_xju_courses(cell_text: &str, day: i32, start_node: i32, end_node: i32
                     && first_inner.contains('[');
                 if is_legacy {
                     let name = kotlin_trim(first_inner.split('(').next().unwrap_or("")).to_string();
-                    let weeks_section = group1(&paren, first_inner);
-                    let bracket_text = group1(&bracket, first_inner);
-                    let teacher = group1(&teacher_re, &bracket_text);
-                    let room = group1(&room_re, &bracket_text);
+                    let weeks_section = group1(paren, first_inner);
+                    let bracket_text = group1(bracket, first_inner);
+                    let teacher = group1(teacher_re, &bracket_text);
+                    let room = group1(room_re, &bracket_text);
                     for week_entry in weeks_section.split(['、', '，', ',']) {
                         for (from, to, course_type) in parse_week_tokens(week_entry) {
                             out.push(JwCourse {
@@ -335,9 +335,9 @@ fn extract_xju_courses(cell_text: &str, day: i32, start_node: i32, end_node: i32
             else {
                 continue;
             };
-            let bracket_text = group1(&bracket, inner);
-            let teacher = group1(&teacher_re, &bracket_text);
-            let room = group1(&room_re, &bracket_text);
+            let bracket_text = group1(bracket, inner);
+            let teacher = group1(teacher_re, &bracket_text);
+            let room = group1(room_re, &bracket_text);
             for week_entry in weeks_section.split(['、', '，', ',']) {
                 for (from, to, course_type) in parse_week_tokens(week_entry) {
                     out.push(JwCourse {
@@ -391,8 +391,8 @@ fn parse_xju_weeks_with_brackets(inner: &str) -> Vec<XjuWeekSlot> {
         let stripped = kotlin_trim(&weeks_raw);
         let stripped = stripped.trim_start_matches(['、', '，', ',']);
         let weeks = kotlin_trim(stripped);
-        let teacher = group1(&teacher_re, &bracket);
-        let room = group1(&room_re, &bracket);
+        let teacher = group1(teacher_re, &bracket);
+        let room = group1(room_re, &bracket);
         for (from, to, course_type) in school_week_ranges(weeks, true) {
             out.push((from, to, teacher.clone(), room.clone(), course_type));
         }

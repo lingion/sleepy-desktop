@@ -88,13 +88,13 @@ pub fn generate_with_errors(source: &str) -> (Vec<JwCourse>, Vec<String>) {
 }
 
 /// Kotlin substringBefore(默认返回原串)。
-fn sb<'a>(text: &'a str, delim: char) -> &'a str {
+fn sb(text: &str, delim: char) -> &str {
     text.split(delim).next().unwrap_or(text)
 }
 
 /// Kotlin substringAfter(delimiter) 单参: 未命中返回原串(missingDelimiterValue = this)。
 /// 基线消费点: chain2 name/teacher 列 `substringAfter(']')`(:781/:798)。
-fn sa<'a>(text: &'a str, delim: char) -> &'a str {
+fn sa(text: &str, delim: char) -> &str {
     text.split_once(delim).map(|(_, tail)| tail).unwrap_or(text)
 }
 

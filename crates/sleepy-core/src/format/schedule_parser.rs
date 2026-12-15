@@ -60,7 +60,7 @@ fn prim_content_at(v: Option<&KxValue>) -> Option<String> {
 
 /// root/tableInfo 定位: 缺键 → None; 其余一律走 .jsonObject 访问闸(G3 态2:
 /// 显式 null 不能被折算成缺省)。
-fn get_obj<'a>(v: Option<&'a KxValue>) -> Result<Option<&'a KxValue>, ParseError> {
+fn get_obj(v: Option<&KxValue>) -> Result<Option<&KxValue>, ParseError> {
     match v {
         None => Ok(None),
         Some(el) => {
@@ -71,7 +71,7 @@ fn get_obj<'a>(v: Option<&'a KxValue>) -> Result<Option<&'a KxValue>, ParseError
 }
 
 /// courses/timeList 等数组位: 缺键 → None, 非数组 → 错。
-fn get_arr<'a>(v: Option<&'a KxValue>) -> Result<Option<&'a [KxValue]>, ParseError> {
+fn get_arr(v: Option<&KxValue>) -> Result<Option<&[KxValue]>, ParseError> {
     match v {
         None => Ok(None),
         Some(el) => Ok(Some(el.as_array().map_err(ParseError::Internal)?)),

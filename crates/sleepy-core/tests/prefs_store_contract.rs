@@ -180,7 +180,7 @@ fn json_file_persist_roundtrip_and_backup_zero_conversion() {
     // apply merge=false 全量替换后与导出快照一致
     let mut dst = JsonFilePrefs::in_memory();
     dst.put_string("stale", "old");
-    codec::apply(&mut dst.entries_mut(), &exported, false);
+    codec::apply(dst.entries_mut(), &exported, false);
     assert!(!dst.contains("stale"));
     assert_eq!(dst.all(), exported.entries);
     std::fs::remove_dir_all(&dir).ok();
@@ -273,11 +273,7 @@ fn separate_files_do_not_leak_keys_across_modules() {
     assert!(!themes.contains(KEY_DARK));
     assert!(!main.contains("my_theme"));
     // merge=false 清空也只清本文件
-    codec::apply(
-        &mut themes.entries_mut(),
-        &PrefsFileSnapshot::default(),
-        false,
-    );
+    codec::apply(themes.entries_mut(), &PrefsFileSnapshot::default(), false);
     assert!(themes.all().is_empty());
     assert!(main.contains(KEY_DARK));
 }
