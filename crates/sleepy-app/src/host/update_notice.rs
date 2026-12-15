@@ -249,21 +249,13 @@ where
     })
 }
 
-/// GitHub API 分支: JSONObject(json) 语义 = 非对象/坏 JSON 抛异常 → 回退镜像;
-/// tag_name 缺失/空白(optString 得空串)按控制器裁决 2 同归异常语义 → 回退镜像。
-/// 非字符串 tag_name 按 optString 的 toString 语义取原文。
+/// GitHub API 分支: JSONObject(json) 语义 = 非对象/坏 JSON 构造抛异常 → 回退镜像。
+/// 空 tag/缺 tag_name: 基线 optString 不抛异常, 照常构造 UpdateInfo(空版本),
+/// isUpdateAvailable 由字段算(空版本 ifBlank "0" 比较 → 无更新), 不回退镜像
+/// (控制器裁决更正 2026-12-15, 撤回原裁决 2 把空 tag 捆入异常语义的判法)。
 fn parse_github_release(json: &str, current_version: &str) -> Option<UpdateInfo> {
     let release: serde_json::Value = serde_json::from_str(json).ok()?;
-    let obj = release.as_object()?;
-    let tag = match obj.get("tag_name") {
-        Some(serde_json::Value::String(s)) => s.clone(),
-        Some(serde_json::Value::Null) | None => String::new(),
-        Some(other) => other.to_string(),
-    };
-    let version = tag.strip_prefix('v').unwrap_or(&tag);
-    if version.trim().is_empty() {
-        return None;
-    }
+    release.as_object()?;
     Some(crate::screens::mine::update::parse_release_json(
         json,
         current_version,

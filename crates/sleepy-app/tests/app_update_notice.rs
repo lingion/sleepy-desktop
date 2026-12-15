@@ -212,15 +212,32 @@ fn fetch_bad_json_falls_back_to_mirror() {
 }
 
 #[test]
-fn fetch_blank_tag_falls_back_to_mirror() {
-    // 控制器裁决 2: 空 tag 按解析异常语义回退镜像, 禁止 serde 容错 Null 静默吞掉。
+fn fetch_blank_tag_constructs_empty_version_without_mirror_fallback() {
+    // 控制器裁决更正(2026-12-15): 基线 optString 对空 tag 不抛异常 —
+    // 照常构造 UpdateInfo(空版本), isUpdateAvailable 按字段算(空版本 -> ifBlank "0"
+    // -> 无更新), 不回退镜像。镜像 URL 一旦被探即 panic, 锁"不回退"本身。
+    let no_mirror = |github_json: &str| {
+        fetch_update_info_with(
+            "1.1.0",
+            |url| match url {
+                "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+                    Ok(github_json.to_string())
+                }
+                other => panic!("空 tag 不得回退镜像, 却请求了: {other}"),
+            },
+            |_| panic!("空 tag 不得探测镜像资产"),
+        )
+    };
     let blank = r#"{"tag_name":"","body":"","assets":[]}"#;
-    let info = fetch_fixture(Ok(blank)).expect("空 tag 走镜像");
-    assert_eq!(info.version, "9.9.9");
+    let info = no_mirror(blank).expect("空 tag 照常构造 UpdateInfo");
+    assert_eq!(info.version, "");
+    assert!(!info.is_update_available, "空版本 ifBlank \"0\" 比较 -> 无更新");
+    assert!(!notice_visible(Some(&info), ""), "空版本无红点");
 
     let missing = r#"{"body":""}"#;
-    let info = fetch_fixture(Ok(missing)).expect("缺 tag_name 走镜像");
-    assert_eq!(info.version, "9.9.9");
+    let info = no_mirror(missing).expect("缺 tag_name 同 optString 空串语义");
+    assert_eq!(info.version, "");
+    assert!(!info.is_update_available);
 }
 
 #[test]
