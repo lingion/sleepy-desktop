@@ -394,6 +394,29 @@ fn newer_version_is_rejected_without_destruction() {
 }
 
 #[test]
+fn version_zero_with_user_tables_is_rejected_without_destruction() {
+    // G2 契约锁: version==0 但已有用户表 → 拒绝迁移, 数据不动。
+    // 基线锚 AppDatabase.kt:66-67 "严禁 fallbackToDestructiveMigration —
+    // 任意版本升会清空用户课表"(migrations.rs:22-25 第三道闸)。
+    let conn = Connection::open_in_memory().unwrap();
+    seed_v3(&conn);
+    conn.execute_batch("PRAGMA user_version = 0").unwrap();
+    let result = migrations::migrate_to(&conn, 19);
+    assert!(
+        result.is_err(),
+        "version 0 with existing user tables must be rejected, not rebuilt"
+    );
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 0, "rejection must leave user_version untouched");
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM courses", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 3, "rejection must not destroy data");
+}
+
+#[test]
 fn migrate_is_noop_when_already_current() {
     let conn = Connection::open_in_memory().unwrap();
     seed_v3(&conn);
