@@ -1831,6 +1831,27 @@ impl ShellApp {
         self.edit_prev_default = prev_default;
     }
 
+    /// app-closeout 修复轮1 P1-2: Esc 系统返回键子页层(SleepyNavHost.kt
+    /// :379-385 BackHandler(enabled = pending != null)): 栈顶 EditTable
+    /// 与返回按钮同链 handle_edit_table_back(pendingNew 丢弃确认),
+    /// 其余子页 pop + 嵌套层路由 re-open。返回 true = Esc 已按子页消费。
+    fn handle_subpage_esc(&mut self) -> bool {
+        if self.host.session().route() != sleepy_app::shell::tabs::ShellRoute::Subpage {
+            return false;
+        }
+        if self.subpages.last() == Some(&Subpage::EditTable) {
+            self.handle_edit_table_back();
+        } else {
+            self.subpages.pop();
+            if self.subpages.is_empty() {
+                self.host.session_mut().pop_subpage();
+            } else {
+                self.host.session_mut().open_subpage();
+            }
+        }
+        true
+    }
+
     /// app-closeout 义务 8c: 编辑页返回键(EditTableScreen.kt:222-227
     /// handleBack): pendingNew → onDiscardPending, 常规 → onBack 零写库。
     fn handle_edit_table_back(&mut self) {
@@ -2213,15 +2234,12 @@ impl eframe::App for ShellApp {
                 self.quick_add_state.dismiss();
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
-            } else {
+            } else if !self.handle_subpage_esc() {
+                // P1-2: 子页层已在 handle_subpage_esc 内消费(EditTable 走
+                // handle_edit_table_back 同链); 主页层交 back 状态机。
                 match handle_esc(&mut self.host, self.clock.now_ms()) {
                     EscOutcome::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                    EscOutcome::PoppedSubpage => {
-                        self.subpages.pop();
-                        if !self.subpages.is_empty() {
-                            self.host.session_mut().open_subpage();
-                        }
-                    }
+                    EscOutcome::PoppedSubpage => unreachable!("子页层已由 handle_subpage_esc 消费"),
                     EscOutcome::ReturnedHome(_) | EscOutcome::PressAgainToExit => {}
                 }
             }
@@ -8686,6 +8704,64 @@ mod app_closeout_pending_new {
         app.handle_edit_table_back();
         assert!(app.repo.get_table(new_id).is_none());
         assert_eq!(Some(a), app.pipeline.selected_table_id(), "fallback 不存在 → 现存 default(:713)");
+    }
+
+    // P1-2: Esc 路径契约锁 — 系统返回键与编辑页返回按钮同链
+    // (SleepyNavHost.kt:379-385 BackHandler(enabled = pending != null))。
+    #[test]
+    fn android_pending_new_esc_discards_and_falls_back_to_prev_default() {
+        let (mut app, _a, b) = pending_app();
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b, now);
+        app.reload_data();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.unwrap();
+        assert!(app.handle_subpage_esc(), "子页层 Esc 必须消费(:379 BackHandler enabled)");
+        assert!(app.repo.get_table(new_id).is_none(), "Esc 丢弃 = 删残留行(:383 discardNewTable)");
+        assert_eq!(Some(b), app.pipeline.selected_table_id(), "回退 prevDefault 优先(:711-712)");
+        assert_eq!(None, app.edit_pending_new, "pending 清空(:381)");
+        assert_eq!(None, app.edit_prev_default, "prevDefault 清空(:382)");
+        assert!(app.subpages.is_empty(), "收页(:384 navigator.pop)");
+        assert_eq!(
+            sleepy_app::shell::tabs::ShellRoute::Main,
+            app.host.session().route(),
+            "栈空路由回 Main(close_subpage 同步)",
+        );
+    }
+
+    // P1-2: 常规编辑 Esc 与 onBack 同语义 — 零写库只收页。
+    #[test]
+    fn android_regular_edit_esc_keeps_table_and_pending_untouched() {
+        let (mut app, a, _b) = pending_app();
+        app.open_edit_table(a);
+        assert!(app.handle_subpage_esc());
+        assert!(app.repo.get_table(a).is_some(), "常规入口 Esc 零写库(:376 onBack)");
+        assert_eq!(None, app.edit_pending_new);
+        assert!(app.subpages.is_empty());
+    }
+
+    // P1-2: 非 EditTable 子页 Esc 保持旧 pop 语义, 嵌套层 re-open 路由。
+    #[test]
+    fn android_non_edit_subpage_esc_pops_and_reopens_nested_route() {
+        let (mut app, _a, _b) = pending_app();
+        app.push_subpage(Subpage::Mine(MineRoute::AllTables));
+        app.push_subpage(Subpage::WidgetGallery);
+        assert!(app.handle_subpage_esc());
+        assert_eq!(vec![Subpage::Mine(MineRoute::AllTables)], app.subpages);
+        assert_eq!(
+            sleepy_app::shell::tabs::ShellRoute::Subpage,
+            app.host.session().route(),
+            "嵌套层 pop 后路由保持 Subpage",
+        );
+        assert_eq!(None, app.edit_pending_new, "非编辑页 Esc 不碰 pending 域");
+    }
+
+    // P1-2: 主页层 Esc 不被子页分支拦截(back 状态机接管)。
+    #[test]
+    fn android_main_route_esc_not_consumed_by_subpage_branch() {
+        let (mut app, _a, _b) = pending_app();
+        assert!(app.subpages.is_empty());
+        assert!(!app.handle_subpage_esc(), "主页层交 handle_esc back 状态机");
     }
 
     #[test]
