@@ -16,9 +16,27 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// G13: .reg 文件必须 UTF-16LE+BOM (regedit 对含中文值的注册表脚本的要求),
+/// 读取按该编码解码; 非 UTF-16 直接 panic (编码锁在独立用例)。
+fn read_reg_utf16() -> String {
+    let bytes = std::fs::read(repo_root().join("packaging/windows/file_assoc.reg"))
+        .expect("file_assoc.reg");
+    assert!(
+        bytes.starts_with(&[0xFF, 0xFE]),
+        "file_assoc.reg must start with UTF-16LE BOM (FF FE), got {:02X?}",
+        &bytes[..bytes.len().min(4)]
+    );
+    let units: Vec<u16> = bytes[2..]
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    assert_eq!(bytes.len() % 2, 0, "UTF-16LE payload must be even-length");
+    String::from_utf16(&units).expect("file_assoc.reg must be valid UTF-16LE")
+}
+
 #[test]
 fn packaging_registration_matches_router_table() {
-    let reg = read("packaging/windows/file_assoc.reg");
+    let reg = read_reg_utf16();
     let desktop = read("packaging/linux/sleepy-desktop.desktop");
     let mime = read("packaging/linux/mime/sleepy.xml");
     for ext in REGISTERED_EXTENSIONS {
@@ -96,4 +114,27 @@ fn icon_asset_matches_reference_sha256() {
         hex, "bef4afec09879a67057b2e79a3513598ba005b1dba97a21672f2bba141526009",
         "icon must be byte-identical to reference tree asset"
     );
+}
+
+#[test]
+fn windows_reg_is_utf16le_with_bom_and_chinese_values_intact() {
+    // G13: regedit 只按 UTF-16LE 读含非 ASCII 值的 .reg; UTF-8 中文值会乱码。
+    let reg = read_reg_utf16();
+    assert!(reg.starts_with("Windows Registry Editor Version 5.00"));
+    assert!(reg.contains("Sleepy 原生课表"));
+    assert!(reg.contains("Sleepy 迁移备份包"));
+    assert!(reg.contains("Sleepy 日历课表"));
+}
+
+#[test]
+fn deb_control_depends_include_mime_and_desktop_utils() {
+    // G13: postinst 的 update-mime-database/update-desktop-database 由这两包提供;
+    // command -v 守卫只是降级, 缺依赖时关联注册静默失效, Depends 必须补齐。
+    let control = read("packaging/linux/deb/control");
+    let depends = control
+        .lines()
+        .find(|l| l.starts_with("Depends:"))
+        .expect("Depends line");
+    assert!(depends.contains("shared-mime-info"), "missing shared-mime-info: {depends}");
+    assert!(depends.contains("desktop-file-utils"), "missing desktop-file-utils: {depends}");
 }
