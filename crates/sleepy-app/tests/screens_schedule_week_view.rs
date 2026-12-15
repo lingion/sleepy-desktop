@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use sleepy_app::screens::schedule::week::{
     clamp_week_scale, day_courses_sorted, display_name, normalize_two_column_mode,
-    split_week_columns, week_display_days, week_panel_corner_dp, week_panel_gap_dp,
-    week_panel_padding_dp,
+    split_week_columns, week_column_padding_dp, week_display_days, week_panel_corner_dp,
+    week_panel_gap_dp, week_panel_padding_dp,
 };
 use sleepy_core::model::Course;
 use sleepy_core::prefs::keys::{KEY_GRID_USE_ALIAS, KEY_WEEK_USE_ALIAS, KEY_WIDGET_USE_ALIAS};
@@ -178,6 +178,22 @@ fn week_panel_geometry_scales() {
     assert_eq!(week_panel_corner_dp(2.0, 0.5).to_bits(), 16.0f32.to_bits());
     assert_eq!(week_panel_padding_dp(0.5).to_bits(), 6.0f32.to_bits());
     assert_eq!(week_panel_gap_dp(2.0).to_bits(), 20.0f32.to_bits());
+}
+
+// ===== P2-1(修复轮1): 两栏 DayColumn 栏内边距 10×scale, 与单栏 12 分值 =====
+
+#[test]
+fn week_column_padding_is_10_scaled_distinct_from_single_panel_12() {
+    // 基线 CourseTableView.kt:2276 DayColumn .padding(sd(10f));
+    // 单栏面板 :2225 .padding(sd(12f))。两栏若喂单栏 12 即差 2dp×scale。
+    assert_eq!(week_column_padding_dp(1.0).to_bits(), 10.0f32.to_bits());
+    assert_eq!(week_column_padding_dp(0.5).to_bits(), 5.0f32.to_bits());
+    assert_eq!(week_column_padding_dp(1.3).to_bits(), 13.0f32.to_bits());
+    assert_ne!(
+        week_column_padding_dp(1.0).to_bits(),
+        week_panel_padding_dp(1.0).to_bits(),
+        "两栏栏内边距与单栏面板内边距是两个单点值"
+    );
 }
 
 // ===== 单栏天卡片课程排序(:2237): byDay[day].sortedBy { startNode }(稳定) =====

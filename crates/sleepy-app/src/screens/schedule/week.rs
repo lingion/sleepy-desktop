@@ -83,6 +83,14 @@ pub fn week_panel_padding_dp(scale: f32) -> f32 {
     12.0 * scale
 }
 
+/// 两栏模式栏内边距(DayColumn :2276): 10 × scale。
+/// 基线两栏的每个 DayColumn 各自 .padding(sd(10f)), 与单栏面板 :2225 的
+/// sd(12f) 是两个独立值(P2-1: 新消费面把两栏也喂 12 即差 2dp×scale);
+/// 外层两栏 Row(:2193) 才是 12 + 栏间距 10。消费线(pages.rs)归波B 接本单点。
+pub fn week_column_padding_dp(scale: f32) -> f32 {
+    10.0 * scale
+}
+
 /// 天卡片纵向间距(:2227): 10 × scale。
 pub fn week_panel_gap_dp(scale: f32) -> f32 {
     10.0 * scale
