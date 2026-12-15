@@ -306,19 +306,21 @@ fn fresh_state_is_inactive_with_step_one() {
 
 #[test]
 fn lift_snapshots_origin_and_clears_transient_drag_state() {
-    let mut state = CourseFloatState::default();
-    state.dragging = true;
-    state.edge_dir = 1;
-    state.edge_blocked = 1;
-    state.peek_progress = 1.0;
-    state.last_drag_dir_y = -1;
-    state.drop_target = Some(
-        sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
-            day_index: 2,
-            start_node: 3,
-            step: 2,
-        },
-    );
+    let mut state = CourseFloatState {
+        dragging: true,
+        edge_dir: 1,
+        edge_blocked: 1,
+        peek_progress: 1.0,
+        last_drag_dir_y: -1,
+        drop_target: Some(
+            sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
+                day_index: 2,
+                start_node: 3,
+                step: 2,
+            },
+        ),
+        ..Default::default()
+    };
     state.lift(
         c(9, 3, 4, 2),
         FloatLift {

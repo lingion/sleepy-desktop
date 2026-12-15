@@ -88,9 +88,10 @@ pub fn scheme_to_visuals(scheme: &WakeUpColorScheme, dark: bool) -> Visuals {
 
 /// 决议 → egui Style(Visuals + 默认间距), 供 ctx.set_style 每帧注入。
 pub fn scheme_to_style(scheme: &WakeUpColorScheme, dark: bool) -> Style {
-    let mut style = Style::default();
-    style.visuals = scheme_to_visuals(scheme, dark);
-    style
+    Style {
+        visuals: scheme_to_visuals(scheme, dark),
+        ..Default::default()
+    }
 }
 
 /// 半透明角色叠加(alpha 档位由 theme/mode.rs alpha 单点供给)。

@@ -31,12 +31,14 @@ fn course_and_period_cards_use_26dp_liquid_and_16dp_classic() {
 #[test]
 fn arrangement_label_joins_day_and_week_range_with_middle_dot() {
     // CourseListScreen.kt:169-186: dayLabel · course_week_range。
-    let mut course = Course::default();
-    course.day = 3;
-    course.start_node = 1;
-    course.step = 2;
-    course.start_week = 1;
-    course.end_week = 16;
+    let course = Course {
+        day: 3,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        ..Default::default()
+    };
     let label = arrangement_label(&course);
     assert!(label.starts_with("周三 · "), "label = {label}");
     assert!(label.ends_with("(1-16周)"), "label = {label}");

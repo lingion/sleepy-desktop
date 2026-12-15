@@ -170,8 +170,10 @@ fn pinch_small_vertical_motion_does_not_lock_and_horizontal_dominance_only_consu
 fn page_row_height_consumes_session_scale_with_36_96_bounds() {
     // scale 1.0: 行高等于既有 fit 结果(默认档铺满可用高)。
     let plain = snapshot_row_h(SchedulePageEnv::default());
-    let mut env = SchedulePageEnv::default();
-    env.row_height_scale = 1.5;
+    let mut env = SchedulePageEnv {
+        row_height_scale: 1.5,
+        ..Default::default()
+    };
     let scaled = snapshot_row_h(env);
     assert!(
         (scaled - (plain * 1.5)).abs() < 0.01,

@@ -263,8 +263,10 @@ fn android_layout_narrow_number_fields_keep_their_editable_identity() {
     let c = ctx();
     let mut f = form(vec![row(1, "08:00", "08:45")]);
     f.stored_config = Some(SmartPeriodConfig::default());
-    let mut editor = TimeSlotEditorUiState::default();
-    editor.mode = TimeSlotEditorMode::Auto;
+    let mut editor = TimeSlotEditorUiState {
+        mode: TimeSlotEditorMode::Auto,
+        ..Default::default()
+    };
     let scheme = light_scheme();
     let narrow = RawInput {
         screen_rect: Some(egui::Rect::from_min_size(

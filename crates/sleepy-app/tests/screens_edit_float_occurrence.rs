@@ -349,11 +349,13 @@ fn float_occurrence_delete_cancel_is_zero_write() {
 #[test]
 fn float_drop_submit_contract_saved_dismisses_rejected_springs_back() {
     // C 契约(网格松手): saved → dismiss; 否决 → spring_float_back。
-    let mut state = CourseFloatState::default();
-    state.course = Some(course());
-    state.dragging = true;
-    state.snap_x = 40.0;
-    state.snap_y = 80.0;
+    let mut state = CourseFloatState {
+        course: Some(course()),
+        dragging: true,
+        snap_x: 40.0,
+        snap_y: 80.0,
+        ..Default::default()
+    };
     state.begin_move_submit();
     assert!(!state.dragging);
     assert_eq!((state.x, state.y), (40.0, 80.0));
@@ -361,9 +363,11 @@ fn float_drop_submit_contract_saved_dismisses_rejected_springs_back() {
     state.dismiss();
     assert!(state.course.is_none());
     // 否决分支(重来一次)。
-    let mut state2 = CourseFloatState::default();
-    state2.course = Some(course());
-    state2.dragging = true;
+    let mut state2 = CourseFloatState {
+        course: Some(course()),
+        dragging: true,
+        ..Default::default()
+    };
     state2.begin_move_submit();
     let tick_before = state2.return_tick;
     state2.spring_float_back();
@@ -374,16 +378,18 @@ fn float_drop_submit_contract_saved_dismisses_rejected_springs_back() {
 #[test]
 fn float_pending_resize_contract_saved_dismisses_rejected_reverts_span() {
     // D 契约(空白点击提交 pending 拉伸): saved → dismiss; 否决 → revert_span。
-    let mut state = CourseFloatState::default();
-    state.course = Some(course());
-    state.start_node = 1;
-    state.end_node = 2;
-    state.origin_start_node = 1;
-    state.origin_end_node = 2;
-    state.y = 10.0;
-    state.height = 60.0;
-    state.origin_y = 10.0;
-    state.origin_height = 60.0;
+    let mut state = CourseFloatState {
+        course: Some(course()),
+        start_node: 1,
+        end_node: 2,
+        origin_start_node: 1,
+        origin_end_node: 2,
+        y: 10.0,
+        height: 60.0,
+        origin_y: 10.0,
+        origin_height: 60.0,
+        ..Default::default()
+    };
     // 拉伸到 1..4。
     state.end_node = 4;
     state.height = 120.0;
