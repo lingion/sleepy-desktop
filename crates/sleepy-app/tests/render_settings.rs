@@ -56,7 +56,7 @@ fn stat_value_is_primary_and_divider_is_36dp_hairline() {
     assert_eq!(stat_item_value_color(&scheme), scheme.primary);
     assert_eq!(stat_divider_height(), 36.0);
     let classic = SettingsStyle::resolve(false, false);
-    let color = mine_separator_color(&scheme, classic);
+    let color = mine_separator_color(&scheme, classic, false);
     assert_eq!(
         color.to_srgba_unmultiplied()[3],
         (0.3f32 * 255.0).round() as u8

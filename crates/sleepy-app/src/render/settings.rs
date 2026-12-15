@@ -86,9 +86,17 @@ pub fn stat_divider_height() -> f32 {
     36.0
 }
 
-/// separatorColor(:120-124)。glasmio LocalGlassColors.separator 未移植,
-/// 以 outlineVariant@hairline 兜底(CI 金像标定清单记录)。
-pub fn mine_separator_color(scheme: &WakeUpColorScheme, _style: SettingsStyle) -> Color32 {
+/// separatorColor(:120-124): glasmio = LocalGlassColors.separator
+/// (Glasmio v0.1.4 GlassTokens.kt:186 真值, light 0xFFE6E6E6 / dark 0x2BFFFFFF;
+/// SettingsGlassColors.kt:147 保留 Glasmio 原值), classic = outlineVariant@hairline。
+pub fn mine_separator_color(scheme: &WakeUpColorScheme, style: SettingsStyle, dark: bool) -> Color32 {
+    if style.is_glasmio() {
+        return if dark {
+            Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x2B)
+        } else {
+            Color32::from_rgb(0xE6, 0xE6, 0xE6)
+        };
+    }
     let rgba = scheme.outline_variant.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(
         rgba[0],
@@ -129,7 +137,7 @@ pub fn show_settings_row(
         ui.painter().rect_filled(
             rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
             0.0,
-            mine_separator_color(scheme, style),
+            mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
         );
     }
     let min_h = list_row_min_height(style, has_desc);
@@ -237,7 +245,15 @@ pub fn show_mine_page(
                                     egui::Sense::hover(),
                                 );
                                 ui.painter()
-                                    .rect_filled(rect, 0.0, mine_separator_color(scheme, style));
+                                    .rect_filled(
+                                        rect,
+                                        0.0,
+                                        mine_separator_color(
+                                            scheme,
+                                            style,
+                                            ui.ctx().global_style().visuals.dark_mode,
+                                        ),
+                                    );
                             }
                             let response = ui
                                 .allocate_ui_with_layout(
