@@ -3839,6 +3839,32 @@ impl ShellApp {
                 Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
                 Subpage::ImportEntry => self.paint_import_entry(ui, scheme),
                 Subpage::EditTable => {
+                    // 修复轮 P3-6: 节次/自动配置变化即草稿变化(EditTableScreen
+                    // .kt:327/:339 onRowsChange/onSmartConfigChange →
+                    // editState.updateDraft), 旧策略当场失效, radio 本帧回
+                    // 未选; 只在输入与草稿不同喂(无变化重绘帧不得误清
+                    // selectPolicy 登记, 条件与 plan :256 同款)。
+                    if let Some(state) = self.edit_policy.as_mut() {
+                        let effective = sleepy_app::screens::manage::edit_table::effective_period_for_pending_bind(
+                            None,
+                            &self.repo.get_all_period_tables(),
+                            self.edit_pending_bind,
+                        ).cloned();
+                        if let Some(effective) = effective {
+                            let smart_config_json = sleepy_app::screens::manage::edit_table::encode_matching_smart_period_config(
+                                &self.edit_form.rows, self.edit_form.stored_config.as_ref(),
+                            );
+                            let input_draft = sleepy_core::model::PeriodTable {
+                                time_json: sleepy_core::time_table::build_time_json_from_rows(&self.edit_form.rows),
+                                smart_config_json,
+                                nodes_per_day: (self.edit_form.rows.len() as i32).max(1),
+                                ..effective
+                            };
+                            if Some(&input_draft) != state.draft() {
+                                state.update_draft(Some(input_draft));
+                            }
+                        }
+                    }
                     // 义务 11: 策略选中态/错误文案接真; Save → 分流单点。
                     let policy = self.edit_policy.as_ref()
                         .map(|s| s.pending_policy())
@@ -7718,6 +7744,62 @@ mod host_edit_save_wiring {
             app.edit_form.rows,
         );
         assert_eq!(Some(pid), app.edit_pending_bind, "pendingBind 初值=现绑定");
+    }
+
+    /// 修复轮 P3-6: 节次/自动配置变化即草稿变化(EditTableScreen.kt
+    /// :327/:339 onRowsChange/onSmartConfigChange → editState.updateDraft),
+    /// 已登记策略当场失效(radio 下一帧回未选), 不拖到保存时才对账;
+    /// 无变化的重绘帧不得误清已选策略(selectPolicy 只登记 invariant)。
+    #[test]
+    fn android_policy_radio_invalidates_immediately_on_rows_change() {
+        let (mut app, id) = edit_app();
+        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
+            name: "共享".to_owned(),
+            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            nodes_per_day: 3,
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
+        );
+        app.handle_edit_table_save();
+        assert!(app.show_conflict_sheet, "改作息+无策略 → 弹三选项");
+        app.handle_conflict_select(SchedulePolicy::Sync);
+        assert_eq!(SchedulePolicy::Sync, app.edit_policy.as_ref().unwrap().pending_policy());
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let paint = |app: &mut ShellApp| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+                ..Default::default()
+            };
+            let mut out = c.run_ui(input, |ui| {
+                app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            });
+            out.textures_delta.clear();
+        };
+        // 无变化重绘帧: 已选策略保持(selectPolicy 只登记, 不被帧泵误清)。
+        paint(&mut app);
+        assert_eq!(
+            SchedulePolicy::Sync,
+            app.edit_policy.as_ref().unwrap().pending_policy(),
+            "无变化帧不得清策略",
+        );
+        // 再改节次(编辑事件对位: 表单行变化) → 下一帧策略当场失效。
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
+            &tj(&[(1, "08:20", "09:05"), (2, "09:15", "10:00"), (3, "10:20", "11:05")]),
+        );
+        paint(&mut app);
+        assert_eq!(
+            SchedulePolicy::None,
+            app.edit_policy.as_ref().unwrap().pending_policy(),
+            "节次变化即 updateDraft, 旧策略当场失效(:327 invariant ⑤)",
+        );
+        assert!(app.repo.get_period(pid).unwrap().time_json.contains("08:00"), "失效不写库");
     }
 
     #[test]
