@@ -426,6 +426,11 @@ struct ShellApp {
     pending_rebind: Option<sleepy_app::screens::manage::edit_table::PendingRebind>,
     draft_box: DraftBox,
     gallery_expanded: Option<String>,
+    /// D5: 悬浮小窗实例集(生产运行面)。画廊创建 → register →
+    /// show_viewport_immediate 逐帧五形态绘制; 关闭 → float_shell 清理单点。
+    float_widgets: sleepy_app::host::float_runtime::FloatWidgetRuntime,
+    /// D5: 桌面小窗设置三键(置顶/穿透/锁定位)宿主 raw 存储(settings 单点键式)。
+    float_widget_settings: HashMap<String, bool>,
     gallery_interaction: GalleryInteraction,
     // P2-8: 浮卡归位动画宿主循环(screens-1 §7 F1)。真实长按/拖拽
     // 手势输入平台面归 host-runtime 批(修复报告记档); 本批接通
@@ -648,6 +653,8 @@ impl ShellApp {
             pending_rebind: None,
             draft_box: DraftBox::new(),
             gallery_expanded: None,
+            float_widgets: sleepy_app::host::float_runtime::FloatWidgetRuntime::new(),
+            float_widget_settings: HashMap::new(),
             gallery_interaction: GalleryInteraction::default(),
             float_state: CourseFloatState::default(),
             float_return: FloatReturnHost::new(),
@@ -2155,6 +2162,8 @@ impl eframe::App for ShellApp {
         self.snapshot = HostPrefsSnapshot::read(self.repo.prefs());
         // D6: 更新检查结果帧泵(我的高亮/Rail/底栏三处消费前置)。
         self.drain_update_check();
+        // D5: 悬浮小窗实例逐帧绘制(独立子视口, 五形态生产消费)。
+        self.paint_float_widgets(ui, &theme.scheme);
 
         // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
         // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
@@ -3760,7 +3769,19 @@ impl ShellApp {
                     self.paint_rebind_dialog(ui, scheme);
                 }
                 Subpage::WidgetManagement => {
-                    let action = show_management_page(ui, scheme, Vec::new());
+                    // D5: 实例集真值消费(此前恒空列表, 创建后管理页看不到实例)。
+                    let items = sleepy_app::widgets::management::build_placed_items(
+                        sleepy_app::widgets::forms::all_widget_variants(),
+                        |variant| self.float_widgets.instances().iter()
+                            .filter(|i| i.request.receiver_name == variant.receiver_name)
+                            .map(|i| i.widget_id).collect(),
+                        |id| self.float_widgets.instances().iter()
+                            .find(|i| i.widget_id == id)
+                            .and_then(|i| i.request.binding_table_id),
+                        |table_id| self.pipeline.tables().iter()
+                            .find(|t| t.id == table_id).map(|t| t.name.clone()),
+                    );
+                    let action = show_management_page(ui, scheme, items);
                     if action == sleepy_app::screens::widgets::management::ManagementAction::OpenGallery {
                         self.push_subpage(Subpage::WidgetGallery);
                     }
@@ -4827,15 +4848,132 @@ impl ShellApp {
         self.close_subpage();
     }
 
+    /// D5: 悬浮小窗逐帧绘制 — 每实例 show_viewport_immediate(独立原生子视口),
+    /// 帧内按 family 分发 widgets_paint 五形态生产消费。本机禁开窗口:
+    /// egui Context 默认 embed_viewports=true 时走内嵌(纯 CPU 探针可跑),
+    /// eframe 原生窗口行为(无边框/置顶/穿透)归 CI 冒烟。
+    fn paint_float_widgets(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        if self.float_widgets.instances().is_empty() {
+            return;
+        }
+        let instances: Vec<_> = self.float_widgets.instances().to_vec();
+        let today = self.data_now().date();
+        let now_dt = self.data_now();
+        let now_min = Some(now_dt.time().format("%H").to_string().parse::<i32>().unwrap_or(0) * 60
+            + now_dt.time().format("%M").to_string().parse::<i32>().unwrap_or(0));
+        let density = ui.ctx().pixels_per_point();
+        let neutral = course_neutral_argb(scheme);
+        let dark = ui.ctx().global_style().visuals.dark_mode;
+        let mut closed: Vec<i32> = Vec::new();
+        for instance in instances {
+            let id = instance.widget_id;
+            let request = instance.request.clone();
+            let Some(family) = sleepy_app::host::float_runtime::family_for_receiver(request.receiver_name) else {
+                continue;
+            };
+            // 实例数据: 绑定表(哨兵 0/缺失 → 当前表)按既有 instance_data 单点装配。
+            let tables = self.repo.get_all_tables();
+            let table = request.binding_table_id
+                .and_then(|tid| tables.iter().find(|t| t.id == tid).cloned())
+                .or_else(|| self.pipeline.current_table().cloned());
+            let tj = table.as_ref().map(|t| t.time_json.clone())
+                .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned());
+            let courses: Vec<sleepy_core::model::Course> = table.as_ref()
+                .map(|t| self.repo.get_courses(t.id)).unwrap_or_default();
+            let day_courses = |day: i32| -> Vec<sleepy_core::model::Course> {
+                courses.iter().filter(|c| c.day == day && c.in_week(1)).cloned().collect()
+            };
+            let mut today_data = sleepy_app::widgets::models::WidgetData::new(
+                today, day_courses(today.weekday().number_from_monday() as i32), tj.clone(), table.is_some(),
+            );
+            today_data.is_dark = dark;
+            use chrono::Datelike as _;
+            let week_start = today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64);
+            let days: Vec<sleepy_app::widgets::models::DayData> = (0..7i64).map(|offset| {
+                let date = week_start + chrono::Duration::days(offset);
+                sleepy_app::widgets::models::DayData::new(
+                    date, date.weekday().number_from_monday() as i32,
+                    day_courses(offset as i32 + 1), tj.clone(),
+                )
+            }).collect();
+            let mut week = sleepy_app::widgets::models::WeekData::new(days.clone(), table.is_some());
+            week.is_dark = dark;
+            week.compact_window = week.days.clone();
+            let mut two_day = sleepy_app::widgets::models::TwoDayData::new(days[..2].to_vec(), table.is_some());
+            two_day.is_dark = dark;
+            let mut colors: HashMap<i64, u32> = HashMap::new();
+            for course in &courses {
+                let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+                colors.insert(course.id, color);
+            }
+            let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(id);
+            let screen = ui.max_rect();
+            let work = sleepy_app::desktop::window_memory::WorkArea {
+                x: screen.min.x, y: screen.min.y, width: screen.width(), height: screen.height(),
+            };
+            let geometry = sleepy_app::desktop::window_memory::restore_widget_geometry(self.repo.prefs_mut(), id, work);
+            let builder = sleepy_app::host::float_runtime::viewport_builder(&request, density, geometry);
+            let scheme_copy = *scheme;
+            let settings = sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
+            let mut should_close = false;
+            ui.ctx().show_viewport_immediate(viewport_id, builder, |vui, _class| {
+                if vui.ctx().input(|i| i.viewport().close_requested()) {
+                    should_close = true;
+                }
+                let _ = settings; // 拖拽闸/锁定位输入消费归编辑页批, 记档。
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(scheme_copy.surface_container_high))
+                    .show(vui, |vui| {
+                        let size = vui.available_size();
+                        sleepy_app::host::float_runtime::paint_widget_form(
+                            vui, &scheme_copy, family, &today_data, &two_day, &week,
+                            today, now_min, size.x, size.y,
+                            |c| colors.get(&c.id).copied().unwrap_or(neutral),
+                        );
+                    });
+            });
+            if should_close {
+                closed.push(id);
+            }
+        }
+        for id in closed {
+            // float_shell 清理单点: 设置三键 + 几何记忆 + 实例移除。
+            let _ = sleepy_app::host::float_shell::close_widget_commands(
+                id, &mut self.float_widget_settings, self.repo.prefs_mut(),
+            );
+            self.float_widgets.remove(id);
+        }
+    }
+
     fn paint_widget_gallery(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
         let groups = build_groups();
         let rows = build_gallery_rows(&groups, self.gallery_expanded.as_deref());
         let interaction = self.gallery_interaction.clone();
         if let Some(key) = show_gallery(ui, scheme, &groups, &rows, &interaction) {
-            if self.gallery_expanded.as_deref() == Some(key.as_str()) {
-                self.gallery_expanded = None;
-            } else {
-                self.gallery_expanded = Some(key);
+            if groups.iter().any(|g| g.key == key) {
+                // ExpandGroup: 组 key → 展开/折叠(既有语义)。
+                if self.gallery_expanded.as_deref() == Some(key.as_str()) {
+                    self.gallery_expanded = None;
+                } else {
+                    self.gallery_expanded = Some(key);
+                }
+            } else if let Some(variant) = sleepy_app::widgets::forms::all_widget_variants()
+                .iter()
+                .find(|v| v.receiver_name == key)
+            {
+                // D5 CreateVariant: 唯一创建通路 — build_create_request →
+                // pin_outcome → 实例注册(此前该分支被误当组 key 折叠, 生产零创建)。
+                let binding = self.pipeline.selected_table_id();
+                if let Some(request) = sleepy_app::screens::widgets::create::build_create_request(variant, binding) {
+                    let outcome = sleepy_app::screens::widgets::create::pin_outcome(true, true, &request);
+                    if let sleepy_app::screens::widgets::create::PinOutcome::Requested(request) = outcome {
+                        let id = self.float_widgets.register(request.clone());
+                        sleepy_app::screens::widgets::settings::write(
+                            &mut self.float_widget_settings, id, &request.settings,
+                        );
+                        self.gallery_expanded = None;
+                    }
+                }
             }
         }
     }

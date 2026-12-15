@@ -294,3 +294,96 @@ fn smoke_desktop_surfaces_observation() {
         Err(e) => println!("[smoke-observe] auto-launch build failed: {e}"),
     }
 }
+
+// D5 小窗视口首帧冒烟 (修复批 B2 单元 9): 主窗首帧后立即创建独立子视口,
+// 子视口内按生产分发绘制 Today 小窗一帧, 再关子视口/主窗。判据 = 两视口
+// 都至少真实渲染一帧且 eframe 退出码 0。本机禁开窗口, CI only。
+#[test]
+#[ignore = "CI only: 悬浮小窗子视口首帧 (xvfb/windows GUI); 本机 Hackintosh 禁跑"]
+fn smoke_float_widget_viewport_first_frame() {
+    struct FloatViewportProbe {
+        frames: Arc<AtomicU32>,
+        child_frames: Arc<AtomicU32>,
+        child_created: bool,
+    }
+
+    impl eframe::App for FloatViewportProbe {
+        fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+            let ctx = ui.ctx().clone();
+            let n = self.frames.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                let request = sleepy_app::screens::widgets::create::CreateRequest {
+                    receiver_name: "TodayWidgetReceiver",
+                    width_dp: 300.0,
+                    height_dp: 250.0,
+                    borderless: true,
+                    settings: sleepy_app::screens::widgets::settings::DesktopWidgetSettings::default(),
+                    binding_table_id: None,
+                };
+                let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(1);
+                let builder = sleepy_app::host::float_runtime::viewport_builder(
+                    &request,
+                    ctx.pixels_per_point(),
+                    sleepy_app::desktop::window_memory::WindowGeometry::default(),
+                );
+                let child_frames = self.child_frames.clone();
+                let dark = ctx.global_style().visuals.dark_mode;
+                let scheme = sleepy_app::theme::palette::light_scheme();
+                let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+                let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
+                let today_data = sleepy_app::widgets::models::WidgetData::new(today, Vec::new(), tj.clone(), false);
+                let days: Vec<sleepy_app::widgets::models::DayData> = Vec::new();
+                let week = sleepy_app::widgets::models::WeekData::new(days.clone(), false);
+                let two_day = sleepy_app::widgets::models::TwoDayData::new(days, false);
+                let _ = dark;
+                ctx.show_viewport_immediate(viewport_id, builder, |vui, _class| {
+                    let c = child_frames.fetch_add(1, Ordering::SeqCst);
+                    if c == 0 {
+                        vui.ctx().request_repaint_of(viewport_id);
+                    } else {
+                        vui.ctx().send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Close);
+                    }
+                    egui::CentralPanel::default().show(vui, |vui| {
+                        sleepy_app::host::float_runtime::paint_widget_form(
+                            vui, &scheme, sleepy_app::widgets::forms::WidgetFamily::Today,
+                            &today_data, &two_day, &week, today, None,
+                            vui.available_width(), vui.available_height(), |_| 0xFFE57373,
+                        );
+                    });
+                });
+                self.child_created = true;
+            }
+            if n >= 2 && self.child_created {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    let frames = Arc::new(AtomicU32::new(0));
+    let child_frames = Arc::new(AtomicU32::new(0));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
+        ..Default::default()
+    };
+    let frames2 = frames.clone();
+    let child2 = child_frames.clone();
+    let result = eframe::run_native(
+        "sleepy-smoke-float-widget",
+        options,
+        Box::new(move |_cc| {
+            Ok(Box::new(FloatViewportProbe {
+                frames: frames2,
+                child_frames: child2,
+                child_created: false,
+            }))
+        }),
+    );
+    assert!(result.is_ok(), "eframe run_native failed: {result:?}");
+    assert!(frames.load(Ordering::SeqCst) >= 1, "主窗未渲染首帧");
+    assert!(
+        child_frames.load(Ordering::SeqCst) >= 1,
+        "小窗子视口未渲染首帧(创建通路未接通)"
+    );
+}
