@@ -42,12 +42,13 @@ pub fn period_label(node: i32, style: &str) -> String {
 }
 
 /// range(:19-24): 单节不写区间; arabic 加 "节" 后缀。
-/// separator 两分支同为 "-" — 基线实码恒等三元, 按实码保留。
+/// separator: 基线 PeriodHeaderFormatter.kt:19 是两分支同为 "-" 的恒等三元,
+/// 这里直接取 "-", 结果与基线相同。
 pub fn period_range(start: i32, end: i32, style: &str) -> String {
     if start == end {
         return period_label(start, style);
     }
-    let separator = if style == "arabic" { "-" } else { "-" };
+    let separator = "-";
     let suffix = if style == "arabic" { "节" } else { "" };
     format!(
         "{}{}{}{}",

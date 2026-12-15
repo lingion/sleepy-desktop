@@ -589,13 +589,8 @@ fn next_class_search_window_and_today_future_filter() {
         today,
         now,
         18,
-        |date| {
-            if date == today {
-                vec![course.clone()]
-            } else {
-                vec![course.clone()]
-            }
-        },
+        // 每个日期都排这门课(原写法 today 与其余日期两分支相同)。
+        |_| vec![course.clone()],
         &nodes,
     );
     let next = found.expect("明天有课");
