@@ -668,3 +668,85 @@ fn android_dock_frame_consumes_four_tabs() {
     let r = dock::lens_rect(input.position, 0.0, layout.pitch, layout.lens, 54.0, input.lift, None);
     assert_eq!(uniforms.u_shape[0], r.width());
 }
+
+// 修复轮1 P1-1: prepare 的 GlassPass 臂原按 (source,target) 严格反查 pane,
+// 而 execute_dock_steps 为层1 主屏可见面额外发射 GlassPass{source=platter源,
+// target=Screen}(panes 里 platter 的 target 是 Capture) — 严格反查必
+// panic("glass pass belongs to a planned pane"), 生产 GlassDock 首帧即炸。
+// 本锁: 四档组合(Full/BlurVibrancy × lift 1/0)日志里每条 GlassPass 都必须
+// 经生产映射单点 resolve_glass_pass_pane 解析到 pane(prepare 同函数)。
+#[test]
+fn android_prepare_pass_mapping_covers_every_logged_pass() {
+    for (tier, lift) in [
+        (PipelineTier::Full, 1.0),
+        (PipelineTier::Full, 0.0),
+        (PipelineTier::BlurVibrancy, 1.0),
+        (PipelineTier::BlurVibrancy, 0.0),
+    ] {
+        let mut input = sample_input();
+        input.tier = tier;
+        input.lift = lift;
+        let frame = assemble_dock_frame(&input);
+        let steps = plan_frame(&frame.captures, &frame.panes).unwrap();
+        let sizes = plan_dock_capture_ids(&input);
+        let log = execute_dock_steps(&input, &frame, &steps, &sizes);
+        for cmd in &log {
+            if let DockCommand::GlassPass { source, target, .. } = *cmd {
+                let idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+                    &frame.panes, source, target,
+                );
+                assert!(
+                    idx.is_some(),
+                    "tier={tier:?} lift={lift} GlassPass{{source:{source}, target:{target:?}}} 映射无命中, prepare 必 panic"
+                );
+            }
+        }
+    }
+}
+
+// P1-1 语义锁: 主屏可见面回退命中 platter pane(spec 同材质), 严格命中
+// 优先不回退; 未知 source 的 Screen pass 不静默错配(仍 None → prepare
+// 显式 panic 不变量保留)。
+#[test]
+fn android_prepare_pass_mapping_fallback_semantics() {
+    let input = sample_input();
+    let frame = assemble_dock_frame(&input);
+    let platter_source = frame.panes[0].source;
+    assert_eq!(platter_source, DOCK_HAZE_ID, "Full 档 platter 采 haze 双图谱");
+    // 层1 主屏可见面: (HAZE, Screen) 严格无命中, 回退到 platter pane。
+    let idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+        &frame.panes, platter_source, DrawTarget::Screen,
+    );
+    assert_eq!(idx, Some(0));
+    assert_eq!(frame.specs[idx.unwrap()].kind(), DockLayerKind::Platter);
+    // 严格命中优先: lens 的 (LENS_BACKDROP, Screen) 命中自身 pane 不回退。
+    let lens_idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+        &frame.panes, DOCK_LENS_BACKDROP_ID, DrawTarget::Screen,
+    );
+    assert_eq!(lens_idx, Some(1));
+    assert_eq!(frame.specs[lens_idx.unwrap()].kind(), DockLayerKind::Lens);
+    // Capture 目标不回退: (HAZE, Capture(GLYPHS)) 无命中即 None。
+    assert_eq!(
+        sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+            &frame.panes, platter_source, DrawTarget::Capture(DOCK_GLYPHS_ID),
+        ),
+        None
+    );
+    // 未知 source 的 Screen pass: None(prepare 显式 panic 不变量保留)。
+    assert_eq!(
+        sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+            &frame.panes, 999, DrawTarget::Screen,
+        ),
+        None
+    );
+    // 降级档: platter 采源裁剪, (PLATTER_SOURCE, Screen) 同样回退命中。
+    let mut blur_input = sample_input();
+    blur_input.tier = PipelineTier::BlurVibrancy;
+    let blur_frame = assemble_dock_frame(&blur_input);
+    assert_eq!(blur_frame.panes[0].source, DOCK_PLATTER_SOURCE_ID);
+    let blur_idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
+        &blur_frame.panes, DOCK_PLATTER_SOURCE_ID, DrawTarget::Screen,
+    );
+    assert_eq!(blur_idx, Some(0));
+    assert_eq!(blur_frame.specs[blur_idx.unwrap()].kind(), DockLayerKind::Platter);
+}

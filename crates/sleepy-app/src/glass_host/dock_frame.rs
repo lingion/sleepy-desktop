@@ -29,7 +29,7 @@ use sleepy_glass::pipeline::frame::RtKind;
 use sleepy_glass::pipeline::wire::{fallback_uniform_bytes, haze_blur_pass_pair, uniform_bytes};
 
 use super::pipeline::{create_rt, GlassHostState};
-use super::plan::{CaptureRole, DrawTarget, PlanError, Step};
+use super::plan::{CaptureRole, DrawTarget, PaneRequest, PlanError, Step};
 use crate::render::nav::{
     platter_haze_atlas, DockFrame, DockFrameInput, DockPaneSpec,
     DOCK_BACKDROP_ID, DOCK_BLUR_TEMP_ID, DOCK_GLYPHS_ID, DOCK_HAZE_ID, DOCK_LENS_BACKDROP_ID,
@@ -238,6 +238,31 @@ pub fn execute_dock_steps(
         }
     }
     log
+}
+
+/// GlassPass → pane 索引映射(prepare 消费; 纯 CPU 可测面)。
+/// 严格 (source,target) 命中优先; 层1 主屏可见面(execute_dock_steps 在
+/// platter Capture pass 后额外发射的同源 Screen pass, panes 无对应条目)
+/// 按 source 回退匹配 Capture 目标 pane — 该 pass 与 platter 光学 pass
+/// 共用同一 spec/uniforms(:575-586 drawPlainBackdrop 同材质画两域)。
+/// 评审修复轮1 P1-1: 原严格反查对 (HAZE|PLATTER_SOURCE, Screen) 必 panic。
+pub fn resolve_glass_pass_pane(
+    panes: &[PaneRequest],
+    source: u32,
+    target: DrawTarget,
+) -> Option<usize> {
+    panes
+        .iter()
+        .position(|p| p.source == source && p.target == target)
+        .or_else(|| {
+            if target == DrawTarget::Screen {
+                panes.iter().position(|p| {
+                    p.source == source && matches!(p.target, DrawTarget::Capture(_))
+                })
+            } else {
+                None
+            }
+        })
 }
 
 /// RT kind 按捕获角色分派(rt_spec 对 kind 只差 label 语义, mip/sample 同)。
@@ -560,11 +585,9 @@ impl CallbackTrait for DockFrameExecutor {
                     unreachable!("blit is folded into compose_lens_backdrop");
                 }
                 DockCommand::GlassPass { source, target, viewport_px, scissor_px } => {
-                    let pane_index = self
-                        .frame
-                        .panes
-                        .iter()
-                        .position(|p| p.source == source && p.target == target)
+                    // 层1 主屏可见面在 panes 无 (source,Screen) 条目,
+                    // 映射按 source 回退到 platter Capture pane(P1-1)。
+                    let pane_index = resolve_glass_pass_pane(&self.frame.panes, source, target)
                         .expect("glass pass belongs to a planned pane");
                     let spec = &self.frame.specs[pane_index];
                     let bg = self.pane_bind_group(device, queue, state, spec, source);
