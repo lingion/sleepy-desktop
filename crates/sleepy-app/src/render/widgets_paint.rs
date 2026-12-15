@@ -334,8 +334,9 @@ pub fn show_two_day_widget(
                                     styled_label(
                                         ui,
                                         &format!(
-                                            "{} · {}",
-                                            format!("{}/{}", day.date.month(), day.date.day()),
+                                            "{}/{} · {}",
+                                            day.date.month(),
+                                            day.date.day(),
                                             localized_day(day.day_of_week, &DAY_NAMES)
                                         ),
                                         TypeToken::LabelSmall,
@@ -398,8 +399,9 @@ pub fn show_week_list_widget(
                 styled_label(
                     ui,
                     &format!(
-                        "{} · {}",
-                        format!("{}/{}", day.date.month(), day.date.day()),
+                        "{}/{} · {}",
+                        day.date.month(),
+                        day.date.day(),
                         localized_day(day.day_of_week, &DAY_NAMES)
                     ),
                     TypeToken::LabelSmall,
