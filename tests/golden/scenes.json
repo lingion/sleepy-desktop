@@ -1,0 +1,323 @@
+{
+  "schema_version": 1,
+  "seed": 1735654321,
+  "clock": {
+    "date": "2026-12-07",
+    "minute_of_day": 600,
+    "week": 15
+  },
+  "dpi": 1,
+  "themes": [
+    {
+      "id": "classic_light",
+      "style": "classic",
+      "dark": false
+    },
+    {
+      "id": "classic_dark",
+      "style": "classic",
+      "dark": true
+    },
+    {
+      "id": "glass_light",
+      "style": "liquid_glass",
+      "dark": false,
+      "pipeline_tier": "full"
+    },
+    {
+      "id": "glass_dark",
+      "style": "liquid_glass",
+      "dark": true,
+      "pipeline_tier": "full"
+    },
+    {
+      "id": "custom_light",
+      "style": "custom",
+      "dark": false
+    },
+    {
+      "id": "custom_dark",
+      "style": "custom",
+      "dark": true
+    }
+  ],
+  "custom_theme_fixture": {
+    "id": "golden-custom",
+    "name": "金像自定义",
+    "primary": "#7C4DFF",
+    "secondary": "#546E7A",
+    "tertiary": "#EF6C00",
+    "surface_hue": 265,
+    "surface_chroma": 8,
+    "source": "CustomThemeEditorScreen.kt:102-111 (b356e2349 默认自定义主题草稿逐字)"
+  },
+  "layouts": {
+    "dual_pane": {
+      "width": 1280,
+      "height": 800
+    },
+    "single_pane": {
+      "width": 412,
+      "height": 915
+    }
+  },
+  "widget_tiers": {
+    "standard": {
+      "width": 300,
+      "height": 250
+    },
+    "wide": {
+      "width": 300,
+      "height": 160
+    },
+    "small": {
+      "width": 110,
+      "height": 110
+    },
+    "vert_small": {
+      "width": 110,
+      "height": 110
+    },
+    "vert_ultra": {
+      "width": 300,
+      "height": 60
+    }
+  },
+  "groups": [
+    {
+      "id": "shell_tabs",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "shell_tab",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": "all",
+      "tabs": [
+        "schedule",
+        "today",
+        "manage",
+        "mine"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "nav_forms",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "nav_form",
+      "layouts": [
+        "single_pane"
+      ],
+      "screens": [
+        "schedule",
+        "today"
+      ],
+      "fixture": "golden",
+      "variants": [
+        {
+          "form": "attached_classic",
+          "nav_dock": false,
+          "glass": false,
+          "themes": [
+            "classic_light",
+            "classic_dark"
+          ]
+        },
+        {
+          "form": "attached_glass",
+          "nav_dock": false,
+          "glass": true,
+          "themes": [
+            "glass_light",
+            "glass_dark"
+          ]
+        },
+        {
+          "form": "pill_classic",
+          "nav_dock": true,
+          "glass": false,
+          "themes": [
+            "classic_light",
+            "classic_dark"
+          ]
+        },
+        {
+          "form": "dock_glass",
+          "nav_dock": true,
+          "glass": true,
+          "themes": [
+            "glass_light",
+            "glass_dark"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "widgets",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "widget",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "forms": [
+        "today",
+        "two_day",
+        "week_list",
+        "week_view",
+        "week_grid"
+      ],
+      "tiers": [
+        "standard",
+        "wide",
+        "small"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "vertical_ultra_short",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "widget",
+      "themes": "all",
+      "forms": [
+        "week_grid"
+      ],
+      "tiers": [
+        "vert_small",
+        "vert_ultra"
+      ],
+      "fixture": "long_names",
+      "id_prefix": "widget/vertical"
+    },
+    {
+      "id": "schedule_cards",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "shell_tab",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": "all",
+      "tabs": [
+        "schedule"
+      ],
+      "fixture": "golden",
+      "blocked_by": "D4 Cards 网格视图渲染入口 (修复批 B)"
+    },
+    {
+      "id": "settings",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "settings",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "all_tables",
+        "course_list",
+        "period_tables",
+        "appearance",
+        "schedule_display",
+        "reminder",
+        "holiday",
+        "widget",
+        "general",
+        "backup",
+        "about"
+      ],
+      "blocked_by": "修复批 B"
+    },
+    {
+      "id": "settings_editors",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "settings",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "edit_table",
+        "time_slot_editor",
+        "custom_theme_editor"
+      ],
+      "blocked_by": "修复批 B"
+    },
+    {
+      "id": "import_preview",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "import_preview",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "states": [
+        "default",
+        "with_conflicts",
+        "diagnostics_expanded"
+      ],
+      "blocked_by": "义务4 终态复核 + 修复批 B"
+    },
+    {
+      "id": "widgets_grid_wide",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "widget",
+      "themes": [
+        "classic_light",
+        "glass_light"
+      ],
+      "forms": [
+        "week_grid_vertical",
+        "week_grid_horizontal"
+      ],
+      "tiers": [
+        "wide"
+      ],
+      "blocked_by": "修复批 B (宽档竖/横紧凑窗绘制入口)"
+    },
+    {
+      "id": "edge_states",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "edge_state",
+      "layouts": [
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark"
+      ],
+      "states": [
+        "today_empty",
+        "manage_no_table",
+        "mine_update_dot"
+      ],
+      "blocked_by": "D6 更新红点通道裁决 + 修复批 B"
+    }
+  ]
+}

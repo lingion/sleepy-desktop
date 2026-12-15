@@ -21,6 +21,8 @@ pub const GOLDEN_SEED: u64 = 1_735_654_321;
 pub enum GoldenFamily {
     Shell,
     Widget,
+    /// verify-2 单元7: 单栏导航四形态 (贴底经典/贴底玻璃/悬浮药丸/玻璃 Dock)。
+    Nav,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,6 +31,8 @@ pub enum ThemeVariant {
     ClassicDark,
     GlassLight,
     GlassDark,
+    CustomLight,
+    CustomDark,
 }
 
 impl ThemeVariant {
@@ -38,7 +42,20 @@ impl ThemeVariant {
             ThemeVariant::ClassicDark => "classic_dark",
             ThemeVariant::GlassLight => "glass_light",
             ThemeVariant::GlassDark => "glass_dark",
+            ThemeVariant::CustomLight => "custom_light",
+            ThemeVariant::CustomDark => "custom_dark",
         }
+    }
+    /// 基线默认自定义主题 (CustomThemeEditorScreen.kt:102-111 逐字), 只有
+    /// custom_* 档用该夹具派生色板; 其余档走 light/dark_scheme。
+    pub fn is_custom(self) -> bool {
+        matches!(self, ThemeVariant::CustomLight | ThemeVariant::CustomDark)
+    }
+    pub fn dark(self) -> bool {
+        matches!(self, ThemeVariant::ClassicDark | ThemeVariant::GlassDark | ThemeVariant::CustomDark)
+    }
+    pub fn is_glass(self) -> bool {
+        matches!(self, ThemeVariant::GlassLight | ThemeVariant::GlassDark)
     }
 }
 
@@ -100,6 +117,12 @@ pub struct GoldenTarget {
     pub width: u32,
     pub height: u32,
     pub seed: u64,
+    /// 主壳/导航目标画哪个主页 tab; 小窗目标 None。
+    pub tab: Option<GoldenTab>,
+    /// 悬浮 Dock 形态开关 (基线 nav_dock, 默认贴底 false)。
+    pub nav_dock: bool,
+    /// 小窗夹具有无长课名 (竖排极矮卡需长名触发截断/首字缩放)。
+    pub long_names: bool,
 }
 
 impl GoldenTarget {
@@ -123,12 +146,13 @@ pub struct TargetMeta {
 pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
     let pane_outline = match target.family {
         GoldenFamily::Widget => Some(widget_pane_outline(target.width as f32, target.height as f32)),
-        GoldenFamily::Shell => None,
+        GoldenFamily::Shell | GoldenFamily::Nav => None,
     };
     let border_rgb8 = match target.theme {
         ThemeVariant::GlassLight => Some(glass_border_rgb8(false)),
         ThemeVariant::GlassDark => Some(glass_border_rgb8(true)),
-        ThemeVariant::ClassicLight | ThemeVariant::ClassicDark => None,
+        ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+        | ThemeVariant::CustomLight | ThemeVariant::CustomDark => None,
     };
     let growth_direction = border_rgb8.map(|rgb| {
         border_growth_direction([
@@ -140,65 +164,211 @@ pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
     TargetMeta { pane_outline, border_rgb8, growth_direction }
 }
 
-const THEMES: [ThemeVariant; 4] = [
-    ThemeVariant::ClassicLight,
-    ThemeVariant::ClassicDark,
-    ThemeVariant::GlassLight,
-    ThemeVariant::GlassDark,
-];
+/// 主页 tab 场景投影 (shell::tabs::Tab 的金像侧别名, 避免壳枚举进目标表签名)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GoldenTab {
+    Schedule,
+    Today,
+    Manage,
+    Mine,
+}
+
+impl GoldenTab {
+    pub fn slug(self) -> &'static str {
+        match self {
+            GoldenTab::Schedule => "schedule",
+            GoldenTab::Today => "today",
+            GoldenTab::Manage => "manage",
+            GoldenTab::Mine => "mine",
+        }
+    }
+    pub fn to_shell(self) -> sleepy_app::shell::tabs::Tab {
+        match self {
+            GoldenTab::Schedule => sleepy_app::shell::tabs::Tab::Schedule,
+            GoldenTab::Today => sleepy_app::shell::tabs::Tab::Today,
+            GoldenTab::Manage => sleepy_app::shell::tabs::Tab::Manage,
+            GoldenTab::Mine => sleepy_app::shell::tabs::Tab::Mine,
+        }
+    }
+}
+
+fn tab_from_id(id: &str) -> GoldenTab {
+    match id {
+        "schedule" => GoldenTab::Schedule,
+        "today" => GoldenTab::Today,
+        "manage" => GoldenTab::Manage,
+        "mine" => GoldenTab::Mine,
+        other => panic!("scenes.json 未知 tab: {other}"),
+    }
+}
+
+fn theme_from_id(id: &str) -> ThemeVariant {
+    match id {
+        "classic_light" => ThemeVariant::ClassicLight,
+        "classic_dark" => ThemeVariant::ClassicDark,
+        "glass_light" => ThemeVariant::GlassLight,
+        "glass_dark" => ThemeVariant::GlassDark,
+        "custom_light" => ThemeVariant::CustomLight,
+        "custom_dark" => ThemeVariant::CustomDark,
+        other => panic!("scenes.json 未知 theme: {other}"),
+    }
+}
+
+fn form_from_id(id: &str) -> WidgetForm {
+    match id {
+        "today" => WidgetForm::Today,
+        "two_day" => WidgetForm::TwoDay,
+        "week_list" => WidgetForm::WeekList,
+        "week_view" => WidgetForm::WeekView,
+        "week_grid" => WidgetForm::WeekGrid,
+        other => panic!("scenes.json 未知 widget form: {other}"),
+    }
+}
+
+/// verify-2 单元7: 场景真源 = tests/golden/scenes.json (与目标表同目录,
+/// include_str 编译期内嵌, 无运行时文件依赖)。P0 组 enabled=true 展开成
+/// 目标; P1 组 enabled=false 只列提案, 修复批 B 接线后置 true。
+pub fn scenes_doc() -> serde_json::Value {
+    serde_json::from_str(include_str!("scenes.json")).expect("scenes.json 必须是合法 JSON")
+}
+
+fn layout_size(doc: &serde_json::Value, name: &str) -> (u32, u32) {
+    let l = &doc["layouts"][name];
+    (l["width"].as_u64().expect("layout width") as u32,
+     l["height"].as_u64().expect("layout height") as u32)
+}
+
+fn tier_size(doc: &serde_json::Value, name: &str) -> (u32, u32) {
+    let t = &doc["widget_tiers"][name];
+    (t["width"].as_u64().expect("tier width") as u32,
+     t["height"].as_u64().expect("tier height") as u32)
+}
 
 /// 全量目标表 (确定性排序, 契约锁 ids_are_unique_and_deterministically_sorted)。
+/// 展开规则: shell_tab = layouts × tabs × themes; nav_form = variants ×
+/// screens × themes; widget = forms × tiers × themes (fixture=long_names
+/// 换竖排极矮卡夹具)。
 pub fn golden_targets() -> Vec<GoldenTarget> {
+    let doc = scenes_doc();
+    let all_themes: Vec<ThemeVariant> = doc["themes"]
+        .as_array()
+        .expect("themes 数组")
+        .iter()
+        .map(|t| theme_from_id(t["id"].as_str().expect("theme id")))
+        .collect();
+    let group_themes = |g: &serde_json::Value| -> Vec<ThemeVariant> {
+        match &g["themes"] {
+            serde_json::Value::String(s) if s == "all" => all_themes.clone(),
+            serde_json::Value::Array(a) => a
+                .iter()
+                .map(|v| theme_from_id(v.as_str().expect("theme id")))
+                .collect(),
+            // nav_form 组主题在 variants[].themes 里逐变体给出, 无组级字段。
+            serde_json::Value::Null if g["kind"].as_str() == Some("nav_form") => Vec::new(),
+            _ => panic!("group themes 必须是 \"all\" 或 id 数组 (nav_form 例外)"),
+        }
+    };
     let mut out = Vec::new();
-    for theme in THEMES {
-        // 双栏平板态: 宽>=600dp 且 宽>=高 (DESIGN.md 自适应不变量 1)。
-        out.push(GoldenTarget {
-            id: leak_id(format!("shell/dual_pane/{}.png", theme.slug())),
-            family: GoldenFamily::Shell,
-            theme,
-            widget_form: None,
-            width: 1280,
-            height: 800,
-            seed: GOLDEN_SEED,
-        });
-        // 单栏手机态: 宽<600dp。
-        out.push(GoldenTarget {
-            id: leak_id(format!("shell/single_pane/{}.png", theme.slug())),
-            family: GoldenFamily::Shell,
-            theme,
-            widget_form: None,
-            width: 412,
-            height: 915,
-            seed: GOLDEN_SEED,
-        });
-        for form in [
-            WidgetForm::Today,
-            WidgetForm::TwoDay,
-            WidgetForm::WeekList,
-            WidgetForm::WeekView,
-            WidgetForm::WeekGrid,
-        ] {
-            // verify-2 D9: 五形态按基线三档声明尺寸 (res/xml/*_widget_info.xml
-            // 与 widgets/forms.rs 常量逐一对应), 旧 320x240 不对应任何档位。
-            for (tier, width, height) in [
-                ("standard", WidgetTier::Standard.w(), WidgetTier::Standard.h()),
-                ("wide", WidgetTier::Wide.w(), WidgetTier::Wide.h()),
-                ("small", WidgetTier::Small.w(), WidgetTier::Small.h()),
-            ] {
-                out.push(GoldenTarget {
-                    id: leak_id(format!(
-                        "widget/{}/{tier}/{}.png",
-                        form.slug(),
-                        theme.slug()
-                    )),
-                    family: GoldenFamily::Widget,
-                    theme,
-                    widget_form: Some(form),
-                    width,
-                    height,
-                    seed: GOLDEN_SEED,
-                });
+    for g in doc["groups"].as_array().expect("groups 数组") {
+        if !g["enabled"].as_bool().unwrap_or(false) {
+            continue; // P1 提案组: 渲染入口未接线, 不产目标 (blocked_by 记档)。
+        }
+        let themes = group_themes(g);
+        match g["kind"].as_str().expect("group kind") {
+            "shell_tab" => {
+                for layout in g["layouts"].as_array().expect("layouts") {
+                    let lname = layout.as_str().expect("layout id");
+                    let (width, height) = layout_size(&doc, lname);
+                    for tab in g["tabs"].as_array().expect("tabs") {
+                        let tab = tab_from_id(tab.as_str().expect("tab id"));
+                        for theme in &themes {
+                            out.push(GoldenTarget {
+                                id: leak_id(format!(
+                                    "shell/{lname}/{}/{}.png",
+                                    tab.slug(),
+                                    theme.slug()
+                                )),
+                                family: GoldenFamily::Shell,
+                                theme: *theme,
+                                widget_form: None,
+                                width,
+                                height,
+                                seed: GOLDEN_SEED,
+                                tab: Some(tab),
+                                nav_dock: false,
+                                long_names: false,
+                            });
+                        }
+                    }
+                }
             }
+            "nav_form" => {
+                let (width, height) = layout_size(&doc, "single_pane");
+                for v in g["variants"].as_array().expect("variants") {
+                    let form = v["form"].as_str().expect("nav form id");
+                    let nav_dock = v["nav_dock"].as_bool().expect("nav_dock");
+                    let vthemes: Vec<ThemeVariant> = v["themes"]
+                        .as_array()
+                        .expect("variant themes")
+                        .iter()
+                        .map(|t| theme_from_id(t.as_str().expect("theme id")))
+                        .collect();
+                    for screen in g["screens"].as_array().expect("screens") {
+                        let tab = tab_from_id(screen.as_str().expect("screen id"));
+                        for theme in &vthemes {
+                            out.push(GoldenTarget {
+                                id: leak_id(format!(
+                                    "nav/{form}/{}/{}.png",
+                                    tab.slug(),
+                                    theme.slug()
+                                )),
+                                family: GoldenFamily::Nav,
+                                theme: *theme,
+                                widget_form: None,
+                                width,
+                                height,
+                                seed: GOLDEN_SEED,
+                                tab: Some(tab),
+                                nav_dock,
+                                long_names: false,
+                            });
+                        }
+                    }
+                }
+            }
+            "widget" => {
+                let prefix = g
+                    .get("id_prefix")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("widget");
+                let long_names = g["fixture"].as_str() == Some("long_names");
+                for form in g["forms"].as_array().expect("forms") {
+                    let form = form_from_id(form.as_str().expect("form id"));
+                    for tier in g["tiers"].as_array().expect("tiers") {
+                        let tname = tier.as_str().expect("tier id");
+                        let (width, height) = tier_size(&doc, tname);
+                        for theme in &themes {
+                            out.push(GoldenTarget {
+                                id: leak_id(format!(
+                                    "{prefix}/{}/{tname}/{}.png",
+                                    form.slug(),
+                                    theme.slug()
+                                )),
+                                family: GoldenFamily::Widget,
+                                theme: *theme,
+                                widget_form: Some(form),
+                                width,
+                                height,
+                                seed: GOLDEN_SEED,
+                                tab: None,
+                                nav_dock: false,
+                                long_names,
+                            });
+                        }
+                    }
+                }
+            }
+            other => panic!("scenes.json 未知 kind: {other} (P1 组应 enabled=false)"),
         }
     }
     out.sort_by(|a, b| a.id.cmp(b.id));
@@ -223,8 +393,9 @@ use sleepy_app::host::wiring::{decide_shell_frame, ShellFrameDecision};
 use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
 use sleepy_app::render::pages::{
-    show_schedule_page, show_today_page, ScheduleCardStyle, SchedulePageEnv,
+    show_manage_tab, show_schedule_page, show_today_page, ScheduleCardStyle, SchedulePageEnv,
 };
+use sleepy_app::render::settings::show_mine_page;
 use sleepy_app::render::widgets_paint::{
     show_today_widget, show_two_day_widget, show_week_grid_compact_widget, show_week_list_widget,
     show_week_view_widget,
@@ -316,7 +487,30 @@ fn theme_faces(theme: ThemeVariant) -> (WakeUpColorScheme, bool, UiStyle) {
         ThemeVariant::ClassicDark => (dark_scheme(), true, UiStyle::Classic),
         ThemeVariant::GlassLight => (light_scheme(), false, UiStyle::LiquidGlass),
         ThemeVariant::GlassDark => (dark_scheme(), true, UiStyle::LiquidGlass),
+        ThemeVariant::CustomLight => (custom_scheme(false), false, UiStyle::Classic),
+        ThemeVariant::CustomDark => (custom_scheme(true), true, UiStyle::Classic),
     }
+}
+
+/// 自定义主题夹具: scenes.json custom_theme_fixture 逐字段进 CustomTheme
+/// (基线 CustomThemeEditorScreen.kt:102-111 默认草稿), 色板派生走
+/// CustomSchemeDeriver::derive 单点, 与 theme/mode.rs resolve_scheme 同口径。
+fn custom_fixture() -> sleepy_app::theme::custom::CustomTheme {
+    let f = &scenes_doc()["custom_theme_fixture"];
+    sleepy_app::theme::custom::CustomTheme {
+        id: f["id"].as_str().expect("fixture id").to_string(),
+        name: f["name"].as_str().expect("fixture name").to_string(),
+        primary: f["primary"].as_str().expect("fixture primary").to_string(),
+        secondary: f["secondary"].as_str().expect("fixture secondary").to_string(),
+        tertiary: f["tertiary"].as_str().expect("fixture tertiary").to_string(),
+        surface_hue: f["surface_hue"].as_f64().expect("fixture surface_hue"),
+        surface_chroma: f["surface_chroma"].as_f64().expect("fixture surface_chroma"),
+        created_at: 0,
+    }
+}
+
+fn custom_scheme(dark: bool) -> WakeUpColorScheme {
+    sleepy_app::theme::custom::CustomSchemeDeriver::derive(&custom_fixture(), dark)
 }
 
 /// 课卡中性底色 (main.rs course_neutral_argb 同式: secondaryContainer)。
@@ -370,13 +564,23 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     let scheme2 = scheme;
     let output = ctx.run_ui(input, |ui| {
         match target.family {
-            GoldenFamily::Shell => paint_shell_frame(ui, &scheme2, dark, ui_style, w, h),
+            GoldenFamily::Shell | GoldenFamily::Nav => paint_shell_frame(
+                ui,
+                &scheme2,
+                dark,
+                ui_style,
+                w,
+                h,
+                target.tab.unwrap_or(GoldenTab::Schedule),
+                target.nav_dock,
+            ),
             GoldenFamily::Widget => paint_widget_frame(
                 ui,
                 &scheme2,
                 dark,
                 ui_style,
                 target.widget_form.expect("widget target form"),
+                target.long_names,
                 w,
                 h,
             ),
@@ -386,10 +590,12 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     ComposedFrame { primitives, textures_delta: output.textures_delta }
 }
 
-/// 主壳静态首帧: decide_shell_frame 决策 → Rail/底栏 + 课表/今日页。
-/// 会话冷启动 (start_view 默认 cards → Schedule 首位), 无子页无弹层;
-/// 玻璃档 dock 光学 pane 由 GlassHostState capture 链承载 (capture 帧),
-/// 本帧组装只画 nav 承载面, 光学回调装配在 capture_target_to_png。
+/// 主壳静态首帧: decide_shell_frame 决策 → Rail/底栏 + 按 tab 的页面。
+/// 会话以 start_view=cards 冷启动并选中 `tab` (双栏时右半显示该 tab,
+/// 左半恒课表; 单栏时内容区为该 tab 页面)。nav_dock 是基线悬浮 Dock 开关,
+/// 导航形态目标据此分叉贴底/悬浮; 无子页无弹层。玻璃档 dock 光学 pane 由
+/// GlassHostState capture 链承载 (capture 帧), 本帧组装只画 nav 承载面。
+#[allow(clippy::too_many_arguments)]
 fn paint_shell_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -397,16 +603,19 @@ fn paint_shell_frame(
     ui_style: UiStyle,
     w: f32,
     h: f32,
+    tab: GoldenTab,
+    nav_dock: bool,
 ) {
-    let session = TabSessionState::new("cards");
+    let mut session = TabSessionState::new("cards");
+    session.select(tab.to_shell());
     // core UiStyle → shell 接缝枚举 (prefs_bridge::to_shell_ui_style 单点)。
     let shell_style = sleepy_app::host::prefs_bridge::to_shell_ui_style(ui_style);
     // verify-2 D1: 玻璃档金像必须真开闸 — 玻璃主题注入 glass_available=true
-    // 与 PipelineTier::Full (CI xvfb+llvmpipe 满血 WGSL 可用), 经典档保持
-    // false/None。旧实现恒 false/None → 玻璃目标与经典逐像素相同。
+    // 与 PipelineTier::Full (CI xvfb+llvmpipe 满血 WGSL 可用), 经典/自定义
+    // 档保持 false/None。旧实现恒 false/None → 玻璃目标与经典逐像素相同。
     let glass = ui_style == UiStyle::LiquidGlass;
     let tier = if glass { Some(PipelineTier::Full) } else { None };
-    let decision = decide_shell_frame(w, h, &session, false, shell_style, glass, 0.0);
+    let decision = decide_shell_frame(w, h, &session, nav_dock, shell_style, glass, 0.0);
     ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
     let nav_style = NavStyle { scheme: *scheme, tier };
     let neutral = neutral_argb(scheme);
@@ -443,7 +652,9 @@ fn paint_shell_frame(
         ui.painter().rect_filled(gutter, 0.0, scheme.background);
         ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
         paint_schedule_pane(ui, left, scheme, dark, neutral);
-        paint_today_pane(ui, right, scheme, dark, neutral);
+        // 基线 effectiveRightTab: 课表 tab 在双栏派生为今日 (DESIGN 不变量 3)。
+        let right_tab = if tab == GoldenTab::Schedule { GoldenTab::Today } else { tab };
+        paint_tab_pane(ui, right, right_tab, scheme, dark, neutral, ui_style);
     } else {
         let full = ui.max_rect();
         let bar_height = match nav_form {
@@ -462,13 +673,76 @@ fn paint_shell_frame(
             full.min,
             egui::vec2(full.width(), (full.height() - reserved).max(0.0)),
         );
-        paint_schedule_pane(ui, content, scheme, dark, neutral);
+        paint_tab_pane(ui, content, tab, scheme, dark, neutral, ui_style);
         let bar_rect = egui::Rect::from_min_size(
             egui::pos2(full.min.x, content.max.y),
             egui::vec2(full.width(), bar_height),
         );
         show_bottom_nav(ui, bar_rect, nav_form, session.selected(), session.today_first(), false, &nav_style);
     }
+}
+
+/// 主页 tab → 页面绘制单点 (双栏右半与单栏内容区共用)。
+#[allow(clippy::too_many_arguments)]
+fn paint_tab_pane(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    tab: GoldenTab,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    neutral: u32,
+    ui_style: UiStyle,
+) {
+    match tab {
+        GoldenTab::Schedule => paint_schedule_pane(ui, rect, scheme, dark, neutral),
+        GoldenTab::Today => paint_today_pane(ui, rect, scheme, dark, neutral),
+        GoldenTab::Manage => paint_manage_pane(ui, rect, scheme),
+        GoldenTab::Mine => paint_mine_pane(ui, rect, scheme, ui_style),
+    }
+}
+
+/// 管理页: 固定种子课表/周次/课程数直入 show_manage_tab (基线 ManagementPage)。
+fn paint_manage_pane(ui: &mut egui::Ui, rect: egui::Rect, scheme: &WakeUpColorScheme) {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(rect);
+        let table = golden_table();
+        let courses = golden_courses();
+        show_manage_tab(ui, scheme, Some(&table), 15, courses.len());
+    });
+}
+
+/// 我的页: MineInput 固定种子直入 build_mine_view_model → show_mine_page。
+/// 设置族风格 = liquid_glass × 管线宿主能力 (glass_settings_style 同闸)。
+fn paint_mine_pane(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+) {
+    use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
+    let input = MineInput {
+        table_count: 1,
+        courses: golden_courses()
+            .into_iter()
+            .map(|c| MineCourse { course_name: c.course_name, group_id: c.id })
+            .collect(),
+        period_table_count: 1,
+        liquid_glass: ui_style == UiStyle::LiquidGlass,
+        start_view: "cards".to_string(),
+        reminder_enabled: true,
+        language: "zh-CN".to_string(),
+        update_notice_visible: false,
+        version_name: "1.1.0".to_string(),
+    };
+    let view = build_mine_view_model(&input);
+    let style = sleepy_app::glass_host::availability::glass_settings_style(
+        ui_style == UiStyle::LiquidGlass,
+        Some(PipelineTier::Full),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(rect);
+        show_mine_page(ui, scheme, style, &view);
+    });
 }
 
 /// 课表 pane: 固定种子课程 + 第 15 周投影 (全课 1-20 周恒在周)。
@@ -539,11 +813,23 @@ fn paint_widget_frame(
     dark: bool,
     ui_style: UiStyle,
     form: WidgetForm,
+    long_names: bool,
     w: f32,
     h: f32,
 ) {
     let today = golden_date();
-    let courses = golden_courses();
+    let mut courses = golden_courses();
+    if long_names {
+        // 竖排极矮卡夹具: 长课名触发贪心截断/首字缩放 (fit_vertical_name
+        // 的极端矮卡分支), 数据确定性不变 (固定覆盖首两门)。
+        for c in courses.iter_mut().take(2) {
+            c.course_name = if c.id == 1 {
+                "高等数学（下）Advanced Mathematics II".to_string()
+            } else {
+                "线性代数与空间解析几何提高课程".to_string()
+            };
+        }
+    }
     let neutral = neutral_argb(scheme);
     let colors = course_colors(&courses, dark, neutral);
     let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_string();

@@ -91,9 +91,11 @@ fn widget_targets_use_declared_tiers() {
         WidgetForm::WeekView,
         WidgetForm::WeekGrid,
     ] {
+        // 竖排极矮卡夹具组 (widget/vertical/) 是专门触发截断/首字缩放的
+        // 场景, 不是声明档位, 单独锁; 本锁只管常规三档。
         let sizes: BTreeSet<(u32, u32)> = golden_targets()
             .iter()
-            .filter(|t| t.widget_form == Some(form))
+            .filter(|t| t.widget_form == Some(form) && !t.id.starts_with("widget/vertical/"))
             .map(|t| (t.width, t.height))
             .collect();
         assert_eq!(sizes, tiers, "{form:?} 档位尺寸必须与 forms.rs 三档一致");
@@ -122,7 +124,8 @@ fn glass_targets_carry_border_rgb_from_dock_hairline() {
             ThemeVariant::GlassDark => {
                 assert_eq!(meta.border_rgb8, Some([255, 255, 255]), "{}", t.id)
             }
-            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark => {
+            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+            | ThemeVariant::CustomLight | ThemeVariant::CustomDark => {
                 assert_eq!(meta.border_rgb8, None, "{}", t.id)
             }
         }
@@ -142,14 +145,15 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
                 assert_eq!(pane.height_dp, t.height as f32, "{}", t.id);
                 assert_eq!(pane.corners_dp, [16.0; 4], "{}", t.id);
             }
-            GoldenFamily::Shell => {
+            GoldenFamily::Shell | GoldenFamily::Nav => {
                 assert!(meta.pane_outline.is_none(), "{}", t.id)
             }
         }
         let expected = match t.theme {
             ThemeVariant::GlassLight => Some(-1),
             ThemeVariant::GlassDark => Some(1),
-            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark => None,
+            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+            | ThemeVariant::CustomLight | ThemeVariant::CustomDark => None,
         };
         assert_eq!(meta.growth_direction, expected, "{}", t.id);
     }
@@ -195,6 +199,12 @@ fn glass_frames_differ_from_classic_frames() {
         if glass.family == GoldenFamily::Shell && glass.width >= 600 {
             continue;
         }
+        // 导航四形态组 (nav/) 的形态编码在 id 里 (attached_classic vs
+        // attached_glass), 无同 id 经典对位; 形态差异由 nav_forms_cover
+        // 契约锁, 本锁只管 Shell/Widget 的同主题对位。
+        if glass.family == GoldenFamily::Nav {
+            continue;
+        }
         let classic_slug = if glass.theme == ThemeVariant::GlassLight {
             "classic_light"
         } else {
@@ -222,6 +232,67 @@ fn glass_frames_differ_from_classic_frames() {
             glass.id
         );
     }
+}
+
+#[test]
+fn nav_forms_cover_four_shapes_on_two_screens() {
+    // verify-2 单元7: 单栏导航四形态 (贴底经典/贴底玻璃/悬浮药丸/玻璃 Dock)
+    // × 今日/课表两屏, 每形态两主题变体。id 编码形态, 锁集合齐全。
+    let navs: BTreeSet<&str> = golden_targets()
+        .iter()
+        .filter(|t| t.family == GoldenFamily::Nav)
+        .map(|t| t.id)
+        .collect();
+    let mut expected = BTreeSet::new();
+    for (form, themes) in [
+        ("attached_classic", ["classic_light", "classic_dark"]),
+        ("attached_glass", ["glass_light", "glass_dark"]),
+        ("pill_classic", ["classic_light", "classic_dark"]),
+        ("dock_glass", ["glass_light", "glass_dark"]),
+    ] {
+        for screen in ["schedule", "today"] {
+            for theme in themes {
+                expected.insert(leak(format!("nav/{form}/{screen}/{theme}.png")));
+            }
+        }
+    }
+    assert_eq!(navs, expected, "导航四形态 × 两屏 × 两主题必须齐全");
+}
+
+#[test]
+fn scene_source_groups_p1_disabled_and_p0_count_matches() {
+    // verify-2 单元7: scenes.json 是真源, P0 组 enabled 展开目标, P1 组
+    // enabled=false 不产目标。锁 P0 目标数与展开一致 (壳48 + 导航16 +
+    // 小窗60 + 竖排12 = 136), 且 P1 blocked_by 组不泄漏进目标表。
+    let doc = targets::scenes_doc();
+    let p1_ids: Vec<&str> = doc["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| !g["enabled"].as_bool().unwrap_or(false))
+        .map(|g| g["id"].as_str().unwrap())
+        .collect();
+    assert!(p1_ids.contains(&"schedule_cards"));
+    assert!(p1_ids.contains(&"import_preview"));
+    // P1 组一律带 blocked_by, 禁静默丢弃。
+    for g in doc["groups"].as_array().unwrap() {
+        if !g["enabled"].as_bool().unwrap_or(false) {
+            assert!(g["blocked_by"].as_str().is_some_and(|s| !s.is_empty()),
+                "P1 组 {} 必须记 blocked_by", g["id"]);
+        }
+    }
+    let total = golden_targets().len();
+    assert_eq!(total, 136, "P0 目标数 = 壳48 + 导航16 + 小窗60 + 竖排12");
+    // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
+    for t in golden_targets() {
+        assert!(!t.id.contains("cards"), "Cards P1 未接线, 不应产目标: {}", t.id);
+        assert!(!t.id.starts_with("import/"), "导入预览 P1 未接线: {}", t.id);
+        assert!(!t.id.starts_with("settings/"), "设置子页 P1 未接线: {}", t.id);
+    }
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
 }
 
 #[test]

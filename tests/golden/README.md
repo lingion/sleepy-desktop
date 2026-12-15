@@ -9,8 +9,9 @@ compose_target_frame 纯 CPU 帧组装 + capture_target_to_png 离屏渲染),
 
 | 文件 | 职责 |
 |---|---|
-| targets.rs | 截屏目标表 (双栏/单栏/五形态小窗 × 经典/玻璃 × 明/暗 = 28 目标), 固定种子/尺寸/主题 |
-| harness.rs | 截图 harness 骨架, cargo test -p sleepy-app --test golden_harness; 截屏用例 #[ignore] CI only |
+| scenes.json | 场景真源 (主题六档/布局/小窗档位/P0 组展开规则; P1 组带 blocked_by 提案), targets.rs 编译期内嵌读取 |
+| targets.rs | 场景读取器 + 帧组装 + 离屏渲染; 自 scenes.json 展开 P0 目标 (壳 48 + 导航 16 + 小窗 60 + 竖排 12 = 136) |
+| harness.rs | 截图 harness, cargo test -p sleepy-app --test golden_harness; 截屏用例 #[ignore] CI only |
 | compare.py | actual vs baselines 区域容差比对, 产 golden_report.json + diff PNG |
 | test_compare.py | compare.py 纯函数自测 (本机可跑, 零渲染) |
 | tolerance_policy.json | 容差提案 (状态 proposal, 控制器裁决前不定死), 逐条覆盖 glass-3 验收点 |
