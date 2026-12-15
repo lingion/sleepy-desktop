@@ -154,10 +154,13 @@ where
         })?;
     let version = tag.strip_prefix('v').unwrap_or(&tag).to_string();
     let abi = desktop_abi_asset();
+    // 基线 candidatesFor(UpdateManager.kt:41-45): 第三形态用本机版名
+    // BuildConfig.VERSION_NAME(= current_version), 不是远端 tag 版名;
+    // GitHub 分支内候选才用远端版名(UpdateInfo.kt:36-40 parseReleaseJson)。
     let candidates = [
         format!("app-{abi}-release.apk"),
         format!("app-{abi}.apk"),
-        format!("Sleepy-v{version}-{abi}.apk"),
+        format!("Sleepy-v{current_version}-{abi}.apk"),
     ];
     let download_url = candidates
         .iter()

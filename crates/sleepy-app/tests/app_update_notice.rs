@@ -238,6 +238,43 @@ fn fetch_both_sources_failing_returns_none() {
     assert!(info.is_none(), "双源失败静默 None(基线 runCatching 失败静默)");
 }
 
+// ---- P1-4 偏差2(修复轮1): 镜像第三候选用本机版名而非远端 tag 版名 ----
+
+#[test]
+fn fetch_mirror_candidates_use_local_version_name_in_third_form() {
+    // 基线 UpdateManager.kt:41-45 candidatesFor(abi): 第三形态 Sleepy-v${BuildConfig.VERSION_NAME}-$abi.apk
+    // 用本机版名(此处 1.1.0), 不是远端 tag 9.9.9; GitHub 分支内候选才用远端版名(UpdateInfo.kt:39)。
+    let probed = std::cell::RefCell::new(Vec::<String>::new());
+    let info = fetch_update_info_with(
+        "1.1.0",
+        |url| match url {
+            "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+                Err("offline".to_string())
+            }
+            _ => Ok(MIRROR_PAGE.to_string()),
+        },
+        |url| {
+            probed.borrow_mut().push(url.to_string());
+            // 第三候选命中, 验证前两条确实按序先探。
+            url.ends_with("/Sleepy-v1.1.0-arm64-v8a.apk")
+        },
+    )
+    .expect("镜像成功");
+    let prefix = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v9.9.9/";
+    assert_eq!(
+        probed.borrow().as_slice(),
+        [
+            format!("{prefix}app-arm64-v8a-release.apk"),
+            format!("{prefix}app-arm64-v8a.apk"),
+            format!("{prefix}Sleepy-v1.1.0-arm64-v8a.apk"),
+        ],
+        "候选序与拼名逐字(legacy 两形态在前, 第三形态本机版名)"
+    );
+    assert_eq!(info.download_url, format!("{prefix}Sleepy-v1.1.0-arm64-v8a.apk"));
+    assert_eq!(info.version, "9.9.9", "版本比较仍用远端 tag 版名");
+    assert!(info.is_update_available);
+}
+
 fn fixture_update() -> UpdateInfo {
     UpdateInfo {
         version: "1.2.0".into(),
