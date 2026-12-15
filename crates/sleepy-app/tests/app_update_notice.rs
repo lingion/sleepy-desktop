@@ -8,7 +8,7 @@ use sleepy_app::screens::mine::update::{
     compare_versions, notice_visible, parse_mirror_page, parse_release_json, to_direct_github_url,
     UpdateInfo,
 };
-use sleepy_app::host::update_notice::{desktop_abi_asset, UpdateNoticeHost};
+use sleepy_app::host::update_notice::{desktop_abi_asset, fetch_update_info_with, UpdateNoticeHost};
 
 // ---- P1-4 偏差4(修复轮1): ABI 兜底对齐基线 else 分支 ----
 
@@ -170,6 +170,72 @@ fn host_swallows_failed_check_and_keeps_notice_hidden() {
     host.maybe_check_on_start(true, || { calls += 1; Some(fixture_update()) });
     assert_eq!(calls, 1, "上次无结果时后到请求可再查");
     assert!(host.visible());
+}
+
+// ---- P1-4 偏差1(修复轮1): GitHub 分支异常语义 runCatching 整链回退镜像 ----
+
+const MIRROR_PAGE: &str = r#"<html><a href="/lingion/sleepy/releases/tag/v9.9.9">v9.9.9</a>
+<div class="markdown-body entry-content"><p>镜像更新</p></div></html>"#;
+
+/// GitHub 分支失败/坏 JSON/空 tag 时必须回退镜像; 否则吞掉 JSON 直接出结果。
+fn fetch_fixture(github: Result<&str, &str>) -> Option<UpdateInfo> {
+    fetch_update_info_with(
+        "1.1.0",
+        |url| match url {
+            "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+                github.map(str::to_string).map_err(str::to_string)
+            }
+            "https://gh.qdp.qzz.io/lingion/sleepy/releases/latest" => Ok(MIRROR_PAGE.to_string()),
+            other => panic!("意外 URL: {other}"),
+        },
+        |_| false,
+    )
+}
+
+#[test]
+fn fetch_github_success_returns_release_json() {
+    let info = fetch_fixture(Ok(RELEASE_JSON)).expect("GitHub 成功即返回");
+    assert_eq!(info.version, "1.2.0");
+    assert_eq!(info.changelog, "## 更新\n- 修复课表\n- 液态玻璃");
+    assert!(info.is_update_available);
+}
+
+#[test]
+fn fetch_bad_json_falls_back_to_mirror() {
+    // 基线 JSONObject(json) 抛 JSONException -> runCatching -> 镜像回退。
+    let info = fetch_fixture(Ok("{not json")).expect("坏 JSON 走镜像");
+    assert_eq!(info.version, "9.9.9");
+    assert_eq!(info.changelog, "镜像更新");
+}
+
+#[test]
+fn fetch_blank_tag_falls_back_to_mirror() {
+    // 控制器裁决 2: 空 tag 按解析异常语义回退镜像, 禁止 serde 容错 Null 静默吞掉。
+    let blank = r#"{"tag_name":"","body":"","assets":[]}"#;
+    let info = fetch_fixture(Ok(blank)).expect("空 tag 走镜像");
+    assert_eq!(info.version, "9.9.9");
+
+    let missing = r#"{"body":""}"#;
+    let info = fetch_fixture(Ok(missing)).expect("缺 tag_name 走镜像");
+    assert_eq!(info.version, "9.9.9");
+}
+
+#[test]
+fn fetch_http_failure_falls_back_to_mirror() {
+    let info = fetch_fixture(Err("HTTP 403")).expect("HTTP 失败走镜像");
+    assert_eq!(info.version, "9.9.9");
+    assert!(info.is_update_available);
+    assert_eq!(info.download_url, "", "head 全失败 -> 空串(基线 :62-65)");
+}
+
+#[test]
+fn fetch_both_sources_failing_returns_none() {
+    let info = fetch_update_info_with(
+        "1.1.0",
+        |_| Err("offline".to_string()),
+        |_| false,
+    );
+    assert!(info.is_none(), "双源失败静默 None(基线 runCatching 失败静默)");
 }
 
 fn fixture_update() -> UpdateInfo {

@@ -117,17 +117,32 @@ fn head_ok(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// UpdateManager.fetchUpdateInfo: 只拉 release 信息; GitHub API 不通回退镜像页
-/// (正则取 tag, changelog 走 parseMirrorPage, asset 候选名按序找 200)。
+/// UpdateManager.fetchUpdateInfo(UpdateManager.kt:48-68) 对位, 生产入口:
+/// 只拉 release 信息; GitHub API 成功即返回, 失败/坏 JSON/空 tag 回退镜像页。
 pub fn fetch_update_info(current_version: &str) -> Option<UpdateInfo> {
-    if let Ok(json) = http_get_text(GITHUB_API) {
-        return Some(crate::screens::mine::update::parse_release_json(
-            &json,
-            current_version,
-            desktop_abi_asset(),
-        ));
+    fetch_update_info_with(current_version, |url| http_get_text(url), head_ok)
+}
+
+/// 拉取链主干(供测试注入 fixture 传输, 生产由 fetch_update_info 绑定真实网络)。
+///
+/// 基线 runCatching 整链(:51-54): readText + parseReleaseJson 任一抛异常即回退镜像;
+/// 坏 JSON 在 JSONObject(json) 处抛 JSONException, 空 tag 由控制器裁决 2 归入
+/// 异常语义(serde 容错 Null 静默吞掉属偏差, 修法对齐 解析失败=异常=回退)。
+pub fn fetch_update_info_with<G, H>(
+    current_version: &str,
+    get_text: G,
+    head_ok: H,
+) -> Option<UpdateInfo>
+where
+    G: Fn(&str) -> Result<String, String>,
+    H: Fn(&str) -> bool,
+{
+    if let Ok(json) = get_text(GITHUB_API) {
+        if let Some(info) = parse_github_release(&json, current_version) {
+            return Some(info);
+        }
     }
-    let page = http_get_text(MIRROR_RELEASE).ok()?;
+    let page = get_text(MIRROR_RELEASE).ok()?;
     let tag = fancy_regex::Regex::new(r"/lingion/sleepy/releases/tag/(v[0-9A-Za-z.+_-]+)")
         .ok()?
         .find(&page)
@@ -149,11 +164,34 @@ pub fn fetch_update_info(current_version: &str) -> Option<UpdateInfo> {
         .map(|c| format!("{MIRROR_PREFIX}{tag}/{c}"))
         .find(|u| head_ok(u))
         .unwrap_or_default();
-    let is_update_available = crate::screens::mine::update::compare_versions(&version, current_version) > 0;
+    let is_update_available =
+        crate::screens::mine::update::compare_versions(&version, current_version) > 0;
     Some(UpdateInfo {
         version,
         changelog: crate::screens::mine::update::parse_mirror_page(&page, &tag),
         download_url,
         is_update_available,
     })
+}
+
+/// GitHub API 分支: JSONObject(json) 语义 = 非对象/坏 JSON 抛异常 → 回退镜像;
+/// tag_name 缺失/空白(optString 得空串)按控制器裁决 2 同归异常语义 → 回退镜像。
+/// 非字符串 tag_name 按 optString 的 toString 语义取原文。
+fn parse_github_release(json: &str, current_version: &str) -> Option<UpdateInfo> {
+    let release: serde_json::Value = serde_json::from_str(json).ok()?;
+    let obj = release.as_object()?;
+    let tag = match obj.get("tag_name") {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    };
+    let version = tag.strip_prefix('v').unwrap_or(&tag);
+    if version.trim().is_empty() {
+        return None;
+    }
+    Some(crate::screens::mine::update::parse_release_json(
+        json,
+        current_version,
+        desktop_abi_asset(),
+    ))
 }
