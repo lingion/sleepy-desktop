@@ -9,13 +9,13 @@
 //! SleepyShareLinkCodec(AES-GCM+DEFLATE)未合入 Rust: 以 [`ShareLinkEncoder`] 注入接缝表达,
 //! 缺省走显式错误通道, 本层绝不拼简化链接。
 //! 时间注入: 文件名 stamp 用 now_local(基线 Date() 本地钟), ICS DTSTAMP 用 now_utc(core 契约)。
-//! ICS transfers 是移植缺口而非基线缺陷: 基线 ShareScheduleSheet.kt:178 实传
-//! AppPrefs.getHolidayTransfers, core CourseOccurrences/HolidayRangeOps 未移植前
-//! 非空 transfers 走显式错误通道(TransfersUnsupported), 归属 core 后续批, 禁静默丢弃。
+//! ICS transfers 已接真(修复批 B1 / G5): 基线 ShareScheduleSheet.kt:178 实传
+//! AppPrefs.getHolidayTransfers → core export_ics_at_with_transfers 四参全量版
+//! (CourseOccurrences.dates + coursesForDate 单点在 core, 逐日投影 fixedDate 单事件)。
 
 use chrono::{DateTime, NaiveDateTime, Timelike, Utc};
 use sleepy_core::format::native_exporter::{export_raw_body, export_share_text};
-use sleepy_core::format::schedule_exporter::{export_ics_at, export_wakeup_json, ExportError};
+use sleepy_core::format::schedule_exporter::{export_ics_at_with_transfers, export_wakeup_json, ExportError};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 
@@ -95,7 +95,8 @@ pub enum ShareError {
     EncoderMissing,
     EncoderFailed(String),
     Export(ExportError),
-    /// ICS 非空 transfers: core CourseOccurrences/HolidayRangeOps 未移植的显式缺口。
+    /// 历史缺口变体(G5 已接真, 生产不再返回)。保留仅为外部旧 gap 锁测试的编译兼容,
+    /// 测试翻转与变体删除归 main.rs/tests 所有者批次(控制器裁决中)。
     TransfersUnsupported,
 }
 
@@ -177,17 +178,107 @@ pub fn share_payload(
             display_name: table.name.clone(),
         }),
         ShareFormat::Ics => {
-            // 基线 :178 实传 AppPrefs.getHolidayTransfers; 非空路径 core 未移植,
-            // 显式报错而非静默丢调休(缺口归 CourseOccurrences/HolidayRangeOps 批)。
-            if !transfers.is_empty() {
-                return Err(ShareError::TransfersUnsupported);
-            }
+            // 基线 :178 实传 AppPrefs.getHolidayTransfers → exportIcs(table, courses, transfers)。
+            // G5 接真: 非空 transfers 走 core 逐日投影(放假日无课/补班日单事件),
+            // 空 transfers 与三参主路径逐字节一致(core export_ics_at 委托同一函数)。
             Ok(SharePayload::File {
                 file_name: share_file_name(&table.name, &share_stamp(now_local), "ics"),
                 mime: "text/calendar",
-                content: export_ics_at(table, courses, now_utc).map_err(ShareError::Export)?,
+                content: export_ics_at_with_transfers(table, courses, transfers, now_utc)
+                    .map_err(ShareError::Export)?,
                 display_name: table.name.clone(),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, TimeZone};
+
+    fn table() -> TimeTable {
+        TimeTable {
+            id: 1,
+            name: "G5".into(),
+            start_date: "2026-09-07".into(),
+            max_week: 2,
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.into(),
+            ..TimeTable::default()
+        }
+    }
+
+    fn course() -> Course {
+        Course {
+            id: 7,
+            group_id: "g".into(),
+            table_id: 1,
+            course_name: "高数".into(),
+            day: 2,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 2,
+            ..Course::default()
+        }
+    }
+
+    fn local_now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 13).unwrap().and_hms_opt(4, 5, 6).unwrap()
+    }
+
+    fn utc_now() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 13, 0, 0, 0).unwrap()
+    }
+
+    /// G5 红绿: 非空 transfers 不再报 TransfersUnsupported, 产出调休投影 ICS。
+    /// 基线 ShareScheduleSheet.kt:178 → ScheduleExporter.kt:121-126。
+    #[test]
+    fn ics_non_empty_transfers_exports_projected_calendar_not_gap_error() {
+        // 2026-09-08(第 1 周二)放假, 课调到 2026-09-13(第 1 周日补班)。
+        let transfers = vec![HolidayTransferEntry {
+            source_date: NaiveDate::from_ymd_opt(2026, 9, 8).unwrap(),
+            target_date: NaiveDate::from_ymd_opt(2026, 9, 13).unwrap(),
+            segment_id: "h".into(),
+        }];
+        let payload = share_payload(
+            ShareFormat::Ics,
+            &table(),
+            &[course()],
+            &transfers,
+            local_now(),
+            utc_now(),
+            None,
+        )
+        .expect("G5 接真后非空 transfers 必须成功导出");
+        let SharePayload::File { content, mime, file_name, .. } = payload else {
+            panic!("ICS 应为文件载荷");
+        };
+        assert_eq!("text/calendar", mime);
+        assert!(file_name.ends_with(".ics"));
+        // 逐日投影: 2 周每周二 2 次, 其中第 1 周二被调走 → 09-15 + 09-13 共 2 条单事件。
+        assert_eq!(2, content.matches("BEGIN:VEVENT").count());
+        assert!(!content.contains("RRULE"), "fixedDate 单事件无 RRULE");
+        assert!(!content.contains("DTSTART:20260908T"), "放假源日无课");
+        assert!(content.contains("DTSTART:20260913T"), "补班日事件在目标日");
+        assert!(content.contains("DTSTART:20260915T"), "第 2 周二照常");
+        assert!(content.contains("-2026-09-13@sleepy"), "UID 带 fixedDate 后缀");
+    }
+
+    /// 空 transfers 与既有三参主路径逐字节一致(委托同一 core 函数)。
+    #[test]
+    fn ics_empty_transfers_byte_identical_to_plain_path() {
+        let payload = share_payload(
+            ShareFormat::Ics, &table(), &[course()], &[], local_now(), utc_now(), None,
+        )
+        .unwrap();
+        let SharePayload::File { content, .. } = payload else { panic!("文件载荷") };
+        let plain = sleepy_core::format::schedule_exporter::export_ics_at(
+            &table(), &[course()], utc_now(),
+        )
+        .unwrap();
+        assert_eq!(plain, content);
+        assert!(content.contains("RRULE:FREQ=WEEKLY"), "主路径周重复规则保留");
     }
 }

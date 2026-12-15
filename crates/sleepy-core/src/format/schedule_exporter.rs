@@ -1,7 +1,8 @@
 //! ScheduleExporter.kt(b356e2349, 223 行)1:1 移植:
-//! exportWakeUpJson / exportWakeUpShareText / exportIcs。
+//! exportWakeUpJson / exportWakeUpShareText / exportIcs(含非空 transfers 调休分支)。
 //! kotlinx prettyPrint = 4 空格缩进 + ": " 分隔; 手写保序渲染(serde_json 默认字母序不可用)。
-//! transfers 非空路径依赖 CourseOccurrences/HolidayRangeOps(未移植), 本切片只实现空 transfers 主路径。
+//! transfers 分支(修复批 B1 / G5)消费本 crate 单点: course_occurrence::occurrence_dates
+//! (CourseOccurrences.dates :78-80) + prefs::holiday::courses_for_date(:121-126)。
 
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use serde_json::Value;
@@ -236,15 +237,31 @@ fn dtstamp(now: &DateTime<Utc>) -> String {
 }
 
 /// 导出 ICS(:113-196), 生产入口取当前 UTC 时刻。
-/// transfers 非空路径依赖 CourseOccurrences/HolidayRangeOps, 未移植(见批次报告 concern)。
+/// 基线签名 exportIcs(table, courses, transfers = emptyList()) — 默认参数面
+/// 用空 transfers 委托保留, 调休入口走 export_ics_at 四参版。
 pub fn export_ics(table: &TimeTable, courses: &[Course]) -> Result<String, ExportError> {
     export_ics_at(table, courses, Utc::now())
 }
 
-/// 确定时刻版(DTSTAMP 可测试)。
+/// 确定时刻版(DTSTAMP 可测试), 空 transfers 主路径。
+/// 基线默认参数 transfers = emptyList() 的桌面对位: 三参签名保持既有调用面,
+/// 调休入口走 [export_ics_at_with_transfers]。
 pub fn export_ics_at(
     table: &TimeTable,
     courses: &[Course],
+    now: DateTime<Utc>,
+) -> Result<String, ExportError> {
+    export_ics_at_with_transfers(table, courses, &[], now)
+}
+
+/// 四参全量版(基线 exportIcs(table, courses, transfers) :113)。
+/// transfers 非空走基线 :121-126 逐日投影: CourseOccurrences.dates 全集 ×
+/// coursesForDate(date), 每行 copy(fixedDate = date.toString()) → 后续共享事件循环
+/// 走 fixedDate 单事件(无 RRULE, UID 追加 -{fixedDate} 后缀)。
+pub fn export_ics_at_with_transfers(
+    table: &TimeTable,
+    courses: &[Course],
+    transfers: &[crate::prefs::holiday::HolidayTransferEntry],
     now: DateTime<Utc>,
 ) -> Result<String, ExportError> {
     let mut sb = String::new();
@@ -260,7 +277,33 @@ pub fn export_ics_at(
     let node_times = parse_node_times(&table.time_json);
     let stamp = dtstamp(&now);
 
-    for c in courses {
+    // 基线 :121-126: transfers 空 → 原课程列表; 非空 → 逐日投影并标注 fixedDate。
+    let projected: Vec<Course>;
+    let exported: &[Course] = if transfers.is_empty() {
+        courses
+    } else {
+        projected = crate::course_occurrence::occurrence_dates(table, transfers)
+            .iter()
+            .flat_map(|date| {
+                crate::prefs::holiday::courses_for_date(
+                    *date,
+                    &table.start_date,
+                    table.max_week,
+                    courses,
+                    transfers,
+                )
+                .into_iter()
+                .map(|mut c| {
+                    c.fixed_date = Some(date.format("%Y-%m-%d").to_string());
+                    c
+                })
+                .collect::<Vec<Course>>()
+            })
+            .collect();
+        &projected
+    };
+
+    for c in exported {
         // 单双周按起止周奇偶选第一个实际发生周; 无实际发生周整课跳过
         let first_week = match c.week_type {
             1 => if c.start_week % 2 == 1 { c.start_week } else { c.start_week + 1 },

@@ -3,6 +3,7 @@
 
 pub mod backup;
 pub mod conflict;
+pub mod course_occurrence;
 pub mod date_utils;
 pub mod db;
 pub mod effective_period;

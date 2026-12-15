@@ -324,3 +324,75 @@ fn ics_malformed_time_json_falls_back_to_defaults() {
     assert!(out.contains("DTSTART:20260908T080000"));
     assert!(out.contains("DTEND:20260908T090000"));
 }
+// ---- G5: ICS 非空 transfers 调休导出(verify-1 甲栏 G5) ----
+// 基线 ScheduleExporter.kt:113 exportIcs(..., transfers = emptyList());
+// :121-126 transfers 非空走 CourseOccurrences.dates 逐日 × coursesForDate 投影,
+// 每行 copy(fixedDate = date) → :175-177 fixedDate 单事件(无 RRULE),
+// UID 追加 -{fixedDate} 后缀。
+
+use chrono::NaiveDate;
+use sleepy_core::prefs::holiday::HolidayTransferEntry;
+
+#[test]
+fn ics_transfers_export_holiday_omitted_and_target_date_single_events() {
+    // 学期周一 2026-09-07, maxWeek=20; 课程 OwnTimeCourse 每周二(day=2)。
+    // 调休: 2026-09-08(第 1 周二, 放假) 的课调到 2026-09-13(周日, 补班)。
+    let transfers = vec![HolidayTransferEntry {
+        source_date: NaiveDate::from_ymd_opt(2026, 9, 8).unwrap(),
+        target_date: NaiveDate::from_ymd_opt(2026, 9, 13).unwrap(),
+        segment_id: "h".into(),
+    }];
+    let out = schedule_exporter::export_ics_at_with_transfers(
+        &table55_ics(),
+        &[own_time_course()],
+        &transfers,
+        stamp(),
+    )
+    .unwrap();
+
+    // 逐日投影: 每周二一节课, 全学期 16 周(type=0 每周)共 16 次, 无 RRULE。
+    assert_eq!(16, out.matches("BEGIN:VEVENT").count(), "每个实际发生日一条单事件");
+    assert!(!out.contains("RRULE"), "fixedDate 单事件路径不写 RRULE");
+    // 放假日 09-08 被调走 → 无该日事件(coursesForDate 当天为空)。
+    assert!(!out.contains("DTSTART:20260908T"), "放假源日无课(基线 courseDateForDate 命中 source → None)");
+    // 补班日 09-13 上周二的课: 单事件 + UID 带 fixedDate 后缀。
+    assert!(out.contains("DTSTART:20260913T205000"), "补班日事件落在目标日");
+    assert!(out.contains("UID:0--1295016626-2026-09-13@sleepy"), "UID 追加 fixedDate 后缀");
+    // 其余周二照常(第 2 周二 09-15)。
+    assert!(out.contains("DTSTART:20260915T205000"));
+    assert!(out.contains("UID:0--1295016626-2026-09-15@sleepy"));
+    // 空 transfers 走原主路径(RRULE), 与本分支不混。
+    let plain = schedule_exporter::export_ics_at_with_transfers(
+        &table55_ics(),
+        &[own_time_course()],
+        &[],
+        stamp(),
+    )
+    .unwrap();
+    assert!(plain.contains("RRULE:FREQ=WEEKLY"));
+    assert_eq!(1, plain.matches("BEGIN:VEVENT").count());
+}
+
+#[test]
+fn occurrence_dates_coalesce_semester_days_and_transfer_targets() {
+    let mut t = table55_ics();
+    t.max_week = 2;
+    let transfers = vec![HolidayTransferEntry {
+        source_date: NaiveDate::from_ymd_opt(2026, 9, 8).unwrap(),
+        // 目标日在学期外(第 3 周周日 2026-09-27): 基线 dates 仍并入。
+        target_date: NaiveDate::from_ymd_opt(2026, 9, 27).unwrap(),
+        segment_id: "h".into(),
+    }];
+    let dates = sleepy_core::course_occurrence::occurrence_dates(&t, &transfers);
+    assert_eq!(2 * 7 + 1, dates.len(), "14 个学期日 + 1 个学期外补班日");
+    assert_eq!(NaiveDate::from_ymd_opt(2026, 9, 7).unwrap(), dates[0]);
+    assert!(dates.contains(&NaiveDate::from_ymd_opt(2026, 9, 27).unwrap()));
+    // 目标日与学期日重合时去重。
+    let in_semester = vec![HolidayTransferEntry {
+        source_date: NaiveDate::from_ymd_opt(2026, 9, 8).unwrap(),
+        target_date: NaiveDate::from_ymd_opt(2026, 9, 13).unwrap(),
+        segment_id: "h".into(),
+    }];
+    let dates = sleepy_core::course_occurrence::occurrence_dates(&t, &in_semester);
+    assert_eq!(14, dates.len());
+}
