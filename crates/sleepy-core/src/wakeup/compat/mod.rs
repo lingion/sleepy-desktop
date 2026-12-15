@@ -62,6 +62,10 @@ pub fn parse(source: &str, markers: &[&str], _json_hint: bool) -> Vec<JwCourse> 
     Vec::new()
 }
 
+/// parse_checked 的 Err 载荷: (IllegalStateException message, 各路 (名称, 消息) 列表)。
+/// 只是别名, 与展开写法是同一类型。
+type CheckedParseError = (String, Vec<(String, String)>);
+
 /// 基线 WakeUpCompat.parse(:13-22)的异常传播版: native 链九路全空但聚合了
 /// 异常时, 基线 parseJzNativeChain 抛 IllegalStateException(message =
 /// errors.joinToString("\n"), suppressed = errors)。core-4 收口的 parse()
@@ -72,7 +76,7 @@ pub fn parse_checked(
     source: &str,
     markers: &[&str],
     _json_hint: bool,
-) -> Result<Vec<JwCourse>, (String, Vec<(String, String)>)> {
+) -> Result<Vec<JwCourse>, CheckedParseError> {
     if let Some((root, order)) = helpers::parse_json_ordered(source) {
         let courses = parse_json_courses(&root, &order);
         if !courses.is_empty() {
