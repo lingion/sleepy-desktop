@@ -2997,8 +2997,13 @@ impl ShellApp {
                         .into_iter()
                         .map(|p| (p.id, p.name, p.nodes_per_day))
                         .collect();
+                    // app-closeout 义务 8a: 删表可见入口接真(EditTableScreen.kt
+                    // :519-521 pendingNewTableId == null 才画删除键)。常规编辑
+                    // 入口恒非 pendingNew; pendingNew 会话态由 8c 接线后供值。
+                    let delete_visible =
+                        sleepy_app::screens::manage::tables::table_delete_entry_visible(false);
                     let action = sleepy_app::render::manage::show_edit_table_form_with_editor(
-                        ui, scheme, &mut self.edit_form, policy, false,
+                        ui, scheme, &mut self.edit_form, policy, delete_visible,
                         &mut self.edit_editor_state, &period_options, self.edit_pending_bind,
                     );
                     if let Some(err) = self.edit_error.clone() {
@@ -7447,5 +7452,112 @@ mod host_widget_refresh_wiring {
         assert!(app.schedule_toast.is_some(), "空栈 toast");
         assert_eq!(repo_now, app.repo.refresh_widgets_requests());
         assert_eq!(pipe_now, app.pipeline.refresh_widgets_requests());
+    }
+}
+
+#[cfg(test)]
+mod app_closeout_delete_entry {
+    //! app-closeout 义务 8a: 编辑页删表可见入口消费。
+    //! 基线 EditTableScreen.kt:519-538(pendingNewTableId == null 才画删除键,
+    //! onClick = showDeleteConfirm = true)与 :543-556(确认 → deleteTable +
+    //! onDeleted)。桌面确认链已由 2c3b13e+1f94246 接语义, 本组锁可见触发口:
+    //! 常规入口(open_edit_table)按钮必须真渲染且点击开确认; pendingNew
+    //! 路径按钮不出现(8c 接线后由 edit_pending_new 供值)。
+
+    use super::*;
+    use sleepy_core::model::TimeTable;
+
+    fn delete_entry_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        (app, id)
+    }
+
+    fn paint_edit(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 同 ctx 三帧点击(布局帧 → 按下帧 → 抬起帧), 目标 = 删除键文案。
+    fn click_delete(c: &egui::Context, app: &mut ShellApp) {
+        let text = resolve_string("edit_table_delete");
+        let first = paint_edit(c, app);
+        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).next().unwrap_or_else(|| panic!("编辑页应渲染删除键文案 {text}"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn android_delete_entry_visible_on_regular_edit_page() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let out = paint_edit(&c, &mut app);
+        let text = resolve_string("edit_table_delete");
+        assert!(
+            out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
+            "常规编辑入口必须渲染删除键(EditTableScreen.kt:521 pendingNewTableId == null)",
+        );
+    }
+
+    #[test]
+    fn android_delete_entry_click_opens_confirm_without_writing() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_delete(&c, &mut app);
+        assert_eq!(Some(id), app.delete_table_confirm, "点击删除键 = showDeleteConfirm(:526), 不直接删");
+        assert!(app.repo.get_table(id).is_some(), "确认前零写库");
     }
 }
