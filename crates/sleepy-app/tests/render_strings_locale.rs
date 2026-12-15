@@ -65,3 +65,13 @@ fn en_locale_variants_and_aliases_share_canonical_layer() {
         resolve_string("widget_wide_grid_preview")
     );
 }
+#[test]
+fn view_switcher_keys_en_verbatim_from_values_en_457_458() {
+    // 基线 app/src/main/res/values-en/strings.xml:457-458 = "Week"/"Grid";
+    // 注意不是 settings_start_view_full 的 "Week view"(:354-355)。
+    assert_eq!(resolve_string_locale("view_full", "en"), "Week");
+    assert_eq!(resolve_string_locale("view_cards", "en"), "Grid");
+    // 中文单点不变。
+    assert_eq!(resolve_string_locale("view_full", "zh-CN"), "周视图");
+    assert_eq!(resolve_string_locale("view_cards", "zh-CN"), "网格");
+}

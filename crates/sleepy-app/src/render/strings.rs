@@ -412,6 +412,10 @@ fn en_table(key: &str) -> Option<&'static str> {
         "jw_diag_stage_save_share" => Some("Saving to Downloads and opening share sheet…"),
         "jw_diag_progress_step" => Some("Step %1$d / %2$d"),
         "jw_diag_export_chooser" => Some("Share Diagnostic Package"),
+        // B2 修复轮1 P1-2: ViewMode 标签(values-en strings.xml:457-458 逐字)。
+        // 注意与 settings_start_view_full 的 "Week view"(:354-355)是两个键, 不可混用。
+        "view_full" => Some("Week"),
+        "view_cards" => Some("Grid"),
         _ => None,
     }
 }
