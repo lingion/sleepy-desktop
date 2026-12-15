@@ -190,7 +190,8 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
             libayatana-appindicator3-dev git \
             xvfb mesa-utils libgl1-mesa-dri libegl-mesa0 \
-            dbus-x11 at-spi2-core
+            dbus-x11 at-spi2-core \
+            libxkbcommon-x11-0 libxkbcommon0
       - uses: actions/checkout@v4
       - name: drop local mirror config (CI 直连 crates.io)
         shell: bash
