@@ -393,6 +393,10 @@ fn en_table(key: &str) -> Option<&'static str> {
         "start_label" => Some("Start"),
         "end_label" => Some("End"),
         "delete_period" => Some("Delete this period"),
+        // app-closeout 义务 4: 诊断导出文案族(values-en strings.xml:820-822 逐字)。
+        "jw_diag_export_saved" => Some("Saved to Download/Sleepy/教务日志/%1$s"),
+        "jw_diag_export_failed" => Some("Failed to generate package: %1$s"),
+        "jw_diag_export_chooser" => Some("Share Diagnostic Package"),
         _ => None,
     }
 }
@@ -891,6 +895,10 @@ fn zh_table(key: &str) -> &str {
         "start_label" => "开始",
         "end_label" => "结束",
         "delete_period" => "删除此节",
+        // app-closeout 义务 4: 诊断导出文案族(values-zh-rCN strings.xml:733-735 逐字)。
+        "jw_diag_export_saved" => "排查包已存到 Download/Sleepy/教务日志/%1$s",
+        "jw_diag_export_failed" => "排查包生成失败：%1$s",
+        "jw_diag_export_chooser" => "分享排查包",
         other => other,
     }
 }

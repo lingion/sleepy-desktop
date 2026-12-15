@@ -570,3 +570,30 @@ impl PreviewDialogState {
         })
     }
 }
+
+// ==================== 导出决策单点 (app-closeout 义务 4) ====================
+
+/// exportDiagnosticDump 两路决策 (JwImportActivity.kt:369-375)。
+/// 判定顺序即基线语句序: 忙闸先于记录判定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportDumpDecision {
+    /// :370 if (dumpProgress != null) return — 忙闸, 静默。
+    Busy,
+    /// :372-374 snapshot/lastCaptureResult 均空 → statusMsg =
+    /// jw_diag_export_failed("无抓取记录") 后早退。
+    NoRecord,
+    /// :384+ 有记录 → 进入 dump 管线(快照路 ZipAssembly / 现抓路)。
+    Proceed,
+}
+
+/// 决策单点纯函数。has_record = snapshot?.result ?: lastCaptureResult
+/// 非空(两源择一, :372); dump_busy = dumpProgress != null(:370)。
+pub fn export_diagnostics_decision(dump_busy: bool, has_record: bool) -> ExportDumpDecision {
+    if dump_busy {
+        return ExportDumpDecision::Busy;
+    }
+    if !has_record {
+        return ExportDumpDecision::NoRecord;
+    }
+    ExportDumpDecision::Proceed
+}

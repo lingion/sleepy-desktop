@@ -2,6 +2,8 @@
 //! 纯决策层: 渲染接线由后续批次消费; 本层禁 GUI/GPU。
 
 pub mod ai_prompt;
+// app-closeout 义务 4: JwCaptureDump.buildZip + JwDiagnosticSession 逐字移植。
+pub mod diag_dump;
 pub mod draft_box;
 pub mod entry;
 pub mod preview_chain;

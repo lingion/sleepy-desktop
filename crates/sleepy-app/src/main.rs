@@ -309,7 +309,27 @@ struct ShellApp {
     /// selected rememberSaveable(allIds): 默认全选。
     selection_selected: Vec<String>,
     /// import_success snackbar(:584-590) 折算短条(真实 Toast 平台面 CI)。
+    /// app-closeout 义务 4: statusMsg remember(JwImportActivity.kt:205)
+    /// 同折算此槽(LaunchedEffect(statusMsg) Snackbar :1559-1564)。
     import_toast: Option<String>,
+    /// app-closeout 义务 4: lastCaptureResult remember(JwImportActivity.kt:207)。
+    /// 宿主注入缝 = note_capture_result(WebView 面接真时一行接上)。
+    last_capture_result: Option<sleepy_app::jw_login::frames::FrameCaptureResult>,
+    /// lastDiagnosticSnapshot remember(:208); 错误路置 null(:1271)。
+    last_diagnostic_snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
+    /// dumpProgress remember(:211) 非空判定折算忙旗(阶段卡片 UI 归渲染批,
+    /// DiagDumpProgress 九段模型待 WebView 现抓路接真时一并落)。
+    diag_dump_busy: bool,
+    /// JwDiagnosticSession 单例对位(进程级)。resetSession 挂
+    /// JwWebViewLoginScreen.kt:1063(WebView 登录起点), 桌面 WebView 面
+    /// 未接真前仅在构造时定戳, 壳重建不重置(单例语义)。
+    diag_session: sleepy_app::screens::import::diag_dump::DiagSession<fn() -> i64>,
+    /// selectedSchool 对位: 教务更新路注入(start_jw_update);
+    /// parsedSchool 由 import_parsed.jw_school_source_json 现解(:826 优先)。
+    import_school: Option<sleepy_jw::catalog::School>,
+    /// 排查包落盘暂存槽(writeZip MediaStore/FileProvider JwCaptureDump.kt:614-664
+    /// + share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
+    pending_diag_zip: Option<(String, Vec<u8>)>,
     /// u11s: 课表顶栏撤回失败 Toast(ScheduleScreen.kt:280-294,
     /// schedule_undo_none/schedule_redo_none; 真实 Toast 平台面 CI)。
     schedule_toast: Option<String>,
@@ -532,6 +552,19 @@ impl ShellApp {
             selection_groups: Vec::new(),
             selection_selected: Vec::new(),
             import_toast: None,
+            // app-closeout 义务 4: remember :207-211 初值 null; 会话单例
+            // 构造定戳(JwDiagnosticSession.kt:69 Date() 本地钟)。
+            last_capture_result: None,
+            last_diagnostic_snapshot: None,
+            diag_dump_busy: false,
+            diag_session: sleepy_app::screens::import::diag_dump::DiagSession::new(
+                sleepy_app::screens::import::diag_dump::session_stamp(
+                    ProductionClock::new().now_local(),
+                ),
+                repo_now_ms,
+            ),
+            import_school: None,
+            pending_diag_zip: None,
             schedule_toast: None,
             // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败,
             // 基线 Android HttpURLConnection 构造无对位失败分支; None 时
@@ -643,6 +676,14 @@ impl ShellApp {
         }));
         self.import_parsed = None;
         self.import_preview = None;
+        // 义务 4: 壳重建 = Activity 重建, remember :207-208/:211 回初值
+        // (控制器裁决对位点); statusMsg(:205) 同清。会话单例不重置
+        // (resetSession 唯一挂点 JwWebViewLoginScreen.kt:1063, WebView 面待接)。
+        self.last_capture_result = None;
+        self.last_diagnostic_snapshot = None;
+        self.diag_dump_busy = false;
+        self.import_school = None;
+        self.import_toast = None;
         // F1: 重开导入壳清协议判型语境(基线 lastAttempts 随新解析重置)。
         self.import_effective_type = None;
         self.import_parse_attempts.clear();
@@ -856,6 +897,13 @@ impl ShellApp {
     /// 平台面归 CI; 更新 diff 链归 jw 批, 本层只落路由与目标语境)。
     fn start_jw_update(&mut self, table_id: i64) {
         let Some(req) = self.jw_update_request(table_id) else { return };
+        // 义务 4: 第二重置点(remember :207-208/:211 随新 Activity 重建);
+        // selectedSchool = 更新源学校(:826 parsedSchool ?: selectedSchool 兜底)。
+        self.last_capture_result = None;
+        self.last_diagnostic_snapshot = None;
+        self.diag_dump_busy = false;
+        self.import_school = Some(req.school.clone());
+        self.import_toast = None;
         self.import_adding_courses = false;
         self.import_target_table_id = req.table_id;
         self.import_state = Some(ImportEntryState::new(EntryContext {
@@ -3938,8 +3986,8 @@ impl ShellApp {
 
     /// ImportPreviewDialog(:719-745): show_import_preview 消费面 +
     /// PreviewPaintAction 分发。Apply → applyCourseImport; 开关走
-    /// PreviewDialogState 单点; 诊断导出钩子缺位(has_export_hook=false,
-    /// JwImportActivity 诊断面归 jw 批记档)。
+    /// PreviewDialogState 单点; 义务 4: has_export_hook=true 恒挂
+    /// (JwImportActivity.kt:825-827 onExportDiagnostics 无条件传 lambda)。
     fn paint_conflict_preview(
         &mut self,
         ui: &mut egui::Ui,
@@ -3977,7 +4025,8 @@ impl ShellApp {
                             &mut self.preview_dialog_state,
                             &target_name,
                             parser_warning.as_deref(),
-                            false,
+                            // 义务 4: :825 恒挂 — 预览弹窗诊断钩子无条件存在。
+                            true,
                         );
                     });
             });
@@ -3999,8 +4048,97 @@ impl ShellApp {
             Some(PreviewPaintAction::ToggleDiagnostics) => {
                 self.preview_dialog_state.toggle_diagnostics();
             }
-            Some(PreviewPaintAction::ExportDiagnostics) | None => {}
+            Some(PreviewPaintAction::ExportDiagnostics) => {
+                self.export_diagnostic_dump();
+            }
+            None => {}
         }
+    }
+
+    /// 义务 4: exportDiagnosticDump(JwImportActivity.kt:369-549) 宿主消费。
+    /// 决策单点 = preview_ui::export_diagnostics_decision(两路: 忙闸/无记录
+    /// 早退/有记录 dump)。快照路(:384-419) = ZipAssembly → exportDump →
+    /// Ok: statusMsg=jw_diag_export_saved(zipName) + share / Fail: failed(reason)。
+    /// 无快照现抓路(:421-548, DomInventory→Storage→Links→NetworkSnapshot→
+    /// NetworkReplay 30s→ResourceReplay 16s→Cookies) 需活 WebView evaluateJavascript:
+    /// 桌面 WebView 面未接真, 该路以快照缺席时的 lastCaptureResult 兜底
+    /// (JwDiagnosticSnapshot(result) 单参构造 :554 同型), 辅助 JSON 六面 null。
+    /// 平台面记档(待 WebView 面接真时一行接上):
+    /// - 记录注入: note_capture_result(本 impl 内) = onHtmlCaptured :1133/
+    ///   :1170/:1192 与 onCaptureError :1270 的 lastCaptureResult 落点;
+    ///   host/jw_frame_host.rs route_capture_result 的 Deliver/Error 消费点
+    ///   接真时在 arms 内调 note_capture_result 即贯通。
+    /// - 落盘: pending_diag_zip 暂存(zipName, bytes), 文件对话框/MediaStore
+    ///   对位归平台批(writeZip :614-664); share(ACTION_SEND :667-678)同批,
+    ///   chooser 文案键 jw_diag_export_chooser 已入 strings.rs。
+    fn export_diagnostic_dump(&mut self) {
+        use sleepy_app::screens::import::diag_dump::{
+            build_zip, diag_export_failed_text, diag_export_saved_text, dump_zip_name,
+            DiagnosticSnapshot, DumpContext, EnvInfo,
+        };
+        use sleepy_app::screens::import::preview_ui::{export_diagnostics_decision, ExportDumpDecision};
+        let has_record = self.last_diagnostic_snapshot.is_some() || self.last_capture_result.is_some();
+        match export_diagnostics_decision(self.diag_dump_busy, has_record) {
+            ExportDumpDecision::Busy => {}
+            ExportDumpDecision::NoRecord => {
+                // :373 statusMsg = jw_diag_export_failed("无抓取记录")。
+                self.import_toast =
+                    Some(diag_export_failed_text("无抓取记录", &self.repo.prefs().get_language()));
+            }
+            ExportDumpDecision::Proceed => {
+                // :385 entering(ZipAssembly) — 同步装配, 忙旗进出对位闸窗口。
+                self.diag_dump_busy = true;
+                let snapshot = self
+                    .last_diagnostic_snapshot
+                    .clone()
+                    .unwrap_or_else(|| DiagnosticSnapshot::from_result(self.last_capture_result.clone().expect("has_record")));
+                // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
+                let school = self
+                    .import_parsed
+                    .as_ref()
+                    .and_then(|p| {
+                        sleepy_jw::draft::JwImportDraftCodec::school_from_source_json(
+                            &p.jw_school_source_json,
+                            &self.catalog,
+                            true,
+                        )
+                    })
+                    .or_else(|| self.import_school.clone());
+                let locale = self.repo.prefs().get_language();
+                let dump_result: Result<String, String> = match school {
+                    None => Err("未选择学校".to_owned()),
+                    Some(school) => {
+                        let stamp = self.diag_session.current_session_id().to_owned();
+                        let env = EnvInfo::no_context();
+                        let ctx = DumpContext { stamp: &stamp, now: self.data_now(), env: &env };
+                        let bytes = build_zip(&ctx, &school, &snapshot.result, &snapshot, &self.diag_session);
+                        let zip_name = dump_zip_name(&self.diag_session);
+                        self.pending_diag_zip = Some((zip_name.clone(), bytes));
+                        Ok(zip_name)
+                    }
+                };
+                // :405-416 leaveStage + Ok(SaveShare → dumpProgress=null, saved+share)
+                // / Fail(dumpProgress=null, failed(reason))。
+                self.diag_dump_busy = false;
+                self.import_toast = Some(match dump_result {
+                    Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
+                    Err(reason) => diag_export_failed_text(&reason, &locale),
+                });
+            }
+        }
+    }
+
+    /// 义务 4: lastCaptureResult 宿主注入缝(:1133/:1170/:1192/:1270 四落点)。
+    /// 成功路带快照(:1134 captureSuccessfulDiagnosticSnapshot); 错误路
+    /// snapshot=null(:1271)。WebView 面接真时由 jw_frame_host 消费点调用。
+    #[allow(dead_code)] // WebView 平台面未接真前的注入缝(裁决要求记档留缝)。
+    fn note_capture_result(
+        &mut self,
+        result: sleepy_app::jw_login::frames::FrameCaptureResult,
+        snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
+    ) {
+        self.last_capture_result = Some(result);
+        self.last_diagnostic_snapshot = snapshot;
     }
 
     /// CourseSelectionSheet(:92-260): 全屏勾选界面 — 标题/计数/全选开关/
@@ -8483,3 +8621,193 @@ mod app_closeout_a11y {
         );
     }
 }
+
+#[cfg(test)]
+mod app_closeout_diag_host {
+    //! app-closeout 义务 4: 诊断导出宿主接线契约锁。
+    //! - has_export_hook=true 恒挂(JwImportActivity.kt:825-827)。
+    //! - ExportDiagnostics arm 消费决策单点(:369-375 两路)。
+    //! - last_capture_result 重置点对位 remember :207-208
+    //!   (open_import_shell / start_jw_update)。
+    //! - 记录路产 zip: 名称 sleepy-jw-dump-{stamp}.zip + saved 文案 +
+    //!   落盘暂存槽(平台面接缝)。
+
+    use super::*;
+    use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
+    use sleepy_core::model::TimeTable;
+
+    fn diag_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            is_default: true,
+            ..TimeTable::default()
+        });
+        app.reload_data();
+        (app, id)
+    }
+
+    fn preview_for(app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
+        let parsed = sleepy_core::format::schedule_parser::parse(
+            r#"{"name":"T","courses":[{"name":"C","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":2,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"}],"nodesPerDay":1}}"#,
+            table_id,
+            "#FF6750A4",
+        )
+        .unwrap();
+        sleepy_jw::pipeline::preview::create_import_preview(parsed, table_id, "甲", &[], Vec::new(), "")
+    }
+
+    fn frame_result() -> sleepy_app::jw_login::frames::FrameCaptureResult {
+        sleepy_app::jw_login::frames::FrameCaptureResult {
+            selected_frame_path: None,
+            html: "<html>x</html>".to_owned(),
+            matched_anchors: Vec::new(),
+            course_count: 1,
+            status: sleepy_app::jw_login::frames::FrameCaptureStatus::Ok,
+            blocked_frames: Vec::new(),
+            retry_count: 0,
+            max_depth_reached: 0,
+            skipped_frames: Vec::new(),
+            diagnostic_hint: String::new(),
+            all_frames: Vec::new(),
+        }
+    }
+
+    // :825 恒挂: 预览帧上屏诊断折叠行(展开后含导出按钮)。
+    #[test]
+    fn android_preview_diag_row_always_present() {
+        let (mut app, id) = diag_app();
+        let preview = preview_for(&app, id);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        app.preview_dialog_state.toggle_diagnostics();
+        let mut warm = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        warm.textures_delta.clear();
+        let mut out = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        let texts: Vec<String> = out.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(
+            texts.iter().any(|t| t == "导出排查全量包"),
+            "has_export_hook=true(:825 恒挂) → 展开态导出按钮上屏; 实得 {texts:?}",
+        );
+    }
+
+    // :372-374 无记录早退: failed("无抓取记录") 文案, 不产 zip。
+    #[test]
+    fn android_export_no_record_sets_failed_toast() {
+        let (mut app, _id) = diag_app();
+        app.export_diagnostic_dump();
+        assert_eq!(
+            Some("排查包生成失败：无抓取记录".to_owned()),
+            app.import_toast,
+        );
+        assert!(app.pending_diag_zip.is_none());
+        assert!(!app.diag_dump_busy);
+    }
+
+    // :370 忙闸: dumpProgress 非空静默返回(有记录也不产 zip)。
+    #[test]
+    fn android_export_busy_gate_is_silent() {
+        let (mut app, _id) = diag_app();
+        app.note_capture_result(frame_result(), None);
+        app.diag_dump_busy = true;
+        app.export_diagnostic_dump();
+        assert!(app.import_toast.is_none(), "忙闸不改 statusMsg");
+        assert!(app.pending_diag_zip.is_none());
+        assert!(app.diag_dump_busy, "忙旗由在跑管线自己清, 闸不碰");
+    }
+
+    // 记录路: school 缺席 → Fail("未选择学校")(:389-390), 忙旗回落。
+    #[test]
+    fn android_export_record_without_school_fails_verbatim() {
+        let (mut app, _id) = diag_app();
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        assert_eq!(Some("排查包生成失败：未选择学校".to_owned()), app.import_toast);
+        assert!(app.pending_diag_zip.is_none());
+        assert!(!app.diag_dump_busy, ":414 dumpProgress=null");
+    }
+
+    // 记录路全链: 名称 sleepy-jw-dump-{stamp}.zip + saved 文案 + 暂存槽。
+    #[test]
+    fn android_export_record_with_school_produces_named_zip() {
+        let (mut app, _id) = diag_app();
+        app.note_capture_result(frame_result(), None);
+        let school = app.catalog.iter()
+            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        app.import_school = Some(school);
+        app.export_diagnostic_dump();
+        let (zip_name, bytes) = app.pending_diag_zip.clone().expect("落盘暂存槽");
+        assert!(zip_name.starts_with("sleepy-jw-dump-"), "ZIP_BASE(:43)");
+        assert!(zip_name.ends_with(".zip"));
+        let stamp = &zip_name["sleepy-jw-dump-".len()..zip_name.len() - 4];
+        assert_eq!(15, stamp.len(), "yyyyMMdd-HHmmss(:69)");
+        assert_eq!(b'-', stamp.as_bytes()[8]);
+        assert_eq!(
+            Some(format!("排查包已存到 Download/Sleepy/教务日志/{zip_name}")),
+            app.import_toast,
+        );
+        assert!(!app.diag_dump_busy);
+        assert!(bytes.len() > 100, "zip 容器非空");
+        assert_eq!(&bytes[..4], &[0x50, 0x4b, 0x03, 0x04], "local header 签名");
+    }
+
+    // 重置点 1: open_import_shell 清 :207-208/:211 + statusMsg。
+    #[test]
+    fn android_open_import_shell_resets_capture_session_state() {
+        let (mut app, _id) = diag_app();
+        app.note_capture_result(frame_result(), None);
+        app.diag_dump_busy = true;
+        app.import_toast = Some("旧提示".to_owned());
+        app.open_import_shell(false);
+        assert!(app.last_capture_result.is_none());
+        assert!(app.last_diagnostic_snapshot.is_none());
+        assert!(!app.diag_dump_busy);
+        assert!(app.import_toast.is_none());
+        assert!(app.import_school.is_none());
+    }
+
+    // 重置点 2: start_jw_update 清记录并注入 selectedSchool。
+    #[test]
+    fn android_start_jw_update_resets_and_injects_school() {
+        let (mut app, id) = diag_app();
+        let school = app.catalog.iter()
+            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        {
+            let mut t = app.repo.get_table(id).unwrap();
+            t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_verified = true;
+            app.repo.update_table_row_for_test(&t);
+        }
+        app.reload_data();
+        app.note_capture_result(frame_result(), None);
+        app.diag_dump_busy = true;
+        app.start_jw_update(id);
+        assert!(app.last_capture_result.is_none());
+        assert!(app.last_diagnostic_snapshot.is_none());
+        assert!(!app.diag_dump_busy);
+        assert_eq!(Some("安徽第二医学院".to_owned()), app.import_school.map(|s| s.name));
+    }
+}
+
