@@ -93,7 +93,6 @@ pub fn find_java_dollar<'t>(re: &Regex, text: &'t str) -> Option<fancy_regex::Ma
 pub(crate) struct Scans {
     pub whitespace: Vec<(u32, u32)>,
     pub digit: Vec<(u32, u32)>,
-    pub letter: Vec<(u32, u32)>,
     pub letter_or_digit: Vec<(u32, u32)>,
     pub id_start: Vec<(u32, u32)>,
     pub id_part: Vec<(u32, u32)>,
@@ -116,7 +115,6 @@ pub(crate) fn scans() -> &'static Scans {
         Scans {
             whitespace: get("char_isWhitespace_or_isSpaceChar"),
             digit: get("char_isDigit"),
-            letter: get("char_isLetter"),
             letter_or_digit: get("char_isLetterOrDigit"),
             id_start: get("jsIdentifierStart"),
             id_part: get("jsIdentifierPart"),
