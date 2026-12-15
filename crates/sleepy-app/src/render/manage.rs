@@ -185,10 +185,26 @@ fn icon_action_button(
     icon: &crate::render::icons::Icon,
     tint: Color32,
 ) -> egui::Response {
+    icon_action_button_labeled(ui, icon, tint, None)
+}
+
+/// app-closeout 8d / B2 单元 14: contentDescription 承载点 — label Some 时逐钮
+/// 登记 widget_info(沿 quick_add 语义先例), None = 基线无标签分支(禁发明)。
+fn icon_action_button_labeled(
+    ui: &mut egui::Ui,
+    icon: &crate::render::icons::Icon,
+    tint: Color32,
+    label: Option<&str>,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
         egui::Sense::click(),
     );
+    if let Some(label) = label {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, label)
+        });
+    }
     let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
     crate::render::icons::paint_icon(ui.painter(), icon, icon_rect, tint);
     response
@@ -412,7 +428,12 @@ fn paint_table_row(
                     } else {
                         &crate::render::icons::CONTENT_COPY_OUTLINED
                     };
-                    let copy = icon_action_button(ui, copy_icon, action_tint);
+                    // 单元 14(8d 记档): AllTablesScreen.kt:210/:228 contentDescription=
+                    // all_tables_duplicate; :237/:240 update_from_jw; :245/:249 action_settings。
+                    let copy = icon_action_button_labeled(
+                        ui, copy_icon, action_tint,
+                        Some(&crate::render::strings::resolve_string("all_tables_duplicate")),
+                    );
                     hits.push((TablesPageAction::Copy(table.id), copy.rect));
                     if copy.clicked() {
                         *action = Some(TablesPageAction::Copy(table.id));
@@ -423,7 +444,10 @@ fn paint_table_row(
                         } else {
                             &crate::render::icons::REFRESH_OUTLINED
                         };
-                        let update = icon_action_button(ui, refresh_icon, action_tint);
+                        let update = icon_action_button_labeled(
+                            ui, refresh_icon, action_tint,
+                            Some(&crate::render::strings::resolve_string("update_from_jw")),
+                        );
                         hits.push((TablesPageAction::UpdateFromJw(table.id), update.rect));
                         if update.clicked() {
                             *action = Some(TablesPageAction::UpdateFromJw(table.id));
@@ -434,7 +458,10 @@ fn paint_table_row(
                     } else {
                         &crate::render::icons::SETTINGS_OUTLINED
                     };
-                    let edit = icon_action_button(ui, settings_icon, action_tint);
+                    let edit = icon_action_button_labeled(
+                        ui, settings_icon, action_tint,
+                        Some(&crate::render::strings::resolve_string("action_settings")),
+                    );
                     hits.push((TablesPageAction::Edit(table.id), edit.rect));
                     if edit.clicked() {
                         *action = Some(TablesPageAction::Edit(table.id));

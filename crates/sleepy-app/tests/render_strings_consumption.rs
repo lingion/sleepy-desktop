@@ -243,3 +243,21 @@ fn widget_behavior_rows_paint_zh_desktop_new() {
     }
     assert_no_bare_keys(&texts);
 }
+// ---- B2 单元 14: AllTables 三行图标钮真标签(app-closeout concerns 7 / 8d 先例) ----
+
+#[test]
+fn all_tables_row_icon_labels_resolve_zh_and_en_verbatim() {
+    // AllTablesScreen.kt:210/:228 all_tables_duplicate; :237/:240 update_from_jw; :245/:249 action_settings。
+    for (key, zh, en) in [
+        ("all_tables_duplicate", "创建副本", "Duplicate"),
+        ("update_from_jw", "从教务更新", "Update from school"),
+        ("action_settings", "设置", "Settings"),
+    ] {
+        assert_eq!(sleepy_app::render::strings::resolve_string(key), zh, "{key} zh");
+        assert_eq!(
+            sleepy_app::render::strings::resolve_string_locale(key, "en"),
+            en,
+            "{key} en"
+        );
+    }
+}

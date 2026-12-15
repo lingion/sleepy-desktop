@@ -116,6 +116,9 @@ fn en_table(key: &str) -> Option<&'static str> {
         "jw_err_ucas_sep_portal" => Some("You are still on the UCAS SEP portal page. After signing in, open \"Course Selection System\" from the app list, then import on the timetable page"),
         // host-runtime 义务 11: 复制命名弹窗族(values-en strings.xml:88/470/471/1065 逐字)。
         "all_tables_duplicate" => Some("Duplicate"),
+        // B2 单元 14: values-en strings.xml:2/:476 逐字。
+        "update_from_jw" => Some("Update from school"),
+        "action_settings" => Some("Settings"),
         "ok" => Some("OK"),
         "cancel" => Some("Cancel"),
         "period_table_name_taken" => Some("This name is already used by another table"),
@@ -451,6 +454,9 @@ fn zh_table(key: &str) -> &str {
         "jw_err_ucas_sep_portal" => "您还停在中国科学院大学 SEP 门户页。请登录后在应用列表里点「选课系统」，进入课表页后再点导入",
         // host-runtime 义务 11: 复制命名弹窗族(values strings.xml:92/623/624/1117 逐字)。
         "all_tables_duplicate" => "创建副本",
+        // B2 单元 14: values strings.xml:2/:629 逐字。
+        "update_from_jw" => "从教务更新",
+        "action_settings" => "设置",
         "ok" => "确定",
         "cancel" => "取消",
         "period_table_name_taken" => "该名称已被其他课表或作息表使用",
