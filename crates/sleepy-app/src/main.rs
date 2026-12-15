@@ -410,6 +410,9 @@ struct ShellApp {
     /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
     /// displayRows 存储位/拒收态, 进入编辑页重建。
     edit_editor_state: sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState,
+    /// P2-2: 编辑页拒收 Toast 独立槽(SmartPeriodEditor.kt:93 当场弹),
+    /// 与课表页 schedule_toast 分离; 超时消失属 Toast 平台面同款记档。
+    edit_toast: Option<String>,
     /// app-closeout 义务 3: topOverrides/rotationSteps 会话态
     /// (ScheduleScreen.kt:134-140 两 remember map), 离开课表页重置。
     schedule_override_session: sleepy_app::screens::schedule::ScheduleOverrideSession,
@@ -652,6 +655,7 @@ impl ShellApp {
             edit_prev_default: None,
             edit_pending_bind: None,
             edit_editor_state: Default::default(),
+            edit_toast: None,
             schedule_override_session: Default::default(),
             quick_add_state: Default::default(),
             quick_add_key: None,
@@ -1842,6 +1846,8 @@ impl ShellApp {
         self.edit_prev_default = None;
         self.edit_pending_bind = table.period_table_id;
         self.edit_editor_state = Default::default();
+        // P2-2: 进页重开 = remember 重建, 旧拒收 Toast 不带入新会话语境。
+        self.edit_toast = None;
         self.edit_error = None;
         self.show_conflict_sheet = false;
         self.pending_rebind = None;
@@ -3804,10 +3810,16 @@ impl ShellApp {
                     if let Some(err) = self.edit_error.clone() {
                         styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
                     }
-                    // SmartPeriodEditor Toast 槽(SmartPeriodEditor.kt:308-317
-                    // rejectedChange → Toast): 排空进 schedule_toast 统一呈现面。
+                    // P2-2: SmartPeriodEditor 拒收 Toast(SmartPeriodEditor.kt:93
+                    // updateConfig 拒收即 Toast, 编辑页当场可见)— 独立
+                    // edit_toast 槽, 本页短条上屏; 不借道 schedule_toast
+                    // (课表页才绘制, 借道=编辑页不上屏+离页后迟显)。
+                    // 超时消失属 Toast 平台面, 与 schedule_toast 同款记档。
                     if let Some(toast) = self.edit_editor_state.smart_toast.take() {
-                        self.schedule_toast = Some(toast);
+                        self.edit_toast = Some(toast);
+                    }
+                    if let Some(msg) = &self.edit_toast {
+                        styled_label(ui, msg, TypeToken::BodySmall, scheme.on_surface_variant);
                     }
                     match action {
                         Some(sleepy_app::render::manage::EditTableAction::Save) => self.handle_edit_table_save(),
@@ -8751,6 +8763,90 @@ mod app_closeout_delete_entry {
         click_delete(&c, &mut app);
         assert_eq!(Some(id), app.delete_table_confirm, "点击删除键 = showDeleteConfirm(:526), 不直接删");
         assert!(app.repo.get_table(id).is_some(), "确认前零写库");
+    }
+}
+
+#[cfg(test)]
+mod app_closeout_edit_toast {
+    //! app-closeout 修复轮1 P2-2: SmartPeriodEditor 拒收 Toast 编辑页当场上屏。
+    //! 基线 SmartPeriodEditor.kt:87-95 updateConfig 拒收 → rejectedChange
+    //! 行内红字 + android.widget.Toast 立即弹(编辑页可见); 桌面旧实现把
+    //! smart_toast 排进 schedule_toast(只在课表页绘制), 编辑页永不上屏且
+    //! 返回课表页后迟显。锁: 拒收帧编辑页 Toast 短条上屏(与行内红字并存),
+    //! schedule_toast 不被借道。
+
+    use super::*;
+    use sleepy_core::model::TimeTable;
+
+    fn toast_app() -> (ShellApp, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        (app, id)
+    }
+
+    fn paint_edit(c: &egui::Context, app: &mut ShellApp, events: Vec<egui::Event>) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    // P2-2: 自动模式总节数改 0 → 拒收 → 编辑页当场 Toast 短条 + 行内红字,
+    // schedule_toast 不借道(返回课表页不迟显)。
+    #[test]
+    fn android_smart_reject_toast_paints_on_edit_page_not_schedule_slot() {
+        let (mut app, id) = toast_app();
+        app.open_edit_table(id);
+        app.edit_editor_state.mode =
+            sleepy_app::screens::manage::edit_table::TimeSlotEditorMode::Auto;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_edit(&c, &mut app, Vec::new());
+        let first = paint_edit(&c, &mut app, Vec::new());
+        // 默认 total_periods=12: smart_total 字段缓冲文本 "12"。
+        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == "12" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).next().expect("Auto 模式总节数字段上屏");
+        paint_edit(&c, &mut app, vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+        ]);
+        paint_edit(&c, &mut app, vec![
+            egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND },
+            egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::COMMAND },
+            egui::Event::Paste("0".to_owned()),
+        ]);
+        let out = paint_edit(&c, &mut app, Vec::new());
+        let msg = resolve_string("smart_period_invalid_count");
+        let hits = out.shapes.iter().filter(|cl| matches!(&cl.shape,
+            egui::Shape::Text(t) if t.galley.job.text == msg)).count();
+        assert!(
+            hits >= 2,
+            "拒收帧编辑页行内红字 + Toast 短条并存(SmartPeriodEditor.kt:93/:152-160), 实得 {hits} 处",
+        );
+        assert_eq!(None, app.schedule_toast, "编辑页拒收不借道课表页 Toast 槽(迟显=基线没有的行为)");
     }
 }
 
