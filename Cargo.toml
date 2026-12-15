@@ -43,7 +43,7 @@ boa_engine = "0.22"
 unicode-normalization = "0.1.26"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
