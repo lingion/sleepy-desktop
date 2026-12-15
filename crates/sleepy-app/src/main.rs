@@ -264,6 +264,10 @@ struct ShellApp {
     subpages: Vec<Subpage>,
     today_override: bool,
     detail_sheet: Option<CourseDetailSheet>,
+    /// P2-1: 详情弹层来源 — true = 今日页(TodayScreen.kt:209-218 不传
+    /// onDefaultTopChanged, radio 纯持久化); false = 课表页(:565-572
+    /// 回调非空, 会话双写)。开弹点登记, 分发点消费。
+    detail_from_today: bool,
     color_cache: CourseColorCache,
     display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
@@ -556,6 +560,7 @@ impl ShellApp {
             subpages: Vec::new(),
             today_override: false,
             detail_sheet: None,
+            detail_from_today: false,
             color_cache: CourseColorCache::new(),
             display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
@@ -1503,6 +1508,8 @@ impl ShellApp {
             .iter().map(|(k, v)| (k.clone(), *v)).collect();
         let time = detail_time_string(course);
         self.detail_course = Some(course.clone());
+        // P2-1: 课表页开弹 = onDefaultTopChanged 非空来源(:565-572)。
+        self.detail_from_today = false;
         self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
             course,
             Some(time),
@@ -1517,14 +1524,44 @@ impl ShellApp {
     /// putConflictDefaultTop 持久化 + 弹层重建勾选态。
     /// app-closeout 义务 3: 会话侧双写补齐(评审 #4) — 同簇轮换清除 +
     /// setTopOverride 同帧换层, 两条通道一次写齐。
+    /// P2-1: 仅课表页来源双写; 今日页来源(TodayScreen.kt:209-218 不传
+    /// 回调)走 CourseDetailSheet.kt:218-222 null 分支 = 持久化单写 +
+    /// 弹层重建(重建走今日装配, 保来源与 todayCourses 语境)。
     fn apply_default_top(&mut self, change: sleepy_app::screens::today::detail::DefaultTopChange) {
-        self.schedule_override_session
-            .apply_default_top_change(&change.cluster_key, change.rep_id);
+        if !self.detail_from_today {
+            self.schedule_override_session
+                .apply_default_top_change(&change.cluster_key, change.rep_id);
+        }
         self.repo.prefs_mut().put_conflict_default_top(&change.cluster_key, change.rep_id);
         let _ = self.repo.prefs().store().persist();
         if let Some(course) = self.detail_course.clone() {
-            self.open_course_detail(&course);
+            if self.detail_from_today {
+                self.rebuild_today_detail(&course);
+            } else {
+                self.open_course_detail(&course);
+            }
         }
+    }
+
+    /// P2-1: 今日页详情重建 — 与 paint_today 开弹同一装配
+    /// (todayCourses/renderTj/saved 重读), 不切换来源标记。
+    fn rebuild_today_detail(&mut self, course: &sleepy_core::model::Course) {
+        let model = self.today_model();
+        let Some(course) = model.courses.iter().find(|c| c.id == course.id).cloned() else {
+            return;
+        };
+        let time = detail_time_string(&course);
+        let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
+            .iter().map(|(k, v)| (k.clone(), *v)).collect();
+        self.detail_course = Some(course.clone());
+        self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
+            &course,
+            Some(time),
+            &model.courses,
+            model.time_json.as_deref(),
+            true,
+            Some(&saved),
+        ));
     }
 
     /// 义务 11: onEdit(TodayScreen.kt:215-218): 先收弹层再路由课程。
@@ -3636,12 +3673,15 @@ impl ShellApp {
                 if let Some(course) = model.courses.iter().find(|c| c.id == id) {
                     // 今日页详情(TodayScreen.kt:209-218): allCourses=
                     // todayCourses, timeJson=renderTj, onEdit 非空;
-                    // 置顶区勾选态仍读 prefs flow(:184), 无会话回调
-                    // → 行点击纯持久化(apply_default_top 同路径)。
+                    // 置顶区勾选态仍读 prefs flow(:184)。P2-1: 不传
+                    // onDefaultTopChanged → radio 纯持久化单写
+                    // (CourseDetailSheet.kt:218-222 null 分支),
+                    // 来源登记 detail_from_today, 分发点分路。
                     let time = detail_time_string(course);
                     let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
                         .iter().map(|(k, v)| (k.clone(), *v)).collect();
                     self.detail_course = Some(course.clone());
+                    self.detail_from_today = true;
                     self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
                         course,
                         Some(time),
@@ -6728,6 +6768,54 @@ mod host_detail_wiring {
         });
         assert!(app.schedule_override_session.top_overrides.get(&key).is_none());
         assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none());
+    }
+
+    // P2-1: 今日页详情 radio 纯持久化 — TodayScreen.kt:209-218 不传
+    // onDefaultTopChanged, CourseDetailSheet.kt:218-222 无回调分支只
+    // AppPrefs.putConflictDefaultTop 单写, 不清轮换、不写会话 override。
+    // 真实生产路径开弹(paint_today 卡片点击), 再走共享分发 apply_default_top。
+    #[test]
+    fn android_today_detail_radio_persists_only_and_keeps_session() {
+        let (mut app, a, b) = detail_app();
+        let key = "1:1:2".to_string();
+        app.schedule_override_session.on_rotation_step(&key, 2);
+        app.schedule_override_session.set_top_override(&key, Some(a.id));
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            ..Default::default()
+        };
+        let frame = |app: &mut ShellApp, events: Vec<egui::Event>| -> egui::FullOutput {
+            let mut out = ctx.run_ui(egui::RawInput { events, ..input() }, |ui| {
+                app.paint_today(ui, &scheme, false, neutral, sleepy_app::render::pages::TodayContainer::Compact);
+            });
+            out.textures_delta.clear();
+            out
+        };
+        let warm = frame(&mut app, Vec::new());
+        let pos = warm.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) if t.galley.job.text == "高数" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).next().expect("今日卡文本上屏");
+        frame(&mut app, vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+        ]);
+        frame(&mut app, vec![
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+        ]);
+        assert!(app.detail_sheet.is_some(), "今日卡点击开详情");
+        app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
+            cluster_key: key.clone(), rep_id: Some(b.id),
+        });
+        assert_eq!(Some(&b.id), app.repo.prefs().get_conflict_default_top().get(&key), "持久化单写(:221)");
+        assert_eq!(Some(2), app.schedule_override_session.rotation_steps.get(&key).copied(), "今日来源不清轮换");
+        assert_eq!(Some(a.id), app.schedule_override_session.top_overrides.get(&key).copied(), "今日来源不写会话 override");
+        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
+        assert!(top.rows.iter().find(|r| r.rep_id == b.id).unwrap().selected, "弹层重建勾选读 prefs(:184)");
     }
 
     #[test]
