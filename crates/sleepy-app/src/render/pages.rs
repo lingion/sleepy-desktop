@@ -965,27 +965,86 @@ pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::
     if start_view == "full" { ViewMode::Full } else { ViewMode::Cards }
 }
 
-/// 切换栏(ScheduleScreen.kt:335-347): show_view_switcher 关则整条不画,
-/// 选项恒 ViewMode.entries 序(Full → Cards), 水平 16 / 垂直 8(光学 4)。
+/// 切换栏(ScheduleScreen.kt:335-347 → SegmentedSwitcher.kt:145-230):
+/// show_view_switcher 关则整条不画, 选项恒 ViewMode.entries 序(Full → Cards)。
+/// 外层水平 16 / 垂直 8(光学档 4); 结构 = 轨道 + 选中滑块 thumb + 两段文字:
+/// - 经典: 槽高 44, 轨 surfaceContainer 圆角 14, 内缩 horizontal 4 / vertical 4,
+///   thumb secondaryContainer 圆角 12 宽 = 内宽/count(SelectionColors.kt:15-20)。
+/// - 玻璃(glassActive = UiStyle.LiquidGlass && glassHost): 轨 surfaceContainerHigh
+///   胶囊(50%), horizontalInset 0 / verticalInset 2, thumb 胶囊内缩 lensInset 2,
+///   visualHeight >= 32, occupiedHeight 光学档 32(ScheduleScreen.kt:344)。
+/// 玻璃 lens 折射/拖拽动效为平台面(既有玻璃档折算先例), 本结构层锁轨道/thumb/字色。
 /// 返回被点选的视图(宿主只改会话态)。
 pub fn show_view_switcher(
     ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
     selected: crate::screens::schedule::topbar::ViewMode,
     optical: bool,
 ) -> Option<crate::screens::schedule::topbar::ViewMode> {
     use crate::screens::schedule::topbar::ViewMode;
-    let mut picked = None;
+    let options = [(ViewMode::Full, "view_full"), (ViewMode::Cards, "view_cards")];
+    let selected_index = options.iter().position(|(m, _)| *m == selected).unwrap_or(0);
     let v_pad = if optical { 4.0 } else { 8.0 };
+    let seat_h = if optical { 32.0 } else { 44.0 };
+    let mut picked = None;
     egui::Frame::new()
         .inner_margin(egui::Margin { left: 16, right: 16, top: v_pad as i8, bottom: v_pad as i8 })
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (mode, key) in [(ViewMode::Full, "view_full"), (ViewMode::Cards, "view_cards")] {
-                    if ui.selectable_label(selected == mode, resolve_string(key)).clicked() {
-                        picked = Some(mode);
-                    }
+            let track_w = ui.available_width();
+            let (track_rect, _) = ui.allocate_exact_size(Vec2::new(track_w, seat_h), Sense::hover());
+            let track_fill = if optical { scheme.surface_container_high } else { scheme.surface_container };
+            let track_r = if optical { (seat_h / 2.0) as u8 } else { 14 };
+            ui.painter().rect_filled(track_rect, track_r, track_fill);
+            let h_inset = if optical { 0.0 } else { 4.0 };
+            let v_inset = if optical { 2.0 } else { 4.0 };
+            let inner = Rect::from_min_max(
+                track_rect.min + Vec2::new(h_inset, v_inset),
+                track_rect.max - Vec2::new(h_inset, v_inset),
+            );
+            let count = options.len() as f32;
+            let pitch = inner.width() / count;
+            let lens_inset = if optical { 2.0 } else { 0.0 };
+            let thumb_w = (pitch - lens_inset * 2.0).max(0.0);
+            let thumb_x = inner.min.x + selected_index as f32 * pitch + (pitch - thumb_w) / 2.0;
+            let thumb_rect = Rect::from_min_size(
+                egui::pos2(thumb_x, inner.min.y),
+                Vec2::new(thumb_w, inner.height()),
+            );
+            let thumb_r = if optical { (thumb_rect.height() / 2.0) as u8 } else { 12 };
+            ui.painter().rect_filled(thumb_rect, thumb_r, scheme.secondary_container);
+            for (index, (mode, key)) in options.iter().enumerate() {
+                let seg_rect = Rect::from_min_size(
+                    egui::pos2(inner.min.x + index as f32 * pitch, inner.min.y),
+                    Vec2::new(pitch, inner.height()),
+                );
+                let response = ui.interact(seg_rect, ui.id().with(("view_segment", index)), Sense::click());
+                if response.clicked() && index != selected_index {
+                    picked = Some(*mode);
                 }
-            });
+                let is_selected = index == selected_index;
+                let mut format = crate::theme::type_scale::text_format(
+                    crate::theme::type_scale::TypeToken::LabelLarge,
+                );
+                format.font_id.family = if is_selected {
+                    crate::theme::fonts::bold_family()
+                } else {
+                    crate::theme::fonts::medium_family()
+                };
+                format.color = if is_selected {
+                    scheme.on_secondary_container
+                } else {
+                    scheme.on_surface_variant
+                };
+                let galley = ui.painter().layout_job(egui::text::LayoutJob::single_section(
+                    resolve_string(key),
+                    format,
+                ));
+                let text_pos = egui::pos2(
+                    seg_rect.center().x - galley.size().x / 2.0,
+                    seg_rect.center().y - galley.size().y / 2.0,
+                );
+                ui.painter().galley(text_pos, galley, Color32::TRANSPARENT);
+            }
         });
     picked
 }

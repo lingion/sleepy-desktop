@@ -3590,6 +3590,7 @@ impl ShellApp {
             let optical = self.glass_available && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
             if let Some(mode) = sleepy_app::render::pages::show_view_switcher(
                 ui,
+                scheme,
                 self.schedule_view_mode,
                 optical,
             ) {

@@ -383,6 +383,78 @@ mod week_view_page_fix {
     }
 
     #[test]
+    fn view_switcher_classic_has_track_and_thumb_structure() {
+        // 基线 SegmentedSwitcher.kt:217-220/:262/:370-383: 经典轨 surfaceContainer
+        // 圆角 14, 内缩 horizontal 4 / vertical 4, 高 44; thumb = secondaryContainer
+        // 圆角 12, 宽 = (轨内宽/count), 落选中段; 未选字 onSurfaceVariant,
+        // 选中字 onSecondaryContainer。桌面旧实现是裸 selectable_label, 结构缺。
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut out = c.run_ui(base_input(), |ui| {
+            show_view_switcher(ui, &scheme, ViewMode::Cards, false);
+        });
+        out.textures_delta.clear();
+        let rects: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Rect(r) => Some(r),
+            _ => None,
+        }).collect();
+        let track = rects.iter().find(|r| {
+            r.fill == scheme.surface_container && r.corner_radius.nw == 14
+        }).unwrap_or_else(|| panic!("经典轨 surfaceContainer r14: {:?}", rects.iter().map(|r| (r.fill, r.corner_radius.nw, r.rect)).collect::<Vec<_>>()));
+        assert!((track.rect.height() - 44.0).abs() < 0.5, "经典槽高 44: {}", track.rect.height());
+        assert!((track.rect.min.x - 16.0).abs() < 0.5, "外层水平 16: {}", track.rect.min.x);
+        let thumb = rects.iter().find(|r| {
+            r.fill == scheme.secondary_container && r.corner_radius.nw == 12
+        }).expect("thumb secondaryContainer r12");
+        let inner_w = track.rect.width() - 8.0; // horizontalInset 4×2
+        assert!((thumb.rect.width() - inner_w / 2.0).abs() < 0.5, "thumb 宽 = 内宽/2");
+        // Cards 选中 = 第二段。
+        let seg2_center = track.rect.min.x + 4.0 + inner_w * 0.75;
+        assert!(
+            (thumb.rect.center().x - seg2_center).abs() < 0.5,
+            "thumb 落第二段: thumb {} vs {}", thumb.rect.center().x, seg2_center
+        );
+        assert!((thumb.rect.height() - (44.0 - 8.0)).abs() < 0.5, "thumb 高 = 44-2×4");
+        // 字色: 选中(网格) onSecondaryContainer, 未选(周视图) onSurfaceVariant。
+        let texts: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t),
+            _ => None,
+        }).collect();
+        let full = texts.iter().find(|t| t.galley.job.text == "周视图").expect("Full 标签");
+        let cards = texts.iter().find(|t| t.galley.job.text == "网格").expect("Cards 标签");
+        assert_eq!(full.galley.job.sections[0].format.color, scheme.on_surface_variant);
+        assert_eq!(cards.galley.job.sections[0].format.color, scheme.on_secondary_container);
+    }
+
+    #[test]
+    fn view_switcher_glass_uses_pill_track_and_32_optical_seat() {
+        // 基线玻璃轨: RoundedCornerShape(50) 胶囊, surfaceContainerHigh,
+        // horizontalInset 0 / verticalInset 2, visualHeight>=32, 光学档
+        // occupiedHeight=32(ScheduleScreen.kt:344); thumb 胶囊 secondaryContainer。
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut out = c.run_ui(base_input(), |ui| {
+            show_view_switcher(ui, &scheme, ViewMode::Full, true);
+        });
+        out.textures_delta.clear();
+        let rects: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Rect(r) => Some(r),
+            _ => None,
+        }).collect();
+        let track = rects.iter().find(|r| r.fill == scheme.surface_container_high)
+            .unwrap_or_else(|| panic!("玻璃轨 surfaceContainerHigh: {:?}", rects.iter().map(|r| r.fill).collect::<Vec<_>>()));
+        assert!(track.rect.height() >= 31.5 && track.rect.height() <= 32.5, "光学档 32: {}", track.rect.height());
+        assert!(track.corner_radius.nw >= (track.rect.height() / 2.0) as u8, "胶囊圆角 50%");
+        let thumb = rects.iter().find(|r| r.fill == scheme.secondary_container)
+            .expect("玻璃 thumb secondaryContainer");
+        // horizontalInset 0 → thumb 宽 = 轨宽/2, lensInset 2 → 宽再收 4。
+        assert!((thumb.rect.width() - (track.rect.width() / 2.0 - 4.0)).abs() < 0.5);
+        assert!((thumb.rect.height() - (track.rect.height() - 4.0)).abs() < 0.5, "verticalInset 2×2");
+        let seg1_center = track.rect.min.x + track.rect.width() * 0.25;
+        assert!((thumb.rect.center().x - seg1_center).abs() < 0.5, "Full 选中第一段");
+    }
+
+    #[test]
     fn two_column_panels_use_outer_12_and_column_10_padding() {
         // 基线 CourseTableView.kt: 两栏外层 Row .padding(sd(12f))(:2193) +
         // DayColumn .padding(sd(10f))(:2276); 单栏面板 .padding(sd(12f))(:2225)。
@@ -414,7 +486,7 @@ mod week_view_page_fix {
     #[test]
     fn view_switcher_paints_two_labels_and_emits_switch() {
         let c = ctx();
-        let mut first = c.run_ui(base_input(), |ui| { show_view_switcher(ui, ViewMode::Cards, false); });
+        let mut first = c.run_ui(base_input(), |ui| { show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
         first.textures_delta.clear();
         let texts: Vec<String> = first.shapes.iter().filter_map(|s| match &s.shape {
             Shape::Text(t) => Some(t.galley.job.text.clone()),
@@ -434,14 +506,14 @@ mod week_view_page_fix {
             ],
             ..base_input()
         };
-        let mut mid = c.run_ui(press, |ui| { show_view_switcher(ui, ViewMode::Cards, false); });
+        let mut mid = c.run_ui(press, |ui| { show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
         mid.textures_delta.clear();
         let release = RawInput {
             events: vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() }],
             ..base_input()
         };
         let mut picked = None;
-        let mut out = c.run_ui(release, |ui| { picked = show_view_switcher(ui, ViewMode::Cards, false); });
+        let mut out = c.run_ui(release, |ui| { picked = show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
         out.textures_delta.clear();
         assert_eq!(picked, Some(ViewMode::Full));
     }
