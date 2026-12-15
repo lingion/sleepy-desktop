@@ -3536,14 +3536,57 @@ impl ShellApp {
             .collect()
         };
         let colorless = self.repo.prefs().is_course_colorless();
+        // P1-1: LessonRow 取色带 groupRows(DetailDayCard :2352 groups =
+        // 当日 courses.groupBy{groupId} → :2470 pickCourseColorComposeWithGroupRows),
+        // 同名课程多地点 AUTO/CUSTOM 取色按同日同组行走 group 单点。
+        let mut day_groups: HashMap<(i32, String), Vec<sleepy_core::model::Course>> = HashMap::new();
+        for course in &courses {
+            day_groups
+                .entry((course.day, course.group_id.clone()))
+                .or_default()
+                .push(course.clone());
+        }
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &courses {
             let hue = hue_map.get(&course.group_id).copied();
-            let color = pick_course_color_int(course, dark, neutral, colorless, hue, &mut self.color_cache);
+            let group_rows = day_groups
+                .get(&(course.day, course.group_id.clone()))
+                .map(|v| v.as_slice())
+                .unwrap_or(&[]);
+            let color = sleepy_app::theme::course_color::pick_course_color_int_with_group_rows(
+                course, group_rows, dark, neutral, colorless, hue, &mut self.color_cache,
+            );
             colors.insert(course.id, color);
         }
-        let prefs = self.repo.prefs();
-        let clicked = sleepy_app::render::pages::show_week_page(
+        // P1-1: FullWeekView 上下文装配(ScheduleScreen.kt:404-424)。
+        // timeJsonByDay(:379-395): Full 视图逐日按实际日期水合作息, 解析失败回落当前水合表。
+        let start_date = self.pipeline.current_table().map(|t| t.start_date.clone()).unwrap_or_default();
+        let mut time_json_by_day: HashMap<i32, String> = HashMap::new();
+        if !start_date.trim().is_empty() {
+            let fallback = time_json.clone().unwrap_or_default();
+            for day in 1..=7 {
+                let tj = sleepy_app::widgets::week_display::date_of_week(&start_date, week, day)
+                    .and_then(|date| self.pipeline.effective_table_for(date))
+                    .map(|t| sleepy_core::time_table::sanitize_time_json_for_display(&t.time_json))
+                    .unwrap_or_else(|| fallback.clone());
+                time_json_by_day.insert(day, tj);
+            }
+        }
+        let today = self.data_now().date();
+        let prefs = self.repo.prefs_mut();
+        let ctx = sleepy_app::render::pages::WeekPageContext {
+            display_mode: prefs.get_display_mode(),
+            time_json_by_day,
+            start_date,
+            current_week: week,
+            today,
+            show_date: prefs.is_show_date(),
+            holiday_style: prefs.get_holiday_style(),
+            dark,
+            // navExtra 折算: Dock 余量由布局层 dock_bottom_inset 预留(D7 先例, 45ba807)。
+            nav_extra: 0.0,
+        };
+        let action = sleepy_app::render::pages::show_week_page(
             ui,
             scheme,
             &courses,
@@ -3556,12 +3599,32 @@ impl ShellApp {
             &prefs.get_week_two_column_mode(),
             prefs.is_week_hide_empty_days(),
             prefs.is_week_use_alias(),
+            &ctx,
             |course| colors.get(&course.id).copied().unwrap_or(neutral),
         );
-        if let Some(id) = clicked {
-            if let Some(course) = courses.iter().find(|c| c.id == id) {
-                self.open_course_detail(course);
+        match action {
+            Some(sleepy_app::render::pages::WeekPageAction::OpenDetail(id)) => {
+                if let Some(course) = courses.iter().find(|c| c.id == id) {
+                    self.open_course_detail(course);
+                }
             }
+            // 长按 → 单次课编辑(ScheduleScreen.kt:413-423 selectedOccurrence,
+            // occurrenceEditDirect=false), 与浮卡入口同装配。
+            Some(sleepy_app::render::pages::WeekPageAction::EditOccurrence(id)) => {
+                if let (Some(course), Some(table)) = (
+                    courses.iter().find(|c| c.id == id).cloned(),
+                    self.pipeline.effective_current_table().cloned(),
+                ) {
+                    let display_date = sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
+                    let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
+                    if let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(&course, display_date, &transfers) {
+                        self.occurrence_editor = Some(
+                            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(occ, table, false),
+                        );
+                    }
+                }
+            }
+            None => {}
         }
     }
 

@@ -291,7 +291,7 @@ mod today_container_fix {
 mod week_view_page_fix {
     use chrono::NaiveDate;
     use egui::{Context, Event, PointerButton, Modifiers, RawInput, Shape};
-    use sleepy_app::render::pages::{show_view_switcher, show_week_page};
+    use sleepy_app::render::pages::{show_view_switcher, show_week_page, WeekPageAction, WeekPageContext};
     use sleepy_app::screens::schedule::topbar::ViewMode;
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::palette::light_scheme;
@@ -328,7 +328,7 @@ mod week_view_page_fix {
         let mut output = c.run_ui(base_input(), |ui| {
             show_week_page(
                 ui, &scheme, &courses, &[1, 2, 3], Some(TJ), &[],
-                1.0, 1.0, false, "days", false, false, |_| 0xFFE57373,
+                1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373,
             );
         });
         output.textures_delta.clear();
@@ -338,8 +338,33 @@ mod week_view_page_fix {
         }).collect();
         assert!(texts.iter().any(|t| t == "周一"), "日头周一: {texts:?}");
         assert!(texts.iter().any(|t| t == "周三"), "日头周三");
-        assert!(texts.iter().any(|t| t.contains("课1")), "课程名上屏");
-        assert!(texts.iter().any(|t| t.contains("08:00")), "时间串上屏");
+        assert!(texts.iter().any(|t| t == "课1"), "LessonRow 课名独立文本");
+        // node 模式侧栏 = shortNodeString "1-1节"(基线 :2517), 不是 "课名 · 时间" 拼串。
+        assert!(texts.iter().any(|t| t == "1-1节"), "node 侧栏节次串: {texts:?}");
+        assert!(!texts.iter().any(|t| t.contains(" · 08:00")), "禁旧拼串文案");
+        // WeekStrip 胶囊课数 chip(:2100 course_count_format)。
+        assert!(texts.iter().any(|t| t == "1 门"), "WeekStrip 课数 chip: {texts:?}");
+    }
+
+    #[test]
+    fn week_page_time_mode_side_label_folds_after_hyphen() {
+        // displayMode=="time" 且作息非空白 → "08:00-\n08:45"(:2497-2513)。
+        let c = ctx();
+        let scheme = light_scheme();
+        let courses = [course(1, 1)];
+        let wctx = WeekPageContext { display_mode: "time".into(), ..Default::default() };
+        let mut output = c.run_ui(base_input(), |ui| {
+            show_week_page(
+                ui, &scheme, &courses, &[1], Some(TJ), &[],
+                1.0, 1.0, false, "days", false, false, &wctx, |_| 0xFFE57373,
+            );
+        });
+        output.textures_delta.clear();
+        let texts: Vec<String> = output.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t.starts_with("08:00-\n")), "time 侧栏折行: {texts:?}");
     }
 
     #[test]
@@ -348,11 +373,11 @@ mod week_view_page_fix {
         let scheme = light_scheme();
         let courses = [course(7, 1)];
         let mut warm = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         warm.textures_delta.clear();
         let mut first = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         first.textures_delta.clear();
         let pos = first.shapes.iter().find_map(|s| match &s.shape {
@@ -367,7 +392,7 @@ mod week_view_page_fix {
             ..base_input()
         };
         let mut mid = c.run_ui(press, |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         mid.textures_delta.clear();
         let release = RawInput {
@@ -376,10 +401,93 @@ mod week_view_page_fix {
         };
         let mut clicked = None;
         let mut out = c.run_ui(release, |ui| {
-            clicked = show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+            clicked = show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         out.textures_delta.clear();
-        assert_eq!(clicked, Some(7), "点课程发射 id 归宿主开详情");
+        assert_eq!(clicked, Some(WeekPageAction::OpenDetail(7)), "轻点发射详情出口");
+    }
+
+    #[test]
+    fn week_strip_today_cell_uses_primary_container() {
+        // DaySummaryCell(:2071): 今日 primaryContainer 底, 其余 surfaceContainer。
+        let c = ctx();
+        let scheme = light_scheme();
+        let courses = [course(1, 1)];
+        // startDate 2026-12-14(周一) + week 1 + day 1 = 2026-12-14 = today。
+        let wctx = WeekPageContext {
+            start_date: "2026-12-14".into(),
+            current_week: 1,
+            today: NaiveDate::from_ymd_opt(2026, 12, 14).unwrap(),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &wctx, |_| 0xFFE57373);
+        });
+        out.textures_delta.clear();
+        assert!(out.shapes.iter().any(|s| match &s.shape {
+            Shape::Rect(r) => r.fill == scheme.primary_container,
+            _ => false,
+        }), "今日胶囊 primaryContainer");
+        // 日卡头部带今天后缀(:2331)。
+        assert!(out.shapes.iter().any(|s| match &s.shape {
+            Shape::Text(t) => t.galley.job.text == "周一 · 今天",
+            _ => false,
+        }), "日头今天后缀");
+    }
+
+    #[test]
+    fn week_day_card_empty_day_shows_trimmed_no_class_text() {
+        // DetailDayCard(:2337-2342): 空日文案 = no_course_today.trimStart(' ','·','・') = "无课程";
+        // 空日卡底 surfaceContainerLow(:2320)。
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut out = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &[], &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+        });
+        out.textures_delta.clear();
+        let texts: Vec<String> = out.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "无课程"), "空日文案已 trimStart: {texts:?}");
+        assert!(out.shapes.iter().any(|s| match &s.shape {
+            Shape::Rect(r) => r.fill == scheme.surface_container_low,
+            _ => false,
+        }), "空日卡 surfaceContainerLow");
+    }
+
+    #[test]
+    fn week_day_card_conflict_row_splits_lanes_with_hairline() {
+        // DetailDayCard(:2348-2410): laneCount>1 并排 + 0.5dp 竖分隔线(onSurface×hairline)。
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut a = course(1, 1);
+        a.group_id = "ga".into();
+        let mut b = course(2, 1);
+        b.group_id = "gb".into();
+        let courses = [a, b]; // 同 day 同 startNode/step → 冲突两栏
+        let mut out = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+        });
+        out.textures_delta.clear();
+        let hairline = sleepy_app::theme::mode::alpha::HAIRLINE;
+        let expect = egui::Color32::from_rgba_unmultiplied(
+            scheme.on_surface.r(), scheme.on_surface.g(), scheme.on_surface.b(),
+            (hairline * 255.0).round() as u8,
+        );
+        assert!(out.shapes.iter().any(|s| match &s.shape {
+            Shape::LineSegment { stroke, .. } => {
+                (stroke.width - 0.5).abs() < 0.01
+                    && stroke.color == expect
+            }
+            _ => false,
+        }), "冲突栏 0.5dp 发丝竖线");
+        // 两门课名都上屏(不丢课)。
+        let texts: Vec<String> = out.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "课1") && texts.iter().any(|t| t == "课2"), "两栏课名均在: {texts:?}");
     }
 
     #[test]
@@ -463,24 +571,25 @@ mod week_view_page_fix {
         let scheme = light_scheme();
         let courses = [course(1, 1)];
         let mut two = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, true, "days", false, false, |_| 0xFFE57373);
+            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, true, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         two.textures_delta.clear();
-        let x_two = two.shapes.iter().find_map(|s| match &s.shape {
+        // 日头有多处(WeekStrip 居中 + 日卡左对齐); 日卡日头 x = 外层12+栏内10+卡内10。
+        let xs_two: Vec<f32> = two.shapes.iter().filter_map(|s| match &s.shape {
             Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
             _ => None,
-        }).expect("两栏日头");
-        assert!((x_two - 22.0).abs() < 0.5, "两栏日头 x = 外层12+栏内10: {x_two}");
+        }).collect();
+        assert!(xs_two.iter().any(|x| (x - 32.0).abs() < 0.5), "两栏日卡日头 x=12+10+10: {xs_two:?}");
 
         let mut one = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
         });
         one.textures_delta.clear();
-        let x_one = one.shapes.iter().find_map(|s| match &s.shape {
+        let xs_one: Vec<f32> = one.shapes.iter().filter_map(|s| match &s.shape {
             Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
             _ => None,
-        }).expect("单栏日头");
-        assert!((x_one - 12.0).abs() < 0.5, "单栏日头 x = 12: {x_one}");
+        }).collect();
+        assert!(xs_one.iter().any(|x| (x - 22.0).abs() < 0.5), "单栏日卡日头 x=12+10: {xs_one:?}");
     }
 
     #[test]
