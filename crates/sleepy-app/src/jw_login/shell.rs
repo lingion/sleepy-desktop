@@ -210,10 +210,10 @@ pub fn drain_login_shell_commands<S: ShellCommandSink>(
 ///   host-only (不带子域), 与 cookie_store 一致; 显式 Domain 保留原值。
 /// - path 缺省按 RFC 6265 §5.1.4 default-path: 取请求 uri-path 最右 "/" 前
 ///   的目录 ("/portal/x" → "/portal"; "/x"/"/"/空路径 → "/"), **非恒 "/"**。
-/// 双 store 分歧裁决: 本函数为 WebView 侧唯一缺省注入点, 与 reqwest jar
-/// (add_cookie_str 自算) 同口径 → 同一条无属性 Set-Cookie 两侧可见域/
-/// 路径一致 (dual_store_defaults_agree 契约锁)。
-/// 解析失败或 URL 无 host → None (回写丢弃, 对位 runCatching 容忍)。
+///   双 store 分歧裁决: 本函数为 WebView 侧唯一缺省注入点, 与 reqwest jar
+///   (add_cookie_str 自算) 同口径 → 同一条无属性 Set-Cookie 两侧可见域/
+///   路径一致 (dual_store_defaults_agree 契约锁)。
+///   解析失败或 URL 无 host → None (回写丢弃, 对位 runCatching 容忍)。
 pub fn cookie_with_url_defaults(url: &str, value: &str) -> Option<wry::cookie::Cookie<'static>> {
     let mut cookie = wry::cookie::Cookie::parse(value.to_string())
         .ok()?

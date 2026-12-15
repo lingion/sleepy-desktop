@@ -8,8 +8,8 @@
 //!   download 先关远端弹窗(:283)再下载, 成功 pendingImportBytes+弹窗;
 //! - :404 onConfigure 清 dialogError; :436-452 onForget 清凭据+关弹窗+toast;
 //! - :424-426 上传确认弹窗 settings null 渲染期兜底清标志。
-//! 网络零外呼: mock transport 注入(core webdav_client_tests 先例);
-//! 凭据 MemoryCredentialStore(core 生产实现, 非 mock)。
+//!   网络零外呼: mock transport 注入(core webdav_client_tests 先例);
+//!   凭据 MemoryCredentialStore(core 生产实现, 非 mock)。
 
 use std::collections::VecDeque;
 use std::io::{self, Cursor};

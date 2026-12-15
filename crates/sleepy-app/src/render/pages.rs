@@ -3,8 +3,8 @@
 //! - 今日页 = screens/today/model 视图模型 + TodayCourseCard 字段序;
 //! - 课表页 = screens/schedule/grid 已锁几何(槽位/餐带/行列宽/行高链);
 //! - 管理 tab = 基线 ManagementPage.kt 结构与 strings.xml 文案;
-//! 主题色一律取 WakeUpColorScheme 角色, 课程底色由宿主注入 color_of
-//! (course_color 取色层归 theme 批), 本层不复制取色算法。
+//!   主题色一律取 WakeUpColorScheme 角色, 课程底色由宿主注入 color_of
+//!   (course_color 取色层归 theme 批), 本层不复制取色算法。
 
 use crate::render::strings::resolve_string;
 use chrono::{Datelike, NaiveDateTime};
@@ -1065,8 +1065,8 @@ pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::
 /// - 玻璃(glassActive = UiStyle.LiquidGlass && glassHost): 轨 surfaceContainerHigh
 ///   胶囊(50%), horizontalInset 0 / verticalInset 2, thumb 胶囊内缩 lensInset 2,
 ///   visualHeight >= 32, occupiedHeight 光学档 32(ScheduleScreen.kt:344)。
-/// 玻璃 lens 折射/拖拽动效为平台面(既有玻璃档折算先例), 本结构层锁轨道/thumb/字色。
-/// 返回被点选的视图(宿主只改会话态)。
+///   玻璃 lens 折射/拖拽动效为平台面(既有玻璃档折算先例), 本结构层锁轨道/thumb/字色。
+///   返回被点选的视图(宿主只改会话态)。
 pub fn show_view_switcher(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,

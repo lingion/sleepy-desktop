@@ -10,8 +10,8 @@
 //!   widget_add_unsupported_hint; REQUESTED → 无副作用(系统确认与否都成立);
 //! - WidgetConfigureCore.kt:24 FIRST_ADD_BINDING=0 哨兵; :34 无记录=首添;
 //!   哨兵或真实绑定=已存在 → 编辑页(两路)。
-//! 单点消费(widgets-1): forms::all_widget_variants(15 变体唯一真源)、
-//! size::pick_size_dp/fallback_size_dp、cores::configure/binding。
+//!   单点消费(widgets-1): forms::all_widget_variants(15 变体唯一真源)、
+//!   size::pick_size_dp/fallback_size_dp、cores::configure/binding。
 
 use std::collections::HashMap;
 

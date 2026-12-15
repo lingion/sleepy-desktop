@@ -1,7 +1,7 @@
 //! desktop-1 课前闹钟预排契约 (CourseNotificationSchedulerTest.kt 逐条移植)
 //! + 每日/明日循环闹钟时刻契约 (CourseNotificationScheduler.kt:207-241)
 //! + ReminderTableScope.kt 三态开关解析。
-//! 时间源注入 (FixedClock), 闹钟落地/账本走 FakeAlarmPort, 全内存零 GUI。
+//!   时间源注入 (FixedClock), 闹钟落地/账本走 FakeAlarmPort, 全内存零 GUI。
 
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use sleepy_app::desktop::reminder::{

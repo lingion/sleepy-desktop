@@ -10,8 +10,8 @@
 //! - NewTableImport.kt importNewTableAtomically(绑定存在闸 → capture →
 //!   isFirst → 私有作息插入 → isDefault=isFirst → keepGroups 分叉 → hue →
 //!   isFirst setDefault)。
-//! DAO 生产面消费 core SqliteDaos 单点; jw 管线单点经 ScheduleImportStore
-//! 接入(duplicate/append/update 三入口); 撤回快照消费 core UndoManager。
+//!   DAO 生产面消费 core SqliteDaos 单点; jw 管线单点经 ScheduleImportStore
+//!   接入(duplicate/append/update 三入口); 撤回快照消费 core UndoManager。
 
 use std::cell::Cell;
 use std::rc::Rc;

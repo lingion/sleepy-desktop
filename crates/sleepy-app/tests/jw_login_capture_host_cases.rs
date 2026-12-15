@@ -6,7 +6,7 @@
 //!   + 采集包实锤 3(HTML 零指纹 / 全 parser 0 课 / 周切片 JSON 防幻影);
 //! - JwClassicEamsParserTest.kt:488-505 nbcc 移动 SPA 壳判型 null +
 //!   锚零命中 + 单帧裁决 WRONG_PAGE。
-//! 判型/帧遍历/registry 消费面均已由本批 6a/6b 与 jw 批落位, 本文件只锁用例。
+//!   判型/帧遍历/registry 消费面均已由本批 6a/6b 与 jw 批落位, 本文件只锁用例。
 
 use sleepy_app::jw_login::config::should_use_zf_new_fetch;
 use sleepy_app::jw_login::frames::{

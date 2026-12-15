@@ -1,7 +1,7 @@
 //! 资源批义务4: 图标库存在性/自绘 pathData 逐字/渲染器纯几何/三消费点对位锁。
 //! 真源: google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7
 //! + 基线 b356e2349 res/drawable/ic_*.xml。全部纯 CPU, 不开窗口不碰 GPU。
-//! 测试名统一 android_ 前缀; 名称过滤非零命中(cargo test --test icons_parity android_)。
+//!   测试名统一 android_ 前缀; 名称过滤非零命中(cargo test --test icons_parity android_)。
 
 use egui::{pos2, Color32, Pos2, Rect, Shape};
 use sleepy_app::render::icons as ic;

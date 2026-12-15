@@ -17,8 +17,8 @@
 //! - WidgetBoundaryScheduler.kt:41-47 + armNext: BOUNDARY_FAMILIES 五族行
 //!   边界; 周期边界闹钟仅 WeekGridVerticalWidgetProvider 挂(desktop_new:
 //!   桌面以定时器实现, 形态 → 是否挂周期边界的决策在此新立契约)。
-//! 数据读取以注入快照(tables/courses/period_tables)对位 repo DAO 读,
-//! 真实 SQLite 供给归 wiring 批; 决策零第二份, 全部消费已锁单点。
+//!   数据读取以注入快照(tables/courses/period_tables)对位 repo DAO 读,
+//!   真实 SQLite 供给归 wiring 批; 决策零第二份, 全部消费已锁单点。
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -481,8 +481,8 @@ pub struct WidgetFormModels {
 /// 3) 作息水合走 tableFor(date) = hydratedWith(periodTable, date);
 /// 4) NEAREST_BUSY_DAY 档锚 targetDate(resolved_today);
 /// 5) 取色不在此层(宿主按 prefs colorless + hueMap 消费 color_of)。
-/// is_grey 由调用方(带 prefs/节假日缓存的宿主)后置覆写(HolidayManager.shouldGrey 面);
-/// 本层保持 DayData::new 默认 false, 与基线未接节假日缓存的降级语义一致。
+///    is_grey 由调用方(带 prefs/节假日缓存的宿主)后置覆写(HolidayManager.shouldGrey 面);
+///    本层保持 DayData::new 默认 false, 与基线未接节假日缓存的降级语义一致。
 pub fn assemble_widget_forms(source: &WidgetWeekSource, now: NaiveDateTime) -> WidgetFormModels {
     let today = now.date();
     let resolved_today = source.resolved_today(today);

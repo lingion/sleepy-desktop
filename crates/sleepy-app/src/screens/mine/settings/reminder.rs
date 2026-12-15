@@ -20,10 +20,10 @@
 //! - :110-244 预览: 排序 startTime?:LocalTime.MAX 再 startNode; 下节课搜索窗
 //!   maxWeek.coerceAtLeast(1)*7+7 且 offset==0 要求 start>now;
 //!   courseName.ifBlank→课程, room.ifBlank→未知教室, teacher.trim 空则省略。
-//! 上游单点: trim/isBlank 走 sleepy_core::format (JDK 28 码点);
-//! toIntOrNull/isDigit 走 wakeup::compat::grammar; 门控读消费 desktop::reminder::ReminderGates
-//! (desktop-1); 日期/星期文案消费 screens::today::model::{localized_day, DAY_NAMES}
-//! (strings.xml:821-822 文案 + DateUtils.kt:118 M/d)。
+//!   上游单点: trim/isBlank 走 sleepy_core::format (JDK 28 码点);
+//!   toIntOrNull/isDigit 走 wakeup::compat::grammar; 门控读消费 desktop::reminder::ReminderGates
+//!   (desktop-1); 日期/星期文案消费 screens::today::model::{localized_day, DAY_NAMES}
+//!   (strings.xml:821-822 文案 + DateUtils.kt:118 M/d)。
 
 use crate::screens::today::model::localized_day;
 use chrono::{Datelike, NaiveDate, NaiveTime};

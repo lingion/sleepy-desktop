@@ -14,7 +14,7 @@
 //!   + exportLauncher(uri null 静默 busy=false / 写成功 ok / 写失败 fail)。
 //! - :465-475 弹窗 dismiss/Cancel: 关弹窗 + 清 pending; Merge/Overwrite:
 //!   关弹窗 → runMigrationImport。
-//! executor import/export、codec 文件清单、SqliteDaos 均消费 core 单点。
+//!   executor import/export、codec 文件清单、SqliteDaos 均消费 core 单点。
 
 use std::collections::HashSet;
 use std::path::PathBuf;

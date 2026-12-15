@@ -6,8 +6,8 @@
 //!   nearestBusyDay setter, WidgetMiscOrganizationContractTest 锁);
 //!   :196-210 高级竖排标点; :212-231 刷新按钮 iff 已放置实例非空。
 //! - 三开关 onCheckedChange (:166-170/:177-181/:203-207) 均 set + notifyDataChanged。
-//! 上游单点: 键名/默认值消费 core-2 prefs::keys (KEY_WIDGET_COLORLESS=false,
-//! KEY_WIDGET_SEPARATOR=true, KEY_VERT_PUNCT_REPLACE=false)。
+//!   上游单点: 键名/默认值消费 core-2 prefs::keys (KEY_WIDGET_COLORLESS=false,
+//!   KEY_WIDGET_SEPARATOR=true, KEY_VERT_PUNCT_REPLACE=false)。
 
 use sleepy_core::prefs::keys::{
     KEY_VERT_PUNCT_REPLACE, KEY_WIDGET_COLORLESS, KEY_WIDGET_SEPARATOR,

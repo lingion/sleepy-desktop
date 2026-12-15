@@ -6,10 +6,10 @@
 //! - :48-62 IIFE 词法捕获原生桥: 迟到结果无法冒领他次捕获的 captureId;
 //!   JSON.parse 失败/非对象/数组回 {ok:false,err:'教务响应格式无效'};
 //!   captureId 经 JSONObject.quote(安卓生产面, 消费 sleepy-jw orgjson 单点)。
-//! 时钟注入对位 JwFetchBudget(android.os.SystemClock::elapsedRealtime):
-//! 宿主生产接单调毫秒, 测试注入假钟。
-//! 超时常量 JwWebViewLoginScreen.kt:93/:96 (sg 常量与 sleepy-jw
-//! parsers::sg_bridge::eval::SG_ASSET_TIMEOUT_MS 同值, 消费单点)。
+//!   时钟注入对位 JwFetchBudget(android.os.SystemClock::elapsedRealtime):
+//!   宿主生产接单调毫秒, 测试注入假钟。
+//!   超时常量 JwWebViewLoginScreen.kt:93/:96 (sg 常量与 sleepy-jw
+//!   parsers::sg_bridge::eval::SG_ASSET_TIMEOUT_MS 同值, 消费单点)。
 
 /// 基线 FETCH_TIMEOUT_MS = 20_000L (JwWebViewLoginScreen.kt:93)。
 pub const FETCH_TIMEOUT_MS: i64 = 20_000;

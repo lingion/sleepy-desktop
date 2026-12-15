@@ -1,6 +1,6 @@
 //! screens-1 conflict: ConflictDetailReporterTest.kt(13) + ConflictDetailWeekScopeTest.kt(4)
 //! + ConflictDefaultTopPruneTest.kt 补充项逐条直译(基线 b356e2349)。
-//! core 已覆盖的聚簇/主序/簇键/prune 基本规则不重复; 此处锁详情报告与周域契约。
+//!   core 已覆盖的聚簇/主序/簇键/prune 基本规则不重复; 此处锁详情报告与周域契约。
 
 use std::collections::HashMap;
 

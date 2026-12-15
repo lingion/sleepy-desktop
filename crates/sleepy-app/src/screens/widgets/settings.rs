@@ -7,7 +7,7 @@
 //! - 点击穿透默认 false; 穿透开启时窗口收不到指针事件, 锁定位生效值与拖拽
 //!   一律按已锁定处理, 存储值保持独立, 关闭穿透即恢复;
 //! - 锁定位默认 false。
-//! 存储沿用 widgets-1 cores 同模式: raw map 进出, per-widget 动态键, 零平台依赖。
+//!   存储沿用 widgets-1 cores 同模式: raw map 进出, per-widget 动态键, 零平台依赖。
 
 use std::collections::HashMap;
 

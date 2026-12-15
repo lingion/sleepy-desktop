@@ -5,8 +5,8 @@
 //! - macOS: mach_absolute_time × timebase (发布目标是 Windows/Linux,
 //!   macOS 本机只编译验证; mach_absolute_time 在 Apple 平台休眠期间停走,
 //!   与 elapsedRealtime 有休眠语义差异, 已在报告记明, 不影响本机编译验证)。
-//! 禁进程起点时钟: back.rs last_back_at_ms 初值 0 的基线缺陷在进程起点
-//! 时钟下会让启动 2 秒内主页首击直接 Exit (见模块契约测试判别用例)。
+//!   禁进程起点时钟: back.rs last_back_at_ms 初值 0 的基线缺陷在进程起点
+//!   时钟下会让启动 2 秒内主页首击直接 Exit (见模块契约测试判别用例)。
 
 use std::cell::Cell;
 

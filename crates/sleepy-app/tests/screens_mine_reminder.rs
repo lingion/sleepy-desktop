@@ -9,9 +9,9 @@
 //! :1003-1084 (daily 卡: today/tomorrow 开关+时间行+预览),
 //! :1087-1190 (dateRules 卡恒在: off 显示 inactive, on 四子开关 enabled=dateRulesEnabled
 //! + advanced 按钮), :1192-1217 (master 门控 classDnd), :1222-1229 (reliability 恒在),
-//! :1288-1296 (时间选择器初值回退 7/22, %02d 格式化),
-//! :110-244 (预览数据: 排序 startTime?:MAX 再 startNode, 下节课搜索窗
-//! maxWeek.coerceAtLeast(1)*7+7, 今日候选须 start>now, ifBlank 回退/teacher trim)。
+//!   :1288-1296 (时间选择器初值回退 7/22, %02d 格式化),
+//!   :110-244 (预览数据: 排序 startTime?:MAX 再 startNode, 下节课搜索窗
+//!   maxWeek.coerceAtLeast(1)*7+7, 今日候选须 start>now, ifBlank 回退/teacher trim)。
 
 use chrono::{NaiveDate, NaiveTime};
 use sleepy_app::screens::mine::settings::reminder::{

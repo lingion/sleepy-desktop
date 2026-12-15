@@ -11,9 +11,9 @@
 //! - :469-489 selectTable: manualSelectDone=true + setCurrentTableId +
 //!   周语境复位 + loadCourses + repo.setDefault。
 //! - :719-724 changeWeek 越界拒绝 + weekSelectionManual=true。
-//! SchedulePresentationCache.kt:112-148 weekGreyDays: startDate blank 空集;
-//! 双灰开关全关空集; dateOfWeek 1..7 → fastComputeGreyDays。
-//! MineScreen.kt:149-151 课程数 distinctBy 键映射(screens-4 模型消费)。
+//!   SchedulePresentationCache.kt:112-148 weekGreyDays: startDate blank 空集;
+//!   双灰开关全关空集; dateOfWeek 1..7 → fastComputeGreyDays。
+//!   MineScreen.kt:149-151 课程数 distinctBy 键映射(screens-4 模型消费)。
 
 use chrono::{NaiveDate, NaiveDateTime};
 use sleepy_app::host::repo::Repo;

@@ -9,8 +9,8 @@
 //! - :489-536 RenderReadinessChecker。
 //! - JwWebViewLoginScreen.kt:2634-2674 CAPTURE_FRAMES_JS_TEMPLATE (逐字) /
 //!   :2946-2970 captureOnce (THU 替换 + "(8);" 深度) / :2973-2999 captureWithRetry。
-//! 解析器接缝 FrameParsers: 安卓直调 JwParserRegistry 等, 桌面注册表归 jw-1 批,
-//! 收口后 shell 接线批注入真实实现; 本批契约 fake 锁决策序。
+//!   解析器接缝 FrameParsers: 安卓直调 JwParserRegistry 等, 桌面注册表归 jw-1 批,
+//!   收口后 shell 接线批注入真实实现; 本批契约 fake 锁决策序。
 
 use std::collections::HashSet;
 use std::sync::OnceLock;

@@ -6,9 +6,9 @@
 //! - :167/:222-239 冷却 2000ms 按 receiverClass 全名逐卡独立;
 //!   :175-185 全局互斥按压; :187-220 失焦/暂停释放按压, 回焦/恢复清冷却。
 //! - :312/:333/:473 行框比例越界回落 1.2f。
-//! 桌面新增(DESIGN.md :135-137): 创建入口文案键 widget_create_floating_title;
-//! 「添加到桌面」pin 语义对位「创建悬浮小窗」, 创建请求模型在 create.rs。
-//! 分组/行缩放单点 = widgets-1 widgets::gallery, 本层只消费。
+//!   桌面新增(DESIGN.md :135-137): 创建入口文案键 widget_create_floating_title;
+//!   「添加到桌面」pin 语义对位「创建悬浮小窗」, 创建请求模型在 create.rs。
+//!   分组/行缩放单点 = widgets-1 widgets::gallery, 本层只消费。
 
 use std::collections::HashSet;
 

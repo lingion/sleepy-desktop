@@ -4,7 +4,7 @@
 //! - Kotlin toIntOrNull/正则全串匹配 = core::format / wakeup::compat::grammar;
 //! - 节次校验/编码 = core::time_table; 日期归一 = core::date_utils;
 //! - 智慧节次 derive/编码 = sleepy_jw::pipeline::smart_config。
-//! core-6 UndoManager 未落地: 撤回快照归写入接缝实现方, 本层无撤回栈。
+//!   core-6 UndoManager 未落地: 撤回快照归写入接缝实现方, 本层无撤回栈。
 
 use sleepy_core::format::kotlin_is_blank;
 use sleepy_core::format::kotlin_to_int;

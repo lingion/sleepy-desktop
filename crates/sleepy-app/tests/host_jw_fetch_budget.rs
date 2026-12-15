@@ -1,12 +1,12 @@
 //! host-runtime 义务 11 (sg-bridge 宿主装配面之一): JwFetchBudget 执行预算
 //! + scopeJwFetchScript 词法捕获包装。
-//! 基线(b356e2349) JwFetchBudget.kt 全文(:7-45 预算类, :48-62 包装函数):
-//! 预算只由协议结果终结, 绝不由 evaluateJavascript 返回值终结;
-//! remainingMs 仅当 id 匹配且在跑时给值, elapsed 与结果双侧钳 0;
-//! setWaiting 暂停折算剩余/恢复重新起表; complete 仅匹配 id 才 cancel;
-//! 包装以 IIFE 词法捕获原生桥, 迟到结果无法冒领他次捕获的 captureId,
-//! JSON.parse 失败/非对象/数组一律回 {ok:false,err:'教务响应格式无效'},
-//! captureId 经 JSONObject.quote 注入(安卓生产面: '/' 恒转义)。
+//!   基线(b356e2349) JwFetchBudget.kt 全文(:7-45 预算类, :48-62 包装函数):
+//!   预算只由协议结果终结, 绝不由 evaluateJavascript 返回值终结;
+//!   remainingMs 仅当 id 匹配且在跑时给值, elapsed 与结果双侧钳 0;
+//!   setWaiting 暂停折算剩余/恢复重新起表; complete 仅匹配 id 才 cancel;
+//!   包装以 IIFE 词法捕获原生桥, 迟到结果无法冒领他次捕获的 captureId,
+//!   JSON.parse 失败/非对象/数组一律回 {ok:false,err:'教务响应格式无效'},
+//!   captureId 经 JSONObject.quote 注入(安卓生产面: '/' 恒转义)。
 
 use std::cell::Cell;
 use std::rc::Rc;

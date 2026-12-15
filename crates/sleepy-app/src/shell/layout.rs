@@ -8,7 +8,7 @@
 //! - :784/:810 两半 weight(1f) 等分; :786/:812 clip RoundedCornerShape(16.dp)。
 //! - :803 沟槽 width(12.dp) 背景色。
 //! - :652 effectiveRightTab = currentTab == Schedule ? Today : currentTab。
-//! 桌面 dp 换算: egui 逻辑像素即 dp (pixels_per_point 处理 DPI)。
+//!   桌面 dp 换算: egui 逻辑像素即 dp (pixels_per_point 处理 DPI)。
 
 /// 双栏宽度阈: M3 WindowWidthSizeClass.Compact 上界 (宽 >= 600dp 非 Compact)。
 pub const SPLIT_MIN_WIDTH: f32 = 600.0;

@@ -1,8 +1,8 @@
 //! host-runtime 义务 1: WakeUp fetchScheduleJson 网络链(app 层实体)。
 //! 基线 WakeUpShareClient.kt:56-115(两段 POST/15s 超时/头部/vendor 中文错误文案)
 //! + ImportSheet.kt:1962-1996 buildImportPreview 消费链。
-//! 网络实体注入假 transport, 本机零真实外呼; reqwest 生产适配器只做编译验证,
-//! 真实网络行为列 CI 冒烟清单。
+//!   网络实体注入假 transport, 本机零真实外呼; reqwest 生产适配器只做编译验证,
+//!   真实网络行为列 CI 冒烟清单。
 
 use sleepy_app::desktop::wakeup_client::{
     fetch_schedule_json_with, form_headers, PostReply, WakeUpTransport, CONNECT_TIMEOUT_MS,

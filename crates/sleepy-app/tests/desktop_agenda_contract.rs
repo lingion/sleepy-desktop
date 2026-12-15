@@ -1,7 +1,7 @@
 //! desktop-1 汇总通知议程契约:
 //! - DailyScheduleSummaryTest.kt 6 条 + DailyAgendaTest.kt 13 条逐条移植。
 //! - LoadedDailyAgenda 抑制语义 (DailyAgendaLoader.kt:24: enabled 非空而 active 全空 → suppressed)。
-//! 中文兜底串来自基线 strings.xml :900-906 :1222-1233, 文案逐字。
+//!   中文兜底串来自基线 strings.xml :900-906 :1222-1233, 文案逐字。
 
 use chrono::{NaiveDate, NaiveTime};
 use sleepy_app::desktop::agenda::{

@@ -11,12 +11,12 @@
 //! - :469-489 selectTable: manualSelectDone + setCurrentTableId + 周语境复位 +
 //!   loadCourses + repo.setDefault(失败静默, 基线 try/catch)。
 //! - :719-724 changeWeek: 越界拒绝, 命中 → selectedWeek + weekSelectionManual。
-//! SchedulePresentationCache.kt:112-148 weekGreyDays: startDate blank 空集;
-//! 双灰开关全关空集; dateOfWeek(1..7) → HolidayManager.fastComputeGreyDays。
-//! HolidayManager.kt:59-104 getCachedYearEntries: holiday_entries_<year> +
-//! _loaded 同文件缓存, 只读缓存零网络(网络刷新归 CI 平台面)。
-//! 基线协程流折算: loadTables/loadCourses 拆为宿主显式两步(单线程等价,
-//! main.rs 帧循环先 load_tables 再 load_courses), 语义分支逐条对位。
+//!   SchedulePresentationCache.kt:112-148 weekGreyDays: startDate blank 空集;
+//!   双灰开关全关空集; dateOfWeek(1..7) → HolidayManager.fastComputeGreyDays。
+//!   HolidayManager.kt:59-104 getCachedYearEntries: holiday_entries_<year> +
+//!   _loaded 同文件缓存, 只读缓存零网络(网络刷新归 CI 平台面)。
+//!   基线协程流折算: loadTables/loadCourses 拆为宿主显式两步(单线程等价,
+//!   main.rs 帧循环先 load_tables 再 load_courses), 语义分支逐条对位。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

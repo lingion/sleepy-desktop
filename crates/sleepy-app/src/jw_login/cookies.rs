@@ -8,8 +8,8 @@
 //!   (downloadUrl) 与下载 UA。
 //! - JwImportActivity.kt:513-521 — 诊断包 cookie 全量值 getCookie(webView.url),
 //!   空串归 None。
-//! 真实 jar (wry WebView::cookies_for_url / reqwest cookie_store) 接线归
-//! shell-3 平台批; 本文件决策逻辑全部本批可测。
+//!   真实 jar (wry WebView::cookies_for_url / reqwest cookie_store) 接线归
+//!   shell-3 平台批; 本文件决策逻辑全部本批可测。
 
 use crate::jw_login::config::uri_host;
 

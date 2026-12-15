@@ -3,8 +3,8 @@
 //! + applyGroupColorDraft(:1153) + applySavedGroupColorToUncoloredRows(:1170)
 //! + buildCourseEntity(:1185) + irregularOptionsSummary(:1317)
 //! + weekSpanOf/toggleWeek/weeksFromRange/weekBoundsForSave(:2333-2353)。
-//! Compose mutableStateOf 折算为普通可变字段; 幽灵/折叠派生口径逐字保留。
-//! 上游单点(只读消费): time_to_node/encode_selected_weeks/kotlin_trim/has_custom_color。
+//!   Compose mutableStateOf 折算为普通可变字段; 幽灵/折叠派生口径逐字保留。
+//!   上游单点(只读消费): time_to_node/encode_selected_weeks/kotlin_trim/has_custom_color。
 
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::model::{course_color_mode, encode_selected_weeks, Course};

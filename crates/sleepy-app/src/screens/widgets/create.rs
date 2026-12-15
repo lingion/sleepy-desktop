@@ -9,15 +9,15 @@
 //! - WidgetGalleryScreen.kt:227-233 NOT_SUPPORTED/FAILED → widget_add_unsupported_hint;
 //!   REQUESTED → 仅释放按压。
 //! - WidgetConfigureCore.kt:24 FIRST_ADD_BINDING=0 哨兵; :34 两路决策。
-//! 语义对位: 预检 = 平台壳能力探测(无边框置顶 viewport 可创建); requestPin =
-//! 壳层创建请求; callback 身份保留常量与 requestCode 语义供壳层回灌实例 id。
-//! 单点消费(widgets-1): forms::all_widget_variants、size::pick_size_dp/
-//! fallback_size_dp、cores::configure/binding/edit::display_binding。
-//! java_string_hash_code: 复用同 crate 既有 pub 单点
-//! theme::course_color::java_string_hash_code(公式逐字相同), 本模块只 re-export;
-//! 修正前本模块曾另写一份(审查 F2: 实为仓内第五份/sleepy-app 内第二份), 已删。
-//! 该函数全仓仍有多份(core helpers/schedule_exporter、sleepy-jw common), core
-//! 收敛挂账与 roundToInt 同口径, 各消费点随迁。
+//!   语义对位: 预检 = 平台壳能力探测(无边框置顶 viewport 可创建); requestPin =
+//!   壳层创建请求; callback 身份保留常量与 requestCode 语义供壳层回灌实例 id。
+//!   单点消费(widgets-1): forms::all_widget_variants、size::pick_size_dp/
+//!   fallback_size_dp、cores::configure/binding/edit::display_binding。
+//!   java_string_hash_code: 复用同 crate 既有 pub 单点
+//!   theme::course_color::java_string_hash_code(公式逐字相同), 本模块只 re-export;
+//!   修正前本模块曾另写一份(审查 F2: 实为仓内第五份/sleepy-app 内第二份), 已删。
+//!   该函数全仓仍有多份(core helpers/schedule_exporter、sleepy-jw common), core
+//!   收敛挂账与 roundToInt 同口径, 各消费点随迁。
 
 use std::collections::HashMap;
 

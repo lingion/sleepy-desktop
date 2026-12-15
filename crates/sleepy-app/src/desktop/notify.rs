@@ -3,9 +3,9 @@
 //! - DailyNotifyReceiver :590-606 / TomorrowNotifyReceiver :609-625 (触发时重查开关)。
 //! - sendScheduleSummary :627-703 (标题/首课行/展开预览/来源计数)。
 //! - DailyAgendaLoader.kt:24 抑制语义 (enabled 非空而 active 全空 → 整体静默)。
-//! 文案逐字来自 strings.xml :900-910 :1223-1233。
-//! 平台落地抽 NotificationSink; TODO(平台壳/CI): notify-rust 4.19 Notification::new
-//! 接线归 shell-3, 本机禁真通知 (固件禁令), CI 冒烟。
+//!   文案逐字来自 strings.xml :900-910 :1223-1233。
+//!   平台落地抽 NotificationSink; TODO(平台壳/CI): notify-rust 4.19 Notification::new
+//!   接线归 shell-3, 本机禁真通知 (固件禁令), CI 冒烟。
 
 use super::agenda::DailyAgenda;
 use super::dnd::is_currently_in_class;

@@ -2,8 +2,8 @@
 //! 对位基线 MainActivity.handleDeepLinkIntent(:210-216 pendingImportText
 //! 挂槽) + LaunchedEffect(pendingImportText)(:287-291 currentTab=Manage
 //! + openAddTable) + ImportSheet LaunchedEffect(:220-236 take 即清 →
-//! buildImportPreview)。本层零 GUI: drain 产效果列表, 焦点/导航/解析
-//! 副作用由 ShellApp 帧循环消费。
+//!   buildImportPreview)。本层零 GUI: drain 产效果列表, 焦点/导航/解析
+//!   副作用由 ShellApp 帧循环消费。
 
 use std::sync::mpsc::Receiver;
 

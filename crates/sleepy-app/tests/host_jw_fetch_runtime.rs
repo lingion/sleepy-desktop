@@ -11,8 +11,8 @@
 //! - :196-212 cancelCapture: budget.cancel + sgInteraction.cancelSession +
 //!   shim cancelSession(quote(sessionId)) 注入。
 //! - :877-881 onWaitingChanged: setWaiting(id, waiting); !waiting 重排超时。
-//! 桌面缝: postDelayed → 宿主帧 tick 驱动的多定时器到期表(基线可叠定时器,
-//! 每个到期回调独立判预算, 语义逐条对位); 真实 WebView evaluate 归 CI。
+//!   桌面缝: postDelayed → 宿主帧 tick 驱动的多定时器到期表(基线可叠定时器,
+//!   每个到期回调独立判预算, 语义逐条对位); 真实 WebView evaluate 归 CI。
 
 use std::cell::Cell;
 use std::rc::Rc;

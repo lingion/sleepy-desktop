@@ -9,8 +9,8 @@
 //! - ScheduleViewModel.kt:461 loadCourses 发射面通知; :488 selectTable 在
 //!   repo.setDefault 之后再通知(切表链合计三次: :461+:512+:488);
 //!   :527 duplicateTable 通知(宿主 confirm_copy 消费点对位, bin 锁)。
-//! 请求形态沿用 backup_chain.refresh_widgets_requests 先例: 私有计数 +
-//! pub getter, 桌面小组件平台批消费(平台面归 CI, 本批只产请求)。
+//!   请求形态沿用 backup_chain.refresh_widgets_requests 先例: 私有计数 +
+//!   pub getter, 桌面小组件平台批消费(平台面归 CI, 本批只产请求)。
 
 use chrono::{NaiveDate, NaiveDateTime};
 use sleepy_app::host::repo::Repo;

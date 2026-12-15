@@ -12,15 +12,15 @@
 //! - FeedbackComposerTest 7 例 → feedback_*
 //! - QqJoinTest 4 例 → qq_*
 //! - UpdateChangelogDialog 状态机 (无独立测试类, 源码抽取) → update_state_* / update_dialog_*
-//! 基线证据 (冻结 b356e2349): AboutScreen.kt:318-608 卡序, :657-659 三外链常量,
-//! :129-137 七次连点, :207-258 更新状态机, :429-435 自动检查开关;
-//! UpdateChangelogDialog.kt:36-44 状态定义, :56-83 弹窗门与 dismiss 闸,
-//! :132-216 按钮布局; UpdateInfo.kt:32-52 parseReleaseJson (assets 序优先,
-//! 镜像改写), :80-139 parseMirrorPage; MarkdownBlocks.kt 全文;
-//! UnlockTapCounter.kt:14-41 (7 次 / 60000ms 滑动窗, > 才重置);
-//! FeedbackComposer.kt / QqJoin.kt / VersionUtils.kt 全文。
-//! 资产实物: assets/ATTRIBUTIONS.json (193 条) + PARSERS_NOTICE.json (1 条) +
-//! notices/ 6 份 + release-notes-v1.1.0.md, sha256 与参照树逐一相同。
+//!   基线证据 (冻结 b356e2349): AboutScreen.kt:318-608 卡序, :657-659 三外链常量,
+//!   :129-137 七次连点, :207-258 更新状态机, :429-435 自动检查开关;
+//!   UpdateChangelogDialog.kt:36-44 状态定义, :56-83 弹窗门与 dismiss 闸,
+//!   :132-216 按钮布局; UpdateInfo.kt:32-52 parseReleaseJson (assets 序优先,
+//!   镜像改写), :80-139 parseMirrorPage; MarkdownBlocks.kt 全文;
+//!   UnlockTapCounter.kt:14-41 (7 次 / 60000ms 滑动窗, > 才重置);
+//!   FeedbackComposer.kt / QqJoin.kt / VersionUtils.kt 全文。
+//!   资产实物: assets/ATTRIBUTIONS.json (193 条) + PARSERS_NOTICE.json (1 条) +
+//!   notices/ 6 份 + release-notes-v1.1.0.md, sha256 与参照树逐一相同。
 
 // 测试内 SHA-256 (FIPS 180-4 参考实现): 资产逐字节锁用, 不引入新依赖
 // (根 Cargo.toml 归控制器)。以 FIPS 已知向量自校后再消费。

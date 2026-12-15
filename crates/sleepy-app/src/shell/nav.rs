@@ -5,8 +5,8 @@
 //!   走 SleepyGlasmioDockHost (玻璃 Dock), 否则 PillNavigationBar(dock=true)。
 //! - :904 else 贴底 → LiquidGlass 走 GlassAttachedNavigationBar(:910-968),
 //!   Classic 走官方 NavigationBar(:969-1000)。
-//! 桌面对位: 安卓 API 31 门槛换成 wgpu 玻璃管线初始化成败 (bool 注入);
-//! 管线失败时 LiquidGlass 样式降级到经典形态, 不黑屏。
+//!   桌面对位: 安卓 API 31 门槛换成 wgpu 玻璃管线初始化成败 (bool 注入);
+//!   管线失败时 LiquidGlass 样式降级到经典形态, 不黑屏。
 
 /// 应用材质选择 (接缝参数): 调用方从 sleepy-core prefs UiStyle 注入
 /// (Classic/LiquidGlass 同名映射)。shell 层不直接依赖 core 存储层,

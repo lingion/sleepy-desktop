@@ -13,11 +13,11 @@
 //!   三表 deleteAll → period→table→course 顺序重插 → setDefault;
 //!   restoring 抑制捕获; redo 槽/对称回填消费 core UndoManager 单点。
 //! - :884-893 pruneDefaultTopPrefs 消费 core conflict 单点。
-//! TableSelection.kt resolveSelectedTableId 全文逐行。
-//! ScheduleImportStore 适配语义对位 jw-1 闭批 MemStore 参考实现
-//! (pipeline_preview.rs:121): 裸 DAO 写 + 显式 capture_undo;
-//! 事务 atomic 以 BEGIN/SAVEPOINT 对位 db.withTransaction(可嵌套)。
-//! hue 落库消费 theme::course_color::WriteGlue 单点 + SqlCourseColorDao。
+//!   TableSelection.kt resolveSelectedTableId 全文逐行。
+//!   ScheduleImportStore 适配语义对位 jw-1 闭批 MemStore 参考实现
+//!   (pipeline_preview.rs:121): 裸 DAO 写 + 显式 capture_undo;
+//!   事务 atomic 以 BEGIN/SAVEPOINT 对位 db.withTransaction(可嵌套)。
+//!   hue 落库消费 theme::course_color::WriteGlue 单点 + SqlCourseColorDao。
 
 use rusqlite::Connection;
 use sleepy_core::conflict::prune_conflict_default_top;

@@ -5,7 +5,7 @@
 //! - util/GridSeparatorGeometry.kt(全文 24 行): 竖线分段。
 //! - ui/component/CourseTableView.kt:321-507/623/1739/1835-1838: 缩放联动/前缀和/列宽/圆角。
 //! - util/TimeTableUtils.kt:241-248: 占位行文字适配与展开权重。
-//! 纯内存, 禁 GUI/GPU。几何口径与安卓逐位一致(f32 运算顺序保持)。
+//!   纯内存, 禁 GUI/GPU。几何口径与安卓逐位一致(f32 运算顺序保持)。
 
 use std::collections::{HashMap, HashSet};
 

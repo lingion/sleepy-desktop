@@ -61,8 +61,8 @@ fn rotation_tessellation_options() -> TessellationOptions {
 /// - 预算单位高: `EguiMeasure::new(painter, FontFamily::Proportional)`,
 ///   text_size=1(NORMAL,measurePaint 无 typeface);
 /// - 绘制截断: `EguiMeasure::new(painter, bold_family())`,text_size=charSize。
-/// 已知偏差(报告记录):egui 字号/行宽经 GUI_ROUNDING 量化,与 Android
-/// 亚像素 advance 有亚像素差;契约锁走固定度量表,像素级对照归 CI 金像轨。
+///   已知偏差(报告记录):egui 字号/行宽经 GUI_ROUNDING 量化,与 Android
+///   亚像素 advance 有亚像素差;契约锁走固定度量表,像素级对照归 CI 金像轨。
 pub struct EguiMeasure<'a> {
     painter: &'a Painter,
     family: FontFamily,

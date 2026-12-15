@@ -7,10 +7,10 @@
 //!   :116-158 编辑分组 三段 SegmentedSwitcher + TextField;
 //!   :125 selected = depth==0→0 / depth<0→2 / else→1;
 //!   :126-131 onSelect: 0→0, 2→-1, else→customDepth.toIntOrNull>0 ?: 5;
-//!     mode==1 时 customDepth=next.toString();
+//!   mode==1 时 customDepth=next.toString();
 //!   :134 TextField 可见 iff undoDepth>0;
 //!   :137-141 onValueChange: length<=6 (UTF-16 码元) && 每 char.isDigit (BMP Nd) 才收;
-//!     toIntOrNull>0 才持久化;
+//!   toIntOrNull>0 才持久化;
 //!   :145 isError = customDepth.toIntOrNull?.{>0} != true。
 //!
 //! 上游单点: toIntOrNull/isDigit 走 sleepy_core::format::{java_parse_int},

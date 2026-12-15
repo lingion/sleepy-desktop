@@ -16,15 +16,15 @@
 //! - TodayWidgetAppearance.kt:73-127 存储门面(四键/规整/钳制/custom_bg_colors);
 //! - WidgetAppearancePreview.kt:22-40 样本课(负 id 不入库); :79-89 loadToday 决策;
 //!   :91-113 loadTwoDay 决策(最近有课日双日窗); :42-77 loadOtherBitmap 尺寸路由。
-//! 基线测试对位: WidgetEditCoreTest 6(widgets-1 已锁) / WidgetEditPreviewOrderTest 1 /
-//! WidgetGalleryEmpiricalTest 之外的编辑页 UI 决策折算 / WidgetAppearancePreviewTest
-//! 前 5 例+第 10 例(6-9 例导航 toggle 属实例数据管线, 记档归渲染/实例批) /
-//! WeekGridWideShapeScreenTest 1 / WeekGridWideEmpiricalStressTest 1 /
-//! WeekGridWidePreviewTest 7 例中决策可折算部分。
-//! widgets-1 去重: display_binding/filter_available_tables/configure/scroll/compact/
-//! binding raw 核心、wide_settings_read/write/remove、resolve_wide_preview_status、
-//! normalize_hex/add_custom_color/remove_custom_color、find_nearest_busy_days、
-//! week_grid_minimum_today_data 全部只消费。
+//!   基线测试对位: WidgetEditCoreTest 6(widgets-1 已锁) / WidgetEditPreviewOrderTest 1 /
+//!   WidgetGalleryEmpiricalTest 之外的编辑页 UI 决策折算 / WidgetAppearancePreviewTest
+//!   前 5 例+第 10 例(6-9 例导航 toggle 属实例数据管线, 记档归渲染/实例批) /
+//!   WeekGridWideShapeScreenTest 1 / WeekGridWideEmpiricalStressTest 1 /
+//!   WeekGridWidePreviewTest 7 例中决策可折算部分。
+//!   widgets-1 去重: display_binding/filter_available_tables/configure/scroll/compact/
+//!   binding raw 核心、wide_settings_read/write/remove、resolve_wide_preview_status、
+//!   normalize_hex/add_custom_color/remove_custom_color、find_nearest_busy_days、
+//!   week_grid_minimum_today_data 全部只消费。
 
 use std::collections::{BTreeMap, HashMap};
 

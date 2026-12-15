@@ -4,9 +4,9 @@
 //! - :130 副标题 = tableName ?: widget_edit_default_label; :132 标题 = displayNameRes。
 //! - :48-49/:67-75 右上「＋」恒在(进画廊); :56-62 ON_RESUME 重扫由壳层触发,
 //!   决策层表现为用新实例集整页重建(build_management_page 无内部缓存)。
-//! 删除守卫: 基线管理页无删除入口(逐字核验无 delete 路径); 实例删除走宿主
-//! onDeleted 回调, 清理清单按基类分列(WidgetBindingCleanupWiringTest 六基类)。
-//! 行构建单点 = widgets-1 widgets::management::build_placed_items, 本层只消费。
+//!   删除守卫: 基线管理页无删除入口(逐字核验无 delete 路径); 实例删除走宿主
+//!   onDeleted 回调, 清理清单按基类分列(WidgetBindingCleanupWiringTest 六基类)。
+//!   行构建单点 = widgets-1 widgets::management::build_placed_items, 本层只消费。
 
 use crate::widgets::management::PlacedWidgetItem;
 

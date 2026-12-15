@@ -4,8 +4,8 @@
 //! - 灰日判定(按 card.date 查 day.isGrey, :198)与配色 alpha 矩阵(:200-206);
 //! - 卡片圆角 min(6d, h/4)(:203) 与删除线开关(:207);
 //! - 背景/表头/分隔线/卡片文字落 Painter(:148-222)。
-//! 文字度量以闭包注入(对位 TextPaint.fontMetrics)。
-//! 像素级验证归 CI 金像轨; 本机只过 cargo check。
+//!   文字度量以闭包注入(对位 TextPaint.fontMetrics)。
+//!   像素级验证归 CI 金像轨; 本机只过 cargo check。
 
 use egui::{pos2, Align2, Color32, FontFamily, FontId, Painter, Rect, Stroke, StrokeKind};
 

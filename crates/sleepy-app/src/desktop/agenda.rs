@@ -1,7 +1,7 @@
 //! 每日/明日汇总议程纯函数 (基线 b356e2349):
 //! widget/notification/DailyScheduleSummary.kt (:21-35) + DailyAgenda.kt (:33-86)
 //! + DailyAgendaLoader.kt 抑制语义 (:24)。文案兜底串来自 strings.xml :1225/:1229/:910。
-//! desktop-1 批产出; core 侧 screens/widgets 批可直接消费本模块。
+//!   desktop-1 批产出; core 侧 screens/widgets 批可直接消费本模块。
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use sleepy_core::model::{Course, TimeTable};

@@ -19,9 +19,9 @@
 //!   :321-330 三分支 passwordForTest/passwordToSave;
 //!   :379-410 远端弹窗空文案 vs keyed(fileName) 列表, 明细 ifBlank→未知 + 大小;
 //!   :419-423 formatBackupSize B/KB/MB, %.1f Locale.ROOT (HALF_UP)。
-//! 接缝归属: WebDAV 传输/URL 校验/凭据加解密归 core-6 (sleepy-core/src/backup,
-//! WebDavClient.kt target():175-204 与 CredentialStore 不在本批实现);
-//! 守卫常量以 WebDavGuards 显式参数注入, core-6 收口后切消费其常量。
+//!   接缝归属: WebDAV 传输/URL 校验/凭据加解密归 core-6 (sleepy-core/src/backup,
+//!   WebDavClient.kt target():175-204 与 CredentialStore 不在本批实现);
+//!   守卫常量以 WebDavGuards 显式参数注入, core-6 收口后切消费其常量。
 
 use sleepy_app::screens::mine::backup_form::{
     backup_page_rows, format_backup_size, import_dialog_buttons, import_done_toast,

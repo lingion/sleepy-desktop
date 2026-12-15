@@ -3,7 +3,7 @@
 //! - 放弃未保存新表: deletePeriodTable(id, onlyIfUnbound=true), 被绑定则保留;
 //! - 用户明确删除既有表: 允许带绑定删除, 仓库事务先把共享作息冻结进各绑定课表
 //!   (core::period_deletion::delete_period_table_atomically, 本层零第二份事务)。
-//! 预览算法/唯一名/撞名消费 core::time_table 与 jw import_policy 单点。
+//!   预览算法/唯一名/撞名消费 core::time_table 与 jw import_policy 单点。
 
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::model::{Course, PeriodTable, TimeTable};

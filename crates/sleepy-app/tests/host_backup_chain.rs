@@ -9,7 +9,7 @@
 //! - :186-195 importLauncher: 读失败 → import_fail; 成功 → pending + 弹窗。
 //! - :198-215 export 点击闸(双 busy) + launcher(uri null 静默 / 写成功 ok /
 //!   写失败 fail; finally busy=false)。
-//! prefs 文件清单消费 core codec 常量单点; executor import/export 消费 core 单点。
+//!   prefs 文件清单消费 core codec 常量单点; executor import/export 消费 core 单点。
 
 use std::cell::Cell;
 use std::rc::Rc;

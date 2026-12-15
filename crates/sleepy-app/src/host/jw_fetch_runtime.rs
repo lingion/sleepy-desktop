@@ -9,10 +9,10 @@
 //! - :196-212 cancelCapture: budget.cancel + interaction.cancelSession +
 //!   shim cancelSession(JSONObject.quote(sessionId)) 注入。
 //! - :877-881 onWaitingChanged: setWaiting; !waiting 重排超时。
-//! 桌面缝: WebView.postDelayed → 宿主帧 tick 驱动的到期表(基线定时器
-//! 可叠, 每个到期回调独立判预算); evaluate 产物返回给宿主在真实 wry
-//! WebView 执行(本机禁 WebView, CI 冒烟); shim 取消脚本经
-//! take_pending_scripts 交宿主注入, quote 消费 orgjson 安卓生产面单点。
+//!   桌面缝: WebView.postDelayed → 宿主帧 tick 驱动的到期表(基线定时器
+//!   可叠, 每个到期回调独立判预算); evaluate 产物返回给宿主在真实 wry
+//!   WebView 执行(本机禁 WebView, CI 冒烟); shim 取消脚本经
+//!   take_pending_scripts 交宿主注入, quote 消费 orgjson 安卓生产面单点。
 
 use sleepy_jw::catalog::School;
 use sleepy_jw::parsers::sg_bridge::interaction::SgInteraction;

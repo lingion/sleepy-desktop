@@ -7,8 +7,8 @@
 //! - :493-591 detectProtocolFromHtmlImpl(一次性 lowercase + title 原文);
 //! - :597-606 extractTitle(indexOf 截窗, 不依赖 Jsoup);
 //! - :611-645 detectProtocolHitFeatures(命中特征表, 顺序逐字)。
-//! Kotlin Regex.matches = 整串匹配 → 模式包 ^(?:...)$;
-//! containsMatchIn = 子串搜索 → is_match 原样。
+//!   Kotlin Regex.matches = 整串匹配 → 模式包 ^(?:...)$;
+//!   containsMatchIn = 子串搜索 → is_match 原样。
 
 use std::sync::OnceLock;
 

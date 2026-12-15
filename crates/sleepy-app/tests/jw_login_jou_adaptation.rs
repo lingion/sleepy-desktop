@@ -5,7 +5,7 @@
 //! 3. logout redirect script is a hard login fingerprint (:103-114)
 //! 4. classify marks jou expiry SESSION_EXPIRED with logout-redirect (:119-132)
 //! 5. schools json JOU entry sorted between jiangsugongcheng and jiangxi (:190-204)
-//! 课表形态第 6 例已由 jw-4 parsers_secondary_zf_old 落位, 此处只锁宿主 4+1。
+//!    课表形态第 6 例已由 jw-4 parsers_secondary_zf_old 落位, 此处只锁宿主 4+1。
 
 use sleepy_app::jw_login::detect::looks_like_login_page;
 use sleepy_app::jw_login::diagnostics::{classify, DiagCategory};

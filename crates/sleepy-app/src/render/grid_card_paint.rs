@@ -7,7 +7,7 @@
 //!   theme/course_color 取色层供给(本层只收 base_color u32);
 //! - 截断/堆叠走 glass-4 fit_vertical_name + layout_name;
 //! - 教室角标字号档位(:887)与预留带钳制(:201-210), 截断走 room_label_text。
-//! 禁重写任何决策/几何/文案逻辑; Paint.measureText 经 Measure trait 注入。
+//!   禁重写任何决策/几何/文案逻辑; Paint.measureText 经 Measure trait 注入。
 
 use egui::{Color32, FontFamily, FontId, Painter, Rect, Stroke};
 use sleepy_glass::vertical::layout::{

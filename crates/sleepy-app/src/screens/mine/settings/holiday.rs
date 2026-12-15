@@ -21,8 +21,8 @@
 //!   start 错误 = 非空白且解析失败; end 错误 = 非空白且(解析失败或 start 合法时 end<start);
 //!   非法提示 = 非 valid 且任一段非空白; 保存 name.trim(); 新段默认当年 1 月 1 日。
 //! - :524-555 数据源刷新按钮固定 48dp 触控位, loading 时转圈不可点。
-//! 上游单点: merge_segments/aggregate 合并归 sleepy_core::prefs::holiday (core-5),
-//! is_orphan_for/transfer_for 直接消费; 日期文案 shortDateSlash 与 localized_day 复用既有单点。
+//!   上游单点: merge_segments/aggregate 合并归 sleepy_core::prefs::holiday (core-5),
+//!   is_orphan_for/transfer_for 直接消费; 日期文案 shortDateSlash 与 localized_day 复用既有单点。
 
 use std::collections::{BTreeSet, HashSet};
 

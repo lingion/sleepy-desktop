@@ -19,8 +19,8 @@
 //!   :728-737 colorless 隐藏重排按钮。
 //! - :380-408 编辑器 overlay: 保存无条件切主题键 custom:<id>; 删除当前主题
 //!   回落 default (与 unknown-key 回落语义一致)。
-//! 上游单点: 色相公式/规划/锚点全部消费 theme::course_color (已有移植);
-//! 常量消费 core-2 prefs::keys; 主题键前缀消费 theme::palette。
+//!   上游单点: 色相公式/规划/锚点全部消费 theme::course_color (已有移植);
+//!   常量消费 core-2 prefs::keys; 主题键前缀消费 theme::palette。
 
 use crate::theme::course_color::{plan_hues_for_groups, stable_hue};
 use crate::theme::palette::{CUSTOM_KEY_PREFIX, KEY_DEFAULT};

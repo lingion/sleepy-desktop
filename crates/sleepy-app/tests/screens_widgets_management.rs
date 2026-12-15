@@ -9,8 +9,8 @@
 //! - 删除守卫: 管理页基线没有删除行(全文无 delete 路径, 逐字核验);
 //!   实例删除走 receiver onDeleted 宿主回调, 清理清单按基类分列
 //!   (WidgetBindingCleanupWiringTest 3 例折算为清理清单决策锁)。
-//! widgets-1 去重: build_placed_items(行构建)/tap_request_code(路由)已在
-//! widgets::management 与 widgets_gallery_management_contract.rs 锁定, 本批只消费不重译。
+//!   widgets-1 去重: build_placed_items(行构建)/tap_request_code(路由)已在
+//!   widgets::management 与 widgets_gallery_management_contract.rs 锁定, 本批只消费不重译。
 
 use sleepy_app::screens::widgets::management::{
     build_management_page, cleanup_plan_for, is_known_receiver, ManagementAction,

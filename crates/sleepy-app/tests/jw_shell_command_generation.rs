@@ -8,7 +8,7 @@
 //! 2. GatedChannelViewportScheduler: 300ms 回投路登记时记代次, 到点代次
 //!    已变(重建发生)则丢弃不投 — 旧代定时器穿不过重建;
 //! 3. open/rebuild 生产接线换用上述两件(源扫描锁, GUI 禁跑)。
-//! 锁定契约的裸通道生产件与 drain_login_shell_commands 语义零改动。
+//!    锁定契约的裸通道生产件与 drain_login_shell_commands 语义零改动。
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;

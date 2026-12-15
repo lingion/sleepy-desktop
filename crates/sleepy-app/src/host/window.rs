@@ -3,7 +3,7 @@
 //! 吃掉的量依赖渲染顺序), 判定输入必须是窗口矩形:
 //! - 物理 inner_size (frame.winit_window().inner_size()) ÷ pixels_per_point;
 //! - egui viewport 逻辑矩形 (ctx.viewport_rect(), 已是逻辑像素)。
-//! 两路等价; 600dp 边界对位 shell_layout_contract 黄金值。
+//!   两路等价; 600dp 边界对位 shell_layout_contract 黄金值。
 
 /// 窗口逻辑尺寸 (逻辑像素 = dp, shell/layout.rs 桌面 dp 换算约定)。
 #[derive(Debug, Clone, Copy, PartialEq)]

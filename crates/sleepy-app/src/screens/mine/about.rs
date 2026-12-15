@@ -21,9 +21,9 @@
 //!   QqJoin.urlEncode 保留集 Android Uri.encode)。
 //! - UpdateManager.kt:107/:119 进度 total.coerceAtLeast(1) + coerceIn(0,100);
 //!   下载失败镜像→直连回退一次 (传输层归 shell 批, 本层只留纯决策)。
-//! 资产实物: assets/ 下 ATTRIBUTIONS.json(193 条)/PARSERS_NOTICE.json(1 条)/
-//! notices 6 份/release-notes-v1.1.0.md, 从参照树逐字节复制, sha256 已核验一致;
-//! 禁编造清单 — 条目数/分组/首条 notice 由契约测试锁。
+//!   资产实物: assets/ 下 ATTRIBUTIONS.json(193 条)/PARSERS_NOTICE.json(1 条)/
+//!   notices 6 份/release-notes-v1.1.0.md, 从参照树逐字节复制, sha256 已核验一致;
+//!   禁编造清单 — 条目数/分组/首条 notice 由契约测试锁。
 
 use fancy_regex::Regex;
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};

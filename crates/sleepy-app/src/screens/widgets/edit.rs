@@ -9,13 +9,13 @@
 //!   opacity==0 → 85、当前底色命中才清并落库。
 //! - 滑杆 :236-259 roundToInt + coerce + 去重写; 幽灵基线进页采样一次。
 //! - 预览 :22-113 样本负 id 不入库; loadToday/loadTwoDay 决策; :42-76 位图路由尺寸。
-//! 单点消费(widgets-1): cores::edit::display_binding/filter_available_tables、
-//! cores::scroll/compact_window 读写与 resolve、wide_layout::wide_settings_read、
-//! mode_for_receiver_name、appearance 之 normalize_hex/add_custom_color/
-//! remove_custom_color/parse_custom_colors/serialize_custom_colors、preview::WidePreviewStatus。
-//! roundToInt: 仓内已有两份私有副本(theme/custom.rs f32_round_to_int 与
-//! widgets/appearance.rs kotlin_round_to_int); 本模块沿用同一公式并记档,
-//! 待 core 提供公共单点时随迁(与 widgets-1 W4/W5 递延同口径, 禁当第三份长期留存)。
+//!   单点消费(widgets-1): cores::edit::display_binding/filter_available_tables、
+//!   cores::scroll/compact_window 读写与 resolve、wide_layout::wide_settings_read、
+//!   mode_for_receiver_name、appearance 之 normalize_hex/add_custom_color/
+//!   remove_custom_color/parse_custom_colors/serialize_custom_colors、preview::WidePreviewStatus。
+//!   roundToInt: 仓内已有两份私有副本(theme/custom.rs f32_round_to_int 与
+//!   widgets/appearance.rs kotlin_round_to_int); 本模块沿用同一公式并记档,
+//!   待 core 提供公共单点时随迁(与 widgets-1 W4/W5 递延同口径, 禁当第三份长期留存)。
 
 use std::collections::{BTreeMap, HashMap};
 

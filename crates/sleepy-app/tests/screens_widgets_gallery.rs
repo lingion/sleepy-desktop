@@ -11,8 +11,8 @@
 //! - :312/:333/:473 行框比例越界回落 1.2f; :488-492 奇数项补空占位。
 //! - 桌面新增(DESIGN.md :135-137 + 用户裁决): 创建入口文案键
 //!   widget_create_floating_title; pin 三态 → 创建结果三态语义对位见 create.rs。
-//! widgets-1 去重: build_groups / row_box_aspect_ratios(分组/行缩放)已在
-//! widgets::gallery 与 widgets_gallery_management_contract.rs 锁定, 本批只消费。
+//!   widgets-1 去重: build_groups / row_box_aspect_ratios(分组/行缩放)已在
+//!   widgets::gallery 与 widgets_gallery_management_contract.rs 锁定, 本批只消费。
 
 use sleepy_app::screens::widgets::gallery::{
     box_ratio_at, build_gallery_rows, card_enabled, collapsed_display_name, expanded_display_name,

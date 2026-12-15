@@ -13,9 +13,9 @@
 //! - ScheduleScreen.kt:168 remember(selectedTableId, selectedWeek) 重建选区态。
 //! - FloatOccurrence.kt:367-457 长按等待段: 越 slop 滚动劫走全程静默,
 //!   超时(400ms)才触发; 桌面缝与浮卡手势宿主同常量同判型。
-//! 桌面缝: 选区态/触发判定/长按判型纯函数落 screens/schedule/mod.rs
-//! (义务 3 会话态同落点先例), 宿主消费(胶囊绘制/open_course_edit)锁在
-//! main.rs 头帧测试。
+//!   桌面缝: 选区态/触发判定/长按判型纯函数落 screens/schedule/mod.rs
+//!   (义务 3 会话态同落点先例), 宿主消费(胶囊绘制/open_course_edit)锁在
+//!   main.rs 头帧测试。
 
 use sleepy_app::screens::schedule::{
     quick_add_tap_action, sync_quick_add_session, QuickAddPressTracker, QuickAddRange,

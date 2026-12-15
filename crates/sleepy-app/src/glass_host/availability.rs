@@ -25,8 +25,8 @@ pub fn glass_settings_style(liquid_glass: bool, tier: Option<PipelineTier>) -> S
 /// 1) !liquidGlassControlsEnabled() → 经典 32dp 圆底(48dp 座);
 /// 2) glasmioChromeEnabled() (仅 UiStyle==LiquidGlass, 不需 glassHost) → Glasmio 36dp 实体;
 /// 3) 其余(liquidGlass 但无 host) → 36dp glassControl。
-/// 桌面把 glassHost 折算为管线能力 tier(Full/BlurVibrancy), glasmioChrome 只看
-/// UiStyle 输入(不看 host), 因此 glass_tier=None 时 glasmio 不得落无底分支。
+///    桌面把 glassHost 折算为管线能力 tier(Full/BlurVibrancy), glasmioChrome 只看
+///    UiStyle 输入(不看 host), 因此 glass_tier=None 时 glasmio 不得落无底分支。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeekNavForm {
     /// 经典: 48dp 座 + 32dp surfaceContainerHigh 圆底。
