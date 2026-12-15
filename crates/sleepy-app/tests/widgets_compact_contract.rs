@@ -570,7 +570,7 @@ fn wide_periods_node_follows_org_json_opt_int_semantics() {
         (10, 11),
     ];
     for (row, want) in expected {
-        let start = 8 * 60 + row as i32 * 60;
+        let start = 8 * 60 + row * 60;
         let p = periods
             .iter()
             .find(|p| p.start_minute == Some(start))

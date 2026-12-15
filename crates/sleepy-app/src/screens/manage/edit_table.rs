@@ -535,8 +535,9 @@ pub fn merge_auto_rows(
 }
 
 /// TimeSlotEditor.Mode(:169-174)。PeriodTable Tab 的选项/选中态由调用方持有。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TimeSlotEditorMode {
+    #[default]
     Manual,
     Auto,
     PeriodTable,
@@ -695,12 +696,6 @@ pub struct TimeSlotEditorUiState {
     pub editor_rows: Option<Vec<ManualEditorRow>>,
     /// Toast 平台面候选(SmartPeriodEditor.kt:93), 壳层排入上屏槽。
     pub smart_toast: Option<String>,
-}
-
-impl Default for TimeSlotEditorMode {
-    fn default() -> Self {
-        Self::Manual
-    }
 }
 
 impl TimeSlotEditorUiState {

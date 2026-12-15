@@ -500,7 +500,7 @@ mod p13_float_assembly {
             &courses,
             sleepy_core::time_table::DEFAULT_TIME_JSON,
             false,
-            &[transfer.clone()],
+            std::slice::from_ref(&transfer),
             sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
         );
         let mut src = source(courses, disp);

@@ -305,7 +305,7 @@ impl OccurrenceEditor {
         } else {
             let seed = at_date(&edited, target, &self.table, false);
             self.dialogs
-                .start_destinations(&[seed.clone()], &self.table, &transfers);
+                .start_destinations(std::slice::from_ref(&seed), &self.table, &transfers);
             self.phase = Phase::AwaitDestinations { replacement: seed };
             self.snapshot_pending = Some((snapshot, transfers));
         }

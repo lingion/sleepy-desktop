@@ -402,7 +402,7 @@ fn glass_dock_item(
     if update_dot {
         let dot_center = Pos2::new(icon_rect.right() - 3.5, icon_rect.top() + 3.5);
         let dot = egui::epaint::CircleShape::filled(dot_center, 3.5, style.scheme.primary);
-        ui.painter().add(dot.clone());
+        ui.painter().add(dot);
         glyphs.push(crate::glass_host::dock_frame::DockGlyph {
             shape: dot.into(),
             clip_rect: rect,

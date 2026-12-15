@@ -370,7 +370,7 @@ fn android_platter_uniforms_match_baseline_assembly() {
         goo: None,
         rim: None,
         exact_contours: Some(&exact),
-        cached_outline_profile: Some(&profile),
+        cached_outline_profile: Some(profile),
         tolerance: 0.01,
     };
     let manual =

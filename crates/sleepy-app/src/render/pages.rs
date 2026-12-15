@@ -484,19 +484,10 @@ impl Default for SchedulePageEnv {
 
 /// 课卡样式决议(基线 CourseCard 入参, AppPrefs 决议归宿主注入):
 /// sub_info = "room"/"teacher"/其余空; holiday_style = "strikethrough" 灰日画线。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScheduleCardStyle {
     pub sub_info: String,
     pub holiday_style: String,
-}
-
-impl Default for ScheduleCardStyle {
-    fn default() -> Self {
-        Self {
-            sub_info: String::new(),
-            holiday_style: String::new(),
-        }
-    }
 }
 
 /// host-runtime 义务 13 接缝: 课表网格手势快照(宿主长按/拖拽/贴边判定
@@ -837,7 +828,7 @@ pub fn paint_course_card_contents(
             }
             if fit == 0 {
                 // 一个字符都放不下: 裸省略号(基线同口径)。
-                lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+                lines.push(crate::widgets::text::ellipsize_by(measure, rest, max_w));
                 return lines;
             }
             if fit >= rest.len() {
@@ -845,7 +836,7 @@ pub fn paint_course_card_contents(
                 return lines;
             }
             if lines.len() + 1 == max_lines {
-                lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+                lines.push(crate::widgets::text::ellipsize_by(measure, rest, max_w));
                 return lines;
             }
             lines.push(rest[..fit].to_string());
@@ -909,7 +900,7 @@ pub fn paint_course_card_contents(
                 }
                 if fit == 0 || (fit < rest.len() && lines.len() + 1 == 2) {
                     lines.push(crate::widgets::text::ellipsize_by(
-                        &sub_measure,
+                        sub_measure,
                         rest,
                         content.width(),
                     ));

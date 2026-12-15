@@ -68,9 +68,9 @@ fn scheduler(log: Rc<RefCell<Vec<String>>>) -> FakeScheduler {
 fn page_finished_evaluates_immediately_then_schedules_the_same_js_for_300ms() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let view = FakeWebView { log: log.clone() };
-    let mut timers = scheduler(log.clone());
+    let timers = scheduler(log.clone());
 
-    let action = dispatch_page_load(&view, &mut timers, true, "https://sep.ucas.ac.cn/", true);
+    let action = dispatch_page_load(&view, &timers, true, "https://sep.ucas.ac.cn/", true);
 
     let immediate = format!("evaluate:{DESKTOP_VIEWPORT_JS}");
     let schedule = format!("schedule:300:{DESKTOP_VIEWPORT_JS}");
@@ -102,9 +102,9 @@ fn non_finished_mobile_and_empty_url_neither_evaluate_nor_schedule() {
     ] {
         let log = Rc::new(RefCell::new(Vec::new()));
         let view = FakeWebView { log: log.clone() };
-        let mut timers = scheduler(log.clone());
+        let timers = scheduler(log.clone());
         assert_eq!(
-            dispatch_page_load(&view, &mut timers, finished, url, desktop),
+            dispatch_page_load(&view, &timers, finished, url, desktop),
             PageLoadAction::TrackUrlOnly
         );
         assert!(log.borrow().is_empty());
@@ -116,8 +116,8 @@ fn non_finished_mobile_and_empty_url_neither_evaluate_nor_schedule() {
 fn delayed_injection_is_ordered_after_immediate_even_when_timer_fires_late() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let view = FakeWebView { log: log.clone() };
-    let mut timers = scheduler(log.clone());
-    let _ = dispatch_page_load(&view, &mut timers, true, "https://example.edu/", true);
+    let timers = scheduler(log.clone());
+    let _ = dispatch_page_load(&view, &timers, true, "https://example.edu/", true);
     log.borrow_mut().push("spa-late-meta".to_string());
     assert!(timers.fire_due(&view));
     let immediate = format!("evaluate:{DESKTOP_VIEWPORT_JS}");

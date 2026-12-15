@@ -116,7 +116,7 @@ fn subpage_route_fullscreen_covers_split_shell_in_every_window_class() {
 fn mine_update_dot_is_scoped_to_mine_and_real_notice_flag() {
     // :616 badge = updateNoticeVisible && it == Tab.Mine。
     for tab in [Tab::Schedule, Tab::Today, Tab::Manage, Tab::Mine] {
-        assert_eq!(show_update_dot(tab, false), false);
+        assert!(!show_update_dot(tab, false));
         assert_eq!(show_update_dot(tab, true), tab == Tab::Mine);
     }
 }

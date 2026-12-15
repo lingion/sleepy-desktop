@@ -444,7 +444,7 @@ fn with_group_rows_group_mode_falls_back_to_stable_hue() {
     let c = multi_course(1, "#FF6750A4", course_color_mode::GROUP);
     let color = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral(),
         false,
@@ -510,7 +510,7 @@ fn with_group_rows_custom_mode_uses_row_color_over_neutral() {
     let c = multi_course(1, "#FF112233", course_color_mode::CUSTOM);
     let color = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral(),
         false,
@@ -528,7 +528,7 @@ fn with_group_rows_int_variant_matches_compose_bits() {
     let c = multi_course(1, "#FF6750A4", course_color_mode::CUSTOM);
     let as_int = pick_course_color_int_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         0xFF808080,
         false,
@@ -537,7 +537,7 @@ fn with_group_rows_int_variant_matches_compose_bits() {
     );
     let as_compose = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         color_from_argb(0xFF808080),
         false,
@@ -1126,7 +1126,7 @@ fn pick_course_color_returns_identical_values_for_repeated_calls() {
     let neutral = color_from_argb(0xFFCCCCCC); // Color.LightGray
     let c1 = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral,
         false,
@@ -1135,7 +1135,7 @@ fn pick_course_color_returns_identical_values_for_repeated_calls() {
     );
     let c2 = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral,
         false,
@@ -1156,7 +1156,7 @@ fn custom_color_parse_is_cached_and_safe() {
     let neutral = color_from_argb(0xFFCCCCCC);
     let c1 = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral,
         false,
@@ -1165,7 +1165,7 @@ fn custom_color_parse_is_cached_and_safe() {
     );
     let c2 = pick_course_color_compose_with_group_rows(
         &c,
-        &[c.clone()],
+        std::slice::from_ref(&c),
         false,
         neutral,
         false,
@@ -1425,7 +1425,7 @@ fn with_group_rows_custom_mode_blank_color_falls_to_neutral_without_sentinel_che
     let sentinel = multi_course(1, "#FF6750A4", course_color_mode::CUSTOM);
     let r = pick_course_color_compose_with_group_rows(
         &sentinel,
-        &[sentinel.clone()],
+        std::slice::from_ref(&sentinel),
         false,
         neutral(),
         true,
@@ -1440,7 +1440,7 @@ fn with_group_rows_custom_mode_blank_color_falls_to_neutral_without_sentinel_che
     let blank = multi_course(2, "", course_color_mode::CUSTOM);
     let rb = pick_course_color_compose_with_group_rows(
         &blank,
-        &[blank.clone()],
+        std::slice::from_ref(&blank),
         false,
         neutral(),
         false,

@@ -33,10 +33,10 @@ fn work() -> WorkArea {
 
 fn request() -> sleepy_app::screens::widgets::create::CreateRequest {
     let variant = all_widget_variants()
-        .into_iter()
+        .iter()
         .find(|v| v.receiver_name == "TodayWidgetReceiver")
         .expect("注册表含 Today");
-    build_create_request(&variant, None).expect("注册表内可建")
+    build_create_request(variant, None).expect("注册表内可建")
 }
 
 #[test]

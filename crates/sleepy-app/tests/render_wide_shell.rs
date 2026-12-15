@@ -71,7 +71,7 @@ fn wide_strike_only_on_grey_with_strikethrough_style() {
 #[test]
 fn wide_card_paint_resolves_grey_from_day_date_not_row_order() {
     // :198 grey = data.days.firstOrNull { it.date == card.date }?.isGrey。
-    let days = vec![day("2026-12-07", false), day("2026-12-08", true)];
+    let days = [day("2026-12-07", false), day("2026-12-08", true)];
     let grey = days
         .iter()
         .find(|d| d.date == NaiveDate::parse_from_str("2026-12-08", "%Y-%m-%d").unwrap())

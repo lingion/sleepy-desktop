@@ -334,7 +334,7 @@ fn every_typed_slot_is_carried_after_the_existing_slots_in_its_original_order() 
     let same = ed.same_name_course(&existing).unwrap();
     let mut next = ed.adopt(same, 12);
     let time_json = r.get_table(1).unwrap().time_json;
-    next.backfill(&mut r, 1, &time_json);
+    next.backfill(&r, 1, &time_json);
     // 本课两个已有时段在前, 带过来的两张按原序在后。
     assert_eq!(next.blocks.len(), 5);
     assert_eq!(next.blocks[3].days, vec![1, 7], "带过来第一张");
@@ -377,7 +377,7 @@ fn a_carried_slot_shows_its_validation_message_on_its_own_card_only() {
     let same = ed.same_name_course(&existing).unwrap();
     let mut next = ed.adopt(same, 12);
     let time_json = r.get_table(1).unwrap().time_json;
-    next.backfill(&mut r, 1, &time_json);
+    next.backfill(&r, 1, &time_json);
     // 带过来的卡保留原编号(基线 :401 编号不变), 排列表末位(时段 4)。
     let carried_id = next.blocks.last().unwrap().id;
     assert_eq!(carried_id, 1, "带过来的卡保留原编号");
@@ -438,7 +438,7 @@ fn a_slot_created_on_the_new_page_travels_with_its_card() {
     let same = ed.same_name_course(&existing).unwrap();
     let mut next = ed.adopt(same, 12);
     let time_json = r.get_table(1).unwrap().time_json;
-    next.backfill(&mut r, 1, &time_json);
+    next.backfill(&r, 1, &time_json);
     assert_eq!(
         next.pending_edge_inserts.len(),
         1,
@@ -494,7 +494,7 @@ fn a_group_color_picked_on_the_new_page_reaches_the_whole_course_after_switching
         "组色草稿带进编辑页"
     );
     let time_json = r.get_table(1).unwrap().time_json;
-    next.backfill(&mut r, 1, &time_json);
+    next.backfill(&r, 1, &time_json);
     let t = r.get_table(1).unwrap();
     next.perform_save(&mut r, Some(1), Some(&t), "uuid", None, today());
     next.answer(&mut r, Some(0), today());

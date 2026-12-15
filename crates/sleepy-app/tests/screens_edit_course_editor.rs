@@ -372,7 +372,7 @@ fn group_color_untouched_default_card_is_not_added_to_the_existing_course() {
     let same = ed.same_name_course(&existing).unwrap();
     let mut ed2 = ed.adopt(same, 12);
     let tj = r.get_table(1).unwrap().time_json;
-    ed2.backfill(&mut r, 1, &tj);
+    ed2.backfill(&r, 1, &tj);
     save(&mut r, &mut ed2);
     assert!(ed2.saved);
     assert!(same_set(&r.get_courses(1), &existing));
@@ -404,7 +404,7 @@ fn group_color_untouched_default_card_does_not_clash_with_slot_course_already_ha
     let same = ed.same_name_course(&existing).unwrap();
     let mut ed2 = ed.adopt(same, 12);
     let tj = r.get_table(1).unwrap().time_json;
-    ed2.backfill(&mut r, 1, &tj);
+    ed2.backfill(&r, 1, &tj);
     save(&mut r, &mut ed2);
     assert!(ed2.saved, "保存应直接完成, 没动过的空白卡不撞车");
     assert!(same_set(&r.get_courses(1), &existing));
@@ -422,7 +422,7 @@ fn group_color_second_slot_added_but_never_filled_is_not_carried_either() {
     let same = ed.same_name_course(&existing).unwrap();
     let mut ed2 = ed.adopt(same, 12);
     let tj = r.get_table(1).unwrap().time_json;
-    ed2.backfill(&mut r, 1, &tj);
+    ed2.backfill(&r, 1, &tj);
     save(&mut r, &mut ed2);
     assert!(ed2.saved);
     let rows = r.get_courses(1);
@@ -469,7 +469,7 @@ fn group_color_carried_card_stays_collapsed_after_slot_added_to_course_with_one_
     let same = ed.same_name_course(&one).unwrap();
     let mut ed2 = ed.adopt(same, 12);
     let tj = r.get_table(1).unwrap().time_json;
-    ed2.backfill(&mut r, 1, &tj);
+    ed2.backfill(&r, 1, &tj);
     // 带过来的卡排最后并落地展开。
     let carried = ed2.blocks.last().unwrap();
     assert!(carried.expanded);

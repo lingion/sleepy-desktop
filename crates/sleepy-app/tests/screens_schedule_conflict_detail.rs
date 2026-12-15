@@ -207,7 +207,13 @@ fn format_line_places_every_slot_even_when_fields_repeat_shape() {
 #[test]
 fn empty_drafts_or_stored_returns_empty() {
     let c1 = course(1, "甲", 1, 1, 2);
-    assert!(draft_conflict_details(&[], &[c1.clone()], &DAY_NAMES, DEFAULT_TIME_JSON).is_empty());
+    assert!(draft_conflict_details(
+        &[],
+        std::slice::from_ref(&c1),
+        &DAY_NAMES,
+        DEFAULT_TIME_JSON
+    )
+    .is_empty());
     assert!(draft_conflict_details(&[c1], &[], &DAY_NAMES, DEFAULT_TIME_JSON).is_empty());
 }
 

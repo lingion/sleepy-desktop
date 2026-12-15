@@ -681,7 +681,7 @@ fn nel_0085_is_not_whitespace_for_blank_checks() {
     draft.id = nel_id.to_string();
     let saved = save_draft(&draft, &|| "SHOULD-NOT-BE-USED".to_string());
     assert_eq!(saved.id, nel_id, "NEL 包裹 id 非 blank, 不注入 UUID");
-    let json = CustomThemeCore::to_json(&[saved.clone()]);
+    let json = CustomThemeCore::to_json(std::slice::from_ref(&saved));
     let parsed = CustomThemeCore::parse(&json);
     assert_eq!(parsed, vec![saved], "NEL id 行不得被 blank 过滤跳过");
 }

@@ -252,7 +252,7 @@ fn join_url(base: &str, spec: &str) -> Option<String> {
             "{}://{}{}{}",
             b.scheme,
             authority,
-            remove_dot_segments(&normalize_empty_path(&path)),
+            remove_dot_segments(&normalize_empty_path(path)),
             qf
         ));
     }
@@ -263,7 +263,7 @@ fn join_url(base: &str, spec: &str) -> Option<String> {
             "{}://{}{}{}",
             sb.scheme,
             sb.authority,
-            remove_dot_segments(&normalize_empty_path(&sb.path)),
+            remove_dot_segments(&normalize_empty_path(sb.path)),
             sb.query_fragment
         ));
     }
@@ -272,7 +272,7 @@ fn join_url(base: &str, spec: &str) -> Option<String> {
             "{}://{}{}?{}",
             b.scheme,
             b.authority,
-            normalize_empty_path(&b.path),
+            normalize_empty_path(b.path),
             rest.split_once('#')
                 .map(|(q, f)| format!("{q}#{f}"))
                 .unwrap_or_else(|| rest.to_string())
@@ -283,7 +283,7 @@ fn join_url(base: &str, spec: &str) -> Option<String> {
             "{}://{}{}{}#{}",
             b.scheme,
             b.authority,
-            normalize_empty_path(&b.path),
+            normalize_empty_path(b.path),
             b.query_only(),
             fragment
         ));

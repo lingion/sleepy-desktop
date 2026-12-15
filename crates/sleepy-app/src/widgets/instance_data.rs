@@ -58,7 +58,7 @@ pub struct InstanceDataEnv {
     pub os_dark: bool,
 }
 
-fn period_table_by_id<'a>(env: &'a InstanceDataEnv, id: Option<i64>) -> Option<&'a PeriodTable> {
+fn period_table_by_id(env: &InstanceDataEnv, id: Option<i64>) -> Option<&PeriodTable> {
     let id = id?;
     env.period_tables.iter().find(|p| p.id == id)
 }

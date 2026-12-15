@@ -193,7 +193,7 @@ fn validate_course_draft_irregular_node_must_exist_in_effective_time_json() {
         .is_irregular_node(true)
         .selected_edge_node(0)
         .build();
-    let issues = validate_course_draft("Math", &[b.clone()], 1, 16, DEFAULT_TIME_JSON);
+    let issues = validate_course_draft("Math", std::slice::from_ref(&b), 1, 16, DEFAULT_TIME_JSON);
     assert!(issues
         .iter()
         .any(|i| i.message == "时段 1 绑定的非常规节次无效，请重新选择"));

@@ -30,10 +30,9 @@ fn app_kind(kind: CoreKind) -> WebDavFailureKind {
 /// HTTP_STATUS 状态码 u16 → i32(基线 Int 槽), None 走 ?: 0。
 pub fn webdav_error_toast(error: &WebDavError) -> String {
     match error.failure() {
-        Some(failure) => webdav_error_message(
-            app_kind(failure.kind),
-            failure.status_code.map(|code| i32::from(code)),
-        ),
+        Some(failure) => {
+            webdav_error_message(app_kind(failure.kind), failure.status_code.map(i32::from))
+        }
         None => crate::render::strings::resolve_string("webdav_error_generic"),
     }
 }

@@ -975,10 +975,8 @@ fn cf_schema_anchor_and_negatives() {
         );
     }
     // 登录页否决 CF 锚 (缓存课表 + 登录 form)。
-    let login_cached = format!(
-        "<html><script>var kbxx = [{{\"kcmc\":\"课程\",\"xq\":\"1\",\"jcdm2\":\"1,2\",\"zcs\":\"1\"}}];</script>\
-<body><form action='/authserver/login'><input type=\"password\"></form></body></html>"
-    );
+    let login_cached = "<html><script>var kbxx = [{\"kcmc\":\"课程\",\"xq\":\"1\",\"jcdm2\":\"1,2\",\"zcs\":\"1\"}];</script>\
+<body><form action='/authserver/login'><input type=\"password\"></form></body></html>".to_string();
     assert!(!find_anchors(&login_cached, &NoParsers).contains(&"cf-course-schema".to_string()));
 }
 

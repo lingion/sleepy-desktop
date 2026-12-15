@@ -112,11 +112,11 @@ pub fn fallback_table_after_discard(
 }
 
 /// EditTableScreen.kt:97 — tableId 显式目标; null = 编辑当前选中表。
-pub fn explicit_table_target<'a>(
-    tables: &'a [TimeTable],
+pub fn explicit_table_target(
+    tables: &[TimeTable],
     table_id: Option<i64>,
     selected_id: i64,
-) -> Option<&'a TimeTable> {
+) -> Option<&TimeTable> {
     match table_id {
         Some(id) => tables.iter().find(|t| t.id == id),
         None => tables.iter().find(|t| t.id == selected_id),

@@ -227,7 +227,7 @@ fn save_occurrence_dirty_stored_room_left_byte_identical_still_merges_back() {
         room: "A101 ".into(),
         ..course()
     };
-    seed(&mut r, &[dirty.clone()]);
+    seed(&mut r, std::slice::from_ref(&dirty));
     let occ = resolve(&dirty, date("2026-10-05"), &[]).unwrap();
     let mut replacement = dirty.clone();
     replacement.id = 0;
@@ -530,7 +530,7 @@ fn delete_course_group_blank_group_is_rejected_but_baseline_captures_first() {
         group_id: " ".into(),
         ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
     };
-    seed(&mut r, &[blank.clone()]);
+    seed(&mut r, std::slice::from_ref(&blank));
     let before = r.refresh_widgets_requests();
     r.delete_course_group(1, " ");
     assert_eq!(r.get_courses(1), vec![blank], "空 groupId 拒删");

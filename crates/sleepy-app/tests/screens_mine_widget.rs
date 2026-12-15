@@ -100,15 +100,15 @@ fn every_toggle_write_persists_and_requests_widget_refresh() {
     // :166-170 / :177-181 / :203-207 三处 onCheckedChange 均 set + refreshWidgets。
     let colorless = set_colorless(true);
     assert_eq!(colorless.persist_key, "widget_colorless");
-    assert_eq!(colorless.value, true);
+    assert!(colorless.value);
     assert!(colorless.notify_data_changed);
     let separator = set_separator(false);
     assert_eq!(separator.persist_key, "widget_separator");
-    assert_eq!(separator.value, false);
+    assert!(!separator.value);
     assert!(separator.notify_data_changed);
     let punct = set_vert_punct(true);
     assert_eq!(punct.persist_key, "vert_punct_replace");
-    assert_eq!(punct.value, true);
+    assert!(punct.value);
     assert!(punct.notify_data_changed);
     // 枚举面锁: 本页没有第四个可写开关。
     assert_eq!(WidgetToggle::Colorless.key(), "settings_widget_colorless");

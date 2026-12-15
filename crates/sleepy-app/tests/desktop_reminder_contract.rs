@@ -142,9 +142,8 @@ impl CoursesSource for FakeSource {
             }
             None => Some(date),
         }
-        .map(|d| {
+        .inspect(|_| {
             let _ = table_id;
-            d
         })
     }
     fn allows_reminder(&self, table_id: i64, date: NaiveDate) -> bool {
