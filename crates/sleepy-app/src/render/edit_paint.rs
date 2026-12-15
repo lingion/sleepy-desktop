@@ -732,10 +732,12 @@ pub fn show_occurrence_editor(
             ui.colored_label(scheme.on_surface_variant, subtitle);
             if !editor.editing {
                 // 菜单态(:151-156): 调整本次 → 表单态; 删除本次 → 删除确认。
-                if ui.button(resolve_string("occurrence_adjust")).clicked() {
+                // G15: 两钮 busy 门禁(基线 :145-152 玻璃/经典双分支 confirmEnabled/
+                // dismissEnabled=!busy), 沿 fix3 c88efca 取消钮先例。
+                if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("occurrence_adjust"))).clicked() {
                     actions.push(A::Adjust);
                 }
-                if ui.add(egui::Button::new(resolve_string("occurrence_delete")).fill(scheme.error_container)).clicked() {
+                if ui.add_enabled(!editor.busy, egui::Button::new(resolve_string("occurrence_delete")).fill(scheme.error_container)).clicked() {
                     actions.push(A::Delete);
                 }
                 // 修复轮 2 P2: 菜单态同样可关(基线 scrim/返回键 dismiss)。

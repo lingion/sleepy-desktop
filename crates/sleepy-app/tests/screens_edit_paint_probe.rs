@@ -134,6 +134,44 @@ fn cancel_form_busy_does_not_emit_dismiss() {
     assert!(!actions.contains(&OccurrenceEditAction::Dismiss), "表单 busy 点取消不发 Dismiss");
 }
 
+// ---- G15(修复批 B2 单元 7): 菜单态调整/删除两钮 busy 门禁 ----
+// 基线 OccurrenceEditor.kt:145-152: 玻璃 DialogActionButtons confirmEnabled/
+// dismissEnabled=!busy 与经典 SleepyGlassActionButton enabled=!busy 双分支均门禁。
+// 桌面此前 ui.button 无 add_enabled: Adjust 在 busy 中可切表单态(无模型兜底),
+// Delete 虽有 save() busy 早退兜底, 绘制层仍与基线分歧。四格锁沿取消钮先例。
+
+#[test]
+fn adjust_menu_idle_emits_adjust() {
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let actions = click_text(&c, &mut ed, "调整本次");
+    assert!(actions.contains(&OccurrenceEditAction::Adjust), "菜单空闲点调整发 Adjust");
+}
+
+#[test]
+fn adjust_menu_busy_does_not_emit_adjust() {
+    let c = ctx();
+    let mut ed = editor(false, true);
+    let actions = click_text(&c, &mut ed, "调整本次");
+    assert!(!actions.contains(&OccurrenceEditAction::Adjust), "菜单 busy 点调整不发 Adjust");
+}
+
+#[test]
+fn delete_menu_idle_emits_delete() {
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let actions = click_text(&c, &mut ed, "删除本次");
+    assert!(actions.contains(&OccurrenceEditAction::Delete), "菜单空闲点删除发 Delete");
+}
+
+#[test]
+fn delete_menu_busy_does_not_emit_delete() {
+    let c = ctx();
+    let mut ed = editor(false, true);
+    let actions = click_text(&c, &mut ed, "删除本次");
+    assert!(!actions.contains(&OccurrenceEditAction::Delete), "菜单 busy 点删除不发 Delete");
+}
+
 // ---- 2. 日期行粘贴整串 → 解析闸 ----
 
 fn paste_date(c: &Context, ed: &mut OccurrenceEditor, payload: &str) -> Vec<OccurrenceEditAction> {
