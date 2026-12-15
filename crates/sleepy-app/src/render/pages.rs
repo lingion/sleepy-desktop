@@ -462,6 +462,10 @@ impl Default for ScheduleCardStyle {
 #[derive(Debug, Clone)]
 pub struct ScheduleGridSnapshot {
     pub origin: egui::Pos2,
+    /// P2-3: 网格体首行顶(相对 origin)= pad+head_h+gap_h, 由绘制帧真实
+    /// env(grid_scale + pixels_per_point 取整)算出; 命中/语义/胶囊一律
+    /// 消费本字段, 禁第二份 env(1.0,1.0) 重算(HiDPI pad 取整差即错位)。
+    pub body_y0: f32,
     pub time_w: f32,
     pub gap_w: f32,
     pub col_w: f32,
@@ -658,6 +662,7 @@ pub fn show_schedule_page(
         .collect();
     Some(ScheduleGridSnapshot {
         origin: rect.left_top(),
+        body_y0: pad + head_h + gap_h,
         time_w: pad + time_w,
         gap_w,
         col_w: day_w,

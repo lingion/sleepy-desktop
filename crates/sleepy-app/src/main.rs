@@ -2715,22 +2715,19 @@ impl ShellApp {
     }
 
     /// app-closeout 义务 8b: 空格命中(本地 dp 域)。x 节奏与
-    /// float_lift_placement 同源(time_w+gap_w 起列); y = 网格体首行
-    /// (pad+head_h+gap_h, 与 show_schedule_page 同一组 grid 单点) +
-    /// yOfRows。课程卡矩形命中 → None(卡上层消费, CourseTableView.kt
-    /// :1135-1136); 占位行 → None(:1133 !isPlaceholder 闸)。
+    /// float_lift_placement 同源(time_w+gap_w 起列); y = 快照 body_y0
+    /// (修复轮 P2-3: 绘制帧真实 env 算出的 pad+head_h+gap_h) + yOfRows,
+    /// 禁第二份 env(1.0,1.0) 重算(HiDPI pad 取整差即错位)。课程卡矩形
+    /// 命中 → None(卡上层消费, CourseTableView.kt:1135-1136);
+    /// 占位行 → None(:1133 !isPlaceholder 闸)。
     fn quick_add_cell_at(
         &self,
         local: egui::Pos2,
         snapshot: &sleepy_app::render::pages::ScheduleGridSnapshot,
     ) -> Option<(i32, i32)> {
-        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
         if snapshot.cards.iter().any(|(_, r)| r.contains(local)) {
             return None;
         }
-        let env = sleepy_app::host::prefs_bridge::schedule_page_env(
-            self.repo.prefs(), 1.0, 1.0,
-        );
         let pitch = snapshot.col_w + snapshot.gap_w;
         let rel_x = local.x - snapshot.time_w - snapshot.gap_w;
         if rel_x < 0.0 {
@@ -2743,9 +2740,7 @@ impl ShellApp {
         if rel_x - pitch * day_index as f32 > snapshot.col_w {
             return None;
         }
-        let pad = grid_padding_dp(env.scale, env.density);
-        let head_h = day_head_height_dp(env.scale, false);
-        let body_y0 = pad + head_h + snapshot.gap_h;
+        let body_y0 = snapshot.body_y0;
         let time_json = self.pipeline.effective_render_time_json()?;
         let slots = sleepy_core::time_table::time_slots_for(&time_json);
         for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
@@ -2834,7 +2829,6 @@ impl ShellApp {
     /// page+1, ...) → InitialCourseSlot 简版表单。拉伸把手像素面归渲染批
     /// (记档), 本批锁可达性与确认链。
     fn paint_quick_add_capsule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
         let Some(sel) = self.quick_add_state.selection else {
             self.quick_add_capsule = None;
             return;
@@ -2854,12 +2848,11 @@ impl ShellApp {
             self.quick_add_capsule = None;
             return;
         };
+        // 修复轮 P2-3: 几何单源 = 快照 body_y0; env 仅供「+」字号缩放。
         let env = sleepy_app::host::prefs_bridge::schedule_page_env(
             self.repo.prefs(), ui.ctx().pixels_per_point(), ui.ctx().zoom_factor(),
         );
-        let pad = grid_padding_dp(env.scale, env.density);
-        let head_h = day_head_height_dp(env.scale, false);
-        let body_y0 = pad + head_h + snapshot.gap_h;
+        let body_y0 = snapshot.body_y0;
         let y_start = snapshot.geometry.y_of_rows(start_idx as f32, snapshot.row_h, snapshot.meal_gap_extra);
         let y_end = snapshot.geometry.y_of_rows(end_idx as f32, snapshot.row_h, snapshot.meal_gap_extra)
             + snapshot.row_h - snapshot.gap_h;
@@ -3613,17 +3606,14 @@ impl ShellApp {
     /// (localizedDay, nodeStart), semantics 挂 Spacer 层 — 占格课卡另层
     /// 消费点击, 语义节点仍逐格登记)。桌面点击/长按判型走
     /// quick_add_press 单点(8b), 本函数只登记 hover 语义节点不吞点击;
-    /// 几何与 quick_add_cell_at 同口径(env 1.0/1.0, grid.rs 单点)。
+    /// 几何与 quick_add_cell_at 同口径(修复轮 P2-3: 直接消费快照
+    /// body_y0, 即绘制帧真实 env 算出的 pad+head_h+gap_h)。
     /// testTag "add-course-$day-$node"(:1132) 对位 id 键。
     fn register_quick_add_cell_semantics(&mut self, ui: &mut egui::Ui) {
-        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
         let Some(snapshot) = self.schedule_snapshot.clone() else { return };
         let Some(time_json) = self.pipeline.effective_render_time_json() else { return };
         let slots = sleepy_core::time_table::time_slots_for(&time_json);
-        let env = sleepy_app::host::prefs_bridge::schedule_page_env(self.repo.prefs(), 1.0, 1.0);
-        let pad = grid_padding_dp(env.scale, env.density);
-        let head_h = day_head_height_dp(env.scale, false);
-        let body_y0 = pad + head_h + snapshot.gap_h;
+        let body_y0 = snapshot.body_y0;
         let pitch = snapshot.col_w + snapshot.gap_w;
         for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
             let placeholder = slots.iter()
@@ -9240,6 +9230,108 @@ mod app_closeout_quick_add_host {
         assert!(!editor.show_full_editor, "简版表单");
         assert_eq!(Some(3), editor.initial_slot.map(|s| s.day));
         assert_eq!(None, app.quick_add_state.selection, "确认 dismiss");
+    }
+
+    // P2-3: 命中几何必须消费快照真实 env。divergence 面 = density 取整:
+    // scale=1.2 + HiDPI density=2 → 真实 pad=floor(19.2+0.5)/2=9.5,
+    // 旧实现 env(prefs,1.0,1.0) 第二份重算 pad=10, body_y0 偏高 0.5dp →
+    // 真实行顶带内的点落进旧域行隙 → 长按落空; 胶囊(真实 env)与命中域矛盾。
+    fn hidpi_input() -> egui::RawInput {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        // HiDPI density=2 注入(egui 0.38: 密度走根视口 ViewportInfo)。
+        input.viewports.insert(
+            egui::ViewportId::ROOT,
+            egui::ViewportInfo { native_pixels_per_point: Some(2.0), ..Default::default() },
+        );
+        input
+    }
+
+    fn paint_grid_hidpi(app: &mut ShellApp, c: &egui::Context) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let mut out = c.run_ui(hidpi_input(), |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 周三第5节真实几何(与快照同一 env: density=ctx.pixels_per_point)。
+    fn real_cell_rect(app: &ShellApp, density: f32) -> egui::Rect {
+        let snap = app.schedule_snapshot.as_ref().expect("网格快照");
+        let env = sleepy_app::host::prefs_bridge::schedule_page_env(app.repo.prefs(), density, 1.0);
+        let pad = sleepy_app::screens::schedule::grid::grid_padding_dp(env.scale, env.density);
+        let head = sleepy_app::screens::schedule::grid::day_head_height_dp(env.scale, false);
+        let day_index = snap.sorted_days.iter().position(|d| *d == 3).expect("周三列");
+        let row = *snap.row_index_of.get(&5).expect("第5节可见");
+        let y0 = pad + head + snap.gap_h
+            + snap.geometry.y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
+        egui::Rect::from_min_size(
+            egui::pos2(
+                snap.origin.x + snap.time_w + snap.gap_w
+                    + (snap.col_w + snap.gap_w) * day_index as f32,
+                snap.origin.y + y0,
+            ),
+            egui::vec2(snap.col_w, snap.row_h - snap.gap_h),
+        )
+    }
+
+    #[test]
+    fn android_quick_add_hit_consumes_snapshot_geometry_at_hidpi() {
+        let mut app = quick_add_app();
+        app.repo.prefs_mut().set_grid_scale(1.2);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_grid_hidpi(&mut app, &c);
+        let cell_rect = real_cell_rect(&app, 2.0);
+        // 真实行顶带内 0.2dp: 旧 env(1.0,1.0) 域体偏高 0.5 → 该点落行隙。
+        let global = egui::pos2(cell_rect.center().x, cell_rect.min.y + 0.2);
+        let origin = app.schedule_snapshot.as_ref().unwrap().origin;
+        let local = global - origin.to_vec2();
+        let cell = app.quick_add_cell_at(local, app.schedule_snapshot.as_ref().unwrap());
+        assert_eq!(Some((3, 5)), cell, "真实 env 行顶带内必须命中周三第5节(scale=1.2, density=2)");
+        // 胶囊与命中同域: 选区胶囊(真实 env 绘制)必须罩住同一命中点。
+        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
+            day: 3, start_node: 5, end_node: 5,
+        });
+        paint_grid_hidpi(&mut app, &c);
+        let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
+        assert!(capsule.contains(global), "胶囊与命中域不得互相矛盾");
+    }
+
+    // P2-3: 语义节点矩形必须消费快照真实 env — accesskit bounds 直读,
+    // 与快照几何逐边对齐(scale=1.2, density=2); 第二份 env 重算即错位红。
+    #[test]
+    fn android_quick_add_semantics_rect_consumes_snapshot_geometry() {
+        let mut app = quick_add_app();
+        app.repo.prefs_mut().set_grid_scale(1.2);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        paint_grid_hidpi(&mut app, &c);
+        let out = paint_grid_hidpi(&mut app, &c);
+        let expected = real_cell_rect(&app, 2.0);
+        let day_name = sleepy_app::screens::today::model::localized_day(
+            3, &sleepy_app::screens::today::model::DAY_NAMES,
+        );
+        let label = resolve_string("occurrence_add_cell")
+            .replace("%1$s", &day_name)
+            .replace("%2$d", "5");
+        let bounds = out.platform_output.accesskit_update.as_ref()
+            .expect("accesskit 树")
+            .nodes.iter()
+            .find_map(|(_, n)| if n.label() == Some(label.as_str()) { n.bounds() } else { None })
+            .unwrap_or_else(|| panic!("空格加课语义节点必须在册: {label}"));
+        assert!(
+            (bounds.x0 as f32 - expected.min.x).abs() < 0.25
+                && (bounds.y0 as f32 - expected.min.y).abs() < 0.25
+                && (bounds.x1 as f32 - expected.max.x).abs() < 0.25
+                && (bounds.y1 as f32 - expected.max.y).abs() < 0.25,
+            "语义矩形须与快照几何对齐: 期望 {expected:?}, 实得 {bounds:?}",
+        );
     }
 
     #[test]
