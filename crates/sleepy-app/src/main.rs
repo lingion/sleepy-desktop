@@ -3410,8 +3410,23 @@ impl ShellApp {
                                     let row_w = ui.available_width();
                                     let mut format = text_format(TypeToken::BodyMedium);
                                     format.font_id.family = sleepy_app::theme::fonts::medium_family();
-                                    let color = if is_current { scheme.on_primary_container } else { scheme.on_surface };
-                                    let galley = ui.painter().layout_no_wrap(table.name.clone(), format.font_id.clone(), color);
+                                    format.color = if is_current { scheme.on_primary_container } else { scheme.on_surface };
+                                    let color = format.color;
+                                    // 修复轮 P3-4: maxLines=2 + weight(1f)
+                                    // (ScheduleScreen.kt:617-621): 名列宽 =
+                                    // 行宽 - 左右 padding - 当前行 Check 座,
+                                    // wrap.max_rows=2 + 省略号收尾(课卡 :615-619
+                                    // 同款折算, 禁 layout_no_wrap 无限宽)。
+                                    let check_seat = if is_current { 18.0 + 8.0 } else { 0.0 };
+                                    let text_w = (row_w - 16.0 - check_seat).max(40.0);
+                                    let mut job = egui::text::LayoutJob::single_section(table.name.clone(), format);
+                                    job.wrap.max_width = text_w;
+                                    job.wrap.max_rows = 2;
+                                    // Compose 对无空白长串按字形断行, 对位
+                                    // break_anywhere(课卡名同语域)。
+                                    job.wrap.break_anywhere = true;
+                                    job.wrap.overflow_character = Some('…');
+                                    let galley = ui.painter().layout_job(job);
                                     let row_h = galley.size().y.max(18.0) + 20.0;
                                     let (rect, response) = ui.allocate_exact_size(egui::vec2(row_w, row_h), egui::Sense::click());
                                     ui.painter().rect_filled(
@@ -8319,6 +8334,36 @@ mod host_topbar_icon_wiring {
         topbar_click(&ctx, &mut app, cancel);
         assert!(!app.schedule_week_picker, "cancel → onDismiss(:76-78)");
         assert_eq!(7, app.pipeline.selected_week(), "取消不改周");
+    }
+
+    /// 修复轮 P3-4: 课表切换行表名 maxLines=2 + weight(1f)
+    /// (ScheduleScreen.kt:617-621), 超长名两行截断加省略号;
+    /// 桌面旧 layout_no_wrap 单行无限宽, 长名把行撑爆即红。
+    #[test]
+    fn android_table_switcher_name_wraps_two_lines_max() {
+        let mut app = topbar_app();
+        let long_name = "超长课表名称测试".repeat(16);
+        app.repo.insert_table(TimeTable {
+            name: long_name.clone(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        let ctx = topbar_ctx();
+        app.schedule_table_switcher = true;
+        topbar_frame(&ctx, &mut app, 900.0);
+        let out = topbar_frame(&ctx, &mut app, 900.0);
+        let galley = topbar_shapes(&out).iter().find_map(|shape| match shape {
+            egui::Shape::Text(t) if t.galley.job.text == long_name => Some(t.galley.clone()),
+            _ => None,
+        }).expect("长名表行须上屏");
+        assert_eq!(
+            2, galley.rows.len(),
+            "128 字长名折行且恰两行(:620 maxLines=2 + weight(1f) 有限列宽), 实得 {} 行",
+            galley.rows.len()
+        );
+        let last_row_has_ellipsis = galley.rows.last().unwrap().glyphs.iter().any(|g| g.chr == '…');
+        assert!(last_row_has_ellipsis, "两行截断须省略号收尾(Compose Ellipsis 对位)");
     }
 
     #[test]
