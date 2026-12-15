@@ -2,8 +2,8 @@
 //! JwZtvtitParser.kt(25 行)(b356e2349)直译回归。
 //! 基线 JwBfaFduZtvtitOccurrenceTest.kt 7 例 + JwZtvtitExplicitPeriodTest.kt 3 例
 //! + JwFduCrossRepositoryTest.kt 18 例逐字搬入。
-//! parseHtmlStatic 属宿主层不在本批接缝, parser_for/select_best 双锁;
-//! allCandidates 断言对位 candidate_types()(三键均不在 TYPE_PRIORITY)。
+//!   parseHtmlStatic 属宿主层不在本批接缝, parser_for/select_best 双锁;
+//!   allCandidates 断言对位 candidate_types()(三键均不在 TYPE_PRIORITY)。
 
 use sleepy_jw::course::Course;
 use sleepy_jw::registry::{candidate_types, parser_for, select_best};

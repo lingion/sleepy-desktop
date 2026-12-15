@@ -1,7 +1,7 @@
 //! JwParserRegistryTest.kt(14 用例中可移植 5 条逐条 + fixture 依赖 9 条记档 jw-2/jw-3)
 //! + JwQzSchoolRowMappingTest.kt 用例 3/4(候选排除 + 目录声明约定)。
-//! 守卫/裁决行为经 select_best_with 注入合成 ParserOutput 锁契约;
-//! TYPE_PRIORITY 顺序锁(交换 kingo_zx/scau 两行必红, 红证据见报告)。
+//!   守卫/裁决行为经 select_best_with 注入合成 ParserOutput 锁契约;
+//!   TYPE_PRIORITY 顺序锁(交换 kingo_zx/scau 两行必红, 红证据见报告)。
 
 use sleepy_jw::catalog::{parse_schools_json, FACTORY_KEYS};
 use sleepy_jw::course::Course;

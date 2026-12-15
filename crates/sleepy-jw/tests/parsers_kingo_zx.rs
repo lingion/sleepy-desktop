@@ -1,7 +1,7 @@
 //! JwKingoZxParser.kt(154 行, b356e2349)直译: Kingosoft 正选报告(五/七列表)
 //! + 旧星期网格(#xkinfo/#reportArea), mytable 走 core parseKingoSuperHtml。
-//! 测试: JwKingoZxParserTest(8, 帧遍历断言归宿主记录) / JwKingoZxReportMetadataTest 8 /
-//! ExplicitPeriod zx 3 / KingoFallbackAuditTest zx 10(另 6 例 scau 非本族)。
+//!   测试: JwKingoZxParserTest(8, 帧遍历断言归宿主记录) / JwKingoZxReportMetadataTest 8 /
+//!   ExplicitPeriod zx 3 / KingoFallbackAuditTest zx 10(另 6 例 scau 非本族)。
 
 use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};

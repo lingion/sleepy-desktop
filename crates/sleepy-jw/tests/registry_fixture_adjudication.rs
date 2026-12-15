@@ -1,9 +1,9 @@
 //! jw-1 记档收口(jw-3 份额): JwParserRegistryTest 真解析器夹具用例
 //! + JwImportFieldIntegrityTest Eams5 解析面 + HfutIssue46LayoutNodeMappingTest
 //! + FourSchoolParserTest classic 两例。基线 b356e2349。
-//! 记档他人: zf_old 两例待 JwOldZfParser(jw-4); cf_kbxx 的 CF attempt
-//! 断言待 JwChengFangParser(jw-2); ImportFieldIntegrity 草稿/实体映射面归
-//! draft/宿主批; HfutIssue25UrlEntryTest 属宿主 detectProtocolFromUrl。
+//!   记档他人: zf_old 两例待 JwOldZfParser(jw-4); cf_kbxx 的 CF attempt
+//!   断言待 JwChengFangParser(jw-2); ImportFieldIntegrity 草稿/实体映射面归
+//!   draft/宿主批; HfutIssue25UrlEntryTest 属宿主 detectProtocolFromUrl。
 
 use std::collections::BTreeMap;
 

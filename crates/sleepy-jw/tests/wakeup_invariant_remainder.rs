@@ -1,13 +1,13 @@
 //! jw-5 WakeUp 兼容余项: WakeUpV6170InvariantTest.kt(b356e2349)悬空 2 例
 //! (end to end offline chain 三课全链 / buildScheduleJson 坏日期省略 startDate)
 //! + WakeUpLiveCrossVerifyTest.kt 离线重放 1 例逐字搬入。
-//! 其余 invariant 29 例在 sleepy-core wakeup_v6170_{crypto,protocol}_tests,
-//! share 6 例在 wakeup_share_import_regression_tests, compat 20 例在
-//! wakeup_compat_tests(core 批已收口, 禁重复翻译)。
-//! 宿主层记档: WakeUpLiveCrossVerifyTest 活体直连例(SLEEPY_WAKEUP_LIVE=1,
-//! HttpURLConnection javaFetch + createDevice 随机设备)属宿主网络面,
-//! 基线自身 CI 无变量即 Assume 跳过; 本仓离线重放例保持同一环境闸语义
-//! (SLEEPY_WAKEUP_XINPUT 未设或文件缺失时早退)。
+//!   其余 invariant 29 例在 sleepy-core wakeup_v6170_{crypto,protocol}_tests,
+//!   share 6 例在 wakeup_share_import_regression_tests, compat 20 例在
+//!   wakeup_compat_tests(core 批已收口, 禁重复翻译)。
+//!   宿主层记档: WakeUpLiveCrossVerifyTest 活体直连例(SLEEPY_WAKEUP_LIVE=1,
+//!   HttpURLConnection javaFetch + createDevice 随机设备)属宿主网络面,
+//!   基线自身 CI 无变量即 Assume 跳过; 本仓离线重放例保持同一环境闸语义
+//!   (SLEEPY_WAKEUP_XINPUT 未设或文件缺失时早退)。
 
 use serde_json::Value;
 use sleepy_core::format::schedule_parser;

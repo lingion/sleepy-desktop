@@ -1,8 +1,8 @@
 //! Contract tests for the schools.json catalog loader and JwSchoolInfo
 //! semantics. Kotlin parity: JwSchoolInfo.kt + JwImportViewModel.parseSchoolsJson
 //! + JwParserRegistry.supports (b356e2349).
-//! Cases ported from JwSchoolInfoTest (10 cases) plus catalog integrity checks
-//! and the declared-school identity cases from JwCcibeCppuShccOccurrenceTest.
+//!   Cases ported from JwSchoolInfoTest (10 cases) plus catalog integrity checks
+//!   and the declared-school identity cases from JwCcibeCppuShccOccurrenceTest.
 
 use sleepy_jw::catalog::{
     normalize_status, parse_schools_json, supports, School, STATUS_GRAD_PENDING,

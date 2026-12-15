@@ -1,12 +1,12 @@
 //! jw-5 长尾 THU 族: JwThuparser.kt(145 行) + JwThuScriptParser.kt(314 行)
 //! (b356e2349)直译回归。基线 JwThuparserTest 17 例 + JwThuScriptParserTest 6 例
 //! + JwThuIntegrationTest 6 例 + JwThuCalendarCaptureTest 6 例(3 例已由
-//! shared_calendar 覆盖, 本批补课程面)+ JwThuBindingResilienceTest 8 例。
-//! 宿主层记档: FrameSnapshot/FrameTraversalTree/findAnchors/detectProtocolFromUrl
-//! 与 JwThuSemesterCapture.captureWith 网络编排不在本批接缝。
-//! thu 在 TYPE_PRIORITY(16), allCandidates 断言方向为正。
-//! 上游协议参考 Starrah/THUCourseHelper(MIT), 仅字段映射; 大节映射与作息表
-//! 来自固定版本反编译副本核对, 未复用 wakeup-mod 源码。
+//!   shared_calendar 覆盖, 本批补课程面)+ JwThuBindingResilienceTest 8 例。
+//!   宿主层记档: FrameSnapshot/FrameTraversalTree/findAnchors/detectProtocolFromUrl
+//!   与 JwThuSemesterCapture.captureWith 网络编排不在本批接缝。
+//!   thu 在 TYPE_PRIORITY(16), allCandidates 断言方向为正。
+//!   上游协议参考 Starrah/THUCourseHelper(MIT), 仅字段映射; 大节映射与作息表
+//!   来自固定版本反编译副本核对, 未复用 wakeup-mod 源码。
 
 use sleepy_jw::calendar::{resolve_week_count, thu as cap};
 use sleepy_jw::course::Course;

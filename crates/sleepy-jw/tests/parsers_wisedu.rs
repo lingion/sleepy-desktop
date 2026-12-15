@@ -1,7 +1,7 @@
 //! JwWiseduParserTest(5) + JwWhutParserTest(10) + JwWhutExplicitPeriodTest(4)
 //! + JwWhutCollectorIntegrityTest(2) + WHUT Occurrence(2) + NUIT 直译。
-//! HUST/AIC 邻接测试归他人协议键, parseHtmlStatic/JwImportDraftCodec 归宿主批,
-//! WHUT schools.json 登录入口归 catalog 批; 报告记档。
+//!   HUST/AIC 邻接测试归他人协议键, parseHtmlStatic/JwImportDraftCodec 归宿主批,
+//!   WHUT schools.json 登录入口归 catalog 批; 报告记档。
 
 use std::collections::BTreeSet;
 
