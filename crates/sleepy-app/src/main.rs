@@ -3466,7 +3466,9 @@ impl ShellApp {
         // hasTable/hasCourses 闸, :269-333 TopBar 三槽)。无表 EmptyState/
         // 有表无课 NoCourseState 两分支的桌面空态绘制归渲染批(记档);
         // 本批消费 hasTable&&hasCourses 的完整顶栏。
-        if !self.pipeline.tables().is_empty() && !courses.is_empty() {
+        // P1-3: hasCourses = 全表 state.courses 非空(:219), 不是周投影
+        // weekCourses — 选中周无课但全表有课时顶栏仍挂载。
+        if !self.pipeline.tables().is_empty() && !self.pipeline.courses().is_empty() {
             self.paint_schedule_topbar(ui, scheme);
         }
         // u11s: 失败 Toast 短条上屏(真实 Toast 平台面 CI, 与 backup_toast
@@ -8178,6 +8180,65 @@ mod host_undo_topbar_wiring {
             host_topbar_icon_wiring::find_icon_center(&with_undo, &sleepy_app::render::icons::REDO_OUTLINED, 20.0, disabled).is_some(),
             "历史区两半同挂载: 无 redo 快照禁用 α0.38 占位保形"
         );
+    }
+
+    // P1-3: 顶栏闸反例锁 — hasCourses = 全表 state.courses 非空
+    // (ScheduleScreen.kt:219), 不是周投影 weekCourses。选中周(第3周)
+    // 无课但全表有课(第5周) → 顶栏必须仍挂载。周投影误闸即红。
+    #[test]
+    fn android_topbar_stays_when_week_filtered_empty_but_full_table_has_courses() {
+        let (mut app, id) = undo_app();
+        sleepy_core::migration::database::CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            sleepy_core::model::Course {
+                table_id: id, course_name: "线代".to_owned(), day: 1, start_node: 1, step: 2,
+                start_week: 5, end_week: 5, group_id: "g-5".to_owned(),
+                ..sleepy_core::model::Course::default()
+            },
+        );
+        app.reload_data();
+        assert_eq!(3, app.pipeline.selected_week(), "夹具语境: 选中周=第3周");
+        assert!(!app.pipeline.courses().is_empty(), "全表有课(:219 state.courses)");
+        assert!(
+            app.pipeline.week_courses(&mut app.repo, app.pipeline.selected_week()).is_empty(),
+            "周投影为空(反例前提)",
+        );
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+        assert!(
+            app.schedule_week_content_description.is_some(),
+            "全表有课顶栏必须挂载(weekDescription 登记 = 顶栏已画, :797)",
+        );
+    }
+
+    // P1-3: 另一面 — 全表无课顶栏不挂(两版闸在这面语义相同, 锁住不回退)。
+    #[test]
+    fn android_topbar_hidden_when_full_table_has_no_courses() {
+        let (mut app, _id) = undo_app();
+        assert!(app.pipeline.courses().is_empty());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+        assert_eq!(None, app.schedule_week_content_description, "无课不画顶栏(:219)");
     }
 }
 
