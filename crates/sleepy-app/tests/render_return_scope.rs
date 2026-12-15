@@ -34,7 +34,7 @@ fn lift() -> FloatLift {
 
 #[test]
 fn no_launch_no_active_scope() {
-    let mut state = CourseFloatState::default();
+    let state = CourseFloatState::default();
     let mut scope = ReturnAnimationScope::default();
     scope.sync(&state);
     assert!(scope.active_launch().is_none());

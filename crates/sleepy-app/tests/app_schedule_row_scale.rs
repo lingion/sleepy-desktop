@@ -56,7 +56,7 @@ fn session_resets_to_pref_on_table_switch_and_tracks_uncommitted() {
     assert!((s.scale - 2.0).abs() < 1e-6);
     assert!(s.uncommitted(), "捏合后差值 > 0.001");
     // 阈值 0.001: 差 0.0005 不算未提交。
-    let mut t = RowScaleSession {
+    let t = RowScaleSession {
         scale: 1.0005,
         saved: 1.0,
         ..Default::default()

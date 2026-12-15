@@ -4,7 +4,6 @@
 //! 选择/滚动/草稿/route 全部保留。真实渲染树验证归 CI 金像轨。
 
 use sleepy_app::host::session::ShellHostState;
-use sleepy_app::shell::back::BackContract;
 use sleepy_app::shell::tabs::{ShellRoute, Tab};
 
 #[test]

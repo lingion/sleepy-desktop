@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use sleepy_app::host::repo::Repo;
-use sleepy_app::screens::edit::course_occurrence::{resolve, CourseOccurrence};
+use sleepy_app::screens::edit::course_occurrence::resolve;
 use sleepy_app::screens::edit::row_key_differ::{diff, RowKey};
 use sleepy_core::db::open_memory;
 use sleepy_core::migration::database::{CourseDao, SqliteDaos};

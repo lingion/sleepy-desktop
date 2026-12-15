@@ -60,7 +60,7 @@ fn today_empty_message_semester_out_carries_reference_hint() {
 // ==================== 修复轮 P2-3: 今日页字阶/透明度/前景色 ====================
 
 mod today_page_fix {
-    use chrono::{NaiveDate, NaiveDateTime};
+    use chrono::NaiveDate;
     use egui::{Context, RawInput, Shape};
     use sleepy_app::render::pages::show_today_page;
     use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};

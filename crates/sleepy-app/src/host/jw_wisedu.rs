@@ -19,7 +19,6 @@ use sleepy_jw::orgjson::{android_object, AndroidValue};
 use sleepy_jw::parsers::chaoxing_share::is_share_url;
 
 use crate::host::jw_fetch_runtime::{JwCaptureError, JwFetchRuntime};
-use crate::jw_login::frames::FrameCaptureStatus;
 use crate::render::strings::resolve_string;
 
 /// 基线 YETHAN_FALLBACK_PERIODS(:1454-1468) 西南交大标准作息 13 节。

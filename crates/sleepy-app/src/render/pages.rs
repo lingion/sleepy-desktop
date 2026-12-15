@@ -10,7 +10,7 @@ use crate::render::strings::resolve_string;
 use chrono::{Datelike, NaiveDateTime};
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, Vec2};
 use sleepy_core::model::{Course, TimeTable};
-use sleepy_core::time_table::{course_time_string, time_slots_for};
+use sleepy_core::time_table::time_slots_for;
 
 use crate::screens::schedule::grid::{
     col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp, detect_meal_breaks,

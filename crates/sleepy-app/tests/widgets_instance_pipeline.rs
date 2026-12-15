@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{NaiveDate, NaiveDateTime};
-use sleepy_app::theme::course_color::{CourseColorDao, FakeDao};
+use sleepy_app::theme::course_color::FakeDao;
 use sleepy_app::widgets::forms::WidgetFamily;
 use sleepy_app::widgets::geometry::WeekGridWideMode;
 use sleepy_app::widgets::instance_data::{
@@ -488,13 +488,12 @@ mod p13_float_assembly {
         // 对: source=12-16(周三) target=12-15(周二): 周三课出现在周二。
         let now = d("2026-12-15").and_hms_opt(7, 0, 0).unwrap();
         let courses = vec![course(9, 3, 1, 16)];
-        let mut disp = display(now, &courses);
         let transfer = HolidayTransferEntry {
             source_date: d("2026-12-16"),
             target_date: d("2026-12-15"),
             segment_id: "seg".into(),
         };
-        disp = resolve_display(
+        let disp = resolve_display(
             "2026-12-07",
             16,
             now,

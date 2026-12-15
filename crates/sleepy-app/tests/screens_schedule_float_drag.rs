@@ -416,7 +416,7 @@ fn revert_span_restores_lift_snapshot_and_snap_projection() {
 
 #[test]
 fn pending_resize_decision_follows_d_contract() {
-    let mut state = CourseFloatState::default();
+    let state = CourseFloatState::default();
     assert_eq!(PendingResizeOutcome::Noop, state.pending_resize_outcome());
     let mut state = lifted_state();
     assert_eq!(
@@ -859,7 +859,7 @@ fn edge_paging_without_dragging_or_without_week_range_stays_idle() {
     state.edge_dir = 1;
     state.edge_blocked = 1;
     state.peek_progress = 0.7;
-    let mut dwell = EdgeDwell::default();
+    let dwell = EdgeDwell::default();
     // floatMaxWeek<=0 或非拖拽: 调用方直接清场, 不启动计时。
     state.stop_edge_paging();
     assert_eq!(0, state.edge_dir);
@@ -1176,7 +1176,7 @@ fn generation_is_monotonic_across_lift_spring_and_dismiss() {
 
 #[test]
 fn no_launch_without_pending_return_or_active_course() {
-    let mut state = CourseFloatState::default();
+    let state = CourseFloatState::default();
     assert!(state.return_animation_launch().is_none());
     let mut state = lifted_state();
     assert!(state.return_animation_launch().is_none());

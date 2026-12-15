@@ -125,7 +125,7 @@ impl PinchGesture {
     pub fn update(
         &mut self,
         current_row_dp: f32,
-        base_row_dp: f32,
+        _base_row_dp: f32,
         content_scale: f32,
     ) -> PinchOutcome {
         if self.touches.len() < 2 {

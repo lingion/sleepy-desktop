@@ -138,8 +138,8 @@ fn os_query_happens_per_call_but_value_consumed_only_in_system_branch() {
 #[test]
 fn ui_style_default_classic_from_local_default() {
     // LocalUiStyle compositionLocalOf 默认 Classic(:15); prefs 未写 → Classic
-    let mut p = prefs();
-    let mut m = UiStyleMachine::new(&p);
+    let p = prefs();
+    let m = UiStyleMachine::new(&p);
     assert_eq!(m.current(), UiStyle::Classic);
     assert_eq!(resolve_ui_style(&p), UiStyle::Classic);
 }
@@ -205,7 +205,8 @@ fn machine_live_switch_roundtrip_preserves_state() {
     let mut p = prefs();
     let mut m = UiStyleMachine::new(&p);
     let mut draft = String::from("original");
-    draft = String::from("unsaved edit");
+    // 原地改写草稿, 模拟用户在输入框里把原值编辑成未保存内容。
+    draft.replace_range(.., "unsaved edit");
     p.set_ui_style(UiStyle::LiquidGlass);
     assert_eq!(m.poll(&p), Some(UiStyle::LiquidGlass));
     assert_eq!(draft, "unsaved edit");
@@ -582,7 +583,7 @@ fn theme_primary_argb_custom_stored_uses_deriver_not_raw_seed() {
 
 #[test]
 fn resolve_anchor_from_prefs_classic_is_none() {
-    let mut p = prefs();
+    let p = prefs();
     assert_eq!(resolve_anchor_from_prefs(&p, &StubOs(false)), None);
 }
 

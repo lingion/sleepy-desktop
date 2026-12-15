@@ -17,7 +17,6 @@ use sleepy_app::desktop::single_instance::{
     spawn_instance_waiter, ChannelMessage, InstanceBackend, PayloadChannel,
 };
 use sleepy_app::host::instance_wiring::{drain_channel_messages, ChannelEffect, InstanceWiring};
-use sleepy_app::screens::import::receiver::ImportReceiver;
 
 #[test]
 fn waiter_thread_delivers_wake_and_payload_to_host_channel() {

@@ -11,7 +11,7 @@ use chrono::NaiveDate;
 use sleepy_app::host::repo::Repo;
 use sleepy_app::screens::edit::course_occurrence::resolve;
 use sleepy_app::screens::edit::occurrence_editor::{
-    node_summary, range_ghost_visible, slider_display, standard_range, OccurrenceEditor,
+    node_summary, range_ghost_visible, slider_display, OccurrenceEditor,
 };
 use sleepy_core::db::open_memory;
 use sleepy_core::migration::database::{CourseDao, SqliteDaos};
@@ -76,7 +76,7 @@ fn seed(r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, c: Course) {
     r.undo_mut().clear();
 }
 
-fn show(r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, c: &Course) -> OccurrenceEditor {
+fn show(_r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, c: &Course) -> OccurrenceEditor {
     let occ = resolve(c, date("2026-10-05"), &[]).unwrap();
     OccurrenceEditor::new(occ, table(), true)
 }

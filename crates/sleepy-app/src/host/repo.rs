@@ -21,9 +21,7 @@
 
 use rusqlite::Connection;
 use sleepy_core::conflict::prune_conflict_default_top;
-use sleepy_core::migration::database::{
-    CourseDao, ImportDraftDao, PeriodTableDao, SqliteDaos, TimeTableDao,
-};
+use sleepy_core::migration::database::{CourseDao, PeriodTableDao, SqliteDaos, TimeTableDao};
 use sleepy_core::model::{Course, CourseColor, PeriodTable, TimeTable};
 use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
 use sleepy_core::undo::{UndoManager, UndoSnapshot};

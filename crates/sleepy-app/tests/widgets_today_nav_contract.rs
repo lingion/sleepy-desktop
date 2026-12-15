@@ -268,7 +268,7 @@ fn write_uses_both_sel_and_anchor_keys() {
 
 #[test]
 fn store_target_shift_select_remove_roundtrip() {
-    let mut store = NavStore::default();
+    let store = NavStore::default();
     let today = d(2026, 9, 9);
     assert_eq!(store.target(42, today), today);
     assert!(!store.has_navigation(42, today));
@@ -346,7 +346,7 @@ fn nav_request_code_distinct_for_each_widget_id_and_zone_ordinal() {
 
 #[test]
 fn target_helper_matches_core_semantics() {
-    let mut store = NavStore::default();
+    let store = NavStore::default();
     let today = d(2026, 9, 9);
     store.select(1, today, today + chrono::Duration::days(3));
     assert_eq!(target(&store, 1, today), today + chrono::Duration::days(3));

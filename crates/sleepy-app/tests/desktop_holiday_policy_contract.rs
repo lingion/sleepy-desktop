@@ -2,9 +2,7 @@
 //! 真源暂落 desktop/reminder_holiday.rs (core-5 未开工, 派单以该文件为迁移源)。
 
 use chrono::NaiveDate;
-use sleepy_app::desktop::reminder_holiday::{
-    decide, Category, HolidayPolicyInput, HolidayPolicyResult,
-};
+use sleepy_app::desktop::reminder_holiday::{decide, Category, HolidayPolicyInput};
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use std::collections::BTreeSet;
 

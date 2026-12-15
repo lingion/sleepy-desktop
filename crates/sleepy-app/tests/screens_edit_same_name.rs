@@ -233,7 +233,7 @@ fn same_name_modifying_existing_turns_page_into_editor_and_carries_typed_slot() 
     ed.course_name = "Math".into();
     ed.blocks[0].days.push(7); // 首卡勾周日 → 算填过
     let same = ed.same_name_course(&existing).unwrap();
-    let mut ed2 = ed.adopt(same, 12);
+    let ed2 = ed.adopt(same, 12);
     assert!(ed2.editing_course.is_some(), "转成那门课的编辑页");
     // 带过来的卡排最后。
     let carried = ed2.blocks.last().unwrap();

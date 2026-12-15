@@ -42,9 +42,7 @@ use sleepy_app::screens::widgets::edit::{
     TwoDayPreviewPlan,
 };
 use sleepy_app::widgets::appearance::{TodayWidgetAppearance, PRESET_BACKGROUND_HEXES};
-use sleepy_app::widgets::forms::{
-    all_widget_variants, edit_wide_grid_applies_to, WidgetVariantInfo,
-};
+use sleepy_app::widgets::forms::{all_widget_variants, edit_wide_grid_applies_to};
 use sleepy_app::widgets::geometry::{
     WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings,
 };
@@ -55,13 +53,6 @@ use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
-
-fn variant(name: &str) -> WidgetVariantInfo {
-    *all_widget_variants()
-        .iter()
-        .find(|v| v.receiver_name == name)
-        .unwrap()
 }
 
 fn default_inputs() -> EditReloadInputs {
