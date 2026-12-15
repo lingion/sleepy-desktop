@@ -2664,6 +2664,12 @@ impl ShellApp {
         );
         self.quick_add_capsule = Some(rect);
         let response = ui.interact(rect, ui.id().with("quick_add_capsule"), egui::Sense::click());
+        // app-closeout 义务 8d: contentDescription=label(QuickAddCourse.kt
+        // :79 label=occurrence_quick_add(startNode,endNode), :90 semantics)。
+        // 上下拉伸把手 contentDescription=occurrence_quick_add_start/end
+        // (:96 handleLabel/:100 semantics): 把手像素+拖拽面归渲染批(8b 记档),
+        // 语义随把手一并归该批,
+        // 本批静默丢弃零容忍 — 键已在 strings.rs(:221-222/:857-858)。
         let label = resolve_string("occurrence_quick_add")
             .replace("%1$d", &sel.start_node.to_string())
             .replace("%2$d", &sel.end_node.to_string());
@@ -2716,6 +2722,19 @@ impl ShellApp {
     /// - UndoRedoCapsule :947-1030(32dp 两半+1x14dp 中缝, 禁用 α0.38)
     /// 桌面缺口记档: scaleUncommitted 行缩放会话态无对位(恒 false);
     /// historyVisibility 过渡动画折算为瞬时挂载/卸载(无动画平台面)。
+    /// app-closeout 义务 8d contentDescription 逐点对位(ScheduleScreen.kt):
+    /// - :721 切表 schedule_switch_table → week_nav Some(label)
+    ///   (paint_schedule_topbar 内 switch_center 调用已接);
+    /// - :740 scale_keep 随 scaleUncommitted 缺口一并无对位(恒 false 不可达,
+    ///   语义键 schedule_scale_keep 待该会话态接真时随键接入);
+    /// - :770/:797 weekDescription → schedule_week_content_description 字段
+    ///   逐帧登记 + label_response.widget_info(两布局分支已接, 义务 6);
+    /// - :835 加课 schedule_add_course / :841 分享 schedule_share_table →
+    ///   week_nav Some(label)(义务 6 已接); undo/redo widget_info 已接;
+    /// - :626 表切换弹窗当前行 Check 图标 contentDescription=null(装饰性,
+    ///   语义由行文案承载), 桌面无需额外节点, 1:1 不加标签;
+    /// - :888/:897/:913 WeekNavButton contentDescriptionRes=null 分支
+    ///   (左右翻周箭头)基线即无标签, 桌面 week_nav None 同口径(禁发明)。
     fn paint_schedule_topbar(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
         use sleepy_app::screens::schedule::topbar as tb;
         let has_undo = self.repo.undo().has_snapshot();
@@ -3193,9 +3212,62 @@ impl ShellApp {
         if self.schedule_snapshot.is_none() {
             self.quick_add_state.dismiss();
         }
+        self.register_quick_add_cell_semantics(ui);
         self.paint_quick_add_capsule(ui, scheme);
         let ui_style = self.repo.prefs().get_ui_style();
         self.paint_share_sheet(ui, scheme, ui_style);
+    }
+
+    /// app-closeout 义务 8d: 空格加课格 contentDescription 承载
+    /// (CourseTableView.kt:1131-1133 addLabel = occurrence_add_cell
+    /// (localizedDay, nodeStart), semantics 挂 Spacer 层 — 占格课卡另层
+    /// 消费点击, 语义节点仍逐格登记)。桌面点击/长按判型走
+    /// quick_add_press 单点(8b), 本函数只登记 hover 语义节点不吞点击;
+    /// 几何与 quick_add_cell_at 同口径(env 1.0/1.0, grid.rs 单点)。
+    /// testTag "add-course-$day-$node"(:1132) 对位 id 键。
+    fn register_quick_add_cell_semantics(&mut self, ui: &mut egui::Ui) {
+        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
+        let Some(snapshot) = self.schedule_snapshot.clone() else { return };
+        let Some(time_json) = self.pipeline.effective_render_time_json() else { return };
+        let slots = sleepy_core::time_table::time_slots_for(&time_json);
+        let env = sleepy_app::host::prefs_bridge::schedule_page_env(self.repo.prefs(), 1.0, 1.0);
+        let pad = grid_padding_dp(env.scale, env.density);
+        let head_h = day_head_height_dp(env.scale, false);
+        let body_y0 = pad + head_h + snapshot.gap_h;
+        let pitch = snapshot.col_w + snapshot.gap_w;
+        for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
+            let placeholder = slots.iter()
+                .find(|s| s.node_start == *node)
+                .map(|s| s.is_placeholder())
+                .unwrap_or(true);
+            if placeholder {
+                continue;
+            }
+            let row_top = body_y0 + snapshot.geometry.y_of_rows(
+                row_index as f32, snapshot.row_h, snapshot.meal_gap_extra,
+            );
+            for (day_index, day) in snapshot.sorted_days.iter().enumerate() {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        snapshot.origin.x + snapshot.time_w + snapshot.gap_w + pitch * day_index as f32,
+                        snapshot.origin.y + row_top,
+                    ),
+                    egui::vec2(snapshot.col_w, snapshot.row_h - snapshot.gap_h),
+                );
+                let day_name = sleepy_app::screens::today::model::localized_day(
+                    *day, &sleepy_app::screens::today::model::DAY_NAMES,
+                );
+                let label = resolve_string("occurrence_add_cell")
+                    .replace("%1$s", &day_name)
+                    .replace("%2$d", &node.to_string());
+                let response = ui.interact(
+                    rect,
+                    ui.id().with(("add_course_cell", *day, *node)),
+                    egui::Sense::hover(),
+                );
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+            }
+        }
     }
 
     fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
@@ -3269,6 +3341,26 @@ impl ShellApp {
     }
 
     /// 子页全屏覆盖: 背景 + 返回行 + 滚动内容区。
+    /// app-closeout 义务 8d contentDescription 逐点对位(编辑/全部课表域):
+    /// - SleepySubpageScaffold.kt:51/:75/:83 返回键 backLabel=R.string.back
+    ///   → 本函数返回键 widget_info(已接, 全部子页共用);
+    /// - EditTableScreen.kt:513 保存 Check / :533 删除 Delete 图标
+    ///   contentDescription=null(装饰性, 语义由按钮文案 edit_table_save/
+    ///   edit_table_delete 承载)→ 桌面 Button 文案自动 widget_info 同口径,
+    ///   1:1 不加图标标签;
+    /// - AllTablesScreen.kt:100/:103 返回键 back → 同上返回键承载;
+    ///   :164 当前行 CheckCircle / :293 新建 Add 图标 contentDescription=null
+    ///   (装饰性, 行文案/按钮文案承载), 桌面同口径;
+    /// - AllTablesScreen.kt:210/:229 复制 all_tables_duplicate、:237/:240
+    ///   教务更新 update_from_jw、:245/:250 设置 action_settings 三个行图标
+    ///   钮有真标签 — 承载点 render/manage.rs paint_table_row
+    ///   icon_action_button(:415/:426/:437), 该函数不在本批所有权(仅节次段),
+    ///   记档归渲染批/终审: Response::widget_info 一行可接(week_nav
+    ///   函数内 desc 分支先例), 键 all_tables_duplicate 已在 strings.rs(:118/:447),
+    ///   update_from_jw/action_settings 待该批纯增量补键
+    ///   (values/strings.xml:2 从教务更新 / :629 设置, values-en:2/:476);
+    /// - QuickAddCourse.kt:90 胶囊标签已接(paint_quick_add_capsule),
+    ///   :96/:100 上下把手标签随把手像素面归渲染批(同函数记档)。
     fn paint_subpage(
         &mut self,
         ui: &mut egui::Ui,
@@ -3279,7 +3371,13 @@ impl ShellApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("←").clicked() {
+                // app-closeout 义务 8d: 子页返回键 contentDescription=back
+                // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
+                // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
+                // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
+                let back = ui.button("←");
+                back.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back")));
+                if back.clicked() {
                     // app-closeout 义务 8c: 编辑页返回 = handleBack
                     // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
                     if page == Subpage::EditTable {
@@ -8241,5 +8339,147 @@ mod app_closeout_quick_add_host {
         app.apply_week_bump(4);
         paint_grid(&mut app, &c, base_input());
         assert_eq!(None, app.quick_add_state.selection, "切周 remember 键变 → 选区重建");
+    }
+}
+
+#[cfg(test)]
+mod app_closeout_a11y {
+    //! app-closeout 义务 8d: contentDescription 等价承载行为锁。
+    //! 基线 semantics contentDescription 在桌面走 Response::widget_info
+    //! → accesskit 节点 label(week_nav desc 分支 /
+    //! schedule_week_content_description 逐帧登记先例, 义务 6)。
+    //! 本组开 accesskit 后从 PlatformOutput.accesskit_update 直读节点
+    //! label, 锁三个可承载点: 子页返回键(SleepySubpageScaffold.kt:51/:75/:83
+    //! backLabel=R.string.back)、空格加课格(CourseTableView.kt:1131-1133
+    //! occurrence_add_cell)、加课胶囊(QuickAddCourse.kt:79/:90
+    //! occurrence_quick_add)。
+
+    use super::*;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn a11y_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id, course_name: "周一课".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
+        });
+        app.reload_data();
+        app.apply_week_bump(3);
+        app
+    }
+
+    fn a11y_input() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        }
+    }
+
+    /// accesskit 树里全部节点 label(空 label 节点不计)。
+    fn node_labels(out: &egui::FullOutput) -> Vec<String> {
+        out.platform_output.accesskit_update.as_ref()
+            .map(|u| u.nodes.iter().filter_map(|(_, n)| n.label().map(str::to_owned)).collect())
+            .unwrap_or_default()
+    }
+
+    fn clear_textures(out: &mut egui::FullOutput) {
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn android_subpage_back_button_carries_back_label() {
+        let mut app = a11y_app();
+        let id = app.pipeline.selected_table_id().unwrap();
+        app.open_edit_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let mut out = c.run_ui(a11y_input(), |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        clear_textures(&mut out);
+        let labels = node_labels(&out);
+        assert!(
+            labels.iter().any(|l| *l == resolve_string("back")),
+            "子页返回键 contentDescription=back(SleepySubpageScaffold.kt:51/:75/:83), 实际: {labels:?}",
+        );
+        assert!(
+            !labels.iter().any(|l| l == "←"),
+            "语义标签必须是 back 文案而非箭头字符(视觉字形不承载读屏)",
+        );
+    }
+
+    #[test]
+    fn android_quick_add_empty_cells_carry_add_cell_labels() {
+        let mut app = a11y_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let mut out = c.run_ui(a11y_input(), |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        clear_textures(&mut out);
+        let labels = node_labels(&out);
+        // occurrence_add_cell("周三", 5)(CourseTableView.kt:1131 addLabel)。
+        let expect = resolve_string("occurrence_add_cell")
+            .replace("%1$s", "周三")
+            .replace("%2$d", "5");
+        assert!(
+            labels.iter().any(|l| *l == expect),
+            "空格加课格语义节点必须逐格登记, 期望 {expect}, 实际: {labels:?}",
+        );
+        // 占格(day1 node1)语义节点同样登记(基线 Spacer 层在卡下层仍挂 semantics)。
+        let occupied = resolve_string("occurrence_add_cell")
+            .replace("%1$s", "周一")
+            .replace("%2$d", "1");
+        assert!(labels.iter().any(|l| *l == occupied), "占格语义节点不缺席");
+    }
+
+    #[test]
+    fn android_quick_add_capsule_carries_quick_add_label() {
+        let mut app = a11y_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        // 布局帧先建 remember 键(首帧键 None→Some 会按 :168 重建清选区)。
+        let mut first = c.run_ui(a11y_input(), |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        clear_textures(&mut first);
+        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
+            day: 3, start_node: 5, end_node: 5,
+        });
+        let mut out = c.run_ui(a11y_input(), |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        clear_textures(&mut out);
+        let labels = node_labels(&out);
+        let expect = resolve_string("occurrence_quick_add")
+            .replace("%1$d", "5")
+            .replace("%2$d", "5");
+        assert!(
+            labels.iter().any(|l| *l == expect),
+            "胶囊 contentDescription=occurrence_quick_add(QuickAddCourse.kt:79/:90), 期望 {expect}",
+        );
     }
 }
