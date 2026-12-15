@@ -75,3 +75,14 @@ fn view_switcher_keys_en_verbatim_from_values_en_457_458() {
     assert_eq!(resolve_string_locale("view_full", "zh-CN"), "周视图");
     assert_eq!(resolve_string_locale("view_cards", "zh-CN"), "网格");
 }
+
+#[test]
+fn week_card_strings_zh_rcn_and_en_verbatim() {
+    // values-zh-rCN strings.xml:983-985 / values-en:1023-1025。
+    assert_eq!(resolve_string_locale("course_count_format", "zh-CN"), "%1$d 门");
+    assert_eq!(resolve_string_locale("today_suffix", "zh-CN"), " · 今天");
+    assert_eq!(resolve_string_locale("no_course_today", "zh-CN"), " · 无课程");
+    assert_eq!(resolve_string_locale("course_count_format", "en"), "%1$d courses");
+    assert_eq!(resolve_string_locale("today_suffix", "en"), " · Today");
+    assert_eq!(resolve_string_locale("no_course_today", "en"), " · No class");
+}

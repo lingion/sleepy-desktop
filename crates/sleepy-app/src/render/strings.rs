@@ -416,6 +416,10 @@ fn en_table(key: &str) -> Option<&'static str> {
         // 注意与 settings_start_view_full 的 "Week view"(:354-355)是两个键, 不可混用。
         "view_full" => Some("Week"),
         "view_cards" => Some("Grid"),
+        // B2 修复轮1 P1-1: 周视图日卡/胶囊文案(values-en strings.xml:1023-1025 逐字)。
+        "course_count_format" => Some("%1$d courses"),
+        "today_suffix" => Some(" · Today"),
+        "no_course_today" => Some(" · No class"),
         _ => None,
     }
 }
@@ -628,6 +632,11 @@ fn zh_table(key: &str) -> &str {
         // B2 D4: ViewMode 标签(values strings.xml:607-608 / values-en:457-458)。
         "view_full" => "周视图",
         "view_cards" => "网格",
+        // B2 修复轮1 P1-1: 周视图日卡/胶囊文案(zh 取 values-zh-rCN:983-985 逐字,
+        // 默认 values:1069-1071 同文)。
+        "course_count_format" => "%1$d 门",
+        "today_suffix" => " · 今天",
+        "no_course_today" => " · 无课程",
         "settings_table_reminder_scope" => "需要提醒的课表",
         "settings_undo_depth" => "撤回保留步数",
         "settings_undo_depth_label" => "撤回保留步数输入框",
