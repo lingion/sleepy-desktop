@@ -208,6 +208,16 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" \
             dbus-run-session -- \
             cargo test -p sleepy-app --test smoke -- --ignored --nocapture --test-threads=1
+      - name: smoke gtk coexist (linux xvfb, G12)
+        if: matrix.container != ''
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          WGPU_BACKEND: gl
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: bash packaging/smoke/smoke_gtk_coexist.sh
       - name: smoke (windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
