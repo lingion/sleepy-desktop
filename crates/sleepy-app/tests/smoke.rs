@@ -50,9 +50,10 @@ fn run_scene_subprocess(scene_test: &str, marker: &str) {
     );
 }
 
-/// 冒烟窗口统一 NativeOptions: Windows 下经 eframe 0.38
-/// NativeOptions.event_loop_builder 钩子调 with_any_thread(true),
-/// 允许 libtest 工作线程建 EventLoop (子进程内仍只有一个 loop)。
+/// 冒烟窗口统一 NativeOptions: Windows/Linux 下经 eframe 0.38
+/// NativeOptions.event_loop_builder 钩子调对应平台 trait 的
+/// with_any_thread(true), 允许 libtest 工作线程建 EventLoop
+/// (子进程内仍只有一个 loop; Linux 根因与 X11/Wayland 双 trait 说明见函数体注释)。
 fn smoke_native_options() -> eframe::NativeOptions {
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions {
@@ -64,6 +65,23 @@ fn smoke_native_options() -> eframe::NativeOptions {
         options.event_loop_builder = Some(Box::new(|builder| {
             use winit::platform::windows::EventLoopBuilderExtWindows;
             builder.with_any_thread(true);
+        }));
+    }
+    // 修复轮 2 (cc37055 轮 CI 实证, /tmp/ci_run2_failed.log): Linux 后端同款
+    // 主线程闸 — winit-0.30.13 platform_impl/linux/mod.rs:725 对非主线程建
+    // EventLoop 直接 panic, any_thread 钩子先前只做了 Windows cfg, Linux
+    // 子进程场景体仍在 libtest 工作线程建 loop。X11/Wayland 两 trait 的
+    // with_any_thread 写同一个 platform_specific.any_thread 字段
+    // (x11.rs:133 / wayland.rs:72), CI xvfb 走 X11, Wayland 分支一并置位
+    // 保证后端选择不敏感。winit x11/wayland feature 由 egui-winit 经
+    // accesskit_winit 链在 linux target 统一启用 (cargo tree -e features 实证)。
+    #[cfg(target_os = "linux")]
+    {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::wayland::EventLoopBuilderExtWayland;
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            EventLoopBuilderExtX11::with_any_thread(builder, true);
+            EventLoopBuilderExtWayland::with_any_thread(builder, true);
         }));
     }
     options

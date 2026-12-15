@@ -52,5 +52,5 @@ gtk = "0.19"
 # 钩子调 winit EventLoopBuilderExtWindows::with_any_thread(true)
 # (libtest 每测试一线程, winit Windows 默认要求主线程建 EventLoop)。
 # 版本对位 Cargo.lock 已锁 0.30.13 (eframe 同源, feature unification 同实例)。
-[target.'cfg(windows)'.dev-dependencies]
+[target.'cfg(any(windows, target_os = "linux"))'.dev-dependencies]
 winit = { version = "0.30", default-features = false }
