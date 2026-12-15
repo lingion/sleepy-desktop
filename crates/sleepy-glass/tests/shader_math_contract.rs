@@ -88,11 +88,11 @@ fn vogel_disc_spread_is_sqrt_half_step_vogel_radius() {
 fn vogel_direction_tracks_analytic_golden_angle_within_ulp_accumulation() {
     // 解析锚:递推累乘的 f32 漂移有界(64 步),每步方向与 f64 解析值夹角极小。
     let taps = frost_taps(64, [1.0, 1.0]);
-    for i in 0..64 {
+    for (i, tap) in taps[..64].iter().enumerate() {
         let want = analytic_ray(i);
         // taps 含 spread 半径缩放,先归一化再与解析单位方向点积。
-        let len = (taps[i][0] * taps[i][0] + taps[i][1] * taps[i][1]).sqrt();
-        let dot = (taps[i][0] * want[0] + taps[i][1] * want[1]) / len;
+        let len = (tap[0] * tap[0] + tap[1] * tap[1]).sqrt();
+        let dot = (tap[0] * want[0] + tap[1] * want[1]) / len;
         assert!(
             dot > 1.0 - 1e-5,
             "tap {i} drifted from analytic golden angle: dot={dot}"
@@ -109,9 +109,9 @@ fn frost_disc_weight_decay_matches_agsl() {
     assert_eq!(w.len(), 16);
     assert_eq!(w[0].to_bits(), decay.sqrt().to_bits());
     let mut acc = decay.sqrt();
-    for i in 1..16 {
+    for (i, wi) in w.iter().enumerate().skip(1) {
         acc *= decay;
-        assert_eq!(w[i].to_bits(), acc.to_bits(), "weight {i}");
+        assert_eq!(wi.to_bits(), acc.to_bits(), "weight {i}");
     }
 }
 

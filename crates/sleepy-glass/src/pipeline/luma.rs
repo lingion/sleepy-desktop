@@ -34,8 +34,8 @@ pub fn mean_luma(taps: [[f32; 4]; 5], veil: [f32; 4]) -> f32 {
             sum[c] += t[c];
         }
     }
-    for c in 0..4 {
-        sum[c] *= 0.2;
+    for s in &mut sum {
+        *s *= 0.2;
     }
     let inv = 1.0 - veil[3];
     let mut behind = [0.0f32; 4];

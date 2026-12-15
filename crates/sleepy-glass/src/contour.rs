@@ -641,11 +641,7 @@ pub fn liquid_glass_shine_uniforms(size: Size2, shine: f32, radius: f32) -> [f32
         values.push(ends[index.min(ends.len() - 1)] as f32);
     }
     for index in 0..LIQUID_GLASS_SHINE_SLOTS {
-        values.push(if index < SHINE_BANDS.len() {
-            SHINE_BANDS[index][2] as f32
-        } else {
-            0.0
-        });
+        values.push(SHINE_BANDS.get(index).map_or(0.0, |band| band[2] as f32));
     }
     let mut out = [0.0f32; 40];
     out.copy_from_slice(&values);
