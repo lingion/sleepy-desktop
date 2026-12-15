@@ -2,8 +2,8 @@
 //! core-3 已锁 native 命中路径(A/B/H/L/M/N/O/P/Q/R), 本文件补其余分派:
 //! caseC(WakeUp JSON)/caseD(ICS)/caseF(自由文本)/caseG(CSV) + Excel Frameset 逐字文案
 //! + WakeUp JSON 三态(缺字段默认/显式非法值/合法值) + 来源元数据原字符保真。
-//! 对位: SleepyNativeDispatchTest.kt / ScheduleParserTypeTest.kt / Issue55CsvHtmlTextOwnTimeTest.kt /
-//! WakeUpShareNodesLosslessTest.kt / Issue55OwnTimeRoundTripTest.kt(导入侧) / Ics28NeuPeriodsTest.kt。
+//!   对位: SleepyNativeDispatchTest.kt / ScheduleParserTypeTest.kt / Issue55CsvHtmlTextOwnTimeTest.kt /
+//!   WakeUpShareNodesLosslessTest.kt / Issue55OwnTimeRoundTripTest.kt(导入侧) / Ics28NeuPeriodsTest.kt。
 
 use sleepy_core::format::schedule_parser::{self, ParseError, AUTO_COLOR};
 

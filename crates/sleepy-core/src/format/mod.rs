@@ -32,9 +32,9 @@ pub fn kotlin_to_long(s: &str) -> Option<i64> {
 /// isWhitespace 覆盖 0x09..0x0D/0x1C..0x20 与 Zs/Zl/Zp 但排除非断行空格 A0/2007/202F, 不含 NEL U+0085。
 /// 并集 = {09..0D, 1C..20} ∪ 全部 Zs/Zl/Zp。实现 = 显式 09..0D/1C..20/2007
 /// + Rust White_Space(含 A0/202F/2028/2029, 不含 2007, 含 0085)去 0085。
-/// 全 Unicode 码点已对 JDK 两函数语义逐点核验零分歧(shell-2 Fix round 2)。
-/// core-5 收敛: 判定真源统一为 wakeup::compat::grammar 的冻结 JDK17 oracle 表,
-/// 本函数与 trim/blank 为公共薄转发面(app theme/agenda 与 jw 谓词区消费)。
+///   全 Unicode 码点已对 JDK 两函数语义逐点核验零分歧(shell-2 Fix round 2)。
+///   core-5 收敛: 判定真源统一为 wakeup::compat::grammar 的冻结 JDK17 oracle 表,
+///   本函数与 trim/blank 为公共薄转发面(app theme/agenda 与 jw 谓词区消费)。
 pub fn kotlin_char_is_whitespace(c: char) -> bool {
     crate::wakeup::compat::grammar::kotlin_whitespace_char(c)
 }

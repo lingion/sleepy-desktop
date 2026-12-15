@@ -6,7 +6,7 @@
 //! - load: server_url 空白 → None; 密文缺失 → 空密码; 解密失败 → 清密文 + passwordNeedsReentry。
 //! - save: password=None 保留旧密码; 空串删除密码; 非空覆盖。端点三键 trim 后落盘。
 //! - clear: 清文档 + 删凭据。
-//! keyring 真实实现编译验证; 本机禁读 macOS Keychain, 真实存取归 CI/用户机。
+//!   keyring 真实实现编译验证; 本机禁读 macOS Keychain, 真实存取归 CI/用户机。
 
 use crate::prefs::store::PrefsStore;
 

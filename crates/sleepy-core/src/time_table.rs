@@ -1538,8 +1538,8 @@ pub fn reorder_time_slot_rows(
 /// canReorderTimeSlot(TimeTableUtils.kt:837-855): 拖拽落点两层防呆。
 /// 1) 时间序 — 填了起止的行按 start 非降序, 空白行豁免;
 /// 2) 多节次课连续性 — 显式排列表算旧 node → 新 node 置换(禁复用
-/// reorderTimeSlotRows 输出自映射: 已重编号会得恒等置换, 校验静默永真)。
-/// 课程 startNode 是旧 node 坐标系; ownTime 或 step<=1 的课程不参与。
+///    reorderTimeSlotRows 输出自映射: 已重编号会得恒等置换, 校验静默永真)。
+///    课程 startNode 是旧 node 坐标系; ownTime 或 step<=1 的课程不参与。
 pub fn can_reorder_time_slot(
     rows: &[TimeSlotRow],
     from_index: usize,

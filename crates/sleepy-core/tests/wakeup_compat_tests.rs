@@ -3,7 +3,7 @@
 //! registry 测试的两处改法(基线接口在 sleepy-jw, 本批落 core):
 //!   1. JwParserRegistry.selectBest(xju) → 直接 JwXjuParser 语义(parse_xju + sundayFirst 翻转);
 //!   2. JwParserRegistry.parserFor(TYPE_JZ) → jz 声明入口 = 父类 WakeUpCompat.parse(JZ markers)。
-//! 夹具: tests/fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html(原树拷贝)。
+//!      夹具: tests/fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html(原树拷贝)。
 
 use sleepy_core::wakeup::compat::{
     bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND,

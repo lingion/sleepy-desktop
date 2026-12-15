@@ -12,9 +12,9 @@
 //!   - .jsonObject/.jsonArray/.jsonPrimitive 对错误类型抛 IllegalArgumentException
 //!     (含 JsonNull → "Element ... is not a JsonObject"), 显式 null ≠ 缺省;
 //!   - .content 对 JsonNull 是字面串 "null"(JsonElement.kt:194), contentOrNull 才是 None。
-//! serde_json::Value 无"字面量原文"概念, 故本模块自带 KxValue 树与原始字面量保真。
-//! 已知不可对位面: Kotlin String 可存孤立 UTF-16 代理 unit, Rust String 不可;
-//! 成对代理按 decode_utf16 合成补平面字符, 孤立代理以 U+FFFD 占位(现实课表数据不可达)。
+//!     serde_json::Value 无"字面量原文"概念, 故本模块自带 KxValue 树与原始字面量保真。
+//!     已知不可对位面: Kotlin String 可存孤立 UTF-16 代理 unit, Rust String 不可;
+//!     成对代理按 decode_utf16 合成补平面字符, 孤立代理以 U+FFFD 占位(现实课表数据不可达)。
 
 use super::kotlin_to_int;
 
