@@ -373,6 +373,17 @@ struct ShellApp {
     /// app-closeout 义务 3: topOverrides/rotationSteps 会话态
     /// (ScheduleScreen.kt:134-140 两 remember map), 离开课表页重置。
     schedule_override_session: sleepy_app::screens::schedule::ScheduleOverrideSession,
+    /// app-closeout 义务 8b: 空格子加课选区(QuickAddCourseState,
+    /// ScheduleScreen.kt:168 remember(selectedTableId, selectedWeek))。
+    quick_add_state: sleepy_app::screens::schedule::QuickAddState,
+    /// remember 键登记(键变重建选区态)。
+    quick_add_key: Option<(Option<i64>, i32)>,
+    /// 空格子长按判型(FloatOccurrence 同判型; 桌面 floatAware 恒真,
+    /// B 契约轻点无动作、长按才起选区)。
+    quick_add_press: sleepy_app::screens::schedule::QuickAddPressTracker,
+    /// 胶囊矩形逐帧登记(窗口逻辑坐标; outside_press 消费判定用,
+    /// QuickAddCourse.kt:86 capsuleBounds 对位)。
+    quick_add_capsule: Option<egui::Rect>,
     /// 上一帧课表页是否在组合作用域(remember 生命周期边沿检测)。
     schedule_session_active: bool,
     /// 编辑页错误文案(error remember, 校验失败上屏)。
@@ -567,6 +578,10 @@ impl ShellApp {
             edit_pending_bind: None,
             edit_editor_state: Default::default(),
             schedule_override_session: Default::default(),
+            quick_add_state: Default::default(),
+            quick_add_key: None,
+            quick_add_press: Default::default(),
+            quick_add_capsule: None,
             schedule_session_active: true,
             edit_error: None,
             show_conflict_sheet: false,
@@ -2032,10 +2047,16 @@ impl eframe::App for ShellApp {
         self.last_frame_time = Some(now);
         self.float_return.advance(&mut self.float_state, dt);
 
+        // app-closeout 义务 8b: 加课选区外部按下先判(QuickAddCourse.kt:50-63
+        // dismissQuickAddOnOutsidePress 在 Initial pass 消费 down, 卡层收不到)。
+        let quick_add_consumed = self.quick_add_outside_press(ui);
         // 义务 13: 真实手势输入 — egui 指针样本喂手势宿主(上一帧网格快照
         // 供命中/几何, 基线 pointerInput 在布局后处理同序)。长按/拖拽/贴边
         // 判定驱动同一 CourseFloatState; 落库回调 = course-edit 批 Dropped 分支。
-        self.feed_float_gestures(ui, now);
+        if !quick_add_consumed {
+            self.feed_float_gestures(ui, now);
+            self.feed_quick_add_gestures(ui, now);
+        }
 
         // course-edit 批: 浮卡落库对话框(移动确认/调休目的地/冲突审批)。
         self.paint_float_dialog(ui, &theme.scheme);
@@ -2060,9 +2081,12 @@ impl eframe::App for ShellApp {
             }
         }
 
-        // Esc = 一次 back: 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
+        // Esc = 一次 back: 加课选区(CourseTableView.kt:216 BackHandler
+        // quickAdd dismiss) → 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.detail_sheet.is_some() {
+            if self.quick_add_state.selection.is_some() {
+                self.quick_add_state.dismiss();
+            } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
             } else {
                 match handle_esc(&mut self.host, self.clock.now_ms()) {
@@ -2481,12 +2505,202 @@ impl ShellApp {
         }
     }
 
+    /// app-closeout 义务 8b: 空格命中(本地 dp 域)。x 节奏与
+    /// float_lift_placement 同源(time_w+gap_w 起列); y = 网格体首行
+    /// (pad+head_h+gap_h, 与 show_schedule_page 同一组 grid 单点) +
+    /// yOfRows。课程卡矩形命中 → None(卡上层消费, CourseTableView.kt
+    /// :1135-1136); 占位行 → None(:1133 !isPlaceholder 闸)。
+    fn quick_add_cell_at(
+        &self,
+        local: egui::Pos2,
+        snapshot: &sleepy_app::render::pages::ScheduleGridSnapshot,
+    ) -> Option<(i32, i32)> {
+        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
+        if snapshot.cards.iter().any(|(_, r)| r.contains(local)) {
+            return None;
+        }
+        let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+            self.repo.prefs(), 1.0, 1.0,
+        );
+        let pitch = snapshot.col_w + snapshot.gap_w;
+        let rel_x = local.x - snapshot.time_w - snapshot.gap_w;
+        if rel_x < 0.0 {
+            return None;
+        }
+        let day_index = (rel_x / pitch).floor() as usize;
+        if day_index >= snapshot.sorted_days.len() {
+            return None;
+        }
+        if rel_x - pitch * day_index as f32 > snapshot.col_w {
+            return None;
+        }
+        let pad = grid_padding_dp(env.scale, env.density);
+        let head_h = day_head_height_dp(env.scale, false);
+        let body_y0 = pad + head_h + snapshot.gap_h;
+        let time_json = self.pipeline.effective_render_time_json()?;
+        let slots = sleepy_core::time_table::time_slots_for(&time_json);
+        for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
+            let row_top = body_y0 + snapshot.geometry.y_of_rows(
+                row_index as f32, snapshot.row_h, snapshot.meal_gap_extra,
+            );
+            let row_bottom = row_top + snapshot.row_h - snapshot.gap_h;
+            if local.y >= row_top && local.y < row_bottom {
+                let placeholder = slots.iter()
+                    .find(|s| s.node_start == *node)
+                    .map(|s| s.is_placeholder())
+                    .unwrap_or(true);
+                if placeholder {
+                    return None;
+                }
+                return Some((snapshot.sorted_days[day_index], *node));
+            }
+        }
+        None
+    }
+
+    /// app-closeout 义务 8b: dismissQuickAddOnOutsidePress
+    /// (QuickAddCourse.kt:50-63): 选区存在时胶囊外按下 = dismiss +
+    /// 消费该按下(同一下不得再喂浮卡/起选区)。返回是否消费本帧手势。
+    fn quick_add_outside_press(&mut self, ui: &egui::Ui) -> bool {
+        if self.quick_add_state.selection.is_none() {
+            return false;
+        }
+        let down = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } => Some(*pos),
+                _ => None,
+            })
+        });
+        let Some(pos) = down else { return false };
+        let inside = self.quick_add_capsule.map(|r| r.contains(pos)).unwrap_or(false);
+        self.quick_add_state.outside_press(inside)
+    }
+
+    /// app-closeout 义务 8b: 空格子长按喂判型(CourseTableView.kt:1138-1140
+    /// floatAware onLongClick; 桌面 onOccurrenceMove 恒接 → floatAware 恒真,
+    /// B 契约轻点无动作)。浮卡激活期不喂(:1136 空档按下已被 ancestor 消费)。
+    fn feed_quick_add_gestures(&mut self, ui: &egui::Ui, now: f64) {
+        if self.float_state.course.is_some() {
+            return;
+        }
+        let Some(snapshot) = self.schedule_snapshot.clone() else { return };
+        let origin = snapshot.origin;
+        let samples: Vec<(egui::Pos2, bool, Option<(i32, i32)>)> = ui.input(|i| {
+            i.events.iter().filter_map(|e| match e {
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                    let local = *pos - origin.to_vec2();
+                    let cell = if *pressed { self.quick_add_cell_at(local, &snapshot) } else { None };
+                    Some((local, *pressed, cell))
+                }
+                egui::Event::PointerMoved(pos) => Some((*pos - origin.to_vec2(), true, None)),
+                _ => None,
+            }).collect()
+        });
+        for (pos, pressed, cell) in samples {
+            if let Some(range) = self.quick_add_press.on_sample(
+                (pos.x, pos.y), now * 1000.0, pressed, cell,
+            ) {
+                self.quick_add_state.select(range);
+            }
+        }
+        // 长按等待期逐帧续喂(帧粒度计时, 与浮卡宿主 PointerMoved 同口径):
+        // 无事件帧也推进超时判定。
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            if ui.input(|i| i.pointer.primary_down()) {
+                let local = pos - origin.to_vec2();
+                if let Some(range) = self.quick_add_press.on_sample(
+                    (local.x, local.y), now * 1000.0, true, None,
+                ) {
+                    self.quick_add_state.select(range);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// app-closeout 义务 8b: 加课胶囊绘制与确认(QuickAddCourse.kt:66-112 +
+    /// CourseTableView.kt:1330-1377)。几何锚 = 列节奏 x + yOfRows(start),
+    /// 高 = yOfRows(end)+rowH-gapH-yOfRows(start)。确认 = dismiss +
+    /// onQuickAdd(day, startNode, step) → onAddAt(currentTable.id,
+    /// page+1, ...) → InitialCourseSlot 简版表单。拉伸把手像素面归渲染批
+    /// (记档), 本批锁可达性与确认链。
+    fn paint_quick_add_capsule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
+        let Some(sel) = self.quick_add_state.selection else {
+            self.quick_add_capsule = None;
+            return;
+        };
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            self.quick_add_capsule = None;
+            return;
+        };
+        let Some(day_index) = snapshot.sorted_days.iter().position(|d| *d == sel.day) else {
+            self.quick_add_capsule = None;
+            return;
+        };
+        let (Some(&start_idx), Some(&end_idx)) = (
+            snapshot.row_index_of.get(&sel.start_node),
+            snapshot.row_index_of.get(&sel.end_node),
+        ) else {
+            self.quick_add_capsule = None;
+            return;
+        };
+        let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+            self.repo.prefs(), ui.ctx().pixels_per_point(), ui.ctx().zoom_factor(),
+        );
+        let pad = grid_padding_dp(env.scale, env.density);
+        let head_h = day_head_height_dp(env.scale, false);
+        let body_y0 = pad + head_h + snapshot.gap_h;
+        let y_start = snapshot.geometry.y_of_rows(start_idx as f32, snapshot.row_h, snapshot.meal_gap_extra);
+        let y_end = snapshot.geometry.y_of_rows(end_idx as f32, snapshot.row_h, snapshot.meal_gap_extra)
+            + snapshot.row_h - snapshot.gap_h;
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(
+                snapshot.origin.x + snapshot.time_w + snapshot.gap_w
+                    + (snapshot.col_w + snapshot.gap_w) * day_index as f32,
+                snapshot.origin.y + body_y0 + y_start,
+            ),
+            egui::vec2(snapshot.col_w, y_end - y_start),
+        );
+        self.quick_add_capsule = Some(rect);
+        let response = ui.interact(rect, ui.id().with("quick_add_capsule"), egui::Sense::click());
+        let label = resolve_string("occurrence_quick_add")
+            .replace("%1$d", &sel.start_node.to_string())
+            .replace("%2$d", &sel.end_node.to_string());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+        let painter = ui.painter();
+        painter.rect_filled(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), scheme.primary_container);
+        painter.rect_stroke(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), egui::Stroke::new(1.0, scheme.primary), egui::StrokeKind::Inside);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(24.0 * env.scale), scheme.on_primary_container);
+        if response.clicked() {
+            // onConfirm(:1374-1377): dismiss + onQuickAdd; ScheduleScreen.kt
+            // :429 补 currentTable.id + page+1 → InitialCourseSlot。
+            if let Some((day, node, step)) = self.quick_add_state.confirm() {
+                if let Some(table) = self.pipeline.current_table() {
+                    let slot = sleepy_app::screens::edit::course_editor::InitialCourseSlot {
+                        table_id: table.id,
+                        week: self.schedule_week,
+                        day,
+                        node,
+                        step,
+                    };
+                    self.open_course_edit(None, Some(slot));
+                }
+            }
+        }
+    }
+
     /// 义务 3: remember 生命周期边沿(ScheduleScreen.kt:134-140) —
     /// 课表页离开组合作用域(active→inactive)两 map 重置; 翻页/周切换
     /// 不经过此边沿, 会话态存活。切表不清(键域裁定 :551-555)。
     fn sync_schedule_session_lifecycle(&mut self, active: bool) {
         if self.schedule_session_active && !active {
             self.schedule_override_session.reset();
+            // app-closeout 义务 8b: 离开课表页 remember 作用域销毁,
+            // 选区态一并重置(ScheduleScreen.kt:168 remember 生命周期)。
+            self.quick_add_state.dismiss();
+            self.quick_add_key = None;
+            self.quick_add_capsule = None;
         }
         self.schedule_session_active = active;
     }
@@ -2967,6 +3181,19 @@ impl ShellApp {
         if self.schedule_snapshot.is_none() {
             self.schedule_grid_rect = None;
         }
+        // app-closeout 义务 8b: remember(selectedTableId, selectedWeek)
+        // 键变重建选区态(ScheduleScreen.kt:168); 网格空态早退也收层
+        // (CourseTableView.kt:208-210 LaunchedEffect dismiss)。
+        sleepy_app::screens::schedule::sync_quick_add_session(
+            &mut self.quick_add_state,
+            &mut self.quick_add_key,
+            self.pipeline.selected_table_id(),
+            week,
+        );
+        if self.schedule_snapshot.is_none() {
+            self.quick_add_state.dismiss();
+        }
+        self.paint_quick_add_capsule(ui, scheme);
         let ui_style = self.repo.prefs().get_ui_style();
         self.paint_share_sheet(ui, scheme, ui_style);
     }
@@ -7843,5 +8070,176 @@ mod app_closeout_pending_new {
             !out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
             "pendingNew 编辑页删除键必须缺席",
         );
+    }
+}
+
+#[cfg(test)]
+mod app_closeout_quick_add_host {
+    //! app-closeout 义务 8b: 空格子加课入口宿主消费(InitialCourseSlot +
+    //! 简版表单)。基线 CourseTableView.kt:1138-1140 floatAware 长按 →
+    //! :1374-1377 onConfirm → ScheduleScreen.kt:429 onAddAt(currentTable.id,
+    //! page+1, day, node, step) → SleepyNavHost.kt:299 InitialCourseSlot →
+    //! AddCourseScreen 简版表单(show_full_editor=false)。
+
+    use super::*;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn quick_add_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let id = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
+            table_id: id, course_name: "周一课".to_owned(), day: 1, start_node: 1, step: 2,
+            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
+        });
+        app.reload_data();
+        // 显式落周 3(手动选周, 避开 nearest-busy-day 目标周解析的偏好差异)。
+        app.apply_week_bump(3);
+        app
+    }
+
+    fn paint_grid(app: &mut ShellApp, c: &egui::Context, input: egui::RawInput) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let neutral = course_neutral_argb(&scheme);
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, neutral);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn base_input() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        }
+    }
+
+    /// 取一个无课空格中心(周三第 5 节列域; 卡只有周一 1-2 节)。
+    fn empty_cell_pos(app: &ShellApp) -> egui::Pos2 {
+        use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
+        let snap = app.schedule_snapshot.as_ref().expect("网格快照");
+        let day_index = snap.sorted_days.iter().position(|d| *d == 3).expect("周三列可见");
+        let row = *snap.row_index_of.get(&5).expect("第5节可见");
+        let pad = grid_padding_dp(1.0, 1.0);
+        let head = day_head_height_dp(1.0, false);
+        let y0 = pad + head + snap.gap_h
+            + snap.geometry.y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
+        egui::pos2(
+            snap.origin.x + snap.time_w + snap.gap_w
+                + (snap.col_w + snap.gap_w) * day_index as f32 + snap.col_w / 2.0,
+            snap.origin.y + y0 + snap.row_h / 2.0,
+        )
+    }
+
+    #[test]
+    fn android_quick_add_long_press_opens_capsule_then_confirm_seeds_simple_form() {
+        let mut app = quick_add_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_grid(&mut app, &c, base_input());
+        let pos = empty_cell_pos(&app);
+        // 按下拍(t=1.0)。
+        let press = egui::RawInput {
+            time: Some(1.0),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base_input()
+        };
+        paint_grid(&mut app, &c, press);
+        // 按下拍样本喂判型单点(帧输入通道在 run_ui 内, 此处以样本直驱)。
+        let origin = app.schedule_snapshot.as_ref().unwrap().origin;
+        let local = (pos.x - origin.x, pos.y - origin.y);
+        let cell = app.quick_add_cell_at(egui::pos2(local.0, local.1), app.schedule_snapshot.as_ref().unwrap());
+        assert_eq!(Some((3, 5)), cell, "空格命中 = 周三第5节");
+        assert_eq!(None, app.quick_add_press.on_sample(local, 1000.0, true, cell));
+        assert_eq!(None, app.quick_add_state.selection, "未满 400ms 不起选区");
+        // 静止续喂到 t=1.5(≥400ms)。
+        if let Some(range) = app.quick_add_press.on_sample(local, 1500.0, true, None) {
+            app.quick_add_state.select(range);
+        }
+        let sel = app.quick_add_state.selection.expect("长按超时起选区");
+        assert_eq!((3, 5, 5), (sel.day, sel.start_node, sel.end_node), "周三第5节单节");
+        // 胶囊确认(onConfirm 消费单点): dismiss + InitialCourseSlot 播种。
+        let (day, node, step) = app.quick_add_state.confirm().expect("确认回传");
+        let table_id = app.pipeline.current_table().unwrap().id;
+        let week = app.schedule_week;
+        let slot = sleepy_app::screens::edit::course_editor::InitialCourseSlot {
+            table_id, week, day, node, step,
+        };
+        app.open_course_edit(None, Some(slot));
+        assert_eq!(Some(Subpage::CourseEdit), app.subpages.last().copied());
+        let editor = app.course_editor.as_ref().expect("编辑页进页");
+        assert!(!editor.show_full_editor, "空格子入口 = 简版表单");
+        let slot = editor.initial_slot.expect("InitialCourseSlot 注入");
+        assert_eq!((table_id, week, 3, 5, 1), (slot.table_id, slot.week, slot.day, slot.node, slot.step));
+        let first = &editor.blocks[0];
+        assert_eq!(vec![3], first.days);
+        assert_eq!((3, 3, 5, 1), (first.start_week, first.end_week, first.start_node, first.step));
+        assert_eq!(None, app.quick_add_state.selection, "确认即 dismiss");
+    }
+
+    #[test]
+    fn android_quick_add_capsule_paints_and_click_confirms_via_ui() {
+        let mut app = quick_add_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_grid(&mut app, &c, base_input());
+        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
+            day: 3, start_node: 5, end_node: 5,
+        });
+        // 布局帧: 胶囊上屏并登记 bounds。
+        let out = paint_grid(&mut app, &c, base_input());
+        let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
+        assert!(out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == "+")), "胶囊 + 号上屏");
+        let pos = capsule.center();
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+            ],
+            ..base_input()
+        };
+        paint_grid(&mut app, &c, press);
+        let release = egui::RawInput {
+            events: vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+            ],
+            ..base_input()
+        };
+        paint_grid(&mut app, &c, release);
+        assert_eq!(Some(Subpage::CourseEdit), app.subpages.last().copied(), "胶囊点击 → 加课页");
+        let editor = app.course_editor.as_ref().expect("编辑页进页");
+        assert!(!editor.show_full_editor, "简版表单");
+        assert_eq!(Some(3), editor.initial_slot.map(|s| s.day));
+        assert_eq!(None, app.quick_add_state.selection, "确认 dismiss");
+    }
+
+    #[test]
+    fn android_quick_add_week_change_rebuilds_selection() {
+        let mut app = quick_add_app();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_grid(&mut app, &c, base_input());
+        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
+            day: 3, start_node: 5, end_node: 5,
+        });
+        app.apply_week_bump(4);
+        paint_grid(&mut app, &c, base_input());
+        assert_eq!(None, app.quick_add_state.selection, "切周 remember 键变 → 选区重建");
     }
 }
