@@ -219,6 +219,37 @@ fn smoke_windows_single_instance_pipe_behavior() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// CI 修复批 U1 契约锁 (控制器裁决 2026-12-15): 先 notify 后 wait 仍收到
+/// payload。Secondary 的 Connect+Write+Close 全部完成后 Primary 才开始
+/// wait_notification, ConnectNamedPipe 返回 FALSE+232/233 — 已写入内核
+/// 缓冲的唤醒字节不得丢弃 (unix accept backlog 同语义)。纯 IPC 无 GUI,
+/// 不 #[ignore]: fmt-clippy-test Windows 轨 cargo test --workspace 直接
+/// 执行, CI 实证为绿证 (本机 macOS 不编译此分支)。
+#[test]
+#[cfg(target_os = "windows")]
+fn notify_before_wait_still_delivers_wake_payload() {
+    use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
+    use sleepy_app::desktop::single_instance::{launch_instance, InstanceBackend, InstanceLaunch};
+    use std::time::Duration;
+
+    let dir = std::env::temp_dir().join(format!("sleepy-contract-instance-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("instance.sock");
+    let primary = LocalInstanceBackend::new(sock.clone());
+    let secondary = LocalInstanceBackend::new(sock.clone());
+    assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
+    // 关键时序: notify (Connect+WriteFile+CloseHandle) 全部完成后才 wait。
+    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    let payload = primary.wait_notification(Duration::from_secs(5));
+    assert_eq!(
+        payload,
+        Some(1u8),
+        "notify-before-wait wake payload lost (ConnectNamedPipe 232/233 早退丢弃)"
+    );
+    primary.release();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 #[ignore = "CI only: unix 对端不写时读超时观察 (instance.rs:63 无读超时遗留)"]
 #[cfg(unix)]

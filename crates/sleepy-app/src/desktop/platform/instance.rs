@@ -252,6 +252,8 @@ mod windows_impl {
     }
 
     const ERROR_ALREADY_EXISTS: u32 = 183;
+    const ERROR_NO_DATA: u32 = 232;
+    const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
     const ERROR_PIPE_CONNECTED: u32 = 535;
     const ERROR_IO_PENDING: u32 = 997;
     const WAIT_OBJECT_0: u32 = 0;
@@ -397,8 +399,19 @@ mod windows_impl {
                         return None; // 超时: 取消挂起连接, 管道保留可重入
                     }
                 } else if connected == 0 && err != ERROR_PIPE_CONNECTED {
-                    CloseHandle(event);
-                    return None;
+                    // CI 首跑红根因 (run 49547577116, smoke.rs:192 断言
+                    // wake payload lost): Secondary 先 notify (Connect +
+                    // WriteFile + CloseHandle) 再 wait 时, ConnectNamedPipe
+                    // 返回 FALSE + ERROR_NO_DATA(232)/ERROR_PIPE_NOT_CONNECTED
+                    // (233) — 客户端已连上又断开, 但已写入内核缓冲的字节仍
+                    // 可读。旧实现在此直接 return None, 唤醒载荷被丢弃,
+                    // 偏离 unix accept backlog 不丢已写数据的跨平台契约。
+                    // 修: 232/233 同样进入读路径 (读空由 read_exact_deadline
+                    // 的 ERROR_BROKEN_PIPE 分支归 None), 读毕 Disconnect 复位。
+                    if err != ERROR_NO_DATA && err != ERROR_PIPE_NOT_CONNECTED {
+                        CloseHandle(event);
+                        return None;
+                    }
                 }
                 // 已连接: 截止时刻内读 tag, 载荷帧整段读。
                 let deadline = std::time::Instant::now() + timeout;
