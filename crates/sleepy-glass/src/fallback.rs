@@ -30,7 +30,10 @@ pub const DOCK_BORDER_WIDTH_DP: f32 = 1.0;
 const ANDROID_BLUR_SIGMA_SCALE: f32 = 0.57735;
 
 /// LiquidGlassInputBlur.kt:11-14:radius>0 → 0.57735r+0.5,否则 0。
+/// 入口 require(:12): radiusPx.isFinite() && radiusPx >= 0f —
+/// 负数/NaN/∞ 一律拒绝, 不再静默返 0。
 pub fn android_blur_radius_to_sigma(radius_px: f32) -> f32 {
+    assert!(radius_px.is_finite() && radius_px >= 0.0);
     if radius_px > 0.0 {
         ANDROID_BLUR_SIGMA_SCALE * radius_px + 0.5
     } else {
@@ -39,13 +42,52 @@ pub fn android_blur_radius_to_sigma(radius_px: f32) -> f32 {
 }
 
 /// LiquidGlassInputBlur.kt:20-26:σ=0 → 0;否则 (σ−0.5)/scale 在 f64 完成(:23)。
-/// σ∈(0,.5] 不可表达,调用方须保证 σ>0.5(对位源 require)。
+/// 守卫对位基线两条 require:
+/// - :21 require(sigmaPx.isFinite() && (sigmaPx == 0f || sigmaPx > 0.5f)) —
+///   σ∈(0,.5] 不可表达;
+/// - :24 require(radius <= Float.MAX_VALUE.toDouble()) "Android blur radius overflows" —
+///   f64 中间值超出 f32 上限时拒绝, 不再静默饱和成 ∞。
 pub fn android_blur_sigma_to_radius(sigma_px: f32) -> f32 {
     assert!(sigma_px.is_finite() && (sigma_px == 0.0 || sigma_px > 0.5));
     if sigma_px == 0.0 {
         return 0.0;
     }
-    ((sigma_px as f64 - 0.5) / ANDROID_BLUR_SIGMA_SCALE as f64) as f32
+    let radius = (sigma_px as f64 - 0.5) / ANDROID_BLUR_SIGMA_SCALE as f64;
+    assert!(radius <= f32::MAX as f64, "Android blur radius overflows");
+    radius as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{android_blur_radius_to_sigma, android_blur_sigma_to_radius};
+
+    /// G6 反例锁(守卫对称性, 基线 LiquidGlassInputBlur.kt:12/:24):
+    /// 入口与逆变换对非法域必须 panic, 合法域必须放行 — 两侧对称成对断言。
+    #[test]
+    fn radius_to_sigma_guards_match_entry_require() {
+        assert_eq!(android_blur_radius_to_sigma(0.0), 0.0);
+        assert!(android_blur_radius_to_sigma(10.0) > 0.0);
+        for bad in [-1.0f32, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let got = std::panic::catch_unwind(|| android_blur_radius_to_sigma(bad));
+            assert!(got.is_err(), "entry require must reject {bad}");
+        }
+    }
+
+    #[test]
+    fn sigma_to_radius_guards_match_inverse_requires() {
+        assert_eq!(android_blur_sigma_to_radius(0.0), 0.0);
+        // σ∈(0,.5] 不可表达(:21)
+        for bad in [0.4f32, 0.1, f32::NAN, f32::INFINITY] {
+            let got = std::panic::catch_unwind(|| android_blur_sigma_to_radius(bad));
+            assert!(got.is_err(), "inverse require must reject sigma {bad}");
+        }
+        // 溢出闸(:24): f32::MAX 的 f64 反算 ≈5.89e38 > f32::MAX
+        let got = std::panic::catch_unwind(|| android_blur_sigma_to_radius(f32::MAX));
+        assert!(got.is_err(), "radius <= Float.MAX overflow guard must fire");
+        // 合法带: 往返一致
+        let s = android_blur_radius_to_sigma(10.0);
+        assert!((android_blur_sigma_to_radius(s) - 10.0).abs() < 1e-3);
+    }
 }
 
 /// LiquidGlassEffect.kt:63-64:requested=blur_dp×density,
