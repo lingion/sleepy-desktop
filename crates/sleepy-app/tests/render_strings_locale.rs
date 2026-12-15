@@ -99,3 +99,16 @@ fn about_update_banner_and_toggle_keys_verbatim() {
     assert_eq!(resolve_string_locale("about_update_available", "en"), "Version %1$s is available — tap to view");
     assert_eq!(resolve_string_locale("about_update_dismiss", "en"), "Dismiss update banner");
 }
+
+#[test]
+fn diag_error_dialog_and_percent_keys_verbatim() {
+    // values-zh-rCN:729-731+632 / values-en:816-818+520 / percent 三表 %1$d%%。
+    assert_eq!(resolve_string_locale("jw_diag_progress_percent", "zh-CN"), "%1$d%%");
+    assert_eq!(resolve_string_locale("jw_diag_progress_percent", "en"), "%1$d%%");
+    assert_eq!(resolve_string_locale("jw_error_dialog_title", "zh-CN"), "导入遇到问题");
+    assert_eq!(resolve_string_locale("jw_error_dialog_title", "en"), "Import Problem");
+    assert_eq!(resolve_string_locale("jw_err_dismiss", "zh-CN"), "知道了");
+    assert_eq!(resolve_string_locale("jw_err_dismiss", "en"), "Dismiss");
+    assert_eq!(resolve_string_locale("jw_diag_export_btn", "zh-CN"), "导出排查全量包");
+    assert_eq!(resolve_string_locale("jw_diag_export_btn", "en"), "Export Diagnostic Package");
+}

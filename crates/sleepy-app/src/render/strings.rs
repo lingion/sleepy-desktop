@@ -424,6 +424,11 @@ fn en_table(key: &str) -> Option<&'static str> {
         "course_count_format" => Some("%1$d courses"),
         "today_suffix" => Some(" · Today"),
         "no_course_today" => Some(" · No class"),
+        // B2 修复轮1 P2-4/P3-1: Activity 级错误弹窗面(values-en:816-818/520 + :824 逐字)。
+        "jw_diag_progress_percent" => Some("%1$d%%"),
+        "jw_error_dialog_title" => Some("Import Problem"),
+        "jw_err_dismiss" => Some("Dismiss"),
+        "jw_diag_export_btn" => Some("Export Diagnostic Package"),
         _ => None,
     }
 }
@@ -645,6 +650,11 @@ fn zh_table(key: &str) -> &str {
         "course_count_format" => "%1$d 门",
         "today_suffix" => " · 今天",
         "no_course_today" => " · 无课程",
+        // B2 修复轮1 P2-4/P3-1: Activity 级错误弹窗面(values-zh-rCN:729-731/632 + :737 逐字)。
+        "jw_diag_progress_percent" => "%1$d%%",
+        "jw_error_dialog_title" => "导入遇到问题",
+        "jw_err_dismiss" => "知道了",
+        "jw_diag_export_btn" => "导出排查全量包",
         "settings_table_reminder_scope" => "需要提醒的课表",
         "settings_undo_depth" => "撤回保留步数",
         "settings_undo_depth_label" => "撤回保留步数输入框",
