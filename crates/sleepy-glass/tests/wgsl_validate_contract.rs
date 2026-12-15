@@ -141,7 +141,7 @@ fn dormant_dock_uniforms_are_absent() {
         // 名字后跟非标识符字符才算命中(uDockTone 不能误伤 uDockToneBright 之外的注释)。
         let hit = LIQUID_GLASS_WGSL.match_indices(name).any(|(i, _)| {
             let after = LIQUID_GLASS_WGSL[i + name.len()..].chars().next();
-            !after.map_or(false, |c| c.is_ascii_alphanumeric() || c == '_')
+            !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
         });
         assert!(!hit, "dormant uniform {name} must not appear in WGSL");
     }

@@ -94,7 +94,7 @@ pub const fn uniform_size_bytes() -> usize {
 
 // 编译期断言:总量 2784、16 对齐;关键数组偏移与 WGSL 布局规则一致。
 const _: () = assert!(uniform_size_bytes() == 2784);
-const _: () = assert!(uniform_size_bytes() % 16 == 0);
+const _: () = assert!(uniform_size_bytes().is_multiple_of(16));
 const _: () = assert!(core::mem::offset_of!(GlassUniforms, u_curves) == 208);
 const _: () = assert!(core::mem::offset_of!(GlassUniforms, u_optics) == 400);
 const _: () = assert!(core::mem::offset_of!(GlassUniforms, u_tint) == 512);
