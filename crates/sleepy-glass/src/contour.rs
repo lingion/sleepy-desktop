@@ -203,7 +203,7 @@ fn no_octant() -> LiquidGlassOctant {
 }
 
 /// Dart `_octantGap` = `1 - sqrt1_2`(:92)。
-const OCTANT_GAP: f64 = 1.0 - 0.70710678118654752440;
+const OCTANT_GAP: f64 = 1.0 - 0.707_106_781_186_547_6;
 
 /// Dart `_octantFits` 表(:97-109), 每项 (ratio, n, k), k = 1/(1 - xJ/a)。
 const OCTANT_FITS: [[f64; 3]; 11] = [

@@ -12,10 +12,10 @@ use sleepy_glass::shader::reference::{
 #[test]
 fn optical_constants_match_agsl_bit_for_bit() {
     assert_eq!(K_LUMA, [0.2126f32, 0.7152, 0.0722]);
-    assert_eq!(K_TAU.to_bits(), 6.28318530718f32.to_bits());
+    assert_eq!(K_TAU.to_bits(), 6.283_185_5_f32.to_bits());
     assert_eq!(K_TURNS.to_bits(), 64.0f32.to_bits());
-    assert_eq!(K_GOLDEN_ANGLE.to_bits(), 2.39996322973f32.to_bits());
-    assert_eq!(K_FROST_REACH.to_bits(), 2.07846096908f32.to_bits());
+    assert_eq!(K_GOLDEN_ANGLE.to_bits(), 2.399_963_1_f32.to_bits());
+    assert_eq!(K_FROST_REACH.to_bits(), 2.078_461_f32.to_bits());
     assert_eq!(K_LINE.to_bits(), 0.67f32.to_bits());
     assert_eq!(K_LINE_CAP.to_bits(), 0.298f32.to_bits());
     assert_eq!(K_CORNER_GAP.to_bits(), 0.03f32.to_bits());

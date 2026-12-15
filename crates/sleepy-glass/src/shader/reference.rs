@@ -5,15 +5,15 @@
 /// agsl:179 kLuma。
 pub const K_LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// agsl:180 kTau。
-pub const K_TAU: f32 = 6.28318530718;
+pub const K_TAU: f32 = 6.283_185_5;
 /// agsl:181 kTurns。
 pub const K_TURNS: f32 = 64.0;
 /// agsl:186 kFrostTaps。
 pub const K_FROST_TAPS: i32 = 64;
 /// agsl:187 kGoldenAngle。
-pub const K_GOLDEN_ANGLE: f32 = 2.39996322973;
+pub const K_GOLDEN_ANGLE: f32 = 2.399_963_1;
 /// agsl:190 kFrostReach = 1.2×√3(引擎核 reach (σ−0.5)√3 的 1.2 倍)。
-pub const K_FROST_REACH: f32 = 2.07846096908;
+pub const K_FROST_REACH: f32 = 2.078_461;
 /// agsl:193 kLine:暗线宽(dp)。
 pub const K_LINE: f32 = 0.67;
 /// agsl:194 kLineCap:单通道最大扣减。
