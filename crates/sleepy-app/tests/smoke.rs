@@ -59,14 +59,113 @@ fn smoke_window_first_frame_exit_zero() {
     );
 }
 
-// wry Linux GTK 共存冒烟 (jw-2 遗留 P0): wry 0.58 build_gtk 需 gtk crate
-// 直依赖 (gtk::init + Window + main_iteration_do 泵循环), sleepy-app 现无
-// gtk dev-dependency; 依赖增补提案归控制器 (报告 NEEDS_CONTEXT 项)。
-// 真实实现落 packaging/smoke_gtk_coexist.sh + 本文件 TODO 接缝:
-// TODO(gtk-dev-dep): gtk = "0.19" (Linux dev-dep) 批准后, 在此实现
-// gtk::init → eframe 主窗存活期 gtk::Window + build_gtk → evaluate_script
-// 回读 → 每帧 gtk::main_iteration_do(false) 泵 GTK 循环 → 关窗退出。
-// 观察项 (增补 2): wry 进度/console/SSL 错误回调无对位 (jw-2 声明缺口)。
+// wry Linux GTK 共存冒烟 (jw-2 遗留 P0, 修复批 B2 单元 G12):
+// wry 0.58 build_gtk 需 gtk 直依赖已入 [target.'cfg(target_os = "linux")'.dev-dependencies];
+// Linux xvfb + WebKitGTK 实物验证两事件循环共存(eframe/winit 主窗存活期 GTK 泵循环)。
+// 判据: gtk::init 成功 → eframe 主窗首帧 → 建独立 gtk::Window + build_gtk(about:blank)
+// → evaluate_script 写 document.title 后回读一致 → 每帧 main_iteration_do(false) 泵
+// GTK 循环 → 关 webview 窗后主窗再渲一帧 → 退出码 0。
+// 观察项(增补 2): wry 进度/console/SSL 错误回调无对位(jw-2 声明缺口), 记日志不判失败。
+#[test]
+#[ignore = "CI only: Linux GTK 共存冒烟 (xvfb+WebKitGTK), 本机 Hackintosh 禁跑 GUI"]
+#[cfg(target_os = "linux")]
+fn smoke_gtk_coexist() {
+    use gtk::prelude::*;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct GtkProbe {
+        window: Option<gtk::Window>,
+        webview: Option<wry::WebView>,
+        title: Arc<Mutex<Option<String>>>,
+        frames: Arc<AtomicU32>,
+        script_sent: bool,
+        read_sent: bool,
+        webview_closed: bool,
+    }
+
+    impl GtkProbe {
+        fn pump(&mut self) {
+            // 非阻塞泵 GTK 主循环(基线脚本判据 4: 两循环互不饿死)。
+            // main_iteration_do 返回是否处理过事件; 返回值不参与判定。
+            let _ = gtk::main_iteration_do(false);
+        }
+    }
+
+    impl eframe::App for GtkProbe {
+        fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+            let ctx = ui.ctx().clone();
+            let n = self.frames.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                // 判据 1: GTK 初始化成功(WebKit2GTK 4.1 运行时在位)。
+                gtk::init().expect("gtk::init failed (WebKit2GTK 4.1 missing?)");
+                let window = gtk::Window::new(gtk::WindowType::Toplevel);
+                window.set_default_size(320, 240);
+                window.show_all();
+                // 判据 3: 独立 gtk::Window + build_gtk, 加载 about:blank。
+                let webview = wry::WebViewBuilder::new()
+                    .with_url("about:blank")
+                    .build_gtk(&window)
+                    .expect("wry build_gtk failed");
+                self.window = Some(window);
+                self.webview = Some(webview);
+                self.script_sent = true;
+            }
+            self.pump();
+            if n >= 2 && !self.read_sent {
+                // 判据 3: 写 document.title 后回读一致(600 帧上限兜底超时)。
+                if let Some(webview) = &self.webview {
+                    let title = self.title.clone();
+                    webview
+                        .evaluate_script_with_callback(
+                            "document.title = 'sleepy-gtk-coexist'; document.title",
+                            move |result| {
+                                if let Ok(mut slot) = title.lock() {
+                                    *slot = Some(result);
+                                }
+                            },
+                        )
+                        .expect("evaluate_script_with_callback failed");
+                }
+                self.read_sent = true;
+            }
+            if self.read_sent && !self.webview_closed {
+                if let Ok(slot) = self.title.lock() {
+                    if let Some(value) = slot.as_ref() {
+                        println!("[smoke-observe] webview title readback: {value}");
+                        assert!(
+                            value.contains("sleepy-gtk-coexist"),
+                            "document.title readback mismatch: {value}"
+                        );
+                        // 判据 5: 关 webview 窗后主窗仍正常渲染一帧再退出。
+                        if let Some(window) = self.window.take() {
+                            window.close();
+                        }
+                        self.webview = None;
+                        self.webview_closed = true;
+                    }
+                }
+            }
+            if n >= 4 && self.webview_closed {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                ctx.request_repaint();
+            }
+            assert!(n < 600, "GTK coexist smoke timed out (600 frames without completion)");
+        }
+    }
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "sleepy-smoke-gtk",
+        options,
+        Box::new(|_cc| Ok(Box::new(GtkProbe::default()))),
+    );
+    assert!(result.is_ok(), "eframe run_native failed: {result:?}");
+}
 
 #[test]
 #[ignore = "CI only: Windows 互斥/命名管道真实行为观察 (instance.rs:218-255)"]

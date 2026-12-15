@@ -5,8 +5,8 @@
 # 依赖状态: gtk = "0.19" (Linux dev-dep) 控制器已批准接线 (d60895f),
 # wry 0.58 build_gtk 需 gtk 直依赖 (gtk::init + gtk::Window +
 # main_iteration_do 泵循环)。本脚本依赖闸为已批准态。
-# 共存用例实现仍归 CI 收口批 (Minor 递延项), 接缝在
-# crates/sleepy-app/tests/smoke.rs TODO(gtk-dev-dep); 接线后执行:
+# 共存用例已实现 (修复批 B2 G12): crates/sleepy-app/tests/smoke.rs
+# smoke_gtk_coexist (#[ignore] CI only, Linux cfg); 本脚本执行:
 #   cargo test -p sleepy-app --test smoke smoke_gtk_coexist -- --ignored
 #
 # 共存冒烟设计 (验收判据):
