@@ -4243,6 +4243,12 @@ impl ShellApp {
     /// PreviewPaintAction 分发。Apply → applyCourseImport; 开关走
     /// PreviewDialogState 单点; 义务 4: has_export_hook=true 恒挂
     /// (JwImportActivity.kt:825-827 onExportDiagnostics 无条件传 lambda)。
+    /// D8 复核(修复批 B2 单元 12, ob4=34cb118 后): verify-2 曾记"基线为导入
+    /// 流程内全屏内容"。基线实证: ImportSheet.kt:1388 ImportPreviewDialog
+    /// 本体是 AlertDialog(:1405), :719 调用点在导入入口子页之上弹对话框;
+    /// 全屏的是 ImportSheet(Scaffold :310)导入入口本身, 桌面对位即
+    /// Subpage::ImportEntry 全屏子页(paint_import_entry)。桌面居中
+    /// Area+Frame 弹窗 = AlertDialog 等价实现, 形态与基线一致, 无需改形。
     fn paint_conflict_preview(
         &mut self,
         ui: &mut egui::Ui,
