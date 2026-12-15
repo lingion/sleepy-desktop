@@ -98,7 +98,8 @@ fn about_page_paints_zh_labels_and_version_slots() {
         .replacen("%1$s", sleepy_app::screens::mine::about::VERSION_NAME, 1)
         .replacen("%2$d", &sleepy_app::screens::mine::about::VERSION_CODE.to_string(), 1);
     let texts = record(|ui| {
-        sleepy_app::render::settings::show_about_page(ui, &scheme, style(), &version);
+        sleepy_app::render::settings::show_about_page(ui, &scheme, style(), &version,
+            &mut sleepy_app::render::settings::AboutUpdateUi { update_version: None, update_check_enabled: true });
     });
     assert!(texts.iter().any(|t| t == "获取更新"), "关于行应出中文: {texts:?}");
     assert!(texts.iter().any(|t| t == "外部链接"), "外链组卡应出中文: {texts:?}");

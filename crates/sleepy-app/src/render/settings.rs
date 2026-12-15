@@ -512,15 +512,126 @@ pub fn show_backup_page(
     clicked_key
 }
 
-/// 关于页卡片序消费(about_page_cards 单点)。
+/// P2-3(修复轮1): 关于页更新面注入态 — banner 版本(noticeVisible 真值由宿主
+/// 过滤后注入, None = 不画)与自动检查开关当前值。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AboutUpdateUi {
+    pub update_version: Option<String>,
+    pub update_check_enabled: bool,
+}
+
+/// 关于页交互出口(宿主消费: dismiss 持久化 / clearCache / 外链平台面)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AboutPageAction {
+    /// banner 叉号(AboutScreen.kt:312 → UpdateNotifier.dismiss(version))。
+    DismissUpdate,
+    /// 自动检查开关(:429-435 onCheckedChange; false → clearCache)。
+    UpdateCheckChanged(bool),
+    /// banner 主体点击(:307-311 浏览器开 releases tag 页; 平台面归 CI)。
+    OpenUpdatePage,
+    /// 其余卡点击(既有 clicked_key 语义)。
+    Card(&'static str),
+}
+
+/// 关于页卡片序消费(about_page_cards 单点) + 更新 banner/自动检查开关
+/// (基线 AboutScreen.kt:303-317 UpdateBanner(:785-847) + :420-445 Switch)。
 pub fn show_about_page(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
     version_detail: &str,
-) -> Option<&'static str> {
-    let mut clicked_key = None;
+    update: &mut AboutUpdateUi,
+) -> Option<AboutPageAction> {
+    let mut action = None;
+    // UpdateBanner(:785-847): primary@0.12 圆角容器(经典 shapes.large=16dp,
+    // glass FlClashGlassShape 26dp), padding 16/4/8/8; 文案 about_update_available
+    // 填 "v$version"(:814), bodyMedium SemiBold primary; 叉号 dismiss。
+    if let Some(version) = update.update_version.clone() {
+        ui.add_space(12.0);
+        let corner = if style.liquid_glass { 26.0 } else { 16.0 };
+        let banner = egui::Frame::new()
+            .fill(crate::render::theme::with_alpha(scheme.primary, 0.12))
+            .corner_radius(corner)
+            .inner_margin(egui::Margin { left: 16, right: 4, top: 8, bottom: 8 })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let text = crate::render::strings::resolve_string("about_update_available")
+                        .replacen("%1$s", &format!("v{version}"), 1);
+                    let mut format = crate::theme::type_scale::text_format(TypeToken::BodyMedium);
+                    format.font_id.family = crate::theme::fonts::bold_family();
+                    format.color = scheme.primary;
+                    let label = ui.add(egui::Label::new(
+                        egui::text::LayoutJob::single_section(text, format),
+                    ).sense(egui::Sense::click()));
+                    if label.clicked() {
+                        action = Some(AboutPageAction::OpenUpdatePage);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let close = ui.add(
+                            egui::Button::new(
+                                egui::RichText::new("✕").color(scheme.primary),
+                            ).fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::NONE),
+                        );
+                        close.widget_info(|| egui::WidgetInfo::labeled(
+                            egui::Role::Button, true,
+                            crate::render::strings::resolve_string("about_update_dismiss"),
+                        ));
+                        if close.clicked() {
+                            action = Some(AboutPageAction::DismissUpdate);
+                        }
+                    });
+                });
+            });
+        let _ = banner;
+        ui.add_space(8.0);
+    }
     for card in crate::screens::mine::about::about_page_cards() {
+        // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
+        if card.key == "about_update_check" {
+            ui.horizontal(|ui| {
+                let row_h = list_row_min_height(style, true);
+                ui.set_min_height(row_h);
+                // 基线 Row: Column(weight 1f) + Switch。桌面用两段定宽分配:
+                // vertical 的 max_rect 恒占满可用宽, 只 set_max_width 不会让出
+                // 右端 → checkbox 分到 0 宽不上屏; 显式给开关列 40dp。
+                let row_w = ui.available_width();
+                let switch_w = 40.0;
+                let text_w = (row_w - switch_w).max(0.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(text_w, row_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        styled_label(ui, card.key, TypeToken::BodyMedium, scheme.on_surface);
+                        // detail 显式按列宽换行(LayoutJob 默认 max_width 无穷,
+                        // 长文案会吃满行)。
+                        let mut format =
+                            crate::theme::type_scale::text_format(TypeToken::BodySmall);
+                        format.color = scheme.on_surface_variant;
+                        let mut job = egui::text::LayoutJob::single_section(
+                            crate::render::strings::resolve_string("about_update_check_detail"),
+                            format,
+                        );
+                        job.wrap = egui::text::TextWrapping {
+                            max_width: text_w,
+                            ..Default::default()
+                        };
+                        ui.add(egui::Label::new(job));
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(switch_w, row_h),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        if ui.checkbox(&mut update.update_check_enabled, "").changed() {
+                            action = Some(AboutPageAction::UpdateCheckChanged(
+                                update.update_check_enabled,
+                            ));
+                        }
+                    },
+                );
+            });
+            continue;
+        }
         // P2-4: 基线版本卡(AboutScreen.kt:355)只画填充后的模板单行,
         // 无独立标题键; 其余卡标题经单点解析。
         let title = if card.key == "about_version_detail" {
@@ -529,10 +640,10 @@ pub fn show_about_page(
             crate::render::strings::resolve_string(card.key)
         };
         if show_settings_row(ui, scheme, style, &title, None, true, false, false, false) {
-            clicked_key = Some(card.key);
+            action = Some(AboutPageAction::Card(card.key));
         }
     }
-    clicked_key
+    action
 }
 
 /// 外观页分区序消费(appearance_sections 单点): 分区标题 + 选项行由宿主注入内容。

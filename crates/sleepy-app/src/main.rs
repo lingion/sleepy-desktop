@@ -4268,8 +4268,46 @@ impl ShellApp {
                         &sleepy_app::screens::mine::about::VERSION_CODE.to_string(),
                         1,
                     );
-                show_about_page(ui, scheme, settings_style, &version);
+                // P2-3: 更新 banner(dismiss 按版本持久化) + 自动检查开关
+                // (关闭 → clearCache), 基线 AboutScreen.kt:312/:434 生产接线。
+                let mut update_ui = sleepy_app::render::settings::AboutUpdateUi {
+                    update_version: self.update_notice.update_available()
+                        .filter(|_| self.update_notice.visible())
+                        .map(|u| u.version.clone()),
+                    update_check_enabled: self.repo.prefs().is_update_check_enabled(),
+                };
+                let about_action =
+                    show_about_page(ui, scheme, settings_style, &version, &mut update_ui);
+                self.handle_about_page_action(about_action);
             }
+        }
+    }
+
+    /// P2-3: 关于页交互出口单一消费点(路由与契约锁共用同一生产路径)。
+    /// 基线 AboutScreen.kt:312 onDismiss → UpdateNotifier.dismiss(version)
+    /// (AppPrefs.setUpdateNoticeDismissedVersion) + :434 关检查 → clearCache。
+    fn handle_about_page_action(
+        &mut self,
+        action: Option<sleepy_app::render::settings::AboutPageAction>,
+    ) {
+        use sleepy_app::render::settings::AboutPageAction;
+        match action {
+            Some(AboutPageAction::DismissUpdate) => {
+                if let Some(version) = self.update_notice.dismiss() {
+                    self.repo.prefs_mut().set_update_notice_dismissed_version(&version);
+                }
+            }
+            Some(AboutPageAction::UpdateCheckChanged(v)) => {
+                self.repo.prefs_mut().set_update_check_enabled(v);
+                if !v {
+                    self.update_notice.clear_cache();
+                }
+            }
+            Some(AboutPageAction::OpenUpdatePage) => {
+                // 基线 :307-311 浏览器开主站 releases tag 页(镜像只代理下载);
+                // 真实浏览器唤起平台面归 CI(与外链卡同口径记档)。
+            }
+            Some(AboutPageAction::Card(_)) | None => {}
         }
     }
 
@@ -5933,6 +5971,45 @@ mod host_data_wiring {
             texts.iter().any(|t| t.contains("第3周") && t.contains("1个上课安排")),
             "table_info = currentWeek + courses.size (ManagementPage.kt:119)"
         );
+    }
+
+    #[test]
+    fn about_dismiss_action_persists_version_and_toggle_off_clears_cache() {
+        // P2-3 生产接线锁: 基线 AboutScreen.kt:312 onDismiss →
+        // UpdateNotifier.dismiss(version)(AppPrefs.setUpdateNoticeDismissedVersion)
+        // + :434 关检查 → clearCache。桌面宿主 match AboutPageAction 消费。
+        let mut app = wired_app();
+        let info = sleepy_app::screens::mine::update::UpdateInfo {
+            version: "9.9.9".into(),
+            changelog: String::new(),
+            download_url: String::new(),
+            is_update_available: true,
+        };
+        app.update_notice.apply_result(info);
+        assert!(app.update_notice.visible());
+        // 真实生产路径: 渲染发 DismissUpdate → 宿主 handler 消费。
+        app.handle_about_page_action(Some(
+            sleepy_app::render::settings::AboutPageAction::DismissUpdate,
+        ));
+        assert_eq!(
+            app.repo.prefs().get_update_notice_dismissed_version(), "9.9.9",
+            "dismiss 版本必须持久化(此前无人写 prefs)"
+        );
+        assert!(!app.update_notice.visible());
+        // 重启播种: 同版本不再显示(loadDismissedVersion)。
+        assert_eq!(app.update_notice.dismissed_version(), "9.9.9");
+        // 关检查出口消费 = set_update_check_enabled(false) + clear_cache。
+        app.update_notice.apply_result(sleepy_app::screens::mine::update::UpdateInfo {
+            version: "9.9.10".into(), changelog: String::new(),
+            download_url: String::new(), is_update_available: true,
+        });
+        assert!(app.update_notice.visible());
+        // 真实生产路径: 渲染发 UpdateCheckChanged(false) → 宿主 handler 消费。
+        app.handle_about_page_action(Some(
+            sleepy_app::render::settings::AboutPageAction::UpdateCheckChanged(false),
+        ));
+        assert!(!app.update_notice.visible(), "关检查立即消失");
+        assert!(!app.repo.prefs().is_update_check_enabled());
     }
 
     #[test]
