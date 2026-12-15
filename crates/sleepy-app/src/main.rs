@@ -329,6 +329,9 @@ struct ShellApp {
     /// dumpProgress remember(:211) 非空判定折算忙旗(阶段卡片 UI 归渲染批,
     /// DiagDumpProgress 九段模型待 WebView 现抓路接真时一并落)。
     diag_dump_busy: bool,
+    /// B2 单元 13: DiagDumpProgress 进度快照(宣布-再执行, 卡片显示正在跑的段;
+    /// 桌面快照路同步装配, 进度态进出与忙旗同窗; 活体七段归 WebView 面接真)。
+    diag_dump_progress: Option<sleepy_app::screens::import::diag_progress::DiagDumpProgress>,
     /// JwDiagnosticSession 单例对位(进程级)。resetSession 挂
     /// JwWebViewLoginScreen.kt:1063(WebView 登录起点), 桌面 WebView 面
     /// 未接真前仅在构造时定戳, 壳重建不重置(单例语义)。
@@ -580,6 +583,7 @@ impl ShellApp {
             last_capture_result: None,
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
+            diag_dump_progress: None,
             diag_session: sleepy_app::screens::import::diag_dump::DiagSession::new(
                 sleepy_app::screens::import::diag_dump::session_stamp(
                     ProductionClock::new().now_local(),
@@ -708,6 +712,7 @@ impl ShellApp {
         self.last_capture_result = None;
         self.last_diagnostic_snapshot = None;
         self.diag_dump_busy = false;
+        self.diag_dump_progress = None;
         self.import_school = None;
         self.import_toast = None;
         // F1: 重开导入壳清协议判型语境(基线 lastAttempts 随新解析重置)。
@@ -928,6 +933,7 @@ impl ShellApp {
         self.last_capture_result = None;
         self.last_diagnostic_snapshot = None;
         self.diag_dump_busy = false;
+        self.diag_dump_progress = None;
         self.import_school = Some(req.school.clone());
         self.import_toast = None;
         self.import_adding_courses = false;
@@ -4288,6 +4294,9 @@ impl ShellApp {
                             parser_warning.as_deref(),
                             // 义务 4: :825 恒挂 — 预览弹窗诊断钩子无条件存在。
                             true,
+                            // B2 单元 13: 进度卡快照 + locale(thu_warning 同口径)。
+                            self.diag_dump_progress,
+                            &self.repo.prefs().get_language(),
                         );
                     });
             });
@@ -4348,7 +4357,12 @@ impl ShellApp {
             }
             ExportDumpDecision::Proceed => {
                 // :385 entering(ZipAssembly) — 同步装配, 忙旗进出对位闸窗口。
+                // B2 单元 13: 进度卡宣布-再执行(entering 置当前段, stepsDone=0)。
                 self.diag_dump_busy = true;
+                self.diag_dump_progress = Some(sleepy_app::screens::import::diag_progress::DiagDumpProgress {
+                    stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
+                    steps_done: 0,
+                });
                 let snapshot = self
                     .last_diagnostic_snapshot
                     .clone()
@@ -4380,7 +4394,10 @@ impl ShellApp {
                 };
                 // :405-416 leaveStage + Ok(SaveShare → dumpProgress=null, saved+share)
                 // / Fail(dumpProgress=null, failed(reason))。
+                // 桌面同步装配一帧内完成: 进度卡窗口 = 装配帧, 终态即清(基线同)。
                 self.diag_dump_busy = false;
+        self.diag_dump_progress = None;
+                self.diag_dump_progress = None;
                 self.import_toast = Some(match dump_result {
                     Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
                     Err(reason) => diag_export_failed_text(&reason, &locale),

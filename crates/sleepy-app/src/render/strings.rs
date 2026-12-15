@@ -401,6 +401,16 @@ fn en_table(key: &str) -> Option<&'static str> {
         // app-closeout 义务 4: 诊断导出文案族(values-en strings.xml:820-822 逐字)。
         "jw_diag_export_saved" => Some("Saved to Download/Sleepy/教务日志/%1$s"),
         "jw_diag_export_failed" => Some("Failed to generate package: %1$s"),
+        "jw_diag_stage_dom_inventory" => Some("Capturing tappable DOM elements…"),
+        "jw_diag_stage_storage" => Some("Capturing Web Storage key-values…"),
+        "jw_diag_stage_links" => Some("Capturing page links and dropdowns…"),
+        "jw_diag_stage_network_snapshot" => Some("Capturing runtime network snapshot…"),
+        "jw_diag_stage_network_replay" => Some("Replaying network requests (≤30s)…"),
+        "jw_diag_stage_resource_replay" => Some("Re-fetching same-origin resources (≤16s)…"),
+        "jw_diag_stage_cookies" => Some("Capturing full cookie values…"),
+        "jw_diag_stage_zip" => Some("Packaging diagnostic archive…"),
+        "jw_diag_stage_save_share" => Some("Saving to Downloads and opening share sheet…"),
+        "jw_diag_progress_step" => Some("Step %1$d / %2$d"),
         "jw_diag_export_chooser" => Some("Share Diagnostic Package"),
         _ => None,
     }
@@ -909,6 +919,18 @@ fn zh_table(key: &str) -> &str {
         "delete_period" => "删除此节",
         // app-closeout 义务 4: 诊断导出文案族(values-zh-rCN strings.xml:733-735 逐字)。
         "jw_diag_export_saved" => "排查包已存到 Download/Sleepy/教务日志/%1$s",
+        "jw_diag_stage_dom_inventory" => "抓取页面 DOM 可点元素…",
+        "jw_diag_stage_storage" => "抓取 Web Storage 全键值…",
+        "jw_diag_stage_links" => "抓取页面链接与下拉枚举…",
+        "jw_diag_stage_network_snapshot" => "抓取运行时网络请求快照…",
+        // B2 单元 13: zh 表按 values-zh-rCN:742-743 逐字("≤30秒/≤16秒");
+        // 默认 values:705-706 为 "≤30s/≤16s" — 差异入册, zh 口径取 zh-rCN。
+        "jw_diag_stage_network_replay" => "网络请求重放（≤30秒）…",
+        "jw_diag_stage_resource_replay" => "同源资源重取（≤16秒）…",
+        "jw_diag_stage_cookies" => "抓取 Cookie 全量值…",
+        "jw_diag_stage_zip" => "打包排查全量包…",
+        "jw_diag_stage_save_share" => "存到下载目录并打开分享面板…",
+        "jw_diag_progress_step" => "步骤 %1$d / %2$d",
         "jw_diag_export_failed" => "排查包生成失败：%1$s",
         "jw_diag_export_chooser" => "分享排查包",
         other => other,

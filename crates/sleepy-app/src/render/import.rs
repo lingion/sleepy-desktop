@@ -88,6 +88,8 @@ pub fn show_import_preview(
     target_table_name: &str,
     parser_warning: Option<&str>,
     has_export_hook: bool,
+    dump_progress: Option<crate::screens::import::diag_progress::DiagDumpProgress>,
+    locale: &str,
 ) -> Option<PreviewPaintAction> {
     let mut action = None;
     // 标题列(L1410 spacedBy 6): preview_title + subtitle。
@@ -193,6 +195,25 @@ pub fn show_import_preview(
             {
                 action = Some(PreviewPaintAction::ExportDiagnostics);
             }
+        }
+    }
+    // B2 单元 13: DiagDumpProgress 进度卡(JwImportActivity.kt:1426-1442):
+    // 8dp 间距 + 阶段文案(宣布-再执行, 卡片显示"正在跑"的段) + 步骤 labelSmall
+    // onSurfaceVariant + LinearProgressIndicator(percent/100, fillMaxWidth)。
+    if let Some(progress) = dump_progress {
+        ui.add_space(8.0);
+        styled_label(ui, &progress.stage.label(locale), TypeToken::BodySmall, scheme.on_surface_variant);
+        styled_label(ui, &progress.step_text(locale), TypeToken::LabelSmall, scheme.on_surface_variant);
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 4.0),
+            egui::Sense::hover(),
+        );
+        let painter = ui.painter();
+        painter.rect_filled(rect, 2.0, scheme.surface_container_highest);
+        let frac = progress.percent() as f32 / 100.0;
+        if frac > 0.0 {
+            let filled = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * frac, rect.height()));
+            painter.rect_filled(filled, 2.0, scheme.primary);
         }
     }
     // 钉住动作区(L1657-1743): 恒在滚动区外, 开关组 + 取消/确认。
