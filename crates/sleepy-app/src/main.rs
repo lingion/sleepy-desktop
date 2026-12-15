@@ -4087,9 +4087,9 @@ impl ShellApp {
                     _ => {}
                 }
                 // app-closeout 义务 1: WebDav 卡真行序消费 + 三弹窗
-                // (BackupScreen.kt:400-407/:412-463)。show_backup_page 的
-                // WebDavCard 占位行保留(render 批契约), 真卡行序在此追加;
-                // 占位行点击不路由(基线卡标题行才是 onConfigure 入口)。
+                // (BackupScreen.kt:400-407/:412-463)。修复轮 P2-4:
+                // show_backup_page 不再画 WebDavCard 占位行, 该槽位
+                // 由此真卡独占(基线单卡, 标题行即 onConfigure 入口)。
                 self.paint_webdav_card(ui, scheme, settings_style);
                 self.paint_webdav_settings_dialog(ui, scheme);
                 self.paint_webdav_upload_confirm(ui, scheme);
@@ -6248,6 +6248,20 @@ mod host_backup_wiring {
         }).collect()
     }
 
+    /// 修复轮 P2-4: 基线 BackupScreen.kt:400-407 只有一张 WebDavCard,
+    /// 备份页「WebDAV 备份」标题恰一处; 占位行若复活(双份上屏)即红。
+    #[test]
+    fn android_backup_page_webdav_title_single_instance() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        let count = texts.iter().filter(|t| *t == "WebDAV 备份").count();
+        assert_eq!(1, count, "基线单卡, 标题只许一处: {texts:?}");
+    }
+
     #[test]
     fn android_webdav_card_title_click_opens_settings_dialog_with_remember_defaults() {
         let mut app = backup_app();
@@ -6259,8 +6273,8 @@ mod host_backup_wiring {
         assert!(texts.iter().any(|t| t == "WebDAV 备份"), "卡标题行 {texts:?}");
         assert!(texts.iter().any(|t| t == "可选：备份到你自己的 WebDAV 服务器"), "未配置副标题");
         assert!(!texts.iter().any(|t| t == "设置 WebDAV 服务器"), "初始无弹窗");
-        // 卡标题行点击(onConfigure :404)。占位行与真卡行同文案, 取第 1 处。
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        // 卡标题行点击(onConfigure :404)。P2-4 后单卡单标题, 取第 0 处。
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         let host = app.webdav.as_ref().unwrap();
         assert!(host.show_settings, ":404 showWebDavSettings=true");
         assert!(host.dialog_error.is_none(), ":404 先清 webDavDialogError");
@@ -6280,7 +6294,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![webdav_collection_207()]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6309,7 +6323,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![(401, Vec::new())]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6336,7 +6350,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6355,7 +6369,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![webdav_collection_207()]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6374,7 +6388,7 @@ mod host_backup_wiring {
         );
         app.backup_toast = None;
         // 再开弹窗: initial != null → 移除入口可见(:310-314)。
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
         assert!(texts.iter().any(|t| t == "移除此设备上的配置"), "移除入口上屏 {texts:?}");
@@ -6404,7 +6418,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![webdav_collection_207(), (201, Vec::new())]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6451,7 +6465,7 @@ mod host_backup_wiring {
         ]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         {
             let host = app.webdav.as_mut().unwrap();
             host.dialog.server_url = "https://example.test/dav/".into();
@@ -6481,7 +6495,7 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![]);
         let c = egui::Context::default();
         install_fonts(&c);
-        click_backup_text(&c, &mut app, "WebDAV 备份", 1);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
         click_backup_text(&c, &mut app, "显示密码", 0);
         assert!(app.webdav.as_ref().unwrap().dialog.password_visible, ":271 取反");

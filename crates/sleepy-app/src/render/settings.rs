@@ -493,16 +493,20 @@ pub fn show_backup_page(
             BackupRowKind::Description => {
                 styled_label(ui, "backup_description", TypeToken::BodySmall, scheme.on_surface_variant);
             }
-            BackupRowKind::LocalCreate | BackupRowKind::LocalRestore | BackupRowKind::WebDavCard => {
+            BackupRowKind::LocalCreate | BackupRowKind::LocalRestore => {
                 let key = match row {
                     BackupRowKind::LocalCreate => "backup_local_create",
-                    BackupRowKind::LocalRestore => "backup_local_restore",
-                    _ => "backup_webdav_card",
+                    _ => "backup_local_restore",
                 };
                 if show_settings_row(ui, scheme, style, key, None, enabled, false, false, false) {
                     clicked_key = Some(key);
                 }
             }
+            // 修复轮 P2-4: WebDavCard 槽位不画占位行 — 基线
+            // BackupScreen.kt:400-407 该槽即 WebDavBackupCard 真卡,
+            // 由宿主 paint_webdav_card 紧随本地组之后消费(行序不变);
+            // 占位行曾与真卡双份上屏且点击无路由。
+            BackupRowKind::WebDavCard => {}
         }
     }
     clicked_key
