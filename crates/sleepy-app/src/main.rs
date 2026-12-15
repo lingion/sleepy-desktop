@@ -209,6 +209,9 @@ fn main() -> eframe::Result {
             let mut app = ShellApp::new(prefs, tier);
             // 义务 11: 启动装载链(基线 ScheduleViewModel init loadDataSync)。
             app.reload_data();
+            // D6: maybeCheckOnStart 对位 — 关闭检查不发请求; 真实外呼只在
+            // 生产 main() 路径(后台线程, 失败静默), 测试构造零网络。
+            app.start_update_check();
             app.channel_rx = Some(channel_rx);
             Ok(Box::new(app))
         }),
@@ -246,6 +249,12 @@ struct ShellApp {
     test_now: Option<chrono::NaiveDateTime>,
     host: ShellHostState,
     snapshot: HostPrefsSnapshot,
+    /// D6: 更新提醒宿主会话态(UpdateNotifier 对象对位)。启动由
+    /// prefs.update_notice_dismissed_version 播种; 生产入口注入真实拉取器
+    /// (外呼只在 main() 生产路径发生, 测试构造零网络)。
+    update_notice: sleepy_app::host::update_notice::UpdateNoticeHost,
+    /// D6: 后台拉取结果管道(生产 main() 起线程, 帧泵 drain; 测试恒 None)。
+    update_check_rx: Option<std::sync::mpsc::Receiver<Option<sleepy_app::screens::mine::update::UpdateInfo>>>,
     dock_seam: DockOverlaySeam,
     clock: SystemBootClock,
     production_clock: ProductionClock,
@@ -508,6 +517,9 @@ impl ShellApp {
         glass_tier: Option<PipelineTier>,
     ) -> Self {
         let snapshot = HostPrefsSnapshot::read(repo.prefs());
+        let update_notice = sleepy_app::host::update_notice::UpdateNoticeHost::new(
+            &repo.prefs().get_update_notice_dismissed_version(),
+        );
         let host = ShellHostState::new(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
         Self {
@@ -517,6 +529,8 @@ impl ShellApp {
             test_now: None,
             host,
             snapshot,
+            update_notice,
+            update_check_rx: None,
             dock_seam: DockOverlaySeam::new(),
             clock: SystemBootClock,
             production_clock: ProductionClock::new(),
@@ -2077,8 +2091,42 @@ impl ShellApp {
             ui_style == UiStyle::LiquidGlass,
             self.snapshot.start_view.clone(),
             env!("CARGO_PKG_VERSION").to_owned(),
+            // D6: 我的页高亮/红点真值(基线 MineScreen updateNoticeVisible)。
+            self.update_notice.visible(),
         );
         build_mine_view_model(&input)
+    }
+}
+
+impl ShellApp {
+    /// D6 maybeCheckOnStart 对位: 关闭检查不发请求; 已有结果不重复查。
+    /// 真实外呼只在生产 main() 调用本方法时发生(后台线程, 失败静默)。
+    fn start_update_check(&mut self) {
+        if !self.repo.prefs().is_update_check_enabled() || self.update_check_rx.is_some() {
+            return;
+        }
+        let current = sleepy_app::screens::mine::about::VERSION_NAME.to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(sleepy_app::host::update_notice::fetch_update_info(&current));
+        });
+        self.update_check_rx = Some(rx);
+    }
+
+    /// 帧泵: 后台结果到达即落宿主槽并清管道(失败静默保持隐藏)。
+    fn drain_update_check(&mut self) {
+        let Some(rx) = &self.update_check_rx else { return };
+        match rx.try_recv() {
+            Ok(Some(info)) => {
+                if info.is_update_available {
+                    self.update_notice.apply_result(info);
+                }
+                self.update_check_rx = None;
+            }
+            Ok(None) => self.update_check_rx = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.update_check_rx = None,
+        }
     }
 }
 
@@ -2093,6 +2141,8 @@ impl eframe::App for ShellApp {
         ui.set_style(scheme_to_style(&theme.scheme, theme.dark));
         // prefs 快照逐帧刷新 (nav_dock/ui_style/start_view 改动当帧生效)。
         self.snapshot = HostPrefsSnapshot::read(self.repo.prefs());
+        // D6: 更新检查结果帧泵(我的高亮/Rail/底栏三处消费前置)。
+        self.drain_update_check();
 
         // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
         // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
@@ -2316,7 +2366,8 @@ impl ShellApp {
             ui,
             rail_rect,
             self.host.session().selected(),
-            false,
+            // D6: Rail 我的项更新红点真值。
+            self.update_notice.visible(),
             nav_style,
         ) {
             self.host.session_mut().select(tab);
@@ -2401,7 +2452,8 @@ impl ShellApp {
             nav_form,
             self.host.session().selected(),
             self.host.session().today_first(),
-            false,
+            // D6: 底栏我的项更新红点真值。
+            self.update_notice.visible(),
             nav_style,
         ) {
             self.host.session_mut().select(tab);
@@ -5334,6 +5386,30 @@ mod host_data_wiring {
             texts.iter().any(|t| t.contains("第3周") && t.contains("1个上课安排")),
             "table_info = currentWeek + courses.size (ManagementPage.kt:119)"
         );
+    }
+
+    #[test]
+    fn mine_update_notice_flows_into_about_card_and_dismiss_hides() {
+        // D6: UpdateNotifier.noticeVisible → MineInput.update_notice_visible →
+        // MineAboutCard highlighted/detail("有新版本")。fixture 注入, 零外呼。
+        let mut app = wired_app();
+        let info = sleepy_app::screens::mine::update::UpdateInfo {
+            version: "9.9.9".into(),
+            changelog: String::new(),
+            download_url: String::new(),
+            is_update_available: true,
+        };
+        app.update_notice.apply_result(info);
+        let view = app.mine_model(UiStyle::Classic);
+        assert!(view.about.highlighted, "有更新时关于卡高亮");
+        assert_eq!(view.about.detail.as_deref(), Some("有新版本"));
+        // dismiss 按版本记忆 → 立即隐藏, 且返回待持久化版本。
+        assert_eq!(app.update_notice.dismiss().as_deref(), Some("9.9.9"));
+        let view = app.mine_model(UiStyle::Classic);
+        assert!(!view.about.highlighted, "dismiss 后高亮消失");
+        // clearCache(关于页关检查) → 隐藏。
+        app.update_notice.clear_cache();
+        assert!(!app.update_notice.visible());
     }
 
     #[test]

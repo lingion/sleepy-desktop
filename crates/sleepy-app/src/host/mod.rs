@@ -15,5 +15,6 @@ pub mod prefs_bridge;
 pub mod repo;
 pub mod schedule_pipeline;
 pub mod session;
+pub mod update_notice;
 pub mod window;
 pub mod wiring;

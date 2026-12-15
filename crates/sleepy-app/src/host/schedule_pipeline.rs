@@ -471,12 +471,14 @@ impl SchedulePipeline {
 
     /// MineScreen.kt:147-156 StatsCard 输入装配: tableCount=tables.size,
     /// courseCount=当前表 courses distinctBy, periodTableCount=periodTables.size。
+    #[allow(clippy::too_many_arguments)]
     pub fn mine_input<S: PrefsStore, F: Fn() -> i64 + Clone>(
         &self,
         repo: &mut Repo<S, F>,
         liquid_glass: bool,
         start_view: String,
         version_name: String,
+        update_notice_visible: bool,
     ) -> crate::screens::mine::model::MineInput {
         use crate::screens::mine::model::MineInput;
         MineInput {
@@ -487,7 +489,8 @@ impl SchedulePipeline {
             start_view,
             reminder_enabled: repo.prefs().is_reminder_enabled(),
             language: repo.prefs().get_language(),
-            update_notice_visible: false,
+            // D6: 更新提醒可见态由宿主 UpdateNoticeHost 注入(基线 UpdateNotifier.noticeVisible)。
+            update_notice_visible,
             version_name,
         }
     }

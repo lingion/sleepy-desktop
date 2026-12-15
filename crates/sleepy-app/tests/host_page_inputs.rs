@@ -135,7 +135,7 @@ fn mine_input_counts_tables_courses_periods_from_real_repo() {
         name: "作息甲".to_owned(),
         ..sleepy_core::model::PeriodTable::default()
     });
-    let input = p.mine_input(&mut r, false, "grid".to_owned(), "v-test".to_owned());
+    let input = p.mine_input(&mut r, false, "grid".to_owned(), "v-test".to_owned(), false);
     assert_eq!(input.table_count, 1);
     assert_eq!(input.period_table_count, 1);
     // 当前表 3 门课名互异 → distinct 3。
