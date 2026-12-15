@@ -8,7 +8,10 @@ use sleepy_app::screens::mine::update::{
     compare_versions, notice_visible, parse_mirror_page, parse_release_json, to_direct_github_url,
     UpdateInfo,
 };
-use sleepy_app::host::update_notice::{desktop_abi_asset, fetch_update_info_with, UpdateNoticeHost};
+use sleepy_app::host::update_notice::{
+    build_release_get_request, desktop_abi_asset, fetch_update_info_with, head_request_spec,
+    release_request_spec, UpdateNoticeHost,
+};
 
 // ---- P1-4 偏差4(修复轮1): ABI 兜底对齐基线 else 分支 ----
 
@@ -273,6 +276,53 @@ fn fetch_mirror_candidates_use_local_version_name_in_third_form() {
     assert_eq!(info.download_url, format!("{prefix}Sleepy-v1.1.0-arm64-v8a.apk"));
     assert_eq!(info.version, "9.9.9", "版本比较仍用远端 tag 版名");
     assert!(info.is_update_available);
+}
+
+// ---- P1-4 偏差3(修复轮1): 请求构造参数逐值对齐基线 request()/headOk() ----
+
+#[test]
+fn release_request_spec_matches_baseline_values() {
+    // 基线 UpdateManager.kt:152-164 request(): connectTimeout 15_000, readTimeout 60_000,
+    // User-Agent "Sleepy/<BuildConfig.VERSION_NAME>", Accept "application/json,text/html,*/*"。
+    let spec = release_request_spec("1.1.0");
+    assert_eq!(spec.connect_timeout, std::time::Duration::from_secs(15));
+    assert_eq!(spec.read_timeout, std::time::Duration::from_secs(60), "8s 总超时撤掉, 读超时 60s");
+    assert_eq!(spec.user_agent, "Sleepy/1.1.0");
+    assert_eq!(spec.accept, "application/json,text/html,*/*");
+}
+
+#[test]
+fn built_release_request_carries_headers_and_read_timeout() {
+    // 构造参数锁: 真实建 Client/Request(零外呼, 不发 send), 断言头与请求级超时。
+    let spec = release_request_spec("1.1.0");
+    let request = build_release_get_request(
+        "https://api.github.com/repos/lingion/sleepy/releases/latest",
+        &spec,
+    )
+    .expect("request 构造成功");
+    assert_eq!(request.method(), reqwest::Method::GET);
+    assert_eq!(
+        request.headers().get(reqwest::header::USER_AGENT).map(|v| v.to_str().unwrap()),
+        Some("Sleepy/1.1.0"),
+        "GitHub API 无 UA 直接 403, 主链必须带 UA"
+    );
+    assert_eq!(
+        request.headers().get(reqwest::header::ACCEPT).map(|v| v.to_str().unwrap()),
+        Some("application/json,text/html,*/*")
+    );
+    assert_eq!(
+        request.timeout(),
+        Some(&std::time::Duration::from_secs(60)),
+        "读超时 60s 挂在请求级(reqwest blocking 无 per-read 旋钮)"
+    );
+}
+
+#[test]
+fn head_request_spec_matches_baseline_head_ok() {
+    // 基线 UpdateManager.kt:70-80 headOk: connectTimeout 8_000 / readTimeout 8_000。
+    let spec = head_request_spec();
+    assert_eq!(spec.connect_timeout, std::time::Duration::from_secs(8));
+    assert_eq!(spec.read_timeout, std::time::Duration::from_secs(8));
 }
 
 fn fixture_update() -> UpdateInfo {

@@ -91,12 +91,76 @@ pub fn desktop_abi_asset() -> &'static str {
     "arm64-v8a"
 }
 
-fn http_get_text(url: &str) -> Result<String, String> {
+/// 请求构造参数(基线 UpdateManager.request()/headOk() 的逐值对位)。
+/// read_timeout 在 reqwest blocking 无 per-read 旋钮, 折算为请求级超时
+/// (连接+读体共用), 连接段另由 connect_timeout 单独钳; 真实外呼行为归 CI(D6 议程)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseRequestSpec {
+    pub connect_timeout: std::time::Duration,
+    pub read_timeout: std::time::Duration,
+    pub user_agent: String,
+    pub accept: &'static str,
+}
+
+/// 基线 request()(UpdateManager.kt:152-164): connectTimeout 15_000 /
+/// readTimeout 60_000 / User-Agent "Sleepy/<version>" /
+/// Accept "application/json,text/html,*/*"; instanceFollowRedirects=true
+/// (reqwest 默认跟随重定向, 对位)。
+pub fn release_request_spec(current_version: &str) -> ReleaseRequestSpec {
+    ReleaseRequestSpec {
+        connect_timeout: std::time::Duration::from_secs(15),
+        read_timeout: std::time::Duration::from_secs(60),
+        user_agent: format!("Sleepy/{current_version}"),
+        accept: "application/json,text/html,*/*",
+    }
+}
+
+/// 基线 headOk()(UpdateManager.kt:70-80): connectTimeout 8_000 / readTimeout 8_000,
+/// 不设自定义请求头(user_agent/accept 空串 = 不下发)。
+pub fn head_request_spec() -> ReleaseRequestSpec {
+    ReleaseRequestSpec {
+        connect_timeout: std::time::Duration::from_secs(8),
+        read_timeout: std::time::Duration::from_secs(8),
+        user_agent: String::new(),
+        accept: "",
+    }
+}
+
+/// 按 spec 组装 GET RequestBuilder(不发网络)。客户端级总超时显式关掉
+/// (reqwest 默认 30s 总超时非基线语义), 超时挂请求级 read_timeout。
+fn release_get_builder(
+    url: &str,
+    spec: &ReleaseRequestSpec,
+) -> Result<reqwest::blocking::RequestBuilder, String> {
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
+        .connect_timeout(spec.connect_timeout)
+        .timeout(None)
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client.get(url).send().map_err(|e| e.to_string())?;
+    let mut rb = client.get(url).timeout(spec.read_timeout);
+    if !spec.user_agent.is_empty() {
+        rb = rb.header(reqwest::header::USER_AGENT, spec.user_agent.as_str());
+    }
+    if !spec.accept.is_empty() {
+        rb = rb.header(reqwest::header::ACCEPT, spec.accept);
+    }
+    Ok(rb)
+}
+
+/// 构造 GET 请求供契约测试断言头/超时(纯构造, 零外呼)。
+pub fn build_release_get_request(
+    url: &str,
+    spec: &ReleaseRequestSpec,
+) -> Result<reqwest::blocking::Request, String> {
+    release_get_builder(url, spec)?
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn http_get_text(url: &str, spec: &ReleaseRequestSpec) -> Result<String, String> {
+    let resp = release_get_builder(url, spec)?
+        .send()
+        .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
@@ -104,14 +168,17 @@ fn http_get_text(url: &str) -> Result<String, String> {
 }
 
 fn head_ok(url: &str) -> bool {
+    let spec = head_request_spec();
     let Ok(client) = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
+        .connect_timeout(spec.connect_timeout)
+        .timeout(None)
         .build()
     else {
         return false;
     };
     client
         .head(url)
+        .timeout(spec.read_timeout)
         .send()
         .map(|r| r.status().is_success())
         .unwrap_or(false)
@@ -120,7 +187,12 @@ fn head_ok(url: &str) -> bool {
 /// UpdateManager.fetchUpdateInfo(UpdateManager.kt:48-68) 对位, 生产入口:
 /// 只拉 release 信息; GitHub API 成功即返回, 失败/坏 JSON/空 tag 回退镜像页。
 pub fn fetch_update_info(current_version: &str) -> Option<UpdateInfo> {
-    fetch_update_info_with(current_version, |url| http_get_text(url), head_ok)
+    let spec = release_request_spec(current_version);
+    fetch_update_info_with(
+        current_version,
+        |url| http_get_text(url, &spec),
+        head_ok,
+    )
 }
 
 /// 拉取链主干(供测试注入 fixture 传输, 生产由 fetch_update_info 绑定真实网络)。
