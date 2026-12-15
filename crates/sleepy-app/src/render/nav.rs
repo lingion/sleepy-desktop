@@ -722,6 +722,74 @@ fn lens_pane_uniforms(
     (uniforms, fallback)
 }
 
+/// G10 单控件玻璃座装配(ScheduleScreen.kt:903-914 WeekNavButton glasmio 分支,
+/// GlassControlModifier.kt regular 材质): 36dp×scale 圆形座, LiquidGlassStyle.regular
+/// (深浅 tint 分叉), 光学管线复用 assemble_full_pane_uniforms + fallback_uniform 单点,
+/// 无新造光学路径。origin/atlas 由调用方(场景捕获执行器)按载体供给。
+pub struct GlassControlSeat {
+    pub uniforms: GlassUniforms,
+    pub fallback: FallbackUniform,
+}
+
+pub fn glass_control_seat(
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    seat_scale: f32,
+    tier: PipelineTier,
+) -> GlassControlSeat {
+    let side = 36.0 * seat_scale;
+    let radius = side / 2.0;
+    let style = LiquidGlassStyle::regular(&glass_scheme(scheme), dark);
+    let d = 1.0;
+    let origin = [0.0, 0.0];
+    let atlas_size = [side * d, side * d];
+    let sampling = atlas::sampling(origin, d, Rect2::new(0.0, 0.0, atlas_size[0], atlas_size[1]));
+    let head = HeadInput {
+        size_dp: [side, side],
+        origin_px: origin,
+        density: d,
+        stretch: 1.0,
+        atlas_size_px: atlas_size,
+        sampling,
+        haze_sampling: None,
+        held_frost_texel_px: 0.0,
+        frost_radius_sampling: false,
+        veil: [0.0; 4],
+        corners_dp: [radius; 4],
+        circular_corners: true,
+    };
+    let contour = ContourInput {
+        size_dp: [side, side],
+        corners: LiquidGlassCornerRadii::uniform(radius),
+        glow: LiquidGlassGlow::NONE,
+        density: d,
+        outline: None,
+        dual_contours: None,
+        goo: None,
+        rim: None,
+        exact_contours: None,
+        cached_outline_profile: None,
+        tolerance: 0.01,
+    };
+    let uniforms = assemble_full_pane_uniforms(&head, &contour, &style);
+    let tint = style.tint;
+    let fallback = fallback_uniform(
+        &FallbackInput {
+            origin_px: origin,
+            density: d,
+            sampling,
+            atlas_size_px: atlas_size,
+            pane_size_dp: [side, side],
+            tint: [tint.r, tint.g, tint.b, tint.a],
+            corners_dp: [radius; 4],
+            // GlassControlModifier regular: 0.5dp 发丝, hairline α 随材质(亮 0.25/暗 hairline_side 0.75)。
+            border: [0.0, 0.0, 0.0, style.hairline_side_or_hairline() as f32],
+        },
+        tier,
+    );
+    GlassControlSeat { uniforms, fallback }
+}
+
 /// 四层装配单点。platter(pill/standard)→lens→lensContent, 深度 0/1/2。
 pub fn assemble_dock_frame(input: &DockFrameInput) -> DockFrame {
     let d = input.density;

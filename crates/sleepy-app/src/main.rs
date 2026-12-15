@@ -2940,9 +2940,13 @@ impl ShellApp {
         let mut next_clicked = false;
         let mut label_clicked = false;
         let mut scale_keep_clicked = false;
-        // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底,
-        // 20dp 图标 tint onSurfaceVariant; glasmio 桥面(36dp GlasmioIconButton)
-        // 记档待接, 先落 36dp 无底形态(:903-914 glassControl 光学层归 dock 批)。
+        // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底;
+        // G10: glasmio 分支 36dp glassControl 圆形玻璃座接真(:903-914),
+        // 光学管线复用 glass_control_seat 装配 + SeatFrameExecutor 场景捕获;
+        // TintOnly 档(纯 CPU)由 tint_only_pane_shape 色块承担。
+        let dark = ui.ctx().global_style().visuals.dark_mode;
+        let seat_tier = self.glass_tier;
+        let scheme_copy = *scheme;
         let mut week_nav = |painter: &egui::Painter, ui: &mut egui::Ui, center: egui::Pos2, icon: &sleepy_app::render::icons::Icon, tag: &str, desc: Option<&str>, seat_scale: f32| -> bool {
             let seat = action * seat_scale;
             let seat_rect = egui::Rect::from_center_size(center, egui::vec2(seat, seat));
@@ -2953,6 +2957,39 @@ impl ShellApp {
             }
             if !optical {
                 painter.circle_filled(center, 16.0 * seat_scale, control_fill);
+            } else if let Some(tier) = seat_tier {
+                // 场景快照必须在座自身元素绘制前录(end_pass 清 graphics)。
+                let scene = sleepy_app::glass_host::dock_frame::scene_capture_shapes(
+                    ui.ctx(),
+                    &[ui.layer_id()],
+                    seat_rect.min,
+                );
+                let seat_uniforms = sleepy_app::render::nav::glass_control_seat(
+                    &scheme_copy, dark, seat_scale, tier,
+                );
+                match tier {
+                    sleepy_glass::pipeline::decide::PipelineTier::TintOnly => {
+                        let shape = sleepy_app::glass_host::pipeline::tint_only_pane_shape(
+                            seat_rect, &seat_uniforms.fallback, ui.ctx().pixels_per_point(),
+                        );
+                        painter.add(shape);
+                    }
+                    _ => {
+                        let executor = sleepy_app::glass_host::seat_frame::SeatFrameExecutor::new(
+                            ui.ctx().clone(),
+                            seat_rect,
+                            seat_scale,
+                            scheme_copy,
+                            dark,
+                            ui.ctx().pixels_per_point(),
+                            tier,
+                            scene,
+                        );
+                        painter.add(egui::epaint::Shape::Callback(
+                            egui_wgpu::Callback::new_paint_callback(seat_rect, executor),
+                        ));
+                    }
+                }
             }
             let icon_side = 20.0 * seat_scale;
             let icon_rect = egui::Rect::from_center_size(center, egui::vec2(icon_side, icon_side));

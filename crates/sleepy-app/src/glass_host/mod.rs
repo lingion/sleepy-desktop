@@ -7,6 +7,7 @@ pub mod availability;
 pub mod dock_frame;
 pub mod plan;
 pub mod pipeline;
+pub mod seat_frame;
 pub mod vertical_paint;
 
 /// haze 第二槽分离高斯 shader(两趟一维,CLAMP 边缘,权重上限半径 63)。
