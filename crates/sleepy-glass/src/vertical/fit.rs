@@ -15,7 +15,7 @@ pub use crate::vertical::tokenize::TokenType as FitTokenKind;
 /// 基线双 Paint 同源不同档:
 /// - 预算期单位高(:688 `measurePaint`,无 typeface=NORMAL)在 textSize=1 测比值;
 /// - 绘制期截断(:142/:782 BOLD)在 charSize 测绝对宽。
-/// 调用方负责注入对应字重的实现;egui 实现见 sleepy-app `vertical_paint.rs`。
+///   调用方负责注入对应字重的实现;egui 实现见 sleepy-app `vertical_paint.rs`。
 pub trait Measure {
     /// 返回 `text` 在 `text_size` 字号下的水平 advance 宽度。
     fn measure_text(&self, text: &str, text_size: f32) -> f32;
