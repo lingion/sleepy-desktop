@@ -4580,7 +4580,6 @@ impl ShellApp {
                 // / Fail(dumpProgress=null, failed(reason))。
                 // 桌面同步装配一帧内完成: 进度卡窗口 = 装配帧, 终态即清(基线同)。
                 self.diag_dump_busy = false;
-        self.diag_dump_progress = None;
                 self.diag_dump_progress = None;
                 self.import_toast = Some(match dump_result {
                     Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
