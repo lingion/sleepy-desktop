@@ -625,10 +625,11 @@ addActivityByTime(activity,1,800,845);</script>"#;
     assert_eq!("08:45", courses[0].end_time);
 }
 
-// ---- G9 负例(verify-1 甲栏 G9): 安卓 JSONArray 构造拒尾逗号 → 整表回退 ----
+// ---- G9 负例(verify-1 甲栏 G9): 安卓 JSONArray 词法 → 整表回退 ----
 // 基线 JwXbellsoftParser.kt:9 / JwEcuplScriptParser.kt:49 均为
-// runCatching { JSONArray(text) }.getOrNull() ?: 回退。安卓 API35 org.json
-// 构造阶段即抛(尾逗号, NaN), JVM 词法 strict_array 收 → 桌面旧实现产课(红)。
+// runCatching { JSONArray(text) }.getOrNull() ?: 回退。对象尾逗号/NaN 构造期即抛;
+// 数组尾逗号产 null 占位行, 由行消费位拒收(ecupl :52 optJSONArray ?: return null)。
+// JVM 词法 strict_array 收这些输入 → 桌面旧实现产课(红)。
 
 #[test]
 fn android_xbellsoft_object_trailing_comma_falls_back_whole_table() {
@@ -648,7 +649,8 @@ fn android_xbellsoft_object_trailing_comma_falls_back_whole_table() {
 
 #[test]
 fn android_ecupl_matrix_trailing_comma_falls_back_whole_table() {
-    // RE_COURSE_TABLE 字符类容许尾逗号通过正则, 构造期拒收 → declared_source None。
+    // RE_COURSE_TABLE 字符类容许尾逗号通过正则; 安卓词法产 null 占位行,
+    // 行匹配(基线 :52 optJSONArray)拒收 → declared_source None 整表回退。
     let bad = r#"<script language="JavaScript">new CourseTable('2026-09-07',[[800,845],]);
 var activity=newActivity("T1","甲","C2","另一课(02)","R1","A101","2026-09-07",2);
 addActivityByTime(activity,1,800,845);</script>"#;

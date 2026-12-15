@@ -73,18 +73,25 @@ fn declared_source(source: &str) -> Option<Declared> {
         .find(|script| !script.matches_regex(&re).is_empty())?;
     let table = script.matches_regex(&re).into_iter().next()?;
     let semester = NaiveDate::parse_from_str(table.group(1), "%Y-%m-%d").ok()?;
-    let rows = orgjson::strict_array(&format!("[{}]", table.group(2)))?;
+    // 基线 JwEcuplScriptParser.kt:49 runCatching { JSONArray("[${group}]") }.getOrNull()
+    // ?: return null — 安卓 API35 JSONTokener 构造词法拒矩阵尾逗号/NaN → 整表回退
+    // (G9 修复轮1: 旧 strict_array 是 JVM 词法收尾逗号, 复审实证仍产课)。
+    // 基线 JwEcuplScriptParser.kt:49 runCatching { JSONArray("[${group}]") }.getOrNull()
+    // ?: return null — 安卓 API35 JSONTokener 构造词法(矩阵尾逗号产生 null 占位行,
+    // :52 optJSONArray(index) ?: return null 整表回退; G9 修复轮1 切 android 词法,
+    // 旧 strict_array 是 JVM 词法收尾逗号丢占位行后照常产课)。
+    let rows = orgjson::android_array(&format!("[{}]", table.group(2)))?;
     if rows.is_empty() {
         return None;
     }
     let mut periods = Vec::new();
     for row in rows {
         let pair = match row {
-            serde_json::Value::Array(items) if items.len() == 2 => items,
+            orgjson::AndroidValue::Array(items) if items.len() == 2 => items,
             _ => return None,
         };
-        let start = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[0])))?;
-        let end = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[1])))?;
+        let start = grammar::java_parse_int(grammar::kotlin_trim(&pair[0].java_to_string()))?;
+        let end = grammar::java_parse_int(grammar::kotlin_trim(&pair[1].java_to_string()))?;
         if start >= end || hhmm(start).is_none() || hhmm(end).is_none() {
             return None;
         }

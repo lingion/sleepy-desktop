@@ -266,3 +266,37 @@ fn ecupl_super_keeps_successful_annual_branch() {
     let source = format!("{}{script}", annual_page(2024, 36, &[35, 37]));
     assert_eq!(annual_expected(&[1, 3]), parser_for("ecupl_super", &source).unwrap().courses);
 }
+// ══ G9 修复轮1: jw ecupl_script 生产入口负例锁(rereview-fix-b1-verdict) ══
+// 基线 JwEcuplScriptParser.kt:49 runCatching { JSONArray("[${group}]") }.getOrNull()
+// ?: return null; :52 optJSONArray(index)?.takeIf { length==2 } ?: return null。
+// 机制: 安卓数组尾逗号不抛, 产生 Java null 占位行 → optJSONArray 返 null → 整表回退
+// (对象尾逗号/NaN 才是构造期抛)。JVM strict_array 丢占位行照常产课 = 分歧。
+// 复审实证 jw 本体(ecupl/script.rs 308 行全量实现, registry.rs:198-200 分派)未切词法;
+// core wakeup/compat 侧修复只盖 wakeup 链。
+
+fn ecupl_script_page(matrix: &str) -> String {
+    format!(
+        "<script language=\"JavaScript\">new CourseTable('2026-09-07',[{}]);\nvar activity=newActivity(\"T1\",\"甲\",\"C2\",\"另一课(02)\",\"R1\",\"A101\",\"2026-09-07\",2);\naddActivityByTime(activity,1,800,845);</script>",
+        matrix
+    )
+}
+
+#[test]
+fn ecupl_script_matrix_trailing_comma_falls_back_whole_table_via_registry() {
+    // 判别口径 = 复审同款判别探针(经 jw 生产入口, 非 core compat):
+    // 尾逗号矩阵 [[800,845],] 能过 RE_COURSE_TABLE 正则, 安卓词法产 null 占位行
+    // → 行匹配失败整表回退; JVM 词法丢占位行 → 照常产课(红)。
+    let source = ecupl_script_page("[800,845],");
+    assert!(
+        sleepy_jw::ecupl::script::generate(&source).is_empty(),
+        "jw 本体入口: 矩阵尾逗号 → null 占位行 → optJSONArray 拒 → 整表回退空(基线 :49-52)"
+    );
+    assert!(
+        parser_for("ecupl_script", &source).unwrap().courses.is_empty(),
+        "registry ecupl_script 分派必须吃到新词法"
+    );
+    // 正例对照: 同一页无尾逗号正常产课, 证明回退不误伤好数据。
+    let ok = ecupl_script_page("[800,845]");
+    assert_eq!(1, sleepy_jw::ecupl::script::generate(&ok).len());
+    assert_eq!(1, parser_for("ecupl_script", &ok).unwrap().courses.len());
+}

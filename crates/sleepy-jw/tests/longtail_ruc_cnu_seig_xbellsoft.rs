@@ -648,3 +648,18 @@ fn xb_parity_without_any_matching_week_is_not_an_importable_course() {
     xb_set(&mut row, "dsz", json!(0));
     assert!(xb_parse(&format!("[{row}]")).is_empty());
 }
+// ══ G9 修复轮1: xbellsoft jw 入口级复核(rereview-fix-b1-verdict 要求) ══
+// core compat/xbellsoft.rs 切 android_array_construct 后, jw parsers/xbellsoft.rs
+// 为直转 core 薄接缝 + registry.rs login_xbellsoft 分派, 本例以入口级探针复核
+// 生产链真走到新词法(正反例各一, 禁默认未证)。
+
+#[test]
+fn xbellsoft_object_trailing_comma_falls_back_via_registry() {
+    let bad = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8",}]"#;
+    assert!(
+        parser_for("login_xbellsoft", bad).unwrap().courses.is_empty(),
+        "行对象尾逗号 → JSONArray 构造失败 → 整表回退空(jw 生产入口)"
+    );
+    let ok = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert_eq!(1, parser_for("login_xbellsoft", ok).unwrap().courses.len(), "正例对照");
+}
