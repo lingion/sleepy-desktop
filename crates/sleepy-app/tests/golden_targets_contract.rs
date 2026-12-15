@@ -129,6 +129,31 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
 }
 
 #[test]
+fn capture_instance_descriptor_is_env_driven() {
+    // verify-2 D3 注释锁: capture_target_to_png 必须用
+    // new_without_display_handle_from_env (读 WGPU_BACKEND), 非 env 构造
+    // backends 恒 all, CI llvmpipe 后端钉扎失效 → 基线跨 runner 漂移。
+    // 源码级锁 (本机禁跑 GPU, 无法运行时断言 Instance 内部 backends)。
+    let src = include_str!("../../../tests/golden/targets.rs");
+    let capture_fn = src
+        .split("pub fn capture_target_to_png")
+        .nth(1)
+        .expect("capture_target_to_png 存在");
+    assert!(
+        capture_fn.contains("new_without_display_handle_from_env()"),
+        "capture 入口必须走 env 构造以尊重 WGPU_BACKEND (D3)"
+    );
+    let construct_line = capture_fn
+        .lines()
+        .find(|l| l.contains("InstanceDescriptor::new_without_display_handle"))
+        .expect("instance 构造行存在");
+    assert!(
+        !construct_line.contains("new_without_display_handle()"),
+        "禁回退到非 env 构造 (backends 恒 all, D3 根因)"
+    );
+}
+
+#[test]
 fn render_entry_frame_composition_is_wired() {
     // host-runtime 义务 11 (u11t): 截屏入口接真实离屏渲染。
     // 帧组装纯 CPU 可验: 每个目标都能产出非空 tessellation 图元;

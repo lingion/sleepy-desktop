@@ -610,7 +610,13 @@ pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) 
     if frame.primitives.is_empty() {
         return Err(format!("{}: empty frame, refusing to write blank PNG", target.id));
     }
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    // verify-2 D3: 必须走 *_from_env (wgpu-types-30.0.2 instance.rs:85-88,
+    // 非 env 构造 backends 恒 all)。CI 的 WGPU_BACKEND=gl 只对 env 构造生效;
+    // 用非 env 构造时 runner 一旦有 Vulkan 软驱动, 适配器选择静默漂移,
+    // 基线跨 runner 不可复现。契约锁见 targets.rs 文件尾注释锁与
+    // golden_targets_contract.rs capture 入口说明。
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = {
         let fut = Box::pin(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
