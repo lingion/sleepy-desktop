@@ -47,7 +47,7 @@ impl InputBlur {
 /// 一维离散高斯核:半径 ceil(3σ),权重 exp(−i²/(2σ²)),归一化到和为 1(f64 累加)。
 /// σ≤0 返回空核(恒等,pass 跳过;kyant Blur.kt:14 radius<=0 return)。
 pub fn gaussian_kernel_1d(sigma_px: f32) -> Vec<f32> {
-    if !(sigma_px > 0.0) || !sigma_px.is_finite() {
+    if sigma_px.is_nan() || sigma_px <= 0.0 || !sigma_px.is_finite() {
         return Vec::new();
     }
     let radius = (3.0 * sigma_px).ceil() as i32;

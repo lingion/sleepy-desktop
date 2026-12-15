@@ -25,13 +25,13 @@ impl SpringDescription {
     /// damping = ratio * 2.0 * sqrt(mass * stiffness)。
     /// Kotlin 的 require 语义在此映射为 Err。
     pub fn with_damping_ratio(mass: f64, stiffness: f64, ratio: f64) -> Result<Self, &'static str> {
-        if !(mass > 0.0) {
+        if mass.is_nan() || mass <= 0.0 {
             return Err("Mass must be positive");
         }
-        if !(stiffness > 0.0) {
+        if stiffness.is_nan() || stiffness <= 0.0 {
             return Err("Stiffness must be positive");
         }
-        if !(ratio >= 0.0) {
+        if ratio.is_nan() || ratio < 0.0 {
             return Err("Damping ratio must be non-negative");
         }
         Ok(Self {
