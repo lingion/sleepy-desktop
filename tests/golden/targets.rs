@@ -42,6 +42,31 @@ impl ThemeVariant {
     }
 }
 
+/// 小窗三档声明尺寸 (单点消费 widgets/forms.rs 常量, 与 res/xml 对应)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WidgetTier {
+    Standard,
+    Wide,
+    Small,
+}
+
+impl WidgetTier {
+    pub fn w(self) -> u32 {
+        match self {
+            WidgetTier::Standard => sleepy_app::widgets::forms::L_W as u32,
+            WidgetTier::Wide => sleepy_app::widgets::forms::M_W as u32,
+            WidgetTier::Small => sleepy_app::widgets::forms::S_W as u32,
+        }
+    }
+    pub fn h(self) -> u32 {
+        match self {
+            WidgetTier::Standard => sleepy_app::widgets::forms::L_H as u32,
+            WidgetTier::Wide => sleepy_app::widgets::forms::M_H as u32,
+            WidgetTier::Small => sleepy_app::widgets::forms::S_H as u32,
+        }
+    }
+}
+
 /// 五形态族 (widgets::forms::WidgetFamily 的族级投影, 档位变体不逐个截)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WidgetForm {
@@ -153,15 +178,27 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
             WidgetForm::WeekView,
             WidgetForm::WeekGrid,
         ] {
-            out.push(GoldenTarget {
-                id: leak_id(format!("widget/{}/{}.png", form.slug(), theme.slug())),
-                family: GoldenFamily::Widget,
-                theme,
-                widget_form: Some(form),
-                width: 320,
-                height: 240,
-                seed: GOLDEN_SEED,
-            });
+            // verify-2 D9: 五形态按基线三档声明尺寸 (res/xml/*_widget_info.xml
+            // 与 widgets/forms.rs 常量逐一对应), 旧 320x240 不对应任何档位。
+            for (tier, width, height) in [
+                ("standard", WidgetTier::Standard.w(), WidgetTier::Standard.h()),
+                ("wide", WidgetTier::Wide.w(), WidgetTier::Wide.h()),
+                ("small", WidgetTier::Small.w(), WidgetTier::Small.h()),
+            ] {
+                out.push(GoldenTarget {
+                    id: leak_id(format!(
+                        "widget/{}/{tier}/{}.png",
+                        form.slug(),
+                        theme.slug()
+                    )),
+                    family: GoldenFamily::Widget,
+                    theme,
+                    widget_form: Some(form),
+                    width,
+                    height,
+                    seed: GOLDEN_SEED,
+                });
+            }
         }
     }
     out.sort_by(|a, b| a.id.cmp(b.id));

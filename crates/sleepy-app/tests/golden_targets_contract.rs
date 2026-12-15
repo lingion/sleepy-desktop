@@ -74,6 +74,33 @@ fn sizes_are_nonzero_and_seed_is_fixed() {
 }
 
 #[test]
+fn widget_targets_use_declared_tiers() {
+    // verify-2 D9: 五形态 × 三档声明尺寸 (forms.rs L/M/S 常量), 每形态
+    // 三档齐全; 旧 320x240 不对应任何 res/xml 档位, 出现即红。
+    let tiers: BTreeSet<(u32, u32)> = [
+        (300, 250), // standard L_W/L_H
+        (300, 160), // wide M_W/M_H
+        (110, 110), // small S_W/S_H
+    ]
+    .into_iter()
+    .collect();
+    for form in [
+        WidgetForm::Today,
+        WidgetForm::TwoDay,
+        WidgetForm::WeekList,
+        WidgetForm::WeekView,
+        WidgetForm::WeekGrid,
+    ] {
+        let sizes: BTreeSet<(u32, u32)> = golden_targets()
+            .iter()
+            .filter(|t| t.widget_form == Some(form))
+            .map(|t| (t.width, t.height))
+            .collect();
+        assert_eq!(sizes, tiers, "{form:?} 档位尺寸必须与 forms.rs 三档一致");
+    }
+}
+
+#[test]
 fn baseline_path_is_under_tests_golden_baselines() {
     for target in golden_targets() {
         let path = target.baseline_path();
