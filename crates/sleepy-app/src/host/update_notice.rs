@@ -84,10 +84,11 @@ const GITHUB_API: &str = "https://api.github.com/repos/lingion/sleepy/releases/l
 const MIRROR_RELEASE: &str = "https://gh.qdp.qzz.io/lingion/sleepy/releases/latest";
 const MIRROR_PREFIX: &str = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/";
 
-/// 桌面无 ABI 概念: asset 候选按 x86_64 兜底拼(基线 currentAbi 的 else 分支口径);
+/// 桌面无 Build.SUPPORTED_ABIS 概念: 对齐基线 currentAbiAsset 的 else 兜底分支
+/// (UpdateManager.kt:25-30, else -> "arm64-v8a" 在 :29); 控制器裁决 1: 1:1 真相源优先。
 /// 桌面 update 资产面本就不存在, download_url 仅随 UpdateInfo 承载, 红点链不消费。
-fn desktop_abi_asset() -> &'static str {
-    "x86_64"
+pub fn desktop_abi_asset() -> &'static str {
+    "arm64-v8a"
 }
 
 fn http_get_text(url: &str) -> Result<String, String> {

@@ -8,7 +8,16 @@ use sleepy_app::screens::mine::update::{
     compare_versions, notice_visible, parse_mirror_page, parse_release_json, to_direct_github_url,
     UpdateInfo,
 };
-use sleepy_app::host::update_notice::UpdateNoticeHost;
+use sleepy_app::host::update_notice::{desktop_abi_asset, UpdateNoticeHost};
+
+// ---- P1-4 偏差4(修复轮1): ABI 兜底对齐基线 else 分支 ----
+
+#[test]
+fn desktop_abi_fallback_matches_baseline_else_branch() {
+    // 基线 UpdateManager.kt:25-30 currentAbiAsset: 设备无匹配 ABI 时 else -> "arm64-v8a"(:29)。
+    // 桌面无 Build.SUPPORTED_ABIS, 取基线 else 兜底; 控制器裁决 1 要求 1:1 对位。
+    assert_eq!(desktop_abi_asset(), "arm64-v8a");
+}
 
 // ---- VersionUtils.compare ----
 
