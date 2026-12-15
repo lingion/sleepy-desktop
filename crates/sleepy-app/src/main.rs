@@ -3330,7 +3330,14 @@ impl ShellApp {
                                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                                 let rows = (max_week + per_row - 1) / per_row;
                                 for row in 0..rows {
+                                    // 修复轮 P3-3: spacedBy(8.dp,
+                                    // CenterHorizontally)(:48), 末行不满
+                                    // 也居中: 按本行颗数补左缩进。
+                                    let count = (max_week - row * per_row).min(per_row);
+                                    let row_w = count as f32 * 44.0 + (count - 1).max(0) as f32 * 8.0;
+                                    let full_w = per_row as f32 * 44.0 + (per_row - 1).max(0) as f32 * 8.0;
                                     ui.horizontal(|ui| {
+                                        ui.add_space(((full_w - row_w) / 2.0).max(0.0));
                                         for col in 0..per_row {
                                             let week = row * per_row + col + 1;
                                             if week > max_week {
@@ -8240,6 +8247,44 @@ mod host_topbar_icon_wiring {
         let label = text_center(&out, "第 3 周");
         topbar_click(&ctx, &mut app, label);
         assert!(app.schedule_week_picker, "实际周点击 → menuOpen(:690-692)");
+    }
+
+    /// 修复轮 P3-3: FlowRow horizontalArrangement = spacedBy(8.dp,
+    /// CenterHorizontally)(ScheduleWeekPicker.kt:48), 末行不满时每行
+    /// 都水平居中; 桌面旧 ui.horizontal 左对齐, 末行行心偏左即红。
+    #[test]
+    fn android_week_picker_rows_center_horizontally() {
+        let mut app = topbar_app();
+        let ctx = topbar_ctx();
+        app.schedule_week_picker = true;
+        topbar_frame(&ctx, &mut app, 900.0);
+        let out = topbar_frame(&ctx, &mut app, 900.0);
+        let mut circles: Vec<egui::Pos2> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
+            egui::Shape::Circle(c) if (c.radius - 22.0).abs() < 0.01 => Some(c.center),
+            _ => None,
+        }).collect();
+        assert_eq!(20, circles.len(), "maxWeek=20 → 20 颗周圆");
+        circles.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap().then(a.x.partial_cmp(&b.x).unwrap()));
+        let mut rows: Vec<Vec<f32>> = Vec::new();
+        for c in &circles {
+            match rows.last_mut() {
+                Some(row) if (row[0] - c.y).abs() < 1.0 => row.push(c.x),
+                _ => rows.push(vec![c.y, c.x]),
+            }
+        }
+        // rows 首元素是 y, 其余是 x; 20 颗 per_row=6 → 6/6/6/2 四行。
+        assert_eq!(4, rows.len(), "折行 6/6/6/2, 实得 {:?}", rows.iter().map(|r| r.len() - 1).collect::<Vec<_>>());
+        let full_center = {
+            let xs = &rows[0][1..];
+            (xs.first().unwrap() + xs.last().unwrap()) / 2.0
+        };
+        let last = rows.last().unwrap();
+        assert_eq!(3, last.len(), "末行 2 颗");
+        let last_center = (last[1] + last[2]) / 2.0;
+        assert!(
+            (last_center - full_center).abs() <= 1.0,
+            "末行行心须与满行行心对齐(CenterHorizontally), 满行 {full_center} 末行 {last_center}"
+        );
     }
 
     #[test]
