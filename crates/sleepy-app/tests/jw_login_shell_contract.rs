@@ -7,7 +7,9 @@
 use std::time::Duration;
 
 use sleepy_app::jw_login::config::{DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS};
-use sleepy_app::jw_login::shell::{page_load_action, user_agent_for, LoginShellConfig, PageLoadAction};
+use sleepy_app::jw_login::shell::{
+    page_load_action, user_agent_for, LoginShellConfig, PageLoadAction,
+};
 
 #[test]
 fn user_agent_desktop_mode_uses_verbatim_chrome_ua() {
@@ -38,7 +40,10 @@ fn page_started_or_mobile_or_empty_url_tracks_only() {
         page_load_action(true, "https://x.edu/", false),
         PageLoadAction::TrackUrlOnly
     );
-    assert_eq!(page_load_action(true, "", true), PageLoadAction::TrackUrlOnly);
+    assert_eq!(
+        page_load_action(true, "", true),
+        PageLoadAction::TrackUrlOnly
+    );
 }
 
 /// UA 切换 = 销毁重建 (recreate_key 递增), URL 与登录态 (WebContext) 保留 —

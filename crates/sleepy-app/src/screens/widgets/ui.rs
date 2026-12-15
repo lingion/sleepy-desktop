@@ -24,7 +24,9 @@ use crate::screens::widgets::gallery::{
     card_enabled, gallery_click, GalleryClickOutcome, GalleryInteraction, GalleryRow,
     GALLERY_COLUMNS,
 };
-use crate::screens::widgets::management::{build_management_page, ManagementAction, ManagementRowKind};
+use crate::screens::widgets::management::{
+    build_management_page, ManagementAction, ManagementRowKind,
+};
 use crate::screens::widgets::settings::{behavior_rows, BehaviorToggleKind, DesktopWidgetSettings};
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
@@ -40,8 +42,7 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Co
     // P2-4: 资源键经单点解析出中文; 数据面文本原样透传。
     let text = crate::render::strings::resolve_string(text);
     ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-        text,
-        format,
+        text, format,
     )));
 }
 
@@ -58,9 +59,16 @@ fn radio_row(
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let center = egui::pos2(rect.left() + 20.0, rect.center().y);
-        let color = if enabled { scheme.on_surface } else { scheme.on_surface.gamma_multiply(0.38) };
-        ui.painter()
-            .circle_stroke(center, 10.0, egui::Stroke::new(2.0, scheme.on_surface_variant));
+        let color = if enabled {
+            scheme.on_surface
+        } else {
+            scheme.on_surface.gamma_multiply(0.38)
+        };
+        ui.painter().circle_stroke(
+            center,
+            10.0,
+            egui::Stroke::new(2.0, scheme.on_surface_variant),
+        );
         if selected {
             ui.painter().circle_filled(center, 5.0, scheme.primary);
         }
@@ -84,10 +92,19 @@ pub fn show_management_page(
     let page = build_management_page(items);
     let mut action = ManagementAction::None;
     ui.horizontal(|ui| {
-        styled_label(ui, "widget_manage_title", TypeToken::TitleLarge, scheme.on_surface);
+        styled_label(
+            ui,
+            "widget_manage_title",
+            TypeToken::TitleLarge,
+            scheme.on_surface,
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add(egui::Button::new("+").frame(false).min_size(egui::vec2(48.0, 48.0)))
+                .add(
+                    egui::Button::new("+")
+                        .frame(false)
+                        .min_size(egui::vec2(48.0, 48.0)),
+                )
                 .clicked()
             {
                 action = page.top_bar_action;
@@ -106,7 +123,12 @@ pub fn show_management_page(
         }
         match row.kind {
             ManagementRowKind::EmptyMessage => {
-                styled_label(ui, row.title_res, TypeToken::BodyMedium, scheme.on_surface_variant);
+                styled_label(
+                    ui,
+                    row.title_res,
+                    TypeToken::BodyMedium,
+                    scheme.on_surface_variant,
+                );
             }
             ManagementRowKind::EmptyGalleryButton => {
                 if ui
@@ -124,17 +146,15 @@ pub fn show_management_page(
                 let subtitle = row
                     .subtitle
                     .clone()
-                    .or_else(|| {
-                        row.subtitle_res
-                            .map(crate::render::strings::resolve_string)
-                    })
+                    .or_else(|| row.subtitle_res.map(crate::render::strings::resolve_string))
                     .unwrap_or_default();
                 let (rect, resp) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), 68.0),
                     egui::Sense::click(),
                 );
                 if ui.is_rect_visible(rect) {
-                    ui.painter().rect_filled(rect, 16.0f32, scheme.surface_container);
+                    ui.painter()
+                        .rect_filled(rect, 16.0f32, scheme.surface_container);
                     ui.painter().text(
                         egui::pos2(rect.left() + 16.0, rect.center().y - 10.0),
                         egui::Align2::LEFT_CENTER,
@@ -195,8 +215,13 @@ fn gallery_card(
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(rect, 20.0f32, scheme.surface_container_high);
-        let color = if enabled { scheme.on_surface } else { scheme.on_surface.gamma_multiply(0.38) };
+        ui.painter()
+            .rect_filled(rect, 20.0f32, scheme.surface_container_high);
+        let color = if enabled {
+            scheme.on_surface
+        } else {
+            scheme.on_surface.gamma_multiply(0.38)
+        };
         ui.painter().text(
             egui::pos2(rect.center().x, rect.bottom() - 14.0),
             egui::Align2::CENTER_BOTTOM,
@@ -226,7 +251,8 @@ pub fn show_gallery(
             GalleryRow::Collapsed { first, second, .. } => {
                 ui.horizontal(|ui| {
                     for group in [Some(first), second.as_ref()].into_iter().flatten() {
-                        let enabled = card_enabled(interaction, group.primary_variant.receiver_name);
+                        let enabled =
+                            card_enabled(interaction, group.primary_variant.receiver_name);
                         let index = groups.iter().position(|g| g.key == group.key).unwrap_or(0);
                         let size = collapsed_card_size(ui, &primary_ratios, index);
                         // N3: 折叠卡标题消费已锁单点 collapsed_display_name
@@ -234,19 +260,14 @@ pub fn show_gallery(
                         let full = crate::render::strings::resolve_string(
                             group.primary_variant.display_name_res,
                         );
-                        let title = crate::screens::widgets::gallery::collapsed_display_name(
-                            group, &full,
-                        );
-                        if gallery_card(
-                            ui,
-                            scheme,
-                            &title,
-                            enabled,
-                            size,
-                        ) {
+                        let title =
+                            crate::screens::widgets::gallery::collapsed_display_name(group, &full);
+                        if gallery_card(ui, scheme, &title, enabled, size) {
                             clicked = Some(match gallery_click(group) {
                                 GalleryClickOutcome::ExpandGroup(key) => key.to_string(),
-                                GalleryClickOutcome::CreateVariant(receiver) => receiver.to_string(),
+                                GalleryClickOutcome::CreateVariant(receiver) => {
+                                    receiver.to_string()
+                                }
                             });
                         }
                     }
@@ -255,21 +276,17 @@ pub fn show_gallery(
             GalleryRow::Expanded { group } => {
                 // N3: 展开组头消费已锁单点 expanded_display_name
                 // (基线 :431-433 仅基名, 无「（多尺寸）」后缀)。
-                let full = crate::render::strings::resolve_string(
-                    group.primary_variant.display_name_res,
-                );
+                let full =
+                    crate::render::strings::resolve_string(group.primary_variant.display_name_res);
                 let title = crate::screens::widgets::gallery::expanded_display_name(group, &full);
-                styled_label(
-                    ui,
-                    &title,
-                    TypeToken::TitleSmall,
-                    scheme.on_surface,
-                );
+                styled_label(ui, &title, TypeToken::TitleSmall, scheme.on_surface);
                 let mut index = 0usize;
                 while index < group.all_variants.len() {
                     ui.horizontal(|ui| {
                         for offset in 0..GALLERY_COLUMNS {
-                            let Some(variant) = group.all_variants.get(index + offset) else { continue };
+                            let Some(variant) = group.all_variants.get(index + offset) else {
+                                continue;
+                            };
                             let enabled = card_enabled(interaction, variant.receiver_name);
                             let size = gallery_card_size(ui, &group.all_variants, index + offset);
                             if gallery_card(ui, scheme, variant.display_name_res, enabled, size) {
@@ -315,12 +332,23 @@ pub fn show_edit_page(
         );
         match section {
             EditSection::WideGrid => {
-                styled_label(ui, "widget_edit_wide_grid", TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    "widget_edit_wide_grid",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 for (mode, label) in [
                     (WeekGridWideMode::Vertical, "widget_wide_vertical"),
                     (WeekGridWideMode::Horizontal, "widget_wide_horizontal"),
                 ] {
-                    if radio_row(ui, scheme, label, state.wide_grid_settings.mode == mode, true) {
+                    if radio_row(
+                        ui,
+                        scheme,
+                        label,
+                        state.wide_grid_settings.mode == mode,
+                        true,
+                    ) {
                         action = Some(EditPaintAction::WideSettings(WeekGridWideSettings {
                             mode,
                             ..state.wide_grid_settings
@@ -331,8 +359,13 @@ pub fn show_edit_page(
                     (WeekGridWideLabelSide::Left, "widget_wide_label_left"),
                     (WeekGridWideLabelSide::Right, "widget_wide_label_right"),
                 ] {
-                    if radio_row(ui, scheme, label, state.wide_grid_settings.label_side == side, true)
-                    {
+                    if radio_row(
+                        ui,
+                        scheme,
+                        label,
+                        state.wide_grid_settings.label_side == side,
+                        true,
+                    ) {
                         action = Some(EditPaintAction::WideSettings(WeekGridWideSettings {
                             label_side: side,
                             ..state.wide_grid_settings
@@ -341,7 +374,12 @@ pub fn show_edit_page(
                 }
             }
             EditSection::Appearance => {
-                styled_label(ui, "widget_edit_appearance", TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    "widget_edit_appearance",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 let mut value = state.appearance.opacity as f32;
                 if ui
                     .add(egui::Slider::new(&mut value, 0.0..=100.0).show_value(true))
@@ -383,20 +421,29 @@ pub fn show_edit_page(
                             );
                         }
                         if resp.clicked() {
-                            action =
-                                Some(EditPaintAction::SetAppearance(swatch_click(&state.appearance, &hex)));
+                            action = Some(EditPaintAction::SetAppearance(swatch_click(
+                                &state.appearance,
+                                &hex,
+                            )));
                         }
                     }
                 });
                 if ui
-                    .button(crate::render::strings::resolve_string("widget_appearance_reset"))
+                    .button(crate::render::strings::resolve_string(
+                        "widget_appearance_reset",
+                    ))
                     .clicked()
                 {
                     action = Some(EditPaintAction::SetAppearance(reset_appearance()));
                 }
             }
             EditSection::Schedule => {
-                styled_label(ui, "widget_edit_schedule", TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    "widget_edit_schedule",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 for option in build_schedule_options(state) {
                     if radio_row(ui, scheme, &option.label, option.selected, true) {
                         action = Some(EditPaintAction::BindTable(option.table_id));
@@ -404,7 +451,12 @@ pub fn show_edit_page(
                 }
             }
             EditSection::Alias => {
-                styled_label(ui, "widget_edit_alias", TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    "widget_edit_alias",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 for option in build_alias_options(state.use_alias) {
                     if radio_row(ui, scheme, option.label_res, option.selected, true) {
                         action = Some(EditPaintAction::SetAlias(option.value));
@@ -425,7 +477,12 @@ pub fn show_edit_page(
                 }
             }
             EditSection::Scroll => {
-                styled_label(ui, "widget_edit_scroll", TypeToken::TitleSmall, scheme.on_surface);
+                styled_label(
+                    ui,
+                    "widget_edit_scroll",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
                 let mut on = state.scroll_enabled;
                 if ui
                     .checkbox(
@@ -468,9 +525,20 @@ pub fn show_behavior_settings(
             egui::pos2(rect.right() - 32.0, rect.center().y),
             egui::vec2(32.0, 18.0),
         );
-        ui.painter()
-            .rect_filled(switch_rect, 9.0f32, if value { scheme.primary } else { scheme.surface_container_highest });
-        let knob_x = if value { switch_rect.right() - 9.0 } else { switch_rect.left() + 9.0 };
+        ui.painter().rect_filled(
+            switch_rect,
+            9.0f32,
+            if value {
+                scheme.primary
+            } else {
+                scheme.surface_container_highest
+            },
+        );
+        let knob_x = if value {
+            switch_rect.right() - 9.0
+        } else {
+            switch_rect.left() + 9.0
+        };
         ui.painter().circle_filled(
             egui::pos2(knob_x, switch_rect.center().y),
             7.0,

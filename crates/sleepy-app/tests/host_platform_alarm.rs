@@ -6,7 +6,11 @@ use sleepy_app::desktop::platform::alarm::{AlarmRegistry, TimerAlarmPort, WakeDe
 use sleepy_app::desktop::reminder::{AlarmExtras, AlarmPort};
 
 fn extras(name: &str, epoch: i64) -> AlarmExtras {
-    AlarmExtras { course_name: name.to_string(), notify_epoch: epoch, ..Default::default() }
+    AlarmExtras {
+        course_name: name.to_string(),
+        notify_epoch: epoch,
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -55,7 +59,9 @@ fn timer_port_fires_once_at_deadline_via_real_thread() {
     });
     let now = chrono::Local::now().timestamp_millis();
     port.set_exact(107, now + 30, &extras("线程课", now + 30));
-    let (rc, fired) = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("定时器必须触发");
+    let (rc, fired) = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("定时器必须触发");
     assert_eq!(rc, 107);
     assert_eq!(fired.course_name, "线程课");
 }
@@ -70,7 +76,9 @@ fn timer_port_cancel_before_deadline_prevents_fire() {
     port.set_exact(107, now + 60, &extras("被撤", now + 60));
     port.cancel(107);
     // 等过触发点: 撤账后不得送达 (recv_timeout 到期 = 无消息, 即预期)。
-    assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+    assert!(rx
+        .recv_timeout(std::time::Duration::from_millis(200))
+        .is_err());
 }
 
 #[test]
@@ -82,9 +90,15 @@ fn timer_port_overwrite_fires_only_latest_generation() {
     let now = chrono::Local::now().timestamp_millis();
     port.set_exact(107, now + 40, &extras("旧代", now + 40));
     port.set_exact(107, now + 80, &extras("新代", now + 80));
-    let (_, first) = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("新代必须触发");
+    let (_, first) = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("新代必须触发");
     assert_eq!(first.course_name, "新代", "旧代到点必须静默");
-    assert!(rx.recv_timeout(std::time::Duration::from_millis(150)).is_err(), "只发一次");
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(150))
+            .is_err(),
+        "只发一次"
+    );
 }
 
 // ==================== 修复轮 1 F1: 墙钟回拨/休眠跳变契约 ====================
@@ -171,7 +185,11 @@ fn repeated_rollback_never_exits_scheduler_loop() {
     for now_after_rollback in [4_000_i64, 3_000, 4_500] {
         assert!(reg.take_due(107, g, now_after_rollback).is_none());
         assert_eq!(
-            sleepy_app::desktop::platform::alarm::wake_decision(now_after_rollback, reg.peek(107), g),
+            sleepy_app::desktop::platform::alarm::wake_decision(
+                now_after_rollback,
+                reg.peek(107),
+                g
+            ),
             WakeDecision::Sleep((5_000 - now_after_rollback) as u64)
         );
     }

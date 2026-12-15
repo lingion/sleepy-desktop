@@ -44,7 +44,10 @@ fn courses() -> Vec<Course> {
 }
 
 fn local_now() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 12, 13).unwrap().and_hms_opt(4, 5, 6).unwrap()
+    NaiveDate::from_ymd_opt(2026, 12, 13)
+        .unwrap()
+        .and_hms_opt(4, 5, 6)
+        .unwrap()
 }
 
 fn utc_now() -> DateTime<Utc> {
@@ -63,7 +66,16 @@ impl ShareLinkEncoder for FakeEncoder {
 }
 
 fn payload(format: ShareFormat, link: Option<&dyn ShareLinkEncoder>) -> SharePayload {
-    share_payload(format, &table(), &courses(), &[], local_now(), utc_now(), link).expect("载荷生成")
+    share_payload(
+        format,
+        &table(),
+        &courses(),
+        &[],
+        local_now(),
+        utc_now(),
+        link,
+    )
+    .expect("载荷生成")
 }
 
 // ===== 入口清单(:69-184): 顺序即 UI 顺序 =====
@@ -71,15 +83,37 @@ fn payload(format: ShareFormat, link: Option<&dyn ShareLinkEncoder>) -> SharePay
 #[test]
 fn sheet_entries_lock_order_and_strings_byte_for_byte() {
     let entries = share_entries();
-    let got: Vec<(ShareFormat, &str, &str)> =
-        entries.iter().map(|e| (e.format, e.title, e.subtitle)).collect();
+    let got: Vec<(ShareFormat, &str, &str)> = entries
+        .iter()
+        .map(|e| (e.format, e.title, e.subtitle))
+        .collect();
     assert_eq!(
         vec![
-            (ShareFormat::WebLink, "分享网页预览链接", "生成加密链接，打开即在 Sleepy Web 预览课表"),
-            (ShareFormat::Native, "Sleepy 原生格式", "完整备份·体积最小·推荐迁移分享"),
-            (ShareFormat::ShareText, "分享文本", "短文本格式，可粘贴到任何聊天工具"),
-            (ShareFormat::WakeUpJson, "WakeUp 兼容 JSON", "完整课表结构，可被 WakeUp 课表等同类 App 直接导入"),
-            (ShareFormat::Ics, "ICS 日历", "标准 iCalendar 格式，可导入系统日历 / Google / Apple Calendar"),
+            (
+                ShareFormat::WebLink,
+                "分享网页预览链接",
+                "生成加密链接，打开即在 Sleepy Web 预览课表"
+            ),
+            (
+                ShareFormat::Native,
+                "Sleepy 原生格式",
+                "完整备份·体积最小·推荐迁移分享"
+            ),
+            (
+                ShareFormat::ShareText,
+                "分享文本",
+                "短文本格式，可粘贴到任何聊天工具"
+            ),
+            (
+                ShareFormat::WakeUpJson,
+                "WakeUp 兼容 JSON",
+                "完整课表结构，可被 WakeUp 课表等同类 App 直接导入"
+            ),
+            (
+                ShareFormat::Ics,
+                "ICS 日历",
+                "标准 iCalendar 格式，可导入系统日历 / Google / Apple Calendar"
+            ),
         ],
         got,
         "五入口顺序锁(不变量: 每次展开都按此顺序)"
@@ -97,7 +131,9 @@ fn sheet_stays_expanded_after_selection() {
 
 #[test]
 fn web_link_consumes_raw_body_without_private_source_metadata() {
-    let encoder = FakeEncoder { seen: RefCell::new(String::new()) };
+    let encoder = FakeEncoder {
+        seen: RefCell::new(String::new()),
+    };
     let payload = payload(ShareFormat::WebLink, Some(&encoder));
     match payload {
         SharePayload::Text { content, subject } => {
@@ -107,17 +143,34 @@ fn web_link_consumes_raw_body_without_private_source_metadata() {
         other => panic!("网页链接必须是文本分享, 实得 {other:?}"),
     }
     let raw = encoder.seen.borrow();
-    assert!(raw.starts_with("#sleepy-v1"), "编码器入参 = sleepy-v1 原始正文");
-    assert!(!raw.contains("importSourceJson"), "raw body 不携带私有教务来源元数据");
+    assert!(
+        raw.starts_with("#sleepy-v1"),
+        "编码器入参 = sleepy-v1 原始正文"
+    );
+    assert!(
+        !raw.contains("importSourceJson"),
+        "raw body 不携带私有教务来源元数据"
+    );
     assert!(!raw.contains("demo"), "来源元数据值也不得出现");
 }
 
 #[test]
 fn web_link_without_codec_reports_explicit_gap() {
     // 基线 encodeScheduleLink 未合入 Rust: 缺接缝时走错误通道, 禁止拼简化链接。
-    let err = share_payload(ShareFormat::WebLink, &table(), &courses(), &[], local_now(), utc_now(), None)
-        .expect_err("缺编码器必须报错");
-    assert!(err.to_string().contains("分享链接编码器"), "错误文案: {err}");
+    let err = share_payload(
+        ShareFormat::WebLink,
+        &table(),
+        &courses(),
+        &[],
+        local_now(),
+        utc_now(),
+        None,
+    )
+    .expect_err("缺编码器必须报错");
+    assert!(
+        err.to_string().contains("分享链接编码器"),
+        "错误文案: {err}"
+    );
 }
 
 // ===== 原生/分享文本(:97-140): 同一格式, 内容完全相同 =====
@@ -126,7 +179,10 @@ fn web_link_without_codec_reports_explicit_gap() {
 fn native_and_share_text_are_identical_text_shares() {
     let native = payload(ShareFormat::Native, None);
     let share = payload(ShareFormat::ShareText, None);
-    assert_eq!(native, share, "基线两个入口调用同一 exportShareText, 缺陷按原样保留");
+    assert_eq!(
+        native, share,
+        "基线两个入口调用同一 exportShareText, 缺陷按原样保留"
+    );
     let expected = export_share_text(
         "演示课表",
         "2026-09-28",
@@ -142,7 +198,11 @@ fn native_and_share_text_are_identical_text_shares() {
         SharePayload::Text { content, subject } => {
             assert_eq!(expected, content);
             assert_eq!("演示课表", subject);
-            assert!(content.starts_with("【来自Sleepy】\n课程分享：\n\n<<<SLEEPY-BEGIN>>>\n#sleepy-v1\n"), "分享文本带包裹 marker");
+            assert!(
+                content
+                    .starts_with("【来自Sleepy】\n课程分享：\n\n<<<SLEEPY-BEGIN>>>\n#sleepy-v1\n"),
+                "分享文本带包裹 marker"
+            );
             assert!(content.ends_with("\n<<<SLEEPY-END>>>"));
             assert!(!content.contains("z|chk="), "分享形态无 chk 尾注");
         }
@@ -156,7 +216,12 @@ fn native_and_share_text_are_identical_text_shares() {
 fn json_file_name_mime_and_content_consume_core_exporter() {
     let p = payload(ShareFormat::WakeUpJson, None);
     match p {
-        SharePayload::File { file_name, mime, content, display_name } => {
+        SharePayload::File {
+            file_name,
+            mime,
+            content,
+            display_name,
+        } => {
             assert_eq!("sleepy_演示课表_20261213_040506.json", file_name);
             assert_eq!("application/json", mime);
             assert_eq!(export_wakeup_json(&table(), &courses()), content);
@@ -170,10 +235,23 @@ fn json_file_name_mime_and_content_consume_core_exporter() {
 fn json_escapes_control_characters_in_table_name() {
     let mut t = table();
     t.name = "A\"B\nC\tD".into();
-    let p = share_payload(ShareFormat::WakeUpJson, &t, &courses(), &[], local_now(), utc_now(), None)
-        .expect("载荷生成");
-    let SharePayload::File { content, .. } = p else { panic!("文件形态") };
-    assert!(content.contains(r#"A\"B\nC\tD"#), "名字里的引号/换行/制表符必须转义: {content}");
+    let p = share_payload(
+        ShareFormat::WakeUpJson,
+        &t,
+        &courses(),
+        &[],
+        local_now(),
+        utc_now(),
+        None,
+    )
+    .expect("载荷生成");
+    let SharePayload::File { content, .. } = p else {
+        panic!("文件形态")
+    };
+    assert!(
+        content.contains(r#"A\"B\nC\tD"#),
+        "名字里的引号/换行/制表符必须转义: {content}"
+    );
 }
 
 // ===== ICS(:167-183) =====
@@ -182,7 +260,12 @@ fn json_escapes_control_characters_in_table_name() {
 fn ics_file_name_mime_and_content_consume_core_exporter() {
     let p = payload(ShareFormat::Ics, None);
     match p {
-        SharePayload::File { file_name, mime, content, display_name } => {
+        SharePayload::File {
+            file_name,
+            mime,
+            content,
+            display_name,
+        } => {
             assert_eq!("sleepy_演示课表_20261213_040506.ics", file_name);
             assert_eq!("text/calendar", mime);
             assert_eq!(
@@ -190,7 +273,10 @@ fn ics_file_name_mime_and_content_consume_core_exporter() {
                 content,
                 "ICS 内容 = core 确定时刻导出; DTSTAMP 用注入 now_utc"
             );
-            assert!(content.contains("DTSTAMP:20261213T0000ZZ"), "注入时刻进入 DTSTAMP; 保留 core 零秒省秒并补 Z 的基线怪癖");
+            assert!(
+                content.contains("DTSTAMP:20261213T0000ZZ"),
+                "注入时刻进入 DTSTAMP; 保留 core 零秒省秒并补 Z 的基线怪癖"
+            );
             assert_eq!("演示课表", display_name);
         }
         other => panic!("ICS 必须是文件分享: {other:?}"),
@@ -201,9 +287,20 @@ fn ics_file_name_mime_and_content_consume_core_exporter() {
 fn ics_invalid_start_date_surfaces_export_error() {
     let mut t = table();
     t.start_date = "not-a-date".into();
-    let err = share_payload(ShareFormat::Ics, &t, &courses(), &[], local_now(), utc_now(), None)
-        .expect_err("非法学期起始日必须报错");
-    assert!(err.to_string().contains("非法日期"), "错误通道透传 core ExportError: {err}");
+    let err = share_payload(
+        ShareFormat::Ics,
+        &t,
+        &courses(),
+        &[],
+        local_now(),
+        utc_now(),
+        None,
+    )
+    .expect_err("非法学期起始日必须报错");
+    assert!(
+        err.to_string().contains("非法日期"),
+        "错误通道透传 core ExportError: {err}"
+    );
 }
 
 #[test]
@@ -216,15 +313,31 @@ fn ics_non_empty_transfers_export_projected_calendar() {
         target_date: NaiveDate::from_ymd_opt(2026, 10, 3).unwrap(),
         segment_id: "holiday".into(),
     }];
-    let payload = share_payload(ShareFormat::Ics, &table(), &courses(), &transfers, local_now(), utc_now(), None)
-        .expect("G5 接真后非空 transfers 必须成功导出");
+    let payload = share_payload(
+        ShareFormat::Ics,
+        &table(),
+        &courses(),
+        &transfers,
+        local_now(),
+        utc_now(),
+        None,
+    )
+    .expect("G5 接真后非空 transfers 必须成功导出");
     let SharePayload::File { mime, content, .. } = payload else {
         panic!("ICS 入口应为文件载荷");
     };
     assert_eq!(mime, "text/calendar");
     assert!(content.contains("BEGIN:VCALENDAR"), "ICS 正文: {content}");
     // 其余入口基线不传 transfers, 非空也不受影响。
-    let native = share_payload(ShareFormat::Native, &table(), &courses(), &transfers, local_now(), utc_now(), None);
+    let native = share_payload(
+        ShareFormat::Native,
+        &table(),
+        &courses(),
+        &transfers,
+        local_now(),
+        utc_now(),
+        None,
+    );
     assert!(native.is_ok(), "transfers 只归 ICS 入口消费");
 }
 
@@ -236,6 +349,15 @@ fn stamp_formats_injected_local_time_as_yyyyMMdd_HHmmss() {
     assert_eq!("20261213_040506", share_stamp(local_now()));
     assert_eq!(
         "sleepy_Term_19700101_000000.json",
-        share_file_name("Term", &share_stamp(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap()), "json")
+        share_file_name(
+            "Term",
+            &share_stamp(
+                NaiveDate::from_ymd_opt(1970, 1, 1)
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap()
+            ),
+            "json"
+        )
     );
 }

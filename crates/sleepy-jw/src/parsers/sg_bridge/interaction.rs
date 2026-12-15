@@ -91,7 +91,10 @@ impl SgInteraction {
 
     /// 基线 :36-41 beginSession: 非空白校验, 先取消旧会话再落新值。
     pub fn begin_session(&mut self, session_id: &str) {
-        assert!(!crate::parsers::common::is_blank(session_id), "A session ID is required");
+        assert!(
+            !crate::parsers::common::is_blank(session_id),
+            "A session ID is required"
+        );
         self.cancel_session();
         self.session_id = Some(session_id.to_string());
     }
@@ -219,7 +222,9 @@ impl SgInteraction {
         let Some(active) = self.active.as_ref() else {
             return;
         };
-        if active.submitting || self.session_id.as_deref() != Some(active.request.session_id.as_str()) {
+        if active.submitting
+            || self.session_id.as_deref() != Some(active.request.session_id.as_str())
+        {
             return;
         }
         let answer = match active.request.kind {
@@ -284,7 +289,11 @@ impl SgInteraction {
 
     /// 基线 :228-234 updateWaiting: 仅变化时通知。
     fn update_waiting(&mut self) {
-        let next = self.active.as_ref().map(|active| !active.submitting).unwrap_or(false);
+        let next = self
+            .active
+            .as_ref()
+            .map(|active| !active.submitting)
+            .unwrap_or(false);
         if next != self.waiting {
             self.waiting = next;
             self.waiting_log.push(next);
@@ -395,15 +404,23 @@ impl SgInteraction {
     }
 
     pub fn error_text(&self) -> &str {
-        self.active.as_ref().map(|active| active.error_text.as_str()).unwrap_or("")
+        self.active
+            .as_ref()
+            .map(|active| active.error_text.as_str())
+            .unwrap_or("")
     }
 
     pub fn error_visible(&self) -> bool {
-        self.active.as_ref().map(|active| active.error_visible).unwrap_or(false)
+        self.active
+            .as_ref()
+            .map(|active| active.error_visible)
+            .unwrap_or(false)
     }
 
     pub fn input_text(&self) -> Option<String> {
-        self.active.as_ref().and_then(|active| active.input_text.clone())
+        self.active
+            .as_ref()
+            .and_then(|active| active.input_text.clone())
     }
 }
 
@@ -488,7 +505,9 @@ fn parse_request(json: &str) -> Option<InteractionRequest> {
         let mut names = Vec::with_capacity(array.len());
         for item in &array {
             match item {
-                AndroidValue::Str(units) => names.push(AndroidValue::Str(units.clone()).get_string()?),
+                AndroidValue::Str(units) => {
+                    names.push(AndroidValue::Str(units.clone()).get_string()?)
+                }
                 _ => return None,
             }
         }

@@ -18,16 +18,31 @@ pub struct PeekCorners {
 pub fn peek_corner_radii(dir: i32, scale: f32) -> PeekCorners {
     let r = float_edge_peek_corner_dp(scale);
     if dir < 0 {
-        PeekCorners { top_left: 0.0, top_right: r, bottom_right: r, bottom_left: 0.0 }
+        PeekCorners {
+            top_left: 0.0,
+            top_right: r,
+            bottom_right: r,
+            bottom_left: 0.0,
+        }
     } else {
-        PeekCorners { top_left: r, top_right: 0.0, bottom_right: 0.0, bottom_left: r }
+        PeekCorners {
+            top_left: r,
+            top_right: 0.0,
+            bottom_right: 0.0,
+            bottom_left: r,
+        }
     }
 }
 
 /// PeekCorners → egui CornerRadius(像素域, egui 角序 nw/ne/se/sw 同序)。
 pub fn to_egui_corner_radius(c: &PeekCorners) -> egui::CornerRadius {
     let q = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    egui::CornerRadius { nw: q(c.top_left), ne: q(c.top_right), se: q(c.bottom_right), sw: q(c.bottom_left) }
+    egui::CornerRadius {
+        nw: q(c.top_left),
+        ne: q(c.top_right),
+        se: q(c.bottom_right),
+        sw: q(c.bottom_left),
+    }
 }
 
 // ==================== FloatEdgePeek 预览条绘制(host-runtime 义务 12) ====================
@@ -59,10 +74,16 @@ pub fn edge_peek_candidates(
     if !state.dragging || max_week <= 0 || current_week != state.week {
         return None;
     }
-    let left_progress =
-        if state.edge_dir < 0 || state.edge_blocked < 0 { state.peek_progress } else { 0.0 };
-    let right_progress =
-        if state.edge_dir > 0 || state.edge_blocked > 0 { state.peek_progress } else { 0.0 };
+    let left_progress = if state.edge_dir < 0 || state.edge_blocked < 0 {
+        state.peek_progress
+    } else {
+        0.0
+    };
+    let right_progress = if state.edge_dir > 0 || state.edge_blocked > 0 {
+        state.peek_progress
+    } else {
+        0.0
+    };
     Some((
         EdgePeekCandidate {
             dir: -1,
@@ -81,7 +102,8 @@ pub fn edge_peek_candidates(
 
 /// schedule_week_prefix 周文案(values-zh-rCN strings.xml:856 "第 %1$d 周")。
 pub fn week_label(week: i32) -> String {
-    crate::render::strings::resolve_string("schedule_week_prefix").replace("%1$d", &week.to_string())
+    crate::render::strings::resolve_string("schedule_week_prefix")
+        .replace("%1$d", &week.to_string())
 }
 
 /// 预览条落形(EdgePeek.kt:78-135): 宽 56*scale 全高, graphicsLayer
@@ -112,7 +134,10 @@ pub fn paint_edge_peek(
         container.right() - w
     };
     // transformOrigin y=0.5: 垂直居中缩放; x 锚外缘由 float_edge_peek_origin_x 单点。
-    debug_assert_eq!(float_edge_peek_origin_x(c.dir), if on_left { 0.0 } else { 1.0 });
+    debug_assert_eq!(
+        float_edge_peek_origin_x(c.dir),
+        if on_left { 0.0 } else { 1.0 }
+    );
     let bar = egui::Rect::from_min_size(
         egui::pos2(x, container.center().y - h / 2.0),
         egui::vec2(w, h),
@@ -133,7 +158,11 @@ pub fn paint_edge_peek(
     // 内容列: 文案 + 三剪影, 列距 6*scale, 整体垂直居中。
     let gap = 6.0 * scale;
     let pad = 8.0 * scale;
-    let week_color = if c.blocked { scheme.on_surface_variant } else { scheme.primary };
+    let week_color = if c.blocked {
+        scheme.on_surface_variant
+    } else {
+        scheme.primary
+    };
     let week_font = egui::FontId::new(11.0 * scale, crate::theme::fonts::medium_family());
     let week_galley = painter.layout_no_wrap(
         week_label(c.target_week),
@@ -155,7 +184,11 @@ pub fn paint_edge_peek(
     let sil_color = crate::render::theme::with_alpha(scheme.primary, 0.25 * alpha);
     let sil_corner = (2.0 * scale * shrink).round().clamp(0.0, 255.0) as u8;
     for sw in sil_widths {
-        let sx = if on_left { content_left } else { bar.right() - pad - sw };
+        let sx = if on_left {
+            content_left
+        } else {
+            bar.right() - pad - sw
+        };
         painter.rect_filled(
             egui::Rect::from_min_size(egui::pos2(sx, y), egui::vec2(sw, sil_h)),
             sil_corner,

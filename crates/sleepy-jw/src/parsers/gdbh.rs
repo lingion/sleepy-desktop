@@ -23,8 +23,12 @@ fn integer(map: &Map<String, Value>, key: &str) -> Option<i32> {
 
 /// generateCourseList(:7-22)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = orgjson::strict_object(source) else { return Vec::new() };
-    let Some(rows) = c::opt_array(&root, "data") else { return Vec::new() };
+    let Some(root) = orgjson::strict_object(source) else {
+        return Vec::new();
+    };
+    let Some(rows) = c::opt_array(&root, "data") else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in rows {
         let Some(row) = row.as_object() else { continue };
@@ -32,10 +36,18 @@ pub fn generate(source: &str) -> Vec<Course> {
         if name.is_empty() {
             continue;
         }
-        let Some(day) = integer(row, "week").filter(|d| (1..=7).contains(d)) else { continue };
-        let Some(pair) = integer(row, "seq").filter(|p| (1..=6).contains(p)) else { continue };
-        let Some(from) = integer(row, "startweek").filter(|w| (1..=366).contains(w)) else { continue };
-        let Some(to) = integer(row, "endweek").filter(|w| (from..=366).contains(w)) else { continue };
+        let Some(day) = integer(row, "week").filter(|d| (1..=7).contains(d)) else {
+            continue;
+        };
+        let Some(pair) = integer(row, "seq").filter(|p| (1..=6).contains(p)) else {
+            continue;
+        };
+        let Some(from) = integer(row, "startweek").filter(|w| (1..=366).contains(w)) else {
+            continue;
+        };
+        let Some(to) = integer(row, "endweek").filter(|w| (from..=366).contains(w)) else {
+            continue;
+        };
         let credit = row
             .get("xf")
             .map(|v| c::to_float(&orgjson::value_to_string(v)))
@@ -62,7 +74,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:23)。
 pub fn confidence(source: &str) -> i32 {
-    if source.contains("\"cname\"") && source.contains("\"seq\"") { 100 } else { 0 }
+    if source.contains("\"cname\"") && source.contains("\"seq\"") {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:24)。

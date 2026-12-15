@@ -26,7 +26,11 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
     let (_t, now) = clock();
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        now,
+    )
 }
 
 fn date(s: &str) -> NaiveDate {
@@ -35,16 +39,29 @@ fn date(s: &str) -> NaiveDate {
 
 fn table() -> TimeTable {
     TimeTable {
-        id: 1, name: "Table".into(), start_date: "2026-09-07".into(),
-        max_week: 16, created_at: 0, ..TimeTable::default()
+        id: 1,
+        name: "Table".into(),
+        start_date: "2026-09-07".into(),
+        max_week: 16,
+        created_at: 0,
+        ..TimeTable::default()
     }
 }
 
 fn course() -> Course {
     Course {
-        id: 7, table_id: 1, group_id: "math".into(), course_name: "Math".into(),
-        room: "A101".into(), day: 1, start_node: 1, step: 2,
-        start_week: 1, end_week: 16, week_type: 0, color: "#FF6750A4".into(),
+        id: 7,
+        table_id: 1,
+        group_id: "math".into(),
+        course_name: "Math".into(),
+        room: "A101".into(),
+        day: 1,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
+        color: "#FF6750A4".into(),
         ..Course::default()
     }
 }
@@ -81,7 +98,10 @@ fn occurrence_room_field_seeds_from_course_and_saves_only_this_occurrence_to_the
     assert_eq!(remaining.room, "A101");
     assert!(remaining.in_week(1) && remaining.in_week(4));
     assert!(!remaining.in_week(5), "第 5 周必须已从剩余行移除");
-    let moved = rows.iter().find(|c| c.start_week == 5 && c.end_week == 5).unwrap();
+    let moved = rows
+        .iter()
+        .find(|c| c.start_week == 5 && c.end_week == 5)
+        .unwrap();
     assert_eq!(moved.room, "B202");
     assert_eq!((moved.start_node, moved.step), (1, 2));
     assert!(r.restore_last_snapshot());
@@ -101,7 +121,10 @@ fn occurrence_room_keeping_room_verbatim_merges_back_into_one_row() {
 #[test]
 fn occurrence_room_dirty_stored_room_left_byte_identical_when_untouched_so_row_merges_back() {
     let mut r = repo();
-    let dirty = Course { room: "A101 ".into(), ..course() };
+    let dirty = Course {
+        room: "A101 ".into(),
+        ..course()
+    };
     seed(&mut r, dirty.clone());
     let mut ed = show(&mut r, &dirty);
     ed.save(&mut r, false);
@@ -114,13 +137,20 @@ fn occurrence_room_dirty_stored_room_left_byte_identical_when_untouched_so_row_m
 #[test]
 fn occurrence_room_editing_room_normalizes_leading_and_trailing_whitespace() {
     let mut r = repo();
-    let dirty = Course { room: "A101 ".into(), ..course() };
+    let dirty = Course {
+        room: "A101 ".into(),
+        ..course()
+    };
     seed(&mut r, dirty.clone());
     let mut ed = show(&mut r, &dirty);
     ed.room = " B202 ".into();
     ed.save(&mut r, false);
     assert!(ed.dismissed);
-    let moved = r.get_courses(1).into_iter().find(|c| c.start_week == 5 && c.end_week == 5).unwrap();
+    let moved = r
+        .get_courses(1)
+        .into_iter()
+        .find(|c| c.start_week == 5 && c.end_week == 5)
+        .unwrap();
     assert_eq!(moved.room, "B202");
 }
 
@@ -131,13 +161,19 @@ fn occurrence_room_concurrent_room_change_rejects_the_save_as_stale() {
     let mut ed = show(&mut r, &course());
     ed.room = "B202".into();
     // 打开弹窗后并发改库(模拟另一端编辑)。
-    let changed = Course { room: "C303".into(), ..course() };
+    let changed = Course {
+        room: "C303".into(),
+        ..course()
+    };
     {
         let mut daos = SqliteDaos::new(r.connection());
         CourseDao::insert_keep_id(&mut daos, changed.clone());
     }
     ed.save(&mut r, false);
-    assert_eq!(ed.error.as_deref(), Some("课程或作息已变化，请关闭后重新选择课程。"));
+    assert_eq!(
+        ed.error.as_deref(),
+        Some("课程或作息已变化，请关闭后重新选择课程。")
+    );
     assert_eq!(r.get_courses(1), vec![changed]);
     assert!(!ed.dismissed, "STALE 拒绝不得走 onDismiss");
 }
@@ -146,9 +182,18 @@ fn occurrence_room_concurrent_room_change_rejects_the_save_as_stale() {
 
 fn slider_course(start_node: i32, step: i32, irregular: bool) -> Course {
     Course {
-        id: 7, table_id: 1, group_id: "math".into(), course_name: "GestureMath".into(),
-        day: 2, start_node, step, start_week: 1, end_week: 16, week_type: 0,
-        color: "#FF6750A4".into(), is_irregular_node: irregular,
+        id: 7,
+        table_id: 1,
+        group_id: "math".into(),
+        course_name: "GestureMath".into(),
+        day: 2,
+        start_node,
+        step,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
+        color: "#FF6750A4".into(),
+        is_irregular_node: irregular,
         ..Course::default()
     }
 }

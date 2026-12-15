@@ -33,7 +33,10 @@ pub struct LaidOutCourse {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CourseDrawItem {
     Card(LaidOutCourse),
-    Mark { hidden_course_id: i64, variant: ConflictVariant },
+    Mark {
+        hidden_course_id: i64,
+        variant: ConflictVariant,
+    },
 }
 
 // ============================ 视觉常量(ConflictCard.kt:107-124) ============================
@@ -53,7 +56,10 @@ pub const RAIL_INSET_DP: f32 = 10.0;
 
 /// primaryComparator(:157-161): step 降 > startNode 升 > id 升。
 fn primary_cmp(a: &Course, b: &Course) -> std::cmp::Ordering {
-    b.step.cmp(&a.step).then(a.start_node.cmp(&b.start_node)).then(a.id.cmp(&b.id))
+    b.step
+        .cmp(&a.step)
+        .then(a.start_node.cmp(&b.start_node))
+        .then(a.id.cmp(&b.id))
 }
 
 /// 层代表 = maxWith(primaryComparator)(:576-590 注释):
@@ -87,7 +93,11 @@ pub fn variant_for(style: &str, _layer_count: usize, chain_mode: bool) -> Confli
     if style == "rail" {
         ConflictVariant::Rail
     } else if chain_mode {
-        if style == "fold" { ConflictVariant::Fold } else { ConflictVariant::Stack }
+        if style == "fold" {
+            ConflictVariant::Fold
+        } else {
+            ConflictVariant::Stack
+        }
     } else if style == "fold" {
         ConflictVariant::Fold
     } else {
@@ -116,8 +126,7 @@ pub fn layout_cluster(
 
     // 层间默认序: 按层代表 (-step, startNode, id) 升序(Kotlin sortedBy 稳定)。
     let mut default_layer_order: Vec<usize> = (0..layers.len()).collect();
-    default_layer_order
-        .sort_by_key(|&i| layer_sort_key(layer_rep(&layers[i])));
+    default_layer_order.sort_by_key(|&i| layer_sort_key(layer_rep(&layers[i])));
 
     let ordered_layers: Vec<usize> = match layer_order_override {
         Some(order) => {
@@ -145,7 +154,12 @@ pub fn layout_cluster(
         None => match top_override_id.and_then(|id| layer_of.get(&id).copied()) {
             Some(front_idx) => {
                 let mut v = vec![front_idx];
-                v.extend(default_layer_order.iter().copied().filter(|&i| i != front_idx));
+                v.extend(
+                    default_layer_order
+                        .iter()
+                        .copied()
+                        .filter(|&i| i != front_idx),
+                );
                 v
             }
             None => default_layer_order,
@@ -168,7 +182,11 @@ pub fn layout_cluster(
             None => (raw_start, raw_end),
             Some(mn) => (raw_start.max(1), raw_end.min(mn)),
         };
-        if start > end { Vec::new() } else { (start..=end).collect() }
+        if start > end {
+            Vec::new()
+        } else {
+            (start..=end).collect()
+        }
     };
 
     let layer_count = layers.len();
@@ -182,8 +200,7 @@ pub fn layout_cluster(
             let own_layer = layer_of.get(&course.id).copied();
             let is_front_layer = own_layer.is_some() && own_layer == front_layer;
             // 判定顺序: foldSinkToDash → hasChainLayer → 空区间 → rank 0 → 覆盖并集。
-            let fold_sink_to_dash =
-                style == "fold" && own_layer.is_some() && !is_front_layer;
+            let fold_sink_to_dash = style == "fold" && own_layer.is_some() && !is_front_layer;
             let hidden = if fold_sink_to_dash {
                 true
             } else if has_chain_layer {
@@ -201,8 +218,8 @@ pub fn layout_cluster(
             let variant = if !hidden {
                 ConflictVariant::None
             } else {
-                let chain_mode = has_chain_layer
-                    && own_layer.map(|i| layers[i].len() >= 2).unwrap_or(false);
+                let chain_mode =
+                    has_chain_layer && own_layer.map(|i| layers[i].len() >= 2).unwrap_or(false);
                 variant_for(style, layer_count, chain_mode)
             };
             covered.extend(own_nodes);
@@ -270,13 +287,19 @@ pub fn overlay_mark_order(laid: &[LaidOutCourse]) -> Vec<CourseDrawItem> {
         return Vec::new();
     }
     let top_idx = laid.iter().position(|l| l.z_rank == 0).unwrap_or(0);
-    let mut others: Vec<&LaidOutCourse> =
-        laid.iter().enumerate().filter(|(i, _)| *i != top_idx).map(|(_, l)| l).collect();
+    let mut others: Vec<&LaidOutCourse> = laid
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != top_idx)
+        .map(|(_, l)| l)
+        .collect();
     others.sort_by(|a, b| b.z_rank.cmp(&a.z_rank)); // sortedByDescending 稳定
     let mut marks: Vec<&LaidOutCourse> = laid.iter().filter(|l| l.hidden).collect();
     marks.sort_by_key(|l| l.z_rank);
-    let mut out: Vec<CourseDrawItem> =
-        others.into_iter().map(|l| CourseDrawItem::Card(l.clone())).collect();
+    let mut out: Vec<CourseDrawItem> = others
+        .into_iter()
+        .map(|l| CourseDrawItem::Card(l.clone()))
+        .collect();
     out.push(CourseDrawItem::Card(laid[top_idx].clone()));
     out.extend(marks.into_iter().map(|l| CourseDrawItem::Mark {
         hidden_course_id: l.course.id,
@@ -381,7 +404,10 @@ pub fn fold_eligible(draw_list: &[LaidOutCourse], cluster_courses: &[Course]) ->
     if draw_list.is_empty() {
         return false;
     }
-    chain_groups(cluster_courses).first().map(|g| g.len() >= 2).unwrap_or(false)
+    chain_groups(cluster_courses)
+        .first()
+        .map(|g| g.len() >= 2)
+        .unwrap_or(false)
 }
 
 /// conflictShowBadge(:223-224): layerCount>=3 && hiddenCount>0。
@@ -397,7 +423,9 @@ pub fn fold_switch_hit_area(
     fold_size: f32,
 ) -> (f32, f32) {
     if variant == ConflictVariant::Fold {
-        let side = (fold_size + MARK_HIT_PAD_DP).min(card_width).min(card_height);
+        let side = (fold_size + MARK_HIT_PAD_DP)
+            .min(card_width)
+            .min(card_height);
         (side, side)
     } else {
         (0.0, 0.0)
@@ -410,7 +438,9 @@ pub fn fold_switch_hit_area(
 pub fn assign_lanes(intervals: &[(i64, (f32, f32))]) -> HashMap<i64, i32> {
     let mut sorted: Vec<(i64, (f32, f32))> = intervals.to_vec();
     sorted.sort_by(|a, b| {
-        a.1 .0.total_cmp(&b.1 .0).then((-a.1 .1).total_cmp(&(-b.1 .1)))
+        a.1 .0
+            .total_cmp(&b.1 .0)
+            .then((-a.1 .1).total_cmp(&(-b.1 .1)))
     });
     let mut lane_ends: Vec<f32> = Vec::new();
     let mut out = HashMap::new();
@@ -490,8 +520,10 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
     if sorted.is_empty() {
         return Vec::new();
     }
-    let intervals: Vec<Option<(i64, i64)>> =
-        sorted.iter().map(|c| real_interval_of(c, time_json)).collect();
+    let intervals: Vec<Option<(i64, i64)>> = sorted
+        .iter()
+        .map(|c| real_interval_of(c, time_json))
+        .collect();
     let mut clusters: Vec<Vec<Course>> = vec![vec![sorted[0].clone()]];
     let mut current_end = intervals[0]
         .map(|iv| iv.1)
@@ -502,7 +534,11 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
         let iv = intervals[i];
         let (start, end, is_time) = match iv {
             Some((s, e)) => (s, e, true),
-            None => (c.start_node as i64, (c.start_node + c.step - 1) as i64, false),
+            None => (
+                c.start_node as i64,
+                (c.start_node + c.step - 1) as i64,
+                false,
+            ),
         };
         let overlaps = if current_end_is_time && iv.is_some() {
             start < current_end
@@ -536,12 +572,18 @@ fn group_by_day_insertion(courses: &[Course]) -> Vec<(i32, Vec<Course>)> {
         }
         by_day.entry(c.day).or_default().push(c.clone());
     }
-    order.into_iter().map(|d| (d, by_day.remove(&d).unwrap())).collect()
+    order
+        .into_iter()
+        .map(|d| (d, by_day.remove(&d).unwrap()))
+        .collect()
 }
 
 fn sort_by_start_step_id(courses: &mut [Course]) {
     courses.sort_by(|a, b| {
-        a.start_node.cmp(&b.start_node).then(a.step.cmp(&b.step)).then(a.id.cmp(&b.id))
+        a.start_node
+            .cmp(&b.start_node)
+            .then(a.step.cmp(&b.step))
+            .then(a.id.cmp(&b.id))
     });
 }
 
@@ -566,7 +608,11 @@ pub fn week_lane_rows(courses: &[Course], time_json: Option<&str>) -> Vec<WeekLa
         for region in regions {
             if region.len() < 2 {
                 for c in region {
-                    rows.push(WeekLaneRow { courses: vec![c], lane_of: HashMap::new(), lane_count: 1 });
+                    rows.push(WeekLaneRow {
+                        courses: vec![c],
+                        lane_of: HashMap::new(),
+                        lane_count: 1,
+                    });
                 }
                 continue;
             }
@@ -579,7 +625,11 @@ pub fn week_lane_rows(courses: &[Course], time_json: Option<&str>) -> Vec<WeekLa
             }
             let mut row_courses = region;
             row_courses.sort_by_key(|c| c.start_node); // 稳定
-            rows.push(WeekLaneRow { courses: row_courses, lane_of, lane_count: lanes.len() });
+            rows.push(WeekLaneRow {
+                courses: row_courses,
+                lane_of,
+                lane_count: lanes.len(),
+            });
         }
     }
     rows.sort_by_key(|r| r.courses[0].start_node); // 稳定
@@ -615,7 +665,11 @@ pub fn grid_day_lanes(courses: &[Course], time_json: Option<&str>) -> Vec<GridLa
     for region in regions {
         if region.len() < 2 {
             for c in region {
-                out.push(GridLaneRect { course: c, lane_start_fraction: 0.0, lane_width_fraction: 1.0 });
+                out.push(GridLaneRect {
+                    course: c,
+                    lane_start_fraction: 0.0,
+                    lane_width_fraction: 1.0,
+                });
             }
             continue;
         }
@@ -639,7 +693,10 @@ pub fn grid_day_lanes(courses: &[Course], time_json: Option<&str>) -> Vec<GridLa
 
 /// defaultLayerIdOrder(:576-577): 默认层序的层代表 id 列表。
 pub fn default_layer_id_order(courses: &[Course]) -> Vec<i64> {
-    ordered_default_layers(courses).iter().map(|g| layer_rep(g).id).collect()
+    ordered_default_layers(courses)
+        .iter()
+        .map(|g| layer_rep(g).id)
+        .collect()
 }
 
 /// overrideAwareLayerOrder(:604-608): 用户置顶层前置, 其余默认相对序; 未命中退回默认序。
@@ -707,7 +764,11 @@ struct CommonWeeks {
 
 /// normalizedForCompare(:41-42): 非 ownTime 原样; ownTime 走 normalizeNode。
 fn normalized_for_compare(c: &Course, time_json: &str) -> Course {
-    if !c.own_time { c.clone() } else { c.normalize_node(time_json) }
+    if !c.own_time {
+        c.clone()
+    } else {
+        c.normalize_node(time_json)
+    }
 }
 
 /// nodesOverlap(:100-104)。
@@ -717,7 +778,10 @@ fn nodes_overlap(a: &Course, b: &Course) -> bool {
 
 /// coursesOverlap(:110-116): 双可解析 → 秒域半开区间相交; 任一失败回落节点域。
 fn courses_overlap(a: &Course, b: &Course, time_json: &str) -> bool {
-    match (real_interval_of(a, time_json), real_interval_of(b, time_json)) {
+    match (
+        real_interval_of(a, time_json),
+        real_interval_of(b, time_json),
+    ) {
         (Some(iva), Some(ivb)) => iva.0 < ivb.1 && ivb.0 < iva.1,
         _ => nodes_overlap(a, b),
     }
@@ -727,7 +791,11 @@ fn courses_overlap(a: &Course, b: &Course, time_json: &str) -> bool {
 fn node_intersection(a: &Course, b: &Course) -> Option<(i32, i32)> {
     let lo = a.start_node.max(b.start_node);
     let hi = (a.start_node + a.step - 1).min(b.start_node + b.step - 1);
-    if lo > hi { None } else { Some((lo, hi)) }
+    if lo > hi {
+        None
+    } else {
+        Some((lo, hi))
+    }
 }
 
 /// commonWeeks(:126-152): inWeek 命中循环, 单双周继承, type=3 显式周集标记。
@@ -744,14 +812,19 @@ fn common_weeks(a: &Course, b: &Course) -> Option<CommonWeeks> {
     } else {
         None
     };
-    let weeks: Vec<i32> =
-        (lo..=hi).filter(|&w| a.in_week(w) && b.in_week(w)).collect();
+    let weeks: Vec<i32> = (lo..=hi)
+        .filter(|&w| a.in_week(w) && b.in_week(w))
+        .collect();
     if weeks.is_empty() {
         return None;
     }
     let has_explicit_selection = (a.week_type == 3 && a.explicit_weeks().is_some())
         || (b.week_type == 3 && b.explicit_weeks().is_some());
-    Some(CommonWeeks { weeks, parity, has_explicit_selection })
+    Some(CommonWeeks {
+        weeks,
+        parity,
+        has_explicit_selection,
+    })
 }
 
 /// nodeRangeText(:155-158): 单节 "5", 连节 "3-4"; 无交集 ""。
@@ -766,11 +839,20 @@ fn node_range_text(draft: &Course, s: &Course) -> String {
 /// weekText(:164-178): 显式周集逗号列举无前缀; 否则单双周前缀 + 首末周(单周点直写)。
 fn week_text(common: &CommonWeeks) -> String {
     let week_label = if common.has_explicit_selection {
-        common.weeks.iter().map(|w| w.to_string()).collect::<Vec<_>>().join(",")
+        common
+            .weeks
+            .iter()
+            .map(|w| w.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     } else if common.weeks.len() == 1 {
         common.weeks[0].to_string()
     } else {
-        format!("{}-{}", common.weeks[0], common.weeks[common.weeks.len() - 1])
+        format!(
+            "{}-{}",
+            common.weeks[0],
+            common.weeks[common.weeks.len() - 1]
+        )
     };
     let prefix = if common.has_explicit_selection {
         ""
@@ -795,10 +877,14 @@ pub fn draft_conflict_details(
     if drafts.is_empty() || stored.is_empty() {
         return Vec::new();
     }
-    let normalized_drafts: Vec<Course> =
-        drafts.iter().map(|c| normalized_for_compare(c, time_json)).collect();
-    let normalized_stored: Vec<Course> =
-        stored.iter().map(|c| normalized_for_compare(c, time_json)).collect();
+    let normalized_drafts: Vec<Course> = drafts
+        .iter()
+        .map(|c| normalized_for_compare(c, time_json))
+        .collect();
+    let normalized_stored: Vec<Course> = stored
+        .iter()
+        .map(|c| normalized_for_compare(c, time_json))
+        .collect();
     let mut by_day: HashMap<i32, Vec<&Course>> = HashMap::new();
     for s in &normalized_stored {
         by_day.entry(s.day).or_default().push(s);
@@ -806,10 +892,14 @@ pub fn draft_conflict_details(
     let mut out = Vec::new();
     for (idx, draft) in drafts.iter().enumerate() {
         let n_draft = &normalized_drafts[idx];
-        let Some(candidates) = by_day.get(&n_draft.day) else { continue };
+        let Some(candidates) = by_day.get(&n_draft.day) else {
+            continue;
+        };
         let mut hits: Vec<(&Course, CommonWeeks)> = Vec::new();
         for s in candidates {
-            let Some(weeks) = common_weeks(n_draft, s) else { continue };
+            let Some(weeks) = common_weeks(n_draft, s) else {
+                continue;
+            };
             if courses_overlap(n_draft, s, time_json) {
                 hits.push((s, weeks));
             }

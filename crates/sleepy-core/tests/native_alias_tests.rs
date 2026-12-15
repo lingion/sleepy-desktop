@@ -10,7 +10,15 @@ fn p(text: &str) -> sleepy_core::format::native_parser::ParseResult {
     parse(text, 1, AUTO_COLOR).unwrap()
 }
 
-fn course(name: &str, alias: &str, day: i32, start_node: i32, step: i32, teacher: &str, room: &str) -> Course {
+fn course(
+    name: &str,
+    alias: &str,
+    day: i32,
+    start_node: i32,
+    step: i32,
+    teacher: &str,
+    room: &str,
+) -> Course {
     Course {
         table_id: 1,
         course_name: name.to_string(),
@@ -46,8 +54,17 @@ fn split_unescaped_pipe(line: &str) -> Vec<String> {
 
 #[test]
 fn export_writes_alias_as_11th_column_when_non_empty() {
-    let out = export_file("测试表", "2026-03-02", 20, 12, "",
-        &[course("高等数学", "微积分", 1, 1, 2, "", "")], None, "", "");
+    let out = export_file(
+        "测试表",
+        "2026-03-02",
+        20,
+        12,
+        "",
+        &[course("高等数学", "微积分", 1, 1, 2, "", "")],
+        None,
+        "",
+        "",
+    );
     let line = out.lines().find(|l| l.starts_with('C')).unwrap();
     let cols = split_unescaped_pipe(line);
     assert_eq!(11, cols.len(), "11 columns: {line}");
@@ -56,8 +73,17 @@ fn export_writes_alias_as_11th_column_when_non_empty() {
 
 #[test]
 fn export_omits_11th_column_when_alias_empty() {
-    let out = export_file("测试表", "2026-03-02", 20, 12, "",
-        &[course("高等数学", "", 1, 1, 2, "", "")], None, "", "");
+    let out = export_file(
+        "测试表",
+        "2026-03-02",
+        20,
+        12,
+        "",
+        &[course("高等数学", "", 1, 1, 2, "", "")],
+        None,
+        "",
+        "",
+    );
     let line = out.lines().find(|l| l.starts_with('C')).unwrap();
     assert_eq!(10, split_unescaped_pipe(line).len(), "line={line}");
 }
@@ -129,13 +155,29 @@ fn round_trip_alias_preserved_with_all_other_fields() {
     assert_eq!("", by_name("大学英语").alias);
     assert_eq!("李四", by_name("大学英语").teacher);
     assert_eq!("DS", by_name("数据结构").alias);
-    assert_eq!(math.group_id, r.courses.iter().find(|c| c.course_name == "高等数学").unwrap().group_id);
+    assert_eq!(
+        math.group_id,
+        r.courses
+            .iter()
+            .find(|c| c.course_name == "高等数学")
+            .unwrap()
+            .group_id
+    );
 }
 
 #[test]
 fn round_trip_alias_with_pipe_and_escapes_survives() {
-    let out = export_file("测试表", "2026-03-02", 20, 12, "",
-        &[course("影视鉴赏", "A|B\\C组", 1, 1, 2, "", "")], None, "", "");
+    let out = export_file(
+        "测试表",
+        "2026-03-02",
+        20,
+        12,
+        "",
+        &[course("影视鉴赏", "A|B\\C组", 1, 1, 2, "", "")],
+        None,
+        "",
+        "",
+    );
     let line = out.lines().find(|l| l.starts_with('C')).unwrap();
     assert!(line.contains(r"A\|B\\C组"), "alias col escaped: {line}");
     let r = p(&out);
@@ -145,10 +187,23 @@ fn round_trip_alias_with_pipe_and_escapes_survives() {
 
 #[test]
 fn round_trip_chk_still_valid_with_alias_column() {
-    let out = export_file("测试表", "2026-03-03", 18, 12, "",
-        &[course("高等数学", "微积分", 1, 1, 2, "", "")], None, "", "");
+    let out = export_file(
+        "测试表",
+        "2026-03-03",
+        18,
+        12,
+        "",
+        &[course("高等数学", "微积分", 1, 1, 2, "", "")],
+        None,
+        "",
+        "",
+    );
     assert!(out.contains("z|chk=crc32:"));
     let r = p(&out);
-    assert!(r.warnings.iter().all(|w| !w.contains("完整性")), "warnings={:?}", r.warnings);
+    assert!(
+        r.warnings.iter().all(|w| !w.contains("完整性")),
+        "warnings={:?}",
+        r.warnings
+    );
     assert_eq!("微积分", r.courses[0].alias);
 }

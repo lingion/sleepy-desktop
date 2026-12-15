@@ -7,8 +7,8 @@
 //! - LiquidGlassNavigationBar.kt:561-570(Dock 半透明色块 α.72/.88 + 1dp 边框)
 
 use sleepy_glass::fallback::{
-    dock_backing_alpha, dock_border_color, dock_border_width_dp, vibrancy_matrix,
     android_blur_radius_to_sigma, android_blur_sigma_to_radius, cpu_hairline_width_dp,
+    dock_backing_alpha, dock_border_color, dock_border_width_dp, vibrancy_matrix,
     CPU_HAIRLINE_WIDTH_DP, DOCK_ALPHA_DARK, DOCK_ALPHA_LIGHT, DOCK_BORDER_WIDTH_DP,
     VIBRANCY_SATURATION,
 };
@@ -30,10 +30,26 @@ fn vibrancy_matrix_matches_kyant_color_controls() {
     let b = 0.072f32 * inv;
     let s = 1.5f32;
     let want = [
-        r + s, g, b, 0.0, 0.0,
-        r, g + s, b, 0.0, 0.0,
-        r, g, b + s, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0, 0.0,
+        r + s,
+        g,
+        b,
+        0.0,
+        0.0,
+        r,
+        g + s,
+        b,
+        0.0,
+        0.0,
+        r,
+        g,
+        b + s,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
     ];
     for (i, (a, w)) in m.iter().zip(want.iter()).enumerate() {
         assert_eq!(a.to_bits(), w.to_bits(), "matrix[{i}]");
@@ -59,7 +75,10 @@ fn blur_remainder_subtracts_sampled_blur_in_quadrature() {
     let want = ((5.0f32 * 5.0 - 3.0 * 3.0).max(0.0)).sqrt();
     assert_eq!(rem.to_bits(), want.to_bits());
     // held >= requested → 0。
-    assert_eq!(sleepy_glass::fallback::blur_remainder_px(2.5, 2.0, 6.0), 0.0);
+    assert_eq!(
+        sleepy_glass::fallback::blur_remainder_px(2.5, 2.0, 6.0),
+        0.0
+    );
 }
 
 #[test]
@@ -67,10 +86,20 @@ fn cpu_hairline_is_half_dp_with_three_stop_gradient() {
     // GlassControlModifier.kt:249-272:0.5f*density 描边,across=min(radius/width,.4),
     // 停靠点 0 / across/4 / across(镜像)。
     assert_eq!(CPU_HAIRLINE_WIDTH_DP.to_bits(), 0.5f32.to_bits());
-    assert_eq!(cpu_hairline_width_dp(2.75).to_bits(), (0.5f32 * 2.75).to_bits());
+    assert_eq!(
+        cpu_hairline_width_dp(2.75).to_bits(),
+        (0.5f32 * 2.75).to_bits()
+    );
     let stops = sleepy_glass::fallback::hairline_gradient_stops(31.0, 100.0);
     let across = (31.0f32 / 100.0).min(0.4);
-    let want = [0.0, across / 4.0, across, 1.0 - across, 1.0 - across / 4.0, 1.0];
+    let want = [
+        0.0,
+        across / 4.0,
+        across,
+        1.0 - across,
+        1.0 - across / 4.0,
+        1.0,
+    ];
     for (i, (a, w)) in stops.iter().zip(want.iter()).enumerate() {
         assert_eq!(a.to_bits(), w.to_bits(), "stop[{i}]");
     }

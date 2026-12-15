@@ -5,9 +5,7 @@
 //! 迁移语义(显式优先, 未设置才继承旧全局)与键名空间为顺序/值锁;
 //! removePrefix 怪癖(外部纯数字键漏进 by-id 视图)为缺陷保留锁。
 
-use sleepy_app::widgets::cores::{
-    binding, compact_window, configure, edit, resize, scroll,
-};
+use sleepy_app::widgets::cores::{binding, compact_window, configure, edit, resize, scroll};
 
 // ---- WidgetScrollCoreTest ----
 
@@ -83,12 +81,20 @@ fn compact_resolve_prefers_explicit_and_falls_back_to_legacy_global() {
 
 #[test]
 fn compact_applies_to_only_two_small_week_receivers() {
-    assert!(compact_window::applies_to(Some("WeekListSmallWidgetReceiver")));
-    assert!(compact_window::applies_to(Some("WeekViewSmallWidgetReceiver")));
+    assert!(compact_window::applies_to(Some(
+        "WeekListSmallWidgetReceiver"
+    )));
+    assert!(compact_window::applies_to(Some(
+        "WeekViewSmallWidgetReceiver"
+    )));
     assert!(!compact_window::applies_to(Some("WeekListWidgetReceiver")));
     assert!(!compact_window::applies_to(Some("WeekViewWidgetReceiver")));
-    assert!(!compact_window::applies_to(Some("TodaySmallWidgetReceiver")));
-    assert!(!compact_window::applies_to(Some("WeekGridSmallWidgetProvider")));
+    assert!(!compact_window::applies_to(Some(
+        "TodaySmallWidgetReceiver"
+    )));
+    assert!(!compact_window::applies_to(Some(
+        "WeekGridSmallWidgetProvider"
+    )));
     assert!(!compact_window::applies_to(None));
 }
 
@@ -222,8 +228,7 @@ fn binding_parse_all_ignores_foreign_non_numeric_keys() {
 fn binding_parse_all_remove_prefix_quirk_lets_bare_numeric_keys_in() {
     // 缺陷保留: Kotlin removePrefix 对不带前缀的键原样返回, toIntOrNull 仍解析成功,
     // 故外部纯数字键(如 "42")会作为 widget id 42 漏进 by-id 视图。
-    let raw: std::collections::HashMap<String, i64> =
-        [("42".to_string(), 7)].into_iter().collect();
+    let raw: std::collections::HashMap<String, i64> = [("42".to_string(), 7)].into_iter().collect();
     let parsed = binding::parse_all(&raw);
     assert_eq!(parsed.get(&42), Some(&7));
 }
@@ -256,7 +261,11 @@ fn binding_negative_id_and_sentinel_round_trip() {
     binding::write(&mut data, 42, 0);
     assert_eq!(binding::read(&data, 42), Some(0));
     let parsed = binding::parse_all(&data);
-    assert_eq!(parsed.get(&42), Some(&0), "首添哨兵 0 必须挺过持久化-解析循环");
+    assert_eq!(
+        parsed.get(&42),
+        Some(&0),
+        "首添哨兵 0 必须挺过持久化-解析循环"
+    );
 }
 
 #[test]
@@ -285,8 +294,15 @@ fn configure_sentinel_or_real_binding_means_editor() {
 
 #[test]
 fn edit_display_binding_maps_sentinel_and_absent_to_none() {
-    assert_eq!(edit::display_binding(Some(configure::FIRST_ADD_BINDING)), None);
+    assert_eq!(
+        edit::display_binding(Some(configure::FIRST_ADD_BINDING)),
+        None
+    );
     assert_eq!(edit::display_binding(None), None);
     assert_eq!(edit::display_binding(Some(7)), Some(7));
-    assert_eq!(edit::display_binding(Some(-3)), None, "仅正值算显式绑定(takeIf > 0)");
+    assert_eq!(
+        edit::display_binding(Some(-3)),
+        None,
+        "仅正值算显式绑定(takeIf > 0)"
+    );
 }

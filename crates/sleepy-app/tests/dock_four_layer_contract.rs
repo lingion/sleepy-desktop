@@ -20,9 +20,9 @@ use sleepy_app::glass_host::plan::{plan_frame, CaptureRole, DrawTarget, PlanErro
 use sleepy_app::render::nav::{
     assemble_dock_frame, dock_capture_requests, dock_content_geometry, dock_optical_frame,
     lens_carrier_origin_px, resting_platter_paint, tab_view_dock_layout, DockFrameInput,
-    DockLayerKind, DockPaneSpec, DOCK_BACKDROP_ID, DOCK_BLUR_TEMP_ID, DOCK_GLYPHS_ID,
-    DOCK_HAZE_ID, DOCK_LENS_BACKDROP_ID, DOCK_LENS_CONTENT_DEPTH, DOCK_PLATTER_ID,
-    DOCK_PLATTER_SOURCE_ID, DOCK_SHADOW_ROOM_DP,
+    DockLayerKind, DockPaneSpec, DOCK_BACKDROP_ID, DOCK_BLUR_TEMP_ID, DOCK_GLYPHS_ID, DOCK_HAZE_ID,
+    DOCK_LENS_BACKDROP_ID, DOCK_LENS_CONTENT_DEPTH, DOCK_PLATTER_ID, DOCK_PLATTER_SOURCE_ID,
+    DOCK_SHADOW_ROOM_DP,
 };
 use sleepy_app::shell::nav::NavForm;
 use sleepy_app::shell::tabs::Tab;
@@ -70,7 +70,9 @@ fn sample_glyphs() -> Vec<DockGlyph> {
 }
 
 fn glass_scheme() -> ColorScheme {
-    ColorScheme { surface_container_highest: sleepy_glass::material::Color::from_argb(0xFFE6E0E9) }
+    ColorScheme {
+        surface_container_highest: sleepy_glass::material::Color::from_argb(0xFFE6E0E9),
+    }
 }
 
 // tabViewDockLayout :127-136 逐字: span=333(iOS 26.5 TabView 375pt 持有者
@@ -126,7 +128,10 @@ fn android_tab_view_dock_layout_lens_coerced_to_span() {
 fn android_tab_view_dock_layout_other_counts_delegate() {
     for count in [2, 3, 5] {
         let span = 300.0;
-        assert_eq!(tab_view_dock_layout(span, count), dock::dock_layout(span, count));
+        assert_eq!(
+            tab_view_dock_layout(span, count),
+            dock::dock_layout(span, count)
+        );
     }
 }
 
@@ -155,7 +160,15 @@ fn android_dock_content_geometry_378_bar_and_painted_lens() {
     let (span, layout) = dock_content_geometry(378.0, 1.0, 4);
     assert_eq!(span, 370.0);
     assert_eq!(layout, tab_view_dock_layout(370.0, 4));
-    let r = dock::lens_rect(1.0, 0.0, layout.pitch, layout.lens, BAR_HEIGHT - BAR_PADDING * 2.0, 1.0, None);
+    let r = dock::lens_rect(
+        1.0,
+        0.0,
+        layout.pitch,
+        layout.lens,
+        BAR_HEIGHT - BAR_PADDING * 2.0,
+        1.0,
+        None,
+    );
     let lens_w = layout.lens + 16.0;
     assert_eq!(r.width(), lens_w);
     assert_eq!(r.height(), 70.0);
@@ -212,7 +225,10 @@ fn android_dock_four_layer_plan_step_order() {
     assert_eq!(kind_of(&frame.specs[1]), DockLayerKind::Lens);
     assert_eq!(kind_of(&frame.specs[2]), DockLayerKind::LensContent);
     assert_eq!(frame.specs[0].pane_request().source, DOCK_HAZE_ID);
-    assert_eq!(frame.specs[0].pane_request().target, DrawTarget::Capture(DOCK_PLATTER_ID));
+    assert_eq!(
+        frame.specs[0].pane_request().target,
+        DrawTarget::Capture(DOCK_PLATTER_ID)
+    );
     assert_eq!(frame.specs[1].pane_request().source, DOCK_LENS_BACKDROP_ID);
     assert_eq!(frame.specs[1].pane_request().target, DrawTarget::Screen);
     assert_eq!(frame.specs[2].pane_request().source, DOCK_GLYPHS_ID);
@@ -232,7 +248,10 @@ fn android_dock_plan_missing_capture_is_explicit() {
         .copied()
         .filter(|c| c.id != DOCK_PLATTER_ID)
         .collect();
-    assert_eq!(plan_frame(&trimmed, &frame.panes), Err(PlanError::MissingCapture(DOCK_PLATTER_ID)));
+    assert_eq!(
+        plan_frame(&trimmed, &frame.panes),
+        Err(PlanError::MissingCapture(DOCK_PLATTER_ID))
+    );
 }
 
 // 经典形态/TintOnly/渲染器缺失一律 None(dock_glass_plan 同闸)。
@@ -240,10 +259,17 @@ fn android_dock_plan_missing_capture_is_explicit() {
 fn android_dock_frame_gated_by_form_and_tier() {
     let input = sample_input();
     assert!(dock_optical_frame(NavForm::GlassDock, Some(PipelineTier::Full), &input).is_some());
-    assert!(dock_optical_frame(NavForm::GlassAttachedNavigationBar, Some(PipelineTier::BlurVibrancy), &input).is_some());
+    assert!(dock_optical_frame(
+        NavForm::GlassAttachedNavigationBar,
+        Some(PipelineTier::BlurVibrancy),
+        &input
+    )
+    .is_some());
     assert!(dock_optical_frame(NavForm::GlassDock, Some(PipelineTier::TintOnly), &input).is_none());
     assert!(dock_optical_frame(NavForm::GlassDock, None, &input).is_none());
-    assert!(dock_optical_frame(NavForm::PillNavigationBar, Some(PipelineTier::Full), &input).is_none());
+    assert!(
+        dock_optical_frame(NavForm::PillNavigationBar, Some(PipelineTier::Full), &input).is_none()
+    );
     assert!(dock_optical_frame(NavForm::Rail, Some(PipelineTier::Full), &input).is_none());
 }
 
@@ -265,7 +291,10 @@ fn android_dock_rt_sizes_follow_baseline_domains() {
     assert_eq!(by_id(DOCK_HAZE_ID), atlas.size_px);
     assert_eq!(
         by_id(DOCK_BLUR_TEMP_ID),
-        [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()]
+        [
+            atlas.clear_bounds_px.width(),
+            atlas.clear_bounds_px.height()
+        ]
     );
     for (_, size) in &sizes {
         let spec = rt_spec(sleepy_glass::pipeline::frame::RtKind::Backdrop, *size);
@@ -301,7 +330,8 @@ fn android_platter_uniforms_match_baseline_assembly() {
     let atlas = frame.platter_atlas.unwrap();
     // hazeAtlas 单点: sizePx=756×124, hazeBlurPx=15.6×2=31.2, sampled=0,
     // effectOrigin=(0,0)(platter 域源裁剪自身即原点)。
-    let expect_atlas = sleepy_glass::pipeline::atlas::haze_atlas([756.0, 124.0], [0.0, 0.0], 31.2, 0.0, 0.0);
+    let expect_atlas =
+        sleepy_glass::pipeline::atlas::haze_atlas([756.0, 124.0], [0.0, 0.0], 31.2, 0.0, 0.0);
     assert_eq!(atlas, expect_atlas);
     let (clear_s, haze_s) = sleepy_glass::pipeline::wire::haze_sampling_pair(&atlas, 2.0);
     let style = LiquidGlassStyle::pill(&glass_scheme(), false);
@@ -309,7 +339,10 @@ fn android_platter_uniforms_match_baseline_assembly() {
     let size_px = Size2::new(756.0, 124.0);
     // exactContoursFor 只认保留条目的 px 路径(Clone 保 id); outline 喂
     // opticalProfile.path 的 dp 路径(Clone 保 id, matchingProfile 命中)。
-    let px = shape.create_outline(size_px, 2.0).expect("Generic 分支").clone();
+    let px = shape
+        .create_outline(size_px, 2.0)
+        .expect("Generic 分支")
+        .clone();
     let exact = shape.exact_contours_for(&px).expect("exact 描述符");
     let profile = shape.optical_profile(size_px, 2.0).expect("正尺寸必有剖面");
     let outline = profile.path.clone();
@@ -340,7 +373,8 @@ fn android_platter_uniforms_match_baseline_assembly() {
         cached_outline_profile: Some(&profile),
         tolerance: 0.01,
     };
-    let manual = sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
+    let manual =
+        sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
     let DockPaneSpec::Platter { uniforms, fallback } = &frame.specs[0] else {
         panic!("specs[0] 必须是 platter")
     };
@@ -354,7 +388,10 @@ fn android_platter_uniforms_match_baseline_assembly() {
     assert_eq!(uniforms.u_frame, [-0.0, -12.0, 0.5, 0.5]);
     // BlurVibrancy 回退面: tint=surfaceContainer α.88, 1dp 边框 0x1F000000。
     assert_eq!(fallback.tint[3], 0.88);
-    assert_eq!(fallback.border, sleepy_glass::fallback::dock_border_color(false));
+    assert_eq!(
+        fallback.border,
+        sleepy_glass::fallback::dock_border_color(false)
+    );
     assert_eq!(fallback.corners, [31.0; 4]);
 }
 
@@ -375,7 +412,11 @@ fn android_lens_uniforms_match_baseline_build() {
         density: 2.0,
         stretch: 1.0,
         atlas_size_px: [756.0, 172.0],
-        sampling: sleepy_glass::pipeline::atlas::sampling(origin, 2.0, Rect2::new(0.0, 0.0, 756.0, 172.0)),
+        sampling: sleepy_glass::pipeline::atlas::sampling(
+            origin,
+            2.0,
+            Rect2::new(0.0, 0.0, 756.0, 172.0),
+        ),
         haze_sampling: None,
         held_frost_texel_px: 0.0,
         frost_radius_sampling: false,
@@ -396,7 +437,8 @@ fn android_lens_uniforms_match_baseline_build() {
         cached_outline_profile: None,
         tolerance: 0.01,
     };
-    let manual = sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
+    let manual =
+        sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
     let DockPaneSpec::Lens { uniforms, .. } = &frame.specs[1] else {
         panic!("specs[1] 必须是 lens")
     };
@@ -405,7 +447,10 @@ fn android_lens_uniforms_match_baseline_build() {
     assert_eq!(uniforms.u_corners, [35.0; 4]);
     assert_eq!(uniforms.u_circular_corners, 1.0);
     assert_eq!(uniforms.u_haze, 0.0);
-    assert_eq!(uniforms.u_haze_sample, sleepy_glass::pipeline::uniforms::NO_HAZE_SAMPLE);
+    assert_eq!(
+        uniforms.u_haze_sample,
+        sleepy_glass::pipeline::uniforms::NO_HAZE_SAMPLE
+    );
     assert_eq!(uniforms.u_optics[0], -4.3);
 }
 
@@ -414,7 +459,12 @@ fn android_lens_uniforms_match_baseline_build() {
 #[test]
 fn android_lens_content_uniforms_force_glow_none() {
     let mut input = sample_input();
-    input.glow = LiquidGlassGlow { center: (30.0, 20.0), reach: 28.0, strength: 0.06, wash: 0.7 };
+    input.glow = LiquidGlassGlow {
+        center: (30.0, 20.0),
+        reach: 28.0,
+        strength: 0.06,
+        wash: 0.7,
+    };
     let frame = assemble_dock_frame(&input);
     let (_, layout) = dock_content_geometry(756.0, 2.0, 4);
     let r = dock::lens_rect(1.0, 0.0, layout.pitch, layout.lens, 54.0, 1.0, None);
@@ -427,7 +477,11 @@ fn android_lens_content_uniforms_force_glow_none() {
         density: 2.0,
         stretch: 1.0,
         atlas_size_px: [756.0, 172.0],
-        sampling: sleepy_glass::pipeline::atlas::sampling(origin, 2.0, Rect2::new(0.0, 0.0, 756.0, 172.0)),
+        sampling: sleepy_glass::pipeline::atlas::sampling(
+            origin,
+            2.0,
+            Rect2::new(0.0, 0.0, 756.0, 172.0),
+        ),
         haze_sampling: None,
         held_frost_texel_px: 0.0,
         frost_radius_sampling: false,
@@ -448,13 +502,19 @@ fn android_lens_content_uniforms_force_glow_none() {
         cached_outline_profile: None,
         tolerance: 0.01,
     };
-    let manual = sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
+    let manual =
+        sleepy_app::glass_host::pipeline::assemble_full_pane_uniforms(&head, &contour, &style);
     let DockPaneSpec::LensContent { uniforms, .. } = &frame.specs[2] else {
         panic!("specs[2] 必须是 lensContent")
     };
     assert_eq!(uniform_bytes(uniforms), uniform_bytes(&manual));
     assert_eq!(uniforms.u_optics[0], 14.0);
-    let DockPaneSpec::Lens { uniforms: lens_u, .. } = &frame.specs[1] else { unreachable!() };
+    let DockPaneSpec::Lens {
+        uniforms: lens_u, ..
+    } = &frame.specs[1]
+    else {
+        unreachable!()
+    };
     assert_eq!(lens_u.u_optics[0], -4.3);
 }
 
@@ -465,7 +525,9 @@ fn android_lens_scale_follows_lift() {
     let mut input = sample_input();
     input.lift = 0.5;
     let frame = assemble_dock_frame(&input);
-    let DockPaneSpec::Lens { uniforms, .. } = &frame.specs[1] else { unreachable!() };
+    let DockPaneSpec::Lens { uniforms, .. } = &frame.specs[1] else {
+        unreachable!()
+    };
     assert_eq!(uniforms.u_optics[0], -4.3 * 0.5);
     assert_eq!(uniforms.u_shape[2], 5.5);
 }
@@ -477,10 +539,15 @@ fn android_platter_dark_material_and_fallback() {
     input.dark = true;
     input.scheme = dark_scheme();
     let frame = assemble_dock_frame(&input);
-    let DockPaneSpec::Platter { uniforms, fallback } = &frame.specs[0] else { unreachable!() };
+    let DockPaneSpec::Platter { uniforms, fallback } = &frame.specs[0] else {
+        unreachable!()
+    };
     assert_eq!(uniforms.u_optics[1], 1.925);
     assert_eq!(fallback.tint[3], 0.72);
-    assert_eq!(fallback.border, sleepy_glass::fallback::dock_border_color(true));
+    assert_eq!(
+        fallback.border,
+        sleepy_glass::fallback::dock_border_color(true)
+    );
 }
 
 // BlurVibrancy 档: 同一四层结构, platter 走 standard(style) 单点
@@ -494,11 +561,18 @@ fn android_blur_vibrancy_tier_keeps_four_layers() {
     assert_eq!(frame.specs.len(), 3);
     assert!(frame.platter_atlas.is_none(), "降级档无 haze 双图谱");
     assert_eq!(frame.specs[0].pane_request().source, DOCK_PLATTER_SOURCE_ID);
-    assert_eq!(frame.specs[0].pane_request().target, DrawTarget::Capture(DOCK_PLATTER_ID));
-    let DockPaneSpec::Platter { fallback, .. } = &frame.specs[0] else { unreachable!() };
+    assert_eq!(
+        frame.specs[0].pane_request().target,
+        DrawTarget::Capture(DOCK_PLATTER_ID)
+    );
+    let DockPaneSpec::Platter { fallback, .. } = &frame.specs[0] else {
+        unreachable!()
+    };
     assert_eq!(fallback.params[0], 1.0, "BlurVibrancy blurEnabled=1");
     let captures = dock_capture_requests(PipelineTier::BlurVibrancy);
-    assert!(!captures.iter().any(|c| c.id == DOCK_HAZE_ID || c.id == DOCK_BLUR_TEMP_ID));
+    assert!(!captures
+        .iter()
+        .any(|c| c.id == DOCK_HAZE_ID || c.id == DOCK_BLUR_TEMP_ID));
 }
 
 // 沉底底盘(:594-616): lift<1 才画, 位置在 platter padding 内
@@ -516,7 +590,10 @@ fn android_resting_platter_paint_gates_and_fades() {
     let left = (layout.inset + r.left) * 2.0;
     let top = r.top * 2.0;
     assert_eq!(paint.rect.min.x, 21.0 + BAR_PADDING * 2.0 + left);
-    assert_eq!(paint.rect.min.y, 706.0 + DOCK_SHADOW_ROOM_DP * 2.0 + BAR_PADDING * 2.0 + top);
+    assert_eq!(
+        paint.rect.min.y,
+        706.0 + DOCK_SHADOW_ROOM_DP * 2.0 + BAR_PADDING * 2.0 + top
+    );
     assert_eq!(paint.rect.width(), r.width() * 2.0);
     assert_eq!(paint.radius, r.height() * 2.0 / 2.0);
     let base = light_scheme().secondary_container;
@@ -539,15 +616,33 @@ fn android_executor_encodes_baseline_command_sequence() {
     let atlas = frame.platter_atlas.unwrap();
     let log = execute_dock_steps(&input, &frame, &steps, &sizes);
     // 场景捕获只录 egui 内容四块(haze/中间趟是纯 GPU 合成目标, 不录场景)。
-    let mut expected: Vec<DockCommand> = [DOCK_BACKDROP_ID, DOCK_PLATTER_SOURCE_ID, DOCK_PLATTER_ID, DOCK_GLYPHS_ID]
-        .iter()
-        .map(|id| DockCommand::RenderCapture { id: *id })
-        .collect();
-    expected.push(DockCommand::CopyTexture { from: DOCK_PLATTER_SOURCE_ID, to: DOCK_HAZE_ID });
+    let mut expected: Vec<DockCommand> = [
+        DOCK_BACKDROP_ID,
+        DOCK_PLATTER_SOURCE_ID,
+        DOCK_PLATTER_ID,
+        DOCK_GLYPHS_ID,
+    ]
+    .iter()
+    .map(|id| DockCommand::RenderCapture { id: *id })
+    .collect();
+    expected.push(DockCommand::CopyTexture {
+        from: DOCK_PLATTER_SOURCE_ID,
+        to: DOCK_HAZE_ID,
+    });
     // 旧图谱路径 radius 单位 → HWUI sigma 换算单点(Effect.kt:270 createBlurEffect)。
     let sigma = sleepy_glass::fallback::android_blur_radius_to_sigma(atlas.remaining_blur_px);
-    expected.push(DockCommand::BlurPass { from: DOCK_HAZE_ID, to: DOCK_BLUR_TEMP_ID, horizontal: true, sigma_px: sigma });
-    expected.push(DockCommand::BlurPass { from: DOCK_BLUR_TEMP_ID, to: DOCK_HAZE_ID, horizontal: false, sigma_px: sigma });
+    expected.push(DockCommand::BlurPass {
+        from: DOCK_HAZE_ID,
+        to: DOCK_BLUR_TEMP_ID,
+        horizontal: true,
+        sigma_px: sigma,
+    });
+    expected.push(DockCommand::BlurPass {
+        from: DOCK_BLUR_TEMP_ID,
+        to: DOCK_HAZE_ID,
+        horizontal: false,
+        sigma_px: sigma,
+    });
     // platter pass: 载体 RT 内 (0,24,756,124), Load 叠已捕获 bg/border/沉底。
     expected.push(DockCommand::GlassPass {
         source: DOCK_HAZE_ID,
@@ -563,14 +658,30 @@ fn android_executor_encodes_baseline_command_sequence() {
         viewport_px: [42.0, 1436.0, 756.0, 124.0],
         scissor_px: [42, 1436, 756, 124],
     });
-    expected.push(DockCommand::CopyTexture { from: DOCK_BACKDROP_ID, to: DOCK_LENS_BACKDROP_ID });
-    expected.push(DockCommand::BlitOver { from: DOCK_PLATTER_ID, to: DOCK_LENS_BACKDROP_ID });
+    expected.push(DockCommand::CopyTexture {
+        from: DOCK_BACKDROP_ID,
+        to: DOCK_LENS_BACKDROP_ID,
+    });
+    expected.push(DockCommand::BlitOver {
+        from: DOCK_PLATTER_ID,
+        to: DOCK_LENS_BACKDROP_ID,
+    });
     // lens/lensContent: viewport=载体屏幕 px(42,1412,756,172),
     // scissor=lens 屏幕 px(215,1428,229,140)。
     let lens_vp = [42.0, 1412.0, 756.0, 172.0];
     let lens_sc = [215, 1428, 229, 140];
-    expected.push(DockCommand::GlassPass { source: DOCK_LENS_BACKDROP_ID, target: DrawTarget::Screen, viewport_px: lens_vp, scissor_px: lens_sc });
-    expected.push(DockCommand::GlassPass { source: DOCK_GLYPHS_ID, target: DrawTarget::Screen, viewport_px: lens_vp, scissor_px: lens_sc });
+    expected.push(DockCommand::GlassPass {
+        source: DOCK_LENS_BACKDROP_ID,
+        target: DrawTarget::Screen,
+        viewport_px: lens_vp,
+        scissor_px: lens_sc,
+    });
+    expected.push(DockCommand::GlassPass {
+        source: DOCK_GLYPHS_ID,
+        target: DrawTarget::Screen,
+        viewport_px: lens_vp,
+        scissor_px: lens_sc,
+    });
     assert_eq!(log, expected);
 }
 
@@ -587,14 +698,32 @@ fn android_executor_rest_lift_skips_lens_passes() {
     // 静置: lens/lensContent 主屏 pass 不编码, platter 可见面仍在(:575 恒画)。
     let screen_passes: Vec<_> = log
         .iter()
-        .filter(|c| matches!(c, DockCommand::GlassPass { target: DrawTarget::Screen, .. }))
+        .filter(|c| {
+            matches!(
+                c,
+                DockCommand::GlassPass {
+                    target: DrawTarget::Screen,
+                    ..
+                }
+            )
+        })
         .collect();
     assert_eq!(screen_passes.len(), 1);
     assert!(matches!(
         screen_passes[0],
-        DockCommand::GlassPass { source: DOCK_HAZE_ID, viewport_px: [42.0, 1436.0, 756.0, 124.0], .. }
+        DockCommand::GlassPass {
+            source: DOCK_HAZE_ID,
+            viewport_px: [42.0, 1436.0, 756.0, 124.0],
+            ..
+        }
     ));
-    assert!(log.iter().any(|c| matches!(c, DockCommand::GlassPass { target: DrawTarget::Capture(_), .. })));
+    assert!(log.iter().any(|c| matches!(
+        c,
+        DockCommand::GlassPass {
+            target: DrawTarget::Capture(_),
+            ..
+        }
+    )));
 }
 
 // σ≤0 haze 恒等(wire.haze_blur_pass_pair None): 两趟高斯不编码, copy 仍在。
@@ -608,8 +737,13 @@ fn android_executor_skips_blur_when_sigma_zero() {
     let steps = plan_frame(&frame.captures, &frame.panes).unwrap();
     let sizes = plan_dock_capture_ids(&input);
     let log = execute_dock_steps(&input, &frame, &steps, &sizes);
-    assert!(log.contains(&DockCommand::CopyTexture { from: DOCK_PLATTER_SOURCE_ID, to: DOCK_HAZE_ID }));
-    assert!(!log.iter().any(|c| matches!(c, DockCommand::BlurPass { .. })));
+    assert!(log.contains(&DockCommand::CopyTexture {
+        from: DOCK_PLATTER_SOURCE_ID,
+        to: DOCK_HAZE_ID
+    }));
+    assert!(!log
+        .iter()
+        .any(|c| matches!(c, DockCommand::BlurPass { .. })));
 }
 
 // TintOnly 误入执行器: 无 GPU 光学/高斯 pass(纯 CPU 档不装光学)。
@@ -621,7 +755,10 @@ fn android_executor_tint_only_encodes_no_glass_pass() {
     let steps = plan_frame(&frame.captures, &frame.panes).unwrap();
     let sizes = plan_dock_capture_ids(&input);
     let log = execute_dock_steps(&input, &frame, &steps, &sizes);
-    assert!(!log.iter().any(|c| matches!(c, DockCommand::GlassPass { .. } | DockCommand::BlurPass { .. })));
+    assert!(!log.iter().any(|c| matches!(
+        c,
+        DockCommand::GlassPass { .. } | DockCommand::BlurPass { .. }
+    )));
 }
 
 // 缺失 RT 显式报错(plan.rs 不变量执行层): sizes 少一块 → panic。
@@ -645,7 +782,9 @@ fn android_glyph_capture_shapes_translate_to_carrier_local() {
     let glyphs = sample_glyphs();
     let shapes = glyph_capture_shapes(&glyphs, input.carrier_rect.min);
     assert_eq!(shapes.len(), 1);
-    let egui::epaint::Shape::Rect(r) = &shapes[0].shape else { panic!("矩形须保持") };
+    let egui::epaint::Shape::Rect(r) = &shapes[0].shape else {
+        panic!("矩形须保持")
+    };
     assert_eq!(r.rect.min, egui::pos2(0.0, 0.0));
     assert_eq!(shapes[0].clip_rect.min, egui::pos2(0.0, 0.0));
 }
@@ -664,8 +803,18 @@ fn android_dock_frame_consumes_four_tabs() {
         input.density,
         tabs.len() as i32,
     );
-    let DockPaneSpec::Lens { uniforms, .. } = &frame.specs[1] else { unreachable!() };
-    let r = dock::lens_rect(input.position, 0.0, layout.pitch, layout.lens, 54.0, input.lift, None);
+    let DockPaneSpec::Lens { uniforms, .. } = &frame.specs[1] else {
+        unreachable!()
+    };
+    let r = dock::lens_rect(
+        input.position,
+        0.0,
+        layout.pitch,
+        layout.lens,
+        54.0,
+        input.lift,
+        None,
+    );
     assert_eq!(uniforms.u_shape[0], r.width());
 }
 
@@ -693,7 +842,9 @@ fn android_prepare_pass_mapping_covers_every_logged_pass() {
         for cmd in &log {
             if let DockCommand::GlassPass { source, target, .. } = *cmd {
                 let idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-                    &frame.panes, source, target,
+                    &frame.panes,
+                    source,
+                    target,
                 );
                 assert!(
                     idx.is_some(),
@@ -712,30 +863,41 @@ fn android_prepare_pass_mapping_fallback_semantics() {
     let input = sample_input();
     let frame = assemble_dock_frame(&input);
     let platter_source = frame.panes[0].source;
-    assert_eq!(platter_source, DOCK_HAZE_ID, "Full 档 platter 采 haze 双图谱");
+    assert_eq!(
+        platter_source, DOCK_HAZE_ID,
+        "Full 档 platter 采 haze 双图谱"
+    );
     // 层1 主屏可见面: (HAZE, Screen) 严格无命中, 回退到 platter pane。
     let idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-        &frame.panes, platter_source, DrawTarget::Screen,
+        &frame.panes,
+        platter_source,
+        DrawTarget::Screen,
     );
     assert_eq!(idx, Some(0));
     assert_eq!(frame.specs[idx.unwrap()].kind(), DockLayerKind::Platter);
     // 严格命中优先: lens 的 (LENS_BACKDROP, Screen) 命中自身 pane 不回退。
     let lens_idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-        &frame.panes, DOCK_LENS_BACKDROP_ID, DrawTarget::Screen,
+        &frame.panes,
+        DOCK_LENS_BACKDROP_ID,
+        DrawTarget::Screen,
     );
     assert_eq!(lens_idx, Some(1));
     assert_eq!(frame.specs[lens_idx.unwrap()].kind(), DockLayerKind::Lens);
     // Capture 目标不回退: (HAZE, Capture(GLYPHS)) 无命中即 None。
     assert_eq!(
         sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-            &frame.panes, platter_source, DrawTarget::Capture(DOCK_GLYPHS_ID),
+            &frame.panes,
+            platter_source,
+            DrawTarget::Capture(DOCK_GLYPHS_ID),
         ),
         None
     );
     // 未知 source 的 Screen pass: None(prepare 显式 panic 不变量保留)。
     assert_eq!(
         sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-            &frame.panes, 999, DrawTarget::Screen,
+            &frame.panes,
+            999,
+            DrawTarget::Screen,
         ),
         None
     );
@@ -745,8 +907,13 @@ fn android_prepare_pass_mapping_fallback_semantics() {
     let blur_frame = assemble_dock_frame(&blur_input);
     assert_eq!(blur_frame.panes[0].source, DOCK_PLATTER_SOURCE_ID);
     let blur_idx = sleepy_app::glass_host::dock_frame::resolve_glass_pass_pane(
-        &blur_frame.panes, DOCK_PLATTER_SOURCE_ID, DrawTarget::Screen,
+        &blur_frame.panes,
+        DOCK_PLATTER_SOURCE_ID,
+        DrawTarget::Screen,
     );
     assert_eq!(blur_idx, Some(0));
-    assert_eq!(blur_frame.specs[blur_idx.unwrap()].kind(), DockLayerKind::Platter);
+    assert_eq!(
+        blur_frame.specs[blur_idx.unwrap()].kind(),
+        DockLayerKind::Platter
+    );
 }

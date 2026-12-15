@@ -13,13 +13,12 @@
 use sleepy_app::screens::schedule::topbar::{
     action_size_dp, beyond_viewport_page_count, change_week, clamp_selected_week,
     decide_toolbar_layout, float_week_effect_decision, grouped_label_width, history_present,
-    side_width_dp, toolbar_action_x, toolbar_available_width, toolbar_center_x,
-    toolbar_fit_scale, toolbar_required_width, toolbar_width_budget, week_description,
-    week_full_label, week_label_click, week_number_label, week_target_page,
-    week_visible_label, FloatWeekEffectDecision, FloatWeekEffectInput, ScheduleUndoSource,
-    SemesterStatus, ToolbarLayoutInput, ToolbarSideDensity, ToolbarSideWidths,
-    ToolbarWidthBudget, ViewMode, WeekControlDensity, WeekLabelClick, TOOLBAR_SCALE_LADDER,
-    TOOLBAR_MARGIN_LADDER,
+    side_width_dp, toolbar_action_x, toolbar_available_width, toolbar_center_x, toolbar_fit_scale,
+    toolbar_required_width, toolbar_width_budget, week_description, week_full_label,
+    week_label_click, week_number_label, week_target_page, week_visible_label,
+    FloatWeekEffectDecision, FloatWeekEffectInput, ScheduleUndoSource, SemesterStatus,
+    ToolbarLayoutInput, ToolbarSideDensity, ToolbarSideWidths, ToolbarWidthBudget, ViewMode,
+    WeekControlDensity, WeekLabelClick, TOOLBAR_MARGIN_LADDER, TOOLBAR_SCALE_LADDER,
 };
 
 fn near(a: f32, b: f32) {
@@ -65,13 +64,52 @@ fn view_mode_and_semester_status_variants() {
 
 #[test]
 fn side_width_interpolates_normal_to_tight_by_gap_then_scales() {
-    let widths = ToolbarSideWidths { normal: 109.0, tight: 101.0 };
+    let widths = ToolbarSideWidths {
+        normal: 109.0,
+        tight: 101.0,
+    };
     // gap=8 → normal; gap=0 → tight; gap=4 → 中点。
-    near(109.0, side_width_dp(&widths, &ToolbarSideDensity { gap: 8.0, scale: 1.0 }));
-    near(101.0, side_width_dp(&widths, &ToolbarSideDensity { gap: 0.0, scale: 1.0 }));
-    near(105.0, side_width_dp(&widths, &ToolbarSideDensity { gap: 4.0, scale: 1.0 }));
+    near(
+        109.0,
+        side_width_dp(
+            &widths,
+            &ToolbarSideDensity {
+                gap: 8.0,
+                scale: 1.0,
+            },
+        ),
+    );
+    near(
+        101.0,
+        side_width_dp(
+            &widths,
+            &ToolbarSideDensity {
+                gap: 0.0,
+                scale: 1.0,
+            },
+        ),
+    );
+    near(
+        105.0,
+        side_width_dp(
+            &widths,
+            &ToolbarSideDensity {
+                gap: 4.0,
+                scale: 1.0,
+            },
+        ),
+    );
     // scale 乘在插值之后。
-    near(101.0 * 0.5, side_width_dp(&widths, &ToolbarSideDensity { gap: 0.0, scale: 0.5 }));
+    near(
+        101.0 * 0.5,
+        side_width_dp(
+            &widths,
+            &ToolbarSideDensity {
+                gap: 0.0,
+                scale: 0.5,
+            },
+        ),
+    );
 }
 
 // ===== available/fits(ScheduleToolbarLayout:40-42) =====
@@ -188,14 +226,20 @@ fn decision_order_is_margin_then_scale_then_grouped() {
 
 #[test]
 fn required_width_counts_middle_and_symmetric_sides() {
-    near(100.0 + 2.0 * 60.0 + 2.0 * 8.0 + 2.0, toolbar_required_width(100.0, 60.0, 40.0, 8.0));
+    near(
+        100.0 + 2.0 * 60.0 + 2.0 * 8.0 + 2.0,
+        toolbar_required_width(100.0, 60.0, 40.0, 8.0),
+    );
 }
 
 #[test]
 fn fit_scale_never_exceeds_one_and_clamps_negative_space() {
     bits_eq(1.0, toolbar_fit_scale(840.0, 12.0, 8.0, 100.0, 60.0, 40.0));
     // requiredWidth=238; width-2inset=100 → 100/238。
-    near(100.0 / 238.0, toolbar_fit_scale(124.0, 12.0, 8.0, 100.0, 60.0, 40.0));
+    near(
+        100.0 / 238.0,
+        toolbar_fit_scale(124.0, 12.0, 8.0, 100.0, 60.0, 40.0),
+    );
     // 空间为负 → 0。
     bits_eq(0.0, toolbar_fit_scale(10.0, 12.0, 8.0, 100.0, 60.0, 40.0));
 }
@@ -204,19 +248,31 @@ fn fit_scale_never_exceeds_one_and_clamps_negative_space() {
 fn center_slot_owns_exact_horizontal_center_including_fractional_pixels() {
     // x = (width - middle×fitScale)/2 — 居中公式对任意宽度成立。
     near((360.0 - 100.0) / 2.0, toolbar_center_x(360.0, 100.0, 1.0));
-    near((109.0 - 60.0 * 0.5) / 2.0, toolbar_center_x(109.0, 60.0, 0.5));
+    near(
+        (109.0 - 60.0 * 0.5) / 2.0,
+        toolbar_center_x(109.0, 60.0, 0.5),
+    );
 }
 
 #[test]
 fn action_slots_anchor_to_edges_and_mirror_in_rtl() {
     // LTR: 左贴 inset, 右贴 width-inset-w×fitScale。
     near(12.0, toolbar_action_x(360.0, 12.0, 48.0, 1.0, true, true));
-    near(360.0 - 12.0 - 48.0, toolbar_action_x(360.0, 12.0, 48.0, 1.0, false, true));
+    near(
+        360.0 - 12.0 - 48.0,
+        toolbar_action_x(360.0, 12.0, 48.0, 1.0, false, true),
+    );
     // RTL: leading 组放右缘。
-    near(360.0 - 12.0 - 48.0, toolbar_action_x(360.0, 12.0, 48.0, 1.0, true, false));
+    near(
+        360.0 - 12.0 - 48.0,
+        toolbar_action_x(360.0, 12.0, 48.0, 1.0, true, false),
+    );
     near(12.0, toolbar_action_x(360.0, 12.0, 48.0, 1.0, false, false));
     // fitScale 参与右缘计算。
-    near(360.0 - 12.0 - 24.0, toolbar_action_x(360.0, 12.0, 48.0, 0.5, false, true));
+    near(
+        360.0 - 12.0 - 24.0,
+        toolbar_action_x(360.0, 12.0, 48.0, 0.5, false, true),
+    );
 }
 
 // ===== 宽度预算(ScheduleScreen.kt:703-716) =====
@@ -341,7 +397,13 @@ fn dragging_blocks_all_float_week_side_effects() {
         active: true,
         card_week: 1,
     });
-    assert_eq!(FloatWeekEffectDecision { clear_chip: false, dismiss: false }, d);
+    assert_eq!(
+        FloatWeekEffectDecision {
+            clear_chip: false,
+            dismiss: false
+        },
+        d
+    );
 }
 
 #[test]
@@ -356,7 +418,13 @@ fn chip_pending_waits_until_settled_week_matches_selection() {
             active: true,
             card_week: 1,
         });
-        assert_eq!(FloatWeekEffectDecision { clear_chip: false, dismiss: false }, d);
+        assert_eq!(
+            FloatWeekEffectDecision {
+                clear_chip: false,
+                dismiss: false
+            },
+            d
+        );
     }
 }
 
@@ -370,7 +438,13 @@ fn chip_pending_consumes_once_settled_and_dismisses_stale_card() {
         active: true,
         card_week: 1,
     });
-    assert_eq!(FloatWeekEffectDecision { clear_chip: true, dismiss: true }, d);
+    assert_eq!(
+        FloatWeekEffectDecision {
+            clear_chip: true,
+            dismiss: true
+        },
+        d
+    );
 }
 
 #[test]
@@ -384,18 +458,33 @@ fn no_chip_pending_dismisses_only_when_card_week_differs() {
         card_week: 1,
     };
     assert_eq!(
-        FloatWeekEffectDecision { clear_chip: false, dismiss: true },
+        FloatWeekEffectDecision {
+            clear_chip: false,
+            dismiss: true
+        },
         float_week_effect_decision(&base)
     );
     // 同周 → 保留浮层。
     assert_eq!(
-        FloatWeekEffectDecision { clear_chip: false, dismiss: false },
-        float_week_effect_decision(&FloatWeekEffectInput { card_week: 3, ..base })
+        FloatWeekEffectDecision {
+            clear_chip: false,
+            dismiss: false
+        },
+        float_week_effect_decision(&FloatWeekEffectInput {
+            card_week: 3,
+            ..base
+        })
     );
     // 非浮起 → 不收层。
     assert_eq!(
-        FloatWeekEffectDecision { clear_chip: false, dismiss: false },
-        float_week_effect_decision(&FloatWeekEffectInput { active: false, ..base })
+        FloatWeekEffectDecision {
+            clear_chip: false,
+            dismiss: false
+        },
+        float_week_effect_decision(&FloatWeekEffectInput {
+            active: false,
+            ..base
+        })
     );
 }
 
@@ -418,8 +507,20 @@ impl ScheduleUndoSource for StubUndo {
 
 #[test]
 fn history_present_is_undo_or_redo_snapshot() {
-    assert!(!history_present(&StubUndo { undo: false, redo: false }));
-    assert!(history_present(&StubUndo { undo: true, redo: false }));
-    assert!(history_present(&StubUndo { undo: false, redo: true }));
-    assert!(history_present(&StubUndo { undo: true, redo: true }));
+    assert!(!history_present(&StubUndo {
+        undo: false,
+        redo: false
+    }));
+    assert!(history_present(&StubUndo {
+        undo: true,
+        redo: false
+    }));
+    assert!(history_present(&StubUndo {
+        undo: false,
+        redo: true
+    }));
+    assert!(history_present(&StubUndo {
+        undo: true,
+        redo: true
+    }));
 }

@@ -42,7 +42,9 @@ fn rect(
     min_start: i32,
     top_inset: f32,
 ) -> sleepy_core::conflict::ConflictRect {
-    conflict_card_rect(start_node, own_rows, is_top, form, COL_W, ROW_H, GAP_H, min_start, top_inset)
+    conflict_card_rect(
+        start_node, own_rows, is_top, form, COL_W, ROW_H, GAP_H, min_start, top_inset,
+    )
 }
 
 // ===== 常量三套 inset 分离(ConflictCard.kt:112-124, AppPrefs.kt:88-93) =====
@@ -69,7 +71,10 @@ fn cluster_y_offset_returns_min_minus_base_even_with_span_dp_of() {
         cluster_y_offset_dp(ROW_H, base, min, Some(&span)).to_bits(),
         (-58.0f32).to_bits()
     );
-    assert_eq!(cluster_y_offset_dp(ROW_H, 2.0, 2.0, Some(&span)).to_bits(), 0.0f32.to_bits());
+    assert_eq!(
+        cluster_y_offset_dp(ROW_H, 2.0, 2.0, Some(&span)).to_bits(),
+        0.0f32.to_bits()
+    );
 }
 
 // ===== 规则 1: 右下 = 自身区间右下 =====
@@ -82,7 +87,14 @@ fn stack_hidden_bottom_anchors_own_interval_not_cluster() {
     assert_eq!(r.height.to_bits(), 104.0f32.to_bits());
     assert_eq!((r.y + r.height).to_bits(), (ROW_H * 2.0 - GAP_H).to_bits());
 
-    let d = rect(1, 2, false, ConflictVariant::Stack, 1, CONFLICT_TOP_INSET_DEFAULT);
+    let d = rect(
+        1,
+        2,
+        false,
+        ConflictVariant::Stack,
+        1,
+        CONFLICT_TOP_INSET_DEFAULT,
+    );
     assert_eq!(d.y.to_bits(), CONFLICT_TOP_INSET_DEFAULT.to_bits());
     assert_eq!((d.y + d.height).to_bits(), (ROW_H * 2.0 - GAP_H).to_bits());
 }
@@ -139,8 +151,14 @@ fn rail_narrow_top_follows_top_course_and_sizes_invariant() {
     assert_eq!(short_as_bottom.width.to_bits(), 100.0f32.to_bits());
     assert_eq!(short_as_bottom.height.to_bits(), 112.0f32.to_bits());
 
-    assert_eq!(short_as_top, rect(1, 2, true, ConflictVariant::Rail, 1, inset));
-    assert_eq!(long_as_top, rect(1, 3, true, ConflictVariant::Rail, 1, inset));
+    assert_eq!(
+        short_as_top,
+        rect(1, 2, true, ConflictVariant::Rail, 1, inset)
+    );
+    assert_eq!(
+        long_as_top,
+        rect(1, 3, true, ConflictVariant::Rail, 1, inset)
+    );
 
     let at16 = rect(1, 2, true, ConflictVariant::Rail, 1, 16.0);
     assert_eq!(at16.width.to_bits(), 84.0f32.to_bits());
@@ -149,14 +167,24 @@ fn rail_narrow_top_follows_top_course_and_sizes_invariant() {
 #[test]
 fn rail_exposed_edge_is_short_course_own_length() {
     let short_bottom = rect(1, 2, false, ConflictVariant::Rail, 1, STACK_OFFSET_DP);
-    assert_eq!(short_bottom.height.to_bits(), (ROW_H * 2.0 - GAP_H).to_bits());
+    assert_eq!(
+        short_bottom.height.to_bits(),
+        (ROW_H * 2.0 - GAP_H).to_bits()
+    );
 }
 
 // ===== 命中区锚自身区间 =====
 #[test]
 fn stack_mark_anchored_own_interval_bottom_right() {
     let m = conflict_mark_rect(
-        1, 2, ConflictVariant::Stack, COL_W, ROW_H, GAP_H, 1, ROW_H * 3.0 - GAP_H,
+        1,
+        2,
+        ConflictVariant::Stack,
+        COL_W,
+        ROW_H,
+        GAP_H,
+        1,
+        ROW_H * 3.0 - GAP_H,
         CONFLICT_TOP_INSET_DEFAULT,
     );
     assert_eq!(m.width.to_bits(), 36.0f32.to_bits());
@@ -168,7 +196,14 @@ fn stack_mark_anchored_own_interval_bottom_right() {
 #[test]
 fn rail_mark_bounded_to_own_interval() {
     let m = conflict_mark_rect(
-        1, 2, ConflictVariant::Rail, COL_W, ROW_H, GAP_H, 1, ROW_H * 3.0 - GAP_H,
+        1,
+        2,
+        ConflictVariant::Rail,
+        COL_W,
+        ROW_H,
+        GAP_H,
+        1,
+        ROW_H * 3.0 - GAP_H,
         CONFLICT_TOP_INSET_DEFAULT,
     );
     assert_eq!(m.width.to_bits(), 36.0f32.to_bits());
@@ -180,7 +215,14 @@ fn rail_mark_bounded_to_own_interval() {
 #[test]
 fn mark_never_exceeds_cluster_bottom() {
     let m = conflict_mark_rect(
-        2, 2, ConflictVariant::Rail, COL_W, ROW_H, GAP_H, 1, ROW_H * 3.0 - GAP_H,
+        2,
+        2,
+        ConflictVariant::Rail,
+        COL_W,
+        ROW_H,
+        GAP_H,
+        1,
+        ROW_H * 3.0 - GAP_H,
         CONFLICT_TOP_INSET_DEFAULT,
     );
     assert!(m.y + m.height <= ROW_H * 3.0 - GAP_H);
@@ -197,8 +239,14 @@ fn form_survives_swap_when_no_hidden_course_remains() {
 
 #[test]
 fn form_prefers_engine_variant_when_hidden_exists() {
-    assert_eq!(ConflictVariant::Fold, cluster_form("fold", Some(ConflictVariant::Fold), false));
-    assert_eq!(ConflictVariant::Stack, cluster_form("fold", Some(ConflictVariant::Stack), false));
+    assert_eq!(
+        ConflictVariant::Fold,
+        cluster_form("fold", Some(ConflictVariant::Fold), false)
+    );
+    assert_eq!(
+        ConflictVariant::Stack,
+        cluster_form("fold", Some(ConflictVariant::Stack), false)
+    );
 }
 
 // ===== foldEligible = drawList 非空 && topLayer.size>=2(ConflictCard.kt:540-545) =====
@@ -207,18 +255,39 @@ fn form_prefers_engine_variant_when_hidden_exists() {
 fn fold_eligible_requires_multi_member_first_chain_layer() {
     let strip = vec![c(1, 1, 1, 3), c(2, 1, 4, 3), c(3, 1, 1, 4)];
     let strip_laid = layout_cluster(
-        &ConflictCluster { day: 1, courses: strip.clone() }, "fold", Some(1), Some(12), None,
+        &ConflictCluster {
+            day: 1,
+            courses: strip.clone(),
+        },
+        "fold",
+        Some(1),
+        Some(12),
+        None,
     );
     assert!(fold_eligible(&strip_laid, &strip));
     // override 切到单课层不改变 topLayer(仍取 chainGroups 首层 {1-3,4-6}) → 仍 true
     let single_top = layout_cluster(
-        &ConflictCluster { day: 1, courses: strip.clone() }, "fold", Some(3), Some(12), None,
+        &ConflictCluster {
+            day: 1,
+            courses: strip.clone(),
+        },
+        "fold",
+        Some(3),
+        Some(12),
+        None,
     );
     assert!(fold_eligible(&single_top, &strip));
     // 经典完全重叠: 首层单课 → false
     let classic = vec![c(1, 1, 1, 3), c(2, 1, 1, 3)];
     let classic_laid = layout_cluster(
-        &ConflictCluster { day: 1, courses: classic.clone() }, "fold", None, Some(12), None,
+        &ConflictCluster {
+            day: 1,
+            courses: classic.clone(),
+        },
+        "fold",
+        None,
+        Some(12),
+        None,
     );
     assert!(!fold_eligible(&classic_laid, &classic));
     assert!(!fold_eligible(&[], &[]));
@@ -292,7 +361,11 @@ fn fold_switch_hit_area_fold_covers_flap_and_cutout_36dp() {
 
 #[test]
 fn fold_switch_hit_area_non_fold_variants_are_not_tappable() {
-    for variant in [ConflictVariant::Stack, ConflictVariant::Rail, ConflictVariant::None] {
+    for variant in [
+        ConflictVariant::Stack,
+        ConflictVariant::Rail,
+        ConflictVariant::None,
+    ] {
         let (w, h) = fold_switch_hit_area(variant, 60.0, 120.0, FOLD_SIZE_DP);
         assert_eq!(w.to_bits(), 0.0f32.to_bits());
         assert_eq!(h.to_bits(), 0.0f32.to_bits());
@@ -338,7 +411,9 @@ fn strip_cluster() -> ConflictCluster {
     }
 }
 
-fn fold_laid(top_override: Option<i64>) -> Vec<sleepy_app::screens::schedule::conflict::LaidOutCourse> {
+fn fold_laid(
+    top_override: Option<i64>,
+) -> Vec<sleepy_app::screens::schedule::conflict::LaidOutCourse> {
     layout_cluster(&strip_cluster(), "fold", top_override, Some(12), None)
 }
 
@@ -354,7 +429,9 @@ fn fold_end_state_sunk_chain_members_hidden_so_dash_outline_covers_them() {
     let mut marks: Vec<i64> = order
         .iter()
         .filter_map(|it| match it {
-            CourseDrawItem::Mark { hidden_course_id, .. } => Some(*hidden_course_id),
+            CourseDrawItem::Mark {
+                hidden_course_id, ..
+            } => Some(*hidden_course_id),
             _ => None,
         })
         .collect();
@@ -390,7 +467,10 @@ fn fold_strip_state_unchanged_when_strip_on_top() {
 
 #[test]
 fn fold_partial_overlap_pair_both_directions_hidden_with_real_switch_target() {
-    let cluster = ConflictCluster { day: 3, courses: vec![c(20, 3, 1, 3), c(21, 3, 2, 4)] };
+    let cluster = ConflictCluster {
+        day: 3,
+        courses: vec![c(20, 3, 1, 3), c(21, 3, 2, 4)],
+    };
     let default = layout_cluster(&cluster, "fold", None, Some(12), None);
     let d_by = |id: i64| default.iter().find(|l| l.course.id == id).unwrap();
     assert!(!d_by(21).hidden);
@@ -407,7 +487,9 @@ fn fold_partial_overlap_pair_both_directions_hidden_with_real_switch_target() {
         overlay_mark_order(laid)
             .iter()
             .filter_map(|it| match it {
-                CourseDrawItem::Mark { hidden_course_id, .. } => Some(*hidden_course_id),
+                CourseDrawItem::Mark {
+                    hidden_course_id, ..
+                } => Some(*hidden_course_id),
                 _ => None,
             })
             .collect()
@@ -439,7 +521,10 @@ fn fold_partial_overlap_chain_of_three_every_non_front_layer_hidden() {
 
 #[test]
 fn fold_classic_pair_overlapped_hidden_semantics_unchanged() {
-    let cluster = ConflictCluster { day: 2, courses: vec![c(10, 2, 1, 3), c(11, 2, 1, 3)] };
+    let cluster = ConflictCluster {
+        day: 2,
+        courses: vec![c(10, 2, 1, 3), c(11, 2, 1, 3)],
+    };
     let laid = layout_cluster(&cluster, "fold", None, Some(12), None);
     let by = |id: i64| laid.iter().find(|l| l.course.id == id).unwrap();
     assert!(!by(10).hidden);

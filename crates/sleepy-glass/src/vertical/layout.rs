@@ -73,7 +73,10 @@ pub fn week_grid_row_top_px(
     break_after_rows: &BTreeSet<i32>,
     band_px: f32,
 ) -> f32 {
-    let crossed = break_after_rows.iter().filter(|r| **r + 1 <= row_index).count();
+    let crossed = break_after_rows
+        .iter()
+        .filter(|r| **r + 1 <= row_index)
+        .count();
     body_top + gap_h + row_index as f32 * (slot_h_px + gap_h) + crossed as f32 * band_px
 }
 

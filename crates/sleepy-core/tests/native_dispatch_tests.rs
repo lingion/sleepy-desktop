@@ -50,8 +50,13 @@ fn case_l_v2_rejected_with_upgrade_message() {
 #[test]
 fn case_m_magic_variants_all_hit() {
     let variants = [
-        "#SLEEPY-V1", "# sleepy-v1", "##sleepy-v1", "#sleepy v1",
-        "＃sleepy-v1", "#sleepy－v1", "#sleepy-v1。",
+        "#SLEEPY-V1",
+        "# sleepy-v1",
+        "##sleepy-v1",
+        "#sleepy v1",
+        "＃sleepy-v1",
+        "#sleepy－v1",
+        "#sleepy-v1。",
     ];
     for v in variants {
         let doc = format!("{v}\nC高数|1|1-2|1-16");
@@ -63,7 +68,10 @@ fn case_m_magic_variants_all_hit() {
 // §6.3-N: 微信长转发头
 #[test]
 fn case_n_long_forward_header_hit() {
-    let chatter = (1..=20).map(|i| format!("转发第 {i} 行")).collect::<Vec<_>>().join("\n");
+    let chatter = (1..=20)
+        .map(|i| format!("转发第 {i} 行"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let doc = format!("{chatter}\n#sleepy-v1\nC高数|1|1-2|1-16");
     let pr = parse_or_err(&doc).unwrap();
     assert_eq!(1, pr.courses.len());
@@ -107,6 +115,11 @@ fn case_r_real_samples_reverse_matrix() {
         "高数 张三 周一 1-2",
     ];
     for s in samples {
-        assert_eq!(-1, detect_version(s.trim()), "sample: {}", &s.chars().take(30).collect::<String>());
+        assert_eq!(
+            -1,
+            detect_version(s.trim()),
+            "sample: {}",
+            &s.chars().take(30).collect::<String>()
+        );
     }
 }

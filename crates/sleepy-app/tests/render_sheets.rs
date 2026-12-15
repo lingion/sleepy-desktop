@@ -6,8 +6,7 @@
 //! = LiquidGlass && glass_host 在场, 由 header_background 的 host 入参表达。
 
 use sleepy_app::render::sheets::{
-    header_background, share_divider_color, share_divider_count, sheet_top_corner,
-    time_chip_corner,
+    header_background, share_divider_color, share_divider_count, sheet_top_corner, time_chip_corner,
 };
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_core::prefs::store::UiStyle;

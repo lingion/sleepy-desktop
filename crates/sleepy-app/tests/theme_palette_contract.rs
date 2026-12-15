@@ -347,12 +347,17 @@ const SLATE_DARK: [(ColorRole, u32); 30] = [
     (ColorRole::OnErrorContainer, 0xFFFFDAD6),
 ];
 
-fn assert_scheme(scheme: &sleepy_app::theme::palette::WakeUpColorScheme, table: &[(ColorRole, u32); 30], label: &str) {
+fn assert_scheme(
+    scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+    table: &[(ColorRole, u32); 30],
+    label: &str,
+) {
     assert_eq!(scheme.roles().len(), 30, "{label}: 角色数必须为源全量 30");
     for (i, (role, expected)) in table.iter().enumerate() {
         assert_eq!(scheme.roles()[i].0, *role, "{label}: 第 {i} 角色顺序漂移");
         assert_eq!(
-            argb(scheme.get(*role)), *expected,
+            argb(scheme.get(*role)),
+            *expected,
             "{label}: {role:?} 期望 0x{expected:08X}"
         );
     }
@@ -360,52 +365,92 @@ fn assert_scheme(scheme: &sleepy_app::theme::palette::WakeUpColorScheme, table: 
 
 #[test]
 fn default_light_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::light_scheme(), &DEFAULT_LIGHT, "default/light");
+    assert_scheme(
+        &sleepy_app::theme::palette::light_scheme(),
+        &DEFAULT_LIGHT,
+        "default/light",
+    );
 }
 
 #[test]
 fn default_dark_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::dark_scheme(), &DEFAULT_DARK, "default/dark");
+    assert_scheme(
+        &sleepy_app::theme::palette::dark_scheme(),
+        &DEFAULT_DARK,
+        "default/dark",
+    );
 }
 
 #[test]
 fn spring_light_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::spring_light(), &SPRING_LIGHT, "spring/light");
+    assert_scheme(
+        &sleepy_app::theme::palette::spring_light(),
+        &SPRING_LIGHT,
+        "spring/light",
+    );
 }
 
 #[test]
 fn spring_dark_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::spring_dark(), &SPRING_DARK, "spring/dark");
+    assert_scheme(
+        &sleepy_app::theme::palette::spring_dark(),
+        &SPRING_DARK,
+        "spring/dark",
+    );
 }
 
 #[test]
 fn ocean_light_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::ocean_light(), &OCEAN_LIGHT, "ocean/light");
+    assert_scheme(
+        &sleepy_app::theme::palette::ocean_light(),
+        &OCEAN_LIGHT,
+        "ocean/light",
+    );
 }
 
 #[test]
 fn ocean_dark_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::ocean_dark(), &OCEAN_DARK, "ocean/dark");
+    assert_scheme(
+        &sleepy_app::theme::palette::ocean_dark(),
+        &OCEAN_DARK,
+        "ocean/dark",
+    );
 }
 
 #[test]
 fn peach_light_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::peach_light(), &PEACH_LIGHT, "peach/light");
+    assert_scheme(
+        &sleepy_app::theme::palette::peach_light(),
+        &PEACH_LIGHT,
+        "peach/light",
+    );
 }
 
 #[test]
 fn peach_dark_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::peach_dark(), &PEACH_DARK, "peach/dark");
+    assert_scheme(
+        &sleepy_app::theme::palette::peach_dark(),
+        &PEACH_DARK,
+        "peach/dark",
+    );
 }
 
 #[test]
 fn slate_light_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::slate_light(), &SLATE_LIGHT, "slate/light");
+    assert_scheme(
+        &sleepy_app::theme::palette::slate_light(),
+        &SLATE_LIGHT,
+        "slate/light",
+    );
 }
 
 #[test]
 fn slate_dark_all_roles_bit_exact() {
-    assert_scheme(&sleepy_app::theme::palette::slate_dark(), &SLATE_DARK, "slate/dark");
+    assert_scheme(
+        &sleepy_app::theme::palette::slate_dark(),
+        &SLATE_DARK,
+        "slate/dark",
+    );
 }
 
 #[test]
@@ -427,7 +472,13 @@ fn preset_keys_and_names_match_source() {
 
 #[test]
 fn by_key_unknown_or_null_falls_back_to_default() {
-    for key in [None, Some(""), Some("nope"), Some(KEY_SYSTEM), Some("custom:abc")] {
+    for key in [
+        None,
+        Some(""),
+        Some("nope"),
+        Some(KEY_SYSTEM),
+        Some("custom:abc"),
+    ] {
         let p: ThemePreset = by_key(key);
         assert_eq!(p.key, KEY_DEFAULT, "by_key({key:?}) 必须回落 Default");
     }
@@ -457,8 +508,10 @@ fn wake_to_m3_mapping_is_same_name_same_value_identity() {
             let mapped = sleepy_app::theme::palette::wake_to_m3(scheme);
             for role in ColorRole::ALL {
                 assert_eq!(
-                    argb(mapped.get(role)), argb(scheme.get(role)),
-                    "{} {label} {role:?} 映射必须同名同值", p.key
+                    argb(mapped.get(role)),
+                    argb(scheme.get(role)),
+                    "{} {label} {role:?} 映射必须同名同值",
+                    p.key
                 );
             }
         }

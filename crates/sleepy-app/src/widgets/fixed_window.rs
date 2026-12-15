@@ -107,7 +107,12 @@ pub fn window(
     footer_h: f32,
 ) -> WindowResult {
     if entries.is_empty() {
-        return WindowResult { visible: Vec::new(), footer: false, hidden_ahead_courses: 0, status: Status::None };
+        return WindowResult {
+            visible: Vec::new(),
+            footer: false,
+            hidden_ahead_courses: 0,
+            status: Status::None,
+        };
     }
 
     let anchor_idx = if mode == Mode::TimeWindow {
@@ -115,11 +120,16 @@ pub fn window(
             if entries.iter().all(|e| e.end_min.is_some())
                 && entries.iter().map(|e| e.end_min.unwrap()).max().unwrap() < now
             {
-                return WindowResult { visible: Vec::new(), footer: false, hidden_ahead_courses: 0, status: Status::AllDone };
+                return WindowResult {
+                    visible: Vec::new(),
+                    footer: false,
+                    hidden_ahead_courses: 0,
+                    status: Status::AllDone,
+                };
             }
-            let in_progress = entries.iter().position(|e| {
-                matches!((e.start_min, e.end_min), (Some(s), Some(en)) if s <= now && now < en)
-            });
+            let in_progress = entries.iter().position(
+                |e| matches!((e.start_min, e.end_min), (Some(s), Some(en)) if s <= now && now < en),
+            );
             match in_progress {
                 Some(idx) => idx,
                 None => entries
@@ -140,28 +150,52 @@ pub fn window(
     let tail = &entries[anchor_idx..];
     let full = greedy(tail, avail_h, gap_dp, true);
     if full.len() == tail.len() {
-        return WindowResult { visible: full, footer: false, hidden_ahead_courses: 0, status: Status::None };
+        return WindowResult {
+            visible: full,
+            footer: false,
+            hidden_ahead_courses: 0,
+            status: Status::None,
+        };
     }
 
     // footerH=0 → 填满档: 底部条高已在 availH 外恒扣, 装得下几行画几行, 隐藏课只点亮胶囊。
     if footer_h <= 0.0 {
         let hidden = hidden_courses(entries, anchor_idx + full.len());
-        return WindowResult { visible: full, footer: true, hidden_ahead_courses: hidden, status: Status::None };
+        return WindowResult {
+            visible: full,
+            footer: true,
+            hidden_ahead_courses: hidden,
+            status: Status::None,
+        };
     }
 
     let with_footer = greedy(tail, avail_h - footer_h, gap_dp, false);
     if with_footer.is_empty() {
         let hidden = hidden_courses(entries, anchor_idx + full.len());
-        WindowResult { visible: full, footer: false, hidden_ahead_courses: hidden, status: Status::None }
+        WindowResult {
+            visible: full,
+            footer: false,
+            hidden_ahead_courses: hidden,
+            status: Status::None,
+        }
     } else {
         let hidden = hidden_courses(entries, anchor_idx + with_footer.len());
-        WindowResult { visible: with_footer, footer: true, hidden_ahead_courses: hidden, status: Status::None }
+        WindowResult {
+            visible: with_footer,
+            footer: true,
+            hidden_ahead_courses: hidden,
+            status: Status::None,
+        }
     }
 }
 
 /// hiddenCourses(:127-128): 自截断下标起的课程总数。
 fn hidden_courses(entries: &[WindowEntry], from_index: usize) -> i32 {
-    entries.iter().skip(from_index).map(|e| e.row.courses.len() as i32).sum()
+    entries
+        .iter()
+        .skip(from_index)
+        .map(|e| e.row.courses.len() as i32)
+        .sum()
 }
 
 /// greedy(:131-148): 连续段贪心; force_first=true 首行无条件保留(锚行超高底裁)。
@@ -176,7 +210,11 @@ fn greedy(tail: &[WindowEntry], budget: f32, gap_dp: f32, force_first: bool) -> 
     let mut out: Vec<WindowEntry> = Vec::with_capacity(tail.len());
     let mut used = 0.0f32;
     for e in tail {
-        let add = if out.is_empty() { e.height_dp } else { gap_dp + e.height_dp };
+        let add = if out.is_empty() {
+            e.height_dp
+        } else {
+            gap_dp + e.height_dp
+        };
         if out.is_empty() || used + add <= budget + 0.01 {
             out.push(e.clone());
             used += add;

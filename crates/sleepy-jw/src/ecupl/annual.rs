@@ -38,7 +38,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     if !has_annual || !re_list_table_contains(source) {
         return ecupl_script::generate(source);
     }
-    let Some(marshal) = annual_marshal else { return Vec::new() };
+    let Some(marshal) = annual_marshal else {
+        return Vec::new();
+    };
     let Some(origin) = marshal.first().copied().filter(|v| (2..=54).contains(v)) else {
         return Vec::new();
     };
@@ -53,11 +55,12 @@ pub fn generate(source: &str) -> Vec<Course> {
         return Vec::new();
     };
     // 6.6.2 ECUPLParser.OooOOo0 year-wrap branch: extra week when Dec 31 is Saturday.
-    let year_offset = if NaiveDate::from_ymd_opt(year, 12, 31).map(|d| d.weekday()) == Some(Weekday::Sat) {
-        55
-    } else {
-        54
-    };
+    let year_offset =
+        if NaiveDate::from_ymd_opt(year, 12, 31).map(|d| d.weekday()) == Some(Weekday::Sat) {
+            55
+        } else {
+            54
+        };
     let transform = |bitmap: &str| -> String {
         if bitmap.chars().any(|c| c != '0' && c != '1') || bitmap.len() < (origin - 1) as usize {
             return String::new();
@@ -101,7 +104,10 @@ pub fn generate(source: &str) -> Vec<Course> {
 pub fn confidence(source: &str) -> i32 {
     if re_list_table_contains(source) && has_annual_schedule_data(source) {
         let script = ScriptSource::new(source);
-        if !script.matches(r"new\s+CourseTable\s*\(\s*\d{4}\s*,\s*\d+\s*\)").is_empty() {
+        if !script
+            .matches(r"new\s+CourseTable\s*\(\s*\d{4}\s*,\s*\d+\s*\)")
+            .is_empty()
+        {
             return 100;
         }
     }
@@ -109,13 +115,22 @@ pub fn confidence(source: &str) -> i32 {
     if re_list_table_contains(source) {
         hits += 3;
     }
-    if regex(r"<td[^>]*>([^<]*(?:法|律|学|课)[^<]*)</td>").is_match(source).unwrap_or(false) {
+    if regex(r"<td[^>]*>([^<]*(?:法|律|学|课)[^<]*)</td>")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits += 2;
     }
-    if regex(r"<td[^>]*>([^<]*(?:教授|老师|讲师|[一-龥]{2,4})[^<]*)</td>").is_match(source).unwrap_or(false) {
+    if regex(r"<td[^>]*>([^<]*(?:教授|老师|讲师|[一-龥]{2,4})[^<]*)</td>")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits += 1;
     }
-    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*(?:(单|双)|每周)?").is_match(source).unwrap_or(false) {
+    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*(?:(单|双)|每周)?")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits += 2;
     }
     match hits {
@@ -136,16 +151,28 @@ pub fn matched_features(source: &str) -> Vec<String> {
     if re_list_table_contains(source) {
         out.push("ecupl:r1-listTable".to_string());
     }
-    if regex(r"<td[^>]*>([^<]*(?:法|律|学|课)[^<]*)</td>").is_match(source).unwrap_or(false) {
+    if regex(r"<td[^>]*>([^<]*(?:法|律|学|课)[^<]*)</td>")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         out.push("ecupl:r3-courseName".to_string());
     }
-    if regex(r"<td[^>]*>([^<]*(?:教授|老师|讲师|[一-龥]{2,4})[^<]*)</td>").is_match(source).unwrap_or(false) {
+    if regex(r"<td[^>]*>([^<]*(?:教授|老师|讲师|[一-龥]{2,4})[^<]*)</td>")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         out.push("ecupl:r4-teacher".to_string());
     }
-    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*(?:(单|双)|每周)?").is_match(source).unwrap_or(false) {
+    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*(?:(单|双)|每周)?")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         out.push("ecupl:r9-weekRange".to_string());
     }
-    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*节?").is_match(source).unwrap_or(false) {
+    if regex(r"(\d+)\s*[-~]\s*(\d+)\s*节?")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         out.push("ecupl:r10-section".to_string());
     }
     if out.is_empty() {

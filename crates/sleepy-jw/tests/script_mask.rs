@@ -94,7 +94,10 @@ fn regex_after_control_flow_and_return_is_masked_as_data() {
     ] {
         let raw = format!("{prefix}/{fake}/g;");
         let (_, code) = mask::read(&raw);
-        assert!(!code.contains("TaskActivity"), "prefix {prefix:?} leaked regex body");
+        assert!(
+            !code.contains("TaskActivity"),
+            "prefix {prefix:?} leaked regex body"
+        );
     }
 }
 

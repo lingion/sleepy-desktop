@@ -20,14 +20,26 @@ fn settings_family_resolves_verbatim_zh() {
     assert_eq!(resolve_string("theme_appearance"), "外观");
     assert_eq!(resolve_string("appearance_section_theme"), "主题色彩");
     assert_eq!(resolve_string("appearance_section_dock_theme"), "界面风格");
-    assert_eq!(resolve_string("appearance_section_course_color"), "课程配色");
+    assert_eq!(
+        resolve_string("appearance_section_course_color"),
+        "课程配色"
+    );
     assert_eq!(resolve_string("settings_appearance_navigation"), "底部导航");
     assert_eq!(resolve_string("settings_grid_sub_info"), "网格卡片副信息");
     assert_eq!(resolve_string("settings_holiday_style"), "灰显样式");
-    assert_eq!(resolve_string("settings_table_reminder_scope"), "需要提醒的课表");
-    assert_eq!(resolve_string("settings_reminder_permissions_attention"), "提醒权限需要处理");
+    assert_eq!(
+        resolve_string("settings_table_reminder_scope"),
+        "需要提醒的课表"
+    );
+    assert_eq!(
+        resolve_string("settings_reminder_permissions_attention"),
+        "提醒权限需要处理"
+    );
     assert_eq!(resolve_string("settings_visible_days"), "显示星期");
-    assert_eq!(resolve_string("settings_week_two_column_balance"), "按课程数平衡");
+    assert_eq!(
+        resolve_string("settings_week_two_column_balance"),
+        "按课程数平衡"
+    );
 }
 
 #[test]
@@ -43,9 +55,15 @@ fn manage_import_edit_family_resolves_verbatim_zh() {
     assert_eq!(resolve_string("import_ai"), "AI 截图转换");
     assert_eq!(resolve_string("import_existing"), "从现有课表");
     assert_eq!(resolve_string("import_parse"), "预览导入");
-    assert_eq!(resolve_string("import_missing_target"), "没有其他可用课表，请先添加课表");
+    assert_eq!(
+        resolve_string("import_missing_target"),
+        "没有其他可用课表，请先添加课表"
+    );
     assert_eq!(resolve_string("edit_policy_detach_copy"), "只改本课表作息");
-    assert_eq!(resolve_string("edit_policy_create_new"), "新建独立作息表并绑定");
+    assert_eq!(
+        resolve_string("edit_policy_create_new"),
+        "新建独立作息表并绑定"
+    );
 }
 
 #[test]
@@ -57,7 +75,10 @@ fn backup_about_reminder_family_resolves_verbatim_zh() {
     assert_eq!(resolve_string("backup_local_create"), "创建完整备份");
     assert_eq!(resolve_string("backup_local_restore"), "从备份恢复");
     assert_eq!(resolve_string("backup_webdav_card"), "WebDAV 备份");
-    assert_eq!(resolve_string("about_version_detail"), "版本 %1$s（构建 %2$d）");
+    assert_eq!(
+        resolve_string("about_version_detail"),
+        "版本 %1$s（构建 %2$d）"
+    );
     assert_eq!(resolve_string("about_update_check"), "自动检查更新");
     assert_eq!(resolve_string("about_source"), "开源地址");
     assert_eq!(resolve_string("about_license_title"), "开源声明");
@@ -85,9 +106,18 @@ fn backup_about_reminder_family_resolves_verbatim_zh() {
 fn widget_family_resolves_verbatim_zh_and_desktop_new() {
     assert_eq!(resolve_string("today_today"), "今天");
     assert_eq!(resolve_string("today_nav_back_to_today"), "回到今天");
-    assert_eq!(resolve_string("schedule_nearest_busy_day"), "最近有课的一天");
-    assert_eq!(resolve_string("widget_manage_title"), "添加或管理桌面小组件");
-    assert_eq!(resolve_string("widget_manage_entry"), "添加或管理桌面小组件");
+    assert_eq!(
+        resolve_string("schedule_nearest_busy_day"),
+        "最近有课的一天"
+    );
+    assert_eq!(
+        resolve_string("widget_manage_title"),
+        "添加或管理桌面小组件"
+    );
+    assert_eq!(
+        resolve_string("widget_manage_entry"),
+        "添加或管理桌面小组件"
+    );
     assert_eq!(resolve_string("widget_gallery_title"), "添加小组件");
     // N2: 五大档标签逐字对 values-zh-rCN(:3/7/8/9/11), 无「· 大」后缀;
     // 尺寸区分归画廊 collapsed_display_name, 禁给键加后缀。
@@ -95,9 +125,18 @@ fn widget_family_resolves_verbatim_zh_and_desktop_new() {
     assert_eq!(resolve_string("widget_twoday_label"), "最近两天");
     assert_eq!(resolve_string("widget_week_grid_label"), "本周课表（网格）");
     assert_eq!(resolve_string("widget_week_list_label"), "本周课表（列表）");
-    assert_eq!(resolve_string("widget_week_view_label"), "本周课表（周视图）");
-    assert_eq!(resolve_string("widget_week_grid_vertical_label"), "本周课表（竖向七天）· 4×2");
-    assert_eq!(resolve_string("widget_edit_default_label"), "默认（跟随当前课表）");
+    assert_eq!(
+        resolve_string("widget_week_view_label"),
+        "本周课表（周视图）"
+    );
+    assert_eq!(
+        resolve_string("widget_week_grid_vertical_label"),
+        "本周课表（竖向七天）· 4×2"
+    );
+    assert_eq!(
+        resolve_string("widget_edit_default_label"),
+        "默认（跟随当前课表）"
+    );
     assert_eq!(resolve_string("widget_edit_alias"), "课程名显示");
     assert_eq!(resolve_string("widget_edit_schedule"), "呈现的课表");
     assert_eq!(resolve_string("widget_edit_scroll"), "滚动方式");
@@ -105,15 +144,27 @@ fn widget_family_resolves_verbatim_zh_and_desktop_new() {
     assert_eq!(resolve_string("widget_edit_appearance"), "小组件外观");
     assert_eq!(resolve_string("widget_appearance_reset"), "恢复默认外观");
     assert_eq!(resolve_string("widget_wide_vertical"), "竖向七天，逐节推进");
-    assert_eq!(resolve_string("widget_wide_horizontal"), "横向三天，逐日推进");
+    assert_eq!(
+        resolve_string("widget_wide_horizontal"),
+        "横向三天，逐日推进"
+    );
     assert_eq!(resolve_string("widget_wide_label_left"), "星期标签放左侧");
     assert_eq!(resolve_string("widget_wide_label_right"), "星期标签放右侧");
-    assert_eq!(resolve_string("widget_wide_grid_empty"), "当前预览日期内没有课程");
+    assert_eq!(
+        resolve_string("widget_wide_grid_empty"),
+        "当前预览日期内没有课程"
+    );
     // widgets-2 §7 四键 desktop_new 建议文案。
     assert_eq!(resolve_string("settings_widget_always_on_top"), "总在最前");
     assert_eq!(resolve_string("settings_widget_click_through"), "点击穿透");
-    assert_eq!(resolve_string("settings_widget_position_locked"), "锁定位置");
-    assert_eq!(resolve_string("widget_create_floating_title"), "创建悬浮小窗");
+    assert_eq!(
+        resolve_string("settings_widget_position_locked"),
+        "锁定位置"
+    );
+    assert_eq!(
+        resolve_string("widget_create_floating_title"),
+        "创建悬浮小窗"
+    );
 }
 
 #[test]
@@ -160,12 +211,22 @@ fn unknown_key_falls_back_to_itself_but_known_never_leaks() {
     // 未知键原样返回(数据面文本不误伤); 已知键必须出中文。
     assert_eq!(resolve_string("高等数学"), "高等数学");
     for key in [
-        "settings_language", "settings_undo_mode", "backup_description",
-        "import_parse", "edit_policy_sync", "time_slot_rows", "reminder_master",
-        "widget_edit_wide_grid", "widget_wide_vertical", "settings_widget_always_on_top",
+        "settings_language",
+        "settings_undo_mode",
+        "backup_description",
+        "import_parse",
+        "edit_policy_sync",
+        "time_slot_rows",
+        "reminder_master",
+        "widget_edit_wide_grid",
+        "widget_wide_vertical",
+        "settings_widget_always_on_top",
     ] {
         let out = resolve_string(key);
         assert_ne!(out, key, "已知键 {key} 不得透传");
-        assert!(out.chars().any(|c| c > '\u{4E00}'), "已知键 {key} 应出中文: {out}");
+        assert!(
+            out.chars().any(|c| c > '\u{4E00}'),
+            "已知键 {key} 应出中文: {out}"
+        );
     }
 }

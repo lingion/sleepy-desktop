@@ -10,7 +10,12 @@ fn left_peek_rounds_inner_right_edge() {
     let c = peek_corner_radii(-1, 1.0);
     assert_eq!(
         c,
-        PeekCorners { top_left: 0.0, top_right: 16.0, bottom_right: 16.0, bottom_left: 0.0 }
+        PeekCorners {
+            top_left: 0.0,
+            top_right: 16.0,
+            bottom_right: 16.0,
+            bottom_left: 0.0
+        }
     );
 }
 
@@ -19,7 +24,12 @@ fn right_peek_rounds_inner_left_edge() {
     let c = peek_corner_radii(1, 1.0);
     assert_eq!(
         c,
-        PeekCorners { top_left: 16.0, top_right: 0.0, bottom_right: 0.0, bottom_left: 16.0 }
+        PeekCorners {
+            top_left: 16.0,
+            top_right: 0.0,
+            bottom_right: 0.0,
+            bottom_left: 16.0
+        }
     );
 }
 

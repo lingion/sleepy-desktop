@@ -124,8 +124,10 @@ fn glass_targets_carry_border_rgb_from_dock_hairline() {
             ThemeVariant::GlassDark => {
                 assert_eq!(meta.border_rgb8, Some([255, 255, 255]), "{}", t.id)
             }
-            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
-            | ThemeVariant::CustomLight | ThemeVariant::CustomDark => {
+            ThemeVariant::ClassicLight
+            | ThemeVariant::ClassicDark
+            | ThemeVariant::CustomLight
+            | ThemeVariant::CustomDark => {
                 assert_eq!(meta.border_rgb8, None, "{}", t.id)
             }
         }
@@ -152,8 +154,10 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
         let expected = match t.theme {
             ThemeVariant::GlassLight => Some(-1),
             ThemeVariant::GlassDark => Some(1),
-            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
-            | ThemeVariant::CustomLight | ThemeVariant::CustomDark => None,
+            ThemeVariant::ClassicLight
+            | ThemeVariant::ClassicDark
+            | ThemeVariant::CustomLight
+            | ThemeVariant::CustomDark => None,
         };
         assert_eq!(meta.growth_direction, expected, "{}", t.id);
     }
@@ -191,9 +195,10 @@ fn glass_frames_differ_from_classic_frames() {
     // 逐图元相同, 容差策略四条玻璃规则空转。锁帧组装序列化图元差异
     // (纯 CPU, 本机禁 GPU 下唯一可执行判别面)。
     let all = targets::golden_targets();
-    for glass in all.iter().filter(|t| {
-        matches!(t.theme, ThemeVariant::GlassLight | ThemeVariant::GlassDark)
-    }) {
+    for glass in all
+        .iter()
+        .filter(|t| matches!(t.theme, ThemeVariant::GlassLight | ThemeVariant::GlassDark))
+    {
         // 双栏壳基线即官方 NavigationRail (非玻璃控件), 玻璃与经典同帧
         // 是基线行为, 不锁差异; 单栏底栏与五形态小窗才是玻璃分叉面。
         if glass.family == GoldenFamily::Shell && glass.width >= 600 {
@@ -226,11 +231,7 @@ fn glass_frames_differ_from_classic_frames() {
         // 显式 clear 后再 drop (与 render_entry_frame_composition 同口径)。
         c.textures_delta.clear();
         g.textures_delta.clear();
-        assert!(
-            !same,
-            "{}: 玻璃与经典帧不得逐图元相同 (D1)",
-            glass.id
-        );
+        assert!(!same, "{}: 玻璃与经典帧不得逐图元相同 (D1)", glass.id);
     }
 }
 
@@ -277,17 +278,28 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     // P1 组一律带 blocked_by, 禁静默丢弃。
     for g in doc["groups"].as_array().unwrap() {
         if !g["enabled"].as_bool().unwrap_or(false) {
-            assert!(g["blocked_by"].as_str().is_some_and(|s| !s.is_empty()),
-                "P1 组 {} 必须记 blocked_by", g["id"]);
+            assert!(
+                g["blocked_by"].as_str().is_some_and(|s| !s.is_empty()),
+                "P1 组 {} 必须记 blocked_by",
+                g["id"]
+            );
         }
     }
     let total = golden_targets().len();
     assert_eq!(total, 136, "P0 目标数 = 壳48 + 导航16 + 小窗60 + 竖排12");
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {
-        assert!(!t.id.contains("cards"), "Cards P1 未接线, 不应产目标: {}", t.id);
+        assert!(
+            !t.id.contains("cards"),
+            "Cards P1 未接线, 不应产目标: {}",
+            t.id
+        );
         assert!(!t.id.starts_with("import/"), "导入预览 P1 未接线: {}", t.id);
-        assert!(!t.id.starts_with("settings/"), "设置子页 P1 未接线: {}", t.id);
+        assert!(
+            !t.id.starts_with("settings/"),
+            "设置子页 P1 未接线: {}",
+            t.id
+        );
     }
 }
 
@@ -317,7 +329,9 @@ fn render_entry_frame_composition_is_wired() {
 fn png_encoder_roundtrips_and_rejects_bad_dimensions() {
     // 手写 PNG 编码器契约: 8bit RGBA 非交错, compare.py read_png_rgba
     // 直接可解; 尺寸与数据长不符显式报错, 禁静默截断。
-    let rgba: Vec<u8> = vec![10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 0, 255, 0, 0, 255];
+    let rgba: Vec<u8> = vec![
+        10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 0, 255, 0, 0, 255,
+    ];
     let png = targets::encode_png_rgba(2, 2, &rgba).expect("2x2 rgba encode");
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     // IHDR 宽高/位深/彩色类型逐字段核对 (compare.py 同口径)。

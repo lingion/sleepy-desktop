@@ -35,8 +35,11 @@ pub const SKIP_REQUEST_HEADERS: [&str; 6] = [
 /// 拦截门 (SepXrwRequestInterceptor.kt:168-169): 仅 sep.ucas.ac.cn 的 GET,
 /// host 与 method 都忽略大小写; null 不放行。POST /slogin 实测与 XRW 无关。
 pub fn should_proxy(host: Option<&str>, method: Option<&str>) -> bool {
-    host.map(|h| h.eq_ignore_ascii_case(SEP_HOST)).unwrap_or(false)
-        && method.map(|m| m.eq_ignore_ascii_case("GET")).unwrap_or(false)
+    host.map(|h| h.eq_ignore_ascii_case(SEP_HOST))
+        .unwrap_or(false)
+        && method
+            .map(|m| m.eq_ignore_ascii_case("GET"))
+            .unwrap_or(false)
 }
 
 /// Content-Type → (mimeType, encoding) (SepXrwRequestInterceptor.kt:175-182)。
@@ -49,7 +52,11 @@ pub fn content_type_parts(ct: Option<&str>) -> (String, Option<String>) {
         return ("text/html".to_string(), None);
     }
     let mime_raw = ct.split(';').next().unwrap_or("").trim();
-    let mime = if mime_raw.is_empty() { "text/html" } else { mime_raw };
+    let mime = if mime_raw.is_empty() {
+        "text/html"
+    } else {
+        mime_raw
+    };
     // substringAfter(';',"") → substringAfter("charset=","") → substringBefore(';')
     let after_semi = ct.split_once(';').map(|(_, rest)| rest).unwrap_or("");
     let charset = after_semi
@@ -266,7 +273,9 @@ fn join_url(base: &str, spec: &str) -> Option<String> {
             b.scheme,
             b.authority,
             normalize_empty_path(&b.path),
-            rest.split_once('#').map(|(q, f)| format!("{q}#{f}")).unwrap_or_else(|| rest.to_string())
+            rest.split_once('#')
+                .map(|(q, f)| format!("{q}#{f}"))
+                .unwrap_or_else(|| rest.to_string())
         ));
     }
     if let Some(fragment) = spec.strip_prefix('#') {
@@ -342,7 +351,12 @@ fn split_url(url: &str) -> Option<UrlParts<'_>> {
         return None;
     }
     let (path, qf) = split_path_query(path_qf);
-    Some(UrlParts { scheme, authority, path, query_fragment: qf })
+    Some(UrlParts {
+        scheme,
+        authority,
+        path,
+        query_fragment: qf,
+    })
 }
 
 fn split_authority(rest: &str) -> (&str, &str) {
@@ -360,7 +374,11 @@ fn split_path_query(s: &str) -> (&str, &str) {
 }
 
 fn normalize_empty_path(path: &str) -> String {
-    if path.is_empty() { "/".to_string() } else { path.to_string() }
+    if path.is_empty() {
+        "/".to_string()
+    } else {
+        path.to_string()
+    }
 }
 
 /// RFC 3986 §5.2.4。

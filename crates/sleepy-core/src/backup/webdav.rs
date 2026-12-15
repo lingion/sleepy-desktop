@@ -80,7 +80,11 @@ impl WebDavFailure {
             Some(code) => format!("WebDAV request failed: {} ({code})", kind.name()),
             None => format!("WebDAV request failed: {}", kind.name()),
         };
-        Self { kind, status_code, message }
+        Self {
+            kind,
+            status_code,
+            message,
+        }
     }
 
     pub fn message(&self) -> &str {
@@ -189,8 +193,8 @@ impl ReqwestTransport {
 
 impl WebDavTransport for ReqwestTransport {
     fn execute(&self, request: &DavRequest) -> io::Result<DavResponse> {
-        let method = reqwest::Method::from_bytes(request.method.as_bytes())
-            .map_err(io::Error::other)?;
+        let method =
+            reqwest::Method::from_bytes(request.method.as_bytes()).map_err(io::Error::other)?;
         let mut builder = self.client.request(method, request.url.clone());
         for (name, value) in &request.headers {
             builder = builder.header(name.as_str(), value.as_str());
@@ -226,7 +230,11 @@ impl<T: WebDavTransport> WebDavClient<T> {
         &self.transport
     }
 
-    pub fn test_connection(&self, config: &WebDavConfig, password: &str) -> Result<(), WebDavError> {
+    pub fn test_connection(
+        &self,
+        config: &WebDavConfig,
+        password: &str,
+    ) -> Result<(), WebDavError> {
         let target = Target::resolve(config, password)?;
         let initial = self.execute(&build_request(
             &target.directory_url,
@@ -236,12 +244,16 @@ impl<T: WebDavTransport> WebDavClient<T> {
             &target,
         ))?;
         if initial.status == 207 {
-            let entries = parse_multi_status(&body_text(initial, MAX_XML_BYTES)?, &target.directory_url)?;
+            let entries =
+                parse_multi_status(&body_text(initial, MAX_XML_BYTES)?, &target.directory_url)?;
             if !entries
                 .iter()
                 .any(|e| e.collection && same_path(&e.url, &target.directory_url))
             {
-                return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
+                return Err(WebDavError::Failure(WebDavFailure::new(
+                    WebDavFailureKind::InvalidResponse,
+                    None,
+                )));
             }
             return Ok(());
         }
@@ -250,7 +262,8 @@ impl<T: WebDavTransport> WebDavClient<T> {
         }
 
         for folder_url in &target.directory_prefixes {
-            let response = self.execute(&build_request(folder_url, "MKCOL", None, None, &target))?;
+            let response =
+                self.execute(&build_request(folder_url, "MKCOL", None, None, &target))?;
             require_status(response.status, &[201, 405])?;
         }
 
@@ -262,12 +275,16 @@ impl<T: WebDavTransport> WebDavClient<T> {
             &target,
         ))?;
         require_status(verify.status, &[207])?;
-        let entries = parse_multi_status(&body_text(verify, MAX_XML_BYTES)?, &target.directory_url)?;
+        let entries =
+            parse_multi_status(&body_text(verify, MAX_XML_BYTES)?, &target.directory_url)?;
         if !entries
             .iter()
             .any(|e| e.collection && same_path(&e.url, &target.directory_url))
         {
-            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
+            return Err(WebDavError::Failure(WebDavFailure::new(
+                WebDavFailureKind::InvalidResponse,
+                None,
+            )));
         }
         Ok(())
     }
@@ -281,7 +298,10 @@ impl<T: WebDavTransport> WebDavClient<T> {
     ) -> Result<(), WebDavError> {
         validate_file_name(file_name)?;
         if bytes.len() as u64 > MAX_BACKUP_BYTES {
-            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
+            return Err(WebDavError::Failure(WebDavFailure::new(
+                WebDavFailureKind::FileTooLarge,
+                None,
+            )));
         }
         let target = Target::resolve(config, password)?;
         let file_url = add_path_segment(&target.directory_url, file_name);
@@ -309,7 +329,8 @@ impl<T: WebDavTransport> WebDavClient<T> {
             &target,
         ))?;
         require_status(response.status, &[207])?;
-        let entries = parse_multi_status(&body_text(response, MAX_XML_BYTES)?, &target.directory_url)?;
+        let entries =
+            parse_multi_status(&body_text(response, MAX_XML_BYTES)?, &target.directory_url)?;
         let mut backups: Vec<WebDavRemoteBackup> = entries
             .iter()
             .filter(|e| !e.collection && is_child_of(&e.url, &target.directory_url))
@@ -350,7 +371,10 @@ impl<T: WebDavTransport> WebDavClient<T> {
         let response = self.execute(&build_request(&file_url, "GET", None, None, &target))?;
         require_status(response.status, &[200])?;
         if response.content_length.unwrap_or(0) > MAX_BACKUP_BYTES {
-            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
+            return Err(WebDavError::Failure(WebDavFailure::new(
+                WebDavFailureKind::FileTooLarge,
+                None,
+            )));
         }
         Ok(read_limited(response.body, MAX_BACKUP_BYTES)?)
     }
@@ -371,7 +395,12 @@ fn build_request(
 ) -> DavRequest {
     let mut headers = vec![(
         "Accept".to_string(),
-        if method == "PROPFIND" { "application/xml" } else { "*/*" }.to_string(),
+        if method == "PROPFIND" {
+            "application/xml"
+        } else {
+            "*/*"
+        }
+        .to_string(),
     )];
     if !target.username.is_empty() {
         let credentials = format!("{}:{}", target.username, target.password);
@@ -382,10 +411,16 @@ fn build_request(
         headers.push(("Depth".to_string(), depth.to_string()));
     }
     if method == "PROPFIND" {
-        headers.push(("Content-Type".to_string(), "application/xml; charset=utf-8".to_string()));
+        headers.push((
+            "Content-Type".to_string(),
+            "application/xml; charset=utf-8".to_string(),
+        ));
     }
     if method == "PUT" {
-        headers.push(("Content-Type".to_string(), "application/octet-stream".to_string()));
+        headers.push((
+            "Content-Type".to_string(),
+            "application/octet-stream".to_string(),
+        ));
     }
     DavRequest {
         method: method.to_string(),
@@ -528,7 +563,11 @@ fn parse_multi_status(xml_text: &str, directory_url: &Url) -> Result<Vec<DavEntr
             .iter()
             .copied()
             .find(|e| e.local_name() == "resourcetype")
-            .map(|rt| rt.all_elements().iter().any(|e| e.local_name() == "collection"))
+            .map(|rt| {
+                rt.all_elements()
+                    .iter()
+                    .any(|e| e.local_name() == "collection")
+            })
             .unwrap_or(false);
         let size_bytes = prop_all
             .iter()
@@ -554,7 +593,10 @@ fn parse_multi_status(xml_text: &str, directory_url: &Url) -> Result<Vec<DavEntr
 
 /// Kotlin String.toLongOrNull: 可选符号 + 纯数字, 溢出/杂字符 → None。
 fn kotlin_to_long(text: &str) -> Option<i64> {
-    let digits = text.strip_prefix('-').or_else(|| text.strip_prefix('+')).unwrap_or(text);
+    let digits = text
+        .strip_prefix('-')
+        .or_else(|| text.strip_prefix('+'))
+        .unwrap_or(text);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -572,7 +614,10 @@ fn is_child_of(url: &Url, directory_url: &Url) -> bool {
 
 fn validate_file_name(file_name: &str) -> Result<(), WebDavFailure> {
     if !is_safe_backup_name(file_name) {
-        return Err(WebDavFailure::new(WebDavFailureKind::InvalidConfiguration, None));
+        return Err(WebDavFailure::new(
+            WebDavFailureKind::InvalidConfiguration,
+            None,
+        ));
     }
     Ok(())
 }
@@ -662,7 +707,11 @@ fn parse_rfc1123_fields(value: &str) -> Option<(i64, usize)> {
 
     // 可选星期前缀 "E, " (三字母缩写紧跟逗号再一个空格, 大小写不敏感; 探针 "Sat,14" 无空格拒绝)。
     let mut weekday: Option<Weekday> = None;
-    if let Some((idx, end)) = word_at(bytes, i, &WEEKDAYS.iter().map(|(w, _)| *w).collect::<Vec<_>>()) {
+    if let Some((idx, end)) = word_at(
+        bytes,
+        i,
+        &WEEKDAYS.iter().map(|(w, _)| *w).collect::<Vec<_>>(),
+    ) {
         if bytes.get(end) != Some(&b',') {
             return None;
         }
@@ -766,7 +815,9 @@ fn parse_rfc1123_fields(value: &str) -> Option<(i64, usize)> {
         }
     }
     let offset = FixedOffset::east_opt(offset_seconds)?;
-    let dt = offset.from_local_datetime(&date.and_hms_opt(hour as u32, minute as u32, second as u32)?).single()?;
+    let dt = offset
+        .from_local_datetime(&date.and_hms_opt(hour as u32, minute as u32, second as u32)?)
+        .single()?;
     Some((dt.timestamp_millis(), i))
 }
 
@@ -774,7 +825,10 @@ fn parse_rfc1123_fields(value: &str) -> Option<(i64, usize)> {
 /// 流读 IOException 原样外抛 (Io), 对位基线 :269-283 不包装。
 fn body_text(response: DavResponse, max_bytes: u64) -> Result<String, WebDavError> {
     if response.content_length.unwrap_or(0) > max_bytes {
-        return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::InvalidResponse, None)));
+        return Err(WebDavError::Failure(WebDavFailure::new(
+            WebDavFailureKind::InvalidResponse,
+            None,
+        )));
     }
     let bytes = read_limited(response.body.take(max_bytes.saturating_add(1)), max_bytes)?;
     // Kotlin toString(Charsets.UTF_8) 对非法字节替换 U+FFFD, 不抛。
@@ -794,7 +848,10 @@ fn read_limited(mut body: impl Read, max_bytes: u64) -> Result<Vec<u8>, WebDavEr
         }
         total += read as u64;
         if total > max_bytes {
-            return Err(WebDavError::Failure(WebDavFailure::new(WebDavFailureKind::FileTooLarge, None)));
+            return Err(WebDavError::Failure(WebDavFailure::new(
+                WebDavFailureKind::FileTooLarge,
+                None,
+            )));
         }
         output.extend_from_slice(&buffer[..read]);
     }

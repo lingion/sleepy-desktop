@@ -17,8 +17,8 @@ use std::collections::HashMap;
 
 use sleepy_app::screens::widgets::create::{
     build_create_request, configure_route, first_add_write, java_string_hash_code,
-    pin_callback_uri, pin_outcome, pinned_callback_action, request_code_for,
-    ConfigureRoute, CreateOutcome, CreateRequest, PinnedCallbackAction, PinOutcome,
+    pin_callback_uri, pin_outcome, pinned_callback_action, request_code_for, ConfigureRoute,
+    CreateOutcome, CreateRequest, PinOutcome, PinnedCallbackAction,
 };
 use sleepy_app::screens::widgets::settings::DesktopWidgetSettings;
 use sleepy_app::widgets::cores::binding;
@@ -30,10 +30,19 @@ use sleepy_app::widgets::forms::all_widget_variants;
 fn unsupported_maps_to_hint_and_requested_maps_to_window_request() {
     let variant = &all_widget_variants()[0]; // WeekGridWidgetProvider
     let req = build_create_request(variant, None).unwrap();
-    assert_eq!(pin_outcome(true, true, &req), PinOutcome::Requested(req.clone()));
+    assert_eq!(
+        pin_outcome(true, true, &req),
+        PinOutcome::Requested(req.clone())
+    );
     // NOT_SUPPORTED 与 FAILED 同兜底(:228-229 同一支)。
-    assert_eq!(pin_outcome(false, false, &req), PinOutcome::Hint("widget_add_unsupported_hint"));
-    assert_eq!(pin_outcome(true, false, &req), PinOutcome::Hint("widget_add_unsupported_hint"));
+    assert_eq!(
+        pin_outcome(false, false, &req),
+        PinOutcome::Hint("widget_add_unsupported_hint")
+    );
+    assert_eq!(
+        pin_outcome(true, false, &req),
+        PinOutcome::Hint("widget_add_unsupported_hint")
+    );
 }
 
 #[test]
@@ -51,7 +60,10 @@ fn requested_outcome_carries_no_side_effect_flag() {
 
 #[test]
 fn pinned_callback_constants_are_literal() {
-    assert_eq!(pinned_callback_action(), "com.lingion.sleepy.widget.ACTION_PINNED");
+    assert_eq!(
+        pinned_callback_action(),
+        "com.lingion.sleepy.widget.ACTION_PINNED"
+    );
     assert_eq!(
         pin_callback_uri("TodayWidgetReceiver"),
         "sleepy-widget://pinned/TodayWidgetReceiver"
@@ -71,7 +83,10 @@ fn request_code_is_java_string_hash_of_full_class_name() {
     );
     assert_eq!(request_code_for("TodayWidgetReceiver"), 17784141);
     // 不同变体 requestCode 互不覆盖(:43 注释语义)。
-    let codes: Vec<i32> = all_widget_variants().iter().map(|v| request_code_for(v.receiver_name)).collect();
+    let codes: Vec<i32> = all_widget_variants()
+        .iter()
+        .map(|v| request_code_for(v.receiver_name))
+        .collect();
     let mut sorted = codes.clone();
     sorted.sort();
     sorted.dedup();
@@ -132,7 +147,10 @@ fn explicit_binding_flows_into_request() {
     assert_eq!(req.binding_table_id, Some(7));
     // 哨兵 0 不当显式绑定(消费 display_binding 语义)。
     let req0 = build_create_request(variant, Some(0)).unwrap();
-    assert_eq!(req0.binding_table_id, None, "FIRST_ADD_BINDING 哨兵译回跟随默认");
+    assert_eq!(
+        req0.binding_table_id, None,
+        "FIRST_ADD_BINDING 哨兵译回跟随默认"
+    );
 }
 
 #[test]
@@ -150,7 +168,11 @@ fn size_hint_selection_consumes_widgets1_pick_size_single_point() {
 #[test]
 fn configure_route_absent_is_first_add_sentinel_or_real_goes_edit() {
     assert_eq!(configure_route(None), ConfigureRoute::FirstAddAutoFinish);
-    assert_eq!(configure_route(Some(0)), ConfigureRoute::OpenEditor, "哨兵=已存在");
+    assert_eq!(
+        configure_route(Some(0)),
+        ConfigureRoute::OpenEditor,
+        "哨兵=已存在"
+    );
     assert_eq!(configure_route(Some(7)), ConfigureRoute::OpenEditor);
 }
 
@@ -159,10 +181,16 @@ fn first_add_writes_sentinel_via_binding_single_point() {
     let mut raw: HashMap<String, i64> = HashMap::new();
     first_add_write(&mut raw, 96);
     assert_eq!(binding::read(&raw, 96), Some(0), "哨兵 0 落库");
-    assert_eq!(configure_route(binding::read(&raw, 96)), ConfigureRoute::OpenEditor);
+    assert_eq!(
+        configure_route(binding::read(&raw, 96)),
+        ConfigureRoute::OpenEditor
+    );
     // 二次进入不重写哨兵(:34 注释: 否则长按编辑路线静默失效)。
     binding::write(&mut raw, 96, 7);
-    assert_eq!(configure_route(binding::read(&raw, 96)), ConfigureRoute::OpenEditor);
+    assert_eq!(
+        configure_route(binding::read(&raw, 96)),
+        ConfigureRoute::OpenEditor
+    );
     assert_eq!(binding::read(&raw, 96), Some(7));
 }
 
@@ -180,7 +208,13 @@ fn create_outcome_requested_carries_request_and_callback_identity() {
             request_code: request_code_for(variant.receiver_name),
         },
     };
-    assert_eq!(outcome.callback_action.uri, "sleepy-widget://pinned/TodayWidgetReceiver");
-    assert_eq!(outcome.callback_action.action, "com.lingion.sleepy.widget.ACTION_PINNED");
+    assert_eq!(
+        outcome.callback_action.uri,
+        "sleepy-widget://pinned/TodayWidgetReceiver"
+    );
+    assert_eq!(
+        outcome.callback_action.action,
+        "com.lingion.sleepy.widget.ACTION_PINNED"
+    );
     assert!(matches!(outcome.pin, PinOutcome::Requested(_)));
 }

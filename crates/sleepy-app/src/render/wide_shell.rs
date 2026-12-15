@@ -15,7 +15,11 @@ use crate::widgets::wide_layout::{FontMetrics, WideCard, WideGridLayout, WideTex
 /// 卡片底色 alpha(:200-202): colorless → 灰153/正常255; 否则 grey 120/220。
 pub fn wide_card_alpha(colorless: bool, is_grey: bool) -> i32 {
     if colorless {
-        if is_grey { 153 } else { 255 }
+        if is_grey {
+            153
+        } else {
+            255
+        }
     } else if is_grey {
         120
     } else {
@@ -37,7 +41,11 @@ pub fn wide_ink_color(base_color: u32) -> u32 {
 
 /// 卡片文字 alpha(:206): 灰日 153, 正常 255。
 pub fn wide_ink_alpha(is_grey: bool) -> i32 {
-    if is_grey { 153 } else { 255 }
+    if is_grey {
+        153
+    } else {
+        255
+    }
 }
 
 /// 卡片圆角(:203): min(6dp, 卡高/4)。
@@ -288,7 +296,10 @@ fn paint_baseline_centered(
 /// Paint.fontMetrics)。ascent = 负 galley 首字基线偏移(与
 /// paint_baseline_centered 同口径); descent - ascent = Fonts::row_height
 /// (ascent-descent+line_gap, 与 Android fontMetrics 行距同源)。
-pub fn measured_font_metrics(painter: &Painter, size: f32) -> crate::widgets::wide_layout::FontMetrics {
+pub fn measured_font_metrics(
+    painter: &Painter,
+    size: f32,
+) -> crate::widgets::wide_layout::FontMetrics {
     let galley = painter.layout_no_wrap(
         "高".to_string(),
         FontId::new(size, FontFamily::Proportional),
@@ -300,8 +311,8 @@ pub fn measured_font_metrics(painter: &Painter, size: f32) -> crate::widgets::wi
         .and_then(|r| r.row.glyphs.first())
         .map(|g| g.pos.y)
         .unwrap_or(0.0);
-    let row_height = painter
-        .fonts_mut(|f| f.row_height(&FontId::new(size, FontFamily::Proportional)));
+    let row_height =
+        painter.fonts_mut(|f| f.row_height(&FontId::new(size, FontFamily::Proportional)));
     crate::widgets::wide_layout::FontMetrics {
         ascent: -ascent,
         descent: row_height - ascent,
@@ -346,7 +357,15 @@ pub fn paint_wide_shell(
 ) {
     let rect = Rect::from_min_size(origin, egui::vec2(width_px, height_px));
     paint_wide_background(painter, rect, env.density, env.bg);
-    paint_wide_headers(painter, origin, width_px, geometry, env, &day_label, &time_label);
+    paint_wide_headers(
+        painter,
+        origin,
+        width_px,
+        geometry,
+        env,
+        &day_label,
+        &time_label,
+    );
     paint_wide_separators(painter, origin, geometry, env);
     for (card, paint) in geometry.cards.iter().zip(card_paints) {
         paint_wide_card(painter, origin, card, paint, env, &metrics_of);

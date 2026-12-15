@@ -96,97 +96,188 @@ pub fn type_priority() -> &'static IndexMap<&'static str, i32> {
 /// FACTORIES 诊断名表(nameForDiag 对位; zf 带 type 后缀, hnust 待 jw-3 真参)。
 /// 顺序与 FACTORY_KEYS 一致, 联动闸锁两表逐键相等。
 pub const FACTORY_DIAG_NAMES: [(&str, &str); 182] = [
-    ("shuwei_m", "JwShuweiParser"), ("xatu_shuwei", "JwShuweiParser"),
-    ("sias_shuwei", "JwShuweiParser"), ("snut_shuwei", "JwShuweiParser"),
-    ("uestc_shuwei", "JwShuweiParser"), ("hunnu_shuwei", "JwShuweiParser"),
-    ("xsyu_shuwei", "JwShuweiParser"), ("nwpu", "JwEams5Parser"),
-    ("jmu", "JwEams5Parser"), ("shuwei_new", "JwEams5Parser"),
-    ("ahnu", "JwCumtbParser"), ("hfu", "JwCumtbParser"),
-    ("huat", "JwUndergradBHtmlParser"), ("seu_2017", "JwUndergradBHtmlParser"),
-    ("shu2024", "JwUndergradBHtmlParser"), ("tju", "JwUndergradBHtmlParser"),
-    ("hqu", "JwUndergradBHtmlParser"), ("changzhou", "JwUndergradBHtmlParser"),
-    ("sicnu", "JwUndergradBGridParser"), ("nuist", "JwUndergradBGridParser"),
-    ("sit", "JwUndergradBGridParser"), ("sysu", "JwUndergradBGridParser"),
-    ("sues", "JwSuesParser"), ("jz_1", "JwDeclaredJinZhiParser"),
-    ("jz_x", "JwDeclaredJinZhiParser"), ("wist", "JwDeclaredJinZhiParser"),
-    ("xmu", "JwDeclaredJinZhiParser"), ("swjtu_post", "JwDeclaredJinZhiParser"),
-    ("kg_zx", "JwKingoZxParser"), ("hbut", "JwSchoolTableParser"),
-    ("hnjm", "JwSchoolTableParser"), ("lz", "JwSchoolTableParser"),
-    ("nau", "JwSchoolTableParser"), ("nju", "JwSchoolTableParser"),
-    ("cqupt", "JwSchoolTableParser"), ("xhtd", "JwUndergradCParser"),
-    ("xytc", "JwUndergradCParser"), ("cidp", "JwUndergradCParser"),
-    ("sdpei", "JwUndergradCParser"), ("shu", "JwUndergradCParser"),
-    ("jmpt", "JwUndergradCParser"), ("lngd", "JwUndergradCParser"),
-    ("vatuu", "JwUndergradCParser"), ("yzzy", "JwUndergradCParser"),
-    ("hit", "JwHitParser"), ("buaa", "JwBuaaParser"),
-    ("gxic", "JwSchoolGridParser"), ("gxnu", "JwSchoolGridParser"),
-    ("jxnu", "JwSchoolGridParser"), ("nnutc", "JwSchoolGridParser"),
-    ("shsmu", "JwUndergradClockParser"), ("ygu", "JwUndergradClockParser"),
-    ("xjtu_post", "JwPostgradSchoolParser"), ("uestc_post", "JwPostgradSchoolParser"),
-    ("bfa_post", "JwPostgradSchoolParser"), ("gdbyxy", "JwPostgradSchoolParser"),
-    ("cupl_post", "JwPostgradSchoolParser"), ("ysu_post", "JwPostgradSchoolParser"),
-    ("whu_post", "JwPostgradSchoolParser"), ("hrbeu_post", "JwPostgradSchoolParser"),
-    ("shtu_post", "JwPostgradSchoolParser"), ("ustc_post", "JwPostgradSchoolParser"),
-    ("xauat_post", "JwPostgradSchoolParser"), ("zju_post", "JwPostgradSchoolParser"),
-    ("csv", "JwPostgradSchoolParser"), ("shuwei_old", "JwPostgradSchoolParser"),
-    ("jnu", "JwUndergradLegacyParser"), ("swust", "JwUndergradLegacyParser"),
-    ("jmucy", "JwUndergradHtmlParser"), ("nuaajc", "JwUndergradHtmlParser"),
-    ("qmu", "JwUndergradHtmlParser"), ("javtc", "JwUndergradHtmlParser"),
-    ("hitsz", "JwUndergradHtmlParser"), ("kingo_new", "JwKingoParser"),
-    ("kingo_zx", "JwKingoZxParser"), ("jz", "JwJzParser"),
-    ("south_soft", "JwSouthSoftParser"), ("login_chaoxing", "JwChaoxingLegacyParser"),
-    ("shuwei_json", "JwShuweiParser"), ("umooc", "JwUmoocParser"),
-    ("yl", "JwYlParser"), ("suda_post", "JwSudaParser"),
-    ("cumtb", "JwCumtbParser"), ("xju_post", "JwXjuParser"),
-    ("ecupl", "JwEcuplParser"), ("ecupl_script", "JwEcuplScriptParser"),
-    ("ecupl_super", "JwEcuplSuperParser"), ("new_urp_super", "JwNewUrpSuperParser"),
-    ("thu", "JwThuparser"), ("nwpu_post", "JwNwpuPostParser"),
-    ("wisedu", "JwWiseduParser"), ("whut", "JwWhutParser"),
-    ("cqu", "JwCquParser"), ("chaoxing", "JwChaoxingParser"),
-    ("boya_pp", "JwBoyaPpParser"), ("eams5", "JwEams5Parser"),
-    ("classic_eams", "JwClassicEamsParser"), ("nuit", "JwNuitParser"),
-    ("kust", "JwKustParser"), ("seu", "JwSeuParser"),
-    ("zju", "JwZjuParser"), ("ustc", "JwUstcParser"),
-    ("scu", "JwScuParser"), ("neu", "JwNeuParser"),
-    ("bjtu", "JwBjtuParser"), ("yethan", "JwYethanParser"),
-    ("urp_new", "JwNewUrpParser"), ("urp_new_ajax", "JwNewUrpParser"),
-    ("zf_new", "JwNewZfParser"), ("zf", "JwOldZfParser(type=0)"),
-    ("zf_1", "JwOldZfParser(type=1)"), ("zf_cls", "JwZfClassParser"),
-    ("urp", "JwUrpParser"), ("qz", "JwQzParser"),
-    ("qz_2017", "JwQzParser"), ("qz_2024", "JwQzParser"),
-    ("qz_fspt", "JwQzFsptParser"), ("qz_ustb", "JwQzUstbParser"),
-    ("qz_crazy", "JwQzCrazyParser"), ("qz_br", "JwQzBrParser"),
-    ("qz_with_node", "JwQzWithNodeParser"), ("qz_single_node", "JwQzSchoolParser"),
-    ("qz_njust", "JwQzSchoolParser"), ("qz_wit", "JwQzSchoolParser"),
-    ("qz_ecust", "JwQzSchoolParser"), ("qz_ahut", "JwQzSchoolParser"),
-    ("qz_bjfu", "JwQzSchoolParser"), ("simc", "JwSimcParser"),
-    ("shtu_post_2024", "JwShtu2024Parser"), ("ruc", "JwRucParser"),
-    ("bfa", "JwBfaParser"), ("hust", "JwHustParser"),
-    ("aic", "JwAicParser"), ("hbmzu", "JwHbmzuParser"),
-    ("nua", "JwNuaParser"), ("stum", "JwStumParser"),
-    ("ahmu", "JwAhmuParser"), ("gdei", "JwGdeiParser"),
-    ("jlu_post", "JwJluPostParser"), ("ccibe", "JwCcibeParser"),
-    ("cppu", "JwCppuParser"), ("shcc", "JwShccParser"),
-    ("fstvc", "JwFstvcParser"), ("gdbh", "JwGdbhParser"),
-    ("gliet", "JwGlietParser"), ("cnu", "JwCnuParser"),
-    ("login_xbellsoft", "JwXbellsoftParser"), ("cdut", "JwCdutParser"),
-    ("gzhuyjs", "JwGzhuyjsParser"), ("dhu", "JwDhuParser"),
-    ("ecjtu", "JwEcjtuParser"), ("zptc", "JwZptcParser"),
-    ("ctgu", "JwCtguParser"), ("nyist", "JwNyistParser"),
-    ("jxau", "JwJxauParser"), ("fdu", "JwFduParser"),
-    ("ztvtit", "JwZtvtitParser"), ("sdu", "JwSduParser"),
-    ("seig", "JwSeigParser"), ("kingosoft", "JwKingosoftParser"),
-    ("chaoxing_share", "JwChaoxingShareParser"), ("qz_old", "JwOldQzParser"),
-    ("jlict_qz_old", "JwOldQzSuperParser"), ("ccut_qz_old", "JwOldQzSuperParser"),
-    ("ccsu_qz_old", "JwOldQzSuperParser"), ("qz_app", "JwQzAppParser"),
-    ("qz_ieas", "JwQzIeasParser"), ("ucas", "JwUcasParser"),
-    ("cf_new", "JwCfNewParser"), ("cf", "JwChengFangParser"),
-    ("pku", "JwPekingParser"), ("bnuz", "JwBnuzParser"),
-    ("hnust", "JwHnustParser(oldQzType=-1)"), ("hniu", "JwHniuparser"),
-    ("sustech", "JwUndergradSchoolParser"), ("uic", "JwUndergradSchoolParser"),
-    ("cityu", "JwUndergradSchoolParser"), ("stu", "JwUndergradSchoolParser"),
-    ("nfu", "JwUndergradSchoolParser"), ("scau", "JwScauParser"),
-    ("sg_asset", "JwSgAssetParser"), ("jw_home", "JwHomeParser"),
+    ("shuwei_m", "JwShuweiParser"),
+    ("xatu_shuwei", "JwShuweiParser"),
+    ("sias_shuwei", "JwShuweiParser"),
+    ("snut_shuwei", "JwShuweiParser"),
+    ("uestc_shuwei", "JwShuweiParser"),
+    ("hunnu_shuwei", "JwShuweiParser"),
+    ("xsyu_shuwei", "JwShuweiParser"),
+    ("nwpu", "JwEams5Parser"),
+    ("jmu", "JwEams5Parser"),
+    ("shuwei_new", "JwEams5Parser"),
+    ("ahnu", "JwCumtbParser"),
+    ("hfu", "JwCumtbParser"),
+    ("huat", "JwUndergradBHtmlParser"),
+    ("seu_2017", "JwUndergradBHtmlParser"),
+    ("shu2024", "JwUndergradBHtmlParser"),
+    ("tju", "JwUndergradBHtmlParser"),
+    ("hqu", "JwUndergradBHtmlParser"),
+    ("changzhou", "JwUndergradBHtmlParser"),
+    ("sicnu", "JwUndergradBGridParser"),
+    ("nuist", "JwUndergradBGridParser"),
+    ("sit", "JwUndergradBGridParser"),
+    ("sysu", "JwUndergradBGridParser"),
+    ("sues", "JwSuesParser"),
+    ("jz_1", "JwDeclaredJinZhiParser"),
+    ("jz_x", "JwDeclaredJinZhiParser"),
+    ("wist", "JwDeclaredJinZhiParser"),
+    ("xmu", "JwDeclaredJinZhiParser"),
+    ("swjtu_post", "JwDeclaredJinZhiParser"),
+    ("kg_zx", "JwKingoZxParser"),
+    ("hbut", "JwSchoolTableParser"),
+    ("hnjm", "JwSchoolTableParser"),
+    ("lz", "JwSchoolTableParser"),
+    ("nau", "JwSchoolTableParser"),
+    ("nju", "JwSchoolTableParser"),
+    ("cqupt", "JwSchoolTableParser"),
+    ("xhtd", "JwUndergradCParser"),
+    ("xytc", "JwUndergradCParser"),
+    ("cidp", "JwUndergradCParser"),
+    ("sdpei", "JwUndergradCParser"),
+    ("shu", "JwUndergradCParser"),
+    ("jmpt", "JwUndergradCParser"),
+    ("lngd", "JwUndergradCParser"),
+    ("vatuu", "JwUndergradCParser"),
+    ("yzzy", "JwUndergradCParser"),
+    ("hit", "JwHitParser"),
+    ("buaa", "JwBuaaParser"),
+    ("gxic", "JwSchoolGridParser"),
+    ("gxnu", "JwSchoolGridParser"),
+    ("jxnu", "JwSchoolGridParser"),
+    ("nnutc", "JwSchoolGridParser"),
+    ("shsmu", "JwUndergradClockParser"),
+    ("ygu", "JwUndergradClockParser"),
+    ("xjtu_post", "JwPostgradSchoolParser"),
+    ("uestc_post", "JwPostgradSchoolParser"),
+    ("bfa_post", "JwPostgradSchoolParser"),
+    ("gdbyxy", "JwPostgradSchoolParser"),
+    ("cupl_post", "JwPostgradSchoolParser"),
+    ("ysu_post", "JwPostgradSchoolParser"),
+    ("whu_post", "JwPostgradSchoolParser"),
+    ("hrbeu_post", "JwPostgradSchoolParser"),
+    ("shtu_post", "JwPostgradSchoolParser"),
+    ("ustc_post", "JwPostgradSchoolParser"),
+    ("xauat_post", "JwPostgradSchoolParser"),
+    ("zju_post", "JwPostgradSchoolParser"),
+    ("csv", "JwPostgradSchoolParser"),
+    ("shuwei_old", "JwPostgradSchoolParser"),
+    ("jnu", "JwUndergradLegacyParser"),
+    ("swust", "JwUndergradLegacyParser"),
+    ("jmucy", "JwUndergradHtmlParser"),
+    ("nuaajc", "JwUndergradHtmlParser"),
+    ("qmu", "JwUndergradHtmlParser"),
+    ("javtc", "JwUndergradHtmlParser"),
+    ("hitsz", "JwUndergradHtmlParser"),
+    ("kingo_new", "JwKingoParser"),
+    ("kingo_zx", "JwKingoZxParser"),
+    ("jz", "JwJzParser"),
+    ("south_soft", "JwSouthSoftParser"),
+    ("login_chaoxing", "JwChaoxingLegacyParser"),
+    ("shuwei_json", "JwShuweiParser"),
+    ("umooc", "JwUmoocParser"),
+    ("yl", "JwYlParser"),
+    ("suda_post", "JwSudaParser"),
+    ("cumtb", "JwCumtbParser"),
+    ("xju_post", "JwXjuParser"),
+    ("ecupl", "JwEcuplParser"),
+    ("ecupl_script", "JwEcuplScriptParser"),
+    ("ecupl_super", "JwEcuplSuperParser"),
+    ("new_urp_super", "JwNewUrpSuperParser"),
+    ("thu", "JwThuparser"),
+    ("nwpu_post", "JwNwpuPostParser"),
+    ("wisedu", "JwWiseduParser"),
+    ("whut", "JwWhutParser"),
+    ("cqu", "JwCquParser"),
+    ("chaoxing", "JwChaoxingParser"),
+    ("boya_pp", "JwBoyaPpParser"),
+    ("eams5", "JwEams5Parser"),
+    ("classic_eams", "JwClassicEamsParser"),
+    ("nuit", "JwNuitParser"),
+    ("kust", "JwKustParser"),
+    ("seu", "JwSeuParser"),
+    ("zju", "JwZjuParser"),
+    ("ustc", "JwUstcParser"),
+    ("scu", "JwScuParser"),
+    ("neu", "JwNeuParser"),
+    ("bjtu", "JwBjtuParser"),
+    ("yethan", "JwYethanParser"),
+    ("urp_new", "JwNewUrpParser"),
+    ("urp_new_ajax", "JwNewUrpParser"),
+    ("zf_new", "JwNewZfParser"),
+    ("zf", "JwOldZfParser(type=0)"),
+    ("zf_1", "JwOldZfParser(type=1)"),
+    ("zf_cls", "JwZfClassParser"),
+    ("urp", "JwUrpParser"),
+    ("qz", "JwQzParser"),
+    ("qz_2017", "JwQzParser"),
+    ("qz_2024", "JwQzParser"),
+    ("qz_fspt", "JwQzFsptParser"),
+    ("qz_ustb", "JwQzUstbParser"),
+    ("qz_crazy", "JwQzCrazyParser"),
+    ("qz_br", "JwQzBrParser"),
+    ("qz_with_node", "JwQzWithNodeParser"),
+    ("qz_single_node", "JwQzSchoolParser"),
+    ("qz_njust", "JwQzSchoolParser"),
+    ("qz_wit", "JwQzSchoolParser"),
+    ("qz_ecust", "JwQzSchoolParser"),
+    ("qz_ahut", "JwQzSchoolParser"),
+    ("qz_bjfu", "JwQzSchoolParser"),
+    ("simc", "JwSimcParser"),
+    ("shtu_post_2024", "JwShtu2024Parser"),
+    ("ruc", "JwRucParser"),
+    ("bfa", "JwBfaParser"),
+    ("hust", "JwHustParser"),
+    ("aic", "JwAicParser"),
+    ("hbmzu", "JwHbmzuParser"),
+    ("nua", "JwNuaParser"),
+    ("stum", "JwStumParser"),
+    ("ahmu", "JwAhmuParser"),
+    ("gdei", "JwGdeiParser"),
+    ("jlu_post", "JwJluPostParser"),
+    ("ccibe", "JwCcibeParser"),
+    ("cppu", "JwCppuParser"),
+    ("shcc", "JwShccParser"),
+    ("fstvc", "JwFstvcParser"),
+    ("gdbh", "JwGdbhParser"),
+    ("gliet", "JwGlietParser"),
+    ("cnu", "JwCnuParser"),
+    ("login_xbellsoft", "JwXbellsoftParser"),
+    ("cdut", "JwCdutParser"),
+    ("gzhuyjs", "JwGzhuyjsParser"),
+    ("dhu", "JwDhuParser"),
+    ("ecjtu", "JwEcjtuParser"),
+    ("zptc", "JwZptcParser"),
+    ("ctgu", "JwCtguParser"),
+    ("nyist", "JwNyistParser"),
+    ("jxau", "JwJxauParser"),
+    ("fdu", "JwFduParser"),
+    ("ztvtit", "JwZtvtitParser"),
+    ("sdu", "JwSduParser"),
+    ("seig", "JwSeigParser"),
+    ("kingosoft", "JwKingosoftParser"),
+    ("chaoxing_share", "JwChaoxingShareParser"),
+    ("qz_old", "JwOldQzParser"),
+    ("jlict_qz_old", "JwOldQzSuperParser"),
+    ("ccut_qz_old", "JwOldQzSuperParser"),
+    ("ccsu_qz_old", "JwOldQzSuperParser"),
+    ("qz_app", "JwQzAppParser"),
+    ("qz_ieas", "JwQzIeasParser"),
+    ("ucas", "JwUcasParser"),
+    ("cf_new", "JwCfNewParser"),
+    ("cf", "JwChengFangParser"),
+    ("pku", "JwPekingParser"),
+    ("bnuz", "JwBnuzParser"),
+    ("hnust", "JwHnustParser(oldQzType=-1)"),
+    ("hniu", "JwHniuparser"),
+    ("sustech", "JwUndergradSchoolParser"),
+    ("uic", "JwUndergradSchoolParser"),
+    ("cityu", "JwUndergradSchoolParser"),
+    ("stu", "JwUndergradSchoolParser"),
+    ("nfu", "JwUndergradSchoolParser"),
+    ("scau", "JwScauParser"),
+    ("sg_asset", "JwSgAssetParser"),
+    ("jw_home", "JwHomeParser"),
 ];
 
 /// 已接线真解析器(jw-0 已交付且 confidence 真值可用)。
@@ -470,8 +561,8 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         }),
         // jw-4 shuwei 族: 八源别名 + shuwei_json 同工厂 JwShuweiParser
         // (解析本体 core compat::shuwei, confidence/features 走 marker 语义)。
-        "shuwei_m" | "shuwei_json" | "xatu_shuwei" | "sias_shuwei"
-        | "snut_shuwei" | "uestc_shuwei" | "hunnu_shuwei" | "xsyu_shuwei" => Some(ParserOutput {
+        "shuwei_m" | "shuwei_json" | "xatu_shuwei" | "sias_shuwei" | "snut_shuwei"
+        | "uestc_shuwei" | "hunnu_shuwei" | "xsyu_shuwei" => Some(ParserOutput {
             courses: crate::parsers::shuwei::generate(html),
             confidence: crate::parsers::shuwei::confidence(html),
             matched_features: crate::parsers::shuwei::matched_features(html),
@@ -556,7 +647,11 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
                 },
                 Err(message) => {
                     let brief: String = message.chars().take(60).collect();
-                    let class = if ty == "swjtu_post" { "IllegalStateException" } else { "NumberFormatException" };
+                    let class = if ty == "swjtu_post" {
+                        "IllegalStateException"
+                    } else {
+                        "NumberFormatException"
+                    };
                     ParserOutput {
                         courses: Vec::new(),
                         confidence: crate::parsers::declared_jz::confidence(ty, html),
@@ -651,10 +746,15 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         // (lowercase 含 bordercolordark="#ffffff" → 100 + 锚, 否则 0/空),
         // generate 委托不变。
         "hniu" | "sustech" | "uic" | "cityu" | "stu" | "nfu" => {
-            let hniu_anchor = ty == "hniu" && html.to_lowercase().contains("bordercolordark=\"#ffffff\"");
+            let hniu_anchor =
+                ty == "hniu" && html.to_lowercase().contains("bordercolordark=\"#ffffff\"");
             Some(ParserOutput {
                 courses: crate::parsers::undergrad_school::generate(html, ty),
-                confidence: if hniu_anchor { 100 } else { crate::parsers::undergrad_school::confidence(html) },
+                confidence: if hniu_anchor {
+                    100
+                } else {
+                    crate::parsers::undergrad_school::confidence(html)
+                },
                 matched_features: if hniu_anchor {
                     vec!["bordercolordark=#FFFFFF".to_string()]
                 } else {
@@ -682,8 +782,8 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
         // (研究生院 11 键 + xauat_post/csv/shuwei_old), htmlTypes 非空即
         // 置信 100, 否则协议特征探测; matchedFeatures = postgrad/{protocol}。
         "xjtu_post" | "uestc_post" | "bfa_post" | "gdbyxy" | "cupl_post" | "ysu_post"
-        | "whu_post" | "hrbeu_post" | "shtu_post" | "ustc_post" | "xauat_post"
-        | "zju_post" | "csv" | "shuwei_old" => Some(ParserOutput {
+        | "whu_post" | "hrbeu_post" | "shtu_post" | "ustc_post" | "xauat_post" | "zju_post"
+        | "csv" | "shuwei_old" => Some(ParserOutput {
             courses: crate::parsers::postgrad_school::generate(html, ty),
             confidence: crate::parsers::postgrad_school::confidence(html, ty),
             matched_features: crate::parsers::postgrad_school::matched_features(html, ty),
@@ -1054,65 +1154,197 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
 
 /// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
 pub const IMPLEMENTED_KEYS: [&str; 182] = [
-    "ecupl_script", "ecupl_super", "jw_home", "zf_new", "zf_cls", "zf", "zf_1",
-    "urp", "urp_new", "urp_new_ajax", "new_urp_super", "cf", "cf_new", "sg_asset",
-    "shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei",
-    "snut_shuwei", "uestc_shuwei", "hunnu_shuwei", "xsyu_shuwei",
-    "qz", "qz_2017", "qz_2024", "qz_crazy", "qz_br", "qz_with_node",
-    "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
-    "qz_fspt", "qz_ustb", "qz_app", "qz_ieas",
-    "qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "hnust",
-    "kingo_new", "kingo_zx", "kg_zx", "kingosoft",
-    "chaoxing", "login_chaoxing", "chaoxing_share",
-    "classic_eams", "eams5", "nwpu", "jmu", "shuwei_new",
-    "wisedu", "whut", "nuit",
-    "cumtb", "ahnu", "hfu",
+    "ecupl_script",
+    "ecupl_super",
+    "jw_home",
+    "zf_new",
+    "zf_cls",
+    "zf",
+    "zf_1",
+    "urp",
+    "urp_new",
+    "urp_new_ajax",
+    "new_urp_super",
+    "cf",
+    "cf_new",
+    "sg_asset",
+    "shuwei_m",
+    "shuwei_json",
+    "xatu_shuwei",
+    "sias_shuwei",
+    "snut_shuwei",
+    "uestc_shuwei",
+    "hunnu_shuwei",
+    "xsyu_shuwei",
+    "qz",
+    "qz_2017",
+    "qz_2024",
+    "qz_crazy",
+    "qz_br",
+    "qz_with_node",
+    "qz_single_node",
+    "qz_njust",
+    "qz_wit",
+    "qz_ecust",
+    "qz_ahut",
+    "qz_bjfu",
+    "qz_fspt",
+    "qz_ustb",
+    "qz_app",
+    "qz_ieas",
+    "qz_old",
+    "jlict_qz_old",
+    "ccut_qz_old",
+    "ccsu_qz_old",
+    "hnust",
+    "kingo_new",
+    "kingo_zx",
+    "kg_zx",
+    "kingosoft",
+    "chaoxing",
+    "login_chaoxing",
+    "chaoxing_share",
+    "classic_eams",
+    "eams5",
+    "nwpu",
+    "jmu",
+    "shuwei_new",
+    "wisedu",
+    "whut",
+    "nuit",
+    "cumtb",
+    "ahnu",
+    "hfu",
     "south_soft",
     "umooc",
     "yl",
     "suda_post",
     "jz",
     "xju_post",
-    "jz_1", "jz_x", "wist", "xmu", "swjtu_post",
-    "jnu", "swust",
-    "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
-    "sicnu", "nuist", "sit", "sysu",
-    "xhtd", "xytc", "cidp", "sdpei", "shu", "cqu", "jmpt", "lngd", "vatuu", "yzzy",
-    "shsmu", "ygu",
-    "gxic", "gxnu", "jxnu", "nnutc",
-    "hbut", "hnjm", "lz", "nau", "nju", "cqupt",
-    "jmucy", "nuaajc", "qmu", "javtc", "hitsz",
-    "hniu", "sustech", "uic", "cityu", "stu", "nfu",
-    "xjtu_post", "uestc_post", "bfa_post", "gdbyxy", "cupl_post", "ysu_post",
-    "whu_post", "hrbeu_post", "shtu_post", "ustc_post", "xauat_post", "zju_post",
-    "csv", "shuwei_old",
+    "jz_1",
+    "jz_x",
+    "wist",
+    "xmu",
+    "swjtu_post",
+    "jnu",
+    "swust",
+    "huat",
+    "seu_2017",
+    "shu2024",
+    "tju",
+    "hqu",
+    "changzhou",
+    "sicnu",
+    "nuist",
+    "sit",
+    "sysu",
+    "xhtd",
+    "xytc",
+    "cidp",
+    "sdpei",
+    "shu",
+    "cqu",
+    "jmpt",
+    "lngd",
+    "vatuu",
+    "yzzy",
+    "shsmu",
+    "ygu",
+    "gxic",
+    "gxnu",
+    "jxnu",
+    "nnutc",
+    "hbut",
+    "hnjm",
+    "lz",
+    "nau",
+    "nju",
+    "cqupt",
+    "jmucy",
+    "nuaajc",
+    "qmu",
+    "javtc",
+    "hitsz",
+    "hniu",
+    "sustech",
+    "uic",
+    "cityu",
+    "stu",
+    "nfu",
+    "xjtu_post",
+    "uestc_post",
+    "bfa_post",
+    "gdbyxy",
+    "cupl_post",
+    "ysu_post",
+    "whu_post",
+    "hrbeu_post",
+    "shtu_post",
+    "ustc_post",
+    "xauat_post",
+    "zju_post",
+    "csv",
+    "shuwei_old",
     "sues",
-    "ahmu", "gdei", "jlu_post",
-    "fstvc", "gdbh", "gliet",
-    "bfa", "fdu", "ztvtit",
-    "sdu", "shtu_post_2024",
-    "dhu", "ecjtu",
-    "hbmzu", "nua", "stum",
-    "nyist", "jxau",
-    "ccibe", "cppu", "shcc",
-    "cdut", "gzhuyjs",
-    "zptc", "ctgu",
-    "hust", "aic",
-    "ruc", "cnu", "seig", "login_xbellsoft",
-    "simc", "kust", "zju",
-    "yethan", "pku",
-    "ustc", "scu",
-    "bnuz", "ecupl",
+    "ahmu",
+    "gdei",
+    "jlu_post",
+    "fstvc",
+    "gdbh",
+    "gliet",
+    "bfa",
+    "fdu",
+    "ztvtit",
+    "sdu",
+    "shtu_post_2024",
+    "dhu",
+    "ecjtu",
+    "hbmzu",
+    "nua",
+    "stum",
+    "nyist",
+    "jxau",
+    "ccibe",
+    "cppu",
+    "shcc",
+    "cdut",
+    "gzhuyjs",
+    "zptc",
+    "ctgu",
+    "hust",
+    "aic",
+    "ruc",
+    "cnu",
+    "seig",
+    "login_xbellsoft",
+    "simc",
+    "kust",
+    "zju",
+    "yethan",
+    "pku",
+    "ustc",
+    "scu",
+    "bnuz",
+    "ecupl",
     "seu",
     "thu",
-    "hit", "buaa",
-    "nwpu_post", "boya_pp",
-    "neu", "bjtu", "ucas", "scau",
+    "hit",
+    "buaa",
+    "nwpu_post",
+    "boya_pp",
+    "neu",
+    "bjtu",
+    "ucas",
+    "scau",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。
 pub fn factory_gap_keys() -> Vec<&'static str> {
-    FACTORY_KEYS.iter().copied().filter(|k| !IMPLEMENTED_KEYS.contains(k)).collect()
+    FACTORY_KEYS
+        .iter()
+        .copied()
+        .filter(|k| !IMPLEMENTED_KEYS.contains(k))
+        .collect()
 }
 
 /// 默认工厂运行器: 已实现键走真解析, 其余恒空 stub。
@@ -1140,42 +1372,157 @@ pub fn parser_for(ty: &str, html: &str) -> Result<ParserOutput, String> {
 
 /// QZ_HTML_TYPES(:322-327), 14 项。
 pub const QZ_HTML_TYPES: [&str; 14] = [
-    "qz_2017", "qz_2024", "qz_fspt", "qz_ustb",
-    "qz", "qz_crazy", "qz_br", "qz_with_node",
-    "qz_single_node", "qz_njust", "qz_wit",
-    "qz_ecust", "qz_ahut", "qz_bjfu",
+    "qz_2017",
+    "qz_2024",
+    "qz_fspt",
+    "qz_ustb",
+    "qz",
+    "qz_crazy",
+    "qz_br",
+    "qz_with_node",
+    "qz_single_node",
+    "qz_njust",
+    "qz_wit",
+    "qz_ecust",
+    "qz_ahut",
+    "qz_bjfu",
 ];
 
 /// DECLARED_ONLY_TYPES(:329-358), 133 项。空结果不得回退通用行。
 pub const DECLARED_ONLY_TYPES: [&str; 133] = [
     "thu",
-    "shuwei_m", "xatu_shuwei", "sias_shuwei", "snut_shuwei", "uestc_shuwei", "hunnu_shuwei", "xsyu_shuwei", "nwpu", "jmu", "shuwei_new", "ahnu", "hfu",
-    "bnuz", "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou", "sicnu", "nuist", "sit", "sysu", "sues", "pku",
-    "jz_1", "jz_x", "wist", "xmu", "swjtu_post", "kg_zx",
-    "hbut", "hnjm", "lz", "nau", "nju", "cqupt",
-    "xhtd", "xytc", "cidp", "sdpei", "shu", "jmpt", "lngd", "vatuu", "yzzy", "cqu",
-    "hit", "buaa",
-    "gxic", "gxnu", "jxnu", "nnutc",
-    "shsmu", "ygu",
-    "xjtu_post", "uestc_post", "bfa_post", "gdbyxy", "cupl_post", "ysu_post", "whu_post", "hrbeu_post", "shtu_post", "ustc_post", "xauat_post", "zju_post", "csv", "shuwei_old",
-    "jnu", "swust",
-    "qz_2017", "qz_2024", "qz_fspt", "qz_ustb", "zf_cls",
-    "jmucy", "nuaajc", "qmu", "javtc", "hitsz",
-    "hniu", "sustech", "uic", "cityu", "stu", "nfu",
-    "nyist", "jxau",
-    "fstvc", "gdbh", "gliet", "cnu", "login_xbellsoft",
-    "cdut", "gzhuyjs", "dhu", "ecjtu", "zptc", "ctgu",
-    "ccibe", "cppu", "shcc",
-    "ahmu", "gdei", "jlu_post",
-    "hbmzu", "nua", "stum",
-    "hust", "aic",
-    "bfa", "fdu", "ztvtit",
+    "shuwei_m",
+    "xatu_shuwei",
+    "sias_shuwei",
+    "snut_shuwei",
+    "uestc_shuwei",
+    "hunnu_shuwei",
+    "xsyu_shuwei",
+    "nwpu",
+    "jmu",
+    "shuwei_new",
+    "ahnu",
+    "hfu",
+    "bnuz",
+    "huat",
+    "seu_2017",
+    "shu2024",
+    "tju",
+    "hqu",
+    "changzhou",
+    "sicnu",
+    "nuist",
+    "sit",
+    "sysu",
+    "sues",
+    "pku",
+    "jz_1",
+    "jz_x",
+    "wist",
+    "xmu",
+    "swjtu_post",
+    "kg_zx",
+    "hbut",
+    "hnjm",
+    "lz",
+    "nau",
+    "nju",
+    "cqupt",
+    "xhtd",
+    "xytc",
+    "cidp",
+    "sdpei",
+    "shu",
+    "jmpt",
+    "lngd",
+    "vatuu",
+    "yzzy",
+    "cqu",
+    "hit",
+    "buaa",
+    "gxic",
+    "gxnu",
+    "jxnu",
+    "nnutc",
+    "shsmu",
+    "ygu",
+    "xjtu_post",
+    "uestc_post",
+    "bfa_post",
+    "gdbyxy",
+    "cupl_post",
+    "ysu_post",
+    "whu_post",
+    "hrbeu_post",
+    "shtu_post",
+    "ustc_post",
+    "xauat_post",
+    "zju_post",
+    "csv",
+    "shuwei_old",
+    "jnu",
+    "swust",
+    "qz_2017",
+    "qz_2024",
+    "qz_fspt",
+    "qz_ustb",
+    "zf_cls",
+    "jmucy",
+    "nuaajc",
+    "qmu",
+    "javtc",
+    "hitsz",
+    "hniu",
+    "sustech",
+    "uic",
+    "cityu",
+    "stu",
+    "nfu",
+    "nyist",
+    "jxau",
+    "fstvc",
+    "gdbh",
+    "gliet",
+    "cnu",
+    "login_xbellsoft",
+    "cdut",
+    "gzhuyjs",
+    "dhu",
+    "ecjtu",
+    "zptc",
+    "ctgu",
+    "ccibe",
+    "cppu",
+    "shcc",
+    "ahmu",
+    "gdei",
+    "jlu_post",
+    "hbmzu",
+    "nua",
+    "stum",
+    "hust",
+    "aic",
+    "bfa",
+    "fdu",
+    "ztvtit",
     "ucas",
-    "ruc", "sdu", "seig",
-    "shtu_post_2024", "kingosoft",
-    "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "urp_new_ajax",
-    "simc", "chaoxing_share", "qz_single_node", "qz_njust",
-    "qz_wit", "qz_ecust", "qz_ahut", "qz_bjfu",
+    "ruc",
+    "sdu",
+    "seig",
+    "shtu_post_2024",
+    "kingosoft",
+    "jlict_qz_old",
+    "ccut_qz_old",
+    "ccsu_qz_old",
+    "urp_new_ajax",
+    "simc",
+    "chaoxing_share",
+    "qz_single_node",
+    "qz_njust",
+    "qz_wit",
+    "qz_ecust",
+    "qz_ahut",
+    "qz_bjfu",
 ];
 
 /// JwQzModernHtml.features(JwQzModernHtml.kt:8-17)。
@@ -1184,10 +1531,17 @@ pub fn qz_modern_features(html: &str) -> Vec<String> {
     use crate::html::{select, select_first, text};
     let doc = scraper::Html::parse_document(html);
     let mut features = Vec::new();
-    if select_first(&doc, "td[name=kbDataTd] li.qz-toolitiplists .qz-tooltipContent-title").is_some() {
+    if select_first(
+        &doc,
+        "td[name=kbDataTd] li.qz-toolitiplists .qz-tooltipContent-title",
+    )
+    .is_some()
+    {
         features.push("qz-2024-tooltip".to_string());
     }
-    let header = select_first(&doc, ".el-table__header").map(text).unwrap_or_default();
+    let header = select_first(&doc, ".el-table__header")
+        .map(text)
+        .unwrap_or_default();
     static WEEKDAY: LazyLock<fancy_regex::Regex> =
         LazyLock::new(|| fancy_regex::Regex::new(r"星期[一二三四五六日天]").expect("weekday"));
     let mut days: Vec<String> = Vec::new();
@@ -1197,9 +1551,15 @@ pub fn qz_modern_features(html: &str) -> Vec<String> {
             days.push(normalized);
         }
     }
-    let centered = select(&doc, ".el-table__body .cell[style]").iter().any(|el| {
-        el.value().attr("style").unwrap_or("").replace(' ', "").contains("text-align:center")
-    });
+    let centered = select(&doc, ".el-table__body .cell[style]")
+        .iter()
+        .any(|el| {
+            el.value()
+                .attr("style")
+                .unwrap_or("")
+                .replace(' ', "")
+                .contains("text-align:center")
+        });
     if days.len() == 7 && centered {
         features.push("qz-2017-element-table".to_string());
     }
@@ -1213,7 +1573,16 @@ fn modern_qz_page(html: &str) -> bool {
         return true;
     }
     let doc = scraper::Html::parse_document(html);
-    let titles = ["老师", "教师", "教室", "上课地点", "周次", "节次", "周次(节次)", "选课人数"];
+    let titles = [
+        "老师",
+        "教师",
+        "教室",
+        "上课地点",
+        "周次",
+        "节次",
+        "周次(节次)",
+        "选课人数",
+    ];
     select(
         &doc,
         "table#kbtable .kbcontent [title], table#kbtable .kbcontent1 [title], \
@@ -1237,7 +1606,10 @@ fn diag_name(ty: &str, html: &str) -> String {
         }
         return "JwCquParser".to_string();
     }
-    FACTORY_DIAG_NAMES.iter().find(|(k, _)| *k == ty).map(|(_, n)| n.to_string())
+    FACTORY_DIAG_NAMES
+        .iter()
+        .find(|(k, _)| *k == ty)
+        .map(|(_, n)| n.to_string())
         .unwrap_or_else(|| "JwParser".to_string())
 }
 
@@ -1245,15 +1617,21 @@ fn diag_name(ty: &str, html: &str) -> String {
 /// Rust max_by 平票保留后者 — 必须手写严格大于折叠。
 fn adjudicate(rows: &[Row]) -> Vec<Course> {
     let priority = |ty: &Option<String>| -> i32 {
-        ty.as_deref().and_then(|t| type_priority().get(t).copied()).unwrap_or(999)
+        ty.as_deref()
+            .and_then(|t| type_priority().get(t).copied())
+            .unwrap_or(999)
     };
     let mut best: Option<&Row> = None;
-    for row in rows.iter().filter(|r| !r.result.is_empty() && r.attempt.confidence >= 80) {
+    for row in rows
+        .iter()
+        .filter(|r| !r.result.is_empty() && r.attempt.confidence >= 80)
+    {
         let better = match best {
             None => true,
             Some(b) => {
                 row.attempt.confidence > b.attempt.confidence
-                    || (row.attempt.confidence == b.attempt.confidence && priority(&row.ty) < priority(&b.ty))
+                    || (row.attempt.confidence == b.attempt.confidence
+                        && priority(&row.ty) < priority(&b.ty))
             }
         };
         if better {
@@ -1283,7 +1661,11 @@ fn adjudicate(rows: &[Row]) -> Vec<Course> {
 }
 
 /// selectBest(:281-320)可注入运行器版本(守卫/裁决契约测试用)。
-pub fn select_best_with<F>(html: &str, declared_type: Option<&str>, run: F) -> (Vec<Course>, Vec<ParserAttempt>)
+pub fn select_best_with<F>(
+    html: &str,
+    declared_type: Option<&str>,
+    run: F,
+) -> (Vec<Course>, Vec<ParserAttempt>)
 where
     F: Fn(&str, &str) -> ParserOutput,
 {
@@ -1293,42 +1675,70 @@ where
             candidates.push(declared);
         }
     }
-    let rows: Vec<Row> = candidates.into_iter().map(|ty| {
-        let out = run(ty, html);
-        let attempt = ParserAttempt {
-            parser_name: diag_name(ty, html),
-            ty: Some(ty.to_string()),
-            course_count: out.courses.len(),
-            confidence: out.confidence,
-            matched_features: out.matched_features.clone(),
-            exception: out.exception.clone(),
-        };
-        Row { ty: Some(ty.to_string()), attempt, result: out.courses }
-    }).collect();
+    let rows: Vec<Row> = candidates
+        .into_iter()
+        .map(|ty| {
+            let out = run(ty, html);
+            let attempt = ParserAttempt {
+                parser_name: diag_name(ty, html),
+                ty: Some(ty.to_string()),
+                course_count: out.courses.len(),
+                confidence: out.confidence,
+                matched_features: out.matched_features.clone(),
+                exception: out.exception.clone(),
+            };
+            Row {
+                ty: Some(ty.to_string()),
+                attempt,
+                result: out.courses,
+            }
+        })
+        .collect();
     let attempts: Vec<ParserAttempt> = rows.iter().map(|r| r.attempt.clone()).collect();
     // DECLARED_ONLY 守卫(:303-308): 声明变体空结果不得回退通用行。
-    let declared_only = declared_type.map(|d| DECLARED_ONLY_TYPES.contains(&d)).unwrap_or(false)
+    let declared_only = declared_type
+        .map(|d| DECLARED_ONLY_TYPES.contains(&d))
+        .unwrap_or(false)
         || declared_type == Some("umooc")
         || (declared_type == Some("cf_new") && html.contains("\"requestedWeeks\""));
     if declared_only {
-        let result = rows.iter().find(|r| r.ty.as_deref() == declared_type)
-            .map(|r| r.result.clone()).unwrap_or_default();
+        let result = rows
+            .iter()
+            .find(|r| r.ty.as_deref() == declared_type)
+            .map(|r| r.result.clone())
+            .unwrap_or_default();
         return (result, attempts);
     }
     // QZ modern 守卫(:309-318)。
     let eligible: Vec<&Row> = if modern_qz_page(html) {
-        rows.iter().filter(|r| r.ty.as_deref().map(|t| QZ_HTML_TYPES.contains(&t)).unwrap_or(false)).collect()
+        rows.iter()
+            .filter(|r| {
+                r.ty.as_deref()
+                    .map(|t| QZ_HTML_TYPES.contains(&t))
+                    .unwrap_or(false)
+            })
+            .collect()
     } else {
         rows.iter().collect()
     };
-    let declared = eligible.iter().find(|r| r.ty.as_deref() == declared_type)
-        .map(|r| r.result.clone()).unwrap_or_default();
-    let owned: Vec<Row> = eligible.into_iter().map(|r| Row {
-        ty: r.ty.clone(),
-        attempt: r.attempt.clone(),
-        result: r.result.clone(),
-    }).collect();
-    let best = if !declared.is_empty() { declared } else { adjudicate(&owned) };
+    let declared = eligible
+        .iter()
+        .find(|r| r.ty.as_deref() == declared_type)
+        .map(|r| r.result.clone())
+        .unwrap_or_default();
+    let owned: Vec<Row> = eligible
+        .into_iter()
+        .map(|r| Row {
+            ty: r.ty.clone(),
+            attempt: r.attempt.clone(),
+            result: r.result.clone(),
+        })
+        .collect();
+    let best = if !declared.is_empty() {
+        declared
+    } else {
+        adjudicate(&owned)
+    };
     (best, attempts)
 }
 

@@ -39,18 +39,31 @@ fn str_of(map: &serde_json::Map<String, Value>, key: &str) -> String {
 
 /// generateCourseList(:20-63)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(table) = root.get("studentTableVm").and_then(Value::as_object) else { return Vec::new() };
-    let Some(activities) = table.get("activities").and_then(Value::as_array) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(table) = root.get("studentTableVm").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let Some(activities) = table.get("activities").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for element in activities {
-        let Some(activity) = element.as_object() else { continue };
+        let Some(activity) = element.as_object() else {
+            continue;
+        };
         let name = str_of(activity, "courseName");
         if name.is_empty() {
             continue;
         }
-        let Some(day) = c::to_int(&str_of(activity, "weekday")).filter(|d| (1..=7).contains(d)) else { continue };
+        let Some(day) = c::to_int(&str_of(activity, "weekday")).filter(|d| (1..=7).contains(d))
+        else {
+            continue;
+        };
         let start_time = str_of(activity, "startDate");
         let end_time = str_of(activity, "endDate");
         let has_time = Course::is_valid_time_range(&start_time, &end_time);
@@ -58,8 +71,12 @@ pub fn generate(source: &str) -> Vec<Course> {
             continue;
         }
         let nodes = if activity.contains_key("startUnit") || activity.contains_key("endUnit") {
-            let Some(first) = c::to_int(&str_of(activity, "startUnit")) else { continue };
-            let Some(last) = c::to_int(&str_of(activity, "endUnit")) else { continue };
+            let Some(first) = c::to_int(&str_of(activity, "startUnit")) else {
+                continue;
+            };
+            let Some(last) = c::to_int(&str_of(activity, "endUnit")) else {
+                continue;
+            };
             if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&first)
                 || !(first..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&last)
             {
@@ -75,9 +92,10 @@ pub fn generate(source: &str) -> Vec<Course> {
         };
         let weeks_str = str_of(activity, "weeksStr").replace(")周", ")");
         let weeks = eams5::parse_week_ranges(&weeks_str);
-        if weeks.iter().any(|(first, last, _)| {
-            !(1..=366).contains(first) || !(*first..=366).contains(last)
-        }) {
+        if weeks
+            .iter()
+            .any(|(first, last, _)| !(1..=366).contains(first) || !(*first..=366).contains(last))
+        {
             continue;
         }
         let plain_teachers: Vec<String> = activity
@@ -106,18 +124,30 @@ pub fn generate(source: &str) -> Vec<Course> {
                 })
                 .unwrap_or_default();
             let joined = deep.join(" ");
-            if joined.is_empty() { str_of(activity, "teachers") } else { joined }
+            if joined.is_empty() {
+                str_of(activity, "teachers")
+            } else {
+                joined
+            }
         } else {
             plain_teachers.join(" ")
         };
         let room = {
             let r = str_of(activity, "room");
-            if r.is_empty() { str_of(activity, "customPlace") } else { r }
+            if r.is_empty() {
+                str_of(activity, "customPlace")
+            } else {
+                r
+            }
         };
         let credit = c::to_float(&str_of(activity, "credits"))
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(0.0);
-        let note = format!("{}{}", str_of(activity, "lessonCode"), str_of(activity, "lessonRemark"));
+        let note = format!(
+            "{}{}",
+            str_of(activity, "lessonCode"),
+            str_of(activity, "lessonRemark")
+        );
         for (first, last, parity) in weeks {
             let (sw, ew) = adjusted_range(first, last, parity);
             let mut course = Course::new(&name, &room, &teachers, day, nodes.0, nodes.1, sw, ew);
@@ -144,16 +174,28 @@ fn has_table(source: &str) -> bool {
     parse_root(source)
         .as_ref()
         .and_then(Value::as_object)
-        .map(|root| root.get("studentTableVm").map(Value::is_object).unwrap_or(false))
+        .map(|root| {
+            root.get("studentTableVm")
+                .map(Value::is_object)
+                .unwrap_or(false)
+        })
         .unwrap_or(false)
 }
 
 /// confidence(:65)。
 pub fn confidence(source: &str) -> i32 {
-    if has_table(source) { 90 } else { 0 }
+    if has_table(source) {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:67)。
 pub fn matched_features(source: &str) -> Vec<String> {
-    if has_table(source) { vec!["studentTableVm".to_string()] } else { Vec::new() }
+    if has_table(source) {
+        vec!["studentTableVm".to_string()]
+    } else {
+        Vec::new()
+    }
 }

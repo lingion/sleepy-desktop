@@ -28,7 +28,10 @@ fn decodes_web_produced_golden_token_exactly() {
 
 #[test]
 fn android_fixed_iv_encode_is_byte_identical_to_web_golden() {
-    assert_eq!(WEB_GOLDEN_TOKEN, encode_token_with_iv(GOLDEN_BODY, &IV).unwrap());
+    assert_eq!(
+        WEB_GOLDEN_TOKEN,
+        encode_token_with_iv(GOLDEN_BODY, &IV).unwrap()
+    );
 }
 
 #[test]
@@ -72,12 +75,21 @@ fn round_trips_schedule_link_and_hides_plaintext() {
         ..Course::default()
     };
     let link = encode_schedule_link(
-        "计算机科学2026春", "2026-02-23", 18, 12, "", &[course], None,
+        "计算机科学2026春",
+        "2026-02-23",
+        18,
+        12,
+        "",
+        &[course],
+        None,
         SHARE_LINK_BASE_URL,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(link.starts_with("https://sleepy.is-my.app/preview/#share="));
     let token = extract_token(&link).unwrap();
-    assert!(token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+    assert!(token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
     assert!(!token.contains("操作系统"));
     assert!(!token.contains("sleepy-v1"));
     let decoded = decode_token(token).unwrap();
@@ -97,26 +109,43 @@ fn produces_fresh_ciphertext_each_time_due_to_random_iv() {
 
 #[test]
 fn extracts_token_from_hash_variants() {
-    assert_eq!(Some("abc_123-XYZ"), extract_token("https://sleepy.is-my.app/preview/#share=abc_123-XYZ"));
-    assert_eq!(Some("abc_123-XYZ"), extract_token("https://sleepy.is-my.app/preview#share=abc_123-XYZ"));
+    assert_eq!(
+        Some("abc_123-XYZ"),
+        extract_token("https://sleepy.is-my.app/preview/#share=abc_123-XYZ")
+    );
+    assert_eq!(
+        Some("abc_123-XYZ"),
+        extract_token("https://sleepy.is-my.app/preview#share=abc_123-XYZ")
+    );
     assert_eq!(Some("abc_123-XYZ"), extract_token("#/share=abc_123-XYZ"));
-    assert_eq!(None, extract_token("https://sleepy.is-my.app/preview/#/课表"));
+    assert_eq!(
+        None,
+        extract_token("https://sleepy.is-my.app/preview/#/课表")
+    );
 }
 
 #[test]
 fn rejects_tampered_token_as_authentication_failure() {
-    let mut envelope = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(WEB_GOLDEN_TOKEN).unwrap();
+    let mut envelope = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(WEB_GOLDEN_TOKEN)
+        .unwrap();
     let last = envelope.len() - 1;
     envelope[last] ^= 1;
     let tampered = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(envelope);
-    assert!(matches!(decode_token(&tampered), Err(ShareLinkError::AuthenticationFailed)));
+    assert!(matches!(
+        decode_token(&tampered),
+        Err(ShareLinkError::AuthenticationFailed)
+    ));
 }
 
 // ---- 补锁: 编码入口失败分支(逐分支对源) ----
 
 #[test]
 fn encode_rejects_non_sleepy_body_and_bad_iv() {
-    assert!(matches!(encode_token("hello"), Err(ShareLinkError::NotSleepyBody)));
+    assert!(matches!(
+        encode_token("hello"),
+        Err(ShareLinkError::NotSleepyBody)
+    ));
     assert!(matches!(
         encode_token_with_iv(GOLDEN_BODY, &[0; 11]),
         Err(ShareLinkError::InvalidIvLength { actual: 11 })
@@ -134,10 +163,15 @@ fn encode_rejects_payload_over_compressed_limit() {
     let mut state: u64 = 42;
     let mut body = String::from("#sleepy-v1\n");
     for _ in 0..100_000 {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         body.push(alpha[((state >> 33) as usize) & 63] as char);
     }
-    assert!(matches!(encode_token(&body), Err(ShareLinkError::PayloadTooLarge)));
+    assert!(matches!(
+        encode_token(&body),
+        Err(ShareLinkError::PayloadTooLarge)
+    ));
 }
 
 #[test]
@@ -145,23 +179,37 @@ fn encode_uses_kotlin_unicode_trim_before_body_check() {
     let padded = "\u{3000}\n#sleepy-v1\nC高数|2|1-2\u{00a0}";
     let token = encode_token_with_iv(padded, &IV).unwrap();
     assert_eq!("#sleepy-v1\nC高数|2|1-2", decode_token(&token).unwrap());
-    assert_eq!(encode_token_with_iv("#sleepy-v1\nC高数|2|1-2", &IV).unwrap(), token);
+    assert_eq!(
+        encode_token_with_iv("#sleepy-v1\nC高数|2|1-2", &IV).unwrap(),
+        token
+    );
 }
 
 #[test]
 fn default_base_link_round_trip() {
     let link = encode_link(GOLDEN_BODY, SHARE_LINK_BASE_URL).unwrap();
     assert!(link.starts_with("https://sleepy.is-my.app/preview/#share="));
-    assert_eq!(GOLDEN_BODY, decode_token(extract_token(&link).unwrap()).unwrap());
+    assert_eq!(
+        GOLDEN_BODY,
+        decode_token(extract_token(&link).unwrap()).unwrap()
+    );
 }
 
 // ---- 补锁: 解码入口失败分类(逐分支对源, 禁合并) ----
 
 #[test]
 fn decode_classifies_empty_truncated_and_version_errors() {
-    assert!(matches!(decode_token(" \n"), Err(ShareLinkError::EmptyToken)));
-    assert!(matches!(decode_token("AAAA"), Err(ShareLinkError::Truncated { actual: 3 })));
-    let mut ff = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(WEB_GOLDEN_TOKEN).unwrap();
+    assert!(matches!(
+        decode_token(" \n"),
+        Err(ShareLinkError::EmptyToken)
+    ));
+    assert!(matches!(
+        decode_token("AAAA"),
+        Err(ShareLinkError::Truncated { actual: 3 })
+    ));
+    let mut ff = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(WEB_GOLDEN_TOKEN)
+        .unwrap();
     ff[0] = 0xff;
     let ff = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(ff);
     match decode_token(&ff) {
@@ -171,21 +219,41 @@ fn decode_classifies_empty_truncated_and_version_errors() {
         }
         other => panic!("unexpected {other:?}"),
     }
-    let mut v2 = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(WEB_GOLDEN_TOKEN).unwrap();
+    let mut v2 = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(WEB_GOLDEN_TOKEN)
+        .unwrap();
     v2[0] = 2;
     let v2 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v2);
-    assert!(matches!(decode_token(&v2), Err(ShareLinkError::UnsupportedVersion { actual: 2 })));
+    assert!(matches!(
+        decode_token(&v2),
+        Err(ShareLinkError::UnsupportedVersion { actual: 2 })
+    ));
 }
 
 #[test]
 fn decode_rejects_bad_base64_before_envelope_checks() {
     // Kotlin trim 剥首尾空白: 尾部换行被剥后合法解码(与 Java 探针裸解码不同)。
-    assert!(matches!(decode_token("A"), Err(ShareLinkError::InvalidBase64(_))));
-    assert!(matches!(decode_token("Zm 9v"), Err(ShareLinkError::InvalidBase64(_))));
-    assert!(matches!(decode_token("Zm9v\nZg"), Err(ShareLinkError::InvalidBase64(_))));
-    assert!(matches!(decode_token("Zg==x"), Err(ShareLinkError::InvalidBase64(_))));
+    assert!(matches!(
+        decode_token("A"),
+        Err(ShareLinkError::InvalidBase64(_))
+    ));
+    assert!(matches!(
+        decode_token("Zm 9v"),
+        Err(ShareLinkError::InvalidBase64(_))
+    ));
+    assert!(matches!(
+        decode_token("Zm9v\nZg"),
+        Err(ShareLinkError::InvalidBase64(_))
+    ));
+    assert!(matches!(
+        decode_token("Zg==x"),
+        Err(ShareLinkError::InvalidBase64(_))
+    ));
     // 尾换行经 trim 后合法: Zm9v → "foo" → 信封不足 29。
-    assert!(matches!(decode_token("Zm9v\n"), Err(ShareLinkError::Truncated { actual: 3 })));
+    assert!(matches!(
+        decode_token("Zm9v\n"),
+        Err(ShareLinkError::Truncated { actual: 3 })
+    ));
 }
 
 #[test]
@@ -198,23 +266,44 @@ fn jdk_url_base64_decoder_semantics_are_preserved() {
         ("Zg==", Ok(b"f")),
         ("Zh", Ok(b"f")),
         ("Zh==", Ok(b"f")),
-        ("Z", Err("Input byte[] should at least have 2 bytes for base64 bytes")),
+        (
+            "Z",
+            Err("Input byte[] should at least have 2 bytes for base64 bytes"),
+        ),
         ("Z===", Err("Last unit does not have enough valid bits")),
         ("Zm==", Ok(b"f")),
         ("Zm=", Err("Input byte array has wrong 4-byte ending unit")),
         ("Zm9v", Ok(b"foo")),
-        ("Zm9v=", Err("Input byte array has wrong 4-byte ending unit")),
+        (
+            "Zm9v=",
+            Err("Input byte array has wrong 4-byte ending unit"),
+        ),
         ("-_", Ok(&[0xfb])),
-        ("Zg==x", Err("Input byte array has incorrect ending byte at 4")),
+        (
+            "Zg==x",
+            Err("Input byte array has incorrect ending byte at 4"),
+        ),
         ("=Zg", Err("Input byte array has wrong 4-byte ending unit")),
         ("Z=g", Err("Last unit does not have enough valid bits")),
-        ("Zm9v==", Err("Input byte array has wrong 4-byte ending unit")),
+        (
+            "Zm9v==",
+            Err("Input byte array has wrong 4-byte ending unit"),
+        ),
         ("Zm9vYQ", Ok(b"fooa")),
         ("Zg=x", Err("Input byte array has wrong 4-byte ending unit")),
-        ("Zg===", Err("Input byte array has incorrect ending byte at 4")),
+        (
+            "Zg===",
+            Err("Input byte array has incorrect ending byte at 4"),
+        ),
         ("Zm9vYQ==", Ok(b"fooa")),
-        ("Zm9vYQ=", Err("Input byte array has wrong 4-byte ending unit")),
-        ("A", Err("Input byte[] should at least have 2 bytes for base64 bytes")),
+        (
+            "Zm9vYQ=",
+            Err("Input byte array has wrong 4-byte ending unit"),
+        ),
+        (
+            "A",
+            Err("Input byte[] should at least have 2 bytes for base64 bytes"),
+        ),
         ("AA", Ok(&[0x00])),
         ("AAA", Ok(&[0x00, 0x00])),
         ("AAAA", Ok(&[0x00, 0x00, 0x00])),
@@ -236,7 +325,10 @@ fn jdk_url_base64_decoder_semantics_are_preserved() {
 #[test]
 fn decoded_payload_must_have_sleepy_marker_after_kotlin_trim_start() {
     let not_sleepy = "AQABAgMEBQYHCAkKC7w-57IUHGCuZlrtpuLbv1Kzs48OJq0cOa10woWf";
-    assert!(matches!(decode_token(not_sleepy), Err(ShareLinkError::InvalidSleepyBody)));
+    assert!(matches!(
+        decode_token(not_sleepy),
+        Err(ShareLinkError::InvalidSleepyBody)
+    ));
     // 返回原文而非 trimStart 后文本(基线 :132-134); 前导空白合法。
     let ws = "AQABAgMEBQYHCAkKCySWeFUTAgVM4USJlAYtDxxMSghZ6cw4ix7asYcaRILoBNrL62_Fx5a4v9af";
     assert!(decode_token(ws).unwrap().starts_with(" \n#sleepy-v1"));
@@ -258,7 +350,10 @@ fn baseline_defect_truncated_deflate_returns_partial_body() {
 fn baseline_defect_invalid_utf8_is_replaced_not_rejected() {
     // Java String(bytes, UTF_8) 非法序列替换 U+FFFD, 不抛错(brief 的"UTF-8 非法"分类在源头不存在失败分支)。
     let token = "AQABAgMEBQYHCAkKCyRY5DKQZuC1ZKNAXR2QYKVnC7u3qO-qjcq5xgBgfThB";
-    assert_eq!("#sleepy-v1\n\u{fffd}\u{fffd}A", decode_token(token).unwrap());
+    assert_eq!(
+        "#sleepy-v1\n\u{fffd}\u{fffd}A",
+        decode_token(token).unwrap()
+    );
 }
 
 // ---- 补锁: 尺寸闸逐值边界 ----
@@ -270,16 +365,25 @@ fn decompression_limit_is_exact_and_boundary_is_accepted() {
     let body = decode_token(at_max).unwrap();
     assert_eq!(524_288, body.len());
     assert!(body.starts_with("#sleepy-v1\n"));
-    assert!(matches!(decode_token(over_max), Err(ShareLinkError::DecompressedTooLarge)));
+    assert!(matches!(
+        decode_token(over_max),
+        Err(ShareLinkError::DecompressedTooLarge)
+    ));
 }
 
 #[test]
 fn ciphertext_size_limit_precedes_authentication_and_inflate() {
     let oversize = CT_OVER_LIMIT;
-    assert!(matches!(decode_token(oversize), Err(ShareLinkError::CompressedTooLarge)));
+    assert!(matches!(
+        decode_token(oversize),
+        Err(ShareLinkError::CompressedTooLarge)
+    ));
     // 恰好 65536 时穿过尺寸闸, 随后才在解压分支失败(全零明文非合法 DEFLATE)。
     let at_limit = CT_AT_LIMIT;
-    assert!(matches!(decode_token(at_limit), Err(ShareLinkError::InflateFailed(_))));
+    assert!(matches!(
+        decode_token(at_limit),
+        Err(ShareLinkError::InflateFailed(_))
+    ));
 }
 
 // ---- 补锁: hash 正则容忍面(IGNORE_CASE ASCII / padding / & 后缀 / Java 行终止符) ----
@@ -307,7 +411,8 @@ fn extract_regex_tolerates_padding_suffix_and_ascii_case() {
 fn kotlin_full_codec_fixed_iv_tokens_match_byte_for_byte() {
     // FullCodecProbe.kt: 基线 SleepyShareLinkCodec 逐字复制(Kotlin trim/Regex 语义),
     // 固定 IV=[0..11] 输出 FULL_BODY_2/FULL_BODY_3 TOKEN。
-    let body2 = "#sleepy-v1\nT中文|2026-02-23|18|12|n=1\nC长课程名测试|1|1-2|1-16|0|师|室|#FF6750A4";
+    let body2 =
+        "#sleepy-v1\nT中文|2026-02-23|18|12|n=1\nC长课程名测试|1|1-2|1-16|0|师|室|#FF6750A4";
     let token2 = "AQABAgMEBQYHCAkKCyRY5DKQZuC1ZKNArZvtEkiF5VbFtKDyh6ipej2JiVYi-KqAuk3BxmS4K9ypfZ1Nag4ix_WdcL53efdj57l4f5aMKQ0nPJTiDnEUzmC9MQ-9Q_DSQALmtprOiAikuskpI8ilGM4mCsqRC83EzdE";
     assert_eq!(token2, encode_token_with_iv(body2, &IV).unwrap());
     assert_eq!(body2, decode_token(token2).unwrap());
@@ -350,11 +455,14 @@ fn jdk_iso8859_1_replaces_non_latin1_with_question_mark() {
     }
     // 替换后仅 1 字节: 走 2 字节下限分支而不是非法字符分支(JDK "Ł"/"𝐀" 实测)。
     for text in ["\u{0141}", "\u{1d400}", "\u{017f}"] {
-        assert!(matches!(
-            java_base64_url_decode(text),
-            Err(ShareLinkError::InvalidBase64(m))
-                if m == "Input byte[] should at least have 2 bytes for base64 bytes"
-        ), "input={text:?}");
+        assert!(
+            matches!(
+                java_base64_url_decode(text),
+                Err(ShareLinkError::InvalidBase64(m))
+                    if m == "Input byte[] should at least have 2 bytes for base64 bytes"
+            ),
+            "input={text:?}"
+        );
     }
     // Latin-1 域(<=0xFF)仍取原字节: ÿg== iso=ff673d3d → Integer.toString(byte,16)
     // 负数格式 "-" + 绝对值 hex(JDK 实测 0xFF→-1, 0x80→-80, 0xA5→-5b)。
@@ -363,10 +471,13 @@ fn jdk_iso8859_1_replaces_non_latin1_with_question_mark() {
         ("\u{0080}g==", "Illegal base64 character -80"),
         ("\u{00a5}g==", "Illegal base64 character -5b"),
     ] {
-        assert!(matches!(
-            java_base64_url_decode(text),
-            Err(ShareLinkError::InvalidBase64(m)) if m == message
-        ), "input={text:?}");
+        assert!(
+            matches!(
+                java_base64_url_decode(text),
+                Err(ShareLinkError::InvalidBase64(m)) if m == message
+            ),
+            "input={text:?}"
+        );
     }
 }
 
@@ -410,7 +521,10 @@ fn folded_capture_feeds_iso8859_1_replacement_on_decode() {
     let captured = extract_token("#share=\u{212a}").unwrap();
     match decode_token(captured) {
         Err(ShareLinkError::InvalidBase64(m)) => {
-            assert_eq!("Input byte[] should at least have 2 bytes for base64 bytes", m);
+            assert_eq!(
+                "Input byte[] should at least have 2 bytes for base64 bytes",
+                m
+            );
         }
         other => panic!("{other:?}"),
     }

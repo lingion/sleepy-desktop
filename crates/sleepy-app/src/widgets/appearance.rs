@@ -32,9 +32,15 @@ fn kotlin_to_long_radix16(s: &str) -> Option<i64> {
             c => java_parse_int(&c.to_string())? as i64,
         };
         any = true;
-        value = value.checked_mul(16)?.checked_add(if negative { -digit } else { digit })?;
+        value = value
+            .checked_mul(16)?
+            .checked_add(if negative { -digit } else { digit })?;
     }
-    if any { Some(value) } else { None }
+    if any {
+        Some(value)
+    } else {
+        None
+    }
 }
 
 /// TodayWidgetAppearance(TodayWidgetAppearance.kt:6-13)。
@@ -148,7 +154,9 @@ pub fn serialize_custom_colors(colors: &[String]) -> String {
 
 /// addCustomColor(:61-65): 预设/重复不加; 超限逐出最老(takeLast 12)。
 pub fn add_custom_color(existing: &[String], hex: &str) -> Vec<String> {
-    let Some(normalized) = normalize_hex(Some(hex)) else { return existing.to_vec() };
+    let Some(normalized) = normalize_hex(Some(hex)) else {
+        return existing.to_vec();
+    };
     if existing.contains(&normalized) || PRESET_BACKGROUND_HEXES.contains(&normalized.as_str()) {
         return existing.to_vec();
     }
@@ -162,8 +170,14 @@ pub fn add_custom_color(existing: &[String], hex: &str) -> Vec<String> {
 
 /// removeCustomColor(:67-70): 忽略大小写移除。
 pub fn remove_custom_color(existing: &[String], hex: &str) -> Vec<String> {
-    let Some(normalized) = normalize_hex(Some(hex)) else { return existing.to_vec() };
-    existing.iter().filter(|c| !c.eq_ignore_ascii_case(&normalized)).cloned().collect()
+    let Some(normalized) = normalize_hex(Some(hex)) else {
+        return existing.to_vec();
+    };
+    existing
+        .iter()
+        .filter(|c| !c.eq_ignore_ascii_case(&normalized))
+        .cloned()
+        .collect()
 }
 
 /// Scheme(WidgetBitmapRenderers.kt Scheme data class), 颜色为 ARGB u32。
@@ -193,8 +207,13 @@ fn apply_alpha(color: u32, alpha: i32) -> u32 {
 /// resolveTodayScheme(WidgetBitmapRenderers.kt): 外观 → 配色派生。
 /// opacity=0 → 极简档(暖白前景/透明底); 自定义底色 → 亮度判暗, 前景按比例混合;
 /// 无自定义底色 → 主题色保色相只压 alpha。
-pub fn resolve_today_scheme(base: &WidgetScheme, appearance: Option<&TodayWidgetAppearance>) -> WidgetScheme {
-    let Some(appearance) = appearance else { return base.clone() };
+pub fn resolve_today_scheme(
+    base: &WidgetScheme,
+    appearance: Option<&TodayWidgetAppearance>,
+) -> WidgetScheme {
+    let Some(appearance) = appearance else {
+        return base.clone();
+    };
     let alpha = appearance.background_alpha();
     if appearance.opacity == 0 {
         let ink = 0xFFFFF8EB;
@@ -223,7 +242,11 @@ pub fn resolve_today_scheme(base: &WidgetScheme, appearance: Option<&TodayWidget
         };
     };
     let is_custom_dark = luminance_argb(custom_rgb) < 0.5;
-    let target = if is_custom_dark { 0xFFFFFFFF } else { 0xFF000000 };
+    let target = if is_custom_dark {
+        0xFFFFFFFF
+    } else {
+        0xFF000000
+    };
     let ink = blend_rgb(custom_rgb, target, if is_custom_dark { 0.92 } else { 0.86 });
     let ink_variant = blend_rgb(custom_rgb, target, if is_custom_dark { 0.72 } else { 0.62 });
     let accent = blend_rgb(custom_rgb, target, if is_custom_dark { 0.88 } else { 0.78 });

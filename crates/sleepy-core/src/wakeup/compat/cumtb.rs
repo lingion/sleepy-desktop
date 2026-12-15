@@ -36,38 +36,77 @@ pub fn parse_cumtb(source: &str) -> Vec<JwCourse> {
     } else {
         None
     };
-    let Some((root, root_order)) = root else { return Vec::new() };
-    let Some(payload) = root.as_object().and_then(|m| orgjson::opt_object(m, "result")) else {
+    let Some((root, root_order)) = root else {
         return Vec::new();
     };
-    let payload_order = root_order.child(&["result"]).unwrap_or(&orgjson::KeyOrder::Leaf);
+    let Some(payload) = root
+        .as_object()
+        .and_then(|m| orgjson::opt_object(m, "result"))
+    else {
+        return Vec::new();
+    };
+    let payload_order = root_order
+        .child(&["result"])
+        .unwrap_or(&orgjson::KeyOrder::Leaf);
     let mut names: HashMap<i32, String> = HashMap::new();
     let empty = Vec::new();
     let lessons = orgjson::opt_array(payload, "lessonList").unwrap_or(&empty);
-    let lesson_orders = payload_order.child(&["lessonList"]).map(|o| o.array_items()).unwrap_or(&[]);
+    let lesson_orders = payload_order
+        .child(&["lessonList"])
+        .map(|o| o.array_items())
+        .unwrap_or(&[]);
     for (li, lesson) in lessons.iter().enumerate() {
-        let Some(map) = lesson.as_object() else { continue };
+        let Some(map) = lesson.as_object() else {
+            continue;
+        };
         let lesson_order = lesson_orders.get(li).unwrap_or(&orgjson::KeyOrder::Leaf);
-        if let Some(id) = map.get("id").filter(|v| !v.is_null()).and_then(|v| grammar::java_parse_int(&orgjson::value_to_string(v))) {
+        if let Some(id) = map
+            .get("id")
+            .filter(|v| !v.is_null())
+            .and_then(|v| grammar::java_parse_int(&orgjson::value_to_string(v)))
+        {
             names.insert(
                 id,
-                if orgjson::is_null(map, "courseName") { String::new() } else { orgjson::opt_string_ordered(map, lesson_order, "courseName") },
+                if orgjson::is_null(map, "courseName") {
+                    String::new()
+                } else {
+                    orgjson::opt_string_ordered(map, lesson_order, "courseName")
+                },
             );
         }
     }
-    let Some(schedules) = orgjson::opt_array(payload, "scheduleList") else { return Vec::new() };
-    let schedule_orders = payload_order.child(&["scheduleList"]).map(|o| o.array_items()).unwrap_or(&[]);
+    let Some(schedules) = orgjson::opt_array(payload, "scheduleList") else {
+        return Vec::new();
+    };
+    let schedule_orders = payload_order
+        .child(&["scheduleList"])
+        .map(|o| o.array_items())
+        .unwrap_or(&[]);
     let mut out = Vec::new();
     for (si, row) in schedules.iter().enumerate() {
         let Some(map) = row.as_object() else { continue };
         let row_order = schedule_orders.get(si).unwrap_or(&orgjson::KeyOrder::Leaf);
-        let Some(lesson_id) = integer(map, "lessonId") else { continue };
+        let Some(lesson_id) = integer(map, "lessonId") else {
+            continue;
+        };
         let raw_name = names.get(&lesson_id).cloned().unwrap_or_default();
-        let name = if kotlin_is_blank(&raw_name) { "未知".to_string() } else { raw_name };
-        let Some(day) = integer(map, "weekday") else { continue };
-        let Some(week) = integer(map, "weekIndex") else { continue };
-        let Some(start_time) = integer(map, "startTime") else { continue };
-        let Some(end_time) = integer(map, "endTime") else { continue };
+        let name = if kotlin_is_blank(&raw_name) {
+            "未知".to_string()
+        } else {
+            raw_name
+        };
+        let Some(day) = integer(map, "weekday") else {
+            continue;
+        };
+        let Some(week) = integer(map, "weekIndex") else {
+            continue;
+        };
+        let Some(start_time) = integer(map, "startTime") else {
+            continue;
+        };
+        let Some(end_time) = integer(map, "endTime") else {
+            continue;
+        };
         let actual_start = clock(start_time);
         let actual_end = clock(end_time);
         if !JwCourse::is_valid_time_range(&actual_start, &actual_end) {
@@ -83,15 +122,34 @@ pub fn parse_cumtb(source: &str) -> Vec<JwCourse> {
                 if orgjson::is_null(r, "nameZh") {
                     String::new()
                 } else {
-                    orgjson::opt_string_ordered(r, row_order.child(&["room"]).unwrap_or(&orgjson::KeyOrder::Leaf), "nameZh")
+                    orgjson::opt_string_ordered(
+                        r,
+                        row_order
+                            .child(&["room"])
+                            .unwrap_or(&orgjson::KeyOrder::Leaf),
+                        "nameZh",
+                    )
                 }
             })
             .unwrap_or_default();
-        let teacher = if orgjson::is_null(map, "personName") { String::new() } else { orgjson::opt_string_ordered(map, row_order, "personName") };
+        let teacher = if orgjson::is_null(map, "personName") {
+            String::new()
+        } else {
+            orgjson::opt_string_ordered(map, row_order, "personName")
+        };
         out.push(JwCourse {
             start_time: actual_start,
             end_time: actual_end,
-            ..JwCourse::new(&name, &room, &teacher, day, start, start + count - 1, week, week)
+            ..JwCourse::new(
+                &name,
+                &room,
+                &teacher,
+                day,
+                start,
+                start + count - 1,
+                week,
+                week,
+            )
         });
     }
     out

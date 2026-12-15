@@ -59,11 +59,21 @@ pub fn generate(source: &str) -> Vec<Course> {
                     })
                     .filter(|it| !it.is_empty())
                     .collect();
-                let is_week_line = |line: &str| line.contains('[') && line.contains(']') && line.contains('周');
-                let starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| is_week_line(l)).map(|(i, _)| i).collect();
+                let is_week_line =
+                    |line: &str| line.contains('[') && line.contains(']') && line.contains('周');
+                let starts: Vec<usize> = lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| is_week_line(l))
+                    .map(|(i, _)| i)
+                    .collect();
                 let mut last_name = String::new();
                 for (arrangement_index, &begin) in starts.iter().enumerate() {
-                    let preceding = begin.checked_sub(1).and_then(|i| lines.get(i)).cloned().unwrap_or_default();
+                    let preceding = begin
+                        .checked_sub(1)
+                        .and_then(|i| lines.get(i))
+                        .cloned()
+                        .unwrap_or_default();
                     if !preceding.is_empty() && !is_week_line(&preceding) {
                         last_name = preceding;
                     }
@@ -77,12 +87,19 @@ pub fn generate(source: &str) -> Vec<Course> {
                         None => lines.len(),
                     };
                     let raw = lines[begin..end].join("");
-                    let explicit_nodes = node_re.captures(&raw).ok().flatten().map(|m| m[1].to_string());
+                    let explicit_nodes = node_re
+                        .captures(&raw)
+                        .ok()
+                        .flatten()
+                        .map(|m| m[1].to_string());
                     let nodes = match explicit_nodes {
                         None => row_nodes.clone(),
                         Some(explicit) => school_node_ranges(&explicit),
                     };
-                    let matches: Vec<_> = arrangement_re.captures_iter(&raw).filter_map(|m| m.ok()).collect();
+                    let matches: Vec<_> = arrangement_re
+                        .captures_iter(&raw)
+                        .filter_map(|m| m.ok())
+                        .collect();
                     if matches.is_empty() {
                         continue;
                     }
@@ -91,7 +108,10 @@ pub fn generate(source: &str) -> Vec<Course> {
                         let teacher = c::trim(g(1)).to_string();
                         let raw_weeks = format!("{}{}", g(2), g(3));
                         let room_before = g(4).split('第').next().unwrap_or("");
-                        let room = c::trim(room_before).trim_start_matches('[').trim_end_matches(']').to_string();
+                        let room = c::trim(room_before)
+                            .trim_start_matches('[')
+                            .trim_end_matches(']')
+                            .to_string();
                         for &(first, last) in &nodes {
                             for (start, finish, parity) in school_week_ranges(&raw_weeks, false) {
                                 if (start..=finish).all(|it| parity != 0 && it % 2 != parity % 2) {

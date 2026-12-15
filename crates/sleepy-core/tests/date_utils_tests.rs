@@ -15,33 +15,51 @@ fn d(s: &str) -> NaiveDate {
 #[test]
 fn before_semester_never_produces_negative_week() {
     assert_eq!(1, current_week("2026-09-07", d("2026-08-24")));
-    assert_eq!(SemesterStatus::BeforeStart, semester_status("2026-09-07", 20, d("2026-08-24")));
+    assert_eq!(
+        SemesterStatus::BeforeStart,
+        semester_status("2026-09-07", 20, d("2026-08-24"))
+    );
 }
 
 #[test]
 fn detects_after_semester() {
-    assert_eq!(SemesterStatus::AfterEnd, semester_status("2026-09-07", 20, d("2027-02-01")));
+    assert_eq!(
+        SemesterStatus::AfterEnd,
+        semester_status("2026-09-07", 20, d("2027-02-01"))
+    );
 }
 
 #[test]
 fn semester_start_day_is_in_range() {
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-09-07", 20, d("2026-09-07")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-09-07", 20, d("2026-09-07"))
+    );
 }
 
 #[test]
 fn last_day_of_max_week_is_still_in_range() {
     // 第20周最后一天: start + 20*7 - 1
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-09-07", 20, d("2027-01-24")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-09-07", 20, d("2027-01-24"))
+    );
 }
 
 #[test]
 fn day_after_max_week_is_after_end() {
-    assert_eq!(SemesterStatus::AfterEnd, semester_status("2026-09-07", 20, d("2027-01-25")));
+    assert_eq!(
+        SemesterStatus::AfterEnd,
+        semester_status("2026-09-07", 20, d("2027-01-25"))
+    );
 }
 
 #[test]
 fn invalid_start_date_falls_back_to_in_range() {
-    assert_eq!(SemesterStatus::InRange, semester_status("garbage", 20, d("2026-08-24")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("garbage", 20, d("2026-08-24"))
+    );
 }
 
 #[test]
@@ -136,25 +154,43 @@ fn normalize_start_date_invalid_passthrough() {
 fn semester_status_treats_non_monday_start_as_its_monday() {
     // 存的 09-01(周二), 今天 08-31(周一): currentWeek 说第1周, semesterStatus
     // 不得再说「未开始」(raw 比较 08-31 isBefore 09-01 = true = 劈叉根因)
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-09-01", 20, d("2026-08-31")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-09-01", 20, d("2026-08-31"))
+    );
 }
 
 #[test]
 fn semester_status_week_one_sunday_in_range_for_non_monday_start() {
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-09-01", 20, d("2026-09-06")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-09-01", 20, d("2026-09-06"))
+    );
 }
 
 #[test]
 fn semester_status_after_end_boundary_uses_normalized_start() {
     // maxWeek=1: 归一后第 2 周起点 = 08-31+7 = 09-07 → AFTER_END
-    assert_eq!(SemesterStatus::AfterEnd, semester_status("2026-09-01", 1, d("2026-09-07")));
+    assert_eq!(
+        SemesterStatus::AfterEnd,
+        semester_status("2026-09-01", 1, d("2026-09-07"))
+    );
 }
 
 #[test]
 fn semester_status_monday_start_behavior_unchanged() {
-    assert_eq!(SemesterStatus::BeforeStart, semester_status("2026-09-07", 20, d("2026-09-06")));
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-09-07", 20, d("2026-09-07")));
-    assert_eq!(SemesterStatus::AfterEnd, semester_status("2026-09-07", 1, d("2026-09-14")));
+    assert_eq!(
+        SemesterStatus::BeforeStart,
+        semester_status("2026-09-07", 20, d("2026-09-06"))
+    );
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-09-07", 20, d("2026-09-07"))
+    );
+    assert_eq!(
+        SemesterStatus::AfterEnd,
+        semester_status("2026-09-07", 1, d("2026-09-14"))
+    );
 }
 
 #[test]
@@ -188,7 +224,10 @@ fn pattern_parse_rejects_single_digit_month_or_day() {
     // Java "MM"/"dd" 定宽 2 位; chrono %m/%d 会收单位数, 不得直接用。
     assert_eq!("2026-9-7", normalize_start_date("2026-9-7"));
     assert_eq!(1, current_week("2026-9-7", d("2026-09-07")));
-    assert_eq!(SemesterStatus::InRange, semester_status("2026-9-7", 1, d("2027-09-07")));
+    assert_eq!(
+        SemesterStatus::InRange,
+        semester_status("2026-9-7", 1, d("2027-09-07"))
+    );
 }
 
 #[test]

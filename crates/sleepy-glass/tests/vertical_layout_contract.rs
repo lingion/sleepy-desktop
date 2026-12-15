@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 
 use sleepy_glass::vertical::fit::fit_vertical_name;
 use sleepy_glass::vertical::layout::{
-    color_band, color_band_radius, layout_name, meal_break_band_px, name_block_top,
-    span_height_px, week_grid_body_geom_px, week_grid_color_band, week_grid_room_label_layout,
+    color_band, color_band_radius, layout_name, meal_break_band_px, name_block_top, span_height_px,
+    week_grid_body_geom_px, week_grid_color_band, week_grid_room_label_layout,
     week_grid_row_top_px, CARD_CORNER_RADIUS_DP, CARD_STROKE_WIDTH_DP,
 };
 use sleepy_glass::vertical::tokenize::TokenType;
@@ -58,13 +58,8 @@ fn body_geom_matches_baseline_degradation_examples() {
     // 基线 WidgetDegradationLadderTest:64-97。40/80dp 色带,600dp 常规。
     for density in [2.0, 3.0] {
         for max_node in [8, 12] {
-            let (body_h, slot_h) = week_grid_body_geom_px(
-                (40.0 * density) as i32,
-                density,
-                max_node,
-                0,
-                1.0,
-            );
+            let (body_h, slot_h) =
+                week_grid_body_geom_px((40.0 * density) as i32, density, max_node, 0, 1.0);
             assert!(body_h >= (20.0 * density) as i32);
             assert!(slot_h >= 3.0 * density);
             assert!(week_grid_color_band(slot_h, density));
@@ -101,10 +96,22 @@ fn body_geom_meal_band_preserves_equal_row_height() {
 #[test]
 fn row_top_counts_only_crossed_break_rows() {
     let breaks = BTreeSet::from([1, 3]);
-    close(week_grid_row_top_px(100.0, 2.0, 10.0, 0, &breaks, 5.0), 102.0);
-    close(week_grid_row_top_px(100.0, 2.0, 10.0, 1, &breaks, 5.0), 114.0);
-    close(week_grid_row_top_px(100.0, 2.0, 10.0, 2, &breaks, 5.0), 131.0);
-    close(week_grid_row_top_px(100.0, 2.0, 10.0, 4, &breaks, 5.0), 160.0);
+    close(
+        week_grid_row_top_px(100.0, 2.0, 10.0, 0, &breaks, 5.0),
+        102.0,
+    );
+    close(
+        week_grid_row_top_px(100.0, 2.0, 10.0, 1, &breaks, 5.0),
+        114.0,
+    );
+    close(
+        week_grid_row_top_px(100.0, 2.0, 10.0, 2, &breaks, 5.0),
+        131.0,
+    );
+    close(
+        week_grid_row_top_px(100.0, 2.0, 10.0, 4, &breaks, 5.0),
+        160.0,
+    );
 }
 
 #[test]
@@ -134,7 +141,10 @@ fn room_label_layout_clamps_size_and_anchors_baseline() {
 fn name_block_top_centers_remaining_body_not_name_budget() {
     // :843 用 availCardH-roomReserveH-nameBlockH,不是 nameAvailH。
     let reserve = 22.0f32 * 0.7f32;
-    close(name_block_top(100.0, 8.0, 84.0, reserve, 33.0), 100.0 + 8.0 + (84.0 - reserve - 33.0) / 2.0);
+    close(
+        name_block_top(100.0, 8.0, 84.0, reserve, 33.0),
+        100.0 + 8.0 + (84.0 - reserve - 33.0) / 2.0,
+    );
     close(name_block_top(0.0, 4.0, 10.0, 0.0, 10.0), 4.0);
 }
 
@@ -145,7 +155,10 @@ fn stack_geometry_upright_cjk_and_rotated_latin_and_punct() {
     let fit = fit_vertical_name("学Web(一)", 200.0, 11.0, false, &TableMeasure::BOLD);
     let layout = layout_name(&fit, 100.0, 184.0, 8.0, 0.0, 40.0);
     assert_eq!(layout.tokens.len(), 5);
-    close(layout.block_top, 100.0 + 8.0 + (184.0 - fit.block_height) / 2.0);
+    close(
+        layout.block_top,
+        100.0 + 8.0 + (184.0 - fit.block_height) / 2.0,
+    );
     let t0 = &layout.tokens[0];
     assert_eq!(t0.kind, TokenType::Cjk);
     close(t0.top, layout.block_top);

@@ -8,7 +8,9 @@ use chrono::NaiveDate;
 use sleepy_core::date_utils::date_of_week;
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::store::PrefsStore;
-use sleepy_core::time_table::{edge_candidates, max_standard_node, EdgeCandidate, DEFAULT_TIME_JSON};
+use sleepy_core::time_table::{
+    edge_candidates, max_standard_node, EdgeCandidate, DEFAULT_TIME_JSON,
+};
 
 use crate::host::repo::Repo;
 use crate::render::strings::resolve_string;
@@ -54,39 +56,63 @@ pub fn fresh_block_id(blocks: &[MeetingBlockDraft]) -> i32 {
 pub fn saved_rows_of(block: &MeetingBlockDraft) -> Vec<Course> {
     let mut days = block.days.clone();
     days.sort_unstable();
-    days.iter().map(|&day| build_course_entity(0, "", "", block, day, "", "")).collect()
+    days.iter()
+        .map(|&day| build_course_entity(0, "", "", block, day, "", ""))
+        .collect()
 }
 
 /// isUntouchedBlankCard(:1050-1053): 刚建出来什么样现在还是什么样 → 不算填过。
 pub fn is_untouched_blank_card(block: &MeetingBlockDraft) -> bool {
-    let Some(blank) = &block.blank_rows else { return false };
+    let Some(blank) = &block.blank_rows else {
+        return false;
+    };
     saved_rows_of(block) == *blank
 }
 
 /// findTargetBlockIndex(:1021-1027): PK 命中 sourceIds; 无编辑课 → -1。
 pub fn find_target_block_index(blocks: &[MeetingBlockDraft], editing: Option<&Course>) -> i32 {
     let Some(eg) = editing else { return -1 };
-    blocks.iter().position(|b| b.source_ids.contains(&eg.id)).map(|i| i as i32).unwrap_or(-1)
+    blocks
+        .iter()
+        .position(|b| b.source_ids.contains(&eg.id))
+        .map(|i| i as i32)
+        .unwrap_or(-1)
 }
 
 /// landingBlockIndex(:1031-1039): 带草稿转进来落第一张带来的卡(按 id 身份),
 /// 否则落点进来的那行所在卡。
 pub fn landing_block_index(
-    blocks: &[MeetingBlockDraft], carried: Option<&CarriedDraft>, editing: Option<&Course>,
+    blocks: &[MeetingBlockDraft],
+    carried: Option<&CarriedDraft>,
+    editing: Option<&Course>,
 ) -> i32 {
     let Some(first) = carried.and_then(|c| c.blocks.first()) else {
         return find_target_block_index(blocks, editing);
     };
-    blocks.iter().position(|b| b.id == first.id).map(|i| i as i32).unwrap_or(-1)
+    blocks
+        .iter()
+        .position(|b| b.id == first.id)
+        .map(|i| i as i32)
+        .unwrap_or(-1)
 }
 
 /// initialMeetingBlock(:1106-1144): 新建首卡展开; 编辑回填卡折叠(跳转 effect 再展开)。
 pub fn initial_meeting_block(course: Option<&Course>, id: i32) -> MeetingBlockDraft {
     let Some(c) = course else {
-        return MeetingBlockDraft::builder(id, vec![1], 1, 2, "08:00", "09:40").expanded(true).build();
+        return MeetingBlockDraft::builder(id, vec![1], 1, 2, "08:00", "09:40")
+            .expanded(true)
+            .build();
     };
-    let start_time = if sleepy_core::format::kotlin_is_blank(&c.start_time) { "08:00" } else { &c.start_time };
-    let end_time = if sleepy_core::format::kotlin_is_blank(&c.end_time) { "09:40" } else { &c.end_time };
+    let start_time = if sleepy_core::format::kotlin_is_blank(&c.start_time) {
+        "08:00"
+    } else {
+        &c.start_time
+    };
+    let end_time = if sleepy_core::format::kotlin_is_blank(&c.end_time) {
+        "09:40"
+    } else {
+        &c.end_time
+    };
     MeetingBlockDraft::builder(id, vec![c.day], c.start_node, c.step, start_time, end_time)
         .source_ids(vec![c.id])
         .is_irregular_time(c.own_time)
@@ -169,12 +195,18 @@ struct PendingSave {
 impl CourseEditor {
     /// CourseEditor 进入(:299-378): remember(editingCourse?.id) 重建。
     pub fn new(
-        editing_course: Option<Course>, initial_slot: Option<InitialCourseSlot>,
-        carried: Option<CarriedDraft>, max_std: i32,
+        editing_course: Option<Course>,
+        initial_slot: Option<InitialCourseSlot>,
+        carried: Option<CarriedDraft>,
+        max_std: i32,
     ) -> Self {
-        let carried_blocks = carried.as_ref().map(|c| c.blocks.clone()).unwrap_or_default();
+        let carried_blocks = carried
+            .as_ref()
+            .map(|c| c.blocks.clone())
+            .unwrap_or_default();
         let show_full_editor = initial_slot.is_none() || editing_course.is_some();
-        let mut first = initial_meeting_block(editing_course.as_ref(), fresh_block_id(&carried_blocks));
+        let mut first =
+            initial_meeting_block(editing_course.as_ref(), fresh_block_id(&carried_blocks));
         if editing_course.is_none() {
             if let Some(slot) = initial_slot {
                 first.days = vec![slot.day];
@@ -191,12 +223,24 @@ impl CourseEditor {
         let mut blocks = vec![first];
         blocks.extend(carried_blocks);
         Self {
-            course_name: editing_course.as_ref().map(|c| c.course_name.clone()).unwrap_or_default(),
-            course_alias: editing_course.as_ref().map(|c| c.alias.clone()).unwrap_or_default(),
-            start_week: editing_course.as_ref().map(|c| c.start_week)
-                .or(initial_slot.map(|s| s.week)).unwrap_or(1),
-            end_week: editing_course.as_ref().map(|c| c.end_week)
-                .or(initial_slot.map(|s| s.week)).unwrap_or(16),
+            course_name: editing_course
+                .as_ref()
+                .map(|c| c.course_name.clone())
+                .unwrap_or_default(),
+            course_alias: editing_course
+                .as_ref()
+                .map(|c| c.alias.clone())
+                .unwrap_or_default(),
+            start_week: editing_course
+                .as_ref()
+                .map(|c| c.start_week)
+                .or(initial_slot.map(|s| s.week))
+                .unwrap_or(1),
+            end_week: editing_course
+                .as_ref()
+                .map(|c| c.end_week)
+                .or(initial_slot.map(|s| s.week))
+                .unwrap_or(16),
             editing_course,
             carried,
             initial_slot,
@@ -227,14 +271,21 @@ impl CourseEditor {
 
     /// 组色源色值(:358): 有草稿显示草稿, 否则已落库组色。
     pub fn group_source_color_hex(&self) -> String {
-        self.draft_group_color_hex.clone().unwrap_or_else(|| self.saved_group_color_hex.clone())
+        self.draft_group_color_hex
+            .clone()
+            .unwrap_or_else(|| self.saved_group_color_hex.clone())
     }
 
     /// 编辑回填(:391-456): 同组课程按时段分组回填多卡。
     pub fn backfill<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &Repo<S, F>, table_id: i64, time_json: &str,
+        &mut self,
+        repo: &Repo<S, F>,
+        table_id: i64,
+        time_json: &str,
     ) {
-        let Some(eg) = self.editing_course.clone() else { return };
+        let Some(eg) = self.editing_course.clone() else {
+            return;
+        };
         if sleepy_core::format::kotlin_is_blank(&eg.group_id) {
             return;
         }
@@ -244,7 +295,11 @@ impl CourseEditor {
         }
         self.saved_group_color_hex = group_source_color_hex(&group_courses);
         let slots = group_slots_for_edit(&group_courses);
-        let carried_blocks = self.carried.as_ref().map(|c| c.blocks.clone()).unwrap_or_default();
+        let carried_blocks = self
+            .carried
+            .as_ref()
+            .map(|c| c.blocks.clone())
+            .unwrap_or_default();
         self.blocks.clear();
         let mut bid = fresh_block_id(&carried_blocks);
         let edge_nodes: Vec<i32> = sleepy_core::time_table::parse_time_slot_rows(time_json)
@@ -258,31 +313,48 @@ impl CourseEditor {
             let mut days: Vec<i32> = courses.iter().map(|c| c.day).collect();
             days.sort_unstable();
             days.dedup();
-            let start_time = if sleepy_core::format::kotlin_is_blank(&first.start_time) { "08:00" } else { &first.start_time };
-            let end_time = if sleepy_core::format::kotlin_is_blank(&first.end_time) { "09:40" } else { &first.end_time };
-            let mut b = MeetingBlockDraft::builder(bid, days, first.start_node, first.step, start_time, end_time)
-                .source_ids(courses.iter().map(|c| c.id).collect())
-                .is_irregular_node(is_edge)
-                .selected_edge_node(if is_edge { first.start_node } else { 0 })
-                .is_irregular_time(first.own_time)
-                .start_week(first.start_week)
-                .end_week(first.end_week)
-                .week_type(first.week_type)
-                .selected_weeks(first.explicit_weeks().unwrap_or_default())
-                .room(&first.room)
-                .teacher(&first.teacher)
-                .note(&first.note)
-                .color(&first.color)
-                .fixed_date(first.fixed_date.clone())
-                .color_mode(first.color_mode)
-                .initial_start_node(Some(first.start_node))
-                .initial_step(Some(first.step))
-                .initial_start_week(Some(first.start_week))
-                .initial_end_week(Some(first.end_week))
-                .build();
+            let start_time = if sleepy_core::format::kotlin_is_blank(&first.start_time) {
+                "08:00"
+            } else {
+                &first.start_time
+            };
+            let end_time = if sleepy_core::format::kotlin_is_blank(&first.end_time) {
+                "09:40"
+            } else {
+                &first.end_time
+            };
+            let mut b = MeetingBlockDraft::builder(
+                bid,
+                days,
+                first.start_node,
+                first.step,
+                start_time,
+                end_time,
+            )
+            .source_ids(courses.iter().map(|c| c.id).collect())
+            .is_irregular_node(is_edge)
+            .selected_edge_node(if is_edge { first.start_node } else { 0 })
+            .is_irregular_time(first.own_time)
+            .start_week(first.start_week)
+            .end_week(first.end_week)
+            .week_type(first.week_type)
+            .selected_weeks(first.explicit_weeks().unwrap_or_default())
+            .room(&first.room)
+            .teacher(&first.teacher)
+            .note(&first.note)
+            .color(&first.color)
+            .fixed_date(first.fixed_date.clone())
+            .color_mode(first.color_mode)
+            .initial_start_node(Some(first.start_node))
+            .initial_step(Some(first.step))
+            .initial_start_week(Some(first.start_week))
+            .initial_end_week(Some(first.end_week))
+            .build();
             if b.is_irregular_time {
-                b.duration_text = crate::screens::edit::validation::minutes_between(&b.start_time, &b.end_time)
-                    .map(|m| m.to_string()).unwrap_or_default();
+                b.duration_text =
+                    crate::screens::edit::validation::minutes_between(&b.start_time, &b.end_time)
+                        .map(|m| m.to_string())
+                        .unwrap_or_default();
             }
             self.blocks.push(b);
             bid += 1;
@@ -297,7 +369,11 @@ impl CourseEditor {
 
     /// 落地守卫(:472-484): 命中卡展开一次, 同卡不重复; 用户收起后新增时段不再撑开。
     pub fn land(&mut self) {
-        let idx = landing_block_index(&self.blocks, self.carried.as_ref(), self.editing_course.as_ref());
+        let idx = landing_block_index(
+            &self.blocks,
+            self.carried.as_ref(),
+            self.editing_course.as_ref(),
+        );
         if idx >= 0 {
             let target = &mut self.blocks[idx as usize];
             if self.auto_expanded_block_id != Some(target.id) {
@@ -325,7 +401,12 @@ impl CourseEditor {
     /// adoptExisting(:496-507): 填过的时段/组色草稿/暂存槽位带过去。
     pub fn carried_draft(&self) -> CarriedDraft {
         CarriedDraft {
-            blocks: self.blocks.iter().filter(|b| !is_untouched_blank_card(b)).cloned().collect(),
+            blocks: self
+                .blocks
+                .iter()
+                .filter(|b| !is_untouched_blank_card(b))
+                .cloned()
+                .collect(),
             group_color_hex: self.draft_group_color_hex.clone(),
             edge_inserts: self.pending_edge_inserts.clone(),
             edge_edits: self.pending_edge_edits.clone(),
@@ -335,7 +416,12 @@ impl CourseEditor {
     /// 「在同名课程基础上修改」: 页面就地重建为那门课的编辑页(:261-275)。
     pub fn adopt(&self, existing: Course, max_std: i32) -> CourseEditor {
         let draft = self.carried_draft();
-        let mut next = CourseEditor::new(Some(existing), self.initial_slot, Some(draft.clone()), max_std);
+        let mut next = CourseEditor::new(
+            Some(existing),
+            self.initial_slot,
+            Some(draft.clone()),
+            max_std,
+        );
         next.draft_group_color_hex = draft.group_color_hex.clone();
         next.pending_edge_inserts = draft.edge_inserts.clone();
         next.pending_edge_edits = draft.edge_edits.clone();
@@ -347,11 +433,21 @@ impl CourseEditor {
         let previous = self.blocks.last();
         let room = previous.map(|b| b.room.clone()).unwrap_or_default();
         let teacher = previous.map(|b| b.teacher.clone()).unwrap_or_default();
-        let mut b = MeetingBlockDraft::builder(fresh_block_id(&self.blocks), vec![2], 3, 2, "10:00", "11:40")
-            .start_week(1).end_week(16).week_type(0)
-            .room(&room).teacher(&teacher)
-            .expanded(true)
-            .build();
+        let mut b = MeetingBlockDraft::builder(
+            fresh_block_id(&self.blocks),
+            vec![2],
+            3,
+            2,
+            "10:00",
+            "11:40",
+        )
+        .start_week(1)
+        .end_week(16)
+        .week_type(0)
+        .room(&room)
+        .teacher(&teacher)
+        .expanded(true)
+        .build();
         b.blank_rows = Some(saved_rows_of(&b));
         self.blocks.push(b);
     }
@@ -368,7 +464,8 @@ impl CourseEditor {
     pub fn effective_time_json(&self, base: Option<&str>) -> String {
         effective_time_json(
             base.unwrap_or(DEFAULT_TIME_JSON),
-            &self.pending_edge_inserts, &self.pending_edge_edits,
+            &self.pending_edge_inserts,
+            &self.pending_edge_edits,
         )
     }
 
@@ -399,7 +496,9 @@ impl CourseEditor {
 
     /// 简版表单摘要(:679-686): "$date · 周X · 第n-m节"; 异常回落空串。
     pub fn schedule_summary(&self, table: &TimeTable) -> String {
-        let Some(block) = self.blocks.first() else { return String::new() };
+        let Some(block) = self.blocks.first() else {
+            return String::new();
+        };
         if block.days.len() != 1 {
             return String::new();
         }
@@ -427,13 +526,21 @@ impl CourseEditor {
     /// 改组色第一段(:581-589): 开调色盘, initialHex = 组色源 or 默认紫。
     pub fn open_group_picker(&mut self) {
         let source = self.group_source_color_hex();
-        let initial = if sleepy_core::format::kotlin_is_blank(&source) { "#FF6750A4".to_string() } else { source };
+        let initial = if sleepy_core::format::kotlin_is_blank(&source) {
+            "#FF6750A4".to_string()
+        } else {
+            source
+        };
         self.group_picker = Some(ColorPickerState::new(&initial));
     }
 
     /// 调色盘确认 → pendingGroupColorHex 暂存(:584-587), 返回选中色。
     pub fn confirm_picker(&mut self) -> String {
-        let hex = self.group_picker.take().map(|p| p.current_hex()).unwrap_or_default();
+        let hex = self
+            .group_picker
+            .take()
+            .map(|p| p.current_hex())
+            .unwrap_or_default();
         self.pending_group_color_hex = Some(hex.clone());
         hex
     }
@@ -444,8 +551,17 @@ impl CourseEditor {
 
     /// 每卡颜色调色盘(ColorSection :2301-2311)。
     pub fn open_block_picker(&mut self, block_id: i32) {
-        let initial = self.blocks.iter().find(|b| b.id == block_id)
-            .map(|b| if sleepy_core::format::kotlin_is_blank(&b.color) { "#FF6750A4".to_string() } else { b.color.clone() })
+        let initial = self
+            .blocks
+            .iter()
+            .find(|b| b.id == block_id)
+            .map(|b| {
+                if sleepy_core::format::kotlin_is_blank(&b.color) {
+                    "#FF6750A4".to_string()
+                } else {
+                    b.color.clone()
+                }
+            })
             .unwrap_or_else(|| "#FF6750A4".into());
         self.block_picker = Some((block_id, ColorPickerState::new(&initial)));
     }
@@ -477,7 +593,9 @@ impl CourseEditor {
     pub fn set_week_type(&mut self, block_id: i32, week_type: i32, table_max_week: i32) {
         // 修复轮 2 P3: 周次域真源 = 课表 maxWeek(:328 coerceIn(1,30)), 非课程 end_week。
         let max_week = table_max_week.clamp(1, 30);
-        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else {
+            return;
+        };
         if week_type == 3 && b.selected_weeks.is_empty() {
             b.selected_weeks = weeks_from_range(b.start_week, b.end_week, max_week);
         }
@@ -488,7 +606,9 @@ impl CourseEditor {
     pub fn toggle_week_on_block(&mut self, block_id: i32, week: i32, table_max_week: i32) {
         // 修复轮 2 P3: weekSpanOf 域同用课表 maxWeek(:1612)。
         let max_week = table_max_week.clamp(1, 30);
-        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else {
+            return;
+        };
         b.selected_weeks = toggle_week(&b.selected_weeks, week);
         if let Some((lo, hi)) = week_span_of(&b.selected_weeks, max_week) {
             b.start_week = lo;
@@ -498,7 +618,9 @@ impl CourseEditor {
 
     /// 非常规节次开关(:1827-1837): 开 → 候选弹层; 关 → 释放槽位并回收 owned 暂存。
     pub fn toggle_irregular_node(&mut self, block_id: i32, on: bool) {
-        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else {
+            return;
+        };
         if on {
             b.is_irregular_node = true;
             self.edge_pick_target = Some(block_id);
@@ -511,9 +633,8 @@ impl CourseEditor {
                 o.id != block_id && o.is_irregular_node && o.selected_edge_node == released
             });
             if !referenced {
-                self.pending_edge_inserts.retain(|ins| {
-                    !(ins.owner_block_id == block_id && ins.node == released)
-                });
+                self.pending_edge_inserts
+                    .retain(|ins| !(ins.owner_block_id == block_id && ins.node == released));
             }
         }
     }
@@ -536,7 +657,9 @@ impl CourseEditor {
 
     /// 新建槽位确认(:650-658): 暂存 insert 记归属 + 卡绑槽位。
     pub fn confirm_new_slot(&mut self, start: &str, end: &str) {
-        let Some((id, candidate)) = self.new_slot_target.take() else { return };
+        let Some((id, candidate)) = self.new_slot_target.take() else {
+            return;
+        };
         self.pending_edge_inserts.push(PendingEdgeInsert {
             edge_class: candidate.edge_class(),
             node: candidate.node,
@@ -557,19 +680,29 @@ impl CourseEditor {
     /// 已有槽位默认时间编辑确认(:667-671): 同节点旧编辑项覆盖。
     pub fn confirm_slot_edit(&mut self, node: i32, start: &str, end: &str) {
         self.pending_edge_edits.retain(|e| e.node != node);
-        self.pending_edge_edits.push(EdgeSlotEdit { node, start: start.into(), end: end.into() });
+        self.pending_edge_edits.push(EdgeSlotEdit {
+            node,
+            start: start.into(),
+            end: end.into(),
+        });
         self.slot_edit_target = None;
     }
 
     /// 非常规时间开关(:1890-1912): 开 → 预填生效时间+派生时长; 关 → 清空回落。
     pub fn toggle_irregular_time(&mut self, block_id: i32, on: bool, time_json: &str) {
-        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else { return };
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == block_id) else {
+            return;
+        };
         if on {
             b.is_irregular_time = true;
             if sleepy_core::format::kotlin_is_blank(&b.start_time)
                 || sleepy_core::format::kotlin_is_blank(&b.end_time)
             {
-                let node = if b.is_irregular_node { b.selected_edge_node } else { b.start_node };
+                let node = if b.is_irregular_node {
+                    b.selected_edge_node
+                } else {
+                    b.start_node
+                };
                 let step = if b.is_irregular_node { 1 } else { b.step };
                 if let Some((s, e)) = sleepy_core::time_table::effective_course_time(
                     false, "", "", node, step, time_json,
@@ -579,8 +712,10 @@ impl CourseEditor {
                 }
             }
             if sleepy_core::format::kotlin_is_blank(&b.duration_text) {
-                b.duration_text = crate::screens::edit::validation::minutes_between(&b.start_time, &b.end_time)
-                    .map(|m| m.to_string()).unwrap_or_default();
+                b.duration_text =
+                    crate::screens::edit::validation::minutes_between(&b.start_time, &b.end_time)
+                        .map(|m| m.to_string())
+                        .unwrap_or_default();
             }
         } else {
             b.is_irregular_time = false;
@@ -603,7 +738,9 @@ impl CourseEditor {
 
     /// 删除课程确认(:963-971): repo.deleteCourseGroup → onSaved。
     pub fn confirm_delete_course<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, table_id: Option<i64>,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        table_id: Option<i64>,
     ) {
         self.delete_confirm = false;
         if let (Some(tid), Some(eg)) = (table_id, self.editing_course.as_ref()) {
@@ -615,8 +752,12 @@ impl CourseEditor {
     /// performSave(:513-567): 校验 → 草稿装配(组色/固定日) → destinations/冲突审批 →
     /// saveCourseDraft 乐观并发。uuid 由调用方注入(纯逻辑层无随机源)。
     pub fn perform_save<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, selected_table_id: Option<i64>,
-        current_table: Option<&TimeTable>, new_group_id: &str, new_table_id: Option<i64>,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        selected_table_id: Option<i64>,
+        current_table: Option<&TimeTable>,
+        new_group_id: &str,
+        new_table_id: Option<i64>,
         today: NaiveDate,
     ) {
         if self.saving {
@@ -624,7 +765,11 @@ impl CourseEditor {
         }
         let time_json = self.effective_time_json(current_table.map(|t| t.time_json.as_str()));
         self.validation_issues = validate_course_draft(
-            &self.course_name, &self.blocks, self.start_week, self.end_week, &time_json,
+            &self.course_name,
+            &self.blocks,
+            self.start_week,
+            self.end_week,
+            &time_json,
         );
         if !self.validation_issues.is_empty() {
             return;
@@ -636,13 +781,21 @@ impl CourseEditor {
                 return;
             }
         }
-        let group_id = self.editing_course.as_ref().map(|c| c.group_id.clone())
+        let group_id = self
+            .editing_course
+            .as_ref()
+            .map(|c| c.group_id.clone())
             .unwrap_or_else(|| new_group_id.to_string());
         let draft_time_json = time_json.clone();
         // 编辑既有课且本次没改组色 → 补已落库组色(有自定义色值才补)。
-        let saved_follow = if self.editing_course.is_some() && self.draft_group_color_hex.is_none() {
+        let saved_follow = if self.editing_course.is_some() && self.draft_group_color_hex.is_none()
+        {
             let hex = self.saved_group_color_hex.clone();
-            if has_custom_color_hex(&hex) { Some(hex) } else { None }
+            if has_custom_color_hex(&hex) {
+                Some(hex)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -652,17 +805,25 @@ impl CourseEditor {
             days.sort_unstable();
             for day in days {
                 let row = build_course_entity(
-                    tid.unwrap_or(0), &group_id,
+                    tid.unwrap_or(0),
+                    &group_id,
                     sleepy_core::format::kotlin_trim(&self.course_name),
-                    block, day, sleepy_core::format::kotlin_trim(&self.course_alias), &draft_time_json,
+                    block,
+                    day,
+                    sleepy_core::format::kotlin_trim(&self.course_alias),
+                    &draft_time_json,
                 );
                 if block.fixed_date.is_some() && current_table.is_some() {
                     if block.start_week != block.end_week || block.days.len() != 1 {
                         self.save_error = Some(resolve_string("occurrence_fixed_single_day"));
                         return;
                     }
-                    let date = date_of_week(&current_table.unwrap().start_date, block.start_week, day);
-                    raw.push(Course { fixed_date: Some(date.format("%Y-%m-%d").to_string()), ..row });
+                    let date =
+                        date_of_week(&current_table.unwrap().start_date, block.start_week, day);
+                    raw.push(Course {
+                        fixed_date: Some(date.format("%Y-%m-%d").to_string()),
+                        ..row
+                    });
                 } else {
                     raw.push(row);
                 }
@@ -679,11 +840,19 @@ impl CourseEditor {
             self.saving = false;
             return;
         };
-        let table = TimeTable { time_json: draft_time_json.clone(), ..base.clone() };
+        let table = TimeTable {
+            time_json: draft_time_json.clone(),
+            ..base.clone()
+        };
         let transfers = repo.prefs_mut().get_holiday_transfers(table_id);
         let snapshot = repo.get_courses(table_id);
-        let fixed_drafts: Vec<Course> =
-            drafts.iter().map(|d| Course { table_id, ..d.clone() }).collect();
+        let fixed_drafts: Vec<Course> = drafts
+            .iter()
+            .map(|d| Course {
+                table_id,
+                ..d.clone()
+            })
+            .collect();
         let editing_group = self.editing_course.as_ref().map(|c| c.group_id.clone());
         let pending = PendingSave {
             drafts: fixed_drafts.clone(),
@@ -697,7 +866,8 @@ impl CourseEditor {
         self.pending_save = Some(pending.clone());
         if pending.editing_group.is_none() {
             // 新建: 逐日期调休审批。
-            self.dialogs.start_destinations(&pending.drafts, &pending.table, &pending.transfers);
+            self.dialogs
+                .start_destinations(&pending.drafts, &pending.table, &pending.transfers);
             self.phase = Phase::AwaitDestinations;
             if self.dialogs.destinations_result.is_some() {
                 self.answer(repo, None, today);
@@ -709,16 +879,28 @@ impl CourseEditor {
     }
 
     fn enter_conflicts<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, resolved: Vec<Course>, repo: &mut Repo<S, F>, _today: NaiveDate,
+        &mut self,
+        resolved: Vec<Course>,
+        repo: &mut Repo<S, F>,
+        _today: NaiveDate,
     ) {
-        let Some(mut pending) = self.pending_save.take() else { return };
+        let Some(mut pending) = self.pending_save.take() else {
+            return;
+        };
         pending.drafts = resolved;
-        let existing: Vec<Course> = pending.snapshot.iter()
+        let existing: Vec<Course> = pending
+            .snapshot
+            .iter()
             .filter(|c| Some(&c.group_id) != pending.editing_group.as_ref())
-            .cloned().collect();
+            .cloned()
+            .collect();
         let details = conflict_details(
-            &pending.drafts, &existing, &pending.table, &pending.transfers,
-            &DAY_NAMES, &resolve_string("conflict_detail_line"),
+            &pending.drafts,
+            &existing,
+            &pending.table,
+            &pending.transfers,
+            &DAY_NAMES,
+            &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);
         self.pending_save = Some(pending);
@@ -730,7 +912,10 @@ impl CourseEditor {
 
     /// 回答 destinations/冲突挂起点后推进; 落库仅一次 saveCourseDraft。
     pub fn answer<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, index: Option<usize>, today: NaiveDate,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        index: Option<usize>,
+        today: NaiveDate,
     ) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::AwaitDestinations => {
@@ -762,12 +947,19 @@ impl CourseEditor {
                             return;
                         };
                         let expected = pending.base.hydrated_with(
-                            pending.base.period_table_id.and_then(|id| repo.get_period(id)).as_ref(),
+                            pending
+                                .base
+                                .period_table_id
+                                .and_then(|id| repo.get_period(id))
+                                .as_ref(),
                             today,
                         );
                         let saved = repo.save_course_draft(
-                            &pending.drafts, pending.editing_group.as_deref(),
-                            &pending.snapshot, &expected, &pending.draft_time_json,
+                            &pending.drafts,
+                            pending.editing_group.as_deref(),
+                            &pending.snapshot,
+                            &expected,
+                            &pending.draft_time_json,
                             &pending.transfers,
                         );
                         if saved {

@@ -137,7 +137,11 @@ fn entry(label: &str, detail: Option<String>, route: MineRoute, first: bool) -> 
 
 /// MineScreen.kt:88-90。
 pub fn style_summary(liquid_glass: bool) -> &'static str {
-    if liquid_glass { "液态玻璃" } else { "Material Design" }
+    if liquid_glass {
+        "液态玻璃"
+    } else {
+        "Material Design"
+    }
 }
 
 /// MineScreen.kt:91-95。
@@ -220,7 +224,14 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
             entries: vec![
                 entry(
                     "提醒",
-                    Some(if input.reminder_enabled { "已开启" } else { "已关闭" }.to_string()),
+                    Some(
+                        if input.reminder_enabled {
+                            "已开启"
+                        } else {
+                            "已关闭"
+                        }
+                        .to_string(),
+                    ),
                     MineRoute::Reminder,
                     true,
                 ),
@@ -243,13 +254,11 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
     ];
     let about = MineAboutCard {
         label: "关于".to_string(),
-        detail: Some(
-            if input.update_notice_visible {
-                "有新版本".to_string()
-            } else {
-                format!("v{}", input.version_name)
-            },
-        ),
+        detail: Some(if input.update_notice_visible {
+            "有新版本".to_string()
+        } else {
+            format!("v{}", input.version_name)
+        }),
         route: MineRoute::About,
         highlighted: input.update_notice_visible,
         show_top_separator: false,

@@ -3,7 +3,7 @@
 
 use sleepy_app::screens::import::entry::{
     can_import, manual_entry_label, preview_route, EntryContext, EntryKind, EntryRow,
-    FILE_PICKER_MIMES, ImportEntryState, ImportError, PreviewRoute,
+    ImportEntryState, ImportError, PreviewRoute, FILE_PICKER_MIMES,
 };
 
 #[test]
@@ -14,18 +14,29 @@ fn adding_courses_row_order_locks_baseline_399_to_520() {
         has_target_table: true,
     });
     let kinds: Vec<EntryKind> = state.rows().iter().map(|r| r.kind).collect();
-    assert_eq!(kinds, vec![
-        EntryKind::ExistingTables,
-        EntryKind::JwDirect,
-        EntryKind::PasteText,
-        EntryKind::AiPrompt,
-        EntryKind::Manual,
-        EntryKind::File,
-    ]);
+    assert_eq!(
+        kinds,
+        vec![
+            EntryKind::ExistingTables,
+            EntryKind::JwDirect,
+            EntryKind::PasteText,
+            EntryKind::AiPrompt,
+            EntryKind::Manual,
+            EntryKind::File,
+        ]
+    );
     let tags: Vec<&str> = state.rows().iter().map(|r| r.dbg_tag).collect();
-    assert_eq!(tags, vec![
-        "import_existing", "import_jw", "import_paste", "import_ai", "import_manual", "import_file",
-    ]);
+    assert_eq!(
+        tags,
+        vec![
+            "import_existing",
+            "import_jw",
+            "import_paste",
+            "import_ai",
+            "import_manual",
+            "import_file",
+        ]
+    );
 }
 
 #[test]
@@ -40,7 +51,10 @@ fn new_table_mode_drops_existing_row_and_manual_label_changes() {
         target_table_id: 0,
         has_target_table: false,
     });
-    assert!(!creating.rows().iter().any(|r| r.kind == EntryKind::ExistingTables));
+    assert!(!creating
+        .rows()
+        .iter()
+        .any(|r| r.kind == EntryKind::ExistingTables));
     assert_eq!(manual_entry_label(true), "手动添加课程");
     assert_eq!(manual_entry_label(false), "新建空白课表");
     assert_eq!(adding.rows().len(), creating.rows().len() + 1);
@@ -83,9 +97,16 @@ fn paste_row_expands_and_parse_button_requires_non_blank_text() {
 
 #[test]
 fn file_picker_mime_array_is_byte_exact_to_baseline_518() {
-    assert_eq!(FILE_PICKER_MIMES, [
-        "application/json", "text/plain", "text/csv", "text/html", "*/*",
-    ]);
+    assert_eq!(
+        FILE_PICKER_MIMES,
+        [
+            "application/json",
+            "text/plain",
+            "text/csv",
+            "text/html",
+            "*/*",
+        ]
+    );
 }
 
 #[test]
@@ -108,10 +129,16 @@ fn adding_mode_routes_to_selection_then_commits_filtered_preview() {
         target_table_id: 9,
         has_target_table: true,
     });
-    assert_eq!(state.accept_preview(5, true), PreviewRoute::Selection { course_count: 5 });
+    assert_eq!(
+        state.accept_preview(5, true),
+        PreviewRoute::Selection { course_count: 5 }
+    );
     assert!(state.pending_selection());
     // 勾选为空 → 未选择任何课程, 保持无预览(基线 :756-759)。
-    assert_eq!(state.confirm_selection(0), PreviewRoute::Rejected(ImportError::SelectionEmpty));
+    assert_eq!(
+        state.confirm_selection(0),
+        PreviewRoute::Rejected(ImportError::SelectionEmpty)
+    );
     assert!(!state.pending_selection());
     assert_eq!(state.error_message(), Some("未选择任何课程"));
     let mut state = ImportEntryState::new(EntryContext {
@@ -132,7 +159,10 @@ fn new_table_mode_pure_period_routes_to_naming_dialog() {
         target_table_id: 0,
         has_target_table: false,
     });
-    assert_eq!(state.accept_preview(0, true), PreviewRoute::PurePeriodDialog);
+    assert_eq!(
+        state.accept_preview(0, true),
+        PreviewRoute::PurePeriodDialog
+    );
     assert!(state.has_preview());
 }
 
@@ -143,12 +173,18 @@ fn new_table_mode_with_courses_routes_to_confirm_dialog() {
         target_table_id: 0,
         has_target_table: false,
     });
-    assert_eq!(state.accept_preview(4, false), PreviewRoute::NewTableConfirmDialog);
+    assert_eq!(
+        state.accept_preview(4, false),
+        PreviewRoute::NewTableConfirmDialog
+    );
 }
 
 #[test]
 fn parse_failure_maps_import_failed_and_read_failure_maps_read_failed() {
-    assert_eq!(ImportError::ImportFailed.message("格式不符"), "导入失败：格式不符");
+    assert_eq!(
+        ImportError::ImportFailed.message("格式不符"),
+        "导入失败：格式不符"
+    );
     assert_eq!(ImportError::ReadFailed.message("io"), "读取失败: io");
     assert_eq!(ImportError::ContentEmpty.message(""), "内容为空");
 }
@@ -185,6 +221,12 @@ fn row_count_is_five_for_new_table_and_six_for_adding() {
     assert!(pos(EntryKind::AiPrompt) < pos(EntryKind::Manual));
     assert!(pos(EntryKind::Manual) < pos(EntryKind::File));
     // preview_route 自由函数与状态机同规。
-    assert_eq!(preview_route(false, 0, true), PreviewRoute::PurePeriodDialog);
-    assert_eq!(preview_route(true, 0, true), PreviewRoute::Rejected(ImportError::ContentEmpty));
+    assert_eq!(
+        preview_route(false, 0, true),
+        PreviewRoute::PurePeriodDialog
+    );
+    assert_eq!(
+        preview_route(true, 0, true),
+        PreviewRoute::Rejected(ImportError::ContentEmpty)
+    );
 }

@@ -73,23 +73,41 @@ fn empty_intervals_are_never_in_class() {
 fn only_strictly_future_boundaries_are_kept() {
     let iv = vec![
         interval("08:00", "09:40"),
-        (today().and_hms_opt(14, 0, 0).unwrap() + chrono::Duration::days(1),
-         today().and_hms_opt(15, 40, 0).unwrap() + chrono::Duration::days(1)),
+        (
+            today().and_hms_opt(14, 0, 0).unwrap() + chrono::Duration::days(1),
+            today().and_hms_opt(15, 40, 0).unwrap() + chrono::Duration::days(1),
+        ),
     ];
     let b = next_boundaries(&iv, dt(12, 0));
-    assert_eq!(Some(today().and_hms_opt(14, 0, 0).unwrap() + chrono::Duration::days(1)), b.next_start);
-    assert_eq!(Some(today().and_hms_opt(15, 40, 0).unwrap() + chrono::Duration::days(1)), b.next_end);
+    assert_eq!(
+        Some(today().and_hms_opt(14, 0, 0).unwrap() + chrono::Duration::days(1)),
+        b.next_start
+    );
+    assert_eq!(
+        Some(today().and_hms_opt(15, 40, 0).unwrap() + chrono::Duration::days(1)),
+        b.next_end
+    );
 }
 
 #[test]
 fn no_future_boundaries_yields_double_none() {
     let b = next_boundaries(&[interval("08:00", "09:40")], dt(12, 0));
-    assert_eq!(DndBoundaries { next_start: None, next_end: None }, b);
+    assert_eq!(
+        DndBoundaries {
+            next_start: None,
+            next_end: None
+        },
+        b
+    );
 }
 
 #[test]
 fn multiple_courses_take_the_earliest_future_each() {
-    let iv = vec![interval("10:00", "11:40"), interval("09:00", "09:40"), interval("13:00", "14:40")];
+    let iv = vec![
+        interval("10:00", "11:40"),
+        interval("09:00", "09:40"),
+        interval("13:00", "14:40"),
+    ];
     let b = next_boundaries(&iv, dt(8, 0));
     assert_eq!(Some(dt(9, 0)), b.next_start);
     assert_eq!(Some(dt(9, 40)), b.next_end);
@@ -99,7 +117,11 @@ fn multiple_courses_take_the_earliest_future_each() {
 
 #[test]
 fn own_time_course_uses_custom_times_directly() {
-    let iv = course_interval(today(), &own_course("09:30", "11:00"), &nodes(&[(1, "08:00", "08:45")]));
+    let iv = course_interval(
+        today(),
+        &own_course("09:30", "11:00"),
+        &nodes(&[(1, "08:00", "08:45")]),
+    );
     assert_eq!(Some((dt(9, 30), dt(11, 0))), iv);
 }
 
@@ -115,8 +137,14 @@ fn node_course_maps_to_start_node_and_end_node_by_step() {
 
 #[test]
 fn broken_own_time_is_skipped() {
-    assert_eq!(None, course_interval(today(), &own_course("25:00", "11:00"), &[]));
-    assert_eq!(None, course_interval(today(), &own_course("09:00", "99:99"), &[]));
+    assert_eq!(
+        None,
+        course_interval(today(), &own_course("25:00", "11:00"), &[])
+    );
+    assert_eq!(
+        None,
+        course_interval(today(), &own_course("09:00", "99:99"), &[])
+    );
 }
 
 #[test]
@@ -124,13 +152,22 @@ fn missing_node_table_is_skipped() {
     let mut c = own_course("", "");
     c.own_time = false;
     c.start_node = 9;
-    assert_eq!(None, course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")])));
+    assert_eq!(
+        None,
+        course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")]))
+    );
 }
 
 #[test]
 fn end_not_after_start_is_skipped() {
-    assert_eq!(None, course_interval(today(), &own_course("10:00", "10:00"), &[]));
-    assert_eq!(None, course_interval(today(), &own_course("10:00", "09:00"), &[]));
+    assert_eq!(
+        None,
+        course_interval(today(), &own_course("10:00", "10:00"), &[])
+    );
+    assert_eq!(
+        None,
+        course_interval(today(), &own_course("10:00", "09:00"), &[])
+    );
 }
 
 // ==================== Fix round 1 F1: split+toIntOrNull 第三段忽略 (JDK oracle 实证) ====================
@@ -149,7 +186,10 @@ fn nel_only_own_start_is_non_blank_and_skips_course() {
     // JDK oracle: isBlank(U+0085)=false → 用自定义原串 → parse 失败 → None, 不回退节次。
     // Rust trim 误剥 NEL → 曾错误回退节次成区间。
     let c = own_course("\u{0085}", "11:00");
-    assert_eq!(None, course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")])));
+    assert_eq!(
+        None,
+        course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")]))
+    );
 }
 
 #[test]
@@ -157,7 +197,10 @@ fn figure_space_only_own_start_is_blank_and_falls_back_to_nodes() {
     // JDK oracle: isBlank(U+2007)=true (isSpaceChar 系) → 回退节次。
     // Rust trim 不剥 U+2007 → 曾误判非空白走自定义 parse 失败跳课。
     let c = own_course("\u{2007}", "11:00");
-    assert_eq!(Some((dt(8, 0), dt(11, 0))), course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")])));
+    assert_eq!(
+        Some((dt(8, 0), dt(11, 0))),
+        course_interval(today(), &c, &nodes(&[(1, "08:00", "08:45")]))
+    );
 }
 
 // ==================== build intervals (DND plan) ====================
@@ -169,28 +212,53 @@ fn dnd_intervals_enumerate_seven_days_and_skip_holiday_days() {
     use sleepy_core::model::TimeTable;
     struct Fixed;
     impl Clock for Fixed {
-        fn now_epoch_ms(&self) -> i64 { 0 }
-        fn today(&self) -> NaiveDate { today() }
+        fn now_epoch_ms(&self) -> i64 {
+            0
+        }
+        fn today(&self) -> NaiveDate {
+            today()
+        }
     }
     struct Src {
         holidays: Vec<NaiveDate>,
         courses: Vec<Course>,
     }
     impl CoursesSource for Src {
-        fn reminder_tables(&self) -> Vec<TimeTable> { Vec::new() }
-        fn courses_for_day(&self, _t: i64, d: i32) -> Vec<Course> {
-            if d == 3 { self.courses.clone() } else { Vec::new() }
+        fn reminder_tables(&self) -> Vec<TimeTable> {
+            Vec::new()
         }
-        fn all_course_ids(&self) -> Vec<i64> { Vec::new() }
-        fn course_date_for_date(&self, _t: i64, d: NaiveDate) -> Option<NaiveDate> { Some(d) }
-        fn allows_reminder(&self, _t: i64, d: NaiveDate) -> bool { !self.holidays.contains(&d) }
+        fn courses_for_day(&self, _t: i64, d: i32) -> Vec<Course> {
+            if d == 3 {
+                self.courses.clone()
+            } else {
+                Vec::new()
+            }
+        }
+        fn all_course_ids(&self) -> Vec<i64> {
+            Vec::new()
+        }
+        fn course_date_for_date(&self, _t: i64, d: NaiveDate) -> Option<NaiveDate> {
+            Some(d)
+        }
+        fn allows_reminder(&self, _t: i64, d: NaiveDate) -> bool {
+            !self.holidays.contains(&d)
+        }
     }
     // 今日 (周三) 09:00-10:00 一门 ownTime 课; 下周三也在窗口外 (窗口 7 天含今天)。
-    let src = Src { holidays: vec![], courses: vec![own_course("09:00", "10:00")] };
-    let tbl = TimeTable { id: 1, ..TimeTable::default() };
+    let src = Src {
+        holidays: vec![],
+        courses: vec![own_course("09:00", "10:00")],
+    };
+    let tbl = TimeTable {
+        id: 1,
+        ..TimeTable::default()
+    };
     let iv = build_dnd_intervals(&Fixed, &src, &tbl);
     assert_eq!(vec![(dt(9, 0), dt(10, 0))], iv);
     // 今日被节假日策略豁免 → 零区间。
-    let src_off = Src { holidays: vec![today()], courses: vec![own_course("09:00", "10:00")] };
+    let src_off = Src {
+        holidays: vec![today()],
+        courses: vec![own_course("09:00", "10:00")],
+    };
     assert!(build_dnd_intervals(&Fixed, &src_off, &tbl).is_empty());
 }

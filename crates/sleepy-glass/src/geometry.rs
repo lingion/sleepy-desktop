@@ -15,10 +15,10 @@ pub const DRAG_DIM: f32 = 0.38;
 pub mod dock {
     // FlClashDockPhysics 的排版子集,单一真源在 physics::dock。
     pub use crate::physics::dock::{
-        BAR_HEIGHT, BAR_PADDING, EDGE_MARGIN, FULL_WIDTH_COUNT, HIT_SLOP, ICON_SIZE, LABEL_GAP,
-        LABEL_INSET, LABEL_LEADING, LABEL_SIZE, LENS_GROWTH, LENS_MAGNIFY, LIFT_RELEASE, LIFT_SNAP,
-        MAX_ITEM_EXTENT, MAX_PRESS_GROWTH, MIN_LABEL_SIZE, MIN_LENS_WIDTH, OVERDRAG, PRESS_GROWTH,
-        PULL_LIMIT, PULL_STRETCH, FLING_PROJECTION_SEC, SHADOW_ROOM,
+        BAR_HEIGHT, BAR_PADDING, EDGE_MARGIN, FLING_PROJECTION_SEC, FULL_WIDTH_COUNT, HIT_SLOP,
+        ICON_SIZE, LABEL_GAP, LABEL_INSET, LABEL_LEADING, LABEL_SIZE, LENS_GROWTH, LENS_MAGNIFY,
+        LIFT_RELEASE, LIFT_SNAP, MAX_ITEM_EXTENT, MAX_PRESS_GROWTH, MIN_LABEL_SIZE, MIN_LENS_WIDTH,
+        OVERDRAG, PRESS_GROWTH, PULL_LIMIT, PULL_STRETCH, SHADOW_ROOM,
     };
 
     // 背板胶囊: radius=h/2,surfaceContainer 半透明底 + 1dp 边框 + 12dp 阴影。
@@ -67,7 +67,8 @@ pub mod toggle {
         let width = (THUMB_WIDTH_REST + THUMB_WIDTH_GROWTH * geometry_lift) * (1.0 + stretch);
         let base_height = THUMB_HEIGHT_REST + THUMB_HEIGHT_GROWTH * geometry_lift;
         let minimum = THUMB_HEIGHT_REST + THUMB_HEIGHT_MIN_GROWTH * geometry_lift;
-        let height = minimum.max(base_height * (1.0 - stretch * crate::physics::dock::JELLY_ASPECT));
+        let height =
+            minimum.max(base_height * (1.0 - stretch * crate::physics::dock::JELLY_ASPECT));
         (width, height)
     }
 }
@@ -116,7 +117,7 @@ pub mod buttons {
     pub const CONTENT_PADDING_HORIZONTAL: f32 = 12.0; // :79
     pub const CONTENT_PADDING_VERTICAL: f32 = 6.0; // :79
     pub const TEXT_SIZE_SP: f32 = 16.0; // :83(.system(size:16),不继承 Material 行高)
-    // 默认体 CircleShape(:102),无 dp 数值。
+                                        // 默认体 CircleShape(:102),无 dp 数值。
 }
 
 /// 弹窗/菜单载体(GlassOverlays.kt + GlassPopupMenu.kt)。

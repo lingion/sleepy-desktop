@@ -58,9 +58,15 @@ fn has_password_control(html: &str, lower: &str) -> bool {
         return false;
     }
     let doc = Html::parse_document(html);
-    let Ok(sel) = Selector::parse("input") else { return false };
-    doc.select(&sel)
-        .any(|el| el.value().attr("type").map(|t| t.eq_ignore_ascii_case("password")).unwrap_or(false))
+    let Ok(sel) = Selector::parse("input") else {
+        return false;
+    };
+    doc.select(&sel).any(|el| {
+        el.value()
+            .attr("type")
+            .map(|t| t.eq_ignore_ascii_case("password"))
+            .unwrap_or(false)
+    })
 }
 
 /// 登录页判定 (基线 :227-240): 空 → false; 硬指纹先判;

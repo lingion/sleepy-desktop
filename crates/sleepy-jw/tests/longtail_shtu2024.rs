@@ -44,8 +44,18 @@ fn every_official_shtu_period_carries_its_actual_time() {
     for (index, (start, end)) in expected.iter().enumerate() {
         let node = index as i32 + 1;
         let courses = vec![clocked(node, node, start, end)];
-        assert_eq!(courses, parser_for("shtu_post_2024", &html(node, 1)).unwrap().courses, "{node}");
-        assert_eq!(courses, select_best(&html(node, 1), Some("shtu_post_2024")).0, "{node}");
+        assert_eq!(
+            courses,
+            parser_for("shtu_post_2024", &html(node, 1))
+                .unwrap()
+                .courses,
+            "{node}"
+        );
+        assert_eq!(
+            courses,
+            select_best(&html(node, 1), Some("shtu_post_2024")).0,
+            "{node}"
+        );
     }
     assert_eq!(
         vec![clocked(11, 13, "18:55", "21:30")],
@@ -56,7 +66,9 @@ fn every_official_shtu_period_carries_its_actual_time() {
 #[test]
 fn school_clock_is_not_guessed_for_other_jz_tables_or_invalid_nodes() {
     assert!(!candidate_types().contains(&"shtu_post_2024"));
-    assert!(select_best(&html(14, 1), Some("shtu_post_2024")).0.is_empty());
+    assert!(select_best(&html(14, 1), Some("shtu_post_2024"))
+        .0
+        .is_empty());
     let jz = select_best(&html(1, 1), Some("jz")).0;
     assert_eq!(1, jz.len());
     assert_eq!("", jz[0].start_time);
@@ -64,7 +76,8 @@ fn school_clock_is_not_guessed_for_other_jz_tables_or_invalid_nodes() {
 
 #[test]
 fn both_declared_school_entries_route_to_shtu_2024_and_draft_retains_its_clock() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
+    let schools =
+        sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
     for name in ["上海科技大学 - 研究生", "上海科技大学（新） - 研究生"] {
         let matches: Vec<_> = schools.iter().filter(|s| s.name == name).collect();
         assert_eq!(1, matches.len(), "{name}");

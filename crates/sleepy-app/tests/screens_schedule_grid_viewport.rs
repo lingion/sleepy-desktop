@@ -167,7 +167,10 @@ fn vertical_span_locks_and_clamps_row_height() {
 // ===== :198-212 =====
 #[test]
 fn parse_evening_start_falls_back_to_default_on_garbage() {
-    assert_eq!(grid::parse_evening_start(Some("not-a-time")), grid::evening_start());
+    assert_eq!(
+        grid::parse_evening_start(Some("not-a-time")),
+        grid::evening_start()
+    );
     assert_eq!(grid::parse_evening_start(None), grid::evening_start());
     assert_eq!(grid::parse_evening_start(Some("19:30")), t(19, 30));
 }
@@ -204,16 +207,31 @@ fn custom_time_course_reaching_default_evening_keeps_evening_slots() {
 // ===== :250-262 =====
 #[test]
 fn base_row_height_is_fixed_when_adaptive_disabled() {
-    assert_eq!(grid::base_row_height_dp(false, 40.0, 1.0).to_bits(), 52.0f32.to_bits());
-    assert_eq!(grid::base_row_height_dp(true, 40.0, 1.0).to_bits(), 40.0f32.to_bits());
+    assert_eq!(
+        grid::base_row_height_dp(false, 40.0, 1.0).to_bits(),
+        52.0f32.to_bits()
+    );
+    assert_eq!(
+        grid::base_row_height_dp(true, 40.0, 1.0).to_bits(),
+        40.0f32.to_bits()
+    );
 }
 
 // ===== :264-287 =====
 #[test]
 fn manual_row_height_scales_both_ways_within_bounds() {
-    assert_eq!(grid::manual_row_height_dp(52.0, 0.5, 36.0, 96.0).to_bits(), 36.0f32.to_bits());
-    assert_eq!(grid::manual_row_height_dp(52.0, 3.0, 36.0, 96.0).to_bits(), 96.0f32.to_bits());
-    assert_eq!(grid::manual_row_height_dp(52.0, 1.0, 36.0, 96.0).to_bits(), 52.0f32.to_bits());
+    assert_eq!(
+        grid::manual_row_height_dp(52.0, 0.5, 36.0, 96.0).to_bits(),
+        36.0f32.to_bits()
+    );
+    assert_eq!(
+        grid::manual_row_height_dp(52.0, 3.0, 36.0, 96.0).to_bits(),
+        96.0f32.to_bits()
+    );
+    assert_eq!(
+        grid::manual_row_height_dp(52.0, 1.0, 36.0, 96.0).to_bits(),
+        52.0f32.to_bits()
+    );
 }
 
 // ===== :291-297 =====
@@ -261,8 +279,14 @@ fn per_break_unit_minutes_override_the_period_default() {
     let breaks: HashSet<usize> = [1].into_iter().collect();
     let minutes = [(1usize, 20i32)].into_iter().collect();
     let units = [(1usize, 40i32)].into_iter().collect();
-    let out =
-        grid::expand_weights_for_long_breaks(&[1.0, 1.0], &breaks, &minutes, Some(&units), 45, true);
+    let out = grid::expand_weights_for_long_breaks(
+        &[1.0, 1.0],
+        &breaks,
+        &minutes,
+        Some(&units),
+        45,
+        true,
+    );
     assert_eq!(out[1].to_bits(), 1.5f32.to_bits());
     let out2 = grid::expand_weights_for_long_breaks(
         &[1.0, 1.0],

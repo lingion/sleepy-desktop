@@ -26,7 +26,10 @@ fn children_elements(el: ElementRef<'_>) -> Vec<ElementRef<'_>> {
 }
 
 fn td_children(el: ElementRef<'_>) -> Vec<ElementRef<'_>> {
-    children_elements(el).into_iter().filter(|e| e.value().name() == "td").collect()
+    children_elements(el)
+        .into_iter()
+        .filter(|e| e.value().name() == "td")
+        .collect()
 }
 
 fn closest_table_id(el: ElementRef<'_>) -> Option<ego_tree::NodeId> {
@@ -54,7 +57,9 @@ fn distinct(courses: Vec<Course>) -> Vec<Course> {
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     for (selector, timing_column) in [("#pageRpt", 10usize), ("#reportArea", 12usize)] {
-        let Some(outer) = c::select_first(&doc, selector) else { continue };
+        let Some(outer) = c::select_first(&doc, selector) else {
+            continue;
+        };
         let mut reports = Vec::new();
         for table in c::element_select(outer, "table") {
             reports.extend(parse_report(table, timing_column));
@@ -71,15 +76,22 @@ pub fn generate(source: &str) -> Vec<Course> {
             .map(super::kingo::from_core)
             .collect();
     }
-    let grid = c::select_first(&doc, "#xkinfo table").or_else(|| c::select_first(&doc, "#reportArea table"));
-    grid.map(|table| distinct(parse_grid(table))).unwrap_or_default()
+    let grid = c::select_first(&doc, "#xkinfo table")
+        .or_else(|| c::select_first(&doc, "#reportArea table"));
+    grid.map(|table| distinct(parse_grid(table)))
+        .unwrap_or_default()
 }
 
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
     if c::select_first(&doc, "#pageRpt table, #reportArea table").is_some() {
         90
-    } else if c::select_first(&doc, "table#mytable td.td, #xkinfo table td.td, #reportArea table td.td").is_some() {
+    } else if c::select_first(
+        &doc,
+        "table#mytable td.td, #xkinfo table td.td, #reportArea table td.td",
+    )
+    .is_some()
+    {
         85
     } else {
         0
@@ -119,7 +131,13 @@ fn parse_report(table: ElementRef<'_>, timing_column: usize) -> Vec<Course> {
             continue;
         }
         // substringAfter(']', ""): 无 ] 时空串(默认空, 非 Kotlin 默认原串)。
-        let name = c::trim(c::text(cells[1]).split_once(']').map(|(_, tail)| tail).unwrap_or("")).to_string();
+        let name = c::trim(
+            c::text(cells[1])
+                .split_once(']')
+                .map(|(_, tail)| tail)
+                .unwrap_or(""),
+        )
+        .to_string();
         if c::is_blank(&name) {
             continue;
         }
@@ -133,7 +151,9 @@ fn parse_report(table: ElementRef<'_>, timing_column: usize) -> Vec<Course> {
                 .collect::<Vec<_>>()
                 .join(" & ")
         };
-        let credit = c::to_float(c::trim(&c::text(cells[2]))).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+        let credit = c::to_float(c::trim(&c::text(cells[2])))
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
         for line in sleepy_core::wakeup::compat::html::whole_text_with_breaks(cells[timing_column])
             .split('\n')
             .map(c::trim)
@@ -141,16 +161,30 @@ fn parse_report(table: ElementRef<'_>, timing_column: usize) -> Vec<Course> {
             .map(str::to_string)
             .collect::<Vec<_>>()
         {
-            let timing = c::trim(line.split('/').next().unwrap_or(&line).split(REPORT_SPACE).next().unwrap_or(&line)).to_string();
+            let timing = c::trim(
+                line.split('/')
+                    .next()
+                    .unwrap_or(&line)
+                    .split(REPORT_SPACE)
+                    .next()
+                    .unwrap_or(&line),
+            )
+            .to_string();
             let day_match = c::regex_find(r"(?:星期|周)([一二三四五六日天])", &timing)
                 .or_else(|| c::regex_find(r"\A([一二三四五六日天])(?=\s)", &timing));
-            let Some((day_text, groups, start, end)) = day_match else { continue };
-            let Some(day) = day_number(&groups[1]) else { continue };
+            let Some((day_text, groups, start, end)) = day_match else {
+                continue;
+            };
+            let Some(day) = day_number(&groups[1]) else {
+                continue;
+            };
             let after_day = c::trim(&timing[end..]).to_string();
             let Some((_, section_groups, section_start, section_end)) = c::regex_find(
                 r"\A(?:\[\s*)?(?:第)?([0-9]+(?:\s*[-,]\s*[0-9]+)*)节\s*]?",
                 &after_day,
-            ) else { continue };
+            ) else {
+                continue;
+            };
             let sections = school_node_ranges(&section_groups[1]);
             if sections.is_empty()
                 || sections.iter().any(|(first, last)| {
@@ -172,13 +206,24 @@ fn parse_report(table: ElementRef<'_>, timing_column: usize) -> Vec<Course> {
             let room = c::trim(if line.contains('/') {
                 line.split_once('/').map(|(_, tail)| tail).unwrap_or(&line)
             } else {
-                line.split_once(REPORT_SPACE).map(|(_, tail)| tail).unwrap_or("")
+                line.split_once(REPORT_SPACE)
+                    .map(|(_, tail)| tail)
+                    .unwrap_or("")
             })
             .to_string();
-            let room = if c::is_blank(&room) && name.ends_with('m') { "在线".to_string() } else { room };
-            for (first, last, ty) in week_runs(&week_spec, day_text.chars().count() == 1, before_day.chars().any(|ch| ch.is_ascii_digit())) {
+            let room = if c::is_blank(&room) && name.ends_with('m') {
+                "在线".to_string()
+            } else {
+                room
+            };
+            for (first, last, ty) in week_runs(
+                &week_spec,
+                day_text.chars().count() == 1,
+                before_day.chars().any(|ch| ch.is_ascii_digit()),
+            ) {
                 for (start, end) in &sections {
-                    let mut course = Course::new(&name, &room, &teacher, day, *start, *end, first, last);
+                    let mut course =
+                        Course::new(&name, &room, &teacher, day, *start, *end, first, last);
                     course.course_type = ty;
                     course.credit = credit;
                     out.push(course);
@@ -226,18 +271,27 @@ fn parse_grid(table: ElementRef<'_>) -> Vec<Course> {
             if !sleepy_core::wakeup::compat::html::has_class(*cell, "td") {
                 continue;
             }
-            for block in children_elements(*cell).into_iter().filter(|e| e.value().name() == "div") {
-                let parts: Vec<String> = sleepy_core::wakeup::compat::html::whole_text_with_breaks(block)
-                    .split('\n')
-                    .map(c::trim)
-                    .filter(|l| !c::is_blank(l))
-                    .map(str::to_string)
-                    .collect();
+            for block in children_elements(*cell)
+                .into_iter()
+                .filter(|e| e.value().name() == "div")
+            {
+                let parts: Vec<String> =
+                    sleepy_core::wakeup::compat::html::whole_text_with_breaks(block)
+                        .split('\n')
+                        .map(c::trim)
+                        .filter(|l| !c::is_blank(l))
+                        .map(str::to_string)
+                        .collect();
                 if parts.len() != 4 {
                     continue;
                 }
                 let section = c::regex_find(r"\[(\d+)(?:-(\d+))?节?]", &parts[2]);
-                let first_section = if parts[2].split_once('[').map(|(_, tail)| tail).unwrap_or("").starts_with("傍晚") {
+                let first_section = if parts[2]
+                    .split_once('[')
+                    .map(|(_, tail)| tail)
+                    .unwrap_or("")
+                    .starts_with("傍晚")
+                {
                     9
                 } else {
                     match &section {
@@ -249,7 +303,8 @@ fn parse_grid(table: ElementRef<'_>) -> Vec<Course> {
                     }
                 };
                 let last_section = match &section {
-                    Some((_, groups, _, _)) if !groups[2].is_empty() => match c::to_int(&groups[2]) {
+                    Some((_, groups, _, _)) if !groups[2].is_empty() => match c::to_int(&groups[2])
+                    {
                         Some(v) => v,
                         None => continue,
                     },
@@ -262,7 +317,16 @@ fn parse_grid(table: ElementRef<'_>) -> Vec<Course> {
                 }
                 let week_text = parts[2].split('[').next().unwrap_or(&parts[2]).to_string();
                 for (first, last, ty) in week_runs(&week_text, false, false) {
-                    let mut course = Course::new(&parts[0], &parts[3], &parts[1], day, first_section, last_section, first, last);
+                    let mut course = Course::new(
+                        &parts[0],
+                        &parts[3],
+                        &parts[1],
+                        day,
+                        first_section,
+                        last_section,
+                        first,
+                        last,
+                    );
                     course.course_type = ty;
                     out.push(course);
                 }
@@ -273,7 +337,11 @@ fn parse_grid(table: ElementRef<'_>) -> Vec<Course> {
 }
 
 /// weekRuns(:112-153): 单/双标记全局规则 + 局部 parity; 任一 token 失败整体空。
-fn week_runs(spec: &str, singleton_is_explicit: bool, parity_applies_to_all: bool) -> Vec<(i32, i32, i32)> {
+fn week_runs(
+    spec: &str,
+    singleton_is_explicit: bool,
+    parity_applies_to_all: bool,
+) -> Vec<(i32, i32, i32)> {
     let mut weeks: BTreeSet<i32> = BTreeSet::new();
     let mut clean: String = spec
         .replace('周', "")
@@ -283,7 +351,12 @@ fn week_runs(spec: &str, singleton_is_explicit: bool, parity_applies_to_all: boo
         .collect::<String>()
         .replace(['[', ']'], "");
     let mut global_parity = String::new();
-    if clean.chars().filter(|ch| *ch == '单' || *ch == '双').count() == 1 {
+    if clean
+        .chars()
+        .filter(|ch| *ch == '单' || *ch == '双')
+        .count()
+        == 1
+    {
         let marker = clean
             .chars()
             .find(|ch| parity_applies_to_all && (*ch == '单' || *ch == '双'))
@@ -295,8 +368,12 @@ fn week_runs(spec: &str, singleton_is_explicit: bool, parity_applies_to_all: boo
         }
     }
     for part in clean.split(',') {
-        let Some(m) = c::match_entire(r"(\d+)(?:-(\d+))?\s*(单|双)?", part) else { return Vec::new() };
-        let Some(first) = c::to_int(&m[1]) else { return Vec::new() };
+        let Some(m) = c::match_entire(r"(\d+)(?:-(\d+))?\s*(单|双)?", part) else {
+            return Vec::new();
+        };
+        let Some(first) = c::to_int(&m[1]) else {
+            return Vec::new();
+        };
         let last = if m[2].is_empty() {
             first
         } else {
@@ -305,7 +382,13 @@ fn week_runs(spec: &str, singleton_is_explicit: bool, parity_applies_to_all: boo
                 None => return Vec::new(),
             }
         };
-        let parity = if singleton_is_explicit && first == last { String::new() } else if m[3].is_empty() { global_parity.clone() } else { m[3].clone() };
+        let parity = if singleton_is_explicit && first == last {
+            String::new()
+        } else if m[3].is_empty() {
+            global_parity.clone()
+        } else {
+            m[3].clone()
+        };
         if !(1..=366).contains(&first) || !(first..=366).contains(&last) {
             return Vec::new();
         }
@@ -323,13 +406,21 @@ fn week_runs(spec: &str, singleton_is_explicit: bool, parity_applies_to_all: boo
     let mut runs = Vec::new();
     let mut i = 0usize;
     while i < ordered.len() {
-        let step = if i + 1 < ordered.len() && ordered[i + 1] - ordered[i] == 2 { 2 } else { 1 };
+        let step = if i + 1 < ordered.len() && ordered[i + 1] - ordered[i] == 2 {
+            2
+        } else {
+            1
+        };
         let mut j = i;
         while j + 1 < ordered.len() && ordered[j + 1] - ordered[j] == step {
             j += 1;
         }
         let ty = if step == 2 {
-            if ordered[i] % 2 == 1 { 1 } else { 2 }
+            if ordered[i] % 2 == 1 {
+                1
+            } else {
+                2
+            }
         } else {
             0
         };

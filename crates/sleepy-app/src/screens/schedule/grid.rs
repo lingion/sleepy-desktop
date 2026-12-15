@@ -11,11 +11,9 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveTime, Timelike};
 use sleepy_core::model::Course;
+use sleepy_core::time_table::{self, course_time_parts, parse_time_slot_rows, TimeSlot};
 use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 use sleepy_core::wakeup::compat::orgjson;
-use sleepy_core::time_table::{
-    self, course_time_parts, parse_time_slot_rows, TimeSlot,
-};
 
 // ---- TimetableViewportPolicy.kt:16-25 常量 ----
 pub const DEFAULT_ROW_DP: f32 = 56.0;
@@ -72,7 +70,9 @@ fn course_interval(
         Some(p) => p,
         None => {
             let end_node = course.start_node + course.step.max(1) - 1;
-            let first = time_slots.iter().find(|s| s.node_start == course.start_node)?;
+            let first = time_slots
+                .iter()
+                .find(|s| s.node_start == course.start_node)?;
             let last = time_slots.iter().find(|s| s.node_start == end_node)?;
             (first.display_start.clone(), last.display_end.clone())
         }
@@ -103,15 +103,20 @@ pub fn select_visible_slots(
     auto_hide_empty_evening: bool,
     evening_start: NaiveTime,
 ) -> VisibleSlots {
-    let full = || VisibleSlots { slots: time_slots.to_vec(), hidden_evening_count: 0 };
+    let full = || VisibleSlots {
+        slots: time_slots.to_vec(),
+        hidden_evening_count: 0,
+    };
     if !auto_hide_empty_evening || time_slots.is_empty() {
         return full();
     }
     let Some(first_evening) = time_slots.iter().position(|s| s.start >= evening_start) else {
         return full();
     };
-    let relevant: Vec<&Course> =
-        all_courses.iter().filter(|c| visible_days.contains(&c.day)).collect();
+    let relevant: Vec<&Course> = all_courses
+        .iter()
+        .filter(|c| visible_days.contains(&c.day))
+        .collect();
     let has_unknown = relevant
         .iter()
         .any(|c| course_interval(c, time_slots, time_json).is_none());
@@ -153,7 +158,11 @@ pub fn fit_row_height_dp(
             sum.max(1.0)
         }
     };
-    clamp_f(available_grid_height_dp / total_weight, min_row, default_row)
+    clamp_f(
+        available_grid_height_dp / total_weight,
+        min_row,
+        default_row,
+    )
 }
 
 /// baseRowHeightDp(:92-100): 自适应开=拟合; 关=52×clamp(scale,0.7,1.3)。
@@ -172,7 +181,11 @@ pub fn manual_row_height_dp(
     min_row_height_dp: f32,
     max_row_height_dp: f32,
 ) -> f32 {
-    clamp_f(base_row_height_dp * vertical_scale, min_row_height_dp, max_row_height_dp)
+    clamp_f(
+        base_row_height_dp * vertical_scale,
+        min_row_height_dp,
+        max_row_height_dp,
+    )
 }
 
 /// expandWeightsForLongBreaks(:116-134): 空隙分钟折进餐段前一行权重;
@@ -188,7 +201,11 @@ pub fn expand_weights_for_long_breaks(
     if !enabled || breaks_after.is_empty() || weights.is_empty() {
         return weights.to_vec();
     }
-    let fallback = if period_minutes > 0 { period_minutes } else { 45 };
+    let fallback = if period_minutes > 0 {
+        period_minutes
+    } else {
+        45
+    };
     weights
         .iter()
         .enumerate()
@@ -236,7 +253,11 @@ pub fn row_height_from_vertical_span(
         return clamp_f(start_row_height_dp, min_row_height_dp, max_row_height_dp);
     }
     let ratio = (current_vertical_span / start_vertical_span).max(0.1);
-    clamp_f(start_row_height_dp * ratio, min_row_height_dp, max_row_height_dp)
+    clamp_f(
+        start_row_height_dp * ratio,
+        min_row_height_dp,
+        max_row_height_dp,
+    )
 }
 
 // ---- 捏合锚点(:179-251) ----
@@ -395,8 +416,12 @@ fn course_crosses(
     ) else {
         return false;
     };
-    let Some(start) = parse_local_time(kotlin_trim(&s)) else { return false };
-    let Some(end) = parse_local_time(kotlin_trim(&e)) else { return false };
+    let Some(start) = parse_local_time(kotlin_trim(&s)) else {
+        return false;
+    };
+    let Some(end) = parse_local_time(kotlin_trim(&e)) else {
+        return false;
+    };
     start < gap_end && end > gap_start
 }
 
@@ -414,7 +439,9 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
     }
     let array_orders = order.array_items();
     for (i, item) in array.iter().enumerate() {
-        let Some(row) = item.as_object() else { return Vec::new() };
+        let Some(row) = item.as_object() else {
+            return Vec::new();
+        };
         if !row.contains_key("node") || !row.contains_key("start") || !row.contains_key("end") {
             return Vec::new();
         }
@@ -430,8 +457,12 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         return Vec::new();
     }
     for row in &rows {
-        let Some(start) = parse_local_time(kotlin_trim(&row.start)) else { return Vec::new() };
-        let Some(end) = parse_local_time(kotlin_trim(&row.end)) else { return Vec::new() };
+        let Some(start) = parse_local_time(kotlin_trim(&row.start)) else {
+            return Vec::new();
+        };
+        let Some(end) = parse_local_time(kotlin_trim(&row.end)) else {
+            return Vec::new();
+        };
         if !(end > start) {
             return Vec::new();
         }
@@ -443,8 +474,12 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         if left.edge_class.is_some() || right.edge_class.is_some() || right.node != left.node + 1 {
             continue;
         }
-        let Some(left_end) = parse_local_time(kotlin_trim(&left.end)) else { continue };
-        let Some(right_start) = parse_local_time(kotlin_trim(&right.start)) else { continue };
+        let Some(left_end) = parse_local_time(kotlin_trim(&left.end)) else {
+            continue;
+        };
+        let Some(right_start) = parse_local_time(kotlin_trim(&right.start)) else {
+            continue;
+        };
         let gap_minutes = (seconds_of_day(right_start) - seconds_of_day(left_end)) / 60;
         if gap_minutes <= 45 || gap_minutes > 240 || !(right_start > left_end) {
             continue;
@@ -458,17 +493,25 @@ pub fn detect_meal_breaks(time_json: &str, courses: &[Course]) -> Vec<MealBreak>
         } else {
             continue;
         };
-        if courses.iter().any(|c| {
-            course_crosses(c, left.node, right.node, left_end, right_start, time_json)
-        }) {
+        if courses
+            .iter()
+            .any(|c| course_crosses(c, left.node, right.node, left_end, right_start, time_json))
+        {
             continue;
         }
-        candidates.push(MealBreak { after_row_index: i, minutes: gap_minutes, zone });
+        candidates.push(MealBreak {
+            after_row_index: i,
+            minutes: gap_minutes,
+            zone,
+        });
     }
     let mut out: Vec<MealBreak> = Vec::new();
     for zone in [MealZone::Midday, MealZone::Evening] {
-        let in_zone: Vec<MealBreak> =
-            candidates.iter().copied().filter(|b| b.zone == zone).collect();
+        let in_zone: Vec<MealBreak> = candidates
+            .iter()
+            .copied()
+            .filter(|b| b.zone == zone)
+            .collect();
         if in_zone.len() == 1 {
             out.push(in_zone[0]);
         }
@@ -488,9 +531,7 @@ pub fn detect_display_row_indexes(
         .into_iter()
         .filter_map(|detected| {
             let left_node = configured_rows.get(detected.after_row_index)?.node;
-            displayed_node_ends
-                .iter()
-                .rposition(|n| *n == left_node)
+            displayed_node_ends.iter().rposition(|n| *n == left_node)
         })
         .collect()
 }
@@ -524,7 +565,10 @@ pub fn vertical_segments(start: f32, end: f32, excluded: &[Span]) -> Vec<Span> {
             continue;
         }
         if gap_start > cursor {
-            result.push(Span { start: cursor, end: gap_start });
+            result.push(Span {
+                start: cursor,
+                end: gap_start,
+            });
         }
         cursor = cursor.max(gap_end);
     }
@@ -598,7 +642,12 @@ impl GridGeometry {
 
     /// gapAfterRow(:507): gapH + 带厚(仅带锚行)。
     pub fn gap_after_row(&self, i: usize, gap_h: f32, meal_gap_extra: f32) -> f32 {
-        gap_h + if self.meal_break_after_rows.contains(&i) { meal_gap_extra } else { 0.0 }
+        gap_h
+            + if self.meal_break_after_rows.contains(&i) {
+                meal_gap_extra
+            } else {
+                0.0
+            }
     }
 }
 
@@ -697,7 +746,6 @@ pub fn placeholder_expanded_weight(
     ((required_text_height_dp + gap_dp) / row_height_dp).min(0.99)
 }
 
-
 // ---- container-fold: org_opt_string 取值级判别(container-fold 批) ----
 // detect_meal_breaks 对容器/null/空串下游同为整表拒绝, 消费点无判别;
 // 取值级判别锁在本单点(私有函数直接可测), 突变验证见 task-container-fold-report。
@@ -708,14 +756,19 @@ mod container_fold_tests {
 
     #[test]
     fn android_grid_opt_string_container_returns_compact_json_insertion_order() {
-        let (value, order) = orgjson::strict_value_ordered(
-            r#"{"start":{"z":1,"a":2},"end":[1,2]}"#,
-        ).unwrap();
+        let (value, order) =
+            orgjson::strict_value_ordered(r#"{"start":{"z":1,"a":2},"end":[1,2]}"#).unwrap();
         let row = value.as_object().unwrap();
-        assert_eq!(r#"{"z":1,"a":2}"#, org_opt_string(row, &order, "start"),
-            "对象 → toString 紧凑文本, 插入序 z 前 a 后; 突变回空串/合法钟面即红");
-        assert_eq!("[1,2]", org_opt_string(row, &order, "end"),
-            "数组 → toString 紧凑文本");
+        assert_eq!(
+            r#"{"z":1,"a":2}"#,
+            org_opt_string(row, &order, "start"),
+            "对象 → toString 紧凑文本, 插入序 z 前 a 后; 突变回空串/合法钟面即红"
+        );
+        assert_eq!(
+            "[1,2]",
+            org_opt_string(row, &order, "end"),
+            "数组 → toString 紧凑文本"
+        );
         assert_eq!("", org_opt_string(row, &order, "absent"), "缺键返回空串");
     }
 }

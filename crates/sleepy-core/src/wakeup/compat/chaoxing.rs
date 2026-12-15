@@ -40,7 +40,9 @@ pub fn parse_chaoxing(source: &str) -> Vec<JwCourse> {
     for row in &rows {
         let Value::Object(map) = row else { continue };
         let name = strip_markup(&orgjson::opt_string(map, "kcmc"));
-        let Some(day) = grammar::java_parse_int(&orgjson::opt_string(map, "xq")) else { continue };
+        let Some(day) = grammar::java_parse_int(&orgjson::opt_string(map, "xq")) else {
+            continue;
+        };
         let node = opt_int(map, "djc", 0);
         if kotlin_is_blank(&name) || !(1..=7).contains(&day) || node < 1 {
             continue;
@@ -73,7 +75,12 @@ pub fn parse_chaoxing(source: &str) -> Vec<JwCourse> {
     out
 }
 
-pub const MARKERS: [&str; 4] = ["kckbData", "LessonArray", "queryKbForGrdb", "Powered by ChaoXing"];
+pub const MARKERS: [&str; 4] = [
+    "kckbData",
+    "LessonArray",
+    "queryKbForGrdb",
+    "Powered by ChaoXing",
+];
 
 /// JwChaoxingLegacyParser.generateCourseList。
 pub fn generate(source: &str) -> Vec<JwCourse> {

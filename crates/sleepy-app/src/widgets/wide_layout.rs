@@ -12,8 +12,8 @@ use sleepy_core::time_table::time_slots_for;
 
 use crate::widgets::fixed_window::entries_of;
 use crate::widgets::geometry::{
-    visible_dates, visible_periods, wide_capacity, wide_periods, PeriodWindow, WidePeriod,
-    WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings,
+    visible_dates, visible_periods, wide_capacity, wide_periods, PeriodWindow,
+    WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings, WidePeriod,
 };
 use crate::widgets::lanes::{grid_day_lanes, week_lane_rows};
 use crate::widgets::models::WeekData;
@@ -39,7 +39,12 @@ impl RectF {
         (self.top + self.bottom) / 2.0
     }
     fn inset(&self, dx: f32, dy: f32) -> RectF {
-        RectF { left: self.left + dx, top: self.top + dy, right: self.right - dx, bottom: self.bottom - dy }
+        RectF {
+            left: self.left + dx,
+            top: self.top + dy,
+            right: self.right - dx,
+            bottom: self.bottom - dy,
+        }
     }
 }
 
@@ -106,7 +111,10 @@ pub fn layout(
         width_px,
         height_px,
         |text, size| size * 0.6 * text.chars().count() as f32,
-        |size| FontMetrics { ascent: -0.8 * size, descent: 0.2 * size },
+        |size| FontMetrics {
+            ascent: -0.8 * size,
+            descent: 0.2 * size,
+        },
     )
 }
 
@@ -124,14 +132,25 @@ pub fn layout_with(
     let pad = 6.0 * d;
     let anchor_date = data.nearest_busy_target_date.unwrap_or(now.date());
     let dates = visible_dates(anchor_date, env.settings.mode);
-    let time_json = data.days.first().map(|day| day.time_json.as_str()).unwrap_or("");
+    let time_json = data
+        .days
+        .first()
+        .map(|day| day.time_json.as_str())
+        .unwrap_or("");
     let periods = wide_periods(time_json);
     let vertical = env.settings.mode == WeekGridWideMode::Vertical;
     let now_min = (now.hour() * 60 + now.minute()) as i32;
     let window = if vertical {
-        visible_periods(&periods, now_min, wide_capacity(height_px as f32, d, env.font_scale))
+        visible_periods(
+            &periods,
+            now_min,
+            wide_capacity(height_px as f32, d, env.font_scale),
+        )
     } else {
-        PeriodWindow { start_index: 0, count: periods.len() as i32 }
+        PeriodWindow {
+            start_index: 0,
+            count: periods.len() as i32,
+        }
     };
     let label_width = (if vertical { 22.0 } else { 34.0 }) * d;
     let header = if vertical { 0.0 } else { 34.0 * d };
@@ -143,16 +162,27 @@ pub fn layout_with(
             .max(pad + label_width + d),
         bottom: (height_px as f32 - pad).max(pad + header + d),
     };
-    let day_extent = (if vertical { body.width() } else { body.height() }) / dates.len().max(1) as f32;
-    let period_extent =
-        (if vertical { body.height() } else { body.width() }) / window.count.max(1) as f32;
+    let day_extent = (if vertical {
+        body.width()
+    } else {
+        body.height()
+    }) / dates.len().max(1) as f32;
+    let period_extent = (if vertical {
+        body.height()
+    } else {
+        body.width()
+    }) / window.count.max(1) as f32;
     let slots = time_slots_for(time_json);
     let mut cards: Vec<WideCard> = Vec::new();
     for (day_index, date) in dates.iter().enumerate() {
-        let Some(day) = data.days.iter().find(|day| day.date == *date) else { continue };
+        let Some(day) = data.days.iter().find(|day| day.date == *date) else {
+            continue;
+        };
         for lane in grid_day_lanes(&day.courses, Some(&day.time_json)) {
             let course = &lane.course;
-            let Some(first) = periods.iter().position(|p| p.node >= course.start_node) else { continue };
+            let Some(first) = periods.iter().position(|p| p.node >= course.start_node) else {
+                continue;
+            };
             let first = first as i32;
             let step = course.step.max(1);
             let end = periods
@@ -164,11 +194,18 @@ pub fn layout_with(
                 continue;
             }
             let fractional = if course.own_time || course.is_irregular_time() {
-                sleepy_core::time_table::time_to_fractional_rows(&course.start_time, &course.end_time, &slots)
+                sleepy_core::time_table::time_to_fractional_rows(
+                    &course.start_time,
+                    &course.end_time,
+                    &slots,
+                )
             } else {
                 None
             };
-            let start = fractional.map(|f| f.0).unwrap_or(first as f32).max(window.start_index as f32)
+            let start = fractional
+                .map(|f| f.0)
+                .unwrap_or(first as f32)
+                .max(window.start_index as f32)
                 - window.start_index as f32;
             let finish = fractional
                 .map(|f| f.1)
@@ -200,11 +237,33 @@ pub fn layout_with(
                 continue;
             }
             let name = display_name(course, env.use_alias);
-            let (title, room) = layout_text(rect, &name, &course.room, d, env.font_scale, &measure_at, &metrics_of);
-            cards.push(WideCard { course: course.clone(), date: *date, bounds: rect, title, room });
+            let (title, room) = layout_text(
+                rect,
+                &name,
+                &course.room,
+                d,
+                env.font_scale,
+                &measure_at,
+                &metrics_of,
+            );
+            cards.push(WideCard {
+                course: course.clone(),
+                date: *date,
+                bounds: rect,
+                title,
+                room,
+            });
         }
     }
-    WideGridLayout { dates, periods, window, body, cards, day_extent, period_extent }
+    WideGridLayout {
+        dates,
+        periods,
+        window,
+        body,
+        cards,
+        day_extent,
+        period_extent,
+    }
 }
 
 /// layoutText(:104-111): inset=min(3d, w*.08, h*.08); 教室占内区高 36%;
@@ -219,13 +278,41 @@ pub fn layout_text(
     metrics_of: impl Fn(f32) -> FontMetrics,
 ) -> (WideText, WideText) {
     let font = font.max(1.0);
-    let inset = (3.0 * density).min(rect.width() * 0.08).min(rect.height() * 0.08);
+    let inset = (3.0 * density)
+        .min(rect.width() * 0.08)
+        .min(rect.height() * 0.08);
     let inner = rect.inset(inset, inset);
-    let room_height = if crate::theme::course_color::kotlin_is_blank(room) { 0.0 } else { inner.height() * 0.36 };
-    let title_area = RectF { left: inner.left, top: inner.top, right: inner.right, bottom: inner.bottom - room_height };
-    let room_area = RectF { left: inner.left, top: inner.bottom - room_height, right: inner.right, bottom: inner.bottom };
-    let title = text_line(name, title_area, 11.0 * density * font, &measure_at, &metrics_of);
-    let room_text = text_line(room, room_area, 8.0 * density * font, &measure_at, &metrics_of);
+    let room_height = if crate::theme::course_color::kotlin_is_blank(room) {
+        0.0
+    } else {
+        inner.height() * 0.36
+    };
+    let title_area = RectF {
+        left: inner.left,
+        top: inner.top,
+        right: inner.right,
+        bottom: inner.bottom - room_height,
+    };
+    let room_area = RectF {
+        left: inner.left,
+        top: inner.bottom - room_height,
+        right: inner.right,
+        bottom: inner.bottom,
+    };
+    let title = text_line(
+        name,
+        title_area,
+        11.0 * density * font,
+        &measure_at,
+        &metrics_of,
+    );
+    let room_text = text_line(
+        room,
+        room_area,
+        8.0 * density * font,
+        &measure_at,
+        &metrics_of,
+    );
     (title, room_text)
 }
 
@@ -290,8 +377,14 @@ pub fn text_line(
         remaining = remaining.chars().skip(length).collect();
         lines.push(head);
     }
-    let baseline = bounds.center_y() - lines.len().max(1) as f32 * line_height / 2.0 - metrics.ascent;
-    WideText { text: lines.join("\n"), bounds, baseline, size }
+    let baseline =
+        bounds.center_y() - lines.len().max(1) as f32 * line_height / 2.0 - metrics.ascent;
+    WideText {
+        text: lines.join("\n"),
+        bounds,
+        baseline,
+        size,
+    }
 }
 
 // ── WeekGridWideSettingsStore(raw map 进出) ──
@@ -320,11 +413,18 @@ pub fn wide_settings_read(
         Some("RIGHT") => WeekGridWideLabelSide::Right,
         _ => WeekGridWideLabelSide::Left,
     };
-    WeekGridWideSettings { mode, label_side: side }
+    WeekGridWideSettings {
+        mode,
+        label_side: side,
+    }
 }
 
 /// write: 只写 side, 并清除 legacy mode 键。
-pub fn wide_settings_write(raw: &mut HashMap<String, String>, widget_id: i32, settings: WeekGridWideSettings) {
+pub fn wide_settings_write(
+    raw: &mut HashMap<String, String>,
+    widget_id: i32,
+    settings: WeekGridWideSettings,
+) {
     raw.remove(&format!("mode_{widget_id}"));
     let side = match settings.label_side {
         WeekGridWideLabelSide::Left => "LEFT",
@@ -342,7 +442,11 @@ pub fn wide_settings_remove(raw: &mut HashMap<String, String>, widget_id: i32) {
 
 /// nextBoundaryMin: min(end+1) 且严格 > nowMin; 无未来边界 → None。
 pub fn next_boundary_min(end_mins: &[i32], now_min: i32) -> Option<i32> {
-    end_mins.iter().map(|e| e + 1).filter(|b| *b > now_min).min()
+    end_mins
+        .iter()
+        .map(|e| e + 1)
+        .filter(|b| *b > now_min)
+        .min()
 }
 
 /// nextWidePeriodBoundary: 枚举各节 end 分钟(0..1439 且 > nowMin),
@@ -380,7 +484,9 @@ pub fn row_end_mins(courses: &[Course], time_json: Option<&str>) -> Vec<i32> {
 
 /// 距下一个本地午夜的毫秒数 — 恒 > 0(午夜整点 = 整 24h)。
 pub fn next_midnight_delay_millis(now: NaiveDateTime) -> i64 {
-    let next_midnight = (now.date() + chrono::Duration::days(1)).and_hms_opt(0, 0, 0).unwrap();
+    let next_midnight = (now.date() + chrono::Duration::days(1))
+        .and_hms_opt(0, 0, 0)
+        .unwrap();
     (next_midnight - now).num_milliseconds()
 }
 

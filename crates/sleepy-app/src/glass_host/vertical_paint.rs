@@ -32,7 +32,9 @@
 
 use egui::epaint::{Galley, Mesh, TessellationOptions, Tessellator, TextShape};
 use egui::text::LayoutJob;
-use egui::{pos2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke, StrokeKind, TextFormat};
+use egui::{
+    pos2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke, StrokeKind, TextFormat,
+};
 use sleepy_glass::vertical::fit::Measure;
 use sleepy_glass::vertical::layout::NameLayout;
 use sleepy_glass::vertical::tokenize::TokenType;
@@ -200,15 +202,21 @@ pub fn paint_vertical_name(
         FontFamily::Proportional
     };
     // Android Paint STRIKE_THRU_TEXT_FLAG 线宽 = textSize/20, 随 token 字号。
-    let strike_of = |size: f32| {
-        strikethrough.then(|| Stroke::new(size / 20.0, color))
-    };
+    let strike_of = |size: f32| strikethrough.then(|| Stroke::new(size / 20.0, color));
     for tok in &layout.tokens {
         let strike = strike_of(tok.size);
         let font_id = FontId::new(tok.size, family.clone());
         match tok.kind {
             TokenType::Cjk => {
-                paint_upright(painter, &tok.text, center_x, tok.baseline, font_id, color, strike);
+                paint_upright(
+                    painter,
+                    &tok.text,
+                    center_x,
+                    tok.baseline,
+                    font_id,
+                    color,
+                    strike,
+                );
             }
             TokenType::Latin | TokenType::Punct => {
                 let (cx, cy) = tok

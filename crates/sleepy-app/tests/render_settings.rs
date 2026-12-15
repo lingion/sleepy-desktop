@@ -36,15 +36,24 @@ fn mine_leading_is_36dp_box_classic_and_22dp_bare_icon_glasmio() {
     let classic = SettingsStyle::resolve(false, false);
     assert_eq!(
         mine_leading_box(classic),
-        LeadingBox::Boxed { box_size: 36.0, icon_size: 20.0 }
+        LeadingBox::Boxed {
+            box_size: 36.0,
+            icon_size: 20.0
+        }
     );
     let glasmio = SettingsStyle::resolve(true, true);
-    assert_eq!(mine_leading_box(glasmio), LeadingBox::BareIcon { icon_size: 22.0 });
+    assert_eq!(
+        mine_leading_box(glasmio),
+        LeadingBox::BareIcon { icon_size: 22.0 }
+    );
     // LiquidGlass 无宿主仍走 classic 盒(SettingsLayout isGlasmioSettings 判定)。
     let glass_no_host = SettingsStyle::resolve(true, false);
     assert_eq!(
         mine_leading_box(glass_no_host),
-        LeadingBox::Boxed { box_size: 36.0, icon_size: 20.0 }
+        LeadingBox::Boxed {
+            box_size: 36.0,
+            icon_size: 20.0
+        }
     );
 }
 

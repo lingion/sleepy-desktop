@@ -190,7 +190,11 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_BEFORE_CLASS_MINUTES, INT, KeyDefault::Int(10)),
     spec!(KEY_CLASS_DND_ENABLED, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_CALENDAR_TARGET_ID, LONG, KeyDefault::Long(-1)),
-    spec!(KEY_CALENDAR_IMPORT_RANGE, STRING, KeyDefault::Str("NEXT_WEEK")),
+    spec!(
+        KEY_CALENDAR_IMPORT_RANGE,
+        STRING,
+        KeyDefault::Str("NEXT_WEEK")
+    ),
     spec!(KEY_CALENDAR_APPLY_TRANSFERS, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_CALENDAR_REMINDER_MINUTES, INT, KeyDefault::Int(15)),
     spec!(KEY_CALENDAR_FIRST_ALARM, BOOL, KeyDefault::Bool(false)),
@@ -200,17 +204,41 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_BEFORE_CLASS_FLUID, BOOL, KeyDefault::Bool(false)),
     // getter 无 mode 时由 legacy fluid 推导 banner, 出厂默认 "banner"
     spec!(KEY_BEFORE_CLASS_MODE, STRING, KeyDefault::Str("banner")),
-    spec!(KEY_BEFORE_CLASS_FLUID_FIELDS, STRING, KeyDefault::Str("name,time,room,teacher")),
-    spec!(KEY_BEFORE_CLASS_FLUID_PRIMARY, STRING, KeyDefault::Str("room")),
+    spec!(
+        KEY_BEFORE_CLASS_FLUID_FIELDS,
+        STRING,
+        KeyDefault::Str("name,time,room,teacher")
+    ),
+    spec!(
+        KEY_BEFORE_CLASS_FLUID_PRIMARY,
+        STRING,
+        KeyDefault::Str("room")
+    ),
     spec!(KEY_THEME, STRING, KeyDefault::Str(THEME_KEY_DEFAULT)),
     spec!(KEY_LANG, STRING, KeyDefault::Str("zh-CN")),
     spec!(KEY_DISPLAY_MODE, STRING, KeyDefault::Str("time")),
     spec!(KEY_GRID_SUB_INFO, STRING, KeyDefault::Str("room")),
     spec!(KEY_CONFLICT_STYLE, STRING, KeyDefault::Str("rail")),
-    stopped_spec!(KEY_CONFLICT_TOP_INSET, FLOAT, KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)),
-    spec!(KEY_CONFLICT_STACK_INSET, FLOAT, KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)),
-    spec!(KEY_CONFLICT_RAIL_INSET, FLOAT, KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)),
-    spec!(KEY_CONFLICT_FOLD_SIZE, FLOAT, KeyDefault::Float(CONFLICT_FOLD_SIZE_DEFAULT)),
+    stopped_spec!(
+        KEY_CONFLICT_TOP_INSET,
+        FLOAT,
+        KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)
+    ),
+    spec!(
+        KEY_CONFLICT_STACK_INSET,
+        FLOAT,
+        KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)
+    ),
+    spec!(
+        KEY_CONFLICT_RAIL_INSET,
+        FLOAT,
+        KeyDefault::Float(CONFLICT_TOP_INSET_DEFAULT)
+    ),
+    spec!(
+        KEY_CONFLICT_FOLD_SIZE,
+        FLOAT,
+        KeyDefault::Float(CONFLICT_FOLD_SIZE_DEFAULT)
+    ),
     spec!(KEY_START_VIEW, STRING, KeyDefault::Str("cards")),
     spec!(KEY_SHOW_VIEW_SWITCHER, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_SHOW_DATE, BOOL, KeyDefault::Bool(true)),
@@ -220,25 +248,73 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_WIDGET_COLORLESS, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_COURSE_COLORLESS, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_UNDO_DEPTH, INT, KeyDefault::Int(UNDO_DEFAULT_MAX_DEPTH)),
-    spec!(KEY_COURSE_COLOR_MODE, INT, KeyDefault::Int(COURSE_COLOR_MODE_CLASSIC)),
-    spec!(KEY_COURSE_COLOR_SEED_HUE, FLOAT, KeyDefault::Float(COURSE_COLOR_SEED_UNSET)),
+    spec!(
+        KEY_COURSE_COLOR_MODE,
+        INT,
+        KeyDefault::Int(COURSE_COLOR_MODE_CLASSIC)
+    ),
+    spec!(
+        KEY_COURSE_COLOR_SEED_HUE,
+        FLOAT,
+        KeyDefault::Float(COURSE_COLOR_SEED_UNSET)
+    ),
     spec!(KEY_WIDGET_SEPARATOR, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_GRID_SCALE, FLOAT, KeyDefault::Float(1.0)),
-    spec!(KEY_GRID_AUTO_HIDE_EMPTY_EVENING, BOOL, KeyDefault::Bool(false)),
+    spec!(
+        KEY_GRID_AUTO_HIDE_EMPTY_EVENING,
+        BOOL,
+        KeyDefault::Bool(false)
+    ),
     spec!(KEY_GRID_ADAPTIVE_HEIGHT, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_GRID_EVENING_START, STRING, KeyDefault::Str("18:00")),
     spec!(KEY_GRID_ROW_SCALE, FLOAT, KeyDefault::Float(1.0)),
-    spec!(KEY_GRID_PINCH_ZOOM, BOOL, KeyDefault::Bool(DEFAULT_GRID_PINCH_ZOOM)),
-    spec!(KEY_GRID_SHOW_SEPARATORS, BOOL, KeyDefault::Bool(DEFAULT_GRID_SHOW_SEPARATORS)),
-    spec!(KEY_GRID_LONG_BREAK_SPACING, BOOL, KeyDefault::Bool(DEFAULT_GRID_LONG_BREAK_SPACING)),
-    spec!(KEY_NEAREST_BUSY_DAY, BOOL, KeyDefault::Bool(DEFAULT_NEAREST_BUSY_DAY)),
-    spec!(KEY_NEAREST_BUSY_DAY_TRIGGER, STRING, KeyDefault::Str(NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES)),
+    spec!(
+        KEY_GRID_PINCH_ZOOM,
+        BOOL,
+        KeyDefault::Bool(DEFAULT_GRID_PINCH_ZOOM)
+    ),
+    spec!(
+        KEY_GRID_SHOW_SEPARATORS,
+        BOOL,
+        KeyDefault::Bool(DEFAULT_GRID_SHOW_SEPARATORS)
+    ),
+    spec!(
+        KEY_GRID_LONG_BREAK_SPACING,
+        BOOL,
+        KeyDefault::Bool(DEFAULT_GRID_LONG_BREAK_SPACING)
+    ),
+    spec!(
+        KEY_NEAREST_BUSY_DAY,
+        BOOL,
+        KeyDefault::Bool(DEFAULT_NEAREST_BUSY_DAY)
+    ),
+    spec!(
+        KEY_NEAREST_BUSY_DAY_TRIGGER,
+        STRING,
+        KeyDefault::Str(NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES)
+    ),
     spec!(KEY_NEAREST_BUSY_DAY_SCHEDULE, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_NEAREST_BUSY_DAY_TODAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_NEAREST_BUSY_DAY_WIDGET_TODAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST, BOOL, KeyDefault::Bool(true)),
+    spec!(
+        KEY_NEAREST_BUSY_DAY_WIDGET_TODAY,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
     spec!(KEY_WEEK_SCALE, FLOAT, KeyDefault::Float(1.0)),
     spec!(KEY_GRID_CORNER_RATIO, FLOAT, KeyDefault::Float(1.0)),
     spec!(KEY_WEEK_TWO_COLUMN, BOOL, KeyDefault::Bool(false)),
@@ -249,7 +325,11 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_WIDGET_USE_ALIAS, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_WIDGET_SCROLL_ENABLED, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_UPDATE_CHECK_ENABLED, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_UPDATE_NOTICE_DISMISSED_VERSION, STRING, KeyDefault::Str("")),
+    spec!(
+        KEY_UPDATE_NOTICE_DISMISSED_VERSION,
+        STRING,
+        KeyDefault::Str("")
+    ),
     spec!(KEY_HIGH_REFRESH, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_NAV_DOCK, BOOL, KeyDefault::Bool(false)),
     // getUiStyle 未写时 UiStyle.fromKey(null) = Classic
@@ -260,7 +340,11 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_PERIOD_HEADER_HANGING, FLOAT, KeyDefault::Float(0.0)),
     spec!(KEY_PERIOD_HEADER_SHOW_X, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_PERIOD_HEADER_HIDE_TIME, BOOL, KeyDefault::Bool(false)),
-    spec!(KEY_PERIOD_HEADER_TIME_ALIGNMENT, STRING, KeyDefault::Str("dash")),
+    spec!(
+        KEY_PERIOD_HEADER_TIME_ALIGNMENT,
+        STRING,
+        KeyDefault::Str("dash")
+    ),
     spec!(KEY_THEME_MODE, STRING, KeyDefault::Str(THEME_MODE_SYSTEM)),
     spec!(KEY_CURRENT_TABLE_ID, LONG, KeyDefault::Long(-1)),
     spec!(KEY_HOLIDAY_GREY_HOLIDAY, BOOL, KeyDefault::Bool(true)),
@@ -269,10 +353,30 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_HOLIDAY_IGNORE_WORKDAY, BOOL, KeyDefault::Bool(true)),
     spec!(KEY_HOLIDAY_OVERRIDES, STRING, KeyDefault::Str("[]")),
     spec!(KEY_CONFLICT_DEFAULT_TOP, STRING, KeyDefault::Str("{}")),
-    spec!(KEY_HOLIDAY_REMINDER_RULES_ENABLED, BOOL, KeyDefault::Bool(false)),
-    spec!(KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY, BOOL, KeyDefault::Bool(true)),
-    spec!(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, BOOL, KeyDefault::Bool(true)),
+    spec!(
+        KEY_HOLIDAY_REMINDER_RULES_ENABLED,
+        BOOL,
+        KeyDefault::Bool(false)
+    ),
+    spec!(
+        KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
+    spec!(
+        KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND,
+        BOOL,
+        KeyDefault::Bool(true)
+    ),
     spec!(KEY_RECENT_JW_SCHOOLS, STRING, KeyDefault::Str("[]")),
 ];

@@ -22,20 +22,32 @@ use sleepy_app::screens::import::preview_ui::{export_diagnostics_decision, Expor
 #[test]
 fn android_export_decision_busy_gate_precedes_record_check() {
     // :370 忙闸先判: 无论有无记录, dumpProgress 非空一律静默返回。
-    assert_eq!(ExportDumpDecision::Busy, export_diagnostics_decision(true, false));
-    assert_eq!(ExportDumpDecision::Busy, export_diagnostics_decision(true, true));
+    assert_eq!(
+        ExportDumpDecision::Busy,
+        export_diagnostics_decision(true, false)
+    );
+    assert_eq!(
+        ExportDumpDecision::Busy,
+        export_diagnostics_decision(true, true)
+    );
 }
 
 #[test]
 fn android_export_decision_no_record_early_exit() {
     // :372-374 无快照且无 lastCaptureResult → 早退(文案路)。
-    assert_eq!(ExportDumpDecision::NoRecord, export_diagnostics_decision(false, false));
+    assert_eq!(
+        ExportDumpDecision::NoRecord,
+        export_diagnostics_decision(false, false)
+    );
 }
 
 #[test]
 fn android_export_decision_record_proceeds_to_dump() {
     // :384+ 有记录 → 进入 dump 管线。
-    assert_eq!(ExportDumpDecision::Proceed, export_diagnostics_decision(false, true));
+    assert_eq!(
+        ExportDumpDecision::Proceed,
+        export_diagnostics_decision(false, true)
+    );
 }
 
 #[test]
@@ -78,7 +90,10 @@ fn android_session_stamp_format_yyyymmdd_hhmmss() {
 fn android_zip_name_uses_current_session_id() {
     // JwCaptureDump.kt:84-85: stamp = currentSessionId(), 非导出时刻新戳。
     let session = DiagSession::new("20260921-100509".to_owned(), || 0);
-    assert_eq!("sleepy-jw-dump-20260921-100509.zip", dump_zip_name(&session));
+    assert_eq!(
+        "sleepy-jw-dump-20260921-100509.zip",
+        dump_zip_name(&session)
+    );
 }
 
 #[test]
@@ -89,7 +104,9 @@ fn android_session_reset_restamps_and_clears() {
     session.record_js_network("{\"a\":1}");
     session.reset_session("20260922-080000".to_owned());
     assert_eq!("20260922-080000", session.current_session_id());
-    assert!(session.export_console().contains("# Total: 0 console messages"));
+    assert!(session
+        .export_console()
+        .contains("# Total: 0 console messages"));
     assert_eq!("[]", session.export_js_network());
 }
 

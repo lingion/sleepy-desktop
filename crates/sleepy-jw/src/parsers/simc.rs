@@ -15,9 +15,16 @@ use crate::script::source::ScriptSource;
 use super::common as c;
 
 const PERIOD_TIMES: [(&str, &str); 10] = [
-    ("08:30", "09:15"), ("09:15", "10:00"), ("10:15", "11:00"), ("11:00", "11:45"),
-    ("13:00", "13:45"), ("13:45", "14:30"), ("14:45", "15:30"), ("15:30", "16:15"),
-    ("16:15", "17:00"), ("17:00", "17:45"),
+    ("08:30", "09:15"),
+    ("09:15", "10:00"),
+    ("10:15", "11:00"),
+    ("11:00", "11:45"),
+    ("13:00", "13:45"),
+    ("13:45", "14:30"),
+    ("14:45", "15:30"),
+    ("15:30", "16:15"),
+    ("16:15", "17:00"),
+    ("17:00", "17:45"),
 ];
 
 /// Identity(:7-10): linkedMapOf 首插序 = IndexMap; 此处保序 Vec 键去重。
@@ -35,7 +42,9 @@ struct Identity {
 /// weeks(:20-35): marshal 缺席/位图非法/原点非正/区间倒挂 → ""。
 /// repeat(2) 非 drop(2); 前缀补 '0' 对齐共享解码(索引 i>=1 即周 i)。
 fn weeks_bitmap(bitmap: &str, marshal: &Option<Vec<i32>>) -> String {
-    let Some(values) = marshal else { return String::new() };
+    let Some(values) = marshal else {
+        return String::new();
+    };
     let origin = values[0] as i64;
     let from = values[1] as i64;
     let to = values[2] as i64;
@@ -52,7 +61,11 @@ fn weeks_bitmap(bitmap: &str, marshal: &Option<Vec<i32>>) -> String {
     if first < 0 || last >= bitmap.chars().count() as i64 * 2 {
         return String::new();
     }
-    let repeated: Vec<char> = bitmap.chars().cycle().take(bitmap.chars().count() * 2).collect();
+    let repeated: Vec<char> = bitmap
+        .chars()
+        .cycle()
+        .take(bitmap.chars().count() * 2)
+        .collect();
     let mut out = String::from("0");
     for week in 1..=to {
         let index = (origin + week - 2) as usize;
@@ -79,13 +92,18 @@ pub fn generate(source: &str) -> Vec<Course> {
                         return None;
                     }
                     let credit_text = ch::text(cells[3]);
-                    let credit = c::to_float(&credit_text).filter(|v| v.is_finite() && *v >= 0.0)?;
+                    let credit =
+                        c::to_float(&credit_text).filter(|v| v.is_finite() && *v >= 0.0)?;
                     let code = c::trim(&ch::text(cells[0])).to_string();
                     let name = c::trim(&ch::text(cells[2])).to_string();
                     if name.is_empty() {
                         None
                     } else {
-                        let key = if code.is_empty() { name } else { format!("{name}({code})") };
+                        let key = if code.is_empty() {
+                            name
+                        } else {
+                            format!("{name}({code})")
+                        };
                         Some((key, credit))
                     }
                 })
@@ -112,7 +130,15 @@ pub fn generate(source: &str) -> Vec<Course> {
         for (raw_day, raws) in by_day {
             let nodes: BTreeSet<i32> = raws
                 .iter()
-                .map(|raw| if *raw == 13 { 10 } else if *raw < 9 { raw + 1 } else { raw + 2 })
+                .map(|raw| {
+                    if *raw == 13 {
+                        10
+                    } else if *raw < 9 {
+                        raw + 1
+                    } else {
+                        raw + 2
+                    }
+                })
                 .collect();
             let special: Option<(Vec<i32>, &str, &str)> = if nodes.len() == 1 {
                 match *nodes.iter().next().unwrap() {
@@ -131,8 +157,14 @@ pub fn generate(source: &str) -> Vec<Course> {
                 room: room.clone(),
                 day: raw_day + 1,
                 credit,
-                start_time: special.as_ref().map(|s| s.1.to_string()).unwrap_or_default(),
-                end_time: special.as_ref().map(|s| s.2.to_string()).unwrap_or_default(),
+                start_time: special
+                    .as_ref()
+                    .map(|s| s.1.to_string())
+                    .unwrap_or_default(),
+                end_time: special
+                    .as_ref()
+                    .map(|s| s.2.to_string())
+                    .unwrap_or_default(),
             };
             let entry = match schedules.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, weeks_map)) => weeks_map,
@@ -170,12 +202,24 @@ pub fn generate(source: &str) -> Vec<Course> {
                 } else if (1..=PERIOD_TIMES.len() as i32).contains(&first)
                     && (1..=PERIOD_TIMES.len() as i32).contains(&last)
                 {
-                    (PERIOD_TIMES[(first - 1) as usize].0, PERIOD_TIMES[(last - 1) as usize].1)
+                    (
+                        PERIOD_TIMES[(first - 1) as usize].0,
+                        PERIOD_TIMES[(last - 1) as usize].1,
+                    )
                 } else {
                     ("", "")
                 };
                 let cleaned = name_cleanup.replace_all(&key.name, "").to_string();
-                let mut course = Course::new(&cleaned, &key.room, &key.teacher, key.day, first, last, *week, *week);
+                let mut course = Course::new(
+                    &cleaned,
+                    &key.room,
+                    &key.teacher,
+                    key.day,
+                    first,
+                    last,
+                    *week,
+                    *week,
+                );
                 course.start_time = start.to_string();
                 course.end_time = end.to_string();
                 course.credit = key.credit;
@@ -188,15 +232,21 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:96)。
 pub fn confidence(source: &str) -> i32 {
-    if ScriptSource::new(source).marshal_arguments().is_some() && source.contains("TaskActivity") { 100 } else { 0 }
+    if ScriptSource::new(source).marshal_arguments().is_some() && source.contains("TaskActivity") {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:97-98)。
 pub fn matched_features(source: &str) -> Vec<String> {
     if ScriptSource::new(source).marshal_arguments().is_some() {
-        vec!["declared-simc".to_string(), "table.marshalTable(origin,from,to)".to_string()]
+        vec![
+            "declared-simc".to_string(),
+            "table.marshalTable(origin,from,to)".to_string(),
+        ]
     } else {
         Vec::new()
     }
 }
-

@@ -108,10 +108,23 @@ impl CallbackTrait for SeatFrameExecutor {
             pixels_per_point: ppp,
         };
         let extra = state
-            .render_capture(device, queue, encoder, SEAT_BACKDROP_ID, &primitives, &screen)
+            .render_capture(
+                device,
+                queue,
+                encoder,
+                SEAT_BACKDROP_ID,
+                &primitives,
+                &screen,
+            )
             .unwrap_or_else(|e| panic!("seat capture {SEAT_BACKDROP_ID} unresolved: {e:?}"));
         // 座 uniforms 装配(单点) + 上传(与 GlassPaneCallback::prepare 同式)。
-        let seat = glass_control_seat(&self.scheme, self.dark, self.seat_scale, self.density, self.tier);
+        let seat = glass_control_seat(
+            &self.scheme,
+            self.dark,
+            self.seat_scale,
+            self.density,
+            self.tier,
+        );
         let bytes = match self.tier {
             PipelineTier::Full => uniform_bytes(&seat.uniforms).to_vec(),
             PipelineTier::BlurVibrancy => fallback_uniform_bytes(&seat.fallback).to_vec(),
@@ -144,8 +157,12 @@ impl CallbackTrait for SeatFrameExecutor {
             return;
         }
         let vp = info.viewport_in_pixels();
-        let viewport =
-            [vp.left_px as f32, vp.top_px as f32, vp.width_px as f32, vp.height_px as f32];
+        let viewport = [
+            vp.left_px as f32,
+            vp.top_px as f32,
+            vp.width_px as f32,
+            vp.height_px as f32,
+        ];
         let guard = self.prepared.lock().unwrap();
         let bg = guard
             .as_ref()
@@ -155,9 +172,12 @@ impl CallbackTrait for SeatFrameExecutor {
             PipelineTier::BlurVibrancy => &state.pipeline.fallback_pipeline,
             PipelineTier::TintOnly => unreachable!("TintOnly returned above"),
         };
-        let p = pipeline
-            .as_ref()
-            .unwrap_or_else(|| panic!("tier {:?} selected but matching pipeline missing", self.tier));
+        let p = pipeline.as_ref().unwrap_or_else(|| {
+            panic!(
+                "tier {:?} selected but matching pipeline missing",
+                self.tier
+            )
+        });
         render_pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
         render_pass.set_pipeline(p);
         render_pass.set_bind_group(0, bg, &[]);
@@ -167,5 +187,8 @@ impl CallbackTrait for SeatFrameExecutor {
 
 /// 捕获请求表: 本座仅一条场景捕获(CaptureRole::Backdrop)。
 pub fn seat_capture_requests() -> Vec<CaptureRequest> {
-    vec![CaptureRequest { id: SEAT_BACKDROP_ID, role: CaptureRole::Backdrop }]
+    vec![CaptureRequest {
+        id: SEAT_BACKDROP_ID,
+        role: CaptureRole::Backdrop,
+    }]
 }

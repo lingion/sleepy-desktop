@@ -73,7 +73,11 @@ fn capture_empty_frame_error_path_does_not_panic_on_unapplied_deltas() {
     };
     // 前置事实锁: 该目标确实组装出非空 delta (否则用例测不到 drop 路径)。
     let mut probe = compose_target_frame(&target);
-    assert!(probe.primitives.is_empty(), "极窄小窗目标应产出空帧 (primitives={})", probe.primitives.len());
+    assert!(
+        probe.primitives.is_empty(),
+        "极窄小窗目标应产出空帧 (primitives={})",
+        probe.primitives.len()
+    );
     assert!(
         !probe.textures_delta.set.is_empty(),
         "空帧目标应带未应用字形纹理增量 (delta drop 复现前提)"
@@ -81,8 +85,7 @@ fn capture_empty_frame_error_path_does_not_panic_on_unapplied_deltas() {
     probe.textures_delta.clear();
     drop(probe);
     let out = std::env::temp_dir().join("sleepy-golden-regression-empty-should-not-exist.png");
-    let err = capture_target_to_png(&target, &out)
-        .expect_err("空帧必须拒绝写 PNG 返回 Err");
+    let err = capture_target_to_png(&target, &out).expect_err("空帧必须拒绝写 PNG 返回 Err");
     assert!(err.contains("empty frame"), "错误语义不变: {err}");
     assert!(!out.exists(), "空帧不得落盘");
 }

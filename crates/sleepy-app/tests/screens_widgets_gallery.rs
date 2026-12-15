@@ -15,11 +15,10 @@
 //! widgets::gallery 与 widgets_gallery_management_contract.rs 锁定, 本批只消费。
 
 use sleepy_app::screens::widgets::gallery::{
-    collapsed_display_name, expanded_display_name, extract_base_name,
-    build_gallery_rows, gallery_click, card_enabled, press_begin, press_end,
-    pin_begin, pin_cooldown_expired, on_focus_lost, on_focus_gained, on_pause, on_resume,
-    box_ratio_at, GalleryInteraction, GalleryRow, GalleryClickOutcome,
-    GALLERY_COLUMNS, PIN_COOLDOWN_MS,
+    box_ratio_at, build_gallery_rows, card_enabled, collapsed_display_name, expanded_display_name,
+    extract_base_name, gallery_click, on_focus_gained, on_focus_lost, on_pause, on_resume,
+    pin_begin, pin_cooldown_expired, press_begin, press_end, GalleryClickOutcome,
+    GalleryInteraction, GalleryRow, GALLERY_COLUMNS, PIN_COOLDOWN_MS,
 };
 use sleepy_app::widgets::gallery::build_groups;
 
@@ -31,10 +30,16 @@ fn groups() -> Vec<sleepy_app::widgets::gallery::WidgetGalleryGroup> {
 
 #[test]
 fn base_name_splits_on_spaced_dot_and_takes_first_segment() {
-    assert_eq!(extract_base_name("本周课表（网格） · 小"), "本周课表（网格）");
+    assert_eq!(
+        extract_base_name("本周课表（网格） · 小"),
+        "本周课表（网格）"
+    );
     assert_eq!(extract_base_name("今日课程"), "今日课程");
     // 无空格的 "·" 不切分(split 的字面量是 " · ")。
-    assert_eq!(extract_base_name("本周课表（竖向七天）· 4×2"), "本周课表（竖向七天）· 4×2");
+    assert_eq!(
+        extract_base_name("本周课表（竖向七天）· 4×2"),
+        "本周课表（竖向七天）· 4×2"
+    );
     assert_eq!(extract_base_name(""), "");
 }
 
@@ -100,7 +105,9 @@ fn unknown_expanded_key_falls_back_to_collapsed_layout() {
     // :114 firstOrNull 无命中 → expandedGroup=null → 全折叠。
     let rows = build_gallery_rows(&groups(), Some("NoSuchFamily"));
     assert_eq!(rows.len(), 3);
-    assert!(rows.iter().all(|r| matches!(r, GalleryRow::Collapsed { .. })));
+    assert!(rows
+        .iter()
+        .all(|r| matches!(r, GalleryRow::Collapsed { .. })));
 }
 
 #[test]
@@ -108,11 +115,18 @@ fn expanded_row_lists_all_variants_in_area_order_two_per_row() {
     // :462 chunked(2) + 面积降序(widgets-1 分组序单点)。
     let gs = groups();
     let rows = build_gallery_rows(&gs, Some("WeekGrid"));
-    let expanded = rows.iter().find_map(|r| match r {
-        GalleryRow::Expanded { group } => Some(group),
-        _ => None,
-    }).unwrap();
-    let names: Vec<&str> = expanded.all_variants.iter().map(|v| v.receiver_name).collect();
+    let expanded = rows
+        .iter()
+        .find_map(|r| match r {
+            GalleryRow::Expanded { group } => Some(group),
+            _ => None,
+        })
+        .unwrap();
+    let names: Vec<&str> = expanded
+        .all_variants
+        .iter()
+        .map(|v| v.receiver_name)
+        .collect();
     assert_eq!(
         names,
         vec![
@@ -132,7 +146,10 @@ fn expanded_row_lists_all_variants_in_area_order_two_per_row() {
 fn collapsed_title_appends_multi_size_suffix_only_for_multi_size_groups() {
     let gs = groups();
     let weekgrid = gs.iter().find(|g| g.key == "WeekGrid").unwrap();
-    assert_eq!(collapsed_display_name(weekgrid, "本周课表（网格）"), "本周课表（网格）（多尺寸）");
+    assert_eq!(
+        collapsed_display_name(weekgrid, "本周课表（网格）"),
+        "本周课表（网格）（多尺寸）"
+    );
     // 单尺寸组: 只显示基础名, 无后缀(:377)。
     let mut single = weekgrid.clone();
     single.is_multi_size = false;
@@ -152,7 +169,10 @@ fn expanded_title_is_base_name_without_suffix() {
 fn collapsed_multi_size_card_click_expands_its_group() {
     let gs = groups();
     let weekgrid = gs.iter().find(|g| g.key == "WeekGrid").unwrap();
-    assert_eq!(gallery_click(weekgrid), GalleryClickOutcome::ExpandGroup("WeekGrid"));
+    assert_eq!(
+        gallery_click(weekgrid),
+        GalleryClickOutcome::ExpandGroup("WeekGrid")
+    );
 }
 
 #[test]
@@ -177,8 +197,14 @@ fn pin_begin_marks_receiver_cooling_and_releases_press() {
     pin_begin(&mut ui, "WeekGridWidgetProvider");
     assert_eq!(ui.active_pressed_card, None, ":224 pin 即释放按压");
     assert!(ui.cooling.contains("WeekGridWidgetProvider"));
-    assert!(!card_enabled(&ui, "WeekGridWidgetProvider"), "冷却中该卡不可点");
-    assert!(card_enabled(&ui, "WeekGridVerticalWidgetProvider"), "同族他卡不受影响(:214-218)");
+    assert!(
+        !card_enabled(&ui, "WeekGridWidgetProvider"),
+        "冷却中该卡不可点"
+    );
+    assert!(
+        card_enabled(&ui, "WeekGridVerticalWidgetProvider"),
+        "同族他卡不受影响(:214-218)"
+    );
     assert!(card_enabled(&ui, "TodayWidgetReceiver"));
 }
 
@@ -187,7 +213,10 @@ fn cooldown_expires_after_two_seconds_and_reenables_card() {
     let mut ui = GalleryInteraction::default();
     pin_begin(&mut ui, "TodaySmallWidgetReceiver");
     pin_cooldown_expired(&mut ui, "TodaySmallWidgetReceiver");
-    assert!(card_enabled(&ui, "TodaySmallWidgetReceiver"), ":235-238 delay(2000) 后移出冷却集");
+    assert!(
+        card_enabled(&ui, "TodaySmallWidgetReceiver"),
+        ":235-238 delay(2000) 后移出冷却集"
+    );
     assert_eq!(PIN_COOLDOWN_MS, 2000);
 }
 
@@ -211,7 +240,10 @@ fn refocus_without_prior_unfocus_keeps_cooling() {
     let mut ui = GalleryInteraction::default();
     pin_begin(&mut ui, "WeekGridWidgetProvider");
     on_focus_gained(&mut ui);
-    assert!(ui.cooling.contains("WeekGridWidgetProvider"), ":191 else if(sawWindowUnfocused) 才清");
+    assert!(
+        ui.cooling.contains("WeekGridWidgetProvider"),
+        ":191 else if(sawWindowUnfocused) 才清"
+    );
 }
 
 #[test]
@@ -241,7 +273,11 @@ fn only_one_card_can_be_pressed_at_a_time() {
     assert!(!press_begin(&mut ui, "group_Today"), "他卡按压中被拒(:176)");
     assert!(press_begin(&mut ui, "group_WeekGrid"), "同卡重入允许");
     press_end(&mut ui, "group_Today");
-    assert_eq!(ui.active_pressed_card.as_deref(), Some("group_WeekGrid"), "非当前卡松手不清(:182)");
+    assert_eq!(
+        ui.active_pressed_card.as_deref(),
+        Some("group_WeekGrid"),
+        "非当前卡松手不清(:182)"
+    );
     press_end(&mut ui, "group_WeekGrid");
     assert_eq!(ui.active_pressed_card, None);
     assert!(press_begin(&mut ui, "group_Today"));

@@ -156,7 +156,9 @@ impl SchedulePipeline {
 
     /// 原始行(库内数据, timeJson 兼容列可能过期)。
     pub fn current_table(&self) -> Option<&TimeTable> {
-        self.tables.iter().find(|t| Some(t.id) == self.selected_table_id)
+        self.tables
+            .iter()
+            .find(|t| Some(t.id) == self.selected_table_id)
     }
 
     /// issue#40 水合后的当前表(loadCourses 时按当日水合)。
@@ -262,7 +264,9 @@ impl SchedulePipeline {
         repo: &mut Repo<S, F>,
         now: NaiveDateTime,
     ) {
-        let Some(table_id) = self.selected_table_id else { return };
+        let Some(table_id) = self.selected_table_id else {
+            return;
+        };
         let courses = repo.get_courses(table_id);
         let raw_table = self.tables.iter().find(|t| t.id == table_id);
         let period_table = raw_table
@@ -302,7 +306,10 @@ impl SchedulePipeline {
         let week = display_context.as_ref().map(|c| c.actual_week).unwrap_or(1);
         // v7.10.16s: 只更新真实周; 首次加载/非手动仍落 targetWeek, 手动保持。
         self.selected_week = if !self.initial_week_settled || !self.week_selection_manual {
-            display_context.as_ref().map(|c| c.target_week).unwrap_or(week)
+            display_context
+                .as_ref()
+                .map(|c| c.target_week)
+                .unwrap_or(week)
         } else {
             self.selected_week
         };
@@ -393,7 +400,10 @@ impl SchedulePipeline {
     ) -> Vec<Course> {
         match self.current_table() {
             None => {
-                let tj = self.effective_current_table.as_ref().map(|t| t.time_json.clone());
+                let tj = self
+                    .effective_current_table
+                    .as_ref()
+                    .map(|t| t.time_json.clone());
                 self.courses
                     .iter()
                     .filter(|c| c.in_week(week))
@@ -450,7 +460,11 @@ impl SchedulePipeline {
         let render_tj = self
             .effective_table_for(display_date)
             .map(|t| sanitize_time_json_for_display(&t.time_json))
-            .or_else(|| self.effective_current_table.as_ref().map(|t| t.time_json.clone()));
+            .or_else(|| {
+                self.effective_current_table
+                    .as_ref()
+                    .map(|t| t.time_json.clone())
+            });
         let trigger = if repo.prefs().is_nearest_busy_day_empty_day_trigger() {
             NearestBusyDayTrigger::EmptyDay
         } else {
@@ -504,7 +518,9 @@ impl SchedulePipeline {
         week: i32,
     ) -> BTreeSet<i32> {
         let start_date = self.current_table().map(|t| t.start_date.clone());
-        let Some(start_date) = start_date else { return BTreeSet::new() };
+        let Some(start_date) = start_date else {
+            return BTreeSet::new();
+        };
         if sleepy_core::format::kotlin_is_blank(&start_date) {
             return BTreeSet::new();
         }
@@ -524,7 +540,8 @@ impl SchedulePipeline {
         for day in 1..=7 {
             dates_by_day.insert(day, date_of_week(&start_date, week, day));
         }
-        let year_entries = cached_year_entries(repo.prefs(), dates_by_day.values().map(|d| d.year()));
+        let year_entries =
+            cached_year_entries(repo.prefs(), dates_by_day.values().map(|d| d.year()));
         fast_compute_grey_days(
             &dates_by_day,
             grey_holiday,
@@ -554,7 +571,10 @@ fn cached_year_entries<S: PrefsStore>(
         if !prefs.store().get_bool(&loaded_key, false) {
             continue;
         }
-        let Some(json) = prefs.store().get_string_opt(&format!("holiday_entries_{year}")) else {
+        let Some(json) = prefs
+            .store()
+            .get_string_opt(&format!("holiday_entries_{year}"))
+        else {
             continue;
         };
         let wrapped = format!("{{\"dates\":{json}}}");
@@ -573,7 +593,10 @@ pub fn mine_input_courses(courses: &[Course]) -> Vec<MineCourse> {
         .map(|c| {
             let next = ids.len() as i64;
             let group_id = *ids.entry(c.group_id.as_str()).or_insert(next);
-            MineCourse { course_name: c.course_name.clone(), group_id }
+            MineCourse {
+                course_name: c.course_name.clone(),
+                group_id,
+            }
         })
         .collect()
 }

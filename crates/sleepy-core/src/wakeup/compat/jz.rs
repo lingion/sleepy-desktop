@@ -26,7 +26,12 @@ use super::week_ranges::school_week_ranges;
 use super::xbellsoft;
 
 /// JwJzParser.MARKERS(:1349-1352)。
-pub const MARKERS: [&str; 4] = ["courseTableForStd", "courseTableStudent", "wisedu", "JinZhi"];
+pub const MARKERS: [&str; 4] = [
+    "courseTableForStd",
+    "courseTableStudent",
+    "wisedu",
+    "JinZhi",
+];
 
 /// JwJzParser.generateCourseList → 父类 WakeUpMarkerParser.generateCourseList。
 pub fn generate(source: &str) -> Vec<JwCourse> {
@@ -136,7 +141,9 @@ fn parsers() -> [(&'static str, Route); 9] {
 
 /// WakeUpCompat.parseJzJson(:54-57): root 是 JSONArray → JwXbellsoftParser。
 pub fn parse_jz_json(root: &Value) -> Vec<JwCourse> {
-    let Value::Array(_) = root else { return Vec::new() };
+    let Value::Array(_) = root else {
+        return Vec::new();
+    };
     // 基线传 root.toString()(org.json 序列化); xbellsoft 重解析同一数组语义等价。
     xbellsoft::generate(&orgjson::value_to_string(root))
 }
@@ -174,9 +181,11 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
     let default_start_by_row = [1, 3, 6, 8, 10, 13];
     let default_end_by_row = [2, 5, 7, 9, 12, 15];
     static SECTION: OnceLock<Regex> = OnceLock::new();
-    let section_re = SECTION.get_or_init(|| grammar::match_entire(r"(\d+)(?:\s*[-~至]\s*(\d+))?节"));
+    let section_re =
+        SECTION.get_or_init(|| grammar::match_entire(r"(\d+)(?:\s*[-~至]\s*(\d+))?节"));
     static POSITION: OnceLock<Regex> = OnceLock::new();
-    let position_re = POSITION.get_or_init(|| grammar::regex(r"(?i)(?:^|;)\s*position\s*:\s*relative\s*(?:;|$)"));
+    let position_re =
+        POSITION.get_or_init(|| grammar::regex(r"(?i)(?:^|;)\s*position\s*:\s*relative\s*(?:;|$)"));
     static PAREN: OnceLock<Regex> = OnceLock::new();
     let paren_re = PAREN.get_or_init(|| grammar::regex(r"[\(（]([^\)）]+)[\)）]"));
     static WEEK_TOKEN: OnceLock<Regex> = OnceLock::new();
@@ -197,7 +206,11 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
             .and_then(|caps| {
                 let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
                 let first = java_parse_int(g(1))?;
-                let last = if kotlin_is_blank(g(2)) { Some(first) } else { java_parse_int(g(2)) }?;
+                let last = if kotlin_is_blank(g(2)) {
+                    Some(first)
+                } else {
+                    java_parse_int(g(2))
+                }?;
                 if (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&first)
                     && (first..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&last)
                 {
@@ -207,7 +220,10 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
                 }
             })
             .or_else(|| {
-                if kotlin_is_blank(&row_label) && rows.len() == 6 && row_idx < default_start_by_row.len() {
+                if kotlin_is_blank(&row_label)
+                    && rows.len() == 6
+                    && row_idx < default_start_by_row.len()
+                {
                     Some((default_start_by_row[row_idx], default_end_by_row[row_idx]))
                 } else {
                     None
@@ -217,7 +233,11 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
             let td = tds[col];
             let course_wrappers: Vec<ElementRef> = html::element_select(td, "div[style]")
                 .into_iter()
-                .filter(|el| position_re.is_match(&html::attr(*el, "style")).unwrap_or(false))
+                .filter(|el| {
+                    position_re
+                        .is_match(&html::attr(*el, "style"))
+                        .unwrap_or(false)
+                })
                 .collect();
             if course_wrappers.is_empty() {
                 continue;
@@ -241,9 +261,13 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
                 let (start_node, end_node) = if weeks_text.contains('节') {
                     let before = weeks_text.split('(').next().unwrap_or("");
                     let before = before.split('（').next().unwrap_or("");
-                    let Some(caps) = section_re.captures(kotlin_trim(before)).ok().flatten() else { continue };
+                    let Some(caps) = section_re.captures(kotlin_trim(before)).ok().flatten() else {
+                        continue;
+                    };
                     let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-                    let Some(start) = java_parse_int(g(1)) else { continue };
+                    let Some(start) = java_parse_int(g(1)) else {
+                        continue;
+                    };
                     let end = if kotlin_is_blank(g(2)) {
                         start
                     } else {
@@ -272,9 +296,13 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
                     .unwrap_or_default();
                 let mut weeks: Vec<(i32, i32, i32)> = Vec::new();
                 for token in weeks_raw.split([',', '，', ';', '；']) {
-                    let Some(caps) = week_re.captures(kotlin_trim(token)).ok().flatten() else { continue };
+                    let Some(caps) = week_re.captures(kotlin_trim(token)).ok().flatten() else {
+                        continue;
+                    };
                     let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-                    let Some(from) = java_parse_int(g(1)) else { continue };
+                    let Some(from) = java_parse_int(g(1)) else {
+                        continue;
+                    };
                     let to = if kotlin_is_blank(g(2)) {
                         from
                     } else {
@@ -299,7 +327,9 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
                 for (from, to, course_type) in weeks {
                     out.push(JwCourse {
                         course_type,
-                        ..JwCourse::new(&name, &room, &teacher, col as i32, start_node, end_node, from, to)
+                        ..JwCourse::new(
+                            &name, &room, &teacher, col as i32, start_node, end_node, from, to,
+                        )
                     });
                 }
             }
@@ -323,10 +353,13 @@ pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
         .into_iter()
         .find(|el| html::id(*el) == "1")
         .or_else(|| html::select_first(&doc, ".CourseFormTable, #CourseFormTable"));
-    let Some(table) = table else { return Ok(Vec::new()) };
+    let Some(table) = table else {
+        return Ok(Vec::new());
+    };
     let mut occupied_until = [0usize; 7];
     static NBSP_BR: OnceLock<Regex> = OnceLock::new();
-    let nbsp_br = NBSP_BR.get_or_init(|| grammar::regex(r"(?i)&nbsp;\s*<br\s*/?>|<br\s*/?>\s*&nbsp;"));
+    let nbsp_br =
+        NBSP_BR.get_or_init(|| grammar::regex(r"(?i)&nbsp;\s*<br\s*/?>|<br\s*/?>\s*&nbsp;"));
     static HR: OnceLock<Regex> = OnceLock::new();
     let hr = HR.get_or_init(|| grammar::regex(r"(?i)<hr\b[^>]*>"));
     static BR: OnceLock<Regex> = OnceLock::new();
@@ -352,7 +385,9 @@ pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
                 break;
             }
             let day = day_index as i32 + 1;
-            let rowspan = java_parse_int(&html::attr(td, "rowspan")).unwrap_or(1).max(1);
+            let rowspan = java_parse_int(&html::attr(td, "rowspan"))
+                .unwrap_or(1)
+                .max(1);
             occupied_until[day_index] = row_index + rowspan as usize;
             day_index += 1;
             if kotlin_is_blank(&html::text(td)) {
@@ -361,7 +396,11 @@ pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
             let inner = html::inner_html(td);
             let normalized = nbsp_br.replace_all(&inner, "<br>");
             for chunk in hr.split(&normalized).filter_map(Result::ok) {
-                let mut fields: Vec<String> = br.split(chunk).filter_map(Result::ok).map(html::parse_text).collect();
+                let mut fields: Vec<String> = br
+                    .split(chunk)
+                    .filter_map(Result::ok)
+                    .map(html::parse_text)
+                    .collect();
                 while fields.first().map(|s| kotlin_is_blank(s)).unwrap_or(false) {
                     fields.remove(0);
                 }
@@ -375,16 +414,30 @@ pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
                 if kotlin_is_blank(&name) {
                     continue;
                 }
-                let week_index = if unicode_decimal_first(&fields[1]) { 1 } else { 2 };
-                let Some(node_index) = (2..=3usize).find(|&i| fields[i].contains('节')) else { continue };
-                let Some(caps) = nodes_re.captures(&fields[node_index]).ok().flatten() else { continue };
+                let week_index = if unicode_decimal_first(&fields[1]) {
+                    1
+                } else {
+                    2
+                };
+                let Some(node_index) = (2..=3usize).find(|&i| fields[i].contains('节')) else {
+                    continue;
+                };
+                let Some(caps) = nodes_re.captures(&fields[node_index]).ok().flatten() else {
+                    continue;
+                };
                 let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-                let Some(from_node) = java_parse_int(g(1)) else { continue };
+                let Some(from_node) = java_parse_int(g(1)) else {
+                    continue;
+                };
                 let to_node = java_parse_int(g(2)).unwrap_or(from_node);
                 if from_node < 1 || to_node < from_node {
                     continue;
                 }
-                let Some(teacher_index) = (1..=3usize).find(|&i| i != week_index && i != node_index) else { continue };
+                let Some(teacher_index) =
+                    (1..=3usize).find(|&i| i != week_index && i != node_index)
+                else {
+                    continue;
+                };
                 let after_paren = match fields[node_index].split_once(')') {
                     Some((_, tail)) => tail,
                     None => "",
@@ -420,7 +473,9 @@ pub fn parse_jz_html_checked(source: &str) -> Result<Vec<JwCourse>, String> {
 
 /// Character.isDigit(首字符): JDK17 digit 真值表(U+FFFF 以下), 补充平面数字对课表输入不可达。
 fn unicode_decimal_first(s: &str) -> bool {
-    let Some(c) = s.chars().next() else { return false };
+    let Some(c) = s.chars().next() else {
+        return false;
+    };
     let mut buf = [0u16; 2];
     let units = c.encode_utf16(&mut buf);
     units.len() == 1 && grammar::char_is_java_digit(units[0])
@@ -437,12 +492,16 @@ pub fn parse_jz_x(source: &str) -> Vec<JwCourse> {
 
 pub fn parse_jz_x_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, ".wut_tablex") else { return Ok(Vec::new()) };
+    let Some(table) = html::select_first(&doc, ".wut_tablex") else {
+        return Ok(Vec::new());
+    };
     static NBSP: OnceLock<Regex> = OnceLock::new();
     let nbsp = NBSP.get_or_init(|| grammar::regex(r"&nbsp;|\u{00a0}"));
     let mut out = Vec::new();
     for cell in html::element_select(table, "td[data-role][data-week]") {
-        let Some(day) = java_parse_int(&html::attr(cell, "data-week")) else { continue };
+        let Some(day) = java_parse_int(&html::attr(cell, "data-week")) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
@@ -456,14 +515,22 @@ pub fn parse_jz_x_checked(source: &str) -> Result<Vec<JwCourse>, String> {
             let name = kotlin_trim(after.split('》').next().unwrap_or("")).to_string();
             let inner = html::inner_html(children[2]);
             let fields: Vec<&str> = nbsp.split(&inner).filter_map(Result::ok).collect();
-            let shift = if fields.get(3).map(|s| s.contains('节')).unwrap_or(false) { 0usize } else { 1 };
+            let shift = if fields.get(3).map(|s| s.contains('节')).unwrap_or(false) {
+                0usize
+            } else {
+                1
+            };
             if fields.len() < 5 - shift || kotlin_is_blank(&name) {
                 continue;
             }
-            let Some(nodes) = parse_jz_nodes(&strip_markup(fields[3 - shift])) else { continue };
+            let Some(nodes) = parse_jz_nodes(&strip_markup(fields[3 - shift])) else {
+                continue;
+            };
             let teacher = strip_markup(fields[1 - shift]);
             let room = strip_markup(&fields[4 - shift..].join(""));
-            for (from, to, course_type) in parse_week_tokens_checked(&strip_markup(fields[2 - shift]))? {
+            for (from, to, course_type) in
+                parse_week_tokens_checked(&strip_markup(fields[2 - shift]))?
+            {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
                         course_type,
@@ -487,16 +554,25 @@ pub fn parse_jz_x_table(source: &str) -> Vec<JwCourse> {
 
 pub fn parse_jz_x_table_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, ".x-table") else { return Ok(Vec::new()) };
+    let Some(table) = html::select_first(&doc, ".x-table") else {
+        return Ok(Vec::new());
+    };
     static BR: OnceLock<Regex> = OnceLock::new();
     let br = BR.get_or_init(|| grammar::regex(r"(?i)<br\s*/?>"));
     let mut out = Vec::new();
     for block in html::element_select(table, "div") {
-        if html::children(block).iter().any(|c| c.value().name() == "div") {
+        if html::children(block)
+            .iter()
+            .any(|c| c.value().name() == "div")
+        {
             continue;
         }
         let inner = html::inner_html(block);
-        let fields: Vec<String> = br.split(&inner).filter_map(Result::ok).map(strip_markup).collect();
+        let fields: Vec<String> = br
+            .split(&inner)
+            .filter_map(Result::ok)
+            .map(strip_markup)
+            .collect();
         let count = (fields.len() as i32 - 2).max(0) as usize;
         for i in 0..count {
             if i != 0 && !fields[i].starts_with(',') {
@@ -504,12 +580,19 @@ pub fn parse_jz_x_table_checked(source: &str) -> Result<Vec<JwCourse>, String> {
             }
             let after = fields[i].split(',').nth(1).unwrap_or(&fields[i]);
             let name = kotlin_trim(after.split('[').next().unwrap_or("")).to_string();
-            let arrangement: Vec<String> = fields[i + 2].split('，').map(|s| kotlin_trim(s).to_string()).collect();
+            let arrangement: Vec<String> = fields[i + 2]
+                .split('，')
+                .map(|s| kotlin_trim(s).to_string())
+                .collect();
             if kotlin_is_blank(&name) || arrangement.len() < 4 {
                 continue;
             }
-            let Some(day) = extract_day(&arrangement[1]) else { continue };
-            let Some(nodes) = parse_jz_nodes(&arrangement[2]) else { continue };
+            let Some(day) = extract_day(&arrangement[1]) else {
+                continue;
+            };
+            let Some(nodes) = parse_jz_nodes(&arrangement[2]) else {
+                continue;
+            };
             for (from, to, course_type) in parse_week_tokens_checked(&arrangement[0])? {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
@@ -583,7 +666,11 @@ fn parse_jz_nodes(text: &str) -> Option<(i32, i32)> {
         digit(first)
     }
     let first = number(g(1))?;
-    let last = if g(2).is_empty() { first } else { number(g(2))? };
+    let last = if g(2).is_empty() {
+        first
+    } else {
+        number(g(2))?
+    };
     if first > 0 && last >= first {
         Some((first, last))
     } else {
@@ -616,7 +703,9 @@ fn parse_jz_xjtu(source: &str) -> Vec<JwCourse> {
 
 fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
     let doc = scraper::Html::parse_document(&source.replace("divclass=", "div class="));
-    let Some(table) = html::select_first(&doc, ".wut_table") else { return Vec::new() };
+    let Some(table) = html::select_first(&doc, ".wut_table") else {
+        return Vec::new();
+    };
     static NBSP: OnceLock<Regex> = OnceLock::new();
     let nbsp = NBSP.get_or_init(|| grammar::regex(r"&nbsp;|\u{00a0}"));
     static HEAD_WEEKS: OnceLock<Regex> = OnceLock::new();
@@ -632,11 +721,21 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
     let mut out = Vec::new();
     for cell in html::element_select(table, "td") {
         for item in html::element_select(cell, ".mtt_arrange_item") {
-            let Some(name_element) = html::element_select_first(item, ".mtt_item_kcmc") else { continue };
+            let Some(name_element) = html::element_select_first(item, ".mtt_item_kcmc") else {
+                continue;
+            };
             let inner = html::inner_html(name_element);
-            let heading: Vec<String> = nbsp.split(&inner).filter_map(Result::ok).map(strip_markup).collect();
-            let heading_weeks = heading.iter().find(|h| head_weeks.is_match(h).unwrap_or(false));
-            let Some(room_el) = html::element_select_first(item, ".mtt_item_room") else { continue };
+            let heading: Vec<String> = nbsp
+                .split(&inner)
+                .filter_map(Result::ok)
+                .map(strip_markup)
+                .collect();
+            let heading_weeks = heading
+                .iter()
+                .find(|h| head_weeks.is_match(h).unwrap_or(false));
+            let Some(room_el) = html::element_select_first(item, ".mtt_item_room") else {
+                continue;
+            };
             let room_text = kotlin_trim(&html::text(room_el)).to_string();
             let space_layout = !room_text.contains(',') && heading_weeks.is_none();
             let item_layout = if heading_weeks.is_some() {
@@ -650,16 +749,31 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
                 continue;
             }
             let arrangement: Vec<String> = if space_layout {
-                space.split(&room_text).filter_map(Result::ok).map(|s| s.to_string()).collect()
+                space
+                    .split(&room_text)
+                    .filter_map(Result::ok)
+                    .map(|s| s.to_string())
+                    .collect()
             } else {
                 room_text.split(',').map(|s| s.to_string()).collect()
             };
-            let fields: Vec<String> = arrangement.iter().map(|s| kotlin_trim(s).to_string()).collect();
-            let day_index = fields.iter().position(|f| f.starts_with("星期")).map(|p| p as i32).unwrap_or(-1);
+            let fields: Vec<String> = arrangement
+                .iter()
+                .map(|s| kotlin_trim(s).to_string())
+                .collect();
+            let day_index = fields
+                .iter()
+                .position(|f| f.starts_with("星期"))
+                .map(|p| p as i32)
+                .unwrap_or(-1);
             let day = match java_parse_int(&html::attr(cell, "data-week")) {
                 Some(d) => d,
-                None => match if day_index >= 0 { fields.get(day_index as usize) } else { None }
-                    .and_then(|f| extract_day(f))
+                None => match if day_index >= 0 {
+                    fields.get(day_index as usize)
+                } else {
+                    None
+                }
+                .and_then(|f| extract_day(f))
                 {
                     Some(d) => d,
                     None => continue,
@@ -689,7 +803,10 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
                 let first = fields.first().map(String::as_str).unwrap_or("");
                 kotlin_trim(first.split(' ').nth(1).unwrap_or(first)).to_string()
             } else if bracket_id.is_match(&own_name).unwrap_or(false) {
-                html::children(name_element).first().map(|c| html::text(*c)).unwrap_or_default()
+                html::children(name_element)
+                    .first()
+                    .map(|c| html::text(*c))
+                    .unwrap_or_default()
             } else {
                 bracket_prefix.replace(&own_name, "").to_string()
             };
@@ -706,7 +823,12 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
                 .unwrap_or(0.0);
             if let Some(c) = &credit_match {
                 if let Some(whole) = c.get(0) {
-                    name = kotlin_trim(&format!("{}{}", &name[..whole.start()], &name[whole.end()..])).to_string();
+                    name = kotlin_trim(&format!(
+                        "{}{}",
+                        &name[..whole.start()],
+                        &name[whole.end()..]
+                    ))
+                    .to_string();
                 }
             }
             if kotlin_is_blank(&name) {
@@ -723,11 +845,19 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
                     .collect();
                 kotlin_trim(&texts.join(" ")).to_string()
             };
-            let week_end = if day_index >= 0 { day_index } else { node_index };
+            let week_end = if day_index >= 0 {
+                day_index
+            } else {
+                node_index
+            };
             let weeks: String = if let Some(hw) = heading_weeks {
                 hw.clone()
             } else if space_layout {
-                let dropped: &[String] = if fields.len() <= 1 { &[] } else { &fields[1..fields.len() - 1] };
+                let dropped: &[String] = if fields.len() <= 1 {
+                    &[]
+                } else {
+                    &fields[1..fields.len() - 1]
+                };
                 dropped.join(",")
             } else if week_end > 0 {
                 fields[..week_end as usize].join(",")
@@ -760,15 +890,23 @@ fn parse_jz_mtt_layout(source: &str, layout: JzMttLayout) -> Vec<JwCourse> {
 /// WakeUpCompat.parseMttWeeks(:345-360) — 任一 token 失败整串作废。
 fn parse_mtt_weeks(value: &str) -> Vec<(i32, i32, i32)> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| grammar::match_entire(r"第?([0-9]+)(?:-([0-9]+))?([单双])?周?(?:\(([单双])周?\))?"));
+    let re = RE.get_or_init(|| {
+        grammar::match_entire(r"第?([0-9]+)(?:-([0-9]+))?([单双])?周?(?:\(([单双])周?\))?")
+    });
     let mut result = Vec::new();
     for raw in value.split([',', '，']) {
         let token = kotlin_trim(raw).replace('（', "(").replace('）', ")");
-        let Some(caps) = re.captures(&token).ok().flatten() else { return Vec::new() };
+        let Some(caps) = re.captures(&token).ok().flatten() else {
+            return Vec::new();
+        };
         let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-        let Some(first) = java_parse_int(g(1)) else { return Vec::new() };
+        let Some(first) = java_parse_int(g(1)) else {
+            return Vec::new();
+        };
         let last_text = if g(2).is_empty() { g(1) } else { g(2) };
-        let Some(last) = java_parse_int(last_text) else { return Vec::new() };
+        let Some(last) = java_parse_int(last_text) else {
+            return Vec::new();
+        };
         if first < 1 || last < first {
             return Vec::new();
         }
@@ -802,7 +940,8 @@ pub fn parse_jz_post(source: &str) -> Vec<JwCourse> {
 
 pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, "[id^=jsTbl_], table.MsoNormalTable.mtt_table") else {
+    let Some(table) = html::select_first(&doc, "[id^=jsTbl_], table.MsoNormalTable.mtt_table")
+    else {
         return Ok(Vec::new());
     };
     static HIDDEN: OnceLock<Regex> = OnceLock::new();
@@ -812,8 +951,12 @@ pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
         if hidden.is_match(&html::attr(cell, "style")).unwrap_or(false) {
             continue;
         }
-        let Some(day) = java_parse_int(kotlin_trim(&html::attr(cell, "xq"))) else { continue };
-        let Some(node) = java_parse_int(kotlin_trim(&html::attr(cell, "jc"))) else { continue };
+        let Some(day) = java_parse_int(kotlin_trim(&html::attr(cell, "xq"))) else {
+            continue;
+        };
+        let Some(node) = java_parse_int(kotlin_trim(&html::attr(cell, "jc"))) else {
+            continue;
+        };
         let span = java_parse_int(kotlin_trim(&html::attr(cell, "rowspan"))).unwrap_or(1);
         if !(1..=7).contains(&day) || node < 1 || span < 1 {
             continue;
@@ -849,7 +992,11 @@ pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
             } else {
                 fields[2].clone()
             };
-            let room = if mode == "面授讲课" { fields[2].clone() } else { mode.clone() };
+            let room = if mode == "面授讲课" {
+                fields[2].clone()
+            } else {
+                mode.clone()
+            };
             let weeks_text = fields[0]
                 .split([',', '，', '、', '\\'])
                 .map(|token| {
@@ -860,7 +1007,11 @@ pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
                     } else {
                         ""
                     };
-                    format!("{}{}", token.split('(').next().unwrap_or("").replace('研', ""), parity)
+                    format!(
+                        "{}{}",
+                        token.split('(').next().unwrap_or("").replace('研', ""),
+                        parity
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join(",");
@@ -868,7 +1019,16 @@ pub fn parse_jz_post_checked(source: &str) -> Result<Vec<JwCourse>, String> {
                 if from > 0 && to >= from {
                     out.push(JwCourse {
                         course_type,
-                        ..JwCourse::new(&name, &room, &teacher, day, node, node + span - 1, from, to)
+                        ..JwCourse::new(
+                            &name,
+                            &room,
+                            &teacher,
+                            day,
+                            node,
+                            node + span - 1,
+                            from,
+                            to,
+                        )
                     });
                 }
             }
@@ -896,7 +1056,9 @@ pub fn parse_jz_wist(source: &str) -> Vec<JwCourse> {
     let doc = scraper::Html::parse_document(source);
     let mut out = Vec::new();
     for cell in html::select(&doc, "td[data-role=item]") {
-        let Some(day) = java_parse_int(&html::attr(cell, "data-week")) else { continue };
+        let Some(day) = java_parse_int(&html::attr(cell, "data-week")) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
@@ -910,7 +1072,9 @@ pub fn parse_jz_wist(source: &str) -> Vec<JwCourse> {
             let teacher = html::element_select_first(item, ".mtt_item_jxbmc")
                 .map(|el| kotlin_trim(&html::text(el)).to_string())
                 .unwrap_or_default();
-            let Some(room_el) = html::element_select_first(item, ".mtt_item_room") else { continue };
+            let Some(room_el) = html::element_select_first(item, ".mtt_item_room") else {
+                continue;
+            };
             let fields: Vec<String> = html::text(room_el)
                 .split([',', '，'])
                 .map(|s| kotlin_trim(s).to_string())
@@ -920,10 +1084,17 @@ pub fn parse_jz_wist(source: &str) -> Vec<JwCourse> {
             let nodes = match (explicit_start, explicit_end) {
                 (Some(s), Some(e)) => (s, e),
                 _ => {
-                    let Some(token) = fields.iter().find(|f| numeric.is_match(f).unwrap_or(false)) else { continue };
+                    let Some(token) = fields.iter().find(|f| numeric.is_match(f).unwrap_or(false))
+                    else {
+                        continue;
+                    };
                     let bounds: Vec<&str> = token.split('-').collect();
-                    let Some(first) = node(bounds[0]) else { continue };
-                    let Some(last) = node(bounds[bounds.len() - 1]) else { continue };
+                    let Some(first) = node(bounds[0]) else {
+                        continue;
+                    };
+                    let Some(last) = node(bounds[bounds.len() - 1]) else {
+                        continue;
+                    };
                     (first, last)
                 }
             };
@@ -961,7 +1132,9 @@ pub fn parse_jz_wist(source: &str) -> Vec<JwCourse> {
             }
             weeks.sort_unstable();
             for week in weeks {
-                out.push(JwCourse::new(&name, &room, &teacher, day, nodes.0, nodes.1, week, week));
+                out.push(JwCourse::new(
+                    &name, &room, &teacher, day, nodes.0, nodes.1, week, week,
+                ));
             }
         }
     }
@@ -997,9 +1170,7 @@ fn merge_adjacent_jz_nodes(courses: Vec<JwCourse>) -> Vec<JwCourse> {
         let mut current: Option<JwCourse> = None;
         for course in group {
             match current.take() {
-                Some(previous)
-                    if (course.start_node as i64) <= (previous.end_node as i64) + 1 =>
-                {
+                Some(previous) if (course.start_node as i64) <= (previous.end_node as i64) + 1 => {
                     current = Some(JwCourse {
                         end_node: previous.end_node.max(course.end_node),
                         ..previous
@@ -1024,20 +1195,33 @@ fn merge_adjacent_jz_nodes(courses: Vec<JwCourse>) -> Vec<JwCourse> {
 // ---------------------------------------------------------------------------
 
 pub fn parse_jz_xmu(source: &str) -> Vec<JwCourse> {
-    let Some(rows) = xmu_rows(source) else { return Vec::new() };
+    let Some(rows) = xmu_rows(source) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let _ = i;
         let Some(map) = row.as_object() else { continue };
         let name = orgjson::opt_string(map, "KCM");
-        let Some(day) = first_int(map, &["SKXQ"]) else { continue };
-        let Some(from_node) = first_int(map, &["KSJC"]) else { continue };
-        let Some(to_node) = first_int(map, &["JSJC"]) else { continue };
-        if kotlin_is_blank(&name) || !(1..=7).contains(&day) || from_node < 1 || to_node < from_node {
+        let Some(day) = first_int(map, &["SKXQ"]) else {
+            continue;
+        };
+        let Some(from_node) = first_int(map, &["KSJC"]) else {
+            continue;
+        };
+        let Some(to_node) = first_int(map, &["JSJC"]) else {
+            continue;
+        };
+        if kotlin_is_blank(&name) || !(1..=7).contains(&day) || from_node < 1 || to_node < from_node
+        {
             continue;
         }
         let skdd = orgjson::opt_string(map, "SKDD");
-        let room = if kotlin_is_blank(&skdd) { orgjson::opt_string(map, "YPSJDD") } else { skdd };
+        let room = if kotlin_is_blank(&skdd) {
+            orgjson::opt_string(map, "YPSJDD")
+        } else {
+            skdd
+        };
         let bitmap = orgjson::opt_string(map, "SKZC");
         if bitmap.chars().any(|c| c != '0' && c != '1') {
             continue;
@@ -1063,10 +1247,16 @@ pub fn parse_jz_xmu(source: &str) -> Vec<JwCourse> {
 
 pub fn xmu_rows(source: &str) -> Option<Vec<Value>> {
     let literal = script::find(source, |literal| {
-        let Value::Array(items) = &literal.value else { return false };
+        let Value::Array(items) = &literal.value else {
+            return false;
+        };
         items.iter().any(|row| {
             row.as_object()
-                .map(|map| ["KCM", "SKXQ", "KSJC", "JSJC", "SKZC"].iter().all(|k| map.contains_key(*k)))
+                .map(|map| {
+                    ["KCM", "SKXQ", "KSJC", "JSJC", "SKZC"]
+                        .iter()
+                        .all(|k| map.contains_key(*k))
+                })
                 .unwrap_or(false)
         })
     })?;

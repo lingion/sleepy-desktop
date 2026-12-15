@@ -220,34 +220,63 @@ mod windows_impl {
     }
 
     extern "system" {
-        fn CreateMutexW(attrs: *const core::ffi::c_void, initial_owner: i32, name: *const u16) -> isize;
+        fn CreateMutexW(
+            attrs: *const core::ffi::c_void,
+            initial_owner: i32,
+            name: *const u16,
+        ) -> isize;
         fn GetLastError() -> u32;
         fn ReleaseMutex(handle: isize) -> i32;
         fn CloseHandle(handle: isize) -> i32;
         fn CreateFileW(
-            name: *const u16, access: u32, share: u32, attrs: *const core::ffi::c_void,
-            disposition: u32, flags: u32, template: isize,
+            name: *const u16,
+            access: u32,
+            share: u32,
+            attrs: *const core::ffi::c_void,
+            disposition: u32,
+            flags: u32,
+            template: isize,
         ) -> isize;
         fn WriteFile(
-            handle: isize, buf: *const u8, len: u32, written: *mut u32, overlapped: *mut core::ffi::c_void,
+            handle: isize,
+            buf: *const u8,
+            len: u32,
+            written: *mut u32,
+            overlapped: *mut core::ffi::c_void,
         ) -> i32;
         fn WaitNamedPipeW(name: *const u16, timeout_ms: u32) -> i32;
         fn CreateNamedPipeW(
-            name: *const u16, open_mode: u32, pipe_mode: u32, max_instances: u32,
-            out_buf: u32, in_buf: u32, default_timeout_ms: u32, attrs: *const core::ffi::c_void,
+            name: *const u16,
+            open_mode: u32,
+            pipe_mode: u32,
+            max_instances: u32,
+            out_buf: u32,
+            in_buf: u32,
+            default_timeout_ms: u32,
+            attrs: *const core::ffi::c_void,
         ) -> isize;
         fn ConnectNamedPipe(handle: isize, overlapped: *mut Overlapped) -> i32;
         fn ReadFile(
-            handle: isize, buf: *mut u8, len: u32, read: *mut u32, overlapped: *mut Overlapped,
+            handle: isize,
+            buf: *mut u8,
+            len: u32,
+            read: *mut u32,
+            overlapped: *mut Overlapped,
         ) -> i32;
         fn CreateEventW(
-            attrs: *const core::ffi::c_void, manual_reset: i32, initial_state: i32, name: *const u16,
+            attrs: *const core::ffi::c_void,
+            manual_reset: i32,
+            initial_state: i32,
+            name: *const u16,
         ) -> isize;
         fn WaitForSingleObject(handle: isize, milliseconds: u32) -> u32;
         fn CancelIoEx(handle: isize, overlapped: *mut Overlapped) -> i32;
         fn DisconnectNamedPipe(handle: isize) -> i32;
         fn GetOverlappedResult(
-            handle: isize, overlapped: *mut Overlapped, transferred: *mut u32, wait: i32,
+            handle: isize,
+            overlapped: *mut Overlapped,
+            transferred: *mut u32,
+            wait: i32,
         ) -> i32;
     }
 
@@ -355,9 +384,8 @@ mod windows_impl {
                 return Err("primary pipe not available".to_string());
             }
             // SAFETY: GENERIC_WRITE=0x40000000, OPEN_EXISTING=3; name 合法。
-            let file = unsafe {
-                CreateFileW(name.as_ptr(), 0x4000_0000, 0, core::ptr::null(), 3, 0, 0)
-            };
+            let file =
+                unsafe { CreateFileW(name.as_ptr(), 0x4000_0000, 0, core::ptr::null(), 3, 0, 0) };
             if file == -1 {
                 return Err("connect primary pipe failed".to_string());
             }
@@ -366,10 +394,20 @@ mod windows_impl {
             let mut written = 0u32;
             // SAFETY: wire 为本地缓冲; file 为刚打开的合法句柄。
             let ok = unsafe {
-                WriteFile(file, wire.as_ptr(), wire.len() as u32, &mut written, core::ptr::null_mut())
+                WriteFile(
+                    file,
+                    wire.as_ptr(),
+                    wire.len() as u32,
+                    &mut written,
+                    core::ptr::null_mut(),
+                )
             };
             unsafe { CloseHandle(file) };
-            if ok == 0 { Err("write primary pipe failed".to_string()) } else { Ok(()) }
+            if ok == 0 {
+                Err("write primary pipe failed".to_string())
+            } else {
+                Ok(())
+            }
         }
 
         /// 与 unix 同语义: overlapped ConnectNamedPipe + 截止时刻整段读;
@@ -430,7 +468,9 @@ mod windows_impl {
                                     None
                                 } else {
                                     let mut payload = vec![0u8; len];
-                                    if Self::read_exact_deadline(pipe, &mut payload, deadline).is_some() {
+                                    if Self::read_exact_deadline(pipe, &mut payload, deadline)
+                                        .is_some()
+                                    {
                                         Some(ChannelMessage::Payload(payload))
                                     } else {
                                         None
@@ -453,9 +493,8 @@ mod windows_impl {
     impl InstanceBackend for LocalInstanceBackend {
         fn try_acquire(&self) -> Result<(), String> {
             // SAFETY: 名字为合法 NUL 结尾宽串; 无其他内存前提。
-            let handle = unsafe {
-                CreateMutexW(core::ptr::null(), 1, wide(&self.mutex_name).as_ptr())
-            };
+            let handle =
+                unsafe { CreateMutexW(core::ptr::null(), 1, wide(&self.mutex_name).as_ptr()) };
             if handle == 0 {
                 return Err("CreateMutexW failed".to_string());
             }
@@ -480,7 +519,10 @@ mod windows_impl {
                 )
             };
             if pipe == INVALID_HANDLE_VALUE {
-                unsafe { ReleaseMutex(handle); CloseHandle(handle) };
+                unsafe {
+                    ReleaseMutex(handle);
+                    CloseHandle(handle)
+                };
                 *self.handle.lock().expect("mutex handle poisoned") = None;
                 return Err("CreateNamedPipeW failed".to_string());
             }
@@ -495,21 +537,30 @@ mod windows_impl {
                 return Err("primary pipe not available".to_string());
             }
             // SAFETY: GENERIC_WRITE=0x40000000, OPEN_EXISTING=3; name 合法。
-            let file = unsafe {
-                CreateFileW(name.as_ptr(), 0x4000_0000, 0, core::ptr::null(), 3, 0, 0)
-            };
+            let file =
+                unsafe { CreateFileW(name.as_ptr(), 0x4000_0000, 0, core::ptr::null(), 3, 0, 0) };
             if file == -1 {
                 return Err("connect primary pipe failed".to_string());
             }
             let mut written = 0u32;
             // SAFETY: buf 为栈上单字节; file 为刚打开的合法句柄。
-            let ok = unsafe { WriteFile(file, [1u8].as_ptr(), 1, &mut written, core::ptr::null_mut()) };
+            let ok =
+                unsafe { WriteFile(file, [1u8].as_ptr(), 1, &mut written, core::ptr::null_mut()) };
             unsafe { CloseHandle(file) };
-            if ok == 0 { Err("write primary pipe failed".to_string()) } else { Ok(()) }
+            if ok == 0 {
+                Err("write primary pipe failed".to_string())
+            } else {
+                Ok(())
+            }
         }
 
         fn release(&self) {
-            if let Some(pipe) = self.pipe_server.lock().expect("pipe server poisoned").take() {
+            if let Some(pipe) = self
+                .pipe_server
+                .lock()
+                .expect("pipe server poisoned")
+                .take()
+            {
                 // SAFETY: pipe 来自 CreateNamedPipeW 且未关闭。
                 unsafe { CloseHandle(pipe) };
             }

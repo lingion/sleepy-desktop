@@ -45,7 +45,10 @@ fn interface_method_names(body: &str) -> Vec<String> {
     let mut names = Vec::new();
     for line in body.lines() {
         let trimmed = line.trim_start();
-        let name: String = trimmed.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let name: String = trimmed
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
         if name.starts_with(|c: char| c.is_ascii_alphabetic())
             && trimmed[name.len()..].starts_with('(')
         {
@@ -57,12 +60,17 @@ fn interface_method_names(body: &str) -> Vec<String> {
 
 fn dts_methods(start_marker: &str, end_marker: &str) -> Vec<String> {
     let start = DTS.find(start_marker).expect("d.ts 接口存在");
-    let end = DTS[start..].find(end_marker).map(|v| v + start).expect("接口终止锚点");
+    let end = DTS[start..]
+        .find(end_marker)
+        .map(|v| v + start)
+        .expect("接口终止锚点");
     interface_method_names(&DTS[start..end])
 }
 
 fn shim_methods(api: &str) -> Vec<String> {
-    let start = SHIM.find(&format!("var {api} = {{")).expect("shim API 块存在");
+    let start = SHIM
+        .find(&format!("var {api} = {{"))
+        .expect("shim API 块存在");
     let rest = &SHIM[start..];
     let end = rest.find("\n  };").expect("shim API 块闭合");
     let block = &rest[..end];
@@ -97,10 +105,16 @@ fn shim_methods(api: &str) -> Vec<String> {
 
 #[test]
 fn shim_covers_every_dts_promise_method_exactly() {
-    let declared = dts_methods("interface ShiguangBridgePromise {", "interface ShiguangBridge {");
+    let declared = dts_methods(
+        "interface ShiguangBridgePromise {",
+        "interface ShiguangBridge {",
+    );
     assert_eq!(7, declared.len());
     let actual = shim_methods("promiseApi");
-    assert_eq!(declared.iter().collect::<std::collections::BTreeSet<_>>(), actual.iter().collect());
+    assert_eq!(
+        declared.iter().collect::<std::collections::BTreeSet<_>>(),
+        actual.iter().collect()
+    );
 }
 
 #[test]
@@ -108,7 +122,10 @@ fn shim_covers_every_dts_sync_method_exactly() {
     let declared = dts_methods("interface ShiguangBridge {", "declare global");
     assert_eq!(2, declared.len());
     let actual = shim_methods("syncApi");
-    assert_eq!(declared.iter().collect::<std::collections::BTreeSet<_>>(), actual.iter().collect());
+    assert_eq!(
+        declared.iter().collect::<std::collections::BTreeSet<_>>(),
+        actual.iter().collect()
+    );
 }
 
 struct Assets {
@@ -122,7 +139,10 @@ impl Assets {
         let mut files = HashMap::new();
         files.insert("third_party/shiguang/manifest.json".into(), manifest.into());
         files.insert("third_party/shiguang/js/one.js".into(), "vendor();".into());
-        Self { files, reads: Default::default() }
+        Self {
+            files,
+            reads: Default::default(),
+        }
     }
 
     fn read(&self, path: &str) -> Option<String> {
@@ -180,7 +200,11 @@ fn bridge_js_candidate_and_vendor_failures_return_none() {
     assert!(bridge_js("unit-cache", "学校", "s", Some(&foreign), &read).is_none());
     assert_eq!(Some(&entries[0]), restore_choice(&entries, ""));
     let missing_vendor = |path: &str| {
-        if path.ends_with("manifest.json") { assets.read(path) } else { None }
+        if path.ends_with("manifest.json") {
+            assets.read(path)
+        } else {
+            None
+        }
     };
     assert!(bridge_js("vendor-missing", "学校", "s", None, &missing_vendor).is_none());
 }
@@ -199,10 +223,16 @@ fn gap_rows_are_fully_covered_or_explicitly_skipped_like_assume_true() {
 /// rows 逐行 name.trim()→NFKC 必须命中 matchKey 集合, 缺失即断言失败。
 fn run_gap_coverage(path: &std::path::Path) {
     let text = std::fs::read_to_string(path).expect("本地 gap-rows 可读");
-    let manifest_path = format!("{}/assets/third_party/shiguang/manifest.json", env!("CARGO_MANIFEST_DIR"));
+    let manifest_path = format!(
+        "{}/assets/third_party/shiguang/manifest.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let manifest_json = std::fs::read_to_string(manifest_path).expect("vendored manifest 可读");
     let missing = gap_missing_names(&text, &manifest_json);
-    assert!(missing.is_empty(), "gap 校必须全被 manifest 覆盖, 缺: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "gap 校必须全被 manifest 覆盖, 缺: {missing:?}"
+    );
 }
 #[test]
 fn shim_blob_is_byte_identical_to_baseline_raw_string() {
@@ -215,8 +245,7 @@ fn shim_blob_is_byte_identical_to_baseline_raw_string() {
     let digest = Sha256::digest(SHIM.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(
-        "39a13af82d7ed7f5c1c77ce595d6d50a53995f95d522dfed3abca25c7c5391d2",
-        hex,
+        "39a13af82d7ed7f5c1c77ce595d6d50a53995f95d522dfed3abca25c7c5391d2", hex,
         "shim 字节漂移"
     );
 }
@@ -235,7 +264,10 @@ fn bridge_js_product_matches_baseline_concatenation_byte_for_byte() {
         "vendor();"
     );
     assert_eq!(expected, js, "装配产物必须与基线拼接逐字节相同");
-    assert!(js.starts_with("\n(function(){"), "产物开头 = raw string 首换行");
+    assert!(
+        js.starts_with("\n(function(){"),
+        "产物开头 = raw string 首换行"
+    );
 }
 
 // 修复轮 1(P3): gap 存在分支的真覆盖断言逻辑, 按基线
@@ -263,7 +295,10 @@ fn gap_missing_names(rows_json: &str, manifest_json: &str) -> Vec<String> {
             _ => panic!("schools 每项必须是对象"),
         };
         // getString("matchKey"): 缺键抛(基线同语义)。
-        let key = entries.iter().find(|(k, _)| k == "matchKey").and_then(|(_, v)| v.get_string());
+        let key = entries
+            .iter()
+            .find(|(k, _)| k == "matchKey")
+            .and_then(|(_, v)| v.get_string());
         match_keys.insert(key.expect("每校必须有 matchKey"));
     }
     let mut missing = Vec::new();
@@ -272,7 +307,10 @@ fn gap_missing_names(rows_json: &str, manifest_json: &str) -> Vec<String> {
             AndroidValue::Object(entries) => entries,
             _ => panic!("rows 每项必须是对象"),
         };
-        let name = entries.iter().find(|(k, _)| k == "name").and_then(|(_, v)| v.get_string())
+        let name = entries
+            .iter()
+            .find(|(k, _)| k == "name")
+            .and_then(|(_, v)| v.get_string())
             .expect("每行必须有 name");
         let key = test_side_nfk(&name);
         if !match_keys.contains(&key) {
@@ -288,11 +326,21 @@ fn gap_coverage_logic_rejects_uncovered_and_accepts_full_cover() {
     // 全角 ABC 经 NFKC 归一为 ABC, 与 matchKey "ABC" 命中。
     let manifest_abc = r#"{"schools":[{"sgName":"ABC","matchKey":"ABC"}]}"#;
     let full = r#"[{"name":"甲大学"},{"name":" 乙学院 "}]"#;
-    assert!(gap_missing_names(full, manifest).is_empty(), "全覆盖必须零 missing");
+    assert!(
+        gap_missing_names(full, manifest).is_empty(),
+        "全覆盖必须零 missing"
+    );
     let partial = r#"[{"name":"甲大学"},{"name":"丙大学"}]"#;
-    assert_eq!(vec!["丙大学".to_string()], gap_missing_names(partial, manifest), "未覆盖校必须逐一列出");
+    assert_eq!(
+        vec!["丙大学".to_string()],
+        gap_missing_names(partial, manifest),
+        "未覆盖校必须逐一列出"
+    );
     let nfkc_row = r#"[{"name":"ＡＢＣ"}]"#;
-    assert!(gap_missing_names(nfkc_row, manifest_abc).is_empty(), "NFKC 归一后必须命中 matchKey");
+    assert!(
+        gap_missing_names(nfkc_row, manifest_abc).is_empty(),
+        "NFKC 归一后必须命中 matchKey"
+    );
 }
 
 #[test]
@@ -300,21 +348,36 @@ fn gap_exists_branch_end_to_end_against_real_vendored_manifest() {
     // exists 分支端到端证明(本地 gap-rows.json 缺席, 用临时夹具走同一
     // run_gap_coverage 路径): 真 vendored manifest 的全部 matchKey 作
     // rows → 零缺失绿; 掺入未覆盖校 → 断言必须失败(catch_unwind 证红)。
-    let manifest_path = format!("{}/assets/third_party/shiguang/manifest.json", env!("CARGO_MANIFEST_DIR"));
+    let manifest_path = format!(
+        "{}/assets/third_party/shiguang/manifest.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let manifest_json = std::fs::read_to_string(manifest_path).expect("vendored manifest 可读");
     let root = sleepy_jw::orgjson::android_object(&manifest_json).expect("manifest 是对象");
     let schools = match root.iter().find(|(k, _)| k == "schools").map(|(_, v)| v) {
         Some(sleepy_jw::orgjson::AndroidValue::Array(items)) => items.clone(),
         _ => panic!("schools 必须是数组"),
     };
-    let keys: Vec<String> = schools.iter().map(|school| match school {
-        sleepy_jw::orgjson::AndroidValue::Object(entries) => entries.iter()
-            .find(|(k, _)| k == "matchKey").and_then(|(_, v)| v.get_string())
-            .expect("每校必须有 matchKey"),
-        _ => panic!("schools 每项必须是对象"),
-    }).collect();
-    assert!(keys.len() >= 264, "vendored manifest 至少 264 校, 实际 {}", keys.len());
-    let rows: Vec<String> = keys.iter().map(|k| format!("{{\"name\":{}}}", sleepy_jw::orgjson::android_quote(k))).collect();
+    let keys: Vec<String> = schools
+        .iter()
+        .map(|school| match school {
+            sleepy_jw::orgjson::AndroidValue::Object(entries) => entries
+                .iter()
+                .find(|(k, _)| k == "matchKey")
+                .and_then(|(_, v)| v.get_string())
+                .expect("每校必须有 matchKey"),
+            _ => panic!("schools 每项必须是对象"),
+        })
+        .collect();
+    assert!(
+        keys.len() >= 264,
+        "vendored manifest 至少 264 校, 实际 {}",
+        keys.len()
+    );
+    let rows: Vec<String> = keys
+        .iter()
+        .map(|k| format!("{{\"name\":{}}}", sleepy_jw::orgjson::android_quote(k)))
+        .collect();
     let full = format!("[{}]", rows.join(","));
     let dir = std::env::temp_dir().join(format!("sg_bridge_gap_fixture_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

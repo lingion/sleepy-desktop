@@ -21,7 +21,10 @@ struct FakeJar {
 impl FakeJar {
     fn with(url: &str, value: &str) -> Self {
         let jar = Self::default();
-        jar.cookies.lock().unwrap().insert(url.to_string(), value.to_string());
+        jar.cookies
+            .lock()
+            .unwrap()
+            .insert(url.to_string(), value.to_string());
         jar
     }
 }
@@ -32,7 +35,10 @@ impl CookieJar for FakeJar {
     }
 
     fn set_cookie(&mut self, url: &str, set_cookie_value: &str) {
-        self.writes.lock().unwrap().push((url.to_string(), set_cookie_value.to_string()));
+        self.writes
+            .lock()
+            .unwrap()
+            .push((url.to_string(), set_cookie_value.to_string()));
     }
 }
 
@@ -44,7 +50,10 @@ struct FakeTransport {
 
 impl FakeTransport {
     fn new() -> Self {
-        Self { responses: Mutex::default(), requests: Arc::default() }
+        Self {
+            responses: Mutex::default(),
+            requests: Arc::default(),
+        }
     }
 
     fn stub(&self, url: &str, status: u16, headers: &[(&str, &str)], body: &[u8]) {
@@ -56,7 +65,12 @@ impl FakeTransport {
                 .collect(),
             body: body.to_vec(),
         };
-        self.responses.lock().unwrap().entry(url.to_string()).or_default().push(resp);
+        self.responses
+            .lock()
+            .unwrap()
+            .entry(url.to_string())
+            .or_default()
+            .push(resp);
     }
 
     fn with_plan(self) -> Arc<Self> {
@@ -79,7 +93,10 @@ impl SepTransport for FakeTransport {
 fn request(url: &str, headers: &[(&str, &str)]) -> SepTransportRequest {
     SepTransportRequest {
         url: url.to_string(),
-        headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        headers: headers
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
         webview_user_agent: Some("TestUA/1.0".to_string()),
         connect_timeout: Duration::from_millis(SEP_CONNECT_TIMEOUT_MS),
         read_timeout: Duration::from_millis(SEP_READ_TIMEOUT_MS),
@@ -99,9 +116,20 @@ fn serve_200_preserves_body_and_content_type() {
     );
     let t = t.with_plan();
     let mut jar = FakeJar::default();
-    let out = execute_sep(&request("https://sep.ucas.ac.cn/s/login", &[]), &mut jar, &*t).unwrap();
+    let out = execute_sep(
+        &request("https://sep.ucas.ac.cn/s/login", &[]),
+        &mut jar,
+        &*t,
+    )
+    .unwrap();
     match out {
-        SepProxyResponse::Serve { status, reason, mime, encoding, body } => {
+        SepProxyResponse::Serve {
+            status,
+            reason,
+            mime,
+            encoding,
+            body,
+        } => {
             assert_eq!(status, 200);
             assert_eq!(reason, "OK");
             assert_eq!(mime, "text/html");
@@ -122,7 +150,10 @@ fn request_strips_xrw_and_injects_ua_and_cookie() {
     let req = SepTransportRequest {
         url: "https://sep.ucas.ac.cn/a".to_string(),
         headers: vec![
-            ("X-Requested-With".to_string(), "com.lingion.sleepy".to_string()),
+            (
+                "X-Requested-With".to_string(),
+                "com.lingion.sleepy".to_string(),
+            ),
             ("Accept".to_string(), "text/html".to_string()),
             ("Accept-Encoding".to_string(), "gzip".to_string()),
         ],
@@ -134,11 +165,21 @@ fn request_strips_xrw_and_injects_ua_and_cookie() {
     execute_sep(&req, &mut jar, &*t).unwrap();
     let sent = t.requests.lock().unwrap();
     let headers = &sent[0].headers;
-    assert!(headers.iter().all(|(k, _)| !k.eq_ignore_ascii_case("X-Requested-With")));
-    assert!(headers.iter().all(|(k, _)| !k.eq_ignore_ascii_case("Accept-Encoding")));
-    assert!(headers.iter().any(|(k, v)| k == "Accept" && v == "text/html"));
-    assert!(headers.iter().any(|(k, v)| k == "User-Agent" && v == "TestUA/1.0"));
-    assert!(headers.iter().any(|(k, v)| k == "Cookie" && v == "sid=abc; token=1"));
+    assert!(headers
+        .iter()
+        .all(|(k, _)| !k.eq_ignore_ascii_case("X-Requested-With")));
+    assert!(headers
+        .iter()
+        .all(|(k, _)| !k.eq_ignore_ascii_case("Accept-Encoding")));
+    assert!(headers
+        .iter()
+        .any(|(k, v)| k == "Accept" && v == "text/html"));
+    assert!(headers
+        .iter()
+        .any(|(k, v)| k == "User-Agent" && v == "TestUA/1.0"));
+    assert!(headers
+        .iter()
+        .any(|(k, v)| k == "Cookie" && v == "sid=abc; token=1"));
 }
 
 /// 原头自带 UA 时不再补 webView UA (基线 :73-75)。
@@ -158,8 +199,11 @@ fn original_user_agent_wins_over_webview_ua() {
     };
     execute_sep(&req, &mut jar, &*t).unwrap();
     let sent = t.requests.lock().unwrap();
-    let uas: Vec<_> =
-        sent[0].headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("user-agent")).collect();
+    let uas: Vec<_> = sent[0]
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+        .collect();
     assert_eq!(uas.len(), 1);
     assert_eq!(uas[0].1, "Original/9");
 }
@@ -171,7 +215,11 @@ fn per_hop_set_cookie_synced_to_current_hop_url() {
     t.stub(
         "https://sep.ucas.ac.cn/hop1",
         302,
-        &[("Set-Cookie", "a=1; Path=/"), ("Set-Cookie", "b=2; Path=/"), ("Location", "/hop2")],
+        &[
+            ("Set-Cookie", "a=1; Path=/"),
+            ("Set-Cookie", "b=2; Path=/"),
+            ("Location", "/hop2"),
+        ],
         b"",
     );
     t.stub("https://sep.ucas.ac.cn/hop2", 200, &[], b"done");
@@ -183,8 +231,14 @@ fn per_hop_set_cookie_synced_to_current_hop_url() {
     assert_eq!(
         writes.as_slice(),
         &[
-            ("https://sep.ucas.ac.cn/hop1".to_string(), "a=1; Path=/".to_string()),
-            ("https://sep.ucas.ac.cn/hop1".to_string(), "b=2; Path=/".to_string()),
+            (
+                "https://sep.ucas.ac.cn/hop1".to_string(),
+                "a=1; Path=/".to_string()
+            ),
+            (
+                "https://sep.ucas.ac.cn/hop1".to_string(),
+                "b=2; Path=/".to_string()
+            ),
         ]
     );
 }
@@ -201,9 +255,21 @@ fn leave_host_redirect_shape_matches_baseline() {
     );
     let t = t.with_plan();
     let mut jar = FakeJar::default();
-    let out = execute_sep(&request("https://sep.ucas.ac.cn/s/login", &[]), &mut jar, &*t).unwrap();
+    let out = execute_sep(
+        &request("https://sep.ucas.ac.cn/s/login", &[]),
+        &mut jar,
+        &*t,
+    )
+    .unwrap();
     match out {
-        SepProxyResponse::LeaveHostRedirect { status, reason, location, mime, encoding, body } => {
+        SepProxyResponse::LeaveHostRedirect {
+            status,
+            reason,
+            location,
+            mime,
+            encoding,
+            body,
+        } => {
             assert_eq!(status, 302);
             assert_eq!(reason, "Found");
             assert_eq!(location, "https://xkgo.ucas.ac.cn:3000/cas?ticket=ST-1");
@@ -221,7 +287,12 @@ fn leave_host_redirect_shape_matches_baseline() {
 #[test]
 fn redirect_without_location_serves_in_place() {
     let t = FakeTransport::new();
-    t.stub("https://sep.ucas.ac.cn/x", 302, &[("Content-Type", "text/plain")], b"gone");
+    t.stub(
+        "https://sep.ucas.ac.cn/x",
+        302,
+        &[("Content-Type", "text/plain")],
+        b"gone",
+    );
     let t = t.with_plan();
     let mut jar = FakeJar::default();
     let out = execute_sep(&request("https://sep.ucas.ac.cn/x", &[]), &mut jar, &*t).unwrap();
@@ -271,12 +342,22 @@ fn transport_error_propagates() {
 #[test]
 fn error_status_body_passthrough_and_reason_fallback() {
     let t = FakeTransport::new();
-    t.stub("https://sep.ucas.ac.cn/a", 404, &[("Content-Type", "text/html")], b"not found");
+    t.stub(
+        "https://sep.ucas.ac.cn/a",
+        404,
+        &[("Content-Type", "text/html")],
+        b"not found",
+    );
     let t = t.with_plan();
     let mut jar = FakeJar::default();
     let out = execute_sep(&request("https://sep.ucas.ac.cn/a", &[]), &mut jar, &*t).unwrap();
     match out {
-        SepProxyResponse::Serve { status, reason, body, .. } => {
+        SepProxyResponse::Serve {
+            status,
+            reason,
+            body,
+            ..
+        } => {
             assert_eq!(status, 404);
             assert_eq!(reason, "Status");
             assert_eq!(body, b"not found");
@@ -307,8 +388,14 @@ fn transport_request_carries_timeouts_and_no_redirect() {
     let mut jar = FakeJar::default();
     execute_sep(&request("https://sep.ucas.ac.cn/a", &[]), &mut jar, &*t).unwrap();
     let sent = t.requests.lock().unwrap();
-    assert_eq!(sent[0].connect_timeout, Duration::from_millis(SEP_CONNECT_TIMEOUT_MS));
-    assert_eq!(sent[0].read_timeout, Duration::from_millis(SEP_READ_TIMEOUT_MS));
+    assert_eq!(
+        sent[0].connect_timeout,
+        Duration::from_millis(SEP_CONNECT_TIMEOUT_MS)
+    );
+    assert_eq!(
+        sent[0].read_timeout,
+        Duration::from_millis(SEP_READ_TIMEOUT_MS)
+    );
     assert!(!sent[0].follow_redirects);
 }
 
@@ -365,7 +452,11 @@ fn handle_request_serve_builds_http_response() {
     );
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        resp.headers().get("content-type").unwrap().to_str().unwrap(),
+        resp.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         "text/html; charset=gbk"
     );
     assert_eq!(resp.body(), "<html>课</html>".as_bytes());
@@ -444,7 +535,11 @@ fn leave_host_builds_302_http_response() {
         "https://xkgo.ucas.ac.cn:3000/cas?ticket=ST-2"
     );
     assert_eq!(
-        resp.headers().get("content-type").unwrap().to_str().unwrap(),
+        resp.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         "text/plain; charset=utf-8"
     );
     assert!(resp.body().is_empty());
@@ -461,13 +556,21 @@ fn post_passthrough_uses_307_preserving_method_not_get_proxy() {
     let mut jar = FakeJar::default();
     let resp = handle_sep_request(
         "sleepy-sep://sep.ucas.ac.cn/slogin",
-        &[("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())],
+        &[(
+            "Content-Type".to_string(),
+            "application/x-www-form-urlencoded".to_string(),
+        )],
         None,
         "POST",
         &mut jar,
         &*t,
     );
-    assert_eq!(resp.status(), 307, "POST 必须 307 保方法回投, got {}", resp.status());
+    assert_eq!(
+        resp.status(),
+        307,
+        "POST 必须 307 保方法回投, got {}",
+        resp.status()
+    );
     assert_eq!(
         resp.headers().get("location").unwrap().to_str().unwrap(),
         "https://sep.ucas.ac.cn/slogin"

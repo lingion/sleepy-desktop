@@ -16,7 +16,11 @@ use sleepy_core::wakeup::compat::html as ch;
 pub(crate) fn range(raw: &str) -> Option<(i32, i32)> {
     let m = c::match_entire(r"([0-9]+)(?:\s*[-~]\s*([0-9]+))?", c::trim(raw))?;
     let first = c::to_int(&m[1])?;
-    let last_raw = if m[2].is_empty() { m[1].clone() } else { m[2].clone() };
+    let last_raw = if m[2].is_empty() {
+        m[1].clone()
+    } else {
+        m[2].clone()
+    };
     let last = c::to_int(&last_raw)?;
     if first > 0 && last >= first {
         Some((first, last))
@@ -36,7 +40,9 @@ pub(crate) fn weeks(raw: &str) -> Vec<(i32, i32, i32)> {
         ) else {
             return Vec::new();
         };
-        let Some(r) = range(&m[1]) else { return Vec::new() };
+        let Some(r) = range(&m[1]) else {
+            return Vec::new();
+        };
         let parity = match m[2].as_str() {
             "单" => 1,
             "双" => 2,
@@ -91,7 +97,10 @@ pub(crate) fn valid(course: &Course) -> bool {
 /// Kotlin Regex.split: 保留空段。
 fn split_re(pattern: &str, input: &str) -> Vec<String> {
     let re = c::java_regex(pattern_leak(pattern));
-    re.split(input).filter_map(Result::ok).map(str::to_string).collect()
+    re.split(input)
+        .filter_map(Result::ok)
+        .map(str::to_string)
+        .collect()
 }
 
 fn pattern_leak(pattern: &str) -> &'static str {
@@ -117,7 +126,9 @@ fn course_typed(
     parity: i32,
     credit: f32,
 ) -> Course {
-    let mut course = Course::new(name, room, teacher, day, start_node, end_node, start_week, end_week);
+    let mut course = Course::new(
+        name, room, teacher, day, start_node, end_node, start_week, end_week,
+    );
     course.course_type = parity;
     course.credit = credit;
     course
@@ -153,7 +164,10 @@ fn huat(doc: &Html) -> Vec<Course> {
     };
     let mut output = Vec::new();
     let tail = c::java_regex(r"([0-9]+)-([0-9]+周[（）全半]*)$");
-    for (row_index, row) in c::element_select(table, "[valign=middle]").iter().enumerate() {
+    for (row_index, row) in c::element_select(table, "[valign=middle]")
+        .iter()
+        .enumerate()
+    {
         let row_index = row_index as i64;
         let mut day = 0;
         for cell in ch::children(*row) {
@@ -177,12 +191,16 @@ fn huat(doc: &Html) -> Vec<Course> {
                 if fields.len() < 5 {
                     continue;
                 }
-                let Some(start_week) = c::to_int(fields[fields.len() - 3]) else { continue };
+                let Some(start_week) = c::to_int(fields[fields.len() - 3]) else {
+                    continue;
+                };
                 let end_raw: String = fields[fields.len() - 1]
                     .chars()
                     .filter(|ch| !"周（）全半".contains(*ch))
                     .collect();
-                let Some(end_week) = c::to_int(&end_raw) else { continue };
+                let Some(end_week) = c::to_int(&end_raw) else {
+                    continue;
+                };
                 let mut teacher = "未知教师".to_string();
                 let mut room = "未知教室".to_string();
                 match fields.len() {
@@ -213,8 +231,12 @@ fn huat(doc: &Html) -> Vec<Course> {
                     continue;
                 }
                 let start = start_long as i32;
-                let Some(end) = end_node(start, if row_index == 4 { 3 } else { 2 }) else { continue };
-                output.push(Course::new(fields[0], &room, &teacher, day, start, end, start_week, end_week));
+                let Some(end) = end_node(start, if row_index == 4 { 3 } else { 2 }) else {
+                    continue;
+                };
+                output.push(Course::new(
+                    fields[0], &room, &teacher, day, start, end, start_week, end_week,
+                ));
             }
         }
     }
@@ -227,7 +249,8 @@ fn seu2017(doc: &Html) -> Vec<Course> {
     if tables.len() < 2 {
         return Vec::new();
     }
-    let mut teachers: std::collections::HashMap<String, (String, f32)> = std::collections::HashMap::new();
+    let mut teachers: std::collections::HashMap<String, (String, f32)> =
+        std::collections::HashMap::new();
     let first_rows = c::element_select(*tables.first().unwrap(), "tr");
     for row in first_rows.iter().skip(1) {
         let cells = c::element_select(*row, "td");
@@ -241,7 +264,20 @@ fn seu2017(doc: &Html) -> Vec<Course> {
             );
         }
     }
-    let headers = ["时间", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日", "早晨", "上午", "下午", "晚上"];
+    let headers = [
+        "时间",
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六",
+        "星期日",
+        "早晨",
+        "上午",
+        "下午",
+        "晚上",
+    ];
     let mut output = Vec::new();
     let last_rows = c::element_select(*tables.last().unwrap(), "tr");
     for row in last_rows.iter().skip(1) {
@@ -255,8 +291,12 @@ fn seu2017(doc: &Html) -> Vec<Course> {
                 if entry.len() != 3 {
                     continue;
                 }
-                let Some(timing) = c::match_entire(r"\[([^]]+)周]([^节]+)节", &entry[1]) else { continue };
-                let Some(nodes) = range(&timing[2]) else { continue };
+                let Some(timing) = c::match_entire(r"\[([^]]+)周]([^节]+)节", &entry[1]) else {
+                    continue;
+                };
+                let Some(nodes) = range(&timing[2]) else {
+                    continue;
+                };
                 let name = &entry[0];
                 let (teacher, credit) = teachers.get(name).cloned().unwrap_or((String::new(), 0.0));
                 let parity = if entry[2].contains("(单)") {
@@ -268,7 +308,9 @@ fn seu2017(doc: &Html) -> Vec<Course> {
                 };
                 let room = entry[2].replace("(单)", "").replace("(双)", "");
                 for (first, last, _) in weeks(&timing[1]) {
-                    output.push(course_typed(name, &room, &teacher, day, nodes.0, nodes.1, first, last, parity, credit));
+                    output.push(course_typed(
+                        name, &room, &teacher, day, nodes.0, nodes.1, first, last, parity, credit,
+                    ));
                 }
             }
             day += 1;
@@ -281,29 +323,49 @@ fn seu2017(doc: &Html) -> Vec<Course> {
 fn shu2024(doc: &Html) -> Vec<Course> {
     let mut output = Vec::new();
     for card in crate::html::select(doc, "div.arranged-content div.el-card.arranged-course-card") {
-        let mut fields: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut fields: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
         for item in c::element_select(card, "div.card-item.cv-clearfix") {
             let label_text = c::elements_text(&c::element_select(item, "div.label.cv-pull-left"));
             let label = c::trim(&label_text);
             let label = label.strip_suffix(':').unwrap_or(label).to_string();
-            let value = c::trim(&c::elements_text(&c::element_select(item, "div.value.cv-pull-left"))).to_string();
+            let value = c::trim(&c::elements_text(&c::element_select(
+                item,
+                "div.value.cv-pull-left",
+            )))
+            .to_string();
             fields.insert(label, value);
         }
         let get = |key: &str| fields.get(key).cloned().unwrap_or_default();
         let credit = c::to_float(&get("学分")).unwrap_or(0.0);
-        output.extend(shu_courses(&get("课程名"), &get("上课教师"), &get("上课地点"), &get("上课时间"), credit));
+        output.extend(shu_courses(
+            &get("课程名"),
+            &get("上课教师"),
+            &get("上课地点"),
+            &get("上课时间"),
+            credit,
+        ));
     }
     if !output.is_empty() {
         return output;
     }
-    for row in crate::html::select(doc, "div.arranged-content table.el-table__body tbody tr.el-table__row") {
+    for row in crate::html::select(
+        doc,
+        "div.arranged-content table.el-table__body tbody tr.el-table__row",
+    ) {
         let cells = c::element_select(row, "td");
         if cells.len() < 11 {
             continue;
         }
         let value = |index: usize| c::trim(&c::text(cells[index])).to_string();
         let credit = c::to_float(&value(3)).unwrap_or(0.0);
-        output.extend(shu_courses(&value(1), &value(5), &value(7), &value(6), credit));
+        output.extend(shu_courses(
+            &value(1),
+            &value(5),
+            &value(7),
+            &value(6),
+            credit,
+        ));
     }
     output
 }
@@ -315,7 +377,10 @@ fn shu_courses(name: &str, teacher: &str, room: &str, timing: &str, credit: f32)
         if c::is_blank(&part) {
             continue;
         }
-        let Some(m) = c::match_entire(r"([一二三四五六日])([0-9]+)-([0-9]+)([单双]?)(?:\(([^()]*)\))?([单双]?)", &part) else {
+        let Some(m) = c::match_entire(
+            r"([一二三四五六日])([0-9]+)-([0-9]+)([单双]?)(?:\(([^()]*)\))?([单双]?)",
+            &part,
+        ) else {
             continue;
         };
         if !m[4].is_empty() && !m[6].is_empty() {
@@ -333,7 +398,9 @@ fn shu_courses(name: &str, teacher: &str, room: &str, timing: &str, credit: f32)
             let mut values = Vec::new();
             let mut bad = false;
             for segment in raw_weeks.split(',') {
-                match c::match_entire(r"(?:第)?([0-9]+(?:[-~][0-9]+)?)(?:周)?", segment).and_then(|token| range(&token[1])) {
+                match c::match_entire(r"(?:第)?([0-9]+(?:[-~][0-9]+)?)(?:周)?", segment)
+                    .and_then(|token| range(&token[1]))
+                {
                     Some(r) => values.push(r),
                     None => {
                         bad = true;
@@ -346,11 +413,18 @@ fn shu_courses(name: &str, teacher: &str, room: &str, timing: &str, credit: f32)
             }
             values
         };
-        let day = "一二三四五六日".find(m[1].as_str()).map(|byte| "一二三四五六日"[..byte].chars().count() as i32 + 1).unwrap_or(0);
-        let Some(nodes) = range(&format!("{}-{}", m[2], m[3])) else { continue };
+        let day = "一二三四五六日"
+            .find(m[1].as_str())
+            .map(|byte| "一二三四五六日"[..byte].chars().count() as i32 + 1)
+            .unwrap_or(0);
+        let Some(nodes) = range(&format!("{}-{}", m[2], m[3])) else {
+            continue;
+        };
         // Merge intervals without expanding individual weeks; sparse holes remain absent.
         for (first, last) in merge_ranges(&parsed) {
-            output.push(course_typed(name, room, teacher, day, nodes.0, nodes.1, first, last, parity, credit));
+            output.push(course_typed(
+                name, room, teacher, day, nodes.0, nodes.1, first, last, parity, credit,
+            ));
         }
     }
     output
@@ -366,15 +440,39 @@ pub fn table_name(source: &str, protocol: &str) -> Option<String> {
         .map(ch::own_text)
         .unwrap_or_default();
     let (_, groups, _, _) = c::regex_find(r"(\d{4})-(\d{4})学年(\S+)季学期", &title)?;
-    let take_last2 = |s: &str| -> String { s.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect() };
-    Some(format!("{}-{}{}", take_last2(&groups[1]), take_last2(&groups[2]), groups[3]))
+    let take_last2 = |s: &str| -> String {
+        s.chars()
+            .rev()
+            .take(2)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
+    };
+    Some(format!(
+        "{}-{}{}",
+        take_last2(&groups[1]),
+        take_last2(&groups[2]),
+        groups[3]
+    ))
 }
 
 /// tju(:144-167): 表头列名定位, ",星期" 分片整串匹配, 教师去括注逗号连接。
 fn tju(doc: &Html) -> Vec<Course> {
-    let Some(header) = crate::html::select_first(doc, ".el-table__header") else { return Vec::new() };
-    let headers: Vec<String> = c::element_select(header, "th").iter().map(|th| c::trim(&c::text(*th)).to_string()).collect();
-    let column = |label: &str| headers.iter().position(|h| h.contains(label)).map(|p| p as i32).unwrap_or(-1);
+    let Some(header) = crate::html::select_first(doc, ".el-table__header") else {
+        return Vec::new();
+    };
+    let headers: Vec<String> = c::element_select(header, "th")
+        .iter()
+        .map(|th| c::trim(&c::text(*th)).to_string())
+        .collect();
+    let column = |label: &str| {
+        headers
+            .iter()
+            .position(|h| h.contains(label))
+            .map(|p| p as i32)
+            .unwrap_or(-1)
+    };
     let name_column = column("课程名称");
     let teacher_column = column("教师");
     if name_column < 0 || teacher_column < 0 {
@@ -390,7 +488,10 @@ fn tju(doc: &Html) -> Vec<Course> {
             if index < 0 {
                 String::new()
             } else {
-                cells.get(index as usize).map(|cell| c::trim(&c::text(*cell)).to_string()).unwrap_or_default()
+                cells
+                    .get(index as usize)
+                    .map(|cell| c::trim(&c::text(*cell)).to_string())
+                    .unwrap_or_default()
             }
         };
         let mut timing = value(column("上课时间"));
@@ -398,22 +499,43 @@ fn tju(doc: &Html) -> Vec<Course> {
             timing = value(column("教学安排"));
         }
         for part in timing.split(",星期") {
-            let Some(m) = c::match_entire(r"(?:星期)?([一二三四五六日天])\s+(\d+(?:-\d+)?)节\[([^]]+)](.*)", c::trim(part)) else {
+            let Some(m) = c::match_entire(
+                r"(?:星期)?([一二三四五六日天])\s+(\d+(?:-\d+)?)节\[([^]]+)](.*)",
+                c::trim(part),
+            ) else {
                 continue;
             };
             let day_char = m[1].replace('天', "日");
-            let day = "一二三四五六日".find(day_char.as_str()).map(|byte| "一二三四五六日"[..byte].chars().count() as i32 + 1).unwrap_or(0);
+            let day = "一二三四五六日"
+                .find(day_char.as_str())
+                .map(|byte| "一二三四五六日"[..byte].chars().count() as i32 + 1)
+                .unwrap_or(0);
             let Some(nodes) = range(&m[2]) else { continue };
             let teacher = split_re(r"\(.*?\)", &value(teacher_column))
                 .into_iter()
                 .filter(|piece| !c::is_blank(piece))
                 .collect::<Vec<_>>()
                 .join(",");
-            let room = if column("上课地点") < 0 { m[4].clone() } else { value(column("上课地点")) };
+            let room = if column("上课地点") < 0 {
+                m[4].clone()
+            } else {
+                value(column("上课地点"))
+            };
             let credit = c::to_float(&value(column("学分"))).unwrap_or(0.0);
             let note = value(column("备注"));
             for (first, last, parity) in weeks(&m[3]) {
-                let mut course = course_typed(&value(name_column), &room, &teacher, day, nodes.0, nodes.1, first, last, parity, credit);
+                let mut course = course_typed(
+                    &value(name_column),
+                    &room,
+                    &teacher,
+                    day,
+                    nodes.0,
+                    nodes.1,
+                    first,
+                    last,
+                    parity,
+                    credit,
+                );
                 course.note = note.clone();
                 output.push(course);
             }
@@ -463,7 +585,10 @@ fn hqu(doc: &Html) -> Vec<Course> {
             if column == 0 {
                 continue;
             }
-            let parts: Vec<String> = c::element_select(*cell, "div").iter().map(|div| c::trim(&c::text(*div)).to_string()).collect();
+            let parts: Vec<String> = c::element_select(*cell, "div")
+                .iter()
+                .map(|div| c::trim(&c::text(*div)).to_string())
+                .collect();
             if parts.is_empty() {
                 continue;
             }
@@ -471,16 +596,35 @@ fn hqu(doc: &Html) -> Vec<Course> {
             for plan in plans.iter().filter(|plan| parts[0].ends_with(&plan.name)) {
                 // Kotlin distinct(): 全表去重(数据类全字段相等), 保首现序。
                 if !candidates.iter().any(|seen: &Plan| {
-                    seen.name == plan.name && seen.teacher == plan.teacher && seen.credit.to_bits() == plan.credit.to_bits()
+                    seen.name == plan.name
+                        && seen.teacher == plan.teacher
+                        && seen.credit.to_bits() == plan.credit.to_bits()
                 }) {
                     candidates.push(plan.clone());
                 }
             }
-            let longest = candidates.iter().map(|plan| plan.name.chars().count()).max();
-            let longest_matches: Vec<&Plan> = candidates.iter().filter(|plan| Some(plan.name.chars().count()) == longest).collect();
-            let plan = if longest_matches.len() == 1 { Some(longest_matches[0]) } else { None };
-            let name = plan.map(|p| p.name.clone()).unwrap_or_else(|| parts[0].clone());
-            let Some(week_index) = parts.iter().rposition(|part| week_re.is_match(part).unwrap_or(false)) else { continue };
+            let longest = candidates
+                .iter()
+                .map(|plan| plan.name.chars().count())
+                .max();
+            let longest_matches: Vec<&Plan> = candidates
+                .iter()
+                .filter(|plan| Some(plan.name.chars().count()) == longest)
+                .collect();
+            let plan = if longest_matches.len() == 1 {
+                Some(longest_matches[0])
+            } else {
+                None
+            };
+            let name = plan
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| parts[0].clone());
+            let Some(week_index) = parts
+                .iter()
+                .rposition(|part| week_re.is_match(part).unwrap_or(false))
+            else {
+                continue;
+            };
             if week_index < 1 {
                 continue;
             }
@@ -504,7 +648,9 @@ fn hqu(doc: &Html) -> Vec<Course> {
                     }
                 }
             };
-            let Some(end) = end_node(start, count) else { continue };
+            let Some(end) = end_node(start, count) else {
+                continue;
+            };
             if let Some(caps) = &length_hit {
                 room = room.replacen(caps.get(0).unwrap().as_str(), "", 1);
             }
@@ -516,7 +662,11 @@ fn hqu(doc: &Html) -> Vec<Course> {
             } else {
                 0
             };
-            let week_text = parts[week_index].split('周').next().unwrap_or("").to_string();
+            let week_text = parts[week_index]
+                .split('周')
+                .next()
+                .unwrap_or("")
+                .to_string();
             for (first, last, _) in weeks(&week_text) {
                 output.push(course_typed(
                     &name,

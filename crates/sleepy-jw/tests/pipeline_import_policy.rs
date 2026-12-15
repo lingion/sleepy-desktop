@@ -7,8 +7,8 @@ use sleepy_core::time_table::{
     build_time_json_from_rows, parse_time_slot_rows, EdgeClass, TimeSlotRow,
 };
 use sleepy_jw::pipeline::import_policy::{
-    conflicts, first_missing_course_node, merge_time_json, select_incoming, time_json_for_append,
-    effective_rows_for_confirm, is_table_name_taken, suggest_unique_name,
+    conflicts, effective_rows_for_confirm, first_missing_course_node, is_table_name_taken,
+    merge_time_json, select_incoming, suggest_unique_name, time_json_for_append,
 };
 use sleepy_jw::pipeline::preview::{create_import_preview, ImportDecision};
 
@@ -30,8 +30,18 @@ fn course(name: &str, node: i32) -> Course {
 
 fn time_json() -> String {
     build_time_json_from_rows(&[
-        TimeSlotRow { node: 1, start: "08:00".into(), end: "08:45".into(), edge_class: None },
-        TimeSlotRow { node: 2, start: "08:55".into(), end: "09:40".into(), edge_class: None },
+        TimeSlotRow {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into(),
+            edge_class: None,
+        },
+        TimeSlotRow {
+            node: 2,
+            start: "08:55".into(),
+            end: "09:40".into(),
+            edge_class: None,
+        },
     ])
 }
 
@@ -39,7 +49,13 @@ fn time_json() -> String {
 
 #[test]
 fn backup_is_enabled_and_conflicting_courses_are_skipped_by_default() {
-    assert_eq!(ImportDecision::default(), ImportDecision { backup_original: true, append_conflicts: false });
+    assert_eq!(
+        ImportDecision::default(),
+        ImportDecision {
+            backup_original: true,
+            append_conflicts: false
+        }
+    );
 }
 
 #[test]
@@ -52,17 +68,30 @@ fn existing_overlap_does_not_reject_an_unrelated_incoming_course() {
         select_incoming(&incoming, &existing, false, &time_json()),
         vec![free]
     );
-    assert_eq!(select_incoming(&incoming, &existing, true, &time_json()), incoming);
+    assert_eq!(
+        select_incoming(&incoming, &existing, true, &time_json()),
+        incoming
+    );
 }
 
 #[test]
 fn opposite_week_parity_is_not_a_conflict() {
-    let odd = Course { week_type: 1, ..course("Odd", 1) };
-    let even = Course { week_type: 2, ..course("Even", 1) };
+    let odd = Course {
+        week_type: 1,
+        ..course("Odd", 1)
+    };
+    let even = Course {
+        week_type: 2,
+        ..course("Even", 1)
+    };
     let every = course("Every", 1);
     assert!(!conflicts(&odd, &even, &time_json()));
     assert!(conflicts(&odd, &every, &time_json()));
-    let odd_w2 = Course { start_week: 2, end_week: 2, ..odd.clone() };
+    let odd_w2 = Course {
+        start_week: 2,
+        end_week: 2,
+        ..odd.clone()
+    };
     assert!(!conflicts(&odd_w2, &every, &time_json()));
 }
 
@@ -86,9 +115,21 @@ fn conflict_switch_keeps_all_or_skips_overlaps_without_editing_original_courses(
     let incoming = vec![course("Overlap", 1), course("Free", 2)];
     for backup in [false, true] {
         for append in [false, true] {
-            let decision = ImportDecision { backup_original: backup, append_conflicts: append };
-            let accepted = select_incoming(&incoming, &original, decision.append_conflicts, &time_json());
-            let expected = if append { incoming.clone() } else { vec![incoming[1].clone()] };
+            let decision = ImportDecision {
+                backup_original: backup,
+                append_conflicts: append,
+            };
+            let accepted = select_incoming(
+                &incoming,
+                &original,
+                decision.append_conflicts,
+                &time_json(),
+            );
+            let expected = if append {
+                incoming.clone()
+            } else {
+                vec![incoming[1].clone()]
+            };
             assert_eq!(accepted, expected);
             assert_eq!(original, vec![course("Existing", 1)]);
         }
@@ -98,12 +139,21 @@ fn conflict_switch_keeps_all_or_skips_overlaps_without_editing_original_courses(
 #[test]
 fn conflicting_source_courses_are_retained_when_target_is_empty() {
     let incoming = vec![course("A", 1), course("B", 1)];
-    assert_eq!(select_incoming(&incoming, &[], false, &time_json()), incoming);
+    assert_eq!(
+        select_incoming(&incoming, &[], false, &time_json()),
+        incoming
+    );
 }
 
 #[test]
 fn all_conflicts_disabled_produces_no_courses_to_save() {
-    assert!(select_incoming(&[course("New", 1)], &[course("Old", 1)], false, &time_json()).is_empty());
+    assert!(select_incoming(
+        &[course("New", 1)],
+        &[course("Old", 1)],
+        false,
+        &time_json()
+    )
+    .is_empty());
 }
 
 fn parsed(courses: Vec<Course>) -> ParseResult {
@@ -126,18 +176,38 @@ fn parsed(courses: Vec<Course>) -> ParseResult {
 
 #[test]
 fn preview_and_commit_filter_agree_for_mixed_parity_and_custom_times() {
-    let existing = vec![Course { week_type: 2, ..course("Even", 1) }];
+    let existing = vec![Course {
+        week_type: 2,
+        ..course("Even", 1)
+    }];
     let incoming = vec![
-        Course { week_type: 1, ..course("Odd", 1) },
-        Course { own_time: true, start_time: "08:20".into(), end_time: "08:35".into(), ..course("Custom", 15) },
+        Course {
+            week_type: 1,
+            ..course("Odd", 1)
+        },
+        Course {
+            own_time: true,
+            start_time: "08:20".into(),
+            end_time: "08:35".into(),
+            ..course("Custom", 15)
+        },
         course("Free", 2),
     ];
     let preview = create_import_preview(
-        parsed(incoming.clone()), 42, "Target", &existing, Vec::new(), &time_json(),
+        parsed(incoming.clone()),
+        42,
+        "Target",
+        &existing,
+        Vec::new(),
+        &time_json(),
     );
     let accepted = select_incoming(&incoming, &existing, false, &time_json());
     assert_eq!(
-        preview.conflicts.iter().map(|c| c.incoming.clone()).collect::<Vec<_>>(),
+        preview
+            .conflicts
+            .iter()
+            .map(|c| c.incoming.clone())
+            .collect::<Vec<_>>(),
         vec![incoming[1].clone()]
     );
     assert_eq!(preview.clean_count(), accepted.len());
@@ -147,17 +217,41 @@ fn preview_and_commit_filter_agree_for_mixed_parity_and_custom_times() {
 #[test]
 fn adding_courses_preserves_current_times_and_edge_slots_while_extending_missing_slots() {
     let original_rows = vec![
-        TimeSlotRow { node: 0, start: "07:00".into(), end: "07:40".into(), edge_class: Some(EdgeClass::Before) },
-        TimeSlotRow { node: 1, start: "08:00".into(), end: "08:45".into(), edge_class: None },
+        TimeSlotRow {
+            node: 0,
+            start: "07:00".into(),
+            end: "07:40".into(),
+            edge_class: Some(EdgeClass::Before),
+        },
+        TimeSlotRow {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into(),
+            edge_class: None,
+        },
     ];
     let current = build_time_json_from_rows(&original_rows);
     let incoming = build_time_json_from_rows(&[
-        TimeSlotRow { node: 1, start: "10:00".into(), end: "10:45".into(), edge_class: None },
-        TimeSlotRow { node: 2, start: "10:55".into(), end: "11:40".into(), edge_class: None },
+        TimeSlotRow {
+            node: 1,
+            start: "10:00".into(),
+            end: "10:45".into(),
+            edge_class: None,
+        },
+        TimeSlotRow {
+            node: 2,
+            start: "10:55".into(),
+            end: "11:40".into(),
+            edge_class: None,
+        },
     ]);
     let merged = parse_time_slot_rows(&merge_time_json(&current, &incoming, 2));
     assert_eq!(
-        merged.iter().filter(|r| r.node <= 1).cloned().collect::<Vec<_>>(),
+        merged
+            .iter()
+            .filter(|r| r.node <= 1)
+            .cloned()
+            .collect::<Vec<_>>(),
         original_rows
     );
     let node2: Vec<&TimeSlotRow> = merged.iter().filter(|r| r.node == 2).collect();
@@ -185,9 +279,15 @@ fn coverage_course(node: i32, step: i32) -> Course {
 }
 
 fn rows_of(nodes: &[i32]) -> Vec<TimeSlotRow> {
-    nodes.iter().map(|n| TimeSlotRow {
-        node: *n, start: "08:00".into(), end: "08:45".into(), edge_class: None,
-    }).collect()
+    nodes
+        .iter()
+        .map(|n| TimeSlotRow {
+            node: *n,
+            start: "08:00".into(),
+            end: "08:45".into(),
+            edge_class: None,
+        })
+        .collect()
 }
 
 #[test]
@@ -195,25 +295,39 @@ fn selected_short_schedule_cannot_hide_higher_course_nodes() {
     let manual = rows_of(&(1..=32).collect::<Vec<_>>());
     let bound = build_time_json_from_rows(&rows_of(&(1..=12).collect::<Vec<_>>()));
     let selected = effective_rows_for_confirm(&manual, Some(7), &[(7, bound.clone())]);
-    assert_eq!(first_missing_course_node(&[coverage_course(31, 2)], &selected), Some(31));
+    assert_eq!(
+        first_missing_course_node(&[coverage_course(31, 2)], &selected),
+        Some(31)
+    );
     assert_eq!(manual.len(), 32);
     assert_eq!(build_time_json_from_rows(&selected), bound);
 }
 
 #[test]
 fn final_and_interior_nodes_must_exist_even_when_start_and_maximum_exist() {
-    assert_eq!(first_missing_course_node(&[coverage_course(31, 2)], &rows_of(&[31])), Some(32));
-    assert_eq!(first_missing_course_node(&[coverage_course(3, 3)], &rows_of(&[3, 5, 32])), Some(4));
+    assert_eq!(
+        first_missing_course_node(&[coverage_course(31, 2)], &rows_of(&[31])),
+        Some(32)
+    );
+    assert_eq!(
+        first_missing_course_node(&[coverage_course(3, 3)], &rows_of(&[3, 5, 32])),
+        Some(4)
+    );
 }
 
 #[test]
 fn actual_time_courses_do_not_require_nominal_nodes() {
     let actual = Course {
-        own_time: true, start_time: "18:00".into(), end_time: "19:30".into(),
+        own_time: true,
+        start_time: "18:00".into(),
+        end_time: "19:30".into(),
         ..coverage_course(31, 2)
     };
     assert_eq!(first_missing_course_node(&[actual.clone()], &[]), None);
-    assert_eq!(first_missing_course_node(&[actual.clone()], &rows_of(&[1])), None);
+    assert_eq!(
+        first_missing_course_node(&[actual.clone()], &rows_of(&[1])),
+        None
+    );
     assert_eq!(
         first_missing_course_node(&[actual, coverage_course(31, 2)], &rows_of(&[1])),
         Some(31)
@@ -222,7 +336,11 @@ fn actual_time_courses_do_not_require_nominal_nodes() {
 
 #[test]
 fn complete_high_and_edge_slots_are_accepted_without_rewriting_anything() {
-    let courses = vec![coverage_course(365, 2), coverage_course(0, 2), coverage_course(-1, 1)];
+    let courses = vec![
+        coverage_course(365, 2),
+        coverage_course(0, 2),
+        coverage_course(-1, 1),
+    ];
     let selected = rows_of(&[366, 0, 365, 1, -1]);
     let before = selected.clone();
     assert_eq!(first_missing_course_node(&courses, &selected), None);
@@ -245,7 +363,10 @@ fn huge_course_span_reports_first_gap_without_overflow_or_expanding_the_range() 
 
 #[test]
 fn unused_missing_nodes_and_empty_course_lists_do_not_block_import() {
-    assert_eq!(first_missing_course_node(&[coverage_course(31, 1)], &rows_of(&[31])), None);
+    assert_eq!(
+        first_missing_course_node(&[coverage_course(31, 1)], &rows_of(&[31])),
+        None
+    );
     assert_eq!(first_missing_course_node(&[], &[]), None);
 }
 
@@ -261,7 +382,10 @@ fn appending_cannot_borrow_imported_periods_to_extend_the_selected_shared_schedu
     );
     let private_schedule = time_json_for_append(&current, &incoming, 32, false);
     assert_eq!(
-        first_missing_course_node(&[coverage_course(31, 2)], &parse_time_slot_rows(&private_schedule)),
+        first_missing_course_node(
+            &[coverage_course(31, 2)],
+            &parse_time_slot_rows(&private_schedule)
+        ),
         None
     );
 }
@@ -273,17 +397,30 @@ fn appending_cannot_borrow_imported_periods_to_extend_the_selected_shared_schedu
 
 #[test]
 fn taken_name_suggests_plain_index_two_not_paren_form() {
-    assert_eq!(suggest_unique_name("默认", &["默认".into()], &[], "默认"), "默认2");
+    assert_eq!(
+        suggest_unique_name("默认", &["默认".into()], &[], "默认"),
+        "默认2"
+    );
 }
 
 #[test]
 fn both_plain_and_paren_history_forms_are_treated_as_taken() {
     assert_eq!(
-        suggest_unique_name("默认", &["默认".into(), "默认2".into(), "默认(2)".into()], &[], "默认"),
+        suggest_unique_name(
+            "默认",
+            &["默认".into(), "默认2".into(), "默认(2)".into()],
+            &[],
+            "默认"
+        ),
         "默认3"
     );
     assert_eq!(
-        suggest_unique_name("课表", &["课表".into()], &["课表2".into(), "课表(3)".into()], "默认"),
+        suggest_unique_name(
+            "课表",
+            &["课表".into()],
+            &["课表2".into(), "课表(3)".into()],
+            "默认"
+        ),
         "课表4"
     );
 }
@@ -292,16 +429,26 @@ fn both_plain_and_paren_history_forms_are_treated_as_taken() {
 fn exact_contains_only_but_suggestion_still_skips_both_forms() {
     // isTableNameTaken 是精确 contains: "默认(2)" 只占用自身。
     assert!(is_table_name_taken("默认(2)", &["默认(2)".into()], &[]));
-    assert!(!is_table_name_taken("默认2", &["默认".into(), "默认(2)".into()], &[]));
+    assert!(!is_table_name_taken(
+        "默认2",
+        &["默认".into(), "默认(2)".into()],
+        &[]
+    ));
     // 但 suggestUniqueName 的 while 双查仍跳过 plain 与 paren 两种形态。
-    assert_eq!(suggest_unique_name("默认", &["默认".into(), "默认(2)".into()], &[], "默认"), "默认3");
+    assert_eq!(
+        suggest_unique_name("默认", &["默认".into(), "默认(2)".into()], &[], "默认"),
+        "默认3"
+    );
 }
 
 #[test]
 fn blank_name_is_never_taken_and_blank_base_falls_back_to_default() {
     assert!(!is_table_name_taken("", &["".into()], &["".into()]));
     assert!(!is_table_name_taken("   ", &["   ".into()], &[]));
-    assert_eq!(suggest_unique_name("", &["默认".into()], &[], "默认"), "默认2");
+    assert_eq!(
+        suggest_unique_name("", &["默认".into()], &[], "默认"),
+        "默认2"
+    );
     assert_eq!(suggest_unique_name("  ", &[], &[], "默认"), "默认");
     assert_eq!(suggest_unique_name("我的表", &[], &[], "默认"), "我的表");
 }
@@ -329,9 +476,15 @@ fn supplementary_plane_single_digit_minute_is_rejected_in_flexible_time() {
     use sleepy_jw::pipeline::import_policy::effective_course_time;
     // U+1D7E0=8(单位数分钟, 不会被 0..59 范围检查偶然拒): 安卓 toIntOrNull
     // 按 UTF-16 char 迭代, 增补平面代理对 Character.digit(char) = -1 → null。
-    assert_eq!(effective_course_time(true, "8:\u{1D7E0}", "9:00", 1, 1, ""), None);
+    assert_eq!(
+        effective_course_time(true, "8:\u{1D7E0}", "9:00", 1, 1, ""),
+        None
+    );
     // 小时位同理(U+1D7D8=0, 单位数小时)。
-    assert_eq!(effective_course_time(true, "\u{1D7D8}:00", "9:00", 1, 1, ""), None);
+    assert_eq!(
+        effective_course_time(true, "\u{1D7D8}:00", "9:00", 1, 1, ""),
+        None
+    );
     // 第三段(秒)解析失败怪癖保留: parts.getOrNull(2)?.toIntOrNull() ?: 0 —
     // 段存在但 toIntOrNull=null 时 ?: 0 兜底, 秒回退 0 而非整卡拒绝。
     assert_eq!(
@@ -349,5 +502,8 @@ fn flexible_time_ascii_quirks_are_preserved_after_unicode_fix() {
         effective_course_time(true, "8:5", "9:0:30", 1, 1, ""),
         Some(("08:05".to_string(), "09:00:30".to_string()))
     );
-    assert_eq!(effective_course_time(true, "24:00", "25:00", 1, 1, ""), None);
+    assert_eq!(
+        effective_course_time(true, "24:00", "25:00", 1, 1, ""),
+        None
+    );
 }

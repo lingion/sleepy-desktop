@@ -17,7 +17,9 @@ use super::common as c;
 fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for row in ch::element_select(root, "tr") {
-        let closest = ch::parents(row).into_iter().find(|p| p.value().name() == "table");
+        let closest = ch::parents(row)
+            .into_iter()
+            .find(|p| p.value().name() == "table");
         if closest.map(|p| p.id()) != Some(root.id()) {
             continue;
         }
@@ -26,8 +28,12 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
             continue;
         }
         let name = c::trim(&ch::text(cells[2])).to_string();
-        let Some(day) = c::to_int(c::trim(&ch::text(cells[9]))) else { continue };
-        let Some(node) = c::to_int(c::trim(&ch::text(cells[10]))) else { continue };
+        let Some(day) = c::to_int(c::trim(&ch::text(cells[9]))) else {
+            continue;
+        };
+        let Some(node) = c::to_int(c::trim(&ch::text(cells[10]))) else {
+            continue;
+        };
         if name.is_empty()
             || !(1..=7).contains(&day)
             || !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&node)
@@ -60,7 +66,11 @@ fn anchored(source: &str) -> bool {
 
 /// confidence(:26)。
 pub fn confidence(source: &str) -> i32 {
-    if anchored(source) { 100 } else { 0 }
+    if anchored(source) {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:27)。

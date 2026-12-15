@@ -35,7 +35,10 @@ fn same_name_stays_one_group_and_rows_keep_input_order() {
     ];
     let groups = group_courses_for_list(&rows);
     assert_eq!(1, groups.len());
-    assert_eq!(vec![1, 2, 3], groups[0].rows.iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 2, 3],
+        groups[0].rows.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
     assert!(!groups[0].has_shared_teacher_and_room());
 }
 
@@ -49,16 +52,31 @@ fn group_by_first_appearance_then_case_insensitive_sort_is_stable() {
         course(5, "中文", "T", "R"),
     ];
     let groups = group_courses_for_list(&rows);
-    assert_eq!(vec!["Alpha", "alpha", "beta", "中文"], groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>());
-    assert_eq!(vec![2], groups[0].rows.iter().map(|c| c.id).collect::<Vec<_>>());
-    assert_eq!(vec![4], groups[1].rows.iter().map(|c| c.id).collect::<Vec<_>>());
-    assert_eq!(vec![1, 3], groups[2].rows.iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec!["Alpha", "alpha", "beta", "中文"],
+        groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![2],
+        groups[0].rows.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![4],
+        groups[1].rows.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![1, 3],
+        groups[2].rows.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn blank_course_name_falls_back_to_group_id_without_trimming_real_name() {
     let rows = vec![
-        Course { group_id: "fallback".into(), ..course(1, "\u{2007}", "T", "R") },
+        Course {
+            group_id: "fallback".into(),
+            ..course(1, "\u{2007}", "T", "R")
+        },
         course(2, " beta ", "T", "R"),
     ];
     let groups = group_courses_for_list(&rows);

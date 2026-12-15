@@ -21,9 +21,7 @@ use sleepy_app::screens::mine::backup_host::{
     webdav_card_row_action, WebDavCardAction, WebDavHost,
 };
 use sleepy_core::backup::credentials::MemoryCredentialStore;
-use sleepy_core::backup::webdav::{
-    DavRequest, DavResponse, WebDavClient, WebDavTransport,
-};
+use sleepy_core::backup::webdav::{DavRequest, DavResponse, WebDavClient, WebDavTransport};
 use sleepy_core::prefs::store::JsonFilePrefs;
 
 #[derive(Default)]
@@ -34,10 +32,18 @@ struct MockTransport {
 
 impl MockTransport {
     fn enqueue(&self, status: u16, body: impl Into<Vec<u8>>) {
-        self.responses.lock().unwrap().push_back((status, body.into()));
+        self.responses
+            .lock()
+            .unwrap()
+            .push_back((status, body.into()));
     }
     fn methods(&self) -> Vec<String> {
-        self.requests.lock().unwrap().iter().map(|(m, _)| m.clone()).collect()
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(m, _)| m.clone())
+            .collect()
     }
 }
 
@@ -93,7 +99,15 @@ fn draft() -> WebDavConfigDraft {
 }
 
 fn stamp() -> StampParts {
-    StampParts { year: 2026, month: 9, day: 21, hour: 10, minute: 0, second: 0, millis: 7 }
+    StampParts {
+        year: 2026,
+        month: 9,
+        day: 21,
+        hour: 10,
+        minute: 0,
+        second: 0,
+        millis: 7,
+    }
 }
 
 fn backup_repo() -> sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64> {
@@ -111,15 +125,28 @@ fn android_configure_success_saves_settings_closes_dialog_and_toasts() {
     let mut chain = BackupChain::default();
     let mut prefs = JsonFilePrefs::in_memory();
     host.open_settings_dialog();
-    host.configure(&mut chain, &mut prefs, draft(), "secret", &PasswordToSave::Typed("secret".into()));
+    host.configure(
+        &mut chain,
+        &mut prefs,
+        draft(),
+        "secret",
+        &PasswordToSave::Typed("secret".into()),
+    );
     assert!(!host.show_settings, ":221 showWebDavSettings=false");
     assert!(host.dialog_error.is_none(), ":214 成功路径无错误");
     let saved = host.settings.as_ref().expect(":220 webDavSettings=saved");
     assert_eq!("https://example.test/dav/", saved.server_url);
     assert!(saved.has_stored_password, "Typed 密码落凭据库");
-    assert_eq!(Some("WebDAV 配置已验证并保存".to_owned()), host.take_toast(), ":222");
+    assert_eq!(
+        Some("WebDAV 配置已验证并保存".to_owned()),
+        host.take_toast(),
+        ":222"
+    );
     assert!(!chain.webdav_busy(), ":238 finally webDavBusy=false");
-    assert_eq!(vec!["PROPFIND".to_owned()], host.client.transport().methods());
+    assert_eq!(
+        vec!["PROPFIND".to_owned()],
+        host.client.transport().methods()
+    );
 }
 
 #[test]
@@ -128,7 +155,13 @@ fn android_configure_failure_maps_dialog_error_and_keeps_dialog_open() {
     let mut chain = BackupChain::default();
     let mut prefs = JsonFilePrefs::in_memory();
     host.open_settings_dialog();
-    host.configure(&mut chain, &mut prefs, draft(), "bad", &PasswordToSave::Typed("bad".into()));
+    host.configure(
+        &mut chain,
+        &mut prefs,
+        draft(),
+        "bad",
+        &PasswordToSave::Typed("bad".into()),
+    );
     assert!(host.show_settings, "失败弹窗保持");
     assert_eq!(
         Some("服务器拒绝了用户名或密码，请检查后重试。".to_owned()),
@@ -160,26 +193,46 @@ fn android_configure_double_busy_gate_returns_without_network() {
     let mut chain = BackupChain::default();
     chain.set_webdav_busy(true);
     host.configure(&mut chain, &mut prefs, draft(), "x", &PasswordToSave::Clear);
-    assert!(host.client.transport().methods().is_empty(), ":212 webDavBusy 闸");
+    assert!(
+        host.client.transport().methods().is_empty(),
+        ":212 webDavBusy 闸"
+    );
     assert!(chain.webdav_busy(), "闸门返回不动 busy");
     chain.set_webdav_busy(false);
     // migrationBusy 臂: on_export_click 置 busy 等 launcher 回调。
     let repo = backup_repo();
     let files = PrefsFiles::in_memory();
-    assert!(chain.on_export_click(&repo, &files, 1_700_000_000_000).is_some());
+    assert!(chain
+        .on_export_click(&repo, &files, 1_700_000_000_000)
+        .is_some());
     host.configure(&mut chain, &mut prefs, draft(), "x", &PasswordToSave::Clear);
-    assert!(host.client.transport().methods().is_empty(), ":212 migrationBusy 闸");
+    assert!(
+        host.client.transport().methods().is_empty(),
+        ":212 migrationBusy 闸"
+    );
 }
 
 #[test]
 fn android_open_settings_clears_stale_dialog_error() {
-    let mut host = host_with(vec![(401, Vec::new()), (207, collection_multistatus(DIR).into_bytes())]);
+    let mut host = host_with(vec![
+        (401, Vec::new()),
+        (207, collection_multistatus(DIR).into_bytes()),
+    ]);
     let mut chain = BackupChain::default();
     let mut prefs = JsonFilePrefs::in_memory();
-    host.configure(&mut chain, &mut prefs, draft(), "bad", &PasswordToSave::Clear);
+    host.configure(
+        &mut chain,
+        &mut prefs,
+        draft(),
+        "bad",
+        &PasswordToSave::Clear,
+    );
     assert!(host.dialog_error.is_some());
     host.open_settings_dialog();
-    assert!(host.dialog_error.is_none(), ":404 onConfigure 先清 webDavDialogError");
+    assert!(
+        host.dialog_error.is_none(),
+        ":404 onConfigure 先清 webDavDialogError"
+    );
     assert!(host.show_settings);
 }
 
@@ -194,12 +247,22 @@ fn android_confirm_settings_dialog_blank_password_keeps_stored() {
     ]);
     let mut chain = BackupChain::default();
     let mut prefs = JsonFilePrefs::in_memory();
-    host.configure(&mut chain, &mut prefs, draft(), "secret", &PasswordToSave::Typed("secret".into()));
+    host.configure(
+        &mut chain,
+        &mut prefs,
+        draft(),
+        "secret",
+        &PasswordToSave::Typed("secret".into()),
+    );
     host.take_toast();
     // 二次打开: password remember 恒空串, hasStoredPassword=true → Keep。
     host.open_settings_dialog();
     assert_eq!("", host.dialog.password);
-    assert_eq!("留空会保留已保存的密码；如需清除，请先移除配置", host.password_hint_text(), ":254");
+    assert_eq!(
+        "留空会保留已保存的密码；如需清除，请先移除配置",
+        host.password_hint_text(),
+        ":254"
+    );
     host.dialog.directory = "Sleepy/v2".into();
     host.confirm_settings_dialog(&mut chain, &mut prefs);
     let saved = host.settings.as_ref().unwrap();
@@ -213,18 +276,30 @@ fn android_forget_clears_credentials_closes_dialog_and_toasts() {
     let mut host = host_with(vec![(207, collection_multistatus(DIR).into_bytes())]);
     let mut chain = BackupChain::default();
     let mut prefs = JsonFilePrefs::in_memory();
-    host.configure(&mut chain, &mut prefs, draft(), "secret", &PasswordToSave::Typed("secret".into()));
+    host.configure(
+        &mut chain,
+        &mut prefs,
+        draft(),
+        "secret",
+        &PasswordToSave::Typed("secret".into()),
+    );
     host.take_toast();
     host.open_settings_dialog();
     host.forget(&mut chain, &mut prefs);
     assert!(host.settings.is_none(), ":442 webDavSettings=null");
     assert!(!host.show_settings, ":443 关弹窗");
-    assert_eq!(Some("已移除此设备上的 WebDAV 配置".to_owned()), host.take_toast(), ":444");
+    assert_eq!(
+        Some("已移除此设备上的 WebDAV 配置".to_owned()),
+        host.take_toast(),
+        ":444"
+    );
     assert!(!chain.webdav_busy(), ":448 finally");
     // 闸门臂: migrationBusy 时 onForget 直接 return(:437)。
     let repo = backup_repo();
     let files = PrefsFiles::in_memory();
-    assert!(chain.on_export_click(&repo, &files, 1_700_000_000_000).is_some());
+    assert!(chain
+        .on_export_click(&repo, &files, 1_700_000_000_000)
+        .is_some());
     host.forget(&mut chain, &mut prefs);
     assert!(host.take_toast().is_none(), "busy 闸零动作");
 }
@@ -337,8 +412,7 @@ fn android_load_remote_success_lists_and_opens_dialog() {
     assert_eq!(1, view.rows.len());
     assert_eq!("a.sleepybackup", view.rows[0].file_name);
     assert_eq!(
-        "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB",
-        view.rows[0].detail,
+        "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB", view.rows[0].detail,
         ":398-405 明细模板 + formatBackupSize"
     );
     assert!(view.rows[0].enabled);
@@ -357,7 +431,10 @@ fn android_load_remote_failure_toasts_without_opening_dialog() {
     host.take_toast();
     host.load_remote(&mut chain);
     assert!(!host.show_remote, "失败不开远端弹窗");
-    assert_eq!(Some("服务器返回错误（HTTP 500）。".to_owned()), host.take_toast());
+    assert_eq!(
+        Some("服务器返回错误（HTTP 500）。".to_owned()),
+        host.take_toast()
+    );
 }
 
 #[test]
@@ -374,7 +451,11 @@ fn android_download_remote_closes_dialog_then_stages_import_bytes() {
     host.download_remote(&mut chain, "a.sleepybackup");
     assert!(!host.show_remote, ":283 下载前关远端弹窗");
     assert!(chain.show_import_dialog(), ":290 showImportDialog=true");
-    assert_eq!(Some(b"PK\x03\x04remote".as_slice()), chain.pending_import_bytes(), ":289");
+    assert_eq!(
+        Some(b"PK\x03\x04remote".as_slice()),
+        chain.pending_import_bytes(),
+        ":289"
+    );
     assert!(!chain.webdav_busy(), ":294 finally");
 }
 
@@ -392,7 +473,10 @@ fn android_download_remote_failure_toasts_and_keeps_dialog_closed() {
     host.download_remote(&mut chain, "a.sleepybackup");
     assert!(!host.show_remote);
     assert!(!chain.show_import_dialog(), "失败不进导入弹窗");
-    assert_eq!(Some("服务器返回错误（HTTP 404）。".to_owned()), host.take_toast());
+    assert_eq!(
+        Some("服务器返回错误（HTTP 404）。".to_owned()),
+        host.take_toast()
+    );
 }
 
 #[test]
@@ -406,10 +490,16 @@ fn android_card_busy_is_union_of_migration_and_webdav_busy() {
     assert_eq!(3, rows.len(), "标题→上传→恢复");
     chain.set_webdav_busy(true);
     let busy_rows = host.card_rows(&chain);
-    assert!(matches!(
-        busy_rows[1],
-        sleepy_app::screens::mine::backup_form::WebDavCardRow::Upload { enabled: false, working: true }
-    ), ":89-94 busy 换 working 标题且禁点");
+    assert!(
+        matches!(
+            busy_rows[1],
+            sleepy_app::screens::mine::backup_form::WebDavCardRow::Upload {
+                enabled: false,
+                working: true
+            }
+        ),
+        ":89-94 busy 换 working 标题且禁点"
+    );
 }
 
 #[test]
@@ -419,15 +509,38 @@ fn android_card_row_action_maps_title_upload_restore_and_skips_reentry() {
     let mut prefs = JsonFilePrefs::in_memory();
     host.configure(&mut chain, &mut prefs, draft(), "", &PasswordToSave::Clear);
     let s = host.settings.clone().unwrap();
-    assert_eq!(Some(WebDavCardAction::Configure), webdav_card_row_action(Some(&s), false, 0));
-    assert_eq!(Some(WebDavCardAction::Upload), webdav_card_row_action(Some(&s), false, 1));
-    assert_eq!(Some(WebDavCardAction::Restore), webdav_card_row_action(Some(&s), false, 2));
+    assert_eq!(
+        Some(WebDavCardAction::Configure),
+        webdav_card_row_action(Some(&s), false, 0)
+    );
+    assert_eq!(
+        Some(WebDavCardAction::Upload),
+        webdav_card_row_action(Some(&s), false, 1)
+    );
+    assert_eq!(
+        Some(WebDavCardAction::Restore),
+        webdav_card_row_action(Some(&s), false, 2)
+    );
     assert_eq!(None, webdav_card_row_action(Some(&s), false, 3));
     // reentry 行插在标题后, 不可点; 上传/恢复索引后移。
     let mut reentry = s.clone();
     reentry.password_needs_reentry = true;
-    assert_eq!(Some(WebDavCardAction::Configure), webdav_card_row_action(Some(&reentry), false, 0));
-    assert_eq!(None, webdav_card_row_action(Some(&reentry), false, 1), "reentry 提示行无回调");
-    assert_eq!(Some(WebDavCardAction::Upload), webdav_card_row_action(Some(&reentry), false, 2));
-    assert_eq!(None, webdav_card_row_action(None, false, 1), "未配置只有标题行");
+    assert_eq!(
+        Some(WebDavCardAction::Configure),
+        webdav_card_row_action(Some(&reentry), false, 0)
+    );
+    assert_eq!(
+        None,
+        webdav_card_row_action(Some(&reentry), false, 1),
+        "reentry 提示行无回调"
+    );
+    assert_eq!(
+        Some(WebDavCardAction::Upload),
+        webdav_card_row_action(Some(&reentry), false, 2)
+    );
+    assert_eq!(
+        None,
+        webdav_card_row_action(None, false, 1),
+        "未配置只有标题行"
+    );
 }

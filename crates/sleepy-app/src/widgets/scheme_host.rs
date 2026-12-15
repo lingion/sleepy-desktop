@@ -34,13 +34,21 @@ pub fn resolve_widget_color_scheme(
             // :129-132 已删/损坏 → byKey(KEY_DEFAULT), 非 App 端回落字面量。
             None => {
                 let preset = by_key(None);
-                if is_dark { preset.dark } else { preset.light }
+                if is_dark {
+                    preset.dark
+                } else {
+                    preset.light
+                }
             }
         };
     }
     // system 键桌面无动态取色 → 与未知键同走 byKey 回落(:134-136)。
     let preset = by_key(Some(theme_key));
-    if is_dark { preset.dark } else { preset.light }
+    if is_dark {
+        preset.dark
+    } else {
+        preset.light
+    }
 }
 
 /// schemeForAppearance(WidgetBitmapRenderers.kt:59-77): bg = s.surface。
@@ -94,12 +102,21 @@ pub fn compact_header_colors(
 ) -> CompactHeaderColors {
     let appearance_scheme = data.appearance.as_ref().map(|appearance| {
         let base = resolve_widget_color_scheme(prefs, &data.theme_key, data.is_dark);
-        resolve_today_scheme(&scheme_for_appearance(&base, data.is_dark), Some(appearance))
+        resolve_today_scheme(
+            &scheme_for_appearance(&base, data.is_dark),
+            Some(appearance),
+        )
     });
     CompactHeaderColors {
-        bg_surface: appearance_scheme.as_ref().map(|s| s.bg).unwrap_or_else(|| to_argb(scheme.surface)),
+        bg_surface: appearance_scheme
+            .as_ref()
+            .map(|s| s.bg)
+            .unwrap_or_else(|| to_argb(scheme.surface)),
         bg_today: to_argb(scheme.primary_container),
-        fg_primary: appearance_scheme.as_ref().map(|s| s.primary).unwrap_or_else(|| to_argb(scheme.primary)),
+        fg_primary: appearance_scheme
+            .as_ref()
+            .map(|s| s.primary)
+            .unwrap_or_else(|| to_argb(scheme.primary)),
         fg_on_surface: appearance_scheme
             .as_ref()
             .map(|s| s.on_surface)

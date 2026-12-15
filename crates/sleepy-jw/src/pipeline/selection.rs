@@ -35,12 +35,16 @@ pub struct ImportCourseGroup {
 pub fn group_courses_for_import_selection(courses: &[Course]) -> Vec<ImportCourseGroup> {
     let mut grouped: IndexMap<String, Vec<Course>> = IndexMap::new();
     for c in courses {
-        grouped.entry(import_course_group_key(c)).or_default().push(c.clone());
+        grouped
+            .entry(import_course_group_key(c))
+            .or_default()
+            .push(c.clone());
     }
     let mut groups: Vec<ImportCourseGroup> = grouped
         .into_iter()
         .map(|(id, rows)| {
-            let mut rooms: Vec<String> = rows.iter()
+            let mut rooms: Vec<String> = rows
+                .iter()
                 .map(|r| crate::script::grammar::kotlin_trim(&r.room).to_string())
                 .filter(|r| !r.is_empty())
                 .collect();
@@ -63,18 +67,27 @@ pub fn group_courses_for_import_selection(courses: &[Course]) -> Vec<ImportCours
 
 fn case_insensitive_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let key = |s: &str| -> Vec<u16> {
-        s.chars().flat_map(|c| {
-            let up: String = c.to_uppercase().collect();
-            let low: String = up.to_lowercase();
-            low.encode_utf16().collect::<Vec<u16>>()
-        }).collect()
+        s.chars()
+            .flat_map(|c| {
+                let up: String = c.to_uppercase().collect();
+                let low: String = up.to_lowercase();
+                low.encode_utf16().collect::<Vec<u16>>()
+            })
+            .collect()
     };
     key(a).cmp(&key(b))
 }
 
 /// 过滤: 选中键整组保留(CourseSelectionContractTest「filter by selected keys」)。
-pub fn filter_courses_by_selected_keys(courses: &[Course], selected: &std::collections::HashSet<String>) -> Vec<Course> {
-    courses.iter().filter(|c| selected.contains(&import_course_group_key(c))).cloned().collect()
+pub fn filter_courses_by_selected_keys(
+    courses: &[Course],
+    selected: &std::collections::HashSet<String>,
+) -> Vec<Course> {
+    courses
+        .iter()
+        .filter(|c| selected.contains(&import_course_group_key(c)))
+        .cloned()
+        .collect()
 }
 
 /// 全选/取消全选开关(CourseSelectionSheet: 全部选中时点击 → 全不选, 否则全选)。

@@ -6,8 +6,13 @@
 use sleepy_core::format::kotlin_is_blank;
 
 /// 文件选择器 MIME 数组 (ImportSheet.kt:385/518 逐字, 两处同值)。
-pub const FILE_PICKER_MIMES: [&str; 5] =
-    ["application/json", "text/plain", "text/csv", "text/html", "*/*"];
+pub const FILE_PICKER_MIMES: [&str; 5] = [
+    "application/json",
+    "text/plain",
+    "text/csv",
+    "text/html",
+    "*/*",
+];
 
 /// strings.xml:1205 add_course_manual。
 pub const MSG_MANUAL_ADD_COURSE: &str = "手动添加课程";
@@ -170,13 +175,37 @@ impl ImportEntryState {
         );
         let mut rows = Vec::new();
         if self.ctx.adding_courses {
-            rows.push(EntryRow { kind: EntryKind::ExistingTables, dbg_tag: "import_existing", enabled });
+            rows.push(EntryRow {
+                kind: EntryKind::ExistingTables,
+                dbg_tag: "import_existing",
+                enabled,
+            });
         }
-        rows.push(EntryRow { kind: EntryKind::JwDirect, dbg_tag: "import_jw", enabled });
-        rows.push(EntryRow { kind: EntryKind::PasteText, dbg_tag: "import_paste", enabled });
-        rows.push(EntryRow { kind: EntryKind::AiPrompt, dbg_tag: "import_ai", enabled });
-        rows.push(EntryRow { kind: EntryKind::Manual, dbg_tag: "import_manual", enabled });
-        rows.push(EntryRow { kind: EntryKind::File, dbg_tag: "import_file", enabled });
+        rows.push(EntryRow {
+            kind: EntryKind::JwDirect,
+            dbg_tag: "import_jw",
+            enabled,
+        });
+        rows.push(EntryRow {
+            kind: EntryKind::PasteText,
+            dbg_tag: "import_paste",
+            enabled,
+        });
+        rows.push(EntryRow {
+            kind: EntryKind::AiPrompt,
+            dbg_tag: "import_ai",
+            enabled,
+        });
+        rows.push(EntryRow {
+            kind: EntryKind::Manual,
+            dbg_tag: "import_manual",
+            enabled,
+        });
+        rows.push(EntryRow {
+            kind: EntryKind::File,
+            dbg_tag: "import_file",
+            enabled,
+        });
         rows
     }
 

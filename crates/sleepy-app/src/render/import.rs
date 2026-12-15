@@ -70,7 +70,10 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
 pub enum PreviewPaintAction {
     Cancel,
     /// apply() 单点输出 (backup_original, append_conflicts)。
-    Apply { backup_original: bool, append_conflicts: bool },
+    Apply {
+        backup_original: bool,
+        append_conflicts: bool,
+    },
     ToggleBackup(bool),
     ToggleAppend(bool),
     ToggleDiagnostics,
@@ -95,9 +98,18 @@ pub fn show_import_preview(
     // 标题列(L1410 spacedBy 6): preview_title + subtitle。
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = LAYOUT.title_spacing_dp;
-        styled_label(ui, preview_title(), TypeToken::TitleMedium, scheme.on_surface);
+        styled_label(
+            ui,
+            preview_title(),
+            TypeToken::TitleMedium,
+            scheme.on_surface,
+        );
         let (subtitle, is_new) = preview_subtitle(preview.target_table_id, target_table_name);
-        let subtitle_color = if is_new { scheme.primary } else { scheme.on_surface_variant };
+        let subtitle_color = if is_new {
+            scheme.primary
+        } else {
+            scheme.on_surface_variant
+        };
         styled_label(ui, &subtitle, TypeToken::BodySmall, subtitle_color);
     });
     ui.add_space(LAYOUT.body_spacing_dp);
@@ -202,17 +214,26 @@ pub fn show_import_preview(
     // onSurfaceVariant + LinearProgressIndicator(percent/100, fillMaxWidth)。
     if let Some(progress) = dump_progress {
         ui.add_space(8.0);
-        styled_label(ui, &progress.stage.label(locale), TypeToken::BodySmall, scheme.on_surface_variant);
-        styled_label(ui, &progress.step_text(locale), TypeToken::LabelSmall, scheme.on_surface_variant);
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 4.0),
-            egui::Sense::hover(),
+        styled_label(
+            ui,
+            &progress.stage.label(locale),
+            TypeToken::BodySmall,
+            scheme.on_surface_variant,
         );
+        styled_label(
+            ui,
+            &progress.step_text(locale),
+            TypeToken::LabelSmall,
+            scheme.on_surface_variant,
+        );
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
         let painter = ui.painter();
         painter.rect_filled(rect, 2.0, scheme.surface_container_highest);
         let frac = progress.percent() as f32 / 100.0;
         if frac > 0.0 {
-            let filled = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * frac, rect.height()));
+            let filled =
+                egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * frac, rect.height()));
             painter.rect_filled(filled, 2.0, scheme.primary);
         }
     }
@@ -228,7 +249,12 @@ pub fn show_import_preview(
                 ui.add_enabled(switch.enabled, egui::Checkbox::new(&mut checked, ""));
                 ui.vertical(|ui| {
                     styled_label(ui, switch.title, TypeToken::BodyMedium, scheme.on_surface);
-                    styled_label(ui, switch.subtitle, TypeToken::BodySmall, scheme.on_surface_variant);
+                    styled_label(
+                        ui,
+                        switch.subtitle,
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
                 });
                 if checked != switch.checked {
                     action = Some(match switch.id {
@@ -323,7 +349,10 @@ pub fn show_import_entry(
         if row.kind == EntryKind::PasteText && state.text_expanded() {
             ui.add(egui::TextEdit::multiline(input_text));
             if ui
-                .add_enabled(state.parse_enabled(), egui::Button::new(crate::render::strings::resolve_string("import_parse")))
+                .add_enabled(
+                    state.parse_enabled(),
+                    egui::Button::new(crate::render::strings::resolve_string("import_parse")),
+                )
                 .clicked()
             {
                 action = Some(EntryPaintAction::ParseText);
@@ -369,10 +398,17 @@ pub fn show_draft_box(
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    styled_label(ui, &row.source_type, TypeToken::BodyMedium, scheme.on_surface);
                     styled_label(
                         ui,
-                        &crate::screens::import::draft_box::saved_at_text(&stamp_of(row.updated_at)),
+                        &row.source_type,
+                        TypeToken::BodyMedium,
+                        scheme.on_surface,
+                    );
+                    styled_label(
+                        ui,
+                        &crate::screens::import::draft_box::saved_at_text(&stamp_of(
+                            row.updated_at,
+                        )),
                         TypeToken::BodySmall,
                         scheme.on_surface_variant,
                     );

@@ -22,11 +22,9 @@
 //! 上游单点: 色相公式/规划/锚点全部消费 theme::course_color (已有移植);
 //! 常量消费 core-2 prefs::keys; 主题键前缀消费 theme::palette。
 
-use sleepy_core::prefs::keys::{
-    COURSE_COLOR_MODE_CUSTOM, COURSE_COLOR_SEED_UNSET,
-};
 use crate::theme::course_color::{plan_hues_for_groups, stable_hue};
 use crate::theme::palette::{CUSTOM_KEY_PREFIX, KEY_DEFAULT};
+use sleepy_core::prefs::keys::{COURSE_COLOR_MODE_CUSTOM, COURSE_COLOR_SEED_UNSET};
 
 /// 分区 (:181-374)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,11 +35,26 @@ pub struct AppearanceSection {
 
 pub fn appearance_sections() -> Vec<AppearanceSection> {
     vec![
-        AppearanceSection { key: "theme_appearance", first: true },
-        AppearanceSection { key: "appearance_section_theme", first: false },
-        AppearanceSection { key: "settings_appearance_navigation", first: false },
-        AppearanceSection { key: "appearance_section_dock_theme", first: false },
-        AppearanceSection { key: "appearance_section_course_color", first: false },
+        AppearanceSection {
+            key: "theme_appearance",
+            first: true,
+        },
+        AppearanceSection {
+            key: "appearance_section_theme",
+            first: false,
+        },
+        AppearanceSection {
+            key: "settings_appearance_navigation",
+            first: false,
+        },
+        AppearanceSection {
+            key: "appearance_section_dock_theme",
+            first: false,
+        },
+        AppearanceSection {
+            key: "appearance_section_course_color",
+            first: false,
+        },
     ]
 }
 
@@ -56,7 +69,11 @@ pub fn theme_mode_options() -> [(&'static str, &'static str); 3] {
 
 /// 同值不写 (:194)。
 pub fn select_theme_mode(next: &'static str, current: &str) -> Option<&'static str> {
-    if next == current { None } else { Some(next) }
+    if next == current {
+        None
+    } else {
+        Some(next)
+    }
 }
 
 /// 主题网格单元 (:223-227)。
@@ -70,8 +87,15 @@ pub enum ThemeGridCell {
 }
 
 pub fn theme_grid_cells(presets: &[&str], custom_ids: &[&str]) -> Vec<ThemeGridCell> {
-    let mut cells: Vec<ThemeGridCell> = presets.iter().map(|k| ThemeGridCell::Preset((*k).to_string())).collect();
-    cells.extend(custom_ids.iter().map(|id| ThemeGridCell::Custom((*id).to_string())));
+    let mut cells: Vec<ThemeGridCell> = presets
+        .iter()
+        .map(|k| ThemeGridCell::Preset((*k).to_string()))
+        .collect();
+    cells.extend(
+        custom_ids
+            .iter()
+            .map(|id| ThemeGridCell::Custom((*id).to_string())),
+    );
     cells.push(ThemeGridCell::NewTheme);
     cells
 }
@@ -93,12 +117,20 @@ pub fn theme_grid_rows(presets: &[&str], custom_ids: &[&str]) -> Vec<Vec<ThemeGr
 
 /// 底栏样式 (:268, :272-275)。
 pub fn nav_style_selected(nav_dock: bool) -> usize {
-    if nav_dock { 1 } else { 0 }
+    if nav_dock {
+        1
+    } else {
+        0
+    }
 }
 
 pub fn select_nav_style(nav_dock: bool, index: usize) -> Option<bool> {
     let on = index == 1;
-    if on == nav_dock { None } else { Some(on) }
+    if on == nav_dock {
+        None
+    } else {
+        Some(on)
+    }
 }
 
 /// 界面风格选项 (:284-285, :301-310)。
@@ -115,14 +147,26 @@ pub struct DockThemeOption {
 
 pub fn dock_theme_options() -> [DockThemeOption; 2] {
     [
-        DockThemeOption { key: DOCK_THEME_CLASSIC, label: "Material Design", badge: None },
-        DockThemeOption { key: DOCK_THEME_LIQUID_GLASS, label: "液态玻璃", badge: Some("实验") },
+        DockThemeOption {
+            key: DOCK_THEME_CLASSIC,
+            label: "Material Design",
+            badge: None,
+        },
+        DockThemeOption {
+            key: DOCK_THEME_LIQUID_GLASS,
+            label: "液态玻璃",
+            badge: Some("实验"),
+        },
     ]
 }
 
 /// 同值不写 (:289, :316)。
 pub fn select_dock_theme(current: &str, next: &'static str) -> Option<&'static str> {
-    if next == current { None } else { Some(next) }
+    if next == current {
+        None
+    } else {
+        Some(next)
+    }
 }
 
 /// glasmio 行式 (:286-297)。
@@ -162,7 +206,11 @@ pub fn course_color_options() -> [(Option<i32>, &'static str); 4] {
 }
 
 pub fn course_color_selected(colorless: bool, mode: i32) -> Option<i32> {
-    if colorless { None } else { Some(mode) }
+    if colorless {
+        None
+    } else {
+        Some(mode)
+    }
 }
 
 /// 无色档枚举 (与常量一一对应)。
@@ -181,7 +229,10 @@ pub struct ColorlessEffect {
 }
 
 pub fn on_colorless_select() -> ColorlessEffect {
-    ColorlessEffect { colorless: true, persist_colorless: true }
+    ColorlessEffect {
+        colorless: true,
+        persist_colorless: true,
+    }
 }
 
 /// 非 null 档迁移 (:335-350)。
@@ -202,7 +253,10 @@ pub fn on_mode_change(
     anchor_hue: f32,
 ) -> ColorModeChange {
     let changed = new_mode != current_mode;
-    let seed = if changed && new_mode == COURSE_COLOR_MODE_CUSTOM && current_seed == COURSE_COLOR_SEED_UNSET {
+    let seed = if changed
+        && new_mode == COURSE_COLOR_MODE_CUSTOM
+        && current_seed == COURSE_COLOR_SEED_UNSET
+    {
         Some(anchor_hue)
     } else {
         None
@@ -228,7 +282,11 @@ pub fn seed_text(hue: f32) -> String {
 
 /// 拖动: 玻璃连续, 非玻璃立即取整 (:700-703)。
 pub fn hue_drag(raw: f32, continuous_glass_input: bool) -> f32 {
-    if continuous_glass_input { raw } else { raw.round() }
+    if continuous_glass_input {
+        raw
+    } else {
+        raw.round()
+    }
 }
 
 /// 提交恒取整 (:707-709)。
@@ -239,7 +297,9 @@ pub fn hue_commit(raw: f32, _continuous_glass_input: bool) -> f32 {
 /// 预览 items (:705-707): 空 → 5 个占位。
 pub fn preview_items(gids: &[(String, String)], placeholder: &str) -> Vec<(String, String)> {
     if gids.is_empty() {
-        (1..=5).map(|n| (format!("preview-{n}"), placeholder.to_string())).collect()
+        (1..=5)
+            .map(|n| (format!("preview-{n}"), placeholder.to_string()))
+            .collect()
     } else {
         gids.to_vec()
     }
@@ -249,20 +309,30 @@ pub fn preview_items(gids: &[(String, String)], placeholder: &str) -> Vec<(Strin
 pub fn plan_preview_hues(anchor: Option<f32>, items: &[(String, String)]) -> Vec<(String, f32)> {
     let gids: Vec<String> = items.iter().map(|(gid, _)| gid.clone()).collect();
     match anchor {
-        None => gids.into_iter().map(|gid| {
-            let hue = stable_hue(&gid);
-            (gid, hue)
-        }).collect(),
+        None => gids
+            .into_iter()
+            .map(|gid| {
+                let hue = stable_hue(&gid);
+                (gid, hue)
+            })
+            .collect(),
         Some(anchor) => plan_hues_for_groups(Some(anchor), &[], &gids),
     }
 }
 
 /// 持久快照覆盖优先 (:711-726)。
-pub fn merge_preview_hues(planned: &[(String, f32)], persisted: &[(String, f32)]) -> Vec<(String, f32)> {
+pub fn merge_preview_hues(
+    planned: &[(String, f32)],
+    persisted: &[(String, f32)],
+) -> Vec<(String, f32)> {
     planned
         .iter()
         .map(|(gid, hue)| {
-            let value = persisted.iter().find(|(p, _)| p == gid).map(|(_, v)| *v).unwrap_or(*hue);
+            let value = persisted
+                .iter()
+                .find(|(p, _)| p == gid)
+                .map(|(_, v)| *v)
+                .unwrap_or(*hue);
             (gid.clone(), value)
         })
         .collect()

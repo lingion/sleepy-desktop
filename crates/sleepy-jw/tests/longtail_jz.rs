@@ -9,11 +9,24 @@ use sleepy_jw::parsers::jz::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
 fn fixture(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {path}: {e}"))
 }
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, from, to);
     c.course_type = ty;
     c
@@ -57,14 +70,21 @@ fn jz_html_course_form_table_br_split_cells() {
 fn jz_super_parses_el_table_body_wrapper_fixture_without_error() {
     let source = fixture("jw/fixtures/jz_super/jz_njw2017_sample.html");
     let courses = parser_for("jz", &source).unwrap().courses;
-    assert!(!courses.is_empty(), "应从 sample2021-2 真实 SPA HTML 解析到至少 1 门课程, 实际 0");
+    assert!(
+        !courses.is_empty(),
+        "应从 sample2021-2 真实 SPA HTML 解析到至少 1 门课程, 实际 0"
+    );
 }
 
 #[test]
 fn jz_super_fixture_yields_expected_course_count_matching_greyovo_schedule_x_parser_scau() {
     let source = fixture("jw/fixtures/jz_super/jz_njw2017_sample.html");
     let courses = parser_for("jz", &source).unwrap().courses;
-    assert!(courses.len() >= 5, "应至少解析 5 门课 (sample2021-2 真实 HTML), 实际 {}", courses.len());
+    assert!(
+        courses.len() >= 5,
+        "应至少解析 5 门课 (sample2021-2 真实 HTML), 实际 {}",
+        courses.len()
+    );
 }
 
 #[test]
@@ -144,7 +164,8 @@ fn jz_super_handles_single_week_parity_keyword() {
 
 #[test]
 fn jz_super_returns_empty_list_when_el_table_body_wrapper_marker_absent() {
-    let source = "<html><body><table id='CourseFormTable'><tr><td>fallback</td></tr></table></body></html>";
+    let source =
+        "<html><body><table id='CourseFormTable'><tr><td>fallback</td></tr></table></body></html>";
     assert!(parser_for("jz", source).unwrap().courses.is_empty());
 }
 
@@ -172,31 +193,69 @@ fn bounds_page(rows: &str) -> String {
 }
 
 fn bounds_expected(first: i32, last: i32) -> Vec<Course> {
-    vec![course("高节次实验", "A101", "王老师", 3, first, last, 1, 7, 1)]
+    vec![course(
+        "高节次实验",
+        "A101",
+        "王老师",
+        3,
+        first,
+        last,
+        1,
+        7,
+        1,
+    )]
 }
 
 #[test]
 fn explicit_cell_retains_thirty_first_section() {
-    let source = bounds_page(&bounds_row("1-2节", &bounds_block("高节次实验", "31节(1-7单周)"), 3));
-    assert_eq!(bounds_expected(31, 31), parser_for("jz", &source).unwrap().courses);
+    let source = bounds_page(&bounds_row(
+        "1-2节",
+        &bounds_block("高节次实验", "31节(1-7单周)"),
+        3,
+    ));
+    assert_eq!(
+        bounds_expected(31, 31),
+        parser_for("jz", &source).unwrap().courses
+    );
 }
 
 #[test]
 fn explicit_cell_retains_three_digit_section_range() {
-    let source = bounds_page(&bounds_row("1-2节", &bounds_block("高节次实验", "100-101节(1-7单周)"), 3));
-    assert_eq!(bounds_expected(100, 101), parser_for("jz", &source).unwrap().courses);
+    let source = bounds_page(&bounds_row(
+        "1-2节",
+        &bounds_block("高节次实验", "100-101节(1-7单周)"),
+        3,
+    ));
+    assert_eq!(
+        bounds_expected(100, 101),
+        parser_for("jz", &source).unwrap().courses
+    );
 }
 
 #[test]
 fn explicit_cell_retains_resource_boundary() {
-    let source = bounds_page(&bounds_row("1-2节", &bounds_block("高节次实验", "365-366节(1-7单周)"), 3));
-    assert_eq!(bounds_expected(365, 366), parser_for("jz", &source).unwrap().courses);
+    let source = bounds_page(&bounds_row(
+        "1-2节",
+        &bounds_block("高节次实验", "365-366节(1-7单周)"),
+        3,
+    ));
+    assert_eq!(
+        bounds_expected(365, 366),
+        parser_for("jz", &source).unwrap().courses
+    );
 }
 
 #[test]
 fn declared_row_retains_high_range_when_course_omits_sections() {
-    let source = bounds_page(&bounds_row("100-101节", &bounds_block("高节次实验", "(1-7单周)"), 3));
-    assert_eq!(bounds_expected(100, 101), parser_for("jz", &source).unwrap().courses);
+    let source = bounds_page(&bounds_row(
+        "100-101节",
+        &bounds_block("高节次实验", "(1-7单周)"),
+        3,
+    ));
+    assert_eq!(
+        bounds_expected(100, 101),
+        parser_for("jz", &source).unwrap().courses
+    );
 }
 
 #[test]
@@ -207,14 +266,20 @@ fn explicit_invalid_cell_never_becomes_row_default_and_following_course_survives
     }
     content.push_str(&bounds_block("高节次实验", "3节(1-7单周)"));
     let source = bounds_page(&bounds_row("1-2节", &content, 3));
-    assert_eq!(bounds_expected(3, 3), parser_for("jz", &source).unwrap().courses);
+    assert_eq!(
+        bounds_expected(3, 3),
+        parser_for("jz", &source).unwrap().courses
+    );
 }
 
 #[test]
 fn invalid_declared_row_never_becomes_physical_row_default() {
     for label in ["0节", "5-3节", "367节", "2147483648节", "31-2147483648节"] {
         let source = bounds_page(&bounds_row(label, &bounds_block("坏课", "(1-7单周)"), 3));
-        assert!(parser_for("jz", &source).unwrap().courses.is_empty(), "{label}");
+        assert!(
+            parser_for("jz", &source).unwrap().courses.is_empty(),
+            "{label}"
+        );
     }
 }
 

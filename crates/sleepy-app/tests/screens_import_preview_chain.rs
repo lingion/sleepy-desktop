@@ -19,7 +19,9 @@ struct HappyTransport {
 
 impl HappyTransport {
     fn new() -> Self {
-        Self { calls: std::cell::Cell::new(0) }
+        Self {
+            calls: std::cell::Cell::new(0),
+        }
     }
 }
 
@@ -66,7 +68,10 @@ impl WakeUpTransport for DownTransport {
         _body: &str,
         _headers: &[(String, String)],
     ) -> Result<PostReply, String> {
-        Ok(PostReply { status: 503, text: String::new() })
+        Ok(PostReply {
+            status: 503,
+            text: String::new(),
+        })
     }
 }
 
@@ -74,7 +79,10 @@ impl WakeUpTransport for DownTransport {
 fn blank_text_rejects_content_empty_before_any_io() {
     let transport = HappyTransport::new();
     let out = build_import_preview("  \n ", 0, RAND10, NOW_MS, &transport);
-    assert_eq!(Some((ImportError::ContentEmpty, MSG_CONTENT_EMPTY)), out.rejected());
+    assert_eq!(
+        Some((ImportError::ContentEmpty, MSG_CONTENT_EMPTY)),
+        out.rejected()
+    );
     assert_eq!(0, transport.calls.get());
 }
 
@@ -96,7 +104,10 @@ fn share_code_goes_online_then_parses_thirty_five_courses() {
 fn online_failure_rejects_import_failed_with_vendor_detail() {
     let out = build_import_preview("abcdefgh12345678", 0, RAND10, NOW_MS, &DownTransport);
     assert_eq!(
-        Some((ImportError::ImportFailed, "WakeUP 服务请求失败（HTTP 503）。")),
+        Some((
+            ImportError::ImportFailed,
+            "WakeUP 服务请求失败（HTTP 503）。"
+        )),
         out.rejected()
     );
 }
@@ -123,7 +134,10 @@ fn unparseable_text_rejects_import_failed_with_parser_message() {
     let text = "# sleepy-v2\n{\"courses\":[]}";
     let out = build_import_preview(text, 0, RAND10, NOW_MS, &transport);
     match out {
-        PreviewOutcome::Rejected { error: ImportError::ImportFailed, detail } => {
+        PreviewOutcome::Rejected {
+            error: ImportError::ImportFailed,
+            detail,
+        } => {
             assert!(detail.contains("升级"), "detail={detail}");
         }
         other => panic!("expected Rejected(ImportFailed), got {other:?}"),

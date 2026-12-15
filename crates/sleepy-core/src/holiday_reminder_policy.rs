@@ -6,8 +6,8 @@
 //! 补班日 > 有映射的法定假 > 无映射法定假 > 普通周末 (六/日) > 平日。
 //! rules 总开关关 → 只分类不拦截 (:34-36); 数据不可用 → DataUnavailable 放行 (:37-39)。
 
-use chrono::{Datelike, NaiveDate};
 use crate::prefs::holiday::HolidayTransferEntry;
+use chrono::{Datelike, NaiveDate};
 use std::collections::BTreeSet;
 
 /// HolidayReminderPolicy.Category (:8-15)。
@@ -47,7 +47,12 @@ pub struct HolidayPolicyInput {
 pub fn decide(input: &HolidayPolicyInput) -> HolidayPolicyResult {
     if !input.rules_enabled {
         return HolidayPolicyResult {
-            category: classify(input.date, &input.public_holidays, &input.transfer_workdays, &input.transfers),
+            category: classify(
+                input.date,
+                &input.public_holidays,
+                &input.transfer_workdays,
+                &input.transfers,
+            ),
             allow_reminder: true,
         };
     }
@@ -57,7 +62,12 @@ pub fn decide(input: &HolidayPolicyInput) -> HolidayPolicyResult {
             allow_reminder: true,
         };
     }
-    let category = classify(input.date, &input.public_holidays, &input.transfer_workdays, &input.transfers);
+    let category = classify(
+        input.date,
+        &input.public_holidays,
+        &input.transfer_workdays,
+        &input.transfers,
+    );
     let allow_reminder = match category {
         Category::NormalWeekday => true,
         Category::PublicHoliday => input.public_holiday_reminder,
@@ -66,7 +76,10 @@ pub fn decide(input: &HolidayPolicyInput) -> HolidayPolicyResult {
         Category::OrdinaryWeekend => input.ordinary_weekend_reminder,
         Category::DataUnavailable => true,
     };
-    HolidayPolicyResult { category, allow_reminder }
+    HolidayPolicyResult {
+        category,
+        allow_reminder,
+    }
 }
 
 /// classify (:53-64): when 分支顺序即优先级, 不可换序。

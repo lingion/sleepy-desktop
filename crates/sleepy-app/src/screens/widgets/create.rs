@@ -58,8 +58,14 @@ pub struct CreateRequest {
 
 /// 形态 → 请求模型: 尺寸取声明档位(widgets-1 forms 唯一真源); 绑定走
 /// display_binding 哨兵过滤。variant 不在注册表时返回 None(壳层拒建)。
-pub fn build_create_request(variant: &WidgetVariantInfo, binding_table_id: Option<i64>) -> Option<CreateRequest> {
-    if !crate::widgets::forms::all_widget_variants().iter().any(|v| v.receiver_name == variant.receiver_name) {
+pub fn build_create_request(
+    variant: &WidgetVariantInfo,
+    binding_table_id: Option<i64>,
+) -> Option<CreateRequest> {
+    if !crate::widgets::forms::all_widget_variants()
+        .iter()
+        .any(|v| v.receiver_name == variant.receiver_name)
+    {
         return None;
     }
     Some(CreateRequest {

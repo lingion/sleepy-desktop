@@ -16,7 +16,12 @@ fn t(h: u32, m: u32) -> NaiveTime {
 }
 
 fn ws(start: i32, end: i32, week_type: i32) -> WeekSpec {
-    WeekSpec { start, end, week_type, selected: None }
+    WeekSpec {
+        start,
+        end,
+        week_type,
+        selected: None,
+    }
 }
 
 fn set(weeks: &[i32]) -> Option<BTreeSet<i32>> {
@@ -50,13 +55,22 @@ fn magic_variants_hit() {
 #[test]
 fn magic_quote_prefix_and_late_position() {
     assert_eq!(1, detect_version("> > #sleepy-v1"));
-    let chatter = (1..=20).map(|i| format!("转发语第 {i} 行")).collect::<Vec<_>>().join("\n");
-    assert_eq!(1, detect_version(&format!("{chatter}\n#sleepy-v1\nC高数|1|1-2")));
+    let chatter = (1..=20)
+        .map(|i| format!("转发语第 {i} 行"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        1,
+        detect_version(&format!("{chatter}\n#sleepy-v1\nC高数|1|1-2"))
+    );
 }
 
 #[test]
 fn magic_outside_window_miss() {
-    let chatter = (1..=40).map(|i| format!("第 {i} 行")).collect::<Vec<_>>().join("\n");
+    let chatter = (1..=40)
+        .map(|i| format!("第 {i} 行"))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(-1, detect_version(&format!("{chatter}\n#sleepy-v1")));
 }
 
@@ -80,9 +94,19 @@ fn magic_miss_on_other_formats() {
 #[test]
 fn escape_unescape_round_trip_all_reserved() {
     let cases = [
-        "A|B候选", "C:\\fs\\A101", "带\"引号", "多行\n备注", "制表\t符",
-        "<frameset", "{花括号", "(圆括号", "全角｜不必转", "纯中文", "English Name",
-        "データベース", "Física",
+        "A|B候选",
+        "C:\\fs\\A101",
+        "带\"引号",
+        "多行\n备注",
+        "制表\t符",
+        "<frameset",
+        "{花括号",
+        "(圆括号",
+        "全角｜不必转",
+        "纯中文",
+        "English Name",
+        "データベース",
+        "Física",
     ];
     for s in cases {
         assert_eq!(s, unescape(&escape(s)), "roundtrip: {s}");
@@ -96,7 +120,10 @@ fn escape_export_never_emits_dangerous_literal() {
     for needle in ['"', '<', '{', '(', '|'] {
         let pattern = format!("(?<!\\\\){}", regex_like_escape(needle));
         let re = fancy_regex::Regex::new(&pattern).unwrap();
-        assert!(!re.is_match(&escaped).unwrap(), "unescaped {needle} in {escaped}");
+        assert!(
+            !re.is_match(&escaped).unwrap(),
+            "unescaped {needle} in {escaped}"
+        );
     }
     assert!(escape("a\nb").contains("\\n"));
 }
@@ -235,7 +262,9 @@ fn nd_preset_matches_default_time_json() {
         assert_eq!(i as i32 + 1, n.node);
     }
     assert!(matches_nd_preset(DEFAULT_TIME_JSON));
-    assert!(!matches_nd_preset(r#"[{"node":1,"start":"08:00","end":"08:45"}]"#));
+    assert!(!matches_nd_preset(
+        r#"[{"node":1,"start":"08:00","end":"08:45"}]"#
+    ));
 }
 
 // ---- crc32 (基线 Format.kt:308-312) ----
@@ -320,7 +349,10 @@ fn added_week_spec_to_token_all_branches() {
     assert_eq!("2-16双", week_spec_to_token(2, 16, 2, None));
     assert_eq!("8定", week_spec_to_token(8, 8, 3, None));
     assert_eq!("3-4定", week_spec_to_token(3, 4, 3, None));
-    assert_eq!("3,5,7-9定", week_spec_to_token(3, 9, 3, set(&[3, 5, 7, 8, 9])));
+    assert_eq!(
+        "3,5,7-9定",
+        week_spec_to_token(3, 9, 3, set(&[3, 5, 7, 8, 9]))
+    );
     assert_eq!("8定", week_spec_to_token(8, 8, 3, set(&[8])));
     // 源码 parts.size==1 分支原样行为(Format.kt:235): 全连续集写逗号列举而非区间。
     assert_eq!("3,4定", week_spec_to_token(3, 4, 3, set(&[3, 4])));
@@ -328,7 +360,10 @@ fn added_week_spec_to_token_all_branches() {
     assert_eq!("1-3,5定", week_spec_to_token(1, 5, 3, set(&[1, 2, 3, 5])));
     // 显式集与原函数 round-trip
     let token = week_spec_to_token(3, 9, 3, set(&[3, 5, 7, 8, 9]));
-    assert_eq!(set(&[3, 5, 7, 8, 9]), parse_week_spec(&token).unwrap().selected);
+    assert_eq!(
+        set(&[3, 5, 7, 8, 9]),
+        parse_week_spec(&token).unwrap().selected
+    );
 }
 
 // ---- added(修复轮1 FINDING 3): 畸形转义「\+增补平面字符」路径行为锁 ----

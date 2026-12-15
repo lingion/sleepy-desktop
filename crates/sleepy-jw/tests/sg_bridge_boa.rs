@@ -53,7 +53,10 @@ fn shim_rejects_second_install_like_reloaded_document() {
     let mut session = SgBridgeSession::start("sess", js);
     session.run_until_idle();
     assert!(
-        session.error_log().iter().any(|e| e.contains("再次导入前请重新加载页面")),
+        session
+            .error_log()
+            .iter()
+            .any(|e| e.contains("再次导入前请重新加载页面")),
         "同步异常必须记日志, log={:?}",
         session.error_log()
     );
@@ -84,7 +87,9 @@ fn interaction_request_round_trips_through_respond_ack_and_resolution() {
     assert!(request.contains("\"requestId\":1"));
 
     // 用户确认: answer=true → shim 先回 ack, 无 error 才 resolve。
-    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("respond 执行");
+    session
+        .respond("sess", 1, 1, RespondValue::Bool(true))
+        .expect("respond 执行");
     let events = events_of(&mut session);
     assert_eq!(1, events.len(), "至少一条 ack");
     match &events[0] {
@@ -95,7 +100,9 @@ fn interaction_request_round_trips_through_respond_ack_and_resolution() {
         }
         other => panic!("期望 ack, 实际 {other:?}"),
     }
-    let value = session.eval_global("window.__alertValue").expect("读取 promise 结果");
+    let value = session
+        .eval_global("window.__alertValue")
+        .expect("读取 promise 结果");
     assert_eq!("true", value);
 }
 
@@ -113,7 +120,9 @@ fn prompt_rejection_keeps_request_pending_until_new_attempt() {
     let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     assert_eq!(1, events_of(&mut session).len());
-    session.respond("sess", 1, 1, RespondValue::Text("bad".into())).expect("respond");
+    session
+        .respond("sess", 1, 1, RespondValue::Text("bad".into()))
+        .expect("respond");
     let events = events_of(&mut session);
     assert_eq!(1, events.len());
     match &events[0] {
@@ -125,8 +134,12 @@ fn prompt_rejection_keeps_request_pending_until_new_attempt() {
         other => panic!("期望 ack, 实际 {other:?}"),
     }
     // 拒绝后请求仍挂起, 新 attempt 再答正确值才 resolve。
-    session.respond("sess", 1, 2, RespondValue::Text("2026".into())).expect("respond");
-    let value = session.eval_global("window.__promptValue").expect("promise 已 resolve");
+    session
+        .respond("sess", 1, 2, RespondValue::Text("2026".into()))
+        .expect("respond");
+    let value = session
+        .eval_global("window.__promptValue")
+        .expect("promise 已 resolve");
     assert_eq!("\"2026\"", value);
 }
 
@@ -145,14 +158,19 @@ fn cancel_session_resolves_typed_values_and_suppresses_later_result() {
     session.run_until_idle();
     // 基线 cancelSession 只 resolve 挂起项(shim :186-193),
     // 不发 ack、不产生结果事件; 挂起项按 kind 回放 typed 值。
-    assert!(events_of(&mut session).is_empty(), "cancel 不产生任何回调事件");
+    assert!(
+        events_of(&mut session).is_empty(),
+        "cancel 不产生任何回调事件"
+    );
     assert_eq!("false", session.eval_global("window.__alert").unwrap());
     assert_eq!("null", session.eval_global("window.__prompt").unwrap());
     assert_eq!("null", session.eval_global("window.__promptError").unwrap());
     // 会话结束后提交课表返回 rejected promise(shim :60), 不是同步抛错;
     // 拒绝被捕获后不产生任何结果事件。
     session
-        .eval_statement("window.shiguangBridgePromise.saveImportedCourses('{}').catch(function(){})")
+        .eval_statement(
+            "window.shiguangBridgePromise.saveImportedCourses('{}').catch(function(){})",
+        )
         .expect("脚本本身可执行");
     session.run_until_idle();
     assert!(events_of(&mut session).is_empty());
@@ -168,12 +186,18 @@ fn session_mismatch_and_stale_attempt_are_ignored() {
     let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     let _ = events_of(&mut session);
-    session.respond("other", 1, 1, RespondValue::Bool(true)).expect("执行但不生效");
+    session
+        .respond("other", 1, 1, RespondValue::Bool(true))
+        .expect("执行但不生效");
     let events = events_of(&mut session);
     assert!(events.is_empty(), "外会话 respond 必须被 shim 忽略");
-    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("respond");
+    session
+        .respond("sess", 1, 1, RespondValue::Bool(true))
+        .expect("respond");
     let _ = events_of(&mut session);
-    session.respond("sess", 1, 1, RespondValue::Bool(true)).expect("重复 attempt");
+    session
+        .respond("sess", 1, 1, RespondValue::Bool(true))
+        .expect("重复 attempt");
     let events = events_of(&mut session);
     assert!(events.is_empty(), "重复 attemptId 必须被忽略");
 }
@@ -234,14 +258,26 @@ fn wisedu_result_data_string_feeds_sg_asset_parser_seam_unchanged() {
         other => panic!("期望 WiseduResult, 实际 {other:?}"),
     };
     let root = sleepy_jw::orgjson::next_value(&payload).expect("载荷是 JSON 对象");
-    let data = root.get("data").and_then(|v| v.as_str()).expect("data 是字符串");
+    let data = root
+        .get("data")
+        .and_then(|v| v.as_str())
+        .expect("data 是字符串");
     assert_eq!(courses_json, data, "暂存原文逐字节回收");
     let via_bridge = sleepy_jw::parsers::sg_asset::generate(data);
     let direct = sleepy_jw::parsers::sg_asset::generate(courses_json);
     assert_eq!(direct, via_bridge);
     assert_eq!(1, via_bridge.len());
     assert_eq!("高等数学", via_bridge[0].name);
-    assert_eq!((1, 1, 2, 1, 8), (via_bridge[0].day, via_bridge[0].start_node, via_bridge[0].end_node, via_bridge[0].start_week, via_bridge[0].end_week));
+    assert_eq!(
+        (1, 1, 2, 1, 8),
+        (
+            via_bridge[0].day,
+            via_bridge[0].start_node,
+            via_bridge[0].end_node,
+            via_bridge[0].start_week,
+            via_bridge[0].end_week
+        )
+    );
 }
 
 #[test]
@@ -254,12 +290,20 @@ fn callback_payload_preserves_lone_surrogates_as_utf16() {
     session.run_until_idle();
     let events = session.drain_events();
     assert_eq!(1, events.len());
-    assert_eq!(&[0xd83du16], events[0].payload_utf16(), "孤立高代理必须原样");
+    assert_eq!(
+        &[0xd83du16],
+        events[0].payload_utf16(),
+        "孤立高代理必须原样"
+    );
     let vendor = "window.__sleepyBridge.onWiseduResult(\"\\ude00\\ud83d\");";
     let mut session = SgBridgeSession::start("sess", vendor);
     session.run_until_idle();
     let events = session.drain_events();
-    assert_eq!(&[0xde00u16, 0xd83d], events[0].payload_utf16(), "逆序代理对逐单元保真");
+    assert_eq!(
+        &[0xde00u16, 0xd83d],
+        events[0].payload_utf16(),
+        "逆序代理对逐单元保真"
+    );
 }
 
 #[test]
@@ -276,6 +320,9 @@ window.__sleepyBridge.onSgInteractionAcknowledged(true);
     let events = session.drain_events();
     assert_eq!(3, events.len());
     assert_eq!(Some("123".to_string()), events[0].payload_text());
-    assert_eq!(Some("[object Object]".to_string()), events[1].payload_text());
+    assert_eq!(
+        Some("[object Object]".to_string()),
+        events[1].payload_text()
+    );
     assert_eq!(Some("true".to_string()), events[2].payload_text());
 }

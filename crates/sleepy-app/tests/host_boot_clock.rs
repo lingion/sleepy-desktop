@@ -34,7 +34,10 @@ fn process_origin_clock_would_wrongly_exit_discriminator() {
     let mut session = TabSessionState::new("cards");
     let mut back = BackContract::new();
     let process_origin_ms = 500_u64;
-    assert_eq!(back.press(&mut session, process_origin_ms), BackOutcome::Exit);
+    assert_eq!(
+        back.press(&mut session, process_origin_ms),
+        BackOutcome::Exit
+    );
 }
 
 #[test]
@@ -42,14 +45,20 @@ fn second_press_inside_window_exits_and_boundary_is_strict() {
     let clock = FakeBootClock::new(3_600_000);
     let mut session = TabSessionState::new("cards");
     let mut back = BackContract::new();
-    assert_eq!(back.press(&mut session, clock.now_ms()), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back.press(&mut session, clock.now_ms()),
+        BackOutcome::PressAgainToExit
+    );
     clock.advance(EXIT_DOUBLE_BACK_WINDOW_MS - 1);
     assert_eq!(back.press(&mut session, clock.now_ms()), BackOutcome::Exit);
 
     // 恰好 2000ms: 严格小于, 不退出重新记时。
     let clock2 = FakeBootClock::new(3_600_000);
     let mut back2 = BackContract::new();
-    assert_eq!(back2.press(&mut session, clock2.now_ms()), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back2.press(&mut session, clock2.now_ms()),
+        BackOutcome::PressAgainToExit
+    );
     clock2.advance(EXIT_DOUBLE_BACK_WINDOW_MS);
     assert_eq!(
         back2.press(&mut session, clock2.now_ms()),
@@ -80,10 +89,7 @@ fn system_boot_clock_origin_is_boot_not_process_start() {
     // 与真实 back 状态机集成: 进程启动后立即首击不退出。
     let mut session = TabSessionState::new("cards");
     let mut back = BackContract::new();
-    assert_eq!(
-        back.press(&mut session, now),
-        BackOutcome::PressAgainToExit
-    );
+    assert_eq!(back.press(&mut session, now), BackOutcome::PressAgainToExit);
 }
 
 #[test]

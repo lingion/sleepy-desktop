@@ -18,7 +18,10 @@ use crate::screens::manage::edit_table::encode_matching_smart_period_config;
 
 /// boundCount(PeriodTablesScreen:255-257): 用已加载列表算, 与 DAO 同口径。
 pub fn period_bound_count(period_id: i64, tables: &[TimeTable]) -> usize {
-    tables.iter().filter(|t| t.period_table_id == Some(period_id)).count()
+    tables
+        .iter()
+        .filter(|t| t.period_table_id == Some(period_id))
+        .count()
 }
 
 /// period_table_bound_count(zh-rCN strings.xml)。
@@ -37,7 +40,12 @@ pub fn suggest_period_copy_name(
     }
     let course_names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
     let period_names: Vec<String> = periods.iter().map(|p| p.name.clone()).collect();
-    Some(suggest_unique_name(&source.name, &course_names, &period_names, ""))
+    Some(suggest_unique_name(
+        &source.name,
+        &course_names,
+        &period_names,
+        "",
+    ))
 }
 
 /// copyPeriodTableAs(:604-613)前置校验面: -2 撞名; 空白名回退源名(不 trim 非空名,
@@ -61,25 +69,41 @@ pub fn check_period_copy_name(
         return PeriodCopyCheck::NameTaken;
     }
     // ViewModel:612 — 空白名回退源名后再落库。
-    let final_name = if kotlin_is_blank(candidate) { source.name.clone() } else { candidate.to_string() };
+    let final_name = if kotlin_is_blank(candidate) {
+        source.name.clone()
+    } else {
+        candidate.to_string()
+    };
     PeriodCopyCheck::Ready(final_name)
 }
 
 /// 弹窗确认名: 空白回退源名(PeriodTablesScreen:230 先 trim; ViewModel:612 ifBlank 回退)。
 pub fn confirmed_period_copy_name(raw: &str, source: &PeriodTable) -> String {
     let trimmed = kotlin_trim(raw);
-    if kotlin_is_blank(trimmed) { source.name.clone() } else { trimmed.to_string() }
+    if kotlin_is_blank(trimmed) {
+        source.name.clone()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// 保存预览范围(PeriodTableEditScreen:319-326): 全库课程按绑定表过滤,
 /// 禁止用当前选中表课程(会漏其他绑定表)。
-pub fn preview_scope_course_ids(period_id: i64, tables: &[TimeTable], all_courses: &[Course]) -> Vec<i64> {
+pub fn preview_scope_course_ids(
+    period_id: i64,
+    tables: &[TimeTable],
+    all_courses: &[Course],
+) -> Vec<i64> {
     let bound: Vec<i64> = tables
         .iter()
         .filter(|t| t.period_table_id == Some(period_id))
         .map(|t| t.id)
         .collect();
-    all_courses.iter().filter(|c| bound.contains(&c.table_id)).map(|c| c.id).collect()
+    all_courses
+        .iter()
+        .filter(|c| bound.contains(&c.table_id))
+        .map(|c| c.id)
+        .collect()
 }
 
 /// 预览弹窗展示面(:394-425): 汇总一行 + 最多 8 行变化课 + 剩余数量。
@@ -90,7 +114,10 @@ pub struct PeriodPreviewDisplay {
     pub more: Option<String>,
 }
 
-pub fn period_preview_display(bound_count: usize, preview: &PeriodTablePreview) -> PeriodPreviewDisplay {
+pub fn period_preview_display(
+    bound_count: usize,
+    preview: &PeriodTablePreview,
+) -> PeriodPreviewDisplay {
     let summary = format!(
         "将影响 {} 张课表：{} 门课时间变化，{} 门不变",
         bound_count,
@@ -107,17 +134,28 @@ pub fn period_preview_display(bound_count: usize, preview: &PeriodTablePreview) 
             let nodes_tag = if change.changed_nodes.len() == 1 {
                 format!("第{}节", change.changed_nodes[0])
             } else {
-                format!("{}-{}", change.changed_nodes.first().unwrap(), change.changed_nodes.last().unwrap())
+                format!(
+                    "{}-{}",
+                    change.changed_nodes.first().unwrap(),
+                    change.changed_nodes.last().unwrap()
+                )
             };
             format!("{}({}): {} → {}", change.course_name, nodes_tag, old, new)
         })
         .collect();
     let more = if preview.changed_courses.len() > 8 {
-        Some(format!("…和其他 {} 门课", preview.changed_courses.len() - 8))
+        Some(format!(
+            "…和其他 {} 门课",
+            preview.changed_courses.len() - 8
+        ))
     } else {
         None
     };
-    PeriodPreviewDisplay { summary, rows, more }
+    PeriodPreviewDisplay {
+        summary,
+        rows,
+        more,
+    }
 }
 
 /// pendingSave/pendingPreview 双槽(:366-387): 取消 = 双槽清空零写库;
@@ -168,7 +206,10 @@ pub fn period_delete_dialog(
         visible: true,
         body: format!("确定要删除作息表「{}」吗？", source.name),
         bound_hint: if count > 0 {
-            Some(format!("该作息表仍被 {} 张课表绑定，删除后课表将使用相同的内置作息表", count))
+            Some(format!(
+                "该作息表仍被 {} 张课表绑定，删除后课表将使用相同的内置作息表",
+                count
+            ))
         } else {
             None
         },
@@ -188,11 +229,23 @@ pub struct PeriodBackDecision {
 
 pub fn period_back_decision(unsaved_new: bool, has_discard_pending: bool) -> PeriodBackDecision {
     if unsaved_new && has_discard_pending {
-        PeriodBackDecision { discard_unsaved: true, only_if_unbound: true, close_after_cleanup: false }
+        PeriodBackDecision {
+            discard_unsaved: true,
+            only_if_unbound: true,
+            close_after_cleanup: false,
+        }
     } else if unsaved_new {
-        PeriodBackDecision { discard_unsaved: true, only_if_unbound: true, close_after_cleanup: true }
+        PeriodBackDecision {
+            discard_unsaved: true,
+            only_if_unbound: true,
+            close_after_cleanup: true,
+        }
     } else {
-        PeriodBackDecision { discard_unsaved: false, only_if_unbound: false, close_after_cleanup: true }
+        PeriodBackDecision {
+            discard_unsaved: false,
+            only_if_unbound: false,
+            close_after_cleanup: true,
+        }
     }
 }
 
@@ -207,7 +260,11 @@ pub enum PeriodCopyStep {
 
 pub fn period_copy_navigation(unsaved_new: bool) -> Vec<PeriodCopyStep> {
     if unsaved_new {
-        vec![PeriodCopyStep::Copy, PeriodCopyStep::DiscardSourceUnboundOnly, PeriodCopyStep::Back]
+        vec![
+            PeriodCopyStep::Copy,
+            PeriodCopyStep::DiscardSourceUnboundOnly,
+            PeriodCopyStep::Back,
+        ]
     } else {
         vec![PeriodCopyStep::Copy, PeriodCopyStep::Back]
     }
@@ -236,7 +293,11 @@ pub fn prepare_period_save(
         return Err(validation);
     }
     Ok(PeriodTable {
-        name: if kotlin_is_blank(name) { source.name.clone() } else { name.to_string() },
+        name: if kotlin_is_blank(name) {
+            source.name.clone()
+        } else {
+            name.to_string()
+        },
         time_json: build_time_json_from_rows(rows),
         smart_config_json: encode_matching_smart_period_config(rows, stored_config),
         nodes_per_day: (rows.len() as i32).max(1),

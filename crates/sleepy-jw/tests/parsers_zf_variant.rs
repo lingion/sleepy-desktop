@@ -7,7 +7,16 @@
 use sleepy_jw::course::Course;
 use sleepy_jw::parsers::zf_variant;
 
-fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> Course {
+fn jc(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, from, to)
 }
 
@@ -24,7 +33,10 @@ fn generic_zf_replays_the_table_tb_branch_without_weekday_header() {
         </td></tr></table></td></tr></table>
     "#;
     assert_eq!(
-        vec![typed(jc("离散数学", "理科楼305", "陈老师", 4, 5, 7, 1, 5), 1), jc("离散数学", "理科楼305", "陈老师", 4, 5, 7, 8, 8)],
+        vec![
+            typed(jc("离散数学", "理科楼305", "陈老师", 4, 5, 7, 1, 5), 1),
+            jc("离散数学", "理科楼305", "陈老师", 4, 5, 7, 8, 8)
+        ],
         zf_variant::parse(html).expect("table_tb")
     );
 }
@@ -37,7 +49,10 @@ fn generic_zf_replays_positional_p_fields() {
         </div></td></tr></table>
     "#;
     assert_eq!(
-        vec![typed(jc("离散数学", "理科楼305", "陈老师", 3, 1, 2, 1, 5), 1), typed(jc("离散数学", "理科楼305", "陈老师", 3, 5, 6, 1, 5), 1)],
+        vec![
+            typed(jc("离散数学", "理科楼305", "陈老师", 3, 1, 2, 1, 5), 1),
+            typed(jc("离散数学", "理科楼305", "陈老师", 3, 5, 6, 1, 5), 1)
+        ],
         zf_variant::parse(html).expect("table1")
     );
 }
@@ -51,7 +66,10 @@ fn class_table_six_routes_to_old_zf_seam() {
         <a href='#'>离散数学<br>1-5单(1-2节)<br>陈老师<br>理科楼305</a>
         </td></tr></table>
     "#;
-    let expected = vec![typed(jc("离散数学", "理科楼305", "陈老师", 1, 1, 2, 1, 5), 1)];
+    let expected = vec![typed(
+        jc("离散数学", "理科楼305", "陈老师", 1, 1, 2, 1, 5),
+        1,
+    )];
     assert_eq!(expected, zf_variant::parse_class(html));
     assert_eq!(Some(expected), zf_variant::parse(html));
 }

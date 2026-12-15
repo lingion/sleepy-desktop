@@ -30,7 +30,10 @@ fn android_settings_dialog_open_seeds_remember_defaults_from_initial() {
     assert_eq!("alice", state.username);
     assert_eq!("", state.password, ":203 password remember 无初值恒空串");
     assert!(!state.password_visible, ":204 passwordVisible=false");
-    assert!(!state.show_forget_confirmation, ":205 showForgetConfirmation=false");
+    assert!(
+        !state.show_forget_confirmation,
+        ":205 showForgetConfirmation=false"
+    );
 }
 
 #[test]
@@ -58,7 +61,11 @@ fn android_settings_dialog_confirm_payload_keeps_stored_password_when_blank() {
         ":320 三字段原样构造"
     );
     assert_eq!("stored-secret", for_test, ":323 passwordForTest 取已存密码");
-    assert_eq!(PasswordToSave::Keep, to_save, ":328 passwordToSave=null 保留");
+    assert_eq!(
+        PasswordToSave::Keep,
+        to_save,
+        ":328 passwordToSave=null 保留"
+    );
 }
 
 #[test]

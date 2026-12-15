@@ -26,7 +26,9 @@ pub(crate) fn kotlin_is_blank(s: &str) -> bool {
 pub(crate) fn ascii_number_runs(text: &str) -> Vec<&str> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| Regex::new("[0-9]+").expect("digit runs"));
-    re.find_iter(text).filter_map(|m| m.ok().map(|m| m.as_str())).collect()
+    re.find_iter(text)
+        .filter_map(|m| m.ok().map(|m| m.as_str()))
+        .collect()
 }
 
 /// Kotlin list.distinct(): 保序去重(结构相等)。
@@ -99,7 +101,11 @@ pub(crate) fn parse_week_tokens(value: &str) -> Vec<(i32, i32, i32)> {
             if numbers.is_empty() {
                 None
             } else {
-                Some((numbers[0], numbers.get(1).copied().unwrap_or(numbers[0]), course_type))
+                Some((
+                    numbers[0],
+                    numbers.get(1).copied().unwrap_or(numbers[0]),
+                    course_type,
+                ))
             }
         })
         .collect()
@@ -136,7 +142,11 @@ pub(crate) fn parse_week_tokens_checked(value: &str) -> Result<Vec<(i32, i32, i3
         if numbers.is_empty() {
             continue;
         }
-        out.push((numbers[0], numbers.get(1).copied().unwrap_or(numbers[0]), course_type));
+        out.push((
+            numbers[0],
+            numbers.get(1).copied().unwrap_or(numbers[0]),
+            course_type,
+        ));
     }
     Ok(out)
 }
@@ -171,7 +181,8 @@ pub(crate) fn first(o: &Map<String, Value>, keys: &[&str]) -> String {
 
 pub(crate) fn first_int(o: &Map<String, Value>, keys: &[&str]) -> Option<i32> {
     for key in keys {
-        if let Some(v) = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::opt_string(o, key))) {
+        if let Some(v) = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::opt_string(o, key)))
+        {
             return Some(v);
         }
     }
@@ -181,8 +192,29 @@ pub(crate) fn first_int(o: &Map<String, Value>, keys: &[&str]) -> Option<i32> {
 /// WakeUpCompat.parseActivity(:1246-1266)。
 pub(crate) fn parse_activity(row: &Map<String, Value>) -> Option<Vec<JwCourse>> {
     let name = first(row, &["courseName", "course", "name", "kcmc", "KCM"]);
-    let day = first_int(row, &["weekday", "weekDay", "dayOfWeek", "classDay", "xqj", "day", "xq"]);
-    let start = first_int(row, &["startSection", "beginSection", "beginNumber", "startNode", "ksjc", "start"]);
+    let day = first_int(
+        row,
+        &[
+            "weekday",
+            "weekDay",
+            "dayOfWeek",
+            "classDay",
+            "xqj",
+            "day",
+            "xq",
+        ],
+    );
+    let start = first_int(
+        row,
+        &[
+            "startSection",
+            "beginSection",
+            "beginNumber",
+            "startNode",
+            "ksjc",
+            "start",
+        ],
+    );
     let (day, start) = match (day, start) {
         (Some(d), Some(s)) => (d, s),
         _ => return None,
@@ -190,30 +222,55 @@ pub(crate) fn parse_activity(row: &Map<String, Value>) -> Option<Vec<JwCourse>> 
     if kotlin_is_blank(&name) || !(1..=7).contains(&day) || start < 1 {
         return None;
     }
-    let end = first_int(row, &["endSection", "endNumber", "endNode", "jsjc", "end"]).unwrap_or(start);
+    let end =
+        first_int(row, &["endSection", "endNumber", "endNode", "jsjc", "end"]).unwrap_or(start);
     if end < start {
         return None;
     }
-    let weeks: Vec<(i32, i32, i32)> = if row.contains_key("startWeek") && row.contains_key("endWeek") {
-        let from = first_int(row, &["startWeek"])?;
-        let to = first_int(row, &["endWeek"])?;
-        let course_type = if row.contains_key("type") {
-            first_int(row, &["type"])?
+    let weeks: Vec<(i32, i32, i32)> =
+        if row.contains_key("startWeek") && row.contains_key("endWeek") {
+            let from = first_int(row, &["startWeek"])?;
+            let to = first_int(row, &["endWeek"])?;
+            let course_type = if row.contains_key("type") {
+                first_int(row, &["type"])?
+            } else {
+                0
+            };
+            if !(0..=3).contains(&course_type) {
+                return None;
+            }
+            vec![(from, to, course_type)]
         } else {
-            0
+            parse_week_tokens(&first(
+                row,
+                &["weeksStr", "weekDescription", "week", "weeks", "zc"],
+            ))
         };
-        if !(0..=3).contains(&course_type) {
-            return None;
-        }
-        vec![(from, to, course_type)]
-    } else {
-        parse_week_tokens(&first(row, &["weeksStr", "weekDescription", "week", "weeks", "zc"]))
-    };
     if weeks.iter().any(|&(from, to, _)| from < 1 || to < from) || weeks.is_empty() {
         return None;
     }
-    let room = first(row, &["room", "classroom", "classroomName", "location", "JASMC", "cdmc"]);
-    let teacher = first(row, &["teacher", "teacherName", "teachers", "attendClassTeacher", "SKJS", "xm"]);
+    let room = first(
+        row,
+        &[
+            "room",
+            "classroom",
+            "classroomName",
+            "location",
+            "JASMC",
+            "cdmc",
+        ],
+    );
+    let teacher = first(
+        row,
+        &[
+            "teacher",
+            "teacherName",
+            "teachers",
+            "attendClassTeacher",
+            "SKJS",
+            "xm",
+        ],
+    );
     Some(
         weeks
             .into_iter()
@@ -287,7 +344,10 @@ pub(crate) fn parse_marked_table(source: &str, markers: &[&str]) -> Vec<JwCourse
         }
         let data_course = html::attr(row, "data-course");
         let name = if kotlin_is_blank(&data_course) {
-            cells.first().map(|c| grammar::kotlin_trim(&html::text(*c)).to_string()).unwrap_or_default()
+            cells
+                .first()
+                .map(|c| grammar::kotlin_trim(&html::text(*c)).to_string())
+                .unwrap_or_default()
         } else {
             data_course
         };
@@ -387,7 +447,8 @@ pub(crate) fn extract_day(text: &str) -> Option<i32> {
 /// WakeUpCompat.extractNode(:1332)。
 pub(crate) fn extract_node(text: &str) -> Option<i32> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| grammar::regex(r"(?:第\s*)?([0-9]{1,2})\s*(?:[-~至]([0-9]{1,2}))?\s*节"));
+    let re =
+        RE.get_or_init(|| grammar::regex(r"(?:第\s*)?([0-9]{1,2})\s*(?:[-~至]([0-9]{1,2}))?\s*节"));
     let caps = re.captures(text).ok().flatten()?;
     grammar::java_parse_int(caps.get(1)?.as_str())
 }

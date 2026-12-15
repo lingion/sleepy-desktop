@@ -39,7 +39,14 @@ fn actual(rows: &[Course]) -> BTreeSet<Occurrence> {
         .collect()
 }
 
-fn exp(name: &str, room: &str, teacher: &str, weeks: &[i32], day: i32, nodes: &[i32]) -> BTreeSet<Occurrence> {
+fn exp(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    weeks: &[i32],
+    day: i32,
+    nodes: &[i32],
+) -> BTreeSet<Occurrence> {
     weeks
         .iter()
         .flat_map(|week| {
@@ -68,7 +75,12 @@ fn imported(source: &str, ty: &str) -> Vec<Course> {
         courses: direct.clone(),
         ..Default::default()
     };
-    assert_eq!(direct, JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses);
+    assert_eq!(
+        direct,
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
+    );
     direct
 }
 
@@ -125,7 +137,11 @@ fn nuist(content: &str, label: &str, extra: &str) -> String {
 
 #[test]
 fn nuist_decodes_four_and_three_digit_nodes_and_metadata_weeks() {
-    let html = nuist("数学◇王师(2-6)◇}A◇x◇}B◇2-6{1112节}双◆物理◇李师(1-3)◇}C◇x◇}◇1-3{910节}单", "1～2", "");
+    let html = nuist(
+        "数学◇王师(2-6)◇}A◇x◇}B◇2-6{1112节}双◆物理◇李师(1-3)◇}C◇x◇}◇1-3{910节}单",
+        "1～2",
+        "",
+    );
     let mut want = exp("数学", "B", "王师", &[2, 4, 6], 1, &[11, 12]);
     want.extend(exp("物理", "C", "李师", &[1, 3], 1, &[9, 10]));
     assert_eq!(want, actual(&imported(&html, "nuist")));
@@ -145,8 +161,15 @@ fn nuist_uses_field_three_weeks_and_row_nodes_when_packed_value_absent() {
 
 #[test]
 fn nuist_single_rows_do_not_become_pairs_and_bad_weeks_do_not_use_defaults() {
-    let html = nuist("数学◇王师(8-2)◇}A◇x◇}◇8-2{12节}◆英语◇李师(6-6)◇}B◇x◇}◇6-6{节}", "1", "");
-    assert_eq!(exp("英语", "B", "李师", &[6], 1, &[1]), actual(&imported(&html, "nuist")));
+    let html = nuist(
+        "数学◇王师(8-2)◇}A◇x◇}◇8-2{12节}◆英语◇李师(6-6)◇}B◇x◇}◇6-6{节}",
+        "1",
+        "",
+    );
+    assert_eq!(
+        exp("英语", "B", "李师", &[6], 1, &[1]),
+        actual(&imported(&html, "nuist"))
+    );
 }
 
 // ─── sit ────────────────────────────────────────────────
@@ -191,15 +214,30 @@ fn sit_keeps_three_row_occupancy_across_shrinking_html_rows() {
 fn sit_rejects_bad_week_and_does_not_treat_login_as_table() {
     assert_eq!(
         BTreeSet::new(),
-        actual(&imported(&sit_table(&format!("<tr><td>1</td>{}</tr>", cell(&sit_entry("数学", "(8-2周", "A", "王师"), 1))), "sit"))
+        actual(&imported(
+            &sit_table(&format!(
+                "<tr><td>1</td>{}</tr>",
+                cell(&sit_entry("数学", "(8-2周", "A", "王师"), 1)
+            )),
+            "sit"
+        ))
     );
-    assert_eq!(BTreeSet::new(), actual(&imported("<form><input name='password'></form>", "sit")));
+    assert_eq!(
+        BTreeSet::new(),
+        actual(&imported("<form><input name='password'></form>", "sit"))
+    );
 }
 
 #[test]
 fn sit_uses_last_body_and_accepts_source_week_prefix() {
-    let schedule = sit_table(&format!("<tr><td>1</td>{}</tr>", cell(&sit_entry("物理", "第2-6周**", "B", "李师"), 1)));
-    let earlier = sit_table(&format!("<tr><td>1</td>{}</tr>", cell(&sit_entry("旧数据", "(1周", "A", "王师"), 1)));
+    let schedule = sit_table(&format!(
+        "<tr><td>1</td>{}</tr>",
+        cell(&sit_entry("物理", "第2-6周**", "B", "李师"), 1)
+    ));
+    let earlier = sit_table(&format!(
+        "<tr><td>1</td>{}</tr>",
+        cell(&sit_entry("旧数据", "(1周", "A", "王师"), 1)
+    ));
     assert_eq!(
         exp("物理", "B", "李师", &[2, 4, 6], 1, &[1]),
         actual(&imported(&format!("{earlier}<body>{schedule}"), "sit"))
@@ -208,12 +246,36 @@ fn sit_uses_last_body_and_accepts_source_week_prefix() {
 
 #[test]
 fn grid_bounds_use_positive_integers_and_reject_only_overflowing_end() {
-    let html = sit_table(&format!("<tr><td>31</td>{}</tr>", cell(&sit_entry("物理", "第400-401周", "B", "李师"), 2)));
-    assert_eq!(exp("物理", "B", "李师", &[400, 401], 1, &[31, 32]), actual(&imported(&html, "sit")));
-    let overflow = sit_table(&format!("<tr><td>2147483647</td>{}</tr>", cell(&sit_entry("物理", "第1周", "A", "王师"), 2)));
+    let html = sit_table(&format!(
+        "<tr><td>31</td>{}</tr>",
+        cell(&sit_entry("物理", "第400-401周", "B", "李师"), 2)
+    ));
+    assert_eq!(
+        exp("物理", "B", "李师", &[400, 401], 1, &[31, 32]),
+        actual(&imported(&html, "sit"))
+    );
+    let overflow = sit_table(&format!(
+        "<tr><td>2147483647</td>{}</tr>",
+        cell(&sit_entry("物理", "第1周", "A", "王师"), 2)
+    ));
     assert_eq!(Vec::<Course>::new(), imported(&overflow, "sit"));
-    let last = sit_table(&format!("<tr><td>2147483647</td>{}</tr>", cell(&sit_entry("物理", "第1周", "A", "王师"), 1)));
-    assert_eq!(vec![Course::new("物理", "A", "王师", 1, i32::MAX, i32::MAX, 1, 1)], imported(&last, "sit"));
+    let last = sit_table(&format!(
+        "<tr><td>2147483647</td>{}</tr>",
+        cell(&sit_entry("物理", "第1周", "A", "王师"), 1)
+    ));
+    assert_eq!(
+        vec![Course::new(
+            "物理",
+            "A",
+            "王师",
+            1,
+            i32::MAX,
+            i32::MAX,
+            1,
+            1
+        )],
+        imported(&last, "sit")
+    );
 }
 
 // ─── sysu ───────────────────────────────────────────────
@@ -229,7 +291,10 @@ fn sysu_entry(name: &str, weeks: &str) -> String {
 }
 
 fn sysu_td(name: &str, colspan: i32, rowspan: i32) -> String {
-    format!("<td colspan='{colspan}' rowspan='{rowspan}'>{}</td>", sysu_entry(name, "1-1每周"))
+    format!(
+        "<td colspan='{colspan}' rowspan='{rowspan}'>{}</td>",
+        sysu_entry(name, "1-1每周")
+    )
 }
 
 #[test]
@@ -241,7 +306,10 @@ fn sysu_uses_sunday_first_and_colspan_grouping() {
     );
     let mut want = exp("数学", "AB", "王师", &[1, 3, 5], 7, &[1, 2]);
     want.extend(exp("英语", "AB", "王师", &[8], 1, &[1]));
-    assert_eq!(want, actual(&imported(&sysu_table("星期日", "星期一", &row), "sysu")));
+    assert_eq!(
+        want,
+        actual(&imported(&sysu_table("星期日", "星期一", &row), "sysu"))
+    );
 }
 
 #[test]
@@ -253,13 +321,22 @@ fn sysu_monday_first_and_multiple_header_boundaries() {
     );
     let mut want = exp("物理", "AB", "王师", &[2, 4, 6], 1, &[1]);
     want.extend(exp("化学", "AB", "王师", &[7], 2, &[1]));
-    assert_eq!(want, actual(&imported(&sysu_table("星期一", "星期日", &row), "sysu")));
+    assert_eq!(
+        want,
+        actual(&imported(&sysu_table("星期一", "星期日", &row), "sysu"))
+    );
 }
 
 #[test]
 fn sysu_rejects_cell_crossing_day_boundary_and_missing_spans() {
-    let row = format!("<tr><td colspan='3' rowspan='1'>{}</td></tr>", sysu_entry("数学", "1-5单周"));
-    assert_eq!(BTreeSet::new(), actual(&imported(&sysu_table("星期一", "星期日", &row), "sysu")));
+    let row = format!(
+        "<tr><td colspan='3' rowspan='1'>{}</td></tr>",
+        sysu_entry("数学", "1-5单周")
+    );
+    assert_eq!(
+        BTreeSet::new(),
+        actual(&imported(&sysu_table("星期一", "星期日", &row), "sysu"))
+    );
 }
 
 #[test]

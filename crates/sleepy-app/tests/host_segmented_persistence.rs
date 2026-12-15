@@ -17,8 +17,14 @@ fn prefs() -> AppPrefs<JsonFilePrefs> {
 fn read_seeds_from_prefs_defaults_matching_baseline() {
     let mut p = prefs();
     // 基线默认: grid_sub_info="room"(AppPrefs.kt:469), holiday_style="grey"(:1082)。
-    assert_eq!(read_segmented(&mut p, "settings_grid_sub_info").as_deref(), Some("room"));
-    assert_eq!(read_segmented(&mut p, "settings_holiday_style").as_deref(), Some("grey"));
+    assert_eq!(
+        read_segmented(&mut p, "settings_grid_sub_info").as_deref(),
+        Some("room")
+    );
+    assert_eq!(
+        read_segmented(&mut p, "settings_holiday_style").as_deref(),
+        Some("grey")
+    );
     // 非持久化行(无 core 对位键) → None, 宿主回退首项本地态。
     assert_eq!(read_segmented(&mut p, "settings_unknown_row"), None);
 }
@@ -28,8 +34,14 @@ fn read_returns_stored_value_not_first_option() {
     let mut p = prefs();
     p.set_grid_sub_info("none");
     p.set_holiday_style("strikethrough");
-    assert_eq!(read_segmented(&mut p, "settings_grid_sub_info").as_deref(), Some("none"));
-    assert_eq!(read_segmented(&mut p, "settings_holiday_style").as_deref(), Some("strikethrough"));
+    assert_eq!(
+        read_segmented(&mut p, "settings_grid_sub_info").as_deref(),
+        Some("none")
+    );
+    assert_eq!(
+        read_segmented(&mut p, "settings_holiday_style").as_deref(),
+        Some("strikethrough")
+    );
 }
 
 #[test]
@@ -37,7 +49,11 @@ fn write_goes_through_typed_setters_and_reports_persisted_rows() {
     let mut p = prefs();
     assert!(write_segmented(&mut p, "settings_grid_sub_info", "teacher"));
     assert_eq!(p.get_grid_sub_info(), "teacher");
-    assert!(write_segmented(&mut p, "settings_holiday_style", "strikethrough"));
+    assert!(write_segmented(
+        &mut p,
+        "settings_holiday_style",
+        "strikethrough"
+    ));
     assert_eq!(p.get_holiday_style(), "strikethrough");
     // 无对位键的行不写(返回 false, 宿主只留本地态)。
     assert!(!write_segmented(&mut p, "settings_unknown_row", "x"));
@@ -50,14 +66,26 @@ fn write_invalid_value_panics_via_core_single_point() {
         let mut p = prefs();
         write_segmented(&mut p, "settings_grid_sub_info", "bogus");
     });
-    assert!(result.is_err(), "非法值必须经 core setter assert 崩溃, 禁宽松通道");
+    assert!(
+        result.is_err(),
+        "非法值必须经 core setter assert 崩溃, 禁宽松通道"
+    );
 }
 
 #[test]
 fn main_wires_prefs_seed_write_through_and_persist() {
     // GUI 禁跑 → 源扫描锁接线: Segmented 臂必须消费 prefs 播种+写穿+落盘。
     let src = include_str!("../src/main.rs");
-    assert!(src.contains("read_segmented("), "选中态初值必须从 prefs 读, 禁恒首项");
-    assert!(src.contains("write_segmented("), "点击必须写穿 core typed setter");
-    assert!(src.contains(".persist()"), "写穿后必须显式落盘(基线 apply 对位)");
+    assert!(
+        src.contains("read_segmented("),
+        "选中态初值必须从 prefs 读, 禁恒首项"
+    );
+    assert!(
+        src.contains("write_segmented("),
+        "点击必须写穿 core typed setter"
+    );
+    assert!(
+        src.contains(".persist()"),
+        "写穿后必须显式落盘(基线 apply 对位)"
+    );
 }

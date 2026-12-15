@@ -22,12 +22,16 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
 
 /// 解析成功路径(空数组/401/data 非数组 → 空)。
 fn generate_value(root: &Value) -> Vec<Course> {
-    let Some(root) = root.as_object() else { return Vec::new() };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
     let grids = extract_grids(root);
     let mut seen: HashSet<String> = HashSet::new();
     let mut result: Vec<Course> = Vec::new();
     for grid in grids {
-        let Some(rows) = grid.get("courses").and_then(Value::as_array) else { continue };
+        let Some(rows) = grid.get("courses").and_then(Value::as_array) else {
+            continue;
+        };
         for el in rows {
             let Some(o) = el.as_object() else { continue };
             // kotlinx JsonObject.toString(): 紧凑序列化(键序差异只影响键本身,
@@ -49,20 +53,29 @@ fn generate_value(root: &Value) -> Vec<Course> {
                 continue;
             }
             let teacher = str_of("teacherName");
-            let room = [str_of("classroomNub"), str_of("classroomName"), str_of("location")]
-                .into_iter()
-                .find(|s| !c::is_blank(s))
-                .unwrap_or_default();
+            let room = [
+                str_of("classroomNub"),
+                str_of("classroomName"),
+                str_of("location"),
+            ]
+            .into_iter()
+            .find(|s| !c::is_blank(s))
+            .unwrap_or_default();
             let time_specs = parse_class_time(&str_of("classTime"));
             if time_specs.is_empty() {
                 continue;
             }
             let class_week = str_of("classWeek");
-            let spec = if c::is_blank(&class_week) { str_of("classWeekDetails") } else { class_week };
+            let spec = if c::is_blank(&class_week) {
+                str_of("classWeekDetails")
+            } else {
+                class_week
+            };
             let weeks = parse_week_spec(&spec);
             for (day, start_node, end_node) in time_specs {
                 for (sw, ew, ty) in week_runs(&weeks) {
-                    let mut course = Course::new(&name, &room, &teacher, day, start_node, end_node, sw, ew);
+                    let mut course =
+                        Course::new(&name, &room, &teacher, day, start_node, end_node, sw, ew);
                     course.course_type = ty;
                     result.push(course);
                 }
@@ -105,9 +118,13 @@ pub fn parse_class_time(v: &str) -> Vec<(i32, i32, i32)> {
     let mut specs = Vec::new();
     let mut i = 0;
     while i < rest.len() {
-        let Some(start) = c::to_int(&rest[i..i + 2]) else { return Vec::new() };
+        let Some(start) = c::to_int(&rest[i..i + 2]) else {
+            return Vec::new();
+        };
         let end = if i + 4 <= rest.len() {
-            let Some(end) = c::to_int(&rest[i + 2..i + 4]) else { return Vec::new() };
+            let Some(end) = c::to_int(&rest[i + 2..i + 4]) else {
+                return Vec::new();
+            };
             end
         } else {
             start
@@ -130,16 +147,24 @@ pub fn parse_week_spec(spec: &str) -> Vec<i32> {
             continue;
         }
         if let Some(range) = c::match_entire(r"(\d+)-(\d+)", t) {
-            let Some(lo) = c::to_int(&range[1]) else { continue };
-            let Some(hi) = c::to_int(&range[2]) else { continue };
+            let Some(lo) = c::to_int(&range[1]) else {
+                continue;
+            };
+            let Some(hi) = c::to_int(&range[2]) else {
+                continue;
+            };
             if (1..=30).contains(&lo) && (lo..=30).contains(&hi) {
                 for w in lo..=hi {
                     weeks.insert(w);
                 }
             }
         } else {
-            let Some(one) = c::match_entire(r"(\d+)", t) else { continue };
-            let Some(one) = c::to_int(&one[1]) else { continue };
+            let Some(one) = c::match_entire(r"(\d+)", t) else {
+                continue;
+            };
+            let Some(one) = c::to_int(&one[1]) else {
+                continue;
+            };
             if (1..=30).contains(&one) {
                 weeks.insert(one);
             }

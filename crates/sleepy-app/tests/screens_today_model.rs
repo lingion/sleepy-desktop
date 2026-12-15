@@ -57,7 +57,12 @@ fn own(id: i64, day: i32, start: &str, end: &str) -> Course {
 }
 
 fn table() -> TimeTable {
-    TimeTable { id: 1, name: "Term".into(), start_date: START.into(), ..TimeTable::default() }
+    TimeTable {
+        id: 1,
+        name: "Term".into(),
+        start_date: START.into(),
+        ..TimeTable::default()
+    }
 }
 
 struct FakeClock(NaiveDateTime);
@@ -97,7 +102,10 @@ fn vm(input: &TodayInput) -> TodayViewModel {
 #[test]
 fn filters_courses_to_requested_date_and_sorts_by_start_node() {
     let model = vm(&input(vec![c(3, 1, 5, 1), c(1, 1, 1, 2), c(2, 2, 1, 1)]));
-    assert_eq!(vec![1, 3], model.courses.iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 3],
+        model.courses.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
     assert_eq!(monday(), model.display_date);
     assert_eq!(2, model.courses.len());
 }
@@ -112,12 +120,18 @@ fn groups_by_group_id_preserving_first_seen_key_order() {
     }]));
     let keys = model.group_order.clone();
     assert_eq!(vec!["g1".to_string(), "g2".to_string()], keys);
-    assert_eq!(vec![1, 3], model.groups["g1"].iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 3],
+        model.groups["g1"].iter().map(|c| c.id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn no_current_table_yields_empty_even_with_courses() {
-    let model = vm(&TodayInput { current_table: None, ..input(vec![c(1, 1, 1, 2)]) });
+    let model = vm(&TodayInput {
+        current_table: None,
+        ..input(vec![c(1, 1, 1, 2)])
+    });
     assert!(model.courses.is_empty());
     assert!(model.rows.is_empty());
     assert!(model.groups.is_empty());
@@ -126,14 +140,24 @@ fn no_current_table_yields_empty_even_with_courses() {
 #[test]
 fn own_time_courses_normalized_before_lane_grouping_and_sorted_by_mapped_node() {
     // ownTime 08:55-09:40 映射到第 2 节, 应排在第 1 节课之后、第 5 节课之前。
-    let model = vm(&input(vec![c(5, 1, 5, 1), own(9, 1, "08:55", "09:40"), c(1, 1, 1, 2)]));
-    assert_eq!(vec![1, 9, 5], model.courses.iter().map(|c| c.id).collect::<Vec<_>>());
+    let model = vm(&input(vec![
+        c(5, 1, 5, 1),
+        own(9, 1, "08:55", "09:40"),
+        c(1, 1, 1, 2),
+    ]));
+    assert_eq!(
+        vec![1, 9, 5],
+        model.courses.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
     assert_eq!(2, model.courses[1].start_node);
 }
 
 #[test]
 fn unresolvable_time_json_still_sorts_and_groups_without_panic() {
-    let model = vm(&TodayInput { time_json: Some("not json".into()), ..input(vec![own(1, 1, "08:00", "09:00")]) });
+    let model = vm(&TodayInput {
+        time_json: Some("not json".into()),
+        ..input(vec![own(1, 1, "08:00", "09:00")])
+    });
     assert_eq!(1, model.courses.len());
     assert_eq!(1, model.rows.len());
 }
@@ -143,16 +167,35 @@ fn unresolvable_time_json_still_sorts_and_groups_without_panic() {
 #[test]
 fn transfer_moves_monday_courses_to_saturday_and_fixed_date_appends() {
     let saturday = monday() + chrono::Duration::days(5);
-    let fixed = Course { id: 2, group_id: "fixed".into(), fixed_date: Some(saturday.to_string()), ..c(2, 6, 1, 1) };
+    let fixed = Course {
+        id: 2,
+        group_id: "fixed".into(),
+        fixed_date: Some(saturday.to_string()),
+        ..c(2, 6, 1, 1)
+    };
     let transfers = vec![HolidayTransferEntry {
         source_date: monday(),
         target_date: saturday,
         segment_id: "holiday".into(),
     }];
-    let i = TodayInput { transfers, ..input(vec![c(1, 1, 1, 2), fixed]) };
-    assert!(vm(&TodayInput { today: monday(), ..i.clone() }).courses.is_empty());
-    let sat = vm(&TodayInput { today: saturday, ..i });
-    assert_eq!(vec![1, 2], sat.courses.iter().map(|c| c.id).collect::<Vec<_>>());
+    let i = TodayInput {
+        transfers,
+        ..input(vec![c(1, 1, 1, 2), fixed])
+    };
+    assert!(vm(&TodayInput {
+        today: monday(),
+        ..i.clone()
+    })
+    .courses
+    .is_empty());
+    let sat = vm(&TodayInput {
+        today: saturday,
+        ..i
+    });
+    assert_eq!(
+        vec![1, 2],
+        sat.courses.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
     // 展示日 = 请求日(周六), 取课日 = sourceDate(周一) → 周次与星期按 sourceDate。
     assert_eq!(saturday, sat.display_date);
     assert_eq!(1, sat.actual_week);
@@ -166,7 +209,14 @@ fn nearest_busy_day_target_used_when_status_matches_and_context_today_is_injecte
     let future = monday() + chrono::Duration::days(3);
     let mut i = input(vec![c(1, 4, 1, 1)]); // 周四有课, 今天(周一)无课
     i.week_display = Some(resolve(
-        START, 20, at(9, 0), &i.courses, DEFAULT_TIME_JSON, true, &i.transfers, i.trigger,
+        START,
+        20,
+        at(9, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &i.transfers,
+        i.trigger,
     ));
     let model = vm(&i);
     assert_eq!(future, model.display_date);
@@ -177,7 +227,16 @@ fn nearest_busy_day_target_used_when_status_matches_and_context_today_is_injecte
 #[test]
 fn stale_context_today_is_ignored() {
     let mut i = input(vec![c(1, 4, 1, 1)]);
-    let mut ctx = resolve(START, 20, at(9, 0), &i.courses, DEFAULT_TIME_JSON, true, &[], i.trigger);
+    let mut ctx = resolve(
+        START,
+        20,
+        at(9, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        i.trigger,
+    );
     ctx.today = monday() - chrono::Duration::days(1); // 昨日上下文(跨日过期)
     i.week_display = Some(ctx);
     let model = vm(&i);
@@ -189,7 +248,16 @@ fn stale_context_today_is_ignored() {
 #[test]
 fn disabled_nearest_switch_never_jumps() {
     let mut i = input(vec![c(1, 4, 1, 1)]);
-    i.week_display = Some(resolve(START, 20, at(9, 0), &i.courses, DEFAULT_TIME_JSON, false, &[], i.trigger));
+    i.week_display = Some(resolve(
+        START,
+        20,
+        at(9, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        false,
+        &[],
+        i.trigger,
+    ));
     let model = vm(&i);
     assert_eq!(monday(), model.display_date);
     assert!(!model.showing_nearest_busy_day);
@@ -199,8 +267,20 @@ fn disabled_nearest_switch_never_jumps() {
 fn show_today_override_returns_to_today_but_keeps_jump_back_available() {
     let future = monday() + chrono::Duration::days(3);
     let mut i = input(vec![c(1, 4, 1, 1)]);
-    i.week_display = Some(resolve(START, 20, at(9, 0), &i.courses, DEFAULT_TIME_JSON, true, &[], i.trigger));
-    let model = vm(&TodayInput { show_today_override: true, ..i });
+    i.week_display = Some(resolve(
+        START,
+        20,
+        at(9, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        i.trigger,
+    ));
+    let model = vm(&TodayInput {
+        show_today_override: true,
+        ..i
+    });
     assert_eq!(monday(), model.display_date);
     assert!(!model.showing_nearest_busy_day);
     assert!(model.can_jump_to_nearest_busy_day);
@@ -211,7 +291,16 @@ fn show_today_override_returns_to_today_but_keeps_jump_back_available() {
 #[test]
 fn ordinary_nearest_normal_context_has_no_jump_action() {
     let mut i = input(vec![c(1, 1, 1, 2)]);
-    i.week_display = Some(resolve(START, 20, at(8, 0), &i.courses, DEFAULT_TIME_JSON, true, &[], i.trigger));
+    i.week_display = Some(resolve(
+        START,
+        20,
+        at(8, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        i.trigger,
+    ));
     let model = vm(&i);
     assert_eq!(WeekDisplayStatus::Normal, i.week_display.unwrap().status);
     assert_eq!(None, model.nearest_target);
@@ -226,7 +315,10 @@ fn exactly_at_start_is_ongoing_exactly_at_end_is_finished() {
     let model = vm(&i);
     let ongoing = ongoing_course_ids(&model, at(8, 0));
     assert_eq!(vec![1], ongoing);
-    assert!(ongoing_course_ids(&model, at(9, 40)).is_empty(), "恰好下课瞬间不再进行中");
+    assert!(
+        ongoing_course_ids(&model, at(9, 40)).is_empty(),
+        "恰好下课瞬间不再进行中"
+    );
     assert!(ongoing_course_ids(&model, at(7, 59)).is_empty());
 }
 
@@ -234,8 +326,16 @@ fn exactly_at_start_is_ongoing_exactly_at_end_is_finished() {
 fn next_course_picks_earliest_upcoming_and_none_after_last() {
     let model = vm(&input(vec![c(2, 1, 5, 1), c(1, 1, 1, 2)]));
     assert_eq!(Some(1), next_course(&model, at(7, 0)).map(|c| c.id));
-    assert_eq!(Some(2), next_course(&model, at(8, 30)).map(|c| c.id), "进行中课的下一节 = 之后最近未开始");
-    assert_eq!(None, next_course(&model, at(14, 0)).map(|c| c.id), "恰好开始瞬间 start > now 不成立, 不算下一节");
+    assert_eq!(
+        Some(2),
+        next_course(&model, at(8, 30)).map(|c| c.id),
+        "进行中课的下一节 = 之后最近未开始"
+    );
+    assert_eq!(
+        None,
+        next_course(&model, at(14, 0)).map(|c| c.id),
+        "恰好开始瞬间 start > now 不成立, 不算下一节"
+    );
     assert_eq!(None, next_course(&model, at(23, 59)).map(|c| c.id));
     assert_eq!(None, next_course(&model, at(14, 1)).map(|c| c.id));
 }
@@ -257,18 +357,43 @@ fn own_time_end_of_day_boundary_and_empty_courses() {
 
     let model = vm(&input(vec![own(7, 1, "23:00", "23:59")]));
     assert_eq!(vec![7], ongoing_course_ids(&model, at(23, 30)));
-    assert_eq!(None, next_course(&model, at(23, 59)).map(|c| c.id), "跨午夜前最后一分钟结束即无下一节");
-    assert!(ongoing_course_ids(&model, at(0, 0)).is_empty(), "跨午夜不延续到次日 00:00");
+    assert_eq!(
+        None,
+        next_course(&model, at(23, 59)).map(|c| c.id),
+        "跨午夜前最后一分钟结束即无下一节"
+    );
+    assert!(
+        ongoing_course_ids(&model, at(0, 0)).is_empty(),
+        "跨午夜不延续到次日 00:00"
+    );
 }
 
 #[test]
 fn nearest_resolver_uses_strictly_greater_end_for_remaining() {
     // 基线 WeekDisplayResolver.kt:72: end > now 才算未结束 → 恰好下课瞬间跳转。
     let courses = vec![c(1, 1, 1, 2), c(2, 4, 1, 1)];
-    let ctx = resolve(START, 20, at(9, 40), &courses, DEFAULT_TIME_JSON, true, &[], NearestBusyDayTrigger::AfterClasses);
+    let ctx = resolve(
+        START,
+        20,
+        at(9, 40),
+        &courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        NearestBusyDayTrigger::AfterClasses,
+    );
     assert!(!ctx.today_has_remaining);
     assert_eq!(monday() + chrono::Duration::days(3), ctx.target_date);
-    let ctx = resolve(START, 20, at(9, 39), &courses, DEFAULT_TIME_JSON, true, &[], NearestBusyDayTrigger::AfterClasses);
+    let ctx = resolve(
+        START,
+        20,
+        at(9, 39),
+        &courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        NearestBusyDayTrigger::AfterClasses,
+    );
     assert!(ctx.today_has_remaining);
     assert_eq!(monday(), ctx.target_date);
 }
@@ -276,7 +401,16 @@ fn nearest_resolver_uses_strictly_greater_end_for_remaining() {
 #[test]
 fn empty_day_trigger_stays_on_today_even_after_classes_end() {
     let courses = vec![c(1, 1, 1, 2), c(2, 4, 1, 1)];
-    let ctx = resolve(START, 20, at(23, 0), &courses, DEFAULT_TIME_JSON, true, &[], NearestBusyDayTrigger::EmptyDay);
+    let ctx = resolve(
+        START,
+        20,
+        at(23, 0),
+        &courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        NearestBusyDayTrigger::EmptyDay,
+    );
     assert!(ctx.today_has_remaining);
     assert_eq!(monday(), ctx.target_date);
 }
@@ -285,12 +419,18 @@ fn empty_day_trigger_stays_on_today_even_after_classes_end() {
 
 #[test]
 fn before_start_and_after_end_semester_status_propagate_to_header_and_empty_state() {
-    let before = vm(&TodayInput { today: date(2026, 10, 26), ..input(vec![c(1, 1, 1, 1)]) });
+    let before = vm(&TodayInput {
+        today: date(2026, 10, 26),
+        ..input(vec![c(1, 1, 1, 1)])
+    });
     assert_eq!(SemesterStatus::BeforeStart, before.semester_status);
     assert_eq!(EmptyState::SemesterNotStarted, empty_state(&before));
     assert_eq!("学期未开始", semester_status_label(before.semester_status));
 
-    let after = vm(&TodayInput { today: date(2027, 4, 1), ..input(vec![c(1, 4, 1, 1)]) });
+    let after = vm(&TodayInput {
+        today: date(2027, 4, 1),
+        ..input(vec![c(1, 4, 1, 1)])
+    });
     assert_eq!(SemesterStatus::AfterEnd, after.semester_status);
     assert_eq!(SemesterStatus::AfterEnd, after.semester_status);
     assert_eq!(EmptyState::SemesterEnded, empty_state(&after));
@@ -306,7 +446,11 @@ fn semester_status_uses_course_date_when_transfer_hits() {
     let saturday = monday() + chrono::Duration::days(5);
     let i = TodayInput {
         today: saturday,
-        transfers: vec![HolidayTransferEntry { source_date: monday(), target_date: saturday, segment_id: "s".into() }],
+        transfers: vec![HolidayTransferEntry {
+            source_date: monday(),
+            target_date: saturday,
+            segment_id: "s".into(),
+        }],
         ..input(vec![c(1, 1, 1, 1)])
     };
     assert_eq!(SemesterStatus::InRange, vm(&i).semester_status);
@@ -315,7 +459,10 @@ fn semester_status_uses_course_date_when_transfer_hits() {
 #[test]
 fn invalid_start_date_falls_back_in_range_and_week_one() {
     let model = vm(&TodayInput {
-        current_table: Some(TimeTable { start_date: "not-a-date".into(), ..table() }),
+        current_table: Some(TimeTable {
+            start_date: "not-a-date".into(),
+            ..table()
+        }),
         ..input(vec![])
     });
     assert_eq!(SemesterStatus::InRange, model.semester_status);
@@ -340,7 +487,16 @@ fn header_texts_match_strings_xml_byte_for_byte() {
 #[test]
 fn nearest_busy_header_and_banner_texts() {
     let mut i = input(vec![c(1, 4, 1, 1)]);
-    i.week_display = Some(resolve(START, 20, at(9, 0), &i.courses, DEFAULT_TIME_JSON, true, &[], i.trigger));
+    i.week_display = Some(resolve(
+        START,
+        20,
+        at(9, 0),
+        &i.courses,
+        DEFAULT_TIME_JSON,
+        true,
+        &[],
+        i.trigger,
+    ));
     let model = vm(&i);
     let header = today_header(&model);
     assert_eq!("最近有课的一天 · 11月5日", header.title);
@@ -348,14 +504,20 @@ fn nearest_busy_header_and_banner_texts() {
     assert!(header.show_back_to_today);
     assert_eq!("回到今天", BACK_TO_TODAY);
 
-    let model = vm(&TodayInput { show_today_override: true, ..i });
+    let model = vm(&TodayInput {
+        show_today_override: true,
+        ..i
+    });
     assert!(today_header(&model).show_jump_to_nearest);
     assert!(!today_header(&model).show_back_to_today);
 }
 
 #[test]
 fn out_of_semester_week_chip_replaced_by_status() {
-    let before = vm(&TodayInput { today: date(2026, 10, 26), ..input(vec![]) });
+    let before = vm(&TodayInput {
+        today: date(2026, 10, 26),
+        ..input(vec![])
+    });
     assert_eq!("学期未开始", today_header(&before).week_chip);
     let zero = vm(&input(vec![]));
     assert_eq!("无课", today_header(&zero).count_chip);
@@ -402,21 +564,50 @@ fn card_node_range_and_node_time_when_not_own_time() {
 
 #[test]
 fn card_meta_absent_when_both_blank_and_single_field_not_joined() {
-    let blank = Course { teacher: "\u{2007}".into(), room: String::new(), ..c(1, 1, 1, 2) };
-    assert_eq!(None, course_card(&blank, Some(DEFAULT_TIME_JSON)).meta_text, "Kotlin isBlank 认 FIGURE SPACE");
-    let only_room = Course { room: "A203".into(), ..c(1, 1, 1, 2) };
-    assert_eq!(Some("A203".to_string()), course_card(&only_room, Some(DEFAULT_TIME_JSON)).meta_text);
-    let only_teacher = Course { teacher: "A".into(), ..c(1, 1, 1, 2) };
-    assert_eq!(Some("A".to_string()), course_card(&only_teacher, Some(DEFAULT_TIME_JSON)).meta_text);
+    let blank = Course {
+        teacher: "\u{2007}".into(),
+        room: String::new(),
+        ..c(1, 1, 1, 2)
+    };
+    assert_eq!(
+        None,
+        course_card(&blank, Some(DEFAULT_TIME_JSON)).meta_text,
+        "Kotlin isBlank 认 FIGURE SPACE"
+    );
+    let only_room = Course {
+        room: "A203".into(),
+        ..c(1, 1, 1, 2)
+    };
+    assert_eq!(
+        Some("A203".to_string()),
+        course_card(&only_room, Some(DEFAULT_TIME_JSON)).meta_text
+    );
+    let only_teacher = Course {
+        teacher: "A".into(),
+        ..c(1, 1, 1, 2)
+    };
+    assert_eq!(
+        Some("A".to_string()),
+        course_card(&only_teacher, Some(DEFAULT_TIME_JSON)).meta_text
+    );
 }
 
 #[test]
 fn card_time_absent_when_node_missing_and_no_time_json() {
-    assert_eq!(None, course_card(&c(1, 1, 99, 1), Some(DEFAULT_TIME_JSON)).time_text);
+    assert_eq!(
+        None,
+        course_card(&c(1, 1, 99, 1), Some(DEFAULT_TIME_JSON)).time_text
+    );
     assert_eq!(None, course_card(&c(1, 1, 1, 2), None).time_text);
-    let own_blank = Course { start_time: "  ".into(), ..own(1, 1, "  ", "9:35") };
+    let own_blank = Course {
+        start_time: "  ".into(),
+        ..own(1, 1, "  ", "9:35")
+    };
     // ownTime 但 startTime 空白 → 基线 :577 条件不满足, 回落节次时间。
-    assert_eq!(Some("08:00-08:45".to_string()), course_card(&own_blank, Some(DEFAULT_TIME_JSON)).time_text);
+    assert_eq!(
+        Some("08:00-08:45".to_string()),
+        course_card(&own_blank, Some(DEFAULT_TIME_JSON)).time_text
+    );
 }
 
 // ===== 时间解析严格性(Kotlin trim 口径, parseMinutesOfDay) =====
@@ -425,7 +616,11 @@ fn card_time_absent_when_node_missing_and_no_time_json() {
 fn time_end_minutes_uses_kotlin_trim_and_two_part_parse() {
     let i = input(vec![own(1, 1, "08:00", "\u{2007}09:40\u{2007}")]);
     let model = vm(&i);
-    assert_eq!(vec![1], ongoing_course_ids(&model, at(9, 30)), "FIGURE SPACE 包裹按 Kotlin trim 剥");
+    assert_eq!(
+        vec![1],
+        ongoing_course_ids(&model, at(9, 30)),
+        "FIGURE SPACE 包裹按 Kotlin trim 剥"
+    );
     let bad = vm(&input(vec![own(1, 1, "08:00", "09")]));
     assert!(ongoing_course_ids(&bad, at(8, 30)).is_empty());
     let overflow = vm(&input(vec![own(1, 1, "08:00", "24:00")]));
@@ -455,7 +650,13 @@ fn tomorrow_preview_empty_when_semester_over_and_ordered_when_found() {
 #[test]
 fn injected_clock_supplies_today_and_model_uses_it() {
     let clock = FakeClock(at(10, 0));
-    let model = vm(&TodayInput::from_clock(&clock, TodayInput { today: date(2000, 1, 1), ..input(vec![c(1, 1, 1, 2)]) }));
+    let model = vm(&TodayInput::from_clock(
+        &clock,
+        TodayInput {
+            today: date(2000, 1, 1),
+            ..input(vec![c(1, 1, 1, 2)])
+        },
+    ));
     assert_eq!(monday(), model.display_date);
     assert_eq!(1, model.courses.len());
     // 10:00 已过 1-2 节(08:00-09:40), 无进行中; 时钟只供 today。
@@ -478,7 +679,10 @@ fn next_course_picks_earliest_start_minutes_not_display_order() {
         "倒挂时必须选真实分钟最小的课(10:00 < 14:00), 而非展示序首个"
     );
     // 展示序未变(分栏仍按节次), 仅下一节口径改分钟最小。
-    assert_eq!(vec![2, 3], model.courses.iter().map(|c| c.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![2, 3],
+        model.courses.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -493,9 +697,19 @@ fn cross_midnight_and_zero_length_courses_excluded_from_time_calcs() {
     assert_eq!(None, course_window(&negative, tj), "e<s 负长 → None");
 
     let model = vm(&input(vec![cross, zero, negative]));
-    assert!(ongoing_course_ids(&model, at(23, 30)).is_empty(), "跨午夜课不进入进行中");
-    assert!(ongoing_course_ids(&model, at(23, 0)).is_empty(), "零长课恰好起点也不算进行中");
-    assert_eq!(None, next_course(&model, at(8, 0)).map(|c| c.id), "无效区间课不参与下一节");
+    assert!(
+        ongoing_course_ids(&model, at(23, 30)).is_empty(),
+        "跨午夜课不进入进行中"
+    );
+    assert!(
+        ongoing_course_ids(&model, at(23, 0)).is_empty(),
+        "零长课恰好起点也不算进行中"
+    );
+    assert_eq!(
+        None,
+        next_course(&model, at(8, 0)).map(|c| c.id),
+        "无效区间课不参与下一节"
+    );
 }
 
 #[test]
@@ -504,13 +718,30 @@ fn own_time_seconds_parse_failure_defaults_to_zero_locked() {
     // 秒段解析失败(非数字)归 0 怪癖 — 修"错"即回归, 本测试钉死。
     // 注意: ?: 0 只接 toIntOrNull 的 null(解析失败), 越界秒(99)仍被 :1038 范围检查拒绝。
     let weird_end = own(1, 1, "08:00:xx", "09:40:yy");
-    assert_eq!(Some((480, 580)), course_window(&weird_end, DEFAULT_TIME_JSON));
+    assert_eq!(
+        Some((480, 580)),
+        course_window(&weird_end, DEFAULT_TIME_JSON)
+    );
     let model = vm(&input(vec![weird_end]));
-    assert_eq!(vec![1], ongoing_course_ids(&model, at(8, 30)), "08:00:xx 按 08:00:00 解析, 08:30 进行中");
-    assert_eq!(vec![1], ongoing_course_ids(&model, at(9, 39)), "09:40:yy 按 09:40:00 解析");
+    assert_eq!(
+        vec![1],
+        ongoing_course_ids(&model, at(8, 30)),
+        "08:00:xx 按 08:00:00 解析, 08:30 进行中"
+    );
+    assert_eq!(
+        vec![1],
+        ongoing_course_ids(&model, at(9, 39)),
+        "09:40:yy 按 09:40:00 解析"
+    );
     assert!(ongoing_course_ids(&model, at(9, 40)).is_empty());
     // 对照一: 越界秒段不归 0, 整端 None(基线 :1038 second !in 0..59)。
-    assert_eq!(None, course_window(&own(2, 1, "08:00", "09:40:99"), DEFAULT_TIME_JSON));
+    assert_eq!(
+        None,
+        course_window(&own(2, 1, "08:00", "09:40:99"), DEFAULT_TIME_JSON)
+    );
     // 对照二: 小时段/分钟段解析失败仍 None(只有秒段有归 0 怪癖)。
-    assert_eq!(None, course_window(&own(3, 1, "08:xx:00", "09:40"), DEFAULT_TIME_JSON));
+    assert_eq!(
+        None,
+        course_window(&own(3, 1, "08:xx:00", "09:40"), DEFAULT_TIME_JSON)
+    );
 }

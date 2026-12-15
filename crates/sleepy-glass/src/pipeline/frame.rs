@@ -29,12 +29,22 @@ pub struct RtSpec {
 pub fn rt_spec(_kind: RtKind, size_px: [f32; 2]) -> RtSpec {
     let w = size_px[0].ceil().max(1.0) as u32;
     let h = size_px[1].ceil().max(1.0) as u32;
-    RtSpec { width: w, height: h, mip_level_count: 1, sample_count: 1 }
+    RtSpec {
+        width: w,
+        height: h,
+        mip_level_count: 1,
+        sample_count: 1,
+    }
 }
 
 /// uFrame 装配(LiquidGlassShader.kt build put("uFrame"),blob :291-296):
 /// (−originPx.x/density, −originPx.y/density, 1/density, 1/density)。
 /// framebuffer 物理 px → pane 本地 dp;(0,0) 恒指 pane 左上。
 pub fn frame_uniform(origin_px: [f32; 2], density: f32) -> [f32; 4] {
-    [-origin_px[0] / density, -origin_px[1] / density, 1.0 / density, 1.0 / density]
+    [
+        -origin_px[0] / density,
+        -origin_px[1] / density,
+        1.0 / density,
+        1.0 / density,
+    ]
 }

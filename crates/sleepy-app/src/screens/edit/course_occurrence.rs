@@ -33,7 +33,10 @@ pub fn merge_matching_rows(rows: &[Course]) -> Vec<Course> {
     // groupBy 保序: IndexMap 以首次出现序建桶, values 保持入序。
     let mut buckets: IndexMap<String, Vec<Course>> = IndexMap::new();
     for row in rows {
-        buckets.entry(bucket_key(row)).or_default().push(row.clone());
+        buckets
+            .entry(bucket_key(row))
+            .or_default()
+            .push(row.clone());
     }
     let mut out: Vec<Course> = Vec::new();
     for matching in buckets.values() {
@@ -75,7 +78,9 @@ fn bucket_key(row: &Course) -> String {
 }
 
 fn weeks_of(row: &Course) -> Vec<i32> {
-    (row.start_week..=row.end_week).filter(|&w| row.in_week(w)).collect()
+    (row.start_week..=row.end_week)
+        .filter(|&w| row.in_week(w))
+        .collect()
 }
 
 /// merge(:21-32): 周集不相交且并集能被某 type 的区间精确表达才合并;
@@ -93,7 +98,11 @@ fn merge_two(left: &Course, right: &Course) -> Option<Course> {
     weeks.extend(right_weeks.iter().copied());
     weeks.sort_unstable();
     weeks.dedup();
-    let retained = if id_rank(left) <= id_rank(right) { left } else { right };
+    let retained = if id_rank(left) <= id_rank(right) {
+        left
+    } else {
+        right
+    };
     let mut candidate = retained.clone();
     candidate.start_week = left.start_week.min(right.start_week);
     candidate.end_week = left.end_week.max(right.end_week);
@@ -114,7 +123,11 @@ fn merge_two(left: &Course, right: &Course) -> Option<Course> {
 }
 
 fn id_rank(c: &Course) -> i64 {
-    if c.id > 0 { c.id } else { i64::MAX }
+    if c.id > 0 {
+        c.id
+    } else {
+        i64::MAX
+    }
 }
 
 /// resolve(:49-54): fixedDate 优先解析; 否则调休反查; 当天被调走 → None。
@@ -127,7 +140,11 @@ pub fn resolve(
         Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?,
         None => course_date_for_date(date, transfers)?,
     };
-    Some(CourseOccurrence { course: course.clone(), source_date: source, display_date: date })
+    Some(CourseOccurrence {
+        course: course.clone(),
+        source_date: source,
+        display_date: date,
+    })
 }
 
 /// without(:57-68): 恰好移除一个实际教学周, 保留单双周与其余字段。
@@ -139,10 +156,7 @@ pub fn without(course: &Course, source_date: NaiveDate, start_date: &str) -> Vec
     }
     let week = current_week(start_date, source_date);
     assert!(course.day == weekday(source_date) && course.in_week(week));
-    let ranges: [(i32, i32); 2] = [
-        (course.start_week, week - 1),
-        (week + 1, course.end_week),
-    ];
+    let ranges: [(i32, i32); 2] = [(course.start_week, week - 1), (week + 1, course.end_week)];
     let mut rows: Vec<Course> = Vec::new();
     for (lo, hi) in ranges {
         let weeks: Vec<i32> = (lo..=hi).filter(|&w| course.in_week(w)).collect();
@@ -174,7 +188,11 @@ pub fn at_date(course: &Course, date: NaiveDate, table: &TimeTable, fixed: bool)
     row.start_week = week;
     row.end_week = week;
     row.week_type = 0;
-    row.fixed_date = if fixed { Some(date.format("%Y-%m-%d").to_string()) } else { None };
+    row.fixed_date = if fixed {
+        Some(date.format("%Y-%m-%d").to_string())
+    } else {
+        None
+    };
     row
 }
 
@@ -229,7 +247,11 @@ pub fn conflict_details(
             ));
         }
         for d in details {
-            out.push(format!("{} · {}", date.format("%Y-%m-%d"), format_detail(&d, template)));
+            out.push(format!(
+                "{} · {}",
+                date.format("%Y-%m-%d"),
+                format_detail(&d, template)
+            ));
         }
     }
     // distinct 保序。

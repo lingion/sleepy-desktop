@@ -43,7 +43,13 @@ pub fn resolve(source: &str, ty: Option<&str>, school_name: &str, captured: &[Ro
 
 /// `month` in the Kotlin original comes from LocalDate.now(AppClock); tests
 /// inject a fixed date, production reads the business clock.
-pub fn resolve_at(source: &str, ty: Option<&str>, school_name: &str, captured: &[Row], today: NaiveDate) -> Vec<Row> {
+pub fn resolve_at(
+    source: &str,
+    ty: Option<&str>,
+    school_name: &str,
+    captured: &[Row],
+    today: NaiveDate,
+) -> Vec<Row> {
     if !captured.is_empty() {
         return captured.to_vec();
     }
@@ -51,7 +57,10 @@ pub fn resolve_at(source: &str, ty: Option<&str>, school_name: &str, captured: &
     if ty == "eams5" && school_name.contains("安徽大学") {
         return ahu_resolve(source);
     }
-    if matches!(ty, "ecupl_script" | "ecupl" | "ecupl_super" | "classic_eams") {
+    if matches!(
+        ty,
+        "ecupl_script" | "ecupl" | "ecupl_super" | "classic_eams"
+    ) {
         let annual_selected = matches!(ty, "ecupl" | "ecupl_super")
             && ecupl::annual_has_data(source)
             && ecupl::re_list_table_contains(source)
@@ -135,11 +144,7 @@ pub fn resolve_at(source: &str, ty: Option<&str>, school_name: &str, captured: &
             } else {
                 &["08:45-09:30", "09:35-10:20", "10:30-11:15", "11:20-12:05"]
             };
-            morning
-                .iter()
-                .chain(FSTVC_COMMON.iter())
-                .copied()
-                .collect()
+            morning.iter().chain(FSTVC_COMMON.iter()).copied().collect()
         }
         _ => return Vec::new(),
     };
@@ -194,49 +199,127 @@ fn postgrad_resolve(ty: &str) -> Vec<Row> {
 // ---- Static clock tables, verbatim ----
 
 const WIST_PERIODS: [&str; 12] = [
-    "08:10-08:55", "09:05-09:50", "10:10-10:55", "11:05-11:50",
-    "12:30-13:10", "13:20-14:00", "14:00-14:45", "14:55-15:40", "16:00-16:45",
-    "16:55-17:40", "19:00-19:45", "19:55-20:40",
+    "08:10-08:55",
+    "09:05-09:50",
+    "10:10-10:55",
+    "11:05-11:50",
+    "12:30-13:10",
+    "13:20-14:00",
+    "14:00-14:45",
+    "14:55-15:40",
+    "16:00-16:45",
+    "16:55-17:40",
+    "19:00-19:45",
+    "19:55-20:40",
 ];
 
 const QZ_FSPT_PERIODS: [&str; 12] = [
-    "08:40-09:20", "09:25-10:05", "10:25-11:05", "11:10-11:50",
-    "14:00-14:40", "14:45-15:25", "15:45-16:25", "16:30-17:10",
-    "19:00-19:40", "19:45-20:25", "20:35-21:15", "21:20-22:00",
+    "08:40-09:20",
+    "09:25-10:05",
+    "10:25-11:05",
+    "11:10-11:50",
+    "14:00-14:40",
+    "14:45-15:25",
+    "15:45-16:25",
+    "16:30-17:10",
+    "19:00-19:40",
+    "19:45-20:25",
+    "20:35-21:15",
+    "21:20-22:00",
 ];
 
 const GDBH_PERIODS: [&str; 10] = [
-    "08:25-09:10", "09:20-10:05", "10:25-11:10", "11:20-12:05",
-    "15:00-15:45", "15:55-16:40", "17:00-17:45", "17:55-18:40", "19:40-20:25", "20:35-21:20",
+    "08:25-09:10",
+    "09:20-10:05",
+    "10:25-11:10",
+    "11:20-12:05",
+    "15:00-15:45",
+    "15:55-16:40",
+    "17:00-17:45",
+    "17:55-18:40",
+    "19:40-20:25",
+    "20:35-21:20",
 ];
 
 const FSTVC_COMMON: [&str; 8] = [
-    "13:50-14:35", "14:40-15:25", "15:35-16:20", "16:25-17:10",
-    "18:30-19:15", "19:25-20:10", "20:20-21:05", "21:15-22:00",
+    "13:50-14:35",
+    "14:40-15:25",
+    "15:35-16:20",
+    "16:25-17:10",
+    "18:30-19:15",
+    "19:25-20:10",
+    "20:20-21:05",
+    "21:15-22:00",
 ];
 
 const FIRST_BATCH_MAJORS: [&str; 18] = [
-    "软件技术", "移动互联应用技术", "信息安全技术应用", "智能产品开发与应用",
-    "人工智能技术应用", "建设工程管理", "建筑室内设计", "工程造价", "建筑智能化工程技术", "智能建造技术",
-    "现代通信技术", "现代移动通信技术", "智能互联网络技术", "网络规划与优化技术", "大数据技术", "区块链技术应用",
-    "云计算技术应用", "工业软件开发技术",
+    "软件技术",
+    "移动互联应用技术",
+    "信息安全技术应用",
+    "智能产品开发与应用",
+    "人工智能技术应用",
+    "建设工程管理",
+    "建筑室内设计",
+    "工程造价",
+    "建筑智能化工程技术",
+    "智能建造技术",
+    "现代通信技术",
+    "现代移动通信技术",
+    "智能互联网络技术",
+    "网络规划与优化技术",
+    "大数据技术",
+    "区块链技术应用",
+    "云计算技术应用",
+    "工业软件开发技术",
 ];
 
 const SUES_PERIODS: [&str; 15] = [
-    "08:15-08:55", "08:55-09:35", "09:55-10:40", "10:40-11:35", "11:35-12:20",
-    "13:20-14:00", "14:00-14:40", "15:00-15:40", "15:40-16:20", "16:35-17:15", "17:15-17:55",
-    "18:10-18:50", "18:50-19:30", "19:35-20:15", "20:20-21:00",
+    "08:15-08:55",
+    "08:55-09:35",
+    "09:55-10:40",
+    "10:40-11:35",
+    "11:35-12:20",
+    "13:20-14:00",
+    "14:00-14:40",
+    "15:00-15:40",
+    "15:40-16:20",
+    "16:35-17:15",
+    "17:15-17:55",
+    "18:10-18:50",
+    "18:50-19:30",
+    "19:35-20:15",
+    "20:20-21:00",
 ];
 
 const SHU_PERIODS: [&str; 12] = [
-    "08:00-08:45", "08:55-09:40", "10:00-10:45", "10:55-11:40", "13:00-13:45", "13:55-14:40",
-    "15:00-15:45", "15:55-16:40", "18:00-18:45", "18:55-19:40", "20:00-20:45", "20:55-21:40",
+    "08:00-08:45",
+    "08:55-09:40",
+    "10:00-10:45",
+    "10:55-11:40",
+    "13:00-13:45",
+    "13:55-14:40",
+    "15:00-15:45",
+    "15:55-16:40",
+    "18:00-18:45",
+    "18:55-19:40",
+    "20:00-20:45",
+    "20:55-21:40",
 ];
 
 const SHSMU_PERIODS: [(&str, &str); 13] = [
-    ("08:00", "08:40"), ("08:50", "09:30"), ("09:40", "10:20"), ("10:30", "11:10"),
-    ("11:20", "12:00"), ("13:30", "14:10"), ("14:20", "15:00"), ("15:10", "15:50"),
-    ("16:00", "16:40"), ("16:50", "17:30"), ("17:40", "18:20"), ("18:30", "19:10"), ("19:20", "20:00"),
+    ("08:00", "08:40"),
+    ("08:50", "09:30"),
+    ("09:40", "10:20"),
+    ("10:30", "11:10"),
+    ("11:20", "12:00"),
+    ("13:30", "14:10"),
+    ("14:20", "15:00"),
+    ("15:10", "15:50"),
+    ("16:00", "16:40"),
+    ("16:50", "17:30"),
+    ("17:40", "18:20"),
+    ("18:30", "19:10"),
+    ("19:20", "20:00"),
 ];
 
 pub fn shsmu_periods() -> Vec<Row> {
@@ -250,7 +333,9 @@ pub fn shsmu_periods() -> Vec<Row> {
 // ---- JwAhuSourcePeriods ----
 
 pub fn ahu_resolve(source: &str) -> Vec<Row> {
-    let Some(root) = orgjson::strict_object(source) else { return Vec::new() };
+    let Some(root) = orgjson::strict_object(source) else {
+        return Vec::new();
+    };
     let units = match root.get("timeTableLayout") {
         Some(Value::Object(layout)) => match layout.get("courseUnitList") {
             Some(Value::Array(items)) => items,
@@ -266,14 +351,22 @@ pub fn ahu_resolve(source: &str) -> Vec<Row> {
     let mut periods: Vec<Row> = Vec::new();
     for row in units {
         // A bad source row invalidates its matrix; never skip it and shift later periods.
-        let Value::Object(row) = row else { return Vec::new() };
-        let Some(index) = ahu_integer(row, "indexNo") else { return Vec::new() };
+        let Value::Object(row) = row else {
+            return Vec::new();
+        };
+        let Some(index) = ahu_integer(row, "indexNo") else {
+            return Vec::new();
+        };
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&index) || indices.contains(&index) {
             return Vec::new();
         }
         indices.push(index);
-        let Some(start) = ahu_integer(row, "startTime").and_then(ahu_clock) else { return Vec::new() };
-        let Some(end) = ahu_integer(row, "endTime").and_then(ahu_clock) else { return Vec::new() };
+        let Some(start) = ahu_integer(row, "startTime").and_then(ahu_clock) else {
+            return Vec::new();
+        };
+        let Some(end) = ahu_integer(row, "endTime").and_then(ahu_clock) else {
+            return Vec::new();
+        };
         if !Course::is_valid_time_range(&start, &end) {
             return Vec::new();
         }
@@ -306,8 +399,12 @@ fn ahu_clock(value: i32) -> Option<String> {
 
 pub fn ecupl_annual_periods(source: &str) -> Vec<Row> {
     let doc = Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, "table.listTable") else { return Vec::new() };
-    let Some(row) = html::element_select_first(table, "tr") else { return Vec::new() };
+    let Some(table) = html::select_first(&doc, "table.listTable") else {
+        return Vec::new();
+    };
+    let Some(row) = html::element_select_first(table, "tr") else {
+        return Vec::new();
+    };
     let cells = html::element_select(row, "td");
     let cells = &cells[1.min(cells.len())..];
     if cells.is_empty() {
@@ -319,7 +416,8 @@ pub fn ecupl_annual_periods(source: &str) -> Vec<Row> {
         let raw = html::text(*cell);
         let text = grammar::kotlin_trim(&raw);
         let Some(caps) = time_pair.captures(text).ok().flatten().filter(|c| {
-            c.get(0).is_some_and(|m| m.start() == 0 && m.end() == text.len())
+            c.get(0)
+                .is_some_and(|m| m.start() == 0 && m.end() == text.len())
         }) else {
             return Vec::new();
         };
@@ -357,21 +455,35 @@ const NWPU_YOUYI_SUMMER: &str = "08:00-08:50 09:00-09:50 10:10-11:00 11:10-12:00
 
 pub fn nwpu_post_periods(source: &str, month: i32) -> Vec<Row> {
     let doc = Html::parse_document(source);
-    let Some(table) = html::select_first(&doc, "#sample-table-1") else { return Vec::new() };
-    let Some(header_row) = html::element_select_first(table, "thead tr") else { return Vec::new() };
-    let headers: Vec<String> = html::element_select(header_row, "th").into_iter().map(html::text).collect();
+    let Some(table) = html::select_first(&doc, "#sample-table-1") else {
+        return Vec::new();
+    };
+    let Some(header_row) = html::element_select_first(table, "thead tr") else {
+        return Vec::new();
+    };
+    let headers: Vec<String> = html::element_select(header_row, "th")
+        .into_iter()
+        .map(html::text)
+        .collect();
     let Some(time_column) = headers.iter().position(|h| h.contains("上课时间")) else {
         return Vec::new();
     };
     let times: Vec<String> = html::element_select(table, "tbody tr")
         .into_iter()
-        .filter_map(|row| html::element_select(row, "td").get(time_column).map(|c| html::text(*c)))
+        .filter_map(|row| {
+            html::element_select(row, "td")
+                .get(time_column)
+                .map(|c| html::text(*c))
+        })
         .collect();
     if times.is_empty() {
         return Vec::new();
     }
     let changan = times.iter().filter(|t| t.contains("长安")).count();
-    let youyi = times.iter().filter(|t| !t.contains("长安") && t.contains("友谊")).count();
+    let youyi = times
+        .iter()
+        .filter(|t| !t.contains("长安") && t.contains("友谊"))
+        .count();
     let ranges = if changan >= youyi {
         NWPU_CHANGAN
     } else if (5..=9).contains(&month) {

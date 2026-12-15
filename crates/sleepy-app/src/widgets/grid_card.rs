@@ -22,7 +22,11 @@ pub use sleepy_glass::vertical::tokenize::{tokenize_name, NameToken, TokenType};
 /// colorless → grey?153:255; 否则 grey?120:200。
 pub fn card_alpha(colorless: bool, is_grey: bool) -> i32 {
     let alpha = if colorless {
-        if is_grey { CARD_FILL_ALPHA_COLORLESS_GREY } else { CARD_FILL_ALPHA_COLORLESS_NORMAL }
+        if is_grey {
+            CARD_FILL_ALPHA_COLORLESS_GREY
+        } else {
+            CARD_FILL_ALPHA_COLORLESS_NORMAL
+        }
     } else if is_grey {
         CARD_FILL_ALPHA_GREY
     } else {
@@ -41,7 +45,11 @@ pub fn is_dark_on(color: u32) -> bool {
 
 /// textColor(renderBitmap :743): 暗底白字, 亮底 0xFF1D1B20。
 pub fn text_color_on(base_color: u32) -> u32 {
-    if is_dark_on(base_color) { 0xFFFF_FFFF } else { 0xFF1D_1B20 }
+    if is_dark_on(base_color) {
+        0xFFFF_FFFF
+    } else {
+        0xFF1D_1B20
+    }
 }
 
 /// 餐段检测行 → 显示行(renderBitmap :259-267): slots.indexOfLast { nodeEnd == leftNode };
@@ -66,8 +74,12 @@ pub fn meal_break_display_map(
 ) -> Vec<(usize, i32)> {
     let mut out: Vec<(usize, i32)> = Vec::new();
     for (after_row_index, minutes) in detected {
-        let Some(left_node) = configured_row_nodes.get(*after_row_index).copied() else { continue };
-        let Some(display_index) = meal_break_display_index(displayed_node_ends, left_node) else { continue };
+        let Some(left_node) = configured_row_nodes.get(*after_row_index).copied() else {
+            continue;
+        };
+        let Some(display_index) = meal_break_display_index(displayed_node_ends, left_node) else {
+            continue;
+        };
         if let Some(entry) = out.iter_mut().find(|(idx, _)| *idx == display_index) {
             entry.1 = *minutes as i32;
         } else {

@@ -50,19 +50,66 @@ struct Config {
 
 impl Variant {
     fn config(self) -> Config {
-        let base = Config { table_name: "kbcontent", school_mapping: false, school_type: None, name_mode: NameMode::Base, hook: ConvertHook::None };
+        let base = Config {
+            table_name: "kbcontent",
+            school_mapping: false,
+            school_type: None,
+            name_mode: NameMode::Base,
+            hook: ConvertHook::None,
+        };
         match self {
             Variant::Base | Variant::WithNode => base,
-            Variant::Crazy => Config { table_name: "kbcontent1", ..base },
-            Variant::Br => Config { name_mode: NameMode::Br, ..base },
-            Variant::SingleNode => Config { school_mapping: true, school_type: Some("qz_single_node"), ..base },
-            Variant::Njust => Config { school_mapping: true, school_type: Some("qz_njust"), ..base },
-            Variant::Wit => Config { table_name: "kbcontent1", school_mapping: true, school_type: Some("qz_wit"), ..base },
-            Variant::Ecust => Config { school_mapping: true, school_type: Some("qz_ecust"), ..base },
-            Variant::Ahut => Config { table_name: "kbcontent1", school_mapping: true, school_type: Some("qz_ahut"), ..base },
-            Variant::Bjfu => Config { school_mapping: true, school_type: Some("qz_bjfu"), name_mode: NameMode::Br, ..base },
-            Variant::Fspt => Config { school_mapping: true, hook: ConvertHook::Fspt, ..base },
-            Variant::Ustb => Config { school_mapping: true, hook: ConvertHook::Ustb, ..base },
+            Variant::Crazy => Config {
+                table_name: "kbcontent1",
+                ..base
+            },
+            Variant::Br => Config {
+                name_mode: NameMode::Br,
+                ..base
+            },
+            Variant::SingleNode => Config {
+                school_mapping: true,
+                school_type: Some("qz_single_node"),
+                ..base
+            },
+            Variant::Njust => Config {
+                school_mapping: true,
+                school_type: Some("qz_njust"),
+                ..base
+            },
+            Variant::Wit => Config {
+                table_name: "kbcontent1",
+                school_mapping: true,
+                school_type: Some("qz_wit"),
+                ..base
+            },
+            Variant::Ecust => Config {
+                school_mapping: true,
+                school_type: Some("qz_ecust"),
+                ..base
+            },
+            Variant::Ahut => Config {
+                table_name: "kbcontent1",
+                school_mapping: true,
+                school_type: Some("qz_ahut"),
+                ..base
+            },
+            Variant::Bjfu => Config {
+                school_mapping: true,
+                school_type: Some("qz_bjfu"),
+                name_mode: NameMode::Br,
+                ..base
+            },
+            Variant::Fspt => Config {
+                school_mapping: true,
+                hook: ConvertHook::Fspt,
+                ..base
+            },
+            Variant::Ustb => Config {
+                school_mapping: true,
+                hook: ConvertHook::Ustb,
+                ..base
+            },
         }
     }
 }
@@ -130,13 +177,19 @@ fn parent_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 }
 
 fn closest_table_id(el: ElementRef<'_>) -> Option<ego_tree::NodeId> {
-    parent_elements(el).into_iter().find(|p| p.value().name() == "table").map(|p| p.id())
+    parent_elements(el)
+        .into_iter()
+        .find(|p| p.value().name() == "table")
+        .map(|p| p.id())
 }
 
 /// JwQzParser.parseCourseName: 课名行取第一段(按 title 属性截断, br 拆行)。
 fn parse_course_name(cfg: &Config, info_str: &str) -> String {
     if cfg.name_mode == NameMode::Br {
-        let head = info_str.split_once("<br>").map(|(a, _)| a).unwrap_or(info_str);
+        let head = info_str
+            .split_once("<br>")
+            .map(|(a, _)| a)
+            .unwrap_or(info_str);
         return c::trim(&c::text(Html::parse_fragment(head).root_element())).to_string();
     }
     let cut = super::common::java_regex(r"<(?:font|span)\b[^>]*\btitle\s*=");
@@ -147,11 +200,16 @@ fn parse_course_name(cfg: &Config, info_str: &str) -> String {
         .map(|part| c::trim(&c::text(Html::parse_fragment(part).root_element())).to_string())
         .filter(|line| !c::is_blank(line))
         .collect();
-    let Some(first) = lines.first() else { return String::new() };
+    let Some(first) = lines.first() else {
+        return String::new();
+    };
     if first.starts_with("节次:") {
         if let Some(hit) = lines.iter().find(|line| line.contains("学时]")) {
             let before_bracket = hit.split_once('[').map(|(a, _)| a).unwrap_or(hit);
-            let before_serial = before_bracket.split_once("课序号").map(|(a, _)| a).unwrap_or(before_bracket);
+            let before_serial = before_bracket
+                .split_once("课序号")
+                .map(|(a, _)| a)
+                .unwrap_or(before_bracket);
             return c::trim(before_serial).to_string();
         }
         return lines
@@ -162,19 +220,36 @@ fn parse_course_name(cfg: &Config, info_str: &str) -> String {
             .unwrap_or_default();
     }
     let joined = lines.join(" ");
-    c::trim(joined.split_once("课序号").map(|(a, _)| a).unwrap_or(&joined)).to_string()
+    c::trim(
+        joined
+            .split_once("课序号")
+            .map(|(a, _)| a)
+            .unwrap_or(&joined),
+    )
+    .to_string()
 }
 
 fn row_nodes(cfg: &Config, row: i32) -> (i32, i32) {
     let linear = || (row * 2 - 1, row * 2);
-    let Some(school) = cfg.school_type else { return linear() };
+    let Some(school) = cfg.school_type else {
+        return linear();
+    };
     if school == "qz_single_node" {
         return (row, row);
     }
     let mapping: &[(i32, i32)] = match school {
         "qz_njust" => &[(1, 3), (4, 5), (6, 7), (8, 10), (11, 13)],
         "qz_wit" => &[(1, 2), (3, 4), (6, 7), (8, 9), (10, 12)],
-        "qz_ecust" => &[(1, 2), (3, 4), (4, 4), (5, 6), (7, 8), (8, 8), (9, 10), (11, 12)],
+        "qz_ecust" => &[
+            (1, 2),
+            (3, 4),
+            (4, 4),
+            (5, 6),
+            (7, 8),
+            (8, 8),
+            (9, 10),
+            (11, 12),
+        ],
         "qz_ahut" => &[(1, 2), (3, 4), (5, 6), (7, 8), (9, 11), (12, 12)],
         "qz_bjfu" => &[(1, 2), (3, 4), (5, 5), (6, 7), (8, 9), (10, 11), (12, 12)],
         _ => &[],
@@ -182,7 +257,10 @@ fn row_nodes(cfg: &Config, row: i32) -> (i32, i32) {
     if row < 1 {
         return linear();
     }
-    mapping.get((row - 1) as usize).copied().unwrap_or_else(linear)
+    mapping
+        .get((row - 1) as usize)
+        .copied()
+        .unwrap_or_else(linear)
 }
 
 /// JwQzParser.parseNodes: 紧凑四位数/区间/离散节次, 任一非法整体作废。
@@ -202,18 +280,30 @@ fn parse_nodes(text: &str) -> Vec<(i32, i32)> {
     let ws = super::common::java_regex(r"\s+");
     for part in regex_split(&super::common::java_regex(r"[,，、]"), &cleaned) {
         let token = regex_remove(ws, &part);
-        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &token) else { return Vec::new() };
+        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &token) else {
+            return Vec::new();
+        };
         let packed = range[2].is_empty() && token.chars().count() == 4;
-        let start_text = if packed { token.chars().take(2).collect::<String>() } else { range[1].clone() };
-        let Some(start) = c::to_int(&start_text) else { return Vec::new() };
+        let start_text = if packed {
+            token.chars().take(2).collect::<String>()
+        } else {
+            range[1].clone()
+        };
+        let Some(start) = c::to_int(&start_text) else {
+            return Vec::new();
+        };
         let end = if packed {
             let tail_text: String = token.chars().skip(token.chars().count() - 2).collect();
-            let Some(end) = c::to_int(&tail_text) else { return Vec::new() };
+            let Some(end) = c::to_int(&tail_text) else {
+                return Vec::new();
+            };
             end
         } else if range[2].is_empty() {
             start
         } else {
-            let Some(end) = c::to_int(&range[2]) else { return Vec::new() };
+            let Some(end) = c::to_int(&range[2]) else {
+                return Vec::new();
+            };
             end
         };
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&start)
@@ -275,9 +365,15 @@ fn convert_cfg(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<C
         ConvertHook::None => convert_core(cfg, day, node_count, info_str),
         ConvertHook::Fspt => {
             let mut dom = Dom::parse_fragment(info_str);
-            let Some(time_id) = dom.first_by_attr("title", "周次(节次)") else { return Vec::new() };
+            let Some(time_id) = dom.first_by_attr("title", "周次(节次)") else {
+                return Vec::new();
+            };
             let time_text = c::text(dom.el(time_id)).to_string();
-            let before = time_text.split_once('[').map(|(a, _)| a).unwrap_or(&time_text).replace("(周)", "周");
+            let before = time_text
+                .split_once('[')
+                .map(|(a, _)| a)
+                .unwrap_or(&time_text)
+                .replace("(周)", "周");
             dom.set_text(time_id, &before);
             for id in dom.all_by_attr("title", "节次") {
                 dom.remove(id);
@@ -286,12 +382,17 @@ fn convert_cfg(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<C
         }
         ConvertHook::Ustb => {
             let mut dom = Dom::parse_fragment(info_str);
-            let Some(room_id) = dom.first_by_attr("title", "教室") else { return Vec::new() };
+            let Some(room_id) = dom.first_by_attr("title", "教室") else {
+                return Vec::new();
+            };
             let nbsp = super::common::java_regex(r"(?:&nbsp;)+");
             let room_html = dom.element_html(room_id);
             // Kotlin split(regex, limit = 2): 首个 &nbsp; 段前后切一刀, 余段原样。
             let parts: Vec<String> = match nbsp.find(&room_html).ok().flatten() {
-                Some(m) => vec![room_html[..m.start()].to_string(), room_html[m.end()..].to_string()],
+                Some(m) => vec![
+                    room_html[..m.start()].to_string(),
+                    room_html[m.end()..].to_string(),
+                ],
                 None => vec![room_html.clone()],
             };
             let parts: Vec<String> = parts
@@ -302,7 +403,12 @@ fn convert_cfg(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<C
                 return Vec::new();
             }
             let location = {
-                let raw = c::trim(&c::elements_text(&c::by_attr_value(dom.root_el(), "title", "上课地点"))).to_string();
+                let raw = c::trim(&c::elements_text(&c::by_attr_value(
+                    dom.root_el(),
+                    "title",
+                    "上课地点",
+                )))
+                .to_string();
                 strip_surrounding(&raw, "[", "]")
             };
             dom.set_text(room_id, &format!("{location}{}", parts[0]));
@@ -310,14 +416,23 @@ fn convert_cfg(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<C
                 dom.remove(id);
             }
             let root_id = dom.root_el().id();
-            dom.append_fragment(root_id, &format!("<font title=\"周次\">{}</font>", super::zf_variant::escape_text(&parts[1])));
+            dom.append_fragment(
+                root_id,
+                &format!(
+                    "<font title=\"周次\">{}</font>",
+                    super::zf_variant::escape_text(&parts[1])
+                ),
+            );
             convert_core(cfg, day, node_count, &dom.inner_html())
         }
     }
 }
 
 fn strip_surrounding(value: &str, prefix: &str, suffix: &str) -> String {
-    if value.len() >= prefix.len() + suffix.len() && value.starts_with(prefix) && value.ends_with(suffix) {
+    if value.len() >= prefix.len() + suffix.len()
+        && value.starts_with(prefix)
+        && value.ends_with(suffix)
+    {
         value[prefix.len()..value.len() - suffix.len()].to_string()
     } else {
         value.to_string()
@@ -333,11 +448,19 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
     }
     let teacher = {
         let primary = field_text(root, "老师");
-        if primary.is_empty() { field_text(root, "教师") } else { primary }
+        if primary.is_empty() {
+            field_text(root, "教师")
+        } else {
+            primary
+        }
     };
     let room = {
         let merged = format!("{}{}", field_text(root, "教室"), field_text(root, "分组"));
-        if merged.is_empty() { field_text(root, "上课地点") } else { merged }
+        if merged.is_empty() {
+            field_text(root, "上课地点")
+        } else {
+            merged
+        }
     };
     let combined = field_text(root, "周次(节次)");
     let br = super::common::java_regex(r"(?i)<br\s*/?>");
@@ -351,7 +474,11 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
         combined
     } else {
         let weekly = field_text(root, "周次");
-        if !weekly.is_empty() { weekly } else { enrollment }
+        if !weekly.is_empty() {
+            weekly
+        } else {
+            enrollment
+        }
     }
     .replace('（', "(")
     .replace('）', ")");
@@ -371,13 +498,19 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
     } else {
         time.clone()
     };
-    let independent = field_text(root, "节次").replace('（', "(").replace('）', ")");
+    let independent = field_text(root, "节次")
+        .replace('（', "(")
+        .replace('）', ")");
     let explicit = bracket
         .as_ref()
         .map(|(_, groups, _, _)| groups[1].clone())
         .or_else(|| tail.as_ref().map(|(_, groups, _, _)| groups[1].clone()))
         .or_else(|| {
-            if c::is_blank(&independent) { None } else { Some(after_last(&independent, ')')) }
+            if c::is_blank(&independent) {
+                None
+            } else {
+                Some(after_last(&independent, ')'))
+            }
         });
     let nodes = match explicit {
         Some(explicit) => parse_nodes(&explicit),
@@ -396,19 +529,34 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
             0
         };
         let normalized = regex_remove(&super::common::java_regex(r"[第周单双()\s]"), &segment);
-        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &normalized) else { continue };
-        let Some(start) = c::to_int(&range[1]) else { continue };
+        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &normalized) else {
+            continue;
+        };
+        let Some(start) = c::to_int(&range[1]) else {
+            continue;
+        };
         let end = if range[2].is_empty() {
             start
         } else {
-            let Some(end) = c::to_int(&range[2]) else { continue };
+            let Some(end) = c::to_int(&range[2]) else {
+                continue;
+            };
             end
         };
         if start <= 0 || end < start {
             continue;
         }
         for (first, last) in &nodes {
-            let mut course = Course::new(&course_name, &room, &teacher, day, *first, *last, start, end);
+            let mut course = Course::new(
+                &course_name,
+                &room,
+                &teacher,
+                day,
+                *first,
+                *last,
+                start,
+                end,
+            );
             course.course_type = ty;
             out.push(course);
         }
@@ -440,7 +588,9 @@ pub fn generate(variant: Variant, source: &str) -> Result<Vec<Course>, NoTable> 
         if let Some(courses) = super::qz_modern::parse(source) {
             return Ok(courses);
         }
-        if c::by_id(root, "kbtable").is_none() && c::select_first(&doc, "table#timetable .kbcontent").is_some() {
+        if c::by_id(root, "kbtable").is_none()
+            && c::select_first(&doc, "table#timetable .kbcontent").is_some()
+        {
             return Ok(super::qz_timetable::generate(source));
         }
     }
@@ -462,11 +612,18 @@ pub fn generate(variant: Variant, source: &str) -> Result<Vec<Course>, NoTable> 
         if closest_table_id(tr) != Some(table.id()) {
             continue;
         }
-        let cells: Vec<ElementRef> = tr.children().filter_map(ElementRef::wrap).filter(|e| {
-            let name = e.value().name();
-            name == "td" || name == "th"
-        }).collect();
-        let header_days: Vec<i32> = cells.iter().filter_map(|cell| weekday(&c::text(*cell))).collect();
+        let cells: Vec<ElementRef> = tr
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|e| {
+                let name = e.value().name();
+                name == "td" || name == "th"
+            })
+            .collect();
+        let header_days: Vec<i32> = cells
+            .iter()
+            .filter_map(|cell| weekday(&c::text(*cell)))
+            .collect();
         if header_days.len() == 7 {
             let mut distinct: Vec<i32> = header_days.clone();
             distinct.sort_unstable();
@@ -476,7 +633,11 @@ pub fn generate(variant: Variant, source: &str) -> Result<Vec<Course>, NoTable> 
                 continue;
             }
         }
-        let tds: Vec<ElementRef> = cells.iter().copied().filter(|e| e.value().name() == "td").collect();
+        let tds: Vec<ElementRef> = cells
+            .iter()
+            .copied()
+            .filter(|e| e.value().name() == "td")
+            .collect();
         if tds.is_empty() {
             continue;
         }
@@ -487,20 +648,26 @@ pub fn generate(variant: Variant, source: &str) -> Result<Vec<Course>, NoTable> 
                 .copied()
                 .skip_while(|td| {
                     c::by_class(*td, cfg.table_name).is_empty()
-                        && c::match_entire(r"第?[一二三四五六七八九十0-9-]+节|上午|下午|晚上", c::trim(&c::text(*td))).is_some()
+                        && c::match_entire(
+                            r"第?[一二三四五六七八九十0-9-]+节|上午|下午|晚上",
+                            c::trim(&c::text(*td)),
+                        )
+                        .is_some()
                 })
                 .collect()
         };
-        let spanned = day_cells.iter().any(|td| {
-            td.value().attr("colspan").and_then(c::to_int).unwrap_or(1) > 1
-        });
+        let spanned = day_cells
+            .iter()
+            .any(|td| td.value().attr("colspan").and_then(c::to_int).unwrap_or(1) > 1);
         if day_cells.is_empty() || spanned {
             continue;
         }
         node_count += 1;
         for (index, td) in day_cells.iter().enumerate() {
             for content in c::by_class(*td, cfg.table_name) {
-                if parent_elements(content).into_iter().any(|p| p.id() != td.id() && p.value().classes().any(|cls| cls == cfg.table_name)) {
+                if parent_elements(content).into_iter().any(|p| {
+                    p.id() != td.id() && p.value().classes().any(|cls| cls == cfg.table_name)
+                }) {
                     continue;
                 }
                 if c::is_blank(&c::text(content)) {
@@ -529,9 +696,15 @@ pub fn confidence(variant: Variant, source: &str) -> i32 {
     {
         return 100;
     }
-    let Some(kb) = c::by_id(root, "kbtable").or_else(|| c::by_id(root, "timetable")) else { return 0 };
+    let Some(kb) = c::by_id(root, "kbtable").or_else(|| c::by_id(root, "timetable")) else {
+        return 0;
+    };
     let hit = c::by_class(kb, cfg.table_name).iter().any(|content| {
-        !c::element_select(*content, "[title='周次(节次)'], [title='周次'], [title='选课人数']").is_empty()
+        !c::element_select(
+            *content,
+            "[title='周次(节次)'], [title='周次'], [title='选课人数']",
+        )
+        .is_empty()
     });
     if hit {
         return 100;
@@ -566,7 +739,16 @@ pub fn matched_features(variant: Variant, source: &str) -> Vec<String> {
     if !c::by_class(root, cfg.table_name).is_empty() {
         features.push(format!("class={}", cfg.table_name));
     }
-    for title in ["老师", "教师", "教室", "上课地点", "周次", "节次", "选课人数", "周次(节次)"] {
+    for title in [
+        "老师",
+        "教师",
+        "教室",
+        "上课地点",
+        "周次",
+        "节次",
+        "选课人数",
+        "周次(节次)",
+    ] {
         if !c::by_attr_value(root, "title", title).is_empty() {
             features.push(format!("title={title}"));
         }

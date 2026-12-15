@@ -21,11 +21,15 @@ fn close(actual: f64, expected: f64) {
 
 fn scheme_dark() -> ColorScheme {
     // LiquidGlassStyleReferenceTest.kt:15-18 的刻意区分色
-    ColorScheme { surface_container_highest: Color::from_argb(0xFF445566) }
+    ColorScheme {
+        surface_container_highest: Color::from_argb(0xFF445566),
+    }
 }
 
 fn scheme_light() -> ColorScheme {
-    ColorScheme { surface_container_highest: Color::from_argb(0xFFE6E0E9) }
+    ColorScheme {
+        surface_container_highest: Color::from_argb(0xFFE6E0E9),
+    }
 }
 
 fn all_factories(dark: bool) -> Vec<LiquidGlassStyle> {
@@ -79,9 +83,12 @@ fn defaults_match_kotlin_constructor() {
     close(s.lateral_refraction_gain, 0.0); // :182
     close(s.edge_frost_width, 0.0); // :184
     close(s.edge_frost_blur, 0.0); // :186
-    // hairlineSideOrHairline(:193)
+                                   // hairlineSideOrHairline(:193)
     close(s.hairline_side_or_hairline(), 0.0);
-    let with_side = LiquidGlassStyle { hairline_side: Some(0.75), ..s };
+    let with_side = LiquidGlassStyle {
+        hairline_side: Some(0.75),
+        ..s
+    };
     close(with_side.hairline_side_or_hairline(), 0.75);
 }
 
@@ -95,7 +102,10 @@ fn regular_uses_reference_light_and_dark_surfaces() {
     let l = LiquidGlassStyle::regular(&scheme_light(), false);
     let d = LiquidGlassStyle::regular(&scheme_dark(), true);
     assert_eq!(l.tint, Color::from_argb(0x8AFDFDFD)); // :415
-    assert_eq!(d.tint, scheme_dark().surface_container_highest.with_alpha(0.62)); // :403
+    assert_eq!(
+        d.tint,
+        scheme_dark().surface_container_highest.with_alpha(0.62)
+    ); // :403
     close(l.contrast, 0.4); // :416
     close(d.contrast, -0.4); // :404
     close(l.saturation, 2.08); // :417
@@ -117,7 +127,10 @@ fn pill_keeps_separate_haze_sampling_and_highest_dark_tint() {
     // LiquidGlassStyleReferenceTest.kt:393-401 + Style.kt:433-456
     let d = LiquidGlassStyle::pill(&scheme_dark(), true);
     let l = LiquidGlassStyle::pill(&scheme_light(), false);
-    assert_eq!(d.tint, scheme_dark().surface_container_highest.with_alpha(0.48)); // :436
+    assert_eq!(
+        d.tint,
+        scheme_dark().surface_container_highest.with_alpha(0.48)
+    ); // :436
     assert_eq!(l.tint, Color::from_argb(0x93F4F4F4)); // :447
     close(d.contrast, -0.4); // :437
     close(l.contrast, 0.4); // :448
@@ -223,7 +236,7 @@ fn lens_matches_reference_optics_in_both_appearances() {
         close(lens.dispersion, 6.5); // :537
         close(lens.rim_blur, 1.5); // :538
         close(lens.hairline, 0.42); // :539
-        // controlLens 与 lens 同值(:543-544)
+                                    // controlLens 与 lens 同值(:543-544)
         assert_eq!(LiquidGlassStyle::control_lens(&s, dark), lens);
     }
 }
@@ -236,7 +249,10 @@ fn slider_lens_overrides_checkpoint_refraction_and_shoulder() {
         assert_eq!(checkpoint.tint, Color::from_argb(0x21C5C5C3)); // :562
         close(checkpoint.blur, 0.0); // :563
         close(checkpoint.refraction, 2.15); // :564
-        assert_eq!(checkpoint.frost_band, Some(FrostBand::new(1.5, 7.0, 0.5, 1.1))); // :565
+        assert_eq!(
+            checkpoint.frost_band,
+            Some(FrostBand::new(1.5, 7.0, 0.5, 1.1))
+        ); // :565
         close(checkpoint.bevel, 5.5); // :566
         close(checkpoint.saturation, 1.0); // :567
         close(checkpoint.brightness, 1.0); // :568
@@ -244,14 +260,20 @@ fn slider_lens_overrides_checkpoint_refraction_and_shoulder() {
         close(checkpoint.rim_width, 1.1); // :570
         close(checkpoint.end_shade, 0.045); // :571
         close(checkpoint.dispersion, 5.0); // :572
-        assert_eq!(checkpoint.dispersion_profile, Some(DispersionProfile::new(6.5))); // :573
+        assert_eq!(
+            checkpoint.dispersion_profile,
+            Some(DispersionProfile::new(6.5))
+        ); // :573
         close(checkpoint.rim_blur, 1.5); // :574
         close(checkpoint.hairline, 0.42); // :575
 
         let slider = LiquidGlassStyle::slider_lens(dark);
         close(slider.refraction, 7.8); // :556
-        assert_eq!(slider.refraction_shoulder, Some(RefractionShoulder::new(7.5))); // :557
-        // 其余字段保持 checkpoint
+        assert_eq!(
+            slider.refraction_shoulder,
+            Some(RefractionShoulder::new(7.5))
+        ); // :557
+           // 其余字段保持 checkpoint
         let restored = LiquidGlassStyle {
             refraction: checkpoint.refraction,
             refraction_shoulder: checkpoint.refraction_shoulder,
@@ -296,11 +318,14 @@ fn standard_quality_collapses_haze_and_dispersion() {
     close(std.haze_blur, 0.0);
     close(std.dispersion, 0.0);
     close(std.refraction_profile_power, 2.0); // standardQualityPreservesAnExplicitProfilePower
-    // haze==0 且 dispersion==0 时原样返回
+                                              // haze==0 且 dispersion==0 时原样返回
     let plain = LiquidGlassStyle::new(Color::from_argb(0xFFFFFFFF));
     assert_eq!(LiquidGlassStyle::standard(plain), plain);
     // 只有 dispersion 时 blur 保持原值
-    let disp_only = LiquidGlassStyle { dispersion: 3.0, ..plain };
+    let disp_only = LiquidGlassStyle {
+        dispersion: 3.0,
+        ..plain
+    };
     close(LiquidGlassStyle::standard(disp_only).blur, 2.5);
 }
 
@@ -422,11 +447,17 @@ fn entering_and_leaving_an_explicit_dispersion_profile_preserves_support() {
     for t in [0.0, 1e-6, 0.25, 0.5, 0.999999, 1.0] {
         assert_eq!(
             LiquidGlassStyle::lerp(&legacy, &narrow, t).dispersion_profile,
-            Some(DispersionProfile { width_dp: 6.5, blend: t })
+            Some(DispersionProfile {
+                width_dp: 6.5,
+                blend: t
+            })
         );
         assert_eq!(
             LiquidGlassStyle::lerp(&narrow, &legacy, t).dispersion_profile,
-            Some(DispersionProfile { width_dp: 6.5, blend: 1.0 - t })
+            Some(DispersionProfile {
+                width_dp: 6.5,
+                blend: 1.0 - t
+            })
         );
     }
 }
@@ -439,9 +470,18 @@ fn frost_band_keeps_its_support_and_fades_the_replacement_radius_with_lift() {
         rim_blur: 1.5,
         ..LiquidGlassStyle::new(Color::from_argb(0xFFFFFFFF))
     };
-    let style = LiquidGlassStyle { frost_band: Some(band), ..legacy };
+    let style = LiquidGlassStyle {
+        frost_band: Some(band),
+        ..legacy
+    };
     for t in [0.0, 0.25, 0.5, 1.0] {
-        assert_eq!(style.scale(t).frost_band, Some(FrostBand { blur_dp: 1.1 * t, ..band }));
+        assert_eq!(
+            style.scale(t).frost_band,
+            Some(FrostBand {
+                blur_dp: 1.1 * t,
+                ..band
+            })
+        );
         close(style.scale(t).rim_blur, 1.5 * t);
         assert_eq!(
             LiquidGlassStyle::lerp(&legacy, &style, t).frost_band,
@@ -449,7 +489,10 @@ fn frost_band_keeps_its_support_and_fades_the_replacement_radius_with_lift() {
         );
         assert_eq!(
             LiquidGlassStyle::lerp(&style, &legacy, t).frost_band,
-            Some(FrostBand { blend: 1.0 - t, ..band })
+            Some(FrostBand {
+                blend: 1.0 - t,
+                ..band
+            })
         );
     }
 }
@@ -457,7 +500,9 @@ fn frost_band_keeps_its_support_and_fades_the_replacement_radius_with_lift() {
 #[test]
 fn non_slider_factories_retain_their_inherited_dispersion_envelope() {
     // ReferenceTest.kt:54-68
-    assert!(LiquidGlassStyle::new(Color::TRANSPARENT).dispersion_profile.is_none());
+    assert!(LiquidGlassStyle::new(Color::TRANSPARENT)
+        .dispersion_profile
+        .is_none());
     for dark in [false, true] {
         let s = if dark { scheme_dark() } else { scheme_light() };
         for it in [
@@ -481,7 +526,10 @@ fn non_slider_factories_retain_their_inherited_dispersion_envelope() {
 #[test]
 fn refraction_limit_defaults_preserves_and_interpolates() {
     // ReferenceTest.kt:70-88
-    close(LiquidGlassStyle::new(Color::TRANSPARENT).refraction_limit, 1.0);
+    close(
+        LiquidGlassStyle::new(Color::TRANSPARENT).refraction_limit,
+        1.0,
+    );
     let style = LiquidGlassStyle {
         refraction_limit: 2.0,
         ..LiquidGlassStyle::new(Color::from_argb(0xFFFFFFFF))
@@ -489,8 +537,14 @@ fn refraction_limit_defaults_preserves_and_interpolates() {
     for amount in [-1.0, 0.0, 0.5, 1.0, 2.0] {
         close(style.scale(amount).refraction_limit, 2.0);
     }
-    let a = LiquidGlassStyle { refraction_limit: 1.0, ..style };
-    let b = LiquidGlassStyle { refraction_limit: 2.0, ..style };
+    let a = LiquidGlassStyle {
+        refraction_limit: 1.0,
+        ..style
+    };
+    let b = LiquidGlassStyle {
+        refraction_limit: 2.0,
+        ..style
+    };
     close(LiquidGlassStyle::lerp(&a, &b, 0.0).refraction_limit, 1.0);
     close(LiquidGlassStyle::lerp(&a, &b, 0.25).refraction_limit, 1.25);
     close(LiquidGlassStyle::lerp(&a, &b, 0.5).refraction_limit, 1.5);
@@ -500,7 +554,10 @@ fn refraction_limit_defaults_preserves_and_interpolates() {
 #[test]
 fn refraction_profile_power_defaults_preserves_and_interpolates() {
     // ReferenceTest.kt:90-111
-    close(LiquidGlassStyle::new(Color::TRANSPARENT).refraction_profile_power, 1.0);
+    close(
+        LiquidGlassStyle::new(Color::TRANSPARENT).refraction_profile_power,
+        1.0,
+    );
     let style = LiquidGlassStyle {
         refraction_profile_power: 2.0,
         ..LiquidGlassStyle::new(Color::from_argb(0xFFFFFFFF))
@@ -508,8 +565,15 @@ fn refraction_profile_power_defaults_preserves_and_interpolates() {
     for amount in [-1.0, 0.0, 0.5, 1.0, 2.0] {
         close(style.scale(amount).refraction_profile_power, 2.0);
     }
-    let a = LiquidGlassStyle { refraction_limit: 1.5, refraction_profile_power: 0.5, ..style };
-    let b = LiquidGlassStyle { refraction_profile_power: 2.5, ..a };
+    let a = LiquidGlassStyle {
+        refraction_limit: 1.5,
+        refraction_profile_power: 0.5,
+        ..style
+    };
+    let b = LiquidGlassStyle {
+        refraction_profile_power: 2.5,
+        ..a
+    };
     for (t, power) in [(0.0, 0.5), (0.25, 1.0), (0.5, 1.5), (1.0, 2.5)] {
         let actual = LiquidGlassStyle::lerp(&a, &b, t);
         close(actual.refraction_profile_power, power);
@@ -525,7 +589,10 @@ fn every_factory_retains_the_default_profile_until_calibrated() {
     for dark in [false, true] {
         for style in all_factories(dark) {
             close(style.refraction_profile_power, 1.0);
-            close(LiquidGlassStyle::standard(style).refraction_profile_power, 1.0);
+            close(
+                LiquidGlassStyle::standard(style).refraction_profile_power,
+                1.0,
+            );
         }
         let s = if dark { scheme_dark() } else { scheme_light() };
         close(LiquidGlassStyle::pill(&s, dark).refraction_limit, 1.5);
@@ -535,10 +602,16 @@ fn every_factory_retains_the_default_profile_until_calibrated() {
 #[test]
 fn lateral_refraction_is_limited_to_panels_and_keeps_its_shape_while_scaling() {
     // ReferenceTest.kt:142-161
-    close(LiquidGlassStyle::new(Color::TRANSPARENT).lateral_refraction_gain, 0.0);
+    close(
+        LiquidGlassStyle::new(Color::TRANSPARENT).lateral_refraction_gain,
+        0.0,
+    );
     for dark in [false, true] {
         let s = if dark { scheme_dark() } else { scheme_light() };
-        for panel in [LiquidGlassStyle::alert(&s, dark), LiquidGlassStyle::sheet(dark)] {
+        for panel in [
+            LiquidGlassStyle::alert(&s, dark),
+            LiquidGlassStyle::sheet(dark),
+        ] {
             close(panel.lateral_refraction_gain, 0.45);
             for amount in [0.0, 0.5, 1.0] {
                 close(panel.scale(amount).lateral_refraction_gain, 0.45);
@@ -555,8 +628,14 @@ fn lateral_refraction_is_limited_to_panels_and_keeps_its_shape_while_scaling() {
         }
     }
     let a = LiquidGlassStyle::new(Color::from_argb(0xFFFFFFFF));
-    let b = LiquidGlassStyle { lateral_refraction_gain: 0.1, ..a };
-    close(LiquidGlassStyle::lerp(&a, &b, 0.25).lateral_refraction_gain, 0.025);
+    let b = LiquidGlassStyle {
+        lateral_refraction_gain: 0.1,
+        ..a
+    };
+    close(
+        LiquidGlassStyle::lerp(&a, &b, 0.25).lateral_refraction_gain,
+        0.025,
+    );
 }
 
 #[test]
@@ -588,7 +667,9 @@ fn neutral_presentations_do_not_borrow_the_theme_surface_or_selected_color() {
     // ReferenceTest.kt:403-423
     for dark in [false, true] {
         let colors = if dark { scheme_dark() } else { scheme_light() };
-        let changed = ColorScheme { surface_container_highest: Color::from_argb(0xFF0000FF) };
+        let changed = ColorScheme {
+            surface_container_highest: Color::from_argb(0xFF0000FF),
+        };
         let menu = LiquidGlassStyle::menu(&colors, dark);
         let alert = LiquidGlassStyle::alert(&colors, dark);
         assert_eq!(menu, LiquidGlassStyle::menu(&changed, dark));
@@ -600,7 +681,13 @@ fn neutral_presentations_do_not_borrow_the_theme_surface_or_selected_color() {
         }
         assert!(alert.blur > menu.blur);
         assert!(alert.brightness < menu.brightness);
-        assert_ne!(LiquidGlassStyle { blur: alert.blur, ..menu }, alert);
+        assert_ne!(
+            LiquidGlassStyle {
+                blur: alert.blur,
+                ..menu
+            },
+            alert
+        );
         let red = Color::from_argb(0xFFFF0000);
         assert_eq!(
             LiquidGlassStyle::tinted(&changed, red, dark).tint,
@@ -651,8 +738,14 @@ fn scale_fades_strengths_but_keeps_depth_profiles() {
 #[test]
 fn lerp_hairline_side_falls_back_to_hairline_on_both_ends() {
     // Style.kt:397: lerp 用 hairlineSideOrHairline,结果恒 Some
-    let a = LiquidGlassStyle { hairline: 0.25, ..LiquidGlassStyle::new(Color::TRANSPARENT) };
-    let b = LiquidGlassStyle { hairline_side: Some(0.75), ..a };
+    let a = LiquidGlassStyle {
+        hairline: 0.25,
+        ..LiquidGlassStyle::new(Color::TRANSPARENT)
+    };
+    let b = LiquidGlassStyle {
+        hairline_side: Some(0.75),
+        ..a
+    };
     let mid = LiquidGlassStyle::lerp(&a, &b, 0.5);
     close(mid.hairline_side.unwrap(), 0.5);
 }

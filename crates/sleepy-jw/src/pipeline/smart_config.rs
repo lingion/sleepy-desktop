@@ -55,9 +55,15 @@ pub struct SmartPeriodConfig {
     pub period_assignments: Vec<Option<usize>>,
 }
 
-fn default_start_time() -> String { "08:00".into() }
-fn default_period_minutes() -> i32 { 45 }
-fn default_total_periods() -> i32 { 12 }
+fn default_start_time() -> String {
+    "08:00".into()
+}
+fn default_period_minutes() -> i32 {
+    45
+}
+fn default_total_periods() -> i32 {
+    12
+}
 
 impl Default for SmartPeriodConfig {
     fn default() -> Self {
@@ -74,13 +80,21 @@ impl Default for SmartPeriodConfig {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SmartPeriodValidationError { StartTime, PeriodCount, Duration, ExceedsDay }
+pub enum SmartPeriodValidationError {
+    StartTime,
+    PeriodCount,
+    Duration,
+    ExceedsDay,
+}
 
 impl SmartPeriodConfig {
     /// effectivePeriodAssignments(:38-46): 截断+越界置 null+补 null。
     pub fn effective_period_assignments(&self) -> Vec<Option<usize>> {
         let n = self.total_periods.clamp(0, MAX_PERIODS_PER_DAY) as usize;
-        let mut out: Vec<Option<usize>> = self.period_assignments.iter().take(n)
+        let mut out: Vec<Option<usize>> = self
+            .period_assignments
+            .iter()
+            .take(n)
             .map(|v| v.filter(|i| *i < self.durations.len()))
             .collect();
         out.resize(n, None);
@@ -89,17 +103,23 @@ impl SmartPeriodConfig {
 
     /// effectivePeriodMinutes(:49-53)。
     pub fn effective_period_minutes(&self) -> Vec<i32> {
-        self.effective_period_assignments().iter().map(|idx| {
-            idx.filter(|i| *i < self.durations.len())
-                .map(|i| self.durations[i].minutes)
-                .unwrap_or(self.period_minutes)
-        }).collect()
+        self.effective_period_assignments()
+            .iter()
+            .map(|idx| {
+                idx.filter(|i| *i < self.durations.len())
+                    .map(|i| self.durations[i].minutes)
+                    .unwrap_or(self.period_minutes)
+            })
+            .collect()
     }
 
     /// effectiveAssignments(:60-68)。
     pub fn effective_assignments(&self) -> Vec<Option<usize>> {
         let n = (self.total_periods.clamp(0, MAX_PERIODS_PER_DAY) - 1).max(0) as usize;
-        let mut out: Vec<Option<usize>> = self.transition_assignments.iter().take(n)
+        let mut out: Vec<Option<usize>> = self
+            .transition_assignments
+            .iter()
+            .take(n)
             .map(|v| v.filter(|i| *i < self.breaks.len()))
             .collect();
         out.resize(n, None);
@@ -108,11 +128,14 @@ impl SmartPeriodConfig {
 
     /// effectiveTransitionMinutes(:74-83)。
     pub fn effective_transition_minutes(&self) -> Vec<i32> {
-        self.effective_assignments().iter().map(|idx| {
-            idx.filter(|i| *i < self.breaks.len())
-                .map(|i| self.breaks[i].minutes)
-                .unwrap_or(0)
-        }).collect()
+        self.effective_assignments()
+            .iter()
+            .map(|idx| {
+                idx.filter(|i| *i < self.breaks.len())
+                    .map(|i| self.breaks[i].minutes)
+                    .unwrap_or(0)
+            })
+            .collect()
     }
 
     /// validationError(:86-108): Long 累加防溢出。
@@ -129,16 +152,26 @@ impl SmartPeriodConfig {
         }
         let mut minute = start as i64;
         for index in 0..self.total_periods as usize {
-            let duration = self.period_assignments.get(index).copied().flatten()
-                .and_then(|i| self.durations.get(i)).map(|d| d.minutes)
+            let duration = self
+                .period_assignments
+                .get(index)
+                .copied()
+                .flatten()
+                .and_then(|i| self.durations.get(i))
+                .map(|d| d.minutes)
                 .unwrap_or(self.period_minutes);
             minute += duration as i64;
             if minute > LAST_MINUTE_OF_DAY as i64 {
                 return Some(SmartPeriodValidationError::ExceedsDay);
             }
             if index + 1 < self.total_periods as usize {
-                minute += self.transition_assignments.get(index).copied().flatten()
-                    .and_then(|i| self.breaks.get(i)).map(|b| b.minutes as i64)
+                minute += self
+                    .transition_assignments
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .and_then(|i| self.breaks.get(i))
+                    .map(|b| b.minutes as i64)
                     .unwrap_or(0);
             }
         }
@@ -207,10 +240,18 @@ pub fn infer_smart_period_config(
     if standard.is_empty() || standard[0].node != 1 {
         return None;
     }
-    if !standard.iter().enumerate().all(|(i, r)| r.node == (i + 1) as i32) {
+    if !standard
+        .iter()
+        .enumerate()
+        .all(|(i, r)| r.node == (i + 1) as i32)
+    {
         return None;
     }
-    struct Parsed { start: NaiveTime, end: NaiveTime, duration: i32 }
+    struct Parsed {
+        start: NaiveTime,
+        end: NaiveTime,
+        duration: i32,
+    }
     let mut parsed = Vec::with_capacity(standard.len());
     for row in &standard {
         let start = parse_local_time_trimmed(&row.start)?;
@@ -218,7 +259,11 @@ pub fn infer_smart_period_config(
         if end <= start {
             return None;
         }
-        parsed.push(Parsed { start, end, duration: minutes_between(start, end) });
+        parsed.push(Parsed {
+            start,
+            end,
+            duration: minutes_between(start, end),
+        });
     }
     for i in 1..parsed.len() {
         if parsed[i].start < parsed[i - 1].end {
@@ -252,20 +297,32 @@ pub fn infer_smart_period_config(
     let prev_dur: std::collections::HashMap<i32, &DurationOption> = previous
         .map(|p| p.durations.iter().map(|d| (d.minutes, d)).collect())
         .unwrap_or_default();
-    let durations: Vec<DurationOption> = duration_minutes.iter().map(|m| {
-        prev_dur.get(m).map(|d| (*d).clone()).unwrap_or(DurationOption {
-            minutes: *m,
-            is_long: *m > primary_minutes,
-            label: None,
+    let durations: Vec<DurationOption> = duration_minutes
+        .iter()
+        .map(|m| {
+            prev_dur
+                .get(m)
+                .map(|d| (*d).clone())
+                .unwrap_or(DurationOption {
+                    minutes: *m,
+                    is_long: *m > primary_minutes,
+                    label: None,
+                })
         })
-    }).collect();
-    let duration_index: std::collections::HashMap<i32, usize> =
-        durations.iter().enumerate().map(|(i, d)| (d.minutes, i)).collect();
-    let period_assignments: Vec<Option<usize>> =
-        parsed.iter().map(|p| duration_index.get(&p.duration).copied()).collect();
+        .collect();
+    let duration_index: std::collections::HashMap<i32, usize> = durations
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (d.minutes, i))
+        .collect();
+    let period_assignments: Vec<Option<usize>> = parsed
+        .iter()
+        .map(|p| duration_index.get(&p.duration).copied())
+        .collect();
 
     let transition_minutes: Vec<i32> = (1..parsed.len())
-        .map(|i| minutes_between(parsed[i - 1].end, parsed[i].start)).collect();
+        .map(|i| minutes_between(parsed[i - 1].end, parsed[i].start))
+        .collect();
     let mut break_minutes: Vec<i32> = Vec::new();
     for t in &transition_minutes {
         if *t > 0 && !break_minutes.contains(t) {
@@ -276,17 +333,28 @@ pub fn infer_smart_period_config(
         .map(|p| p.breaks.iter().map(|b| (b.minutes, b)).collect())
         .unwrap_or_default();
     let min_break = break_minutes.iter().min().copied();
-    let breaks: Vec<BreakOption> = break_minutes.iter().map(|m| {
-        prev_break.get(m).map(|b| (*b).clone()).unwrap_or(BreakOption {
-            minutes: *m,
-            is_long: *m > min_break.unwrap_or(*m),
-            label: None,
+    let breaks: Vec<BreakOption> = break_minutes
+        .iter()
+        .map(|m| {
+            prev_break
+                .get(m)
+                .map(|b| (*b).clone())
+                .unwrap_or(BreakOption {
+                    minutes: *m,
+                    is_long: *m > min_break.unwrap_or(*m),
+                    label: None,
+                })
         })
-    }).collect();
-    let break_index: std::collections::HashMap<i32, usize> =
-        breaks.iter().enumerate().map(|(i, b)| (b.minutes, i)).collect();
-    let transition_assignments: Vec<Option<usize>> =
-        transition_minutes.iter().map(|t| break_index.get(t).copied()).collect();
+        .collect();
+    let break_index: std::collections::HashMap<i32, usize> = breaks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.minutes, i))
+        .collect();
+    let transition_assignments: Vec<Option<usize>> = transition_minutes
+        .iter()
+        .map(|t| break_index.get(t).copied())
+        .collect();
 
     let first_start = parsed[0].start;
     Some(SmartPeriodConfig {
@@ -309,7 +377,10 @@ pub fn resolve_auto_period_config(
     standard.sort_by_key(|r| r.node);
     let contiguous = !standard.is_empty()
         && standard[0].node == 1
-        && standard.iter().enumerate().all(|(i, r)| r.node == (i + 1) as i32);
+        && standard
+            .iter()
+            .enumerate()
+            .all(|(i, r)| r.node == (i + 1) as i32);
     if !contiguous {
         let owned: Vec<TimeSlotRow> = standard.into_iter().cloned().collect();
         return infer_smart_period_config(&owned, stored);
@@ -317,9 +388,10 @@ pub fn resolve_auto_period_config(
     if let Some(stored) = stored {
         let derived = stored.derive();
         let matches = derived.len() == standard.len()
-            && derived.iter().zip(standard.iter()).all(|(d, s)| {
-                d.node == s.node && d.start == s.start && d.end == s.end
-            });
+            && derived
+                .iter()
+                .zip(standard.iter())
+                .all(|(d, s)| d.node == s.node && d.start == s.start && d.end == s.end);
         if matches {
             return Some(stored.clone());
         }

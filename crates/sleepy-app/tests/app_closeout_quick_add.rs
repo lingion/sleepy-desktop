@@ -25,8 +25,24 @@ use sleepy_app::screens::schedule::{
 #[test]
 fn android_quick_add_range_step_is_end_minus_start_plus_one() {
     // QuickAddCourse.kt:38: val step get() = endNode - startNode + 1。
-    assert_eq!(1, QuickAddRange { day: 2, start_node: 3, end_node: 3 }.step());
-    assert_eq!(3, QuickAddRange { day: 2, start_node: 3, end_node: 5 }.step());
+    assert_eq!(
+        1,
+        QuickAddRange {
+            day: 2,
+            start_node: 3,
+            end_node: 3
+        }
+        .step()
+    );
+    assert_eq!(
+        3,
+        QuickAddRange {
+            day: 2,
+            start_node: 3,
+            end_node: 5
+        }
+        .step()
+    );
 }
 
 #[test]
@@ -58,8 +74,16 @@ fn android_quick_add_confirm_yields_slot_inputs_and_dismisses() {
     // CourseTableView.kt:1374-1377: onConfirm = dismiss + onQuickAdd(day,
     // startNode, step); ScheduleScreen.kt:429 补 tableId/page+1。
     let mut state = QuickAddState::default();
-    state.select(QuickAddRange { day: 4, start_node: 5, end_node: 7 });
-    assert_eq!(Some((4, 5, 3)), state.confirm(), "确认回传 (day, startNode, step)");
+    state.select(QuickAddRange {
+        day: 4,
+        start_node: 5,
+        end_node: 7,
+    });
+    assert_eq!(
+        Some((4, 5, 3)),
+        state.confirm(),
+        "确认回传 (day, startNode, step)"
+    );
     assert_eq!(None, state.selection, "确认即 dismiss(:1375)");
     assert_eq!(None, state.confirm(), "无选区确认 = 无动作");
 }
@@ -69,10 +93,18 @@ fn android_quick_add_outside_press_dismisses_and_consumes() {
     // QuickAddCourse.kt:56-60: selection != null 且按下不在胶囊内 →
     // dismiss + down.consume()(同一下不得再起选区)。胶囊内按下不消费。
     let mut state = QuickAddState::default();
-    state.select(QuickAddRange { day: 1, start_node: 2, end_node: 2 });
+    state.select(QuickAddRange {
+        day: 1,
+        start_node: 2,
+        end_node: 2,
+    });
     assert!(state.outside_press(false), "外部按下消费");
     assert_eq!(None, state.selection, "外部按下 dismiss");
-    state.select(QuickAddRange { day: 1, start_node: 2, end_node: 2 });
+    state.select(QuickAddRange {
+        day: 1,
+        start_node: 2,
+        end_node: 2,
+    });
     assert!(!state.outside_press(true), "胶囊内按下不消费");
     assert!(state.selection.is_some(), "胶囊内按下选区存活");
     state.dismiss();
@@ -86,12 +118,20 @@ fn android_quick_add_session_key_change_rebuilds_state() {
     let mut state = QuickAddState::default();
     let mut key: Option<(Option<i64>, i32)> = None;
     sync_quick_add_session(&mut state, &mut key, Some(1), 3);
-    state.select(QuickAddRange { day: 1, start_node: 1, end_node: 1 });
+    state.select(QuickAddRange {
+        day: 1,
+        start_node: 1,
+        end_node: 1,
+    });
     sync_quick_add_session(&mut state, &mut key, Some(1), 3);
     assert!(state.selection.is_some(), "同键选区存活");
     sync_quick_add_session(&mut state, &mut key, Some(1), 4);
     assert_eq!(None, state.selection, "切周 remember 键变 → 选区重建");
-    state.select(QuickAddRange { day: 1, start_node: 1, end_node: 1 });
+    state.select(QuickAddRange {
+        day: 1,
+        start_node: 1,
+        end_node: 1,
+    });
     sync_quick_add_session(&mut state, &mut key, Some(2), 4);
     assert_eq!(None, state.selection, "切表 remember 键变 → 选区重建");
 }
@@ -107,15 +147,25 @@ fn android_quick_add_long_press_waits_timeout_and_slop_steals() {
     assert_eq!(None, tracker.on_sample((10.0, 10.0), 0.0, true, Some(cell)));
     assert_eq!(None, tracker.on_sample((10.0, 10.0), 100.0, false, None));
     // 越 slop: 劫走后超时也不触发。
-    assert_eq!(None, tracker.on_sample((10.0, 10.0), 200.0, true, Some(cell)));
+    assert_eq!(
+        None,
+        tracker.on_sample((10.0, 10.0), 200.0, true, Some(cell))
+    );
     assert_eq!(None, tracker.on_sample((30.0, 10.0), 300.0, true, None));
     assert_eq!(None, tracker.on_sample((30.0, 10.0), 900.0, true, None));
     assert_eq!(None, tracker.on_sample((30.0, 10.0), 950.0, false, None));
     // 静止按满 400ms: 起选区(单节 step=1)。
-    assert_eq!(None, tracker.on_sample((10.0, 10.0), 1000.0, true, Some(cell)));
+    assert_eq!(
+        None,
+        tracker.on_sample((10.0, 10.0), 1000.0, true, Some(cell))
+    );
     assert_eq!(None, tracker.on_sample((10.0, 10.0), 1399.0, true, None));
     assert_eq!(
-        Some(QuickAddRange { day: 2, start_node: 3, end_node: 3 }),
+        Some(QuickAddRange {
+            day: 2,
+            start_node: 3,
+            end_node: 3
+        }),
         tracker.on_sample((10.0, 10.0), 1400.0, true, None),
         "长按超时起选区",
     );

@@ -49,9 +49,18 @@ fn login_markers() -> &'static [(&'static str, Regex)] {
     M.get_or_init(|| {
         vec![
             ("login_slogin", re(r"login_slogin|csrfToken|csrftoken")),
-            ("登录", re(r"用户登录|请输入密码|请输入账号|登录系统|统一身份认证登录|请重新登录")),
-            ("captcha", re(r"kaptcha|verifycode|RANDOMCODE|输入验证码|CheckCode")),
-            ("logon", re(r"Logon\.do\?method=logon|/jsxsd/xk/LoginToXk|Logon\.do")),
+            (
+                "登录",
+                re(r"用户登录|请输入密码|请输入账号|登录系统|统一身份认证登录|请重新登录"),
+            ),
+            (
+                "captcha",
+                re(r"kaptcha|verifycode|RANDOMCODE|输入验证码|CheckCode"),
+            ),
+            (
+                "logon",
+                re(r"Logon\.do\?method=logon|/jsxsd/xk/LoginToXk|Logon\.do"),
+            ),
             ("cas", re(r"iaaa\.pku\.edu\.cn|/cas/login|casAuth")),
             ("viewstate", re(r"__VIEWSTATE|ASP\.NET_SessionId")),
         ]
@@ -71,7 +80,10 @@ fn container_markers() -> &'static [(&'static str, Regex)] {
             ("kbgrid", re(r"kbgrid_table|kbgrid_view")),
             ("kblist", re(r"kblist_table")),
             ("dateList", re(r#"["']dateList["']"#)),
-            ("datagrid", re(r#"\.datagrid\b|class\s*=\s*["'][^"']*datagrid"#)),
+            (
+                "datagrid",
+                re(r#"\.datagrid\b|class\s*=\s*["'][^"']*datagrid"#),
+            ),
             ("displayTag", re(r#"class\s*=\s*["'][^"']*displayTag"#)),
         ]
     })
@@ -79,16 +91,26 @@ fn container_markers() -> &'static [(&'static str, Regex)] {
 
 /// 可信空课表声明 (:127-131), 顺序逐字, firstOrNull 命中即用。
 const EMPTY_SEMESTER_MARKERS: [&str; 9] = [
-    "暂无课表", "暂无课程", "本学期暂无", "本学期无课",
-    "尚未产生课表数据", "本学期暂无课表数据", "未查询到课表",
-    "没有可选的课程", "未排课",
+    "暂无课表",
+    "暂无课程",
+    "本学期暂无",
+    "本学期无课",
+    "尚未产生课表数据",
+    "本学期暂无课表数据",
+    "未查询到课表",
+    "没有可选的课程",
+    "未排课",
 ];
 
 /// Jsoup body.text() 对位: 复用 sleepy_jw::html::text 已锁单点
 /// (scraper 后代文本节点拼接, jw-1 批已核对该协议族页面等价), 再折叠空白。
 fn body_text(doc: &Html) -> String {
-    let Ok(sel) = Selector::parse("body") else { return String::new() };
-    let Some(body) = doc.select(&sel).next() else { return String::new() };
+    let Ok(sel) = Selector::parse("body") else {
+        return String::new();
+    };
+    let Some(body) = doc.select(&sel).next() else {
+        return String::new();
+    };
     let raw = sleepy_jw::html::text(body);
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -105,13 +127,14 @@ pub fn classify(
     let body = body_text(&doc);
     let mut matched: Vec<String> = Vec::new();
     let attempts = parsers_attempted.to_vec();
-    let result = |category: DiagCategory, matched: Vec<String>, user_message: String| ClassifyResult {
-        category,
-        attempts: attempts.clone(),
-        matched_features: matched,
-        course_count: 0,
-        user_message,
-    };
+    let result =
+        |category: DiagCategory, matched: Vec<String>, user_message: String| ClassifyResult {
+            category,
+            attempts: attempts.clone(),
+            matched_features: matched,
+            course_count: 0,
+            user_message,
+        };
 
     // 1) 会话过期 / 登录页。logout-redirect 硬指纹列首(基线 loginMarkers 首项)。
     let mut login_hit = false;
@@ -133,7 +156,9 @@ pub fn classify(
     let fa_lower = form_action.to_lowercase();
     let looks_like_login = login_hit
         || (!kotlin_is_blank(&form_action)
-            && (fa_lower.contains("login") || fa_lower.contains("logon") || fa_lower.contains("slogin"))
+            && (fa_lower.contains("login")
+                || fa_lower.contains("logon")
+                || fa_lower.contains("slogin"))
             && !fa_lower.contains("xskbcx")
             && !fa_lower.contains("xskb"));
     if looks_like_login {
@@ -199,7 +224,9 @@ pub fn classify(
 
     // 4) 容器在但课程格 <img> — 图片课表。
     let count_sel = |s: &str| -> usize {
-        Selector::parse(s).map(|sel| doc.select(&sel).count()).unwrap_or(0)
+        Selector::parse(s)
+            .map(|sel| doc.select(&sel).count())
+            .unwrap_or(0)
     };
     let img_in_table = count_sel("table img") + count_sel("td img");
     let img_with_long_alt = Selector::parse("img")
@@ -264,7 +291,12 @@ pub fn classify(
         matched.clone(),
         format!(
             "解析结果为空，但未找到明确原因。请尝试重新加载页面或反馈开发者。（诊断特征：{}）",
-            matched.iter().take(5).cloned().collect::<Vec<_>>().join("/")
+            matched
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("/")
         ),
     )
 }

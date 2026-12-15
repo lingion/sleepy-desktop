@@ -46,7 +46,11 @@ fn p15_snapshot() -> JwImportDraftSnapshot {
     JwImportDraftSnapshot {
         school: p15_school(),
         courses: vec![p15_course()],
-        periods: vec![JwImportDraftPeriod { node: 1, start: "08:00".into(), end: "08:45".into() }],
+        periods: vec![JwImportDraftPeriod {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into(),
+        }],
         term_start_date: "2026-09-07".into(),
         table_name: INITIAL_TABLE_NAME.into(),
         phase: JwImportDraftPhase::ConfigureConfirm,
@@ -69,59 +73,112 @@ struct MemStore {
 }
 
 impl MemStore {
-    fn new() -> Self { Self { next_id: 100, ..Self::default() } }
-    fn alloc(&mut self) -> i64 { self.next_id += 1; self.next_id }
+    fn new() -> Self {
+        Self {
+            next_id: 100,
+            ..Self::default()
+        }
+    }
+    fn alloc(&mut self) -> i64 {
+        self.next_id += 1;
+        self.next_id
+    }
 }
 
 impl ScheduleImportStore for MemStore {
     fn atomic<T>(&mut self, block: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String>
-    where Self: Sized {
-        let snapshot = (self.tables.clone(), self.courses.clone(), self.periods.clone(), self.next_id);
+    where
+        Self: Sized,
+    {
+        let snapshot = (
+            self.tables.clone(),
+            self.courses.clone(),
+            self.periods.clone(),
+            self.next_id,
+        );
         let result = block(self);
         if result.is_err() {
-            self.tables = snapshot.0; self.courses = snapshot.1;
-            self.periods = snapshot.2; self.next_id = snapshot.3;
+            self.tables = snapshot.0;
+            self.courses = snapshot.1;
+            self.periods = snapshot.2;
+            self.next_id = snapshot.3;
         }
         result
     }
     fn capture_undo(&mut self) {}
-    fn get_table(&mut self, id: i64) -> Option<TimeTable> { self.tables.iter().find(|t| t.id == id).cloned() }
-    fn get_courses(&mut self, table_id: i64) -> Vec<Course> {
-        self.courses.iter().filter(|c| c.table_id == table_id).cloned().collect()
+    fn get_table(&mut self, id: i64) -> Option<TimeTable> {
+        self.tables.iter().find(|t| t.id == id).cloned()
     }
-    fn get_all_courses(&mut self) -> Vec<Course> { self.courses.clone() }
-    fn get_all_tables(&mut self) -> Vec<TimeTable> { self.tables.clone() }
-    fn get_all_period_tables(&mut self) -> Vec<PeriodTable> { self.periods.clone() }
-    fn get_period(&mut self, id: i64) -> Option<PeriodTable> { self.periods.iter().find(|p| p.id == id).cloned() }
+    fn get_courses(&mut self, table_id: i64) -> Vec<Course> {
+        self.courses
+            .iter()
+            .filter(|c| c.table_id == table_id)
+            .cloned()
+            .collect()
+    }
+    fn get_all_courses(&mut self) -> Vec<Course> {
+        self.courses.clone()
+    }
+    fn get_all_tables(&mut self) -> Vec<TimeTable> {
+        self.tables.clone()
+    }
+    fn get_all_period_tables(&mut self) -> Vec<PeriodTable> {
+        self.periods.clone()
+    }
+    fn get_period(&mut self, id: i64) -> Option<PeriodTable> {
+        self.periods.iter().find(|p| p.id == id).cloned()
+    }
     fn insert_table(&mut self, mut table: TimeTable) -> Result<i64, String> {
-        table.id = self.alloc(); self.tables.push(table.clone()); Ok(table.id)
+        table.id = self.alloc();
+        self.tables.push(table.clone());
+        Ok(table.id)
     }
     fn insert_courses(&mut self, courses: &[Course]) -> Result<(), String> {
-        for c in courses { let mut c = c.clone(); c.id = self.alloc(); self.courses.push(c); }
+        for c in courses {
+            let mut c = c.clone();
+            c.id = self.alloc();
+            self.courses.push(c);
+        }
         Ok(())
     }
     fn insert_period_table(&mut self, mut period: PeriodTable) -> Result<i64, String> {
-        period.id = self.alloc(); self.periods.push(period.clone()); Ok(period.id)
+        period.id = self.alloc();
+        self.periods.push(period.clone());
+        Ok(period.id)
     }
     fn update_table(&mut self, table: TimeTable) -> Result<(), String> {
-        if let Some(t) = self.tables.iter_mut().find(|t| t.id == table.id) { *t = table; } Ok(())
+        if let Some(t) = self.tables.iter_mut().find(|t| t.id == table.id) {
+            *t = table;
+        }
+        Ok(())
     }
     fn update_period(&mut self, period: PeriodTable) -> Result<(), String> {
-        if let Some(p) = self.periods.iter_mut().find(|p| p.id == period.id) { *p = period; } Ok(())
+        if let Some(p) = self.periods.iter_mut().find(|p| p.id == period.id) {
+            *p = period;
+        }
+        Ok(())
     }
     fn delete_courses(&mut self, ids: &[i64]) -> Result<(), String> {
-        self.courses.retain(|c| !ids.contains(&c.id)); Ok(())
+        self.courses.retain(|c| !ids.contains(&c.id));
+        Ok(())
     }
     fn update_courses(&mut self, courses: &[Course]) -> Result<(), String> {
         for c in courses {
-            if let Some(row) = self.courses.iter_mut().find(|r| r.id == c.id) { *row = c.clone(); }
+            if let Some(row) = self.courses.iter_mut().find(|r| r.id == c.id) {
+                *row = c.clone();
+            }
         }
         Ok(())
     }
     fn set_default(&mut self, id: i64) -> Result<(), String> {
-        for t in &mut self.tables { t.is_default = t.id == id; } Ok(())
+        for t in &mut self.tables {
+            t.is_default = t.id == id;
+        }
+        Ok(())
     }
-    fn now_millis(&mut self) -> i64 { 1_700_000_000_000 }
+    fn now_millis(&mut self) -> i64 {
+        1_700_000_000_000
+    }
 }
 
 fn p15_preview(courses: Vec<Course>) -> ImportPreview {
@@ -175,7 +232,10 @@ fn rejects_semester_weeks_past_366() {
     assert_eq!(validate_confirmed_weeks(&jw_courses, "16").unwrap(), 16);
     assert_eq!(validate_confirmed_weeks(&jw_courses, "366").unwrap(), 366);
     assert_eq!(validate_confirmed_start_date("2026-09-07"), Ok(()));
-    assert_eq!(validate_confirmed_start_date("bad").unwrap_err(), "日期格式应为YYYY-MM-DD");
+    assert_eq!(
+        validate_confirmed_start_date("bad").unwrap_err(),
+        "日期格式应为YYYY-MM-DD"
+    );
 }
 
 // ---- P15-UI-4: 检查点编辑 + 落库不改来源钟表 ----
@@ -192,7 +252,14 @@ fn edited_semester_weeks_checkpoint_and_persist_without_changing_source_clocks()
     assert_eq!(checkpoint.phase, JwImportDraftPhase::ConfigureConfirm);
     assert_eq!(checkpoint.term_start_date, "2026-09-07");
     assert_eq!(checkpoint.dated_course_origin, "");
-    assert_eq!(checkpoint.periods, vec![JwImportDraftPeriod { node: 1, start: "08:00".into(), end: "08:45".into() }]);
+    assert_eq!(
+        checkpoint.periods,
+        vec![JwImportDraftPeriod {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into()
+        }]
+    );
     assert_eq!(checkpoint.courses[0].start_time, "08:00");
     assert_eq!(checkpoint.courses[0].end_time, "08:45");
 
@@ -259,7 +326,14 @@ fn invalid_semester_week_checkpoint_remains_readable_and_keeps_the_typed_value()
         .expect("被拒绝的周数编辑必须保留可读检查点");
     assert_eq!(recovered.import_source_json, METADATA);
     assert_eq!(recovered.selected_sg_adapter_id, "UJS_02");
-    assert_eq!(recovered.periods, vec![JwImportDraftPeriod { node: 1, start: "08:00".into(), end: "08:45".into() }]);
+    assert_eq!(
+        recovered.periods,
+        vec![JwImportDraftPeriod {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into()
+        }]
+    );
     assert_eq!(recovered.courses[0].start_time, "08:00");
     assert_eq!(recovered.courses[0].end_time, "08:45");
 
@@ -268,13 +342,19 @@ fn invalid_semester_week_checkpoint_remains_readable_and_keeps_the_typed_value()
     assert_eq!(restored.term_week_text, "367");
     assert_eq!(restored.table_name, INITIAL_TABLE_NAME);
     // 提交仍被拒绝。
-    assert_eq!(validate_confirmed_weeks(&recovered.courses, &restored.term_week_text).unwrap_err(), "总周数须在 16 至 366 之间");
+    assert_eq!(
+        validate_confirmed_weeks(&recovered.courses, &restored.term_week_text).unwrap_err(),
+        "总周数须在 16 至 366 之间"
+    );
 
     // 唯一显式纠正 26 → 落库。
     let mut corrected = recovered;
     corrected.term_week_count = 26;
     corrected.term_week_text = Some("26".into());
-    assert_eq!(validate_confirmed_weeks(&corrected.courses, "26").unwrap(), 26);
+    assert_eq!(
+        validate_confirmed_weeks(&corrected.courses, "26").unwrap(),
+        26
+    );
     let mut store = MemStore::new();
     let courses = to_course_entities(&corrected.courses, 0, "#FF6750A4").unwrap();
     let mut preview = p15_preview(courses);
@@ -291,7 +371,10 @@ fn invalid_semester_week_checkpoint_remains_readable_and_keeps_the_typed_value()
     let period = store.get_period(table.period_table_id.unwrap()).unwrap();
     let rows = parse_time_slot_rows(&period.time_json);
     assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].node, rows[0].start.as_str(), rows[0].end.as_str()), (1, "08:00", "08:45"));
+    assert_eq!(
+        (rows[0].node, rows[0].start.as_str(), rows[0].end.as_str()),
+        (1, "08:00", "08:45")
+    );
 }
 
 // ---- 恢复回退链(JwImportActivity.kt:656-705) ----

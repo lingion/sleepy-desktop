@@ -11,7 +11,12 @@ fn bits(x: f32) -> u32 {
 
 #[test]
 fn every_glass_rt_has_single_mip_and_single_sample() {
-    for kind in [RtKind::Backdrop, RtKind::HazeAtlas, RtKind::LensContent, RtKind::BlurTemp] {
+    for kind in [
+        RtKind::Backdrop,
+        RtKind::HazeAtlas,
+        RtKind::LensContent,
+        RtKind::BlurTemp,
+    ] {
         let s = rt_spec(kind, [300.0, 156.0]);
         assert_eq!(s.mip_level_count, 1, "{kind:?} 禁 mip 链");
         assert_eq!(s.sample_count, 1, "{kind:?}");

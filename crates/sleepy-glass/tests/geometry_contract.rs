@@ -122,7 +122,7 @@ fn slider_constants_match_slider_visuals_and_baseline_glass_slider() {
     close(geometry::slider::TICK_OFFSET, 14.0); // :44
     close(geometry::slider::TOUCH_HEIGHT, 48.0); // :45
     close(geometry::slider::LIFT_SCALE, 1.55); // :46
-    // 基线 GlassSlider.kt(b356e2349 blob)
+                                               // 基线 GlassSlider.kt(b356e2349 blob)
     close(geometry::slider::DRAG_SLOP_DP, 10.0); // :69
     close(geometry::slider::GHOST_TRACK_HEIGHT, 16.0); // :179
     close(geometry::slider::GHOST_TRACK_ALPHA, 0.25); // :181
@@ -149,7 +149,7 @@ fn button_constants_match_glass_buttons_source() {
     close(geometry::buttons::ICON_CLEARANCE, 6.0); // :64
     close(geometry::buttons::CONTROL_GAP, 8.0); // :65
     close(geometry::buttons::DENSE_CLEARANCE, 4.0); // :66
-    // StandaloneGlassButtonDefaults :75-83
+                                                    // StandaloneGlassButtonDefaults :75-83
     close(geometry::buttons::MIN_BODY_HEIGHT, 33.5); // :75
     close(geometry::buttons::CONTENT_PADDING_HORIZONTAL, 12.0); // :79
     close(geometry::buttons::CONTENT_PADDING_VERTICAL, 6.0); // :79
@@ -162,12 +162,15 @@ fn overlay_constants_match_glass_overlays_and_popup_menu() {
     close(geometry::overlays::ALERT_CORNER_RADIUS, 34.0); // :139
     close(geometry::overlays::MENU_CORNER_RADIUS, 32.0); // :233
     close(geometry::overlays::DATE_CORNER_RADIUS, 34.0); // :304
-    // GlassOverlays.kt:146-149,308-310(整板按压)
+                                                         // GlassOverlays.kt:146-149,308-310(整板按压)
     close(geometry::overlays::PRESS_SCALE, 1.0125); // :146,308
     close(geometry::overlays::PRESS_SPRING_DAMPING_RATIO, 0.565); // :147,309
     close64(geometry::overlays::PRESS_SPRING_STIFFNESS, 256.0); // :147,309
-    close64(geometry::overlays::PRESS_SPRING_VISIBILITY_THRESHOLD, 0.00001); // :147,309
-    // GlassPopupMenu.kt:121-171
+    close64(
+        geometry::overlays::PRESS_SPRING_VISIBILITY_THRESHOLD,
+        0.00001,
+    ); // :147,309
+       // GlassPopupMenu.kt:121-171
     close(geometry::overlays::MENU_MIN_WIDTH, 112.0); // :153
     close(geometry::overlays::MENU_MAX_WIDTH, 280.0); // :153
     close(geometry::overlays::MENU_WINDOW_MARGIN, 16.0); // :121-122
@@ -195,7 +198,7 @@ fn settings_constants_match_baseline_cards_layout_and_theme_spacing() {
     // 基线 SettingsLayout.kt:72,469
     close(geometry::settings::MIN_ROW_HEIGHT, 52.0); // :72
     close(geometry::settings::MIN_ROW_HEIGHT_WITH_DESCRIPTION, 68.0); // :469
-    // 基线 Theme.kt:408-415(SleepyTheme.Spacing)
+                                                                      // 基线 Theme.kt:408-415(SleepyTheme.Spacing)
     close(geometry::settings::SPACING_XXS, 4.0);
     close(geometry::settings::SPACING_XS, 8.0);
     close(geometry::settings::SPACING_SM, 12.0);

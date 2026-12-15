@@ -260,8 +260,12 @@ pub fn extract_title(html: &str) -> String {
         }
         (from..=bytes.len() - n.len()).find(|&i| bytes[i..i + n.len()].eq_ignore_ascii_case(n))
     }
-    let Some(start) = index_of_ic(html, "<title", 0) else { return String::new() };
-    let Some(open_end) = html[start..].find('>').map(|i| start + i) else { return String::new() };
+    let Some(start) = index_of_ic(html, "<title", 0) else {
+        return String::new();
+    };
+    let Some(open_end) = html[start..].find('>').map(|i| start + i) else {
+        return String::new();
+    };
     let Some(close_start) = index_of_ic(html, "</title>", open_end + 1) else {
         return String::new();
     };
@@ -385,7 +389,10 @@ pub fn detect_protocol_hit_features(html: &str) -> Vec<String> {
         }
     };
     push(lower.contains("zftal-ui-"), "zftal-ui-");
-    push(title.contains("教学管理信息服务平台"), "title:教学管理信息服务平台");
+    push(
+        title.contains("教学管理信息服务平台"),
+        "title:教学管理信息服务平台",
+    );
     push(lower.contains("__viewstate"), "__VIEWSTATE");
     push(lower.contains("asp.net_sessionid"), "ASP.NET_SessionId");
     push(lower.contains("verifycode.servlet"), "verifycode.servlet");
@@ -400,14 +407,23 @@ pub fn detect_protocol_hit_features(html: &str) -> Vec<String> {
     push(lower.contains("乘方教务"), "乘方教务");
     push(lower.contains("乘方科技"), "乘方科技");
     push(lower.contains("/new/student/xsgrkb"), "/new/student/xsgrkb");
-    push(lower.contains("getcalendarweekdatas"), "getCalendarWeekDatas");
+    push(
+        lower.contains("getcalendarweekdatas"),
+        "getCalendarWeekDatas",
+    );
     push(lower.contains("ntsscalendar"), "ntsscalendar");
     push(lower.contains("iaaa.pku.edu.cn"), "iaaa.pku.edu.cn");
     push(lower.contains("pku.edu.cn"), "pku.edu.cn");
     push(lower.contains("北京大学选课系统"), "北京大学选课系统");
     push(lower.contains("es.bnuz"), "es.bnuz");
-    push(title.contains("北师大珠海") || title.contains("珠海分校"), "title:北师大珠海");
-    push(lower.contains("action=\"default.aspx\""), "form action=default.aspx");
+    push(
+        title.contains("北师大珠海") || title.contains("珠海分校"),
+        "title:北师大珠海",
+    );
+    push(
+        lower.contains("action=\"default.aspx\""),
+        "form action=default.aspx",
+    );
     push(lower.contains("hnust.cn"), "hnust.cn");
     push(lower.contains("hnust.edu.cn"), "hnust.edu.cn");
     push(lower.contains("form-new-hnkjdx"), "form-new-hnkjdx");

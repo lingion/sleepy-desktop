@@ -13,15 +13,24 @@ use sleepy_core::time_table::{
 use sleepy_jw::pipeline::smart_config::infer_smart_period_config;
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 fn initial() -> Vec<ManualEditorRow> {
-    [row(1, "08:00", "08:45"), row(2, "10:00", "10:45"), row(3, "", "")]
-        .iter()
-        .cloned()
-        .map(ManualEditorRow::from)
-        .collect()
+    [
+        row(1, "08:00", "08:45"),
+        row(2, "10:00", "10:45"),
+        row(3, "", ""),
+    ]
+    .iter()
+    .cloned()
+    .map(ManualEditorRow::from)
+    .collect()
 }
 
 fn plain(rows: &[ManualEditorRow]) -> Vec<TimeSlotRow> {
@@ -82,8 +91,18 @@ fn android_editing_an_established_card_retains_its_section_instead_of_reordering
 
 #[test]
 fn android_edge_identities_and_metadata_survive_standard_card_insertion() {
-    let before = TimeSlotRow { node: 0, start: "06:00".into(), end: "06:30".into(), edge_class: Some(EdgeClass::Before) };
-    let after = TimeSlotRow { node: 4, start: "22:00".into(), end: "22:30".into(), edge_class: Some(EdgeClass::After) };
+    let before = TimeSlotRow {
+        node: 0,
+        start: "06:00".into(),
+        end: "06:30".into(),
+        edge_class: Some(EdgeClass::Before),
+    };
+    let after = TimeSlotRow {
+        node: 4,
+        start: "22:00".into(),
+        end: "22:30".into(),
+        edge_class: Some(EdgeClass::After),
+    };
     let mut rows = vec![ManualEditorRow::from(before.clone())];
     rows.extend(initial());
     rows.push(ManualEditorRow::from(after.clone()));
@@ -92,7 +111,10 @@ fn android_edge_identities_and_metadata_survive_standard_card_insertion() {
     assert_eq!(before, changed.first().unwrap().row);
     assert_eq!(after, changed.last().unwrap().row);
     assert_eq!(vec![0, 1, 2, 3, 4], nodes(&changed));
-    assert_eq!(vec!["06:00", "08:00", "09:00", "10:00", "22:00"], starts(&changed));
+    assert_eq!(
+        vec!["06:00", "08:00", "09:00", "10:00", "22:00"],
+        starts(&changed)
+    );
 }
 
 #[test]
@@ -105,25 +127,52 @@ fn android_real_edge_creation_append_and_completion_keep_standard_nodes_contiguo
         "22:30",
     );
     let appended = append_empty_row(
-        &parse_time_slot_rows(&old_json).iter().cloned().map(ManualEditorRow::from).collect::<Vec<_>>(),
+        &parse_time_slot_rows(&old_json)
+            .iter()
+            .cloned()
+            .map(ManualEditorRow::from)
+            .collect::<Vec<_>>(),
     );
     assert_eq!(3, appended.last().unwrap().row.node);
-    let after_rows: Vec<&ManualEditorRow> =
-        appended.iter().filter(|r| r.row.edge_class == Some(EdgeClass::After)).collect();
+    let after_rows: Vec<&ManualEditorRow> = appended
+        .iter()
+        .filter(|r| r.row.edge_class == Some(EdgeClass::After))
+        .collect();
     assert_eq!(1, after_rows.len());
     assert_eq!(4, after_rows[0].row.node);
-    let partial = update_manual_row_time(&appended, appended.last().unwrap().row.node, Some("09:00"), None);
-    let complete = update_manual_row_time(&partial, appended.last().unwrap().row.node, None, Some("09:45"));
+    let partial = update_manual_row_time(
+        &appended,
+        appended.last().unwrap().row.node,
+        Some("09:00"),
+        None,
+    );
+    let complete = update_manual_row_time(
+        &partial,
+        appended.last().unwrap().row.node,
+        None,
+        Some("09:45"),
+    );
 
     assert_eq!(vec![1, 2, 3, 4], nodes(&complete));
     assert_eq!(vec!["08:00", "09:00", "10:00", "22:00"], starts(&complete));
-    assert_eq!(Some(EdgeClass::After), complete.last().unwrap().row.edge_class);
+    assert_eq!(
+        Some(EdgeClass::After),
+        complete.last().unwrap().row.edge_class
+    );
     let plain_rows = plain(&complete);
-    assert_eq!(PeriodValidationResult::Valid, validate_period_rows(&plain_rows));
+    assert_eq!(
+        PeriodValidationResult::Valid,
+        validate_period_rows(&plain_rows)
+    );
     let new_json = build_time_json_from_rows(&plain_rows);
     assert_eq!(plain_rows, parse_time_slot_rows(&new_json));
     assert_eq!((4, 1), remap_course_nodes(3, 1, &old_json, &new_json));
-    assert_eq!(3, infer_smart_period_config(&plain_rows, None).unwrap().total_periods);
+    assert_eq!(
+        3,
+        infer_smart_period_config(&plain_rows, None)
+            .unwrap()
+            .total_periods
+    );
 }
 
 #[test]
@@ -134,15 +183,34 @@ fn android_multiple_after_edges_shift_together_while_before_node_identities_rema
     json = insert_edge_node(&json, EdgeClass::After, "22:00", "22:30");
     json = insert_edge_node(&json, EdgeClass::After, "22:30", "23:00");
     let appended = append_empty_row(
-        &parse_time_slot_rows(&json).iter().cloned().map(ManualEditorRow::from).collect::<Vec<_>>(),
+        &parse_time_slot_rows(&json)
+            .iter()
+            .cloned()
+            .map(ManualEditorRow::from)
+            .collect::<Vec<_>>(),
     );
-    let complete = update_manual_row_time(&appended, appended.last().unwrap().row.node, Some("09:00"), Some("09:45"));
+    let complete = update_manual_row_time(
+        &appended,
+        appended.last().unwrap().row.node,
+        Some("09:00"),
+        Some("09:45"),
+    );
 
     assert_eq!(vec![0, 1, 2, 3, 4, 5], nodes(&complete));
     let classes: Vec<Option<EdgeClass>> = complete.iter().map(|r| r.row.edge_class).collect();
     assert_eq!(
-        vec![Some(EdgeClass::Before), None, None, None, Some(EdgeClass::After), Some(EdgeClass::After)],
+        vec![
+            Some(EdgeClass::Before),
+            None,
+            None,
+            None,
+            Some(EdgeClass::After),
+            Some(EdgeClass::After)
+        ],
         classes,
     );
-    assert_eq!(PeriodValidationResult::Valid, validate_period_rows(&plain(&complete)));
+    assert_eq!(
+        PeriodValidationResult::Valid,
+        validate_period_rows(&plain(&complete))
+    );
 }

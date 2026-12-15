@@ -55,7 +55,12 @@ pub const FLOAT_MENU_POPUP_OFFSET_DP: f32 = 36.0;
 
 /// floatEdgeDirection(:31-39): 手指/中心取向外值(Launcher3 语义), 非卡片边界。
 /// |center-origin| < slop(8dp) 恒 0 — 防原地长按/纵向移动误翻。
-pub fn float_edge_direction(center_x: f32, finger_x: Option<f32>, origin_x: f32, width: f32) -> i32 {
+pub fn float_edge_direction(
+    center_x: f32,
+    finger_x: Option<f32>,
+    origin_x: f32,
+    width: f32,
+) -> i32 {
     if (center_x - origin_x).abs() < FLOAT_EDGE_SLOP_DP {
         return 0;
     }
@@ -155,7 +160,12 @@ pub struct FloatRect {
 
 impl FloatRect {
     pub fn new(left: f32, top: f32, right: f32, bottom: f32) -> Self {
-        Self { left, top, right, bottom }
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     /// Compose Rect.contains: left<=x<right && top<=y<bottom。
@@ -214,7 +224,12 @@ pub enum FloatCommitDecision {
     Noop,
     Dismiss,
     SpringBack,
-    Submit { day_index: usize, day: i32, start_node: i32, step: i32 },
+    Submit {
+        day_index: usize,
+        day: i32,
+        start_node: i32,
+        step: i32,
+    },
 }
 
 /// 末列浮框布局(FloatMenuEdgeColumnTest / :1492)。
@@ -412,7 +427,11 @@ impl CourseFloatState {
         if !self.span_changed() {
             return PendingResizeOutcome::Dismiss;
         }
-        PendingResizeOutcome::Submit { day: lifted.day, node: self.start_node, step: self.step() }
+        PendingResizeOutcome::Submit {
+            day: lifted.day,
+            node: self.start_node,
+            step: self.step(),
+        }
     }
 
     /// springFloatBack(CourseTableView.kt:783-788): 收拖拽 + returnTick 自增唤醒宿主弹簧归位。
@@ -471,20 +490,26 @@ impl CourseFloatState {
 
     /// popupBoundsList(:186-187): listOfNotNull(row, edit, delete) 保序。
     pub fn popup_bounds_list(&self) -> Vec<FloatRect> {
-        [self.popup_row_bounds, self.popup_edit_bounds, self.popup_delete_bounds]
-            .into_iter()
-            .flatten()
-            .collect()
+        [
+            self.popup_row_bounds,
+            self.popup_edit_bounds,
+            self.popup_delete_bounds,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// popupBounds(:194-200): 槽位并集包围盒。
     pub fn popup_bounds(&self) -> Option<FloatRect> {
-        self.popup_bounds_list().into_iter().reduce(|acc, r| FloatRect {
-            left: acc.left.min(r.left),
-            top: acc.top.min(r.top),
-            right: acc.right.max(r.right),
-            bottom: acc.bottom.max(r.bottom),
-        })
+        self.popup_bounds_list()
+            .into_iter()
+            .reduce(|acc, r| FloatRect {
+                left: acc.left.min(r.left),
+                top: acc.top.min(r.top),
+                right: acc.right.max(r.right),
+                bottom: acc.bottom.max(r.bottom),
+            })
     }
 
     pub fn clear_popup_bounds(&mut self) {
@@ -524,7 +549,8 @@ pub struct FloatGridContext<'a> {
 
 impl FloatGridContext<'_> {
     fn y_of_node_row(&self, row_idx: usize) -> f32 {
-        self.geometry.y_of_rows(row_idx as f32, self.row_h, self.meal_gap_extra)
+        self.geometry
+            .y_of_rows(row_idx as f32, self.row_h, self.meal_gap_extra)
     }
 
     fn slot_span_height(&self, row_idx: usize, steps: i32) -> f32 {
@@ -551,16 +577,13 @@ impl FloatGridContext<'_> {
     /// 顶边最近节次(:731-734): minByOrNull 距离, 平局取先出现者(Rust min_by_key 同语义)。
     fn nearest_start_node(&self, card_top_dp: f32) -> Option<i32> {
         let card_top_px = card_top_dp * self.density;
-        self.visible_nodes
-            .iter()
-            .copied()
-            .min_by_key(|node| {
-                let dist = match self.row_index_of.get(node) {
-                    Some(&idx) => (self.y_of_node_row(idx) * self.density - card_top_px).abs(),
-                    None => f32::MAX,
-                };
-                dist.to_bits()
-            })
+        self.visible_nodes.iter().copied().min_by_key(|node| {
+            let dist = match self.row_index_of.get(node) {
+                Some(&idx) => (self.y_of_node_row(idx) * self.density - card_top_px).abs(),
+                None => f32::MAX,
+            };
+            dist.to_bits()
+        })
     }
 }
 
@@ -593,14 +616,19 @@ pub fn project_float_drop(
     if in_edge_zone {
         return None;
     }
-    let day_index = (center_ratio.floor() as i32).clamp(0, ctx.sorted_days.len() as i32 - 1) as usize;
+    let day_index =
+        (center_ratio.floor() as i32).clamp(0, ctx.sorted_days.len() as i32 - 1) as usize;
     let start_node = ctx.nearest_start_node(state.y)?;
     let max_node = ctx.visible_nodes.iter().copied().max()?;
     let end_node = start_node + state.step() - 1;
     if end_node > max_node {
         return None;
     }
-    Some(OccurrenceDropTarget { day_index, start_node, step: state.step() })
+    Some(OccurrenceDropTarget {
+        day_index,
+        start_node,
+        step: state.step(),
+    })
 }
 
 /// applyFloatSnap(:738-760): 合法投影 → snap 跳格; null → snap 退回跟手位。
@@ -619,8 +647,7 @@ pub fn apply_float_snap(
         }
         Some(drop) => {
             let node_idx = *ctx.row_index_of.get(&drop.start_node)?;
-            state.snap_x =
-                ctx.time_w + ctx.gap_w + (ctx.col_w + ctx.gap_w) * drop.day_index as f32;
+            state.snap_x = ctx.time_w + ctx.gap_w + (ctx.col_w + ctx.gap_w) * drop.day_index as f32;
             state.snap_y = ctx.y_of_node_row(node_idx);
             state.snap_height = ctx.slot_span_height(node_idx, drop.step);
             Some(drop)
@@ -657,7 +684,11 @@ pub fn commit_float_drop(
                 state.spring_float_back();
                 return FloatCommitDecision::SpringBack;
             }
-            OccurrenceDropTarget { day_index: clamped_day, start_node, step: state.step() }
+            OccurrenceDropTarget {
+                day_index: clamped_day,
+                start_node,
+                step: state.step(),
+            }
         }
     };
     // 原位松手直接收层(:824-831): 显示位置快照判等(调休/自定义时间课同口径)。
@@ -711,8 +742,7 @@ pub fn edge_dwell_step(
         return None;
     }
     dwell.elapsed += FLOAT_EDGE_DWELL_STEP_MS as u64;
-    state.peek_progress =
-        (dwell.elapsed as f32 / FLOAT_EDGE_DWELL_MS as f32).clamp(0.0, 1.0);
+    state.peek_progress = (dwell.elapsed as f32 / FLOAT_EDGE_DWELL_MS as f32).clamp(0.0, 1.0);
     if dwell.elapsed >= FLOAT_EDGE_DWELL_MS as u64 {
         state.week += dir;
         state.chip_pending = true;
@@ -781,12 +811,21 @@ pub fn float_scroll_decision(
     let zone_val = edge_zone.max(1.0);
     if scroll_dir < 0 && viewport.cur_scroll > 0.0 {
         let ratio = (top_overflow / zone_val).clamp(0.0, 1.0);
-        FloatScrollDecision { dir: -1, step_dp: 3.0 + 11.0 * ratio }
+        FloatScrollDecision {
+            dir: -1,
+            step_dp: 3.0 + 11.0 * ratio,
+        }
     } else if scroll_dir > 0 && viewport.cur_scroll < viewport.max_scroll {
         let ratio = (bottom_overflow / zone_val).clamp(0.0, 1.0);
-        FloatScrollDecision { dir: 1, step_dp: 3.0 + 11.0 * ratio }
+        FloatScrollDecision {
+            dir: 1,
+            step_dp: 3.0 + 11.0 * ratio,
+        }
     } else {
-        FloatScrollDecision { dir: 0, step_dp: 0.0 }
+        FloatScrollDecision {
+            dir: 0,
+            step_dp: 0.0,
+        }
     }
 }
 

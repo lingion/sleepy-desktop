@@ -23,8 +23,18 @@ pub struct Color {
 }
 
 impl Color {
-    pub const TRANSPARENT: Self = Self { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-    pub const BLACK: Self = Self { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+    pub const TRANSPARENT: Self = Self {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.0,
+    };
+    pub const BLACK: Self = Self {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
 
     /// Compose `Color(0xAARRGGBB)`。
     pub const fn from_argb(argb: u32) -> Self {
@@ -58,7 +68,10 @@ pub struct DispersionProfile {
 
 impl DispersionProfile {
     pub const fn new(width_dp: f64) -> Self {
-        Self { width_dp, blend: 1.0 }
+        Self {
+            width_dp,
+            blend: 1.0,
+        }
     }
 }
 
@@ -71,7 +84,10 @@ pub struct RefractionShoulder {
 
 impl RefractionShoulder {
     pub const fn new(width_dp: f64) -> Self {
-        Self { width_dp, blend: 1.0 }
+        Self {
+            width_dp,
+            blend: 1.0,
+        }
     }
 }
 
@@ -87,7 +103,13 @@ pub struct FrostBand {
 
 impl FrostBand {
     pub const fn new(start_dp: f64, end_dp: f64, feather_dp: f64, blur_dp: f64) -> Self {
-        Self { start_dp, end_dp, feather_dp, blur_dp, blend: 1.0 }
+        Self {
+            start_dp,
+            end_dp,
+            feather_dp,
+            blur_dp,
+            blend: 1.0,
+        }
     }
 }
 
@@ -104,32 +126,32 @@ pub struct LiquidGlassStyle {
     pub haze_blur: f64, // :150
     /// 负值表示凸起的镜片,其边缘向外折射(:151-152)。
     pub refraction: f64, // :152 默认 60
-    pub bevel: f64, // :153 默认 20
+    pub bevel: f64,     // :153 默认 20
     pub saturation: f64, // :154 默认 1.5
     pub brightness: f64, // :155
-    pub rim: f64, // :156
+    pub rim: f64,       // :156
     pub rim_width: f64, // :157
-    pub rim_tail: f64, // :158
+    pub rim_tail: f64,  // :158
     /// 0 让 rim 在两端变暗(如 iOS 标签栏),1 如其控件(:159-160)。
     pub rim_focus: f64,
     /// rim 中作为光而非向白色混合的比例(:161-162)。
     pub rim_added: f64,
-    pub end_shade: f64, // :163
-    pub dispersion: f64, // :164
+    pub end_shade: f64,                                // :163
+    pub dispersion: f64,                               // :164
     pub dispersion_profile: Option<DispersionProfile>, // :166
-    pub rim_blur: f64, // :167
-    pub hairline: f64, // :168
-    pub hairline_side: Option<f64>, // :169
+    pub rim_blur: f64,                                 // :167
+    pub hairline: f64,                                 // :168
+    pub hairline_side: Option<f64>,                    // :169
     /// 正折射位移相对面板短边一半的上限倍数;不影响负折射镜片(:170-171)。
     pub refraction_limit: f64,
     /// 正折射截面的可校准形状指数;1 保留原圆弧截面(:172-176)。
     pub refraction_profile_power: f64,
     pub refraction_shoulder: Option<RefractionShoulder>, // :178
-    pub frost_band: Option<FrostBand>, // :180
+    pub frost_band: Option<FrostBand>,                   // :180
     /// 工程面板源场增益,非已识别物理厚度;0 保持仅法线折射(:181-182)。
     pub lateral_refraction_gain: f64,
     pub edge_frost_width: f64, // :184
-    pub edge_frost_blur: f64, // :186
+    pub edge_frost_blur: f64,  // :186
 }
 
 impl LiquidGlassStyle {
@@ -186,7 +208,10 @@ impl LiquidGlassStyle {
             refraction_limit: self.refraction_limit,
             refraction_profile_power: self.refraction_profile_power,
             refraction_shoulder: self.refraction_shoulder,
-            frost_band: self.frost_band.map(|b| FrostBand { blur_dp: b.blur_dp * amount, ..b }),
+            frost_band: self.frost_band.map(|b| FrostBand {
+                blur_dp: b.blur_dp * amount,
+                ..b
+            }),
             lateral_refraction_gain: self.lateral_refraction_gain,
             edge_frost_width: self.edge_frost_width,
             edge_frost_blur: self.edge_frost_blur * amount,
@@ -212,28 +237,28 @@ impl LiquidGlassStyle {
         if dark {
             Self {
                 tint: color_scheme.surface_container_highest.with_alpha(0.62), // :403
-                contrast: -0.4, // :404
-                saturation: 2.84, // :405
-                rim: 0.28, // :406
-                rim_width: 1.2, // :407
-                rim_tail: 0.17, // :408
-                rim_focus: 1.0, // :409
-                rim_added: 0.38, // :410
-                hairline_side: Some(0.75), // :411
+                contrast: -0.4,                                                // :404
+                saturation: 2.84,                                              // :405
+                rim: 0.28,                                                     // :406
+                rim_width: 1.2,                                                // :407
+                rim_tail: 0.17,                                                // :408
+                rim_focus: 1.0,                                                // :409
+                rim_added: 0.38,                                               // :410
+                hairline_side: Some(0.75),                                     // :411
                 ..Self::new(Color::TRANSPARENT)
             }
         } else {
             Self {
                 tint: Color::from_argb(0x8AFDFDFD), // :415
-                contrast: 0.4, // :416
-                saturation: 2.08, // :417
-                rim: 0.28, // :418
-                rim_width: 1.2, // :419
-                rim_tail: 0.17, // :420
-                rim_focus: 1.0, // :421
-                rim_added: 0.38, // :422
-                hairline: 0.25, // :423
-                hairline_side: Some(0.75), // :424
+                contrast: 0.4,                      // :416
+                saturation: 2.08,                   // :417
+                rim: 0.28,                          // :418
+                rim_width: 1.2,                     // :419
+                rim_tail: 0.17,                     // :420
+                rim_focus: 1.0,                     // :421
+                rim_added: 0.38,                    // :422
+                hairline: 0.25,                     // :423
+                hairline_side: Some(0.75),          // :424
                 ..Self::new(Color::TRANSPARENT)
             }
         }
@@ -244,25 +269,25 @@ impl LiquidGlassStyle {
         if dark {
             Self {
                 tint: color_scheme.surface_container_highest.with_alpha(0.48), // :436
-                contrast: -0.4, // :437
-                blur: 0.0, // :438
-                haze: 0.72, // :439
-                haze_blur: 15.6, // :440
-                refraction_limit: 1.5, // :441
-                saturation: 1.925, // :442
-                rim: 0.35, // :443
+                contrast: -0.4,                                                // :437
+                blur: 0.0,                                                     // :438
+                haze: 0.72,                                                    // :439
+                haze_blur: 15.6,                                               // :440
+                refraction_limit: 1.5,                                         // :441
+                saturation: 1.925,                                             // :442
+                rim: 0.35,                                                     // :443
                 ..Self::new(Color::TRANSPARENT)
             }
         } else {
             Self {
                 tint: Color::from_argb(0x93F4F4F4), // :447
-                contrast: 0.4, // :448
-                blur: 0.0, // :449
-                haze: 0.72, // :450
-                haze_blur: 15.6, // :451
-                refraction_limit: 1.5, // :452
-                saturation: 2.1, // :453
-                hairline: 0.35, // :454
+                contrast: 0.4,                      // :448
+                blur: 0.0,                          // :449
+                haze: 0.72,                         // :450
+                haze_blur: 15.6,                    // :451
+                refraction_limit: 1.5,              // :452
+                saturation: 2.1,                    // :453
+                hairline: 0.35,                     // :454
                 ..Self::new(Color::TRANSPARENT)
             }
         }
@@ -273,19 +298,19 @@ impl LiquidGlassStyle {
         if dark {
             Self {
                 tint: Color::from_argb(0xFF313131).with_alpha(0.747), // :467
-                blur: 12.0, // :468
-                saturation: 2.16, // :469
-                brightness: 0.82, // :470
-                rim: 0.0, // :471
+                blur: 12.0,                                           // :468
+                saturation: 2.16,                                     // :469
+                brightness: 0.82,                                     // :470
+                rim: 0.0,                                             // :471
                 ..Self::new(Color::TRANSPARENT)
             }
         } else {
             Self {
                 tint: Color::from_argb(0xFFF2F2F2).with_alpha(0.743), // :475
-                blur: 12.0, // :476
-                saturation: 1.67, // :477
-                brightness: 1.07, // :478
-                rim: 0.0, // :479
+                blur: 12.0,                                           // :476
+                saturation: 1.67,                                     // :477
+                brightness: 1.07,                                     // :478
+                rim: 0.0,                                             // :479
                 ..Self::new(Color::TRANSPARENT)
             }
         }
@@ -296,21 +321,21 @@ impl LiquidGlassStyle {
         if dark {
             Self {
                 tint: Color::from_argb(0xFF313131).with_alpha(0.556), // :486
-                blur: 16.0, // :487
-                brightness: 0.281, // :487
-                saturation: 1.67, // :487
-                rim: 0.0, // :487
-                lateral_refraction_gain: 0.45, // :488
+                blur: 16.0,                                           // :487
+                brightness: 0.281,                                    // :487
+                saturation: 1.67,                                     // :487
+                rim: 0.0,                                             // :487
+                lateral_refraction_gain: 0.45,                        // :488
                 ..Self::new(Color::TRANSPARENT)
             }
         } else {
             Self {
                 tint: Color::from_argb(0xFFF2F2F2).with_alpha(0.743), // :490
-                blur: 16.0, // :491
-                brightness: 0.915, // :491
-                saturation: 1.69, // :491
-                rim: 0.0, // :491
-                lateral_refraction_gain: 0.45, // :492
+                blur: 16.0,                                           // :491
+                brightness: 0.915,                                    // :491
+                saturation: 1.69,                                     // :491
+                rim: 0.0,                                             // :491
+                lateral_refraction_gain: 0.45,                        // :492
                 ..Self::new(Color::TRANSPARENT)
             }
         }
@@ -321,23 +346,23 @@ impl LiquidGlassStyle {
         if dark {
             Self {
                 tint: Color::from_argb(0xFF313131).with_alpha(0.59), // :502
-                contrast: -0.09, // :503
-                blur: 12.0, // :503
-                brightness: 0.315, // :503
-                saturation: 2.50, // :504
-                rim: 0.0, // :504
-                lateral_refraction_gain: 0.45, // :505
+                contrast: -0.09,                                     // :503
+                blur: 12.0,                                          // :503
+                brightness: 0.315,                                   // :503
+                saturation: 2.50,                                    // :504
+                rim: 0.0,                                            // :504
+                lateral_refraction_gain: 0.45,                       // :505
                 ..Self::new(Color::TRANSPARENT)
             }
         } else {
             Self {
                 tint: Color::from_argb(0xFFF2F2F2).with_alpha(0.70), // :507
-                contrast: 0.05, // :508
-                blur: 12.0, // :508
-                brightness: 0.88, // :508
-                saturation: 1.90, // :509
-                rim: 0.0, // :509
-                lateral_refraction_gain: 0.45, // :510
+                contrast: 0.05,                                      // :508
+                blur: 12.0,                                          // :508
+                brightness: 0.88,                                    // :508
+                saturation: 1.90,                                    // :509
+                rim: 0.0,                                            // :509
+                lateral_refraction_gain: 0.45,                       // :510
                 ..Self::new(Color::TRANSPARENT)
             }
         }
@@ -346,14 +371,14 @@ impl LiquidGlassStyle {
     /// 染色控件(:513-524)。
     pub fn tinted(_color_scheme: &ColorScheme, color: Color, dark: bool) -> Self {
         Self {
-            tint: color.with_alpha(0.82), // :515
-            saturation: 1.2, // :516
-            rim: if dark { 0.14 } else { 0.2 }, // :517
-            rim_width: 1.2, // :518
-            rim_tail: 0.17, // :519
-            rim_focus: 1.0, // :520
-            rim_added: 0.38, // :521
-            hairline: if dark { 0.0 } else { 0.34 }, // :522
+            tint: color.with_alpha(0.82),                       // :515
+            saturation: 1.2,                                    // :516
+            rim: if dark { 0.14 } else { 0.2 },                 // :517
+            rim_width: 1.2,                                     // :518
+            rim_tail: 0.17,                                     // :519
+            rim_focus: 1.0,                                     // :520
+            rim_added: 0.38,                                    // :521
+            hairline: if dark { 0.0 } else { 0.34 },            // :522
             hairline_side: Some(if dark { 0.73 } else { 0.5 }), // :523
             ..Self::new(Color::TRANSPARENT)
         }
@@ -362,18 +387,18 @@ impl LiquidGlassStyle {
     /// 浮起镜片(:526-540)。
     pub fn lens(_color_scheme: &ColorScheme, dark: bool) -> Self {
         Self {
-            tint: Color::TRANSPARENT, // :528
-            blur: 0.0, // :529
-            refraction: -4.3, // :530
-            bevel: 5.5, // :531
-            saturation: 1.0, // :532
+            tint: Color::TRANSPARENT,                  // :528
+            blur: 0.0,                                 // :529
+            refraction: -4.3,                          // :530
+            bevel: 5.5,                                // :531
+            saturation: 1.0,                           // :532
             brightness: if dark { 1.33 } else { 1.0 }, // :533
-            rim: if dark { 0.3 } else { 0.6 }, // :534
-            rim_width: 1.1, // :535
-            end_shade: 0.045, // :536
-            dispersion: 6.5, // :537
-            rim_blur: 1.5, // :538
-            hairline: 0.42, // :539
+            rim: if dark { 0.3 } else { 0.6 },         // :534
+            rim_width: 1.1,                            // :535
+            end_shade: 0.045,                          // :536
+            dispersion: 6.5,                           // :537
+            rim_blur: 1.5,                             // :538
+            hairline: 0.42,                            // :539
             ..Self::new(Color::TRANSPARENT)
         }
     }
@@ -386,7 +411,7 @@ impl LiquidGlassStyle {
     /// 单 Slider 稳态本体(:554-558),在 checkpoint 上覆盖折射与内肩。
     pub fn slider_lens(dark: bool) -> Self {
         Self {
-            refraction: 7.8, // :556
+            refraction: 7.8,                                         // :556
             refraction_shoulder: Some(RefractionShoulder::new(7.5)), // :557
             ..Self::slider_lens_checkpoint(dark)
         }
@@ -395,20 +420,20 @@ impl LiquidGlassStyle {
     /// sliderLensCheckpoint(:560-576)。
     fn slider_lens_checkpoint(dark: bool) -> Self {
         Self {
-            tint: Color::from_argb(0x21C5C5C3), // :562
-            blur: 0.0, // :563
-            refraction: 2.15, // :564
-            frost_band: Some(FrostBand::new(1.5, 7.0, 0.5, 1.1)), // :565
-            bevel: 5.5, // :566
-            saturation: 1.0, // :567
-            brightness: 1.0, // :568
-            rim: if dark { 0.3 } else { 0.6 }, // :569
-            rim_width: 1.1, // :570
-            end_shade: 0.045, // :571
-            dispersion: 5.0, // :572
+            tint: Color::from_argb(0x21C5C5C3),                    // :562
+            blur: 0.0,                                             // :563
+            refraction: 2.15,                                      // :564
+            frost_band: Some(FrostBand::new(1.5, 7.0, 0.5, 1.1)),  // :565
+            bevel: 5.5,                                            // :566
+            saturation: 1.0,                                       // :567
+            brightness: 1.0,                                       // :568
+            rim: if dark { 0.3 } else { 0.6 },                     // :569
+            rim_width: 1.1,                                        // :570
+            end_shade: 0.045,                                      // :571
+            dispersion: 5.0,                                       // :572
             dispersion_profile: Some(DispersionProfile::new(6.5)), // :573
-            rim_blur: 1.5, // :574
-            hairline: 0.42, // :575
+            rim_blur: 1.5,                                         // :574
+            hairline: 0.42,                                        // :575
             ..Self::new(Color::TRANSPARENT)
         }
     }
@@ -429,22 +454,23 @@ impl LiquidGlassStyle {
             radius_dp: 5.0,
             offset_x_dp: 0.0,
             offset_y_dp: 8.0,
-            color: Color::BLACK.with_alpha(0.055 * (if dark { 3.0 } else { 1.0 }) * lift.clamp(0.0, 1.0)),
+            color: Color::BLACK
+                .with_alpha(0.055 * (if dark { 3.0 } else { 1.0 }) * lift.clamp(0.0, 1.0)),
         }
     }
 
     /// 字形内容镜片(:593-604)。
     pub fn lens_content(_color_scheme: &ColorScheme, dark: bool) -> Self {
         Self {
-            tint: Color::TRANSPARENT, // :595
-            blur: 0.0, // :596
-            refraction: 14.0, // :597
-            bevel: 11.2, // :598
-            saturation: 1.0, // :599
+            tint: Color::TRANSPARENT,                  // :595
+            blur: 0.0,                                 // :596
+            refraction: 14.0,                          // :597
+            bevel: 11.2,                               // :598
+            saturation: 1.0,                           // :599
             brightness: if dark { 1.33 } else { 1.0 }, // :600
-            rim: 0.0, // :601
-            dispersion: 3.6, // :602
-            rim_blur: 2.5, // :603
+            rim: 0.0,                                  // :601
+            dispersion: 3.6,                           // :602
+            rim_blur: 2.5,                             // :603
             ..Self::new(Color::TRANSPARENT)
         }
     }
@@ -455,7 +481,11 @@ impl LiquidGlassStyle {
             return style;
         }
         Self {
-            blur: if style.haze > 0.0 { style.haze_blur } else { style.blur },
+            blur: if style.haze > 0.0 {
+                style.haze_blur
+            } else {
+                style.blur
+            },
             haze: 0.0,
             haze_blur: 0.0,
             dispersion: 0.0,
@@ -473,10 +503,22 @@ impl LiquidGlassStyle {
             haze_blur: lerp_double(a.haze_blur, b.haze_blur, t),
             refraction: lerp_double(a.refraction, b.refraction, t),
             refraction_limit: lerp_double(a.refraction_limit, b.refraction_limit, t),
-            refraction_profile_power: lerp_double(a.refraction_profile_power, b.refraction_profile_power, t),
-            refraction_shoulder: lerp_refraction_shoulder(a.refraction_shoulder, b.refraction_shoulder, t),
+            refraction_profile_power: lerp_double(
+                a.refraction_profile_power,
+                b.refraction_profile_power,
+                t,
+            ),
+            refraction_shoulder: lerp_refraction_shoulder(
+                a.refraction_shoulder,
+                b.refraction_shoulder,
+                t,
+            ),
             frost_band: lerp_frost_band(a.frost_band, b.frost_band, t),
-            lateral_refraction_gain: lerp_double(a.lateral_refraction_gain, b.lateral_refraction_gain, t),
+            lateral_refraction_gain: lerp_double(
+                a.lateral_refraction_gain,
+                b.lateral_refraction_gain,
+                t,
+            ),
             edge_frost_width: lerp_double(a.edge_frost_width, b.edge_frost_width, t),
             edge_frost_blur: lerp_double(a.edge_frost_blur, b.edge_frost_blur, t),
             bevel: lerp_double(a.bevel, b.bevel, t),
@@ -489,17 +531,29 @@ impl LiquidGlassStyle {
             rim_added: lerp_double(a.rim_added, b.rim_added, t),
             end_shade: lerp_double(a.end_shade, b.end_shade, t),
             dispersion: lerp_double(a.dispersion, b.dispersion, t),
-            dispersion_profile: lerp_dispersion_profile(a.dispersion_profile, b.dispersion_profile, t),
+            dispersion_profile: lerp_dispersion_profile(
+                a.dispersion_profile,
+                b.dispersion_profile,
+                t,
+            ),
             rim_blur: lerp_double(a.rim_blur, b.rim_blur, t),
             hairline: lerp_double(a.hairline, b.hairline, t),
-            hairline_side: Some(lerp_double(a.hairline_side_or_hairline(), b.hairline_side_or_hairline(), t)),
+            hairline_side: Some(lerp_double(
+                a.hairline_side_or_hairline(),
+                b.hairline_side_or_hairline(),
+                t,
+            )),
         }
     }
 }
 
 /// FLClash `ui.lerpDouble`(:238-239):端点相等直接返回端点。
 fn lerp_double(a: f64, b: f64, t: f64) -> f64 {
-    if a == b { a } else { a * (1.0 - t) + b * t }
+    if a == b {
+        a
+    } else {
+        a * (1.0 - t) + b * t
+    }
 }
 
 /// Flutter `Color.lerp`(:247-256):逐通道线性插值 sRGB,夹 0..1,
@@ -525,8 +579,14 @@ fn lerp_dispersion_profile(
     match (a, b) {
         (Some(x), Some(y)) if x == y => Some(x),
         (None, None) => None,
-        (None, Some(y)) => Some(DispersionProfile { blend: y.blend * t, ..y }),
-        (Some(x), None) => Some(DispersionProfile { blend: x.blend * (1.0 - t), ..x }),
+        (None, Some(y)) => Some(DispersionProfile {
+            blend: y.blend * t,
+            ..y
+        }),
+        (Some(x), None) => Some(DispersionProfile {
+            blend: x.blend * (1.0 - t),
+            ..x
+        }),
         (Some(x), Some(y)) => Some(DispersionProfile {
             width_dp: lerp_double(x.width_dp, y.width_dp, t),
             blend: lerp_double(x.blend, y.blend, t),
@@ -543,8 +603,14 @@ fn lerp_refraction_shoulder(
     match (a, b) {
         (Some(x), Some(y)) if x == y => Some(x),
         (None, None) => None,
-        (None, Some(y)) => Some(RefractionShoulder { blend: y.blend * t, ..y }),
-        (Some(x), None) => Some(RefractionShoulder { blend: x.blend * (1.0 - t), ..x }),
+        (None, Some(y)) => Some(RefractionShoulder {
+            blend: y.blend * t,
+            ..y
+        }),
+        (Some(x), None) => Some(RefractionShoulder {
+            blend: x.blend * (1.0 - t),
+            ..x
+        }),
         (Some(x), Some(y)) => Some(RefractionShoulder {
             width_dp: lerp_double(x.width_dp, y.width_dp, t),
             blend: lerp_double(x.blend, y.blend, t),
@@ -557,8 +623,14 @@ fn lerp_frost_band(a: Option<FrostBand>, b: Option<FrostBand>, t: f64) -> Option
     match (a, b) {
         (Some(x), Some(y)) if x == y => Some(x),
         (None, None) => None,
-        (None, Some(y)) => Some(FrostBand { blend: y.blend * t, ..y }),
-        (Some(x), None) => Some(FrostBand { blend: x.blend * (1.0 - t), ..x }),
+        (None, Some(y)) => Some(FrostBand {
+            blend: y.blend * t,
+            ..y
+        }),
+        (Some(x), None) => Some(FrostBand {
+            blend: x.blend * (1.0 - t),
+            ..x
+        }),
         (Some(x), Some(y)) => Some(FrostBand {
             start_dp: lerp_double(x.start_dp, y.start_dp, t),
             end_dp: lerp_double(x.end_dp, y.end_dp, t),
@@ -610,24 +682,64 @@ impl LiquidGlassRim {
 
     /// 系统 sheet 边缘经光学 shine 拟合,不画发丝线(:653-654)。
     pub const fn sheet() -> Self {
-        Self { side: 0.0, corner: 0.0, flat: 0.0, shine: 0.24, minimum_shine: 0.10, screen_minimum_shine: false, analytic_stroke: false }
+        Self {
+            side: 0.0,
+            corner: 0.0,
+            flat: 0.0,
+            shine: 0.24,
+            minimum_shine: 0.10,
+            screen_minimum_shine: false,
+            analytic_stroke: false,
+        }
     }
 
     /// :656-661。
     pub const fn alert(dark: bool) -> Self {
         if dark {
-            Self { side: 0.75, corner: 0.1, flat: 0.03, shine: 0.22, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: false }
+            Self {
+                side: 0.75,
+                corner: 0.1,
+                flat: 0.03,
+                shine: 0.22,
+                minimum_shine: 0.0,
+                screen_minimum_shine: false,
+                analytic_stroke: false,
+            }
         } else {
-            Self { side: 0.35, corner: 0.22, flat: 0.12, shine: 0.16, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: false }
+            Self {
+                side: 0.35,
+                corner: 0.22,
+                flat: 0.12,
+                shine: 0.16,
+                minimum_shine: 0.0,
+                screen_minimum_shine: false,
+                analytic_stroke: false,
+            }
         }
     }
 
     /// :663-668。
     pub const fn menu(dark: bool) -> Self {
         if dark {
-            Self { side: 0.27, corner: 0.1, flat: 0.02, shine: 0.22, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: false }
+            Self {
+                side: 0.27,
+                corner: 0.1,
+                flat: 0.02,
+                shine: 0.22,
+                minimum_shine: 0.0,
+                screen_minimum_shine: false,
+                analytic_stroke: false,
+            }
         } else {
-            Self { side: 0.25, corner: 0.15, flat: 0.09, shine: 0.16, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: false }
+            Self {
+                side: 0.25,
+                corner: 0.15,
+                flat: 0.09,
+                shine: 0.16,
+                minimum_shine: 0.0,
+                screen_minimum_shine: false,
+                analytic_stroke: false,
+            }
         }
     }
 }
@@ -644,5 +756,10 @@ pub struct LiquidGlassGlow {
 
 impl LiquidGlassGlow {
     /// :684。
-    pub const NONE: Self = Self { center: (0.0, 0.0), reach: 1.0, strength: 0.0, wash: 0.0 };
+    pub const NONE: Self = Self {
+        center: (0.0, 0.0),
+        reach: 1.0,
+        strength: 0.0,
+        wash: 0.0,
+    };
 }

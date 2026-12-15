@@ -30,7 +30,13 @@ fn str_of(map: &serde_json::Map<String, Value>, key: &str) -> String {
 
 /// extractParity(:95-104): 单/双限定词剥净, parity 0/1/2。
 pub(crate) fn extract_parity(s: &str) -> (i32, String) {
-    let parity = if s.contains('单') { 1 } else if s.contains('双') { 2 } else { 0 };
+    let parity = if s.contains('单') {
+        1
+    } else if s.contains('双') {
+        2
+    } else {
+        0
+    };
     let clean = s
         .replace('（', "(")
         .replace('）', ")")
@@ -44,7 +50,10 @@ pub(crate) fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
     if c::is_blank(s) {
         return Vec::new();
     }
-    let clean: String = s.chars().filter(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == ',').collect();
+    let clean: String = s
+        .chars()
+        .filter(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == ',')
+        .collect();
     if c::is_blank(&clean) {
         return Vec::new();
     }
@@ -52,7 +61,9 @@ pub(crate) fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
     for seg in clean.split(',').map(c::trim).filter(|s| !s.is_empty()) {
         if seg.contains('-') {
             let parts: Vec<&str> = seg.splitn(2, '-').map(c::trim).collect();
-            let Some(a) = c::to_int(parts.first().copied().unwrap_or("")) else { continue };
+            let Some(a) = c::to_int(parts.first().copied().unwrap_or("")) else {
+                continue;
+            };
             let b = c::to_int(parts.get(1).copied().unwrap_or("")).unwrap_or(a);
             out.push((a, b));
         } else {
@@ -65,9 +76,15 @@ pub(crate) fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
 
 /// generateCourseList(:35-88)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(date_list) = root.get("dateList").and_then(Value::as_array) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(date_list) = root.get("dateList").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for group in date_list {
         let Some(select_list) = group
@@ -78,18 +95,30 @@ pub fn generate(source: &str) -> Vec<Course> {
             continue;
         };
         for el in select_list {
-            let Some(course) = el.as_object() else { continue };
+            let Some(course) = el.as_object() else {
+                continue;
+            };
             let name = str_of(course, "courseName");
             if name.is_empty() {
                 continue;
             }
             let teacher = str_of(course, "attendClassTeacher");
-            let Some(tp_list) = course.get("timeAndPlaceList").and_then(Value::as_array) else { continue };
+            let Some(tp_list) = course.get("timeAndPlaceList").and_then(Value::as_array) else {
+                continue;
+            };
             for tp_el in tp_list {
-                let Some(tp) = tp_el.as_object() else { continue };
-                let room = format!("{}{}", str_of(tp, "teachingBuildingName"), str_of(tp, "classroomName"));
+                let Some(tp) = tp_el.as_object() else {
+                    continue;
+                };
+                let room = format!(
+                    "{}{}",
+                    str_of(tp, "teachingBuildingName"),
+                    str_of(tp, "classroomName")
+                );
                 let week_desc = str_of(tp, "weekDescription");
-                let Some(start_node) = c::to_int(&str_of(tp, "classSessions")) else { continue };
+                let Some(start_node) = c::to_int(&str_of(tp, "classSessions")) else {
+                    continue;
+                };
                 let continuing = if tp.contains_key("continuingSession") {
                     match c::to_int(&str_of(tp, "continuingSession")) {
                         Some(v) => v,
@@ -98,8 +127,12 @@ pub fn generate(source: &str) -> Vec<Course> {
                 } else {
                     1
                 };
-                let Some(end_node) = explicit_schedule_end(start_node, continuing) else { continue };
-                let Some(raw_day) = c::to_int(&str_of(tp, "classDay")) else { continue };
+                let Some(end_node) = explicit_schedule_end(start_node, continuing) else {
+                    continue;
+                };
+                let Some(raw_day) = c::to_int(&str_of(tp, "classDay")) else {
+                    continue;
+                };
                 let day = raw_day + 1;
                 if !(0..=6).contains(&raw_day) {
                     continue;
@@ -108,14 +141,35 @@ pub fn generate(source: &str) -> Vec<Course> {
                 for (sw, ew) in parse_weeks(&cleaned) {
                     // 单周(1)起点须奇/双周(2)起点须偶, 端点同 ZJU 修正。
                     let adjusted_start = match parity {
-                        1 => if sw % 2 == 0 { sw + 1 } else { sw },
-                        2 => if sw % 2 != 0 { sw + 1 } else { sw },
+                        1 => {
+                            if sw % 2 == 0 {
+                                sw + 1
+                            } else {
+                                sw
+                            }
+                        }
+                        2 => {
+                            if sw % 2 != 0 {
+                                sw + 1
+                            } else {
+                                sw
+                            }
+                        }
                         _ => sw,
                     };
                     if adjusted_start > ew {
                         continue;
                     }
-                    let mut course = Course::new(&name, &room, &teacher, day, start_node, end_node, adjusted_start, ew);
+                    let mut course = Course::new(
+                        &name,
+                        &room,
+                        &teacher,
+                        day,
+                        start_node,
+                        end_node,
+                        adjusted_start,
+                        ew,
+                    );
                     course.course_type = parity;
                     out.push(course);
                 }
@@ -148,10 +202,18 @@ pub fn confidence(source: &str) -> i32 {
     if c::is_blank(source) {
         return 0;
     }
-    if has_anchor(source) { 90 } else { 0 }
+    if has_anchor(source) {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:138-147)。
 pub fn matched_features(source: &str) -> Vec<String> {
-    if has_anchor(source) { vec!["selectCourseList".to_string()] } else { Vec::new() }
+    if has_anchor(source) {
+        vec!["selectCourseList".to_string()]
+    } else {
+        Vec::new()
+    }
 }

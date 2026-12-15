@@ -62,21 +62,29 @@ fn logout_redirect_single_statement_script_hits() {
     assert!(has_logout_redirect(page));
     assert!(looks_like_login_page(page));
     // top + 无 window 前缀 + 无 .href + 大写 + 分号 + 双引号。
-    assert!(has_logout_redirect("<SCRIPT>top.location = \"LOGOUT.ASPX\" ; </SCRIPT>"));
+    assert!(has_logout_redirect(
+        "<SCRIPT>top.location = \"LOGOUT.ASPX\" ; </SCRIPT>"
+    ));
     // 属性化 script 标签。
-    assert!(has_logout_redirect("<script type='text/javascript'>parent.location='logout.aspx';</script>"));
+    assert!(has_logout_redirect(
+        "<script type='text/javascript'>parent.location='logout.aspx';</script>"
+    ));
 }
 
 #[test]
 fn logout_redirect_rejects_menu_button_and_extra_statements() {
     // <a onclick> 菜单退出按钮不是硬指纹。
-    assert!(!has_logout_redirect("<a onclick=\"parent.location.href='logout.aspx'\">退出</a>"));
+    assert!(!has_logout_redirect(
+        "<a onclick=\"parent.location.href='logout.aspx'\">退出</a>"
+    ));
     // script 体内含其他语句不得误伤。
     assert!(!has_logout_redirect(
         "<script>var x=1; window.parent.location.href='logout.aspx';</script>"
     ));
     // 目标不是 logout.aspx。
-    assert!(!has_logout_redirect("<script>top.location='login.aspx'</script>"));
+    assert!(!has_logout_redirect(
+        "<script>top.location='login.aspx'</script>"
+    ));
 }
 
 /// score>=2 门槛: 单指纹不判, 双指纹判 (JwWebViewFrameCaptureTest nankai 节)。
@@ -109,7 +117,9 @@ fn password_control_quoting_and_whitespace_variants() {
         assert!(looks_like_login_page(&html), "{input}");
     }
     // 只有 form action 无 password 控件/字面 → 1 分不足。
-    assert!(!looks_like_login_page("<form action='/authserver/login'></form>"));
+    assert!(!looks_like_login_page(
+        "<form action='/authserver/login'></form>"
+    ));
     // "password" 词出现但没有真实 input 控件 → 不补分。
     assert!(!looks_like_login_page(
         "<form action='/authserver/login'><p>password forgotten?</p></form>"
@@ -126,6 +136,10 @@ fn merged_login_frameset_fixture_is_login_page() {
 /// 通用中文指纹对: 会话已超时 + 请重新登录 → 2 分。
 #[test]
 fn generic_chinese_session_expiry_pair() {
-    assert!(looks_like_login_page("<html><body>会话已超时，请重新登录</body></html>"));
-    assert!(!looks_like_login_page("<html><body>请重新登录</body></html>"));
+    assert!(looks_like_login_page(
+        "<html><body>会话已超时，请重新登录</body></html>"
+    ));
+    assert!(!looks_like_login_page(
+        "<html><body>请重新登录</body></html>"
+    ));
 }

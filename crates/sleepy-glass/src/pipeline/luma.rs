@@ -7,18 +7,16 @@ use crate::shader::reference::K_LUMA;
 use crate::shape::Rect2;
 
 /// agsl:1067-1071 的乘数序(中心 1.0 在前)。
-const CLASH_TAP_SCALES: [[f32; 2]; 5] = [
-    [1.0, 1.0],
-    [0.4, 0.6],
-    [1.6, 0.6],
-    [0.4, 1.4],
-    [1.6, 1.4],
-];
+const CLASH_TAP_SCALES: [[f32; 2]; 5] =
+    [[1.0, 1.0], [0.4, 0.6], [1.6, 0.6], [0.4, 1.4], [1.6, 1.4]];
 
 /// pane 本地 dp 的 5 个 tap 位置(顺序即 agsl 加法序)。
 pub fn clash_tap_positions(half_size: [f32; 2]) -> [[f32; 2]; 5] {
     core::array::from_fn(|i| {
-        [half_size[0] * CLASH_TAP_SCALES[i][0], half_size[1] * CLASH_TAP_SCALES[i][1]]
+        [
+            half_size[0] * CLASH_TAP_SCALES[i][0],
+            half_size[1] * CLASH_TAP_SCALES[i][1],
+        ]
     })
 }
 
@@ -62,13 +60,8 @@ pub fn clash(tint_rgb: [f32; 3], behind_luma: f32, glow_w: f32) -> f32 {
 }
 
 /// BackdropLumaSampler.kt:214-220 的 Dock 明暗采样分数(中心+四象限 20/80×30/70)。
-pub const DOCK_LUMA_FRACTIONS: [[f32; 2]; 5] = [
-    [0.5, 0.5],
-    [0.2, 0.3],
-    [0.8, 0.3],
-    [0.2, 0.7],
-    [0.8, 0.7],
-];
+pub const DOCK_LUMA_FRACTIONS: [[f32; 2]; 5] =
+    [[0.5, 0.5], [0.2, 0.3], [0.8, 0.3], [0.2, 0.7], [0.8, 0.7]];
 
 /// BackdropLumaSampler.kt:221-222:bounds.left+width×fx, bounds.top+height×fy(物理 px)。
 pub fn dock_luma_points(bounds: Rect2) -> [[f32; 2]; 5] {

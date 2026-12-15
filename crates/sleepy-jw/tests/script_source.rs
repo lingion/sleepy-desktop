@@ -33,14 +33,21 @@ fn static_literal_concatenation_and_alias_snapshots() {
         "const stride=12;let original='实验,甲';const title=original;original='另一个';",
     ] {
         let src = ScriptSource::new(declarations);
-        assert_eq!(resolve_all(&src, "title").as_deref(), Some("实验,甲"), "{declarations}");
+        assert_eq!(
+            resolve_all(&src, "title").as_deref(),
+            Some("实验,甲"),
+            "{declarations}"
+        );
     }
 }
 
 #[test]
 fn member_whitespace_in_declaration_and_reference() {
     let src = ScriptSource::new("const stride=12;state . title='实验,甲';");
-    assert_eq!(resolve_all(&src, "state . title").as_deref(), Some("实验,甲"));
+    assert_eq!(
+        resolve_all(&src, "state . title").as_deref(),
+        Some("实验,甲")
+    );
     assert_eq!(resolve_all(&src, "state.title").as_deref(), Some("实验,甲"));
 }
 
@@ -59,14 +66,24 @@ fn parenthesized_concatenation_and_append_keep_assignment_time_snapshots() {
         "const stride=12;state . first='实验';const title=state . first+',甲';",
     ] {
         let src = ScriptSource::new(declarations);
-        assert_eq!(resolve_all(&src, "title").as_deref(), Some("实验,甲"), "{declarations}");
+        assert_eq!(
+            resolve_all(&src, "title").as_deref(),
+            Some("实验,甲"),
+            "{declarations}"
+        );
     }
 }
 
 #[test]
 fn unknown_appends_and_aliases_never_resurrect_stale_strings() {
-    for statements in ["title+=getFromServer();", "title=missing;", "title=missing+'甲';"] {
-        let src = ScriptSource::new(&format!("const stride=12;let title='过期课程';{statements}"));
+    for statements in [
+        "title+=getFromServer();",
+        "title=missing;",
+        "title=missing+'甲';",
+    ] {
+        let src = ScriptSource::new(&format!(
+            "const stride=12;let title='过期课程';{statements}"
+        ));
         assert_eq!(resolve_all(&src, "title"), None, "{statements}");
     }
 }
@@ -91,7 +108,10 @@ fn ascii_suffix_cannot_borrow_a_longer_chinese_binding() {
     let src = ScriptSource::new("const 旧title='其他学期';");
     let len = src.text.encode_utf16().count();
     assert_eq!(src.resolve_string("title", len, len), None);
-    assert_eq!(src.resolve_string("旧title", len, len).as_deref(), Some("其他学期"));
+    assert_eq!(
+        src.resolve_string("旧title", len, len).as_deref(),
+        Some("其他学期")
+    );
 }
 
 #[test]
@@ -124,8 +144,12 @@ fn comments_and_strings_cannot_create_activities() {
         assert!(src.matches(r"new\s+TaskActivity").is_empty(), "{source}");
     }
     // The comment and <pre> forms expose no bindings at all.
-    assert!(ScriptSource::new(&format!("<pre>{body}</pre>")).assignments().is_empty());
-    assert!(ScriptSource::new(&format!("<script>/*{body}*/</script>")).assignments().is_empty());
+    assert!(ScriptSource::new(&format!("<pre>{body}</pre>"))
+        .assignments()
+        .is_empty());
+    assert!(ScriptSource::new(&format!("<script>/*{body}*/</script>"))
+        .assignments()
+        .is_empty());
     // The quoted example exposes exactly its own binding, whose value is data.
     let src = ScriptSource::new(&format!("<script>const example='{body}';</script>"));
     let assignments = src.assignments();
@@ -180,7 +204,10 @@ fn resolve_string_before_and_until_limit_assignment_visibility() {
     let text = "let title='甲';title='乙';";
     let src = ScriptSource::new(text);
     let second = src.assignments()[1].start;
-    assert_eq!(src.resolve_string("title", second, second).as_deref(), Some("甲"));
+    assert_eq!(
+        src.resolve_string("title", second, second).as_deref(),
+        Some("甲")
+    );
     let len = text.encode_utf16().count();
     assert_eq!(src.resolve_string("title", len, len).as_deref(), Some("乙"));
     // Deferred binding: no assignment before `before`, look ahead to `until`.
@@ -193,8 +220,14 @@ fn resolve_string_before_and_until_limit_assignment_visibility() {
 #[test]
 fn this_prefix_is_stripped_from_binding_keys() {
     let src = ScriptSource::new("this.courseNameLessonNo='实验';");
-    assert_eq!(resolve_all(&src, "courseNameLessonNo").as_deref(), Some("实验"));
-    assert_eq!(resolve_all(&src, "this.courseNameLessonNo").as_deref(), Some("实验"));
+    assert_eq!(
+        resolve_all(&src, "courseNameLessonNo").as_deref(),
+        Some("实验")
+    );
+    assert_eq!(
+        resolve_all(&src, "this.courseNameLessonNo").as_deref(),
+        Some("实验")
+    );
 }
 
 #[test]

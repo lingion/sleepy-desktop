@@ -46,12 +46,24 @@ fn import_identifies_native_format_above_compatible_formats() {
     );
     let actions = import_format_actions();
     // native 行底 <= 各兼容行顶(序列位置不变量)
-    let native_pos = actions.iter().position(|a| a.key == "format_plain").unwrap();
-    for key in ["format_wakeup_share", "format_wakeup_json", "format_ics", "format_csv", "format_html"] {
+    let native_pos = actions
+        .iter()
+        .position(|a| a.key == "format_plain")
+        .unwrap();
+    for key in [
+        "format_wakeup_share",
+        "format_wakeup_json",
+        "format_ics",
+        "format_csv",
+        "format_html",
+    ] {
         let pos = actions.iter().position(|a| a.key == key).unwrap();
         assert!(native_pos < pos, "{key} 必须排在 native 之后");
     }
-    assert!(actions[native_pos].description.unwrap().contains("Sleepy 原生格式"));
+    assert!(actions[native_pos]
+        .description
+        .unwrap()
+        .contains("Sleepy 原生格式"));
 }
 
 /// 基线 :63-78 selectingExportTargetShowsItsFormatsInOrder:

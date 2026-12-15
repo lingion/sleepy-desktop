@@ -61,8 +61,13 @@ fn teacher_week_re() -> &'static fancy_regex::Regex {
 
 /// extractCellDetailPairs(:135-165): 第一趟全部周次对, 第二趟首条非周次行教室。
 /// placeName 形参基线未消费(签名保留)。
-fn extract_cell_detail_pairs(cell_detail: Option<&Vec<Value>>, _place_name: &str) -> Vec<(String, String)> {
-    let Some(items) = cell_detail else { return Vec::new() };
+fn extract_cell_detail_pairs(
+    cell_detail: Option<&Vec<Value>>,
+    _place_name: &str,
+) -> Vec<(String, String)> {
+    let Some(items) = cell_detail else {
+        return Vec::new();
+    };
     if items.is_empty() {
         return Vec::new();
     }
@@ -90,7 +95,9 @@ fn extract_cell_detail_pairs(cell_detail: Option<&Vec<Value>>, _place_name: &str
         .find(|it| !re.is_match(it).unwrap_or(false))
         .cloned()
         .unwrap_or_default();
-    out.into_iter().map(|(weeks, _)| (weeks, room.clone())).collect()
+    out.into_iter()
+        .map(|(weeks, _)| (weeks, room.clone()))
+        .collect()
 }
 
 /// extractWeeksAndRooms(:113-133)。
@@ -107,7 +114,9 @@ fn extract_weeks_and_rooms(
     let mut details: Vec<(String, String)> = Vec::new();
     if let Some(title) = title_detail {
         for el in title.iter().skip(1) {
-            let s = content(el).map(|v| c::trim(&v).to_string()).unwrap_or_default();
+            let s = content(el)
+                .map(|v| c::trim(&v).to_string())
+                .unwrap_or_default();
             if s.is_empty() || !s.chars().next().map(is_java_digit).unwrap_or(false) {
                 continue;
             }
@@ -115,7 +124,11 @@ fn extract_weeks_and_rooms(
             if parts.len() >= 2 {
                 let weeks = c::trim(parts[0]).to_string();
                 let raw_room = c::trim(parts[parts.len() - 1]);
-                let room = if raw_room.ends_with("校区") { "待定".to_string() } else { raw_room.to_string() };
+                let room = if raw_room.ends_with("校区") {
+                    "待定".to_string()
+                } else {
+                    raw_room.to_string()
+                };
                 details.push((weeks, room));
             } else {
                 details.push((c::trim(parts[0]).to_string(), String::new()));
@@ -142,7 +155,9 @@ fn extract_weeks_and_rooms(
 
 /// extractTeacherFromCellDetail(:171-181)。
 fn extract_teacher_from_cell_detail(cell_detail: Option<&Vec<Value>>) -> String {
-    let Some(items) = cell_detail else { return String::new() };
+    let Some(items) = cell_detail else {
+        return String::new();
+    };
     if items.is_empty() {
         return String::new();
     }
@@ -173,7 +188,10 @@ fn extract_lab_teacher(title_detail: Option<&Vec<Value>>) -> String {
 }
 
 /// extractLabWeeksAndRoom(:191-200)。
-fn extract_lab_weeks_and_room(map: &serde_json::Map<String, Value>, weeks_and_teachers: &str) -> (String, String) {
+fn extract_lab_weeks_and_room(
+    map: &serde_json::Map<String, Value>,
+    weeks_and_teachers: &str,
+) -> (String, String) {
     let raw_place = str_of(map, "placeName");
     let ws = c::java_regex(r"\s+");
     let place = ws
@@ -181,7 +199,11 @@ fn extract_lab_weeks_and_room(map: &serde_json::Map<String, Value>, weeks_and_te
         .filter_map(|it| it.ok())
         .next()
         .unwrap_or("");
-    let room = if place.ends_with(')') { "暂未安排教室".to_string() } else { place.to_string() };
+    let room = if place.ends_with(')') {
+        "暂未安排教室".to_string()
+    } else {
+        place.to_string()
+    };
     let weeks = c::trim(substring_before(weeks_and_teachers, "[")).to_string();
     (weeks, room)
 }
@@ -228,7 +250,9 @@ fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
         if seg.contains('-') {
             let split = c::split_limit2(seg, '-');
             let parts: Vec<&str> = split.iter().map(|p| c::trim(p.as_str())).collect();
-            let Some(a) = parts.first().and_then(|p| c::to_int(p)) else { continue };
+            let Some(a) = parts.first().and_then(|p| c::to_int(p)) else {
+                continue;
+            };
             let b = parts.get(1).and_then(|p| c::to_int(p)).unwrap_or(a);
             out.push((a, b));
         } else if let Some(v) = c::to_int(seg) {
@@ -240,10 +264,18 @@ fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
 
 /// generateCourseList(:37-92)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Ok(root) = serde_json::from_str::<Value>(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(datas) = root.get("datas").and_then(Value::as_object) else { return Vec::new() };
-    let Some(arranged) = datas.get("arrangedList").and_then(Value::as_array) else { return Vec::new() };
+    let Ok(root) = serde_json::from_str::<Value>(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(datas) = root.get("datas").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let Some(arranged) = datas.get("arrangedList").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for el in arranged {
         let Some(obj) = el.as_object() else { continue };
@@ -251,8 +283,12 @@ pub fn generate(source: &str) -> Vec<Course> {
         if name.is_empty() {
             continue;
         }
-        let Some(day) = c::to_int(&str_of(obj, "dayOfWeek")) else { continue };
-        let Some(begin) = c::to_int(&str_of(obj, "beginSection")) else { continue };
+        let Some(day) = c::to_int(&str_of(obj, "dayOfWeek")) else {
+            continue;
+        };
+        let Some(begin) = c::to_int(&str_of(obj, "beginSection")) else {
+            continue;
+        };
         let end = c::to_int(&str_of(obj, "endSection")).unwrap_or(begin);
         let weeks_and_teachers = str_of(obj, "weeksAndTeachers");
         let title_detail = obj.get("titleDetail").and_then(Value::as_array);
@@ -281,7 +317,16 @@ pub fn generate(source: &str) -> Vec<Course> {
             let (parity, cleaned_weeks) = extract_parity(&weeks_str);
             for (sw, ew) in parse_weeks(&cleaned_weeks) {
                 let (adjusted_start, adjusted_end) = adjusted_range(sw, ew, parity);
-                let mut course = Course::new(&name, &room, &teacher, day, begin, end, adjusted_start, adjusted_end);
+                let mut course = Course::new(
+                    &name,
+                    &room,
+                    &teacher,
+                    day,
+                    begin,
+                    end,
+                    adjusted_start,
+                    adjusted_end,
+                );
                 course.course_type = parity;
                 out.push(course);
             }
@@ -295,15 +340,23 @@ pub fn confidence(source: &str) -> i32 {
     if c::is_blank(source) {
         return 0;
     }
-    let Ok(root) = serde_json::from_str::<Value>(source) else { return 0 };
-    let Some(root) = root.as_object() else { return 0 };
+    let Ok(root) = serde_json::from_str::<Value>(source) else {
+        return 0;
+    };
+    let Some(root) = root.as_object() else {
+        return 0;
+    };
     let has_anchor = root
         .get("datas")
         .and_then(Value::as_object)
         .and_then(|d| d.get("arrangedList"))
         .map(Value::is_array)
         .unwrap_or(false);
-    if has_anchor { 90 } else { 0 }
+    if has_anchor {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:251-261)。
@@ -314,5 +367,9 @@ pub fn matched_features(source: &str) -> Vec<String> {
         .and_then(|root| root.get("datas").and_then(Value::as_object).cloned())
         .and_then(|datas| datas.get("arrangedList").map(Value::is_array))
         .unwrap_or(false);
-    if ok { vec!["arrangedList".to_string()] } else { Vec::new() }
+    if ok {
+        vec!["arrangedList".to_string()]
+    } else {
+        Vec::new()
+    }
 }

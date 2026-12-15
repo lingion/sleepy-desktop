@@ -44,15 +44,21 @@ struct CourseMetadata {
 /// courseMetadata(:63-94)。
 fn course_metadata(doc: &Html) -> HashMap<String, CourseMetadata> {
     let mut result: HashMap<String, CourseMetadata> = HashMap::new();
-    let Some(metadata_table) = ch::select_first(doc, ".tab2") else { return result };
+    let Some(metadata_table) = ch::select_first(doc, ".tab2") else {
+        return result;
+    };
     let mut conflicting: Vec<String> = Vec::new();
     for cell in c::by_tag(metadata_table, "td") {
         if closest_class(cell, "tab2") != Some(metadata_table.id()) {
             continue;
         }
-        let Some(b) = ch::element_select_first(cell, "b") else { continue };
+        let Some(b) = ch::element_select_first(cell, "b") else {
+            continue;
+        };
         let title = ch::text(b);
-        let Some((_, header, _, _)) = c::regex_find(r"\(([^()]+)\)\s*(.*?)\(ID", &title) else { continue };
+        let Some((_, header, _, _)) = c::regex_find(r"\(([^()]+)\)\s*(.*?)\(ID", &title) else {
+            continue;
+        };
         let base_code = c::trim(&header[1]).to_string();
         let name = c::trim(&header[2]).to_string();
         if name.is_empty() {
@@ -75,14 +81,20 @@ fn course_metadata(doc: &Html) -> HashMap<String, CourseMetadata> {
             let Some(group) = c::regex_find(r"-\s*([^()]+)\(", &text)
                 .map(|(_, g, _, _)| c::trim(&g[1]).to_string())
                 .filter(|g| !g.is_empty())
-            else { continue };
+            else {
+                continue;
+            };
             let first = group.chars().next().unwrap();
             let last = group.chars().next_back().unwrap();
             let code = format!("{base_code}{first}{last}");
             let teacher = c::regex_find(r"师\[([^]]*)]", &text)
                 .map(|(_, g, _, _)| c::trim(&g[1]).to_string())
                 .unwrap_or_default();
-            let value = CourseMetadata { name: name.clone(), teacher, credit };
+            let value = CourseMetadata {
+                name: name.clone(),
+                teacher,
+                credit,
+            };
             if conflicting.contains(&code) {
                 continue;
             }
@@ -122,7 +134,9 @@ fn parse_row(row: ElementRef<'_>, metadata: &HashMap<String, CourseMetadata>) ->
     let mut courses: Vec<Course> = Vec::new();
     let mut column = 0;
     for cell in cells.iter().skip(1) {
-        let Some(span) = positive_span(*cell, "colspan") else { return Vec::new() };
+        let Some(span) = positive_span(*cell, "colspan") else {
+            return Vec::new();
+        };
         if span > 84 - column {
             return Vec::new();
         }
@@ -142,8 +156,16 @@ fn parse_row(row: ElementRef<'_>, metadata: &HashMap<String, CourseMetadata>) ->
         if (start_in_day..=end_in_day).contains(&5) {
             continue;
         }
-        let start_node = if start_in_day < 5 { start_in_day + 1 } else { start_in_day };
-        let end_node = if end_in_day < 5 { end_in_day + 1 } else { end_in_day };
+        let start_node = if start_in_day < 5 {
+            start_in_day + 1
+        } else {
+            start_in_day
+        };
+        let end_node = if end_in_day < 5 {
+            end_in_day + 1
+        } else {
+            end_in_day
+        };
         let info = metadata.get(&code);
         let name = info.map(|m| m.name.clone()).unwrap_or_else(|| code.clone());
         let room = ch::element_select_first(*cell, ".roomcss")
@@ -154,8 +176,14 @@ fn parse_row(row: ElementRef<'_>, metadata: &HashMap<String, CourseMetadata>) ->
         courses.push(Course {
             credit,
             ..Course::new(
-                &name, &room, &teacher, start_column / 12 + 1,
-                start_node, end_node, week, week,
+                &name,
+                &room,
+                &teacher,
+                start_column / 12 + 1,
+                start_node,
+                end_node,
+                week,
+                week,
             )
         });
     }
@@ -165,7 +193,9 @@ fn parse_row(row: ElementRef<'_>, metadata: &HashMap<String, CourseMetadata>) ->
 /// generateCourseList(:12-19)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(grid) = ch::select_first(&doc, ".tab1") else { return Vec::new() };
+    let Some(grid) = ch::select_first(&doc, ".tab1") else {
+        return Vec::new();
+    };
     let rows: Vec<ElementRef<'_>> = ch::element_select(grid, "tr")
         .into_iter()
         .filter(|row| closest_class(*row, "tab1") == Some(grid.id()))
@@ -189,7 +219,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:102)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, ".tab1").is_some() { 100 } else { 0 }
+    if ch::select_first(&doc, ".tab1").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:103)。

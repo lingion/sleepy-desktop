@@ -5,11 +5,17 @@
 //! tick 序列 1→0→1 碰撞: 仅比 tick 会误放行, 代次键仍拒绝。
 
 use sleepy_app::render::return_scope::ReturnAnimationScope;
-use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift, ReturnAnimationLaunch};
+use sleepy_app::screens::schedule::float_drag::{
+    CourseFloatState, FloatLift, ReturnAnimationLaunch,
+};
 use sleepy_core::model::Course;
 
 fn course(id: i64) -> Course {
-    Course { id, course_name: format!("课{id}"), ..Default::default() }
+    Course {
+        id,
+        course_name: format!("课{id}"),
+        ..Default::default()
+    }
 }
 
 fn lift() -> FloatLift {
@@ -81,7 +87,10 @@ fn relift_cancels_old_scope_even_with_same_course_id() {
     // 归位中同 id 重 lift: 旧作用域必须取消。
     state.lift(course(7), lift());
     scope.sync(&state);
-    assert!(scope.active_launch().is_none(), "lift 后不得残留旧动画作用域");
+    assert!(
+        scope.active_launch().is_none(),
+        "lift 后不得残留旧动画作用域"
+    );
     assert!(!scope.try_write_frame(&mut state, &old, 1.0, 2.0, 3.0));
 }
 
@@ -146,7 +155,11 @@ fn stale_launch_argument_is_dropped_silently() {
     state.spring_float_back();
     let mut scope = ReturnAnimationScope::default();
     scope.sync(&state);
-    let forged = ReturnAnimationLaunch { generation: 999, return_tick: 1, course_id: 7 };
+    let forged = ReturnAnimationLaunch {
+        generation: 999,
+        return_tick: 1,
+        course_id: 7,
+    };
     assert!(!scope.try_write_frame(&mut state, &forged, 1.0, 2.0, 3.0));
 }
 

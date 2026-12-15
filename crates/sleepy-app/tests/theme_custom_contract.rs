@@ -28,7 +28,13 @@ fn sample() -> CustomTheme {
     }
 }
 
-fn fake_theme(primary: &str, secondary: &str, tertiary: &str, hue: f64, chroma: f64) -> CustomTheme {
+fn fake_theme(
+    primary: &str,
+    secondary: &str,
+    tertiary: &str,
+    hue: f64,
+    chroma: f64,
+) -> CustomTheme {
     CustomTheme {
         id: "test".into(),
         name: "test".into(),
@@ -191,7 +197,10 @@ fn get_by_id_finds_exact_match() {
     let mut other = sample();
     other.id = "other-id".into();
     let list = vec![sample(), other.clone()];
-    assert_eq!(CustomThemeCore::get_by_id(&list, &sample().id), Some(sample()));
+    assert_eq!(
+        CustomThemeCore::get_by_id(&list, &sample().id),
+        Some(sample())
+    );
     assert_eq!(CustomThemeCore::get_by_id(&list, "other-id"), Some(other));
 }
 
@@ -220,7 +229,9 @@ fn org_json_null_id_becomes_literal_null_string_and_row_survives() {
 
 #[test]
 fn org_json_double_name_formats_java_style() {
-    let parsed = CustomThemeCore::parse(r#"[{"id":"x","name":265.0},{"id":"y","name":265},{"id":"z","name":true}]"#);
+    let parsed = CustomThemeCore::parse(
+        r#"[{"id":"x","name":265.0},{"id":"y","name":265},{"id":"z","name":true}]"#,
+    );
     assert_eq!(parsed[0].name, "265.0");
     assert_eq!(parsed[1].name, "265");
     assert_eq!(parsed[2].name, "true");
@@ -269,7 +280,8 @@ fn org_json_hex_and_octal_literals() {
 
 #[test]
 fn org_json_comments_and_unquoted_strings_tolerated() {
-    let parsed = CustomThemeCore::parse("[// line comment\n{\"id\":\"x\",primary:garbage} /* block */ ]");
+    let parsed =
+        CustomThemeCore::parse("[// line comment\n{\"id\":\"x\",primary:garbage} /* block */ ]");
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].primary, "garbage");
 }
@@ -355,7 +367,10 @@ fn store_save_upserts_by_id() {
     renamed.name = "新名".into();
     CustomThemeStore::save(&mut prefs, renamed.clone());
     assert_eq!(CustomThemeStore::get_all(&prefs), vec![renamed.clone()]);
-    assert_eq!(CustomThemeStore::get_by_id(&prefs, &sample().id), Some(renamed));
+    assert_eq!(
+        CustomThemeStore::get_by_id(&prefs, &sample().id),
+        Some(renamed)
+    );
 }
 
 #[test]
@@ -512,8 +527,14 @@ fn derive_never_crashes_on_extreme_seed_colors() {
         "#12",
     ] {
         let t = fake_theme(seed, seed, seed, 265.0, 8.0);
-        assert_scheme_healthy(&CustomSchemeDeriver::derive(&t, false), &format!("light/{seed}"));
-        assert_scheme_healthy(&CustomSchemeDeriver::derive(&t, true), &format!("dark/{seed}"));
+        assert_scheme_healthy(
+            &CustomSchemeDeriver::derive(&t, false),
+            &format!("light/{seed}"),
+        );
+        assert_scheme_healthy(
+            &CustomSchemeDeriver::derive(&t, true),
+            &format!("dark/{seed}"),
+        );
     }
 }
 
@@ -521,8 +542,14 @@ fn derive_never_crashes_on_extreme_seed_colors() {
 fn derive_never_crashes_on_extreme_surface_tendency() {
     for (hue, chroma) in [(0.0, 0.0), (360.0, 100.0), (-40.0, -5.0)] {
         let t = fake_theme("#7C4DFF", "#546E7A", "#EF6C00", hue, chroma);
-        assert_scheme_healthy(&CustomSchemeDeriver::derive(&t, false), &format!("light/hue={hue}"));
-        assert_scheme_healthy(&CustomSchemeDeriver::derive(&t, true), &format!("dark/hue={hue}"));
+        assert_scheme_healthy(
+            &CustomSchemeDeriver::derive(&t, false),
+            &format!("light/hue={hue}"),
+        );
+        assert_scheme_healthy(
+            &CustomSchemeDeriver::derive(&t, true),
+            &format!("dark/hue={hue}"),
+        );
     }
 }
 
@@ -565,12 +592,24 @@ fn dark_primary_container_is_darker_than_light() {
 
 #[test]
 fn primary_hue_follows_seed_hue() {
-    let red = CustomSchemeDeriver::derive(&fake_theme("#E53935", "#546E7A", "#EF6C00", 265.0, 8.0), false);
+    let red = CustomSchemeDeriver::derive(
+        &fake_theme("#E53935", "#546E7A", "#EF6C00", 265.0, 8.0),
+        false,
+    );
     let h = probe_hue(red.primary);
-    assert!(h < 30.0 || h > 330.0, "red seed should stay red-ish, got {h}");
-    let green = CustomSchemeDeriver::derive(&fake_theme("#43A047", "#546E7A", "#EF6C00", 265.0, 8.0), false);
+    assert!(
+        h < 30.0 || h > 330.0,
+        "red seed should stay red-ish, got {h}"
+    );
+    let green = CustomSchemeDeriver::derive(
+        &fake_theme("#43A047", "#546E7A", "#EF6C00", 265.0, 8.0),
+        false,
+    );
     let g = probe_hue(green.primary);
-    assert!((90.0..=150.0).contains(&g), "green seed should stay green-ish, got {g}");
+    assert!(
+        (90.0..=150.0).contains(&g),
+        "green seed should stay green-ish, got {g}"
+    );
 }
 
 #[test]
@@ -583,8 +622,14 @@ fn on_primary_contrasts_with_derived_primary() {
 
 #[test]
 fn achromatic_seed_derives_template_luminance_structure() {
-    let for_white = CustomSchemeDeriver::derive(&fake_theme("#FFFFFF", "#546E7A", "#EF6C00", 265.0, 8.0), false);
-    let for_black = CustomSchemeDeriver::derive(&fake_theme("#000000", "#546E7A", "#EF6C00", 265.0, 8.0), false);
+    let for_white = CustomSchemeDeriver::derive(
+        &fake_theme("#FFFFFF", "#546E7A", "#EF6C00", 265.0, 8.0),
+        false,
+    );
+    let for_black = CustomSchemeDeriver::derive(
+        &fake_theme("#000000", "#546E7A", "#EF6C00", 265.0, 8.0),
+        false,
+    );
     let tmpl = lum(sleepy_app::theme::palette::light_scheme().primary);
     assert!((lum(for_white.primary) - tmpl).abs() < 0.2);
     assert!((lum(for_black.primary) - tmpl).abs() < 0.2);
@@ -595,7 +640,10 @@ fn surface_family_uses_surface_tendency_not_primary_seed() {
     let t = fake_theme("#E53935", "#546E7A", "#EF6C00", 120.0, 10.0);
     let surface = CustomSchemeDeriver::derive(&t, false).surface;
     let h = probe_hue(surface);
-    assert!(!(h < 30.0 || h > 330.0), "surface must not inherit red hue, got {h}");
+    assert!(
+        !(h < 30.0 || h > 330.0),
+        "surface must not inherit red hue, got {h}"
+    );
 }
 
 #[test]
@@ -613,8 +661,14 @@ fn both_modes_share_seed_theme_but_differ_in_brightness() {
 fn trim_treats_file_separators_1c_1f_as_whitespace() {
     // JDK Character.isWhitespace 对 U+001C..U+001F 返回 true(Kotlin trim 剥除);
     // Rust White_Space 不含它们, 判定式必须显式覆盖(与 core format 同口径)。
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb(" #6750A4\u{1C}"), Some(0xFF6750A4));
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{1F}#6750A4\u{1E}"), Some(0xFF6750A4));
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb(" #6750A4\u{1C}"),
+        Some(0xFF6750A4)
+    );
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("\u{1F}#6750A4\u{1E}"),
+        Some(0xFF6750A4)
+    );
 }
 
 #[test]
@@ -636,18 +690,31 @@ fn nel_0085_is_not_whitespace_for_blank_checks() {
 fn trim_treats_figure_space_and_narrow_nbsp_as_whitespace() {
     // isSpaceChar 对全部 Zs 为 true: U+2007/U+202F 经并集应为空白。
     // U+202F 用例是回归证明 — ca877d0 旧实现 true, Fix round 1 误改 false, 本轮修回。
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{202F}#6750A4\u{202F}"), Some(0xFF6750A4));
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("\u{2007}#6750A4\u{2007}"), Some(0xFF6750A4));
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("\u{202F}#6750A4\u{202F}"),
+        Some(0xFF6750A4)
+    );
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("\u{2007}#6750A4\u{2007}"),
+        Some(0xFF6750A4)
+    );
     // 纯 202F/2007 id 非 blank 之外: 应 blank → save_draft 注入 UUID, parse 跳行
     let mut draft = sample();
     draft.id = "\u{202F}".to_string();
     let saved = save_draft(&draft, &|| "INJECTED".to_string());
-    assert_eq!(saved.id, "INJECTED", "纯 NARROW NBSP id 应 blank 被注入 UUID");
+    assert_eq!(
+        saved.id, "INJECTED",
+        "纯 NARROW NBSP id 应 blank 被注入 UUID"
+    );
     let mut other = sample();
     other.id = "\u{2007}".to_string();
     let json = CustomThemeCore::to_json(&[sample(), other]);
     let parsed = CustomThemeCore::parse(&json);
-    assert_eq!(parsed, vec![sample()], "纯 FIGURE SPACE id 行应 blank 被跳过");
+    assert_eq!(
+        parsed,
+        vec![sample()],
+        "纯 FIGURE SPACE id 行应 blank 被跳过"
+    );
 }
 
 #[test]
@@ -664,16 +731,32 @@ fn parse_hex_valid_and_invalid_cases() {
         (" #-7C4DFF ", None), // trim 后仍含内部空格 → toLong 失败
         ("#FF7C4DFF", Some(0xFF7C4DFF)),
     ] {
-        assert_eq!(CustomSchemeDeriver::parse_hex_argb(hex), expected, "parse_hex({hex:?})");
+        assert_eq!(
+            CustomSchemeDeriver::parse_hex_argb(hex),
+            expected,
+            "parse_hex({hex:?})"
+        );
     }
     // Long.parseLong 带符号 + toInt 截断: "#-00001"(7 字符, 6 位 body 含符号) → -1L → 0xFF000000 or → toInt = 0xFFFFFFFF
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("#-00001"), Some(0xFFFFFFFF));
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("#-00001"),
+        Some(0xFFFFFFFF)
+    );
     // 8 位 body 带 alpha 原样保留
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("#807C4DFF"), Some(0x807C4DFF));
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("#807C4DFF"),
+        Some(0x807C4DFF)
+    );
     // Kotlin trim 去首尾空白
-    assert_eq!(CustomSchemeDeriver::parse_hex_argb("  #7C4DFF\t"), Some(0xFF7C4DFF));
+    assert_eq!(
+        CustomSchemeDeriver::parse_hex_argb("  #7C4DFF\t"),
+        Some(0xFF7C4DFF)
+    );
     // 不透明路径 Color32 往返逐位
-    assert_eq!(to_argb(CustomSchemeDeriver::parse_hex("#7C4DFF").unwrap()), 0xFF7C4DFF);
+    assert_eq!(
+        to_argb(CustomSchemeDeriver::parse_hex("#7C4DFF").unwrap()),
+        0xFF7C4DFF
+    );
 }
 
 #[test]
@@ -703,7 +786,11 @@ fn hsv_to_color_round_to_int_goldens() {
         (400.0, 0.45, 0.45, 0xFF73623F),
         (f32::NAN, 0.5, 0.5, 0xFF804040), // normalizeHue(NaN)→0
     ] {
-        assert_eq!(to_argb(CustomSchemeDeriver::hsv_to_color(h, s, v)), expected, "hsv({h},{s},{v})");
+        assert_eq!(
+            to_argb(CustomSchemeDeriver::hsv_to_color(h, s, v)),
+            expected,
+            "hsv({h},{s},{v})"
+        );
     }
 }
 
@@ -718,7 +805,11 @@ fn normalize_hue_double_semantics_bit_exact() {
         (f64::NAN, 0x00000000),
         (f64::INFINITY, 0x00000000),
     ] {
-        assert_eq!(CustomSchemeDeriver::normalize_hue(h).to_bits(), bits, "normalize_hue({h})");
+        assert_eq!(
+            CustomSchemeDeriver::normalize_hue(h).to_bits(),
+            bits,
+            "normalize_hue({h})"
+        );
     }
 }
 
@@ -828,7 +919,10 @@ fn hex_at_hue_truncating_format_goldens() {
 fn surface_preview_hex_clamps_chroma_0_48() {
     assert_eq!(surface_preview_hex(265.0, 8.0), "#E0D8EB");
     assert_eq!(surface_preview_hex(120.0, 100.0), "#7AEB7A"); // 钳到 48
-    assert_eq!(surface_preview_hex(265.0, -5.0), surface_preview_hex(265.0, 0.0));
+    assert_eq!(
+        surface_preview_hex(265.0, -5.0),
+        surface_preview_hex(265.0, 0.0)
+    );
 }
 
 struct ScriptedRng {
@@ -880,7 +974,10 @@ fn save_draft_blank_id_gets_injected_uuid() {
     let saved = save_draft(&d, &|| "fixed-uuid".to_string());
     assert_eq!(saved.id, "fixed-uuid");
     d.id = "  ".into(); // isBlank 空白同样触发
-    assert_eq!(save_draft(&d, &|| "fixed-uuid".to_string()).id, "fixed-uuid");
+    assert_eq!(
+        save_draft(&d, &|| "fixed-uuid".to_string()).id,
+        "fixed-uuid"
+    );
     d.id = "keep-me".into();
     assert_eq!(save_draft(&d, &|| "fixed-uuid".to_string()).id, "keep-me");
 }

@@ -33,10 +33,21 @@ fn parse(s: &str) -> NaiveDate {
 }
 
 fn entry(m: u32, day: u32, name: &str, kind: &str) -> HolidayEntry {
-    HolidayEntry { date: d(m, day), name: name.into(), kind: kind.into() }
+    HolidayEntry {
+        date: d(m, day),
+        name: name.into(),
+        kind: kind.into(),
+    }
 }
 
-fn range(id: &str, name: &str, start: NaiveDate, end: NaiveDate, kind: &str, sk: Option<&str>) -> HolidayRange {
+fn range(
+    id: &str,
+    name: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+    kind: &str,
+    sk: Option<&str>,
+) -> HolidayRange {
     HolidayRange {
         id: id.into(),
         name: name.into(),
@@ -48,7 +59,11 @@ fn range(id: &str, name: &str, start: NaiveDate, end: NaiveDate, kind: &str, sk:
 }
 
 fn transfer(a: NaiveDate, b: NaiveDate, seg: &str) -> HolidayTransferEntry {
-    HolidayTransferEntry { source_date: a, target_date: b, segment_id: seg.into() }
+    HolidayTransferEntry {
+        source_date: a,
+        target_date: b,
+        segment_id: seg.into(),
+    }
 }
 
 // ===== 网络段聚合 =====
@@ -72,7 +87,7 @@ fn aggregate_splits_on_gap_or_name_or_type_change() {
         entry(5, 2, "劳动节", TYPE_PUBLIC_HOLIDAY),
         entry(5, 4, "劳动节", TYPE_PUBLIC_HOLIDAY), // 5/3 断档
         entry(5, 5, "劳动节(青年节)", TYPE_PUBLIC_HOLIDAY), // 名称变
-        entry(4, 27, "班", TYPE_TRANSFER_WORKDAY), // 类型变+乱序
+        entry(4, 27, "班", TYPE_TRANSFER_WORKDAY),  // 类型变+乱序
     ]);
     assert_eq!(4, segments.len());
 }
@@ -98,8 +113,17 @@ fn merge_adds_new_range() {
 #[test]
 fn merge_replaces_network_segment_via_source_key() {
     // 网络: 春节 2/10-2/14; 用户改成 2/10-2/12
-    let ov = range("id1", "春节", d(2, 10), d(2, 12), TYPE_PUBLIC_HOLIDAY, Some("holiday:2025-02-10"));
-    let network: Vec<HolidayEntry> = (10..=14).map(|it| entry(2, it, "春节", TYPE_PUBLIC_HOLIDAY)).collect();
+    let ov = range(
+        "id1",
+        "春节",
+        d(2, 10),
+        d(2, 12),
+        TYPE_PUBLIC_HOLIDAY,
+        Some("holiday:2025-02-10"),
+    );
+    let network: Vec<HolidayEntry> = (10..=14)
+        .map(|it| entry(2, it, "春节", TYPE_PUBLIC_HOLIDAY))
+        .collect();
     let result = merge_segments(&network, &[ov]);
     assert_eq!(1, result.active.len());
     assert_eq!(d(2, 12), result.active[0].end_date);
@@ -107,7 +131,14 @@ fn merge_replaces_network_segment_via_source_key() {
 
 #[test]
 fn merge_removed_network_segment_goes_to_removed_list() {
-    let ov = range("id1", "元旦", d(1, 1), d(1, 1), REMOVED, Some("holiday:2025-01-01"));
+    let ov = range(
+        "id1",
+        "元旦",
+        d(1, 1),
+        d(1, 1),
+        REMOVED,
+        Some("holiday:2025-01-01"),
+    );
     let result = merge_segments(&[entry(1, 1, "元旦", TYPE_PUBLIC_HOLIDAY)], &[ov]);
     assert!(result.active.is_empty());
     assert_eq!(1, result.removed.len());
@@ -115,16 +146,39 @@ fn merge_removed_network_segment_goes_to_removed_list() {
 
 #[test]
 fn merge_workday_source_key_only_kills_workday_segment() {
-    let ov = range("id1", "班", d(1, 26), d(1, 26), REMOVED, Some("workday:2025-01-26"));
+    let ov = range(
+        "id1",
+        "班",
+        d(1, 26),
+        d(1, 26),
+        REMOVED,
+        Some("workday:2025-01-26"),
+    );
     let result = merge_segments(&[entry(1, 26, "班", TYPE_TRANSFER_WORKDAY)], &[ov]);
     assert!(result.active.is_empty());
 }
 
 #[test]
 fn merge_same_source_key_twice_second_wins() {
-    let a = range("id1", "春节", d(2, 10), d(2, 12), TYPE_PUBLIC_HOLIDAY, Some("holiday:2025-02-10"));
-    let b = range("id2", "寒假", d(2, 10), d(2, 14), TYPE_PUBLIC_HOLIDAY, Some("holiday:2025-02-10"));
-    let network: Vec<HolidayEntry> = (10..=14).map(|it| entry(2, it, "春节", TYPE_PUBLIC_HOLIDAY)).collect();
+    let a = range(
+        "id1",
+        "春节",
+        d(2, 10),
+        d(2, 12),
+        TYPE_PUBLIC_HOLIDAY,
+        Some("holiday:2025-02-10"),
+    );
+    let b = range(
+        "id2",
+        "寒假",
+        d(2, 10),
+        d(2, 14),
+        TYPE_PUBLIC_HOLIDAY,
+        Some("holiday:2025-02-10"),
+    );
+    let network: Vec<HolidayEntry> = (10..=14)
+        .map(|it| entry(2, it, "春节", TYPE_PUBLIC_HOLIDAY))
+        .collect();
     let result = merge_segments(&network, &[a, b]);
     // 后应用的覆盖前者: active 里只剩 id2
     assert_eq!(1, result.active.len());
@@ -150,8 +204,22 @@ fn to_sets_expands_ranges_and_splits_types() {
 fn overrides_roundtrip_through_json() {
     let overrides = vec![
         range("id1", "校庆", d(3, 8), d(3, 9), TYPE_PUBLIC_HOLIDAY, None),
-        range("id2", "调休", d(9, 28), d(9, 28), TYPE_TRANSFER_WORKDAY, Some("workday:2025-09-28")),
-        range("id3", "元旦", d(1, 1), d(1, 1), REMOVED, Some("holiday:2025-01-01")),
+        range(
+            "id2",
+            "调休",
+            d(9, 28),
+            d(9, 28),
+            TYPE_TRANSFER_WORKDAY,
+            Some("workday:2025-09-28"),
+        ),
+        range(
+            "id3",
+            "元旦",
+            d(1, 1),
+            d(1, 1),
+            REMOVED,
+            Some("holiday:2025-01-01"),
+        ),
     ];
     let decoded = decode_overrides(&encode_overrides(&overrides));
     assert_eq!(overrides, decoded);
@@ -164,11 +232,13 @@ fn decode_overrides_survives_garbage_and_bad_rows() {
     // start > end 的段跳过
     assert!(decode_overrides(
         r#"[{"id":"x","name":"n","start":"2025-03-09","end":"2025-03-08","type":"public_holiday"}]"#
-    ).is_empty());
+    )
+    .is_empty());
     // 类型不认的跳过
     assert!(decode_overrides(
         r#"[{"id":"x","name":"n","start":"2025-03-08","end":"2025-03-08","type":"weird"}]"#
-    ).is_empty());
+    )
+    .is_empty());
 }
 
 #[test]
@@ -177,7 +247,9 @@ fn new_id_is_8_hex_chars_and_unique() {
     assert_eq!(100, ids.len());
     for id in &ids {
         assert_eq!(8, id.len());
-        assert!(id.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+        assert!(id
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
     }
 }
 
@@ -186,7 +258,8 @@ fn new_id_is_8_hex_chars_and_unique() {
 #[test]
 fn decode_overrides_uses_orgjson_lenient_lexer_not_serde() {
     // org.json JSONArray 收单引号/尾逗号; serde 严格会整体拒。
-    let text = "[{'id':'x','name':'n','start':'2025-03-08','end':'2025-03-08','type':'public_holiday'},]";
+    let text =
+        "[{'id':'x','name':'n','start':'2025-03-08','end':'2025-03-08','type':'public_holiday'},]";
     let out = decode_overrides(text);
     assert_eq!(1, out.len());
     assert_eq!("x", out[0].id);
@@ -219,7 +292,8 @@ fn decode_overrides_blank_checks_use_jdk_whitespace_set() {
 #[test]
 fn decode_overrides_dates_use_java_smart_pattern() {
     // 单位月日: Java MM/dd 定宽拒绝; chrono %m/%d 误收。
-    let text = r#"[{"id":"x","name":"n","start":"2025-3-8","end":"2025-03-08","type":"public_holiday"}]"#;
+    let text =
+        r#"[{"id":"x","name":"n","start":"2025-3-8","end":"2025-03-08","type":"public_holiday"}]"#;
     assert!(decode_overrides(text).is_empty());
     // 2025-02-31: SMART 钳到 02-28; chrono 拒绝导致误跳行。
     let text = r#"[{"id":"x","name":"n","start":"2025-02-31","end":"2025-03-01","type":"public_holiday"}]"#;
@@ -285,8 +359,12 @@ fn with_target_exclusivity_removes_prior_entry_with_same_target_date() {
     let new = transfer(d26(1, 3), d26(1, 4), "seg-y");
     let out = with_target_exclusivity(&prior, new);
     assert_eq!(2, out.len());
-    assert!(out.iter().any(|t| t.source_date == d26(1, 3) && t.target_date == d26(1, 4)));
-    assert!(out.iter().any(|t| t.source_date == d26(1, 2) && t.target_date == d26(1, 5)));
+    assert!(out
+        .iter()
+        .any(|t| t.source_date == d26(1, 3) && t.target_date == d26(1, 4)));
+    assert!(out
+        .iter()
+        .any(|t| t.source_date == d26(1, 2) && t.target_date == d26(1, 5)));
     assert!(out.iter().all(|t| t.source_date != d26(1, 1)));
 }
 
@@ -400,7 +478,11 @@ fn selected(source: &str, target: &str, courses: &[Course], max: i32) -> Vec<Cou
         "2026-09-07",
         max,
         courses,
-        &[HolidayTransferEntry { source_date: parse(source), target_date: parse(target), segment_id: "test".into() }],
+        &[HolidayTransferEntry {
+            source_date: parse(source),
+            target_date: parse(target),
+            segment_id: "test".into(),
+        }],
     )
 }
 
@@ -419,7 +501,13 @@ fn parity_is_filtered_independently_of_course_week_range() {
     assert_eq!(odd, actual[0]);
     assert_eq!(
         vec![2],
-        ids(&courses_for_date(parse("2026-10-14"), "2026-09-07", 20, &rows, &[]))
+        ids(&courses_for_date(
+            parse("2026-10-14"),
+            "2026-09-07",
+            20,
+            &rows,
+            &[]
+        ))
     );
 }
 
@@ -428,7 +516,10 @@ fn source_before_semester_cannot_leak_clamped_week_one_course() {
     // 第一周的周三课: 若去掉学期检查会被 currentWeek 钳 1 误放行。
     let first_week = course(3, 0, 1, 1);
     assert!(selected("2026-09-02", "2026-09-13", &[first_week.clone()], 20).is_empty());
-    assert_eq!(vec![3], ids(&selected("2026-09-09", "2026-09-13", &[first_week], 20)));
+    assert_eq!(
+        vec![3],
+        ids(&selected("2026-09-09", "2026-09-13", &[first_week], 20))
+    );
 }
 
 #[test]
@@ -436,36 +527,72 @@ fn source_after_semester_rejected_even_when_course_week_range_would_match() {
     // 课允许第 6 周, 但课表只到第 5 周。
     let sixth_week = course(4, 0, 6, 6);
     assert!(selected("2026-10-14", "2026-10-11", &[sixth_week.clone()], 5).is_empty());
-    assert_eq!(vec![4], ids(&selected("2026-10-14", "2026-10-11", &[sixth_week], 6)));
+    assert_eq!(
+        vec![4],
+        ids(&selected("2026-10-14", "2026-10-11", &[sixth_week], 6))
+    );
 }
 
 #[test]
 fn course_range_is_filtered_on_source_week_without_depending_on_parity() {
     let fifth_week = course(5, 0, 5, 5);
     let sixth_week = course(6, 0, 6, 6);
-    assert_eq!(vec![5], ids(&selected("2026-10-07", "2026-10-14", &[fifth_week, sixth_week], 20)));
+    assert_eq!(
+        vec![5],
+        ids(&selected(
+            "2026-10-07",
+            "2026-10-14",
+            &[fifth_week, sixth_week],
+            20
+        ))
+    );
 }
 
 // ===== HolidayTransferSourceDateTest(ops 部分) =====
 
 fn source_fixture() -> Vec<Course> {
     let odd = Course {
-        id: 1, group_id: "odd".into(), table_id: 1, course_name: "Source odd".into(),
-        day: 3, start_node: 1, step: 1, start_week: 5, end_week: 5, week_type: 1,
-        color: "#123456".into(), ..Default::default()
+        id: 1,
+        group_id: "odd".into(),
+        table_id: 1,
+        course_name: "Source odd".into(),
+        day: 3,
+        start_node: 1,
+        step: 1,
+        start_week: 5,
+        end_week: 5,
+        week_type: 1,
+        color: "#123456".into(),
+        ..Default::default()
     };
     let even = Course {
-        id: 2, group_id: "even".into(), course_name: "Target even".into(),
-        start_week: 6, end_week: 6, week_type: 2, ..odd.clone()
+        id: 2,
+        group_id: "even".into(),
+        course_name: "Target even".into(),
+        start_week: 6,
+        end_week: 6,
+        week_type: 2,
+        ..odd.clone()
     };
     let sunday = Course {
-        id: 3, day: 7, start_week: 1, end_week: 20, week_type: 0, ..odd.clone()
+        id: 3,
+        day: 7,
+        start_week: 1,
+        end_week: 20,
+        week_type: 0,
+        ..odd.clone()
     };
     vec![odd, even, sunday]
 }
 
 fn select(date: &str, rules: &[HolidayTransferEntry], max: i32) -> Vec<i64> {
-    ids(&courses_for_date(parse(date), "2026-09-07", max, &source_fixture(), rules))
+    ids(&courses_for_date(
+        parse(date),
+        "2026-09-07",
+        max,
+        &source_fixture(),
+        rules,
+    ))
 }
 
 #[test]
@@ -478,14 +605,33 @@ fn cross_week_uses_source_parity_and_replaces_destination() {
 
 #[test]
 fn same_weekday_across_weeks_does_not_lose_source_date() {
-    assert_eq!(vec![1], select("2026-10-14", &[transfer(d26(10, 7), d26(10, 14), "test")], 20));
+    assert_eq!(
+        vec![1],
+        select(
+            "2026-10-14",
+            &[transfer(d26(10, 7), d26(10, 14), "test")],
+            20
+        )
+    );
     assert_eq!(vec![2], select("2026-10-14", &[], 20));
 }
 
 #[test]
 fn source_semester_bounds_apply_instead_of_target_bounds() {
-    assert_eq!(vec![1], select("2026-10-18", &[transfer(d26(10, 7), d26(10, 18), "test")], 5));
-    assert!(select("2026-10-18", &[transfer(d26(9, 2), d26(10, 18), "test")], 20).is_empty());
+    assert_eq!(
+        vec![1],
+        select(
+            "2026-10-18",
+            &[transfer(d26(10, 7), d26(10, 18), "test")],
+            5
+        )
+    );
+    assert!(select(
+        "2026-10-18",
+        &[transfer(d26(9, 2), d26(10, 18), "test")],
+        20
+    )
+    .is_empty());
 }
 
 #[test]

@@ -32,19 +32,42 @@ fn zf_foreign() -> String {
 }
 
 fn combined() -> String {
-    format!("{}stuschedule-->{}{}schedule-->{}", bjtu::DOC_MARKER_PREFIX, stu(), bjtu::DOC_MARKER_PREFIX, sched())
+    format!(
+        "{}stuschedule-->{}{}schedule-->{}",
+        bjtu::DOC_MARKER_PREFIX,
+        stu(),
+        bjtu::DOC_MARKER_PREFIX,
+        sched()
+    )
 }
 
 fn login_combined() -> String {
-    format!("{}stuschedule-->{}{}schedule-->{}", bjtu::DOC_MARKER_PREFIX, login(), bjtu::DOC_MARKER_PREFIX, sched())
+    format!(
+        "{}stuschedule-->{}{}schedule-->{}",
+        bjtu::DOC_MARKER_PREFIX,
+        login(),
+        bjtu::DOC_MARKER_PREFIX,
+        sched()
+    )
 }
 
 fn routes(source: &str) -> Vec<Course> {
     let courses = parser_for("bjtu", source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some("bjtu")).0, "selectBest bjtu");
+    assert_eq!(
+        courses,
+        select_best(source, Some("bjtu")).0,
+        "selectBest bjtu"
+    );
     let school = sleepy_jw::catalog::School::new("T", "协议回归", "", Some("bjtu"));
-    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot { school, courses: courses.clone(), ..Default::default() };
-    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(&sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot)).unwrap();
+    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot {
+        school,
+        courses: courses.clone(),
+        ..Default::default()
+    };
+    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(
+        &sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot),
+    )
+    .unwrap();
     assert_eq!(courses, restored.courses, "draft 往返 bjtu");
     courses
 }
@@ -74,7 +97,10 @@ fn bjtu_week_grammar_table() {
 fn bjtu_stuschedule_five_courses_exact_fields() {
     let courses = routes(&stu());
     assert_eq!(5, courses.len());
-    let math = courses.iter().find(|c| c.name == "高等数学A(上)").expect("数学");
+    let math = courses
+        .iter()
+        .find(|c| c.name == "高等数学A(上)")
+        .expect("数学");
     assert_eq!(1, math.day);
     assert_eq!(1, math.start_node);
     assert_eq!(2, math.end_node);
@@ -83,7 +109,10 @@ fn bjtu_stuschedule_five_courses_exact_fields() {
     assert_eq!(0, math.course_type);
     assert_eq!("张三", math.teacher);
     assert_eq!("主校区, 主区, 3-302", math.room);
-    let eng = courses.iter().find(|c| c.name == "大学英语III").expect("英语");
+    let eng = courses
+        .iter()
+        .find(|c| c.name == "大学英语III")
+        .expect("英语");
     assert_eq!(2, eng.day);
     assert_eq!(3, eng.start_node);
     assert_eq!(4, eng.end_node);
@@ -100,7 +129,10 @@ fn bjtu_stuschedule_five_courses_exact_fields() {
     assert_eq!(16, pe.end_week);
     assert_eq!(0, pe.course_type);
     assert_eq!("主校区, 东校区, 田径场", pe.room);
-    let ds = courses.iter().find(|c| c.name == "数据结构").expect("数据结构");
+    let ds = courses
+        .iter()
+        .find(|c| c.name == "数据结构")
+        .expect("数据结构");
     assert_eq!(3, ds.day);
     assert_eq!(6, ds.start_node);
     assert_eq!(7, ds.end_node);
@@ -108,7 +140,10 @@ fn bjtu_stuschedule_five_courses_exact_fields() {
     assert_eq!(16, ds.end_week);
     assert_eq!("王强", ds.teacher);
     assert_eq!("主校区, 主区, 9-101", ds.room);
-    let os = courses.iter().find(|c| c.name == "操作系统").expect("操作系统");
+    let os = courses
+        .iter()
+        .find(|c| c.name == "操作系统")
+        .expect("操作系统");
     assert_eq!(5, os.day);
     assert_eq!(6, os.start_node);
     assert_eq!(7, os.end_node);
@@ -144,13 +179,19 @@ fn bjtu_schedule_eight_courses_multi_teacher_parity() {
     assert_eq!(1, lin.start_week);
     assert_eq!(15, lin.end_week);
     assert_eq!(1, lin.course_type);
-    let lab = courses.iter().find(|c| c.name == "数据结构实验").expect("实验");
+    let lab = courses
+        .iter()
+        .find(|c| c.name == "数据结构实验")
+        .expect("实验");
     assert_eq!(5, lab.day);
     assert_eq!(3, lab.start_node);
     assert_eq!(4, lab.end_node);
     assert_eq!(6, lab.start_week);
     assert_eq!(13, lab.end_week);
-    let comp = courses.iter().find(|c| c.name == "计算机组成原理").expect("计组");
+    let comp = courses
+        .iter()
+        .find(|c| c.name == "计算机组成原理")
+        .expect("计组");
     assert_eq!(1, comp.day);
     assert_eq!(6, comp.start_node);
     assert_eq!(7, comp.end_node);
@@ -166,7 +207,9 @@ fn bjtu_schedule_eight_courses_multi_teacher_parity() {
 fn bjtu_combined_adjudicates_schedule() {
     let courses = routes(&combined());
     assert_eq!(8, courses.len());
-    assert!(courses.iter().any(|c| c.name == "计算机组成原理" && c.course_type == 2));
+    assert!(courses
+        .iter()
+        .any(|c| c.name == "计算机组成原理" && c.course_type == 2));
 }
 
 // 基线: combined doc confidence and features。
@@ -174,7 +217,14 @@ fn bjtu_combined_adjudicates_schedule() {
 fn bjtu_combined_confidence_features() {
     let out = parser_for("bjtu", &combined()).unwrap();
     assert_eq!(95, out.confidence);
-    for f in ["bjtu:combined-doc", "path:stuschedule", "path:schedule", "th:星期一", "cell:第N节", "cell:[HH:MM-HH:MM]"] {
+    for f in [
+        "bjtu:combined-doc",
+        "path:stuschedule",
+        "path:schedule",
+        "th:星期一",
+        "cell:第N节",
+        "cell:[HH:MM-HH:MM]",
+    ] {
         assert!(out.matched_features.contains(&f.to_string()), "{f}");
     }
 }
@@ -185,7 +235,9 @@ fn bjtu_login_page_guard() {
     let out = parser_for("bjtu", &login()).unwrap();
     assert_eq!(0, out.courses.len());
     assert_eq!(0, out.confidence);
-    assert!(out.matched_features.contains(&"guard:login-page".to_string()));
+    assert!(out
+        .matched_features
+        .contains(&"guard:login-page".to_string()));
 }
 
 // 基线: combined doc skips login section and keeps schedule。
@@ -200,7 +252,9 @@ fn bjtu_zf_foreign_rejected() {
     let out = parser_for("bjtu", &zf_foreign()).unwrap();
     assert_eq!(0, out.courses.len());
     assert_eq!(0, out.confidence);
-    assert!(out.matched_features.contains(&"guard:foreign-anchor".to_string()));
+    assert!(out
+        .matched_features
+        .contains(&"guard:foreign-anchor".to_string()));
 }
 
 // 基线: plain page without table header parses empty。
@@ -226,7 +280,10 @@ fn bjtu_select_best_declared() {
     let source = combined();
     let (courses, attempts) = select_best(&source, Some("bjtu"));
     assert_eq!(8, courses.len());
-    let bjtu_attempt = attempts.iter().find(|a| a.ty.as_deref() == Some("bjtu")).expect("bjtu attempt");
+    let bjtu_attempt = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("bjtu"))
+        .expect("bjtu attempt");
     assert_eq!(8, bjtu_attempt.course_count);
     assert_eq!(95, bjtu_attempt.confidence);
 }

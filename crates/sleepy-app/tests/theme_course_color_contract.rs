@@ -7,15 +7,17 @@
 
 use egui::Color32;
 use sleepy_app::theme::course_color::{
-    group_source_color_hex, has_custom_color, has_custom_color_hex, hue_of_argb, hue_of_color,
-    hsl_to_color, hsl_to_color_int, is_palette_dark, kotlin_is_blank, luminance_argb, luminance_color,
+    group_source_color_hex, has_custom_color, has_custom_color_hex, hsl_to_color, hsl_to_color_int,
+    hue_of_argb, hue_of_color, is_palette_dark, kotlin_is_blank, luminance_argb, luminance_color,
     pick_course_color_compose, pick_course_color_compose_with_group_rows, pick_course_color_int,
     pick_course_color_int_with_group_rows, plan_hues_for_groups, resolve_anchor,
     resolve_hue_with_spacing, safe_arc_hue, stable_hue, text_color_on_color, text_color_on_int,
     to_argb_color, CourseColorCache, CourseColorDao, CourseHueStore, FakeDao, GoldenAngleColor,
     WriteGlue, MIN_SEP_DEG,
 };
-use sleepy_app::theme::palette::{color_from_argb, dark_course_palette_primary, light_course_palette_primary, to_argb};
+use sleepy_app::theme::palette::{
+    color_from_argb, dark_course_palette_primary, light_course_palette_primary, to_argb,
+};
 use sleepy_core::model::{course_color_mode, Course, CourseColor};
 use sleepy_core::prefs::keys::{
     COURSE_COLOR_MODE_CLASSIC, COURSE_COLOR_MODE_CUSTOM, COURSE_COLOR_MODE_FOLLOW_THEME,
@@ -268,7 +270,11 @@ fn multi_course(id: i64, color: &str, mode: i32) -> Course {
 
 fn ring_delta(a: f32, b: f32) -> f32 {
     let d = ((a - b) % 360.0 + 360.0) % 360.0;
-    if d > 180.0 { 360.0 - d } else { d }
+    if d > 180.0 {
+        360.0 - d
+    } else {
+        d
+    }
 }
 
 fn zone_dist(hue: f32, anchor: f32) -> f32 {
@@ -284,7 +290,11 @@ fn assert_in_allowed_arc(hue: f32, anchor: f32, ctx: &str) {
 }
 
 fn assert_f32_bits(actual: f32, expected: f32, ctx: &str) {
-    assert_eq!(actual.to_bits(), expected.to_bits(), "{ctx}: {actual} != {expected}");
+    assert_eq!(
+        actual.to_bits(),
+        expected.to_bits(),
+        "{ctx}: {actual} != {expected}"
+    );
 }
 
 // ============================ CourseColorUtilTest ============================
@@ -316,9 +326,21 @@ fn stable_hue_and_hsl_golden_values_bit_exact() {
         ("0", 0x42F0C480, 0xFFB8EAB8, 0xFF2A632B),
     ];
     for (gid, hue_bits, light, dark) in TABLE {
-        assert_eq!(stable_hue(gid).to_bits(), hue_bits, "{gid} stableHue 位漂移");
-        assert_eq!(to_argb(hsl_to_color(f32::from_bits(hue_bits), 0.55, 0.82)), light, "{gid} Compose 路径 HSL 位漂移");
-        assert_eq!(hsl_to_color_int(f32::from_bits(hue_bits), 0.40, 0.28), dark, "{gid} Canvas 路径 HSL 位漂移");
+        assert_eq!(
+            stable_hue(gid).to_bits(),
+            hue_bits,
+            "{gid} stableHue 位漂移"
+        );
+        assert_eq!(
+            to_argb(hsl_to_color(f32::from_bits(hue_bits), 0.55, 0.82)),
+            light,
+            "{gid} Compose 路径 HSL 位漂移"
+        );
+        assert_eq!(
+            hsl_to_color_int(f32::from_bits(hue_bits), 0.40, 0.28),
+            dark,
+            "{gid} Canvas 路径 HSL 位漂移"
+        );
     }
 }
 
@@ -355,14 +377,28 @@ fn has_custom_color_blank_is_false() {
 #[test]
 fn matrix_no_custom_with_colorless_returns_neutral() {
     let mut cache = CourseColorCache::new();
-    let r = pick_course_color_compose(&course("#FF6750A4", "grp-A"), false, neutral(), true, None, &mut cache);
+    let r = pick_course_color_compose(
+        &course("#FF6750A4", "grp-A"),
+        false,
+        neutral(),
+        true,
+        None,
+        &mut cache,
+    );
     assert_eq!(r, neutral());
 }
 
 #[test]
 fn matrix_no_custom_without_colorless_returns_hsl() {
     let mut cache = CourseColorCache::new();
-    let r = pick_course_color_compose(&course("#FF6750A4", "grp-A"), false, neutral(), false, None, &mut cache);
+    let r = pick_course_color_compose(
+        &course("#FF6750A4", "grp-A"),
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_ne!(r, neutral());
     // 逐位: stableHue("grp-A") 黄金值
     assert_eq!(to_argb(r), 0xFFEAB8E7);
@@ -383,8 +419,22 @@ fn custom_priority_not_overridden_in_any_colorless_state() {
 #[test]
 fn same_group_id_default_hsl_is_stable_across_calls() {
     let mut cache = CourseColorCache::new();
-    let a = pick_course_color_compose(&course("", "grp-A"), false, neutral(), false, None, &mut cache);
-    let b = pick_course_color_compose(&course("", "grp-A"), false, neutral(), false, None, &mut cache);
+    let a = pick_course_color_compose(
+        &course("", "grp-A"),
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
+    let b = pick_course_color_compose(
+        &course("", "grp-A"),
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_eq!(a, b);
 }
 
@@ -392,7 +442,15 @@ fn same_group_id_default_hsl_is_stable_across_calls() {
 fn with_group_rows_group_mode_falls_back_to_stable_hue() {
     let mut cache = CourseColorCache::new();
     let c = multi_course(1, "#FF6750A4", course_color_mode::GROUP);
-    let color = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral(), false, None, &mut cache);
+    let color = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_ne!(color, neutral());
     assert_eq!(to_argb(color), 0xFFB8EAB9); // stableHue("g1") 黄金值
 }
@@ -439,14 +497,26 @@ fn golden_angle_base_hue_boundary_wraps_past_360() {
         multi_course(2, "", course_color_mode::AUTO),
     ];
     let h = GoldenAngleColor::for_row(&rows[1], &rows, Some("#FFFF00C8"), None);
-    assert_f32_bits(h, f32::from_bits(0x42B4E5F8), "baseHue 312.94116 + 黄金角回绕");
+    assert_f32_bits(
+        h,
+        f32::from_bits(0x42B4E5F8),
+        "baseHue 312.94116 + 黄金角回绕",
+    );
 }
 
 #[test]
 fn with_group_rows_custom_mode_uses_row_color_over_neutral() {
     let mut cache = CourseColorCache::new();
     let c = multi_course(1, "#FF112233", course_color_mode::CUSTOM);
-    let color = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral(), false, None, &mut cache);
+    let color = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_ne!(color, neutral());
     assert_eq!(to_argb(color), 0xFF112233);
 }
@@ -457,10 +527,22 @@ fn with_group_rows_int_variant_matches_compose_bits() {
     let mut cache = CourseColorCache::new();
     let c = multi_course(1, "#FF6750A4", course_color_mode::CUSTOM);
     let as_int = pick_course_color_int_with_group_rows(
-        &c, &[c.clone()], false, 0xFF808080, false, None, &mut cache,
+        &c,
+        &[c.clone()],
+        false,
+        0xFF808080,
+        false,
+        None,
+        &mut cache,
     );
     let as_compose = pick_course_color_compose_with_group_rows(
-        &c, &[c.clone()], false, color_from_argb(0xFF808080), false, None, &mut cache,
+        &c,
+        &[c.clone()],
+        false,
+        color_from_argb(0xFF808080),
+        false,
+        None,
+        &mut cache,
     );
     // 哨兵串在 WithGroupRows CUSTOM 分支被当真色解析(缺陷保留)
     assert_eq!(as_int, 0xFF6750A4);
@@ -496,10 +578,21 @@ fn with_group_rows_auto_mode_ignores_row_color_field() {
         multi_course(1, "#FFFF0000", course_color_mode::GROUP),
         multi_course(2, "#FF00FF00", course_color_mode::AUTO),
     ];
-    let color = pick_course_color_compose_with_group_rows(&rows[1], &rows, false, neutral(), false, None, &mut cache);
+    let color = pick_course_color_compose_with_group_rows(
+        &rows[1],
+        &rows,
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_ne!(color, neutral());
     // AUTO 消费组色源(红 0°) + idx1 黄金角, 不消费 row.color 绿
-    assert_eq!(to_argb(color), to_argb(hsl_to_color(f32::from_bits(0x4309820C), 0.55, 0.82)));
+    assert_eq!(
+        to_argb(color),
+        to_argb(hsl_to_color(f32::from_bits(0x4309820C), 0.55, 0.82))
+    );
 }
 
 #[test]
@@ -528,7 +621,11 @@ fn kotlin_is_blank_jdk_edge_chars_1c_1f_true_nel_false() {
     // JDK Character.isWhitespace: U+001C..U+001F true, NEL U+0085 false。
     // 组 id 过滤/哨兵判定共用此口径(与 core format 同判定式)。
     for c in ['\u{1C}', '\u{1D}', '\u{1E}', '\u{1F}'] {
-        assert!(kotlin_is_blank(&c.to_string()), "U+{:04X} 应为 blank", c as u32);
+        assert!(
+            kotlin_is_blank(&c.to_string()),
+            "U+{:04X} 应为 blank",
+            c as u32
+        );
     }
     assert!(!kotlin_is_blank("\u{85}"), "NEL 非 blank");
     assert!(!kotlin_is_blank("\u{85}g1\u{85}"), "NEL 包裹组 id 非 blank");
@@ -559,9 +656,32 @@ fn group_row_saved_color_changes_render() {
         multi_course(1, "#FF6750A4", course_color_mode::GROUP),
         multi_course(2, "#FF6750A4", course_color_mode::GROUP),
     ];
-    let before = pick_course_color_compose_with_group_rows(&rows[0], &rows, false, neutral(), false, None, &mut cache);
-    let after: Vec<Course> = rows.iter().map(|r| { let mut r = r.clone(); r.color = "#FF123456".to_string(); r }).collect();
-    let after_color = pick_course_color_compose_with_group_rows(&after[0], &after, false, neutral(), false, None, &mut cache);
+    let before = pick_course_color_compose_with_group_rows(
+        &rows[0],
+        &rows,
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
+    let after: Vec<Course> = rows
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r.color = "#FF123456".to_string();
+            r
+        })
+        .collect();
+    let after_color = pick_course_color_compose_with_group_rows(
+        &after[0],
+        &after,
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_ne!(before, after_color);
     assert_eq!(to_argb(after_color), 0xFF123456);
 }
@@ -574,8 +694,15 @@ fn auto_row_hue_consumes_group_source() {
     ];
     let hue1 = GoldenAngleColor::for_row(&rows[0], &rows, Some("#FFFF0000"), None);
     let hue2 = GoldenAngleColor::for_row(&rows[1], &rows, Some("#FFFF0000"), None);
-    assert_f32_bits(hue1, GoldenAngleColor::for_row(&rows[0], &rows, Some("#FFFF0000"), None), "同输入确定性");
-    assert!(((hue2 - hue1 + 360.0) % 360.0 - 137.508).abs() <= 0.01, "hue 应按行序号黄金角发散");
+    assert_f32_bits(
+        hue1,
+        GoldenAngleColor::for_row(&rows[0], &rows, Some("#FFFF0000"), None),
+        "同输入确定性",
+    );
+    assert!(
+        ((hue2 - hue1 + 360.0) % 360.0 - 137.508).abs() <= 0.01,
+        "hue 应按行序号黄金角发散"
+    );
 }
 
 // ============================ CourseColorHarmonyTest ============================
@@ -606,13 +733,21 @@ fn resolve_hue_never_falls_into_forbidden_zones_even_with_taken_crowding() {
 #[test]
 fn safe_arc_hue_is_deterministic() {
     for gid in GROUP_IDS.iter().take(50) {
-        assert_f32_bits(safe_arc_hue(264.0, gid), safe_arc_hue(264.0, gid), "safeArcHue 确定性");
+        assert_f32_bits(
+            safe_arc_hue(264.0, gid),
+            safe_arc_hue(264.0, gid),
+            "safeArcHue 确定性",
+        );
     }
 }
 
 #[test]
 fn resolve_hue_is_deterministic() {
-    let taken: Vec<f32> = GROUP_IDS.iter().take(5).map(|g| safe_arc_hue(120.0, g)).collect();
+    let taken: Vec<f32> = GROUP_IDS
+        .iter()
+        .take(5)
+        .map(|g| safe_arc_hue(120.0, g))
+        .collect();
     for _ in 0..3 {
         assert_f32_bits(
             resolve_hue_with_spacing(120.0, GROUP_IDS[42], &taken, MIN_SEP_DEG),
@@ -637,13 +772,20 @@ fn incremental_assign_13_courses_keep_minimum_separation() {
     let anchor = 264.0f32;
     let mut assigned: Vec<f32> = Vec::new();
     for gid in GROUP_IDS.iter().take(13) {
-        assigned.push(resolve_hue_with_spacing(anchor, gid, &assigned, MIN_SEP_DEG));
+        assigned.push(resolve_hue_with_spacing(
+            anchor,
+            gid,
+            &assigned,
+            MIN_SEP_DEG,
+        ));
     }
     for i in 0..assigned.len() {
         for j in i + 1..assigned.len() {
             assert!(
                 ring_delta(assigned[i], assigned[j]) >= 10.0,
-                "第 {i}/{j} 门课 hue 间距不足: {} vs {}", assigned[i], assigned[j]
+                "第 {i}/{j} 门课 hue 间距不足: {} vs {}",
+                assigned[i],
+                assigned[j]
             );
         }
     }
@@ -654,7 +796,12 @@ fn empty_anchor_also_separates() {
     let anchor = 45.0f32;
     let mut assigned: Vec<f32> = Vec::new();
     for gid in GROUP_IDS.iter().take(13) {
-        assigned.push(resolve_hue_with_spacing(anchor, gid, &assigned, MIN_SEP_DEG));
+        assigned.push(resolve_hue_with_spacing(
+            anchor,
+            gid,
+            &assigned,
+            MIN_SEP_DEG,
+        ));
     }
     for i in 0..assigned.len() {
         for j in i + 1..assigned.len() {
@@ -671,7 +818,12 @@ fn existing_hues_are_pinned_when_new_course_joins() {
         first10.push(resolve_hue_with_spacing(anchor, gid, &first10, MIN_SEP_DEG));
     }
     let mut with11 = first10.clone();
-    with11.push(resolve_hue_with_spacing(anchor, GROUP_IDS[10], &with11, MIN_SEP_DEG));
+    with11.push(resolve_hue_with_spacing(
+        anchor,
+        GROUP_IDS[10],
+        &with11,
+        MIN_SEP_DEG,
+    ));
     for i in 0..10 {
         assert_f32_bits(first10[i], with11[i], "钉死性");
     }
@@ -694,7 +846,10 @@ fn hue_of_parses_argb_int_to_hue() {
     assert!((hue_of_argb(0xFF00FF00) - 120.0).abs() <= 0.01);
     assert!((hue_of_argb(0xFF0000FF) - 240.0).abs() <= 0.01);
     let purple = hue_of_argb(0xFF6750A4);
-    assert!((240.0..=300.0).contains(&purple), "6750A4 应在紫色区 240..300, 实测 {purple}");
+    assert!(
+        (240.0..=300.0).contains(&purple),
+        "6750A4 应在紫色区 240..300, 实测 {purple}"
+    );
     assert_f32_bits(hue_of_argb(0xFF808080), 0.0, "灰阶 hue 归零");
     assert!((hue_of_argb(0xFFFFFF00) - 60.0).abs() <= 0.01);
 }
@@ -702,16 +857,32 @@ fn hue_of_parses_argb_int_to_hue() {
 #[test]
 fn safe_arc_and_spacing_golden_values_bit_exact() {
     // Kotlin/JVM f32 逐位仿真黄金值 (course-1 UUID = GROUP_IDS[0])。
-    assert_f32_bits(safe_arc_hue(264.0, GROUP_IDS[0]), 330.0, "safeArcHue(264, course-1)");
-    assert_f32_bits(safe_arc_hue(0.0, GROUP_IDS[0]), 66.0, "safeArcHue(0, course-1)");
-    let taken: Vec<f32> = GROUP_IDS.iter().take(5).map(|g| safe_arc_hue(120.0, g)).collect();
+    assert_f32_bits(
+        safe_arc_hue(264.0, GROUP_IDS[0]),
+        330.0,
+        "safeArcHue(264, course-1)",
+    );
+    assert_f32_bits(
+        safe_arc_hue(0.0, GROUP_IDS[0]),
+        66.0,
+        "safeArcHue(0, course-1)",
+    );
+    let taken: Vec<f32> = GROUP_IDS
+        .iter()
+        .take(5)
+        .map(|g| safe_arc_hue(120.0, g))
+        .collect();
     assert_f32_bits(
         resolve_hue_with_spacing(120.0, GROUP_IDS[42], &taken, MIN_SEP_DEG),
         218.0,
         "resolveHueWithSpacing(120, course-43, taken5)",
     );
     // planHuesForGroups(280, [], [g1,g2,g3]) 逐位
-    let plan = plan_hues_for_groups(Some(280.0), &[], &["g1".to_string(), "g2".to_string(), "g3".to_string()]);
+    let plan = plan_hues_for_groups(
+        Some(280.0),
+        &[],
+        &["g1".to_string(), "g2".to_string(), "g3".to_string()],
+    );
     assert_eq!(plan.len(), 3);
     assert_eq!(plan[0].0, "g1");
     assert_f32_bits(plan[0].1, 132.0, "plan g1");
@@ -727,7 +898,11 @@ fn plan_hues_null_anchor_returns_empty() {
 
 #[test]
 fn plan_hues_skips_duplicate_gids_in_same_batch() {
-    let plan = plan_hues_for_groups(Some(280.0), &[], &["g1".to_string(), "g1".to_string(), "g2".to_string()]);
+    let plan = plan_hues_for_groups(
+        Some(280.0),
+        &[],
+        &["g1".to_string(), "g1".to_string(), "g2".to_string()],
+    );
     assert_eq!(plan.len(), 2);
     assert_eq!(plan[0].0, "g1");
     assert_eq!(plan[1].0, "g2");
@@ -746,12 +921,18 @@ fn classic_null_anchor_writes_nothing_red_line() {
 #[test]
 fn recalc_covers_every_non_blank_distinct_gid_only() {
     let mut dao = FakeDao::new();
-    let gids: Vec<String> = ["g1", "g2", "  ", "", "g1", "g3"].iter().map(|s| s.to_string()).collect();
+    let gids: Vec<String> = ["g1", "g2", "  ", "", "g1", "g3"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let plan = WriteGlue::recalc_with_anchor(Some(280.0), &mut dao, &gids);
     let keys: Vec<&str> = plan.iter().map(|(g, _)| g.as_str()).collect();
     assert_eq!(keys, ["g1", "g2", "g3"], "空白/重复 gid 须被过滤去重");
     assert_eq!(plan.len(), dao.written.len(), "落库行数 = 规划行数");
-    assert!(dao.written.iter().all(|r| r.table_key == CourseColor::GLOBAL_TABLE_KEY));
+    assert!(dao
+        .written
+        .iter()
+        .all(|r| r.table_key == CourseColor::GLOBAL_TABLE_KEY));
     for (gid, hue) in &plan {
         let row = dao.written.iter().find(|r| &r.group_id == gid).unwrap();
         assert_f32_bits(row.hue, *hue, "落库 hue 与规划一致");
@@ -773,7 +954,9 @@ fn recalc_result_satisfies_arc_and_spacing_invariants() {
         for j in i + 1..hues.len() {
             assert!(
                 ring_delta(hues[i], hues[j]) >= MIN_SEP_DEG,
-                "容量内重算间距 g{i}/g{j}={} vs {}", hues[i], hues[j]
+                "容量内重算间距 g{i}/g{j}={} vs {}",
+                hues[i],
+                hues[j]
             );
         }
     }
@@ -801,13 +984,20 @@ fn recalc_different_anchor_relays_out_all_groups_approved_behavior() {
     let pv: Vec<u32> = purple.iter().map(|(_, h)| h.to_bits()).collect();
     let wv: Vec<u32> = warm.iter().map(|(_, h)| h.to_bits()).collect();
     assert_ne!(pv, wv, "换 anchor 必须整体重排(用户批准的目标行为)");
-    for (_, h) in &purple { assert_in_allowed_arc(*h, 280.0, "紫主题重算"); }
-    for (_, h) in &warm { assert_in_allowed_arc(*h, 40.0, "暖主题重算"); }
+    for (_, h) in &purple {
+        assert_in_allowed_arc(*h, 280.0, "紫主题重算");
+    }
+    for (_, h) in &warm {
+        assert_in_allowed_arc(*h, 40.0, "暖主题重算");
+    }
 }
 
 #[test]
 fn recalc_deterministic_same_anchor_same_gids() {
-    let gids: Vec<String> = ["高数", "英语", "大物", "体育", "实验"].iter().map(|s| s.to_string()).collect();
+    let gids: Vec<String> = ["高数", "英语", "大物", "体育", "实验"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let a = WriteGlue::recalc_with_anchor(Some(200.0), &mut FakeDao::new(), &gids);
     let b = WriteGlue::recalc_with_anchor(Some(200.0), &mut FakeDao::new(), &gids);
     assert_eq!(a.len(), b.len());
@@ -836,26 +1026,40 @@ fn recalc_empty_gid_list_writes_nothing() {
 fn persist_new_group_hues_pins_existing_and_skips_blank() {
     let mut dao = FakeDao::new();
     // 既有组 pre-1 已在表
-    dao.upsert_all(&[CourseColor { table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(), group_id: "pre-1".to_string(), hue: 100.0 }]);
+    dao.upsert_all(&[CourseColor {
+        table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(),
+        group_id: "pre-1".to_string(),
+        hue: 100.0,
+    }]);
     let entities = [
-        course("", "pre-1"),   // 既有 → 跳过
+        course("", "pre-1"), // 既有 → 跳过
         course("", "new-1"),
-        course("", "  "),      // 空白 → 过滤
-        course("", "new-1"),   // 重复 → distinct
+        course("", "  "),    // 空白 → 过滤
+        course("", "new-1"), // 重复 → distinct
         course("", "new-2"),
     ];
-    let written = WriteGlue::persist_new_group_hues(COURSE_COLOR_MODE_FOLLOW_THEME, Some(280.0), &mut dao, &entities);
+    let written = WriteGlue::persist_new_group_hues(
+        COURSE_COLOR_MODE_FOLLOW_THEME,
+        Some(280.0),
+        &mut dao,
+        &entities,
+    );
     let keys: Vec<&str> = written.iter().map(|(g, _)| g.as_str()).collect();
     assert_eq!(keys, ["new-1", "new-2"]);
     // 既有 pre-1 hue 一位不动
-    assert_f32_bits(dao.get_hue(CourseColor::GLOBAL_TABLE_KEY, "pre-1").unwrap(), 100.0, "钉死性");
+    assert_f32_bits(
+        dao.get_hue(CourseColor::GLOBAL_TABLE_KEY, "pre-1").unwrap(),
+        100.0,
+        "钉死性",
+    );
 }
 
 #[test]
 fn persist_new_group_hues_classic_returns_empty_without_dao_read() {
     let mut dao = FakeDao::new();
     let entities = [course("", "g1")];
-    let written = WriteGlue::persist_new_group_hues(COURSE_COLOR_MODE_CLASSIC, None, &mut dao, &entities);
+    let written =
+        WriteGlue::persist_new_group_hues(COURSE_COLOR_MODE_CLASSIC, None, &mut dao, &entities);
     assert!(written.is_empty());
     assert!(dao.written.is_empty());
     assert_eq!(dao.read_count, 0, "CLASSIC 档连读表都不发生");
@@ -864,10 +1068,19 @@ fn persist_new_group_hues_classic_returns_empty_without_dao_read() {
 #[test]
 fn persist_new_group_hues_all_existing_returns_empty() {
     let mut dao = FakeDao::new();
-    dao.upsert_all(&[CourseColor { table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(), group_id: "g1".to_string(), hue: 100.0 }]);
+    dao.upsert_all(&[CourseColor {
+        table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(),
+        group_id: "g1".to_string(),
+        hue: 100.0,
+    }]);
     let entities = [course("", "g1")];
     let before = dao.written.len();
-    let written = WriteGlue::persist_new_group_hues(COURSE_COLOR_MODE_CUSTOM, Some(280.0), &mut dao, &entities);
+    let written = WriteGlue::persist_new_group_hues(
+        COURSE_COLOR_MODE_CUSTOM,
+        Some(280.0),
+        &mut dao,
+        &entities,
+    );
     assert!(written.is_empty());
     assert_eq!(dao.written.len(), before, "无新组零写");
 }
@@ -877,12 +1090,23 @@ fn persist_new_group_hues_all_existing_returns_empty() {
 #[test]
 fn hue_store_classic_mode_refresh_yields_empty_snapshot() {
     let mut dao = FakeDao::new();
-    dao.upsert_all(&[CourseColor { table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(), group_id: "g1".to_string(), hue: 100.0 }]);
+    dao.upsert_all(&[CourseColor {
+        table_key: CourseColor::GLOBAL_TABLE_KEY.to_string(),
+        group_id: "g1".to_string(),
+        hue: 100.0,
+    }]);
     let mut store = CourseHueStore::new();
     store.refresh(COURSE_COLOR_MODE_CLASSIC, &mut dao);
-    assert_eq!(store.hue_for("g1"), None, "CLASSIC 档空快照 → 渲染走 stableHue");
+    assert_eq!(
+        store.hue_for("g1"),
+        None,
+        "CLASSIC 档空快照 → 渲染走 stableHue"
+    );
     store.refresh(COURSE_COLOR_MODE_FOLLOW_THEME, &mut dao);
-    assert_eq!(store.hue_for("g1").map(f32::to_bits), Some(100.0f32.to_bits()));
+    assert_eq!(
+        store.hue_for("g1").map(f32::to_bits),
+        Some(100.0f32.to_bits())
+    );
     assert_eq!(store.hue_for("missing"), None);
 }
 
@@ -891,10 +1115,33 @@ fn hue_store_classic_mode_refresh_yields_empty_snapshot() {
 #[test]
 fn pick_course_color_returns_identical_values_for_repeated_calls() {
     let mut cache = CourseColorCache::new();
-    let c = Course { group_id: "group-math".to_string(), room: "A101".to_string(), teacher: "张老师".to_string(), course_name: "高等数学".to_string(), table_id: 1, ..course("", "group-math") };
+    let c = Course {
+        group_id: "group-math".to_string(),
+        room: "A101".to_string(),
+        teacher: "张老师".to_string(),
+        course_name: "高等数学".to_string(),
+        table_id: 1,
+        ..course("", "group-math")
+    };
     let neutral = color_from_argb(0xFFCCCCCC); // Color.LightGray
-    let c1 = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral, false, None, &mut cache);
-    let c2 = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral, false, None, &mut cache);
+    let c1 = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral,
+        false,
+        None,
+        &mut cache,
+    );
+    let c2 = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral,
+        false,
+        None,
+        &mut cache,
+    );
     assert_eq!(c1, c2, "两次计算颜色值必须相等");
     assert_eq!(cache.hsl_compose_len(), 1, "HSL Compose 缓存命中");
 }
@@ -902,10 +1149,29 @@ fn pick_course_color_returns_identical_values_for_repeated_calls() {
 #[test]
 fn custom_color_parse_is_cached_and_safe() {
     let mut cache = CourseColorCache::new();
-    let c = Course { color: "#FF3366".to_string(), ..course("#FF3366", "group-math") };
+    let c = Course {
+        color: "#FF3366".to_string(),
+        ..course("#FF3366", "group-math")
+    };
     let neutral = color_from_argb(0xFFCCCCCC);
-    let c1 = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral, false, None, &mut cache);
-    let c2 = pick_course_color_compose_with_group_rows(&c, &[c.clone()], false, neutral, false, None, &mut cache);
+    let c1 = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral,
+        false,
+        None,
+        &mut cache,
+    );
+    let c2 = pick_course_color_compose_with_group_rows(
+        &c,
+        &[c.clone()],
+        false,
+        neutral,
+        false,
+        None,
+        &mut cache,
+    );
     assert_eq!(to_argb(c1), 0xFFFF3366);
     assert_eq!(c1, c2);
     assert_eq!(cache.parsed_len(), 1);
@@ -919,7 +1185,11 @@ fn parsed_color_cache_caps_at_256_entries() {
         let v = cache.safe_parse_color_int(&hex);
         assert_eq!(v, Some(0xFF000000 | i));
     }
-    assert_eq!(cache.parsed_len(), 256, "缓存上限 256 (超限不逐出, 停止收新)");
+    assert_eq!(
+        cache.parsed_len(),
+        256,
+        "缓存上限 256 (超限不逐出, 停止收新)"
+    );
     // 超限后仍可正确解析(只是不入缓存)
     assert_eq!(cache.safe_parse_color_int("#ABCDEF"), Some(0xFFABCDEF));
     assert_eq!(cache.parsed_len(), 256);
@@ -930,9 +1200,21 @@ fn text_color_on_adapts_correctly() {
     let dark_bg = color_from_argb(0xFF101010);
     let light_bg = color_from_argb(0xFFEEEEEE);
     let on_surface = color_from_argb(0xFF333333);
-    assert_eq!(text_color_on_color(dark_bg, false, on_surface), Color32::WHITE, "深色底必须用白字");
-    assert_eq!(text_color_on_color(light_bg, false, on_surface), on_surface, "浅色底浅色模式用 onSurface");
-    assert_eq!(text_color_on_color(light_bg, true, on_surface), Color32::BLACK, "浅色底暗色主题用黑字");
+    assert_eq!(
+        text_color_on_color(dark_bg, false, on_surface),
+        Color32::WHITE,
+        "深色底必须用白字"
+    );
+    assert_eq!(
+        text_color_on_color(light_bg, false, on_surface),
+        on_surface,
+        "浅色底浅色模式用 onSurface"
+    );
+    assert_eq!(
+        text_color_on_color(light_bg, true, on_surface),
+        Color32::BLACK,
+        "浅色底暗色主题用黑字"
+    );
     // Canvas 版同一决策树
     assert_eq!(text_color_on_int(0xFF101010, false, 0xFF333333), 0xFFFFFFFF);
     assert_eq!(text_color_on_int(0xFFEEEEEE, false, 0xFF333333), 0xFF333333);
@@ -943,7 +1225,11 @@ fn text_color_on_adapts_correctly() {
 fn luminance_bt601_weights() {
     assert_f32_bits(luminance_argb(0xFFFFFFFF), 1.0, "白亮度");
     assert_f32_bits(luminance_argb(0xFF000000), 0.0, "黑亮度");
-    assert_f32_bits(luminance_color(color_from_argb(0xFFFFFFFF)), 1.0, "Color 版白亮度");
+    assert_f32_bits(
+        luminance_color(color_from_argb(0xFFFFFFFF)),
+        1.0,
+        "Color 版白亮度",
+    );
     // 0xFF101010: 16/255 同通道 → (0.299+0.587+0.114)*16/255
     let v = luminance_argb(0xFF101010);
     assert!((v - 0.0627451).abs() < 1e-6, "BT.601 加权 {v}");
@@ -967,7 +1253,11 @@ fn classic_path_null_persisted_hue_equals_stable_hue_v1_0_61() {
         let legacy = pick_course_color_compose(&c, false, neutral(), false, None, &mut cache);
         let with_null = pick_course_color_compose(&c, false, neutral(), false, None, &mut cache);
         assert_eq!(legacy, with_null);
-        assert_eq!(legacy, hsl_to_color(stable_hue(gid), 0.55, 0.82), "默认档 hue/S/L 钉死 v1.0.61");
+        assert_eq!(
+            legacy,
+            hsl_to_color(stable_hue(gid), 0.55, 0.82),
+            "默认档 hue/S/L 钉死 v1.0.61"
+        );
     }
 }
 
@@ -990,12 +1280,44 @@ fn with_group_rows_classic_unchanged_by_null() {
         multi_course(1, "#FF6750A4", course_color_mode::GROUP),
         multi_course(2, "", course_color_mode::AUTO),
     ];
-    let legacy = pick_course_color_compose_with_group_rows(&rows[0], &rows, false, neutral(), false, None, &mut cache);
-    let with_null = pick_course_color_compose_with_group_rows(&rows[0], &rows, false, neutral(), false, None, &mut cache);
+    let legacy = pick_course_color_compose_with_group_rows(
+        &rows[0],
+        &rows,
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
+    let with_null = pick_course_color_compose_with_group_rows(
+        &rows[0],
+        &rows,
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_eq!(legacy, with_null);
     assert_eq!(
-        pick_course_color_compose_with_group_rows(&rows[1], &rows, false, neutral(), false, None, &mut cache),
-        pick_course_color_compose_with_group_rows(&rows[1], &rows, false, neutral(), false, None, &mut cache)
+        pick_course_color_compose_with_group_rows(
+            &rows[1],
+            &rows,
+            false,
+            neutral(),
+            false,
+            None,
+            &mut cache
+        ),
+        pick_course_color_compose_with_group_rows(
+            &rows[1],
+            &rows,
+            false,
+            neutral(),
+            false,
+            None,
+            &mut cache
+        )
     );
 }
 
@@ -1005,7 +1327,10 @@ fn persisted_hue_overrides_stable_hue_in_derived_mode() {
     let c = course("#FF6750A4", "grp-A");
     let derived = pick_course_color_compose(&c, false, neutral(), false, Some(100.0), &mut cache);
     let classic = pick_course_color_compose(&c, false, neutral(), false, None, &mut cache);
-    assert_ne!(classic, derived, "派生档 persistedHue 必须覆盖实时 stableHue");
+    assert_ne!(
+        classic, derived,
+        "派生档 persistedHue 必须覆盖实时 stableHue"
+    );
     assert_eq!(derived, hsl_to_color(100.0, 0.55, 0.82));
     assert_eq!(to_argb(derived), 0xFFC9EAB8); // 逐位黄金值
 }
@@ -1020,7 +1345,10 @@ fn persisted_hue_dark_flip_only_sl_changes_hue_constant() {
     assert_eq!(dark, hsl_to_color(233.0, 0.40, 0.28));
     assert_eq!(to_argb(light), 0xFFB8BEEA);
     assert_eq!(to_argb(dark), 0xFF2B3264);
-    assert!((hue_of_color(light) - hue_of_color(dark)).abs() <= 0.5, "hue 跨深浅恒定(8bit 量化容差 0.5)");
+    assert!(
+        (hue_of_color(light) - hue_of_color(dark)).abs() <= 0.5,
+        "hue 跨深浅恒定(8bit 量化容差 0.5)"
+    );
 }
 
 #[test]
@@ -1028,7 +1356,11 @@ fn custom_course_color_still_wins_over_persisted_hue() {
     let mut cache = CourseColorCache::new();
     let c = course("#FF5722", "grp-A");
     let r = pick_course_color_compose(&c, false, neutral(), false, Some(100.0), &mut cache);
-    assert_ne!(hsl_to_color(100.0, 0.55, 0.82), r, "自定义色不得被 persistedHue 覆盖");
+    assert_ne!(
+        hsl_to_color(100.0, 0.55, 0.82),
+        r,
+        "自定义色不得被 persistedHue 覆盖"
+    );
     assert_eq!(to_argb(r), 0xFFFF5722);
 }
 
@@ -1051,13 +1383,37 @@ fn with_group_rows_auto_base_hue_follows_persisted_hue_when_present() {
         multi_course(3, "", course_color_mode::AUTO),
     ];
     let persisted = 70.0f32;
-    let c2 = pick_course_color_compose_with_group_rows(&rows[1], &rows, false, neutral(), false, Some(persisted), &mut cache);
-    let c3 = pick_course_color_compose_with_group_rows(&rows[2], &rows, false, neutral(), false, Some(persisted), &mut cache);
+    let c2 = pick_course_color_compose_with_group_rows(
+        &rows[1],
+        &rows,
+        false,
+        neutral(),
+        false,
+        Some(persisted),
+        &mut cache,
+    );
+    let c3 = pick_course_color_compose_with_group_rows(
+        &rows[2],
+        &rows,
+        false,
+        neutral(),
+        false,
+        Some(persisted),
+        &mut cache,
+    );
     assert_eq!(c2, hsl_to_color(207.508, 0.55, 0.82));
     assert_eq!(c3, hsl_to_color(345.016, 0.55, 0.82));
     assert_eq!(to_argb(c2), 0xFFB8D3EA);
     assert_eq!(to_argb(c3), 0xFFEAB8C4);
-    let c1 = pick_course_color_compose_with_group_rows(&rows[0], &rows, false, neutral(), false, Some(persisted), &mut cache);
+    let c1 = pick_course_color_compose_with_group_rows(
+        &rows[0],
+        &rows,
+        false,
+        neutral(),
+        false,
+        Some(persisted),
+        &mut cache,
+    );
     assert_eq!(c1, hsl_to_color(persisted, 0.55, 0.82));
 }
 
@@ -1067,16 +1423,39 @@ fn with_group_rows_custom_mode_blank_color_falls_to_neutral_without_sentinel_che
     // 哨兵色在 CUSTOM 模式下被当作真实自定义色返回(缺陷保留)。
     let mut cache = CourseColorCache::new();
     let sentinel = multi_course(1, "#FF6750A4", course_color_mode::CUSTOM);
-    let r = pick_course_color_compose_with_group_rows(&sentinel, &[sentinel.clone()], false, neutral(), true, None, &mut cache);
-    assert_eq!(to_argb(r), 0xFF6750A4, "CUSTOM 分支不检哨兵不检 colorless(源语义)");
+    let r = pick_course_color_compose_with_group_rows(
+        &sentinel,
+        &[sentinel.clone()],
+        false,
+        neutral(),
+        true,
+        None,
+        &mut cache,
+    );
+    assert_eq!(
+        to_argb(r),
+        0xFF6750A4,
+        "CUSTOM 分支不检哨兵不检 colorless(源语义)"
+    );
     let blank = multi_course(2, "", course_color_mode::CUSTOM);
-    let rb = pick_course_color_compose_with_group_rows(&blank, &[blank.clone()], false, neutral(), false, None, &mut cache);
+    let rb = pick_course_color_compose_with_group_rows(
+        &blank,
+        &[blank.clone()],
+        false,
+        neutral(),
+        false,
+        None,
+        &mut cache,
+    );
     assert_eq!(rb, neutral(), "CUSTOM 空白 → neutral");
 }
 
 #[test]
 fn resolve_anchor_classic_is_null() {
-    assert_eq!(resolve_anchor(COURSE_COLOR_MODE_CLASSIC, 0xFF6750A4, 120.0), None);
+    assert_eq!(
+        resolve_anchor(COURSE_COLOR_MODE_CLASSIC, 0xFF6750A4, 120.0),
+        None
+    );
 }
 
 #[test]
@@ -1090,8 +1469,16 @@ fn resolve_anchor_follow_theme_uses_theme_primary_hue() {
 #[test]
 fn resolve_anchor_custom_uses_seed_but_falls_back_to_theme_when_unset() {
     let theme_purple = 0xFF6750A4u32;
-    assert!((resolve_anchor(COURSE_COLOR_MODE_CUSTOM, theme_purple, 300.0).unwrap() - 300.0).abs() <= 0.001);
-    let fallback = resolve_anchor(COURSE_COLOR_MODE_CUSTOM, theme_purple, COURSE_COLOR_SEED_UNSET).unwrap();
+    assert!(
+        (resolve_anchor(COURSE_COLOR_MODE_CUSTOM, theme_purple, 300.0).unwrap() - 300.0).abs()
+            <= 0.001
+    );
+    let fallback = resolve_anchor(
+        COURSE_COLOR_MODE_CUSTOM,
+        theme_purple,
+        COURSE_COLOR_SEED_UNSET,
+    )
+    .unwrap();
     assert!((hue_of_argb(theme_purple) - fallback).abs() <= 0.001);
 }
 
@@ -1103,7 +1490,11 @@ fn hue_of_compose_and_canvas_paths_agree() {
     let h = hue_of_color(compose);
     assert!((0.0..=360.0).contains(&h));
     // 8bit 不透明色两路逐位一致(无量化损失)
-    assert_f32_bits(hue_of_argb(argb), hue_of_color(compose), "不透明 8bit 色两路逐位一致");
+    assert_f32_bits(
+        hue_of_argb(argb),
+        hue_of_color(compose),
+        "不透明 8bit 色两路逐位一致",
+    );
 }
 
 // ============================ toArgb / parseColor 边界 ============================

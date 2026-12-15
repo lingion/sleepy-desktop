@@ -6,7 +6,13 @@ fn uniform() -> Vec<f32> {
     vec![1.0; 12]
 }
 
-fn body_y_of(r: f32, row_px: f32, meal_gap_extra_px: f32, break_rows: &[usize], weights: &[f32]) -> f32 {
+fn body_y_of(
+    r: f32,
+    row_px: f32,
+    meal_gap_extra_px: f32,
+    break_rows: &[usize],
+    weights: &[f32],
+) -> f32 {
     row_px * grid::weighted_rows_above(r, weights)
         + meal_gap_extra_px * grid::crossed_meal_breaks(r, break_rows) as f32
 }
@@ -61,8 +67,15 @@ fn meal_gap_thickness_excluded_from_compensation() {
     let extra = 24.0 * 2.0;
     let breaks = [3usize];
     let body_y = body_y_of(4.0, row_px, extra, &breaks, &uniform());
-    let anchor =
-        grid::capture_pinch_anchor(0.0, body_y + 100.0, 100.0, row_px, extra, &breaks, &uniform());
+    let anchor = grid::capture_pinch_anchor(
+        0.0,
+        body_y + 100.0,
+        100.0,
+        row_px,
+        extra,
+        &breaks,
+        &uniform(),
+    );
     assert!((4.0 - anchor.weighted_rows_above).abs() < 0.01);
     let target = grid::pinch_target_scroll_px(&anchor, row_px, 60.0);
     assert!((80.0 - target).abs() < 0.01, "target={target}");

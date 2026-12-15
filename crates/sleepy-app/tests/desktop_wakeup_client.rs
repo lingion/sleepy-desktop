@@ -17,8 +17,10 @@ const NOW_MS: i64 = 1_760_000_000_000;
 const CODE: &str = "abcdefgh12345678";
 
 fn five_segments() -> String {
-    include_str!("../../sleepy-core/tests/fixtures/android/wakeup/share-five-segments-sanitized.txt")
-        .to_string()
+    include_str!(
+        "../../sleepy-core/tests/fixtures/android/wakeup/share-five-segments-sanitized.txt"
+    )
+    .to_string()
 }
 
 /// 按 vendor 协议构造两段合法响应的假 transport, 记录请求序与头部。
@@ -63,9 +65,15 @@ impl WakeUpTransport for FakeTransport {
             .borrow_mut()
             .push((url.to_string(), body.to_string(), headers.to_vec()));
         Ok(if nth == 0 {
-            PostReply { status: self.antispam_status, text: self.antispam_text.clone() }
+            PostReply {
+                status: self.antispam_status,
+                text: self.antispam_text.clone(),
+            }
         } else {
-            PostReply { status: self.share_status, text: self.share_text.clone() }
+            PostReply {
+                status: self.share_status,
+                text: self.share_text.clone(),
+            }
         })
     }
 }
@@ -99,7 +107,12 @@ fn happy_chain_posts_antispam_then_share_and_yields_parseable_json() {
 fn headers_match_vendor_form_contract_and_did_is_conditional() {
     let device = Device::create("0000000000000000", "", "");
     let headers = form_headers(&device);
-    let get = |k: &str| headers.iter().find(|(name, _)| name == k).map(|(_, v)| v.clone());
+    let get = |k: &str| {
+        headers
+            .iter()
+            .find(|(name, _)| name == k)
+            .map(|(_, v)| v.clone())
+    };
     assert_eq!(
         Some("application/x-www-form-urlencoded; charset=UTF-8".to_string()),
         get("Content-Type")
@@ -118,7 +131,8 @@ fn antispam_invalid_json_yields_vendor_message() {
     let mut transport = FakeTransport::happy();
     transport.antispam_text = "not json".into();
     let device = Device::create("0000000000000000", "", "");
-    let err = fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
+    let err =
+        fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
     assert_eq!("WakeUP antispam 响应格式无效。", err);
     assert_eq!(1, transport.calls.borrow().len());
 }
@@ -128,7 +142,8 @@ fn antispam_missing_sign_yields_vendor_message() {
     let mut transport = FakeTransport::happy();
     transport.antispam_text = "{\"data\":\"\"}".into();
     let device = Device::create("0000000000000000", "", "");
-    let err = fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
+    let err =
+        fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
     assert_eq!("WakeUP antispam 响应未包含签名数据。", err);
 }
 
@@ -137,7 +152,8 @@ fn share_invalid_json_yields_vendor_message() {
     let mut transport = FakeTransport::happy();
     transport.share_text = "<html>gateway</html>".into();
     let device = Device::create("0000000000000000", "", "");
-    let err = fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
+    let err =
+        fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
     assert_eq!("WakeUP 课表响应格式无效。", err);
 }
 
@@ -146,7 +162,8 @@ fn non_2xx_yields_vendor_http_message_and_stops_chain() {
     let mut transport = FakeTransport::happy();
     transport.antispam_status = 500;
     let device = Device::create("0000000000000000", "", "");
-    let err = fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
+    let err =
+        fetch_schedule_json_with(CODE, &device, &V6170, RAND10, NOW_MS, &transport).unwrap_err();
     assert_eq!("WakeUP 服务请求失败（HTTP 500）。", err);
     assert_eq!(1, transport.calls.borrow().len());
 }
@@ -156,9 +173,18 @@ fn invalid_share_key_fails_before_any_network_call() {
     let transport = FakeTransport::happy();
     let device = Device::create("0000000000000000", "", "");
     // 「分享口令」labelled 分支命中但 key 太短 → validateKey vendor 文案。
-    let err =
-        fetch_schedule_json_with("分享口令：「abc」", &device, &V6170, RAND10, NOW_MS, &transport)
-            .unwrap_err();
-    assert_eq!("未检测到有效的 WakeUP 分享口令，请粘贴完整分享文本或口令。", err);
+    let err = fetch_schedule_json_with(
+        "分享口令：「abc」",
+        &device,
+        &V6170,
+        RAND10,
+        NOW_MS,
+        &transport,
+    )
+    .unwrap_err();
+    assert_eq!(
+        "未检测到有效的 WakeUP 分享口令，请粘贴完整分享文本或口令。",
+        err
+    );
     assert_eq!(0, transport.calls.borrow().len());
 }

@@ -98,7 +98,10 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
     }
 
     /// sgAdapterChoice 会话内选择(:216-221 chooseSgAdapter 回调对位)。
-    pub fn set_sg_adapter_choice(&mut self, adapter: Option<sleepy_jw::parsers::sg_bridge::SchoolEntry>) {
+    pub fn set_sg_adapter_choice(
+        &mut self,
+        adapter: Option<sleepy_jw::parsers::sg_bridge::SchoolEntry>,
+    ) {
         self.sg_adapter_choice = adapter;
     }
 
@@ -174,7 +177,8 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
     /// scheduleFetchTimeout(:223-238) 登记面: null 即停, max(remaining,1)。
     fn schedule_fetch_timeout(&mut self, id: &str) {
         if let Some(remaining) = self.budget.remaining_ms(id) {
-            self.timers.push(((self.now)() + remaining.max(1), id.to_owned()));
+            self.timers
+                .push(((self.now)() + remaining.max(1), id.to_owned()));
         }
     }
 

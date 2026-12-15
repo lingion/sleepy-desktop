@@ -31,13 +31,23 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, source: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, source).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, source).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
 fn course_p(name: &str, weeks: &str, room: &str, teacher: &str) -> String {
-    format!("<p><span>{name}</span><span>{weeks}</span><span>{room}</span><span>{teacher}</span></p>")
+    format!(
+        "<p><span>{name}</span><span>{weeks}</span><span>{room}</span><span>{teacher}</span></p>"
+    )
 }
 
 #[test]
@@ -75,7 +85,10 @@ fn hbmzu_invalid_or_incomplete_spans_do_not_inherit_previous_course_fields() {
         course_p("坏周", "第1-4,待定周", "A", "T"),
         course_p("好课", "第9周", "B", "U"),
     );
-    let expected: Vec<String> = [1, 2].iter().map(|n| format!("好课|U|B|1|{n}|9||")).collect();
+    let expected: Vec<String> = [1, 2]
+        .iter()
+        .map(|n| format!("好课|U|B|1|{n}|9||"))
+        .collect();
     verify("hbmzu", &html, &expected);
 }
 
@@ -138,7 +151,11 @@ fn stum_decodes_nested_json_strings_for_all_days_and_a_b_c_without_filling_missi
         stum_week(
             json!(1),
             &[
-                stum_row("A", "monday", &[stum_item("课甲", "张", "A"), stum_item("课乙", "李", "B")]),
+                stum_row(
+                    "A",
+                    "monday",
+                    &[stum_item("课甲", "张", "A"), stum_item("课乙", "李", "B")],
+                ),
                 stum_row("B", "monday", &[stum_item("课甲", "张", "A")]),
                 stum_row("C", "sunday", &[stum_item("课丙", "王", "C")]),
             ],
@@ -183,8 +200,14 @@ fn stum_invalid_nodes_weeks_and_cell_payload_never_default_to_period_one() {
                 broken_json,
             ],
         ),
-        stum_week(json!(1.5), &[stum_row("1", "monday", &[stum_item("小数周", "T", "A")])]),
-        stum_week(json!(0), &[stum_row("1", "monday", &[stum_item("零周", "T", "A")])]),
+        stum_week(
+            json!(1.5),
+            &[stum_row("1", "monday", &[stum_item("小数周", "T", "A")])],
+        ),
+        stum_week(
+            json!(0),
+            &[stum_row("1", "monday", &[stum_item("零周", "T", "A")])],
+        ),
     ])
     .to_string();
     verify("stum", &source, &["正常|U|B|2|1|1||".to_string()]);

@@ -34,7 +34,10 @@ fn ctx() -> Context {
 
 fn input() -> RawInput {
     RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 700.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(900.0, 700.0),
+        )),
         ..Default::default()
     }
 }
@@ -49,15 +52,25 @@ fn lifted_state() -> CourseFloatState {
             ..Course::default()
         },
         FloatLift {
-            day: 1, week: 3, start_node: 1, end_node: 2,
-            x: 100.0, y: 120.0, width: 80.0, height: 60.0, is_grey: false,
+            day: 1,
+            week: 3,
+            start_node: 1,
+            end_node: 2,
+            x: 100.0,
+            y: 120.0,
+            width: 80.0,
+            height: 60.0,
+            is_grey: false,
         },
     );
     state
 }
 
 fn env(scale: f32) -> SchedulePageEnv {
-    SchedulePageEnv { scale, ..SchedulePageEnv::default() }
+    SchedulePageEnv {
+        scale,
+        ..SchedulePageEnv::default()
+    }
 }
 
 // ==================== 周文案键 ====================
@@ -120,9 +133,20 @@ fn peek_candidates_progress_sided_and_target_week_clamped() {
 
 // ==================== 预览条绘制 ====================
 
-fn record_peek(dir: i32, progress: f32, target_week: i32, blocked: bool, scale: f32) -> egui::FullOutput {
+fn record_peek(
+    dir: i32,
+    progress: f32,
+    target_week: i32,
+    blocked: bool,
+    scale: f32,
+) -> egui::FullOutput {
     let c = ctx();
-    let candidate = sleepy_app::render::peek::EdgePeekCandidate { dir, progress, target_week, blocked };
+    let candidate = sleepy_app::render::peek::EdgePeekCandidate {
+        dir,
+        progress,
+        target_week,
+        blocked,
+    };
     let scheme = light_scheme();
     let mut out = c.run_ui(input(), |ui| {
         paint_edge_peek(ui, container(), &candidate, scale, &scheme);
@@ -150,8 +174,12 @@ fn peek_left_bar_full_height_width_56_scale_sided_corners_and_surface_fill() {
     assert_eq!(bar.corner_radius.sw, 0);
     assert_eq!(bar.corner_radius.ne, 16, "内缘 16*scale");
     assert_eq!(bar.corner_radius.se, 16);
-    let expected = sleepy_app::render::theme::with_alpha(light_scheme().surface_container_high, 0.94);
-    assert_eq!(bar.fill, expected, "底 surfaceContainerHigh@0.94(progress=1 alpha=1)");
+    let expected =
+        sleepy_app::render::theme::with_alpha(light_scheme().surface_container_high, 0.94);
+    assert_eq!(
+        bar.fill, expected,
+        "底 surfaceContainerHigh@0.94(progress=1 alpha=1)"
+    );
 }
 
 #[test]
@@ -164,8 +192,14 @@ fn peek_scale_slot_consumes_locked_semantics_not_progress() {
     let locked = sleepy_app::render::peek::peek_corner_radii(-1, 2.0);
     // 半径真源 = 锁函数 16*scale(32), 非 16*progress; graphicsLayer 同层
     // 缩放后落形半径 = 32*shrink(基线 clip 在 graphicsLayer 内)。
-    assert_eq!(f32::from(bar.corner_radius.ne), (locked.top_right * shrink).round());
-    assert_eq!(f32::from(bar.corner_radius.se), (locked.bottom_right * shrink).round());
+    assert_eq!(
+        f32::from(bar.corner_radius.ne),
+        (locked.top_right * shrink).round()
+    );
+    assert_eq!(
+        f32::from(bar.corner_radius.se),
+        (locked.bottom_right * shrink).round()
+    );
     assert_eq!(bar.corner_radius.nw, 0, "外缘直角");
     assert_eq!(bar.corner_radius.sw, 0);
     // 右 peek 镜像: 贴右缘, 内缘左侧圆角。
@@ -185,37 +219,73 @@ fn peek_alpha_fades_from_threshold_and_shrink_converges() {
     // shrink=1.10-0.10*0.675=1.0325, 锚左缘: 宽 56*1.0325, 高 600*1.0325 垂直居中。
     let shrink = 1.10 - 0.10 * 0.675;
     let bar = bar_rect(&out, 56.0 * shrink);
-    assert_eq!(bar.rect.left(), 0.0, "左 peek 锚外缘(x=0), shrink 不移动外缘");
-    assert!((bar.rect.height() - 600.0 * shrink).abs() < 0.5, "shrink 同缩两轴");
-    assert!((bar.rect.center().y - 300.0).abs() < 0.5, "transformOrigin y=0.5 垂直居中");
+    assert_eq!(
+        bar.rect.left(),
+        0.0,
+        "左 peek 锚外缘(x=0), shrink 不移动外缘"
+    );
+    assert!(
+        (bar.rect.height() - 600.0 * shrink).abs() < 0.5,
+        "shrink 同缩两轴"
+    );
+    assert!(
+        (bar.rect.center().y - 300.0).abs() < 0.5,
+        "transformOrigin y=0.5 垂直居中"
+    );
     let a = bar.fill.a() as f32 / 255.0;
     assert!((a - 0.94 * 0.5).abs() < 0.01, "alpha 淡入公式, 实际 {a}");
     // 阈值以下恒隐藏。
     let out = record_peek(-1, 0.2, 2, false, 1.0);
-    assert!(!out.shapes.iter().any(|c| matches!(&c.shape, Shape::Rect(_))), "阈值下不画");
+    assert!(
+        !out.shapes
+            .iter()
+            .any(|c| matches!(&c.shape, Shape::Rect(_))),
+        "阈值下不画"
+    );
     // progress<=0 恒隐藏(#274)。
     let out = record_peek(-1, 0.0, 2, false, 1.0);
-    assert!(out.shapes.is_empty() || !out.shapes.iter().any(|c| matches!(&c.shape, Shape::Rect(_))));
+    assert!(
+        out.shapes.is_empty()
+            || !out
+                .shapes
+                .iter()
+                .any(|c| matches!(&c.shape, Shape::Rect(_)))
+    );
 }
 
 #[test]
 fn peek_week_text_and_three_silhouettes_left_aligned() {
     let out = record_peek(-1, 1.0, 3, false, 1.0);
     let scheme = light_scheme();
-    let text = out.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.job.text == "第 3 周" => Some(t.clone()),
-        _ => None,
-    }).expect("周文案应被绘制");
-    assert_eq!(text.visual_galley_or_color(), scheme.primary, "非 blocked 周文案 primary");
+    let text = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "第 3 周" => Some(t.clone()),
+            _ => None,
+        })
+        .expect("周文案应被绘制");
+    assert_eq!(
+        text.visual_galley_or_color(),
+        scheme.primary,
+        "非 blocked 周文案 primary"
+    );
     // 三根剪影: 宽 27/18/22.5 高 4 圆角 2, primary@0.25。
-    let sil: Vec<_> = out.shapes.iter().filter_map(|c| match &c.shape {
-        Shape::Rect(r) if (r.rect.height() - 4.0).abs() < 0.01 => Some(r.clone()),
-        _ => None,
-    }).collect();
+    let sil: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Rect(r) if (r.rect.height() - 4.0).abs() < 0.01 => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(sil.len(), 3, "三根课列剪影");
     let widths: Vec<f32> = sil.iter().map(|r| r.rect.width()).collect();
     for (got, want) in widths.iter().zip([27.0, 18.0, 22.5]) {
-        assert!((got - want).abs() < 0.01, "剪影宽 30*scale*w: {got} vs {want}");
+        assert!(
+            (got - want).abs() < 0.01,
+            "剪影宽 30*scale*w: {got} vs {want}"
+        );
     }
     let expected = sleepy_app::render::theme::with_alpha(scheme.primary, 0.25);
     for r in &sil {
@@ -225,7 +295,10 @@ fn peek_week_text_and_three_silhouettes_left_aligned() {
     }
     // 列距 6*scale: 文案底到首剪影顶 6。
     let text_bottom = text.pos.y + text.galley.size().y;
-    assert!((sil[0].rect.top() - text_bottom - 6.0).abs() < 0.5, "列距 6*scale");
+    assert!(
+        (sil[0].rect.top() - text_bottom - 6.0).abs() < 0.5,
+        "列距 6*scale"
+    );
 }
 
 #[test]
@@ -237,14 +310,24 @@ fn peek_blocked_fixed_low_alpha_no_growth_and_variant_week_color() {
     assert_eq!(bar_a.rect, bar_b.rect, "blocked 不随进度生长(shrink 恒 1)");
     assert_eq!(bar_a.fill, bar_b.fill, "blocked 固定低透明度");
     let alpha = bar_a.fill.a() as f32 / 255.0;
-    assert!((alpha - 0.94 * 0.35).abs() < 0.01, "blocked alpha 0.35, 实际 {alpha}");
+    assert!(
+        (alpha - 0.94 * 0.35).abs() < 0.01,
+        "blocked alpha 0.35, 实际 {alpha}"
+    );
     let scheme = light_scheme();
-    let text_color = a.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.job.text == "第 1 周" => Some(t.visual_galley_or_color()),
-        _ => None,
-    }).expect("blocked 周文案");
+    let text_color = a
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "第 1 周" => Some(t.visual_galley_or_color()),
+            _ => None,
+        })
+        .expect("blocked 周文案");
     let expected = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, 0.35);
-    assert_eq!(text_color, expected, "blocked 周文案 onSurfaceVariant 乘 alpha");
+    assert_eq!(
+        text_color, expected,
+        "blocked 周文案 onSurfaceVariant 乘 alpha"
+    );
 }
 
 // ==================== 浮卡阴影/把手/文字 ====================
@@ -252,9 +335,14 @@ fn peek_blocked_fixed_low_alpha_no_growth_and_variant_week_color() {
 fn record_card_full(state: &CourseFloatState, scale: f32) -> egui::FullOutput {
     let c = ctx();
     let scheme = light_scheme();
-    let style = ScheduleCardStyle { sub_info: "room".to_owned(), holiday_style: "strikethrough".to_owned() };
+    let style = ScheduleCardStyle {
+        sub_info: "room".to_owned(),
+        holiday_style: "strikethrough".to_owned(),
+    };
     let mut out = c.run_ui(input(), |ui| {
-        paint_float_card(ui, state, &env(scale), &scheme, &style, false, |_| 0xFF303F9F);
+        paint_float_card(ui, state, &env(scale), &scheme, &style, false, |_| {
+            0xFF303F9F
+        });
     });
     out.textures_delta.clear();
     out
@@ -264,19 +352,30 @@ fn record_card_full(state: &CourseFloatState, scale: f32) -> egui::FullOutput {
 fn float_card_shadow_six_scale_painted_before_body() {
     let state = lifted_state();
     let out = record_card_full(&state, 1.0);
-    let rects: Vec<_> = out.shapes.iter().filter_map(|c| match &c.shape {
-        Shape::Rect(r) => Some(r.clone()),
-        _ => None,
-    }).collect();
-    let body_idx = rects.iter().position(|r| {
-        (r.rect.width() - 80.0).abs() < 0.5 && r.blur_width == 0.0
-    }).expect("卡体");
-    let shadow = rects[..body_idx].iter().find(|r| r.blur_width > 0.0)
+    let rects: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Rect(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    let body_idx = rects
+        .iter()
+        .position(|r| (r.rect.width() - 80.0).abs() < 0.5 && r.blur_width == 0.0)
+        .expect("卡体");
+    let shadow = rects[..body_idx]
+        .iter()
+        .find(|r| r.blur_width > 0.0)
         .expect("卡体之前应有阴影");
     assert_eq!(shadow.blur_width, 6.0, "阴影 6*scale");
     assert_eq!(shadow.rect, rects[body_idx].rect, "阴影投自卡体矩形");
     assert_eq!(shadow.corner_radius, rects[body_idx].corner_radius);
-    assert_eq!((shadow.fill.r(), shadow.fill.g(), shadow.fill.b()), (0, 0, 0), "黑影");
+    assert_eq!(
+        (shadow.fill.r(), shadow.fill.g(), shadow.fill.b()),
+        (0, 0, 0),
+        "黑影"
+    );
     assert!(shadow.fill.a() > 0);
 }
 
@@ -285,35 +384,58 @@ fn float_card_handles_primary_capsules_top_and_bottom() {
     let state = lifted_state();
     let out = record_card_full(&state, 1.0);
     let scheme = light_scheme();
-    let handles: Vec<_> = out.shapes.iter().filter_map(|c| match &c.shape {
-        Shape::Rect(r)
-            if (r.rect.width() - 16.0).abs() < 0.01 && (r.rect.height() - 3.0).abs() < 0.01 =>
-        {
-            Some(r.clone())
-        }
-        _ => None,
-    }).collect();
+    let handles: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Rect(r)
+                if (r.rect.width() - 16.0).abs() < 0.01 && (r.rect.height() - 3.0).abs() < 0.01 =>
+            {
+                Some(r.clone())
+            }
+            _ => None,
+        })
+        .collect();
     assert_eq!(handles.len(), 2, "上下两枚把手");
     for h in &handles {
         assert_eq!(h.fill, scheme.primary, "把手 primary");
         assert!((h.rect.center().x - 140.0).abs() < 0.01, "水平居中卡宽");
-        assert!(h.corner_radius.nw >= 1 && h.corner_radius.se >= 1, "胶囊圆角");
+        assert!(
+            h.corner_radius.nw >= 1 && h.corner_radius.se >= 1,
+            "胶囊圆角"
+        );
     }
     // 把手区 14dp: 中心距卡顶/卡底 7。
-    let top = handles.iter().min_by(|a, b| a.rect.top().total_cmp(&b.rect.top())).unwrap();
-    let bottom = handles.iter().max_by(|a, b| a.rect.top().total_cmp(&b.rect.top())).unwrap();
-    assert!((top.rect.center().y - 127.0).abs() < 0.01, "顶把手中心 y=120+7");
-    assert!((bottom.rect.center().y - 173.0).abs() < 0.01, "底把手中心 y=180-7");
+    let top = handles
+        .iter()
+        .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+        .unwrap();
+    let bottom = handles
+        .iter()
+        .max_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+        .unwrap();
+    assert!(
+        (top.rect.center().y - 127.0).abs() < 0.01,
+        "顶把手中心 y=120+7"
+    );
+    assert!(
+        (bottom.rect.center().y - 173.0).abs() < 0.01,
+        "底把手中心 y=180-7"
+    );
 }
 
 #[test]
 fn float_card_shadow_blur_scales_and_body_unchanged() {
     let state = lifted_state();
     let out2 = record_card_full(&state, 2.0);
-    let blur = out2.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Rect(r) if r.blur_width > 0.0 => Some(r.blur_width),
-        _ => None,
-    }).expect("scale2 阴影");
+    let blur = out2
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Rect(r) if r.blur_width > 0.0 => Some(r.blur_width),
+            _ => None,
+        })
+        .expect("scale2 阴影");
     assert_eq!(blur, 12.0, "6*scale=12");
 }
 
@@ -321,19 +443,37 @@ fn float_card_shadow_blur_scales_and_body_unchanged() {
 fn float_card_text_reuses_overlay_card_pipeline_with_sub_info() {
     let state = lifted_state();
     let out = record_card_full(&state, 1.0);
-    let texts: Vec<String> = out.shapes.iter().filter_map(|c| match &c.shape {
-        Shape::Text(t) => Some(t.galley.job.text.clone()),
-        _ => None,
-    }).collect();
-    assert!(texts.iter().any(|t| t == "高等数学"), "课名应绘制: {texts:?}");
-    assert!(texts.iter().any(|t| t == "教一101"), "sub_info=room 副信息贴底: {texts:?}");
+    let texts: Vec<String> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().any(|t| t == "高等数学"),
+        "课名应绘制: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "教一101"),
+        "sub_info=room 副信息贴底: {texts:?}"
+    );
     // fg = textColorOn(bg) 亮度自适应(深课色 → 白字)。
-    let name_color = out.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.job.text == "高等数学" => Some(t.visual_galley_or_color()),
-        _ => None,
-    }).unwrap();
+    let name_color = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "高等数学" => {
+                Some(t.visual_galley_or_color())
+            }
+            _ => None,
+        })
+        .unwrap();
     let expected = sleepy_app::theme::course_color::text_color_on_color(
-        egui::Color32::from_rgb(0x30, 0x3F, 0x9F), false, light_scheme().on_surface,
+        egui::Color32::from_rgb(0x30, 0x3F, 0x9F),
+        false,
+        light_scheme().on_surface,
     );
     assert_eq!(name_color, expected);
 }
@@ -344,7 +484,12 @@ fn float_card_grey_strikethrough_follows_holiday_style() {
     state.is_grey = true;
     let out = record_card_full(&state, 1.0);
     let struck = out.shapes.iter().any(|c| match &c.shape {
-        Shape::Text(t) => t.galley.job.sections.iter().any(|s| s.format.strikethrough.width > 0.0),
+        Shape::Text(t) => t
+            .galley
+            .job
+            .sections
+            .iter()
+            .any(|s| s.format.strikethrough.width > 0.0),
         _ => false,
     });
     assert!(struck, "灰日 strikethrough 样式应给文字删除线");
@@ -355,9 +500,18 @@ fn float_card_grey_strikethrough_follows_holiday_style() {
 #[test]
 fn main_wires_peek_candidates_and_full_float_card() {
     let src = include_str!("../src/main.rs");
-    assert!(src.contains("edge_peek_candidates("), "预览条挂点判据必须接宿主");
-    assert!(src.matches("paint_edge_peek(").count() >= 2, "左右两候选都必须绘制");
-    assert!(src.contains("schedule_grid_rect"), "预览条容器 = 课表外壳矩形");
+    assert!(
+        src.contains("edge_peek_candidates("),
+        "预览条挂点判据必须接宿主"
+    );
+    assert!(
+        src.matches("paint_edge_peek(").count() >= 2,
+        "左右两候选都必须绘制"
+    );
+    assert!(
+        src.contains("schedule_grid_rect"),
+        "预览条容器 = 课表外壳矩形"
+    );
 }
 
 // 文本色读取辅助: TextShape 的可视化颜色(galley 段落色)。
@@ -367,6 +521,11 @@ trait TextColor {
 
 impl TextColor for egui::epaint::TextShape {
     fn visual_galley_or_color(&self) -> egui::Color32 {
-        self.galley.job.sections.first().map(|s| s.format.color).unwrap_or(self.fallback_color)
+        self.galley
+            .job
+            .sections
+            .first()
+            .map(|s| s.format.color)
+            .unwrap_or(self.fallback_color)
     }
 }

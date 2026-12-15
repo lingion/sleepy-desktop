@@ -84,7 +84,10 @@ fn course_time_parts_own_time_blank_falls_back_to_nodes() {
 
 #[test]
 fn course_time_parts_missing_node_is_none() {
-    assert_eq!(None, course_time_parts(11, 3, DEFAULT_TIME_JSON, false, "", ""));
+    assert_eq!(
+        None,
+        course_time_parts(11, 3, DEFAULT_TIME_JSON, false, "", "")
+    );
     assert_eq!(None, course_time_parts(1, 1, "不是JSON", false, "", ""));
 }
 
@@ -182,14 +185,20 @@ fn render_plan_no_placeholder_when_course_spans_gap_or_ends_at_left_edge() {
     let at_right = own_course(4, 1, 8, 1, "16:40", "17:05");
     let plan = build_render_slot_plan(&[at_right], TJ);
     let ph = plan.slots.iter().find(|s| s.is_placeholder()).unwrap();
-    assert_eq!(("16:45", "17:05"), (ph.display_start.as_str(), ph.display_end.as_str()));
+    assert_eq!(
+        ("16:45", "17:05"),
+        (ph.display_start.as_str(), ph.display_end.as_str())
+    );
 }
 
 #[test]
 fn render_plan_skips_unparseable_own_time_courses() {
     let bad = own_course(2, 1, 8, 1, "16:40", "不是时间");
     let reversed = own_course(3, 1, 8, 1, "16:50", "16:40");
-    assert_eq!(None, build_render_slot_plan(&[bad, reversed], TJ).slot_weights);
+    assert_eq!(
+        None,
+        build_render_slot_plan(&[bad, reversed], TJ).slot_weights
+    );
 }
 
 #[test]
@@ -232,10 +241,17 @@ fn cluster_geometry_weighted_axis_b_top_above_1645_line() {
         acc
     };
     let (s, _) = time_to_fractional_rows("16:40", "16:50", &plan.slots).unwrap();
-    let idx8 = plan.slots.iter().position(|x| x.node_start == 8 && !x.is_placeholder()).unwrap();
+    let idx8 = plan
+        .slots
+        .iter()
+        .position(|x| x.node_start == 8 && !x.is_placeholder())
+        .unwrap();
     let b_top = y_of_rows(s);
     let line1645 = y_of_rows((idx8 + 1) as f32);
-    assert!(b_top < line1645, "B 顶端 {b_top} 必须在 16:45 线 {line1645} 之上");
+    assert!(
+        b_top < line1645,
+        "B 顶端 {b_top} 必须在 16:45 线 {line1645} 之上"
+    );
     assert!((s - (7.0 + 40.0 / 45.0)).abs() < 0.001);
 }
 
@@ -256,8 +272,14 @@ fn effective_course_time_irregular_normalizes_via_local_time_to_string() {
         Some(("20:50".to_string(), "22:00".to_string())),
         effective_course_time(true, "20:50:xx", "22:00", 1, 2, DEFAULT_TIME_JSON)
     );
-    assert_eq!(None, effective_course_time(true, "24:00", "22:00", 1, 2, DEFAULT_TIME_JSON));
-    assert_eq!(None, effective_course_time(true, "", "22:00", 1, 2, DEFAULT_TIME_JSON));
+    assert_eq!(
+        None,
+        effective_course_time(true, "24:00", "22:00", 1, 2, DEFAULT_TIME_JSON)
+    );
+    assert_eq!(
+        None,
+        effective_course_time(true, "", "22:00", 1, 2, DEFAULT_TIME_JSON)
+    );
 }
 
 #[test]
@@ -266,10 +288,19 @@ fn effective_course_time_standard_reads_node_span() {
         Some(("20:50".to_string(), "22:30".to_string())),
         effective_course_time(false, "", "", 11, 2, DEFAULT_TIME_JSON)
     );
-    assert_eq!(None, effective_course_time(false, "", "", 11, 0, DEFAULT_TIME_JSON));
-    assert_eq!(None, effective_course_time(false, "", "", 11, 3, DEFAULT_TIME_JSON));
+    assert_eq!(
+        None,
+        effective_course_time(false, "", "", 11, 0, DEFAULT_TIME_JSON)
+    );
+    assert_eq!(
+        None,
+        effective_course_time(false, "", "", 11, 3, DEFAULT_TIME_JSON)
+    );
     // endNode 超出 Int 范围 → None(基线 Long 防溢出, :1022-1023)
-    assert_eq!(None, effective_course_time(false, "", "", i32::MAX, 2, DEFAULT_TIME_JSON));
+    assert_eq!(
+        None,
+        effective_course_time(false, "", "", i32::MAX, 2, DEFAULT_TIME_JSON)
+    );
 }
 
 // ---- previewPeriodTableChange ----
@@ -292,7 +323,10 @@ fn preview_detects_per_node_change_even_when_endpoints_unchanged() {
 #[test]
 fn preview_skips_own_time_courses_entirely() {
     let new_json = DEFAULT_TIME_JSON.replace("\"end\":\"08:45\"", "\"end\":\"08:50\"");
-    let courses = vec![own_course(2, 1, 1, 2, "08:10", "09:30"), reg_course(3, 1, 5, 1)];
+    let courses = vec![
+        own_course(2, 1, 1, 2, "08:10", "09:30"),
+        reg_course(3, 1, 5, 1),
+    ];
     let preview = preview_period_table_change(DEFAULT_TIME_JSON, &new_json, &courses);
     assert_eq!(1, preview.unchanged_count, "ownTime 既不算变化也不算无变化");
     assert!(preview.changed_courses.is_empty());
@@ -313,7 +347,12 @@ fn preview_missing_row_counts_as_change_with_null_side() {
 // ---- 边缘节次 ----
 
 fn row(node: i32, start: &str, end: &str, edge: Option<EdgeClass>) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: edge }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: edge,
+    }
 }
 
 #[test]
@@ -333,7 +372,9 @@ fn max_standard_node_ignores_edges() {
     assert_eq!(12, max_standard_node(DEFAULT_TIME_JSON));
     let with_edges = insert_edge_node(
         &insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:00", "07:45"),
-        EdgeClass::After, "22:40", "23:25",
+        EdgeClass::After,
+        "22:40",
+        "23:25",
     );
     assert_eq!(12, max_standard_node(&with_edges));
     assert_eq!(0, max_standard_node("[]"));
@@ -343,21 +384,39 @@ fn max_standard_node_ignores_edges() {
 fn remove_edge_node_only_when_edge_and_unused() {
     let j = insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::After, "22:40", "23:25");
     // 标准节点不回收
-    assert_eq!(j, remove_edge_node_if_unused(&j, 1, &std::collections::HashSet::new()));
+    assert_eq!(
+        j,
+        remove_edge_node_if_unused(&j, 1, &std::collections::HashSet::new())
+    );
     // 有课程引用不回收
-    assert_eq!(j, remove_edge_node_if_unused(&j, 13, &[13].into_iter().collect()));
+    assert_eq!(
+        j,
+        remove_edge_node_if_unused(&j, 13, &[13].into_iter().collect())
+    );
     // 边缘且未引用 → 回收
     let removed = remove_edge_node_if_unused(&j, 13, &std::collections::HashSet::new());
-    assert_eq!(build_time_json_from_rows(&[
-        row(1, "08:00", "08:45", None), row(2, "08:55", "09:40", None),
-        row(3, "10:00", "10:45", None), row(4, "10:55", "11:40", None),
-        row(5, "14:00", "14:45", None), row(6, "14:55", "15:40", None),
-        row(7, "16:00", "16:45", None), row(8, "16:55", "17:40", None),
-        row(9, "19:00", "19:45", None), row(10, "19:55", "20:40", None),
-        row(11, "20:50", "21:35", None), row(12, "21:45", "22:30", None),
-    ]), removed);
+    assert_eq!(
+        build_time_json_from_rows(&[
+            row(1, "08:00", "08:45", None),
+            row(2, "08:55", "09:40", None),
+            row(3, "10:00", "10:45", None),
+            row(4, "10:55", "11:40", None),
+            row(5, "14:00", "14:45", None),
+            row(6, "14:55", "15:40", None),
+            row(7, "16:00", "16:45", None),
+            row(8, "16:55", "17:40", None),
+            row(9, "19:00", "19:45", None),
+            row(10, "19:55", "20:40", None),
+            row(11, "20:50", "21:35", None),
+            row(12, "21:45", "22:30", None),
+        ]),
+        removed
+    );
     // 节点不存在 → 原样
-    assert_eq!(j, remove_edge_node_if_unused(&j, 99, &std::collections::HashSet::new()));
+    assert_eq!(
+        j,
+        remove_edge_node_if_unused(&j, 99, &std::collections::HashSet::new())
+    );
 }
 
 #[test]
@@ -365,12 +424,19 @@ fn reclaim_unused_edge_nodes_walks_both_directions() {
     let j = insert_edge_node(
         &insert_edge_node(
             &insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:00", "07:45"),
-            EdgeClass::Before, "06:00", "06:45",
+            EdgeClass::Before,
+            "06:00",
+            "06:45",
         ),
-        EdgeClass::After, "22:40", "23:25",
+        EdgeClass::After,
+        "22:40",
+        "23:25",
     );
     let kept = reclaim_unused_edge_nodes(&j, &[0, 13].into_iter().collect());
-    assert!(!kept.contains("\"node\":-1"), "被引用的 0/13 保留, 未引用的 -1 回收: {kept}");
+    assert!(
+        !kept.contains("\"node\":-1"),
+        "被引用的 0/13 保留, 未引用的 -1 回收: {kept}"
+    );
     assert!(kept.contains("\"node\":0"));
     assert!(kept.contains("\"node\":13"));
 }
@@ -380,9 +446,13 @@ fn edge_nodes_of_before_desc_after_asc() {
     let j = insert_edge_node(
         &insert_edge_node(
             &insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:00", "07:45"),
-            EdgeClass::Before, "06:00", "06:45",
+            EdgeClass::Before,
+            "06:00",
+            "06:45",
         ),
-        EdgeClass::After, "22:40", "23:25",
+        EdgeClass::After,
+        "22:40",
+        "23:25",
     );
     assert_eq!(vec![0, -1], edge_nodes_of(&j, EdgeClass::Before));
     assert_eq!(vec![13], edge_nodes_of(&j, EdgeClass::After));
@@ -400,9 +470,13 @@ fn edge_candidates_group_order_and_new_slots() {
     let j = insert_edge_node(
         &insert_edge_node(
             &insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:00", "07:45"),
-            EdgeClass::Before, "06:00", "06:45",
+            EdgeClass::Before,
+            "06:00",
+            "06:45",
         ),
-        EdgeClass::After, "22:40", "23:25",
+        EdgeClass::After,
+        "22:40",
+        "23:25",
     );
     let cands = edge_candidates(&j);
     assert_eq!(
@@ -415,8 +489,16 @@ fn edge_candidates_group_order_and_new_slots() {
 #[test]
 fn update_edge_node_times_only_touches_edge_rows() {
     let j = insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:00", "07:45");
-    assert_eq!(j, update_edge_node_times(&j, 1, "09:00", "09:45"), "标准行不可改");
-    assert_eq!(j, update_edge_node_times(&j, 99, "09:00", "09:45"), "不存在原样");
+    assert_eq!(
+        j,
+        update_edge_node_times(&j, 1, "09:00", "09:45"),
+        "标准行不可改"
+    );
+    assert_eq!(
+        j,
+        update_edge_node_times(&j, 99, "09:00", "09:45"),
+        "不存在原样"
+    );
     let updated = update_edge_node_times(&j, 0, "06:30", "07:15");
     assert!(updated.contains(r#"{"node":0,"start":"06:30","end":"07:15","edge":"before"}"#));
 }

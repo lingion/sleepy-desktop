@@ -51,10 +51,21 @@ pub fn quote(s: &str) -> String {
 /// 精确回选; 候选数 != 1 一律 null(不回退到"第一个")。
 pub fn restore_choice<'a>(entries: &'a [SchoolEntry], saved_id: &str) -> Option<&'a SchoolEntry> {
     if saved_id.is_empty() {
-        if entries.len() == 1 { Some(&entries[0]) } else { None }
+        if entries.len() == 1 {
+            Some(&entries[0])
+        } else {
+            None
+        }
     } else {
-        let hits: Vec<&SchoolEntry> = entries.iter().filter(|e| e.adapter_id == saved_id).collect();
-        if hits.len() == 1 { Some(hits[0]) } else { None }
+        let hits: Vec<&SchoolEntry> = entries
+            .iter()
+            .filter(|e| e.adapter_id == saved_id)
+            .collect();
+        if hits.len() == 1 {
+            Some(hits[0])
+        } else {
+            None
+        }
     }
 }
 
@@ -97,15 +108,17 @@ pub fn parse_manifest(text: &str) -> Option<IndexMap<String, Vec<SchoolEntry>>> 
             }
             // getString("adapterId"): 缺键或 Java null 抛 → 整次解析失败。
             let adapter_id = android_get_string(&adapter, "adapterId")?;
-            out.entry(key.clone()).or_insert_with(Vec::new).push(SchoolEntry {
-                sg_name: name.clone(),
-                js_asset_path: js_path,
-                import_url: android_opt_string(&adapter, "importUrl"),
-                adapter_id,
-                adapter_name: android_opt_string(&adapter, "adapterName"),
-                category: android_opt_string(&adapter, "category"),
-                school_id: school_id.clone(),
-            });
+            out.entry(key.clone())
+                .or_insert_with(Vec::new)
+                .push(SchoolEntry {
+                    sg_name: name.clone(),
+                    js_asset_path: js_path,
+                    import_url: android_opt_string(&adapter, "importUrl"),
+                    adapter_id,
+                    adapter_name: android_opt_string(&adapter, "adapterName"),
+                    category: android_opt_string(&adapter, "category"),
+                    school_id: school_id.clone(),
+                });
         }
     }
     Some(out)
@@ -147,7 +160,8 @@ pub const SG_ASSET_SHIM_JS: &str = shim_js::SG_ASSET_SHIM_JS;
 /// 基线 :33 manifestCache(ConcurrentHashMap<String, Map<...>>),
 /// 键 = context.applicationInfo.dataDir ?: "app"。
 fn manifest_cache() -> &'static Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>>> =
+        OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 

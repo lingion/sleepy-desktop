@@ -32,12 +32,16 @@ pub(crate) struct Dom {
 
 impl Dom {
     fn parse(source: &str) -> Self {
-        Self { html: Html::parse_document(source) }
+        Self {
+            html: Html::parse_document(source),
+        }
     }
 
     /// Jsoup.parseBodyFragment 对位: 根 html 直接挂内容节点。
     pub(crate) fn parse_fragment(source: &str) -> Self {
-        Self { html: Html::parse_fragment(source) }
+        Self {
+            html: Html::parse_fragment(source),
+        }
     }
 
     pub(crate) fn root_el(&self) -> ElementRef<'_> {
@@ -46,11 +50,16 @@ impl Dom {
 
     /// getElementsByAttributeValue(...).firstOrNull()(含根自身)。
     pub(crate) fn first_by_attr(&self, key: &str, value: &str) -> Option<NodeId> {
-        c::by_attr_value(self.root_el(), key, value).first().map(|el| el.id())
+        c::by_attr_value(self.root_el(), key, value)
+            .first()
+            .map(|el| el.id())
     }
 
     pub(crate) fn all_by_attr(&self, key: &str, value: &str) -> Vec<NodeId> {
-        c::by_attr_value(self.root_el(), key, value).iter().map(|el| el.id()).collect()
+        c::by_attr_value(self.root_el(), key, value)
+            .iter()
+            .map(|el| el.id())
+            .collect()
     }
 
     /// Elements.remove() 单节点。
@@ -98,7 +107,10 @@ impl Dom {
 
     fn set_attr(&mut self, id: NodeId, key: &str, value: &str) {
         let mut probe = probe_attrs(key);
-        let pos = probe.iter().position(|(k, _)| AsRef::<str>::as_ref(&k.local) == key).expect("probe attr");
+        let pos = probe
+            .iter()
+            .position(|(k, _)| AsRef::<str>::as_ref(&k.local) == key)
+            .expect("probe attr");
         let (qname, _) = probe.remove(pos);
         let mut node = self.html.tree.get_mut(id).expect("node");
         if let Node::Element(el) = node.value() {
@@ -191,16 +203,27 @@ pub fn parse_result(source: &str) -> Result<Option<Vec<Course>>, String> {
     if let Some(new_table) = dom.by_id("table1") {
         let has_title = c::element_select_first(dom.el(new_table), "td[id] .title").is_some();
         if has_title {
-            let cells: Vec<NodeId> = c::element_select(dom.el(new_table), "td[id]").iter().map(|e| e.id()).collect();
+            let cells: Vec<NodeId> = c::element_select(dom.el(new_table), "td[id]")
+                .iter()
+                .map(|e| e.id())
+                .collect();
             for cell in cells {
-                let records: Vec<NodeId> = c::by_tag(dom.el(cell), "div").iter().map(|d| d.id()).collect();
+                let records: Vec<NodeId> = c::by_tag(dom.el(cell), "div")
+                    .iter()
+                    .map(|d| d.id())
+                    .collect();
                 for record in records {
                     if c::by_class(dom.el(record), "title").is_empty() {
                         continue;
                     }
-                    let paragraphs: Vec<NodeId> = c::by_tag(dom.el(record), "p").iter().map(|p| p.id()).collect();
+                    let paragraphs: Vec<NodeId> = c::by_tag(dom.el(record), "p")
+                        .iter()
+                        .map(|p| p.id())
+                        .collect();
                     if paragraphs.is_empty()
-                        || paragraphs.iter().any(|p| !c::by_attr(dom.el(*p), "title").is_empty())
+                        || paragraphs
+                            .iter()
+                            .any(|p| !c::by_attr(dom.el(*p), "title").is_empty())
                     {
                         continue;
                     }
@@ -243,9 +266,14 @@ pub fn parse_class_result(source: &str) -> Result<Vec<Course>, String> {
 
 fn parse_class_table(dom: &mut Dom, class_table: NodeId) -> Result<Vec<Course>, String> {
     dom.set_attr(class_table, "id", "Table1");
-    let cells: Vec<NodeId> = c::element_select(dom.el(class_table), "td").iter().map(|t| t.id()).collect();
+    let cells: Vec<NodeId> = c::element_select(dom.el(class_table), "td")
+        .iter()
+        .map(|t| t.id())
+        .collect();
     for cell in cells {
-        let festival = c::by_class(dom.el(cell), "festival").into_iter().next()
+        let festival = c::by_class(dom.el(cell), "festival")
+            .into_iter()
+            .next()
             .and_then(|f| c::to_int(c::trim(&c::text(f))));
         if let Some(festival) = festival {
             if c::trim(&c::text(dom.el(cell))) == festival.to_string() {
@@ -258,7 +286,11 @@ fn parse_class_table(dom: &mut Dom, class_table: NodeId) -> Result<Vec<Course>, 
         if pieces.len() < 3 {
             continue;
         }
-        let rewritten = pieces.iter().map(|p| normalize_class_time(p)).collect::<Vec<_>>().join("<br>");
+        let rewritten = pieces
+            .iter()
+            .map(|p| normalize_class_time(p))
+            .collect::<Vec<_>>()
+            .join("<br>");
         dom.set_inner_html(cell, &rewritten);
     }
     super::old_zf_generate(&dom.outer_html())
@@ -275,20 +307,37 @@ fn normalize_class_time(value: &str) -> String {
         return value.to_string();
     }
     let normalized = value.replace('（', "(").replace('）', ")");
-    if let Some((whole, groups, _, _)) = c::regex_find(r"[0-9]+节/([单双]?)周\(([^)]*)\)", &normalized) {
+    if let Some((whole, groups, _, _)) =
+        c::regex_find(r"[0-9]+节/([单双]?)周\(([^)]*)\)", &normalized)
+    {
         let Some((count, _, _, _)) = c::regex_find("[0-9]+", &whole) else {
             return value.to_string();
         };
-        let parity = match groups[1].as_str() { "单" => "单周", "双" => "双周", _ => "" };
+        let parity = match groups[1].as_str() {
+            "单" => "单周",
+            "双" => "双周",
+            _ => "",
+        };
         return format!("{{第{}周}}{parity}{count}节/", groups[2]);
     }
     let before_sections = c::trim(normalized.split('(').next().unwrap_or("")).to_string();
     let Some(weeks) = c::match_entire("([0-9]+)(?:-([0-9]+))?([单双]?)", &before_sections) else {
         return value.to_string();
     };
-    let end = if weeks[2].is_empty() { weeks[1].clone() } else { weeks[2].clone() };
-    let parity = match weeks[3].as_str() { "单" => "单周", "双" => "双周", _ => "" };
-    let after = normalized.split_once(&before_sections).map(|(_, rest)| rest).unwrap_or("");
+    let end = if weeks[2].is_empty() {
+        weeks[1].clone()
+    } else {
+        weeks[2].clone()
+    };
+    let parity = match weeks[3].as_str() {
+        "单" => "单周",
+        "双" => "双周",
+        _ => "",
+    };
+    let after = normalized
+        .split_once(&before_sections)
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
     format!("{{第{}-{end}周}}{parity}{after}", weeks[1])
 }
 
@@ -296,11 +345,19 @@ fn parse_nested(table: ElementRef<'_>) -> Vec<Course> {
     let mut out = Vec::new();
     for cell in c::element_select(table, "td[id^=td_][rowspan]") {
         let id = cell.value().attr("id").unwrap_or("");
-        let Some(coords) = c::match_entire("td_([1-7])-([0-9]+)", id) else { continue };
+        let Some(coords) = c::match_entire("td_([1-7])-([0-9]+)", id) else {
+            continue;
+        };
         // Kotlin toInt(): 溢出抛异常未捕获 — Rust total 化丢弃该 cell(记档偏差)。
-        let Some(day) = c::to_int(&coords[1]) else { continue };
-        let Some(start) = c::to_int(&coords[2]) else { continue };
-        let Some(span) = c::to_int(cell.value().attr("rowspan").unwrap_or("")) else { continue };
+        let Some(day) = c::to_int(&coords[1]) else {
+            continue;
+        };
+        let Some(start) = c::to_int(&coords[2]) else {
+            continue;
+        };
+        let Some(span) = c::to_int(cell.value().attr("rowspan").unwrap_or("")) else {
+            continue;
+        };
         if start <= 0 || span <= 0 {
             continue;
         }
@@ -327,5 +384,7 @@ fn parse_nested(table: ElementRef<'_>) -> Vec<Course> {
 
 /// Jsoup .text(v) 的实体化输出(& < > 转义; Entities.EscapeMode.base)。
 pub(crate) fn escape_text(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }

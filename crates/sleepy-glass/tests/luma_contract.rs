@@ -84,7 +84,13 @@ fn dock_fractions_and_points_match_sampler_source() {
     );
     // bounds=(10,20)-(110,220) → w=100,h=200。
     let pts = dock_luma_points(Rect2::new(10.0, 20.0, 110.0, 220.0));
-    let expect = [[60.0, 120.0], [30.0, 80.0], [90.0, 80.0], [30.0, 160.0], [90.0, 160.0]];
+    let expect = [
+        [60.0, 120.0],
+        [30.0, 80.0],
+        [90.0, 80.0],
+        [30.0, 160.0],
+        [90.0, 160.0],
+    ];
     for i in 0..5 {
         assert_eq!(pts[i].map(bits), expect[i].map(bits), "point {i}");
     }
@@ -98,7 +104,8 @@ fn dock_mean_luma_reads_srgb_channels_directly() {
     assert!((white - 1.0).abs() < 1e-6);
     assert_eq!(bits(dock_mean_luma_from_argb([0xFF000000; 5])), bits(0.0));
     // 单像素 R=255 其余黑:mean=(0.2126)/5。
-    let one_red = dock_mean_luma_from_argb([0xFFFF0000, 0xFF000000, 0xFF000000, 0xFF000000, 0xFF000000]);
+    let one_red =
+        dock_mean_luma_from_argb([0xFFFF0000, 0xFF000000, 0xFF000000, 0xFF000000, 0xFF000000]);
     let expect = 0.2126f32 / 5.0;
     assert!((one_red - expect).abs() < 1e-7, "got {one_red}");
 }

@@ -17,14 +17,20 @@
 
 use chrono::{NaiveDate, NaiveDateTime};
 use sleepy_app::host::repo::Repo;
-use sleepy_app::host::schedule_pipeline::{mine_input_courses, schedule_card_style, SchedulePipeline};
+use sleepy_app::host::schedule_pipeline::{
+    mine_input_courses, schedule_card_style, SchedulePipeline,
+};
 use sleepy_core::db::open_memory;
 use sleepy_core::model::TimeTable;
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), || 1_700_000_000_000)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        || 1_700_000_000_000,
+    )
 }
 
 fn table(name: &str, start: &str, max_week: i32, created: i64) -> TimeTable {
@@ -39,7 +45,10 @@ fn table(name: &str, start: &str, max_week: i32, created: i64) -> TimeTable {
 
 fn now() -> NaiveDateTime {
     // 2026-09-21 是 startDate 2026-09-07 的第 3 周周一。
-    NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    NaiveDate::from_ymd_opt(2026, 9, 21)
+        .unwrap()
+        .and_hms_opt(10, 0, 0)
+        .unwrap()
 }
 
 fn d(s: &str) -> NaiveDate {
@@ -59,7 +68,11 @@ fn undo_last_change_resets_manual_selection_and_reloads_default_table() {
     p.select_table(&mut r, b, now());
     assert_eq!(p.selected_table_id(), Some(b));
     assert!(p.undo_last_change(&mut r, now()), "有快照应撤回成功");
-    assert_eq!(p.selected_table_id(), Some(a), "撤回后选中态交回 default 表");
+    assert_eq!(
+        p.selected_table_id(),
+        Some(a),
+        "撤回后选中态交回 default 表"
+    );
     assert!(!p.week_selection_manual());
 }
 
@@ -68,7 +81,10 @@ fn undo_without_snapshot_returns_false_and_keeps_selection() {
     // insert_table 自带 capture_for_undo, 无快照场景须裸 DAO 插入绕开捕获。
     let mut r = repo();
     use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
-    let a = TimeTableDao::insert(&mut SqliteDaos::new(r.connection()), table("甲", "2026-09-07", 20, 100));
+    let a = TimeTableDao::insert(
+        &mut SqliteDaos::new(r.connection()),
+        table("甲", "2026-09-07", 20, 100),
+    );
     let mut p = SchedulePipeline::new();
     p.load_tables(&mut r);
     p.load_courses(&mut r, now());
@@ -99,7 +115,11 @@ fn load_tables_empty_clears_selection_prefs_and_week_context() {
     r.prefs_mut().set_current_table_id(42);
     p.load_tables(&mut r);
     assert_eq!(p.selected_table_id(), None);
-    assert_eq!(r.prefs().get_current_table_id(), None, "clearCurrentTableId");
+    assert_eq!(
+        r.prefs().get_current_table_id(),
+        None,
+        "clearCurrentTableId"
+    );
     assert!(p.week_display_context().is_none());
     assert!(!p.week_selection_manual());
 }
@@ -113,7 +133,11 @@ fn load_tables_pref_id_wins_before_manual_selection() {
     let mut p = SchedulePipeline::new();
     p.load_tables(&mut r);
     p.load_courses(&mut r, now());
-    assert_eq!(p.selected_table_id(), Some(b), "未手动选表时 prefs 命中优先于默认表");
+    assert_eq!(
+        p.selected_table_id(),
+        Some(b),
+        "未手动选表时 prefs 命中优先于默认表"
+    );
     assert_ne!(a, b);
 }
 
@@ -157,7 +181,11 @@ fn load_courses_first_settle_lands_target_week_and_hydrates() {
     p.load_courses(&mut r, now());
     assert_eq!(p.selected_table_id(), Some(id));
     assert_eq!(p.current_week(), 3, "currentWeek = actualWeek");
-    assert_eq!(p.selected_week(), 3, "未开最近有课日: targetWeek = actualWeek");
+    assert_eq!(
+        p.selected_week(),
+        3,
+        "未开最近有课日: targetWeek = actualWeek"
+    );
     assert!(p.initial_week_settled());
     assert_eq!(p.nodes_per_day(), 12);
     assert!(p.week_display_context().is_some());
@@ -194,14 +222,21 @@ fn change_week_rejects_out_of_range() {
 fn display_max_week_extends_with_in_range_transfer_target() {
     let mut r = repo();
     let id = r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
-    r.prefs_mut().set_holiday_transfers(id, vec![HolidayTransferEntry {
-        source_date: d("2026-10-01"),
-        target_date: d("2027-02-01"),
-        segment_id: "seg".to_owned(),
-    }]);
+    r.prefs_mut().set_holiday_transfers(
+        id,
+        vec![HolidayTransferEntry {
+            source_date: d("2026-10-01"),
+            target_date: d("2027-02-01"),
+            segment_id: "seg".to_owned(),
+        }],
+    );
     let mut p = SchedulePipeline::new();
     p.load_tables(&mut r);
-    assert_eq!(p.display_max_week(), 22, "在学期内调休目标周扩张 displayMaxWeek");
+    assert_eq!(
+        p.display_max_week(),
+        22,
+        "在学期内调休目标周扩张 displayMaxWeek"
+    );
     assert!(p.change_week(22));
 }
 
@@ -226,7 +261,11 @@ fn select_table_resets_week_prefs_and_default() {
     p.load_courses(&mut r, now());
     p.select_table(&mut r, b, now());
     assert_eq!(r.prefs().get_current_table_id(), Some(b));
-    assert_eq!(r.get_default_table().map(|t| t.id), Some(b), "切表同步 isDefault");
+    assert_eq!(
+        r.get_default_table().map(|t| t.id),
+        Some(b),
+        "切表同步 isDefault"
+    );
     // 乙表 startDate 2026-10-05: 2026-09-21 在其第 -2 周 → clamp 1。
     assert_eq!(p.selected_week(), 1, "切表回该表真实周(clamp)");
     assert_eq!(p.selected_table_id(), Some(b));
@@ -243,7 +282,10 @@ fn with_week_range_clamps_on_table_switch() {
     p.load_courses(&mut r, now());
     p.change_week(10);
     p.select_table(&mut r, b, now());
-    assert!(p.selected_week() <= 4, "withWeekRange coerceIn(1, displayMaxWeek)");
+    assert!(
+        p.selected_week() <= 4,
+        "withWeekRange coerceIn(1, displayMaxWeek)"
+    );
 }
 
 #[test]
@@ -276,7 +318,10 @@ fn week_grey_days_empty_when_both_switches_off_or_no_start_date() {
     let mut p2 = SchedulePipeline::new();
     p2.load_tables(&mut r2);
     p2.load_courses(&mut r2, now());
-    assert!(p2.week_grey_days(&mut r2, 1).is_empty(), "startDate blank 空集");
+    assert!(
+        p2.week_grey_days(&mut r2, 1).is_empty(),
+        "startDate blank 空集"
+    );
 }
 
 #[test]
@@ -287,7 +332,13 @@ fn mine_input_courses_maps_group_ids_stably_for_dedup() {
         group_id: group.to_owned(),
         ..Course::default()
     };
-    let rows = vec![c("数学", "g-a"), c("数学", "g-a"), c("", "g-b"), c("", "g-c"), c("", "g-b")];
+    let rows = vec![
+        c("数学", "g-a"),
+        c("数学", "g-a"),
+        c("", "g-b"),
+        c("", "g-c"),
+        c("", "g-b"),
+    ];
     let mapped = mine_input_courses(&rows);
     assert_eq!(mapped[0].group_id, mapped[1].group_id, "同组串稳定同索引");
     assert_ne!(mapped[2].group_id, mapped[3].group_id);

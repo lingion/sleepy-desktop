@@ -62,8 +62,16 @@ pub fn parse_all(raw: &BTreeMap<String, PrefValue>) -> BTreeMap<i32, Entry> {
     }
     let mut out = BTreeMap::new();
     for (id, sel) in sel_tmp {
-        let Some(anchor) = anchor_tmp.get(&id) else { continue };
-        out.insert(id, Entry { selected_epoch_day: sel, anchor_epoch_day: *anchor });
+        let Some(anchor) = anchor_tmp.get(&id) else {
+            continue;
+        };
+        out.insert(
+            id,
+            Entry {
+                selected_epoch_day: sel,
+                anchor_epoch_day: *anchor,
+            },
+        );
     }
     out
 }
@@ -79,8 +87,12 @@ pub fn resolve_target_epoch_day(entry: Option<&Entry>, today_epoch_day: i64) -> 
 /// shift(:77-81): 过期 entry 视为无状态以 today 为基准; 偏移钳 ±92; 锚点刷新为 today。
 pub fn shift(entry: Option<&Entry>, today_epoch_day: i64, delta_days: i64) -> Entry {
     let base = resolve_target_epoch_day(entry, today_epoch_day);
-    let target = (base - today_epoch_day + delta_days).clamp(-MAX_ABS_OFFSET_DAYS, MAX_ABS_OFFSET_DAYS);
-    Entry { selected_epoch_day: today_epoch_day + target, anchor_epoch_day: today_epoch_day }
+    let target =
+        (base - today_epoch_day + delta_days).clamp(-MAX_ABS_OFFSET_DAYS, MAX_ABS_OFFSET_DAYS);
+    Entry {
+        selected_epoch_day: today_epoch_day + target,
+        anchor_epoch_day: today_epoch_day,
+    }
 }
 
 /// write(:84-87): 双 key 落盘。
@@ -93,7 +105,10 @@ pub fn write(raw: &mut BTreeMap<String, i64>, widget_id: i32, entry: Entry) {
 pub fn read(raw: &BTreeMap<String, i64>, widget_id: i32) -> Option<Entry> {
     let sel = *raw.get(&key_sel(widget_id))?;
     let anchor = *raw.get(&key_anchor(widget_id))?;
-    Some(Entry { selected_epoch_day: sel, anchor_epoch_day: anchor })
+    Some(Entry {
+        selected_epoch_day: sel,
+        anchor_epoch_day: anchor,
+    })
 }
 
 /// delete(:97-100): 只删自己的两条 key(实例隔离)。
@@ -127,7 +142,10 @@ impl NavStore {
     pub fn target(&self, widget_id: i32, today: NaiveDate) -> NaiveDate {
         let raw = self.raw.lock().unwrap();
         let entry = read(&raw, widget_id);
-        of_epoch_day(resolve_target_epoch_day(entry.as_ref(), to_epoch_day(today)))
+        of_epoch_day(resolve_target_epoch_day(
+            entry.as_ref(),
+            to_epoch_day(today),
+        ))
     }
 
     /// hasNavigation(:38-39): 仅锚点仍属于今天时手动导航覆盖自动最近有课日。
@@ -147,10 +165,14 @@ impl NavStore {
     /// select(:52-58): 显式选择(最近有课日/今天切换)。
     pub fn select(&self, widget_id: i32, today: NaiveDate, target: NaiveDate) {
         let mut raw = self.raw.lock().unwrap();
-        write(&mut raw, widget_id, Entry {
-            selected_epoch_day: to_epoch_day(target),
-            anchor_epoch_day: to_epoch_day(today),
-        });
+        write(
+            &mut raw,
+            widget_id,
+            Entry {
+                selected_epoch_day: to_epoch_day(target),
+                anchor_epoch_day: to_epoch_day(today),
+            },
+        );
     }
 
     /// remove(:61-64): 重置为今天(删双 key)。

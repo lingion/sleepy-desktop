@@ -124,4 +124,3 @@ pub fn features(source: &str, markers: &[&str]) -> Vec<String> {
         .map(|m| format!("marker={m}"))
         .collect()
 }
-

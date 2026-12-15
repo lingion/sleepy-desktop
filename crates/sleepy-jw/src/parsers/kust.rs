@@ -36,16 +36,28 @@ fn parse_root(source: &str) -> Option<Value> {
 
 /// generateCourseList(:15-48)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(data) = root.get("data").and_then(Value::as_object) else { return Vec::new() };
-    let Some(grid) = data.get("resultsJsonArr").and_then(Value::as_array) else { return Vec::new() };
-    let Some(week) = c::to_int(&string(data, "zs")) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(data) = root.get("data").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let Some(grid) = data.get("resultsJsonArr").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let Some(week) = c::to_int(&string(data, "zs")) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     // lastByKey: 键=copy(startNode=0,endNode=0) 的 JwCourse 等值; 保序查找。
     let mut last_by_key: Vec<(Course, usize)> = Vec::new();
     for (row_index, row_element) in grid.iter().enumerate() {
-        let Some(row) = row_element.as_array() else { continue };
+        let Some(row) = row_element.as_array() else {
+            continue;
+        };
         let row_index = row_index as i32;
         if row_index < 2 || row_index - 1 > EXPLICIT_SCHEDULE_RESOURCE_BOUND {
             continue;
@@ -62,7 +74,12 @@ pub fn generate(source: &str) -> Vec<Course> {
             if c::is_blank(&cell) {
                 continue;
             }
-            let fields: Vec<&str> = cell.splitn(2, ';').next().unwrap_or("").split(',').collect();
+            let fields: Vec<&str> = cell
+                .splitn(2, ';')
+                .next()
+                .unwrap_or("")
+                .split(',')
+                .collect();
             let name = c::trim(fields.first().copied().unwrap_or("")).to_string();
             if c::is_blank(&name) {
                 continue;
@@ -70,7 +87,10 @@ pub fn generate(source: &str) -> Vec<Course> {
             let room = c::trim(fields.get(1).copied().unwrap_or("")).to_string();
             let teacher = c::trim(cell.splitn(2, ';').nth(1).unwrap_or("")).to_string();
             let key = Course::new(&name, &room, &teacher, day, 0, 0, week, week);
-            let previous_index = last_by_key.iter().find(|(k, _)| *k == key).map(|(_, idx)| *idx);
+            let previous_index = last_by_key
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, idx)| *idx);
             let extend = previous_index
                 .map(|idx| out[idx].end_node + 1 == section)
                 .unwrap_or(false);
@@ -81,7 +101,9 @@ pub fn generate(source: &str) -> Vec<Course> {
                     Some((_, idx)) => *idx = out.len(),
                     None => last_by_key.push((key, out.len())),
                 }
-                out.push(Course::new(&name, &room, &teacher, day, section, section, week, week));
+                out.push(Course::new(
+                    &name, &room, &teacher, day, section, section, week, week,
+                ));
             }
         }
     }
@@ -95,7 +117,17 @@ pub fn confidence(source: &str) -> i32 {
         .and_then(Value::as_object)
         .and_then(|root| root.get("data"))
         .and_then(Value::as_object)
-        .map(|data| if data.get("resultsJsonArr").map(Value::is_array).unwrap_or(false) { 90 } else { 0 })
+        .map(|data| {
+            if data
+                .get("resultsJsonArr")
+                .map(Value::is_array)
+                .unwrap_or(false)
+            {
+                90
+            } else {
+                0
+            }
+        })
         .unwrap_or(0)
 }
 

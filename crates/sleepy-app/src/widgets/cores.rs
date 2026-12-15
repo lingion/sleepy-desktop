@@ -69,7 +69,10 @@ pub mod compact_window {
     /// WidgetEditCompactWindowSection.appliesTo: 三天窗口档位只属于
     /// WeekList「· 小」与 WeekView「· 小」两个 receiver 的编辑页。
     pub fn applies_to(receiver_name: Option<&str>) -> bool {
-        matches!(receiver_name, Some("WeekListSmallWidgetReceiver") | Some("WeekViewSmallWidgetReceiver"))
+        matches!(
+            receiver_name,
+            Some("WeekListSmallWidgetReceiver") | Some("WeekViewSmallWidgetReceiver")
+        )
     }
 }
 
@@ -79,7 +82,7 @@ pub mod compact_window {
 /// ConcurrentHashMap<Int, AtomicLong> → Mutex<HashMap<i32, Arc<AtomicI64>>>:
 /// bump 在锁内取/建计数器后释放锁再自增, 并发冒烟(8 线程各 50 次)不丢计数。
 pub mod resize {
-    use super::{AtomicI64, Arc, HashMap, Mutex, OnceLock, Ordering};
+    use super::{Arc, AtomicI64, HashMap, Mutex, OnceLock, Ordering};
 
     fn gens() -> &'static Mutex<HashMap<i32, Arc<AtomicI64>>> {
         static GENS: OnceLock<Mutex<HashMap<i32, Arc<AtomicI64>>>> = OnceLock::new();
@@ -170,6 +173,9 @@ pub mod edit {
     /// filterAvailableTables(WidgetEditCore.kt:26-30): 只留有课的表,
     /// 保输入序; countCourses 每表恰调一次(注入闭包, 不引入协程)。
     pub fn filter_available_tables(all: &[i64], count_courses: impl Fn(i64) -> i32) -> Vec<i64> {
-        all.iter().copied().filter(|id| count_courses(*id) > 0).collect()
+        all.iter()
+            .copied()
+            .filter(|id| count_courses(*id) > 0)
+            .collect()
     }
 }

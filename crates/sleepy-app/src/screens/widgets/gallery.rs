@@ -22,14 +22,24 @@ pub const PIN_COOLDOWN_MS: u64 = 2000;
 
 /// extractBaseName(:87-89): split(" · ") 首段(无空格 "·" 不切)。
 pub fn extract_base_name(full_name: &str) -> String {
-    full_name.split(" · ").next().unwrap_or(full_name).to_string()
+    full_name
+        .split(" · ")
+        .next()
+        .unwrap_or(full_name)
+        .to_string()
 }
 
 /// GalleryRowItem(:92-108)。
 #[derive(Debug, Clone, PartialEq)]
 pub enum GalleryRow {
-    Collapsed { first: WidgetGalleryGroup, second: Option<WidgetGalleryGroup>, row_key: String },
-    Expanded { group: WidgetGalleryGroup },
+    Collapsed {
+        first: WidgetGalleryGroup,
+        second: Option<WidgetGalleryGroup>,
+        row_key: String,
+    },
+    Expanded {
+        group: WidgetGalleryGroup,
+    },
 }
 
 impl GalleryRow {
@@ -59,18 +69,30 @@ fn collapsed_rows(groups: &[WidgetGalleryGroup]) -> Vec<GalleryRow> {
 
 /// buildGalleryRowItems(:110-147): 无展开(或 key 无命中) → 全折叠;
 /// 有展开 → before 分排 + Expanded 独占 + after 分排。
-pub fn build_gallery_rows(groups: &[WidgetGalleryGroup], expanded_group_key: Option<&str>) -> Vec<GalleryRow> {
+pub fn build_gallery_rows(
+    groups: &[WidgetGalleryGroup],
+    expanded_group_key: Option<&str>,
+) -> Vec<GalleryRow> {
     let expanded = expanded_group_key.and_then(|k| groups.iter().find(|g| g.key == k));
     let Some(expanded) = expanded else {
         return collapsed_rows(groups);
     };
     let key = expanded_group_key.unwrap();
-    let before: Vec<WidgetGalleryGroup> =
-        groups.iter().take_while(|g| g.key != key).cloned().collect();
-    let after: Vec<WidgetGalleryGroup> =
-        groups.iter().skip_while(|g| g.key != key).skip(1).cloned().collect();
+    let before: Vec<WidgetGalleryGroup> = groups
+        .iter()
+        .take_while(|g| g.key != key)
+        .cloned()
+        .collect();
+    let after: Vec<WidgetGalleryGroup> = groups
+        .iter()
+        .skip_while(|g| g.key != key)
+        .skip(1)
+        .cloned()
+        .collect();
     let mut rows = collapsed_rows(&before);
-    rows.push(GalleryRow::Expanded { group: expanded.clone() });
+    rows.push(GalleryRow::Expanded {
+        group: expanded.clone(),
+    });
     rows.extend(collapsed_rows(&after));
     rows
 }

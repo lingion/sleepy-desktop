@@ -10,7 +10,9 @@
 //!    Vertical Forms 再分类(:985),替换后走出 CJK 直立;未映射标点仍 PUNCT。
 //! 4. 去空白只删 '\n' 与 ' '(:969),制表符/全角空格保留且按 CJK 处理。
 
-use sleepy_glass::vertical::tokenize::{is_cjk, is_latin, is_punct, tokenize_name, NameToken, TokenType};
+use sleepy_glass::vertical::tokenize::{
+    is_cjk, is_latin, is_punct, tokenize_name, NameToken, TokenType,
+};
 
 fn toks(text: &str, vert: bool) -> Vec<(TokenType, String)> {
     tokenize_name(text, vert)
@@ -50,9 +52,15 @@ fn single_latin_becomes_cjk_upright() {
         ]
     );
     assert_eq!(toks("A", false), vec![(TokenType::Cjk, "A".to_string())]);
-    assert_eq!(toks("AB", false), vec![(TokenType::Latin, "AB".to_string())]);
+    assert_eq!(
+        toks("AB", false),
+        vec![(TokenType::Latin, "AB".to_string())]
+    );
     assert_eq!(toks("5", false), vec![(TokenType::Cjk, "5".to_string())]);
-    assert_eq!(toks("51", false), vec![(TokenType::Latin, "51".to_string())]);
+    assert_eq!(
+        toks("51", false),
+        vec![(TokenType::Latin, "51".to_string())]
+    );
 }
 
 #[test]
@@ -77,12 +85,17 @@ fn cjk_ranges_match_baseline_exactly() {
     for c in ['一', '鿿', '㐀', '䶿', '豈', '﫿'] {
         assert!(is_cjk(c), "{c:?} 应判 CJK");
     }
-    for c in ['\u{33ff}', '\u{a000}', '\u{4dc0}', '\u{f8ff}', '\u{fb00}', 'あ', '🀄'] {
+    for c in [
+        '\u{33ff}', '\u{a000}', '\u{4dc0}', '\u{f8ff}', '\u{fb00}', 'あ', '🀄',
+    ] {
         assert!(!is_cjk(c), "{c:?} 不应判 CJK(走 :990 else)");
     }
     // 区间外字符仍归 CJK token(:990 else),但 is_cjk 谓词为 false。
     assert!(!is_cjk('あ'));
-    assert_eq!(toks("あいう", false), vec![(TokenType::Cjk, "あいう".to_string())]);
+    assert_eq!(
+        toks("あいう", false),
+        vec![(TokenType::Cjk, "あいう".to_string())]
+    );
 }
 
 #[test]
@@ -96,7 +109,9 @@ fn punct_set_is_exact_baseline_44_chars() {
     }
     assert_eq!(count, 44);
     // 未列入的符号不是 PUNCT(走 else→CJK)。
-    for c in ['+', '-', '_', '=', '@', '#', '$', '%', '^', '&', '*', '\\', '`', '<', '>'] {
+    for c in [
+        '+', '-', '_', '=', '@', '#', '$', '%', '^', '&', '*', '\\', '`', '<', '>',
+    ] {
         assert!(!is_punct(c), "{c} 不在 PUNCT_CHARS");
     }
 }
@@ -177,14 +192,20 @@ fn scheme_b_unmapped_punct_stays_punct() {
 #[test]
 fn whitespace_filter_only_newline_and_ascii_space() {
     // :969 filter { it != '\n' && it != ' ' }。
-    assert_eq!(toks(" 高等\n数学 ", false), vec![(TokenType::Cjk, "高等数学".to_string())]);
+    assert_eq!(
+        toks(" 高等\n数学 ", false),
+        vec![(TokenType::Cjk, "高等数学".to_string())]
+    );
     assert!(toks(" \n ", false).is_empty());
     assert!(toks("", false).is_empty());
     // 制表符与全角空格保留(:990 else→CJK)。
     assert_eq!(toks("\t", false), vec![(TokenType::Cjk, "\t".to_string())]);
     assert_eq!(toks("　", false), vec![(TokenType::Cjk, "　".to_string())]);
     // 空格删除把两侧 Latin 并成一个 run(filter 先于扫描)。
-    assert_eq!(toks("A B", false), vec![(TokenType::Latin, "AB".to_string())]);
+    assert_eq!(
+        toks("A B", false),
+        vec![(TokenType::Latin, "AB".to_string())]
+    );
 }
 
 #[test]

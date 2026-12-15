@@ -13,7 +13,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     let root = doc.root_element();
     let table = c::select_first(&doc, "table#queryGrkb").or_else(|| c::select_first(&doc, "table"));
-    let Some(table) = table else { return Vec::new() };
+    let Some(table) = table else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for row in c::element_select(table, "tr") {
         let cells: Vec<String> = c::element_select(row, "th,td")
@@ -23,22 +25,45 @@ pub fn generate(source: &str) -> Vec<Course> {
         let attr = |name: &str| row.value().attr(name).unwrap_or("").to_string();
         let name = {
             let raw = attr("data-course-name");
-            c::trim(if c::is_blank(&raw) { cells.first().map(String::as_str).unwrap_or("") } else { &raw }).to_string()
+            c::trim(if c::is_blank(&raw) {
+                cells.first().map(String::as_str).unwrap_or("")
+            } else {
+                &raw
+            })
+            .to_string()
         };
         if c::is_blank(&name) {
             continue;
         }
-        let teacher = clean_null(&c::trim(&{
-            let raw = attr("data-teacher");
-            if c::is_blank(&raw) { cells.get(1).cloned().unwrap_or_default() } else { raw }
-        }).to_string());
-        let room = clean_null(&c::trim(&{
-            let raw = attr("data-room");
-            if c::is_blank(&raw) { cells.get(2).cloned().unwrap_or_default() } else { raw }
-        }).to_string());
+        let teacher = clean_null(
+            &c::trim(&{
+                let raw = attr("data-teacher");
+                if c::is_blank(&raw) {
+                    cells.get(1).cloned().unwrap_or_default()
+                } else {
+                    raw
+                }
+            })
+            .to_string(),
+        );
+        let room = clean_null(
+            &c::trim(&{
+                let raw = attr("data-room");
+                if c::is_blank(&raw) {
+                    cells.get(2).cloned().unwrap_or_default()
+                } else {
+                    raw
+                }
+            })
+            .to_string(),
+        );
         let weeks_raw = {
             let raw = attr("data-weeks");
-            if c::is_blank(&raw) { cells.get(3).cloned().unwrap_or_default() } else { raw }
+            if c::is_blank(&raw) {
+                cells.get(3).cloned().unwrap_or_default()
+            } else {
+                raw
+            }
         };
         let day_text = cells.get(4).cloned().unwrap_or_default();
         let day = c::to_int(&attr("data-day")).unwrap_or_else(|| parse_day(&day_text));
@@ -58,11 +83,17 @@ pub fn generate(source: &str) -> Vec<Course> {
 }
 
 fn clean_null(value: &str) -> String {
-    if value.eq_ignore_ascii_case("null") { String::new() } else { value.to_string() }
+    if value.eq_ignore_ascii_case("null") {
+        String::new()
+    } else {
+        value.to_string()
+    }
 }
 
 fn parse_day(text: &str) -> i32 {
-    let Some((_, groups, _, _)) = c::regex_find(r"周([一二三四五六日天1-7])", text) else { return 0 };
+    let Some((_, groups, _, _)) = c::regex_find(r"周([一二三四五六日天1-7])", text) else {
+        return 0;
+    };
     match groups[1].as_str() {
         "一" | "1" => 1,
         "二" | "2" => 2,
@@ -75,7 +106,8 @@ fn parse_day(text: &str) -> i32 {
 }
 
 fn parse_nodes(text: &str) -> (i32, i32) {
-    let Some((_, groups, _, _)) = c::regex_find(r"第\s*(\d+)(?:\s*[-~,，、]\s*(\d+))?", text) else {
+    let Some((_, groups, _, _)) = c::regex_find(r"第\s*(\d+)(?:\s*[-~,，、]\s*(\d+))?", text)
+    else {
         return (0, 0);
     };
     let start = c::to_int(&groups[1]).unwrap_or(0);
@@ -106,8 +138,20 @@ pub fn parse_weeks(raw: &str) -> Vec<(i32, i32, i32)> {
         }
         if segment.contains('-') && numbers.len() >= 2 {
             let start = match ty {
-                1 => if numbers[0] % 2 == 0 { numbers[0] + 1 } else { numbers[0] },
-                2 => if numbers[0] % 2 == 1 { numbers[0] + 1 } else { numbers[0] },
+                1 => {
+                    if numbers[0] % 2 == 0 {
+                        numbers[0] + 1
+                    } else {
+                        numbers[0]
+                    }
+                }
+                2 => {
+                    if numbers[0] % 2 == 1 {
+                        numbers[0] + 1
+                    } else {
+                        numbers[0]
+                    }
+                }
                 _ => numbers[0],
             };
             out.push((start, start.max(numbers[1]), ty));
@@ -120,7 +164,11 @@ pub fn parse_weeks(raw: &str) -> Vec<(i32, i32, i32)> {
 
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if c::select_first(&doc, "table#queryGrkb").is_some() { 90 } else { 0 }
+    if c::select_first(&doc, "table#queryGrkb").is_some() {
+        90
+    } else {
+        0
+    }
 }
 
 pub fn matched_features(source: &str) -> Vec<String> {

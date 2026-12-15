@@ -7,7 +7,17 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::suda::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, from, to);
     c.course_type = ty;
     c
@@ -77,10 +87,13 @@ fn suda_separates_multiple_courses_in_same_cell_and_never_invents_weeks() {
       课程:课程乙<br>(B202)<br>第2-8周双<br>主讲教师:乙老师<br><br>
       课程:无周次课程<br>(C303)<br>主讲教师:丙老师
     </td></tr></table>"#;
-    assert_eq!(vec![
-        course("课程甲", "A101", "甲老师", 1, 1, 1, 1, 7, 1),
-        course("课程乙", "B202", "乙老师", 1, 1, 1, 2, 8, 2),
-    ], generate(source));
+    assert_eq!(
+        vec![
+            course("课程甲", "A101", "甲老师", 1, 1, 1, 1, 7, 1),
+            course("课程乙", "B202", "乙老师", 1, 1, 1, 2, 8, 2),
+        ],
+        generate(source)
+    );
 }
 
 // ─── JwCompatSudaNodeBoundsTest ──────────────────────────
@@ -99,47 +112,82 @@ fn bounds_expected(first: i32, last: i32, day: i32, name: &str) -> Vec<Course> {
 
 #[test]
 fn rowspan_retains_thirty_first_section() {
-    let source = bounds_table(&format!("<tr><td rowspan='31'>{}</td></tr>", bounds_course("高节次实验")));
+    let source = bounds_table(&format!(
+        "<tr><td rowspan='31'>{}</td></tr>",
+        bounds_course("高节次实验")
+    ));
     assert_eq!(bounds_expected(1, 31, 1, "高节次实验"), generate(&source));
 }
 
 #[test]
 fn high_start_and_span_retain_resource_boundary() {
-    let source = bounds_table(&format!("{}<tr><td rowspan='2'>{}</td></tr>", "<tr><td></td></tr>".repeat(364), bounds_course("高节次实验")));
-    assert_eq!(bounds_expected(365, 366, 1, "高节次实验"), generate(&source));
+    let source = bounds_table(&format!(
+        "{}<tr><td rowspan='2'>{}</td></tr>",
+        "<tr><td></td></tr>".repeat(364),
+        bounds_course("高节次实验")
+    ));
+    assert_eq!(
+        bounds_expected(365, 366, 1, "高节次实验"),
+        generate(&source)
+    );
 }
 
 #[test]
 fn invalid_spans_never_become_invented_single_or_thirty_section_courses() {
     for span in ["0", "-1", "bad", "2147483648", "2147483647", "367"] {
-        let source = bounds_table(&format!("<tr><td rowspan='{span}'>{}</td><td>{}</td></tr>", bounds_course("坏课"), bounds_course("高节次实验")));
-        assert_eq!(bounds_expected(1, 1, 2, "高节次实验"), generate(&source), "{span}");
+        let source = bounds_table(&format!(
+            "<tr><td rowspan='{span}'>{}</td><td>{}</td></tr>",
+            bounds_course("坏课"),
+            bounds_course("高节次实验")
+        ));
+        assert_eq!(
+            bounds_expected(1, 1, 2, "高节次实验"),
+            generate(&source),
+            "{span}"
+        );
     }
 }
 
 #[test]
 fn span_past_boundary_is_rejected_and_does_not_release_weekday_column() {
-    let source = bounds_table(&format!("{}<tr><td rowspan='3'>{}</td><td></td></tr><tr><td>{}</td></tr>",
-        "<tr><td></td></tr>".repeat(364), bounds_course("越界课"), bounds_course("高节次实验")));
-    assert_eq!(bounds_expected(366, 366, 2, "高节次实验"), generate(&source));
+    let source = bounds_table(&format!(
+        "{}<tr><td rowspan='3'>{}</td><td></td></tr><tr><td>{}</td></tr>",
+        "<tr><td></td></tr>".repeat(364),
+        bounds_course("越界课"),
+        bounds_course("高节次实验")
+    ));
+    assert_eq!(
+        bounds_expected(366, 366, 2, "高节次实验"),
+        generate(&source)
+    );
 }
 
 #[test]
 fn oversized_span_reserves_weekday_without_integer_overflow() {
-    let source = bounds_table(&format!("<tr><td rowspan='2147483647'>{}</td><td></td></tr><tr><td>{}</td></tr>",
-        bounds_course("坏课"), bounds_course("高节次实验")));
+    let source = bounds_table(&format!(
+        "<tr><td rowspan='2147483647'>{}</td><td></td></tr><tr><td>{}</td></tr>",
+        bounds_course("坏课"),
+        bounds_course("高节次实验")
+    ));
     assert_eq!(bounds_expected(2, 2, 2, "高节次实验"), generate(&source));
 }
 
 #[test]
 fn missing_span_retains_source_single_section_default() {
-    let source = bounds_table(&format!("<tr><td>{}</td></tr>", bounds_course("高节次实验")));
+    let source = bounds_table(&format!(
+        "<tr><td>{}</td></tr>",
+        bounds_course("高节次实验")
+    ));
     assert_eq!(bounds_expected(1, 1, 1, "高节次实验"), generate(&source));
 }
 
 #[test]
 fn physical_rows_past_resource_boundary_do_not_emit_courses() {
-    let source = bounds_table(&format!("{}<tr><td>{}</td></tr>", "<tr><td></td></tr>".repeat(366), bounds_course("高节次实验")));
+    let source = bounds_table(&format!(
+        "{}<tr><td>{}</td></tr>",
+        "<tr><td></td></tr>".repeat(366),
+        bounds_course("高节次实验")
+    ));
     assert!(generate(&source).is_empty());
 }
 
@@ -149,7 +197,10 @@ fn physical_rows_past_resource_boundary_do_not_emit_courses() {
 fn suda_confidence_and_features_follow_marker_semantics() {
     assert_eq!(0, confidence("<html>plain</html>"));
     assert_eq!(70, confidence("{}"));
-    assert_eq!(90, confidence("<table class='print-schedule-table'></table>"));
+    assert_eq!(
+        90,
+        confidence("<table class='print-schedule-table'></table>")
+    );
     assert_eq!(
         vec!["marker=print-schedule-table".to_string()],
         matched_features("<table class='print-schedule-table'></table>")

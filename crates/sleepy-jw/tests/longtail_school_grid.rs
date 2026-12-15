@@ -7,7 +7,19 @@ use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, start: &str, end: &str) -> Course {
+fn timed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    start: &str,
+    end: &str,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value.start_time = start.into();
@@ -15,13 +27,34 @@ fn timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: 
     value
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value
 }
 
-fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, credit: f32) -> Course {
+fn credited(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    credit: f32,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.credit = credit;
     value
@@ -29,7 +62,11 @@ fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, s
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -42,7 +79,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -56,10 +95,15 @@ fn gxic_table(first_day: &str, second_day: &str, node: &str, title: &str, name: 
 }
 
 fn gxnu_table(timing: &str, credit: &str) -> String {
-    let cells = [("rkjs", "王老师"), ("sksjdd", timing), ("xf", credit), ("kcmc", "数学")]
-        .iter()
-        .map(|(key, value)| format!("<td aria-describedby='xkjbgzszGridIdGrid_{key}'>{value}</td>"))
-        .collect::<String>();
+    let cells = [
+        ("rkjs", "王老师"),
+        ("sksjdd", timing),
+        ("xf", credit),
+        ("kcmc", "数学"),
+    ]
+    .iter()
+    .map(|(key, value)| format!("<td aria-describedby='xkjbgzszGridIdGrid_{key}'>{value}</td>"))
+    .collect::<String>();
     format!("<table id='xkjbgzszGridIdGrid'><tbody><tr>{cells}</tr></tbody></table>")
 }
 
@@ -79,13 +123,40 @@ fn nnutc_table(fields: &[(&str, &str)]) -> String {
 #[test]
 fn gxic_maps_sunday_first_preserves_local_parity_and_school_clock() {
     let source = gxic_table(
-        "星期天", "星期一", "第0910节",
-        "授课教师：王老师\n开课地点：A\n上课周次：1-5(单),8\n", "离散数学",
+        "星期天",
+        "星期一",
+        "第0910节",
+        "授课教师：王老师\n开课地点：A\n上课周次：1-5(单),8\n",
+        "离散数学",
     );
     assert_eq!(
         vec![
-            timed("离散数学", "A", "王老师", 7, 9, 10, 1, 5, 1, "19:40", "21:10"),
-            timed("离散数学", "A", "王老师", 7, 9, 10, 8, 8, 0, "19:40", "21:10"),
+            timed(
+                "离散数学",
+                "A",
+                "王老师",
+                7,
+                9,
+                10,
+                1,
+                5,
+                1,
+                "19:40",
+                "21:10"
+            ),
+            timed(
+                "离散数学",
+                "A",
+                "王老师",
+                7,
+                9,
+                10,
+                8,
+                8,
+                0,
+                "19:40",
+                "21:10"
+            ),
         ],
         imported("gxic", &source)
     );
@@ -95,14 +166,37 @@ fn gxic_maps_sunday_first_preserves_local_parity_and_school_clock() {
 fn gxic_maps_monday_first_and_rejects_unknown_rows_and_weeks() {
     let plain = "授课教师：王老师\n开课地点：A\n上课周次：2-8(双)\n";
     assert_eq!(
-        vec![timed("物理", "A", "王老师", 1, 3, 4, 2, 8, 2, "10:30", "12:00")],
-        imported("gxic", &gxic_table("星期一", "星期天", "第0304节", plain, "物理"))
+        vec![timed(
+            "物理",
+            "A",
+            "王老师",
+            1,
+            3,
+            4,
+            2,
+            8,
+            2,
+            "10:30",
+            "12:00"
+        )],
+        imported(
+            "gxic",
+            &gxic_table("星期一", "星期天", "第0304节", plain, "物理")
+        )
     );
-    for (node, week) in [("第1112节", "1-8"), ("第0102节", "8-1"), ("第0102节", "0-8"), ("第0102节", "1-367")] {
+    for (node, week) in [
+        ("第1112节", "1-8"),
+        ("第0102节", "8-1"),
+        ("第0102节", "0-8"),
+        ("第0102节", "1-367"),
+    ] {
         let title = format!("授课教师：王老师\n开课地点：A\n上课周次：{week}\n");
         assert_eq!(
             Vec::<Course>::new(),
-            imported("gxic", &gxic_table("星期一", "星期天", node, &title, "数学")),
+            imported(
+                "gxic",
+                &gxic_table("星期一", "星期天", node, &title, "数学")
+            ),
             "{node} {week}"
         );
     }
@@ -110,7 +204,10 @@ fn gxic_maps_monday_first_and_rejects_unknown_rows_and_weeks() {
 
 #[test]
 fn gxnu_uses_aria_fields_and_independent_semicolon_arrangements() {
-    let source = gxnu_table("第1-5(单),8周 星期日 3,5节【A】;第2-8(双)周 星期二 9-10节【B】", "2.5");
+    let source = gxnu_table(
+        "第1-5(单),8周 星期日 3,5节【A】;第2-8(双)周 星期二 9-10节【B】",
+        "2.5",
+    );
     assert_eq!(
         vec![
             credited("数学", "A", "王老师", 7, 3, 3, 1, 5, 1, 2.5),
@@ -139,7 +236,11 @@ fn gxnu_rejects_malformed_timing_and_normalizes_invalid_credit() {
         "第1-8周 星期一 1-2节",
         "第1-8周 星期一 未知节【A】",
     ] {
-        assert_eq!(Vec::<Course>::new(), imported("gxnu", &gxnu_table(timing, "2")), "{timing}");
+        assert_eq!(
+            Vec::<Course>::new(),
+            imported("gxnu", &gxnu_table(timing, "2")),
+            "{timing}"
+        );
     }
 }
 
@@ -170,10 +271,16 @@ fn jxnu_keeps_mapped_period_rows_and_teacher_fallback() {
 #[test]
 fn jxnu_does_not_invent_teacher_or_course_from_empty_and_rest_cells() {
     let source = "<table id='_ctl1_NewKcb'><tr></tr><tr><td bgcolor='#cccccc'>标签</td><td><div>物理</div></td><td><div><br></div></td></tr></table>";
-    assert_eq!(vec![typed("物理", "", "", 1, 1, 2, 1, 20, 0)], imported("jxnu", source));
+    assert_eq!(
+        vec![typed("物理", "", "", 1, 1, 2, 1, 20, 0)],
+        imported("jxnu", source)
+    );
     assert_eq!(
         Vec::<Course>::new(),
-        imported("jxnu", "<table id='_ctl1_NewKcb'><tr><td>表头</td></tr></table>")
+        imported(
+            "jxnu",
+            "<table id='_ctl1_NewKcb'><tr><td>表头</td></tr></table>"
+        )
     );
 }
 
@@ -230,7 +337,10 @@ fn nnutc_resets_teacher_at_next_course_and_rejects_mismatched_icons() {
     );
     assert_eq!(
         Vec::<Course>::new(),
-        imported("nnutc", &base.replacen("<svg data-icon=\"calculator\"></svg>", "", 1))
+        imported(
+            "nnutc",
+            &base.replacen("<svg data-icon=\"calculator\"></svg>", "", 1)
+        )
     );
 }
 

@@ -8,7 +8,10 @@ use sleepy_jw::draft::{protocol_category, protocol_display_name};
 use sleepy_jw::registry::{parser_for, select_best};
 
 fn res(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/jw/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/jw/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
@@ -17,7 +20,9 @@ fn res(path: &str) -> String {
 // 基线: dispatch_cf。
 #[test]
 fn dispatch_cf() {
-    let courses = parser_for("cf", &res("cf-chengfang/typical_two_courses.html")).expect("cf").courses;
+    let courses = parser_for("cf", &res("cf-chengfang/typical_two_courses.html"))
+        .expect("cf")
+        .courses;
     assert!(!courses.is_empty());
     assert_eq!("高等数学", courses[0].name);
 }
@@ -25,19 +30,30 @@ fn dispatch_cf() {
 // 基线: dispatch_pku。
 #[test]
 fn dispatch_pku() {
-    assert!(!parser_for("pku", &res("pku-bnuz/pku_normal.html")).expect("pku").courses.is_empty());
+    assert!(!parser_for("pku", &res("pku-bnuz/pku_normal.html"))
+        .expect("pku")
+        .courses
+        .is_empty());
 }
 
 // 基线: dispatch_bnuz。
 #[test]
 fn dispatch_bnuz() {
-    assert!(!parser_for("bnuz", &res("pku-bnuz/bnuz_normal.html")).expect("bnuz").courses.is_empty());
+    assert!(!parser_for("bnuz", &res("pku-bnuz/bnuz_normal.html"))
+        .expect("bnuz")
+        .courses
+        .is_empty());
 }
 
 // 基线: dispatch_hnust。
 #[test]
 fn dispatch_hnust() {
-    assert!(!parser_for("hnust", &res("hnust-urp/hnust_kbtable_hidden_div.html")).expect("hnust").courses.is_empty());
+    assert!(
+        !parser_for("hnust", &res("hnust-urp/hnust_kbtable_hidden_div.html"))
+            .expect("hnust")
+            .courses
+            .is_empty()
+    );
 }
 
 // 基线: dispatch_未知协议仍抛暂不支持(IllegalArgumentException → Err)。
@@ -63,10 +79,22 @@ fn protocol_hnust_constant_and_display_name() {
 // 基线: tryAllParsers_cf_pku_bnuz_hnust_四类页面非空。
 #[test]
 fn try_all_parsers_four_page_families_non_empty() {
-    assert!(!select_best(&res("cf-chengfang/typical_two_courses.html"), None).0.is_empty());
-    assert!(!select_best(&res("pku-bnuz/pku_normal.html"), None).0.is_empty());
-    assert!(!select_best(&res("pku-bnuz/bnuz_normal.html"), None).0.is_empty());
-    assert!(!select_best(&res("hnust-urp/hnust_kbtable_hidden_div.html"), None).0.is_empty());
+    assert!(
+        !select_best(&res("cf-chengfang/typical_two_courses.html"), None)
+            .0
+            .is_empty()
+    );
+    assert!(!select_best(&res("pku-bnuz/pku_normal.html"), None)
+        .0
+        .is_empty());
+    assert!(!select_best(&res("pku-bnuz/bnuz_normal.html"), None)
+        .0
+        .is_empty());
+    assert!(
+        !select_best(&res("hnust-urp/hnust_kbtable_hidden_div.html"), None)
+            .0
+            .is_empty()
+    );
 }
 
 // 基线: tryAllParsers_cf页面_课程数正确_未被JwNewZfParser抢吃。
@@ -75,7 +103,9 @@ fn try_all_parsers_four_page_families_non_empty() {
 fn try_all_parsers_cf_page_not_stolen_by_new_zf() {
     let best = select_best(&res("cf-chengfang/typical_two_courses.html"), None).0;
     assert_eq!(2, best.len());
-    assert!(best.iter().all(|c| c.name == "高等数学" || c.name == "大学英语"));
+    assert!(best
+        .iter()
+        .all(|c| c.name == "高等数学" || c.name == "大学英语"));
 }
 
 // 基线: tryAllParsers_登录页一律空。

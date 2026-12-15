@@ -56,9 +56,9 @@ fn pages(root: &Map<String, Value>) -> Result<Vec<(Vec<Value>, Option<i32>)>, St
     let mut seen: Vec<i32> = Vec::new();
     let mut out: Vec<(Vec<Value>, Option<i32>)> = Vec::new();
     for page in pages {
-        let page = page.as_object().ok_or_else(|| {
-            err("JSONException", "JSONObject[\"week\"] not found.")
-        })?;
+        let page = page
+            .as_object()
+            .ok_or_else(|| err("JSONException", "JSONObject[\"week\"] not found."))?;
         let week = number(page, "week")
             .filter(|w| (1..=count).contains(w))
             .ok_or_else(|| err("IllegalStateException", "课表周次无效"))?;
@@ -136,7 +136,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:46)。
 pub fn confidence(source: &str) -> i32 {
-    if source.contains("\"wdkb\"") && source.contains("\"calendar\"") { 100 } else { 0 }
+    if source.contains("\"wdkb\"") && source.contains("\"calendar\"") {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:47)。

@@ -86,5 +86,11 @@ pub fn build_import_preview_live(
     table_id: i64,
     transport: &dyn WakeUpTransport,
 ) -> PreviewOutcome {
-    build_import_preview(text, table_id, &protocol::generate_rand10(), now_ms_wall(), transport)
+    build_import_preview(
+        text,
+        table_id,
+        &protocol::generate_rand10(),
+        now_ms_wall(),
+        transport,
+    )
 }

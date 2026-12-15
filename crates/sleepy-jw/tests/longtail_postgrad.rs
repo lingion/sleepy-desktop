@@ -11,27 +11,72 @@ use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::periods;
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value
 }
 
-fn noted(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, note: &str) -> Course {
+fn noted(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    note: &str,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.note = note.into();
     value
 }
 
-fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, credit: f32, note: &str) -> Course {
+fn credited(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    credit: f32,
+    note: &str,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.credit = credit;
     value.note = note.into();
     value
 }
 
-fn clocked(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32,
-           start_time: &str, end_time: &str, note: &str) -> Course {
+fn clocked(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    start_time: &str,
+    end_time: &str,
+    note: &str,
+) -> Course {
     let mut value = noted(name, room, teacher, day, sn, en, sw, ew, ty, note);
     value.start_time = start_time.into();
     value.end_time = end_time.into();
@@ -40,7 +85,11 @@ fn clocked(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -53,7 +102,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -132,7 +183,19 @@ fn bfa_empty_weekday_cell_retains_day_and_note_workload() {
     let html = "<div id=\"table\"><table class=\"pages-sec-student-scheme-pages-student-timetable-query-timetable-index-tableContent\"><tr><td _nk=\"\"></td><td _nk=\"2\"><div><p>序号</p><p>影像2</p><p>限选</p><p>周</p><p>摄影棚[1-8]</p></div><div>1-2节</div></td></tr></table></div>";
     let actual = imported("bfa_post", html);
     assert_eq!(
-        vec![credited("影像2", "摄影棚", "周", 2, 1, 2, 1, 8, 0, 1.0, "限选")],
+        vec![credited(
+            "影像2",
+            "摄影棚",
+            "周",
+            2,
+            1,
+            2,
+            1,
+            8,
+            0,
+            1.0,
+            "限选"
+        )],
         actual
     );
     assert_eq!(
@@ -173,7 +236,10 @@ fn malformed_entries_preserve_later_valid_courses_without_defaults() {
     )
     .is_empty());
     let html = "<table id=\"tbl\"><tr><th>头</th></tr><tr><td>节</td><td>x/坏课/x/x/王/待定/(1-2)/A， x/好课/x/x/李/5周/(3)/B</td></tr></table>";
-    assert_eq!(vec![typed("好课", "B", "李", 1, 3, 3, 5, 5, 0)], imported("uestc_post", html));
+    assert_eq!(
+        vec![typed("好课", "B", "李", 1, 3, 3, 5, 5, 0)],
+        imported("uestc_post", html)
+    );
 }
 
 #[test]
@@ -192,7 +258,10 @@ fn cupl_sunday_header_rowspan_and_optional_campus_retain_each_arrangement() {
         [1, 2, 3]
             .into_iter()
             .flat_map(|w| [1, 2].map(move |n| format!("法史|陈|研101|7|{n}|{w}")))
-            .chain(["专题|赵|昌平|1|1|5".to_string(), "周一后课|李|A|1|2|7".to_string()])
+            .chain([
+                "专题|赵|昌平|1|1|5".to_string(),
+                "周一后课|李|A|1|2|7".to_string()
+            ])
             .collect::<Vec<_>>()
             .tap_sorted(),
         occurrences(&actual)
@@ -268,12 +337,78 @@ fn hrbeu_teacher_week_enumeration_does_not_insert_week_two() {
     let actual = imported("hrbeu_post", html);
     assert_eq!(
         vec![
-            noted("数学分析2(2班)", "研楼", "甲", 3, 1, 1, 1, 1, 0, "备注:限选"),
-            noted("数学分析2(2班)", "研楼", "甲", 3, 3, 4, 1, 1, 0, "备注:限选"),
-            noted("数学分析2(2班)", "研楼", "甲", 3, 1, 1, 3, 3, 0, "备注:限选"),
-            noted("数学分析2(2班)", "研楼", "甲", 3, 3, 4, 3, 3, 0, "备注:限选"),
-            noted("数学分析2(2班)", "研楼", "乙", 3, 1, 1, 4, 6, 2, "备注:限选"),
-            noted("数学分析2(2班)", "研楼", "乙", 3, 3, 4, 4, 6, 2, "备注:限选"),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "甲",
+                3,
+                1,
+                1,
+                1,
+                1,
+                0,
+                "备注:限选"
+            ),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "甲",
+                3,
+                3,
+                4,
+                1,
+                1,
+                0,
+                "备注:限选"
+            ),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "甲",
+                3,
+                1,
+                1,
+                3,
+                3,
+                0,
+                "备注:限选"
+            ),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "甲",
+                3,
+                3,
+                4,
+                3,
+                3,
+                0,
+                "备注:限选"
+            ),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "乙",
+                3,
+                1,
+                1,
+                4,
+                6,
+                2,
+                "备注:限选"
+            ),
+            noted(
+                "数学分析2(2班)",
+                "研楼",
+                "乙",
+                3,
+                3,
+                4,
+                4,
+                6,
+                2,
+                "备注:限选"
+            ),
         ],
         actual
     );
@@ -281,11 +416,9 @@ fn hrbeu_teacher_week_enumeration_does_not_insert_week_two() {
         [1, 3]
             .into_iter()
             .flat_map(|w| [1, 3, 4].map(move |n| format!("数学分析2(2班)|甲|研楼|3|{n}|{w}")))
-            .chain(
-                [4, 6].into_iter().flat_map(|w| {
-                    [1, 3, 4].map(move |n| format!("数学分析2(2班)|乙|研楼|3|{n}|{w}"))
-                })
-            )
+            .chain([4, 6].into_iter().flat_map(|w| {
+                [1, 3, 4].map(move |n| format!("数学分析2(2班)|乙|研楼|3|{n}|{w}"))
+            }))
             .collect::<Vec<_>>()
             .tap_sorted(),
         occurrences(&actual)
@@ -314,7 +447,11 @@ fn old_shtu_singleton_exclusions_and_adjacent_node_differences_remain_exact() {
         .into_iter()
         .map(|w| typed("统计2班", "A", "王", 1, 1, 1, w, w, 0))
         .collect();
-    expected.extend([1, 2, 4, 5].into_iter().map(|w| typed("统计2班", "A", "王", 1, 2, 2, w, w, 0)));
+    expected.extend(
+        [1, 2, 4, 5]
+            .into_iter()
+            .map(|w| typed("统计2班", "A", "王", 1, 2, 2, w, w, 0)),
+    );
     expected.push(typed("代数1班", "B", "李", 1, 3, 3, 5, 5, 0));
     assert_eq!(expected, actual);
     assert_eq!(
@@ -338,10 +475,23 @@ fn old_shtu_singleton_exclusions_and_adjacent_node_differences_remain_exact() {
 
 #[test]
 fn ustc_semicolon_appointments_retain_note_sparse_periods_parity_and_explicit_clocks() {
-    let fields = ["序号", "限选", "代码", "院系", "类别", "量子2", "1~3(单周);4~6(双周)", "周", "A101: 1(1,3);B201: 2(8:40~10:20)"];
+    let fields = [
+        "序号",
+        "限选",
+        "代码",
+        "院系",
+        "类别",
+        "量子2",
+        "1~3(单周);4~6(双周)",
+        "周",
+        "A101: 1(1,3);B201: 2(8:40~10:20)",
+    ];
     let html = format!(
         "<table id='tablexskbcx-index-table'><tr>{}</tr></table>",
-        fields.iter().map(|f| format!("<td><span>{f}</span></td>")).collect::<String>()
+        fields
+            .iter()
+            .map(|f| format!("<td><span>{f}</span></td>"))
+            .collect::<String>()
     );
     let actual = imported("ustc_post", &html);
     assert_eq!(
@@ -383,11 +533,16 @@ fn xauat_script_assignments_ignore_comments_and_read_either_parity_marker() {
         actual
     );
     assert_eq!(
-        ["结构2|陈|主楼|3|7|2", "结构2|陈|主楼|3|7|4", "结构2|陈|主楼|3|7|6", "专题|李|副楼|7|9|5"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>()
-            .tap_sorted(),
+        [
+            "结构2|陈|主楼|3|7|2",
+            "结构2|陈|主楼|3|7|4",
+            "结构2|陈|主楼|3|7|6",
+            "专题|李|副楼|7|9|5"
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>()
+        .tap_sorted(),
         occurrences(&actual)
     );
 }
@@ -452,10 +607,17 @@ fn csv_quoted_commas_quotes_newlines_delimiters_and_invalid_calendar_text() {
     );
     assert_eq!(
         vec![typed("分号", "B", "李", 7, 59, 60, 5, 5, 0)],
-        imported("csv", &format!("{}\n分号;7;59;60;李;B;5\n", header.replace(',', ";")))
+        imported(
+            "csv",
+            &format!("{}\n分号;7;59;60;李;B;5\n", header.replace(',', ";"))
+        )
     );
     assert!(imported("csv", &format!("{header}\n\"未闭合,1,1,2,王,B,5")).is_empty());
-    assert!(imported("csv", &format!("{header}\n坏星期,8,1,2,王,B,5\n倒置,1,4,2,王,B,5")).is_empty());
+    assert!(imported(
+        "csv",
+        &format!("{header}\n坏星期,8,1,2,王,B,5\n倒置,1,4,2,王,B,5")
+    )
+    .is_empty());
 }
 
 #[test]
@@ -509,10 +671,12 @@ fn routing_course(name: &str, day: i32, note: &str, credit: f32) -> Course {
 }
 
 fn routing_cases() -> Vec<(&'static str, String, Course)> {
-    let ustc = ["序号", "限选", "代码", "学院", "类别", "课程2", "5", "王", "A: 1(1)"]
-        .iter()
-        .map(|f| format!("<td><span>{f}</span></td>"))
-        .collect::<String>();
+    let ustc = [
+        "序号", "限选", "代码", "学院", "类别", "课程2", "5", "王", "A: 1(1)",
+    ]
+    .iter()
+    .map(|f| format!("<td><span>{f}</span></td>"))
+    .collect::<String>();
     let zju = "<div><form id='kcbForm'></form><table><tr><th>头</th></tr><tr><td><a><strong>课程2</strong><br><br>类别<br>时间||(5周)<br>王<br>A</a></td></tr></table></div>";
     vec![
         ("xjtu_post", "<table id='tbl'><tr><td id='abc1'>课程：课程2<br>班级：<br>教师：王<br>教室：A<br>节次：1<br>周次：5周</td></tr></table>".into(), routing_course("课程2", 1, "", 0.0)),
@@ -538,7 +702,9 @@ fn declared_type_owns_explicit_course_fields_and_cannot_parse_another_protocol()
         let (courses, attempts) = select_best(&source, Some(ty));
         assert_eq!(vec![expected.clone()], courses, "{ty}");
         assert!(
-            attempts.iter().any(|a| a.ty.as_deref() == Some(ty) && a.course_count == 1 && a.exception.is_none()),
+            attempts.iter().any(|a| a.ty.as_deref() == Some(ty)
+                && a.course_count == 1
+                && a.exception.is_none()),
             "{ty} attempts"
         );
         let foreign = "{\"activities\":[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]}";
@@ -564,17 +730,19 @@ fn set_attr(doc: &mut scraper::Html, node_id: ego_tree::NodeId, name: &str, valu
 
 fn rename_layout(html: &str) -> String {
     let mut doc = scraper::Html::parse_document(html);
-    let targets: Vec<(ego_tree::NodeId, bool, bool)> =
-        sleepy_core::wakeup::compat::html::select(&doc, "table, #table, #pageRpt, #StuCul_TimetableQry_TimeTable, form#kcbForm")
-            .into_iter()
-            .map(|el| {
-                (
-                    el.id(),
-                    sleepy_core::wakeup::compat::html::has_attr(el, "id"),
-                    sleepy_core::wakeup::compat::html::has_attr(el, "class"),
-                )
-            })
-            .collect();
+    let targets: Vec<(ego_tree::NodeId, bool, bool)> = sleepy_core::wakeup::compat::html::select(
+        &doc,
+        "table, #table, #pageRpt, #StuCul_TimetableQry_TimeTable, form#kcbForm",
+    )
+    .into_iter()
+    .map(|el| {
+        (
+            el.id(),
+            sleepy_core::wakeup::compat::html::has_attr(el, "id"),
+            sleepy_core::wakeup::compat::html::has_attr(el, "class"),
+        )
+    })
+    .collect();
     for (id, has_id, has_class) in targets {
         if has_id {
             set_attr(&mut doc, id, "id", "arbitrary-container");
@@ -600,7 +768,11 @@ fn verify_resilience(ty: &str, text: &str, expected: &Course) {
     let parser = parser_for(ty, text).unwrap();
     assert_eq!(vec![expected.clone()], parser.courses, "{ty}");
     assert!(parser.confidence > 0, "{ty} confidence");
-    assert_eq!(vec![expected.clone()], select_best(text, Some(ty)).0, "{ty} selectBest");
+    assert_eq!(
+        vec![expected.clone()],
+        select_best(text, Some(ty)).0,
+        "{ty} selectBest"
+    );
 }
 
 const NOISE: &str = "<table><tr><td>菜单</td><td>公告</td></tr></table>";
@@ -628,16 +800,23 @@ fn semantic_course_layout_survives_presentation_changes() {
                 // parse_fragment 裸 tr 会被 foster-parent 丢出表外, 用
                 // table 包裹解析再取 tr; Node.clone 不带子树, 须递归深拷,
                 // 否则插入的是空 tr(无 th), zju 行计数会多算一行。
-                let title = scraper::Html::parse_fragment("<table><tr><th colspan=\"8\">课程表标题</th></tr></table>");
-                let title_tr = sleepy_core::wakeup::compat::html::select_first(&title, "tr").unwrap();
+                let title = scraper::Html::parse_fragment(
+                    "<table><tr><th colspan=\"8\">课程表标题</th></tr></table>",
+                );
+                let title_tr =
+                    sleepy_core::wakeup::compat::html::select_first(&title, "tr").unwrap();
                 fn copy_children(
                     dst: &mut ego_tree::Tree<scraper::node::Node>,
                     dst_id: ego_tree::NodeId,
                     src: &ego_tree::Tree<scraper::node::Node>,
                     src_id: ego_tree::NodeId,
                 ) {
-                    let kids: Vec<ego_tree::NodeId> =
-                        src.get(src_id).unwrap().children().map(|k| k.id()).collect();
+                    let kids: Vec<ego_tree::NodeId> = src
+                        .get(src_id)
+                        .unwrap()
+                        .children()
+                        .map(|k| k.id())
+                        .collect();
                     for kid in kids {
                         let value = src.get(kid).unwrap().value().clone();
                         let new_id = dst.get_mut(dst_id).unwrap().append(value).id();
@@ -686,7 +865,10 @@ fn ambiguous_fallback_layouts_are_not_combined_or_chosen_by_document_order() {
             let body2 = sleepy_core::wakeup::compat::html::select_first(&doc2, "body").unwrap();
             format!("{}{}", body1.html(), body2.html())
         });
-        assert!(parser_for(ty, &text).unwrap().courses.is_empty(), "{ty} ambiguous");
+        assert!(
+            parser_for(ty, &text).unwrap().courses.is_empty(),
+            "{ty} ambiguous"
+        );
     }
 }
 
@@ -725,7 +907,10 @@ fn fixed_school_defaults_retain_every_period() {
             .collect();
         let actual = periods::resolve("<html></html>", Some(ty), "", &[]);
         assert_eq!(expected, actual, "{ty}");
-        assert!(actual.windows(2).all(|pair| pair[0].2 <= pair[1].1), "{ty} ordered");
+        assert!(
+            actual.windows(2).all(|pair| pair[0].2 <= pair[1].1),
+            "{ty} ordered"
+        );
     }
 }
 
@@ -735,15 +920,33 @@ fn captured_times_override_school_defaults() {
         (1, "09:01".into(), "09:46".into()),
         (2, "10:01".into(), "10:46".into()),
     ];
-    for ty in ["shtu_post", "shtu_post_2024", "xjtu_post", "ustc_post", "bfa_post", "nwpu_post", "shsmu"] {
-        assert_eq!(captured, periods::resolve("", Some(ty), "", &captured), "{ty}");
+    for ty in [
+        "shtu_post",
+        "shtu_post_2024",
+        "xjtu_post",
+        "ustc_post",
+        "bfa_post",
+        "nwpu_post",
+        "shsmu",
+    ] {
+        assert_eq!(
+            captured,
+            periods::resolve("", Some(ty), "", &captured),
+            "{ty}"
+        );
     }
 }
 
 #[test]
 fn nwpu_week_count_is_available_for_html_input() {
-    assert_eq!(22, calendar::resolve_week_count("<table id='sample-table-1'></table>", Some("nwpu_post"), ""));
-    assert_eq!(0, calendar::resolve_week_count("<html></html>", Some("unknown"), ""));
+    assert_eq!(
+        22,
+        calendar::resolve_week_count("<table id='sample-table-1'></table>", Some("nwpu_post"), "")
+    );
+    assert_eq!(
+        0,
+        calendar::resolve_week_count("<html></html>", Some("unknown"), "")
+    );
     assert!(periods::resolve("<html></html>", Some("nwpu_post"), "西北工业大学", &[]).is_empty());
 }
 
@@ -751,11 +954,22 @@ fn nwpu_week_count_is_available_for_html_input() {
 
 #[test]
 fn ambiguous_class_digits_preserve_label_while_separately_delimited_class_suffix_can_be_removed() {
-    let names = ["统计2班", "数学分析21班", "数学分析2 1班", "数学分析2（12班）", "123"];
+    let names = [
+        "统计2班",
+        "数学分析21班",
+        "数学分析2 1班",
+        "数学分析2（12班）",
+        "123",
+    ];
     let rows: String = names
         .iter()
         .enumerate()
-        .map(|(index, name)| format!("<tr><td>{}</td><td>{name}<br>王<br>A<br>第5周</td></tr>", index + 1))
+        .map(|(index, name)| {
+            format!(
+                "<tr><td>{}</td><td>{name}<br>王<br>A<br>第5周</td></tr>",
+                index + 1
+            )
+        })
         .collect();
     let html = format!("<table id='div-table'><tr><td>节次</td><td>周一</td></tr>{rows}</table>");
     let actual = parser_for("shtu_post", &html).unwrap().courses;
@@ -788,13 +1002,18 @@ fn ambiguous_class_digits_preserve_label_while_separately_delimited_class_suffix
 // ─── JwZjuPostExplicitPeriodTest(5 例) ───────────────────
 
 fn zju_cell(name: &str, height: Option<&str>) -> String {
-    let attr = height.map(|h| format!(" rowspan='{h}'")).unwrap_or_default();
+    let attr = height
+        .map(|h| format!(" rowspan='{h}'"))
+        .unwrap_or_default();
     format!("<td{attr}><a><strong>{name}</strong><br><br>类别<br>时间||(前二 周)<br>王<br>A101</a></td>")
 }
 
 fn zju_parse(rows: &str) -> Vec<Course> {
-    let page = format!("<div><form id='kcbForm'></form><table><tr><th>头</th></tr>{rows}</table></div>");
-    parser_for("zju_post", &serde_json::json!([page]).to_string()).unwrap().courses
+    let page =
+        format!("<div><form id='kcbForm'></form><table><tr><th>头</th></tr>{rows}</table></div>");
+    parser_for("zju_post", &serde_json::json!([page]).to_string())
+        .unwrap()
+        .courses
 }
 
 #[test]
@@ -804,7 +1023,11 @@ fn large_rowspan_preserves_physical_nodes_and_next_row_weekday_occupancy() {
             typed("研讨", "A101", "王", 1, 1, 35, 1, 2, 0),
             typed("专题", "A101", "王", 2, 2, 2, 1, 2, 0),
         ],
-        zju_parse(&format!("<tr>{}</tr><tr>{}</tr>", zju_cell("研讨", Some("35")), zju_cell("专题", None)))
+        zju_parse(&format!(
+            "<tr>{}</tr><tr>{}</tr>",
+            zju_cell("研讨", Some("35")),
+            zju_cell("专题", None)
+        ))
     );
 }
 
@@ -812,7 +1035,11 @@ fn large_rowspan_preserves_physical_nodes_and_next_row_weekday_occupancy() {
 fn late_physical_row_plus_rowspan_preserves_explicit_high_endpoints() {
     assert_eq!(
         vec![typed("专题", "A101", "王", 1, 35, 37, 1, 2, 0)],
-        zju_parse(&format!("{}<tr>{}</tr>", "<tr></tr>".repeat(34), zju_cell("专题", Some("3"))))
+        zju_parse(&format!(
+            "{}<tr>{}</tr>",
+            "<tr></tr>".repeat(34),
+            zju_cell("专题", Some("3"))
+        ))
     );
 }
 
@@ -824,7 +1051,11 @@ fn rowspan_may_end_exactly_at_resource_boundary() {
     );
     assert_eq!(
         vec![typed("专题", "A101", "王", 1, 365, 366, 1, 2, 0)],
-        zju_parse(&format!("{}<tr>{}</tr>", "<tr></tr>".repeat(364), zju_cell("专题", Some("2"))))
+        zju_parse(&format!(
+            "{}<tr>{}</tr>",
+            "<tr></tr>".repeat(364),
+            zju_cell("专题", Some("2"))
+        ))
     );
 }
 
@@ -847,7 +1078,11 @@ fn invalid_explicit_rowspan_never_becomes_missing_rowspan_default() {
 fn span_endpoint_beyond_resource_bound_rejects_overflowing_arrangement() {
     assert_eq!(
         Vec::<Course>::new(),
-        zju_parse(&format!("{}<tr>{}</tr>", "<tr></tr>".repeat(365), zju_cell("专题", Some("2"))))
+        zju_parse(&format!(
+            "{}<tr>{}</tr>",
+            "<tr></tr>".repeat(365),
+            zju_cell("专题", Some("2"))
+        ))
     );
 }
 
@@ -909,7 +1144,12 @@ fn old_page(args: &str, prelude: &str, slot: &str, stride: &str) -> String {
 
 #[test]
 fn old_shuwei_retains_its_five_argument_schema_with_arbitrary_bindings() {
-    let page = old_page("\"id\",title,\"roomId\",\"A\",\"01010\"", "const title=\"专题\";", "slot", "stride");
+    let page = old_page(
+        "\"id\",title,\"roomId\",\"A\",\"01010\"",
+        "const title=\"专题\";",
+        "slot",
+        "stride",
+    );
     assert_eq!(
         vec![
             typed("专题", "A", "王", 1, 3, 3, 1, 1, 0),
@@ -935,8 +1175,13 @@ fn old_shuwei_seven_and_eleven_quoted_argument_group_positions_stay_distinct() {
 
 #[test]
 fn old_shuwei_uses_only_the_index_actually_received_by_activities() {
-    let page = old_page("\"id\",\"专题\",\"roomId\",\"A\",\"010\"", "", "slot", "stride")
-        .replace("slot =", "unrelated=4*stride+8;slot =");
+    let page = old_page(
+        "\"id\",\"专题\",\"roomId\",\"A\",\"010\"",
+        "",
+        "slot",
+        "stride",
+    )
+    .replace("slot =", "unrelated=4*stride+8;slot =");
     assert_eq!(
         vec![typed("专题", "A", "王", 1, 3, 3, 1, 1, 0)],
         parse_binding("shuwei_old", &page)
@@ -954,7 +1199,13 @@ fn old_shuwei_stops_coordinate_fallback_at_its_marshal_call() {
 
 #[test]
 fn old_shuwei_binds_coordinates_to_the_task_actually_inserted() {
-    let page = old_page("\"id\",\"专题\",\"roomId\",\"A\",\"010\"", "", "slot", "stride").replace(
+    let page = old_page(
+        "\"id\",\"专题\",\"roomId\",\"A\",\"010\"",
+        "",
+        "slot",
+        "stride",
+    )
+    .replace(
         "grid.marshalTable();",
         "other=4*stride+8;grid.activities[other][0]=unrelated;grid.marshalTable();",
     );
@@ -1008,5 +1259,8 @@ fn shuwei_old_confidence_follows_renamed_script_bindings() {
     let source = "<script>\n            let 当前活动 = null;\n            let 任课教师 = [{\"name\":\"王\"}];\n            当前活动 = new TaskActivity(\"id\",\"课程2\",\"roomId\",\"A\",\"000001\");\n            时段 = 0 * 每日节数 + 0;\n            课表.marshalTable();\n        </script>";
     let parser = parser_for("shuwei_old", source).unwrap();
     assert_eq!(100, parser.confidence);
-    assert_eq!(vec![typed("课程2", "A", "王", 1, 1, 1, 5, 5, 0)], parser.courses);
+    assert_eq!(
+        vec![typed("课程2", "A", "王", 1, 1, 1, 5, 5, 0)],
+        parser.courses
+    );
 }

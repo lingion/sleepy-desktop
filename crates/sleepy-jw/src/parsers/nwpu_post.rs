@@ -57,7 +57,15 @@ fn section_base(ch_: &str) -> i32 {
     }
 }
 
-const DAY_NAMES: [&str; 7] = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
+const DAY_NAMES: [&str; 7] = [
+    "星期一",
+    "星期二",
+    "星期三",
+    "星期四",
+    "星期五",
+    "星期六",
+    "星期日",
+];
 
 /// confidence(:31-37)。
 pub fn confidence(source: &str) -> i32 {
@@ -92,7 +100,9 @@ pub fn matched_features(source: &str) -> Vec<String> {
 /// generateCourseList → parse(:47-227)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(table) = ch::select_first(&doc, "#sample-table-1") else { return Vec::new() };
+    let Some(table) = ch::select_first(&doc, "#sample-table-1") else {
+        return Vec::new();
+    };
     let th_headers: Vec<String> = ch::element_select(table, "thead tr th")
         .into_iter()
         .map(|th| c::trim(&ch::text(th)).to_string())
@@ -133,7 +143,9 @@ pub fn generate(source: &str) -> Vec<Course> {
             } else if th_text.contains("主讲教师") {
                 teacher = td_text;
             } else if th_text.contains("学分") {
-                credit = c::to_float(&td_text).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+                credit = c::to_float(&td_text)
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .unwrap_or(0.0);
             } else if th_text.contains("班级说明") {
                 class_note = td_text;
             } else if th_text.contains("上课时间") {
@@ -148,11 +160,15 @@ pub fn generate(source: &str) -> Vec<Course> {
         } else {
             course_name.clone()
         };
-        let note = [department.as_str(), course_code.as_str(), class_note.as_str()]
-            .into_iter()
-            .filter(|it| !c::is_blank(it))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let note = [
+            department.as_str(),
+            course_code.as_str(),
+            class_note.as_str(),
+        ]
+        .into_iter()
+        .filter(|it| !c::is_blank(it))
+        .collect::<Vec<_>>()
+        .join(" ");
         let lines: Vec<&str> = time_room_raw
             .split('\n')
             .map(|it| c::trim(it))
@@ -173,7 +189,9 @@ pub fn generate(source: &str) -> Vec<Course> {
             };
             let (start_week, end_week) =
                 if let Some(m) = week_range_re.captures(time_content).ok().flatten() {
-                    let (Some(a), Some(b)) = (c::to_int(&m[1]), c::to_int(&m[2])) else { continue };
+                    let (Some(a), Some(b)) = (c::to_int(&m[1]), c::to_int(&m[2])) else {
+                        continue;
+                    };
                     (a, b)
                 } else if let Some(m) = single_week_re.captures(time_content).ok().flatten() {
                     let Some(a) = c::to_int(&m[1]) else { continue };
@@ -203,11 +221,18 @@ pub fn generate(source: &str) -> Vec<Course> {
             }
             for day_seg in &day_segments {
                 let day_str: String = day_seg.chars().take(3).collect();
-                let Some(day_idx) = DAY_NAMES.iter().position(|&d| d == day_str) else { continue };
+                let Some(day_idx) = DAY_NAMES.iter().position(|&d| d == day_str) else {
+                    continue;
+                };
                 let day = day_idx as i32 + 1;
                 let mut nodes: Vec<i32> = Vec::new();
-                for m in node_re.captures_iter(substring_before(day_seg, '第')).filter_map(|m| m.ok()) {
-                    let Some(start_num) = m.get(2).and_then(|g| c::to_int(g.as_str())) else { continue };
+                for m in node_re
+                    .captures_iter(substring_before(day_seg, '第'))
+                    .filter_map(|m| m.ok())
+                {
+                    let Some(start_num) = m.get(2).and_then(|g| c::to_int(g.as_str())) else {
+                        continue;
+                    };
                     let end_num = match m.get(3) {
                         Some(g) => match c::to_int(g.as_str()) {
                             Some(v) => v,
@@ -229,9 +254,22 @@ pub fn generate(source: &str) -> Vec<Course> {
                 if nodes.is_empty() {
                     continue;
                 }
-                let ordered: Vec<i32> = nodes.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
+                let ordered: Vec<i32> = nodes
+                    .into_iter()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
                 let emit = |sn: i32, en: i32, courses: &mut Vec<Course>| {
-                    let mut course = Course::new(&combined_name, &room, &teacher, day, sn, en, start_week, end_week);
+                    let mut course = Course::new(
+                        &combined_name,
+                        &room,
+                        &teacher,
+                        day,
+                        sn,
+                        en,
+                        start_week,
+                        end_week,
+                    );
                     course.course_type = week_type;
                     course.credit = credit;
                     course.note = note.clone();

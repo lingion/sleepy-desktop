@@ -39,8 +39,16 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, source: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, source).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, source).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
@@ -61,7 +69,9 @@ fn routes(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     courses
 }
@@ -138,11 +148,19 @@ fn cppu_absolute_dates_round_trip_across_monday_after_a_wednesday_term_start() {
     let date = resolve_start_date(&source, Some("cppu"), "");
     let dates: Vec<String> = courses
         .iter()
-        .map(|c| date_of_week(&date, c.start_week, c.day).unwrap().to_string())
+        .map(|c| {
+            date_of_week(&date, c.start_week, c.day)
+                .unwrap()
+                .to_string()
+        })
         .collect();
     assert_eq!(vec!["2026-09-02", "2026-09-06", "2026-09-07"], dates);
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "T".into(), name: "日期测试".into(), ..Default::default() },
+        school: School {
+            sort_key: "T".into(),
+            name: "日期测试".into(),
+            ..Default::default()
+        },
         courses,
         term_start_date: date,
         ..Default::default()
@@ -157,8 +175,14 @@ fn cppu_absolute_dates_round_trip_across_monday_after_a_wednesday_term_start() {
 #[test]
 fn cppu_missing_dates_fail_and_unknown_periods_cannot_default_to_the_first_pair() {
     for source in [
-        cppu(Value::Null, vec![cppu_row("课程", json!("2026-09-02"), json!("1"))]),
-        cppu(json!("2026-09-02"), vec![cppu_row("课程", Value::Null, json!("1"))]),
+        cppu(
+            Value::Null,
+            vec![cppu_row("课程", json!("2026-09-02"), json!("1"))],
+        ),
+        cppu(
+            json!("2026-09-02"),
+            vec![cppu_row("课程", Value::Null, json!("1"))],
+        ),
     ] {
         assert!(select_best(&source, Some("cppu")).0.is_empty());
     }
@@ -184,9 +208,7 @@ fn shcc_reads_json_array_without_cutting_semicolons_inside_course_names() {
         shcc_row("课程;甲", json!("张老师(1-5(单),8-10(双))"), "3", "2"),
         shcc_row("课程乙", json!("李老师(12)"), "9", "1"),
     ]);
-    let html = format!(
-        "<script>var ypData = {rows}; $(document).ready(function() {{}});</script>"
-    );
+    let html = format!("<script>var ypData = {rows}; $(document).ready(function() {{}});</script>");
     let mut expected: Vec<String> = Vec::new();
     for w in [1, 3, 5, 8, 10] {
         for n in [3, 4] {
@@ -214,9 +236,9 @@ fn weekly_ccibe() -> Value {
     let weeks: Vec<Value> = (1..=3)
         .map(|week| {
             json!({"week": week, "data": {"calendar": calendar, "wdkb":
-                if week == 2 { json!([]) } else {
-                    json!([ccibe_row("逐周课程", "三", "1,3", json!(1), json!(20))])
-                }}})
+            if week == 2 { json!([]) } else {
+                json!([ccibe_row("逐周课程", "三", "1,3", json!(1), json!(20))])
+            }}})
         })
         .collect();
     json!({"calendar": calendar, "weeks": weeks})
@@ -243,7 +265,10 @@ fn ccibe_incomplete_repeated_and_mixed_term_weekly_envelopes_fail_as_a_whole() {
     let mut repeated = weekly_ccibe();
     repeated["weeks"][2]["week"] = json!(1);
     let mut missing_rows = weekly_ccibe();
-    missing_rows["weeks"][2]["data"].as_object_mut().unwrap().remove("wdkb");
+    missing_rows["weeks"][2]["data"]
+        .as_object_mut()
+        .unwrap()
+        .remove("wdkb");
     let mut mixed_term = weekly_ccibe();
     mixed_term["weeks"][2]["data"]["calendar"] = json!({"id": "term-b"});
     for bad in [incomplete, repeated, missing_rows, mixed_term] {
@@ -278,7 +303,11 @@ fn production_collector_envelopes_preserve_occurrences_and_draft_persistence() {
             "ccibe",
             [1, 3]
                 .iter()
-                .flat_map(|w| [1, 3].iter().map(move |n| format!("逐周课程|张老师|A楼|3|{n}|{w}|0.0")))
+                .flat_map(|w| {
+                    [1, 3]
+                        .iter()
+                        .map(move |n| format!("逐周课程|张老师|A楼|3|{n}|{w}|0.0"))
+                })
                 .collect(),
         ),
         (
@@ -300,7 +329,11 @@ fn production_collector_envelopes_preserve_occurrences_and_draft_persistence() {
         verify(ty, &source, &expected);
         let courses = parser_for(ty, &source).unwrap().courses;
         let snapshot = JwImportDraftSnapshot {
-            school: School { sort_key: "T".into(), name: "离线采集测试".into(), ..Default::default() },
+            school: School {
+                sort_key: "T".into(),
+                name: "离线采集测试".into(),
+                ..Default::default()
+            },
             courses,
             term_start_date: resolve_start_date(&source, Some(ty), ""),
             ..Default::default()
@@ -319,11 +352,19 @@ fn explicit_semester_length_survives_draft_even_when_its_last_weeks_are_empty() 
     assert_eq!(20, resolve_week_count(&ccibe(vec![]), Some("ccibe"), ""));
     for invalid in ["0", "-1", "2.5", "999999999999", "null"] {
         let source = format!(r#"{{"calendar":{{"allWeek":{invalid}}}}}"#);
-        assert_eq!(0, resolve_week_count(&source, Some("ccibe"), ""), "{invalid}");
+        assert_eq!(
+            0,
+            resolve_week_count(&source, Some("ccibe"), ""),
+            "{invalid}"
+        );
     }
     assert_eq!(0, resolve_week_count(&ccibe(vec![]), Some("unknown"), ""));
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "T".into(), name: "日历测试".into(), ..Default::default() },
+        school: School {
+            sort_key: "T".into(),
+            name: "日历测试".into(),
+            ..Default::default()
+        },
         term_week_count: 20,
         ..Default::default()
     };
@@ -333,7 +374,12 @@ fn explicit_semester_length_survives_draft_even_when_its_last_weeks_are_empty() 
     );
     let mut old: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
     old.as_object_mut().unwrap().remove("termWeekCount");
-    assert_eq!(0, JwImportDraftCodec::from_json(&old.to_string()).unwrap().term_week_count);
+    assert_eq!(
+        0,
+        JwImportDraftCodec::from_json(&old.to_string())
+            .unwrap()
+            .term_week_count
+    );
     let mut invalid: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
     invalid["termWeekCount"] = json!(1.5);
     assert!(JwImportDraftCodec::from_json(&invalid.to_string()).is_none());
@@ -343,13 +389,18 @@ fn explicit_semester_length_survives_draft_even_when_its_last_weeks_are_empty() 
 #[test]
 fn cppu_explicit_block_sixteen_preserves_date_fields_credit_and_two_periods() {
     let source = r#"{"startDate":"2026-08-31","rows":[{"KCMC":"课程甲","JS":"甲老师","DDMC":"A101","XF":2.5,"SKRQ":"2026-08-31","JC":"16@上午"}]}"#;
-    let expected = vec![Course { credit: 2.5, ..Course::new("课程甲", "A101", "甲老师", 1, 31, 32, 1, 1) }];
+    let expected = vec![Course {
+        credit: 2.5,
+        ..Course::new("课程甲", "A101", "甲老师", 1, 31, 32, 1, 1)
+    }];
     assert_eq!(expected, routes("cppu", source));
 }
 
 fn old19_shcc(first: i32, length: i32) -> String {
-    let rows = Value::Array(vec![json!({"kcS": "课程甲", "js": "甲老师(1-2)", "jsmc": "A101",
-        "xqj": 1, "djj": first, "skcd": length})]);
+    let rows = Value::Array(vec![
+        json!({"kcS": "课程甲", "js": "甲老师(1-2)", "jsmc": "A101",
+        "xqj": 1, "djj": first, "skcd": length}),
+    ]);
     format!("<script>var ypData={rows};</script>")
 }
 

@@ -16,8 +16,12 @@ use super::dhu::legacy_dhu_ecjtu_rows;
 /// generateCourseList(:8-53)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(source_table) = ch::select_first(&doc, "table.table_border") else { return Vec::new() };
-    let Some(rows) = legacy_dhu_ecjtu_rows(source_table) else { return Vec::new() };
+    let Some(source_table) = ch::select_first(&doc, "table.table_border") else {
+        return Vec::new();
+    };
+    let Some(rows) = legacy_dhu_ecjtu_rows(source_table) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in &rows {
         if row
@@ -51,7 +55,10 @@ pub fn generate(source: &str) -> Vec<Course> {
                 // 非法排期行仍终结自己的块, 后面的名字不得继承(:23 注释)。
                 let looks_like_schedule = previous.contains('@')
                     || ((2..=3).contains(&fields.len())
-                        && fields.last().map(|f| f.chars().any(|ch| ch.is_ascii_digit())).unwrap_or(false));
+                        && fields
+                            .last()
+                            .map(|f| f.chars().any(|ch| ch.is_ascii_digit()))
+                            .unwrap_or(false));
                 if !looks_like_schedule {
                     continue;
                 }
@@ -78,7 +85,14 @@ pub fn generate(source: &str) -> Vec<Course> {
                 for (first, last) in &nodes {
                     for (from, to, parity) in &weeks {
                         let mut course = Course::new(
-                            name, &room, &teacher, cell.column, *first, *last, *from, *to,
+                            name,
+                            &room,
+                            &teacher,
+                            cell.column,
+                            *first,
+                            *last,
+                            *from,
+                            *to,
                         );
                         course.course_type = *parity;
                         out.push(course);
@@ -93,7 +107,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:55)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, "table.table_border").is_some() { 90 } else { 0 }
+    if ch::select_first(&doc, "table.table_border").is_some() {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:56)。

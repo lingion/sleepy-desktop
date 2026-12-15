@@ -71,10 +71,17 @@ fn no_response_retries_three_times_then_gives_up_iframe_nav_pending() {
     // retry>=3 GIVE_UP → html 空 → IFRAME_NAV_PENDING + 重试文案(:2987-2993)。
     let (mut h, now) = clock_host("zh-CN");
     h.request_capture(None, "https://jw.example.edu/");
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     for i in 0..3 {
         let out = h.on_frame_snapshot(None, &p);
-        assert_eq!(out, FrameHostOutcome::RetryScheduled(1500), "第 {i} 轮应重试");
+        assert_eq!(
+            out,
+            FrameHostOutcome::RetryScheduled(1500),
+            "第 {i} 轮应重试"
+        );
         now.set(now.get() + 1500);
         assert!(h.tick().is_some(), "到期应重发抓取脚本");
     }
@@ -96,7 +103,10 @@ fn no_response_retries_three_times_then_gives_up_iframe_nav_pending() {
 fn raw_null_literal_is_also_no_response() {
     let (mut h, _now) = clock_host("zh-CN");
     h.request_capture(None, "https://jw.example.edu/");
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     assert_eq!(
         h.on_frame_snapshot(Some("null"), &p),
         FrameHostOutcome::RetryScheduled(1500),
@@ -108,7 +118,10 @@ fn raw_null_literal_is_also_no_response() {
 fn tick_waits_full_interval_then_reemits_script_once() {
     let (mut h, now) = clock_host("zh-CN");
     let script = h.request_capture(None, "https://jw.example.edu/");
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     let raw = frames_json(vec![top_frame(BLANK_SHELL)]);
     assert_eq!(
         h.on_frame_snapshot(Some(&raw), &p),
@@ -117,14 +130,21 @@ fn tick_waits_full_interval_then_reemits_script_once() {
     now.set(1499);
     assert!(h.tick().is_none(), "未到期不重发");
     now.set(1500);
-    assert_eq!(h.tick().as_deref(), Some(script.as_str()), "到期重发同一脚本");
+    assert_eq!(
+        h.tick().as_deref(),
+        Some(script.as_str()),
+        "到期重发同一脚本"
+    );
     assert!(h.tick().is_none(), "定时器一次性, 发后清除");
 }
 
 #[test]
 fn request_capture_resets_retry_count() {
     let (mut h, now) = clock_host("zh-CN");
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     let raw = frames_json(vec![top_frame(BLANK_SHELL)]);
     h.request_capture(None, "https://jw.example.edu/");
     for _ in 0..3 {
@@ -150,13 +170,19 @@ fn request_capture_resets_retry_count() {
 fn wrong_page_thu_hint_override_zh_and_en() {
     // 基线 :821-824: WRONG_PAGE && TYPE_THU → thuPageHintMsg。
     let raw = frames_json(vec![top_frame(PORTAL_HTML)]);
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     let (mut h, _now) = clock_host("zh-CN");
     h.request_capture(Some("thu"), "https://zhjw.example.edu/");
     match h.on_frame_snapshot(Some(&raw), &p) {
         FrameHostOutcome::Error { result, hint } => {
             assert_eq!(result.status, FrameCaptureStatus::WrongPage);
-            assert_eq!(hint, resolve_string_locale("jw_err_thu_course_page", "zh-CN"));
+            assert_eq!(
+                hint,
+                resolve_string_locale("jw_err_thu_course_page", "zh-CN")
+            );
             assert!(hint.contains("整体课表"), "zh 文案应为基线原文而非裸键");
         }
         other => panic!("WRONG_PAGE 应走错误路由, 实际 {other:?}"),
@@ -166,7 +192,10 @@ fn wrong_page_thu_hint_override_zh_and_en() {
     match h_en.on_frame_snapshot(Some(&raw), &p) {
         FrameHostOutcome::Error { hint, .. } => {
             assert_eq!(hint, resolve_string_locale("jw_err_thu_course_page", "en"));
-            assert!(hint.contains("Overall Timetable"), "en 文案应为基线英文原文");
+            assert!(
+                hint.contains("Overall Timetable"),
+                "en 文案应为基线英文原文"
+            );
         }
         other => panic!("en 同判, 实际 {other:?}"),
     }
@@ -177,12 +206,18 @@ fn wrong_page_ucas_hint_only_when_on_sep_portal_url() {
     // 基线 :825-830: WRONG_PAGE && TYPE_UCAS && wv.url 含 sep.ucas.ac.cn
     // → sepPortalHintMsg; 否则保留 result.diagnosticHint。
     let raw = frames_json(vec![top_frame(PORTAL_HTML)]);
-    let p = FakeParsers { declared: 0, best: 0 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 0,
+    };
     let (mut h, _) = clock_host("zh-CN");
     h.request_capture(Some("ucas"), "https://sep.ucas.ac.cn/appStore");
     match h.on_frame_snapshot(Some(&raw), &p) {
         FrameHostOutcome::Error { hint, .. } => {
-            assert_eq!(hint, resolve_string_locale("jw_err_ucas_sep_portal", "zh-CN"));
+            assert_eq!(
+                hint,
+                resolve_string_locale("jw_err_ucas_sep_portal", "zh-CN")
+            );
             assert!(hint.contains("选课系统"));
         }
         other => panic!("应错误路由, 实际 {other:?}"),
@@ -203,7 +238,10 @@ fn ok_result_delivers_selected_frame_html() {
     // 基线 :832-833 OK → deliverPageCapture(r.html); 非 THU 直通
     // onHtmlCaptured(:246-248)。探针课程数>0 → OK 即刻 READY。
     let raw = frames_json(vec![top_frame(TABLE_HTML)]);
-    let p = FakeParsers { declared: 0, best: 3 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 3,
+    };
     let (mut h, _) = clock_host("zh-CN");
     h.request_capture(None, "https://jw.example.edu/");
     match h.on_frame_snapshot(Some(&raw), &p) {
@@ -218,7 +256,10 @@ fn quoted_json_literal_is_unwrapped_before_traversal() {
     // 原文时必须先解一层, 否则 from_json 全空 → 误判无课。
     let inner = frames_json(vec![top_frame(TABLE_HTML)]);
     let quoted = serde_json::to_string(&inner).unwrap();
-    let p = FakeParsers { declared: 0, best: 2 };
+    let p = FakeParsers {
+        declared: 0,
+        best: 2,
+    };
     let (mut h, _) = clock_host("zh-CN");
     h.request_capture(None, "https://jw.example.edu/");
     match h.on_frame_snapshot(Some(&quoted), &p) {
@@ -252,7 +293,10 @@ fn empty_semester_routes_to_deliver_and_session_expired_to_error() {
     r.diagnostic_hint = "检测到登录页/会话过期特征".to_owned();
     match route_capture_result(r, Some("thu"), "https://zhjw.example.edu/", "zh-CN") {
         FrameHostOutcome::Error { hint, .. } => {
-            assert_eq!(hint, "检测到登录页/会话过期特征", "非 WRONG_PAGE 不做 THU 覆盖");
+            assert_eq!(
+                hint, "检测到登录页/会话过期特征",
+                "非 WRONG_PAGE 不做 THU 覆盖"
+            );
         }
         other => panic!("SESSION_EXPIRED 应错误路由, 实际 {other:?}"),
     }

@@ -66,7 +66,10 @@ fn save_with_empty_password_removes_secret() {
     assert_eq!(saved.password, "");
     assert!(!saved.has_stored_password);
     assert!(!saved.password_needs_reentry);
-    assert!(sleepy_core::prefs::store::PrefsStore::get_string_opt(&prefs, PASSWORD_CIPHER_TEXT).is_none());
+    assert!(
+        sleepy_core::prefs::store::PrefsStore::get_string_opt(&prefs, PASSWORD_CIPHER_TEXT)
+            .is_none()
+    );
     assert!(sleepy_core::prefs::store::PrefsStore::get_string_opt(&prefs, PASSWORD_IV).is_none());
 }
 
@@ -212,9 +215,15 @@ fn keyring_noentry_with_full_markers_flags_reentry_after_key_removal() {
     prefs.put_string(PASSWORD_CIPHER_TEXT, "keyring");
     prefs.put_string(PASSWORD_IV, "keyring");
     let loaded = store.load(&mut prefs).unwrap().unwrap();
-    assert!(loaded.password_needs_reentry, "NoEntry 解密失败必须置 reentry");
+    assert!(
+        loaded.password_needs_reentry,
+        "NoEntry 解密失败必须置 reentry"
+    );
     assert_eq!(loaded.password, "");
-    assert!(!loaded.has_stored_password, "基线 :54 公式在 reentry=true 时为 false");
+    assert!(
+        !loaded.has_stored_password,
+        "基线 :54 公式在 reentry=true 时为 false"
+    );
     // NoEntry 路径清双键 (基线 :42 remove 两键)。
     assert!(prefs.get_string_opt(PASSWORD_CIPHER_TEXT).is_none());
     assert!(prefs.get_string_opt(PASSWORD_IV).is_none());

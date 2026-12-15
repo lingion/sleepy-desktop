@@ -10,19 +10,31 @@ const OFL: &str = include_str!("../assets/fonts/OFL.txt");
 
 #[test]
 fn regular_is_nonempty_cff_otf() {
-    assert!(REGULAR.len() > 1_000_000, "Regular 子集应约 3.6MB, 实际 {} 字节", REGULAR.len());
+    assert!(
+        REGULAR.len() > 1_000_000,
+        "Regular 子集应约 3.6MB, 实际 {} 字节",
+        REGULAR.len()
+    );
     assert_eq!(&REGULAR[..4], b"OTTO", "OTF magic 必须是 CFF 'OTTO'");
 }
 
 #[test]
 fn medium_is_nonempty_cff_otf() {
-    assert!(MEDIUM.len() > 1_000_000, "Medium 子集应约 3.6MB, 实际 {} 字节", MEDIUM.len());
+    assert!(
+        MEDIUM.len() > 1_000_000,
+        "Medium 子集应约 3.6MB, 实际 {} 字节",
+        MEDIUM.len()
+    );
     assert_eq!(&MEDIUM[..4], b"OTTO");
 }
 
 #[test]
 fn bold_is_nonempty_cff_otf() {
-    assert!(BOLD.len() > 1_000_000, "Bold 子集应约 3.6MB, 实际 {} 字节", BOLD.len());
+    assert!(
+        BOLD.len() > 1_000_000,
+        "Bold 子集应约 3.6MB, 实际 {} 字节",
+        BOLD.len()
+    );
     assert_eq!(&BOLD[..4], b"OTTO");
 }
 
@@ -35,6 +47,9 @@ fn three_weights_are_distinct_font_files() {
 
 #[test]
 fn ofl_license_text_present_with_provenance() {
-    assert!(OFL.contains("SIL OPEN FONT LICENSE Version 1.1"), "OFL 全文缺失");
+    assert!(
+        OFL.contains("SIL OPEN FONT LICENSE Version 1.1"),
+        "OFL 全文缺失"
+    );
     assert!(OFL.contains("notofonts/noto-cjk"), "来源注记缺失");
 }

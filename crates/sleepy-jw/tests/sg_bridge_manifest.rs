@@ -28,20 +28,36 @@ fn same_script_with_different_login_url_is_not_deduplicated() {
     )
     .expect("manifest 解析成功");
     let entries = parsed.get("学校A").expect("全角Ａ经 NFKC 归一为 A");
-    assert_eq!(vec!["one", "two"], entries.iter().map(|e| e.adapter_id.as_str()).collect::<Vec<_>>());
+    assert_eq!(
+        vec!["one", "two"],
+        entries
+            .iter()
+            .map(|e| e.adapter_id.as_str())
+            .collect::<Vec<_>>()
+    );
     assert_eq!(
         vec!["https://example.edu/a", "https://example.edu/b"],
-        entries.iter().map(|e| e.import_url.as_str()).collect::<Vec<_>>()
+        entries
+            .iter()
+            .map(|e| e.import_url.as_str())
+            .collect::<Vec<_>>()
     );
 }
 
 #[test]
 fn saved_entry_is_revalidated_and_obsolete_ids_never_select_a_replacement() {
     let one = entry("one", "本科");
-    let two = SchoolEntry { adapter_id: "two".into(), adapter_name: "研究生".into(), ..entry("two", "研究生") };
+    let two = SchoolEntry {
+        adapter_id: "two".into(),
+        adapter_name: "研究生".into(),
+        ..entry("two", "研究生")
+    };
     assert_eq!(Some(&one), restore_choice(&[one.clone()], ""));
     assert_eq!(None, restore_choice(&[one.clone(), two.clone()], ""));
-    assert_eq!(Some(&two), restore_choice(&[one.clone(), two.clone()], "two"));
+    assert_eq!(
+        Some(&two),
+        restore_choice(&[one.clone(), two.clone()], "two")
+    );
     assert_eq!(None, restore_choice(&[one.clone()], "obsolete"));
     assert_eq!(None, restore_choice(&[one.clone(), one.clone()], "one"));
 }
@@ -135,7 +151,11 @@ fn nfk_matches_jdk17_normalizer_oracle_corpus() {
         };
         let input = decode(input_hex);
         let expected = decode(expected_hex);
-        assert_eq!(expected, sleepy_jw::parsers::sg_bridge::nfk(&input), "input={input_hex}");
+        assert_eq!(
+            expected,
+            sleepy_jw::parsers::sg_bridge::nfk(&input),
+            "input={input_hex}"
+        );
     }
     assert_eq!(16, rows, "NFKC 语料行数固定 16");
 }

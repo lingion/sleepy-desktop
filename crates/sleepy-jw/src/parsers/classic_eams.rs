@@ -48,7 +48,9 @@ fn host_of(url: &str) -> Option<String> {
         host
     } else {
         match authority.rsplit_once(':') {
-            Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
+            Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
+                host
+            }
             Some((_, _)) => return None,
             None => authority,
         }

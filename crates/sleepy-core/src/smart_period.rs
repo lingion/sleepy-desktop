@@ -34,7 +34,11 @@ impl BreakOption {
                 return label.clone();
             }
         }
-        let prefix = if self.is_long { "大课间" } else { "小课间" };
+        let prefix = if self.is_long {
+            "大课间"
+        } else {
+            "小课间"
+        };
         format!("{prefix} {} 分钟", self.minutes)
     }
 }
@@ -57,7 +61,11 @@ impl DurationOption {
                 return label.clone();
             }
         }
-        let prefix = if self.is_long { "长课时" } else { "短课时" };
+        let prefix = if self.is_long {
+            "长课时"
+        } else {
+            "短课时"
+        };
         format!("{prefix} {} 分钟", self.minutes)
     }
 }
@@ -118,7 +126,10 @@ impl SmartPeriodConfig {
         if !hour_ok || !(b'0'..=b'5').contains(&s[3]) || !s[4].is_ascii_digit() {
             return None;
         }
-        Some(self.start_time[0..2].parse::<i32>().ok()? * 60 + self.start_time[3..5].parse::<i32>().ok()?)
+        Some(
+            self.start_time[0..2].parse::<i32>().ok()? * 60
+                + self.start_time[3..5].parse::<i32>().ok()?,
+        )
     }
 
     /// effectivePeriodAssignments(:36-42): 长度 totalPeriods 钳 [0, MAX], 越界 → None。
@@ -128,11 +139,7 @@ impl SmartPeriodConfig {
             .period_assignments
             .iter()
             .take(n as usize)
-            .map(|v| {
-                v.filter(|&i| {
-                    i >= 0 && (i as usize) < self.durations.len()
-                })
-            })
+            .map(|v| v.filter(|&i| i >= 0 && (i as usize) < self.durations.len()))
             .collect();
         base.resize(n as usize, None);
         base
@@ -169,7 +176,9 @@ impl SmartPeriodConfig {
         self.effective_assignments()
             .into_iter()
             .map(|idx| match idx {
-                Some(i) if i >= 0 && (i as usize) < self.breaks.len() => self.breaks[i as usize].minutes,
+                Some(i) if i >= 0 && (i as usize) < self.breaks.len() => {
+                    self.breaks[i as usize].minutes
+                }
                 _ => 0,
             })
             .collect()
@@ -196,7 +205,13 @@ impl SmartPeriodConfig {
                 .period_assignments
                 .get(index)
                 .and_then(|v| *v)
-                .and_then(|i| if i >= 0 { self.durations.get(i as usize) } else { None })
+                .and_then(|i| {
+                    if i >= 0 {
+                        self.durations.get(i as usize)
+                    } else {
+                        None
+                    }
+                })
                 .map(|d| d.minutes)
                 .unwrap_or(self.period_minutes);
             minute += duration as i64;
@@ -208,7 +223,13 @@ impl SmartPeriodConfig {
                     .transition_assignments
                     .get(index)
                     .and_then(|v| *v)
-                    .and_then(|i| if i >= 0 { self.breaks.get(i as usize) } else { None })
+                    .and_then(|i| {
+                        if i >= 0 {
+                            self.breaks.get(i as usize)
+                        } else {
+                            None
+                        }
+                    })
                     .map(|b| b.minutes as i64)
                     .unwrap_or(0);
             }

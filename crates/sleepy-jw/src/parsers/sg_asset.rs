@@ -28,8 +28,13 @@ fn opt_boolean(map: &Map<String, Value>, key: &str) -> bool {
 }
 
 fn weeks_of(map: &Map<String, Value>) -> Vec<i32> {
-    let Some(items) = map.get("weeks").and_then(Value::as_array) else { return Vec::new() };
-    let mut weeks: Vec<i32> = items.iter().filter_map(|w| opt_int_of(w, -1).filter(|v| *v > 0)).collect();
+    let Some(items) = map.get("weeks").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut weeks: Vec<i32> = items
+        .iter()
+        .filter_map(|w| opt_int_of(w, -1).filter(|v| *v > 0))
+        .collect();
     weeks.sort_unstable();
     weeks.dedup();
     weeks
@@ -48,16 +53,24 @@ fn opt_int_of(value: &Value, fallback: i32) -> Option<i32> {
 pub fn generate(source: &str) -> Vec<Course> {
     let text = c::trim(source);
     let items: Vec<Value> = if text.starts_with('{') {
-        let Some(root) = orgjson::strict_object(text) else { return Vec::new() };
+        let Some(root) = orgjson::strict_object(text) else {
+            return Vec::new();
+        };
         if !opt_boolean(&root, "sleepySgAsset") {
             return Vec::new();
         }
         // JSONObject.getString("coursesJson"): 缺失或非字符串 → JSONException → 空。
-        let Some(raw) = root.get("coursesJson").and_then(Value::as_str) else { return Vec::new() };
-        let Some(items) = orgjson::strict_array(raw) else { return Vec::new() };
+        let Some(raw) = root.get("coursesJson").and_then(Value::as_str) else {
+            return Vec::new();
+        };
+        let Some(items) = orgjson::strict_array(raw) else {
+            return Vec::new();
+        };
         items
     } else {
-        let Some(items) = orgjson::strict_array(text) else { return Vec::new() };
+        let Some(items) = orgjson::strict_array(text) else {
+            return Vec::new();
+        };
         items
     };
 
@@ -70,7 +83,10 @@ pub fn generate(source: &str) -> Vec<Course> {
         }
         let custom_time = opt_boolean(o, "isCustomTime");
         let (start_time, end_time) = if custom_time {
-            (c::trim(&c::opt_string(o, "customStartTime")).to_string(), c::trim(&c::opt_string(o, "customEndTime")).to_string())
+            (
+                c::trim(&c::opt_string(o, "customStartTime")).to_string(),
+                c::trim(&c::opt_string(o, "customEndTime")).to_string(),
+            )
         } else {
             (String::new(), String::new())
         };
@@ -106,7 +122,15 @@ pub fn generate(source: &str) -> Vec<Course> {
     out
 }
 
-fn to_courses(name: &str, teacher: &str, room: &str, day: i32, ps: i32, pe: i32, weeks: &[i32]) -> Vec<Course> {
+fn to_courses(
+    name: &str,
+    teacher: &str,
+    room: &str,
+    day: i32,
+    ps: i32,
+    pe: i32,
+    weeks: &[i32],
+) -> Vec<Course> {
     let start = weeks[0];
     let end = *weeks.last().unwrap();
     let span = end - start;
@@ -143,7 +167,17 @@ fn contiguous_runs(weeks: &[i32]) -> Vec<(i32, i32)> {
     runs
 }
 
-fn course(name: &str, teacher: &str, room: &str, day: i32, ps: i32, pe: i32, a: i32, b: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    teacher: &str,
+    room: &str,
+    day: i32,
+    ps: i32,
+    pe: i32,
+    a: i32,
+    b: i32,
+    ty: i32,
+) -> Course {
     let mut course = Course::new(name, room, teacher, day, ps, pe, a, b);
     course.course_type = ty;
     course
@@ -151,8 +185,14 @@ fn course(name: &str, teacher: &str, room: &str, day: i32, ps: i32, pe: i32, a: 
 
 /// confidence: 标记信封 或 trim 后以 "[" 开头且含 "day"/"weeks" 键文字 → 90, 否则 0。
 pub fn confidence(source: &str) -> i32 {
-    let marked = orgjson::strict_object(source).map(|root| opt_boolean(&root, "sleepySgAsset")).unwrap_or(false);
-    if marked || (c::trim(source).starts_with('[') && source.contains("\"day\"") && source.contains("\"weeks\"")) {
+    let marked = orgjson::strict_object(source)
+        .map(|root| opt_boolean(&root, "sleepySgAsset"))
+        .unwrap_or(false);
+    if marked
+        || (c::trim(source).starts_with('[')
+            && source.contains("\"day\"")
+            && source.contains("\"weeks\""))
+    {
         90
     } else {
         0

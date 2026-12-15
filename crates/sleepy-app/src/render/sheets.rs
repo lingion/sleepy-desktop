@@ -122,7 +122,12 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
     ui.add(egui::Label::new(job))
 }
 
-fn truncate_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) -> egui::Response {
+fn truncate_label(
+    ui: &mut egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: Color32,
+) -> egui::Response {
     let mut format = text_format(token);
     format.color = color;
     let job = egui::text::LayoutJob::single_section(text.to_string(), format);
@@ -143,7 +148,12 @@ fn paint_time_chip(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, text: &str) {
         .corner_radius(time_chip_corner())
         .inner_margin(egui::Margin::symmetric(12, 6))
         .show(ui, |ui| {
-            styled_label(ui, text, TypeToken::LabelMedium, scheme.on_secondary_container);
+            styled_label(
+                ui,
+                text,
+                TypeToken::LabelMedium,
+                scheme.on_secondary_container,
+            );
         });
 }
 
@@ -205,8 +215,11 @@ fn paint_default_top(
                     let min_h = DEFAULT_TOP_ROW_MIN_HEIGHT_DP;
                     ui.set_min_height(min_h);
                     ui.add_space(8.0);
-                    let radio_color =
-                        if row.selected { scheme.primary } else { scheme.on_surface_variant };
+                    let radio_color = if row.selected {
+                        scheme.primary
+                    } else {
+                        scheme.on_surface_variant
+                    };
                     paint_radio(ui, row.selected, radio_color);
                     truncate_label(ui, &row.label, TypeToken::BodyMedium, scheme.on_surface);
                     ui.add_space(8.0);
@@ -218,7 +231,11 @@ fn paint_default_top(
                 egui::Sense::click(),
             );
             if interact.clicked() {
-                change = Some(select_default_top(&section.cluster_key, row.rep_id, saved_rep_id));
+                change = Some(select_default_top(
+                    &section.cluster_key,
+                    row.rep_id,
+                    saved_rep_id,
+                ));
             }
         }
     });
@@ -241,7 +258,12 @@ pub fn show_course_detail_sheet(
     // SheetHeader(:252-274): bg 决议 + pad 16/16/12/16, titleLarge maxLines3。
     egui::Frame::new()
         .fill(header_background(scheme, style, glass_host_present))
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 16, bottom: 12 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: 12,
+        })
         .show(ui, |ui| {
             styled_label(ui, &sheet.title, TypeToken::TitleLarge, scheme.on_surface);
         });
@@ -299,7 +321,12 @@ pub fn show_share_sheet(
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
-            styled_label(ui, SHARE_SHEET_TITLE, TypeToken::TitleMedium, scheme.on_surface);
+            styled_label(
+                ui,
+                SHARE_SHEET_TITLE,
+                TypeToken::TitleMedium,
+                scheme.on_surface,
+            );
         });
     let entries = share_entries();
     for (index, entry) in entries.iter().enumerate() {
@@ -311,7 +338,8 @@ pub fn show_share_sheet(
                 egui::Sense::hover(),
             );
             let line = rect.shrink2(egui::vec2(16.0, 0.0));
-            ui.painter().rect_filled(line, 0.0, share_divider_color(scheme));
+            ui.painter()
+                .rect_filled(line, 0.0, share_divider_color(scheme));
         }
         let clicked = if settings_style.is_glasmio() {
             paint_share_entry_glasmio(ui, scheme, entry.format, entry.title, entry.subtitle)
@@ -369,13 +397,22 @@ fn paint_share_entry_classic(
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         styled_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
-                        styled_label(ui, subtitle, TypeToken::BodySmall, scheme.on_surface_variant);
+                        styled_label(
+                            ui,
+                            subtitle,
+                            TypeToken::BodySmall,
+                            scheme.on_surface_variant,
+                        );
                     });
                 });
         })
         .response;
-    ui.interact(response.rect, ui.scope_id().with(("share", title)), egui::Sense::click())
-        .clicked()
+    ui.interact(
+        response.rect,
+        ui.scope_id().with(("share", title)),
+        egui::Sense::click(),
+    )
+    .clicked()
 }
 
 /// ExportItem glasmio 分支(ExportScreen.kt:591-601): 委托 SettingsPreferenceEntry,
@@ -413,11 +450,20 @@ fn paint_share_entry_glasmio(
                 ui.spacing_mut().item_spacing.y = 4.0;
                 // headingStyle glasmio = labelLarge Medium(:75-107 SettingsLayout)。
                 styled_label(ui, title, TypeToken::LabelLarge, scheme.on_surface);
-                styled_label(ui, subtitle, TypeToken::BodySmall, scheme.on_surface_variant);
+                styled_label(
+                    ui,
+                    subtitle,
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
             });
             ui.add_space(pad);
         })
         .response;
-    ui.interact(response.rect, ui.scope_id().with(("share_glasmio", title)), egui::Sense::click())
-        .clicked()
+    ui.interact(
+        response.rect,
+        ui.scope_id().with(("share_glasmio", title)),
+        egui::Sense::click(),
+    )
+    .clicked()
 }

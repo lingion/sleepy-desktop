@@ -85,7 +85,11 @@ impl Device {
             area: String::new(),
             device_id: String::new(),
             operatorid: String::new(),
-            adid: if adid.is_empty() { adid_from_android_id(android_id) } else { adid.to_string() },
+            adid: if adid.is_empty() {
+                adid_from_android_id(android_id)
+            } else {
+                adid.to_string()
+            },
             did: did.to_string(),
             cuid: cuid_from_android_id(android_id),
         }
@@ -102,7 +106,11 @@ pub const BARE_PATTERN_SRC: &str = "[A-Za-z0-9_-]{8,200}";
 /// Java/Kotlin Regex \s/\d 是 ASCII 口径, Rust regex 默认 Unicode —
 /// 编译时展开为显式 ASCII 类(\s = [ \t\n\x0B\f\r], \d = [0-9])。
 fn java_ascii_regex(src: &str) -> Regex {
-    Regex::new(&src.replace("\\s", "[ \\t\\n\\x0B\\f\\r]").replace("\\d", "[0-9]")).unwrap()
+    Regex::new(
+        &src.replace("\\s", "[ \\t\\n\\x0B\\f\\r]")
+            .replace("\\d", "[0-9]"),
+    )
+    .unwrap()
 }
 
 fn key_pattern() -> &'static Regex {
@@ -172,7 +180,8 @@ pub fn adid_from_android_id(android_id: &str) -> String {
     format!("{prefix}{checksum:08x}")
 }
 
-const RAND10_ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const RAND10_ALPHABET: &[u8; 62] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 /// vendor wakeupGenerateRand10(SecureRandom 模 62; 模偏差与 vendor byte%62 同构)。
 /// 随机源: uuid v4 的 getrandom 字节(协议只要求不可预测随机, 字节分布同构)。
@@ -248,17 +257,22 @@ pub fn get_rc4_key(token: &str, constants: &Constants) -> String {
     let second = crypto::md5_hex(&constants.version_code.to_string());
     let raw = crypto::md5_hex(&format!("[{token}]@"));
     let raw_chars: Vec<char> = raw.chars().collect();
-    let rev = |r: std::ops::Range<usize>| -> String {
-        raw_chars[r].iter().rev().collect()
-    };
-    let reversed = format!("{}{}{}", rev(17..raw_chars.len()), raw_chars[15..17].iter().collect::<String>(), rev(0..15));
+    let rev = |r: std::ops::Range<usize>| -> String { raw_chars[r].iter().rev().collect() };
+    let reversed = format!(
+        "{}{}{}",
+        rev(17..raw_chars.len()),
+        raw_chars[15..17].iter().collect::<String>(),
+        rev(0..15)
+    );
     let mut chars: Vec<char> = format!("{first}{second}{reversed}").chars().collect();
     for i in 0..3 {
         let right = chars.len() - 1 - i;
         chars.swap(i, right);
     }
     let joined: String = chars.iter().collect();
-    let mut output: Vec<char> = format!("{joined}{}", crypto::md5_hex(&joined)).chars().collect();
+    let mut output: Vec<char> = format!("{joined}{}", crypto::md5_hex(&joined))
+        .chars()
+        .collect();
     for i in 0..60 {
         let right = output.len() - 1 - i;
         output.swap(i, right);
@@ -321,7 +335,14 @@ pub fn build_share_request(
     ));
     let server_time = now_ms / 1000;
     let sign = get_sign(
-        &sign_base64(&data_value, common_params, &device.did, &device.nt, server_time, now_ms),
+        &sign_base64(
+            &data_value,
+            common_params,
+            &device.did,
+            &device.nt,
+            server_time,
+            now_ms,
+        ),
         token,
         constants,
     );
@@ -331,7 +352,10 @@ pub fn build_share_request(
         pairs.push(("did".into(), device.did.clone()));
     }
     pairs.push(("nt".into(), device.nt.clone()));
-    let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let refs: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let body = format!(
         "&{}&sign={sign}&_t_={server_time}&kakorrhaphiophobia={now_ms}",
         crypto::form_encode(&refs)
@@ -361,7 +385,10 @@ pub fn extract_sign_b(root: &Value) -> String {
     };
     let data = obj.get("data");
     let candidate = non_empty_string(data)
-        .or_else(|| data.and_then(|d| d.as_object()).and_then(|d| non_empty_string(d.get("data"))))
+        .or_else(|| {
+            data.and_then(|d| d.as_object())
+                .and_then(|d| non_empty_string(d.get("data")))
+        })
         .or_else(|| {
             obj.get("result")
                 .and_then(|r| r.as_object())
@@ -449,7 +476,10 @@ pub(crate) fn kotlinx_int_or_null(el: Option<&Value>) -> Option<i32> {
 /// vendor fetchAndParseData 的 uiConfig.nodes 归一(:338-346)。
 pub fn normalize_nodes(ui_config: &JsonObject) -> BTreeSet<i32> {
     match ui_config.get("nodes") {
-        Some(Value::Array(arr)) => arr.iter().filter_map(|el| kotlinx_int_or_null(Some(el))).collect(),
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|el| kotlinx_int_or_null(Some(el)))
+            .collect(),
         other => {
             if let Some(n) = kotlinx_int_or_null(other) {
                 if n > 0 {
@@ -552,11 +582,19 @@ fn content_or_null_safe(el: Option<&Value>) -> Option<String> {
 /// vendor convertToCourseJsonModel(:382-417): coursesRaw id→courseName 映射 + detail 展开。
 /// id 以 JSON 字面量 content 作键 — 数字与字符串 id 的命中行为与 JS 对象键一致。
 pub fn convert_to_course_json_model(parts: &ShareParts) -> Vec<CourseJson> {
-    let mut course_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut course_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for el in &parts.courses_raw {
-        let Some(course) = el.as_object() else { continue };
-        let Some(id) = primitive_content(course.get("id")) else { continue };
-        course_map.insert(id, content_or_null_safe(course.get("courseName")).unwrap_or_default());
+        let Some(course) = el.as_object() else {
+            continue;
+        };
+        let Some(id) = primitive_content(course.get("id")) else {
+            continue;
+        };
+        course_map.insert(
+            id,
+            content_or_null_safe(course.get("courseName")).unwrap_or_default(),
+        );
     }
     parts
         .course_detail_raw
@@ -638,10 +676,13 @@ pub fn build_schedule_json(parts: &ShareParts) -> String {
     let valid_nodes = normalize_nodes(&parts.ui_config);
     let time_list = convert_time_slots(&parts.time_slots_raw, &valid_nodes);
     // coursesRaw id → courseName(首条命中)
-    let mut course_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut course_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for el in &parts.courses_raw {
         let Some(obj) = el.as_object() else { continue };
-        let Some(id) = primitive_content(obj.get("id")) else { continue };
+        let Some(id) = primitive_content(obj.get("id")) else {
+            continue;
+        };
         if !course_map.contains_key(&id) {
             if let Some(name) = content_or_null_safe2(obj.get("courseName")) {
                 course_map.insert(id, name);
@@ -650,9 +691,15 @@ pub fn build_schedule_json(parts: &ShareParts) -> String {
     }
     let mut courses_json: Vec<String> = Vec::new();
     for el in &parts.course_detail_raw {
-        let Some(detail) = el.as_object() else { continue };
-        let Some(id) = primitive_content(detail.get("id")) else { continue };
-        let Some(course_name) = course_map.get(&id) else { continue };
+        let Some(detail) = el.as_object() else {
+            continue;
+        };
+        let Some(id) = primitive_content(detail.get("id")) else {
+            continue;
+        };
+        let Some(course_name) = course_map.get(&id) else {
+            continue;
+        };
         let (Some(day), Some(start_node), Some(step), Some(start_week), Some(end_week), Some(ty)) = (
             kotlinx_int_or_null(detail.get("day")),
             kotlinx_int_or_null(detail.get("startNode")),
@@ -660,7 +707,9 @@ pub fn build_schedule_json(parts: &ShareParts) -> String {
             kotlinx_int_or_null(detail.get("startWeek")),
             kotlinx_int_or_null(detail.get("endWeek")),
             kotlinx_int_or_null(detail.get("type")),
-        ) else { continue };
+        ) else {
+            continue;
+        };
         let mut s = format!(
             "{{\"name\":{},\"teacher\":{},\"position\":{},\"note\":{},\"day\":{day},\"startNode\":{start_node},\"step\":{step},\"startWeek\":{start_week},\"endWeek\":{end_week},\"type\":{ty}",
             json_escape(course_name),
@@ -678,9 +727,12 @@ pub fn build_schedule_json(parts: &ShareParts) -> String {
         s.push('}');
         courses_json.push(s);
     }
-    let start_date = convert_to_semester_start_date(content_or_null_safe2(parts.ui_config.get("startDate")).as_deref());
+    let start_date = convert_to_semester_start_date(
+        content_or_null_safe2(parts.ui_config.get("startDate")).as_deref(),
+    );
     let max_week = kotlinx_int_or_null(parts.ui_config.get("maxWeek"));
-    let name = content_or_null_safe2(parts.ui_config.get("tableName")).unwrap_or_else(|| "WakeUP 分享课表".into());
+    let name = content_or_null_safe2(parts.ui_config.get("tableName"))
+        .unwrap_or_else(|| "WakeUP 分享课表".into());
     let mut sb = format!("{{\"name\":{}", json_escape(&name));
     if let Some(date) = start_date {
         sb.push_str(&format!(",\"startDate\":{}", json_escape(&date)));

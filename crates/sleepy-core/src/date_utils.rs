@@ -25,10 +25,7 @@ pub(crate) fn parse_pattern_date(s: &str) -> Option<NaiveDate> {
     if parts.next().is_some() {
         return None;
     }
-    if year_str.len() < 4
-        || year_str.len() > 19
-        || !year_str.bytes().all(|b| b.is_ascii_digit())
-    {
+    if year_str.len() < 4 || year_str.len() > 19 || !year_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let fixed2 = |v: &str| v.len() == 2 && v.bytes().all(|b| b.is_ascii_digit());

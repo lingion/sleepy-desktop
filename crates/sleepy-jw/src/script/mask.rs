@@ -108,8 +108,19 @@ pub fn read(raw: &str) -> (String, String) {
             operand = !member
                 && matches!(
                     token.as_str(),
-                    "return" | "throw" | "case" | "delete" | "void" | "typeof" | "new" | "in"
-                        | "instanceof" | "yield" | "await" | "else" | "do"
+                    "return"
+                        | "throw"
+                        | "case"
+                        | "delete"
+                        | "void"
+                        | "typeof"
+                        | "new"
+                        | "in"
+                        | "instanceof"
+                        | "yield"
+                        | "await"
+                        | "else"
+                        | "do"
                 );
         } else if grammar::char_is_java_digit(c) {
             // JwScriptMask.kt:67-71 — numeric token, letterOrDigit + "._" tail.
@@ -136,7 +147,10 @@ pub fn read(raw: &str) -> (String, String) {
                 Some('{') => {
                     objects.push(
                         operand
-                            && !matches!(token.as_str(), "" | ";" | ")" | "=>" | "else" | "try" | "finally" | "do"),
+                            && !matches!(
+                                token.as_str(),
+                                "" | ";" | ")" | "=>" | "else" | "try" | "finally" | "do"
+                            ),
                     );
                     operand = true;
                 }
@@ -163,5 +177,8 @@ pub fn read(raw: &str) -> (String, String) {
             i += 1;
         }
     }
-    (String::from_utf16_lossy(&plain), String::from_utf16_lossy(&code))
+    (
+        String::from_utf16_lossy(&plain),
+        String::from_utf16_lossy(&code),
+    )
 }

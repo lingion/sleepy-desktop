@@ -20,12 +20,14 @@ pub struct CourseGroup {
 impl CourseGroup {
     /// hasSharedTeacherAndRoom(:198-200): 每行 teacher/room trim 后与首行 trim 相等。
     pub fn has_shared_teacher_and_room(&self) -> bool {
-        let Some(first) = self.rows.first() else { return true };
+        let Some(first) = self.rows.first() else {
+            return true;
+        };
         let teacher = kotlin_trim(&first.teacher);
         let room = kotlin_trim(&first.room);
-        self.rows.iter().all(|row| {
-            kotlin_trim(&row.teacher) == teacher && kotlin_trim(&row.room) == room
-        })
+        self.rows
+            .iter()
+            .all(|row| kotlin_trim(&row.teacher) == teacher && kotlin_trim(&row.room) == room)
     }
 }
 
@@ -42,7 +44,10 @@ pub fn group_courses_for_list(courses: &[Course]) -> Vec<CourseGroup> {
         if let Some(group) = groups.iter_mut().find(|g| g.name == key) {
             group.rows.push(course.clone());
         } else {
-            groups.push(CourseGroup { name: key, rows: vec![course.clone()] });
+            groups.push(CourseGroup {
+                name: key,
+                rows: vec![course.clone()],
+            });
         }
     }
     // Kotlin sortedWith 稳定: 等键组保持首现序。

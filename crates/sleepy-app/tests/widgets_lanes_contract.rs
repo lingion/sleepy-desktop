@@ -59,7 +59,9 @@ fn user_day2() -> Vec<Course> {
 }
 
 fn row_ids(rows: &[WeekLaneRow]) -> Vec<Vec<i64>> {
-    rows.iter().map(|r| r.courses.iter().map(|c| c.id).collect()).collect()
+    rows.iter()
+        .map(|r| r.courses.iter().map(|c| c.id).collect())
+        .collect()
 }
 
 #[test]
@@ -69,7 +71,11 @@ fn rows_day1_chain7_every_course_exactly_once() {
     assert_eq!(rows[0].courses.len(), 7);
     let ids: Vec<i64> = rows[0].courses.iter().map(|c| c.id).collect();
     // sortedBy(startNode) 稳定: 同节点平手保持区域内 (step升,id升) 序 → 课2(step3)先于课1(step4)。
-    assert_eq!(ids, vec![2, 1, 3, 4, 5, 6, 7], "行内按 startNode 升序(稳定平手)");
+    assert_eq!(
+        ids,
+        vec![2, 1, 3, 4, 5, 6, 7],
+        "行内按 startNode 升序(稳定平手)"
+    );
     assert_eq!(rows[0].lane_of.len(), 7);
 }
 
@@ -152,7 +158,10 @@ fn grid_chain7_user_real_data_two_lanes() {
 
 #[test]
 fn grid_mixed_conflict_and_solo() {
-    let rects = grid_day_lanes(&[course(1, 1, 1, 2), course(2, 1, 1, 2), course(3, 1, 5, 1)], None);
+    let rects = grid_day_lanes(
+        &[course(1, 1, 1, 2), course(2, 1, 1, 2), course(3, 1, 5, 1)],
+        None,
+    );
     let by_id = |id: i64| rects.iter().find(|r| r.course.id == id).unwrap();
     assert_eq!(by_id(3).lane_width_fraction.to_bits(), 1.0f32.to_bits());
     assert_eq!(by_id(1).lane_width_fraction.to_bits(), 0.5f32.to_bits());
@@ -161,7 +170,10 @@ fn grid_mixed_conflict_and_solo() {
 
 #[test]
 fn grid_output_sorted_by_start_node() {
-    let rects = grid_day_lanes(&[course(9, 1, 5, 1), course(1, 1, 1, 1), course(5, 1, 3, 1)], None);
+    let rects = grid_day_lanes(
+        &[course(9, 1, 5, 1), course(1, 1, 1, 1), course(5, 1, 3, 1)],
+        None,
+    );
     let ids: Vec<i64> = rects.iter().map(|r| r.course.id).collect();
     assert_eq!(ids, vec![1, 5, 9]);
 }
@@ -171,7 +183,10 @@ const TJ37: &str = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start
 #[test]
 fn time_domain_zero_intersection_stays_two_rows() {
     // issue #37 报障: 9:45 下课的非标准课与 16:40 课时间零交集, 不得因占位节点相同成假冲突。
-    let courses = vec![own_course(1, "08:20", "09:45"), own_course(2, "16:40", "16:50")];
+    let courses = vec![
+        own_course(1, "08:20", "09:45"),
+        own_course(2, "16:40", "16:50"),
+    ];
     let with_time = week_lane_rows(&courses, Some(TJ37));
     assert_eq!(with_time.len(), 2, "时间域: 两行独立");
     assert!(with_time.iter().all(|r| r.lane_count == 1));
@@ -180,7 +195,10 @@ fn time_domain_zero_intersection_stays_two_rows() {
 #[test]
 fn node_domain_merges_same_placeholder_nodes_as_baseline_defect() {
     // 对照(缺陷保留): 节点域旧路径不带 timeJson → 同占位节点必成假冲突 1 行 2 栏。
-    let courses = vec![own_course(1, "08:20", "09:45"), own_course(2, "16:40", "16:50")];
+    let courses = vec![
+        own_course(1, "08:20", "09:45"),
+        own_course(2, "16:40", "16:50"),
+    ];
     let by_node = week_lane_rows(&courses, None);
     assert_eq!(by_node.len(), 1, "节点域: 同占位节点 → 1 行");
     assert_eq!(by_node[0].lane_count, 2);
@@ -205,7 +223,10 @@ fn partition_invariant_each_course_exactly_once_in_any_input() {
     courses.push(course(30, 3, 1, 1));
     courses.push(course(31, 3, 2, 1));
     let rows = week_lane_rows(&courses, None);
-    let mut seen: Vec<i64> = rows.iter().flat_map(|r| r.courses.iter().map(|c| c.id)).collect();
+    let mut seen: Vec<i64> = rows
+        .iter()
+        .flat_map(|r| r.courses.iter().map(|c| c.id))
+        .collect();
     seen.sort();
     let mut expected: Vec<i64> = courses.iter().map(|c| c.id).collect();
     expected.sort();

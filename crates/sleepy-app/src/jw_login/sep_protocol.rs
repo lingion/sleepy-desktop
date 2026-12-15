@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use crate::jw_login::config::uri_host;
 use crate::jw_login::cookies::{
-    hop_decision, should_proxy, sync_set_cookies, CookieJar, HopDecision,
-    SEP_CONNECT_TIMEOUT_MS, SEP_HOST, SEP_READ_TIMEOUT_MS,
+    hop_decision, should_proxy, sync_set_cookies, CookieJar, HopDecision, SEP_CONNECT_TIMEOUT_MS,
+    SEP_HOST, SEP_READ_TIMEOUT_MS,
 };
 
 /// 自定义 scheme (wry 注册名)。SEP 域初始/域内导航 URL 前缀替换用。
@@ -261,21 +261,35 @@ pub fn handle_sep_request<J: CookieJar + ?Sized>(
         follow_redirects: false,
     };
     match execute_sep(&request, jar, transport) {
-        Ok(SepProxyResponse::Serve { status, mime, encoding, body, .. }) => {
-            wry::http::Response::builder()
-                .status(status)
-                .header("Content-Type", content_type_header(&mime, encoding.as_deref()))
-                .body(body)
-                .unwrap_or_else(|_| native_fallback(&https_url))
-        }
-        Ok(SepProxyResponse::LeaveHostRedirect { location, mime, encoding, body, .. }) => {
-            wry::http::Response::builder()
-                .status(302)
-                .header("Location", location)
-                .header("Content-Type", content_type_header(&mime, encoding.as_deref()))
-                .body(body)
-                .unwrap_or_else(|_| native_fallback(&https_url))
-        }
+        Ok(SepProxyResponse::Serve {
+            status,
+            mime,
+            encoding,
+            body,
+            ..
+        }) => wry::http::Response::builder()
+            .status(status)
+            .header(
+                "Content-Type",
+                content_type_header(&mime, encoding.as_deref()),
+            )
+            .body(body)
+            .unwrap_or_else(|_| native_fallback(&https_url)),
+        Ok(SepProxyResponse::LeaveHostRedirect {
+            location,
+            mime,
+            encoding,
+            body,
+            ..
+        }) => wry::http::Response::builder()
+            .status(302)
+            .header("Location", location)
+            .header(
+                "Content-Type",
+                content_type_header(&mime, encoding.as_deref()),
+            )
+            .body(body)
+            .unwrap_or_else(|_| native_fallback(&https_url)),
         Err(_) => native_fallback(&https_url),
     }
 }
@@ -311,11 +325,17 @@ impl SepTransport for ReqwestSepTransport {
             .headers()
             .iter()
             .filter_map(|(k, v)| {
-                v.to_str().ok().map(|v| (k.as_str().to_string(), v.to_string()))
+                v.to_str()
+                    .ok()
+                    .map(|v| (k.as_str().to_string(), v.to_string()))
             })
             .collect();
         let body = resp.bytes().map_err(|e| e.to_string())?.to_vec();
-        Ok(SepTransportResponse { status, headers, body })
+        Ok(SepTransportResponse {
+            status,
+            headers,
+            body,
+        })
     }
 }
 
@@ -340,7 +360,9 @@ pub fn attach_sep_protocol(
                 .headers()
                 .iter()
                 .filter_map(|(k, v)| {
-                    v.to_str().ok().map(|v| (k.as_str().to_string(), v.to_string()))
+                    v.to_str()
+                        .ok()
+                        .map(|v| (k.as_str().to_string(), v.to_string()))
                 })
                 .collect();
             let response = match jar.lock() {

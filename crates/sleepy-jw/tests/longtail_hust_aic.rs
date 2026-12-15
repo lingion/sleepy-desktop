@@ -34,8 +34,16 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, html: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, html).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(html, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, html).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(html, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
@@ -63,7 +71,11 @@ fn hust_preserves_teacher_room_and_target_per_arrangement_including_repeated_nam
                 detail("6-8周 星期日 9-10节", "李老师", "B202")
             )
         ),
-        hust_block("计算机&amp;基础", "二班", &detail("5-5周 星期三 5-6节", "王老师", "C303"))
+        hust_block(
+            "计算机&amp;基础",
+            "二班",
+            &detail("5-5周 星期三 5-6节", "王老师", "C303")
+        )
     );
     let mut expected = Vec::new();
     for w in 1..=3 {
@@ -99,7 +111,11 @@ fn hust_missing_labels_invalid_weeks_or_incomplete_detail_cannot_borrow_precedin
             )
         )
     );
-    verify("hust", &html, &["课程|U|B|5|3|9|开课对象：一班".to_string()]);
+    verify(
+        "hust",
+        &html,
+        &["课程|U|B|5|3|9|开课对象：一班".to_string()],
+    );
 }
 
 fn aic_course(name: &str, teacher: &str, room: &str, weeks: Option<&str>) -> String {
@@ -128,7 +144,9 @@ fn aic_selects_semester_table_and_preserves_empty_rows_and_columns_as_single_per
         aic_course("课程乙", "李", "B", Some("第12周")),
         aic_course("课程甲", "王", "C", Some("第6周"))
     ));
-    let html = format!("{weekly}<script>getSchedule.do()</script>{semester}<script>getScheduleNew.do()</script>");
+    let html = format!(
+        "{weekly}<script>getSchedule.do()</script>{semester}<script>getScheduleNew.do()</script>"
+    );
     let mut expected: Vec<String> = [1, 3, 5, 8, 10]
         .iter()
         .map(|w| format!("课程甲|张|A|1|1|{w}|"))
@@ -147,12 +165,18 @@ fn aic_weekly_table_or_missing_week_detail_cannot_fabricate_a_semester() {
         "<tr><td>1</td><td>{}</td></tr>",
         aic_course("课程", "T", "A", None)
     ));
-    for html in [weekly.clone(), format!("{weekly}<script>getScheduleNew.do()</script>")] {
+    for html in [
+        weekly.clone(),
+        format!("{weekly}<script>getScheduleNew.do()</script>"),
+    ] {
         assert!(select_best(&html, Some("aic")).0.is_empty(), "{html}");
         let out = parser_for("aic", &html).unwrap();
         assert!(out.courses.is_empty());
         let exception = out.exception.unwrap_or_default();
-        assert!(exception.starts_with("IllegalArgumentException"), "{exception}");
+        assert!(
+            exception.starts_with("IllegalArgumentException"),
+            "{exception}"
+        );
         assert!(exception.contains("请选择学期课表后再导入"), "{exception}");
     }
 }
@@ -186,5 +210,9 @@ fn aic_last_bounded_row_is_preserved_and_oversized_row_is_rejected() {
         vec![Course::new("实验", "实训楼", "张老师", 1, 366, 366, 2, 3)],
         sleepy_jw::parsers::aic::generate_result(&aic_bounds_table(366)).unwrap()
     );
-    assert!(sleepy_jw::parsers::aic::generate_result(&aic_bounds_table(367)).unwrap().is_empty());
+    assert!(
+        sleepy_jw::parsers::aic::generate_result(&aic_bounds_table(367))
+            .unwrap()
+            .is_empty()
+    );
 }

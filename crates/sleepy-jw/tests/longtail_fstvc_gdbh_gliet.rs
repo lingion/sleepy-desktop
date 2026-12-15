@@ -16,7 +16,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 continue;
             }
             for node in r.start_node..=r.end_node {
-                out.push(format!("{}|{}|{}|{}|{node}|{week}", r.name, r.teacher, r.room, r.day));
+                out.push(format!(
+                    "{}|{}|{}|{}|{node}|{week}",
+                    r.name, r.teacher, r.room, r.day
+                ));
             }
         }
     }
@@ -29,7 +32,11 @@ fn verify(ty: &str, source: &str, expected: &[String]) -> Vec<Course> {
     want.sort();
     let rows = parser_for(ty, source).unwrap().courses;
     assert_eq!(want, occurrences(&rows), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
@@ -43,7 +50,9 @@ fn verify(ty: &str, source: &str, expected: &[String]) -> Vec<Course> {
     };
     assert_eq!(
         rows,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     rows
 }
@@ -64,7 +73,9 @@ fn envelope(rows: &[String]) -> String {
 
 #[test]
 fn gdbh_weekday_and_six_period_pairs_are_distinct_from_teaching_weeks() {
-    let mut rows: Vec<String> = (1..=6).map(|i| gdbh(&i.to_string(), &i.to_string(), "9", "10", "电子技术")).collect();
+    let mut rows: Vec<String> = (1..=6)
+        .map(|i| gdbh(&i.to_string(), &i.to_string(), "9", "10", "电子技术"))
+        .collect();
     rows.push(gdbh("7", "6", "14", "14", "电子技术").replace("\"name\":\"张\"", "\"name\":null"));
     let source = envelope(&rows);
     let mut expected: Vec<String> = Vec::new();
@@ -94,7 +105,11 @@ fn gdbh_does_not_manufacture_default_weeks_or_clamp_malformed_fields() {
         gdbh("1", "1", "\"1.0\"", "4", "电子技术"),
         gdbh("2", "3", "7", "7", "有效课"),
     ]);
-    verify("gdbh", &source, &strs(["有效课|张|海教楼|2|5|7", "有效课|张|海教楼|2|6|7"]));
+    verify(
+        "gdbh",
+        &source,
+        &strs(["有效课|张|海教楼|2|5|7", "有效课|张|海教楼|2|6|7"]),
+    );
 }
 
 fn fstvc(name: &str, week: &str, day: &str, nodes: &str, teacher: &str, room: &str) -> String {
@@ -138,7 +153,11 @@ fn fstvc_ignores_injected_cached_nodes_and_rejects_invalid_coordinates() {
         fstvc("倒序", "1", "1", "4-2", "\"李\"", "\"实训楼\""),
         fstvc("负节", "1", "1", "-1-2", "\"李\"", "\"实训楼\""),
     );
-    verify("fstvc", &source, &strs(["有效课|李|实训楼|2|3|7", "有效课|李|实训楼|2|4|7"]));
+    verify(
+        "fstvc",
+        &source,
+        &strs(["有效课|李|实训楼|2|3|7", "有效课|李|实训楼|2|4|7"]),
+    );
 }
 
 fn gliet(rows: &[Vec<&str>]) -> String {
@@ -150,7 +169,10 @@ fn gliet(rows: &[Vec<&str>]) -> String {
                 "<tr><td>第{}、{}节</td>{}</tr>",
                 i * 2 + 1,
                 i * 2 + 2,
-                cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>()
+                cells
+                    .iter()
+                    .map(|c| format!("<td>{c}</td>"))
+                    .collect::<String>()
             )
         })
         .collect();
@@ -182,10 +204,20 @@ fn gliet_keeps_all_course_blocks_and_per_arrangement_rooms() {
 #[test]
 fn gliet_source_positional_contract_has_single_11th_and_13th_periods() {
     let rows: Vec<Vec<&str>> = (0..7)
-        .map(|i| vec![if i < 5 { "" } else { "<div>课号:101张<br>晚课<br>(9)A</div>" }])
+        .map(|i| {
+            vec![if i < 5 {
+                ""
+            } else {
+                "<div>课号:101张<br>晚课<br>(9)A</div>"
+            }]
+        })
         .collect();
     let source = gliet(&rows);
-    verify("gliet", &source, &strs(["晚课|张|A|1|11|9", "晚课|张|A|1|13|9"]));
+    verify(
+        "gliet",
+        &source,
+        &strs(["晚课|张|A|1|11|9", "晚课|张|A|1|13|9"]),
+    );
 }
 
 #[test]
@@ -213,7 +245,11 @@ fn production_paged_collectors_preserve_every_original_occurrence_through_draft(
         let mut expected: Vec<String> = Vec::new();
         for i in 0..65 {
             let nodes: Vec<i32> = if ty == "fstvc" {
-                if i % 2 == 0 { vec![3, 4] } else { vec![11, 12] }
+                if i % 2 == 0 {
+                    vec![3, 4]
+                } else {
+                    vec![11, 12]
+                }
             } else {
                 vec![(i % 6) * 2 + 1, (i % 6) * 2 + 2]
             };
@@ -228,18 +264,28 @@ fn production_paged_collectors_preserve_every_original_occurrence_through_draft(
 
 #[test]
 fn fstvc_catalog_uses_native_protocol_only_for_former_placeholders() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
-    for name in ["福州职业技术学院", "福州软件职业技术学院", "福建体育职业技术学院"] {
+    let schools =
+        sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
+    for name in [
+        "福州职业技术学院",
+        "福州软件职业技术学院",
+        "福建体育职业技术学院",
+    ] {
         let matches: Vec<_> = schools.iter().filter(|s| s.name == name).collect();
         assert_eq!(1, matches.len(), "{name}");
         assert_eq!(Some("fstvc".to_string()), matches[0].ty, "{name}");
         assert!(matches[0].is_unverified(), "{name}");
     }
-    let fjxx: Vec<_> = schools.iter().filter(|s| s.name == "福建信息职业技术学院").collect();
+    let fjxx: Vec<_> = schools
+        .iter()
+        .filter(|s| s.name == "福建信息职业技术学院")
+        .collect();
     assert_eq!(1, fjxx.len());
     assert_eq!(Some("sg_asset".to_string()), fjxx[0].ty);
     // 2026-12-02: 无入口 URL 的行被剪除; 条目必须缺席或仍 pending 且无 URL。
-    let private_entry = schools.iter().find(|s| s.name == "桂林电子科技大学北海校区");
+    let private_entry = schools
+        .iter()
+        .find(|s| s.name == "桂林电子科技大学北海校区");
     assert!(private_entry.is_none() || private_entry.unwrap().status == "pending");
     assert!(private_entry.is_none() || private_entry.unwrap().url.is_empty());
 }

@@ -80,9 +80,15 @@ fn duplicate_entry_zip(name: &str, first: &[u8], second: &[u8]) -> Vec<u8> {
 #[test]
 fn write_and_read_preserves_manifest_and_module_json() {
     let modules = indexmap::IndexMap::from([
-        (MigrationModule::Preferences, "{\"theme\":\"dark\"}".to_string()),
+        (
+            MigrationModule::Preferences,
+            "{\"theme\":\"dark\"}".to_string(),
+        ),
         (MigrationModule::Database, "{\"tables\":[]}".to_string()),
-        (MigrationModule::PersistedState, "{\"drafts\":[]}".to_string()),
+        (
+            MigrationModule::PersistedState,
+            "{\"drafts\":[]}".to_string(),
+        ),
     ]);
     let bytes = package::write(&modules, 1234).unwrap();
     let result = package::read(&bytes).unwrap();
@@ -107,7 +113,10 @@ fn unknown_module_is_reported_and_ignored() {
         ..Default::default()
     };
     let bytes = zip_bytes(&[
-        ("manifest.json", package::encode_manifest(&manifest).as_bytes()),
+        (
+            "manifest.json",
+            package::encode_manifest(&manifest).as_bytes(),
+        ),
         ("modules/future_settings.json", b"{\"value\":true}"),
     ]);
     let result = package::read(&bytes).unwrap();
@@ -123,8 +132,7 @@ fn invalid_bytes_are_rejected_before_import() {
 
 #[test]
 fn database_selection_receives_persisted_state_dependency() {
-    let resolved =
-        MigrationModuleDeps::resolve(&[MigrationModule::Database].into_iter().collect());
+    let resolved = MigrationModuleDeps::resolve(&[MigrationModule::Database].into_iter().collect());
     assert_eq!(
         resolved,
         [MigrationModule::Database, MigrationModule::PersistedState]
@@ -136,10 +144,7 @@ fn database_selection_receives_persisted_state_dependency() {
 #[test]
 fn write_requires_at_least_one_module() {
     let err = package::write(&indexmap::IndexMap::new(), 0).unwrap_err();
-    assert_eq!(
-        err.message(),
-        "migration package needs at least one module"
-    );
+    assert_eq!(err.message(), "migration package needs at least one module");
 }
 
 #[test]
@@ -161,7 +166,10 @@ fn duplicate_entry_is_rejected() {
     // 手工容器保留重名条目: 写入器预检不能吞掉读取器的 duplicate 契约。
     let bytes = duplicate_entry_zip("modules/preferences.json", b"{}", b"{}");
     let err = package::read(&bytes).unwrap_err();
-    assert_eq!(err.message(), "duplicate zip entry: modules/preferences.json");
+    assert_eq!(
+        err.message(),
+        "duplicate zip entry: modules/preferences.json"
+    );
 }
 
 #[test]
@@ -186,7 +194,10 @@ fn unknown_format_is_rejected() {
         modules: vec![],
         ..Default::default()
     };
-    let bytes = zip_bytes(&[("manifest.json", package::encode_manifest(&manifest).as_bytes())]);
+    let bytes = zip_bytes(&[(
+        "manifest.json",
+        package::encode_manifest(&manifest).as_bytes(),
+    )]);
     let err = package::read(&bytes).unwrap_err();
     assert_eq!(err.message(), "unknown backup format: sleepy-v1");
 }
@@ -199,7 +210,10 @@ fn newer_version_is_rejected() {
         modules: vec![],
         ..Default::default()
     };
-    let bytes = zip_bytes(&[("manifest.json", package::encode_manifest(&manifest).as_bytes())]);
+    let bytes = zip_bytes(&[(
+        "manifest.json",
+        package::encode_manifest(&manifest).as_bytes(),
+    )]);
     let err = package::read(&bytes).unwrap_err();
     assert_eq!(err.message(), "backup made by newer Sleepy (v2)");
 }
@@ -212,7 +226,10 @@ fn older_version_is_accepted() {
         modules: vec![],
         ..Default::default()
     };
-    let bytes = zip_bytes(&[("manifest.json", package::encode_manifest(&manifest).as_bytes())]);
+    let bytes = zip_bytes(&[(
+        "manifest.json",
+        package::encode_manifest(&manifest).as_bytes(),
+    )]);
     assert!(package::read(&bytes).is_ok());
 }
 
@@ -239,7 +256,10 @@ fn module_entry_names_match_android() {
     assert_eq!(MigrationModule::Database.entry_name(), "database");
     assert_eq!(MigrationModule::Preferences.entry_name(), "preferences");
     assert_eq!(MigrationModule::Widgets.entry_name(), "widgets");
-    assert_eq!(MigrationModule::PersistedState.entry_name(), "persisted_state");
+    assert_eq!(
+        MigrationModule::PersistedState.entry_name(),
+        "persisted_state"
+    );
     assert_eq!(MigrationModule::Credentials.entry_name(), "credentials");
     assert_eq!(
         MigrationModule::from_entry_name("persisted_state"),

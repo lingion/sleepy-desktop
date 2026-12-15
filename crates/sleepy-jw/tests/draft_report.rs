@@ -20,7 +20,9 @@ fn school() -> School {
     }
 }
 
-fn date() -> NaiveDate { NaiveDate::from_ymd_opt(2026, 10, 18).unwrap() }
+fn date() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 10, 18).unwrap()
+}
 
 // ---- JwImportReportTest ----
 
@@ -54,14 +56,20 @@ fn report_never_contains_user_credentials_or_account_values() {
 
 #[test]
 fn protocol_falls_back_to_raw_type_when_display_name_has_no_entry() {
-    let weird = School { ty: Some("brand_new_protocol".into()), ..school() };
+    let weird = School {
+        ty: Some("brand_new_protocol".into()),
+        ..school()
+    };
     let text = JwImportReport::build(&weird, 5, "1.0.62", 10062, date());
     assert!(text.contains("brand_new_protocol"));
 }
 
 #[test]
 fn null_protocol_renders_as_unknown_placeholder() {
-    let no_type = School { ty: None, ..school() };
+    let no_type = School {
+        ty: None,
+        ..school()
+    };
     let text = JwImportReport::build(&no_type, 5, "1.0.62", 10062, date());
     assert!(text.contains(JwImportReport::UNKNOWN));
     assert!(text.contains("unknown (unknown)"));
@@ -69,7 +77,10 @@ fn null_protocol_renders_as_unknown_placeholder() {
 
 #[test]
 fn grad_unverified_school_keeps_its_status_in_the_report() {
-    let grad = School { status: STATUS_GRAD_UNVERIFIED.into(), ..school() };
+    let grad = School {
+        status: STATUS_GRAD_UNVERIFIED.into(),
+        ..school()
+    };
     let text = JwImportReport::build(&grad, 12, "1.0.62", 10062, date());
     assert!(text.contains(STATUS_GRAD_UNVERIFIED));
     assert!(text.contains("grad_unverified"));
@@ -113,13 +124,34 @@ fn neu_fetch_js_follows_the_mobile_schedule_api_sequence() {
 fn entity_mapper_must_reject_invalid_coordinates_rather_than_move_courses() {
     let valid = Course::new("课", "", "", 3, 5, 6, 2, 8);
     let invalid = [
-        Course { day: 0, ..valid.clone() },
-        Course { day: 8, ..valid.clone() },
-        Course { start_node: 0, ..valid.clone() },
-        Course { end_node: 4, ..valid.clone() },
-        Course { start_week: 0, ..valid.clone() },
-        Course { end_week: 1, ..valid.clone() },
-        Course { course_type: 3, ..valid.clone() },
+        Course {
+            day: 0,
+            ..valid.clone()
+        },
+        Course {
+            day: 8,
+            ..valid.clone()
+        },
+        Course {
+            start_node: 0,
+            ..valid.clone()
+        },
+        Course {
+            end_node: 4,
+            ..valid.clone()
+        },
+        Course {
+            start_week: 0,
+            ..valid.clone()
+        },
+        Course {
+            end_week: 1,
+            ..valid.clone()
+        },
+        Course {
+            course_type: 3,
+            ..valid.clone()
+        },
     ];
     for course in &invalid {
         let err = to_course_entities(std::slice::from_ref(course), 1, "#FF123456")

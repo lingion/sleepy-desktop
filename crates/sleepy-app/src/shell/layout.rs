@@ -106,9 +106,15 @@ pub fn split_panes(current: crate::shell::tabs::Tab) -> SplitPanes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RailItem {
     /// 合成跑道胶囊: 课表 + 派生当前 tab, 强高亮。
-    Combined { tab: crate::shell::tabs::Tab, selected: bool },
+    Combined {
+        tab: crate::shell::tabs::Tab,
+        selected: bool,
+    },
     /// 普通 NavigationRailItem 单图标。
-    Plain { tab: crate::shell::tabs::Tab, selected: bool },
+    Plain {
+        tab: crate::shell::tabs::Tab,
+        selected: bool,
+    },
 }
 
 impl RailItem {
@@ -131,9 +137,15 @@ pub fn rail_items(current: crate::shell::tabs::Tab) -> [RailItem; 3] {
     let effective = effective_right_tab(current);
     [Tab::Today, Tab::Manage, Tab::Mine].map(|tab| {
         if tab == effective {
-            RailItem::Combined { tab, selected: true }
+            RailItem::Combined {
+                tab,
+                selected: true,
+            }
         } else {
-            RailItem::Plain { tab, selected: false }
+            RailItem::Plain {
+                tab,
+                selected: false,
+            }
         }
     })
 }

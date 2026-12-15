@@ -7,18 +7,28 @@
 
 use sleepy_app::screens::manage::edit_table::{
     assignment_cards_per_row, auto_derive_sync, break_display_label, duration_display_label,
-    merge_auto_rows, number_field_input, remap_assignments_after_deletion,
-    TimeSlotEditorMode, TimeSlotEditorSession,
+    merge_auto_rows, number_field_input, remap_assignments_after_deletion, TimeSlotEditorMode,
+    TimeSlotEditorSession,
 };
 use sleepy_core::time_table::{EdgeClass, TimeSlotRow};
 use sleepy_jw::pipeline::smart_config::{BreakOption, DurationOption, SmartPeriodConfig};
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 fn edge(node: i32, start: &str, end: &str, class: EdgeClass) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: Some(class) }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: Some(class),
+    }
 }
 
 // ===== mergeAutoRows(TimeSlotEditor.kt:114-137) =====
@@ -82,7 +92,10 @@ fn android_merge_auto_rows_appends_extra_derived_rows_at_tail() {
     ];
     let merged = merge_auto_rows(&existing, &derived);
     assert_eq!(3, merged.len());
-    assert_eq!(vec![1, 2, 3], merged.iter().map(|r| r.node).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 2, 3],
+        merged.iter().map(|r| r.node).collect::<Vec<_>>()
+    );
     assert_eq!("10:50", merged[2].start);
 }
 
@@ -94,7 +107,11 @@ fn android_switch_to_auto_keeps_matching_stored_config() {
         start_time: "08:00".into(),
         period_minutes: 45,
         total_periods: 2,
-        durations: vec![DurationOption { minutes: 30, is_long: false, label: Some("自习".into()) }],
+        durations: vec![DurationOption {
+            minutes: 30,
+            is_long: false,
+            label: Some("自习".into()),
+        }],
         period_assignments: vec![Some(0), None],
         ..Default::default()
     };
@@ -121,12 +138,18 @@ fn android_switch_to_auto_reinfers_from_rows_when_stored_stale() {
 fn android_switch_to_auto_uninferable_rows_keep_valid_stored_then_default() {
     // 行不可推断(倒序钟面) → stored 有效则保 stored。
     let rows = vec![row(1, "10:00", "09:00")];
-    let stored = SmartPeriodConfig { total_periods: 5, ..Default::default() };
+    let stored = SmartPeriodConfig {
+        total_periods: 5,
+        ..Default::default()
+    };
     let mut session = TimeSlotEditorSession::from_rows(&rows);
     let kept = session.switch_to_auto(&rows, Some(&stored));
     assert_eq!(stored, kept);
     // stored 也非法 → 最简默认。
-    let invalid = SmartPeriodConfig { period_minutes: 0, ..Default::default() };
+    let invalid = SmartPeriodConfig {
+        period_minutes: 0,
+        ..Default::default()
+    };
     let fallback = session.switch_to_auto(&rows, Some(&invalid));
     assert_eq!(SmartPeriodConfig::default(), fallback);
     // 无 stored → 默认。
@@ -139,7 +162,10 @@ fn android_switch_to_auto_uninferable_rows_keep_valid_stored_then_default() {
 #[test]
 fn android_auto_derive_sync_only_in_auto_mode_with_valid_config() {
     let rows = vec![row(1, "08:00", "08:45")];
-    let config = SmartPeriodConfig { total_periods: 2, ..Default::default() };
+    let config = SmartPeriodConfig {
+        total_periods: 2,
+        ..Default::default()
+    };
     // Manual 模式不同步。
     assert!(auto_derive_sync(TimeSlotEditorMode::Manual, &rows, Some(&config)).is_none());
     // Auto + 合法配置 → merge 派生行(保存的 timeJson 必须来自自动模式数据)。
@@ -150,7 +176,10 @@ fn android_auto_derive_sync_only_in_auto_mode_with_valid_config() {
     assert_eq!("08:45", merged[0].end);
     assert_eq!("08:45", merged[1].start);
     // Auto + 非法配置不同步。
-    let invalid = SmartPeriodConfig { period_minutes: -1, ..Default::default() };
+    let invalid = SmartPeriodConfig {
+        period_minutes: -1,
+        ..Default::default()
+    };
     assert!(auto_derive_sync(TimeSlotEditorMode::Auto, &rows, Some(&invalid)).is_none());
     // Auto + 无配置不同步。
     assert!(auto_derive_sync(TimeSlotEditorMode::Auto, &rows, None).is_none());
@@ -178,12 +207,18 @@ fn android_number_field_reverts_when_update_rejected() {
 #[test]
 fn android_number_field_accepts_valid_and_empty_buffers() {
     let mut seen = Vec::new();
-    let text = number_field_input("45", "50", 45, |n| { seen.push(n); true });
+    let text = number_field_input("45", "50", 45, |n| {
+        seen.push(n);
+        true
+    });
     assert_eq!("50", text);
     assert_eq!(vec![50], seen);
     // 空串: all(isDigit) 空真, toIntOrNull=null → 缓冲留空且不回调。
     let mut called = false;
-    let empty = number_field_input("45", "", 45, |_| { called = true; true });
+    let empty = number_field_input("45", "", 45, |_| {
+        called = true;
+        true
+    });
     assert_eq!("", empty);
     assert!(!called);
 }
@@ -200,15 +235,35 @@ fn android_group_deletion_remaps_higher_indices_instead_of_dropping_them() {
 
 #[test]
 fn android_display_labels_default_prefix_and_custom_override() {
-    let short = BreakOption { minutes: 10, is_long: false, label: None };
+    let short = BreakOption {
+        minutes: 10,
+        is_long: false,
+        label: None,
+    };
     assert_eq!("小课间 10 分钟", break_display_label(&short));
-    let long = BreakOption { minutes: 30, is_long: true, label: Some("午休".into()) };
+    let long = BreakOption {
+        minutes: 30,
+        is_long: true,
+        label: Some("午休".into()),
+    };
     assert_eq!("午休", break_display_label(&long));
-    let blank = BreakOption { minutes: 30, is_long: true, label: Some("  ".into()) };
+    let blank = BreakOption {
+        minutes: 30,
+        is_long: true,
+        label: Some("  ".into()),
+    };
     assert_eq!("大课间 30 分钟", break_display_label(&blank));
-    let dur = DurationOption { minutes: 60, is_long: true, label: None };
+    let dur = DurationOption {
+        minutes: 60,
+        is_long: true,
+        label: None,
+    };
     assert_eq!("长课时 60 分钟", duration_display_label(&dur));
-    let dur_short = DurationOption { minutes: 30, is_long: false, label: None };
+    let dur_short = DurationOption {
+        minutes: 30,
+        is_long: false,
+        label: None,
+    };
     assert_eq!("短课时 30 分钟", duration_display_label(&dur_short));
 }
 

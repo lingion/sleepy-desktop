@@ -12,7 +12,13 @@ use sleepy_app::shell::tabs::{ShellRoute, Tab, TabSessionState};
 fn wide_window_decides_split_with_locked_geometry() {
     let session = TabSessionState::new("cards");
     let decision = decide_shell_frame(1280.0, 800.0, &session, false, UiStyle::Classic, false, 0.0);
-    let ShellFrameDecision::Main { split, geometry, nav_form, .. } = decision else {
+    let ShellFrameDecision::Main {
+        split,
+        geometry,
+        nav_form,
+        ..
+    } = decision
+    else {
         panic!("主页路由必须出 Main 决策");
     };
     assert!(split);
@@ -25,7 +31,14 @@ fn narrow_window_decides_single_with_nav_branch_from_prefs() {
     let session = TabSessionState::new("cards");
     // nav_dock=false + Classic → 官方 NavigationBar 等价。
     let decision = decide_shell_frame(420.0, 800.0, &session, false, UiStyle::Classic, false, 0.0);
-    let ShellFrameDecision::Main { split, geometry, nav_form, dock_bottom_inset, .. } = decision else {
+    let ShellFrameDecision::Main {
+        split,
+        geometry,
+        nav_form,
+        dock_bottom_inset,
+        ..
+    } = decision
+    else {
         panic!("主页路由必须出 Main 决策");
     };
     assert!(!split);
@@ -38,22 +51,54 @@ fn narrow_window_decides_single_with_nav_branch_from_prefs() {
 fn nav_dock_pref_selects_floating_forms() {
     let session = TabSessionState::new("cards");
     let pill = decide_shell_frame(420.0, 800.0, &session, true, UiStyle::Classic, false, 0.0);
-    let ShellFrameDecision::Main { nav_form, .. } = pill else { panic!() };
+    let ShellFrameDecision::Main { nav_form, .. } = pill else {
+        panic!()
+    };
     assert_eq!(nav_form, NavForm::PillNavigationBar);
-    let glass = decide_shell_frame(420.0, 800.0, &session, true, UiStyle::LiquidGlass, true, 0.0);
-    let ShellFrameDecision::Main { nav_form, .. } = glass else { panic!() };
+    let glass = decide_shell_frame(
+        420.0,
+        800.0,
+        &session,
+        true,
+        UiStyle::LiquidGlass,
+        true,
+        0.0,
+    );
+    let ShellFrameDecision::Main { nav_form, .. } = glass else {
+        panic!()
+    };
     assert_eq!(nav_form, NavForm::GlassDock);
     // 贴底路径: nav_dock=false + LiquidGlass + 管线可用。
-    let attached = decide_shell_frame(420.0, 800.0, &session, false, UiStyle::LiquidGlass, true, 0.0);
-    let ShellFrameDecision::Main { nav_form, .. } = attached else { panic!() };
+    let attached = decide_shell_frame(
+        420.0,
+        800.0,
+        &session,
+        false,
+        UiStyle::LiquidGlass,
+        true,
+        0.0,
+    );
+    let ShellFrameDecision::Main { nav_form, .. } = attached else {
+        panic!()
+    };
     assert_eq!(nav_form, NavForm::GlassAttachedNavigationBar);
 }
 
 #[test]
 fn glass_pipeline_failure_degrades_to_classic_form_not_black() {
     let session = TabSessionState::new("cards");
-    let decision = decide_shell_frame(420.0, 800.0, &session, true, UiStyle::LiquidGlass, false, 0.0);
-    let ShellFrameDecision::Main { nav_form, .. } = decision else { panic!() };
+    let decision = decide_shell_frame(
+        420.0,
+        800.0,
+        &session,
+        true,
+        UiStyle::LiquidGlass,
+        false,
+        0.0,
+    );
+    let ShellFrameDecision::Main { nav_form, .. } = decision else {
+        panic!()
+    };
     assert_eq!(nav_form, NavForm::PillNavigationBar);
 }
 
@@ -63,7 +108,10 @@ fn subpage_route_covers_main_shell_regardless_of_geometry() {
     session.open_subpage();
     for (w, h) in [(1280.0, 800.0), (420.0, 800.0)] {
         let decision = decide_shell_frame(w, h, &session, false, UiStyle::Classic, false, 0.0);
-        assert!(matches!(decision, ShellFrameDecision::Subpage), "子页全屏覆盖与窗口类别无关");
+        assert!(
+            matches!(decision, ShellFrameDecision::Subpage),
+            "子页全屏覆盖与窗口类别无关"
+        );
     }
 }
 
@@ -71,16 +119,40 @@ fn subpage_route_covers_main_shell_regardless_of_geometry() {
 fn measured_dock_overlay_flows_into_decision() {
     let session = TabSessionState::new("cards");
     let decision = decide_shell_frame(420.0, 800.0, &session, false, UiStyle::Classic, false, 88.5);
-    let ShellFrameDecision::Main { dock_bottom_inset, .. } = decision else { panic!() };
+    let ShellFrameDecision::Main {
+        dock_bottom_inset, ..
+    } = decision
+    else {
+        panic!()
+    };
     assert_eq!(dock_bottom_inset.to_bits(), 88.5_f32.to_bits());
 }
 
 #[test]
 fn split_boundary_matches_locked_600dp() {
     let session = TabSessionState::new("cards");
-    let below = decide_shell_frame(SPLIT_MIN_WIDTH - 0.1, 400.0, &session, false, UiStyle::Classic, false, 0.0);
-    let at = decide_shell_frame(SPLIT_MIN_WIDTH, 400.0, &session, false, UiStyle::Classic, false, 0.0);
-    assert!(matches!(below, ShellFrameDecision::Main { split: false, .. }));
+    let below = decide_shell_frame(
+        SPLIT_MIN_WIDTH - 0.1,
+        400.0,
+        &session,
+        false,
+        UiStyle::Classic,
+        false,
+        0.0,
+    );
+    let at = decide_shell_frame(
+        SPLIT_MIN_WIDTH,
+        400.0,
+        &session,
+        false,
+        UiStyle::Classic,
+        false,
+        0.0,
+    );
+    assert!(matches!(
+        below,
+        ShellFrameDecision::Main { split: false, .. }
+    ));
     assert!(matches!(at, ShellFrameDecision::Main { split: true, .. }));
 }
 

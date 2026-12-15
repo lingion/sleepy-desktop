@@ -63,7 +63,10 @@ fn legacy_digit_divergence_rows_are_locked_individually() {
         sweep_hits += corpus.lines().filter(|l| *l == line).count();
     }
     assert_eq!(27, locked, "分叉位模式固定 27 个");
-    assert_eq!(28, sweep_hits, "833 语料中分叉行固定 28 行(4.9E-324 出现两次)");
+    assert_eq!(
+        28, sweep_hits,
+        "833 语料中分叉行固定 28 行(4.9E-324 出现两次)"
+    );
 }
 
 fn digits_of(text: &str) -> String {

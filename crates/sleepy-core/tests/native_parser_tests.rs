@@ -84,20 +84,43 @@ C影视鉴赏|7|6|10-16双||D001||A\\|B候选||";
     assert_eq!((1, 15), (eng[0].start_week, eng[0].end_week));
     let pe = r.courses.iter().find(|c| c.course_name == "体育").unwrap();
     assert_eq!((3, 4, 3), (pe.start_week, pe.end_week, pe.week_type));
-    let lab = r.courses.iter().find(|c| c.course_name == "物理实验").unwrap();
+    let lab = r
+        .courses
+        .iter()
+        .find(|c| c.course_name == "物理实验")
+        .unwrap();
     assert_eq!((8, 8, 3), (lab.start_week, lab.end_week, lab.week_type));
-    let em: Vec<_> = r.courses.iter().filter(|c| c.course_name == "电磁场").collect();
+    let em: Vec<_> = r
+        .courses
+        .iter()
+        .filter(|c| c.course_name == "电磁场")
+        .collect();
     assert_eq!(2, em.len());
     assert_eq!(em[0].group_id, em[1].group_id);
     assert_eq!((1, 8), (em[0].start_week, em[0].end_week));
     assert_eq!((11, 16), (em[1].start_week, em[1].end_week));
     assert_eq!(2, parse_nodes(&r.time_json).len());
-    let movie = r.courses.iter().find(|c| c.course_name == "影视鉴赏").unwrap();
+    let movie = r
+        .courses
+        .iter()
+        .find(|c| c.course_name == "影视鉴赏")
+        .unwrap();
     assert_eq!("A|B候选", movie.note);
-    let java = r.courses.iter().find(|c| c.course_name == "Java实战").unwrap();
+    let java = r
+        .courses
+        .iter()
+        .find(|c| c.course_name == "Java实战")
+        .unwrap();
     assert!(java.own_time);
-    assert_eq!(("19:00", "21:30"), (java.start_time.as_str(), java.end_time.as_str()));
-    let math: Vec<_> = r.courses.iter().filter(|c| c.course_name == "高等数学A").collect();
+    assert_eq!(
+        ("19:00", "21:30"),
+        (java.start_time.as_str(), java.end_time.as_str())
+    );
+    let math: Vec<_> = r
+        .courses
+        .iter()
+        .filter(|c| c.course_name == "高等数学A")
+        .collect();
     assert_eq!(2, math.len());
     assert_eq!(math[0].group_id, math[1].group_id);
 }
@@ -152,8 +175,12 @@ fn reversed_node_and_week_swapped_and_reported() {
 fn illegal_time_span_time_dropped_course_kept() {
     let r = p("#sleepy-v1\nC晚课|1|9-10|1-16||||||25:00-26:00\nC晚课|2|9-10|1-16||||||19:00-18:00");
     assert_eq!(2, r.courses.len());
-    assert!(r.courses.iter().all(|c| !c.own_time), "ownTime={:?} dropped={:?}",
-        r.courses.iter().map(|c| c.own_time).collect::<Vec<_>>(), r.dropped_lines);
+    assert!(
+        r.courses.iter().all(|c| !c.own_time),
+        "ownTime={:?} dropped={:?}",
+        r.courses.iter().map(|c| c.own_time).collect::<Vec<_>>(),
+        r.dropped_lines
+    );
 }
 
 #[test]
@@ -175,14 +202,20 @@ fn unknown_week_suffix_line_dropped_all_failure() {
 fn t_row_clamp_goes_to_warnings() {
     let r = p("#sleepy-v1\nT|2026-13-99|99|999");
     assert!(r.warnings.len() >= 3, "warnings={:?}", r.warnings);
-    assert!(r.warnings.iter().any(|w| w.contains("maxWeek") || w.contains("周数")));
+    assert!(r
+        .warnings
+        .iter()
+        .any(|w| w.contains("maxWeek") || w.contains("周数")));
 }
 
 #[test]
 fn node_reach_raises_nodes_per_day_with_warning() {
     let r = p("#sleepy-v1\nT|2026-03-02|20|12\nC高节次课|1|13-15|1-16");
     assert_eq!(15, r.nodes_per_day);
-    assert!(r.warnings.iter().any(|w| w.contains("13") || w.contains("节")));
+    assert!(r
+        .warnings
+        .iter()
+        .any(|w| w.contains("13") || w.contains("节")));
 }
 
 // ---- groupId 分区 (§3.4) ----
@@ -224,7 +257,10 @@ fn nd_plus_override_merges() {
     let nodes = parse_nodes(&r.time_json);
     assert_eq!(12, nodes.len());
     let n3 = nodes.iter().find(|n| n.node == 3).unwrap();
-    assert_eq!(chrono::NaiveTime::from_hms_opt(10, 20, 0).unwrap(), n3.start);
+    assert_eq!(
+        chrono::NaiveTime::from_hms_opt(10, 20, 0).unwrap(),
+        n3.start
+    );
 }
 
 #[test]
@@ -239,7 +275,10 @@ fn duplicate_node_number_first_wins() {
     let r = p("#sleepy-v1\nN1|08:00|08:45\nN1|09:00|09:45\nC高数|1|1-2|1-16");
     let nodes = parse_nodes(&r.time_json);
     assert_eq!(1, nodes.len());
-    assert_eq!(chrono::NaiveTime::from_hms_opt(8, 0, 0).unwrap(), nodes[0].start);
+    assert_eq!(
+        chrono::NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+        nodes[0].start
+    );
     assert!(!r.dropped_lines.is_empty());
 }
 
@@ -247,7 +286,9 @@ fn duplicate_node_number_first_wins() {
 
 #[test]
 fn v2_document_rejected_explicitly() {
-    let err = parse("#sleepy-v2\nC高数|1|1-2", 7, AUTO_COLOR).unwrap_err().to_string();
+    let err = parse("#sleepy-v2\nC高数|1|1-2", 7, AUTO_COLOR)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("升级"), "err={err}");
 }
 
@@ -255,8 +296,15 @@ fn v2_document_rejected_explicitly() {
 fn second_magic_in_dropped_with_warning() {
     let r = p("#sleepy-v1\nC甲|1|1-2|1-16\n#sleepy-v1\nT第二张表\nC乙|2|1-2|1-16");
     assert_eq!(2, r.courses.len());
-    assert!(r.warnings.iter().any(|w| w.contains("第 2 张") || w.contains("2 张") || w.contains("表头")),
-        "courses={} dropped={:?} warnings={:?}", r.courses.len(), r.dropped_lines, r.warnings);
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("第 2 张") || w.contains("2 张") || w.contains("表头")),
+        "courses={} dropped={:?} warnings={:?}",
+        r.courses.len(),
+        r.dropped_lines,
+        r.warnings
+    );
 }
 
 #[test]
@@ -280,13 +328,19 @@ fn full_width_pipe_secondary_separator_only_when_one_short() {
 fn crc_mismatch_warns_but_imports() {
     let r = p("#sleepy-v1\nC高数|1|1-2|1-16\nz|chk=crc32:deadbeef");
     assert_eq!(1, r.courses.len());
-    assert!(r.warnings.iter().any(|w| w.contains("校验") || w.contains("完整性")));
+    assert!(r
+        .warnings
+        .iter()
+        .any(|w| w.contains("校验") || w.contains("完整性")));
 }
 
 #[test]
 fn n_mismatch_warns() {
     let r = p("#sleepy-v1\nT表|2026-03-02|20|12|n=5\nC高数|1|1-2|1-16");
-    assert!(r.warnings.iter().any(|w| w.contains("n=") || w.contains("计数")));
+    assert!(r
+        .warnings
+        .iter()
+        .any(|w| w.contains("n=") || w.contains("计数")));
 }
 
 #[test]
@@ -294,12 +348,19 @@ fn empty_table_magic_only_is_success_zero_courses() {
     let r = p("#sleepy-v1\nT空表备份|2026-03-02|20|12");
     assert_eq!(0, r.courses.len());
     assert_eq!("空表备份", r.table_name);
-    assert!(r.dropped_lines.is_empty(), "dropped={:?} warnings={:?}", r.dropped_lines, r.warnings);
+    assert!(
+        r.dropped_lines.is_empty(),
+        "dropped={:?} warnings={:?}",
+        r.dropped_lines,
+        r.warnings
+    );
 }
 
 #[test]
 fn all_course_lines_dropped_is_failure() {
-    let err = parse("#sleepy-v1\nC|1|1-2\nC坏|xyz", 7, AUTO_COLOR).unwrap_err().to_string();
+    let err = parse("#sleepy-v1\nC|1|1-2\nC坏|xyz", 7, AUTO_COLOR)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("没进去") || err.contains("未能"), "err={err}");
 }
 
@@ -309,8 +370,12 @@ fn gbk_garbage_fails_loud_with_encoding_cause() {
     let gbk_bytes: &[u8] = b"#sleepy-v1\nC\xb8\xdf\xca\xfd|1|1-2|1-16";
     let garbled = String::from_utf8_lossy(gbk_bytes);
     match parse(&garbled, 7, AUTO_COLOR) {
-        Ok(pr) => assert!(pr.courses.is_empty() || !pr.dropped_lines.is_empty(),
-            "courses={:?} dropped={:?}", pr.courses, pr.dropped_lines),
+        Ok(pr) => assert!(
+            pr.courses.is_empty() || !pr.dropped_lines.is_empty(),
+            "courses={:?} dropped={:?}",
+            pr.courses,
+            pr.dropped_lines
+        ),
         Err(_) => {}
     }
 }
@@ -398,7 +463,10 @@ fn added_second_p_header_dropped_bad_p_header_warns() {
     let doc2 = "#sleepy-v1\nP|0|12\nC高数|1|1-2|1-16";
     let r2 = p(doc2);
     assert!(r2.period_table.is_none());
-    assert!(r2.warnings.iter().any(|w| w.contains("时间节次表区块无法解析")));
+    assert!(r2
+        .warnings
+        .iter()
+        .any(|w| w.contains("时间节次表区块无法解析")));
 }
 
 #[test]
@@ -442,9 +510,15 @@ fn added_fixed_date_strict_iso() {
 fn added_group_id_matches_java_name_uuid_oracle() {
     // oracle: Python md5 + version3/variant 位, 与 java.util.UUID.nameUUIDFromBytes 同构
     let r = p("#sleepy-v1\nT测试表|2026-03-02|20|12\nC甲|1|1-2|1-16||||||1");
-    assert_eq!("99c99f6e-de75-39af-bc91-fde2cdb9a57b", r.courses[0].group_id);
+    assert_eq!(
+        "99c99f6e-de75-39af-bc91-fde2cdb9a57b",
+        r.courses[0].group_id
+    );
     let r2 = p("#sleepy-v1\nC甲课|1|1-2|1-16");
-    assert_eq!("6d3c276b-ebc6-35ec-865e-8e02616e7c97", r2.courses[0].group_id);
+    assert_eq!(
+        "6d3c276b-ebc6-35ec-865e-8e02616e7c97",
+        r2.courses[0].group_id
+    );
 }
 
 // ---- added: shorten 截断 = Kotlin take(40) 的 UTF-16 code unit 口径(基线 Parser.kt:541) ----
@@ -461,8 +535,15 @@ fn added_dropped_line_shorten_utf16_units() {
     let r = p(&doc);
     assert_eq!(1, r.dropped_lines.len());
     let line = &r.dropped_lines[0];
-    assert_eq!(40, line.encode_utf16().count(), "截断按 UTF-16 unit: {line:?}");
-    assert!(line.ends_with('\u{FFFD}'), "半个代理对以 U+FFFD 替换: {line:?}");
+    assert_eq!(
+        40,
+        line.encode_utf16().count(),
+        "截断按 UTF-16 unit: {line:?}"
+    );
+    assert!(
+        line.ends_with('\u{FFFD}'),
+        "半个代理对以 U+FFFD 替换: {line:?}"
+    );
     assert!(!line.contains('😀'));
 }
 
@@ -477,7 +558,10 @@ fn added_normalize_marker_divergence_locks_internal_direction() {
     let doc = "<<<SLEEPY-ｂｅｇｉｎ>>>\n闲聊一\n闲聊二\n<<<SLEEPY-BEGIN>>>\n#sleepy-v1\nT表|2026-03-02|20|12\nC高数|1|1-2|1-16\nz|chk=crc32:00000000\n<<<SLEEPY-END>>>";
     let err = parse(doc, 7, AUTO_COLOR).unwrap_err();
     assert!(
-        matches!(err, sleepy_core::format::native_parser::ParseError::Internal(_)),
+        matches!(
+            err,
+            sleepy_core::format::native_parser::ParseError::Internal(_)
+        ),
         "分叉输入必须走 Internal 失败方向, 实际: {err:?}"
     );
     assert!(err.to_string().contains("chk 定位越界"), "错误话术: {err}");

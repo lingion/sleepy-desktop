@@ -22,7 +22,9 @@ fn content(v: Option<&Value>) -> Option<String> {
 
 /// str(k)(:44-45): contentOrNull trim, 缺位/非 primitive 空串。
 fn str_of(map: &Map<String, Value>, key: &str) -> String {
-    content(map.get(key)).map(|s| c::trim(&s).to_string()).unwrap_or_default()
+    content(map.get(key))
+        .map(|s| c::trim(&s).to_string())
+        .unwrap_or_default()
 }
 
 /// int(k)(:46) = str(k).toIntOrNull()。
@@ -77,18 +79,28 @@ pub fn generate(source: &str) -> Vec<Course> {
         };
         // position 优先, 空白回退 roomName(:56)。
         let position = str_of(o, "position");
-        let room = if c::is_blank(&position) { str_of(o, "roomName") } else { position };
+        let room = if c::is_blank(&position) {
+            str_of(o, "roomName")
+        } else {
+            position
+        };
 
-        let Some(day) = int_of(o, "weekDay") else { continue };
+        let Some(day) = int_of(o, "weekDay") else {
+            continue;
+        };
 
         // periodFormat "3-4" / "5"; 前段非数字整行丢弃, 尾段非数字回退 startNode。
         let pf = str_of(o, "periodFormat");
         let (start_node, end_node) = if pf.contains('-') {
-            let Some(sn) = c::to_int(c::trim(before(&pf, '-'))) else { continue };
+            let Some(sn) = c::to_int(c::trim(before(&pf, '-'))) else {
+                continue;
+            };
             let en = c::to_int(c::trim(after(&pf, '-'))).unwrap_or(sn);
             (sn, en)
         } else {
-            let Some(sn) = c::to_int(c::trim(&pf)) else { continue };
+            let Some(sn) = c::to_int(c::trim(&pf)) else {
+                continue;
+            };
             (sn, sn)
         };
 

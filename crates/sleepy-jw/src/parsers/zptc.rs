@@ -28,7 +28,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         let Some(header) = ch::element_select(table, "tr")
             .into_iter()
             .find(|row| closest_kb(*row) == Some(table.id()))
-        else { continue };
+        else {
+            continue;
+        };
         let headings = ch::children(header);
         for block in ch::element_select(table, ".pbtd") {
             // closest("#kb") != table 或含嵌套 .pbtd(select 含根自身, 排除自身后非空)跳过。
@@ -38,12 +40,19 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             let id = ch::id(block);
-            let Some(coordinate) = c::match_entire(r"[^x]*x([0-9]+)_[^\s]+", &id) else { continue };
-            let Some(column) = c::to_int(&coordinate[1]) else { continue };
+            let Some(coordinate) = c::match_entire(r"[^x]*x([0-9]+)_[^\s]+", &id) else {
+                continue;
+            };
+            let Some(column) = c::to_int(&coordinate[1]) else {
+                continue;
+            };
             if column < 0 {
                 continue;
             }
-            let Some(heading) = headings.get(column as usize).filter(|h| h.value().name() == "th") else {
+            let Some(heading) = headings
+                .get(column as usize)
+                .filter(|h| h.value().name() == "th")
+            else {
                 continue;
             };
             let heading_text = ch::text(*heading);
@@ -71,12 +80,20 @@ pub fn generate(source: &str) -> Vec<Course> {
                 _ => continue,
             };
             let details = &fields[2];
-            let head: String = details.chars().take_while(|ch| *ch != '[' && *ch != '【').collect();
-            let Some(node) = c::match_entire(r"第\s*([0-9]+)\s*-\s*([0-9]+)\s*节?", c::trim(&head)) else {
+            let head: String = details
+                .chars()
+                .take_while(|ch| *ch != '[' && *ch != '【')
+                .collect();
+            let Some(node) = c::match_entire(r"第\s*([0-9]+)\s*-\s*([0-9]+)\s*节?", c::trim(&head))
+            else {
                 continue;
             };
-            let Some(start) = c::to_int(&node[1]) else { continue };
-            let Some(end) = c::to_int(&node[2]) else { continue };
+            let Some(start) = c::to_int(&node[1]) else {
+                continue;
+            };
+            let Some(end) = c::to_int(&node[2]) else {
+                continue;
+            };
             // 源声明相邻双节: 矛盾的显式末节不得被忽略。
             if !(1..=29).contains(&start) || end != start + 1 {
                 continue;
@@ -85,14 +102,24 @@ pub fn generate(source: &str) -> Vec<Course> {
             let bracket_fields: Vec<String> = bracket
                 .captures_iter(details)
                 .flatten()
-                .map(|caps| caps.get(1).map(|m| m.as_str().to_string()).unwrap_or_default())
+                .map(|caps| {
+                    caps.get(1)
+                        .map(|m| m.as_str().to_string())
+                        .unwrap_or_default()
+                })
                 .collect();
-            let Some(week_text) = bracket_fields.get(1) else { continue };
+            let Some(week_text) = bracket_fields.get(1) else {
+                continue;
+            };
             let meta = c::java_regex(r"【([^【】]*)】");
             let metadata: Vec<String> = meta
                 .captures_iter(details)
                 .flatten()
-                .map(|caps| caps.get(1).map(|m| m.as_str().to_string()).unwrap_or_default())
+                .map(|caps| {
+                    caps.get(1)
+                        .map(|m| m.as_str().to_string())
+                        .unwrap_or_default()
+                })
                 .collect();
             if metadata.len() != 2 {
                 continue;
@@ -104,9 +131,8 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             for (from, to, _) in &weeks {
-                let mut course = Course::new(
-                    &fields[0], &room, &teacher, day, start, end, *from, *to,
-                );
+                let mut course =
+                    Course::new(&fields[0], &room, &teacher, day, start, end, *from, *to);
                 course.course_type = parity;
                 out.push(course);
             }

@@ -14,7 +14,10 @@ fn language_options_follow_baseline_list_order() {
     let codes: Vec<&str> = LANGUAGE_OPTIONS.iter().map(|o| o.0).collect();
     assert_eq!(codes, vec!["zh-CN", "zh-TW", "en", "ja", "es"]);
     let labels: Vec<&str> = LANGUAGE_OPTIONS.iter().map(|o| o.1).collect();
-    assert_eq!(labels, vec!["简体中文", "繁體中文", "English", "日本語", "Español"]);
+    assert_eq!(
+        labels,
+        vec!["简体中文", "繁體中文", "English", "日本語", "Español"]
+    );
 }
 
 #[test]
@@ -40,7 +43,12 @@ fn page_row_order_is_language_then_performance_then_editing() {
 
 #[test]
 fn undo_mode_selected_follows_tri_state_depth() {
-    for (depth, mode) in [(0, UndoMode::Off), (-1, UndoMode::Unlimited), (5, UndoMode::Limited), (1, UndoMode::Limited)] {
+    for (depth, mode) in [
+        (0, UndoMode::Off),
+        (-1, UndoMode::Unlimited),
+        (5, UndoMode::Limited),
+        (1, UndoMode::Limited),
+    ] {
         let state = UndoState::initial(depth);
         assert_eq!(state.selected_mode(), mode, "depth={depth}");
     }
@@ -76,7 +84,10 @@ fn selecting_limited_keeps_last_positive_custom_value() {
     // 7 → off → unlimited → limited 回到 7; 输入 12 后 off→limited 回到 12。
     let mut state = UndoState::initial(7);
     assert_eq!(state.select_mode(UndoMode::Off).persist_depth, Some(0));
-    assert_eq!(state.select_mode(UndoMode::Unlimited).persist_depth, Some(-1));
+    assert_eq!(
+        state.select_mode(UndoMode::Unlimited).persist_depth,
+        Some(-1)
+    );
     let transition = state.select_mode(UndoMode::Limited);
     assert_eq!(transition.persist_depth, Some(7));
     assert_eq!(state.custom_depth, "7");

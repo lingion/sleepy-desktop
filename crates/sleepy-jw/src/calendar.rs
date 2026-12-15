@@ -48,7 +48,11 @@ pub fn parse_date(value: Option<&str>) -> Option<NaiveDate> {
 /// DateUtils.dateOfWeek(startDate, week, dayOfWeek) with 1 = Monday.
 pub fn date_of_week(start_date: &str, week: i32, day_of_week: i32) -> Option<NaiveDate> {
     let start = NaiveDate::parse_from_str(start_date, "%Y-%m-%d").ok()?;
-    Some(monday_of(start) + Duration::weeks((week - 1) as i64) + Duration::days((day_of_week - 1) as i64))
+    Some(
+        monday_of(start)
+            + Duration::weeks((week - 1) as i64)
+            + Duration::days((day_of_week - 1) as i64),
+    )
 }
 
 /// org.json optString(key) 安卓 API35 生产面: 缺失 -> "";
@@ -128,14 +132,19 @@ fn parse_java_double(text: &str) -> Option<f64> {
         "NaN" => f64::NAN,
         "Infinity" => f64::INFINITY,
         _ => {
-            let body = unsigned.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(unsigned);
+            let body = unsigned
+                .strip_suffix(['f', 'F', 'd', 'D'])
+                .unwrap_or(unsigned);
             if body.is_empty() {
                 return None;
             }
             if body.starts_with("0x") || body.starts_with("0X") {
                 parse_hex_double(body)?
             } else {
-                if !body.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
+                if !body
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
+                {
                     return None;
                 }
                 body.parse::<f64>().ok()?
@@ -185,7 +194,9 @@ pub fn resolve_week_count(source: &str, ty: Option<&str>, school_name: &str) -> 
     if ty == "wist" && school_name.contains("武汉船舶职业技术学院") {
         return 20;
     }
-    let Some(root) = orgjson::strict_object(source) else { return 0 };
+    let Some(root) = orgjson::strict_object(source) else {
+        return 0;
+    };
     match ty {
         "sg_asset" => {
             if opt_boolean(&root, "sleepySgAsset") {
@@ -204,14 +215,17 @@ pub fn resolve_week_count(source: &str, ty: Option<&str>, school_name: &str) -> 
             .and_then(|calendar| bounded_int(calendar, "allWeek"))
             .unwrap_or(0),
         "cf_new" => {
-            let Some(Value::Array(weeks)) = root.get("requestedWeeks") else { return 0 };
+            let Some(Value::Array(weeks)) = root.get("requestedWeeks") else {
+                return 0;
+            };
             if !opt_boolean(&root, "sleepyCfNtss") || weeks.is_empty() {
                 return 0;
             }
             let mut values = Vec::with_capacity(weeks.len());
             for week in weeks {
                 let raw = orgjson::value_to_string(week);
-                let Some(value) = grammar::java_parse_int(grammar::kotlin_trim(&raw)).filter(|v| (1..=366).contains(v))
+                let Some(value) = grammar::java_parse_int(grammar::kotlin_trim(&raw))
+                    .filter(|v| (1..=366).contains(v))
                 else {
                     return 0;
                 };
@@ -243,16 +257,22 @@ pub fn resolve_start_date(source: &str, ty: Option<&str>, captured_date: &str) -
         }
     }
     if ty == "shsmu" {
-        let Some(root) = orgjson::strict_object(source) else { return String::new() };
-        return shsmu::resolve(&root).map(|date| date.to_string()).unwrap_or_default();
+        let Some(root) = orgjson::strict_object(source) else {
+            return String::new();
+        };
+        return shsmu::resolve(&root)
+            .map(|date| date.to_string())
+            .unwrap_or_default();
     }
     let declared = match ty {
-        "ccibe" => orgjson::strict_object(source)
-            .and_then(|root| opt_object(&root, "calendar").map(|calendar| opt_string(calendar, "startTime"))),
+        "ccibe" => orgjson::strict_object(source).and_then(|root| {
+            opt_object(&root, "calendar").map(|calendar| opt_string(calendar, "startTime"))
+        }),
         "cppu" => orgjson::strict_object(source).map(|root| opt_string(&root, "startDate")),
         _ => None,
     };
-    let Some(date) = parse_date(declared.as_deref()).or_else(|| parse_date(Some(captured_date))) else {
+    let Some(date) = parse_date(declared.as_deref()).or_else(|| parse_date(Some(captured_date)))
+    else {
         return String::new();
     };
     monday_of(date).to_string()
@@ -282,7 +302,8 @@ pub mod thu {
             return None;
         }
         let value = values.pop()?;
-        let re = SHAPE.get_or_init(|| Regex::new(r"\A(?:[0-9]+(?:-[0-9]+)*)\z").expect("semester shape"));
+        let re = SHAPE
+            .get_or_init(|| Regex::new(r"\A(?:[0-9]+(?:-[0-9]+)*)\z").expect("semester shape"));
         re.is_match(&value).unwrap_or(false).then_some(value)
     }
 
@@ -297,11 +318,13 @@ pub mod thu {
     /// JwThuCapturePayload.wrap: both preconditions throw in Kotlin; the Rust
     /// port returns Err with the same message so callers keep the failure.
     pub fn wrap(html_source: &str, semester_json: &str) -> Result<String, String> {
-        let selected = semester(html_source).ok_or_else(|| "未找到唯一的清华学期字段".to_string())?;
+        let selected =
+            semester(html_source).ok_or_else(|| "未找到唯一的清华学期字段".to_string())?;
         if !valid_calendar(semester_json) {
             return Err("清华学期日历数据无效".to_string());
         }
-        let data = orgjson::strict_object(semester_json).ok_or_else(|| "清华学期日历数据无效".to_string())?;
+        let data = orgjson::strict_object(semester_json)
+            .ok_or_else(|| "清华学期日历数据无效".to_string())?;
         let envelope = serde_json::json!({
             "sleepyThuCapture": true,
             "semester": selected,
@@ -312,7 +335,9 @@ pub mod thu {
     }
 
     pub fn html_or_original(source: &str) -> String {
-        let Some(root) = orgjson::strict_object(source) else { return source.to_string() };
+        let Some(root) = orgjson::strict_object(source) else {
+            return source.to_string();
+        };
         if !root.contains_key("sleepyThuCapture") {
             return source.to_string();
         }
@@ -344,8 +369,11 @@ pub mod thu {
     }
 
     pub fn valid_calendar(raw: &str) -> bool {
-        let Some(root) = orgjson::strict_object(raw) else { return false };
-        (root.contains_key("weekCount") || root.contains_key("reschedule")) && valid_semester_data(&root)
+        let Some(root) = orgjson::strict_object(raw) else {
+            return false;
+        };
+        (root.contains_key("weekCount") || root.contains_key("reschedule"))
+            && valid_semester_data(&root)
     }
 
     /// JwThuScriptParser.semester(): integer() requires a Number whose double
@@ -361,7 +389,9 @@ pub mod thu {
     /// moves 元素 ((week, day), (targetWeek, targetDay)), distinct 保序,
     /// 同坐标异目标整体失败, 同坐标同目标重复通过。
     /// jw-5 长尾 THU 批消费(parsers::thu_script)。
-    pub(crate) fn semester_data(root: &Map<String, Value>) -> Option<(i32, Vec<((i32, i32), (i32, i32))>)> {
+    pub(crate) fn semester_data(
+        root: &Map<String, Value>,
+    ) -> Option<(i32, Vec<((i32, i32), (i32, i32))>)> {
         fn integer(value: &Value) -> Option<i32> {
             let number = match value {
                 Value::Number(n) => n.as_f64()?,
@@ -385,7 +415,9 @@ pub mod thu {
         let empty: [Value; 0] = [];
         let mut moves: Vec<((i32, i32), (i32, i32))> = Vec::new();
         for row in rows.unwrap_or(&empty) {
-            let Value::Array(cells) = row else { return None };
+            let Value::Array(cells) = row else {
+                return None;
+            };
             if cells.len() != 2 && cells.len() != 4 {
                 return None;
             }
@@ -443,7 +475,9 @@ pub mod shsmu {
     }
 
     pub fn is_dated_capture(source: &str) -> bool {
-        orgjson::strict_object(source).map(|root| boolean_flag(&root, "sleepyShsmuCapture")).unwrap_or(false)
+        orgjson::strict_object(source)
+            .map(|root| boolean_flag(&root, "sleepyShsmuCapture"))
+            .unwrap_or(false)
     }
 
     pub fn resolve(root: &Map<String, Value>) -> Option<NaiveDate> {
@@ -494,10 +528,10 @@ pub mod shsmu {
             return Err("不是上海交通大学医学院日期课表".to_string());
         }
         let start = monday(first_week_date).ok_or_else(|| "请确认第一周的日期".to_string())?;
-        let range_start = date(&opt_string(&root, "rangeStart"))
-            .ok_or_else(|| "缺少采集起始日期".to_string())?;
-        let range_end = date(&opt_string(&root, "rangeEnd"))
-            .ok_or_else(|| "缺少采集结束日期".to_string())?;
+        let range_start =
+            date(&opt_string(&root, "rangeStart")).ok_or_else(|| "缺少采集起始日期".to_string())?;
+        let range_end =
+            date(&opt_string(&root, "rangeEnd")).ok_or_else(|| "缺少采集结束日期".to_string())?;
         if range_end < range_start {
             return Err("采集日期范围无效".to_string());
         }
@@ -506,27 +540,43 @@ pub mod shsmu {
             .and_then(Value::as_array)
             .ok_or_else(|| "缺少日期课程".to_string())?;
         for item in list {
-            let Some(item) = item.as_object() else { continue };
+            let Some(item) = item.as_object() else {
+                continue;
+            };
             if grammar::kotlin_trim(&opt_string(item, "Curriculum")).is_empty() {
                 continue;
             }
             // take(10) = UTF-16 前 10 码元。
-            let head: String = opt_string(item, "Start").encode_utf16().take(10).collect::<Vec<u16>>()
-                .iter().map(|&u| char::from_u32(u as u32).unwrap_or('\u{FFFD}')).collect();
-            let Some(lesson_date) = date(&head) else { continue };
+            let head: String = opt_string(item, "Start")
+                .encode_utf16()
+                .take(10)
+                .collect::<Vec<u16>>()
+                .iter()
+                .map(|&u| char::from_u32(u as u32).unwrap_or('\u{FFFD}'))
+                .collect();
+            let Some(lesson_date) = date(&head) else {
+                continue;
+            };
             let week = (lesson_date - start).num_days() / 7 + 1;
             if lesson_date < start || week > 366 {
                 return Err("第一周日期必须覆盖全部已采集课程，请核对开学日期".to_string());
             }
         }
         root.insert("semesterStartDate".into(), Value::String(start.to_string()));
-        root.insert("semesterStartBasis".into(), Value::String(basis.name().to_string()));
+        root.insert(
+            "semesterStartBasis".into(),
+            Value::String(basis.name().to_string()),
+        );
         Ok(Value::Object(root).to_string())
     }
 
     /// rebase(:61-74): 每行一门绝对日期课; ChronoUnit.WEEKS.between(next, old)
     /// 向零截断。require/error 以 Err(同文案)上抛。
-    pub fn rebase(courses: &[crate::course::Course], old_origin: &str, first_week_date: &str) -> Result<Vec<crate::course::Course>, String> {
+    pub fn rebase(
+        courses: &[crate::course::Course],
+        old_origin: &str,
+        first_week_date: &str,
+    ) -> Result<Vec<crate::course::Course>, String> {
         let old = date(old_origin)
             .filter(|d| d.weekday() == Weekday::Mon)
             .ok_or_else(|| "日期课程缺少原始学期起点".to_string())?;
@@ -534,7 +584,10 @@ pub mod shsmu {
         let shift = ((old - next).num_days() / 7) as i32;
         let mut out = Vec::new();
         for course in courses {
-            if course.course_type != 0 || course.start_week != course.end_week || !(1..=7).contains(&course.day) {
+            if course.course_type != 0
+                || course.start_week != course.end_week
+                || !(1..=7).contains(&course.day)
+            {
                 return Err("日期课程格式无效，请重新采集".to_string());
             }
             let week = course.start_week + shift;

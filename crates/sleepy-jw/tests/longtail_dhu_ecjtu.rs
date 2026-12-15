@@ -17,7 +17,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 continue;
             }
             for node in r.start_node..=r.end_node {
-                out.push(format!("{}|{}|{}|{}|{node}|{week}", r.name, r.teacher, r.room, r.day));
+                out.push(format!(
+                    "{}|{}|{}|{}|{node}|{week}",
+                    r.name, r.teacher, r.room, r.day
+                ));
             }
         }
     }
@@ -30,7 +33,11 @@ fn verify(ty: &str, source: &str, expected: &[String]) {
     want.sort();
     let rows = parser_for(ty, source).unwrap().courses;
     assert_eq!(want, occurrences(&rows), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -43,7 +50,9 @@ fn verify(ty: &str, source: &str, expected: &[String]) {
     };
     assert_eq!(
         rows,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
 }
 
@@ -231,16 +240,22 @@ fn ecjtu_rowspan_and_blank_colspan_retain_visual_weekdays_without_duplicating_me
 
 #[test]
 fn ecjtu_malformed_blocks_terminate_locally_and_do_not_rename_later_valid_courses() {
-    let bad: String = ["-1-4 1,2", "1.5 1,2", "4-1 1,2", "2 0,2", "3 1.5,2", "2 1,0"]
-        .iter()
-        .enumerate()
-        .map(|(index, value)| format!("错误{index}<br>坏教师@坏教室<br>{value}<br>"))
-        .collect();
+    let bad: String = [
+        "-1-4 1,2", "1.5 1,2", "4-1 1,2", "2 0,2", "3 1.5,2", "2 1,0",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, value)| format!("错误{index}<br>坏教师@坏教室<br>{value}<br>"))
+    .collect();
     let page = ecjtu(&format!(
         "<tr><td>上午</td><td>{bad}有效课<br>真教师@真教室<br>9 2,4<br></td>{}</tr>",
         empty_cells(6)
     ));
-    verify("ecjtu", &page, &strs(["有效课|真教师|真教室|1|2|9", "有效课|真教师|真教室|1|4|9"]));
+    verify(
+        "ecjtu",
+        &page,
+        &strs(["有效课|真教师|真教室|1|2|9", "有效课|真教师|真教室|1|4|9"]),
+    );
 }
 
 #[test]
@@ -249,7 +264,11 @@ fn ecjtu_semantic_html_text_and_final_line_without_trailing_break_are_preserved(
         "<tr><td>上午</td>{}<td><b>设计&amp;艺术</b><br/><span>张&amp;李@A&amp;B</span><br/>2 11,12</td></tr>",
         empty_cells(6)
     ));
-    verify("ecjtu", &page, &strs(["设计&艺术|张&李|A&B|7|11|2", "设计&艺术|张&李|A&B|7|12|2"]));
+    verify(
+        "ecjtu",
+        &page,
+        &strs(["设计&艺术|张&李|A&B|7|11|2", "设计&艺术|张&李|A&B|7|12|2"]),
+    );
 }
 
 #[test]
@@ -278,7 +297,11 @@ fn ecjtu_malformed_row_width_and_nonempty_colspan_never_guess_a_weekday() {
          <tr><td>二</td><td>短行<br>赵@C<br>8 7,8<br></td></tr>",
         empty_cells(4)
     ));
-    verify("ecjtu", &source, &strs(["明确|李|B|3|5|3", "明确|李|B|3|6|3"]));
+    verify(
+        "ecjtu",
+        &source,
+        &strs(["明确|李|B|3|5|3", "明确|李|B|3|6|3"]),
+    );
     verify("ecjtu", "<table><tr><td>普通页面</td></tr></table>", &[]);
 }
 
@@ -317,7 +340,8 @@ fn dhu_declared_frame_to_entity() {
     let expected = vec![Course::new("纺织", "A", "张", 1, 1, 1, 1, 2)];
     assert_eq!(expected, parser_for("dhu", &html).unwrap().courses);
     assert_eq!(expected, select_best(&html, Some("dhu")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("dhu")).0.is_empty());
 }
 
@@ -332,6 +356,7 @@ fn ecjtu_declared_frame_to_entity() {
     let expected = vec![Course::new("物理", "B", "李", 1, 1, 2, 3, 4)];
     assert_eq!(expected, parser_for("ecjtu", &html).unwrap().courses);
     assert_eq!(expected, select_best(&html, Some("ecjtu")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("ecjtu")).0.is_empty());
 }

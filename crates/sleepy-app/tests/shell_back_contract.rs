@@ -46,7 +46,11 @@ fn double_press_within_window_exits_on_second_press() {
         back.press(&mut state, 10_000),
         BackOutcome::PressAgainToExit
     );
-    assert_eq!(back.press(&mut state, 11_999), BackOutcome::Exit, "1999ms 内");
+    assert_eq!(
+        back.press(&mut state, 11_999),
+        BackOutcome::Exit,
+        "1999ms 内"
+    );
 }
 
 #[test]
@@ -54,7 +58,10 @@ fn press_exactly_at_window_boundary_does_not_exit() {
     // :624 now - lastBackAt < 2000L 严格小于: 恰好 2000ms 退出失败重新记时。
     let mut state = TabSessionState::new("cards");
     let mut back = BackContract::new();
-    assert_eq!(back.press(&mut state, 10_000), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back.press(&mut state, 10_000),
+        BackOutcome::PressAgainToExit
+    );
     assert_eq!(
         back.press(&mut state, 12_000),
         BackOutcome::PressAgainToExit,
@@ -69,7 +76,10 @@ fn slow_presses_never_exit() {
     let mut state = TabSessionState::new("cards");
     let mut back = BackContract::new();
     for now_ms in [100_000, 103_000, 108_000, 120_000] {
-        assert_eq!(back.press(&mut state, now_ms), BackOutcome::PressAgainToExit);
+        assert_eq!(
+            back.press(&mut state, now_ms),
+            BackOutcome::PressAgainToExit
+        );
     }
 }
 
@@ -90,14 +100,20 @@ fn return_home_resets_double_exit_timing() {
     // 但上一次主页双击窗口若已过期, 回主页后首击必须重新提示而非直接退出。
     let mut state = TabSessionState::new("cards");
     let mut back = BackContract::new();
-    assert_eq!(back.press(&mut state, 1_000_000), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back.press(&mut state, 1_000_000),
+        BackOutcome::PressAgainToExit
+    );
     state.select(Tab::Mine);
     assert_eq!(
         back.press(&mut state, 1_100_000),
         BackOutcome::ReturnedHome(Tab::Schedule)
     );
     // 距上次主页首击 100000ms, 窗口已过 → 提示而非退出。
-    assert_eq!(back.press(&mut state, 1_100_100), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back.press(&mut state, 1_100_100),
+        BackOutcome::PressAgainToExit
+    );
 }
 
 #[test]
@@ -105,7 +121,10 @@ fn tab_switch_between_two_home_presses_still_exits_within_window() {
     // 窗口内: 主页首击 → 去别的 tab → 返回 (回主页) → 窗口内再击 → 退出。
     let mut state = TabSessionState::new("cards");
     let mut back = BackContract::new();
-    assert_eq!(back.press(&mut state, 10_000), BackOutcome::PressAgainToExit);
+    assert_eq!(
+        back.press(&mut state, 10_000),
+        BackOutcome::PressAgainToExit
+    );
     state.select(Tab::Today);
     assert_eq!(
         back.press(&mut state, 10_500),

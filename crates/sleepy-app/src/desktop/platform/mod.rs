@@ -8,8 +8,8 @@
 //! 真实平台行为归 CI 冒烟; 本机只编译验证+决策纯函数测试, 禁真通知/真托盘。
 
 pub mod alarm;
-pub mod clock;
 pub mod autostart;
+pub mod clock;
 pub mod instance;
 pub mod notify;
 pub mod tray;

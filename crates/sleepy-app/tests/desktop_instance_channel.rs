@@ -10,10 +10,10 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
+use sleepy_app::desktop::file_assoc::AssocRoute;
 use sleepy_app::desktop::import_seam::{
     encode_import_payload_bytes, frame_payload, MAX_CHANNEL_PAYLOAD_BYTES,
 };
-use sleepy_app::desktop::file_assoc::AssocRoute;
 use sleepy_app::desktop::platform::instance::LocalInstanceBackend;
 use sleepy_app::desktop::single_instance::{ChannelMessage, InstanceBackend, PayloadChannel};
 use sleepy_app::screens::import::receiver::{ImportReceiver, PendingPayload, ReceiverOutcome};
@@ -51,7 +51,8 @@ fn text_payload_roundtrips_and_feeds_receiver_pending_slot() {
     let primary = LocalInstanceBackend::new(sock.clone());
     primary.try_acquire().unwrap();
     let secondary = LocalInstanceBackend::new(sock.clone());
-    let payload = encode_import_payload_bytes(AssocRoute::ScheduleText, "课表文本\n第二行".as_bytes());
+    let payload =
+        encode_import_payload_bytes(AssocRoute::ScheduleText, "课表文本\n第二行".as_bytes());
     secondary.notify_primary_payload(&payload).unwrap();
     let Some(ChannelMessage::Payload(bytes)) = primary.wait_message(Duration::from_secs(2)) else {
         panic!("载荷必须完整送达");
@@ -92,7 +93,10 @@ fn backup_binary_payload_survives_zero_bytes() {
         receiver.receive_channel_frame(&frame_payload(&bytes)),
         ReceiverOutcome::Delivered(AssocRoute::BackupMigration)
     );
-    assert_eq!(receiver.consume_pending(), Some(PendingPayload::BackupBytes(zip_like)));
+    assert_eq!(
+        receiver.consume_pending(),
+        Some(PendingPayload::BackupBytes(zip_like))
+    );
     primary.release();
     let _ = std::fs::remove_file(&sock);
 }
@@ -107,7 +111,11 @@ fn oversized_declared_length_is_dropped_and_channel_stays_usable() {
     let mut head = vec![2u8];
     head.extend_from_slice(&((MAX_CHANNEL_PAYLOAD_BYTES as u32) + 1).to_be_bytes());
     bad.write_all(&head).unwrap();
-    assert_eq!(primary.wait_message(Duration::from_secs(2)), None, "坏帧不投递");
+    assert_eq!(
+        primary.wait_message(Duration::from_secs(2)),
+        None,
+        "坏帧不投递"
+    );
     // 通道保留可重入: 后续合法唤起仍送达。
     let secondary = LocalInstanceBackend::new(sock.clone());
     secondary.notify_primary().unwrap();
@@ -129,7 +137,10 @@ fn silent_peer_does_not_block_wait_beyond_timeout() {
     let out = primary.wait_message(Duration::from_millis(300));
     let elapsed = start.elapsed();
     assert_eq!(None, out);
-    assert!(elapsed < Duration::from_secs(3), "对端沉默不得永久阻塞: {elapsed:?}");
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "对端沉默不得永久阻塞: {elapsed:?}"
+    );
     primary.release();
     let _ = std::fs::remove_file(&sock);
 }

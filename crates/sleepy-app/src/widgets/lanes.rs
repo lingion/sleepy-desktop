@@ -82,7 +82,10 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
     if sorted.is_empty() {
         return Vec::new();
     }
-    let intervals: Vec<Option<(i64, i64)>> = sorted.iter().map(|c| real_interval_of(c, time_json)).collect();
+    let intervals: Vec<Option<(i64, i64)>> = sorted
+        .iter()
+        .map(|c| real_interval_of(c, time_json))
+        .collect();
     let mut clusters: Vec<Vec<Course>> = vec![vec![sorted[0].clone()]];
     let mut current_end = intervals[0]
         .map(|iv| iv.1)
@@ -93,7 +96,11 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
         let iv = intervals[i];
         let (start, end, is_time) = match iv {
             Some((s, e)) => (s, e, true),
-            None => (c.start_node as i64, (c.start_node + c.step - 1) as i64, false),
+            None => (
+                c.start_node as i64,
+                (c.start_node + c.step - 1) as i64,
+                false,
+            ),
         };
         let overlaps = if current_end_is_time && iv.is_some() {
             start < current_end
@@ -152,7 +159,11 @@ pub fn week_lane_rows(courses: &[Course], time_json: Option<&str>) -> Vec<WeekLa
         for region in regions {
             if region.len() < 2 {
                 for c in region {
-                    rows.push(WeekLaneRow { courses: vec![c], lane_of: HashMap::new(), lane_count: 1 });
+                    rows.push(WeekLaneRow {
+                        courses: vec![c],
+                        lane_of: HashMap::new(),
+                        lane_count: 1,
+                    });
                 }
                 continue;
             }
@@ -165,7 +176,11 @@ pub fn week_lane_rows(courses: &[Course], time_json: Option<&str>) -> Vec<WeekLa
             }
             let mut sorted_region = region;
             sorted_region.sort_by_key(|c| c.start_node);
-            rows.push(WeekLaneRow { courses: sorted_region, lane_of, lane_count: lanes.len() as i32 });
+            rows.push(WeekLaneRow {
+                courses: sorted_region,
+                lane_of,
+                lane_count: lanes.len() as i32,
+            });
         }
     }
     rows.sort_by_key(|r| r.courses[0].start_node);
@@ -192,7 +207,11 @@ pub fn grid_day_lanes(courses: &[Course], time_json: Option<&str>) -> Vec<GridLa
     for region in regions {
         if region.len() < 2 {
             for c in region {
-                out.push(GridLaneRect { course: c, lane_start_fraction: 0.0, lane_width_fraction: 1.0 });
+                out.push(GridLaneRect {
+                    course: c,
+                    lane_start_fraction: 0.0,
+                    lane_width_fraction: 1.0,
+                });
             }
             continue;
         }

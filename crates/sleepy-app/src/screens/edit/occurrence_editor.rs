@@ -13,7 +13,9 @@ use sleepy_core::prefs::store::PrefsStore;
 use sleepy_core::time_table::{effective_course_time, parse_time_slot_rows};
 
 use crate::render::strings::resolve_string;
-use crate::screens::edit::course_occurrence::{at_date, conflict_details, without, CourseOccurrence};
+use crate::screens::edit::course_occurrence::{
+    at_date, conflict_details, without, CourseOccurrence,
+};
 use crate::screens::edit::save_dialogs::OccurrenceSaveDialogs;
 use crate::screens::today::model::{node_string, DAY_NAMES};
 
@@ -81,7 +83,10 @@ pub struct OccurrenceEditor {
     pub dismissed: bool,
     pub dialogs: OccurrenceSaveDialogs,
     /// 挂起点前一次读齐的快照/调休(基线 scope.launch 开头读)。
-    snapshot_pending: Option<(Vec<Course>, Vec<sleepy_core::prefs::holiday::HolidayTransferEntry>)>,
+    snapshot_pending: Option<(
+        Vec<Course>,
+        Vec<sleepy_core::prefs::holiday::HolidayTransferEntry>,
+    )>,
     phase: Phase,
 }
 
@@ -91,11 +96,21 @@ impl OccurrenceEditor {
         let course = &occurrence.course;
         let custom = course.own_time;
         let range = effective_course_time(
-            custom, &course.start_time, &course.end_time,
-            course.start_node, course.step, &table.time_json,
+            custom,
+            &course.start_time,
+            &course.end_time,
+            course.start_node,
+            course.step,
+            &table.time_json,
         );
-        let start = range.as_ref().map(|r| r.0.clone()).unwrap_or_else(|| "08:00".into());
-        let end = range.as_ref().map(|r| r.1.clone()).unwrap_or_else(|| "09:40".into());
+        let start = range
+            .as_ref()
+            .map(|r| r.0.clone())
+            .unwrap_or_else(|| "08:00".into());
+        let end = range
+            .as_ref()
+            .map(|r| r.1.clone())
+            .unwrap_or_else(|| "09:40".into());
         let max_std = sleepy_core::time_table::max_standard_node(&table.time_json);
         let standard = standard_range(course, max_std);
         let ghost = (course.start_node, course.start_node + course.step - 1);
@@ -130,8 +145,14 @@ impl OccurrenceEditor {
 
     /// 当前显示区间(raw → 夹取); 摘要读它。
     pub fn display_range(&self) -> (i32, i32) {
-        let raw_start = self.node.parse::<i32>().unwrap_or(self.occurrence.course.start_node);
-        let raw_count = self.step.parse::<i32>().unwrap_or(self.occurrence.course.step);
+        let raw_start = self
+            .node
+            .parse::<i32>()
+            .unwrap_or(self.occurrence.course.start_node);
+        let raw_count = self
+            .step
+            .parse::<i32>()
+            .unwrap_or(self.occurrence.course.step);
         slider_display(raw_start, raw_count, self.max_std)
     }
 
@@ -143,8 +164,14 @@ impl OccurrenceEditor {
     /// 自定义时间开关(:217-220): 开启时用标准域起止预填。
     pub fn set_custom(&mut self, enabled: bool) {
         if enabled {
-            let n = self.node.parse::<i32>().unwrap_or(self.occurrence.course.start_node);
-            let count = self.step.parse::<i32>().unwrap_or(self.occurrence.course.step);
+            let n = self
+                .node
+                .parse::<i32>()
+                .unwrap_or(self.occurrence.course.start_node);
+            let count = self
+                .step
+                .parse::<i32>()
+                .unwrap_or(self.occurrence.course.step);
             if let Some((s, e)) =
                 effective_course_time(false, "", "", n, count, &self.table.time_json)
             {
@@ -167,7 +194,9 @@ impl OccurrenceEditor {
 
     /// save(:74-129)。delete=false 走调整分支; true 走删除确认分支。
     pub fn save<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut crate::host::repo::Repo<S, F>, delete: bool,
+        &mut self,
+        repo: &mut crate::host::repo::Repo<S, F>,
+        delete: bool,
     ) {
         if self.busy {
             return;
@@ -191,8 +220,10 @@ impl OccurrenceEditor {
                 node_string(&course)
             );
             self.dialogs.ask_plain(
-                "occurrence_delete_title", &message,
-                vec![resolve_string("occurrence_delete")], true,
+                "occurrence_delete_title",
+                &message,
+                vec![resolve_string("occurrence_delete")],
+                true,
             );
             self.phase = Phase::AwaitDelete;
             return;
@@ -235,20 +266,37 @@ impl OccurrenceEditor {
             }
         }
         // 库 room 可带首尾空白: 未改动必须逐字相同, 改动才 trim。
-        let saved_room = if self.room == course.room { course.room.clone() } else { sleepy_core::format::kotlin_trim(&self.room).to_string() };
+        let saved_room = if self.room == course.room {
+            course.room.clone()
+        } else {
+            sleepy_core::format::kotlin_trim(&self.room).to_string()
+        };
         let edited = Course {
             start_node: n,
             step: count,
             own_time: self.custom,
             is_irregular_node: rows.iter().any(|r| r.node == n && r.edge_class.is_some()),
-            start_time: if self.custom { sleepy_core::format::kotlin_trim(&self.start).into() } else { String::new() },
-            end_time: if self.custom { sleepy_core::format::kotlin_trim(&self.end).into() } else { String::new() },
+            start_time: if self.custom {
+                sleepy_core::format::kotlin_trim(&self.start).into()
+            } else {
+                String::new()
+            },
+            end_time: if self.custom {
+                sleepy_core::format::kotlin_trim(&self.end).into()
+            } else {
+                String::new()
+            },
             room: saved_room,
             ..course.clone()
         }
         .normalize_node(&self.table.time_json);
         if target == self.occurrence.display_date {
-            let replacement = at_date(&edited, self.occurrence.source_date, &self.table, course.fixed_date.is_some());
+            let replacement = at_date(
+                &edited,
+                self.occurrence.source_date,
+                &self.table,
+                course.fixed_date.is_some(),
+            );
             self.enter_conflicts(replacement, snapshot, transfers);
             // 空明细直接放行时立即落库(基线协程不挂起)。
             if self.dialogs.conflicts_result == Some(true) {
@@ -256,7 +304,8 @@ impl OccurrenceEditor {
             }
         } else {
             let seed = at_date(&edited, target, &self.table, false);
-            self.dialogs.start_destinations(&[seed.clone()], &self.table, &transfers);
+            self.dialogs
+                .start_destinations(&[seed.clone()], &self.table, &transfers);
             self.phase = Phase::AwaitDestinations { replacement: seed };
             self.snapshot_pending = Some((snapshot, transfers));
         }
@@ -264,7 +313,9 @@ impl OccurrenceEditor {
 
     /// 目的地完成后的冲突审批 + 落库。
     pub fn answer<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut crate::host::repo::Repo<S, F>, index: Option<usize>,
+        &mut self,
+        repo: &mut crate::host::repo::Repo<S, F>,
+        index: Option<usize>,
     ) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::AwaitDelete => {
@@ -275,9 +326,8 @@ impl OccurrenceEditor {
                 }
                 let (snapshot, transfers) = self.snapshot_pending.take().unwrap_or_default();
                 let expected = self.expected_table(repo);
-                let saved = repo.save_occurrence(
-                    &self.occurrence, None, &snapshot, &expected, &transfers,
-                );
+                let saved =
+                    repo.save_occurrence(&self.occurrence, None, &snapshot, &expected, &transfers);
                 if saved {
                     self.dismissed = true;
                 } else {
@@ -297,7 +347,8 @@ impl OccurrenceEditor {
                             self.finish();
                             return;
                         }
-                        let (snapshot, transfers) = self.snapshot_pending.take().unwrap_or_default();
+                        let (snapshot, transfers) =
+                            self.snapshot_pending.take().unwrap_or_default();
                         self.enter_conflicts(rows[0].clone(), snapshot, transfers);
                     }
                 }
@@ -308,11 +359,15 @@ impl OccurrenceEditor {
                     None => self.phase = Phase::AwaitConflicts { replacement },
                     Some(false) => self.finish(),
                     Some(true) => {
-                        let (snapshot, transfers) = self.snapshot_pending.take().unwrap_or_default();
+                        let (snapshot, transfers) =
+                            self.snapshot_pending.take().unwrap_or_default();
                         let expected = self.expected_table(repo);
                         let saved = repo.save_occurrence(
-                            &self.occurrence, Some(replacement), &snapshot,
-                            &expected, &transfers,
+                            &self.occurrence,
+                            Some(replacement),
+                            &snapshot,
+                            &expected,
+                            &transfers,
                         );
                         if saved {
                             self.dismissed = true;
@@ -328,26 +383,43 @@ impl OccurrenceEditor {
     }
 
     fn enter_conflicts(
-        &mut self, replacement: Course, snapshot: Vec<Course>, transfers: Vec<sleepy_core::prefs::holiday::HolidayTransferEntry>,
+        &mut self,
+        replacement: Course,
+        snapshot: Vec<Course>,
+        transfers: Vec<sleepy_core::prefs::holiday::HolidayTransferEntry>,
     ) {
         let remaining = without(
-            &self.occurrence.course, self.occurrence.source_date, &self.table.start_date,
+            &self.occurrence.course,
+            self.occurrence.source_date,
+            &self.table.start_date,
         );
-        let mut stored: Vec<Course> =
-            snapshot.iter().filter(|c| c.id != self.occurrence.course.id).cloned().collect();
+        let mut stored: Vec<Course> = snapshot
+            .iter()
+            .filter(|c| c.id != self.occurrence.course.id)
+            .cloned()
+            .collect();
         stored.extend(remaining);
         let details = conflict_details(
-            std::slice::from_ref(&replacement), &stored, &self.table, &transfers,
-            &DAY_NAMES, &resolve_string("conflict_detail_line"),
+            std::slice::from_ref(&replacement),
+            &stored,
+            &self.table,
+            &transfers,
+            &DAY_NAMES,
+            &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);
         self.snapshot_pending = Some((snapshot, transfers));
         self.phase = Phase::AwaitConflicts { replacement };
     }
 
-    fn expected_table<S: PrefsStore, F: Fn() -> i64 + Clone>(&self, repo: &mut crate::host::repo::Repo<S, F>) -> TimeTable {
+    fn expected_table<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        repo: &mut crate::host::repo::Repo<S, F>,
+    ) -> TimeTable {
         use sleepy_jw::pipeline::preview::ScheduleImportStore;
-        let stored = repo.get_table(self.table.id).unwrap_or_else(|| self.table.clone());
+        let stored = repo
+            .get_table(self.table.id)
+            .unwrap_or_else(|| self.table.clone());
         let bound = stored.period_table_id.and_then(|id| repo.get_period(id));
         let date = chrono::DateTime::from_timestamp_millis(ScheduleImportStore::now_millis(repo))
             .map(|t| t.with_timezone(&chrono::Local).date_naive())

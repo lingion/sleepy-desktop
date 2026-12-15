@@ -32,18 +32,15 @@ use std::time::Duration;
 use wry::{PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
 use crate::jw_login::config::{
-    should_inject_viewport, DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS,
-    VIEWPORT_REINJECT_DELAY_MS,
+    should_inject_viewport, DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, VIEWPORT_REINJECT_DELAY_MS,
 };
 use crate::jw_login::frames::capture_script;
-use crate::jw_login::sep_protocol::{
-    attach_sep_protocol, sep_initial_url, ReqwestSepTransport,
-};
 use crate::jw_login::runtime::{
     dispatch_page_load, prepare_rebuild_url, toggle_desktop_ua_and_rebuild, CaptureControl,
     NavigationUrlState, ShellWebView, UaRebuild, ViewportScheduler, ViewportTimer,
     WebContextIdentity,
 };
+use crate::jw_login::sep_protocol::{attach_sep_protocol, sep_initial_url, ReqwestSepTransport};
 
 /// 登录壳会话配置 (纯数据, 可测)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +59,11 @@ pub struct LoginShellConfig {
 /// Chrome 桌面 UA, 否则平台默认移动语义 UA — wry 默认 UA 由各平台内核决定,
 /// 桌面批不强行伪造 Android UA, 差异进报告)。
 pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
-    if desktop_ua { Some(DESKTOP_USER_AGENT) } else { None }
+    if desktop_ua {
+        Some(DESKTOP_USER_AGENT)
+    } else {
+        None
+    }
 }
 
 /// 页面加载事件处理决策 (纯函数, 可测): Finished 且 URL 非空 →
@@ -70,16 +71,15 @@ pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageLoadAction {
     /// (JS, 重注入延迟) — 桌面 viewport 双注入。
-    InjectViewportTwice { js: &'static str, reinject_delay: Duration },
+    InjectViewportTwice {
+        js: &'static str,
+        reinject_delay: Duration,
+    },
     /// 只更新导航 URL, 无注入。
     TrackUrlOnly,
 }
 
-pub fn page_load_action(
-    finished: bool,
-    url: &str,
-    desktop_ua: bool,
-) -> PageLoadAction {
+pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoadAction {
     let url_opt = if url.is_empty() { None } else { Some(url) };
     if finished && should_inject_viewport(desktop_ua, url_opt) {
         PageLoadAction::InjectViewportTwice {
@@ -214,11 +214,10 @@ pub fn drain_login_shell_commands<S: ShellCommandSink>(
 /// (add_cookie_str 自算) 同口径 → 同一条无属性 Set-Cookie 两侧可见域/
 /// 路径一致 (dual_store_defaults_agree 契约锁)。
 /// 解析失败或 URL 无 host → None (回写丢弃, 对位 runCatching 容忍)。
-pub fn cookie_with_url_defaults(
-    url: &str,
-    value: &str,
-) -> Option<wry::cookie::Cookie<'static>> {
-    let mut cookie = wry::cookie::Cookie::parse(value.to_string()).ok()?.into_owned();
+pub fn cookie_with_url_defaults(url: &str, value: &str) -> Option<wry::cookie::Cookie<'static>> {
+    let mut cookie = wry::cookie::Cookie::parse(value.to_string())
+        .ok()?
+        .into_owned();
     if cookie.domain().is_none() {
         cookie.set_domain(crate::jw_login::config::uri_host(url)?);
     }
@@ -232,10 +231,7 @@ pub fn cookie_with_url_defaults(
 /// → "/"; 否则取最右 "/" 前子串。query/fragment 不参与 (按 uri-path)。
 fn rfc6265_default_path(url: &str) -> String {
     // 剥 scheme://authority 后的 uri-path (到 ? 或 # 止)。
-    let path = url
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(url);
+    let path = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
     let path = match path.find('/') {
         Some(i) => &path[i..],
         None => "",
@@ -280,7 +276,10 @@ pub struct LoginCaptureState {
 
 impl LoginCaptureState {
     pub fn new(commands: Sender<LoginShellCommand>) -> Self {
-        Self { sg_session_id: None, commands }
+        Self {
+            sg_session_id: None,
+            commands,
+        }
     }
 
     pub fn set_sg_session(&mut self, session_id: String) {
@@ -297,9 +296,11 @@ impl CaptureControl for LoginCaptureState {
         if let Some(id) = self.sg_session_id.take() {
             // JSONObject.quote 对位 (JSON 字符串字面量转义)。
             let quoted = serde_json::Value::String(id).to_string();
-            let _ = self.commands.send(LoginShellCommand::EvaluateScript(format!(
-                "window.SleepySgShim && window.SleepySgShim.cancelSession({quoted});"
-            )));
+            let _ = self
+                .commands
+                .send(LoginShellCommand::EvaluateScript(format!(
+                    "window.SleepySgShim && window.SleepySgShim.cancelSession({quoted});"
+                )));
         }
     }
 }
@@ -375,7 +376,9 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
                 timer,
                 generation: generation.clone(),
             };
-            let view = QueuedWebView { commands: commands.clone() };
+            let view = QueuedWebView {
+                commands: commands.clone(),
+            };
             let navigation = navigation.clone();
             move |event, url| {
                 let finished = matches!(event, PageLoadEvent::Finished);

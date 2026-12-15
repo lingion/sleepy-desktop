@@ -58,7 +58,12 @@ impl LiquidGlassCornerRadii {
     }
 
     pub fn as_array(self) -> [f32; 4] {
-        [self.top_left, self.top_right, self.bottom_right, self.bottom_left]
+        [
+            self.top_left,
+            self.top_right,
+            self.bottom_right,
+            self.bottom_left,
+        ]
     }
 }
 
@@ -76,9 +81,17 @@ pub fn kotlin_max_f64(a: f64, b: f64) -> f64 {
     }
     if a == 0.0 && b == 0.0 {
         // +0 优先: 只要有一个 +0 就返回 +0。
-        return if a.to_bits() == 0 || b.to_bits() == 0 { 0.0 } else { -0.0 };
+        return if a.to_bits() == 0 || b.to_bits() == 0 {
+            0.0
+        } else {
+            -0.0
+        };
     }
-    if a >= b { a } else { b }
+    if a >= b {
+        a
+    } else {
+        b
+    }
 }
 
 /// Java `Math.min(double, double)`。
@@ -88,9 +101,17 @@ pub fn kotlin_min_f64(a: f64, b: f64) -> f64 {
     }
     if a == 0.0 && b == 0.0 {
         // -0 优先。
-        return if a.to_bits() != 0 || b.to_bits() != 0 { -0.0 } else { 0.0 };
+        return if a.to_bits() != 0 || b.to_bits() != 0 {
+            -0.0
+        } else {
+            0.0
+        };
     }
-    if a <= b { a } else { b }
+    if a <= b {
+        a
+    } else {
+        b
+    }
 }
 
 /// Java `Math.max(float, float)`。
@@ -99,9 +120,17 @@ pub fn kotlin_max_f32(a: f32, b: f32) -> f32 {
         return f32::NAN;
     }
     if a == 0.0 && b == 0.0 {
-        return if a.to_bits() == 0 || b.to_bits() == 0 { 0.0 } else { -0.0 };
+        return if a.to_bits() == 0 || b.to_bits() == 0 {
+            0.0
+        } else {
+            -0.0
+        };
     }
-    if a >= b { a } else { b }
+    if a >= b {
+        a
+    } else {
+        b
+    }
 }
 
 /// Java `Math.min(float, float)`。
@@ -110,9 +139,17 @@ pub fn kotlin_min_f32(a: f32, b: f32) -> f32 {
         return f32::NAN;
     }
     if a == 0.0 && b == 0.0 {
-        return if a.to_bits() != 0 || b.to_bits() != 0 { -0.0 } else { 0.0 };
+        return if a.to_bits() != 0 || b.to_bits() != 0 {
+            -0.0
+        } else {
+            0.0
+        };
     }
-    if a <= b { a } else { b }
+    if a <= b {
+        a
+    } else {
+        b
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -157,7 +194,12 @@ pub struct LiquidGlassOctant {
 
 /// Dart `_noOctant`(:84-89)。
 fn no_octant() -> LiquidGlassOctant {
-    LiquidGlassOctant { n: 0.0, joint: Vec::new(0.0, 0.0), center: Vec::new(0.0, 0.0), radius: 0.0 }
+    LiquidGlassOctant {
+        n: 0.0,
+        joint: Vec::new(0.0, 0.0),
+        center: Vec::new(0.0, 0.0),
+        radius: 0.0,
+    }
 }
 
 /// Dart `_octantGap` = `1 - sqrt1_2`(:92)。
@@ -197,7 +239,10 @@ fn octant_fit(ratio: f64) -> (f64, f64) {
     let [r0, n0, k0] = OCTANT_FITS[index];
     let [r1, n1, k1] = OCTANT_FITS[index + 1];
     let t = kotlin_max_f64(0.0, (ratio - r0) / (r1 - r0));
-    (n0 * (1.0 - t) + n1 * t, 1.0 - 1.0 / (k0 * (1.0 - t) + k1 * t))
+    (
+        n0 * (1.0 - t) + n1 * t,
+        1.0 - 1.0 / (k0 * (1.0 - t) + k1 * t),
+    )
 }
 
 /// Dart `_superellipseOctant`(:139-162)。
@@ -215,7 +260,11 @@ pub fn superellipse_octant(a: f64, radius: f64) -> LiquidGlassOctant {
     let chord_x = meet - joint.x;
     let chord_y = meet - joint.y;
     let chord_distance = (chord_x * chord_x + chord_y * chord_y).sqrt();
-    let reach = kotlin_max_f64(0.0, arc * arc - (chord_x * chord_x + chord_y * chord_y) / 4.0).sqrt();
+    let reach = kotlin_max_f64(
+        0.0,
+        arc * arc - (chord_x * chord_x + chord_y * chord_y) / 4.0,
+    )
+    .sqrt();
     let center_x = (joint.x + meet) / 2.0 + chord_y / chord_distance * reach;
     let center_y = (joint.y + meet) / 2.0 - chord_x / chord_distance * reach;
     LiquidGlassOctant {
@@ -272,7 +321,10 @@ pub struct OutlinePath {
 
 impl OutlinePath {
     pub fn new(ops: std::vec::Vec<PathOp>) -> Self {
-        Self { ops, id: next_identity() }
+        Self {
+            ops,
+            id: next_identity(),
+        }
     }
 
     pub fn id(&self) -> u64 {
@@ -294,7 +346,14 @@ impl OutlinePath {
         for op in &self.ops {
             match *op {
                 PathOp::Move { x, y } | PathOp::Line { x, y } => visit(x, y),
-                PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                PathOp::Cubic {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => {
                     visit(c1x, c1y);
                     visit(c2x, c2y);
                     visit(x, y);
@@ -381,7 +440,11 @@ impl<'a> ContourMeasure<'a> {
             let dy = b.y - a.y;
             let len = (dx * dx + dy * dy).sqrt();
             if remaining <= len || i + 1 == last {
-                let t = if len > 0.0 { (remaining / len).min(1.0) } else { 0.0 };
+                let t = if len > 0.0 {
+                    (remaining / len).min(1.0)
+                } else {
+                    0.0
+                };
                 return Vec::new(a.x + dx * t, a.y + dy * t);
             }
             remaining -= len;
@@ -391,7 +454,11 @@ impl<'a> ContourMeasure<'a> {
 }
 
 /// 沿一个轮廓向中心投射 64 条射线, 得到轮廓到中心的距离(`uProfile`, :202-267)。
-fn profile_contour(contour: &[Vec], center: Vec2d, profile: &mut [f32; LIQUID_GLASS_PROFILE_TURNS]) {
+fn profile_contour(
+    contour: &[Vec],
+    center: Vec2d,
+    profile: &mut [f32; LIQUID_GLASS_PROFILE_TURNS],
+) {
     let step = 2.0 * std::f64::consts::PI / LIQUID_GLASS_PROFILE_TURNS as f64;
     let measure = ContourMeasure::new(contour);
     let length = measure.length as f64;
@@ -415,12 +482,7 @@ fn profile_contour(contour: &[Vec], center: Vec2d, profile: &mut [f32; LIQUID_GL
 }
 
 /// 相邻采样点构成的边对每个转折槽位求交(:220-244)。
-fn cross_ray(
-    from: Vec2d,
-    to: Vec2d,
-    step: f64,
-    profile: &mut [f32; LIQUID_GLASS_PROFILE_TURNS],
-) {
+fn cross_ray(from: Vec2d, to: Vec2d, step: f64, profile: &mut [f32; LIQUID_GLASS_PROFILE_TURNS]) {
     let start = from.direction();
     let mut span = to.direction() - start;
     if span > std::f64::consts::PI {
@@ -447,7 +509,10 @@ fn cross_ray(
 }
 
 /// 折线轮廓集合上的 `liquidGlassProfile`(:214-267)。
-pub fn liquid_glass_profile(contours: &[std::vec::Vec<Vec>], center: Vec) -> [f32; LIQUID_GLASS_PROFILE_TURNS] {
+pub fn liquid_glass_profile(
+    contours: &[std::vec::Vec<Vec>],
+    center: Vec,
+) -> [f32; LIQUID_GLASS_PROFILE_TURNS] {
     let mut profile = [0.0f32; LIQUID_GLASS_PROFILE_TURNS];
     let center = Vec2d::new(center.x as f64, center.y as f64);
     for contour in contours {
@@ -470,7 +535,10 @@ pub struct LiquidGlassContourProfile {
 
 /// Compose `Rect.center` 语义: `left + width / 2`。
 fn compose_rect_center(rect: Rect2) -> Vec {
-    Vec::new(rect.left + rect.width() / 2.0, rect.top + rect.height() / 2.0)
+    Vec::new(
+        rect.left + rect.width() / 2.0,
+        rect.top + rect.height() / 2.0,
+    )
 }
 
 /// `liquidGlassContourProfile`(:272-280): 轮廓包围盒中心 + 64 转折剖面。
@@ -491,7 +559,10 @@ pub fn liquid_glass_contour_profile(
     );
     let center = compose_rect_center(bounds);
     let contours = outline.polylines(tolerance);
-    LiquidGlassContourProfile { center, radii: liquid_glass_profile(&contours, center) }
+    LiquidGlassContourProfile {
+        center,
+        radii: liquid_glass_profile(&contours, center),
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -523,14 +594,18 @@ const SHINE_BANDS: [[f64; 3]; 9] = [
 
 /// Dart `LiquidGlassRim._roundOf`(:316-317): 圆角半径不超过短边一半。
 pub fn liquid_glass_round_of(size: Size2, radius: f32) -> f32 {
-    kotlin_min_f32(kotlin_max_f32(0.0, radius), kotlin_min_f32(size.width, size.height) / 2.0)
+    kotlin_min_f32(
+        kotlin_max_f32(0.0, radius),
+        kotlin_min_f32(size.width, size.height) / 2.0,
+    )
 }
 
 /// Dart `LiquidGlassRim._turns`(:323-336): 从 +x 到 +y 的高光转折表。
 pub fn liquid_glass_shine_turns(size: Size2, round: f32) -> std::vec::Vec<(f64, f64)> {
     let half_width = size.width as f64 / 2.0;
     let half_height = size.height as f64 / 2.0;
-    let mut turns: std::vec::Vec<(f64, f64)> = std::vec::Vec::with_capacity(1 + SHINE_AROUND.len() + 1);
+    let mut turns: std::vec::Vec<(f64, f64)> =
+        std::vec::Vec::with_capacity(1 + SHINE_AROUND.len() + 1);
     turns.push((0.0, 1.0));
     for entry in SHINE_AROUND {
         let along = entry[0];
@@ -562,7 +637,11 @@ pub fn liquid_glass_shine_uniforms(size: Size2, shine: f32, radius: f32) -> [f32
         values.push(ends[index.min(ends.len() - 1)] as f32);
     }
     for index in 0..LIQUID_GLASS_SHINE_SLOTS {
-        values.push(if index < SHINE_BANDS.len() { SHINE_BANDS[index][2] as f32 } else { 0.0 });
+        values.push(if index < SHINE_BANDS.len() {
+            SHINE_BANDS[index][2] as f32
+        } else {
+            0.0
+        });
     }
     let mut out = [0.0f32; 40];
     out.copy_from_slice(&values);
@@ -601,7 +680,8 @@ pub fn liquid_glass_goo_uniforms(
             }
         })
         .collect();
-    let mut values: std::vec::Vec<f32> = std::vec::Vec::with_capacity(LIQUID_GLASS_GOO_PILLS * 10 + 8);
+    let mut values: std::vec::Vec<f32> =
+        std::vec::Vec::with_capacity(LIQUID_GLASS_GOO_PILLS * 10 + 8);
     for index in 0..LIQUID_GLASS_GOO_PILLS {
         if index < pills.len() {
             let pill = pills[index];
@@ -616,7 +696,11 @@ pub fn liquid_glass_goo_uniforms(
     }
     values.push(pills.len() as f32);
     for index in 1..LIQUID_GLASS_GOO_PILLS {
-        values.push(if index < pills.len() { blends[index - 1] as f32 } else { 0.0 });
+        values.push(if index < pills.len() {
+            blends[index - 1] as f32
+        } else {
+            0.0
+        });
     }
     values.push(first_radius.unwrap_or(0.0) as f32);
     values.push(0.0);
@@ -750,12 +834,26 @@ impl LiquidGlassExactContour {
                     previous = Some(Vec::new(x, y));
                     operations.push(PathOp::Line { x, y });
                 }
-                PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                PathOp::Cubic {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => {
                     if previous.is_none() || closed {
                         return None;
                     }
                     previous = Some(Vec::new(x, y));
-                    operations.push(PathOp::Cubic { c1x, c1y, c2x, c2y, x, y });
+                    operations.push(PathOp::Cubic {
+                        c1x,
+                        c1y,
+                        c2x,
+                        c2y,
+                        x,
+                        y,
+                    });
                 }
                 PathOp::Close => {
                     let start = move_pt?;
@@ -764,7 +862,10 @@ impl LiquidGlassExactContour {
                     }
                     // Close 在终点不等于 Move 时是一条真实直边(:78-79)。
                     if previous != Some(start) {
-                        operations.push(PathOp::Line { x: start.x, y: start.y });
+                        operations.push(PathOp::Line {
+                            x: start.x,
+                            y: start.y,
+                        });
                     }
                     operations.push(PathOp::Close);
                     closed = true;
@@ -812,7 +913,14 @@ impl LiquidGlassExactContour {
             let end;
             let controls: [Vec; 4];
             match *operation {
-                PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                PathOp::Cubic {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => {
                     end = Vec::new(x, y);
                     controls = [previous, Vec::new(c1x, c1y), Vec::new(c2x, c2y), end];
                     if !monotone_ray(&controls, center) {
@@ -875,7 +983,9 @@ impl LiquidGlassExactContour {
         };
         let format1_shape = operations.len() == 19
             && operations.last() == Some(&PathOp::Close)
-            && operations[1..17].iter().all(|op| matches!(op, PathOp::Cubic { .. }))
+            && operations[1..17]
+                .iter()
+                .all(|op| matches!(op, PathOp::Cubic { .. }))
             && matches!(operations[17], PathOp::Line { .. });
         if !format1_shape || !center.x.is_finite() || !center.y.is_finite() {
             return Self::from_mixed_operations(operations, center);
@@ -901,7 +1011,14 @@ impl LiquidGlassExactContour {
             let end;
             let controls: [Vec; 4];
             match op {
-                PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                PathOp::Cubic {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => {
                     end = Vec::new(x, y);
                     controls = [previous, Vec::new(c1x, c1y), Vec::new(c2x, c2y), end];
                     if !monotone_ray(&controls, center) {
@@ -974,7 +1091,9 @@ pub fn monotone_ray(points: &[Vec; 4], center: Vec) -> bool {
         }
     }
     // 只吸收 Float 构造舍入, 不吸收有意义的角度反转(:224-226)。
-    coefficients.iter().all(|c| c.is_finite() && *c >= -scale * 1e-7)
+    coefficients
+        .iter()
+        .all(|c| c.is_finite() && *c >= -scale * 1e-7)
         && coefficients.iter().any(|c| c.abs() > scale * 1e-10)
 }
 
@@ -994,7 +1113,11 @@ impl LiquidGlassContourOutline {
     pub fn new(operations: std::vec::Vec<PathOp>) -> Self {
         let path = OutlinePath::new(operations.clone());
         let exact = LiquidGlassExactContour::from(&operations, compose_rect_center(path.bounds()));
-        Self { operations, path, exact }
+        Self {
+            operations,
+            path,
+            exact,
+        }
     }
 }
 
@@ -1024,7 +1147,10 @@ impl LiquidGlassContourCache {
     }
 
     /// `exactContoursFor`(:255-256): 只对本缓存产出的同一 outline 生效。
-    pub fn exact_contours_for(&self, path: &OutlinePath) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
+    pub fn exact_contours_for(
+        &self,
+        path: &OutlinePath,
+    ) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
         self.entries
             .iter()
             .find(|(_, _, outline)| outline.path.id() == path.id())
@@ -1095,7 +1221,12 @@ pub struct LiquidGlassCachedOutlineProfile {
 impl LiquidGlassCachedOutlineProfile {
     /// `exactContour` 闭包以已解析的 id 快照传入(基线 lazy 引用同一 exact)。
     pub fn new(path: OutlinePath, exact_contour_id: Option<u64>, tolerance: f32) -> Self {
-        Self { path, exact_contour_id, tolerance, profile: std::cell::OnceCell::new() }
+        Self {
+            path,
+            exact_contour_id,
+            tolerance,
+            profile: std::cell::OnceCell::new(),
+        }
     }
 
     fn profile(&self) -> &LiquidGlassContourProfile {
@@ -1146,18 +1277,26 @@ pub struct FlClashGlassShape {
 
 impl FlClashGlassShape {
     pub fn new(radius_dp: f32) -> Self {
-        Self { radius_dp, contours: LiquidGlassContourCache::default() }
+        Self {
+            radius_dp,
+            contours: LiquidGlassContourCache::default(),
+        }
     }
 
     /// `createOutline`(:13-19): radius=(radiusDp*density).coerceIn(0, minDim/2),
     /// 路径在像素域, 经缓存与光学描述符同源。
     pub fn create_outline(&mut self, size: Size2, density: f32) -> &LiquidGlassContourOutline {
         let radius = (self.radius_dp * density).clamp(0.0, size.min_dimension() / 2.0);
-        self.contours
-            .obtain(Rect2::new(0.0, 0.0, size.width, size.height), Radii::make_radius(radius))
+        self.contours.obtain(
+            Rect2::new(0.0, 0.0, size.width, size.height),
+            Radii::make_radius(radius),
+        )
     }
 
-    pub fn exact_contours_for(&self, path: &OutlinePath) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
+    pub fn exact_contours_for(
+        &self,
+        path: &OutlinePath,
+    ) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
         self.contours.exact_contours_for(path)
     }
 }
@@ -1208,16 +1347,34 @@ impl KyantCornerBuilder {
                     + 2.0 * KYANT_SQRT_2 * cos * (9.0 + sin2)
                     - 2.0 * cos2 * (9.0 + 2.0 * sin2));
         let k1 = -81.0
-            * (-2.0 + KYANT_SQRT_2 + 4.0 * (-1.0 + KYANT_SQRT_2) * cos + 2.0 * (-2.0 + KYANT_SQRT_2) * cos2)
+            * (-2.0
+                + KYANT_SQRT_2
+                + 4.0 * (-1.0 + KYANT_SQRT_2) * cos
+                + 2.0 * (-2.0 + KYANT_SQRT_2) * cos2)
             * cot
             - 4.0
                 * sin
-                * (-9.0 + 9.0 * KYANT_SQRT_2 + KYANT_SQRT_2 * sin3 + (-2.0 + KYANT_SQRT_2) * cos * (9.0 + sin2));
+                * (-9.0
+                    + 9.0 * KYANT_SQRT_2
+                    + KYANT_SQRT_2 * sin3
+                    + (-2.0 + KYANT_SQRT_2) * cos * (9.0 + sin2));
         let k2 = 9.0
             * (9.0 * (-4.0 + 3.0 * KYANT_SQRT_2 + (-6.0 + 4.0 * KYANT_SQRT_2) * cos) * cot
                 + (-6.0 + 4.0 * KYANT_SQRT_2) * sin);
         let k3 = 27.0 * (10.0 - 7.0 * KYANT_SQRT_2) * cot;
-        Self { theta_cos: cos, theta_sin: sin, cot, cos2, sin2, sin3, k0, k1, k2, k3, extended_fraction }
+        Self {
+            theta_cos: cos,
+            theta_sin: sin,
+            cot,
+            cos2,
+            sin2,
+            sin3,
+            k0,
+            k1,
+            k2,
+            k3,
+            extended_fraction,
+        }
     }
 
     /// `getCornerBezierPoints(tH, tV)`(:49-58): 端点组合走缓存, 其余现算。
@@ -1259,7 +1416,9 @@ impl KyantCornerBuilder {
         let y4 = y3 + lambda * self.theta_sin;
         let x5 = x6 - lambda * self.theta_sin;
         let y5 = y6 - lambda * self.theta_cos;
-        [x0, 0.0, x1, 0.0, x2, 0.0, x3, y3, x4, y4, x5, y5, x6, y6, 1.0, y7, 1.0, y8, 1.0, y9]
+        [
+            x0, 0.0, x1, 0.0, x2, 0.0, x3, y3, x4, y4, x5, y5, x6, y6, 1.0, y7, 1.0, y8, 1.0, y9,
+        ]
     }
 
     /// `buildUnevenCornerBezierPoints`(:100-142)。
@@ -1309,7 +1468,9 @@ impl KyantCornerBuilder {
         let y4 = y3 + lambda3 * self.theta_sin;
         let x5 = x6 - lambda6 * self.theta_sin;
         let y5 = y6 - lambda6 * self.theta_cos;
-        [x0, 0.0, x1, 0.0, x2, 0.0, x3, y3, x4, y4, x5, y5, x6, y6, 1.0, y7, 1.0, y8, 1.0, y9]
+        [
+            x0, 0.0, x1, 0.0, x2, 0.0, x3, y3, x4, y4, x5, y5, x6, y6, 1.0, y7, 1.0, y8, 1.0, y9,
+        ]
     }
 }
 
@@ -1351,12 +1512,18 @@ pub fn capsule_continuous_path(size: Size2) -> Option<std::vec::Vec<PathOp>> {
     if radius == 0.0 || (width == height && radius >= max_radius) {
         return None;
     }
-    Some(continuous_curvature_rounded_rectangle_ops(width, height, radius))
+    Some(continuous_curvature_rounded_rectangle_ops(
+        width, height, radius,
+    ))
 }
 
 /// `continuousCurvatureRoundedRectanglePath`(RoundedRectangleOutline.kt:88-186),
 /// 12 三次 + 3 直线 + Close, Double 中间量 + Float 写入逐字。
-fn continuous_curvature_rounded_rectangle_ops(width: f32, height: f32, radius: f32) -> std::vec::Vec<PathOp> {
+fn continuous_curvature_rounded_rectangle_ops(
+    width: f32,
+    height: f32,
+    radius: f32,
+) -> std::vec::Vec<PathOp> {
     let builder = KyantCornerBuilder::default_instance();
     let w = width as f64;
     let h = height as f64;
@@ -1370,78 +1537,126 @@ fn continuous_curvature_rounded_rectangle_ops(width: f32, height: f32, radius: f
     // 右上角(起点在顶边右端附近)。
     let x = w - r;
     let y = 0.0;
-    ops.push(PathOp::Move { x: f(x + p[0] * r), y: f(y + p[1] * r) });
-    ops.push(PathOp::Cubic {
-        c1x: f(x + p[2] * r), c1y: f(y + p[3] * r),
-        c2x: f(x + p[4] * r), c2y: f(y + p[5] * r),
-        x: f(x + p[6] * r), y: f(y + p[7] * r),
+    ops.push(PathOp::Move {
+        x: f(x + p[0] * r),
+        y: f(y + p[1] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x + p[8] * r), c1y: f(y + p[9] * r),
-        c2x: f(x + p[10] * r), c2y: f(y + p[11] * r),
-        x: f(x + p[12] * r), y: f(y + p[13] * r),
+        c1x: f(x + p[2] * r),
+        c1y: f(y + p[3] * r),
+        c2x: f(x + p[4] * r),
+        c2y: f(y + p[5] * r),
+        x: f(x + p[6] * r),
+        y: f(y + p[7] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x + p[14] * r), c1y: f(y + p[15] * r),
-        c2x: f(x + p[16] * r), c2y: f(y + p[17] * r),
-        x: f(x + p[18] * r), y: f(y + p[19] * r),
+        c1x: f(x + p[8] * r),
+        c1y: f(y + p[9] * r),
+        c2x: f(x + p[10] * r),
+        c2y: f(y + p[11] * r),
+        x: f(x + p[12] * r),
+        y: f(y + p[13] * r),
+    });
+    ops.push(PathOp::Cubic {
+        c1x: f(x + p[14] * r),
+        c1y: f(y + p[15] * r),
+        c2x: f(x + p[16] * r),
+        c2y: f(y + p[17] * r),
+        x: f(x + p[18] * r),
+        y: f(y + p[19] * r),
     });
     // 右下角。
     let x = w - r;
     let y = h;
-    ops.push(PathOp::Line { x: f(x + p[18] * r), y: f(y - p[19] * r) });
-    ops.push(PathOp::Cubic {
-        c1x: f(x + p[16] * r), c1y: f(y - p[17] * r),
-        c2x: f(x + p[14] * r), c2y: f(y - p[15] * r),
-        x: f(x + p[12] * r), y: f(y - p[13] * r),
+    ops.push(PathOp::Line {
+        x: f(x + p[18] * r),
+        y: f(y - p[19] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x + p[10] * r), c1y: f(y - p[11] * r),
-        c2x: f(x + p[8] * r), c2y: f(y - p[9] * r),
-        x: f(x + p[6] * r), y: f(y - p[7] * r),
+        c1x: f(x + p[16] * r),
+        c1y: f(y - p[17] * r),
+        c2x: f(x + p[14] * r),
+        c2y: f(y - p[15] * r),
+        x: f(x + p[12] * r),
+        y: f(y - p[13] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x + p[4] * r), c1y: f(y - p[5] * r),
-        c2x: f(x + p[2] * r), c2y: f(y - p[3] * r),
-        x: f(x + p[0] * r), y: f(y - p[1] * r),
+        c1x: f(x + p[10] * r),
+        c1y: f(y - p[11] * r),
+        c2x: f(x + p[8] * r),
+        c2y: f(y - p[9] * r),
+        x: f(x + p[6] * r),
+        y: f(y - p[7] * r),
+    });
+    ops.push(PathOp::Cubic {
+        c1x: f(x + p[4] * r),
+        c1y: f(y - p[5] * r),
+        c2x: f(x + p[2] * r),
+        c2y: f(y - p[3] * r),
+        x: f(x + p[0] * r),
+        y: f(y - p[1] * r),
     });
     // 左下角。
     let x = r;
     let y = h;
-    ops.push(PathOp::Line { x: f(x - p[0] * r), y: f(y - p[1] * r) });
-    ops.push(PathOp::Cubic {
-        c1x: f(x - p[2] * r), c1y: f(y - p[3] * r),
-        c2x: f(x - p[4] * r), c2y: f(y - p[5] * r),
-        x: f(x - p[6] * r), y: f(y - p[7] * r),
+    ops.push(PathOp::Line {
+        x: f(x - p[0] * r),
+        y: f(y - p[1] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x - p[8] * r), c1y: f(y - p[9] * r),
-        c2x: f(x - p[10] * r), c2y: f(y - p[11] * r),
-        x: f(x - p[12] * r), y: f(y - p[13] * r),
+        c1x: f(x - p[2] * r),
+        c1y: f(y - p[3] * r),
+        c2x: f(x - p[4] * r),
+        c2y: f(y - p[5] * r),
+        x: f(x - p[6] * r),
+        y: f(y - p[7] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x - p[14] * r), c1y: f(y - p[15] * r),
-        c2x: f(x - p[16] * r), c2y: f(y - p[17] * r),
-        x: f(x - p[18] * r), y: f(y - p[19] * r),
+        c1x: f(x - p[8] * r),
+        c1y: f(y - p[9] * r),
+        c2x: f(x - p[10] * r),
+        c2y: f(y - p[11] * r),
+        x: f(x - p[12] * r),
+        y: f(y - p[13] * r),
+    });
+    ops.push(PathOp::Cubic {
+        c1x: f(x - p[14] * r),
+        c1y: f(y - p[15] * r),
+        c2x: f(x - p[16] * r),
+        c2y: f(y - p[17] * r),
+        x: f(x - p[18] * r),
+        y: f(y - p[19] * r),
     });
     // 左上角。
     let x = r;
     let y = 0.0;
-    ops.push(PathOp::Line { x: f(x - p[18] * r), y: f(y + p[19] * r) });
-    ops.push(PathOp::Cubic {
-        c1x: f(x - p[16] * r), c1y: f(y + p[17] * r),
-        c2x: f(x - p[14] * r), c2y: f(y + p[15] * r),
-        x: f(x - p[12] * r), y: f(y + p[13] * r),
+    ops.push(PathOp::Line {
+        x: f(x - p[18] * r),
+        y: f(y + p[19] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x - p[10] * r), c1y: f(y + p[11] * r),
-        c2x: f(x - p[8] * r), c2y: f(y + p[9] * r),
-        x: f(x - p[6] * r), y: f(y + p[7] * r),
+        c1x: f(x - p[16] * r),
+        c1y: f(y + p[17] * r),
+        c2x: f(x - p[14] * r),
+        c2y: f(y + p[15] * r),
+        x: f(x - p[12] * r),
+        y: f(y + p[13] * r),
     });
     ops.push(PathOp::Cubic {
-        c1x: f(x - p[4] * r), c1y: f(y + p[5] * r),
-        c2x: f(x - p[2] * r), c2y: f(y + p[3] * r),
-        x: f(x - p[0] * r), y: f(y + p[1] * r),
+        c1x: f(x - p[10] * r),
+        c1y: f(y + p[11] * r),
+        c2x: f(x - p[8] * r),
+        c2y: f(y + p[9] * r),
+        x: f(x - p[6] * r),
+        y: f(y + p[7] * r),
+    });
+    ops.push(PathOp::Cubic {
+        c1x: f(x - p[4] * r),
+        c1y: f(y + p[5] * r),
+        c2x: f(x - p[2] * r),
+        c2y: f(y + p[3] * r),
+        x: f(x - p[0] * r),
+        y: f(y + p[1] * r),
     });
     ops.push(PathOp::Close);
     ops
@@ -1471,7 +1686,10 @@ pub struct DockPlatterShape {
 
 impl DockPlatterShape {
     pub fn new(tolerance: f32) -> Self {
-        Self { entries: std::vec::Vec::new(), tolerance }
+        Self {
+            entries: std::vec::Vec::new(),
+            tolerance,
+        }
     }
 
     /// `createOutline`(:38-45): 键 (size, density) 命中即复用, 容量 4。
@@ -1498,9 +1716,9 @@ impl DockPlatterShape {
     }
 
     fn entry_for(&self, path: &OutlinePath) -> Option<&PlatterEntry> {
-        self.entries.iter().find(|e| {
-            e.path_px.as_ref().map(|p| p.id()) == Some(path.id())
-        })
+        self.entries
+            .iter()
+            .find(|e| e.path_px.as_ref().map(|p| p.id()) == Some(path.id()))
     }
 
     /// Entry.exact(:22-24): 仅当 shader 请求描述符时才解析光学命令。
@@ -1523,20 +1741,24 @@ impl DockPlatterShape {
             .get_or_init(|| {
                 let source = entry.path_px.as_ref()?;
                 let scale = 1.0 / entry.key.1;
-                let ops: std::vec::Vec<PathOp> = source
-                    .ops
-                    .iter()
-                    .map(|op| scale_op(*op, scale))
-                    .collect();
+                let ops: std::vec::Vec<PathOp> =
+                    source.ops.iter().map(|op| scale_op(*op, scale)).collect();
                 let path_dp = OutlinePath::new(ops);
                 let exact_id = Self::exact_of(entry).map(|e| e.id());
-                Some(LiquidGlassCachedOutlineProfile::new(path_dp, exact_id, entry.tolerance))
+                Some(LiquidGlassCachedOutlineProfile::new(
+                    path_dp,
+                    exact_id,
+                    entry.tolerance,
+                ))
             })
             .as_ref()
     }
 
     /// `exactContoursFor`(:47-49)。
-    pub fn exact_contours_for(&self, path: &OutlinePath) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
+    pub fn exact_contours_for(
+        &self,
+        path: &OutlinePath,
+    ) -> Option<std::vec::Vec<LiquidGlassExactContour>> {
         self.entry_for(path)
             .and_then(Self::exact_of)
             .map(|exact| vec![exact.clone()])
@@ -1559,7 +1781,10 @@ impl DockPlatterShape {
             return None;
         }
         self.create_outline(size_px, density)?;
-        let entry = self.entries.iter().find(|e| platter_key_eq(e.key, (size_px, density)))?;
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| platter_key_eq(e.key, (size_px, density)))?;
         Self::optical_profile_of(entry)
     }
 
@@ -1572,12 +1797,28 @@ impl DockPlatterShape {
 /// Compose `Path.transform(Matrix.scale(s, s))` 的指令级对位(仅缩放)。
 fn scale_op(op: PathOp, scale: f32) -> PathOp {
     match op {
-        PathOp::Move { x, y } => PathOp::Move { x: x * scale, y: y * scale },
-        PathOp::Line { x, y } => PathOp::Line { x: x * scale, y: y * scale },
-        PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => PathOp::Cubic {
-            c1x: c1x * scale, c1y: c1y * scale,
-            c2x: c2x * scale, c2y: c2y * scale,
-            x: x * scale, y: y * scale,
+        PathOp::Move { x, y } => PathOp::Move {
+            x: x * scale,
+            y: y * scale,
+        },
+        PathOp::Line { x, y } => PathOp::Line {
+            x: x * scale,
+            y: y * scale,
+        },
+        PathOp::Cubic {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => PathOp::Cubic {
+            c1x: c1x * scale,
+            c1y: c1y * scale,
+            c2x: c2x * scale,
+            c2y: c2y * scale,
+            x: x * scale,
+            y: y * scale,
         },
         PathOp::Close => PathOp::Close,
     }

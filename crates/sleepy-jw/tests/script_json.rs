@@ -9,10 +9,8 @@ use sleepy_jw::script::json;
 fn finds_object_literal_by_schema_not_variable_name() {
     let rows = r#"[{"courseName":"专题","coursePlace":"A","courseWeek":5,"courseTime":8193}]"#;
     let source = format!(r#"{{"courseTimeList":{rows}}}"#);
-    let lit = json::find(&source, |l| {
-        l.value.get("courseTimeList").is_some()
-    })
-    .expect("literal found");
+    let lit =
+        json::find(&source, |l| l.value.get("courseTimeList").is_some()).expect("literal found");
     assert_eq!(lit.json, source);
     assert!(lit.binding.is_none());
 }
@@ -23,7 +21,9 @@ fn renamed_bindings_and_nested_layouts_still_match_schema() {
     // nested courseTimeList found, binding name irrelevant.
     let rows = r#"[{"courseName":"专题","coursePlace":"A","courseWeek":5,"courseTime":8193}]"#;
     for source in [
-        format!(r#"<script>const menu={{unrelated:true}};const payload={{"courseTimeList":{rows}}};</script>"#),
+        format!(
+            r#"<script>const menu={{unrelated:true}};const payload={{"courseTimeList":{rows}}};</script>"#
+        ),
         format!(r#"<script>const payload={{nested:{{courseTimeList:{rows}}}}};</script>"#),
         format!(r#"<script>const 任意名={{"courseTimeList":{rows}}};</script>"#),
     ] {
@@ -61,7 +61,10 @@ fn comments_and_strings_cannot_supply_json_literals() {
         format!("<script>const s='{rows}';</script>"),
         format!("<script>// {rows}\n</script>"),
     ] {
-        assert!(json::find(&source, |l| l.value.is_array()).is_none(), "{source}");
+        assert!(
+            json::find(&source, |l| l.value.is_array()).is_none(),
+            "{source}"
+        );
     }
 }
 

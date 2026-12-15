@@ -42,20 +42,24 @@ struct Case {
     expected_from_html: Option<&'static str>,
 }
 
-const fn url_case(
-    name: &'static str,
-    url: &'static str,
-    expected: Option<&'static str>,
-) -> Case {
-    Case { name, url: Some(url), html: None, expected_from_url: expected, expected_from_html: None }
+const fn url_case(name: &'static str, url: &'static str, expected: Option<&'static str>) -> Case {
+    Case {
+        name,
+        url: Some(url),
+        html: None,
+        expected_from_url: expected,
+        expected_from_html: None,
+    }
 }
 
-const fn html_case(
-    name: &'static str,
-    html: &'static str,
-    expected: Option<&'static str>,
-) -> Case {
-    Case { name, url: None, html: Some(html), expected_from_url: None, expected_from_html: expected }
+const fn html_case(name: &'static str, html: &'static str, expected: Option<&'static str>) -> Case {
+    Case {
+        name,
+        url: None,
+        html: Some(html),
+        expected_from_url: None,
+        expected_from_html: expected,
+    }
 }
 
 const fn url_html_case(
@@ -234,7 +238,10 @@ fn assert_case(case: &Case) {
 }
 
 fn section(prefix: &str) -> Vec<&'static Case> {
-    CASES.iter().filter(|c| c.name.starts_with(prefix)).collect()
+    CASES
+        .iter()
+        .filter(|c| c.name.starts_with(prefix))
+        .collect()
 }
 
 #[test]
@@ -312,11 +319,18 @@ fn expected_protocol_of_expected_json(path: &Path) -> Option<Option<String>> {
     let text = std::fs::read_to_string(path).ok()?;
     let root: serde_json::Value = serde_json::from_str(&text).ok()?;
     let fp = root.get("_fingerprint")?;
-    let raw = fp.get("expectedProtocol").and_then(|v| v.as_str()).unwrap_or("");
+    let raw = fp
+        .get("expectedProtocol")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     if raw.trim().is_empty() {
         return Some(None);
     }
-    Some(if raw == "unknown" { None } else { Some(raw.to_string()) })
+    Some(if raw == "unknown" {
+        None
+    } else {
+        Some(raw.to_string())
+    })
 }
 
 /// case.json 的某个 expected 字段首 token; "null ..." 记 null。
@@ -407,7 +421,10 @@ fn android_detection_pages_every_html_file_is_traversed() {
     }
     assert_eq!(22, asserted, "逐文件断言数覆盖全部 html");
     // 至少 10 个文件有 expected.json 指纹 (与基线矩阵测试的下限同源), 其余由 70 case 表支撑。
-    assert!(from_expected_json >= 10, "expected.json 指纹文件过少: {from_expected_json}");
+    assert!(
+        from_expected_json >= 10,
+        "expected.json 指纹文件过少: {from_expected_json}"
+    );
     assert_eq!(
         22,
         from_expected_json + from_matrix + uncovered,
@@ -421,18 +438,32 @@ fn android_fp_url_confusion_every_file_is_traversed() {
     let files = read_dir_sorted(&dir, "html");
     assert_eq!(7, files.len(), "fp-url-confusion html 7 个");
     let case_jsons = read_dir_sorted(&dir, "json");
-    assert_eq!(6, case_jsons.len(), "case.json 6 个 (qzu 无 case.json, 由 70 case 表持有)");
+    assert_eq!(
+        6,
+        case_jsons.len(),
+        "case.json 6 个 (qzu 无 case.json, 由 70 case 表持有)"
+    );
     let mut asserted = 0usize;
     for path in files {
         let rel = rel_of(&path);
         let case = case_by_html(&rel).unwrap_or_else(|| panic!("{rel} 不在 70 case 表"));
         // case.json 存在时必须与表内 URL 逐字一致; 期望值以基线表为准。
-        let case_json = dir.join(path.file_name().unwrap().to_string_lossy().replace(".html", ".case.json"));
+        let case_json = dir.join(
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .replace(".html", ".case.json"),
+        );
         if case_json.exists() {
             let text = std::fs::read_to_string(&case_json).unwrap();
             let root: serde_json::Value = serde_json::from_str(&text).unwrap();
             let input_url = root["inputUrl"].as_str().unwrap();
-            assert_eq!(Some(input_url), case.url, "[{}] case.json inputUrl 与表一致", case.name);
+            assert_eq!(
+                Some(input_url),
+                case.url,
+                "[{}] case.json inputUrl 与表一致",
+                case.name
+            );
             let html_file = root["htmlFile"].as_str();
             assert_eq!(
                 Some(path.file_name().unwrap().to_string_lossy().as_ref()),

@@ -72,7 +72,14 @@ pub fn confidence(source: &str) -> i32 {
         return 95;
     }
     let mut hits = 0;
-    for pattern in [RE_SEMESTER, RE_SET_INIT_VALUE, RE_C1_LINK, RE_C1_TITLE, RE_C1_WEEKBIG, RE_C1_DATA] {
+    for pattern in [
+        RE_SEMESTER,
+        RE_SET_INIT_VALUE,
+        RE_C1_LINK,
+        RE_C1_TITLE,
+        RE_C1_WEEKBIG,
+        RE_C1_DATA,
+    ] {
         if c_regex(pattern).is_match(&html).unwrap_or(false) {
             hits += 1;
         }
@@ -129,4 +136,3 @@ pub fn matched_features(source: &str) -> Vec<String> {
     }
     out
 }
-

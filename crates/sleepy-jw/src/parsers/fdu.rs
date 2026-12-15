@@ -17,7 +17,9 @@ use super::common as c;
 
 /// JsonObject.text(:135-136): 字符串 primitive 才取, trim。
 fn text(map: &Map<String, Value>, key: &str) -> Option<String> {
-    map.get(key).and_then(Value::as_str).map(|s| c::trim(s).to_string())
+    map.get(key)
+        .and_then(Value::as_str)
+        .map(|s| c::trim(s).to_string())
 }
 
 /// JsonObject.optionalText(:138-139): 缺键/JsonNull → ""。
@@ -86,7 +88,13 @@ fn postgraduate_results(root: &Map<String, Value>) -> Option<&Vec<Value>> {
     }
     let rows = root.get("results")?.as_array()?;
     let complete = rows.iter().any(|row| {
-        row.as_object().map(|o| ["KCMC", "ZCBH", "XQ", "KSJCDM"].iter().all(|k| o.contains_key(*k))).unwrap_or(false)
+        row.as_object()
+            .map(|o| {
+                ["KCMC", "ZCBH", "XQ", "KSJCDM"]
+                    .iter()
+                    .all(|k| o.contains_key(*k))
+            })
+            .unwrap_or(false)
     });
     complete.then_some(rows)
 }
@@ -103,17 +111,29 @@ fn is_json_source(source: &str, parsed: &Option<Value>) -> bool {
 fn parse_undergraduate(activities: &[Value]) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for element in activities {
-        let Some(activity) = element.as_object() else { continue };
-        let Some(name) = text(activity, "courseName").filter(|n| !n.is_empty()) else { continue };
-        let Some(day) = integer(activity, "weekday").filter(|d| (1..=7).contains(d)) else { continue };
-        let Some(first) = integer(activity, "startUnit") else { continue };
-        let Some(last) = integer(activity, "endUnit") else { continue };
+        let Some(activity) = element.as_object() else {
+            continue;
+        };
+        let Some(name) = text(activity, "courseName").filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let Some(day) = integer(activity, "weekday").filter(|d| (1..=7).contains(d)) else {
+            continue;
+        };
+        let Some(first) = integer(activity, "startUnit") else {
+            continue;
+        };
+        let Some(last) = integer(activity, "endUnit") else {
+            continue;
+        };
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&first)
             || !(first..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&last)
         {
             continue;
         }
-        let Some(raw_weeks) = activity.get("weekIndexes").and_then(Value::as_array) else { continue };
+        let Some(raw_weeks) = activity.get("weekIndexes").and_then(Value::as_array) else {
+            continue;
+        };
         let mut weeks: Vec<i32> = Vec::new();
         let mut invalid = false;
         for value in raw_weeks {
@@ -121,7 +141,8 @@ fn parse_undergraduate(activities: &[Value]) -> Vec<Course> {
                 Value::String(_) => None,
                 other => primitive_int(other),
             };
-            let Some(week) = week.filter(|w| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(w)) else {
+            let Some(week) = week.filter(|w| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(w))
+            else {
                 invalid = true;
                 break;
             };
@@ -133,8 +154,12 @@ fn parse_undergraduate(activities: &[Value]) -> Vec<Course> {
         weeks.retain(|w| *w >= 1);
         weeks.sort_unstable();
         weeks.dedup();
-        let Some(teacher) = teachers(activity.get("teachers")) else { continue };
-        let Some(room) = optional_text(activity, "room") else { continue };
+        let Some(teacher) = teachers(activity.get("teachers")) else {
+            continue;
+        };
+        let Some(room) = optional_text(activity, "room") else {
+            continue;
+        };
         // 钉住的课表源不establish学分/备注字段(:60 注释)。
         for week in weeks {
             let course = Course::new(&name, &room, &teacher, day, first, last, week, week);
@@ -150,23 +175,35 @@ fn parse_undergraduate(activities: &[Value]) -> Vec<Course> {
 fn parse_postgraduate(results: &[Value]) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for element in results {
-        let Some(row) = element.as_object() else { continue };
-        let Some(name) = text(row, "KCMC").filter(|n| !n.is_empty()) else { continue };
-        let Some(day) = integer(row, "XQ").filter(|d| (1..=7).contains(d)) else { continue };
-        let Some(node) = integer(row, "KSJCDM")
-            .filter(|n| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(n))
+        let Some(row) = element.as_object() else {
+            continue;
+        };
+        let Some(name) = text(row, "KCMC").filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let Some(day) = integer(row, "XQ").filter(|d| (1..=7).contains(d)) else {
+            continue;
+        };
+        let Some(node) =
+            integer(row, "KSJCDM").filter(|n| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(n))
         else {
             continue;
         };
-        let Some(bitmap) = row.get("ZCBH").and_then(Value::as_str) else { continue };
+        let Some(bitmap) = row.get("ZCBH").and_then(Value::as_str) else {
+            continue;
+        };
         let units: Vec<char> = bitmap.chars().collect();
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND as usize).contains(&units.len())
             || units.iter().any(|ch| *ch != '0' && *ch != '1')
         {
             continue;
         }
-        let Some(teacher) = optional_text(row, "JSXM") else { continue };
-        let Some(room) = optional_text(row, "JASMC") else { continue };
+        let Some(teacher) = optional_text(row, "JSXM") else {
+            continue;
+        };
+        let Some(room) = optional_text(row, "JASMC") else {
+            continue;
+        };
         for (index, bit) in units.iter().enumerate() {
             if *bit != '1' {
                 continue;
@@ -187,7 +224,9 @@ fn parse_html(source: &str) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for table in ch::select(&doc, "table.table.table-hover") {
         let mut name = String::new();
-        let Some(body) = c::element_select_first(table, "tbody") else { continue };
+        let Some(body) = c::element_select_first(table, "tbody") else {
+            continue;
+        };
         for row in ch::children_tagged(body, &["tr"]) {
             let cells = ch::children_tagged(row, &["td"]);
             match cells.len() {
@@ -222,8 +261,7 @@ fn parse_html(source: &str) -> Vec<Course> {
             let weeks = school_week_ranges(&ch::text(fields[2]), false);
             for (first, last) in school_node_ranges(&timing[2]) {
                 for (from, to, parity) in &weeks {
-                    let mut course =
-                        Course::new(&name, &room, "", day, first, last, *from, *to);
+                    let mut course = Course::new(&name, &room, "", day, first, last, *from, *to);
                     course.course_type = *parity;
                     if !out.contains(&course) {
                         out.push(course);

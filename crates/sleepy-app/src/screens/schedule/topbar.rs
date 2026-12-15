@@ -112,25 +112,51 @@ pub fn decide_toolbar_layout(input: &ToolbarLayoutInput) -> ToolbarLayoutDecisio
 
     let mut inset = 12.0;
     let mut gap = 8.0;
-    let mut side = ToolbarSideDensity { gap: 8.0, scale: 1.0 };
+    let mut side = ToolbarSideDensity {
+        gap: 8.0,
+        scale: 1.0,
+    };
     if fits(input.center_full, inset, gap, &side) {
-        return ToolbarLayoutDecision { mode: WeekControlDensity::Full, side, inset, gap };
+        return ToolbarLayoutDecision {
+            mode: WeekControlDensity::Full,
+            side,
+            inset,
+            gap,
+        };
     }
     for &(edge, between, internal) in TOOLBAR_MARGIN_LADDER.iter() {
         inset = edge;
         gap = between;
-        side = ToolbarSideDensity { gap: internal, scale: 1.0 };
+        side = ToolbarSideDensity {
+            gap: internal,
+            scale: 1.0,
+        };
         if fits(input.center_full, inset, gap, &side) {
-            return ToolbarLayoutDecision { mode: WeekControlDensity::Full, side, inset, gap };
+            return ToolbarLayoutDecision {
+                mode: WeekControlDensity::Full,
+                side,
+                inset,
+                gap,
+            };
         }
     }
     for &scale in TOOLBAR_SCALE_LADDER.iter() {
         side = ToolbarSideDensity { gap: 0.0, scale };
         if fits(input.center_full, inset, gap, &side) {
-            return ToolbarLayoutDecision { mode: WeekControlDensity::Full, side, inset, gap };
+            return ToolbarLayoutDecision {
+                mode: WeekControlDensity::Full,
+                side,
+                inset,
+                gap,
+            };
         }
     }
-    ToolbarLayoutDecision { mode: WeekControlDensity::Grouped, side, inset, gap }
+    ToolbarLayoutDecision {
+        mode: WeekControlDensity::Grouped,
+        side,
+        inset,
+        gap,
+    }
 }
 
 /// ScheduleToolbarLayout.kt:76-80: requiredWidth = middle + 2×max(left,right) + 2×gap + 2。
@@ -220,7 +246,10 @@ pub fn toolbar_width_budget(
                 + if history_present { 65.0 } else { 0.0 }
                 + if scale_uncommitted { a } else { 0.0 },
         },
-        end: ToolbarSideWidths { normal: 2.0 * a + 8.0, tight: 2.0 * a },
+        end: ToolbarSideWidths {
+            normal: 2.0 * a + 8.0,
+            tight: 2.0 * a,
+        },
     }
 }
 
@@ -313,11 +342,17 @@ pub struct FloatWeekEffectDecision {
 /// 无 chipPending 时仅当 active 且卡周与选中周不同才收层。
 pub fn float_week_effect_decision(input: &FloatWeekEffectInput) -> FloatWeekEffectDecision {
     if input.dragging {
-        return FloatWeekEffectDecision { clear_chip: false, dismiss: false };
+        return FloatWeekEffectDecision {
+            clear_chip: false,
+            dismiss: false,
+        };
     }
     if input.chip_pending {
         if input.settled_week != Some(input.selected_week) {
-            return FloatWeekEffectDecision { clear_chip: false, dismiss: false };
+            return FloatWeekEffectDecision {
+                clear_chip: false,
+                dismiss: false,
+            };
         }
         return FloatWeekEffectDecision {
             clear_chip: true,

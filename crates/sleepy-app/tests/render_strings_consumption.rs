@@ -55,11 +55,21 @@ fn settings_row_resolves_title_key_to_zh() {
     let scheme = light_scheme();
     let texts = record(|ui| {
         sleepy_app::render::settings::show_settings_row(
-            ui, &scheme, style(), "settings_language", Some("简体中文"),
-            true, false, false, false,
+            ui,
+            &scheme,
+            style(),
+            "settings_language",
+            Some("简体中文"),
+            true,
+            false,
+            false,
+            false,
         );
     });
-    assert!(texts.iter().any(|t| t == "语言 / Language"), "标题应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "语言 / Language"),
+        "标题应出中文: {texts:?}"
+    );
     assert_no_bare_keys(&texts);
 }
 
@@ -70,10 +80,18 @@ fn general_page_paints_zh_labels() {
         let mut high_refresh = false;
         let mut undo = String::from("20");
         sleepy_app::render::settings::show_general_page(
-            ui, &scheme, style(), "简体中文", &mut high_refresh, &mut undo,
+            ui,
+            &scheme,
+            style(),
+            "简体中文",
+            &mut high_refresh,
+            &mut undo,
         );
     });
-    assert!(texts.iter().any(|t| t == "高刷新率"), "开关行应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "高刷新率"),
+        "开关行应出中文: {texts:?}"
+    );
     assert_no_bare_keys(&texts);
 }
 
@@ -83,7 +101,10 @@ fn backup_page_paints_zh_labels() {
     let texts = record(|ui| {
         sleepy_app::render::settings::show_backup_page(ui, &scheme, style(), false, false);
     });
-    assert!(texts.iter().any(|t| t == "创建完整备份"), "备份行应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "创建完整备份"),
+        "备份行应出中文: {texts:?}"
+    );
     assert!(
         texts.iter().any(|t| t.contains(".sleepybackup")),
         "描述应出基线长文案: {texts:?}"
@@ -96,13 +117,31 @@ fn about_page_paints_zh_labels_and_version_slots() {
     let scheme = light_scheme();
     let version = sleepy_app::render::strings::resolve_string("about_version_detail")
         .replacen("%1$s", sleepy_app::screens::mine::about::VERSION_NAME, 1)
-        .replacen("%2$d", &sleepy_app::screens::mine::about::VERSION_CODE.to_string(), 1);
+        .replacen(
+            "%2$d",
+            &sleepy_app::screens::mine::about::VERSION_CODE.to_string(),
+            1,
+        );
     let texts = record(|ui| {
-        sleepy_app::render::settings::show_about_page(ui, &scheme, style(), &version,
-            &mut sleepy_app::render::settings::AboutUpdateUi { update_version: None, update_check_enabled: true });
+        sleepy_app::render::settings::show_about_page(
+            ui,
+            &scheme,
+            style(),
+            &version,
+            &mut sleepy_app::render::settings::AboutUpdateUi {
+                update_version: None,
+                update_check_enabled: true,
+            },
+        );
     });
-    assert!(texts.iter().any(|t| t == "获取更新"), "关于行应出中文: {texts:?}");
-    assert!(texts.iter().any(|t| t == "外部链接"), "外链组卡应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "获取更新"),
+        "关于行应出中文: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "外部链接"),
+        "外链组卡应出中文: {texts:?}"
+    );
     assert!(
         texts.iter().any(|t| t == "版本 1.1.0（构建 10100）"),
         "版本详情双槽应填充: {texts:?}"
@@ -125,8 +164,14 @@ fn import_entry_paints_zh_buttons_and_parse_label() {
         let mut text = String::from("周一 1-2 高等数学");
         sleepy_app::render::import::show_import_entry(ui, &scheme, &mut state, &mut text, true);
     });
-    assert!(texts.iter().any(|t| t == "教务直连"), "入口按钮应出中文: {texts:?}");
-    assert!(texts.iter().any(|t| t == "预览导入"), "解析按钮应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "教务直连"),
+        "入口按钮应出中文: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "预览导入"),
+        "解析按钮应出中文: {texts:?}"
+    );
     assert!(
         texts.iter().any(|t| t == "没有其他可用课表，请先添加课表"),
         "缺目标提示应出中文: {texts:?}"
@@ -149,13 +194,29 @@ fn edit_table_form_paints_zh_labels_and_policy_radios() {
             baseline_config_json: String::new(),
         };
         sleepy_app::render::manage::show_edit_table_form(
-            ui, &scheme, &mut form, SchedulePolicy::None, true,
+            ui,
+            &scheme,
+            &mut form,
+            SchedulePolicy::None,
+            true,
         );
     });
-    assert!(texts.iter().any(|t| t == "课表名称"), "字段标签应出中文: {texts:?}");
-    assert!(texts.iter().any(|t| t == "作息表"), "作息标签应出中文: {texts:?}");
-    assert!(texts.iter().any(|t| t == "只改本课表作息"), "策略单选应出中文: {texts:?}");
-    assert!(texts.iter().any(|t| t == "删除课表"), "删除按钮应出中文: {texts:?}");
+    assert!(
+        texts.iter().any(|t| t == "课表名称"),
+        "字段标签应出中文: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "作息表"),
+        "作息标签应出中文: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "只改本课表作息"),
+        "策略单选应出中文: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "删除课表"),
+        "删除按钮应出中文: {texts:?}"
+    );
     assert_no_bare_keys(&texts);
 }
 
@@ -182,7 +243,9 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
     let rows = build_gallery_rows(&groups, Some(&multi_key));
     for row in &rows {
         match row {
-            sleepy_app::screens::widgets::gallery::GalleryRow::Collapsed { first, second, .. } => {
+            sleepy_app::screens::widgets::gallery::GalleryRow::Collapsed {
+                first, second, ..
+            } => {
                 for group in [Some(first), second.as_ref()].into_iter().flatten() {
                     let full = sleepy_app::render::strings::resolve_string(
                         group.primary_variant.display_name_res,
@@ -240,7 +303,10 @@ fn widget_behavior_rows_paint_zh_desktop_new() {
         sleepy_app::screens::widgets::ui::show_behavior_settings(ui, &scheme, &settings);
     });
     for want in ["总在最前", "点击穿透", "锁定位置"] {
-        assert!(texts.iter().any(|t| t == want), "行为行应出 {want}: {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == want),
+            "行为行应出 {want}: {texts:?}"
+        );
     }
     assert_no_bare_keys(&texts);
 }
@@ -254,7 +320,11 @@ fn all_tables_row_icon_labels_resolve_zh_and_en_verbatim() {
         ("update_from_jw", "从教务更新", "Update from school"),
         ("action_settings", "设置", "Settings"),
     ] {
-        assert_eq!(sleepy_app::render::strings::resolve_string(key), zh, "{key} zh");
+        assert_eq!(
+            sleepy_app::render::strings::resolve_string(key),
+            zh,
+            "{key} zh"
+        );
         assert_eq!(
             sleepy_app::render::strings::resolve_string_locale(key, "en"),
             en,

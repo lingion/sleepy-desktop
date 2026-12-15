@@ -32,15 +32,23 @@ pub fn bold_family() -> FontFamily {
 /// - Monospace 链尾追加 NotoSansSC,等宽拉丁仍走 Hack,中文落 Noto。
 pub fn install_fonts(ctx: &Context) {
     let mut defs = FontDefinitions::default();
-    defs.font_data
-        .insert("NotoSansSC".to_owned(), FontData::from_static(NOTO_REGULAR).into());
-    defs.font_data
-        .insert("NotoSansSC-Medium".to_owned(), FontData::from_static(NOTO_MEDIUM).into());
-    defs.font_data
-        .insert("NotoSansSC-Bold".to_owned(), FontData::from_static(NOTO_BOLD).into());
+    defs.font_data.insert(
+        "NotoSansSC".to_owned(),
+        FontData::from_static(NOTO_REGULAR).into(),
+    );
+    defs.font_data.insert(
+        "NotoSansSC-Medium".to_owned(),
+        FontData::from_static(NOTO_MEDIUM).into(),
+    );
+    defs.font_data.insert(
+        "NotoSansSC-Bold".to_owned(),
+        FontData::from_static(NOTO_BOLD).into(),
+    );
 
-    defs.families
-        .insert(FontFamily::Name("NotoSansSC".into()), vec!["NotoSansSC".to_owned()]);
+    defs.families.insert(
+        FontFamily::Name("NotoSansSC".into()),
+        vec!["NotoSansSC".to_owned()],
+    );
     defs.families
         .insert(medium_family(), vec!["NotoSansSC-Medium".to_owned()]);
     defs.families

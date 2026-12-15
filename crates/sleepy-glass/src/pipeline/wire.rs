@@ -57,7 +57,12 @@ pub fn blur_uniform(
             clamp_size_px[0],
             clamp_size_px[1],
         ],
-        origin: [out_origin_px[0], out_origin_px[1], tex_size_px[0], tex_size_px[1]],
+        origin: [
+            out_origin_px[0],
+            out_origin_px[1],
+            tex_size_px[0],
+            tex_size_px[1],
+        ],
         weights,
     }
 }
@@ -93,7 +98,10 @@ pub fn haze_blur_pass_pair(atlas: &HazeAtlas, sigma_px: f32) -> Option<[BlurUnif
     if kernel.is_empty() {
         return None;
     }
-    let content = [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()];
+    let content = [
+        atlas.clear_bounds_px.width(),
+        atlas.clear_bounds_px.height(),
+    ];
     // 第一趟:CLAMP 域=内容尺寸(Android 只对内容位图做 CLAMP 高斯,
     // 越槽会吸到空槽),uv 归一化用 atlas 整图(clear 槽在 (0,0))。
     let h = blur_uniform(&kernel, content, [0.0, 0.0], atlas.size_px, true);
@@ -157,8 +165,18 @@ pub fn fallback_uniform(
     let blur_enabled = tier == crate::pipeline::decide::PipelineTier::BlurVibrancy;
     FallbackUniform {
         frame: super::frame::frame_uniform(input.origin_px, input.density),
-        sample: [input.sampling[0], input.sampling[1], input.sampling[2], input.sampling[3]],
-        clamp: [input.sampling[4], input.sampling[5], input.sampling[6], input.sampling[7]],
+        sample: [
+            input.sampling[0],
+            input.sampling[1],
+            input.sampling[2],
+            input.sampling[3],
+        ],
+        clamp: [
+            input.sampling[4],
+            input.sampling[5],
+            input.sampling[6],
+            input.sampling[7],
+        ],
         size_shape: [
             input.atlas_size_px[0],
             input.atlas_size_px[1],

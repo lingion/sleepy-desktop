@@ -12,7 +12,9 @@ use chrono::{Datelike, NaiveDate};
 pub use crate::prefs::holiday::{HolidayEntry, TYPE_PUBLIC_HOLIDAY, TYPE_TRANSFER_WORKDAY};
 
 use crate::date_utils::parse_pattern_date;
-use crate::prefs::holiday::{merge_segments, to_sets, transfer_for, HolidayRange, HolidayTransferEntry};
+use crate::prefs::holiday::{
+    merge_segments, to_sets, transfer_for, HolidayRange, HolidayTransferEntry,
+};
 use crate::wakeup::compat::orgjson;
 
 /// isWeekend: 周六(6)/周日(7)。
@@ -38,8 +40,15 @@ pub struct HolidayYearData {
 }
 
 /// yearData: 用户覆盖可分类具体日期, 但不能让失败的网络年份对其他日期变成权威。
-pub fn year_data(entries: Vec<HolidayEntry>, fetch_failed: bool, has_cached_data: bool) -> HolidayYearData {
-    HolidayYearData { entries, available: has_cached_data || !fetch_failed }
+pub fn year_data(
+    entries: Vec<HolidayEntry>,
+    fetch_failed: bool,
+    has_cached_data: bool,
+) -> HolidayYearData {
+    HolidayYearData {
+        entries,
+        available: has_cached_data || !fetch_failed,
+    }
 }
 
 /// refreshedEntries: 拉取失败有缓存保缓存, 无缓存回 fetched; 成功恒用 fetched。
@@ -59,13 +68,21 @@ pub fn refreshed_entries(
 /// getJSONObject(i) 非对象行抛异常 → 整体 catch 返回空(缺陷保留, 非逐行跳过);
 /// 日期坏行跳过(optString + Java SMART 解析), type 不筛; 按 date 稳定排序。
 pub fn parse_entries(json: &str) -> Vec<HolidayEntry> {
-    let Some(root) = orgjson::strict_object(json) else { return Vec::new() };
-    let Some(dates) = orgjson::opt_array(&root, "dates") else { return Vec::new() };
+    let Some(root) = orgjson::strict_object(json) else {
+        return Vec::new();
+    };
+    let Some(dates) = orgjson::opt_array(&root, "dates") else {
+        return Vec::new();
+    };
     let mut entries = Vec::new();
     for element in dates {
         // dates.getJSONObject(i): 非对象抛 JSONException → 外层 catch 整体空。
-        let Some(entry) = element.as_object() else { return Vec::new() };
-        let Some(date) = parse_pattern_date(&orgjson::opt_string(entry, "date")) else { continue };
+        let Some(entry) = element.as_object() else {
+            return Vec::new();
+        };
+        let Some(date) = parse_pattern_date(&orgjson::opt_string(entry, "date")) else {
+            continue;
+        };
         entries.push(HolidayEntry {
             date,
             name: orgjson::opt_string(entry, "name"),
@@ -126,12 +143,12 @@ pub fn fast_compute_grey_days(
         BTreeSet::new()
     };
     let empty: Vec<HolidayEntry> = Vec::new();
-    let mut year_data_cache: BTreeMap<i32, (BTreeSet<NaiveDate>, BTreeSet<NaiveDate>)> = BTreeMap::new();
+    let mut year_data_cache: BTreeMap<i32, (BTreeSet<NaiveDate>, BTreeSet<NaiveDate>)> =
+        BTreeMap::new();
     let mut result = BTreeSet::new();
     for (day, date) in dates_by_day {
-        let (holidays, network_workdays) = year_data_cache
-            .entry(date.year())
-            .or_insert_with(|| {
+        let (holidays, network_workdays) =
+            year_data_cache.entry(date.year()).or_insert_with(|| {
                 let entries = year_entries.get(&date.year()).unwrap_or(&empty);
                 let merged = merge_segments(entries, ranges);
                 to_sets(&merged.active)
@@ -141,9 +158,16 @@ pub fn fast_compute_grey_days(
         } else {
             BTreeSet::new()
         };
-        let has_transfer =
-            table_id.is_some() && transfer_for(*date, transfers).is_some();
-        if decide_grey(*date, holidays, &workdays, grey_holiday, grey_weekend, ignore_workday, has_transfer) {
+        let has_transfer = table_id.is_some() && transfer_for(*date, transfers).is_some();
+        if decide_grey(
+            *date,
+            holidays,
+            &workdays,
+            grey_holiday,
+            grey_weekend,
+            ignore_workday,
+            has_transfer,
+        ) {
             result.insert(*day);
         }
     }
@@ -177,5 +201,13 @@ pub fn should_grey_pure(
         BTreeSet::new()
     };
     let has_transfer = table_id.is_some() && transfer_for(date, transfers).is_some();
-    decide_grey(date, &holidays, &workdays_for_weekend, grey_holiday, grey_weekend, ignore_workday, has_transfer)
+    decide_grey(
+        date,
+        &holidays,
+        &workdays_for_weekend,
+        grey_holiday,
+        grey_weekend,
+        ignore_workday,
+        has_transfer,
+    )
 }

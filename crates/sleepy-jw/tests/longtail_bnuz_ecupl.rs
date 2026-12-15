@@ -22,7 +22,11 @@ fn fixture(path: &str) -> String {
 
 fn bnuz(source: &str) -> Vec<Course> {
     let courses = parser_for("bnuz", source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some("bnuz")).0, "selectBest bnuz");
+    assert_eq!(
+        courses,
+        select_best(source, Some("bnuz")).0,
+        "selectBest bnuz"
+    );
     assert!(candidate_types().contains(&"bnuz"));
     courses
 }
@@ -37,23 +41,45 @@ fn bnuz_normal_six_courses_with_parity_and_multiple_teachers() {
     let math = courses.iter().find(|c| c.name == "高等数学").unwrap();
     assert_eq!(
         (1, 1, 2, 1, 16, 0),
-        (math.day, math.start_node, math.end_node, math.start_week, math.end_week, math.course_type)
+        (
+            math.day,
+            math.start_node,
+            math.end_node,
+            math.start_week,
+            math.end_week,
+            math.course_type
+        )
     );
-    assert_eq!(("张老师", "教101"), (math.teacher.as_str(), math.room.as_str()));
+    assert_eq!(
+        ("张老师", "教101"),
+        (math.teacher.as_str(), math.room.as_str())
+    );
     let mut eng: Vec<&Course> = courses.iter().filter(|c| c.name == "大学英语").collect();
     eng.sort_by_key(|c| c.start_week);
     assert_eq!(2, eng.len());
-    assert_eq!((1, 8, 1), (eng[0].start_week, eng[0].end_week, eng[0].course_type));
-    assert_eq!((9, 16, 2), (eng[1].start_week, eng[1].end_week, eng[1].course_type));
+    assert_eq!(
+        (1, 8, 1),
+        (eng[0].start_week, eng[0].end_week, eng[0].course_type)
+    );
+    assert_eq!(
+        (9, 16, 2),
+        (eng[1].start_week, eng[1].end_week, eng[1].course_type)
+    );
     assert_eq!((3, 3, 4), (eng[0].day, eng[0].start_node, eng[0].end_node));
     let pe = courses.iter().find(|c| c.name == "体育").unwrap();
     assert_eq!((5, 5, 6), (pe.day, pe.start_node, pe.end_node));
     assert_eq!("体育馆", pe.room);
     let chem: Vec<&Course> = courses.iter().filter(|c| c.name == "化学实验").collect();
     assert_eq!(2, chem.len());
-    assert!(chem.iter().any(|c| c.teacher == "张老师" && c.room == "教401"));
-    assert!(chem.iter().any(|c| c.teacher == "李老师" && c.room == "教402"));
-    assert!(chem.iter().all(|c| c.day == 2 && c.start_node == 7 && c.end_node == 8));
+    assert!(chem
+        .iter()
+        .any(|c| c.teacher == "张老师" && c.room == "教401"));
+    assert!(chem
+        .iter()
+        .any(|c| c.teacher == "李老师" && c.room == "教402"));
+    assert!(chem
+        .iter()
+        .all(|c| c.day == 2 && c.start_node == 7 && c.end_node == 8));
 }
 
 // 基线: bnuz_missing_fields_四行边界只产出1门。
@@ -64,7 +90,10 @@ fn bnuz_missing_fields_four_boundary_rows_yield_one_course() {
     let c = &courses[0];
     assert_eq!("艺术史", c.name);
     assert_eq!((4, 7, 8), (c.day, c.start_node, c.end_node));
-    assert_eq!(("艺术楼201", "艺术老师"), (c.room.as_str(), c.teacher.as_str()));
+    assert_eq!(
+        ("艺术楼201", "艺术老师"),
+        (c.room.as_str(), c.teacher.as_str())
+    );
 }
 
 // 基线: bnuz_empty_全空行返回空。
@@ -82,13 +111,19 @@ fn bnuz_login_without_table1_returns_empty() {
 // 基线: adversarial_bnuz_活体WebForm登录页不误产出。
 #[test]
 fn bnuz_adversarial_live_login_page_yields_nothing() {
-    assert_eq!(0, bnuz(&fixture("adversarial/bnuz_es_default_login.html")).len());
+    assert_eq!(
+        0,
+        bnuz(&fixture("adversarial/bnuz_es_default_login.html")).len()
+    );
 }
 
 // ══ BNUZ: JwBnuzOccurrenceTest 4 例 ══
 
 fn modern_row(schedules: &[&str]) -> String {
-    let ps: String = schedules.iter().map(|s| format!("<p ng-repeat=\"t in c.times\">{s}</p>")).collect();
+    let ps: String = schedules
+        .iter()
+        .map(|s| format!("<p ng-repeat=\"t in c.times\">{s}</p>"))
+        .collect();
     format!(
         "<tr><td><div ng-repeat=\"c in s.info\"><h4>材料 &amp; 实验</h4>\n<ul><li>{ps}</li></ul>\n</div></td></tr>"
     )
@@ -111,8 +146,14 @@ fn bnuz_modern_rows_are_weekdays_and_each_paragraph_owns_full_schedule() {
         modern_row(&["第9周第11-13节[线上]<span>王老师</span>"])
     ));
     let expected = vec![
-        Course { course_type: 1, ..Course::new("材料 & 实验", "A & B", "张老师", 2, 3, 4, 1, 7) },
-        Course { course_type: 2, ..Course::new("材料 & 实验", "A & B", "张老师", 2, 3, 4, 10, 10) },
+        Course {
+            course_type: 1,
+            ..Course::new("材料 & 实验", "A & B", "张老师", 2, 3, 4, 1, 7)
+        },
+        Course {
+            course_type: 2,
+            ..Course::new("材料 & 实验", "A & B", "张老师", 2, 3, 4, 10, 10)
+        },
         Course::new("材料 & 实验", "C303", "李老师", 2, 8, 8, 2, 2),
         Course::new("材料 & 实验", "C303", "李老师", 2, 8, 8, 6, 6),
         Course::new("材料 & 实验", "线上", "王老师", 7, 11, 13, 9, 9),
@@ -133,7 +174,10 @@ fn bnuz_modern_invalid_coordinates_cannot_become_courses() {
         "第1周[A]",
         "周第1节[A]",
     ] {
-        assert!(bnuz(&modern_page(&modern_row(&[text]))).is_empty(), "{text}");
+        assert!(
+            bnuz(&modern_page(&modern_row(&[text]))).is_empty(),
+            "{text}"
+        );
     }
     let source = modern_page(&format!(
         "{}{}",
@@ -156,7 +200,13 @@ fn bnuz_legacy_entities_decode_once() {
 // 基线: legacy invalid fields cannot be clamped into valid courses。
 #[test]
 fn bnuz_legacy_invalid_fields_cannot_be_clamped() {
-    for (node, week, step) in [(0, "1周", 1), (1, "0周", 1), (1, "3-1周", 1), (1, "1周", 0), (1, "-1周", 1)] {
+    for (node, week, step) in [
+        (0, "1周", 1),
+        (1, "0周", 1),
+        (1, "3-1周", 1),
+        (1, "1周", 0),
+        (1, "-1周", 1),
+    ] {
         let source = format!(
             "<table id=\"table1\"><tr><td>{node}</td><td><span></span>错误课<br>张{{{week}}}<br>A({step}节)<br></td></tr></table>"
         );
@@ -168,7 +218,11 @@ fn bnuz_legacy_invalid_fields_cannot_be_clamped() {
 
 fn ecupl(source: &str) -> Vec<Course> {
     let courses = parser_for("ecupl", source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some("ecupl")).0, "selectBest ecupl");
+    assert_eq!(
+        courses,
+        select_best(source, Some("ecupl")).0,
+        "selectBest ecupl"
+    );
     assert!(candidate_types().contains(&"ecupl"));
     courses
 }
@@ -201,7 +255,11 @@ fn ecupl_task_activity_index_produces_observed_schedule() {
 fn ecupl_main_sample_yields_high_confidence_with_features() {
     let out = parser_for("ecupl", &fixture("ecupl_sample.html")).unwrap();
     assert!(out.confidence >= 80, "conf was {}", out.confidence);
-    assert!(out.matched_features.len() >= 3, "features was {:?}", out.matched_features);
+    assert!(
+        out.matched_features.len() >= 3,
+        "features was {:?}",
+        out.matched_features
+    );
     assert!(out.matched_features.iter().any(|f| f.starts_with("ecupl:")));
 }
 
@@ -222,7 +280,9 @@ fn ecupl_non_ecupl_html_yields_empty() {
 // ══ ECUPL: JwEcuplAnnualWeekTest 4 例 ══
 
 fn annual_page(year: i32, origin: i32, indices: &[i32]) -> String {
-    let bitmap: String = (0..54).map(|i| if indices.contains(&i) { '1' } else { '0' }).collect();
+    let bitmap: String = (0..54)
+        .map(|i| if indices.contains(&i) { '1' } else { '0' })
+        .collect();
     format!(
         "<script>var table0=new CourseTable({year},84); var unitCount=12;\nactivity=new TaskActivity(\"T1\",\"甲\",\"C1\",\"法学(一)(C1)\",\"R1\",\"A101\",\"{bitmap}\");\nindex=2*unitCount+4; index=2*unitCount+5; table0.marshalTable({origin},1,20);</script>\n<table class=\"listTable\"><tr><td>课程序号</td><td>课程名称</td><td>教师</td><td>学分</td><td>备注</td></tr>\n<tr><td>C1</td><td>法学(一)</td><td>乙</td><td>2.5</td><td>分组教学</td></tr></table>"
     )
@@ -250,13 +310,19 @@ fn ecupl_annual_bitmap_uses_marshal_origin_and_details_replace_fields() {
 // 基线: next year bitmap shifts into current academic semester。
 #[test]
 fn ecupl_next_year_bitmap_shifts_into_current_semester() {
-    assert_eq!(annual_expected(&[7, 9]), ecupl(&annual_page(2024, 50, &[3, 5])));
+    assert_eq!(
+        annual_expected(&[7, 9]),
+        ecupl(&annual_page(2024, 50, &[3, 5]))
+    );
 }
 
 // 基线: Saturday year end uses the extra calendar week。
 #[test]
 fn ecupl_saturday_year_end_uses_extra_calendar_week() {
-    assert_eq!(annual_expected(&[8, 10]), ecupl(&annual_page(2022, 50, &[3, 5])));
+    assert_eq!(
+        annual_expected(&[8, 10]),
+        ecupl(&annual_page(2022, 50, &[3, 5]))
+    );
 }
 
 // 基线: super keeps successful annual branch instead of merging a second timetable。
@@ -264,7 +330,10 @@ fn ecupl_saturday_year_end_uses_extra_calendar_week() {
 fn ecupl_super_keeps_successful_annual_branch() {
     let script = "<script language=\"JavaScript\">new CourseTable('2026-09-07',[[800,845]]);\nnewActivity(\"T1\",\"甲\",\"C2\",\"另一课(02)\",\"R1\",\"A101\",\"2026-09-07\",2);\naddActivityByTime(activity,1,800,845);</script>";
     let source = format!("{}{script}", annual_page(2024, 36, &[35, 37]));
-    assert_eq!(annual_expected(&[1, 3]), parser_for("ecupl_super", &source).unwrap().courses);
+    assert_eq!(
+        annual_expected(&[1, 3]),
+        parser_for("ecupl_super", &source).unwrap().courses
+    );
 }
 // ══ G9 修复轮1: jw ecupl_script 生产入口负例锁(rereview-fix-b1-verdict) ══
 // 基线 JwEcuplScriptParser.kt:49 runCatching { JSONArray("[${group}]") }.getOrNull()
@@ -292,7 +361,10 @@ fn ecupl_script_matrix_trailing_comma_falls_back_whole_table_via_registry() {
         "jw 本体入口: 矩阵尾逗号 → null 占位行 → optJSONArray 拒 → 整表回退空(基线 :49-52)"
     );
     assert!(
-        parser_for("ecupl_script", &source).unwrap().courses.is_empty(),
+        parser_for("ecupl_script", &source)
+            .unwrap()
+            .courses
+            .is_empty(),
         "registry ecupl_script 分派必须吃到新词法"
     );
     // 正例对照: 同一页无尾逗号正常产课, 证明回退不误伤好数据。

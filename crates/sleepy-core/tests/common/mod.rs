@@ -72,7 +72,10 @@ pub fn assert_schema_matches(conn: &Connection, db: &Value) {
     expected_tables.sort();
     let mut actual = user_tables(conn);
     actual.retain(|t| t != "room_master_table");
-    assert_eq!(actual, expected_tables, "entity table set must match fixture");
+    assert_eq!(
+        actual, expected_tables,
+        "entity table set must match fixture"
+    );
 
     for entity in entities {
         let table = entity["tableName"].as_str().unwrap();
@@ -91,10 +94,20 @@ pub fn assert_schema_matches(conn: &Connection, db: &Value) {
                 .iter()
                 .find(|c| c.name == name)
                 .unwrap_or_else(|| panic!("{table}: missing column {name}"));
-            assert_eq!(col.ty, field["affinity"].as_str().unwrap(), "{table}.{name}: affinity");
-            let notnull = field.get("notNull").and_then(Value::as_bool).unwrap_or(false);
+            assert_eq!(
+                col.ty,
+                field["affinity"].as_str().unwrap(),
+                "{table}.{name}: affinity"
+            );
+            let notnull = field
+                .get("notNull")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             assert_eq!(col.notnull, notnull, "{table}.{name}: NOT NULL");
-            let dflt = field.get("defaultValue").and_then(Value::as_str).map(str::to_string);
+            let dflt = field
+                .get("defaultValue")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             assert_eq!(col.dflt, dflt, "{table}.{name}: DEFAULT");
         }
 
@@ -147,9 +160,7 @@ pub fn assert_schema_matches(conn: &Connection, db: &Value) {
                 .find(|(n, _, _)| n == name)
                 .unwrap_or_else(|| panic!("{table}: missing index {name}"));
             assert_eq!(row.1, unique, "{table}.{name}: uniqueness");
-            let mut istmt = conn
-                .prepare(&format!("PRAGMA index_info({name})"))
-                .unwrap();
+            let mut istmt = conn.prepare(&format!("PRAGMA index_info({name})")).unwrap();
             let icols: Vec<String> = istmt
                 .query_map([], |r| r.get::<_, String>(2))
                 .unwrap()
@@ -188,10 +199,26 @@ pub fn assert_schema_matches(conn: &Connection, db: &Value) {
                 .collect();
             assert!(!fks_for_table.is_empty(), "{table}: FK target");
             let f = fks_for_table[0];
-            assert_eq!(f.1, expected["columns"][0].as_str().unwrap(), "{table}: FK child column");
-            assert_eq!(f.2, expected["referencedColumns"][0].as_str().unwrap(), "{table}: FK parent column");
-            assert_eq!(f.4, expected["onDelete"].as_str().unwrap(), "{table}: FK ON DELETE");
-            assert_eq!(f.3, expected["onUpdate"].as_str().unwrap(), "{table}: FK ON UPDATE");
+            assert_eq!(
+                f.1,
+                expected["columns"][0].as_str().unwrap(),
+                "{table}: FK child column"
+            );
+            assert_eq!(
+                f.2,
+                expected["referencedColumns"][0].as_str().unwrap(),
+                "{table}: FK parent column"
+            );
+            assert_eq!(
+                f.4,
+                expected["onDelete"].as_str().unwrap(),
+                "{table}: FK ON DELETE"
+            );
+            assert_eq!(
+                f.3,
+                expected["onUpdate"].as_str().unwrap(),
+                "{table}: FK ON UPDATE"
+            );
         }
     }
 }

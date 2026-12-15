@@ -5,7 +5,8 @@
 //! 编号钳制、字号档位、配色 alpha 矩阵、角标带钳制、截断。
 
 use sleepy_app::render::grid_card_paint::{
-    budget_step, card_budgets, card_start_index, draw_step, name_text_alpha, plan_card, room_requested_size, strike_thru, CardBitmapEnv,
+    budget_step, card_budgets, card_start_index, draw_step, name_text_alpha, plan_card,
+    room_requested_size, strike_thru, CardBitmapEnv,
 };
 use sleepy_app::widgets::grid_card::{span_height_px, Measure};
 use sleepy_app::widgets::text::display_name;
@@ -29,7 +30,11 @@ impl Measure for TableMeasure {
         text.chars()
             .map(|c| {
                 let wide = !c.is_ascii();
-                if wide { text_size } else { text_size * 0.5 }
+                if wide {
+                    text_size
+                } else {
+                    text_size * 0.5
+                }
             })
             .sum()
     }
@@ -118,7 +123,10 @@ fn plan_card_applies_color_alpha_matrix_and_text_color() {
     // Color32 内部预乘 alpha, 取原色须走 unmultiplied 面。
     assert_eq!(dark.name_color.to_srgba_unmultiplied()[0], 0xFF);
     // 统一底色开关(colorless): alpha 改走 153/255 档。
-    let colorless = CardBitmapEnv { colorless: true, ..env };
+    let colorless = CardBitmapEnv {
+        colorless: true,
+        ..env
+    };
     let grey = plan_card(rect, &c, true, 0xFFFF_F8EB, &colorless, &TableMeasure);
     assert_eq!(grey.fill.to_srgba_unmultiplied()[3], 153);
     let normal = plan_card(rect, &c, false, 0xFFFF_F8EB, &colorless, &TableMeasure);

@@ -15,12 +15,14 @@ const MAX_PERIODS: usize = 366;
 const MAX_SOURCE_INTEGER: i64 = 9_007_199_254_740_991;
 
 fn clock_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z").expect("clock"));
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z").expect("clock"));
     &RE
 }
 
 fn date_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z").expect("date"));
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z").expect("date"));
     &RE
 }
 
@@ -247,7 +249,10 @@ pub fn validate_combo(base_json: &str, combo_json: &str) -> Option<ValidatedSche
         if !differences.iter().all(|r| seen.insert(r.node)) {
             return None;
         }
-        if !differences.iter().all(|r| r.node >= 1 && (r.node as usize) <= base.len()) {
+        if !differences
+            .iter()
+            .all(|r| r.node >= 1 && (r.node as usize) <= base.len())
+        {
             return None;
         }
         let by_number: std::collections::HashMap<i32, &TimeSlotRow> =
@@ -275,10 +280,19 @@ pub fn validate_combo(base_json: &str, combo_json: &str) -> Option<ValidatedSche
             time_json: build_time_json_from_rows(&merged),
         });
     }
-    Some(ValidatedSchedule { name, base_time_json, public_schedules: rules })
+    Some(ValidatedSchedule {
+        name,
+        base_time_json,
+        public_schedules: rules,
+    })
 }
 
-fn duration(rule: &serde_json::Map<String, Value>, key: &str, default: i64, minimum: i64) -> Option<i64> {
+fn duration(
+    rule: &serde_json::Map<String, Value>,
+    key: &str,
+    default: i64,
+    minimum: i64,
+) -> Option<i64> {
     if !rule.contains_key(key) {
         return Some(default);
     }

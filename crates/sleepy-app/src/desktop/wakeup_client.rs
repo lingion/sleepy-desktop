@@ -18,7 +18,10 @@ pub const READ_TIMEOUT_MS: u64 = 15_000;
 /// vendor wakeupPostForm 头部(:101-105): did 非空才带 zyb-did。
 pub fn form_headers(device: &Device) -> Vec<(String, String)> {
     let mut headers = vec![
-        ("Content-Type".into(), "application/x-www-form-urlencoded; charset=UTF-8".into()),
+        (
+            "Content-Type".into(),
+            "application/x-www-form-urlencoded; charset=UTF-8".into(),
+        ),
         ("na__zyb_source__".into(), "wakeup".into()),
         ("zyb-cuid".into(), device.cuid.clone()),
         ("zyb-adid".into(), device.adid.clone()),
@@ -71,8 +74,10 @@ pub fn fetch_raw_share_data_with(
 ) -> Result<String, String> {
     let common_params = protocol::make_common_params(device, constants);
     let (sign_a, rand10) = protocol::make_sign_a(&device.cuid, rand10, constants);
-    let refs: Vec<(&str, &str)> =
-        common_params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let refs: Vec<(&str, &str)> = common_params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let antispam_text = post_form(
         transport,
         &format!("{}{}", constants.host, constants.antispam_path),
@@ -94,8 +99,8 @@ pub fn fetch_raw_share_data_with(
         &share_request.body,
         device,
     )?;
-    let share_json: serde_json::Value = serde_json::from_str(&share_text)
-        .map_err(|_| "WakeUP 课表响应格式无效。".to_string())?;
+    let share_json: serde_json::Value =
+        serde_json::from_str(&share_text).map_err(|_| "WakeUP 课表响应格式无效。".to_string())?;
     protocol::decode_share_payload(&share_json, &share_request.rc4_key)
 }
 
@@ -126,10 +131,7 @@ fn now_ms_wall() -> i64 {
 }
 
 /// 生产入口: 默认伪装设备 + 随机 rand10 + 墙钟 nowMs, transport 仍注入。
-pub fn fetch_schedule_json(
-    input: &str,
-    transport: &dyn WakeUpTransport,
-) -> Result<String, String> {
+pub fn fetch_schedule_json(input: &str, transport: &dyn WakeUpTransport) -> Result<String, String> {
     let device = Device::create("0000000000000000", "", "");
     fetch_schedule_json_with(
         input,

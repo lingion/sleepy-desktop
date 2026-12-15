@@ -56,7 +56,9 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                     static WEEKS: OnceLock<Regex> = OnceLock::new();
                     let weeks_re = WEEKS.get_or_init(|| grammar::regex(r"(\d+)-(\d+)周"));
                     for (index, field) in fields.iter().enumerate() {
-                        let Some(caps) = weeks_re.captures(field).ok().flatten() else { continue };
+                        let Some(caps) = weeks_re.captures(field).ok().flatten() else {
+                            continue;
+                        };
                         let name_at = |offset: i32| -> String {
                             let idx = index as i32 + offset;
                             if idx < 0 {
@@ -68,14 +70,23 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                             grammar::kotlin_trim(head).to_string()
                         };
                         let name0 = name_at(-1);
-                        let name_base = if kotlin_is_blank(&name0) { name_at(-2) } else { name0 };
+                        let name_base = if kotlin_is_blank(&name0) {
+                            name_at(-2)
+                        } else {
+                            name0
+                        };
                         // substringAfter 缺省返回原串(无分隔符时整串保留)。
                         let after = match name_base.split_once("课程名称:") {
                             Some((_, tail)) => tail.to_string(),
                             None => name_base.clone(),
                         };
                         let name = grammar::kotlin_trim(
-                            &after.replace("||##", "").split("||").next().unwrap_or("").to_string(),
+                            &after
+                                .replace("||##", "")
+                                .split("||")
+                                .next()
+                                .unwrap_or("")
+                                .to_string(),
                         )
                         .to_string();
                         let teacher_raw = fields.get(index + 1).cloned().unwrap_or_default();
@@ -84,10 +95,20 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                         )
                         .to_string();
                         let room = fields.get(index + 2).cloned().unwrap_or_default();
-                        let Some(from) = grammar::java_parse_int(caps.get(1).map(|m| m.as_str()).unwrap_or("")) else { continue };
-                        let Some(to) = grammar::java_parse_int(caps.get(2).map(|m| m.as_str()).unwrap_or("")) else { continue };
+                        let Some(from) =
+                            grammar::java_parse_int(caps.get(1).map(|m| m.as_str()).unwrap_or(""))
+                        else {
+                            continue;
+                        };
+                        let Some(to) =
+                            grammar::java_parse_int(caps.get(2).map(|m| m.as_str()).unwrap_or(""))
+                        else {
+                            continue;
+                        };
                         if !kotlin_is_blank(&name) && from >= 1 && to >= from {
-                            out.push(JwCourse::new(&name, &room, &teacher, day, node, node, from, to));
+                            out.push(JwCourse::new(
+                                &name, &room, &teacher, day, node, node, from, to,
+                            ));
                         }
                     }
                 }
@@ -98,10 +119,12 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
     let root = parse_json(source);
     let rows: Vec<Value> = match &root {
         Some(Value::Array(items)) => items.clone(),
-        Some(Value::Object(map)) => match orgjson::opt_array(map, "value").or_else(|| orgjson::opt_array(map, "data")) {
-            Some(items) => items.clone(),
-            None => return Vec::new(),
-        },
+        Some(Value::Object(map)) => {
+            match orgjson::opt_array(map, "value").or_else(|| orgjson::opt_array(map, "data")) {
+                Some(items) => items.clone(),
+                None => return Vec::new(),
+            }
+        }
         _ => return Vec::new(),
     };
     static KEY_RE: OnceLock<Regex> = OnceLock::new();
@@ -120,7 +143,9 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
             .flatten()
             .and_then(|c| c.get(1))
             .and_then(|m| grammar::java_parse_int(m.as_str()))
-        else { continue };
+        else {
+            continue;
+        };
         let sksj = orgjson::opt_string(map, "SKSJ");
         let fields: Vec<String> = field_re
             .captures_iter(&sksj)
@@ -130,9 +155,19 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
         if fields.len() < 5 {
             continue;
         }
-        let nodes_owned: Vec<String> = fields[4].replace('第', "").replace('节', "").split('-').map(str::to_string).collect();
-        let Some(start) = nodes_owned.first().and_then(|s| grammar::java_parse_int(s)) else { continue };
-        let end = nodes_owned.get(1).and_then(|s| grammar::java_parse_int(s)).unwrap_or(start);
+        let nodes_owned: Vec<String> = fields[4]
+            .replace('第', "")
+            .replace('节', "")
+            .split('-')
+            .map(str::to_string)
+            .collect();
+        let Some(start) = nodes_owned.first().and_then(|s| grammar::java_parse_int(s)) else {
+            continue;
+        };
+        let end = nodes_owned
+            .get(1)
+            .and_then(|s| grammar::java_parse_int(s))
+            .unwrap_or(start);
         for token in fields[1].split(',') {
             let weeks: Vec<i32> = ascii_number_runs(token)
                 .into_iter()
@@ -142,7 +177,11 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                 continue;
             }
             let kcwzsm = orgjson::opt_string(map, "KCWZSM");
-            let name = if kotlin_is_blank(&kcwzsm) { fields[0].clone() } else { kcwzsm };
+            let name = if kotlin_is_blank(&kcwzsm) {
+                fields[0].clone()
+            } else {
+                kcwzsm
+            };
             let course_type = if token.contains('单') {
                 1
             } else if token.contains('双') {
@@ -168,7 +207,12 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
     out
 }
 
-pub const MARKERS: [&str; 4] = ["studentTableVms", "studentTableVm", "activities", "south_soft"];
+pub const MARKERS: [&str; 4] = [
+    "studentTableVms",
+    "studentTableVm",
+    "activities",
+    "south_soft",
+];
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
     let courses = parse_south_soft(source);

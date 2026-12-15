@@ -24,7 +24,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         self.0 >> 33
     }
     fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
@@ -36,12 +39,47 @@ impl Lcg {
 }
 
 const NAME_POOL: &[&str] = &[
-    "高等数学A", "大学英语", "数据结构", "体育", "物理实验", "Java实战", "电磁场", "影视鉴赏",
-    "😀 Emoji 课", "𠮷野家实操", "A|B竖线课", "带\"引号课", "C:\\fs\\路径课", "多行\n备注课",
+    "高等数学A",
+    "大学英语",
+    "数据结构",
+    "体育",
+    "物理实验",
+    "Java实战",
+    "电磁场",
+    "影视鉴赏",
+    "😀 Emoji 课",
+    "𠮷野家实操",
+    "A|B竖线课",
+    "带\"引号课",
+    "C:\\fs\\路径课",
+    "多行\n备注课",
 ];
-const TEXT_POOL: &[&str] = &["", "张三", "A101", "带\\反斜杠", "A|B候选", "<frameset", "{花括号", "(圆括号", "制表\t符", "数据库", "Física"];
-const COLOR_POOL: &[&str] = &[AUTO_COLOR, "#FFEADDFF", "#FFF2C4DE", "#FF388E3C", "#80388E3C", "#f2c4de"];
-const SOURCE_POOL: &[&str] = &["", "{\"url\":\"https://x.example/a?b=ｃ\"}", "{\"s\":\"ｙ全角\"}"];
+const TEXT_POOL: &[&str] = &[
+    "",
+    "张三",
+    "A101",
+    "带\\反斜杠",
+    "A|B候选",
+    "<frameset",
+    "{花括号",
+    "(圆括号",
+    "制表\t符",
+    "数据库",
+    "Física",
+];
+const COLOR_POOL: &[&str] = &[
+    AUTO_COLOR,
+    "#FFEADDFF",
+    "#FFF2C4DE",
+    "#FF388E3C",
+    "#80388E3C",
+    "#f2c4de",
+];
+const SOURCE_POOL: &[&str] = &[
+    "",
+    "{\"url\":\"https://x.example/a?b=ｃ\"}",
+    "{\"s\":\"ｙ全角\"}",
+];
 
 fn make_courses(rng: &mut Lcg, n: usize) -> Vec<Course> {
     // 名字无放回抽样 → 无同名多行 → 无 token 路径(规范化后字节恒等的前提)
@@ -72,9 +110,15 @@ fn make_courses(rng: &mut Lcg, n: usize) -> Vec<Course> {
                 String::new()
             };
             let own_time = rng.next() % 3 == 0;
-            let alias = rng.pick(&["", "别名", "A|B\\C组", "  ", "微积分"]).to_string();
+            let alias = rng
+                .pick(&["", "别名", "A|B\\C组", "  ", "微积分"])
+                .to_string();
             let fixed_date = if rng.next() % 4 == 0 {
-                Some(format!("2026-{:02}-{:02}", rng.range(1, 12), rng.range(1, 28)))
+                Some(format!(
+                    "2026-{:02}-{:02}",
+                    rng.range(1, 12),
+                    rng.range(1, 28)
+                ))
             } else {
                 None
             };
@@ -94,8 +138,16 @@ fn make_courses(rng: &mut Lcg, n: usize) -> Vec<Course> {
                 week_type,
                 color: rng.pick(COLOR_POOL).to_string(),
                 own_time,
-                start_time: if own_time { "19:00".into() } else { String::new() },
-                end_time: if own_time { "21:30".into() } else { String::new() },
+                start_time: if own_time {
+                    "19:00".into()
+                } else {
+                    String::new()
+                },
+                end_time: if own_time {
+                    "21:30".into()
+                } else {
+                    String::new()
+                },
                 fixed_date,
                 selected_weeks: selected,
                 ..Course::default()
@@ -112,15 +164,30 @@ fn reexport(r: &ParseResult) -> String {
         time_json: pt.time_json.clone(),
     });
     export_file(
-        &r.table_name, &r.start_date, r.max_week, r.nodes_per_day, &r.time_json,
-        &r.courses, period.as_ref(), &r.import_source_json, &r.jw_school_source_json,
+        &r.table_name,
+        &r.start_date,
+        r.max_week,
+        r.nodes_per_day,
+        &r.time_json,
+        &r.courses,
+        period.as_ref(),
+        &r.import_source_json,
+        &r.jw_school_source_json,
     )
 }
 
 fn parse_clean(doc: &str) -> ParseResult {
     let r = parse(doc, 1, AUTO_COLOR).unwrap_or_else(|e| panic!("reparse failed: {e}\ndoc={doc}"));
-    assert!(r.warnings.is_empty(), "warnings={:?}\ndoc={doc}", r.warnings);
-    assert!(r.dropped_lines.is_empty(), "dropped={:?}\ndoc={doc}", r.dropped_lines);
+    assert!(
+        r.warnings.is_empty(),
+        "warnings={:?}\ndoc={doc}",
+        r.warnings
+    );
+    assert!(
+        r.dropped_lines.is_empty(),
+        "dropped={:?}\ndoc={doc}",
+        r.dropped_lines
+    );
     r
 }
 
@@ -129,18 +196,29 @@ fn roundtrip_property_generated_corpus() {
     let mut rng = Lcg(20261212);
     for case in 0..300 {
         let courses = make_courses(&mut rng, (case % 7) + 1);
-        let reach = courses.iter().map(|c| c.start_node + c.step - 1).max().unwrap_or(0);
+        let reach = courses
+            .iter()
+            .map(|c| c.start_node + c.step - 1)
+            .max()
+            .unwrap_or(0);
         let nodes_per_day = rng.range(12, 30).max(reach);
         let time_json = match case % 3 {
             0 => "",
             1 => DEFAULT_TIME_JSON,
-            _ => r#"[{"node":1,"start":"08:30","end":"09:15"},{"node":9,"start":"19:00","end":"19:45"}]"#,
+            _ => {
+                r#"[{"node":1,"start":"08:30","end":"09:15"},{"node":9,"start":"19:00","end":"19:45"}]"#
+            }
         };
         let period = if case % 5 == 0 {
             Some(PeriodTableExport {
-                id: 9, name: "共享作息".into(), nodes_per_day: 12,
-                time_json: if case % 2 == 0 { DEFAULT_TIME_JSON.into() }
-                    else { r#"[{"node":1,"start":"09:00","end":"09:45"}]"#.into() },
+                id: 9,
+                name: "共享作息".into(),
+                nodes_per_day: 12,
+                time_json: if case % 2 == 0 {
+                    DEFAULT_TIME_JSON.into()
+                } else {
+                    r#"[{"node":1,"start":"09:00","end":"09:45"}]"#.into()
+                },
             })
         } else {
             None
@@ -148,7 +226,17 @@ fn roundtrip_property_generated_corpus() {
         let table = *rng.pick(&["测试表", "t", "软件工程2026春", "带|竖线表", "😀表"]);
         let source = *rng.pick(SOURCE_POOL);
         let jw = *rng.pick(SOURCE_POOL);
-        let e1 = export_file(table, "2026-03-02", rng.range(1, 60), nodes_per_day, time_json, &courses, period.as_ref(), source, jw);
+        let e1 = export_file(
+            table,
+            "2026-03-02",
+            rng.range(1, 60),
+            nodes_per_day,
+            time_json,
+            &courses,
+            period.as_ref(),
+            source,
+            jw,
+        );
         // 规范化一次后锁字节恒等(含 crc32): E(P(E(P(X)))) == E(P(X))
         let p1 = parse_clean(&e1);
         let e2 = reexport(&p1);
@@ -165,9 +253,27 @@ fn roundtrip_property_generated_corpus() {
         a_list.sort_by(|x, y| x.course_name.cmp(&y.course_name));
         b_list.sort_by(|x, y| x.course_name.cmp(&y.course_name));
         for (a, b) in a_list.iter().zip(b_list.iter()) {
-            assert_eq!((a.course_name.as_str(), a.day, a.start_node, a.step, a.start_week, a.end_week, a.week_type),
-                       (b.course_name.as_str(), b.day, b.start_node, b.step, b.start_week, b.end_week, b.week_type),
-                       "case {case} 字段漂移");
+            assert_eq!(
+                (
+                    a.course_name.as_str(),
+                    a.day,
+                    a.start_node,
+                    a.step,
+                    a.start_week,
+                    a.end_week,
+                    a.week_type
+                ),
+                (
+                    b.course_name.as_str(),
+                    b.day,
+                    b.start_node,
+                    b.step,
+                    b.start_week,
+                    b.end_week,
+                    b.week_type
+                ),
+                "case {case} 字段漂移"
+            );
         }
     }
 }
@@ -181,14 +287,32 @@ fn supplementary_plane_utf16_ordering_anchor() {
         group_id: "gz".into(),
         table_id: 1,
         course_name: name.to_string(),
-        day: 1, start_node: 1, step: 2, start_week: 1, end_week: 16, week_type: 0,
+        day: 1,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
         color: AUTO_COLOR.to_string(),
         ..Course::default()
     };
-    let out = export_file("排序表", "2026-03-02", 20, 12, "", &[mk("ﬀ课"), mk("😀课")], None, "", "");
+    let out = export_file(
+        "排序表",
+        "2026-03-02",
+        20,
+        12,
+        "",
+        &[mk("ﬀ课"), mk("😀课")],
+        None,
+        "",
+        "",
+    );
     let lines: Vec<&str> = out.lines().filter(|l| l.starts_with('C')).collect();
     assert_eq!(2, lines.len());
-    assert!(lines[0].starts_with("C😀课"), "UTF-16 序: 😀(0xD83D) 必须在 ﬀ(0xFB00) 前: {lines:?}");
+    assert!(
+        lines[0].starts_with("C😀课"),
+        "UTF-16 序: 😀(0xD83D) 必须在 ﬀ(0xFB00) 前: {lines:?}"
+    );
     assert!(lines[1].starts_with("Cﬀ课"));
     // 规范化后整串字节恒等(含 crc32)
     let p1 = parse_clean(&out);
@@ -202,19 +326,47 @@ fn supplementary_plane_utf16_ordering_anchor() {
 fn byte_level_roundtrip_including_crc() {
     let courses = vec![
         Course {
-            group_id: "g1".into(), table_id: 1, course_name: "高数".into(),
-            teacher: "张三".into(), room: "A101".into(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 16, week_type: 0, color: "#FFEADDFF".into(),
+            group_id: "g1".into(),
+            table_id: 1,
+            course_name: "高数".into(),
+            teacher: "张三".into(),
+            room: "A101".into(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 16,
+            week_type: 0,
+            color: "#FFEADDFF".into(),
             ..Course::default()
         },
         Course {
-            group_id: "g2".into(), table_id: 1, course_name: "英语".into(),
-            teacher: "李四".into(), room: "C301".into(), day: 2, start_node: 3, step: 2,
-            start_week: 1, end_week: 15, week_type: 1, color: AUTO_COLOR.into(),
+            group_id: "g2".into(),
+            table_id: 1,
+            course_name: "英语".into(),
+            teacher: "李四".into(),
+            room: "C301".into(),
+            day: 2,
+            start_node: 3,
+            step: 2,
+            start_week: 1,
+            end_week: 15,
+            week_type: 1,
+            color: AUTO_COLOR.into(),
             ..Course::default()
         },
     ];
-    let e1 = export_file("测试表", "2026-03-02", 20, 12, DEFAULT_TIME_JSON, &courses, None, "", "");
+    let e1 = export_file(
+        "测试表",
+        "2026-03-02",
+        20,
+        12,
+        DEFAULT_TIME_JSON,
+        &courses,
+        None,
+        "",
+        "",
+    );
     let p1 = parse_clean(&e1);
     let e2 = reexport(&p1);
     let p2 = parse_clean(&e2);
@@ -231,18 +383,50 @@ fn same_name_multi_group_token_order_parity() {
         let doc = format!("#sleepy-v1\nT{table}|2026-03-02|20|12\nC探针|1|1-2|1-16||||||{token}");
         parse_clean(&doc).courses[0].group_id.clone()
     };
-    let candidates = ["t", "测试表", "软件工程2026春", "排序表", "甲", "乙", "丙", "丁"];
-    let stable_table = candidates.iter().find(|t| probe(t, "1") < probe(t, "2")).expect("应存在 u1<u2 表名");
-    let cycle_table = candidates.iter().find(|t| probe(t, "1") > probe(t, "2")).expect("应存在 u1>u2 表名");
+    let candidates = [
+        "t",
+        "测试表",
+        "软件工程2026春",
+        "排序表",
+        "甲",
+        "乙",
+        "丙",
+        "丁",
+    ];
+    let stable_table = candidates
+        .iter()
+        .find(|t| probe(t, "1") < probe(t, "2"))
+        .expect("应存在 u1<u2 表名");
+    let cycle_table = candidates
+        .iter()
+        .find(|t| probe(t, "1") > probe(t, "2"))
+        .expect("应存在 u1>u2 表名");
 
     let mk = |gid: &str, day: i32| Course {
-        group_id: gid.into(), table_id: 1, course_name: "同名".into(),
-        day, start_node: 1, step: 1, start_week: 1, end_week: 16, week_type: 0,
+        group_id: gid.into(),
+        table_id: 1,
+        course_name: "同名".into(),
+        day,
+        start_node: 1,
+        step: 1,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
         color: AUTO_COLOR.to_string(),
         ..Course::default()
     };
     let run = |table: &str| -> (String, String, String) {
-        let e1 = export_file(table, "2026-03-02", 20, 12, "", &[mk("g1", 1), mk("g2", 2)], None, "", "");
+        let e1 = export_file(
+            table,
+            "2026-03-02",
+            20,
+            12,
+            "",
+            &[mk("g1", 1), mk("g2", 2)],
+            None,
+            "",
+            "",
+        );
         let e2 = reexport(&parse_clean(&e1));
         let e3 = reexport(&parse_clean(&e2));
         (e1, e2, e3)

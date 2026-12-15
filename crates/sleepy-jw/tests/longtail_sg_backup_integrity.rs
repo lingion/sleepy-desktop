@@ -45,12 +45,14 @@ fn native_integrity_still_detects_a_changed_provenance_record() {
     let mut metadata: serde_json::Value = serde_json::from_str(METADATA).unwrap();
     metadata["adapter"]["name"] = serde_json::json!("入口Ａ");
     let source = metadata.to_string();
-    let exported = native_exporter::export_file("回归", "2026-09-07", 24, 12, "", &[], None, &source, "");
+    let exported =
+        native_exporter::export_file("回归", "2026-09-07", 24, 12, "", &[], None, &source, "");
     let modified = exported.replace("入口Ａ", "入口A");
     assert_ne!(exported, modified);
     let result = schedule_parser::parse(&modified, 0, "#FF6750A4").unwrap();
     assert!(
         result.warnings.iter().any(|w| w.contains("完整性校验")),
-        "篡改 provenance 后必须报完整性警告: {:?}", result.warnings
+        "篡改 provenance 后必须报完整性警告: {:?}",
+        result.warnings
     );
 }

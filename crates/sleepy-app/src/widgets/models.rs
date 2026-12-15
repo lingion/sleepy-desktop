@@ -70,7 +70,13 @@ pub struct DayData {
 
 impl DayData {
     pub fn new(date: NaiveDate, day_of_week: i32, courses: Vec<Course>, time_json: String) -> Self {
-        Self { date, day_of_week, courses, time_json, is_grey: false }
+        Self {
+            date,
+            day_of_week,
+            courses,
+            time_json,
+            is_grey: false,
+        }
     }
 
     pub fn is_today(&self, today: NaiveDate) -> bool {

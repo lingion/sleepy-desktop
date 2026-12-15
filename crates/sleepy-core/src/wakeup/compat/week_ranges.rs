@@ -25,7 +25,9 @@ pub fn school_week_ranges(raw: &str, trailing_parity_applies_to_all: bool) -> Ve
     });
 
     let mut text: String = grammar::collapse_java_s(
-        &grammar::kotlin_trim(raw).replace('（', "(").replace('）', ")"),
+        &grammar::kotlin_trim(raw)
+            .replace('（', "(")
+            .replace('）', ")"),
     );
     if text.is_empty() {
         return Vec::new();
@@ -39,7 +41,11 @@ pub fn school_week_ranges(raw: &str, trailing_parity_applies_to_all: bool) -> Ve
             if let Some(caps) = caps {
                 let g1 = caps.get(1).map(|g| g.as_str()).unwrap_or("");
                 let g2 = caps.get(2).map(|g| g.as_str()).unwrap_or("");
-                global_parity = if g1.is_empty() { g2.to_string() } else { g1.to_string() };
+                global_parity = if g1.is_empty() {
+                    g2.to_string()
+                } else {
+                    g1.to_string()
+                };
                 text = text[..m.start()].to_string();
             }
         }
@@ -50,9 +56,13 @@ pub fn school_week_ranges(raw: &str, trailing_parity_applies_to_all: bool) -> Ve
             return Vec::new();
         };
         let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-        let Some(first) = grammar::java_parse_int(g(1)) else { return Vec::new() };
+        let Some(first) = grammar::java_parse_int(g(1)) else {
+            return Vec::new();
+        };
         let last_text = if g(2).is_empty() { g(1) } else { g(2) };
-        let Some(last) = grammar::java_parse_int(last_text) else { return Vec::new() };
+        let Some(last) = grammar::java_parse_int(last_text) else {
+            return Vec::new();
+        };
         // 资源闸, 不是学期长度断言。
         if !(1..=366).contains(&first) || !(first..=366).contains(&last) {
             return Vec::new();
@@ -92,13 +102,21 @@ pub fn school_node_ranges(raw: &str) -> Vec<(i32, i32)> {
     });
     let mut ranges: Vec<(i32, i32)> = Vec::new();
     for token in raw.split([',', '，']) {
-        let Some(caps) = token_re.captures(grammar::kotlin_trim(token)).ok().flatten() else {
+        let Some(caps) = token_re
+            .captures(grammar::kotlin_trim(token))
+            .ok()
+            .flatten()
+        else {
             return Vec::new();
         };
         let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-        let Some(first) = grammar::java_parse_int(g(1)) else { return Vec::new() };
+        let Some(first) = grammar::java_parse_int(g(1)) else {
+            return Vec::new();
+        };
         let last_text = if g(2).is_empty() { g(1) } else { g(2) };
-        let Some(last) = grammar::java_parse_int(last_text) else { return Vec::new() };
+        let Some(last) = grammar::java_parse_int(last_text) else {
+            return Vec::new();
+        };
         if first < 1 || last < first {
             return Vec::new();
         }

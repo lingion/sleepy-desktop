@@ -72,7 +72,11 @@ impl std::fmt::Display for ParseError {
             Self::NotNative => write!(f, "非 sleepy-v1 原生格式"),
             Self::Internal(msg) => write!(f, "{msg}"),
             Self::AllCoursesDropped { count, head } => {
-                write!(f, "未能解析任何课程（{count} 行没进去）：{}", head.join(" / "))
+                write!(
+                    f,
+                    "未能解析任何课程（{count} 行没进去）：{}",
+                    head.join(" / ")
+                )
             }
         }
     }
@@ -83,7 +87,11 @@ impl std::error::Error for ParseError {}
 /// 分派入口(native 命中路径, ScheduleParser.kt:100-125):
 /// trim → 全角归一 + marker 剥除(trimmed) / 仅 marker 剥除(original) → detectVersion 分派。
 /// v>1 显式拒绝; v==1 走 native 解析(sourceText=original 保真来源元数据与 crc 原文)。
-pub fn parse(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
+pub fn parse(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
     let raw = kotlin_trim(text);
     if raw.is_empty() {
         return Err(ParseError::Empty);
@@ -177,7 +185,9 @@ pub(crate) fn split_respecting_escape(body: &str) -> Vec<String> {
 pub(crate) fn name_uuid_from_bytes(bytes: &[u8]) -> String {
     use md5::{Digest, Md5};
     let digest: [u8; 16] = Md5::digest(bytes).into();
-    uuid::Builder::from_md5_bytes(digest).into_uuid().to_string()
+    uuid::Builder::from_md5_bytes(digest)
+        .into_uuid()
+        .to_string()
 }
 
 fn is_magic_line(line: &str) -> bool {
@@ -201,7 +211,10 @@ fn drop_first_char(s: &str) -> &str {
 }
 
 fn first_char_upper(s: &str) -> String {
-    s.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
+    s.chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
 }
 
 /// substringAfter('='): 首个 '=' 之后; 无 '=' 返回原串。
@@ -241,7 +254,11 @@ fn nodes_to_json(map: &BTreeMap<i32, (NaiveTime, NaiveTime)>) -> String {
     let items: Vec<String> = map
         .iter()
         .map(|(node, (s, e))| {
-            format!("{{\"node\":{node},\"start\":\"{}\",\"end\":\"{}\"}}", fmt_time(*s), fmt_time(*e))
+            format!(
+                "{{\"node\":{node},\"start\":\"{}\",\"end\":\"{}\"}}",
+                fmt_time(*s),
+                fmt_time(*e)
+            )
         })
         .collect();
     format!("[{}]", items.join(","))
@@ -293,9 +310,14 @@ fn parse_native(
     default_color: &str,
     source_text: &str,
 ) -> Result<ParseResult, ParseError> {
-    let lines: Vec<&str> = java_lines(trimmed).into_iter().map(|l| l.trim_end_matches('\r')).collect();
-    let original_lines: Vec<&str> =
-        java_lines(source_text).into_iter().map(|l| l.trim_end_matches('\r')).collect();
+    let lines: Vec<&str> = java_lines(trimmed)
+        .into_iter()
+        .map(|l| l.trim_end_matches('\r'))
+        .collect();
+    let original_lines: Vec<&str> = java_lines(source_text)
+        .into_iter()
+        .map(|l| l.trim_end_matches('\r'))
+        .collect();
     let mut dropped: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
 
@@ -328,7 +350,10 @@ fn parse_native(
             t_seen = true;
             let cols = split_respecting_escape(drop_first_char(line));
             table_name = unescape_col(cols.first());
-            start_date_str = cols.get(1).map(|c| kotlin_trim(c).to_string()).unwrap_or_default();
+            start_date_str = cols
+                .get(1)
+                .map(|c| kotlin_trim(c).to_string())
+                .unwrap_or_default();
             max_week_raw = cols.get(2).and_then(|c| kotlin_to_int(kotlin_trim(c)));
             nodes_per_day_raw = cols.get(3).and_then(|c| kotlin_to_int(kotlin_trim(c)));
             // 扩展键区: source/jw 用原文列(不做宽容课程文本归一, 基线 :59-78)
@@ -349,7 +374,8 @@ fn parse_native(
                                 .and_then(|c| c.get(column))
                                 .map(String::as_str)
                                 .unwrap_or(kv);
-                            import_source_json = unescape(kotlin_trim(substring_after_eq(original_kv)));
+                            import_source_json =
+                                unescape(kotlin_trim(substring_after_eq(original_kv)));
                         }
                         if k == "jw" {
                             let original_kv = original_cols
@@ -357,7 +383,8 @@ fn parse_native(
                                 .and_then(|c| c.get(column))
                                 .map(String::as_str)
                                 .unwrap_or(kv);
-                            jw_school_source_json = unescape(kotlin_trim(substring_after_eq(original_kv)));
+                            jw_school_source_json =
+                                unescape(kotlin_trim(substring_after_eq(original_kv)));
                         }
                         // 未知键静默忽略(v2 契约)
                     }
@@ -541,15 +568,21 @@ fn parse_native(
     }
 
     // nodesPerDay = max(声明, 课程到达)(§5 优先级, 基线 :238-247)
-    let course_reach = courses.iter().map(|c| c.start_node + c.step - 1).max().unwrap_or(0);
-    let mut nodes_per_day = declared_nodes
-        .unwrap_or_else(|| 12.max(node_times.keys().max().copied().unwrap_or(0)));
+    let course_reach = courses
+        .iter()
+        .map(|c| c.start_node + c.step - 1)
+        .max()
+        .unwrap_or(0);
+    let mut nodes_per_day =
+        declared_nodes.unwrap_or_else(|| 12.max(node_times.keys().max().copied().unwrap_or(0)));
     if declared_nodes.is_none() && node_times.is_empty() && !courses.is_empty() {
         nodes_per_day = 12.max(course_reach);
     }
     if course_reach > nodes_per_day {
         nodes_per_day = course_reach;
-        warnings.push(format!("课程到达第 {course_reach} 节，超过声明的每天节数，已自动扩展"));
+        warnings.push(format!(
+            "课程到达第 {course_reach} 节，超过声明的每天节数，已自动扩展"
+        ));
     }
 
     let time_json = nodes_to_json(&node_times);
@@ -566,7 +599,11 @@ fn parse_native(
     }
 
     Ok(ParseResult {
-        table_name: if kotlin_is_blank(&table_name) { String::new() } else { table_name },
+        table_name: if kotlin_is_blank(&table_name) {
+            String::new()
+        } else {
+            table_name
+        },
         start_date,
         courses,
         time_json,
@@ -633,7 +670,11 @@ fn parse_period_header(
         warnings.push("时间节次表区块无法解析，已退回课程表内作息".to_string());
         return;
     }
-    into.push(PeriodHeaderInfo { name, source_id: id.unwrap(), nodes_per_day: npd.unwrap_or(12) });
+    into.push(PeriodHeaderInfo {
+        name,
+        source_id: id.unwrap(),
+        nodes_per_day: npd.unwrap_or(12),
+    });
 }
 
 fn parse_period_node_line(
@@ -679,7 +720,9 @@ fn parse_course_line(
     }
 
     let col = |i: usize| -> String {
-        cols.get(i).map(|c| kotlin_trim(c).to_string()).unwrap_or_default()
+        cols.get(i)
+            .map(|c| kotlin_trim(c).to_string())
+            .unwrap_or_default()
     };
     let text = |i: usize| -> String { unescape(&col(i)) };
     let mark_clamped = |dropped: &mut Vec<String>| dropped.push(shorten(line));
@@ -739,7 +782,12 @@ fn parse_course_line(
     // weekSpec(4列)
     let week_raw = col(3);
     let week_parsed: WeekSpec = if week_raw.is_empty() {
-        WeekSpec { start: 1, end: 16, week_type: 3, selected: None }
+        WeekSpec {
+            start: 1,
+            end: 16,
+            week_type: 3,
+            selected: None,
+        }
     } else {
         match parse_week_spec(&week_raw) {
             Some(w) => w,
@@ -770,7 +818,11 @@ fn parse_course_line(
     // color(7)
     let color_raw = col(6);
     let color = if color_raw.is_empty() || color_raw == "0" {
-        if kotlin_is_blank(default_color) { AUTO_COLOR.to_string() } else { default_color.to_string() }
+        if kotlin_is_blank(default_color) {
+            AUTO_COLOR.to_string()
+        } else {
+            default_color.to_string()
+        }
     } else {
         let c = color_from_token(&color_raw);
         if kotlin_to_int(&color_raw).is_some_and(|v| v > 9) {
@@ -812,14 +864,21 @@ fn parse_course_line(
     let token = text(9);
 
     // issue#26: 可选第 11 列别名; 第 12 列 fixedDate 严格 ISO(基线 :498-503)
-    let alias = if cols.len() >= 11 { text(10) } else { String::new() };
+    let alias = if cols.len() >= 11 {
+        text(10)
+    } else {
+        String::new()
+    };
     let fixed_date = if cols.len() >= 12 && !kotlin_is_blank(&text(11)) {
         strict_iso_date(&text(11))
     } else {
         None
     };
 
-    let selected_vec: Vec<i32> = week_parsed.selected.map(|s: IntSet| s.into_iter().collect()).unwrap_or_default();
+    let selected_vec: Vec<i32> = week_parsed
+        .selected
+        .map(|s: IntSet| s.into_iter().collect())
+        .unwrap_or_default();
     courses.push(Course {
         id: 0,
         group_id: String::new(),
@@ -855,9 +914,7 @@ fn assign_final_group_ids(courses: &mut [Course], token_by_index: &[String], tab
         let gid = if !token.is_empty() {
             token_groups
                 .entry(token.to_string())
-                .or_insert_with(|| {
-                    name_uuid_from_bytes(format!("{table_name}|{token}").as_bytes())
-                })
+                .or_insert_with(|| name_uuid_from_bytes(format!("{table_name}|{token}").as_bytes()))
                 .clone()
         } else {
             let key = normalize_name_key(&c.course_name);

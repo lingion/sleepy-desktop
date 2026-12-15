@@ -56,7 +56,11 @@ fn glass_plan_only_for_glass_forms_with_pipeline() {
     let (capture, pane) = dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::Full)).unwrap();
     assert_eq!(capture.id, pane.source);
     assert_eq!(pane.depth, 0.0);
-    assert!(dock_glass_plan(NavForm::GlassAttachedNavigationBar, Some(PipelineTier::BlurVibrancy)).is_some());
+    assert!(dock_glass_plan(
+        NavForm::GlassAttachedNavigationBar,
+        Some(PipelineTier::BlurVibrancy)
+    )
+    .is_some());
     // TintOnly 纯 CPU 档/缺渲染器/经典形态: 无 pane 请求。
     assert!(dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::TintOnly)).is_none());
     assert!(dock_glass_plan(NavForm::GlassDock, None).is_none());
@@ -70,7 +74,7 @@ fn glass_plan_passes_plan_frame_validation() {
     let (capture, pane) = dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::Full)).unwrap();
     let steps = plan_frame(&[capture], &[pane]).expect("捕获先行 + 深度序必须通过 plan_frame");
     assert_eq!(steps.len(), 2);
-}// ==================== 修复轮 P2-6: Rail 合成项竖跑道胶囊 ====================
+} // ==================== 修复轮 P2-6: Rail 合成项竖跑道胶囊 ====================
 
 mod rail_combined_fix {
     //! 基线 SleepyNavHost.kt:1055-1121 CombinedRailItem:
@@ -97,9 +101,15 @@ mod rail_combined_fix {
     fn record(current: Tab, update_dot: bool) -> Rec {
         let ctx = Context::default();
         install_fonts(&ctx);
-        let style = NavStyle { scheme: light_scheme(), tier: None };
+        let style = NavStyle {
+            scheme: light_scheme(),
+            tier: None,
+        };
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(96.0, 800.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(96.0, 800.0),
+            )),
             ..Default::default()
         };
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(96.0, 800.0));
@@ -107,7 +117,13 @@ mod rail_combined_fix {
             show_rail(ui, rect, current, update_dot, &style);
         });
         output.textures_delta.clear();
-        let mut rec = Rec { rects: Vec::new(), lines: Vec::new(), circles: Vec::new(), texts: Vec::new(), meshes: Vec::new() };
+        let mut rec = Rec {
+            rects: Vec::new(),
+            lines: Vec::new(),
+            circles: Vec::new(),
+            texts: Vec::new(),
+            meshes: Vec::new(),
+        };
         for clipped in &output.shapes {
             match &clipped.shape {
                 Shape::Rect(r) => rec.rects.push((r.rect, r.fill, r.corner_radius.nw)),
@@ -125,15 +141,32 @@ mod rail_combined_fix {
     fn combined_item_is_56_wide_half_round_capsule_with_primary_container() {
         let scheme = light_scheme();
         let rec = record(Tab::Manage, false);
-        let capsule = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container)
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
             .expect("合成项选中整组 primaryContainer 胶囊");
-        assert!((capsule.0.width() - 56.0).abs() < 0.5, "内胶囊宽 56dp, 实际 {}", capsule.0.width());
+        assert!(
+            (capsule.0.width() - 56.0).abs() < 0.5,
+            "内胶囊宽 56dp, 实际 {}",
+            capsule.0.width()
+        );
         // percent=50 圆角 = 短边一半(竖胶囊 → 宽/2=28)。
-        assert_eq!(28, capsule.2, "RoundedCornerShape(percent=50) 圆角应为短边一半");
+        assert_eq!(
+            28, capsule.2,
+            "RoundedCornerShape(percent=50) 圆角应为短边一半"
+        );
         // 高 = v4 + Box28 + divider0.5 + Box28 + v4 = 64.5。
-        assert!((capsule.0.height() - 64.5).abs() < 0.6, "胶囊高 4+28+0.5+28+4=64.5, 实际 {}", capsule.0.height());
+        assert!(
+            (capsule.0.height() - 64.5).abs() < 0.6,
+            "胶囊高 4+28+0.5+28+4=64.5, 实际 {}",
+            capsule.0.height()
+        );
         // 无 label: 合成项不画 tab 文字(普通两项仍有)。
-        assert!(!rec.texts.iter().any(|t| t == "管理"), "合成项无 label, 不应画从 tab 文字");
+        assert!(
+            !rec.texts.iter().any(|t| t == "管理"),
+            "合成项无 label, 不应画从 tab 文字"
+        );
         assert!(rec.texts.iter().any(|t| t == "今日"), "普通项保留标签");
         assert!(rec.texts.iter().any(|t| t == "我的"), "普通项保留标签");
     }
@@ -142,28 +175,55 @@ mod rail_combined_fix {
     fn combined_item_divider_is_hairline_05_inset_10() {
         let scheme = light_scheme();
         let rec = record(Tab::Manage, false);
-        let capsule = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container).unwrap().0;
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
+            .unwrap()
+            .0;
         let expected_color = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, 0.3);
-        let divider = rec.lines.iter().find(|(_, s)| s.color == expected_color)
+        let divider = rec
+            .lines
+            .iter()
+            .find(|(_, s)| s.color == expected_color)
             .expect("中线分隔 onSurfaceVariant@hairline");
-        assert!((divider.1.width - 0.5).abs() < 0.01, "divider thickness 0.5dp");
+        assert!(
+            (divider.1.width - 0.5).abs() < 0.01,
+            "divider thickness 0.5dp"
+        );
         let [a, b] = divider.0;
         assert!((a.y - b.y).abs() < 0.01, "水平分隔线");
-        assert!((a.x - (capsule.left() + 10.0)).abs() < 0.5, "divider 左缩进 10dp");
-        assert!((b.x - (capsule.right() - 10.0)).abs() < 0.5, "divider 右缩进 10dp");
+        assert!(
+            (a.x - (capsule.left() + 10.0)).abs() < 0.5,
+            "divider 左缩进 10dp"
+        );
+        assert!(
+            (b.x - (capsule.right() - 10.0)).abs() < 0.5,
+            "divider 右缩进 10dp"
+        );
         // 中线在胶囊竖直中点(上下两半各 28+v4 对称)。
-        assert!((a.y - capsule.center().y).abs() < 0.5, "divider 位于胶囊竖直中线");
+        assert!(
+            (a.y - capsule.center().y).abs() < 0.5,
+            "divider 位于胶囊竖直中线"
+        );
     }
 
     #[test]
     fn combined_item_icon_slots_28_and_update_dot_7_at_bottom_slot_top_end() {
         let scheme = light_scheme();
         let rec = record(Tab::Mine, true);
-        let capsule = rec.rects.iter().find(|(_, f, _)| *f == scheme.primary_container).unwrap().0;
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
+            .unwrap()
+            .0;
         // 资源批断言重写: 占位方框换真图标 Mesh(基线 :1099 scheduleIcon /
         // :1110 tabIcon 各 22dp, MainActivity.kt:238-241 实体,
         // tint selected=onPrimaryContainer :1071-1075)。
-        let meshes: Vec<_> = rec.meshes.iter()
+        let meshes: Vec<_> = rec
+            .meshes
+            .iter()
             .filter(|m| capsule.expand(1.0).contains_rect(m.calc_bounds()))
             .collect();
         assert_eq!(2, meshes.len(), "上下两个 22dp 真图标 Mesh");
@@ -179,38 +239,74 @@ mod rail_combined_fix {
         // 上=课表 CalendarMonth, 下=从 tab(Tab::Mine → Person): 与库直算
         // Mesh 全等(顶点数+包围盒)锁图标实体与 22dp 槽位。
         let expected_top = sleepy_app::render::icons::icon_mesh(
-            &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED, top_slot, tint,
+            &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED,
+            top_slot,
+            tint,
         );
         let expected_bottom = sleepy_app::render::icons::icon_mesh(
-            &sleepy_app::render::icons::PERSON_OUTLINED, bottom_slot, tint,
+            &sleepy_app::render::icons::PERSON_OUTLINED,
+            bottom_slot,
+            tint,
         );
         for (mesh, expected, slot) in [
             (meshes[0], &expected_top, top_slot),
             (meshes[1], &expected_bottom, bottom_slot),
         ] {
-            assert_eq!(mesh.vertices.len(), expected.vertices.len(), "图标实体顶点数对位库直算");
-            assert_eq!(mesh.indices.len(), expected.indices.len(), "图标实体三角形数对位库直算");
+            assert_eq!(
+                mesh.vertices.len(),
+                expected.vertices.len(),
+                "图标实体顶点数对位库直算"
+            );
+            assert_eq!(
+                mesh.indices.len(),
+                expected.indices.len(),
+                "图标实体三角形数对位库直算"
+            );
             let b = mesh.calc_bounds();
             let eb = expected.calc_bounds();
-            assert!((b.center().x - eb.center().x).abs() < 0.01 && (b.center().y - eb.center().y).abs() < 0.01, "图标包围盒中心对位");
+            assert!(
+                (b.center().x - eb.center().x).abs() < 0.01
+                    && (b.center().y - eb.center().y).abs() < 0.01,
+                "图标包围盒中心对位"
+            );
             // P1-1 修复: 尺寸硬锁(与 main.rs click_copy_icon 同口径 0.5dp)。
             // 顶点数/中心均缩放不变, 缺此两条则槽位 22→20/28dp 回归测不出。
-            assert!((b.width() - eb.width()).abs() <= 0.5, "图标墨迹宽对位 22dp 槽期望宽 {}", eb.width());
-            assert!((b.height() - eb.height()).abs() <= 0.5, "图标墨迹高对位 22dp 槽期望高 {}", eb.height());
+            assert!(
+                (b.width() - eb.width()).abs() <= 0.5,
+                "图标墨迹宽对位 22dp 槽期望宽 {}",
+                eb.width()
+            );
+            assert!(
+                (b.height() - eb.height()).abs() <= 0.5,
+                "图标墨迹高对位 22dp 槽期望高 {}",
+                eb.height()
+            );
             assert!(slot.expand(0.01).contains_rect(b), "图标落在 22dp 槽内");
-            assert!(mesh.vertices.iter().all(|v| v.color == tint), "tint onPrimaryContainer 单色");
+            assert!(
+                mesh.vertices.iter().all(|v| v.color == tint),
+                "tint onPrimaryContainer 单色"
+            );
         }
         // P3-1 修复: 原"top_slot 中心 vs 自建同表达式"恒真行删除; 槽位
         // 竖直位置由上方 meshes[0] 包围盒中心对 expected_top(以胶囊顶+18
         // 构造)的比较锁住, 是对生产输出的断言。
         // 更新红点: 7dp 直径 → 半径 3.5, primary, 下半 Box28 TopEnd。
-        let dot = rec.circles.iter().find(|(_, r, f)| (*r - 3.5).abs() < 0.01 && *f == scheme.primary)
+        let dot = rec
+            .circles
+            .iter()
+            .find(|(_, r, f)| (*r - 3.5).abs() < 0.01 && *f == scheme.primary)
             .expect("7dp primary 更新圆点");
         let bottom_box = egui::Rect::from_center_size(
             egui::pos2(capsule.center().x, capsule.bottom() - 4.0 - 14.0),
             egui::vec2(28.0, 28.0),
         );
-        assert!((dot.0.x - (bottom_box.right() - 3.5)).abs() < 0.6, "红点贴下半 Box 右缘");
-        assert!((dot.0.y - (bottom_box.top() + 3.5)).abs() < 0.6, "红点贴下半 Box 顶缘");
+        assert!(
+            (dot.0.x - (bottom_box.right() - 3.5)).abs() < 0.6,
+            "红点贴下半 Box 右缘"
+        );
+        assert!(
+            (dot.0.y - (bottom_box.top() + 3.5)).abs() < 0.6,
+            "红点贴下半 Box 顶缘"
+        );
     }
 }

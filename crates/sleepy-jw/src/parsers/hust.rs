@@ -14,8 +14,18 @@ use super::common as c;
 /// generateCourseList(:9-37)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(root) = ch::select_first(&doc, ".main-page-block") else { return Vec::new() };
-    let weekdays = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
+    let Some(root) = ch::select_first(&doc, ".main-page-block") else {
+        return Vec::new();
+    };
+    let weekdays = [
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六",
+        "星期日",
+    ];
     let whitespace = c::java_regex(r"\s+");
     let mut out: Vec<Course> = Vec::new();
     for block in ch::children(root) {
@@ -42,24 +52,32 @@ pub fn generate(source: &str) -> Vec<Course> {
                     }
                     Some(c::trim(text.splitn(2, ':').nth(1).unwrap_or("")).to_string())
                 };
-                let Some(time) = field(0, "时间") else { continue };
-                let Some(teacher) = field(1, "教师") else { continue };
-                let Some(room) = field(2, "教室") else { continue };
-                let parts: Vec<&str> = whitespace
-                    .split(&time)
-                    .filter_map(Result::ok)
-                    .collect();
+                let Some(time) = field(0, "时间") else {
+                    continue;
+                };
+                let Some(teacher) = field(1, "教师") else {
+                    continue;
+                };
+                let Some(room) = field(2, "教室") else {
+                    continue;
+                };
+                let parts: Vec<&str> = whitespace.split(&time).filter_map(Result::ok).collect();
                 if parts.len() != 3 || !parts[2].ends_with('节') {
                     continue;
                 }
-                let day = weekdays.iter().position(|w| *w == parts[1]).map(|i| i as i32 + 1).unwrap_or(0);
+                let day = weekdays
+                    .iter()
+                    .position(|w| *w == parts[1])
+                    .map(|i| i as i32 + 1)
+                    .unwrap_or(0);
                 if !(1..=7).contains(&day) {
                     continue;
                 }
                 let nodes_text = parts[2].strip_suffix('节').unwrap_or(parts[2]);
                 for (first, last) in school_node_ranges(nodes_text) {
                     for (from, to, parity) in school_week_ranges(parts[0], false) {
-                        let mut course = Course::new(&name, &room, &teacher, day, first, last, from, to);
+                        let mut course =
+                            Course::new(&name, &room, &teacher, day, first, last, from, to);
                         course.course_type = parity;
                         course.note = note.clone();
                         if !out.contains(&course) {
@@ -76,7 +94,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:39)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, ".main-page-block").is_some() { 100 } else { 0 }
+    if ch::select_first(&doc, ".main-page-block").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:40)。

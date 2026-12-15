@@ -40,13 +40,23 @@ fn h(m: &str) -> i32 {
 
 /// 基线 entriesOf fixture: 每组独立调 weekLaneRows 后按组序拼接(节点域)。
 fn entries_of_groups(groups: &[Vec<Course>], height: f32) -> Vec<WindowEntry> {
-    let rows: Vec<WeekLaneRow> = groups.iter().flat_map(|g| week_lane_rows(g, None)).collect();
+    let rows: Vec<WeekLaneRow> = groups
+        .iter()
+        .flat_map(|g| week_lane_rows(g, None))
+        .collect();
     entries_of(&rows, None, |_| height)
 }
 
 #[test]
 fn empty_rows_yields_empty_result_and_no_status() {
-    let r = window(&[], 198.0, Mode::TimeWindow, Some(h("10:00")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &[],
+        198.0,
+        Mode::TimeWindow,
+        Some(h("10:00")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert!(r.visible.is_empty());
     assert_eq!(r.status, Status::None);
     assert!(!r.footer);
@@ -61,7 +71,14 @@ fn all_done_fires_even_when_everything_fits() {
         ],
         38.0,
     );
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("21:00")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("21:00")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.status, Status::AllDone);
     assert!(r.visible.is_empty());
 }
@@ -71,7 +88,14 @@ fn unparseable_end_time_blocks_all_done_and_falls_back_to_head() {
     let broken = simple(9, 1, "", "");
     let rows = week_lane_rows(&[broken], None);
     let e = entries_of(&rows, None, |_| 38.0);
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("23:00")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("23:00")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.status, Status::None);
     assert_eq!(r.visible.len(), 1, "不可解析 → HEAD 兜底首行可见");
 }
@@ -87,18 +111,38 @@ fn anchor_is_first_row_still_running_at_now() {
         ],
         38.0,
     );
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("10:30")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible[0].row.courses[0].id, 2, "锚点=进行中行");
 }
 
 #[test]
 fn row_ending_exactly_at_now_is_considered_ended() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "10:00")], vec![simple(2, 3, "10:01", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "10:00")],
+            vec![simple(2, 3, "10:01", "11:40")],
+        ],
         38.0,
     );
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("10:00")), 0.0, FOOTER_H_DP);
-    assert_eq!(r.visible[0].row.courses[0].id, 2, "endMin == now → 已结束锚点跳下一行");
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("10:00")),
+        0.0,
+        FOOTER_H_DP,
+    );
+    assert_eq!(
+        r.visible[0].row.courses[0].id, 2,
+        "endMin == now → 已结束锚点跳下一行"
+    );
 }
 
 #[test]
@@ -111,7 +155,14 @@ fn in_progress_row_always_lands_in_visible_segment_even_if_window_is_one_row() {
         ],
         38.0,
     );
-    let r = window(&e, 38.0, Mode::TimeWindow, Some(h("10:30")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        38.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible.len(), 1);
     assert_eq!(r.visible[0].row.courses[0].id, 2);
     assert!(!r.footer, "1 行预算放不下页脚");
@@ -120,10 +171,20 @@ fn in_progress_row_always_lands_in_visible_segment_even_if_window_is_one_row() {
 #[test]
 fn anchor_row_taller_than_avail_h_is_kept_not_dropped() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         100.0,
     );
-    let r = window(&e, 38.0, Mode::TimeWindow, Some(h("10:30")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        38.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible.len(), 1, "锚行超高 → 保留底裁不得丢行");
     assert_eq!(r.visible[0].row.courses[0].id, 2);
 }
@@ -137,7 +198,14 @@ fn conflict_row_is_atomic_unit() {
     let solo = vec![simple(3, 5, "14:00", "15:40")];
     let e = entries_of_groups(&[conflict, solo], 38.0);
     assert_eq!(e.len(), 2, "两门重叠课并一行");
-    let r = window(&e, 38.0, Mode::TimeWindow, Some(h("10:30")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        38.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible[0].row.courses.len(), 2, "冲突行整行保留");
     assert_eq!(r.visible.len(), 1, "第 2 行整行出局");
     assert_eq!(r.hidden_ahead_courses, 1, "hiddenAhead 按课程数计");
@@ -146,7 +214,10 @@ fn conflict_row_is_atomic_unit() {
 #[test]
 fn head_mode_starts_from_first_row() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         38.0,
     );
     let r = window(&e, 38.0, Mode::Head, None, 0.0, FOOTER_H_DP);
@@ -164,7 +235,14 @@ fn footer_appears_when_rows_are_hidden() {
         38.0,
     );
     // 2 行 + 1 gap + 页脚 20 → 2 行 + 页脚, 1 课隐藏。
-    let r = window(&e, 38.0 + 10.0 + 38.0 + 20.0, Mode::Head, None, 10.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        38.0 + 10.0 + 38.0 + 20.0,
+        Mode::Head,
+        None,
+        10.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible.len(), 2);
     assert!(r.footer);
     assert_eq!(r.hidden_ahead_courses, 1);
@@ -173,7 +251,10 @@ fn footer_appears_when_rows_are_hidden() {
 #[test]
 fn footer_dropped_rather_than_reducing_to_zero_rows() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         38.0,
     );
     let r = window(&e, 38.0, Mode::Head, None, 0.0, FOOTER_H_DP);
@@ -184,7 +265,10 @@ fn footer_dropped_rather_than_reducing_to_zero_rows() {
 #[test]
 fn no_footer_when_everything_fits() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         38.0,
     );
     let r = window(&e, 198.0, Mode::Head, None, 10.0, FOOTER_H_DP);
@@ -196,11 +280,24 @@ fn no_footer_when_everything_fits() {
 #[test]
 fn gap_counted_in_budget() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         38.0,
     );
-    assert_eq!(window(&e, 72.0, Mode::Head, None, 0.0, FOOTER_H_DP).visible.len(), 1);
-    assert_eq!(window(&e, 76.0, Mode::Head, None, 0.0, FOOTER_H_DP).visible.len(), 2);
+    assert_eq!(
+        window(&e, 72.0, Mode::Head, None, 0.0, FOOTER_H_DP)
+            .visible
+            .len(),
+        1
+    );
+    assert_eq!(
+        window(&e, 76.0, Mode::Head, None, 0.0, FOOTER_H_DP)
+            .visible
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -215,8 +312,14 @@ fn budget_tolerance_is_point_zero_one_dp() {
         ],
         38.0,
     );
-    assert_eq!(window(&e, 75.995, Mode::Head, None, 0.0, 0.0).visible.len(), 2);
-    assert_eq!(window(&e, 75.98, Mode::Head, None, 0.0, 0.0).visible.len(), 1);
+    assert_eq!(
+        window(&e, 75.995, Mode::Head, None, 0.0, 0.0).visible.len(),
+        2
+    );
+    assert_eq!(
+        window(&e, 75.98, Mode::Head, None, 0.0, 0.0).visible.len(),
+        1
+    );
 }
 
 #[test]
@@ -227,7 +330,14 @@ fn anchor_uses_real_minutes_not_node_order() {
     let rows = week_lane_rows(&[moved, normal], None);
     let e = entries_of(&rows, None, |_| 38.0);
     assert_eq!(e[0].row.courses[0].id, 1, "行序按节次挪课在前");
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("08:30")), 0.0, FOOTER_H_DP);
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("08:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
     assert_eq!(r.visible[0].row.courses[0].id, 2, "锚点按真实分钟");
 }
 
@@ -237,14 +347,27 @@ fn no_in_progress_picks_nearest_upcoming_by_real_minutes() {
     let soon = simple(2, 3, "09:00", "09:40");
     let rows = week_lane_rows(&[moved, soon], None);
     let e = entries_of(&rows, None, |_| 38.0);
-    let r = window(&e, 198.0, Mode::TimeWindow, Some(h("08:30")), 0.0, FOOTER_H_DP);
-    assert_eq!(r.visible[0].row.courses[0].id, 2, "最近将来 09:00 而非行首 14:00");
+    let r = window(
+        &e,
+        198.0,
+        Mode::TimeWindow,
+        Some(h("08:30")),
+        0.0,
+        FOOTER_H_DP,
+    );
+    assert_eq!(
+        r.visible[0].row.courses[0].id, 2,
+        "最近将来 09:00 而非行首 14:00"
+    );
 }
 
 #[test]
 fn row_minutes_are_min_start_and_max_end_over_courses() {
     let e = entries_of_groups(
-        &[vec![course(1, 1, 2, "10:00", "11:40"), course(2, 2, 2, "10:00", "12:30")]],
+        &[vec![
+            course(1, 1, 2, "10:00", "11:40"),
+            course(2, 2, 2, "10:00", "12:30"),
+        ]],
         38.0,
     );
     assert_eq!(e[0].start_min, Some(h("10:00")));
@@ -300,7 +423,10 @@ fn fill_to_max_shows_two_rows_when_two_fit_no_double_deduction() {
 #[test]
 fn fill_to_max_no_capsule_when_everything_fits() {
     let e = entries_of_groups(
-        &[vec![simple(1, 1, "08:00", "09:40")], vec![simple(2, 3, "10:00", "11:40")]],
+        &[
+            vec![simple(1, 1, "08:00", "09:40")],
+            vec![simple(2, 3, "10:00", "11:40")],
+        ],
         38.0,
     );
     let r = window(&e, 86.0, Mode::Head, None, 10.0, 0.0);
@@ -353,7 +479,14 @@ fn anchor_prior_rows_not_counted_as_hidden_when_tail_fits() {
         ],
         38.0,
     );
-    let r = window(&e, 38.0 + 4.0 + 38.0, Mode::TimeWindow, Some(h("10:30")), 4.0, 0.0);
+    let r = window(
+        &e,
+        38.0 + 4.0 + 38.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        4.0,
+        0.0,
+    );
     assert_eq!(r.visible.len(), 2);
     assert_eq!(r.visible[0].row.courses[0].id, 2, "锚行起画");
     assert!(!r.footer);
@@ -372,8 +505,18 @@ fn hidden_courses_counts_from_cut_after_anchor() {
         ],
         38.0,
     );
-    let r = window(&e, 38.0 + 4.0 + 38.0, Mode::TimeWindow, Some(h("10:30")), 4.0, 0.0);
+    let r = window(
+        &e,
+        38.0 + 4.0 + 38.0,
+        Mode::TimeWindow,
+        Some(h("10:30")),
+        4.0,
+        0.0,
+    );
     assert_eq!(r.visible.len(), 2);
     assert!(r.footer);
-    assert_eq!(r.hidden_ahead_courses, 1, "截断点之后 1 门课(step=2 仍按课程数计), 锚前 1 行不计");
+    assert_eq!(
+        r.hidden_ahead_courses, 1,
+        "截断点之后 1 门课(step=2 仍按课程数计), 锚前 1 行不计"
+    );
 }

@@ -7,7 +7,17 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::south_soft::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, from, to);
     c.course_type = ty;
     c
@@ -66,7 +76,10 @@ fn south_soft_confidence_and_features_follow_marker_semantics() {
     assert_eq!(90, confidence("{\"studentTableVm\":{}}"));
     assert!(matched_features("{}").is_empty());
     assert_eq!(
-        vec!["marker=studentTableVm".to_string(), "marker=activities".to_string()],
+        vec![
+            "marker=studentTableVm".to_string(),
+            "marker=activities".to_string()
+        ],
         matched_features("{\"studentTableVm\":{\"activities\":[]}}")
     );
 }

@@ -503,10 +503,29 @@ fn write_course(conn: &Connection, c: &Course) -> rusqlite::Result<i64> {
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                 ?17, ?16, ?18, ?19, ?20, ?21, ?22, ?23)",
             rusqlite::params![
-                c.group_id, c.table_id, c.course_name, c.teacher, c.room, c.note, c.alias,
-                c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type, c.color,
-                c.color_mode, c.own_time, c.is_irregular_node,
-                c.start_time, c.end_time, c.credit, c.level, c.fixed_date, c.selected_weeks,
+                c.group_id,
+                c.table_id,
+                c.course_name,
+                c.teacher,
+                c.room,
+                c.note,
+                c.alias,
+                c.day,
+                c.start_node,
+                c.step,
+                c.start_week,
+                c.end_week,
+                c.week_type,
+                c.color,
+                c.color_mode,
+                c.own_time,
+                c.is_irregular_node,
+                c.start_time,
+                c.end_time,
+                c.credit,
+                c.level,
+                c.fixed_date,
+                c.selected_weeks,
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -519,10 +538,31 @@ fn write_course(conn: &Connection, c: &Course) -> rusqlite::Result<i64> {
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             rusqlite::params![
-                c.id, c.group_id, c.table_id, c.course_name, c.teacher, c.room, c.note, c.alias,
-                c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type, c.color,
-                c.color_mode, c.own_time, c.is_irregular_node, c.own_time,
-                c.start_time, c.end_time, c.credit, c.level, c.fixed_date, c.selected_weeks,
+                c.id,
+                c.group_id,
+                c.table_id,
+                c.course_name,
+                c.teacher,
+                c.room,
+                c.note,
+                c.alias,
+                c.day,
+                c.start_node,
+                c.step,
+                c.start_week,
+                c.end_week,
+                c.week_type,
+                c.color,
+                c.color_mode,
+                c.own_time,
+                c.is_irregular_node,
+                c.own_time,
+                c.start_time,
+                c.end_time,
+                c.credit,
+                c.level,
+                c.fixed_date,
+                c.selected_weeks,
             ],
         )?;
         Ok(c.id)
@@ -538,10 +578,22 @@ fn write_time_table(conn: &Connection, t: &TimeTable) -> rusqlite::Result<i64> {
                 importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             rusqlite::params![
-                t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
-                t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
-                t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
-                t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+                t.name,
+                t.start_date,
+                t.max_week,
+                t.nodes_per_day,
+                t.time_json,
+                t.color,
+                t.is_default,
+                t.smart_config_json,
+                t.created_at,
+                t.period_table_id,
+                t.pre_bind_snapshot_json,
+                t.reminder_enabled,
+                t.reminder_override,
+                t.import_source_json,
+                t.jw_school_source_json,
+                t.jw_school_source_verified,
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -553,10 +605,23 @@ fn write_time_table(conn: &Connection, t: &TimeTable) -> rusqlite::Result<i64> {
                 reminderOverride, importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             rusqlite::params![
-                t.id, t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
-                t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
-                t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
-                t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+                t.id,
+                t.name,
+                t.start_date,
+                t.max_week,
+                t.nodes_per_day,
+                t.time_json,
+                t.color,
+                t.is_default,
+                t.smart_config_json,
+                t.created_at,
+                t.period_table_id,
+                t.pre_bind_snapshot_json,
+                t.reminder_enabled,
+                t.reminder_override,
+                t.import_source_json,
+                t.jw_school_source_json,
+                t.jw_school_source_verified,
             ],
         )?;
         Ok(t.id)
@@ -595,7 +660,12 @@ fn write_import_draft(conn: &Connection, d: &ImportDraft) -> rusqlite::Result<()
             id, sourceType, sourceUrl, payloadJson, createdAt, updatedAt
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         rusqlite::params![
-            d.id, d.source_type, d.source_url, d.payload_json, d.created_at, d.updated_at,
+            d.id,
+            d.source_type,
+            d.source_url,
+            d.payload_json,
+            d.created_at,
+            d.updated_at,
         ],
     )?;
     Ok(())
@@ -809,10 +879,22 @@ pub fn collect(
     import_draft_dao: &dyn ImportDraftDao,
 ) -> DatabaseSnapshot {
     DatabaseSnapshot {
-        period_tables: period_table_dao.get_all().iter().map(period_table_to_row).collect(),
-        time_tables: time_table_dao.get_all().iter().map(time_table_to_row).collect(),
+        period_tables: period_table_dao
+            .get_all()
+            .iter()
+            .map(period_table_to_row)
+            .collect(),
+        time_tables: time_table_dao
+            .get_all()
+            .iter()
+            .map(time_table_to_row)
+            .collect(),
         courses: course_dao.get_all_rows(),
-        import_drafts: import_draft_dao.get_all().iter().map(draft_to_row).collect(),
+        import_drafts: import_draft_dao
+            .get_all()
+            .iter()
+            .map(draft_to_row)
+            .collect(),
     }
 }
 
@@ -855,7 +937,13 @@ pub fn apply_overwrite(
     course_dao.delete_all();
     time_table_dao.delete_all();
     period_table_dao.delete_all();
-    period_table_dao.insert_all(snapshot.period_tables.iter().map(period_table_from_row).collect());
+    period_table_dao.insert_all(
+        snapshot
+            .period_tables
+            .iter()
+            .map(period_table_from_row)
+            .collect(),
+    );
     time_table_dao.insert_all(
         snapshot
             .recovered_time_tables()
@@ -900,7 +988,9 @@ pub fn apply_merge(
             entity.reminder_enabled = false;
             entity.reminder_override = None;
         }
-        entity.period_table_id = row.period_table_id.and_then(|id| period_id_map.get(&id).copied());
+        entity.period_table_id = row
+            .period_table_id
+            .and_then(|id| period_id_map.get(&id).copied());
         let new_id = time_table_dao.insert(entity);
         table_id_map.insert(row.id, new_id);
     }

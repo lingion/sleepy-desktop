@@ -59,13 +59,27 @@ fn record_name(name: &str, width: f32) -> NameRec {
     install_fonts(&ctx);
     let scheme = light_scheme();
     let m = model_with_name(name);
-    let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+    let now = NaiveDate::from_ymd_opt(2026, 12, 7)
+        .unwrap()
+        .and_hms_opt(7, 0, 0)
+        .unwrap();
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width, 1200.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(width, 1200.0),
+        )),
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
-        show_today_page(ui, &scheme, &m, now, false, sleepy_app::render::pages::TodayContainer::Compact, |_| 0xFF303F9F);
+        show_today_page(
+            ui,
+            &scheme,
+            &m,
+            now,
+            false,
+            sleepy_app::render::pages::TodayContainer::Compact,
+            |_| 0xFF303F9F,
+        );
     });
     output.textures_delta.clear();
     let mut found: Option<NameRec> = None;
@@ -89,8 +103,14 @@ fn record_name(name: &str, width: f32) -> NameRec {
 fn long_today_name_wraps_to_two_rows_with_ellipsis_not_single_line_truncate() {
     let rec = record_name(LONG_NAME, 360.0);
     assert_eq!(rec.rows, 2, "长课名必须两行换行, 禁单行截断");
-    assert!(rec.elided, "两行放不下必须省略号收尾 (Compose TextOverflow.Ellipsis)");
-    assert!(rec.line_height_finite, "wrap.max_width 必须有限(真实换行), 禁 INFINITY+truncate");
+    assert!(
+        rec.elided,
+        "两行放不下必须省略号收尾 (Compose TextOverflow.Ellipsis)"
+    );
+    assert!(
+        rec.line_height_finite,
+        "wrap.max_width 必须有限(真实换行), 禁 INFINITY+truncate"
+    );
 }
 
 #[test]

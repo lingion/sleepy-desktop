@@ -12,7 +12,11 @@ pub struct FormatAction {
 }
 
 const fn a(key: &'static str, title: &'static str) -> FormatAction {
-    FormatAction { key, title, description: None }
+    FormatAction {
+        key,
+        title,
+        description: None,
+    }
 }
 
 /// 标题查表(安卓 string 资源名 → zh-rCN 文本, 与基线逐字)。
@@ -63,7 +67,10 @@ pub fn import_format_actions() -> Vec<FormatAction> {
 pub fn export_target_actions() -> Vec<FormatAction> {
     vec![
         a("export_web_link_title", title_of("export_web_link_title")),
-        a("settings_export_native_file_title", title_of("settings_export_native_file_title")),
+        a(
+            "settings_export_native_file_title",
+            title_of("settings_export_native_file_title"),
+        ),
         a("export_share_title", title_of("export_share_title")),
         a("export_json_title", title_of("export_json_title")),
         a("calendar_import_title", title_of("calendar_import_title")),
@@ -87,7 +94,13 @@ pub fn schedule_share_actions() -> Vec<FormatAction> {
 /// 作息表分享面板动作(PeriodTableShareSheet, 基线 :77/:87-88): native → json。
 pub fn period_share_actions() -> Vec<FormatAction> {
     vec![
-        a("period_table_share_native_title", title_of("period_table_share_native_title")),
-        a("period_table_share_json_title", title_of("period_table_share_json_title")),
+        a(
+            "period_table_share_native_title",
+            title_of("period_table_share_native_title"),
+        ),
+        a(
+            "period_table_share_json_title",
+            title_of("period_table_share_json_title"),
+        ),
     ]
 }

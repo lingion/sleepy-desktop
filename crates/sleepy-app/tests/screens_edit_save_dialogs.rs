@@ -39,7 +39,11 @@ fn course() -> Course {
 }
 
 fn transfers() -> Vec<HolidayTransferEntry> {
-    vec![HolidayTransferEntry { source_date: date("2026-10-05"), target_date: date("2026-10-11"), segment_id: "holiday".into() }]
+    vec![HolidayTransferEntry {
+        source_date: date("2026-10-05"),
+        target_date: date("2026-10-11"),
+        segment_id: "holiday".into(),
+    }]
 }
 
 fn dialogs() -> OccurrenceSaveDialogs {
@@ -52,7 +56,10 @@ fn occurrence_save_dialogs_target_defaults_to_reverse_lookup() {
     d.start_destinations(&[course()], &table(), &transfers());
     assert!(d.destinations_result.is_none());
     assert_eq!(d.question.as_ref().unwrap().choices.len(), 2);
-    assert_eq!(d.question.as_ref().unwrap().choices.first().unwrap(), "occurrence_follow_transfer");
+    assert_eq!(
+        d.question.as_ref().unwrap().choices.first().unwrap(),
+        "occurrence_follow_transfer"
+    );
     d.answer(Some(0));
     let rows = d.destinations_result.clone().flatten().unwrap();
     let row = rows.single().unwrap();
@@ -65,7 +72,11 @@ trait Single {
 }
 impl Single for Vec<Course> {
     fn single(&self) -> Option<&Course> {
-        if self.len() == 1 { self.first() } else { None }
+        if self.len() == 1 {
+            self.first()
+        } else {
+            None
+        }
     }
 }
 
@@ -75,26 +86,51 @@ fn occurrence_save_dialogs_direct_choice_needs_second_confirmation_and_is_actual
     d.start_destinations(&[course()], &table(), &transfers());
     d.answer(Some(1));
     assert!(d.destinations_result.is_none());
-    assert_eq!(d.question.as_ref().unwrap().title, "occurrence_overwritten_title");
+    assert_eq!(
+        d.question.as_ref().unwrap().title,
+        "occurrence_overwritten_title"
+    );
     assert!(d.question.as_ref().unwrap().destructive);
-    assert_eq!(d.question.as_ref().unwrap().choices, vec!["occurrence_direct_anyway"]);
+    assert_eq!(
+        d.question.as_ref().unwrap().choices,
+        vec!["occurrence_direct_anyway"]
+    );
     d.answer(Some(0));
     let rows = d.destinations_result.clone().flatten().unwrap();
     let saved = rows.single().unwrap();
-    assert_eq!(saved.day, date("2026-10-11").weekday().number_from_monday() as i32);
+    assert_eq!(
+        saved.day,
+        date("2026-10-11").weekday().number_from_monday() as i32
+    );
     assert_eq!(saved.fixed_date, None);
     // 直接安排落在目标原课表, 被调休覆盖 → 目标日查不到。
     assert!(courses_for_date(date("2026-10-11"), "2026-09-07", 16, &rows, &transfers()).is_empty());
-    assert_eq!(courses_for_date(date("2026-10-11"), "2026-09-07", 16, &rows, &[]), rows);
+    assert_eq!(
+        courses_for_date(date("2026-10-11"), "2026-09-07", 16, &rows, &[]),
+        rows
+    );
 }
 
 #[test]
 fn occurrence_save_dialogs_cancelling_second_warning_aborts_the_whole_save() {
     let mut d = dialogs();
     let c = course();
-    d.start_destinations(&[Course { day: 2, ..c.clone() }, c], &table(), &transfers());
+    d.start_destinations(
+        &[
+            Course {
+                day: 2,
+                ..c.clone()
+            },
+            c,
+        ],
+        &table(),
+        &transfers(),
+    );
     d.answer(Some(1));
-    assert_eq!(d.question.as_ref().unwrap().title, "occurrence_overwritten_title");
+    assert_eq!(
+        d.question.as_ref().unwrap().title,
+        "occurrence_overwritten_title"
+    );
     d.answer(None);
     assert_eq!(d.destinations_result, Some(None));
 }
@@ -111,13 +147,27 @@ fn occurrence_save_dialogs_source_warning_can_be_cancelled_without_producing_a_s
 #[test]
 fn occurrence_save_dialogs_repeated_draft_only_splits_the_affected_week() {
     let mut d = dialogs();
-    let c = Course { start_week: 1, end_week: 16, ..course() };
+    let c = Course {
+        start_week: 1,
+        end_week: 16,
+        ..course()
+    };
     d.start_destinations(&[c], &table(), &transfers());
     d.answer(Some(0));
     let rows = d.destinations_result.clone().flatten().unwrap();
     assert_eq!(rows.len(), 3);
-    assert_eq!((1..=16).filter(|w| rows.iter().any(|r| r.day == 7 && r.in_week(*w))).count(), 15);
-    assert_eq!(rows.iter().filter(|r| r.day == 1 && r.start_week == 5 && r.end_week == 5).count(), 1);
+    assert_eq!(
+        (1..=16)
+            .filter(|w| rows.iter().any(|r| r.day == 7 && r.in_week(*w)))
+            .count(),
+        15
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.day == 1 && r.start_week == 5 && r.end_week == 5)
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -129,21 +179,39 @@ fn occurrence_save_dialogs_cancelling_save_coroutine_closes_pending_dialog() {
 }
 
 #[test]
-fn occurrence_save_dialogs_default_lookup_uses_the_source_week_and_replaces_the_targets_regular_courses() {
+fn occurrence_save_dialogs_default_lookup_uses_the_source_week_and_replaces_the_targets_regular_courses(
+) {
     let cross_week_source = date("2026-09-28");
-    let mapping = vec![HolidayTransferEntry { source_date: cross_week_source, target_date: date("2026-10-11"), segment_id: "holiday".into() }];
+    let mapping = vec![HolidayTransferEntry {
+        source_date: cross_week_source,
+        target_date: date("2026-10-11"),
+        segment_id: "holiday".into(),
+    }];
     let mut d = dialogs();
     d.start_destinations(&[course()], &table(), &mapping);
     d.answer(Some(0));
     let rows = d.destinations_result.clone().flatten().unwrap();
-    let saved = Course { id: 2, ..rows.single().unwrap().clone() };
+    let saved = Course {
+        id: 2,
+        ..rows.single().unwrap().clone()
+    };
     assert_eq!(saved.start_week, 4);
     assert_eq!(saved.end_week, 4);
     assert_eq!(saved.day, 1);
     assert_eq!(saved.fixed_date, None);
-    let original_target = Course { id: 1, course_name: "Original Sunday class".into(), ..course() };
+    let original_target = Course {
+        id: 1,
+        course_name: "Original Sunday class".into(),
+        ..course()
+    };
     assert_eq!(
-        courses_for_date(date("2026-10-11"), "2026-09-07", 16, &[original_target, saved.clone()], &mapping),
+        courses_for_date(
+            date("2026-10-11"),
+            "2026-09-07",
+            16,
+            &[original_target, saved.clone()],
+            &mapping
+        ),
         vec![saved]
     );
 }
@@ -154,26 +222,61 @@ fn occurrence_save_dialogs_two_transfers_ask_each_affected_date_in_turn() {
     // 评审探针场景: day=7 周 1-16, transfers 10-05→10-11 + 10-12→10-18。
     // 第一问确认后基线立即弹第二个目标日(10-18)的目的地询问, 不得提前完成。
     let mut d = dialogs();
-    let c = Course { start_week: 1, end_week: 16, ..course() };
+    let c = Course {
+        start_week: 1,
+        end_week: 16,
+        ..course()
+    };
     let two = vec![
-        HolidayTransferEntry { source_date: date("2026-10-05"), target_date: date("2026-10-11"), segment_id: "h1".into() },
-        HolidayTransferEntry { source_date: date("2026-10-12"), target_date: date("2026-10-18"), segment_id: "h2".into() },
+        HolidayTransferEntry {
+            source_date: date("2026-10-05"),
+            target_date: date("2026-10-11"),
+            segment_id: "h1".into(),
+        },
+        HolidayTransferEntry {
+            source_date: date("2026-10-12"),
+            target_date: date("2026-10-18"),
+            segment_id: "h2".into(),
+        },
     ];
     d.start_destinations(&[c], &table(), &two);
     // 受影响日升序 {10-05, 10-11, 10-12, 10-18}: 源日 10-05/10-12 是周一,
     // day=7 草稿在 gate(draft.day != weekday) 被跳过(基线 :56 同口径);
     // 两个目标日 10-11/10-18 各弹一次目的地询问。
-    assert_eq!(d.question.as_ref().unwrap().title, "occurrence_destination_title", "10-11 目的地");
+    assert_eq!(
+        d.question.as_ref().unwrap().title,
+        "occurrence_destination_title",
+        "10-11 目的地"
+    );
     d.answer(Some(0)); // 随调休 → 拆第 5 周
-    assert!(d.destinations_result.is_none(), "第二个调休受影响日必须继续询问, 不得提前完成");
-    assert_eq!(d.question.as_ref().unwrap().title, "occurrence_destination_title", "10-18 目的地");
+    assert!(
+        d.destinations_result.is_none(),
+        "第二个调休受影响日必须继续询问, 不得提前完成"
+    );
+    assert_eq!(
+        d.question.as_ref().unwrap().title,
+        "occurrence_destination_title",
+        "10-18 目的地"
+    );
     d.answer(Some(0));
     let rows = d.destinations_result.clone().flatten().unwrap();
     // 两个受影响周各拆出一行: day=1 周5 + 周6 两单次行, 其余周日行保持紧凑。
-    assert_eq!(rows.iter().filter(|r| r.day == 1 && r.start_week == 5 && r.end_week == 5).count(), 1);
-    assert_eq!(rows.iter().filter(|r| r.day == 1 && r.start_week == 6 && r.end_week == 6).count(), 1);
     assert_eq!(
-        (1..=16).filter(|w| rows.iter().any(|r| r.day == 7 && r.in_week(*w))).count(),
+        rows.iter()
+            .filter(|r| r.day == 1 && r.start_week == 5 && r.end_week == 5)
+            .count(),
+        1
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.day == 1 && r.start_week == 6 && r.end_week == 6)
+            .count(),
+        1
+    );
+    assert_eq!(
+        (1..=16)
+            .filter(|w| rows.iter().any(|r| r.day == 7 && r.in_week(*w)))
+            .count(),
         14,
         "两个教学周被抽走, 剩余周日行仍覆盖其余 14 周"
     );

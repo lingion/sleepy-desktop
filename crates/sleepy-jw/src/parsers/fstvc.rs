@@ -24,7 +24,9 @@ fn number(map: &Map<String, Value>, key: &str) -> Option<i32> {
 
 /// generateCourseList(:7-23)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(rows) = orgjson::strict_array(source) else { return Vec::new() };
+    let Some(rows) = orgjson::strict_array(source) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in &rows {
         let Some(row) = row.as_object() else { continue };
@@ -32,10 +34,16 @@ pub fn generate(source: &str) -> Vec<Course> {
         if name.is_empty() {
             continue;
         }
-        let Some(week) = number(row, "zc").filter(|w| (1..=366).contains(w)) else { continue };
-        let Some(day) = number(row, "xqs").filter(|d| (1..=7).contains(d)) else { continue };
+        let Some(week) = number(row, "zc").filter(|w| (1..=366).contains(w)) else {
+            continue;
+        };
+        let Some(day) = number(row, "xqs").filter(|d| (1..=7).contains(d)) else {
+            continue;
+        };
         // jcshow 必须是字符串(:15)。
-        let Some(nodes) = row.get("jcshow").and_then(Value::as_str) else { continue };
+        let Some(nodes) = row.get("jcshow").and_then(Value::as_str) else {
+            continue;
+        };
         let room = string(row, "skcdmc");
         let teacher = string(row, "skjsxm");
         let note = string(row, "sknl");
@@ -52,7 +60,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:24)。
 pub fn confidence(source: &str) -> i32 {
-    if source.contains("\"jcshow\"") && source.contains("\"xqs\"") { 100 } else { 0 }
+    if source.contains("\"jcshow\"") && source.contains("\"xqs\"") {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:25)。

@@ -32,13 +32,7 @@ fn fixture(rel: &str) -> String {
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
-fn snap(
-    name: &str,
-    src: Option<&str>,
-    depth: usize,
-    path: &[&str],
-    html: &str,
-) -> FrameSnapshot {
+fn snap(name: &str, src: Option<&str>, depth: usize, path: &[&str], html: &str) -> FrameSnapshot {
     FrameSnapshot {
         frame_name: Some(name.to_string()),
         frame_src: src.map(str::to_string),
@@ -84,7 +78,11 @@ fn assert_declared_html_frame(ty: &str, html: &str, expected: &[Course]) {
                 .to_string(),
         );
         let expired = select_best_frame(&login, 8, Some(ty), &parsers);
-        assert_eq!(FrameCaptureStatus::SessionExpired, expired.status, "{ty} login");
+        assert_eq!(
+            FrameCaptureStatus::SessionExpired,
+            expired.status,
+            "{ty} login"
+        );
     }
 }
 
@@ -138,7 +136,12 @@ fn android_hit_frame_leg_eight_columns_explicit_nodes_continuation() {
     );
     assert_declared_html_frame(
         "hit",
-        &hit_table("第3,5节", "数学<br>王老师[1-8]周A", true, "class='xfyq_con'"),
+        &hit_table(
+            "第3,5节",
+            "数学<br>王老师[1-8]周A",
+            true,
+            "class='xfyq_con'",
+        ),
         &[
             Course::new("数学", "A", "王老师", 1, 3, 3, 1, 8),
             Course::new("数学", "A", "王老师", 1, 5, 5, 1, 8),
@@ -151,7 +154,12 @@ fn android_hit_frame_leg_first_productive_head_second_anchor() {
     let source = format!(
         "<head>metadata</head>{}<head>duplicate</head>{}",
         hit_table("第1-2节", "数学<br>王老师[1-8周]A", false, "id='xszp'"),
-        hit_table("第9-10节", "数学<br>王老师[1-8]周A", false, "class='xfyq_con'")
+        hit_table(
+            "第9-10节",
+            "数学<br>王老师[1-8]周A",
+            false,
+            "class='xfyq_con'"
+        )
     );
     assert_declared_html_frame(
         "hit",
@@ -166,8 +174,13 @@ fn android_hit_frame_leg_no_name_borrow_across_cells() {
     // 解析层锁, 已由 sleepy-jw/tests/longtail_hit_buaa.rs:104 覆盖; 帧腿只锁
     // 同格名不跨格借用的正向帧解析 (expected 空则基线 helper 直接 return,
     // 在这里调用无断言意义)。
-    let source = hit_table("第1-2节", "数学<br>王老师[1-8]周A", false, "class='xfyq_con'")
-        .replacen("<td></td>", "<td>李老师[1-8]周B</td>", 1);
+    let source = hit_table(
+        "第1-2节",
+        "数学<br>王老师[1-8]周A",
+        false,
+        "class='xfyq_con'",
+    )
+    .replacen("<td></td>", "<td>李老师[1-8]周B</td>", 1);
     assert_declared_html_frame(
         "hit",
         &source,
@@ -193,7 +206,13 @@ fn declared_samples() -> Vec<(&'static str, String)> {
 /// 基线 frames() (:19-23): top kbtable 菜单帧 + 深层 schedule 帧 + 可选 login 帧。
 fn declared_frames(html: &str, login: Option<&str>) -> FrameSnapshotList {
     let mut frames = vec![
-        snap("(top)", None, 0, &[], "<table id='kbtable'><tr><td>菜单</td></tr></table>"),
+        snap(
+            "(top)",
+            None,
+            0,
+            &[],
+            "<table id='kbtable'><tr><td>菜单</td></tr></table>",
+        ),
         snap("schedule", Some("/schedule"), 2, &["(top)", "main"], html),
     ];
     if let Some(login) = login {
@@ -213,7 +232,11 @@ fn android_declared_capture_timetable_reaches_parser_without_generic_ids() {
         let result = select_best_frame(&declared_frames(&html, None), 8, Some(ty), &parsers);
         assert_eq!(FrameCaptureStatus::Ok, result.status, "{ty}");
         assert_eq!(
-            Some(vec!["(top)".to_string(), "main".to_string(), "schedule".to_string()]),
+            Some(vec![
+                "(top)".to_string(),
+                "main".to_string(),
+                "schedule".to_string()
+            ]),
             result.selected_frame_path,
             "{ty}"
         );
@@ -238,7 +261,11 @@ fn android_declared_capture_no_promotion_of_unrelated_table_or_login_bypass() {
             Some("<script>window.parent.location.href='logout.aspx'</script>"),
         );
         let result = select_best_frame(&expired, 8, Some(ty), &parsers);
-        assert_eq!(FrameCaptureStatus::SessionExpired, result.status, "{ty} logout");
+        assert_eq!(
+            FrameCaptureStatus::SessionExpired,
+            result.status,
+            "{ty} logout"
+        );
     }
 }
 
@@ -250,10 +277,34 @@ fn gdut_snapshots(html: &str) -> FrameSnapshotList {
         declared_max_depth: 8,
         frames: vec![
             snap("(top)", None, 0, &[], "<html>教学管理系统</html>"),
-            snap("iframe_0", Some("xsgrkbcx!xsgrkbMain.action"), 1, &["(top)"], "<html>课表查询</html>"),
-            snap("wdkb", Some("xsgrkbcx!getXsgrbkList.action"), 2, &["(top)", "iframe_0"], "<html>学生个人课表</html>"),
-            snap("list", Some("xsgrkbcx!xsAllKbList.action?xnxqdm=202601"), 3, &["(top)", "iframe_0", "wdkb"], html),
-            snap("frmlist", Some("xsgrkbcx!xskbList2.action?xnxqdm=202601"), 3, &["(top)", "iframe_0", "wdkb"], "<html><table class='datagrid-btable'></table></html>"),
+            snap(
+                "iframe_0",
+                Some("xsgrkbcx!xsgrkbMain.action"),
+                1,
+                &["(top)"],
+                "<html>课表查询</html>",
+            ),
+            snap(
+                "wdkb",
+                Some("xsgrkbcx!getXsgrbkList.action"),
+                2,
+                &["(top)", "iframe_0"],
+                "<html>学生个人课表</html>",
+            ),
+            snap(
+                "list",
+                Some("xsgrkbcx!xsAllKbList.action?xnxqdm=202601"),
+                3,
+                &["(top)", "iframe_0", "wdkb"],
+                html,
+            ),
+            snap(
+                "frmlist",
+                Some("xsgrkbcx!xskbList2.action?xnxqdm=202601"),
+                3,
+                &["(top)", "iframe_0", "wdkb"],
+                "<html><table class='datagrid-btable'></table></html>",
+            ),
         ],
     }
 }
@@ -267,10 +318,17 @@ fn android_gdut_third_level_iframe_reaches_declared_and_automatic() {
         let result = select_best_frame(&gdut_snapshots(&timetable), 8, ty, &parsers);
         assert_eq!(FrameCaptureStatus::Ok, result.status);
         assert_eq!(
-            Some(vec!["(top)".to_string(), "iframe_0".to_string(), "wdkb".to_string(), "list".to_string()]),
+            Some(vec![
+                "(top)".to_string(),
+                "iframe_0".to_string(),
+                "wdkb".to_string(),
+                "list".to_string()
+            ]),
             result.selected_frame_path
         );
-        assert!(result.matched_anchors.contains(&"cf-course-schema".to_string()));
+        assert!(result
+            .matched_anchors
+            .contains(&"cf-course-schema".to_string()));
         let courses = if ty.is_none() {
             sleepy_jw::registry::select_best(&result.html, None).0
         } else {
@@ -286,7 +344,10 @@ fn android_gdut_explicit_empty_timetable_retained_for_declared_parser() {
     let parsers = RegistryFrameParsers::new();
     let html = "<html><script>var kbxx = [];</script></html>";
     let result = select_best_frame(&gdut_snapshots(html), 8, Some("cf"), &parsers);
-    assert_eq!(Some("list".to_string()), result.selected_frame_path.unwrap().last().cloned());
+    assert_eq!(
+        Some("list".to_string()),
+        result.selected_frame_path.unwrap().last().cloned()
+    );
     assert!(sleepy_jw::parsers::cf::generate(&result.html).is_empty());
 }
 
@@ -301,7 +362,10 @@ fn android_gdut_unrelated_broken_arrays_are_not_timetable_containers() {
         "<html><script>var kbxx = null; var unrelated = [];</script></html>",
         "<html><pre>var kbxx = [];</pre></html>",
     ] {
-        assert!(!find_anchors(html, &parsers).contains(&"cf-course-schema".to_string()), "{html}");
+        assert!(
+            !find_anchors(html, &parsers).contains(&"cf-course-schema".to_string()),
+            "{html}"
+        );
         let result = select_best_frame(&gdut_snapshots(html), 8, Some("cf"), &parsers);
         assert_eq!(FrameCaptureStatus::WrongPage, result.status, "{html}");
     }
@@ -342,7 +406,13 @@ fn android_gdut_unreachable_login_frames_do_not_invalidate_timetable() {
     let timetable = fixture("jw/cf-chengfang/typical_two_courses.html");
     let login = "<html><form action='/authserver/login'><input type=\"password\"></form></html>";
     let mut deep_login = gdut_snapshots(&timetable);
-    deep_login.frames.push(snap("login", None, 4, &["(top)", "iframe_0", "wdkb", "list"], login));
+    deep_login.frames.push(snap(
+        "login",
+        None,
+        4,
+        &["(top)", "iframe_0", "wdkb", "list"],
+        login,
+    ));
     let mut cross_domain = gdut_snapshots(&timetable);
     cross_domain.frames.push(FrameSnapshot {
         frame_name: Some("login".to_string()),
@@ -353,8 +423,14 @@ fn android_gdut_unreachable_login_frames_do_not_invalidate_timetable() {
         blocked_domain: Some("sso.example.edu.cn".to_string()),
     });
     for frames in [&deep_login, &cross_domain] {
-        assert_eq!(FrameCaptureStatus::Ok, select_best_frame(frames, 3, Some("cf"), &parsers).status);
-        assert_eq!(FrameCaptureStatus::Ok, select_best_frame(frames, 3, None, &parsers).status);
+        assert_eq!(
+            FrameCaptureStatus::Ok,
+            select_best_frame(frames, 3, Some("cf"), &parsers).status
+        );
+        assert_eq!(
+            FrameCaptureStatus::Ok,
+            select_best_frame(frames, 3, None, &parsers).status
+        );
     }
 }
 
@@ -378,14 +454,19 @@ fn android_thu_script_page_is_frame_anchor() {
     };
     let result = select_best_frame(&snapshots, 8, Some("thu"), &parsers);
     assert_eq!(FrameCaptureStatus::Ok, result.status);
-    assert!(result.matched_anchors.contains(&"thu-setInitValue-course-grid".to_string()));
+    assert!(result
+        .matched_anchors
+        .contains(&"thu-setInitValue-course-grid".to_string()));
 }
 
 /// NEEDS_CONTEXT (评审 P2-3): 基线 JwThuSemesterCapture.captureWith 是生产函数,
 /// 宿主生产侧对应函数缺位 (frames.rs 只读, calendar_url/wrap 在 sleepy-jw)。
 /// 本 helper 是测试内重组 (calendar_url + wrap + 基线逐字报错文案), 断言锁的是
 /// 组合契约而非生产行为; 生产 captureWith 落位归后续接线批, 届时改为直接消费。
-fn thu_capture_with(html: &str, load: impl Fn(&str) -> Result<String, String>) -> Result<String, String> {
+fn thu_capture_with(
+    html: &str,
+    load: impl Fn(&str) -> Result<String, String>,
+) -> Result<String, String> {
     let target = sleepy_jw::calendar::thu::calendar_url(html)
         .ok_or_else(|| "请打开清华所选学期课表后再导入".to_string())?;
     sleepy_jw::calendar::thu::wrap(html, &load(&target)?)
@@ -443,7 +524,10 @@ fn android_thu_capture_with_invalid_data_does_not_fall_back_to_16_weeks() {
         r#"{"weekCount":2.5}"#,
         r#"{"reschedule":[[1,1,2]]}"#,
     ] {
-        assert!(thu_capture_with(&html, |_| Ok(raw.to_string())).is_err(), "{raw}");
+        assert!(
+            thu_capture_with(&html, |_| Ok(raw.to_string())).is_err(),
+            "{raw}"
+        );
     }
 }
 
@@ -487,7 +571,9 @@ fn android_nwpu_sample_table_is_frame_anchor_and_routes_five_courses() {
     let (courses, attempts) = sleepy_jw::registry::select_best(&html, None);
     assert_eq!(5, courses.len());
     assert_eq!("高等计算机体系结构(2024硕01班)", courses[0].name);
-    assert!(attempts.iter().any(|a| a.ty.as_deref() == Some("nwpu_post") && a.course_count == 5));
+    assert!(attempts
+        .iter()
+        .any(|a| a.ty.as_deref() == Some("nwpu_post") && a.course_count == 5));
     let snapshots = FrameSnapshotList {
         url: "https://gs.nwpu.edu.cn/".to_string(),
         declared_max_depth: 8,
@@ -513,7 +599,9 @@ const UCAS_DETAIL: &str = "<div class=\"mc-body\"><p>课程名称：甲</p><tabl
 // 基线: UCAS all details must succeed before combined input is returned。
 #[test]
 fn android_ucas_all_details_must_succeed_before_combined_returned() {
-    let success = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |_| Ok(UCAS_DETAIL.to_string())).unwrap();
+    let success =
+        sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |_| Ok(UCAS_DETAIL.to_string()))
+            .unwrap();
     assert_eq!(2, sleepy_jw::parsers::ucas::detail_sections(&success).len());
     let failed = sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(2), |url| {
         if url.ends_with("/2") {
@@ -528,8 +616,13 @@ fn android_ucas_all_details_must_succeed_before_combined_returned() {
 // 基线: UCAS login response and empty detail are failures even when HTTP succeeded。
 #[test]
 fn android_ucas_login_response_and_empty_detail_are_failures() {
-    for bad in ["<html><form>登录</form></html>", "<div class=\"mc-body\"><p>课程名称：甲</p></div>"] {
-        assert!(sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(1), |_| Ok(bad.to_string())).is_err());
+    for bad in [
+        "<html><form>登录</form></html>",
+        "<div class=\"mc-body\"><p>课程名称：甲</p></div>",
+    ] {
+        assert!(
+            sleepy_jw::parsers::ucas::enrich_with(&ucas_grid(1), |_| Ok(bad.to_string())).is_err()
+        );
     }
 }
 
@@ -567,7 +660,10 @@ fn android_ucas_cancellation_propagates_to_stop_remaining_requests() {
 #[test]
 fn android_wakeup_live_handshake_direct_full_chain() {
     // 基线 Assume.assumeTrue("未设 SLEEPY_WAKEUP_LIVE, 跳过活体直连", env == "1")。
-    if !std::env::var("SLEEPY_WAKEUP_LIVE").map(|v| v == "1").unwrap_or(false) {
+    if !std::env::var("SLEEPY_WAKEUP_LIVE")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+    {
         return;
     }
     use sleepy_app::desktop::wakeup_client::{fetch_raw_share_data_with, ReqwestTransport};
@@ -598,8 +694,13 @@ fn android_wakeup_live_handshake_direct_full_chain() {
 /// decodeSharePayload 成功空串分支 (零外呼, 任何环境执行)。
 #[test]
 fn android_wakeup_offline_chain_posts_antispam_then_share_and_decodes_empty() {
-    use sleepy_app::desktop::wakeup_client::{fetch_raw_share_data_with, PostReply, WakeUpTransport};
-    use sleepy_core::wakeup::{crypto, protocol::{self, Device, V6170}};
+    use sleepy_app::desktop::wakeup_client::{
+        fetch_raw_share_data_with, PostReply, WakeUpTransport,
+    };
+    use sleepy_core::wakeup::{
+        crypto,
+        protocol::{self, Device, V6170},
+    };
 
     const RAND10: &str = "Ab3dEf6hIj";
     const TOKEN: &str = "T0kEnAbCdE";
@@ -619,12 +720,21 @@ fn android_wakeup_offline_chain_posts_antispam_then_share_and_decodes_empty() {
         calls: RefCell<Vec<String>>,
     }
     impl WakeUpTransport for FakeTransport {
-        fn post_form(&self, url: &str, _body: &str, _headers: &[(String, String)]) -> Result<PostReply, String> {
+        fn post_form(
+            &self,
+            url: &str,
+            _body: &str,
+            _headers: &[(String, String)],
+        ) -> Result<PostReply, String> {
             let nth = self.calls.borrow().len();
             self.calls.borrow_mut().push(url.to_string());
             Ok(PostReply {
                 status: 200,
-                text: if nth == 0 { self.antispam.clone() } else { self.share.clone() },
+                text: if nth == 0 {
+                    self.antispam.clone()
+                } else {
+                    self.share.clone()
+                },
             })
         }
     }

@@ -26,11 +26,12 @@ pub fn resolve(source: &str, ty: Option<&str>, school_name: &str) -> Option<Stri
         Some("shu2024") => crate::parsers::undergrad_b::table_name(source, "shu2024"),
         Some("wist") if school_name.contains("武汉船舶职业技术学院") => {
             let doc = Html::parse_document(source);
-            let mut classes: Vec<String> = ch::select(&doc, "td[data-role=item] .mtt_arrange_item .mtt_item_bjmc")
-                .into_iter()
-                .map(|el| c::trim(&ch::text(el)).to_string())
-                .filter(|it| !it.is_empty())
-                .collect();
+            let mut classes: Vec<String> =
+                ch::select(&doc, "td[data-role=item] .mtt_arrange_item .mtt_item_bjmc")
+                    .into_iter()
+                    .map(|el| c::trim(&ch::text(el)).to_string())
+                    .filter(|it| !it.is_empty())
+                    .collect();
             classes.sort();
             classes.dedup();
             Some(format!("武船{}课表", classes.join(",")))

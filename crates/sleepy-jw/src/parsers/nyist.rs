@@ -32,7 +32,9 @@ pub fn generate(source: &str) -> Vec<Course> {
             let Some(m) = c::match_entire(
                 r"(.+?)\s+(周[一二三四五六日])\s+([0-9,，\-]+)节\s+([0-9]{2}:[0-9]{2})\s*[~～-]\s*([0-9]{2}:[0-9]{2})",
                 &time,
-            ) else { continue };
+            ) else {
+                continue;
+            };
             let day = WEEKDAYS
                 .iter()
                 .position(|d| *d == m[2])
@@ -52,10 +54,11 @@ pub fn generate(source: &str) -> Vec<Course> {
             let tokens: Vec<&str> = ws.split(weeks_raw).filter_map(Result::ok).collect();
             let mut weeks: Vec<Vec<(i32, i32, i32)>> = Vec::new();
             for token in &tokens {
-                let ranges = match c::match_entire(r"第\[([0-9]+(?:-[0-9]+)?)\]周(\([单双]\))?", token) {
-                    Some(week) => school_week_ranges(&format!("{}{}", week[1], week[2]), false),
-                    None => Vec::new(),
-                };
+                let ranges =
+                    match c::match_entire(r"第\[([0-9]+(?:-[0-9]+)?)\]周(\([单双]\))?", token) {
+                        Some(week) => school_week_ranges(&format!("{}{}", week[1], week[2]), false),
+                        None => Vec::new(),
+                    };
                 weeks.push(ranges);
             }
             if weeks.iter().any(|w| w.is_empty()) {
@@ -70,8 +73,14 @@ pub fn generate(source: &str) -> Vec<Course> {
             for (first_node, last_node) in &nodes {
                 for (first_week, last_week, parity) in weeks.iter().flatten() {
                     let mut course = Course::new(
-                        &name, &room, &teacher, day,
-                        *first_node, *last_node, *first_week, *last_week,
+                        &name,
+                        &room,
+                        &teacher,
+                        day,
+                        *first_node,
+                        *last_node,
+                        *first_week,
+                        *last_week,
                     );
                     course.course_type = *parity;
                     course.start_time = start_time.clone();
@@ -87,7 +96,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:35)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, ".course-content .course-item-list").is_some() { 100 } else { 0 }
+    if ch::select_first(&doc, ".course-content .course-item-list").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:36)。

@@ -80,20 +80,32 @@ fn declared_source(source: &str) -> Option<Declared> {
             serde_json::Value::Array(items) if items.len() == 2 => items,
             _ => return None,
         };
-        let start = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[0])))?;
-        let end = grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[1])))?;
+        let start =
+            grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[0])))?;
+        let end =
+            grammar::java_parse_int(grammar::kotlin_trim(&orgjson::value_to_string(&pair[1])))?;
         if start >= end || hhmm(start).is_none() || hhmm(end).is_none() {
             return None;
         }
         periods.push((start, end));
     }
-    Some(Declared { semester, periods, script })
+    Some(Declared {
+        semester,
+        periods,
+        script,
+    })
 }
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
     let mut out = Vec::new();
-    let Some(declared) = declared_source(source) else { return out };
-    let Declared { semester, periods, script } = declared;
+    let Some(declared) = declared_source(source) else {
+        return out;
+    };
+    let Declared {
+        semester,
+        periods,
+        script,
+    } = declared;
     let starts: Vec<ScriptMatch> = script.matches(r"\bnewActivity\s*\(");
     let detail_map = details(source);
     let bound_prefix = format!(
@@ -109,15 +121,28 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
     let assignments = script.assignments();
     for (i, m) in starts.iter().enumerate() {
         let start = m.range.start;
-        let end = starts.get(i + 1).map(|n| n.range.start).unwrap_or(script.text_len());
-        let Some((args, closing)) = script.arguments(m.range.end - 1) else { continue };
+        let end = starts
+            .get(i + 1)
+            .map(|n| n.range.start)
+            .unwrap_or(script.text_len());
+        let Some((args, closing)) = script.arguments(m.range.end - 1) else {
+            continue;
+        };
         if args.len() != 8 {
             continue;
         }
-        let Some(teacher_value) = script.string(&args[1]) else { continue };
-        let Some(name_value) = script.string(&args[3]) else { continue };
-        let Some(room_value) = script.string(&args[5]) else { continue };
-        let Some(date_value) = script.string(&args[6]) else { continue };
+        let Some(teacher_value) = script.string(&args[1]) else {
+            continue;
+        };
+        let Some(name_value) = script.string(&args[3]) else {
+            continue;
+        };
+        let Some(room_value) = script.string(&args[5]) else {
+            continue;
+        };
+        let Some(date_value) = script.string(&args[6]) else {
+            continue;
+        };
         let bound = assignments
             .iter()
             .rev()
@@ -141,8 +166,12 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
             r"\baddActivityByTime\s*\(\s*{}\s*,\s*(\d)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*;?",
             grammar::regex_escape(&bound)
         ));
-        let Ok(date) = NaiveDate::parse_from_str(&date_value, "%Y-%m-%d") else { continue };
-        let Some(bitmap) = grammar::java_parse_long(&args[7]) else { continue };
+        let Ok(date) = NaiveDate::parse_from_str(&date_value, "%Y-%m-%d") else {
+            continue;
+        };
+        let Some(bitmap) = grammar::java_parse_long(&args[7]) else {
+            continue;
+        };
         let days = (date - semester).num_days();
         let offset = days.div_euclid(7) as i32;
         let weeks: Vec<i32> = (0..64)
@@ -188,7 +217,10 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
         let room = format!(
             "{}{}",
             grammar::kotlin_trim(&room_value),
-            location_note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()
+            location_note
+                .as_ref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
         );
         if grammar::kotlin_trim(&name).is_empty() {
             continue;
@@ -198,10 +230,22 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
                 continue;
             }
             let day = slot_match.group(1).parse::<i32>().expect("single digit");
-            let Some(start_minute) = grammar::java_parse_int(slot_match.group(2)) else { continue };
-            let Some(end_minute) = grammar::java_parse_int(slot_match.group(3)) else { continue };
-            let start_node = periods.iter().position(|p| p.0 == start_minute).map(|p| p as i32 + 1).unwrap_or(0);
-            let end_node = periods.iter().position(|p| p.1 == end_minute).map(|p| p as i32 + 1).unwrap_or(0);
+            let Some(start_minute) = grammar::java_parse_int(slot_match.group(2)) else {
+                continue;
+            };
+            let Some(end_minute) = grammar::java_parse_int(slot_match.group(3)) else {
+                continue;
+            };
+            let start_node = periods
+                .iter()
+                .position(|p| p.0 == start_minute)
+                .map(|p| p as i32 + 1)
+                .unwrap_or(0);
+            let end_node = periods
+                .iter()
+                .position(|p| p.1 == end_minute)
+                .map(|p| p as i32 + 1)
+                .unwrap_or(0);
             if !(1..=7).contains(&day) || start_node <= 0 || end_node < start_node {
                 continue;
             }
@@ -216,7 +260,9 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
                     } else {
                         String::new()
                     },
-                    ..JwCourse::new(&name, &room, &teacher, day, start_node, end_node, first, last)
+                    ..JwCourse::new(
+                        &name, &room, &teacher, day, start_node, end_node, first, last,
+                    )
                 });
             }
         }
@@ -244,7 +290,15 @@ fn compact_weeks(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
             pending.remove(&week);
             week += step;
         }
-        let parity = if step == 2 { if first % 2 == 1 { 1 } else { 2 } } else { 0 };
+        let parity = if step == 2 {
+            if first % 2 == 1 {
+                1
+            } else {
+                2
+            }
+        } else {
+            0
+        };
         result.push((first, last, parity));
     }
     result
@@ -276,15 +330,31 @@ pub fn details(source: &str) -> IndexMap<String, Details> {
                     .collect()
             })
             .unwrap_or_default();
-        let code = headers.iter().position(|h| h == "课程序号").map(|p| p as i32).unwrap_or(-1);
+        let code = headers
+            .iter()
+            .position(|h| h == "课程序号")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
         let name = headers
             .iter()
             .position(|h| h == "课程名称" || h == "课程名")
             .map(|p| p as i32)
             .unwrap_or(-1);
-        let teacher = headers.iter().position(|h| h == "教师").map(|p| p as i32).unwrap_or(-1);
-        let credit = headers.iter().position(|h| h == "学分").map(|p| p as i32).unwrap_or(-1);
-        let note = headers.iter().position(|h| h == "备注").map(|p| p as i32).unwrap_or(-1);
+        let teacher = headers
+            .iter()
+            .position(|h| h == "教师")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
+        let credit = headers
+            .iter()
+            .position(|h| h == "学分")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
+        let note = headers
+            .iter()
+            .position(|h| h == "备注")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
         if [code, name, teacher, credit, note].iter().any(|&i| i < 0) {
             continue;
         }

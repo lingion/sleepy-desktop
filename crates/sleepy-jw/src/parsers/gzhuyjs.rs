@@ -40,7 +40,10 @@ fn parse_block(block: ElementRef<'_>, day: i32) -> Vec<Course> {
     if fields.len() < 6 || c::is_blank(&fields[0]) {
         return Vec::new();
     }
-    let Some(time) = c::match_entire(r"^(.+?周(?:[（(][单双]周?[）)])?)\s*(.+?)\s*小节$", &fields[4]) else {
+    let Some(time) = c::match_entire(
+        r"^(.+?周(?:[（(][单双]周?[）)])?)\s*(.+?)\s*小节$",
+        &fields[4],
+    ) else {
         return Vec::new();
     };
     let weeks = school_week_ranges(&time[1], false);
@@ -50,8 +53,14 @@ fn parse_block(block: ElementRef<'_>, day: i32) -> Vec<Course> {
     for (start_week, end_week, parity) in &weeks {
         for (start_node, end_node) in &nodes {
             let mut course = Course::new(
-                &fields[0], &fields[5], &fields[3], day,
-                *start_node, *end_node, *start_week, *end_week,
+                &fields[0],
+                &fields[5],
+                &fields[3],
+                day,
+                *start_node,
+                *end_node,
+                *start_week,
+                *end_week,
             );
             course.course_type = *parity;
             out.push(course);
@@ -66,14 +75,20 @@ fn courses_in_cell(cell: ElementRef<'_>, day: i32) -> Vec<Course> {
         .into_iter()
         .filter_map(|block| {
             let rows = parse_block(block, day);
-            if rows.is_empty() { None } else { Some((block, rows)) }
+            if rows.is_empty() {
+                None
+            } else {
+                Some((block, rows))
+            }
         })
         .collect();
     let mut out: Vec<Course> = Vec::new();
     for (block, rows) in &candidates {
         let wrapped = candidates.iter().any(|(other, _)| {
             other.id() != block.id()
-                && ch::parents(*other).into_iter().any(|p| p.id() == block.id())
+                && ch::parents(*other)
+                    .into_iter()
+                    .any(|p| p.id() == block.id())
         });
         if !wrapped {
             out.extend(rows.iter().cloned());
@@ -85,7 +100,9 @@ fn courses_in_cell(cell: ElementRef<'_>, day: i32) -> Vec<Course> {
 /// generateCourseList(:10-43)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(grid) = ch::select_first(&doc, "table.tab_0") else { return Vec::new() };
+    let Some(grid) = ch::select_first(&doc, "table.tab_0") else {
+        return Vec::new();
+    };
     let Some(body) = ch::children(grid)
         .into_iter()
         .find(|child| child.value().name() == "tbody")
@@ -105,17 +122,28 @@ pub fn generate(source: &str) -> Vec<Course> {
             .filter(|cell| cell.value().name() == "td" || cell.value().name() == "th")
             .collect();
         for cell in cells {
-            while occupied.get(&row_index).map(|cols| cols.contains(&column)).unwrap_or(false) {
+            while occupied
+                .get(&row_index)
+                .map(|cols| cols.contains(&column))
+                .unwrap_or(false)
+            {
                 column += 1;
             }
-            let Some(width) = positive_span(cell, "colspan") else { return Vec::new() };
-            let Some(height) = positive_span(cell, "rowspan") else { return Vec::new() };
+            let Some(width) = positive_span(cell, "colspan") else {
+                return Vec::new();
+            };
+            let Some(height) = positive_span(cell, "rowspan") else {
+                return Vec::new();
+            };
             if column > 128 - width || height > 128 - row_index as i32 {
                 return Vec::new();
             }
             let columns: Vec<i32> = (column..column + width).collect();
             if columns.iter().any(|col| {
-                occupied.get(&row_index).map(|cols| cols.contains(col)).unwrap_or(false)
+                occupied
+                    .get(&row_index)
+                    .map(|cols| cols.contains(col))
+                    .unwrap_or(false)
             }) {
                 return Vec::new();
             }
@@ -144,7 +172,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:72)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, "table.tab_0").is_some() { 100 } else { 0 }
+    if ch::select_first(&doc, "table.tab_0").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:73)。

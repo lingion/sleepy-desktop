@@ -11,19 +11,52 @@ use sleepy_app::render::icons::{parse_path, Icon};
 /// 映射到库常量。两名双前缀(OutlinedArrowBack/RoundedArrowBack)为
 /// CourseSelectionSheet.kt:17-18 的 ArrowBack import 别名, 实体归并。
 const ANDROID_ICON_NAMES: &[(&str, &Icon)] = &[
-    ("Icons.AutoMirrored.Filled.ArrowBack", &ic::ARROW_BACK_FILLED),
-    ("Icons.AutoMirrored.Filled.KeyboardArrowLeft", &ic::KEYBOARD_ARROW_LEFT_FILLED),
-    ("Icons.AutoMirrored.Filled.KeyboardArrowRight", &ic::KEYBOARD_ARROW_RIGHT_FILLED),
-    ("Icons.AutoMirrored.Outlined.ArrowBack", &ic::ARROW_BACK_OUTLINED),
-    ("Icons.AutoMirrored.Outlined.ArrowForward", &ic::ARROW_FORWARD_OUTLINED),
-    ("Icons.AutoMirrored.Outlined.OpenInNew", &ic::OPEN_IN_NEW_OUTLINED),
-    ("Icons.AutoMirrored.Outlined.OutlinedArrowBack", &ic::ARROW_BACK_OUTLINED),
+    (
+        "Icons.AutoMirrored.Filled.ArrowBack",
+        &ic::ARROW_BACK_FILLED,
+    ),
+    (
+        "Icons.AutoMirrored.Filled.KeyboardArrowLeft",
+        &ic::KEYBOARD_ARROW_LEFT_FILLED,
+    ),
+    (
+        "Icons.AutoMirrored.Filled.KeyboardArrowRight",
+        &ic::KEYBOARD_ARROW_RIGHT_FILLED,
+    ),
+    (
+        "Icons.AutoMirrored.Outlined.ArrowBack",
+        &ic::ARROW_BACK_OUTLINED,
+    ),
+    (
+        "Icons.AutoMirrored.Outlined.ArrowForward",
+        &ic::ARROW_FORWARD_OUTLINED,
+    ),
+    (
+        "Icons.AutoMirrored.Outlined.OpenInNew",
+        &ic::OPEN_IN_NEW_OUTLINED,
+    ),
+    (
+        "Icons.AutoMirrored.Outlined.OutlinedArrowBack",
+        &ic::ARROW_BACK_OUTLINED,
+    ),
     ("Icons.AutoMirrored.Outlined.Redo", &ic::REDO_OUTLINED),
     ("Icons.AutoMirrored.Outlined.Undo", &ic::UNDO_OUTLINED),
-    ("Icons.AutoMirrored.Rounded.ArrowBack", &ic::ARROW_BACK_ROUNDED),
-    ("Icons.AutoMirrored.Rounded.KeyboardArrowRight", &ic::KEYBOARD_ARROW_RIGHT_ROUNDED),
-    ("Icons.AutoMirrored.Rounded.OpenInNew", &ic::OPEN_IN_NEW_ROUNDED),
-    ("Icons.AutoMirrored.Rounded.RoundedArrowBack", &ic::ARROW_BACK_ROUNDED),
+    (
+        "Icons.AutoMirrored.Rounded.ArrowBack",
+        &ic::ARROW_BACK_ROUNDED,
+    ),
+    (
+        "Icons.AutoMirrored.Rounded.KeyboardArrowRight",
+        &ic::KEYBOARD_ARROW_RIGHT_ROUNDED,
+    ),
+    (
+        "Icons.AutoMirrored.Rounded.OpenInNew",
+        &ic::OPEN_IN_NEW_ROUNDED,
+    ),
+    (
+        "Icons.AutoMirrored.Rounded.RoundedArrowBack",
+        &ic::ARROW_BACK_ROUNDED,
+    ),
     ("Icons.Filled.ArrowDropDown", &ic::ARROW_DROP_DOWN_FILLED),
     ("Icons.Filled.DateRange", &ic::DATE_RANGE_FILLED),
     ("Icons.Filled.Edit", &ic::EDIT_FILLED),
@@ -68,7 +101,10 @@ const ANDROID_ICON_NAMES: &[(&str, &Icon)] = &[
     ("Icons.Outlined.PhoneAndroid", &ic::PHONE_ANDROID_OUTLINED),
     ("Icons.Outlined.QrCode", &ic::QR_CODE_OUTLINED),
     ("Icons.Outlined.Refresh", &ic::REFRESH_OUTLINED),
-    ("Icons.Outlined.RemoveCircleOutline", &ic::REMOVE_CIRCLE_OUTLINE_OUTLINED),
+    (
+        "Icons.Outlined.RemoveCircleOutline",
+        &ic::REMOVE_CIRCLE_OUTLINE_OUTLINED,
+    ),
     ("Icons.Outlined.SaveAlt", &ic::SAVE_ALT_OUTLINED),
     ("Icons.Outlined.Schedule", &ic::SCHEDULE_OUTLINED),
     ("Icons.Outlined.School", &ic::SCHOOL_OUTLINED),
@@ -98,8 +134,14 @@ const ANDROID_ICON_NAMES: &[(&str, &Icon)] = &[
     ("Icons.Rounded.Edit", &ic::EDIT_ROUNDED),
     ("Icons.Rounded.Email", &ic::EMAIL_ROUNDED),
     ("Icons.Rounded.FileUpload", &ic::FILE_UPLOAD_ROUNDED),
-    ("Icons.Rounded.KeyboardArrowDown", &ic::KEYBOARD_ARROW_DOWN_ROUNDED),
-    ("Icons.Rounded.KeyboardArrowUp", &ic::KEYBOARD_ARROW_UP_ROUNDED),
+    (
+        "Icons.Rounded.KeyboardArrowDown",
+        &ic::KEYBOARD_ARROW_DOWN_ROUNDED,
+    ),
+    (
+        "Icons.Rounded.KeyboardArrowUp",
+        &ic::KEYBOARD_ARROW_UP_ROUNDED,
+    ),
     ("Icons.Rounded.PhoneAndroid", &ic::PHONE_ANDROID_ROUNDED),
     ("Icons.Rounded.QrCode", &ic::QR_CODE_ROUNDED),
     ("Icons.Rounded.Refresh", &ic::REFRESH_ROUNDED),
@@ -131,16 +173,28 @@ fn android_icon_list_has_98_names_merged_to_96_entities() {
         .collect();
     assert_eq!(96, named.len(), "去 2 别名行 = 96 命名实体");
     // 别名与基名同实体(按值等价, const 实例化指针不可用)。
-    let base_outlined = ANDROID_ICON_NAMES.iter()
-        .find(|(n, _)| *n == "Icons.AutoMirrored.Outlined.ArrowBack").unwrap().1;
-    let base_rounded = ANDROID_ICON_NAMES.iter()
-        .find(|(n, _)| *n == "Icons.AutoMirrored.Rounded.ArrowBack").unwrap().1;
+    let base_outlined = ANDROID_ICON_NAMES
+        .iter()
+        .find(|(n, _)| *n == "Icons.AutoMirrored.Outlined.ArrowBack")
+        .unwrap()
+        .1;
+    let base_rounded = ANDROID_ICON_NAMES
+        .iter()
+        .find(|(n, _)| *n == "Icons.AutoMirrored.Rounded.ArrowBack")
+        .unwrap()
+        .1;
     for (n, i) in ANDROID_ICON_NAMES {
         if *n == aliases[0] {
-            assert_eq!(*i, base_outlined, "OutlinedArrowBack 别名 = ArrowBack Outlined");
+            assert_eq!(
+                *i, base_outlined,
+                "OutlinedArrowBack 别名 = ArrowBack Outlined"
+            );
         }
         if *n == aliases[1] {
-            assert_eq!(*i, base_rounded, "RoundedArrowBack 别名 = ArrowBack Rounded");
+            assert_eq!(
+                *i, base_rounded,
+                "RoundedArrowBack 别名 = ArrowBack Rounded"
+            );
         }
     }
     // 96 命名实体与 material 全表一一对应(按值集合)。
@@ -160,7 +214,10 @@ fn android_icons_all_nonempty_paths_and_24_viewport() {
             assert_eq!("nonzero", path.fill_rule, "{name} 真源缺省 nonzero");
             let subs = parse_path(path.d);
             assert!(!subs.is_empty(), "{name} 可解析");
-            assert!(subs.iter().all(|s| s.points.len() >= 2), "{name} 每子路径至少 2 点");
+            assert!(
+                subs.iter().all(|s| s.points.len() >= 2),
+                "{name} 每子路径至少 2 点"
+            );
         }
     }
 }
@@ -197,7 +254,10 @@ fn android_material_table_has_96_named_entities() {
             .iter()
             .find(|(n, _)| *n == expected.name)
             .unwrap_or_else(|| panic!("{baseline} 实体 {} 缺表项", expected.name));
-        assert_eq!(hit.1, *expected, "{baseline} 表项实体逐字段对位(name/paths)");
+        assert_eq!(
+            hit.1, *expected,
+            "{baseline} 表项实体逐字段对位(name/paths)"
+        );
     }
     for (tname, icon) in table {
         let back = named.iter().any(|(_, e)| e.name == *tname && e == icon);
@@ -211,7 +271,10 @@ fn android_all_96_entities_tessellate_without_panic() {
     for (name, icon) in ic::material_icons() {
         let (tris, bounds) = ic::tessellate_geometry(icon, rect, Color32::BLACK);
         assert!(tris > 0, "{name} 产出三角形");
-        assert!(rect.expand(0.51).contains_rect(bounds), "{name} 落在目标槽内: {bounds:?}");
+        assert!(
+            rect.expand(0.51).contains_rect(bounds),
+            "{name} 落在目标槽内: {bounds:?}"
+        );
     }
 }
 
@@ -229,14 +292,12 @@ const IC_CALENDAR_BASELINE_PATHS: &[&str] = &[
 ];
 
 /// 基线 ic_chevron_left.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
-const IC_CHEVRON_LEFT_BASELINE_PATHS: &[&str] = &[
-    "M15.41,16.59L10.83,12l4.58,-4.59L14,6l-6,6 6,6 1.41,-1.41z",
-];
+const IC_CHEVRON_LEFT_BASELINE_PATHS: &[&str] =
+    &["M15.41,16.59L10.83,12l4.58,-4.59L14,6l-6,6 6,6 1.41,-1.41z"];
 
 /// 基线 ic_chevron_right.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
-const IC_CHEVRON_RIGHT_BASELINE_PATHS: &[&str] = &[
-    "M8.59,16.59L13.17,12 8.59,7.41 10,6l6,6 -6,6 -1.41,-1.41z",
-];
+const IC_CHEVRON_RIGHT_BASELINE_PATHS: &[&str] =
+    &["M8.59,16.59L13.17,12 8.59,7.41 10,6l6,6 -6,6 -1.41,-1.41z"];
 
 /// 基线 ic_dark_mode.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
 const IC_DARK_MODE_BASELINE_PATHS: &[&str] = &[
@@ -325,9 +386,7 @@ const IC_TODAY_BASELINE_PATHS: &[&str] = &[
 ];
 
 /// 基线 ic_upload.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
-const IC_UPLOAD_BASELINE_PATHS: &[&str] = &[
-    "M9,16h6v-6h4l-7,-7 -7,7h4zM5,18h14v2L5,20z",
-];
+const IC_UPLOAD_BASELINE_PATHS: &[&str] = &["M9,16h6v-6h4l-7,-7 -7,7h4zM5,18h14v2L5,20z"];
 
 /// 基线 ic_widget.xml pathData 逐字(1 路径, 评审 P3-2 全量锁)。
 const IC_WIDGET_BASELINE_PATHS: &[&str] = &[
@@ -336,7 +395,10 @@ const IC_WIDGET_BASELINE_PATHS: &[&str] = &[
 #[test]
 fn android_custom_calendar_pathdata_verbatim_and_commands() {
     let icon = &ic::IC_CALENDAR;
-    assert_eq!(IC_CALENDAR_BASELINE, icon.paths[0].d, "pathData 逐字对基线 ic_calendar.xml");
+    assert_eq!(
+        IC_CALENDAR_BASELINE, icon.paths[0].d,
+        "pathData 逐字对基线 ic_calendar.xml"
+    );
     assert_eq!(24.0, icon.viewport_width);
     assert_eq!(24.0, icon.viewport_height);
     assert_eq!(1, icon.paths.len());
@@ -350,23 +412,45 @@ fn android_custom_calendar_pathdata_verbatim_and_commands() {
     assert_eq!(pos2(17.0, 18.0), subs[7].points[0]);
     // 相对 l/h/v 解析抽点: 外框 L3,20(绝对), c 折线终点 (19,4) 回起点。
     let first = &subs[0];
-    assert!(first.points.iter().any(|&p| p == pos2(3.0, 20.0)), "L3,20 绝对落点");
-    assert_eq!(pos2(19.0, 4.0), *first.points.last().unwrap(), "末 C 回起点");
+    assert!(
+        first.points.iter().any(|&p| p == pos2(3.0, 20.0)),
+        "L3,20 绝对落点"
+    );
+    assert_eq!(
+        pos2(19.0, 4.0),
+        *first.points.last().unwrap(),
+        "末 C 回起点"
+    );
     // 曲线抽点: 外框角 C21,4.9 20.1,4 19,4 的控制点使前一段端点过 (21,6)。
-    assert!(first.points.iter().any(|&p| (p - pos2(21.0, 6.0)).length() < 0.01), "V6C21,4.9.. 逆推角点 (21,6)");
+    assert!(
+        first
+            .points
+            .iter()
+            .any(|&p| (p - pos2(21.0, 6.0)).length() < 0.01),
+        "V6C21,4.9.. 逆推角点 (21,6)"
+    );
 }
 
 #[test]
 fn android_custom_widget_pathdata_verbatim_and_four_subpaths() {
     let icon = &ic::IC_WIDGET;
-    assert_eq!(IC_WIDGET_BASELINE, icon.paths[0].d, "pathData 逐字对基线 ic_widget.xml");
+    assert_eq!(
+        IC_WIDGET_BASELINE, icon.paths[0].d,
+        "pathData 逐字对基线 ic_widget.xml"
+    );
     let subs = parse_path(icon.paths[0].d);
     assert_eq!(4, subs.len(), "三方块 + 菱形 4 子路径");
     assert!(subs.iter().all(|s| s.closed));
     // 抽点: 菱形 M16.66,1.69 起, L11,7.34 顶点。
     assert_eq!(pos2(16.66, 1.69), subs[3].points[0]);
-    assert!(subs[3].points.iter().any(|&p| (p - pos2(11.0, 7.34)).length() < 1e-4));
-    assert!(subs[3].points.iter().any(|&p| (p - pos2(22.32, 7.34)).length() < 1e-4));
+    assert!(subs[3]
+        .points
+        .iter()
+        .any(|&p| (p - pos2(11.0, 7.34)).length() < 1e-4));
+    assert!(subs[3]
+        .points
+        .iter()
+        .any(|&p| (p - pos2(22.32, 7.34)).length() < 1e-4));
 }
 
 #[test]
@@ -376,26 +460,90 @@ fn android_custom_twenty_drawables_present_with_verbatim_paths() {
     // 基线 res/drawable 逐字常量全等(路径序一致); launcher_background 为
     // <shape> solid 无 pathData, 锁 1x1 折算矩形这一记档形态。
     let baselines: [(&str, &Icon, Option<&[&str]>); 20] = [
-        ("ic_calendar.xml", &ic::IC_CALENDAR, Some(IC_CALENDAR_BASELINE_PATHS)),
-        ("ic_chevron_left.xml", &ic::IC_CHEVRON_LEFT, Some(IC_CHEVRON_LEFT_BASELINE_PATHS)),
-        ("ic_chevron_right.xml", &ic::IC_CHEVRON_RIGHT, Some(IC_CHEVRON_RIGHT_BASELINE_PATHS)),
-        ("ic_dark_mode.xml", &ic::IC_DARK_MODE, Some(IC_DARK_MODE_BASELINE_PATHS)),
-        ("ic_description.xml", &ic::IC_DESCRIPTION, Some(IC_DESCRIPTION_BASELINE_PATHS)),
+        (
+            "ic_calendar.xml",
+            &ic::IC_CALENDAR,
+            Some(IC_CALENDAR_BASELINE_PATHS),
+        ),
+        (
+            "ic_chevron_left.xml",
+            &ic::IC_CHEVRON_LEFT,
+            Some(IC_CHEVRON_LEFT_BASELINE_PATHS),
+        ),
+        (
+            "ic_chevron_right.xml",
+            &ic::IC_CHEVRON_RIGHT,
+            Some(IC_CHEVRON_RIGHT_BASELINE_PATHS),
+        ),
+        (
+            "ic_dark_mode.xml",
+            &ic::IC_DARK_MODE,
+            Some(IC_DARK_MODE_BASELINE_PATHS),
+        ),
+        (
+            "ic_description.xml",
+            &ic::IC_DESCRIPTION,
+            Some(IC_DESCRIPTION_BASELINE_PATHS),
+        ),
         ("ic_edit.xml", &ic::IC_EDIT, Some(IC_EDIT_BASELINE_PATHS)),
         ("ic_info.xml", &ic::IC_INFO, Some(IC_INFO_BASELINE_PATHS)),
-        ("ic_launcher_background.xml", &ic::IC_LAUNCHER_BACKGROUND, None),
-        ("ic_launcher_monochrome.xml", &ic::IC_LAUNCHER_MONOCHROME, Some(IC_LAUNCHER_MONOCHROME_BASELINE_PATHS)),
-        ("ic_notification_location.xml", &ic::IC_NOTIFICATION_LOCATION, Some(IC_NOTIFICATION_LOCATION_BASELINE_PATHS)),
-        ("ic_notification_time.xml", &ic::IC_NOTIFICATION_TIME, Some(IC_NOTIFICATION_TIME_BASELINE_PATHS)),
-        ("ic_notifications.xml", &ic::IC_NOTIFICATIONS, Some(IC_NOTIFICATIONS_BASELINE_PATHS)),
-        ("ic_palette.xml", &ic::IC_PALETTE, Some(IC_PALETTE_BASELINE_PATHS)),
-        ("ic_person.xml", &ic::IC_PERSON, Some(IC_PERSON_BASELINE_PATHS)),
-        ("ic_qr_code.xml", &ic::IC_QR_CODE, Some(IC_QR_CODE_BASELINE_PATHS)),
-        ("ic_schedule.xml", &ic::IC_SCHEDULE, Some(IC_SCHEDULE_BASELINE_PATHS)),
+        (
+            "ic_launcher_background.xml",
+            &ic::IC_LAUNCHER_BACKGROUND,
+            None,
+        ),
+        (
+            "ic_launcher_monochrome.xml",
+            &ic::IC_LAUNCHER_MONOCHROME,
+            Some(IC_LAUNCHER_MONOCHROME_BASELINE_PATHS),
+        ),
+        (
+            "ic_notification_location.xml",
+            &ic::IC_NOTIFICATION_LOCATION,
+            Some(IC_NOTIFICATION_LOCATION_BASELINE_PATHS),
+        ),
+        (
+            "ic_notification_time.xml",
+            &ic::IC_NOTIFICATION_TIME,
+            Some(IC_NOTIFICATION_TIME_BASELINE_PATHS),
+        ),
+        (
+            "ic_notifications.xml",
+            &ic::IC_NOTIFICATIONS,
+            Some(IC_NOTIFICATIONS_BASELINE_PATHS),
+        ),
+        (
+            "ic_palette.xml",
+            &ic::IC_PALETTE,
+            Some(IC_PALETTE_BASELINE_PATHS),
+        ),
+        (
+            "ic_person.xml",
+            &ic::IC_PERSON,
+            Some(IC_PERSON_BASELINE_PATHS),
+        ),
+        (
+            "ic_qr_code.xml",
+            &ic::IC_QR_CODE,
+            Some(IC_QR_CODE_BASELINE_PATHS),
+        ),
+        (
+            "ic_schedule.xml",
+            &ic::IC_SCHEDULE,
+            Some(IC_SCHEDULE_BASELINE_PATHS),
+        ),
         ("ic_share.xml", &ic::IC_SHARE, Some(IC_SHARE_BASELINE_PATHS)),
         ("ic_today.xml", &ic::IC_TODAY, Some(IC_TODAY_BASELINE_PATHS)),
-        ("ic_upload.xml", &ic::IC_UPLOAD, Some(IC_UPLOAD_BASELINE_PATHS)),
-        ("ic_widget.xml", &ic::IC_WIDGET, Some(IC_WIDGET_BASELINE_PATHS)),
+        (
+            "ic_upload.xml",
+            &ic::IC_UPLOAD,
+            Some(IC_UPLOAD_BASELINE_PATHS),
+        ),
+        (
+            "ic_widget.xml",
+            &ic::IC_WIDGET,
+            Some(IC_WIDGET_BASELINE_PATHS),
+        ),
     ];
     for (file, icon, baseline) in baselines {
         assert!(!icon.paths.is_empty(), "{file}");
@@ -419,11 +567,18 @@ fn android_custom_twenty_drawables_present_with_verbatim_paths() {
     assert_eq!(1.0, ic::IC_LAUNCHER_BACKGROUND.viewport_width);
     assert_eq!(512.0, ic::IC_LAUNCHER_MONOCHROME.viewport_width);
     assert_eq!(512.0, ic::IC_LAUNCHER_MONOCHROME.viewport_height);
-    assert_eq!(Some((0.7, 0.7, 256.0, 256.0)), ic::IC_LAUNCHER_MONOCHROME.transform);
+    assert_eq!(
+        Some((0.7, 0.7, 256.0, 256.0)),
+        ic::IC_LAUNCHER_MONOCHROME.transform
+    );
     // 17 胶囊路径, 末 4 右列 fillAlpha 0.45。
     assert_eq!(17, ic::IC_LAUNCHER_MONOCHROME.paths.len());
-    assert!(ic::IC_LAUNCHER_MONOCHROME.paths[..13].iter().all(|p| p.alpha == 1.0));
-    assert!(ic::IC_LAUNCHER_MONOCHROME.paths[13..].iter().all(|p| p.alpha == 0.45));
+    assert!(ic::IC_LAUNCHER_MONOCHROME.paths[..13]
+        .iter()
+        .all(|p| p.alpha == 1.0));
+    assert!(ic::IC_LAUNCHER_MONOCHROME.paths[13..]
+        .iter()
+        .all(|p| p.alpha == 0.45));
 }
 
 #[test]
@@ -445,7 +600,13 @@ fn android_custom_notification_arcs_preserved_and_approximated() {
     let subs = parse_path(ic::IC_NOTIFICATION_LOCATION.paths[0].d);
     let outer = &subs[0];
     assert_eq!(pos2(12.0, 2.5), outer.points[0]);
-    assert!(outer.points.iter().any(|&p| (p - pos2(5.5, 9.0)).length() < 1e-3), "弧线终点精确");
+    assert!(
+        outer
+            .points
+            .iter()
+            .any(|&p| (p - pos2(5.5, 9.0)).length() < 1e-3),
+        "弧线终点精确"
+    );
 }
 
 #[test]
@@ -457,7 +618,10 @@ fn android_custom_chevron_relative_commands_sampled() {
     assert_eq!(pos2(15.41, 16.59), pts[0]);
     assert!(pts.iter().any(|&p| p == pos2(10.83, 12.0)), "L10.83,12");
     assert!(pts.iter().any(|&p| (p - pos2(14.0, 6.0)).length() < 1e-4));
-    assert!(pts.iter().any(|&p| (p - pos2(8.0, 12.0)).length() < 1e-4), "l-6,6");
+    assert!(
+        pts.iter().any(|&p| (p - pos2(8.0, 12.0)).length() < 1e-4),
+        "l-6,6"
+    );
 }
 
 // ==================== ③ 渲染器纯几何锁 ====================
@@ -474,7 +638,11 @@ fn android_renderer_triangle_counts_and_bounds_square() {
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
-        paths: &[ic::IconPath { d: "M0,0H4V4H0Z", fill_rule: "nonzero", alpha: 1.0 }],
+        paths: &[ic::IconPath {
+            d: "M0,0H4V4H0Z",
+            fill_rule: "nonzero",
+            alpha: 1.0,
+        }],
     };
     let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(24.0, 24.0));
     let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
@@ -495,7 +663,11 @@ fn android_renderer_concave_polygon_triangulates_to_n_minus_2() {
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
-        paths: &[ic::IconPath { d: "M0,0H4V2H2V4H0Z", fill_rule: "nonzero", alpha: 1.0 }],
+        paths: &[ic::IconPath {
+            d: "M0,0H4V2H2V4H0Z",
+            fill_rule: "nonzero",
+            alpha: 1.0,
+        }],
     };
     let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(24.0, 24.0));
     let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
@@ -503,7 +675,11 @@ fn android_renderer_concave_polygon_triangulates_to_n_minus_2() {
     let mut area = 0.0;
     for tri in mesh.indices.chunks_exact(3) {
         let [a, b, c] = [tri[0], tri[1], tri[2]];
-        let (p, q, r) = (mesh.vertices[a as usize].pos, mesh.vertices[b as usize].pos, mesh.vertices[c as usize].pos);
+        let (p, q, r) = (
+            mesh.vertices[a as usize].pos,
+            mesh.vertices[b as usize].pos,
+            mesh.vertices[c as usize].pos,
+        );
         area += ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() * 0.5;
     }
     assert!((area - 12.0).abs() < 1e-3, "凹多边形面积守恒: {area}");
@@ -543,7 +719,10 @@ fn android_renderer_ring_has_hole_evenodd_and_nonzero() {
             );
             area += ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() * 0.5;
         }
-        assert!((area - 48.0).abs() < 1e-2, "{rule}: 环面积 64-16=48, 实测 {area}");
+        assert!(
+            (area - 48.0).abs() < 1e-2,
+            "{rule}: 环面积 64-16=48, 实测 {area}"
+        );
     }
 }
 
@@ -555,7 +734,11 @@ fn android_renderer_evenodd_disjoint_solids_and_nested_hole() {
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
-        paths: &[ic::IconPath { d: "M0,0H8V8H0Z M10,0H16V6H10Z", fill_rule: "evenodd", alpha: 1.0 }],
+        paths: &[ic::IconPath {
+            d: "M0,0H8V8H0Z M10,0H16V6H10Z",
+            fill_rule: "evenodd",
+            alpha: 1.0,
+        }],
     };
     let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(24.0, 24.0));
     let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
@@ -570,7 +753,10 @@ fn android_renderer_evenodd_disjoint_solids_and_nested_hole() {
         );
         area += ((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)).abs() * 0.5;
     }
-    assert!((area - 100.0).abs() < 1e-2, "两方块面积 64+36=100, 实测 {area}");
+    assert!(
+        (area - 100.0).abs() < 1e-2,
+        "两方块面积 64+36=100, 实测 {area}"
+    );
 }
 
 #[test]
@@ -581,12 +767,20 @@ fn android_renderer_viewport_transform_and_scale_uniform() {
         viewport_width: 24.0,
         viewport_height: 24.0,
         transform: None,
-        paths: &[ic::IconPath { d: "M0,0H24V24H0Z", fill_rule: "nonzero", alpha: 1.0 }],
+        paths: &[ic::IconPath {
+            d: "M0,0H24V24H0Z",
+            fill_rule: "nonzero",
+            alpha: 1.0,
+        }],
     };
     let rect = Rect::from_min_size(pos2(100.0, 50.0), egui::vec2(48.0, 24.0));
     let mesh = ic::icon_mesh(&icon, rect, Color32::BLACK);
     let b = mesh.calc_bounds();
-    assert_eq!(Rect::from_min_size(pos2(112.0, 50.0), egui::vec2(24.0, 24.0)), b, "短边适配居中");
+    assert_eq!(
+        Rect::from_min_size(pos2(112.0, 50.0), egui::vec2(24.0, 24.0)),
+        b,
+        "短边适配居中"
+    );
     // tint alpha 与路径 alpha 相乘。
     let half = ic::icon_mesh(&icon, rect, Color32::from_rgba_unmultiplied(255, 0, 0, 200));
     assert!(half.vertices.iter().all(|v| v.color.a() == 200));
@@ -596,19 +790,41 @@ fn android_renderer_viewport_transform_and_scale_uniform() {
 fn android_renderer_all_path_commands_upper_lower() {
     // M/m L/l H/h V/v C/c S/s Q/q T/t A/a Z/z 全命令覆盖(相对/绝对混排,
     // flag 粘连 "0 1,0" 与 "01" 两种语法)。
-    let d = "M1,1 l2,0 h1 v2 C5,4 6,4 7,3 S9,1 9,3 Q10,5 11,4 T13,4 A2,2 0 0115,6 a1.5,1.5 0 1,0 1,2 Z";
+    let d =
+        "M1,1 l2,0 h1 v2 C5,4 6,4 7,3 S9,1 9,3 Q10,5 11,4 T13,4 A2,2 0 0115,6 a1.5,1.5 0 1,0 1,2 Z";
     let subs = parse_path(d);
     assert_eq!(1, subs.len());
     assert!(subs[0].closed);
     let pts = &subs[0].points;
     assert_eq!(pos2(1.0, 1.0), pts[0]);
-    assert!(pts.iter().any(|&p| p == pos2(4.0, 3.0)), "l2,0 h1 v2 → (4,3)");
-    assert!(pts.iter().any(|&p| (p - pos2(7.0, 3.0)).length() < 1e-4), "C 终点");
-    assert!(pts.iter().any(|&p| (p - pos2(9.0, 3.0)).length() < 1e-4), "S 终点");
-    assert!(pts.iter().any(|&p| (p - pos2(11.0, 4.0)).length() < 1e-4), "Q 终点");
-    assert!(pts.iter().any(|&p| (p - pos2(13.0, 4.0)).length() < 1e-4), "T 终点");
-    assert!(pts.iter().any(|&p| (p - pos2(15.0, 6.0)).length() < 1e-4), "A flag 粘连 01");
-    assert!(pts.iter().any(|&p| (p - pos2(16.0, 8.0)).length() < 1e-4), "a 相对终点");
+    assert!(
+        pts.iter().any(|&p| p == pos2(4.0, 3.0)),
+        "l2,0 h1 v2 → (4,3)"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(7.0, 3.0)).length() < 1e-4),
+        "C 终点"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(9.0, 3.0)).length() < 1e-4),
+        "S 终点"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(11.0, 4.0)).length() < 1e-4),
+        "Q 终点"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(13.0, 4.0)).length() < 1e-4),
+        "T 终点"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(15.0, 6.0)).length() < 1e-4),
+        "A flag 粘连 01"
+    );
+    assert!(
+        pts.iter().any(|&p| (p - pos2(16.0, 8.0)).length() < 1e-4),
+        "a 相对终点"
+    );
 }
 
 #[test]
@@ -622,14 +838,20 @@ fn android_renderer_arc_bezier_deviation_bounded() {
         let dev = ((*p - pos2(10.0, 0.0)).length() - 10.0).abs();
         max_dev = max_dev.max(dev);
     }
-    assert!(max_dev < 0.01, "半圆(2×90 度段)近似最大径向偏差 {max_dev} 单位(24 viewport)");
+    assert!(
+        max_dev < 0.01,
+        "半圆(2×90 度段)近似最大径向偏差 {max_dev} 单位(24 viewport)"
+    );
     // large-arc 反向半圆(经负 y)同精度, 圆心仍 (10,0)。
     let subs2 = parse_path("M0,0A10,10 0 1,1 20,0");
     for p in &subs2[0].points {
         let dev = ((*p - pos2(10.0, 0.0)).length() - 10.0).abs();
         max_dev = max_dev.max(dev);
     }
-    assert!(max_dev < 0.01, "large-arc 半圆近似最大径向偏差 {max_dev} 单位");
+    assert!(
+        max_dev < 0.01,
+        "large-arc 半圆近似最大径向偏差 {max_dev} 单位"
+    );
     // 报告记档值: 实测上限打印供报告引数(cargo test -- --nocapture)。
     println!("arc bezier max radial deviation (r=10, 24 viewport): {max_dev}");
 }
@@ -663,7 +885,11 @@ fn android_share_entries_icons_match_baseline_order() {
     assert_eq!(5, entries.len());
     for (entry, (format, icon)) in entries.iter().zip(expected) {
         assert_eq!(*format, entry.format, "入口序与基线一致");
-        assert_eq!(share_entry_icon(entry.format), *icon, "实体逐字段相等(含 paths)");
+        assert_eq!(
+            share_entry_icon(entry.format),
+            *icon,
+            "实体逐字段相等(含 paths)"
+        );
     }
     // 尺寸档位: classic 盒 44 / 图标 24(:610/:617-621), glasmio 23(:595)。
     assert_eq!(44.0, sleepy_app::render::sheets::SHARE_ICON_BOX_DP);
@@ -719,7 +945,15 @@ fn android_nav_item_paints_24dp_icon_and_dot_top_end() {
     };
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 80.0));
     let mut output = ctx.run_ui(input, |ui| {
-        show_bottom_nav(ui, rect, NavForm::NavigationBar, Tab::Schedule, false, true, &style);
+        show_bottom_nav(
+            ui,
+            rect,
+            NavForm::NavigationBar,
+            Tab::Schedule,
+            false,
+            true,
+            &style,
+        );
     });
     output.textures_delta.clear();
     let mut meshes: Vec<&std::sync::Arc<egui::epaint::Mesh>> = Vec::new();
@@ -752,23 +986,48 @@ fn android_nav_item_paints_24dp_icon_and_dot_top_end() {
         );
         let expected = ic::icon_mesh(tab_icon(tab), slot, tint);
         let eb = expected.calc_bounds();
-        assert_eq!(mesh.vertices.len(), expected.vertices.len(), "{tab:?} 实体顶点数");
-        assert_eq!(mesh.indices.len(), expected.indices.len(), "{tab:?} 实体三角形数");
-        assert!((b.width() - eb.width()).abs() <= 0.5, "{tab:?} 24dp 墨迹宽 {}", b.width());
-        assert!((b.height() - eb.height()).abs() <= 0.5, "{tab:?} 24dp 墨迹高 {}", b.height());
+        assert_eq!(
+            mesh.vertices.len(),
+            expected.vertices.len(),
+            "{tab:?} 实体顶点数"
+        );
+        assert_eq!(
+            mesh.indices.len(),
+            expected.indices.len(),
+            "{tab:?} 实体三角形数"
+        );
         assert!(
-            (b.center().x - eb.center().x).abs() <= 0.01 && (b.center().y - eb.center().y).abs() <= 0.01,
+            (b.width() - eb.width()).abs() <= 0.5,
+            "{tab:?} 24dp 墨迹宽 {}",
+            b.width()
+        );
+        assert!(
+            (b.height() - eb.height()).abs() <= 0.5,
+            "{tab:?} 24dp 墨迹高 {}",
+            b.height()
+        );
+        assert!(
+            (b.center().x - eb.center().x).abs() <= 0.01
+                && (b.center().y - eb.center().y).abs() <= 0.01,
             "{tab:?} 图标在指示胶囊位(slot center y={icon_center_y})"
         );
-        assert!(mesh.vertices.iter().all(|v| v.color == tint), "{tab:?} tint 单色");
+        assert!(
+            mesh.vertices.iter().all(|v| v.color == tint),
+            "{tab:?} tint 单色"
+        );
     }
     let dot = dot.expect("Mine 更新红点 7dp primary 在场");
     // Mine 是第 4 个 tab; 图标墨迹水平对称, Mesh 中心 x = 24dp 盒中心 x。
     let mine_cx = meshes[3].calc_bounds().center().x;
-    assert!((dot.x - (mine_cx + 12.0 - 3.5)).abs() <= 0.6, "红点贴 Mine 图标盒右缘");
-    assert!((dot.y - (icon_center_y - 12.0 + 3.5)).abs() <= 0.6, "红点贴 Mine 图标盒顶缘");
+    assert!(
+        (dot.x - (mine_cx + 12.0 - 3.5)).abs() <= 0.6,
+        "红点贴 Mine 图标盒右缘"
+    );
+    assert!(
+        (dot.y - (icon_center_y - 12.0 + 3.5)).abs() <= 0.6,
+        "红点贴 Mine 图标盒顶缘"
+    );
 }
-
 
 // ==================== P3-4: manage 消费点风格分支帧级锁 ====================
 
@@ -832,9 +1091,17 @@ fn android_manage_action_icons_follow_style_branch() {
     for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
         let glass = style == UiStyle::LiquidGlass;
         let (copy, refresh, settings) = if glass {
-            (&ic::CONTENT_COPY_ROUNDED, &ic::REFRESH_ROUNDED, &ic::SETTINGS_ROUNDED)
+            (
+                &ic::CONTENT_COPY_ROUNDED,
+                &ic::REFRESH_ROUNDED,
+                &ic::SETTINGS_ROUNDED,
+            )
         } else {
-            (&ic::CONTENT_COPY_OUTLINED, &ic::REFRESH_OUTLINED, &ic::SETTINGS_OUTLINED)
+            (
+                &ic::CONTENT_COPY_OUTLINED,
+                &ic::REFRESH_OUTLINED,
+                &ic::SETTINGS_OUTLINED,
+            )
         };
         let ctx = Context::default();
         install_fonts(&ctx);
@@ -849,11 +1116,25 @@ fn android_manage_action_icons_follow_style_branch() {
         });
         output.textures_delta.clear();
         let tint = scheme.on_primary_container; // 当前行(:208)
-        assert!(frame_has_icon(&output.shapes, copy, 20.0, tint), "{style:?} 复制变体 20dp");
-        assert!(frame_has_icon(&output.shapes, refresh, 20.0, tint), "{style:?} 教务更新变体 20dp(jw 源行)");
-        assert!(frame_has_icon(&output.shapes, settings, 20.0, tint), "{style:?} 编辑=Settings 变体 20dp");
         assert!(
-            frame_has_icon(&output.shapes, &ic::CHECK_CIRCLE_OUTLINED, 24.0, scheme.primary),
+            frame_has_icon(&output.shapes, copy, 20.0, tint),
+            "{style:?} 复制变体 20dp"
+        );
+        assert!(
+            frame_has_icon(&output.shapes, refresh, 20.0, tint),
+            "{style:?} 教务更新变体 20dp(jw 源行)"
+        );
+        assert!(
+            frame_has_icon(&output.shapes, settings, 20.0, tint),
+            "{style:?} 编辑=Settings 变体 20dp"
+        );
+        assert!(
+            frame_has_icon(
+                &output.shapes,
+                &ic::CHECK_CIRCLE_OUTLINED,
+                24.0,
+                scheme.primary
+            ),
             "{style:?} 当前行徽标 CheckCircle Outlined primary"
         );
     }
@@ -869,7 +1150,11 @@ fn android_period_row_icons_follow_style_branch_and_size() {
     use sleepy_core::model::PeriodTable;
     use sleepy_core::prefs::store::UiStyle;
     let scheme = light_scheme();
-    let periods = [PeriodTable { id: 7, name: "作息".to_owned(), ..PeriodTable::default() }];
+    let periods = [PeriodTable {
+        id: 7,
+        name: "作息".to_owned(),
+        ..PeriodTable::default()
+    }];
     for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
         let glass = style == UiStyle::LiquidGlass;
         let (edit, copy, size) = if glass {
@@ -889,7 +1174,13 @@ fn android_period_row_icons_follow_style_branch_and_size() {
         });
         output.textures_delta.clear();
         let tint = scheme.on_surface_variant;
-        assert!(frame_has_icon(&output.shapes, edit, size, tint), "{style:?} 编辑变体 {size}dp");
-        assert!(frame_has_icon(&output.shapes, copy, size, tint), "{style:?} 复制变体 {size}dp");
+        assert!(
+            frame_has_icon(&output.shapes, edit, size, tint),
+            "{style:?} 编辑变体 {size}dp"
+        );
+        assert!(
+            frame_has_icon(&output.shapes, copy, size, tint),
+            "{style:?} 复制变体 {size}dp"
+        );
     }
 }

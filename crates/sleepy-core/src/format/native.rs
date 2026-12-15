@@ -176,7 +176,10 @@ pub static PALETTE: LazyLock<HashMap<i32, &'static str>> = LazyLock::new(|| {
 });
 
 static PALETTE_BY_VALUE: LazyLock<HashMap<String, i32>> = LazyLock::new(|| {
-    PALETTE.iter().map(|(k, v)| (v.to_ascii_uppercase(), *k)).collect()
+    PALETTE
+        .iter()
+        .map(|(k, v)| (v.to_ascii_uppercase(), *k))
+        .collect()
 });
 
 /// 导出: 课程色 → token。自动色哨兵→空; 调色板命中→索引; FF alpha 其他→#RRGGBB;
@@ -212,7 +215,10 @@ pub fn color_from_token(token: &str) -> String {
         // Kotlin uppercase() 是 Unicode 口径(全角字母也转大写), length 是 UTF-16 code unit 数
         return match hex.encode_utf16().count() {
             6 => format!("#FF{hex}"),
-            8 if hex.chars().all(|c| java_is_digit(c) || ('A'..='F').contains(&c)) => {
+            8 if hex
+                .chars()
+                .all(|c| java_is_digit(c) || ('A'..='F').contains(&c)) =>
+            {
                 format!("#{hex}")
             }
             _ => AUTO_COLOR.to_string(),
@@ -235,7 +241,10 @@ fn java_is_digit(c: char) -> bool {
 fn normalize_color(color: &str) -> Option<String> {
     let t = kotlin_trim(color).to_uppercase();
     let hex = t.strip_prefix('#')?;
-    if hex.chars().any(|c| !(java_is_digit(c) || ('A'..='F').contains(&c))) {
+    if hex
+        .chars()
+        .any(|c| !(java_is_digit(c) || ('A'..='F').contains(&c)))
+    {
         return None;
     }
     match hex.encode_utf16().count() {
@@ -396,7 +405,12 @@ pub fn parse_week_spec(s: &str) -> Option<WeekSpec> {
             _ => return None,
         },
     };
-    Some(WeekSpec { start, end, week_type, selected: None })
+    Some(WeekSpec {
+        start,
+        end,
+        week_type,
+        selected: None,
+    })
 }
 
 // ---- 周次导出 (§4 规范形, 基线 :221-243) ----
@@ -431,7 +445,11 @@ pub fn week_spec_to_token(
                 i = j + 1;
             }
             let body = if parts.len() == 1 {
-                sorted.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
+                sorted
+                    .iter()
+                    .map(i32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
             } else {
                 parts.join(",")
             };
@@ -477,8 +495,14 @@ pub fn parse_day(s: &str) -> Option<i32> {
     let stripped = stripped.strip_prefix("星期").unwrap_or(stripped);
     let stripped = stripped.strip_prefix("周").unwrap_or(stripped);
     let day_names: [(&str, i32); 8] = [
-        ("一", 1), ("二", 2), ("三", 3), ("四", 4),
-        ("五", 5), ("六", 6), ("日", 7), ("天", 7),
+        ("一", 1),
+        ("二", 2),
+        ("三", 3),
+        ("四", 4),
+        ("五", 5),
+        ("六", 6),
+        ("日", 7),
+        ("天", 7),
     ];
     for (name, day) in day_names {
         if stripped == name {

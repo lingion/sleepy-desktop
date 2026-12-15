@@ -20,7 +20,10 @@ pub enum AutostartOutcome {
 }
 
 /// 期望态 → 平台态同步。读失败原样上抛 (不静默改写)。
-pub fn sync_autostart<B: AutostartBackend>(backend: &B, want_enabled: bool) -> Result<AutostartOutcome, String> {
+pub fn sync_autostart<B: AutostartBackend>(
+    backend: &B,
+    want_enabled: bool,
+) -> Result<AutostartOutcome, String> {
     let current = backend.is_enabled()?;
     match (want_enabled, current) {
         (true, true) => Ok(AutostartOutcome::AlreadyEnabled),

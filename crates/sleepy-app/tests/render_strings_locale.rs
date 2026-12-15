@@ -43,7 +43,10 @@ fn four_desktop_keys_zh_unchanged_single_point() {
 #[test]
 fn en_absent_key_falls_back_to_zh_single_point_no_bare_keys() {
     // 英文表未覆盖的基线键回落中文单点, 禁裸键上屏。
-    assert_eq!(resolve_string_locale("settings_language", "en"), "语言 / Language");
+    assert_eq!(
+        resolve_string_locale("settings_language", "en"),
+        "语言 / Language"
+    );
     assert_eq!(resolve_string_locale("today_today", "en"), "今天");
 }
 
@@ -79,36 +82,80 @@ fn view_switcher_keys_en_verbatim_from_values_en_457_458() {
 #[test]
 fn week_card_strings_zh_rcn_and_en_verbatim() {
     // values-zh-rCN strings.xml:983-985 / values-en:1023-1025。
-    assert_eq!(resolve_string_locale("course_count_format", "zh-CN"), "%1$d 门");
+    assert_eq!(
+        resolve_string_locale("course_count_format", "zh-CN"),
+        "%1$d 门"
+    );
     assert_eq!(resolve_string_locale("today_suffix", "zh-CN"), " · 今天");
-    assert_eq!(resolve_string_locale("no_course_today", "zh-CN"), " · 无课程");
-    assert_eq!(resolve_string_locale("course_count_format", "en"), "%1$d courses");
+    assert_eq!(
+        resolve_string_locale("no_course_today", "zh-CN"),
+        " · 无课程"
+    );
+    assert_eq!(
+        resolve_string_locale("course_count_format", "en"),
+        "%1$d courses"
+    );
     assert_eq!(resolve_string_locale("today_suffix", "en"), " · Today");
-    assert_eq!(resolve_string_locale("no_course_today", "en"), " · No class");
+    assert_eq!(
+        resolve_string_locale("no_course_today", "en"),
+        " · No class"
+    );
 }
 
 #[test]
 fn about_update_banner_and_toggle_keys_verbatim() {
     // values-zh-rCN:867-869 / values-en:691-693+716。
-    assert_eq!(resolve_string_locale("about_update_check_detail", "zh-CN"),
-        "启动时自动检查 GitHub Releases, 发现新版本会在「关于」页顶部提示");
-    assert_eq!(resolve_string_locale("about_update_available", "zh-CN"), "新版 %1$s 可用,点此查看");
-    assert_eq!(resolve_string_locale("about_update_dismiss", "zh-CN"), "关闭更新提示");
+    assert_eq!(
+        resolve_string_locale("about_update_check_detail", "zh-CN"),
+        "启动时自动检查 GitHub Releases, 发现新版本会在「关于」页顶部提示"
+    );
+    assert_eq!(
+        resolve_string_locale("about_update_available", "zh-CN"),
+        "新版 %1$s 可用,点此查看"
+    );
+    assert_eq!(
+        resolve_string_locale("about_update_dismiss", "zh-CN"),
+        "关闭更新提示"
+    );
     assert_eq!(resolve_string_locale("about_update_check_detail", "en"),
         "Checks GitHub Releases on app start; a banner appears on the About page when a new version is found");
-    assert_eq!(resolve_string_locale("about_update_available", "en"), "Version %1$s is available — tap to view");
-    assert_eq!(resolve_string_locale("about_update_dismiss", "en"), "Dismiss update banner");
+    assert_eq!(
+        resolve_string_locale("about_update_available", "en"),
+        "Version %1$s is available — tap to view"
+    );
+    assert_eq!(
+        resolve_string_locale("about_update_dismiss", "en"),
+        "Dismiss update banner"
+    );
 }
 
 #[test]
 fn diag_error_dialog_and_percent_keys_verbatim() {
     // values-zh-rCN:729-731+632 / values-en:816-818+520 / percent 三表 %1$d%%。
-    assert_eq!(resolve_string_locale("jw_diag_progress_percent", "zh-CN"), "%1$d%%");
-    assert_eq!(resolve_string_locale("jw_diag_progress_percent", "en"), "%1$d%%");
-    assert_eq!(resolve_string_locale("jw_error_dialog_title", "zh-CN"), "导入遇到问题");
-    assert_eq!(resolve_string_locale("jw_error_dialog_title", "en"), "Import Problem");
+    assert_eq!(
+        resolve_string_locale("jw_diag_progress_percent", "zh-CN"),
+        "%1$d%%"
+    );
+    assert_eq!(
+        resolve_string_locale("jw_diag_progress_percent", "en"),
+        "%1$d%%"
+    );
+    assert_eq!(
+        resolve_string_locale("jw_error_dialog_title", "zh-CN"),
+        "导入遇到问题"
+    );
+    assert_eq!(
+        resolve_string_locale("jw_error_dialog_title", "en"),
+        "Import Problem"
+    );
     assert_eq!(resolve_string_locale("jw_err_dismiss", "zh-CN"), "知道了");
     assert_eq!(resolve_string_locale("jw_err_dismiss", "en"), "Dismiss");
-    assert_eq!(resolve_string_locale("jw_diag_export_btn", "zh-CN"), "导出排查全量包");
-    assert_eq!(resolve_string_locale("jw_diag_export_btn", "en"), "Export Diagnostic Package");
+    assert_eq!(
+        resolve_string_locale("jw_diag_export_btn", "zh-CN"),
+        "导出排查全量包"
+    );
+    assert_eq!(
+        resolve_string_locale("jw_diag_export_btn", "en"),
+        "Export Diagnostic Package"
+    );
 }

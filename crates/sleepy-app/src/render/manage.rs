@@ -27,6 +27,7 @@
 
 use egui::Color32;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
+use sleepy_core::prefs::store::UiStyle;
 use sleepy_core::time_table::{
     append_empty_row, find_conflict_for_slot, remove_and_renumber, update_manual_row_time,
     ManualEditorRow, TimeSlotRow,
@@ -35,18 +36,18 @@ use sleepy_jw::pipeline::smart_config::{
     resolve_auto_period_config, BreakOption, DurationOption, SmartPeriodConfig,
     SmartPeriodValidationError, MAX_PERIODS_PER_DAY,
 };
-use sleepy_core::prefs::store::UiStyle;
 
+use crate::render::measure::TextMeasurer as _;
 use crate::screens::manage::courses::CourseGroup;
 use crate::screens::manage::edit_table::{
     assignment_cards_per_row, auto_derive_sync, break_display_label, duration_display_label,
     number_field_input, remap_assignments_after_deletion, smart_editor_update_config,
-    EditTableForm, SchedulePolicy, TimeSlotEditorMode, TimeSlotEditorSession, TimeSlotEditorUiState,
+    EditTableForm, SchedulePolicy, TimeSlotEditorMode, TimeSlotEditorSession,
+    TimeSlotEditorUiState,
 };
 use crate::screens::manage::periods::period_bound_subtitle;
 use crate::screens::manage::tables::jw_update_entry_visible;
 use crate::screens::today::model::{short_node_string, DAY_NAMES};
-use crate::render::measure::TextMeasurer as _;
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
@@ -91,7 +92,11 @@ pub fn period_row_corner(style: UiStyle) -> f32 {
 /// dayLabel · course_week_range(CourseListScreen.kt:169-186)。
 /// day 越界回退 day_short_1(基线 else 分支), week range 走 strings.xml:765。
 pub fn arrangement_label(course: &Course) -> String {
-    let index = if (1..=7).contains(&course.day) { (course.day - 1) as usize } else { 0 };
+    let index = if (1..=7).contains(&course.day) {
+        (course.day - 1) as usize
+    } else {
+        0
+    };
     format!(
         "{} · {} ({}-{}周)",
         DAY_NAMES[index],
@@ -155,7 +160,11 @@ pub struct TableActions {
 
 /// regularHeaderFits ? 24dp : 20dp(:158)。
 pub fn table_marker_size(regular_header_fits: bool) -> f32 {
-    if regular_header_fits { 24.0 } else { 20.0 }
+    if regular_header_fits {
+        24.0
+    } else {
+        20.0
+    }
 }
 
 /// minTitle = min(实测标题宽, titleStyle.fontSize * 4)(:152-156),
@@ -166,15 +175,18 @@ pub fn table_min_title_width(measured_width: f32, title_font_size: f32) -> f32 {
 
 /// 卡头宽度档位决策(:157-163)。
 pub fn table_actions_layout(max_width: f32, min_title_width: f32) -> TableActions {
-    let regular_fits =
-        max_width >= 24.0 + 12.0 + min_title_width + TABLE_ACTIONS_WIDTH_DP;
+    let regular_fits = max_width >= 24.0 + 12.0 + min_title_width + TABLE_ACTIONS_WIDTH_DP;
     let marker_size = table_marker_size(regular_fits);
     let title_gap = if regular_fits { 12.0 } else { 8.0 };
     let below = max_width < marker_size + title_gap + min_title_width + TABLE_ACTIONS_WIDTH_DP;
     TableActions {
         marker_size,
         title_gap,
-        layout: if below { TableActionsLayout::Below } else { TableActionsLayout::Inline },
+        layout: if below {
+            TableActionsLayout::Below
+        } else {
+            TableActionsLayout::Inline
+        },
     }
 }
 
@@ -201,9 +213,7 @@ fn icon_action_button_labeled(
         egui::Sense::click(),
     );
     if let Some(label) = label {
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-        });
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     }
     let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
     crate::render::icons::paint_icon(ui.painter(), icon, icon_rect, tint);
@@ -267,7 +277,12 @@ fn paint_course_group_card(
         .inner_margin(egui::Margin::same(GROUP_CARD_INSET_DP as i8))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            styled_label(ui, &group_title_text(&group.name), TypeToken::TitleMedium, scheme.on_surface);
+            styled_label(
+                ui,
+                &group_title_text(&group.name),
+                TypeToken::TitleMedium,
+                scheme.on_surface,
+            );
             let shared = group.has_shared_teacher_and_room();
             if shared {
                 if let Some(first) = group.rows.first() {
@@ -289,8 +304,8 @@ fn paint_course_group_card(
                             ui.spacing_mut().item_spacing.x = 4.0;
                             // ArrangementRow(CourseListScreen.kt:180-186):
                             // Icons.Outlined.Class 12dp tint onSurfaceVariant。
-                            let (icon_rect, _) =
-                                ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                            let (icon_rect, _) = ui
+                                .allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                             crate::render::icons::paint_icon(
                                 ui.painter(),
                                 &crate::render::icons::CLASS_OUTLINED,
@@ -325,12 +340,22 @@ pub fn show_course_list(
 ) {
     if groups.is_empty() {
         ui.vertical_centered(|ui| {
-            styled_label(ui, "当前课表还没有课程", TypeToken::BodyLarge, scheme.on_surface_variant);
+            styled_label(
+                ui,
+                "当前课表还没有课程",
+                TypeToken::BodyLarge,
+                scheme.on_surface_variant,
+            );
         });
         return;
     }
     egui::Frame::new()
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 8, bottom: 24 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 8,
+            bottom: 24,
+        })
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = LIST_GAP_DP;
             for group in groups {
@@ -360,8 +385,11 @@ fn paint_table_marker(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, is_current:
             scheme.primary,
         );
     } else {
-        ui.painter()
-            .rect_filled(rect, corner_radius(ShapeToken::Medium), scheme.outline_variant);
+        ui.painter().rect_filled(
+            rect,
+            corner_radius(ShapeToken::Medium),
+            scheme.outline_variant,
+        );
     }
 }
 
@@ -381,11 +409,8 @@ fn paint_table_row(
     let title_format = text_format(TypeToken::TitleSmall);
     let measured = {
         let painter = ui.painter().clone();
-        crate::render::measure::PainterMeasurer::new(
-            &painter,
-            title_format.font_id.family.clone(),
-        )
-        .text_width(&table.name, title_format.font_id.size)
+        crate::render::measure::PainterMeasurer::new(&painter, title_format.font_id.family.clone())
+            .text_width(&table.name, title_format.font_id.size)
     };
     let min_title = table_min_title_width(measured, 14.0);
     let header = table_actions_layout(max_width, min_title);
@@ -415,78 +440,93 @@ fn paint_table_row(
             // 20dp); tint = isCurrent?onPrimaryContainer:onSurfaceVariant(:208)。
             // egui 命中后注册者优先: 行级 interact 最后注册会吞掉按钮点击,
             // Compose 语义是子 IconButton 先消费 → 按钮矩形登记, 行点击按几何分派。
-            let action_tint = if is_current { scheme.on_primary_container } else { scheme.on_surface_variant };
+            let action_tint = if is_current {
+                scheme.on_primary_container
+            } else {
+                scheme.on_surface_variant
+            };
             let glass = style == UiStyle::LiquidGlass;
             let mut button_hits: Vec<(TablesPageAction, egui::Rect)> = Vec::new();
-            let paint_actions = |ui: &mut egui::Ui,
-                                 action: &mut Option<TablesPageAction>,
-                                 hits: &mut Vec<(TablesPageAction, egui::Rect)>| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let copy_icon = if glass {
-                        &crate::render::icons::CONTENT_COPY_ROUNDED
-                    } else {
-                        &crate::render::icons::CONTENT_COPY_OUTLINED
-                    };
-                    // 单元 14(8d 记档): AllTablesScreen.kt:210/:228 contentDescription=
-                    // all_tables_duplicate; :237/:240 update_from_jw; :245/:249 action_settings。
-                    let copy = icon_action_button_labeled(
-                        ui, copy_icon, action_tint,
-                        Some(&crate::render::strings::resolve_string("all_tables_duplicate")),
-                    );
-                    hits.push((TablesPageAction::Copy(table.id), copy.rect));
-                    if copy.clicked() {
-                        *action = Some(TablesPageAction::Copy(table.id));
-                    }
-                    if jw_entry {
-                        let refresh_icon = if glass {
-                            &crate::render::icons::REFRESH_ROUNDED
+            let paint_actions =
+                |ui: &mut egui::Ui,
+                 action: &mut Option<TablesPageAction>,
+                 hits: &mut Vec<(TablesPageAction, egui::Rect)>| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let copy_icon = if glass {
+                            &crate::render::icons::CONTENT_COPY_ROUNDED
                         } else {
-                            &crate::render::icons::REFRESH_OUTLINED
+                            &crate::render::icons::CONTENT_COPY_OUTLINED
                         };
-                        let update = icon_action_button_labeled(
-                            ui, refresh_icon, action_tint,
-                            Some(&crate::render::strings::resolve_string("update_from_jw")),
+                        // 单元 14(8d 记档): AllTablesScreen.kt:210/:228 contentDescription=
+                        // all_tables_duplicate; :237/:240 update_from_jw; :245/:249 action_settings。
+                        let copy = icon_action_button_labeled(
+                            ui,
+                            copy_icon,
+                            action_tint,
+                            Some(&crate::render::strings::resolve_string(
+                                "all_tables_duplicate",
+                            )),
                         );
-                        hits.push((TablesPageAction::UpdateFromJw(table.id), update.rect));
-                        if update.clicked() {
-                            *action = Some(TablesPageAction::UpdateFromJw(table.id));
+                        hits.push((TablesPageAction::Copy(table.id), copy.rect));
+                        if copy.clicked() {
+                            *action = Some(TablesPageAction::Copy(table.id));
                         }
-                    }
-                    let settings_icon = if glass {
-                        &crate::render::icons::SETTINGS_ROUNDED
-                    } else {
-                        &crate::render::icons::SETTINGS_OUTLINED
-                    };
-                    let edit = icon_action_button_labeled(
-                        ui, settings_icon, action_tint,
-                        Some(&crate::render::strings::resolve_string("action_settings")),
-                    );
-                    hits.push((TablesPageAction::Edit(table.id), edit.rect));
-                    if edit.clicked() {
-                        *action = Some(TablesPageAction::Edit(table.id));
-                    }
-                });
-            };
+                        if jw_entry {
+                            let refresh_icon = if glass {
+                                &crate::render::icons::REFRESH_ROUNDED
+                            } else {
+                                &crate::render::icons::REFRESH_OUTLINED
+                            };
+                            let update = icon_action_button_labeled(
+                                ui,
+                                refresh_icon,
+                                action_tint,
+                                Some(&crate::render::strings::resolve_string("update_from_jw")),
+                            );
+                            hits.push((TablesPageAction::UpdateFromJw(table.id), update.rect));
+                            if update.clicked() {
+                                *action = Some(TablesPageAction::UpdateFromJw(table.id));
+                            }
+                        }
+                        let settings_icon = if glass {
+                            &crate::render::icons::SETTINGS_ROUNDED
+                        } else {
+                            &crate::render::icons::SETTINGS_OUTLINED
+                        };
+                        let edit = icon_action_button_labeled(
+                            ui,
+                            settings_icon,
+                            action_tint,
+                            Some(&crate::render::strings::resolve_string("action_settings")),
+                        );
+                        hits.push((TablesPageAction::Edit(table.id), edit.rect));
+                        if edit.clicked() {
+                            *action = Some(TablesPageAction::Edit(table.id));
+                        }
+                    });
+                };
             let row_rect = match header.layout {
-                TableActionsLayout::Inline => ui
-                    .horizontal(|ui| {
+                TableActionsLayout::Inline => {
+                    ui.horizontal(|ui| {
                         identity(ui);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.horizontal(|ui| paint_actions(ui, &mut action, &mut button_hits));
                         });
                     })
                     .response
-                    .rect,
-                TableActionsLayout::Below => ui
-                    .vertical(|ui| {
+                    .rect
+                }
+                TableActionsLayout::Below => {
+                    ui.vertical(|ui| {
                         ui.horizontal(|ui| identity(ui));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             paint_actions(ui, &mut action, &mut button_hits);
                         });
                     })
                     .response
-                    .rect,
+                    .rect
+                }
             };
             if table.created_at > 0 {
                 // :273-287 "导入于 yyyy-MM-dd HH:mm:ss", pad start=marker+gap top4。
@@ -499,7 +539,12 @@ fn paint_table_row(
                     .unwrap_or_default();
                 ui.horizontal(|ui| {
                     ui.add_space(header.marker_size + header.title_gap);
-                    styled_label(ui, &format!("导入于 {stamp}"), TypeToken::BodySmall, colors.subtitle);
+                    styled_label(
+                        ui,
+                        &format!("导入于 {stamp}"),
+                        TypeToken::BodySmall,
+                        colors.subtitle,
+                    );
                 });
             }
             // 行级 interact 最后注册(压过文本 label 的 hover 感应, 行任意处可点);
@@ -511,7 +556,10 @@ fn paint_table_row(
             );
             if action.is_none() && row.clicked() {
                 let hit = row.interact_pointer_pos().and_then(|p| {
-                    button_hits.iter().find(|(_, r)| r.contains(p)).map(|(a, _)| *a)
+                    button_hits
+                        .iter()
+                        .find(|(_, r)| r.contains(p))
+                        .map(|(a, _)| *a)
                 });
                 match hit {
                     Some(button_action) => action = Some(button_action),
@@ -535,7 +583,12 @@ pub fn show_all_tables(
 ) -> Option<TablesPageAction> {
     let mut action = None;
     egui::Frame::new()
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 4, bottom: 16 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 4,
+            bottom: 16,
+        })
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = LIST_GAP_DP;
             for table in tables {
@@ -582,7 +635,12 @@ pub fn show_period_tables(
 ) -> Option<PeriodsPageAction> {
     let mut action = None;
     egui::Frame::new()
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 16, bottom: 16 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: 16,
+        })
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = LIST_GAP_DP;
             for period in periods {
@@ -593,7 +651,12 @@ pub fn show_period_tables(
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                styled_label(ui, &period.name, TypeToken::BodyMedium, scheme.on_surface);
+                                styled_label(
+                                    ui,
+                                    &period.name,
+                                    TypeToken::BodyMedium,
+                                    scheme.on_surface,
+                                );
                                 styled_label(
                                     ui,
                                     &period_bound_subtitle(period.id, tables),
@@ -601,44 +664,56 @@ pub fn show_period_tables(
                                     scheme.on_surface_variant,
                                 );
                             });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                // PeriodTablesScreen.kt:186-198: classic IconButton
-                                // Outlined.Edit/ContentCopy 24dp 缺省, glasmio
-                                // GlasmioIsolatedIconButton Rounded 20dp; 序 编辑→复制;
-                                // tint onSurfaceVariant(两处一致)。
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                let glass = style == UiStyle::LiquidGlass;
-                                let (edit_icon, copy_icon) = if glass {
-                                    (&crate::render::icons::EDIT_ROUNDED, &crate::render::icons::CONTENT_COPY_ROUNDED)
-                                } else {
-                                    (&crate::render::icons::EDIT_OUTLINED, &crate::render::icons::CONTENT_COPY_OUTLINED)
-                                };
-                                let size = if glass { 20.0 } else { 24.0 };
-                                let icon_button = |ui: &mut egui::Ui,
-                                                   icon: &crate::render::icons::Icon| {
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
-                                        egui::Sense::click(),
-                                    );
-                                    let icon_rect = egui::Rect::from_center_size(
-                                        rect.center(),
-                                        egui::vec2(size, size),
-                                    );
-                                    crate::render::icons::paint_icon(
-                                        ui.painter(),
-                                        icon,
-                                        icon_rect,
-                                        scheme.on_surface_variant,
-                                    );
-                                    response
-                                };
-                                if icon_button(ui, edit_icon).clicked() {
-                                    action = Some(PeriodsPageAction::Edit(period.id));
-                                }
-                                if icon_button(ui, copy_icon).clicked() {
-                                    action = Some(PeriodsPageAction::Copy(period.id));
-                                }
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    // PeriodTablesScreen.kt:186-198: classic IconButton
+                                    // Outlined.Edit/ContentCopy 24dp 缺省, glasmio
+                                    // GlasmioIsolatedIconButton Rounded 20dp; 序 编辑→复制;
+                                    // tint onSurfaceVariant(两处一致)。
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    let glass = style == UiStyle::LiquidGlass;
+                                    let (edit_icon, copy_icon) = if glass {
+                                        (
+                                            &crate::render::icons::EDIT_ROUNDED,
+                                            &crate::render::icons::CONTENT_COPY_ROUNDED,
+                                        )
+                                    } else {
+                                        (
+                                            &crate::render::icons::EDIT_OUTLINED,
+                                            &crate::render::icons::CONTENT_COPY_OUTLINED,
+                                        )
+                                    };
+                                    let size = if glass { 20.0 } else { 24.0 };
+                                    let icon_button =
+                                        |ui: &mut egui::Ui, icon: &crate::render::icons::Icon| {
+                                            let (rect, response) = ui.allocate_exact_size(
+                                                egui::vec2(
+                                                    ACTION_TOUCH_TARGET_DP,
+                                                    ACTION_TOUCH_TARGET_DP,
+                                                ),
+                                                egui::Sense::click(),
+                                            );
+                                            let icon_rect = egui::Rect::from_center_size(
+                                                rect.center(),
+                                                egui::vec2(size, size),
+                                            );
+                                            crate::render::icons::paint_icon(
+                                                ui.painter(),
+                                                icon,
+                                                icon_rect,
+                                                scheme.on_surface_variant,
+                                            );
+                                            response
+                                        };
+                                    if icon_button(ui, edit_icon).clicked() {
+                                        action = Some(PeriodsPageAction::Edit(period.id));
+                                    }
+                                    if icon_button(ui, copy_icon).clicked() {
+                                        action = Some(PeriodsPageAction::Copy(period.id));
+                                    }
+                                },
+                            );
                         });
                     });
             }
@@ -687,10 +762,14 @@ fn smart_error_key(error: SmartPeriodValidationError) -> &'static str {
 fn add_period_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> egui::Response {
     let label = s("add_period");
     let width = 18.0 + 4.0 + label.chars().count() as f32 * 14.0 + 48.0;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::click());
-    let fill = if response.hovered() { scheme.secondary } else { scheme.secondary_container };
-    ui.painter().rect_filled(rect, corner_radius(ShapeToken::Medium), fill);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::click());
+    let fill = if response.hovered() {
+        scheme.secondary
+    } else {
+        scheme.secondary_container
+    };
+    ui.painter()
+        .rect_filled(rect, corner_radius(ShapeToken::Medium), fill);
     let icon_rect = egui::Rect::from_min_size(
         egui::pos2(rect.left() + 24.0, rect.center().y - 9.0),
         egui::vec2(18.0, 18.0),
@@ -764,28 +843,58 @@ fn show_smart_period_editor(
     config: &SmartPeriodConfig,
     new_config: &mut Option<SmartPeriodConfig>,
 ) {
-    styled_label(ui, &s("edit_period_input"), TypeToken::TitleSmall, scheme.on_surface);
+    styled_label(
+        ui,
+        &s("edit_period_input"),
+        TypeToken::TitleSmall,
+        scheme.on_surface,
+    );
     // 每节时长 + 总节数(:118-141)。
     smart_number_field(
-        ui, scheme, editor, "smart_duration",
-        &s("edit_period_duration_label"), &s("unit_minutes"),
+        ui,
+        scheme,
+        editor,
+        "smart_duration",
+        &s("edit_period_duration_label"),
+        &s("unit_minutes"),
         config.period_minutes,
-        |n| SmartPeriodConfig { period_minutes: n, ..config.clone() },
+        |n| SmartPeriodConfig {
+            period_minutes: n,
+            ..config.clone()
+        },
         new_config,
     );
     smart_number_field(
-        ui, scheme, editor, "smart_total",
-        &s("edit_period_total_label"), &s("unit_periods"),
+        ui,
+        scheme,
+        editor,
+        "smart_total",
+        &s("edit_period_total_label"),
+        &s("unit_periods"),
         config.total_periods,
-        |n| SmartPeriodConfig { total_periods: n, ..config.clone() },
+        |n| SmartPeriodConfig {
+            total_periods: n,
+            ..config.clone()
+        },
         new_config,
     );
     // 第一节开始(:144-150): TimePickerField 弹窗平台面按桌面 TextEdit 先例折算。
     ui.horizontal(|ui| {
-        styled_label(ui, &s("edit_period_first_start"), TypeToken::LabelSmall, scheme.on_surface_variant);
+        styled_label(
+            ui,
+            &s("edit_period_first_start"),
+            TypeToken::LabelSmall,
+            scheme.on_surface_variant,
+        );
         let mut start = config.start_time.clone();
-        if ui.add(egui::TextEdit::singleline(&mut start).desired_width(64.0)).changed() {
-            let candidate = SmartPeriodConfig { start_time: start, ..config.clone() };
+        if ui
+            .add(egui::TextEdit::singleline(&mut start).desired_width(64.0))
+            .changed()
+        {
+            let candidate = SmartPeriodConfig {
+                start_time: start,
+                ..config.clone()
+            };
             if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                 *new_config = Some(candidate);
             } else if let Some(err) = editor.rejected_change {
@@ -795,16 +904,30 @@ fn show_smart_period_editor(
     });
     // rejectedChange ?: config.validationError()(:152-160)。
     if let Some(err) = editor.rejected_change.or_else(|| config.validation_error()) {
-        styled_label(ui, &s(smart_error_key(err)), TypeToken::BodyMedium, scheme.error);
+        styled_label(
+            ui,
+            &s(smart_error_key(err)),
+            TypeToken::BodyMedium,
+            scheme.error,
+        );
     }
     // 添加 duration chips(:163-181): 短 30/false, 长 60/true。
     ui.horizontal(|ui| {
-        for (label_key, minutes, is_long) in [("short_duration", 30, false), ("long_duration", 60, true)] {
+        for (label_key, minutes, is_long) in
+            [("short_duration", 30, false), ("long_duration", 60, true)]
+        {
             let chip = s("add_label").replacen("%1$s", &s(label_key), 1);
             if ui.button(chip).clicked() {
                 let mut durations = config.durations.clone();
-                durations.push(DurationOption { minutes, is_long, label: None });
-                let candidate = SmartPeriodConfig { durations, ..config.clone() };
+                durations.push(DurationOption {
+                    minutes,
+                    is_long,
+                    label: None,
+                });
+                let candidate = SmartPeriodConfig {
+                    durations,
+                    ..config.clone()
+                };
                 if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                     *new_config = Some(candidate);
                 } else if let Some(err) = editor.rejected_change {
@@ -817,34 +940,65 @@ fn show_smart_period_editor(
     let duration_assigns = config.effective_period_assignments();
     // Duration 分组区(:184-225)。
     if !config.durations.is_empty() {
-        styled_label(ui, &s("duration_assign_hint"), TypeToken::TitleSmall, scheme.on_surface);
+        styled_label(
+            ui,
+            &s("duration_assign_hint"),
+            TypeToken::TitleSmall,
+            scheme.on_surface,
+        );
         for (group_idx, dur) in config.durations.iter().enumerate() {
-            let group_color = if dur.is_long { scheme.primary } else { scheme.tertiary };
+            let group_color = if dur.is_long {
+                scheme.primary
+            } else {
+                scheme.tertiary
+            };
             egui::Frame::new()
                 .fill(scheme.surface_container_low)
                 .corner_radius(corner_radius(ShapeToken::Medium))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        styled_label(ui, &duration_display_label(dur), TypeToken::BodyMedium, scheme.on_surface);
+                        styled_label(
+                            ui,
+                            &duration_display_label(dur),
+                            TypeToken::BodyMedium,
+                            scheme.on_surface,
+                        );
                         smart_number_field(
-                            ui, scheme, editor, &format!("dur#{group_idx}_min"),
-                            "", &s("unit_minutes"), dur.minutes,
+                            ui,
+                            scheme,
+                            editor,
+                            &format!("dur#{group_idx}_min"),
+                            "",
+                            &s("unit_minutes"),
+                            dur.minutes,
                             |n| {
                                 let mut durations = config.durations.clone();
                                 durations[group_idx].minutes = n;
-                                SmartPeriodConfig { durations, ..config.clone() }
+                                SmartPeriodConfig {
+                                    durations,
+                                    ..config.clone()
+                                }
                             },
                             new_config,
                         );
                         // contentDescription=delete(:434) 平台面记档: 图标钮
                         // 语义身份由 CLOSE_OUTLINED 实体承载, 无障碍读屏归终审。
-                        if icon_action_button(ui, &crate::render::icons::CLOSE_OUTLINED, scheme.on_surface_variant).clicked() {
+                        if icon_action_button(
+                            ui,
+                            &crate::render::icons::CLOSE_OUTLINED,
+                            scheme.on_surface_variant,
+                        )
+                        .clicked()
+                        {
                             let mut durations = config.durations.clone();
                             durations.remove(group_idx);
-                            let assigns = remap_assignments_after_deletion(&duration_assigns, group_idx);
+                            let assigns =
+                                remap_assignments_after_deletion(&duration_assigns, group_idx);
                             let candidate = SmartPeriodConfig {
-                                durations, period_assignments: assigns, ..config.clone()
+                                durations,
+                                period_assignments: assigns,
+                                ..config.clone()
                             };
                             if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                                 *new_config = Some(candidate);
@@ -854,21 +1008,37 @@ fn show_smart_period_editor(
                         }
                     });
                     show_assignment_grid(
-                        ui, scheme, editor, config, new_config,
-                        total.max(0) as usize, group_idx, group_color,
-                        &duration_assigns, false, "duration_min_one_period",
+                        ui,
+                        scheme,
+                        editor,
+                        config,
+                        new_config,
+                        total.max(0) as usize,
+                        group_idx,
+                        group_color,
+                        &duration_assigns,
+                        false,
+                        "duration_min_one_period",
                     );
                 });
         }
     }
     // 添加 break chips(:228-246): 短 10/false, 长 30/true。
     ui.horizontal(|ui| {
-        for (label_key, minutes, is_long) in [("short_break", 10, false), ("long_break", 30, true)] {
+        for (label_key, minutes, is_long) in [("short_break", 10, false), ("long_break", 30, true)]
+        {
             let chip = s("add_label").replacen("%1$s", &s(label_key), 1);
             if ui.button(chip).clicked() {
                 let mut breaks = config.breaks.clone();
-                breaks.push(BreakOption { minutes, is_long, label: None });
-                let candidate = SmartPeriodConfig { breaks, ..config.clone() };
+                breaks.push(BreakOption {
+                    minutes,
+                    is_long,
+                    label: None,
+                });
+                let candidate = SmartPeriodConfig {
+                    breaks,
+                    ..config.clone()
+                };
                 if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                     *new_config = Some(candidate);
                 } else if let Some(err) = editor.rejected_change {
@@ -880,32 +1050,63 @@ fn show_smart_period_editor(
     let break_assigns = config.effective_assignments();
     // Break 分组区(:249-297): slotCount = total-1, 位置标签 "{pos+1}.5"。
     if !config.breaks.is_empty() {
-        styled_label(ui, &s("break_assign_hint"), TypeToken::TitleSmall, scheme.on_surface);
+        styled_label(
+            ui,
+            &s("break_assign_hint"),
+            TypeToken::TitleSmall,
+            scheme.on_surface,
+        );
         for (group_idx, br) in config.breaks.iter().enumerate() {
-            let group_color = if br.is_long { scheme.primary } else { scheme.tertiary };
+            let group_color = if br.is_long {
+                scheme.primary
+            } else {
+                scheme.tertiary
+            };
             egui::Frame::new()
                 .fill(scheme.surface_container_low)
                 .corner_radius(corner_radius(ShapeToken::Medium))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        styled_label(ui, &break_display_label(br), TypeToken::BodyMedium, scheme.on_surface);
+                        styled_label(
+                            ui,
+                            &break_display_label(br),
+                            TypeToken::BodyMedium,
+                            scheme.on_surface,
+                        );
                         smart_number_field(
-                            ui, scheme, editor, &format!("break#{group_idx}_min"),
-                            "", &s("unit_minutes"), br.minutes,
+                            ui,
+                            scheme,
+                            editor,
+                            &format!("break#{group_idx}_min"),
+                            "",
+                            &s("unit_minutes"),
+                            br.minutes,
                             |n| {
                                 let mut breaks = config.breaks.clone();
                                 breaks[group_idx].minutes = n;
-                                SmartPeriodConfig { breaks, ..config.clone() }
+                                SmartPeriodConfig {
+                                    breaks,
+                                    ..config.clone()
+                                }
                             },
                             new_config,
                         );
-                        if icon_action_button(ui, &crate::render::icons::CLOSE_OUTLINED, scheme.on_surface_variant).clicked() {
+                        if icon_action_button(
+                            ui,
+                            &crate::render::icons::CLOSE_OUTLINED,
+                            scheme.on_surface_variant,
+                        )
+                        .clicked()
+                        {
                             let mut breaks = config.breaks.clone();
                             breaks.remove(group_idx);
-                            let assigns = remap_assignments_after_deletion(&break_assigns, group_idx);
+                            let assigns =
+                                remap_assignments_after_deletion(&break_assigns, group_idx);
                             let candidate = SmartPeriodConfig {
-                                breaks, transition_assignments: assigns, ..config.clone()
+                                breaks,
+                                transition_assignments: assigns,
+                                ..config.clone()
                             };
                             if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                                 *new_config = Some(candidate);
@@ -915,9 +1116,17 @@ fn show_smart_period_editor(
                         }
                     });
                     show_assignment_grid(
-                        ui, scheme, editor, config, new_config,
-                        (total - 1).max(0) as usize, group_idx, group_color,
-                        &break_assigns, true, "break_min_two_periods",
+                        ui,
+                        scheme,
+                        editor,
+                        config,
+                        new_config,
+                        (total - 1).max(0) as usize,
+                        group_idx,
+                        group_color,
+                        &break_assigns,
+                        true,
+                        "break_min_two_periods",
                     );
                 });
         }
@@ -945,7 +1154,12 @@ fn show_assignment_grid(
     empty_hint_key: &str,
 ) {
     if slot_count == 0 {
-        styled_label(ui, &s(empty_hint_key), TypeToken::BodySmall, scheme.on_surface_variant);
+        styled_label(
+            ui,
+            &s(empty_hint_key),
+            TypeToken::BodySmall,
+            scheme.on_surface_variant,
+        );
         return;
     }
     // fontScale 平台面: 桌面以 zoom_factor 承载(字体缩放语义), 记档。
@@ -954,10 +1168,22 @@ fn show_assignment_grid(
         ui.horizontal(|ui| {
             for &pos_idx in chunk {
                 let selected = assigns.get(pos_idx).copied().flatten() == Some(group_idx);
-                let label = if is_break { format!("{}.5", pos_idx + 1) } else { format!("{}", pos_idx + 1) };
-                let fill = if selected { group_color } else { scheme.surface_container_high };
+                let label = if is_break {
+                    format!("{}.5", pos_idx + 1)
+                } else {
+                    format!("{}", pos_idx + 1)
+                };
+                let fill = if selected {
+                    group_color
+                } else {
+                    scheme.surface_container_high
+                };
                 let fg = if selected {
-                    if group_color == scheme.tertiary { scheme.on_tertiary } else { scheme.on_primary }
+                    if group_color == scheme.tertiary {
+                        scheme.on_tertiary
+                    } else {
+                        scheme.on_primary
+                    }
                 } else {
                     scheme.on_surface_variant
                 };
@@ -970,9 +1196,15 @@ fn show_assignment_grid(
                     let mut new_assigns = assigns.to_vec();
                     new_assigns[pos_idx] = if selected { None } else { Some(group_idx) };
                     let candidate = if is_break {
-                        SmartPeriodConfig { transition_assignments: new_assigns, ..config.clone() }
+                        SmartPeriodConfig {
+                            transition_assignments: new_assigns,
+                            ..config.clone()
+                        }
                     } else {
-                        SmartPeriodConfig { period_assignments: new_assigns, ..config.clone() }
+                        SmartPeriodConfig {
+                            period_assignments: new_assigns,
+                            ..config.clone()
+                        }
                     };
                     if smart_editor_update_config(&candidate, &mut editor.rejected_change) {
                         *new_config = Some(candidate);
@@ -989,7 +1221,12 @@ fn show_assignment_grid(
 fn show_smart_preview(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, config: &SmartPeriodConfig) {
     let rows = config.derive();
     if rows.is_empty() {
-        styled_label(ui, &s("empty_placeholder"), TypeToken::BodySmall, scheme.on_surface_variant);
+        styled_label(
+            ui,
+            &s("empty_placeholder"),
+            TypeToken::BodySmall,
+            scheme.on_surface_variant,
+        );
         return;
     }
     let trans_mins = config.effective_transition_minutes();
@@ -1009,10 +1246,17 @@ fn show_smart_preview(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, config: &Sm
                 if let Some(mins) = period_mins.get(i) {
                     if let Some(Some(idx)) = duration_assigns.get(i) {
                         if let Some(dur) = config.durations.get(*idx) {
-                            let label = if dur.is_long { s("long_duration") } else { s("short_duration") };
-                            line += &format!(" · {}", s("duration_period_n")
-                                .replacen("%1$d", &mins.to_string(), 1)
-                                .replacen("%2$s", &label, 1));
+                            let label = if dur.is_long {
+                                s("long_duration")
+                            } else {
+                                s("short_duration")
+                            };
+                            line += &format!(
+                                " · {}",
+                                s("duration_period_n")
+                                    .replacen("%1$d", &mins.to_string(), 1)
+                                    .replacen("%2$s", &label, 1)
+                            );
                         }
                     }
                 }
@@ -1023,7 +1267,11 @@ fn show_smart_preview(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, config: &Sm
                         s("break_continuous_0")
                     } else {
                         let label = match break_assigns.get(i).copied().flatten() {
-                            Some(idx) if config.breaks.get(idx).map(|b| b.is_long).unwrap_or(false) => s("long_break"),
+                            Some(idx)
+                                if config.breaks.get(idx).map(|b| b.is_long).unwrap_or(false) =>
+                            {
+                                s("long_break")
+                            }
                             _ => s("short_break"),
                         };
                         s("break_continuous_n")
@@ -1060,7 +1308,11 @@ pub fn show_time_slot_editor(
         }
         for (mode, key) in tabs {
             let selected = editor.mode == mode;
-            let fill = if selected { scheme.primary_container } else { scheme.surface_container };
+            let fill = if selected {
+                scheme.primary_container
+            } else {
+                scheme.surface_container
+            };
             if ui.add(egui::Button::new(s(key)).fill(fill)).clicked() {
                 if mode == TimeSlotEditorMode::Auto {
                     let mut session = TimeSlotEditorSession { mode: editor.mode };
@@ -1100,25 +1352,51 @@ pub fn show_time_slot_editor(
             for row in &editor_rows {
                 ui.horizontal(|ui| {
                     // 节次列基线只读标签(TimeSlotRowItem nodeLabel)。
-                    ui.label(s("course_node_format").replacen("%1$s", &row.row.node.to_string(), 1));
+                    ui.label(s("course_node_format").replacen(
+                        "%1$s",
+                        &row.row.node.to_string(),
+                        1,
+                    ));
                     let mut start = row.row.start.clone();
                     ui.vertical(|ui| {
-                        styled_label(ui, &s("start_label"), TypeToken::LabelSmall, scheme.on_surface_variant);
-                        if ui.add(egui::TextEdit::singleline(&mut start).desired_width(64.0)).changed() {
+                        styled_label(
+                            ui,
+                            &s("start_label"),
+                            TypeToken::LabelSmall,
+                            scheme.on_surface_variant,
+                        );
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut start).desired_width(64.0))
+                            .changed()
+                        {
                             change = Some(RowChange::Time(row.row.node, Some(start.clone()), None));
                         }
                     });
                     let mut end = row.row.end.clone();
                     ui.vertical(|ui| {
-                        styled_label(ui, &s("end_label"), TypeToken::LabelSmall, scheme.on_surface_variant);
-                        if ui.add(egui::TextEdit::singleline(&mut end).desired_width(64.0)).changed() {
+                        styled_label(
+                            ui,
+                            &s("end_label"),
+                            TypeToken::LabelSmall,
+                            scheme.on_surface_variant,
+                        );
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut end).desired_width(64.0))
+                            .changed()
+                        {
                             change = Some(RowChange::Time(row.row.node, None, Some(end.clone())));
                         }
                     });
                     if can_delete {
                         // contentDescription=delete_period(:719) 平台面记档:
                         // 图标实体 REMOVE_CIRCLE_OUTLINE_OUTLINED 承载语义身份。
-                        if icon_action_button(ui, &crate::render::icons::REMOVE_CIRCLE_OUTLINE_OUTLINED, scheme.error).clicked() {
+                        if icon_action_button(
+                            ui,
+                            &crate::render::icons::REMOVE_CIRCLE_OUTLINE_OUTLINED,
+                            scheme.error,
+                        )
+                        .clicked()
+                        {
                             change = Some(RowChange::Delete(row.row.node));
                         }
                     } else {
@@ -1132,25 +1410,36 @@ pub fn show_time_slot_editor(
                 if sleepy_core::format::kotlin_is_blank(&row.row.start)
                     && sleepy_core::format::kotlin_is_blank(&row.row.end)
                 {
-                    styled_label(ui, &s("timeslot_row_blank_hint"), TypeToken::BodySmall, scheme.on_surface_variant);
+                    styled_label(
+                        ui,
+                        &s("timeslot_row_blank_hint"),
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
                 }
                 if let Some(conflict) = find_conflict_for_slot(&plain, row.row.node) {
-                    styled_label(ui, &conflict.error_message(), TypeToken::BodySmall, scheme.error);
+                    styled_label(
+                        ui,
+                        &conflict.error_message(),
+                        TypeToken::BodySmall,
+                        scheme.error,
+                    );
                 }
             }
             if let Some(change) = change {
                 let new_rows: Vec<ManualEditorRow> = match change {
                     RowChange::Append => append_empty_row(&editor_rows),
                     RowChange::Delete(node) => remove_and_renumber(&editor_rows, node),
-                    RowChange::Time(node, start, end) => update_manual_row_time(
-                        &editor_rows, node, start.as_deref(), end.as_deref(),
-                    ),
+                    RowChange::Time(node, start, end) => {
+                        update_manual_row_time(&editor_rows, node, start.as_deref(), end.as_deref())
+                    }
                 };
                 // onRowsChange(EditTableScreen.kt:319-334): rows 写回 +
                 // resolveAutoPeriodConfig 同步(None 保旧配置)。
                 form.rows = editor.commit_editor_rows(new_rows);
-                form.stored_config = resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
-                    .or_else(|| form.stored_config.clone());
+                form.stored_config =
+                    resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
+                        .or_else(|| form.stored_config.clone());
             }
         }
         TimeSlotEditorMode::Auto => {
@@ -1164,15 +1453,25 @@ pub fn show_time_slot_editor(
         }
         TimeSlotEditorMode::PeriodTable => {
             // PeriodTableBindTab(:280-313): 未绑定 + 全部作息表; 零写库。
-            if ui.add(egui::RadioButton::new(selected_bind.is_none(), s("period_table_unbound"))).clicked() {
+            if ui
+                .add(egui::RadioButton::new(
+                    selected_bind.is_none(),
+                    s("period_table_unbound"),
+                ))
+                .clicked()
+            {
                 action = Some(EditTableAction::SelectPeriodBind(None));
             }
             for (id, name, nodes_per_day) in period_options {
-                let subtitle = s("period_table_nodes_count").replacen("%1$d", &nodes_per_day.to_string(), 1);
-                if ui.add(egui::RadioButton::new(
-                    selected_bind == Some(*id),
-                    format!("{name} · {subtitle}"),
-                )).clicked() {
+                let subtitle =
+                    s("period_table_nodes_count").replacen("%1$d", &nodes_per_day.to_string(), 1);
+                if ui
+                    .add(egui::RadioButton::new(
+                        selected_bind == Some(*id),
+                        format!("{name} · {subtitle}"),
+                    ))
+                    .clicked()
+                {
                     action = Some(EditTableAction::SelectPeriodBind(Some(*id)));
                 }
             }
@@ -1184,8 +1483,9 @@ pub fn show_time_slot_editor(
         if merged != form.rows {
             form.rows = merged.clone();
             editor.editor_rows = Some(merged.iter().cloned().map(ManualEditorRow::from).collect());
-            form.stored_config = resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
-                .or_else(|| form.stored_config.clone());
+            form.stored_config =
+                resolve_auto_period_config(&form.rows, form.stored_config.as_ref())
+                    .or_else(|| form.stored_config.clone());
         }
     }
     action
@@ -1203,7 +1503,14 @@ pub fn show_edit_table_form(
 ) -> Option<EditTableAction> {
     let mut editor = TimeSlotEditorUiState::default();
     show_edit_table_form_with_editor(
-        ui, scheme, form, pending_policy, delete_visible, &mut editor, &[], None,
+        ui,
+        scheme,
+        form,
+        pending_policy,
+        delete_visible,
+        &mut editor,
+        &[],
+        None,
     )
 }
 
@@ -1227,15 +1534,19 @@ pub fn show_edit_table_form_with_editor(
             ui.spacing_mut().item_spacing.y = 12.0;
             ui.label(crate::render::strings::resolve_string("edit_table_name"));
             ui.add(egui::TextEdit::singleline(&mut form.name));
-            ui.label(crate::render::strings::resolve_string("edit_table_start_date"));
+            ui.label(crate::render::strings::resolve_string(
+                "edit_table_start_date",
+            ));
             ui.add(egui::TextEdit::singleline(&mut form.start_date));
-            ui.label(crate::render::strings::resolve_string("edit_table_max_week"));
+            ui.label(crate::render::strings::resolve_string(
+                "edit_table_max_week",
+            ));
             ui.add(egui::TextEdit::singleline(&mut form.max_week_text));
             ui.separator();
             ui.label(crate::render::strings::resolve_string("time_slot_rows"));
-            if let Some(editor_action) = show_time_slot_editor(
-                ui, scheme, form, editor, period_options, selected_bind,
-            ) {
+            if let Some(editor_action) =
+                show_time_slot_editor(ui, scheme, form, editor, period_options, selected_bind)
+            {
                 action = Some(editor_action);
             }
             ui.separator();
@@ -1256,7 +1567,13 @@ pub fn show_edit_table_form_with_editor(
                     action = Some(EditTableAction::PolicySelected(policy));
                 }
             }
-            if delete_visible && ui.add(egui::Button::new(crate::render::strings::resolve_string("edit_table_delete"))).clicked() {
+            if delete_visible
+                && ui
+                    .add(egui::Button::new(crate::render::strings::resolve_string(
+                        "edit_table_delete",
+                    )))
+                    .clicked()
+            {
                 action = Some(EditTableAction::Delete);
             }
             if ui
@@ -1282,7 +1599,12 @@ pub fn show_period_preview(
 ) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        styled_label(ui, &display.summary, TypeToken::BodyMedium, scheme.on_surface);
+        styled_label(
+            ui,
+            &display.summary,
+            TypeToken::BodyMedium,
+            scheme.on_surface,
+        );
         for row in &display.rows {
             styled_label(ui, row, TypeToken::BodySmall, scheme.on_surface_variant);
         }

@@ -18,7 +18,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 continue;
             }
             for node in r.start_node..=r.end_node {
-                out.push(format!("{}|{}|{}|{}|{node}|{week}", r.name, r.teacher, r.room, r.day));
+                out.push(format!(
+                    "{}|{}|{}|{}|{node}|{week}",
+                    r.name, r.teacher, r.room, r.day
+                ));
             }
         }
     }
@@ -31,7 +34,11 @@ fn verify(ty: &str, source: &str, expected: &[&str]) {
     want.sort();
     let out = parser_for(ty, source).unwrap();
     assert_eq!(want, occurrences(&out.courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     // parseHtmlStatic 宿主层记档; draft 编解码往返锁。
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
@@ -45,14 +52,29 @@ fn verify(ty: &str, source: &str, expected: &[&str]) {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
-fn ahmu(name: Option<&str>, teacher: Option<&str>, room: &str, day: i32, first: i32, length: i32, from: i32, to: i32) -> String {
-    let name = name.map(|s| format!("\"{s}\"")).unwrap_or_else(|| "null".into());
-    let teacher = teacher.map(|s| format!("\"{s}\"")).unwrap_or_else(|| "null".into());
+fn ahmu(
+    name: Option<&str>,
+    teacher: Option<&str>,
+    room: &str,
+    day: i32,
+    first: i32,
+    length: i32,
+    from: i32,
+    to: i32,
+) -> String {
+    let name = name
+        .map(|s| format!("\"{s}\""))
+        .unwrap_or_else(|| "null".into());
+    let teacher = teacher
+        .map(|s| format!("\"{s}\""))
+        .unwrap_or_else(|| "null".into());
     format!(
         "{{\"kcmc\":{name},\"xm\":{teacher},\"jsmc\":\"{room}\",\"xqj\":{day},\"sjd\":{first},\"skcd\":{length},\"qsz\":{from},\"jsz\":{to}}}"
     )
@@ -82,8 +104,8 @@ fn ahmu_preserves_entire_week_ranges_repeated_meetings_and_trailing_null_record(
 
 #[test]
 fn ahmu_does_not_truncate_fractions_clamp_coordinates_or_overflow_length() {
-    let fraction = ahmu(Some("小数"), Some("T"), "A", 1, 1, 2, 1, 2)
-        .replace("\"qsz\":1,", "\"qsz\":1.5,");
+    let fraction =
+        ahmu(Some("小数"), Some("T"), "A", 1, 1, 2, 1, 2).replace("\"qsz\":1,", "\"qsz\":1.5,");
     let source = format!(
         "[{},{},{},{},{}]",
         fraction,
@@ -114,7 +136,9 @@ fn ahmu_explicit_high_periods_survive_declared_registry_and_import_paths() {
 }
 
 fn gdei(name: &str, week: &str, node: Option<&str>, room: &str, teacher: &str) -> String {
-    let node = node.map(|s| format!("<span>{s}</span>")).unwrap_or_default();
+    let node = node
+        .map(|s| format!("<span>{s}</span>"))
+        .unwrap_or_default();
     format!(
         "<div><div>{name}</div><div><span>{week}</span>{node}</div><div>未用</div><div>{room}</div><div>{teacher}</div></div>"
     )
@@ -124,7 +148,13 @@ fn gdei(name: &str, week: &str, node: Option<&str>, room: &str, teacher: &str) -
 fn gdei_node_override_is_local_to_each_course_and_room_suffix_is_independent() {
     let html = format!(
         "<table><tbody><tr><td>第1-2节(上午)</td><td>{}{}</td><td>{}</td></tr></tbody></table>",
-        gdei("课甲", "第1-5单周;第8-10双周", Some("第5,7节"), "实验楼(A座)(40人)", "张"),
+        gdei(
+            "课甲",
+            "第1-5单周;第8-10双周",
+            Some("第5,7节"),
+            "实验楼(A座)(40人)",
+            "张"
+        ),
         gdei("课乙", "第12周", None, "主楼(30人)", "李"),
         gdei("课丙", "第6周", None, "工坊", "王"),
     );
@@ -156,19 +186,30 @@ fn gdei_malformed_overrides_cannot_fall_back_to_previous_or_row_periods() {
 }
 
 fn jlu_row(name: &str, teacher: Option<&str>, schedule: Option<&str>) -> String {
-    let teacher = teacher.map(|s| format!("\"{s}\"")).unwrap_or_else(|| "null".into());
-    let schedule = schedule.map(|s| format!("\"{s}\"")).unwrap_or_else(|| "null".into());
+    let teacher = teacher
+        .map(|s| format!("\"{s}\""))
+        .unwrap_or_else(|| "null".into());
+    let schedule = schedule
+        .map(|s| format!("\"{s}\""))
+        .unwrap_or_else(|| "null".into());
     format!("{{\"KCMC\":\"{name}\",\"RKJS\":{teacher},\"PKSJDD\":{schedule}}}")
 }
 
 fn jlu(rows: &[String]) -> String {
-    format!("{{\"datas\":{{\"xsjxrwcx\":{{\"rows\":[{}]}}}}}}", rows.join(","))
+    format!(
+        "{{\"datas\":{{\"xsjxrwcx\":{{\"rows\":[{}]}}}}}}",
+        rows.join(",")
+    )
 }
 
 #[test]
 fn jlu_multiple_schedules_preserve_distinct_rooms_parity_and_single_weeks() {
     let source = jlu(&[
-        jlu_row("课程甲", Some("张"), Some("[1-5单周,8-10双周 星期一 1-2节]A楼;[12周 星期日 9节]B楼")),
+        jlu_row(
+            "课程甲",
+            Some("张"),
+            Some("[1-5单周,8-10双周 星期一 1-2节]A楼;[12周 星期日 9节]B楼"),
+        ),
         jlu_row("课程甲", Some("李"), Some("[6周 星期三 5-6节]C楼")),
         jlu_row("无安排", None, None),
     ]);
@@ -229,7 +270,8 @@ fn jlu_bracket_variants_keep_independent_week_and_node_lists() {
 
 #[test]
 fn declared_catalog_routes_replace_only_existing_registration_placeholders() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
+    let schools =
+        sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
     let expected = [
         ("上海出版印刷高等专科学校", "aic"),
         ("广东女子职业技术学院", "aic"),
@@ -254,10 +296,16 @@ fn declared_catalog_routes_replace_only_existing_registration_placeholders() {
         assert_eq!(Some(ty.to_string()), matches[0].ty, "{name}");
         assert!(matches[0].is_unverified(), "{name}");
     }
-    let ahxx: Vec<_> = schools.iter().filter(|s| s.name == "安徽信息工程学院").collect();
+    let ahxx: Vec<_> = schools
+        .iter()
+        .filter(|s| s.name == "安徽信息工程学院")
+        .collect();
     assert_eq!(1, ahxx.len());
     assert_eq!(Some("zf_new".to_string()), ahxx[0].ty);
-    let hust: Vec<_> = schools.iter().filter(|s| s.name == "华中科技大学").collect();
+    let hust: Vec<_> = schools
+        .iter()
+        .filter(|s| s.name == "华中科技大学")
+        .collect();
     assert_eq!(1, hust.len());
     assert_eq!(Some("sg_asset".to_string()), hust[0].ty);
 }
@@ -278,17 +326,26 @@ fn bounds_course(name: &str, first: i32, last: i32) -> Course {
 
 #[test]
 fn explicit_node_after_thirty_is_preserved() {
-    assert_eq!(vec![bounds_course("晚课", 31, 32)], bounds_parse(&[bounds_row("晚课", 31, 2)]));
+    assert_eq!(
+        vec![bounds_course("晚课", 31, 32)],
+        bounds_parse(&[bounds_row("晚课", 31, 2)])
+    );
 }
 
 #[test]
 fn block_crossing_thirty_keeps_every_declared_node() {
-    assert_eq!(vec![bounds_course("实验", 30, 32)], bounds_parse(&[bounds_row("实验", 30, 3)]));
+    assert_eq!(
+        vec![bounds_course("实验", 30, 32)],
+        bounds_parse(&[bounds_row("实验", 30, 3)])
+    );
 }
 
 #[test]
 fn length_after_thirty_is_a_length_and_is_not_clamped() {
-    assert_eq!(vec![bounds_course("集中实践", 2, 32)], bounds_parse(&[bounds_row("集中实践", 2, 31)]));
+    assert_eq!(
+        vec![bounds_course("集中实践", 2, 32)],
+        bounds_parse(&[bounds_row("集中实践", 2, 31)])
+    );
 }
 
 #[test]
@@ -318,4 +375,3 @@ fn explicit_resource_boundary_is_accepted_but_excessive_expansion_is_rejected() 
     ];
     assert_eq!(vec![bounds_course("边界", 366, 366)], bounds_parse(&rows));
 }
-

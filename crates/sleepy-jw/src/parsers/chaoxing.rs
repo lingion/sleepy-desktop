@@ -32,14 +32,16 @@ fn primitive(v: &Value) -> Option<String> {
 /// field(vararg keys): 首个非 JsonNull 且非 blank 的键(不 trim 比较 blank)。
 fn field<'a>(map: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
     keys.iter().find_map(|k| {
-        map.get(*k).filter(|v| {
-            !v.is_null() && !matches!(v, Value::String(s) if c::is_blank(s))
-        })
+        map.get(*k)
+            .filter(|v| !v.is_null() && !matches!(v, Value::String(s) if c::is_blank(s)))
     })
 }
 
 fn str_of(map: &Map<String, Value>, key: &str) -> String {
-    map.get(key).and_then(primitive).map(|s| c::trim(&s).to_string()).unwrap_or_default()
+    map.get(key)
+        .and_then(primitive)
+        .map(|s| c::trim(&s).to_string())
+        .unwrap_or_default()
 }
 
 fn integer(v: Option<&Value>) -> Option<i32> {
@@ -57,14 +59,19 @@ fn expand_weeks(v: Option<&Value>) -> Vec<i32> {
                     None => return Vec::new(),
                 }
             }
-            if weeks.iter().any(|w| !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(w)) {
+            if weeks
+                .iter()
+                .any(|w| !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(w))
+            {
                 return Vec::new();
             }
             let set: BTreeSet<i32> = weeks.into_iter().collect();
             set.into_iter().collect()
         }
         other => {
-            let Some(raw) = other.and_then(primitive) else { return Vec::new() };
+            let Some(raw) = other.and_then(primitive) else {
+                return Vec::new();
+            };
             let trimmed = c::trim(&raw);
             let zcstr = c::trim(trimmed.strip_suffix('周').unwrap_or(trimmed));
             if c::is_blank(zcstr) {
@@ -72,12 +79,19 @@ fn expand_weeks(v: Option<&Value>) -> Vec<i32> {
             }
             let mut weeks: BTreeSet<i32> = BTreeSet::new();
             for part in zcstr.split([',', '，']) {
-                let Some(m) = c::match_entire(r"([0-9]+)(?:\s*[-～~]\s*([0-9]+)(?:\s*\(([单双])\))?)?", c::trim(part)) else {
+                let Some(m) = c::match_entire(
+                    r"([0-9]+)(?:\s*[-～~]\s*([0-9]+)(?:\s*\(([单双])\))?)?",
+                    c::trim(part),
+                ) else {
                     return Vec::new();
                 };
-                let Some(first) = c::to_int(&m[1]) else { return Vec::new() };
+                let Some(first) = c::to_int(&m[1]) else {
+                    return Vec::new();
+                };
                 let last_text = if m[2].is_empty() { &m[1] } else { &m[2] };
-                let Some(last) = c::to_int(last_text) else { return Vec::new() };
+                let Some(last) = c::to_int(last_text) else {
+                    return Vec::new();
+                };
                 if first <= 0 || last < first || last > EXPLICIT_SCHEDULE_RESOURCE_BOUND {
                     return Vec::new();
                 }
@@ -124,7 +138,9 @@ pub(crate) fn week_runs(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
 
 pub fn generate(source: &str) -> Vec<Course> {
     // kotlinx Json(isLenient) total 化: serde_json 合法子集同语义, 失败空。
-    let Ok(root) = serde_json::from_str::<Value>(source) else { return Vec::new() };
+    let Ok(root) = serde_json::from_str::<Value>(source) else {
+        return Vec::new();
+    };
     let rows: &Vec<Value> = match &root {
         Value::Array(items) => items,
         Value::Object(map) => match map.get("rows").and_then(Value::as_array) {
@@ -171,18 +187,37 @@ pub fn generate(source: &str) -> Vec<Course> {
         if weeks.is_empty() {
             continue;
         }
-        let campus = if field(o, &["xjc"]).is_none() && field(o, &["djc"]).is_some() { strip_html(&str_of(o, "xqmc")) } else { String::new() };
+        let campus = if field(o, &["xjc"]).is_none() && field(o, &["djc"]).is_some() {
+            strip_html(&str_of(o, "xqmc"))
+        } else {
+            String::new()
+        };
         let mut room = strip_html(&str_of(o, "croommc"));
         if !campus.is_empty() {
             room.push_str(&format!("（{campus}）"));
         }
-        parsed.push(Row { name, day, node, weeks, room, teacher: strip_html(&str_of(o, "tmc")) });
+        parsed.push(Row {
+            name,
+            day,
+            node,
+            weeks,
+            room,
+            teacher: strip_html(&str_of(o, "tmc")),
+        });
     }
 
     // groupBy(Key): LinkedHashMap 首插序。
     let mut groups: IndexMap<(String, i32, String, String), Vec<Row>> = IndexMap::new();
     for row in parsed {
-        groups.entry((row.name.clone(), row.day, row.teacher.clone(), row.room.clone())).or_default().push(row);
+        groups
+            .entry((
+                row.name.clone(),
+                row.day,
+                row.teacher.clone(),
+                row.room.clone(),
+            ))
+            .or_default()
+            .push(row);
     }
     let mut result = Vec::new();
     for ((name, day, teacher, room), group) in groups {
@@ -195,7 +230,10 @@ pub fn generate(source: &str) -> Vec<Course> {
         // nodesByWeek.entries.groupBy { it.value.toList() }: 同节集合的周归并。
         let mut by_nodes: IndexMap<Vec<i32>, Vec<i32>> = IndexMap::new();
         for (week, nodes) in &nodes_by_week {
-            by_nodes.entry(nodes.iter().copied().collect()).or_default().push(*week);
+            by_nodes
+                .entry(nodes.iter().copied().collect())
+                .or_default()
+                .push(*week);
         }
         for (nodes, weeks) in by_nodes {
             let mut blocks: Vec<(i32, i32)> = Vec::new();
@@ -215,13 +253,18 @@ pub fn generate(source: &str) -> Vec<Course> {
         }
     }
     // result.sortWith(compareBy(day, startNode, name)): 稳定排序。
-    result.sort_by(|a, b| (a.day, a.start_node, a.name.clone()).cmp(&(b.day, b.start_node, b.name.clone())));
+    result.sort_by(|a, b| {
+        (a.day, a.start_node, a.name.clone()).cmp(&(b.day, b.start_node, b.name.clone()))
+    });
     result
 }
 
 /// JwChaoxingLegacyParser.generateCourseList = parseChaoxing 空则父类 markers 链。
 pub fn legacy_generate(source: &str) -> Vec<Course> {
-    sleepy_core::wakeup::compat::chaoxing::generate(source).iter().map(super::kingo::from_core).collect()
+    sleepy_core::wakeup::compat::chaoxing::generate(source)
+        .iter()
+        .map(super::kingo::from_core)
+        .collect()
 }
 
 /// WakeUpMarkerParser.confidence = WakeUpCompat.confidence(source, markers)。

@@ -8,14 +8,17 @@ use indexmap::IndexMap;
 
 use sleepy_core::format::native_parser::{ParseResult, ParsedPeriodTable};
 use sleepy_core::model::{course_color_mode, Course, PeriodTable, TimeTable};
-use sleepy_core::time_table::{parse_time_slot_rows, validate_period_rows, PeriodValidationResult, TimeSlotRow};
+use sleepy_core::time_table::{
+    parse_time_slot_rows, validate_period_rows, PeriodValidationResult, TimeSlotRow,
+};
 
 use crate::pipeline::import_policy::{
     first_missing_course_node, hydrated_with, select_incoming, suggest_unique_name,
     time_json_for_append,
 };
 use crate::pipeline::new_table::{
-    import_new_table_atomically, known_name_to_group_id, normalized_import_groups, NewTableImportStore,
+    import_new_table_atomically, known_name_to_group_id, normalized_import_groups,
+    NewTableImportStore,
 };
 use crate::pipeline::periods::imported_period_table_draft;
 
@@ -58,9 +61,15 @@ pub struct ImportPreview {
 }
 
 impl ImportPreview {
-    pub fn incoming_count(&self) -> usize { self.parse_result.courses.len() }
-    pub fn conflict_count(&self) -> usize { self.conflicts.len() }
-    pub fn clean_count(&self) -> usize { self.incoming_count() - self.conflict_count() }
+    pub fn incoming_count(&self) -> usize {
+        self.parse_result.courses.len()
+    }
+    pub fn conflict_count(&self) -> usize {
+        self.conflicts.len()
+    }
+    pub fn clean_count(&self) -> usize {
+        self.incoming_count() - self.conflict_count()
+    }
 }
 
 /// ImportDecision(:1382-1385)。
@@ -72,14 +81,20 @@ pub struct ImportDecision {
 
 impl Default for ImportDecision {
     fn default() -> Self {
-        Self { backup_original: true, append_conflicts: false }
+        Self {
+            backup_original: true,
+            append_conflicts: false,
+        }
     }
 }
 
 /// ScheduleImportStore: DAO 层注入(对位 ScheduleRepository + 各 DAO)。
 /// 所有方法同步; 桌面单线程事务由 atomic 提供。
 pub trait ScheduleImportStore {
-    fn atomic<T>(&mut self, block: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String>
+    fn atomic<T>(
+        &mut self,
+        block: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String>
     where
         Self: Sized;
     fn capture_undo(&mut self);
@@ -100,7 +115,9 @@ pub trait ScheduleImportStore {
     fn update_courses(&mut self, courses: &[Course]) -> Result<(), String>;
     fn set_default(&mut self, id: i64) -> Result<(), String>;
     fn persist_new_group_hues(&mut self, _courses: &[Course]) {}
-    fn now_millis(&mut self) -> i64 { 0 }
+    fn now_millis(&mut self) -> i64 {
+        0
+    }
 }
 
 /// NewTableImportStore blanket 对位: importNewTableAtomically 直接复用。
@@ -111,8 +128,12 @@ impl<T: ScheduleImportStore> NewTableImportStore for T {
     {
         ScheduleImportStore::atomic(self, block)
     }
-    fn period_exists(&mut self, id: i64) -> bool { self.get_period(id).is_some() }
-    fn capture_undo(&mut self) { ScheduleImportStore::capture_undo(self) }
+    fn period_exists(&mut self, id: i64) -> bool {
+        self.get_period(id).is_some()
+    }
+    fn capture_undo(&mut self) {
+        ScheduleImportStore::capture_undo(self)
+    }
     fn insert_period(&mut self, period: PeriodTable) -> Result<i64, String> {
         ScheduleImportStore::insert_period_table(self, period)
     }
@@ -125,7 +146,9 @@ impl<T: ScheduleImportStore> NewTableImportStore for T {
     fn set_default(&mut self, id: i64) -> Result<(), String> {
         ScheduleImportStore::set_default(self, id)
     }
-    fn table_count(&mut self) -> i32 { self.get_all_tables().len() as i32 }
+    fn table_count(&mut self) -> i32 {
+        self.get_all_tables().len() as i32
+    }
     fn known_name_roster(&mut self) -> IndexMap<String, String> {
         known_name_to_group_id(&self.get_all_courses())
     }
@@ -135,7 +158,10 @@ impl<T: ScheduleImportStore> NewTableImportStore for T {
 }
 
 /// ScheduleRepository.effectivePeriodTable: 绑定表的当前行。
-pub fn effective_period_table<S: ScheduleImportStore + ?Sized>(store: &mut S, table_id: i64) -> Option<PeriodTable> {
+pub fn effective_period_table<S: ScheduleImportStore + ?Sized>(
+    store: &mut S,
+    table_id: i64,
+) -> Option<PeriodTable> {
     let bound = store.get_table(table_id)?.period_table_id;
     bound.and_then(|id| store.get_period(id))
 }
@@ -145,7 +171,10 @@ pub fn import_period_validation_error(courses: &[Course], rows: &[TimeSlotRow]) 
     if let Some(node) = first_missing_course_node(courses, rows) {
         return Some(slot_time_required(node));
     }
-    if let Some(row) = rows.iter().find(|r| r.start.trim().is_empty() || r.end.trim().is_empty()) {
+    if let Some(row) = rows
+        .iter()
+        .find(|r| r.start.trim().is_empty() || r.end.trim().is_empty())
+    {
         return Some(slot_time_required(row.node as i64));
     }
     match validate_period_rows(rows) {
@@ -164,12 +193,25 @@ pub fn create_import_preview(
     multi_location_warnings: Vec<String>,
     effective_time_json: &str,
 ) -> ImportPreview {
-    let conflicts = parse_result.courses.iter().filter_map(|incoming| {
-        existing_courses
-            .iter()
-            .find(|existing| crate::pipeline::import_policy::conflicts(incoming, existing, effective_time_json))
-            .map(|existing| CourseConflict { incoming: incoming.clone(), existing: existing.clone() })
-    }).collect();
+    let conflicts = parse_result
+        .courses
+        .iter()
+        .filter_map(|incoming| {
+            existing_courses
+                .iter()
+                .find(|existing| {
+                    crate::pipeline::import_policy::conflicts(
+                        incoming,
+                        existing,
+                        effective_time_json,
+                    )
+                })
+                .map(|existing| CourseConflict {
+                    incoming: incoming.clone(),
+                    existing: existing.clone(),
+                })
+        })
+        .collect();
     ImportPreview {
         target_table_id,
         target_table_name: target_table_name.to_string(),
@@ -188,19 +230,36 @@ pub fn build_import_preview<S: ScheduleImportStore>(
     table_id: i64,
     today: NaiveDate,
 ) -> Result<ImportPreview, String> {
-    let existing_table = if table_id == 0 { None } else { store.get_table(table_id) };
+    let existing_table = if table_id == 0 {
+        None
+    } else {
+        store.get_table(table_id)
+    };
     if table_id != 0 && existing_table.is_none() {
         return Err(MSG_NO_TABLE.to_string());
     }
-    let bound = if table_id == 0 { None } else { effective_period_table(store, table_id) };
-    let effective = existing_table.as_ref().map(|t| hydrated_with(t, bound.as_ref(), today));
+    let bound = if table_id == 0 {
+        None
+    } else {
+        effective_period_table(store, table_id)
+    };
+    let effective = existing_table
+        .as_ref()
+        .map(|t| hydrated_with(t, bound.as_ref(), today));
     let effective_time_json = time_json_for_append(
-        effective.as_ref().map(|t| t.time_json.as_str()).unwrap_or(""),
+        effective
+            .as_ref()
+            .map(|t| t.time_json.as_str())
+            .unwrap_or(""),
         &parse_result.time_json,
         crate::pipeline::import_policy::required_nodes_for_import(&parse_result),
         bound.is_some(),
     );
-    let existing_courses = if table_id == 0 { Vec::new() } else { store.get_courses(table_id) };
+    let existing_courses = if table_id == 0 {
+        Vec::new()
+    } else {
+        store.get_courses(table_id)
+    };
     let mut multi_location_warnings = Vec::new();
     let mut by_group: IndexMap<String, Vec<&Course>> = IndexMap::new();
     for c in &parse_result.courses {
@@ -210,14 +269,21 @@ pub fn build_import_preview<S: ScheduleImportStore>(
         if gid.trim().is_empty() {
             continue;
         }
-        let mut rooms: Vec<String> = cs.iter().map(|c| c.room.trim().to_string()).filter(|r| !r.is_empty()).collect();
+        let mut rooms: Vec<String> = cs
+            .iter()
+            .map(|c| c.room.trim().to_string())
+            .filter(|r| !r.is_empty())
+            .collect();
         let mut seen = std::collections::HashSet::new();
         rooms.retain(|r| seen.insert(r.clone()));
         if rooms.len() >= 2 {
             multi_location_warnings.push(multi_location_warning(&cs[0].course_name, rooms.len()));
         }
     }
-    let target_table_name = existing_table.as_ref().map(|t| t.name.clone()).unwrap_or_else(|| MSG_CURRENT_TABLE.to_string());
+    let target_table_name = existing_table
+        .as_ref()
+        .map(|t| t.name.clone())
+        .unwrap_or_else(|| MSG_CURRENT_TABLE.to_string());
     Ok(create_import_preview(
         parse_result,
         table_id,
@@ -246,14 +312,25 @@ pub fn append_imported_courses<S: ScheduleImportStore>(
     let incoming = incoming.to_vec();
     let incoming_time_json = incoming_time_json.to_string();
     store.atomic(move |s| {
-        let table = s.get_table(table_id).ok_or_else(|| MSG_TARGET_GONE.to_string())?;
+        let table = s
+            .get_table(table_id)
+            .ok_or_else(|| MSG_TARGET_GONE.to_string())?;
         let bound = effective_period_table(s, table_id);
         let effective = hydrated_with(&table, bound.as_ref(), today);
         let existing = s.get_courses(table_id);
         let required = incoming_nodes.max(
-            incoming.iter().map(|c| c.start_node + c.step - 1).max().unwrap_or(0),
+            incoming
+                .iter()
+                .map(|c| c.start_node + c.step - 1)
+                .max()
+                .unwrap_or(0),
         );
-        let extended = time_json_for_append(&effective.time_json, &incoming_time_json, required, bound.is_some());
+        let extended = time_json_for_append(
+            &effective.time_json,
+            &incoming_time_json,
+            required,
+            bound.is_some(),
+        );
         let accepted = select_incoming(&incoming, &existing, append_conflicts, &extended);
         if accepted.is_empty() {
             return Ok(0);
@@ -265,7 +342,11 @@ pub fn append_imported_courses<S: ScheduleImportStore>(
         s.capture_undo();
         if backup_original {
             let names: Vec<String> = s.get_all_tables().iter().map(|t| t.name.clone()).collect();
-            let periods: Vec<String> = s.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+            let periods: Vec<String> = s
+                .get_all_period_tables()
+                .iter()
+                .map(|p| p.name.clone())
+                .collect();
             let name = suggest_unique_name(backup_name, &names, &periods, "");
             let mut backup = effective.clone();
             backup.id = 0;
@@ -279,12 +360,15 @@ pub fn append_imported_courses<S: ScheduleImportStore>(
             backup.jw_school_source_json = String::new();
             backup.jw_school_source_verified = false;
             let backup_id = s.insert_table(backup)?;
-            let backup_rows: Vec<Course> = existing.iter().map(|c| {
-                let mut c = c.clone();
-                c.id = 0;
-                c.table_id = backup_id;
-                c
-            }).collect();
+            let backup_rows: Vec<Course> = existing
+                .iter()
+                .map(|c| {
+                    let mut c = c.clone();
+                    c.id = 0;
+                    c.table_id = backup_id;
+                    c
+                })
+                .collect();
             if !backup_rows.is_empty() {
                 s.insert_courses(&backup_rows)?;
             }
@@ -296,24 +380,37 @@ pub fn append_imported_courses<S: ScheduleImportStore>(
         } else {
             normalized_import_groups(&accepted, &IndexMap::new())
         };
-        let prepared: Vec<Course> = normalized.into_iter().map(|mut c| {
-            c.id = 0;
-            c.table_id = table_id;
-            if c.group_id.trim().is_empty() {
-                c.group_id = uuid::Uuid::new_v4().to_string();
-            } else {
-                c.group_id = groups.entry(c.group_id.clone())
-                    .or_insert_with(|| uuid::Uuid::new_v4().to_string())
-                    .clone();
-            }
-            c
-        }).collect();
+        let prepared: Vec<Course> = normalized
+            .into_iter()
+            .map(|mut c| {
+                c.id = 0;
+                c.table_id = table_id;
+                if c.group_id.trim().is_empty() {
+                    c.group_id = uuid::Uuid::new_v4().to_string();
+                } else {
+                    c.group_id = groups
+                        .entry(c.group_id.clone())
+                        .or_insert_with(|| uuid::Uuid::new_v4().to_string())
+                        .clone();
+                }
+                c
+            })
+            .collect();
         s.insert_courses(&prepared)?;
         s.persist_new_group_hues(&prepared);
-        let max_node = parse_time_slot_rows(&extended).iter().map(|r| r.node).max()
+        let max_node = parse_time_slot_rows(&extended)
+            .iter()
+            .map(|r| r.node)
+            .max()
             .unwrap_or(effective.nodes_per_day);
         let mut updated = table.clone();
-        updated.max_week = table.max_week.max(accepted.iter().map(|c| c.end_week).max().unwrap_or(table.max_week));
+        updated.max_week = table.max_week.max(
+            accepted
+                .iter()
+                .map(|c| c.end_week)
+                .max()
+                .unwrap_or(table.max_week),
+        );
         if bound.is_none() {
             updated.time_json = extended;
             updated.nodes_per_day = max_node;
@@ -335,39 +432,65 @@ pub fn update_imported_courses<S: ScheduleImportStore>(
     let courses = courses.to_vec();
     let incoming_time_json = incoming_time_json.to_string();
     store.atomic(move |s| {
-        let table = s.get_table(table_id).ok_or_else(|| MSG_TARGET_GONE.to_string())?;
+        let table = s
+            .get_table(table_id)
+            .ok_or_else(|| MSG_TARGET_GONE.to_string())?;
         let existing = s.get_courses(table_id);
         let existing_ids: std::collections::HashSet<i64> = existing.iter().map(|c| c.id).collect();
         let retained: Vec<i64> = courses.iter().filter(|c| c.id > 0).map(|c| c.id).collect();
-        if retained.len() != retained.iter().collect::<std::collections::HashSet<_>>().len()
+        if retained.len()
+            != retained
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
             || !retained.iter().all(|id| existing_ids.contains(id))
         {
-            return Err("Updated course IDs must be unique and belong to the target timetable".to_string());
+            return Err(
+                "Updated course IDs must be unique and belong to the target timetable".to_string(),
+            );
         }
         let bound = effective_period_table(s, table_id);
         let effective = hydrated_with(&table, bound.as_ref(), today);
         let required = effective.nodes_per_day.max(
-            courses.iter().map(|c| c.start_node + c.step - 1).max().unwrap_or(0),
+            courses
+                .iter()
+                .map(|c| c.start_node + c.step - 1)
+                .max()
+                .unwrap_or(0),
         );
-        let extended = crate::pipeline::import_policy::merge_time_json(&effective.time_json, &incoming_time_json, required);
+        let extended = crate::pipeline::import_policy::merge_time_json(
+            &effective.time_json,
+            &incoming_time_json,
+            required,
+        );
         s.capture_undo();
         let mut generated_groups: IndexMap<String, String> = IndexMap::new();
-        let rows: Vec<Course> = courses.iter().map(|course| {
-            let mut c = course.clone();
-            let group = if c.group_id.trim().is_empty() {
-                let key = c.course_name.trim().to_lowercase();
-                generated_groups.entry(key).or_insert_with(|| uuid::Uuid::new_v4().to_string()).clone()
-            } else {
-                c.group_id.clone()
-            };
-            c.id = c.id.max(0);
-            c.table_id = table_id;
-            c.group_id = group;
-            c
-        }).collect();
+        let rows: Vec<Course> = courses
+            .iter()
+            .map(|course| {
+                let mut c = course.clone();
+                let group = if c.group_id.trim().is_empty() {
+                    let key = c.course_name.trim().to_lowercase();
+                    generated_groups
+                        .entry(key)
+                        .or_insert_with(|| uuid::Uuid::new_v4().to_string())
+                        .clone()
+                } else {
+                    c.group_id.clone()
+                };
+                c.id = c.id.max(0);
+                c.table_id = table_id;
+                c.group_id = group;
+                c
+            })
+            .collect();
         let retained_ids: std::collections::HashSet<i64> =
             courses.iter().filter(|c| c.id > 0).map(|c| c.id).collect();
-        let deleted: Vec<i64> = existing.iter().map(|c| c.id).filter(|id| !retained_ids.contains(id)).collect();
+        let deleted: Vec<i64> = existing
+            .iter()
+            .map(|c| c.id)
+            .filter(|id| !retained_ids.contains(id))
+            .collect();
         if !deleted.is_empty() {
             s.delete_courses(&deleted)?;
         }
@@ -380,7 +503,10 @@ pub fn update_imported_courses<S: ScheduleImportStore>(
             s.insert_courses(&inserts)?;
             s.persist_new_group_hues(&inserts);
         }
-        let max_node = parse_time_slot_rows(&extended).iter().map(|r| r.node).max()
+        let max_node = parse_time_slot_rows(&extended)
+            .iter()
+            .map(|r| r.node)
+            .max()
             .unwrap_or(effective.nodes_per_day);
         if let Some(bound) = bound.as_ref() {
             if extended != bound.time_json || max_node != bound.nodes_per_day {
@@ -392,7 +518,12 @@ pub fn update_imported_courses<S: ScheduleImportStore>(
             }
         }
         let mut updated = table.clone();
-        updated.max_week = table.max_week.max(rows.iter().map(|c| c.end_week).max().unwrap_or(table.max_week));
+        updated.max_week = table.max_week.max(
+            rows.iter()
+                .map(|c| c.end_week)
+                .max()
+                .unwrap_or(table.max_week),
+        );
         if bound.is_none() {
             updated.time_json = extended;
             updated.nodes_per_day = max_node;
@@ -431,14 +562,25 @@ pub fn import_new_table<S: ScheduleImportStore>(
     // requireImportPeriodCoverage: 同步桌面通路在事务前复核(无并发写入窗口)。
     let bound = bind_period_table_id.and_then(|id| store.get_period(id));
     if bind_period_table_id.is_none() || bound.is_some() {
-        let coverage_json = bound.as_ref().map(|p| p.time_json.clone())
+        let coverage_json = bound
+            .as_ref()
+            .map(|p| p.time_json.clone())
             .or_else(|| period.as_ref().map(|p| p.time_json.clone()))
             .unwrap_or_else(|| table.time_json.clone());
-        if let Some(node) = first_missing_course_node(&courses, &parse_time_slot_rows(&coverage_json)) {
+        if let Some(node) =
+            first_missing_course_node(&courses, &parse_time_slot_rows(&coverage_json))
+        {
             return Err(slot_time_required(node));
         }
     }
-    import_new_table_atomically(store, table, courses, period, bind_period_table_id, keep_groups)
+    import_new_table_atomically(
+        store,
+        table,
+        courses,
+        period,
+        bind_period_table_id,
+        keep_groups,
+    )
 }
 
 /// applyCourseImport(:2060-2101): hydrate→timeJsonForAppend→selectIncoming→
@@ -449,7 +591,9 @@ pub fn apply_course_import<S: ScheduleImportStore>(
     decision: ImportDecision,
     today: NaiveDate,
 ) -> Result<(), String> {
-    let target = store.get_table(preview.target_table_id).ok_or_else(|| MSG_NO_TABLE.to_string())?;
+    let target = store
+        .get_table(preview.target_table_id)
+        .ok_or_else(|| MSG_NO_TABLE.to_string())?;
     let bound = effective_period_table(store, preview.target_table_id);
     let effective = hydrated_with(&target, bound.as_ref(), today);
     let time_json = time_json_for_append(
@@ -459,7 +603,12 @@ pub fn apply_course_import<S: ScheduleImportStore>(
         bound.is_some(),
     );
     let existing = store.get_courses(preview.target_table_id);
-    let accepted = select_incoming(&preview.parse_result.courses, &existing, decision.append_conflicts, &time_json);
+    let accepted = select_incoming(
+        &preview.parse_result.courses,
+        &existing,
+        decision.append_conflicts,
+        &time_json,
+    );
     if let Some(node) = first_missing_course_node(&accepted, &parse_time_slot_rows(&time_json)) {
         return Err(slot_time_required(node));
     }
@@ -502,12 +651,22 @@ pub fn apply_new_table_import<S: ScheduleImportStore>(
     request: NewTableImportRequest,
 ) -> Result<i64, String> {
     let parse_result = &preview.parse_result;
-    let confirmed_start_date = crate::pipeline::periods::normalize_start_date(&request.confirmed_start_date_raw);
-    let nodes = parse_time_slot_rows(&request.confirmed_time_json).iter().map(|r| r.node).max()
+    let confirmed_start_date =
+        crate::pipeline::periods::normalize_start_date(&request.confirmed_start_date_raw);
+    let nodes = parse_time_slot_rows(&request.confirmed_time_json)
+        .iter()
+        .map(|r| r.node)
+        .max()
         .unwrap_or(parse_result.nodes_per_day.max(1));
     let trimmed_name = request.confirmed_table_name.trim();
-    let table_name = if trimmed_name.is_empty() { MSG_DEFAULT_TABLE_NAME.to_string() } else { trimmed_name.to_string() };
-    let period_name = parse_result.period_table.as_ref()
+    let table_name = if trimmed_name.is_empty() {
+        MSG_DEFAULT_TABLE_NAME.to_string()
+    } else {
+        trimmed_name.to_string()
+    };
+    let period_name = parse_result
+        .period_table
+        .as_ref()
         .map(|p| p.name.clone())
         .filter(|n| !n.trim().is_empty())
         .unwrap_or_else(|| table_name.clone());
@@ -516,13 +675,19 @@ pub fn apply_new_table_import<S: ScheduleImportStore>(
         &period_name,
         &request.confirmed_time_json,
         &request.confirmed_combo_schedule_json,
-    )?.map(|mut p| {
+    )?
+    .map(|mut p| {
         p.nodes_per_day = nodes;
         p.smart_config_json = request.confirmed_smart_config_json.clone();
         p
     });
     let max_week = parse_result.max_week.max(
-        parse_result.courses.iter().map(|c| c.end_week).max().unwrap_or(20),
+        parse_result
+            .courses
+            .iter()
+            .map(|c| c.end_week)
+            .max()
+            .unwrap_or(20),
     );
     let mut table = TimeTable::default();
     table.name = table_name;
@@ -534,8 +699,8 @@ pub fn apply_new_table_import<S: ScheduleImportStore>(
     table.created_at = store.now_millis();
     table.import_source_json = parse_result.import_source_json.clone();
     table.jw_school_source_json = parse_result.jw_school_source_json.clone();
-    table.jw_school_source_verified = request.from_confirmed_jw_import
-        && !parse_result.jw_school_source_json.trim().is_empty();
+    table.jw_school_source_verified =
+        request.from_confirmed_jw_import && !parse_result.jw_school_source_json.trim().is_empty();
     table.period_table_id = request.bind_period_table_id;
     import_new_table(
         store,
@@ -565,8 +730,16 @@ pub fn apply_pure_period_import<S: ScheduleImportStore>(
 ) -> Result<i64, String> {
     store.begin_undo_batch();
     let result = (|| {
-        let table_names: Vec<String> = store.get_all_tables().iter().map(|t| t.name.clone()).collect();
-        let period_names: Vec<String> = store.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let table_names: Vec<String> = store
+            .get_all_tables()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = store
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         let unique = suggest_unique_name(name, &table_names, &period_names, "");
         let mut period = parsed_period_table(parsed);
         period.name = unique;
@@ -587,9 +760,19 @@ pub fn duplicate_table<S: ScheduleImportStore>(
     if name.is_empty() {
         return Ok(None);
     }
-    let Some(source) = store.get_table(id) else { return Ok(None) };
-    let table_names: Vec<String> = store.get_all_tables().iter().map(|t| t.name.clone()).collect();
-    let period_names: Vec<String> = store.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+    let Some(source) = store.get_table(id) else {
+        return Ok(None);
+    };
+    let table_names: Vec<String> = store
+        .get_all_tables()
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    let period_names: Vec<String> = store
+        .get_all_period_tables()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
     if crate::pipeline::import_policy::is_table_name_taken(name, &table_names, &period_names) {
         return Ok(None);
     }
@@ -610,13 +793,19 @@ pub fn duplicate_table<S: ScheduleImportStore>(
             for c in &courses {
                 group_map.insert(c.group_id.clone(), uuid::Uuid::new_v4().to_string());
             }
-            let rows: Vec<Course> = courses.iter().map(|c| {
-                let mut n = c.clone();
-                n.id = 0;
-                n.group_id = group_map.get(&c.group_id).cloned().unwrap_or_else(|| c.group_id.clone());
-                n.table_id = new_id;
-                n
-            }).collect();
+            let rows: Vec<Course> = courses
+                .iter()
+                .map(|c| {
+                    let mut n = c.clone();
+                    n.id = 0;
+                    n.group_id = group_map
+                        .get(&c.group_id)
+                        .cloned()
+                        .unwrap_or_else(|| c.group_id.clone());
+                    n.table_id = new_id;
+                    n
+                })
+                .collect();
             store.insert_courses(&rows)?;
         }
         Ok(new_id)
@@ -626,7 +815,10 @@ pub fn duplicate_table<S: ScheduleImportStore>(
 }
 
 /// 勾选后过滤(加课四路径先进逐组勾选)。
-pub fn filter_parse_courses_by_keys(courses: &[Course], keys: &std::collections::HashSet<String>) -> Vec<Course> {
+pub fn filter_parse_courses_by_keys(
+    courses: &[Course],
+    keys: &std::collections::HashSet<String>,
+) -> Vec<Course> {
     crate::pipeline::selection::filter_courses_by_selected_keys(courses, keys)
 }
 

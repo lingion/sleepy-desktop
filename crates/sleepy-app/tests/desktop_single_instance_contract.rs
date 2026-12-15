@@ -16,7 +16,12 @@ struct FakeBackend {
 
 impl FakeBackend {
     fn new() -> Self {
-        Self { acquired: RefCell::new(false), notified: RefCell::new(0), lock_available: true, notify_ok: true }
+        Self {
+            acquired: RefCell::new(false),
+            notified: RefCell::new(0),
+            lock_available: true,
+            notify_ok: true,
+        }
     }
 }
 
@@ -31,7 +36,11 @@ impl InstanceBackend for FakeBackend {
     }
     fn notify_primary(&self) -> Result<(), String> {
         *self.notified.borrow_mut() += 1;
-        if self.notify_ok { Ok(()) } else { Err("primary socket unreachable".into()) }
+        if self.notify_ok {
+            Ok(())
+        } else {
+            Err("primary socket unreachable".into())
+        }
     }
     fn release(&self) {
         *self.acquired.borrow_mut() = false;
@@ -53,7 +62,10 @@ fn second_launch_notifies_primary_then_requests_show_main_and_exit() {
     let _first = launch_instance(&b).unwrap();
     let launch = launch_instance(&b).unwrap();
     assert_eq!(InstanceLaunch::Secondary, launch);
-    assert_eq!(SecondaryAction::ShowMainWindowThenExit, launch.secondary_action().unwrap());
+    assert_eq!(
+        SecondaryAction::ShowMainWindowThenExit,
+        launch.secondary_action().unwrap()
+    );
     assert_eq!(1, *b.notified.borrow());
 }
 
@@ -68,7 +80,10 @@ fn primary_release_reenables_a_new_primary() {
 
 #[test]
 fn secondary_notification_failure_stays_secondary_but_reports_the_error() {
-    let b = FakeBackend { notify_ok: false, ..FakeBackend::new() };
+    let b = FakeBackend {
+        notify_ok: false,
+        ..FakeBackend::new()
+    };
     let _first = launch_instance(&b).unwrap();
     let err = launch_instance(&b).unwrap_err();
     assert!(err.contains("primary socket unreachable"), "error = {err}");

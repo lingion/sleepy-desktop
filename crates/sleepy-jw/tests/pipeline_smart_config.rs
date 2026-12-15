@@ -5,11 +5,18 @@ use sleepy_core::time_table::{EdgeClass, TimeSlotRow};
 use sleepy_jw::pipeline::smart_config::{infer_smart_period_config, DurationOption};
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 fn pairs(rows: &[TimeSlotRow]) -> Vec<(String, String)> {
-    rows.iter().map(|r| (r.start.clone(), r.end.clone())).collect()
+    rows.iter()
+        .map(|r| (r.start.clone(), r.end.clone()))
+        .collect()
 }
 
 #[test]
@@ -24,7 +31,14 @@ fn imported_rows_with_45_min_majority_and_one_30_min_row_yield_correct_smart_con
     let inferred = infer_smart_period_config(&rows, None).expect("混合时长必须可推断");
     assert_eq!(inferred.period_minutes, 45);
     assert_eq!(inferred.total_periods, 4);
-    assert_eq!(inferred.durations, vec![DurationOption { minutes: 30, is_long: false, label: None }]);
+    assert_eq!(
+        inferred.durations,
+        vec![DurationOption {
+            minutes: 30,
+            is_long: false,
+            label: None
+        }]
+    );
     assert_eq!(inferred.period_assignments, vec![None, None, Some(0), None]);
     assert_eq!(
         pairs(&inferred.derive()),
@@ -47,11 +61,21 @@ fn incomplete_imported_rows_keep_manual_mode_and_do_not_write_guessed_defaults()
 #[test]
 fn edge_rows_are_excluded_from_imported_inference() {
     let rows = vec![
-        TimeSlotRow { node: 0, start: "07:00".into(), end: "07:59".into(), edge_class: Some(EdgeClass::Before) },
+        TimeSlotRow {
+            node: 0,
+            start: "07:00".into(),
+            end: "07:59".into(),
+            edge_class: Some(EdgeClass::Before),
+        },
         row(1, "08:00", "08:45"),
         row(2, "08:55", "09:40"),
         row(3, "09:50", "10:35"),
-        TimeSlotRow { node: 4, start: "22:00".into(), end: "23:00".into(), edge_class: Some(EdgeClass::After) },
+        TimeSlotRow {
+            node: 4,
+            start: "22:00".into(),
+            end: "23:00".into(),
+            edge_class: Some(EdgeClass::After),
+        },
     ];
     let inferred = infer_smart_period_config(&rows, None).expect("排除边缘行后必须可推断");
     assert_eq!(inferred.total_periods, 3);
@@ -75,7 +99,10 @@ fn import_inference_round_trip_preserves_every_valid_standard_pair() {
     ];
     let inferred = infer_smart_period_config(&rows, None).unwrap();
     let derived = inferred.derive();
-    assert_eq!(derived.iter().map(|r| r.node).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+    assert_eq!(
+        derived.iter().map(|r| r.node).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
     assert_eq!(
         pairs(&derived),
         vec![

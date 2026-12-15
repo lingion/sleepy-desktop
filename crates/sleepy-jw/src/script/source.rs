@@ -74,7 +74,13 @@ impl ScriptSource {
         while byte_to_u16.len() <= text.len() {
             byte_to_u16.push(units);
         }
-        Self { text, code, text_u16, code_u16, byte_to_u16 }
+        Self {
+            text,
+            code,
+            text_u16,
+            code_u16,
+            byte_to_u16,
+        }
     }
 
     fn u16_at(&self, byte: usize) -> usize {
@@ -181,13 +187,16 @@ impl ScriptSource {
             grammar::JS_IDENTIFIER_PART,
             grammar::js_identifier_path()
         );
-        let regex = RE.get_or_init(|| Regex::new(&grammar::java_s(&pattern)).expect("assignment regex"));
+        let regex =
+            RE.get_or_init(|| Regex::new(&grammar::java_s(&pattern)).expect("assignment regex"));
         self.matches_regex(regex)
             .into_iter()
             .map(|m| {
                 let operator = m.group(1).to_string();
                 let target = grammar::collapse_java_s(
-                    m.value().split_once(&operator).map_or(m.value(), |(head, _)| head),
+                    m.value()
+                        .split_once(&operator)
+                        .map_or(m.value(), |(head, _)| head),
                 );
                 let start = m.range.end;
                 let mut end = start;
@@ -217,9 +226,45 @@ impl ScriptSource {
                         };
                         let next = self.code_u16.get(right).copied();
                         let continued = previous.is_some_and(|c| {
-                            matches!(char::from_u32(c as u32), Some('+' | '-' | '*' | '/' | '%' | '=' | '?' | ':' | '&' | '|' | '^' | '!' | '~' | '<' | '>'))
+                            matches!(
+                                char::from_u32(c as u32),
+                                Some(
+                                    '+' | '-'
+                                        | '*'
+                                        | '/'
+                                        | '%'
+                                        | '='
+                                        | '?'
+                                        | ':'
+                                        | '&'
+                                        | '|'
+                                        | '^'
+                                        | '!'
+                                        | '~'
+                                        | '<'
+                                        | '>'
+                                )
+                            )
                         }) || next.is_some_and(|c| {
-                            matches!(char::from_u32(c as u32), Some('.' | '(' | '[' | '+' | '-' | '*' | '/' | '%' | '?' | ':' | '&' | '|' | '^' | '<' | '>'))
+                            matches!(
+                                char::from_u32(c as u32),
+                                Some(
+                                    '.' | '('
+                                        | '['
+                                        | '+'
+                                        | '-'
+                                        | '*'
+                                        | '/'
+                                        | '%'
+                                        | '?'
+                                        | ':'
+                                        | '&'
+                                        | '|'
+                                        | '^'
+                                        | '<'
+                                        | '>'
+                                )
+                            )
                         });
                         if !continued {
                             break;
@@ -259,25 +304,36 @@ impl ScriptSource {
             if !receivers.is_empty() && !receivers.contains(&receiver) {
                 continue;
             }
-            let Some((args, _)) = self.arguments(m.range.end - 1) else { continue };
+            let Some((args, _)) = self.arguments(m.range.end - 1) else {
+                continue;
+            };
             if args.len() != 3 {
                 continue;
             }
-            let parsed: Option<Vec<i32>> = args.iter().map(|v| grammar::java_parse_int(v)).collect();
+            let parsed: Option<Vec<i32>> =
+                args.iter().map(|v| grammar::java_parse_int(v)).collect();
             if let Some(values) = parsed {
                 if !found.contains(&values) {
                     found.push(values);
                 }
             }
         }
-        if found.len() == 1 { found.pop() } else { None }
+        if found.len() == 1 {
+            found.pop()
+        } else {
+            None
+        }
     }
 
     pub fn string(&self, expression: &str) -> Option<String> {
         self.static_string(expression, &IndexMap::new())
     }
 
-    fn static_string(&self, expression: &str, bindings: &IndexMap<String, String>) -> Option<String> {
+    fn static_string(
+        &self,
+        expression: &str,
+        bindings: &IndexMap<String, String>,
+    ) -> Option<String> {
         struct Reader<'a> {
             expression: &'a str,
             index: usize,
@@ -309,7 +365,10 @@ impl ScriptSource {
                                 if c == '\\' {
                                     self.index += 1;
                                     if self.index < self.expression.len() {
-                                        self.index += self.expression[self.index..].chars().next()?.len_utf8();
+                                        self.index += self.expression[self.index..]
+                                            .chars()
+                                            .next()?
+                                            .len_utf8();
                                     }
                                     continue;
                                 }
@@ -337,9 +396,13 @@ impl ScriptSource {
                         _ => {
                             static PATH: OnceLock<Regex> = OnceLock::new();
                             let re = PATH.get_or_init(|| {
-                                Regex::new(&grammar::java_s(&grammar::js_identifier_path())).expect("path regex")
+                                Regex::new(&grammar::java_s(&grammar::js_identifier_path()))
+                                    .expect("path regex")
                             });
-                            let m = re.find_from_pos(self.expression, self.index).ok().flatten()?;
+                            let m = re
+                                .find_from_pos(self.expression, self.index)
+                                .ok()
+                                .flatten()?;
                             if m.start() != self.index {
                                 return None;
                             }
@@ -347,7 +410,9 @@ impl ScriptSource {
                             self.bindings.get(&key(m.as_str()))?.clone()
                         }
                     };
-                    if result.encode_utf16().count() + value.encode_utf16().count() > EXPANSION_BOUND {
+                    if result.encode_utf16().count() + value.encode_utf16().count()
+                        > EXPANSION_BOUND
+                    {
                         return None;
                     }
                     result.push_str(&value);
@@ -359,7 +424,11 @@ impl ScriptSource {
                 }
             }
         }
-        let mut reader = Reader { expression, index: 0, bindings };
+        let mut reader = Reader {
+            expression,
+            index: 0,
+            bindings,
+        };
         let result = reader.read(0)?;
         reader.spaces();
         (reader.index == expression.len()).then_some(result)
@@ -370,8 +439,11 @@ impl ScriptSource {
         let trimmed = grammar::kotlin_trim(binding);
         static FULL_PATH: OnceLock<Regex> = OnceLock::new();
         let re = FULL_PATH.get_or_init(|| {
-            Regex::new(&format!(r"\A(?:{})\z", grammar::java_s(&grammar::js_identifier_path())))
-                .expect("full path regex")
+            Regex::new(&format!(
+                r"\A(?:{})\z",
+                grammar::java_s(&grammar::js_identifier_path())
+            ))
+            .expect("full path regex")
         });
         let is_path = re.is_match(trimmed).unwrap_or(false);
         let deferred = is_path
@@ -390,7 +462,11 @@ impl ScriptSource {
             let value = self.static_string(&item.expression, &values);
             let result = if item.operator == "+=" {
                 values.get(&target).and_then(|previous| {
-                    value.filter(|v| previous.encode_utf16().count() + v.encode_utf16().count() <= EXPANSION_BOUND)
+                    value
+                        .filter(|v| {
+                            previous.encode_utf16().count() + v.encode_utf16().count()
+                                <= EXPANSION_BOUND
+                        })
                         .map(|v| format!("{previous}{v}"))
                 })
             } else {
@@ -415,7 +491,10 @@ impl ScriptSource {
 
 fn key(value: &str) -> String {
     let collapsed = grammar::collapse_java_s(value);
-    collapsed.strip_prefix("this.").unwrap_or(&collapsed).to_string()
+    collapsed
+        .strip_prefix("this.")
+        .unwrap_or(&collapsed)
+        .to_string()
 }
 
 /// Jsoup `select("script").map { it.data() }`: raw script bodies in document order.

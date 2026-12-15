@@ -40,11 +40,24 @@ fn drafts() -> Vec<Course> {
 // ---- ApplyGroupColorDraftTest ----
 
 #[test]
-fn apply_group_color_draft_rows_that_follow_the_group_take_the_draft_color_and_nothing_else_changes() {
+fn apply_group_color_draft_rows_that_follow_the_group_take_the_draft_color_and_nothing_else_changes(
+) {
     let d = drafts();
     let applied = apply_group_color_draft(&d, Some("#FF00FF00"));
-    assert_eq!(applied[0], Course { color: "#FF00FF00".into(), ..d[0].clone() });
-    assert_eq!(applied[1], Course { color: "#FF00FF00".into(), ..d[1].clone() });
+    assert_eq!(
+        applied[0],
+        Course {
+            color: "#FF00FF00".into(),
+            ..d[0].clone()
+        }
+    );
+    assert_eq!(
+        applied[1],
+        Course {
+            color: "#FF00FF00".into(),
+            ..d[1].clone()
+        }
+    );
 }
 
 #[test]
@@ -97,8 +110,19 @@ fn saved_group_color_rows_that_follow_the_group_without_a_color_take_the_saved_g
     );
     // 只改颜色值, 颜色模式和其它字段原样。
     assert_eq!(
-        rows.iter().map(|c| Course { color: String::new(), ..c.clone() }).collect::<Vec<_>>(),
-        filled.iter().map(|c| Course { color: String::new(), ..c.clone() }).collect::<Vec<_>>()
+        rows.iter()
+            .map(|c| Course {
+                color: String::new(),
+                ..c.clone()
+            })
+            .collect::<Vec<_>>(),
+        filled
+            .iter()
+            .map(|c| Course {
+                color: String::new(),
+                ..c.clone()
+            })
+            .collect::<Vec<_>>()
     );
 }
 
@@ -159,8 +183,15 @@ fn build_course_entity_other_fields_untouched_by_alias_param() {
 // ---- GroupSlotsForEditTest ----
 
 fn slot_course(
-    start_node: i32, step: i32, start_week: i32, end_week: i32, week_type: i32,
-    day: i32, own_time: bool, start_time: &str, end_time: &str,
+    start_node: i32,
+    step: i32,
+    start_week: i32,
+    end_week: i32,
+    week_type: i32,
+    day: i32,
+    own_time: bool,
+    start_time: &str,
+    end_time: &str,
 ) -> Course {
     Course {
         group_id: "g".into(),
@@ -234,7 +265,10 @@ fn group_slots_for_edit_group_members_preserved() {
     ];
     let groups = group_slots_for_edit(&courses);
     assert_eq!(groups.len(), 3);
-    assert_eq!(groups.iter().find(|g| g[0].start_node == 1).unwrap().len(), 1);
+    assert_eq!(
+        groups.iter().find(|g| g[0].start_node == 1).unwrap().len(),
+        1
+    );
 }
 
 // ---- FindSameNameCourseTest ----
@@ -257,20 +291,42 @@ fn named(id: i64, name: &str) -> Course {
 }
 
 fn existing() -> Vec<Course> {
-    vec![named(1, "线性代数"), named(2, "Math 101"), named(3, "Physics"), named(9, "math 101")]
+    vec![
+        named(1, "线性代数"),
+        named(2, "Math 101"),
+        named(3, "Physics"),
+        named(9, "math 101"),
+    ]
 }
 
 #[test]
 fn find_same_name_course_returns_the_course_with_the_same_name() {
-    assert_eq!(find_same_name_course(&existing(), "Math 101").unwrap().id, 2);
-    assert_eq!(find_same_name_course(&existing(), "线性代数").unwrap().id, 1);
+    assert_eq!(
+        find_same_name_course(&existing(), "Math 101").unwrap().id,
+        2
+    );
+    assert_eq!(
+        find_same_name_course(&existing(), "线性代数").unwrap().id,
+        1
+    );
 }
 
 #[test]
 fn find_same_name_course_ignores_case_surrounding_spaces_and_repeated_spaces() {
-    assert_eq!(find_same_name_course(&existing(), "MATH 101").unwrap().id, 2);
-    assert_eq!(find_same_name_course(&existing(), "  Math   101 ").unwrap().id, 2);
-    assert_eq!(find_same_name_course(&existing(), " 线性代数 ").unwrap().id, 1);
+    assert_eq!(
+        find_same_name_course(&existing(), "MATH 101").unwrap().id,
+        2
+    );
+    assert_eq!(
+        find_same_name_course(&existing(), "  Math   101 ")
+            .unwrap()
+            .id,
+        2
+    );
+    assert_eq!(
+        find_same_name_course(&existing(), " 线性代数 ").unwrap().id,
+        1
+    );
 }
 
 #[test]
@@ -295,7 +351,12 @@ fn find_same_name_course_blank_unknown_or_nothing_to_compare_against_returns_nul
 
 // ---- WeekSelectionPickerTest ----
 
-fn week_block(week_type: i32, start_week: i32, end_week: i32, selected: Vec<i32>) -> MeetingBlockDraft {
+fn week_block(
+    week_type: i32,
+    start_week: i32,
+    end_week: i32,
+    selected: Vec<i32>,
+) -> MeetingBlockDraft {
     MeetingBlockDraft::builder(1, vec![1], 1, 2, "08:00", "09:40")
         .start_week(start_week)
         .end_week(end_week)
@@ -334,17 +395,26 @@ fn week_selection_custom_mode_seeds_selection_from_range_when_no_explicit_list()
 
 #[test]
 fn week_selection_explicit_selection_is_kept_and_not_overwritten_by_seed() {
-    assert_eq!(week_block(3, 1, 16, vec![2, 7, 11]).selected_weeks, vec![2, 7, 11]);
+    assert_eq!(
+        week_block(3, 1, 16, vec![2, 7, 11]).selected_weeks,
+        vec![2, 7, 11]
+    );
 }
 
 #[test]
 fn week_selection_save_bounds_use_explicit_selection_in_custom_mode() {
-    assert_eq!(week_bounds_for_save(&week_block(3, 1, 16, vec![2, 7, 11])), (2, 11));
+    assert_eq!(
+        week_bounds_for_save(&week_block(3, 1, 16, vec![2, 7, 11])),
+        (2, 11)
+    );
 }
 
 #[test]
 fn week_selection_save_bounds_use_range_in_regular_modes() {
-    assert_eq!(week_bounds_for_save(&week_block(0, 1, 16, vec![2, 3])), (1, 16));
+    assert_eq!(
+        week_bounds_for_save(&week_block(0, 1, 16, vec![2, 3])),
+        (1, 16)
+    );
 }
 
 // ---- IrregularOptionsCollapseTest A/B ----
@@ -379,7 +449,15 @@ fn irregular_options_editing_both_irregular_block_expands_by_default() {
 #[test]
 fn irregular_options_summary_blank_when_no_option_active() {
     assert_eq!(
-        irregular_options_summary(false, false, "08:00", "09:40", "非常规节次", "第 0 节", "非常规时间"),
+        irregular_options_summary(
+            false,
+            false,
+            "08:00",
+            "09:40",
+            "非常规节次",
+            "第 0 节",
+            "非常规时间"
+        ),
         ""
     );
 }
@@ -395,7 +473,15 @@ fn irregular_options_summary_lists_node_when_only_node_active() {
 #[test]
 fn irregular_options_summary_lists_time_when_only_time_active() {
     assert_eq!(
-        irregular_options_summary(false, true, "19:00", "20:40", "非常规节次", "第 0 节", "非常规时间"),
+        irregular_options_summary(
+            false,
+            true,
+            "19:00",
+            "20:40",
+            "非常规节次",
+            "第 0 节",
+            "非常规时间"
+        ),
         "非常规时间 · 19:00–20:40"
     );
 }
@@ -403,7 +489,15 @@ fn irregular_options_summary_lists_time_when_only_time_active() {
 #[test]
 fn irregular_options_summary_lists_both_joined_with_slash() {
     assert_eq!(
-        irregular_options_summary(true, true, "19:00", "20:40", "非常规节次", "第 -1 节", "非常规时间"),
+        irregular_options_summary(
+            true,
+            true,
+            "19:00",
+            "20:40",
+            "非常规节次",
+            "第 -1 节",
+            "非常规时间"
+        ),
         "非常规节次 · 第 -1 节 / 非常规时间 · 19:00–20:40"
     );
 }
@@ -411,7 +505,15 @@ fn irregular_options_summary_lists_both_joined_with_slash() {
 #[test]
 fn irregular_options_summary_time_without_valid_range_shows_label_only() {
     assert_eq!(
-        irregular_options_summary(false, true, "23:00", "", "非常规节次", "第 0 节", "非常规时间"),
+        irregular_options_summary(
+            false,
+            true,
+            "23:00",
+            "",
+            "非常规节次",
+            "第 0 节",
+            "非常规时间"
+        ),
         "非常规时间"
     );
 }

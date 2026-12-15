@@ -22,7 +22,11 @@ pub fn widget_viewport_id(widget_id: i32) -> ViewportId {
 }
 
 fn level_of(settings: &DesktopWidgetSettings) -> WindowLevel {
-    if settings.always_on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
+    if settings.always_on_top {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
+    }
 }
 
 /// 创建小窗的初始命令序列: 无边框 → 尺寸(dp×density) → 置顶 → 穿透 →

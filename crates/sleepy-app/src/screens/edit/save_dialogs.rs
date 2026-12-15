@@ -36,9 +36,17 @@ pub struct Question {
 enum DestPhase {
     NextDraft,
     NextDate,
-    AwaitDestination { date: NaiveDate, incoming_source: NaiveDate },
-    AwaitOverwritten { date: NaiveDate },
-    AwaitTransfer { date: NaiveDate, outgoing_target: NaiveDate },
+    AwaitDestination {
+        date: NaiveDate,
+        incoming_source: NaiveDate,
+    },
+    AwaitOverwritten {
+        date: NaiveDate,
+    },
+    AwaitTransfer {
+        date: NaiveDate,
+        outgoing_target: NaiveDate,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -115,7 +123,9 @@ impl OccurrenceSaveDialogs {
                 let mut s = resolve_string(key);
                 for (i, arg) in args.iter().enumerate() {
                     let n = i + 1;
-                    s = s.replace(&format!("%{n}$s"), arg).replace(&format!("%{n}$d"), arg);
+                    s = s
+                        .replace(&format!("%{n}$s"), arg)
+                        .replace(&format!("%{n}$d"), arg);
                 }
                 s
             }
@@ -124,12 +134,21 @@ impl OccurrenceSaveDialogs {
 
     /// ask(:36-40): 挂起并暂存问题。
     fn ask(&mut self, title: String, message: String, choices: Vec<String>, destructive: bool) {
-        self.question = Some(Question { title, message, choices, destructive });
+        self.question = Some(Question {
+            title,
+            message,
+            choices,
+            destructive,
+        });
     }
 
     /// 通用 ask(删除确认/挪动确认): 调用方按 plain_answer 取结果。
     pub fn ask_plain(
-        &mut self, title: &str, message: &str, choices: Vec<String>, destructive: bool,
+        &mut self,
+        title: &str,
+        message: &str,
+        choices: Vec<String>,
+        destructive: bool,
     ) {
         self.pending = Pending::Plain;
         let resolved_title = self.text(title, &[]);
@@ -139,7 +158,10 @@ impl OccurrenceSaveDialogs {
     /// destinations(:48-92): 只拆受调休决策影响的日期, 普通重复区间保持紧凑。
     /// 跑到首个挂起点暂停; 完成时写 destinations_result。
     pub fn start_destinations(
-        &mut self, drafts: &[Course], table: &TimeTable, transfers: &[HolidayTransferEntry],
+        &mut self,
+        drafts: &[Course],
+        table: &TimeTable,
+        transfers: &[HolidayTransferEntry],
     ) {
         self.destinations_result = None;
         self.error = None;
@@ -192,29 +214,37 @@ impl OccurrenceSaveDialogs {
     }
 
     fn run_destinations(&mut self, answer: Option<Option<usize>>) {
-        let Some(mut st) = self.dest.take() else { return };
+        let Some(mut st) = self.dest.take() else {
+            return;
+        };
         // 进入恢复: 按挂起阶段消费 answer 得到 resolved。
         if let Some(ans) = answer {
             match st.phase.clone() {
-                DestPhase::AwaitDestination { date, incoming_source } => {
+                DestPhase::AwaitDestination {
+                    date,
+                    incoming_source,
+                } => {
                     match ans {
                         Some(0) => {
-                            if semester_status(&st.table.start_date, st.table.max_week, incoming_source)
-                                != SemesterStatus::InRange
+                            if semester_status(
+                                &st.table.start_date,
+                                st.table.max_week,
+                                incoming_source,
+                            ) != SemesterStatus::InRange
                             {
                                 self.error = Some(self.text("occurrence_invalid_date", &[]));
                                 self.finish_destinations(None);
                                 return;
                             }
                             // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
-                    // remaining 只被拆分重赋值, 从不参与判定。
-                    let draft = st.drafts[st.draft_i].clone();
+                            // remaining 只被拆分重赋值, 从不参与判定。
+                            let draft = st.drafts[st.draft_i].clone();
                             st.resolved = Some(at_date(&draft, incoming_source, &st.table, false));
                         }
                         Some(1) => {
                             // 修复轮 1 P1: gate/消息/atDate 恒查原始草稿(基线 :54-57 谓词与 :69/:76/:82),
-                    // remaining 只被拆分重赋值, 从不参与判定。
-                    let draft = st.drafts[st.draft_i].clone();
+                            // remaining 只被拆分重赋值, 从不参与判定。
+                            let draft = st.drafts[st.draft_i].clone();
                             let message = self.text(
                                 "occurrence_overwritten_message",
                                 &[draft.course_name.clone(), iso(date), iso(incoming_source)],
@@ -323,12 +353,26 @@ impl OccurrenceSaveDialogs {
                         st.date_i += 1;
                         continue;
                     }
-                    let incoming = st.transfers.iter().rev().find(|t| t.target_date == date).cloned();
-                    let outgoing = st.transfers.iter().rev().find(|t| t.source_date == date).cloned();
+                    let incoming = st
+                        .transfers
+                        .iter()
+                        .rev()
+                        .find(|t| t.target_date == date)
+                        .cloned();
+                    let outgoing = st
+                        .transfers
+                        .iter()
+                        .rev()
+                        .find(|t| t.source_date == date)
+                        .cloned();
                     if let Some(incoming) = incoming {
                         let message = self.text(
                             "occurrence_destination_message",
-                            &[draft.course_name.clone(), iso(date), iso(incoming.source_date)],
+                            &[
+                                draft.course_name.clone(),
+                                iso(date),
+                                iso(incoming.source_date),
+                            ],
                         );
                         self.ask(
                             self.text("occurrence_destination_title", &[]),
@@ -339,7 +383,10 @@ impl OccurrenceSaveDialogs {
                             ],
                             false,
                         );
-                        st.phase = DestPhase::AwaitDestination { date, incoming_source: incoming.source_date };
+                        st.phase = DestPhase::AwaitDestination {
+                            date,
+                            incoming_source: incoming.source_date,
+                        };
                         self.dest = Some(st);
                         self.pending = Pending::Destinations;
                         return;
@@ -348,7 +395,11 @@ impl OccurrenceSaveDialogs {
                     let outgoing = outgoing.expect("affected date must be a transfer endpoint");
                     let message = self.text(
                         "occurrence_transfer_message",
-                        &[draft.course_name.clone(), iso(date), iso(outgoing.target_date)],
+                        &[
+                            draft.course_name.clone(),
+                            iso(date),
+                            iso(outgoing.target_date),
+                        ],
                     );
                     self.ask(
                         self.text("occurrence_transfer_title", &[]),
@@ -356,7 +407,10 @@ impl OccurrenceSaveDialogs {
                         vec![self.text("occurrence_continue", &[])],
                         false,
                     );
-                    st.phase = DestPhase::AwaitTransfer { date, outgoing_target: outgoing.target_date };
+                    st.phase = DestPhase::AwaitTransfer {
+                        date,
+                        outgoing_target: outgoing.target_date,
+                    };
                     self.dest = Some(st);
                     self.pending = Pending::Destinations;
                     return;

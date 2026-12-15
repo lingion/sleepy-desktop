@@ -14,11 +14,17 @@ pub fn input_blur(sampled_blur_px: f32, input_blur_px: f32) -> InputBlur {
     let sampled = sampled_blur_px as f64; // :45
     let requested = input_blur_px as f64; // :46
     let additional = (requested * requested - sampled * sampled).max(0.0).sqrt() as f32; // :47
-    // :48-50 亚半像素余量跳过,held 报真实输入 sigma。
+                                                                                         // :48-50 亚半像素余量跳过,held 报真实输入 sigma。
     if additional <= 0.5 {
-        return InputBlur { additional_blur_px: 0.0, held_blur_px: sampled_blur_px };
+        return InputBlur {
+            additional_blur_px: 0.0,
+            held_blur_px: sampled_blur_px,
+        };
     }
-    InputBlur { additional_blur_px: additional, held_blur_px: input_blur_px }
+    InputBlur {
+        additional_blur_px: additional,
+        held_blur_px: input_blur_px,
+    }
 }
 
 /// LiquidGlassInputBlur.kt:29-40。
@@ -32,8 +38,7 @@ impl InputBlur {
     /// LiquidGlassInputBlur.kt:34-39:ceil(3.0×(additional+following)),f64 求和后 ceil。
     pub fn capture_padding_px(&self, following_blur_px: f32) -> f32 {
         assert!(following_blur_px.is_finite() && following_blur_px >= 0.0);
-        let required =
-            (3.0 * (self.additional_blur_px as f64 + following_blur_px as f64)).ceil();
+        let required = (3.0 * (self.additional_blur_px as f64 + following_blur_px as f64)).ceil();
         assert!(required <= f32::MAX as f64, "Input blur padding overflows");
         required as f32
     }
@@ -57,13 +62,23 @@ pub fn gaussian_kernel_1d(sigma_px: f32) -> Vec<f32> {
 /// CPU 参考:对 RGBA f32 像素(行主序,width×height×4)做一维核卷积,
 /// 边缘 CLAMP(坐标夹到 [0,n−1]);horizontal=true 沿 x,否则沿 y。
 /// 空核 = 恒等拷贝。供契约测试对位 GPU 两趟分离结果。
-pub fn blur_axis(pixels: &[f32], width: usize, height: usize, kernel: &[f32], horizontal: bool) -> Vec<f32> {
+pub fn blur_axis(
+    pixels: &[f32],
+    width: usize,
+    height: usize,
+    kernel: &[f32],
+    horizontal: bool,
+) -> Vec<f32> {
     assert_eq!(pixels.len(), width * height * 4);
     if kernel.is_empty() {
         return pixels.to_vec();
     }
     let radius = (kernel.len() / 2) as i64;
-    let (n, outer) = if horizontal { (width, height) } else { (height, width) };
+    let (n, outer) = if horizontal {
+        (width, height)
+    } else {
+        (height, width)
+    };
     let mut out = vec![0.0f32; pixels.len()];
     for o in 0..outer {
         for i in 0..n {

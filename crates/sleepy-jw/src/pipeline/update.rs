@@ -19,7 +19,12 @@ fn identity_key(c: &Course) -> String {
     format!(
         "{}|{}|{}|{}|{}|{}|{}",
         crate::script::grammar::kotlin_trim(&c.course_name).to_lowercase(),
-        c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type
+        c.day,
+        c.start_node,
+        c.step,
+        c.start_week,
+        c.end_week,
+        c.week_type
     )
 }
 
@@ -47,9 +52,12 @@ pub fn diff_imported_courses(existing: &[Course], incoming: &[Course]) -> Course
     }
     for ((name, day), indices) in unmatched {
         if indices.len() == 1 {
-            let candidates: Vec<usize> = remaining.iter().enumerate()
+            let candidates: Vec<usize> = remaining
+                .iter()
+                .enumerate()
                 .filter(|(_, e)| name_key(e) == name && e.day == day)
-                .map(|(i, _)| i).collect();
+                .map(|(i, _)| i)
+                .collect();
             if candidates.len() == 1 {
                 let pos = candidates[0];
                 let matched = remaining.remove(pos);
@@ -60,15 +68,25 @@ pub fn diff_imported_courses(existing: &[Course], incoming: &[Course]) -> Course
     // groupsByName: 唯一非空 groupId 的组可继承组别名/组色(整组 rows 保留)。
     let mut groups_by_name: IndexMap<String, Vec<Course>> = IndexMap::new();
     for e in existing {
-        groups_by_name.entry(name_key(e)).or_default().push(e.clone());
+        groups_by_name
+            .entry(name_key(e))
+            .or_default()
+            .push(e.clone());
     }
-    let inheritable: IndexMap<String, Option<Vec<Course>>> = groups_by_name.into_iter().map(|(k, rows)| {
-        let distinct_groups: std::collections::HashSet<&str> =
-            rows.iter().map(|r| r.group_id.as_str()).collect();
-        let first_nonblank = !crate::script::grammar::kotlin_trim(&rows[0].group_id).is_empty();
-        let v = if distinct_groups.len() == 1 && first_nonblank { Some(rows) } else { None };
-        (k, v)
-    }).collect();
+    let inheritable: IndexMap<String, Option<Vec<Course>>> = groups_by_name
+        .into_iter()
+        .map(|(k, rows)| {
+            let distinct_groups: std::collections::HashSet<&str> =
+                rows.iter().map(|r| r.group_id.as_str()).collect();
+            let first_nonblank = !crate::script::grammar::kotlin_trim(&rows[0].group_id).is_empty();
+            let v = if distinct_groups.len() == 1 && first_nonblank {
+                Some(rows)
+            } else {
+                None
+            };
+            (k, v)
+        })
+        .collect();
 
     let mut added = Vec::new();
     let mut changed = Vec::new();
@@ -82,7 +100,10 @@ pub fn diff_imported_courses(existing: &[Course], incoming: &[Course]) -> Course
                 if let Some(rows) = &group {
                     new_row.group_id = rows[0].group_id.clone();
                     new_row.alias = rows[0].alias.clone();
-                    if let Some(g) = rows.iter().find(|r| r.color_mode == sleepy_core::model::course_color_mode::GROUP) {
+                    if let Some(g) = rows
+                        .iter()
+                        .find(|r| r.color_mode == sleepy_core::model::course_color_mode::GROUP)
+                    {
                         new_row.color = g.color.clone();
                     }
                 }
@@ -111,5 +132,10 @@ pub fn diff_imported_courses(existing: &[Course], incoming: &[Course]) -> Course
             }
         }
     }
-    CourseUpdateDiff { added, changed, removed: remaining, merged }
+    CourseUpdateDiff {
+        added,
+        changed,
+        removed: remaining,
+        merged,
+    }
 }

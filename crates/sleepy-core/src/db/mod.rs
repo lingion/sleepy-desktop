@@ -109,10 +109,22 @@ pub fn insert_time_table(conn: &Connection, t: &TimeTable) -> rusqlite::Result<i
             importSourceJson, jwSchoolSourceJson, jwSchoolSourceVerified
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         rusqlite::params![
-            t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
-            t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
-            t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
-            t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+            t.name,
+            t.start_date,
+            t.max_week,
+            t.nodes_per_day,
+            t.time_json,
+            t.color,
+            t.is_default,
+            t.smart_config_json,
+            t.created_at,
+            t.period_table_id,
+            t.pre_bind_snapshot_json,
+            t.reminder_enabled,
+            t.reminder_override,
+            t.import_source_json,
+            t.jw_school_source_json,
+            t.jw_school_source_verified,
         ],
     )?;
     Ok(conn.last_insert_rowid())

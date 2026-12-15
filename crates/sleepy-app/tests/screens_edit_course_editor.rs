@@ -32,7 +32,11 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
     let (_t, now) = clock();
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        now,
+    )
 }
 
 fn today() -> NaiveDate {
@@ -41,16 +45,31 @@ fn today() -> NaiveDate {
 
 fn table() -> TimeTable {
     TimeTable {
-        id: 1, name: "Table".into(), start_date: "2026-09-07".into(),
-        max_week: 16, created_at: 0, is_default: true, ..TimeTable::default()
+        id: 1,
+        name: "Table".into(),
+        start_date: "2026-09-07".into(),
+        max_week: 16,
+        created_at: 0,
+        is_default: true,
+        ..TimeTable::default()
     }
 }
 
 fn row(id: i64, day: i32, node: i32, color: &str, mode: i32) -> Course {
     Course {
-        id, table_id: 1, group_id: "math".into(), course_name: "Math".into(),
-        day, start_node: node, step: 2, start_week: 1, end_week: 16, week_type: 0,
-        color: color.into(), color_mode: mode, ..Course::default()
+        id,
+        table_id: 1,
+        group_id: "math".into(),
+        course_name: "Math".into(),
+        day,
+        start_node: node,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
+        color: color.into(),
+        color_mode: mode,
+        ..Course::default()
     }
 }
 
@@ -86,9 +105,13 @@ fn same_set(a: &[Course], b: &[Course]) -> bool {
 
 /// show(editingCourse): 进编辑页 + 回填。
 fn show_editing(
-    r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, editing: Option<Course>,
+    r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>,
+    editing: Option<Course>,
 ) -> CourseEditor {
-    let time_json = r.get_table(1).map(|t| t.time_json).unwrap_or_else(|| DEFAULT_TIME_JSON.to_string());
+    let time_json = r
+        .get_table(1)
+        .map(|t| t.time_json)
+        .unwrap_or_else(|| DEFAULT_TIME_JSON.to_string());
     let mut ed = CourseEditor::new(editing, None, None, 12);
     ed.backfill(r, 1, &time_json);
     ed
@@ -100,9 +123,7 @@ fn pick_and_confirm(ed: &mut CourseEditor, picked: &str) {
     ed.confirm_group_color();
 }
 
-fn save(
-    r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, ed: &mut CourseEditor,
-) {
+fn save(r: &mut Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, ed: &mut CourseEditor) {
     let t = r.get_table(1).unwrap();
     ed.perform_save(r, Some(1), Some(&t), "new-group-uuid", None, today());
 }
@@ -124,9 +145,15 @@ fn group_color_saving_after_changing_keeps_new_color_on_rows_that_follow_the_gro
     assert_eq!(rows.iter().find(|c| c.id == 1).unwrap().color, picked);
     assert_eq!(rows.iter().find(|c| c.id == 2).unwrap().color, picked);
     let own = rows.iter().find(|c| c.id == 3).unwrap();
-    assert_eq!((own.color.as_str(), own.color_mode), (OWN_COLOR, course_color_mode::CUSTOM));
+    assert_eq!(
+        (own.color.as_str(), own.color_mode),
+        (OWN_COLOR, course_color_mode::CUSTOM)
+    );
     let auto = rows.iter().find(|c| c.id == 4).unwrap();
-    assert_eq!((auto.color.as_str(), auto.color_mode), ("", course_color_mode::AUTO));
+    assert_eq!(
+        (auto.color.as_str(), auto.color_mode),
+        ("", course_color_mode::AUTO)
+    );
     // 改色与保存共用一份撤回快照: 撤回一次整体回到保存前。
     assert!(r.restore_last_snapshot());
     assert!(same_set(&r.get_courses(1), &originals()));
@@ -179,10 +206,20 @@ fn group_color_slot_added_while_editing_follows_the_saved_group_color() {
     save(&mut r, &mut ed);
     assert!(ed.saved);
     let rows = r.get_courses(1);
-    let added = rows.iter().find(|c| c.day == 2 && c.start_node == 3).unwrap();
+    let added = rows
+        .iter()
+        .find(|c| c.day == 2 && c.start_node == 3)
+        .unwrap();
     assert_eq!(added.color_mode, course_color_mode::GROUP);
     assert_eq!(added.color, GROUP_COLOR);
-    assert!(same_set(&rows.iter().filter(|c| c.id <= 4).cloned().collect::<Vec<_>>(), &originals()));
+    assert!(same_set(
+        &rows
+            .iter()
+            .filter(|c| c.id <= 4)
+            .cloned()
+            .collect::<Vec<_>>(),
+        &originals()
+    ));
 }
 
 #[test]
@@ -196,7 +233,14 @@ fn group_color_saving_fills_rows_that_follow_the_group_without_a_color() {
     assert!(ed.saved);
     let after = r.get_courses(1);
     assert_eq!(after.iter().find(|c| c.id == 5).unwrap().color, GROUP_COLOR);
-    assert!(same_set(&after.iter().filter(|c| c.id <= 4).cloned().collect::<Vec<_>>(), &originals()));
+    assert!(same_set(
+        &after
+            .iter()
+            .filter(|c| c.id <= 4)
+            .cloned()
+            .collect::<Vec<_>>(),
+        &originals()
+    ));
 }
 
 #[test]
@@ -208,15 +252,28 @@ fn group_color_slot_added_to_course_without_group_rows_takes_color_shown_as_grou
     ];
     seed(&mut r, &existing);
     let mut ed = show_editing(&mut r, Some(existing[0].clone()));
-    assert_eq!(ed.saved_group_color_hex, OWN_COLOR, "无 GROUP 行时组色源=第一节自己的颜色");
+    assert_eq!(
+        ed.saved_group_color_hex, OWN_COLOR,
+        "无 GROUP 行时组色源=第一节自己的颜色"
+    );
     ed.add_slot();
     save(&mut r, &mut ed);
     assert!(ed.saved);
     let rows = r.get_courses(1);
-    let added = rows.iter().find(|c| c.day == 2 && c.start_node == 3).unwrap();
+    let added = rows
+        .iter()
+        .find(|c| c.day == 2 && c.start_node == 3)
+        .unwrap();
     assert_eq!(added.color_mode, course_color_mode::GROUP);
     assert_eq!(added.color, OWN_COLOR);
-    assert!(same_set(&rows.iter().filter(|c| c.id <= 2).cloned().collect::<Vec<_>>(), &existing));
+    assert!(same_set(
+        &rows
+            .iter()
+            .filter(|c| c.id <= 2)
+            .cloned()
+            .collect::<Vec<_>>(),
+        &existing
+    ));
 }
 
 #[test]
@@ -324,14 +381,23 @@ fn group_color_untouched_default_card_is_not_added_to_the_existing_course() {
 #[test]
 fn group_color_untouched_default_card_does_not_clash_with_slot_course_already_has() {
     let mut r = repo();
-    let existing: Vec<Course> = originals().into_iter().map(|c| {
-        if c.day == 1 {
-            Course {
-                room: "A101".into(), teacher: "Ms. Li".into(), note: "Bring the book".into(),
-                color: OWN_COLOR.into(), color_mode: course_color_mode::CUSTOM, ..c
+    let existing: Vec<Course> = originals()
+        .into_iter()
+        .map(|c| {
+            if c.day == 1 {
+                Course {
+                    room: "A101".into(),
+                    teacher: "Ms. Li".into(),
+                    note: "Bring the book".into(),
+                    color: OWN_COLOR.into(),
+                    color_mode: course_color_mode::CUSTOM,
+                    ..c
+                }
+            } else {
+                c
             }
-        } else { c }
-    }).collect();
+        })
+        .collect();
     seed(&mut r, &existing);
     let mut ed = CourseEditor::new(None, None, None, 12);
     ed.course_name = "Math".into();
@@ -360,12 +426,19 @@ fn group_color_second_slot_added_but_never_filled_is_not_carried_either() {
     save(&mut r, &mut ed2);
     assert!(ed2.saved);
     let rows = r.get_courses(1);
-    let added: Vec<&Course> = rows.iter().filter(|c| !existing.iter().any(|e| e.id == c.id)).collect();
+    let added: Vec<&Course> = rows
+        .iter()
+        .filter(|c| !existing.iter().any(|e| e.id == c.id))
+        .collect();
     let days: std::collections::HashSet<i32> = added.iter().map(|c| c.day).collect();
     assert_eq!(days, [1, 7].into_iter().collect());
     assert_eq!(added.len(), 2, "周一和周日各一行, 没有周二 3-4 节");
     assert!(same_set(
-        &rows.iter().filter(|c| existing.iter().any(|e| e.id == c.id)).cloned().collect::<Vec<_>>(),
+        &rows
+            .iter()
+            .filter(|c| existing.iter().any(|e| e.id == c.id))
+            .cloned()
+            .collect::<Vec<_>>(),
         &existing,
     ));
 }
@@ -403,7 +476,13 @@ fn group_color_carried_card_stays_collapsed_after_slot_added_to_course_with_one_
     let carried_id = carried.id;
     ed2.toggle_block(carried_id);
     ed2.add_slot();
-    assert!(!ed2.blocks.iter().find(|b| b.id == carried_id).unwrap().expanded);
+    assert!(
+        !ed2.blocks
+            .iter()
+            .find(|b| b.id == carried_id)
+            .unwrap()
+            .expanded
+    );
     assert!(ed2.blocks.last().unwrap().expanded);
 }
 
@@ -425,8 +504,18 @@ fn edit_add_slot_validation_message_hangs_on_its_own_card_only() {
     ed.blocks[2].days.clear(); // 取消新卡唯一星期
     ed.toggle_block(3); // 收起新卡
     save(&mut r, &mut ed);
-    let messages: Vec<&str> = ed.validation_issues.iter().map(|i| i.message.as_str()).collect();
-    assert_eq!(messages.iter().filter(|m| **m == "时段 3 至少选择一天").count(), 1);
+    let messages: Vec<&str> = ed
+        .validation_issues
+        .iter()
+        .map(|i| i.message.as_str())
+        .collect();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| **m == "时段 3 至少选择一天")
+            .count(),
+        1
+    );
     assert!(ed.validation_issues.iter().all(|i| i.block_id == Some(3)));
     assert!(!ed.saved, "新卡没填完整, 保存被拦下");
     assert!(same_set(&r.get_courses(1), &existing), "库里一行不动");
@@ -440,7 +529,10 @@ fn header_layout_title_then_delete_then_chevron_targets_exist() {
     seed(&mut r, &originals());
     let ed = show_editing(&mut r, Some(originals()[0].clone()));
     assert!(ed.can_remove(), "多卡才有删除叉");
-    assert!(ed.blocks.iter().all(|b| !b.expanded || ed.auto_expanded_block_id == Some(b.id)));
+    assert!(ed
+        .blocks
+        .iter()
+        .all(|b| !b.expanded || ed.auto_expanded_block_id == Some(b.id)));
 }
 
 #[test]
@@ -486,14 +578,22 @@ fn header_layout_delete_leaves_expanded_header_expanded() {
     assert!(ed.blocks.iter().find(|b| b.id == keep_id).unwrap().expanded);
     let remove_id = ed.blocks[0].id;
     ed.remove_block(remove_id);
-    assert!(ed.blocks.iter().find(|b| b.id == keep_id).unwrap().expanded,
-        "删除别的卡不改本卡展开态");
+    assert!(
+        ed.blocks.iter().find(|b| b.id == keep_id).unwrap().expanded,
+        "删除别的卡不改本卡展开态"
+    );
 }
 
 // ---- SingleOccurrenceCourseFormTest ----
 
 fn slot() -> InitialCourseSlot {
-    InitialCourseSlot { table_id: 1, week: 5, day: 2, node: 3, step: 3 }
+    InitialCourseSlot {
+        table_id: 1,
+        week: 5,
+        day: 2,
+        node: 3,
+        step: 3,
+    }
 }
 
 #[test]
@@ -514,7 +614,15 @@ fn single_occurrence_name_alone_saves_only_the_selected_date_and_periods() {
     assert_eq!(row.course_name, "Math");
     assert_eq!((row.start_week, row.end_week), (5, 5));
     assert_eq!((row.day, row.start_node, row.step), (2, 3, 3));
-    assert_eq!((row.alias.as_str(), row.teacher.as_str(), row.room.as_str(), row.note.as_str()), ("", "", "", ""));
+    assert_eq!(
+        (
+            row.alias.as_str(),
+            row.teacher.as_str(),
+            row.room.as_str(),
+            row.note.as_str()
+        ),
+        ("", "", "", "")
+    );
     assert_eq!(row.fixed_date, None);
 }
 
@@ -544,7 +652,16 @@ fn single_occurrence_more_preserves_every_field_and_slot_without_saving_early() 
     assert_eq!(row.note, "Bring a book");
     assert_eq!(row.color_mode, course_color_mode::CUSTOM);
     assert_eq!(row.color, UNSET);
-    assert_eq!((row.start_week, row.end_week, row.day, row.start_node, row.step), (5, 5, 2, 3, 3));
+    assert_eq!(
+        (
+            row.start_week,
+            row.end_week,
+            row.day,
+            row.start_node,
+            row.step
+        ),
+        (5, 5, 2, 3, 3)
+    );
 }
 
 #[test]
@@ -583,7 +700,10 @@ fn single_occurrence_table_changed_rejects_save() {
     ed.course_name = "Math".into();
     let t = r.get_table(1).unwrap();
     ed.perform_save(&mut r, Some(2), Some(&t), "uuid", None, today());
-    assert_eq!(ed.save_error.as_deref(), Some("当前课表已变化，请返回后重新选择课位。"));
+    assert_eq!(
+        ed.save_error.as_deref(),
+        Some("当前课表已变化，请返回后重新选择课位。")
+    );
     assert!(!ed.saved);
 }
 
@@ -592,7 +712,10 @@ fn single_occurrence_table_changed_rejects_save() {
 #[test]
 fn blank_card_identity_helpers_follow_baseline() {
     let mut b = MeetingBlockDraft::builder(1, vec![1], 1, 2, "08:00", "09:40").build();
-    assert!(!is_untouched_blank_card(&b), "回填卡无 blankRows → 不算空白卡");
+    assert!(
+        !is_untouched_blank_card(&b),
+        "回填卡无 blankRows → 不算空白卡"
+    );
     b.blank_rows = Some(saved_rows_of(&b));
     assert!(is_untouched_blank_card(&b));
     b.days.push(7);
@@ -600,12 +723,18 @@ fn blank_card_identity_helpers_follow_baseline() {
     assert_eq!(fresh_block_id(&[]), 1);
     assert_eq!(fresh_block_id(std::slice::from_ref(&b)), 2);
     // landing: 带草稿落第一张带来的卡。
-    let carried = CarriedDraft { blocks: vec![b.clone()], ..Default::default() };
+    let carried = CarriedDraft {
+        blocks: vec![b.clone()],
+        ..Default::default()
+    };
     let mut other = MeetingBlockDraft::builder(9, vec![3], 3, 2, "10:00", "11:40").build();
     other.source_ids = vec![7];
     let blocks = vec![other, b];
     assert_eq!(landing_block_index(&blocks, Some(&carried), None), 1);
-    assert_eq!(landing_block_index(&blocks, None, Some(&row(7, 3, 3, "", 0))), 0);
+    assert_eq!(
+        landing_block_index(&blocks, None, Some(&row(7, 3, 3, "", 0))),
+        0
+    );
 }
 // ---- 修复轮 1 P1 接线: 调色盘两段式/逐卡周次与节次/非常规弹层/每卡颜色 ----
 
@@ -619,7 +748,10 @@ fn group_color_picker_two_stage_confirm_then_draft() {
     let picked = ed.confirm_picker();
     assert!(ed.group_picker.is_none());
     assert_eq!(ed.pending_group_color_hex.as_deref(), Some(picked.as_str()));
-    assert!(ed.draft_group_color_hex.is_none(), "调色盘确认只进 pending, 未进草稿");
+    assert!(
+        ed.draft_group_color_hex.is_none(),
+        "调色盘确认只进 pending, 未进草稿"
+    );
     ed.confirm_group_color();
     assert_eq!(ed.draft_group_color_hex.as_deref(), Some(picked.as_str()));
 }
@@ -630,20 +762,33 @@ fn block_week_type_switch_seeds_custom_selection_once() {
     ed.blocks[0].start_week = 3;
     ed.blocks[0].end_week = 5;
     ed.set_week_type(1, 3, 16);
-    assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5], "首次切按周次以起止周为初值");
+    assert_eq!(
+        ed.blocks[0].selected_weeks,
+        vec![3, 4, 5],
+        "首次切按周次以起止周为初值"
+    );
     ed.toggle_week_on_block(1, 9, 16);
     assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9]);
-    assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (3, 9), "跨度随选中周更新");
+    assert_eq!(
+        (ed.blocks[0].start_week, ed.blocks[0].end_week),
+        (3, 9),
+        "跨度随选中周更新"
+    );
     ed.set_week_type(1, 0, 16);
     ed.set_week_type(1, 3, 16);
-    assert_eq!(ed.blocks[0].selected_weeks, vec![3, 4, 5, 9], "已有显式选择不被重播种");
+    assert_eq!(
+        ed.blocks[0].selected_weeks,
+        vec![3, 4, 5, 9],
+        "已有显式选择不被重播种"
+    );
 }
 
 #[test]
 fn block_node_slider_writeback_and_summary_consume_locked_model() {
     use sleepy_app::screens::edit::meeting_block::MeetingBlockDraft;
     let mut b = MeetingBlockDraft::builder(1, vec![1], 11, 4, "08:00", "09:40").build();
-    let (s, e) = sleepy_app::screens::edit::occurrence_editor::slider_display(b.start_node, b.step, 12);
+    let (s, e) =
+        sleepy_app::screens::edit::occurrence_editor::slider_display(b.start_node, b.step, 12);
     assert_eq!((s, e), (11, 12), "显示口径夹取(落库仍按原值)");
     b.start_node = s;
     b.step = e - s + 1;
@@ -658,7 +803,11 @@ fn irregular_node_toggle_opens_picker_and_deselect_reclaims_owned_insert() {
     assert!(ed.blocks[0].is_irregular_node);
     // 新建槽位确认: 暂存 insert 记归属 + 卡绑槽位。
     let candidates = ed.edge_candidates(Some(DEFAULT_TIME_JSON));
-    let new_before = candidates.iter().find(|c| !c.exists && c.node <= 0).unwrap().clone();
+    let new_before = candidates
+        .iter()
+        .find(|c| !c.exists && c.node <= 0)
+        .unwrap()
+        .clone();
     ed.open_new_slot(1, new_before.clone());
     ed.confirm_new_slot("07:30", "08:00");
     assert_eq!(ed.pending_edge_inserts.len(), 1);
@@ -717,10 +866,18 @@ fn week_seed_and_toggle_use_table_max_week_not_course_end_week() {
     ed.blocks[0].start_week = 14;
     ed.blocks[0].end_week = 40;
     ed.set_week_type(1, 3, 16);
-    assert_eq!(ed.blocks[0].selected_weeks, vec![14, 15, 16], "种子夹进课表域 1..16, 不播越界周");
+    assert_eq!(
+        ed.blocks[0].selected_weeks,
+        vec![14, 15, 16],
+        "种子夹进课表域 1..16, 不播越界周"
+    );
     // toggle 域同样用课表 maxWeek: 勾 40(域外) → week_span_of 只计域内。
     ed.toggle_week_on_block(1, 40, 16);
-    assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (14, 16), "跨度按域内选中周");
+    assert_eq!(
+        (ed.blocks[0].start_week, ed.blocks[0].end_week),
+        (14, 16),
+        "跨度按域内选中周"
+    );
     // 域内 toggle 正常。
     ed.toggle_week_on_block(1, 10, 16);
     assert_eq!((ed.blocks[0].start_week, ed.blocks[0].end_week), (10, 16));
@@ -732,11 +889,19 @@ fn week_seed_and_toggle_use_table_max_week_not_course_end_week() {
 fn block_week_slider_ghost_baseline_follows_initial_weeks() {
     use sleepy_app::screens::edit::occurrence_editor::range_ghost_visible;
     let mut r = repo();
-    let one = vec![Course { start_week: 3, end_week: 9, ..row(1, 3, 3, GROUP_COLOR, course_color_mode::GROUP) }];
+    let one = vec![Course {
+        start_week: 3,
+        end_week: 9,
+        ..row(1, 3, 3, GROUP_COLOR, course_color_mode::GROUP)
+    }];
     seed(&mut r, &one);
     let ed = show_editing(&mut r, Some(one[0].clone()));
     let b = &ed.blocks[0];
-    assert_eq!((b.initial_start_week, b.initial_end_week), (Some(3), Some(9)), "回填卡带原周次快照");
+    assert_eq!(
+        (b.initial_start_week, b.initial_end_week),
+        (Some(3), Some(9)),
+        "回填卡带原周次快照"
+    );
     // 静置: 显示区间 == 基线 → 无幽灵。
     assert!(!range_ghost_visible((3, 9), Some((3, 9))));
     // 拖离 → 有幽灵; 拖回 → 消失(与节次滑杆同判据)。

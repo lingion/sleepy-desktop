@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use sleepy_app::widgets::today_nav::{
     delete, key_anchor, key_sel, nav_delta, nav_request_code, parse_all, read,
-    resolve_center_button_target, resolve_target_epoch_day, shift, target, write, Entry,
-    NavStore, PrefValue, ACTION_NEXT_DAY, ACTION_PREV_DAY, ACTION_RESET_DAY,
-    KEY_ANCHOR_PREFIX, KEY_SEL_PREFIX, MAX_ABS_OFFSET_DAYS, PREFS_NAME,
+    resolve_center_button_target, resolve_target_epoch_day, shift, target, write, Entry, NavStore,
+    PrefValue, ACTION_NEXT_DAY, ACTION_PREV_DAY, ACTION_RESET_DAY, KEY_ANCHOR_PREFIX,
+    KEY_SEL_PREFIX, MAX_ABS_OFFSET_DAYS, PREFS_NAME,
 };
 
 fn epoch_of(date: NaiveDate) -> i64 {
@@ -72,12 +72,21 @@ fn parse_all_id_follows_kotlin_to_int_or_null_unicode_digits() {
     // W4: sel/anchor 双 key 的 id 解析 = toIntOrNull(Unicode Nd 含全角);
     // 增补平面代理半字拒绝; i32 溢出拒绝。
     let mut raw = BTreeMap::new();
-    raw.insert("today_nav_sel_\u{FF14}\u{FF12}".to_string(), PrefValue::Long(100));
-    raw.insert("today_nav_anchor_\u{FF14}\u{FF12}".to_string(), PrefValue::Long(100));
+    raw.insert(
+        "today_nav_sel_\u{FF14}\u{FF12}".to_string(),
+        PrefValue::Long(100),
+    );
+    raw.insert(
+        "today_nav_anchor_\u{FF14}\u{FF12}".to_string(),
+        PrefValue::Long(100),
+    );
     raw.insert("today_nav_sel_\u{1D7D8}".to_string(), PrefValue::Long(7));
     raw.insert("today_nav_anchor_\u{1D7D8}".to_string(), PrefValue::Long(7));
     raw.insert("today_nav_sel_2147483648".to_string(), PrefValue::Long(8));
-    raw.insert("today_nav_anchor_2147483648".to_string(), PrefValue::Long(8));
+    raw.insert(
+        "today_nav_anchor_2147483648".to_string(),
+        PrefValue::Long(8),
+    );
     let parsed = parse_all(&raw);
     assert_eq!(parsed.len(), 1, "仅全角 id 42 合法; 增补平面/溢出拒绝");
     assert_eq!(parsed.get(&42).unwrap().selected_epoch_day, 100);
@@ -90,8 +99,14 @@ fn resolve_target_returns_today_when_nothing_stored() {
 
 #[test]
 fn resolve_target_returns_selected_date_while_anchor_is_current_day() {
-    let e = Entry { selected_epoch_day: today_epoch() + 1, anchor_epoch_day: today_epoch() };
-    assert_eq!(resolve_target_epoch_day(Some(&e), today_epoch()), today_epoch() + 1);
+    let e = Entry {
+        selected_epoch_day: today_epoch() + 1,
+        anchor_epoch_day: today_epoch(),
+    };
+    assert_eq!(
+        resolve_target_epoch_day(Some(&e), today_epoch()),
+        today_epoch() + 1
+    );
 }
 
 #[test]
@@ -100,13 +115,22 @@ fn resolve_target_falls_back_to_today_after_crossing_midnight() {
         selected_epoch_day: epoch_of(d(2026, 9, 10)),
         anchor_epoch_day: epoch_of(d(2026, 9, 8)),
     };
-    assert_eq!(resolve_target_epoch_day(Some(&stale), today_epoch()), today_epoch());
+    assert_eq!(
+        resolve_target_epoch_day(Some(&stale), today_epoch()),
+        today_epoch()
+    );
 }
 
 #[test]
 fn resolve_target_is_defensive_against_future_anchor() {
-    let future = Entry { selected_epoch_day: today_epoch(), anchor_epoch_day: today_epoch() + 5 };
-    assert_eq!(resolve_target_epoch_day(Some(&future), today_epoch()), today_epoch());
+    let future = Entry {
+        selected_epoch_day: today_epoch(),
+        anchor_epoch_day: today_epoch() + 5,
+    };
+    assert_eq!(
+        resolve_target_epoch_day(Some(&future), today_epoch()),
+        today_epoch()
+    );
 }
 
 #[test]
@@ -145,7 +169,10 @@ fn shift_clamps_at_max_forward_offset() {
     for _ in 0..200 {
         e = Some(shift(e.as_ref(), today_epoch(), 1));
     }
-    assert_eq!(e.unwrap().selected_epoch_day, today_epoch() + MAX_ABS_OFFSET_DAYS);
+    assert_eq!(
+        e.unwrap().selected_epoch_day,
+        today_epoch() + MAX_ABS_OFFSET_DAYS
+    );
 }
 
 #[test]
@@ -154,7 +181,10 @@ fn shift_clamps_at_max_backward_offset() {
     for _ in 0..200 {
         e = Some(shift(e.as_ref(), today_epoch(), -1));
     }
-    assert_eq!(e.unwrap().selected_epoch_day, today_epoch() - MAX_ABS_OFFSET_DAYS);
+    assert_eq!(
+        e.unwrap().selected_epoch_day,
+        today_epoch() - MAX_ABS_OFFSET_DAYS
+    );
 }
 
 #[test]
@@ -172,8 +202,14 @@ fn different_widget_ids_keep_independent_selections() {
     let mut state = BTreeMap::new();
     write(&mut state, 42, shift(None, today_epoch(), 1));
     write(&mut state, 43, shift(None, today_epoch(), -1));
-    assert_eq!(read(&state, 42).unwrap().selected_epoch_day, today_epoch() + 1);
-    assert_eq!(read(&state, 43).unwrap().selected_epoch_day, today_epoch() - 1);
+    assert_eq!(
+        read(&state, 42).unwrap().selected_epoch_day,
+        today_epoch() + 1
+    );
+    assert_eq!(
+        read(&state, 43).unwrap().selected_epoch_day,
+        today_epoch() - 1
+    );
 }
 
 #[test]
@@ -181,23 +217,50 @@ fn read_returns_null_when_absent_or_incomplete() {
     assert!(read(&BTreeMap::new(), 42).is_none());
     let mut state = BTreeMap::new();
     state.insert(key_sel(42), today_epoch());
-    assert!(read(&state, 42).is_none(), "只有 sel 缺 anchor → 无效 entry");
+    assert!(
+        read(&state, 42).is_none(),
+        "只有 sel 缺 anchor → 无效 entry"
+    );
 }
 
 #[test]
 fn delete_removes_only_the_target_widget_entry() {
     let mut state = BTreeMap::new();
-    write(&mut state, 42, Entry { selected_epoch_day: today_epoch() + 1, anchor_epoch_day: today_epoch() });
-    write(&mut state, 43, Entry { selected_epoch_day: today_epoch() - 1, anchor_epoch_day: today_epoch() });
+    write(
+        &mut state,
+        42,
+        Entry {
+            selected_epoch_day: today_epoch() + 1,
+            anchor_epoch_day: today_epoch(),
+        },
+    );
+    write(
+        &mut state,
+        43,
+        Entry {
+            selected_epoch_day: today_epoch() - 1,
+            anchor_epoch_day: today_epoch(),
+        },
+    );
     delete(&mut state, 42);
     assert!(read(&state, 42).is_none());
-    assert_eq!(read(&state, 43).unwrap().selected_epoch_day, today_epoch() - 1);
+    assert_eq!(
+        read(&state, 43).unwrap().selected_epoch_day,
+        today_epoch() - 1
+    );
 }
 
 #[test]
 fn write_uses_both_sel_and_anchor_keys() {
     let mut state = BTreeMap::new();
-    write(&mut state, 42, Entry { selected_epoch_day: today_epoch() + 1, anchor_epoch_day: today_epoch() });
+    write(
+        &mut state,
+        42,
+        Entry {
+            selected_epoch_day: today_epoch() + 1,
+            anchor_epoch_day: today_epoch(),
+        },
+    );
     assert!(state.contains_key("today_nav_sel_42"));
     assert!(state.contains_key("today_nav_anchor_42"));
     assert!(!state.contains_key("today_nav_sel_43"));
@@ -234,7 +297,10 @@ fn action_constants_are_distinct_and_well_formed() {
     assert_ne!(ACTION_NEXT_DAY, ACTION_RESET_DAY);
     assert_eq!(ACTION_PREV_DAY, "com.lingion.sleepy.widget.TODAY_NAV_PREV");
     assert_eq!(ACTION_NEXT_DAY, "com.lingion.sleepy.widget.TODAY_NAV_NEXT");
-    assert_eq!(ACTION_RESET_DAY, "com.lingion.sleepy.widget.TODAY_NAV_RESET");
+    assert_eq!(
+        ACTION_RESET_DAY,
+        "com.lingion.sleepy.widget.TODAY_NAV_RESET"
+    );
 }
 
 #[test]
@@ -243,15 +309,24 @@ fn nav_delta_maps_prev_next_and_unknown_actions() {
     assert_eq!(nav_delta(Some(ACTION_NEXT_DAY)), Some(1));
     assert_eq!(nav_delta(Some(ACTION_RESET_DAY)), None);
     assert_eq!(nav_delta(None), None);
-    assert_eq!(nav_delta(Some("android.appwidget.action.APPWIDGET_UPDATE")), None);
+    assert_eq!(
+        nav_delta(Some("android.appwidget.action.APPWIDGET_UPDATE")),
+        None
+    );
 }
 
 #[test]
 fn center_button_toggles_nearest_busy_day_and_today() {
     let today = d(2026, 12, 10);
     let nearest = d(2026, 12, 12);
-    assert_eq!(resolve_center_button_target(nearest, Some(nearest), today), Some(today));
-    assert_eq!(resolve_center_button_target(today, Some(nearest), today), Some(nearest));
+    assert_eq!(
+        resolve_center_button_target(nearest, Some(nearest), today),
+        Some(today)
+    );
+    assert_eq!(
+        resolve_center_button_target(today, Some(nearest), today),
+        Some(nearest)
+    );
     assert_eq!(resolve_center_button_target(today, None, today), None);
 }
 

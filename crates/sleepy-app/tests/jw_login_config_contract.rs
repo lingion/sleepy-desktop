@@ -8,9 +8,9 @@
 
 use sleepy_app::jw_login::config::{
     assemble_sep_xrw, initial_desktop_ua, normalize_submitted_url, registrable_domain,
-    should_inject_viewport, should_use_zf_new_fetch, ssl_bypass_allowed, uri_host,
-    UrlSubmission, DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, FETCH_TIMEOUT_MS,
-    SG_ASSET_TIMEOUT_MS, VIEWPORT_REINJECT_DELAY_MS,
+    should_inject_viewport, should_use_zf_new_fetch, ssl_bypass_allowed, uri_host, UrlSubmission,
+    DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, FETCH_TIMEOUT_MS, SG_ASSET_TIMEOUT_MS,
+    VIEWPORT_REINJECT_DELAY_MS,
 };
 use sleepy_jw::catalog::School;
 
@@ -41,9 +41,15 @@ setTimeout(function(){window.scrollTo(0,0);},0);})()";
 /// onPageFinished 且 url != null; 双注入间隔 300ms。
 #[test]
 fn viewport_injection_gate_all_protocols_desktop_only() {
-    assert!(should_inject_viewport(true, Some("https://jw.example.edu.cn/x")));
+    assert!(should_inject_viewport(
+        true,
+        Some("https://jw.example.edu.cn/x")
+    ));
     assert!(!should_inject_viewport(true, None));
-    assert!(!should_inject_viewport(false, Some("https://sep.ucas.ac.cn/appStore")));
+    assert!(!should_inject_viewport(
+        false,
+        Some("https://sep.ucas.ac.cn/appStore")
+    ));
     assert!(!should_inject_viewport(false, None));
     assert_eq!(VIEWPORT_REINJECT_DELAY_MS, 300);
 }
@@ -196,7 +202,9 @@ fn ssl_bypass_same_registrable_domain_only() {
 fn sep_xrw_assembly_by_school_url_substring() {
     assert!(assemble_sep_xrw("https://sep.ucas.ac.cn/appStore"));
     assert!(assemble_sep_xrw("https://SEP.UCAS.AC.CN/"));
-    assert!(assemble_sep_xrw("https://xkgo.ucas.ac.cn:3000/course/personSchedule"));
+    assert!(assemble_sep_xrw(
+        "https://xkgo.ucas.ac.cn:3000/course/personSchedule"
+    ));
     assert!(!assemble_sep_xrw("https://jw.hfut.edu.cn/"));
 }
 
@@ -226,7 +234,12 @@ fn zf_fetch_routing_declared_and_fingerprints() {
     ] {
         assert!(!should_use_zf_new_fetch(Some("zf_new"), url), "{url}");
     }
-    for path in ["", "/xskbcx.aspx", "/jsxsd/xskb/xskb_list.do", "/jwapp/index"] {
+    for path in [
+        "",
+        "/xskbcx.aspx",
+        "/jsxsd/xskb/xskb_list.do",
+        "/jwapp/index",
+    ] {
         assert!(
             !should_use_zf_new_fetch(Some("zf"), &format!("https://jw.example.edu.cn{path}")),
             "{path}"
@@ -238,9 +251,24 @@ fn zf_fetch_routing_declared_and_fingerprints() {
 /// 大写 hex / 3 位 / 9 位都不命中 (基线正则 [0-9a-f]{4,8} 无 IGNORE_CASE)。
 #[test]
 fn webvpn_hex_regex_substring_lowercase_only() {
-    assert!(should_use_zf_new_fetch(None, "https://v.edu.cn/http/abcd/index"));
-    assert!(should_use_zf_new_fetch(None, "https://v.edu.cn/http/abcdef12/index"));
-    assert!(!should_use_zf_new_fetch(None, "https://v.edu.cn/http/ABCD/index"));
-    assert!(!should_use_zf_new_fetch(None, "https://v.edu.cn/http/abc/index"));
-    assert!(!should_use_zf_new_fetch(None, "https://v.edu.cn/http/abcdef123/index"));
+    assert!(should_use_zf_new_fetch(
+        None,
+        "https://v.edu.cn/http/abcd/index"
+    ));
+    assert!(should_use_zf_new_fetch(
+        None,
+        "https://v.edu.cn/http/abcdef12/index"
+    ));
+    assert!(!should_use_zf_new_fetch(
+        None,
+        "https://v.edu.cn/http/ABCD/index"
+    ));
+    assert!(!should_use_zf_new_fetch(
+        None,
+        "https://v.edu.cn/http/abc/index"
+    ));
+    assert!(!should_use_zf_new_fetch(
+        None,
+        "https://v.edu.cn/http/abcdef123/index"
+    ));
 }

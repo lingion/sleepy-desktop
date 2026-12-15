@@ -39,8 +39,12 @@ pub fn week_runs(week_list: &str) -> Vec<(i32, i32)> {
             continue;
         }
         if p.contains('-') {
-            let Some(s) = c::to_int(c::trim(p.splitn(2, '-').next().unwrap_or(""))) else { continue };
-            let Some(e) = c::to_int(c::trim(p.splitn(2, '-').nth(1).unwrap_or(""))) else { continue };
+            let Some(s) = c::to_int(c::trim(p.splitn(2, '-').next().unwrap_or(""))) else {
+                continue;
+            };
+            let Some(e) = c::to_int(c::trim(p.splitn(2, '-').nth(1).unwrap_or(""))) else {
+                continue;
+            };
             if (1..=30).contains(&s) && (s..=30).contains(&e) {
                 runs.push((s, e));
             }
@@ -102,9 +106,15 @@ fn day_of(ch: char) -> Option<i32> {
 
 /// generateCourseList(:58-107)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(rows) = root.get("data").and_then(Value::as_array) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(rows) = root.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let mut result: Vec<Course> = Vec::new();
     for el in rows {
         let Some(o) = el.as_object() else { continue };
@@ -125,9 +135,15 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             let place = room_of(&str_of(o, &format!("classPlace{i}")));
-            let Some(m) = c::match_entire(CLASS_TIME_PATTERN, &time_raw) else { continue };
-            let Some(day_char) = m[2].chars().next() else { continue };
-            let Some(day) = day_of(day_char) else { continue };
+            let Some(m) = c::match_entire(CLASS_TIME_PATTERN, &time_raw) else {
+                continue;
+            };
+            let Some(day_char) = m[2].chars().next() else {
+                continue;
+            };
+            let Some(day) = day_of(day_char) else {
+                continue;
+            };
             let node_str = &m[3];
             let start_node = if node_str.contains('-') {
                 match c::to_int(c::trim(node_str.splitn(2, '-').next().unwrap_or(""))) {
@@ -154,7 +170,9 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             for (sw, ew) in week_runs(&m[1]) {
-                result.push(Course::new(&name, &place, &teacher, day, start_node, end_node, sw, ew));
+                result.push(Course::new(
+                    &name, &place, &teacher, day, start_node, end_node, sw, ew,
+                ));
             }
         }
     }

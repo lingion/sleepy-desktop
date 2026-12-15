@@ -30,26 +30,16 @@
 /// 其定义是 `1 / (1 - xJ / a)`。11 档,ratio=2.00..5.00。
 pub const K_PRECOMPUTED_VARIABLES: [f32; 22] = [
     // ratio=2.00 (:59)
-    2.00000000, 1.13276676,
-    // ratio=2.10 (:61)
-    2.18349805, 1.20311921,
-    // ratio=2.20 (:63)
-    2.33888662, 1.28698796,
-    // ratio=2.30 (:65)
-    2.48660575, 1.36351941,
-    // ratio=2.40 (:67)
-    2.62226596, 1.44717976,
-    // ratio=2.50 (:69)
-    2.75148990, 1.53385819,
-    // ratio=3.00 (:71)
-    3.36298265, 1.98288283,
-    // ratio=3.50 (:73)
-    4.08649929, 2.23811846,
-    // ratio=4.00 (:75)
-    4.85481134, 2.47563463,
-    // ratio=4.50 (:77)
-    5.62945551, 2.72948597,
-    // ratio=5.00 (:79)
+    2.00000000, 1.13276676, // ratio=2.10 (:61)
+    2.18349805, 1.20311921, // ratio=2.20 (:63)
+    2.33888662, 1.28698796, // ratio=2.30 (:65)
+    2.48660575, 1.36351941, // ratio=2.40 (:67)
+    2.62226596, 1.44717976, // ratio=2.50 (:69)
+    2.75148990, 1.53385819, // ratio=3.00 (:71)
+    3.36298265, 1.98288283, // ratio=3.50 (:73)
+    4.08649929, 2.23811846, // ratio=4.00 (:75)
+    4.85481134, 2.47563463, // ratio=4.50 (:77)
+    5.62945551, 2.72948597, // ratio=5.00 (:79)
     6.43023796, 2.98020421,
 ];
 
@@ -67,32 +57,19 @@ const K_NUM_RECORDS: usize = 11; // :90
 /// 第 0 列为起始切线因子,第 1 列为结束切线因子;n=2..15 共 14 档。
 pub const K_BEZIER_FACTORS: [f32; 28] = [
     // n=2.0 (:98)
-    0.01339448, 0.05994973,
-    // n=3.0 (:100)
-    0.13664115, 0.13592082,
-    // n=4.0 (:102)
-    0.24545546, 0.14099516,
-    // n=5.0 (:104)
-    0.32353151, 0.12808021,
-    // n=6.0 (:106)
-    0.39093068, 0.11726264,
-    // n=7.0 (:108)
-    0.44847800, 0.10808278,
-    // n=8.0 (:110)
-    0.49817452, 0.10026175,
-    // n=9.0 (:112)
-    0.54105583, 0.09344429,
-    // n=10.0 (:114)
-    0.57812578, 0.08748984,
-    // n=11.0 (:116)
-    0.61050961, 0.08224722,
-    // n=12.0 (:118)
-    0.63903989, 0.07759639,
-    // n=13.0 (:120)
-    0.66416338, 0.07346530,
-    // n=14.0 (:122)
-    0.68675338, 0.06974996,
-    // n=15.0 (:124)
+    0.01339448, 0.05994973, // n=3.0 (:100)
+    0.13664115, 0.13592082, // n=4.0 (:102)
+    0.24545546, 0.14099516, // n=5.0 (:104)
+    0.32353151, 0.12808021, // n=6.0 (:106)
+    0.39093068, 0.11726264, // n=7.0 (:108)
+    0.44847800, 0.10808278, // n=8.0 (:110)
+    0.49817452, 0.10026175, // n=9.0 (:112)
+    0.54105583, 0.09344429, // n=10.0 (:114)
+    0.57812578, 0.08748984, // n=11.0 (:116)
+    0.61050961, 0.08224722, // n=12.0 (:118)
+    0.63903989, 0.07759639, // n=13.0 (:120)
+    0.66416338, 0.07346530, // n=14.0 (:122)
+    0.68675338, 0.06974996, // n=15.0 (:124)
     0.70678034, 0.06529512,
 ];
 
@@ -112,19 +89,45 @@ pub const K_EH_CLOSE_ENOUGH: f32 = 1e-3;
 pub const K_CORNER_GAP: f32 = 0.03;
 
 // 查表插值常数的只读访问(契约测试逐值断言用)。
-pub fn k_min_ratio() -> f32 { K_MIN_RATIO }
-pub fn k_first_step_inverse() -> f32 { K_FIRST_STEP_INVERSE }
-pub fn k_first_max_ratio() -> f32 { K_FIRST_MAX_RATIO }
-pub fn k_first_num_records() -> usize { K_FIRST_NUM_RECORDS }
-pub fn k_second_step_inverse() -> f32 { K_SECOND_STEP_INVERSE }
-pub fn k_second_max_ratio() -> f32 { K_SECOND_MAX_RATIO }
-pub fn k_third_n_slope() -> f32 { K_THIRD_N_SLOPE }
-pub fn k_third_kxj_slope() -> f32 { K_THIRD_KXJ_SLOPE }
-pub fn k_num_records() -> usize { K_NUM_RECORDS }
-pub fn k_bezier_num_records() -> usize { K_BEZIER_NUM_RECORDS }
-pub fn k_bezier_step() -> f32 { K_BEZIER_STEP }
-pub fn k_bezier_min_n() -> f32 { K_BEZIER_MIN_N }
-pub fn k_bezier_max_n() -> f32 { K_BEZIER_MAX_N }
+pub fn k_min_ratio() -> f32 {
+    K_MIN_RATIO
+}
+pub fn k_first_step_inverse() -> f32 {
+    K_FIRST_STEP_INVERSE
+}
+pub fn k_first_max_ratio() -> f32 {
+    K_FIRST_MAX_RATIO
+}
+pub fn k_first_num_records() -> usize {
+    K_FIRST_NUM_RECORDS
+}
+pub fn k_second_step_inverse() -> f32 {
+    K_SECOND_STEP_INVERSE
+}
+pub fn k_second_max_ratio() -> f32 {
+    K_SECOND_MAX_RATIO
+}
+pub fn k_third_n_slope() -> f32 {
+    K_THIRD_N_SLOPE
+}
+pub fn k_third_kxj_slope() -> f32 {
+    K_THIRD_KXJ_SLOPE
+}
+pub fn k_num_records() -> usize {
+    K_NUM_RECORDS
+}
+pub fn k_bezier_num_records() -> usize {
+    K_BEZIER_NUM_RECORDS
+}
+pub fn k_bezier_step() -> f32 {
+    K_BEZIER_STEP
+}
+pub fn k_bezier_min_n() -> f32 {
+    K_BEZIER_MIN_N
+}
+pub fn k_bezier_max_n() -> f32 {
+    K_BEZIER_MAX_N
+}
 
 // ---------------------------------------------------------------------
 // 基础几何类型(对应引擎的 TPoint / TSize / TRect / Matrix,:142-364)
@@ -179,7 +182,10 @@ impl Vec {
     pub fn rotate(self, radians: f32) -> Self {
         let cos_a = radians.cos();
         let sin_a = radians.sin();
-        Self::new(self.x * cos_a - self.y * sin_a, self.x * sin_a + self.y * cos_a)
+        Self::new(
+            self.x * cos_a - self.y * sin_a,
+            self.x * sin_a + self.y * cos_a,
+        )
     }
 
     /// `Point::AngleTo`:atan2(Cross, Dot) 单精度(:201)。
@@ -190,31 +196,45 @@ impl Vec {
 
 impl std::ops::Add for Vec {
     type Output = Self;
-    fn add(self, o: Self) -> Self { Self::new(self.x + o.x, self.y + o.y) }
+    fn add(self, o: Self) -> Self {
+        Self::new(self.x + o.x, self.y + o.y)
+    }
 }
 impl std::ops::Sub for Vec {
     type Output = Self;
-    fn sub(self, o: Self) -> Self { Self::new(self.x - o.x, self.y - o.y) }
+    fn sub(self, o: Self) -> Self {
+        Self::new(self.x - o.x, self.y - o.y)
+    }
 }
 impl std::ops::Mul for Vec {
     type Output = Self;
-    fn mul(self, o: Self) -> Self { Self::new(self.x * o.x, self.y * o.y) }
+    fn mul(self, o: Self) -> Self {
+        Self::new(self.x * o.x, self.y * o.y)
+    }
 }
 impl std::ops::Mul<f32> for Vec {
     type Output = Self;
-    fn mul(self, s: f32) -> Self { Self::new(self.x * s, self.y * s) }
+    fn mul(self, s: f32) -> Self {
+        Self::new(self.x * s, self.y * s)
+    }
 }
 impl std::ops::Div for Vec {
     type Output = Self;
-    fn div(self, o: Self) -> Self { Self::new(self.x / o.x, self.y / o.y) }
+    fn div(self, o: Self) -> Self {
+        Self::new(self.x / o.x, self.y / o.y)
+    }
 }
 impl std::ops::Div<Size2> for Vec {
     type Output = Self;
-    fn div(self, o: Size2) -> Self { Self::new(self.x / o.width, self.y / o.height) }
+    fn div(self, o: Size2) -> Self {
+        Self::new(self.x / o.width, self.y / o.height)
+    }
 }
 impl std::ops::Div<f32> for Vec {
     type Output = Self;
-    fn div(self, s: f32) -> Self { Self::new(self.x / s, self.y / s) }
+    fn div(self, s: f32) -> Self {
+        Self::new(self.x / s, self.y / s)
+    }
 }
 
 /// 对应引擎的 `impeller::Size`(Kotlin `Size2`,:205-234)。
@@ -239,7 +259,10 @@ impl Size2 {
 
     /// dart:ui `Size.inflate`:max(0, dimension + delta)(:224-225)。
     pub fn inflate(self, delta: f32) -> Self {
-        Self::new((self.width + delta).max(0.0), (self.height + delta).max(0.0))
+        Self::new(
+            (self.width + delta).max(0.0),
+            (self.height + delta).max(0.0),
+        )
     }
 
     /// dart:ui `Size.deflate` = inflate(-delta)(:228)。
@@ -259,15 +282,21 @@ impl Size2 {
 
 impl std::ops::Mul<f32> for Size2 {
     type Output = Self;
-    fn mul(self, s: f32) -> Self { Self::new(self.width * s, self.height * s) }
+    fn mul(self, s: f32) -> Self {
+        Self::new(self.width * s, self.height * s)
+    }
 }
 impl std::ops::Div for Size2 {
     type Output = Self;
-    fn div(self, o: Self) -> Self { Self::new(self.width / o.width, self.height / o.height) }
+    fn div(self, o: Self) -> Self {
+        Self::new(self.width / o.width, self.height / o.height)
+    }
 }
 impl std::ops::Div<f32> for Size2 {
     type Output = Self;
-    fn div(self, s: f32) -> Self { Self::new(self.width / s, self.height / s) }
+    fn div(self, s: f32) -> Self {
+        Self::new(self.width / s, self.height / s)
+    }
 }
 
 /// 对应引擎的 `impeller::Rect`(Kotlin `Rect2`,:237-295)。
@@ -281,7 +310,12 @@ pub struct Rect2 {
 
 impl Rect2 {
     pub const fn new(left: f32, top: f32, right: f32, bottom: f32) -> Self {
-        Self { left, top, right, bottom }
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     /// `Rect::IsEmpty`:!(left < right && top < bottom)(:244)。
@@ -290,21 +324,41 @@ impl Rect2 {
     }
 
     pub fn is_finite(self) -> bool {
-        self.left.is_finite() && self.top.is_finite() && self.right.is_finite() && self.bottom.is_finite()
+        self.left.is_finite()
+            && self.top.is_finite()
+            && self.right.is_finite()
+            && self.bottom.is_finite()
     }
 
-    pub fn width(self) -> f32 { self.right - self.left }
-    pub fn height(self) -> f32 { self.bottom - self.top }
-    pub fn size(self) -> Size2 { Size2::new(self.width(), self.height()) }
+    pub fn width(self) -> f32 {
+        self.right - self.left
+    }
+    pub fn height(self) -> f32 {
+        self.bottom - self.top
+    }
+    pub fn size(self) -> Size2 {
+        Size2::new(self.width(), self.height())
+    }
 
     pub fn center(self) -> Vec {
-        Vec::new(self.left * 0.5 + self.right * 0.5, self.top * 0.5 + self.bottom * 0.5)
+        Vec::new(
+            self.left * 0.5 + self.right * 0.5,
+            self.top * 0.5 + self.bottom * 0.5,
+        )
     }
 
-    pub fn left_top(self) -> Vec { Vec::new(self.left, self.top) }
-    pub fn right_top(self) -> Vec { Vec::new(self.right, self.top) }
-    pub fn left_bottom(self) -> Vec { Vec::new(self.left, self.bottom) }
-    pub fn right_bottom(self) -> Vec { Vec::new(self.right, self.bottom) }
+    pub fn left_top(self) -> Vec {
+        Vec::new(self.left, self.top)
+    }
+    pub fn right_top(self) -> Vec {
+        Vec::new(self.right, self.top)
+    }
+    pub fn left_bottom(self) -> Vec {
+        Vec::new(self.left, self.bottom)
+    }
+    pub fn right_bottom(self) -> Vec {
+        Vec::new(self.right, self.bottom)
+    }
 
     /// `Rect::GetPositive`:只对空矩形做规范化(:271-281)。
     pub fn get_positive(self) -> Self {
@@ -348,7 +402,10 @@ impl Mat4 {
     fn transform(self, v: Vec) -> Vec {
         let m = self.m;
         let mut w = v.x * m[3] + v.y * m[7] + m[15];
-        let result = Vec::new(v.x * m[0] + v.y * m[4] + m[12], v.x * m[1] + v.y * m[5] + m[13]);
+        let result = Vec::new(
+            v.x * m[0] + v.y * m[4] + m[12],
+            v.x * m[1] + v.y * m[5] + m[13],
+        );
         if w != 0.0 {
             w = 1.0 / w;
         }
@@ -358,10 +415,7 @@ impl Mat4 {
     fn make_translation(t: Vec) -> Self {
         Self {
             m: [
-                1.0, 0.0, 0.0, 0.0,
-                0.0, 1.0, 0.0, 0.0,
-                0.0, 0.0, 1.0, 0.0,
-                t.x, t.y, 0.0, 1.0,
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t.x, t.y, 0.0, 1.0,
             ],
         }
     }
@@ -369,10 +423,7 @@ impl Mat4 {
     fn make_translate_scale(s: Vec, t: Vec) -> Self {
         Self {
             m: [
-                s.x, 0.0, 0.0, 0.0,
-                0.0, s.y, 0.0, 0.0,
-                0.0, 0.0, 1.0, 0.0,
-                t.x, t.y, 0.0, 1.0,
+                s.x, 0.0, 0.0, 0.0, 0.0, s.y, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t.x, t.y, 0.0, 1.0,
             ],
         }
     }
@@ -380,10 +431,7 @@ impl Mat4 {
     /// 交换 x 与 y 的矩阵(:355-362)。
     const K_FLIP: Self = Self {
         m: [
-            0.0, 1.0, 0.0, 0.0,
-            1.0, 0.0, 0.0, 0.0,
-            0.0, 0.0, 1.0, 0.0,
-            0.0, 0.0, 0.0, 1.0,
+            0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
         ],
     };
 }
@@ -455,7 +503,12 @@ impl Radii {
     }
 
     pub fn make_radii(radii: Size2) -> Self {
-        Self { top_left: radii, top_right: radii, bottom_right: radii, bottom_left: radii }
+        Self {
+            top_left: radii,
+            top_right: radii,
+            bottom_right: radii,
+            bottom_left: radii,
+        }
     }
 
     /// `RoundingRadii::Scaled`:在给定矩形内按比例缩小半径,
@@ -473,10 +526,30 @@ impl Radii {
         };
         let size = positive.size();
         let mut scale = 1.0f32;
-        scale = adjust_scale(working.top_left.width, working.top_right.width, size.width, scale);
-        scale = adjust_scale(working.bottom_left.width, working.bottom_right.width, size.width, scale);
-        scale = adjust_scale(working.top_left.height, working.bottom_left.height, size.height, scale);
-        scale = adjust_scale(working.top_right.height, working.bottom_right.height, size.height, scale);
+        scale = adjust_scale(
+            working.top_left.width,
+            working.top_right.width,
+            size.width,
+            scale,
+        );
+        scale = adjust_scale(
+            working.bottom_left.width,
+            working.bottom_right.width,
+            size.width,
+            scale,
+        );
+        scale = adjust_scale(
+            working.top_left.height,
+            working.bottom_left.height,
+            size.height,
+            scale,
+        );
+        scale = adjust_scale(
+            working.top_right.height,
+            working.bottom_right.height,
+            size.height,
+            scale,
+        );
         if scale < 1.0 {
             working = working.scale(scale);
         }
@@ -485,7 +558,11 @@ impl Radii {
 }
 
 fn normalize_empty_to_zero(radii: Size2) -> Size2 {
-    if radii.is_empty() { Size2::new(0.0, 0.0) } else { radii }
+    if radii.is_empty() {
+        Size2::new(0.0, 0.0)
+    } else {
+        radii
+    }
 }
 
 fn adjust_scale(radius1: f32, radius2: f32, dimension: f32, scale: f32) -> f32 {
@@ -543,9 +620,22 @@ pub struct SuperellipseParam {
 /// 路径的一条指令,与引擎的 `PathReceiver` 一一对应(:504-519)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathOp {
-    Move { x: f32, y: f32 },
-    Line { x: f32, y: f32 },
-    Cubic { c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32 },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Line {
+        x: f32,
+        y: f32,
+    },
+    Cubic {
+        c1x: f32,
+        c1y: f32,
+        c2x: f32,
+        c2y: f32,
+        x: f32,
+        y: f32,
+    },
     Close,
 }
 
@@ -556,7 +646,11 @@ pub enum PathOp {
 /// `RoundSuperellipse::MakeRectRadii` + `MakeBoundsRadii`,即真实渲染路径:
 /// 先按矩形缩放半径,再用缩放后的半径构建参数(:529-533)。
 pub fn build_path(bounds: Rect2, radii: Radii) -> std::vec::Vec<PathOp> {
-    let positive = if !bounds.is_finite() { Rect2::new(0.0, 0.0, 0.0, 0.0) } else { bounds.get_positive() };
+    let positive = if !bounds.is_finite() {
+        Rect2::new(0.0, 0.0, 0.0, 0.0)
+    } else {
+        bounds.get_positive()
+    };
     let scaled = Radii::scaled(positive, radii);
     dispatch(make_bounds_radii(positive, scaled))
 }
@@ -587,7 +681,12 @@ pub fn contains(bounds: Rect2, radii: Radii, point: Vec) -> bool {
 /// `RoundSuperellipseParam::MakeBoundsRadii`(:562-584)。
 pub fn make_bounds_radii(bounds: Rect2, radii: Radii) -> SuperellipseParam {
     if radii.are_all_corners_same() && !radii.top_left.is_empty() {
-        let q = compute_quadrant(bounds.center(), bounds.right_top(), radii.top_right, Vec::new(-1.0, 1.0));
+        let q = compute_quadrant(
+            bounds.center(),
+            bounds.right_top(),
+            radii.top_right,
+            Vec::new(-1.0, 1.0),
+        );
         return SuperellipseParam {
             top_right: q,
             bottom_right: q,
@@ -596,16 +695,56 @@ pub fn make_bounds_radii(bounds: Rect2, radii: Radii) -> SuperellipseParam {
             all_corners_same: true,
         };
     }
-    let top_split = split(bounds.left, bounds.right, radii.top_left.width, radii.top_right.width);
-    let right_split = split(bounds.top, bounds.bottom, radii.top_right.height, radii.bottom_right.height);
-    let bottom_split = split(bounds.left, bounds.right, radii.bottom_left.width, radii.bottom_right.width);
-    let left_split = split(bounds.top, bounds.bottom, radii.top_left.height, radii.bottom_left.height);
+    let top_split = split(
+        bounds.left,
+        bounds.right,
+        radii.top_left.width,
+        radii.top_right.width,
+    );
+    let right_split = split(
+        bounds.top,
+        bounds.bottom,
+        radii.top_right.height,
+        radii.bottom_right.height,
+    );
+    let bottom_split = split(
+        bounds.left,
+        bounds.right,
+        radii.bottom_left.width,
+        radii.bottom_right.width,
+    );
+    let left_split = split(
+        bounds.top,
+        bounds.bottom,
+        radii.top_left.height,
+        radii.bottom_left.height,
+    );
 
     SuperellipseParam {
-        top_right: compute_quadrant(Vec::new(top_split, right_split), bounds.right_top(), radii.top_right, Vec::new(1.0, -1.0)),
-        bottom_right: compute_quadrant(Vec::new(bottom_split, right_split), bounds.right_bottom(), radii.bottom_right, Vec::new(1.0, 1.0)),
-        bottom_left: compute_quadrant(Vec::new(bottom_split, left_split), bounds.left_bottom(), radii.bottom_left, Vec::new(-1.0, 1.0)),
-        top_left: compute_quadrant(Vec::new(top_split, left_split), bounds.left_top(), radii.top_left, Vec::new(-1.0, -1.0)),
+        top_right: compute_quadrant(
+            Vec::new(top_split, right_split),
+            bounds.right_top(),
+            radii.top_right,
+            Vec::new(1.0, -1.0),
+        ),
+        bottom_right: compute_quadrant(
+            Vec::new(bottom_split, right_split),
+            bounds.right_bottom(),
+            radii.bottom_right,
+            Vec::new(1.0, 1.0),
+        ),
+        bottom_left: compute_quadrant(
+            Vec::new(bottom_split, left_split),
+            bounds.left_bottom(),
+            radii.bottom_left,
+            Vec::new(-1.0, 1.0),
+        ),
+        top_left: compute_quadrant(
+            Vec::new(top_split, left_split),
+            bounds.left_top(),
+            radii.top_left,
+            Vec::new(-1.0, -1.0),
+        ),
         all_corners_same: false,
     }
 }
@@ -621,8 +760,16 @@ fn split(left: f32, right: f32, ratio_left: f32, ratio_right: f32) -> f32 {
 /// `ReplanceNaNWithDefault`(:601-604;引擎原拼写如此)。
 fn replance_nan_with_default(input: Vec, default_size: Vec) -> Vec {
     Vec::new(
-        if input.x.is_nan() { default_size.x } else { input.x },
-        if input.y.is_nan() { default_size.y } else { input.y },
+        if input.x.is_nan() {
+            default_size.x
+        } else {
+            input.x
+        },
+        if input.y.is_nan() {
+            default_size.y
+        } else {
+            input.y
+        },
     )
 }
 
@@ -709,7 +856,11 @@ fn compute_octant(center: Vec, a: f32, radius: f32) -> Octant {
 
     let point_m = Vec::new(a - g, a - g);
     let point_j = Vec::new(x_j, y_j);
-    let circle_center = if radius == 0.0 { point_m } else { find_circle_center(point_j, point_m, r) };
+    let circle_center = if radius == 0.0 {
+        point_m
+    } else {
+        find_circle_center(point_j, point_m, r)
+    };
     let circle_max_angle = if radius == 0.0 {
         0.0
     } else {
@@ -733,7 +884,11 @@ fn compute_quadrant(center: Vec, corner: Vec, in_radii: Size2, sign: Vec) -> Qua
     let radii = in_radii.abs();
 
     let norm_radius = radii.min_dimension();
-    let forward_scale = if norm_radius == 0.0 { Size2::new(1.0, 1.0) } else { radii / norm_radius };
+    let forward_scale = if norm_radius == 0.0 {
+        Size2::new(1.0, 1.0)
+    } else {
+        radii / norm_radius
+    };
     let norm_half_size = corner_vector.abs() / forward_scale;
     let signed_scale = replance_nan_with_default(corner_vector / norm_half_size, sign);
 
@@ -796,7 +951,10 @@ fn dispatch(param: SuperellipseParam) -> std::vec::Vec<PathOp> {
     let start = param.top_right.offset
         + param.top_right.signed_scale
             * (param.top_right.top.offset + Vec::new(0.0, param.top_right.top.se_a));
-    ops.push(PathOp::Move { x: start.x, y: start.y });
+    ops.push(PathOp::Move {
+        x: start.x,
+        y: start.y,
+    });
 
     if param.all_corners_same {
         add_quadrant(&mut ops, param.top_right, false, Vec::new(1.0, 1.0));
@@ -810,7 +968,10 @@ fn dispatch(param: SuperellipseParam) -> std::vec::Vec<PathOp> {
         add_quadrant(&mut ops, param.top_left, true, Vec::new(1.0, 1.0));
     }
 
-    ops.push(PathOp::Line { x: start.x, y: start.y });
+    ops.push(PathOp::Line {
+        x: start.x,
+        y: start.y,
+    });
     ops.push(PathOp::Close);
     ops
 }
@@ -819,8 +980,12 @@ fn dispatch(param: SuperellipseParam) -> std::vec::Vec<PathOp> {
 fn add_quadrant(ops: &mut std::vec::Vec<PathOp>, param: Quadrant, reverse: bool, scale_sign: Vec) {
     let transform = Mat4::make_translate_scale(param.signed_scale * scale_sign, param.offset);
     if param.top.se_n < 2.0 || param.right.se_n < 2.0 {
-        let corner = transform.transform(param.top.offset + Vec::new(param.top.se_a, param.top.se_a));
-        ops.push(PathOp::Line { x: corner.x, y: corner.y });
+        let corner =
+            transform.transform(param.top.offset + Vec::new(param.top.se_a, param.top.se_a));
+        ops.push(PathOp::Line {
+            x: corner.x,
+            y: corner.y,
+        });
         let p = if !reverse {
             transform.transform(param.right.offset + Vec::new(param.right.se_a, 0.0))
         } else {
@@ -839,7 +1004,13 @@ fn add_quadrant(ops: &mut std::vec::Vec<PathOp>, param: Quadrant, reverse: bool,
 }
 
 /// `RoundSuperellipseBuilder::AddOctant`(:834-872)。
-fn add_octant(ops: &mut std::vec::Vec<PathOp>, param: Octant, reverse: bool, do_flip: bool, external_transform: Mat4) {
+fn add_octant(
+    ops: &mut std::vec::Vec<PathOp>,
+    param: Octant,
+    reverse: bool,
+    do_flip: bool,
+    external_transform: Mat4,
+) {
     let mut transform = external_transform.mul_mat(Mat4::make_translation(param.offset));
     if do_flip {
         transform = transform.mul_mat(Mat4::K_FLIP);
@@ -852,7 +1023,14 @@ fn add_octant(ops: &mut std::vec::Vec<PathOp>, param: Octant, reverse: bool, do_
         let a = transform.transform(p1);
         let b = transform.transform(p2);
         let c = transform.transform(p3);
-        PathOp::Cubic { c1x: a.x, c1y: a.y, c2x: b.x, c2y: b.y, x: c.x, y: c.y }
+        PathOp::Cubic {
+            c1x: a.x,
+            c1y: a.y,
+            c2x: b.x,
+            c2y: b.y,
+            x: c.x,
+            y: c.y,
+        }
     };
     if !reverse {
         ops.push(cubic(se_points[1], se_points[2], se_points[3]));
@@ -907,7 +1085,11 @@ fn superellipse_bezier_factors(n: f32) -> [f32; 2] {
             -0.01 + (-0.9287690322f32).exp() * n.powf(-0.6120901398),
         ];
     }
-    let steps = clamp((n - K_BEZIER_MIN_N) / K_BEZIER_STEP, 0.0, (K_BEZIER_NUM_RECORDS - 1) as f32);
+    let steps = clamp(
+        (n - K_BEZIER_MIN_N) / K_BEZIER_STEP,
+        0.0,
+        (K_BEZIER_NUM_RECORDS - 1) as f32,
+    );
     let left = clamp(steps.floor(), 0.0, (K_BEZIER_NUM_RECORDS - 2) as f32) as usize;
     let frac = steps - left as f32;
 
@@ -939,7 +1121,14 @@ pub fn tessellate_path(ops: &[PathOp], tolerance: f32) -> std::vec::Vec<Vec> {
                 current = Vec::new(x, y);
                 points.push(current);
             }
-            PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+            PathOp::Cubic {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => {
                 let p0 = current;
                 let p1 = Vec::new(c1x, c1y);
                 let p2 = Vec::new(c2x, c2y);
@@ -968,14 +1157,23 @@ fn cubic_at(p0: Vec, p1: Vec, p2: Vec, p3: Vec, t: f32) -> Vec {
 /// density 合法才走圆弧 SDF;返回 dp 半径 = min(r, w/2, h/2)/density。
 /// 非均匀/椭圆圆角返回 None,保留超椭圆独立轮廓。
 pub fn circular_glass_corner_radii(rect: Rect2, radii: Radii, density: f32) -> Option<f32> {
-    let corners = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left];
+    let corners = [
+        radii.top_left,
+        radii.top_right,
+        radii.bottom_right,
+        radii.bottom_left,
+    ];
     let radius = corners[0].width;
     if density <= 0.0
         || !density.is_finite()
         || rect.width() <= 0.0
         || rect.height() <= 0.0
         || corners.iter().any(|c| {
-            !c.width.is_finite() || !c.height.is_finite() || c.width < 0.0 || c.width != c.height || c.width != radius
+            !c.width.is_finite()
+                || !c.height.is_finite()
+                || c.width < 0.0
+                || c.width != c.height
+                || c.width != radius
         })
     {
         return None;
@@ -989,10 +1187,17 @@ pub fn circular_glass_corner_radii(rect: Rect2, radii: Radii, density: f32) -> O
 /// 胶囊沿矩形长轴构建: w>=h 为横胶囊(上下直边+左右半圆),
 /// h>w 为竖胶囊(左右直边+上下半圆);两者均顺时针,首尾闭合。
 pub fn circular_path_points(rect: Rect2, radius: f32, tolerance: f32) -> std::vec::Vec<Vec> {
-    let r = radius.max(0.0).min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let r = radius
+        .max(0.0)
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0);
     let tol = tolerance.max(1e-4);
     // 弦偏差 = r*(1-cos(dtheta/2)) <= tol → dtheta <= 2*acos(1-tol/r)。
-    let dtheta = if r > tol { 2.0 * (1.0 - tol / r).acos() } else { std::f32::consts::PI };
+    let dtheta = if r > tol {
+        2.0 * (1.0 - tol / r).acos()
+    } else {
+        std::f32::consts::PI
+    };
     let steps = (std::f32::consts::PI / dtheta).ceil().max(2.0) as usize;
     let mut points = std::vec::Vec::new();
     if rect.width() >= rect.height() {

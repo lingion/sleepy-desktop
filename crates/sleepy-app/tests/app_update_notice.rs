@@ -4,13 +4,13 @@
 //! UpdateNotifier.kt(进程内只查一次 / 关闭检查不发请求 / clearCache / dismiss 按版本)。
 //! 真实外呼归 CI; 本文件全部 fixture, 零网络。
 
-use sleepy_app::screens::mine::update::{
-    compare_versions, notice_visible, parse_mirror_page, parse_release_json, to_direct_github_url,
-    UpdateInfo,
-};
 use sleepy_app::host::update_notice::{
     build_release_get_request, desktop_abi_asset, fetch_update_info_with, head_request_spec,
     release_request_spec, UpdateNoticeHost,
+};
+use sleepy_app::screens::mine::update::{
+    compare_versions, notice_visible, parse_mirror_page, parse_release_json, to_direct_github_url,
+    UpdateInfo,
 };
 
 // ---- P1-4 偏差4(修复轮1): ABI 兜底对齐基线 else 分支 ----
@@ -29,7 +29,10 @@ fn version_compare_uses_digit_segments_with_zero_padding() {
     assert!(compare_versions("1.1.0", "1.0.69") > 0);
     assert!(compare_versions("v1.2.3", "1.2.3") == 0, "v 前缀剥除");
     assert!(compare_versions("1.2", "1.2.0") == 0, "缺位补 0");
-    assert!(compare_versions("1.2.3-debug", "1.2.3") == 0, "非数字段不参与");
+    assert!(
+        compare_versions("1.2.3-debug", "1.2.3") == 0,
+        "非数字段不参与"
+    );
     assert!(compare_versions("", "0") == 0, "空串 parts=[0]");
     assert!(compare_versions("1.10.0", "1.9.9") > 0, "按数值非字典序");
 }
@@ -39,16 +42,27 @@ fn version_compare_uses_digit_segments_with_zero_padding() {
 #[test]
 fn notice_visible_requires_available_nonblank_and_undismissed() {
     let info = UpdateInfo {
-        version: "1.2.0".into(), changelog: String::new(),
-        download_url: String::new(), is_update_available: true,
+        version: "1.2.0".into(),
+        changelog: String::new(),
+        download_url: String::new(),
+        is_update_available: true,
     };
     assert!(notice_visible(Some(&info), ""));
-    assert!(!notice_visible(Some(&info), "1.2.0"), "同版本已 dismiss 不再显示");
+    assert!(
+        !notice_visible(Some(&info), "1.2.0"),
+        "同版本已 dismiss 不再显示"
+    );
     assert!(notice_visible(Some(&info), "1.1.0"), "新版本自然重新显示");
     assert!(!notice_visible(None, ""));
-    let blank = UpdateInfo { version: "  ".into(), ..info.clone() };
+    let blank = UpdateInfo {
+        version: "  ".into(),
+        ..info.clone()
+    };
     assert!(!notice_visible(Some(&blank), ""), "空白版本不显示");
-    let not_available = UpdateInfo { is_update_available: false, ..info };
+    let not_available = UpdateInfo {
+        is_update_available: false,
+        ..info
+    };
     assert!(!notice_visible(Some(&not_available), ""));
 }
 
@@ -76,7 +90,10 @@ fn release_json_picks_abi_asset_and_rewrites_download_to_mirror() {
     );
     // 同版本不算更新; 缺 asset 时候选拼不出 → 空串(调用方走镜像回退)。
     assert!(!parse_release_json(RELEASE_JSON, "1.2.0", "arm64-v8a").is_update_available);
-    assert_eq!(parse_release_json(RELEASE_JSON, "1.1.0", "x86_64").download_url, "");
+    assert_eq!(
+        parse_release_json(RELEASE_JSON, "1.1.0", "x86_64").download_url,
+        ""
+    );
 }
 
 #[test]
@@ -117,7 +134,11 @@ fn mirror_page_extracts_markdown_body_and_converts_to_markdown() {
     assert!(md.contains("[说明](https://example.com/a)"));
     assert!(!md.contains("ignored"), "只取第一个 markdown-body 块");
     assert!(!md.contains("\n\n\n"), "多余空行收敛");
-    assert_eq!(parse_mirror_page("<html>404</html>", "v1"), "", "无块返回空串");
+    assert_eq!(
+        parse_mirror_page("<html>404</html>", "v1"),
+        "",
+        "无块返回空串"
+    );
 }
 
 // ---- UpdateNotifier 宿主会话态 ----
@@ -126,14 +147,23 @@ fn mirror_page_extracts_markdown_body_and_converts_to_markdown() {
 fn host_checks_once_per_process_and_respects_disabled_switch() {
     let mut host = UpdateNoticeHost::new("");
     let mut calls = 0;
-    host.maybe_check_on_start(true, || { calls += 1; Some(fixture_update()) });
-    host.maybe_check_on_start(true, || { calls += 1; Some(fixture_update()) });
+    host.maybe_check_on_start(true, || {
+        calls += 1;
+        Some(fixture_update())
+    });
+    host.maybe_check_on_start(true, || {
+        calls += 1;
+        Some(fixture_update())
+    });
     assert_eq!(calls, 1, "同一进程只查一次");
     assert!(host.visible());
 
     let mut off = UpdateNoticeHost::new("");
     let mut off_calls = 0;
-    off.maybe_check_on_start(false, || { off_calls += 1; Some(fixture_update()) });
+    off.maybe_check_on_start(false, || {
+        off_calls += 1;
+        Some(fixture_update())
+    });
     assert_eq!(off_calls, 0, "关闭检查不发请求");
     assert!(!off.visible());
 }
@@ -144,7 +174,11 @@ fn host_dismiss_is_version_scoped_and_clear_cache_hides_immediately() {
     host.maybe_check_on_start(true, || Some(fixture_update()));
     assert!(host.visible());
     let dismissed = host.dismiss();
-    assert_eq!(dismissed.as_deref(), Some("1.2.0"), "dismiss 返回待持久化版本");
+    assert_eq!(
+        dismissed.as_deref(),
+        Some("1.2.0"),
+        "dismiss 返回待持久化版本"
+    );
     assert!(!host.visible());
     // 新版本自然重新显示。
     let mut newer = fixture_update();
@@ -170,7 +204,10 @@ fn host_swallows_failed_check_and_keeps_notice_hidden() {
     assert!(!host.visible(), "失败静默, cache 保持空");
     // 失败不置 checked 锁? 基线 inFlight 结束后 _updateAvailable 仍 null → 允许再查。
     let mut calls = 0;
-    host.maybe_check_on_start(true, || { calls += 1; Some(fixture_update()) });
+    host.maybe_check_on_start(true, || {
+        calls += 1;
+        Some(fixture_update())
+    });
     assert_eq!(calls, 1, "上次无结果时后到请求可再查");
     assert!(host.visible());
 }
@@ -231,7 +268,10 @@ fn fetch_blank_tag_constructs_empty_version_without_mirror_fallback() {
     let blank = r#"{"tag_name":"","body":"","assets":[]}"#;
     let info = no_mirror(blank).expect("空 tag 照常构造 UpdateInfo");
     assert_eq!(info.version, "");
-    assert!(!info.is_update_available, "空版本 ifBlank \"0\" 比较 -> 无更新");
+    assert!(
+        !info.is_update_available,
+        "空版本 ifBlank \"0\" 比较 -> 无更新"
+    );
     assert!(!notice_visible(Some(&info), ""), "空版本无红点");
 
     let missing = r#"{"body":""}"#;
@@ -250,12 +290,11 @@ fn fetch_http_failure_falls_back_to_mirror() {
 
 #[test]
 fn fetch_both_sources_failing_returns_none() {
-    let info = fetch_update_info_with(
-        "1.1.0",
-        |_| Err("offline".to_string()),
-        |_| false,
+    let info = fetch_update_info_with("1.1.0", |_| Err("offline".to_string()), |_| false);
+    assert!(
+        info.is_none(),
+        "双源失败静默 None(基线 runCatching 失败静默)"
     );
-    assert!(info.is_none(), "双源失败静默 None(基线 runCatching 失败静默)");
 }
 
 // ---- P1-4 偏差2(修复轮1): 镜像第三候选用本机版名而非远端 tag 版名 ----
@@ -290,7 +329,10 @@ fn fetch_mirror_candidates_use_local_version_name_in_third_form() {
         ],
         "候选序与拼名逐字(legacy 两形态在前, 第三形态本机版名)"
     );
-    assert_eq!(info.download_url, format!("{prefix}Sleepy-v1.1.0-arm64-v8a.apk"));
+    assert_eq!(
+        info.download_url,
+        format!("{prefix}Sleepy-v1.1.0-arm64-v8a.apk")
+    );
     assert_eq!(info.version, "9.9.9", "版本比较仍用远端 tag 版名");
     assert!(info.is_update_available);
 }
@@ -303,7 +345,11 @@ fn release_request_spec_matches_baseline_values() {
     // User-Agent "Sleepy/<BuildConfig.VERSION_NAME>", Accept "application/json,text/html,*/*"。
     let spec = release_request_spec("1.1.0");
     assert_eq!(spec.connect_timeout, std::time::Duration::from_secs(15));
-    assert_eq!(spec.read_timeout, std::time::Duration::from_secs(60), "8s 总超时撤掉, 读超时 60s");
+    assert_eq!(
+        spec.read_timeout,
+        std::time::Duration::from_secs(60),
+        "8s 总超时撤掉, 读超时 60s"
+    );
     assert_eq!(spec.user_agent, "Sleepy/1.1.0");
     assert_eq!(spec.accept, "application/json,text/html,*/*");
 }
@@ -319,12 +365,18 @@ fn built_release_request_carries_headers_and_read_timeout() {
     .expect("request 构造成功");
     assert_eq!(request.method(), reqwest::Method::GET);
     assert_eq!(
-        request.headers().get(reqwest::header::USER_AGENT).map(|v| v.to_str().unwrap()),
+        request
+            .headers()
+            .get(reqwest::header::USER_AGENT)
+            .map(|v| v.to_str().unwrap()),
         Some("Sleepy/1.1.0"),
         "GitHub API 无 UA 直接 403, 主链必须带 UA"
     );
     assert_eq!(
-        request.headers().get(reqwest::header::ACCEPT).map(|v| v.to_str().unwrap()),
+        request
+            .headers()
+            .get(reqwest::header::ACCEPT)
+            .map(|v| v.to_str().unwrap()),
         Some("application/json,text/html,*/*")
     );
     assert_eq!(

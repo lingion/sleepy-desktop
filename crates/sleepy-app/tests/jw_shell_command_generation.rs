@@ -17,10 +17,10 @@ use std::time::Duration;
 
 use sleepy_app::jw_login::config::DESKTOP_VIEWPORT_JS;
 use sleepy_app::jw_login::runtime::ViewportTimer;
+use sleepy_app::jw_login::runtime::{ShellWebView, ViewportScheduler};
 use sleepy_app::jw_login::shell::{
     flush_before_rebuild, GatedChannelViewportScheduler, LoginShellCommand, ShellCommandSink,
 };
-use sleepy_app::jw_login::runtime::{ShellWebView, ViewportScheduler};
 
 #[derive(Default)]
 struct ManualTimer {
@@ -57,7 +57,10 @@ impl ShellWebView for RecordingSink {
 
 impl ShellCommandSink for RecordingSink {
     fn set_cookie(&self, url: &str, value: &str) -> Result<(), String> {
-        self.cookies.lock().unwrap().push((url.to_string(), value.to_string()));
+        self.cookies
+            .lock()
+            .unwrap()
+            .push((url.to_string(), value.to_string()));
         Ok(())
     }
 }
@@ -93,14 +96,17 @@ fn gated_scheduler_delivers_reinject_when_generation_unchanged() {
     timer.fire_all();
     assert_eq!(
         rx.try_recv(),
-        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+        Ok(LoginShellCommand::EvaluateScript(
+            DESKTOP_VIEWPORT_JS.to_string()
+        ))
     );
 }
 
 #[test]
 fn flush_before_rebuild_executes_pending_on_old_sink_then_bumps_generation() {
     let (tx, rx) = channel();
-    tx.send(LoginShellCommand::EvaluateScript("stale-viewport".into())).unwrap();
+    tx.send(LoginShellCommand::EvaluateScript("stale-viewport".into()))
+        .unwrap();
     tx.send(LoginShellCommand::SetCookie {
         url: "https://sep.ucas.ac.cn/a".into(),
         value: "JSESSIONID=x; Path=/".into(),
@@ -113,10 +119,16 @@ fn flush_before_rebuild_executes_pending_on_old_sink_then_bumps_generation() {
     assert_eq!(*old_sink.evaluated.lock().unwrap(), ["stale-viewport"]);
     assert_eq!(
         *old_sink.cookies.lock().unwrap(),
-        [("https://sep.ucas.ac.cn/a".to_string(), "JSESSIONID=x; Path=/".to_string())]
+        [(
+            "https://sep.ucas.ac.cn/a".to_string(),
+            "JSESSIONID=x; Path=/".to_string()
+        )]
     );
     assert_eq!(generation.load(Ordering::SeqCst), 4, "flush 后代次 +1");
-    assert!(rx.try_recv().is_err(), "通道已清空, 旧命令不会 drain 到新 WebView");
+    assert!(
+        rx.try_recv().is_err(),
+        "通道已清空, 旧命令不会 drain 到新 WebView"
+    );
 }
 
 #[test]
@@ -147,7 +159,9 @@ fn m2_end_to_end_flush_plus_gate_keeps_old_generation_off_new_webview() {
     timer.fire_all();
     assert_eq!(
         rx.try_recv(),
-        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+        Ok(LoginShellCommand::EvaluateScript(
+            DESKTOP_VIEWPORT_JS.to_string()
+        ))
     );
 }
 
@@ -156,7 +170,9 @@ fn production_open_and_rebuild_wire_flush_and_gated_scheduler() {
     // GUI 禁跑 → 源扫描锁接线 (对位 jw_shell_sep_protocol_contract 手法)。
     let src = include_str!("../src/jw_login/shell.rs");
     let open_start = src.find("pub fn open_login_webview").expect("open 存在");
-    let rebuild_start = src.find("\npub fn rebuild_login_webview").expect("rebuild 存在");
+    let rebuild_start = src
+        .find("\npub fn rebuild_login_webview")
+        .expect("rebuild 存在");
     let open_body = &src[open_start..rebuild_start];
     let rebuild_body = &src[rebuild_start..];
     assert!(

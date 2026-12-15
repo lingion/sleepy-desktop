@@ -18,13 +18,24 @@ fn snapshot_row_h(env: SchedulePageEnv) -> f32 {
     install_fonts(&ctx);
     let scheme = light_scheme();
     let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(900.0, 1400.0),
+        )),
         ..Default::default()
     };
     let mut row_h = None;
     let mut output = ctx.run_ui(input, |ui| {
         if let Some(snapshot) = show_schedule_page(
-            ui, &scheme, &[course(1)], Some(TJ), &[1], &env, &ScheduleCardStyle::default(), &[], false,
+            ui,
+            &scheme,
+            &[course(1)],
+            Some(TJ),
+            &[1],
+            &env,
+            &ScheduleCardStyle::default(),
+            &[],
+            false,
             |_| 0xFFE57373,
         ) {
             row_h = Some(snapshot.row_h);
@@ -45,7 +56,11 @@ fn session_resets_to_pref_on_table_switch_and_tracks_uncommitted() {
     assert!((s.scale - 2.0).abs() < 1e-6);
     assert!(s.uncommitted(), "捏合后差值 > 0.001");
     // 阈值 0.001: 差 0.0005 不算未提交。
-    let mut t = RowScaleSession { scale: 1.0005, saved: 1.0, ..Default::default() };
+    let mut t = RowScaleSession {
+        scale: 1.0005,
+        saved: 1.0,
+        ..Default::default()
+    };
     assert!(!t.uncommitted());
     // 提交: saved 追平, 返回待落盘值, 未提交态消失。
     assert!((s.commit() - 2.0).abs() < 1e-6);
@@ -65,38 +80,90 @@ fn session_resets_to_pref_on_table_switch_and_tracks_uncommitted() {
 #[test]
 fn pinch_locks_on_vertical_span_and_scales_row_height() {
     let mut g = PinchGesture::default();
-    g.ingest(TouchEvent::Start { id: 1, x: 100.0, y: 100.0 });
-    g.ingest(TouchEvent::Start { id: 2, x: 100.0, y: 200.0 });
+    g.ingest(TouchEvent::Start {
+        id: 1,
+        x: 100.0,
+        y: 100.0,
+    });
+    g.ingest(TouchEvent::Start {
+        id: 2,
+        x: 100.0,
+        y: 200.0,
+    });
     // 起始纵向跨度 100, 横向 0。
     let out = g.update(52.0, 52.0, 1.0);
     assert_eq!(out, PinchOutcome::IDLE, "跨度未变不锁不消费");
     // 纵向拉开到 150 → 锁定, 行高 52 × 1.5 = 78。
-    g.ingest(TouchEvent::Move { id: 2, x: 100.0, y: 250.0 });
+    g.ingest(TouchEvent::Move {
+        id: 2,
+        x: 100.0,
+        y: 250.0,
+    });
     let out = g.update(52.0, 52.0, 1.0);
-    assert_eq!(out, PinchOutcome { row_dp: Some(78.0), consume: true });
+    assert_eq!(
+        out,
+        PinchOutcome {
+            row_dp: Some(78.0),
+            consume: true
+        }
+    );
     // 钳上限 96。
-    g.ingest(TouchEvent::Move { id: 2, x: 100.0, y: 500.0 });
+    g.ingest(TouchEvent::Move {
+        id: 2,
+        x: 100.0,
+        y: 500.0,
+    });
     let out = g.update(78.0, 52.0, 1.0);
     assert_eq!(out.row_dp, Some(96.0));
     // 少于两指 → 重置, 下一帧空闲。
     g.ingest(TouchEvent::End { id: 1 });
     assert_eq!(g.update(96.0, 52.0, 1.0), PinchOutcome::IDLE);
-    g.ingest(TouchEvent::Start { id: 3, x: 100.0, y: 404.0 });
-    assert_eq!(g.update(96.0, 52.0, 1.0), PinchOutcome::IDLE, "重置后以新跨度重起");
+    g.ingest(TouchEvent::Start {
+        id: 3,
+        x: 100.0,
+        y: 404.0,
+    });
+    assert_eq!(
+        g.update(96.0, 52.0, 1.0),
+        PinchOutcome::IDLE,
+        "重置后以新跨度重起"
+    );
 }
 
 #[test]
 fn pinch_small_vertical_motion_does_not_lock_and_horizontal_dominance_only_consumes() {
     let mut g = PinchGesture::default();
-    g.ingest(TouchEvent::Start { id: 1, x: 100.0, y: 100.0 });
-    g.ingest(TouchEvent::Start { id: 2, x: 100.0, y: 200.0 });
+    g.ingest(TouchEvent::Start {
+        id: 1,
+        x: 100.0,
+        y: 100.0,
+    });
+    g.ingest(TouchEvent::Start {
+        id: 2,
+        x: 100.0,
+        y: 200.0,
+    });
     g.update(52.0, 52.0, 1.0);
     // 纵向变化 4dp < 8dp 阈值: 不锁不消费。
-    g.ingest(TouchEvent::Move { id: 2, x: 100.0, y: 204.0 });
+    g.ingest(TouchEvent::Move {
+        id: 2,
+        x: 100.0,
+        y: 204.0,
+    });
     assert_eq!(g.update(52.0, 52.0, 1.0), PinchOutcome::IDLE);
     // 横向拉开 40dp ≥ 8 且 > 纵向×1.25: 只消费, 行高不变。
-    g.ingest(TouchEvent::Move { id: 2, x: 140.0, y: 204.0 });
-    assert_eq!(g.update(52.0, 52.0, 1.0), PinchOutcome { row_dp: None, consume: true });
+    g.ingest(TouchEvent::Move {
+        id: 2,
+        x: 140.0,
+        y: 204.0,
+    });
+    assert_eq!(
+        g.update(52.0, 52.0, 1.0),
+        PinchOutcome {
+            row_dp: None,
+            consume: true
+        }
+    );
 }
 
 #[test]
@@ -106,7 +173,11 @@ fn page_row_height_consumes_session_scale_with_36_96_bounds() {
     let mut env = SchedulePageEnv::default();
     env.row_height_scale = 1.5;
     let scaled = snapshot_row_h(env);
-    assert!((scaled - (plain * 1.5)).abs() < 0.01, "行高 = fit × 会话缩放: {scaled} vs {}", plain * 1.5);
+    assert!(
+        (scaled - (plain * 1.5)).abs() < 0.01,
+        "行高 = fit × 会话缩放: {scaled} vs {}",
+        plain * 1.5
+    );
     assert!(scaled > plain, "捏合放大后行高增大");
     // 上限 96×safeScale。
     env.row_height_scale = 10.0;
@@ -117,5 +188,14 @@ fn page_row_height_consumes_session_scale_with_36_96_bounds() {
 }
 
 fn course(id: i64) -> Course {
-    Course { id, day: 1, start_node: 1, step: 1, start_week: 1, end_week: 20, course_name: "课".into(), ..Course::default() }
+    Course {
+        id,
+        day: 1,
+        start_node: 1,
+        step: 1,
+        start_week: 1,
+        end_week: 20,
+        course_name: "课".into(),
+        ..Course::default()
+    }
 }

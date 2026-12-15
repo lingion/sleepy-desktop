@@ -49,23 +49,25 @@ pub fn course_interval(
     course: &Course,
     nodes: &[sleepy_core::time_table::NodeTime],
 ) -> Option<(NaiveDateTime, NaiveDateTime)> {
-    let start_str = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
-        course.start_time.clone()
-    } else {
-        nodes
-            .iter()
-            .find(|n| n.node == course.start_node)
-            .map(|n| format_hm(n.start))?
-    };
+    let start_str =
+        if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
+            course.start_time.clone()
+        } else {
+            nodes
+                .iter()
+                .find(|n| n.node == course.start_node)
+                .map(|n| format_hm(n.start))?
+        };
     let end_node = course.start_node + course.step - 1;
-    let end_str = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.end_time) {
-        course.end_time.clone()
-    } else {
-        nodes
-            .iter()
-            .find(|n| n.node == end_node)
-            .map(|n| format_hm(n.end))?
-    };
+    let end_str =
+        if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.end_time) {
+            course.end_time.clone()
+        } else {
+            nodes
+                .iter()
+                .find(|n| n.node == end_node)
+                .map(|n| format_hm(n.end))?
+        };
     let start = parse_clock(&start_str)?;
     let end = parse_clock(&end_str)?;
     let start = date.and_time(start);
@@ -99,4 +101,3 @@ pub fn build_dnd_intervals<C: Clock, S: CoursesSource>(
     }
     result
 }
-

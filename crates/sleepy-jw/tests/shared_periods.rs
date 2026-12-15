@@ -20,21 +20,29 @@ use sleepy_jw::ecupl::{
 use sleepy_jw::orgjson::strict_object;
 
 fn object(entries: Vec<(&str, Value)>) -> Value {
-    Value::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    Value::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 fn array(items: Vec<Value>) -> Value {
     Value::Array(items)
 }
+use serde_json::Value;
 use sleepy_jw::periods::{confirmation_rows, resolve, resolve_at, shsmu_periods};
 use sleepy_jw::script::grammar::java_s;
-use serde_json::Value;
 
 type Row = (i32, String, String);
 type IRow = (i32, &'static str, &'static str);
 
 fn rows(pairs: &[IRow]) -> Vec<Row> {
-    pairs.iter().map(|&(i, a, b)| (i, a.to_string(), b.to_string())).collect()
+    pairs
+        .iter()
+        .map(|&(i, a, b)| (i, a.to_string(), b.to_string()))
+        .collect()
 }
 
 fn clocks(times: &[&str]) -> Vec<Row> {
@@ -53,9 +61,19 @@ fn clocks(times: &[&str]) -> Vec<Row> {
 #[test]
 fn complete_source_periods_survive_when_courses_end_at_fourth_period() {
     let declared = clocks(&[
-        "08:30-09:15", "09:25-10:10", "10:30-11:15", "11:25-12:10", "12:20-13:05",
-        "13:05-13:50", "14:00-14:45", "14:55-15:40", "16:00-16:45", "16:55-17:40",
-        "19:00-19:45", "19:55-20:40", "20:40-21:25",
+        "08:30-09:15",
+        "09:25-10:10",
+        "10:30-11:15",
+        "11:25-12:10",
+        "12:20-13:05",
+        "13:05-13:50",
+        "14:00-14:45",
+        "14:55-15:40",
+        "16:00-16:45",
+        "16:55-17:40",
+        "19:00-19:45",
+        "19:55-20:40",
+        "20:40-21:25",
     ]);
     let out = confirmation_rows(4, &declared);
     assert_eq!(out.len(), 13);
@@ -86,7 +104,10 @@ fn later_course_still_gets_an_editable_row_without_fabricated_time() {
 fn no_source_clocks_retain_only_course_range() {
     assert_eq!(
         confirmation_rows(2, &[]),
-        vec![(1, String::new(), String::new()), (2, String::new(), String::new())]
+        vec![
+            (1, String::new(), String::new()),
+            (2, String::new(), String::new())
+        ]
     );
     assert!(confirmation_rows(0, &[]).is_empty());
 }
@@ -94,13 +115,21 @@ fn no_source_clocks_retain_only_course_range() {
 #[test]
 fn source_order_cannot_change_printed_node_order() {
     let out = confirmation_rows(1, &rows(&[(3, "10:00", "10:45"), (1, "08:00", "08:45")]));
-    assert_eq!(out, rows(&[(1, "08:00", "08:45"), (2, "", ""), (3, "10:00", "10:45")]));
+    assert_eq!(
+        out,
+        rows(&[(1, "08:00", "08:45"), (2, "", ""), (3, "10:00", "10:45")])
+    );
 }
 
 // ---- JwSourcePeriodsTest, 4 cases verbatim ----
 
 fn fstvc_resolve(name: &str, class: &str) -> Vec<Row> {
-    resolve(&format!(r#"[{{"skbjmc":"{class}"}}]"#), Some("fstvc"), name, &[])
+    resolve(
+        &format!(r#"[{{"skbjmc":"{class}"}}]"#),
+        Some("fstvc"),
+        name,
+        &[],
+    )
 }
 
 #[test]
@@ -126,14 +155,20 @@ fn gdbh_source_has_ten_clock_periods_even_when_course_data_uses_twelve() {
     let nodes: Vec<i32> = periods.iter().map(|r| r.0).collect();
     assert_eq!(nodes, (1..=10).collect::<Vec<_>>());
     assert_eq!(periods[0], (1, "08:25".into(), "09:10".into()));
-    assert_eq!(periods.last().unwrap(), &(10, "20:35".into(), "21:20".into()));
+    assert_eq!(
+        periods.last().unwrap(),
+        &(10, "20:35".into(), "21:20".into())
+    );
 }
 
 #[test]
 fn captured_current_period_table_always_takes_precedence_over_apk_defaults() {
     let actual = rows(&[(1, "09:00", "09:45"), (2, "10:00", "10:45")]);
     for ty in ["gdbh", "fstvc", "unknown"] {
-        assert_eq!(resolve("[]", Some(ty), "福州软件职业技术学院", &actual), actual);
+        assert_eq!(
+            resolve("[]", Some(ty), "福州软件职业技术学院", &actual),
+            actual
+        );
     }
     assert!(resolve("[]", Some("unknown"), "", &[]).is_empty());
 }
@@ -141,14 +176,29 @@ fn captured_current_period_table_always_takes_precedence_over_apk_defaults() {
 #[test]
 fn wist_defaults_require_its_school_identity_and_preserve_all_twelve_clocks() {
     let expected = clocks(&[
-        "08:10-08:55", "09:05-09:50", "10:10-10:55", "11:05-11:50", "12:30-13:10",
-        "13:20-14:00", "14:00-14:45", "14:55-15:40", "16:00-16:45", "16:55-17:40",
-        "19:00-19:45", "19:55-20:40",
+        "08:10-08:55",
+        "09:05-09:50",
+        "10:10-10:55",
+        "11:05-11:50",
+        "12:30-13:10",
+        "13:20-14:00",
+        "14:00-14:45",
+        "14:55-15:40",
+        "16:00-16:45",
+        "16:55-17:40",
+        "19:00-19:45",
+        "19:55-20:40",
     ]);
-    assert_eq!(resolve("", Some("wist"), "武汉船舶职业技术学院（主校区）", &[]), expected);
+    assert_eq!(
+        resolve("", Some("wist"), "武汉船舶职业技术学院（主校区）", &[]),
+        expected
+    );
     assert!(resolve("", Some("wist"), "其他学校", &[]).is_empty());
     let captured = rows(&[(1, "07:00", "07:45")]);
-    assert_eq!(resolve("", Some("wist"), "武汉船舶职业技术学院", &captured), captured);
+    assert_eq!(
+        resolve("", Some("wist"), "武汉船舶职业技术学院", &captured),
+        captured
+    );
 }
 
 // ---- JwUndergradCSourcePeriodsTest, 4 cases verbatim ----
@@ -166,9 +216,18 @@ fn lngd_all_twelve_explicit_source_periods() {
     assert_eq!(
         resolve("", Some("lngd"), "", &[]),
         clocks(&[
-            "08:20-09:05", "09:15-10:00", "10:10-10:55", "11:05-11:50", "13:20-14:05",
-            "14:15-15:00", "15:10-15:55", "16:05-16:50", "17:15-18:00", "18:10-18:55",
-            "19:05-19:50", "20:00-20:45",
+            "08:20-09:05",
+            "09:15-10:00",
+            "10:10-10:55",
+            "11:05-11:50",
+            "13:20-14:05",
+            "14:15-15:00",
+            "15:10-15:55",
+            "16:05-16:50",
+            "17:15-18:00",
+            "18:10-18:55",
+            "19:05-19:50",
+            "20:00-20:45",
         ])
     );
 }
@@ -178,9 +237,19 @@ fn yzzy_thirteen_periods_keep_afternoon_boundary_and_evening_gap() {
     assert_eq!(
         resolve("", Some("yzzy"), "", &[]),
         clocks(&[
-            "08:00-08:40", "08:50-09:30", "09:40-10:20", "10:30-11:10", "11:20-12:00",
-            "12:50-13:30", "13:40-14:20", "14:30-15:10", "15:20-16:00", "16:10-16:50",
-            "17:00-17:40", "19:30-20:10", "20:20-21:00",
+            "08:00-08:40",
+            "08:50-09:30",
+            "09:40-10:20",
+            "10:30-11:10",
+            "11:20-12:00",
+            "12:50-13:30",
+            "13:40-14:20",
+            "14:30-15:10",
+            "15:20-16:00",
+            "16:10-16:50",
+            "17:00-17:40",
+            "19:30-20:10",
+            "20:20-21:00",
         ])
     );
 }
@@ -190,9 +259,20 @@ fn thu_fourteen_source_periods_and_foreign_types_remain_empty() {
     assert_eq!(
         resolve("", Some("thu"), "", &[]),
         clocks(&[
-            "08:00-08:45", "08:50-09:35", "09:50-10:35", "10:40-11:25", "11:30-12:15",
-            "13:30-14:15", "14:20-15:05", "15:20-16:05", "16:10-16:55", "17:05-17:50",
-            "17:55-18:40", "19:20-20:05", "20:10-20:55", "21:00-21:45",
+            "08:00-08:45",
+            "08:50-09:35",
+            "09:50-10:35",
+            "10:40-11:25",
+            "11:30-12:15",
+            "13:30-14:15",
+            "14:20-15:05",
+            "15:20-16:05",
+            "16:10-16:55",
+            "17:05-17:50",
+            "17:55-18:40",
+            "19:20-20:05",
+            "20:10-20:55",
+            "21:00-21:45",
         ])
     );
     assert!(resolve("", Some("unknown"), "", &[]).is_empty());
@@ -211,10 +291,7 @@ fn unit(index: i64, start: i64, end: i64) -> Value {
 
 fn payload(units: Value) -> String {
     object(vec![
-        (
-            "timeTableLayout",
-            object(vec![("courseUnitList", units)]),
-        ),
+        ("timeTableLayout", object(vec![("courseUnitList", units)])),
         (
             "studentTableVms",
             array(vec![object(vec![(
@@ -230,10 +307,18 @@ fn payload(units: Value) -> String {
 }
 
 const AHU_EXPECTED: &[IRow] = &[
-    (1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45"),
-    (4, "10:55", "11:40"), (5, "12:00", "12:45"), (6, "12:55", "13:40"),
-    (7, "14:00", "14:45"), (8, "14:55", "15:40"), (9, "16:00", "16:45"),
-    (10, "16:55", "17:40"), (11, "19:00", "19:45"), (12, "20:00", "20:45"),
+    (1, "08:00", "08:45"),
+    (2, "08:55", "09:40"),
+    (3, "10:00", "10:45"),
+    (4, "10:55", "11:40"),
+    (5, "12:00", "12:45"),
+    (6, "12:55", "13:40"),
+    (7, "14:00", "14:45"),
+    (8, "14:55", "15:40"),
+    (9, "16:00", "16:45"),
+    (10, "16:55", "17:40"),
+    (11, "19:00", "19:45"),
+    (12, "20:00", "20:45"),
     (13, "21:30", "22:15"),
 ];
 
@@ -285,7 +370,10 @@ fn ahu_accepts_integer_strings_but_does_not_invent_school_default_times() {
         r#"{"timeTableLayout":{}}"#,
         r#"{"timeTableLayout":{"courseUnitList":[]}}"#,
     ] {
-        assert!(resolve(source, Some("eams5"), "安徽大学", &[]).is_empty(), "{source}");
+        assert!(
+            resolve(source, Some("eams5"), "安徽大学", &[]).is_empty(),
+            "{source}"
+        );
     }
 }
 
@@ -295,9 +383,18 @@ fn ahu_rejects_the_whole_matrix_when_any_row_or_required_column_is_invalid() {
         Value::Null,
         Value::from("bad-row"),
         array(vec![]),
-        object(vec![("startTime", Value::from(900)), ("endTime", Value::from(945))]),
-        object(vec![("indexNo", Value::from(2)), ("endTime", Value::from(945))]),
-        object(vec![("indexNo", Value::from(2)), ("startTime", Value::from(900))]),
+        object(vec![
+            ("startTime", Value::from(900)),
+            ("endTime", Value::from(945)),
+        ]),
+        object(vec![
+            ("indexNo", Value::from(2)),
+            ("endTime", Value::from(945)),
+        ]),
+        object(vec![
+            ("indexNo", Value::from(2)),
+            ("startTime", Value::from(900)),
+        ]),
         object(vec![
             ("indexNo", Value::from(true)),
             ("startTime", Value::from(900)),
@@ -328,7 +425,13 @@ fn ahu_rejects_the_whole_matrix_when_any_row_or_required_column_is_invalid() {
 
 #[test]
 fn ahu_rejects_invalid_clock_ranges_instead_of_returning_the_remaining_rows() {
-    for (start, end) in [(960, 1045), (2400, 2445), (-100, 945), (900, 900), (945, 900)] {
+    for (start, end) in [
+        (960, 1045),
+        (2400, 2445),
+        (-100, 945),
+        (900, 900),
+        (945, 900),
+    ] {
         let matrix = array(vec![unit(1, 800, 845), unit(2, start, end)]);
         assert!(
             resolve(&payload(matrix), Some("eams5"), "安徽大学", &[]).is_empty(),
@@ -351,7 +454,12 @@ fn ahu_rejects_duplicate_or_invalid_explicit_indices_for_the_whole_matrix() {
 #[test]
 fn ahu_retains_the_shared_resource_boundary_and_rejects_oversized_matrices() {
     assert_eq!(
-        resolve(&payload(array(vec![unit(366, 800, 845)])), Some("eams5"), "安徽大学", &[]),
+        resolve(
+            &payload(array(vec![unit(366, 800, 845)])),
+            Some("eams5"),
+            "安徽大学",
+            &[]
+        ),
         rows(&[(366, "08:00", "08:45")])
     );
     let oversized = array((1..=367).map(|i| unit(i, 800, 845)).collect());
@@ -371,7 +479,12 @@ fn ecupl_page(matrix: &str) -> String {
 const ECUPL_MATRIX: &str = "[800,845],[900,945],[1900,1945],[1955,2040]";
 
 fn ecupl_expected() -> Vec<Row> {
-    rows(&[(1, "08:00", "08:45"), (2, "09:00", "09:45"), (3, "19:00", "19:45"), (4, "19:55", "20:40")])
+    rows(&[
+        (1, "08:00", "08:45"),
+        (2, "09:00", "09:45"),
+        (3, "19:00", "19:45"),
+        (4, "19:55", "20:40"),
+    ])
 }
 
 #[test]
@@ -399,7 +512,13 @@ fn ecupl_script_invalid_or_incomplete_matrix_rejects_whole_group_without_renumbe
         "[800,845],[2400,2445]",
     ] {
         assert!(
-            resolve(&ecupl_page(matrix), Some("ecupl_script"), "华东政法大学", &[]).is_empty(),
+            resolve(
+                &ecupl_page(matrix),
+                Some("ecupl_script"),
+                "华东政法大学",
+                &[]
+            )
+            .is_empty(),
             "{matrix}"
         );
         assert!(script_generate(&ecupl_page(matrix)).is_empty(), "{matrix}");
@@ -409,9 +528,16 @@ fn ecupl_script_invalid_or_incomplete_matrix_rejects_whole_group_without_renumbe
 #[test]
 fn ecupl_script_preserves_original_indices_beyond_thirty_including_unused_tail_periods() {
     let matrix = vec!["[800,845]"; 32].join(",");
-    let expected: Vec<Row> = (1..=32).map(|i| (i, "08:00".into(), "08:45".into())).collect();
+    let expected: Vec<Row> = (1..=32)
+        .map(|i| (i, "08:00".into(), "08:45".into()))
+        .collect();
     assert_eq!(
-        resolve(&ecupl_page(&matrix), Some("ecupl_script"), "华东政法大学", &[]),
+        resolve(
+            &ecupl_page(&matrix),
+            Some("ecupl_script"),
+            "华东政法大学",
+            &[]
+        ),
         expected
     );
 }
@@ -420,7 +546,12 @@ fn ecupl_script_preserves_original_indices_beyond_thirty_including_unused_tail_p
 fn ecupl_script_captured_periods_and_declared_protocol_boundary_remain_authoritative() {
     let captured = rows(&[(1, "10:00", "10:45")]);
     assert_eq!(
-        resolve(&ecupl_page(ECUPL_MATRIX), Some("ecupl_script"), "华东政法大学", &captured),
+        resolve(
+            &ecupl_page(ECUPL_MATRIX),
+            Some("ecupl_script"),
+            "华东政法大学",
+            &captured
+        ),
         captured
     );
     assert!(resolve(&ecupl_page(ECUPL_MATRIX), Some("qz"), "", &[]).is_empty());
@@ -448,17 +579,35 @@ fn ecupl_table(times: &[&str]) -> String {
 fn annual_time_columns_reach_the_import_confirmation_resolver() {
     let source = ecupl_table(&["8:00 - 8:45", "08:55-09:40", "10:00-10:45"])
         + "<table class='listTable'><tr><td>课程名</td><td>教师</td></tr></table>";
-    let expected = rows(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]);
+    let expected = rows(&[
+        (1, "08:00", "08:45"),
+        (2, "08:55", "09:40"),
+        (3, "10:00", "10:45"),
+    ]);
     for ty in ["ecupl", "ecupl_super"] {
-        assert_eq!(resolve(&source, Some(ty), "华东政法大学", &[]), expected, "{ty}");
+        assert_eq!(
+            resolve(&source, Some(ty), "华东政法大学", &[]),
+            expected,
+            "{ty}"
+        );
     }
 }
 
 #[test]
 fn broken_header_cannot_shift_later_period_numbers_or_borrow_another_table() {
-    for value in ["坏时间", "24:00-24:45", "08:60-09:40", "09:00-08:45", "08:00-08:00"] {
-        let source = ecupl_table(&["08:00-08:45", value, "10:00-10:45"]) + &ecupl_table(&["11:00-11:45"]);
-        assert!(resolve(&source, Some("ecupl"), "", &[]).is_empty(), "{value}");
+    for value in [
+        "坏时间",
+        "24:00-24:45",
+        "08:60-09:40",
+        "09:00-08:45",
+        "08:00-08:00",
+    ] {
+        let source =
+            ecupl_table(&["08:00-08:45", value, "10:00-10:45"]) + &ecupl_table(&["11:00-11:45"]);
+        assert!(
+            resolve(&source, Some("ecupl"), "", &[]).is_empty(),
+            "{value}"
+        );
     }
     let metadata = ecupl_table(&["课程名称", "教师"]) + &ecupl_table(&["08:00-08:45"]);
     assert!(resolve(&metadata, Some("ecupl"), "", &[]).is_empty());
@@ -480,7 +629,10 @@ fn every_declared_time_column_keeps_its_original_section_index() {
     let actual = resolve(&source, Some("ecupl"), "", &[]);
     let nodes: Vec<i32> = actual.iter().map(|r| r.0).collect();
     assert_eq!(nodes, (1..=32).collect::<Vec<_>>());
-    assert_eq!(actual.last().unwrap(), &(32, "08:00".into(), "08:45".into()));
+    assert_eq!(
+        actual.last().unwrap(),
+        &(32, "08:00".into(), "08:45".into())
+    );
 }
 
 // ---- JwEcuplMixedSourcePeriodsTest, 5 cases verbatim ----
@@ -504,8 +656,12 @@ fn mixed_page(last_annual_clock: &str) -> String {
 
 fn annual_periods() -> Vec<Row> {
     rows(&[
-        (1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45"),
-        (4, "10:55", "11:40"), (5, "13:00", "13:45"), (6, "13:55", "14:40"),
+        (1, "08:00", "08:45"),
+        (2, "08:55", "09:40"),
+        (3, "10:00", "10:45"),
+        (4, "10:55", "11:40"),
+        (5, "13:00", "13:45"),
+        (6, "13:55", "14:40"),
     ])
 }
 
@@ -526,7 +682,11 @@ fn successful_annual_courses_keep_their_own_periods_when_another_script_table_is
     let names: Vec<&str> = generated.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, vec!["脚本课"]);
     for ty in ["ecupl", "ecupl_super"] {
-        assert_eq!(resolve(&source, Some(ty), "华东政法大学", &[]), annual_periods(), "{ty}");
+        assert_eq!(
+            resolve(&source, Some(ty), "华东政法大学", &[]),
+            annual_periods(),
+            "{ty}"
+        );
     }
 }
 
@@ -539,7 +699,10 @@ fn selected_annual_courses_cannot_borrow_another_script_table_when_annual_clocks
     let names: Vec<&str> = generated.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, vec!["脚本课"]);
     for ty in ["ecupl", "ecupl_super"] {
-        assert!(resolve(&source, Some(ty), "华东政法大学", &[]).is_empty(), "{ty}");
+        assert!(
+            resolve(&source, Some(ty), "华东政法大学", &[]).is_empty(),
+            "{ty}"
+        );
     }
 }
 
@@ -556,8 +719,14 @@ fn renamed_annual_bindings_still_select_annual_periods() {
     source = replace_word(&source, "unitCount", "每日节数");
     source = replace_word(&source, "index", "时段");
     source = source.replace("年度表.marshalTable", "年度表 . marshalTable");
-    assert_eq!(resolve(&source, Some("ecupl"), "华东政法大学", &[]), annual_periods());
-    assert_eq!(resolve(&source, Some("ecupl_super"), "华东政法大学", &[]), annual_periods());
+    assert_eq!(
+        resolve(&source, Some("ecupl"), "华东政法大学", &[]),
+        annual_periods()
+    );
+    assert_eq!(
+        resolve(&source, Some("ecupl_super"), "华东政法大学", &[]),
+        annual_periods()
+    );
 }
 
 #[test]
@@ -571,7 +740,11 @@ fn unrelated_marshal_call_cannot_classify_an_annual_activity_from_another_script
     let expected = script_source_periods(&source);
     assert!(!expected.is_empty());
     for ty in ["ecupl", "ecupl_super"] {
-        assert_eq!(resolve(&source, Some(ty), "华东政法大学", &[]), expected, "{ty}");
+        assert_eq!(
+            resolve(&source, Some(ty), "华东政法大学", &[]),
+            expected,
+            "{ty}"
+        );
     }
 }
 
@@ -583,7 +756,10 @@ fn annual_activity_can_use_its_table_marshal_call_from_another_script() {
     );
     assert_eq!(annual_generate(&source), vec![annual_course()]);
     assert_eq!(super_generate(&source), vec![annual_course()]);
-    assert_eq!(resolve(&source, Some("ecupl"), "华东政法大学", &[]), annual_periods());
+    assert_eq!(
+        resolve(&source, Some("ecupl"), "华东政法大学", &[]),
+        annual_periods()
+    );
 }
 
 // ---- Static fixture anchor: ecupl_script_sample.html (brief deliverable 4) ----
@@ -609,11 +785,12 @@ fn fixture_r5_new_course_table_matches_across_newlines() {
 fn fixture_r6_time_pair_regex_finds_at_least_12_pairs() {
     let re = fancy_regex::Regex::new(&java_s(RE_TIME_PAIR)).unwrap();
     let sample = script_sample();
-    let pairs: Vec<_> = re
-        .captures_iter(&sample)
-        .map(|c| c.unwrap())
-        .collect();
-    assert!(pairs.len() >= 12, "expected at least 12 pairs, got {}", pairs.len());
+    let pairs: Vec<_> = re.captures_iter(&sample).map(|c| c.unwrap()).collect();
+    assert!(
+        pairs.len() >= 12,
+        "expected at least 12 pairs, got {}",
+        pairs.len()
+    );
     assert_eq!(pairs[0].get(1).unwrap().as_str(), "800");
     assert_eq!(pairs[0].get(2).unwrap().as_str(), "845");
 }
@@ -651,18 +828,26 @@ fn fixture_code_with_out_of_class_characters_keeps_raw_name() {
     let ascii = script_generate(&base);
     assert_eq!(ascii.len(), 4);
     assert!(
-        ascii.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法"),
+        ascii
+            .iter()
+            .filter(|c| c.teacher == "张教授")
+            .all(|c| c.name == "民法"),
         "ASCII code strips suffix"
     );
     let cjk = script_generate(&sample.replace("民法(总则)", "民法(总1)"));
     assert_eq!(cjk.len(), 4);
     assert!(
-        cjk.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法(总1)"),
+        cjk.iter()
+            .filter(|c| c.teacher == "张教授")
+            .all(|c| c.name == "民法(总1)"),
         "CJK code keeps rawName"
     );
     let spaced = script_generate(&sample.replace("民法(总则)", "民法(A 1)"));
     assert!(
-        spaced.iter().filter(|c| c.teacher == "张教授").all(|c| c.name == "民法(A 1)"),
+        spaced
+            .iter()
+            .filter(|c| c.teacher == "张教授")
+            .all(|c| c.name == "民法(A 1)"),
         "space keeps rawName"
     );
 }
@@ -679,7 +864,9 @@ fn fixture_sparse_decimal_bitmap_retains_gaps_and_date_offset() {
         .iter()
         .flat_map(|c| {
             let step = if c.course_type == 0 { 1 } else { 2 };
-            (c.start_week..=c.end_week).step_by(step).collect::<Vec<_>>()
+            (c.start_week..=c.end_week)
+                .step_by(step)
+                .collect::<Vec<_>>()
         })
         .collect();
     assert_eq!(weeks, vec![2, 4, 6]);
@@ -709,7 +896,10 @@ fn fixture_confidence_and_isolation() {
     .count();
     assert!(hits >= 3, "expected confidence >= 80, hits {hits}");
 
-    for empty in ["<html><body></body></html>", "<html><body><script>alert('hello');</script></body></html>"] {
+    for empty in [
+        "<html><body></body></html>",
+        "<html><body><script>alert('hello');</script></body></html>",
+    ] {
         assert!(script_generate(empty).is_empty());
         assert!(!re_table.is_match(empty).unwrap());
         assert_eq!(re_pair.captures_iter(empty).count(), 0);
@@ -741,7 +931,12 @@ fn details_table_requires_all_five_headers_and_finite_credit() {
     let map: IndexMap<String, Details> = details(good);
     assert_eq!(
         map.get("C9"),
-        Some(&Details { name: "课名".into(), teacher: "师".into(), credit: 2.5, note: "备注文".into() })
+        Some(&Details {
+            name: "课名".into(),
+            teacher: "师".into(),
+            credit: 2.5,
+            note: "备注文".into()
+        })
     );
     let bad_credit = good.replace("2.5", "NaN");
     assert_eq!(details(&bad_credit).get("C9").unwrap().credit, 0.0);
@@ -780,18 +975,46 @@ fn nwpu_post_tables_pick_campus_then_season() {
     };
     // 长安占优 → 长安表, 与月份无关。
     let changan = page(&["长安 08:30", "长安 09:25", "友谊 08:00"]);
-    let rows_jan = resolve_at(&changan, Some("nwpu_post"), "西北工业大学", &[], NaiveDate::from_ymd_opt(2026, 1, 10).unwrap());
+    let rows_jan = resolve_at(
+        &changan,
+        Some("nwpu_post"),
+        "西北工业大学",
+        &[],
+        NaiveDate::from_ymd_opt(2026, 1, 10).unwrap(),
+    );
     assert_eq!(rows_jan[0], (1, "08:30".into(), "09:15".into()));
     assert_eq!(rows_jan.len(), 13);
     // 友谊占优 → 夏季表(5..9月) vs 冬季表。
     let youyi = page(&["友谊 08:00", "友谊 09:00"]);
-    let summer = resolve_at(&youyi, Some("nwpu_post"), "西北工业大学", &[], NaiveDate::from_ymd_opt(2026, 7, 1).unwrap());
-    let winter = resolve_at(&youyi, Some("nwpu_post"), "西北工业大学", &[], NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
+    let summer = resolve_at(
+        &youyi,
+        Some("nwpu_post"),
+        "西北工业大学",
+        &[],
+        NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
+    );
+    let winter = resolve_at(
+        &youyi,
+        Some("nwpu_post"),
+        "西北工业大学",
+        &[],
+        NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+    );
     assert_eq!(summer[4], (5, "12:10".into(), "13:10".into()));
     assert_eq!(winter[4], (5, "12:10".into(), "13:00".into()));
-    assert_eq!(summer.last().unwrap(), &(13, "20:40".into(), "21:25".into()));
+    assert_eq!(
+        summer.last().unwrap(),
+        &(13, "20:40".into(), "21:25".into())
+    );
     // 无表/无时间列 → 空。
-    assert!(resolve_at("<html></html>", Some("nwpu_post"), "", &[], NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()).is_empty());
+    assert!(resolve_at(
+        "<html></html>",
+        Some("nwpu_post"),
+        "",
+        &[],
+        NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()
+    )
+    .is_empty());
 }
 
 #[test]

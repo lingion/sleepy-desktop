@@ -8,14 +8,37 @@ use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, start: &str, end: &str) -> Course {
+fn timed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    start: &str,
+    end: &str,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.start_time = start.into();
     value.end_time = end.into();
     value
 }
 
-fn typed_timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, start: &str, end: &str) -> Course {
+fn typed_timed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    start: &str,
+    end: &str,
+) -> Course {
     let mut value = timed(name, room, teacher, day, sn, en, sw, ew, start, end);
     value.course_type = ty;
     value
@@ -23,7 +46,11 @@ fn typed_timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -36,7 +63,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -92,7 +121,9 @@ fn shsmu_rejects_invalid_dates_cross_day_and_reversed_times() {
         ("2025-09-22 08:00:00", "2025-09-22 08:00:00"),
         ("unknown", "2025-09-22 09:30:00"),
     ] {
-        let source = format!("{{\"list\":[{{\"Curriculum\":\"医学\",\"Start\":\"{start}\",\"End\":\"{end}\"}}]}}");
+        let source = format!(
+            "{{\"list\":[{{\"Curriculum\":\"医学\",\"Start\":\"{start}\",\"End\":\"{end}\"}}]}}"
+        );
         assert_eq!(Vec::<Course>::new(), imported("shsmu", &source), "{start}");
     }
 }
@@ -106,11 +137,20 @@ fn ygu_uses_building_specific_clocks_for_third_and_fourth_periods() {
                 "医学",
                 &format!("{building}201"),
                 "王老师",
-                7, 3, 4, 1, 8,
+                7,
+                3,
+                4,
+                1,
+                8,
                 if special { "10:05" } else { "10:20" },
                 if special { "11:40" } else { "12:00" },
             )],
-            parser_for("ygu", &ygu_source("3,4", "1-8", "", &format!("{building} 201"), 7, "医学")).unwrap().courses,
+            parser_for(
+                "ygu",
+                &ygu_source("3,4", "1-8", "", &format!("{building} 201"), 7, "医学")
+            )
+            .unwrap()
+            .courses,
             "{building}"
         );
     }
@@ -120,14 +160,91 @@ fn ygu_uses_building_specific_clocks_for_third_and_fourth_periods() {
 fn ygu_does_not_broaden_sparse_periods_or_weeks() {
     assert_eq!(
         vec![
-            typed_timed("医学", "文科楼201", "王老师", 7, 3, 3, 1, 1, 1, "10:05", "10:50"),
-            typed_timed("医学", "文科楼201", "王老师", 7, 3, 3, 3, 3, 1, "10:05", "10:50"),
-            typed_timed("医学", "文科楼201", "王老师", 7, 3, 3, 7, 7, 1, "10:05", "10:50"),
-            typed_timed("医学", "文科楼201", "王老师", 7, 5, 5, 1, 1, 1, "14:00", "14:45"),
-            typed_timed("医学", "文科楼201", "王老师", 7, 5, 5, 3, 3, 1, "14:00", "14:45"),
-            typed_timed("医学", "文科楼201", "王老师", 7, 5, 5, 7, 7, 1, "14:00", "14:45"),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                3,
+                3,
+                1,
+                1,
+                1,
+                "10:05",
+                "10:50"
+            ),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                3,
+                3,
+                3,
+                3,
+                1,
+                "10:05",
+                "10:50"
+            ),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                3,
+                3,
+                7,
+                7,
+                1,
+                "10:05",
+                "10:50"
+            ),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                5,
+                5,
+                1,
+                1,
+                1,
+                "14:00",
+                "14:45"
+            ),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                5,
+                5,
+                3,
+                3,
+                1,
+                "14:00",
+                "14:45"
+            ),
+            typed_timed(
+                "医学",
+                "文科楼201",
+                "王老师",
+                7,
+                5,
+                5,
+                7,
+                7,
+                1,
+                "14:00",
+                "14:45"
+            ),
         ],
-        parser_for("ygu", &ygu_source("3,5", "1,3,7", "单", "文科楼201", 7, "医学")).unwrap().courses
+        parser_for(
+            "ygu",
+            &ygu_source("3,5", "1,3,7", "单", "文科楼201", 7, "医学")
+        )
+        .unwrap()
+        .courses
     );
 }
 
@@ -155,7 +272,10 @@ fn ygu_rejects_unmapped_clocks_and_malformed_bounds() {
 
 #[test]
 fn shsmu_calendar_uses_the_same_reference_date_as_its_course_weeks() {
-    assert_eq!("2025-09-15", resolve_start_date("{\"list\":[]}", Some("shsmu"), "2026-09-07"));
+    assert_eq!(
+        "2025-09-15",
+        resolve_start_date("{\"list\":[]}", Some("shsmu"), "2026-09-07")
+    );
 }
 
 // ─── JwShsmuConfirmedOriginTest ───────────────────────────
@@ -181,7 +301,10 @@ fn bind(date: &str, basis: shsmu::Basis) -> String {
 fn with_fields(source: &str, fields: &[(&str, &str)]) -> String {
     let mut root = sleepy_jw::orgjson::strict_object(source).unwrap();
     for (key, value) in fields {
-        root.insert((*key).to_string(), serde_json::Value::String((*value).to_string()));
+        root.insert(
+            (*key).to_string(),
+            serde_json::Value::String((*value).to_string()),
+        );
     }
     serde_json::Value::Object(root).to_string()
 }
@@ -201,7 +324,13 @@ fn old_inferred_monday_is_rejected_without_confirmed_basis() {
 
 #[test]
 fn selected_date_range_is_not_an_accepted_calendar_basis() {
-    let bad = with_fields(CAPTURE, &[("semesterStartDate", "2026-10-12"), ("semesterStartBasis", "selected-date-range")]);
+    let bad = with_fields(
+        CAPTURE,
+        &[
+            ("semesterStartDate", "2026-10-12"),
+            ("semesterStartBasis", "selected-date-range"),
+        ],
+    );
     assert_eq!("", origin(&bad));
     assert!(parse(&bad).is_empty());
 }
@@ -214,7 +343,10 @@ fn confirmed_semester_origin_gives_week_six_and_preserves_all_actual_fields() {
     let course = &courses[0];
     assert_eq!("2026-09-07", origin(&source));
     assert_eq!(6, course.start_week);
-    assert_eq!(chrono::NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(), actual_date(&origin(&source), course));
+    assert_eq!(
+        chrono::NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+        actual_date(&origin(&source), course)
+    );
     assert_eq!("08:00", course.start_time);
     assert_eq!("09:30", course.end_time);
     assert_eq!("张老师", course.teacher);
@@ -233,7 +365,10 @@ fn existing_table_date_is_an_explicit_independent_calendar_origin() {
     let courses = parse(&source);
     assert_eq!(1, courses.len());
     assert_eq!(5, courses[0].start_week);
-    assert_eq!(chrono::NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(), actual_date(&origin(&source), &courses[0]));
+    assert_eq!(
+        chrono::NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+        actual_date(&origin(&source), &courses[0])
+    );
 }
 
 #[test]
@@ -243,7 +378,10 @@ fn changing_first_week_rebases_courses_without_moving_lesson_dates() {
     let rebased = shsmu::rebase(&courses, "2026-09-07", "2026-09-14").unwrap();
     assert_eq!(1, rebased.len());
     assert_eq!(5, rebased[0].start_week);
-    assert_eq!(actual_date("2026-09-07", &courses[0]), actual_date("2026-09-14", &rebased[0]));
+    assert_eq!(
+        actual_date("2026-09-07", &courses[0]),
+        actual_date("2026-09-14", &rebased[0])
+    );
     let mut expected = courses[0].clone();
     expected.start_week = 5;
     expected.end_week = 5;
@@ -261,8 +399,14 @@ fn historical_unmarked_payload_retains_its_pinned_source_baseline() {
     root.remove("sleepyShsmuCapture");
     let list = root.get_mut("list").unwrap().as_array_mut().unwrap();
     let item = list[0].as_object_mut().unwrap();
-    item.insert("Start".into(), serde_json::Value::String("2025-09-16T08:00:00".into()));
-    item.insert("End".into(), serde_json::Value::String("2025-09-16T09:30:00".into()));
+    item.insert(
+        "Start".into(),
+        serde_json::Value::String("2025-09-16T08:00:00".into()),
+    );
+    item.insert(
+        "End".into(),
+        serde_json::Value::String("2025-09-16T09:30:00".into()),
+    );
     let old = serde_json::Value::Object(root).to_string();
     assert_eq!("2025-09-15", origin(&old));
     let courses = parse(&old);

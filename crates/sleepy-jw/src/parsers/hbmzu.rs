@@ -14,7 +14,9 @@ use super::common as c;
 /// generateCourseList(:7-27)。
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(root) = ch::select_first(&doc, ".list_table.tac") else { return Vec::new() };
+    let Some(root) = ch::select_first(&doc, ".list_table.tac") else {
+        return Vec::new();
+    };
     let rows: Vec<_> = ch::element_select(root, "tr")
         .into_iter()
         .filter(|row| {
@@ -27,7 +29,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         .collect();
     let mut out: Vec<Course> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        let Some((first, last)) = explicit_schedule_pair(index as i32 + 1) else { continue };
+        let Some((first, last)) = explicit_schedule_pair(index as i32 + 1) else {
+            continue;
+        };
         for (column, cell) in ch::children_tagged(*row, &["td"]).iter().enumerate() {
             let day = column as i32 + 1;
             if !(1..=7).contains(&day) {
@@ -61,7 +65,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:28)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, ".list_table.tac").is_some() { 100 } else { 0 }
+    if ch::select_first(&doc, ".list_table.tac").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:29)。

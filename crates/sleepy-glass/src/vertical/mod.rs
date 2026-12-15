@@ -36,8 +36,8 @@ pub use fit::{
     room_reserve, unified_char_size, CardBudget, DrawnToken, Measure, NameBudget, VerticalFit,
 };
 pub use layout::{
-    color_band, color_band_radius, layout_name, meal_break_band_px, name_block_top,
-    span_height_px, week_grid_body_geom_px, week_grid_color_band, week_grid_room_label_layout,
+    color_band, color_band_radius, layout_name, meal_break_band_px, name_block_top, span_height_px,
+    week_grid_body_geom_px, week_grid_color_band, week_grid_room_label_layout,
     week_grid_row_top_px, NameLayout, PlacedEllipsis, PlacedToken, CARD_CORNER_RADIUS_DP,
     CARD_STROKE_WIDTH_DP,
 };

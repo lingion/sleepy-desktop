@@ -36,7 +36,11 @@ pub struct DesktopWidgetSettings {
 
 impl Default for DesktopWidgetSettings {
     fn default() -> Self {
-        Self { always_on_top: true, click_through: false, position_locked: false }
+        Self {
+            always_on_top: true,
+            click_through: false,
+            position_locked: false,
+        }
     }
 }
 
@@ -44,9 +48,18 @@ impl Default for DesktopWidgetSettings {
 pub fn read(raw: &HashMap<String, bool>, widget_id: i32) -> DesktopWidgetSettings {
     let defaults = DesktopWidgetSettings::default();
     DesktopWidgetSettings {
-        always_on_top: raw.get(&always_on_top_key(widget_id)).copied().unwrap_or(defaults.always_on_top),
-        click_through: raw.get(&click_through_key(widget_id)).copied().unwrap_or(defaults.click_through),
-        position_locked: raw.get(&position_locked_key(widget_id)).copied().unwrap_or(defaults.position_locked),
+        always_on_top: raw
+            .get(&always_on_top_key(widget_id))
+            .copied()
+            .unwrap_or(defaults.always_on_top),
+        click_through: raw
+            .get(&click_through_key(widget_id))
+            .copied()
+            .unwrap_or(defaults.click_through),
+        position_locked: raw
+            .get(&position_locked_key(widget_id))
+            .copied()
+            .unwrap_or(defaults.position_locked),
     }
 }
 
@@ -83,15 +96,27 @@ pub struct DesktopWriteEffects {
 }
 
 pub fn set_always_on_top_effects(widget_id: i32, value: bool) -> DesktopWriteEffects {
-    DesktopWriteEffects { persist_key: always_on_top_key(widget_id), value, notify_data_changed: true }
+    DesktopWriteEffects {
+        persist_key: always_on_top_key(widget_id),
+        value,
+        notify_data_changed: true,
+    }
 }
 
 pub fn set_click_through_effects(widget_id: i32, value: bool) -> DesktopWriteEffects {
-    DesktopWriteEffects { persist_key: click_through_key(widget_id), value, notify_data_changed: true }
+    DesktopWriteEffects {
+        persist_key: click_through_key(widget_id),
+        value,
+        notify_data_changed: true,
+    }
 }
 
 pub fn set_position_locked_effects(widget_id: i32, value: bool) -> DesktopWriteEffects {
-    DesktopWriteEffects { persist_key: position_locked_key(widget_id), value, notify_data_changed: true }
+    DesktopWriteEffects {
+        persist_key: position_locked_key(widget_id),
+        value,
+        notify_data_changed: true,
+    }
 }
 
 /// 行为开关三种。

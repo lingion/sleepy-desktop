@@ -51,7 +51,10 @@ fn stamp() -> chrono::DateTime<Utc> {
 /// 测试本地 URL 解码(+ → 空格, %XX UTF-8), 不依赖实现私有函数。
 fn url_decode(s: &str) -> String {
     let bytes: Vec<u8> = {
-        let src: Vec<u8> = s.bytes().map(|b| if b == b'+' { b' ' } else { b }).collect();
+        let src: Vec<u8> = s
+            .bytes()
+            .map(|b| if b == b'+' { b' ' } else { b })
+            .collect();
         let mut out = Vec::new();
         let mut i = 0;
         while i < src.len() {
@@ -117,7 +120,9 @@ fn wakeup_json_selected_weeks_and_fixed_date_positioned_before_color() {
     let fixed_at = exported.find("\"fixedDate\"").unwrap();
     let color_at = exported.find("\"color\"").unwrap();
     let start_at = exported.find("\"startTime\"").unwrap();
-    assert!(type_at < weeks_at && weeks_at < fixed_at && fixed_at < color_at && color_at < start_at);
+    assert!(
+        type_at < weeks_at && weeks_at < fixed_at && fixed_at < color_at && color_at < start_at
+    );
 }
 
 #[test]
@@ -139,7 +144,10 @@ fn wakeup_json_round_trip_preserves_own_time() {
 fn share_text_decoded_contains_own_time_fields() {
     let exported = schedule_exporter::export_wakeup_share_text(&table55(), &[own_time_course()]);
     let decoded = url_decode(&extract_course_detail_json(&exported));
-    assert!(decoded.contains("\"startTime\": \"20:50\""), "解码后必须含 startTime: {decoded}");
+    assert!(
+        decoded.contains("\"startTime\": \"20:50\""),
+        "解码后必须含 startTime: {decoded}"
+    );
     assert!(decoded.contains("\"endTime\": \"22:00\""));
 }
 
@@ -231,7 +239,10 @@ fn ics_odd_type_picks_first_actual_week_and_interval_2() {
     assert!(out.contains(";INTERVAL=2;UNTIL="));
     c.start_week = 2; // 单周 startWeek=2(偶) → 首周 3
     let out = schedule_exporter::export_ics_at(&table55_ics(), &[c.clone()], stamp()).unwrap();
-    assert!(out.contains("DTSTART:20260922T"), "week3 周二 = 09-22: {out}");
+    assert!(
+        out.contains("DTSTART:20260922T"),
+        "week3 周二 = 09-22: {out}"
+    );
     c.week_type = 2; // 双周 startWeek=2(偶) → 首周 2
     let out = schedule_exporter::export_ics_at(&table55_ics(), &[c.clone()], stamp()).unwrap();
     assert!(out.contains("DTSTART:20260915T"));
@@ -294,7 +305,10 @@ fn ics_escapes_summary_and_omits_blank_room_teacher_lines() {
     let out = schedule_exporter::export_ics_at(&table55_ics(), &[c], stamp()).unwrap();
     assert!(out.contains("SUMMARY:A\\,B\\;C\\\\D\\nE"));
     assert!(!out.contains("LOCATION:"));
-    assert!(out.contains("DESCRIPTION:第11 - 12节\n"), "空教室空教师 → 只剩节次行: {out}");
+    assert!(
+        out.contains("DESCRIPTION:第11 - 12节\n"),
+        "空教室空教师 → 只剩节次行: {out}"
+    );
 }
 
 #[test]
@@ -303,7 +317,8 @@ fn ics_dtstamp_whole_minute_double_z_quirk_preserved() {
     // strip 后 "20260922T0000Z" 仅 14 位, take(15) 保留尾 Z, 再追加 Z → 双 Z。
     // 1:1 移植保留(ScheduleExporter.kt:172)。
     let whole = Utc.with_ymd_and_hms(2026, 9, 22, 0, 0, 0).unwrap();
-    let out = schedule_exporter::export_ics_at(&table55_ics(), &[own_time_course()], whole).unwrap();
+    let out =
+        schedule_exporter::export_ics_at(&table55_ics(), &[own_time_course()], whole).unwrap();
     assert!(out.contains("DTSTAMP:20260922T0000ZZ\n"), "got: {out}");
 }
 
@@ -351,13 +366,26 @@ fn ics_transfers_export_holiday_omitted_and_target_date_single_events() {
     .unwrap();
 
     // 逐日投影: 每周二一节课, 全学期 16 周(type=0 每周)共 16 次, 无 RRULE。
-    assert_eq!(16, out.matches("BEGIN:VEVENT").count(), "每个实际发生日一条单事件");
+    assert_eq!(
+        16,
+        out.matches("BEGIN:VEVENT").count(),
+        "每个实际发生日一条单事件"
+    );
     assert!(!out.contains("RRULE"), "fixedDate 单事件路径不写 RRULE");
     // 放假日 09-08 被调走 → 无该日事件(coursesForDate 当天为空)。
-    assert!(!out.contains("DTSTART:20260908T"), "放假源日无课(基线 courseDateForDate 命中 source → None)");
+    assert!(
+        !out.contains("DTSTART:20260908T"),
+        "放假源日无课(基线 courseDateForDate 命中 source → None)"
+    );
     // 补班日 09-13 上周二的课: 单事件 + UID 带 fixedDate 后缀。
-    assert!(out.contains("DTSTART:20260913T205000"), "补班日事件落在目标日");
-    assert!(out.contains("UID:0--1295016626-2026-09-13@sleepy"), "UID 追加 fixedDate 后缀");
+    assert!(
+        out.contains("DTSTART:20260913T205000"),
+        "补班日事件落在目标日"
+    );
+    assert!(
+        out.contains("UID:0--1295016626-2026-09-13@sleepy"),
+        "UID 追加 fixedDate 后缀"
+    );
     // 其余周二照常(第 2 周二 09-15)。
     assert!(out.contains("DTSTART:20260915T205000"));
     assert!(out.contains("UID:0--1295016626-2026-09-15@sleepy"));

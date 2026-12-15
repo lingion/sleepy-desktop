@@ -23,11 +23,11 @@ use sleepy_app::screens::mine::settings::holiday::{
     delete_range, dropdown_candidates, dropdown_select, editing_dialog_state, expansion_state,
     maintenance_visible, network_key_of, new_editing_target, orphan_entries, page_blocks,
     resolve_edit_target, restore_range, save_range, segment_date_label, HolidayBlockKind,
-    HolidayPageInput, MIN_YEAR, MAX_YEAR,
+    HolidayPageInput, MAX_YEAR, MIN_YEAR,
 };
 use sleepy_core::prefs::holiday::{
-    HolidayEntry, HolidayRange, HolidayTransferEntry, TYPE_PUBLIC_HOLIDAY, TYPE_TRANSFER_WORKDAY,
-    REMOVED,
+    HolidayEntry, HolidayRange, HolidayTransferEntry, REMOVED, TYPE_PUBLIC_HOLIDAY,
+    TYPE_TRANSFER_WORKDAY,
 };
 
 fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -65,9 +65,18 @@ fn year_next_enabled(year: i32) -> bool {
 #[test]
 fn network_key_prefixes_holiday_and_workday() {
     // :558-559 与 mergeSegments 命中规则一致。
-    assert_eq!(network_key_of(TYPE_PUBLIC_HOLIDAY, date(2026, 5, 1)), "holiday:2026-05-01");
-    assert_eq!(network_key_of(TYPE_TRANSFER_WORKDAY, date(2026, 5, 9)), "workday:2026-05-09");
-    assert_eq!(network_key_of("anything_else", date(2026, 5, 1)), "holiday:2026-05-01");
+    assert_eq!(
+        network_key_of(TYPE_PUBLIC_HOLIDAY, date(2026, 5, 1)),
+        "holiday:2026-05-01"
+    );
+    assert_eq!(
+        network_key_of(TYPE_TRANSFER_WORKDAY, date(2026, 5, 9)),
+        "workday:2026-05-09"
+    );
+    assert_eq!(
+        network_key_of("anything_else", date(2026, 5, 1)),
+        "holiday:2026-05-01"
+    );
 }
 
 #[test]
@@ -78,7 +87,10 @@ fn transfer_group_key_prefers_source_key_then_user_id_then_network_key() {
         ..range("net", "劳动节", 1)
     };
     assert_eq!(
-        sleepy_app::screens::mine::settings::holiday::transfer_group_key(&seg, &std::collections::HashSet::new()),
+        sleepy_app::screens::mine::settings::holiday::transfer_group_key(
+            &seg,
+            &std::collections::HashSet::new()
+        ),
         "transfer:holiday:2026-05-01"
     );
     let custom = range("user1", "校庆", 10);
@@ -140,21 +152,44 @@ fn save_range_replaces_same_id_and_delete_writes_removed_tombstone_for_network_s
 fn workday_dates_flatten_active_transfer_ranges_distinct_then_sorted() {
     // :242-248 generateSequence 逐日 + distinct + sorted。
     let workdays = vec![
-        HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w1", "", 9) },
-        HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w2", "", 5) },
+        HolidayRange {
+            kind: TYPE_TRANSFER_WORKDAY.into(),
+            ..range("w1", "", 9)
+        },
+        HolidayRange {
+            kind: TYPE_TRANSFER_WORKDAY.into(),
+            ..range("w2", "", 5)
+        },
     ];
     let holidays = vec![range("h1", "假", 1)];
     let mut active = Vec::new();
     active.extend(holidays.clone());
     active.extend(workdays.clone());
     let dates = compute_workday_dates(&active);
-    assert_eq!(dates, vec![date(2026, 5, 5), date(2026, 5, 6), date(2026, 5, 9), date(2026, 5, 10)]);
+    assert_eq!(
+        dates,
+        vec![
+            date(2026, 5, 5),
+            date(2026, 5, 6),
+            date(2026, 5, 9),
+            date(2026, 5, 10)
+        ]
+    );
     // 重叠段 distinct。
     let overlap = vec![
-        HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w1", "", 9) },
-        HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w2", "", 9) },
+        HolidayRange {
+            kind: TYPE_TRANSFER_WORKDAY.into(),
+            ..range("w1", "", 9)
+        },
+        HolidayRange {
+            kind: TYPE_TRANSFER_WORKDAY.into(),
+            ..range("w2", "", 9)
+        },
     ];
-    assert_eq!(compute_workday_dates(&overlap), vec![date(2026, 5, 9), date(2026, 5, 10)]);
+    assert_eq!(
+        compute_workday_dates(&overlap),
+        vec![date(2026, 5, 9), date(2026, 5, 10)]
+    );
 }
 
 #[test]
@@ -162,15 +197,27 @@ fn transfer_card_rows_one_per_day_with_last_or_null_target() {
     // :646-705 段内逐日; 目标 transfers.lastOrNull{sourceDate==date}?.targetDate。
     let seg = range("official", "劳动节", 1);
     let transfers = vec![
-        HolidayTransferEntry { source_date: date(2026, 5, 1), target_date: date(2026, 5, 9), segment_id: "official".into() },
-        HolidayTransferEntry { source_date: date(2026, 5, 1), target_date: date(2026, 5, 10), segment_id: "official".into() },
+        HolidayTransferEntry {
+            source_date: date(2026, 5, 1),
+            target_date: date(2026, 5, 9),
+            segment_id: "official".into(),
+        },
+        HolidayTransferEntry {
+            source_date: date(2026, 5, 1),
+            target_date: date(2026, 5, 10),
+            segment_id: "official".into(),
+        },
     ];
     let card = build_transfer_card(&seg, &transfers);
     assert_eq!(card.title, "劳动节");
     assert_eq!(card.subtitle, "5/1 – 5/2");
     assert_eq!(card.rows.len(), 2);
     assert_eq!(card.rows[0].date, date(2026, 5, 1));
-    assert_eq!(card.rows[0].target_date, Some(date(2026, 5, 10)), "lastOrNull 取最后一条");
+    assert_eq!(
+        card.rows[0].target_date,
+        Some(date(2026, 5, 10)),
+        "lastOrNull 取最后一条"
+    );
     assert_eq!(card.rows[1].target_date, None);
     // ifBlank 标题回退首日 (:644)。
     let unnamed = range("official", " ", 1);
@@ -197,9 +244,21 @@ fn orphan_entries_sorted_by_source_date_and_not_auto_deleted() {
     // :461-466 今年放假日集合之外的映射 = 孤儿, 升序; 保留手动清除。
     let year_dates = vec![date(2026, 5, 1), date(2026, 5, 2)];
     let transfers = vec![
-        HolidayTransferEntry { source_date: date(2026, 5, 20), target_date: date(2026, 5, 9), segment_id: "x".into() },
-        HolidayTransferEntry { source_date: date(2026, 5, 1), target_date: date(2026, 5, 9), segment_id: "x".into() },
-        HolidayTransferEntry { source_date: date(2026, 5, 3), target_date: date(2026, 5, 10), segment_id: "x".into() },
+        HolidayTransferEntry {
+            source_date: date(2026, 5, 20),
+            target_date: date(2026, 5, 9),
+            segment_id: "x".into(),
+        },
+        HolidayTransferEntry {
+            source_date: date(2026, 5, 1),
+            target_date: date(2026, 5, 9),
+            segment_id: "x".into(),
+        },
+        HolidayTransferEntry {
+            source_date: date(2026, 5, 3),
+            target_date: date(2026, 5, 10),
+            segment_id: "x".into(),
+        },
     ];
     let orphans = orphan_entries(&transfers, &year_dates);
     assert_eq!(orphans.len(), 2);
@@ -228,7 +287,10 @@ fn resolve_edit_target_copies_network_segment_with_source_key() {
     let net = range("agg", "端午", 20);
     let target = resolve_edit_target(&net, &ids);
     assert!(!target.is_new);
-    assert_eq!(target.range.source_key.as_deref(), Some("holiday:2026-05-20"));
+    assert_eq!(
+        target.range.source_key.as_deref(),
+        Some("holiday:2026-05-20")
+    );
 }
 
 #[test]
@@ -292,7 +354,11 @@ fn dialog_save_trims_name_and_keeps_id_type_source_key() {
     assert_eq!(saved.kind, TYPE_TRANSFER_WORKDAY);
     assert_eq!(saved.source_key, None);
     assert!(sleepy_app::screens::mine::settings::holiday::dialog_save(
-        &target, "x", "bad", "2026-05-22", TYPE_PUBLIC_HOLIDAY
+        &target,
+        "x",
+        "bad",
+        "2026-05-22",
+        TYPE_PUBLIC_HOLIDAY
     )
     .is_none());
 }
@@ -300,7 +366,10 @@ fn dialog_save_trims_name_and_keeps_id_type_source_key() {
 #[test]
 fn segment_date_label_single_or_range() {
     // :576-581。
-    let single = HolidayRange { end_date: date(2026, 5, 1), ..range("a", "", 1) };
+    let single = HolidayRange {
+        end_date: date(2026, 5, 1),
+        ..range("a", "", 1)
+    };
     assert_eq!(segment_date_label(&single), "5/1");
     assert_eq!(segment_date_label(&range("a", "", 1)), "5/1 – 5/2");
     // 日期管理行标题 ifBlank → 段日期 (:595)。
@@ -309,8 +378,14 @@ fn segment_date_label_single_or_range() {
     assert_eq!(row.title, "5/1 – 5/2");
     assert_eq!(row.subtitle, "5/1 – 5/2");
     assert_eq!(row.type_label_key, "holiday_type_holiday");
-    let workday = HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w", "补班", 9) };
-    assert_eq!(build_date_management_row(&workday).type_label_key, "holiday_type_workday");
+    let workday = HolidayRange {
+        kind: TYPE_TRANSFER_WORKDAY.into(),
+        ..range("w", "补班", 9)
+    };
+    assert_eq!(
+        build_date_management_row(&workday).type_label_key,
+        "holiday_type_workday"
+    );
 }
 
 #[test]
@@ -341,11 +416,17 @@ fn page_block_order_year_source_makeup_transfer_cards_dates_maintenance() {
     assert_eq!(blocks[2].subtitle_key, Some("holiday_makeup_subtitle"));
     // 课表切换下拉仅当 activeTableId!=null 且 tables.size>1 (:379)。
     assert!(blocks[2].show_table_dropdown);
-    let none = HolidayPageInput { active_table_id: None, ..input.clone() };
+    let none = HolidayPageInput {
+        active_table_id: None,
+        ..input.clone()
+    };
     let blocks = page_blocks(&none);
     assert_eq!(blocks[2].subtitle_key, Some("holiday_makeup_no_table"));
     assert!(!blocks[2].show_table_dropdown);
-    let single = HolidayPageInput { table_count: 1, ..input.clone() };
+    let single = HolidayPageInput {
+        table_count: 1,
+        ..input.clone()
+    };
     assert!(!page_blocks(&single)[2].show_table_dropdown);
     // 无放假日段 → 无映射卡; 无孤儿无 removed → 无维护组。
     let empty = HolidayPageInput {
@@ -369,19 +450,27 @@ fn page_block_order_year_source_makeup_transfer_cards_dates_maintenance() {
     let mixed = HolidayPageInput {
         active_segments: vec![
             range("h", "假", 1),
-            HolidayRange { kind: TYPE_TRANSFER_WORKDAY.into(), ..range("w", "补", 9) },
+            HolidayRange {
+                kind: TYPE_TRANSFER_WORKDAY.into(),
+                ..range("w", "补", 9)
+            },
         ],
         ..input
     };
     let blocks = page_blocks(&mixed);
-    let transfer_count = blocks.iter().filter(|b| b.kind == HolidayBlockKind::TransferCard).count();
+    let transfer_count = blocks
+        .iter()
+        .filter(|b| b.kind == HolidayBlockKind::TransferCard)
+        .count();
     assert_eq!(transfer_count, 1);
 }
 
 #[test]
 fn data_source_action_has_fixed_touch_target_and_loading_blocks_clicks() {
     // HolidayLoadingLayoutTest: 48dp 固定位, loading 时无可点按钮, 行高不动。
-    use sleepy_app::screens::mine::settings::holiday::{data_source_action, SOURCE_ACTION_TOUCH_TARGET_DP};
+    use sleepy_app::screens::mine::settings::holiday::{
+        data_source_action, SOURCE_ACTION_TOUCH_TARGET_DP,
+    };
     assert_eq!(SOURCE_ACTION_TOUCH_TARGET_DP, 48.0);
     assert!(data_source_action(true).is_loading);
     assert!(!data_source_action(true).clickable);
@@ -393,8 +482,16 @@ fn data_source_action_has_fixed_touch_target_and_loading_blocks_clicks() {
 fn year_data_entries_survive_merge_via_core_single_point() {
     // merge_segments 归 core-5: 本层不再造合并; 此处锁接线可调用。
     let entries = vec![
-        HolidayEntry { date: date(2026, 5, 1), name: "劳动节".into(), kind: TYPE_PUBLIC_HOLIDAY.into() },
-        HolidayEntry { date: date(2026, 5, 2), name: "劳动节".into(), kind: TYPE_PUBLIC_HOLIDAY.into() },
+        HolidayEntry {
+            date: date(2026, 5, 1),
+            name: "劳动节".into(),
+            kind: TYPE_PUBLIC_HOLIDAY.into(),
+        },
+        HolidayEntry {
+            date: date(2026, 5, 2),
+            name: "劳动节".into(),
+            kind: TYPE_PUBLIC_HOLIDAY.into(),
+        },
     ];
     let merged = sleepy_core::prefs::holiday::merge_segments(&entries, &[]);
     assert_eq!(merged.active.len(), 1);

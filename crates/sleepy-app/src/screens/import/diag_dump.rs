@@ -296,10 +296,19 @@ impl<F: Fn() -> i64> DiagSession<F> {
             if r.is_redirect {
                 flags.push_str(" REDIRECT");
             }
-            let status = if r.status < 0 { "unknown".to_owned() } else { r.status.to_string() };
+            let status = if r.status < 0 {
+                "unknown".to_owned()
+            } else {
+                r.status.to_string()
+            };
             out.push_str(&format!(
                 "+{}ms {} {} {}{} {}\n",
-                r.ts, r.method, status, r.mime.as_deref().unwrap_or("-"), flags, r.url,
+                r.ts,
+                r.method,
+                status,
+                r.mime.as_deref().unwrap_or("-"),
+                flags,
+                r.url,
             ));
             if let Some(h) = &r.request_headers {
                 out.push_str(&format!("  > {}\n", h.replace('\n', "\n  > ")));
@@ -322,7 +331,10 @@ impl<F: Fn() -> i64> DiagSession<F> {
         for c in self.consoles.iter().rev() {
             out.push_str(&format!(
                 "+{}ms {} {}: {}\n",
-                c.ts, c.level, c.source_id.as_deref().unwrap_or("-"), c.message,
+                c.ts,
+                c.level,
+                c.source_id.as_deref().unwrap_or("-"),
+                c.message,
             ));
         }
         out
@@ -395,7 +407,10 @@ impl EnvInfo {
 
 /// JSONObject.optString(key, fallback): JSON.toString 面, 缺键/Java null → fallback。
 fn opt_str_default(value: &AndroidValue, key: &str, fallback: &str) -> String {
-    value.object_get(key).and_then(AndroidValue::get_string).unwrap_or_else(|| fallback.to_owned())
+    value
+        .object_get(key)
+        .and_then(AndroidValue::get_string)
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 /// JSONObject.optInt(key, fallback): Integer 直取 / Number intValue /
@@ -544,7 +559,12 @@ fn jstr(s: &str) -> AndroidValue {
 
 /// 对象构造 (插入序即 Vec 序)。
 fn jobj(entries: Vec<(&str, AndroidValue)>) -> AndroidValue {
-    AndroidValue::Object(entries.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    AndroidValue::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
 }
 
 // ==================== 脱敏族 (JwCaptureDump.kt:506-611) ====================
@@ -580,7 +600,10 @@ const REDACTED_VALUE: &str = "<redacted>";
 
 /// 键归一: lowercase + 剥非 [a-z0-9] (:547)。
 fn normalized_key(key: &str) -> String {
-    key.to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
+    key.to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .collect()
 }
 
 /// redactCookies(:506-514): 空白/哨兵原样; 名 = '=' 前段 trim,
@@ -593,7 +616,9 @@ pub fn redact_cookies(raw: &str) -> String {
         .split(';')
         .filter_map(|part| {
             // substringBefore('=', ""): 无 '=' → ""(missingDelimiterValue), 整段丢弃。
-            let name = sleepy_core::format::kotlin_trim(part.split_once('=').map(|(n, _)| n).unwrap_or(""));
+            let name = sleepy_core::format::kotlin_trim(
+                part.split_once('=').map(|(n, _)| n).unwrap_or(""),
+            );
             if sleepy_core::format::kotlin_is_blank(name) {
                 None
             } else {
@@ -613,8 +638,13 @@ pub fn redact_json_secrets(json: &str) -> String {
     }
     if trimmed.starts_with('[') {
         if let Some(items) = android_array(trimmed) {
-            return AndroidValue::Array(items.into_iter().map(|v| redact_json_value(None, &v)).collect())
-                .java_to_string();
+            return AndroidValue::Array(
+                items
+                    .into_iter()
+                    .map(|v| redact_json_value(None, &v))
+                    .collect(),
+            )
+            .java_to_string();
         }
     } else if let Some(entries) = android_object(trimmed) {
         return redact_object_entries(&entries).java_to_string();
@@ -624,7 +654,10 @@ pub fn redact_json_secrets(json: &str) -> String {
 
 fn redact_object_entries(entries: &[(String, AndroidValue)]) -> AndroidValue {
     AndroidValue::Object(
-        entries.iter().map(|(k, v)| (k.clone(), redact_json_value(Some(k), v))).collect(),
+        entries
+            .iter()
+            .map(|(k, v)| (k.clone(), redact_json_value(Some(k), v)))
+            .collect(),
     )
 }
 
@@ -663,7 +696,9 @@ pub fn redact_embedded_text(value: &str) -> String {
         .split('&')
         .map(|pair| {
             // substringBefore('=', ""): 无 '=' 的对 key=""(不命中集合, 原样保留)。
-            let key = sleepy_core::format::kotlin_trim(pair.split_once('=').map(|(n, _)| n).unwrap_or(""));
+            let key = sleepy_core::format::kotlin_trim(
+                pair.split_once('=').map(|(n, _)| n).unwrap_or(""),
+            );
             if REDACTED_KEYS.contains(&normalized_key(key).as_str()) {
                 format!("{key}={REDACTED_VALUE}")
             } else {
@@ -700,7 +735,11 @@ struct ZipStream {
 
 impl ZipStream {
     fn new() -> Self {
-        Self { out: Vec::new(), central: Vec::new(), count: 0 }
+        Self {
+            out: Vec::new(),
+            central: Vec::new(),
+            count: 0,
+        }
     }
 
     fn put_entry(&mut self, name: &str, data: &[u8], dos_time: u16, dos_date: u16) {
@@ -711,7 +750,7 @@ impl ZipStream {
         let offset = self.out.len() as u32;
         let name_bytes = name.as_bytes();
         let flags: u16 = 0x0808; // UTF-8 名 + 数据描述符
-        // local file header
+                                 // local file header
         self.out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         self.out.extend_from_slice(&20u16.to_le_bytes()); // version needed
         self.out.extend_from_slice(&flags.to_le_bytes());
@@ -721,17 +760,21 @@ impl ZipStream {
         self.out.extend_from_slice(&0u32.to_le_bytes()); // crc 在描述符
         self.out.extend_from_slice(&0u32.to_le_bytes()); // csize 在描述符
         self.out.extend_from_slice(&0u32.to_le_bytes()); // usize 在描述符
-        self.out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        self.out
+            .extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
         self.out.extend_from_slice(&0u16.to_le_bytes()); // extra len
         self.out.extend_from_slice(name_bytes);
         self.out.extend_from_slice(&deflated);
         // data descriptor (带签名, java ZipOutputStream 同型)
         self.out.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
         self.out.extend_from_slice(&crc.to_le_bytes());
-        self.out.extend_from_slice(&(deflated.len() as u32).to_le_bytes());
-        self.out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        self.out
+            .extend_from_slice(&(deflated.len() as u32).to_le_bytes());
+        self.out
+            .extend_from_slice(&(data.len() as u32).to_le_bytes());
         // central directory record
-        self.central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        self.central
+            .extend_from_slice(&0x0201_4b50u32.to_le_bytes());
         self.central.extend_from_slice(&20u16.to_le_bytes()); // version made by
         self.central.extend_from_slice(&20u16.to_le_bytes());
         self.central.extend_from_slice(&flags.to_le_bytes());
@@ -739,9 +782,12 @@ impl ZipStream {
         self.central.extend_from_slice(&dos_time.to_le_bytes());
         self.central.extend_from_slice(&dos_date.to_le_bytes());
         self.central.extend_from_slice(&crc.to_le_bytes());
-        self.central.extend_from_slice(&(deflated.len() as u32).to_le_bytes());
-        self.central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        self.central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+        self.central
+            .extend_from_slice(&(deflated.len() as u32).to_le_bytes());
+        self.central
+            .extend_from_slice(&(data.len() as u32).to_le_bytes());
+        self.central
+            .extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
         self.central.extend_from_slice(&[0u8; 8]); // extra len/comment len/disk start/internal attrs
         self.central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
         self.central.extend_from_slice(&offset.to_le_bytes());
@@ -768,7 +814,8 @@ impl ZipStream {
 fn dos_stamp(now: NaiveDateTime) -> (u16, u16) {
     use chrono::{Datelike, Timelike};
     let year = now.year().max(1980);
-    let time = ((now.hour() as u16) << 11) | ((now.minute() as u16) << 5) | ((now.second() as u16) / 2);
+    let time =
+        ((now.hour() as u16) << 11) | ((now.minute() as u16) << 5) | ((now.second() as u16) / 2);
     let date = (((year - 1980) as u16) << 9) | ((now.month() as u16) << 5) | (now.day() as u16);
     (time, date)
 }
@@ -806,7 +853,13 @@ pub fn build_zip<F: Fn() -> i64>(
 
     // writeSummary(:171-192)
     let summary = build_summary(ctx, school, result);
-    write_text(&mut zip, &mut manifest, "summary.txt", &summary, "状态/锚点/帧路径/重试/hint/学校/版本");
+    write_text(
+        &mut zip,
+        &mut manifest,
+        "summary.txt",
+        &summary,
+        "状态/锚点/帧路径/重试/hint/学校/版本",
+    );
 
     // writeFrames(:194-216)
     write_frames(&mut zip, &mut manifest, result, dos_time, dos_date);
@@ -832,12 +885,23 @@ pub fn build_zip<F: Fn() -> i64>(
         &session.export_netlog(),
         "全程网络请求(方法/状态/MIME/请求头/响应头/重定向)",
     );
-    write_text(&mut zip, &mut manifest, "console.txt", &session.export_console(), "WebView console 输出");
+    write_text(
+        &mut zip,
+        &mut manifest,
+        "console.txt",
+        &session.export_console(),
+        "WebView console 输出",
+    );
     write_text(
         &mut zip,
         &mut manifest,
         "cookies-full.txt",
-        &redact_cookies(snapshot.cookies_full.as_deref().unwrap_or("(no cookies captured)")),
+        &redact_cookies(
+            snapshot
+                .cookies_full
+                .as_deref()
+                .unwrap_or("(no cookies captured)"),
+        ),
         "Cookie 名称清单(值已脱敏, 排查登录态)",
     );
     write_text(
@@ -845,7 +909,10 @@ pub fn build_zip<F: Fn() -> i64>(
         &mut manifest,
         "5-storage/storage.json",
         &redact_json_secrets(
-            snapshot.storage_json.as_deref().unwrap_or("{\"sessionStorage\":{},\"localStorage\":{}}"),
+            snapshot
+                .storage_json
+                .as_deref()
+                .unwrap_or("{\"sessionStorage\":{},\"localStorage\":{}}"),
         ),
         "Web Storage 键值(凭据值已脱敏)",
     );
@@ -853,7 +920,10 @@ pub fn build_zip<F: Fn() -> i64>(
         &mut zip,
         &mut manifest,
         "2-inline/links.json",
-        snapshot.links_json.as_deref().unwrap_or("{\"links\":[],\"selects\":[]}"),
+        snapshot
+            .links_json
+            .as_deref()
+            .unwrap_or("{\"links\":[],\"selects\":[]}"),
         "页面链接全集 + select 下拉枚举(学期码)",
     );
 
@@ -865,11 +935,20 @@ pub fn build_zip<F: Fn() -> i64>(
     {
         if let Some(rows) = android_array(raw) {
             let manifest_json = AndroidValue::Array(rows.clone()).java_to_string();
-            write_text(&mut zip, &mut manifest, "4-net-replay/manifest.json", &manifest_json, "资源重取结果与失败原因");
+            write_text(
+                &mut zip,
+                &mut manifest,
+                "4-net-replay/manifest.json",
+                &manifest_json,
+                "资源重取结果与失败原因",
+            );
             for (i, row) in rows.iter().enumerate() {
-                let AndroidValue::Object(_) = row else { continue };
+                let AndroidValue::Object(_) = row else {
+                    continue;
+                };
                 let body = opt_str_default(row, "body", "");
-                if sleepy_core::format::kotlin_is_blank(&body) || row.object_get("error").is_some() {
+                if sleepy_core::format::kotlin_is_blank(&body) || row.object_get("error").is_some()
+                {
                     continue;
                 }
                 let path = format!("4-net-replay/{}.body", i + 1);
@@ -883,14 +962,31 @@ pub fn build_zip<F: Fn() -> i64>(
         .network_live_json
         .clone()
         .unwrap_or_else(|| session.export_js_network());
-    write_network_live(&mut zip, &mut manifest, &network_live, session, dos_time, dos_date);
+    write_network_live(
+        &mut zip,
+        &mut manifest,
+        &network_live,
+        session,
+        dos_time,
+        dos_date,
+    );
 
     // writeEnvironment(:444-459)
     let env_text = build_environment(ctx.env);
-    write_text(&mut zip, &mut manifest, "env/device.txt", &env_text, "设备/Android SDK/WebView 实现版本");
+    write_text(
+        &mut zip,
+        &mut manifest,
+        "env/device.txt",
+        &env_text,
+        "设备/Android SDK/WebView 实现版本",
+    );
 
     // buildCollectLog(:417-425): 时间序逐文件一行。
-    let mut collect_log = format!("# Session: {}\n# Collected {} entries\n\n", ctx.stamp, manifest.len());
+    let mut collect_log = format!(
+        "# Session: {}\n# Collected {} entries\n\n",
+        ctx.stamp,
+        manifest.len()
+    );
     for (path, _) in &manifest {
         collect_log.push_str(&format!("+ collected {path}\n"));
     }
@@ -952,7 +1048,13 @@ fn build_summary(ctx: &DumpContext<'_>, school: &School, r: &FrameCaptureResult)
 /// Regex("[^A-Za-z0-9_-]") 替换 "_" (writeFrames :204/:207/:213)。
 fn sanitize_frame_name(raw: &str) -> String {
     raw.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -984,9 +1086,19 @@ fn write_frames(
         if !seen.insert(safe.clone()) {
             continue;
         }
-        let is_sel = sel_joined.as_ref().is_some_and(|sel| frame_path.ends_with(sel.as_str()));
-        let path = if is_sel { format!("frames/0-{safe}.html") } else { format!("frames/{idx}-{safe}.html") };
-        let desc = if is_sel { "选中 frame 的 outerHTML 原文" } else { "可达 frame outerHTML 原文" };
+        let is_sel = sel_joined
+            .as_ref()
+            .is_some_and(|sel| frame_path.ends_with(sel.as_str()));
+        let path = if is_sel {
+            format!("frames/0-{safe}.html")
+        } else {
+            format!("frames/{idx}-{safe}.html")
+        };
+        let desc = if is_sel {
+            "选中 frame 的 outerHTML 原文"
+        } else {
+            "可达 frame outerHTML 原文"
+        };
         write_text(zip, &path, html, desc);
         wrote_frame = true;
         idx += 1;
@@ -1001,7 +1113,12 @@ fn write_frames(
             .map(String::as_str)
             .unwrap_or("selected");
         let path = format!("frames/0-{}.html", sanitize_frame_name(last));
-        write_text(zip, &path, &r.html, "选中 frame 的 outerHTML 原文(无全帧快照兜底)");
+        write_text(
+            zip,
+            &path,
+            &r.html,
+            "选中 frame 的 outerHTML 原文(无全帧快照兜底)",
+        );
     }
 }
 
@@ -1054,16 +1171,25 @@ fn write_network_live<F: Fn() -> i64>(
     };
     let root = parse_network_live_root(json);
     let live_raw = AndroidValue::Array(arr_items(opt_arr(&root, "live")).to_vec()).java_to_string();
-    let rows: Vec<AndroidValue> = android_array(&redact_json_secrets(&live_raw)).unwrap_or_default();
+    let rows: Vec<AndroidValue> =
+        android_array(&redact_json_secrets(&live_raw)).unwrap_or_default();
     let replay = arr_items(opt_arr(&root, "replay")).to_vec();
     let weeks = arr_items(opt_arr(&root, "weeks")).to_vec();
     let rows_value = AndroidValue::Array(rows.clone());
     let rows_json = rows_value.java_to_string();
-    write_text(zip, manifest, "4-net-live/manifest.json", &rows_json, "页面运行时真实 fetch/XHR 请求与响应");
+    write_text(
+        zip,
+        manifest,
+        "4-net-live/manifest.json",
+        &rows_json,
+        "页面运行时真实 fetch/XHR 请求与响应",
+    );
     let mut headers = String::new();
     let mut urls: Vec<String> = Vec::new(); // LinkedHashSet: 保插入序去重
     for (i, row) in rows.iter().enumerate() {
-        let AndroidValue::Object(_) = row else { continue };
+        let AndroidValue::Object(_) = row else {
+            continue;
+        };
         let url = opt_str_default(row, "url", "");
         if !sleepy_core::format::kotlin_is_blank(&url) && !urls.contains(&url) {
             urls.push(url.clone());
@@ -1104,14 +1230,38 @@ fn write_network_live<F: Fn() -> i64>(
             "基于已观察周参数的 1..25 周重放计划",
         );
     }
-    write_text(zip, manifest, "6-logs/network-live.json", &rows_json, "机器可读运行时网络记录");
-    write_text(zip, manifest, "6-logs/all-urls.txt", &urls.join("\n"), "运行时发现的 URL");
+    write_text(
+        zip,
+        manifest,
+        "6-logs/network-live.json",
+        &rows_json,
+        "机器可读运行时网络记录",
+    );
+    write_text(
+        zip,
+        manifest,
+        "6-logs/all-urls.txt",
+        &urls.join("\n"),
+        "运行时发现的 URL",
+    );
     if !headers.is_empty() {
-        write_text(zip, manifest, "6-logs/response-headers.txt", &headers, "运行时响应头汇总");
+        write_text(
+            zip,
+            manifest,
+            "6-logs/response-headers.txt",
+            &headers,
+            "运行时响应头汇总",
+        );
     }
     let download_text = session.export_downloads();
     if kotlin_lines(&download_text).len() > 2 {
-        write_text(zip, manifest, "4-downloads/manifest.txt", &download_text, "WebView 下载元数据");
+        write_text(
+            zip,
+            manifest,
+            "4-downloads/manifest.txt",
+            &download_text,
+            "WebView 下载元数据",
+        );
     }
     // 下载实体(:314-319): 直写条目, manifest 手动登记(不经 writeText)。
     for (idx, body) in session.export_download_bodies() {
@@ -1120,7 +1270,13 @@ fn write_network_live<F: Fn() -> i64>(
         manifest.push((path, "真实下载文件字节(前 2MB)".to_owned()));
     }
     if let Some(har) = build_har(&rows) {
-        write_text(zip, manifest, "6-logs/capture.har", &har, "HAR 1.2 网络回放文件");
+        write_text(
+            zip,
+            manifest,
+            "6-logs/capture.har",
+            &har,
+            "HAR 1.2 网络回放文件",
+        );
     }
     let count_bodies = rows
         .iter()
@@ -1167,7 +1323,10 @@ fn to_har_headers(map: Option<&AndroidValue>) -> AndroidValue {
 /// '&' 切分, '=' limit 2, name/value orEmpty。
 fn har_query_string(url: &str) -> AndroidValue {
     let before_fragment = url.split('#').next().unwrap_or("");
-    let query = before_fragment.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = before_fragment
+        .split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("");
     if sleepy_core::format::kotlin_is_blank(query) {
         return AndroidValue::Array(Vec::new());
     }
@@ -1192,7 +1351,9 @@ fn build_har(rows: &[AndroidValue]) -> Option<String> {
     }
     let mut entries = Vec::new();
     for row in rows {
-        let AndroidValue::Object(_) = row else { continue };
+        let AndroidValue::Object(_) = row else {
+            continue;
+        };
         let method = opt_str_default(row, "method", "GET");
         let url = opt_str_default(row, "url", "");
         let request_headers_map = opt_obj(row, "requestHeaders");
@@ -1213,7 +1374,10 @@ fn build_har(rows: &[AndroidValue]) -> Option<String> {
                 .unwrap_or_default();
             request_entries.push((
                 "postData",
-                jobj(vec![("mimeType", jstr(&mime)), ("text", jstr(&request_body))]),
+                jobj(vec![
+                    ("mimeType", jstr(&mime)),
+                    ("text", jstr(&request_body)),
+                ]),
             ));
         }
         let status = opt_int_default(row, "status", -1);
@@ -1234,7 +1398,10 @@ fn build_har(rows: &[AndroidValue]) -> Option<String> {
             String::new()
         };
         let response = jobj(vec![
-            ("status", AndroidValue::Int(if status < 0 { 0 } else { status })),
+            (
+                "status",
+                AndroidValue::Int(if status < 0 { 0 } else { status }),
+            ),
             ("statusText", jstr(if status < 0 { "unknown" } else { "" })),
             ("httpVersion", jstr("HTTP/1.1")),
             ("cookies", AndroidValue::Array(Vec::new())),
@@ -1269,7 +1436,13 @@ fn build_har(rows: &[AndroidValue]) -> Option<String> {
     }
     let log = jobj(vec![
         ("version", jstr("1.2")),
-        ("creator", jobj(vec![("name", jstr("sleepy-android")), ("version", jstr("android"))])),
+        (
+            "creator",
+            jobj(vec![
+                ("name", jstr("sleepy-android")),
+                ("version", jstr("android")),
+            ]),
+        ),
         ("entries", AndroidValue::Array(entries)),
     ]);
     Some(jobj(vec![("log", log)]).java_to_string())
@@ -1341,7 +1514,8 @@ mod tests {
         let mut entries = Vec::new();
         let mut pos = 0usize;
         let u16at = |p: usize| u16::from_le_bytes([bytes[p], bytes[p + 1]]);
-        let u32at = |p: usize| u32::from_le_bytes([bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]]);
+        let u32at =
+            |p: usize| u32::from_le_bytes([bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]]);
         while pos + 4 <= bytes.len() && u32at(pos) == 0x0403_4b50 {
             let flags = u16at(pos + 6);
             let method = u16at(pos + 8);
@@ -1418,7 +1592,10 @@ mod tests {
         (
             DumpContext {
                 stamp: "20260921-100509",
-                now: chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 5, 9).unwrap(),
+                now: chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                    .unwrap()
+                    .and_hms_opt(10, 5, 9)
+                    .unwrap(),
                 env,
             },
             EnvInfo::no_context(),
@@ -1502,8 +1679,14 @@ mod tests {
         let bytes = build_zip(&c, &school(), &r, &snapshot, &session);
         let entries = unzip(&bytes);
         let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.contains(&"frames/0-main.html"), "兜底名 = selectedFramePath.lastOrNull");
-        let frame = entries.iter().find(|(n, _)| n == "frames/0-main.html").unwrap();
+        assert!(
+            names.contains(&"frames/0-main.html"),
+            "兜底名 = selectedFramePath.lastOrNull"
+        );
+        let frame = entries
+            .iter()
+            .find(|(n, _)| n == "frames/0-main.html")
+            .unwrap();
         assert_eq!(b"<html>selected</html>", frame.1.as_slice());
     }
 
@@ -1518,9 +1701,15 @@ mod tests {
         let get = |name: &str| {
             String::from_utf8(entries.iter().find(|(n, _)| n == name).unwrap().1.clone()).unwrap()
         };
-        assert_eq!("{\"url\":\"(no document)\",\"total\":0,\"items\":[]}", get("dom-inventory.txt"));
+        assert_eq!(
+            "{\"url\":\"(no document)\",\"total\":0,\"items\":[]}",
+            get("dom-inventory.txt")
+        );
         assert_eq!("(no cookies captured)", get("cookies-full.txt"));
-        assert_eq!("{\"sessionStorage\":{},\"localStorage\":{}}", get("5-storage/storage.json"));
+        assert_eq!(
+            "{\"sessionStorage\":{},\"localStorage\":{}}",
+            get("5-storage/storage.json")
+        );
         assert_eq!("{\"links\":[],\"selects\":[]}", get("2-inline/links.json"));
         assert_eq!("[]", get("4-net-live/manifest.json"));
         // collection-summary toString(2)+"\n" (:322-331)。
@@ -1546,14 +1735,18 @@ mod tests {
         };
         let index = get("INDEX.txt");
         assert!(index.starts_with("Sleepy JW Diagnostic Package (sleepy-android)\nsession=20260921-100509\n\n== 目录说明 ==\n"));
-        assert!(index.contains("== 文件清单 (path | 说明) ==\nsummary.txt  |  状态/锚点/帧路径/重试/hint/学校/版本\n"));
+        assert!(index.contains(
+            "== 文件清单 (path | 说明) ==\nsummary.txt  |  状态/锚点/帧路径/重试/hint/学校/版本\n"
+        ));
         assert!(index.ends_with("== 自查提示 ==\n接口响应/页面可能含你的姓名/学号;提交前搜索并按需改成 XXX,不影响适配。凭据值已由应用自动脱敏。\n"));
         // INDEX 自身不入清单。
         assert!(!index.contains("INDEX.txt  |"));
         let collect = get("6-logs/collect-log.txt");
         // buildCollectLog(manifest) 在 writeText 登记自身之前求值(:161-165):
         // 最小包此刻 14 条, collect-log 自身不在其日志内。
-        assert!(collect.starts_with("# Session: 20260921-100509\n# Collected 14 entries\n\n+ collected summary.txt\n"));
+        assert!(collect.starts_with(
+            "# Session: 20260921-100509\n# Collected 14 entries\n\n+ collected summary.txt\n"
+        ));
         assert!(collect.ends_with("+ collected env/device.txt\n"));
         assert!(!collect.contains("+ collected 6-logs/collect-log.txt"));
     }
@@ -1561,9 +1754,15 @@ mod tests {
     // cookies 脱敏 (redactCookies :506-514)。
     #[test]
     fn android_redact_cookies_names_only() {
-        assert_eq!("(no cookies captured)", redact_cookies("(no cookies captured)"));
+        assert_eq!(
+            "(no cookies captured)",
+            redact_cookies("(no cookies captured)")
+        );
         assert_eq!("  ", redact_cookies("  "));
-        assert_eq!("JSESSIONID=<redacted>; token=<redacted>", redact_cookies("JSESSIONID=abc; token=xyz"));
+        assert_eq!(
+            "JSESSIONID=<redacted>; token=<redacted>",
+            redact_cookies("JSESSIONID=abc; token=xyz")
+        );
         // 无 '=' 段与空名段丢弃。
         assert_eq!("a=<redacted>", redact_cookies("a=1; bare; =2; b"));
     }
@@ -1582,7 +1781,10 @@ mod tests {
         assert!(out.contains("a=1&password=<redacted>"));
         assert!(out.contains("\"keep\":\"v\""));
         // 解析失败 → embedded 文本脱敏 (:525)。
-        assert_eq!("password=<redacted>&x=1", redact_json_secrets("password=secret&x=1"));
+        assert_eq!(
+            "password=<redacted>&x=1",
+            redact_json_secrets("password=secret&x=1")
+        );
         // 空串原样 (:518)。
         assert_eq!("", redact_json_secrets(""));
     }
@@ -1610,7 +1812,9 @@ mod tests {
         // 形态 3: 对象原样; 失败 → 空对象。
         let root3 = parse_network_live_root("{\"replay\":[1]}");
         assert!(opt_arr(&root3, "replay").is_some());
-        assert!(matches!(parse_network_live_root("not json"), AndroidValue::Object(e) if e.is_empty()));
+        assert!(
+            matches!(parse_network_live_root("not json"), AndroidValue::Object(e) if e.is_empty())
+        );
     }
 
     // network-live 全链: bodies/headers/urls/replay/weeks/downloads/HAR (:273-334)。
@@ -1618,7 +1822,14 @@ mod tests {
     fn android_build_zip_network_live_full_chain() {
         let (c, _env) = ctx();
         let mut session = DiagSession::new(c.stamp.to_owned(), || 0);
-        session.record_download("https://x/kb.xls", "UA", "cd", "application/xls", 3, Some(vec![1, 2, 3]));
+        session.record_download(
+            "https://x/kb.xls",
+            "UA",
+            "cd",
+            "application/xls",
+            3,
+            Some(vec![1, 2, 3]),
+        );
         let mut r = result_ok();
         r.all_frames.clear();
         r.html = String::new();
@@ -1651,8 +1862,18 @@ mod tests {
         // live manifest: url 凭据脱敏 + requestBody embedded 脱敏 (值面 pw 不在集合, 原样)。
         let live = get("4-net-live/manifest.json");
         assert!(live.contains("token=<redacted>"));
-        assert!(live.contains("\"responseBody\":\"<b>ok<\\/b>\""), "HTML 体非 JSON 非 '=' → 原样");
-        assert_eq!(vec![1u8, 2, 3], entries.iter().find(|(n, _)| n == "4-downloads/1.body").unwrap().1);
+        assert!(
+            live.contains("\"responseBody\":\"<b>ok<\\/b>\""),
+            "HTML 体非 JSON 非 '=' → 原样"
+        );
+        assert_eq!(
+            vec![1u8, 2, 3],
+            entries
+                .iter()
+                .find(|(n, _)| n == "4-downloads/1.body")
+                .unwrap()
+                .1
+        );
         // headers 汇总 "== POST {url} ==" (:295-297)。
         let headers = get("6-logs/response-headers.txt");
         assert!(headers.starts_with("== POST https://x/api?token=<redacted> ==\n"));
@@ -1664,7 +1885,9 @@ mod tests {
         assert!(har.contains("\"name\":\"sleepy-android\""));
         assert!(har.contains("\"startedDateTime\":\"1970-01-01T00:00:00.000Z\""));
         assert!(har.contains("\"queryString\":[{\"name\":\"token\",\"value\":\"<redacted>\"}]"));
-        assert!(har.contains("\"postData\":{\"mimeType\":\"application\\/json\",\"text\":\"pw=1\"}"));
+        assert!(
+            har.contains("\"postData\":{\"mimeType\":\"application\\/json\",\"text\":\"pw=1\"}")
+        );
         assert!(har.contains("\"statusText\":\"\""));
         // collection-summary 计数 (:322-326)。
         let summary = get("6-logs/collection-summary.json");

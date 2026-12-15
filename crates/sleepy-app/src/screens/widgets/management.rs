@@ -91,13 +91,21 @@ pub fn build_management_page(items: Vec<PlacedWidgetItem>) -> ManagementPage {
                 title_res: item.variant.display_name_res,
                 subtitle: item.table_name.clone(),
                 subtitle_is_default: item.table_name.is_none(),
-                subtitle_res: if item.table_name.is_none() { Some("widget_edit_default_label") } else { None },
+                subtitle_res: if item.table_name.is_none() {
+                    Some("widget_edit_default_label")
+                } else {
+                    None
+                },
                 show_top_separator: index > 0,
                 on_click: ManagementAction::OpenEdit(item.widget_id),
             })
             .collect()
     };
-    ManagementPage { is_empty, rows, top_bar_action: ManagementAction::OpenGallery }
+    ManagementPage {
+        is_empty,
+        rows,
+        top_bar_action: ManagementAction::OpenGallery,
+    }
 }
 
 /// 清理涉及的 per-widget prefs 存储(键空间单点在 widgets-1 cores/today_nav/wide_layout)。
@@ -148,7 +156,9 @@ fn cleanup_base(receiver_name: &str) -> Option<&'static str> {
 
 /// 注册表内 receiver 才有清理路径(WeekGridWideWidgetProvider 抽象基类不在注册表)。
 pub fn is_known_receiver(receiver_name: &str) -> bool {
-    crate::widgets::forms::all_widget_variants().iter().any(|v| v.receiver_name == receiver_name)
+    crate::widgets::forms::all_widget_variants()
+        .iter()
+        .any(|v| v.receiver_name == receiver_name)
 }
 
 /// 删除实例时的清理决策。未知 receiver → 空清单(壳层不执行任何删除)。
@@ -180,6 +190,9 @@ pub fn cleanup_plan_for(receiver_name: &str) -> CleanupPlan {
             stores: vec![Binding, Appearance, WideGridSettings],
             clear_resize_generation: false,
         },
-        _ => CleanupPlan { stores: Vec::new(), clear_resize_generation: false },
+        _ => CleanupPlan {
+            stores: Vec::new(),
+            clear_resize_generation: false,
+        },
     }
 }

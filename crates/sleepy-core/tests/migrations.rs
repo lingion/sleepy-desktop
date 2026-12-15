@@ -145,9 +145,7 @@ fn migration_7_8_creates_one_period_table_per_timetable_with_same_id() {
         let mut stmt = conn
             .prepare("SELECT id, periodTableId FROM time_tables ORDER BY id")
             .unwrap();
-        let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         rows.map(|r| r.unwrap()).collect()
     };
     assert_eq!(bindings, vec![(7, Some(7)), (12, Some(12))]);
@@ -213,7 +211,11 @@ fn migration_8_9_snapshot_defaults_empty_and_10_11_reminder_defaults_on() {
         let rows = stmt.query_map([], |r| r.get(0)).unwrap();
         rows.map(|r| r.unwrap()).collect()
     };
-    assert_eq!(enabled, vec![1, 1], "旧行默认全开(TableReminderMigrationTest)");
+    assert_eq!(
+        enabled,
+        vec![1, 1],
+        "旧行默认全开(TableReminderMigrationTest)"
+    );
 }
 
 #[test]
@@ -233,11 +235,9 @@ fn course_colors_composite_pk_upsert_and_distinct_table_key() {
     )
     .unwrap();
     let (count, hue): (i64, f64) = conn
-        .query_row(
-            "SELECT COUNT(*), MAX(hue) FROM course_colors",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .query_row("SELECT COUNT(*), MAX(hue) FROM course_colors", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .unwrap();
     assert_eq!(count, 1, "upsert 幂等: 同键只余一行");
     assert!((hue - 200.0).abs() < 0.001);
@@ -271,7 +271,10 @@ fn calendar_records_unique_index_rejects_duplicate_mapping() {
          VALUES (1, 2, '2026-09-23', 3, 5, 'b2', 'f2', 0, 2)",
         [],
     );
-    assert!(dup.is_err(), "same table/course/date/calendar must be unique");
+    assert!(
+        dup.is_err(),
+        "same table/course/date/calendar must be unique"
+    );
 }
 
 #[test]
@@ -281,7 +284,9 @@ fn fixed_date_defaults_null_and_accepts_iso_date() {
     seed_v3(&conn);
     migrations::migrate_to(&conn, 13).unwrap();
     let fixed: Option<String> = conn
-        .query_row("SELECT fixedDate FROM courses WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT fixedDate FROM courses WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(fixed, None);
     conn.execute(
@@ -290,7 +295,9 @@ fn fixed_date_defaults_null_and_accepts_iso_date() {
     )
     .unwrap();
     let fixed: String = conn
-        .query_row("SELECT fixedDate FROM courses WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT fixedDate FROM courses WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(fixed, "2026-10-11");
 }
@@ -354,9 +361,7 @@ fn open_migrates_legacy_db_end_to_end_and_repairs_invalid_week_counts() {
             let mut stmt = conn
                 .prepare("SELECT id, maxWeek FROM time_tables ORDER BY id")
                 .unwrap();
-            let rows = stmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-                .unwrap();
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
             rows.map(|r| r.unwrap()).collect()
         };
         assert_eq!(weeks, vec![(7, 16), (12, 4)]);
@@ -376,7 +381,10 @@ fn unknown_legacy_version_below_3_is_rejected_without_destruction() {
     seed_v3(&conn);
     conn.execute_batch("PRAGMA user_version = 2").unwrap();
     let result = migrations::migrate_to(&conn, 19);
-    assert!(result.is_err(), "version 2 has no registered migration path");
+    assert!(
+        result.is_err(),
+        "version 2 has no registered migration path"
+    );
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM courses", [], |r| r.get(0))
         .unwrap();
@@ -390,7 +398,10 @@ fn newer_version_is_rejected_without_destruction() {
     migrations::migrate_to(&conn, 19).unwrap();
     conn.execute_batch("PRAGMA user_version = 20").unwrap();
     let result = sleepy_core::db::open_connection(conn);
-    assert!(result.is_err(), "future version must be rejected, not wiped");
+    assert!(
+        result.is_err(),
+        "future version must be rejected, not wiped"
+    );
 }
 
 #[test]

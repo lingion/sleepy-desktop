@@ -7,7 +7,10 @@ use sleepy_jw::parsers::old_qz_super::{self, Form};
 use sleepy_jw::registry::{parser_for, run_factory, select_best};
 
 fn fixture(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
@@ -24,10 +27,23 @@ fn parse(html: &str) -> Vec<Course> {
 }
 
 fn grid(block: &str, prefix: &str) -> String {
-    format!("<table id='kbtable'>{prefix}<tr><td>节次</td><td>{block}</td>{}</tr></table>", "<td></td>".repeat(6))
+    format!(
+        "<table id='kbtable'>{prefix}<tr><td>节次</td><td>{block}</td>{}</tr></table>",
+        "<td></td>".repeat(6)
+    )
 }
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, start: i32, end: i32, from: i32, to: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    start: i32,
+    end: i32,
+    from: i32,
+    to: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, start, end, from, to);
     c.course_type = ty;
     c
@@ -36,7 +52,11 @@ fn course(name: &str, room: &str, teacher: &str, day: i32, start: i32, end: i32,
 fn assert_expected(name: &str, actual: &[Course]) {
     let raw = fixture(name);
     let root: serde_json::Value = serde_json::from_str(&raw).expect("expected.json");
-    let list = if let Some(c) = root.get("courses") { c } else { &root };
+    let list = if let Some(c) = root.get("courses") {
+        c
+    } else {
+        &root
+    };
     let expected = list.as_array().expect("courses array");
     assert_eq!(expected.len(), actual.len(), "{name} 课程数");
     for (i, e) in expected.iter().enumerate() {
@@ -98,17 +118,28 @@ fn mock_qz_html_is_empty_for_qz_old() {
     <div><div class="kbcontent">高数<br><span title="老师">张三</span></div></div>
   </td></tr>
 </table></body></html>"#;
-    assert!(parse(mock).is_empty(), "qz_old 与基础 QzParser 走完全不同的代码路径");
+    assert!(
+        parse(mock).is_empty(),
+        "qz_old 与基础 QzParser 走完全不同的代码路径"
+    );
 }
 
 // ══ 九字段 oracle qz-old 四对 ══
 
 #[test]
 fn qz_old_oracle_subset() {
-    for name in ["timetable_kbtable_normal", "timetable_kbtable_hidden", "timetable_kbtable_empty", "login_page"] {
+    for name in [
+        "timetable_kbtable_normal",
+        "timetable_kbtable_hidden",
+        "timetable_kbtable_empty",
+        "login_page",
+    ] {
         let html = fixture(&format!("jw_fixtures/qz-old/{name}.html"));
         let courses = parse(&html);
-        assert_expected(&format!("jw_fixtures/qz-old/{name}.expected.json"), &courses);
+        assert_expected(
+            &format!("jw_fixtures/qz-old/{name}.expected.json"),
+            &courses,
+        );
     }
 }
 
@@ -119,40 +150,69 @@ fn super_parser_selects_first_populated_form_instead_of_concatenating() {
     let names = ["jlict", "ccut", "ccsu", "base"];
     for index in 0..=2 {
         let source: String = names[index..].iter().map(|n| super_fixture(n)).collect();
-        assert_eq!(parse(&super_fixture(names[index])), parser_for("qz_old", &source).unwrap().courses, "{}", names[index]);
+        assert_eq!(
+            parse(&super_fixture(names[index])),
+            parser_for("qz_old", &source).unwrap().courses,
+            "{}",
+            names[index]
+        );
     }
 }
 
 #[test]
 fn declared_old_qz_variants_use_their_own_form() {
-    let source: String = ["jlict", "ccut", "ccsu", "base"].iter().map(|n| super_fixture(n)).collect();
-    for (ty, form) in [("jlict_qz_old", "jlict"), ("ccut_qz_old", "ccut"), ("ccsu_qz_old", "ccsu")] {
+    let source: String = ["jlict", "ccut", "ccsu", "base"]
+        .iter()
+        .map(|n| super_fixture(n))
+        .collect();
+    for (ty, form) in [
+        ("jlict_qz_old", "jlict"),
+        ("ccut_qz_old", "ccut"),
+        ("ccsu_qz_old", "ccsu"),
+    ] {
         let expected = parser_for("qz_old", &super_fixture(form)).unwrap().courses;
         assert_eq!(expected, parser_for(ty, &source).unwrap().courses, "{ty}");
-        assert_eq!(expected, select_best(&source, Some(ty)).0, "{ty} select_best");
-        assert!(select_best(&super_fixture("base"), Some(ty)).0.is_empty(), "{ty} base 页禁产出");
+        assert_eq!(
+            expected,
+            select_best(&source, Some(ty)).0,
+            "{ty} select_best"
+        );
+        assert!(
+            select_best(&super_fixture("base"), Some(ty)).0.is_empty(),
+            "{ty} base 页禁产出"
+        );
     }
 }
 
 #[test]
 fn jlict_trailing_parity_applies_to_full_week_list() {
     let source = super_fixture("jlict").replace("1-8单", "1-7,11-15单");
-    assert_eq!(vec![
-        course("标题课", "示例教室", "示例教师", 1, 1, 2, 1, 7, 1),
-        course("标题课", "示例教室", "示例教师", 1, 1, 2, 11, 15, 1),
-    ], parse(&source));
+    assert_eq!(
+        vec![
+            course("标题课", "示例教室", "示例教师", 1, 1, 2, 1, 7, 1),
+            course("标题课", "示例教室", "示例教师", 1, 1, 2, 11, 15, 1),
+        ],
+        parse(&source)
+    );
 }
 
 #[test]
 fn empty_higher_priority_form_permits_fallback() {
-    let source = format!("<div id=\"kb\"><table><tr><th>节次</th></tr></table></div>{}", super_fixture("base"));
+    let source = format!(
+        "<div id=\"kb\"><table><tr><th>节次</th></tr></table></div>{}",
+        super_fixture("base")
+    );
     assert_eq!(parse(&super_fixture("base")), parse(&source));
 }
 
 #[test]
 fn jlict_school_catalog_declares_verified_form() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
-    let school = schools.iter().find(|s| s.name == "吉林化工大学").expect("吉林化工大学");
+    let schools =
+        sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
+    let school = schools
+        .iter()
+        .find(|s| s.name == "吉林化工大学")
+        .expect("吉林化工大学");
     assert_eq!(Some("jlict_qz_old".to_string()), school.ty);
 }
 
@@ -171,15 +231,23 @@ fn source_shapes_all_route_through_production_qz_old() {
 #[test]
 fn parity_belongs_to_each_explicit_week_fragment() {
     let c = parse(&grid("<div>课<br>T<br>1-4,9-12双周[1节]<br>R</div>", ""));
-    assert_eq!(vec![0, 2], c.iter().map(|c| c.course_type).collect::<Vec<_>>());
+    assert_eq!(
+        vec![0, 2],
+        c.iter().map(|c| c.course_type).collect::<Vec<_>>()
+    );
     let mixed = parse(&grid("<div>课<br>T<br>1-4单,9-12周[1节]<br>R</div>", ""));
-    assert_eq!(vec![1, 0], mixed.iter().map(|c| c.course_type).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 0],
+        mixed.iter().map(|c| c.course_type).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn existing_fixed_id_is_sufficient_and_conflicting_group_weekday_rejected() {
-    assert_eq!(vec![course("A", "R", "T", 3, 1, 2, 1, 4, 0)],
-        parse("<div id='1-3-2'>A<br>B<br>T<br>1-4周<br>R</div>"));
+    assert_eq!(
+        vec![course("A", "R", "T", 3, 1, 2, 1, 4, 0)],
+        parse("<div id='1-3-2'>A<br>B<br>T<br>1-4周<br>R</div>")
+    );
     assert!(parse(&grid("<div id='2-3'>A<br>B<br>T<br>1-4周<br>R</div>", "")).is_empty());
 }
 
@@ -193,8 +261,13 @@ fn distinct_source_forms_preserve_values() {
     assert_eq!((1, 2), (j.start_node, j.end_node));
     assert_eq!(1, j.course_type);
     let ccut = parse(&super_fixture("ccut"));
-    assert_eq!(vec![1, 9], ccut.iter().map(|c| c.start_week).collect::<Vec<_>>());
-    assert!(ccut.iter().all(|c| c.name == "分组课" && c.start_node == 3 && c.end_node == 4));
+    assert_eq!(
+        vec![1, 9],
+        ccut.iter().map(|c| c.start_week).collect::<Vec<_>>()
+    );
+    assert!(ccut
+        .iter()
+        .all(|c| c.name == "分组课" && c.start_node == 3 && c.end_node == 4));
     let ccsu = parse(&super_fixture("ccsu"));
     assert_eq!(1, ccsu.len());
     assert_eq!("固定格课", ccsu[0].name);
@@ -205,9 +278,18 @@ fn distinct_source_forms_preserve_values() {
 
 #[test]
 fn compact_nodes_and_sparse_weeks_preserved() {
-    let c = parse(&grid("<div>课<br>教师<br>1-4,9-12周[0304节]<br>室</div>", ""));
-    assert_eq!(vec![1, 9], c.iter().map(|c| c.start_week).collect::<Vec<_>>());
-    assert_eq!(vec![4, 12], c.iter().map(|c| c.end_week).collect::<Vec<_>>());
+    let c = parse(&grid(
+        "<div>课<br>教师<br>1-4,9-12周[0304节]<br>室</div>",
+        "",
+    ));
+    assert_eq!(
+        vec![1, 9],
+        c.iter().map(|c| c.start_week).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![4, 12],
+        c.iter().map(|c| c.end_week).collect::<Vec<_>>()
+    );
     assert!(c.iter().all(|c| c.start_node == 3 && c.end_node == 4));
 }
 
@@ -222,29 +304,56 @@ fn single_section_and_blank_optional_fields_retained() {
 
 #[test]
 fn nested_wrappers_do_not_duplicate_and_independent_courses_retain_names() {
-    let c = parse(&grid("<div><div>A<br>T<br>1周[1节]<br>R<br>B<br>T<br>2周[2节]<br>R</div></div>", ""));
-    assert_eq!(vec!["A", "B"], c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+    let c = parse(&grid(
+        "<div><div>A<br>T<br>1周[1节]<br>R<br>B<br>T<br>2周[2节]<br>R</div></div>",
+        "",
+    ));
+    assert_eq!(
+        vec!["A", "B"],
+        c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn same_course_multiple_arrangements_keeps_its_name() {
-    let c = parse(&grid("<div>A<br>T1<br>1周[1节]<br>R1<br>T2<br>2周[3节]<br>R2</div>", ""));
-    assert_eq!(vec!["A", "A"], c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
-    assert_eq!(vec!["T1", "T2"], c.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>());
+    let c = parse(&grid(
+        "<div>A<br>T1<br>1周[1节]<br>R1<br>T2<br>2周[3节]<br>R2</div>",
+        "",
+    ));
+    assert_eq!(
+        vec!["A", "A"],
+        c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec!["T1", "T2"],
+        c.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn malformed_or_overflowing_record_does_not_abort_following_course() {
-    let c = parse(&grid("<div>坏<br>T<br>99999999999周[1-2节]<br>R</div><div>好<br>T<br>2周[3节]<br>R</div>", ""));
-    assert_eq!(vec!["好"], c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+    let c = parse(&grid(
+        "<div>坏<br>T<br>99999999999周[1-2节]<br>R</div><div>好<br>T<br>2周[3节]<br>R</div>",
+        "",
+    ));
+    assert_eq!(
+        vec!["好"],
+        c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn reject_reversed_ranges_missing_weeks_and_ambiguous_columns() {
     for time in ["4-2周[1节]", "1周[4-2节]", "周[1节]", "367周[1节]"] {
-        assert!(parse(&grid(&format!("<div>课<br>T<br>{time}<br>R</div>"), "")).is_empty(), "{time}");
+        assert!(
+            parse(&grid(&format!("<div>课<br>T<br>{time}<br>R</div>"), "")).is_empty(),
+            "{time}"
+        );
     }
-    assert!(parse("<table id='kbtable'><tr><td><div>课<br>T<br>1周[1节]<br>R</div></td></tr></table>").is_empty());
+    assert!(parse(
+        "<table id='kbtable'><tr><td><div>课<br>T<br>1周[1节]<br>R</div></td></tr></table>"
+    )
+    .is_empty());
 }
 
 #[test]
@@ -257,7 +366,11 @@ fn header_order_determines_weekday_and_partial_rows_never_shift() {
 
 #[test]
 fn hidden_ancestor_and_login_page_rejected() {
-    assert!(parse(&grid("<div style='display: none !important'><div>课<br>T<br>1周[1节]<br>R</div></div>", "")).is_empty());
+    assert!(parse(&grid(
+        "<div style='display: none !important'><div>课<br>T<br>1周[1节]<br>R</div></div>",
+        ""
+    ))
+    .is_empty());
     assert!(parse("<form><input type='password'></form>").is_empty());
 }
 
@@ -287,21 +400,36 @@ fn matched_features_three_anchors() {
 #[test]
 fn registry_old_qz_keys_wired_with_diag_names() {
     for ty in ["qz_old", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old"] {
-        let form = match ty { "qz_old" => "base", "jlict_qz_old" => "jlict", "ccut_qz_old" => "ccut", _ => "ccsu" };
+        let form = match ty {
+            "qz_old" => "base",
+            "jlict_qz_old" => "jlict",
+            "ccut_qz_old" => "ccut",
+            _ => "ccsu",
+        };
         let html = super_fixture(form);
         let out = run_factory(ty, &html);
         assert!(!out.courses.is_empty(), "{ty}");
         assert!(out.confidence > 0, "{ty}");
     }
     let (_, attempts) = select_best(&super_fixture("base"), Some("qz_old"));
-    let a = attempts.iter().find(|a| a.ty.as_deref() == Some("qz_old")).expect("attempt");
+    let a = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("qz_old"))
+        .expect("attempt");
     assert_eq!("JwOldQzParser", a.parser_name);
 }
 
 #[test]
 fn declared_form_isolation_direct_api() {
-    let source: String = ["jlict", "ccut", "ccsu", "base"].iter().map(|n| super_fixture(n)).collect();
-    for (form, name) in [(Form::Jlict, "jlict"), (Form::Ccut, "ccut"), (Form::Ccsu, "ccsu")] {
+    let source: String = ["jlict", "ccut", "ccsu", "base"]
+        .iter()
+        .map(|n| super_fixture(n))
+        .collect();
+    for (form, name) in [
+        (Form::Jlict, "jlict"),
+        (Form::Ccut, "ccut"),
+        (Form::Ccsu, "ccsu"),
+    ] {
         let expected = parse(&super_fixture(name));
         assert_eq!(expected, old_qz_super::generate(&source, Some(form)));
     }

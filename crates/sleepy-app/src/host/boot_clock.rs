@@ -22,7 +22,9 @@ pub struct FakeBootClock {
 
 impl FakeBootClock {
     pub fn new(start_ms: u64) -> Self {
-        Self { now: Cell::new(start_ms) }
+        Self {
+            now: Cell::new(start_ms),
+        }
     }
 
     pub fn advance(&self, delta_ms: u64) {
@@ -46,7 +48,10 @@ pub struct SystemBootClock;
 impl BootClock for SystemBootClock {
     #[cfg(target_os = "linux")]
     fn now_ms(&self) -> u64 {
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: ts 是本函数栈上合法可写 timespec; CLOCK_BOOTTIME 恒有效。
         let rc = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
         assert_eq!(rc, 0, "clock_gettime(CLOCK_BOOTTIME) failed");

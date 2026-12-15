@@ -82,7 +82,10 @@ pub struct NavigationUrlState {
 
 impl NavigationUrlState {
     pub fn new(initial_url: &str) -> Self {
-        Self { initial_url: initial_url.to_string(), last_url: initial_url.to_string() }
+        Self {
+            initial_url: initial_url.to_string(),
+            last_url: initial_url.to_string(),
+        }
     }
 
     /// onPageFinished 对位 (:1071): 非空 finished 更新 lastUrl; None/空串
@@ -147,6 +150,9 @@ where
         format!("recreateKey={}", config.recreate_key),
         "rebuild:sameWebContext".to_string(),
     ];
-    UaRebuild { webview, context_id, steps }
+    UaRebuild {
+        webview,
+        context_id,
+        steps,
+    }
 }
-

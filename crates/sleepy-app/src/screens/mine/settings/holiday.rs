@@ -29,8 +29,8 @@ use std::collections::{BTreeSet, HashSet};
 use chrono::{Datelike, NaiveDate};
 use sleepy_core::format::kotlin_trim;
 use sleepy_core::prefs::holiday::{
-    is_orphan_for, new_id, HolidayRange, HolidayTransferEntry, TYPE_PUBLIC_HOLIDAY,
-    TYPE_TRANSFER_WORKDAY, REMOVED,
+    is_orphan_for, new_id, HolidayRange, HolidayTransferEntry, REMOVED, TYPE_PUBLIC_HOLIDAY,
+    TYPE_TRANSFER_WORKDAY,
 };
 
 use crate::screens::mine::settings::reminder::short_date_slash;
@@ -50,7 +50,11 @@ pub fn year_next_enabled(year: i32) -> bool {
 
 /// networkKeyOf (:558-559): workday/holiday 前缀 + ISO 日期。
 pub fn network_key_of(kind: &str, date: NaiveDate) -> String {
-    let prefix = if kind == TYPE_TRANSFER_WORKDAY { "workday" } else { "holiday" };
+    let prefix = if kind == TYPE_TRANSFER_WORKDAY {
+        "workday"
+    } else {
+        "holiday"
+    };
     format!("{prefix}:{}", date.format("%Y-%m-%d"))
 }
 
@@ -88,7 +92,11 @@ pub fn expansion_state() -> ExpansionState {
 
 /// saveRange (:172-178): 同 id 替换。
 pub fn save_range(overrides: &[HolidayRange], range: HolidayRange) -> Vec<HolidayRange> {
-    let mut next: Vec<HolidayRange> = overrides.iter().filter(|r| r.id != range.id).cloned().collect();
+    let mut next: Vec<HolidayRange> = overrides
+        .iter()
+        .filter(|r| r.id != range.id)
+        .cloned()
+        .collect();
     next.push(range);
     next
 }
@@ -96,7 +104,11 @@ pub fn save_range(overrides: &[HolidayRange], range: HolidayRange) -> Vec<Holida
 /// deleteRange (:184-198): 已有覆盖 → 移除; 网络段 → REMOVED 墓碑挂 sourceKey。
 pub fn delete_range(overrides: &[HolidayRange], range: &HolidayRange) -> Vec<HolidayRange> {
     let known = overrides.iter().any(|r| r.id == range.id);
-    let mut next: Vec<HolidayRange> = overrides.iter().filter(|r| r.id != range.id).cloned().collect();
+    let mut next: Vec<HolidayRange> = overrides
+        .iter()
+        .filter(|r| r.id != range.id)
+        .cloned()
+        .collect();
     if !known {
         next.push(HolidayRange {
             id: new_id(),
@@ -112,7 +124,11 @@ pub fn delete_range(overrides: &[HolidayRange], range: &HolidayRange) -> Vec<Hol
 
 /// restoreRange (:200-205)。
 pub fn restore_range(overrides: &[HolidayRange], range: &HolidayRange) -> Vec<HolidayRange> {
-    overrides.iter().filter(|r| r.id != range.id).cloned().collect()
+    overrides
+        .iter()
+        .filter(|r| r.id != range.id)
+        .cloned()
+        .collect()
 }
 
 /// workdayDates (:242-248): 补班段逐日展开, distinct 后升序。
@@ -159,7 +175,10 @@ pub struct TransferCardRow {
     pub target_date: Option<NaiveDate>,
 }
 
-pub fn build_transfer_card(segment: &HolidayRange, transfers: &[HolidayTransferEntry]) -> TransferCard {
+pub fn build_transfer_card(
+    segment: &HolidayRange,
+    transfers: &[HolidayTransferEntry],
+) -> TransferCard {
     let title = if sleepy_core::format::kotlin_is_blank(&segment.name) {
         short_date_slash(segment.start_date)
     } else {
@@ -170,10 +189,18 @@ pub fn build_transfer_card(segment: &HolidayRange, transfers: &[HolidayTransferE
         .map(|date| TransferCardRow {
             date,
             // transfers.lastOrNull { it.sourceDate == date }?.targetDate (:672/:698)
-            target_date: transfers.iter().rev().find(|t| t.source_date == date).map(|t| t.target_date),
+            target_date: transfers
+                .iter()
+                .rev()
+                .find(|t| t.source_date == date)
+                .map(|t| t.target_date),
         })
         .collect();
-    TransferCard { title, subtitle: segment_date_label(segment), rows }
+    TransferCard {
+        title,
+        subtitle: segment_date_label(segment),
+        rows,
+    }
 }
 
 /// 下拉候选 (:827-830)。
@@ -197,8 +224,14 @@ pub fn dropdown_candidates(workday_dates: &[NaiveDate]) -> Vec<DropdownOption> {
             ),
         })
         .collect();
-    options.push(DropdownOption { id: "none".into(), label: "无".into() });
-    options.push(DropdownOption { id: "other".into(), label: "其他日期…".into() });
+    options.push(DropdownOption {
+        id: "none".into(),
+        label: "无".into(),
+    });
+    options.push(DropdownOption {
+        id: "other".into(),
+        label: "其他日期…".into(),
+    });
     options
 }
 
@@ -217,8 +250,11 @@ pub fn orphan_entries(
     year_holiday_dates: &[NaiveDate],
 ) -> Vec<HolidayTransferEntry> {
     let dates: BTreeSet<NaiveDate> = year_holiday_dates.iter().copied().collect();
-    let mut orphans: Vec<HolidayTransferEntry> =
-        transfers.iter().filter(|t| is_orphan_for(t, &dates)).cloned().collect();
+    let mut orphans: Vec<HolidayTransferEntry> = transfers
+        .iter()
+        .filter(|t| is_orphan_for(t, &dates))
+        .cloned()
+        .collect();
     orphans.sort_by_key(|t| t.source_date);
     orphans
 }
@@ -244,7 +280,10 @@ pub fn build_orphan_rows(orphans: &[HolidayTransferEntry]) -> Vec<OrphanRow> {
                 "{} → {} ({})",
                 short_date_slash(entry.source_date),
                 short_date_slash(entry.target_date),
-                localized_day(entry.target_date.weekday().number_from_monday() as i32, &DAY_NAMES)
+                localized_day(
+                    entry.target_date.weekday().number_from_monday() as i32,
+                    &DAY_NAMES
+                )
             ),
         })
         .collect()
@@ -258,9 +297,15 @@ pub struct EditingTarget {
 }
 
 /// resolveEditTarget (:565-573)。
-pub fn resolve_edit_target(segment: &HolidayRange, user_range_ids: &HashSet<String>) -> EditingTarget {
+pub fn resolve_edit_target(
+    segment: &HolidayRange,
+    user_range_ids: &HashSet<String>,
+) -> EditingTarget {
     if user_range_ids.contains(&segment.id) {
-        EditingTarget { range: segment.clone(), is_new: false }
+        EditingTarget {
+            range: segment.clone(),
+            is_new: false,
+        }
     } else {
         EditingTarget {
             range: HolidayRange {
@@ -308,10 +353,15 @@ pub fn editing_dialog_state(start_text: &str, end_text: &str) -> DialogState {
     let start_blank = sleepy_core::format::kotlin_is_blank(start_text);
     let end_blank = sleepy_core::format::kotlin_is_blank(end_text);
     let start_is_error = !start_blank && start.is_none();
-    let end_is_error = !end_blank
-        && (end.is_none() || matches!((start, end), (Some(s), Some(e)) if e.lt(&s)));
+    let end_is_error =
+        !end_blank && (end.is_none() || matches!((start, end), (Some(s), Some(e)) if e.lt(&s)));
     let error_text_visible = !dates_valid && (!start_blank || !end_blank);
-    DialogState { dates_valid, start_is_error, end_is_error, error_text_visible }
+    DialogState {
+        dates_valid,
+        start_is_error,
+        end_is_error,
+        error_text_visible,
+    }
 }
 
 /// 保存 (:949-953): 日期有效才产出; name.trim()。
@@ -342,7 +392,11 @@ pub fn segment_date_label(segment: &HolidayRange) -> String {
     if segment.start_date == segment.end_date {
         short_date_slash(segment.start_date)
     } else {
-        format!("{} – {}", short_date_slash(segment.start_date), short_date_slash(segment.end_date))
+        format!(
+            "{} – {}",
+            short_date_slash(segment.start_date),
+            short_date_slash(segment.end_date)
+        )
     }
 }
 
@@ -358,9 +412,17 @@ pub fn build_date_management_row(segment: &HolidayRange) -> DateManagementRow {
     let label = segment_date_label(segment);
     DateManagementRow {
         // segment.name.ifBlank { segmentDateLabel(segment) } (:595)
-        title: if sleepy_core::format::kotlin_is_blank(&segment.name) { label.clone() } else { segment.name.clone() },
+        title: if sleepy_core::format::kotlin_is_blank(&segment.name) {
+            label.clone()
+        } else {
+            segment.name.clone()
+        },
         subtitle: label,
-        type_label_key: if segment.kind == TYPE_TRANSFER_WORKDAY { "holiday_type_workday" } else { "holiday_type_holiday" },
+        type_label_key: if segment.kind == TYPE_TRANSFER_WORKDAY {
+            "holiday_type_workday"
+        } else {
+            "holiday_type_holiday"
+        },
     }
 }
 
@@ -396,8 +458,16 @@ pub struct HolidayPageInput {
 
 pub fn page_blocks(input: &HolidayPageInput) -> Vec<HolidayBlock> {
     let mut blocks = vec![
-        HolidayBlock { kind: HolidayBlockKind::YearSelector, subtitle_key: None, show_table_dropdown: false },
-        HolidayBlock { kind: HolidayBlockKind::DataSource, subtitle_key: None, show_table_dropdown: false },
+        HolidayBlock {
+            kind: HolidayBlockKind::YearSelector,
+            subtitle_key: None,
+            show_table_dropdown: false,
+        },
+        HolidayBlock {
+            kind: HolidayBlockKind::DataSource,
+            subtitle_key: None,
+            show_table_dropdown: false,
+        },
         HolidayBlock {
             kind: HolidayBlockKind::MakeupInfo,
             subtitle_key: Some(if input.active_table_id.is_none() {
@@ -408,13 +478,29 @@ pub fn page_blocks(input: &HolidayPageInput) -> Vec<HolidayBlock> {
             show_table_dropdown: input.active_table_id.is_some() && input.table_count > 1,
         },
     ];
-    for segment in input.active_segments.iter().filter(|s| s.kind == TYPE_PUBLIC_HOLIDAY) {
-        blocks.push(HolidayBlock { kind: HolidayBlockKind::TransferCard, subtitle_key: None, show_table_dropdown: false });
+    for segment in input
+        .active_segments
+        .iter()
+        .filter(|s| s.kind == TYPE_PUBLIC_HOLIDAY)
+    {
+        blocks.push(HolidayBlock {
+            kind: HolidayBlockKind::TransferCard,
+            subtitle_key: None,
+            show_table_dropdown: false,
+        });
         let _ = segment;
     }
-    blocks.push(HolidayBlock { kind: HolidayBlockKind::DatesGroup, subtitle_key: None, show_table_dropdown: false });
+    blocks.push(HolidayBlock {
+        kind: HolidayBlockKind::DatesGroup,
+        subtitle_key: None,
+        show_table_dropdown: false,
+    });
     if maintenance_visible(input.has_orphans, input.has_removed) {
-        blocks.push(HolidayBlock { kind: HolidayBlockKind::MaintenanceGroup, subtitle_key: None, show_table_dropdown: false });
+        blocks.push(HolidayBlock {
+            kind: HolidayBlockKind::MaintenanceGroup,
+            subtitle_key: None,
+            show_table_dropdown: false,
+        });
     }
     blocks
 }
@@ -429,5 +515,8 @@ pub struct DataSourceAction {
 }
 
 pub fn data_source_action(is_loading: bool) -> DataSourceAction {
-    DataSourceAction { is_loading, clickable: !is_loading }
+    DataSourceAction {
+        is_loading,
+        clickable: !is_loading,
+    }
 }

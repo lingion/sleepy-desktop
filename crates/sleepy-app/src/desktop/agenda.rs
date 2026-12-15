@@ -44,7 +44,9 @@ pub fn build_daily_schedule_summary(tables: &[DailyTableCourses]) -> DailySchedu
         .flat_map(|t| {
             let nodes = parse_nodes(&t.table.time_json);
             t.courses.iter().map(move |course| {
-                let start_time = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
+                let start_time = if course.own_time
+                    && !crate::theme::course_color::kotlin_is_blank(&course.start_time)
+                {
                     parse_local_time(&course.start_time)
                 } else {
                     nodes
@@ -95,7 +97,9 @@ impl DailyAgendaItem {
             Some(start) => format!(
                 "{}{}",
                 format_hm(start),
-                self.end_time.map(|e| format!("–{}", format_hm(e))).unwrap_or_default()
+                self.end_time
+                    .map(|e| format!("–{}", format_hm(e)))
+                    .unwrap_or_default()
             ),
             None => unknown_time.to_string(),
         }
@@ -127,7 +131,11 @@ impl DailyAgendaItem {
         format!(
             "{start} · {} · {room}{}",
             self.first().course.course_name,
-            if source.is_empty() { String::new() } else { format!("〔{source}〕") }
+            if source.is_empty() {
+                String::new()
+            } else {
+                format!("〔{source}〕")
+            }
         )
     }
 }
@@ -180,7 +188,8 @@ pub fn build_daily_agenda(
         teacher: String,
     }
     let mut groups: Vec<DailyAgendaItem> = Vec::new();
-    let mut identities: std::collections::HashMap<Identity, Vec<usize>> = std::collections::HashMap::new();
+    let mut identities: std::collections::HashMap<Identity, Vec<usize>> =
+        std::collections::HashMap::new();
     for entry in &summary.entries {
         let course = &entry.course;
         let end = if course.own_time {
@@ -194,7 +203,9 @@ pub fn build_daily_agenda(
         let start = entry.start_time;
         let identity = match (start, end) {
             (Some(start), Some(end))
-                if end > start && !crate::theme::course_color::kotlin_is_blank(&course.course_name) && !crate::theme::course_color::kotlin_is_blank(&course.room) =>
+                if end > start
+                    && !crate::theme::course_color::kotlin_is_blank(&course.course_name)
+                    && !crate::theme::course_color::kotlin_is_blank(&course.room) =>
             {
                 Some(Identity {
                     date,
@@ -209,10 +220,12 @@ pub fn build_daily_agenda(
         };
         let index = identity.as_ref().and_then(|id| {
             identities.get(id).and_then(|indexes| {
-                indexes
-                    .iter()
-                    .copied()
-                    .find(|i| groups[*i].sources.iter().all(|s| s.table.id != entry.table.id))
+                indexes.iter().copied().find(|i| {
+                    groups[*i]
+                        .sources
+                        .iter()
+                        .all(|s| s.table.id != entry.table.id)
+                })
             })
         });
         match index {
@@ -239,7 +252,10 @@ pub fn build_daily_agenda(
 
 /// notificationSourceLabels :68-82: 单表 → 空 map; 名字去重加 ` #id`;
 /// 超 16 字符保留首 8 + … + 尾 7 (按 code point)。
-pub fn notification_source_labels(tables: &[TimeTable], unknown_table: &str) -> BTreeMap<i64, String> {
+pub fn notification_source_labels(
+    tables: &[TimeTable],
+    unknown_table: &str,
+) -> BTreeMap<i64, String> {
     let mut distinct: Vec<&TimeTable> = Vec::new();
     for table in tables {
         if distinct.iter().all(|t| t.id != table.id) {

@@ -65,7 +65,10 @@ fn placeholders(value: &str) -> Vec<String> {
                 while j < bytes.len() && bytes[j].is_ascii_digit() {
                     j += 1;
                 }
-                if j + 1 < bytes.len() && bytes[j] == b'$' && (bytes[j + 1] == b's' || bytes[j + 1] == b'd') {
+                if j + 1 < bytes.len()
+                    && bytes[j] == b'$'
+                    && (bytes[j + 1] == b's' || bytes[j + 1] == b'd')
+                {
                     out.push(value[i..=j + 1].to_string());
                     i = j + 2;
                     continue;
@@ -99,7 +102,8 @@ fn occurrence_strings_edge_node_range_formats_the_node_and_both_times_in_every_l
 }
 
 #[test]
-fn occurrence_strings_all_supported_locales_translate_every_occurrence_string_with_matching_placeholders() {
+fn occurrence_strings_all_supported_locales_translate_every_occurrence_string_with_matching_placeholders(
+) {
     let mut seen = std::collections::HashSet::new();
     for key in OCCURRENCE_KEYS {
         assert!(seen.insert(*key), "duplicate resource name: {key}");
@@ -125,7 +129,10 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("edit_course", "Edit Course"),
     ("create_course", "Create Course"),
     ("course_basic_info", "Basic Info"),
-    ("course_basic_info_sub", "Teacher and room are shared; one course can have multiple time slots"),
+    (
+        "course_basic_info_sub",
+        "Teacher and room are shared; one course can have multiple time slots",
+    ),
     ("course_name_required", "Course Name *"),
     ("course_alias", "Alias (optional)"),
     ("course_teacher", "Teacher"),
@@ -136,18 +143,30 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("reset_group_color", "Reset to auto"),
     ("color_group_auto", "Auto (golden angle)"),
     ("group_color_confirm_title", "Change group color"),
-    ("group_color_confirm_msg", "The group color applies to every slot in this course that follows the group color."),
+    (
+        "group_color_confirm_msg",
+        "The group color applies to every slot in this course that follows the group color.",
+    ),
     ("color_custom_switch", "Custom color"),
     ("course_group_color", "Group color"),
     ("week_range", "Week Range"),
-    ("week_range_sub", "Default week range for the course; use \"Apply to all slots\" to overwrite every slot"),
+    (
+        "week_range_sub",
+        "Default week range for the course; use \"Apply to all slots\" to overwrite every slot",
+    ),
     ("meeting_slots", "Time Slots"),
-    ("meeting_slots_sub", "A course can have any number of time slots; each can select multiple days"),
+    (
+        "meeting_slots_sub",
+        "A course can have any number of time slots; each can select multiple days",
+    ),
     ("slot_n", "Slot %1$d"),
     ("slot_summary_week_single", "Week %1$d"),
     ("slot_summary_week_range", "Weeks %1$d–%2$d"),
     ("slot_summary_period_single", "Period %1$d"),
-    ("slot_summary_period_range", "Periods %1$d–%2$d (%3$d total)"),
+    (
+        "slot_summary_period_range",
+        "Periods %1$d–%2$d (%3$d total)",
+    ),
     ("slot_summary_time_range", "%1$s–%2$s"),
     ("slot_summary_teacher", "Teacher: %1$s"),
     ("slot_summary_room", "Room: %1$s"),
@@ -160,18 +179,27 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("add_slot", "Add time slot"),
     ("save_course", "Save Course"),
     ("delete_course", "Delete Course"),
-    ("delete_course_confirm", "Delete course \"%1$s\"? This cannot be undone."),
+    (
+        "delete_course_confirm",
+        "Delete course \"%1$s\"? This cannot be undone.",
+    ),
     ("select_at_least_one_day", "Select at least one day"),
     ("delete_slot", "Remove slot"),
     ("start_time", "Start Time"),
     ("end_time", "End Time"),
-    ("course_name_exists", "A course with this name already exists. What would you like to do?"),
+    (
+        "course_name_exists",
+        "A course with this name already exists. What would you like to do?",
+    ),
     ("course_name_rename", "Rename"),
     ("course_name_modify_existing", "Edit the existing course"),
     ("conflict_detail_title", "Conflicts with existing courses"),
     ("conflict_detail_save_anyway", "Save anyway"),
     ("conflict_detail_go_back", "Go back"),
-    ("conflict_detail_line", "Conflicts with \"%4$s\" — %1$s, period %2$s, %3$s"),
+    (
+        "conflict_detail_line",
+        "Conflicts with \"%4$s\" — %1$s, period %2$s, %3$s",
+    ),
     ("create_course_btn", "Create"),
     ("delete", "Delete"),
     ("confirm_delete", "Confirm Delete"),
@@ -180,19 +208,31 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("action_confirm", "OK"),
     ("label_from", "From"),
     ("irregular_options_section", "Advanced options"),
-    ("irregular_options_section_sub", "Edge slots / custom times for special scheduling — no need to expand for regular courses"),
+    (
+        "irregular_options_section_sub",
+        "Edge slots / custom times for special scheduling — no need to expand for regular courses",
+    ),
     ("edge_node_range", "Period %1$d %2$s – %3$s"),
     ("irregular_node_switch", "Irregular period"),
-    ("irregular_node_switch_sub", "Bind to an edge slot outside the standard grid (period 0 / -1 / N+1)"),
+    (
+        "irregular_node_switch_sub",
+        "Bind to an edge slot outside the standard grid (period 0 / -1 / N+1)",
+    ),
     ("irregular_time_switch", "Irregular time"),
-    ("irregular_time_switch_sub", "Override start/end for this block; may fall entirely outside the slot window"),
+    (
+        "irregular_time_switch_sub",
+        "Override start/end for this block; may fall entirely outside the slot window",
+    ),
     ("irregular_node_pick", "Choose period"),
     ("irregular_node_new", "Period %1$d (new)"),
     ("irregular_node_new_title", "New period %1$d"),
     ("edge_insert_start_label", "Start time"),
     ("edge_insert_end_label", "End time"),
     ("edge_insert_ok", "Add"),
-    ("irregular_slot_edit_title", "Edit default time of period %1$d"),
+    (
+        "irregular_slot_edit_title",
+        "Edit default time of period %1$d",
+    ),
     ("irregular_duration_label", "Duration (minutes)"),
     ("expand", "Tap to expand"),
     ("collapse", "Tap to collapse"),
@@ -202,15 +242,39 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("default_table_with_num", "Default %1$d"),
     ("course_name_empty", "Course name is required"),
     ("week_must_be_positive", "Week must be greater than 0"),
-    ("slot_at_least_one_day", "Slot %1$d must have at least one day"),
-    ("slot_week_order", "Slot %1$d start week cannot be after its end week"),
+    (
+        "slot_at_least_one_day",
+        "Slot %1$d must have at least one day",
+    ),
+    (
+        "slot_week_order",
+        "Slot %1$d start week cannot be after its end week",
+    ),
     ("slot_weeks_required", "Slot %1$d needs at least one week"),
-    ("irregular_node_required", "Invalid irregular period in block %1$d; choose again"),
-    ("slot_start_node_positive", "Slot %1$d start period must be greater than 0"),
-    ("slot_step_positive", "Slot %1$d consecutive periods must be greater than 0"),
-    ("slot_step_exceeds_max", "Slot %1$d periods %2$d–%3$d exceed the timetable's max period (%4$d)"),
-    ("irregular_time_format", "Irregular start/end time should be HH:mm format"),
-    ("irregular_time_order", "Irregular start time must be before end time"),
+    (
+        "irregular_node_required",
+        "Invalid irregular period in block %1$d; choose again",
+    ),
+    (
+        "slot_start_node_positive",
+        "Slot %1$d start period must be greater than 0",
+    ),
+    (
+        "slot_step_positive",
+        "Slot %1$d consecutive periods must be greater than 0",
+    ),
+    (
+        "slot_step_exceeds_max",
+        "Slot %1$d periods %2$d–%3$d exceed the timetable's max period (%4$d)",
+    ),
+    (
+        "irregular_time_format",
+        "Irregular start/end time should be HH:mm format",
+    ),
+    (
+        "irregular_time_order",
+        "Irregular start time must be before end time",
+    ),
     ("fix_issues_first", "Please fix these issues first"),
     ("more_unexpanded", "%1$d more unexpanded"),
 ];
@@ -219,12 +283,21 @@ const EDIT_EN: &[(&str, &str)] = &[
 #[test]
 fn edit_paint_consumed_edge_node_label_resolves_verbatim_in_both_locales() {
     assert_eq!(resolve_string("edge_node_label"), "第 %1$d 节");
-    assert_eq!(resolve_string_locale("edge_node_label", "en"), "Period %1$d");
+    assert_eq!(
+        resolve_string_locale("edge_node_label", "en"),
+        "Period %1$d"
+    );
     // 填充后禁裸键: 两档都必须含节次号。
     let zh = resolve_string("edge_node_label").replace("%1$d", "13");
     let en = resolve_string_locale("edge_node_label", "en").replace("%1$d", "13");
-    assert!(zh.contains("13") && !zh.contains("edge_node_label"), "zh 裸键上屏: {zh}");
-    assert!(en.contains("13") && !en.contains("edge_node_label"), "en 裸键上屏: {en}");
+    assert!(
+        zh.contains("13") && !zh.contains("edge_node_label"),
+        "zh 裸键上屏: {zh}"
+    );
+    assert!(
+        en.contains("13") && !en.contains("edge_node_label"),
+        "en 裸键上屏: {en}"
+    );
 }
 
 #[test]

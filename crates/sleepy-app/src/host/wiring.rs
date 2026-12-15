@@ -45,7 +45,11 @@ pub fn decide_shell_frame(
     let nav_form = decide_nav_form(is_compact, portrait, nav_dock, ui_style, glass_available);
     ShellFrameDecision::Main {
         split,
-        geometry: if split { Some(split_geometry(window_width, window_height)) } else { None },
+        geometry: if split {
+            Some(split_geometry(window_width, window_height))
+        } else {
+            None
+        },
         nav_form,
         dock_bottom_inset: dock_bottom_inset(measured_dock_overlay),
     }

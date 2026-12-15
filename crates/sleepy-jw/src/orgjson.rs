@@ -10,7 +10,10 @@ use serde_json::{Map, Number, Value};
 /// Parse one value the way `JSONTokener.nextValue()` does. Trailing input is
 /// ignored by nextValue itself; callers that need full consumption check it.
 pub fn next_value(input: &str) -> Option<Value> {
-    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let mut p = Parser {
+        u: input.encode_utf16().collect(),
+        i: 0,
+    };
     p.value()
 }
 
@@ -26,7 +29,10 @@ pub fn next_string(input: &str) -> Option<String> {
 /// full consumption (JSONTokener.nextClean() == 0 afterwards), unlike a bare
 /// nextValue(). Trailing chars <= U+0020 are whitespace for nextClean().
 pub fn strict_value(input: &str) -> Option<Value> {
-    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let mut p = Parser {
+        u: input.encode_utf16().collect(),
+        i: 0,
+    };
     let value = p.value()?;
     p.skip_ws();
     (p.i == p.u.len()).then_some(value)
@@ -174,9 +180,7 @@ impl Parser {
                         // Rust strings require; JSON sources here are well formed.
                         if (0xD800..0xDC00).contains(&v) {
                             let high = v;
-                            if self.bump()? != u16::from(b'\\')
-                                || self.bump()? != u16::from(b'u')
-                            {
+                            if self.bump()? != u16::from(b'\\') || self.bump()? != u16::from(b'u') {
                                 return None;
                             }
                             let mut low = 0u32;
@@ -216,7 +220,13 @@ impl Parser {
     fn unquoted(&mut self, stops: &[u16]) -> Option<String> {
         let start = self.i;
         while let Some(c) = self.peek() {
-            if c <= 0x20 || stops.contains(&c) || matches!(char::from_u32(c as u32), Some(',') | Some(']') | Some('}') | Some(':')) {
+            if c <= 0x20
+                || stops.contains(&c)
+                || matches!(
+                    char::from_u32(c as u32),
+                    Some(',') | Some(']') | Some('}') | Some(':')
+                )
+            {
                 break;
             }
             self.i += 1;
@@ -247,7 +257,6 @@ impl Parser {
         Some(Value::String(t.to_string()))
     }
 }
-
 
 // ===== Android org.json(API 35)生产面追加 — sg-bridge 批 =====
 // 语义真源: android-all-instrumented-15 的 org.json 字节码
@@ -292,7 +301,9 @@ impl AndroidValue {
             Self::JavaNull => None,
             // JSON.toString(Object) → String.valueOf(Double) → Double.toString:
             // 标量面保留 ".0" 与 "-0.0"; 容器序列化才走 numberToString。
-            Self::Double(d) => Some(crate::parsers::sg_bridge::java_dtoa::to_java_format_string(*d)),
+            Self::Double(d) => Some(crate::parsers::sg_bridge::java_dtoa::to_java_format_string(
+                *d,
+            )),
             other => Some(other.java_to_string()),
         }
     }
@@ -409,7 +420,10 @@ fn android_quote_u16_into(u: &[u16], out: &mut String) {
 
 /// `new JSONTokener(text).nextValue()`: 尾部垃圾容忍(构造器不查全量消费)。
 pub fn android_next_value(input: &str) -> Option<AndroidValue> {
-    let mut p = Parser { u: input.encode_utf16().collect(), i: 0 };
+    let mut p = Parser {
+        u: input.encode_utf16().collect(),
+        i: 0,
+    };
     p.android_value()
 }
 
@@ -725,7 +739,11 @@ fn java_parse_long_radix(s: &str, radix: u32) -> Option<i64> {
     if digits.is_empty() {
         return None;
     }
-    let bound: i128 = if negative { 9_223_372_036_854_775_808 } else { 9_223_372_036_854_775_807 };
+    let bound: i128 = if negative {
+        9_223_372_036_854_775_808
+    } else {
+        9_223_372_036_854_775_807
+    };
     let mut acc: i128 = 0;
     for &c in digits {
         let d = java_digit(c, radix)? as i128;
@@ -801,7 +819,9 @@ fn java_double_value_of(s: &str) -> Option<f64> {
         // [fFdD]? 由 parseHexString 文法自身消费("0x1p0dd" 必须 NFE)。
         parse_java_hex_float(unsigned)?
     } else {
-        let body = unsigned.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(unsigned);
+        let body = unsigned
+            .strip_suffix(['f', 'F', 'd', 'D'])
+            .unwrap_or(unsigned);
         if body.is_empty() {
             return None;
         }
@@ -873,7 +893,9 @@ fn parse_java_hex_float(s: &str) -> Option<f64> {
     // 文法 (((XDigit+)\.?)|((XDigit*)\.(XDigit+))): 整数段可空仅当
     // 有点且小数段非空; 至多一个点。
     let int_start = i;
-    while i < b.len() && b[i].is_ascii_hexdigit() { i += 1; }
+    while i < b.len() && b[i].is_ascii_hexdigit() {
+        i += 1;
+    }
     let int_digits = &s[int_start..i];
     let mut frac_digits = "";
     let mut has_dot = false;
@@ -881,7 +903,9 @@ fn parse_java_hex_float(s: &str) -> Option<f64> {
         has_dot = true;
         i += 1;
         let frac_start = i;
-        while i < b.len() && b[i].is_ascii_hexdigit() { i += 1; }
+        while i < b.len() && b[i].is_ascii_hexdigit() {
+            i += 1;
+        }
         frac_digits = &s[frac_start..i];
     }
     if int_digits.is_empty() && (!has_dot || frac_digits.is_empty()) {
@@ -892,12 +916,20 @@ fn parse_java_hex_float(s: &str) -> Option<f64> {
     }
     i += 1;
     let positive_exponent = match b.get(i) {
-        Some(b'-') => { i += 1; false }
-        Some(b'+') => { i += 1; true }
+        Some(b'-') => {
+            i += 1;
+            false
+        }
+        Some(b'+') => {
+            i += 1;
+            true
+        }
         _ => true,
     };
     let exp_start = i;
-    while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
     if i == exp_start {
         return None;
     }
@@ -925,15 +957,21 @@ fn parse_java_hex_float(s: &str) -> Option<f64> {
     let magnitude: i64 = match exp_text.parse::<i32>() {
         Ok(v) => v as i64,
         Err(_) => {
-            return Some(if positive_exponent { f64::INFINITY } else { 0.0 });
+            return Some(if positive_exponent {
+                f64::INFINITY
+            } else {
+                0.0
+            });
         }
     };
-    let mut exponent: i64 =
-        (if positive_exponent { magnitude } else { -magnitude }) + exponent_adjust;
+    let mut exponent: i64 = (if positive_exponent {
+        magnitude
+    } else {
+        -magnitude
+    }) + exponent_adjust;
     // 首数字定位到 bit52 并按其位宽补正规化指数(:2240-2286)。
-    let hex_digit = |k: usize| -> u64 {
-        (significant.as_bytes()[k] as char).to_digit(16).unwrap() as u64
-    };
+    let hex_digit =
+        |k: usize| -> u64 { (significant.as_bytes()[k] as char).to_digit(16).unwrap() as u64 };
     let leading = hex_digit(0);
     let mut significand: u64;
     let mut next_shift: i32;

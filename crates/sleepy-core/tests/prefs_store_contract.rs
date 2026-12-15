@@ -5,11 +5,11 @@
 //! 另锁: 六缓存写后语义 + clear 测试钩子, changeBus replay=1 / 容量 16 DROP_OLDEST,
 //! 停写键只读迁移, INT/量程/clamp 语义, 备份互通零转换。
 
+use chrono::NaiveDate;
 use sleepy_core::prefs::codec::{self, PrefsFileSnapshot};
 use sleepy_core::prefs::holiday::{HolidayRange, HolidayTransferEntry};
 use sleepy_core::prefs::keys::*;
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore, UiStyle};
-use chrono::NaiveDate;
 use std::collections::BTreeSet;
 
 fn fresh() -> AppPrefs<JsonFilePrefs> {
@@ -31,7 +31,10 @@ fn typed_getters_return_default_on_missing_key() {
     assert_eq!(store.get_long("absent", -1), -1);
     assert_eq!(store.get_float("absent", 1.5), 1.5);
     assert_eq!(store.get_string("absent", "d"), "d");
-    assert_eq!(store.get_string_set("absent", &["x"]), vec!["x".to_string()]);
+    assert_eq!(
+        store.get_string_set("absent", &["x"]),
+        vec!["x".to_string()]
+    );
     // getString(key, null) 缺失 → None
     assert_eq!(store.get_string_opt("absent"), None);
 }
@@ -62,7 +65,10 @@ fn string_class_cast_message_names_actual_and_expected_type() {
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get_string("k", "d")))
         .expect_err("wrong-type string read must panic");
     let msg = panic_message(err);
-    assert!(msg.contains("ClassCastException"), "消息缺 ClassCastException: {msg}");
+    assert!(
+        msg.contains("ClassCastException"),
+        "消息缺 ClassCastException: {msg}"
+    );
     assert!(msg.contains("INT"), "消息缺实际类型 INT: {msg}");
     assert!(msg.contains("STRING"), "消息缺期望类型 STRING: {msg}");
 }
@@ -74,7 +80,10 @@ fn int_class_cast_message_names_actual_and_expected_type() {
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get_int("k", 9)))
         .expect_err("wrong-type int read must panic");
     let msg = panic_message(err);
-    assert!(msg.contains("ClassCastException"), "消息缺 ClassCastException: {msg}");
+    assert!(
+        msg.contains("ClassCastException"),
+        "消息缺 ClassCastException: {msg}"
+    );
     assert!(msg.contains("STRING"), "消息缺实际类型 STRING: {msg}");
     assert!(msg.contains("INT"), "消息缺期望类型 INT: {msg}");
 }
@@ -264,7 +273,11 @@ fn separate_files_do_not_leak_keys_across_modules() {
     assert!(!themes.contains(KEY_DARK));
     assert!(!main.contains("my_theme"));
     // merge=false 清空也只清本文件
-    codec::apply(&mut themes.entries_mut(), &PrefsFileSnapshot::default(), false);
+    codec::apply(
+        &mut themes.entries_mut(),
+        &PrefsFileSnapshot::default(),
+        false,
+    );
     assert!(themes.all().is_empty());
     assert!(main.contains(KEY_DARK));
 }
@@ -414,7 +427,8 @@ fn period_header_layout_maps_old_values_on_read() {
         p.store_mut().put_string(KEY_PERIOD_HEADER_LAYOUT, old);
         assert_eq!(p.get_period_header_layout(), "three_line");
     }
-    p.store_mut().put_string(KEY_PERIOD_HEADER_LAYOUT, "horizontal");
+    p.store_mut()
+        .put_string(KEY_PERIOD_HEADER_LAYOUT, "horizontal");
     assert_eq!(p.get_period_header_layout(), "legacy");
 }
 
@@ -553,7 +567,10 @@ fn recent_jw_schools_merge_dedupe_truncate_and_cache_clear() {
         vec!["school-b", "school-d", "school-c"]
     );
     // clear 钩子后重读盘 + sanitize 坏数据
-    p.store_mut().put_string(KEY_RECENT_JW_SCHOOLS, "[\"x\",\"x\",\"\",\"y\",\"z\",\"w\"]");
+    p.store_mut().put_string(
+        KEY_RECENT_JW_SCHOOLS,
+        "[\"x\",\"x\",\"\",\"y\",\"z\",\"w\"]",
+    );
     p.clear_memory_caches_for_testing();
     assert_eq!(p.get_recent_jw_school_keys(), vec!["x", "y", "z"]);
 }
@@ -564,17 +581,22 @@ fn conflict_default_top_memory_truth_source_and_prime() {
     assert!(p.get_conflict_default_top().is_empty());
     p.put_conflict_default_top("1:1:2", Some(9));
     assert_eq!(p.get_conflict_default_top().get("1:1:2"), Some(&9));
-    assert_eq!(p.store().get_string(KEY_CONFLICT_DEFAULT_TOP, ""), "{\"1:1:2\":9}");
+    assert_eq!(
+        p.store().get_string(KEY_CONFLICT_DEFAULT_TOP, ""),
+        "{\"1:1:2\":9}"
+    );
     p.put_conflict_default_top("1:1:2", None);
     assert!(p.get_conflict_default_top().is_empty());
     // prime: 盘上有值而内存空 → 装载; 坏 JSON → 空
     let mut q = fresh();
-    q.store_mut().put_string(KEY_CONFLICT_DEFAULT_TOP, "{\"3:2:1\":7}");
+    q.store_mut()
+        .put_string(KEY_CONFLICT_DEFAULT_TOP, "{\"3:2:1\":7}");
     assert!(q.get_conflict_default_top().is_empty());
     q.prime_conflict_default_top();
     assert_eq!(q.get_conflict_default_top().get("3:2:1"), Some(&7));
     let mut r = fresh();
-    r.store_mut().put_string(KEY_CONFLICT_DEFAULT_TOP, "not json");
+    r.store_mut()
+        .put_string(KEY_CONFLICT_DEFAULT_TOP, "not json");
     r.prime_conflict_default_top();
     assert!(r.get_conflict_default_top().is_empty());
 }

@@ -8,7 +8,10 @@
 use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput, MineRoute};
 
 fn course(name: &str, group_id: i64) -> MineCourse {
-    MineCourse { course_name: name.to_string(), group_id }
+    MineCourse {
+        course_name: name.to_string(),
+        group_id,
+    }
 }
 
 fn base_input() -> MineInput {
@@ -45,7 +48,16 @@ fn eight_entries_follow_approved_order_across_cards() {
     labels.push(view.about.label.as_str());
     assert_eq!(
         labels,
-        vec!["外观与主题", "课表设置", "提醒", "节假日与调休", "小组件", "通用", "备份与恢复", "关于"]
+        vec![
+            "外观与主题",
+            "课表设置",
+            "提醒",
+            "节假日与调休",
+            "小组件",
+            "通用",
+            "备份与恢复",
+            "关于"
+        ]
     );
     let mut routes: Vec<MineRoute> = view
         .sections
@@ -76,7 +88,14 @@ fn header_and_stats_three_columns_in_fixed_order() {
     let labels: Vec<&str> = view.stats.iter().map(|s| s.label.as_str()).collect();
     assert_eq!(labels, vec!["课表数", "课程数", "作息表数"]);
     let routes: Vec<MineRoute> = view.stats.iter().map(|s| s.route).collect();
-    assert_eq!(routes, vec![MineRoute::AllTables, MineRoute::CourseList, MineRoute::PeriodTables]);
+    assert_eq!(
+        routes,
+        vec![
+            MineRoute::AllTables,
+            MineRoute::CourseList,
+            MineRoute::PeriodTables
+        ]
+    );
     let values: Vec<&str> = view.stats.iter().map(|s| s.value.as_str()).collect();
     assert_eq!(values, vec!["2", "2", "1"]);
 }
@@ -90,7 +109,13 @@ fn first_row_of_every_card_has_no_top_separator_and_all_rows_show_icon_and_discl
         for section in &view.sections {
             assert!(!section.entries.is_empty());
             for (index, entry) in section.entries.iter().enumerate() {
-                assert_eq!(entry.show_top_separator, index > 0, "{} 第 {} 行", section.title, index);
+                assert_eq!(
+                    entry.show_top_separator,
+                    index > 0,
+                    "{} 第 {} 行",
+                    section.title,
+                    index
+                );
                 assert!(entry.has_icon);
                 assert!(entry.show_disclosure);
             }
@@ -105,19 +130,34 @@ fn first_row_of_every_card_has_no_top_separator_and_all_rows_show_icon_and_discl
 fn style_summary_follows_ui_style() {
     let mut input = base_input();
     let classic = build_mine_view_model(&input);
-    assert_eq!(classic.sections[0].entries[0].detail.as_deref(), Some("Material Design"));
+    assert_eq!(
+        classic.sections[0].entries[0].detail.as_deref(),
+        Some("Material Design")
+    );
     input.liquid_glass = true;
     let glass = build_mine_view_model(&input);
-    assert_eq!(glass.sections[0].entries[0].detail.as_deref(), Some("液态玻璃"));
+    assert_eq!(
+        glass.sections[0].entries[0].detail.as_deref(),
+        Some("液态玻璃")
+    );
 }
 
 #[test]
 fn start_view_summary_maps_full_today_else_cards() {
-    for (raw, expected) in [("full", "周视图"), ("today", "今日"), ("cards", "网格"), ("unknown", "网格")] {
+    for (raw, expected) in [
+        ("full", "周视图"),
+        ("today", "今日"),
+        ("cards", "网格"),
+        ("unknown", "网格"),
+    ] {
         let mut input = base_input();
         input.start_view = raw.to_string();
         let view = build_mine_view_model(&input);
-        assert_eq!(view.sections[0].entries[1].detail.as_deref(), Some(expected), "start_view={raw}");
+        assert_eq!(
+            view.sections[0].entries[1].detail.as_deref(),
+            Some(expected),
+            "start_view={raw}"
+        );
     }
 }
 
@@ -144,7 +184,11 @@ fn language_summary_maps_four_locales_else_simplified() {
         let mut input = base_input();
         input.language = raw.to_string();
         let view = build_mine_view_model(&input);
-        assert_eq!(view.sections[2].entries[0].detail.as_deref(), Some(expected), "lang={raw}");
+        assert_eq!(
+            view.sections[2].entries[0].detail.as_deref(),
+            Some(expected),
+            "lang={raw}"
+        );
     }
 }
 

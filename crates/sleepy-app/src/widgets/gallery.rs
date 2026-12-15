@@ -63,7 +63,13 @@ pub fn build_groups() -> Vec<WidgetGalleryGroup> {
             let is_multi_size = sorted.len() > 1;
             let remaining_variants: Vec<WidgetVariantInfo> =
                 sorted.iter().filter(|v| **v != primary).copied().collect();
-            WidgetGalleryGroup { key, primary_variant: primary, all_variants: sorted, is_multi_size, remaining_variants }
+            WidgetGalleryGroup {
+                key,
+                primary_variant: primary,
+                all_variants: sorted,
+                is_multi_size,
+                remaining_variants,
+            }
         })
         .collect()
 }

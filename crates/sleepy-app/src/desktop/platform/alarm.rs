@@ -37,7 +37,11 @@ impl AlarmRegistry {
         let generation = self.next_generation;
         self.slots.insert(
             request_code,
-            Slot { generation, epoch_ms, extras: extras.clone() },
+            Slot {
+                generation,
+                epoch_ms,
+                extras: extras.clone(),
+            },
         );
         generation
     }
@@ -48,7 +52,12 @@ impl AlarmRegistry {
     }
 
     /// 到点消费: 代号相符且 now >= epoch 才弹出 extras (单次触发语义)。
-    pub fn take_due(&mut self, request_code: i32, generation: u64, now_ms: i64) -> Option<AlarmExtras> {
+    pub fn take_due(
+        &mut self,
+        request_code: i32,
+        generation: u64,
+        now_ms: i64,
+    ) -> Option<AlarmExtras> {
         let slot = self.slots.get(&request_code)?;
         if slot.generation != generation || now_ms < slot.epoch_ms {
             return None;
@@ -58,7 +67,9 @@ impl AlarmRegistry {
 
     /// 槽位快照 (代号, 触发 epoch); 无槽 None。调度决策注入用。
     pub fn peek(&self, request_code: i32) -> Option<(u64, i64)> {
-        self.slots.get(&request_code).map(|s| (s.generation, s.epoch_ms))
+        self.slots
+            .get(&request_code)
+            .map(|s| (s.generation, s.epoch_ms))
     }
 
     pub fn len(&self) -> usize {
@@ -140,9 +151,7 @@ impl AlarmPort for TimerAlarmPort {
                             sleep_ms = ms;
                             continue;
                         }
-                        WakeDecision::Fire => {
-                            reg.take_due(request_code, generation, now)
-                        }
+                        WakeDecision::Fire => reg.take_due(request_code, generation, now),
                     }
                 };
                 match fired {

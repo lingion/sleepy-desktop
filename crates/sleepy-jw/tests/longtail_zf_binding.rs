@@ -25,7 +25,10 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
         for week in c.start_week..=c.end_week {
             if c.course_type == 0 || week % 2 == c.course_type % 2 {
                 for node in c.start_node..=c.end_node {
-                    out.push(format!("{}|{}|{}|{}|{node}|{week}", c.name, c.teacher, c.room, c.day));
+                    out.push(format!(
+                        "{}|{}|{}|{}|{node}|{week}",
+                        c.name, c.teacher, c.room, c.day
+                    ));
                 }
             }
         }
@@ -35,7 +38,11 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
 }
 
 fn expected_occurrences(with_fake_name: bool) -> Vec<String> {
-    let name = if with_fake_name { "假数据" } else { "专题" };
+    let name = if with_fake_name {
+        "假数据"
+    } else {
+        "专题"
+    };
     let mut out = Vec::new();
     for week in [1, 3, 5] {
         for node in 13..=14 {
@@ -55,12 +62,19 @@ fn zf_arbitrary_bindings_and_nested_wrappers_preserve_full_fields() {
     assert_eq!(expected_occurrences(false), occurrences(&expected));
     let wrappers = [
         format!("<script>let renamed={};</script>", zf_json()),
-        format!("<script>window.state={{payload:{{renamed:{}}}}};</script>", zf_json()),
+        format!(
+            "<script>window.state={{payload:{{renamed:{}}}}};</script>",
+            zf_json()
+        ),
         format!("{{\"payload\":{{\"renamed\":{}}}}}", zf_json()),
     ];
     for source in wrappers {
         assert_eq!(expected, zf_new::generate(&source), "{source}");
-        assert_eq!(expected, parser_for("zf_new", &source).unwrap().courses, "{source}");
+        assert_eq!(
+            expected,
+            parser_for("zf_new", &source).unwrap().courses,
+            "{source}"
+        );
         assert_eq!(expected, select_best(&source, Some("zf_new")).0, "{source}");
     }
 }
@@ -75,7 +89,13 @@ fn zf_examples_and_comments_cannot_override_actual_schedule() {
         json_quote(&fake),
         zf_json()
     );
-    assert_eq!(expected_occurrences(false), occurrences(&zf_new::generate(&source)));
-    assert_eq!(expected_occurrences(false), occurrences(&zf_new::generate(zf_json())));
+    assert_eq!(
+        expected_occurrences(false),
+        occurrences(&zf_new::generate(&source))
+    );
+    assert_eq!(
+        expected_occurrences(false),
+        occurrences(&zf_new::generate(zf_json()))
+    );
     assert!(zf_new::generate(&format!("<script>/*var kbList={fake};*/</script>")).is_empty());
 }

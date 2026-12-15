@@ -64,9 +64,7 @@ pub fn aggregate_segments(entries: &[HolidayEntry]) -> Vec<HolidayRange> {
     let mut result: Vec<HolidayRange> = Vec::new();
     for e in sorted {
         let extend = result.last().is_some_and(|last| {
-            last.name == e.name
-                && last.kind == e.kind
-                && last.end_date.succ_opt() == Some(e.date)
+            last.name == e.name && last.kind == e.kind && last.end_date.succ_opt() == Some(e.date)
         });
         if extend {
             result.last_mut().unwrap().end_date = e.date;
@@ -92,7 +90,11 @@ pub struct MergeResult {
 }
 
 fn source_key_of(kind: &str, date: NaiveDate) -> String {
-    let prefix = if kind == TYPE_TRANSFER_WORKDAY { "workday" } else { "holiday" };
+    let prefix = if kind == TYPE_TRANSFER_WORKDAY {
+        "workday"
+    } else {
+        "holiday"
+    };
     format!("{prefix}:{}", date.format("%Y-%m-%d"))
 }
 
@@ -139,7 +141,9 @@ pub fn to_sets(active: &[HolidayRange]) -> (BTreeSet<NaiveDate>, BTreeSet<NaiveD
             } else {
                 holidays.insert(d);
             }
-            d = d.succ_opt().expect("holiday range dates stay within chrono bounds");
+            d = d
+                .succ_opt()
+                .expect("holiday range dates stay within chrono bounds");
         }
     }
     (holidays, workdays)
@@ -175,8 +179,12 @@ pub fn decode_overrides(text: &str) -> Vec<HolidayRange> {
         let Some(obj) = obj.as_object() else { continue };
         let id = orgjson::opt_string(obj, "id");
         let name = orgjson::opt_string(obj, "name");
-        let Some(start) = parse_pattern_date(&orgjson::opt_string(obj, "start")) else { continue };
-        let Some(end) = parse_pattern_date(&orgjson::opt_string(obj, "end")) else { continue };
+        let Some(start) = parse_pattern_date(&orgjson::opt_string(obj, "start")) else {
+            continue;
+        };
+        let Some(end) = parse_pattern_date(&orgjson::opt_string(obj, "end")) else {
+            continue;
+        };
         let kind = orgjson::opt_string(obj, "type");
         if kotlin_is_blank(&id) {
             continue;
@@ -192,7 +200,11 @@ pub fn decode_overrides(text: &str) -> Vec<HolidayRange> {
             None
         } else {
             let s = orgjson::opt_string(obj, "sourceKey");
-            if kotlin_is_blank(&s) { None } else { Some(s) }
+            if kotlin_is_blank(&s) {
+                None
+            } else {
+                Some(s)
+            }
         };
         result.push(HolidayRange {
             id,
@@ -231,8 +243,12 @@ pub fn decode_transfers(text: &str) -> Vec<HolidayTransferEntry> {
     let mut by_source: Vec<HolidayTransferEntry> = Vec::new();
     for obj in arr {
         let Some(obj) = obj.as_object() else { continue };
-        let Some(src) = parse_pattern_date(&orgjson::opt_string(obj, "sourceDate")) else { continue };
-        let Some(dst) = parse_pattern_date(&orgjson::opt_string(obj, "targetDate")) else { continue };
+        let Some(src) = parse_pattern_date(&orgjson::opt_string(obj, "sourceDate")) else {
+            continue;
+        };
+        let Some(dst) = parse_pattern_date(&orgjson::opt_string(obj, "targetDate")) else {
+            continue;
+        };
         let seg = orgjson::opt_string(obj, "segmentId");
         let entry = HolidayTransferEntry {
             source_date: src,
@@ -269,8 +285,15 @@ pub fn with_target_exclusivity(
 // ===== HolidayTransferOps 查询面 =====
 
 /// transferFor: lastOrNull(sourceDate == date) — 同键多条取最后一条。
-pub fn transfer_for(date: NaiveDate, transfers: &[HolidayTransferEntry]) -> Option<HolidayTransferEntry> {
-    transfers.iter().rev().find(|t| t.source_date == date).cloned()
+pub fn transfer_for(
+    date: NaiveDate,
+    transfers: &[HolidayTransferEntry],
+) -> Option<HolidayTransferEntry> {
+    transfers
+        .iter()
+        .rev()
+        .find(|t| t.source_date == date)
+        .cloned()
 }
 
 /// effectiveDayOfWeek: 命中映射 → targetDate 自然星期; 未命中 → 当天自然星期。
@@ -284,7 +307,10 @@ pub fn effective_day_of_week(date: NaiveDate, transfers: &[HolidayTransferEntry]
 /// courseDateForDate: 反向一步查。补班日(target 最后命中) → sourceDate;
 /// 被调走的放假日(source 命中) → None(当天无课); 未命中 → 当天。
 /// 映射同时生效不递归。
-pub fn course_date_for_date(date: NaiveDate, transfers: &[HolidayTransferEntry]) -> Option<NaiveDate> {
+pub fn course_date_for_date(
+    date: NaiveDate,
+    transfers: &[HolidayTransferEntry],
+) -> Option<NaiveDate> {
     if let Some(hit) = transfers.iter().rev().find(|t| t.target_date == date) {
         return Some(hit.source_date);
     }
@@ -314,7 +340,9 @@ pub fn courses_for_date(
         .filter(|c| c.fixed_date.as_deref() == Some(date_str.as_str()))
         .cloned()
         .collect();
-    let Some(source) = course_date_for_date(date, transfers) else { return fixed };
+    let Some(source) = course_date_for_date(date, transfers) else {
+        return fixed;
+    };
     if semester_status(start_date, max_week, source) != SemesterStatus::InRange {
         return fixed;
     }
@@ -333,6 +361,9 @@ pub fn courses_for_date(
 }
 
 /// isOrphanFor: sourceDate 不在当年放假日集合 → 失效(数据保留, UI 灰显, 用户手清)。
-pub fn is_orphan_for(entry: &HolidayTransferEntry, year_holiday_dates: &BTreeSet<NaiveDate>) -> bool {
+pub fn is_orphan_for(
+    entry: &HolidayTransferEntry,
+    year_holiday_dates: &BTreeSet<NaiveDate>,
+) -> bool {
     !year_holiday_dates.contains(&entry.source_date)
 }

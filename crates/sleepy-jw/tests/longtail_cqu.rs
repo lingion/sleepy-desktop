@@ -9,11 +9,24 @@ use sleepy_jw::parsers::cqu;
 use sleepy_jw::registry::{parser_for, select_best};
 
 fn fixture() -> String {
-    let full = format!("{}/../../tests/fixtures/android/my_table_cqu.json", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/my_table_cqu.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, sw, ew);
     c.course_type = ty;
     c
@@ -38,7 +51,10 @@ fn cqu_json_routes_through_registry_and_select_best_with_confidence_90() {
     let out = parser_for("cqu", &source).unwrap();
     assert_eq!(6, out.courses.len(), "JSON 腿不得静默空课表");
     assert_eq!(90, out.confidence);
-    assert_eq!(vec!["classTimetableVOList.rows".to_string()], out.matched_features);
+    assert_eq!(
+        vec!["classTimetableVOList.rows".to_string()],
+        out.matched_features
+    );
     assert_eq!(None, out.exception);
     let (best, attempts) = select_best(&source, Some("cqu"));
     assert_eq!(out.courses, best);
@@ -49,13 +65,24 @@ fn cqu_json_routes_through_registry_and_select_best_with_confidence_90() {
 #[test]
 fn cqu_confidence_and_features_follow_marker_priority() {
     assert_eq!(90, cqu::confidence(r#"{"classTimetableVOList":[]}"#));
-    assert_eq!(80, cqu::confidence("https://my.cqu.edu.cn/api/timetable/class/timetable/student/my-table-detail"));
+    assert_eq!(
+        80,
+        cqu::confidence(
+            "https://my.cqu.edu.cn/api/timetable/class/timetable/student/my-table-detail"
+        )
+    );
     assert_eq!(0, cqu::confidence("<html>plain</html>"));
     assert_eq!(
-        vec!["classTimetableVOList.rows".to_string(), "my-table-detail".to_string()],
+        vec![
+            "classTimetableVOList.rows".to_string(),
+            "my-table-detail".to_string()
+        ],
         cqu::matched_features("classTimetableVOList my-table-detail")
     );
-    assert_eq!(vec!["my-table-detail".to_string()], cqu::matched_features("my-table-detail"));
+    assert_eq!(
+        vec!["my-table-detail".to_string()],
+        cqu::matched_features("my-table-detail")
+    );
     assert!(cqu::matched_features("plain").is_empty());
 }
 
@@ -95,7 +122,9 @@ fn cqu_row_level_defects_skip_row_and_position_falls_back_to_room_name() {
     );
     assert_eq!(
         vec![typed("尾节回退", "", "", 2, 3, 3, 1, 1, 0)],
-        cqu::generate(r#"{"classTimetableVOList":[{"courseName":"尾节回退","weekDay":2,"periodFormat":"3-","teachingWeek":"1"}]}"#)
+        cqu::generate(
+            r#"{"classTimetableVOList":[{"courseName":"尾节回退","weekDay":2,"periodFormat":"3-","teachingWeek":"1"}]}"#
+        )
     );
     assert!(cqu::generate("not json").is_empty());
     assert!(cqu::generate(r#"{"other":[]}"#).is_empty());
@@ -108,5 +137,8 @@ fn cqu_html_print_schedule_table_still_routes_to_undergrad_c() {
     let html = "<html><body>print-schedule-table</body></html>";
     let out = parser_for("cqu", html).unwrap();
     assert!(out.courses.is_empty());
-    assert_eq!(0, out.confidence, "UndergradC 无锚布局 confidence=0, 非 JwCquParser 80");
+    assert_eq!(
+        0, out.confidence,
+        "UndergradC 无锚布局 confidence=0, 非 JwCquParser 80"
+    );
 }

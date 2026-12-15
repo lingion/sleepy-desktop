@@ -63,9 +63,18 @@ pub struct AboutExternalLink {
 /// glass 与经典两分支同序 (基线 :680-711 只是卡片皮肤不同)。
 pub fn about_external_links(_glass: bool) -> Vec<AboutExternalLink> {
     vec![
-        AboutExternalLink { key: "about_source", destination: ABOUT_SOURCE_URL },
-        AboutExternalLink { key: "about_privacy", destination: ABOUT_PRIVACY_URL },
-        AboutExternalLink { key: "about_license_title", destination: ABOUT_LICENSE_URL },
+        AboutExternalLink {
+            key: "about_source",
+            destination: ABOUT_SOURCE_URL,
+        },
+        AboutExternalLink {
+            key: "about_privacy",
+            destination: ABOUT_PRIVACY_URL,
+        },
+        AboutExternalLink {
+            key: "about_license_title",
+            destination: ABOUT_LICENSE_URL,
+        },
     ]
 }
 
@@ -92,10 +101,12 @@ fn version_parts(version: &str) -> Vec<i32> {
         // 基线 it.value.toInt(): 超 Int 范围抛 NumberFormatException, 崩溃语义
         // 照 core-2 cast_or_panic 先例 panic 传播 (message 含类型与输入)。
         let token = m.as_str();
-        parts.push(match sleepy_core::wakeup::compat::grammar::java_parse_int(token) {
-            Some(v) => v,
-            None => panic!("NumberFormatException: For input string: {token:?}"),
-        });
+        parts.push(
+            match sleepy_core::wakeup::compat::grammar::java_parse_int(token) {
+                Some(v) => v,
+                None => panic!("NumberFormatException: For input string: {token:?}"),
+            },
+        );
         pos = m.end();
         if m.end() == m.start() {
             pos += 1;
@@ -156,7 +167,11 @@ fn opt_string_ordered(
     sleepy_core::wakeup::compat::orgjson::opt_string_ordered(map, order, key)
 }
 
-pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Result<UpdateInfo, String> {
+pub fn parse_release_json(
+    json: &str,
+    current_version: &str,
+    abi: &str,
+) -> Result<UpdateInfo, String> {
     // 基线 :34 org.json.JSONObject(json): 安卓 API35 构造词法(拒对象尾逗号/
     // NaN/Inf, 尾部垃圾容忍), LinkedHashMap 插入序; 原 serde_json::from_str
     // 严格面双向偏差收口(vts-fold)。
@@ -170,7 +185,11 @@ pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Resul
         format!("app-{abi}.apk"),
         format!("Sleepy-v{version}-{abi}.apk"),
     ];
-    let compare_key = if kotlin_is_blank(&version) { "0".to_string() } else { version.clone() };
+    let compare_key = if kotlin_is_blank(&version) {
+        "0".to_string()
+    } else {
+        version.clone()
+    };
     let assets = match release.get("assets").and_then(|v| v.as_array()) {
         None => {
             return Ok(UpdateInfo {
@@ -182,21 +201,37 @@ pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Resul
         }
         Some(a) => a,
     };
-    let asset_orders = order.child(&["assets"]).map(|o| o.array_items()).unwrap_or(&[]);
+    let asset_orders = order
+        .child(&["assets"])
+        .map(|o| o.array_items())
+        .unwrap_or(&[]);
     // 基线 :44-47 按 assets 数组序取第一个名字命中候选集的元素 (非按候选名优先级)。
     let mut download_url = String::new();
     for (index, asset) in assets.iter().enumerate() {
-        let obj = asset.as_object().ok_or_else(|| "asset is not an object".to_string())?;
-        let asset_order = asset_orders.get(index).unwrap_or(&sleepy_core::wakeup::compat::orgjson::KeyOrder::Leaf);
+        let obj = asset
+            .as_object()
+            .ok_or_else(|| "asset is not an object".to_string())?;
+        let asset_order = asset_orders
+            .get(index)
+            .unwrap_or(&sleepy_core::wakeup::compat::orgjson::KeyOrder::Leaf);
         let name = opt_string_ordered(obj, asset_order, "name");
         if candidates.iter().any(|c| c == &name) {
-            download_url = mirror_download_url(&opt_string_ordered(obj, asset_order, "browser_download_url"));
+            download_url = mirror_download_url(&opt_string_ordered(
+                obj,
+                asset_order,
+                "browser_download_url",
+            ));
             break;
         }
     }
     let force = body.contains(FORCE_FLAG);
     let is_update_available = force || compare_versions(&compare_key, current_version) > 0;
-    Ok(UpdateInfo { version, changelog: body, download_url, is_update_available })
+    Ok(UpdateInfo {
+        version,
+        changelog: body,
+        download_url,
+        is_update_available,
+    })
 }
 
 /// github.com 下载地址 → 镜像 (目录 1:1); 非下载路径原样。
@@ -235,7 +270,11 @@ pub fn parse_mirror_page(page_html: &str, _tag: &str) -> String {
     kotlin_trim(&html_to_markdown(&rest[..close])).to_string()
 }
 
-fn replace_all_captured(html: &str, pattern: &str, f: impl Fn(&fancy_regex::Captures) -> String) -> String {
+fn replace_all_captured(
+    html: &str,
+    pattern: &str,
+    f: impl Fn(&fancy_regex::Captures) -> String,
+) -> String {
     let re = Regex::new(pattern).unwrap();
     let mut out = String::new();
     let mut pos = 0;
@@ -258,7 +297,9 @@ fn replace_all_captured(html: &str, pattern: &str, f: impl Fn(&fancy_regex::Capt
 }
 
 fn cap(caps: &fancy_regex::Captures, i: usize) -> String {
-    caps.get(i).map(|m| m.as_str().to_string()).unwrap_or_default()
+    caps.get(i)
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default()
 }
 
 fn html_to_markdown(html: &str) -> String {
@@ -328,7 +369,9 @@ impl MarkdownInline {
 
 /// Kotlin String.lines(): \r\n / \r / \n 三种都切。
 fn kotlin_lines(s: &str) -> Vec<&str> {
-    s.split("\r\n").flat_map(|part| part.split(['\r', '\n'])).collect()
+    s.split("\r\n")
+        .flat_map(|part| part.split(['\r', '\n']))
+        .collect()
 }
 
 /// Java \s (ASCII 白空格) — 行内已无换行符。
@@ -348,7 +391,9 @@ pub fn markdown_parse(markdown: &str) -> Vec<MarkdownBlock> {
     }
     fn flush_paragraph(blocks: &mut Vec<MarkdownBlock>, lines: &mut Vec<String>) {
         if !lines.is_empty() {
-            blocks.push(MarkdownBlock::Paragraph(kotlin_trim(&lines.join(" ")).to_string()));
+            blocks.push(MarkdownBlock::Paragraph(
+                kotlin_trim(&lines.join(" ")).to_string(),
+            ));
             lines.clear();
         }
     }
@@ -362,11 +407,18 @@ pub fn markdown_parse(markdown: &str) -> Vec<MarkdownBlock> {
         } else if let Ok(Some(caps)) = heading.captures(t) {
             flush_list(&mut blocks, &mut list_items);
             flush_paragraph(&mut blocks, &mut paragraph_lines);
-            blocks.push(MarkdownBlock::Heading(cap(&caps, 1).len(), kotlin_trim(&cap(&caps, 2)).to_string()));
+            blocks.push(MarkdownBlock::Heading(
+                cap(&caps, 1).len(),
+                kotlin_trim(&cap(&caps, 2)).to_string(),
+            ));
         } else if bullet.is_match(t).unwrap_or(false) {
             flush_paragraph(&mut blocks, &mut paragraph_lines);
             // removePrefix("-"/"*"/"+") 各去一次前缀再 trim (基线 :70)。
-            let body = t.strip_prefix('-').or_else(|| t.strip_prefix('*')).or_else(|| t.strip_prefix('+')).unwrap_or(t);
+            let body = t
+                .strip_prefix('-')
+                .or_else(|| t.strip_prefix('*'))
+                .or_else(|| t.strip_prefix('+'))
+                .unwrap_or(t);
             list_items.push(kotlin_trim(body).to_string());
         } else {
             flush_list(&mut blocks, &mut list_items);
@@ -430,7 +482,11 @@ pub fn markdown_parse_inline(text: &str) -> Vec<MarkdownInline> {
 
 pub fn notice_visible(update: Option<&UpdateInfo>, dismissed_version: Option<&str>) -> bool {
     match update {
-        Some(u) => u.is_update_available && !kotlin_is_blank(&u.version) && Some(u.version.as_str()) != dismissed_version,
+        Some(u) => {
+            u.is_update_available
+                && !kotlin_is_blank(&u.version)
+                && Some(u.version.as_str()) != dismissed_version
+        }
         None => false,
     }
 }
@@ -527,7 +583,12 @@ pub fn format_diagnostic(d: &Diagnostic) -> String {
 }
 
 /// 参数顺序 template → title → body (GitHub 优先识别模板)。
-pub fn github_issue_url(title: &str, body: &str, diag: &Diagnostic, template: Option<&str>) -> String {
+pub fn github_issue_url(
+    title: &str,
+    body: &str,
+    diag: &Diagnostic,
+    template: Option<&str>,
+) -> String {
     let encoded_title = form_url_encode(title);
     let encoded_body = form_url_encode(&format!("{body}\n\n{}", format_diagnostic(diag)));
     let mut params = Vec::new();
@@ -538,7 +599,10 @@ pub fn github_issue_url(title: &str, body: &str, diag: &Diagnostic, template: Op
     }
     params.push(format!("title={encoded_title}"));
     params.push(format!("body={encoded_body}"));
-    format!("https://github.com/lingion/sleepy/issues/new?{}", params.join("&"))
+    format!(
+        "https://github.com/lingion/sleepy/issues/new?{}",
+        params.join("&")
+    )
 }
 
 pub fn mailto_uri(subject: &str, body: &str, diag: &Diagnostic) -> String {
@@ -550,7 +614,9 @@ pub fn mailto_uri(subject: &str, body: &str, diag: &Diagnostic) -> String {
 // ── QqJoin ─────────────────────────────────────────────────────────────
 
 pub fn qq_group_card_uri(group_number: &str) -> String {
-    format!("mqqapi://card/show_pslcard?src_type=internal&version=1&card_type=group&uin={group_number}")
+    format!(
+        "mqqapi://card/show_pslcard?src_type=internal&version=1&card_type=group&uin={group_number}"
+    )
 }
 
 pub fn qq_group_card_uri_alt(group_number: &str) -> String {
@@ -581,8 +647,12 @@ pub fn official_join_component_uri(_group_number: &str, key: Option<&str>) -> Op
     if kotlin_is_blank(key) {
         return None;
     }
-    let inner = format!("https://qm.qq.com/cgi-bin/qm/qr?from=app&p=android&jump_from=webapi&k={key}");
-    Some(format!("mqqopensdkapi://bizAgent/qm/qr?url={}", uri_encode(&inner)))
+    let inner =
+        format!("https://qm.qq.com/cgi-bin/qm/qr?from=app&p=android&jump_from=webapi&k={key}");
+    Some(format!(
+        "mqqopensdkapi://bizAgent/qm/qr?url={}",
+        uri_encode(&inner)
+    ))
 }
 
 pub fn qq_web_fallback_uri(group_number: &str) -> String {
@@ -596,10 +666,20 @@ pub enum UpdateUiState {
     Idle,
     Checking,
     NoUpdate(String),
-    UpdateAvailable { version: String, changelog: String, url: String },
+    UpdateAvailable {
+        version: String,
+        changelog: String,
+        url: String,
+    },
     Downloading(i32),
     Installing,
-    Failed { message: String, version: String, changelog: String, url: String, is_check_failure: bool },
+    Failed {
+        message: String,
+        version: String,
+        changelog: String,
+        url: String,
+        is_check_failure: bool,
+    },
 }
 
 /// Checking 时重入直接 return (AboutScreen :207-209)。
@@ -632,13 +712,25 @@ pub struct UpdateDialogView {
 /// UpdateChangelogDialog :56-220 折算; 经典布局按钮序 取消→下载/重试。
 pub fn update_dialog_view(state: &UpdateUiState, _native_actions: bool) -> UpdateDialogView {
     let (version, changelog, url) = match state {
-        UpdateUiState::UpdateAvailable { version, changelog, url } => (version.clone(), changelog.clone(), url.clone()),
-        UpdateUiState::Failed { version, changelog, url, .. } => (version.clone(), changelog.clone(), url.clone()),
+        UpdateUiState::UpdateAvailable {
+            version,
+            changelog,
+            url,
+        } => (version.clone(), changelog.clone(), url.clone()),
+        UpdateUiState::Failed {
+            version,
+            changelog,
+            url,
+            ..
+        } => (version.clone(), changelog.clone(), url.clone()),
         _ => (String::new(), String::new(), String::new()),
     };
     let visible = matches!(
         state,
-        UpdateUiState::UpdateAvailable { .. } | UpdateUiState::Downloading(_) | UpdateUiState::Failed { .. } | UpdateUiState::Installing
+        UpdateUiState::UpdateAvailable { .. }
+            | UpdateUiState::Downloading(_)
+            | UpdateUiState::Failed { .. }
+            | UpdateUiState::Installing
     );
     let title_key = match state {
         UpdateUiState::Installing => "update_installing",
@@ -646,7 +738,9 @@ pub fn update_dialog_view(state: &UpdateUiState, _native_actions: bool) -> Updat
         _ => "update_found_title",
     };
     let buttons = match state {
-        UpdateUiState::UpdateAvailable { .. } => vec![UpdateDialogButton::Cancel, UpdateDialogButton::Download],
+        UpdateUiState::UpdateAvailable { .. } => {
+            vec![UpdateDialogButton::Cancel, UpdateDialogButton::Download]
+        }
         UpdateUiState::Downloading(_) => vec![UpdateDialogButton::CancelDownload],
         UpdateUiState::Failed { .. } => vec![UpdateDialogButton::Cancel, UpdateDialogButton::Retry],
         _ => Vec::new(),
@@ -668,7 +762,9 @@ pub fn update_dialog_view(state: &UpdateUiState, _native_actions: bool) -> Updat
         },
         buttons,
         retry_is_recheck: match state {
-            UpdateUiState::Failed { is_check_failure, .. } => Some(*is_check_failure),
+            UpdateUiState::Failed {
+                is_check_failure, ..
+            } => Some(*is_check_failure),
             _ => None,
         },
     }
@@ -682,7 +778,10 @@ pub struct UpdateCheckToggle {
 
 /// AboutScreen :429-435。
 pub fn update_check_toggle(value: bool) -> UpdateCheckToggle {
-    UpdateCheckToggle { persist_value: value, clear_cache: !value }
+    UpdateCheckToggle {
+        persist_value: value,
+        clear_cache: !value,
+    }
 }
 
 /// UpdateManager :107/:119。
@@ -704,12 +803,16 @@ pub fn release_notes_markdown() -> &'static str {
 /// ReleaseNotesCandidate.version: (?m)^# Sleepy v(\d+\.\d+\.\d+)$ 首个命中。
 pub fn release_notes_version() -> String {
     let re = Regex::new(r"(?m)^# Sleepy v(\d+\.\d+\.\d+)$").unwrap();
-    let caps = re.captures(RELEASE_NOTES_MD).unwrap().expect("release notes must carry version heading");
+    let caps = re
+        .captures(RELEASE_NOTES_MD)
+        .unwrap()
+        .expect("release notes must carry version heading");
     cap(&caps, 1)
 }
 
 pub fn attributions_entries() -> Vec<serde_json::Value> {
-    let doc: serde_json::Value = serde_json::from_str(ATTRIBUTIONS_JSON).expect("attributions asset must be valid JSON");
+    let doc: serde_json::Value =
+        serde_json::from_str(ATTRIBUTIONS_JSON).expect("attributions asset must be valid JSON");
     doc["entries"].as_array().expect("entries array").clone()
 }
 
@@ -732,7 +835,8 @@ pub struct ParserNotice {
 }
 
 pub fn parsers_notices() -> Vec<ParserNotice> {
-    let doc: serde_json::Value = serde_json::from_str(PARSERS_NOTICE_JSON).expect("parsers notice asset must be valid JSON");
+    let doc: serde_json::Value =
+        serde_json::from_str(PARSERS_NOTICE_JSON).expect("parsers notice asset must be valid JSON");
     doc.as_array()
         .unwrap()
         .iter()

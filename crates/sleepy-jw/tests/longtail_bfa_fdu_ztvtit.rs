@@ -16,7 +16,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 continue;
             }
             for node in r.start_node..=r.end_node {
-                out.push(format!("{}|{}|{}|{}|{node}|{week}", r.name, r.teacher, r.room, r.day));
+                out.push(format!(
+                    "{}|{}|{}|{}|{node}|{week}",
+                    r.name, r.teacher, r.room, r.day
+                ));
             }
         }
     }
@@ -27,8 +30,16 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, html: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, html).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(html, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, html).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(html, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
@@ -37,12 +48,19 @@ fn strs(items: impl IntoIterator<Item = &'static str>) -> Vec<String> {
 }
 
 fn tr(cells: &[&str]) -> String {
-    format!("<tr>{}</tr>", cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>())
+    format!(
+        "<tr>{}</tr>",
+        cells
+            .iter()
+            .map(|c| format!("<td>{c}</td>"))
+            .collect::<String>()
+    )
 }
 
 #[test]
 fn five_existing_school_entries_use_their_declared_layouts_and_remain_unverified() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
+    let schools =
+        sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).unwrap();
     for (name, ty) in [
         ("北京电影学院", "bfa"),
         ("复旦大学个人数据中心", "fdu"),
@@ -61,7 +79,14 @@ fn five_existing_school_entries_use_their_declared_layouts_and_remain_unverified
 fn bfa_preserves_six_columns_disjoint_periods_and_each_week_fragment() {
     let html = format!(
         "<table id=\"studentRecordTable\"><tbody>{}{}</tbody></table>",
-        tr(&["电影&amp;声音", "李老师", "第1-5单周,第8-10双周", "7", "1-2,5-6", "-"]),
+        tr(&[
+            "电影&amp;声音",
+            "李老师",
+            "第1-5单周,第8-10双周",
+            "7",
+            "1-2,5-6",
+            "-"
+        ]),
         tr(&["电影&amp;声音", "王老师", "12周", "3", "9", "摄影棚"]),
     );
     let mut expected: Vec<String> = Vec::new();
@@ -140,7 +165,10 @@ fn ztvtit_english_weekday_attribute_and_lesson_are_independent_of_dom_position()
         info("课程乙", "B", "李老师", "第12周"),
         info("课程甲", "C", "王老师", "6,8周"),
     );
-    let mut expected: Vec<String> = [1, 3, 5, 8, 10].iter().map(|w| format!("课程甲|张老师|A|7|9|{w}")).collect();
+    let mut expected: Vec<String> = [1, 3, 5, 8, 10]
+        .iter()
+        .map(|w| format!("课程甲|张老师|A|7|9|{w}"))
+        .collect();
     expected.push("课程乙|李老师|B|7|9|12".into());
     for w in [6, 8] {
         expected.push(format!("课程甲|王老师|C|1|3|{w}"));

@@ -6,20 +6,53 @@ use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value
 }
 
-fn timed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, start: &str, end: &str) -> Course {
+fn timed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    start: &str,
+    end: &str,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.start_time = start.into();
     value.end_time = end.into();
     value
 }
 
-fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, credit: f32) -> Course {
+fn credited(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    credit: f32,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.credit = credit;
     value
@@ -27,7 +60,11 @@ fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, s
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -40,7 +77,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -133,14 +172,31 @@ fn hnjm_uses_day_titles_and_complete_school_clock() {
     let source = "<div class='Sub-kcbt'>上午</div><br><div class='Sub-kcbt'>星期日</div><table><tr><td>9-10节</td><td>英语 2-8周 （图301）】</td><td>王老师</td></tr><tr><td>3-4节</td><td>物理 1-5周 【说明；A101】</td><td>李老师</td></tr></table>";
     assert_eq!(
         vec![
-            timed("英语", "图301", "王老师", 7, 9, 10, 2, 8, 0, "19:00", "20:40"),
+            timed(
+                "英语",
+                "图301",
+                "王老师",
+                7,
+                9,
+                10,
+                2,
+                8,
+                0,
+                "19:00",
+                "20:40"
+            ),
             timed("物理", "A101", "李老师", 7, 3, 4, 1, 5, 0, "10:15", "11:55"),
         ],
         imported("hnjm", source)
     );
     assert_eq!(
         vec![typed("英语", "图301", "王老师", 7, 11, 12, 2, 8, 0)],
-        imported("hnjm", &source.replace("9-10节", "11-12节").replace("1-5周", "8-1周"))
+        imported(
+            "hnjm",
+            &source
+                .replace("9-10节", "11-12节")
+                .replace("1-5周", "8-1周")
+        )
     );
 }
 
@@ -157,7 +213,10 @@ fn lz_reads_both_cell_forms_and_does_not_apply_parity_to_previous_course() {
     );
     assert_eq!(
         Vec::<Course>::new(),
-        imported("lz", "<table id='TableLCRoomOccupy'><tr><td class='PuTongCell'>单周</td></tr></table>")
+        imported(
+            "lz",
+            "<table id='TableLCRoomOccupy'><tr><td class='PuTongCell'>单周</td></tr></table>"
+        )
     );
 }
 
@@ -171,10 +230,16 @@ fn nau_reads_dynamic_headers_and_multiple_places() {
         ],
         imported("nau", &source)
     );
-    assert_eq!(Vec::<Course>::new(), imported("nau", &source.replace("任课教师", "未识别")));
     assert_eq!(
         Vec::<Course>::new(),
-        imported("nau", &nau_table("上课地点：A 上课时间：第1-8周 星期 8 第 3-4节"))
+        imported("nau", &source.replace("任课教师", "未识别"))
+    );
+    assert_eq!(
+        Vec::<Course>::new(),
+        imported(
+            "nau",
+            &nau_table("上课地点：A 上课时间：第1-8周 星期 8 第 3-4节")
+        )
     );
 }
 
@@ -205,7 +270,12 @@ fn nju_does_not_default_missing_weeks_or_create_half_clock_pairs() {
         vec![typed("物理", "A", "教学班001", 1, 3, 4, 2, 8, 2)],
         imported("nju", &source)
     );
-    for bad in ["周一 3-4节", "周八 3-4节 1-8周", "周一 4-3节 1-8周", "周一 3-4节 8-1周"] {
+    for bad in [
+        "周一 3-4节",
+        "周八 3-4节 1-8周",
+        "周一 4-3节 1-8周",
+        "周一 3-4节 8-1周",
+    ] {
         assert_eq!(
             Vec::<Course>::new(),
             imported("nju", &source.replace("周一 3-4节 2-8双周", bad)),
@@ -276,25 +346,40 @@ fn cqupt_uses_week_mask_sparse_weeks_and_consecutive_duration() {
 #[test]
 fn table_layouts_preserve_source_sections_beyond_thirty() {
     let hbut = "<table id='weekSchedule'><tr><td>物理,说明</td><td>第1~2周</td><td>星期一</td><td>第31~32节</td><td>地点:A</td></tr></table>";
-    assert_eq!(vec![typed("物理", "A", "", 1, 31, 32, 1, 2, 0)], imported("hbut", hbut));
+    assert_eq!(
+        vec![typed("物理", "A", "", 1, 31, 32, 1, 2, 0)],
+        imported("hbut", hbut)
+    );
     let lz = "<table id='TableLCRoomOccupy'><tr><td class='PuTongCell'>物理<br>王老师<br>A<br>1-2周[31-32节]</td></tr></table>";
-    assert_eq!(vec![typed("物理", "A", "王老师", 1, 31, 32, 1, 2, 0)], imported("lz", lz));
+    assert_eq!(
+        vec![typed("物理", "A", "王老师", 1, 31, 32, 1, 2, 0)],
+        imported("lz", lz)
+    );
     assert_eq!(
         vec![credited("数学", "A", "王老师", 1, 31, 32, 1, 2, 0, 2.0)],
-        imported("nau", &nau_table("上课地点：A 上课时间：第1-2周 星期 1 第 31-32节"))
+        imported(
+            "nau",
+            &nau_table("上课地点：A 上课时间：第1-2周 星期 1 第 31-32节")
+        )
     );
     let nju = format!(
         "<div id='kcb_container'><table class='wut_table'><tbody><tr><th>表头</th></tr><tr><td class='mtt_bgcolor_grey' data-unit='31'>第31节</td><td data-role='item'>{}</td></tr></tbody></table></div>",
         nju_card("CODE 物理", "周一 31-32节 1-2周", "A")
     );
-    assert_eq!(vec![typed("物理", "A", "教学班001", 1, 31, 32, 1, 2, 0)], imported("nju", &nju));
+    assert_eq!(
+        vec![typed("物理", "A", "教学班001", 1, 31, 32, 1, 2, 0)],
+        imported("nju", &nju)
+    );
     assert_eq!(
         vec![credited("数学", "A", "王老师", 1, 3, 33, 1, 2, 0, 2.0)],
         imported("cqupt", &cqupt_table("11", "31节连上", "王老师 2学分"))
     );
     assert_eq!(
         Vec::<Course>::new(),
-        imported("cqupt", &cqupt_table("11", "2147483647节连上", "王老师 2学分"))
+        imported(
+            "cqupt",
+            &cqupt_table("11", "2147483647节连上", "王老师 2学分")
+        )
     );
 }
 

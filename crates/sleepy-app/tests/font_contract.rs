@@ -126,7 +126,10 @@ fn monospace_renders_sample_chars_via_noto_fallback() {
 fn medium_and_bold_families_render_cjk() {
     let ctx = Context::default();
     install_fonts(&ctx);
-    assert_eq!(medium_family(), FontFamily::Name("NotoSansSC-Medium".into()));
+    assert_eq!(
+        medium_family(),
+        FontFamily::Name("NotoSansSC-Medium".into())
+    );
     assert_eq!(bold_family(), FontFamily::Name("NotoSansSC-Bold".into()));
     ctx.fonts_mut(|fonts| {
         for (family, face_name) in [

@@ -6,7 +6,10 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::zf_new::{confidence, generate, matched_features};
 
 fn fixture(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
@@ -15,7 +18,11 @@ fn fixture(path: &str) -> String {
 fn assert_expected(name: &str, actual: &[Course]) {
     let raw = fixture(name);
     let root: serde_json::Value = serde_json::from_str(&raw).expect("expected.json");
-    let list = if let Some(c) = root.get("courses") { c } else { &root };
+    let list = if let Some(c) = root.get("courses") {
+        c
+    } else {
+        &root
+    };
     let expected = list.as_array().expect("courses array");
     assert_eq!(expected.len(), actual.len(), "{name} 课程数");
     for (i, e) in expected.iter().enumerate() {
@@ -52,7 +59,9 @@ fn json_kblist_hzu_jc_suffix_and_odd_weeks() {
     assert_eq!("面向对象程序设计", courses[0].name);
     assert_eq!(8, courses[0].start_node);
     assert_eq!(9, courses[0].end_node);
-    assert!(courses.iter().any(|c| c.course_type == 1 || c.course_type == 2));
+    assert!(courses
+        .iter()
+        .any(|c| c.course_type == 1 || c.course_type == 2));
 }
 
 #[test]
@@ -62,7 +71,9 @@ fn json_kblist_hbsm_odd_weeks_and_sjk_skip() {
     assert_expected("zf-new/kblist_hbsm_20261010.expected.json", &courses);
     assert_eq!(18, courses.len());
     assert!(courses.iter().any(|c| c.name == "形势与政策-1"
-        && c.course_type == 1 && c.start_week == 11 && c.end_week == 17));
+        && c.course_type == 1
+        && c.start_week == 11
+        && c.end_week == 17));
     assert!(courses.iter().any(|c| c.name == "军事理论"));
     assert!(courses.iter().all(|c| c.name != "军训"));
 }
@@ -119,7 +130,10 @@ fn week_strip_braces_di_prefix() {
 
 #[test]
 fn week_double_zhou_suffix() {
-    assert_eq!(2, generate(&one_row("1-2", "第2-16周(双周)"))[0].course_type);
+    assert_eq!(
+        2,
+        generate(&one_row("1-2", "第2-16周(双周)"))[0].course_type
+    );
 }
 
 #[test]
@@ -144,13 +158,15 @@ fn teacher_prefers_xm_over_jsxm() {
 
 #[test]
 fn day_xqjmc_fallback_when_xqj_missing() {
-    let src = r#"{"kbList":[{"kcmc":"A","jc":"1-2","zcd":"1-16周","cdmc":"","xm":"","xqjmc":"星期五"}]}"#;
+    let src =
+        r#"{"kbList":[{"kcmc":"A","jc":"1-2","zcd":"1-16周","cdmc":"","xm":"","xqjmc":"星期五"}]}"#;
     assert_eq!(5, generate(src)[0].day);
 }
 
 #[test]
 fn day_zhou_tian_alias_for_sunday() {
-    let src = r#"{"kbList":[{"kcmc":"A","jc":"1-2","zcd":"1-16周","cdmc":"","xm":"","xqjmc":"周天"}]}"#;
+    let src =
+        r#"{"kbList":[{"kcmc":"A","jc":"1-2","zcd":"1-16周","cdmc":"","xm":"","xqjmc":"周天"}]}"#;
     assert_eq!(7, generate(src)[0].day);
 }
 
@@ -211,8 +227,12 @@ fn confidence_static_anchors() {
 
 #[test]
 fn matched_features_anchor_order() {
-    let src = r#"{"kbList":[]}<table id='kbgrid_table_0'></table><table id='kblist_table'></table>"#;
-    assert_eq!(vec!["kbList", "kbgrid_table_0", "kblist_table"], matched_features(src));
+    let src =
+        r#"{"kbList":[]}<table id='kbgrid_table_0'></table><table id='kblist_table'></table>"#;
+    assert_eq!(
+        vec!["kbList", "kbgrid_table_0", "kblist_table"],
+        matched_features(src)
+    );
     assert!(matched_features("<table></table>").is_empty());
 }
 
@@ -264,7 +284,9 @@ fn null_fields_fixture() -> String {
 #[test]
 fn android_null_fields_kcmc_null_produces_dirty_course_named_null() {
     let courses = generate(&null_fields_fixture());
-    let dirty = courses.iter().find(|c| c.name == "null")
+    let dirty = courses
+        .iter()
+        .find(|c| c.name == "null")
         .expect("kcmc=null 安卓口径产 name=\"null\" 脏课(JVM 面丢行)");
     assert_eq!(1, dirty.day);
     assert_eq!((1, 2), (dirty.start_node, dirty.end_node));
@@ -277,9 +299,18 @@ fn android_null_fields_kcmc_null_produces_dirty_course_named_null() {
 #[test]
 fn android_null_fields_xm_and_cdmc_null_become_literal_null_text() {
     let courses = generate(&null_fields_fixture());
-    let eng = courses.iter().find(|c| c.name == "大学英语").expect("课2 保留");
-    assert_eq!("null", eng.teacher, "xm=null → firstStr 命中 \"null\", 不落空串");
-    assert_eq!("null", eng.room, "cdmc=null → firstStr 命中 \"null\", 不试后续别名");
+    let eng = courses
+        .iter()
+        .find(|c| c.name == "大学英语")
+        .expect("课2 保留");
+    assert_eq!(
+        "null", eng.teacher,
+        "xm=null → firstStr 命中 \"null\", 不落空串"
+    );
+    assert_eq!(
+        "null", eng.room,
+        "cdmc=null → firstStr 命中 \"null\", 不试后续别名"
+    );
     assert_eq!(3, eng.day);
     assert_eq!((3, 4), (eng.start_node, eng.end_node));
     assert_eq!((1, 16), (eng.start_week, eng.end_week));
@@ -293,15 +324,25 @@ fn android_null_fields_xqj_null_drops_row_even_with_xqjmc_text() {
     // 不进 xqjmc 兜底(JwNewZfParser.kt:83-85); JVM 面空串才走文本兜底。
     fixture_value["kbList"][2]["xqjmc"] = serde_json::json!("星期三");
     let courses = generate(&fixture_value.to_string());
-    assert!(courses.iter().all(|c| c.name != "数据结构"), "xqj=null 必须丢行");
+    assert!(
+        courses.iter().all(|c| c.name != "数据结构"),
+        "xqj=null 必须丢行"
+    );
     assert_eq!(2, courses.len(), "只剩课1(name=null)与课2(大学英语)");
 }
 
 #[test]
 fn android_null_fields_jc_and_zcd_null_still_drop_row() {
     let courses = generate(&null_fields_fixture());
-    assert!(courses.iter().all(|c| c.name != "物理学"), "jc=null 两侧同丢行");
-    assert_eq!(2, courses.len(), "基线 JVM case 的 courseCount=1 系测试面, 安卓面为 2");
+    assert!(
+        courses.iter().all(|c| c.name != "物理学"),
+        "jc=null 两侧同丢行"
+    );
+    assert_eq!(
+        2,
+        courses.len(),
+        "基线 JVM case 的 courseCount=1 系测试面, 安卓面为 2"
+    );
 }
 
 #[test]
@@ -309,7 +350,15 @@ fn missing_or_unrecognized_weeks_never_manufacture_semester() {
     let mut row = cross_row();
     row.remove("zcd");
     assert!(cross_parse(row).is_empty());
-    for weeks in ["", "garbage", "1-3周,garbage", "第8garbage周", "0-4周", "9-2周", "367周"] {
+    for weeks in [
+        "",
+        "garbage",
+        "1-3周,garbage",
+        "第8garbage周",
+        "0-4周",
+        "9-2周",
+        "367周",
+    ] {
         let mut row = cross_row();
         row.insert("zcd".into(), weeks.into());
         assert!(cross_parse(row).is_empty(), "{weeks}");
@@ -333,12 +382,23 @@ fn valid_separated_ranges_keep_fields_and_parity() {
     row.insert("zcd".into(), "1-4周(双),7-11周(单),14周".into());
     let courses = cross_parse(row);
     assert_eq!(3, courses.len());
-    let weeks: std::collections::BTreeSet<i32> = courses.iter().flat_map(|c| {
-        (c.start_week..=c.end_week).filter(move |w| c.course_type == 0 || w % 2 == c.course_type % 2)
-    }).collect();
-    assert_eq!(std::collections::BTreeSet::from([2, 4, 7, 9, 11, 14]), weeks);
-    assert!(courses.iter().all(|c| c.name == "离散数学" && c.teacher == "教师甲"
-        && c.room == "教学楼301" && c.day == 3 && c.start_node == 3 && c.end_node == 4));
+    let weeks: std::collections::BTreeSet<i32> = courses
+        .iter()
+        .flat_map(|c| {
+            (c.start_week..=c.end_week)
+                .filter(move |w| c.course_type == 0 || w % 2 == c.course_type % 2)
+        })
+        .collect();
+    assert_eq!(
+        std::collections::BTreeSet::from([2, 4, 7, 9, 11, 14]),
+        weeks
+    );
+    assert!(courses.iter().all(|c| c.name == "离散数学"
+        && c.teacher == "教师甲"
+        && c.room == "教学楼301"
+        && c.day == 3
+        && c.start_node == 3
+        && c.end_node == 4));
 }
 
 #[test]
@@ -360,46 +420,64 @@ fn expected_course(first: i32, last: i32) -> Course {
 }
 
 fn festival_page(nodes: &str) -> String {
-    format!("<table id='table1'><tr><td id='1-1' class='festival'><div class='timetable_con'>\
+    format!(
+        "<table id='table1'><tr><td id='1-1' class='festival'><div class='timetable_con'>\
 <div class='title'>数学</div><p title='教师'>王老师</p><p title='上课地点'>A</p>\
-<p title='节/周'>({nodes}节)1-4周</p></div></td></tr></table>")
+<p title='节/周'>({nodes}节)1-4周</p></div></td></tr></table>"
+    )
 }
 
 fn grid_page(nodes: &str) -> String {
-    format!("<table id='kbgrid_table_0'><tr><td id='1-1'><div class='timetable_con'>\
+    format!(
+        "<table id='kbgrid_table_0'><tr><td id='1-1'><div class='timetable_con'>\
 <div class='title'>数学</div><p>1-4周({nodes}节)</p><p>A</p><p>王老师</p>\
-</div></td></tr></table>")
+</div></td></tr></table>"
+    )
 }
 
 fn list_page(nodes: &str) -> String {
-    format!("<table id='kblist_table'><tbody><tr><td>表头</td></tr></tbody>\
+    format!(
+        "<table id='kblist_table'><tbody><tr><td>表头</td></tr></tbody>\
 <tbody><tr><td>{nodes}</td><td><div class='title'>数学</div>\
-周数：1-4周 上课地点：A 教师：王老师</td></tr></tbody></table>")
+周数：1-4周 上课地点：A 教师：王老师</td></tr></tbody></table>"
+    )
 }
 
 #[test]
 fn festival_view_explicit_periods_beyond_default_clock() {
     for (first, last) in [(17, 18), (31, 32), (366, 366)] {
-        assert_eq!(vec![expected_course(first, last)],
-            generate(&festival_page(&format!("{first}-{last}"))));
+        assert_eq!(
+            vec![expected_course(first, last)],
+            generate(&festival_page(&format!("{first}-{last}")))
+        );
     }
 }
 
 #[test]
 fn json_shares_explicit_period_boundary() {
     for (first, last) in [(17, 18), (31, 32), (366, 366)] {
-        let src = format!(r#"{{"kbList":[{{"kcmc":"数学","xqj":1,"jc":"{first}-{last}","zcd":"1-4周","cdmc":"A","xm":"王老师"}}]}}"#);
+        let src = format!(
+            r#"{{"kbList":[{{"kcmc":"数学","xqj":1,"jc":"{first}-{last}","zcd":"1-4周","cdmc":"A","xm":"王老师"}}]}}"#
+        );
         assert_eq!(vec![expected_course(first, last)], generate(&src));
     }
     let src = r#"{"kbList":[{"kcmc":"数学","xqj":1,"jc":"01121718","zcd":"1-4周","cdmc":"A","xm":"王老师"}]}"#;
-    assert_eq!(vec![expected_course(1, 12), expected_course(17, 18)], generate(src));
+    assert_eq!(
+        vec![expected_course(1, 12), expected_course(17, 18)],
+        generate(src)
+    );
 }
 
 #[test]
 fn invalid_explicit_ranges_produce_no_courses() {
     for nodes in ["0-1", "2-1", "0201", "366-367", "1-2147483648"] {
-        assert!(generate(&festival_page(nodes)).is_empty(), "festival {nodes}");
-        let src = format!(r#"{{"kbList":[{{"kcmc":"数学","xqj":1,"jc":"{nodes}","zcd":"1-4周","cdmc":"A","xm":"王老师"}}]}}"#);
+        assert!(
+            generate(&festival_page(nodes)).is_empty(),
+            "festival {nodes}"
+        );
+        let src = format!(
+            r#"{{"kbList":[{{"kcmc":"数学","xqj":1,"jc":"{nodes}","zcd":"1-4周","cdmc":"A","xm":"王老师"}}]}}"#
+        );
         assert!(generate(&src).is_empty(), "json {nodes}");
     }
 }
@@ -423,8 +501,10 @@ fn html_views_reject_past_resource_boundary() {
 #[test]
 fn grid_keeps_three_digit_explicit_start() {
     for (first, last) in [(100, 101), (366, 366)] {
-        assert_eq!(vec![expected_course(first, last)],
-            generate(&grid_page(&format!("{first}-{last}"))));
+        assert_eq!(
+            vec![expected_course(first, last)],
+            generate(&grid_page(&format!("{first}-{last}")))
+        );
     }
 }
 
@@ -439,8 +519,14 @@ fn extra_minus_cannot_create_negative_end() {
 #[test]
 fn missing_end_means_one_explicit_node() {
     for node in [2, 366] {
-        assert_eq!(vec![expected_course(node, node)], generate(&grid_page(&node.to_string())));
-        assert_eq!(vec![expected_course(node, node)], generate(&list_page(&node.to_string())));
+        assert_eq!(
+            vec![expected_course(node, node)],
+            generate(&grid_page(&node.to_string()))
+        );
+        assert_eq!(
+            vec![expected_course(node, node)],
+            generate(&list_page(&node.to_string()))
+        );
     }
 }
 
@@ -467,8 +553,11 @@ fn parity_course(start: i32, end: i32, course_type: i32) -> Course {
 
 #[test]
 fn html_fields_retain_credit_and_note() {
-    let html = parity_page("<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
-<p title='节/周'>(1-2节)1-4周</p><p title='学分'>2.5</p><p title='选课备注'>合班教学</p>", true);
+    let html = parity_page(
+        "<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
+<p title='节/周'>(1-2节)1-4周</p><p title='学分'>2.5</p><p title='选课备注'>合班教学</p>",
+        true,
+    );
     let mut expected = parity_course(1, 2, 0);
     expected.credit = 2.5;
     expected.note = "合班教学".into();
@@ -477,41 +566,72 @@ fn html_fields_retain_credit_and_note() {
 
 #[test]
 fn nested_title_icons_retain_fields() {
-    let html = parity_page("<p><i title='教师'></i>陈老师</p><p><i title='上课地点'></i>理科楼305</p>\
-<p><i title='周/节'></i>(1-2节)1-4周</p>", true);
+    let html = parity_page(
+        "<p><i title='教师'></i>陈老师</p><p><i title='上课地点'></i>理科楼305</p>\
+<p><i title='周/节'></i>(1-2节)1-4周</p>",
+        true,
+    );
     assert_eq!(vec![parity_course(1, 2, 0)], generate(&html));
 }
 
 #[test]
 fn bootstrap_original_titles_preserved() {
-    let html = parity_page("<p title='' data-original-title='教师'>陈老师</p>\
+    let html = parity_page(
+        "<p title='' data-original-title='教师'>陈老师</p>\
 <p title='' data-original-title='上课地点'>理科楼305</p>\
-<p title='' data-original-title='节/周'>(1-2节)1-4周</p>", true);
+<p title='' data-original-title='节/周'>(1-2节)1-4周</p>",
+        true,
+    );
     assert_eq!(vec![parity_course(1, 2, 0)], generate(&html));
 }
 
 #[test]
 fn discontinuous_periods_independent_occurrences() {
-    let html = parity_page("<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
-<p title='节/周'>(1-2,5-6节)1-4周(单)</p>", true);
+    let html = parity_page(
+        "<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
+<p title='节/周'>(1-2,5-6节)1-4周(单)</p>",
+        true,
+    );
     let actual = generate(&html);
-    let occurrences: std::collections::BTreeSet<(i32, i32, i32)> = actual.iter().flat_map(|c| {
-        let (sw, ew, d, sn, en, ty) = (c.start_week, c.end_week, c.day, c.start_node, c.end_node, c.course_type);
-        (sw..=ew).filter(move |w| ty == 0 || w % 2 == ty % 2)
-            .flat_map(move |w| (sn..=en).map(move |n| (w, d, n)))
-    }).collect();
+    let occurrences: std::collections::BTreeSet<(i32, i32, i32)> = actual
+        .iter()
+        .flat_map(|c| {
+            let (sw, ew, d, sn, en, ty) = (
+                c.start_week,
+                c.end_week,
+                c.day,
+                c.start_node,
+                c.end_node,
+                c.course_type,
+            );
+            (sw..=ew)
+                .filter(move |w| ty == 0 || w % 2 == ty % 2)
+                .flat_map(move |w| (sn..=en).map(move |n| (w, d, n)))
+        })
+        .collect();
     let expected: std::collections::BTreeSet<(i32, i32, i32)> = [
-        (1, 2, 1), (1, 2, 2), (1, 2, 5), (1, 2, 6),
-        (3, 2, 1), (3, 2, 2), (3, 2, 5), (3, 2, 6),
-    ].into_iter().collect();
+        (1, 2, 1),
+        (1, 2, 2),
+        (1, 2, 5),
+        (1, 2, 6),
+        (3, 2, 1),
+        (3, 2, 2),
+        (3, 2, 5),
+        (3, 2, 6),
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(expected, occurrences);
     assert_eq!(vec![parity_course(1, 2, 1), parity_course(5, 6, 1)], actual);
 }
 
 #[test]
 fn explicit_cell_ids_no_festival_marker_required() {
-    let html = parity_page("<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
-<p title='节/周'>(1-2节)1-4周</p>", false);
+    let html = parity_page(
+        "<p title='教师'>陈老师</p><p title='上课地点'>理科楼305</p>\
+<p title='节/周'>(1-2节)1-4周</p>",
+        false,
+    );
     assert_eq!(vec![parity_course(1, 2, 0)], generate(&html));
 }
 
@@ -519,24 +639,45 @@ fn explicit_cell_ids_no_festival_marker_required() {
 
 #[test]
 fn html_fixtures_nine_field_oracle() {
-    for name in ["grid_dual_view", "grid_empty_semester", "grid_missing_fields",
-        "list_dual_view", "login_page", "table1_festival_view"] {
+    for name in [
+        "grid_dual_view",
+        "grid_empty_semester",
+        "grid_missing_fields",
+        "list_dual_view",
+        "login_page",
+        "table1_festival_view",
+    ] {
         let src = fixture(&format!("jw_fixtures/zf-new-html/{name}.html"));
-        assert_expected(&format!("jw_fixtures/zf-new-html/{name}.expected.json"), &generate(&src));
+        assert_expected(
+            &format!("jw_fixtures/zf-new-html/{name}.expected.json"),
+            &generate(&src),
+        );
     }
 }
 
 #[test]
 fn kblist_fixtures_nine_field_oracle() {
-    for name in ["kblist_bitmap_and_extremes", "kblist_missing_fields",
-        "kblist_mobile_deeply_wrapped", "kblist_no_courses_this_semester",
-        "kblist_range_sections", "kblist_single_double_weeks", "kblist_with_sjklist_and_empty"] {
+    for name in [
+        "kblist_bitmap_and_extremes",
+        "kblist_missing_fields",
+        "kblist_mobile_deeply_wrapped",
+        "kblist_no_courses_this_semester",
+        "kblist_range_sections",
+        "kblist_single_double_weeks",
+        "kblist_with_sjklist_and_empty",
+    ] {
         let src = fixture(&format!("jw_fixtures/zf-new-kblist/{name}.json"));
-        assert_expected(&format!("jw_fixtures/zf-new-kblist/{name}.expected.json"), &generate(&src));
+        assert_expected(
+            &format!("jw_fixtures/zf-new-kblist/{name}.expected.json"),
+            &generate(&src),
+        );
     }
     // kblist_empty_semester 是 HTML 形态
     let src = fixture("jw_fixtures/zf-new-kblist/kblist_empty_semester.html");
-    assert_expected("jw_fixtures/zf-new-kblist/kblist_empty_semester.expected.json", &generate(&src));
+    assert_expected(
+        "jw_fixtures/zf-new-kblist/kblist_empty_semester.expected.json",
+        &generate(&src),
+    );
 }
 
 #[test]
@@ -574,7 +715,10 @@ fn registry_zf_cls_declared_only_consumes_jw4_old_zf() {
     let mut expected = Course::new("离散数学", "理科楼305", "陈老师", 1, 1, 2, 1, 5);
     expected.course_type = 1;
     assert_eq!(vec![expected], best);
-    let zf_cls = attempts.iter().find(|a| a.ty.as_deref() == Some("zf_cls")).expect("attempt");
+    let zf_cls = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("zf_cls"))
+        .expect("attempt");
     assert_eq!("JwZfClassParser", zf_cls.parser_name);
     assert_eq!(100, zf_cls.confidence);
 }

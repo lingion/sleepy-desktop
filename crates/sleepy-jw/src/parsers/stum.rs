@@ -20,12 +20,26 @@ fn string(map: &Map<String, Value>, key: &str) -> String {
 
 /// generateCourseList(:7-38)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(pages) = orgjson::strict_array(source) else { return Vec::new() };
-    let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    let Some(pages) = orgjson::strict_array(source) else {
+        return Vec::new();
+    };
+    let days = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
     let mut out: Vec<Course> = Vec::new();
     for page in &pages {
-        let Some(page) = page.as_object() else { continue };
-        let Some(data) = c::opt_object(page, "data") else { continue };
+        let Some(page) = page.as_object() else {
+            continue;
+        };
+        let Some(data) = c::opt_object(page, "data") else {
+            continue;
+        };
         let Some(week) = data
             .get("week")
             .map(|v| c::to_int(&orgjson::value_to_string(v)))
@@ -34,7 +48,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         else {
             continue;
         };
-        let Some(rows) = c::opt_array(data, "data") else { continue };
+        let Some(rows) = c::opt_array(data, "data") else {
+            continue;
+        };
         for row in rows {
             let Some(row) = row.as_object() else { continue };
             // optString("name"): 缺键 → ""(:16)。
@@ -48,17 +64,30 @@ pub fn generate(source: &str) -> Vec<Course> {
                 "C" => Some(13),
                 other => c::to_int(other),
             };
-            let Some(node) = node.filter(|n| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(n)) else {
+            let Some(node) = node.filter(|n| (1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(n))
+            else {
                 continue;
             };
-            let start = row.get("start_time").map(orgjson::value_to_string).unwrap_or_default();
-            let end = row.get("end_time").map(orgjson::value_to_string).unwrap_or_default();
+            let start = row
+                .get("start_time")
+                .map(orgjson::value_to_string)
+                .unwrap_or_default();
+            let end = row
+                .get("end_time")
+                .map(orgjson::value_to_string)
+                .unwrap_or_default();
             let has_time = Course::is_valid_time_range(&start, &end);
             for (index, day) in days.iter().enumerate() {
-                let Some(encoded) = row.get(*day).and_then(Value::as_str) else { continue };
-                let Some(items) = orgjson::strict_array(encoded) else { continue };
+                let Some(encoded) = row.get(*day).and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(items) = orgjson::strict_array(encoded) else {
+                    continue;
+                };
                 for item in &items {
-                    let Some(item) = item.as_object() else { continue };
+                    let Some(item) = item.as_object() else {
+                        continue;
+                    };
                     let name = string(item, "f2");
                     if name.is_empty() {
                         continue;
@@ -89,7 +118,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:39)。
 pub fn confidence(source: &str) -> i32 {
-    if source.trim_start().starts_with('[') && source.contains("\"week\"") { 90 } else { 0 }
+    if source.trim_start().starts_with('[') && source.contains("\"week\"") {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:40)。

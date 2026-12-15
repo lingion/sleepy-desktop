@@ -38,7 +38,10 @@ fn parent_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 }
 
 fn closest_table_id(el: ElementRef<'_>) -> Option<ego_tree::NodeId> {
-    parent_elements(el).into_iter().find(|p| p.value().name() == "table").map(|p| p.id())
+    parent_elements(el)
+        .into_iter()
+        .find(|p| p.value().name() == "table")
+        .map(|p| p.id())
 }
 
 fn children_elements(el: ElementRef<'_>) -> Vec<ElementRef<'_>> {
@@ -49,7 +52,11 @@ fn children_elements(el: ElementRef<'_>) -> Vec<ElementRef<'_>> {
 fn bounds(text: &str, max: i32) -> Option<(i32, i32)> {
     let m = c::match_entire(r"([0-9]+)(?:[-~]([0-9]+))?", text)?;
     let start = c::to_int(&m[1])?;
-    let end = if m[2].is_empty() { start } else { c::to_int(&m[2])? };
+    let end = if m[2].is_empty() {
+        start
+    } else {
+        c::to_int(&m[2])?
+    };
     if (1..=max).contains(&start) && (start..=max).contains(&end) {
         Some((start, end))
     } else {
@@ -71,7 +78,10 @@ fn weeks(text: &str) -> Vec<(i32, i32, i32)> {
         } else {
             0
         };
-        let stripped = token.strip_suffix('单').or_else(|| token.strip_suffix('双')).unwrap_or(token);
+        let stripped = token
+            .strip_suffix('单')
+            .or_else(|| token.strip_suffix('双'))
+            .unwrap_or(token);
         let Some((start, end)) = bounds(stripped, EXPLICIT_SCHEDULE_RESOURCE_BOUND) else {
             return Vec::new();
         };
@@ -160,7 +170,9 @@ fn span_nontrivial(el: ElementRef<'_>, attr: &str) -> bool {
 
 fn weekday_value(text: &str) -> Option<i32> {
     let m = c::match_entire(r"(?:星期|周)([一二三四五六日天])", text)?;
-    let idx = "一二三四五六日天".find(m[1].as_str()).map(|byte| byte / 3)?;
+    let idx = "一二三四五六日天"
+        .find(m[1].as_str())
+        .map(|byte| byte / 3)?;
     Some(if idx >= 6 { 7 } else { idx as i32 + 1 })
 }
 
@@ -184,27 +196,45 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
     // CCSU: 固定格 id 显式编码节次组与星期。
     if form == Form::Ccsu {
         for cell in c::element_select(root, "[id]") {
-            let Some(id) = c::match_entire(r"([1-5])-([1-7])-2", cell.value().attr("id").unwrap_or("")) else { continue };
+            let Some(id) =
+                c::match_entire(r"([1-5])-([1-7])-2", cell.value().attr("id").unwrap_or(""))
+            else {
+                continue;
+            };
             if hidden(cell) {
                 continue;
             }
             let f = fields(cell);
-            let Some(group) = c::to_int(&id[1]) else { continue };
-            let Some(day) = c::to_int(&id[2]) else { continue };
+            let Some(group) = c::to_int(&id[1]) else {
+                continue;
+            };
+            let Some(day) = c::to_int(&id[2]) else {
+                continue;
+            };
             let mut i = 0;
             while i < f.len() {
                 if i + 4 >= f.len() {
                     i += 5;
                     continue;
                 }
-                add(&mut result, &f[i], &f[i + 2], &f[i + 4], day, (group * 2 - 1, group * 2), &f[i + 3]);
+                add(
+                    &mut result,
+                    &f[i],
+                    &f[i + 2],
+                    &f[i + 4],
+                    day,
+                    (group * 2 - 1, group * 2),
+                    &f[i + 3],
+                );
                 i += 5;
             }
         }
     }
     // JLICT: #kb 首 table, 行序 = 两大节一组; a[title] 七字段。
     if form == Form::Jlict {
-        if let Some(table) = c::by_id(root, "kb").and_then(|kb| c::element_select_first(kb, "table")) {
+        if let Some(table) =
+            c::by_id(root, "kb").and_then(|kb| c::element_select_first(kb, "table"))
+        {
             let rows: Vec<ElementRef> = c::element_select(table, "tr")
                 .into_iter()
                 .filter(|row| closest_table_id(*row) == Some(table.id()))
@@ -214,12 +244,18 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                     .into_iter()
                     .filter(|e| e.value().name() == "td" || e.value().name() == "th")
                     .collect();
-                if cells.iter().any(|cell| span_nontrivial(*cell, "rowspan") || span_nontrivial(*cell, "colspan")) {
+                if cells.iter().any(|cell| {
+                    span_nontrivial(*cell, "rowspan") || span_nontrivial(*cell, "colspan")
+                }) {
                     continue;
                 }
-                let Some(nodes) = explicit_schedule_pair(index as i32 + 1) else { continue };
+                let Some(nodes) = explicit_schedule_pair(index as i32 + 1) else {
+                    continue;
+                };
                 for day in 1..=7 {
-                    let Some(cell) = cells.get(day as usize) else { continue };
+                    let Some(cell) = cells.get(day as usize) else {
+                        continue;
+                    };
                     for link in c::element_select(*cell, "a[title]") {
                         if hidden(link) {
                             continue;
@@ -235,7 +271,15 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                             })
                             .collect();
                         if f.len() >= 7 {
-                            add(&mut result, &f[2], &f[3], &f[6], day, nodes, &jlict_weeks(&f[5]));
+                            add(
+                                &mut result,
+                                &f[2],
+                                &f[3],
+                                &f[6],
+                                day,
+                                nodes,
+                                &jlict_weeks(&f[5]),
+                            );
                         }
                     }
                 }
@@ -250,10 +294,15 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                 .filter(|row| closest_table_id(*row) == Some(table.id()))
                 .collect();
             let header = rows.iter().find(|row| {
-                children_elements(**row).iter().any(|child| weekday_value(&c::text(*child)).is_some())
+                children_elements(**row)
+                    .iter()
+                    .any(|child| weekday_value(&c::text(*child)).is_some())
             });
             let days: Option<Vec<Option<i32>>> = header.map(|h| {
-                children_elements(*h).iter().map(|child| weekday_value(&c::text(*child))).collect()
+                children_elements(*h)
+                    .iter()
+                    .map(|child| weekday_value(&c::text(*child)))
+                    .collect()
             });
             for row in &rows {
                 if header.map(|h| h.id()) == Some(row.id()) {
@@ -263,7 +312,9 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                     .into_iter()
                     .filter(|e| e.value().name() == "td" || e.value().name() == "th")
                     .collect();
-                if cells.iter().any(|cell| span_nontrivial(*cell, "rowspan") || span_nontrivial(*cell, "colspan")) {
+                if cells.iter().any(|cell| {
+                    span_nontrivial(*cell, "rowspan") || span_nontrivial(*cell, "colspan")
+                }) {
                     continue;
                 }
                 if let Some(days) = &days {
@@ -294,16 +345,34 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                             if form == Form::Base && m.is_some() && i >= 2 && i + 1 < f.len() {
                                 let m = m.expect("checked");
                                 let raw = &m[2];
-                                let nodes = if raw.chars().count() == 4 && raw.chars().all(|ch| ch.is_ascii_digit()) {
+                                let nodes = if raw.chars().count() == 4
+                                    && raw.chars().all(|ch| ch.is_ascii_digit())
+                                {
                                     let head: String = raw.chars().take(2).collect();
-                                    let tail: String = raw.chars().skip(raw.chars().count() - 2).collect();
-                                    bounds(&format!("{head}-{tail}"), EXPLICIT_SCHEDULE_RESOURCE_BOUND)
+                                    let tail: String =
+                                        raw.chars().skip(raw.chars().count() - 2).collect();
+                                    bounds(
+                                        &format!("{head}-{tail}"),
+                                        EXPLICIT_SCHEDULE_RESOURCE_BOUND,
+                                    )
                                 } else {
                                     bounds(raw, EXPLICIT_SCHEDULE_RESOURCE_BOUND)
                                 };
-                                let name = if i - record_start >= 2 { f[record_start].clone() } else { previous_name.clone() };
+                                let name = if i - record_start >= 2 {
+                                    f[record_start].clone()
+                                } else {
+                                    previous_name.clone()
+                                };
                                 if let Some(nodes) = nodes {
-                                    add(&mut result, &name, &f[i - 1], &f[i + 1], day, nodes, &m[1]);
+                                    add(
+                                        &mut result,
+                                        &name,
+                                        &f[i - 1],
+                                        &f[i + 1],
+                                        day,
+                                        nodes,
+                                        &m[1],
+                                    );
                                 }
                                 previous_name = name;
                                 record_start = i + 2;
@@ -314,13 +383,30 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                                 && i + 1 < f.len()
                             {
                                 // CCUT: 组-星期 id 定节次, 禁从文本顺序猜。
-                                let Some(id) = c::match_entire(r"([0-9]+)-([1-7])(?:-\d+)?", block.value().attr("id").unwrap_or("")) else { continue };
+                                let Some(id) = c::match_entire(
+                                    r"([0-9]+)-([1-7])(?:-\d+)?",
+                                    block.value().attr("id").unwrap_or(""),
+                                ) else {
+                                    continue;
+                                };
                                 if c::to_int(&id[2]) != Some(day) {
                                     continue;
                                 }
-                                let Some(group) = c::to_int(&id[1]) else { continue };
-                                let Some(nodes) = explicit_schedule_pair(group) else { continue };
-                                add(&mut result, &f[i - 3], &f[i - 1], &f[i + 1], day, nodes, &f[i]);
+                                let Some(group) = c::to_int(&id[1]) else {
+                                    continue;
+                                };
+                                let Some(nodes) = explicit_schedule_pair(group) else {
+                                    continue;
+                                };
+                                add(
+                                    &mut result,
+                                    &f[i - 3],
+                                    &f[i - 1],
+                                    &f[i + 1],
+                                    day,
+                                    nodes,
+                                    &f[i],
+                                );
                                 record_start = i + 2;
                             }
                         }
@@ -345,7 +431,11 @@ pub fn confidence(source: &str, declared_form: Option<Form>) -> i32 {
         100
     } else {
         let doc = Html::parse_document(source);
-        if c::by_id(doc.root_element(), "kbtable").is_some() { 50 } else { 0 }
+        if c::by_id(doc.root_element(), "kbtable").is_some() {
+            50
+        } else {
+            0
+        }
     }
 }
 

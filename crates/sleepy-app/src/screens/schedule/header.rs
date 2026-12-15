@@ -74,8 +74,9 @@ pub fn header_label_text(start: i32, end: i32, style: &str, show_x: bool) -> Str
 
 /// roman(:28-39): 1..12 紧凑字形; 13..39 减法组合; 其余数字回落。
 fn roman(number: i32) -> String {
-    const COMPACT: [&str; 13] =
-        ["", "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ"];
+    const COMPACT: [&str; 13] = [
+        "", "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ",
+    ];
     if (1..=12).contains(&number) {
         return COMPACT[number as usize].to_string();
     }
@@ -173,15 +174,11 @@ pub fn solve_placement(m: &PeriodHeaderMetrics, u: f32) -> PeriodHeaderPlacement
 
 /// solveColumnPlacement(:76-107): 卡片宽=最宽行包络; 每行时间中点/标签中点
 /// 各自对齐基准行对应元素中点, 行间固有错开保留。
-pub fn solve_column_placement(
-    rows: &[PeriodHeaderMetrics],
-    u: f32,
-) -> Vec<PeriodHeaderPlacement> {
+pub fn solve_column_placement(rows: &[PeriodHeaderMetrics], u: f32) -> Vec<PeriodHeaderPlacement> {
     if rows.is_empty() {
         return Vec::new();
     }
-    let per_row: Vec<PeriodHeaderPlacement> =
-        rows.iter().map(|m| solve_placement(m, u)).collect();
+    let per_row: Vec<PeriodHeaderPlacement> = rows.iter().map(|m| solve_placement(m, u)).collect();
     let mut base_idx = 0usize;
     for i in 0..per_row.len() {
         if per_row[i].content_width > per_row[base_idx].content_width {
@@ -289,9 +286,18 @@ pub fn adaptive_font_for_column(
     if rows.is_empty() {
         return adaptive_font_compute(card_width_sp, card_height_sp, 0.0, 0.0, 0.0);
     }
-    let ink = rows.iter().map(|r| r.ink_width_sp).fold(f32::NEG_INFINITY, f32::max);
-    let time_max = rows.iter().map(|r| r.time_max_width_sp).fold(f32::NEG_INFINITY, f32::max);
-    let label = rows.iter().map(|r| r.label_width_sp).fold(f32::NEG_INFINITY, f32::max);
+    let ink = rows
+        .iter()
+        .map(|r| r.ink_width_sp)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let time_max = rows
+        .iter()
+        .map(|r| r.time_max_width_sp)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let label = rows
+        .iter()
+        .map(|r| r.label_width_sp)
+        .fold(f32::NEG_INFINITY, f32::max);
     adaptive_font_compute(card_width_sp, card_height_sp, ink, time_max, label)
 }
 
@@ -339,7 +345,11 @@ pub struct LegacyDashColumn {
 /// 列宽=左右最大延伸+2pad, 最宽行两侧同流出 pad 余量。
 pub fn legacy_dash_column_px(rows: &[LegacyDashRowInk], pad_px: f32) -> LegacyDashColumn {
     if rows.is_empty() {
-        return LegacyDashColumn { column_width_px: 0.0, dash_center_x: 0.0, placements: Vec::new() };
+        return LegacyDashColumn {
+            column_width_px: 0.0,
+            dash_center_x: 0.0,
+            placements: Vec::new(),
+        };
     }
     let left_extent = rows
         .iter()
@@ -358,20 +368,25 @@ pub fn legacy_dash_column_px(rows: &[LegacyDashRowInk], pad_px: f32) -> LegacyDa
             time_left: dash_center - r.time_left_px - r.dash_px / 2.0,
         })
         .collect();
-    LegacyDashColumn { column_width_px: width, dash_center_x: dash_center, placements }
+    LegacyDashColumn {
+        column_width_px: width,
+        dash_center_x: dash_center,
+        placements,
+    }
 }
 
 /// legacyCenteredColumnPx(CellContent:180-196): 完整时间串居中(非 dash 对齐)。
 pub fn legacy_centered_column_px(rows: &[LegacyDashRowInk], pad_px: f32) -> LegacyDashColumn {
     if rows.is_empty() {
-        return LegacyDashColumn { column_width_px: 0.0, dash_center_x: 0.0, placements: Vec::new() };
+        return LegacyDashColumn {
+            column_width_px: 0.0,
+            dash_center_x: 0.0,
+            placements: Vec::new(),
+        };
     }
     let half_extent = rows
         .iter()
-        .map(|r| {
-            (r.label_px / 2.0)
-                .max((r.time_left_px + r.dash_px + r.time_right_px) / 2.0)
-        })
+        .map(|r| (r.label_px / 2.0).max((r.time_left_px + r.dash_px + r.time_right_px) / 2.0))
         .fold(f32::NEG_INFINITY, f32::max);
     let center = pad_px + half_extent;
     let width = 2.0 * half_extent + 2.0 * pad_px;
@@ -382,7 +397,11 @@ pub fn legacy_centered_column_px(rows: &[LegacyDashRowInk], pad_px: f32) -> Lega
             time_left: center - (r.time_left_px + r.dash_px + r.time_right_px) / 2.0,
         })
         .collect();
-    LegacyDashColumn { column_width_px: width, dash_center_x: center, placements }
+    LegacyDashColumn {
+        column_width_px: width,
+        dash_center_x: center,
+        placements,
+    }
 }
 
 // ---- legacy union 垂直(LayoutModel.kt:325-386) ----
@@ -421,11 +440,19 @@ pub fn legacy_vertical_fit(
     let time_h = effective_time_height(row);
     let union = label_h + time_h;
     if union <= 0.0 || card_content_height_px <= 0.0 {
-        return LegacyDashVerticalFit { label_top_px: 0.0, time_top_px: 0.0, font_scale: 1.0 };
+        return LegacyDashVerticalFit {
+            label_top_px: 0.0,
+            time_top_px: 0.0,
+            font_scale: 1.0,
+        };
     }
     if card_content_height_px >= union {
         let top = (card_content_height_px - union) / 2.0;
-        LegacyDashVerticalFit { label_top_px: top, time_top_px: top + label_h, font_scale: 1.0 }
+        LegacyDashVerticalFit {
+            label_top_px: top,
+            time_top_px: top + label_h,
+            font_scale: 1.0,
+        }
     } else {
         let scale = (card_content_height_px / union).clamp(min_scale, 1.0);
         LegacyDashVerticalFit {
@@ -452,10 +479,20 @@ pub fn legacy_column_vertical_fit(
     row_gap_px: f32,
 ) -> LegacyDashColumnVertical {
     if rows.is_empty() || card_content_height_px <= 0.0 {
-        return LegacyDashColumnVertical { font_scale: 1.0, label_top_px: 0.0, time_top_px: 0.0 };
+        return LegacyDashColumnVertical {
+            font_scale: 1.0,
+            label_top_px: 0.0,
+            time_top_px: 0.0,
+        };
     }
-    let label_h = rows.iter().map(effective_label_height).fold(f32::NEG_INFINITY, f32::max);
-    let time_h = rows.iter().map(effective_time_height).fold(f32::NEG_INFINITY, f32::max);
+    let label_h = rows
+        .iter()
+        .map(effective_label_height)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let time_h = rows
+        .iter()
+        .map(effective_time_height)
+        .fold(f32::NEG_INFINITY, f32::max);
     let gap = row_gap_px.max(0.0);
     let union = label_h + time_h + gap;
     let slack = card_content_height_px - union;
@@ -468,8 +505,8 @@ pub fn legacy_column_vertical_fit(
         (rest.clamp(min_scale, 1.0), 0.0)
     };
     let scaled_label = label_h * scale;
-    let top = ((card_content_height_px - (label_h + time_h) * scale - effective_gap) / 2.0)
-        .max(0.0);
+    let top =
+        ((card_content_height_px - (label_h + time_h) * scale - effective_gap) / 2.0).max(0.0);
     LegacyDashColumnVertical {
         font_scale: scale,
         label_top_px: top,
@@ -560,8 +597,7 @@ pub fn ink_union_placement(
     label_width: f32,
 ) -> InkUnionPlacement {
     let ink_left = placement.time_base_left.min(placement.label_left);
-    let ink_right = (placement.time_base_left + time_max_w)
-        .max(placement.label_left + label_width);
+    let ink_right = (placement.time_base_left + time_max_w).max(placement.label_left + label_width);
     InkUnionPlacement {
         time_left: placement.time_base_left - ink_left,
         label_left: placement.label_left - ink_left,
@@ -579,11 +615,7 @@ pub fn legacy_axis_x(row: &LegacyDashRowInk, center_time: bool, card_width_px: f
 }
 
 /// legacy 行偏移(:441-449): 标签以轴居中; 时间串 dash 字形中心(或整串中心)坐轴。
-pub fn legacy_row_offsets(
-    row: &LegacyDashRowInk,
-    axis_x: f32,
-    center_time: bool,
-) -> (f32, f32) {
+pub fn legacy_row_offsets(row: &LegacyDashRowInk, axis_x: f32, center_time: bool) -> (f32, f32) {
     let label_left = axis_x - row.label_px / 2.0;
     let offset = if center_time {
         (row.time_left_px + row.dash_px + row.time_right_px) / 2.0

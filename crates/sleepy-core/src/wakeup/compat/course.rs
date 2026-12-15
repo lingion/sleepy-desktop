@@ -59,9 +59,9 @@ impl JwCourse {
     pub fn is_valid_time_range(start: &str, end: &str) -> bool {
         static RE: OnceLock<Regex> = OnceLock::new();
         // Kotlin Regex.matches = matchEntire; 双向锚定。
-        let re = RE.get_or_init(|| Regex::new(r"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z").expect("clock regex"));
-        re.is_match(start).unwrap_or(false)
-            && re.is_match(end).unwrap_or(false)
-            && start < end
+        let re = RE.get_or_init(|| {
+            Regex::new(r"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z").expect("clock regex")
+        });
+        re.is_match(start).unwrap_or(false) && re.is_match(end).unwrap_or(false) && start < end
     }
 }

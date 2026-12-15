@@ -253,7 +253,11 @@ pub fn java_parse_long(s: &str) -> Option<i64> {
     if digits.is_empty() {
         return None;
     }
-    let bound: i128 = if negative { 9_223_372_036_854_775_808 } else { 9_223_372_036_854_775_807 };
+    let bound: i128 = if negative {
+        9_223_372_036_854_775_808
+    } else {
+        9_223_372_036_854_775_807
+    };
     let mut acc: i128 = 0;
     for &c in digits {
         let d = digit10(c)?;

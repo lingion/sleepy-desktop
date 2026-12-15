@@ -32,14 +32,26 @@ fn dt(s: &str) -> chrono::NaiveDate {
 fn data() -> (WidgetData, TwoDayData, WeekData) {
     let today = dt("2026-12-07");
     let course = Course {
-        id: 1, day: 1, start_node: 1, step: 2, start_week: 1, end_week: 20,
+        id: 1,
+        day: 1,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 20,
         course_name: "高等数学".into(),
         ..Course::default()
     };
     let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
     let today_data = WidgetData::new(today, vec![course.clone()], tj.clone(), true);
     let days: Vec<DayData> = (0..7i32)
-        .map(|i| DayData::new(today + chrono::Duration::days(i as i64), i + 1, if i == 0 { vec![course.clone()] } else { vec![] }, tj.clone()))
+        .map(|i| {
+            DayData::new(
+                today + chrono::Duration::days(i as i64),
+                i + 1,
+                if i == 0 { vec![course.clone()] } else { vec![] },
+                tj.clone(),
+            )
+        })
         .collect();
     let week = WeekData::new(days.clone(), true);
     let two_day = TwoDayData::new(days[..2].to_vec(), true);
@@ -65,18 +77,29 @@ fn viewport_builder_consumes_request_settings_single_source() {
     req.settings.always_on_top = false;
     req.settings.click_through = true;
     let geometry = sleepy_app::desktop::window_memory::WindowGeometry {
-        x: Some(10.0), y: Some(20.0), width: 300.0, height: 250.0,
+        x: Some(10.0),
+        y: Some(20.0),
+        width: 300.0,
+        height: 250.0,
     };
     let b = viewport_builder(&req, 2.0, geometry);
     assert_eq!(b.decorations, Some(false), "无边框");
-    assert_eq!(b.inner_size, Some(egui::vec2(600.0, 500.0)), "尺寸 = dp × density");
+    assert_eq!(
+        b.inner_size,
+        Some(egui::vec2(600.0, 500.0)),
+        "尺寸 = dp × density"
+    );
     assert_eq!(b.window_level, Some(egui::WindowLevel::Normal));
     assert_eq!(b.mouse_passthrough, Some(true));
     assert_eq!(b.position, Some(egui::pos2(10.0, 20.0)));
     // float_shell 命令列表为唯一真源: 首帧命令与 builder 参数同源可核。
     let cmds = sleepy_app::host::float_shell::create_widget_viewport_commands(&req, 2.0, geometry);
-    assert!(cmds.iter().any(|c| matches!(c, egui::ViewportCommand::Decorations(false))));
-    assert!(cmds.iter().any(|c| matches!(c, egui::ViewportCommand::MousePassthrough(true))));
+    assert!(cmds
+        .iter()
+        .any(|c| matches!(c, egui::ViewportCommand::Decorations(false))));
+    assert!(cmds
+        .iter()
+        .any(|c| matches!(c, egui::ViewportCommand::MousePassthrough(true))));
 }
 
 #[test]
@@ -90,8 +113,14 @@ fn every_registered_receiver_maps_to_a_family() {
         );
     }
     assert_eq!(family_for_receiver("unknown"), None);
-    assert_eq!(family_for_receiver("TodayWidgetReceiver"), Some(WidgetFamily::Today));
-    assert_eq!(family_for_receiver("WeekGridWidgetProvider"), Some(WidgetFamily::WeekGrid));
+    assert_eq!(
+        family_for_receiver("TodayWidgetReceiver"),
+        Some(WidgetFamily::Today)
+    );
+    assert_eq!(
+        family_for_receiver("WeekGridWidgetProvider"),
+        Some(WidgetFamily::WeekGrid)
+    );
 }
 
 #[test]
@@ -108,13 +137,25 @@ fn five_form_frames_paint_nonempty_shapes() {
         let ctx = Context::default();
         install_fonts(&ctx);
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 250.0))),
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(300.0, 250.0),
+            )),
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
             paint_widget_form(
-                ui, &scheme, family, &today_data, &two_day, &week,
-                dt("2026-12-07"), Some(600), 300.0, 250.0, |_| 0xFFE57373,
+                ui,
+                &scheme,
+                family,
+                &today_data,
+                &two_day,
+                &week,
+                dt("2026-12-07"),
+                Some(600),
+                300.0,
+                250.0,
+                |_| 0xFFE57373,
             );
         });
         output.textures_delta.clear();
@@ -123,7 +164,10 @@ fn five_form_frames_paint_nonempty_shapes() {
             "{family:?} 帧无任何图元(生产消费未接通)"
         );
         // 五形态均有文本或矩形(卡片/行文本), 防仅背景色块假绿。
-        let has_content = output.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(_) | Shape::Rect(_)));
+        let has_content = output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Text(_) | Shape::Rect(_)));
         assert!(has_content, "{family:?} 帧缺少文本/矩形内容");
     }
 }

@@ -21,7 +21,11 @@ use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 use sleepy_core::time_table::DEFAULT_TIME_JSON;
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), || 1_700_000_000_000)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        || 1_700_000_000_000,
+    )
 }
 
 fn table(name: &str, created_at: i64) -> TimeTable {
@@ -46,7 +50,10 @@ fn period(name: &str) -> PeriodTable {
 
 fn now() -> NaiveDateTime {
     // 2026-09-21 是 startDate 2026-09-07 的第 3 周周一。
-    NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    NaiveDate::from_ymd_opt(2026, 9, 21)
+        .unwrap()
+        .and_hms_opt(10, 0, 0)
+        .unwrap()
 }
 
 #[test]
@@ -97,7 +104,10 @@ fn update_table_checked_requests_one_refresh() {
     // :328-333 updateTable → :332 onDataChanged。
     let mut r = repo();
     let id = r.insert_table(table("甲", 100)).unwrap();
-    let edited = TimeTable { name: "新名".into(), ..r.get_table(id).unwrap() };
+    let edited = TimeTable {
+        name: "新名".into(),
+        ..r.get_table(id).unwrap()
+    };
     r.update_table_checked(&edited);
     assert_eq!(1, r.refresh_widgets_requests());
 }
@@ -107,7 +117,10 @@ fn update_table_remapping_requests_one_refresh() {
     // :453-489 updateTableRemappingCourses → :488 onDataChanged。
     let mut r = repo();
     let id = r.insert_table(table("甲", 100)).unwrap();
-    let edited = TimeTable { name: "改".into(), ..r.get_table(id).unwrap() };
+    let edited = TimeTable {
+        name: "改".into(),
+        ..r.get_table(id).unwrap()
+    };
     r.update_table_remapping_courses(&edited, None);
     assert_eq!(1, r.refresh_widgets_requests());
 }
@@ -136,7 +149,10 @@ fn update_period_content_requests_one_refresh() {
     // :627-631 updatePeriodTable → :630 onDataChanged。
     let mut r = repo();
     let pid = r.insert_period_table_stamped(period("作息"));
-    let edited = PeriodTable { name: "作息改".into(), ..r.get_period(pid).unwrap() };
+    let edited = PeriodTable {
+        name: "作息改".into(),
+        ..r.get_period(pid).unwrap()
+    };
     r.update_period_table_content(&edited);
     assert_eq!(1, r.refresh_widgets_requests());
 }
@@ -160,7 +176,10 @@ fn metadata_with_period_requests_one_refresh() {
     let mut r = repo();
     let id = r.insert_table(table("甲", 100)).unwrap();
     let pid = r.insert_period_table_stamped(period("作息"));
-    let edited = TimeTable { name: "改".into(), ..r.get_table(id).unwrap() };
+    let edited = TimeTable {
+        name: "改".into(),
+        ..r.get_table(id).unwrap()
+    };
     r.update_table_metadata_with_period_table(&edited, &r.get_period(pid).unwrap());
     assert_eq!(1, r.refresh_widgets_requests());
 }
@@ -175,7 +194,10 @@ fn metadata_and_bind_degenerate_counts_once() {
     r.update_table_metadata_and_bind(&current, None, None);
     assert_eq!(1, r.refresh_widgets_requests(), "退化路径恰一次");
     let pid = r.insert_period_table_stamped(period("作息"));
-    let edited = TimeTable { name: "绑".into(), ..r.get_table(id).unwrap() };
+    let edited = TimeTable {
+        name: "绑".into(),
+        ..r.get_table(id).unwrap()
+    };
     r.update_table_metadata_and_bind(&edited, Some(pid), None);
     assert_eq!(2, r.refresh_widgets_requests(), "真实换绑 +1");
 }

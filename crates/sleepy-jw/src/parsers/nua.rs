@@ -16,7 +16,9 @@ use super::common as c;
 fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for row in ch::element_select(root, "tr") {
-        let closest = ch::parents(row).into_iter().find(|p| p.value().name() == "table");
+        let closest = ch::parents(row)
+            .into_iter()
+            .find(|p| p.value().name() == "table");
         if closest.map(|p| p.id()) != Some(root.id()) {
             continue;
         }
@@ -39,9 +41,13 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
         let room = c::trim(&ch::text(cells[4])).to_string();
         let teacher = c::trim(&ch::text(cells[1])).to_string();
         for part in &parts[1..] {
-            let Some(m) = c::match_entire(r"周([一二三四五六日天])(.+)", part) else { continue };
+            let Some(m) = c::match_entire(r"周([一二三四五六日天])(.+)", part) else {
+                continue;
+            };
             let marker = m[1].replace('天', "日");
-            let Some(pos) = "一二三四五六日".find(&marker) else { continue };
+            let Some(pos) = "一二三四五六日".find(&marker) else {
+                continue;
+            };
             let day = ("一二三四五六日"[..pos].chars().count() + 1) as i32;
             let mut nodes: Vec<i32> = Vec::new();
             let mut invalid = false;
@@ -49,9 +55,13 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
                 let node = if token == "中午" {
                     Some(5)
                 } else {
-                    c::to_int(&token)
-                        .filter(|n| (1..=29).contains(n))
-                        .map(|n| if n >= 5 { n + 1 } else { n })
+                    c::to_int(&token).filter(|n| (1..=29).contains(n)).map(|n| {
+                        if n >= 5 {
+                            n + 1
+                        } else {
+                            n
+                        }
+                    })
                 };
                 match node {
                     Some(n) => nodes.push(n),
@@ -64,7 +74,11 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
             if invalid {
                 continue;
             }
-            let joined = nodes.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+            let joined = nodes
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
             for (first, last) in school_node_ranges(&joined) {
                 for (from, to, parity) in &weeks {
                     let mut course =
@@ -93,7 +107,11 @@ fn anchored(source: &str) -> bool {
 
 /// confidence(:33)。
 pub fn confidence(source: &str) -> i32 {
-    if anchored(source) { 80 } else { 0 }
+    if anchored(source) {
+        80
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:34)。

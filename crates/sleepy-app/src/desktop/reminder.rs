@@ -150,7 +150,10 @@ pub fn current_week(start_date: &str, today: NaiveDate) -> i32 {
 /// 某天实际按谁的课取 (courseDateForDate):
 /// targetDate 命中 (补班日) → 最后一条 sourceDate; sourceDate 命中 (放假日) → None;
 /// 未映射 → Some(date)。
-pub fn course_date_for_date(date: NaiveDate, transfers: &[HolidayTransferEntry]) -> Option<NaiveDate> {
+pub fn course_date_for_date(
+    date: NaiveDate,
+    transfers: &[HolidayTransferEntry],
+) -> Option<NaiveDate> {
     if let Some(entry) = transfers.iter().rev().find(|t| t.target_date == date) {
         return Some(entry.source_date);
     }
@@ -190,7 +193,10 @@ pub fn courses_on<S: CoursesSource + ?Sized>(
 }
 
 /// ReminderTableScope.resolveReminderTableScope :6-19 逐字。
-pub fn resolve_reminder_table_scope(tables: &[TimeTable], selected_table_id: Option<i64>) -> Vec<TimeTable> {
+pub fn resolve_reminder_table_scope(
+    tables: &[TimeTable],
+    selected_table_id: Option<i64>,
+) -> Vec<TimeTable> {
     let customized = tables.iter().any(|t| t.reminder_override.is_some());
     let selected = tables
         .iter()
@@ -338,8 +344,12 @@ fn collect_table_slots<C: Clock, S: CoursesSource>(
 
 /// 单课开始时间: ownTime 自定义优先, 否则按 startNode 查作息 (:310-315)。
 /// isNotBlank 走 theme course_color kotlin_is_blank 单点 (Kotlin 口径, JDK oracle 已核验)。
-fn course_start_time(course: &Course, nodes: &[sleepy_core::time_table::NodeTime]) -> Option<NaiveTime> {
-    let raw = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time) {
+fn course_start_time(
+    course: &Course,
+    nodes: &[sleepy_core::time_table::NodeTime],
+) -> Option<NaiveTime> {
+    let raw = if course.own_time && !crate::theme::course_color::kotlin_is_blank(&course.start_time)
+    {
         course.start_time.clone()
     } else {
         nodes
@@ -415,13 +425,8 @@ impl ReminderSchedule {
                 None
             };
             let tomorrow = if prefs.is_tomorrow_reminder_enabled() {
-                next_recurring(
-                    &prefs.get_tomorrow_reminder_time(),
-                    (22, 0),
-                    today,
-                    now,
-                )
-                .map(|at| clock.epoch_ms_of(at))
+                next_recurring(&prefs.get_tomorrow_reminder_time(), (22, 0), today, now)
+                    .map(|at| clock.epoch_ms_of(at))
             } else {
                 None
             };
@@ -445,7 +450,12 @@ impl ReminderSchedule {
 /// scheduleDailyAlarm :213-225: split(':') → getOrNull(0/1) → toIntOrNull → fallback →
 /// coerceIn(0,23)/(0,59); 目标 <= 当前时刻 (含相等) → 次日。
 /// toIntOrNull 走 kotlin_to_int_or_null 单点 (不剥分量内空白, 第三段忽略)。
-fn next_recurring(time_str: &str, fallback: (u32, u32), today: NaiveDate, now: NaiveDateTime) -> Option<NaiveDateTime> {
+fn next_recurring(
+    time_str: &str,
+    fallback: (u32, u32),
+    today: NaiveDate,
+    now: NaiveDateTime,
+) -> Option<NaiveDateTime> {
     let mut parts = time_str.split(':');
     let hour = parts
         .next()
@@ -496,4 +506,3 @@ impl ReminderGates {
         }
     }
 }
-

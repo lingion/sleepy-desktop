@@ -57,7 +57,11 @@ fn precomputed_variables_match_kotlin_table_value_by_value() {
         6.43023796, 2.98020421, // ratio=5.00 :79
     ];
     assert_eq!(K_PRECOMPUTED_VARIABLES.len(), 22);
-    for (i, (a, e)) in K_PRECOMPUTED_VARIABLES.iter().zip(expected.iter()).enumerate() {
+    for (i, (a, e)) in K_PRECOMPUTED_VARIABLES
+        .iter()
+        .zip(expected.iter())
+        .enumerate()
+    {
         assert_eq!(a.to_bits(), e.to_bits(), "precomputed[{i}] {a} != {e}");
     }
 }
@@ -127,7 +131,10 @@ fn right_octant_circle_max_angle_fma_golden() {
     let param = shape::make_bounds_radii(bounds.get_positive(), radii);
     let right_angle = param.top_right.right.circle_max_angle;
     let dist = ulp_distance(right_angle, 0.64088273);
-    assert!(dist <= 1, "expected=0.64088273 actual={right_angle} ulp={dist}");
+    assert!(
+        dist <= 1,
+        "expected=0.64088273 actual={right_angle} ulp={dist}"
+    );
     // Kotlin 注释里的 bits 1059328229 是引擎 glibc atan2f 的原始位型;
     // JVM 双精度 atan2 给 1059328228(Cause B 的 1 ULP),两者都在容忍带内。
 }
@@ -216,7 +223,14 @@ fn uniform_rounded_rect_path_is_move_16_cubics_line_close() {
 fn op_points(op: &PathOp) -> Vec<SVec> {
     match *op {
         PathOp::Move { x, y } | PathOp::Line { x, y } => vec![SVec::new(x, y)],
-        PathOp::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+        PathOp::Cubic {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => {
             vec![SVec::new(c1x, c1y), SVec::new(c2x, c2y), SVec::new(x, y)]
         }
         PathOp::Close => vec![],
@@ -260,7 +274,11 @@ fn tessellated_uniform_path_is_mirror_symmetric() {
     for p in &points {
         let mirror_x = SVec::new(2.0 * cx - p.x, p.y);
         let mirror_y = SVec::new(p.x, 2.0 * cy - p.y);
-        let near = |q: SVec| points.iter().any(|r| (r.x - q.x).abs() < 0.05 && (r.y - q.y).abs() < 0.05);
+        let near = |q: SVec| {
+            points
+                .iter()
+                .any(|r| (r.x - q.x).abs() < 0.05 && (r.y - q.y).abs() < 0.05)
+        };
         assert!(near(mirror_x), "x-mirror missing for {p:?}");
         assert!(near(mirror_y), "y-mirror missing for {p:?}");
     }
@@ -280,7 +298,10 @@ fn superellipse_corner_inset_never_exceeds_k_corner_gap_share_of_radius() {
     for p in &points {
         if p.x > center.x && p.y < center.y {
             let d = ((p.x - center.x).powi(2) + (p.y - center.y).powi(2)).sqrt();
-            assert!(d <= radius + 1e-3, "corner bulges outside the circular arc: {p:?} d={d}");
+            assert!(
+                d <= radius + 1e-3,
+                "corner bulges outside the circular arc: {p:?} d={d}"
+            );
             assert!(
                 radius - d <= shape::K_CORNER_GAP * radius + 1e-3,
                 "inset {} exceeds kCornerGap share at {p:?}",
@@ -435,7 +456,10 @@ fn tall_circular_path_points_lie_exactly_on_their_arcs() {
 #[test]
 fn empty_and_non_finite_bounds_degrade_without_panic() {
     // LiquidGlassSuperellipse.kt:529-533: 非有限 bounds 归零
-    let ops = shape::build_path(Rect2::new(0.0, 0.0, f32::NAN, 100.0), Radii::make_radius(10.0));
+    let ops = shape::build_path(
+        Rect2::new(0.0, 0.0, f32::NAN, 100.0),
+        Radii::make_radius(10.0),
+    );
     assert!(!ops.is_empty());
     let empty = shape::build_path(Rect2::new(0.0, 0.0, 0.0, 0.0), Radii::make_radius(10.0));
     assert!(!empty.is_empty());

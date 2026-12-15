@@ -24,7 +24,10 @@ fn request_exit_finishes_directly_when_no_import_is_active() {
 #[test]
 fn request_exit_opens_confirmation_while_import_is_active() {
     let result = reduce_exit_draft_state(
-        ExitDraftState { active_import: true, confirmation_visible: false },
+        ExitDraftState {
+            active_import: true,
+            confirmation_visible: false,
+        },
         ExitDraftEvent::RequestExit,
     );
     assert_eq!(result.outcome, ExitDraftOutcome::None);
@@ -34,7 +37,10 @@ fn request_exit_opens_confirmation_while_import_is_active() {
 #[test]
 fn continue_closes_confirmation_without_completing_exit() {
     let result = reduce_exit_draft_state(
-        ExitDraftState { active_import: true, confirmation_visible: true },
+        ExitDraftState {
+            active_import: true,
+            confirmation_visible: true,
+        },
         ExitDraftEvent::Choose(ExitDraftChoice::Continue),
     );
     assert_eq!(result.outcome, ExitDraftOutcome::None);
@@ -44,9 +50,15 @@ fn continue_closes_confirmation_without_completing_exit() {
 
 #[test]
 fn keep_draft_and_delete_draft_are_distinct_terminal_choices() {
-    let visible = ExitDraftState { active_import: true, confirmation_visible: true };
+    let visible = ExitDraftState {
+        active_import: true,
+        confirmation_visible: true,
+    };
     let keep = reduce_exit_draft_state(visible, ExitDraftEvent::Choose(ExitDraftChoice::KeepDraft));
-    let delete = reduce_exit_draft_state(visible, ExitDraftEvent::Choose(ExitDraftChoice::DeleteDraft));
+    let delete = reduce_exit_draft_state(
+        visible,
+        ExitDraftEvent::Choose(ExitDraftChoice::DeleteDraft),
+    );
     assert_eq!(keep.outcome, ExitDraftOutcome::KeepDraft);
     assert_eq!(delete.outcome, ExitDraftOutcome::DeleteDraft);
     assert!(!keep.state.confirmation_visible);
@@ -66,7 +78,8 @@ fn six_error_categories_map_to_distinct_non_blank_messages() {
         FrameCaptureStatus::SessionExpired,
         FrameCaptureStatus::Unknown,
     ] {
-        let msg = frame_capture_error_message(s, "diag-hint").unwrap_or_else(|| panic!("{s:?} 必须有文案"));
+        let msg = frame_capture_error_message(s, "diag-hint")
+            .unwrap_or_else(|| panic!("{s:?} 必须有文案"));
         assert!(!msg.trim().is_empty(), "文案非空: {s:?}");
         assert!(seen.insert(msg), "文案互异: {s:?}");
     }
@@ -74,23 +87,39 @@ fn six_error_categories_map_to_distinct_non_blank_messages() {
 
 #[test]
 fn ok_and_empty_semester_do_not_route_to_error_messages() {
-    assert_eq!(frame_capture_error_message(FrameCaptureStatus::Ok, "h"), None);
-    assert_eq!(frame_capture_error_message(FrameCaptureStatus::EmptySemester, "h"), None);
+    assert_eq!(
+        frame_capture_error_message(FrameCaptureStatus::Ok, "h"),
+        None
+    );
+    assert_eq!(
+        frame_capture_error_message(FrameCaptureStatus::EmptySemester, "h"),
+        None
+    );
 }
 
 #[test]
 fn cross_domain_message_embeds_diagnostic_hint_and_actionable_advice() {
     let msg = frame_capture_error_message(
-        FrameCaptureStatus::CrossDomainIframeBlocked, "main@jw-vpn.campus.edu.cn",
-    ).unwrap();
+        FrameCaptureStatus::CrossDomainIframeBlocked,
+        "main@jw-vpn.campus.edu.cn",
+    )
+    .unwrap();
     assert!(msg.contains("main@jw-vpn.campus.edu.cn"));
-    assert!(msg.contains("VPN") || msg.contains("校园网"), "必须指导用户动作");
+    assert!(
+        msg.contains("VPN") || msg.contains("校园网"),
+        "必须指导用户动作"
+    );
 }
 
 // ---- JwImportActivityDiagnosticsTest(mapForTest 静态兜底) ----
 
 fn linyi() -> School {
-    School::new("L", "临沂大学", "http://jwgl.lyu.edu.cn/jwglxt", Some("zf_new"))
+    School::new(
+        "L",
+        "临沂大学",
+        "http://jwgl.lyu.edu.cn/jwglxt",
+        Some("zf_new"),
+    )
 }
 fn pku() -> School {
     School::new("B", "北京大学", "https://elective.pku.edu.cn", Some("pku"))
@@ -99,20 +128,29 @@ fn sdust() -> School {
     School::new("S", "山东科技", "http://jwgl.sdust.edu.cn", Some("qz"))
 }
 fn diag(cat: DiagCategory) -> DiagResult {
-    DiagResult { category: cat, matched_features: vec!["test".into()] }
+    DiagResult {
+        category: cat,
+        matched_features: vec!["test".into()],
+    }
 }
 
 #[test]
 fn linyi_session_expired_message_includes_campus_vpn_hint() {
     let msg = diag_message(&diag(DiagCategory::SessionExpired), &linyi());
-    assert!(msg.contains("校园网") || msg.contains("VPN"), "临沂大学错误应含 VPN 提示");
+    assert!(
+        msg.contains("校园网") || msg.contains("VPN"),
+        "临沂大学错误应含 VPN 提示"
+    );
     assert!(msg.contains("会话") || msg.contains("登录"), "应含会话语义");
 }
 
 #[test]
 fn qz_session_expired_message_includes_qz_vpn_hint() {
     let msg = diag_message(&diag(DiagCategory::SessionExpired), &sdust());
-    assert!(msg.contains("强智") || msg.contains("重新登录"), "强智错误应含强智专属提示");
+    assert!(
+        msg.contains("强智") || msg.contains("重新登录"),
+        "强智错误应含强智专属提示"
+    );
 }
 
 #[test]
@@ -129,7 +167,10 @@ fn unknown_empty_message_includes_diagnostic_features() {
         matched_features: vec!["kbtable".into(), "img_in_table".into(), "vpn".into()],
     };
     let msg = diag_message(&d, &linyi());
-    assert!(msg.contains("kbtable") || msg.contains("img_in_table"), "UNKNOWN_EMPTY 应回显诊断特征");
+    assert!(
+        msg.contains("kbtable") || msg.contains("img_in_table"),
+        "UNKNOWN_EMPTY 应回显诊断特征"
+    );
     // 独立锁定回显形态: 前 5 特征以 / 连接, 且带（features）后缀。
     assert!(msg.contains("kbtable/img_in_table/vpn"));
     assert!(msg.contains("（kbtable/img_in_table/vpn）"));
@@ -139,8 +180,12 @@ fn unknown_empty_message_includes_diagnostic_features() {
 fn six_categories_produce_distinct_messages() {
     let mut seen = HashSet::new();
     for cat in [
-        DiagCategory::SessionExpired, DiagCategory::NoTableContainer, DiagCategory::HeaderNoNode,
-        DiagCategory::ImageOrEmptyCells, DiagCategory::EmptySemester, DiagCategory::WrongProtocol,
+        DiagCategory::SessionExpired,
+        DiagCategory::NoTableContainer,
+        DiagCategory::HeaderNoNode,
+        DiagCategory::ImageOrEmptyCells,
+        DiagCategory::EmptySemester,
+        DiagCategory::WrongProtocol,
     ] {
         let msg = diag_message(&diag(cat), &linyi());
         assert!(!msg.trim().is_empty(), "{cat:?} 文案非空");
@@ -179,10 +224,22 @@ fn second_system_back_after_webview_returns_exits_the_school_picker() {
 
 #[test]
 fn login_back_with_history_goes_back_and_url_editor_close_does_not_navigate() {
-    assert_eq!(login_back_action(false, true, true), LoginBackAction::CancelCaptureAndGoBack);
-    assert_eq!(login_back_action(true, true, true), LoginBackAction::CloseUrlEditor);
-    assert_eq!(login_back_action(true, false, false), LoginBackAction::CloseUrlEditor);
-    assert_eq!(login_back_action(false, true, false), LoginBackAction::CancelCaptureAndExitToSchoolList);
+    assert_eq!(
+        login_back_action(false, true, true),
+        LoginBackAction::CancelCaptureAndGoBack
+    );
+    assert_eq!(
+        login_back_action(true, true, true),
+        LoginBackAction::CloseUrlEditor
+    );
+    assert_eq!(
+        login_back_action(true, false, false),
+        LoginBackAction::CloseUrlEditor
+    );
+    assert_eq!(
+        login_back_action(false, true, false),
+        LoginBackAction::CancelCaptureAndExitToSchoolList
+    );
 }
 
 #[test]

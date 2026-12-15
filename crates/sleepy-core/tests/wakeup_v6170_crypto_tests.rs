@@ -2,8 +2,8 @@
 //! 的字节原语部分。vectors.json 由 vendor wake_up.js 直接执行生成(确定性桩),
 //! 每个断言锁 Rust 输出与 vendor JS 逐字节相等。
 
-use sleepy_core::wakeup::crypto;
 use serde_json::Value;
+use sleepy_core::wakeup::crypto;
 
 fn vectors() -> Value {
     let raw = include_str!("fixtures/android/jw/wakeup/vectors.json");
@@ -43,7 +43,10 @@ fn native_hex_encode_matches_vendor_and_roundtrips() {
     let expected_hex = v["nativeHex"]["hex"].as_str().unwrap();
     assert_eq!(crypto::native_hex_encode(&bytes), expected_hex);
     let decoded = crypto::native_hex_decode(expected_hex);
-    assert_eq!(hex_lower(&decoded), v["nativeHex"]["roundtrip"].as_str().unwrap());
+    assert_eq!(
+        hex_lower(&decoded),
+        v["nativeHex"]["roundtrip"].as_str().unwrap()
+    );
     assert_eq!(decoded, bytes);
 }
 
@@ -64,7 +67,11 @@ fn des_encrypt_and_decrypt_match_vendor_golden_cases() {
         let plain = case["plain"].as_str().unwrap();
         let key = case["key"].as_str().unwrap();
         let cipher = crypto::des_encrypt(plain, key);
-        assert_eq!(hex_lower(&cipher), case["cipherHex"].as_str().unwrap(), "des({plain})");
+        assert_eq!(
+            hex_lower(&cipher),
+            case["cipherHex"].as_str().unwrap(),
+            "des({plain})"
+        );
         let back = crypto::des_decrypt(&cipher, key).unwrap();
         assert_eq!(String::from_utf8(back).unwrap(), plain);
     }
@@ -83,7 +90,10 @@ fn rc4_cases_match_vendor() {
         let data = case[0].as_str().unwrap();
         let key = case[1].as_str().unwrap();
         let expected_b64 = case[2].as_str().unwrap();
-        assert_eq!(crypto::bytes_to_base64(&crypto::rc4(data, key)), expected_b64);
+        assert_eq!(
+            crypto::bytes_to_base64(&crypto::rc4(data, key)),
+            expected_b64
+        );
     }
 }
 
@@ -92,7 +102,11 @@ fn android_quote_matches_vendor_golden_pairs() {
     let v = vectors();
     for row in v["formEncode"].as_array().unwrap() {
         let (input, expected) = pair_str(row);
-        assert_eq!(crypto::android_quote(input), expected, "androidQuote({input})");
+        assert_eq!(
+            crypto::android_quote(input),
+            expected,
+            "androidQuote({input})"
+        );
     }
 }
 

@@ -200,7 +200,14 @@ fn migrate_7_8(conn: &Connection) -> rusqlite::Result<()> {
              FROM time_tables ORDER BY id",
         )?;
         let mapped = stmt.query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?;
         mapped.collect::<rusqlite::Result<Vec<_>>>()?
     };
@@ -209,7 +216,14 @@ fn migrate_7_8(conn: &Connection) -> rusqlite::Result<()> {
             "INSERT INTO period_tables
                (id, name, nodesPerDay, timeJson, smartConfigJson, createdAt, updatedAt)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            rusqlite::params![id, name, nodes_per_day, time_json, smart_config_json, created_at],
+            rusqlite::params![
+                id,
+                name,
+                nodes_per_day,
+                time_json,
+                smart_config_json,
+                created_at
+            ],
         )?;
         conn.execute(
             "UPDATE time_tables SET periodTableId = ?1 WHERE id = ?1",

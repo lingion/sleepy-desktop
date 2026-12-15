@@ -155,7 +155,10 @@ __sleepyCaptureBridge.onWiseduResult('{}')\n\
 fn scoped_script_quotes_capture_id_android_style() {
     // JSONObject.quote 安卓生产面: '/' 恒转义, 引号转义。
     let got = scope_jw_fetch_script("x", "a\"b/c");
-    assert!(got.contains("payload.captureId = \"a\\\"b\\/c\";"), "实际: {got}");
+    assert!(
+        got.contains("payload.captureId = \"a\\\"b\\/c\";"),
+        "实际: {got}"
+    );
 }
 
 #[test]

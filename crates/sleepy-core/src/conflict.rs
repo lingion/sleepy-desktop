@@ -100,7 +100,10 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
     if sorted.is_empty() {
         return Vec::new();
     }
-    let intervals: Vec<Option<(i64, i64)>> = sorted.iter().map(|c| real_interval_of(c, time_json)).collect();
+    let intervals: Vec<Option<(i64, i64)>> = sorted
+        .iter()
+        .map(|c| real_interval_of(c, time_json))
+        .collect();
     let mut clusters: Vec<Vec<Course>> = vec![vec![sorted[0].clone()]];
     let mut current_end = intervals[0]
         .map(|iv| iv.1)
@@ -111,7 +114,11 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
         let iv = intervals[i];
         let (start, end, is_time) = match iv {
             Some((s, e)) => (s, e, true),
-            None => (c.start_node as i64, (c.start_node + c.step - 1) as i64, false),
+            None => (
+                c.start_node as i64,
+                (c.start_node + c.step - 1) as i64,
+                false,
+            ),
         };
         let overlaps = if current_end_is_time && iv.is_some() {
             start < current_end
@@ -138,14 +145,18 @@ fn merge_overlapping_by_time(sorted: &[Course], time_json: &str) -> Vec<Vec<Cour
 /// findClusters(:71-87): 按 day 分组升序 → 簇内 startNode/step/id 升序线性扫 →
 /// size>=2 的簇按主课判定序输出。timeJson None = 历史节点域行为。
 pub fn find_clusters(courses: &[Course], time_json: Option<&str>) -> Vec<ConflictCluster> {
-    let mut by_day: std::collections::BTreeMap<i32, Vec<Course>> = std::collections::BTreeMap::new();
+    let mut by_day: std::collections::BTreeMap<i32, Vec<Course>> =
+        std::collections::BTreeMap::new();
     for c in courses {
         by_day.entry(c.day).or_default().push(c.clone());
     }
     let mut out = Vec::new();
     for (day, mut day_courses) in by_day {
         day_courses.sort_by(|a, b| {
-            a.start_node.cmp(&b.start_node).then(a.step.cmp(&b.step)).then(a.id.cmp(&b.id))
+            a.start_node
+                .cmp(&b.start_node)
+                .then(a.step.cmp(&b.step))
+                .then(a.id.cmp(&b.id))
         });
         let merged = match time_json {
             Some(tj) => merge_overlapping_by_time(&day_courses, tj),
@@ -154,7 +165,10 @@ pub fn find_clusters(courses: &[Course], time_json: Option<&str>) -> Vec<Conflic
         for mut group in merged {
             if group.len() >= 2 {
                 group.sort_by(primary_cmp);
-                out.push(ConflictCluster { day, courses: group });
+                out.push(ConflictCluster {
+                    day,
+                    courses: group,
+                });
             }
         }
     }
@@ -168,7 +182,10 @@ pub fn chain_groups(courses: &[Course]) -> Vec<Vec<Course>> {
     while !remaining.is_empty() {
         let mut sorted = remaining.clone();
         sorted.sort_by(|a, b| {
-            a.start_node.cmp(&b.start_node).then(a.step.cmp(&b.step)).then(a.id.cmp(&b.id))
+            a.start_node
+                .cmp(&b.start_node)
+                .then(a.step.cmp(&b.step))
+                .then(a.id.cmp(&b.id))
         });
         let mut layer: Vec<Course> = Vec::new();
         let mut current_end = -1;
@@ -207,8 +224,10 @@ pub fn prune_conflict_default_top(
         return std::collections::HashMap::new();
     }
     let live_ids: std::collections::HashSet<i64> = current_courses.iter().map(|c| c.id).collect();
-    let live_keys: std::collections::HashSet<String> =
-        find_clusters(current_courses, time_json).iter().map(conflict_cluster_key).collect();
+    let live_keys: std::collections::HashSet<String> = find_clusters(current_courses, time_json)
+        .iter()
+        .map(conflict_cluster_key)
+        .collect();
     stored
         .iter()
         .filter(|(key, rep)| live_keys.contains(*key) && live_ids.contains(rep))
@@ -261,14 +280,34 @@ pub fn conflict_card_rect_frac(
         None => row_h * (start_row_frac - min_start_row),
     };
     if is_top && form == ConflictVariant::Stack {
-        ConflictRect { x: 0.0, y, width: col_w - top_inset, height: own_h - top_inset }
+        ConflictRect {
+            x: 0.0,
+            y,
+            width: col_w - top_inset,
+            height: own_h - top_inset,
+        }
     } else if is_top && form == ConflictVariant::Rail {
-        ConflictRect { x: 0.0, y, width: col_w - top_inset, height: own_h }
+        ConflictRect {
+            x: 0.0,
+            y,
+            width: col_w - top_inset,
+            height: own_h,
+        }
     } else if !is_top && form == ConflictVariant::Stack {
         let h = own_h - top_inset;
-        ConflictRect { x: top_inset, y: y + own_h - h, width: col_w - top_inset, height: h }
+        ConflictRect {
+            x: top_inset,
+            y: y + own_h - h,
+            width: col_w - top_inset,
+            height: h,
+        }
     } else {
-        ConflictRect { x: 0.0, y, width: col_w, height: own_h }
+        ConflictRect {
+            x: 0.0,
+            y,
+            width: col_w,
+            height: own_h,
+        }
     }
 }
 
@@ -305,8 +344,18 @@ pub fn conflict_mark_rect_frac(
     match form {
         ConflictVariant::Stack | ConflictVariant::Rail => {
             let side = (MARK_SQUARE_DP + MARK_HIT_PAD_DP).min(col_w).min(own_h);
-            ConflictRect { x: col_w - side, y: y + own_h - side, width: side, height: side }
+            ConflictRect {
+                x: col_w - side,
+                y: y + own_h - side,
+                width: side,
+                height: side,
+            }
         }
-        _ => ConflictRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+        _ => ConflictRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        },
     }
 }

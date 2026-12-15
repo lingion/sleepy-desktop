@@ -70,8 +70,14 @@ fn haze_sampling_present_writes_slot_and_share() {
     let mut input = sample_input();
     input.haze_sampling = Some([-70.5, -47.0, 0.5, 0.5, 300.5, 0.5, 393.5, 61.5]);
     fill_head(&mut u, &input, &style);
-    assert_eq!(u.u_haze_sample.map(bits), [-70.5f32, -47.0, 0.5, 0.5].map(bits));
-    assert_eq!(u.u_haze_clamp.map(bits), [300.5f32, 0.5, 393.5, 61.5].map(bits));
+    assert_eq!(
+        u.u_haze_sample.map(bits),
+        [-70.5f32, -47.0, 0.5, 0.5].map(bits)
+    );
+    assert_eq!(
+        u.u_haze_clamp.map(bits),
+        [300.5f32, 0.5, 393.5, 61.5].map(bits)
+    );
     assert_eq!(bits(u.u_haze), bits(0.72));
 }
 
@@ -127,7 +133,10 @@ fn contour_input() -> ContourInput<'static> {
 }
 
 fn superellipse_outline(w: f32, h: f32, r: f32) -> OutlinePath {
-    OutlinePath::new(build_path(Rect2::new(0.0, 0.0, w, h), Radii::make_radius(r)))
+    OutlinePath::new(build_path(
+        Rect2::new(0.0, 0.0, w, h),
+        Radii::make_radius(r),
+    ))
 }
 
 /// 矩形多边形轮廓(直线段; 其弧长度量与基线 PathMeasure 语义替身逐位一致)。
@@ -143,8 +152,138 @@ fn rect_outline(w: f32, h: f32) -> OutlinePath {
 }
 
 // 黄金剖面位模式(与 contour_parity android_parity_profile_rect_* 同源)。
-const GOLDEN_P100: [u32; 64] = [0x42480000u32, 0x4248f7bcu32, 0x424beb11u32, 0x4250ffdcu32, 0x42587a7bu32, 0x4262c712u32, 0x4257fe8au32, 0x423d2838u32, 0x4229b4a4u32, 0x421b3cbbu32, 0x421052a1u32, 0x4208110bu32, 0x4201e317u32, 0x41facca1u32, 0x41f4b3aeu32, 0x41f12948u32, 0x41f00000u32, 0x41f12948u32, 0x41f4b3aeu32, 0x41facca1u32, 0x4201e317u32, 0x4208110bu32, 0x421052a1u32, 0x421b3cbbu32, 0x4229b4a4u32, 0x423d2838u32, 0x4257fe8au32, 0x4262c712u32, 0x42587a7bu32, 0x4250ffdcu32, 0x424beb11u32, 0x4248f7bcu32, 0x42480000u32, 0x4248f7bcu32, 0x424beb11u32, 0x4250ffdcu32, 0x42587a7bu32, 0x4262c712u32, 0x4257fe8au32, 0x423d2838u32, 0x4229b4a4u32, 0x421b3cbbu32, 0x421052a1u32, 0x4208110bu32, 0x4201e317u32, 0x41facca1u32, 0x41f4b3aeu32, 0x41f12948u32, 0x41f00000u32, 0x41f12948u32, 0x41f4b3aeu32, 0x41facca1u32, 0x4201e317u32, 0x4208110bu32, 0x421052a1u32, 0x421b3cbbu32, 0x4229b4a4u32, 0x423d2838u32, 0x4257fe8au32, 0x4262c712u32, 0x42587a7bu32, 0x4250ffdcu32, 0x424beb11u32, 0x4248f7bcu32];
-const GOLDEN_P150: [u32; 64] = [0x42960000u32, 0x4296b9cdu32, 0x4298f04du32, 0x4255955cu32, 0x42220389u32, 0x42038627u32, 0x41df31b1u32, 0x41c3765cu32, 0x41af5cccu32, 0x41a0696cu32, 0x4195222fu32, 0x418c9a25u32, 0x41863775u32, 0x41819464u32, 0x417cdbceu32, 0x41793331u32, 0x41780000u32, 0x41793331u32, 0x417cdbceu32, 0x41819464u32, 0x41863775u32, 0x418c9a25u32, 0x4195222fu32, 0x41a0696cu32, 0x41af5cccu32, 0x41c3765cu32, 0x41df31b1u32, 0x42038627u32, 0x42220389u32, 0x4255955cu32, 0x4298f04du32, 0x4296b9cdu32, 0x42960000u32, 0x4296b9cdu32, 0x4298f04du32, 0x4255955cu32, 0x42220389u32, 0x42038627u32, 0x41df31b1u32, 0x41c3765cu32, 0x41af5cccu32, 0x41a0696cu32, 0x4195222fu32, 0x418c9a25u32, 0x41863775u32, 0x41819464u32, 0x417cdbceu32, 0x41793331u32, 0x41780000u32, 0x41793331u32, 0x417cdbceu32, 0x41819464u32, 0x41863775u32, 0x418c9a25u32, 0x4195222fu32, 0x41a0696cu32, 0x41af5cccu32, 0x41c3765cu32, 0x41df31b1u32, 0x42038627u32, 0x42220389u32, 0x4255955cu32, 0x4298f04du32, 0x4296b9cdu32];
+const GOLDEN_P100: [u32; 64] = [
+    0x42480000u32,
+    0x4248f7bcu32,
+    0x424beb11u32,
+    0x4250ffdcu32,
+    0x42587a7bu32,
+    0x4262c712u32,
+    0x4257fe8au32,
+    0x423d2838u32,
+    0x4229b4a4u32,
+    0x421b3cbbu32,
+    0x421052a1u32,
+    0x4208110bu32,
+    0x4201e317u32,
+    0x41facca1u32,
+    0x41f4b3aeu32,
+    0x41f12948u32,
+    0x41f00000u32,
+    0x41f12948u32,
+    0x41f4b3aeu32,
+    0x41facca1u32,
+    0x4201e317u32,
+    0x4208110bu32,
+    0x421052a1u32,
+    0x421b3cbbu32,
+    0x4229b4a4u32,
+    0x423d2838u32,
+    0x4257fe8au32,
+    0x4262c712u32,
+    0x42587a7bu32,
+    0x4250ffdcu32,
+    0x424beb11u32,
+    0x4248f7bcu32,
+    0x42480000u32,
+    0x4248f7bcu32,
+    0x424beb11u32,
+    0x4250ffdcu32,
+    0x42587a7bu32,
+    0x4262c712u32,
+    0x4257fe8au32,
+    0x423d2838u32,
+    0x4229b4a4u32,
+    0x421b3cbbu32,
+    0x421052a1u32,
+    0x4208110bu32,
+    0x4201e317u32,
+    0x41facca1u32,
+    0x41f4b3aeu32,
+    0x41f12948u32,
+    0x41f00000u32,
+    0x41f12948u32,
+    0x41f4b3aeu32,
+    0x41facca1u32,
+    0x4201e317u32,
+    0x4208110bu32,
+    0x421052a1u32,
+    0x421b3cbbu32,
+    0x4229b4a4u32,
+    0x423d2838u32,
+    0x4257fe8au32,
+    0x4262c712u32,
+    0x42587a7bu32,
+    0x4250ffdcu32,
+    0x424beb11u32,
+    0x4248f7bcu32,
+];
+const GOLDEN_P150: [u32; 64] = [
+    0x42960000u32,
+    0x4296b9cdu32,
+    0x4298f04du32,
+    0x4255955cu32,
+    0x42220389u32,
+    0x42038627u32,
+    0x41df31b1u32,
+    0x41c3765cu32,
+    0x41af5cccu32,
+    0x41a0696cu32,
+    0x4195222fu32,
+    0x418c9a25u32,
+    0x41863775u32,
+    0x41819464u32,
+    0x417cdbceu32,
+    0x41793331u32,
+    0x41780000u32,
+    0x41793331u32,
+    0x417cdbceu32,
+    0x41819464u32,
+    0x41863775u32,
+    0x418c9a25u32,
+    0x4195222fu32,
+    0x41a0696cu32,
+    0x41af5cccu32,
+    0x41c3765cu32,
+    0x41df31b1u32,
+    0x42038627u32,
+    0x42220389u32,
+    0x4255955cu32,
+    0x4298f04du32,
+    0x4296b9cdu32,
+    0x42960000u32,
+    0x4296b9cdu32,
+    0x4298f04du32,
+    0x4255955cu32,
+    0x42220389u32,
+    0x42038627u32,
+    0x41df31b1u32,
+    0x41c3765cu32,
+    0x41af5cccu32,
+    0x41a0696cu32,
+    0x4195222fu32,
+    0x418c9a25u32,
+    0x41863775u32,
+    0x41819464u32,
+    0x417cdbceu32,
+    0x41793331u32,
+    0x41780000u32,
+    0x41793331u32,
+    0x417cdbceu32,
+    0x41819464u32,
+    0x41863775u32,
+    0x418c9a25u32,
+    0x4195222fu32,
+    0x41a0696cu32,
+    0x41af5cccu32,
+    0x41c3765cu32,
+    0x41df31b1u32,
+    0x42038627u32,
+    0x42220389u32,
+    0x4255955cu32,
+    0x4298f04du32,
+    0x4296b9cdu32,
+];
 
 // uCurves 直通 cornerCurves(已对拍), uCircularCorners 归 fill_head 不重写。
 #[test]
@@ -153,7 +292,10 @@ fn android_fill_contour_curves_from_corner_curves() {
     u.u_circular_corners = 1.0;
     let style = LiquidGlassStyle::new(Color::TRANSPARENT);
     fill_contour(&mut u, &contour_input(), &style);
-    let expected = liquid_glass_corner_curves(Size2::new(150.0, 31.0), LiquidGlassCornerRadii::uniform(15.5));
+    let expected = liquid_glass_corner_curves(
+        Size2::new(150.0, 31.0),
+        LiquidGlassCornerRadii::uniform(15.5),
+    );
     assert_eq!(u.u_curves.map(bits), expected.map(bits));
     // fill_contour 不触碰 head 字段。
     assert_eq!(bits(u.u_circular_corners), bits(1.0));
@@ -165,7 +307,11 @@ fn android_outlined_six_branch_discriminator() {
     let style = LiquidGlassStyle::new(Color::TRANSPARENT);
     let outline = superellipse_outline(300.0, 120.0, 26.0);
     let exact = LiquidGlassExactContour::from(&outline.ops, outline.bounds().center()).unwrap();
-    let goo = Goo { pills: vec![Rect2::new(0.0, 0.0, 60.0, 28.0)], blends: vec![], first_radius: None };
+    let goo = Goo {
+        pills: vec![Rect2::new(0.0, 0.0, 60.0, 28.0)],
+        blends: vec![],
+        first_radius: None,
+    };
     let second = superellipse_outline(100.0, 40.0, 20.0);
     let exact2 = LiquidGlassExactContour::from(&second.ops, second.bounds().center()).unwrap();
 
@@ -176,7 +322,10 @@ fn android_outlined_six_branch_discriminator() {
 
     // 1: outline 在, goo null, exact 缺席。
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { outline: Some(&outline), ..contour_input() };
+    let input = ContourInput {
+        outline: Some(&outline),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     assert_eq!(bits(u.u_outlined), bits(1.0));
 
@@ -194,7 +343,10 @@ fn android_outlined_six_branch_discriminator() {
 
     // 3: dualContours 在, exact 缺席。
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { dual_contours: Some((&outline, &second)), ..contour_input() };
+    let input = ContourInput {
+        dual_contours: Some((&outline, &second)),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     assert_eq!(bits(u.u_outlined), bits(3.0));
 
@@ -233,7 +385,10 @@ fn android_exact_acceptance_gates() {
 
     // 单 exact 但 outline null → exact 拒绝, uOutlined=0。
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { exact_contours: Some(std::slice::from_ref(&exact)), ..contour_input() };
+    let input = ContourInput {
+        exact_contours: Some(std::slice::from_ref(&exact)),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     assert_eq!(bits(u.u_outlined), bits(0.0));
     assert_eq!(u.u_exact1.map(bits), [0u32; 144]);
@@ -275,7 +430,10 @@ fn android_profile_three_branches() {
     // 不可位级锁, 像素级归 CI 金像。
     let outline = rect_outline(150.0, 31.0);
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { outline: Some(&outline), ..contour_input() };
+    let input = ContourInput {
+        outline: Some(&outline),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     let expected_profile: [u32; 64] = GOLDEN_P150;
     assert_eq!(u.u_profile.map(bits), expected_profile);
@@ -284,30 +442,56 @@ fn android_profile_three_branches() {
     // dual → 两条轮廓各自中心与剖面, 逐值位级(矩形黄金值)。
     let second = rect_outline(100.0, 60.0);
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { dual_contours: Some((&outline, &second)), ..contour_input() };
+    let input = ContourInput {
+        dual_contours: Some((&outline, &second)),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     let expected2: [u32; 64] = GOLDEN_P100;
     assert_eq!(u.u_profile.map(bits), expected_profile);
     assert_eq!(u.u_profile2.map(bits), expected2);
     // 矩形 bounds 无控制点外扩, 中心精确 = (w/2,h/2), 位级断言。
-    assert_eq!(u.u_profile_centers.map(bits), [75.0f32, 15.5, 50.0, 30.0].map(bits));
+    assert_eq!(
+        u.u_profile_centers.map(bits),
+        [75.0f32, 15.5, 50.0, 30.0].map(bits)
+    );
 }
 
 // uContourStroke: analyticStroke 分支与 opacity 钳制(build :488-492)。
 #[test]
 fn android_contour_stroke_analytic_branch() {
     let style = LiquidGlassStyle::new(Color::TRANSPARENT);
-    let rim = LiquidGlassRim { side: 0.5, corner: 1.5, flat: -0.2, shine: 0.2, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: true };
+    let rim = LiquidGlassRim {
+        side: 0.5,
+        corner: 1.5,
+        flat: -0.2,
+        shine: 0.2,
+        minimum_shine: 0.0,
+        screen_minimum_shine: false,
+        analytic_stroke: true,
+    };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     // opacity: finite coerceIn(0,1); 第 4 位 = (topLeft/width).coerceIn(0,.4)。
-    assert_eq!(u.u_contour_stroke.map(bits), [0.5f32, 1.0, 0.0, (15.5f32 / 150.0).min(0.4)].map(bits));
+    assert_eq!(
+        u.u_contour_stroke.map(bits),
+        [0.5f32, 1.0, 0.0, (15.5f32 / 150.0).min(0.4)].map(bits)
+    );
 
     // analyticStroke=false → 全零。
-    let rim2 = LiquidGlassRim { analytic_stroke: false, ..rim };
+    let rim2 = LiquidGlassRim {
+        analytic_stroke: false,
+        ..rim
+    };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim2), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim2),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     assert_eq!(u.u_contour_stroke.map(bits), [0u32; 4]);
 
@@ -329,16 +513,71 @@ fn android_shine_five_segments_null_and_table() {
     assert_eq!(u.u_shine_ends.map(bits), [0u32; 12]);
     assert_eq!(u.u_shine_shares.map(bits), [0u32; 12]);
 
-    let rim = LiquidGlassRim { side: 0.0, corner: 0.0, flat: 0.0, shine: 0.24, minimum_shine: 0.0, screen_minimum_shine: false, analytic_stroke: false };
+    let rim = LiquidGlassRim {
+        side: 0.0,
+        corner: 0.0,
+        flat: 0.0,
+        shine: 0.24,
+        minimum_shine: 0.0,
+        screen_minimum_shine: false,
+        analytic_stroke: false,
+    };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     let table = liquid_glass_shine_uniforms(Size2::new(150.0, 31.0), 0.24, 15.5);
-    assert_eq!(u.u_shine_turns.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), table[0..8].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
-    assert_eq!(u.u_shine_lit.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), table[8..16].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
+    assert_eq!(
+        u.u_shine_turns
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        table[0..8]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
+    assert_eq!(
+        u.u_shine_lit
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        table[8..16]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
     assert_eq!(u.u_shine_floor_lit.map(bits), [0u32; 8]);
-    assert_eq!(u.u_shine_ends.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), table[16..28].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
-    assert_eq!(u.u_shine_shares.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), table[28..40].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
+    assert_eq!(
+        u.u_shine_ends
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        table[16..28]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
+    assert_eq!(
+        u.u_shine_shares
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        table[28..40]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
 }
 
 // minimumShine floor(build :505-511): max 提升 + screen 增量。
@@ -349,9 +588,20 @@ fn android_shine_minimum_floor_and_screen_delta() {
     let floor = 0.10f32;
 
     // screen=false: lit 提升, floorLit 保持零。
-    let rim = LiquidGlassRim { side: 0.0, corner: 0.0, flat: 0.0, shine: 0.24, minimum_shine: 0.10, screen_minimum_shine: false, analytic_stroke: false };
+    let rim = LiquidGlassRim {
+        side: 0.0,
+        corner: 0.0,
+        flat: 0.0,
+        shine: 0.24,
+        minimum_shine: 0.10,
+        screen_minimum_shine: false,
+        analytic_stroke: false,
+    };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     for i in 0..8 {
         let expected = table[8 + i].max(floor);
@@ -360,15 +610,25 @@ fn android_shine_minimum_floor_and_screen_delta() {
     assert_eq!(u.u_shine_floor_lit.map(bits), [0u32; 8]);
 
     // screen=true: floorLit = 提升后 − 原值。
-    let rim2 = LiquidGlassRim { screen_minimum_shine: true, ..rim };
+    let rim2 = LiquidGlassRim {
+        screen_minimum_shine: true,
+        ..rim
+    };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim2), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim2),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     for i in 0..8 {
         let previous = table[8 + i];
         let raised = previous.max(floor);
         assert_eq!(bits(u.u_shine_lit[i]), bits(raised), "lit[{i}]");
-        assert_eq!(bits(u.u_shine_floor_lit[i]), bits(raised - previous), "floor[{i}]");
+        assert_eq!(
+            bits(u.u_shine_floor_lit[i]),
+            bits(raised - previous),
+            "floor[{i}]"
+        );
     }
 }
 
@@ -393,13 +653,60 @@ fn android_goo_segments_null_and_packed() {
         first_radius: Some(14.0),
     };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { goo: Some(&goo), ..contour_input() };
+    let input = ContourInput {
+        goo: Some(&goo),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     let packed = liquid_glass_goo_uniforms(&goo.pills, &goo.blends, goo.first_radius);
-    assert_eq!(u.u_pills.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), packed[0..24].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
-    assert_eq!(u.u_goo.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), packed[24..32].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
-    assert_eq!(u.u_pill_curves.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), packed[32..56].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
-    assert_eq!(u.u_pill_centers.to_vec().iter().map(|v| bits(*v)).collect::<std::vec::Vec<u32>>(), packed[56..68].iter().copied().map(bits).collect::<std::vec::Vec<u32>>());
+    assert_eq!(
+        u.u_pills
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        packed[0..24]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
+    assert_eq!(
+        u.u_goo
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        packed[24..32]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
+    assert_eq!(
+        u.u_pill_curves
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        packed[32..56]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
+    assert_eq!(
+        u.u_pill_centers
+            .to_vec()
+            .iter()
+            .map(|v| bits(*v))
+            .collect::<std::vec::Vec<u32>>(),
+        packed[56..68]
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<std::vec::Vec<u32>>()
+    );
 }
 
 // 外观段(build :328-446, 休眠 Dock 字段除外): 默认 style 逐值。
@@ -434,12 +741,24 @@ fn android_appearance_clamps_and_validity_gates() {
     use sleepy_glass::material::{DispersionProfile, FrostBand, RefractionShoulder};
     let mut style = LiquidGlassStyle::new(Color::TRANSPARENT);
     style.refraction_profile_power = f64::NAN;
-    style.refraction_shoulder = Some(RefractionShoulder { width_dp: 40.0, blend: 1.5 });
-    style.frost_band = Some(FrostBand { start_dp: 1.0, end_dp: 40.0, feather_dp: 0.5, blur_dp: 40.0, blend: -0.2 });
+    style.refraction_shoulder = Some(RefractionShoulder {
+        width_dp: 40.0,
+        blend: 1.5,
+    });
+    style.frost_band = Some(FrostBand {
+        start_dp: 1.0,
+        end_dp: 40.0,
+        feather_dp: 0.5,
+        blur_dp: 40.0,
+        blend: -0.2,
+    });
     style.lateral_refraction_gain = 0.9;
     style.edge_frost_width = 12.0;
     style.edge_frost_blur = -1.0;
-    style.dispersion_profile = Some(DispersionProfile { width_dp: 40.0, blend: 2.0 });
+    style.dispersion_profile = Some(DispersionProfile {
+        width_dp: 40.0,
+        blend: 2.0,
+    });
     let mut u = GlassUniforms::zeroed();
     fill_contour(&mut u, &contour_input(), &style);
     assert_eq!(bits(u.u_refraction_profile_power), bits(1.0));
@@ -454,7 +773,10 @@ fn android_appearance_clamps_and_validity_gates() {
 
     // dispersion width 下溢(<1e-3f)禁用 blend。
     let mut style2 = LiquidGlassStyle::new(Color::TRANSPARENT);
-    style2.dispersion_profile = Some(DispersionProfile { width_dp: 1e-9, blend: 0.8 });
+    style2.dispersion_profile = Some(DispersionProfile {
+        width_dp: 1e-9,
+        blend: 0.8,
+    });
     let mut u = GlassUniforms::zeroed();
     fill_contour(&mut u, &contour_input(), &style2);
     assert_eq!(u.u_dispersion_profile.map(bits), [0u32; 2]);
@@ -508,10 +830,19 @@ fn android_shine_minimum_floor_nan_propagates() {
         analytic_stroke: false,
     };
     let mut u = GlassUniforms::zeroed();
-    let input = ContourInput { rim: Some(&rim), ..contour_input() };
+    let input = ContourInput {
+        rim: Some(&rim),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
-    assert!(u.u_shine_lit.iter().all(|v| v.is_nan()), "NaN shine must poison lit");
-    assert!(u.u_shine_floor_lit.iter().all(|v| v.is_nan()), "NaN floor delta must propagate");
+    assert!(
+        u.u_shine_lit.iter().all(|v| v.is_nan()),
+        "NaN shine must poison lit"
+    );
+    assert!(
+        u.u_shine_floor_lit.iter().all(|v| v.is_nan()),
+        "NaN floor delta must propagate"
+    );
 }
 
 // 修复轮 2: 曲线轮廓现算分支判别用例(修复项 2, 补真覆盖)。
@@ -525,17 +856,26 @@ fn android_profile_curved_outline_computed_branch() {
     let outline = superellipse_outline(300.0, 120.0, 26.0);
     let mut u = GlassUniforms::zeroed();
     // 夹具尺寸必须与轮廓一致(现算分支的射线中心取 pane 中点 size/2)。
-    let input = ContourInput { size_dp: [300.0, 120.0], outline: Some(&outline), ..contour_input() };
+    let input = ContourInput {
+        size_dp: [300.0, 120.0],
+        outline: Some(&outline),
+        ..contour_input()
+    };
     fill_contour(&mut u, &input, &style);
     let p = u.u_profile;
     // 全槽有限正数(现算分支真产出, 不是 FLAT_PROFILE)。
-    assert!(p.iter().all(|v| v.is_finite() && *v > 0.0), "all slots computed");
+    assert!(
+        p.iter().all(|v| v.is_finite() && *v > 0.0),
+        "all slots computed"
+    );
     // 半径域: 内切半径 ≤ profile ≤ 包围盒半对角线(保守包外扩余量放宽 1dp)。
     let half_diag = (150.0f32 * 150.0 + 60.0 * 60.0).sqrt() + 1.0;
-    assert!(p.iter().all(|v| *v >= 55.0 && *v <= half_diag),
+    assert!(
+        p.iter().all(|v| *v >= 55.0 && *v <= half_diag),
         "profile out of radial bounds: min={} max={}",
         p.iter().cloned().fold(f32::INFINITY, f32::min),
-        p.iter().cloned().fold(f32::NEG_INFINITY, f32::max));
+        p.iter().cloned().fold(f32::NEG_INFINITY, f32::max)
+    );
     // slot0 = +x 方向(长轴): 接近 150; slot16 = +y 方向(短轴): 接近 60。
     assert!((p[0] - 150.0).abs() < 1.0, "long-axis slot0={}", p[0]);
     assert!((p[16] - 60.0).abs() < 1.0, "short-axis slot16={}", p[16]);
@@ -546,7 +886,12 @@ fn android_profile_curved_outline_computed_branch() {
     // 的采样点方向相对槽边界略不对称时写入不同槽集合, 基线同算法同现象;
     // 150 量级半径上取 2e-3 dp 上界(基线 Skia 弧长采样下的对称性归 CI 金像)。
     for k in 0..32 {
-        assert!((p[k] - p[k + 32]).abs() < 2e-3, "opposite slot {k}: {} vs {}", p[k], p[k + 32]);
+        assert!(
+            (p[k] - p[k + 32]).abs() < 2e-3,
+            "opposite slot {k}: {} vs {}",
+            p[k],
+            p[k + 32]
+        );
     }
     // 基线怪癖: 本分支 firstContour 缺席 → centers 全零。
     assert_eq!(u.u_profile_centers.map(bits), [0u32; 4]);

@@ -7,11 +7,11 @@
 //! 5. schools json JOU entry sorted between jiangsugongcheng and jiangxi (:190-204)
 //! 课表形态第 6 例已由 jw-4 parsers_secondary_zf_old 落位, 此处只锁宿主 4+1。
 
-use sleepy_app::jw_login::frames::{
-    select_best_frame, find_anchors, FrameCaptureStatus, FrameSnapshotList,
-};
 use sleepy_app::jw_login::detect::looks_like_login_page;
 use sleepy_app::jw_login::diagnostics::{classify, DiagCategory};
+use sleepy_app::jw_login::frames::{
+    find_anchors, select_best_frame, FrameCaptureStatus, FrameSnapshotList,
+};
 use sleepy_app::jw_login::parsers_wiring::RegistryFrameParsers;
 use sleepy_jw::catalog::{parse_schools_json, School};
 
@@ -24,7 +24,12 @@ fn res(name: &str) -> String {
 }
 
 fn jou() -> School {
-    School::new("J", "江苏海洋大学", "https://zf.jou.edu.cn/login_cas.aspx", Some("zf"))
+    School::new(
+        "J",
+        "江苏海洋大学",
+        "https://zf.jou.edu.cn/login_cas.aspx",
+        Some("zf"),
+    )
 }
 
 /// frame JSON helpers — 基线 snapsJson 六元组构造逐字。
@@ -50,7 +55,8 @@ fn frame(name: &str, src: &str, depth: u32, path: &[&str], html: &str) -> serde_
 fn expired_capture_with_table1_skeleton_is_session_expired() {
     let html = res("jou_zf_expired_top.html");
     assert!(
-        html.to_lowercase().contains("parent.location.href='logout.aspx'"),
+        html.to_lowercase()
+            .contains("parent.location.href='logout.aspx'"),
         "抓包页首行即 logout 跳转脚本"
     );
     let parsers = RegistryFrameParsers::new();
@@ -59,7 +65,11 @@ fn expired_capture_with_table1_skeleton_is_session_expired() {
         "抓包页携带真实 Table1 骨架"
     );
     let snaps = FrameSnapshotList::from_json(&snaps_json(&[frame(
-        "(top)", "https://zf.jou.edu.cn/xskbcx.aspx", 0, &[], &html,
+        "(top)",
+        "https://zf.jou.edu.cn/xskbcx.aspx",
+        0,
+        &[],
+        &html,
     )]));
     let r = select_best_frame(&snaps, 8, Some("zf"), &parsers);
     assert_eq!(r.status, FrameCaptureStatus::SessionExpired);
@@ -74,12 +84,27 @@ fn expiry_hard_fingerprint_outranks_parseable_inner_table1_frame() {
     let expired = res("jou_zf_expired_top.html");
     let real = res("jou_zf_kbcx_table.html");
     let snaps = FrameSnapshotList::from_json(&snaps_json(&[
-        frame("(top)", "https://zf.jou.edu.cn/login_cas.aspx", 0, &[], &expired),
-        frame("content", "https://zf.jou.edu.cn/xskbcx.aspx", 1, &["(top)"], &real),
+        frame(
+            "(top)",
+            "https://zf.jou.edu.cn/login_cas.aspx",
+            0,
+            &[],
+            &expired,
+        ),
+        frame(
+            "content",
+            "https://zf.jou.edu.cn/xskbcx.aspx",
+            1,
+            &["(top)"],
+            &real,
+        ),
     ]));
     let r = select_best_frame(&snaps, 8, Some("zf"), &RegistryFrameParsers::new());
     assert_eq!(r.status, FrameCaptureStatus::SessionExpired);
-    assert!(r.diagnostic_hint.contains("重新登录"), "hint 应提示重新登录");
+    assert!(
+        r.diagnostic_hint.contains("重新登录"),
+        "hint 应提示重新登录"
+    );
 }
 
 // ---- 3. 硬指纹语义: 单条即判 + 菜单退出按钮不误伤 ----
@@ -103,10 +128,16 @@ fn logout_redirect_script_is_a_hard_login_fingerprint() {
 #[test]
 fn classify_marks_jou_expiry_session_expired_with_logout_redirect_feature() {
     let html = res("jou_zf_expired_top.html");
-    let diag = classify(&html, "https://zf.jou.edu.cn/xskbcx.aspx", Some(&jou()), &[]);
+    let diag = classify(
+        &html,
+        "https://zf.jou.edu.cn/xskbcx.aspx",
+        Some(&jou()),
+        &[],
+    );
     assert_eq!(diag.category, DiagCategory::SessionExpired);
     assert!(
-        diag.matched_features.contains(&"logout-redirect".to_string()),
+        diag.matched_features
+            .contains(&"logout-redirect".to_string()),
         "matchedFeatures 应显式含 logout-redirect"
     );
 }
@@ -117,7 +148,10 @@ fn classify_marks_jou_expiry_session_expired_with_logout_redirect_feature() {
 fn schools_json_jou_entry_sorted_between_jiangsugongcheng_and_jiangxi() {
     let text = include_str!("../../sleepy-jw/assets/schools.json");
     let schools = parse_schools_json(text).expect("asset parses");
-    let jou_entries: Vec<&School> = schools.iter().filter(|s| s.name == "江苏海洋大学").collect();
+    let jou_entries: Vec<&School> = schools
+        .iter()
+        .filter(|s| s.name == "江苏海洋大学")
+        .collect();
     assert_eq!(jou_entries.len(), 1);
     let entry = jou_entries[0];
     assert_eq!(entry.ty.as_deref(), Some("zf"));
@@ -125,8 +159,17 @@ fn schools_json_jou_entry_sorted_between_jiangsugongcheng_and_jiangxi() {
     assert_eq!(entry.sort_key, "J");
     assert_eq!(entry.sort_key_full, "jiangsuhaiyangdaxue");
     assert!(entry.is_supported());
-    let i = schools.iter().position(|s| s.name == "江苏工程职业技术学院").unwrap();
-    let j = schools.iter().position(|s| s.name == "江苏海洋大学").unwrap();
-    let k = schools.iter().position(|s| s.name == "江西农业大学南昌商学院").unwrap();
+    let i = schools
+        .iter()
+        .position(|s| s.name == "江苏工程职业技术学院")
+        .unwrap();
+    let j = schools
+        .iter()
+        .position(|s| s.name == "江苏海洋大学")
+        .unwrap();
+    let k = schools
+        .iter()
+        .position(|s| s.name == "江西农业大学南昌商学院")
+        .unwrap();
     assert!(i < j && j < k, "J 组内排序: {i} < {j} < {k}");
 }

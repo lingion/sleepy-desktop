@@ -23,8 +23,16 @@ fn date(s: &str) -> chrono::NaiveDate {
 
 fn editor(editing: bool, busy: bool) -> OccurrenceEditor {
     let course = Course {
-        id: 7, table_id: 1, group_id: "math".into(), course_name: "Math".into(),
-        day: 1, start_node: 1, step: 2, start_week: 1, end_week: 16, week_type: 0,
+        id: 7,
+        table_id: 1,
+        group_id: "math".into(),
+        course_name: "Math".into(),
+        day: 1,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
         ..Course::default()
     };
     let occ = CourseOccurrence {
@@ -33,7 +41,10 @@ fn editor(editing: bool, busy: bool) -> OccurrenceEditor {
         display_date: date("2026-09-21"),
     };
     let table = TimeTable {
-        id: 1, start_date: "2026-09-07".into(), max_week: 16, ..TimeTable::default()
+        id: 1,
+        start_date: "2026-09-07".into(),
+        max_week: 16,
+        ..TimeTable::default()
     };
     let mut ed = OccurrenceEditor::new(occ, table, editing);
     ed.busy = busy;
@@ -48,53 +59,78 @@ fn ctx() -> Context {
 
 fn base_input() -> RawInput {
     RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(600.0, 900.0),
+        )),
         ..Default::default()
     }
 }
 
 fn text_pos(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
-    output.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-        _ => None,
-    }).unwrap_or_else(|| {
-        let texts: Vec<String> = output.shapes.iter().filter_map(|c| match &c.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
+    output
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
             _ => None,
-        }).collect();
-        panic!("找不到文本 {text}; painted={texts:?}")
-    })
+        })
+        .unwrap_or_else(|| {
+            let texts: Vec<String> = output
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    Shape::Text(t) => Some(t.galley.job.text.clone()),
+                    _ => None,
+                })
+                .collect();
+            panic!("找不到文本 {text}; painted={texts:?}")
+        })
 }
 
 /// 三帧点击(布局 → 按下 → 抬起), 返回抬起帧动作。
-fn click_text(
-    c: &Context, ed: &mut OccurrenceEditor, text: &str,
-) -> Vec<OccurrenceEditAction> {
+fn click_text(c: &Context, ed: &mut OccurrenceEditor, text: &str) -> Vec<OccurrenceEditAction> {
     let scheme = light_scheme();
     let base = base_input();
     // Window 内容首帧延迟一帧上屏(egui area 初始化), 先跑一帧初始化。
-    let mut warm = c.run_ui(base.clone(), |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut warm = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     warm.textures_delta.clear();
-    let mut first = c.run_ui(base.clone(), |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut first = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     first.textures_delta.clear();
     let pos = text_pos(&first, text);
     let press = RawInput {
         events: vec![
             Event::PointerMoved(pos),
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
         ],
         ..base.clone()
     };
-    let mut mid = c.run_ui(press, |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut mid = c.run_ui(press, |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     mid.textures_delta.clear();
     let release = RawInput {
-        events: vec![
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
-        ],
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
         ..base
     };
     let mut actions = Vec::new();
-    let mut out = c.run_ui(release, |ui| { actions = show_occurrence_editor(ui, &scheme, ed); });
+    let mut out = c.run_ui(release, |ui| {
+        actions = show_occurrence_editor(ui, &scheme, ed);
+    });
     out.textures_delta.clear();
     actions
 }
@@ -106,7 +142,10 @@ fn cancel_menu_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(false, false);
     let actions = click_text(&c, &mut ed, "取消");
-    assert!(actions.contains(&OccurrenceEditAction::Dismiss), "菜单空闲点取消发 Dismiss");
+    assert!(
+        actions.contains(&OccurrenceEditAction::Dismiss),
+        "菜单空闲点取消发 Dismiss"
+    );
 }
 
 #[test]
@@ -115,7 +154,10 @@ fn cancel_menu_busy_does_not_emit_dismiss() {
     let c = ctx();
     let mut ed = editor(false, true);
     let actions = click_text(&c, &mut ed, "取消");
-    assert!(!actions.contains(&OccurrenceEditAction::Dismiss), "菜单 busy 点取消不发 Dismiss");
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Dismiss),
+        "菜单 busy 点取消不发 Dismiss"
+    );
 }
 
 #[test]
@@ -123,7 +165,10 @@ fn cancel_form_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(true, false);
     let actions = click_text(&c, &mut ed, "取消");
-    assert!(actions.contains(&OccurrenceEditAction::Dismiss), "表单空闲点取消发 Dismiss");
+    assert!(
+        actions.contains(&OccurrenceEditAction::Dismiss),
+        "表单空闲点取消发 Dismiss"
+    );
 }
 
 #[test]
@@ -131,7 +176,10 @@ fn cancel_form_busy_does_not_emit_dismiss() {
     let c = ctx();
     let mut ed = editor(true, true);
     let actions = click_text(&c, &mut ed, "取消");
-    assert!(!actions.contains(&OccurrenceEditAction::Dismiss), "表单 busy 点取消不发 Dismiss");
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Dismiss),
+        "表单 busy 点取消不发 Dismiss"
+    );
 }
 
 // ---- G15(修复批 B2 单元 7): 菜单态调整/删除两钮 busy 门禁 ----
@@ -145,7 +193,10 @@ fn adjust_menu_idle_emits_adjust() {
     let c = ctx();
     let mut ed = editor(false, false);
     let actions = click_text(&c, &mut ed, "调整本次");
-    assert!(actions.contains(&OccurrenceEditAction::Adjust), "菜单空闲点调整发 Adjust");
+    assert!(
+        actions.contains(&OccurrenceEditAction::Adjust),
+        "菜单空闲点调整发 Adjust"
+    );
 }
 
 #[test]
@@ -153,7 +204,10 @@ fn adjust_menu_busy_does_not_emit_adjust() {
     let c = ctx();
     let mut ed = editor(false, true);
     let actions = click_text(&c, &mut ed, "调整本次");
-    assert!(!actions.contains(&OccurrenceEditAction::Adjust), "菜单 busy 点调整不发 Adjust");
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Adjust),
+        "菜单 busy 点调整不发 Adjust"
+    );
 }
 
 #[test]
@@ -161,7 +215,10 @@ fn delete_menu_idle_emits_delete() {
     let c = ctx();
     let mut ed = editor(false, false);
     let actions = click_text(&c, &mut ed, "删除本次");
-    assert!(actions.contains(&OccurrenceEditAction::Delete), "菜单空闲点删除发 Delete");
+    assert!(
+        actions.contains(&OccurrenceEditAction::Delete),
+        "菜单空闲点删除发 Delete"
+    );
 }
 
 #[test]
@@ -169,7 +226,10 @@ fn delete_menu_busy_does_not_emit_delete() {
     let c = ctx();
     let mut ed = editor(false, true);
     let actions = click_text(&c, &mut ed, "删除本次");
-    assert!(!actions.contains(&OccurrenceEditAction::Delete), "菜单 busy 点删除不发 Delete");
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Delete),
+        "菜单 busy 点删除不发 Delete"
+    );
 }
 
 // ---- 2. 日期行粘贴整串 → 解析闸 ----
@@ -177,34 +237,64 @@ fn delete_menu_busy_does_not_emit_delete() {
 fn paste_date(c: &Context, ed: &mut OccurrenceEditor, payload: &str) -> Vec<OccurrenceEditAction> {
     let scheme = light_scheme();
     let base = base_input();
-    let mut warm = c.run_ui(base.clone(), |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut warm = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     warm.textures_delta.clear();
-    let mut first = c.run_ui(base.clone(), |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut first = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     first.textures_delta.clear();
     let pos = text_pos(&first, "2026-09-21");
     // 帧2: 点击聚焦日期 TextEdit。
     let focus = RawInput {
         events: vec![
             Event::PointerMoved(pos),
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            },
         ],
         ..base.clone()
     };
-    let mut mid = c.run_ui(focus, |ui| { show_occurrence_editor(ui, &scheme, ed); });
+    let mut mid = c.run_ui(focus, |ui| {
+        show_occurrence_editor(ui, &scheme, ed);
+    });
     mid.textures_delta.clear();
     // 帧3: 全选 + 粘贴整串。
     let paste = RawInput {
         events: vec![
             // egui 全选绑定 = Key::A + modifiers.command(平台规范键, macOS=CMD)。
-            Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND },
-            Event::Key { key: Key::A, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::COMMAND },
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
             Event::Paste(payload.to_owned()),
         ],
         ..base
     };
     let mut actions = Vec::new();
-    let mut out = c.run_ui(paste, |ui| { actions = show_occurrence_editor(ui, &scheme, ed); });
+    let mut out = c.run_ui(paste, |ui| {
+        actions = show_occurrence_editor(ui, &scheme, ed);
+    });
     out.textures_delta.clear();
     actions
 }
@@ -226,7 +316,9 @@ fn date_row_paste_invalid_string_does_not_emit() {
     let mut ed = editor(true, false);
     let actions = paste_date(&c, &mut ed, "bad");
     assert!(
-        !actions.iter().any(|a| matches!(a, OccurrenceEditAction::SetDate(_))),
+        !actions
+            .iter()
+            .any(|a| matches!(a, OccurrenceEditAction::SetDate(_))),
         "非法串不发射(parse 闸): {actions:?}"
     );
 }
@@ -238,9 +330,11 @@ fn paint_course_texts(ed: &mut CourseEditor) -> Vec<String> {
     let scheme = light_scheme();
     let mut texts = Vec::new();
     let mut out = c.run_ui(base_input(), |ui| {
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            show_course_editor(ui, &scheme, ed, true, false, "", DEFAULT_TIME_JSON, 16);
-        });
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                show_course_editor(ui, &scheme, ed, true, false, "", DEFAULT_TIME_JSON, 16);
+            });
     });
     out.textures_delta.clear();
     for cl in &out.shapes {
@@ -260,17 +354,32 @@ fn week_slider_ghost_paints_only_with_initial_baseline_and_divergence() {
     ed.blocks[0].start_week = 3;
     ed.blocks[0].end_week = 9;
     let texts = paint_course_texts(&mut ed);
-    assert!(!texts.iter().any(|t| t.contains("原周次")), "静置(显示==基线)不画幽灵");
+    assert!(
+        !texts.iter().any(|t| t.contains("原周次")),
+        "静置(显示==基线)不画幽灵"
+    );
     ed.blocks[0].end_week = 12;
     let texts = paint_course_texts(&mut ed);
-    assert!(texts.iter().any(|t| t.contains("原周次")), "拖离基线绘制层必须画幽灵");
+    assert!(
+        texts.iter().any(|t| t.contains("原周次")),
+        "拖离基线绘制层必须画幽灵"
+    );
 }
 
 #[test]
 fn week_slider_ghost_never_paints_for_fresh_card_without_initials() {
     let mut ed = CourseEditor::new(None, None, None, 12);
     ed.blocks[0].expanded = true;
-    assert_eq!((ed.blocks[0].initial_start_week, ed.blocks[0].initial_end_week), (None, None));
+    assert_eq!(
+        (
+            ed.blocks[0].initial_start_week,
+            ed.blocks[0].initial_end_week
+        ),
+        (None, None)
+    );
     let texts = paint_course_texts(&mut ed);
-    assert!(!texts.iter().any(|t| t.contains("原周次")), "新卡无原值永不画幽灵");
+    assert!(
+        !texts.iter().any(|t| t.contains("原周次")),
+        "新卡无原值永不画幽灵"
+    );
 }

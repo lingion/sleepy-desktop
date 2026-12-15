@@ -101,7 +101,9 @@ fn sa<'a>(text: &'a str, delim: char) -> &'a str {
 /// Kotlin substringAfter(delimiter, missingDelimiterValue): 缺省值由调用方显式给出。
 /// 基线消费点: chain1 node/teacher-week(:747/:751)、chain2 node/weeks(:784/:785) 均为双参 ""。
 fn sa_or<'a>(text: &'a str, delim: char, missing: &'a str) -> &'a str {
-    text.split_once(delim).map(|(_, tail)| tail).unwrap_or(missing)
+    text.split_once(delim)
+        .map(|(_, tail)| tail)
+        .unwrap_or(missing)
 }
 
 fn is_day_header(text: &str, day: i32) -> bool {
@@ -135,7 +137,8 @@ fn nodes(text: &str) -> Option<(i32, i32)> {
         return Some((9, 9));
     }
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| grammar::match_entire(r"^\s*(\d+)(?:\s*[-~至]\s*(\d+))?\s*(?:节)?\s*$"));
+    let re =
+        RE.get_or_init(|| grammar::match_entire(r"^\s*(\d+)(?:\s*[-~至]\s*(\d+))?\s*(?:节)?\s*$"));
     let caps = re.captures(text).ok().flatten()?;
     let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
     let first = java_parse_int(g(1))?;
@@ -163,24 +166,41 @@ fn emit(
     weeks_text: &str,
     credit: f32,
 ) -> Vec<JwCourse> {
-    let Some((start, end)) = nodes(node_text) else { return Vec::new() };
+    let Some((start, end)) = nodes(node_text) else {
+        return Vec::new();
+    };
     if kotlin_is_blank(name) || !(1..=7).contains(&day) {
         return Vec::new();
     }
     static WEEK: OnceLock<Regex> = OnceLock::new();
     let week_re = WEEK.get_or_init(|| {
-        grammar::match_entire(r"^([0-9]+)(?:[-~至]([0-9]+))?周?(?:[\(（]([单双])[）\)]|([单双])周?)?$")
+        grammar::match_entire(
+            r"^([0-9]+)(?:[-~至]([0-9]+))?周?(?:[\(（]([单双])[）\)]|([单双])周?)?$",
+        )
     });
     let raw_tokens: Vec<String> = weeks_text
         .split([',', '，', ';', '；'])
-        .map(|t| t.chars().filter(|c| !grammar::kotlin_whitespace_char(*c)).collect())
+        .map(|t| {
+            t.chars()
+                .filter(|c| !grammar::kotlin_whitespace_char(*c))
+                .collect()
+        })
         .collect();
     let parity_of = |caps: &fancy_regex::Captures| -> String {
         let g3 = caps.get(3).map(|m| m.as_str()).unwrap_or("");
         let g4 = caps.get(4).map(|m| m.as_str()).unwrap_or("");
-        if !g3.is_empty() { g3.to_string() } else { g4.to_string() }
+        if !g3.is_empty() {
+            g3.to_string()
+        } else {
+            g4.to_string()
+        }
     };
-    let trailing_parity = if weeks_text.chars().filter(|c| *c == '单' || *c == '双').count() == 1 {
+    let trailing_parity = if weeks_text
+        .chars()
+        .filter(|c| *c == '单' || *c == '双')
+        .count()
+        == 1
+    {
         raw_tokens
             .last()
             .and_then(|last| week_re.captures(last).ok().flatten())
@@ -191,9 +211,13 @@ fn emit(
     };
     let mut weeks: Vec<(i32, i32, i32)> = Vec::new();
     for clean in &raw_tokens {
-        let Some(caps) = week_re.captures(clean).ok().flatten() else { return Vec::new() };
+        let Some(caps) = week_re.captures(clean).ok().flatten() else {
+            return Vec::new();
+        };
         let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-        let Some(first) = java_parse_int(g(1)) else { return Vec::new() };
+        let Some(first) = java_parse_int(g(1)) else {
+            return Vec::new();
+        };
         let last = if kotlin_is_blank(g(2)) {
             first
         } else {
@@ -241,7 +265,11 @@ fn emit(
         let mut out = Vec::new();
         let mut i = 0usize;
         while i < ordered.len() {
-            let step = if i + 1 < ordered.len() && ordered[i + 1] - ordered[i] == 2 { 2 } else { 1 };
+            let step = if i + 1 < ordered.len() && ordered[i + 1] - ordered[i] == 2 {
+                2
+            } else {
+                1
+            };
             let mut j = i;
             while j + 1 < ordered.len() && ordered[j + 1] - ordered[j] == step {
                 j += 1;
@@ -310,7 +338,8 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                 }
                 let row_span = java_parse_int(&html::attr(cell, "rowspan"))
                     .unwrap_or(1)
-                    .clamp(1, (rows.len() - row_index) as i32) as usize;
+                    .clamp(1, (rows.len() - row_index) as i32)
+                    as usize;
                 let col_span = java_parse_int(&html::attr(cell, "colspan"))
                     .unwrap_or(1)
                     .clamp(1, 1000) as usize;
@@ -328,9 +357,9 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                 let mut map = BTreeMap::new();
                 for (&column, cell) in row {
                     let text = kotlin_trim(&html::text(*cell)).to_string();
-                    if let Some(day) = (1..=7).find(|&day| {
-                        is_day_header(&text, day) && text.chars().count() <= 3
-                    }) {
+                    if let Some(day) =
+                        (1..=7).find(|&day| is_day_header(&text, day) && text.chars().count() <= 3)
+                    {
                         map.insert(column, day);
                     }
                 }
@@ -347,7 +376,9 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                 continue;
             }
             if !html::element_select(*row, "th").is_empty()
-                || html::children(*row).iter().any(|c| is_day_header(&html::text(*c), 1))
+                || html::children(*row)
+                    .iter()
+                    .any(|c| is_day_header(&html::text(*c), 1))
             {
                 continue;
             }
@@ -370,7 +401,8 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                         .take_while(|(_, leading)| {
                             let trimmed = kotlin_trim(&html::text(**leading)).to_string();
                             !html::has_class(**leading, "td")
-                                && (["节次", "时间", "时段", "上午", "下午", "晚上"].contains(&trimmed.as_str())
+                                && (["节次", "时间", "时段", "上午", "下午", "晚上"]
+                                    .contains(&trimmed.as_str())
                                     || gutter_re.is_match(&trimmed).unwrap_or(false))
                         })
                         .count();
@@ -411,7 +443,9 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                             && line.contains(']')
                             && bracket_re.is_match(line).unwrap_or(false)
                     });
-                    let Some(timing_idx) = timing_idx else { continue };
+                    let Some(timing_idx) = timing_idx else {
+                        continue;
+                    };
                     let name = lines.first().cloned().unwrap_or_default();
                     let detail = &lines[timing_idx];
                     let before_bracket = kotlin_trim(sb(detail, '[')).to_string();
@@ -438,7 +472,9 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                     };
                     let room = kotlin_trim(&lines[timing_idx + 1..].join(" ")).to_string();
                     if !name.is_empty() && !week_text.is_empty() && !node_text.is_empty() {
-                        my_table.extend(emit(&name, &teacher, &room, day, &node_text, &week_text, 0.0));
+                        my_table.extend(emit(
+                            &name, &teacher, &room, day, &node_text, &week_text, 0.0,
+                        ));
                     }
                 }
             }
@@ -452,13 +488,19 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
     // ---- chain 2: thead format two(:768-804) ----
     let mut format_two: Vec<JwCourse> = Vec::new();
     for table in html::select(&doc, "table") {
-        let Some(header_row) = html::element_select_first(table, "thead tr") else { continue };
+        let Some(header_row) = html::element_select_first(table, "thead tr") else {
+            continue;
+        };
         let headers: Vec<String> = html::element_select(header_row, "th,td")
             .into_iter()
             .map(|c| kotlin_trim(&html::text(c)).to_string())
             .collect();
         let index_of = |pred: &dyn Fn(&str) -> bool| -> i32 {
-            headers.iter().position(|h| pred(h)).map(|p| p as i32).unwrap_or(-1)
+            headers
+                .iter()
+                .position(|h| pred(h))
+                .map(|p| p as i32)
+                .unwrap_or(-1)
         };
         let name_index = index_of(&|h| h == "课程");
         let node_index = index_of(&|h| h.contains("节次"));
@@ -478,14 +520,20 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
             let timing = cell_at(&cells, node_index)
                 .map(|c| kotlin_trim(&html::text(c)).to_string())
                 .unwrap_or_default();
-            let Some(day) = extract_day(sb(&timing, '[')) else { continue };
+            let Some(day) = extract_day(sb(&timing, '[')) else {
+                continue;
+            };
             let node_text = sb(sa_or(&timing, '[', ""), ']').to_string();
             let weeks = if weeks_index >= 0 {
-                cell_at(&cells, weeks_index).map(|c| html::text(c)).unwrap_or_default()
+                cell_at(&cells, weeks_index)
+                    .map(|c| html::text(c))
+                    .unwrap_or_default()
             } else {
                 sb(sa_or(&timing, '(', ""), '周').to_string()
             };
-            let parity_text = cell_at(&cells, parity_index).map(|c| html::text(c)).unwrap_or_default();
+            let parity_text = cell_at(&cells, parity_index)
+                .map(|c| html::text(c))
+                .unwrap_or_default();
             let parity = if parity_text.contains('单') {
                 "单"
             } else if parity_text.contains('双') {
@@ -513,8 +561,18 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
             let teacher = cell_at(&cells, teacher_index)
                 .map(|c| sa(&html::text(c), ']').to_string())
                 .unwrap_or_default();
-            let room = cell_at(&cells, room_index).map(|c| html::text(c)).unwrap_or_default();
-            format_two.extend(emit(&name, &teacher, &room, day, &node_text, &typed_weeks, credit));
+            let room = cell_at(&cells, room_index)
+                .map(|c| html::text(c))
+                .unwrap_or_default();
+            format_two.extend(emit(
+                &name,
+                &teacher,
+                &room,
+                day,
+                &node_text,
+                &typed_weeks,
+                credit,
+            ));
         }
     }
     if !format_two.is_empty() {
@@ -524,35 +582,57 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
 
     // ---- chain 3: #kbDiv(:806-844) ----
     static ENTRY_RE: OnceLock<Regex> = OnceLock::new();
-    let entry_re = ENTRY_RE.get_or_init(|| grammar::regex(r"(.+?)[(（](\d[^()（）]*)[)）](?!\s*[(（]\d)"));
+    let entry_re =
+        ENTRY_RE.get_or_init(|| grammar::regex(r"(.+?)[(（](\d[^()（）]*)[)）](?!\s*[(（]\d)"));
     static SPACE_RE: OnceLock<Regex> = OnceLock::new();
     let space_re = SPACE_RE.get_or_init(|| grammar::regex(r"\s+"));
     let mut kb_div: Vec<JwCourse> = Vec::new();
-    let add_kb_div_entry = |name: &str, detail: &str, day: i32, section: i32, out: &mut Vec<JwCourse>| {
-        let parts: Vec<&str> = space_re
-            .split(detail)
-            .filter_map(Result::ok)
-            .filter(|p| !kotlin_is_blank(p))
-            .collect();
-        if kotlin_is_blank(name) || parts.is_empty() {
-            return;
-        }
-        let room = if parts.len() > 1 { parts[parts.len() - 1] } else { "" };
-        out.extend(emit(name, "", room, day, &section.to_string(), parts[0], 0.0));
-    };
+    let add_kb_div_entry =
+        |name: &str, detail: &str, day: i32, section: i32, out: &mut Vec<JwCourse>| {
+            let parts: Vec<&str> = space_re
+                .split(detail)
+                .filter_map(Result::ok)
+                .filter(|p| !kotlin_is_blank(p))
+                .collect();
+            if kotlin_is_blank(name) || parts.is_empty() {
+                return;
+            }
+            let room = if parts.len() > 1 {
+                parts[parts.len() - 1]
+            } else {
+                ""
+            };
+            out.extend(emit(
+                name,
+                "",
+                room,
+                day,
+                &section.to_string(),
+                parts[0],
+                0.0,
+            ));
+        };
     for table in html::select(&doc, "#kbDiv") {
         let bodies = html::element_select(table, "tbody");
-        let Some(body) = bodies.last().copied() else { continue };
+        let Some(body) = bodies.last().copied() else {
+            continue;
+        };
         let data_rows: Vec<ElementRef> = html::element_select(body, "tr")
             .into_iter()
-            .filter(|row| html::element_select(*row, "th").is_empty() && !html::text(*row).contains("星期一"))
+            .filter(|row| {
+                html::element_select(*row, "th").is_empty() && !html::text(*row).contains("星期一")
+            })
             .collect();
         for (row_index, row) in data_rows.iter().enumerate() {
             let all_cells = html::element_select(*row, "td");
             let cells = &all_cells[all_cells.len().saturating_sub(7)..];
             for (day_index, cell) in cells.iter().enumerate() {
                 let whole = html::whole_text_with_breaks(*cell);
-                for line in whole.split('\n').map(kotlin_trim).filter(|l| !kotlin_is_blank(l)) {
+                for line in whole
+                    .split('\n')
+                    .map(kotlin_trim)
+                    .filter(|l| !kotlin_is_blank(l))
+                {
                     let entries: Vec<(String, String)> = entry_re
                         .captures_iter(line)
                         .filter_map(|c| c.ok())
@@ -565,13 +645,30 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                         .collect();
                     if !entries.is_empty() {
                         for (name, detail) in entries {
-                            add_kb_div_entry(&name, &detail, day_index as i32 + 1, row_index as i32 + 1, &mut kb_div);
+                            add_kb_div_entry(
+                                &name,
+                                &detail,
+                                day_index as i32 + 1,
+                                row_index as i32 + 1,
+                                &mut kb_div,
+                            );
                         }
                     } else {
                         // substringBeforeLast/AfterLast: 无 '(' 时分别返回原串/缺省空串。
-                        let name = kotlin_trim(line.rsplit_once('(').map(|(h, _)| h).unwrap_or(line)).to_string();
-                        let detail = line.rsplit_once('(').map(|(_, tail)| sb(tail, ')')).unwrap_or("");
-                        add_kb_div_entry(&name, detail, day_index as i32 + 1, row_index as i32 + 1, &mut kb_div);
+                        let name =
+                            kotlin_trim(line.rsplit_once('(').map(|(h, _)| h).unwrap_or(line))
+                                .to_string();
+                        let detail = line
+                            .rsplit_once('(')
+                            .map(|(_, tail)| sb(tail, ')'))
+                            .unwrap_or("");
+                        add_kb_div_entry(
+                            &name,
+                            detail,
+                            day_index as i32 + 1,
+                            row_index as i32 + 1,
+                            &mut kb_div,
+                        );
                     }
                 }
             }

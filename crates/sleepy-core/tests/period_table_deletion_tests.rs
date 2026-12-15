@@ -65,7 +65,8 @@ impl SqlStore {
              CREATE TABLE tables(id INTEGER PRIMARY KEY, period INTEGER, nodes INTEGER, time TEXT, smart TEXT, snapshot TEXT);",
         )
         .unwrap();
-        conn.execute("INSERT INTO periods VALUES(?1)", [source.id]).unwrap();
+        conn.execute("INSERT INTO periods VALUES(?1)", [source.id])
+            .unwrap();
         let mut store = Self {
             conn,
             source,
@@ -100,7 +101,10 @@ impl SqlStore {
     }
 
     fn tables(&self) -> Vec<TimeTable> {
-        let mut stmt = self.conn.prepare("SELECT id, period, nodes, time, smart, snapshot FROM tables ORDER BY id").unwrap();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, period, nodes, time, smart, snapshot FROM tables ORDER BY id")
+            .unwrap();
         let rows = stmt
             .query_map([], |row| {
                 Ok((
@@ -130,7 +134,9 @@ impl SqlStore {
     fn get_period(&self, id: i64) -> Option<PeriodTable> {
         let exists: bool = self
             .conn
-            .query_row("SELECT COUNT(*) FROM periods WHERE id=?1", [id], |r| r.get::<_, i64>(0))
+            .query_row("SELECT COUNT(*) FROM periods WHERE id=?1", [id], |r| {
+                r.get::<_, i64>(0)
+            })
             .unwrap()
             > 0;
         exists.then(|| self.source.clone())
@@ -143,7 +149,11 @@ impl PeriodTableDeletionOps for SqlStore {
     }
 
     fn get_bound_tables(&mut self, id: i64) -> Result<Vec<TimeTable>, String> {
-        Ok(self.tables().into_iter().filter(|t| t.period_table_id == Some(id)).collect())
+        Ok(self
+            .tables()
+            .into_iter()
+            .filter(|t| t.period_table_id == Some(id))
+            .collect())
     }
 
     fn capture_undo(&mut self) -> Result<(), String> {
@@ -165,7 +175,9 @@ impl PeriodTableDeletionOps for SqlStore {
 
     fn delete_period(&mut self, id: i64) -> Result<(), String> {
         assert_eq!(1, self.captures);
-        self.conn.execute("DELETE FROM periods WHERE id=?1", [id]).map_err(|e| e.to_string())?;
+        self.conn
+            .execute("DELETE FROM periods WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
         if self.fail_at.as_deref() == Some("delete") {
             return Err("Injected deletion failure".to_string());
         }
@@ -178,14 +190,20 @@ impl PeriodTableDeletionStore for SqlStore {
         &mut self,
         block: &mut dyn FnMut(&mut dyn PeriodTableDeletionOps) -> Result<bool, String>,
     ) -> Result<bool, String> {
-        self.conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+        self.conn
+            .execute_batch("BEGIN")
+            .map_err(|e| e.to_string())?;
         match block(self) {
             Ok(v) => {
-                self.conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+                self.conn
+                    .execute_batch("COMMIT")
+                    .map_err(|e| e.to_string())?;
                 Ok(v)
             }
             Err(e) => {
-                self.conn.execute_batch("ROLLBACK").map_err(|e2| e2.to_string())?;
+                self.conn
+                    .execute_batch("ROLLBACK")
+                    .map_err(|e2| e2.to_string())?;
                 Err(e)
             }
         }
@@ -194,9 +212,20 @@ impl PeriodTableDeletionStore for SqlStore {
 
 #[test]
 fn deletion_preserves_full_effective_schedule_and_metadata_for_every_bound_table() {
-    let originals = vec![table(1, Some(7)), table(2, Some(7)), table(3, None), table(4, Some(8))];
+    let originals = vec![
+        table(1, Some(7)),
+        table(2, Some(7)),
+        table(3, None),
+        table(4, Some(8)),
+    ];
     // 自动与手动两种作息都必须保留精确入库配置。
-    for source in [period(), PeriodTable { smart_config_json: String::new(), ..period() }] {
+    for source in [
+        period(),
+        PeriodTable {
+            smart_config_json: String::new(),
+            ..period()
+        },
+    ] {
         let mut store = SqlStore::new(source.clone(), originals.clone(), None);
         assert!(delete_period_table_atomically(&mut store, 7, false, d(2026, 9, 15)).unwrap());
         assert!(store.get_period(7).is_none());

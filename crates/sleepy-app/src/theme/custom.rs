@@ -66,7 +66,11 @@ fn kotlin_max(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {
         f32::NAN
     } else if a == b {
-        if a.to_bits() == 0x8000_0000 { b } else { a }
+        if a.to_bits() == 0x8000_0000 {
+            b
+        } else {
+            a
+        }
     } else if a > b {
         a
     } else {
@@ -78,7 +82,11 @@ fn kotlin_min(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {
         f32::NAN
     } else if a == b {
-        if a.to_bits() == 0x8000_0000 { a } else { b }
+        if a.to_bits() == 0x8000_0000 {
+            a
+        } else {
+            b
+        }
     } else if a < b {
         a
     } else {
@@ -122,7 +130,9 @@ fn java_parse_long_radix(s: &str, radix: u32) -> Option<i64> {
     let mut acc: i64 = 0;
     for ch in digits.chars() {
         let d = ch.to_digit(radix)? as i64;
-        acc = acc.checked_mul(radix as i64)?.checked_add(if neg { -d } else { d })?;
+        acc = acc
+            .checked_mul(radix as i64)?
+            .checked_add(if neg { -d } else { d })?;
     }
     Some(acc)
 }
@@ -251,10 +261,18 @@ fn java_double_to_string(d: f64) -> String {
         return "NaN".into();
     }
     if d.is_infinite() {
-        return if d > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if d > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     if d == 0.0 {
-        return if d.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
+        return if d.is_sign_negative() {
+            "-0.0".into()
+        } else {
+            "0.0".into()
+        };
     }
     let neg = d < 0.0;
     let a = d.abs();
@@ -271,7 +289,11 @@ fn java_double_to_string(d: f64) -> String {
         } else if point >= n {
             format!("{}{}.0", digits, "0".repeat((point - n) as usize))
         } else {
-            format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+            format!(
+                "{}.{}",
+                &digits[..point as usize],
+                &digits[point as usize..]
+            )
         }
     } else {
         let frac = if digits.len() > 1 { &digits[1..] } else { "0" };
@@ -287,7 +309,10 @@ fn java_double_to_string(d: f64) -> String {
 /// JSONObject.numberToString (JSONObject.java:745-764): 负零 "-0";
 /// 整值走 Long.toString 无 ".0"; 否则 Double.toString。
 fn number_to_string(d: f64) -> String {
-    assert!(!d.is_nan() && !d.is_infinite(), "Forbidden numeric value: {d}"); // JSON.checkDouble 抛对位
+    assert!(
+        !d.is_nan() && !d.is_infinite(),
+        "Forbidden numeric value: {d}"
+    ); // JSON.checkDouble 抛对位
     if d == 0.0 && d.is_sign_negative() {
         return "-0".into();
     }
@@ -415,7 +440,9 @@ impl JsonValue {
     fn opt_long(&self, key: &str, fallback: i64) -> i64 {
         match self.obj_get(key) {
             Some(v) if v.long_value().is_some() => v.long_value().unwrap(),
-            Some(JsonValue::Str(s)) => java_parse_double(s).map(java_double_to_long).unwrap_or(fallback),
+            Some(JsonValue::Str(s)) => java_parse_double(s)
+                .map(java_double_to_long)
+                .unwrap_or(fallback),
             _ => fallback,
         }
     }
@@ -433,7 +460,11 @@ impl Tokener {
     fn new(input: &str) -> Self {
         // Java String 按 UTF-16 code unit; 主题域输入 BMP 内 char 等价,
         // 非 BMP 字符仅影响 readLiteral 边界(不影响合法 JSON), 以 char 序列对位。
-        Self { chars: input.chars().collect(), pos: 0, poisoned: false }
+        Self {
+            chars: input.chars().collect(),
+            pos: 0,
+            poisoned: false,
+        }
     }
 
     /// nextCleanInternal: 跳空白与 //、/* */、# 注释。
@@ -821,7 +852,11 @@ pub struct CustomSchemeDeriver;
 impl CustomSchemeDeriver {
     /// derive (:37-87)。
     pub fn derive(theme: &CustomTheme, is_dark: bool) -> WakeUpColorScheme {
-        let template = if is_dark { dark_scheme() } else { light_scheme() };
+        let template = if is_dark {
+            dark_scheme()
+        } else {
+            light_scheme()
+        };
         let primary_hue = hue_of_seed(&theme.primary, template.primary);
         let secondary_hue = hue_of_seed(&theme.secondary, template.secondary);
         let tertiary_hue = hue_of_seed(&theme.tertiary, template.tertiary);
@@ -1078,7 +1113,9 @@ pub fn parse_hex_channel(hex: &str, index: usize) -> f32 {
     let chars: Vec<char> = body.chars().collect();
     if chars.len() >= index + 2 {
         let sub: String = chars[index..index + 2].iter().collect();
-        java_parse_int_radix(&sub, 16).map(|v| v as f32).unwrap_or(0.0)
+        java_parse_int_radix(&sub, 16)
+            .map(|v| v as f32)
+            .unwrap_or(0.0)
     } else {
         0.0
     }

@@ -70,7 +70,11 @@ pub fn clamp_week_scale(v: f32) -> f32 {
 
 /// setWeekTwoColumnMode(AppPrefs.kt:1016): 非 "balance" 一律归一为 "days"。
 pub fn normalize_two_column_mode(v: &str) -> &'static str {
-    if v == "balance" { "balance" } else { "days" }
+    if v == "balance" {
+        "balance"
+    } else {
+        "days"
+    }
 }
 
 /// 单栏面板圆角(:2224): 16 × scale × cornerRatio。

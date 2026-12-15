@@ -44,27 +44,123 @@ const fn v(
     width_dp: i32,
     height_dp: i32,
 ) -> WidgetVariantInfo {
-    WidgetVariantInfo { receiver_name, display_name_res, preview_image_res, width_dp, height_dp }
+    WidgetVariantInfo {
+        receiver_name,
+        display_name_res,
+        preview_image_res,
+        width_dp,
+        height_dp,
+    }
 }
 
 /// ALL_WIDGET_VARIANTS(WidgetVariantInfo.kt): 15 条按声明序。
 pub fn all_widget_variants() -> &'static [WidgetVariantInfo] {
     const ALL: [WidgetVariantInfo; 15] = [
-        v("WeekGridWidgetProvider", "widget_week_grid_label", "widget_preview_weekgrid", L_W, L_H),
-        v("WeekGridSmallWidgetProvider", "widget_week_grid_small_label", "widget_preview_weekgrid_small", S_W, S_H),
-        v("WeekGridVerticalWidgetProvider", "widget_week_grid_vertical_label", "widget_preview_weekgrid_vertical", M_W, M_H),
-        v("WeekGridHorizontalWidgetProvider", "widget_week_grid_horizontal_label", "widget_preview_weekgrid_horizontal", M_W, M_H),
-        v("TodayWidgetReceiver", "widget_today_label", "widget_preview_today", L_W, L_H),
-        v("TodaySmallWidgetReceiver", "widget_today_small_label", "widget_preview_today_small", S_W, S_H),
-        v("WeekListWidgetReceiver", "widget_week_list_label", "widget_preview_weeklist", L_W, L_H),
-        v("WeekListSmallWidgetReceiver", "widget_week_list_small_label", "widget_preview_weeklist_small", S_W, S_H),
-        v("WeekViewWidgetReceiver", "widget_week_view_label", "widget_preview_weekview", L_W, L_H),
-        v("WeekViewSmallWidgetReceiver", "widget_week_view_small_label", "widget_preview_weekview_small", S_W, S_H),
-        v("TwoDayWidgetReceiver", "widget_twoday_label", "widget_preview_twoday", L_W, L_H),
-        v("TwoDaySmallWidgetReceiver", "widget_twoday_small_label", "widget_preview_twoday_small", S_W, S_H),
-        v("TodayWideWidgetReceiver", "widget_today_wide_label", "widget_preview_today_wide", M_W, M_H),
-        v("TwoDayWideWidgetReceiver", "widget_twoday_wide_label", "widget_preview_twoday_wide", M_W, M_H),
-        v("WeekListWideWidgetReceiver", "widget_week_list_wide_label", "widget_preview_weeklist_wide", M_W, M_H),
+        v(
+            "WeekGridWidgetProvider",
+            "widget_week_grid_label",
+            "widget_preview_weekgrid",
+            L_W,
+            L_H,
+        ),
+        v(
+            "WeekGridSmallWidgetProvider",
+            "widget_week_grid_small_label",
+            "widget_preview_weekgrid_small",
+            S_W,
+            S_H,
+        ),
+        v(
+            "WeekGridVerticalWidgetProvider",
+            "widget_week_grid_vertical_label",
+            "widget_preview_weekgrid_vertical",
+            M_W,
+            M_H,
+        ),
+        v(
+            "WeekGridHorizontalWidgetProvider",
+            "widget_week_grid_horizontal_label",
+            "widget_preview_weekgrid_horizontal",
+            M_W,
+            M_H,
+        ),
+        v(
+            "TodayWidgetReceiver",
+            "widget_today_label",
+            "widget_preview_today",
+            L_W,
+            L_H,
+        ),
+        v(
+            "TodaySmallWidgetReceiver",
+            "widget_today_small_label",
+            "widget_preview_today_small",
+            S_W,
+            S_H,
+        ),
+        v(
+            "WeekListWidgetReceiver",
+            "widget_week_list_label",
+            "widget_preview_weeklist",
+            L_W,
+            L_H,
+        ),
+        v(
+            "WeekListSmallWidgetReceiver",
+            "widget_week_list_small_label",
+            "widget_preview_weeklist_small",
+            S_W,
+            S_H,
+        ),
+        v(
+            "WeekViewWidgetReceiver",
+            "widget_week_view_label",
+            "widget_preview_weekview",
+            L_W,
+            L_H,
+        ),
+        v(
+            "WeekViewSmallWidgetReceiver",
+            "widget_week_view_small_label",
+            "widget_preview_weekview_small",
+            S_W,
+            S_H,
+        ),
+        v(
+            "TwoDayWidgetReceiver",
+            "widget_twoday_label",
+            "widget_preview_twoday",
+            L_W,
+            L_H,
+        ),
+        v(
+            "TwoDaySmallWidgetReceiver",
+            "widget_twoday_small_label",
+            "widget_preview_twoday_small",
+            S_W,
+            S_H,
+        ),
+        v(
+            "TodayWideWidgetReceiver",
+            "widget_today_wide_label",
+            "widget_preview_today_wide",
+            M_W,
+            M_H,
+        ),
+        v(
+            "TwoDayWideWidgetReceiver",
+            "widget_twoday_wide_label",
+            "widget_preview_twoday_wide",
+            M_W,
+            M_H,
+        ),
+        v(
+            "WeekListWideWidgetReceiver",
+            "widget_week_list_wide_label",
+            "widget_preview_weeklist_wide",
+            M_W,
+            M_H,
+        ),
     ];
     &ALL
 }
@@ -87,7 +183,10 @@ fn type_key_to_receiver() -> &'static HashMap<String, &'static str> {
     MAP.get_or_init(|| {
         let mut map = HashMap::new();
         for variant in all_widget_variants() {
-            map.insert(variant.receiver_name.to_ascii_lowercase(), variant.receiver_name);
+            map.insert(
+                variant.receiver_name.to_ascii_lowercase(),
+                variant.receiver_name,
+            );
             map.insert(short_key(variant.receiver_name), variant.receiver_name);
         }
         map
@@ -180,40 +279,220 @@ const fn vendor(
     standard_app_widget_supported: bool,
     private_surface: Option<&'static str>,
 ) -> GlobalWidgetVendor {
-    GlobalWidgetVendor { id, display_name, tier, standard_app_widget_supported, private_surface }
+    GlobalWidgetVendor {
+        id,
+        display_name,
+        tier,
+        standard_app_widget_supported,
+        private_surface,
+    }
 }
 
 /// GLOBAL_WIDGET_VENDORS: 29 厂商按声明序, 顺序即契约。
 pub const GLOBAL_WIDGET_VENDORS: [GlobalWidgetVendor; 29] = [
-    vendor("google", "Google Pixel / AOSP", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("samsung", "Samsung Galaxy / One UI", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("sony", "Sony Xperia", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("motorola", "Motorola / Lenovo", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("asus", "ASUS Zenfone / ROG", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("nothing", "Nothing", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("hmd", "HMD / Nokia", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("tecno", "TECNO", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("infinix", "Infinix", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("itel", "itel", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("zte", "ZTE", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("tcl", "TCL", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("sharp", "Sharp", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("fujitsu", "Fujitsu", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("panasonic", "Panasonic", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("kyocera", "Kyocera", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("cat", "CAT", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("unihertz", "Unihertz", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("doogee", "DOOGEE", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("ulefone", "Ulefone", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("blackview", "Blackview", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("vivo", "vivo / OriginOS", WidgetIntegrationTier::PublicVendorExtension, true, Some("OriginOS atomic component review")),
-    vendor("xiaomi", "Xiaomi / HyperOS", WidgetIntegrationTier::PublicVendorExtension, true, Some("AppVault exposure and store review")),
-    vendor("oppo", "OPPO / ColorOS", WidgetIntegrationTier::PlatformBound, true, Some("Pantanal / UPK authorization")),
-    vendor("honor", "HONOR / MagicOS", WidgetIntegrationTier::PlatformBound, true, Some("YOYO / MagicOS card authorization")),
-    vendor("huawei", "Huawei EMUI", WidgetIntegrationTier::StandardAppWidget, true, None),
-    vendor("harmonyos-next", "Huawei HarmonyOS NEXT", WidgetIntegrationTier::PlatformBound, false, Some("Native service card HAP / ArkTS")),
-    vendor("meizu", "Meizu / Flyme", WidgetIntegrationTier::StandardAppWidget, true, Some("No public Aicy card protocol")),
-    vendor("snapdragon-spaces", "Qualcomm Snapdragon Spaces", WidgetIntegrationTier::PlatformBound, false, Some("Separate XR platform")),
+    vendor(
+        "google",
+        "Google Pixel / AOSP",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "samsung",
+        "Samsung Galaxy / One UI",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "sony",
+        "Sony Xperia",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "motorola",
+        "Motorola / Lenovo",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "asus",
+        "ASUS Zenfone / ROG",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "nothing",
+        "Nothing",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "hmd",
+        "HMD / Nokia",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "tecno",
+        "TECNO",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "infinix",
+        "Infinix",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "itel",
+        "itel",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "zte",
+        "ZTE",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "tcl",
+        "TCL",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "sharp",
+        "Sharp",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "fujitsu",
+        "Fujitsu",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "panasonic",
+        "Panasonic",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "kyocera",
+        "Kyocera",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "cat",
+        "CAT",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "unihertz",
+        "Unihertz",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "doogee",
+        "DOOGEE",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "ulefone",
+        "Ulefone",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "blackview",
+        "Blackview",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "vivo",
+        "vivo / OriginOS",
+        WidgetIntegrationTier::PublicVendorExtension,
+        true,
+        Some("OriginOS atomic component review"),
+    ),
+    vendor(
+        "xiaomi",
+        "Xiaomi / HyperOS",
+        WidgetIntegrationTier::PublicVendorExtension,
+        true,
+        Some("AppVault exposure and store review"),
+    ),
+    vendor(
+        "oppo",
+        "OPPO / ColorOS",
+        WidgetIntegrationTier::PlatformBound,
+        true,
+        Some("Pantanal / UPK authorization"),
+    ),
+    vendor(
+        "honor",
+        "HONOR / MagicOS",
+        WidgetIntegrationTier::PlatformBound,
+        true,
+        Some("YOYO / MagicOS card authorization"),
+    ),
+    vendor(
+        "huawei",
+        "Huawei EMUI",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        None,
+    ),
+    vendor(
+        "harmonyos-next",
+        "Huawei HarmonyOS NEXT",
+        WidgetIntegrationTier::PlatformBound,
+        false,
+        Some("Native service card HAP / ArkTS"),
+    ),
+    vendor(
+        "meizu",
+        "Meizu / Flyme",
+        WidgetIntegrationTier::StandardAppWidget,
+        true,
+        Some("No public Aicy card protocol"),
+    ),
+    vendor(
+        "snapdragon-spaces",
+        "Qualcomm Snapdragon Spaces",
+        WidgetIntegrationTier::PlatformBound,
+        false,
+        Some("Separate XR platform"),
+    ),
 ];
 
 pub fn vendor_by_id(id: &str) -> Option<&'static GlobalWidgetVendor> {
@@ -225,7 +504,10 @@ pub fn vendor_by_id(id: &str) -> Option<&'static GlobalWidgetVendor> {
 /// WidgetUpdater.remoteViewsReceiverClasses: 全部变体 receiver 的声明序清单,
 /// 数据变更同步广播覆盖每一类(普通与小尺寸都在内)。
 pub fn refresh_receiver_names() -> Vec<&'static str> {
-    all_widget_variants().iter().map(|v| v.receiver_name).collect()
+    all_widget_variants()
+        .iter()
+        .map(|v| v.receiver_name)
+        .collect()
 }
 
 /// WidgetEditWideGridSection.appliesTo: 宽网格编辑段只出现在可解析模式的

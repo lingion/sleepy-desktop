@@ -19,19 +19,69 @@ use super::common as c;
 use super::zf_variant;
 
 const OTHER_HEADER: [&str; 13] = [
-    "时间", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日",
-    "早晨", "上午", "下午", "晚上", "中午",
+    "时间",
+    "星期一",
+    "星期二",
+    "星期三",
+    "星期四",
+    "星期五",
+    "星期六",
+    "星期日",
+    "早晨",
+    "上午",
+    "下午",
+    "晚上",
+    "中午",
 ];
 
 const COURSE_PROPERTY: [&str; 47] = [
-    "任选", "限选", "实践选修", "必修课", "选修课", "必修", "选修", "专基", "专选",
-    "公必", "公选", "义修", "选", "必", "主干", "专限", "公基", "值班", "通选",
-    "思政必", "思政选", "自基必", "自基选", "语技必",
-    "语技选", "体育必", "体育选", "专业基础课", "双创必", "双创选",
-    "新生必", "新生选", "学科必修", "学科选修",
-    "通识必修", "通识选修", "公共基础", "第二课堂",
-    "学科实践", "专业实践", "专业必修", "辅修", "专业选修",
-    "外语", "方向", "专业必修课", "全选",
+    "任选",
+    "限选",
+    "实践选修",
+    "必修课",
+    "选修课",
+    "必修",
+    "选修",
+    "专基",
+    "专选",
+    "公必",
+    "公选",
+    "义修",
+    "选",
+    "必",
+    "主干",
+    "专限",
+    "公基",
+    "值班",
+    "通选",
+    "思政必",
+    "思政选",
+    "自基必",
+    "自基选",
+    "语技必",
+    "语技选",
+    "体育必",
+    "体育选",
+    "专业基础课",
+    "双创必",
+    "双创选",
+    "新生必",
+    "新生选",
+    "学科必修",
+    "学科选修",
+    "通识必修",
+    "通识选修",
+    "公共基础",
+    "第二课堂",
+    "学科实践",
+    "专业实践",
+    "专业必修",
+    "辅修",
+    "专业选修",
+    "外语",
+    "方向",
+    "专业必修课",
+    "全选",
 ];
 
 const CHINESE_WEEK_LIST: [&str; 8] = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -49,10 +99,27 @@ fn utf16_head(s: &str, n: usize) -> String {
 
 fn cn_num(value: &str) -> Option<i32> {
     Some(match value {
-        "一" => 1, "二" => 2, "三" => 3, "四" => 4, "五" => 5, "六" => 6, "日" => 7,
-        "七" => 7, "八" => 8, "九" => 9, "十" => 10, "十一" => 11, "十二" => 12,
-        "十三" => 13, "十四" => 14, "十五" => 15, "十六" => 16, "十七" => 17,
-        "十八" => 18, "十九" => 19, "二十" => 20,
+        "一" => 1,
+        "二" => 2,
+        "三" => 3,
+        "四" => 4,
+        "五" => 5,
+        "六" => 6,
+        "日" => 7,
+        "七" => 7,
+        "八" => 8,
+        "九" => 9,
+        "十" => 10,
+        "十一" => 11,
+        "十二" => 12,
+        "十三" => 13,
+        "十四" => 14,
+        "十五" => 15,
+        "十六" => 16,
+        "十七" => 17,
+        "十八" => 18,
+        "十九" => 19,
+        "二十" => 20,
         _ => return None,
     })
 }
@@ -63,14 +130,31 @@ fn get_week_from_chinese(chinese_week: &str) -> i32 {
             return idx as i32;
         }
     }
-    if chinese_week == "周天" { 7 } else { 0 }
+    if chinese_week == "周天" {
+        7
+    } else {
+        0
+    }
 }
 
 fn get_node_str(node: i32) -> &'static str {
     match node {
-        1 => "一", 2 => "二", 3 => "三", 4 => "四", 5 => "五", 6 => "六", 7 => "七",
-        8 => "八", 9 => "九", 10 => "十", 11 => "十一", 12 => "十二", 13 => "十三",
-        14 => "十四", 15 => "十五", 16 => "十六",
+        1 => "一",
+        2 => "二",
+        3 => "三",
+        4 => "四",
+        5 => "五",
+        6 => "六",
+        7 => "七",
+        8 => "八",
+        9 => "九",
+        10 => "十",
+        11 => "十一",
+        12 => "十二",
+        13 => "十三",
+        14 => "十四",
+        15 => "十五",
+        16 => "十六",
         _ => "",
     }
 }
@@ -125,7 +209,9 @@ fn parse_header_node_string(s: &str) -> i32 {
     if first_seg.is_empty() {
         return -1;
     }
-    c::to_int(first_seg).or_else(|| cn_num(first_seg)).unwrap_or(-1)
+    c::to_int(first_seg)
+        .or_else(|| cn_num(first_seg))
+        .unwrap_or(-1)
 }
 
 /// Kotlin countStr(str1, str2): 循环口径逐句对位。基线缺陷保留:
@@ -151,7 +237,11 @@ fn count_str(haystack: &str, needle: &str) -> i32 {
 /// Kotlin indexOf 对位: UTF-16 单元下标(fix1 F7), 可从代理对中间起匹配。
 fn find_chars(haystack: &[u16], needle: &[u16], from: i64) -> i64 {
     if needle.is_empty() {
-        return if from >= 0 && from <= haystack.len() as i64 { from } else { -1 };
+        return if from >= 0 && from <= haystack.len() as i64 {
+            from
+        } else {
+            -1
+        };
     }
     if from < 0 || from as usize + needle.len() > haystack.len() {
         return -1;
@@ -212,7 +302,8 @@ fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Result<Vec<ImportBean
     for course_str in course_splits {
         let body = substring_after(&course_str, "\">");
         let body = substring_before_last(&body, "</a>");
-        let split: Vec<String> = body.split("<br>")
+        let split: Vec<String> = body
+            .split("<br>")
             .map(|p| strip_anchor_tag(c::trim(&p)))
             .collect();
         if split.len() < 3 {
@@ -303,7 +394,11 @@ fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
                 if is_course_property(&split[pre - 1]) {
                     has_type_flag = true;
                 }
-                let name = if has_type_flag && pre >= 2 { split[pre - 2].clone() } else { split[pre - 1].clone() };
+                let name = if has_type_flag && pre >= 2 {
+                    split[pre - 2].clone()
+                } else {
+                    split[pre - 1].clone()
+                };
                 let mut temp = ImportBean {
                     start_node: node,
                     name,
@@ -340,7 +435,11 @@ fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
             if is_course_property(&split[pre - 1]) {
                 has_type_flag = true;
             }
-            let name = if has_type_flag && pre >= 2 { split[pre - 2].clone() } else { split[pre - 1].clone() };
+            let name = if has_type_flag && pre >= 2 {
+                split[pre - 2].clone()
+            } else {
+                split[pre - 1].clone()
+            };
             let mut temp = ImportBean {
                 start_node: node,
                 name,
@@ -439,7 +538,11 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5
         found = true;
         // 基线 substring(2, len-1): 剥掉前导 "{第" 两单元与末尾 "周"(UTF-16 口径)。
         let units: Vec<u16> = whole.encode_utf16().collect();
-        let body = if units.len() > 3 { String::from_utf16_lossy(&units[2..units.len() - 1]) } else { String::new() };
+        let body = if units.len() > 3 {
+            String::from_utf16_lossy(&units[2..units.len() - 1])
+        } else {
+            String::new()
+        };
         let weeks = split_literal_drop_trailing(&body, "-");
         if !weeks.is_empty() {
             if let Some(v) = c::to_int(&weeks[0]) {
@@ -543,16 +646,22 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
         .or_else(|| c::by_id(root, "table1"))
         .or_else(|| c::element_select_first(root, "table.blacktab"))
         .or_else(|| pick_table_by_monday(root));
-    let Some(table1) = table1 else { return Ok(Vec::new()) };
-    let trs: Vec<ElementRef<'_>> = c::by_tag(table1, "tr").into_iter()
+    let Some(table1) = table1 else {
+        return Ok(Vec::new());
+    };
+    let trs: Vec<ElementRef<'_>> = c::by_tag(table1, "tr")
+        .into_iter()
         .filter(|tr| closest_table(*tr) == Some(table1.id()))
         .collect();
     let mut beans: Vec<ImportBean> = Vec::new();
     let mut node = -1i32;
     let mut occupied_through = [-1i32; 8];
     for (row_index, tr) in trs.iter().enumerate() {
-        let tds: Vec<ElementRef<'_>> = tr.children().filter_map(ElementRef::wrap)
-            .filter(|td| td.value().name() == "td").collect();
+        let tds: Vec<ElementRef<'_>> = tr
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|td| td.value().name() == "td")
+            .collect();
         let mut count_flag = false;
         let mut count_day = 0i32;
         for td in tds {
@@ -560,7 +669,9 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
             if OTHER_HEADER.contains(&course_source.as_str()) {
                 continue;
             }
-            let festival = c::by_class(td, "festival").into_iter().next()
+            let festival = c::by_class(td, "festival")
+                .into_iter()
+                .next()
                 .and_then(|f| c::to_int(c::trim(&c::text(f))));
             let result = match festival {
                 Some(f) if course_source == f.to_string() => f,
@@ -574,8 +685,9 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
             if utf16_len(&course_source) <= 1 && !count_flag && node <= 0 {
                 continue;
             }
-            let explicit_day = c::match_entire("([1-7])-[0-9]+", td.value().attr("id").unwrap_or(""))
-                .and_then(|g| c::to_int(&g[1]));
+            let explicit_day =
+                c::match_entire("([1-7])-[0-9]+", td.value().attr("id").unwrap_or(""))
+                    .and_then(|g| c::to_int(&g[1]));
             if let Some(day) = explicit_day {
                 count_day = day;
             } else {
@@ -588,7 +700,8 @@ pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
                 continue;
             }
             let span = c::to_int(td.value().attr("rowspan").unwrap_or(""))
-                .filter(|v| *v > 0).unwrap_or(1);
+                .filter(|v| *v > 0)
+                .unwrap_or(1);
             occupied_through[count_day as usize] = row_index as i32 + span - 1;
             if utf16_len(&course_source) <= 1 {
                 continue;
@@ -616,7 +729,9 @@ pub fn confidence(source: &str) -> i32 {
     let root = doc.root_element();
     let table1 = c::by_id(root, "Table1");
     let blacktab = c::element_select_first(root, "table.blacktab");
-    let has_week = c::java_regex(r"\{第\d{1,2}[-]*\d*周").is_match(source).unwrap_or(false);
+    let has_week = c::java_regex(r"\{第\d{1,2}[-]*\d*周")
+        .is_match(source)
+        .unwrap_or(false);
     if (table1.is_some() || blacktab.is_some()) && has_week {
         100
     } else if blacktab.is_some() {
@@ -641,7 +756,10 @@ pub fn matched_features(source: &str) -> Vec<String> {
     if source.contains("<a") {
         out.push("<a>课程链接".to_string());
     }
-    if c::java_regex(r"\{第\d{1,2}[-]*\d*周").is_match(source).unwrap_or(false) {
+    if c::java_regex(r"\{第\d{1,2}[-]*\d*周")
+        .is_match(source)
+        .unwrap_or(false)
+    {
         out.push("{第N-M周}".to_string());
     }
     out

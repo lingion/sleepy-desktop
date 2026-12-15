@@ -21,7 +21,9 @@ fn content(v: Option<&Value>) -> Option<String> {
 
 /// str(k): JsonPrimitive contentOrNull trim, 缺位空串。
 fn str_of(map: &Map<String, Value>, key: &str) -> String {
-    content(map.get(key)).map(|s| c::trim(&s).to_string()).unwrap_or_default()
+    content(map.get(key))
+        .map(|s| c::trim(&s).to_string())
+        .unwrap_or_default()
 }
 
 fn int_of(map: &Map<String, Value>, key: &str) -> Option<i32> {
@@ -31,11 +33,20 @@ fn int_of(map: &Map<String, Value>, key: &str) -> Option<i32> {
 
 /// JwWiseduParser.weekRuns(SKZC): bitmap → weeks → chaoxing 同口径合段。
 fn week_runs(skzc: &str) -> Vec<(i32, i32, i32)> {
-    let weeks: Vec<i32> = skzc.chars().enumerate().filter(|(_, ch)| *ch == '1').map(|(i, _)| i as i32 + 1).collect();
+    let weeks: Vec<i32> = skzc
+        .chars()
+        .enumerate()
+        .filter(|(_, ch)| *ch == '1')
+        .map(|(i, _)| i as i32 + 1)
+        .collect();
     super::chaoxing::week_runs(&weeks)
 }
 
-pub(crate) fn generate_with(source: &str, module_names: &[&str], map_section: &dyn Fn(i32) -> i32) -> Vec<Course> {
+pub(crate) fn generate_with(
+    source: &str,
+    module_names: &[&str],
+    map_section: &dyn Fn(i32) -> i32,
+) -> Vec<Course> {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(source) else {
         return Vec::new();
     };
@@ -43,7 +54,10 @@ pub(crate) fn generate_with(source: &str, module_names: &[&str], map_section: &d
         return Vec::new();
     };
     // moduleNames.firstNotNullOfOrNull { datas[it] as? JsonObject }
-    let Some(module) = module_names.iter().find_map(|m| datas.get(*m).and_then(Value::as_object)) else {
+    let Some(module) = module_names
+        .iter()
+        .find_map(|m| datas.get(*m).and_then(Value::as_object))
+    else {
         return Vec::new();
     };
     let Some(Value::Array(rows)) = module.get("rows") else {
@@ -58,8 +72,12 @@ pub(crate) fn generate_with(source: &str, module_names: &[&str], map_section: &d
         }
         let teacher = str_of(o, "SKJS");
         let room = str_of(o, "JASMC");
-        let Some(day) = int_of(o, "SKXQ") else { continue };
-        let Some(start_node) = int_of(o, "KSJC").map(map_section) else { continue };
+        let Some(day) = int_of(o, "SKXQ") else {
+            continue;
+        };
+        let Some(start_node) = int_of(o, "KSJC").map(map_section) else {
+            continue;
+        };
         let end_node = if o.contains_key("JSJC") {
             match int_of(o, "JSJC").map(map_section) {
                 Some(v) => v,

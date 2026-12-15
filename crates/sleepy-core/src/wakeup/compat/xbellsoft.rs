@@ -14,7 +14,9 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
     // 基线 JwXbellsoftParser.kt:9 runCatching { JSONArray(source) }.getOrNull()
     // = 安卓 API35 JSONTokener 构造语义: 对象尾逗号/NaN 等词法异常 → 整表回退
     // (G9: 旧 strict_array 是 JVM 词法, 会收尾逗号产课, 与基线分歧)。
-    let Some((rows, _)) = orgjson::android_array_construct(source) else { return Vec::new() };
+    let Some((rows, _)) = orgjson::android_array_construct(source) else {
+        return Vec::new();
+    };
     let mut courses = Vec::new();
     for row in &rows {
         let Some(map) = row.as_object() else { continue };
@@ -59,7 +61,8 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
             continue;
         }
         static TOKEN: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
-        let token_re = TOKEN.get_or_init(|| grammar::match_entire(r"\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*"));
+        let token_re =
+            TOKEN.get_or_init(|| grammar::match_entire(r"\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*"));
         let ranges: Vec<Option<(i32, i32)>> = tokens
             .iter()
             .map(|token| {
@@ -69,7 +72,9 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
                 let last_text = if g(2).is_empty() { g(1) } else { g(2) };
                 let last = grammar::java_parse_int(last_text);
                 match (first, last) {
-                    (Some(f), Some(l)) if (1..=366).contains(&f) && (f..=366).contains(&l) => Some((f, l)),
+                    (Some(f), Some(l)) if (1..=366).contains(&f) && (f..=366).contains(&l) => {
+                        Some((f, l))
+                    }
                     _ => None,
                 }
             })
@@ -83,7 +88,16 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
             }
             courses.push(JwCourse {
                 course_type: parity,
-                ..JwCourse::new(&name, &text("skdd"), &text("jsxm"), day, node, node, first, last)
+                ..JwCourse::new(
+                    &name,
+                    &text("skdd"),
+                    &text("jsxm"),
+                    day,
+                    node,
+                    node,
+                    first,
+                    last,
+                )
             });
         }
     }

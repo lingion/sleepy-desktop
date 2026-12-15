@@ -10,7 +10,18 @@ use sleepy_jw::draft::{to_course_entities, JwImportDraftCodec, JwImportDraftSnap
 use sleepy_jw::parsers::cumtb::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32, st: &str, et: &str) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+    st: &str,
+    et: &str,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, from, to);
     c.start_time = st.to_string();
     c.end_time = et.to_string();
@@ -29,7 +40,11 @@ fn wrap(rows: &[Value]) -> String {
 
 fn routes(type_: &str, source: &str) -> Vec<Course> {
     let courses = parser_for(type_, source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some(type_)).0, "selectBest {type_}");
+    assert_eq!(
+        courses,
+        select_best(source, Some(type_)).0,
+        "selectBest {type_}"
+    );
     assert_eq!(generate(source), courses, "direct {type_}");
     courses
 }
@@ -57,8 +72,12 @@ fn hfu_shape_and_three_aliases_retain_complete_course_associations() {
 #[test]
 fn absent_lesson_and_nullable_teacher_room_keep_known_occurrence_and_clock() {
     let mut item = row(99, 2, 5, 1000, 1050, "", "");
-    item.as_object_mut().unwrap().insert("personName".to_string(), Value::Null);
-    item.as_object_mut().unwrap().insert("room".to_string(), Value::Null);
+    item.as_object_mut()
+        .unwrap()
+        .insert("personName".to_string(), Value::Null);
+    item.as_object_mut()
+        .unwrap()
+        .insert("room".to_string(), Value::Null);
     assert_eq!(
         vec![course("未知", "", "", 2, 3, 3, 5, 5, "10:00", "10:50")],
         generate(&wrap(&[item]))
@@ -85,7 +104,18 @@ fn equal_node_inference_never_merges_different_actual_clock_pairs_or_teachers() 
 #[test]
 fn source_short_duration_branch_is_two_nodes_and_actual_time_stays_exact() {
     assert_eq!(
-        vec![course("物理", "A", "王老师", 1, 1, 2, 1, 1, "08:00", "08:40")],
+        vec![course(
+            "物理",
+            "A",
+            "王老师",
+            1,
+            1,
+            2,
+            1,
+            1,
+            "08:00",
+            "08:40"
+        )],
         generate(&wrap(&[row(1, 1, 1, 800, 840, "王老师", "A")]))
     );
 }
@@ -107,11 +137,15 @@ fn invalid_day_week_clock_and_non_integral_fields_never_manufacture_occurrences(
     ];
     for (key, value) in invalid {
         let mut item = row(1, 1, 1, 800, 940, "王老师", "A");
-        item.as_object_mut().unwrap().insert(key.to_string(), value.clone());
+        item.as_object_mut()
+            .unwrap()
+            .insert(key.to_string(), value.clone());
         assert!(generate(&wrap(&[item])).is_empty(), "{key}={value}");
     }
     let mut item = row(1, 1, 1, 800, 940, "王老师", "A");
-    item.as_object_mut().unwrap().insert("startTime".to_string(), Value::Null);
+    item.as_object_mut()
+        .unwrap()
+        .insert("startTime".to_string(), Value::Null);
     assert!(generate(&wrap(&[item])).is_empty(), "startTime=NULL");
 }
 
@@ -147,13 +181,19 @@ fn cumtb_unknown_lesson_falls_back_to_placeholder_not_dropped() {
 
 #[test]
 fn hfu_schedule_keeps_actual_clock_times_through_draft_and_entity_mapping() {
-    let courses = generate(r#"{"result":{
+    let courses = generate(
+        r#"{"result":{
       "lessonList":[{"id":7,"courseName":"实验"}],
       "scheduleList":[{"lessonId":7,"weekday":3,"weekIndex":5,
         "startTime":815,"endTime":950,"personName":"王老师","room":{"nameZh":"A101"}}]
-    }}"#);
+    }}"#,
+    );
     let snapshot = JwImportDraftSnapshot {
-        school: sleepy_jw::catalog::School { sort_key: "T".to_string(), name: "时间回归".to_string(), ..Default::default() },
+        school: sleepy_jw::catalog::School {
+            sort_key: "T".to_string(),
+            name: "时间回归".to_string(),
+            ..Default::default()
+        },
         courses,
         ..Default::default()
     };
@@ -180,16 +220,30 @@ fn hfu_schedule_keeps_actual_clock_times_through_draft_and_entity_mapping() {
 // 本例坏时钟 codec 拒绝此前无对位, from_json 校验实现已在(既有实现回归锁)。
 #[test]
 fn hfu_invalid_actual_clock_values_rejected_not_converted_to_period_courses() {
-    for (start, end) in [("25:00", "26:00"), ("09:70", "10:30"), ("10:30", "09:30"), ("09:30", "")] {
+    for (start, end) in [
+        ("25:00", "26:00"),
+        ("09:70", "10:30"),
+        ("10:30", "09:30"),
+        ("09:30", ""),
+    ] {
         let snapshot = JwImportDraftSnapshot {
-            school: sleepy_jw::catalog::School { sort_key: "T".to_string(), name: "时间回归".to_string(), ..Default::default() },
+            school: sleepy_jw::catalog::School {
+                sort_key: "T".to_string(),
+                name: "时间回归".to_string(),
+                ..Default::default()
+            },
             courses: vec![Course::new("课", "", "", 1, 1, 2, 1, 2)],
             ..Default::default()
         };
-        let mut value: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
+        let mut value: Value =
+            serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
         value["courses"][0]["startTime"] = json!(start);
         value["courses"][0]["endTime"] = json!(end);
-        assert_eq!(None, JwImportDraftCodec::from_json(&value.to_string()), "{start}-{end}");
+        assert_eq!(
+            None,
+            JwImportDraftCodec::from_json(&value.to_string()),
+            "{start}-{end}"
+        );
     }
 }
 

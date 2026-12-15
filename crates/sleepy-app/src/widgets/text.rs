@@ -28,9 +28,7 @@ pub fn display_name(course: &Course, use_alias: bool) -> String {
 /// isTodayStatusContent(WidgetBitmapRenderers.kt:305-308):
 /// 无课表 / 学期外 / 无课 → 状态行内容(无可翻页行轴, 强制静止)。
 pub fn is_today_status_content(data: &WidgetData) -> bool {
-    !data.has_table
-        || data.semester_status != SemesterStatus::InRange
-        || data.courses.is_empty()
+    !data.has_table || data.semester_status != SemesterStatus::InRange || data.courses.is_empty()
 }
 
 /// todayCompactTexts(:322-331): 分支顺序 无课表 → 学期外 → 无课 → 全课程展示名。
@@ -53,7 +51,10 @@ pub fn today_compact_texts(
     if data.courses.is_empty() {
         return vec![resolve("today_no_course")];
     }
-    data.courses.iter().map(|c| display_name(c, use_alias)).collect()
+    data.courses
+        .iter()
+        .map(|c| display_name(c, use_alias))
+        .collect()
 }
 
 /// twoDayCompactTexts(:734-744): 无课表或零天 → 建课表; 学期外 → 状态;
@@ -129,7 +130,11 @@ pub fn today_header_parts(
             right_is_action: false,
         }
     } else {
-        TodayHeaderParts { title: display_title, right_text: None, right_is_action: false }
+        TodayHeaderParts {
+            title: display_title,
+            right_text: None,
+            right_is_action: false,
+        }
     }
 }
 
@@ -226,7 +231,10 @@ pub fn wrap_max_2_lines(
     let mut hi = rem_chars.len();
     while lo < hi {
         let mid = (lo + hi + 1) / 2;
-        let candidate: String = rem_chars[..mid].iter().chain(std::iter::once(&'…')).collect();
+        let candidate: String = rem_chars[..mid]
+            .iter()
+            .chain(std::iter::once(&'…'))
+            .collect();
         if measure(&candidate) <= max_width {
             lo = mid;
         } else {

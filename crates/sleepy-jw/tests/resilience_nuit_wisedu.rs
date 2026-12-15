@@ -8,7 +8,9 @@ use sleepy_jw::course::Course;
 use sleepy_jw::registry::parser_for;
 
 fn parse(ty: &str, source: &Value) -> Vec<Course> {
-    parser_for(ty, &source.to_string()).expect("parserFor").courses
+    parser_for(ty, &source.to_string())
+        .expect("parserFor")
+        .courses
 }
 
 fn nuit(detail: &str) -> Value {
@@ -19,15 +21,22 @@ fn nuit(detail: &str) -> Value {
 #[test]
 fn nuit_commas_inside_week_list_remain_one_arrangement() {
     let source = nuit("1,3,5周/星期三/第1节-第2节/甲[主讲]/A");
-    let expected: Vec<Course> = [1, 3, 5].iter().map(|&w| Course::new("专题", "A", "甲", 3, 1, 2, w, w)).collect();
+    let expected: Vec<Course> = [1, 3, 5]
+        .iter()
+        .map(|&w| Course::new("专题", "A", "甲", 3, 1, 2, w, w))
+        .collect();
     assert_eq!(expected, parse("nuit", &source));
 }
 
 // 基线: NUIT separates full appointments without cutting week or room commas。
 #[test]
 fn nuit_separates_full_appointments_without_cutting_commas() {
-    let source = nuit("1,3周/星期三/第1节-第2节/甲[主讲]/A,东楼，4周/星期日/第5节-第5节/乙[主讲]/B");
-    let mut expected: Vec<Course> = [1, 3].iter().map(|&w| Course::new("专题", "A,东楼", "甲", 3, 1, 2, w, w)).collect();
+    let source =
+        nuit("1,3周/星期三/第1节-第2节/甲[主讲]/A,东楼，4周/星期日/第5节-第5节/乙[主讲]/B");
+    let mut expected: Vec<Course> = [1, 3]
+        .iter()
+        .map(|&w| Course::new("专题", "A,东楼", "甲", 3, 1, 2, w, w))
+        .collect();
     expected.push(Course::new("专题", "B", "乙", 7, 5, 5, 4, 4));
     assert_eq!(expected, parse("nuit", &source));
 }
@@ -39,7 +48,10 @@ fn nuit_malformed_scalar_row_keeps_following_good_row() {
         {"courseName":[],"classDateAndPlace":"bad"},
         {"courseName":"专题","classDateAndPlace":"1周/星期三/第1节-第2节/甲[主讲]/A"}
     ]});
-    assert_eq!(vec![Course::new("专题", "A", "甲", 3, 1, 2, 1, 1)], parse("nuit", &source));
+    assert_eq!(
+        vec![Course::new("专题", "A", "甲", 3, 1, 2, 1, 1)],
+        parse("nuit", &source)
+    );
 }
 
 // 基线: NUIT malformed explicit week and node bounds are not guessed。
@@ -67,7 +79,10 @@ fn wisedu(rows: Vec<Value>) -> Value {
 fn wisedu_bad_row_type_keeps_later_valid_rows() {
     let mut expected = Course::new("专题", "A", "甲", 3, 1, 2, 1, 3);
     expected.course_type = 1;
-    assert_eq!(vec![expected], parse("wisedu", &wisedu(vec![json!("broken"), wisedu_row()])));
+    assert_eq!(
+        vec![expected],
+        parse("wisedu", &wisedu(vec![json!("broken"), wisedu_row()]))
+    );
 }
 
 // 基线: Wisedu explicit malformed end cannot become the start。

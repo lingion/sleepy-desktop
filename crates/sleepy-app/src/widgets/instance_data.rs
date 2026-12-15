@@ -28,6 +28,7 @@ use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::prefs::holiday::{HolidayEntry, HolidayTransferEntry};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
+use crate::desktop::reminder::{course_date_for_date, semester_status, SemesterStatus};
 use crate::screens::widgets::edit::appearance_store;
 use crate::theme::course_color::{CourseColorDao, CourseHueStore};
 use crate::widgets::cores::binding;
@@ -35,11 +36,9 @@ use crate::widgets::forms::WidgetFamily;
 use crate::widgets::geometry::{visible_dates, WeekGridWideMode};
 use crate::widgets::models::{DayData, TwoDayData, WeekData, WeekDisplayStatus, WidgetData};
 use crate::widgets::today_nav::{NavStore, PrefValue};
-use crate::desktop::reminder::{course_date_for_date, semester_status, SemesterStatus};
 use crate::widgets::week_display::{
-    courses_for_date, courses_for_date_wide, resolve as resolve_display,
-    status_for_selected_date, wide_data_semester_status, NearestBusyDayTrigger,
-    WeekDisplayContext,
+    courses_for_date, courses_for_date_wide, resolve as resolve_display, status_for_selected_date,
+    wide_data_semester_status, NearestBusyDayTrigger, WeekDisplayContext,
 };
 
 /// 实例管线宿主环境: prefs/nav/绑定/外观 raw + 数据快照 + 注入时钟。
@@ -65,7 +64,11 @@ fn period_table_by_id<'a>(env: &'a InstanceDataEnv, id: Option<i64>) -> Option<&
 }
 
 fn courses_of(env: &InstanceDataEnv, table_id: i64) -> Vec<Course> {
-    env.courses.iter().filter(|c| c.table_id == table_id).cloned().collect()
+    env.courses
+        .iter()
+        .filter(|c| c.table_id == table_id)
+        .cloned()
+        .collect()
 }
 
 /// resolveCurrentTable(WidgetTableResolver.kt:20-48)。
@@ -91,14 +94,20 @@ pub fn resolve_current_table(env: &InstanceDataEnv) -> Option<TimeTable> {
     let chosen = selected_hit
         .or(default_hit)
         .or_else(|| best.filter(|_| best_count > 0))?;
-    Some(chosen.hydrated_with(period_table_by_id(env, chosen.period_table_id), env.now.date()))
+    Some(chosen.hydrated_with(
+        period_table_by_id(env, chosen.period_table_id),
+        env.now.date(),
+    ))
 }
 
 /// resolveBoundTable(WidgetTableResolver.kt:60-79): 懒失效, 不改写绑定。
 pub fn resolve_bound_table(env: &InstanceDataEnv, widget_id: i32) -> Option<TimeTable> {
     let bound_id = binding::read(&env.bindings, widget_id)?;
     let table = env.tables.iter().find(|t| t.id == bound_id)?;
-    Some(table.hydrated_with(period_table_by_id(env, table.period_table_id), env.now.date()))
+    Some(table.hydrated_with(
+        period_table_by_id(env, table.period_table_id),
+        env.now.date(),
+    ))
 }
 
 /// WidgetWeekSource(WidgetWeekDataLoader.kt:23-62)。
@@ -194,7 +203,8 @@ pub fn resolve_week_source(
     widget_id: i32,
     nearest_busy_day_enabled: bool,
 ) -> Option<WidgetWeekSource> {
-    env.hue.refresh(env.prefs.get_course_color_mode(), env.hue_dao.as_mut());
+    env.hue
+        .refresh(env.prefs.get_course_color_mode(), env.hue_dao.as_mut());
     let table = resolve_bound_table(env, widget_id).or_else(|| resolve_current_table(env))?;
     let period_table = period_table_by_id(env, table.period_table_id).cloned();
     let courses = courses_of(env, table.id);
@@ -209,7 +219,13 @@ pub fn resolve_week_source(
         &transfers,
         nearest_busy_trigger(env),
     );
-    Some(WidgetWeekSource { table, courses, display, transfers, period_table })
+    Some(WidgetWeekSource {
+        table,
+        courses,
+        display,
+        transfers,
+        period_table,
+    })
 }
 
 fn is_dark(env: &InstanceDataEnv) -> bool {
@@ -225,7 +241,10 @@ fn nearest_hint(source: &WidgetWeekSource, today: NaiveDate) -> Option<NaiveDate
     .then_some(target)
 }
 
-fn grey_inputs(env: &mut InstanceDataEnv, table_id: i64) -> (Vec<HolidayTransferEntry>, bool, bool, bool) {
+fn grey_inputs(
+    env: &mut InstanceDataEnv,
+    table_id: i64,
+) -> (Vec<HolidayTransferEntry>, bool, bool, bool) {
     let transfers = env.prefs.get_holiday_transfers(table_id);
     (
         transfers,
@@ -271,7 +290,12 @@ pub fn load_data_for_date(
             is_dark: dark,
             theme_key,
             is_today: target == today,
-            ..WidgetData::new(target, Vec::new(), sleepy_core::time_table::DEFAULT_TIME_JSON.to_string(), false)
+            ..WidgetData::new(
+                target,
+                Vec::new(),
+                sleepy_core::time_table::DEFAULT_TIME_JSON.to_string(),
+                false,
+            )
         },
         Some(source) => {
             let effective_target = if auto_nearest_busy_day
@@ -284,8 +308,8 @@ pub fn load_data_for_date(
             let table = source.table_for(effective_target);
             let ranges = env.prefs.get_holiday_ranges();
             let is_grey = should_grey(env, effective_target, table.id, &ranges);
-            let course_date =
-                course_date_for_date(effective_target, &source.transfers).unwrap_or(effective_target);
+            let course_date = course_date_for_date(effective_target, &source.transfers)
+                .unwrap_or(effective_target);
             let status = semester_status(&table.start_date, table.max_week, course_date);
             let visible = source.courses_on(effective_target, false);
             WidgetData {
@@ -319,7 +343,8 @@ pub fn toggle_nearest_busy_day(env: &mut InstanceDataEnv, widget_id: i32) {
     let enabled = env.prefs.is_nearest_busy_day() && env.prefs.is_nearest_busy_day_widget_today();
     let source = resolve_week_source(env, widget_id, enabled);
     let nearest = source.as_ref().and_then(|s| nearest_hint(s, today));
-    let target = crate::widgets::today_nav::resolve_center_button_target(current.date, nearest, today);
+    let target =
+        crate::widgets::today_nav::resolve_center_button_target(current.date, nearest, today);
     match target {
         None => env.nav.remove(widget_id),
         Some(target) => env.nav.select(widget_id, today, target),
@@ -347,7 +372,11 @@ pub fn wide_data_for_source(
     let dark = is_dark(env);
     let theme_key = env.prefs.get_theme_key();
     let Some(source) = source else {
-        return WeekData { is_dark: dark, theme_key, ..WeekData::new(Vec::new(), false) };
+        return WeekData {
+            is_dark: dark,
+            theme_key,
+            ..WeekData::new(Vec::new(), false)
+        };
     };
     let anchor = if source.display.status == WeekDisplayStatus::NearestBusyDay {
         source.display.target_date
@@ -374,7 +403,10 @@ pub fn wide_data_for_source(
         is_dark: dark,
         theme_key,
         show_date,
-        visible_days: dates.iter().map(|d| d.weekday().number_from_monday() as i32).collect(),
+        visible_days: dates
+            .iter()
+            .map(|d| d.weekday().number_from_monday() as i32)
+            .collect(),
         semester_status: wide_data_semester_status(&days, source.display.semester_status),
         week_display_status: source.display.status,
         nearest_busy_target_date: (source.display.status == WeekDisplayStatus::NearestBusyDay)
@@ -411,7 +443,10 @@ pub fn period_boundary_armed(family: WidgetFamily) -> bool {
 /// 各族「最近有课日」开关(基线 isNearestBusyDayEnabledForWidget* 三族闸):
 /// Today 族 = enabled_for_widget_today; TwoDay 族 = *_two_day;
 /// WeekList/WeekView = *_week_list; WeekGrid 族 = *_week_grid。
-pub fn nearest_busy_enabled_for_family(prefs: &AppPrefs<JsonFilePrefs>, family: WidgetFamily) -> bool {
+pub fn nearest_busy_enabled_for_family(
+    prefs: &AppPrefs<JsonFilePrefs>,
+    family: WidgetFamily,
+) -> bool {
     match family {
         WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide => {
             prefs.is_nearest_busy_day_enabled_for_widget_today()
@@ -419,12 +454,15 @@ pub fn nearest_busy_enabled_for_family(prefs: &AppPrefs<JsonFilePrefs>, family: 
         WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide => {
             prefs.is_nearest_busy_day_enabled_for_widget_two_day()
         }
-        WidgetFamily::WeekList | WidgetFamily::WeekListSmall | WidgetFamily::WeekListWide
-        | WidgetFamily::WeekView | WidgetFamily::WeekViewSmall => {
-            prefs.is_nearest_busy_day_enabled_for_widget_week_list()
-        }
-        WidgetFamily::WeekGrid | WidgetFamily::WeekGridSmall
-        | WidgetFamily::WeekGridVertical | WidgetFamily::WeekGridHorizontal => {
+        WidgetFamily::WeekList
+        | WidgetFamily::WeekListSmall
+        | WidgetFamily::WeekListWide
+        | WidgetFamily::WeekView
+        | WidgetFamily::WeekViewSmall => prefs.is_nearest_busy_day_enabled_for_widget_week_list(),
+        WidgetFamily::WeekGrid
+        | WidgetFamily::WeekGridSmall
+        | WidgetFamily::WeekGridVertical
+        | WidgetFamily::WeekGridHorizontal => {
             prefs.is_nearest_busy_day_enabled_for_widget_week_grid()
         }
     }
@@ -445,10 +483,7 @@ pub struct WidgetFormModels {
 /// 5) 取色不在此层(宿主按 prefs colorless + hueMap 消费 color_of)。
 /// is_grey 由调用方(带 prefs/节假日缓存的宿主)后置覆写(HolidayManager.shouldGrey 面);
 /// 本层保持 DayData::new 默认 false, 与基线未接节假日缓存的降级语义一致。
-pub fn assemble_widget_forms(
-    source: &WidgetWeekSource,
-    now: NaiveDateTime,
-) -> WidgetFormModels {
+pub fn assemble_widget_forms(source: &WidgetWeekSource, now: NaiveDateTime) -> WidgetFormModels {
     let today = now.date();
     let resolved_today = source.resolved_today(today);
     let status = source.display.status;
@@ -471,8 +506,8 @@ pub fn assemble_widget_forms(
         course_date_for_date(resolved_today, &source.transfers).unwrap_or(resolved_today),
     );
     today_data.week_display_status = status_for_selected_date(&source.display, resolved_today);
-    today_data.nearest_busy_target_date = (status == WeekDisplayStatus::NearestBusyDay)
-        .then_some(source.display.target_date);
+    today_data.nearest_busy_target_date =
+        (status == WeekDisplayStatus::NearestBusyDay).then_some(source.display.target_date);
 
     // TwoDay 族(:216-262): NORMAL → today/tomorrow; NEAREST_BUSY_DAY → 最近两个有课日,
     // 不足两个回落 targetDate/targetDate+1。
@@ -481,7 +516,10 @@ pub fn assemble_widget_forms(
         if nearest.len() >= 2 {
             nearest.into_iter().take(2).collect()
         } else {
-            vec![source.display.target_date, source.display.target_date + chrono::Duration::days(1)]
+            vec![
+                source.display.target_date,
+                source.display.target_date + chrono::Duration::days(1),
+            ]
         }
     } else {
         vec![today, today + chrono::Duration::days(1)]
@@ -502,7 +540,11 @@ pub fn assemble_widget_forms(
     two_day.semester_status = if two_day.days.iter().any(|d| !d.courses.is_empty()) {
         SemesterStatus::InRange
     } else {
-        semester_status(&source.table.start_date, source.table.max_week, two_dates[0])
+        semester_status(
+            &source.table.start_date,
+            source.table.max_week,
+            two_dates[0],
+        )
     };
     two_day.week_display_status = status;
 
@@ -529,14 +571,22 @@ pub fn assemble_widget_forms(
         source.display.semester_status
     };
     week.week_display_status = status;
-    week.nearest_busy_target_date = (status == WeekDisplayStatus::NearestBusyDay)
-        .then_some(source.display.target_date);
+    week.nearest_busy_target_date =
+        (status == WeekDisplayStatus::NearestBusyDay).then_some(source.display.target_date);
 
-    WidgetFormModels { today: today_data, two_day, week }
+    WidgetFormModels {
+        today: today_data,
+        two_day,
+        week,
+    }
 }
 
 /// findNearestBusyDays 包装(source 内 courses/transfers 快照)。
-fn find_nearest_for_source(source: &WidgetWeekSource, today: NaiveDate, count: usize) -> Vec<NaiveDate> {
+fn find_nearest_for_source(
+    source: &WidgetWeekSource,
+    today: NaiveDate,
+    count: usize,
+) -> Vec<NaiveDate> {
     crate::widgets::week_display::find_nearest_busy_days(
         &source.table.start_date,
         source.display.actual_week,

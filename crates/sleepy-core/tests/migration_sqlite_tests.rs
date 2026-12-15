@@ -47,10 +47,16 @@ fn snapshot() -> DatabaseSnapshot {
         };
         time_tables.push(database::time_table_to_row(&entity));
     }
-    let courses = [(10, 2, 18), (11, 2, 7), (12, 3, 25), (13, 4, -1), (14, 5, 3)]
-        .iter()
-        .map(|(id, table_id, end_week)| database::course_to_row(&course(*id, *table_id, *end_week)))
-        .collect();
+    let courses = [
+        (10, 2, 18),
+        (11, 2, 7),
+        (12, 3, 25),
+        (13, 4, -1),
+        (14, 5, 3),
+    ]
+    .iter()
+    .map(|(id, table_id, end_week)| database::course_to_row(&course(*id, *table_id, *end_week)))
+    .collect();
     DatabaseSnapshot {
         period_tables: vec![database::period_table_to_row(&PeriodTable {
             id: 9,
@@ -131,14 +137,29 @@ fn verify(merge: bool, local_tables: bool) {
         );
         assert_eq!(actual.start_date, row.start_date);
         assert_eq!(actual.period_table_id, Some(imported_period.id));
-        assert_eq!(actual.is_default, if merge && local_tables { false } else { row.is_default });
+        assert_eq!(
+            actual.is_default,
+            if merge && local_tables {
+                false
+            } else {
+                row.is_default
+            }
+        );
         assert_eq!(
             actual.reminder_enabled,
-            if merge && local_tables { false } else { row.reminder_enabled }
+            if merge && local_tables {
+                false
+            } else {
+                row.reminder_enabled
+            }
         );
         assert_eq!(
             actual.reminder_override,
-            if merge && local_tables { None } else { row.reminder_override }
+            if merge && local_tables {
+                None
+            } else {
+                row.reminder_override
+            }
         );
         if !merge {
             assert_eq!(actual.id, row.id);
@@ -192,13 +213,21 @@ fn verify(merge: bool, local_tables: bool) {
             "Course 10"
         );
         assert_eq!(
-            PeriodTableDao::get_all(&daos).iter().find(|p| p.id == 9).unwrap().name,
+            PeriodTableDao::get_all(&daos)
+                .iter()
+                .find(|p| p.id == 9)
+                .unwrap()
+                .name,
             "Local periods"
         );
     }
     // 源快照不被修改
     assert_eq!(
-        backup.time_tables.iter().map(|t| t.max_week).collect::<Vec<_>>(),
+        backup
+            .time_tables
+            .iter()
+            .map(|t| t.max_week)
+            .collect::<Vec<_>>(),
         vec![0, -3, 20, 0, 0]
     );
 }
@@ -255,19 +284,44 @@ fn collect_roundtrips_real_schema_rows() {
     let conn = open();
     let daos = SqliteDaos::new(&conn);
     let mut write = SqliteDaos::new(&conn);
-    PeriodTableDao::insert(&mut write, PeriodTable {
-        name: "作息".into(), time_json: "[{}]".into(), created_at: 1, updated_at: 2,
-        ..Default::default()
-    });
-    TimeTableDao::insert(&mut write, TimeTable {
-        name: "表".into(), start_date: "2026-09-01".into(), time_json: "[]".into(),
-        created_at: 3, ..Default::default()
-    });
-    CourseDao::insert(&mut write, Course { id: 0, ..course(0, 1, 16) });
-    ImportDraftDao::upsert(&mut write, ImportDraft {
-        id: "d".into(), payload_json: "{}".into(), created_at: 4, updated_at: 5,
-        source_type: "s".into(), source_url: "u".into(),
-    });
+    PeriodTableDao::insert(
+        &mut write,
+        PeriodTable {
+            name: "作息".into(),
+            time_json: "[{}]".into(),
+            created_at: 1,
+            updated_at: 2,
+            ..Default::default()
+        },
+    );
+    TimeTableDao::insert(
+        &mut write,
+        TimeTable {
+            name: "表".into(),
+            start_date: "2026-09-01".into(),
+            time_json: "[]".into(),
+            created_at: 3,
+            ..Default::default()
+        },
+    );
+    CourseDao::insert(
+        &mut write,
+        Course {
+            id: 0,
+            ..course(0, 1, 16)
+        },
+    );
+    ImportDraftDao::upsert(
+        &mut write,
+        ImportDraft {
+            id: "d".into(),
+            payload_json: "{}".into(),
+            created_at: 4,
+            updated_at: 5,
+            source_type: "s".into(),
+            source_url: "u".into(),
+        },
+    );
     drop(write);
 
     let snapshot = database::collect(&daos, &daos, &daos, &daos);
@@ -306,10 +360,16 @@ fn collect_preserves_drifted_irregular_time_column_from_real_schema() {
     let snapshot = database::collect(&daos, &daos, &daos, &daos);
     let row10 = snapshot.courses.iter().find(|c| c.id == 10).unwrap();
     assert!(!row10.own_time);
-    assert!(row10.is_irregular_time, "isIrregularTime 独立列 1 必须原样进 DTO");
+    assert!(
+        row10.is_irregular_time,
+        "isIrregularTime 独立列 1 必须原样进 DTO"
+    );
     let row11 = snapshot.courses.iter().find(|c| c.id == 11).unwrap();
     assert!(row11.own_time);
-    assert!(!row11.is_irregular_time, "isIrregularTime 独立列 0 必须原样进 DTO");
+    assert!(
+        !row11.is_irregular_time,
+        "isIrregularTime 独立列 0 必须原样进 DTO"
+    );
 }
 
 #[test]

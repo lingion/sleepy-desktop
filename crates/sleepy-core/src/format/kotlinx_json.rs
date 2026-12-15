@@ -220,7 +220,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn fail<T>(&self, message: &str) -> Result<T, String> {
-        Err(format!("Unexpected JSON token at offset {}: {}", self.pos, message))
+        Err(format!(
+            "Unexpected JSON token at offset {}: {}",
+            self.pos, message
+        ))
     }
 
     /// consumeNextToken(expected: Char)(StringJsonLexer.kt:59)。
@@ -317,16 +320,13 @@ impl<'a> Lexer<'a> {
                     self.pos += esc.len_utf8();
                     if esc == 'u' {
                         let code = self.read_hex4()?;
-                        if (0xD800..=0xDBFF).contains(&code)
-                            && self.rest().starts_with("\\u")
-                        {
+                        if (0xD800..=0xDBFF).contains(&code) && self.rest().starts_with("\\u") {
                             // 高代理 + 后续 \u 低代理 → 合成(Kotlin 代理对即一个字符)
                             let save = self.pos;
                             self.pos += 2;
                             let low = self.read_hex4()?;
                             if (0xDC00..=0xDFFF).contains(&low) {
-                                let combined =
-                                    0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                let combined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
                                 out.push(char::from_u32(combined).unwrap_or('\u{FFFD}'));
                             } else {
                                 // 非低代理: 高代理孤立占位, 回退让下轮正常处理该转义

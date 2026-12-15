@@ -179,10 +179,7 @@ impl Course {
         if self.is_irregular_node {
             return self.clone();
         }
-        if !self.own_time
-            || self.start_time.trim().is_empty()
-            || self.end_time.trim().is_empty()
-        {
+        if !self.own_time || self.start_time.trim().is_empty() || self.end_time.trim().is_empty() {
             return self.clone();
         }
         let Some((start_node, step)) =
@@ -224,9 +221,7 @@ pub fn decode_selected_weeks(raw: &str) -> Option<Vec<i32>> {
     }
     let mut set: Vec<i32> = raw
         .split(',')
-        .filter_map(|part| {
-            crate::format::kotlin_to_int(part.trim()).filter(|w| *w > 0)
-        })
+        .filter_map(|part| crate::format::kotlin_to_int(part.trim()).filter(|w| *w > 0))
         .collect();
     set.sort_unstable();
     set.dedup();
@@ -311,7 +306,11 @@ impl TimeTable {
     /// nodesPerDay/timeJson(按日 effectiveTimeJson)/smartConfigJson 以所绑
     /// periodTable 覆盖; 未绑定或 None → 原样返回(读兼容列)。
     /// 课程行 startNode/step 不因水合而变。
-    pub fn hydrated_with(&self, period_table: Option<&PeriodTable>, date: chrono::NaiveDate) -> TimeTable {
+    pub fn hydrated_with(
+        &self,
+        period_table: Option<&PeriodTable>,
+        date: chrono::NaiveDate,
+    ) -> TimeTable {
         match period_table {
             None => self.clone(),
             Some(p) => TimeTable {
@@ -364,9 +363,10 @@ impl TimeTable {
             Some(_) => crate::wakeup::compat::orgjson::opt_string_ordered(&snapshot, &order, key),
         };
         let nodes = match snapshot.get("n") {
-            Some(serde_json::Value::Number(n)) => {
-                n.as_i64().map(|i| i as i32).unwrap_or_else(|| n.as_f64().map(|f| f as i32).unwrap_or(self.nodes_per_day))
-            }
+            Some(serde_json::Value::Number(n)) => n
+                .as_i64()
+                .map(|i| i as i32)
+                .unwrap_or_else(|| n.as_f64().map(|f| f as i32).unwrap_or(self.nodes_per_day)),
             Some(serde_json::Value::String(s)) => {
                 crate::format::kotlin_to_int(s).unwrap_or(self.nodes_per_day)
             }

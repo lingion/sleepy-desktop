@@ -31,7 +31,11 @@ fn ucas_parse(source: &str) -> Vec<Course> {
 }
 
 fn detail_section(url: &str, html: &str) -> String {
-    format!("{}{url}-->\n{html}\n{}\n", ucas::DETAIL_MARKER_OPEN, ucas::DETAIL_MARKER_CLOSE)
+    format!(
+        "{}{url}-->\n{html}\n{}\n",
+        ucas::DETAIL_MARKER_OPEN,
+        ucas::DETAIL_MARKER_CLOSE
+    )
 }
 
 fn typed(mut c: Course, ty: i32) -> Course {
@@ -48,7 +52,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 continue;
             }
             for node in r.start_node..=r.end_node {
-                out.push(format!("{}|{}|{}|{}|{node}|{week}", r.name, r.teacher, r.room, r.day));
+                out.push(format!(
+                    "{}|{}|{}|{}|{node}|{week}",
+                    r.name, r.teacher, r.room, r.day
+                ));
             }
         }
     }
@@ -68,8 +75,15 @@ fn ucas_grid_no_provisional_courses() {
     let json_courses = ucas_parse(&fixture);
     assert_eq!(json_courses, select_best(&fixture, Some("ucas")).0);
     let school = sleepy_jw::catalog::School::new("T", "协议回归", "", Some("ucas"));
-    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot { school, courses: json_courses.clone(), ..Default::default() };
-    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(&sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot)).unwrap();
+    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot {
+        school,
+        courses: json_courses.clone(),
+        ..Default::default()
+    };
+    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(
+        &sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot),
+    )
+    .unwrap();
     assert_eq!(json_courses, restored.courses);
 }
 
@@ -78,7 +92,9 @@ fn ucas_grid_no_provisional_courses() {
 fn ucas_html_page_shape() {
     let out = parser_for("ucas", &html_fixture()).unwrap();
     assert!(out.confidence >= 90);
-    assert!(out.matched_features.contains(&"href:/course/coursetime/".to_string()));
+    assert!(out
+        .matched_features
+        .contains(&"href:/course/coursetime/".to_string()));
 }
 
 // 基线: parses UCAS JSON courseTimeList with bitmap weeks and nodes。
@@ -86,11 +102,18 @@ fn ucas_html_page_shape() {
 fn ucas_json_bitmap_weeks_nodes() {
     let out = parser_for("ucas", &json_fixture()).unwrap();
     assert_eq!(95, out.confidence);
-    assert!(out.matched_features.contains(&"json:courseTimeList".to_string()));
-    assert!(out.matched_features.contains(&"json:selectedCourse".to_string()));
+    assert!(out
+        .matched_features
+        .contains(&"json:courseTimeList".to_string()));
+    assert!(out
+        .matched_features
+        .contains(&"json:selectedCourse".to_string()));
     let courses = out.courses;
     assert_eq!(3, courses.len());
-    let theory = courses.iter().find(|c| c.name == "新时代中国特色社会主义理论与实践").expect("理论");
+    let theory = courses
+        .iter()
+        .find(|c| c.name == "新时代中国特色社会主义理论与实践")
+        .expect("理论");
     assert_eq!(1, theory.day);
     assert_eq!(1, theory.start_node);
     assert_eq!(2, theory.end_node);
@@ -98,7 +121,10 @@ fn ucas_json_bitmap_weeks_nodes() {
     assert_eq!(16, theory.end_week);
     assert_eq!(0, theory.course_type);
     assert_eq!("教学楼A101", theory.room);
-    let arch = courses.iter().find(|c| c.name == "计算机体系结构").expect("体系结构");
+    let arch = courses
+        .iter()
+        .find(|c| c.name == "计算机体系结构")
+        .expect("体系结构");
     assert_eq!(3, arch.day);
     assert_eq!(10, arch.start_node);
     assert_eq!(11, arch.end_node);
@@ -117,13 +143,23 @@ fn ucas_json_bitmap_weeks_nodes() {
 // 基线: UCAS JSON parser skips courseTimeList entries with invalid bitmap。
 #[test]
 fn ucas_json_invalid_bitmap_skipped() {
-    assert!(ucas_parse(&json_fixture()).iter().all(|c| c.name != "无效条目"));
+    assert!(ucas_parse(&json_fixture())
+        .iter()
+        .all(|c| c.name != "无效条目"));
 }
 
 // 基线: UCAS parser decodes dayBits to day per ldiex dictionary。
 #[test]
 fn ucas_daybits_dictionary_full_coverage() {
-    let samples = [("周一", "10"), ("周二", "100"), ("周三", "110"), ("周四", "1000"), ("周五", "1010"), ("周六", "1100"), ("周日", "1110")];
+    let samples = [
+        ("周一", "10"),
+        ("周二", "100"),
+        ("周三", "110"),
+        ("周四", "1000"),
+        ("周五", "1010"),
+        ("周六", "1100"),
+        ("周日", "1110"),
+    ];
     for (i, (label, day_bits)) in samples.iter().enumerate() {
         let time_int = i32::from_str_radix(&format!("{day_bits}000000000001"), 2).unwrap();
         let json = format!("{{\"courseTimeList\":[{{\"courseName\":\"x\",\"coursePlace\":\"\",\"courseWeek\":1,\"courseTime\":{time_int}}}]}}");
@@ -137,7 +173,10 @@ fn ucas_daybits_dictionary_full_coverage() {
 #[test]
 fn ucas_neither_anchor_empty() {
     assert_eq!(0, ucas_parse("nothing relevant").len());
-    assert_eq!(0, parser_for("ucas", "nothing relevant").unwrap().confidence);
+    assert_eq!(
+        0,
+        parser_for("ucas", "nothing relevant").unwrap().confidence
+    );
 }
 
 // 基线: UCAS parser handles malformed JSON gracefully and falls back。
@@ -153,10 +192,16 @@ fn ucas_combined_holey_weeks() {
     let combined = format!(
         "{}{}",
         html_fixture(),
-        detail_section("https://xkcts.ucas.ac.cn:8443/course/coursetime/313611", &res("coursetime-multi.sample.html"))
+        detail_section(
+            "https://xkcts.ucas.ac.cn:8443/course/coursetime/313611",
+            &res("coursetime-multi.sample.html")
+        )
     );
     let courses = ucas_parse(&combined);
-    let tue: Vec<&Course> = courses.iter().filter(|c| c.name == "网络攻防基础" && c.day == 2).collect();
+    let tue: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "网络攻防基础" && c.day == 2)
+        .collect();
     assert_eq!(2, tue.len());
     assert_eq!(10, tue[0].start_node);
     assert_eq!(11, tue[0].end_node);
@@ -168,14 +213,19 @@ fn ucas_combined_holey_weeks() {
     assert_eq!(0, tue[1].course_type);
     assert_eq!("实验楼207", tue[0].room);
     assert_eq!("实验楼207", tue[1].room);
-    let sun: Vec<&Course> = courses.iter().filter(|c| c.name == "网络攻防基础" && c.day == 7).collect();
+    let sun: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "网络攻防基础" && c.day == 7)
+        .collect();
     assert_eq!(1, sun.len());
     assert_eq!(10, sun[0].start_node);
     assert_eq!(11, sun[0].end_node);
     assert_eq!(3, sun[0].start_week);
     assert_eq!(3, sun[0].end_week);
     assert_eq!("实验楼207", sun[0].room);
-    assert!(courses.iter().all(|c| !(c.name == "网络攻防基础" && c.day == 4)));
+    assert!(courses
+        .iter()
+        .all(|c| !(c.name == "网络攻防基础" && c.day == 4)));
     assert!(courses.iter().all(|c| c.name != "羽毛球"));
 }
 
@@ -185,7 +235,10 @@ fn ucas_continuous_weeks_room_enriched() {
     let combined = format!(
         "{}{}",
         html_fixture(),
-        detail_section("https://xkcts.ucas.ac.cn:8443/course/coursetime/315751", &res("coursetime-continuous.sample.html"))
+        detail_section(
+            "https://xkcts.ucas.ac.cn:8443/course/coursetime/315751",
+            &res("coursetime-continuous.sample.html")
+        )
     );
     let courses = ucas_parse(&combined);
     let theory: Vec<&Course> = courses
@@ -199,7 +252,9 @@ fn ucas_continuous_weeks_room_enriched() {
     assert_eq!(10, theory[0].end_week);
     assert_eq!(0, theory[0].course_type);
     assert_eq!("教一楼107", theory[0].room);
-    assert!(courses.iter().all(|c| !(c.name == "计算机体系结构" && c.day == 6)));
+    assert!(courses
+        .iter()
+        .all(|c| !(c.name == "计算机体系结构" && c.day == 6)));
 }
 
 // 基线: parity week runs collapse to a single odd or even course。
@@ -240,7 +295,10 @@ fn ucas_malformed_detail_no_placeholder() {
     let combined = format!(
         "{}{}",
         html_fixture(),
-        detail_section("https://xkcts.ucas.ac.cn:8443/course/coursetime/999999", "<html><body>无标签内容</body></html>")
+        detail_section(
+            "https://xkcts.ucas.ac.cn:8443/course/coursetime/999999",
+            "<html><body>无标签内容</body></html>"
+        )
     );
     assert!(ucas_parse(&combined).is_empty());
 }
@@ -254,7 +312,11 @@ fn ucas_unknown_course_detail_ignored() {
         <tr><th>上课地点</th><td>教室A</td></tr>\
         <tr><th>上课周次</th><td>1、2、3</td></tr>\
         </tbody></table></body></html>";
-    let combined = format!("{}{}", html_fixture(), detail_section("https://xkcts.ucas.ac.cn:8443/course/coursetime/1", detail));
+    let combined = format!(
+        "{}{}",
+        html_fixture(),
+        detail_section("https://xkcts.ucas.ac.cn:8443/course/coursetime/1", detail)
+    );
     assert!(ucas_parse(&combined).is_empty());
 }
 
@@ -263,20 +325,30 @@ fn ucas_unknown_course_detail_ignored() {
 fn ucas_extract_detail_urls() {
     let urls = ucas::extract_detail_urls(&html_fixture());
     assert!(!urls.is_empty());
-    assert!(urls.iter().all(|u| u.starts_with("https://xkcts.ucas.ac.cn:8443/course/coursetime/")));
+    assert!(urls
+        .iter()
+        .all(|u| u.starts_with("https://xkcts.ucas.ac.cn:8443/course/coursetime/")));
     let mut dedup = urls.clone();
     dedup.sort();
     dedup.dedup();
     assert_eq!(urls.len(), dedup.len());
-    let relative = ucas::extract_detail_urls("<a href='/course/coursetime/315751'>x</a><a href=\"/course/coursetime/315751\">y</a>");
-    assert_eq!(vec!["https://xkcts.ucas.ac.cn:8443/course/coursetime/315751".to_string()], relative);
+    let relative = ucas::extract_detail_urls(
+        "<a href='/course/coursetime/315751'>x</a><a href=\"/course/coursetime/315751\">y</a>",
+    );
+    assert_eq!(
+        vec!["https://xkcts.ucas.ac.cn:8443/course/coursetime/315751".to_string()],
+        relative
+    );
 }
 
 // 基线: splitWeekRuns covers parity gaps and mixed steps。
 #[test]
 fn ucas_split_week_runs_table() {
     let cases: Vec<(Vec<i32>, Vec<(i32, i32, i32)>)> = vec![
-        (vec![2, 3, 4, 5, 7, 8, 9, 10, 11, 12], vec![(2, 5, 0), (7, 12, 0)]),
+        (
+            vec![2, 3, 4, 5, 7, 8, 9, 10, 11, 12],
+            vec![(2, 5, 0), (7, 12, 0)],
+        ),
         (vec![2, 4, 6, 8], vec![(2, 8, 2)]),
         (vec![1, 3, 5], vec![(1, 5, 1)]),
         (vec![3], vec![(3, 3, 0)]),
@@ -294,8 +366,14 @@ fn ucas_split_week_runs_table() {
 fn ucas_parse_number_list_forms() {
     assert_eq!(vec![2, 3, 4], ucas::parse_number_list("2、3、4"));
     assert_eq!(vec![1, 3], ucas::parse_number_list("1，3"));
-    assert_eq!((1..=16).collect::<Vec<i32>>(), ucas::parse_number_list("1-16"));
-    assert_eq!((1..=16).collect::<Vec<i32>>(), ucas::parse_number_list("1~16"));
+    assert_eq!(
+        (1..=16).collect::<Vec<i32>>(),
+        ucas::parse_number_list("1-16")
+    );
+    assert_eq!(
+        (1..=16).collect::<Vec<i32>>(),
+        ucas::parse_number_list("1~16")
+    );
     assert_eq!(vec![3], ucas::parse_number_list("3"));
     assert!(ucas::parse_number_list("无周次").is_empty());
 }
@@ -319,7 +397,11 @@ fn ucas_json_holey_bitmap_runs() {
 fn ucas_real_0906_recognized_no_weeks() {
     let html = res("person-schedule.real-0906.html");
     let out = parser_for("ucas", &html).unwrap();
-    assert!(out.confidence >= 90, "confidence 应 >=90, got {}", out.confidence);
+    assert!(
+        out.confidence >= 90,
+        "confidence 应 >=90, got {}",
+        out.confidence
+    );
     assert!(out.courses.is_empty());
 }
 
@@ -340,26 +422,52 @@ fn ucas_real_0908_combined_exact_weeks() {
         combined.push('\n');
     }
     let out = parser_for("ucas", &combined).unwrap();
-    assert!(out.confidence >= 90, "confidence 应 >=90, got {}", out.confidence);
+    assert!(
+        out.confidence >= 90,
+        "confidence 应 >=90, got {}",
+        out.confidence
+    );
     let courses = out.courses;
     assert!(courses.len() >= 11, "课程数应 >=11, got {}", courses.len());
     let web_sec: Vec<&Course> = courses.iter().filter(|c| c.name == "Web安全技术").collect();
-    assert!(web_sec.len() >= 4, "Web安全技术 应有多段: {}", web_sec.len());
-    let mut tue_runs: Vec<i32> = web_sec.iter().filter(|c| c.day == 2).map(|c| c.start_week * 100 + c.end_week).collect();
+    assert!(
+        web_sec.len() >= 4,
+        "Web安全技术 应有多段: {}",
+        web_sec.len()
+    );
+    let mut tue_runs: Vec<i32> = web_sec
+        .iter()
+        .filter(|c| c.day == 2)
+        .map(|c| c.start_week * 100 + c.end_week)
+        .collect();
     tue_runs.sort();
     assert_eq!(vec![205, 712], tue_runs);
-    let mut thu_runs: Vec<i32> = web_sec.iter().filter(|c| c.day == 4).map(|c| c.start_week * 100 + c.end_week).collect();
+    let mut thu_runs: Vec<i32> = web_sec
+        .iter()
+        .filter(|c| c.day == 4)
+        .map(|c| c.start_week * 100 + c.end_week)
+        .collect();
     thu_runs.sort();
     assert_eq!(vec![204, 611], thu_runs);
     let sun = web_sec.iter().find(|c| c.day == 7).expect("周日");
     assert_eq!(3, sun.start_week);
     assert_eq!(3, sun.end_week);
-    let arch = courses.iter().find(|c| c.name == "计算机体系结构").expect("体系结构");
+    let arch = courses
+        .iter()
+        .find(|c| c.name == "计算机体系结构")
+        .expect("体系结构");
     assert_eq!(1, arch.day);
     assert_eq!(2, arch.start_week);
     assert_eq!(20, arch.end_week);
-    let provisional: Vec<&Course> = courses.iter().filter(|c| c.start_week == 1 && c.end_week == 16).collect();
-    assert!(provisional.is_empty(), "不应有占位周次课: {:?}", provisional.iter().map(|c| &c.name).collect::<Vec<_>>());
+    let provisional: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.start_week == 1 && c.end_week == 16)
+        .collect();
+    assert!(
+        provisional.is_empty(),
+        "不应有占位周次课: {:?}",
+        provisional.iter().map(|c| &c.name).collect::<Vec<_>>()
+    );
 }
 
 // 基线: real 0908 grid alone requires its detail pages。
@@ -374,7 +482,9 @@ fn ucas_real_0906_urls_match_ids() {
     let urls = ucas::extract_detail_urls(&res("person-schedule.real-0906.html"));
     assert_eq!(12, urls.len());
     assert!(urls.iter().any(|u| u.ends_with("/coursetime/313611")));
-    assert!(urls.iter().all(|u| u.starts_with("https://xkcts.ucas.ac.cn:8443/course/coursetime/")));
+    assert!(urls
+        .iter()
+        .all(|u| u.starts_with("https://xkcts.ucas.ac.cn:8443/course/coursetime/")));
 }
 
 // ══ JwUcasExplicitPeriodTest 4 例 ══
@@ -391,7 +501,12 @@ fn explicit_detail(nodes: &str) -> String {
 fn explicit_grid(nodes: &[i32]) -> String {
     format!(
         "<table><thead><tr><th>节次/星期</th></tr></thead><tbody>{}</tbody></table>",
-        nodes.iter().map(|n| format!("<tr><th>{n}</th><td><a href='/course/coursetime/1'>专题</a></td></tr>")).collect::<String>()
+        nodes
+            .iter()
+            .map(|n| format!(
+                "<tr><th>{n}</th><td><a href='/course/coursetime/1'>专题</a></td></tr>"
+            ))
+            .collect::<String>()
     )
 }
 
@@ -443,7 +558,10 @@ fn ucas_resource_boundary_accepted() {
 fn ucas_invalid_details_no_provisional_weeks() {
     for nodes in ["0", "-1", "367", "35-34", "2147483648", "35、待定"] {
         assert!(ucas_parse(&explicit_detail(nodes)).is_empty(), "{nodes}");
-        assert!(ucas_parse(&explicit_combined(&[35], nodes)).is_empty(), "{nodes}");
+        assert!(
+            ucas_parse(&explicit_combined(&[35], nodes)).is_empty(),
+            "{nodes}"
+        );
     }
 }
 
@@ -497,7 +615,14 @@ fn ucas_json_sparse_node_week_combinations() {
 fn ucas_standalone_panels_names_sparse_repeated() {
     let source = format!(
         "{}{}",
-        occ_detail("甲&amp;乙", &format!("{}{}", occ_block("1、3、4", "A", "1、3", "一"), occ_block("1、3、4", "B", "8、10", "一"))),
+        occ_detail(
+            "甲&amp;乙",
+            &format!(
+                "{}{}",
+                occ_block("1、3、4", "A", "1、3", "一"),
+                occ_block("1、3、4", "B", "8、10", "一")
+            )
+        ),
         occ_detail("丙", &occ_block("2", "C", "6", "日"))
     );
     let mut expected: Vec<String> = Vec::new();
@@ -525,7 +650,14 @@ fn ucas_detail_identity_link_id_arrangements() {
         &[
             (
                 "https://xkcts.ucas.ac.cn:8443/course/coursetime/1".to_string(),
-                occ_detail("同名", &format!("{}{}", occ_block("1", "A", "1", "一"), occ_block("1", "B", "3", "一"))),
+                occ_detail(
+                    "同名",
+                    &format!(
+                        "{}{}",
+                        occ_block("1", "A", "1", "一"),
+                        occ_block("1", "B", "3", "一")
+                    ),
+                ),
             ),
             (
                 "https://xkcts.ucas.ac.cn:8443/course/coursetime/2".to_string(),
@@ -534,7 +666,11 @@ fn ucas_detail_identity_link_id_arrangements() {
         ],
     );
     assert_eq!(
-        vec!["同名||A|1|1|1".to_string(), "同名||B|1|1|3".to_string(), "同名||C|1|1|5".to_string()],
+        vec![
+            "同名||A|1|1|1".to_string(),
+            "同名||B|1|1|3".to_string(),
+            "同名||C|1|1|5".to_string()
+        ],
         occurrences(&ucas_parse(&source))
     );
 }
@@ -545,7 +681,12 @@ fn ucas_malformed_no_manufactured_weeks() {
     let html = occ_grid(&[(1, vec![(1, "甲")])]);
     assert!(ucas_parse(&html).is_empty());
     assert!(select_best(&html, Some("ucas")).0.is_empty());
-    for (nodes, weeks) in [("-1、2", "1"), ("1", "-1、2"), ("1", "2、待定"), ("1", "1-367")] {
+    for (nodes, weeks) in [
+        ("-1、2", "1"),
+        ("1", "-1、2"),
+        ("1", "2、待定"),
+        ("1", "1-367"),
+    ] {
         let combined = ucas::combine(
             &html,
             &[(
@@ -560,10 +701,20 @@ fn ucas_malformed_no_manufactured_weeks() {
 // 基线: UCAS bitmaps require integers and standalone JSON arrays keep every item。
 #[test]
 fn ucas_bitmaps_integers_only_array_items() {
-    let valid = "{\"courseName\":\"甲\",\"coursePlace\":\"A\",\"courseWeek\":1,\"courseTime\":8193}";
-    assert_eq!(vec!["甲||A|1|1|1".to_string()], occurrences(&ucas_parse(&format!("[{valid}]"))));
-    for bad in [valid.replace("8193", "8193.5"), valid.replace("8193", "4294975489")] {
-        assert!(ucas_parse(&format!("{{\"courseTimeList\":[{bad}]}}")).is_empty(), "{bad}");
+    let valid =
+        "{\"courseName\":\"甲\",\"coursePlace\":\"A\",\"courseWeek\":1,\"courseTime\":8193}";
+    assert_eq!(
+        vec!["甲||A|1|1|1".to_string()],
+        occurrences(&ucas_parse(&format!("[{valid}]")))
+    );
+    for bad in [
+        valid.replace("8193", "8193.5"),
+        valid.replace("8193", "4294975489"),
+    ] {
+        assert!(
+            ucas_parse(&format!("{{\"courseTimeList\":[{bad}]}}")).is_empty(),
+            "{bad}"
+        );
     }
 }
 
@@ -578,19 +729,100 @@ fn ucas_eleven_real_pages_complete_occurrences() {
         days: Vec<(i32, Vec<i32>)>,
     }
     let range = |a: i32, b: i32| (a..=b).collect::<Vec<i32>>();
-    let concat = |mut a: Vec<i32>, b: Vec<i32>| { a.extend(b); a };
+    let concat = |mut a: Vec<i32>, b: Vec<i32>| {
+        a.extend(b);
+        a
+    };
     let expected = vec![
-        Expected { id: "313613", name: "Web安全技术", room: "教一楼009", nodes: (3, 4), days: vec![(2, concat(vec![2, 3, 4, 5], range(7, 12))), (4, concat(vec![2, 3, 4], range(6, 11))), (7, vec![3])] },
-        Expected { id: "313853", name: "操作系统高级教程", room: "教一楼107", nodes: (7, 8), days: vec![(1, range(2, 18)), (3, concat(vec![2, 3, 4, 5], range(7, 18))), (6, vec![6])] },
-        Expected { id: "314215", name: "计算机体系结构", room: "教一楼107", nodes: (10, 12), days: vec![(1, range(2, 20))] },
-        Expected { id: "315574", name: "学术道德与学术写作规范-分论", room: "教一楼002", nodes: (10, 11), days: vec![(5, vec![2, 3, 6, 7, 8])] },
-        Expected { id: "315601", name: "婚姻与继承法", room: "教一楼417", nodes: (10, 12), days: vec![(3, concat(vec![2, 3, 4, 5], range(7, 12)))] },
-        Expected { id: "315625", name: "学术道德与学术写作规范-通论", room: "教一楼208", nodes: (5, 6), days: vec![(2, range(13, 17))] },
-        Expected { id: "315663", name: "羽毛球", room: "运动场东区体育馆-篮球", nodes: (1, 2), days: vec![(5, range(2, 16))] },
-        Expected { id: "315751", name: "新时代中国特色社会主义理论与实践", room: "教一楼002", nodes: (1, 4), days: vec![(1, range(2, 10))] },
-        Expected { id: "315821", name: "自然辩证法概论", room: "教一楼002", nodes: (10, 13), days: vec![(4, range(2, 11))] },
-        Expected { id: "316019", name: "机器学习", room: "教一楼207", nodes: (5, 7), days: vec![(5, range(2, 20))] },
-        Expected { id: "319037", name: "生成式模型与科学智能应用", room: "教二楼204", nodes: (7, 8), days: vec![(2, concat(vec![2, 3, 4, 5], range(7, 12))), (4, concat(vec![2, 3, 4], range(6, 11))), (7, vec![3])] },
+        Expected {
+            id: "313613",
+            name: "Web安全技术",
+            room: "教一楼009",
+            nodes: (3, 4),
+            days: vec![
+                (2, concat(vec![2, 3, 4, 5], range(7, 12))),
+                (4, concat(vec![2, 3, 4], range(6, 11))),
+                (7, vec![3]),
+            ],
+        },
+        Expected {
+            id: "313853",
+            name: "操作系统高级教程",
+            room: "教一楼107",
+            nodes: (7, 8),
+            days: vec![
+                (1, range(2, 18)),
+                (3, concat(vec![2, 3, 4, 5], range(7, 18))),
+                (6, vec![6]),
+            ],
+        },
+        Expected {
+            id: "314215",
+            name: "计算机体系结构",
+            room: "教一楼107",
+            nodes: (10, 12),
+            days: vec![(1, range(2, 20))],
+        },
+        Expected {
+            id: "315574",
+            name: "学术道德与学术写作规范-分论",
+            room: "教一楼002",
+            nodes: (10, 11),
+            days: vec![(5, vec![2, 3, 6, 7, 8])],
+        },
+        Expected {
+            id: "315601",
+            name: "婚姻与继承法",
+            room: "教一楼417",
+            nodes: (10, 12),
+            days: vec![(3, concat(vec![2, 3, 4, 5], range(7, 12)))],
+        },
+        Expected {
+            id: "315625",
+            name: "学术道德与学术写作规范-通论",
+            room: "教一楼208",
+            nodes: (5, 6),
+            days: vec![(2, range(13, 17))],
+        },
+        Expected {
+            id: "315663",
+            name: "羽毛球",
+            room: "运动场东区体育馆-篮球",
+            nodes: (1, 2),
+            days: vec![(5, range(2, 16))],
+        },
+        Expected {
+            id: "315751",
+            name: "新时代中国特色社会主义理论与实践",
+            room: "教一楼002",
+            nodes: (1, 4),
+            days: vec![(1, range(2, 10))],
+        },
+        Expected {
+            id: "315821",
+            name: "自然辩证法概论",
+            room: "教一楼002",
+            nodes: (10, 13),
+            days: vec![(4, range(2, 11))],
+        },
+        Expected {
+            id: "316019",
+            name: "机器学习",
+            room: "教一楼207",
+            nodes: (5, 7),
+            days: vec![(5, range(2, 20))],
+        },
+        Expected {
+            id: "319037",
+            name: "生成式模型与科学智能应用",
+            room: "教二楼204",
+            nodes: (7, 8),
+            days: vec![
+                (2, concat(vec![2, 3, 4, 5], range(7, 12))),
+                (4, concat(vec![2, 3, 4], range(6, 11))),
+                (7, vec![3]),
+            ],
+        },
     ];
     let mut all_expected: Vec<String> = Vec::new();
     let mut detail_pages: Vec<(String, String)> = Vec::new();
@@ -607,11 +839,17 @@ fn ucas_eleven_real_pages_complete_occurrences() {
         rows.sort();
         assert_eq!(rows, occurrences(&ucas_parse(&html)), "{}", e.id);
         all_expected.extend(rows);
-        detail_pages.push((format!("https://xkcts.ucas.ac.cn:8443/course/coursetime/{}", e.id), html));
+        detail_pages.push((
+            format!("https://xkcts.ucas.ac.cn:8443/course/coursetime/{}", e.id),
+            html,
+        ));
     }
     let grid = res("person-schedule.real-0908.html");
     all_expected.sort();
-    assert_eq!(all_expected, occurrences(&ucas_parse(&ucas::combine(&grid, &detail_pages))));
+    assert_eq!(
+        all_expected,
+        occurrences(&ucas_parse(&ucas::combine(&grid, &detail_pages)))
+    );
 }
 
 // ══ UcasDetailFetchIntegrityTest 4 例(enrichWith 纯编排面) ══
@@ -635,7 +873,11 @@ fn ucas_fetch_all_details_required() {
     let success = ucas::enrich_with(&fetch_grid(2), |_| Ok(fetch_detail())).expect("成功组合");
     assert_eq!(2, ucas::detail_sections(&success).len());
     let failed = ucas::enrich_with(&fetch_grid(2), |url| {
-        if url.ends_with("/2") { Err("offline".to_string()) } else { Ok(fetch_detail()) }
+        if url.ends_with("/2") {
+            Err("offline".to_string())
+        } else {
+            Ok(fetch_detail())
+        }
     });
     assert!(failed.is_err(), "Partial collection must fail");
 }
@@ -643,8 +885,14 @@ fn ucas_fetch_all_details_required() {
 // 基线: UCAS login response and empty detail are failures even when HTTP succeeded。
 #[test]
 fn ucas_fetch_login_empty_are_failures() {
-    for bad in ["<html><form>登录</form></html>", "<div class=\"mc-body\"><p>课程名称：甲</p></div>"] {
-        assert!(ucas::enrich_with(&fetch_grid(1), |_| Ok(bad.to_string())).is_err(), "{bad}");
+    for bad in [
+        "<html><form>登录</form></html>",
+        "<div class=\"mc-body\"><p>课程名称：甲</p></div>",
+    ] {
+        assert!(
+            ucas::enrich_with(&fetch_grid(1), |_| Ok(bad.to_string())).is_err(),
+            "{bad}"
+        );
     }
 }
 

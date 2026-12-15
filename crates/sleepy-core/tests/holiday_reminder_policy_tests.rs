@@ -2,9 +2,7 @@
 //! sleepy-app desktop_holiday_policy_contract.rs 迁入 core(逐条原样, 仅换 import)。
 
 use chrono::NaiveDate;
-use sleepy_core::holiday_reminder_policy::{
-    decide, Category, HolidayPolicyInput,
-};
+use sleepy_core::holiday_reminder_policy::{decide, Category, HolidayPolicyInput};
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use std::collections::BTreeSet;
 
@@ -12,13 +10,25 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, day).unwrap()
 }
 
-fn public_holiday() -> NaiveDate { d(2026, 10, 1) }
-fn saturday() -> NaiveDate { d(2026, 10, 10) }
-fn sunday() -> NaiveDate { d(2026, 10, 11) }
-fn monday() -> NaiveDate { d(2026, 10, 12) }
+fn public_holiday() -> NaiveDate {
+    d(2026, 10, 1)
+}
+fn saturday() -> NaiveDate {
+    d(2026, 10, 10)
+}
+fn sunday() -> NaiveDate {
+    d(2026, 10, 11)
+}
+fn monday() -> NaiveDate {
+    d(2026, 10, 12)
+}
 
 fn transfer(source: NaiveDate, target: NaiveDate, seg: &str) -> HolidayTransferEntry {
-    HolidayTransferEntry { source_date: source, target_date: target, segment_id: seg.into() }
+    HolidayTransferEntry {
+        source_date: source,
+        target_date: target,
+        segment_id: seg.into(),
+    }
 }
 
 /// 安卓测试 decide 辅助同构: 默认全开、数据可用。

@@ -16,7 +16,8 @@ use sleepy_core::wakeup::compat::{self, jz, orgjson};
 fn android_orgjson_opt_string_null_is_literal_null_missing_is_empty() {
     let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
         r#"{"nul":null,"num":1,"bool":true,"str":"s","obj":{"a":1},"arr":[1,2]}"#,
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!("null", orgjson::opt_string(&map, "nul"));
     assert_eq!("", orgjson::opt_string(&map, "absent"));
     assert_eq!("1", orgjson::opt_string(&map, "num"));
@@ -33,16 +34,20 @@ fn android_helpers_name_null_stops_alias_fallback() {
     let source = r#"[{"courseName":null,"name":"真名","weekday":1,"startSection":1,"endSection":2,"weeksStr":"1-16","room":"A101","teacher":"张老师"}]"#;
     let courses = compat::parse(source, &[], false);
     assert_eq!(1, courses.len());
-    assert_eq!("null", courses[0].name,
-        "courseName=null 安卓 \"null\" 非 blank 即停; JVM 面空串继续取 name=真名");
+    assert_eq!(
+        "null", courses[0].name,
+        "courseName=null 安卓 \"null\" 非 blank 即停; JVM 面空串继续取 name=真名"
+    );
 }
 
 #[test]
 fn android_helpers_weeks_null_rejects_row_without_alias_fallback() {
     let source = r#"[{"courseName":"课","weekday":1,"startSection":1,"endSection":2,"weeksStr":null,"week":"1-16","room":"A101","teacher":"张老师"}]"#;
     let courses = compat::parse(source, &[], false);
-    assert!(courses.is_empty(),
-        "weeksStr=null 安卓 \"null\" 无周次直接拒绝; JVM 面空串继续取 week 别名产课");
+    assert!(
+        courses.is_empty(),
+        "weeksStr=null 安卓 \"null\" 无周次直接拒绝; JVM 面空串继续取 week 别名产课"
+    );
 }
 
 #[test]
@@ -51,7 +56,10 @@ fn android_helpers_room_teacher_null_stop_alias_fallback() {
     let courses = compat::parse(source, &[], false);
     assert_eq!(1, courses.len());
     assert_eq!("null", courses[0].room, "room=null 不试 classroom 别名");
-    assert_eq!("null", courses[0].teacher, "teacher=null 不试 teacherName 别名");
+    assert_eq!(
+        "null", courses[0].teacher,
+        "teacher=null 不试 teacherName 别名"
+    );
 }
 
 // ---- 抽验: jz xmu SKDD null 不做 YPSJDD 兜底 (基线 :462) ----
@@ -61,8 +69,10 @@ fn android_jz_xmu_skdd_null_does_not_fall_back_to_ypsjdd() {
     let courses = jz::parse_jz_xmu(source);
     assert_eq!(2, courses.len(), "SKZC=101 → 第 1/3 周各一课");
     for c in &courses {
-        assert_eq!("null", c.room,
-            "SKDD=null 安卓 \"null\" 非 blank 不兜底; JVM 面空串回退 YPSJDD=备用地点");
+        assert_eq!(
+            "null", c.room,
+            "SKDD=null 安卓 \"null\" 非 blank 不兜底; JVM 面空串回退 YPSJDD=备用地点"
+        );
         assert_eq!("null", c.teacher, "SKJS=null → \"null\" 教师文本");
     }
 }
@@ -77,10 +87,14 @@ fn android_unbind_snapshot_null_columns_restore_literal_null_text() {
         ..Default::default()
     };
     let unbound = table.restored_for_unbind();
-    assert_eq!("null", unbound.time_json,
-        "t=null 安卓恢复 \"null\" 文本; JVM 面保持当前值 current-t");
-    assert_eq!("null", unbound.smart_config_json,
-        "s=null 安卓恢复 \"null\" 文本; JVM 面保持 current-s");
+    assert_eq!(
+        "null", unbound.time_json,
+        "t=null 安卓恢复 \"null\" 文本; JVM 面保持当前值 current-t"
+    );
+    assert_eq!(
+        "null", unbound.smart_config_json,
+        "s=null 安卓恢复 \"null\" 文本; JVM 面保持 current-s"
+    );
 }
 
 // ---- 点 9: time_table 双参包装(容器口径不属本次, 锁不变) ----
@@ -88,8 +102,10 @@ fn android_unbind_snapshot_null_columns_restore_literal_null_text() {
 fn android_time_slot_null_clocks_become_literal_null_not_smart_default() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":null,"end":"08:45"}]"#);
     assert_eq!(1, rows.len());
-    assert_eq!("null", rows[0].start,
-        "start=null 安卓行值 \"null\"(非法时钟); JVM 面填智能默认 08:00");
+    assert_eq!(
+        "null", rows[0].start,
+        "start=null 安卓行值 \"null\"(非法时钟); JVM 面填智能默认 08:00"
+    );
     assert_eq!("08:45", rows[0].end);
 }
 
@@ -100,9 +116,14 @@ fn android_time_slot_null_clocks_become_literal_null_not_smart_default() {
 #[test]
 fn android_time_slot_container_clocks_become_compact_json_not_smart_default() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":{},"end":[]}]"#);
-    assert_eq!("{}", rows[0].start,
-        "start 为对象时安卓 optString 返回紧凑文本, JVM 面才折 fallback 08:00");
-    assert_eq!("[]", rows[0].end, "end 为数组时安卓返回紧凑文本 \"[]\"; JVM 面折 09:40");
+    assert_eq!(
+        "{}", rows[0].start,
+        "start 为对象时安卓 optString 返回紧凑文本, JVM 面才折 fallback 08:00"
+    );
+    assert_eq!(
+        "[]", rows[0].end,
+        "end 为数组时安卓返回紧凑文本 \"[]\"; JVM 面折 09:40"
+    );
 
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"a":1},"end":"08:45"}]"#);
     assert_eq!(r#"{"a":1}"#, rows[0].start, "嵌套对象 → 紧凑 JSON 文本");
@@ -114,7 +135,10 @@ fn android_time_slot_container_clocks_become_compact_json_not_smart_default() {
     assert_eq!("08:00", rows[0].start, "缺键(opt==null)才折 smart fallback");
 
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":null,"end":"08:45"}]"#);
-    assert_eq!("null", rows[0].start, "显式 null 仍 \"null\"(optstring 批口径不回退)");
+    assert_eq!(
+        "null", rows[0].start,
+        "显式 null 仍 \"null\"(optstring 批口径不回退)"
+    );
 }
 
 // 键序判别: 安卓 LinkedHashMap 插入序; serde_json 默认 Map=BTreeMap 字母序,
@@ -122,25 +146,32 @@ fn android_time_slot_container_clocks_become_compact_json_not_smart_default() {
 #[test]
 fn android_time_slot_container_object_keys_keep_insertion_order() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"z":1,"a":2},"end":"08:45"}]"#);
-    assert_eq!(r#"{"z":1,"a":2}"#, rows[0].start,
-        "安卓 JSONObject.toString 保插入序 z 前 a 后; 字母序实现输出 a 在前");
+    assert_eq!(
+        r#"{"z":1,"a":2}"#, rows[0].start,
+        "安卓 JSONObject.toString 保插入序 z 前 a 后; 字母序实现输出 a 在前"
+    );
 }
 
 // 容器内数字走 JSONObject.numberToString: Double 精确 longValue 回环
 // (1.0→1), -0 特判(-0.0→-0), 与 jw orgjson number_to_string_double 同口径。
 #[test]
 fn android_time_slot_container_numbers_use_number_to_string() {
-    let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"a":1.0,"b":-0.0,"c":1.5},"end":"08:45"}]"#);
-    assert_eq!(r#"{"a":1,"b":-0,"c":1.5}"#, rows[0].start,
-        "numberToString: 1.0→1(精确回环), -0.0→-0, 1.5→1.5");
+    let rows =
+        parse_time_slot_rows(r#"[{"node":1,"start":{"a":1.0,"b":-0.0,"c":1.5},"end":"08:45"}]"#);
+    assert_eq!(
+        r#"{"a":1,"b":-0,"c":1.5}"#, rows[0].start,
+        "numberToString: 1.0→1(精确回环), -0.0→-0, 1.5→1.5"
+    );
 }
 
 // 容器内字符串经 JSONObject.quote 安卓面: '/' 恒转义, U+2028/2029 不转义。
 #[test]
 fn android_time_slot_container_strings_use_android_quote() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":{"k":"a/b\u2028c"},"end":"08:45"}]"#);
-    assert_eq!("{\"k\":\"a\\/b\u{2028}c\"}", rows[0].start,
-        "安卓 JSONStringer.string: / → \\/, U+2028 原样");
+    assert_eq!(
+        "{\"k\":\"a\\/b\u{2028}c\"}", rows[0].start,
+        "安卓 JSONStringer.string: / → \\/, U+2028 原样"
+    );
 }
 
 // ordered_value_to_string: KeyOrder 保序面; Leaf(无排序信息)段退化 serde
@@ -148,23 +179,25 @@ fn android_time_slot_container_strings_use_android_quote() {
 // AndroidValue::java_to_string 段。
 #[test]
 fn android_orgjson_ordered_value_to_string_leaf_uses_android_scalar_semantics() {
-    let value: serde_json::Value = serde_json::from_str(
-        r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#,
-    ).unwrap();
-    assert_eq!(r#"{"a":{"x":[2,-0],"y":1},"s":"a\/b","z":1}"#,
+    let value: serde_json::Value =
+        serde_json::from_str(r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#).unwrap();
+    assert_eq!(
+        r#"{"a":{"x":[2,-0],"y":1},"s":"a\/b","z":1}"#,
         orgjson::ordered_value_to_string(&value, &orgjson::KeyOrder::Leaf),
-        "无 KeyOrder 时按 serde Map 现有遍历序(字母序), 数字/转义仍走安卓面");
+        "无 KeyOrder 时按 serde Map 现有遍历序(字母序), 数字/转义仍走安卓面"
+    );
 }
 
 // ordered_value_to_string + 解析 sidecar: 插入序完整保留(多键乱序判别)。
 #[test]
 fn android_orgjson_ordered_value_to_string_with_sidecar_keeps_insertion_order() {
-    let (value, order) = orgjson::strict_value_ordered(
-        r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#,
-    ).unwrap();
-    assert_eq!(r#"{"z":1,"a":{"y":1,"x":[2,-0]},"s":"a\/b"}"#,
+    let (value, order) =
+        orgjson::strict_value_ordered(r#"{"z":1,"a":{"y":1.0,"x":[2,-0.0]},"s":"a/b"}"#).unwrap();
+    assert_eq!(
+        r#"{"z":1,"a":{"y":1,"x":[2,-0]},"s":"a\/b"}"#,
         orgjson::ordered_value_to_string(&value, &order),
-        "sidecar 保序: z 前 a 后, 嵌套 y 前 x 后; numberToString 1.0→1, -0.0→-0");
+        "sidecar 保序: z 前 a 后, 嵌套 y 前 x 后; numberToString 1.0→1, -0.0→-0"
+    );
 }
 
 // ---- container-fold 修复轮 1: 安卓 API35 JSONArray 构造词法面(保序) ----
@@ -178,8 +211,11 @@ fn android_orgjson_ordered_value_to_string_with_sidecar_keeps_insertion_order() 
 #[test]
 fn android_time_slot_constructor_rejects_object_trailing_comma() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":"08:45",}]"#);
-    assert_eq!(12, rows.len(),
-        "对象尾逗号安卓构造抛 JSONException → 12 行智能默认; JVM 面接受 → 1 行");
+    assert_eq!(
+        12,
+        rows.len(),
+        "对象尾逗号安卓构造抛 JSONException → 12 行智能默认; JVM 面接受 → 1 行"
+    );
     assert_eq!("08:00", rows[0].start, "回退后 node1 智能默认 08:00");
 }
 
@@ -211,15 +247,21 @@ fn android_time_slot_constructor_accepts_single_quotes_and_unquoted_keys() {
 #[test]
 fn android_time_slot_constructor_array_trailing_comma_placeholder_fails_row_object() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":"08:45"},]"#);
-    assert_eq!(12, rows.len(),
-        "数组尾逗号追加 JavaNull 占位, getJSONObject 失败 → 整表回退 12 行");
+    assert_eq!(
+        12,
+        rows.len(),
+        "数组尾逗号追加 JavaNull 占位, getJSONObject 失败 → 整表回退 12 行"
+    );
 }
 
 #[test]
 fn android_time_slot_constructor_case_insensitive_literals() {
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":NULL,"end":"08:45"}]"#);
     assert_eq!(1, rows.len());
-    assert_eq!("null", rows[0].start, "NULL 忽略大小写 → JSONObject.NULL → optString \"null\"");
+    assert_eq!(
+        "null", rows[0].start,
+        "NULL 忽略大小写 → JSONObject.NULL → optString \"null\""
+    );
     let rows = parse_time_slot_rows(r#"[{"node":1,"start":"08:00","end":TRUE, "edge":null}]"#);
     assert_eq!(1, rows.len(), "TRUE 忽略大小写 → Bool(true), 不强拒");
 }
@@ -229,14 +271,20 @@ fn android_time_slot_constructor_hex_and_octal_numbers() {
     let rows = parse_time_slot_rows(r#"[{"node":0x10,"start":"08:00","end":"08:45"}]"#);
     assert_eq!(16, rows[0].node, "0x10 → 16(十六进制去前缀解析)");
     let rows = parse_time_slot_rows(r#"[{"node":010,"start":"08:00","end":"08:45"}]"#);
-    assert_eq!(8, rows[0].node, "前导 0 且长度>1 → 八进制 010 = 8; JVM 面十进制 10");
+    assert_eq!(
+        8, rows[0].node,
+        "前导 0 且长度>1 → 八进制 010 = 8; JVM 面十进制 10"
+    );
 }
 
 #[test]
 fn android_time_slot_constructor_rejects_bare_numeric_object_key() {
     let rows = parse_time_slot_rows(r#"[{1:2,"start":"08:00","end":"08:45"}]"#);
-    assert_eq!(12, rows.len(),
-        "readObject 键必须 String, 裸数字键解析成 Int → JSONException → 12 行");
+    assert_eq!(
+        12,
+        rows.len(),
+        "readObject 键必须 String, 裸数字键解析成 Int → JSONException → 12 行"
+    );
 }
 
 // ---- vts-fold: value_to_string 全仓安卓口径收口判别锁 ----
@@ -251,12 +299,19 @@ fn android_orgjson_value_to_string_scalar_double_uses_double_to_string() {
     use serde_json::json;
     assert_eq!("1.0", orgjson::value_to_string(&json!(1.0)));
     assert_eq!("-0.0", orgjson::value_to_string(&json!(-0.0)));
-    assert_eq!("1.0E21", orgjson::value_to_string(&json!(1e21)),
-        "Java Double.toString 科学计数; serde 面 1e21 红");
+    assert_eq!(
+        "1.0E21",
+        orgjson::value_to_string(&json!(1e21)),
+        "Java Double.toString 科学计数; serde 面 1e21 红"
+    );
     assert_eq!("1.0E-4", orgjson::value_to_string(&json!(1e-4)));
     assert_eq!("1.5", orgjson::value_to_string(&json!(1.5)));
     assert_eq!("7", orgjson::value_to_string(&json!(7)));
-    assert_eq!("s", orgjson::value_to_string(&json!("s")), "String 原样裸串");
+    assert_eq!(
+        "s",
+        orgjson::value_to_string(&json!("s")),
+        "String 原样裸串"
+    );
     assert_eq!("null", orgjson::value_to_string(&json!(null)));
     assert_eq!("true", orgjson::value_to_string(&json!(true)));
 }
@@ -285,10 +340,14 @@ fn android_unbind_snapshot_container_columns_restore_insertion_order_json() {
         ..Default::default()
     };
     let unbound = table.restored_for_unbind();
-    assert_eq!(r#"{"z":1,"a":"p\/q"}"#, unbound.time_json,
-        "容器 t → toString: z 前 a 后插入序, 1.0→1 numberToString, '/' 转义");
-    assert_eq!(r#"[1,"a\/b",null]"#, unbound.smart_config_json,
-        "数组 s → toString 紧凑文本, 字符串元素带引号且 '/' 转义");
+    assert_eq!(
+        r#"{"z":1,"a":"p\/q"}"#, unbound.time_json,
+        "容器 t → toString: z 前 a 后插入序, 1.0→1 numberToString, '/' 转义"
+    );
+    assert_eq!(
+        r#"[1,"a\/b",null]"#, unbound.smart_config_json,
+        "数组 s → toString 紧凑文本, 字符串元素带引号且 '/' 转义"
+    );
 }
 
 // vts-fold 消费点 5 构造词法: 安卓 JSONObject(preBindSnapshotJson) 拒对象
@@ -301,15 +360,20 @@ fn android_unbind_snapshot_constructor_rejects_object_trailing_comma_tolerates_g
         ..Default::default()
     };
     let unbound = bad.restored_for_unbind();
-    assert_eq!("current-t", unbound.time_json,
-        "对象尾逗号安卓构造抛异常 → 快照 null → 兼容列保持当前值; JVM 面接受会恢复 restored");
+    assert_eq!(
+        "current-t", unbound.time_json,
+        "对象尾逗号安卓构造抛异常 → 快照 null → 兼容列保持当前值; JVM 面接受会恢复 restored"
+    );
     let garbage = TimeTable {
         time_json: "current-t".into(),
         pre_bind_snapshot_json: r#"{"n":9,"t":"restored"} 尾部垃圾"#.into(),
         ..Default::default()
     };
     let unbound = garbage.restored_for_unbind();
-    assert_eq!("restored", unbound.time_json, "安卓构造只取 nextValue, 尾部垃圾容忍");
+    assert_eq!(
+        "restored", unbound.time_json,
+        "安卓构造只取 nextValue, 尾部垃圾容忍"
+    );
 }
 
 // ---- vts-fold 消费点 6: sanitize_time_json_for_display 非对象元素 ----
@@ -323,23 +387,27 @@ fn android_sanitize_non_object_items_serialize_with_android_value_face() {
     assert_eq!(
         r#"["x\/y",{"node":1,"start":"08:00","end":"08:45"}]"#,
         sanitize_time_json_for_display(src),
-        "非对象字符串元素进 array.toString 必须带引号且安卓 quote");
+        "非对象字符串元素进 array.toString 必须带引号且安卓 quote"
+    );
     // 数字元素: numberToString 1.0→1, -0.0→-0(旧 serde 面保留 .0, 红)。
     let src = r#"[1.0,-0.0,{"node":1,"start":" 08:00 ","end":"08:45"}]"#;
     assert_eq!(
         r#"[1,-0,{"node":1,"start":"08:00","end":"08:45"}]"#,
         sanitize_time_json_for_display(src),
-        "非对象数字元素 numberToString: 1.0→1, -0.0→-0");
+        "非对象数字元素 numberToString: 1.0→1, -0.0→-0"
+    );
     // 嵌套对象元素: 键保插入序 z 前 a 后(旧 serde 字母序, 红)。
     let src = r#"[{"z":1.0,"a":"p/q"},{"node":1,"start":" 08:00 ","end":"08:45"}]"#;
     assert_eq!(
         r#"[{"z":1,"a":"p\/q"},{"node":1,"start":"08:00","end":"08:45"}]"#,
         sanitize_time_json_for_display(src),
-        "非对象容器元素键保插入序 + numberToString + quote");
+        "非对象容器元素键保插入序 + numberToString + quote"
+    );
     // 对象行内嵌套值键序同样保留(render_object child 子树)。
     let src = r#"[{"node":1,"start":" 08:00 ","end":"08:45","meta":{"z":1.0,"a":"p/q"}}]"#;
     assert_eq!(
         r#"[{"node":1,"start":"08:00","end":"08:45","meta":{"z":1,"a":"p\/q"}}]"#,
         sanitize_time_json_for_display(src),
-        "对象行嵌套容器值键序/数字/quote 同安卓面");
+        "对象行嵌套容器值键序/数字/quote 同安卓面"
+    );
 }

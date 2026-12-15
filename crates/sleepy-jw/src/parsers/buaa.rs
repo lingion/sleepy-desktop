@@ -36,9 +36,15 @@ fn substring_before(s: &str, delim: char) -> &str {
 
 /// generateCourseList(:7-46)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = orgjson::strict_object(source) else { return Vec::new() };
-    let Some(datas) = root.get("datas").and_then(Value::as_object) else { return Vec::new() };
-    let Some(records) = datas.get("arrangedList").and_then(Value::as_array) else { return Vec::new() };
+    let Some(root) = orgjson::strict_object(source) else {
+        return Vec::new();
+    };
+    let Some(datas) = root.get("datas").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let Some(records) = datas.get("arrangedList").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let teacher_first = c::java_regex(r"^.+\[[0-9].*周(?:\([单双]\))*]");
     let pair_re = c::java_regex(r"([^\[\]]+)\[([^]]+)]");
     let week_first = c::java_regex(r"^[0-9].*周");
@@ -46,11 +52,19 @@ pub fn generate(source: &str) -> Vec<Course> {
     let ws_re = c::java_regex(r"\s+");
     let mut output: Vec<Course> = Vec::new();
     for record_value in records {
-        let Some(record) = record_value.as_object() else { continue };
+        let Some(record) = record_value.as_object() else {
+            continue;
+        };
         let name = text_of(record, "courseName");
-        let Some(day) = c::to_int(&text_of(record, "dayOfWeek")) else { continue };
-        let Some(first) = c::to_int(&text_of(record, "beginSection")) else { continue };
-        let Some(last) = c::to_int(&text_of(record, "endSection")) else { continue };
+        let Some(day) = c::to_int(&text_of(record, "dayOfWeek")) else {
+            continue;
+        };
+        let Some(first) = c::to_int(&text_of(record, "beginSection")) else {
+            continue;
+        };
+        let Some(last) = c::to_int(&text_of(record, "endSection")) else {
+            continue;
+        };
         if name.is_empty() || !(1..=7).contains(&day) || first < 1 || last < first {
             continue;
         }
@@ -64,17 +78,24 @@ pub fn generate(source: &str) -> Vec<Course> {
         let credit = c::to_float(&text_of(record, "credit"))
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(0.0);
-        let Some(details) = record.get("cellDetail").and_then(Value::as_array) else { continue };
+        let Some(details) = record.get("cellDetail").and_then(Value::as_array) else {
+            continue;
+        };
         let title = record.get("titleDetail").and_then(Value::as_array);
         let note = match title.and_then(|t| t.get(8)) {
             None | Some(Value::Null) => String::new(),
             Some(v) => c::trim(&orgjson::value_to_string(v)).to_string(),
         };
         for detail_value in details {
-            let Some(detail) = detail_value.as_object() else { continue };
+            let Some(detail) = detail_value.as_object() else {
+                continue;
+            };
             let text = text_of(detail, "text");
             let segments: Vec<Segment> = if teacher_first.is_match(&text).unwrap_or(false) {
-                let matches: Vec<_> = pair_re.captures_iter(&text).filter_map(|m| m.ok()).collect();
+                let matches: Vec<_> = pair_re
+                    .captures_iter(&text)
+                    .filter_map(|m| m.ok())
+                    .collect();
                 let remainder = c::trim(&pair_re.replace_all(&text, "")).to_string();
                 if !remainder.is_empty() {
                     Vec::new()
@@ -120,7 +141,8 @@ pub fn generate(source: &str) -> Vec<Course> {
                     } else {
                         segment.room.clone()
                     };
-                    let mut course = Course::new(&name, &room, &segment.teacher, day, first, last, start, end);
+                    let mut course =
+                        Course::new(&name, &room, &segment.teacher, day, first, last, start, end);
                     course.course_type = parity;
                     course.start_time = start_time.clone();
                     course.end_time = end_time.clone();

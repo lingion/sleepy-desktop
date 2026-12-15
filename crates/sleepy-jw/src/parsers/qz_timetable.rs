@@ -24,7 +24,10 @@ fn parent_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 }
 
 fn closest_table_id(el: ElementRef<'_>) -> Option<ego_tree::NodeId> {
-    parent_elements(el).into_iter().find(|p| p.value().name() == "table").map(|p| p.id())
+    parent_elements(el)
+        .into_iter()
+        .find(|p| p.value().name() == "table")
+        .map(|p| p.id())
 }
 
 fn weekday(text: &str) -> Option<i32> {
@@ -32,8 +35,13 @@ fn weekday(text: &str) -> Option<i32> {
     let label = trimmed.strip_prefix("星期").unwrap_or(trimmed);
     let label = label.strip_prefix('周').unwrap_or(label);
     match label {
-        "一" => Some(1), "二" => Some(2), "三" => Some(3), "四" => Some(4),
-        "五" => Some(5), "六" => Some(6), "日" | "天" => Some(7),
+        "一" => Some(1),
+        "二" => Some(2),
+        "三" => Some(3),
+        "四" => Some(4),
+        "五" => Some(5),
+        "六" => Some(6),
+        "日" | "天" => Some(7),
         _ => None,
     }
 }
@@ -41,12 +49,18 @@ fn weekday(text: &str) -> Option<i32> {
 /// Element.isHidden: hidden 属性或 style display:none(IGNORE_CASE)。
 fn is_hidden(el: ElementRef<'_>) -> bool {
     el.value().attr("hidden").is_some()
-        || c::regex_find(r"(?i)display\s*:\s*none", el.value().attr("style").unwrap_or("")).is_some()
+        || c::regex_find(
+            r"(?i)display\s*:\s*none",
+            el.value().attr("style").unwrap_or(""),
+        )
+        .is_some()
 }
 
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(table) = c::select_first(&doc, "table#timetable") else { return Vec::new() };
+    let Some(table) = c::select_first(&doc, "table#timetable") else {
+        return Vec::new();
+    };
     let mut courses: Vec<Course> = Vec::new();
     let mut seen: HashSet<CourseKey> = HashSet::new();
     let mut days: Vec<i32> = (1..=7).collect();
@@ -58,7 +72,10 @@ pub fn generate(source: &str) -> Vec<Course> {
             .into_iter()
             .filter(|e| e.value().name() == "td" || e.value().name() == "th")
             .collect();
-        let header_days: Vec<i32> = cells.iter().filter_map(|cell| weekday(&c::text(*cell))).collect();
+        let header_days: Vec<i32> = cells
+            .iter()
+            .filter_map(|cell| weekday(&c::text(*cell)))
+            .collect();
         if header_days.len() == 7 {
             let mut distinct = header_days.clone();
             distinct.sort_unstable();
@@ -72,12 +89,20 @@ pub fn generate(source: &str) -> Vec<Course> {
             continue;
         }
         let day_cells = &cells[cells.len() - 7..];
-        if day_cells.iter().any(|cell| cell.value().attr("colspan").and_then(c::to_int).map(|n| n > 1).unwrap_or(false)) {
+        if day_cells.iter().any(|cell| {
+            cell.value()
+                .attr("colspan")
+                .and_then(c::to_int)
+                .map(|n| n > 1)
+                .unwrap_or(false)
+        }) {
             continue;
         }
         for (index, cell) in day_cells.iter().enumerate() {
             for content in c::by_class(*cell, "kbcontent") {
-                if parent_elements(content).into_iter().any(|p| p.id() != cell.id() && p.value().classes().any(|cls| cls == "kbcontent")) {
+                if parent_elements(content).into_iter().any(|p| {
+                    p.id() != cell.id() && p.value().classes().any(|cls| cls == "kbcontent")
+                }) {
                     continue;
                 }
                 let dashes = c::java_regex(r"-{5,}");
@@ -95,7 +120,9 @@ fn parse_block(html: &str, day: i32, courses: &mut Vec<Course>, seen: &mut HashS
     let block = block_doc.root_element();
     // block.select(".item-box, script, style").remove(): 收集后逐个断链。
     let mut removed: Vec<ego_tree::NodeId> = c::element_select(block, ".item-box, script, style")
-        .iter().map(|el| el.id()).collect();
+        .iter()
+        .map(|el| el.id())
+        .collect();
     removed.dedup();
     let mut block_doc = block_doc;
     for id in removed {
@@ -104,9 +131,14 @@ fn parse_block(html: &str, day: i32, courses: &mut Vec<Course>, seen: &mut HashS
         }
     }
     let block = block_doc.root_element();
-    let Some(time_el) = c::element_select_first(block, "[title='周次(节次)']") else { return };
+    let Some(time_el) = c::element_select_first(block, "[title='周次(节次)']") else {
+        return;
+    };
     let time = c::text(time_el).to_string();
-    let Some((whole, groups, sec_start, _)) = c::regex_find(r"\[([0-9\s,，、-]+)节\]", &time) else { return };
+    let Some((whole, groups, sec_start, _)) = c::regex_find(r"\[([0-9\s,，、-]+)节\]", &time)
+    else {
+        return;
+    };
     let delims = c::java_regex(r"[-,，、\s]+");
     let mut nodes: Vec<i32> = Vec::new();
     for token in delims.split(&groups[1]).flatten() {
@@ -152,19 +184,36 @@ fn parse_block(html: &str, day: i32, courses: &mut Vec<Course>, seen: &mut HashS
         return;
     }
     let teacher = {
-        let primary = c::trim(&c::elements_text(&c::element_select(block, "[title='老师']"))).to_string();
+        let primary = c::trim(&c::elements_text(&c::element_select(
+            block,
+            "[title='老师']",
+        )))
+        .to_string();
         if primary.is_empty() {
-            c::trim(&c::elements_text(&c::element_select(block, "[title='教师']"))).to_string()
+            c::trim(&c::elements_text(&c::element_select(
+                block,
+                "[title='教师']",
+            )))
+            .to_string()
         } else {
             primary
         }
     };
     let room = format!(
         "{}{}",
-        c::trim(&c::elements_text(&c::element_select(block, "[title='教室']"))),
-        c::trim(&c::elements_text(&c::element_select(block, "[title='分组']"))),
+        c::trim(&c::elements_text(&c::element_select(
+            block,
+            "[title='教室']"
+        ))),
+        c::trim(&c::elements_text(&c::element_select(
+            block,
+            "[title='分组']"
+        ))),
     );
-    let week_text = time[..sec_start].replace('（', "(").replace('）', ")").replace('，', ",");
+    let week_text = time[..sec_start]
+        .replace('（', "(")
+        .replace('）', ")")
+        .replace('，', ",");
     let segments: Vec<&str> = week_text.split(',').collect();
     let has_local_parity = segments[..segments.len().saturating_sub(1)]
         .iter()
@@ -180,24 +229,51 @@ fn parse_block(html: &str, day: i32, courses: &mut Vec<Course>, seen: &mut HashS
     };
     let strip = c::java_regex(r"[()周单双\s]");
     for segment in segments {
-        let ty = if segment.contains('单') { 1 } else if segment.contains('双') { 2 } else { global_parity };
+        let ty = if segment.contains('单') {
+            1
+        } else if segment.contains('双') {
+            2
+        } else {
+            global_parity
+        };
         let normalized = strip.replace_all(segment, "");
         let normalized = normalized.as_ref();
-        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", normalized) else { continue };
-        let Some(start) = c::to_int(&range[1]) else { continue };
-        let end = if range[2].is_empty() { start } else {
-            let Some(end) = c::to_int(&range[2]) else { continue };
+        let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", normalized) else {
+            continue;
+        };
+        let Some(start) = c::to_int(&range[1]) else {
+            continue;
+        };
+        let end = if range[2].is_empty() {
+            start
+        } else {
+            let Some(end) = c::to_int(&range[2]) else {
+                continue;
+            };
             end
         };
         if start <= 0 || end < start {
             continue;
         }
-        let first = if ty != 0 && start % 2 != ty % 2 { start + 1 } else { start };
+        let first = if ty != 0 && start % 2 != ty % 2 {
+            start + 1
+        } else {
+            start
+        };
         if first > end {
             continue;
         }
         for (start_node, end_node) in &node_ranges {
-            let mut course = Course::new(&name, &room, &teacher, day, *start_node, *end_node, first, end);
+            let mut course = Course::new(
+                &name,
+                &room,
+                &teacher,
+                day,
+                *start_node,
+                *end_node,
+                first,
+                end,
+            );
             course.course_type = ty;
             let key = full_key(&course);
             if seen.insert(key) {

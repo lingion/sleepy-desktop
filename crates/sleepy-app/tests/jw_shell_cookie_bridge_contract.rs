@@ -14,7 +14,9 @@ use sleepy_app::jw_login::cookies::{sync_set_cookies, CookieJar};
 use sleepy_app::jw_login::shell::LoginShellCommand;
 
 fn cookie(s: &str) -> wry::cookie::Cookie<'static> {
-    wry::cookie::Cookie::parse(s.to_string()).unwrap().into_owned()
+    wry::cookie::Cookie::parse(s.to_string())
+        .unwrap()
+        .into_owned()
 }
 
 #[test]
@@ -80,7 +82,10 @@ fn seed_preserves_domain_path_secure_flags_for_cross_subdomain_reads() {
         cookie("SSO=ticket; Domain=ucas.ac.cn; Path=/; Secure; HttpOnly"),
         cookie("LOCAL=x; Path=/portal"),
     ];
-    assert_eq!(seed_jar(&jar, "https://sep.ucas.ac.cn/portal/home", &cookies), 2);
+    assert_eq!(
+        seed_jar(&jar, "https://sep.ucas.ac.cn/portal/home", &cookies),
+        2
+    );
     let read = ReqwestCookieJar::new(jar);
     // 域 cookie 跨子域可见 (SEP→xkgo SSO 语义)。
     let xkgo = read.cookie_header("https://xkgo.ucas.ac.cn:3000/").unwrap();
@@ -88,7 +93,9 @@ fn seed_preserves_domain_path_secure_flags_for_cross_subdomain_reads() {
     // host-only cookie 不出域。
     assert_eq!(read.cookie_header("https://other.example.edu/"), None);
     // path 过滤: /portal cookie 只随 /portal 前缀路径。
-    let portal = read.cookie_header("https://sep.ucas.ac.cn/portal/x").unwrap();
+    let portal = read
+        .cookie_header("https://sep.ucas.ac.cn/portal/x")
+        .unwrap();
     assert!(portal.contains("LOCAL=x"));
     let root = read.cookie_header("https://sep.ucas.ac.cn/").unwrap();
     assert!(!root.contains("LOCAL=x"));

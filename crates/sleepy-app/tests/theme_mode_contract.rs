@@ -17,12 +17,12 @@ use sleepy_app::theme::palette::{
     by_key, dark_course_palette_primary, light_course_palette_primary, to_argb, ColorRole,
     WakeUpColorScheme, CUSTOM_KEY_PREFIX, KEY_DEFAULT, KEY_SYSTEM,
 };
-use sleepy_core::prefs::keys::{
-    COURSE_COLOR_MODE_CUSTOM, COURSE_COLOR_MODE_FOLLOW_THEME,
-    COURSE_COLOR_SEED_UNSET, DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS, KEY_DOCK_THEME,
-    KEY_UI_STYLE, THEME_MODE_DARK, THEME_MODE_LIGHT, THEME_MODE_SYSTEM,
-};
 use sleepy_core::prefs::keys::KEY_THEME_MODE;
+use sleepy_core::prefs::keys::{
+    COURSE_COLOR_MODE_CUSTOM, COURSE_COLOR_MODE_FOLLOW_THEME, COURSE_COLOR_SEED_UNSET,
+    DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS, KEY_DOCK_THEME, KEY_UI_STYLE, THEME_MODE_DARK,
+    THEME_MODE_LIGHT, THEME_MODE_SYSTEM,
+};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore, UiStyle};
 
 struct StubOs(bool);
@@ -38,7 +38,10 @@ struct CountingOs {
 }
 impl CountingOs {
     fn new(dark: bool) -> Self {
-        Self { dark: std::cell::Cell::new(dark), calls: std::cell::Cell::new(0) }
+        Self {
+            dark: std::cell::Cell::new(dark),
+            calls: std::cell::Cell::new(0),
+        }
     }
 }
 impl OsTheme for CountingOs {
@@ -106,7 +109,10 @@ fn legacy_dark_boolean_wins_only_when_theme_mode_absent() {
     p.set_dark(true);
     assert!(resolve_theme(&p, &StubOs(false)), "无三态时旧 boolean 生效");
     p.set_theme_mode(THEME_MODE_LIGHT);
-    assert!(!resolve_theme(&p, &StubOs(false)), "有三态后旧 boolean 让位");
+    assert!(
+        !resolve_theme(&p, &StubOs(false)),
+        "有三态后旧 boolean 让位"
+    );
 }
 
 #[test]
@@ -141,8 +147,13 @@ fn ui_style_default_classic_from_local_default() {
 #[test]
 fn ui_style_legacy_dock_theme_read_migration() {
     let mut p = prefs();
-    p.store_mut().put_string(KEY_DOCK_THEME, DOCK_THEME_LIQUID_GLASS);
-    assert_eq!(resolve_ui_style(&p), UiStyle::LiquidGlass, "无新键读旧 dock_theme");
+    p.store_mut()
+        .put_string(KEY_DOCK_THEME, DOCK_THEME_LIQUID_GLASS);
+    assert_eq!(
+        resolve_ui_style(&p),
+        UiStyle::LiquidGlass,
+        "无新键读旧 dock_theme"
+    );
     p.store_mut().put_string(KEY_UI_STYLE, DOCK_THEME_CLASSIC);
     assert_eq!(resolve_ui_style(&p), UiStyle::Classic, "新键存在则旧键让位");
 }
@@ -151,7 +162,11 @@ fn ui_style_legacy_dock_theme_read_migration() {
 fn ui_style_unknown_key_falls_back_classic() {
     let mut p = prefs();
     p.store_mut().put_string(KEY_UI_STYLE, "hologram");
-    assert_eq!(resolve_ui_style(&p), UiStyle::Classic, "fromKey 未知 → Classic(:11)");
+    assert_eq!(
+        resolve_ui_style(&p),
+        UiStyle::Classic,
+        "fromKey 未知 → Classic(:11)"
+    );
 }
 
 #[test]
@@ -173,10 +188,15 @@ fn machine_picks_up_legacy_dock_theme_change() {
     // uiStyleFlow 监听 KEY_UI_STYLE 与 KEY_DOCK_THEME 两键(:440)
     let mut p = prefs();
     let mut m = UiStyleMachine::new(&p);
-    p.store_mut().put_string(KEY_DOCK_THEME, DOCK_THEME_LIQUID_GLASS);
+    p.store_mut()
+        .put_string(KEY_DOCK_THEME, DOCK_THEME_LIQUID_GLASS);
     assert_eq!(m.poll(&p), Some(UiStyle::LiquidGlass));
     p.set_dock_theme(DOCK_THEME_CLASSIC);
-    assert_eq!(m.poll(&p), Some(UiStyle::Classic), "setDockTheme 写新键 → 同值不重发之外仍可见");
+    assert_eq!(
+        m.poll(&p),
+        Some(UiStyle::Classic),
+        "setDockTheme 写新键 → 同值不重发之外仍可见"
+    );
 }
 
 #[test]
@@ -372,11 +392,30 @@ fn fallback_custom_theme_matches_source_literals() {
 fn provider_default_key_preset_light_dark_bit_exact() {
     for dark in [false, true] {
         let mut p = prefs();
-        p.set_theme_mode(if dark { THEME_MODE_DARK } else { THEME_MODE_LIGHT });
+        p.set_theme_mode(if dark {
+            THEME_MODE_DARK
+        } else {
+            THEME_MODE_LIGHT
+        });
         let res = resolve_theme_scheme(&p, resolve_theme(&p, &StubOs(dark)));
-        let expected = if dark { by_key(Some(KEY_DEFAULT)).dark } else { by_key(Some(KEY_DEFAULT)).light };
-        assert_scheme(scheme_from(&res), &expected.roles().map(|(role, c)| (role, to_argb(c))), "default preset");
-        assert_eq!(res.course_palette_primary(), if dark { dark_course_palette_primary() } else { light_course_palette_primary() });
+        let expected = if dark {
+            by_key(Some(KEY_DEFAULT)).dark
+        } else {
+            by_key(Some(KEY_DEFAULT)).light
+        };
+        assert_scheme(
+            scheme_from(&res),
+            &expected.roles().map(|(role, c)| (role, to_argb(c))),
+            "default preset",
+        );
+        assert_eq!(
+            res.course_palette_primary(),
+            if dark {
+                dark_course_palette_primary()
+            } else {
+                light_course_palette_primary()
+            }
+        );
         assert_eq!(res.ripple_enabled(), !res.glass_host_enabled());
     }
 }
@@ -398,7 +437,14 @@ fn provider_system_key_desktop_seam_is_default_preset() {
     p.set_theme_key(KEY_SYSTEM);
     p.set_theme_mode(THEME_MODE_DARK);
     let res = resolve_theme_scheme(&p, true);
-    assert_scheme(scheme_from(&res), &by_key(Some(KEY_DEFAULT)).dark.roles().map(|(role, c)| (role, to_argb(c))), "system seam");
+    assert_scheme(
+        scheme_from(&res),
+        &by_key(Some(KEY_DEFAULT))
+            .dark
+            .roles()
+            .map(|(role, c)| (role, to_argb(c))),
+        "system seam",
+    );
 }
 
 #[test]
@@ -407,9 +453,17 @@ fn provider_custom_key_derives_stored_theme_bit_exact() {
     CustomThemeStore::save(p.store_mut(), sample_theme());
     p.set_theme_key(&format!("{CUSTOM_KEY_PREFIX}abc"));
     let light = resolve_theme_scheme(&p, false);
-    assert_scheme(scheme_from(&light), &SAMPLE_DERIVED_LIGHT, "custom stored light");
+    assert_scheme(
+        scheme_from(&light),
+        &SAMPLE_DERIVED_LIGHT,
+        "custom stored light",
+    );
     let dark = resolve_theme_scheme(&p, true);
-    assert_scheme(scheme_from(&dark), &SAMPLE_DERIVED_DARK, "custom stored dark");
+    assert_scheme(
+        scheme_from(&dark),
+        &SAMPLE_DERIVED_DARK,
+        "custom stored dark",
+    );
 }
 
 #[test]
@@ -417,9 +471,17 @@ fn provider_custom_missing_id_falls_back_derived_default_bit_exact() {
     let mut p = prefs();
     p.set_theme_key(&format!("{CUSTOM_KEY_PREFIX}deleted-id"));
     let light = resolve_theme_scheme(&p, false);
-    assert_scheme(scheme_from(&light), &FALLBACK_DERIVED_LIGHT, "custom missing light");
+    assert_scheme(
+        scheme_from(&light),
+        &FALLBACK_DERIVED_LIGHT,
+        "custom missing light",
+    );
     let dark = resolve_theme_scheme(&p, true);
-    assert_scheme(scheme_from(&dark), &FALLBACK_DERIVED_DARK, "custom missing dark");
+    assert_scheme(
+        scheme_from(&dark),
+        &FALLBACK_DERIVED_DARK,
+        "custom missing dark",
+    );
 }
 
 #[test]
@@ -443,7 +505,11 @@ fn provider_edit_same_id_relookup_reflects_new_values() {
     edited.primary = "#7C4DFF".into();
     CustomThemeStore::save(p.store_mut(), edited);
     let after = resolve_theme_scheme(&p, false);
-    assert_eq!(to_argb(scheme_from(&after).primary), 0xFF6650A4, "重读即新值");
+    assert_eq!(
+        to_argb(scheme_from(&after).primary),
+        0xFF6650A4,
+        "重读即新值"
+    );
 }
 
 #[test]
@@ -464,11 +530,18 @@ fn provider_glass_host_and_ripple_follow_ui_style() {
 fn theme_primary_argb_preset_follows_dark_resolution() {
     let mut p = prefs();
     let os = StubOs(true);
-    assert_eq!(theme_primary_argb(&p, &os), Some(0xFFD0BCFF), "默认 system+OS dark → dark preset primary");
+    assert_eq!(
+        theme_primary_argb(&p, &os),
+        Some(0xFFD0BCFF),
+        "默认 system+OS dark → dark preset primary"
+    );
     p.set_theme_mode(THEME_MODE_LIGHT);
     assert_eq!(theme_primary_argb(&p, &os), Some(0xFF6750A4));
     p.set_theme_key("spring");
-    assert_eq!(theme_primary_argb(&p, &os), Some(to_argb(by_key(Some("spring")).light.primary)));
+    assert_eq!(
+        theme_primary_argb(&p, &os),
+        Some(to_argb(by_key(Some("spring")).light.primary))
+    );
 }
 
 #[test]
@@ -484,9 +557,17 @@ fn theme_primary_argb_custom_missing_id_is_fallback_derived() {
     let mut p = prefs();
     p.set_theme_key(&format!("{CUSTOM_KEY_PREFIX}gone"));
     p.set_theme_mode(THEME_MODE_LIGHT);
-    assert_eq!(theme_primary_argb(&p, &StubOs(false)), Some(0xFF6750A4), "回落派生 light primary");
+    assert_eq!(
+        theme_primary_argb(&p, &StubOs(false)),
+        Some(0xFF6750A4),
+        "回落派生 light primary"
+    );
     p.set_theme_mode(THEME_MODE_DARK);
-    assert_eq!(theme_primary_argb(&p, &StubOs(false)), Some(0xFFCEBCFF), "回落派生 dark primary");
+    assert_eq!(
+        theme_primary_argb(&p, &StubOs(false)),
+        Some(0xFFCEBCFF),
+        "回落派生 dark primary"
+    );
 }
 
 #[test]
@@ -552,7 +633,11 @@ fn recalc_all_full_chain_from_prefs_matches_direct_anchor_path() {
         &gids,
     );
     let via_prefs = WriteGlue::recalc_with_anchor(anchor, &mut FakeDao::new(), &gids);
-    let bits = |v: &Vec<(String, f32)>| v.iter().map(|(g, h)| (g.clone(), h.to_bits())).collect::<Vec<_>>();
+    let bits = |v: &Vec<(String, f32)>| {
+        v.iter()
+            .map(|(g, h)| (g.clone(), h.to_bits()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(bits(&via_prefs), bits(&direct), "全链路与直传路径逐位一致");
 }
 
@@ -565,10 +650,18 @@ fn theme_switch_roundtrip_resolution_is_reproducible() {
     let light = resolve_theme_scheme(&p, false);
     p.set_theme_mode(THEME_MODE_DARK);
     let dark = resolve_theme_scheme(&p, true);
-    assert_ne!(to_argb(scheme_from(&light).surface), to_argb(scheme_from(&dark).surface), "surface 是真实换色槽");
+    assert_ne!(
+        to_argb(scheme_from(&light).surface),
+        to_argb(scheme_from(&dark).surface),
+        "surface 是真实换色槽"
+    );
     p.set_theme_mode(THEME_MODE_LIGHT);
     let back = resolve_theme_scheme(&p, false);
-    assert_eq!(scheme_from(&back).roles(), scheme_from(&light).roles(), "往返终态逐位复现");
+    assert_eq!(
+        scheme_from(&back).roles(),
+        scheme_from(&light).roles(),
+        "往返终态逐位复现"
+    );
 }
 
 #[test]

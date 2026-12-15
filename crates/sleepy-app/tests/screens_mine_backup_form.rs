@@ -35,7 +35,10 @@ use sleepy_app::screens::mine::backup_form::{
 
 fn guards() -> WebDavGuards {
     // 基线 WebDavClient.kt:286-287 (100 MiB / 2 MiB), 经参数注入, 非本批实现。
-    WebDavGuards { max_backup_bytes: 100 * 1024 * 1024, max_xml_bytes: 2 * 1024 * 1024 }
+    WebDavGuards {
+        max_backup_bytes: 100 * 1024 * 1024,
+        max_xml_bytes: 2 * 1024 * 1024,
+    }
 }
 
 fn saved(reentry: bool) -> SavedWebDavSettings {
@@ -76,11 +79,36 @@ fn local_actions_gate_on_both_busy_flags() {
 #[test]
 fn export_and_upload_filenames_differ_only_by_millisecond_segment() {
     // :201 yyyyMMdd-HHmmss (本地) vs :250 yyyyMMdd-HHmmss-SSS (上传)。
-    let stamp = StampParts { year: 2026, month: 12, day: 13, hour: 8, minute: 5, second: 7, millis: 42 };
-    assert_eq!(local_export_filename(&stamp), "sleepy-backup-20261213-080507.sleepybackup");
-    assert_eq!(upload_filename(&stamp), "sleepy-backup-20261213-080507-042.sleepybackup");
-    let zero = StampParts { year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5, millis: 6 };
-    assert_eq!(upload_filename(&zero), "sleepy-backup-20260102-030405-006.sleepybackup");
+    let stamp = StampParts {
+        year: 2026,
+        month: 12,
+        day: 13,
+        hour: 8,
+        minute: 5,
+        second: 7,
+        millis: 42,
+    };
+    assert_eq!(
+        local_export_filename(&stamp),
+        "sleepy-backup-20261213-080507.sleepybackup"
+    );
+    assert_eq!(
+        upload_filename(&stamp),
+        "sleepy-backup-20261213-080507-042.sleepybackup"
+    );
+    let zero = StampParts {
+        year: 2026,
+        month: 1,
+        day: 2,
+        hour: 3,
+        minute: 4,
+        second: 5,
+        millis: 6,
+    };
+    assert_eq!(
+        upload_filename(&zero),
+        "sleepy-backup-20260102-030405-006.sleepybackup"
+    );
 }
 
 #[test]
@@ -88,7 +116,9 @@ fn webdav_card_unconfigured_is_single_title_row_with_optional_subtitle() {
     let rows = webdav_card_rows(None, false);
     assert_eq!(rows.len(), 1);
     match &rows[0] {
-        WebDavCardRow::Title { subtitle } => assert_eq!(subtitle, "可选：备份到你自己的 WebDAV 服务器"),
+        WebDavCardRow::Title { subtitle } => {
+            assert_eq!(subtitle, "可选：备份到你自己的 WebDAV 服务器")
+        }
         other => panic!("expected title row, got {other:?}"),
     }
 }
@@ -116,7 +146,13 @@ fn webdav_card_configured_rows_follow_title_reentry_upload_restore_order() {
     let ok = saved(false);
     let rows = webdav_card_rows(Some(&ok), false);
     assert_eq!(rows.len(), 3);
-    assert!(matches!(rows[1], WebDavCardRow::Upload { enabled: true, working: false }));
+    assert!(matches!(
+        rows[1],
+        WebDavCardRow::Upload {
+            enabled: true,
+            working: false
+        }
+    ));
     assert!(matches!(rows[2], WebDavCardRow::Restore { enabled: true }));
 }
 
@@ -125,7 +161,13 @@ fn webdav_card_busy_shows_working_title_but_reentry_still_blocks() {
     // :89-94 busy 时标题换 正在处理 + spinner, enabled 仍需 !reentry。
     let ok = saved(false);
     let rows = webdav_card_rows(Some(&ok), true);
-    assert!(matches!(rows[1], WebDavCardRow::Upload { enabled: false, working: true }));
+    assert!(matches!(
+        rows[1],
+        WebDavCardRow::Upload {
+            enabled: false,
+            working: true
+        }
+    ));
     assert!(matches!(rows[2], WebDavCardRow::Restore { enabled: false }));
 }
 
@@ -150,12 +192,25 @@ fn settings_dialog_init_defaults_directory_and_always_clears_password() {
 fn password_hint_and_forget_follow_initial_presence_and_stored_flag() {
     // :254 keep iff hasStoredPassword; :310 forget iff initial != null。
     assert_eq!(password_hint_key(None), "webdav_password_optional_hint");
-    assert_eq!(password_hint_key(Some(&saved(false))), "webdav_password_keep_hint");
-    assert_eq!(password_hint_key(Some(&saved(true))), "webdav_password_optional_hint");
+    assert_eq!(
+        password_hint_key(Some(&saved(false))),
+        "webdav_password_keep_hint"
+    );
+    assert_eq!(
+        password_hint_key(Some(&saved(true))),
+        "webdav_password_optional_hint"
+    );
     let idle = settings_dialog_controls(true, false);
-    assert!(idle.dismiss_enabled && idle.confirm_enabled && idle.forget_visible && idle.forget_enabled);
+    assert!(
+        idle.dismiss_enabled && idle.confirm_enabled && idle.forget_visible && idle.forget_enabled
+    );
     let busy = settings_dialog_controls(true, true);
-    assert!(!busy.dismiss_enabled && !busy.confirm_enabled && busy.forget_visible && !busy.forget_enabled);
+    assert!(
+        !busy.dismiss_enabled
+            && !busy.confirm_enabled
+            && busy.forget_visible
+            && !busy.forget_enabled
+    );
     let fresh = settings_dialog_controls(false, false);
     assert!(!fresh.forget_visible);
 }
@@ -166,7 +221,10 @@ fn password_three_way_branches_match_baseline() {
     // 否则 ""/""(清除)。reentry 时 hasStoredPassword=false → 空输入按清除走。
     let stored = saved(false);
     assert_eq!(password_for_test("typed", Some(&stored)), "typed");
-    assert_eq!(password_to_save("typed", Some(&stored)), PasswordToSave::Typed("typed".into()));
+    assert_eq!(
+        password_to_save("typed", Some(&stored)),
+        PasswordToSave::Typed("typed".into())
+    );
     assert_eq!(password_for_test("", Some(&stored)), "stored-secret");
     assert_eq!(password_to_save("", Some(&stored)), PasswordToSave::Keep);
     assert_eq!(password_for_test("", None), "");
@@ -179,15 +237,42 @@ fn password_three_way_branches_match_baseline() {
 #[test]
 fn failure_kinds_map_to_chinese_messages_with_status_default_zero() {
     // BackupScreen.kt:95-113; HTTP_STATUS statusCode ?: 0。
-    assert_eq!(webdav_error_message(WebDavFailureKind::InvalidConfiguration, None), "请检查服务器地址、备份目录和用户名。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::HttpsRequired, None), "服务器地址必须使用 HTTPS。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::Authentication, None), "服务器拒绝了用户名或密码，请检查后重试。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::Forbidden, None), "服务器拒绝访问此目录，请检查账户权限。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::HttpStatus, Some(503)), "服务器返回错误（HTTP 503）。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::HttpStatus, None), "服务器返回错误（HTTP 0）。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::FileTooLarge, None), "备份文件超过 100 MB 限制。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::InvalidResponse, None), "服务器返回的 WebDAV 数据无法识别。");
-    assert_eq!(webdav_error_message(WebDavFailureKind::Network, None), "无法连接服务器，请检查网络和 HTTPS 证书。");
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::InvalidConfiguration, None),
+        "请检查服务器地址、备份目录和用户名。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::HttpsRequired, None),
+        "服务器地址必须使用 HTTPS。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::Authentication, None),
+        "服务器拒绝了用户名或密码，请检查后重试。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::Forbidden, None),
+        "服务器拒绝访问此目录，请检查账户权限。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::HttpStatus, Some(503)),
+        "服务器返回错误（HTTP 503）。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::HttpStatus, None),
+        "服务器返回错误（HTTP 0）。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::FileTooLarge, None),
+        "备份文件超过 100 MB 限制。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::InvalidResponse, None),
+        "服务器返回的 WebDAV 数据无法识别。"
+    );
+    assert_eq!(
+        webdav_error_message(WebDavFailureKind::Network, None),
+        "无法连接服务器，请检查网络和 HTTPS 证书。"
+    );
 }
 
 #[test]
@@ -196,11 +281,21 @@ fn import_dialog_button_order_differs_between_native_glass_and_classic() {
     // 取消是独立 dismissButton。
     let native = import_dialog_buttons(true);
     assert!(native.stacked);
-    assert_eq!(native.buttons, vec![ImportAction::Cancel, ImportAction::Merge, ImportAction::Overwrite]);
+    assert_eq!(
+        native.buttons,
+        vec![
+            ImportAction::Cancel,
+            ImportAction::Merge,
+            ImportAction::Overwrite
+        ]
+    );
     assert_eq!(native.separate_dismiss, None);
     let classic = import_dialog_buttons(false);
     assert!(!classic.stacked);
-    assert_eq!(classic.buttons, vec![ImportAction::Overwrite, ImportAction::Merge]);
+    assert_eq!(
+        classic.buttons,
+        vec![ImportAction::Overwrite, ImportAction::Merge]
+    );
     assert_eq!(classic.separate_dismiss, Some(ImportAction::Cancel));
 }
 
@@ -222,7 +317,10 @@ fn webdav_operations_require_settings_and_idle_both_flags() {
     assert!(!webdav_operation_gate(true, true, false));
     assert!(!webdav_operation_gate(true, false, true));
     // :412-427 上传确认弹窗: settings 变 null → 自动收起。
-    assert_eq!(upload_confirm_target("https://dav.example.com/remote", "Sleepy"), "备份会发送到：https://dav.example.com/remote/Sleepy");
+    assert_eq!(
+        upload_confirm_target("https://dav.example.com/remote", "Sleepy"),
+        "备份会发送到：https://dav.example.com/remote/Sleepy"
+    );
 }
 
 #[test]
@@ -230,13 +328,25 @@ fn size_guards_are_injected_parameters_not_local_constants() {
     // 接缝: 常量由调用方注入 (core-6 收口后换真源), 本批只消费。
     let g = guards();
     assert_eq!(upload_size_failure(100 * 1024 * 1024, &g), None);
-    assert_eq!(upload_size_failure(100 * 1024 * 1024 + 1, &g), Some(WebDavFailureKind::FileTooLarge));
+    assert_eq!(
+        upload_size_failure(100 * 1024 * 1024 + 1, &g),
+        Some(WebDavFailureKind::FileTooLarge)
+    );
     // 注入不同守卫立即生效 (证明没有私藏副本)。
-    let tiny = WebDavGuards { max_backup_bytes: 10, max_xml_bytes: 5 };
-    assert_eq!(upload_size_failure(11, &tiny), Some(WebDavFailureKind::FileTooLarge));
+    let tiny = WebDavGuards {
+        max_backup_bytes: 10,
+        max_xml_bytes: 5,
+    };
+    assert_eq!(
+        upload_size_failure(11, &tiny),
+        Some(WebDavFailureKind::FileTooLarge)
+    );
     // XML: contentLength > max → INVALID_RESPONSE; -1 (未知长度) 放行。
     assert_eq!(xml_content_length_failure(2 * 1024 * 1024, &g), None);
-    assert_eq!(xml_content_length_failure(2 * 1024 * 1024 + 1, &g), Some(WebDavFailureKind::InvalidResponse));
+    assert_eq!(
+        xml_content_length_failure(2 * 1024 * 1024 + 1, &g),
+        Some(WebDavFailureKind::InvalidResponse)
+    );
     assert_eq!(xml_content_length_failure(-1, &g), None);
 }
 
@@ -261,14 +371,25 @@ fn remote_dialog_empty_text_vs_keyed_rows_with_ifblank_date_and_busy_gate() {
     assert!(empty.empty_visible);
     assert!(empty.rows.is_empty());
     let backups = vec![
-        RemoteBackup { file_name: "a.sleepybackup".into(), size_bytes: 2048, last_modified: "Sat, 12 Dec 2026 23:00:00 GMT".into() },
-        RemoteBackup { file_name: "b.sleepybackup".into(), size_bytes: 10, last_modified: "  ".into() },
+        RemoteBackup {
+            file_name: "a.sleepybackup".into(),
+            size_bytes: 2048,
+            last_modified: "Sat, 12 Dec 2026 23:00:00 GMT".into(),
+        },
+        RemoteBackup {
+            file_name: "b.sleepybackup".into(),
+            size_bytes: 10,
+            last_modified: "  ".into(),
+        },
     ];
     let view = remote_dialog_view(&backups, false);
     assert!(!view.empty_visible);
     assert_eq!(view.rows.len(), 2);
     assert_eq!(view.rows[0].file_name, "a.sleepybackup");
-    assert_eq!(view.rows[0].detail, "修改时间：Sat, 12 Dec 2026 23:00:00 GMT · 大小：2.0 KB");
+    assert_eq!(
+        view.rows[0].detail,
+        "修改时间：Sat, 12 Dec 2026 23:00:00 GMT · 大小：2.0 KB"
+    );
     // isBlank("  ")=true → 未知 (JDK 28 码点白空格单点)。
     assert_eq!(view.rows[1].detail, "修改时间：未知 · 大小：10 B");
     assert!(view.rows.iter().all(|r| r.enabled));

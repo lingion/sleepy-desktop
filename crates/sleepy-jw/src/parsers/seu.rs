@@ -95,7 +95,9 @@ pub fn parse_week_ranges(zcmc: &str) -> Vec<(i32, i32, i32)> {
         let bare = seg.replace("(单)", "").replace("(双)", "");
         if bare.contains('-') {
             let mut parts = bare.splitn(2, '-').map(|p| c::trim(p));
-            let Some(a) = parts.next().and_then(c::to_int) else { continue };
+            let Some(a) = parts.next().and_then(c::to_int) else {
+                continue;
+            };
             let b = parts.next().and_then(c::to_int).unwrap_or(a);
             let (sw, ew) = adjusted_range(a, b, type_int);
             out.push((sw, ew, type_int));
@@ -109,7 +111,9 @@ pub fn parse_week_ranges(zcmc: &str) -> Vec<(i32, i32, i32)> {
 
 /// generateCourseList(:46-109)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
     let arr: &Vec<Value> = match &root {
         Value::Array(arr) => arr,
         Value::Object(map) => {
@@ -129,18 +133,34 @@ pub fn generate(source: &str) -> Vec<Course> {
     };
     let mut out: Vec<Course> = Vec::new();
     for element in arr {
-        let Some(o) = element.as_object() else { continue };
+        let Some(o) = element.as_object() else {
+            continue;
+        };
         let name = raw_content(o, "KCM")
             .map(|s| c::trim(&s).to_string())
             .unwrap_or_default();
         if c::is_blank(&name) {
             continue;
         }
-        let teacher = clean_null(&raw_content(o, "SKJS").map(|s| c::trim(&s).to_string()).unwrap_or_default());
-        let room = clean_null(&raw_content(o, "JASMC").map(|s| c::trim(&s).to_string()).unwrap_or_default());
-        let Some(day) = raw_content(o, "SKXQ").and_then(|s| c::to_int(&s)) else { continue };
-        let Some(start_node) = raw_content(o, "KSJC").and_then(|s| c::to_int(&s)) else { continue };
-        let end_node = raw_content(o, "JSJC").and_then(|s| c::to_int(&s)).unwrap_or(start_node);
+        let teacher = clean_null(
+            &raw_content(o, "SKJS")
+                .map(|s| c::trim(&s).to_string())
+                .unwrap_or_default(),
+        );
+        let room = clean_null(
+            &raw_content(o, "JASMC")
+                .map(|s| c::trim(&s).to_string())
+                .unwrap_or_default(),
+        );
+        let Some(day) = raw_content(o, "SKXQ").and_then(|s| c::to_int(&s)) else {
+            continue;
+        };
+        let Some(start_node) = raw_content(o, "KSJC").and_then(|s| c::to_int(&s)) else {
+            continue;
+        };
+        let end_node = raw_content(o, "JSJC")
+            .and_then(|s| c::to_int(&s))
+            .unwrap_or(start_node);
         let zcmc = raw_content(o, "ZCMC").unwrap_or_default();
         let skzc = raw_content(o, "SKZC").unwrap_or_default();
         // 全 0/1 非空才是位图; 全 0 明确无课不回退 ZCMC。

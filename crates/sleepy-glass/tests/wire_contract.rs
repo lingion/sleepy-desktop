@@ -20,14 +20,21 @@ fn uniform_bytes_round_trips_and_preserves_padding() {
     let bytes = uniform_bytes(&u);
     assert_eq!(bytes.len(), uniform_size_bytes());
     // u_size 在偏移 0,u_frame 在偏移 16(shader/mod.rs 布局)。
-    assert_eq!(&bytes[0..8], &[640.0f32, 480.0].map(f32::to_le_bytes).concat()[..]);
+    assert_eq!(
+        &bytes[0..8],
+        &[640.0f32, 480.0].map(f32::to_le_bytes).concat()[..]
+    );
     let frame: [f32; 4] = [
         f32::from_le_bytes(bytes[16..20].try_into().unwrap()),
         f32::from_le_bytes(bytes[20..24].try_into().unwrap()),
         f32::from_le_bytes(bytes[24..28].try_into().unwrap()),
         f32::from_le_bytes(bytes[28..32].try_into().unwrap()),
     ];
-    assert_eq!(frame[0].to_bits(), (-0.0f32).to_bits(), "负零怪癖必须逐位保留");
+    assert_eq!(
+        frame[0].to_bits(),
+        (-0.0f32).to_bits(),
+        "负零怪癖必须逐位保留"
+    );
     // pad0(偏移 8..16)保持零。
     assert!(bytes[8..16].iter().all(|&b| b == 0));
     let back: GlassUniforms = bytemuck::pod_read_unaligned(&bytes);
@@ -80,7 +87,10 @@ fn haze_pass_pair_reads_atlas_then_temp_writes_haze_slot() {
     let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
     let pair = haze_blur_pass_pair(&atlas, 12.0).expect("σ=12 半径 36 ≤63");
     let [h, v] = pair;
-    let content = [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()];
+    let content = [
+        atlas.clear_bounds_px.width(),
+        atlas.clear_bounds_px.height(),
+    ];
     // 第一趟:src=atlas,CLAMP 域=clear 槽内容尺寸(越槽采样会吸到空槽,
     // 对位 Android 只对内容位图做 CLAMP 高斯);uv 归一化用 atlas 整图尺寸。
     assert_eq!(h.direction_size[0], 1.0);
@@ -102,7 +112,10 @@ fn haze_pass_pair_reads_atlas_then_temp_writes_haze_slot() {
 #[test]
 fn haze_pass_pair_skips_identity_kernel() {
     let atlas = haze_atlas([100.0, 60.0], [0.0, 0.0], 0.0, 0.0, 0.0);
-    assert!(haze_blur_pass_pair(&atlas, 0.0).is_none(), "σ≤0 恒等,pass 跳过");
+    assert!(
+        haze_blur_pass_pair(&atlas, 0.0).is_none(),
+        "σ≤0 恒等,pass 跳过"
+    );
 }
 #[test]
 fn haze_sampling_pair_offsets_slots_in_dp() {
@@ -159,7 +172,11 @@ fn pair_plus_fill_head_matches_baseline_caller_sampling() {
         (dp[0] - u.u_sample[0]) / u.u_sample[2],
         (dp[1] - u.u_sample[1]) / u.u_sample[3],
     ];
-    assert_eq!(clear_px, [0.0, 0.0], "clear 采样点=槽(0,0),无 padding 双偏移");
+    assert_eq!(
+        clear_px,
+        [0.0, 0.0],
+        "clear 采样点=槽(0,0),无 padding 双偏移"
+    );
     let haze_px = [
         (dp[0] - u.u_haze_sample[0]) / u.u_haze_sample[2],
         (dp[1] - u.u_haze_sample[1]) / u.u_haze_sample[3],
@@ -183,10 +200,16 @@ fn fallback_uniform_bytes_layout_is_128_and_tier_drives_blur_flag() {
         corners_dp: [12.0, 12.0, 12.0, 12.0],
         border: [1.0, 1.0, 1.0, 0.12],
     };
-    let v = fallback_uniform(&input, sleepy_glass::pipeline::decide::PipelineTier::BlurVibrancy);
+    let v = fallback_uniform(
+        &input,
+        sleepy_glass::pipeline::decide::PipelineTier::BlurVibrancy,
+    );
     assert_eq!(v.params[0], 1.0, "BlurVibrancy 档采样+vibrancy");
     assert_eq!(v.params[1], 1.0, "0.5dp×density=1px 发丝");
-    let t = fallback_uniform(&input, sleepy_glass::pipeline::decide::PipelineTier::TintOnly);
+    let t = fallback_uniform(
+        &input,
+        sleepy_glass::pipeline::decide::PipelineTier::TintOnly,
+    );
     assert_eq!(t.params[0], 0.0, "TintOnly 不采样");
     let bytes = fallback_uniform_bytes(&v);
     assert_eq!(bytes.len(), 128);
@@ -202,9 +225,7 @@ fn no_blur_pipeline_implies_u_haze_zero() {
     // haze_sampling=None 分支 ⇒ u_haze==0(shader 不采 haze)。
     // 把「注释约定」升级为纯逻辑锁:None 进,None 出的映射 + fill_head 落地。
     use sleepy_glass::material::{Color, LiquidGlassStyle};
-    use sleepy_glass::pipeline::uniforms::{
-        fill_head, HeadInput, NO_HAZE_CLAMP, NO_HAZE_SAMPLE,
-    };
+    use sleepy_glass::pipeline::uniforms::{fill_head, HeadInput, NO_HAZE_CLAMP, NO_HAZE_SAMPLE};
     let atlas = haze_atlas([100.0, 60.0], [10.0, 20.0], 12.0, 0.0, 0.0);
     let (clear, haze) = haze_sampling_pair(&atlas, 2.0);
     // style 默认 haze=0 会让对照组失去判别力,显式启用 haze(基线 :439 值)。

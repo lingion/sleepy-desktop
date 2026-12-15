@@ -14,8 +14,20 @@ use crate::weeks::merge_course_weeks;
 use super::common as c;
 
 const WEEKDAY_LABELS: [&str; 14] = [
-    "周一", "周二", "周三", "周四", "周五", "周六", "周日",
-    "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日",
+    "周一",
+    "周二",
+    "周三",
+    "周四",
+    "周五",
+    "周六",
+    "周日",
+    "星期一",
+    "星期二",
+    "星期三",
+    "星期四",
+    "星期五",
+    "星期六",
+    "星期日",
 ];
 
 /// parityOf(:83-88)。
@@ -75,7 +87,12 @@ fn split_records(fields: &[String]) -> Option<Vec<Vec<String>>> {
     }
     let mut bounds = starts;
     bounds.push(fields.len());
-    Some(bounds.windows(2).map(|pair| fields[pair[0]..pair[1]].to_vec()).collect())
+    Some(
+        bounds
+            .windows(2)
+            .map(|pair| fields[pair[0]..pair[1]].to_vec())
+            .collect(),
+    )
 }
 
 /// generateCourseList(:10-49)。
@@ -94,10 +111,14 @@ pub fn generate(source: &str) -> Vec<Course> {
                 == Some(grid.id())
         })
         .collect();
-    let Some(header) = rows.first() else { return Vec::new() };
+    let Some(header) = rows.first() else {
+        return Vec::new();
+    };
     let header_children = ch::children(*header);
     // 无表头证据不支持行号减一的节次偏移。
-    let has_th = header_children.iter().any(|child| child.value().name() == "th");
+    let has_th = header_children
+        .iter()
+        .any(|child| child.value().name() == "th");
     let has_weekday = header_children.iter().skip(1).any(|child| {
         let text = ch::text(*child);
         WEEKDAY_LABELS.contains(&c::trim(&text))
@@ -131,7 +152,9 @@ pub fn generate(source: &str) -> Vec<Course> {
             if !(1..=7).contains(&day) || c::is_blank(&cell_text) {
                 continue;
             }
-            let Some(blocks) = course_blocks(*cell) else { continue };
+            let Some(blocks) = course_blocks(*cell) else {
+                continue;
+            };
             for block in blocks {
                 let html = ch::inner_html(block);
                 let fields: Vec<String> = separator
@@ -139,13 +162,17 @@ pub fn generate(source: &str) -> Vec<Course> {
                     .filter_map(Result::ok)
                     .map(|part| c::trim(&ch::parse_text(part)).to_string())
                     .collect();
-                let Some(records) = split_records(&fields) else { continue };
+                let Some(records) = split_records(&fields) else {
+                    continue;
+                };
                 for record in records {
                     let name = c::trim(record[0].split('(').next().unwrap_or("")).to_string();
                     if name.is_empty() {
                         continue;
                     }
-                    let Some(parity) = parity_of(&record[3]) else { continue };
+                    let Some(parity) = parity_of(&record[3]) else {
+                        continue;
+                    };
                     let weeks = school_week_ranges(&record[2], false);
                     if weeks.iter().any(|(_, _, p)| *p != 0 && *p != parity) {
                         continue;
@@ -153,9 +180,8 @@ pub fn generate(source: &str) -> Vec<Course> {
                     let room = &record[1];
                     let teacher = record.last().unwrap();
                     for (from, to, _) in &weeks {
-                        let mut course = Course::new(
-                            &name, room, teacher, day, start, start + 1, *from, *to,
-                        );
+                        let mut course =
+                            Course::new(&name, room, teacher, day, start, start + 1, *from, *to);
                         course.course_type = parity;
                         out.push(course);
                     }
@@ -169,7 +195,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:51)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if c::by_id(doc.root_element(), "ctl00_MainContentPlaceHolder_GridScore").is_some() { 100 } else { 0 }
+    if c::by_id(doc.root_element(), "ctl00_MainContentPlaceHolder_GridScore").is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:52)。

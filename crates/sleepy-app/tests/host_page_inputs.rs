@@ -19,7 +19,11 @@ use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), || 1_700_000_000_000)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        || 1_700_000_000_000,
+    )
 }
 
 fn table(start: &str, max_week: i32) -> TimeTable {
@@ -49,17 +53,42 @@ fn course(name: &str, day: i32, start_week: i32, end_week: i32) -> Course {
 
 fn now() -> NaiveDateTime {
     // 2026-09-21 = startDate 2026-09-07 第 3 周周一。
-    NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    NaiveDate::from_ymd_opt(2026, 9, 21)
+        .unwrap()
+        .and_hms_opt(10, 0, 0)
+        .unwrap()
 }
 
-fn seeded() -> (Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>, SchedulePipeline, i64) {
+fn seeded() -> (
+    Repo<JsonFilePrefs, impl Fn() -> i64 + Clone>,
+    SchedulePipeline,
+    i64,
+) {
     let mut r = repo();
     let id = r.insert_table(table("2026-09-07", 20)).unwrap();
     use sleepy_core::migration::database::{CourseDao, SqliteDaos};
     let mut daos = SqliteDaos::new(r.connection());
-    CourseDao::insert(&mut daos, Course { table_id: id, ..course("周一课", 1, 1, 20) });
-    CourseDao::insert(&mut daos, Course { table_id: id, ..course("单周课", 3, 3, 3) });
-    CourseDao::insert(&mut daos, Course { table_id: id, ..course("双周课", 3, 4, 4) });
+    CourseDao::insert(
+        &mut daos,
+        Course {
+            table_id: id,
+            ..course("周一课", 1, 1, 20)
+        },
+    );
+    CourseDao::insert(
+        &mut daos,
+        Course {
+            table_id: id,
+            ..course("单周课", 3, 3, 3)
+        },
+    );
+    CourseDao::insert(
+        &mut daos,
+        Course {
+            table_id: id,
+            ..course("双周课", 3, 4, 4)
+        },
+    );
     let mut p = SchedulePipeline::new();
     p.load_tables(&mut r);
     p.load_courses(&mut r, now());
@@ -85,16 +114,22 @@ fn week_courses_transfer_target_projects_source_day_courses() {
     let (mut r, mut p, id) = seeded();
     // 第 3 周周六(2026-09-26)补班, 按周一(sourceDate 2026-09-21)取课,
     // 投影 day=6(列日), 基线 buildWeekCourses copy(day=day)。
-    r.prefs_mut().set_holiday_transfers(id, vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
-        source_date: NaiveDate::from_ymd_opt(2026, 9, 21).unwrap(),
-        target_date: NaiveDate::from_ymd_opt(2026, 9, 26).unwrap(),
-        segment_id: "seg".to_owned(),
-    }]);
+    r.prefs_mut().set_holiday_transfers(
+        id,
+        vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
+            source_date: NaiveDate::from_ymd_opt(2026, 9, 21).unwrap(),
+            target_date: NaiveDate::from_ymd_opt(2026, 9, 26).unwrap(),
+            segment_id: "seg".to_owned(),
+        }],
+    );
     p.load_tables(&mut r);
     p.load_courses(&mut r, now());
     let week3 = p.week_courses(&mut r, 3);
     let sat: Vec<&Course> = week3.iter().filter(|c| c.day == 6).collect();
-    assert!(sat.iter().any(|c| c.course_name == "周一课"), "补班日按 sourceDate 星期取课并投影列日");
+    assert!(
+        sat.iter().any(|c| c.course_name == "周一课"),
+        "补班日按 sourceDate 星期取课并投影列日"
+    );
 }
 
 #[test]
@@ -131,10 +166,13 @@ fn mine_input_counts_tables_courses_periods_from_real_repo() {
     let (mut r, p, _id) = seeded();
     use sleepy_core::migration::database::{PeriodTableDao, SqliteDaos};
     let mut daos = SqliteDaos::new(r.connection());
-    PeriodTableDao::insert(&mut daos, sleepy_core::model::PeriodTable {
-        name: "作息甲".to_owned(),
-        ..sleepy_core::model::PeriodTable::default()
-    });
+    PeriodTableDao::insert(
+        &mut daos,
+        sleepy_core::model::PeriodTable {
+            name: "作息甲".to_owned(),
+            ..sleepy_core::model::PeriodTable::default()
+        },
+    );
     let input = p.mine_input(&mut r, false, "grid".to_owned(), "v-test".to_owned(), false);
     assert_eq!(input.table_count, 1);
     assert_eq!(input.period_table_count, 1);
@@ -157,7 +195,11 @@ fn view_mode_session_seeds_from_start_view_and_switcher_is_session_only() {
     // MainActivity.kt:264: getStartView=="full" → Full, 其余(含 today)走 Cards。
     assert_eq!(view_mode_from_start_view("full"), ViewMode::Full);
     assert_eq!(view_mode_from_start_view("cards"), ViewMode::Cards);
-    assert_eq!(view_mode_from_start_view("today"), ViewMode::Cards, "today 值在课表页折 Cards");
+    assert_eq!(
+        view_mode_from_start_view("today"),
+        ViewMode::Cards,
+        "today 值在课表页折 Cards"
+    );
     // start_view 默认 cards(AppPrefs.kt:605); 手动切换不写 prefs
     // (KEY_START_VIEW 注释), 键名实码: 无 view_mode 键。
 }

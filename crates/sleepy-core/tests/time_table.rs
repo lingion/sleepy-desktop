@@ -28,7 +28,8 @@ fn legacy_rows_without_node_key_get_index_based_numbers() {
 
 #[test]
 fn duplicate_node_numbers_reject_whole_schedule() {
-    let json = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":1,"start":"09:00","end":"09:45"}]"#;
+    let json =
+        r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":1,"start":"09:00","end":"09:45"}]"#;
     assert!(parse_nodes(json).is_empty());
 }
 
@@ -48,7 +49,10 @@ fn invalid_clock_or_shape_yields_empty_list() {
 fn nodes_are_sorted_by_node_number() {
     let json = r#"[{"node":3,"start":"10:00","end":"10:45"},{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"08:55","end":"09:40"}]"#;
     let nodes = parse_nodes(json);
-    assert_eq!(nodes.iter().map(|n| n.node).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(
+        nodes.iter().map(|n| n.node).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
 }
 
 #[test]
@@ -93,8 +97,14 @@ fn time_to_node_accepts_fractional_seconds_clocks() {
         Some((1, 2))
     );
     // 坏尾拒绝: 小数秒段后的非数字残留整体失败, 不静默截断。
-    assert_eq!(time_to_node("08:00:00.5x", "09:40", DEFAULT_TIME_JSON), None);
-    assert_eq!(time_to_node("08:00", "09:40:00.5x", DEFAULT_TIME_JSON), None);
+    assert_eq!(
+        time_to_node("08:00:00.5x", "09:40", DEFAULT_TIME_JSON),
+        None
+    );
+    assert_eq!(
+        time_to_node("08:00", "09:40:00.5x", DEFAULT_TIME_JSON),
+        None
+    );
 }
 
 #[test]

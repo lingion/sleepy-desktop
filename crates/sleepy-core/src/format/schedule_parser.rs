@@ -25,7 +25,11 @@ pub use super::native_parser::{ParseError, ParseResult, ParsedPeriodTable};
 /// Java/Kotlin Regex \s/\d 是 ASCII 口径 — 展开为显式 ASCII 类。
 /// 只适用于 \s/\d 不出现在字符类内部的 pattern; 类内含 \s 的 pattern 手写展开。
 fn jregex(src: &str) -> Regex {
-    Regex::new(&src.replace("\\s", "[ \\t\\n\\x0B\\f\\r]").replace("\\d", "[0-9]")).unwrap()
+    Regex::new(
+        &src.replace("\\s", "[ \\t\\n\\x0B\\f\\r]")
+            .replace("\\d", "[0-9]"),
+    )
+    .unwrap()
 }
 
 /// LocalDate.now(AppClock): Asia/Shanghai 今天(不归周一, 与 today_monday 区分)。
@@ -92,7 +96,9 @@ fn url_decode(s: &str) -> Result<String, ParseError> {
             }
             b'%' => {
                 if i + 2 >= b.len() {
-                    return Err(ParseError::Internal("URLDecoder: Incomplete trailing escape (%) pattern".into()));
+                    return Err(ParseError::Internal(
+                        "URLDecoder: Incomplete trailing escape (%) pattern".into(),
+                    ));
                 }
                 let hex = std::str::from_utf8(&b[i + 1..i + 3])
                     .ok()
@@ -103,7 +109,9 @@ fn url_decode(s: &str) -> Result<String, ParseError> {
                         i += 3;
                     }
                     None => {
-                        return Err(ParseError::Internal("URLDecoder: Illegal hex characters in escape (%) pattern".into()));
+                        return Err(ParseError::Internal(
+                            "URLDecoder: Illegal hex characters in escape (%) pattern".into(),
+                        ));
                     }
                 }
             }
@@ -113,8 +121,7 @@ fn url_decode(s: &str) -> Result<String, ParseError> {
             }
         }
     }
-    String::from_utf8(bytes)
-        .map_err(|_| ParseError::Internal("URLDecoder: Invalid UTF-8".into()))
+    String::from_utf8(bytes).map_err(|_| ParseError::Internal("URLDecoder: Invalid UTF-8".into()))
 }
 
 /// Java Math.round(Double) = floor(x + 0.5)。
@@ -128,7 +135,11 @@ fn strict_iso_date(s: &str) -> Option<String> {
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return None;
     }
-    if !b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+    if !b
+        .iter()
+        .enumerate()
+        .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
         return None;
     }
     let y = kotlin_to_int(&s[0..4])?;
@@ -138,7 +149,11 @@ fn strict_iso_date(s: &str) -> Option<String> {
 }
 
 /// 分派入口(ScheduleParser.kt:100-139)。
-pub fn parse(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
+pub fn parse(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
     let raw = kotlin_trim(text);
     if raw.is_empty() {
         return Err(ParseError::Empty);
@@ -251,14 +266,19 @@ fn is_likely_csv(s: &str) -> bool {
         return false;
     }
     let lines = java_lines(s);
-    let Some(first) = lines.first() else { return false };
+    let Some(first) = lines.first() else {
+        return false;
+    };
     let first = first.to_lowercase();
     if !first.contains(',') {
         return false;
     }
     let has_course = first.contains("课程") || first.contains("course") || first.contains("name");
     let has_teacher = first.contains("教师") || first.contains("老师") || first.contains("teacher");
-    let has_day = first.contains("星期") || first.contains("周几") || first.contains("day") || first.contains("周次");
+    let has_day = first.contains("星期")
+        || first.contains("周几")
+        || first.contains("day")
+        || first.contains("周次");
     has_course && (has_teacher || has_day)
 }
 
@@ -300,11 +320,21 @@ struct HarvestedTime {
 }
 
 /// tableInfo 收割(:326-359): Sleepy time 原文优先, WakeUp timeList 逐条转。
-fn harvest_time_from_table_info(root: &KxValue, table_name: &str) -> Result<HarvestedTime, ParseError> {
+fn harvest_time_from_table_info(
+    root: &KxValue,
+    table_name: &str,
+) -> Result<HarvestedTime, ParseError> {
     let Some(table_info) = get_obj(root.get("tableInfo"))? else {
-        return Ok(HarvestedTime { time_json: String::new(), nodes_per_day: 0, period_table: None });
+        return Ok(HarvestedTime {
+            time_json: String::new(),
+            nodes_per_day: 0,
+            period_table: None,
+        });
     };
-    let declared = table_info.get("nodesPerDay").map(KxValue::int_or_zero).unwrap_or(0);
+    let declared = table_info
+        .get("nodesPerDay")
+        .map(KxValue::int_or_zero)
+        .unwrap_or(0);
     if let Some(time) = prim_content_or_null(table_info.get("time")) {
         if !kotlin_is_blank(&time) {
             let nodes = parse_nodes(&time);
@@ -324,20 +354,38 @@ fn harvest_time_from_table_info(root: &KxValue, table_name: &str) -> Result<Harv
         }
     }
     let Some(time_list) = get_arr(table_info.get("timeList"))? else {
-        return Ok(HarvestedTime { time_json: String::new(), nodes_per_day: declared, period_table: None });
+        return Ok(HarvestedTime {
+            time_json: String::new(),
+            nodes_per_day: declared,
+            period_table: None,
+        });
     };
     let mut node_times: BTreeMap<i32, (NaiveTime, NaiveTime)> = BTreeMap::new();
     for el in time_list {
-        let obj = get_obj(Some(el))?.ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
-        let Some(node) = obj.get("node").map(int_or_zero) else { continue };
-        let Some(st) = prim_content_or_null(obj.get("startTime")).and_then(|s| parse_hm_lenient(&s)) else { continue };
-        let Some(et) = prim_content_or_null(obj.get("endTime")).and_then(|s| parse_hm_lenient(&s)) else { continue };
+        let obj = get_obj(Some(el))?
+            .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
+        let Some(node) = obj.get("node").map(int_or_zero) else {
+            continue;
+        };
+        let Some(st) =
+            prim_content_or_null(obj.get("startTime")).and_then(|s| parse_hm_lenient(&s))
+        else {
+            continue;
+        };
+        let Some(et) = prim_content_or_null(obj.get("endTime")).and_then(|s| parse_hm_lenient(&s))
+        else {
+            continue;
+        };
         if node >= 1 && st < et {
             node_times.insert(node, (st, et));
         }
     }
     if node_times.is_empty() {
-        return Ok(HarvestedTime { time_json: String::new(), nodes_per_day: declared, period_table: None });
+        return Ok(HarvestedTime {
+            time_json: String::new(),
+            nodes_per_day: declared,
+            period_table: None,
+        });
     }
     let built = build_time_json(&node_times);
     let nodes_per_day = (*node_times.keys().next_back().unwrap()).max(declared);
@@ -415,10 +463,17 @@ fn original_jw_school_source(text: &str) -> String {
 }
 
 /// WakeUp 分享文本(:248-282)。courseDetailJson URL 解码 → raw 数组; 否则 courses 数组。
-fn parse_wakeup_share_text(text: &str, default_table_id: i64, source_text: &str) -> Result<ParseResult, ParseError> {
-    let json_start = text.find('{').ok_or_else(|| ParseError::Internal("找不到 JSON".into()))?;
+fn parse_wakeup_share_text(
+    text: &str,
+    default_table_id: i64,
+    source_text: &str,
+) -> Result<ParseResult, ParseError> {
+    let json_start = text
+        .find('{')
+        .ok_or_else(|| ParseError::Internal("找不到 JSON".into()))?;
     let root_val = parse_to_json_element(&text[json_start..]).map_err(ParseError::Internal)?;
-    let root = get_obj(Some(&root_val))?.ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
+    let root = get_obj(Some(&root_val))?
+        .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
     let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
     let start_date = prim_content_at(root.get("startDate"))
         .or_else(|| {
@@ -432,7 +487,8 @@ fn parse_wakeup_share_text(text: &str, default_table_id: i64, source_text: &str)
     let courses = if let Some(encoded) = prim_content_at(root.get("courseDetailJson")) {
         let decoded = url_decode(&encoded)?;
         let arr_val = parse_to_json_element(&decoded).map_err(ParseError::Internal)?;
-        let arr = get_arr(Some(&arr_val))?.ok_or_else(|| ParseError::Internal("Element is not a JsonArray".into()))?;
+        let arr = get_arr(Some(&arr_val))?
+            .ok_or_else(|| ParseError::Internal("Element is not a JsonArray".into()))?;
         parse_course_json_array_raw(arr, default_table_id)?
     } else {
         let ti_courses = get_obj(root.get("tableInfo"))?;
@@ -443,7 +499,14 @@ fn parse_wakeup_share_text(text: &str, default_table_id: i64, source_text: &str)
     };
 
     let harvested = harvest_time_from_table_info(root, &name)?;
-    let mut result = lossless(&name, &start_date, courses, &harvested.time_json, harvested.nodes_per_day, harvested.period_table);
+    let mut result = lossless(
+        &name,
+        &start_date,
+        courses,
+        &harvested.time_json,
+        harvested.nodes_per_day,
+        harvested.period_table,
+    );
     result.max_week = get_obj(root.get("tableInfo"))?
         .and_then(|ti| ti.get("maxWeek"))
         .and_then(KxValue::int_or_null)
@@ -454,9 +517,15 @@ fn parse_wakeup_share_text(text: &str, default_table_id: i64, source_text: &str)
 }
 
 /// WakeUp JSON(:380-438)。startDate 无 tableInfo 回退; timeList 非空可空课。
-fn parse_wakeup_json(text: &str, default_table_id: i64, default_color: &str, source_text: &str) -> Result<ParseResult, ParseError> {
+fn parse_wakeup_json(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+    source_text: &str,
+) -> Result<ParseResult, ParseError> {
     let root_val = parse_to_json_element(text).map_err(ParseError::Internal)?;
-    let root = get_obj(Some(&root_val))?.ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
+    let root = get_obj(Some(&root_val))?
+        .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
     let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
     let start_date = prim_content_at(root.get("startDate")).unwrap_or_else(today_app);
     let table_info = get_obj(root.get("tableInfo"))?;
@@ -478,20 +547,29 @@ fn parse_wakeup_json(text: &str, default_table_id: i64, default_color: &str, sou
 
     let mut courses = Vec::with_capacity(arr.len());
     for el in arr {
-        let obj = get_obj(Some(el))?.ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
+        let obj = get_obj(Some(el))?
+            .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
         let own_start = prim_content_or_null(obj.get("startTime"));
         let own_end = prim_content_or_null(obj.get("endTime"));
-        let own_time = own_start.as_deref().map(|s| !kotlin_is_blank(s)).unwrap_or(false)
-            && own_end.as_deref().map(|s| !kotlin_is_blank(s)).unwrap_or(false);
+        let own_time = own_start
+            .as_deref()
+            .map(|s| !kotlin_is_blank(s))
+            .unwrap_or(false)
+            && own_end
+                .as_deref()
+                .map(|s| !kotlin_is_blank(s))
+                .unwrap_or(false);
         let course_name = prim_content_at(obj.get("name"))
             .or_else(|| prim_content_at(obj.get("courseName")))
             .unwrap_or_else(|| "未命名".into());
-        let fixed_date = prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
+        let fixed_date =
+            prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
         let room = prim_content_at(obj.get("position"))
             .or_else(|| prim_content_at(obj.get("room")))
             .unwrap_or_default();
         let selected = prim_content_or_null(obj.get("selectedWeeks")).unwrap_or_default();
-        let selected_weeks = encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
+        let selected_weeks =
+            encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
         courses.push(Course {
             id: 0,
             group_id: String::new(),
@@ -510,15 +588,33 @@ fn parse_wakeup_json(text: &str, default_table_id: i64, default_color: &str, sou
             selected_weeks,
             color: prim_content_at(obj.get("color")).unwrap_or_else(|| default_color.to_string()),
             own_time,
-            start_time: if own_time { own_start.unwrap() } else { String::new() },
-            end_time: if own_time { own_end.unwrap() } else { String::new() },
+            start_time: if own_time {
+                own_start.unwrap()
+            } else {
+                String::new()
+            },
+            end_time: if own_time {
+                own_end.unwrap()
+            } else {
+                String::new()
+            },
             ..Course::default()
         });
     }
 
     let harvested = harvest_time_from_table_info(root, &name)?;
-    let mut result = lossless(&name, &start_date, courses, &harvested.time_json, harvested.nodes_per_day, harvested.period_table);
-    result.max_week = table_info.and_then(|ti| ti.get("maxWeek")).and_then(KxValue::int_or_null).unwrap_or(0);
+    let mut result = lossless(
+        &name,
+        &start_date,
+        courses,
+        &harvested.time_json,
+        harvested.nodes_per_day,
+        harvested.period_table,
+    );
+    result.max_week = table_info
+        .and_then(|ti| ti.get("maxWeek"))
+        .and_then(KxValue::int_or_null)
+        .unwrap_or(0);
     result.import_source_json = original_import_source(source_text);
     result.jw_school_source_json = original_jw_school_source(source_text);
     Ok(result)
@@ -528,17 +624,26 @@ fn parse_wakeup_json(text: &str, default_table_id: i64, default_color: &str, sou
 fn parse_course_json_array_raw(arr: &[KxValue], table_id: i64) -> Result<Vec<Course>, ParseError> {
     let mut courses = Vec::with_capacity(arr.len());
     for el in arr {
-        let obj = get_obj(Some(el))?.ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
+        let obj = get_obj(Some(el))?
+            .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
         let own_start = prim_content_or_null(obj.get("startTime"));
         let own_end = prim_content_or_null(obj.get("endTime"));
-        let own_time = own_start.as_deref().map(|s| !kotlin_is_blank(s)).unwrap_or(false)
-            && own_end.as_deref().map(|s| !kotlin_is_blank(s)).unwrap_or(false);
+        let own_time = own_start
+            .as_deref()
+            .map(|s| !kotlin_is_blank(s))
+            .unwrap_or(false)
+            && own_end
+                .as_deref()
+                .map(|s| !kotlin_is_blank(s))
+                .unwrap_or(false);
         let course_name = prim_content_at(obj.get("name"))
             .or_else(|| prim_content_at(obj.get("courseName")))
             .unwrap_or_else(|| "未命名".into());
-        let fixed_date = prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
+        let fixed_date =
+            prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
         let selected = prim_content_or_null(obj.get("selectedWeeks")).unwrap_or_default();
-        let selected_weeks = encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
+        let selected_weeks =
+            encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
         courses.push(Course {
             id: 0,
             group_id: String::new(),
@@ -557,8 +662,16 @@ fn parse_course_json_array_raw(arr: &[KxValue], table_id: i64) -> Result<Vec<Cou
             selected_weeks,
             color: prim_content_at(obj.get("color")).unwrap_or_else(|| AUTO_COLOR.to_string()),
             own_time,
-            start_time: if own_time { own_start.unwrap() } else { String::new() },
-            end_time: if own_time { own_end.unwrap() } else { String::new() },
+            start_time: if own_time {
+                own_start.unwrap()
+            } else {
+                String::new()
+            },
+            end_time: if own_time {
+                own_end.unwrap()
+            } else {
+                String::new()
+            },
             ..Course::default()
         });
     }
@@ -603,10 +716,19 @@ impl NeuBlock {
     }
 }
 
-fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
-    static NEU_PRODID: LazyLock<Regex> = LazyLock::new(|| jregex("(?im)^PRODID:.*NEU_Wisedu2Wakeup"));
+fn parse_ics(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
+    static NEU_PRODID: LazyLock<Regex> =
+        LazyLock::new(|| jregex("(?im)^PRODID:.*NEU_Wisedu2Wakeup"));
     let is_neu = NEU_PRODID.is_match(text).unwrap_or(false);
-    let neu_blocks = if is_neu { analyze_neu_blocks(text) } else { Vec::new() };
+    let neu_blocks = if is_neu {
+        analyze_neu_blocks(text)
+    } else {
+        Vec::new()
+    };
     let mut node_times: BTreeMap<i32, (NaiveTime, NaiveTime)> = BTreeMap::new();
     let mut events: Vec<IcsEvent> = Vec::new();
 
@@ -615,7 +737,9 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
             Some(end) if end > 0 => &raw[..end],
             _ => raw,
         };
-        let Some(summary) = extract_ics_field(block, "SUMMARY") else { continue };
+        let Some(summary) = extract_ics_field(block, "SUMMARY") else {
+            continue;
+        };
         let location = extract_ics_field(block, "LOCATION").unwrap_or_default();
         let description = extract_ics_field(block, "DESCRIPTION").unwrap_or_default();
         let desc_lines: Vec<&str> = description.split("\\n").collect();
@@ -631,7 +755,10 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
         };
         let room = if desc_lines.len() >= 2 && !kotlin_is_blank(desc_lines[1]) {
             kotlin_trim(desc_lines[1]).to_string()
-        } else if !kotlin_is_blank(&location) && !kotlin_is_blank(&teacher) && location.ends_with(&teacher) {
+        } else if !kotlin_is_blank(&location)
+            && !kotlin_is_blank(&teacher)
+            && location.ends_with(&teacher)
+        {
             kotlin_trim(&location[..location.len() - teacher.len()]).to_string()
         } else {
             location.clone()
@@ -641,25 +768,38 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
         // 布局 [0]=第X-Y节 [1]=教室 [2]=教师 [3]=HH:mm-HH:mm(ownTime 时)。
         // 缺陷保留: exportIcs 教室/教师缺任一时时间行落 [1]/[2], 基线读不到 → 丢 ownTime;
         // 第三方教室/教师行含钟点对也不会误判。WakeUp 原生 DESCRIPTION 无钟点对不受影响。
-        static OWN_LINE: LazyLock<Regex> = LazyLock::new(|| jregex(r"(\d{1,2}:\d{2})-(\d{1,2}:\d{2})"));
+        static OWN_LINE: LazyLock<Regex> =
+            LazyLock::new(|| jregex(r"(\d{1,2}:\d{2})-(\d{1,2}:\d{2})"));
         let own_match = desc_lines
             .get(3)
             .and_then(|l| OWN_LINE.captures(kotlin_trim(l)).ok().flatten());
-        let own_start = own_match.as_ref().and_then(|m| m.get(1)).map(|g| g.as_str().to_string()).unwrap_or_default();
-        let own_end = own_match.as_ref().and_then(|m| m.get(2)).map(|g| g.as_str().to_string()).unwrap_or_default();
+        let own_start = own_match
+            .as_ref()
+            .and_then(|m| m.get(1))
+            .map(|g| g.as_str().to_string())
+            .unwrap_or_default();
+        let own_end = own_match
+            .as_ref()
+            .and_then(|m| m.get(2))
+            .map(|g| g.as_str().to_string())
+            .unwrap_or_default();
 
-        let Some(day) = extract_ics_day_of_week(block) else { continue };
-        let Some(dtstart) = extract_ics_date(block) else { continue };
+        let Some(day) = extract_ics_day_of_week(block) else {
+            continue;
+        };
+        let Some(dtstart) = extract_ics_date(block) else {
+            continue;
+        };
         let explicit_node = extract_ics_node(&description);
-        let Some((start_node, step)) = explicit_node
-            .or_else(|| {
-                if is_neu {
-                    neu_span_for(&neu_blocks, block)
-                } else {
-                    extract_ics_time(block)
-                }
-            })
-        else { continue };
+        let Some((start_node, step)) = explicit_node.or_else(|| {
+            if is_neu {
+                neu_span_for(&neu_blocks, block)
+            } else {
+                extract_ics_time(block)
+            }
+        }) else {
+            continue;
+        };
 
         if !is_neu {
             harvest_node_times(block, start_node, step, &mut node_times);
@@ -694,7 +834,14 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
     }
 
     if events.is_empty() {
-        return Ok(lossless("导入的 ICS 课表", &today_app(), Vec::new(), "", 0, None));
+        return Ok(lossless(
+            "导入的 ICS 课表",
+            &today_app(),
+            Vec::new(),
+            "",
+            0,
+            None,
+        ));
     }
 
     let anchor = monday_of(events.iter().map(|e| e.first_date).min().unwrap());
@@ -711,13 +858,16 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
             step: e.step,
             teacher: e.teacher.clone(),
         };
-        groups
-            .entry(key.clone())
-            .or_default()
-            .push((week_of(e.first_date), week_of(e.last_date), e.room.clone()));
+        groups.entry(key.clone()).or_default().push((
+            week_of(e.first_date),
+            week_of(e.last_date),
+            e.room.clone(),
+        ));
         group_interval.insert(key.clone(), e.interval);
         if !kotlin_is_blank(&e.own_start) && !kotlin_is_blank(&e.own_end) {
-            group_own_time.entry(key).or_insert_with(|| (e.own_start.clone(), e.own_end.clone()));
+            group_own_time
+                .entry(key)
+                .or_insert_with(|| (e.own_start.clone(), e.own_end.clone()));
         }
     }
 
@@ -767,10 +917,20 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
         if spans.len() == 1 {
             emit(spans[0].0, spans[0].1, 0, &sorted[0].2);
         } else if contiguous {
-            emit(spans.first().unwrap().0, spans.last().unwrap().1, 0, &sorted[0].2);
+            emit(
+                spans.first().unwrap().0,
+                spans.last().unwrap().1,
+                0,
+                &sorted[0].2,
+            );
         } else if interval == 2 || all_single_same_parity_spaced2() {
             let start_w = spans.first().unwrap().0;
-            emit(start_w, spans.last().unwrap().0, if start_w % 2 == 1 { 1 } else { 2 }, &sorted[0].2);
+            emit(
+                start_w,
+                spans.last().unwrap().0,
+                if start_w % 2 == 1 { 1 } else { 2 },
+                &sorted[0].2,
+            );
         } else {
             let mut cur_room: Option<String> = None;
             let mut cur_start = 0;
@@ -793,7 +953,11 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
         }
     }
 
-    let time_map = if is_neu { build_neu_timetable(&neu_blocks) } else { node_times };
+    let time_map = if is_neu {
+        build_neu_timetable(&neu_blocks)
+    } else {
+        node_times
+    };
     let nodes_per_day = time_map.keys().next_back().copied().unwrap_or(0);
     Ok(lossless(
         "导入的 ICS 课表",
@@ -806,11 +970,24 @@ fn parse_ics(text: &str, default_table_id: i64, default_color: &str) -> Result<P
 }
 
 /// 逐事件收割节次边界(:683-709)。
-fn harvest_node_times(block: &str, start_node: i32, step: i32, out: &mut BTreeMap<i32, (NaiveTime, NaiveTime)>) {
-    let Some(dtstart) = extract_ics_field(block, "DTSTART") else { return };
-    let Some(dtend) = extract_ics_field(block, "DTEND") else { return };
-    let Some(start) = parse_ics_time_of_day(&time_part(&dtstart)) else { return };
-    let Some(end) = parse_ics_time_of_day(&time_part(&dtend)) else { return };
+fn harvest_node_times(
+    block: &str,
+    start_node: i32,
+    step: i32,
+    out: &mut BTreeMap<i32, (NaiveTime, NaiveTime)>,
+) {
+    let Some(dtstart) = extract_ics_field(block, "DTSTART") else {
+        return;
+    };
+    let Some(dtend) = extract_ics_field(block, "DTEND") else {
+        return;
+    };
+    let Some(start) = parse_ics_time_of_day(&time_part(&dtstart)) else {
+        return;
+    };
+    let Some(end) = parse_ics_time_of_day(&time_part(&dtend)) else {
+        return;
+    };
     if !(start < end) {
         return;
     }
@@ -818,8 +995,16 @@ fn harvest_node_times(block: &str, start_node: i32, step: i32, out: &mut BTreeMa
     if step <= 2 {
         for n in start_node..=end_node {
             let prev = out.get(&n).copied();
-            let s = if n == start_node { start } else { prev.map(|p| p.0).unwrap_or(start) };
-            let e = if n == end_node { end } else { prev.map(|p| p.1).unwrap_or(end) };
+            let s = if n == start_node {
+                start
+            } else {
+                prev.map(|p| p.0).unwrap_or(start)
+            };
+            let e = if n == end_node {
+                end
+            } else {
+                prev.map(|p| p.1).unwrap_or(end)
+            };
             out.insert(n, (s, e));
         }
     } else {
@@ -844,12 +1029,22 @@ fn parse_ics_date(s: &str) -> Option<NaiveDate> {
     let y: String = chars[..4].iter().collect();
     let m: String = chars[4..6].iter().collect();
     let d: String = chars[6..8].iter().collect();
-    NaiveDate::from_ymd_opt(kotlin_to_int(&y)?, kotlin_to_int(&m)? as u32, kotlin_to_int(&d)? as u32)
+    NaiveDate::from_ymd_opt(
+        kotlin_to_int(&y)?,
+        kotlin_to_int(&m)? as u32,
+        kotlin_to_int(&d)? as u32,
+    )
 }
 
 fn extract_ics_date(block: &str) -> Option<NaiveDate> {
     let dtstart = extract_ics_field(block, "DTSTART")?;
-    let date_str: String = dtstart.split('T').next().unwrap_or("").chars().take(8).collect();
+    let date_str: String = dtstart
+        .split('T')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(8)
+        .collect();
     parse_ics_date(&date_str)
 }
 
@@ -880,8 +1075,10 @@ fn analyze_neu_blocks(text: &str) -> Vec<NeuBlock> {
             Some(end) if end > 0 => &raw[..end],
             _ => raw,
         };
-        let start = extract_ics_field(block, "DTSTART").and_then(|v| parse_ics_time_of_day(&time_part(&v)));
-        let finish = extract_ics_field(block, "DTEND").and_then(|v| parse_ics_time_of_day(&time_part(&v)));
+        let start =
+            extract_ics_field(block, "DTSTART").and_then(|v| parse_ics_time_of_day(&time_part(&v)));
+        let finish =
+            extract_ics_field(block, "DTEND").and_then(|v| parse_ics_time_of_day(&time_part(&v)));
         if let (Some(s), Some(e)) = (start, finish) {
             if s < e {
                 shapes.push((s, e));
@@ -894,10 +1091,20 @@ fn analyze_neu_blocks(text: &str) -> Vec<NeuBlock> {
     let mut acc = 1;
     let mut blocks = Vec::new();
     for s in start_times {
-        let end = shapes.iter().filter(|sh| sh.0 == s).map(|sh| sh.1).min().unwrap();
+        let end = shapes
+            .iter()
+            .filter(|sh| sh.0 == s)
+            .map(|sh| sh.1)
+            .min()
+            .unwrap();
         let minutes = (end - s).num_minutes() as f64;
         let node_count = (java_round(minutes / 50.0) as i32).max(1);
-        blocks.push(NeuBlock { start: s, end, node_count, first_node: acc });
+        blocks.push(NeuBlock {
+            start: s,
+            end,
+            node_count,
+            first_node: acc,
+        });
         acc += node_count;
     }
     blocks
@@ -923,8 +1130,11 @@ fn neu_span_for(blocks: &[NeuBlock], block: &str) -> Option<(i32, i32)> {
 fn build_neu_timetable(blocks: &[NeuBlock]) -> BTreeMap<i32, (NaiveTime, NaiveTime)> {
     let mut out = BTreeMap::new();
     for b in blocks {
-        let start_sec = b.start.hour() as f64 * 3600.0 + b.start.minute() as f64 * 60.0 + b.start.second() as f64;
-        let end_sec = b.end.hour() as f64 * 3600.0 + b.end.minute() as f64 * 60.0 + b.end.second() as f64;
+        let start_sec = b.start.hour() as f64 * 3600.0
+            + b.start.minute() as f64 * 60.0
+            + b.start.second() as f64;
+        let end_sec =
+            b.end.hour() as f64 * 3600.0 + b.end.minute() as f64 * 60.0 + b.end.second() as f64;
         let per_node_sec = (end_sec - start_sec) / b.node_count as f64;
         for k in 0..b.node_count {
             let s = trunc_to_minute(java_round(start_sec + k as f64 * per_node_sec));
@@ -966,7 +1176,13 @@ fn parse_ics_time_of_day(s: &str) -> Option<NaiveTime> {
 
 fn extract_ics_day_of_week(block: &str) -> Option<i32> {
     if let Some(dtstart) = extract_ics_field(block, "DTSTART") {
-        let date_str: String = dtstart.split('T').next().unwrap_or("").chars().take(8).collect();
+        let date_str: String = dtstart
+            .split('T')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(8)
+            .collect();
         if date_str.chars().count() == 8 {
             if let Some(date) = parse_ics_date(&date_str) {
                 let dow = date.weekday().number_from_monday() as i32;
@@ -1039,7 +1255,12 @@ fn extract_time_block(text: &str) -> (String, String) {
         }
     }
     let rest = lines[i..].join("\n");
-    let block = lines[..i].iter().filter(|l| !kotlin_is_blank(l)).copied().collect::<Vec<_>>().join("\n");
+    let block = lines[..i]
+        .iter()
+        .filter(|l| !kotlin_is_blank(l))
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
     (rest, block)
 }
 
@@ -1062,7 +1283,11 @@ fn parse_time_range(s: &str) -> Option<(NaiveTime, NaiveTime)> {
         kotlin_to_int(m.get(4)?.as_str())? as u32,
         0,
     )?;
-    if st < et { Some((st, et)) } else { None }
+    if st < et {
+        Some((st, et))
+    } else {
+        None
+    }
 }
 
 fn fmt_own_time(t: NaiveTime) -> String {
@@ -1070,7 +1295,11 @@ fn fmt_own_time(t: NaiveTime) -> String {
 }
 
 fn sort_range(p: (i32, i32)) -> (i32, i32) {
-    if p.0 <= p.1 { p } else { (p.1, p.0) }
+    if p.0 <= p.1 {
+        p
+    } else {
+        (p.1, p.0)
+    }
 }
 
 /// 区间解析(:1028-1039): '-'/'~'/'至' 切分; 1 段 trim 后单值, 2 段直接严格整数。
@@ -1115,13 +1344,30 @@ fn parse_day_col(s: &str) -> Option<i32> {
         }
     }
     if t.contains('周') {
-        for (k, v) in [("一", 1), ("二", 2), ("三", 3), ("四", 4), ("五", 5), ("六", 6), ("日", 7), ("天", 7)] {
+        for (k, v) in [
+            ("一", 1),
+            ("二", 2),
+            ("三", 3),
+            ("四", 4),
+            ("五", 5),
+            ("六", 6),
+            ("日", 7),
+            ("天", 7),
+        ] {
             if t.contains(k) {
                 return Some(v);
             }
         }
     }
-    for (k, v) in [("mon", 1), ("tue", 2), ("wed", 3), ("thu", 4), ("fri", 5), ("sat", 6), ("sun", 7)] {
+    for (k, v) in [
+        ("mon", 1),
+        ("tue", 2),
+        ("wed", 3),
+        ("thu", 4),
+        ("fri", 5),
+        ("sat", 6),
+        ("sun", 7),
+    ] {
         if t.starts_with(k) {
             return Some(v);
         }
@@ -1150,7 +1396,11 @@ pub fn parse_type(s: &str) -> i32 {
     3
 }
 
-fn parse_simple_text(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
+fn parse_simple_text(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
     let mut courses: Vec<Course> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     let mut node_times: BTreeMap<i32, (NaiveTime, NaiveTime)> = BTreeMap::new();
@@ -1166,11 +1416,18 @@ fn parse_simple_text(text: &str, default_table_id: i64, default_color: &str) -> 
             continue;
         };
         let start_node = tt.get(1).and_then(|g| kotlin_to_int(g.as_str()));
-        let end_node = tt.get(2).and_then(|g| kotlin_to_int(g.as_str())).or(start_node);
-        let st = tt.get(3).and_then(|g| kotlin_to_int(g.as_str()))
+        let end_node = tt
+            .get(2)
+            .and_then(|g| kotlin_to_int(g.as_str()))
+            .or(start_node);
+        let st = tt
+            .get(3)
+            .and_then(|g| kotlin_to_int(g.as_str()))
             .zip(tt.get(4).and_then(|g| kotlin_to_int(g.as_str())))
             .and_then(|(h, m)| NaiveTime::from_hms_opt(h as u32, m as u32, 0));
-        let et = tt.get(5).and_then(|g| kotlin_to_int(g.as_str()))
+        let et = tt
+            .get(5)
+            .and_then(|g| kotlin_to_int(g.as_str()))
             .zip(tt.get(6).and_then(|g| kotlin_to_int(g.as_str())))
             .and_then(|(h, m)| NaiveTime::from_hms_opt(h as u32, m as u32, 0));
         match (start_node, end_node, st, et) {
@@ -1183,27 +1440,31 @@ fn parse_simple_text(text: &str, default_table_id: i64, default_color: &str) -> 
         }
     }
 
-    static SEP_ROW: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!("^\\|?[{SP}|:-]+\\|?$")).unwrap()
-    });
-    static PIPE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!("{SP}*\\|{SP}*")).unwrap()
-    });
-    static SPLIT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!("{SP}+|，")).unwrap()
-    });
+    static SEP_ROW: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("^\\|?[{SP}|:-]+\\|?$")).unwrap());
+    static PIPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("{SP}*\\|{SP}*")).unwrap());
+    static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("{SP}+|，")).unwrap());
 
     for raw in java_lines(&course_text) {
         if kotlin_is_blank(raw) || raw.starts_with('#') {
             continue;
         }
         if let Some(tt) = time_table_regex().captures(raw).ok().flatten() {
-            let Some(start_node) = tt.get(1).and_then(|g| kotlin_to_int(g.as_str())) else { continue };
-            let end_node = tt.get(2).and_then(|g| kotlin_to_int(g.as_str())).unwrap_or(start_node);
-            let st = tt.get(3).and_then(|g| kotlin_to_int(g.as_str()))
+            let Some(start_node) = tt.get(1).and_then(|g| kotlin_to_int(g.as_str())) else {
+                continue;
+            };
+            let end_node = tt
+                .get(2)
+                .and_then(|g| kotlin_to_int(g.as_str()))
+                .unwrap_or(start_node);
+            let st = tt
+                .get(3)
+                .and_then(|g| kotlin_to_int(g.as_str()))
                 .zip(tt.get(4).and_then(|g| kotlin_to_int(g.as_str())))
                 .and_then(|(h, m)| NaiveTime::from_hms_opt(h as u32, m as u32, 0));
-            let et = tt.get(5).and_then(|g| kotlin_to_int(g.as_str()))
+            let et = tt
+                .get(5)
+                .and_then(|g| kotlin_to_int(g.as_str()))
                 .zip(tt.get(6).and_then(|g| kotlin_to_int(g.as_str())))
                 .and_then(|(h, m)| NaiveTime::from_hms_opt(h as u32, m as u32, 0));
             if let (Some(st), Some(et)) = (st, et) {
@@ -1373,14 +1634,37 @@ fn find_col(header: &[String], keys: &[&str]) -> Option<usize> {
 }
 
 fn cell(row: &[String], idx: Option<usize>) -> String {
-    idx.and_then(|i| row.get(i)).map(|s| kotlin_trim(s).to_string()).unwrap_or_default()
+    idx.and_then(|i| row.get(i))
+        .map(|s| kotlin_trim(s).to_string())
+        .unwrap_or_default()
 }
 
 const OWN_TIME_KEYS: &[&str] = &[
-    "自定义时间", "非标准时间", "自訂時間", "非標準時間", "自定義時間", "own time", "owntime", "custom time",
+    "自定义时间",
+    "非标准时间",
+    "自訂時間",
+    "非標準時間",
+    "自定義時間",
+    "own time",
+    "owntime",
+    "custom time",
 ];
-const TIME_START_KEYS: &[&str] = &["开始时间", "上课时间", "開始時間", "start time", "starttime", "hora inicio"];
-const TIME_END_KEYS: &[&str] = &["结束时间", "下课时间", "結束時間", "end time", "endtime", "hora fin"];
+const TIME_START_KEYS: &[&str] = &[
+    "开始时间",
+    "上课时间",
+    "開始時間",
+    "start time",
+    "starttime",
+    "hora inicio",
+];
+const TIME_END_KEYS: &[&str] = &[
+    "结束时间",
+    "下课时间",
+    "結束時間",
+    "end time",
+    "endtime",
+    "hora fin",
+];
 
 fn own_time_marker(cell_value: &str) -> bool {
     cell_value == "是"
@@ -1389,12 +1673,19 @@ fn own_time_marker(cell_value: &str) -> bool {
         || cell_value == "1"
 }
 
-fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
+fn parse_csv(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
     let rows = parse_csv_rows(text);
     if rows.len() < 2 {
         return Err(ParseError::Internal("CSV 至少需要表头 + 1 行数据".into()));
     }
-    let header: Vec<String> = rows[0].iter().map(|h| kotlin_trim(h).to_lowercase()).collect();
+    let header: Vec<String> = rows[0]
+        .iter()
+        .map(|h| kotlin_trim(h).to_lowercase())
+        .collect();
 
     let name_idx = find_col(&header, &["课程名", "课程", "名称", "course", "name"])
         .ok_or_else(|| ParseError::Internal("找不到课程名列".into()))?;
@@ -1405,10 +1696,19 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
     let own_time_idx = find_col(&header, OWN_TIME_KEYS);
     let day_idx = find_col(&header, &["星期", "周几", "day"])
         .ok_or_else(|| ParseError::Internal("找不到星期列".into()))?;
-    let node_start_idx = find_col(&header, &["开始节数", "开始节次", "起节", "节次起", "start node"]);
-    let node_end_idx = find_col(&header, &["结束节数", "结束节次", "止节", "节次止", "end node"]);
+    let node_start_idx = find_col(
+        &header,
+        &["开始节数", "开始节次", "起节", "节次起", "start node"],
+    );
+    let node_end_idx = find_col(
+        &header,
+        &["结束节数", "结束节次", "止节", "节次止", "end node"],
+    );
     let node_idx = if node_start_idx.is_none() && node_end_idx.is_none() {
-        find_col(&header, &["节次", "节点", "上课节次", "node", "节", "class"])
+        find_col(
+            &header,
+            &["节次", "节点", "上课节次", "node", "节", "class"],
+        )
     } else {
         None
     };
@@ -1417,7 +1717,9 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
     let type_idx = find_col(&header, &["类型", "type", "周类型"]);
     let note_idx = find_col(&header, &["备注", "note", "remark"]);
     if node_start_idx.is_none() && node_end_idx.is_none() && node_idx.is_none() {
-        return Err(ParseError::Internal("找不到节次列（需要 '节次' 或 '开始节数'+'结束节数'）".into()));
+        return Err(ParseError::Internal(
+            "找不到节次列（需要 '节次' 或 '开始节数'+'结束节数'）".into(),
+        ));
     }
 
     let mut courses: Vec<Course> = Vec::new();
@@ -1430,13 +1732,21 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
         if kotlin_is_blank(&name) {
             continue;
         }
-        let Some(day) = parse_day_col(&cell(row, Some(day_idx))) else { continue };
+        let Some(day) = parse_day_col(&cell(row, Some(day_idx))) else {
+            continue;
+        };
         let (node_start, node_end) = if node_start_idx.is_some() && node_end_idx.is_some() {
-            let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else { continue };
-            let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else { continue };
+            let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else {
+                continue;
+            };
+            let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else {
+                continue;
+            };
             (s, e)
         } else {
-            let Some(r) = parse_range(&cell(row, node_idx)) else { continue };
+            let Some(r) = parse_range(&cell(row, node_idx)) else {
+                continue;
+            };
             r
         };
         let step = (node_end - node_start + 1).max(1);
@@ -1450,7 +1760,11 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
                     node_start,
                     (
                         prev.map(|p| p.0).unwrap_or(st),
-                        if node_end == node_start { et } else { prev.map(|p| p.1).unwrap_or(et) },
+                        if node_end == node_start {
+                            et
+                        } else {
+                            prev.map(|p| p.1).unwrap_or(et)
+                        },
                     ),
                 );
                 if node_end != node_start {
@@ -1465,7 +1779,11 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
             continue;
         }
         let own_pair = if own_time_row {
-            parse_time_range(&format!("{}-{}", cell(row, time_start_idx), cell(row, time_end_idx)))
+            parse_time_range(&format!(
+                "{}-{}",
+                cell(row, time_start_idx),
+                cell(row, time_end_idx)
+            ))
         } else {
             None
         };
@@ -1509,7 +1827,11 @@ fn parse_csv(text: &str, default_table_id: i64, default_color: &str) -> Result<P
 
 // ---- HTML(ScheduleParser.kt:1286-1443) ----
 
-fn parse_html(text: &str, default_table_id: i64, default_color: &str) -> Result<ParseResult, ParseError> {
+fn parse_html(
+    text: &str,
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<ParseResult, ParseError> {
     let tables = extract_html_tables(text);
     if tables.is_empty() {
         return Err(ParseError::Internal("HTML 中未找到表格".into()));
@@ -1519,19 +1841,32 @@ fn parse_html(text: &str, default_table_id: i64, default_color: &str) -> Result<
         if rows.is_empty() {
             continue;
         }
-        courses.extend(parse_html_table_rows(&rows, default_table_id, default_color)?);
+        courses.extend(parse_html_table_rows(
+            &rows,
+            default_table_id,
+            default_color,
+        )?);
     }
     if courses.is_empty() {
         return Err(ParseError::Internal("HTML 中未能解析出任何课程".into()));
     }
-    Ok(lossless("导入的 HTML 课表", &today_app(), courses, "", 0, None))
+    Ok(lossless(
+        "导入的 HTML 课表",
+        &today_app(),
+        courses,
+        "",
+        0,
+        None,
+    ))
 }
 
 /// 非 DOM 正则抽取(:1304-1331): tag 剥除 + 实体解码 + trim。
 fn extract_html_tables(html: &str) -> Vec<Vec<Vec<String>>> {
-    static TABLE: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?is)<table[^>]*>(.*?)</table>").unwrap());
+    static TABLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("(?is)<table[^>]*>(.*?)</table>").unwrap());
     static TR: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?is)<tr[^>]*>(.*?)</tr>").unwrap());
-    static CELL: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?is)<(td|th)[^>]*>(.*?)</\\1>").unwrap());
+    static CELL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("(?is)<(td|th)[^>]*>(.*?)</\\1>").unwrap());
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?is)<[^>]+>").unwrap());
 
     let mut tables = Vec::new();
@@ -1568,24 +1903,44 @@ fn extract_html_tables(html: &str) -> Vec<Vec<Vec<String>>> {
     tables
 }
 
-fn parse_html_table_rows(rows: &[Vec<String>], default_table_id: i64, default_color: &str) -> Result<Vec<Course>, ParseError> {
+fn parse_html_table_rows(
+    rows: &[Vec<String>],
+    default_table_id: i64,
+    default_color: &str,
+) -> Result<Vec<Course>, ParseError> {
     let header_idx = rows.iter().position(|row| {
         let t = row.join(" ").to_lowercase();
         t.contains("课程") || t.contains("course") || t.contains("name")
     });
     let Some(header_idx) = header_idx else {
-        let text = rows.iter().flatten().cloned().collect::<Vec<_>>().join("\n");
+        let text = rows
+            .iter()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
         return Ok(parse_simple_text(&text, default_table_id, default_color)
             .map(|r| r.courses)
             .unwrap_or_default());
     };
-    let header: Vec<String> = rows[header_idx].iter().map(|h| kotlin_trim(h).to_lowercase()).collect();
-    let Some(name_idx) = find_col(&header, &["课程", "course", "name"]) else { return Ok(Vec::new()) };
+    let header: Vec<String> = rows[header_idx]
+        .iter()
+        .map(|h| kotlin_trim(h).to_lowercase())
+        .collect();
+    let Some(name_idx) = find_col(&header, &["课程", "course", "name"]) else {
+        return Ok(Vec::new());
+    };
     let teacher_idx = find_col(&header, &["教师", "老师", "teacher"]);
     let room_idx = find_col(&header, &["教室", "位置", "room", "position", "地点"]);
     let day_idx = find_col(&header, &["星期", "周几", "day"]);
-    let node_start_idx = find_col(&header, &["开始节数", "开始节次", "起节", "节次起", "start node"]);
-    let node_end_idx = find_col(&header, &["结束节数", "结束节次", "止节", "节次止", "end node"]);
+    let node_start_idx = find_col(
+        &header,
+        &["开始节数", "开始节次", "起节", "节次起", "start node"],
+    );
+    let node_end_idx = find_col(
+        &header,
+        &["结束节数", "结束节次", "止节", "节次止", "end node"],
+    );
     let node_idx = if node_start_idx.is_none() && node_end_idx.is_none() {
         find_col(&header, &["节次", "节点", "node", "上课节次"])
     } else {
@@ -1613,13 +1968,21 @@ fn parse_html_table_rows(rows: &[Vec<String>], default_table_id: i64, default_co
         if kotlin_is_blank(&name) {
             continue;
         }
-        let Some(day) = parse_day_col(&cell(row, day_idx)) else { continue };
+        let Some(day) = parse_day_col(&cell(row, day_idx)) else {
+            continue;
+        };
         let (node_start, node_end) = if node_start_idx.is_some() && node_end_idx.is_some() {
-            let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else { continue };
-            let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else { continue };
+            let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else {
+                continue;
+            };
+            let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else {
+                continue;
+            };
             (s, e)
         } else {
-            let Some(r) = parse_range(&cell(row, node_idx)) else { continue };
+            let Some(r) = parse_range(&cell(row, node_idx)) else {
+                continue;
+            };
             r
         };
         let step = (node_end - node_start + 1).max(1);
@@ -1628,7 +1991,11 @@ fn parse_html_table_rows(rows: &[Vec<String>], default_table_id: i64, default_co
             continue;
         }
         let own_pair = if own_time_idx.is_some() && own_time_marker(&cell(row, own_time_idx)) {
-            parse_time_range(&format!("{}-{}", cell(row, time_start_idx), cell(row, time_end_idx)))
+            parse_time_range(&format!(
+                "{}-{}",
+                cell(row, time_start_idx),
+                cell(row, time_end_idx)
+            ))
         } else {
             None
         };

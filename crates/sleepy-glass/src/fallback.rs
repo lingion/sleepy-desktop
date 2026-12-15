@@ -113,10 +113,26 @@ pub fn vibrancy_matrix() -> [f32; 20] {
     let t = (0.5 - c * 0.5 + 0.0) * 255.0;
     let (cr, cg, cb, cs) = (c * r, c * g, c * b, c * saturation);
     [
-        cr + cs, cg, cb, 0.0, t,
-        cr, cg + cs, cb, 0.0, t,
-        cr, cg, cb + cs, 0.0, t,
-        0.0, 0.0, 0.0, 1.0, 0.0,
+        cr + cs,
+        cg,
+        cb,
+        0.0,
+        t,
+        cr,
+        cg + cs,
+        cb,
+        0.0,
+        t,
+        cr,
+        cg,
+        cb + cs,
+        0.0,
+        t,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
     ]
 }
 
@@ -130,7 +146,14 @@ pub fn cpu_hairline_width_dp(density: f32) -> f32 {
 /// (alpha 停靠 side/corner/flat 由材质 rim 常量喂,material.rs 已交付)。
 pub fn hairline_gradient_stops(radius_px: f32, width_px: f32) -> [f32; 6] {
     let across = (radius_px / width_px).min(0.4);
-    [0.0, across / 4.0, across, 1.0 - across, 1.0 - across / 4.0, 1.0]
+    [
+        0.0,
+        across / 4.0,
+        across,
+        1.0 - across,
+        1.0 - across / 4.0,
+        1.0,
+    ]
 }
 
 /// LiquidGlassNavigationBar.kt:562 Dock 底座 α。

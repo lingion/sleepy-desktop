@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use sleepy_app::jw_login::cookies::{
     content_type_parts, diagnostic_cookie_value, download_fetch_plan, hop_decision,
-    proxy_request_headers, resolve_redirect, set_cookie_writebacks, should_proxy,
-    sync_set_cookies, CookieJar, HopDecision, MAX_HOPS, SEP_HOST, SKIP_REQUEST_HEADERS,
+    proxy_request_headers, resolve_redirect, set_cookie_writebacks, should_proxy, sync_set_cookies,
+    CookieJar, HopDecision, MAX_HOPS, SEP_HOST, SKIP_REQUEST_HEADERS,
 };
 
 /// 内存 jar fake: set_cookie 按 URL host 归档 (CookieManager 语义近似,
@@ -183,8 +183,14 @@ fn resolve_redirect_dot_segments_and_empty_path() {
 #[test]
 fn set_cookie_writebacks_only_set_cookie_headers_case_insensitive() {
     let headers = vec![
-        ("set-cookie".to_string(), "JSESSIONID=abc; Path=/".to_string()),
-        ("Set-Cookie".to_string(), "CASTGC=tgt; Path=/cas".to_string()),
+        (
+            "set-cookie".to_string(),
+            "JSESSIONID=abc; Path=/".to_string(),
+        ),
+        (
+            "Set-Cookie".to_string(),
+            "CASTGC=tgt; Path=/cas".to_string(),
+        ),
         ("Content-Type".to_string(), "text/html".to_string()),
         ("Location".to_string(), "/next".to_string()),
     ];
@@ -211,13 +217,21 @@ fn sync_set_cookies_per_hop_attribution() {
     sync_set_cookies(
         &mut jar,
         "https://sep.ucas.ac.cn/?loginFrom=/appStore",
-        &[("Set-Cookie".to_string(), "JSESSIONID=xyz; Path=/".to_string())],
+        &[(
+            "Set-Cookie".to_string(),
+            "JSESSIONID=xyz; Path=/".to_string(),
+        )],
     );
     assert_eq!(jar.writes.len(), 2);
     assert_eq!(jar.writes[0].0, "https://sep.ucas.ac.cn/appStore");
-    assert_eq!(jar.writes[1].0, "https://sep.ucas.ac.cn/?loginFrom=/appStore");
+    assert_eq!(
+        jar.writes[1].0,
+        "https://sep.ucas.ac.cn/?loginFrom=/appStore"
+    );
     // 同 host 下两条都进 jar → getCookie 合并携带。
-    let header = jar.cookie_header("https://sep.ucas.ac.cn/anything").unwrap();
+    let header = jar
+        .cookie_header("https://sep.ucas.ac.cn/anything")
+        .unwrap();
     assert!(header.contains("route=1"));
     assert!(header.contains("JSESSIONID=xyz"));
 }
@@ -225,7 +239,11 @@ fn sync_set_cookies_per_hop_attribution() {
 #[test]
 fn hop_decision_in_host_follow_out_of_host_302() {
     assert_eq!(
-        hop_decision(302, "https://sep.ucas.ac.cn/appStore", Some("/?loginFrom=/appStore")),
+        hop_decision(
+            302,
+            "https://sep.ucas.ac.cn/appStore",
+            Some("/?loginFrom=/appStore")
+        ),
         HopDecision::FollowInHost("https://sep.ucas.ac.cn/?loginFrom=/appStore".to_string())
     );
     // 出域 → 302 交 WebView 原生跟随 (xkgo?ticket=…)。
@@ -239,8 +257,14 @@ fn hop_decision_in_host_follow_out_of_host_302() {
             "https://xkgo.ucas.ac.cn:3000/login?ticket=ST-1".to_string()
         )
     );
-    assert_eq!(hop_decision(200, "https://sep.ucas.ac.cn/", None), HopDecision::Serve);
-    assert_eq!(hop_decision(401, "https://sep.ucas.ac.cn/", None), HopDecision::Serve);
+    assert_eq!(
+        hop_decision(200, "https://sep.ucas.ac.cn/", None),
+        HopDecision::Serve
+    );
+    assert_eq!(
+        hop_decision(401, "https://sep.ucas.ac.cn/", None),
+        HopDecision::Serve
+    );
     assert_eq!(
         hop_decision(302, "https://sep.ucas.ac.cn/", None),
         HopDecision::ServeWithoutLocation
@@ -253,7 +277,14 @@ fn hop_constants_match_baseline() {
     assert_eq!(MAX_HOPS, 5);
     assert_eq!(
         SKIP_REQUEST_HEADERS,
-        ["x-requested-with", "accept-encoding", "cookie", "host", "content-length", "connection"]
+        [
+            "x-requested-with",
+            "accept-encoding",
+            "cookie",
+            "host",
+            "content-length",
+            "connection"
+        ]
     );
 }
 
@@ -262,7 +293,10 @@ fn hop_constants_match_baseline() {
 #[test]
 fn proxy_request_headers_strip_and_refill() {
     let original = vec![
-        ("X-Requested-With".to_string(), "com.lingion.sleepy".to_string()),
+        (
+            "X-Requested-With".to_string(),
+            "com.lingion.sleepy".to_string(),
+        ),
         ("Accept".to_string(), "text/html".to_string()),
         ("Cookie".to_string(), "stale=1".to_string()),
         ("Accept-Encoding".to_string(), "gzip".to_string()),
@@ -287,7 +321,10 @@ fn proxy_request_headers_strip_and_refill() {
 #[test]
 fn download_fetch_plan_carries_cookie_and_ua() {
     let mut jar = FakeJar::default();
-    jar.set_cookie("https://jw.example.edu.cn/export", "ASP.NET_SessionId=s1; Path=/");
+    jar.set_cookie(
+        "https://jw.example.edu.cn/export",
+        "ASP.NET_SessionId=s1; Path=/",
+    );
     let plan = download_fetch_plan(
         &jar,
         "https://jw.example.edu.cn/export/kb.xls",
@@ -316,7 +353,10 @@ fn download_fetch_plan_blank_ua_and_empty_jar_omit_headers() {
 #[test]
 fn diagnostic_cookie_value_empty_becomes_none() {
     let mut jar = FakeJar::default();
-    assert_eq!(diagnostic_cookie_value(&jar, Some("https://jw.example.edu.cn/")), None);
+    assert_eq!(
+        diagnostic_cookie_value(&jar, Some("https://jw.example.edu.cn/")),
+        None
+    );
     assert_eq!(diagnostic_cookie_value(&jar, None), None);
     jar.set_cookie("https://jw.example.edu.cn/", "a=1");
     assert_eq!(

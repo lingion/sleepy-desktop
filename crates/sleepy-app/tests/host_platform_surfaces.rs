@@ -5,9 +5,7 @@
 use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
 use sleepy_app::desktop::platform::autostart::AutoLaunchBackend;
 use sleepy_app::desktop::platform::notify::{notification_payload, NotifyRustSink};
-use sleepy_app::desktop::platform::tray::{
-    action_from_menu_id, action_menu_id, tray_menu_spec,
-};
+use sleepy_app::desktop::platform::tray::{action_from_menu_id, action_menu_id, tray_menu_spec};
 use sleepy_app::desktop::tray::{menu_items, TrayAction};
 
 fn sample(id: i32, ongoing: bool) -> DesktopNotification {
@@ -62,8 +60,18 @@ fn tray_menu_ids_are_stable_and_roundtrip() {
     for item in menu_items() {
         let id = action_menu_id(item.action);
         assert!(!id.is_empty());
-        assert_eq!(action_from_menu_id(id), Some(item.action), "菜单 id 必须双射");
-        assert_eq!(menu_items().iter().filter(|m| m.action == item.action).count(), 1);
+        assert_eq!(
+            action_from_menu_id(id),
+            Some(item.action),
+            "菜单 id 必须双射"
+        );
+        assert_eq!(
+            menu_items()
+                .iter()
+                .filter(|m| m.action == item.action)
+                .count(),
+            1
+        );
     }
     assert_eq!(action_from_menu_id("unknown"), None);
     // 恒定顺序: 显示主窗 → 今日速览 → 退出。
@@ -76,7 +84,11 @@ fn tray_menu_ids_are_stable_and_roundtrip() {
 fn autostart_backend_builds_from_app_identity_without_writing() {
     // 构造 AutoLaunch 只存字段; enable/disable 才落平台 (CI 冒烟)。
     let backend = AutoLaunchBackend::new("Sleepy", "/Applications/Sleepy.app");
-    assert!(backend.is_ok(), "构造不得触注册表/plist: {:?}", backend.err());
+    assert!(
+        backend.is_ok(),
+        "构造不得触注册表/plist: {:?}",
+        backend.err()
+    );
 }
 
 #[cfg(unix)]
@@ -97,7 +109,10 @@ fn unix_instance_lock_is_exclusive_and_releasable() {
     assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
 
     let secondary = LocalInstanceBackend::new(dir.join("instance.sock"));
-    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert_eq!(
+        launch_instance(&secondary).unwrap(),
+        InstanceLaunch::Secondary
+    );
 
     // 二次实例 notify_primary 必须送达首实例监听端 (回调由宿主接主窗唤起)。
     assert!(secondary.notify_primary().is_ok());
@@ -111,7 +126,11 @@ fn unix_instance_lock_is_exclusive_and_releasable() {
 
     InstanceLaunch::Primary.release(&primary);
     let again = LocalInstanceBackend::new(dir.join("instance.sock"));
-    assert_eq!(launch_instance(&again).unwrap(), InstanceLaunch::Primary, "释放后可再拿锁");
+    assert_eq!(
+        launch_instance(&again).unwrap(),
+        InstanceLaunch::Primary,
+        "释放后可再拿锁"
+    );
     again.release();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -147,7 +166,10 @@ fn wait_notification_times_out_without_writer_and_returns_promptly() {
 
     // 超时后再写入仍能收到 (等待面可重入, 超时不消费监听端)。
     let secondary = LocalInstanceBackend::new(dir.join("instance.sock"));
-    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert_eq!(
+        launch_instance(&secondary).unwrap(),
+        InstanceLaunch::Secondary
+    );
     assert!(secondary.notify_primary().is_ok());
     assert_eq!(
         primary.wait_notification(std::time::Duration::from_secs(2)),

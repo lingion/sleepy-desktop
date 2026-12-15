@@ -5,8 +5,9 @@
 //! and the declared-school identity cases from JwCcibeCppuShccOccurrenceTest.
 
 use sleepy_jw::catalog::{
-    normalize_status, parse_schools_json, supports, School, STATUS_GRAD_PENDING, STATUS_GRAD_SUPPORTED,
-    STATUS_GRAD_UNVERIFIED, STATUS_LEGACY, STATUS_PENDING, STATUS_SUPPORTED, STATUS_UNVERIFIED,
+    normalize_status, parse_schools_json, supports, School, STATUS_GRAD_PENDING,
+    STATUS_GRAD_SUPPORTED, STATUS_GRAD_UNVERIFIED, STATUS_LEGACY, STATUS_PENDING, STATUS_SUPPORTED,
+    STATUS_UNVERIFIED,
 };
 
 const SCHOOLS_JSON: &[u8] = include_bytes!("../assets/schools.json");
@@ -104,7 +105,10 @@ fn status_constants_match_lifecycle_vocabulary() {
 fn enable_fetch_defaults_false_and_copies_preserve_it() {
     let s = School::new("T", "测试", "https://a.edu", Some("zf_new"));
     assert!(!s.enable_fetch, "enableFetch 默认 false");
-    let enabled = School { enable_fetch: true, ..s.clone() };
+    let enabled = School {
+        enable_fetch: true,
+        ..s.clone()
+    };
     assert!(enabled.enable_fetch);
     assert!(!School::default().enable_fetch);
 }
@@ -114,27 +118,64 @@ fn unverified_admission_requires_a_web_url_and_declared_protocol() {
     let candidate = school(STATUS_UNVERIFIED, "https://jw.example.edu.cn");
     assert!(candidate.can_import());
     assert!(!candidate.is_supported());
-    assert!(!School { ty: None, ..candidate.clone() }.can_import());
-    assert!(!School { ty: Some("unknown_future_protocol".into()), ..candidate.clone() }.can_import());
-    for url in ["", "javascript:alert(1)", "file:///tmp/page", "https:///missing-host", "https://user@school.edu/"] {
-        assert!(!School { url: url.into(), ..candidate.clone() }.can_import(), "{url}");
+    assert!(!School {
+        ty: None,
+        ..candidate.clone()
+    }
+    .can_import());
+    assert!(!School {
+        ty: Some("unknown_future_protocol".into()),
+        ..candidate.clone()
+    }
+    .can_import());
+    for url in [
+        "",
+        "javascript:alert(1)",
+        "file:///tmp/page",
+        "https:///missing-host",
+        "https://user@school.edu/",
+    ] {
+        assert!(
+            !School {
+                url: url.into(),
+                ..candidate.clone()
+            }
+            .can_import(),
+            "{url}"
+        );
     }
     assert!(!school(STATUS_PENDING, "https://jw.example.edu.cn").can_import());
     assert!(!school("future_status", "https://jw.example.edu.cn").can_import());
-    assert!(School { status: STATUS_GRAD_UNVERIFIED.into(), ..candidate }.is_grad());
+    assert!(School {
+        status: STATUS_GRAD_UNVERIFIED.into(),
+        ..candidate
+    }
+    .is_grad());
 }
 
 #[test]
 fn stable_keys_preserve_legacy_identity_and_survive_metadata_edits() {
     let original = school(STATUS_SUPPORTED, "https://jw.example.edu.cn");
     assert_eq!(original.stable_key(), "T_测试大学");
-    let identified = School { catalog_id: "moe:123".into(), ..original };
+    let identified = School {
+        catalog_id: "moe:123".into(),
+        ..original
+    };
     assert_eq!(
         identified.stable_key(),
-        School { name: "新校名".into(), url: "https://new.edu/".into(), ..identified }.stable_key()
+        School {
+            name: "新校名".into(),
+            url: "https://new.edu/".into(),
+            ..identified
+        }
+        .stable_key()
     );
     assert_eq!(
-        School { catalog_id: "  ".into(), ..school(STATUS_SUPPORTED, "") }.stable_key(),
+        School {
+            catalog_id: "  ".into(),
+            ..school(STATUS_SUPPORTED, "")
+        }
+        .stable_key(),
         "T_测试大学",
         "blank catalogId falls back to the legacy key"
     );
@@ -162,15 +203,28 @@ fn loader_preserves_asset_order_and_catalog_facts() {
     assert_eq!(first.sort_key, "G");
     assert_eq!(first.name, "广东东软学院");
     assert_eq!(first.ty.as_deref(), Some("nuit"));
-    assert_eq!(first.status, STATUS_SUPPORTED, "missing status keeps old assets compatible");
+    assert_eq!(
+        first.status, STATUS_SUPPORTED,
+        "missing status keeps old assets compatible"
+    );
     let mut types: Vec<&str> = schools.iter().filter_map(|s| s.ty.as_deref()).collect();
     types.sort_unstable();
     types.dedup();
     assert_eq!(types.len(), 116);
-    let fetching: Vec<&str> = schools.iter().filter(|s| s.enable_fetch).map(|s| s.name.as_str()).collect();
+    let fetching: Vec<&str> = schools
+        .iter()
+        .filter(|s| s.enable_fetch)
+        .map(|s| s.name.as_str())
+        .collect();
     assert_eq!(
         fetching,
-        vec!["广东东软学院", "安徽第二医学院", "昆明理工大学", "南开大学", "宁波城市职业技术学院"]
+        vec![
+            "广东东软学院",
+            "安徽第二医学院",
+            "昆明理工大学",
+            "南开大学",
+            "宁波城市职业技术学院"
+        ]
     );
     let mut keys: Vec<String> = schools.iter().map(School::stable_key).collect();
     keys.sort();
@@ -178,7 +232,10 @@ fn loader_preserves_asset_order_and_catalog_facts() {
     assert_eq!(keys.len(), 2890, "stable keys are unique");
     // Order must be the file's array order, not a sorted view.
     let names: Vec<&str> = schools.iter().take(3).map(|s| s.name.as_str()).collect();
-    assert_eq!(names, vec!["广东东软学院", "安徽第二医学院", "昆明理工大学"]);
+    assert_eq!(
+        names,
+        vec!["广东东软学院", "安徽第二医学院", "昆明理工大学"]
+    );
 }
 
 #[test]
@@ -211,12 +268,18 @@ fn loader_skips_underscore_metadata_and_matches_org_json_accessors() {
     assert_eq!(schools.len(), 3, "metadata object skipped");
     let b = &schools[1];
     assert_eq!(b.status, STATUS_UNVERIFIED);
-    assert!(b.enable_fetch, "org.json optBoolean accepts the string \"true\"");
+    assert!(
+        b.enable_fetch,
+        "org.json optBoolean accepts the string \"true\""
+    );
     assert_eq!(b.aliases, vec!["b".to_string(), "乙".to_string()]);
     assert_eq!(b.stable_key(), "moe:1");
     assert_eq!(schools[2].status, STATUS_PENDING);
     assert_eq!(schools[2].status, normalize_status(Some("future_status")));
-    assert_eq!(schools[0].status, STATUS_SUPPORTED, "missing status keeps old assets compatible");
+    assert_eq!(
+        schools[0].status, STATUS_SUPPORTED,
+        "missing status keeps old assets compatible"
+    );
     assert_eq!(schools[0].ty.as_deref(), Some("zf_new"));
     assert!(schools[0].catalog_id.is_empty());
 }
@@ -241,7 +304,10 @@ fn loader_rejects_malformed_catalogs_instead_of_partial_results() {
     // getString coerces numbers and booleans in org.json (JSON-java, the version
     // the JVM tests use), unlike a String-only serde extraction.
     let text = "[{\"sortKey\":\"A\",\"aliases\":[1,true]}]";
-    assert_eq!(parse_schools_json(text).unwrap()[0].aliases, vec!["1", "true"]);
+    assert_eq!(
+        parse_schools_json(text).unwrap()[0].aliases,
+        vec!["1", "true"]
+    );
 }
 
 // ---- optstring-microfix 断言重写: 嵌套容器别名从整表拒收改为安卓 toString ----
@@ -285,15 +351,32 @@ fn registry_supports_only_resolvable_factory_keys() {
 
 #[test]
 fn sort_order_key_uses_first_letter_and_full_pinyin() {
-    let s = School { sort_key: "G".into(), sort_key_full: "guangdong".into(), ..School::default() };
+    let s = School {
+        sort_key: "G".into(),
+        sort_key_full: "guangdong".into(),
+        ..School::default()
+    };
     assert_eq!(s.sort_order_key(), "G|guangdong");
-    let lower = School { sort_key: "t".into(), ..s.clone() };
+    let lower = School {
+        sort_key: "t".into(),
+        ..s.clone()
+    };
     assert_eq!(lower.sort_order_key(), "T|guangdong");
-    let symbol = School { sort_key: "#".into(), ..s.clone() };
+    let symbol = School {
+        sort_key: "#".into(),
+        ..s.clone()
+    };
     assert_eq!(symbol.sort_order_key(), "★|guangdong");
-    let missing_full = School { sort_key_full: "  ".into(), name: "通识".into(), ..symbol };
+    let missing_full = School {
+        sort_key_full: "  ".into(),
+        name: "通识".into(),
+        ..symbol
+    };
     assert_eq!(missing_full.sort_order_key(), "★|通识");
-    let chinese = School { sort_key: "通".into(), ..s };
+    let chinese = School {
+        sort_key: "通".into(),
+        ..s
+    };
     assert_eq!(chinese.sort_order_key(), "通|guangdong");
 }
 // ---- optstring-microfix: catalog 安卓 API35 生产面 ----
@@ -312,5 +395,8 @@ fn android_catalog_aliases_null_element_becomes_literal_null_alias() {
 fn android_catalog_null_string_fields_become_literal_null_text() {
     let text = "[{\"sortKey\":\"A\",\"name\":\"甲\",\"url\":null}]";
     let schools = parse_schools_json(text).expect("url=null 不废表");
-    assert_eq!("null", schools[0].url, "optString 对显式 null 返回 \"null\"");
+    assert_eq!(
+        "null", schools[0].url,
+        "optString 对显式 null 返回 \"null\""
+    );
 }

@@ -188,11 +188,7 @@ fn head_ok(url: &str) -> bool {
 /// 只拉 release 信息; GitHub API 成功即返回, 失败/坏 JSON/空 tag 回退镜像页。
 pub fn fetch_update_info(current_version: &str) -> Option<UpdateInfo> {
     let spec = release_request_spec(current_version);
-    fetch_update_info_with(
-        current_version,
-        |url| http_get_text(url, &spec),
-        head_ok,
-    )
+    fetch_update_info_with(current_version, |url| http_get_text(url, &spec), head_ok)
 }
 
 /// 拉取链主干(供测试注入 fixture 传输, 生产由 fetch_update_info 绑定真实网络)。

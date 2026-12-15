@@ -32,7 +32,11 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
     let (_t, now) = clock();
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        now,
+    )
 }
 
 fn seed<F: Fn() -> i64 + Clone>(r: &mut Repo<JsonFilePrefs, F>) -> i64 {
@@ -44,19 +48,25 @@ fn seed<F: Fn() -> i64 + Clone>(r: &mut Repo<JsonFilePrefs, F>) -> i64 {
         })
         .unwrap();
     let mut daos = SqliteDaos::new(r.connection());
-    CourseDao::insert(&mut daos, Course {
-        table_id: id,
-        course_name: "数学".to_owned(),
-        group_id: "g1".to_owned(),
-        ..Course::default()
-    });
-    CourseDao::insert(&mut daos, Course {
-        table_id: id,
-        course_name: "物理".to_owned(),
-        group_id: "g2".to_owned(),
-        day: 2,
-        ..Course::default()
-    });
+    CourseDao::insert(
+        &mut daos,
+        Course {
+            table_id: id,
+            course_name: "数学".to_owned(),
+            group_id: "g1".to_owned(),
+            ..Course::default()
+        },
+    );
+    CourseDao::insert(
+        &mut daos,
+        Course {
+            table_id: id,
+            course_name: "物理".to_owned(),
+            group_id: "g2".to_owned(),
+            day: 2,
+            ..Course::default()
+        },
+    );
     id
 }
 
@@ -65,11 +75,24 @@ fn prefs_files_bridge_roundtrips_entries_and_creates_on_demand() {
     use sleepy_core::migration::executor::MigrationPrefsStore;
     let mut files = PrefsFiles::in_memory();
     assert!(files.entries("sleepy_prefs").is_empty());
-    files.entries_mut("sleepy_prefs").insert("k".to_owned(), PrefValue::int(7));
-    files.entries_mut("widget_bindings").insert("w".to_owned(), PrefValue::bool(true));
-    assert_eq!(files.entries("sleepy_prefs").get("k"), Some(&PrefValue::int(7)));
-    assert_eq!(files.entries("widget_bindings").get("w"), Some(&PrefValue::bool(true)));
-    assert!(files.entries("custom_themes").is_empty(), "按需建文档, 未触不存在");
+    files
+        .entries_mut("sleepy_prefs")
+        .insert("k".to_owned(), PrefValue::int(7));
+    files
+        .entries_mut("widget_bindings")
+        .insert("w".to_owned(), PrefValue::bool(true));
+    assert_eq!(
+        files.entries("sleepy_prefs").get("k"),
+        Some(&PrefValue::int(7))
+    );
+    assert_eq!(
+        files.entries("widget_bindings").get("w"),
+        Some(&PrefValue::bool(true))
+    );
+    assert!(
+        files.entries("custom_themes").is_empty(),
+        "按需建文档, 未触不存在"
+    );
 }
 
 #[test]
@@ -78,30 +101,50 @@ fn export_import_roundtrip_overwrite_restores_db_and_prefs() {
     seed(&mut src);
     let mut src_files = PrefsFiles::in_memory();
     use sleepy_core::migration::executor::MigrationPrefsStore;
-    src_files.entries_mut("sleepy_prefs").insert("theme_key".to_owned(), PrefValue::string("aurora"));
+    src_files
+        .entries_mut("sleepy_prefs")
+        .insert("theme_key".to_owned(), PrefValue::string("aurora"));
     let bytes = BackupChain::export_complete_backup(&src, &src_files, 1_700_000_000_000).unwrap();
 
     let mut dst = repo();
-    dst.insert_table(TimeTable { name: "本地旧表".to_owned(), created_at: 1, ..TimeTable::default() }).unwrap();
+    dst.insert_table(TimeTable {
+        name: "本地旧表".to_owned(),
+        created_at: 1,
+        ..TimeTable::default()
+    })
+    .unwrap();
     let mut dst_files = PrefsFiles::in_memory();
-    dst_files.entries_mut("sleepy_prefs").insert("local_only".to_owned(), PrefValue::bool(true));
+    dst_files
+        .entries_mut("sleepy_prefs")
+        .insert("local_only".to_owned(), PrefValue::bool(true));
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(bytes);
     assert!(chain.show_import_dialog());
     let toast = chain.run_import(ImportMode::Overwrite, &mut dst, &mut dst_files);
     assert_eq!(
         toast,
-        Some(resolve_string("settings_migration_import_done")
-            .replacen("%1$d", "1", 1)
-            .replacen("%2$d", "2", 1))
+        Some(
+            resolve_string("settings_migration_import_done")
+                .replacen("%1$d", "1", 1)
+                .replacen("%2$d", "2", 1)
+        )
     );
     assert_eq!(dst.get_all_tables().len(), 1);
     assert_eq!(dst.get_all_tables()[0].name, "甲");
     assert_eq!(dst.get_all_courses().len(), 2);
-    assert_eq!(dst_files.entries("sleepy_prefs").get("theme_key"), Some(&PrefValue::string("aurora")));
-    assert!(!dst_files.entries("sleepy_prefs").contains_key("local_only"), "整文件替换");
+    assert_eq!(
+        dst_files.entries("sleepy_prefs").get("theme_key"),
+        Some(&PrefValue::string("aurora"))
+    );
+    assert!(
+        !dst_files.entries("sleepy_prefs").contains_key("local_only"),
+        "整文件替换"
+    );
     assert!(!chain.migration_busy());
-    assert!(chain.pending_import_bytes().is_none(), "finally 恒清 pending");
+    assert!(
+        chain.pending_import_bytes().is_none(),
+        "finally 恒清 pending"
+    );
     assert_eq!(chain.refresh_widgets_requests(), 1, "导入成功统一刷小组件");
 }
 
@@ -111,17 +154,27 @@ fn merge_import_keeps_local_only_keys() {
     seed(&mut src);
     let mut src_files = PrefsFiles::in_memory();
     use sleepy_core::migration::executor::MigrationPrefsStore;
-    src_files.entries_mut("sleepy_prefs").insert("theme_key".to_owned(), PrefValue::string("aurora"));
+    src_files
+        .entries_mut("sleepy_prefs")
+        .insert("theme_key".to_owned(), PrefValue::string("aurora"));
     let bytes = BackupChain::export_complete_backup(&src, &src_files, 1).unwrap();
     let mut dst = repo();
     let mut dst_files = PrefsFiles::in_memory();
-    dst_files.entries_mut("sleepy_prefs").insert("local_only".to_owned(), PrefValue::bool(true));
+    dst_files
+        .entries_mut("sleepy_prefs")
+        .insert("local_only".to_owned(), PrefValue::bool(true));
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(bytes);
     let toast = chain.run_import(ImportMode::Merge, &mut dst, &mut dst_files);
     assert!(toast.is_some());
-    assert!(dst_files.entries("sleepy_prefs").contains_key("local_only"), "Merge 同名覆盖不整替");
-    assert_eq!(dst_files.entries("sleepy_prefs").get("theme_key"), Some(&PrefValue::string("aurora")));
+    assert!(
+        dst_files.entries("sleepy_prefs").contains_key("local_only"),
+        "Merge 同名覆盖不整替"
+    );
+    assert_eq!(
+        dst_files.entries("sleepy_prefs").get("theme_key"),
+        Some(&PrefValue::string("aurora"))
+    );
 }
 
 #[test]
@@ -129,7 +182,10 @@ fn run_import_without_pending_is_noop() {
     let mut dst = repo();
     let mut files = PrefsFiles::in_memory();
     let mut chain = BackupChain::default();
-    assert_eq!(chain.run_import(ImportMode::Overwrite, &mut dst, &mut files), None);
+    assert_eq!(
+        chain.run_import(ImportMode::Overwrite, &mut dst, &mut files),
+        None
+    );
     assert!(!chain.migration_busy());
     assert_eq!(chain.refresh_widgets_requests(), 0);
 }
@@ -144,8 +200,14 @@ fn run_import_blocked_by_webdav_busy_keeps_pending() {
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(bytes);
     chain.set_webdav_busy(true);
-    assert_eq!(chain.run_import(ImportMode::Overwrite, &mut dst, &mut files), None);
-    assert!(chain.pending_import_bytes().is_some(), "闸门拒绝不清 pending");
+    assert_eq!(
+        chain.run_import(ImportMode::Overwrite, &mut dst, &mut files),
+        None
+    );
+    assert!(
+        chain.pending_import_bytes().is_some(),
+        "闸门拒绝不清 pending"
+    );
     assert!(dst.get_all_tables().is_empty(), "库零触碰");
 }
 
@@ -158,9 +220,15 @@ fn corrupt_package_reports_fail_toast_and_clears_pending() {
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(b"not a backup package".to_vec());
     let toast = chain.run_import(ImportMode::Overwrite, &mut dst, &mut files);
-    assert_eq!(toast, Some(resolve_string("settings_migration_import_fail")));
+    assert_eq!(
+        toast,
+        Some(resolve_string("settings_migration_import_fail"))
+    );
     assert!(!chain.migration_busy());
-    assert!(chain.pending_import_bytes().is_none(), "失败同样 finally 清 pending");
+    assert!(
+        chain.pending_import_bytes().is_none(),
+        "失败同样 finally 清 pending"
+    );
     assert_eq!(chain.refresh_widgets_requests(), 0, "失败不刷小组件");
     assert_eq!(dst.get_all_tables(), before, "坏包在触碰本机数据之前失败");
 }
@@ -169,7 +237,10 @@ fn corrupt_package_reports_fail_toast_and_clears_pending() {
 fn import_read_failure_toasts_fail_without_dialog() {
     let mut chain = BackupChain::default();
     chain.import_read_failed();
-    assert_eq!(chain.take_toast(), Some(resolve_string("settings_migration_import_fail")));
+    assert_eq!(
+        chain.take_toast(),
+        Some(resolve_string("settings_migration_import_fail"))
+    );
     assert!(!chain.show_import_dialog());
     assert!(chain.pending_import_bytes().is_none());
 }
@@ -184,9 +255,14 @@ fn export_click_gate_and_launcher_results() {
     chain.set_webdav_busy(true);
     assert!(chain.on_export_click(&r, &files, 1).is_none());
     chain.set_webdav_busy(false);
-    let bytes = chain.on_export_click(&r, &files, 1).expect("闸门放行应产出字节");
+    let bytes = chain
+        .on_export_click(&r, &files, 1)
+        .expect("闸门放行应产出字节");
     assert!(!bytes.is_empty());
-    assert!(chain.migration_busy(), "export 进行中 busy=true 直到 launcher 回调");
+    assert!(
+        chain.migration_busy(),
+        "export 进行中 busy=true 直到 launcher 回调"
+    );
     // 再点被 migrationBusy 闸住。
     assert!(chain.on_export_click(&r, &files, 1).is_none());
     // uri null → 静默, busy=false 无 toast。
@@ -196,23 +272,53 @@ fn export_click_gate_and_launcher_results() {
     // 写成功 → export_ok。
     chain.on_export_click(&r, &files, 1).unwrap();
     chain.export_launcher_result(true, true);
-    assert_eq!(chain.take_toast(), Some(resolve_string("settings_migration_export_ok")));
+    assert_eq!(
+        chain.take_toast(),
+        Some(resolve_string("settings_migration_export_ok"))
+    );
     assert!(!chain.migration_busy());
     // 写失败 → export_fail。
     chain.on_export_click(&r, &files, 1).unwrap();
     chain.export_launcher_result(true, false);
-    assert_eq!(chain.take_toast(), Some(resolve_string("settings_migration_export_fail")));
+    assert_eq!(
+        chain.take_toast(),
+        Some(resolve_string("settings_migration_export_fail"))
+    );
     assert!(!chain.migration_busy());
 }
 
 #[test]
 fn migration_toast_strings_are_verbatim_zh_and_en() {
-    assert_eq!(resolve_string_locale("settings_migration_import_done", "zh"), "导入完成：%1$d 张课表、%2$d 门课程");
-    assert_eq!(resolve_string_locale("settings_migration_import_fail", "zh"), "导入失败：备份文件无法读取");
-    assert_eq!(resolve_string_locale("settings_migration_export_ok", "zh"), "已导出 .sleepybackup");
-    assert_eq!(resolve_string_locale("settings_migration_export_fail", "zh"), "导出失败");
-    assert_eq!(resolve_string_locale("settings_migration_import_done", "en"), "Imported %1$d timetables and %2$d courses");
-    assert_eq!(resolve_string_locale("settings_migration_import_fail", "en"), "Import failed: backup file could not be read");
-    assert_eq!(resolve_string_locale("settings_migration_export_ok", "en"), ".sleepybackup exported");
-    assert_eq!(resolve_string_locale("settings_migration_export_fail", "en"), "Export failed");
+    assert_eq!(
+        resolve_string_locale("settings_migration_import_done", "zh"),
+        "导入完成：%1$d 张课表、%2$d 门课程"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_import_fail", "zh"),
+        "导入失败：备份文件无法读取"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_export_ok", "zh"),
+        "已导出 .sleepybackup"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_export_fail", "zh"),
+        "导出失败"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_import_done", "en"),
+        "Imported %1$d timetables and %2$d courses"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_import_fail", "en"),
+        "Import failed: backup file could not be read"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_export_ok", "en"),
+        ".sleepybackup exported"
+    );
+    assert_eq!(
+        resolve_string_locale("settings_migration_export_fail", "en"),
+        "Export failed"
+    );
 }

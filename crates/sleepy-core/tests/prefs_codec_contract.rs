@@ -1,11 +1,11 @@
 //! 契约锁: MigrationPrefsCodec 直译 + 备份互通 (core-2)
 //! 对安卓 app/src/test/.../MigrationPrefsCodecTest.kt 逐条, 另补信封默认值/未知字段/截断/保序。
 
+use indexmap::IndexMap;
 use sleepy_core::prefs::codec::{
     apply, collect, decode, encode, PrefType, PrefValue, PrefsFileSnapshot, PrefsSnapshot,
     PERSISTED_STATE, PREFERENCES, WIDGETS,
 };
-use indexmap::IndexMap;
 
 fn entries(pairs: Vec<(&str, PrefValue)>) -> IndexMap<String, PrefValue> {
     pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
@@ -32,10 +32,16 @@ fn roundtrip_preserves_all_six_value_types() {
 
     assert_eq!(dst.get("dark").unwrap(), &PrefValue::bool(true));
     assert_eq!(dst.get("weekCount").unwrap(), &PrefValue::int(20));
-    assert_eq!(dst.get("installedAt").unwrap(), &PrefValue::long(1_727_000_000_000));
+    assert_eq!(
+        dst.get("installedAt").unwrap(),
+        &PrefValue::long(1_727_000_000_000)
+    );
     assert_eq!(dst.get("fontScale").unwrap(), &PrefValue::float(1.25));
     assert_eq!(dst.get("tableId").unwrap(), &PrefValue::string("42"));
-    assert_eq!(dst.get("quickKeys").unwrap(), &PrefValue::string_set(vec!["a", "b"]));
+    assert_eq!(
+        dst.get("quickKeys").unwrap(),
+        &PrefValue::string_set(vec!["a", "b"])
+    );
 }
 
 #[test]
@@ -164,11 +170,14 @@ fn collect_sorts_string_sets_lexicographically() {
 fn apply_int_truncates_number_like_kotlin_to_int() {
     // 4294967299L.toInt() == 3 (低 32 位截断)
     let incoming = PrefsFileSnapshot {
-        entries: entries(vec![("n", PrefValue {
-            kind: PrefType::INT,
-            number: 4_294_967_299,
-            ..PrefValue::int(0)
-        })]),
+        entries: entries(vec![(
+            "n",
+            PrefValue {
+                kind: PrefType::INT,
+                number: 4_294_967_299,
+                ..PrefValue::int(0)
+            },
+        )]),
     };
     let mut local = IndexMap::new();
     apply(&mut local, &incoming, true);

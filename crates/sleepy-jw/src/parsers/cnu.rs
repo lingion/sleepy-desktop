@@ -53,12 +53,15 @@ pub fn generate(source: &str) -> Vec<Course> {
                         continue;
                     }
                     let span_text = c::elements_text(&ch::element_select(item, "span"));
-                    let name = c::trim(span_text.splitn(2, " 查看更多").next().unwrap_or("")).to_string();
+                    let name =
+                        c::trim(span_text.splitn(2, " 查看更多").next().unwrap_or("")).to_string();
                     if name.is_empty() {
                         continue;
                     }
                     let timing_text = ch::text(fields[3]);
-                    let Some(timing) = c::match_entire(r"(.+)周\[([^\[\]]+)节]", c::trim(&timing_text)) else {
+                    let Some(timing) =
+                        c::match_entire(r"(.+)周\[([^\[\]]+)节]", c::trim(&timing_text))
+                    else {
                         continue;
                     };
                     let weeks = school_week_ranges(&timing[1], false);
@@ -67,7 +70,8 @@ pub fn generate(source: &str) -> Vec<Course> {
                     let teacher = c::trim(&ch::text(fields[2])).to_string();
                     for (from, to, parity) in &weeks {
                         for (first, last) in &nodes {
-                            let mut course = Course::new(&name, &room, &teacher, day, *first, *last, *from, *to);
+                            let mut course =
+                                Course::new(&name, &room, &teacher, day, *first, *last, *from, *to);
                             course.course_type = *parity;
                             out.push(course);
                         }
@@ -82,7 +86,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:37)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if !tables(&doc).is_empty() { 100 } else { 0 }
+    if !tables(&doc).is_empty() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:38)。

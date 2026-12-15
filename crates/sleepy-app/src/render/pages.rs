@@ -6,16 +6,16 @@
 //! 主题色一律取 WakeUpColorScheme 角色, 课程底色由宿主注入 color_of
 //! (course_color 取色层归 theme 批), 本层不复制取色算法。
 
+use crate::render::strings::resolve_string;
 use chrono::{Datelike, NaiveDateTime};
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, Vec2};
-use crate::render::strings::resolve_string;
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::time_table::{course_time_string, time_slots_for};
 
 use crate::screens::schedule::grid::{
-    col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp,
-    detect_meal_breaks, fit_row_height_dp, grid_padding_dp, meal_gap_extra_dp,
-    min_time_width_dp, row_gap_scaled_dp, select_visible_slots, GridGeometry,
+    col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp, detect_meal_breaks,
+    fit_row_height_dp, grid_padding_dp, meal_gap_extra_dp, min_time_width_dp, row_gap_scaled_dp,
+    select_visible_slots, GridGeometry,
 };
 use crate::screens::today::model::{
     course_card, empty_state, ongoing_course_ids, section_action, section_title,
@@ -78,7 +78,10 @@ pub fn manage_table_summary(
                 .replacen("{}", &current_week.to_string(), 1)
                 .replacen("{}", &course_count.to_string(), 1),
         ),
-        None => (MANAGE_NO_TABLE.to_string(), MANAGE_NO_TABLE_HINT.to_string()),
+        None => (
+            MANAGE_NO_TABLE.to_string(),
+            MANAGE_NO_TABLE_HINT.to_string(),
+        ),
     }
 }
 
@@ -86,14 +89,14 @@ pub fn manage_table_summary(
 pub fn today_empty_message(state: EmptyState) -> (&'static str, Option<&'static str>) {
     match state {
         EmptyState::NoCourseToday => (TODAY_NO_COURSE, None),
-        EmptyState::SemesterNotStarted => {
-            (semester_status_label(crate::desktop::reminder::SemesterStatus::BeforeStart),
-             Some(TODAY_SEMESTER_OUT_HINT))
-        }
-        EmptyState::SemesterEnded => {
-            (semester_status_label(crate::desktop::reminder::SemesterStatus::AfterEnd),
-             Some(TODAY_SEMESTER_OUT_HINT))
-        }
+        EmptyState::SemesterNotStarted => (
+            semester_status_label(crate::desktop::reminder::SemesterStatus::BeforeStart),
+            Some(TODAY_SEMESTER_OUT_HINT),
+        ),
+        EmptyState::SemesterEnded => (
+            semester_status_label(crate::desktop::reminder::SemesterStatus::AfterEnd),
+            Some(TODAY_SEMESTER_OUT_HINT),
+        ),
     }
 }
 
@@ -202,7 +205,11 @@ pub fn show_today_page(
                         ui,
                         &header.title,
                         crate::theme::type_scale::TypeToken::LabelMedium,
-                        if nearest { scheme.primary } else { scheme.on_surface_variant },
+                        if nearest {
+                            scheme.primary
+                        } else {
+                            scheme.on_surface_variant
+                        },
                         false,
                     );
                     ui.horizontal(|ui| {
@@ -229,16 +236,22 @@ pub fn show_today_page(
                         chip(ui, scheme, &header.count_chip);
                         if header.show_back_to_today
                             && ui
-                                .add(egui::Button::new(crate::screens::today::model::BACK_TO_TODAY).frame(false))
+                                .add(
+                                    egui::Button::new(crate::screens::today::model::BACK_TO_TODAY)
+                                        .frame(false),
+                                )
                                 .clicked()
                         {
                             action = Some(TodayPageAction::BackToToday);
                         }
                         if header.show_jump_to_nearest
                             && ui
-                                .add(egui::Button::new(
-                                    crate::screens::today::model::NEAREST_BUSY_DAY,
-                                ).frame(false))
+                                .add(
+                                    egui::Button::new(
+                                        crate::screens::today::model::NEAREST_BUSY_DAY,
+                                    )
+                                    .frame(false),
+                                )
                                 .clicked()
                         {
                             action = Some(TodayPageAction::JumpToNearestBusyDay);
@@ -258,21 +271,34 @@ pub fn show_today_page(
                     ui.horizontal(|ui| {
                         label(ui, section_title(model), 16.0, scheme.on_surface);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            label(ui, &section_action(model.courses.len()), 12.0, scheme.on_surface_variant);
+                            label(
+                                ui,
+                                &section_action(model.courses.len()),
+                                12.0,
+                                scheme.on_surface_variant,
+                            );
                         });
                     });
                     for row in &model.rows {
                         if row.lane_count <= 1 {
                             for course in &row.courses {
-                                if let Some(clicked) = today_card(ui, scheme, course, model, &ongoing, palette_dark, &color_of) {
+                                if let Some(clicked) = today_card(
+                                    ui,
+                                    scheme,
+                                    course,
+                                    model,
+                                    &ongoing,
+                                    palette_dark,
+                                    &color_of,
+                                ) {
                                     action = Some(TodayPageAction::OpenCourse(clicked));
                                 }
                             }
                         } else {
                             ui.horizontal(|ui| {
-                                let lane_width =
-                                    (ui.available_width() - 6.0 * (row.lane_count as f32 - 1.0))
-                                        / row.lane_count as f32;
+                                let lane_width = (ui.available_width()
+                                    - 6.0 * (row.lane_count as f32 - 1.0))
+                                    / row.lane_count as f32;
                                 for lane in 0..row.lane_count {
                                     if lane > 0 {
                                         let (rect, _) = ui.allocate_exact_size(
@@ -299,9 +325,16 @@ pub fn show_today_page(
                                         |ui| {
                                             for course in courses {
                                                 if let Some(clicked) = today_card(
-                                                    ui, scheme, course, model, &ongoing, palette_dark, &color_of,
+                                                    ui,
+                                                    scheme,
+                                                    course,
+                                                    model,
+                                                    &ongoing,
+                                                    palette_dark,
+                                                    &color_of,
                                                 ) {
-                                                    action = Some(TodayPageAction::OpenCourse(clicked));
+                                                    action =
+                                                        Some(TodayPageAction::OpenCourse(clicked));
                                                 }
                                             }
                                         },
@@ -321,7 +354,9 @@ fn chip(ui: &mut Ui, scheme: &crate::theme::palette::WakeUpColorScheme, text: &s
         .fill(scheme.secondary_container)
         .corner_radius(8.0)
         .inner_margin(egui::Margin::symmetric(8, 2))
-        .show(ui, |ui| label(ui, text, 11.0, scheme.on_secondary_container));
+        .show(ui, |ui| {
+            label(ui, text, 11.0, scheme.on_secondary_container)
+        });
 }
 
 /// TodayCourseCard(:577-635): 左时间槽 76dp + 右课程名/教师教室; 进行中加主色描边。
@@ -369,9 +404,11 @@ fn today_card(
                         ui.spacing_mut().item_spacing.y = 2.0;
                         token_label(ui, &card.node_text, TypeToken::TitleMedium, fg, true);
                         if let Some(time) = &card.time_text {
-                            let mut format = crate::theme::type_scale::text_format(TypeToken::LabelSmall);
+                            let mut format =
+                                crate::theme::type_scale::text_format(TypeToken::LabelSmall);
                             format.color = fg_sub;
-                            let mut job = egui::text::LayoutJob::single_section(time.clone(), format);
+                            let mut job =
+                                egui::text::LayoutJob::single_section(time.clone(), format);
                             job.wrap.max_width = f32::INFINITY; // maxLines1 softWrap=false
                             ui.add(egui::Label::new(job));
                         }
@@ -407,9 +444,13 @@ fn today_card(
             egui::StrokeKind::Inside,
         );
     }
-    ui.interact(rect, ui.scope_id().with(("today_card", course.id)), Sense::click())
-        .clicked()
-        .then_some(course.id)
+    ui.interact(
+        rect,
+        ui.scope_id().with(("today_card", course.id)),
+        Sense::click(),
+    )
+    .clicked()
+    .then_some(course.id)
 }
 
 // ==================== 课表页(双栏左半/单栏课表 tab) ====================
@@ -451,7 +492,10 @@ pub struct ScheduleCardStyle {
 
 impl Default for ScheduleCardStyle {
     fn default() -> Self {
-        Self { sub_info: String::new(), holiday_style: String::new() }
+        Self {
+            sub_info: String::new(),
+            holiday_style: String::new(),
+        }
     }
 }
 
@@ -570,10 +614,7 @@ pub fn show_schedule_page(
     let head_corner = day_head_corner_dp(env.scale, env.corner_ratio);
     for (index, dow) in visible_days.iter().enumerate() {
         let x = body_left + time_w + gap_w * (index as f32 + 1.0) + day_w * index as f32;
-        let head_rect = Rect::from_min_size(
-            egui::pos2(x, body_top),
-            Vec2::new(day_w, head_h),
-        );
+        let head_rect = Rect::from_min_size(egui::pos2(x, body_top), Vec2::new(day_w, head_h));
         painter.rect_filled(head_rect, head_corner, scheme.surface_container);
         painter.text(
             head_rect.center(),
@@ -589,9 +630,9 @@ pub fn show_schedule_page(
     let body_y0 = body_top + head_h + gap_h;
     let mut row_y = body_y0;
     for (row_index, slot) in visible.slots.iter().enumerate() {
-        let y_next = row_y + row_h * weights[row_index]
-            + geometry.gap_after_row(row_index, gap_h, band)
-            - gap_h;
+        let y_next =
+            row_y + row_h * weights[row_index] + geometry.gap_after_row(row_index, gap_h, band)
+                - gap_h;
         painter.text(
             egui::pos2(body_left, row_y + 2.0),
             Align2::LEFT_TOP,
@@ -602,8 +643,12 @@ pub fn show_schedule_page(
         if break_rows.contains(&row_index) {
             let band_rect = Rect::from_min_max(
                 egui::pos2(cols_left, y_next + gap_h),
-                egui::pos2(cols_left + day_w * visible_days.len() as f32
-                    + gap_w * (visible_days.len() as f32 - 1.0), y_next + gap_h + band),
+                egui::pos2(
+                    cols_left
+                        + day_w * visible_days.len() as f32
+                        + gap_w * (visible_days.len() as f32 - 1.0),
+                    y_next + gap_h + band,
+                ),
             );
             painter.rect_filled(
                 band_rect,
@@ -621,11 +666,7 @@ pub fn show_schedule_page(
         // 修复轮 P1-1: grid_day_lanes 是单日语义(merge_overlapping 不看 day),
         // 每列必须先过滤当日课程再调, 否则跨天同节次课被并簇错成半宽
         // (基线 CourseTableView.kt:2365-2394 按列冲突簇消费)。
-        let day_courses: Vec<Course> = courses
-            .iter()
-            .filter(|c| c.day == *dow)
-            .cloned()
-            .collect();
+        let day_courses: Vec<Course> = courses.iter().filter(|c| c.day == *dow).cloned().collect();
         let lanes = crate::screens::schedule::conflict::grid_day_lanes(&day_courses, Some(json));
         for lane in lanes {
             let start_idx = (lane.course.start_node - 1).max(0) as f32;
@@ -651,7 +692,10 @@ pub fn show_schedule_page(
                 grey_set.contains(&lane.course.day),
                 palette_dark,
             );
-            card_hits.push((lane.course.clone(), card_rect.translate(-rect.left_top().to_vec2())));
+            card_hits.push((
+                lane.course.clone(),
+                card_rect.translate(-rect.left_top().to_vec2()),
+            ));
         }
     }
     let visible_nodes: Vec<i32> = visible.slots.iter().map(|s| s.node_start).collect();
@@ -713,7 +757,17 @@ fn paint_course_card(
     };
     let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
     painter.rect_filled(card_rect, corner, bg);
-    paint_course_card_contents(painter, scheme, card_rect, course, bg, env, style, is_grey, palette_dark);
+    paint_course_card_contents(
+        painter,
+        scheme,
+        card_rect,
+        course,
+        bg,
+        env,
+        style,
+        is_grey,
+        palette_dark,
+    );
 }
 
 /// 卡内文字管线(CourseOverlayCard 文字段): 浮卡(FloatingOccurrenceCard
@@ -736,7 +790,11 @@ pub fn paint_course_card_contents(
     use crate::theme::mode::alpha;
 
     let fg = text_color_on_color(bg, palette_dark, scheme.on_surface);
-    let fg = if is_grey { with_alpha(fg, alpha::INACTIVE) } else { fg };
+    let fg = if is_grey {
+        with_alpha(fg, alpha::INACTIVE)
+    } else {
+        fg
+    };
     let strike = is_grey && style.holiday_style == "strikethrough";
 
     let inner = 4.0 * env.scale;
@@ -796,31 +854,32 @@ pub fn paint_course_card_contents(
         lines
     };
 
-    let paint_lines = |lines: &[String], font: &FontId, color: Color32, line_h: f32, center: egui::Pos2| {
-        let total_h = line_h * lines.len() as f32;
-        let mut y = center.y - total_h / 2.0;
-        for line in lines {
-            let mut format = egui::TextFormat {
-                font_id: font.clone(),
-                color,
-                ..Default::default()
-            };
-            format.line_height = Some(line_h);
-            if let Some(stroke) = strike_stroke {
-                format.strikethrough = stroke;
+    let paint_lines =
+        |lines: &[String], font: &FontId, color: Color32, line_h: f32, center: egui::Pos2| {
+            let total_h = line_h * lines.len() as f32;
+            let mut y = center.y - total_h / 2.0;
+            for line in lines {
+                let mut format = egui::TextFormat {
+                    font_id: font.clone(),
+                    color,
+                    ..Default::default()
+                };
+                format.line_height = Some(line_h);
+                if let Some(stroke) = strike_stroke {
+                    format.strikethrough = stroke;
+                }
+                let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
+                job.wrap.max_width = f32::INFINITY;
+                job.halign = egui::Align::Center;
+                let galley = painter.layout_job(job);
+                painter.galley(
+                    egui::pos2(center.x - galley.size().x / 2.0, y),
+                    galley,
+                    color,
+                );
+                y += line_h;
             }
-            let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
-            job.wrap.max_width = f32::INFINITY;
-            job.halign = egui::Align::Center;
-            let galley = painter.layout_job(job);
-            painter.galley(
-                egui::pos2(center.x - galley.size().x / 2.0, y),
-                galley,
-                color,
-            );
-            y += line_h;
-        }
-    };
+        };
 
     if sub_text.is_empty() {
         let lines = wrap_lines(&name, content.width(), 6);
@@ -849,7 +908,11 @@ pub fn paint_course_card_contents(
                     fit = i + ch.len_utf8();
                 }
                 if fit == 0 || (fit < rest.len() && lines.len() + 1 == 2) {
-                    lines.push(crate::widgets::text::ellipsize_by(&sub_measure, rest, content.width()));
+                    lines.push(crate::widgets::text::ellipsize_by(
+                        &sub_measure,
+                        rest,
+                        content.width(),
+                    ));
                     break;
                 }
                 lines.push(rest[..fit].to_string());
@@ -860,14 +923,14 @@ pub fn paint_course_card_contents(
         let sub_h = sub_line_h * sub_lines.len() as f32;
         let name_area = Rect::from_min_max(
             content.left_top(),
-            egui::pos2(content.right(), (content.bottom() - sub_h).max(content.top())),
+            egui::pos2(
+                content.right(),
+                (content.bottom() - sub_h).max(content.top()),
+            ),
         );
         let lines = wrap_lines(&name, name_area.width(), 6);
         paint_lines(&lines, &name_font, fg, name_line_h, name_area.center());
-        let sub_center = egui::pos2(
-            content.center().x,
-            content.bottom() - sub_h / 2.0,
-        );
+        let sub_center = egui::pos2(content.center().x, content.bottom() - sub_h / 2.0);
         paint_lines(&sub_lines, &sub_font, sub_color, sub_line_h, sub_center);
     }
 }
@@ -902,7 +965,11 @@ pub fn show_manage_tab(
             .response;
         if table.is_some()
             && ui
-                .interact(response.rect, ui.scope_id().with("current_table"), Sense::click())
+                .interact(
+                    response.rect,
+                    ui.scope_id().with("current_table"),
+                    Sense::click(),
+                )
                 .clicked()
         {
             action = Some(ManageTabAction::EditCurrentTable);
@@ -921,9 +988,21 @@ pub fn show_manage_tab(
             action = Some(ManageTabAction::AllTables);
         }
         for (label_text, sub, item) in [
-            (MANAGE_ADD_TABLE, MANAGE_ADD_TABLE_SUB, ManageTabAction::AddTable),
-            (MANAGE_MANUAL_ADD, MANAGE_MANUAL_ADD_SUB, ManageTabAction::ManualAdd),
-            (MANAGE_PERIOD_TABLES, MANAGE_PERIOD_TABLES_SUB, ManageTabAction::PeriodTables),
+            (
+                MANAGE_ADD_TABLE,
+                MANAGE_ADD_TABLE_SUB,
+                ManageTabAction::AddTable,
+            ),
+            (
+                MANAGE_MANUAL_ADD,
+                MANAGE_MANUAL_ADD_SUB,
+                ManageTabAction::ManualAdd,
+            ),
+            (
+                MANAGE_PERIOD_TABLES,
+                MANAGE_PERIOD_TABLES_SUB,
+                ManageTabAction::PeriodTables,
+            ),
             (MANAGE_EXPORT, MANAGE_EXPORT_SUB, ManageTabAction::Export),
         ] {
             if manage_card(ui, scheme, label_text, sub) {
@@ -943,7 +1022,12 @@ fn manage_card(
     let response = egui::Frame::new()
         .fill(scheme.surface_container)
         .corner_radius(16.0)
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 16, bottom: 16 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: 16,
+        })
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -952,8 +1036,12 @@ fn manage_card(
             });
         })
         .response;
-    ui.interact(response.rect, ui.scope_id().with(("manage_card", title)), Sense::click())
-        .clicked()
+    ui.interact(
+        response.rect,
+        ui.scope_id().with(("manage_card", title)),
+        Sense::click(),
+    )
+    .clicked()
 }
 // ==================== D4: 周视图(FullWeekView)渲染入口 ====================
 
@@ -962,7 +1050,11 @@ fn manage_card(
 /// 顶栏 Segmented 点击只改会话态不写 prefs(KEY_START_VIEW 注释: 手动切换不写入)。
 pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::topbar::ViewMode {
     use crate::screens::schedule::topbar::ViewMode;
-    if start_view == "full" { ViewMode::Full } else { ViewMode::Cards }
+    if start_view == "full" {
+        ViewMode::Full
+    } else {
+        ViewMode::Cards
+    }
 }
 
 /// 切换栏(ScheduleScreen.kt:335-347 → SegmentedSwitcher.kt:145-230):
@@ -982,17 +1074,33 @@ pub fn show_view_switcher(
     optical: bool,
 ) -> Option<crate::screens::schedule::topbar::ViewMode> {
     use crate::screens::schedule::topbar::ViewMode;
-    let options = [(ViewMode::Full, "view_full"), (ViewMode::Cards, "view_cards")];
-    let selected_index = options.iter().position(|(m, _)| *m == selected).unwrap_or(0);
+    let options = [
+        (ViewMode::Full, "view_full"),
+        (ViewMode::Cards, "view_cards"),
+    ];
+    let selected_index = options
+        .iter()
+        .position(|(m, _)| *m == selected)
+        .unwrap_or(0);
     let v_pad = if optical { 4.0 } else { 8.0 };
     let seat_h = if optical { 32.0 } else { 44.0 };
     let mut picked = None;
     egui::Frame::new()
-        .inner_margin(egui::Margin { left: 16, right: 16, top: v_pad as i8, bottom: v_pad as i8 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: v_pad as i8,
+            bottom: v_pad as i8,
+        })
         .show(ui, |ui| {
             let track_w = ui.available_width();
-            let (track_rect, _) = ui.allocate_exact_size(Vec2::new(track_w, seat_h), Sense::hover());
-            let track_fill = if optical { scheme.surface_container_high } else { scheme.surface_container };
+            let (track_rect, _) =
+                ui.allocate_exact_size(Vec2::new(track_w, seat_h), Sense::hover());
+            let track_fill = if optical {
+                scheme.surface_container_high
+            } else {
+                scheme.surface_container
+            };
             let track_r = if optical { (seat_h / 2.0) as u8 } else { 14 };
             ui.painter().rect_filled(track_rect, track_r, track_fill);
             let h_inset = if optical { 0.0 } else { 4.0 };
@@ -1010,14 +1118,23 @@ pub fn show_view_switcher(
                 egui::pos2(thumb_x, inner.min.y),
                 Vec2::new(thumb_w, inner.height()),
             );
-            let thumb_r = if optical { (thumb_rect.height() / 2.0) as u8 } else { 12 };
-            ui.painter().rect_filled(thumb_rect, thumb_r, scheme.secondary_container);
+            let thumb_r = if optical {
+                (thumb_rect.height() / 2.0) as u8
+            } else {
+                12
+            };
+            ui.painter()
+                .rect_filled(thumb_rect, thumb_r, scheme.secondary_container);
             for (index, (mode, key)) in options.iter().enumerate() {
                 let seg_rect = Rect::from_min_size(
                     egui::pos2(inner.min.x + index as f32 * pitch, inner.min.y),
                     Vec2::new(pitch, inner.height()),
                 );
-                let response = ui.interact(seg_rect, ui.id().with(("view_segment", index)), Sense::click());
+                let response = ui.interact(
+                    seg_rect,
+                    ui.id().with(("view_segment", index)),
+                    Sense::click(),
+                );
                 if response.clicked() && index != selected_index {
                     picked = Some(*mode);
                 }
@@ -1035,10 +1152,12 @@ pub fn show_view_switcher(
                 } else {
                     scheme.on_surface_variant
                 };
-                let galley = ui.painter().layout_job(egui::text::LayoutJob::single_section(
-                    resolve_string(key),
-                    format,
-                ));
+                let galley = ui
+                    .painter()
+                    .layout_job(egui::text::LayoutJob::single_section(
+                        resolve_string(key),
+                        format,
+                    ));
                 let text_pos = egui::pos2(
                     seg_rect.center().x - galley.size().x / 2.0,
                     seg_rect.center().y - galley.size().y / 2.0,
@@ -1323,10 +1442,12 @@ fn paint_lesson_row(
     let mut x = rect.min.x + plan.pad;
     let y = rect.min.y + plan.pad;
     if let Some((galley, side_w)) = &plan.side {
-        ui.painter().galley(egui::pos2(x, y), galley.clone(), Color32::TRANSPARENT);
+        ui.painter()
+            .galley(egui::pos2(x, y), galley.clone(), Color32::TRANSPARENT);
         x += side_w + plan.gap;
     }
-    ui.painter().galley(egui::pos2(x, y), plan.name.clone(), Color32::TRANSPARENT);
+    ui.painter()
+        .galley(egui::pos2(x, y), plan.name.clone(), Color32::TRANSPARENT);
     if let Some(meta) = &plan.meta {
         ui.painter().galley(
             egui::pos2(x, y + plan.name.size().y),
@@ -1343,10 +1464,18 @@ fn paint_lesson_row(
     let was_fired = ui.data(|d| d.get_temp::<bool>(fired_key) == Some(true));
     if response.is_pointer_button_down_on() {
         let now = ui.input(|i| i.time);
-        let held_long = ui
-            .input(|i| i.pointer.press_start_time().map(|t| now - t >= 0.4).unwrap_or(false));
-        let within_slop = ui
-            .input(|i| i.pointer.total_drag_delta().map(|d| d.length() <= 8.0).unwrap_or(true));
+        let held_long = ui.input(|i| {
+            i.pointer
+                .press_start_time()
+                .map(|t| now - t >= 0.4)
+                .unwrap_or(false)
+        });
+        let within_slop = ui.input(|i| {
+            i.pointer
+                .total_drag_delta()
+                .map(|d| d.length() <= 8.0)
+                .unwrap_or(true)
+        });
         if held_long && within_slop && !was_fired {
             ui.data_mut(|d| d.insert_temp(fired_key, true));
             *action = Some(WeekPageAction::EditOccurrence(course_id));
@@ -1378,9 +1507,16 @@ fn paint_day_summary_cell(
     min_h: f32,
     action: &mut Option<WeekPageAction>,
 ) -> f32 {
-    let bg = if is_today { scheme.primary_container } else { scheme.surface_container };
+    let bg = if is_today {
+        scheme.primary_container
+    } else {
+        scheme.surface_container
+    };
     let fg = if is_grey {
-        crate::render::theme::with_alpha(scheme.on_surface_variant, crate::theme::mode::alpha::INACTIVE)
+        crate::render::theme::with_alpha(
+            scheme.on_surface_variant,
+            crate::theme::mode::alpha::INACTIVE,
+        )
     } else if is_today {
         scheme.on_primary_container
     } else {
@@ -1392,46 +1528,102 @@ fn paint_day_summary_cell(
     let corner = 12.0 * scale * corner_ratio;
 
     // 日期(13×scale sp, dayLabel)。
-    let day_g = week_galley(ui, &day_name(day), WeekTextStyle {
-        size: 13.0 * scale, line: 18.0 * scale, bold: false, color: fg, strike: false, max_rows: 1,
-    }, inner_w);
+    let day_g = week_galley(
+        ui,
+        &day_name(day),
+        WeekTextStyle {
+            size: 13.0 * scale,
+            line: 18.0 * scale,
+            bold: false,
+            color: fg,
+            strike: false,
+            max_rows: 1,
+        },
+        inner_w,
+    );
     // chip: 课程数(空 → 占位 14dp 高), 10×scale sp SemiBold。
     let chip = if courses.is_empty() {
         None
     } else {
         let chip_fg = if is_grey {
-            crate::render::theme::with_alpha(scheme.on_surface_variant, crate::theme::mode::alpha::INACTIVE)
+            crate::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                crate::theme::mode::alpha::INACTIVE,
+            )
         } else {
             scheme.on_surface_variant
         };
-        let full = resolve_string("course_count_format").replace("%1$d", &courses.len().to_string());
-        let g = week_galley(ui, &full, WeekTextStyle {
-            size: 10.0 * scale, line: 14.0 * scale, bold: true, color: chip_fg, strike: false, max_rows: 1,
-        }, (inner_w - 14.0 * scale).max(0.0));
+        let full =
+            resolve_string("course_count_format").replace("%1$d", &courses.len().to_string());
+        let g = week_galley(
+            ui,
+            &full,
+            WeekTextStyle {
+                size: 10.0 * scale,
+                line: 14.0 * scale,
+                bold: true,
+                color: chip_fg,
+                strike: false,
+                max_rows: 1,
+            },
+            (inner_w - 14.0 * scale).max(0.0),
+        );
         // 换行退化纯数字(:2107-2111): 宽度不足换行 → 只显数字。
         let g = if g.size().x > (inner_w - 14.0 * scale).max(0.0) + 0.5 {
-            week_galley(ui, &courses.len().to_string(), WeekTextStyle {
-                size: 10.0 * scale, line: 14.0 * scale, bold: true, color: chip_fg, strike: false, max_rows: 1,
-            }, inner_w)
-        } else { g };
+            week_galley(
+                ui,
+                &courses.len().to_string(),
+                WeekTextStyle {
+                    size: 10.0 * scale,
+                    line: 14.0 * scale,
+                    bold: true,
+                    color: chip_fg,
+                    strike: false,
+                    max_rows: 1,
+                },
+                inner_w,
+            )
+        } else {
+            g
+        };
         Some(g)
     };
     // mini-list: 前 5 门课名(9×scale sp), 今日 highContent onPrimaryContainer 否则 onSurfaceVariant。
     let mini_fg = if is_today {
-        crate::render::theme::with_alpha(scheme.on_primary_container, crate::theme::mode::alpha::HIGH_CONTENT)
+        crate::render::theme::with_alpha(
+            scheme.on_primary_container,
+            crate::theme::mode::alpha::HIGH_CONTENT,
+        )
     } else {
         scheme.on_surface_variant
     };
-    let minis: Vec<(i64, std::sync::Arc<egui::Galley>)> = courses.iter().take(5).map(|c| {
-        let g = week_galley(ui, &crate::screens::schedule::week::display_name(c, use_alias), WeekTextStyle {
-            size: 9.0 * scale, line: 11.0 * scale, bold: false, color: mini_fg, strike: false, max_rows: 2,
-        }, inner_w);
-        (c.id, g)
-    }).collect();
+    let minis: Vec<(i64, std::sync::Arc<egui::Galley>)> = courses
+        .iter()
+        .take(5)
+        .map(|c| {
+            let g = week_galley(
+                ui,
+                &crate::screens::schedule::week::display_name(c, use_alias),
+                WeekTextStyle {
+                    size: 9.0 * scale,
+                    line: 11.0 * scale,
+                    bold: false,
+                    color: mini_fg,
+                    strike: false,
+                    max_rows: 2,
+                },
+                inner_w,
+            );
+            (c.id, g)
+        })
+        .collect();
 
     // 自然高度: padV + dayLabel + 6 + (chip|14) + 4 + Σmini(2dp 间距) + padV。
     let mut content_h = day_g.size().y + 6.0 * scale;
-    content_h += chip.as_ref().map(|g| g.size().y + 4.0 * scale).unwrap_or(14.0 * scale + 4.0 * scale);
+    content_h += chip
+        .as_ref()
+        .map(|g| g.size().y + 4.0 * scale)
+        .unwrap_or(14.0 * scale + 4.0 * scale);
     let mini_h: f32 = minis.iter().map(|(_, g)| g.size().y).sum::<f32>()
         + 2.0 * scale * minis.len().saturating_sub(1) as f32;
     content_h += mini_h;
@@ -1442,7 +1634,11 @@ fn paint_day_summary_cell(
     ui.painter().rect_filled(rect, corner, bg);
     let mut y = rect.min.y + pad_v;
     let cx = rect.center().x;
-    ui.painter().galley(egui::pos2(cx - day_g.size().x / 2.0, y), day_g.clone(), Color32::TRANSPARENT);
+    ui.painter().galley(
+        egui::pos2(cx - day_g.size().x / 2.0, y),
+        day_g.clone(),
+        Color32::TRANSPARENT,
+    );
     y += day_g.size().y + 6.0 * scale;
     if let Some(g) = &chip {
         let chip_pad_h = 7.0 * scale;
@@ -1452,14 +1648,22 @@ fn paint_day_summary_cell(
             egui::pos2(cx - chip_w / 2.0, y),
             Vec2::new(chip_w, g.size().y + chip_pad_v * 2.0),
         );
-        ui.painter().rect_filled(chip_rect, chip_rect.height() / 2.0, scheme.surface_variant);
-        ui.painter().galley(chip_rect.min + Vec2::new(chip_pad_h, chip_pad_v), g.clone(), Color32::TRANSPARENT);
+        ui.painter()
+            .rect_filled(chip_rect, chip_rect.height() / 2.0, scheme.surface_variant);
+        ui.painter().galley(
+            chip_rect.min + Vec2::new(chip_pad_h, chip_pad_v),
+            g.clone(),
+            Color32::TRANSPARENT,
+        );
         y += chip_rect.height() + 4.0 * scale;
     } else {
         y += 14.0 * scale + 4.0 * scale;
     }
     for (cid, g) in &minis {
-        let mr = Rect::from_min_size(egui::pos2(rect.min.x + pad_h, y), Vec2::new(inner_w, g.size().y));
+        let mr = Rect::from_min_size(
+            egui::pos2(rect.min.x + pad_h, y),
+            Vec2::new(inner_w, g.size().y),
+        );
         ui.painter().galley(mr.min, g.clone(), Color32::TRANSPARENT);
         let resp = ui.interact(mr, ui.id().with(("week_strip_mini", cid)), Sense::click());
         if resp.clicked() {
@@ -1491,7 +1695,11 @@ fn paint_detail_day_card(
 ) {
     let sd = |v: f32| v * scale;
     let pad = sd(10.0);
-    let bg = if day_courses.is_empty() { scheme.surface_container_low } else { scheme.surface };
+    let bg = if day_courses.is_empty() {
+        scheme.surface_container_low
+    } else {
+        scheme.surface
+    };
     let corner = sd(12.0) * corner_ratio;
     let full_w = ui.available_width();
     let inner_w = (full_w - pad * 2.0).max(0.0);
@@ -1499,25 +1707,51 @@ fn paint_detail_day_card(
     // 头部(:2326-2335): titleSmall SemiBold, 灰日 inactive。
     let header_text = week_day_header(day, is_today, date_str);
     let header_fg = if is_grey {
-        crate::render::theme::with_alpha(scheme.on_surface_variant, crate::theme::mode::alpha::INACTIVE)
+        crate::render::theme::with_alpha(
+            scheme.on_surface_variant,
+            crate::theme::mode::alpha::INACTIVE,
+        )
     } else {
         scheme.on_surface
     };
-    let header = week_galley(ui, &header_text, WeekTextStyle {
-        size: 14.0, line: 20.0, bold: true, color: header_fg, strike: false, max_rows: 1,
-    }, inner_w);
+    let header = week_galley(
+        ui,
+        &header_text,
+        WeekTextStyle {
+            size: 14.0,
+            line: 20.0,
+            bold: true,
+            color: header_fg,
+            strike: false,
+            max_rows: 1,
+        },
+        inner_w,
+    );
 
     let mut natural = pad * 2.0 + header.size().y;
     // 空日文案(:2337-2342): no_course_today trimStart(' ','·','・'), 12×scale sp。
     let empty = if day_courses.is_empty() {
         let fg = if is_grey {
-            crate::render::theme::with_alpha(scheme.on_surface_variant, crate::theme::mode::alpha::INACTIVE)
+            crate::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                crate::theme::mode::alpha::INACTIVE,
+            )
         } else {
             scheme.on_surface_variant
         };
-        Some(week_galley(ui, &week_empty_day_text(), WeekTextStyle {
-            size: sd(12.0), line: sd(16.0), bold: false, color: fg, strike: false, max_rows: 2,
-        }, inner_w))
+        Some(week_galley(
+            ui,
+            &week_empty_day_text(),
+            WeekTextStyle {
+                size: sd(12.0),
+                line: sd(16.0),
+                bold: false,
+                color: fg,
+                strike: false,
+                max_rows: 2,
+            },
+            inner_w,
+        ))
     } else {
         None
     };
@@ -1525,7 +1759,11 @@ fn paint_detail_day_card(
     // 行分组(:2348-2358): ConflictLayoutEngine.weekLaneRows(时间域, 空白作息 → 节点域)。
     let rows = crate::widgets::lanes::week_lane_rows(
         day_courses,
-        if time_json.trim().is_empty() { None } else { Some(time_json) },
+        if time_json.trim().is_empty() {
+            None
+        } else {
+            Some(time_json)
+        },
     );
     let lane_gap = sd(6.0);
     let row_gap = sd(7.0);
@@ -1555,28 +1793,45 @@ fn paint_detail_day_card(
             let lane_courses: Vec<&Course> = if lane_count == 1 {
                 row.courses.iter().collect()
             } else {
-                row.courses.iter().filter(|c| row.lane_of.get(&c.id) == Some(&li)).collect()
+                row.courses
+                    .iter()
+                    .filter(|c| row.lane_of.get(&c.id) == Some(&li))
+                    .collect()
             };
             let mut stack = Vec::new();
             for c in lane_courses {
                 let plan = plan_lesson_row(
-                    ui, scheme, c, ctx, time_json, lane_w, scale, corner_ratio,
-                    lane_scale, hide_side, is_grey, use_alias, color_of(c),
+                    ui,
+                    scheme,
+                    c,
+                    ctx,
+                    time_json,
+                    lane_w,
+                    scale,
+                    corner_ratio,
+                    lane_scale,
+                    hide_side,
+                    is_grey,
+                    use_alias,
+                    color_of(c),
                 );
                 stack.push((c.id, plan));
             }
             lanes.push(stack);
         }
-        let h = lanes.iter().map(|stack| {
-            stack.iter().map(|(_, p)| p.height).sum::<f32>()
-                + stack_gap * stack.len().saturating_sub(1) as f32
-        }).fold(0.0f32, f32::max);
+        let h = lanes
+            .iter()
+            .map(|stack| {
+                stack.iter().map(|(_, p)| p.height).sum::<f32>()
+                    + stack_gap * stack.len().saturating_sub(1) as f32
+            })
+            .fold(0.0f32, f32::max);
         row_heights.push(h);
         row_lanes.push(lanes);
     }
 
-    let body_h: f32 = row_heights.iter().sum::<f32>()
-        + row_gap * row_heights.len().saturating_sub(1) as f32;
+    let body_h: f32 =
+        row_heights.iter().sum::<f32>() + row_gap * row_heights.len().saturating_sub(1) as f32;
     if !day_courses.is_empty() {
         natural += sd(8.0) + body_h;
     } else if let Some(g) = &empty {
@@ -1586,10 +1841,18 @@ fn paint_detail_day_card(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(full_w, natural), Sense::hover());
     ui.painter().rect_filled(rect, corner, bg);
     let mut y = rect.min.y + pad;
-    ui.painter().galley(egui::pos2(rect.min.x + pad, y), header.clone(), Color32::TRANSPARENT);
+    ui.painter().galley(
+        egui::pos2(rect.min.x + pad, y),
+        header.clone(),
+        Color32::TRANSPARENT,
+    );
     y += header.size().y + sd(8.0);
     if let Some(g) = &empty {
-        ui.painter().galley(egui::pos2(rect.min.x + pad, y), g.clone(), Color32::TRANSPARENT);
+        ui.painter().galley(
+            egui::pos2(rect.min.x + pad, y),
+            g.clone(),
+            Color32::TRANSPARENT,
+        );
         return;
     }
     for (idx, lanes) in row_lanes.iter().enumerate() {
@@ -1607,9 +1870,13 @@ fn paint_detail_day_card(
                 let dx = lane_x - lane_gap / 2.0;
                 ui.painter().line_segment(
                     [egui::pos2(dx, y), egui::pos2(dx, y + row_h)],
-                    egui::Stroke::new(0.5, crate::render::theme::with_alpha(
-                        scheme.on_surface, crate::theme::mode::alpha::HAIRLINE,
-                    )),
+                    egui::Stroke::new(
+                        0.5,
+                        crate::render::theme::with_alpha(
+                            scheme.on_surface,
+                            crate::theme::mode::alpha::HAIRLINE,
+                        ),
+                    ),
                 );
             }
             let mut cy = y;
@@ -1688,10 +1955,16 @@ pub fn show_week_page(
             strip_days.sort();
             let strip_gap = 6.0 * scale;
             egui::Frame::new()
-                .inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 6 })
+                .inner_margin(egui::Margin {
+                    left: 16,
+                    right: 16,
+                    top: 6,
+                    bottom: 6,
+                })
                 .show(ui, |ui| {
                     let n = strip_days.len().max(1);
-                    let cell_w = ((ui.available_width() - strip_gap * (n - 1) as f32) / n as f32).max(0.0);
+                    let cell_w =
+                        ((ui.available_width() - strip_gap * (n - 1) as f32) / n as f32).max(0.0);
                     // 等高(:1996-2049): 两遍测量 — 第一遍宽松自然高, 第二遍全局 max 拉伸。
                     // 桌面等价: 先只测量(不绘制)取 max, 再以 max 作 min_h 绘制一遍。
                     let min_h = 132.0 * scale;
@@ -1700,27 +1973,49 @@ pub fn show_week_page(
                         for &day in &strip_days {
                             let day_courses = by_day.get(&day).map(|v| v.as_slice()).unwrap_or(&[]);
                             paint_day_summary_cell(
-                                ui, scheme, day, day_courses, is_today(day), grey.contains(&day),
-                                use_alias, scale, corner_ratio, cell_w, min_h, &mut action,
+                                ui,
+                                scheme,
+                                day,
+                                day_courses,
+                                is_today(day),
+                                grey.contains(&day),
+                                use_alias,
+                                scale,
+                                corner_ratio,
+                                cell_w,
+                                min_h,
+                                &mut action,
                             );
                         }
                     });
                 });
         }
         // DetailPanel(:2145-2246): 两栏 = 外层 12 + DayColumn 10; 单栏 = 面板 12。
-        let columns: Vec<Vec<i32>> = match wk::split_week_columns(&days, &by_day, two_column, two_column_mode) {
-            Some((l, r)) => if r.is_empty() { vec![l] } else { vec![l, r] },
-            None => vec![days.clone()],
-        };
+        let columns: Vec<Vec<i32>> =
+            match wk::split_week_columns(&days, &by_day, two_column, two_column_mode) {
+                Some((l, r)) => {
+                    if r.is_empty() {
+                        vec![l]
+                    } else {
+                        vec![l, r]
+                    }
+                }
+                None => vec![days.clone()],
+            };
         let two = columns.len() == 2;
         let outer_pad = if two { pad } else { 0.0 };
-        let col_pad = if two { wk::week_column_padding_dp(scale) } else { pad };
+        let col_pad = if two {
+            wk::week_column_padding_dp(scale)
+        } else {
+            pad
+        };
         egui::Frame::new()
             .inner_margin(egui::Margin::same(outer_pad as i8))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    let col_w = (ui.available_width() - gap * (columns.len().saturating_sub(1)) as f32)
+                    let col_w = (ui.available_width()
+                        - gap * (columns.len().saturating_sub(1)) as f32)
                         / columns.len() as f32;
                     for column in columns {
                         ui.allocate_ui_with_layout(
@@ -1735,15 +2030,32 @@ pub fn show_week_page(
                                         ui.spacing_mut().item_spacing.y = gap;
                                         for day in column {
                                             let day_courses = wk::day_courses_sorted(
-                                                by_day.get(&day).map(|v| v.as_slice()).unwrap_or(&[]),
+                                                by_day
+                                                    .get(&day)
+                                                    .map(|v| v.as_slice())
+                                                    .unwrap_or(&[]),
                                             );
                                             // timeJsonByDay[day] ?: timeJson(:2286-2288)。
-                                            let tj = ctx.time_json_by_day.get(&day)
-                                                .map(|s| s.as_str()).unwrap_or(base_time);
+                                            let tj = ctx
+                                                .time_json_by_day
+                                                .get(&day)
+                                                .map(|s| s.as_str())
+                                                .unwrap_or(base_time);
                                             paint_detail_day_card(
-                                                ui, scheme, ctx, day, &day_courses, is_today(day),
-                                                grey.contains(&day), day_date(day).as_deref(),
-                                                scale, corner_ratio, use_alias, tj, &color_of, &mut action,
+                                                ui,
+                                                scheme,
+                                                ctx,
+                                                day,
+                                                &day_courses,
+                                                is_today(day),
+                                                grey.contains(&day),
+                                                day_date(day).as_deref(),
+                                                scale,
+                                                corner_ratio,
+                                                use_alias,
+                                                tj,
+                                                &color_of,
+                                                &mut action,
                                             );
                                         }
                                     });

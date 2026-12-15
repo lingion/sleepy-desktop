@@ -140,11 +140,18 @@ pub enum EditTableWrite {
     AwaitPolicyExecuted(PolicySavePlan),
     ExecutePolicy(PolicySavePlan),
     /// 解绑: 元数据+时间域+periodTableId=null, 课程行零改动(:483-486)。
-    UnbindAndRemap { updated: TimeTable },
+    UnbindAndRemap {
+        updated: TimeTable,
+    },
     /// 绑定未变且共享表有效: 元数据+共享表单事务双写(:487-498)。
-    MetadataAndPeriod { updated: TimeTable, period: PeriodTable },
+    MetadataAndPeriod {
+        updated: TimeTable,
+        period: PeriodTable,
+    },
     /// 未绑定: 更新元数据并按绝对时间重映射课程(:499-502)。
-    UnboundRemap { updated: TimeTable },
+    UnboundRemap {
+        updated: TimeTable,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -216,11 +223,16 @@ pub fn plan_edit_table_save(
         return EditTableSave::Error(EditTableError::PeriodLoading);
     }
 
-    let smart_config_json = encode_matching_smart_period_config(&form.rows, form.stored_config.as_ref());
+    let smart_config_json =
+        encode_matching_smart_period_config(&form.rows, form.stored_config.as_ref());
     let new_time_json = build_time_json_from_rows(&form.rows);
     let nodes_per_day = (form.rows.len() as i32).max(1);
     let updated = TimeTable {
-        name: if kotlin_is_blank(&form.name) { table.name.clone() } else { form.name.clone() },
+        name: if kotlin_is_blank(&form.name) {
+            table.name.clone()
+        } else {
+            form.name.clone()
+        },
         start_date: sleepy_core::date_utils::normalize_start_date(&form.start_date),
         max_week,
         time_json: new_time_json.clone(),
@@ -447,7 +459,12 @@ pub fn restore_time_slot_rows(values: &[String]) -> Option<Vec<ManualEditorRow>>
             kotlin_is_blank(&chunk[1]) || kotlin_is_blank(&chunk[2])
         };
         rows.push(ManualEditorRow {
-            row: TimeSlotRow { node, start: chunk[1].clone(), end: chunk[2].clone(), edge_class },
+            row: TimeSlotRow {
+                node,
+                start: chunk[1].clone(),
+                end: chunk[2].clone(),
+                edge_class,
+            },
             pending_manual_insertion,
         });
     }
@@ -472,12 +489,19 @@ pub fn merge_auto_rows(
     existing_rows: &[TimeSlotRow],
     derived_standard_rows: &[TimeSlotRow],
 ) -> Vec<TimeSlotRow> {
-    let last_standard_node = derived_standard_rows.iter().map(|r| r.node).max().unwrap_or(0);
+    let last_standard_node = derived_standard_rows
+        .iter()
+        .map(|r| r.node)
+        .max()
+        .unwrap_or(0);
     let after: Vec<&TimeSlotRow> = existing_rows
         .iter()
         .filter(|r| r.edge_class == Some(EdgeClass::After))
         .collect();
-    let after_shift = if after.iter().any(|r| (1..=last_standard_node).contains(&r.node)) {
+    let after_shift = if after
+        .iter()
+        .any(|r| (1..=last_standard_node).contains(&r.node))
+    {
         last_standard_node + 1 - after.iter().map(|r| r.node).min().unwrap()
     } else {
         0
@@ -490,7 +514,10 @@ pub fn merge_auto_rows(
                 if after_shift == 0 {
                     Some(row.clone())
                 } else {
-                    Some(TimeSlotRow { node: row.node + after_shift, ..row.clone() })
+                    Some(TimeSlotRow {
+                        node: row.node + after_shift,
+                        ..row.clone()
+                    })
                 }
             }
             Some(EdgeClass::Before) => Some(row.clone()),
@@ -525,7 +552,9 @@ pub struct TimeSlotEditorSession {
 impl TimeSlotEditorSession {
     /// 进入编辑器: remember 初值 Manual(:189)。
     pub fn from_rows(_rows: &[TimeSlotRow]) -> Self {
-        Self { mode: TimeSlotEditorMode::Manual }
+        Self {
+            mode: TimeSlotEditorMode::Manual,
+        }
     }
 
     /// switchToAuto(:201-207, issue#23 Task 4): resolve 优先; 不可推断保
@@ -536,7 +565,11 @@ impl TimeSlotEditorSession {
         smart_config: Option<&SmartPeriodConfig>,
     ) -> SmartPeriodConfig {
         let resolved = resolve_auto_period_config(rows, smart_config)
-            .or_else(|| smart_config.filter(|c| c.validation_error().is_none()).cloned())
+            .or_else(|| {
+                smart_config
+                    .filter(|c| c.validation_error().is_none())
+                    .cloned()
+            })
             .unwrap_or_default();
         self.mode = TimeSlotEditorMode::Auto;
         resolved
@@ -603,7 +636,10 @@ pub fn number_field_input(
 /// remapDurationAssignmentsAfterDeletion(SmartPeriodConfig.kt:170-179) =
 /// break onDelete 内联同构(SmartPeriodEditor.kt:283-291):
 /// ==deleted 清空, >deleted 减 1, 其余原样。
-pub fn remap_assignments_after_deletion(assigns: &[Option<usize>], deleted_index: usize) -> Vec<Option<usize>> {
+pub fn remap_assignments_after_deletion(
+    assigns: &[Option<usize>],
+    deleted_index: usize,
+) -> Vec<Option<usize>> {
     assigns
         .iter()
         .map(|value| match value {
@@ -620,16 +656,26 @@ pub fn break_display_label(option: &sleepy_jw::pipeline::smart_config::BreakOpti
     if let Some(label) = option.label.as_deref().filter(|l| !kotlin_is_blank(l)) {
         return label.to_string();
     }
-    let prefix = if option.is_long { "大课间" } else { "小课间" };
+    let prefix = if option.is_long {
+        "大课间"
+    } else {
+        "小课间"
+    };
     format!("{prefix} {} 分钟", option.minutes)
 }
 
 /// DurationOption.displayLabel(:162-167): "长课时/短课时 {minutes} 分钟"。
-pub fn duration_display_label(option: &sleepy_jw::pipeline::smart_config::DurationOption) -> String {
+pub fn duration_display_label(
+    option: &sleepy_jw::pipeline::smart_config::DurationOption,
+) -> String {
     if let Some(label) = option.label.as_deref().filter(|l| !kotlin_is_blank(l)) {
         return label.to_string();
     }
-    let prefix = if option.is_long { "长课时" } else { "短课时" };
+    let prefix = if option.is_long {
+        "长课时"
+    } else {
+        "短课时"
+    };
     format!("{prefix} {} 分钟", option.minutes)
 }
 
@@ -684,7 +730,10 @@ impl TimeSlotEditorUiState {
 
     /// NumberField remember(value)(:588): value 变化重置缓冲。
     pub fn number_buffer(&mut self, key: &str, value: i32) -> String {
-        let entry = self.number_buffers.entry(key.to_string()).or_insert((value, value.to_string()));
+        let entry = self
+            .number_buffers
+            .entry(key.to_string())
+            .or_insert((value, value.to_string()));
         if entry.0 != value {
             *entry = (value, value.to_string());
         }
@@ -743,7 +792,9 @@ pub struct EditorCreation {
 impl EditorCreation {
     pub fn new(restored_id: Option<i64>) -> Self {
         Self {
-            state: restored_id.map(EditorCreationState::Ready).unwrap_or(EditorCreationState::Initializing),
+            state: restored_id
+                .map(EditorCreationState::Ready)
+                .unwrap_or(EditorCreationState::Initializing),
             created_id: restored_id,
             started: false,
             closing: false,
@@ -829,7 +880,9 @@ impl EditorCreation {
         {
             return Ok(());
         }
-        let Some(id) = self.created_id else { return Ok(()) };
+        let Some(id) = self.created_id else {
+            return Ok(());
+        };
         self.saving = false;
         self.state = EditorCreationState::Saved(id);
         Ok(())

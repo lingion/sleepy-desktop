@@ -77,7 +77,10 @@ impl ScheduleOverrideSession {
         let baseline = conflict::override_aware_layer_order(cluster_courses, top_override_id);
         let active = baseline.len() >= 3 && rotation_step.map(|s| s > 0).unwrap_or(false);
         if active {
-            Some(conflict::apply_layer_rotation(&baseline, rotation_step.unwrap()))
+            Some(conflict::apply_layer_rotation(
+                &baseline,
+                rotation_step.unwrap(),
+            ))
         } else {
             None
         }
@@ -230,7 +233,11 @@ impl QuickAddPressTracker {
         }
         if !self.stolen {
             if let Some(cell) = cell {
-                self.waiting = Some(QuickAddPressWait { down: pos, down_ms: time_ms, cell });
+                self.waiting = Some(QuickAddPressWait {
+                    down: pos,
+                    down_ms: time_ms,
+                    cell,
+                });
             }
         }
         None

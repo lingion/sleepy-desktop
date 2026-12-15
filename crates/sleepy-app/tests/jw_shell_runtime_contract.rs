@@ -16,8 +16,8 @@ use sleepy_app::jw_login::runtime::{
 };
 use sleepy_app::jw_login::shell::{
     cookie_with_url_defaults, drain_login_shell_commands, ChannelViewportScheduler,
-    LoginCaptureState, LoginShellCommand, LoginShellConfig, PageLoadAction,
-    QueuedWebView, ShellCommandSink,
+    LoginCaptureState, LoginShellCommand, LoginShellConfig, PageLoadAction, QueuedWebView,
+    ShellCommandSink,
 };
 
 #[derive(Default)]
@@ -39,7 +39,9 @@ struct FakeScheduler {
 
 impl ViewportScheduler for FakeScheduler {
     fn schedule(&self, delay: Duration, js: &'static str) {
-        self.log.borrow_mut().push(format!("schedule:{}:{js}", delay.as_millis()));
+        self.log
+            .borrow_mut()
+            .push(format!("schedule:{}:{js}", delay.as_millis()));
         *self.due.borrow_mut() = Some((delay, js));
     }
 }
@@ -47,14 +49,19 @@ impl ViewportScheduler for FakeScheduler {
 impl FakeScheduler {
     /// 模拟宿主到点回投 (生产 = shell.rs 定时线程, 此处纯内存单次触发)。
     fn fire_due<W: ShellWebView>(&self, webview: &W) -> bool {
-        let Some((_, js)) = self.due.borrow_mut().take() else { return false };
+        let Some((_, js)) = self.due.borrow_mut().take() else {
+            return false;
+        };
         let _ = webview.evaluate_script(js);
         true
     }
 }
 
 fn scheduler(log: Rc<RefCell<Vec<String>>>) -> FakeScheduler {
-    FakeScheduler { log, due: RefCell::new(None) }
+    FakeScheduler {
+        log,
+        due: RefCell::new(None),
+    }
 }
 
 #[test]
@@ -74,7 +81,10 @@ fn page_finished_evaluates_immediately_then_schedules_the_same_js_for_300ms() {
             reinject_delay: Duration::from_millis(300),
         }
     );
-    assert_eq!(log.borrow().as_slice(), [immediate.clone(), schedule.clone()]);
+    assert_eq!(
+        log.borrow().as_slice(),
+        [immediate.clone(), schedule.clone()]
+    );
     assert!(timers.fire_due(&view));
     assert_eq!(
         log.borrow().as_slice(),
@@ -111,12 +121,15 @@ fn delayed_injection_is_ordered_after_immediate_even_when_timer_fires_late() {
     log.borrow_mut().push("spa-late-meta".to_string());
     assert!(timers.fire_due(&view));
     let immediate = format!("evaluate:{DESKTOP_VIEWPORT_JS}");
-    assert_eq!(log.borrow().as_slice(), [
-        immediate.clone(),
-        format!("schedule:300:{DESKTOP_VIEWPORT_JS}"),
-        "spa-late-meta".to_string(),
-        immediate,
-    ]);
+    assert_eq!(
+        log.borrow().as_slice(),
+        [
+            immediate.clone(),
+            format!("schedule:300:{DESKTOP_VIEWPORT_JS}"),
+            "spa-late-meta".to_string(),
+            immediate,
+        ]
+    );
 }
 
 struct FakeCapture {
@@ -165,7 +178,9 @@ fn ua_toggle_runs_cancel_flip_key_increment_then_rebuild_with_identical_context(
             assert_eq!(received_context.id, 0xC001E);
             log.borrow_mut().push(format!(
                 "rebuild:context={}:desktop={}:key={}",
-                received_context.context_id(), received_config.desktop_ua, received_config.recreate_key
+                received_context.context_id(),
+                received_config.desktop_ua,
+                received_config.recreate_key
             ));
             "new-webview"
         },
@@ -186,8 +201,13 @@ fn ua_toggle_runs_cancel_flip_key_increment_then_rebuild_with_identical_context(
     );
     assert_eq!(
         rebuilt.steps,
-        ["cancelCapture", "desktopUa=false", "recreateKey=8", "rebuild:sameWebContext"]
-            .map(str::to_string)
+        [
+            "cancelCapture",
+            "desktopUa=false",
+            "recreateKey=8",
+            "rebuild:sameWebContext"
+        ]
+        .map(str::to_string)
     );
 }
 
@@ -198,12 +218,8 @@ fn repeated_toggles_increment_generation_and_never_replace_context() {
     let mut context = FakeContext { id: 42 };
     let mut config = config();
     for (expected_desktop, expected_key) in [(false, 8), (true, 9)] {
-        let rebuilt = toggle_desktop_ua_and_rebuild(
-            &mut config,
-            &mut capture,
-            &mut context,
-            |ctx, _| ctx.id,
-        );
+        let rebuilt =
+            toggle_desktop_ua_and_rebuild(&mut config, &mut capture, &mut context, |ctx, _| ctx.id);
         assert_eq!(rebuilt.webview, 42);
         assert_eq!(config.desktop_ua, expected_desktop);
         assert_eq!(config.recreate_key, expected_key);
@@ -251,14 +267,9 @@ fn rebuild_consumes_current_navigation_url_not_initial() {
     prepare_rebuild_url(&mut config, &nav);
     let seen_url = Rc::new(RefCell::new(String::new()));
     let seen = seen_url.clone();
-    toggle_desktop_ua_and_rebuild(
-        &mut config,
-        &mut capture,
-        &mut context,
-        |_, cfg| {
-            *seen.borrow_mut() = cfg.url.clone();
-        },
-    );
+    toggle_desktop_ua_and_rebuild(&mut config, &mut capture, &mut context, |_, cfg| {
+        *seen.borrow_mut() = cfg.url.clone();
+    });
     assert_eq!(
         seen_url.borrow().as_str(),
         "https://sep.ucas.ac.cn/s/login?from=app",
@@ -348,7 +359,10 @@ impl ShellWebView for FakeSink {
 
 impl ShellCommandSink for FakeSink {
     fn set_cookie(&self, url: &str, value: &str) -> Result<(), String> {
-        self.cookies.lock().unwrap().push((url.to_string(), value.to_string()));
+        self.cookies
+            .lock()
+            .unwrap()
+            .push((url.to_string(), value.to_string()));
         Ok(())
     }
 }
@@ -367,13 +381,17 @@ fn channel_scheduler_queues_immediate_first_then_reinject_on_timer_fire() {
     // 立即路已同步入队; 定时器未触发前通道只有一条。
     assert_eq!(
         rx.try_recv(),
-        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+        Ok(LoginShellCommand::EvaluateScript(
+            DESKTOP_VIEWPORT_JS.to_string()
+        ))
     );
     assert!(rx.try_recv().is_err());
     timer.fire_all();
     assert_eq!(
         rx.try_recv(),
-        Ok(LoginShellCommand::EvaluateScript(DESKTOP_VIEWPORT_JS.to_string()))
+        Ok(LoginShellCommand::EvaluateScript(
+            DESKTOP_VIEWPORT_JS.to_string()
+        ))
     );
     let tasks = timer.tasks.lock().unwrap();
     assert!(tasks.is_empty());
@@ -382,19 +400,24 @@ fn channel_scheduler_queues_immediate_first_then_reinject_on_timer_fire() {
 #[test]
 fn drain_executes_evaluate_and_set_cookie_in_fifo_order() {
     let (tx, rx) = channel();
-    tx.send(LoginShellCommand::EvaluateScript("first".into())).unwrap();
+    tx.send(LoginShellCommand::EvaluateScript("first".into()))
+        .unwrap();
     tx.send(LoginShellCommand::SetCookie {
         url: "https://sep.ucas.ac.cn/a".into(),
         value: "JSESSIONID=x; Path=/".into(),
     })
     .unwrap();
-    tx.send(LoginShellCommand::EvaluateScript("second".into())).unwrap();
+    tx.send(LoginShellCommand::EvaluateScript("second".into()))
+        .unwrap();
     let sink = FakeSink::default();
     assert_eq!(drain_login_shell_commands(&rx, &sink), 3);
     assert_eq!(*sink.evaluated.lock().unwrap(), ["first", "second"]);
     assert_eq!(
         *sink.cookies.lock().unwrap(),
-        [("https://sep.ucas.ac.cn/a".to_string(), "JSESSIONID=x; Path=/".to_string())]
+        [(
+            "https://sep.ucas.ac.cn/a".to_string(),
+            "JSESSIONID=x; Path=/".to_string()
+        )]
     );
 }
 
@@ -412,7 +435,10 @@ fn cancel_capture_quotes_sg_session_js_and_clears_session_once() {
         ))
     );
     capture.cancel_capture();
-    assert!(rx.try_recv().is_err(), "无会话时不发 JS (基线 sgSessionId?.let)");
+    assert!(
+        rx.try_recv().is_err(),
+        "无会话时不发 JS (基线 sgSessionId?.let)"
+    );
 }
 
 #[test]
@@ -422,18 +448,14 @@ fn ua_rebuild_with_production_capture_enqueues_cancel_before_rebuild_command() {
     capture.set_sg_session("sess-1".to_string());
     let mut context = FakeContext { id: 9 };
     let mut config = config();
-    let rebuilt = toggle_desktop_ua_and_rebuild(
-        &mut config,
-        &mut capture,
-        &mut context,
-        |_, cfg| {
+    let rebuilt =
+        toggle_desktop_ua_and_rebuild(&mut config, &mut capture, &mut context, |_, cfg| {
             let _ = tx.send(LoginShellCommand::EvaluateScript(format!(
                 "rebuild-marker:{}",
                 cfg.recreate_key
             )));
             cfg.recreate_key
-        },
-    );
+        });
     assert_eq!(rebuilt.webview, 8);
     // cancelCapture 的 JS 必须先于重建标记入队 (字段序的通道级证据)。
     assert!(matches!(
@@ -442,7 +464,9 @@ fn ua_rebuild_with_production_capture_enqueues_cancel_before_rebuild_command() {
     ));
     assert_eq!(
         rx.try_recv(),
-        Ok(LoginShellCommand::EvaluateScript("rebuild-marker:8".to_string()))
+        Ok(LoginShellCommand::EvaluateScript(
+            "rebuild-marker:8".to_string()
+        ))
     );
 }
 
@@ -495,16 +519,21 @@ fn dual_store_defaults_agree_on_host_only_and_default_path() {
     let mut bridge = sleepy_app::jw_login::cookie_bridge::ReqwestCookieJar::new(jar.clone());
     use sleepy_app::jw_login::cookies::CookieJar;
     bridge.set_cookie("https://sep.ucas.ac.cn/portal/appStore", "sid=9");
-    let webview_cookie = cookie_with_url_defaults("https://sep.ucas.ac.cn/portal/appStore", "sid=9").unwrap();
+    let webview_cookie =
+        cookie_with_url_defaults("https://sep.ucas.ac.cn/portal/appStore", "sid=9").unwrap();
 
     // host-only: 裸 host 一致, 子域两侧都不可见。
     assert_eq!(webview_cookie.domain(), Some("sep.ucas.ac.cn"));
-    assert!(bridge.cookie_header("https://sub.sep.ucas.ac.cn/portal/x").is_none());
+    assert!(bridge
+        .cookie_header("https://sub.sep.ucas.ac.cn/portal/x")
+        .is_none());
     // default-path: 两侧同为 /portal; 目录内可见, 目录外不可见。
     assert_eq!(webview_cookie.path(), Some("/portal"));
     assert_eq!(
         bridge.cookie_header("https://sep.ucas.ac.cn/portal/other"),
         Some("sid=9".to_string())
     );
-    assert!(bridge.cookie_header("https://sep.ucas.ac.cn/elsewhere").is_none());
+    assert!(bridge
+        .cookie_header("https://sep.ucas.ac.cn/elsewhere")
+        .is_none());
 }

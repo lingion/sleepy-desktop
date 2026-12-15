@@ -30,7 +30,11 @@ fn matches_changed_course_and_preserves_local_fields() {
         color: "#FF00FF00".into(),
         ..course("Math", 1, 1, 42)
     };
-    let incoming = Course { teacher: "New teacher".into(), room: "New room".into(), ..course("Math", 1, 1, 0) };
+    let incoming = Course {
+        teacher: "New teacher".into(),
+        room: "New room".into(),
+        ..course("Math", 1, 1, 0)
+    };
     let diff = diff_imported_courses(&[existing], &[incoming]);
     assert_eq!(diff.changed.len(), 1);
     assert_eq!(diff.merged.len(), 1);

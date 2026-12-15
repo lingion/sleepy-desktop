@@ -41,7 +41,10 @@ fn prompt_is_byte_exact_to_zh_cn_baseline_resource() {
 #[test]
 fn default_variant_is_preserved_byte_exact_as_second_constant() {
     assert_eq!(AI_PROMPT_RESOURCE_RAW_DEFAULT, BASELINE_RAW_DEFAULT);
-    assert_eq!(AI_PROMPT_TEXT_DEFAULT, decode_android_resource(BASELINE_RAW_DEFAULT));
+    assert_eq!(
+        AI_PROMPT_TEXT_DEFAULT,
+        decode_android_resource(BASELINE_RAW_DEFAULT)
+    );
 }
 
 #[test]

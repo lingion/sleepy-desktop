@@ -122,14 +122,22 @@ fn parse_explicit_section_strategy(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     for table in ch::select(&doc, SELECTOR_PRIMARY_TABLE) {
         for row in ch::element_select(table, "tr") {
-            for (day_index, cell) in ch::element_select(row, SELECTOR_TD_VALIGN_TOP).into_iter().enumerate() {
+            for (day_index, cell) in ch::element_select(row, SELECTOR_TD_VALIGN_TOP)
+                .into_iter()
+                .enumerate()
+            {
                 let day = day_index as i32 + 1;
                 if !(1..=7).contains(&day) {
                     continue;
                 }
-                let lines: Vec<String> = ch::inner_html(cell).split("<br>").map(fragment_text_trim).collect();
+                let lines: Vec<String> = ch::inner_html(cell)
+                    .split("<br>")
+                    .map(fragment_text_trim)
+                    .collect();
                 for (index, line) in lines.iter().enumerate() {
-                    let Some(hit) = c::regex_find(EXPLICIT_SECTION_RE, line) else { continue };
+                    let Some(hit) = c::regex_find(EXPLICIT_SECTION_RE, line) else {
+                        continue;
+                    };
                     let packed = c::trim(&hit.1[1]).to_string();
                     let sections = if packed.contains('-') {
                         school_node_ranges(&packed)
@@ -146,7 +154,9 @@ fn parse_explicit_section_strategy(source: &str) -> Vec<Course> {
                     };
                     let first_line_section = index == 0;
                     let name_idx = if first_line_section { index } else { index - 1 };
-                    let Some(name) = lines.get(name_idx).filter(|it| !c::is_blank(it)) else { continue };
+                    let Some(name) = lines.get(name_idx).filter(|it| !c::is_blank(it)) else {
+                        continue;
+                    };
                     let teacher = if first_line_section {
                         String::new()
                     } else {
@@ -155,8 +165,13 @@ fn parse_explicit_section_strategy(source: &str) -> Vec<Course> {
                             None => continue,
                         }
                     };
-                    let Some(room) = lines.get(index + if first_line_section { 1 } else { 2 }) else { continue };
-                    let Some(weeks) = lines.get(index + 3) else { continue };
+                    let Some(room) = lines.get(index + if first_line_section { 1 } else { 2 })
+                    else {
+                        continue;
+                    };
+                    let Some(weeks) = lines.get(index + 3) else {
+                        continue;
+                    };
                     let parity = if line.contains("(单)") || line.contains("（单）") {
                         1
                     } else if line.contains("(双)") || line.contains("（双）") {
@@ -166,7 +181,10 @@ fn parse_explicit_section_strategy(source: &str) -> Vec<Course> {
                     };
                     for &(start_week, end_week, ty) in &parse_week_runs(weeks, parity, true) {
                         for &(start_node, end_node) in &sections {
-                            let mut course = Course::new(name, room, &teacher, day, start_node, end_node, start_week, end_week);
+                            let mut course = Course::new(
+                                name, room, &teacher, day, start_node, end_node, start_week,
+                                end_week,
+                            );
                             course.course_type = ty;
                             output.push(course);
                         }
@@ -186,7 +204,11 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
     let section_nodes = |text: &str| -> Option<(i32, i32)> {
         let groups = c::match_entire(ELEMENT_SECTION_RE, text)?;
         let first = c::to_int(&groups[1])?;
-        let last_text = if groups[2].is_empty() { &groups[1] } else { &groups[2] };
+        let last_text = if groups[2].is_empty() {
+            &groups[1]
+        } else {
+            &groups[2]
+        };
         let last = c::to_int(last_text)?;
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&first)
             || !(first..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&last)
@@ -196,8 +218,14 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
         Some((first, last))
     };
     for table in ch::select(&doc, ".el-table__body-wrapper table.el-table__body") {
-        for (row_index, tr) in ch::element_select(table, "tbody > tr").into_iter().enumerate() {
-            let cells: Vec<ElementRef<'_>> = ch::children(tr).into_iter().filter(|it| it.value().name() == "td").collect();
+        for (row_index, tr) in ch::element_select(table, "tbody > tr")
+            .into_iter()
+            .enumerate()
+        {
+            let cells: Vec<ElementRef<'_>> = ch::children(tr)
+                .into_iter()
+                .filter(|it| it.value().name() == "td")
+                .collect();
             if cells.len() < 8 {
                 continue;
             }
@@ -210,11 +238,18 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
             };
             for day in 1..=7i32 {
                 let cell = cells[day as usize];
-                let blocks = ch::element_select(cell, "div[style]").into_iter().filter(|it| {
-                    c::java_regex(ELEMENT_POSITION_RE).is_match(&ch::attr(*it, "style")).unwrap_or(false)
-                });
+                let blocks = ch::element_select(cell, "div[style]")
+                    .into_iter()
+                    .filter(|it| {
+                        c::java_regex(ELEMENT_POSITION_RE)
+                            .is_match(&ch::attr(*it, "style"))
+                            .unwrap_or(false)
+                    });
                 for block in blocks {
-                    let fields: Vec<ElementRef<'_>> = ch::children(block).into_iter().filter(|it| it.value().name() == "div").collect();
+                    let fields: Vec<ElementRef<'_>> = ch::children(block)
+                        .into_iter()
+                        .filter(|it| it.value().name() == "div")
+                        .collect();
                     if fields.len() < 8 {
                         continue;
                     }
@@ -236,7 +271,11 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
                     } else {
                         0
                     };
-                    let timing_head = c::trim(substring_before_char(substring_before_char(&timing, '('), '（')).to_string();
+                    let timing_head = c::trim(substring_before_char(
+                        substring_before_char(&timing, '('),
+                        '（',
+                    ))
+                    .to_string();
                     let nodes = match section_nodes(&timing_head) {
                         Some(pair) => pair,
                         None => {
@@ -250,7 +289,8 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
                         }
                     };
                     for &(start, end, ty) in &parse_week_runs(&week_text, parity, false) {
-                        let mut course = Course::new(&name, &room, &teacher, day, nodes.0, nodes.1, start, end);
+                        let mut course =
+                            Course::new(&name, &room, &teacher, day, nodes.0, nodes.1, start, end);
                         course.course_type = ty;
                         out.push(course);
                     }
@@ -265,11 +305,18 @@ pub fn parse_element_ui_strategy(source: &str) -> Vec<Course> {
 fn parse_primary_strategy(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     let mut out: Vec<Course> = Vec::new();
-    for table in ch::select(&doc, SELECTOR_PRIMARY_TABLE).into_iter().filter(|it| it.value().attr("bordercolor").is_none()) {
+    for table in ch::select(&doc, SELECTOR_PRIMARY_TABLE)
+        .into_iter()
+        .filter(|it| it.value().attr("bordercolor").is_none())
+    {
         let mut course_row = 0i32;
         for tr in ch::element_select(table, "tr") {
             let children = ch::children(tr);
-            let cells: Vec<ElementRef<'_>> = children.iter().copied().filter(|it| it.value().name() == "td").collect();
+            let cells: Vec<ElementRef<'_>> = children
+                .iter()
+                .copied()
+                .filter(|it| it.value().name() == "td")
+                .collect();
             if cells.is_empty() || children.iter().any(|it| it.value().name() == "th") {
                 continue;
             }
@@ -278,14 +325,21 @@ fn parse_primary_strategy(source: &str) -> Vec<Course> {
                     continue;
                 }
                 let has_section_column = cells.len() > 7
-                    || (cells.len() != 7 && c::is_blank(&ch::text(cells[0])) && cells[0].value().attr("valign").is_none());
+                    || (cells.len() != 7
+                        && c::is_blank(&ch::text(cells[0]))
+                        && cells[0].value().attr("valign").is_none());
                 let day = td_index as i32 + if has_section_column { 0 } else { 1 };
                 if !(1..=7).contains(&day) {
                     continue;
                 }
-                let parsed: Vec<String> = ch::inner_html(*td).split("<br>").map(document_text).collect();
+                let parsed: Vec<String> = ch::inner_html(*td)
+                    .split("<br>")
+                    .map(document_text)
+                    .collect();
                 // INV-1: 节次 regex 扫描仅做 valid-course 检测。
-                let section_found = parsed.iter().any(|line| re_section().is_match(line).unwrap_or(false));
+                let section_found = parsed
+                    .iter()
+                    .any(|line| re_section().is_match(line).unwrap_or(false));
                 if !section_found {
                     continue;
                 }
@@ -306,7 +360,16 @@ fn parse_primary_strategy(source: &str) -> Vec<Course> {
                 }
                 let room = c::trim(parsed.get(3).map(String::as_str).unwrap_or("")).to_string();
                 for &(sw, ew, parity) in &runs {
-                    let mut course = Course::new(&name, &room, &teacher, day, course_row * 2 + 1, course_row * 2 + 2, sw, ew);
+                    let mut course = Course::new(
+                        &name,
+                        &room,
+                        &teacher,
+                        day,
+                        course_row * 2 + 1,
+                        course_row * 2 + 2,
+                        sw,
+                        ew,
+                    );
                     course.course_type = parity;
                     out.push(course);
                 }
@@ -328,15 +391,27 @@ fn parse_fallback_strategy(source: &str) -> Vec<Course> {
         }
         for row_index in 0..tr_list.len() - 1 {
             let tr_section = tr_list[row_index];
-            if ch::children(tr_section).iter().any(|it| it.value().name() == "th") {
+            if ch::children(tr_section)
+                .iter()
+                .any(|it| it.value().name() == "th")
+            {
                 continue;
             }
-            if !ch::element_select(tr_section, "td").iter().any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false)) {
+            if !ch::element_select(tr_section, "td")
+                .iter()
+                .any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false))
+            {
                 continue;
             }
             let tr_data = tr_list[row_index + 1];
-            let td_section_list: Vec<ElementRef<'_>> = ch::children(tr_section).into_iter().filter(|it| it.value().name() == "td").collect();
-            let td_data_list: Vec<ElementRef<'_>> = ch::children(tr_data).into_iter().filter(|it| it.value().name() == "td").collect();
+            let td_section_list: Vec<ElementRef<'_>> = ch::children(tr_section)
+                .into_iter()
+                .filter(|it| it.value().name() == "td")
+                .collect();
+            let td_data_list: Vec<ElementRef<'_>> = ch::children(tr_data)
+                .into_iter()
+                .filter(|it| it.value().name() == "td")
+                .collect();
             for (td_idx, td_data) in td_data_list.iter().enumerate() {
                 if !ch::attr(*td_data, "valign").eq_ignore_ascii_case("top") {
                     continue;
@@ -345,7 +420,10 @@ fn parse_fallback_strategy(source: &str) -> Vec<Course> {
                 if !(1..=7).contains(&day) {
                     continue;
                 }
-                let parsed: Vec<String> = ch::inner_html(*td_data).split("<br>").map(document_text).collect();
+                let parsed: Vec<String> = ch::inner_html(*td_data)
+                    .split("<br>")
+                    .map(document_text)
+                    .collect();
                 // INV-11: 单双 substring 仅取周次行。
                 let check_text = parsed.get(1).cloned().unwrap_or_default();
                 let ty = if check_text.contains('单') {
@@ -371,13 +449,18 @@ fn parse_fallback_strategy(source: &str) -> Vec<Course> {
                     continue;
                 }
                 let room = c::trim(parsed.get(2).map(String::as_str).unwrap_or("")).to_string();
-                let Some(td_section) = td_section_list.get(td_idx) else { continue };
+                let Some(td_section) = td_section_list.get(td_idx) else {
+                    continue;
+                };
                 let section_num = c::regex_find(r"(\d+)节\)", &ch::text(*td_section))
                     .and_then(|hit| c::to_int(&hit.1[1]))
                     .unwrap_or(0);
-                let Some(nodes) = explicit_schedule_pair(section_num) else { continue };
+                let Some(nodes) = explicit_schedule_pair(section_num) else {
+                    continue;
+                };
                 for &(sw, ew, parity) in &runs {
-                    let mut course = Course::new(&name, &room, &teacher, day, nodes.0, nodes.1, sw, ew);
+                    let mut course =
+                        Course::new(&name, &room, &teacher, day, nodes.0, nodes.1, sw, ew);
                     course.course_type = parity;
                     out.push(course);
                 }
@@ -394,15 +477,30 @@ fn parse_indexed_fallback_strategy(source: &str) -> Vec<Course> {
     for table in ch::select(&doc, SELECTOR_FALLBACK_TABLE) {
         let rows: Vec<ElementRef<'_>> = ch::element_select(table, "tr")
             .into_iter()
-            .filter(|row| ch::parents(*row).into_iter().find(|p| p.value().name() == "table").map(|p| p.id()) == Some(table.id()))
+            .filter(|row| {
+                ch::parents(*row)
+                    .into_iter()
+                    .find(|p| p.value().name() == "table")
+                    .map(|p| p.id())
+                    == Some(table.id())
+            })
             .collect();
         // 配对节次标题行有独立字段顺序, 不得进入本策略。
-        if rows.iter().any(|row| ch::element_select(*row, "td").iter().any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false))) {
+        if rows.iter().any(|row| {
+            ch::element_select(*row, "td")
+                .iter()
+                .any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false))
+        }) {
             continue;
         }
         for (index, row) in rows.iter().skip(2).enumerate() {
-            let Some(nodes) = explicit_schedule_pair(index as i32 + 1) else { continue };
-            for (day_index, cell) in ch::element_select(*row, SELECTOR_TD_VALIGN_TOP).into_iter().enumerate() {
+            let Some(nodes) = explicit_schedule_pair(index as i32 + 1) else {
+                continue;
+            };
+            for (day_index, cell) in ch::element_select(*row, SELECTOR_TD_VALIGN_TOP)
+                .into_iter()
+                .enumerate()
+            {
                 if day_index >= 7 {
                     break;
                 }
@@ -435,7 +533,16 @@ fn parse_indexed_fallback_strategy(source: &str) -> Vec<Course> {
                     0
                 };
                 for &(first, last, ty) in &parse_week_runs(&week_text, parity, true) {
-                    let mut course = Course::new(&name, &fields[1], &teacher, day_index as i32 + 1, nodes.0, nodes.1, first, last);
+                    let mut course = Course::new(
+                        &name,
+                        &fields[1],
+                        &teacher,
+                        day_index as i32 + 1,
+                        nodes.0,
+                        nodes.1,
+                        first,
+                        last,
+                    );
                     course.course_type = ty;
                     out.push(course);
                 }
@@ -447,7 +554,11 @@ fn parse_indexed_fallback_strategy(source: &str) -> Vec<Course> {
 
 /// parseWeekRange(:315-318)。
 pub fn parse_week_range(parsed: &[&str], weeks_line_index: usize) -> (i32, i32) {
-    let runs = parse_week_runs(parsed.get(weeks_line_index).copied().unwrap_or(""), 0, false);
+    let runs = parse_week_runs(
+        parsed.get(weeks_line_index).copied().unwrap_or(""),
+        0,
+        false,
+    );
     if runs.is_empty() {
         (0, 0)
     } else {
@@ -485,8 +596,12 @@ pub fn parse_week_runs(text: &str, parity: i32, global_parity: bool) -> Vec<(i32
             .replace("单周", "")
             .replace("双周", "")
             .replace('周', "");
-        let Some(groups) = c::match_entire(WEEK_TOKEN_RE, &clean) else { return Vec::new() };
-        let Some(start) = c::to_int(&groups[1]) else { return Vec::new() };
+        let Some(groups) = c::match_entire(WEEK_TOKEN_RE, &clean) else {
+            return Vec::new();
+        };
+        let Some(start) = c::to_int(&groups[1]) else {
+            return Vec::new();
+        };
         let end = if !c::is_blank(&groups[2]) {
             match c::to_int(&groups[2]) {
                 Some(v) => v,
@@ -498,7 +613,9 @@ pub fn parse_week_runs(text: &str, parity: i32, global_parity: bool) -> Vec<(i32
         if !(1..=366).contains(&start) || !(start..=366).contains(&end) {
             return Vec::new();
         }
-        let weeks: Vec<i32> = (start..=end).filter(|it| token_parity == 0 || it % 2 == token_parity % 2).collect();
+        let weeks: Vec<i32> = (start..=end)
+            .filter(|it| token_parity == 0 || it % 2 == token_parity % 2)
+            .collect();
         if weeks.is_empty() {
             continue;
         }
@@ -532,7 +649,9 @@ pub fn parse_week_runs(text: &str, parity: i32, global_parity: bool) -> Vec<(i32
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
     let mut hits = 0;
-    let has_primary = ch::select(&doc, SELECTOR_PRIMARY_TABLE).iter().any(|it| it.value().attr("bordercolor").is_none());
+    let has_primary = ch::select(&doc, SELECTOR_PRIMARY_TABLE)
+        .iter()
+        .any(|it| it.value().attr("bordercolor").is_none());
     let has_fallback = ch::select_first(&doc, SELECTOR_FALLBACK_TABLE).is_some();
     if has_fallback {
         hits += 3;
@@ -543,13 +662,19 @@ pub fn confidence(source: &str) -> i32 {
     if !ch::select(&doc, "table[border='1'] td[valign=top]").is_empty() {
         hits += 2;
     }
-    if ch::select(&doc, "table[border='1'] td").iter().any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false)) {
+    if ch::select(&doc, "table[border='1'] td")
+        .iter()
+        .any(|it| re_section().is_match(&ch::text(*it)).unwrap_or(false))
+    {
         hits += 2;
     }
     if source.contains("<head>") && source.contains("</head>") {
         hits += 1;
     }
-    if ch::select(&doc, SELECTOR_FALLBACK_TABLE).iter().any(|it| ch::text(*it).contains('：')) {
+    if ch::select(&doc, SELECTOR_FALLBACK_TABLE)
+        .iter()
+        .any(|it| ch::text(*it).contains('：'))
+    {
         hits += 1;
     }
     if hits >= 8 {
@@ -572,7 +697,10 @@ pub fn matched_features(source: &str) -> Vec<String> {
     if ch::select_first(&doc, SELECTOR_FALLBACK_TABLE).is_some() {
         hits.push("scau:bordercolor-fallback".to_string());
     }
-    if ch::select(&doc, SELECTOR_PRIMARY_TABLE).iter().any(|it| it.value().attr("bordercolor").is_none()) {
+    if ch::select(&doc, SELECTOR_PRIMARY_TABLE)
+        .iter()
+        .any(|it| it.value().attr("bordercolor").is_none())
+    {
         hits.push("scau:border-primary".to_string());
     }
     if !ch::select(&doc, SELECTOR_TD_VALIGN_TOP).is_empty() {
@@ -587,10 +715,16 @@ pub fn matched_features(source: &str) -> Vec<String> {
     if source.contains('：') {
         hits.push("scau:fullwidth-colon".to_string());
     }
-    if c::java_regex(RE_PARITY_HALF).is_match(source).unwrap_or(false) {
+    if c::java_regex(RE_PARITY_HALF)
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits.push("scau:parity-marker".to_string());
     }
-    if c::java_regex(RE_WEEK_SEGMENT).is_match(source).unwrap_or(false) {
+    if c::java_regex(RE_WEEK_SEGMENT)
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits.push("scau:week-segment".to_string());
     }
     hits

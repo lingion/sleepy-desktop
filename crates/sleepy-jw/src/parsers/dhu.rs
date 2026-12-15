@@ -24,7 +24,9 @@ pub(crate) struct DhuEcjtuCell<'a> {
 
 /// legacyDhuEcjtuRows(:58-82): 8 列 occupiedThrough 图; 非法 span/越界/
 /// 重叠拒整表(None); 行尾 occupiedThrough 全 ≥ rowIndex 才收该行。
-pub(crate) fn legacy_dhu_ecjtu_rows<'a>(table: ElementRef<'a>) -> Option<Vec<Vec<DhuEcjtuCell<'a>>>> {
+pub(crate) fn legacy_dhu_ecjtu_rows<'a>(
+    table: ElementRef<'a>,
+) -> Option<Vec<Vec<DhuEcjtuCell<'a>>>> {
     let mut occupied_through = [-1i32; 8];
     let mut result: Vec<Vec<DhuEcjtuCell<'a>>> = Vec::new();
     let rows: Vec<ElementRef<'a>> = ch::element_select(table, "tr")
@@ -64,7 +66,12 @@ pub(crate) fn legacy_dhu_ecjtu_rows<'a>(table: ElementRef<'a>) -> Option<Vec<Vec
             {
                 return None;
             }
-            cells.push(DhuEcjtuCell { element, column, row_span: height, column_span: width });
+            cells.push(DhuEcjtuCell {
+                element,
+                column,
+                row_span: height,
+                column_span: width,
+            });
             for position in column..column + width {
                 occupied_through[position as usize] = row_index + height - 1;
             }
@@ -110,16 +117,24 @@ pub(crate) fn period(raw: &str) -> Option<i32> {
 
 /// parseTable(:12-33)。
 fn parse_table(source_table: ElementRef<'_>) -> Vec<Course> {
-    let Some(rows) = legacy_dhu_ecjtu_rows(source_table) else { return Vec::new() };
+    let Some(rows) = legacy_dhu_ecjtu_rows(source_table) else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in &rows {
-        let Some(label) = row.iter().find(|cell| cell.column == 0) else { continue };
-        let Some(first) = period(&ch::text(label.element)) else { continue };
+        let Some(label) = row.iter().find(|cell| cell.column == 0) else {
+            continue;
+        };
+        let Some(first) = period(&ch::text(label.element)) else {
+            continue;
+        };
         for cell in row {
             if !(1..=7).contains(&cell.column) || cell.column_span != 1 {
                 continue;
             }
-            let Some(last) = crate::bounds::explicit_schedule_end(first, cell.row_span) else { continue };
+            let Some(last) = crate::bounds::explicit_schedule_end(first, cell.row_span) else {
+                continue;
+            };
             let text = ch::text(cell.element);
             let trimmed = c::trim(&text);
             let re = c::java_regex(r"\s+");
@@ -134,7 +149,14 @@ fn parse_table(source_table: ElementRef<'_>) -> Vec<Course> {
                         let teacher = fields.get(start + 2).copied().unwrap_or("");
                         for (from, to, parity) in weeks {
                             let mut course = Course::new(
-                                name, room, teacher, cell.column, first, last, from, to,
+                                name,
+                                room,
+                                teacher,
+                                cell.column,
+                                first,
+                                last,
+                                from,
+                                to,
                             );
                             course.course_type = parity;
                             out.push(course);
@@ -159,7 +181,9 @@ pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
     for table in ch::select(&doc, "table") {
         for row in ch::element_select(table, "tr") {
-            let closest = ch::parents(row).into_iter().find(|p| p.value().name() == "table");
+            let closest = ch::parents(row)
+                .into_iter()
+                .find(|p| p.value().name() == "table");
             if closest.map(|p| p.id()) != Some(table.id()) {
                 continue;
             }

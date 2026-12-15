@@ -83,7 +83,8 @@ pub fn diff(drafts: &[Course], server: &[Course]) -> DiffResult {
         let s = server_by_group.get(&gid).cloned().unwrap_or_default();
         let d = draft_by_group.get(&gid).cloned().unwrap_or_default();
         if kotlin_is_blank(&gid) {
-            out.to_insert.extend(d.iter().map(|c| Course { id: 0, ..c.clone() }));
+            out.to_insert
+                .extend(d.iter().map(|c| Course { id: 0, ..c.clone() }));
             out.to_delete.extend(s.iter().map(|c| c.id));
             continue;
         }
@@ -91,10 +92,16 @@ pub fn diff(drafts: &[Course], server: &[Course]) -> DiffResult {
         let d_key = associate_by_key(&d);
         for (key, draft_course) in &d_key {
             match s_key.get(key) {
-                None => out.to_insert.push(Course { id: 0, ..draft_course.clone() }),
+                None => out.to_insert.push(Course {
+                    id: 0,
+                    ..draft_course.clone()
+                }),
                 Some(server_course) => {
                     if fields_differ(server_course, draft_course) {
-                        out.to_update.push(Course { id: server_course.id, ..draft_course.clone() });
+                        out.to_update.push(Course {
+                            id: server_course.id,
+                            ..draft_course.clone()
+                        });
                     }
                 }
             }

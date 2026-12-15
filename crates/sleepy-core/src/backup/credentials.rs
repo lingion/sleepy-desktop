@@ -132,8 +132,7 @@ impl WebDavCredentialStore for MemoryCredentialStore {
             };
         }
         self.sync_markers(prefs);
-        Ok(load_settings(prefs, self.secret.clone().map(Ok))
-            .expect("server_url was just saved"))
+        Ok(load_settings(prefs, self.secret.clone().map(Ok)).expect("server_url was just saved"))
     }
 
     fn clear(&mut self, prefs: &mut dyn PrefsStore) -> Result<(), Self::Error> {

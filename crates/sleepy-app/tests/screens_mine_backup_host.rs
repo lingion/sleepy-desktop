@@ -20,18 +20,27 @@ use sleepy_core::backup::{WebDavFailure, MAX_BACKUP_BYTES, MAX_XML_BYTES};
 fn failure_branch_maps_all_eight_core_kinds_through_locked_message_table() {
     use sleepy_core::backup::WebDavFailureKind as CoreKind;
     let cases = [
-        (CoreKind::InvalidConfiguration, WebDavFailureKind::InvalidConfiguration),
+        (
+            CoreKind::InvalidConfiguration,
+            WebDavFailureKind::InvalidConfiguration,
+        ),
         (CoreKind::HttpsRequired, WebDavFailureKind::HttpsRequired),
         (CoreKind::Authentication, WebDavFailureKind::Authentication),
         (CoreKind::Forbidden, WebDavFailureKind::Forbidden),
         (CoreKind::HttpStatus, WebDavFailureKind::HttpStatus),
         (CoreKind::FileTooLarge, WebDavFailureKind::FileTooLarge),
-        (CoreKind::InvalidResponse, WebDavFailureKind::InvalidResponse),
+        (
+            CoreKind::InvalidResponse,
+            WebDavFailureKind::InvalidResponse,
+        ),
         (CoreKind::Network, WebDavFailureKind::Network),
     ];
     for (core_kind, app_kind) in cases {
         let error = WebDavError::Failure(WebDavFailure::new(core_kind, None));
-        assert_eq!(webdav_error_toast(&error), webdav_error_message(app_kind, None));
+        assert_eq!(
+            webdav_error_toast(&error),
+            webdav_error_message(app_kind, None)
+        );
     }
 }
 
@@ -39,18 +48,30 @@ fn failure_branch_maps_all_eight_core_kinds_through_locked_message_table() {
 fn failure_http_status_keeps_status_code_and_none_falls_to_zero() {
     use sleepy_core::backup::WebDavFailureKind as CoreKind;
     let with_code = WebDavError::Failure(WebDavFailure::new(CoreKind::HttpStatus, Some(503)));
-    assert_eq!(webdav_error_toast(&with_code), "服务器返回错误（HTTP 503）。");
+    assert_eq!(
+        webdav_error_toast(&with_code),
+        "服务器返回错误（HTTP 503）。"
+    );
     let no_code = WebDavError::Failure(WebDavFailure::new(CoreKind::HttpStatus, None));
     assert_eq!(webdav_error_toast(&no_code), "服务器返回错误（HTTP 0）。");
 }
 
 #[test]
 fn io_branch_shows_generic_message_verbatim_not_network_text() {
-    let error = WebDavError::Io(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "body read"));
+    let error = WebDavError::Io(std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        "body read",
+    ));
     let toast = webdav_error_toast(&error);
     assert_eq!(toast, "WebDAV 操作失败，请检查配置后重试。");
-    assert_eq!(toast, sleepy_app::render::strings::resolve_string("webdav_error_generic"));
-    assert_ne!(toast, webdav_error_message(WebDavFailureKind::Network, None));
+    assert_eq!(
+        toast,
+        sleepy_app::render::strings::resolve_string("webdav_error_generic")
+    );
+    assert_ne!(
+        toast,
+        webdav_error_message(WebDavFailureKind::Network, None)
+    );
 }
 
 #[test]

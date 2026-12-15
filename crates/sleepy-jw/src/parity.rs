@@ -9,7 +9,11 @@ pub fn adjusted_range(start_week: i32, end_week: i32, parity: i32) -> (i32, i32)
         return (start_week, end_week);
     }
     let start = if parity == 1 {
-        if start_week % 2 == 0 { start_week + 1 } else { start_week }
+        if start_week % 2 == 0 {
+            start_week + 1
+        } else {
+            start_week
+        }
     } else if start_week % 2 != 0 {
         start_week + 1
     } else {

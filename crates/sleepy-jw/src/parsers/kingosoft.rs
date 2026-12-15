@@ -29,24 +29,45 @@ struct Identity {
 
 pub fn generate(source: &str) -> Vec<Course> {
     // JSONArray(source) 解析失败 → 空列表(基线 catch Exception)。
-    let Some(buckets) = crate::orgjson::strict_array(source) else { return Vec::new() };
+    let Some(buckets) = crate::orgjson::strict_array(source) else {
+        return Vec::new();
+    };
     let mut occurrences: IndexMap<Identity, BTreeSet<i32>> = IndexMap::new();
     for (index, bucket) in buckets.iter().enumerate() {
-        let Some(map) = bucket.as_object() else { continue };
+        let Some(map) = bucket.as_object() else {
+            continue;
+        };
         for day in 1..=7 {
-            let Some(rows) = c::opt_array(map, &format!("week{day}")) else { continue };
+            let Some(rows) = c::opt_array(map, &format!("week{day}")) else {
+                continue;
+            };
             for row in rows {
                 let Some(row) = row.as_object() else { continue };
                 let name = c::trim(&c::opt_string(row, "kcmc")).to_string();
-                let Some(nodes) = c::match_entire(r"([0-9]+)(?:\s*-\s*([0-9]+))?", c::trim(&c::opt_string(row, "jcxx"))) else { continue };
-                let Some(first) = c::to_int(&nodes[1]) else { continue };
-                let last_text = if nodes[2].is_empty() { &nodes[1] } else { &nodes[2] };
-                let Some(last) = c::to_int(last_text) else { continue };
+                let Some(nodes) = c::match_entire(
+                    r"([0-9]+)(?:\s*-\s*([0-9]+))?",
+                    c::trim(&c::opt_string(row, "jcxx")),
+                ) else {
+                    continue;
+                };
+                let Some(first) = c::to_int(&nodes[1]) else {
+                    continue;
+                };
+                let last_text = if nodes[2].is_empty() {
+                    &nodes[1]
+                } else {
+                    &nodes[2]
+                };
+                let Some(last) = c::to_int(last_text) else {
+                    continue;
+                };
                 if name.is_empty() || first <= 0 || last < first {
                     continue;
                 }
                 // optString 不 trim 即 toFloatOrNull(Kotlin toFloatOrNull 自带 trim)。
-                let credit = c::to_float(&c::opt_string(row, "xf")).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+                let credit = c::to_float(&c::opt_string(row, "xf"))
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .unwrap_or(0.0);
                 let identity = Identity {
                     name,
                     room: c::trim(&c::opt_string(row, "skdd")).to_string(),
@@ -59,7 +80,10 @@ pub fn generate(source: &str) -> Vec<Course> {
                     credit_bits: credit.to_bits(),
                     note: String::new(),
                 };
-                occurrences.entry(identity).or_default().insert(index as i32 + 1);
+                occurrences
+                    .entry(identity)
+                    .or_default()
+                    .insert(index as i32 + 1);
             }
         }
     }

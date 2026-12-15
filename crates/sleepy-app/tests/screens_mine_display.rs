@@ -10,11 +10,11 @@
 //! ScheduleDisplayGroups.kt:91-244 (共同), :248-287 (周), :290-372 (网格), :375-413 (节假日)。
 
 use sleepy_app::screens::mine::settings::display::{
-    common_rows, display_content_sliders, grid_rows, holiday_rows, quantize_inset, quantize_scale,
-    normalized_nearest_trigger, toggle_visible_day,
-    scale_value_text, inset_value_text, selected_conflict_index, selected_start_view,
-    selected_two_column_mode_days, slider_ghost_visible, week_rows, CommonRowKind, DisplaySection,
-    DisplaySliderConfig, DisplaySliderState, DisplayRowKind, RICH_GROUP_HORIZONTAL_INSET_DP,
+    common_rows, display_content_sliders, grid_rows, holiday_rows, inset_value_text,
+    normalized_nearest_trigger, quantize_inset, quantize_scale, scale_value_text,
+    selected_conflict_index, selected_start_view, selected_two_column_mode_days,
+    slider_ghost_visible, toggle_visible_day, week_rows, CommonRowKind, DisplayRowKind,
+    DisplaySection, DisplaySliderConfig, DisplaySliderState, RICH_GROUP_HORIZONTAL_INSET_DP,
     RICH_GROUP_VERTICAL_INSET_DP,
 };
 
@@ -39,7 +39,15 @@ fn rich_group_insets_are_20_and_16() {
 fn default_page_has_exactly_four_sliders_grid_week_corner_then_rail() {
     let sliders = display_content_sliders(DisplaySection::All, "rail");
     let keys: Vec<&str> = sliders.iter().map(|s| s.key).collect();
-    assert_eq!(keys, vec!["grid_scale", "week_scale", "corner_ratio", "conflict_rail_inset"]);
+    assert_eq!(
+        keys,
+        vec![
+            "grid_scale",
+            "week_scale",
+            "corner_ratio",
+            "conflict_rail_inset"
+        ]
+    );
 }
 
 #[test]
@@ -65,9 +73,15 @@ fn conflict_style_switches_the_fourth_slider_and_order() {
 
 #[test]
 fn section_filters_slider_groups() {
-    let grid: Vec<&str> = display_content_sliders(DisplaySection::Grid, "rail").iter().map(|s| s.key).collect();
+    let grid: Vec<&str> = display_content_sliders(DisplaySection::Grid, "rail")
+        .iter()
+        .map(|s| s.key)
+        .collect();
     assert_eq!(grid, vec!["grid_scale", "corner_ratio"]);
-    let week: Vec<&str> = display_content_sliders(DisplaySection::Week, "rail").iter().map(|s| s.key).collect();
+    let week: Vec<&str> = display_content_sliders(DisplaySection::Week, "rail")
+        .iter()
+        .map(|s| s.key)
+        .collect();
     assert_eq!(week, vec!["week_scale"]);
 }
 
@@ -155,7 +169,10 @@ fn re_entry_recomputes_baseline_ghost_gone() {
 fn glass_drag_stays_continuous_and_quantizes_once_on_release() {
     let mut state = slider(grid_scale_config(), 1.0);
     state.drag(1.123, true);
-    assert!((state.value - 1.123).abs() < 1e-6, "玻璃拖动期间连续回显, 不中途量化");
+    assert!(
+        (state.value - 1.123).abs() < 1e-6,
+        "玻璃拖动期间连续回显, 不中途量化"
+    );
     let persisted = state.release(true);
     assert!((persisted - 1.1).abs() < 1e-6, "松手一次量化 .05 档");
     assert_eq!(state.value, persisted);
@@ -221,19 +238,34 @@ fn common_rows_order_with_nearest_expansion() {
         ]
     );
     // 组内首行(切换栏)无顶部分隔线; scope_schedule 也无, 其余 scope 有。
-    let switcher = expanded.iter().find(|r| r.key == "settings_show_view_switcher").unwrap();
+    let switcher = expanded
+        .iter()
+        .find(|r| r.key == "settings_show_view_switcher")
+        .unwrap();
     assert!(!switcher.show_top_separator);
-    let schedule = expanded.iter().find(|r| r.key == "settings_nearest_busy_day_scope_schedule").unwrap();
+    let schedule = expanded
+        .iter()
+        .find(|r| r.key == "settings_nearest_busy_day_scope_schedule")
+        .unwrap();
     assert!(!schedule.show_top_separator);
-    let today = expanded.iter().find(|r| r.key == "settings_nearest_busy_day_scope_today").unwrap();
+    let today = expanded
+        .iter()
+        .find(|r| r.key == "settings_nearest_busy_day_scope_today")
+        .unwrap();
     assert!(today.show_top_separator);
 }
 
 #[test]
 fn visible_days_expansion_has_seven_day_rows_with_first_no_separator() {
     let rows = common_rows(false);
-    let days_row = rows.iter().find(|r| r.key == "settings_visible_days").unwrap();
-    assert_eq!(days_row.kind, CommonRowKind::VisibleDaysCard { day_count: 7 });
+    let days_row = rows
+        .iter()
+        .find(|r| r.key == "settings_visible_days")
+        .unwrap();
+    assert_eq!(
+        days_row.kind,
+        CommonRowKind::VisibleDaysCard { day_count: 7 }
+    );
 }
 
 #[test]
@@ -242,7 +274,12 @@ fn week_rows_order_two_column_options_only_when_enabled() {
     let keys: Vec<&str> = off.iter().map(|r| r.key).collect();
     assert_eq!(
         keys,
-        vec!["week_scale_slider", "settings_week_two_column", "settings_week_hide_empty", "settings_week_alias"]
+        vec![
+            "week_scale_slider",
+            "settings_week_two_column",
+            "settings_week_hide_empty",
+            "settings_week_alias"
+        ]
     );
     assert!(!off[1].show_top_separator);
     let on = week_rows(true);
@@ -281,7 +318,12 @@ fn grid_rows_order_evening_picker_only_when_auto_hide() {
             "settings_grid_long_break_spacing",
         ]
     );
-    assert!(!off.iter().find(|r| r.key == "settings_grid_alias").unwrap().show_top_separator);
+    assert!(
+        !off.iter()
+            .find(|r| r.key == "settings_grid_alias")
+            .unwrap()
+            .show_top_separator
+    );
     let on = grid_rows(true);
     let keys: Vec<&str> = on.iter().map(|r| r.key).collect();
     assert_eq!(
@@ -305,7 +347,10 @@ fn grid_rows_order_evening_picker_only_when_auto_hide() {
 #[test]
 fn grid_sub_info_options_order_room_teacher_none() {
     let rows = grid_rows(false);
-    let sub = rows.iter().find(|r| r.key == "settings_grid_sub_info").unwrap();
+    let sub = rows
+        .iter()
+        .find(|r| r.key == "settings_grid_sub_info")
+        .unwrap();
     match &sub.kind {
         DisplayRowKind::Segmented { options } => {
             let keys: Vec<&str> = options.iter().map(|o| o.0).collect();
@@ -321,7 +366,11 @@ fn holiday_rows_workday_only_when_weekend_grey_and_style_options_order() {
     let keys: Vec<&str> = off.iter().map(|r| r.key).collect();
     assert_eq!(
         keys,
-        vec!["settings_holiday_holiday", "settings_holiday_weekend", "settings_holiday_style"]
+        vec![
+            "settings_holiday_holiday",
+            "settings_holiday_weekend",
+            "settings_holiday_style"
+        ]
     );
     assert!(!off[0].show_top_separator);
     let on = holiday_rows(true);
@@ -335,7 +384,10 @@ fn holiday_rows_workday_only_when_weekend_grey_and_style_options_order() {
             "settings_holiday_style",
         ]
     );
-    let style = on.iter().find(|r| r.key == "settings_holiday_style").unwrap();
+    let style = on
+        .iter()
+        .find(|r| r.key == "settings_holiday_style")
+        .unwrap();
     match &style.kind {
         DisplayRowKind::Segmented { options } => {
             let keys: Vec<&str> = options.iter().map(|o| o.0).collect();

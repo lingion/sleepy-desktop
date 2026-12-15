@@ -34,11 +34,19 @@ pub fn split_week_runs(weeks: &[i32]) -> Vec<WeekRun> {
             return;
         }
         let course_type = if step == 2 {
-            if run_start % 2 == 1 { 1 } else { 2 }
+            if run_start % 2 == 1 {
+                1
+            } else {
+                2
+            }
         } else {
             0
         };
-        runs.push(WeekRun { start_week: run_start, end_week: prev, course_type });
+        runs.push(WeekRun {
+            start_week: run_start,
+            end_week: prev,
+            course_type,
+        });
     };
     for w in sorted {
         if run_start == 0 {

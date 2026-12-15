@@ -20,7 +20,11 @@ pub struct PaneOutline {
 /// widget 悬浮小窗 pane 轮廓: 卡壳 16dp 四角同档(render/widgets_paint
 /// widget_card 与 wide_shell paint_wide_background 同源)。
 pub fn widget_pane_outline(width_dp: f32, height_dp: f32) -> PaneOutline {
-    PaneOutline { width_dp, height_dp, corners_dp: [16.0; 4] }
+    PaneOutline {
+        width_dp,
+        height_dp,
+        corners_dp: [16.0; 4],
+    }
 }
 
 /// 主题 → 发丝色(直 alpha RGBA, 0..1)。glass_light 黑 α31/255,
@@ -43,7 +47,11 @@ pub fn glass_border_rgb8(dark: bool) -> [u8; 3] {
 /// 亮发丝取 max(signed)(正增长), 暗发丝取 -min(signed)(负增长);
 /// 与 compare.py coverage_growth 升级判据同式。
 pub fn growth_toward_border(rgb8: [u8; 3], signed: [i32; 3]) -> i32 {
-    let rgb = [rgb8[0] as f32 / 255.0, rgb8[1] as f32 / 255.0, rgb8[2] as f32 / 255.0];
+    let rgb = [
+        rgb8[0] as f32 / 255.0,
+        rgb8[1] as f32 / 255.0,
+        rgb8[2] as f32 / 255.0,
+    ];
     if border_growth_direction(rgb) > 0 {
         signed.into_iter().max().unwrap_or(0)
     } else {

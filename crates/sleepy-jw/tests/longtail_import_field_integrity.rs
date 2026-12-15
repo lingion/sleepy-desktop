@@ -20,11 +20,19 @@ fn course_form_section_remark_survives_draft_and_entity_mapping() {
     assert_eq!("实验", courses[0].name);
     assert_eq!("甲", courses[0].teacher);
     assert_eq!("A101", courses[0].room);
-    assert_eq!((1, 3, 4), (courses[0].day, courses[0].start_node, courses[0].end_node));
+    assert_eq!(
+        (1, 3, 4),
+        (courses[0].day, courses[0].start_node, courses[0].end_node)
+    );
     assert_eq!((1, 2), (courses[0].start_week, courses[0].end_week));
 
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "T".into(), name: "字段回归".into(), ty: Some("jz".into()), ..Default::default() },
+        school: School {
+            sort_key: "T".into(),
+            name: "字段回归".into(),
+            ty: Some("jz".into()),
+            ..Default::default()
+        },
         courses: courses.clone(),
         ..Default::default()
     };

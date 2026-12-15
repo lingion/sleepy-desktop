@@ -48,11 +48,28 @@ pub fn fill_head(u: &mut GlassUniforms, input: &HeadInput, style: &LiquidGlassSt
     // put("uFrame", −origin.x/density, −origin.y/density, 1/density, 1/density)
     // (0 原点产出 −0.0,基线怪癖保留)。
     u.u_frame = super::frame::frame_uniform(input.origin_px, input.density);
-    u.u_sample = [input.sampling[0], input.sampling[1], input.sampling[2], input.sampling[3]];
-    u.u_clamp = [input.sampling[4], input.sampling[5], input.sampling[6], input.sampling[7]];
+    u.u_sample = [
+        input.sampling[0],
+        input.sampling[1],
+        input.sampling[2],
+        input.sampling[3],
+    ];
+    u.u_clamp = [
+        input.sampling[4],
+        input.sampling[5],
+        input.sampling[6],
+        input.sampling[7],
+    ];
     // put("uTexels", 1/(density×stretch), heldFrostTexelPx)。
-    u.u_texels = [1.0 / (input.density * input.stretch), input.held_frost_texel_px];
-    u.u_frost_radius_mode = if input.frost_radius_sampling { 1.0 } else { 0.0 };
+    u.u_texels = [
+        1.0 / (input.density * input.stretch),
+        input.held_frost_texel_px,
+    ];
+    u.u_frost_radius_mode = if input.frost_radius_sampling {
+        1.0
+    } else {
+        0.0
+    };
     if let Some(haze) = input.haze_sampling {
         u.u_haze_sample = [haze[0], haze[1], haze[2], haze[3]];
         u.u_haze_clamp = [haze[4], haze[5], haze[6], haze[7]];
@@ -184,11 +201,23 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
         0.0
     };
     u.u_edge_frost = [
-        if style.edge_frost_width.is_finite() { style.edge_frost_width.clamp(0.0, 8.0) as f32 } else { 0.0 },
-        if style.edge_frost_blur.is_finite() { style.edge_frost_blur.clamp(0.0, 32.0) as f32 } else { 0.0 },
+        if style.edge_frost_width.is_finite() {
+            style.edge_frost_width.clamp(0.0, 8.0) as f32
+        } else {
+            0.0
+        },
+        if style.edge_frost_blur.is_finite() {
+            style.edge_frost_blur.clamp(0.0, 32.0) as f32
+        } else {
+            0.0
+        },
     ];
     u.u_tint = [style.tint.r, style.tint.g, style.tint.b, style.tint.a];
-    u.u_light = [style.rim as f32, style.rim_width as f32, style.end_shade as f32];
+    u.u_light = [
+        style.rim as f32,
+        style.rim_width as f32,
+        style.end_shade as f32,
+    ];
     // uGlow 第 4 位 = style.contrast(clash 可读性), 不是 glow 数据(:420-424)。
     u.u_glow = [
         input.glow.center.0,
@@ -197,7 +226,11 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
         style.contrast as f32,
     ];
     u.u_glow_spread = [input.glow.reach as f32, input.glow.wash as f32];
-    u.u_edge = [style.hairline as f32, style.dispersion as f32, style.rim_blur as f32];
+    u.u_edge = [
+        style.hairline as f32,
+        style.dispersion as f32,
+        style.rim_blur as f32,
+    ];
     let dispersion_width = style.dispersion_profile.map(|p| p.width_dp).unwrap_or(0.0);
     let bound_dispersion_width = if dispersion_width.is_finite() {
         dispersion_width.clamp(0.0, 32.0) as f32
@@ -208,7 +241,11 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
     let valid_dispersion_width = bound_dispersion_width >= 1e-3f32;
     let dispersion_blend = style.dispersion_profile.map(|p| p.blend).unwrap_or(0.0);
     u.u_dispersion_profile = [
-        if valid_dispersion_width { bound_dispersion_width } else { 0.0 },
+        if valid_dispersion_width {
+            bound_dispersion_width
+        } else {
+            0.0
+        },
         if valid_dispersion_width && dispersion_blend.is_finite() {
             dispersion_blend.clamp(0.0, 1.0) as f32
         } else {
@@ -227,7 +264,10 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
     // (单轮廓需 outline 在且 dual null; 双轮廓需 dual 在)。
     let exact: Option<std::vec::Vec<[f32; LIQUID_GLASS_EXACT_FLOATS]>> =
         input.exact_contours.and_then(|contours| {
-            let packed: std::vec::Vec<_> = contours.iter().filter_map(|c| c.pack(input.density)).collect();
+            let packed: std::vec::Vec<_> = contours
+                .iter()
+                .filter_map(|c| c.pack(input.density))
+                .collect();
             if packed.len() == contours.len()
                 && input.goo.is_none()
                 && ((packed.len() == 1 && input.dual_contours.is_none() && input.outline.is_some())
@@ -243,13 +283,23 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
     let first_contour: Option<LiquidGlassContourProfile> = input
         .dual_contours
         .map(|(first, _)| first)
-        .or(input.outline.filter(|_| exact.as_ref().map(|e| e.len()) == Some(1)))
+        .or(input
+            .outline
+            .filter(|_| exact.as_ref().map(|e| e.len()) == Some(1)))
         .map(|path| {
             input
                 .cached_outline_profile
-                .filter(|_| input.dual_contours.is_none() && exact.as_ref().map(|e| e.len()) == Some(1))
+                .filter(|_| {
+                    input.dual_contours.is_none() && exact.as_ref().map(|e| e.len()) == Some(1)
+                })
                 .and_then(|cached| {
-                    let single = input.exact_contours.and_then(|c| if c.len() == 1 { Some(&c[0]) } else { None });
+                    let single = input.exact_contours.and_then(|c| {
+                        if c.len() == 1 {
+                            Some(&c[0])
+                        } else {
+                            None
+                        }
+                    });
                     cached.matching_profile(path, single).cloned()
                 })
                 .unwrap_or_else(|| liquid_glass_contour_profile(path, input.tolerance))
@@ -275,20 +325,35 @@ pub fn fill_contour(u: &mut GlassUniforms, input: &ContourInput<'_>, style: &Liq
             Vec::new(size.width / 2.0, size.height / 2.0),
         ),
     };
-    u.u_profile2 = second_contour.as_ref().map(|c| c.radii).unwrap_or(FLAT_PROFILE);
+    u.u_profile2 = second_contour
+        .as_ref()
+        .map(|c| c.radii)
+        .unwrap_or(FLAT_PROFILE);
     u.u_profile_centers = [
         first_contour.as_ref().map(|c| c.center.x).unwrap_or(0.0),
         first_contour.as_ref().map(|c| c.center.y).unwrap_or(0.0),
         second_contour.as_ref().map(|c| c.center.x).unwrap_or(0.0),
         second_contour.as_ref().map(|c| c.center.y).unwrap_or(0.0),
     ];
-    u.u_exact1 = exact.as_ref().and_then(|e| e.first().copied()).unwrap_or([0.0; LIQUID_GLASS_EXACT_FLOATS]);
-    u.u_exact2 = exact.as_ref().and_then(|e| e.get(1).copied()).unwrap_or([0.0; LIQUID_GLASS_EXACT_FLOATS]);
+    u.u_exact1 = exact
+        .as_ref()
+        .and_then(|e| e.first().copied())
+        .unwrap_or([0.0; LIQUID_GLASS_EXACT_FLOATS]);
+    u.u_exact2 = exact
+        .as_ref()
+        .and_then(|e| e.get(1).copied())
+        .unwrap_or([0.0; LIQUID_GLASS_EXACT_FLOATS]);
 
     // uContourStroke(:488-492)。
     if input.rim.map(|r| r.analytic_stroke) == Some(true) {
         let rim = input.rim.unwrap();
-        let opacity = |value: f64| if value.is_finite() { value.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let opacity = |value: f64| {
+            if value.is_finite() {
+                value.clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            }
+        };
         u.u_contour_stroke = [
             opacity(rim.side),
             opacity(rim.corner),

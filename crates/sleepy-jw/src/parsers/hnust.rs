@@ -20,24 +20,36 @@ fn parent_elements<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 }
 
 fn closest_table_id(el: ElementRef<'_>) -> Option<ego_tree::NodeId> {
-    parent_elements(el).into_iter().find(|p| p.value().name() == "table").map(|p| p.id())
+    parent_elements(el)
+        .into_iter()
+        .find(|p| p.value().name() == "table")
+        .map(|p| p.id())
 }
 
 /// div 自身 style display:none(IGNORE_CASE, 不含 !important 分支)。
 fn is_hidden(div: ElementRef<'_>) -> bool {
-    c::regex_find_java_dollar(r"(?i)(?:^|;)\s*display\s*:\s*none\s*(?:;|$)", div.value().attr("style").unwrap_or(""))
-        .is_some()
+    c::regex_find_java_dollar(
+        r"(?i)(?:^|;)\s*display\s*:\s*none\s*(?:;|$)",
+        div.value().attr("style").unwrap_or(""),
+    )
+    .is_some()
 }
 
 pub fn generate(source: &str, old_qz_type: i32) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(table) = c::by_id(doc.root_element(), "kbtable") else { return Vec::new() };
+    let Some(table) = c::by_id(doc.root_element(), "kbtable") else {
+        return Vec::new();
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in c::element_select(table, "tr") {
         if closest_table_id(row) != Some(table.id()) {
             continue;
         }
-        let cells: Vec<ElementRef> = row.children().filter_map(ElementRef::wrap).filter(|e| e.value().name() == "td").collect();
+        let cells: Vec<ElementRef> = row
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|e| e.value().name() == "td")
+            .collect();
         for (index, cell) in cells.iter().enumerate() {
             let day = index as i32;
             if !(1..=7).contains(&day) {
@@ -46,7 +58,9 @@ pub fn generate(source: &str, old_qz_type: i32) -> Vec<Course> {
             for div in c::element_select(*cell, "div[id]") {
                 let id = div.value().attr("id").unwrap_or("");
                 let before_dash = id.split_once('-').map(|(a, _)| a).unwrap_or(id);
-                let Some(pair) = c::to_int(before_dash) else { continue };
+                let Some(pair) = c::to_int(before_dash) else {
+                    continue;
+                };
                 if !(1..=15).contains(&pair) {
                     continue;
                 }
@@ -64,7 +78,9 @@ pub fn generate(source: &str, old_qz_type: i32) -> Vec<Course> {
                 let fields: Vec<String> = br
                     .split(&div.inner_html())
                     .flatten()
-                    .map(|part| c::trim(&c::text(Html::parse_fragment(part).root_element())).to_string())
+                    .map(|part| {
+                        c::trim(&c::text(Html::parse_fragment(part).root_element())).to_string()
+                    })
                     .collect();
                 let mut block_start = 0usize;
                 for i in 0..fields.len() {
@@ -74,13 +90,31 @@ pub fn generate(source: &str, old_qz_type: i32) -> Vec<Course> {
                     let start = block_start;
                     // 非法周次字段同样结束自己的块, 禁把课名偷给下一门。
                     block_start = i + 2;
-                    let headings: Vec<&String> = fields[start..i - 1].iter().skip_while(|f| c::is_blank(f)).collect();
-                    let Some(name) = headings.first().filter(|f| !c::is_blank(f)) else { continue };
+                    let headings: Vec<&String> = fields[start..i - 1]
+                        .iter()
+                        .skip_while(|f| c::is_blank(f))
+                        .collect();
+                    let Some(name) = headings.first().filter(|f| !c::is_blank(f)) else {
+                        continue;
+                    };
                     let weeks = school_week_ranges(&fields[i], false);
                     for (from, to, parity) in weeks {
-                        let mut course = Course::new(name, &fields[i + 1], &fields[i - 1], day, pair * 2 - 1, pair * 2, from, to);
+                        let mut course = Course::new(
+                            name,
+                            &fields[i + 1],
+                            &fields[i - 1],
+                            day,
+                            pair * 2 - 1,
+                            pair * 2,
+                            from,
+                            to,
+                        );
                         course.course_type = parity;
-                        course.note = headings[1..].iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n");
+                        course.note = headings[1..]
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
                         out.push(course);
                     }
                 }

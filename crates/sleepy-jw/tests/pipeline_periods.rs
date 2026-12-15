@@ -14,13 +14,17 @@ const CONFIRMED: &str =
 
 const VALID_COMBO: &str = r#"{"name":"s","publicSchedules":[{"name":"summer","startDate":"2026-05-01","endDate":"2026-09-30","timeSlots":[{"number":2,"startTime":"10:00","endTime":"10:50"}]}]}"#;
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate { NaiveDate::from_ymd_opt(y, m, d).unwrap() }
+fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
 
 // ---- ImportedPeriodTableDraftTest ----
 
 #[test]
 fn confirmed_rows_own_new_schedule_and_count() {
-    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, "").unwrap().expect("私有草稿必须存在");
+    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, "")
+        .unwrap()
+        .expect("私有草稿必须存在");
     assert_eq!(draft.name, "Imported");
     assert_eq!(draft.time_json, CONFIRMED);
     assert_eq!(draft.nodes_per_day, 2);
@@ -29,20 +33,28 @@ fn confirmed_rows_own_new_schedule_and_count() {
 
 #[test]
 fn explicit_shared_binding_does_not_create_or_overwrite_period_table() {
-    assert_eq!(imported_period_table_draft(Some(7), "Imported", CONFIRMED, "").unwrap(), None);
+    assert_eq!(
+        imported_period_table_draft(Some(7), "Imported", CONFIRMED, "").unwrap(),
+        None
+    );
 }
 
 #[test]
 fn combination_cannot_be_dropped_when_binding_shared_period_table() {
-    let err = imported_period_table_draft(Some(7), "Imported", CONFIRMED, r#"{"publicSchedules":[]}"#)
-        .unwrap_err();
+    let err =
+        imported_period_table_draft(Some(7), "Imported", CONFIRMED, r#"{"publicSchedules":[]}"#)
+            .unwrap_err();
     assert_eq!(err, "组合时段不能绑定已有共享作息表，请选择新建作息表");
 }
 
 #[test]
 fn separate_imports_have_independent_unsaved_drafts() {
-    let a = imported_period_table_draft(None, "A", CONFIRMED, "").unwrap().unwrap();
-    let b = imported_period_table_draft(None, "B", &CONFIRMED.replace("09:10", "09:20"), "").unwrap().unwrap();
+    let a = imported_period_table_draft(None, "A", CONFIRMED, "")
+        .unwrap()
+        .unwrap();
+    let b = imported_period_table_draft(None, "B", &CONFIRMED.replace("09:10", "09:20"), "")
+        .unwrap()
+        .unwrap();
     assert_eq!(a.id, 0);
     assert_eq!(b.id, 0);
     assert_eq!(parse_time_slot_rows(&a.time_json)[0].start, "09:10");
@@ -51,7 +63,9 @@ fn separate_imports_have_independent_unsaved_drafts() {
 
 #[test]
 fn valid_combination_is_kept_on_new_schedule() {
-    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, VALID_COMBO).unwrap().unwrap();
+    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, VALID_COMBO)
+        .unwrap()
+        .unwrap();
     assert_eq!(draft.combo_schedule_json, VALID_COMBO);
     let summer = parse_time_slot_rows(&effective_time_json(&draft, date(2026, 6, 1)));
     assert_eq!(summer.last().unwrap().start, "10:00");
@@ -62,7 +76,9 @@ fn valid_combination_is_kept_on_new_schedule() {
 fn unusable_combination_is_skipped_and_courses_still_import_on_base_schedule() {
     // endDate 早于 startDate → 组合不可用。
     let broken = VALID_COMBO.replace("2026-09-30", "2026-04-01");
-    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, &broken).unwrap().unwrap();
+    let draft = imported_period_table_draft(None, "Imported", CONFIRMED, &broken)
+        .unwrap()
+        .unwrap();
     assert_eq!(draft.combo_schedule_json, "", "不可用组合必须清空");
     assert_eq!(draft.time_json, CONFIRMED, "课程仍按确认的 base 作息导入");
     assert_eq!(effective_time_json(&draft, date(2026, 6, 1)), CONFIRMED);
@@ -100,7 +116,12 @@ fn course(node: i32, step: i32) -> Course {
 }
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 #[test]
@@ -148,5 +169,8 @@ fn valid_touching_periods_and_actual_time_course_can_be_confirmed() {
         end_time: "19:00".into(),
         ..course(13, 1)
     };
-    assert_eq!(import_period_validation_error(&[course(1, 2), actual], &rows), None);
+    assert_eq!(
+        import_period_validation_error(&[course(1, 2), actual], &rows),
+        None
+    );
 }

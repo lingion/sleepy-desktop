@@ -70,7 +70,11 @@ fn mismatched_capture_id_is_ignored_and_budget_survives() {
     let mut rt = runtime("sg_asset");
     let out = rt.handle_wisedu_result(r#"{"captureId":"stale","ok":true,"data":"[]"}"#);
     assert_eq!(out, WiseduOutcome::Ignored);
-    assert_eq!(rt.budget().capture_id(), Some("cap"), "迟到旧结果不得终结预算");
+    assert_eq!(
+        rt.budget().capture_id(),
+        Some("cap"),
+        "迟到旧结果不得终结预算"
+    );
     assert_eq!(rt.sg_session_id(), Some("cap"), "会话不得被旧结果取消");
 }
 
@@ -85,7 +89,10 @@ fn sg_asset_envelope_is_byte_exact_with_config_combo_adapter() {
                 c.data,
                 "{\"sleepySgAsset\":true,\"coursesJson\":\"[{\\\"courseName\\\":\\\"数学\\\"}]\",\"config\":{\"totalWeeks\":18},\"comboSchedule\":{\"a\":1},\"adapter\":{\"adapterId\":\"ad1\",\"schoolId\":\"s1\",\"category\":\"undergrad\",\"name\":\"适配器一\",\"importUrl\":\"https:\\/\\/jw.example.edu.cn\\/x\"}}"
             );
-            assert_eq!(c.school.url, "https://jw.example.edu.cn/x", "sg adapter 改判 url");
+            assert_eq!(
+                c.school.url, "https://jw.example.edu.cn/x",
+                "sg adapter 改判 url"
+            );
             assert_eq!(c.school.ty.as_deref(), Some("sg_asset"));
             assert!(c.snackbars.is_empty());
         }
@@ -137,10 +144,13 @@ fn periods_parse_with_node_default_index_plus_one() {
     let json = r#"{"captureId":"cap","ok":true,"data":"d","startDate":"2026-09-01","periods":[{"start":"08:00","end":"08:45"},{"node":7,"start":"09:00","end":"09:45"}]}"#;
     match rt.handle_wisedu_result(json) {
         WiseduOutcome::Captured(c) => {
-            assert_eq!(c.periods, vec![
-                (1, "08:00".to_owned(), "08:45".to_owned()),
-                (7, "09:00".to_owned(), "09:45".to_owned()),
-            ]);
+            assert_eq!(
+                c.periods,
+                vec![
+                    (1, "08:00".to_owned(), "08:45".to_owned()),
+                    (7, "09:00".to_owned(), "09:45".to_owned()),
+                ]
+            );
             assert_eq!(c.start_date, "2026-09-01");
         }
         other => panic!("应捕获, 实际 {other:?}"),
@@ -178,10 +188,14 @@ fn yethan_config_lesson_slots_fill_periods_and_start_date() {
     let json = r#"{"captureId":"cap","ok":true,"data":"d","yethanConfig":{"data":{"termLessonStr":"08:00-08:45, 08:50-09:35 ,nohyphen","termStartDate":"2026-09-07"}}}"#;
     match rt.handle_wisedu_result(json) {
         WiseduOutcome::Captured(c) => {
-            assert_eq!(c.periods, vec![
-                (1, "08:00".to_owned(), "08:45".to_owned()),
-                (2, "08:50".to_owned(), "09:35".to_owned()),
-            ], "非两段槽 mapNotNull 丢弃");
+            assert_eq!(
+                c.periods,
+                vec![
+                    (1, "08:00".to_owned(), "08:45".to_owned()),
+                    (2, "08:50".to_owned(), "09:35".to_owned()),
+                ],
+                "非两段槽 mapNotNull 丢弃"
+            );
             assert_eq!(c.start_date, "2026-09-07", "termStartDate 兜底");
             assert!(c.snackbars.is_empty());
         }
@@ -213,7 +227,10 @@ fn yethan_missing_config_falls_back_to_13_standard_nodes() {
             assert_eq!(c.periods[0], (1, "08:00".to_owned(), "08:45".to_owned()));
             assert_eq!(c.periods[5], (6, "14:00".to_owned(), "14:45".to_owned()));
             assert_eq!(c.periods[12], (13, "21:10".to_owned(), "21:55".to_owned()));
-            assert_eq!(c.snackbars, vec![resolve_string("jw_fetch_fallback_periods")]);
+            assert_eq!(
+                c.snackbars,
+                vec![resolve_string("jw_fetch_fallback_periods")]
+            );
         }
         other => panic!("应捕获, 实际 {other:?}"),
     }
@@ -253,8 +270,8 @@ fn failure_err_formats_fetch_failed_and_blank_falls_back_to_page_not_loaded() {
     }
     let mut rt2 = runtime("wisedu");
     let json2 = r#"{"captureId":"cap","ok":false,"err":"  "}"#;
-    let expected2 = resolve_string("jw_fetch_failed")
-        .replace("%1$s", &resolve_string("jw_page_not_loaded"));
+    let expected2 =
+        resolve_string("jw_fetch_failed").replace("%1$s", &resolve_string("jw_page_not_loaded"));
     match rt2.handle_wisedu_result(json2) {
         WiseduOutcome::Error(e) => assert_eq!(e.hint, expected2),
         other => panic!("应报错, 实际 {other:?}"),

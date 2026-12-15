@@ -110,8 +110,14 @@ mod whitespace_tests {
     fn figure_space_and_narrow_nbsp_are_whitespace() {
         // JDK Character.isSpaceChar 对全部 Zs 为 true(含 U+2007/U+202F),
         // isWhitespace 虽排除二者, Kotlin Char.isWhitespace 取并集仍 true。
-        assert!(kotlin_char_is_whitespace('\u{2007}'), "FIGURE SPACE 应为空白");
-        assert!(kotlin_char_is_whitespace('\u{202F}'), "NARROW NBSP 应为空白");
+        assert!(
+            kotlin_char_is_whitespace('\u{2007}'),
+            "FIGURE SPACE 应为空白"
+        );
+        assert!(
+            kotlin_char_is_whitespace('\u{202F}'),
+            "NARROW NBSP 应为空白"
+        );
         assert!(kotlin_is_blank("\u{2007}"));
         assert!(kotlin_is_blank("\u{202F}"));
         assert_eq!(kotlin_trim("\u{202F}x\u{2007}"), "x");

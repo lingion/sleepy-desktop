@@ -21,7 +21,10 @@ pub fn table_tap_decision(selected_id: i64, tapped_id: i64) -> TableTapDecision 
     if tapped_id == selected_id {
         TableTapDecision::Noop
     } else {
-        TableTapDecision::Select { table_id: tapped_id, stay_on_page: true }
+        TableTapDecision::Select {
+            table_id: tapped_id,
+            stay_on_page: true,
+        }
     }
 }
 
@@ -52,7 +55,11 @@ pub fn table_copy_candidate(raw: &str) -> String {
 }
 
 /// nameTaken(:305-309): 非空白且全局精确撞名。jw is_table_name_taken 已含空白恒 false。
-pub fn table_copy_name_taken(candidate: &str, tables: &[TimeTable], periods: &[PeriodTable]) -> bool {
+pub fn table_copy_name_taken(
+    candidate: &str,
+    tables: &[TimeTable],
+    periods: &[PeriodTable],
+) -> bool {
     if kotlin_is_blank(candidate) {
         return false;
     }
@@ -124,7 +131,11 @@ pub fn resolve_editor_row<'a>(
     pending_new_table_id: Option<i64>,
 ) -> Option<&'a TimeTable> {
     live.or_else(|| {
-        if pending_new_table_id.is_some() { last } else { None }
+        if pending_new_table_id.is_some() {
+            last
+        } else {
+            None
+        }
     })
 }
 
@@ -136,7 +147,10 @@ pub fn table_delete_entry_visible(pending_new: bool) -> bool {
 /// :568-574 — 课程数 > 0 用带数量文案, 否则短文案(zh-rCN strings.xml)。
 pub fn table_delete_message(table: &TimeTable, course_count: i64) -> String {
     if course_count > 0 {
-        format!("确定要删除课表「{}」吗？共 {} 门课程将一并删除，此操作不可撤销。", table.name, course_count)
+        format!(
+            "确定要删除课表「{}」吗？共 {} 门课程将一并删除，此操作不可撤销。",
+            table.name, course_count
+        )
     } else {
         format!("确定要删除课表「{}」吗？此操作不可撤销。", table.name)
     }

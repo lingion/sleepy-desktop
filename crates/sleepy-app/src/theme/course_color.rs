@@ -70,7 +70,11 @@ fn kotlin_max(a: f32, b: f32) -> f32 {
         f32::NAN
     } else if a == b {
         // Math.max 对 ±0 取 +0
-        if a.to_bits() == 0x8000_0000 { b } else { a }
+        if a.to_bits() == 0x8000_0000 {
+            b
+        } else {
+            a
+        }
     } else if a > b {
         a
     } else {
@@ -83,7 +87,11 @@ fn kotlin_min(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {
         f32::NAN
     } else if a == b {
-        if a.to_bits() == 0x8000_0000 { a } else { b }
+        if a.to_bits() == 0x8000_0000 {
+            a
+        } else {
+            b
+        }
     } else if a < b {
         a
     } else {
@@ -146,7 +154,11 @@ pub fn safe_arc_hue(anchor: f32, group_id: &str) -> f32 {
 /// ringDelta (:123-126): 环上最短角距 (0..180)。
 fn ring_delta(a: f32, b: f32) -> f32 {
     let d = ((a - b) % 360.0 + 360.0) % 360.0;
-    if d > 180.0 { 360.0 - d } else { d }
+    if d > 180.0 {
+        360.0 - d
+    } else {
+        d
+    }
 }
 
 /// resolveHueWithSpacing (:101-120): 增量避让取色, 弧饱和退化为最大最小间距槽位。
@@ -523,7 +535,11 @@ pub fn pick_course_color_compose(
         return neutral_color;
     }
     let hue = persisted_hue.unwrap_or_else(|| stable_hue(&course.group_id));
-    let (s, l) = if is_dark { (S_DARK, L_DARK) } else { (S_LIGHT, L_LIGHT) };
+    let (s, l) = if is_dark {
+        (S_DARK, L_DARK)
+    } else {
+        (S_LIGHT, L_LIGHT)
+    };
     cache.hsl_to_color(hue, s, l)
 }
 
@@ -545,7 +561,11 @@ pub fn pick_course_color_int(
         return neutral_color_int;
     }
     let hue = persisted_hue.unwrap_or_else(|| stable_hue(&course.group_id));
-    let (s, l) = if is_dark { (S_DARK, L_DARK) } else { (S_LIGHT, L_LIGHT) };
+    let (s, l) = if is_dark {
+        (S_DARK, L_DARK)
+    } else {
+        (S_LIGHT, L_LIGHT)
+    };
     cache.hsl_to_color_int(hue, s, l)
 }
 
@@ -585,7 +605,11 @@ pub fn pick_course_color_compose_with_group_rows(
                 return neutral_color;
             }
             let hue = persisted_hue.unwrap_or_else(|| stable_hue(&row.group_id));
-            let (s, l) = if is_dark { (S_DARK, L_DARK) } else { (S_LIGHT, L_LIGHT) };
+            let (s, l) = if is_dark {
+                (S_DARK, L_DARK)
+            } else {
+                (S_LIGHT, L_LIGHT)
+            };
             cache.hsl_to_color(hue, s, l)
         }
     }
@@ -624,7 +648,11 @@ pub fn pick_course_color_int_with_group_rows(
                 return neutral_color_int;
             }
             let hue = persisted_hue.unwrap_or_else(|| stable_hue(&row.group_id));
-            let (s, l) = if is_dark { (S_DARK, L_DARK) } else { (S_LIGHT, L_LIGHT) };
+            let (s, l) = if is_dark {
+                (S_DARK, L_DARK)
+            } else {
+                (S_LIGHT, L_LIGHT)
+            };
             cache.hsl_to_color_int(hue, s, l)
         }
     }

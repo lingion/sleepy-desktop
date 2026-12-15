@@ -14,7 +14,11 @@ pub struct WindowSize {
 
 /// 物理内窗尺寸 → 逻辑尺寸。scale 非正/非有限按 1 处理 (首帧兜底,
 /// 不产生 inf/NaN 几何)。
-pub fn logical_window_size(physical_width: f32, physical_height: f32, pixels_per_point: f32) -> WindowSize {
+pub fn logical_window_size(
+    physical_width: f32,
+    physical_height: f32,
+    pixels_per_point: f32,
+) -> WindowSize {
     let scale = if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
         pixels_per_point
     } else {

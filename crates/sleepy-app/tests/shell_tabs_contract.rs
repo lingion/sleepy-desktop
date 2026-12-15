@@ -16,7 +16,11 @@ fn today_first_order_puts_today_before_schedule_and_cold_starts_today() {
     );
     assert_eq!(home_tab(true), Tab::Today);
     let state = TabSessionState::new("today");
-    assert_eq!(state.selected(), Tab::Today, "默认课表视图=今日冷启动进今日");
+    assert_eq!(
+        state.selected(),
+        Tab::Today,
+        "默认课表视图=今日冷启动进今日"
+    );
     assert_eq!(state.order(), ordered_tabs(true));
 }
 
@@ -57,7 +61,11 @@ fn geometry_flip_sequence_preserves_selection_scroll_and_every_draft() {
         (599.9, 400.0),
     ] {
         let _layout_rebuilt_for_frame = is_split(width, height);
-        assert_eq!(state.selected(), Tab::Manage, "{width}x{height} 丢 tab 选择");
+        assert_eq!(
+            state.selected(),
+            Tab::Manage,
+            "{width}x{height} 丢 tab 选择"
+        );
         assert_eq!(state.scroll(Tab::Schedule).to_bits(), 120.5_f32.to_bits());
         assert_eq!(state.scroll(Tab::Today).to_bits(), 88.0_f32.to_bits());
         assert_eq!(state.scroll(Tab::Manage).to_bits(), 420.0_f32.to_bits());

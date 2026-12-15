@@ -25,7 +25,11 @@ pub fn build_placed_items(
     for variant in variants {
         for id in ids_for(variant) {
             let table_name = binding_for(id).and_then(&table_name_for);
-            rows.push(PlacedWidgetItem { widget_id: id, variant: *variant, table_name });
+            rows.push(PlacedWidgetItem {
+                widget_id: id,
+                variant: *variant,
+                table_name,
+            });
         }
     }
     rows

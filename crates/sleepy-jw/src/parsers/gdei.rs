@@ -19,7 +19,9 @@ fn periods(text: &str, row_label: bool) -> Vec<(i32, i32)> {
     } else {
         r"第(.+?)节"
     };
-    let Some(m) = c::match_entire(pattern, c::trim(text)) else { return Vec::new() };
+    let Some(m) = c::match_entire(pattern, c::trim(text)) else {
+        return Vec::new();
+    };
     school_node_ranges(&m[1])
 }
 
@@ -28,7 +30,9 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
     let mut out: Vec<Course> = Vec::new();
     for row in ch::element_select(root, "tr") {
         // closest("table") == root: 只消费直属本表的行。
-        let closest = ch::parents(row).into_iter().find(|p| p.value().name() == "table");
+        let closest = ch::parents(row)
+            .into_iter()
+            .find(|p| p.value().name() == "table");
         if closest.map(|p| p.id()) != Some(root.id()) {
             continue;
         }
@@ -73,9 +77,8 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
                 let teacher = c::trim(&ch::text(fields[4])).to_string();
                 for (first, last) in &nodes {
                     for (from, to, parity) in &weeks {
-                        let mut course = Course::new(
-                            &name, &room, &teacher, day, *first, *last, *from, *to,
-                        );
+                        let mut course =
+                            Course::new(&name, &room, &teacher, day, *first, *last, *from, *to);
                         course.course_type = *parity;
                         if !out.contains(&course) {
                             out.push(course);
@@ -104,7 +107,11 @@ fn has_tbody_or_courses(source: &str) -> bool {
 
 /// confidence(:39)。
 pub fn confidence(source: &str) -> i32 {
-    if has_tbody_or_courses(source) { 80 } else { 0 }
+    if has_tbody_or_courses(source) {
+        80
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:40)。

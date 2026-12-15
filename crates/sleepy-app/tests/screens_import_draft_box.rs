@@ -147,9 +147,13 @@ fn import_field_integrity_case1_survives_draft_and_entity_mapping() {
         courses: parsed,
         ..JwImportDraftSnapshot::default()
     };
-    let decoded = JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snap)).expect("草稿往返");
+    let decoded =
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snap)).expect("草稿往返");
     let entities = to_course_entities(&decoded.courses, 3, "#FF123456").expect("实体映射");
-    assert_eq!(entities.iter().map(|c| c.start_week).collect::<Vec<_>>(), vec![2, 6]);
+    assert_eq!(
+        entities.iter().map(|c| c.start_week).collect::<Vec<_>>(),
+        vec![2, 6]
+    );
     for c in &entities {
         assert_eq!(c.credit as f32, 2.5f32);
         assert_eq!(c.note, "LAB01分组教学");

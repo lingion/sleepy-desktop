@@ -40,8 +40,15 @@ fn neu_total_count_eleven() {
     let fixture = load_json();
     assert_eq!(courses, select_best(&fixture, Some("neu")).0);
     let school = sleepy_jw::catalog::School::new("T", "协议回归", "", Some("neu"));
-    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot { school, courses: courses.clone(), ..Default::default() };
-    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(&sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot)).unwrap();
+    let snapshot = sleepy_jw::draft::JwImportDraftSnapshot {
+        school,
+        courses: courses.clone(),
+        ..Default::default()
+    };
+    let restored = sleepy_jw::draft::JwImportDraftCodec::from_json(
+        &sleepy_jw::draft::JwImportDraftCodec::to_json(&snapshot),
+    )
+    .unwrap();
     assert_eq!(courses, restored.courses);
 }
 
@@ -49,7 +56,10 @@ fn neu_total_count_eleven() {
 #[test]
 fn neu_math_fields() {
     let courses = neu(&load_json());
-    let math = courses.iter().find(|c| c.name == "高等数学").expect("高等数学");
+    let math = courses
+        .iter()
+        .find(|c| c.name == "高等数学")
+        .expect("高等数学");
     assert_eq!(1, math.day);
     assert_eq!(1, math.start_node);
     assert_eq!(2, math.end_node);
@@ -64,7 +74,10 @@ fn neu_math_fields() {
 #[test]
 fn neu_physics_day3_nodes56() {
     let courses = neu(&load_json());
-    let phys = courses.iter().find(|c| c.name == "大学物理").expect("大学物理");
+    let phys = courses
+        .iter()
+        .find(|c| c.name == "大学物理")
+        .expect("大学物理");
     assert_eq!(3, phys.day);
     assert_eq!(5, phys.start_node);
     assert_eq!(6, phys.end_node);
@@ -76,7 +89,10 @@ fn neu_physics_day3_nodes56() {
 #[test]
 fn neu_discrete_weeks_eight_entries() {
     let courses = neu(&load_json());
-    let lab: Vec<&Course> = courses.iter().filter(|c| c.name == "数据结构实验").collect();
+    let lab: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "数据结构实验")
+        .collect();
     assert_eq!(8, lab.len());
     assert_eq!(5, lab[0].day);
     assert_eq!(7, lab[0].start_node);
@@ -90,7 +106,10 @@ fn neu_discrete_weeks_eight_entries() {
 #[test]
 fn neu_even_parity_endpoint_correction() {
     let courses = neu(&load_json());
-    let eng = courses.iter().find(|c| c.name == "英语口语").expect("英语口语");
+    let eng = courses
+        .iter()
+        .find(|c| c.name == "英语口语")
+        .expect("英语口语");
     assert_eq!(2, eng.day);
     assert_eq!(9, eng.start_node);
     assert_eq!(10, eng.end_node);
@@ -139,7 +158,10 @@ fn neu_fullwidth_paren_parity_stripped() {
 #[test]
 fn neu_teacher_from_weeks_and_teachers() {
     let courses = neu(&load_json());
-    let math = courses.iter().find(|c| c.name == "高等数学").expect("高等数学");
+    let math = courses
+        .iter()
+        .find(|c| c.name == "高等数学")
+        .expect("高等数学");
     assert_eq!("王教授", math.teacher);
 }
 
@@ -240,14 +262,19 @@ fn neu_confidence_zero_without_anchor() {
 #[test]
 fn neu_matched_features_anchor() {
     let features = parser_for("neu", &load_json()).unwrap().matched_features;
-    assert!(features.iter().any(|f| f.to_lowercase().contains("arrangedlist")));
+    assert!(features
+        .iter()
+        .any(|f| f.to_lowercase().contains("arrangedlist")));
 }
 
 // 基线: parses BUAA byxt cellDetail teacher-week-连续 - 高等数学。
 #[test]
 fn neu_byxt_math_cell_detail() {
     let courses = neu(&load_buaa_byxt());
-    let course = courses.iter().find(|c| c.name == "高等数学").expect("高等数学");
+    let course = courses
+        .iter()
+        .find(|c| c.name == "高等数学")
+        .expect("高等数学");
     assert_eq!("王教授", course.teacher);
     assert_eq!("沙河校区主M101", course.room);
     assert_eq!(1, course.day);
@@ -262,7 +289,10 @@ fn neu_byxt_math_cell_detail() {
 #[test]
 fn neu_byxt_lab_discrete_eight() {
     let courses = neu(&load_buaa_byxt());
-    let lab: Vec<&Course> = courses.iter().filter(|c| c.name == "数据结构实验").collect();
+    let lab: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "数据结构实验")
+        .collect();
     assert_eq!(8, lab.len());
     assert_eq!("张老师", lab[0].teacher);
     assert_eq!("沙河校区计算机楼401", lab[0].room);
@@ -279,7 +309,10 @@ fn neu_byxt_lab_discrete_eight() {
 #[test]
 fn neu_byxt_even_parity_correction() {
     let courses = neu(&load_buaa_byxt());
-    let eng = courses.iter().find(|c| c.name == "英语口语").expect("英语口语");
+    let eng = courses
+        .iter()
+        .find(|c| c.name == "英语口语")
+        .expect("英语口语");
     assert_eq!("Smith", eng.teacher);
     assert_eq!(2, eng.day);
     assert_eq!(9, eng.start_node);

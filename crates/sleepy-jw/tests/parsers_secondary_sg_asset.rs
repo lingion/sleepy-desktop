@@ -17,7 +17,13 @@ fn courses(json: &str) -> Vec<Course> {
 fn weeks_set(list: &[Course]) -> Vec<i32> {
     let mut out: Vec<i32> = list
         .iter()
-        .flat_map(|c| (c.start_week..=c.end_week).filter(|w| c.course_type == 0 || (c.course_type == 1 && w % 2 == 1) || (c.course_type == 2 && w % 2 == 0)))
+        .flat_map(|c| {
+            (c.start_week..=c.end_week).filter(|w| {
+                c.course_type == 0
+                    || (c.course_type == 1 && w % 2 == 1)
+                    || (c.course_type == 2 && w % 2 == 0)
+            })
+        })
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -25,23 +31,47 @@ fn weeks_set(list: &[Course]) -> Vec<i32> {
 }
 
 fn school(name: &str) -> sleepy_jw::catalog::School {
-    sleepy_jw::catalog::School { sort_key: "T".into(), name: name.into(), ..Default::default() }
+    sleepy_jw::catalog::School {
+        sort_key: "T".into(),
+        name: name.into(),
+        ..Default::default()
+    }
 }
 
 // ─── JwSgAssetParserTest ─────────────────────────────────
 
 #[test]
 fn maps_contiguous_week_range_to_one_weekly_course() {
-    let c = courses(r#"[{"name":"高等数学","teacher":"张","position":"A101","day":1,"startSection":1,"endSection":2,"weeks":[1,2,3,4,5,6,7,8],"credit":4}]"#);
+    let c = courses(
+        r#"[{"name":"高等数学","teacher":"张","position":"A101","day":1,"startSection":1,"endSection":2,"weeks":[1,2,3,4,5,6,7,8],"credit":4}]"#,
+    );
     assert_eq!(1, c.len());
-    assert_eq!(("高等数学", "张", "A101"), (c[0].name.as_str(), c[0].teacher.as_str(), c[0].room.as_str()));
-    assert_eq!((1, 1, 2, 1, 8, 0), (c[0].day, c[0].start_node, c[0].end_node, c[0].start_week, c[0].end_week, c[0].course_type));
+    assert_eq!(
+        ("高等数学", "张", "A101"),
+        (
+            c[0].name.as_str(),
+            c[0].teacher.as_str(),
+            c[0].room.as_str()
+        )
+    );
+    assert_eq!(
+        (1, 1, 2, 1, 8, 0),
+        (
+            c[0].day,
+            c[0].start_node,
+            c[0].end_node,
+            c[0].start_week,
+            c[0].end_week,
+            c[0].course_type
+        )
+    );
     assert_eq!(4.0, c[0].credit);
 }
 
 #[test]
 fn odd_only_week_set_becomes_single_week_course() {
-    let c = courses(r#"[{"name":"实验","day":3,"startSection":5,"endSection":6,"weeks":[1,3,5,7,9]}]"#);
+    let c =
+        courses(r#"[{"name":"实验","day":3,"startSection":5,"endSection":6,"weeks":[1,3,5,7,9]}]"#);
     assert_eq!(1, c.len());
     assert_eq!(1, c[0].course_type);
     assert_eq!((1, 9), (c[0].start_week, c[0].end_week));
@@ -49,7 +79,8 @@ fn odd_only_week_set_becomes_single_week_course() {
 
 #[test]
 fn even_only_week_set_becomes_double_week_course() {
-    let c = courses(r#"[{"name":"研讨","day":5,"startSection":7,"endSection":8,"weeks":[2,4,6,8]}]"#);
+    let c =
+        courses(r#"[{"name":"研讨","day":5,"startSection":7,"endSection":8,"weeks":[2,4,6,8]}]"#);
     assert_eq!(1, c.len());
     assert_eq!(2, c[0].course_type);
     assert_eq!((2, 8), (c[0].start_week, c[0].end_week));
@@ -58,11 +89,19 @@ fn even_only_week_set_becomes_double_week_course() {
 #[test]
 fn mixed_non_contiguous_weeks_split_into_contiguous_runs() {
     let weeks: Vec<i32> = (1..=4).chain([7, 8]).chain(11..=14).collect();
-    let json = format!(r#"[{{"name":"体育","day":2,"startSection":1,"endSection":1,"weeks":{}}}]"#, serde_json::to_string(&weeks).unwrap());
+    let json = format!(
+        r#"[{{"name":"体育","day":2,"startSection":1,"endSection":1,"weeks":{}}}]"#,
+        serde_json::to_string(&weeks).unwrap()
+    );
     let mut c = courses(&json);
     c.sort_by_key(|it| it.start_week);
     assert_eq!(3, c.len());
-    assert_eq!(vec![(1, 4), (7, 8), (11, 14)], c.iter().map(|it| (it.start_week, it.end_week)).collect::<Vec<_>>());
+    assert_eq!(
+        vec![(1, 4), (7, 8), (11, 14)],
+        c.iter()
+            .map(|it| (it.start_week, it.end_week))
+            .collect::<Vec<_>>()
+    );
     assert!(c.iter().all(|it| it.course_type == 0));
 }
 
@@ -75,7 +114,10 @@ fn custom_time_entries_without_sections_retain_their_actual_times() {
     let c = courses(json);
     assert_eq!(2, c.len());
     assert_eq!("讲座", c[0].name);
-    assert_eq!(("19:00", "20:30"), (c[0].start_time.as_str(), c[0].end_time.as_str()));
+    assert_eq!(
+        ("19:00", "20:30"),
+        (c[0].start_time.as_str(), c[0].end_time.as_str())
+    );
     assert_eq!("正常课", c[1].name);
 }
 
@@ -102,9 +144,14 @@ fn malformed_json_returns_empty_list() {
 
 #[test]
 fn confidence_is_high_for_course_json_array_and_zero_otherwise() {
-    assert!(confidence(r#"[{"name":"x","day":1,"startSection":1,"endSection":1,"weeks":[1]}]"#) >= 80);
+    assert!(
+        confidence(r#"[{"name":"x","day":1,"startSection":1,"endSection":1,"weeks":[1]}]"#) >= 80
+    );
     assert_eq!(0, confidence("<html></html>"));
-    assert_eq!(vec!["sg-asset-courses-json".to_string()], matched_features(r#"[{"name":"x","day":1,"weeks":[1]}]"#));
+    assert_eq!(
+        vec!["sg-asset-courses-json".to_string()],
+        matched_features(r#"[{"name":"x","day":1,"weeks":[1]}]"#)
+    );
     assert!(matched_features("<html></html>").is_empty());
 }
 
@@ -126,9 +173,17 @@ fn explicit_semester_count_includes_empty_weeks_and_survives_draft() {
     let source = payload(r#"{"semesterTotalWeeks":24,"semesterStartDate":"2026-09-07"}"#);
     let parsed = courses(&source);
     assert_eq!(3, parsed.len());
-    assert!(parsed.iter().all(|it| it.name == "离散数学" && it.teacher == "王老师" && it.room == "教学楼301"
-        && it.day == 3 && it.start_node == 5 && it.end_node == 6 && it.credit == 3.5));
-    assert_eq!(vec![1, 3, 7], parsed.iter().map(|it| it.start_week).collect::<Vec<_>>());
+    assert!(parsed.iter().all(|it| it.name == "离散数学"
+        && it.teacher == "王老师"
+        && it.room == "教学楼301"
+        && it.day == 3
+        && it.start_node == 5
+        && it.end_node == 6
+        && it.credit == 3.5));
+    assert_eq!(
+        vec![1, 3, 7],
+        parsed.iter().map(|it| it.start_week).collect::<Vec<_>>()
+    );
     assert!(parsed.iter().all(|it| it.start_week == it.end_week));
     let count = resolve_week_count(&source, Some("sg_asset"), "");
     let date = resolve_start_date(&source, Some("sg_asset"), "");
@@ -144,9 +199,15 @@ fn explicit_semester_count_includes_empty_weeks_and_survives_draft() {
     let restored = JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&draft)).unwrap();
     assert_eq!(draft.courses, restored.courses);
     let entities = to_course_entities(&restored.courses, 9, "#FF6750A4").unwrap();
-    assert_eq!(vec![1, 3, 7], entities.iter().map(|it| it.start_week).collect::<Vec<_>>());
-    assert!(entities.iter().all(|it| it.course_name == "离散数学" && it.teacher == "王老师"
-        && it.room == "教学楼301" && it.day == 3 && it.credit == 3.5));
+    assert_eq!(
+        vec![1, 3, 7],
+        entities.iter().map(|it| it.start_week).collect::<Vec<_>>()
+    );
+    assert!(entities.iter().all(|it| it.course_name == "离散数学"
+        && it.teacher == "王老师"
+        && it.room == "教学楼301"
+        && it.day == 3
+        && it.credit == 3.5));
 }
 
 #[test]
@@ -162,15 +223,27 @@ fn legacy_course_arrays_retain_credits_without_a_config_wrapper() {
 fn invalid_or_missing_counts_never_manufacture_the_upstream_default() {
     for count in ["0", "-1", "367", "24.5", "null", "\"bad\""] {
         let source = payload(&format!(r#"{{"semesterTotalWeeks":{count}}}"#));
-        assert_eq!(0, resolve_week_count(&source, Some("sg_asset"), ""), "{count}");
+        assert_eq!(
+            0,
+            resolve_week_count(&source, Some("sg_asset"), ""),
+            "{count}"
+        );
     }
     assert_eq!(0, resolve_week_count(&payload("{}"), Some("sg_asset"), ""));
-    assert_eq!(0, resolve_week_count(&payload(r#"{"semesterTotalWeeks":24}"#), Some("unknown"), ""));
+    assert_eq!(
+        0,
+        resolve_week_count(
+            &payload(r#"{"semesterTotalWeeks":24}"#),
+            Some("unknown"),
+            ""
+        )
+    );
 }
 
 #[test]
 fn unmarked_objects_cannot_be_interpreted_as_bridge_courses_or_calendar() {
-    let mut root: serde_json::Value = serde_json::from_str(&payload(r#"{"semesterTotalWeeks":24}"#)).unwrap();
+    let mut root: serde_json::Value =
+        serde_json::from_str(&payload(r#"{"semesterTotalWeeks":24}"#)).unwrap();
     root["sleepySgAsset"] = serde_json::json!(false);
     let source = root.to_string();
     assert!(courses(&source).is_empty());
@@ -180,8 +253,18 @@ fn unmarked_objects_cannot_be_interpreted_as_bridge_courses_or_calendar() {
 
 #[test]
 fn explicit_null_semester_date_clears_a_previously_captured_suggestion() {
-    assert_eq!("", resolve_start_date(&payload(r#"{"semesterStartDate":null}"#), Some("sg_asset"), "2026-09-07"));
-    assert_eq!("2026-09-07", resolve_start_date(&payload("{}"), Some("sg_asset"), "2026-09-07"));
+    assert_eq!(
+        "",
+        resolve_start_date(
+            &payload(r#"{"semesterStartDate":null}"#),
+            Some("sg_asset"),
+            "2026-09-07"
+        )
+    );
+    assert_eq!(
+        "2026-09-07",
+        resolve_start_date(&payload("{}"), Some("sg_asset"), "2026-09-07")
+    );
 }
 
 // ─── JwProtocolOccurrenceParityTest 511 掩码 ─────────────
@@ -190,7 +273,10 @@ fn explicit_null_semester_date_clears_a_previously_captured_suggestion() {
 fn every_subset_of_nine_weeks_survives_the_imported_course_bridge_unchanged() {
     for mask in 1..(1 << 9) {
         let selected: Vec<i32> = (1..=9).filter(|w| mask & (1 << (w - 1)) != 0).collect();
-        let source = format!(r#"[{{"name":"实验","day":1,"startSection":1,"endSection":2,"weeks":{}}}]"#, serde_json::to_string(&selected).unwrap());
+        let source = format!(
+            r#"[{{"name":"实验","day":1,"startSection":1,"endSection":2,"weeks":{}}}]"#,
+            serde_json::to_string(&selected).unwrap()
+        );
         assert_eq!(selected, weeks_set(&courses(&source)), "weeks={selected:?}");
     }
 }
@@ -199,18 +285,33 @@ fn every_subset_of_nine_weeks_survives_the_imported_course_bridge_unchanged() {
 
 #[test]
 fn custom_time_bridge_courses_survive_even_without_section_numbers() {
-    let parsed = courses(r#"[
+    let parsed = courses(
+        r#"[
       {"name":"晚间实验","teacher":"李老师","position":"实验楼","day":6,
        "isCustomTime":true,"customStartTime":"19:15","customEndTime":"21:05","weeks":[1,5,9]}
-    ]"#);
-    assert_eq!(vec![1, 5, 9], parsed.iter().map(|it| it.start_week).collect::<Vec<_>>());
-    let draft = JwImportDraftSnapshot { school: school("时间回归"), courses: parsed.clone(), ..Default::default() };
-    let json: serde_json::Value = serde_json::from_str(&JwImportDraftCodec::to_json(&draft)).unwrap();
+    ]"#,
+    );
+    assert_eq!(
+        vec![1, 5, 9],
+        parsed.iter().map(|it| it.start_week).collect::<Vec<_>>()
+    );
+    let draft = JwImportDraftSnapshot {
+        school: school("时间回归"),
+        courses: parsed.clone(),
+        ..Default::default()
+    };
+    let json: serde_json::Value =
+        serde_json::from_str(&JwImportDraftCodec::to_json(&draft)).unwrap();
     for course in json["courses"].as_array().unwrap() {
         assert_eq!("19:15", course["startTime"].as_str().unwrap());
         assert_eq!("21:05", course["endTime"].as_str().unwrap());
     }
-    assert_eq!(parsed, JwImportDraftCodec::from_json(&json.to_string()).unwrap().courses);
+    assert_eq!(
+        parsed,
+        JwImportDraftCodec::from_json(&json.to_string())
+            .unwrap()
+            .courses
+    );
 }
 
 // ─── registry 接缝 ───────────────────────────────────────
@@ -221,7 +322,10 @@ fn registry_sg_asset_routes_and_adjudicates_without_stringing_types() {
     let out = parser_for("sg_asset", source).unwrap();
     assert_eq!(1, out.courses.len());
     assert_eq!(90, out.confidence);
-    assert_eq!(vec!["sg-asset-courses-json".to_string()], out.matched_features);
+    assert_eq!(
+        vec!["sg-asset-courses-json".to_string()],
+        out.matched_features
+    );
     assert_eq!(out.courses, select_best(source, Some("sg_asset")).0);
     assert_eq!(out.courses, select_best(source, None).0);
 }
@@ -231,15 +335,29 @@ fn registry_sg_asset_routes_and_adjudicates_without_stringing_types() {
 /// day 与 weeks 元素同形态都必须产课, 白名单缺 x/p 会整课丢弃。
 #[test]
 fn hex_float_strings_coerce_through_java_double_semantics() {
-    let c = courses(r#"[{"name":"课","day":"0x1.0p0","startSection":1,"endSection":2,"weeks":["0x1.0p0","0x1.0p1"]}]"#);
+    let c = courses(
+        r#"[{"name":"课","day":"0x1.0p0","startSection":1,"endSection":2,"weeks":["0x1.0p0","0x1.0p1"]}]"#,
+    );
     assert_eq!(1, c.len(), "hex day/weeks 不得丢课");
-    assert_eq!((1, 1, 2, 1, 2, 0), (c[0].day, c[0].start_node, c[0].end_node, c[0].start_week, c[0].end_week, c[0].course_type));
+    assert_eq!(
+        (1, 1, 2, 1, 2, 0),
+        (
+            c[0].day,
+            c[0].start_node,
+            c[0].end_node,
+            c[0].start_week,
+            c[0].end_week,
+            c[0].course_type
+        )
+    );
 }
 
 /// 小数/指数/后缀字符串节次同走 Java double 截断(org.json stringToInt 合同)。
 #[test]
 fn decimal_exponent_suffix_strings_coerce_like_org_json() {
-    let c = courses(r#"[{"name":"课","day":"2.0","startSection":"1e1","endSection":"11d","weeks":[1]}]"#);
+    let c = courses(
+        r#"[{"name":"课","day":"2.0","startSection":"1e1","endSection":"11d","weeks":[1]}]"#,
+    );
     assert_eq!(1, c.len());
     assert_eq!((2, 10, 11), (c[0].day, c[0].start_node, c[0].end_node));
 }
@@ -251,16 +369,35 @@ fn calendar_single_point_matches_org_json_string_to_int_contract() {
     use serde_json::json;
     // stringToInt: 先 Integer.parseInt, 失败 Java double 截断(向零)。
     for (raw, expected) in [
-        ("7", Some(7)), (" 7 ", Some(7)), ("1.0", Some(1)), ("1.9", Some(1)),
-        ("-1.9", Some(-1)), ("1e1", Some(10)), ("1d", Some(1)), ("2F", Some(2)),
-        ("0x1.0p0", Some(1)), ("0x1.8p1", Some(3)), ("+3", Some(3)),
-        ("NaN", Some(0)), ("Infinity", Some(i32::MAX)), ("-Infinity", Some(i32::MIN)),
-        ("abc", None), ("", None), ("1.2.3", None),
+        ("7", Some(7)),
+        (" 7 ", Some(7)),
+        ("1.0", Some(1)),
+        ("1.9", Some(1)),
+        ("-1.9", Some(-1)),
+        ("1e1", Some(10)),
+        ("1d", Some(1)),
+        ("2F", Some(2)),
+        ("0x1.0p0", Some(1)),
+        ("0x1.8p1", Some(3)),
+        ("+3", Some(3)),
+        ("NaN", Some(0)),
+        ("Infinity", Some(i32::MAX)),
+        ("-Infinity", Some(i32::MIN)),
+        ("abc", None),
+        ("", None),
+        ("1.2.3", None),
     ] {
-        assert_eq!(expected, sleepy_jw::calendar::string_to_int(raw), "raw={raw:?}");
+        assert_eq!(
+            expected,
+            sleepy_jw::calendar::string_to_int(raw),
+            "raw={raw:?}"
+        );
     }
     // optInt: Number 截断, String 同上, Boolean/null/缺失回默认。
-    let map = json!({"n": 2.9, "s": "1e1", "b": true, "z": null}).as_object().unwrap().clone();
+    let map = json!({"n": 2.9, "s": "1e1", "b": true, "z": null})
+        .as_object()
+        .unwrap()
+        .clone();
     assert_eq!(2, sleepy_jw::calendar::opt_int(&map, "n", -1));
     assert_eq!(10, sleepy_jw::calendar::opt_int(&map, "s", -1));
     assert_eq!(-1, sleepy_jw::calendar::opt_int(&map, "b", -1));

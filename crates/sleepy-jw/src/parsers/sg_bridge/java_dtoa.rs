@@ -27,10 +27,33 @@ const MIN_SMALL_BIN_EXP: i32 = -(63 / 3);
 
 // FDBigInteger.java:90-118 long5pow(27 项, 5^0..5^26)
 const LONG_5_POW: [i64; 27] = [
-    1, 5, 25, 125, 625, 3125, 15625, 78125, 390625, 1953125, 9765625, 48828125, 244140625,
-    1220703125, 6103515625, 30517578125, 152587890625, 762939453125, 3814697265625,
-    19073486328125, 95367431640625, 476837158203125, 2384185791015625, 11920928955078125,
-    59604644775390625, 298023223876953125, 1490116119384765625,
+    1,
+    5,
+    25,
+    125,
+    625,
+    3125,
+    15625,
+    78125,
+    390625,
+    1953125,
+    9765625,
+    48828125,
+    244140625,
+    1220703125,
+    6103515625,
+    30517578125,
+    152587890625,
+    762939453125,
+    3814697265625,
+    19073486328125,
+    95367431640625,
+    476837158203125,
+    2384185791015625,
+    11920928955078125,
+    59604644775390625,
+    298023223876953125,
+    1490116119384765625,
 ];
 
 // FDBigInteger.java:119-134 small5pow(14 项, 5^0..5^13)
@@ -41,15 +64,15 @@ const SMALL_5_POW: [i32; 14] = [
 
 // FloatingDecimal.java:865-872 insignificantDigitsNumber
 const INSIGNIFICANT_DIGITS_NUMBER: [i32; 64] = [
-    0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9,
-    9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15, 15, 16,
-    16, 16, 17, 17, 17, 18, 18, 18, 19,
+    0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9,
+    9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15, 15, 16, 16,
+    16, 17, 17, 17, 18, 18, 18, 19,
 ];
 
 // FloatingDecimal.java:875-903 N_5_BITS(约 ceil(log2(5^i)))
 const N_5_BITS: [i32; 27] = [
-    0, 3, 5, 7, 10, 12, 14, 17, 19, 21, 24, 26, 28, 31, 33, 35, 38, 40, 42, 45, 47, 49, 52, 54,
-    56, 59, 61,
+    0, 3, 5, 7, 10, 12, 14, 17, 19, 21, 24, 26, 28, 31, 33, 35, 38, 40, 42, 45, 47, 49, 52, 54, 56,
+    59, 61,
 ];
 
 // FDBigInteger.java:74 MAX_FIVE_POW = 340
@@ -67,14 +90,22 @@ pub fn to_java_format_string(d: f64) -> String {
     // FloatingDecimal.getBinaryToASCIIConverter:1749-1787
     if bin_exp == 0x7FF {
         if fract_bits == 0 {
-            return if is_negative { "-Infinity".into() } else { "Infinity".into() };
+            return if is_negative {
+                "-Infinity".into()
+            } else {
+                "Infinity".into()
+            };
         }
         return "NaN".into();
     }
     let n_significant_bits: i32;
     if bin_exp == 0 {
         if fract_bits == 0 {
-            return if is_negative { "-0.0".into() } else { "0.0".into() };
+            return if is_negative {
+                "-0.0".into()
+            } else {
+                "0.0".into()
+            };
         }
         let leading_zeros = fract_bits.leading_zeros() as i32;
         let shift = leading_zeros - (63 - EXP_SHIFT);
@@ -87,7 +118,10 @@ pub fn to_java_format_string(d: f64) -> String {
     }
     bin_exp -= EXP_BIAS;
 
-    let mut buf = BinaryToAsciiBuffer { is_negative, ..BinaryToAsciiBuffer::new() };
+    let mut buf = BinaryToAsciiBuffer {
+        is_negative,
+        ..BinaryToAsciiBuffer::new()
+    };
     buf.dtoa(bin_exp, fract_bits, n_significant_bits, true);
     buf.to_java_format_string()
 }
@@ -122,7 +156,8 @@ impl BinaryToAsciiBuffer {
     fn develop_long_digits(&mut self, mut dec_exponent: i32, mut lvalue: u64, insignificant: i32) {
         if insignificant != 0 {
             // pow10 = 5^i << i; Java long 运算可能溢出, 与基线一致用 wrapping。
-            let pow10 = (LONG_5_POW[insignificant as usize] as u64).wrapping_shl(insignificant as u32);
+            let pow10 =
+                (LONG_5_POW[insignificant as usize] as u64).wrapping_shl(insignificant as u32);
             let residue = lvalue % pow10;
             lvalue /= pow10;
             dec_exponent += insignificant;
@@ -195,17 +230,20 @@ impl BinaryToAsciiBuffer {
     /// 用 double 位运算估计 decExp, 是旧算法的精确起点, 必须逐位复刻。
     fn estimate_dec_exp(fract_bits: u64, bin_exp: i32) -> i32 {
         let d2 = f64::from_bits(EXP_ONE | (fract_bits & SIGNIF_BIT_MASK));
-        let d = (d2 - 1.5) * 0.289529654 + 0.176091259
-            + (bin_exp as f64) * 0.301029995663981;
+        let d = (d2 - 1.5) * 0.289529654 + 0.176091259 + (bin_exp as f64) * 0.301029995663981;
         let d_bits = d.to_bits();
         let exponent = (((d_bits & EXP_BIT_MASK) >> EXP_SHIFT) as i32) - EXP_BIAS;
         let is_negative = (d_bits & SIGN_BIT_MASK) != 0;
         if (0..52).contains(&exponent) {
             let mask = SIGNIF_BIT_MASK >> exponent;
-            let r = (((d_bits & SIGNIF_BIT_MASK) | FRACT_HOB) >> (EXP_SHIFT as u32 - exponent as u32))
-                as i32;
+            let r = (((d_bits & SIGNIF_BIT_MASK) | FRACT_HOB)
+                >> (EXP_SHIFT as u32 - exponent as u32)) as i32;
             if is_negative {
-                if (mask & d_bits) == 0 { -r } else { -r - 1 }
+                if (mask & d_bits) == 0 {
+                    -r
+                } else {
+                    -r - 1
+                }
             } else {
                 r
             }
@@ -235,7 +273,13 @@ impl BinaryToAsciiBuffer {
     /// FloatingDecimal.java:424-781 dtoa(兼容格式)。
     /// fract_bits 已归一化(高位 1 置位), 全程 u64/i32/i64 wrapping 复刻
     /// Java 的溢出回绕语义。
-    fn dtoa(&mut self, bin_exp: i32, mut fract_bits: u64, n_significant_bits: i32, is_compatible_format: bool) {
+    fn dtoa(
+        &mut self,
+        bin_exp: i32,
+        mut fract_bits: u64,
+        n_significant_bits: i32,
+        is_compatible_format: bool,
+    ) {
         let tail_zeros = fract_bits.trailing_zeros() as i32;
         let n_fract_bits = EXP_SHIFT + 1 - tail_zeros;
         self.rounded_up = false;
@@ -285,10 +329,20 @@ impl BinaryToAsciiBuffer {
             m2 = 0;
         }
 
-        let bbits = n_fract_bits + b2
-            + if (b5 as usize) < N_5_BITS.len() { N_5_BITS[b5 as usize] } else { b5 * 3 };
-        let ten_sbits = s2 + 1
-            + if ((s5 + 1) as usize) < N_5_BITS.len() { N_5_BITS[(s5 + 1) as usize] } else { (s5 + 1) * 3 };
+        let bbits = n_fract_bits
+            + b2
+            + if (b5 as usize) < N_5_BITS.len() {
+                N_5_BITS[b5 as usize]
+            } else {
+                b5 * 3
+            };
+        let ten_sbits = s2
+            + 1
+            + if ((s5 + 1) as usize) < N_5_BITS.len() {
+                N_5_BITS[(s5 + 1) as usize]
+            } else {
+                (s5 + 1) * 3
+            };
 
         let mut low;
         let mut high;
@@ -495,11 +549,19 @@ struct FdBigInteger {
 }
 
 impl FdBigInteger {
-    const ZERO: Self = Self { data: Vec::new(), offset: 0, n_words: 0 };
+    const ZERO: Self = Self {
+        data: Vec::new(),
+        offset: 0,
+        n_words: 0,
+    };
 
     /// FDBigInteger(int[] data, int offset), :198-203。
     fn new(data: Vec<u32>, offset: usize) -> Self {
-        let mut this = Self { n_words: data.len(), data, offset };
+        let mut this = Self {
+            n_words: data.len(),
+            data,
+            offset,
+        };
         this.trim_leading_zeros();
         this
     }
@@ -606,7 +668,11 @@ impl FdBigInteger {
     /// FDBigInteger.getNormalizationBias, :408-414。
     fn get_normalization_bias(&self) -> i32 {
         let zeros = self.data[self.n_words - 1].leading_zeros() as i32;
-        if zeros < 4 { 28 + zeros } else { zeros - 4 }
+        if zeros < 4 {
+            28 + zeros
+        } else {
+            zeros - 4
+        }
     }
 
     fn size(&self) -> usize {
@@ -697,14 +763,26 @@ impl FdBigInteger {
         let mut r = vec![0u32; big_len + 1];
         let mut carry: u64 = 0;
         for i in 0..small_len {
-            let bv = if i < big.offset { 0 } else { big.data[i - big.offset] as u64 };
-            let sv = if i < small.offset { 0 } else { small.data[i - small.offset] as u64 };
+            let bv = if i < big.offset {
+                0
+            } else {
+                big.data[i - big.offset] as u64
+            };
+            let sv = if i < small.offset {
+                0
+            } else {
+                small.data[i - small.offset] as u64
+            };
             carry += bv + sv;
             r[i] = carry as u32;
             carry >>= 32;
         }
         for i in small_len..big_len {
-            let bv = if i < big.offset { 0 } else { big.data[i - big.offset] as u64 };
+            let bv = if i < big.offset {
+                0
+            } else {
+                big.data[i - big.offset] as u64
+            };
             carry += bv;
             r[i] = carry as u32;
             carry >>= 32;
@@ -814,7 +892,8 @@ impl FdBigInteger {
                 let delta = delta_signed as usize;
                 let mut t_index = delta;
                 for s_index in 0..s.n_words {
-                    diff += (self.data[t_index] as u64) as i64 - (q * s.data[s_index] as u64) as i64;
+                    diff +=
+                        (self.data[t_index] as u64) as i64 - (q * s.data[s_index] as u64) as i64;
                     self.data[t_index] = diff as u32;
                     diff >>= 32;
                     t_index += 1;
@@ -833,7 +912,8 @@ impl FdBigInteger {
                 }
                 let mut t_index = 0;
                 while s_index < s.n_words {
-                    diff += (self.data[t_index] as u64) as i64 - (q * s.data[s_index] as u64) as i64;
+                    diff +=
+                        (self.data[t_index] as u64) as i64 - (q * s.data[s_index] as u64) as i64;
                     rd[r_index] = diff as u32;
                     diff >>= 32;
                     s_index += 1;

@@ -30,7 +30,8 @@ pub fn parse_suda(source: &str) -> Vec<JwCourse> {
     static DIGIT_WEEK: OnceLock<Regex> = OnceLock::new();
     let digit_week = DIGIT_WEEK.get_or_init(|| grammar::regex(r"\d周"));
     static WEEK_TOKEN: OnceLock<Regex> = OnceLock::new();
-    let week_token = WEEK_TOKEN.get_or_init(|| grammar::regex(r"第?\s*(\d+)(?:\s*-\s*(\d+))?\s*周(?:单双|[单双])?"));
+    let week_token = WEEK_TOKEN
+        .get_or_init(|| grammar::regex(r"第?\s*(\d+)(?:\s*-\s*(\d+))?\s*周(?:单双|[单双])?"));
     let mut occupied_until = [0i32; 7];
     let mut out = Vec::new();
     let mut node = 0i32;
@@ -47,10 +48,11 @@ pub fn parse_suda(source: &str) -> Vec<JwCourse> {
         {
             continue;
         }
-        if html::children(row)
-            .iter()
-            .any(|c| weekday.is_match(kotlin_trim(&html::text(*c))).unwrap_or(false))
-        {
+        if html::children(row).iter().any(|c| {
+            weekday
+                .is_match(kotlin_trim(&html::text(*c)))
+                .unwrap_or(false)
+        }) {
             continue;
         }
         node += 1;
@@ -101,7 +103,10 @@ pub fn parse_suda(source: &str) -> Vec<JwCourse> {
                     .find(|l| l.starts_with("课程:") || l.starts_with("课程："))
                     .map(|l| {
                         let after_colon = l.split_once(':').map(|(_, t)| t).unwrap_or(l.as_str());
-                        let after_full = after_colon.split_once('：').map(|(_, t)| t).unwrap_or(after_colon);
+                        let after_full = after_colon
+                            .split_once('：')
+                            .map(|(_, t)| t)
+                            .unwrap_or(after_colon);
                         kotlin_trim(after_full).to_string()
                     })
                     .or_else(|| lines.first().cloned())
@@ -120,18 +125,28 @@ pub fn parse_suda(source: &str) -> Vec<JwCourse> {
                     .find(|l| l.starts_with("主讲教师:") || l.starts_with("主讲教师："))
                     .map(|l| {
                         let after_colon = l.split_once(':').map(|(_, t)| t).unwrap_or(l.as_str());
-                        let after_full = after_colon.split_once('：').map(|(_, t)| t).unwrap_or(after_colon);
+                        let after_full = after_colon
+                            .split_once('：')
+                            .map(|(_, t)| t)
+                            .unwrap_or(after_colon);
                         kotlin_trim(after_full).to_string()
                     })
                     .unwrap_or_default();
                 if kotlin_is_blank(&name) {
                     continue;
                 }
-                for line in lines.iter().filter(|l| digit_week.is_match(l).unwrap_or(false)) {
+                for line in lines
+                    .iter()
+                    .filter(|l| digit_week.is_match(l).unwrap_or(false))
+                {
                     for token in line.split([';', ',', '；', '，']) {
-                        let Some(caps) = week_token.captures(token).ok().flatten() else { continue };
+                        let Some(caps) = week_token.captures(token).ok().flatten() else {
+                            continue;
+                        };
                         let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-                        let Some(from) = java_parse_int(g(1)) else { continue };
+                        let Some(from) = java_parse_int(g(1)) else {
+                            continue;
+                        };
                         let to = java_parse_int(g(2)).unwrap_or(from);
                         let course_type = if token.contains("单双") {
                             0
@@ -156,7 +171,12 @@ pub fn parse_suda(source: &str) -> Vec<JwCourse> {
     distinct_courses(out)
 }
 
-pub const MARKERS: [&str; 4] = ["print-schedule-table", "default2.aspx", "xskbcx.aspx", "suda"];
+pub const MARKERS: [&str; 4] = [
+    "print-schedule-table",
+    "default2.aspx",
+    "xskbcx.aspx",
+    "suda",
+];
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
     let courses = parse_suda(source);

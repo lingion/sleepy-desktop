@@ -53,7 +53,9 @@ pub struct UiStyleMachine {
 
 impl UiStyleMachine {
     pub fn new<S: PrefsStore>(prefs: &AppPrefs<S>) -> Self {
-        Self { current: resolve_ui_style(prefs) }
+        Self {
+            current: resolve_ui_style(prefs),
+        }
     }
 
     pub fn current(&self) -> UiStyle {
@@ -97,7 +99,11 @@ pub struct ThemeResolution {
 impl ThemeResolution {
     /// LocalCoursePalette(:590): 深浅档取 LightCoursePalette/DarkCoursePalette。
     pub fn course_palette_primary(&self) -> Color32 {
-        if self.dark { dark_course_palette_primary() } else { light_course_palette_primary() }
+        if self.dark {
+            dark_course_palette_primary()
+        } else {
+            light_course_palette_primary()
+        }
     }
 
     /// GlassHost(enabled = uiStyle == LiquidGlass)(:626)
@@ -123,7 +129,11 @@ fn resolve_scheme<S: PrefsStore>(prefs: &AppPrefs<S>, dark: bool) -> WakeUpColor
     }
     let _ = KEY_SYSTEM; // 桌面 dynamic_available=false, system 键与未知键同走 byKey 回落
     let preset = by_key(Some(key.as_str()));
-    if dark { preset.dark } else { preset.light }
+    if dark {
+        preset.dark
+    } else {
+        preset.light
+    }
 }
 
 /// 完整供给决议: scheme + 课程色板 + 材质联动(ripple/glass host)。
@@ -149,6 +159,9 @@ pub fn resolve_anchor_from_prefs<S: PrefsStore>(
     os: &dyn OsTheme,
 ) -> Option<f32> {
     let argb = theme_primary_argb(prefs, os)?;
-    resolve_anchor(prefs.get_course_color_mode(), argb, prefs.get_course_color_seed_hue())
+    resolve_anchor(
+        prefs.get_course_color_mode(),
+        argb,
+        prefs.get_course_color_seed_hue(),
+    )
 }
-

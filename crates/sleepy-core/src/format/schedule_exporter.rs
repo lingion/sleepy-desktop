@@ -56,7 +56,10 @@ fn render(j: &J, level: usize) -> String {
             if items.is_empty() {
                 return "[]".into();
             }
-            let body: Vec<String> = items.iter().map(|v| format!("{inner}{}", render(v, level + 1))).collect();
+            let body: Vec<String> = items
+                .iter()
+                .map(|v| format!("{inner}{}", render(v, level + 1)))
+                .collect();
             format!("[\n{}\n{pad}]", body.join(",\n"))
         }
     }
@@ -106,7 +109,10 @@ pub fn export_wakeup_json(table: &TimeTable, courses: &[Course]) -> String {
                 ("nodesPerDay", J::Int(table.nodes_per_day as i64)),
                 ("time", J::Str(table.time_json.clone())),
                 ("importSourceJson", J::Str(table.import_source_json.clone())),
-                ("jwSchoolSourceJson", J::Str(table.jw_school_source_json.clone())),
+                (
+                    "jwSchoolSourceJson",
+                    J::Str(table.jw_school_source_json.clone()),
+                ),
             ]),
         ),
         ("courses", J::Arr(courses.iter().map(course_json).collect())),
@@ -148,7 +154,10 @@ pub fn export_wakeup_share_text(table: &TimeTable, courses: &[Course]) -> String
             "tableInfo",
             J::Obj(vec![
                 ("importSourceJson", J::Str(table.import_source_json.clone())),
-                ("jwSchoolSourceJson", J::Str(table.jw_school_source_json.clone())),
+                (
+                    "jwSchoolSourceJson",
+                    J::Str(table.jw_school_source_json.clone()),
+                ),
             ]),
         ),
     ]);
@@ -175,7 +184,10 @@ fn strict_date(s: &str) -> Result<NaiveDate, ExportError> {
 }
 
 fn escape_ics(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(',', "\\,").replace(';', "\\;").replace('\n', "\\n")
+    s.replace('\\', "\\\\")
+        .replace(',', "\\,")
+        .replace(';', "\\;")
+        .replace('\n', "\\n")
 }
 
 /// "HH:mm" → "HHmmss": 去冒号 trim 后长度恰 4 补 "00", 否则原样(怪癖保留, :202-208)。
@@ -197,7 +209,9 @@ fn parse_node_times(json_str: &str) -> Vec<(String, String)> {
     };
     let mut out = Vec::new();
     for obj in &arr {
-        let Some(o) = obj.as_object() else { return Vec::new() };
+        let Some(o) = obj.as_object() else {
+            return Vec::new();
+        };
         let content = |key: &str| -> Option<String> {
             match o.get(key) {
                 None => Some("00:00".into()),
@@ -213,7 +227,11 @@ fn parse_node_times(json_str: &str) -> Vec<(String, String)> {
         };
         let pad = |s: String| {
             let c = s.replace(':', "");
-            if c.chars().count() == 4 { format!("{c}00") } else { c }
+            if c.chars().count() == 4 {
+                format!("{c}00")
+            } else {
+                c
+            }
         };
         out.push((pad(start), pad(end)));
     }
@@ -226,13 +244,20 @@ fn parse_node_times(json_str: &str) -> Vec<(String, String)> {
 fn dtstamp(now: &DateTime<Utc>) -> String {
     let mut s = format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}",
-        now.year(), now.month(), now.day(), now.hour(), now.minute()
+        now.year(),
+        now.month(),
+        now.day(),
+        now.hour(),
+        now.minute()
     );
     if now.second() != 0 || now.nanosecond() != 0 {
         s.push_str(&format!(":{:02}", now.second()));
     }
     s.push('Z');
-    let stripped: String = s.chars().filter(|c| c.is_ascii_digit() || *c == 'T' || *c == 'Z').collect();
+    let stripped: String = s
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == 'T' || *c == 'Z')
+        .collect();
     format!("{}Z", stripped.chars().take(15).collect::<String>())
 }
 
@@ -306,8 +331,20 @@ pub fn export_ics_at_with_transfers(
     for c in exported {
         // 单双周按起止周奇偶选第一个实际发生周; 无实际发生周整课跳过
         let first_week = match c.week_type {
-            1 => if c.start_week % 2 == 1 { c.start_week } else { c.start_week + 1 },
-            2 => if c.start_week % 2 == 0 { c.start_week } else { c.start_week + 1 },
+            1 => {
+                if c.start_week % 2 == 1 {
+                    c.start_week
+                } else {
+                    c.start_week + 1
+                }
+            }
+            2 => {
+                if c.start_week % 2 == 0 {
+                    c.start_week
+                } else {
+                    c.start_week + 1
+                }
+            }
             _ => c.start_week,
         };
         if first_week > c.end_week {
@@ -320,24 +357,34 @@ pub fn export_ics_at_with_transfers(
                 (d, d)
             }
             None => (
-                start + chrono::Duration::weeks((first_week - 1) as i64)
+                start
+                    + chrono::Duration::weeks((first_week - 1) as i64)
                     + chrono::Duration::days((c.day - 1) as i64),
-                start + chrono::Duration::weeks((c.end_week - 1) as i64)
+                start
+                    + chrono::Duration::weeks((c.end_week - 1) as i64)
                     + chrono::Duration::days((c.day - 1) as i64),
             ),
         };
 
         // ownTime 课程用自身自定义时间, 否则按节次反查(越界含负下标 → 默认)
         let get = |idx: i32| -> Option<&(String, String)> {
-            if idx < 0 { None } else { node_times.get(idx as usize) }
+            if idx < 0 {
+                None
+            } else {
+                node_times.get(idx as usize)
+            }
         };
         let (start_time, end_time) =
             if c.own_time && !kotlin_is_blank(&c.start_time) && !kotlin_is_blank(&c.end_time) {
                 (compact_time(&c.start_time), compact_time(&c.end_time))
             } else {
                 (
-                    get(c.start_node - 1).map(|p| p.0.clone()).unwrap_or_else(|| "080000".into()),
-                    get(c.start_node + c.step - 2).map(|p| p.1.clone()).unwrap_or_else(|| "090000".into()),
+                    get(c.start_node - 1)
+                        .map(|p| p.0.clone())
+                        .unwrap_or_else(|| "080000".into()),
+                    get(c.start_node + c.step - 2)
+                        .map(|p| p.1.clone())
+                        .unwrap_or_else(|| "090000".into()),
                 )
             };
 
@@ -346,15 +393,33 @@ pub fn export_ics_at_with_transfers(
         let dt_end = format!("{day_compact}T{end_time}");
 
         let by_day = match c.day {
-            1 => Some("MO"), 2 => Some("TU"), 3 => Some("WE"), 4 => Some("TH"),
-            5 => Some("FR"), 6 => Some("SA"), 7 => Some("SU"), _ => None,
+            1 => Some("MO"),
+            2 => Some("TU"),
+            3 => Some("WE"),
+            4 => Some("TH"),
+            5 => Some("FR"),
+            6 => Some("SA"),
+            7 => Some("SU"),
+            _ => None,
         };
-        let interval = if c.week_type == 1 || c.week_type == 2 { ";INTERVAL=2" } else { "" };
+        let interval = if c.week_type == 1 || c.week_type == 2 {
+            ";INTERVAL=2"
+        } else {
+            ""
+        };
         let until = format!(";UNTIL={}T235959Z", end_date.format("%Y%m%d"));
 
         sb.push_str("BEGIN:VEVENT\n");
-        let fd_suffix = c.fixed_date.as_ref().map(|fd| format!("-{fd}")).unwrap_or_default();
-        sb.push_str(&format!("UID:{}-{}{fd_suffix}@sleepy\n", c.id, java_string_hash(&c.course_name)));
+        let fd_suffix = c
+            .fixed_date
+            .as_ref()
+            .map(|fd| format!("-{fd}"))
+            .unwrap_or_default();
+        sb.push_str(&format!(
+            "UID:{}-{}{fd_suffix}@sleepy\n",
+            c.id,
+            java_string_hash(&c.course_name)
+        ));
         sb.push_str(&format!("DTSTAMP:{stamp}\n"));
         sb.push_str(&format!("DTSTART:{dt_start}\n"));
         sb.push_str(&format!("DTEND:{dt_end}\n"));
@@ -370,17 +435,26 @@ pub fn export_ics_at_with_transfers(
             sb.push_str(&format!("LOCATION:{}\n", escape_ics(&c.room)));
         }
         // v7.10.16k 无损闭环: DESCRIPTION = 第X - Y节[\n教室][\n教师][\nHH:mm-HH:mm](字面 \n)
-        let own_line = if c.own_time && !kotlin_is_blank(&c.start_time) && !kotlin_is_blank(&c.end_time) {
-            format!("\\n{}-{}", c.start_time, c.end_time)
-        } else {
-            String::new()
-        };
+        let own_line =
+            if c.own_time && !kotlin_is_blank(&c.start_time) && !kotlin_is_blank(&c.end_time) {
+                format!("\\n{}-{}", c.start_time, c.end_time)
+            } else {
+                String::new()
+            };
         sb.push_str(&format!(
             "DESCRIPTION:第{} - {}节{}{}{own_line}\n",
             c.start_node,
             c.start_node + c.step - 1,
-            if kotlin_is_blank(&c.room) { String::new() } else { format!("\\n{}", escape_ics(&c.room)) },
-            if kotlin_is_blank(&c.teacher) { String::new() } else { format!("\\n{}", escape_ics(&c.teacher)) },
+            if kotlin_is_blank(&c.room) {
+                String::new()
+            } else {
+                format!("\\n{}", escape_ics(&c.room))
+            },
+            if kotlin_is_blank(&c.teacher) {
+                String::new()
+            } else {
+                format!("\\n{}", escape_ics(&c.teacher))
+            },
         ));
         sb.push_str("END:VEVENT\n");
     }

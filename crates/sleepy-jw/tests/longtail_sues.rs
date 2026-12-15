@@ -15,7 +15,11 @@ use sleepy_jw::registry::{parser_for, select_best};
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -28,7 +32,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -75,7 +81,15 @@ fn expected(
     out
 }
 
-fn activity(name: &str, room: &str, start: i32, end: i32, weeks: &str, first_time: &str, last_time: &str) -> String {
+fn activity(
+    name: &str,
+    room: &str,
+    start: i32,
+    end: i32,
+    weeks: &str,
+    first_time: &str,
+    last_time: &str,
+) -> String {
     format!(
         "{{\"courseName\":\"{name}\",\"room\":\"{room}\",\"weekday\":2,\"startUnit\":{start},\"endUnit\":{end},\"weekIndexes\":{weeks},\"teachers\":[\"王师\",\"李师\"],\"credits\":2.5,\"lessonCode\":\"001\",\"lessonRemark\":\"实验\",\"startTime\":\"{first_time}\",\"endTime\":\"{last_time}\"}}"
     )
@@ -102,8 +116,30 @@ fn sues_reads_plural_and_singular_tables_and_explicit_sparse_week_set() {
         activity("数学", "A101多", 3, 5, "[1,3,9]", "8:15", "9:35"),
         activity("物理", "D101多", 3, 5, "[2,6]", "8:15", "9:35"),
     );
-    let mut want = expected("数学", "A101多", "王师,李师", &[1, 3, 9], 2, &[3, 4, 5], "09:55", "12:00", 2.5, "001实验");
-    want.extend(expected("物理", "D101多", "王师,李师", &[2, 6], 2, &[3, 4, 5], "10:15", "12:20", 2.5, "001实验"));
+    let mut want = expected(
+        "数学",
+        "A101多",
+        "王师,李师",
+        &[1, 3, 9],
+        2,
+        &[3, 4, 5],
+        "09:55",
+        "12:00",
+        2.5,
+        "001实验",
+    );
+    want.extend(expected(
+        "物理",
+        "D101多",
+        "王师,李师",
+        &[2, 6],
+        2,
+        &[3, 4, 5],
+        "10:15",
+        "12:20",
+        2.5,
+        "001实验",
+    ));
     assert_eq!(want, actual(&imported("sues", &html)));
 }
 
@@ -120,7 +156,18 @@ fn sues_room_groups_correct_fourth_period_and_fallback_clock() {
             activity("数学", room, 4, 4, "[4]", "8:15", "9:35")
         );
         assert_eq!(
-            expected("数学", room, "王师,李师", &[4], 2, &[4], start, end, 2.5, "001实验"),
+            expected(
+                "数学",
+                room,
+                "王师,李师",
+                &[4],
+                2,
+                &[4],
+                start,
+                end,
+                2.5,
+                "001实验"
+            ),
             actual(&imported("sues", &html)),
             "{room}"
         );
@@ -130,7 +177,18 @@ fn sues_room_groups_correct_fourth_period_and_fallback_clock() {
         activity("英语", "A", 1, 2, "[6]", "8:15", "9:35")
     );
     assert_eq!(
-        expected("英语", "A", "王师,李师", &[6], 2, &[1, 2], "08:15", "09:35", 2.5, "001实验"),
+        expected(
+            "英语",
+            "A",
+            "王师,李师",
+            &[6],
+            2,
+            &[1, 2],
+            "08:15",
+            "09:35",
+            2.5,
+            "001实验"
+        ),
         actual(&imported("sues", &html))
     );
     let table = periods::resolve("", Some("sues"), "", &[]);
@@ -152,7 +210,18 @@ fn sues_rejects_invalid_week_array_and_does_not_invent_clock() {
         activity("英语", "A", 1, 2, "[6]", "25:00", "10:00")
     );
     assert_eq!(
-        expected("英语", "A", "王师,李师", &[6], 2, &[1, 2], "", "", 2.5, "001实验"),
+        expected(
+            "英语",
+            "A",
+            "王师,李师",
+            &[6],
+            2,
+            &[1, 2],
+            "",
+            "",
+            2.5,
+            "001实验"
+        ),
         actual(&imported("sues", &html))
     );
 }
@@ -164,7 +233,18 @@ fn sues_keeps_positive_weeks_and_nodes_without_arbitrary_ceilings() {
         activity("英语", "A", 31, 32, "[400,401]", "8:15", "9:35")
     );
     assert_eq!(
-        expected("英语", "A", "王师,李师", &[400, 401], 2, &[31, 32], "08:15", "09:35", 2.5, "001实验"),
+        expected(
+            "英语",
+            "A",
+            "王师,李师",
+            &[400, 401],
+            2,
+            &[31, 32],
+            "08:15",
+            "09:35",
+            2.5,
+            "001实验"
+        ),
         actual(&imported("sues", &source))
     );
 }

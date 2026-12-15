@@ -262,7 +262,10 @@ fn alias_scene_keys_are_three_independent_switches() {
 
 #[test]
 fn alias_trim_strips_figure_space_u2007_like_kotlin() {
-    assert_eq!("高数", display_name(&named("高等数学", "\u{2007}高数\u{2007}"), true));
+    assert_eq!(
+        "高数",
+        display_name(&named("高等数学", "\u{2007}高数\u{2007}"), true)
+    );
 }
 
 #[test]
@@ -276,15 +279,24 @@ fn alias_trim_keeps_nel_u0085_like_kotlin() {
 
 #[test]
 fn alias_trim_strips_file_separator_u001c_like_kotlin() {
-    assert_eq!("高数", display_name(&named("高等数学", "\u{001C}高数\u{001F}"), true));
+    assert_eq!(
+        "高数",
+        display_name(&named("高等数学", "\u{001C}高数\u{001F}"), true)
+    );
 }
 
 #[test]
 fn alias_of_only_kotlin_whitespace_falls_back_but_nel_alias_does_not() {
     // 全 U+2007 别名: Kotlin trim 后为空 → 回退原名。
-    assert_eq!("大学英语", display_name(&named("大学英语", "\u{2007}\u{2007}"), true));
+    assert_eq!(
+        "大学英语",
+        display_name(&named("大学英语", "\u{2007}\u{2007}"), true)
+    );
     // 全 NEL 别名: Kotlin trim 后非空 → 原样展示。
-    assert_eq!("\u{0085}", display_name(&named("大学英语", "\u{0085}"), true));
+    assert_eq!(
+        "\u{0085}",
+        display_name(&named("大学英语", "\u{0085}"), true)
+    );
 }
 
 // ===== P1-1(修复轮1): 冲突栏字号压缩与极窄栏判型(CourseTableView.kt:2425-2440) =====
@@ -292,9 +304,20 @@ fn alias_of_only_kotlin_whitespace_falls_back_but_nel_alias_does_not() {
 #[test]
 fn week_lane_font_scale_linear_below_150_floor_06() {
     assert_eq!(week_lane_font_scale(150.0).to_bits(), 1.0f32.to_bits());
-    assert_eq!(week_lane_font_scale(300.0).to_bits(), 1.0f32.to_bits(), ">=150 保现状");
-    assert_eq!(week_lane_font_scale(75.0).to_bits(), 0.6f32.to_bits(), "75/150=0.5 -> 0.6 封底");
-    assert!((week_lane_font_scale(120.0) - 0.8).abs() < 1e-6, "120/150 线性");
+    assert_eq!(
+        week_lane_font_scale(300.0).to_bits(),
+        1.0f32.to_bits(),
+        ">=150 保现状"
+    );
+    assert_eq!(
+        week_lane_font_scale(75.0).to_bits(),
+        0.6f32.to_bits(),
+        "75/150=0.5 -> 0.6 封底"
+    );
+    assert!(
+        (week_lane_font_scale(120.0) - 0.8).abs() < 1e-6,
+        "120/150 线性"
+    );
 }
 
 #[test]

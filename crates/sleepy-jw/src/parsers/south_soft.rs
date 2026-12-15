@@ -10,7 +10,10 @@ use super::kingo::from_core;
 
 /// JwSouthSoftParser.generateCourseList(): parseSouthSoft 空则回退 markers 链。
 pub fn generate(source: &str) -> Vec<Course> {
-    core_south_soft::generate(source).iter().map(from_core).collect()
+    core_south_soft::generate(source)
+        .iter()
+        .map(from_core)
+        .collect()
 }
 
 /// WakeUpMarkerParser.confidence → WakeUpCompat.confidence(source, markers)。

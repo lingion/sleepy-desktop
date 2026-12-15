@@ -61,7 +61,15 @@ pub fn has_any(map: &Map<String, Value>, keys: &[&str]) -> bool {
 pub fn match_entire(pattern: &str, input: &str) -> Option<Vec<String>> {
     let re = Regex::new(&format!(r"\A(?:{})\z", grammar::java_s(pattern))).ok()?;
     let caps = re.captures(input).ok().flatten()?;
-    Some((0..caps.len()).map(|i| caps.get(i).map(|m| m.as_str().to_string()).unwrap_or_default()).collect())
+    Some(
+        (0..caps.len())
+            .map(|i| {
+                caps.get(i)
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_default()
+            })
+            .collect(),
+    )
 }
 
 /// Java Pattern.matcher.find: 返回 (整个匹配, 各分组, 匹配起止字节位)。
@@ -69,8 +77,19 @@ pub fn regex_find(pattern: &str, input: &str) -> Option<(String, Vec<String>, us
     let re = Regex::new(&grammar::java_s(pattern)).ok()?;
     let caps = re.captures(input).ok().flatten()?;
     let whole = caps.get(0)?;
-    let groups = (0..caps.len()).map(|i| caps.get(i).map(|m| m.as_str().to_string()).unwrap_or_default()).collect();
-    Some((whole.as_str().to_string(), groups, whole.start(), whole.end()))
+    let groups = (0..caps.len())
+        .map(|i| {
+            caps.get(i)
+                .map(|m| m.as_str().to_string())
+                .unwrap_or_default()
+        })
+        .collect();
+    Some((
+        whole.as_str().to_string(),
+        groups,
+        whole.start(),
+        whole.end(),
+    ))
 }
 
 /// 首个匹配(编译一次热路径用)。
@@ -80,7 +99,10 @@ pub fn find_cached<'t>(re: &Regex, input: &'t str) -> Option<fancy_regex::Captur
 
 /// Java `$`(无 MULTILINE)在末尾终止符前也可命中: 先整串, 再剥一个末尾
 /// 终止符重试(grammar::find_java_dollar 同口径, 带分组版)。
-pub fn regex_find_java_dollar(pattern: &str, input: &str) -> Option<(String, Vec<String>, usize, usize)> {
+pub fn regex_find_java_dollar(
+    pattern: &str,
+    input: &str,
+) -> Option<(String, Vec<String>, usize, usize)> {
     if let Some(hit) = regex_find(pattern, input) {
         return Some(hit);
     }
@@ -96,7 +118,9 @@ pub fn regex_find_java_dollar(pattern: &str, input: &str) -> Option<(String, Vec
 
 /// getElementById: 文档序首个 id 精确命中(含根自身)。
 pub fn by_id<'a>(el: ElementRef<'a>, id: &str) -> Option<ElementRef<'a>> {
-    self_and_descendants(el).into_iter().find(|d| d.value().attr("id") == Some(id))
+    self_and_descendants(el)
+        .into_iter()
+        .find(|d| d.value().attr("id") == Some(id))
 }
 
 pub use crate::html::element_select;
@@ -105,7 +129,9 @@ pub use crate::html::select_first;
 
 /// Kotlin split(vararg delimiters): 逐字符定界, 保留空段。
 pub fn split_chars(s: &str, delims: &[char]) -> Vec<String> {
-    s.split(|c| delims.contains(&c)).map(str::to_string).collect()
+    s.split(|c| delims.contains(&c))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Kotlin split("-", limit = 2)。
@@ -118,7 +144,9 @@ pub fn split_limit2(s: &str, delim: char) -> Vec<String> {
 
 /// Kotlin String.filter { it.isDigit() }: JDK Character.isDigit = BMP Nd。
 pub fn filter_java_digits(s: &str) -> String {
-    s.chars().filter(|&c| grammar::char_is_java_digit(c as u32 as u16) && (c as u32) <= 0xFFFF).collect()
+    s.chars()
+        .filter(|&c| grammar::char_is_java_digit(c as u32 as u16) && (c as u32) <= 0xFFFF)
+        .collect()
 }
 
 pub fn to_int(s: &str) -> Option<i32> {
@@ -134,28 +162,41 @@ fn self_and_descendants<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 
 /// getElementsByClass: class 属性成员命中, 含根自身。
 pub fn by_class<'a>(el: ElementRef<'a>, class: &str) -> Vec<ElementRef<'a>> {
-    self_and_descendants(el).into_iter().filter(|d| d.value().classes().any(|c| c == class)).collect()
+    self_and_descendants(el)
+        .into_iter()
+        .filter(|d| d.value().classes().any(|c| c == class))
+        .collect()
 }
 
 /// getElementsByTag(含嵌套与根自身), 文档序。
 pub fn by_tag<'a>(el: ElementRef<'a>, tag: &str) -> Vec<ElementRef<'a>> {
-    self_and_descendants(el).into_iter().filter(|d| d.value().name() == tag).collect()
+    self_and_descendants(el)
+        .into_iter()
+        .filter(|d| d.value().name() == tag)
+        .collect()
 }
 
 /// getElementsByAttributeValue(含根自身)。
 pub fn by_attr_value<'a>(el: ElementRef<'a>, key: &str, value: &str) -> Vec<ElementRef<'a>> {
-    self_and_descendants(el).into_iter().filter(|d| d.value().attr(key) == Some(value)).collect()
+    self_and_descendants(el)
+        .into_iter()
+        .filter(|d| d.value().attr(key) == Some(value))
+        .collect()
 }
 
 /// getElementsByAttribute(存在性, 含根自身)。
 pub fn by_attr<'a>(el: ElementRef<'a>, key: &str) -> Vec<ElementRef<'a>> {
-    self_and_descendants(el).into_iter().filter(|d| d.value().attr(key).is_some()).collect()
+    self_and_descendants(el)
+        .into_iter()
+        .filter(|d| d.value().attr(key).is_some())
+        .collect()
 }
 
 /// 后代元素文档序(不含根自身, 对位 Jsoup NodeTraversor)。
 pub fn descendants<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
     let mut out = Vec::new();
-    let mut stack: Vec<scraper::ElementRef<'a>> = el.children().filter_map(ElementRef::wrap).collect();
+    let mut stack: Vec<scraper::ElementRef<'a>> =
+        el.children().filter_map(ElementRef::wrap).collect();
     stack.reverse();
     while let Some(node) = stack.pop() {
         out.push(node);
@@ -168,7 +209,10 @@ pub fn descendants<'a>(el: ElementRef<'a>) -> Vec<ElementRef<'a>> {
 
 /// Elements.text(): 逐元素 Jsoup text 以单空格连接。
 pub fn elements_text(els: &[ElementRef<'_>]) -> String {
-    els.iter().map(|e| sleepy_core::wakeup::compat::html::text(*e)).collect::<Vec<_>>().join(" ")
+    els.iter()
+        .map(|e| sleepy_core::wakeup::compat::html::text(*e))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn text(el: ElementRef<'_>) -> String {
@@ -308,7 +352,10 @@ pub fn key_order_from_core(k: &sleepy_core::wakeup::compat::orgjson::KeyOrder) -
     use sleepy_core::wakeup::compat::orgjson::KeyOrder as Core;
     match k {
         Core::Object(entries) => KeyOrder::Object(
-            entries.iter().map(|(key, sub)| (key.clone(), key_order_from_core(sub))).collect(),
+            entries
+                .iter()
+                .map(|(key, sub)| (key.clone(), key_order_from_core(sub)))
+                .collect(),
         ),
         Core::Array(items) => KeyOrder::Array(items.iter().map(key_order_from_core).collect()),
         Core::Leaf => KeyOrder::Leaf,
@@ -342,10 +389,14 @@ pub const BOUND: i32 = 366;
 
 /// 静态缓存的 Java 语义正则。
 pub fn java_regex(pattern: &'static str) -> &'static Regex {
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<&'static str, &'static Regex>>> = OnceLock::new();
+    static CACHE: OnceLock<
+        std::sync::Mutex<std::collections::HashMap<&'static str, &'static Regex>>,
+    > = OnceLock::new();
     let map = CACHE.get_or_init(Default::default);
     let mut guard = map.lock().expect("regex cache");
     guard.entry(pattern).or_insert_with(|| {
-        Box::leak(Box::new(Regex::new(&grammar::java_s(pattern)).expect("valid java regex")))
+        Box::leak(Box::new(
+            Regex::new(&grammar::java_s(pattern)).expect("valid java regex"),
+        ))
     })
 }

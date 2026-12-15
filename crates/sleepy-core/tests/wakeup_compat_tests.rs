@@ -9,8 +9,14 @@ use sleepy_core::wakeup::compat::{
     bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND,
     chaoxing::generate as chaoxing_generate,
     cumtb::generate as cumtb_generate,
-    jz::{failure_message as jz_native_failure_message, generate as jz_generate, parse_jz_native_chain_with_errors},
-    kingo::{failure_message as kingo_failure_message, generate as kingo_generate, generate_with_errors as kingo_generate_with_errors, parse_kingo_super_html},
+    jz::{
+        failure_message as jz_native_failure_message, generate as jz_generate,
+        parse_jz_native_chain_with_errors,
+    },
+    kingo::{
+        failure_message as kingo_failure_message, generate as kingo_generate,
+        generate_with_errors as kingo_generate_with_errors, parse_kingo_super_html,
+    },
     parse as compat_parse,
     shuwei::generate as shuwei_generate,
     south_soft::generate as south_soft_generate,
@@ -19,11 +25,19 @@ use sleepy_core::wakeup::compat::{
     JwCourse,
 };
 
-const JZ_SAMPLE: &str =
-    include_str!("fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html");
+const JZ_SAMPLE: &str = include_str!("fixtures/android/jw/wakeup/jz_super/jz_njw2017_sample.html");
 
 /// 测试夹具工厂: 9 参形态对应 JwCourse(name, room, teacher, day, startNode, endNode, from, to[, type])。
-fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> JwCourse {
+fn jc(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+) -> JwCourse {
     JwCourse::new(name, room, teacher, day, sn, en, from, to)
 }
 
@@ -116,7 +130,9 @@ fn legacy_declared_route_accepts_real_seven_argument_eams_activities() {
     let source = r#"<script>var unitCount=12; var activity=null;
 activity=new TaskActivity('T1','钱老师','C1','线性代数','R1','教2-301','0111');
 index=4*unitCount+3; table0.marshalTable(1,1,3);</script>"#;
-    let expect: Vec<JwCourse> = (1..=3).map(|w| jc("线性代数", "教2-301", "钱老师", 5, 4, 4, w, w)).collect();
+    let expect: Vec<JwCourse> = (1..=3)
+        .map(|w| jc("线性代数", "教2-301", "钱老师", 5, 4, 4, w, w))
+        .collect();
     assert_eq!(expect, kingo_generate(source));
 }
 
@@ -125,7 +141,10 @@ fn legacy_declared_route_keeps_sparse_eams_weeks_and_literal_parentheses() {
     let source = r#"<script>var unitCount=12; var activity=null;
 activity=new TaskActivity('T1','孙老师','C1','高等代数(上)','R1','博学楼A-302','010101');
 index=3*unitCount+2; table0.marshalTable(1,1,5);</script>"#;
-    let expect: Vec<JwCourse> = [1, 3, 5].iter().map(|&w| jc("高等代数(上)", "博学楼A-302", "孙老师", 4, 3, 3, w, w)).collect();
+    let expect: Vec<JwCourse> = [1, 3, 5]
+        .iter()
+        .map(|&w| jc("高等代数(上)", "博学楼A-302", "孙老师", 4, 3, 3, w, w))
+        .collect();
     assert_eq!(expect, kingo_generate(source));
 }
 
@@ -179,7 +198,10 @@ fn suda_rowspan_cell_extends_end_node() {
 </table></body></html>"#;
     let courses = suda_generate(source);
     assert!(!courses.is_empty());
-    let ds = courses.iter().find(|c| c.name == "数据结构").expect("数据结构课");
+    let ds = courses
+        .iter()
+        .find(|c| c.name == "数据结构")
+        .expect("数据结构课");
     assert_eq!(2, ds.day);
     assert_eq!(1, ds.start_node);
     assert_eq!(2, ds.end_node);
@@ -214,13 +236,20 @@ fn xju_dg_data_html_routes_to_xju_parser_with_sunday_first_flip() {
 #[test]
 fn jz_super_parses_el_table_body_wrapper_fixture_without_error() {
     let courses = jz_generate(JZ_SAMPLE);
-    assert!(!courses.is_empty(), "应从 sample2021-2 真实 SPA HTML 解析到至少 1 门课程, 实际 0");
+    assert!(
+        !courses.is_empty(),
+        "应从 sample2021-2 真实 SPA HTML 解析到至少 1 门课程, 实际 0"
+    );
 }
 
 #[test]
 fn jz_super_fixture_yields_expected_course_count() {
     let courses = jz_generate(JZ_SAMPLE);
-    assert!(courses.len() >= 5, "应至少解析 5 门课 (sample2021-2 真实 HTML), 实际 {}", courses.len());
+    assert!(
+        courses.len() >= 5,
+        "应至少解析 5 门课 (sample2021-2 真实 HTML), 实际 {}",
+        courses.len()
+    );
 }
 
 #[test]
@@ -296,7 +325,8 @@ fn jz_super_handles_single_week_parity_keyword() {
 
 #[test]
 fn jz_super_returns_empty_list_when_el_table_body_wrapper_marker_absent() {
-    let source = "<html><body><table id='CourseFormTable'><tr><td>fallback</td></tr></table></body></html>";
+    let source =
+        "<html><body><table id='CourseFormTable'><tr><td>fallback</td></tr></table></body></html>";
     let mut errors = Vec::new();
     let courses = parse_kingo_super_html(source, &mut errors);
     assert_eq!(0, courses.len());
@@ -327,7 +357,10 @@ fn json_courses_same_bucket_keys_follow_text_insertion_order() {
     );
     let courses = compat_parse(&source, &[], false);
     assert_eq!(2, courses.len());
-    assert_eq!("先插课", courses[0].name, "桶内序 = JSON 文本插入序, 非字母序");
+    assert_eq!(
+        "先插课", courses[0].name,
+        "桶内序 = JSON 文本插入序, 非字母序"
+    );
     assert_eq!("后插课", courses[1].name);
 }
 
@@ -403,7 +436,10 @@ fn jz_x_table_overflow_week_token_reports_number_format_exception() {
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
     assert!(courses.is_empty());
     assert_eq!(
-        vec![("JinZhiXTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        vec![(
+            "JinZhiXTable".to_string(),
+            "For input string: \"99999999999\"".to_string()
+        )],
         errors,
     );
     assert_eq!(
@@ -418,7 +454,10 @@ fn jz_html_overflow_week_token_reachable() {
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
     assert!(courses.is_empty());
     assert_eq!(
-        vec![("JinZhiCourseFormTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        vec![(
+            "JinZhiCourseFormTable".to_string(),
+            "For input string: \"99999999999\"".to_string()
+        )],
         errors,
     );
 }
@@ -429,7 +468,10 @@ fn jz_x_overflow_week_token_reachable() {
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
     assert!(courses.is_empty());
     assert_eq!(
-        vec![("JinZhiX".to_string(), "For input string: \"99999999999\"".to_string())],
+        vec![(
+            "JinZhiX".to_string(),
+            "For input string: \"99999999999\"".to_string()
+        )],
         errors,
     );
 }
@@ -440,7 +482,10 @@ fn jz_post_overflow_week_token_reachable() {
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
     assert!(courses.is_empty());
     assert_eq!(
-        vec![("JinZhiPost".to_string(), "For input string: \"99999999999\"".to_string())],
+        vec![(
+            "JinZhiPost".to_string(),
+            "For input string: \"99999999999\"".to_string()
+        )],
         errors,
     );
 }
@@ -450,9 +495,15 @@ fn jz_route_overflow_aborts_whole_route_discarding_earlier_rows() {
     // 基线异常从 buildList 抛出 → 该路已积累课程全弃, 不是只丢溢出 token。
     let source = "<div class=\"x-table\"><div>课程甲<br>张老师<br>1-16周，星期一，第1-2节，A101</div><div>课程乙<br>李老师<br>1-99999999999周，星期二，第3-4节，B202</div></div>";
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
-    assert!(courses.is_empty(), "溢出前的合法行也须随整路中止丢弃: {courses:?}");
+    assert!(
+        courses.is_empty(),
+        "溢出前的合法行也须随整路中止丢弃: {courses:?}"
+    );
     assert_eq!(
-        vec![("JinZhiXTable".to_string(), "For input string: \"99999999999\"".to_string())],
+        vec![(
+            "JinZhiXTable".to_string(),
+            "For input string: \"99999999999\"".to_string()
+        )],
         errors,
     );
 }
@@ -464,7 +515,10 @@ fn jz_later_route_success_swallows_earlier_overflow_errors() {
     let (courses, errors) = parse_jz_native_chain_with_errors(source);
     assert_eq!(1, courses.len());
     assert_eq!("课程甲", courses[0].name);
-    assert!(errors.is_empty(), "后续路成功时基线不抛, errors 须为空: {errors:?}");
+    assert!(
+        errors.is_empty(),
+        "后续路成功时基线不抛, errors 须为空: {errors:?}"
+    );
 }
 
 #[test]
@@ -486,10 +540,12 @@ fn shuwei_visit_same_bucket_keys_follow_text_insertion_order() {
     );
     let courses = shuwei_generate(&source);
     assert_eq!(2, courses.len());
-    assert_eq!("先插课", courses[0].name, "shuwei visit 桶内序 = JSON 文本插入序");
+    assert_eq!(
+        "先插课", courses[0].name,
+        "shuwei visit 桶内序 = JSON 文本插入序"
+    );
     assert_eq!("后插课", courses[1].name);
 }
-
 
 // core-4 microfix F1: chain2 课程/教师列基线为 substringAfter(']') 单参
 // (missingDelimiterValue = this), 无 ] 前缀时保留原串而不是丢行。
@@ -498,7 +554,11 @@ fn kingo_format_two_single_arg_substring_after_keeps_headless_name_and_teacher()
     let html = r#"<table><thead><tr><th>课程</th><th>教师</th><th>地点</th><th>周次</th><th>节次</th><th>单双周</th></tr></thead>
         <tbody><tr><td>算法</td><td>王五</td><td>教二</td><td>1-8</td><td>周三[3-4节]</td><td>单</td></tr></tbody></table>"#;
     let courses = kingo_generate(html);
-    assert_eq!(1, courses.len(), "基线 substringAfter(']') 单参缺分隔符保留原串, 课程不得丢行");
+    assert_eq!(
+        1,
+        courses.len(),
+        "基线 substringAfter(']') 单参缺分隔符保留原串, 课程不得丢行"
+    );
     assert_eq!(
         ("算法", "王五", 3, 3, 1),
         (
@@ -535,15 +595,21 @@ fn android_xbellsoft_integer_double_scalar_keeps_dot_zero_and_rejects_row() {
     // root.toString 容器面 numberToString 折整(3.0→3), 标量面判别不可经 jz。
     use sleepy_core::wakeup::compat::xbellsoft::generate as xb_generate;
     let source = r#"[{"kcmc":"数据结构","xqj":3.0,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
-    assert!(xb_generate(source).is_empty(),
-        "xqj=3.0 Double.toString=\"3.0\" 正则拒绝 → 丢行; 折整实现错误产课");
+    assert!(
+        xb_generate(source).is_empty(),
+        "xqj=3.0 Double.toString=\"3.0\" 正则拒绝 → 丢行; 折整实现错误产课"
+    );
     let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5.0,"dsz":2,"qmz":"1-8"}]"#;
     assert!(xb_generate(source).is_empty(), "djj=5.0 同理丢行");
     let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5,"dsz":2.0,"qmz":"1-8"}]"#;
     assert!(xb_generate(source).is_empty(), "dsz=2.0 同理丢行");
     // 整数标量原样(基线正例, 口径不回退)。
     let source = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
-    assert_eq!(1, xb_generate(source).len(), "整数 xqj/djj/dsz 正常产课(单段 qmz=1-8 一课)");
+    assert_eq!(
+        1,
+        xb_generate(source).len(),
+        "整数 xqj/djj/dsz 正常产课(单段 qmz=1-8 一课)"
+    );
 }
 
 // ---- vts-fold 消费点 2: cumtb 标量 Double 面 + 容器保序 ----
@@ -554,11 +620,16 @@ fn android_cumtb_double_id_and_clock_rejected_but_string_integer_accepted() {
     let source = r#"{"result":{"lessonList":[{"id":7.0,"courseName":"数据库"}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}}"#;
     let courses = cumtb_generate(source);
     assert_eq!(1, courses.len());
-    assert_eq!("未知", courses[0].name,
-        "id=7.0 Double.toString 拒绝入表 → 未知; 折整实现 join 数据库");
+    assert_eq!(
+        "未知", courses[0].name,
+        "id=7.0 Double.toString 拒绝入表 → 未知; 折整实现 join 数据库"
+    );
     // 时刻 800.0: Double.toString="800.0" → 丢行(折整实现错误产课, 红)。
     let source = r#"{"result":{"lessonList":[],"scheduleList":[{"lessonId":99,"weekday":4,"weekIndex":6,"startTime":800.0,"endTime":945}]}}"#;
-    assert!(cumtb_generate(source).is_empty(), "startTime=800.0 拒绝丢行");
+    assert!(
+        cumtb_generate(source).is_empty(),
+        "startTime=800.0 拒绝丢行"
+    );
     // 字符串 "800": toIntOrNull 接受(标量 String 原样, 正例)。
     let source = r#"{"result":{"lessonList":[],"scheduleList":[{"lessonId":99,"personName":"王老师","weekday":2,"weekIndex":3,"startTime":"800","endTime":945}]}}"#;
     assert_eq!(1, cumtb_generate(source).len(), "字符串时刻 800 接受产课");
@@ -571,9 +642,14 @@ fn android_cumtb_container_name_and_teacher_serialize_insertion_order() {
     let source = r#"{"result":{"lessonList":[{"id":7,"courseName":{"z":1.0,"a":"p/q"}}],"scheduleList":[{"lessonId":7,"personName":{"z":1,"a":2},"weekday":4,"weekIndex":6,"startTime":800,"endTime":945,"room":{"nameZh":"信科-201"}}]}}"#;
     let courses = cumtb_generate(source);
     assert_eq!(1, courses.len());
-    assert_eq!(r#"{"z":1,"a":"p\/q"}"#, courses[0].name,
-        "courseName 容器 → 插入序 toString(z 前 a 后), numberToString + quote");
-    assert_eq!(r#"{"z":1,"a":2}"#, courses[0].teacher, "personName 容器同口径");
+    assert_eq!(
+        r#"{"z":1,"a":"p\/q"}"#, courses[0].name,
+        "courseName 容器 → 插入序 toString(z 前 a 后), numberToString + quote"
+    );
+    assert_eq!(
+        r#"{"z":1,"a":2}"#, courses[0].teacher,
+        "personName 容器同口径"
+    );
 }
 
 // vts-fold 消费点 2 构造词法: 安卓 JSONObject 拒对象尾逗号(整源空),
@@ -581,8 +657,10 @@ fn android_cumtb_container_name_and_teacher_serialize_insertion_order() {
 #[test]
 fn android_cumtb_constructor_rejects_object_trailing_comma_tolerates_garbage() {
     let trailing = r#"{"result":{"lessonList":[{"id":7,"courseName":"数据库",}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}}"#;
-    assert!(cumtb_generate(trailing).is_empty(),
-        "对象尾逗号安卓构造 JSONException → 空; JVM 面接受产课");
+    assert!(
+        cumtb_generate(trailing).is_empty(),
+        "对象尾逗号安卓构造 JSONException → 空; JVM 面接受产课"
+    );
     let garbage = r#"{"result":{"lessonList":[{"id":7,"courseName":"数据库"}],"scheduleList":[{"lessonId":7,"weekday":4,"weekIndex":6,"startTime":800,"endTime":945}]}} 尾部垃圾"#;
     let courses = cumtb_generate(garbage);
     assert_eq!(1, courses.len(), "尾部垃圾安卓构造容忍 → 正常产课");
@@ -596,8 +674,11 @@ fn android_jz_json_root_double_fields_survive_to_string_roundtrip() {
     // xqj=3.0: root.toString 容器面 numberToString → "3" → 重解析整数接受;
     // 标量面 Double.toString="3.0" 会被正则拒(两口径判别, 容器面才正确)。
     let source = r#"[{"kcmc":"数据结构","xqj":3.0,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
-    assert_eq!(1, jz_generate(source).len(),
-        "root.toString numberToString 3.0→3 → 重解析接受产课");
+    assert_eq!(
+        1,
+        jz_generate(source).len(),
+        "root.toString numberToString 3.0→3 → 重解析接受产课"
+    );
 }
 
 #[test]

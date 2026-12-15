@@ -34,8 +34,10 @@ pub const TYPE_EVEN: i32 = 2;
 
 const DETAIL_URL_ABS: &str = r#"https?://[^\s"'<>]+/course/coursetime/\d+"#;
 const DETAIL_URL_REL: &str = r#"["'\s](/course/coursetime/\d+)"#;
-const DETAIL_SECTION_RE: &str = r"(?s)<!--sleepy-ucas-detail:(.*?)-->(.*?)<!--/sleepy-ucas-detail-->";
-const DETAIL_TIME_RE: &str = r"^星期\s*([一二三四五六日天])\s*[：:]\s*第?\s*([\d、，,\s\-–—~至]+?)\s*节[。.]?$";
+const DETAIL_SECTION_RE: &str =
+    r"(?s)<!--sleepy-ucas-detail:(.*?)-->(.*?)<!--/sleepy-ucas-detail-->";
+const DETAIL_TIME_RE: &str =
+    r"^星期\s*([一二三四五六日天])\s*[：:]\s*第?\s*([\d、，,\s\-–—~至]+?)\s*节[。.]?$";
 const HTML_COMMENT_RE: &str = r"(?s)<!--.*?-->";
 const NUM_TOKEN: &str = r"(\d+)\s*(?:[-–—~至]\s*(\d+))?";
 const ID_PATTERN: &str = r"/course/coursetime/(\d+)";
@@ -72,13 +74,19 @@ fn day_name_lookup(suffix: &str) -> Option<i32> {
 /// extractDetailUrls(:80-87): 绝对+相对去重保序。
 pub fn extract_detail_urls(grid_html: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
-    for m in c::java_regex(DETAIL_URL_ABS).find_iter(grid_html).filter_map(|m| m.ok()) {
+    for m in c::java_regex(DETAIL_URL_ABS)
+        .find_iter(grid_html)
+        .filter_map(|m| m.ok())
+    {
         let url = m.as_str().to_string();
         if !found.contains(&url) {
             found.push(url);
         }
     }
-    for m in c::java_regex(DETAIL_URL_REL).captures_iter(grid_html).filter_map(|m| m.ok()) {
+    for m in c::java_regex(DETAIL_URL_REL)
+        .captures_iter(grid_html)
+        .filter_map(|m| m.ok())
+    {
         let url = format!("{}{}", DETAIL_HOST, &m[1]);
         if !found.contains(&url) {
             found.push(url);
@@ -101,10 +109,20 @@ pub fn detail_sections(source: &str) -> Vec<String> {
 pub fn parse_number_list(text: &str) -> Vec<i32> {
     let mut out: Vec<i32> = Vec::new();
     for token in text.split(['、', '，', ',']) {
-        let Some(groups) = c::match_entire(NUM_TOKEN, c::trim(token)) else { return Vec::new() };
-        let Some(a) = c::to_int(&groups[1]) else { return Vec::new() };
-        let b_text = if groups[2].is_empty() { &groups[1] } else { &groups[2] };
-        let Some(b) = c::to_int(b_text) else { return Vec::new() };
+        let Some(groups) = c::match_entire(NUM_TOKEN, c::trim(token)) else {
+            return Vec::new();
+        };
+        let Some(a) = c::to_int(&groups[1]) else {
+            return Vec::new();
+        };
+        let b_text = if groups[2].is_empty() {
+            &groups[1]
+        } else {
+            &groups[2]
+        };
+        let Some(b) = c::to_int(b_text) else {
+            return Vec::new();
+        };
         if !(1..=366).contains(&a) || !(a..=366).contains(&b) {
             return Vec::new();
         }
@@ -112,15 +130,27 @@ pub fn parse_number_list(text: &str) -> Vec<i32> {
             out.push(w);
         }
     }
-    out.into_iter().collect::<BTreeSet<_>>().into_iter().collect()
+    out.into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 /// nodeSegments(:137-146): 1..366 界, distinct sorted 相邻合并。
 fn node_segments(nodes: &[i32]) -> Vec<(i32, i32)> {
-    if nodes.is_empty() || nodes.iter().any(|it| !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(it)) {
+    if nodes.is_empty()
+        || nodes
+            .iter()
+            .any(|it| !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(it))
+    {
         return Vec::new();
     }
-    let ordered: Vec<i32> = nodes.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+    let ordered: Vec<i32> = nodes
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut result: Vec<(i32, i32)> = Vec::new();
     for node in ordered {
         match result.last_mut() {
@@ -155,13 +185,22 @@ pub fn parse_detail_pages(html: &str) -> Vec<DetailPage> {
     if panels.is_empty() {
         parse_detail_page(html).into_iter().collect()
     } else {
-        panels.into_iter().filter_map(|panel| parse_detail_page(&panel.html())).collect()
+        panels
+            .into_iter()
+            .filter_map(|panel| parse_detail_page(&panel.html()))
+            .collect()
     }
 }
 
 /// splitWeekRuns(:164-186): 步长 1 每周/步长 2 单双/切换与缺口断段。
 pub fn split_week_runs(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
-    let sorted: Vec<i32> = weeks.iter().copied().filter(|it| *it > 0).collect::<BTreeSet<_>>().into_iter().collect();
+    let sorted: Vec<i32> = weeks
+        .iter()
+        .copied()
+        .filter(|it| *it > 0)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     if sorted.is_empty() {
         return Vec::new();
     }
@@ -174,7 +213,11 @@ pub fn split_week_runs(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
             return;
         }
         let ty = if step == 2 {
-            if run_start % 2 == 1 { TYPE_ODD } else { TYPE_EVEN }
+            if run_start % 2 == 1 {
+                TYPE_ODD
+            } else {
+                TYPE_EVEN
+            }
         } else {
             TYPE_DEFAULT
         };
@@ -213,15 +256,19 @@ pub fn parse_detail_page(html: &str) -> Option<DetailPage> {
         })
         .next()
         .or_else(|| {
-            ch::select(&doc, "tr").into_iter().filter_map(|tr| {
-                let th = ch::element_select_first(tr, "th").map(|el| c::trim(&ch::text(el)).to_string());
-                if th.as_deref() == Some("课程名称") {
-                    ch::element_select_first(tr, "td").map(|el| c::trim(&ch::text(el)).to_string())
-                } else {
-                    None
-                }
-            })
-            .next()
+            ch::select(&doc, "tr")
+                .into_iter()
+                .filter_map(|tr| {
+                    let th = ch::element_select_first(tr, "th")
+                        .map(|el| c::trim(&ch::text(el)).to_string());
+                    if th.as_deref() == Some("课程名称") {
+                        ch::element_select_first(tr, "td")
+                            .map(|el| c::trim(&ch::text(el)).to_string())
+                    } else {
+                        None
+                    }
+                })
+                .next()
         })?;
     if c::is_blank(&name) {
         return None;
@@ -239,7 +286,10 @@ pub fn parse_detail_page(html: &str) -> Option<DetailPage> {
         match th.as_deref() {
             Some("上课时间") => {
                 let m = c::regex_find_java_dollar(DETAIL_TIME_RE, &td);
-                let nodes = m.as_ref().map(|(_, groups, _, _)| parse_number_list(&groups[2])).unwrap_or_default();
+                let nodes = m
+                    .as_ref()
+                    .map(|(_, groups, _, _)| parse_number_list(&groups[2]))
+                    .unwrap_or_default();
                 pending_day = m
                     .as_ref()
                     .and_then(|(_, groups, _, _)| day_name_lookup(&groups[1]))
@@ -255,7 +305,10 @@ pub fn parse_detail_page(html: &str) -> Option<DetailPage> {
             }
             Some("上课周次") => {
                 if pending_valid {
-                    let weeks: Vec<i32> = parse_number_list(&td).into_iter().filter(|it| *it > 0).collect();
+                    let weeks: Vec<i32> = parse_number_list(&td)
+                        .into_iter()
+                        .filter(|it| *it > 0)
+                        .collect();
                     if !weeks.is_empty() && !pending_nodes.is_empty() {
                         for (first, last) in node_segments(&pending_nodes) {
                             blocks.push(DetailBlock {
@@ -276,7 +329,10 @@ pub fn parse_detail_page(html: &str) -> Option<DetailPage> {
     if blocks.is_empty() {
         return None;
     }
-    Some(DetailPage { course_name: name, blocks })
+    Some(DetailPage {
+        course_name: name,
+        blocks,
+    })
 }
 
 /// generateCourseList(:245-247)。
@@ -334,11 +390,17 @@ fn parse_json(source: &str) -> Option<Vec<Course>> {
     let list = extract_course_time_list(source)?;
     let mut result: Vec<Course> = Vec::new();
     for item in &list {
-        let Some(obj) = item.as_object() else { continue };
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
         let name = c::trim(&c::opt_string(obj, "courseName")).to_string();
         let place = c::trim(&c::opt_string(obj, "coursePlace")).to_string();
-        let Some(week_int) = opt_int_or_null(obj, "courseWeek") else { continue };
-        let Some(time_int) = opt_int_or_null(obj, "courseTime") else { continue };
+        let Some(week_int) = opt_int_or_null(obj, "courseWeek") else {
+            continue;
+        };
+        let Some(time_int) = opt_int_or_null(obj, "courseTime") else {
+            continue;
+        };
         if c::is_blank(&name) {
             continue;
         }
@@ -346,7 +408,9 @@ fn parse_json(source: &str) -> Option<Vec<Course>> {
         if weeks.is_empty() {
             continue;
         }
-        let Some((day, nodes)) = decode_time(time_int) else { continue };
+        let Some((day, nodes)) = decode_time(time_int) else {
+            continue;
+        };
         for (start_node, end_node) in node_segments(&nodes) {
             for &(sw, ew, ty) in &split_week_runs(&weeks) {
                 let mut course = Course::new(&name, &place, "", day, start_node, end_node, sw, ew);
@@ -376,7 +440,12 @@ fn extract_course_time_list(raw: &str) -> Option<Vec<Value>> {
             .map(Value::is_array)
             .unwrap_or(false)
     })?;
-    literal.value.as_object()?.get("courseTimeList")?.as_array().cloned()
+    literal
+        .value
+        .as_object()?
+        .get("courseTimeList")?
+        .as_array()
+        .cloned()
 }
 
 /// decodeWeeks(:328-339): 位图 bit=1 → 1-indexed 周次。
@@ -425,7 +494,9 @@ fn decode_time(time_int: i32) -> Option<(i32, Vec<i32>)> {
 fn parse_html(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     let table = ch::select(&doc, "table").into_iter().find(|table| {
-        ch::element_select(*table, "thead th").iter().any(|th| ch::text(*th).contains("节次/星期"))
+        ch::element_select(*table, "thead th")
+            .iter()
+            .any(|th| ch::text(*th).contains("节次/星期"))
             && !ch::element_select(*table, "a[href*=\"/course/coursetime/\"]").is_empty()
     });
     let Some(table) = table else {
@@ -433,7 +504,16 @@ fn parse_html(source: &str) -> Vec<Course> {
         for page in parse_detail_pages(source) {
             for block in &page.blocks {
                 for &(sw, ew, ty) in &split_week_runs(&block.weeks) {
-                    let mut course = Course::new(&page.course_name, &block.room, "", block.day, block.start_node, block.end_node, sw, ew);
+                    let mut course = Course::new(
+                        &page.course_name,
+                        &block.room,
+                        "",
+                        block.day,
+                        block.start_node,
+                        block.end_node,
+                        sw,
+                        ew,
+                    );
                     course.course_type = ty;
                     if !out.contains(&course) {
                         out.push(course);
@@ -456,7 +536,10 @@ fn parse_html(source: &str) -> Vec<Course> {
         if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&node) {
             continue;
         }
-        let cells: Vec<ElementRef<'_>> = ch::children(row).into_iter().filter(|it| it.value().name() == "td").collect();
+        let cells: Vec<ElementRef<'_>> = ch::children(row)
+            .into_iter()
+            .filter(|it| it.value().name() == "td")
+            .collect();
         for (index, cell) in cells.iter().enumerate() {
             let day = index as i32 + 1;
             if !(1..=7).contains(&day) {
@@ -465,7 +548,11 @@ fn parse_html(source: &str) -> Vec<Course> {
             for link in ch::element_select(*cell, "a[href*=\"/course/coursetime/\"]") {
                 let name = c::trim(&ch::text(link)).to_string();
                 let href = ch::attr(link, "href");
-                let id = id_re.captures(&href).ok().flatten().map(|m| m[1].to_string());
+                let id = id_re
+                    .captures(&href)
+                    .ok()
+                    .flatten()
+                    .map(|m| m[1].to_string());
                 if let Some(id) = id {
                     if !name.is_empty() {
                         let entry = (name, id, day, node);
@@ -479,8 +566,16 @@ fn parse_html(source: &str) -> Vec<Course> {
     }
     // NamedBlock(name, id, block) 平铺。
     let mut all_blocks: Vec<(String, String, DetailBlock)> = Vec::new();
-    for m in c::java_regex(DETAIL_SECTION_RE).captures_iter(source).filter_map(|m| m.ok()) {
-        let id = id_re.captures(&m[1]).ok().flatten().map(|g| g[1].to_string()).unwrap_or_default();
+    for m in c::java_regex(DETAIL_SECTION_RE)
+        .captures_iter(source)
+        .filter_map(|m| m.ok())
+    {
+        let id = id_re
+            .captures(&m[1])
+            .ok()
+            .flatten()
+            .map(|g| g[1].to_string())
+            .unwrap_or_default();
         for page in parse_detail_pages(&m[2]) {
             for block in page.blocks {
                 all_blocks.push((page.course_name.clone(), id.clone(), block));
@@ -491,8 +586,15 @@ fn parse_html(source: &str) -> Vec<Course> {
     let mut grouped: IndexMap<(String, i32, usize), Vec<i32>> = IndexMap::new();
     for (name, id, day, node) in &entries {
         for (index, (b_name, b_id, block)) in all_blocks.iter().enumerate() {
-            if b_id == id && b_name == name && block.day == *day && (block.start_node..=block.end_node).contains(node) {
-                grouped.entry((name.clone(), *day, index)).or_default().push(*node);
+            if b_id == id
+                && b_name == name
+                && block.day == *day
+                && (block.start_node..=block.end_node).contains(node)
+            {
+                grouped
+                    .entry((name.clone(), *day, index))
+                    .or_default()
+                    .push(*node);
             }
         }
     }
@@ -531,7 +633,10 @@ pub fn combine(grid_html: &str, details: &[(String, String)]) -> String {
 
 /// UcasDetailFetch.enrichWith(:36-50)纯编排面: 上限 50/逐页完整性校验/
 /// 任一失败整体 Err(HTTP fetchOne 宿主层记档, fetch 注入对位)。
-pub fn enrich_with(grid_html: &str, fetch: impl Fn(&str) -> Result<String, String>) -> Result<String, String> {
+pub fn enrich_with(
+    grid_html: &str,
+    fetch: impl Fn(&str) -> Result<String, String>,
+) -> Result<String, String> {
     let urls = extract_detail_urls(grid_html);
     if urls.is_empty() {
         return Ok(grid_html.to_string());

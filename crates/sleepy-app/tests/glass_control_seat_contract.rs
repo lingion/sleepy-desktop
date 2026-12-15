@@ -7,7 +7,7 @@ use sleepy_app::glass_host::pipeline::{
     assemble_full_pane_uniforms, tint_only_pane_shape, GlassPaneCallback,
 };
 use sleepy_app::render::nav::glass_control_seat;
-use sleepy_app::theme::palette::{light_scheme, dark_scheme};
+use sleepy_app::theme::palette::{dark_scheme, light_scheme};
 use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_glass::pipeline::wire::fallback_uniform;
 
@@ -31,7 +31,10 @@ fn glass_control_seat_dark_and_light_differ() {
     let light = glass_control_seat(&light_scheme(), false, 1.0, 1.0, PipelineTier::Full);
     let dark = glass_control_seat(&dark_scheme(), true, 1.0, 1.0, PipelineTier::Full);
     // regular 材质 tint 随深浅分叉(基线 LiquidGlassStyle.regular 暗色档不同 tint)。
-    assert_ne!(light.fallback.tint, dark.fallback.tint, "深浅材质 tint 应分叉");
+    assert_ne!(
+        light.fallback.tint, dark.fallback.tint,
+        "深浅材质 tint 应分叉"
+    );
 }
 
 #[test]
@@ -59,8 +62,14 @@ fn seat_capture_rt_size_multiplies_density_like_dock() {
     // dock_frame.rs:66-67 carrier = rect_dp × density; seat 捕获 RT 必须同域,
     // 否则 density=2 时 tessellate(ppp=2) 场景 72px 落 36px RT, 只覆盖左上四分之一。
     let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(36.0, 36.0));
-    assert_eq!(sleepy_app::glass_host::seat_frame::seat_capture_size_px(rect, 1.0), [36.0, 36.0]);
-    assert_eq!(sleepy_app::glass_host::seat_frame::seat_capture_size_px(rect, 2.0), [72.0, 72.0]);
+    assert_eq!(
+        sleepy_app::glass_host::seat_frame::seat_capture_size_px(rect, 1.0),
+        [36.0, 36.0]
+    );
+    assert_eq!(
+        sleepy_app::glass_host::seat_frame::seat_capture_size_px(rect, 2.0),
+        [72.0, 72.0]
+    );
 }
 
 #[test]
@@ -69,7 +78,11 @@ fn seat_uniform_atlas_and_sampling_follow_density() {
     // 采样步长 1/d=0.5 dp/texel, clamp 右/下 = 71.5(72-0.5), 与捕获 RT 同域。
     let seat = glass_control_seat(&light_scheme(), false, 1.0, 2.0, PipelineTier::BlurVibrancy);
     let f = &seat.fallback;
-    assert_eq!(f.size_shape, [72.0, 72.0, 36.0, 36.0], "atlas px = dp×density, pane 恒 dp");
+    assert_eq!(
+        f.size_shape,
+        [72.0, 72.0, 36.0, 36.0],
+        "atlas px = dp×density, pane 恒 dp"
+    );
     assert_eq!(f.sample[2], 0.5, "1/density dp/texel");
     assert_eq!(f.sample[3], 0.5);
     assert_eq!(f.clamp[2], 71.5, "clamp 右 = atlas-0.5");

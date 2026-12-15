@@ -54,9 +54,9 @@ fn parse_table(grid: ElementRef<'_>) -> Vec<Course> {
     // 任何行任何 cell 带 rowspan/colspan 且 toIntOrNull != 1 → 整表拒。
     let merged = rows.iter().any(|row| {
         ch::children(*row).into_iter().any(|cell| {
-            ["rowspan", "colspan"].iter().any(|attr| {
-                ch::has_attr(cell, attr) && c::to_int(&ch::attr(cell, attr)) != Some(1)
-            })
+            ["rowspan", "colspan"]
+                .iter()
+                .any(|attr| ch::has_attr(cell, attr) && c::to_int(&ch::attr(cell, attr)) != Some(1))
         })
     });
     if merged {
@@ -92,9 +92,8 @@ fn parse_table(grid: ElementRef<'_>) -> Vec<Course> {
                     .map(|el| c::trim(&ch::text(el)).to_string())
                     .unwrap_or_default();
                 for (first, last, parity) in &weeks {
-                    let mut course = Course::new(
-                        &name, &room, &teacher, day, node, node + 1, *first, *last,
-                    );
+                    let mut course =
+                        Course::new(&name, &room, &teacher, day, node, node + 1, *first, *last);
                     course.course_type = *parity;
                     out.push(course);
                 }
@@ -118,7 +117,11 @@ fn anchored(source: &str) -> bool {
 
 /// confidence(:45)。
 pub fn confidence(source: &str) -> i32 {
-    if anchored(source) { 100 } else { 0 }
+    if anchored(source) {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:46)。

@@ -8,7 +8,16 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::kingo;
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> Course {
+fn jc(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, from, to)
 }
 
@@ -32,7 +41,10 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
         .flat_map(|c| {
             (c.start_week..=c.end_week)
                 .filter(|w| c.course_type == 0 || w % 2 == c.course_type % 2)
-                .flat_map(|w| (c.start_node..=c.end_node).map(move |n| format!("{}|{}|{n}|{w}", c.name, c.day)))
+                .flat_map(|w| {
+                    (c.start_node..=c.end_node)
+                        .map(move |n| format!("{}|{}|{n}|{w}", c.name, c.day))
+                })
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -48,7 +60,10 @@ fn compact_nbsp_separators_retain_separate_course_teacher_weeks_and_room() {
         <div class="div1"><span class="xkinfo">&nbsp;</span></div>
         <div>离散数学&nbsp;张老师 1-8周[3-4节]&nbsp;&nbsp;教学楼201</div>
         </td></tr></table>"#;
-    assert_eq!(vec![jc("离散数学", "教学楼201", "张老师", 1, 3, 4, 1, 8)], gen(html));
+    assert_eq!(
+        vec![jc("离散数学", "教学楼201", "张老师", 1, 3, 4, 1, 8)],
+        gen(html)
+    );
 }
 
 #[test]
@@ -62,7 +77,11 @@ fn compact_marker_does_not_change_week_parsing_in_another_weekday_cell() {
     assert_eq!(2, courses.len());
     assert_eq!(
         typed(jc("普通课", "B202", "李老师", 2, 3, 4, 1, 7), 1),
-        courses.iter().find(|c| c.name == "普通课").expect("普通课").clone()
+        courses
+            .iter()
+            .find(|c| c.name == "普通课")
+            .expect("普通课")
+            .clone()
     );
 }
 
@@ -81,7 +100,10 @@ fn occupied_monday_cell_and_two_rowspan_gutters_preserve_tuesday_on_next_row() {
     let courses = gen(html);
     assert_eq!(2, courses.len());
     assert!(courses.contains(&jc("周一实验", "实验室甲", "教师甲", 1, 1, 4, 1, 8)));
-    assert!(courses.contains(&typed(jc("周二实验", "实验室乙", "教师乙", 2, 3, 4, 2, 10), 2)));
+    assert!(courses.contains(&typed(
+        jc("周二实验", "实验室乙", "教师乙", 2, 3, 4, 2, 10),
+        2
+    )));
 }
 
 #[test]
@@ -90,7 +112,10 @@ fn weekday_headers_determine_sunday_first_layout() {
         <tr class="H"><th colspan="2">时段</th><th>星期日</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th></tr>
         <tr><td>下午</td><td>第5节</td><td><div>周日实验<br>教师<br>3-9周[5节]<br>实验室</div></td>
             <td></td><td></td><td></td><td></td><td></td><td></td></tr></table>"#;
-    assert_eq!(vec![jc("周日实验", "实验室", "教师", 7, 5, 5, 3, 9)], gen(html));
+    assert_eq!(
+        vec![jc("周日实验", "实验室", "教师", 7, 5, 5, 3, 9)],
+        gen(html)
+    );
 }
 
 #[test]
@@ -106,23 +131,38 @@ fn kbdiv_takes_final_location_token_after_optional_metadata() {
 fn mytable_retains_explicitly_numbered_periods_above_thirty() {
     let html = r#"<table id="mytable"><tr><td></td><td><div>
         实验课<br>张老师<br>2-4周[31-32节]<br>A101</div></td></tr></table>"#;
-    assert_eq!(vec![jc("实验课", "A101", "张老师", 2, 31, 32, 2, 4)], gen(html));
+    assert_eq!(
+        vec![jc("实验课", "A101", "张老师", 2, 31, 32, 2, 4)],
+        gen(html)
+    );
 }
 
 #[test]
 fn format_two_retains_three_digit_explicit_period_and_credit() {
     let html = r#"<table><thead><tr><td>课程</td><td>教师</td><td>地点</td><td>周次</td><td>节次</td><td>学分</td></tr></thead>
         <tbody><tr><td>[C01]短训课</td><td>[T01]李老师</td><td>B202</td><td>3-5</td><td>周日[101节]</td><td>1.5</td></tr></tbody></table>"#;
-    assert_eq!(vec![credit(jc("短训课", "B202", "李老师", 7, 101, 101, 3, 5), 1.5)], gen(html));
+    assert_eq!(
+        vec![credit(
+            jc("短训课", "B202", "李老师", 7, 101, 101, 3, 5),
+            1.5
+        )],
+        gen(html)
+    );
 }
 
 #[test]
 fn invalid_explicit_period_numbers_do_not_become_courses() {
     for nodes in ["0", "-1", "32-31", "2147483648", "1-2147483648"] {
-        let html = format!(r#"<table id="mytable"><tr><td><div>
-            无效课<br>教师<br>1-2周[{nodes} 节]<br>A101</div></td></tr></table>"#);
+        let html = format!(
+            r#"<table id="mytable"><tr><td><div>
+            无效课<br>教师<br>1-2周[{nodes} 节]<br>A101</div></td></tr></table>"#
+        );
         let mut errors = Vec::new();
-        assert!(sleepy_core::wakeup::compat::kingo::parse_kingo_super_html(&html, &mut errors).is_empty(), "{nodes}");
+        assert!(
+            sleepy_core::wakeup::compat::kingo::parse_kingo_super_html(&html, &mut errors)
+                .is_empty(),
+            "{nodes}"
+        );
     }
 }
 
@@ -145,15 +185,27 @@ fn format_two_credit_source(value: Option<&str>, reordered: bool) -> String {
     }
     format!(
         "<table><thead><tr>{}</tr></thead><tbody><tr>{}</tr></tbody></table>",
-        columns.iter().map(|(h, _)| format!("<td>{h}</td>")).collect::<String>(),
-        columns.iter().map(|(_, v)| format!("<td>{v}</td>")).collect::<String>()
+        columns
+            .iter()
+            .map(|(h, _)| format!("<td>{h}</td>"))
+            .collect::<String>(),
+        columns
+            .iter()
+            .map(|(_, v)| format!("<td>{v}</td>"))
+            .collect::<String>()
     )
 }
 
 fn assert_format_two_import(html: &str, value: f32) {
-    let expected = vec![credit(typed(jc("高等数学", "A101", "张老师", 3, 3, 4, 1, 5), 1), value)];
+    let expected = vec![credit(
+        typed(jc("高等数学", "A101", "张老师", 3, 3, 4, 1, 5), 1),
+        value,
+    )];
     assert_eq!(expected, gen(html));
-    assert_eq!(expected, parser_for("kingo_new", html).expect("parserFor").courses);
+    assert_eq!(
+        expected,
+        parser_for("kingo_new", html).expect("parserFor").courses
+    );
     assert_eq!(expected, select_best(html, Some("kingo_new")).0);
 }
 
@@ -172,7 +224,15 @@ fn credit_follows_header_when_format_two_columns_move() {
 // >=0 闸滤成 0。core 归 core-4 所有权禁改, 断言保持基线期望原样, 控制器修复后解封。
 #[test]
 fn missing_blank_invalid_negative_and_nonfinite_credit_defaults_to_zero() {
-    for value in [None, Some(""), Some("invalid"), Some("-1"), Some("NaN"), Some("Infinity"), Some("1e99")] {
+    for value in [
+        None,
+        Some(""),
+        Some("invalid"),
+        Some("-1"),
+        Some("NaN"),
+        Some("Infinity"),
+        Some("1e99"),
+    ] {
         assert_format_two_import(&format_two_credit_source(value, false), 0.0);
     }
 }
@@ -180,8 +240,10 @@ fn missing_blank_invalid_negative_and_nonfinite_credit_defaults_to_zero() {
 // ══ JwKingoFormatTwoParityTest ══
 
 fn format_two_parity_source(parity: &str) -> String {
-    format!(r#"<table><thead><tr><td>课程</td><td>节次</td><td>周次</td><td>单双周</td></tr></thead>
-      <tbody><tr><td>[M01]每周实验</td><td>星期五[5-6节]</td><td>1-6,9-12</td><td>{parity}</td></tr></tbody></table>"#)
+    format!(
+        r#"<table><thead><tr><td>课程</td><td>节次</td><td>周次</td><td>单双周</td></tr></thead>
+      <tbody><tr><td>[M01]每周实验</td><td>星期五[5-6节]</td><td>1-6,9-12</td><td>{parity}</td></tr></tbody></table>"#
+    )
 }
 
 #[test]
@@ -194,19 +256,30 @@ fn non_parity_labels_preserve_every_listed_week() {
     for label in ["", "全", "全周", "每周", "无"] {
         let html = format_two_parity_source(label);
         assert_eq!(expected, occurrences(&gen(&html)), "{label}");
-        assert_eq!(expected, occurrences(&select_best(&html, Some("kingo_new")).0), "{label}");
+        assert_eq!(
+            expected,
+            occurrences(&select_best(&html, Some("kingo_new")).0),
+            "{label}"
+        );
     }
 }
 
 #[test]
 fn label_text_containing_odd_or_even_uses_that_parity_only() {
-    for (label, weeks) in [("单周", vec![1, 3, 5, 9, 11]), ("双周", vec![2, 4, 6, 10, 12])] {
+    for (label, weeks) in [
+        ("单周", vec![1, 3, 5, 9, 11]),
+        ("双周", vec![2, 4, 6, 10, 12]),
+    ] {
         let mut expected: Vec<String> = weeks
             .iter()
             .flat_map(|w| [format!("每周实验|5|5|{w}"), format!("每周实验|5|6|{w}")])
             .collect();
         expected.sort();
-        assert_eq!(expected, occurrences(&gen(&format_two_parity_source(label))), "{label}");
+        assert_eq!(
+            expected,
+            occurrences(&gen(&format_two_parity_source(label))),
+            "{label}"
+        );
     }
 }
 
@@ -218,7 +291,16 @@ fn mytable_four_line_without_head() {
         <td></td><td><div>高等数学<br>张三<br>1-16周[3-4节]<br>博学楼A-101</div></td></tr></table>"#;
     let c = gen(html);
     assert_eq!(1, c.len());
-    assert_eq!(("高等数学", 2, 3, 4, 16), (c[0].name.as_str(), c[0].day, c[0].start_node, c[0].end_node, c[0].end_week));
+    assert_eq!(
+        ("高等数学", 2, 3, 4, 16),
+        (
+            c[0].name.as_str(),
+            c[0].day,
+            c[0].start_node,
+            c[0].end_node,
+            c[0].end_week
+        )
+    );
 }
 
 #[test]
@@ -227,7 +309,15 @@ fn mytable_compact_xkinfo() {
         <div>大学物理<br>李四&nbsp;1-8周[5-6节]<br>实验楼201</div></td></tr></table>"#;
     let c = gen(html);
     assert_eq!(1, c.len());
-    assert_eq!(("大学物理", "李四", "实验楼201", 5), (c[0].name.as_str(), c[0].teacher.as_str(), c[0].room.as_str(), c[0].start_node));
+    assert_eq!(
+        ("大学物理", "李四", "实验楼201", 5),
+        (
+            c[0].name.as_str(),
+            c[0].teacher.as_str(),
+            c[0].room.as_str(),
+            c[0].start_node
+        )
+    );
 }
 
 // core-4 分叉封印: chain2 name/teacher 基线为 substringAfter(']') 单参
@@ -239,7 +329,15 @@ fn format_two_day_and_sections_share_cell() {
         <tbody><tr><td>算法</td><td>王五</td><td>教二</td><td>1-8</td><td>周三[3-4节]</td><td>单</td></tr></tbody></table>"#;
     let c = gen(html);
     assert_eq!(1, c.len());
-    assert_eq!(("算法", 3, 3, 1), (c[0].name.as_str(), c[0].day, c[0].start_node, c[0].course_type));
+    assert_eq!(
+        ("算法", 3, 3, 1),
+        (
+            c[0].name.as_str(),
+            c[0].day,
+            c[0].start_node,
+            c[0].course_type
+        )
+    );
 }
 
 #[test]
@@ -248,7 +346,15 @@ fn kbdiv_uses_row_and_last_seven_columns() {
         <td></td><td></td><td></td><td></td></tr></tbody></table>"#;
     let c = gen(html);
     assert_eq!(1, c.len());
-    assert_eq!(("数据结构", 3, 1, "教工301"), (c[0].name.as_str(), c[0].day, c[0].start_node, c[0].room.as_str()));
+    assert_eq!(
+        ("数据结构", 3, 1, "教工301"),
+        (
+            c[0].name.as_str(),
+            c[0].day,
+            c[0].start_node,
+            c[0].room.as_str()
+        )
+    );
 }
 
 #[test]
@@ -266,7 +372,10 @@ fn malformed_section_range_does_not_become_invented_course() {
         <div>有效课程<br>教师<br>1-8周[2节]<br>A102</div></td></tr></table>"#;
     let c = gen(html);
     assert_eq!(1, c.len());
-    assert_eq!(("有效课程", 2, 2), (c[0].name.as_str(), c[0].start_node, c[0].end_node));
+    assert_eq!(
+        ("有效课程", 2, 2),
+        (c[0].name.as_str(), c[0].start_node, c[0].end_node)
+    );
 }
 
 #[test]
@@ -289,7 +398,9 @@ fn generic_registry_prefers_new_layout() {
     let (courses, attempts) = select_best(html, None);
     assert_eq!("新课", courses[0].name);
     assert_eq!(1, courses.len());
-    assert!(attempts.iter().any(|a| a.ty.as_deref() == Some("kingo_new") && a.course_count == 1));
+    assert!(attempts
+        .iter()
+        .any(|a| a.ty.as_deref() == Some("kingo_new") && a.course_count == 1));
 }
 
 #[test]
@@ -302,7 +413,10 @@ fn generic_registry_preserves_legacy_zx_sparse_grid() {
     assert_eq!(zx, select_best(html, None).0);
     assert_eq!(zx, select_best(html, Some("kingo_zx")).0);
     assert_eq!(zx, select_best(html, Some("kingo_new")).0);
-    assert_eq!(zx, parser_for("kingo_new", html).expect("kingo_new").courses);
+    assert_eq!(
+        zx,
+        parser_for("kingo_new", html).expect("kingo_new").courses
+    );
 }
 
 #[test]
@@ -315,21 +429,33 @@ fn malformed_week_ranges_and_overflow_do_not_hide_following_course() {
     </td></tr></table>"#;
     let courses = gen(html);
     assert_eq!(2, courses.len());
-    assert!(courses.iter().all(|c| c.name == "有效课程" && c.start_node == 3 && c.end_node == 4));
-    assert!(courses.iter().any(|c| (c.start_week, c.end_week, c.course_type) == (1, 8, 1)));
-    assert!(courses.iter().any(|c| (c.start_week, c.end_week, c.course_type) == (10, 12, 2)));
+    assert!(courses
+        .iter()
+        .all(|c| c.name == "有效课程" && c.start_node == 3 && c.end_node == 4));
+    assert!(courses
+        .iter()
+        .any(|c| (c.start_week, c.end_week, c.course_type) == (1, 8, 1)));
+    assert!(courses
+        .iter()
+        .any(|c| (c.start_week, c.end_week, c.course_type) == (10, 12, 2)));
 }
 
 #[test]
 fn no_layout_gives_aggregate_error() {
-    let message = kingo::generate("<html><body></body></html>").expect_err("全链失败").to_string();
+    let message = kingo::generate("<html><body></body></html>")
+        .expect_err("全链失败")
+        .to_string();
     assert!(message.contains("chain1"));
     assert!(message.contains("chain2"));
     assert!(message.contains("chain3"));
     assert!(message.starts_with("JwKingoParser (新青果 super 2026-10) 全链降级失败:\n"));
     let out = parser_for("kingo_new", "<html><body></body></html>").expect("registered");
     assert!(out.courses.is_empty());
-    assert!(out.exception.as_deref().unwrap_or("").starts_with("IllegalStateException: JwKingoParser"));
+    assert!(out
+        .exception
+        .as_deref()
+        .unwrap_or("")
+        .starts_with("IllegalStateException: JwKingoParser"));
 }
 
 #[test]
@@ -355,20 +481,72 @@ fn mytable_seven_day_grid_with_gutter_and_rowspan() {
     let courses = gen(html);
     assert_eq!(10, courses.len());
     let get = |name: &str| courses.iter().find(|c| c.name == name).expect(name);
-    assert_eq!((1, 1, 2, "李秋缘", "1A18-523"), { let c = get("复变函数与积分变换"); (c.day, c.start_node, c.end_node, c.teacher.as_str(), c.room.as_str()) });
-    assert_eq!((7, 1, 2, "卢悦", ""), { let c = get("中华民族共同体概论"); (c.day, c.start_node, c.end_node, c.teacher.as_str(), c.room.as_str()) });
-    assert_eq!((1, 3, 4, 2, "语音实验室（4）"), { let c = get("大学英语卓越3"); (c.day, c.start_node, c.end_node, c.course_type, c.room.as_str()) });
-    assert_eq!((2, 3, 4, "刘阳", ""), { let c = get("公共体育3"); (c.day, c.start_node, c.end_node, c.teacher.as_str(), c.room.as_str()) });
-    assert_eq!((5, 5, 6, ""), { let c = get("大学物理实验（下）"); (c.day, c.start_node, c.end_node, c.room.as_str()) });
-    assert_eq!((6, 5, 6, "1A01-308（北侧）"), { let c = get("理论力学"); (c.day, c.start_node, c.end_node, c.room.as_str()) });
-    assert_eq!((2, 9, 10, "1A18-601"), { let c = get("电工与电子技术A（上）"); (c.day, c.start_node, c.end_node, c.room.as_str()) });
-    assert_eq!((7, 7, 8, ""), { let c = get("形势与政策"); (c.day, c.start_node, c.end_node, c.room.as_str()) });
+    assert_eq!((1, 1, 2, "李秋缘", "1A18-523"), {
+        let c = get("复变函数与积分变换");
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.teacher.as_str(),
+            c.room.as_str(),
+        )
+    });
+    assert_eq!((7, 1, 2, "卢悦", ""), {
+        let c = get("中华民族共同体概论");
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.teacher.as_str(),
+            c.room.as_str(),
+        )
+    });
+    assert_eq!((1, 3, 4, 2, "语音实验室（4）"), {
+        let c = get("大学英语卓越3");
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.course_type,
+            c.room.as_str(),
+        )
+    });
+    assert_eq!((2, 3, 4, "刘阳", ""), {
+        let c = get("公共体育3");
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.teacher.as_str(),
+            c.room.as_str(),
+        )
+    });
+    assert_eq!((5, 5, 6, ""), {
+        let c = get("大学物理实验（下）");
+        (c.day, c.start_node, c.end_node, c.room.as_str())
+    });
+    assert_eq!((6, 5, 6, "1A01-308（北侧）"), {
+        let c = get("理论力学");
+        (c.day, c.start_node, c.end_node, c.room.as_str())
+    });
+    assert_eq!((2, 9, 10, "1A18-601"), {
+        let c = get("电工与电子技术A（上）");
+        (c.day, c.start_node, c.end_node, c.room.as_str())
+    });
+    assert_eq!((7, 7, 8, ""), {
+        let c = get("形势与政策");
+        (c.day, c.start_node, c.end_node, c.room.as_str())
+    });
 }
 
 // ══ JwKingoTdRoutingTest ══
 
 fn assert_all_import_paths(html: &str, expected: &[Course]) {
-    for courses in [gen(html), select_best(html, Some("kingo_new")).0, select_best(html, None).0] {
+    for courses in [
+        gen(html),
+        select_best(html, Some("kingo_new")).0,
+        select_best(html, None).0,
+    ] {
         assert_eq!(expected.len(), courses.len());
         for course in expected {
             assert!(courses.contains(course));
@@ -385,10 +563,13 @@ fn td_class_and_occupied_rowspan_columns_preserve_monday_and_tuesday() {
             <td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td></tr>
         <tr><td class="td"><div>周二实验<br>教师乙<br>2-10双[3-4节]<br>实验室乙</div></td>
             <td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td></tr></table>"#;
-    assert_all_import_paths(html, &[
-        jc("周一实验", "实验室甲", "教师甲", 1, 1, 4, 1, 8),
-        typed(jc("周二实验", "实验室乙", "教师乙", 2, 3, 4, 2, 10), 2),
-    ]);
+    assert_all_import_paths(
+        html,
+        &[
+            jc("周一实验", "实验室甲", "教师甲", 1, 1, 4, 1, 8),
+            typed(jc("周二实验", "实验室乙", "教师乙", 2, 3, 4, 2, 10), 2),
+        ],
+    );
 }
 
 #[test]
@@ -398,10 +579,13 @@ fn td_class_cannot_override_sunday_first_weekday_headers() {
         <tr><td>下午</td><td>第5节</td><td class="td"><div>周日实验<br>教师甲<br>3-9周[5节]<br>实验室甲</div></td>
             <td class="td"><div>周一实验<br>教师乙<br>2-8周[5节]<br>实验室乙</div></td>
             <td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td></tr></table>"#;
-    assert_all_import_paths(html, &[
-        jc("周日实验", "实验室甲", "教师甲", 7, 5, 5, 3, 9),
-        jc("周一实验", "实验室乙", "教师乙", 1, 5, 5, 2, 8),
-    ]);
+    assert_all_import_paths(
+        html,
+        &[
+            jc("周日实验", "实验室甲", "教师甲", 7, 5, 5, 3, 9),
+            jc("周一实验", "实验室乙", "教师乙", 1, 5, 5, 2, 8),
+        ],
+    );
 }
 
 #[test]
@@ -411,10 +595,13 @@ fn one_legacy_compatible_block_does_not_suppress_modern_block_without_room() {
         <tr><td class="td"><div>有教室课程<br>教师甲<br>1-8周[1-2节]<br>A101</div></td>
             <td class="td"><div>待定教室课程<br>教师乙<br>1-8周[3-4节]</div></td>
             <td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td><td class="td"></td></tr></table>"#;
-    assert_all_import_paths(html, &[
-        jc("有教室课程", "A101", "教师甲", 1, 1, 2, 1, 8),
-        jc("待定教室课程", "", "教师乙", 2, 3, 4, 1, 8),
-    ]);
+    assert_all_import_paths(
+        html,
+        &[
+            jc("有教室课程", "A101", "教师甲", 1, 1, 2, 1, 8),
+            jc("待定教室课程", "", "教师乙", 2, 3, 4, 1, 8),
+        ],
+    );
 }
 
 // ══ JwKingoTeachingArrangementTest ══
@@ -428,13 +615,19 @@ fn five_weekday_kbdiv_retains_cells_instead_of_requiring_weekend() {
 #[test]
 fn kbdiv_separates_final_timing_parentheses_from_course_name_parentheses() {
     let html = r#"<table id="kbDiv"><tbody><tr><td>高等数学(下)(1-8 A101)</td><td></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table>"#;
-    assert_eq!(vec![jc("高等数学(下)", "A101", "", 1, 1, 1, 1, 8)], gen(html));
+    assert_eq!(
+        vec![jc("高等数学(下)", "A101", "", 1, 1, 1, 1, 8)],
+        gen(html)
+    );
 }
 
 #[test]
 fn kbdiv_preserves_course_name_with_numeric_suffix_parentheses() {
     let html = r#"<table id="kbDiv"><tbody><tr><td>大学英语(2)(1-16周 A101)</td><td></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table>"#;
-    assert_eq!(vec![jc("大学英语(2)", "A101", "", 1, 1, 1, 1, 16)], gen(html));
+    assert_eq!(
+        vec![jc("大学英语(2)", "A101", "", 1, 1, 1, 1, 16)],
+        gen(html)
+    );
 }
 
 #[test]
@@ -450,15 +643,54 @@ fn kbdiv_splits_multiple_courses_in_one_cell_and_propagates_trailing_parity() {
             <td>电力电子技术(3-4,8-11,13-18单周 3213电力电子技术实验室) 电力电子技术(6-8,11-16双周 3213电力电子技术实验室) 电力电子技术(7 3213电力电子技术实验室)</td>
             <td></td><td></td></tr></tbody></table>"#;
     let courses = gen(html);
-    let mon3: Vec<&Course> = courses.iter().filter(|c| c.day == 1 && c.start_node == 3).collect();
+    let mon3: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.day == 1 && c.start_node == 3)
+        .collect();
     assert_eq!(6, mon3.len());
-    assert!(mon3.iter().all(|c| c.name == "电力电子技术" && c.room == "3213电力电子技术实验室"));
-    assert_eq!(vec![(3, 4), (8, 11), (13, 18)], mon3.iter().filter(|c| c.course_type == 2).map(|c| (c.start_week, c.end_week)).collect::<Vec<_>>());
-    assert_eq!(vec![(3, 4), (8, 11), (13, 18)], mon3.iter().filter(|c| c.course_type == 1).map(|c| (c.start_week, c.end_week)).collect::<Vec<_>>());
-    let thu1: Vec<Course> = courses.iter().filter(|c| c.day == 4 && c.start_node == 1).cloned().collect();
-    assert_eq!(vec![typed(jc("电力电子技术", "3213电力电子技术实验室", "", 4, 1, 1, 6, 17), 2)], thu1);
-    assert_eq!(7, courses.iter().filter(|c| c.day == 4 && c.start_node == 3).count());
-    assert_eq!(6, courses.iter().filter(|c| c.day == 5 && c.start_node == 3).count());
+    assert!(mon3
+        .iter()
+        .all(|c| c.name == "电力电子技术" && c.room == "3213电力电子技术实验室"));
+    assert_eq!(
+        vec![(3, 4), (8, 11), (13, 18)],
+        mon3.iter()
+            .filter(|c| c.course_type == 2)
+            .map(|c| (c.start_week, c.end_week))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![(3, 4), (8, 11), (13, 18)],
+        mon3.iter()
+            .filter(|c| c.course_type == 1)
+            .map(|c| (c.start_week, c.end_week))
+            .collect::<Vec<_>>()
+    );
+    let thu1: Vec<Course> = courses
+        .iter()
+        .filter(|c| c.day == 4 && c.start_node == 1)
+        .cloned()
+        .collect();
+    assert_eq!(
+        vec![typed(
+            jc("电力电子技术", "3213电力电子技术实验室", "", 4, 1, 1, 6, 17),
+            2
+        )],
+        thu1
+    );
+    assert_eq!(
+        7,
+        courses
+            .iter()
+            .filter(|c| c.day == 4 && c.start_node == 3)
+            .count()
+    );
+    assert_eq!(
+        6,
+        courses
+            .iter()
+            .filter(|c| c.day == 5 && c.start_node == 3)
+            .count()
+    );
 }
 
 // ══ JwCompatKingoNodeBoundsTest ══
@@ -472,17 +704,26 @@ fn bounds_grid(content: &str) -> String {
 }
 
 fn bounds_expected(first: i32, last: i32) -> Vec<Course> {
-    vec![typed(jc("高节次实验", "B202", "李老师", 2, first, last, 1, 7), 1)]
+    vec![typed(
+        jc("高节次实验", "B202", "李老师", 2, first, last, 1, 7),
+        1,
+    )]
 }
 
 #[test]
 fn mytable_retains_thirty_first_section() {
-    assert_eq!(bounds_expected(31, 31), gen(&bounds_grid(&bounds_block("高节次实验", "31节"))));
+    assert_eq!(
+        bounds_expected(31, 31),
+        gen(&bounds_grid(&bounds_block("高节次实验", "31节")))
+    );
 }
 
 #[test]
 fn mytable_retains_three_digit_boundary_range() {
-    assert_eq!(bounds_expected(365, 366), gen(&bounds_grid(&bounds_block("高节次实验", "365-366节"))));
+    assert_eq!(
+        bounds_expected(365, 366),
+        gen(&bounds_grid(&bounds_block("高节次实验", "365-366节")))
+    );
 }
 
 // core-4 分叉封印: 同上 chain2 sa 单参语义分叉(无 ] 前缀课程被丢行)。
@@ -490,7 +731,10 @@ fn mytable_retains_three_digit_boundary_range() {
 fn format_two_retains_high_sections_and_credit() {
     let html = r#"<table><thead><tr><th>课程</th><th>教师</th><th>地点</th><th>周次</th><th>节次</th><th>单双周</th><th>学分</th></tr></thead>
         <tbody><tr><td>高节次实验</td><td>李老师</td><td>B202</td><td>1-7</td><td>周二[100-101节]</td><td>单</td><td>2.5</td></tr></tbody></table>"#;
-    assert_eq!(vec![credit(bounds_expected(100, 101).remove(0), 2.5)], gen(html));
+    assert_eq!(
+        vec![credit(bounds_expected(100, 101).remove(0), 2.5)],
+        gen(html)
+    );
 }
 
 #[test]
@@ -514,7 +758,10 @@ fn invalid_explicit_sections_never_default_and_do_not_hide_later_course() {
 
 #[test]
 fn source_evening_label_keeps_its_ninth_section_meaning() {
-    assert_eq!(bounds_expected(9, 9), gen(&bounds_grid(&bounds_block("高节次实验", "傍晚"))));
+    assert_eq!(
+        bounds_expected(9, 9),
+        gen(&bounds_grid(&bounds_block("高节次实验", "傍晚")))
+    );
 }
 
 // ══ JwTaskActivityRoutingTest ══
@@ -553,9 +800,15 @@ fn four_argument_invented_shape_cannot_produce_plausible_timetable() {
 #[test]
 fn kingo_confidence_and_features_match_baseline_anchors() {
     assert_eq!(95, kingo::confidence("<table id='kbDiv'></table>"));
-    assert_eq!(93, kingo::confidence("<table><thead><tr><td>课程</td><td>节次</td><td>周一</td></tr></thead></table>"));
+    assert_eq!(
+        93,
+        kingo::confidence(
+            "<table><thead><tr><td>课程</td><td>节次</td><td>周一</td></tr></thead></table>"
+        )
+    );
     assert_eq!(91, kingo::confidence("<table id=\"mytable\"></table>"));
     assert_eq!(90, kingo::confidence("<div>ScheduleTaskBean</div>"));
     assert_eq!(0, kingo::confidence("<html></html>"));
-    assert!(kingo::matched_features("<div>kingosoft kbDiv</div>").contains(&"marker=kingosoft".to_string()));
+    assert!(kingo::matched_features("<div>kingosoft kbDiv</div>")
+        .contains(&"marker=kingosoft".to_string()));
 }

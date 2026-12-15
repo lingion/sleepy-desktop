@@ -17,8 +17,8 @@ use sleepy_core::wakeup::compat::html as ch;
 
 use crate::course::Course;
 use crate::orgjson;
-use crate::script::source::{script_elements, ScriptSource};
 use crate::script::grammar;
+use crate::script::source::{script_elements, ScriptSource};
 use crate::week_ranges::school_week_ranges;
 
 use super::common as c;
@@ -28,11 +28,63 @@ const ENDS: [i32; 7] = [0, 2, 5, 7, 9, 11, 14];
 
 /// courseKinds(:20-24): 教务统计课程类型词表, 教师段过滤用。
 const COURSE_KINDS: [&str; 57] = [
-    "任选", "专必", "通必", "公共基础必修课", "学科基础必修课", "公共基础选修课", "学科基础选修课",
-    "限选", "实践", "实践选修", "必修课", "选修课", "必修", "选修", "专基", "专选", "公必", "公选", "义修", "选", "必", "主干",
-    "专限", "公基", "值班", "通选", "思政必", "思政选", "自基必", "自基选", "语技必", "语技选", "体育必", "体育选", "专业基础课",
-    "双创必", "双创选", "新生必", "新生选", "学科必修", "学科选修", "通识必修", "通识选修", "公共基础", "第二课堂", "学科实践",
-    "专业实践", "专业必修", "辅修", "专业选修", "外语", "方向", "专业必修课", "全选", "专业", "学必", "学选",
+    "任选",
+    "专必",
+    "通必",
+    "公共基础必修课",
+    "学科基础必修课",
+    "公共基础选修课",
+    "学科基础选修课",
+    "限选",
+    "实践",
+    "实践选修",
+    "必修课",
+    "选修课",
+    "必修",
+    "选修",
+    "专基",
+    "专选",
+    "公必",
+    "公选",
+    "义修",
+    "选",
+    "必",
+    "主干",
+    "专限",
+    "公基",
+    "值班",
+    "通选",
+    "思政必",
+    "思政选",
+    "自基必",
+    "自基选",
+    "语技必",
+    "语技选",
+    "体育必",
+    "体育选",
+    "专业基础课",
+    "双创必",
+    "双创选",
+    "新生必",
+    "新生选",
+    "学科必修",
+    "学科选修",
+    "通识必修",
+    "通识选修",
+    "公共基础",
+    "第二课堂",
+    "学科实践",
+    "专业实践",
+    "专业必修",
+    "辅修",
+    "专业选修",
+    "外语",
+    "方向",
+    "专业必修课",
+    "全选",
+    "专业",
+    "学必",
+    "学选",
 ];
 
 /// coordinate(:26): JS_IDENTIFIER_PATH 插值展开, a[1-6]_[1-7]。
@@ -50,7 +102,10 @@ fn coordinate_regex() -> &'static Regex {
 /// scripts(:27-30): HTML 则每 script 元素一个源, 否则整串单源。
 fn scripts_of(source: &str) -> Vec<ScriptSource> {
     if grammar::kotlin_trim_start(source).starts_with('<') {
-        script_elements(source).into_iter().map(|body| ScriptSource::new(&body)).collect()
+        script_elements(source)
+            .into_iter()
+            .map(|body| ScriptSource::new(&body))
+            .collect()
     } else {
         vec![ScriptSource::new(source)]
     }
@@ -84,7 +139,10 @@ struct Semester {
 /// calendar::thu::semester_data 单点校验(整数性/界/冲突 moves)。
 fn semester(json: Option<&str>) -> Option<Semester> {
     let Some(json) = json else {
-        return Some(Semester { weeks: 16, moves: Vec::new() });
+        return Some(Semester {
+            weeks: 16,
+            moves: Vec::new(),
+        });
     };
     let root = orgjson::strict_object(json)?;
     let (weeks, moves) = crate::calendar::thu::semester_data(&root)?;
@@ -98,12 +156,18 @@ pub fn valid_semester_data(raw: &str) -> bool {
 
 /// hasCoordinateSchema(:31)。
 pub fn has_coordinate_schema(source: &str) -> bool {
-    scripts_of(source).iter().any(|s| !s.matches_regex(coordinate_regex()).is_empty())
+    scripts_of(source)
+        .iter()
+        .any(|s| !s.matches_regex(coordinate_regex()).is_empty())
 }
 
 /// confidence(:32): schema 100 否则 0。
 pub fn confidence(source: &str) -> i32 {
-    if has_coordinate_schema(source) { 100 } else { 0 }
+    if has_coordinate_schema(source) {
+        100
+    } else {
+        0
+    }
 }
 
 /// decode(:292-312): 首尾同引号字符串字面量, UTF-16 索引;
@@ -224,12 +288,15 @@ fn metadata(scripts: &[ScriptSource]) -> Vec<Metadata> {
             }
         }
     }
-    let has_label = |field: &str, label: &str| decode(field).map(|d| d.contains(label)).unwrap_or(false);
+    let has_label =
+        |field: &str, label: &str| decode(field).map(|d| d.contains(label)).unwrap_or(false);
     let schemas: Vec<&Vec<String>> = arrays
         .iter()
         .filter(|fields| {
             fields.iter().any(|f| has_label(f, "课程名"))
-                && fields.iter().any(|f| has_label(f, "任课教师") || has_label(f, "选课文字说明"))
+                && fields
+                    .iter()
+                    .any(|f| has_label(f, "任课教师") || has_label(f, "选课文字说明"))
         })
         .collect();
     let mut out: Vec<Metadata> = Vec::new();
@@ -253,12 +320,23 @@ fn metadata(scripts: &[ScriptSource]) -> Vec<Metadata> {
             if fields.len() != columns.len() {
                 continue;
             }
-            let Some(key) = name_idx.and_then(|i| fields.get(i)).filter(|k| !c::is_blank(k)) else { continue };
+            let Some(key) = name_idx
+                .and_then(|i| fields.get(i))
+                .filter(|k| !c::is_blank(k))
+            else {
+                continue;
+            };
             let meta = Metadata {
                 name: text(key),
                 id: identifier(key),
-                teacher: teacher_idx.and_then(|i| fields.get(i)).cloned().unwrap_or_default(),
-                note: note_idx.and_then(|i| fields.get(i)).cloned().unwrap_or_default(),
+                teacher: teacher_idx
+                    .and_then(|i| fields.get(i))
+                    .cloned()
+                    .unwrap_or_default(),
+                note: note_idx
+                    .and_then(|i| fields.get(i))
+                    .cloned()
+                    .unwrap_or_default(),
             };
             if !out.contains(&meta) {
                 out.push(meta);
@@ -306,18 +384,30 @@ fn week_slots(raw: &str, count: i32) -> Option<Vec<(i32, i32, i32)>> {
         "全周" => vec![(1, count, 0)],
         "前八周" => vec![(1, count.min(8), 0)],
         "后八周" => {
-            if count >= 9 { vec![(9, count, 0)] } else { vec![] }
+            if count >= 9 {
+                vec![(9, count, 0)]
+            } else {
+                vec![]
+            }
         }
         "单周" => vec![(1, count, 1)],
         "双周" => {
-            if count >= 2 { vec![(2, count, 2)] } else { vec![] }
+            if count >= 2 {
+                vec![(2, count, 2)]
+            } else {
+                vec![]
+            }
         }
         _ => school_week_ranges(trimmed, true),
     };
     let out: Vec<(i32, i32, i32)> = slots
         .into_iter()
         .filter_map(|(first, last, kind)| {
-            let adjusted = if kind != 0 && first % 2 != kind % 2 { first + 1 } else { first };
+            let adjusted = if kind != 0 && first % 2 != kind % 2 {
+                first + 1
+            } else {
+                first
+            };
             (adjusted <= last).then_some((adjusted, last, kind))
         })
         .collect();
@@ -344,7 +434,9 @@ fn clock(raw: &str) -> Option<String> {
     let trimmed = grammar::kotlin_trim(raw);
     let parts: Vec<&str> = trimmed.split(':').collect();
     if parts.len() != 2
-        || parts.iter().any(|p| p.is_empty() || p.encode_utf16().any(|u| !grammar::char_is_java_digit(u)))
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || p.encode_utf16().any(|u| !grammar::char_is_java_digit(u)))
     {
         return None;
     }
@@ -355,11 +447,20 @@ fn clock(raw: &str) -> Option<String> {
 
 /// emit(:122-165): metadata 按 id/唯一名裁决; 非特型课 params 末位可识别周段
 /// 权威, 其后为教室, 其前滤课程类型词后为教师; moves 非空走集合搬移。
-fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semester) -> Option<Vec<Course>> {
+fn emit(
+    p: &Pending,
+    big: i32,
+    day: i32,
+    metadata: &[Metadata],
+    semester: &Semester,
+) -> Option<Vec<Course>> {
     if c::is_blank(&p.name) {
         return None;
     }
-    let by_id: Vec<&Metadata> = metadata.iter().filter(|m| !c::is_blank(&p.id) && m.id == p.id).collect();
+    let by_id: Vec<&Metadata> = metadata
+        .iter()
+        .filter(|m| !c::is_blank(&p.id) && m.id == p.id)
+        .collect();
     let by_name: Vec<&Metadata> = metadata.iter().filter(|m| m.name == p.name).collect();
     let info = if by_id.len() == 1 {
         by_id[0].clone()
@@ -372,7 +473,10 @@ fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semes
     let mut room = p.room.clone();
     let mut week_text = p.weeks.clone();
     if !p.special {
-        let week_index = p.params.iter().rposition(|it| known_weeks(it, semester.weeks).is_some())?;
+        let week_index = p
+            .params
+            .iter()
+            .rposition(|it| known_weeks(it, semester.weeks).is_some())?;
         week_text = p.params[week_index].clone();
         room = p.params[week_index + 1..]
             .iter()
@@ -385,12 +489,20 @@ fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semes
             .filter(|it| !COURSE_KINDS.contains(&it.as_str()) && !c::is_blank(it))
             .collect();
         if !before.is_empty() {
-            teacher = before.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("；");
+            teacher = before
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join("；");
         }
     }
     let weeks = known_weeks(&week_text, semester.weeks)?;
     let (start_time, end_time) = if !c::is_blank(&p.time) {
-        let time = p.time.replace('：', ":").replace('～', "-").replace('~', "-");
+        let time = p
+            .time
+            .replace('：', ":")
+            .replace('～', "-")
+            .replace('~', "-");
         let time = grammar::kotlin_trim(&time);
         let parts: Vec<&str> = time.split('-').collect();
         if parts.len() != 2 {
@@ -424,7 +536,12 @@ fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semes
     };
     if semester.moves.is_empty() {
         let slots = week_slots(&week_text, semester.weeks)?;
-        return Some(slots.iter().map(|(first, last, kind)| make(day, *first, *last, *kind)).collect());
+        return Some(
+            slots
+                .iter()
+                .map(|(first, last, kind)| make(day, *first, *last, *kind))
+                .collect(),
+        );
     }
     let original: HashSet<(i32, i32)> = weeks.iter().map(|w| (*w, day)).collect();
     let destinations: HashSet<(i32, i32)> = semester
@@ -433,8 +550,11 @@ fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semes
         .filter(|(_, target)| target.0 > 0)
         .map(|(_, target)| *target)
         .collect();
-    let moves_map: IndexMap<(i32, i32), (i32, i32)> =
-        semester.moves.iter().map(|(coord, target)| (*coord, *target)).collect();
+    let moves_map: IndexMap<(i32, i32), (i32, i32)> = semester
+        .moves
+        .iter()
+        .map(|(coord, target)| (*coord, *target))
+        .collect();
     let mut occurrences: HashSet<(i32, i32)> = original
         .iter()
         .filter(|coord| !destinations.contains(coord) && !moves_map.contains_key(*coord))
@@ -453,7 +573,9 @@ fn emit(p: &Pending, big: i32, day: i32, metadata: &[Metadata], semester: &Semes
         by_day
             .into_iter()
             .flat_map(|(weekday, values)| {
-                contiguous(&values).into_iter().map(move |(first, last)| make(weekday, first, last, 0))
+                contiguous(&values)
+                    .into_iter()
+                    .map(move |(first, last)| make(weekday, first, last, 0))
             })
             .collect(),
     )
@@ -467,7 +589,9 @@ pub fn generate(source: &str, semester_json: Option<&str>) -> Vec<Course> {
 /// generateCourseList + skippedCourseCount 快照(registry matchedFeatures 消费)。
 pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Course>, i32) {
     let mut skipped = 0i32;
-    let Some(semester) = semester(semester_json) else { return (Vec::new(), 0) };
+    let Some(semester) = semester(semester_json) else {
+        return (Vec::new(), 0);
+    };
     let scripts = scripts_of(source);
     let metadata = metadata(&scripts);
     let mut result: Vec<Course> = Vec::new();
@@ -484,7 +608,8 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                 .collect();
             from = sink.range.end;
             // detailGroups(:46-48): 非 main 且解码值以 ；/; 起头的缓冲, 按 target 分组保序。
-            let mut detail_groups: IndexMap<String, Vec<&crate::script::source::Assignment>> = IndexMap::new();
+            let mut detail_groups: IndexMap<String, Vec<&crate::script::source::Assignment>> =
+                IndexMap::new();
             for item in &operations {
                 if item.target == main {
                     continue;
@@ -496,7 +621,10 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                     })
                     .unwrap_or(false);
                 if starts_semicolon {
-                    detail_groups.entry(item.target.clone()).or_default().push(item);
+                    detail_groups
+                        .entry(item.target.clone())
+                        .or_default()
+                        .push(item);
                 }
             }
             let referenced: HashSet<String> = operations
@@ -512,7 +640,8 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                             .map(|v| {
                                 let rendered = text(&v);
                                 let param = grammar::kotlin_trim(
-                                    grammar::kotlin_trim_start(&rendered).trim_start_matches(['；', ';']),
+                                    grammar::kotlin_trim_start(&rendered)
+                                        .trim_start_matches(['；', ';']),
                                 );
                                 known_weeks(param, semester.weeks).is_some()
                             })
@@ -521,7 +650,10 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                 })
                 .map(|(key, _)| key)
                 .collect();
-            let intersect: Vec<&String> = detail_groups.keys().filter(|k| referenced.contains(*k)).collect();
+            let intersect: Vec<&String> = detail_groups
+                .keys()
+                .filter(|k| referenced.contains(*k))
+                .collect();
             let detail: Option<String> = if intersect.len() == 1 {
                 Some(intersect[0].clone())
             } else if with_weeks.len() == 1 {
@@ -535,7 +667,9 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
             let mut active = false;
             let mut inherited = false;
             for item in &operations {
-                let Some(value) = decode(&item.expression) else { continue };
+                let Some(value) = decode(&item.expression) else {
+                    continue;
+                };
                 if detail.as_deref() == Some(item.target.as_str()) {
                     if !c::is_blank(&pending.name) {
                         if inherited {
@@ -557,7 +691,11 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                     if active {
                         skipped += 1;
                     }
-                    pending = Pending { id: identifier(&value), special: true, ..Default::default() };
+                    pending = Pending {
+                        id: identifier(&value),
+                        special: true,
+                        ..Default::default()
+                    };
                     active = true;
                     inherited = false;
                     let doc = Html::parse_fragment(&value);
@@ -572,7 +710,9 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                     if !detail_text.contains('(') || !detail_text.ends_with(')') {
                         continue;
                     }
-                    let (prefix, after) = detail_text.split_once('(').unwrap_or(("", detail_text.as_str()));
+                    let (prefix, after) = detail_text
+                        .split_once('(')
+                        .unwrap_or(("", detail_text.as_str()));
                     let prefix = grammar::kotlin_trim(prefix);
                     let inner = &after[..after.len() - 1];
                     let mut rooms: Vec<String> = Vec::new();
@@ -588,7 +728,11 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                     pending.room = format!(
                         "{}{}",
                         rooms.join("；"),
-                        if !prefix.is_empty() { format!("({prefix})") } else { String::new() }
+                        if !prefix.is_empty() {
+                            format!("({prefix})")
+                        } else {
+                            String::new()
+                        }
                     );
                 } else if value.contains("<a ") {
                     if active {
@@ -601,14 +745,19 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
                             inherited = true;
                         }
                         None => {
-                            pending = Pending { id, ..Default::default() };
+                            pending = Pending {
+                                id,
+                                ..Default::default()
+                            };
                             inherited = false;
                         }
                     }
                     active = true;
                 } else if value.contains("<b>") {
                     let doc = Html::parse_fragment(&value);
-                    pending.name = ch::select_first(&doc, "b").map(|b| ch::text(b)).unwrap_or_default();
+                    pending.name = ch::select_first(&doc, "b")
+                        .map(|b| ch::text(b))
+                        .unwrap_or_default();
                 } else if item.operator == "=" && c::is_blank(&value) {
                     if active {
                         skipped += 1;
@@ -632,10 +781,18 @@ pub fn generate_counted(source: &str, semester_json: Option<&str>) -> (Vec<Cours
             }
         }
         // 尾窗(:105-117): 最后 sink 之后 main 缓冲的截断候选计数。
-        let mains: HashSet<String> = sinks.iter().map(|m| grammar::collapse_java_s(m.group(3))).collect();
+        let mains: HashSet<String> = sinks
+            .iter()
+            .map(|m| grammar::collapse_java_s(m.group(3)))
+            .collect();
         let mut truncated = false;
-        for item in assignments.iter().filter(|a| a.start >= from && mains.contains(&a.target)) {
-            let Some(value) = decode(&item.expression) else { continue };
+        for item in assignments
+            .iter()
+            .filter(|a| a.start >= from && mains.contains(&a.target))
+        {
+            let Some(value) = decode(&item.expression) else {
+                continue;
+            };
             if value.contains("<a ") {
                 if truncated {
                     skipped += 1;

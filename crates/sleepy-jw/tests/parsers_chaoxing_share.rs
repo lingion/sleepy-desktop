@@ -13,18 +13,34 @@ fn typed(mut course: Course, ty: i32) -> Course {
     course
 }
 
-fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> Course {
+fn jc(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, from, to)
 }
 
 fn assert_routes(source: &str, expected: Vec<Course>) {
-    assert_eq!(expected, parser_for("chaoxing_share", source).expect("parserFor").courses);
+    assert_eq!(
+        expected,
+        parser_for("chaoxing_share", source)
+            .expect("parserFor")
+            .courses
+    );
     assert_eq!(expected, select_best(source, Some("chaoxing_share")).0);
 }
 
 #[test]
 fn share_url_is_recognized_independently_of_academic_tenant_domains() {
-    assert!(chaoxing_share::is_share_url("https://kb.chaoxing.com/curriculum/share.html?id=sample"));
+    assert!(chaoxing_share::is_share_url(
+        "https://kb.chaoxing.com/curriculum/share.html?id=sample"
+    ));
     for url in [
         "https://kb.chaoxing.com.evil.test/share.html?id=x",
         "https://example.test/?next=https://kb.chaoxing.com/share.html?id=x",
@@ -40,9 +56,14 @@ fn fetch_js_constant_matches_baseline_byte_for_byte() {
     // (b356e2349) 内 FETCH_JS raw string 逐字 python 导出的第二份快照,
     // 与实现侧常量消费的 chaoxing_share_fetch.js 夹具来源分离,
     // 任一侧偏离基线原文即可检出。
-    let baseline_blob = include_str!("../../../tests/fixtures/android/jw/fixtures/chaoxing_share_fetch_baseline_blob.js");
+    let baseline_blob = include_str!(
+        "../../../tests/fixtures/android/jw/fixtures/chaoxing_share_fetch_baseline_blob.js"
+    );
     assert_eq!(baseline_blob, chaoxing_share::FETCH_JS);
-    assert_eq!(r"^https?://kb\.chaoxing\.com/[^?#]*\.html\?[^#]+(?:#.*)?$", chaoxing_share::URL_PATTERN);
+    assert_eq!(
+        r"^https?://kb\.chaoxing\.com/[^?#]*\.html\?[^#]+(?:#.*)?$",
+        chaoxing_share::URL_PATTERN
+    );
 }
 
 #[test]
@@ -67,7 +88,10 @@ fn repeated_weekly_fetch_rows_do_not_duplicate_lessons_or_merge_changed_rooms() 
     let b = r#"{"name":"实验","dayOfWeek":2,"beginNumber":3,"length":1,"location":"B","teacherName":"张","weeks":"5"}"#;
     assert_routes(
         &format!("[{a},{a},{b}]"),
-        vec![typed(jc("实验", "A", "张", 2, 1, 2, 1, 3), 1), jc("实验", "B", "张", 2, 3, 3, 5, 5)],
+        vec![
+            typed(jc("实验", "A", "张", 2, 1, 2, 1, 3), 1),
+            jc("实验", "B", "张", 2, 3, 3, 5, 5),
+        ],
     );
 }
 
@@ -85,11 +109,19 @@ fn missing_malformed_or_nonpositive_coordinates_never_fall_back_to_a_generic_par
         ("1", "1", "2", "1,x"),
         ("1", "1", "2", "1-3"),
     ] {
-        let source = format!(r#"[{{"name":"错误课","dayOfWeek":{day},"beginNumber":{begin},"length":{length},"weeks":"{weeks}"}}]"#);
+        let source = format!(
+            r#"[{{"name":"错误课","dayOfWeek":{day},"beginNumber":{begin},"length":{length},"weeks":"{weeks}"}}]"#
+        );
         assert_routes(&source, Vec::new());
     }
-    assert_routes(r#"[{"name":"缺长度","dayOfWeek":1,"beginNumber":1,"weeks":"1"}]"#, Vec::new());
-    assert_routes(r#"{"rows":[{"kcmc":"其他协议","xingqi":1,"xjc":1,"zcstr":"1"}]}"#, Vec::new());
+    assert_routes(
+        r#"[{"name":"缺长度","dayOfWeek":1,"beginNumber":1,"weeks":"1"}]"#,
+        Vec::new(),
+    );
+    assert_routes(
+        r#"{"rows":[{"kcmc":"其他协议","xingqi":1,"xjc":1,"zcstr":"1"}]}"#,
+        Vec::new(),
+    );
 }
 
 #[test]
@@ -110,5 +142,8 @@ fn overlapping_weekly_responses_produce_exactly_one_occurrence_per_unchanged_les
 
 #[test]
 fn week_values_beyond_the_shared_draft_bound_cannot_produce_unusable_courses() {
-    assert_routes(r#"[{"name":"错误课","dayOfWeek":2,"beginNumber":1,"length":2,"weeks":"1,367"}]"#, Vec::new());
+    assert_routes(
+        r#"[{"name":"错误课","dayOfWeek":2,"beginNumber":1,"length":2,"weeks":"1,367"}]"#,
+        Vec::new(),
+    );
 }

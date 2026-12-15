@@ -9,9 +9,9 @@ use egui::{ViewportBuilder, ViewportCommand};
 
 use crate::desktop::window_memory::WindowGeometry;
 use crate::screens::widgets::create::CreateRequest;
+use crate::theme::palette::WakeUpColorScheme;
 use crate::widgets::forms::WidgetFamily;
 use crate::widgets::models::{TwoDayData, WeekData, WidgetData};
-use crate::theme::palette::WakeUpColorScheme;
 
 /// 单个已创建实例: 稳定 widget_id + 创建请求(尺寸/设置/绑定)。
 #[derive(Debug, Clone)]
@@ -29,14 +29,18 @@ pub struct FloatWidgetRuntime {
 
 impl FloatWidgetRuntime {
     pub fn new() -> Self {
-        Self { instances: Vec::new(), next_id: 1 }
+        Self {
+            instances: Vec::new(),
+            next_id: 1,
+        }
     }
 
     /// onCreate 注册: 分配实例 id(Android appWidgetId 单调分配对位)。
     pub fn register(&mut self, request: CreateRequest) -> i32 {
         let widget_id = self.next_id;
         self.next_id += 1;
-        self.instances.push(FloatWidgetInstance { widget_id, request });
+        self.instances
+            .push(FloatWidgetInstance { widget_id, request });
         widget_id
     }
 
@@ -52,10 +56,17 @@ impl FloatWidgetRuntime {
 }
 
 /// 视口构建: 逐条消费 float_shell 命令(唯一真源), 不另写窗口参数。
-pub fn viewport_builder(request: &CreateRequest, density: f32, geometry: WindowGeometry) -> ViewportBuilder {
+pub fn viewport_builder(
+    request: &CreateRequest,
+    density: f32,
+    geometry: WindowGeometry,
+) -> ViewportBuilder {
     let mut builder = ViewportBuilder::default()
         .with_decorations(!request.borderless)
-        .with_inner_size(egui::vec2(request.width_dp * density, request.height_dp * density))
+        .with_inner_size(egui::vec2(
+            request.width_dp * density,
+            request.height_dp * density,
+        ))
         .with_window_level(if request.settings.always_on_top {
             egui::WindowLevel::AlwaysOnTop
         } else {
@@ -69,7 +80,11 @@ pub fn viewport_builder(request: &CreateRequest, density: f32, geometry: WindowG
 }
 
 /// 创建帧的初始命令(与 float_shell 单点逐条同源; 视口首帧回放)。
-pub fn initial_commands(request: &CreateRequest, density: f32, geometry: WindowGeometry) -> Vec<ViewportCommand> {
+pub fn initial_commands(
+    request: &CreateRequest,
+    density: f32,
+    geometry: WindowGeometry,
+) -> Vec<ViewportCommand> {
     crate::host::float_shell::create_widget_viewport_commands(request, density, geometry)
 }
 
@@ -127,21 +142,61 @@ pub fn paint_widget_form(
     match family {
         WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide => {
             show_today_widget(
-                ui, scheme, today_data, family, h, now_min, true, false, true,
-                WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                today_data,
+                family,
+                h,
+                now_min,
+                true,
+                false,
+                true,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide => {
             show_two_day_widget(
-                ui, scheme, two_day, family, h, now_min, today,
-                crate::widgets::fixed_window::FOOTER_H_DP, WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                two_day,
+                family,
+                h,
+                now_min,
+                today,
+                crate::widgets::fixed_window::FOOTER_H_DP,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetFamily::WeekList | WidgetFamily::WeekListSmall | WidgetFamily::WeekListWide => {
-            show_week_list_widget(ui, scheme, week, family, h, 0.0, WidgetScrollPolicy::Fixed, true, &measure);
+            show_week_list_widget(
+                ui,
+                scheme,
+                week,
+                family,
+                h,
+                0.0,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
+            );
         }
         WidgetFamily::WeekView | WidgetFamily::WeekViewSmall => {
-            show_week_view_widget(ui, scheme, week, family, h, 0.0, 16.0, WidgetScrollPolicy::Fixed, true, &measure);
+            show_week_view_widget(
+                ui,
+                scheme,
+                week,
+                family,
+                h,
+                0.0,
+                16.0,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
+            );
         }
         WidgetFamily::WeekGrid
         | WidgetFamily::WeekGridSmall
@@ -152,8 +207,23 @@ pub fn paint_widget_form(
             let _ = w;
             let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
             show_week_grid_compact_widget(
-                ui, week, today, w, h, 1.0, 1.0, 12, false, true, false,
-                "dot", &Default::default(), 0, scheme, &prefs, color_of,
+                ui,
+                week,
+                today,
+                w,
+                h,
+                1.0,
+                1.0,
+                12,
+                false,
+                true,
+                false,
+                "dot",
+                &Default::default(),
+                0,
+                scheme,
+                &prefs,
+                color_of,
             );
         }
     }

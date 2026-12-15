@@ -13,7 +13,12 @@ use sleepy_jw::calendar::{
 use sleepy_jw::clock::monday_of;
 
 fn object(entries: Vec<(&str, serde_json::Value)>) -> serde_json::Value {
-    serde_json::Value::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    serde_json::Value::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 // ---- JwCfSourceCalendarTest: week-count assertions ----
@@ -24,16 +29,34 @@ fn cf_source(weeks: &str) -> String {
 
 #[test]
 fn cf_explicit_requested_weeks_preserve_empty_late_semester_weeks() {
-    assert_eq!(resolve_week_count(&cf_source("[1,3,25,30]"), Some("cf_new"), ""), 30);
+    assert_eq!(
+        resolve_week_count(&cf_source("[1,3,25,30]"), Some("cf_new"), ""),
+        30
+    );
 }
 
 #[test]
 fn cf_invalid_week_list_never_truncates_or_defaults_semester_length() {
-    for weeks in ["[]", "[0]", "[-1]", "[1.5]", "[1,367]", "[1,null]", "[1,\"bad\"]"] {
-        assert_eq!(resolve_week_count(&cf_source(weeks), Some("cf_new"), ""), 0, "{weeks}");
+    for weeks in [
+        "[]",
+        "[0]",
+        "[-1]",
+        "[1.5]",
+        "[1,367]",
+        "[1,null]",
+        "[1,\"bad\"]",
+    ] {
+        assert_eq!(
+            resolve_week_count(&cf_source(weeks), Some("cf_new"), ""),
+            0,
+            "{weeks}"
+        );
     }
     assert_eq!(resolve_week_count("{}", Some("cf_new"), ""), 0);
-    assert_eq!(resolve_week_count(&cf_source("[30]"), Some("unknown"), ""), 0);
+    assert_eq!(
+        resolve_week_count(&cf_source("[30]"), Some("unknown"), ""),
+        0
+    );
 }
 
 // ---- JwCcibeCppuShccOccurrenceTest: source-calendar assertions ----
@@ -54,15 +77,28 @@ fn ccibe() -> String {
 
 #[test]
 fn source_calendar_is_normalized_without_historical_hardcoded_defaults() {
-    assert_eq!(resolve_start_date(&ccibe(), Some("ccibe"), ""), "2026-08-31");
+    assert_eq!(
+        resolve_start_date(&ccibe(), Some("ccibe"), ""),
+        "2026-08-31"
+    );
     let cppu = object(vec![("startDate", serde_json::Value::from("2026-09-02"))]).to_string();
-    assert_eq!(resolve_start_date(&cppu, Some("cppu"), "2026-09-07"), "2026-08-31");
+    assert_eq!(
+        resolve_start_date(&cppu, Some("cppu"), "2026-09-07"),
+        "2026-08-31"
+    );
     assert_eq!(resolve_start_date("{}", Some("ccibe"), ""), "");
     assert_eq!(
-        resolve_start_date(r#"{"calendar":{"startTime":"2026-02-30"}}"#, Some("ccibe"), ""),
+        resolve_start_date(
+            r#"{"calendar":{"startTime":"2026-02-30"}}"#,
+            Some("ccibe"),
+            ""
+        ),
         ""
     );
-    assert_eq!(resolve_start_date("{}", Some("unknown"), "2026-09-07"), "2026-09-07");
+    assert_eq!(
+        resolve_start_date("{}", Some("unknown"), "2026-09-07"),
+        "2026-09-07"
+    );
 }
 
 #[test]
@@ -70,7 +106,11 @@ fn ccibe_explicit_semester_length_and_invalid_values_follow_declared_bounds() {
     assert_eq!(resolve_week_count(&ccibe(), Some("ccibe"), ""), 20);
     for invalid in ["0", "-1", "2.5", "999999999999", "null"] {
         let source = format!(r#"{{"calendar":{{"allWeek":{invalid}}}}}"#);
-        assert_eq!(resolve_week_count(&source, Some("ccibe"), ""), 0, "{invalid}");
+        assert_eq!(
+            resolve_week_count(&source, Some("ccibe"), ""),
+            0,
+            "{invalid}"
+        );
     }
     assert_eq!(resolve_week_count(&ccibe(), Some("unknown"), ""), 0);
 }
@@ -80,9 +120,18 @@ fn cppu_absolute_dates_round_trip_across_monday_after_wednesday_term_start() {
     let cppu = object(vec![("startDate", serde_json::Value::from("2026-09-02"))]).to_string();
     let start = resolve_start_date(&cppu, Some("cppu"), "");
     assert_eq!(start, "2026-08-31");
-    assert_eq!(date_of_week(&start, 1, 3).unwrap().to_string(), "2026-09-02");
-    assert_eq!(date_of_week(&start, 1, 7).unwrap().to_string(), "2026-09-06");
-    assert_eq!(date_of_week(&start, 2, 1).unwrap().to_string(), "2026-09-07");
+    assert_eq!(
+        date_of_week(&start, 1, 3).unwrap().to_string(),
+        "2026-09-02"
+    );
+    assert_eq!(
+        date_of_week(&start, 1, 7).unwrap().to_string(),
+        "2026-09-06"
+    );
+    assert_eq!(
+        date_of_week(&start, 2, 1).unwrap().to_string(),
+        "2026-09-07"
+    );
 }
 
 // ---- JwThuCalendarCaptureTest: capture-envelope and calendar assertions ----
@@ -150,7 +199,10 @@ fn thu_unsafe_missing_and_ambiguous_semester_never_builds_a_calendar_url() {
     for raw in [
         thu_html("../../x"),
         thu_html(""),
-        format!("{}<input name='p_xnxq' value='2026-2027-2'>", thu_html("2026-2027-1")),
+        format!(
+            "{}<input name='p_xnxq' value='2026-2027-2'>",
+            thu_html("2026-2027-1")
+        ),
     ] {
         assert!(thu::semester(&raw).is_none(), "{raw}");
         assert!(thu::calendar_url(&raw).is_none());
@@ -184,7 +236,11 @@ fn thu_changed_semester_and_malformed_envelopes_are_rejected() {
     bad_weeks["semesterData"] = object(vec![("weekCount", serde_json::Value::from(0))]);
     let mut string_flag = root.clone();
     string_flag["sleepyThuCapture"] = serde_json::Value::from("true");
-    for raw in [changed.to_string(), bad_weeks.to_string(), string_flag.to_string()] {
+    for raw in [
+        changed.to_string(),
+        bad_weeks.to_string(),
+        string_flag.to_string(),
+    ] {
         assert!(thu::semester_json(&raw).is_none(), "{raw}");
         assert_eq!(resolve_week_count(&raw, Some("thu"), ""), 0);
     }
@@ -195,18 +251,30 @@ fn thu_changed_semester_and_malformed_envelopes_are_rejected() {
 #[test]
 fn shsmu_missing_capture_key_uses_reference_date_but_invalid_capture_has_no_fallback() {
     assert_eq!(resolve_start_date("{}", Some("shsmu"), ""), "2025-09-15");
-    assert_eq!(resolve_start_date(r#"{"sleepyShsmuCapture":false}"#, Some("shsmu"), ""), "");
+    assert_eq!(
+        resolve_start_date(r#"{"sleepyShsmuCapture":false}"#, Some("shsmu"), ""),
+        ""
+    );
     let capture = object(vec![
         ("sleepyShsmuCapture", serde_json::Value::from(true)),
         ("rangeStart", serde_json::Value::from("2025-09-15")),
         ("rangeEnd", serde_json::Value::from("2026-01-10")),
-        ("semesterStartBasis", serde_json::Value::from("USER_CONFIRMED")),
+        (
+            "semesterStartBasis",
+            serde_json::Value::from("USER_CONFIRMED"),
+        ),
         ("semesterStartDate", serde_json::Value::from("2025-09-15")),
     ]);
-    assert_eq!(resolve_start_date(&capture.to_string(), Some("shsmu"), ""), "2025-09-15");
+    assert_eq!(
+        resolve_start_date(&capture.to_string(), Some("shsmu"), ""),
+        "2025-09-15"
+    );
     let mut non_monday = capture;
     non_monday["semesterStartDate"] = serde_json::Value::from("2025-09-16");
-    assert_eq!(resolve_start_date(&non_monday.to_string(), Some("shsmu"), ""), "");
+    assert_eq!(
+        resolve_start_date(&non_monday.to_string(), Some("shsmu"), ""),
+        ""
+    );
     assert_eq!(shsmu::date("2025-02-30"), None);
 }
 
@@ -214,25 +282,40 @@ fn shsmu_missing_capture_key_uses_reference_date_but_invalid_capture_has_no_fall
 fn sg_asset_declared_calendar_fields_respect_presence_and_bounds() {
     let source = r#"{"sleepySgAsset":true,"config":{"semesterTotalWeeks":24,"semesterStartDate":"2026-09-02"}}"#;
     assert_eq!(resolve_week_count(source, Some("sg_asset"), ""), 24);
-    assert_eq!(resolve_start_date(source, Some("sg_asset"), "2026-09-07"), "2026-08-31");
+    assert_eq!(
+        resolve_start_date(source, Some("sg_asset"), "2026-09-07"),
+        "2026-08-31"
+    );
     assert_eq!(resolve_week_count("{}", Some("sg_asset"), ""), 0);
     let invalid = r#"{"sleepySgAsset":true,"config":{"semesterTotalWeeks":367,"semesterStartDate":"2026-02-30"}}"#;
     assert_eq!(resolve_week_count(invalid, Some("sg_asset"), ""), 0);
     // The sg_asset branch owns the result once the key exists; capturedDate is not borrowed.
-    assert_eq!(resolve_start_date(invalid, Some("sg_asset"), "2026-09-07"), "");
+    assert_eq!(
+        resolve_start_date(invalid, Some("sg_asset"), "2026-09-07"),
+        ""
+    );
 }
 
 #[test]
 fn nwpu_post_and_wist_week_counts_precede_json_parsing() {
     assert_eq!(resolve_week_count("not-json", Some("nwpu_post"), ""), 22);
-    assert_eq!(resolve_week_count("not-json", Some("wist"), "武汉船舶职业技术学院"), 20);
+    assert_eq!(
+        resolve_week_count("not-json", Some("wist"), "武汉船舶职业技术学院"),
+        20
+    );
     assert_eq!(resolve_week_count("not-json", Some("wist"), "其他学校"), 0);
 }
 
 #[test]
 fn strict_date_parsing_and_monday_helpers_match_java_time() {
-    assert_eq!(parse_date(Some("2026-9-2")).unwrap().to_string(), "2026-09-02");
-    assert_eq!(parse_date(Some(" 2026-09-02 ")).unwrap().to_string(), "2026-09-02");
+    assert_eq!(
+        parse_date(Some("2026-9-2")).unwrap().to_string(),
+        "2026-09-02"
+    );
+    assert_eq!(
+        parse_date(Some(" 2026-09-02 ")).unwrap().to_string(),
+        "2026-09-02"
+    );
     for invalid in ["2026-02-30", "2026/09/02", "0000-01-01", "2026-9-02x", ""] {
         assert_eq!(parse_date(Some(invalid)), None, "{invalid}");
     }
@@ -271,5 +354,9 @@ fn android_calendar_null_date_fields_reject_same_as_missing() {
     let root: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
         r#"{"sleepyShsmuCapture":true,"rangeStart":null,"rangeEnd":"2026-09-06","semesterStartBasis":"USER_CONFIRMED","semesterStartDate":"2026-08-31"}"#,
     ).unwrap();
-    assert_eq!(None, shsmu::resolve(&root), "rangeStart=null → \"null\" 非法日期拒绝(两侧同拒绝行为锁)");
+    assert_eq!(
+        None,
+        shsmu::resolve(&root),
+        "rangeStart=null → \"null\" 非法日期拒绝(两侧同拒绝行为锁)"
+    );
 }

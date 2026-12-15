@@ -60,12 +60,23 @@ impl WebDavGuards {
 
 /// 上传体积闸 (WebDavClient.kt:87 bytes.size > MAX → FILE_TOO_LARGE)。
 pub fn upload_size_failure(size_bytes: u64, guards: &WebDavGuards) -> Option<WebDavFailureKind> {
-    if size_bytes > guards.max_backup_bytes { Some(WebDavFailureKind::FileTooLarge) } else { None }
+    if size_bytes > guards.max_backup_bytes {
+        Some(WebDavFailureKind::FileTooLarge)
+    } else {
+        None
+    }
 }
 
 /// XML 响应 contentLength 闸 (:263-266 > max → INVALID_RESPONSE; -1 未知放行)。
-pub fn xml_content_length_failure(content_length: i64, guards: &WebDavGuards) -> Option<WebDavFailureKind> {
-    if content_length > guards.max_xml_bytes as i64 { Some(WebDavFailureKind::InvalidResponse) } else { None }
+pub fn xml_content_length_failure(
+    content_length: i64,
+    guards: &WebDavGuards,
+) -> Option<WebDavFailureKind> {
+    if content_length > guards.max_xml_bytes as i64 {
+        Some(WebDavFailureKind::InvalidResponse)
+    } else {
+        None
+    }
 }
 
 /// WebDavFailureKind (WebDavClient.kt:34-43) 的 UI 侧镜像; 产生方在 core-6。
@@ -88,7 +99,9 @@ pub fn webdav_error_message(kind: WebDavFailureKind, status_code: Option<i32>) -
         WebDavFailureKind::HttpsRequired => "服务器地址必须使用 HTTPS。".into(),
         WebDavFailureKind::Authentication => "服务器拒绝了用户名或密码，请检查后重试。".into(),
         WebDavFailureKind::Forbidden => "服务器拒绝访问此目录，请检查账户权限。".into(),
-        WebDavFailureKind::HttpStatus => format!("服务器返回错误（HTTP {}）。", status_code.unwrap_or(0)),
+        WebDavFailureKind::HttpStatus => {
+            format!("服务器返回错误（HTTP {}）。", status_code.unwrap_or(0))
+        }
         WebDavFailureKind::FileTooLarge => "备份文件超过 100 MB 限制。".into(),
         WebDavFailureKind::InvalidResponse => "服务器返回的 WebDAV 数据无法识别。".into(),
         WebDavFailureKind::Network => "无法连接服务器，请检查网络和 HTTPS 证书。".into(),
@@ -146,7 +159,11 @@ pub fn local_export_filename(stamp: &StampParts) -> String {
 
 /// WebDAV 上传文件名 (:250 yyyyMMdd-HHmmss-SSS)。
 pub fn upload_filename(stamp: &StampParts) -> String {
-    format!("sleepy-backup-{}-{:03}.sleepybackup", stamp.yyyymmdd_hhmmss(), stamp.millis)
+    format!(
+        "sleepy-backup-{}-{:03}.sleepybackup",
+        stamp.yyyymmdd_hhmmss(),
+        stamp.millis
+    )
 }
 
 /// SavedWebDavSettings 镜像 (WebDavCredentialStore.kt:13-17); 判定逻辑归 core-6。
@@ -182,7 +199,10 @@ pub fn webdav_card_rows(settings: Option<&SavedWebDavSettings>, busy: bool) -> V
             rows.push(WebDavCardRow::ReentryNotice);
         }
         let enabled = !busy && !s.password_needs_reentry;
-        rows.push(WebDavCardRow::Upload { enabled, working: busy });
+        rows.push(WebDavCardRow::Upload {
+            enabled,
+            working: busy,
+        });
         rows.push(WebDavCardRow::Restore { enabled });
     }
     rows
@@ -201,7 +221,9 @@ pub struct SettingsDialogInit {
 pub fn settings_dialog_init(initial: Option<&SavedWebDavSettings>) -> SettingsDialogInit {
     SettingsDialogInit {
         server_url: initial.map(|s| s.server_url.clone()).unwrap_or_default(),
-        directory: initial.map(|s| s.directory.clone()).unwrap_or_else(|| "Sleepy".into()),
+        directory: initial
+            .map(|s| s.directory.clone())
+            .unwrap_or_else(|| "Sleepy".into()),
         username: initial.map(|s| s.username.clone()).unwrap_or_default(),
         password: String::new(),
         password_visible: false,
@@ -286,7 +308,11 @@ pub fn import_dialog_buttons(native_dialog_actions: bool) -> ImportDialogButtons
     if native_dialog_actions {
         ImportDialogButtons {
             stacked: true,
-            buttons: vec![ImportAction::Cancel, ImportAction::Merge, ImportAction::Overwrite],
+            buttons: vec![
+                ImportAction::Cancel,
+                ImportAction::Merge,
+                ImportAction::Overwrite,
+            ],
             separate_dismiss: None,
         }
     } else {
@@ -326,7 +352,11 @@ fn java_one_decimal(value: f64) -> String {
     // 二进制 f64 的 1.25 精确可表示, HALF_UP 用 floor(x*10+0.5) 即 Java 语义;
     // 非精确十进制展开的差异对 B/KB/MB 场景 (2 的幂除法) 不构成边界。
     let scaled = (value * 10.0 + 0.5).floor();
-    format!("{}.{:01}", (scaled / 10.0).floor() as i64, (scaled % 10.0) as i64)
+    format!(
+        "{}.{:01}",
+        (scaled / 10.0).floor() as i64,
+        (scaled % 10.0) as i64
+    )
 }
 
 /// formatBackupSize (:419-423)。
@@ -336,7 +366,10 @@ pub fn format_backup_size(size_bytes: u64) -> String {
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", java_one_decimal(size_bytes as f64 / 1024.0))
     } else {
-        format!("{} MB", java_one_decimal(size_bytes as f64 / (1024.0 * 1024.0)))
+        format!(
+            "{} MB",
+            java_one_decimal(size_bytes as f64 / (1024.0 * 1024.0))
+        )
     }
 }
 
@@ -364,20 +397,33 @@ pub struct RemoteDialogView {
 /// 远端弹窗 (:379-410): 空文案 vs keyed(fileName) 列表, ifBlank → 未知。
 pub fn remote_dialog_view(backups: &[RemoteBackup], busy: bool) -> RemoteDialogView {
     if backups.is_empty() {
-        return RemoteDialogView { empty_visible: true, rows: Vec::new() };
+        return RemoteDialogView {
+            empty_visible: true,
+            rows: Vec::new(),
+        };
     }
     let rows = backups
         .iter()
         .map(|b| {
-            let modified = if kotlin_is_blank(&b.last_modified) { "未知" } else { b.last_modified.as_str() };
+            let modified = if kotlin_is_blank(&b.last_modified) {
+                "未知"
+            } else {
+                b.last_modified.as_str()
+            };
             RemoteRow {
                 file_name: b.file_name.clone(),
-                detail: format!("修改时间：{modified} · 大小：{}", format_backup_size(b.size_bytes)),
+                detail: format!(
+                    "修改时间：{modified} · 大小：{}",
+                    format_backup_size(b.size_bytes)
+                ),
                 enabled: !busy,
             }
         })
         .collect();
-    RemoteDialogView { empty_visible: false, rows }
+    RemoteDialogView {
+        empty_visible: false,
+        rows,
+    }
 }
 
 /// app-closeout 义务 1: WebDAV 设置对话框会话态

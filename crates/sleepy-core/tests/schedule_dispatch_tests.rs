@@ -72,10 +72,16 @@ fn course_detail_json_and_courses_coexist_dispatches_share_text_raw() {
     let pr = parse(&json).unwrap();
     // 判别一: 课程来源必须是 courseDetailJson 解码数组, 不是 courses 键
     assert_eq!(1, pr.courses.len());
-    assert_eq!("分享课", pr.courses[0].course_name, "并存时必须走分享文本路径(:129 先于 :130)");
+    assert_eq!(
+        "分享课", pr.courses[0].course_name,
+        "并存时必须走分享文本路径(:129 先于 :130)"
+    );
     let c = &pr.courses[0];
     // 判别二: raw 路径字段语义(与 WakeUp JSON 路径可区分)
-    assert_eq!("正教室", c.room, "raw 路径 room 只读 position, 不回退 room 键");
+    assert_eq!(
+        "正教室", c.room,
+        "raw 路径 room 只读 position, 不回退 room 键"
+    );
     assert_eq!("", c.note, "raw 路径 note 恒空");
     assert_eq!(2, c.day);
     assert_eq!(8, c.end_week);
@@ -109,7 +115,8 @@ fn native_doc_still_dispatched_to_native_parser() {
 
 #[test]
 fn excel_frameset_with_sheet_ref_message_verbatim() {
-    let html = "<html><head></head><frameset><frame src=\"test.files/sheet001.htm\"></frameset></html>";
+    let html =
+        "<html><head></head><frameset><frame src=\"test.files/sheet001.htm\"></frameset></html>";
     // sheet001.htm 不是 sheet001.html → regex \.files/sheet\d+\.html 不命中,
     // 也没有 excel workbook frameset meta → 不识别为 frameset → 走 HTML 分支
     let err = parse(html).unwrap_err();
@@ -128,7 +135,8 @@ fn excel_frameset_error_message_verbatim_with_ref() {
 
 #[test]
 fn excel_frameset_error_message_verbatim_without_ref() {
-    let html = "<html><frameset rows=\"*\"></frameset><meta content=\"Excel Workbook Frameset\"></html>";
+    let html =
+        "<html><frameset rows=\"*\"></frameset><meta content=\"Excel Workbook Frameset\"></html>";
     let err = parse(html).unwrap_err();
     assert_eq!(
         "这是 Excel 导出的网页，无法直接解析。请在 Excel 中另存为 CSV 文件或普通网页（不要选「单个文件网页/网页-筛选」格式）后重新导入",
@@ -261,7 +269,10 @@ fn wakeup_json_explicit_null_name_reads_literal_null_string() {
     let pr = parse(json).unwrap();
     assert_eq!("null", pr.table_name);
     let c = &pr.courses[0];
-    assert_eq!("null", c.teacher, "teacher 走 .content, JsonNull → \"null\"");
+    assert_eq!(
+        "null", c.teacher,
+        "teacher 走 .content, JsonNull → \"null\""
+    );
     assert_eq!("null", c.color, "color 走 .content, JsonNull → \"null\"");
     // day 走 intOrZero(): "null".toIntOrNull() = null → 0(显式值不触发外层默认 1)
     assert_eq!(0, c.day);
@@ -293,7 +304,10 @@ fn wakeup_json_is_lenient_accepts_unquoted_literals() {
     let c = &pr.courses[0];
     assert_eq!("高数", c.course_name);
     assert_eq!(2, c.day);
-    assert_eq!(7, c.start_week, "007 保原始字面量再走 Kotlin toIntOrNull → 7");
+    assert_eq!(
+        7, c.start_week,
+        "007 保原始字面量再走 Kotlin toIntOrNull → 7"
+    );
 }
 
 // ---- 来源元数据: 全角字符保原样(original 不做全角归一) ----
@@ -310,7 +324,8 @@ fn source_metadata_keeps_original_full_width_chars() {
 
 #[test]
 fn sleepy_time_json_preserved_verbatim_and_declared_nodes_kept() {
-    let time = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":12,"start":"21:45","end":"22:30"}]"#;
+    let time =
+        r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":12,"start":"21:45","end":"22:30"}]"#;
     let json = format!(
         r#"{{"name":"T","startDate":"2026-09-07","tableInfo":{{"name":"T","startDate":"2026-09-07","maxWeek":20,"nodesPerDay":12,"time":{}}},"courses":[{{"name":"X"}}]}}"#,
         serde_json::to_string(time).unwrap()
@@ -386,7 +401,10 @@ fn share_text_courses_raw_room_only_reads_position() {
     let c = &pr.courses[0];
     assert_eq!("", c.room, "分享文本 raw 路径 room 只读 position");
     assert_eq!("", c.note, "分享文本 raw 路径 note 恒空");
-    assert_eq!("#112233", c.color, "color 读 obj.color, 缺失才默认(基线 :473)");
+    assert_eq!(
+        "#112233", c.color,
+        "color 读 obj.color, 缺失才默认(基线 :473)"
+    );
 }
 
 #[test]
@@ -510,12 +528,16 @@ fn csv_missing_columns_messages_verbatim() {
     );
     assert_eq!(
         "找不到节次列（需要 '节次' 或 '开始节数'+'结束节数'）",
-        parse("课程,星期,周次\n高数,1,1-16").unwrap_err().to_string()
+        parse("课程,星期,周次\n高数,1,1-16")
+            .unwrap_err()
+            .to_string()
     );
     // 尾部换行会被入口 trim 剥掉 → 单行不进 CSV; 引号内换行才可达 rows<2 分支
     assert_eq!(
         "CSV 至少需要表头 + 1 行数据",
-        parse("课程,教师,星期,节次,\"周\n次\"").unwrap_err().to_string()
+        parse("课程,教师,星期,节次,\"周\n次\"")
+            .unwrap_err()
+            .to_string()
     );
 }
 
@@ -525,7 +547,11 @@ fn csv_missing_columns_messages_verbatim() {
 fn csv_week_ranges_expand_to_multiple_courses() {
     let csv = "课程,教师,教室,星期,节次,周次\n实验,张三,A101,1,1-2,\"2-5,7-9,11,13\"";
     let pr = parse(csv).unwrap();
-    let spans: Vec<(i32, i32)> = pr.courses.iter().map(|c| (c.start_week, c.end_week)).collect();
+    let spans: Vec<(i32, i32)> = pr
+        .courses
+        .iter()
+        .map(|c| (c.start_week, c.end_week))
+        .collect();
     assert_eq!(vec![(2, 5), (7, 9), (11, 11), (13, 13)], spans);
 }
 
@@ -596,7 +622,9 @@ fn html_entities_decoded() {
 fn html_no_table_rejected_verbatim() {
     assert_eq!(
         "HTML 中未找到表格",
-        parse("<html><body>没有表格</body></html>").unwrap_err().to_string()
+        parse("<html><body>没有表格</body></html>")
+            .unwrap_err()
+            .to_string()
     );
 }
 
@@ -604,7 +632,9 @@ fn html_no_table_rejected_verbatim() {
 
 #[test]
 fn text_trailing_two_time_fields_restores_own_time() {
-    let c = &parse("晚课\t李四\tC301\t3\t11-12\t1-16\t0\t20:50\t22:00").unwrap().courses[0];
+    let c = &parse("晚课\t李四\tC301\t3\t11-12\t1-16\t0\t20:50\t22:00")
+        .unwrap()
+        .courses[0];
     assert!(c.own_time);
     assert_eq!("20:50", c.start_time);
     assert_eq!("22:00", c.end_time);
@@ -612,7 +642,9 @@ fn text_trailing_two_time_fields_restores_own_time() {
 
 #[test]
 fn text_trailing_single_time_range_restores_own_time() {
-    let c = &parse("夜自习\t王五\tD404\t5\t11\t1-8\t0\t19:00-20:30").unwrap().courses[0];
+    let c = &parse("夜自习\t王五\tD404\t5\t11\t1-8\t0\t19:00-20:30")
+        .unwrap()
+        .courses[0];
     assert!(c.own_time);
     assert_eq!("19:00", c.start_time);
     assert_eq!("20:30", c.end_time);
@@ -628,7 +660,9 @@ fn text_no_trailing_time_own_time_false() {
 
 #[test]
 fn text_trailing_invalid_time_demotes_to_own_time_false() {
-    let c = &parse("夜课\t钱七\tF606\t4\t8\t1-4\t0\t25:00-26:00").unwrap().courses[0];
+    let c = &parse("夜课\t钱七\tF606\t4\t8\t1-4\t0\t25:00-26:00")
+        .unwrap()
+        .courses[0];
     assert!(!c.own_time);
 }
 
@@ -644,13 +678,22 @@ fn text_missing_type_defaults_to_3_and_in_week() {
     assert!(c.in_week(6));
     assert!(!c.in_week(5));
     assert!(!c.in_week(7));
-    assert_eq!(13, pr.nodes_per_day, "max(作息声明 1, 课程到达 13) 无损收尾");
+    assert_eq!(
+        13, pr.nodes_per_day,
+        "max(作息声明 1, 课程到达 13) 无损收尾"
+    );
     assert!(pr.time_json.contains("08:00"));
 }
 
 #[test]
 fn text_explicit_type_0_remains_0() {
-    assert_eq!(0, parse("高数\t张老师\tA101\t1\t1-2\t1-16\t0").unwrap().courses[0].week_type);
+    assert_eq!(
+        0,
+        parse("高数\t张老师\tA101\t1\t1-2\t1-16\t0")
+            .unwrap()
+            .courses[0]
+            .week_type
+    );
 }
 
 #[test]
@@ -681,7 +724,10 @@ fn text_dropped_lines_recorded_head_40_chars() {
 
 #[test]
 fn text_nothing_parseable_rejected_verbatim() {
-    assert_eq!("未能解析任何课程", parse("垃圾一行").unwrap_err().to_string());
+    assert_eq!(
+        "未能解析任何课程",
+        parse("垃圾一行").unwrap_err().to_string()
+    );
 }
 
 #[test]
@@ -727,7 +773,11 @@ fn ics_anchor_is_monday_of_earliest_dtstart() {
 #[test]
 fn ics_biweekly_two_spaced_events_collapsed_to_type_2() {
     let pr = parse(&real_ics()).unwrap();
-    let mg: Vec<_> = pr.courses.iter().filter(|c| c.course_name.contains("毛泽东")).collect();
+    let mg: Vec<_> = pr
+        .courses
+        .iter()
+        .filter(|c| c.course_name.contains("毛泽东"))
+        .collect();
     assert_eq!(1, mg.len());
     assert_eq!(2, mg[0].week_type);
     assert_eq!(2, mg[0].start_week);
@@ -738,7 +788,11 @@ fn ics_biweekly_two_spaced_events_collapsed_to_type_2() {
 #[test]
 fn ics_scattered_isolated_weeks_per_segment() {
     let pr = parse(&real_ics()).unwrap();
-    let mut cy: Vec<_> = pr.courses.iter().filter(|c| c.course_name.contains("创业基础")).collect();
+    let mut cy: Vec<_> = pr
+        .courses
+        .iter()
+        .filter(|c| c.course_name.contains("创业基础"))
+        .collect();
     cy.sort_by_key(|c| c.start_week);
     assert_eq!(3, cy.len());
     let starts: Vec<i32> = cy.iter().map(|c| c.start_week).collect();
@@ -751,7 +805,11 @@ fn ics_scattered_isolated_weeks_per_segment() {
 fn ics_interval_2_single_event_type_0_documented_quirk() {
     // spans.size==1 分支先命中 → type=0(基线缺陷保留)
     let pr = parse(&real_ics()).unwrap();
-    let x: Vec<_> = pr.courses.iter().filter(|c| c.course_name.contains("线性代数")).collect();
+    let x: Vec<_> = pr
+        .courses
+        .iter()
+        .filter(|c| c.course_name.contains("线性代数"))
+        .collect();
     assert_eq!(1, x.len());
     assert_eq!(2, x[0].start_week);
     assert_eq!(0, x[0].week_type);
@@ -760,7 +818,11 @@ fn ics_interval_2_single_event_type_0_documented_quirk() {
 #[test]
 fn ics_single_week_practicum() {
     let pr = parse(&real_ics()).unwrap();
-    let s: Vec<_> = pr.courses.iter().filter(|c| c.course_name.contains("实训")).collect();
+    let s: Vec<_> = pr
+        .courses
+        .iter()
+        .filter(|c| c.course_name.contains("实训"))
+        .collect();
     assert_eq!(1, s.len());
     assert_eq!(17, s[0].start_week);
     assert_eq!(17, s[0].end_week);
@@ -771,7 +833,11 @@ fn ics_single_week_practicum() {
 #[test]
 fn ics_algo_teacher_and_room_split_from_description() {
     let pr = parse(&real_ics()).unwrap();
-    let a = pr.courses.iter().find(|c| c.course_name.contains("算法")).unwrap();
+    let a = pr
+        .courses
+        .iter()
+        .find(|c| c.course_name.contains("算法"))
+        .unwrap();
     assert_eq!("王锐", a.teacher);
     assert_eq!("三教337", a.room);
     assert_eq!(1, a.start_node);
@@ -840,8 +906,22 @@ fn ics_room_not_in_slot_key_merges_contiguous() {
     // 换教室连续两周 → room 不进键 → contiguous 合并 1 行 type0, room 取首 chunk
     let ics = format!(
         "BEGIN:VCALENDAR\n{}\n{}\nEND:VCALENDAR",
-        vevent("管理心理学", "20260907", "20260913", 1, "A101 王", "第1 - 2节\\nA101\\n王"),
-        vevent("管理心理学", "20260914", "20260920", 1, "B202 王", "第1 - 2节\\nB202\\n王"),
+        vevent(
+            "管理心理学",
+            "20260907",
+            "20260913",
+            1,
+            "A101 王",
+            "第1 - 2节\\nA101\\n王"
+        ),
+        vevent(
+            "管理心理学",
+            "20260914",
+            "20260920",
+            1,
+            "B202 王",
+            "第1 - 2节\\nB202\\n王"
+        ),
     );
     let pr = parse(&ics).unwrap();
     assert_eq!(1, pr.courses.len());
@@ -856,8 +936,22 @@ fn ics_room_change_scattered_per_room_run() {
     // 散周换教室(周1 A101 / 周4 B202): 非连续非同奇偶 → room-run 分段各 1 行
     let ics = format!(
         "BEGIN:VCALENDAR\n{}\n{}\nEND:VCALENDAR",
-        vevent("管理心理学", "20260907", "20260913", 1, "A101 王", "第1 - 2节\\nA101\\n王"),
-        vevent("管理心理学", "20260928", "20261004", 1, "B202 王", "第1 - 2节\\nB202\\n王"),
+        vevent(
+            "管理心理学",
+            "20260907",
+            "20260913",
+            1,
+            "A101 王",
+            "第1 - 2节\\nA101\\n王"
+        ),
+        vevent(
+            "管理心理学",
+            "20260928",
+            "20261004",
+            1,
+            "B202 王",
+            "第1 - 2节\\nB202\\n王"
+        ),
     );
     let pr = parse(&ics).unwrap();
     assert_eq!(2, pr.courses.len());
@@ -865,7 +959,10 @@ fn ics_room_change_scattered_per_room_run() {
     assert_eq!(1, pr.courses[0].start_week);
     assert_eq!("B202", pr.courses[1].room);
     assert_eq!(4, pr.courses[1].start_week);
-    assert!(pr.courses.iter().all(|c| c.start_week == c.end_week && c.week_type == 0));
+    assert!(pr
+        .courses
+        .iter()
+        .all(|c| c.start_week == c.end_week && c.week_type == 0));
 }
 
 // ---- ICS: 作息收割(非 NEU 逐事件) ----
@@ -873,7 +970,12 @@ fn ics_room_change_scattered_per_room_run() {
 #[test]
 fn ics_node_times_harvested() {
     let pr = parse(&real_ics()).unwrap();
-    assert!(pr.time_json.contains(r#"{"node":1,"start":"08:20","end":"10:00"}"#), "timeJson={}", pr.time_json);
+    assert!(
+        pr.time_json
+            .contains(r#"{"node":1,"start":"08:20","end":"10:00"}"#),
+        "timeJson={}",
+        pr.time_json
+    );
     assert_eq!(10, pr.nodes_per_day);
 }
 
@@ -886,11 +988,10 @@ fn neu_ics() -> &'static str {
 #[test]
 fn neu_ics_events_span_atomic_blocks_not_inflated() {
     let pr = parse(neu_ics()).unwrap();
-    let expected: std::collections::BTreeSet<(i32, i32)> = [
-        (1, 2), (1, 4), (3, 2), (5, 2), (5, 4), (7, 2), (9, 4),
-    ]
-    .into_iter()
-    .collect();
+    let expected: std::collections::BTreeSet<(i32, i32)> =
+        [(1, 2), (1, 4), (3, 2), (5, 2), (5, 4), (7, 2), (9, 4)]
+            .into_iter()
+            .collect();
     let actual: std::collections::BTreeSet<(i32, i32)> =
         pr.courses.iter().map(|c| (c.start_node, c.step)).collect();
     assert_eq!(expected, actual);
@@ -910,13 +1011,24 @@ fn neu_ics_timetable_complete_monotonic_and_anchored() {
         assert!(r.start < r.end, "node {} start<end", r.node);
     }
     let anchors = [
-        (1, "08:00"), (2, "09:40"), (3, "10:00"), (4, "11:40"),
-        (5, "14:00"), (6, "15:40"), (7, "16:00"), (8, "17:40"),
-        (9, "18:30"), (12, "22:00"),
+        (1, "08:00"),
+        (2, "09:40"),
+        (3, "10:00"),
+        (4, "11:40"),
+        (5, "14:00"),
+        (6, "15:40"),
+        (7, "16:00"),
+        (8, "17:40"),
+        (9, "18:30"),
+        (12, "22:00"),
     ];
     for (node, time) in anchors {
         let r = rows.iter().find(|r| r.node == node).unwrap();
-        let actual = if matches!(node, 1 | 3 | 5 | 7 | 9) { r.start } else { r.end };
+        let actual = if matches!(node, 1 | 3 | 5 | 7 | 9) {
+            r.start
+        } else {
+            r.end
+        };
         assert_eq!(time, actual.format("%H:%M").to_string(), "node {node}");
     }
 }

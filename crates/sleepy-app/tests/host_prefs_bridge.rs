@@ -52,10 +52,22 @@ fn nav_dock_true_is_read_through_typed_getter() {
 #[test]
 fn ui_style_conversion_is_bijection() {
     // 全函数转换: core 两变体各有明确 shell 对位, 反向亦覆盖, 禁漏变体静默 Classic。
-    assert_eq!(to_shell_ui_style(CoreUiStyle::Classic), ShellUiStyle::Classic);
-    assert_eq!(to_shell_ui_style(CoreUiStyle::LiquidGlass), ShellUiStyle::LiquidGlass);
-    assert_eq!(to_core_ui_style(ShellUiStyle::Classic), CoreUiStyle::Classic);
-    assert_eq!(to_core_ui_style(ShellUiStyle::LiquidGlass), CoreUiStyle::LiquidGlass);
+    assert_eq!(
+        to_shell_ui_style(CoreUiStyle::Classic),
+        ShellUiStyle::Classic
+    );
+    assert_eq!(
+        to_shell_ui_style(CoreUiStyle::LiquidGlass),
+        ShellUiStyle::LiquidGlass
+    );
+    assert_eq!(
+        to_core_ui_style(ShellUiStyle::Classic),
+        CoreUiStyle::Classic
+    );
+    assert_eq!(
+        to_core_ui_style(ShellUiStyle::LiquidGlass),
+        CoreUiStyle::LiquidGlass
+    );
     for core in [CoreUiStyle::Classic, CoreUiStyle::LiquidGlass] {
         assert_eq!(to_core_ui_style(to_shell_ui_style(core)), core, "往返恒等");
     }
@@ -65,7 +77,10 @@ fn ui_style_conversion_is_bijection() {
 fn liquid_glass_pref_reaches_shell_seam_enum() {
     let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
     prefs.set_ui_style(CoreUiStyle::LiquidGlass);
-    assert_eq!(HostPrefsSnapshot::read(&prefs).ui_style, ShellUiStyle::LiquidGlass);
+    assert_eq!(
+        HostPrefsSnapshot::read(&prefs).ui_style,
+        ShellUiStyle::LiquidGlass
+    );
 }
 
 #[test]
@@ -73,9 +88,14 @@ fn legacy_dock_theme_key_migrates_on_read() {
     // ui_style 缺失读停写键 dock_theme (AppPrefs.kt:426-430 只读迁移)。
     let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
     // 直写停写旧键模拟历史数据 (set_dock_theme 兼容 API 会同步写新键)。
-    prefs.store_mut().put_string(sleepy_core::prefs::keys::KEY_DOCK_THEME, "liquid_glass");
+    prefs
+        .store_mut()
+        .put_string(sleepy_core::prefs::keys::KEY_DOCK_THEME, "liquid_glass");
     assert!(!prefs.store().contains(KEY_UI_STYLE));
-    assert_eq!(HostPrefsSnapshot::read(&prefs).ui_style, ShellUiStyle::LiquidGlass);
+    assert_eq!(
+        HostPrefsSnapshot::read(&prefs).ui_style,
+        ShellUiStyle::LiquidGlass
+    );
 }
 
 #[test]

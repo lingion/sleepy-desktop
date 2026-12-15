@@ -53,7 +53,14 @@ fn parsed(courses: Vec<Course>) -> ParseResult {
 fn existing_table_remains_the_append_target_and_imported_metadata_is_preserved() {
     let incoming = parsed(vec![course("New", 13, 1)]);
     let existing = vec![course("Existing", 1, 1)];
-    let preview = create_import_preview(incoming.clone(), 42, "Current semester", &existing, Vec::new(), "");
+    let preview = create_import_preview(
+        incoming.clone(),
+        42,
+        "Current semester",
+        &existing,
+        Vec::new(),
+        "",
+    );
     assert_eq!(preview.target_table_id, 42);
     assert_eq!(preview.target_table_name, "Current semester");
     assert_eq!(preview.parse_result.courses, incoming.courses);
@@ -68,8 +75,12 @@ fn one_incoming_course_overlapping_several_existing_courses_counts_only_once() {
     let overlap = course("Overlap", 2, 1);
     let free = course("Free", 5, 1);
     let preview = create_import_preview(
-        parsed(vec![overlap.clone(), free.clone()]), 42, "Current semester",
-        &[course("Existing A", 1, 1), course("Existing B", 3, 1)], Vec::new(), "",
+        parsed(vec![overlap.clone(), free.clone()]),
+        42,
+        "Current semester",
+        &[course("Existing A", 1, 1), course("Existing B", 3, 1)],
+        Vec::new(),
+        "",
     );
     assert_eq!(preview.incoming_count(), 2);
     assert_eq!(preview.conflict_count(), 1);
@@ -85,9 +96,17 @@ fn courses_in_different_weeks_days_or_nodes_stay_appendable() {
     let preview = create_import_preview(
         parsed(vec![
             course("Later weeks", 1, 5),
-            Course { day: 2, ..course("Next day", 1, 1) },
+            Course {
+                day: 2,
+                ..course("Next day", 1, 1)
+            },
             course("Later nodes", 3, 1),
-        ]), 42, "Current semester", &[course("Existing", 1, 1)], Vec::new(), "",
+        ]),
+        42,
+        "Current semester",
+        &[course("Existing", 1, 1)],
+        Vec::new(),
+        "",
     );
     assert_eq!(preview.clean_count(), 3);
     assert!(preview.conflicts.is_empty());
@@ -95,7 +114,14 @@ fn courses_in_different_weeks_days_or_nodes_stay_appendable() {
 
 #[test]
 fn first_import_keeps_the_no_target_state_for_the_new_table_only_dialog() {
-    let preview = create_import_preview(parsed(vec![course("New", 1, 1)]), 0, "", &[], Vec::new(), "");
+    let preview = create_import_preview(
+        parsed(vec![course("New", 1, 1)]),
+        0,
+        "",
+        &[],
+        Vec::new(),
+        "",
+    );
     assert_eq!(preview.target_table_id, 0);
     assert_eq!(preview.incoming_count(), 1);
     assert!(preview.existing_courses.is_empty());
@@ -114,14 +140,29 @@ struct MemStore {
 }
 
 impl MemStore {
-    fn new() -> Self { Self { next_id: 100, ..Self::default() } }
-    fn alloc(&mut self) -> i64 { self.next_id += 1; self.next_id }
+    fn new() -> Self {
+        Self {
+            next_id: 100,
+            ..Self::default()
+        }
+    }
+    fn alloc(&mut self) -> i64 {
+        self.next_id += 1;
+        self.next_id
+    }
 }
 
 impl ScheduleImportStore for MemStore {
     fn atomic<T>(&mut self, block: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String>
-    where Self: Sized {
-        let snapshot = (self.tables.clone(), self.courses.clone(), self.periods.clone(), self.next_id);
+    where
+        Self: Sized,
+    {
+        let snapshot = (
+            self.tables.clone(),
+            self.courses.clone(),
+            self.periods.clone(),
+            self.next_id,
+        );
         let result = block(self);
         if result.is_err() {
             self.tables = snapshot.0;
@@ -131,15 +172,31 @@ impl ScheduleImportStore for MemStore {
         }
         result
     }
-    fn capture_undo(&mut self) { self.undo_captured += 1; }
-    fn get_table(&mut self, id: i64) -> Option<TimeTable> { self.tables.iter().find(|t| t.id == id).cloned() }
-    fn get_courses(&mut self, table_id: i64) -> Vec<Course> {
-        self.courses.iter().filter(|c| c.table_id == table_id).cloned().collect()
+    fn capture_undo(&mut self) {
+        self.undo_captured += 1;
     }
-    fn get_all_courses(&mut self) -> Vec<Course> { self.courses.clone() }
-    fn get_all_tables(&mut self) -> Vec<TimeTable> { self.tables.clone() }
-    fn get_all_period_tables(&mut self) -> Vec<PeriodTable> { self.periods.clone() }
-    fn get_period(&mut self, id: i64) -> Option<PeriodTable> { self.periods.iter().find(|p| p.id == id).cloned() }
+    fn get_table(&mut self, id: i64) -> Option<TimeTable> {
+        self.tables.iter().find(|t| t.id == id).cloned()
+    }
+    fn get_courses(&mut self, table_id: i64) -> Vec<Course> {
+        self.courses
+            .iter()
+            .filter(|c| c.table_id == table_id)
+            .cloned()
+            .collect()
+    }
+    fn get_all_courses(&mut self) -> Vec<Course> {
+        self.courses.clone()
+    }
+    fn get_all_tables(&mut self) -> Vec<TimeTable> {
+        self.tables.clone()
+    }
+    fn get_all_period_tables(&mut self) -> Vec<PeriodTable> {
+        self.periods.clone()
+    }
+    fn get_period(&mut self, id: i64) -> Option<PeriodTable> {
+        self.periods.iter().find(|p| p.id == id).cloned()
+    }
     fn insert_table(&mut self, mut table: TimeTable) -> Result<i64, String> {
         table.id = self.alloc();
         self.tables.push(table.clone());
@@ -159,11 +216,15 @@ impl ScheduleImportStore for MemStore {
         Ok(period.id)
     }
     fn update_table(&mut self, table: TimeTable) -> Result<(), String> {
-        if let Some(t) = self.tables.iter_mut().find(|t| t.id == table.id) { *t = table; }
+        if let Some(t) = self.tables.iter_mut().find(|t| t.id == table.id) {
+            *t = table;
+        }
         Ok(())
     }
     fn update_period(&mut self, period: PeriodTable) -> Result<(), String> {
-        if let Some(p) = self.periods.iter_mut().find(|p| p.id == period.id) { *p = period; }
+        if let Some(p) = self.periods.iter_mut().find(|p| p.id == period.id) {
+            *p = period;
+        }
         Ok(())
     }
     fn delete_courses(&mut self, ids: &[i64]) -> Result<(), String> {
@@ -172,18 +233,26 @@ impl ScheduleImportStore for MemStore {
     }
     fn update_courses(&mut self, courses: &[Course]) -> Result<(), String> {
         for c in courses {
-            if let Some(row) = self.courses.iter_mut().find(|r| r.id == c.id) { *row = c.clone(); }
+            if let Some(row) = self.courses.iter_mut().find(|r| r.id == c.id) {
+                *row = c.clone();
+            }
         }
         Ok(())
     }
     fn set_default(&mut self, id: i64) -> Result<(), String> {
-        for t in &mut self.tables { t.is_default = t.id == id; }
+        for t in &mut self.tables {
+            t.is_default = t.id == id;
+        }
         Ok(())
     }
-    fn now_millis(&mut self) -> i64 { 1_700_000_000_000 }
+    fn now_millis(&mut self) -> i64 {
+        1_700_000_000_000
+    }
 }
 
-fn today() -> NaiveDate { NaiveDate::from_ymd_opt(2026, 9, 7).unwrap() }
+fn today() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 9, 7).unwrap()
+}
 
 fn verified_table(id: i64) -> TimeTable {
     TimeTable {
@@ -202,13 +271,31 @@ fn verified_table(id: i64) -> TimeTable {
 fn backup_copy_clears_jw_source_and_verified_bit() {
     let mut store = MemStore::new();
     store.tables.push(verified_table(42));
-    store.courses.push(Course { id: 1, table_id: 42, ..course("Existing", 1, 1) });
+    store.courses.push(Course {
+        id: 1,
+        table_id: 42,
+        ..course("Existing", 1, 1)
+    });
     let incoming = vec![course("Incoming", 5, 1)];
     let added = append_imported_courses(
-        &mut store, 42, &incoming, "", 12, true, false, false, "当前学期-备份", today(),
-    ).unwrap();
+        &mut store,
+        42,
+        &incoming,
+        "",
+        12,
+        true,
+        false,
+        false,
+        "当前学期-备份",
+        today(),
+    )
+    .unwrap();
     assert_eq!(added, 1);
-    let backup = store.tables.iter().find(|t| t.name == "当前学期-备份").expect("备份表必须存在");
+    let backup = store
+        .tables
+        .iter()
+        .find(|t| t.name == "当前学期-备份")
+        .expect("备份表必须存在");
     assert_eq!(backup.jw_school_source_json, "");
     assert!(!backup.jw_school_source_verified);
     assert!(!backup.is_default);
@@ -221,8 +308,18 @@ fn backup_disabled_creates_no_copy() {
     let mut store = MemStore::new();
     store.tables.push(verified_table(42));
     let added = append_imported_courses(
-        &mut store, 42, &[course("Incoming", 5, 1)], "", 12, false, false, false, "x", today(),
-    ).unwrap();
+        &mut store,
+        42,
+        &[course("Incoming", 5, 1)],
+        "",
+        12,
+        false,
+        false,
+        false,
+        "x",
+        today(),
+    )
+    .unwrap();
     assert_eq!(added, 1);
     assert_eq!(store.tables.len(), 1);
 }
@@ -233,8 +330,15 @@ fn backup_disabled_creates_no_copy() {
 fn duplicate_table_clears_jw_source_and_verified_bit() {
     let mut store = MemStore::new();
     store.tables.push(verified_table(42));
-    store.courses.push(Course { id: 1, group_id: "g1".into(), table_id: 42, ..course("Existing", 1, 1) });
-    let new_id = duplicate_table(&mut store, 42, "副本").unwrap().expect("复制必须成功");
+    store.courses.push(Course {
+        id: 1,
+        group_id: "g1".into(),
+        table_id: 42,
+        ..course("Existing", 1, 1)
+    });
+    let new_id = duplicate_table(&mut store, 42, "副本")
+        .unwrap()
+        .expect("复制必须成功");
     let copied = store.get_table(new_id).unwrap();
     assert_eq!(copied.jw_school_source_json, "");
     assert!(!copied.jw_school_source_verified);
@@ -266,18 +370,29 @@ fn export_round_trip_never_sets_verified_bit() {
     let mut parse = parsed(vec![course("New", 1, 1)]);
     parse.jw_school_source_json = "{\"schemaVersion\":1,\"sourceType\":\"jw\"}".into();
     let preview = create_import_preview(parse, 0, "", &[], Vec::new(), "");
-    let id = apply_new_table_import(&mut store, &preview, NewTableImportRequest {
-        confirmed_start_date_raw: "2026-09-07".into(),
-        confirmed_table_name: "文件导入".into(),
-        confirmed_time_json: String::new(),
-        bind_period_table_id: None,
-        confirmed_smart_config_json: String::new(),
-        confirmed_combo_schedule_json: String::new(),
-        from_confirmed_jw_import: false,
-    }).unwrap();
+    let id = apply_new_table_import(
+        &mut store,
+        &preview,
+        NewTableImportRequest {
+            confirmed_start_date_raw: "2026-09-07".into(),
+            confirmed_table_name: "文件导入".into(),
+            confirmed_time_json: String::new(),
+            bind_period_table_id: None,
+            confirmed_smart_config_json: String::new(),
+            confirmed_combo_schedule_json: String::new(),
+            from_confirmed_jw_import: false,
+        },
+    )
+    .unwrap();
     let table = store.get_table(id).unwrap();
-    assert_eq!(table.jw_school_source_json, "{\"schemaVersion\":1,\"sourceType\":\"jw\"}");
-    assert!(!table.jw_school_source_verified, "文件导入路径永不置 verified");
+    assert_eq!(
+        table.jw_school_source_json,
+        "{\"schemaVersion\":1,\"sourceType\":\"jw\"}"
+    );
+    assert!(
+        !table.jw_school_source_verified,
+        "文件导入路径永不置 verified"
+    );
 }
 
 // ---- verified 唯一写入条件(ImportSheet.kt:2164-2165) ----
@@ -288,15 +403,20 @@ fn confirmed_jw_import_sets_verified_only_with_nonblank_source() {
     let mut parse = parsed(vec![course("New", 1, 1)]);
     parse.jw_school_source_json = "{\"schemaVersion\":1,\"sourceType\":\"jw\"}".into();
     let preview = create_import_preview(parse.clone(), 0, "", &[], Vec::new(), "");
-    let id = apply_new_table_import(&mut store, &preview, NewTableImportRequest {
-        confirmed_start_date_raw: "2026-09-09".into(),
-        confirmed_table_name: "  ".into(),
-        confirmed_time_json: String::new(),
-        bind_period_table_id: None,
-        confirmed_smart_config_json: String::new(),
-        confirmed_combo_schedule_json: String::new(),
-        from_confirmed_jw_import: true,
-    }).unwrap();
+    let id = apply_new_table_import(
+        &mut store,
+        &preview,
+        NewTableImportRequest {
+            confirmed_start_date_raw: "2026-09-09".into(),
+            confirmed_table_name: "  ".into(),
+            confirmed_time_json: String::new(),
+            bind_period_table_id: None,
+            confirmed_smart_config_json: String::new(),
+            confirmed_combo_schedule_json: String::new(),
+            from_confirmed_jw_import: true,
+        },
+    )
+    .unwrap();
     let table = store.get_table(id).unwrap();
     assert!(table.jw_school_source_verified);
     assert_eq!(table.name, "默认");
@@ -308,15 +428,20 @@ fn confirmed_jw_import_sets_verified_only_with_nonblank_source() {
     let mut empty_parse = parse;
     empty_parse.jw_school_source_json = "  ".into();
     let preview2 = create_import_preview(empty_parse, 0, "", &[], Vec::new(), "");
-    let id2 = apply_new_table_import(&mut store, &preview2, NewTableImportRequest {
-        confirmed_start_date_raw: "2026-09-07".into(),
-        confirmed_table_name: "第二表".into(),
-        confirmed_time_json: String::new(),
-        bind_period_table_id: None,
-        confirmed_smart_config_json: String::new(),
-        confirmed_combo_schedule_json: String::new(),
-        from_confirmed_jw_import: true,
-    }).unwrap();
+    let id2 = apply_new_table_import(
+        &mut store,
+        &preview2,
+        NewTableImportRequest {
+            confirmed_start_date_raw: "2026-09-07".into(),
+            confirmed_table_name: "第二表".into(),
+            confirmed_time_json: String::new(),
+            bind_period_table_id: None,
+            confirmed_smart_config_json: String::new(),
+            confirmed_combo_schedule_json: String::new(),
+            from_confirmed_jw_import: true,
+        },
+    )
+    .unwrap();
     assert!(!store.get_table(id2).unwrap().jw_school_source_verified);
     assert!(!store.get_table(id2).unwrap().is_default);
 }
@@ -327,10 +452,15 @@ fn confirmed_jw_import_sets_verified_only_with_nonblank_source() {
 fn apply_course_import_all_conflicts_reports_error_and_changes_nothing() {
     let mut store = MemStore::new();
     store.tables.push(verified_table(42));
-    store.courses.push(Course { id: 1, table_id: 42, ..course("Existing", 1, 1) });
+    store.courses.push(Course {
+        id: 1,
+        table_id: 42,
+        ..course("Existing", 1, 1)
+    });
     let parse = parsed(vec![course("Overlap", 1, 1)]);
     let preview = build_import_preview(&mut store, parse, 42, today()).unwrap();
-    let err = apply_course_import(&mut store, &preview, ImportDecision::default(), today()).unwrap_err();
+    let err =
+        apply_course_import(&mut store, &preview, ImportDecision::default(), today()).unwrap_err();
     assert_eq!(err, "没有可追加课程，全部与现有课表冲突");
     assert_eq!(store.courses.len(), 1);
     assert_eq!(store.tables.len(), 1);
@@ -340,7 +470,11 @@ fn apply_course_import_all_conflicts_reports_error_and_changes_nothing() {
 fn apply_course_import_appends_clean_courses_and_backs_up() {
     let mut store = MemStore::new();
     store.tables.push(verified_table(42));
-    store.courses.push(Course { id: 1, table_id: 42, ..course("Existing", 1, 1) });
+    store.courses.push(Course {
+        id: 1,
+        table_id: 42,
+        ..course("Existing", 1, 1)
+    });
     let parse = parsed(vec![course("Overlap", 1, 1), course("Free", 5, 1)]);
     let preview = build_import_preview(&mut store, parse, 42, today()).unwrap();
     apply_course_import(&mut store, &preview, ImportDecision::default(), today()).unwrap();
@@ -364,12 +498,19 @@ fn multi_location_warnings_group_by_group_id_with_two_distinct_rooms() {
     let mut a = course("英语", 1, 1);
     a.group_id = "g1".into();
     a.room = " A101 ".into();
-    let mut b = Course { day: 2, ..a.clone() };
+    let mut b = Course {
+        day: 2,
+        ..a.clone()
+    };
     b.room = "A102".into();
-    let mut dup = Course { day: 3, ..a.clone() };
+    let mut dup = Course {
+        day: 3,
+        ..a.clone()
+    };
     dup.room = "A101".into();
     let preview = build_import_preview(&mut store, parsed(vec![a, b, dup]), 42, today()).unwrap();
-    assert_eq!(preview.multi_location_warnings, vec![
-        "「英语」有 2 个不同上课地点,导入后会作为独立节次展示".to_string()
-    ]);
+    assert_eq!(
+        preview.multi_location_warnings,
+        vec!["「英语」有 2 个不同上课地点,导入后会作为独立节次展示".to_string()]
+    );
 }

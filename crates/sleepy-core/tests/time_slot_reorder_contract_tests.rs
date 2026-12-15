@@ -7,12 +7,17 @@
 
 use sleepy_core::model::Course;
 use sleepy_core::time_table::{
-    build_time_json_from_rows, can_reorder_time_slot, parse_time_slot_rows,
-    reorder_time_slot_rows, TimeSlotRow,
+    build_time_json_from_rows, can_reorder_time_slot, parse_time_slot_rows, reorder_time_slot_rows,
+    TimeSlotRow,
 };
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 fn course(start_node: i32, step: i32, own_time: bool) -> Course {
@@ -38,7 +43,11 @@ fn course(start_node: i32, step: i32, own_time: bool) -> Course {
 
 #[test]
 fn android_reorder_time_slot_rows_maintains_node_equals_index_plus_one() {
-    let rows = vec![row(1, "08:00", "08:45"), row(2, "08:55", "09:40"), row(3, "10:00", "10:45")];
+    let rows = vec![
+        row(1, "08:00", "08:45"),
+        row(2, "08:55", "09:40"),
+        row(3, "10:00", "10:45"),
+    ];
     let reordered = reorder_time_slot_rows(&rows, 2, 0);
     assert_eq!(1, reordered[0].node);
     assert_eq!(2, reordered[1].node);
@@ -72,7 +81,11 @@ fn android_reorder_time_slot_rows_persists_through_parse_and_build_for_tail_drag
 #[test]
 fn android_can_reorder_time_slot_rejects_non_tail_source_always() {
     // 不管目标位多合法, 只要 fromIndex != lastIndex, 一律 false(UI 也不该触发)。
-    let rows = vec![row(1, "08:00", "08:45"), row(2, "08:55", "09:40"), row(3, "10:00", "10:45")];
+    let rows = vec![
+        row(1, "08:00", "08:45"),
+        row(2, "08:55", "09:40"),
+        row(3, "10:00", "10:45"),
+    ];
     assert!(!can_reorder_time_slot(&rows, 0, 2, &[]));
     assert!(!can_reorder_time_slot(&rows, 1, 0, &[]));
     assert!(!can_reorder_time_slot(&rows, 1, 2, &[]));

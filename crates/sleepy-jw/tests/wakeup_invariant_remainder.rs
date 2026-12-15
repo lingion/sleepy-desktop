@@ -14,7 +14,10 @@ use sleepy_core::format::schedule_parser;
 use sleepy_core::wakeup::protocol::{self, Device};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("../../../tests/fixtures/android/jw/wakeup/vectors.json")).expect("vectors")
+    serde_json::from_str(include_str!(
+        "../../../tests/fixtures/android/jw/wakeup/vectors.json"
+    ))
+    .expect("vectors")
 }
 
 fn share_parts() -> protocol::ShareParts {
@@ -55,11 +58,17 @@ fn wakeup_end_to_end_offline_chain_three_courses() {
 #[test]
 fn wakeup_build_schedule_json_omits_unusable_start_date() {
     let v = vectors();
-    let raw = v["shareData"].as_str().unwrap().replace("\"startDate\":\"2025/9/1\"", "\"startDate\":\"2025/13/45\"");
+    let raw = v["shareData"]
+        .as_str()
+        .unwrap()
+        .replace("\"startDate\":\"2025/9/1\"", "\"startDate\":\"2025/13/45\"");
     let parts = protocol::parse_raw_schedule_data(&raw).expect("shareData 坏日期");
     let body = protocol::build_schedule_json(&parts);
     let root: Value = serde_json::from_str(&body).expect("body json");
-    assert!(root.as_object().unwrap().get("startDate").is_none(), "坏日期不得伪造 startDate");
+    assert!(
+        root.as_object().unwrap().get("startDate").is_none(),
+        "坏日期不得伪造 startDate"
+    );
 }
 
 fn str_of(root: &Value, key: &str) -> String {
@@ -70,8 +79,12 @@ fn str_of(root: &Value, key: &str) -> String {
 #[test]
 fn wakeup_live_cross_verify_offline_replay() {
     // 基线 Assume.assumeTrue 环境闸: 未提供 SLEEPY_WAKEUP_XINPUT 或文件缺失即跳过。
-    let Ok(path) = std::env::var("SLEEPY_WAKEUP_XINPUT") else { return };
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let Ok(path) = std::env::var("SLEEPY_WAKEUP_XINPUT") else {
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
     let x: Value = serde_json::from_str(&text).expect("xinput json");
 
     let rand10 = str_of(&x, "rand10");
@@ -108,7 +121,12 @@ fn wakeup_live_cross_verify_offline_replay() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].as_str().unwrap().to_string()))
+        .map(|pair| {
+            (
+                pair[0].as_str().unwrap().to_string(),
+                pair[1].as_str().unwrap().to_string(),
+            )
+        })
         .collect();
 
     // 1) signA: 同 rand10 同 cuid 必须逐字节复现 vendor DES+nativeHexEncode 输出。
@@ -117,23 +135,40 @@ fn wakeup_live_cross_verify_offline_replay() {
     assert_eq!(rand10, k_rand10, "rand10 注入回显");
 
     // 2) antispam 请求体逐字节。
-    let refs: Vec<(&str, &str)> = common.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    assert_eq!(str_of(&x, "antispamBody"), protocol::antispam_body(&k_sign_a, &refs), "antispam body 逐字节");
+    let refs: Vec<(&str, &str)> = common
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        str_of(&x, "antispamBody"),
+        protocol::antispam_body(&k_sign_a, &refs),
+        "antispam body 逐字节"
+    );
 
     // 3) 真实 signB → token。
-    assert_eq!(token, protocol::token_from_sign_b(&sign_b, &rand10).expect("tokenFromSignB"), "tokenFromSignB 对真实响应");
+    assert_eq!(
+        token,
+        protocol::token_from_sign_b(&sign_b, &rand10).expect("tokenFromSignB"),
+        "tokenFromSignB 对真实响应"
+    );
 
     // 4) rc4Key 对真实 token。
-    assert_eq!(rc4_key, protocol::get_rc4_key(&token, &protocol::V6170), "getRc4Key");
+    assert_eq!(
+        rc4_key,
+        protocol::get_rc4_key(&token, &protocol::V6170),
+        "getRc4Key"
+    );
 
     // 5) 分享请求体逐字节(真实 nowMs + 假口令 + 真实 token 的全签名链)。
-    let req = protocol::build_share_request(&code, &token, &device, &common, now_ms, &protocol::V6170);
+    let req =
+        protocol::build_share_request(&code, &token, &device, &common, now_ms, &protocol::V6170);
     assert_eq!(str_of(&x, "shareBody"), req.body, "share body 逐字节");
     assert_eq!(rc4_key, req.rc4_key, "share rc4Key");
 
     // 6) 假口令的真实载荷: errNo=0 后 data.data 解密 shareData=""。
     let share_json: Value = serde_json::from_str(&str_of(&x, "shareJson")).expect("shareJson");
     let js_share_data = x["jsShareData"].as_str().expect("采集器未产出 jsShareData");
-    let rust_share_data = protocol::decode_share_payload(&share_json, &rc4_key).expect("decodeSharePayload");
+    let rust_share_data =
+        protocol::decode_share_payload(&share_json, &rc4_key).expect("decodeSharePayload");
     assert_eq!(js_share_data, rust_share_data, "两侧 shareData 逐字节相等");
 }

@@ -93,10 +93,16 @@ fn v7106_rows_day1_chain7_every_course_exactly_once() {
 fn connected_courses_share_lanes_only_when_their_periods_are_disjoint() {
     let rows = week_lane_rows(&user_day1(), None);
     let lane_of = &rows[0].lane_of;
-    let mut lane0: Vec<i64> =
-        lane_of.iter().filter(|(_, l)| **l == 0).map(|(id, _)| *id).collect();
-    let mut lane1: Vec<i64> =
-        lane_of.iter().filter(|(_, l)| **l == 1).map(|(id, _)| *id).collect();
+    let mut lane0: Vec<i64> = lane_of
+        .iter()
+        .filter(|(_, l)| **l == 0)
+        .map(|(id, _)| *id)
+        .collect();
+    let mut lane1: Vec<i64> = lane_of
+        .iter()
+        .filter(|(_, l)| **l == 1)
+        .map(|(id, _)| *id)
+        .collect();
     lane0.sort();
     lane1.sort();
     assert_eq!(lane0, vec![2, 3, 5, 7]);
@@ -120,7 +126,10 @@ fn v7106_rows_solo_course_own_row_preserves_order() {
     courses.push(c(20, 1, 12, 1));
     let rows = week_lane_rows(&courses, None);
     assert_eq!(2, rows.len());
-    assert_eq!(vec![20], rows[1].courses.iter().map(|x| x.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![20],
+        rows[1].courses.iter().map(|x| x.id).collect::<Vec<_>>()
+    );
     assert_eq!(1, rows[1].lane_count);
 }
 
@@ -205,10 +214,12 @@ fn rotation_override_aware_baseline_puts_user_top_first() {
 #[test]
 fn rotation_full_order_override_drives_complete_z_reorder() {
     // 顺序锁: 完整层序重排, 第二可见层随完整序走(旧「只前置一层」语义永不可达)。
-    let cluster = find_clusters(&abc_rotation(), None).into_iter().next().unwrap();
+    let cluster = find_clusters(&abc_rotation(), None)
+        .into_iter()
+        .next()
+        .unwrap();
     let z_order = |layer_order: Vec<i64>| -> Vec<(i64, i32)> {
-        let mut laid =
-            layout_cluster(&cluster, "stack", None, Some(12), Some(&layer_order));
+        let mut laid = layout_cluster(&cluster, "stack", None, Some(12), Some(&layer_order));
         laid.sort_by_key(|l| l.z_rank);
         laid.into_iter().map(|l| (l.course.id, l.z_rank)).collect()
     };
@@ -219,7 +230,10 @@ fn rotation_full_order_override_drives_complete_z_reorder() {
 
 #[test]
 fn rotation_full_order_override_none_falls_back_to_top_override_semantics() {
-    let cluster = find_clusters(&abc_rotation(), None).into_iter().next().unwrap();
+    let cluster = find_clusters(&abc_rotation(), None)
+        .into_iter()
+        .next()
+        .unwrap();
     let laid = layout_cluster(&cluster, "stack", Some(1), Some(12), None);
     let at = |rank: i32| laid.iter().find(|l| l.z_rank == rank).unwrap().course.id;
     assert_eq!(1, at(0));
@@ -229,7 +243,10 @@ fn rotation_full_order_override_none_falls_back_to_top_override_semantics() {
 
 #[test]
 fn rotation_layer_order_override_ignores_unknown_ids_keeps_known_tail() {
-    let cluster = find_clusters(&abc_rotation(), None).into_iter().next().unwrap();
+    let cluster = find_clusters(&abc_rotation(), None)
+        .into_iter()
+        .next()
+        .unwrap();
     let mut laid = layout_cluster(&cluster, "stack", None, Some(12), Some(&[2, 999]));
     laid.sort_by_key(|l| l.z_rank);
     assert_eq!(
@@ -277,13 +294,18 @@ fn rotation_override_aware_resolves_non_rep_member_to_its_layer() {
     let rep = member_to_layer_rep(&courses);
     assert_eq!(2, rep[&1]);
     assert_eq!(2, rep[&2]);
-    assert_eq!(vec![2, 3], override_aware_layer_order(&courses, Some(rep[&1])));
+    assert_eq!(
+        vec![2, 3],
+        override_aware_layer_order(&courses, Some(rep[&1]))
+    );
 }
 
 #[test]
 fn rotation_layer_order_override_duplicate_ids_do_not_duplicate_layers() {
-    let cluster =
-        find_clusters(&[c(1, 1, 1, 2), c(2, 1, 1, 3)], None).into_iter().next().unwrap();
+    let cluster = find_clusters(&[c(1, 1, 1, 2), c(2, 1, 1, 3)], None)
+        .into_iter()
+        .next()
+        .unwrap();
     let laid = layout_cluster(&cluster, "stack", None, Some(12), Some(&[2, 2]));
     assert_eq!(2, laid.len());
 }
@@ -319,7 +341,10 @@ fn apply_layer_rotation_step_zero_or_full_cycle_returns_baseline_itself() {
 fn apply_layer_rotation_negative_steps_wrap_forward() {
     let base = vec![1i64, 2, 3];
     assert_eq!(vec![3, 1, 2], apply_layer_rotation(&base, -1));
-    assert_eq!(apply_layer_rotation(&base, 1), apply_layer_rotation(&base, -2));
+    assert_eq!(
+        apply_layer_rotation(&base, 1),
+        apply_layer_rotation(&base, -2)
+    );
 }
 
 #[test]
@@ -347,7 +372,9 @@ fn week_lane_rows_time_domain_disjoint_own_time_courses_split_rows() {
     let b = own_time(c(2, 1, 3, 2), "15:00", "16:00");
     let rows = week_lane_rows(&[a, b], Some(TJ));
     assert_eq!(2, rows.len());
-    assert!(rows.iter().all(|r| r.courses.len() == 1 && r.lane_count == 1));
+    assert!(rows
+        .iter()
+        .all(|r| r.courses.len() == 1 && r.lane_count == 1));
 }
 
 #[test]
@@ -355,7 +382,9 @@ fn grid_day_lanes_time_domain_disjoint_own_time_courses_full_width() {
     let a = own_time(c(1, 1, 3, 2), "10:00", "11:00");
     let b = own_time(c(2, 1, 3, 2), "15:00", "16:00");
     let rects = grid_day_lanes(&[a, b], Some(TJ));
-    assert!(rects.iter().all(|r| r.lane_width_fraction.to_bits() == 1.0f32.to_bits()));
+    assert!(rects
+        .iter()
+        .all(|r| r.lane_width_fraction.to_bits() == 1.0f32.to_bits()));
 }
 
 #[test]

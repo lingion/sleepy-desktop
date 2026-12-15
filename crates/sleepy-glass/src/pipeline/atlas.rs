@@ -39,7 +39,7 @@ pub fn haze_atlas(
     let height = size_px[1].ceil(); // :87
     let horizontal = width <= height; // :88
     let short_span = if horizontal { width } else { height }; // :89
-    // :90 remainingBlur=√max(haze²−sampled²,0)。
+                                                              // :90 remainingBlur=√max(haze²−sampled²,0)。
     let remaining_blur = (haze_blur_px * haze_blur_px - sampled_blur_px * sampled_blur_px)
         .max(0.0)
         .sqrt();
@@ -51,7 +51,10 @@ pub fn haze_atlas(
     HazeAtlas {
         padding_px: padding,
         // :96 sizePx=ceil(w+2p), ceil(h+2p)。
-        size_px: [(size_px[0] + padding * 2.0).ceil(), (size_px[1] + padding * 2.0).ceil()],
+        size_px: [
+            (size_px[0] + padding * 2.0).ceil(),
+            (size_px[1] + padding * 2.0).ceil(),
+        ],
         // :97 sourceOrigin = effectOrigin + (p,p)。
         source_origin_px: [effect_origin_px[0] + padding, effect_origin_px[1] + padding],
         clear_bounds_px: Rect2::new(0.0, 0.0, width, height), // :98

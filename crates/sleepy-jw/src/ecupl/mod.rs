@@ -12,17 +12,19 @@ pub mod annual;
 pub mod classic;
 pub mod script;
 
+pub use annual::super_generate;
 pub use annual::{
     generate as annual_generate, has_annual_schedule_data as annual_has_data,
     re_list_table_contains, RE_LIST_TABLE,
 };
-pub use classic::{generate as classic_generate, generate_with_transform as classic_generate_with_transform};
+pub use classic::{
+    generate as classic_generate, generate_with_transform as classic_generate_with_transform,
+};
 pub use script::{
     generate as script_generate, hhmm, parse_week_bitmap as script_parse_week_bitmap,
     source_periods as script_source_periods, RE_COURSE_TABLE, RE_NEW_ACTIVITY, RE_NEW_ACTIVITY_8,
     RE_TIME_PAIR,
 };
-pub use annual::super_generate;
 
 use indexmap::IndexMap;
 use scraper::Html;
@@ -53,15 +55,31 @@ pub fn details(source: &str) -> IndexMap<String, Details> {
                     .collect()
             })
             .unwrap_or_default();
-        let code = headers.iter().position(|h| h == "课程序号").map(|p| p as i32).unwrap_or(-1);
+        let code = headers
+            .iter()
+            .position(|h| h == "课程序号")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
         let name = headers
             .iter()
             .position(|h| h == "课程名称" || h == "课程名")
             .map(|p| p as i32)
             .unwrap_or(-1);
-        let teacher = headers.iter().position(|h| h == "教师").map(|p| p as i32).unwrap_or(-1);
-        let credit = headers.iter().position(|h| h == "学分").map(|p| p as i32).unwrap_or(-1);
-        let note = headers.iter().position(|h| h == "备注").map(|p| p as i32).unwrap_or(-1);
+        let teacher = headers
+            .iter()
+            .position(|h| h == "教师")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
+        let credit = headers
+            .iter()
+            .position(|h| h == "学分")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
+        let note = headers
+            .iter()
+            .position(|h| h == "备注")
+            .map(|p| p as i32)
+            .unwrap_or(-1);
         if [code, name, teacher, credit, note].iter().any(|&i| i < 0) {
             continue;
         }

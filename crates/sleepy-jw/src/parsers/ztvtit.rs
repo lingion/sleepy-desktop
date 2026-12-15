@@ -54,7 +54,8 @@ pub fn generate(source: &str) -> Vec<Course> {
             let teacher = c::element_select_first(info, ".teacher")
                 .map(|el| c::trim(&ch::text(el)).to_string())
                 .unwrap_or_default();
-            let Some(weeks_raw) = c::element_select_first(info, ".WeekDetail").map(|el| ch::text(el))
+            let Some(weeks_raw) =
+                c::element_select_first(info, ".WeekDetail").map(|el| ch::text(el))
             else {
                 continue;
             };
@@ -73,7 +74,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:23)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select(&doc, "table.scheduleTable").is_empty() { 0 } else { 100 }
+    if ch::select(&doc, "table.scheduleTable").is_empty() {
+        0
+    } else {
+        100
+    }
 }
 
 /// matchedFeatures(:24)。

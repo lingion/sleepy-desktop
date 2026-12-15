@@ -56,11 +56,23 @@ fn migration_creates_draft_table_with_required_constraints() {
     sleepy_core::db::migrations::migrate_to(&conn, 7).unwrap();
 
     let mut stmt = conn.prepare("PRAGMA table_info(import_drafts)").unwrap();
-    let columns: Vec<(String, String, i64)> = stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
-    }).unwrap().map(Result::unwrap).collect();
-    let col = |name: &str| columns.iter().find(|(n, _, _)| n == name)
-        .unwrap_or_else(|| panic!("draft table must exist, missing column {name}"));
+    let columns: Vec<(String, String, i64)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let col = |name: &str| {
+        columns
+            .iter()
+            .find(|(n, _, _)| n == name)
+            .unwrap_or_else(|| panic!("draft table must exist, missing column {name}"))
+    };
     assert_eq!(col("id").1, "TEXT");
     assert_eq!(col("id").2, 1);
     assert_eq!(col("payloadJson").1, "TEXT");
@@ -74,8 +86,16 @@ fn migration_preserves_existing_tables_and_rows() {
     let conn = Connection::open_in_memory().unwrap();
     create_v6_schema(&conn);
     sleepy_core::db::migrations::migrate_to(&conn, 7).unwrap();
-    let table_name: String = conn.query_row("SELECT name FROM time_tables WHERE id = 1", [], |r| r.get(0)).unwrap();
+    let table_name: String = conn
+        .query_row("SELECT name FROM time_tables WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(table_name, "旧课表");
-    let course_name: String = conn.query_row("SELECT courseName FROM courses WHERE id = 1", [], |r| r.get(0)).unwrap();
+    let course_name: String = conn
+        .query_row("SELECT courseName FROM courses WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(course_name, "旧课程");
 }

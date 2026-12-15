@@ -7,15 +7,33 @@ use sleepy_jw::course::Course;
 use sleepy_jw::registry::{parser_for, run_factory, select_best};
 
 fn row(name: &str, weeks: &str, day: &str, node: &str, teacher: &str, room: &str) -> String {
-    let cells = ["序号", "代码", name, "无关", "无关", "无关", "无关", teacher, weeks, day, node, "无关", room];
-    format!("<tr>{}</tr>", cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>())
+    let cells = [
+        "序号", "代码", name, "无关", "无关", "无关", "无关", teacher, weeks, day, node, "无关",
+        room,
+    ];
+    format!(
+        "<tr>{}</tr>",
+        cells
+            .iter()
+            .map(|c| format!("<td>{c}</td>"))
+            .collect::<String>()
+    )
 }
 
 fn table(body: &str) -> String {
     format!("<table id=\"ysjddDataTableId\"><tr><th>排课</th></tr>{body}</table>")
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, node: i32, from: i32, to: i32, parity: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    node: i32,
+    from: i32,
+    to: i32,
+    parity: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, node, node, from, to);
     c.course_type = parity;
     c
@@ -57,10 +75,26 @@ fn sdu_malformed_rows_do_not_inherit_weeks_or_become_twenty_week_courses() {
 }
 
 fn bounds_parse(node: i32) -> Vec<Course> {
-    let cells = ["序号", "课程号", "数学", "", "", "", "", "王老师", "1-8周", "2", &node.to_string(), "A"];
+    let cells = [
+        "序号",
+        "课程号",
+        "数学",
+        "",
+        "",
+        "",
+        "",
+        "王老师",
+        "1-8周",
+        "2",
+        &node.to_string(),
+        "A",
+    ];
     let html = format!(
         "<table id='ysjddDataTableId'><tr><th>表头</th></tr><tr>{}</tr></table>",
-        cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>()
+        cells
+            .iter()
+            .map(|c| format!("<td>{c}</td>"))
+            .collect::<String>()
     );
     run_factory("sdu", &html).courses
 }

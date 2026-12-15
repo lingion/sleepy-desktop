@@ -3,7 +3,7 @@
 //! (data/parser)/ CourseEntity.kt:131-204 / TimeTableUtils.timeToNode。
 
 use sleepy_core::model::{
-    decode_selected_weeks, encode_selected_weeks, Course, CourseColor, CalendarImportRecord,
+    decode_selected_weeks, encode_selected_weeks, CalendarImportRecord, Course, CourseColor,
     ImportDraft, PeriodTable, TimeTable, DEFAULT_TYPE,
 };
 use sleepy_core::time_table::DEFAULT_TIME_JSON;

@@ -29,7 +29,13 @@ const CHILD_ENV: &str = "SLEEPY_SMOKE_SCENE_CHILD";
 fn run_scene_subprocess(scene_test: &str, marker: &str) {
     let exe = std::env::current_exe().expect("current_exe (test binary)");
     let out = std::process::Command::new(exe)
-        .args([scene_test, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            scene_test,
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(CHILD_ENV, scene_test)
         .output()
         .expect("spawn smoke scene child");
@@ -287,7 +293,10 @@ fn smoke_scene_gtk_coexist() {
                 self.page_loaded.load(Ordering::SeqCst),
                 self.read_sent,
             );
-            assert!(n < 60_000, "GTK coexist smoke frame cap hit (60000 frames, hang guard)");
+            assert!(
+                n < 60_000,
+                "GTK coexist smoke frame cap hit (60000 frames, hang guard)"
+            );
         }
     }
 
@@ -373,7 +382,10 @@ fn notify_before_wait_still_delivers_wake_payload() {
     let secondary = LocalInstanceBackend::new(sock.clone());
     assert_eq!(launch_instance(&primary).unwrap(), InstanceLaunch::Primary);
     // 关键时序: notify (Connect+WriteFile+CloseHandle) 全部完成后才 wait。
-    assert_eq!(launch_instance(&secondary).unwrap(), InstanceLaunch::Secondary);
+    assert_eq!(
+        launch_instance(&secondary).unwrap(),
+        InstanceLaunch::Secondary
+    );
     let payload = primary.wait_notification(Duration::from_secs(5));
     assert_eq!(
         payload,
@@ -496,7 +508,8 @@ fn smoke_scene_float_widget_viewport() {
                     width_dp: 300.0,
                     height_dp: 250.0,
                     borderless: true,
-                    settings: sleepy_app::screens::widgets::settings::DesktopWidgetSettings::default(),
+                    settings:
+                        sleepy_app::screens::widgets::settings::DesktopWidgetSettings::default(),
                     binding_table_id: None,
                 };
                 let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(1);
@@ -510,7 +523,12 @@ fn smoke_scene_float_widget_viewport() {
                 let scheme = sleepy_app::theme::palette::light_scheme();
                 let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
                 let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
-                let today_data = sleepy_app::widgets::models::WidgetData::new(today, Vec::new(), tj.clone(), false);
+                let today_data = sleepy_app::widgets::models::WidgetData::new(
+                    today,
+                    Vec::new(),
+                    tj.clone(),
+                    false,
+                );
                 let days: Vec<sleepy_app::widgets::models::DayData> = Vec::new();
                 let week = sleepy_app::widgets::models::WeekData::new(days.clone(), false);
                 let two_day = sleepy_app::widgets::models::TwoDayData::new(days, false);
@@ -520,13 +538,22 @@ fn smoke_scene_float_widget_viewport() {
                     if c == 0 {
                         vui.ctx().request_repaint_of(viewport_id);
                     } else {
-                        vui.ctx().send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Close);
+                        vui.ctx()
+                            .send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Close);
                     }
                     egui::CentralPanel::default().show(vui, |vui| {
                         sleepy_app::host::float_runtime::paint_widget_form(
-                            vui, &scheme, sleepy_app::widgets::forms::WidgetFamily::Today,
-                            &today_data, &two_day, &week, today, None,
-                            vui.available_width(), vui.available_height(), |_| 0xFFE57373,
+                            vui,
+                            &scheme,
+                            sleepy_app::widgets::forms::WidgetFamily::Today,
+                            &today_data,
+                            &two_day,
+                            &week,
+                            today,
+                            None,
+                            vui.available_width(),
+                            vui.available_height(),
+                            |_| 0xFFE57373,
                         );
                     });
                 });

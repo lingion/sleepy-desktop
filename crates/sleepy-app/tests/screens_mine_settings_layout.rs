@@ -7,10 +7,11 @@
 //! :538-550 (SettingsSection top pad); SettingsCards.kt:181-196/:252-291 (段宽算术).
 
 use sleepy_app::screens::mine::settings::layout::{
-    flat_card_choice_layout, group_corner_dp, preference_row_height, preference_row_vertical_padding,
-    section_top_pad, shows_description, ChoiceLayout, SettingsStyle, DISABLED_ALPHA_CLASSIC,
-    DISABLED_ALPHA_GLASMIO, GLASMIO_MEDIUM_CORNER_DP, LIQUID_GLASS_CARD_CORNER_DP, MIN_ROW_HEIGHT_DP,
-    RICH_ROW_HEIGHT_DP, SECTION_GAP_DP, CARD_GAP_DP,
+    flat_card_choice_layout, group_corner_dp, preference_row_height,
+    preference_row_vertical_padding, section_top_pad, shows_description, ChoiceLayout,
+    SettingsStyle, CARD_GAP_DP, DISABLED_ALPHA_CLASSIC, DISABLED_ALPHA_GLASMIO,
+    GLASMIO_MEDIUM_CORNER_DP, LIQUID_GLASS_CARD_CORNER_DP, MIN_ROW_HEIGHT_DP, RICH_ROW_HEIGHT_DP,
+    SECTION_GAP_DP,
 };
 
 #[test]
@@ -76,10 +77,16 @@ fn blank_but_nonempty_description_still_counts_as_absent() {
     // SettingsLayoutTest.blank-description: subtitle="  " 与无说明同高。
     assert!(!shows_description(Some("")));
     assert!(!shows_description(Some("  ")));
-    assert!(!shows_description(Some("\u{2003}")), "Kotlin isBlank 覆盖 U+2003");
+    assert!(
+        !shows_description(Some("\u{2003}")),
+        "Kotlin isBlank 覆盖 U+2003"
+    );
     assert!(!shows_description(None));
     assert!(shows_description(Some("显示日期")));
-    assert!(shows_description(Some("  显示日期  ")), "非空即显示, 不做 trim 后判空");
+    assert!(
+        shows_description(Some("  显示日期  ")),
+        "非空即显示, 不做 trim 后判空"
+    );
 }
 
 #[test]

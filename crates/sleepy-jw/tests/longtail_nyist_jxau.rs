@@ -31,8 +31,16 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, source: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, source).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, source).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
@@ -53,7 +61,10 @@ fn jxau(cells: &[String], day: &str) -> String {
     format!(
         "<table id='KebiaoTable1'><tr><td>说明</td></tr><tr><td>表头</td></tr>\
          <tr><td class='left1'>{day}</td>{}</tr>{}</table>",
-        cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>(),
+        cells
+            .iter()
+            .map(|c| format!("<td>{c}</td>"))
+            .collect::<String>(),
         "<tr><td class='left1'>星期一</td></tr>".repeat(6),
     )
 }
@@ -61,7 +72,11 @@ fn jxau(cells: &[String], day: &str) -> String {
 // 基线: NYIST independently preserves mixed parity weeks and actual clock。
 #[test]
 fn nyist_independently_preserves_mixed_parity_weeks_and_actual_clock() {
-    let html = nyist("第[1-5]周(单) 第[6-8]周(双) 周日 5-6节 14:30~16:00", "A", "张");
+    let html = nyist(
+        "第[1-5]周(单) 第[6-8]周(双) 周日 5-6节 14:30~16:00",
+        "A",
+        "张",
+    );
     let mut expected: Vec<String> = Vec::new();
     for w in [1, 3, 5, 6, 8] {
         for n in [5, 6] {
@@ -109,7 +124,10 @@ fn nyist_rejects_unknown_weeks_coordinates_and_invalid_clocks() {
         "第[[1]周 周一 1-2节 08:00~09:30",
     ] {
         assert!(
-            parser_for("nyist", &nyist(time, "A", "张")).unwrap().courses.is_empty(),
+            parser_for("nyist", &nyist(time, "A", "张"))
+                .unwrap()
+                .courses
+                .is_empty(),
             "{time}"
         );
     }
@@ -172,8 +190,8 @@ fn jxau_multiple_lessons_in_one_cell_retain_sparse_weeks_and_fields() {
 fn jxau_unknown_weeks_and_merged_positions_are_rejected() {
     let unknown = jxau(&[lesson("农业", "1,待定", "李")], "星期三");
     assert!(parser_for("jxau", &unknown).unwrap().courses.is_empty());
-    let merged = jxau(&[lesson("农业", "1,3-4(周)", "李")], "星期三")
-        .replace("<td>", "<td colspan='2'>");
+    let merged =
+        jxau(&[lesson("农业", "1,3-4(周)", "李")], "星期三").replace("<td>", "<td colspan='2'>");
     assert!(parser_for("jxau", &merged).unwrap().courses.is_empty());
 }
 
@@ -188,7 +206,9 @@ fn both_legacy_protocols_have_explicit_routes_without_cross_family_fallback() {
         assert!(supports(Some(ty)), "{ty}");
         assert!(!select_best(&source, Some(ty)).0.is_empty(), "{ty}");
         assert!(
-            select_best("[{\"courseName\":\"无关\",\"weeks\":[1]}]", Some(ty)).0.is_empty(),
+            select_best("[{\"courseName\":\"无关\",\"weeks\":[1]}]", Some(ty))
+                .0
+                .is_empty(),
             "{ty}"
         );
     }
@@ -214,7 +234,16 @@ fn jxau_group(group: i32) -> Vec<Course> {
 fn jxau_preserves_high_columns_after_both_separators_and_empty_cells() {
     for group in [16, 183] {
         assert_eq!(
-            vec![Course::new("数学", "A", "王老师", 2, group * 2 - 1, group * 2, 1, 8)],
+            vec![Course::new(
+                "数学",
+                "A",
+                "王老师",
+                2,
+                group * 2 - 1,
+                group * 2,
+                1,
+                8
+            )],
             jxau_group(group),
             "group {group}"
         );
@@ -237,9 +266,13 @@ fn nyist_declared_route_preserves_full_field_course() {
     let mut expected = Course::new("网络", "A", "张", 1, 1, 2, 3, 4);
     expected.start_time = "08:00".into();
     expected.end_time = "09:30".into();
-    assert_eq!(vec![expected.clone()], parser_for("nyist", html).unwrap().courses);
+    assert_eq!(
+        vec![expected.clone()],
+        parser_for("nyist", html).unwrap().courses
+    );
     assert_eq!(vec![expected], select_best(html, Some("nyist")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("nyist")).0.is_empty());
 }
 
@@ -253,8 +286,12 @@ fn jxau_declared_route_preserves_full_field_course() {
         "<tr><td class='left1'>星期一</td></tr>".repeat(6),
     );
     let expected = Course::new("农业", "B", "李", 3, 1, 2, 3, 4);
-    assert_eq!(vec![expected.clone()], parser_for("jxau", &html).unwrap().courses);
+    assert_eq!(
+        vec![expected.clone()],
+        parser_for("jxau", &html).unwrap().courses
+    );
     assert_eq!(vec![expected], select_best(&html, Some("jxau")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("jxau")).0.is_empty());
 }

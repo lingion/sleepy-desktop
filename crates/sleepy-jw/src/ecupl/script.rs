@@ -97,25 +97,41 @@ fn declared_source(source: &str) -> Option<Declared> {
         }
         periods.push((start, end));
     }
-    Some(Declared { semester, periods, script })
+    Some(Declared {
+        semester,
+        periods,
+        script,
+    })
 }
 
 pub fn source_periods(source: &str) -> Vec<(i32, String, String)> {
-    let Some(declared) = declared_source(source) else { return Vec::new() };
+    let Some(declared) = declared_source(source) else {
+        return Vec::new();
+    };
     declared
         .periods
         .iter()
         .enumerate()
         .map(|(index, &(start, end))| {
-            (index as i32 + 1, hhmm(start).expect("validated"), hhmm(end).expect("validated"))
+            (
+                index as i32 + 1,
+                hhmm(start).expect("validated"),
+                hhmm(end).expect("validated"),
+            )
         })
         .collect()
 }
 
 pub fn generate(source: &str) -> Vec<Course> {
     let mut out = Vec::new();
-    let Some(declared) = declared_source(source) else { return out };
-    let Declared { semester, periods, script } = declared;
+    let Some(declared) = declared_source(source) else {
+        return out;
+    };
+    let Declared {
+        semester,
+        periods,
+        script,
+    } = declared;
     let starts: Vec<ScriptMatch> = script.matches(r"\bnewActivity\s*\(");
     let detail_map = details(source);
     let bound_prefix = format!(
@@ -132,15 +148,28 @@ pub fn generate(source: &str) -> Vec<Course> {
     let assignments = script.assignments();
     for (i, m) in starts.iter().enumerate() {
         let start = m.range.start;
-        let end = starts.get(i + 1).map(|n| n.range.start).unwrap_or(script.text_len());
-        let Some((args, closing)) = script.arguments(m.range.end - 1) else { continue };
+        let end = starts
+            .get(i + 1)
+            .map(|n| n.range.start)
+            .unwrap_or(script.text_len());
+        let Some((args, closing)) = script.arguments(m.range.end - 1) else {
+            continue;
+        };
         if args.len() != 8 {
             continue;
         }
-        let Some(teacher_value) = script.string(&args[1]) else { continue };
-        let Some(name_value) = script.string(&args[3]) else { continue };
-        let Some(room_value) = script.string(&args[5]) else { continue };
-        let Some(date_value) = script.string(&args[6]) else { continue };
+        let Some(teacher_value) = script.string(&args[1]) else {
+            continue;
+        };
+        let Some(name_value) = script.string(&args[3]) else {
+            continue;
+        };
+        let Some(room_value) = script.string(&args[5]) else {
+            continue;
+        };
+        let Some(date_value) = script.string(&args[6]) else {
+            continue;
+        };
         let bound = assignments
             .iter()
             .rev()
@@ -164,8 +193,12 @@ pub fn generate(source: &str) -> Vec<Course> {
             r"\baddActivityByTime\s*\(\s*{}\s*,\s*(\d)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*;?",
             regex_escape(&bound)
         ));
-        let Ok(date) = NaiveDate::parse_from_str(&date_value, "%Y-%m-%d") else { continue };
-        let Some(bitmap) = grammar::java_parse_long(&args[7]) else { continue };
+        let Ok(date) = NaiveDate::parse_from_str(&date_value, "%Y-%m-%d") else {
+            continue;
+        };
+        let Some(bitmap) = grammar::java_parse_long(&args[7]) else {
+            continue;
+        };
         let days = (date - semester).num_days();
         let offset = days.div_euclid(7) as i32;
         let weeks: Vec<i32> = (0..64)
@@ -211,7 +244,10 @@ pub fn generate(source: &str) -> Vec<Course> {
         let room = format!(
             "{}{}",
             grammar::kotlin_trim(&room_value),
-            location_note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()
+            location_note
+                .as_ref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
         );
         if grammar::kotlin_trim(&name).is_empty() {
             continue;
@@ -221,10 +257,22 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             let day = slot_match.group(1).parse::<i32>().expect("single digit");
-            let Some(start_minute) = grammar::java_parse_int(slot_match.group(2)) else { continue };
-            let Some(end_minute) = grammar::java_parse_int(slot_match.group(3)) else { continue };
-            let start_node = periods.iter().position(|p| p.0 == start_minute).map(|p| p as i32 + 1).unwrap_or(0);
-            let end_node = periods.iter().position(|p| p.1 == end_minute).map(|p| p as i32 + 1).unwrap_or(0);
+            let Some(start_minute) = grammar::java_parse_int(slot_match.group(2)) else {
+                continue;
+            };
+            let Some(end_minute) = grammar::java_parse_int(slot_match.group(3)) else {
+                continue;
+            };
+            let start_node = periods
+                .iter()
+                .position(|p| p.0 == start_minute)
+                .map(|p| p as i32 + 1)
+                .unwrap_or(0);
+            let end_node = periods
+                .iter()
+                .position(|p| p.1 == end_minute)
+                .map(|p| p as i32 + 1)
+                .unwrap_or(0);
             if !(1..=7).contains(&day) || start_node <= 0 || end_node < start_node {
                 continue;
             }
@@ -239,7 +287,9 @@ pub fn generate(source: &str) -> Vec<Course> {
                     } else {
                         String::new()
                     },
-                    ..Course::new(&name, &room, &teacher, day, start_node, end_node, first, last)
+                    ..Course::new(
+                        &name, &room, &teacher, day, start_node, end_node, first, last,
+                    )
                 });
             }
         }
@@ -262,7 +312,11 @@ pub fn parse_week_bitmap(bitmap: &str) -> Option<(i32, i32, i32)> {
         .map(|(i, _)| i as i32 + 1)
         .collect();
     let compact = compact_weeks(&weeks);
-    if compact.len() == 1 { compact.into_iter().next() } else { None }
+    if compact.len() == 1 {
+        compact.into_iter().next()
+    } else {
+        None
+    }
 }
 
 fn compact_weeks(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
@@ -285,7 +339,15 @@ fn compact_weeks(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
             pending.remove(&week);
             week += step;
         }
-        let parity = if step == 2 { if first % 2 == 1 { 1 } else { 2 } } else { 0 };
+        let parity = if step == 2 {
+            if first % 2 == 1 {
+                1
+            } else {
+                2
+            }
+        } else {
+            0
+        };
         result.push((first, last, parity));
     }
     result
@@ -299,7 +361,9 @@ pub fn confidence(source: &str) -> i32 {
     if regex(RE_TIME_PAIR).captures_iter(source).count() >= 1 {
         hits += 1;
     }
-    if regex(RE_NEW_ACTIVITY).is_match(source).unwrap_or(false) && source.contains("addActivityByTime(") {
+    if regex(RE_NEW_ACTIVITY).is_match(source).unwrap_or(false)
+        && source.contains("addActivityByTime(")
+    {
         hits += 1;
     }
     if source.contains("<script") && source.contains("language=\"JavaScript\"") {

@@ -4,8 +4,13 @@
 
 use std::collections::HashMap;
 
-use sleepy_app::screens::schedule::conflict::{draft_conflict_details, format_detail, ConflictDetail};
-use sleepy_core::conflict::{chain_groups, conflict_cluster_key, conflict_cluster_key_of, find_clusters, prune_conflict_default_top};
+use sleepy_app::screens::schedule::conflict::{
+    draft_conflict_details, format_detail, ConflictDetail,
+};
+use sleepy_core::conflict::{
+    chain_groups, conflict_cluster_key, conflict_cluster_key_of, find_clusters,
+    prune_conflict_default_top,
+};
 use sleepy_core::model::Course;
 use sleepy_core::time_table::DEFAULT_TIME_JSON;
 
@@ -52,11 +57,14 @@ fn week_range_boundaries_use_the_actual_conflict_reporter() {
     for (a, b, text) in cases {
         let stored = weeks(course(1, "stored", 1, 1, 1), a.0, a.1, a.2);
         let draft = weeks(course(2, "draft", 1, 1, 1), b.0, b.1, b.2);
-        let details =
-            draft_conflict_details(&[draft], &[stored], &DAY_NAMES, DEFAULT_TIME_JSON);
+        let details = draft_conflict_details(&[draft], &[stored], &DAY_NAMES, DEFAULT_TIME_JSON);
         let ctx = format!("{a:?} {b:?}");
         assert_eq!(if text.is_none() { 0 } else { 1 }, details.len(), "{ctx}");
-        assert_eq!(text.map(|s| s.to_string()), details.first().map(|d| d.week_text.clone()), "{ctx}");
+        assert_eq!(
+            text.map(|s| s.to_string()),
+            details.first().map(|d| d.week_text.clone()),
+            "{ctx}"
+        );
     }
 }
 
@@ -231,36 +239,54 @@ fn thursday_rows() -> Vec<Course> {
 
 #[test]
 fn week_filtered_thursday_has_no_phantom_conflict_at_nodes_8_10() {
-    let week2: Vec<Course> = thursday_rows().into_iter().filter(|c| c.in_week(2)).collect();
+    let week2: Vec<Course> = thursday_rows()
+        .into_iter()
+        .filter(|c| c.in_week(2))
+        .collect();
     let nodes89: Vec<&Course> = week2
         .iter()
         .filter(|c| c.start_node <= 8 && 8 <= c.start_node + c.step - 1)
         .collect();
     assert_eq!(1, nodes89.iter().filter(|c| c.start_node == 8).count());
     let clusters = find_clusters(&week2, None);
-    assert!(clusters.iter().all(|cl| cl.courses.iter().all(|c| c.id != 5)));
+    assert!(clusters
+        .iter()
+        .all(|cl| cl.courses.iter().all(|c| c.id != 5)));
 }
 
 #[test]
 fn week_filtered_week6_keeps_real_layering_for_tapped_course() {
-    let week6: Vec<Course> = thursday_rows().into_iter().filter(|c| c.in_week(6)).collect();
+    let week6: Vec<Course> = thursday_rows()
+        .into_iter()
+        .filter(|c| c.in_week(6))
+        .collect();
     let clusters = find_clusters(&week6, None);
-    assert!(clusters.iter().all(|cl| cl.courses.iter().all(|c| c.id != 6)));
+    assert!(clusters
+        .iter()
+        .all(|cl| cl.courses.iter().all(|c| c.id != 6)));
 }
 
 #[test]
 fn unfiltered_courses_reproduce_reported_three_layers() {
     let clusters = find_clusters(&thursday_rows(), None);
-    let tapped = clusters.iter().find(|cl| cl.courses.iter().any(|c| c.id == 6)).unwrap();
+    let tapped = clusters
+        .iter()
+        .find(|cl| cl.courses.iter().any(|c| c.id == 6))
+        .unwrap();
     assert_eq!(3, chain_groups(&tapped.courses).len());
 }
 
 #[test]
 fn week16_lab_rows_form_no_phantom_cluster() {
-    let week16: Vec<Course> = thursday_rows().into_iter().filter(|c| c.in_week(16)).collect();
+    let week16: Vec<Course> = thursday_rows()
+        .into_iter()
+        .filter(|c| c.in_week(16))
+        .collect();
     assert_eq!(2, week16.len());
     let clusters = find_clusters(&week16, None);
-    assert!(clusters.iter().all(|cl| cl.courses.iter().all(|c| c.id != 4)));
+    assert!(clusters
+        .iter()
+        .all(|cl| cl.courses.iter().all(|c| c.id != 4)));
 }
 
 // ==================== ConflictDefaultTopPruneTest.kt(core 补充项) ====================
@@ -270,8 +296,9 @@ fn prune_removes_entries_when_cluster_dissolves() {
     let a = course(1, "a", 1, 1, 3);
     let b = course(2, "b", 1, 2, 4);
     let solo = course(3, "c", 1, 5, 2);
-    let stored: HashMap<String, i64> =
-        [("1:2:4".to_string(), 1), ("1:5:2".to_string(), 3)].into_iter().collect();
+    let stored: HashMap<String, i64> = [("1:2:4".to_string(), 1), ("1:5:2".to_string(), 3)]
+        .into_iter()
+        .collect();
     let kept = prune_conflict_default_top(&stored, &[a, b, solo], None);
     assert_eq!(Some(&1), kept.get("1:2:4"));
     assert!(!kept.contains_key("1:5:2"));
@@ -289,12 +316,9 @@ fn prune_drops_stale_keys_whose_anchor_no_longer_exists() {
 fn prune_empty_inputs_are_safe() {
     let stored: HashMap<String, i64> = [("1:1:3".to_string(), 1)].into_iter().collect();
     assert!(prune_conflict_default_top(&stored, &[], None).is_empty());
-    assert!(prune_conflict_default_top(
-        &HashMap::new(),
-        &[course(1, "x", 1, 1, 2)],
-        None
-    )
-    .is_empty());
+    assert!(
+        prune_conflict_default_top(&HashMap::new(), &[course(1, "x", 1, 1, 2)], None).is_empty()
+    );
 }
 
 #[test]

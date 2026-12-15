@@ -7,8 +7,17 @@ use sleepy_glass::pipeline::decide::PipelineTier;
 
 #[test]
 fn non_liquid_style_always_classic() {
-    for tier in [None, Some(PipelineTier::TintOnly), Some(PipelineTier::Full), Some(PipelineTier::BlurVibrancy)] {
-        assert_eq!(week_nav_form(false, tier), WeekNavForm::Classic, "非 liquid 样式恒经典 {tier:?}");
+    for tier in [
+        None,
+        Some(PipelineTier::TintOnly),
+        Some(PipelineTier::Full),
+        Some(PipelineTier::BlurVibrancy),
+    ] {
+        assert_eq!(
+            week_nav_form(false, tier),
+            WeekNavForm::Classic,
+            "非 liquid 样式恒经典 {tier:?}"
+        );
     }
 }
 
@@ -17,13 +26,22 @@ fn liquid_without_host_falls_classic_with_base_not_seatless() {
     // tier=None(无 wgpu)与 TintOnly(纯 CPU 档): controls 不可用 → 经典 32dp 圆底,
     // 绝不落"36dp 无底"分支(控制器裁决 6)。
     assert_eq!(week_nav_form(true, None), WeekNavForm::Classic);
-    assert_eq!(week_nav_form(true, Some(PipelineTier::TintOnly)), WeekNavForm::Classic);
+    assert_eq!(
+        week_nav_form(true, Some(PipelineTier::TintOnly)),
+        WeekNavForm::Classic
+    );
 }
 
 #[test]
 fn liquid_with_host_goes_glasmio_entity_before_glass_control() {
     // glasmioChromeEnabled 只看 UiStyle(GlasmioChromeBridge.kt:93-94), host 在场时
     // 第二分支先命中 → Glasmio 实体; glassControl 兜底分支不可达(契约保留)。
-    assert_eq!(week_nav_form(true, Some(PipelineTier::Full)), WeekNavForm::Glasmio);
-    assert_eq!(week_nav_form(true, Some(PipelineTier::BlurVibrancy)), WeekNavForm::Glasmio);
+    assert_eq!(
+        week_nav_form(true, Some(PipelineTier::Full)),
+        WeekNavForm::Glasmio
+    );
+    assert_eq!(
+        week_nav_form(true, Some(PipelineTier::BlurVibrancy)),
+        WeekNavForm::Glasmio
+    );
 }

@@ -53,7 +53,11 @@ pub const DISABLED_ALPHA_CLASSIC: f32 = 0.38;
 pub const DISABLED_ALPHA_GLASMIO: f32 = 0.5;
 /// 设置行禁用透明度。
 pub const fn disabled_alpha(style: SettingsStyle) -> f32 {
-    if style.is_glasmio() { DISABLED_ALPHA_GLASMIO } else { DISABLED_ALPHA_CLASSIC }
+    if style.is_glasmio() {
+        DISABLED_ALPHA_GLASMIO
+    } else {
+        DISABLED_ALPHA_CLASSIC
+    }
 }
 
 /// 设置风格判定 (:75-76)。
@@ -65,7 +69,10 @@ pub struct SettingsStyle {
 
 impl SettingsStyle {
     pub const fn resolve(liquid_glass: bool, glass_host_present: bool) -> Self {
-        Self { liquid_glass, glass_host_present }
+        Self {
+            liquid_glass,
+            glass_host_present,
+        }
     }
 
     pub const fn is_glasmio(self) -> bool {
@@ -75,7 +82,11 @@ impl SettingsStyle {
 
 /// SettingsSection top pad (:545)。
 pub const fn section_top_pad(first: bool) -> f32 {
-    if first { 0.0 } else { SECTION_GAP_DP - CARD_GAP_DP }
+    if first {
+        0.0
+    } else {
+        SECTION_GAP_DP - CARD_GAP_DP
+    }
 }
 
 /// hasDescription = !description.isNullOrBlank() (:468)。
@@ -88,12 +99,20 @@ pub fn shows_description(description: Option<&str>) -> bool {
 
 /// SettingsPreferenceEntry minimumHeight (:469)。
 pub const fn preference_row_height(has_description: bool, has_content: bool, glasmio: bool) -> f32 {
-    if glasmio && (has_description || has_content) { RICH_ROW_HEIGHT_DP } else { MIN_ROW_HEIGHT_DP }
+    if glasmio && (has_description || has_content) {
+        RICH_ROW_HEIGHT_DP
+    } else {
+        MIN_ROW_HEIGHT_DP
+    }
 }
 
 /// SettingsPreferenceEntry vertical padding (:490)。
 pub const fn preference_row_vertical_padding(has_description: bool, has_content: bool) -> f32 {
-    if has_description || has_content { 12.0 } else { 8.0 }
+    if has_description || has_content {
+        12.0
+    } else {
+        8.0
+    }
 }
 
 /// SettingsFlatCard 选项布局形态。

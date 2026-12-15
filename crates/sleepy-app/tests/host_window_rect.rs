@@ -43,7 +43,13 @@ fn available_size_is_not_the_decision_input_discriminator() {
 fn window_logical_size_reads_viewport_rect_not_available_size() {
     let viewport = Rect::from_min_size(pos2(10.0, 20.0), egui::vec2(640.0, 480.0));
     let size = window_logical_size(viewport);
-    assert_eq!(size, WindowSize { width: 640.0, height: 480.0 });
+    assert_eq!(
+        size,
+        WindowSize {
+            width: 640.0,
+            height: 480.0
+        }
+    );
 }
 
 #[test]

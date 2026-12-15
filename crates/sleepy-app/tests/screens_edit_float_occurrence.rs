@@ -26,7 +26,11 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
     let (_t, now) = clock();
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        now,
+    )
 }
 
 fn date(s: &str) -> NaiveDate {
@@ -127,7 +131,10 @@ fn float_occurrence_move_cancel_confirm_leaves_database_untouched() {
     let mut h = handler();
     h.start_move(&mut r, &course(), 5, 2, 1, 2, FloatEditIntent::Move, 5);
     assert!(h.outcome().is_none());
-    assert_eq!(h.dialogs.question.as_ref().unwrap().title, "是否挪动这次课程?");
+    assert_eq!(
+        h.dialogs.question.as_ref().unwrap().title,
+        "是否挪动这次课程?"
+    );
     h.resume(&mut r, None);
     assert_eq!(h.outcome(), Some(Outcome::Canceled));
     assert_eq!(r.get_courses(1), vec![course()]);
@@ -140,8 +147,20 @@ fn float_occurrence_move_span_resize_intent_uses_span_confirm_title() {
     seed(&mut r);
     let mut h = handler();
     // 同列同起点改跨度 + SpanResize → 「是否调整持续节次?」。
-    h.start_move(&mut r, &course(), 5, 1, 1, 3, FloatEditIntent::SpanResize, 5);
-    assert_eq!(h.dialogs.question.as_ref().unwrap().title, "是否调整持续节次?");
+    h.start_move(
+        &mut r,
+        &course(),
+        5,
+        1,
+        1,
+        3,
+        FloatEditIntent::SpanResize,
+        5,
+    );
+    assert_eq!(
+        h.dialogs.question.as_ref().unwrap().title,
+        "是否调整持续节次?"
+    );
 }
 
 #[test]
@@ -150,7 +169,10 @@ fn float_occurrence_move_same_day_same_node_span_change_still_uses_span_title() 
     seed(&mut r);
     let mut h = handler();
     h.start_move(&mut r, &course(), 5, 1, 1, 3, FloatEditIntent::Move, 5);
-    assert_eq!(h.dialogs.question.as_ref().unwrap().title, "是否调整持续节次?");
+    assert_eq!(
+        h.dialogs.question.as_ref().unwrap().title,
+        "是否调整持续节次?"
+    );
 }
 
 #[test]
@@ -176,11 +198,18 @@ fn float_occurrence_move_saved_lands_exactly_one_save_occurrence() {
     h.resume(&mut r, Some(0));
     // 无撞车 → 冲突空明细直接放行 → 一次落库。
     assert_eq!(h.outcome(), Some(Outcome::Saved));
-    assert_eq!(r.refresh_widgets_requests(), before + 1, "恰一次 onDataChanged");
+    assert_eq!(
+        r.refresh_widgets_requests(),
+        before + 1,
+        "恰一次 onDataChanged"
+    );
     let rows = r.get_courses(1);
     // 拆行: 剩余 1..4 + 6..16 + 第 5 周新格。
     assert_eq!(rows.len(), 3);
-    let moved = rows.iter().find(|c| c.start_week == 5 && c.end_week == 5).unwrap();
+    let moved = rows
+        .iter()
+        .find(|c| c.start_week == 5 && c.end_week == 5)
+        .unwrap();
     assert_eq!((moved.day, moved.start_node, moved.step), (2, 3, 2));
     let date_of_week5_tue = date("2026-10-06");
     assert_eq!(date_of_week5_tue.weekday().number_from_monday() as i32, 2);
@@ -195,8 +224,15 @@ fn float_occurrence_move_conflict_needs_second_approval_and_cancel_aborts() {
     seed(&mut r);
     // 放一门周二 3-4 节的存量课制造撞车。
     let blocker = Course {
-        id: 8, group_id: "other".into(), course_name: "Physics".into(),
-        day: 2, start_node: 3, step: 2, start_week: 1, end_week: 16, week_type: 0,
+        id: 8,
+        group_id: "other".into(),
+        course_name: "Physics".into(),
+        day: 2,
+        start_node: 3,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
         ..course()
     };
     {
@@ -209,9 +245,18 @@ fn float_occurrence_move_conflict_needs_second_approval_and_cancel_aborts() {
     h.resume(&mut r, Some(0));
     // 停在冲突审批挂起点。
     assert!(h.outcome().is_none());
-    assert_eq!(h.dialogs.question.as_ref().unwrap().title, "与已有课程时间冲突");
+    assert_eq!(
+        h.dialogs.question.as_ref().unwrap().title,
+        "与已有课程时间冲突"
+    );
     assert!(h.dialogs.question.as_ref().unwrap().destructive);
-    assert!(h.dialogs.question.as_ref().unwrap().message.contains("与「Physics」冲突"));
+    assert!(h
+        .dialogs
+        .question
+        .as_ref()
+        .unwrap()
+        .message
+        .contains("与「Physics」冲突"));
     let before = r.refresh_widgets_requests();
     h.resume(&mut r, None);
     assert_eq!(h.outcome(), Some(Outcome::Canceled));
@@ -223,8 +268,15 @@ fn float_occurrence_move_conflict_approval_saves_once() {
     let mut r = repo();
     seed(&mut r);
     let blocker = Course {
-        id: 8, group_id: "other".into(), course_name: "Physics".into(),
-        day: 2, start_node: 3, step: 2, start_week: 1, end_week: 16, week_type: 0,
+        id: 8,
+        group_id: "other".into(),
+        course_name: "Physics".into(),
+        day: 2,
+        start_node: 3,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        week_type: 0,
         ..course()
     };
     {
@@ -248,7 +300,10 @@ fn float_occurrence_move_concurrent_change_rejects_as_stale() {
     let mut h = handler();
     h.start_move(&mut r, &course(), 5, 2, 3, 2, FloatEditIntent::Move, 5);
     // 挂起期间并发改库(另一端编辑)。
-    let changed = Course { room: "C303".into(), ..course() };
+    let changed = Course {
+        room: "C303".into(),
+        ..course()
+    };
     {
         let mut daos = SqliteDaos::new(r.connection());
         CourseDao::insert_keep_id(&mut daos, changed.clone());
@@ -335,7 +390,11 @@ fn float_pending_resize_contract_saved_dismisses_rejected_reverts_span() {
     let outcome = state.pending_resize_outcome();
     assert!(matches!(
         outcome,
-        sleepy_app::screens::schedule::float_drag::PendingResizeOutcome::Submit { day: 1, node: 1, step: 4 }
+        sleepy_app::screens::schedule::float_drag::PendingResizeOutcome::Submit {
+            day: 1,
+            node: 1,
+            step: 4
+        }
     ));
     state.revert_span();
     assert_eq!((state.start_node, state.end_node), (1, 2));

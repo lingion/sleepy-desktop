@@ -11,7 +11,11 @@ use sleepy_core::model::Course;
 fn lifted_state() -> CourseFloatState {
     let mut state = CourseFloatState::default();
     state.lift(
-        Course { id: 7, course_name: "高等数学".to_owned(), ..Course::default() },
+        Course {
+            id: 7,
+            course_name: "高等数学".to_owned(),
+            ..Course::default()
+        },
         FloatLift {
             day: 1,
             week: 3,
@@ -43,7 +47,10 @@ fn spring_then_frames_interpolate_with_bezier_and_complete_at_origin() {
     // 半程: 贝塞尔(0.1,0.1,0,1) 前快后慢, eased(0.5)≈0.895 > 线性 0.5。
     host.advance(&mut state, RETURN_ANIM_SECONDS / 2.0);
     let progress = (110.0 - state.x) / (110.0 - 10.0);
-    assert!(progress > 0.6, "半程应走贝塞尔前快段, 实际线性进度 {progress}");
+    assert!(
+        progress > 0.6,
+        "半程应走贝塞尔前快段, 实际线性进度 {progress}"
+    );
     assert!(state.x > 10.0, "半程不得越过原位: {}", state.x);
     // 播完: complete 落回原位并关闭作用域。
     host.advance(&mut state, RETURN_ANIM_SECONDS);
@@ -66,15 +73,27 @@ fn relift_cancels_inflight_return_scope() {
     state.lift(
         course,
         FloatLift {
-            day: 1, week: 3, start_node: 1, end_node: 2,
-            x: 30.0, y: 50.0, width: 80.0, height: 40.0, is_grey: false,
+            day: 1,
+            week: 3,
+            start_node: 1,
+            end_node: 2,
+            x: 30.0,
+            y: 50.0,
+            width: 80.0,
+            height: 40.0,
+            is_grey: false,
         },
     );
     host.advance(&mut state, RETURN_ANIM_SECONDS / 4.0);
-    assert!(host.scope().active_launch().is_none(), "重 lift 应取消旧作用域");
+    assert!(
+        host.scope().active_launch().is_none(),
+        "重 lift 应取消旧作用域"
+    );
     assert_eq!(state.x, 30.0, "取消后不得再写回旧插值");
     // 旧凭据直接写回必被拒。
-    assert!(!host.scope_mut().try_write_frame(&mut state, &old, 999.0, 999.0, 999.0));
+    assert!(!host
+        .scope_mut()
+        .try_write_frame(&mut state, &old, 999.0, 999.0, 999.0));
 }
 
 #[test]
@@ -90,8 +109,15 @@ fn tick_collision_1_0_1_old_credential_still_rejected() {
     state.lift(
         course,
         FloatLift {
-            day: 1, week: 3, start_node: 1, end_node: 2,
-            x: 10.0, y: 20.0, width: 80.0, height: 40.0, is_grey: false,
+            day: 1,
+            week: 3,
+            start_node: 1,
+            end_node: 2,
+            x: 10.0,
+            y: 20.0,
+            width: 80.0,
+            height: 40.0,
+            is_grey: false,
         },
     );
     state.spring_float_back(); // tick 1, gen 3
@@ -101,7 +127,9 @@ fn tick_collision_1_0_1_old_credential_still_rejected() {
     assert_ne!(new.generation, old.generation);
     // 旧凭据(tick 同值)写回必拒: 仅比 tick 会在 1→0→1 碰撞时误放行。
     let before = (state.x, state.y);
-    assert!(!host.scope_mut().try_write_frame(&mut state, &old, 500.0, 500.0, 500.0));
+    assert!(!host
+        .scope_mut()
+        .try_write_frame(&mut state, &old, 500.0, 500.0, 500.0));
     assert_eq!((state.x, state.y), before);
 }
 
@@ -134,13 +162,21 @@ fn idle_host_without_lift_is_noop() {
 // ==================== 浮卡卡体绘制(N4: CourseOverlayCard 对位) ====================
 
 /// 录制浮卡矩形(圆角, 底色)。
-fn record_card(state: &CourseFloatState, scale: f32, corner_ratio: f32, argb: u32) -> (egui::CornerRadius, egui::Color32) {
+fn record_card(
+    state: &CourseFloatState,
+    scale: f32,
+    corner_ratio: f32,
+    argb: u32,
+) -> (egui::CornerRadius, egui::Color32) {
     use egui::{Context, RawInput, Shape};
     use sleepy_app::theme::fonts::install_fonts;
     let ctx = Context::default();
     install_fonts(&ctx);
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(800.0, 600.0),
+        )),
         ..Default::default()
     };
     let env = sleepy_app::render::pages::SchedulePageEnv {
@@ -151,7 +187,15 @@ fn record_card(state: &CourseFloatState, scale: f32, corner_ratio: f32, argb: u3
     let scheme = sleepy_app::theme::palette::light_scheme();
     let style = sleepy_app::render::pages::ScheduleCardStyle::default();
     let mut output = ctx.run_ui(input, |ui| {
-        sleepy_app::render::float_host::paint_float_card(ui, state, &env, &scheme, &style, false, |_| argb);
+        sleepy_app::render::float_host::paint_float_card(
+            ui,
+            state,
+            &env,
+            &scheme,
+            &style,
+            false,
+            |_| argb,
+        );
     });
     output.textures_delta.clear();
     output
@@ -180,7 +224,10 @@ fn float_card_corner_follows_scale_not_peek_progress_even_on_edge_drag() {
     state.edge_dir = -1;
     state.peek_progress = 0.3;
     let (corner, _) = record_card(&state, 2.0, 1.0, 0xFF303F9F);
-    assert_eq!(corner.nw, 24, "卡体圆角 12*scale=24, 非 16*progress=4.8: {corner:?}");
+    assert_eq!(
+        corner.nw, 24,
+        "卡体圆角 12*scale=24, 非 16*progress=4.8: {corner:?}"
+    );
     assert_eq!(corner.ne, 24, "卡体四角同值, 无 peek 取侧: {corner:?}");
     assert_eq!(corner.se, 24);
     assert_eq!(corner.sw, 24);
@@ -190,7 +237,10 @@ fn float_card_corner_follows_scale_not_peek_progress_even_on_edge_drag() {
     assert_eq!(corner_full, corner, "圆角禁随拖拽进度变化");
     // cornerRatio 消费单点: 0.5 → 12。
     let (corner_half, _) = record_card(&state, 2.0, 0.5, 0xFF303F9F);
-    assert_eq!(corner_half.nw, 12, "12*scale*cornerRatio=12: {corner_half:?}");
+    assert_eq!(
+        corner_half.nw, 12,
+        "12*scale*cornerRatio=12: {corner_half:?}"
+    );
 }
 
 #[test]
@@ -200,7 +250,11 @@ fn float_card_body_paints_course_color_not_surface_gray() {
     use sleepy_app::theme::palette::light_scheme;
     let state = lifted_state();
     let (_, fill) = record_card(&state, 1.0, 1.0, 0xFF303F9F);
-    assert_eq!(fill, egui::Color32::from_rgb(0x30, 0x3F, 0x9F), "卡体底应为课色");
+    assert_eq!(
+        fill,
+        egui::Color32::from_rgb(0x30, 0x3F, 0x9F),
+        "卡体底应为课色"
+    );
     assert_ne!(fill, light_scheme().surface_container_high, "禁灰底");
 }
 

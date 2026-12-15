@@ -19,8 +19,8 @@ use crate::glass_host::vertical_paint::{paint_card, paint_upright, paint_vertica
 
 use crate::theme::course_color::kotlin_is_blank;
 use crate::widgets::grid_card::{
-    card_alpha, fit_vertical_name, room_label_text, room_reserve, span_height_px,
-    text_color_on, CardBudget, Measure,
+    card_alpha, fit_vertical_name, room_label_text, room_reserve, span_height_px, text_color_on,
+    CardBudget, Measure,
 };
 use crate::widgets::text::display_name;
 use sleepy_core::model::Course;
@@ -50,7 +50,11 @@ pub fn room_requested_size(char_size: f32, dp8: f32, dp5: f32) -> f32 {
 
 /// 课名文字 alpha(:761): 灰日 153, 正常 255。
 pub fn name_text_alpha(is_grey: bool) -> i32 {
-    if is_grey { NAME_TEXT_ALPHA_GREY as i32 } else { NAME_TEXT_ALPHA_NORMAL as i32 }
+    if is_grey {
+        NAME_TEXT_ALPHA_GREY as i32
+    } else {
+        NAME_TEXT_ALPHA_NORMAL as i32
+    }
 }
 
 /// 灰日删除线(:762-764): isGrey 且 holidayStyle=="strikethrough"。
@@ -149,7 +153,11 @@ pub fn plan_card(
     let strike = strike_thru(is_grey, env.holiday_style);
 
     // :768-775 绘制期 room 判定 = 过滤换行/空格后非空(与预算期口径不同, 照搬)。
-    let room_chars: String = course.room.chars().filter(|c| *c != '\n' && *c != ' ').collect();
+    let room_chars: String = course
+        .room
+        .chars()
+        .filter(|c| *c != '\n' && *c != ' ')
+        .collect();
     let has_room = !room_chars.is_empty();
     let avail_card_h = rect.height() - env.unified_pad * 2.0; // :772 不夹 0
     let room_reserve_h = room_reserve(env.name_min, avail_card_h, has_room);
@@ -179,12 +187,8 @@ pub fn plan_card(
 
     let room = if has_room {
         let requested = room_requested_size(env.char_size, env.dp8, env.dp5);
-        let (size, baseline) = week_grid_room_label_layout(
-            rect.bottom(),
-            env.unified_pad,
-            room_reserve_h,
-            requested,
-        );
+        let (size, baseline) =
+            week_grid_room_label_layout(rect.bottom(), env.unified_pad, room_reserve_h, requested);
         let avail_room_w = rect.width() - env.unified_pad * 2.0;
         Some(RoomLabelPlan {
             text: room_label_text(&course.room, avail_room_w, size),
@@ -196,7 +200,14 @@ pub fn plan_card(
         None
     };
 
-    CardPlan { fill, stroke, name_color, strike, name, room }
+    CardPlan {
+        fill,
+        stroke,
+        name_color,
+        strike,
+        name,
+        room,
+    }
 }
 
 /// 整卡落 Painter(:745-905)。radius/stroke_width 由调用方按
@@ -211,9 +222,18 @@ pub fn paint_plan_card(
     stroke_width: f32,
 ) {
     paint_card(painter, rect, radius, stroke_width, plan.fill, plan.stroke);
-    paint_vertical_name(painter, &plan.name, rect.center().x, true, plan.name_color, plan.strike);
+    paint_vertical_name(
+        painter,
+        &plan.name,
+        rect.center().x,
+        true,
+        plan.name_color,
+        plan.strike,
+    );
     if let Some(room) = &plan.room {
-        let room_strike = plan.strike.then(|| Stroke::new(room.size / 20.0, room.color));
+        let room_strike = plan
+            .strike
+            .then(|| Stroke::new(room.size / 20.0, room.color));
         paint_upright(
             painter,
             &room.text,
@@ -229,5 +249,8 @@ pub fn paint_plan_card(
 /// 整卡常量折算辅助(:745/:750): 圆角 dp(10).toFloat() 不取整,
 /// 描边 dp(0.5).toFloat() 不取整(基线 toFloat 而非 dp 函数)。
 pub fn card_frame_px(density: f32) -> (f32, f32) {
-    (CARD_CORNER_RADIUS_DP * density, CARD_STROKE_WIDTH_DP * density)
+    (
+        CARD_CORNER_RADIUS_DP * density,
+        CARD_STROKE_WIDTH_DP * density,
+    )
 }

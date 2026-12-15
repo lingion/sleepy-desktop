@@ -44,7 +44,12 @@ pub struct DisplaySliderConfig {
     pub scale_quantization: bool,
 }
 
-fn scale_slider(key: &'static str, label: &'static str, start: f32, end: f32) -> DisplaySliderConfig {
+fn scale_slider(
+    key: &'static str,
+    label: &'static str,
+    start: f32,
+    end: f32,
+) -> DisplaySliderConfig {
     DisplaySliderConfig {
         key,
         label,
@@ -55,7 +60,12 @@ fn scale_slider(key: &'static str, label: &'static str, start: f32, end: f32) ->
     }
 }
 
-fn inset_slider(key: &'static str, label: &'static str, start: f32, end: f32) -> DisplaySliderConfig {
+fn inset_slider(
+    key: &'static str,
+    label: &'static str,
+    start: f32,
+    end: f32,
+) -> DisplaySliderConfig {
     DisplaySliderConfig {
         key,
         label,
@@ -67,8 +77,11 @@ fn inset_slider(key: &'static str, label: &'static str, start: f32, end: f32) ->
 }
 
 /// 冲突三档序 (stack/fold/rail)。
-pub const CONFLICT_STYLE_OPTIONS: [(&str, &str); 3] =
-    [("stack", "叠层偏移"), ("fold", "折角揭示"), ("rail", "侧边竖轨")];
+pub const CONFLICT_STYLE_OPTIONS: [(&str, &str); 3] = [
+    ("stack", "叠层偏移"),
+    ("fold", "折角揭示"),
+    ("rail", "侧边竖轨"),
+];
 
 /// indexOfFirst{...}.coerceAtLeast(0): 未知样式回落 stack (缺陷保留)。
 pub fn selected_conflict_index(style: &str) -> usize {
@@ -79,7 +92,10 @@ pub fn selected_conflict_index(style: &str) -> usize {
 }
 
 /// ScheduleDisplayContent 各 section 的滑杆集合与文档序。
-pub fn display_content_sliders(section: DisplaySection, conflict_style: &str) -> Vec<DisplaySliderConfig> {
+pub fn display_content_sliders(
+    section: DisplaySection,
+    conflict_style: &str,
+) -> Vec<DisplaySliderConfig> {
     let mut sliders = Vec::new();
     if matches!(section, DisplaySection::All | DisplaySection::Grid) {
         sliders.push(scale_slider("grid_scale", "网格视图缩放", 0.7, 1.3));
@@ -96,7 +112,11 @@ pub fn display_content_sliders(section: DisplaySection, conflict_style: &str) ->
             "fold" => ("conflict_fold_size", "折角幅度"),
             _ => ("conflict_rail_inset", "右缘让宽"),
         };
-        let range = if key == "conflict_fold_size" { CONFLICT_FOLD_SIZE_RANGE } else { CONFLICT_TOP_INSET_RANGE };
+        let range = if key == "conflict_fold_size" {
+            CONFLICT_FOLD_SIZE_RANGE
+        } else {
+            CONFLICT_TOP_INSET_RANGE
+        };
         sliders.push(inset_slider(key, label, range.0, range.1));
     }
     sliders
@@ -139,7 +159,11 @@ impl DisplaySliderState {
     /// 进页: 现值即基线; 基线 coerceIn(range) (GlassSlider.kt:96)。
     pub fn enter(value: f32, config: DisplaySliderConfig) -> Self {
         let baseline = value.clamp(config.range_start, config.range_end);
-        Self { config, baseline, value }
+        Self {
+            config,
+            baseline,
+            value,
+        }
     }
 
     /// onValueChange: 玻璃拖动连续回显, 非玻璃立即量化。
@@ -170,7 +194,11 @@ impl DisplaySliderState {
     }
 
     pub fn value_text(&self) -> String {
-        if self.config.scale_quantization { scale_value_text(self.value) } else { inset_value_text(self.value) }
+        if self.config.scale_quantization {
+            scale_value_text(self.value)
+        } else {
+            inset_value_text(self.value)
+        }
     }
 }
 
@@ -194,7 +222,9 @@ pub enum DisplayRowKind {
     FlatCard,
     Toggle,
     Card,
-    Segmented { options: Vec<(&'static str, &'static str)> },
+    Segmented {
+        options: Vec<(&'static str, &'static str)>,
+    },
     Subheading,
     TimePicker,
     Slider,
@@ -227,27 +257,83 @@ pub struct CommonRow {
 }
 
 fn drow(key: &'static str, kind: DisplayRowKind, sep: bool) -> DisplayRow {
-    DisplayRow { key, kind, show_top_separator: sep }
+    DisplayRow {
+        key,
+        kind,
+        show_top_separator: sep,
+    }
 }
 
 /// CommonDisplaySettings 行序 (:91-244); nearest_busy_day 开 → 追加时机+六作用域。
 pub fn common_rows(nearest_busy_day: bool) -> Vec<CommonRow> {
     let mut rows = vec![
-        CommonRow { key: "settings_appearance_default_view", kind: CommonRowKind::StartViewCard, show_top_separator: false },
-        CommonRow { key: "settings_show_view_switcher", kind: CommonRowKind::Toggle, show_top_separator: false },
-        CommonRow { key: "settings_visible_days", kind: CommonRowKind::VisibleDaysCard { day_count: 7 }, show_top_separator: false },
-        CommonRow { key: "settings_appearance_header_date", kind: CommonRowKind::Toggle, show_top_separator: false },
-        CommonRow { key: "settings_display_mode", kind: CommonRowKind::DisplayModeCard, show_top_separator: false },
-        CommonRow { key: "settings_nearest_busy_day", kind: CommonRowKind::Toggle, show_top_separator: false },
+        CommonRow {
+            key: "settings_appearance_default_view",
+            kind: CommonRowKind::StartViewCard,
+            show_top_separator: false,
+        },
+        CommonRow {
+            key: "settings_show_view_switcher",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: false,
+        },
+        CommonRow {
+            key: "settings_visible_days",
+            kind: CommonRowKind::VisibleDaysCard { day_count: 7 },
+            show_top_separator: false,
+        },
+        CommonRow {
+            key: "settings_appearance_header_date",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: false,
+        },
+        CommonRow {
+            key: "settings_display_mode",
+            kind: CommonRowKind::DisplayModeCard,
+            show_top_separator: false,
+        },
+        CommonRow {
+            key: "settings_nearest_busy_day",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: false,
+        },
     ];
     if nearest_busy_day {
-        rows.push(CommonRow { key: "settings_nearest_busy_day_trigger", kind: CommonRowKind::TriggerSegmented, show_top_separator: false });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_schedule", kind: CommonRowKind::Toggle, show_top_separator: false });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_today", kind: CommonRowKind::Toggle, show_top_separator: true });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_widget_today", kind: CommonRowKind::Toggle, show_top_separator: true });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_widget_twoday", kind: CommonRowKind::Toggle, show_top_separator: true });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_widget_weekgrid", kind: CommonRowKind::Toggle, show_top_separator: true });
-        rows.push(CommonRow { key: "settings_nearest_busy_day_scope_widget_weeklist", kind: CommonRowKind::Toggle, show_top_separator: true });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_trigger",
+            kind: CommonRowKind::TriggerSegmented,
+            show_top_separator: false,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_schedule",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: false,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_today",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: true,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_widget_today",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: true,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_widget_twoday",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: true,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_widget_weekgrid",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: true,
+        });
+        rows.push(CommonRow {
+            key: "settings_nearest_busy_day_scope_widget_weeklist",
+            kind: CommonRowKind::Toggle,
+            show_top_separator: true,
+        });
     }
     rows
 }
@@ -263,12 +349,20 @@ pub fn toggle_visible_day(current: &[u8], day: u8, selected: bool) -> Option<Vec
     } else {
         next.retain(|d| *d != day);
     }
-    if next.is_empty() { None } else { Some(next) }
+    if next.is_empty() {
+        None
+    } else {
+        Some(next)
+    }
 }
 
 /// trigger 未知值回落 after_classes (:187-191)。
 pub fn normalized_nearest_trigger(raw: &str) -> &'static str {
-    if raw == "empty_day" { "empty_day" } else { "after_classes" }
+    if raw == "empty_day" {
+        "empty_day"
+    } else {
+        "after_classes"
+    }
 }
 
 /// WeekDisplaySettings 行序 (:248-287)。
@@ -278,10 +372,22 @@ pub fn week_rows(two_column: bool) -> Vec<DisplayRow> {
         drow("settings_week_two_column", DisplayRowKind::Toggle, false),
     ];
     if two_column {
-        rows.push(drow("settings_week_two_column_days", DisplayRowKind::ModeOption, false));
-        rows.push(drow("settings_week_two_column_balance", DisplayRowKind::ModeOption, true));
+        rows.push(drow(
+            "settings_week_two_column_days",
+            DisplayRowKind::ModeOption,
+            false,
+        ));
+        rows.push(drow(
+            "settings_week_two_column_balance",
+            DisplayRowKind::ModeOption,
+            true,
+        ));
     }
-    rows.push(drow("settings_week_hide_empty", DisplayRowKind::Toggle, true));
+    rows.push(drow(
+        "settings_week_hide_empty",
+        DisplayRowKind::Toggle,
+        true,
+    ));
     rows.push(drow("settings_week_alias", DisplayRowKind::Toggle, true));
     rows
 }
@@ -293,20 +399,46 @@ pub fn grid_rows(auto_hide_evening: bool) -> Vec<DisplayRow> {
         drow("corner_ratio_slider", DisplayRowKind::Slider, false),
         drow(
             "settings_grid_sub_info",
-            DisplayRowKind::Segmented { options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")] },
+            DisplayRowKind::Segmented {
+                options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")],
+            },
             false,
         ),
         drow("settings_grid_alias", DisplayRowKind::Toggle, false),
-        drow("settings_appearance_advanced_experimental", DisplayRowKind::Subheading, false),
-        drow("settings_grid_adaptive_height", DisplayRowKind::Toggle, true),
+        drow(
+            "settings_appearance_advanced_experimental",
+            DisplayRowKind::Subheading,
+            false,
+        ),
+        drow(
+            "settings_grid_adaptive_height",
+            DisplayRowKind::Toggle,
+            true,
+        ),
         drow("settings_grid_pinch_zoom", DisplayRowKind::Toggle, true),
-        drow("settings_grid_auto_hide_evening", DisplayRowKind::Toggle, true),
+        drow(
+            "settings_grid_auto_hide_evening",
+            DisplayRowKind::Toggle,
+            true,
+        ),
     ];
     if auto_hide_evening {
-        rows.push(drow("settings_grid_evening_start", DisplayRowKind::TimePicker, false));
+        rows.push(drow(
+            "settings_grid_evening_start",
+            DisplayRowKind::TimePicker,
+            false,
+        ));
     }
-    rows.push(drow("settings_grid_show_separators", DisplayRowKind::Toggle, true));
-    rows.push(drow("settings_grid_long_break_spacing", DisplayRowKind::Toggle, true));
+    rows.push(drow(
+        "settings_grid_show_separators",
+        DisplayRowKind::Toggle,
+        true,
+    ));
+    rows.push(drow(
+        "settings_grid_long_break_spacing",
+        DisplayRowKind::Toggle,
+        true,
+    ));
     rows
 }
 
@@ -317,11 +449,17 @@ pub fn holiday_rows(weekend_grey: bool) -> Vec<DisplayRow> {
         drow("settings_holiday_weekend", DisplayRowKind::Toggle, true),
     ];
     if weekend_grey {
-        rows.push(drow("settings_appearance_workday_visible", DisplayRowKind::Toggle, true));
+        rows.push(drow(
+            "settings_appearance_workday_visible",
+            DisplayRowKind::Toggle,
+            true,
+        ));
     }
     rows.push(drow(
         "settings_holiday_style",
-        DisplayRowKind::Segmented { options: vec![("grey", "灰色"), ("strikethrough", "灰色加删除线")] },
+        DisplayRowKind::Segmented {
+            options: vec![("grey", "灰色"), ("strikethrough", "灰色加删除线")],
+        },
         false,
     ));
     rows

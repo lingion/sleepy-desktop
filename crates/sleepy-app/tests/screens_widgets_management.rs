@@ -20,11 +20,18 @@ use sleepy_app::widgets::forms::{all_widget_variants, WidgetVariantInfo};
 use sleepy_app::widgets::management::{build_placed_items, PlacedWidgetItem};
 
 fn variant(name: &str) -> WidgetVariantInfo {
-    *all_widget_variants().iter().find(|v| v.receiver_name == name).unwrap()
+    *all_widget_variants()
+        .iter()
+        .find(|v| v.receiver_name == name)
+        .unwrap()
 }
 
 fn placed(widget_id: i32, receiver: &str, table_name: Option<&str>) -> PlacedWidgetItem {
-    PlacedWidgetItem { widget_id, variant: variant(receiver), table_name: table_name.map(str::to_string) }
+    PlacedWidgetItem {
+        widget_id,
+        variant: variant(receiver),
+        table_name: table_name.map(str::to_string),
+    }
 }
 
 // ---- 空态 / 非空态分支(WidgetManagementScreen.kt:78) ----
@@ -36,7 +43,10 @@ fn empty_list_yields_empty_state_with_gallery_entry_only() {
     let kinds: Vec<ManagementRowKind> = page.rows.iter().map(|r| r.kind).collect();
     assert_eq!(
         kinds,
-        vec![ManagementRowKind::EmptyMessage, ManagementRowKind::EmptyGalleryButton],
+        vec![
+            ManagementRowKind::EmptyMessage,
+            ManagementRowKind::EmptyGalleryButton
+        ],
         "空态 = 文案 + 画廊按钮两元素(:87-95), 无列表行"
     );
 }
@@ -49,10 +59,14 @@ fn non_empty_list_yields_single_group_rows_in_input_order() {
         placed(3, "TwoDayWidgetReceiver", None),
     ]);
     assert!(!page.is_empty);
-    let keys: Vec<(i32, bool)> = page.rows.iter().filter_map(|r| match r.kind {
-        ManagementRowKind::PlacedRow => Some((r.widget_id.unwrap(), r.show_top_separator)),
-        _ => None,
-    }).collect();
+    let keys: Vec<(i32, bool)> = page
+        .rows
+        .iter()
+        .filter_map(|r| match r.kind {
+            ManagementRowKind::PlacedRow => Some((r.widget_id.unwrap(), r.show_top_separator)),
+            _ => None,
+        })
+        .collect();
     assert_eq!(
         keys,
         vec![(11, false), (7, true), (3, true)],
@@ -113,7 +127,10 @@ fn management_page_has_no_delete_action_on_any_row() {
     // 基线逐字核验: WidgetManagementScreen.kt 无删除入口; 行只 OpenEdit。
     let page = build_management_page(vec![placed(5, "TwoDaySmallWidgetReceiver", None)]);
     for row in &page.rows {
-        assert!(matches!(row.on_click, ManagementAction::OpenEdit(_) | ManagementAction::None));
+        assert!(matches!(
+            row.on_click,
+            ManagementAction::OpenEdit(_) | ManagementAction::None
+        ));
     }
 }
 
@@ -134,14 +151,24 @@ fn today_family_cleanup_includes_nav_and_resize_generation() {
         ],
         "清理序 = 基线语句序"
     );
-    assert!(plan.clear_resize_generation, ":90 WidgetResizeCore.remove(id)");
+    assert!(
+        plan.clear_resize_generation,
+        ":90 WidgetResizeCore.remove(id)"
+    );
 }
 
 #[test]
 fn twoday_family_cleanup_omits_nav_and_resize() {
     // TwoDayWidget.kt:126-130: binding, scroll, appearance(无 nav/resize)。
     let plan = cleanup_plan_for("TwoDayWidgetReceiver");
-    assert_eq!(plan.stores, vec![PrefsStoreKind::Binding, PrefsStoreKind::Scroll, PrefsStoreKind::Appearance]);
+    assert_eq!(
+        plan.stores,
+        vec![
+            PrefsStoreKind::Binding,
+            PrefsStoreKind::Scroll,
+            PrefsStoreKind::Appearance
+        ]
+    );
     assert!(!plan.clear_resize_generation);
 }
 
@@ -168,7 +195,14 @@ fn weeklist_and_weekview_cleanup_includes_compact_window() {
 fn weekgrid_base_cleanup_is_binding_scroll_appearance() {
     // WeekGridWidgetProvider.kt:102。
     let plan = cleanup_plan_for("WeekGridWidgetProvider");
-    assert_eq!(plan.stores, vec![PrefsStoreKind::Binding, PrefsStoreKind::Scroll, PrefsStoreKind::Appearance]);
+    assert_eq!(
+        plan.stores,
+        vec![
+            PrefsStoreKind::Binding,
+            PrefsStoreKind::Scroll,
+            PrefsStoreKind::Appearance
+        ]
+    );
     assert!(!plan.clear_resize_generation);
 }
 
@@ -179,7 +213,11 @@ fn weekgrid_wide_cleanup_replaces_scroll_with_wide_settings() {
     let plan = cleanup_plan_for("WeekGridVerticalWidgetProvider");
     assert_eq!(
         plan.stores,
-        vec![PrefsStoreKind::Binding, PrefsStoreKind::Appearance, PrefsStoreKind::WideGridSettings]
+        vec![
+            PrefsStoreKind::Binding,
+            PrefsStoreKind::Appearance,
+            PrefsStoreKind::WideGridSettings
+        ]
     );
     assert!(!plan.clear_resize_generation);
 }
@@ -189,20 +227,54 @@ fn every_registered_variant_maps_to_a_cleanup_base() {
     // WidgetBindingCleanupWiringTest: 15 变体全部落在六个清理基类之一。
     for info in all_widget_variants() {
         let plan = cleanup_plan_for(info.receiver_name);
-        assert!(!plan.stores.is_empty(), "{} 必须有清理路径(R7)", info.receiver_name);
+        assert!(
+            !plan.stores.is_empty(),
+            "{} 必须有清理路径(R7)",
+            info.receiver_name
+        );
         assert!(is_known_receiver(info.receiver_name));
     }
     // 子壳继承: small/wide/vertical/horizontal 与基类同清单。
-    assert_eq!(cleanup_plan_for("TodaySmallWidgetReceiver"), cleanup_plan_for("TodayWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("TodayWideWidgetReceiver"), cleanup_plan_for("TodayWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("TwoDaySmallWidgetReceiver"), cleanup_plan_for("TwoDayWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("TwoDayWideWidgetReceiver"), cleanup_plan_for("TwoDayWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("WeekListSmallWidgetReceiver"), cleanup_plan_for("WeekListWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("WeekListWideWidgetReceiver"), cleanup_plan_for("WeekListWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("WeekViewSmallWidgetReceiver"), cleanup_plan_for("WeekViewWidgetReceiver"));
-    assert_eq!(cleanup_plan_for("WeekGridSmallWidgetProvider"), cleanup_plan_for("WeekGridWidgetProvider"));
-    assert_eq!(cleanup_plan_for("WeekGridHorizontalWidgetProvider"), cleanup_plan_for("WeekGridVerticalWidgetProvider"));
-    assert!(!is_known_receiver("WeekGridWideWidgetProvider"), "宽网格抽象基类不在注册表");
+    assert_eq!(
+        cleanup_plan_for("TodaySmallWidgetReceiver"),
+        cleanup_plan_for("TodayWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("TodayWideWidgetReceiver"),
+        cleanup_plan_for("TodayWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("TwoDaySmallWidgetReceiver"),
+        cleanup_plan_for("TwoDayWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("TwoDayWideWidgetReceiver"),
+        cleanup_plan_for("TwoDayWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("WeekListSmallWidgetReceiver"),
+        cleanup_plan_for("WeekListWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("WeekListWideWidgetReceiver"),
+        cleanup_plan_for("WeekListWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("WeekViewSmallWidgetReceiver"),
+        cleanup_plan_for("WeekViewWidgetReceiver")
+    );
+    assert_eq!(
+        cleanup_plan_for("WeekGridSmallWidgetProvider"),
+        cleanup_plan_for("WeekGridWidgetProvider")
+    );
+    assert_eq!(
+        cleanup_plan_for("WeekGridHorizontalWidgetProvider"),
+        cleanup_plan_for("WeekGridVerticalWidgetProvider")
+    );
+    assert!(
+        !is_known_receiver("WeekGridWideWidgetProvider"),
+        "宽网格抽象基类不在注册表"
+    );
     assert!(!is_known_receiver("NoSuchReceiver"));
 }
 
@@ -210,14 +282,27 @@ fn every_registered_variant_maps_to_a_cleanup_base() {
 
 #[test]
 fn page_consumes_widgets1_row_builder_without_reordering() {
-    let variants = [variant("WeekGridWidgetProvider"), variant("TodayWidgetReceiver")];
+    let variants = [
+        variant("WeekGridWidgetProvider"),
+        variant("TodayWidgetReceiver"),
+    ];
     let items = build_placed_items(
         &variants,
-        |v| if v.receiver_name == "TodayWidgetReceiver" { vec![11, 7] } else { vec![3] },
+        |v| {
+            if v.receiver_name == "TodayWidgetReceiver" {
+                vec![11, 7]
+            } else {
+                vec![3]
+            }
+        },
         |_| None,
         |_| None,
     );
     let page = build_management_page(items);
     let ids: Vec<i32> = page.rows.iter().filter_map(|r| r.widget_id).collect();
-    assert_eq!(ids, vec![3, 11, 7], "元数据序 → 系统枚举 id 序(widgets-1 单点)");
+    assert_eq!(
+        ids,
+        vec![3, 11, 7],
+        "元数据序 → 系统枚举 id 序(widgets-1 单点)"
+    );
 }

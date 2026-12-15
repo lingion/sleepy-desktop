@@ -34,10 +34,11 @@ fn long_course(start_node: i32, step: i32) -> Course {
 }
 
 fn weights_from(courses: &[Course]) -> Vec<f32> {
-    let gaps: std::collections::HashMap<usize, i32> = grid::detect_meal_breaks(THREE_SLOT_TIMES, courses)
-        .into_iter()
-        .map(|b| (b.after_row_index, b.minutes as i32))
-        .collect();
+    let gaps: std::collections::HashMap<usize, i32> =
+        grid::detect_meal_breaks(THREE_SLOT_TIMES, courses)
+            .into_iter()
+            .map(|b| (b.after_row_index, b.minutes as i32))
+            .collect();
     let breaks: std::collections::HashSet<usize> = gaps.keys().copied().collect();
     grid::expand_weights_for_long_breaks(&[1.0, 1.0, 1.0], &breaks, &gaps, None, 45, true)
 }
@@ -79,8 +80,10 @@ fn malformed_rows_do_not_fall_back_to_guessed_default_times() {
 #[test]
 fn maps_detected_breaks_to_sorted_display_rows_by_node() {
     let time_json = insert_edge_node(DEFAULT_TIME_JSON, EdgeClass::Before, "07:30", "07:55");
-    let displayed_node_ends: Vec<i32> =
-        time_slots_for(&time_json).iter().map(|s| s.node_end).collect();
+    let displayed_node_ends: Vec<i32> = time_slots_for(&time_json)
+        .iter()
+        .map(|s| s.node_end)
+        .collect();
     let indexes = grid::detect_display_row_indexes(&time_json, &[], &displayed_node_ends);
     let expected: std::collections::HashSet<usize> = [4, 8].into_iter().collect();
     assert_eq!(indexes, expected);
@@ -92,12 +95,30 @@ fn vertical_grid_lines_are_split_around_meal_break_bands() {
     let out = grid::vertical_segments(
         0.0,
         60.0,
-        &[grid::Span { start: 20.0, end: 30.0 }, grid::Span { start: 40.0, end: 50.0 }],
+        &[
+            grid::Span {
+                start: 20.0,
+                end: 30.0,
+            },
+            grid::Span {
+                start: 40.0,
+                end: 50.0,
+            },
+        ],
     );
     let expected = [
-        grid::Span { start: 0.0, end: 20.0 },
-        grid::Span { start: 30.0, end: 40.0 },
-        grid::Span { start: 50.0, end: 60.0 },
+        grid::Span {
+            start: 0.0,
+            end: 20.0,
+        },
+        grid::Span {
+            start: 30.0,
+            end: 40.0,
+        },
+        grid::Span {
+            start: 50.0,
+            end: 60.0,
+        },
     ];
     assert_eq!(out.len(), expected.len());
     for (a, b) in out.iter().zip(expected.iter()) {
@@ -113,9 +134,18 @@ fn vertical_grid_line_exclusions_are_clipped_and_merged() {
         10.0,
         30.0,
         &[
-            grid::Span { start: 0.0, end: 12.0 },
-            grid::Span { start: 11.0, end: 17.0 },
-            grid::Span { start: 17.0, end: 25.0 },
+            grid::Span {
+                start: 0.0,
+                end: 12.0,
+            },
+            grid::Span {
+                start: 11.0,
+                end: 17.0,
+            },
+            grid::Span {
+                start: 17.0,
+                end: 25.0,
+            },
         ],
     );
     assert_eq!(out.len(), 1);
@@ -233,8 +263,9 @@ fn prefix_sum_matches_loop_accumulation_for_all_fractions_and_breaks() {
 #[test]
 fn width_sweep_keeps_three_character_threshold_monotonic() {
     let character_width_px = 29.0f32;
-    let chars: Vec<i32> =
-        (58..=145).map(|w| grid::chars_per_line(w as f32, character_width_px)).collect();
+    let chars: Vec<i32> = (58..=145)
+        .map(|w| grid::chars_per_line(w as f32, character_width_px))
+        .collect();
     assert_eq!(2, chars[0]);
     assert!(chars[29] >= 3); // 87px: 三字可容
     assert!(chars.windows(2).all(|w| w[1] >= w[0]));
@@ -296,9 +327,11 @@ fn kotlin_whitespace_only_time_string_rejects_the_whole_table() {
 // 判别红证归 core time_table 包装, 见 sleepy-core optstring_android_semantics)。
 #[test]
 fn android_grid_null_clock_fields_reject_whole_table_same_as_empty() {
-    let null_start = r#"[{"node":1,"start":null,"end":"08:45"},{"node":2,"start":"08:55","end":"09:40"}]"#;
+    let null_start =
+        r#"[{"node":1,"start":null,"end":"08:45"},{"node":2,"start":"08:55","end":"09:40"}]"#;
     assert!(grid::detect_meal_breaks(null_start, &[]).is_empty());
-    let null_end = r#"[{"node":1,"start":"08:00","end":null},{"node":2,"start":"08:55","end":"09:40"}]"#;
+    let null_end =
+        r#"[{"node":1,"start":"08:00","end":null},{"node":2,"start":"08:55","end":"09:40"}]"#;
     assert!(grid::detect_meal_breaks(null_end, &[]).is_empty());
 }
 
@@ -316,9 +349,11 @@ fn android_grid_container_clock_fields_reject_whole_table() {
     // 取值判别由 grid.rs 内 container_fold_tests 取值级单测承担。
     let object_start = r#"[{"node":1,"start":{"z":1,"a":2},"end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
     assert!(grid::detect_meal_breaks(object_start, &[]).is_empty());
-    let array_end = r#"[{"node":1,"start":"08:00","end":[1,2]},{"node":2,"start":"12:45","end":"13:30"}]"#;
+    let array_end =
+        r#"[{"node":1,"start":"08:00","end":[1,2]},{"node":2,"start":"12:45","end":"13:30"}]"#;
     assert!(grid::detect_meal_breaks(array_end, &[]).is_empty());
     // 对照: 同表钟面为合法字符串时该间隙可检出, 证明拒绝来自容器取值而非表结构。
-    let valid = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
+    let valid =
+        r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"12:45","end":"13:30"}]"#;
     assert_eq!(1, grid::detect_meal_breaks(valid, &[]).len());
 }

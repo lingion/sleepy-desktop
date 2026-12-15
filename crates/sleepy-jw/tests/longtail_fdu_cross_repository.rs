@@ -35,7 +35,10 @@ fn pg(overrides: &[(&str, Value)]) -> Value {
 
 fn undergraduate(rows: &[Value]) -> String {
     let items: Vec<String> = rows.iter().map(Value::to_string).collect();
-    format!("{{\"studentTableVms\":[{{\"activities\":[{}]}}]}}", items.join(","))
+    format!(
+        "{{\"studentTableVms\":[{{\"activities\":[{}]}}]}}",
+        items.join(",")
+    )
 }
 
 fn postgraduate(rows: &[Value]) -> String {
@@ -44,7 +47,16 @@ fn postgraduate(rows: &[Value]) -> String {
 }
 
 fn course(day: i32, first: i32, last: i32, week: i32) -> Course {
-    Course::new("课程甲", "H6203", "张老师/王老师", day, first, last, week, week)
+    Course::new(
+        "课程甲",
+        "H6203",
+        "张老师/王老师",
+        day,
+        first,
+        last,
+        week,
+        week,
+    )
 }
 
 fn pg_course(day: i32, node: i32, week: i32) -> Course {
@@ -62,9 +74,15 @@ fn undergraduate_fields_keep_explicit_units_teachers_room_and_every_week() {
         ("endUnit", json!(103)),
         ("weekIndexes", weeks(&[2, 5])),
     ])]);
-    assert_eq!(vec![course(1, 101, 103, 2), course(1, 101, 103, 5)], parse(&source));
+    assert_eq!(
+        vec![course(1, 101, 103, 2), course(1, 101, 103, 5)],
+        parse(&source)
+    );
     assert_eq!(100, fdu::confidence(&source));
-    assert_eq!(vec!["fdu-undergraduate-print-data".to_string()], fdu::matched_features(&source));
+    assert_eq!(
+        vec!["fdu-undergraduate-print-data".to_string()],
+        fdu::matched_features(&source)
+    );
 }
 
 #[test]
@@ -82,17 +100,31 @@ fn undergraduate_weekdays_and_periods_already_start_at_one() {
 
 #[test]
 fn only_undergraduate_sunday_moves_to_the_previous_monday_based_week() {
-    let source = undergraduate(&[activity(&[("weekday", json!(7)), ("weekIndexes", weeks(&[1, 2, 4]))])]);
+    let source = undergraduate(&[activity(&[
+        ("weekday", json!(7)),
+        ("weekIndexes", weeks(&[1, 2, 4])),
+    ])]);
     assert_eq!(vec![course(7, 3, 4, 1), course(7, 3, 4, 3)], parse(&source));
-    let source = undergraduate(&[activity(&[("weekday", json!(7)), ("weekIndexes", weeks(&[1]))])]);
+    let source = undergraduate(&[activity(&[
+        ("weekday", json!(7)),
+        ("weekIndexes", weeks(&[1])),
+    ])]);
     assert!(parse(&source).is_empty());
 }
 
 #[test]
 fn undergraduate_disjoint_arrangements_do_not_fill_missing_periods_or_weeks() {
     let source = undergraduate(&[
-        activity(&[("startUnit", json!(1)), ("endUnit", json!(2)), ("weekIndexes", weeks(&[7, 1, 7]))]),
-        activity(&[("startUnit", json!(5)), ("endUnit", json!(6)), ("weekIndexes", weeks(&[3]))]),
+        activity(&[
+            ("startUnit", json!(1)),
+            ("endUnit", json!(2)),
+            ("weekIndexes", weeks(&[7, 1, 7])),
+        ]),
+        activity(&[
+            ("startUnit", json!(5)),
+            ("endUnit", json!(6)),
+            ("weekIndexes", weeks(&[3])),
+        ]),
     ]);
     assert_eq!(
         vec![course(1, 1, 2, 1), course(1, 1, 2, 7), course(1, 5, 6, 3)],
@@ -103,10 +135,19 @@ fn undergraduate_disjoint_arrangements_do_not_fill_missing_periods_or_weeks() {
 #[test]
 fn undergraduate_uses_only_the_first_student_table_including_an_empty_first_table() {
     let first = format!("{{\"activities\":[{}]}}", activity(&[]));
-    let second = format!("{{\"activities\":[{}]}}", activity(&[("courseName", json!("其他课表"))]));
+    let second = format!(
+        "{{\"activities\":[{}]}}",
+        activity(&[("courseName", json!("其他课表"))])
+    );
     let expected = vec![course(1, 3, 4, 1), course(1, 3, 4, 3)];
-    assert_eq!(expected, parse(&format!("{{\"studentTableVms\":[{first},{second}]}}")));
-    assert!(parse(&format!("{{\"studentTableVms\":[{{\"activities\":[]}},{second}]}}")).is_empty());
+    assert_eq!(
+        expected,
+        parse(&format!("{{\"studentTableVms\":[{first},{second}]}}"))
+    );
+    assert!(parse(&format!(
+        "{{\"studentTableVms\":[{{\"activities\":[]}},{second}]}}"
+    ))
+    .is_empty());
     assert!(parse(&format!("{{\"studentTableVms\":[{{}},{second}]}}")).is_empty());
 }
 
@@ -169,7 +210,10 @@ fn undergraduate_metadata_never_stringifies_objects_or_invents_absent_values() {
         let source = undergraduate(&[activity(&fields)]);
         assert!(parse(&source).is_empty(), "{fields:?}");
     }
-    let source = undergraduate(&[activity(&[("teachers", Value::Null), ("room", Value::Null)])]);
+    let source = undergraduate(&[activity(&[
+        ("teachers", Value::Null),
+        ("room", Value::Null),
+    ])]);
     let mut a = course(1, 3, 4, 1);
     a.room = String::new();
     a.teacher = String::new();
@@ -208,14 +252,21 @@ fn postgraduate_bitmap_starts_at_week_one_and_ksjcdm_is_one_explicit_node() {
         parse(&source)
     );
     assert_eq!(100, fdu::confidence(&source));
-    assert_eq!(vec!["fdu-postgraduate-results".to_string()], fdu::matched_features(&source));
+    assert_eq!(
+        vec!["fdu-postgraduate-results".to_string()],
+        fdu::matched_features(&source)
+    );
 }
 
 #[test]
 fn postgraduate_disjoint_records_and_nullable_metadata_stay_independent() {
     let source = postgraduate(&[
         pg(&[("KSJCDM", json!(1))]),
-        pg(&[("KSJCDM", json!(3)), ("JSXM", Value::Null), ("JASMC", Value::Null)]),
+        pg(&[
+            ("KSJCDM", json!(3)),
+            ("JSXM", Value::Null),
+            ("JASMC", Value::Null),
+        ]),
     ]);
     let mut c = pg_course(2, 3, 1);
     c.room = String::new();
@@ -223,7 +274,10 @@ fn postgraduate_disjoint_records_and_nullable_metadata_stay_independent() {
     let mut d = pg_course(2, 3, 3);
     d.room = String::new();
     d.teacher = String::new();
-    assert_eq!(vec![pg_course(2, 1, 1), pg_course(2, 1, 3), c, d], parse(&source));
+    assert_eq!(
+        vec![pg_course(2, 1, 1), pg_course(2, 1, 3), c, d],
+        parse(&source)
+    );
 }
 
 #[test]
@@ -288,7 +342,14 @@ fn unrelated_json_and_ambiguous_envelopes_are_never_timetables() {
 
 #[test]
 fn malformed_undergraduate_envelope_cannot_select_another_container() {
-    for tables in ["null", "[]", "[null]", "[{}]", "[{\"activities\":null}]", "[{\"activities\":{}}]"] {
+    for tables in [
+        "null",
+        "[]",
+        "[null]",
+        "[{}]",
+        "[{\"activities\":null}]",
+        "[{\"activities\":{}}]",
+    ] {
         let source = format!("{{\"studentTableVms\":{tables}}}");
         assert!(parse(&source).is_empty(), "{source}");
         assert_eq!(0, fdu::confidence(&source), "{source}");
@@ -300,11 +361,16 @@ fn non_object_rows_do_not_remove_good_rows_and_empty_bitmaps_do_not_invent_weeks
     let activity_rows = format!("[null,42,\"invalid\",{}]", activity(&[]));
     assert_eq!(
         vec![course(1, 3, 4, 1), course(1, 3, 4, 3)],
-        parse(&format!("{{\"studentTableVms\":[{{\"activities\":{activity_rows}}}]}}"))
+        parse(&format!(
+            "{{\"studentTableVms\":[{{\"activities\":{activity_rows}}}]}}"
+        ))
     );
     assert_eq!(
         vec![pg_course(2, 2, 1), pg_course(2, 2, 3)],
-        parse(&format!("{{\"results\":[null,42,\"invalid\",{}]}}", pg(&[])))
+        parse(&format!(
+            "{{\"results\":[null,42,\"invalid\",{}]}}",
+            pg(&[])
+        ))
     );
     for bitmap in ["", "000"] {
         let source = postgraduate(&[pg(&[("ZCBH", json!(bitmap))])]);
@@ -339,7 +405,10 @@ fn existing_html_continuation_rows_retain_their_own_room_and_weeks() {
         parse(&source)
     );
     assert_eq!(100, fdu::confidence(&source));
-    assert_eq!(vec!["declared-fdu-list".to_string()], fdu::matched_features(&source));
+    assert_eq!(
+        vec!["declared-fdu-list".to_string()],
+        fdu::matched_features(&source)
+    );
 }
 
 #[test]

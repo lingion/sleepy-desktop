@@ -131,7 +131,10 @@ fn hfut_portal_home_url_is_not_eams5_anchor() {
 
 #[test]
 fn forum_standard_path_is_not_eams5() {
-    assert_eq!(detect_protocol_from_url("https://example.com/forum-standard"), None);
+    assert_eq!(
+        detect_protocol_from_url("https://example.com/forum-standard"),
+        None
+    );
 }
 
 #[test]
@@ -164,14 +167,22 @@ fn issue25_portal_home_fixture_has_no_protocol_fingerprint() {
 fn issue25_portal_home_fixture_yields_zero_courses_across_all_parsers() {
     let html = fixture("jw/fixtures/eams5/hfut-portal-home-issue25.sample.html");
     let (courses, _) = sleepy_jw::registry::select_best(&html, None);
-    assert_eq!(courses.len(), 0, "门户页喂任何 parser 都必须是 0 课 (issue #25 实际失败形态)");
+    assert_eq!(
+        courses.len(),
+        0,
+        "门户页喂任何 parser 都必须是 0 课 (issue #25 实际失败形态)"
+    );
 }
 
 #[test]
 fn issue25_portal_course_timetable_json_is_not_parseable_as_eams5() {
     let json = fixture("jw/fixtures/eams5/hfut-portal-course-timetable-issue25.sample.json");
     let courses = sleepy_jw::parsers::eams5::generate(&json);
-    assert_eq!(courses.len(), 0, "门户周切片 JSON 不得被 EAMS5 parser 解析出课 (防幻影导入)");
+    assert_eq!(
+        courses.len(),
+        0,
+        "门户周切片 JSON 不得被 EAMS5 parser 解析出课 (防幻影导入)"
+    );
     assert!(
         json.contains("\"kcmc\"") && json.contains("\"skjc\"") && json.contains("\"cxjc\""),
         "fixture 必须保留门户 API 真实字段名 (kcmc/skjc/cxjc), 否则脱敏时丢了证据价值"

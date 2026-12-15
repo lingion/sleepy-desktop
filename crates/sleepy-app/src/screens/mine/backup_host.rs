@@ -54,8 +54,8 @@ use sleepy_core::prefs::store::PrefsStore;
 use super::backup_form::{
     password_hint_key, remote_dialog_view, settings_dialog_controls, upload_confirm_target,
     webdav_card_rows, webdav_operation_gate, PasswordToSave, RemoteBackup, RemoteDialogView,
-    SavedWebDavSettings, SettingsDialogControls, StampParts, WebDavCardRow,
-    WebDavConfigDraft, WebDavSettingsDialogState,
+    SavedWebDavSettings, SettingsDialogControls, StampParts, WebDavCardRow, WebDavConfigDraft,
+    WebDavSettingsDialogState,
 };
 use crate::host::backup_chain::BackupChain;
 use crate::render::strings::resolve_string;
@@ -135,7 +135,11 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
     /// load Err 折算 None(桌面新增面: keyring 后端整体不可用; 基线
     /// Keystore load 内部消化失败置 reentry, 该分支在 core load Ok 路径)。
     pub fn new(client: WebDavClient<T>, credentials: C, prefs: &mut dyn PrefsStore) -> Self {
-        let settings = credentials.load(prefs).ok().flatten().map(|s| ui_settings(&s));
+        let settings = credentials
+            .load(prefs)
+            .ok()
+            .flatten()
+            .map(|s| ui_settings(&s));
         let dialog = WebDavSettingsDialogState::open(settings.as_ref());
         Self {
             client,
@@ -152,7 +156,11 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
     }
 
     pub fn take_toast(&mut self) -> Option<String> {
-        if self.toasts.is_empty() { None } else { Some(self.toasts.remove(0)) }
+        if self.toasts.is_empty() {
+            None
+        } else {
+            Some(self.toasts.remove(0))
+        }
     }
 
     /// 卡行模型(:400-407): busy = migrationBusy || webDavBusy(:403)。
@@ -307,7 +315,9 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
         stamp: &StampParts,
         now_millis: i64,
     ) {
-        let Some(settings) = self.settings.clone() else { return };
+        let Some(settings) = self.settings.clone() else {
+            return;
+        };
         if !webdav_operation_gate(true, chain.migration_busy(), chain.webdav_busy()) {
             return;
         }
@@ -323,9 +333,9 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
                     .map_err(|e| webdav_error_toast(&e))
             });
         match result {
-            Ok(file_name) => self.toasts.push(
-                resolve_string("webdav_upload_done").replacen("%1$s", &file_name, 1),
-            ),
+            Ok(file_name) => self
+                .toasts
+                .push(resolve_string("webdav_upload_done").replacen("%1$s", &file_name, 1)),
             Err(message) => self.toasts.push(message),
         }
         chain.set_webdav_busy(false);
@@ -335,7 +345,9 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
     /// listBackups → remoteBackups + showRemoteBackups=true; 失败 toast;
     /// finally busy=false。
     pub fn load_remote(&mut self, chain: &mut BackupChain) {
-        let Some(settings) = self.settings.clone() else { return };
+        let Some(settings) = self.settings.clone() else {
+            return;
+        };
         if !webdav_operation_gate(true, chain.migration_busy(), chain.webdav_busy()) {
             return;
         }
@@ -373,14 +385,19 @@ impl<T: WebDavTransport, C: WebDavCredentialStore> WebDavHost<T, C> {
     /// pendingImportBytes + showImportDialog=true(经 BackupChain stage);
     /// 失败 toast; finally busy=false。
     pub fn download_remote(&mut self, chain: &mut BackupChain, file_name: &str) {
-        let Some(settings) = self.settings.clone() else { return };
+        let Some(settings) = self.settings.clone() else {
+            return;
+        };
         if !webdav_operation_gate(true, chain.migration_busy(), chain.webdav_busy()) {
             return;
         }
         chain.set_webdav_busy(true);
         self.show_remote = false;
         let core = core_settings(&settings);
-        match self.client.download(&core.config, &core.password, file_name) {
+        match self
+            .client
+            .download(&core.config, &core.password, file_name)
+        {
             Ok(bytes) => chain.stage_import_bytes(bytes),
             Err(e) => self.toasts.push(webdav_error_toast(&e)),
         }

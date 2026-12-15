@@ -36,7 +36,13 @@ fn table(
 }
 
 fn snap_table() -> TimeTable {
-    table(None, r#"[{"node":1,"start":"08:20","end":"09:05"}]"#, 1, "manual", "")
+    table(
+        None,
+        r#"[{"node":1,"start":"08:20","end":"09:05"}]"#,
+        1,
+        "manual",
+        "",
+    )
 }
 
 fn course(name: &str, start_node: i32, step: i32, own_time: bool) -> Course {
@@ -52,8 +58,16 @@ fn course(name: &str, start_node: i32, step: i32, own_time: bool) -> Course {
         end_week: 16,
         color: "#FF6750A4".into(),
         own_time,
-        start_time: if own_time { "07:00".into() } else { String::new() },
-        end_time: if own_time { "08:30".into() } else { String::new() },
+        start_time: if own_time {
+            "07:00".into()
+        } else {
+            String::new()
+        },
+        end_time: if own_time {
+            "08:30".into()
+        } else {
+            String::new()
+        },
         ..Default::default()
     }
 }
@@ -68,14 +82,23 @@ fn first_bind_keeps_compat_columns_and_records_snapshot() {
     assert_eq!(original.time_json, bound.time_json);
     assert_eq!(original.nodes_per_day, bound.nodes_per_day);
     assert_eq!(original.smart_config_json, bound.smart_config_json);
-    assert!(bound.pre_bind_snapshot_json.contains("08:20"), "快照必须带原 timeJson");
-    assert!(bound.pre_bind_snapshot_json.contains("\"n\":1"), "快照必须带原 nodesPerDay");
+    assert!(
+        bound.pre_bind_snapshot_json.contains("08:20"),
+        "快照必须带原 timeJson"
+    );
+    assert!(
+        bound.pre_bind_snapshot_json.contains("\"n\":1"),
+        "快照必须带原 nodesPerDay"
+    );
 }
 
 #[test]
 fn rebind_does_not_refresh_first_snapshot() {
     let first = snap_table().snapshot_for_bind(42);
-    let rebound = TimeTable { period_table_id: Some(99), ..first.clone() };
+    let rebound = TimeTable {
+        period_table_id: Some(99),
+        ..first.clone()
+    };
     assert_eq!(first.pre_bind_snapshot_json, rebound.pre_bind_snapshot_json);
     assert_eq!(first.time_json, rebound.time_json);
 }
@@ -133,8 +156,14 @@ fn contract_bind_switch_keeps_course_nodes_unchanged() {
     let preview = preview_period_table_change(OLD_JSON, NEW_JSON, &courses);
     assert_eq!(2, preview.changed_courses.len());
     for change in &preview.changed_courses {
-        let original = courses.iter().find(|c| c.course_name == change.course_name).unwrap();
-        assert_eq!(original.start_node, change.start_node, "startNode 不得被改写(§9.1)");
+        let original = courses
+            .iter()
+            .find(|c| c.course_name == change.course_name)
+            .unwrap();
+        assert_eq!(
+            original.start_node, change.start_node,
+            "startNode 不得被改写(§9.1)"
+        );
         assert_eq!(original.step, change.step, "step 不得被改写(§9.1)");
     }
 }
@@ -149,22 +178,29 @@ fn contract_shared_period_table_edit_reaches_all_bound_tables() {
         ..Default::default()
     };
     let date = d(2026, 6, 1);
-    let bound: Vec<TimeTable> = [("#111111", true, 1), ("#222222", false, 2), ("#333333", false, 3)]
+    let bound: Vec<TimeTable> = [
+        ("#111111", true, 1),
+        ("#222222", false, 2),
+        ("#333333", false, 3),
+    ]
+    .iter()
+    .map(|(color, is_default, id)| TimeTable {
+        id: *id,
+        name: format!("课表{}", ["A", "B", "C"][(*id - 1) as usize]),
+        start_date: "2026-02-23".into(),
+        max_week: 16,
+        nodes_per_day: 3,
+        time_json: OLD_JSON.into(),
+        color: (*color).into(),
+        is_default: *is_default,
+        period_table_id: Some(7),
+        ..Default::default()
+    })
+    .collect();
+    let hydrated: Vec<TimeTable> = bound
         .iter()
-        .map(|(color, is_default, id)| TimeTable {
-            id: *id,
-            name: format!("课表{}", ["A", "B", "C"][(*id - 1) as usize]),
-            start_date: "2026-02-23".into(),
-            max_week: 16,
-            nodes_per_day: 3,
-            time_json: OLD_JSON.into(),
-            color: (*color).into(),
-            is_default: *is_default,
-            period_table_id: Some(7),
-            ..Default::default()
-        })
+        .map(|t| t.hydrated_with(Some(&period), date))
         .collect();
-    let hydrated: Vec<TimeTable> = bound.iter().map(|t| t.hydrated_with(Some(&period), date)).collect();
     assert!(hydrated.iter().all(|t| t.time_json == NEW_JSON));
     assert!(hydrated.iter().all(|t| t.nodes_per_day == 3));
     assert_eq!("课表A", hydrated[0].name);
@@ -195,7 +231,10 @@ fn contract_own_time_courses_keep_absolute_times_after_period_edit() {
     let own = course("自定义课", 1, 2, true);
     let regular = course("高数", 1, 2, false);
     let preview = preview_period_table_change(OLD_JSON, NEW_JSON, &[own, regular]);
-    assert!(preview.changed_courses.iter().all(|c| c.course_name != "自定义课"));
+    assert!(preview
+        .changed_courses
+        .iter()
+        .all(|c| c.course_name != "自定义课"));
     let from_old = effective_course_time(true, "07:00", "08:30", 1, 2, OLD_JSON);
     let from_new = effective_course_time(true, "07:00", "08:30", 1, 2, NEW_JSON);
     assert_eq!(from_old, from_new);
@@ -206,7 +245,8 @@ fn contract_own_time_courses_keep_absolute_times_after_period_edit() {
 
 #[test]
 fn corrupt_stored_combination_falls_back_to_base_schedule_on_every_date() {
-    let confirmed = r#"[{"node":1,"start":"09:10","end":"10:00"},{"node":2,"start":"10:15","end":"11:05"}]"#;
+    let confirmed =
+        r#"[{"node":1,"start":"09:10","end":"10:00"},{"node":2,"start":"10:15","end":"11:05"}]"#;
     let stored = PeriodTable {
         name: "stored".into(),
         nodes_per_day: 2,
@@ -220,7 +260,8 @@ fn corrupt_stored_combination_falls_back_to_base_schedule_on_every_date() {
 
 #[test]
 fn effective_time_json_resolves_valid_combo_and_blank_means_base() {
-    let confirmed = r#"[{"node":1,"start":"09:10","end":"10:00"},{"node":2,"start":"10:15","end":"11:05"}]"#;
+    let confirmed =
+        r#"[{"node":1,"start":"09:10","end":"10:00"},{"node":2,"start":"10:15","end":"11:05"}]"#;
     let combo = r#"{"name":"s","publicSchedules":[{"name":"summer","startDate":"2026-05-01","endDate":"2026-09-30","timeSlots":[{"number":2,"startTime":"10:00","endTime":"10:50"}]}]}"#;
     let p = PeriodTable {
         nodes_per_day: 2,
@@ -231,6 +272,9 @@ fn effective_time_json_resolves_valid_combo_and_blank_means_base() {
     let summer = p.effective_time_json(d(2026, 6, 1));
     assert!(summer.contains("\"start\":\"10:00\""));
     assert_eq!(confirmed, p.effective_time_json(d(2026, 1, 1)));
-    let blank = PeriodTable { combo_schedule_json: "  ".into(), ..p.clone() };
+    let blank = PeriodTable {
+        combo_schedule_json: "  ".into(),
+        ..p.clone()
+    };
     assert_eq!(confirmed, blank.effective_time_json(d(2026, 6, 1)));
 }

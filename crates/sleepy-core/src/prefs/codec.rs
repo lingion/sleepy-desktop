@@ -149,11 +149,7 @@ pub fn collect(entries: IndexMap<String, PrefValue>) -> PrefsFileSnapshot {
 /// 写回存储层原始键值。
 /// merge=true 仅覆盖同名键; merge=false 先 clear 再写入 (模块级全量替换)。
 /// INT 写回 number 截断到 i32 (照搬 Kotlin number.toInt() 的低 32 位截断语义)。
-pub fn apply(
-    local: &mut IndexMap<String, PrefValue>,
-    snapshot: &PrefsFileSnapshot,
-    merge: bool,
-) {
+pub fn apply(local: &mut IndexMap<String, PrefValue>, snapshot: &PrefsFileSnapshot, merge: bool) {
     if !merge {
         local.clear();
     }

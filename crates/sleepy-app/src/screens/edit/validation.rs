@@ -33,7 +33,9 @@ pub struct EdgeSlotEdit {
 
 /// effectiveTimeJson(:315-323): 课表 timeJson + 暂存新建槽位 + 槽位时间编辑。
 pub fn effective_time_json(
-    base: &str, inserts: &[PendingEdgeInsert], edits: &[EdgeSlotEdit],
+    base: &str,
+    inserts: &[PendingEdgeInsert],
+    edits: &[EdgeSlotEdit],
 ) -> String {
     let mut json = base.to_string();
     for ins in inserts {
@@ -57,7 +59,9 @@ fn fmt(key: &str, args: &[&str]) -> String {
     let mut s = resolve_string(key);
     for (i, arg) in args.iter().enumerate() {
         let n = i + 1;
-        s = s.replace(&format!("%{n}$s"), arg).replace(&format!("%{n}$d"), arg);
+        s = s
+            .replace(&format!("%{n}$s"), arg)
+            .replace(&format!("%{n}$d"), arg);
     }
     s
 }
@@ -71,13 +75,16 @@ pub fn parse_hm(value: &str) -> Option<NaiveTime> {
         let b = s.as_bytes();
         s.len() == 5
             && b[2] == b':'
-            && b[0].is_ascii_digit() && b[1].is_ascii_digit()
-            && b[3].is_ascii_digit() && b[4].is_ascii_digit()
+            && b[0].is_ascii_digit()
+            && b[1].is_ascii_digit()
+            && b[3].is_ascii_digit()
+            && b[4].is_ascii_digit()
     };
     let strict_hms = |s: &str| -> bool {
         let b = s.as_bytes();
         s.len() == 8
-            && b[2] == b':' && b[5] == b':'
+            && b[2] == b':'
+            && b[5] == b':'
             && b[..2].iter().all(u8::is_ascii_digit)
             && b[3..5].iter().all(u8::is_ascii_digit)
             && b[6..8].iter().all(u8::is_ascii_digit)
@@ -102,15 +109,24 @@ pub fn minutes_between(start: &str, end: &str) -> Option<i32> {
 /// validateCourseDraft(:1242-1300): 保存前校验, 返回问题列表(空 = 可保存)。
 /// 重叠冲突不在此报, 由保存流程按实际日期确认。
 pub fn validate_course_draft(
-    course_name: &str, blocks: &[MeetingBlockDraft],
-    start_week: i32, end_week: i32, time_json: &str,
+    course_name: &str,
+    blocks: &[MeetingBlockDraft],
+    start_week: i32,
+    end_week: i32,
+    time_json: &str,
 ) -> Vec<ValidationIssue> {
     let mut issues: Vec<ValidationIssue> = Vec::new();
     if kotlin_is_blank(course_name) {
-        issues.push(ValidationIssue { block_id: None, message: resolve_string("course_name_empty") });
+        issues.push(ValidationIssue {
+            block_id: None,
+            message: resolve_string("course_name_empty"),
+        });
     }
     if start_week <= 0 || end_week <= 0 {
-        issues.push(ValidationIssue { block_id: None, message: resolve_string("week_must_be_positive") });
+        issues.push(ValidationIssue {
+            block_id: None,
+            message: resolve_string("week_must_be_positive"),
+        });
     }
     let rows = parse_time_slot_rows(time_json);
     let max_std = max_standard_node(time_json);
@@ -119,31 +135,59 @@ pub fn validate_course_draft(
         let n = (index + 1).to_string();
         let bid = Some(block.id);
         if block.days.is_empty() {
-            issues.push(ValidationIssue { block_id: bid, message: fmt("slot_at_least_one_day", &[&n]) });
+            issues.push(ValidationIssue {
+                block_id: bid,
+                message: fmt("slot_at_least_one_day", &[&n]),
+            });
         }
         if block.start_week > block.end_week {
-            issues.push(ValidationIssue { block_id: bid, message: fmt("slot_week_order", &[&n]) });
+            issues.push(ValidationIssue {
+                block_id: bid,
+                message: fmt("slot_week_order", &[&n]),
+            });
         }
         if block.week_type == 3 && block.selected_weeks.is_empty() {
-            issues.push(ValidationIssue { block_id: bid, message: fmt("slot_weeks_required", &[&n]) });
+            issues.push(ValidationIssue {
+                block_id: bid,
+                message: fmt("slot_weeks_required", &[&n]),
+            });
         }
         if block.is_irregular_node {
-            let row = rows.iter().find(|r| r.node == block.selected_edge_node && r.edge_class.is_some());
+            let row = rows
+                .iter()
+                .find(|r| r.node == block.selected_edge_node && r.edge_class.is_some());
             if row.is_none() {
-                issues.push(ValidationIssue { block_id: bid, message: fmt("irregular_node_required", &[&n]) });
+                issues.push(ValidationIssue {
+                    block_id: bid,
+                    message: fmt("irregular_node_required", &[&n]),
+                });
             }
         } else {
             if block.start_node < 1 {
-                issues.push(ValidationIssue { block_id: bid, message: fmt("slot_start_node_positive", &[&n]) });
+                issues.push(ValidationIssue {
+                    block_id: bid,
+                    message: fmt("slot_start_node_positive", &[&n]),
+                });
             }
             if block.step <= 0 {
-                issues.push(ValidationIssue { block_id: bid, message: fmt("slot_step_positive", &[&n]) });
+                issues.push(ValidationIssue {
+                    block_id: bid,
+                    message: fmt("slot_step_positive", &[&n]),
+                });
             }
             let end_node = block.start_node + block.step - 1;
             if end_node > max_std {
                 issues.push(ValidationIssue {
                     block_id: bid,
-                    message: fmt("slot_step_exceeds_max", &[&n, &block.start_node.to_string(), &end_node.to_string(), &max_std.to_string()]),
+                    message: fmt(
+                        "slot_step_exceeds_max",
+                        &[
+                            &n,
+                            &block.start_node.to_string(),
+                            &end_node.to_string(),
+                            &max_std.to_string(),
+                        ],
+                    ),
                 });
             }
         }
@@ -153,11 +197,17 @@ pub fn validate_course_draft(
             match (start, end) {
                 (Some(s), Some(e)) => {
                     if !(s < e) {
-                        issues.push(ValidationIssue { block_id: bid, message: resolve_string("irregular_time_order") });
+                        issues.push(ValidationIssue {
+                            block_id: bid,
+                            message: resolve_string("irregular_time_order"),
+                        });
                     }
                 }
                 _ => {
-                    issues.push(ValidationIssue { block_id: bid, message: resolve_string("irregular_time_format") });
+                    issues.push(ValidationIssue {
+                        block_id: bid,
+                        message: resolve_string("irregular_time_format"),
+                    });
                 }
             }
         }

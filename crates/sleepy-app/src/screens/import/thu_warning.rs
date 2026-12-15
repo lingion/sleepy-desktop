@@ -45,8 +45,11 @@ pub fn thu_parser_warning(
     let count = thu_skipped_count(effective_type, attempts);
     if count > 0 {
         Some(
-            resolve_string_locale("jw_thu_skipped_courses", locale)
-                .replacen("%1$d", &count.to_string(), 1),
+            resolve_string_locale("jw_thu_skipped_courses", locale).replacen(
+                "%1$d",
+                &count.to_string(),
+                1,
+            ),
         )
     } else {
         None

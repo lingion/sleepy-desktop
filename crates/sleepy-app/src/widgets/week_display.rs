@@ -9,7 +9,9 @@ use sleepy_core::model::Course;
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use sleepy_core::time_table::effective_course_time;
 
-use crate::desktop::reminder::{course_date_for_date, current_week, semester_status, SemesterStatus};
+use crate::desktop::reminder::{
+    course_date_for_date, current_week, semester_status, SemesterStatus,
+};
 use crate::widgets::geometry::{visible_dates, WeekGridWideMode};
 use crate::widgets::models::{DayData, WeekData, WeekDisplayStatus};
 
@@ -58,8 +60,11 @@ pub fn courses_for_date(
     transfers: &[HolidayTransferEntry],
 ) -> Vec<Course> {
     let date_str = date.to_string();
-    let fixed: Vec<Course> =
-        courses.iter().filter(|c| c.fixed_date.as_deref() == Some(date_str.as_str())).cloned().collect();
+    let fixed: Vec<Course> = courses
+        .iter()
+        .filter(|c| c.fixed_date.as_deref() == Some(date_str.as_str()))
+        .cloned()
+        .collect();
     let Some(source) = course_date_for_date(date, transfers) else {
         return fixed;
     };
@@ -128,7 +133,9 @@ pub fn resolve(
     let now_min = (now.hour() * 60 + now.minute()) as i32;
     let today_has_remaining = match trigger {
         NearestBusyDayTrigger::AfterClasses => today_courses.iter().any(|c| {
-            course_end_minutes(c, time_json).map(|end| end > now_min).unwrap_or(true)
+            course_end_minutes(c, time_json)
+                .map(|end| end > now_min)
+                .unwrap_or(true)
         }),
         NearestBusyDayTrigger::EmptyDay => !today_courses.is_empty(),
     };
@@ -136,13 +143,22 @@ pub fn resolve(
     let target_date = if !enabled || semester != SemesterStatus::InRange || today_has_remaining {
         today
     } else {
-        find_nearest_busy_days(start_date, actual_week, safe_max_week, today, courses, 1, transfers)
-            .first()
-            .copied()
-            .unwrap_or(today)
+        find_nearest_busy_days(
+            start_date,
+            actual_week,
+            safe_max_week,
+            today,
+            courses,
+            1,
+            transfers,
+        )
+        .first()
+        .copied()
+        .unwrap_or(today)
     };
     let today_is_transfer_target_in_range = transfers.iter().any(|t| {
-        t.target_date == today && semester_status(start_date, safe_max_week, t.source_date) == SemesterStatus::InRange
+        t.target_date == today
+            && semester_status(start_date, safe_max_week, t.source_date) == SemesterStatus::InRange
     });
     let target_week = if target_date == today && !today_is_transfer_target_in_range {
         actual_week
@@ -168,7 +184,10 @@ pub fn resolve(
 }
 
 /// statusForSelectedDate(:122-129): 仅展示日恰为自动选中最近有课日(非今天)才亮标签。
-pub fn status_for_selected_date(context: &WeekDisplayContext, selected_date: NaiveDate) -> WeekDisplayStatus {
+pub fn status_for_selected_date(
+    context: &WeekDisplayContext,
+    selected_date: NaiveDate,
+) -> WeekDisplayStatus {
     if !context.enabled {
         return WeekDisplayStatus::Normal;
     }
@@ -230,7 +249,9 @@ pub fn courses_for_date_wide(
     transfers: &[HolidayTransferEntry],
 ) -> Vec<Course> {
     let mut actual = courses_for_date(date, start_date, max_week, courses, transfers);
-    let untouched = transfers.iter().all(|t| t.source_date != date && t.target_date != date);
+    let untouched = transfers
+        .iter()
+        .all(|t| t.source_date != date && t.target_date != date);
     if untouched && semester_status(start_date, max_week, date) == SemesterStatus::BeforeStart {
         let dow = date.weekday().number_from_monday() as i32;
         actual.extend(
@@ -245,7 +266,10 @@ pub fn courses_for_date_wide(
 }
 
 /// dataForSource 学期覆盖策略(:139-142): AFTER_END 且任一天有课 → IN_RANGE。
-pub fn wide_data_semester_status(days: &[DayData], display_semester: SemesterStatus) -> SemesterStatus {
+pub fn wide_data_semester_status(
+    days: &[DayData],
+    display_semester: SemesterStatus,
+) -> SemesterStatus {
     if days.iter().any(|d| !d.courses.is_empty()) && display_semester == SemesterStatus::AfterEnd {
         SemesterStatus::InRange
     } else {
@@ -255,7 +279,11 @@ pub fn wide_data_semester_status(days: &[DayData], display_semester: SemesterSta
 
 /// dataForSource 锚点策略(:126-131): NEAREST_BUSY_DAY → targetDate, 否则 now.date;
 /// 再按模式取可见日期窗。
-pub fn wide_visible_days(data: &WeekData, now: NaiveDateTime, mode: WeekGridWideMode) -> Vec<NaiveDate> {
+pub fn wide_visible_days(
+    data: &WeekData,
+    now: NaiveDateTime,
+    mode: WeekGridWideMode,
+) -> Vec<NaiveDate> {
     let anchor = if data.week_display_status == WeekDisplayStatus::NearestBusyDay {
         data.nearest_busy_target_date.unwrap_or(now.date())
     } else {

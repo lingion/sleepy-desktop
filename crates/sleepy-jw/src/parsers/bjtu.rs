@@ -52,11 +52,15 @@ pub(crate) fn sections(source: &str) -> Vec<(String, String)> {
     let mut idx = source.find(DOC_MARKER_PREFIX);
     while let Some(i) = idx {
         let label_start = i + DOC_MARKER_PREFIX.len();
-        let Some(arrow_rel) = source[label_start..].find("-->") else { break };
+        let Some(arrow_rel) = source[label_start..].find("-->") else {
+            break;
+        };
         let arrow = label_start + arrow_rel;
         let label = c::trim(&source[label_start..arrow]).to_string();
         let body_start = arrow + 3;
-        let next = source[body_start..].find(DOC_MARKER_PREFIX).map(|r| body_start + r);
+        let next = source[body_start..]
+            .find(DOC_MARKER_PREFIX)
+            .map(|r| body_start + r);
         let body_end = next.unwrap_or(source.len());
         out.push((label, source[body_start..body_end].to_string()));
         idx = next;
@@ -74,14 +78,21 @@ pub fn parse_week_runs(text: &str) -> Vec<(i32, i32, i32)> {
         let mut nums: Vec<(i32, Option<i32>)> = Vec::new();
         for m in num_re.captures_iter(form_text).filter_map(|m| m.ok()) {
             let Some(a) = c::to_int(&m[1]) else { continue };
-            let b = m.get(2).filter(|g| !g.as_str().is_empty()).and_then(|g| c::to_int(g.as_str()));
+            let b = m
+                .get(2)
+                .filter(|g| !g.as_str().is_empty())
+                .and_then(|g| c::to_int(g.as_str()));
             nums.push((a, b));
         }
         if nums.is_empty() {
             continue;
         }
         let captures = form_re.captures(form_text).ok().flatten();
-        let parity = match captures.as_ref().and_then(|cp| cp.get(1)).map(|g| g.as_str()) {
+        let parity = match captures
+            .as_ref()
+            .and_then(|cp| cp.get(1))
+            .map(|g| g.as_str())
+        {
             Some("单") => 1,
             Some("双") => 0,
             _ => -1,
@@ -152,8 +163,20 @@ fn day_of_week(text: &str) -> i32 {
     if t.is_empty() || t.chars().count() > 4 {
         return 0;
     }
-    for (suffix, day) in [("一", 1), ("二", 2), ("三", 3), ("四", 4), ("五", 5), ("六", 6), ("日", 7), ("天", 7)] {
-        if t == format!("星期{suffix}") || t == format!("礼拜{suffix}") || t == format!("周{suffix}") {
+    for (suffix, day) in [
+        ("一", 1),
+        ("二", 2),
+        ("三", 3),
+        ("四", 4),
+        ("五", 5),
+        ("六", 6),
+        ("日", 7),
+        ("天", 7),
+    ] {
+        if t == format!("星期{suffix}")
+            || t == format!("礼拜{suffix}")
+            || t == format!("周{suffix}")
+        {
             return day;
         }
     }
@@ -163,9 +186,13 @@ fn day_of_week(text: &str) -> i32 {
 /// hasTableAnchors(:191-195)。
 fn has_table_anchors(s: &str) -> bool {
     s.contains(DAY_ANCHOR)
-        && c::java_regex(PERIOD_LABEL_RE_SRC).is_match(s).unwrap_or(false)
+        && c::java_regex(PERIOD_LABEL_RE_SRC)
+            .is_match(s)
+            .unwrap_or(false)
         && s.contains('周')
-        && !c::java_regex(FOREIGN_ANCHOR_RE).is_match(s).unwrap_or(false)
+        && !c::java_regex(FOREIGN_ANCHOR_RE)
+            .is_match(s)
+            .unwrap_or(false)
 }
 
 /// isLoginLike(:201-202)。
@@ -185,7 +212,9 @@ fn section_priority(label: &str) -> i32 {
 /// generateCourseList(:216-233)。
 pub fn generate(source: &str) -> Vec<Course> {
     if !source.contains(DOC_MARKER_PREFIX)
-        && c::java_regex(FOREIGN_ANCHOR_RE).is_match(source).unwrap_or(false)
+        && c::java_regex(FOREIGN_ANCHOR_RE)
+            .is_match(source)
+            .unwrap_or(false)
     {
         return Vec::new();
     }
@@ -194,7 +223,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         if is_login_like(&body) {
             continue;
         }
-        let Some(courses) = parse_table(&body) else { continue };
+        let Some(courses) = parse_table(&body) else {
+            continue;
+        };
         if courses.is_empty() {
             continue;
         }
@@ -241,17 +272,28 @@ pub fn matched_features(source: &str) -> Vec<String> {
     if source.contains(DAY_ANCHOR) {
         hits.push("th:星期一".to_string());
     }
-    if c::java_regex(PERIOD_LABEL_RE_SRC).is_match(source).unwrap_or(false) {
+    if c::java_regex(PERIOD_LABEL_RE_SRC)
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits.push("cell:第N节".to_string());
     }
-    if c::java_regex(PERIOD_TIME_RE_SRC).is_match(source).unwrap_or(false) {
+    if c::java_regex(PERIOD_TIME_RE_SRC)
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits.push("cell:[HH:MM-HH:MM]".to_string());
     }
-    if c::java_regex(LOGIN_PAGE_RE).is_match(source).unwrap_or(false) {
+    if c::java_regex(LOGIN_PAGE_RE)
+        .is_match(source)
+        .unwrap_or(false)
+    {
         hits.push("guard:login-page".to_string());
     }
     if !source.contains(DOC_MARKER_PREFIX)
-        && c::java_regex(FOREIGN_ANCHOR_RE).is_match(source).unwrap_or(false)
+        && c::java_regex(FOREIGN_ANCHOR_RE)
+            .is_match(source)
+            .unwrap_or(false)
     {
         hits.push("guard:foreign-anchor".to_string());
     }
@@ -275,7 +317,9 @@ fn parse_table(html: &str) -> Option<Vec<Course>> {
     let mut day_start_col: i32 = -1;
     for tr in &rows {
         let cells = table_cells(*tr);
-        let first_day_col = cells.iter().position(|cell| day_of_week(&ch::text(*cell)) > 0);
+        let first_day_col = cells
+            .iter()
+            .position(|cell| day_of_week(&ch::text(*cell)) > 0);
         let idx = first_day_col.unwrap_or(cells.len());
         if cells.len() - idx >= 5 && first_day_col.is_some() {
             day_start_col = idx as i32;
@@ -324,7 +368,10 @@ fn parse_table(html: &str) -> Option<Vec<Course>> {
     }
     let mut groups: IndexMap<String, Vec<BlockInfo>> = IndexMap::new();
     for b in infos {
-        let key = format!("{}|{}|{}|{}|{}", b.name, b.weeks_text, b.room, b.teacher, b.day);
+        let key = format!(
+            "{}|{}|{}|{}|{}",
+            b.name, b.weeks_text, b.room, b.teacher, b.day
+        );
         groups.entry(key).or_default().push(b);
     }
     let mut courses: Vec<Course> = Vec::new();
@@ -334,7 +381,12 @@ fn parse_table(html: &str) -> Option<Vec<Course>> {
         if runs.is_empty() {
             continue;
         }
-        let nodes: Vec<i32> = members.iter().map(|m| m.node).collect::<BTreeSet<_>>().into_iter().collect();
+        let nodes: Vec<i32> = members
+            .iter()
+            .map(|m| m.node)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let mut segments: Vec<(i32, i32)> = Vec::new();
         for n in nodes {
             match segments.last_mut() {
@@ -344,7 +396,16 @@ fn parse_table(html: &str) -> Option<Vec<Course>> {
         }
         for (sn, en) in segments {
             for &(sw, ew, ty) in &runs {
-                let mut course = Course::new(&first.name, &first.room, &first.teacher, first.day, sn, en, sw, ew);
+                let mut course = Course::new(
+                    &first.name,
+                    &first.room,
+                    &first.teacher,
+                    first.day,
+                    sn,
+                    en,
+                    sw,
+                    ew,
+                );
                 course.course_type = ty;
                 courses.push(course);
             }
@@ -367,7 +428,11 @@ fn cell_blocks(cell: ElementRef<'_>) -> Vec<ElementRef<'_>> {
         .into_iter()
         .filter(|it| it.value().name() == "div" && !c::is_blank(&ch::text(*it)))
         .collect();
-    if divs.is_empty() { vec![cell] } else { divs }
+    if divs.is_empty() {
+        vec![cell]
+    } else {
+        divs
+    }
 }
 
 /// courseNameOf(:344-352): 首个非 text-muted span; 兜底 ] 后文本。
@@ -380,7 +445,12 @@ fn course_name_of(block: ElementRef<'_>) -> String {
     }
     let text = c::trim(&ch::text(block)).to_string();
     let char_len = text.chars().count();
-    if let Some((byte_idx, char_idx)) = text.char_indices().enumerate().find(|(_, (_, ch_))| *ch_ == ']').map(|(ci, (bi, _))| (bi, ci)) {
+    if let Some((byte_idx, char_idx)) = text
+        .char_indices()
+        .enumerate()
+        .find(|(_, (_, ch_))| *ch_ == ']')
+        .map(|(ci, (bi, _))| (bi, ci))
+    {
         if char_len > 0 && char_idx < char_len - 1 {
             return c::trim(&text[byte_idx + 1..]).to_string();
         }

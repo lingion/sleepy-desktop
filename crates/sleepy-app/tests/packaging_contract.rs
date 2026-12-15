@@ -135,6 +135,12 @@ fn deb_control_depends_include_mime_and_desktop_utils() {
         .lines()
         .find(|l| l.starts_with("Depends:"))
         .expect("Depends line");
-    assert!(depends.contains("shared-mime-info"), "missing shared-mime-info: {depends}");
-    assert!(depends.contains("desktop-file-utils"), "missing desktop-file-utils: {depends}");
+    assert!(
+        depends.contains("shared-mime-info"),
+        "missing shared-mime-info: {depends}"
+    );
+    assert!(
+        depends.contains("desktop-file-utils"),
+        "missing desktop-file-utils: {depends}"
+    );
 }

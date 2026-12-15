@@ -18,11 +18,19 @@ use sleepy_app::screens::mine::settings::table_reminder::{
 };
 
 fn off_row() -> TableRow {
-    TableRow { id: 7, name: "Test".into(), reminder_enabled: false }
+    TableRow {
+        id: 7,
+        name: "Test".into(),
+        reminder_enabled: false,
+    }
 }
 
 fn on_row() -> TableRow {
-    TableRow { id: 7, name: "Test".into(), reminder_enabled: true }
+    TableRow {
+        id: 7,
+        name: "Test".into(),
+        reminder_enabled: true,
+    }
 }
 
 #[test]
@@ -94,9 +102,15 @@ fn one_write_remains_the_limit_while_waiting_for_ui_acknowledgement() {
     // TableReminderViewModelTest.oneWriteRemainsTheLimitWhileWaitingForUiAcknowledgement
     let mut state = TableReminderState::default();
     let handle = state.set_enabled(7, true).unwrap();
-    assert!(state.set_enabled(7, false).is_none(), "在飞期间第二次写被拒");
+    assert!(
+        state.set_enabled(7, false).is_none(),
+        "在飞期间第二次写被拒"
+    );
     state.complete_success(handle);
-    assert!(state.set_enabled(7, false).is_none(), "returned=true 等 ack 期间仍拒");
+    assert!(
+        state.set_enabled(7, false).is_none(),
+        "returned=true 等 ack 期间仍拒"
+    );
     assert_eq!(state.writes_log(), vec![(7, true)]);
     assert!(state.is_pending(7));
 }
@@ -162,7 +176,11 @@ fn glasmio_separator_is_embedded_in_group_or_index_positive() {
     let state = TableReminderState::default();
     let tables = vec![
         off_row(),
-        TableRow { id: 8, name: "B".into(), reminder_enabled: true },
+        TableRow {
+            id: 8,
+            name: "B".into(),
+            reminder_enabled: true,
+        },
     ];
     let embedded = table_reminder_view(true, Some(&tables), &state, true, true);
     assert!(embedded.rows[0].show_top_separator, "内嵌时首行也有分隔线");

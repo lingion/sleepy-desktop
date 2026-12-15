@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use super::course::JwCourse;
 use super::grammar::{java_parse_int, kotlin_trim};
-use super::helpers::{distinct_courses, java_hash_order, kotlin_is_blank, parse_activity, parse_json_ordered};
+use super::helpers::{
+    distinct_courses, java_hash_order, kotlin_is_blank, parse_activity, parse_json_ordered,
+};
 use super::orgjson;
 
 pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
@@ -15,7 +17,9 @@ pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
         .split_once("index.js');")
         .map(|(_, tail)| tail)
         .unwrap_or(source);
-    let Some((root, order)) = parse_json_ordered(after) else { return Vec::new() };
+    let Some((root, order)) = parse_json_ordered(after) else {
+        return Vec::new();
+    };
     if let Value::Object(map) = &root {
         if let Some(slots) = orgjson::opt_array(map, "activities") {
             if slots.iter().any(|s| s.is_array()) {
@@ -39,9 +43,13 @@ pub fn parse_shuwei(source: &str) -> Vec<JwCourse> {
                     let node = index % units + 1;
                     let Value::Array(items) = slot else { continue };
                     for item in items {
-                        let Some(item_map) = item.as_object() else { continue };
-                        let name = kotlin_trim(&orgjson::opt_string(item_map, "courseName")).to_string();
-                        let bitmap = kotlin_trim(&orgjson::opt_string(item_map, "vaildWeeks")).to_string();
+                        let Some(item_map) = item.as_object() else {
+                            continue;
+                        };
+                        let name =
+                            kotlin_trim(&orgjson::opt_string(item_map, "courseName")).to_string();
+                        let bitmap =
+                            kotlin_trim(&orgjson::opt_string(item_map, "vaildWeeks")).to_string();
                         if kotlin_is_blank(&name) || bitmap.chars().any(|c| c != '0' && c != '1') {
                             continue;
                         }
@@ -117,7 +125,13 @@ fn opt_int(value: Option<&Value>, fallback: i32) -> i32 {
     }
 }
 
-pub const MARKERS: [&str; 5] = ["courseUnits", "unitCount", "activities", "wut_table", "shuwei"];
+pub const MARKERS: [&str; 5] = [
+    "courseUnits",
+    "unitCount",
+    "activities",
+    "wut_table",
+    "shuwei",
+];
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
     let courses = parse_shuwei(source);

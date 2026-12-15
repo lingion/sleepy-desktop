@@ -10,7 +10,16 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::shuwei::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn jc(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32) -> Course {
+fn jc(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, from, to)
 }
 
@@ -29,7 +38,11 @@ fn matrix(units: i32, entries: &[(usize, serde_json::Value)]) -> String {
 
 fn routes_shuwei(type_: &str, source: &str) -> Vec<Course> {
     let courses = parser_for(type_, source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some(type_)).0, "selectBest {type_}");
+    assert_eq!(
+        courses,
+        select_best(source, Some(type_)).0,
+        "selectBest {type_}"
+    );
     assert_eq!(generate(source), courses, "direct {type_}");
     courses
 }
@@ -38,37 +51,70 @@ fn routes_shuwei(type_: &str, source: &str) -> Vec<Course> {
 
 #[test]
 fn matrix_position_uses_declared_unit_count_and_keeps_every_teacher_room() {
-    let source = matrix(32, &[
-        (31, course("物理(理论)", "王老师", "A", "010001001")),
-        (31, course("英语", "李老师", "B", "0010001")),
-        (32, course("数学", "陈老师", "C", "0111")),
-    ]);
-    assert_eq!(vec![
-        jc("物理(理论)", "A", "王老师", 1, 32, 32, 1, 1), jc("物理(理论)", "A", "王老师", 1, 32, 32, 5, 5), jc("物理(理论)", "A", "王老师", 1, 32, 32, 8, 8),
-        jc("英语", "B", "李老师", 1, 32, 32, 2, 2), jc("英语", "B", "李老师", 1, 32, 32, 6, 6),
-        jc("数学", "C", "陈老师", 2, 1, 1, 1, 1), jc("数学", "C", "陈老师", 2, 1, 1, 2, 2), jc("数学", "C", "陈老师", 2, 1, 1, 3, 3),
-    ], generate(&source));
+    let source = matrix(
+        32,
+        &[
+            (31, course("物理(理论)", "王老师", "A", "010001001")),
+            (31, course("英语", "李老师", "B", "0010001")),
+            (32, course("数学", "陈老师", "C", "0111")),
+        ],
+    );
+    assert_eq!(
+        vec![
+            jc("物理(理论)", "A", "王老师", 1, 32, 32, 1, 1),
+            jc("物理(理论)", "A", "王老师", 1, 32, 32, 5, 5),
+            jc("物理(理论)", "A", "王老师", 1, 32, 32, 8, 8),
+            jc("英语", "B", "李老师", 1, 32, 32, 2, 2),
+            jc("英语", "B", "李老师", 1, 32, 32, 6, 6),
+            jc("数学", "C", "陈老师", 2, 1, 1, 1, 1),
+            jc("数学", "C", "陈老师", 2, 1, 1, 2, 2),
+            jc("数学", "C", "陈老师", 2, 1, 1, 3, 3),
+        ],
+        generate(&source)
+    );
 }
 
 #[test]
 fn matrix_uses_course_units_length_then_source_default_twelve() {
-    let base = serde_json::from_str::<serde_json::Value>(&matrix(12, &[(12, course("物理", "王老师", "A", "010"))])).unwrap();
+    let base = serde_json::from_str::<serde_json::Value>(&matrix(
+        12,
+        &[(12, course("物理", "王老师", "A", "010"))],
+    ))
+    .unwrap();
     let mut base = base.as_object().unwrap().clone();
     base.remove("unitCount");
-    assert_eq!(vec![jc("物理", "A", "王老师", 2, 1, 1, 1, 1)], generate(&serde_json::Value::Object(base.clone()).to_string()));
-    base.insert("courseUnits".to_string(), serde_json::json!([{}, {}, {}, {}]));
-    assert_eq!(vec![jc("物理", "A", "王老师", 4, 1, 1, 1, 1)], generate(&format!("index.js');{}", serde_json::Value::Object(base))));
+    assert_eq!(
+        vec![jc("物理", "A", "王老师", 2, 1, 1, 1, 1)],
+        generate(&serde_json::Value::Object(base.clone()).to_string())
+    );
+    base.insert(
+        "courseUnits".to_string(),
+        serde_json::json!([{}, {}, {}, {}]),
+    );
+    assert_eq!(
+        vec![jc("物理", "A", "王老师", 4, 1, 1, 1, 1)],
+        generate(&format!("index.js');{}", serde_json::Value::Object(base)))
+    );
 }
 
 #[test]
 fn matrix_does_not_shift_reserved_week_zero_or_accept_malformed_bits_and_counts() {
     let source = matrix(12, &[(0, course("物理", "王老师", "A", "110"))]);
-    assert_eq!(vec![jc("物理", "A", "王老师", 1, 1, 1, 1, 1)], generate(&source));
+    assert_eq!(
+        vec![jc("物理", "A", "王老师", 1, 1, 1, 1, 1)],
+        generate(&source)
+    );
     for mask in ["100", "", "01x1", "0000"] {
-        assert!(generate(&matrix(12, &[(0, course("物理", "王老师", "A", mask))])).is_empty(), "{mask}");
+        assert!(
+            generate(&matrix(12, &[(0, course("物理", "王老师", "A", mask))])).is_empty(),
+            "{mask}"
+        );
     }
     for count in [0, -1] {
-        assert!(generate(&matrix(count, &[(0, course("物理", "王老师", "A", "01"))])).is_empty(), "{count}");
+        assert!(
+            generate(&matrix(count, &[(0, course("物理", "王老师", "A", "01"))])).is_empty(),
+            "{count}"
+        );
     }
     assert!(generate(&matrix(12, &[(84, course("物理", "王老师", "A", "01"))])).is_empty());
 }
@@ -76,15 +122,35 @@ fn matrix_does_not_shift_reserved_week_zero_or_accept_malformed_bits_and_counts(
 #[test]
 fn all_eight_source_aliases_reach_the_matrix_contract() {
     let source = matrix(12, &[(0, course("物理", "王老师", "A", "010001"))]);
-    let expected = vec![jc("物理", "A", "王老师", 1, 1, 1, 1, 1), jc("物理", "A", "王老师", 1, 1, 1, 5, 5)];
-    for type_ in ["shuwei_m", "shuwei_json", "xatu_shuwei", "sias_shuwei", "snut_shuwei", "uestc_shuwei", "hunnu_shuwei", "xsyu_shuwei"] {
+    let expected = vec![
+        jc("物理", "A", "王老师", 1, 1, 1, 1, 1),
+        jc("物理", "A", "王老师", 1, 1, 1, 5, 5),
+    ];
+    for type_ in [
+        "shuwei_m",
+        "shuwei_json",
+        "xatu_shuwei",
+        "sias_shuwei",
+        "snut_shuwei",
+        "uestc_shuwei",
+        "hunnu_shuwei",
+        "xsyu_shuwei",
+    ] {
         assert_eq!(expected, routes_shuwei(type_, &source), "{type_}");
     }
 }
 
 // ─── UndergradRoundThreeShuweiStudentAliasTest(消费 jw-3 eams5 接缝) ──
 
-fn activity(name: &str, day: i32, first: i32, last: i32, weeks: serde_json::Value, room: &str, teacher: &str) -> serde_json::Value {
+fn activity(
+    name: &str,
+    day: i32,
+    first: i32,
+    last: i32,
+    weeks: serde_json::Value,
+    room: &str,
+    teacher: &str,
+) -> serde_json::Value {
     serde_json::json!({
         "courseName": name, "weekday": day, "startUnit": first, "endUnit": last,
         "weekIndexes": weeks, "room": room, "teachers": [teacher], "credits": 2.5,
@@ -109,12 +175,15 @@ fn student_tables_and_all_aliases_preserve_complete_field_associations() {
         "studentTableVms": [{"activities": [activity("物理", 1, 31, 32, serde_json::json!([1, 5, 9]), "A", "王老师")]}],
         "studentTableVm": {"activities": [activity("英语", 7, 3, 4, serde_json::json!([2, 6]), "B", "李老师")]}
     }).to_string();
-    let mut expected: Vec<Course> = [1, 5, 9].iter().map(|w| {
-        let mut c = jc("物理", "A", "王老师", 1, 31, 32, *w, *w);
-        c.credit = 2.5;
-        c.note = "CODE备注".to_string();
-        c
-    }).collect();
+    let mut expected: Vec<Course> = [1, 5, 9]
+        .iter()
+        .map(|w| {
+            let mut c = jc("物理", "A", "王老师", 1, 31, 32, *w, *w);
+            c.credit = 2.5;
+            c.note = "CODE备注".to_string();
+            c
+        })
+        .collect();
     for w in [2, 6] {
         let mut c = jc("英语", "B", "李老师", 7, 3, 4, w, w);
         c.credit = 2.5;
@@ -125,7 +194,11 @@ fn student_tables_and_all_aliases_preserve_complete_field_associations() {
     for type_ in ["nwpu", "jmu", "shuwei_new"] {
         let courses = parser_for(type_, &source).unwrap().courses;
         assert_eq!(expected, courses, "{type_}");
-        assert_eq!(expected, select_best(&source, Some(type_)).0, "selectBest {type_}");
+        assert_eq!(
+            expected,
+            select_best(&source, Some(type_)).0,
+            "selectBest {type_}"
+        );
     }
 }
 
@@ -138,19 +211,53 @@ fn source_numeric_weeks_keep_every_sparse_occurrence_and_duplicate_handling() {
 
 #[test]
 fn existing_text_week_extension_rejects_malformed_and_empty_parity_ranges() {
-    for weeks in ["1-bad", "8-1", "1,garbage5", "6-6单", "0-8", "1-8(单双)", "1-8单(双)", "1-8,"] {
-        assert!(sleepy_jw::parsers::eams5::generate(&student_source(serde_json::json!(weeks))).is_empty(), "{weeks}");
+    for weeks in [
+        "1-bad",
+        "8-1",
+        "1,garbage5",
+        "6-6单",
+        "0-8",
+        "1-8(单双)",
+        "1-8单(双)",
+        "1-8,",
+    ] {
+        assert!(
+            sleepy_jw::parsers::eams5::generate(&student_source(serde_json::json!(weeks)))
+                .is_empty(),
+            "{weeks}"
+        );
     }
     let expected = vec![
-        { let mut c = jc("物理", "A", "王老师", 1, 3, 4, 2, 8); c.course_type = 2; c.credit = 2.5; c.note = "CODE备注".to_string(); c },
-        { let mut c = jc("物理", "A", "王老师", 1, 3, 4, 11, 15); c.course_type = 1; c.credit = 2.5; c.note = "CODE备注".to_string(); c },
+        {
+            let mut c = jc("物理", "A", "王老师", 1, 3, 4, 2, 8);
+            c.course_type = 2;
+            c.credit = 2.5;
+            c.note = "CODE备注".to_string();
+            c
+        },
+        {
+            let mut c = jc("物理", "A", "王老师", 1, 3, 4, 11, 15);
+            c.course_type = 1;
+            c.credit = 2.5;
+            c.note = "CODE备注".to_string();
+            c
+        },
     ];
-    assert_eq!(expected, sleepy_jw::parsers::eams5::generate(&student_source(serde_json::json!("1-8周(双),11-15 odd"))));
+    assert_eq!(
+        expected,
+        sleepy_jw::parsers::eams5::generate(&student_source(serde_json::json!(
+            "1-8周(双),11-15 odd"
+        )))
+    );
 }
 
 #[test]
 fn numeric_week_array_rejects_invalid_members_instead_of_keeping_a_partial_course() {
-    for weeks in [serde_json::json!([1, "bad", 5]), serde_json::json!([0, 2]), serde_json::json!([1.5, 5])] {
+    for weeks in [
+        serde_json::json!([1, "bad", 5]),
+        serde_json::json!([0, 2]),
+        serde_json::json!([1.5, 5]),
+    ] {
         assert!(sleepy_jw::parsers::eams5::generate(&student_source(weeks)).is_empty());
     }
 }
@@ -167,14 +274,27 @@ fn student_invalid_bounds_reject_and_invalid_credit_becomes_zero() {
         let mut item = activity("物理", 1, 3, 4, serde_json::json!([2]), "A", "王老师");
         item.as_object_mut().unwrap().insert(key.to_string(), value);
         let source = serde_json::json!({"studentTableVm": {"activities": [item]}}).to_string();
-        assert!(sleepy_jw::parsers::eams5::generate(&source).is_empty(), "{key}");
+        assert!(
+            sleepy_jw::parsers::eams5::generate(&source).is_empty(),
+            "{key}"
+        );
     }
     for credit in ["NaN", "Infinity", "-2"] {
         let mut item = activity("物理", 1, 3, 4, serde_json::json!([2]), "A", "王老师");
-        item.as_object_mut().unwrap().insert("credits".to_string(), serde_json::json!(credit));
+        item.as_object_mut()
+            .unwrap()
+            .insert("credits".to_string(), serde_json::json!(credit));
         let source = serde_json::json!({"studentTableVm": {"activities": [item]}}).to_string();
-        let expected = vec![{ let mut c = jc("物理", "A", "王老师", 1, 3, 4, 2, 2); c.note = "CODE备注".to_string(); c }];
-        assert_eq!(expected, sleepy_jw::parsers::eams5::generate(&source), "{credit}");
+        let expected = vec![{
+            let mut c = jc("物理", "A", "王老师", 1, 3, 4, 2, 2);
+            c.note = "CODE备注".to_string();
+            c
+        }];
+        assert_eq!(
+            expected,
+            sleepy_jw::parsers::eams5::generate(&source),
+            "{credit}"
+        );
     }
 }
 
@@ -196,9 +316,11 @@ fn shuwei_activities_preserve_odd_even_week_ranges() {
 #[test]
 fn shuwei_table0_array_positions_determine_day_and_period_and_bitmap_preserves_holes() {
     let slots: Vec<serde_json::Value> = (0..21).map(|_| serde_json::json!([])).collect();
-    let course_at = |room: &str| serde_json::json!({
-        "courseName": "线性代数(课程编码)", "teacherName": "教师甲", "roomName": room, "vaildWeeks": "0100010001"
-    });
+    let course_at = |room: &str| {
+        serde_json::json!({
+            "courseName": "线性代数(课程编码)", "teacherName": "教师甲", "roomName": room, "vaildWeeks": "0100010001"
+        })
+    };
     let mut slots = slots;
     slots[0].as_array_mut().unwrap().push(course_at("A101"));
     slots[12].as_array_mut().unwrap().push(course_at("A202"));
@@ -207,10 +329,16 @@ fn shuwei_table0_array_positions_determine_day_and_period_and_bitmap_preserves_h
     let actual = generate(&source);
     let weeks: Vec<i32> = actual.iter().map(|c| c.start_week).collect();
     assert_eq!(vec![1, 5, 9, 1, 5, 9, 1, 5, 9], weeks);
-    let mut positions: Vec<(i32, i32, &str)> = actual.iter().map(|c| (c.day, c.start_node, c.room.as_str())).collect();
+    let mut positions: Vec<(i32, i32, &str)> = actual
+        .iter()
+        .map(|c| (c.day, c.start_node, c.room.as_str()))
+        .collect();
     positions.sort_unstable();
     positions.dedup();
-    assert_eq!(vec![(1, 1, "A101"), (2, 3, "A202"), (2, 3, "A203")], positions);
+    assert_eq!(
+        vec![(1, 1, "A101"), (2, 3, "A202"), (2, 3, "A203")],
+        positions
+    );
     assert!(actual.iter().all(|c| c.name == "线性代数(课程编码)"));
 }
 
@@ -228,7 +356,10 @@ fn same_schedule_with_different_teacher_or_room_stays_distinct() {
 #[test]
 fn nbcc_shuwei_mixed_json_classic_zero_anchor_shuwei_hits_and_adjudicates_cleanly() {
     let json = {
-        let full = format!("{}/../../tests/fixtures/android/jw/fixtures/classic_eams/nbcc-shuwei-mixed.json", env!("CARGO_MANIFEST_DIR"));
+        let full = format!(
+            "{}/../../tests/fixtures/android/jw/fixtures/classic_eams/nbcc-shuwei-mixed.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
         std::fs::read_to_string(&full).unwrap()
     };
     let classic = sleepy_jw::parsers::classic_eams::confidence(&json);
@@ -238,12 +369,21 @@ fn nbcc_shuwei_mixed_json_classic_zero_anchor_shuwei_hits_and_adjudicates_cleanl
     assert!(matched_features(&json).contains(&"marker=activities".to_string()));
     assert_eq!(2, generate(&json).len());
     let (best, attempts) = select_best(&json, None);
-    let classic_row = attempts.iter().find(|a| a.ty.as_deref() == Some("classic_eams")).unwrap();
+    let classic_row = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("classic_eams"))
+        .unwrap();
     assert_eq!(0, classic_row.course_count);
     assert_eq!(0, classic_row.confidence);
     assert_eq!(2, best.len(), "裁决赢家必须是树维 2 课, 不许串型");
-    assert!(best.iter().any(|c| c.name.starts_with("毛泽东思想") && c.course_type == 0 && c.start_week == 1 && c.end_week == 8));
-    assert!(best.iter().any(|c| c.name == "体育健康-1" && c.course_type == 2 && c.start_week == 2 && c.end_week == 8));
+    assert!(best.iter().any(|c| c.name.starts_with("毛泽东思想")
+        && c.course_type == 0
+        && c.start_week == 1
+        && c.end_week == 8));
+    assert!(best.iter().any(|c| c.name == "体育健康-1"
+        && c.course_type == 2
+        && c.start_week == 2
+        && c.end_week == 8));
 }
 
 // ─── confidence/features 静态锚 ──────────────────────────
@@ -256,5 +396,11 @@ fn shuwei_confidence_and_features_follow_marker_semantics() {
     assert_eq!(90, confidence("{\"courseUnits\":[]}"));
     assert_eq!(90, confidence("WUT_TABLE"));
     assert!(matched_features("{}").is_empty());
-    assert_eq!(vec!["marker=courseUnits".to_string(), "marker=unitCount".to_string()], matched_features("{\"unitCount\":12,\"courseUnits\":[]}"));
+    assert_eq!(
+        vec![
+            "marker=courseUnits".to_string(),
+            "marker=unitCount".to_string()
+        ],
+        matched_features("{\"unitCount\":12,\"courseUnits\":[]}")
+    );
 }

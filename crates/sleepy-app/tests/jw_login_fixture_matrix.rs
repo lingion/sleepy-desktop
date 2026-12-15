@@ -20,8 +20,7 @@ fn detection_pages() -> PathBuf {
 }
 
 fn read_json(path: &Path) -> serde_json::Value {
-    let text = std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -58,13 +57,20 @@ fn android_fixture_matrix_expected_protocol_matches_detect_from_html() {
         let Some(fp) = expected.get("_fingerprint").and_then(|v| v.as_object()) else {
             continue;
         };
-        let raw = fp.get("expectedProtocol").and_then(|v| v.as_str()).unwrap_or("");
+        let raw = fp
+            .get("expectedProtocol")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         if raw.trim().is_empty() {
             continue;
         }
         let html = html_of(ef);
         let actual = detect_protocol_from_html(&html);
-        let expected_value = if raw == "unknown" { None } else { Some(raw.to_string()) };
+        let expected_value = if raw == "unknown" {
+            None
+        } else {
+            Some(raw.to_string())
+        };
         assert_eq!(
             expected_value,
             actual,
@@ -92,8 +98,14 @@ fn android_fixture_matrix_html_markers_hit_features() {
         let hits = detect_protocol_hit_features(&html);
         // 只对 expectedProtocol 非空 + confidence>=60 的 fixture 严格断言;
         // 弱锚点 fixture 允许命中不全 (基线注释逐字)。
-        let raw_protocol = fp.get("expectedProtocol").and_then(|v| v.as_str()).unwrap_or("");
-        let confidence = fp.get("expectedConfidence").and_then(|v| v.as_i64()).unwrap_or(0);
+        let raw_protocol = fp
+            .get("expectedProtocol")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let confidence = fp
+            .get("expectedConfidence")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
         if !raw_protocol.trim().is_empty() && confidence >= 60 {
             let marker_strs: Vec<String> = markers
                 .iter()

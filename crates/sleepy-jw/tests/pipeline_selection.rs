@@ -7,11 +7,18 @@ use std::collections::HashSet;
 
 use sleepy_core::model::Course;
 use sleepy_jw::pipeline::selection::{
-    filter_courses_by_selected_keys, group_courses_for_import_selection,
-    import_course_group_key, toggle_select_all,
+    filter_courses_by_selected_keys, group_courses_for_import_selection, import_course_group_key,
+    toggle_select_all,
 };
 
-fn course(group_id: &str, name: &str, teacher: &str, room: &str, day: i32, start_node: i32) -> Course {
+fn course(
+    group_id: &str,
+    name: &str,
+    teacher: &str,
+    room: &str,
+    day: i32,
+    start_node: i32,
+) -> Course {
     Course {
         id: 0,
         group_id: group_id.to_string(),
@@ -45,7 +52,10 @@ fn blank_group_id_falls_back_to_trimmed_name_plus_teacher_as_one_key() {
     let b = course("", "高等数学", "张三", "", 1, 1);
     assert_eq!(import_course_group_key(&a), import_course_group_key(&b));
     let other_teacher = course("", "高等数学", "李四", "", 1, 1);
-    assert_ne!(import_course_group_key(&a), import_course_group_key(&other_teacher));
+    assert_ne!(
+        import_course_group_key(&a),
+        import_course_group_key(&other_teacher)
+    );
 }
 
 #[test]
@@ -72,7 +82,10 @@ fn filter_by_selected_keys_keeps_whole_groups_only() {
     let selected: HashSet<String> = ["g1".to_string()].into_iter().collect();
     let filtered = filter_courses_by_selected_keys(&courses, &selected);
     assert_eq!(
-        filtered.iter().map(|c| c.course_name.clone()).collect::<Vec<_>>(),
+        filtered
+            .iter()
+            .map(|c| c.course_name.clone())
+            .collect::<Vec<_>>(),
         vec!["英语".to_string(), "英语".to_string()]
     );
 }
@@ -95,14 +108,22 @@ fn select_all_then_deselect_all_disables_confirm_and_single_group_reenables() {
         assert!(none.is_empty(), "全选后点击必须清空");
         // 勾选 english(排序后第 0 组) → 确认 enabled, 确认集合 = {english}。
         let mut selected = none;
-        let first = groups.iter().find(|g| g.course_name == "english").expect("english 必须是首组(CASE_INSENSITIVE 排序)");
+        let first = groups
+            .iter()
+            .find(|g| g.course_name == "english")
+            .expect("english 必须是首组(CASE_INSENSITIVE 排序)");
         assert_eq!(groups[0].id, first.id);
         selected.push(first.id.clone());
         let result: HashSet<String> = selected.into_iter().collect();
-        assert_eq!(result, ["english".to_string()].into_iter().collect::<HashSet<_>>());
         assert_eq!(
-            filter_courses_by_selected_keys(&courses, &result).iter()
-                .map(|c| c.course_name.clone()).collect::<Vec<_>>(),
+            result,
+            ["english".to_string()].into_iter().collect::<HashSet<_>>()
+        );
+        assert_eq!(
+            filter_courses_by_selected_keys(&courses, &result)
+                .iter()
+                .map(|c| c.course_name.clone())
+                .collect::<Vec<_>>(),
             vec!["english".to_string()]
         );
     }

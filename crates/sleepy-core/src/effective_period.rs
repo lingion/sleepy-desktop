@@ -89,8 +89,14 @@ pub fn validate(base_json: &str, combo_json: &str) -> Result<ValidatedSchedule, 
             .as_object()
             .ok_or_else(|| format!("{path} must be an object"))?;
         let rule_name = string_field(rule, "name", &path)?;
-        let start = parse_date(&string_field(rule, "startDate", &path)?, &format!("{path}.startDate"))?;
-        let end = parse_date(&string_field(rule, "endDate", &path)?, &format!("{path}.endDate"))?;
+        let start = parse_date(
+            &string_field(rule, "startDate", &path)?,
+            &format!("{path}.startDate"),
+        )?;
+        let end = parse_date(
+            &string_field(rule, "endDate", &path)?,
+            &format!("{path}.endDate"),
+        )?;
         if end < start {
             return Err(format!("{path}.endDate must not precede startDate"));
         }
@@ -106,15 +112,22 @@ pub fn validate(base_json: &str, combo_json: &str) -> Result<ValidatedSchedule, 
         let differences = parse_rows(differences_array, true, &format!("{path}.timeSlots"))?;
         let distinct: HashSet<i32> = differences.iter().map(|r| r.node).collect();
         if distinct.len() != differences.len() {
-            return Err(format!("{path} contains duplicate difference period numbers"));
+            return Err(format!(
+                "{path} contains duplicate difference period numbers"
+            ));
         }
-        if differences.iter().any(|r| r.node < 1 || r.node > base.len() as i32) {
-            return Err(format!("{path} difference period numbers must exist in the base"));
+        if differences
+            .iter()
+            .any(|r| r.node < 1 || r.node > base.len() as i32)
+        {
+            return Err(format!(
+                "{path} difference period numbers must exist in the base"
+            ));
         }
         let merged: Vec<TimeSlotRow> = base
             .iter()
-            .map(|row| {
-                match differences.iter().find(|d| d.node == row.node) {
+            .map(
+                |row| match differences.iter().find(|d| d.node == row.node) {
                     Some(d) => TimeSlotRow {
                         node: row.node,
                         start: d.start.clone(),
@@ -122,8 +135,8 @@ pub fn validate(base_json: &str, combo_json: &str) -> Result<ValidatedSchedule, 
                         edge_class: row.edge_class,
                     },
                     None => row.clone(),
-                }
-            })
+                },
+            )
             .collect();
         validate_complete_rows(&merged, &path)?;
         rules.push(Rule {
@@ -136,7 +149,11 @@ pub fn validate(base_json: &str, combo_json: &str) -> Result<ValidatedSchedule, 
             time_json: build_time_json_from_rows(&merged),
         });
     }
-    Ok(ValidatedSchedule { name, base_time_json, public_schedules: rules })
+    Ok(ValidatedSchedule {
+        name,
+        base_time_json,
+        public_schedules: rules,
+    })
 }
 
 /// resolve(base, combo, date)(:110-111)。
@@ -190,7 +207,8 @@ pub fn imported_period_table_draft(
 
 /// parseJson(:116-122): 先严格语法, 再独立重复键扫描。
 fn parse_json(raw: &str, path: &str) -> Result<Value, String> {
-    let value: Value = serde_json::from_str(raw).map_err(|_| format!("{path} must be valid JSON"))?;
+    let value: Value =
+        serde_json::from_str(raw).map_err(|_| format!("{path} must be valid JSON"))?;
     reject_duplicate_keys(raw, path)?;
     Ok(value)
 }
@@ -288,7 +306,9 @@ fn validate_complete_rows(rows: &[TimeSlotRow], path: &str) -> Result<(), String
         validate_clock_pair(&row.start, &row.end, &row_path)?;
         if let Some(prev) = previous_end {
             if row.start.as_str() < prev {
-                return Err(format!("{row_path} overlaps or precedes the previous period"));
+                return Err(format!(
+                    "{row_path} overlaps or precedes the previous period"
+                ));
             }
         }
         previous_end = Some(&row.end);
@@ -324,13 +344,21 @@ fn parse_date(raw: &str, path: &str) -> Result<NaiveDate, String> {
     let shape_ok = b.len() == 10
         && b[4] == b'-'
         && b[7] == b'-'
-        && [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&i| b[i].is_ascii_digit());
+        && [0, 1, 2, 3, 5, 6, 8, 9]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit());
     if !shape_ok {
         return Err(format!("{path} must be strict YYYY-MM-DD"));
     }
-    let year: i32 = raw[0..4].parse().map_err(|_| format!("{path} must be an existing calendar date"))?;
-    let month: u32 = raw[5..7].parse().map_err(|_| format!("{path} must be an existing calendar date"))?;
-    let day: u32 = raw[8..10].parse().map_err(|_| format!("{path} must be an existing calendar date"))?;
+    let year: i32 = raw[0..4]
+        .parse()
+        .map_err(|_| format!("{path} must be an existing calendar date"))?;
+    let month: u32 = raw[5..7]
+        .parse()
+        .map_err(|_| format!("{path} must be an existing calendar date"))?;
+    let day: u32 = raw[8..10]
+        .parse()
+        .map_err(|_| format!("{path} must be an existing calendar date"))?;
     let parsed = NaiveDate::from_ymd_opt(year, month, day)
         .ok_or_else(|| format!("{path} must be an existing calendar date"))?;
     if year < 1 {
@@ -385,8 +413,9 @@ fn duration(
     }
     let value = integer(rule.get(key), &format!("{path}.{key}"))?;
     if !(minimum..=MAX_SOURCE_INTEGER).contains(&value) {
-        return Err(format!("{path}.{key} must be in {minimum}..{MAX_SOURCE_INTEGER}"));
+        return Err(format!(
+            "{path}.{key} must be in {minimum}..{MAX_SOURCE_INTEGER}"
+        ));
     }
     Ok(value)
 }
-

@@ -47,9 +47,15 @@ fn explicit_fg_wins_and_otherwise_pairs_on_container() {
         overflow: None,
         monospace: false,
     };
-    assert_eq!(section_foreground(&scheme, &warning), scheme.on_error_container);
+    assert_eq!(
+        section_foreground(&scheme, &warning),
+        scheme.on_error_container
+    );
     warning.fg = None;
-    assert_eq!(section_foreground(&scheme, &warning), scheme.on_error_container);
+    assert_eq!(
+        section_foreground(&scheme, &warning),
+        scheme.on_error_container
+    );
     let info = PreviewSection {
         kind: PreviewSectionKind::Info,
         container: "surfaceContainer",

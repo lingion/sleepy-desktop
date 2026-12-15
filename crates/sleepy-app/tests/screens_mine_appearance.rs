@@ -13,11 +13,11 @@
 
 use sleepy_app::screens::mine::settings::appearance::{
     appearance_sections, course_color_options, course_color_selected, dock_theme_options,
-    dock_theme_row, editor_deleted_key, editor_saved_key, hue_commit, hue_drag,
-    merge_preview_hues, nav_style_selected, on_colorless_select, on_mode_change,
-    plan_preview_hues, preview_items, preview_recalc_visible, seed_row_visible, seed_text,
-    select_dock_theme, select_nav_style, theme_grid_cells, theme_grid_rows, theme_mode_options,
-    ColorMode, ThemeGridCell, DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS,
+    dock_theme_row, editor_deleted_key, editor_saved_key, hue_commit, hue_drag, merge_preview_hues,
+    nav_style_selected, on_colorless_select, on_mode_change, plan_preview_hues, preview_items,
+    preview_recalc_visible, seed_row_visible, seed_text, select_dock_theme, select_nav_style,
+    theme_grid_cells, theme_grid_rows, theme_mode_options, ColorMode, ThemeGridCell,
+    DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS,
 };
 use sleepy_app::theme::palette::CUSTOM_KEY_PREFIX;
 use sleepy_core::prefs::keys::{
@@ -52,7 +52,10 @@ fn theme_mode_options_order_and_same_value_no_write() {
     let labels: Vec<&str> = opts.iter().map(|o| o.1).collect();
     assert_eq!(labels, vec!["深浅色跟随系统", "浅色", "深色"]);
     // :194 if (mode != selectedMode) 才写/回调/刷组件。
-    assert!(sleepy_app::screens::mine::settings::appearance::select_theme_mode("dark", "dark").is_none());
+    assert!(
+        sleepy_app::screens::mine::settings::appearance::select_theme_mode("dark", "dark")
+            .is_none()
+    );
     assert_eq!(
         sleepy_app::screens::mine::settings::appearance::select_theme_mode("light", "dark"),
         Some("light")
@@ -71,15 +74,24 @@ fn theme_grid_is_presets_then_customs_then_new_theme_last_chunked_by_two() {
     let rows = theme_grid_rows(&presets, &customs);
     assert_eq!(rows.len(), 4);
     // 8 格偶数行: 末行 [c2, NewTheme], 无补位。
-    assert_eq!(rows[3], vec![ThemeGridCell::Custom("c2".into()), ThemeGridCell::NewTheme]);
+    assert_eq!(
+        rows[3],
+        vec![ThemeGridCell::Custom("c2".into()), ThemeGridCell::NewTheme]
+    );
     // 只 1 预设 + 1 自定义 + 加号 → 3 格 → 两行, 末行 NewTheme + 空位。
     let rows = theme_grid_rows(&["default"], &["c1"]);
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1], vec![ThemeGridCell::NewTheme, ThemeGridCell::Padding]);
+    assert_eq!(
+        rows[1],
+        vec![ThemeGridCell::NewTheme, ThemeGridCell::Padding]
+    );
     // 四预设无自定义 → 5 格, 末行 NewTheme+Padding, 加号不进前一行。
     let rows = theme_grid_rows(&["a", "b", "c", "d"], &[]);
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[2], vec![ThemeGridCell::NewTheme, ThemeGridCell::Padding]);
+    assert_eq!(
+        rows[2],
+        vec![ThemeGridCell::NewTheme, ThemeGridCell::Padding]
+    );
 }
 
 #[test]
@@ -104,7 +116,10 @@ fn dock_theme_options_classic_then_liquid_glass_with_experimental_badge() {
     assert_eq!(opts[0].badge, None);
     assert_eq!(opts[1].badge, Some("实验"));
     // 选中才写 (:289/:316)。
-    assert_eq!(select_dock_theme("classic", "liquid_glass"), Some("liquid_glass"));
+    assert_eq!(
+        select_dock_theme("classic", "liquid_glass"),
+        Some("liquid_glass")
+    );
     assert_eq!(select_dock_theme("liquid_glass", "liquid_glass"), None);
 }
 
@@ -139,7 +154,10 @@ fn course_color_quartet_colorless_null_then_classic_follow_custom() {
     assert_eq!(labels, vec!["统一底色", "不跟随主题", "跟随主题", "自定义"]);
     // selected = if (colorless) null else mode (:667)。
     assert_eq!(course_color_selected(true, COURSE_COLOR_MODE_CUSTOM), None);
-    assert_eq!(course_color_selected(false, COURSE_COLOR_MODE_FOLLOW_THEME), Some(COURSE_COLOR_MODE_FOLLOW_THEME));
+    assert_eq!(
+        course_color_selected(false, COURSE_COLOR_MODE_FOLLOW_THEME),
+        Some(COURSE_COLOR_MODE_FOLLOW_THEME)
+    );
     // 选 null → colorless true 落库 (:331-334)。
     let effect = on_colorless_select();
     assert!(effect.colorless);
@@ -149,17 +167,32 @@ fn course_color_quartet_colorless_null_then_classic_follow_custom() {
 #[test]
 fn selecting_non_null_mode_clears_colorless_and_custom_entry_seeds_anchor() {
     // :335-350 courseColorless=false 恒写; CUSTOM 且 seed==UNSET → 播种 anchor。
-    let effect = on_mode_change(COURSE_COLOR_MODE_CLASSIC, COURSE_COLOR_SEED_UNSET, COURSE_COLOR_MODE_CUSTOM, 265.0);
+    let effect = on_mode_change(
+        COURSE_COLOR_MODE_CLASSIC,
+        COURSE_COLOR_SEED_UNSET,
+        COURSE_COLOR_MODE_CUSTOM,
+        265.0,
+    );
     assert!(effect.clear_colorless);
     assert_eq!(effect.seed, Some(265.0));
     assert_eq!(effect.persist_mode, Some(COURSE_COLOR_MODE_CUSTOM));
     assert!(effect.recalc);
     assert!(effect.refresh_widgets);
     // 已有种子 → 不播种。
-    let effect = on_mode_change(COURSE_COLOR_MODE_CLASSIC, 30.0, COURSE_COLOR_MODE_CUSTOM, 265.0);
+    let effect = on_mode_change(
+        COURSE_COLOR_MODE_CLASSIC,
+        30.0,
+        COURSE_COLOR_MODE_CUSTOM,
+        265.0,
+    );
     assert_eq!(effect.seed, None);
     // 同档重选 → 只清 colorless, 不写模式/不重算 (:338)。
-    let effect = on_mode_change(COURSE_COLOR_MODE_CUSTOM, 30.0, COURSE_COLOR_MODE_CUSTOM, 265.0);
+    let effect = on_mode_change(
+        COURSE_COLOR_MODE_CUSTOM,
+        30.0,
+        COURSE_COLOR_MODE_CUSTOM,
+        265.0,
+    );
     assert!(effect.clear_colorless);
     assert_eq!(effect.persist_mode, None);
     assert!(!effect.recalc);
@@ -216,7 +249,10 @@ fn preview_hues_use_planned_values_with_persisted_override() {
     assert_eq!(merged[1].1, planned[1].1);
     // anchor None (Classic 档) → stableHue 且规划仍产出。
     let planned = plan_preview_hues(None, &items);
-    assert_eq!(planned[0].1, sleepy_app::theme::course_color::stable_hue("g1"));
+    assert_eq!(
+        planned[0].1,
+        sleepy_app::theme::course_color::stable_hue("g1")
+    );
 }
 
 #[test]
@@ -230,7 +266,10 @@ fn recalc_button_hidden_only_when_colorless() {
 fn editor_save_applies_custom_key_and_delete_current_falls_back_to_default() {
     // :385-396 保存无条件切主题键 custom:<id>; :397-404 删除当前主题回落 default。
     assert_eq!(editor_saved_key("abc"), format!("{CUSTOM_KEY_PREFIX}abc"));
-    assert_eq!(editor_deleted_key(&format!("{CUSTOM_KEY_PREFIX}abc"), "abc"), Some("default"));
+    assert_eq!(
+        editor_deleted_key(&format!("{CUSTOM_KEY_PREFIX}abc"), "abc"),
+        Some("default")
+    );
     assert_eq!(editor_deleted_key("spring", "abc"), None);
     // 删除非当前主题不写主题键 (:401 if currentKey == prefix+id)。
     assert_eq!(editor_deleted_key("default", "abc"), None);
@@ -251,7 +290,10 @@ fn color_mode_snapshot_exposes_three_plus_colorless() {
         ]
     );
     assert_eq!(ColorMode::Classic as i32, COURSE_COLOR_MODE_CLASSIC);
-    assert_eq!(ColorMode::FollowTheme as i32, COURSE_COLOR_MODE_FOLLOW_THEME);
+    assert_eq!(
+        ColorMode::FollowTheme as i32,
+        COURSE_COLOR_MODE_FOLLOW_THEME
+    );
     assert_eq!(ColorMode::Custom as i32, COURSE_COLOR_MODE_CUSTOM);
     let classic = dock_theme_row(DOCK_THEME_CLASSIC).expect("classic 行");
     assert_eq!(classic.label, "Material Design");

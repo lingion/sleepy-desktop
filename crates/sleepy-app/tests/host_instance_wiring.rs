@@ -30,7 +30,10 @@ fn waiter_thread_delivers_wake_and_payload_to_host_channel() {
     let stop = spawn_instance_waiter(primary.clone(), tx);
     let secondary = LocalInstanceBackend::new(sock.clone());
     secondary.notify_primary().unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), ChannelMessage::Wake);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+        ChannelMessage::Wake
+    );
     let payload = encode_import_payload_bytes(AssocRoute::ScheduleText, "外部课表".as_bytes());
     secondary.notify_primary_payload(&payload).unwrap();
     assert_eq!(
@@ -73,7 +76,8 @@ fn drain_wake_requests_focus_and_payload_delivers_to_receiver() {
 fn bad_payload_frame_stays_silent_no_effect() {
     let wiring = InstanceWiring::new();
     let (tx, rx) = mpsc::channel();
-    tx.send(ChannelMessage::Payload(b"garbage".to_vec())).unwrap();
+    tx.send(ChannelMessage::Payload(b"garbage".to_vec()))
+        .unwrap();
     let effects = drain_channel_messages(&rx, &wiring.receiver);
     assert!(effects.is_empty());
     assert!(wiring.receiver.consume_pending().is_none());

@@ -156,7 +156,10 @@ pub fn build_today_view_model(input: &TodayInput) -> TodayViewModel {
         if !groups.contains_key(&course.group_id) {
             group_order.push(course.group_id.clone());
         }
-        groups.entry(course.group_id.clone()).or_default().push(course.clone());
+        groups
+            .entry(course.group_id.clone())
+            .or_default()
+            .push(course.clone());
     }
 
     TodayViewModel {
@@ -170,7 +173,9 @@ pub fn build_today_view_model(input: &TodayInput) -> TodayViewModel {
         group_order,
         actual_week,
         semester_status: semester,
-        day_of_week: course_date.map(|d| d.weekday().number_from_monday() as i32).unwrap_or(0),
+        day_of_week: course_date
+            .map(|d| d.weekday().number_from_monday() as i32)
+            .unwrap_or(0),
         time_json: input.time_json.clone(),
     }
 }
@@ -252,7 +257,9 @@ fn now_minutes(now: NaiveDateTime) -> i32 {
 /// 进行中课程 id 列表(按展示序): start <= now < end, 双边可解析才算。
 /// 恰好上课瞬间进行中; 恰好下课瞬间结束(与 remaining 的 end>now 同口径)。
 pub fn ongoing_course_ids(model: &TodayViewModel, now: NaiveDateTime) -> Vec<i64> {
-    let Some(tj) = model.time_json.as_deref() else { return Vec::new() };
+    let Some(tj) = model.time_json.as_deref() else {
+        return Vec::new();
+    };
     let now_min = now_minutes(now);
     model
         .courses
@@ -411,7 +418,11 @@ pub fn short_node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!("{}-{}节", course.start_node, course.start_node + course.step - 1) // :661 course_period_range
+        format!(
+            "{}-{}节",
+            course.start_node,
+            course.start_node + course.step - 1
+        ) // :661 course_period_range
     }
 }
 
@@ -423,7 +434,11 @@ pub fn node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!("第{}-{}节", course.start_node, course.start_node + course.step - 1)
+        format!(
+            "第{}-{}节",
+            course.start_node,
+            course.start_node + course.step - 1
+        )
     }
 }
 

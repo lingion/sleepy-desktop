@@ -12,9 +12,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use egui::epaint::PaintCallbackInfo;
 use super::plan::PlanError;
-use egui_wgpu::{Callback, CallbackResources, CallbackTrait, Renderer, RendererOptions, ScreenDescriptor};
+use egui::epaint::PaintCallbackInfo;
+use egui_wgpu::{
+    Callback, CallbackResources, CallbackTrait, Renderer, RendererOptions, ScreenDescriptor,
+};
 use sleepy_glass::pipeline::atlas::HazeAtlas;
 use sleepy_glass::pipeline::decide::{decide_tier, PipelineFailure, PipelineTier};
 use sleepy_glass::pipeline::frame::{rt_spec, RtKind};
@@ -42,11 +44,20 @@ pub struct RenderTarget {
 }
 
 /// 按 pipeline::frame::rt_spec 创建 RT(mip=1、sample=1,尺寸 ceil 且至少 1)。
-pub fn create_rt(device: &wgpu::Device, kind: RtKind, size_px: [f32; 2], label: &str) -> RenderTarget {
+pub fn create_rt(
+    device: &wgpu::Device,
+    kind: RtKind,
+    size_px: [f32; 2],
+    label: &str,
+) -> RenderTarget {
     let spec = rt_spec(kind, size_px);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: spec.width, height: spec.height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: spec.width,
+            height: spec.height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: spec.mip_level_count,
         sample_count: spec.sample_count,
         dimension: wgpu::TextureDimension::D2,
@@ -173,8 +184,14 @@ impl GlassPipeline {
             label: Some("glass-fs"),
             source: wgpu::ShaderSource::Wgsl(LIQUID_GLASS_WGSL.into()),
         });
-        let glass_pipeline =
-            build_pipeline(device, &layout, &vs, &glass_module, "fs_main", premultiplied_over());
+        let glass_pipeline = build_pipeline(
+            device,
+            &layout,
+            &vs,
+            &glass_module,
+            "fs_main",
+            premultiplied_over(),
+        );
         let glass_err = poll_scope(device, scope);
 
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -183,7 +200,12 @@ impl GlassPipeline {
             source: wgpu::ShaderSource::Wgsl(FALLBACK_WGSL.into()),
         });
         let fallback_pipeline = build_pipeline(
-            device, &layout, &vs, &fallback_module, "fs_main", premultiplied_over(),
+            device,
+            &layout,
+            &vs,
+            &fallback_module,
+            "fs_main",
+            premultiplied_over(),
         );
         let fallback_err = poll_scope(device, scope);
 
@@ -192,8 +214,14 @@ impl GlassPipeline {
             label: Some("glass-haze-blur"),
             source: wgpu::ShaderSource::Wgsl(HAZE_BLUR_WGSL.into()),
         });
-        let blur_pipeline =
-            build_pipeline(device, &layout, &vs, &blur_module, "fs_main", replace_blend());
+        let blur_pipeline = build_pipeline(
+            device,
+            &layout,
+            &vs,
+            &blur_module,
+            "fs_main",
+            replace_blend(),
+        );
         let blur_err = poll_scope(device, scope);
 
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -201,8 +229,14 @@ impl GlassPipeline {
             label: Some("glass-blit"),
             source: wgpu::ShaderSource::Wgsl(BLIT_WGSL.into()),
         });
-        let blit_pipeline =
-            build_pipeline(device, &layout, &vs, &blit_module, "fs_main", premultiplied_over());
+        let blit_pipeline = build_pipeline(
+            device,
+            &layout,
+            &vs,
+            &blit_module,
+            "fs_main",
+            premultiplied_over(),
+        );
         let blit_err = poll_scope(device, scope);
 
         let failure = PipelineFailure {
@@ -213,10 +247,26 @@ impl GlassPipeline {
         let tier = decide_tier(failure);
         GlassPipeline {
             tier,
-            glass_pipeline: if failure.shader_compile_failed { None } else { Some(glass_pipeline) },
-            fallback_pipeline: if failure.pipeline_init_failed { None } else { Some(fallback_pipeline) },
-            blur_pipeline: if failure.blur_unavailable { None } else { Some(blur_pipeline) },
-            blit_pipeline: if blit_err.is_some() { None } else { Some(blit_pipeline) },
+            glass_pipeline: if failure.shader_compile_failed {
+                None
+            } else {
+                Some(glass_pipeline)
+            },
+            fallback_pipeline: if failure.pipeline_init_failed {
+                None
+            } else {
+                Some(fallback_pipeline)
+            },
+            blur_pipeline: if failure.blur_unavailable {
+                None
+            } else {
+                Some(blur_pipeline)
+            },
+            blit_pipeline: if blit_err.is_some() {
+                None
+            } else {
+                Some(blit_pipeline)
+            },
             bind_layout,
             sampler,
         }
@@ -232,7 +282,10 @@ impl GlassPipeline {
             label: Some("glass-bg"),
             layout: &self.bind_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(view),
@@ -275,20 +328,38 @@ impl GlassPipeline {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            wgpu::Extent3d { width: content_w, height: content_h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: content_w,
+                height: content_h,
+                depth_or_array_layers: 1,
+            },
         );
         if let (Some(pipeline), Some([h, v])) =
             (&self.blur_pipeline, haze_blur_pass_pair(atlas, sigma_px))
         {
             // 第一趟:atlas(clear 槽)→ BlurTemp,水平;第二趟:BlurTemp → haze 槽,垂直。
-            self.blur_pass(device, queue, encoder, pipeline, &h, &atlas_rt.view, &blur_temp.view, [
-                0, 0, content_w, content_h,
-            ]);
+            self.blur_pass(
+                device,
+                queue,
+                encoder,
+                pipeline,
+                &h,
+                &atlas_rt.view,
+                &blur_temp.view,
+                [0, 0, content_w, content_h],
+            );
             let hx = atlas.haze_bounds_px.left.ceil() as u32;
             let hy = atlas.haze_bounds_px.top.ceil() as u32;
-            self.blur_pass(device, queue, encoder, pipeline, &v, &blur_temp.view, &atlas_rt.view, [
-                hx, hy, content_w, content_h,
-            ]);
+            self.blur_pass(
+                device,
+                queue,
+                encoder,
+                pipeline,
+                &v,
+                &blur_temp.view,
+                &atlas_rt.view,
+                [hx, hy, content_w, content_h],
+            );
         }
     }
 
@@ -325,7 +396,9 @@ impl GlassPipeline {
             },
             extent,
         );
-        let Some(pipeline) = &self.blit_pipeline else { return };
+        let Some(pipeline) = &self.blit_pipeline else {
+            return;
+        };
         let mut bytes = [0u8; 16];
         bytes[0..4].copy_from_slice(&(size_px[0] as f32).to_le_bytes());
         bytes[4..8].copy_from_slice(&(size_px[1] as f32).to_le_bytes());
@@ -343,7 +416,10 @@ impl GlassPipeline {
                 view: &dst.view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -381,7 +457,10 @@ impl GlassPipeline {
                 view: dst,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -502,7 +581,9 @@ impl GlassHostState {
     ) -> Result<Vec<wgpu::CommandBuffer>, PlanError> {
         self.capture_target(capture_id)?;
         let rt = &self.targets[&capture_id];
-        let extra = self.capture_renderer.update_buffers(device, queue, encoder, primitives, screen);
+        let extra = self
+            .capture_renderer
+            .update_buffers(device, queue, encoder, primitives, screen);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glass-capture"),
@@ -538,12 +619,13 @@ pub struct GlassPaneCallback {
 }
 
 impl GlassPaneCallback {
-    pub fn new(
-        uniforms: GlassUniforms,
-        fallback: FallbackUniform,
-        source_capture: u32,
-    ) -> Self {
-        GlassPaneCallback { uniforms, fallback, source_capture, prepared: Arc::new(Mutex::new(None)) }
+    pub fn new(uniforms: GlassUniforms, fallback: FallbackUniform, source_capture: u32) -> Self {
+        GlassPaneCallback {
+            uniforms,
+            fallback,
+            source_capture,
+            prepared: Arc::new(Mutex::new(None)),
+        }
     }
 }
 
@@ -565,9 +647,14 @@ impl CallbackTrait for GlassPaneCallback {
         if state.pipeline.tier == PipelineTier::TintOnly {
             return Vec::new();
         }
-        state.capture_target(self.source_capture).unwrap_or_else(|e| {
-            panic!("glass pane {} source capture unresolved: {e:?}", self.source_capture)
-        });
+        state
+            .capture_target(self.source_capture)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "glass pane {} source capture unresolved: {e:?}",
+                    self.source_capture
+                )
+            });
         let rt = &state.targets[&self.source_capture];
         let (bytes, _size) = match state.pipeline.tier {
             PipelineTier::Full => (uniform_bytes(&self.uniforms).to_vec(), 0),
@@ -602,7 +689,12 @@ impl CallbackTrait for GlassPaneCallback {
             return;
         }
         let vp = info.viewport_in_pixels();
-        let viewport = [vp.left_px as f32, vp.top_px as f32, vp.width_px as f32, vp.height_px as f32];
+        let viewport = [
+            vp.left_px as f32,
+            vp.top_px as f32,
+            vp.width_px as f32,
+            vp.height_px as f32,
+        ];
         let guard = self.prepared.lock().unwrap();
         let bg = guard
             .as_ref()
@@ -615,7 +707,10 @@ impl CallbackTrait for GlassPaneCallback {
         // decide_tier 保证:Full ⇒ glass 在位;BlurVibrancy ⇒ fallback 在位。
         // 走到这里管线缺失只可能是宿主在 decide 之外改坏了状态,属接线错误。
         let p = pipeline.as_ref().unwrap_or_else(|| {
-            panic!("tier {:?} selected but matching pipeline missing", state.pipeline.tier)
+            panic!(
+                "tier {:?} selected but matching pipeline missing",
+                state.pipeline.tier
+            )
         });
         render_pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
         render_pass.set_pipeline(p);
@@ -636,10 +731,16 @@ pub fn tint_only_pane_shape(
 ) -> egui::epaint::RectShape {
     let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     let tint = egui::Color32::from_rgba_unmultiplied(
-        to_u8(f.tint[0]), to_u8(f.tint[1]), to_u8(f.tint[2]), to_u8(f.tint[3]),
+        to_u8(f.tint[0]),
+        to_u8(f.tint[1]),
+        to_u8(f.tint[2]),
+        to_u8(f.tint[3]),
     );
     let border = egui::Color32::from_rgba_unmultiplied(
-        to_u8(f.border[0]), to_u8(f.border[1]), to_u8(f.border[2]), to_u8(f.border[3]),
+        to_u8(f.border[0]),
+        to_u8(f.border[1]),
+        to_u8(f.border[2]),
+        to_u8(f.border[3]),
     );
     let corner = |dp: f32| dp.clamp(0.0, 255.0).round() as u8;
     egui::epaint::RectShape::new(

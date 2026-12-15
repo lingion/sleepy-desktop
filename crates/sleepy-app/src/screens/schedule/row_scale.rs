@@ -21,7 +21,11 @@ pub struct RowScaleSession {
 
 impl Default for RowScaleSession {
     fn default() -> Self {
-        Self { table_id: None, scale: 1.0, saved: 1.0 }
+        Self {
+            table_id: None,
+            scale: 1.0,
+            saved: 1.0,
+        }
     }
 }
 
@@ -69,7 +73,10 @@ pub struct PinchOutcome {
 }
 
 impl PinchOutcome {
-    pub const IDLE: Self = Self { row_dp: None, consume: false };
+    pub const IDLE: Self = Self {
+        row_dp: None,
+        consume: false,
+    };
 }
 
 /// 手势会话(CourseTableView verticalResizeGesture pointerInput 局部变量组)。
@@ -115,7 +122,12 @@ impl PinchGesture {
     }
 
     /// 每帧规约: 返回行高变化与消费标记。
-    pub fn update(&mut self, current_row_dp: f32, base_row_dp: f32, content_scale: f32) -> PinchOutcome {
+    pub fn update(
+        &mut self,
+        current_row_dp: f32,
+        base_row_dp: f32,
+        content_scale: f32,
+    ) -> PinchOutcome {
         if self.touches.len() < 2 {
             return PinchOutcome::IDLE;
         }
@@ -147,14 +159,20 @@ impl PinchGesture {
                 MIN_ROW_DP * safe,
                 MAX_ROW_DP * safe,
             );
-            return PinchOutcome { row_dp: Some(next), consume: true };
+            return PinchOutcome {
+                row_dp: Some(next),
+                consume: true,
+            };
         }
         // 双指明确横向展开/合拢: 不改高度, 但消费本次手势(:1622-1632)。
         let vertical_delta = (vertical_span - self.start_vertical_span.unwrap()).abs();
         let horizontal_delta = (horizontal_span - self.start_horizontal_span).abs();
         let horizontal_dominant = horizontal_delta >= VERTICAL_GESTURE_THRESHOLD_DP
             && horizontal_delta > vertical_delta * VERTICAL_DOMINANCE_RATIO;
-        PinchOutcome { row_dp: None, consume: horizontal_dominant }
+        PinchOutcome {
+            row_dp: None,
+            consume: horizontal_dominant,
+        }
     }
 }
 

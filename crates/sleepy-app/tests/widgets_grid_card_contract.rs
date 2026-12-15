@@ -6,14 +6,13 @@
 //! grid_card 消费面(re-export)断言, 度量经 Measure trait 注入;
 //! W2: 增补平面字符单位高按 UTF-16 码元数(emoji 红证)。
 
-use std::collections::BTreeSet;
 use sleepy_app::widgets::grid_card::{
     card_alpha, day_avail_width, fit_vertical_name, is_dark_on, meal_break_band_px,
     measure_unit_height, name_budget, room_label_text, span_height_px, text_color_on,
     tokenize_name, unified_char_size, week_grid_body_geom_px, week_grid_color_band,
-    week_grid_room_label_layout, week_grid_row_top_px, CardBudget, Measure, NameBudget,
-    TokenType,
+    week_grid_room_label_layout, week_grid_row_top_px, CardBudget, Measure, NameBudget, TokenType,
 };
+use std::collections::BTreeSet;
 
 fn bits_eq(a: f32, b: f32) -> bool {
     a.to_bits() == b.to_bits()
@@ -53,7 +52,10 @@ fn weekgrid_40dp_height_falls_to_color_band_tier() {
                 week_grid_body_geom_px((40.0 * density) as i32, density, max_node, 0, 1.0);
             assert!(body_h >= (20.0 * density) as i32, "bodyH 地板 20dp");
             assert!(slot_h >= 3.0 * density, "slotH 地板 3dp");
-            assert!(week_grid_color_band(slot_h, density), "40dp 高必色带 d={density} n={max_node}");
+            assert!(
+                week_grid_color_band(slot_h, density),
+                "40dp 高必色带 d={density} n={max_node}"
+            );
         }
     }
 }
@@ -81,7 +83,10 @@ fn weekgrid_meal_break_keeps_rigid_equal_height_rows_and_adds_fixed_band() {
     let (break_body, break_slot) = week_grid_body_geom_px(1200, 2.0, 12, 1, 1.0);
     assert_eq!(normal_body, break_body, "body 边界不受开关影响");
     assert!(break_slot < normal_slot, "带厚由全体行均摊");
-    assert!(normal_slot - break_slot < 0.05 * normal_slot, "均摊幅度有限");
+    assert!(
+        normal_slot - break_slot < 0.05 * normal_slot,
+        "均摊幅度有限"
+    );
     assert!(bits_eq(meal_break_band_px(2.0, 1.0), 48.0), "24x2x1=48px");
     let gap = 3.0f32; // (1.5*2).roundToInt()
     let band = meal_break_band_px(2.0, 1.0);
@@ -91,8 +96,14 @@ fn weekgrid_meal_break_keeps_rigid_equal_height_rows_and_adds_fixed_band() {
     let h0 = top(1) - top(0) - gap;
     let h3 = top(4) - top(3) - gap - band;
     assert!((h0 - h3).abs() < 0.001, "所有行等高(含跨带行)");
-    assert!((break_slot + band + gap - (top(4) - top(3))).abs() < 0.001, "带厚只落在行间空隙");
-    assert!((body_top + gap + 2.0 * (break_slot + gap) - top(2)).abs() < 0.001, "无带行距旧语义");
+    assert!(
+        (break_slot + band + gap - (top(4) - top(3))).abs() < 0.001,
+        "带厚只落在行间空隙"
+    );
+    assert!(
+        (body_top + gap + 2.0 * (break_slot + gap) - top(2)).abs() < 0.001,
+        "无带行距旧语义"
+    );
 }
 
 // ---- 色带阈值边界(自建) ----
@@ -154,7 +165,10 @@ fn tokenize_single_latin_stays_upright_as_cjk() {
 #[test]
 fn tokenize_strips_newline_and_space_before_scan() {
     let tokens = tokenize_name("高 数\nAB", false);
-    assert_eq!(tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), vec!["高数", "AB"]);
+    assert_eq!(
+        tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        vec!["高数", "AB"]
+    );
     assert!(tokenize_name(" \n", false).is_empty());
 }
 
@@ -163,7 +177,9 @@ fn tokenize_punct_rotates_in_plan_a_and_maps_to_vertical_forms_in_plan_b() {
     // 方案A': 括号保持原样归 PUNCT; 单字拉丁 A 改判 CJK 直立。
     let a = tokenize_name("高数(A)", false);
     assert_eq!(
-        a.iter().map(|t| (t.kind, t.text.as_str())).collect::<Vec<_>>(),
+        a.iter()
+            .map(|t| (t.kind, t.text.as_str()))
+            .collect::<Vec<_>>(),
         vec![
             (TokenType::Cjk, "高数"),
             (TokenType::Punct, "("),
@@ -174,7 +190,9 @@ fn tokenize_punct_rotates_in_plan_a_and_maps_to_vertical_forms_in_plan_b() {
     // 方案B: 括号替换为 Vertical Forms(U+FE35/FE36) → 归 CJK 直立并入相邻 run。
     let b = tokenize_name("高数(A)", true);
     assert_eq!(
-        b.iter().map(|t| (t.kind, t.text.as_str())).collect::<Vec<_>>(),
+        b.iter()
+            .map(|t| (t.kind, t.text.as_str()))
+            .collect::<Vec<_>>(),
         vec![
             (TokenType::Cjk, "高数\u{FE35}"),
             (TokenType::Cjk, "A"),
@@ -201,7 +219,10 @@ fn measure_unit_height_counts_supplementary_char_as_two_utf16_units() {
     let tokens = tokenize_name("\u{1F600}", false);
     assert_eq!(tokens.len(), 1);
     let h = measure_unit_height(&tokens, &CharWidthMeasure(0.6));
-    assert!(bits_eq(h, 2.0), "增补平面字符单位高必须按 2 个 UTF-16 码元计, 实得 {h}");
+    assert!(
+        bits_eq(h, 2.0),
+        "增补平面字符单位高必须按 2 个 UTF-16 码元计, 实得 {h}"
+    );
 }
 
 // ---- 统一字号预算(自建, 基线 v20b/v22 内联; W1 经 glass 消费面) ----
@@ -224,19 +245,44 @@ fn unified_char_size_takes_min_ideal_across_cards_with_floor() {
     // cardH=100 pad=4 hasRoom=true 课名 4 字(单位高 4): avail=92,
     // reserve=min(22*0.7=15.4, 92*0.35=32.2)=15.4 → nameAvail=76.6
     // → ideal=19.15 → 钳下限 22。
-    let budget = NameBudget { unified_pad: 4.0, name_min: 22.0, name_ceil: 26.0 };
+    let budget = NameBudget {
+        unified_pad: 4.0,
+        name_min: 22.0,
+        name_ceil: 26.0,
+    };
     let measure = CharWidthMeasure(0.6);
-    let cards = [CardBudget { name: "高等数学".into(), card_height: 100.0, has_room: true }];
-    assert!(bits_eq(unified_char_size(&budget, &cards, false, &measure), 22.0));
+    let cards = [CardBudget {
+        name: "高等数学".into(),
+        card_height: 100.0,
+        has_room: true,
+    }];
+    assert!(bits_eq(
+        unified_char_size(&budget, &cards, false, &measure),
+        22.0
+    ));
     // 高卡: cardH=300 → avail=292, reserve=min(15.4,102.2)=15.4 → 276.6/4=69.15
     // → 钳上限 26; 与矮卡同表取最小 22。
     let cards = [
-        CardBudget { name: "高等数学".into(), card_height: 300.0, has_room: true },
-        CardBudget { name: "高等数学".into(), card_height: 100.0, has_room: true },
+        CardBudget {
+            name: "高等数学".into(),
+            card_height: 300.0,
+            has_room: true,
+        },
+        CardBudget {
+            name: "高等数学".into(),
+            card_height: 100.0,
+            has_room: true,
+        },
     ];
-    assert!(bits_eq(unified_char_size(&budget, &cards, false, &measure), 22.0));
+    assert!(bits_eq(
+        unified_char_size(&budget, &cards, false, &measure),
+        22.0
+    ));
     // 空表 → 上限。
-    assert!(bits_eq(unified_char_size(&budget, &[], false, &measure), 26.0));
+    assert!(bits_eq(
+        unified_char_size(&budget, &[], false, &measure),
+        26.0
+    ));
 }
 
 // ---- v22 字符级贪心截断(自建; W1 经 glass fit_vertical_name 消费面) ----
@@ -245,7 +291,13 @@ fn unified_char_size_takes_min_ideal_across_cards_with_floor() {
 fn truncate_cjk_greedily_then_makes_room_for_ellipsis() {
     let out = fit_vertical_name("高等数学", 35.0, 10.0, false, &CharWidthMeasure(1.0));
     // 3 字 cum30, 第 4 字 40>35 截断; 30+10>35 → 尾退一字 → 2 字 + 省略号。
-    assert_eq!(out.drawn.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), vec!["高", "等"]);
+    assert_eq!(
+        out.drawn
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
+        vec!["高", "等"]
+    );
     assert!(out.show_ellipsis);
     assert!(bits_eq(out.cum_height, 20.0));
     // 方案A' 省略号字符 = '…'(:795)。
@@ -277,7 +329,13 @@ fn truncate_latin_group_is_atomic() {
     // LATIN "AB" 组宽 20(charSize10x2字), avail=25: CJK 高 10 + 组 20 = 30 > 25
     // → 组整体截断; 尾退腾省略号: 10+10=20<=25 → ["高"]+…。
     let out = fit_vertical_name("高AB", 25.0, 10.0, false, &CharWidthMeasure(1.0));
-    assert_eq!(out.drawn.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), vec!["高"]);
+    assert_eq!(
+        out.drawn
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
+        vec!["高"]
+    );
     assert!(out.show_ellipsis);
 }
 

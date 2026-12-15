@@ -94,8 +94,14 @@ fn xtgl_without_trailing_slash_hits_zf_new() {
 
 #[test]
 fn bare_urp_host_no_longer_pins_urp_new() {
-    assert_eq!(detect_protocol_from_url("https://urp.cqupt.edu.cn/courseTable/show"), None);
-    assert_eq!(detect_protocol_from_url("https://urpjw.example.edu.cn/some/path"), None);
+    assert_eq!(
+        detect_protocol_from_url("https://urp.cqupt.edu.cn/courseTable/show"),
+        None
+    );
+    assert_eq!(
+        detect_protocol_from_url("https://urpjw.example.edu.cn/some/path"),
+        None
+    );
 }
 
 #[test]
@@ -124,8 +130,14 @@ fn jxd_without_trailing_slash_hits_qz() {
 
 #[test]
 fn jxd_not_hit_by_other_substrings() {
-    assert_eq!(detect_protocol_from_url("https://example.edu.cn/jxdvanced"), None);
-    assert_eq!(detect_protocol_from_url("https://myjxd.example.edu.cn/"), None);
+    assert_eq!(
+        detect_protocol_from_url("https://example.edu.cn/jxdvanced"),
+        None
+    );
+    assert_eq!(
+        detect_protocol_from_url("https://myjxd.example.edu.cn/"),
+        None
+    );
 }
 
 #[test]
@@ -148,7 +160,10 @@ fn cas_gateway_urls_return_null() {
         ),
         None
     );
-    assert_eq!(detect_protocol_from_url("https://sso.example.edu.cn/cas/login"), None);
+    assert_eq!(
+        detect_protocol_from_url("https://sso.example.edu.cn/cas/login"),
+        None
+    );
 }
 
 #[test]
@@ -183,10 +198,22 @@ fn chaoxing_tenant_domains_detect_chaoxing_including_webvpn_rewrite() {
 
 #[test]
 fn chaoxing_aggregate_and_reverse_splice_domains_not_misdetected() {
-    assert_eq!(detect_protocol_from_url("https://chaoxing.com/mooc-enc/video"), None);
-    assert_eq!(detect_protocol_from_url("https://jw.chaoxing.example.org/login"), None);
-    assert_eq!(detect_protocol_from_url("https://notjw.chaoxing.com.cn/x"), None);
-    assert_eq!(detect_protocol_from_url("https://mirrorjw.chaoxing.com.net/portal"), None);
+    assert_eq!(
+        detect_protocol_from_url("https://chaoxing.com/mooc-enc/video"),
+        None
+    );
+    assert_eq!(
+        detect_protocol_from_url("https://jw.chaoxing.example.org/login"),
+        None
+    );
+    assert_eq!(
+        detect_protocol_from_url("https://notjw.chaoxing.com.cn/x"),
+        None
+    );
+    assert_eq!(
+        detect_protocol_from_url("https://mirrorjw.chaoxing.com.net/portal"),
+        None
+    );
 }
 
 // ============ HTML 层边界 ============
@@ -222,7 +249,10 @@ fn url_layer_wins_over_html_layer() {
         <input type=\"hidden\" name=\"__VIEWSTATE\" value=\"...\"/></head>\n\
         <body>正方软件股份有限公司 版本 V-8.0.0</body></html>";
     assert_eq!(
-        detect_protocol(html, Some("https://example.edu.cn/jwglxt/xtgl/login_slogin.html")),
+        detect_protocol(
+            html,
+            Some("https://example.edu.cn/jwglxt/xtgl/login_slogin.html")
+        ),
         Some("zf_new".to_string())
     );
     assert_eq!(
@@ -233,7 +263,10 @@ fn url_layer_wins_over_html_layer() {
 
 #[test]
 fn cas_gateway_html_returns_null() {
-    assert_eq!(detect_protocol_from_html(&fixture("cas-gateway.html")), None);
+    assert_eq!(
+        detect_protocol_from_html(&fixture("cas-gateway.html")),
+        None
+    );
 }
 
 #[test]
@@ -277,7 +310,10 @@ fn hit_features_empty_for_fingerprintless_html() {
 
 #[test]
 fn extract_title_window_trim_and_missing_forms() {
-    assert_eq!(extract_title("<html><head><title>  标题  </title></head></html>"), "标题");
+    assert_eq!(
+        extract_title("<html><head><title>  标题  </title></head></html>"),
+        "标题"
+    );
     assert_eq!(extract_title("<TITLE>x</TiTlE>"), "x");
     assert_eq!(extract_title("<html></html>"), "");
     assert_eq!(extract_title("<title"), "");
@@ -290,7 +326,9 @@ fn extract_title_window_trim_and_missing_forms() {
 fn webvpn_rewrite_subchain_anchors_and_null_fallthrough() {
     // courseTableForStd 全小写字面量 → classic_eams (置于 nuit 之前)。
     assert_eq!(
-        detect_protocol_from_url("https://x.webvpn.x.edu.cn/http/68747470732f2f/a.edu.cn/courseTableForStd"),
+        detect_protocol_from_url(
+            "https://x.webvpn.x.edu.cn/http/68747470732f2f/a.edu.cn/courseTableForStd"
+        ),
         Some("classic_eams".to_string())
     );
     assert_eq!(
@@ -331,8 +369,14 @@ fn url_chain_remaining_anchors_verbatim() {
         ("https://zhjwxk.cic.tsinghua.edu.cn/xk", Some("thu")),
         ("https://zhjwxk.cic.tsinghua.edu.cn", Some("thu")),
         ("https://jw.example.edu.cn/jwapp/sys/x", Some("wisedu")),
-        ("https://jw.example.edu.cn/edu/lesson/std/timetable", Some("classic_eams")),
-        ("https://jxglstu.hfut.edu.cn/eams5-student/for-std/course-table", Some("eams5")),
+        (
+            "https://jw.example.edu.cn/edu/lesson/std/timetable",
+            Some("classic_eams"),
+        ),
+        (
+            "https://jxglstu.hfut.edu.cn/eams5-student/for-std/course-table",
+            Some("eams5"),
+        ),
         ("https://jw.example.edu.cn/for-std", Some("eams5")),
         ("https://jw.ahu.edu.cn/x", Some("eams5")),
         ("https://jwxt.cumtb.edu.cn/x", Some("eams5")),
@@ -345,16 +389,25 @@ fn url_chain_remaining_anchors_verbatim() {
         ("https://jw.example.edu.cn/jsxsd/xskb", Some("qz")),
         ("https://jw.example.edu.cn/Logon.do", Some("qz")),
         ("https://jw.example.edu.cn/verifycode.servlet", Some("qz")),
-        ("https://jw.example.edu.cn/thisSemesterCurriculum", Some("urp_new")),
+        (
+            "https://jw.example.edu.cn/thisSemesterCurriculum",
+            Some("urp_new"),
+        ),
         ("https://jw.example.edu.cn/courseSelect/x", Some("urp_new")),
-        ("https://jw.example.edu.cn/ajaxStudentSchedule", Some("urp_new")),
+        (
+            "https://jw.example.edu.cn/ajaxStudentSchedule",
+            Some("urp_new"),
+        ),
         ("https://jw.example.edu.cn/xsgrkbcx", Some("cf")),
         ("https://jw.example.edu.cn/new/xskb", Some("cf")),
         ("https://jxfw.gdut.edu.cn/x", Some("cf")),
         ("https://zhjw.smu.edu.cn/x", Some("cf")),
         ("https://jxgl.wyu.edu.cn/x", Some("cf")),
         ("https://jw.hbmu.edu.cn/x", Some("cf")),
-        ("https://jw.example.edu.cn/new/student/xsgrkb", Some("cf_new")),
+        (
+            "https://jw.example.edu.cn/new/student/xsgrkb",
+            Some("cf_new"),
+        ),
         ("https://jw.example.edu.cn/xsd/pkgl/x", Some("chaoxing")),
         ("https://jw.example.edu.cn/xsd", Some("chaoxing")),
         ("https://jw.example.edu.cn/queryKbForGrdb", Some("chaoxing")),
@@ -368,11 +421,7 @@ fn url_chain_remaining_anchors_verbatim() {
         ("https://jw.example.edu.cn/jwtottxuxsysb/x", Some("zf_new")),
     ];
     for (url, want) in cases {
-        assert_eq!(
-            detect_protocol_from_url(url).as_deref(),
-            *want,
-            "{url}"
-        );
+        assert_eq!(detect_protocol_from_url(url).as_deref(), *want, "{url}");
     }
 }
 
@@ -384,7 +433,10 @@ fn html_chain_remaining_anchors_verbatim() {
         ("<html><body>zftal-ui-v5</body></html>", Some("zf_new")),
         ("<title>教学管理信息服务平台</title>", Some("zf_new")),
         ("<html>login_slogin.html</html>", Some("zf_new")),
-        ("<html><title>统一身份认证</title><body>csrfToken</body></html>", Some("zf_new")),
+        (
+            "<html><title>统一身份认证</title><body>csrfToken</body></html>",
+            Some("zf_new"),
+        ),
         ("<html>ASP.NET_SessionId</html>", Some("zf")),
         ("<html>CheckCode.aspx</html>", Some("zf")),
         ("<html>/framework/x.js</html>", Some("qz")),
@@ -396,7 +448,10 @@ fn html_chain_remaining_anchors_verbatim() {
         ("<html>queryAWeekSchedule</html>", Some("kust")),
         ("<html>resultsJsonArr</html>", Some("kust")),
         ("<html>/jwapp/sys/x</html>", Some("wisedu")),
-        ("<html>authserver/login execution=abc</html>", Some("wisedu")),
+        (
+            "<html>authserver/login execution=abc</html>",
+            Some("wisedu"),
+        ),
         ("<html>/js/sm3/x.js</html>", Some("urp_new")),
         ("<html>sm3web.js</html>", Some("urp_new")),
         ("<html>URPNova</html>", Some("urp_new")),
@@ -430,8 +485,14 @@ fn html_chain_remaining_anchors_verbatim() {
 fn html_new_urp_super_needs_skzc_kcm_and_flat_schema() {
     // 仅 skzc+kcm 字面存在但无 flat 结构 → 落 urp_new(/js/sm3 缺席时继续链)。
     let no_schema = "<html>\"skzc\" \"kcm\" /js/sm3/x</html>";
-    assert_eq!(detect_protocol_from_html(no_schema), Some("urp_new".to_string()));
+    assert_eq!(
+        detect_protocol_from_html(no_schema),
+        Some("urp_new".to_string())
+    );
     // flat 数组结构齐备 → new_urp_super 先于 urp_new。
     let flat = "<html><script>var d=[{\"kcm\":\"高数\",\"id\":{\"skzc\":\"11\"}}];</script>\"skzc\" \"kcm\" /js/sm3/x</html>";
-    assert_eq!(detect_protocol_from_html(flat), Some("new_urp_super".to_string()));
+    assert_eq!(
+        detect_protocol_from_html(flat),
+        Some("new_urp_super".to_string())
+    );
 }

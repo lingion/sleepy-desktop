@@ -87,17 +87,29 @@ fn cdut_weekly_rows_preserve_holes_room_changes_teacher_groups_and_all_seven_day
     );
     let result = parser_for("cdut", &source).unwrap().courses;
     let mut expected: Vec<String> = [
-        "地质学|王|A101|1|1|1|2.5", "地质学|王|A101|1|2|1|2.5",
-        "地质学|王|A101|1|1|3|2.5", "地质学|王|A101|1|2|3|2.5",
-        "地质学|李|B201|1|6|1|2.5", "地质学|李|B201|1|7|1|2.5",
-        "地质学|李|C301|1|6|3|2.5", "地质学|李|C301|1|7|3|2.5",
+        "地质学|王|A101|1|1|1|2.5",
+        "地质学|王|A101|1|2|1|2.5",
+        "地质学|王|A101|1|1|3|2.5",
+        "地质学|王|A101|1|2|3|2.5",
+        "地质学|李|B201|1|6|1|2.5",
+        "地质学|李|B201|1|7|1|2.5",
+        "地质学|李|C301|1|6|3|2.5",
+        "地质学|李|C301|1|7|3|2.5",
         "地质学|王|A101|7|1|1|2.5",
-    ].iter().map(|s| s.to_string()).collect();
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     expected.sort();
     assert_eq!(expected, occurrences_credit(&result));
-    assert_eq!(expected, occurrences_credit(&select_best(&source, Some("cdut")).0));
+    assert_eq!(
+        expected,
+        occurrences_credit(&select_best(&source, Some("cdut")).0)
+    );
     assert!(!candidate_types().contains(&"cdut"));
-    assert!(!result.iter().any(|c| c.start_week <= 2 && c.end_week >= 2 && c.course_type != 1));
+    assert!(!result
+        .iter()
+        .any(|c| c.start_week <= 2 && c.end_week >= 2 && c.course_type != 1));
 }
 
 // 基线: empty merged cells advance coordinates and room-only nodes are not courses。
@@ -110,21 +122,51 @@ fn cdut_empty_merged_cells_advance_coordinates_and_room_only_nodes_are_not_cours
     );
     let source = cdut_page(&cdut_row("12周", &cells), "");
     let expected: Vec<String> = ["未知课程||东楼|2|2|12|0.0", "未知课程||东楼|2|3|12|0.0"]
-        .iter().map(|s| s.to_string()).collect();
-    assert_eq!(expected, occurrences_credit(&parser_for("cdut", &source).unwrap().courses));
-    assert_eq!(expected, occurrences_credit(&select_best(&source, Some("cdut")).0));
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(
+        expected,
+        occurrences_credit(&parser_for("cdut", &source).unwrap().courses)
+    );
+    assert_eq!(
+        expected,
+        occurrences_credit(&select_best(&source, Some("cdut")).0)
+    );
 }
 
 // 基线: ambiguous sixth slot and cross-midday spans do not manufacture periods。
 #[test]
 fn cdut_ambiguous_sixth_slot_and_cross_midday_spans_do_not_manufacture_periods() {
-    let cells = format!("{}{}{}", blank(4), cdut_course("跨午间", 3, "A101"), cdut_course("后续课", 2, "A101"));
-    let sixth = format!("{}{}{}", blank(5), cdut_course("占位课", 1, "A101"), cdut_course("午后课", 1, "A101"));
-    let source = cdut_page(&format!("{}{}", cdut_row("04周", &cells), cdut_row("05周", &sixth)), "");
-    let mut expected: Vec<String> = ["后续课||A101|1|7|4|0.0", "后续课||A101|1|8|4|0.0", "午后课||A101|1|6|5|0.0"]
-        .iter().map(|s| s.to_string()).collect();
+    let cells = format!(
+        "{}{}{}",
+        blank(4),
+        cdut_course("跨午间", 3, "A101"),
+        cdut_course("后续课", 2, "A101")
+    );
+    let sixth = format!(
+        "{}{}{}",
+        blank(5),
+        cdut_course("占位课", 1, "A101"),
+        cdut_course("午后课", 1, "A101")
+    );
+    let source = cdut_page(
+        &format!("{}{}", cdut_row("04周", &cells), cdut_row("05周", &sixth)),
+        "",
+    );
+    let mut expected: Vec<String> = [
+        "后续课||A101|1|7|4|0.0",
+        "后续课||A101|1|8|4|0.0",
+        "午后课||A101|1|6|5|0.0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     expected.sort();
-    assert_eq!(expected, occurrences_credit(&parser_for("cdut", &source).unwrap().courses));
+    assert_eq!(
+        expected,
+        occurrences_credit(&parser_for("cdut", &source).unwrap().courses)
+    );
 }
 
 // 基线: invalid spans invalidate their row rather than shifting subsequent classes。
@@ -132,9 +174,27 @@ fn cdut_ambiguous_sixth_slot_and_cross_midday_spans_do_not_manufacture_periods()
 fn cdut_invalid_spans_invalidate_their_row_rather_than_shifting_subsequent_classes() {
     let rows = format!(
         "{}{}{}{}",
-        cdut_row("01周", &format!("{}<td colspan='1.5'>坏格</td>{}", cdut_course("不可部分导入", 1, "A101"), cdut_course("错位课", 1, "A101"))),
-        cdut_row("02周", &format!("{}{}{}", blank(11), cdut_course("跨天", 2, "A101"), cdut_course("星期二", 1, "A101"))),
-        cdut_row("03周", &format!("{}{}", blank(84), cdut_course("第八天", 1, "A101"))),
+        cdut_row(
+            "01周",
+            &format!(
+                "{}<td colspan='1.5'>坏格</td>{}",
+                cdut_course("不可部分导入", 1, "A101"),
+                cdut_course("错位课", 1, "A101")
+            )
+        ),
+        cdut_row(
+            "02周",
+            &format!(
+                "{}{}{}",
+                blank(11),
+                cdut_course("跨天", 2, "A101"),
+                cdut_course("星期二", 1, "A101")
+            )
+        ),
+        cdut_row(
+            "03周",
+            &format!("{}{}", blank(84), cdut_course("第八天", 1, "A101"))
+        ),
         cdut_row("04周", &cdut_course("有效课", 1, "A101")),
     );
     let source = cdut_page(&rows, "");
@@ -171,9 +231,13 @@ fn cdut_explicit_weeks_are_required_and_table_rowspans_are_not_guessed() {
 // 基线: conflicting code maps do not silently replace the teacher and name。
 #[test]
 fn cdut_conflicting_code_maps_do_not_silently_replace_the_teacher_and_name() {
-    let conflicting = "<table class='tab2'><tr><td><b>(G1)甲课(ID1) 学分[2]</b><br>班次-A01(一班) 教师[甲]</td>\
+    let conflicting =
+        "<table class='tab2'><tr><td><b>(G1)甲课(ID1) 学分[2]</b><br>班次-A01(一班) 教师[甲]</td>\
         <td><b>(G1)乙课(ID2) 学分[3]</b><br>班次-A01(二班) 教师[乙]</td></tr></table>";
-    let source = cdut_page(&cdut_row("01周", &cdut_course("G1A1", 1, "A101")), conflicting);
+    let source = cdut_page(
+        &cdut_row("01周", &cdut_course("G1A1", 1, "A101")),
+        conflicting,
+    );
     assert_eq!(
         vec!["G1A1||A101|1|1|1|0.0".to_string()],
         occurrences_credit(&parser_for("cdut", &source).unwrap().courses)
@@ -183,7 +247,10 @@ fn cdut_conflicting_code_maps_do_not_silently_replace_the_teacher_and_name() {
 // 基线: unrelated id-only tables cannot satisfy the source class anchors。
 #[test]
 fn cdut_unrelated_id_only_tables_cannot_satisfy_the_source_class_anchors() {
-    let source = format!("<table id='tab1'>{}</table>", cdut_row("01周", &cdut_course("不是协议", 1, "A101")));
+    let source = format!(
+        "<table id='tab1'>{}</table>",
+        cdut_row("01周", &cdut_course("不是协议", 1, "A101"))
+    );
     assert!(parser_for("cdut", &source).unwrap().courses.is_empty());
 }
 
@@ -196,8 +263,13 @@ fn gz_row(cells: &str) -> String {
 }
 
 fn gz_page(rows: &[String]) -> String {
-    let headers: String = (1..=4).map(|i| gz_row(&format!("<td colspan='8'>表头{i}</td>"))).collect();
-    format!("<table class='tab_0'><tbody>{headers}{}</tbody></table>", rows.join(""))
+    let headers: String = (1..=4)
+        .map(|i| gz_row(&format!("<td colspan='8'>表头{i}</td>")))
+        .collect();
+    format!(
+        "<table class='tab_0'><tbody>{headers}{}</tbody></table>",
+        rows.join("")
+    )
 }
 
 // 基线: three source rows retain individual teachers rooms periods and week holes。
@@ -211,9 +283,18 @@ fn gzhuyjs_three_source_rows_retain_individual_teachers_rooms_periods_and_week_h
             "<td></td>".repeat(5),
             gz_block("周日课", "8-9周 2到3小节", "王", "研教楼"),
         )),
-        gz_row(&format!("<td>下午</td><td></td><td>{}</td>", gz_block("实验", "3-4周 7到8小节", "赵", "C"))),
-        gz_row(&format!("<td>晚上</td><td></td><td></td><td>{}</td>", gz_block("专题", "6-6周 11到12小节", "孙", "D"))),
-        gz_row(&format!("<td>说明</td><td>{}</td>", gz_block("不能读第八行", "1-20周 1到2小节", "王", "研教楼"))),
+        gz_row(&format!(
+            "<td>下午</td><td></td><td>{}</td>",
+            gz_block("实验", "3-4周 7到8小节", "赵", "C")
+        )),
+        gz_row(&format!(
+            "<td>晚上</td><td></td><td></td><td>{}</td>",
+            gz_block("专题", "6-6周 11到12小节", "孙", "D")
+        )),
+        gz_row(&format!(
+            "<td>说明</td><td>{}</td>",
+            gz_block("不能读第八行", "1-20周 1到2小节", "王", "研教楼")
+        )),
     ]);
     let mut expected: Vec<String> = Vec::new();
     for w in [1, 2] {
@@ -238,8 +319,14 @@ fn gzhuyjs_three_source_rows_retain_individual_teachers_rooms_periods_and_week_h
         expected.push(format!("专题|孙|D|3|{n}|6"));
     }
     expected.sort();
-    assert_eq!(expected, occurrences(&parser_for("gzhuyjs", &source).unwrap().courses));
-    assert_eq!(expected, occurrences(&select_best(&source, Some("gzhuyjs")).0));
+    assert_eq!(
+        expected,
+        occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
+    );
+    assert_eq!(
+        expected,
+        occurrences(&select_best(&source, Some("gzhuyjs")).0)
+    );
     assert!(!candidate_types().contains(&"gzhuyjs"));
 }
 
@@ -257,7 +344,10 @@ fn gzhuyjs_nested_wrappers_html_entities_and_empty_fields_retain_one_course_per_
         }
     }
     expected.sort();
-    assert_eq!(expected, occurrences(&parser_for("gzhuyjs", &source).unwrap().courses));
+    assert_eq!(
+        expected,
+        occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
+    );
 }
 
 // 基线: blank colspans and label rowspans preserve weekday columns。
@@ -268,7 +358,10 @@ fn gzhuyjs_blank_colspans_and_label_rowspans_preserve_weekday_columns() {
             "<td rowspan='2'>白天</td><td colspan='2'></td><td>{}</td>",
             gz_block("周三课", "2-2周 3到4小节", "王", "研教楼"),
         )),
-        gz_row(&format!("<td>{}</td>", gz_block("周一课", "3-3周 7到8小节", "王", "研教楼"))),
+        gz_row(&format!(
+            "<td>{}</td>",
+            gz_block("周一课", "3-3周 7到8小节", "王", "研教楼")
+        )),
     ]);
     let mut expected: Vec<String> = Vec::new();
     for n in [3, 4] {
@@ -278,7 +371,10 @@ fn gzhuyjs_blank_colspans_and_label_rowspans_preserve_weekday_columns() {
         expected.push(format!("周一课|王|研教楼|1|{n}|3"));
     }
     expected.sort();
-    assert_eq!(expected, occurrences(&parser_for("gzhuyjs", &source).unwrap().courses));
+    assert_eq!(
+        expected,
+        occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
+    );
 }
 
 // 基线: explicit sparse weeks and periods do not fill gaps or duplicate overlaps。
@@ -293,7 +389,10 @@ fn gzhuyjs_explicit_sparse_weeks_and_periods_do_not_fill_gaps_or_duplicate_overl
         }
     }
     expected.sort();
-    assert_eq!(expected, occurrences(&parser_for("gzhuyjs", &source).unwrap().courses));
+    assert_eq!(
+        expected,
+        occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
+    );
 }
 
 // 基线: malformed and missing coordinates are skipped without full-semester defaults。
@@ -301,8 +400,16 @@ fn gzhuyjs_explicit_sparse_weeks_and_periods_do_not_fill_gaps_or_duplicate_overl
 fn gzhuyjs_malformed_and_missing_coordinates_are_skipped_without_full_semester_defaults() {
     let mut blocks = String::new();
     for time in [
-        "全周 1到2小节", "-1-3周 1到2小节", "1.5-3周 1到2小节", "4-1周 1到2小节",
-        "1-3周 0到2小节", "1-3周 4到2小节", "1-3周 -1到2小节", "1-3周 1.5到2小节", "待定", "",
+        "全周 1到2小节",
+        "-1-3周 1到2小节",
+        "1.5-3周 1到2小节",
+        "4-1周 1到2小节",
+        "1-3周 0到2小节",
+        "1-3周 4到2小节",
+        "1-3周 -1到2小节",
+        "1-3周 1.5到2小节",
+        "待定",
+        "",
     ] {
         blocks.push_str(&gz_block("坏课", time, "王", "研教楼"));
     }
@@ -311,7 +418,10 @@ fn gzhuyjs_malformed_and_missing_coordinates_are_skipped_without_full_semester_d
         gz_block("有效课", "6-6周 1到2小节", "王", "研教楼"),
     ))]);
     assert_eq!(
-        vec!["有效课|王|研教楼|1|1|6".to_string(), "有效课|王|研教楼|1|2|6".to_string()],
+        vec![
+            "有效课|王|研教楼|1|1|6".to_string(),
+            "有效课|王|研教楼|1|2|6".to_string()
+        ],
         occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
     );
 }
@@ -325,7 +435,10 @@ fn gzhuyjs_ambiguous_course_colspans_never_expand_one_course_into_several_weekda
         gz_block("周三课", "1-1周 3到4小节", "王", "研教楼"),
     ))]);
     assert_eq!(
-        vec!["周三课|王|研教楼|3|3|1".to_string(), "周三课|王|研教楼|3|4|1".to_string()],
+        vec![
+            "周三课|王|研教楼|3|3|1".to_string(),
+            "周三课|王|研教楼|3|4|1".to_string()
+        ],
         occurrences(&parser_for("gzhuyjs", &source).unwrap().courses)
     );
 }
@@ -337,7 +450,10 @@ fn gzhuyjs_source_row_and_class_anchors_exclude_incidental_course_shaped_text() 
         "<table class='other'><tr><td>{}</td></tr></table>",
         gz_block("误报", "1-20周 1到2小节", "王", "研教楼"),
     );
-    assert!(parser_for("gzhuyjs", &other_class).unwrap().courses.is_empty());
+    assert!(parser_for("gzhuyjs", &other_class)
+        .unwrap()
+        .courses
+        .is_empty());
     let no_tbody = format!(
         "<table class='tab_0'><tr><td>标题</td><td>{}</td></tr></table>",
         gz_block("误报", "1-20周 1到2小节", "王", "研教楼"),
@@ -350,9 +466,13 @@ fn gzhuyjs_source_row_and_class_anchors_exclude_incidental_course_shaped_text() 
 fn cdut_declared_route_preserves_full_field_course() {
     let html = "<table class='tab1'><tr><td class='td1'>01周</td><td colspan='2'>地质学<span class='roomcss'>A101</span></td></tr></table>";
     let expected = Course::new("地质学", "A101", "", 1, 1, 2, 1, 1);
-    assert_eq!(vec![expected.clone()], parser_for("cdut", html).unwrap().courses);
+    assert_eq!(
+        vec![expected.clone()],
+        parser_for("cdut", html).unwrap().courses
+    );
     assert_eq!(vec![expected], select_best(html, Some("cdut")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("cdut")).0.is_empty());
 }
 
@@ -364,8 +484,12 @@ fn gzhuyjs_declared_route_preserves_full_field_course() {
         "<tr><td>表头</td></tr>".repeat(4),
     );
     let expected = Course::new("方法论", "研教楼", "王", 1, 1, 2, 1, 2);
-    assert_eq!(vec![expected.clone()], parser_for("gzhuyjs", &html).unwrap().courses);
+    assert_eq!(
+        vec![expected.clone()],
+        parser_for("gzhuyjs", &html).unwrap().courses
+    );
     assert_eq!(vec![expected], select_best(&html, Some("gzhuyjs")).0);
-    let unrelated = "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
+    let unrelated =
+        "[{\"courseName\":\"其他协议\",\"weekday\":1,\"beginSection\":1,\"weeks\":[1]}]";
     assert!(select_best(unrelated, Some("gzhuyjs")).0.is_empty());
 }

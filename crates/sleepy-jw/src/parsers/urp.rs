@@ -20,7 +20,10 @@ pub fn generate(source: &str) -> Vec<Course> {
     if !grid.is_empty() {
         return grid;
     }
-    select_tables(root).into_iter().flat_map(parse_table).collect()
+    select_tables(root)
+        .into_iter()
+        .flat_map(parse_table)
+        .collect()
 }
 
 /// Jsoup select("table.displayTag, table.table.table-striped.table-bordered, table#tb"),
@@ -45,7 +48,13 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
         .flat_map(|h| c::by_tag(h, "th"))
         .map(|th| c::trim(&c::text(th)).to_string())
         .collect();
-    let column = |label: &str| headers.iter().position(|h| h.contains(label)).map(|p| p as i32).unwrap_or(-1);
+    let column = |label: &str| {
+        headers
+            .iter()
+            .position(|h| h.contains(label))
+            .map(|p| p as i32)
+            .unwrap_or(-1)
+    };
     let name_index = column("课程名");
     let teacher_index = column("教师");
     let week_index = column("周次");
@@ -55,7 +64,10 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
     let building_index = column("教学楼");
     let room_index = column("教室");
     let credit_index = column("学分");
-    if [name_index, week_index, day_index, node_index].iter().any(|&i| i < 0) {
+    if [name_index, week_index, day_index, node_index]
+        .iter()
+        .any(|&i| i < 0)
+    {
         return Vec::new();
     }
     // 基线:38 rows = table.select("tbody > tr").filter { it.closest("table") == table }
@@ -85,8 +97,11 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
                 }
             }
         }
-        let direct_cells: Vec<ElementRef<'_>> = row.children().filter_map(ElementRef::wrap)
-            .filter(|td| td.value().name() == "td").collect();
+        let direct_cells: Vec<ElementRef<'_>> = row
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|td| td.value().name() == "td")
+            .collect();
         let continuation = previous_metadata.is_some()
             && week_index > 0
             && [name_index, teacher_index, credit_index]
@@ -97,7 +112,8 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
             && direct_cells.len() as i32 == headers.len() as i32 - week_index
             && direct_cells.iter().all(|td| {
                 (!td.value().attr("rowspan").is_some() || td.value().attr("rowspan") == Some("1"))
-                    && (!td.value().attr("colspan").is_some() || td.value().attr("colspan") == Some("1"))
+                    && (!td.value().attr("colspan").is_some()
+                        || td.value().attr("colspan") == Some("1"))
             });
         let mut cursor: usize = if continuation { week_index as usize } else { 0 };
         for cell in row.children().filter_map(ElementRef::wrap) {
@@ -128,9 +144,8 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
             }
             cursor += 1;
         }
-        let skip = (0..cells.len()).any(|i| {
-            cells[i].is_none() && (!continuation || i as i32 >= week_index)
-        });
+        let skip = (0..cells.len())
+            .any(|i| cells[i].is_none() && (!continuation || i as i32 >= week_index));
         if skip {
             continue;
         }
@@ -142,17 +157,29 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
             week_index: i32,
         ) -> String {
             if continuation && index >= 0 && index < week_index {
-                previous.map(|p| p[index as usize].clone()).unwrap_or_default()
+                previous
+                    .map(|p| p[index as usize].clone())
+                    .unwrap_or_default()
             } else if index < 0 {
                 String::new()
             } else {
-                cells.get(index as usize).and_then(|v| *v)
+                cells
+                    .get(index as usize)
+                    .and_then(|v| *v)
                     .map(|el| c::trim(&c::text(el)).to_string())
                     .unwrap_or_default()
             }
         }
         let prev_snapshot = previous_metadata.clone();
-        let text = |index: i32| text_at(index, &cells, prev_snapshot.as_ref(), continuation, week_index);
+        let text = |index: i32| {
+            text_at(
+                index,
+                &cells,
+                prev_snapshot.as_ref(),
+                continuation,
+                week_index,
+            )
+        };
         let name = text(name_index);
         if name.is_empty() {
             continue;
@@ -163,7 +190,9 @@ fn parse_table(table: ElementRef<'_>) -> Vec<Course> {
         let credit = c::to_float(&text(credit_index))
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(0.0);
-        let Some(day) = day_number(&text(day_index)) else { continue };
+        let Some(day) = day_number(&text(day_index)) else {
+            continue;
+        };
         let ranges = node_ranges(&text(node_index));
         if ranges.is_empty() {
             continue;
@@ -275,8 +304,12 @@ fn node_ranges(raw: &str) -> Vec<(i32, i32)> {
     let cleaned = raw.strip_prefix("第").unwrap_or(raw);
     let cleaned = cleaned.strip_suffix("节").unwrap_or(cleaned);
     if let Some(body) = cleaned.strip_suffix("大") {
-        let Some(number) = small_number(body) else { return Vec::new() };
-        let Some((start, _)) = explicit_schedule_pair(number) else { return Vec::new() };
+        let Some(number) = small_number(body) else {
+            return Vec::new();
+        };
+        let Some((start, _)) = explicit_schedule_pair(number) else {
+            return Vec::new();
+        };
         return vec![(start, start)];
     }
     let number = small_number(cleaned.strip_suffix("小").unwrap_or(cleaned));
@@ -299,11 +332,15 @@ fn parse_urp_grid(root: ElementRef<'_>) -> Vec<Course> {
         if parts.len() != 2 {
             continue;
         }
-        let Some(day) = c::to_int(parts[0]) else { continue };
+        let Some(day) = c::to_int(parts[0]) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
-        let Some(node) = c::to_int(parts[1]) else { continue };
+        let Some(node) = c::to_int(parts[1]) else {
+            continue;
+        };
         for div in c::by_class(td, "class_div") {
             let ps = c::by_tag(div, "p");
             if ps.len() < 5 {
@@ -322,11 +359,23 @@ fn parse_urp_grid(root: ElementRef<'_>) -> Vec<Course> {
             }
             let cleaned_nodes = node_str.replace("节", "");
             let n_parts: Vec<&str> = cleaned_nodes.split('-').collect();
-            let start_node = n_parts.first().and_then(|s| c::to_int(c::trim(s))).unwrap_or(node);
-            let end_node = n_parts.get(1).and_then(|s| c::to_int(c::trim(s))).unwrap_or(start_node);
-            let room = if ps.len() >= 6 { c::trim(&c::text(ps[5])).to_string() } else { String::new() };
+            let start_node = n_parts
+                .first()
+                .and_then(|s| c::to_int(c::trim(s)))
+                .unwrap_or(node);
+            let end_node = n_parts
+                .get(1)
+                .and_then(|s| c::to_int(c::trim(s)))
+                .unwrap_or(start_node);
+            let room = if ps.len() >= 6 {
+                c::trim(&c::text(ps[5])).to_string()
+            } else {
+                String::new()
+            };
             for (first, last, ty) in ranges {
-                let mut course = Course::new(&name, &room, &teacher, day, start_node, end_node, first, last);
+                let mut course = Course::new(
+                    &name, &room, &teacher, day, start_node, end_node, first, last,
+                );
                 course.course_type = ty;
                 result.push(course);
             }
@@ -355,21 +404,32 @@ fn grid_week_ranges(week_str: &str) -> Vec<(i32, i32, i32)> {
         } else {
             0
         };
-        let digits: String = seg.chars().filter(|&ch| {
-            (crate::script::grammar::char_is_java_digit(ch as u32 as u16) && (ch as u32) <= 0xFFFF) || ch == '-'
-        }).collect();
+        let digits: String = seg
+            .chars()
+            .filter(|&ch| {
+                (crate::script::grammar::char_is_java_digit(ch as u32 as u16)
+                    && (ch as u32) <= 0xFFFF)
+                    || ch == '-'
+            })
+            .collect();
         if digits.contains('-') {
             let parts: Vec<&str> = digits.split('-').collect();
-            let Some(s) = parts.first().and_then(|p| c::to_int(p)) else { continue };
+            let Some(s) = parts.first().and_then(|p| c::to_int(p)) else {
+                continue;
+            };
             let e = parts.get(1).and_then(|p| c::to_int(p)).unwrap_or(s);
             if ty == 0 {
                 result.push((s, e, 0));
             } else {
-                let weeks: Vec<i32> = (s..=e).filter(|w| if ty == 1 { w % 2 != 0 } else { w % 2 == 0 }).collect();
+                let weeks: Vec<i32> = (s..=e)
+                    .filter(|w| if ty == 1 { w % 2 != 0 } else { w % 2 == 0 })
+                    .collect();
                 result.extend(week_int_list_to_week_bean_list(&weeks));
             }
         } else {
-            let Some(v) = c::to_int(&digits) else { continue };
+            let Some(v) = c::to_int(&digits) else {
+                continue;
+            };
             result.push((v, v, ty));
         }
     }
@@ -392,7 +452,9 @@ pub fn confidence(source: &str) -> i32 {
 
 fn grid_regex() -> &'static fancy_regex::Regex {
     static RE: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| fancy_regex::Regex::new(r#"td[^>]+id="[0-9]+_[0-9]+"#).expect("urp grid regex"))
+    RE.get_or_init(|| {
+        fancy_regex::Regex::new(r#"td[^>]+id="[0-9]+_[0-9]+"#).expect("urp grid regex")
+    })
 }
 
 pub fn matched_features(source: &str) -> Vec<String> {

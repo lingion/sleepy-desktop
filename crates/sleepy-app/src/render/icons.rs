@@ -54,16 +54,27 @@ pub struct Icon {
 }
 
 const fn p(d: &'static str) -> IconPath {
-    IconPath { d, fill_rule: "nonzero", alpha: 1.0 }
+    IconPath {
+        d,
+        fill_rule: "nonzero",
+        alpha: 1.0,
+    }
 }
 
 const fn pa(d: &'static str, alpha: f32) -> IconPath {
-    IconPath { d, fill_rule: "nonzero", alpha }
+    IconPath {
+        d,
+        fill_rule: "nonzero",
+        alpha,
+    }
 }
 
 // 生成数据: 96 Material 实体 + 20 自绘矢量常量与全表(离线脚本产物,
 // 真源 commit/风格目录/blob 逐条注释在文件内)。
-include!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/icons_data.rs"));
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/icons/icons_data.rs"
+));
 
 /// 96 个 Material 实体全表(存在性锁遍历用), 名 = 常量名。
 pub fn material_icons() -> &'static [(&'static str, &'static Icon)] {
@@ -96,10 +107,14 @@ struct Tokenizer<'a> {
 
 impl<'a> Tokenizer<'a> {
     fn new(s: &'a str) -> Self {
-        Self { s: s.as_bytes(), i: 0 }
+        Self {
+            s: s.as_bytes(),
+            i: 0,
+        }
     }
     fn skip_sep(&mut self) {
-        while self.i < self.s.len() && matches!(self.s[self.i], b' ' | b',' | b'\t' | b'\n' | b'\r') {
+        while self.i < self.s.len() && matches!(self.s[self.i], b' ' | b',' | b'\t' | b'\n' | b'\r')
+        {
             self.i += 1;
         }
     }
@@ -147,7 +162,10 @@ impl<'a> Tokenizer<'a> {
                 self.i = save;
             }
         }
-        std::str::from_utf8(&self.s[start..self.i]).ok()?.parse().ok()
+        std::str::from_utf8(&self.s[start..self.i])
+            .ok()?
+            .parse()
+            .ok()
     }
     /// 弧线 flag: 单字符 0/1, 允许与后续数字粘连(SVG 语法)。
     fn flag(&mut self) -> Option<f32> {
@@ -191,7 +209,16 @@ fn flatten_quad(out: &mut Vec<Pos2>, p0: Pos2, p1: Pos2, p2: Pos2) {
 /// SVG 端点参数化弧线 → 中心参数化 → 分段三次贝塞尔近似。
 /// 单段圆心角不超 90 度, 标准 k = 4/3·tan(Δ/4) 手柄, 90 度段最大径向
 /// 偏差约 2.7e-4·r(经典结论), 24 viewport 内 r≤13 时 < 0.004 单位。
-fn flatten_arc(out: &mut Vec<Pos2>, p0: Pos2, rx: f32, ry: f32, x_rot_deg: f32, fa: f32, fs: f32, p1: Pos2) {
+fn flatten_arc(
+    out: &mut Vec<Pos2>,
+    p0: Pos2,
+    rx: f32,
+    ry: f32,
+    x_rot_deg: f32,
+    fa: f32,
+    fs: f32,
+    p1: Pos2,
+) {
     if rx == 0.0 || ry == 0.0 || p0 == p1 {
         out.push(p1);
         return;
@@ -225,13 +252,23 @@ fn flatten_arc(out: &mut Vec<Pos2>, p0: Pos2, rx: f32, ry: f32, x_rot_deg: f32, 
     let angle = |ux: f32, uy: f32, vx: f32, vy: f32| -> f32 {
         let dot = ux * vx + uy * vy;
         let len = ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt();
-        let a = if len == 0.0 { 0.0 } else { (dot / len).clamp(-1.0, 1.0).acos() };
-        if ux * vy - uy * vx < 0.0 { -a } else { a }
+        let a = if len == 0.0 {
+            0.0
+        } else {
+            (dot / len).clamp(-1.0, 1.0).acos()
+        };
+        if ux * vy - uy * vx < 0.0 {
+            -a
+        } else {
+            a
+        }
     };
     let theta1 = angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
     let mut dtheta = angle(
-        (x1p - cxp) / rx, (y1p - cyp) / ry,
-        (-x1p - cxp) / rx, (-y1p - cyp) / ry,
+        (x1p - cxp) / rx,
+        (y1p - cyp) / ry,
+        (-x1p - cxp) / rx,
+        (-y1p - cyp) / ry,
     );
     if fs == 0.0 && dtheta > 0.0 {
         dtheta -= std::f32::consts::TAU;
@@ -243,11 +280,17 @@ fn flatten_arc(out: &mut Vec<Pos2>, p0: Pos2, rx: f32, ry: f32, x_rot_deg: f32, 
     let k = 4.0 / 3.0 * (delta / 4.0).tan();
     let point = |t: f32| -> Pos2 {
         let (s, c) = t.sin_cos();
-        Pos2::new(cx + cos_p * rx * c - sin_p * ry * s, cy + sin_p * rx * c + cos_p * ry * s)
+        Pos2::new(
+            cx + cos_p * rx * c - sin_p * ry * s,
+            cy + sin_p * rx * c + cos_p * ry * s,
+        )
     };
     let deriv = |t: f32| -> Vec2 {
         let (s, c) = t.sin_cos();
-        Vec2::new(-cos_p * rx * s - sin_p * ry * c, -sin_p * rx * s + cos_p * ry * c)
+        Vec2::new(
+            -cos_p * rx * s - sin_p * ry * c,
+            -sin_p * rx * s + cos_p * ry * c,
+        )
     };
     let mut t = theta1;
     let mut cur = p0;
@@ -275,7 +318,10 @@ pub fn parse_path(d: &str) -> Vec<Subpath> {
     let mut cmd: u8 = 0;
     let close = |subs: &mut Vec<Subpath>, cur: &mut Vec<Pos2>| {
         if !cur.is_empty() {
-            subs.push(Subpath { points: std::mem::take(cur), closed: true });
+            subs.push(Subpath {
+                points: std::mem::take(cur),
+                closed: true,
+            });
         }
     };
     loop {
@@ -322,14 +368,20 @@ pub fn parse_path(d: &str) -> Vec<Subpath> {
                 prev_quad_c = None;
             }
             b'H' => {
-                let x = match tk.num() { Some(x) => x, None => break };
+                let x = match tk.num() {
+                    Some(x) => x,
+                    None => break,
+                };
                 pos = Pos2::new(base.x + x, pos.y);
                 cur.push(pos);
                 prev_cubic_c2 = None;
                 prev_quad_c = None;
             }
             b'V' => {
-                let y = match tk.num() { Some(y) => y, None => break };
+                let y = match tk.num() {
+                    Some(y) => y,
+                    None => break,
+                };
                 pos = Pos2::new(pos.x, base.y + y);
                 cur.push(pos);
                 prev_cubic_c2 = None;
@@ -338,7 +390,9 @@ pub fn parse_path(d: &str) -> Vec<Subpath> {
             b'C' => {
                 let (x1, y1, x2, y2, x, y) =
                     match (tk.num(), tk.num(), tk.num(), tk.num(), tk.num(), tk.num()) {
-                        (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)) => (a, b, c, d, e, f),
+                        (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)) => {
+                            (a, b, c, d, e, f)
+                        }
                         _ => break,
                     };
                 let (c1, c2, end) = (pt(x1, y1), pt(x2, y2), pt(x, y));
@@ -411,7 +465,10 @@ pub fn parse_path(d: &str) -> Vec<Subpath> {
         }
     }
     if !cur.is_empty() {
-        subs.push(Subpath { points: cur, closed: false });
+        subs.push(Subpath {
+            points: cur,
+            closed: false,
+        });
     }
     subs
 }
@@ -461,7 +518,11 @@ pub fn triangulate(polys: &[Vec<Pos2>], evenodd: bool) -> Vec<[Pos2; 3]> {
             let q = poly[(i + 1) % poly.len()];
             ys.push(p.y);
             if (q.y - p.y).abs() > 1e-7 {
-                edges.push(ScanEdge { p, q, up: q.y > p.y });
+                edges.push(ScanEdge {
+                    p,
+                    q,
+                    up: q.y > p.y,
+                });
             }
         }
     }
@@ -494,8 +555,8 @@ pub fn triangulate(polys: &[Vec<Pos2>], evenodd: bool) -> Vec<[Pos2; 3]> {
             let c = Pos2::new(xr1, y1);
             let d = Pos2::new(xl1, y1);
             for t in [[a, b, c], [a, c, d]] {
-                let area = (t[1].x - t[0].x) * (t[2].y - t[0].y)
-                    - (t[2].x - t[0].x) * (t[1].y - t[0].y);
+                let area =
+                    (t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y);
                 if area.abs() > 1e-9 {
                     out.push(t);
                 }
@@ -557,7 +618,8 @@ fn path_triangles(path: &IconPath) -> Arc<Vec<[Pos2; 3]>> {
 /// fill-rule 按路径属性, alpha 按路径不透明度乘 tint。
 pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
     let scale = (rect.width() / icon.viewport_width).min(rect.height() / icon.viewport_height);
-    let offset = rect.center() - Vec2::new(icon.viewport_width, icon.viewport_height) * (scale / 2.0);
+    let offset =
+        rect.center() - Vec2::new(icon.viewport_width, icon.viewport_height) * (scale / 2.0);
     // group 变换(VectorDrawable <group> scale/pivot): 先绕 pivot 缩放再映射。
     let map = |p: Pos2| {
         let q = match icon.transform {
@@ -571,7 +633,9 @@ pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
         let tris = path_triangles(path);
         let rgba = tint.to_srgba_unmultiplied();
         let color = Color32::from_rgba_unmultiplied(
-            rgba[0], rgba[1], rgba[2],
+            rgba[0],
+            rgba[1],
+            rgba[2],
             (rgba[3] as f32 * path.alpha).round() as u8,
         );
         let base = mesh.vertices.len() as u32;

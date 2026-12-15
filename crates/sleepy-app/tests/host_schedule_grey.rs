@@ -33,7 +33,10 @@ fn run(courses: Vec<Course>, days: Vec<i32>, grey: Vec<i32>) -> egui::FullOutput
     install_fonts(&ctx);
     let scheme = light_scheme();
     let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(900.0, 1400.0),
+        )),
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
@@ -71,7 +74,11 @@ fn grey_applies_only_to_courses_on_grey_days() {
     alphas.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(alphas.len(), 2, "两列各一张卡");
     assert_eq!(alphas[0].1, 255, "周一不灰全不透明");
-    assert_eq!(alphas[1].1, (255.0f32 * 0.6).round() as u8, "周六灰 alpha inactive");
+    assert_eq!(
+        alphas[1].1,
+        (255.0f32 * 0.6).round() as u8,
+        "周六灰 alpha inactive"
+    );
 }
 
 #[test]
@@ -80,7 +87,10 @@ fn snapshot_carries_grey_days_for_per_card_lift() {
     install_fonts(&ctx);
     let scheme = light_scheme();
     let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(900.0, 1400.0),
+        )),
         ..Default::default()
     };
     let courses = vec![course(1, 1), course(2, 6)];

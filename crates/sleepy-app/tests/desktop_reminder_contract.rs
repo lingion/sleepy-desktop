@@ -5,7 +5,7 @@
 
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use sleepy_app::desktop::reminder::{
-    course_date_for_date, courses_on, resync_before_class, resolve_reminder_table_scope,
+    course_date_for_date, courses_on, resolve_reminder_table_scope, resync_before_class,
     semester_status, AlarmExtras, AlarmPort, BeforeClassEnv, Clock, CoursesSource,
     ReminderSchedule, SemesterStatus, BEFORE_CLASS_WINDOW_DAYS, RC_BEFORE_CLASS_BASE,
 };
@@ -134,7 +134,11 @@ impl CoursesSource for FakeSource {
         match &self.day_mapping {
             Some(f) => {
                 let dow = f(date);
-                Some(date + chrono::Duration::days((dow - date.weekday().number_from_monday() as i32) as i64))
+                Some(
+                    date + chrono::Duration::days(
+                        (dow - date.weekday().number_from_monday() as i32) as i64,
+                    ),
+                )
             }
             None => Some(date),
         }
@@ -199,19 +203,30 @@ fn source_week_course_is_scheduled_on_destination_date() {
         segment_id: "test".into(),
     }];
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     // 测试替身 today 覆写为 target 日
     struct TargetClock;
     impl Clock for TargetClock {
-        fn now_epoch_ms(&self) -> i64 { epoch(NaiveDate::from_ymd_opt(2026, 10, 18).unwrap(), 0, 0) }
-        fn today(&self) -> NaiveDate { NaiveDate::from_ymd_opt(2026, 10, 18).unwrap() }
+        fn now_epoch_ms(&self) -> i64 {
+            epoch(NaiveDate::from_ymd_opt(2026, 10, 18).unwrap(), 0, 0)
+        }
+        fn today(&self) -> NaiveDate {
+            NaiveDate::from_ymd_opt(2026, 10, 18).unwrap()
+        }
     }
     resync_before_class(&TargetClock, &mut env, &src, &mut port);
     let expected = epoch(target, 7, 50);
-    assert!(port.armed.iter().any(|(rc, e)| *e == expected
-        && port.extras[rc].course_name == source_course.course_name));
-    assert!(port.armed.iter().all(|(rc, e)| !(*e == expected
-        && port.extras[rc].course_name == wrong_even.course_name)));
+    assert!(port
+        .armed
+        .iter()
+        .any(|(rc, e)| *e == expected && port.extras[rc].course_name == source_course.course_name));
+    assert!(port
+        .armed
+        .iter()
+        .all(|(rc, e)| !(*e == expected && port.extras[rc].course_name == wrong_even.course_name)));
 }
 
 #[test]
@@ -222,10 +237,16 @@ fn future_course_in_window_arms_one_exact_alarm_at_start_minus_minutes() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     let expected = epoch(today() + chrono::Duration::days(2), 7, 50);
-    assert_eq!(port.armed, BTreeMap::from([(RC_BEFORE_CLASS_BASE + 7, expected)]));
+    assert_eq!(
+        port.armed,
+        BTreeMap::from([(RC_BEFORE_CLASS_BASE + 7, expected)])
+    );
 }
 
 #[test]
@@ -236,7 +257,10 @@ fn repeat_resync_is_idempotent_and_never_cancels_still_needed_slots() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     let clock = FixedClock(nine_am());
     resync_before_class(&clock, &mut env, &src, &mut port);
     let first_armed = port.armed.clone();
@@ -257,13 +281,19 @@ fn table_switch_cancels_old_table_alarms_via_ledger() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     let clock = FixedClock(nine_am());
     resync_before_class(&clock, &mut env, &src, &mut port);
     src.tables = vec![table(2, today() - chrono::Duration::days(7), 20)];
     src.by_day = BTreeMap::from([(4, vec![course(8, 4, 1)])]);
     resync_before_class(&clock, &mut env, &src, &mut port);
-    assert_eq!(port.armed.keys().copied().collect::<BTreeSet<_>>(), BTreeSet::from([RC_BEFORE_CLASS_BASE + 8]));
+    assert_eq!(
+        port.armed.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([RC_BEFORE_CLASS_BASE + 8])
+    );
     assert!(port.cancels.contains(&(RC_BEFORE_CLASS_BASE + 7)));
     assert_eq!(BTreeSet::from([RC_BEFORE_CLASS_BASE + 8]), env.ledger);
 }
@@ -276,14 +306,22 @@ fn deleted_course_alarm_is_cancelled_via_ledger() {
         BTreeMap::from([(4, vec![course(5, 4, 1)]), (5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     let clock = FixedClock(nine_am());
     resync_before_class(&clock, &mut env, &src, &mut port);
-    assert_eq!(port.armed.keys().copied().collect::<BTreeSet<_>>(),
-        BTreeSet::from([RC_BEFORE_CLASS_BASE + 5, RC_BEFORE_CLASS_BASE + 7]));
+    assert_eq!(
+        port.armed.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([RC_BEFORE_CLASS_BASE + 5, RC_BEFORE_CLASS_BASE + 7])
+    );
     src.by_day = BTreeMap::from([(5, vec![course(7, 5, 1)])]);
     resync_before_class(&clock, &mut env, &src, &mut port);
-    assert_eq!(port.armed.keys().copied().collect::<BTreeSet<_>>(), BTreeSet::from([RC_BEFORE_CLASS_BASE + 7]));
+    assert_eq!(
+        port.armed.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([RC_BEFORE_CLASS_BASE + 7])
+    );
     assert_eq!(vec![RC_BEFORE_CLASS_BASE + 5], port.cancels);
 }
 
@@ -295,7 +333,10 @@ fn disabling_before_class_cancels_all_ledger_alarms() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     let clock = FixedClock(nine_am());
     resync_before_class(&clock, &mut env, &src, &mut port);
     env.prefs.set_before_class_enabled(false);
@@ -312,7 +353,10 @@ fn vanishing_current_table_cancels_all_ledger_alarms() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     let clock = FixedClock(nine_am());
     resync_before_class(&clock, &mut env, &src, &mut port);
     src.tables.clear();
@@ -329,12 +373,24 @@ fn transfer_duplicate_occurrence_keeps_only_the_earliest_future_slot() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let sat = today() + chrono::Duration::days(3);
-    src.day_mapping = Some(Box::new(move |d| if d == sat { 5 } else { d.weekday().number_from_monday() as i32 }));
+    src.day_mapping = Some(Box::new(move |d| {
+        if d == sat {
+            5
+        } else {
+            d.weekday().number_from_monday() as i32
+        }
+    }));
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     let expected = epoch(today() + chrono::Duration::days(2), 7, 50);
-    assert_eq!(port.armed, BTreeMap::from([(RC_BEFORE_CLASS_BASE + 7, expected)]));
+    assert_eq!(
+        port.armed,
+        BTreeMap::from([(RC_BEFORE_CLASS_BASE + 7, expected)])
+    );
 }
 
 #[test]
@@ -345,7 +401,10 @@ fn days_outside_semester_arm_nothing() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     assert!(port.armed.is_empty());
 }
@@ -358,9 +417,15 @@ fn past_trigger_today_is_skipped_future_week_course_unaffected() {
         BTreeMap::from([(3, vec![course(3, 3, 1)]), (5, vec![course(5, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
-    assert_eq!(port.armed.keys().copied().collect::<Vec<_>>(), vec![RC_BEFORE_CLASS_BASE + 5]);
+    assert_eq!(
+        port.armed.keys().copied().collect::<Vec<_>>(),
+        vec![RC_BEFORE_CLASS_BASE + 5]
+    );
 }
 
 #[test]
@@ -371,7 +436,10 @@ fn disabled_switch_arms_nothing() {
         BTreeMap::from([(5, vec![course(7, 5, 1)])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(false, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(false, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     assert!(port.armed.is_empty());
 }
@@ -387,10 +455,16 @@ fn public_holiday_skips_that_day_but_keeps_later_courses() {
     src.rules_enabled = true;
     src.holiday_dates.insert(holiday);
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     let expected = epoch(today() + chrono::Duration::days(3), 7, 50);
-    assert_eq!(port.armed, BTreeMap::from([(RC_BEFORE_CLASS_BASE + 8, expected)]));
+    assert_eq!(
+        port.armed,
+        BTreeMap::from([(RC_BEFORE_CLASS_BASE + 8, expected)])
+    );
 }
 
 #[test]
@@ -404,7 +478,10 @@ fn own_time_course_uses_custom_start_time() {
         BTreeMap::from([(5, vec![c])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     let expected = epoch(today() + chrono::Duration::days(2), 15, 20);
     assert_eq!(port.armed.get(&(RC_BEFORE_CLASS_BASE + 9)), Some(&expected));
@@ -421,7 +498,10 @@ fn broken_own_time_is_skipped_without_crash() {
         BTreeMap::from([(5, vec![c])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     assert!(port.armed.is_empty());
 }
@@ -441,7 +521,10 @@ fn resync_single_own_time_course(start: &str) -> FakeAlarmPort {
         BTreeMap::from([(5, vec![c])]),
     );
     let mut port = FakeAlarmPort::default();
-    let mut env = Harness { prefs: prefs_with_before_class(true, 10), ledger: BTreeSet::new() };
+    let mut env = Harness {
+        prefs: prefs_with_before_class(true, 10),
+        ledger: BTreeSet::new(),
+    };
     resync_before_class(&FixedClock(nine_am()), &mut env, &src, &mut port);
     port
 }
@@ -483,14 +566,22 @@ fn own_time_supplementary_plane_digits_are_skipped_like_kotlin_char_iteration() 
     // 单位数分钟形态 "𝟠:𝟘": 旧实现块首回退算法在相邻增补 Nd 块间永不遇非 Nd,
     // 全部增补数字误映射 9 → 误排 09:09 闹钟 (方向与 F1 相反: 收了安卓拒的课)。
     // 复审原例 "𝟠:𝟘𝟘" 因 m=99 越界被范围检查偶然拒绝, 不构成红证, 故用单位数分钟。
-    assert!(resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}").armed.is_empty());
+    assert!(resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}")
+        .armed
+        .is_empty());
     // 双位数分钟形态一并锁定 (修复后两形态皆跳)。
-    assert!(resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}\u{1D7D8}").armed.is_empty());
+    assert!(
+        resync_single_own_time_course("\u{1D7E0}:\u{1D7D8}\u{1D7D8}")
+            .armed
+            .is_empty()
+    );
 }
 
 #[test]
 fn own_time_overflow_component_is_skipped_not_wrapped() {
-    assert!(resync_single_own_time_course("99999999999:00").armed.is_empty());
+    assert!(resync_single_own_time_course("99999999999:00")
+        .armed
+        .is_empty());
 }
 
 #[test]
@@ -532,11 +623,17 @@ fn daily_alarm_at_exact_target_rolls_to_tomorrow_but_resync_stays_today() {
     let mut p = reminder_prefs();
     p.set_before_class_enabled(true);
     let s = ReminderSchedule::compute(&FixedClock(epoch(today(), 7, 0)), &p);
-    assert_eq!(s.daily_next_epoch_ms, Some(epoch(today() + chrono::Duration::days(1), 7, 0)));
+    assert_eq!(
+        s.daily_next_epoch_ms,
+        Some(epoch(today() + chrono::Duration::days(1), 7, 0))
+    );
     let s005 = ReminderSchedule::compute(&FixedClock(epoch(today(), 0, 5)), &p);
     assert_eq!(s005.resync_next_epoch_ms, Some(epoch(today(), 0, 5)));
     let s006 = ReminderSchedule::compute(&FixedClock(epoch(today(), 0, 6)), &p);
-    assert_eq!(s006.resync_next_epoch_ms, Some(epoch(today() + chrono::Duration::days(1), 0, 5)));
+    assert_eq!(
+        s006.resync_next_epoch_ms,
+        Some(epoch(today() + chrono::Duration::days(1), 0, 5))
+    );
 }
 
 #[test]
@@ -546,7 +643,10 @@ fn tomorrow_reminder_default_time_is_ten_pm() {
     let s = ReminderSchedule::compute(&FixedClock(epoch(today(), 21, 0)), &p);
     assert_eq!(s.tomorrow_next_epoch_ms, Some(epoch(today(), 22, 0)));
     let s2 = ReminderSchedule::compute(&FixedClock(epoch(today(), 23, 0)), &p);
-    assert_eq!(s2.tomorrow_next_epoch_ms, Some(epoch(today() + chrono::Duration::days(1), 22, 0)));
+    assert_eq!(
+        s2.tomorrow_next_epoch_ms,
+        Some(epoch(today() + chrono::Duration::days(1), 22, 0))
+    );
 }
 
 #[test]
@@ -591,7 +691,10 @@ fn broken_time_prefs_clamp_instead_of_crash() {
     p.set_daily_reminder_time("-1:-5");
     let s = ReminderSchedule::compute(&FixedClock(epoch(today(), 6, 0)), &p);
     // 钳到 00:00, 当前 06:00 已过点 → 次日 00:00
-    assert_eq!(s.daily_next_epoch_ms, Some(epoch(today() + chrono::Duration::days(1), 0, 0)));
+    assert_eq!(
+        s.daily_next_epoch_ms,
+        Some(epoch(today() + chrono::Duration::days(1), 0, 0))
+    );
 }
 
 // ==================== ReminderTableScope (三态开关解析) ====================
@@ -633,12 +736,29 @@ fn reminder_scope_with_any_override_switches_to_per_table_mode() {
 fn semester_status_normalizes_non_monday_start_to_week_monday() {
     // issue#5 口径: startDate=2026-09-01(周二) 归一到 08-31 周一。
     let t = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-    assert_eq!(semester_status("2026-09-01", 20, t), SemesterStatus::InRange);
+    assert_eq!(
+        semester_status("2026-09-01", 20, t),
+        SemesterStatus::InRange
+    );
     // 坏日期 → IN_RANGE (安卓 catch 兜底)
     assert_eq!(semester_status("bad", 20, t), SemesterStatus::InRange);
     // 学期前 / 学期后
-    assert_eq!(semester_status("2026-09-07", 20, NaiveDate::from_ymd_opt(2026, 9, 6).unwrap()), SemesterStatus::BeforeStart);
-    assert_eq!(semester_status("2026-09-07", 1, NaiveDate::from_ymd_opt(2026, 9, 14).unwrap()), SemesterStatus::AfterEnd);
+    assert_eq!(
+        semester_status(
+            "2026-09-07",
+            20,
+            NaiveDate::from_ymd_opt(2026, 9, 6).unwrap()
+        ),
+        SemesterStatus::BeforeStart
+    );
+    assert_eq!(
+        semester_status(
+            "2026-09-07",
+            1,
+            NaiveDate::from_ymd_opt(2026, 9, 14).unwrap()
+        ),
+        SemesterStatus::AfterEnd
+    );
 }
 
 #[test]
@@ -647,19 +767,28 @@ fn courses_on_merges_week_courses_from_source_day_and_fixed_courses() {
     let mut fixed = course(50, 7, 1);
     fixed.fixed_date = Some("2026-10-18".into());
     let weekly = course(91, 3, 1);
-    let src = FakeSource::new(vec![tbl.clone()], BTreeMap::from([(3, vec![weekly.clone()]), (7, vec![fixed.clone()])]));
+    let src = FakeSource::new(
+        vec![tbl.clone()],
+        BTreeMap::from([(3, vec![weekly.clone()]), (7, vec![fixed.clone()])]),
+    );
     let target = NaiveDate::from_ymd_opt(2026, 10, 18).unwrap(); // 周日
     let got = courses_on(&src, &tbl, target);
     // 周日自然无周课; fixed 恒在; 调休映射后 source=周三的周课并入
     assert!(got.iter().any(|c| c.id == 50));
-    let mut src2 = FakeSource::new(vec![tbl.clone()], BTreeMap::from([(3, vec![weekly.clone()]), (7, vec![fixed.clone()])]));
+    let mut src2 = FakeSource::new(
+        vec![tbl.clone()],
+        BTreeMap::from([(3, vec![weekly.clone()]), (7, vec![fixed.clone()])]),
+    );
     src2.transfers = vec![HolidayTransferEntry {
         source_date: NaiveDate::from_ymd_opt(2026, 10, 14).unwrap(),
         target_date: target,
         segment_id: "s".into(),
     }];
     let got2 = courses_on(&src2, &tbl, target);
-    assert!(got2.iter().any(|c| c.id == 91), "补班日按 source 星期取周课");
+    assert!(
+        got2.iter().any(|c| c.id == 91),
+        "补班日按 source 星期取周课"
+    );
     assert!(got2.iter().any(|c| c.id == 50));
     // 放假日 (source 命中) → 无周课, fixed 保留
     let holiday = NaiveDate::from_ymd_opt(2026, 10, 14).unwrap();

@@ -6,8 +6,8 @@
 //! 消费端 preview_sections_with_warning 红条已由 screens-5 锁定,
 //! 本批只落宿主生产函数与文案键。
 
-use sleepy_app::screens::import::thu_warning::{thu_parser_warning, thu_skipped_count};
 use sleepy_app::screens::import::preview_ui::PreviewSectionKind;
+use sleepy_app::screens::import::thu_warning::{thu_parser_warning, thu_skipped_count};
 use sleepy_jw::registry::ParserOutput;
 
 fn thu_attempt(features: &[&str]) -> ParserOutput {
@@ -23,7 +23,10 @@ fn thu_attempt(features: &[&str]) -> ParserOutput {
 fn skipped_count_reads_first_thu_attempt_feature() {
     let attempts = vec![
         ("qz", thu_attempt(&["qz-2024-tooltip"])),
-        ("thu", thu_attempt(&["thu:grid", "thu:skipped-unsupported=3"])),
+        (
+            "thu",
+            thu_attempt(&["thu:grid", "thu:skipped-unsupported=3"]),
+        ),
         ("thu", thu_attempt(&["thu:skipped-unsupported=99"])),
     ];
     assert_eq!(3, thu_skipped_count(Some("thu"), &attempts));
@@ -61,8 +64,7 @@ fn warning_text_formats_verbatim_zh_and_gates_on_type_and_count() {
 fn warning_text_en_locale_formats_english_single_point() {
     // 修复轮 1 F2: en locale 路径生效(values-en strings.xml:1195 逐字)。
     let attempts = vec![("thu", thu_attempt(&["thu:skipped-unsupported=2"]))];
-    let warning =
-        thu_parser_warning(Some("thu"), &attempts, "en").expect("en 路径同判据产文案");
+    let warning = thu_parser_warning(Some("thu"), &attempts, "en").expect("en 路径同判据产文案");
     assert_eq!(
         warning,
         "2 THU course entries were skipped because details were incomplete or the weeks or times are unsupported. Check the official timetable and add them manually."
@@ -92,11 +94,14 @@ fn red_banner_section_consumes_host_warning_first_in_order() {
         "#FF6750A4",
     )
     .unwrap();
-    let preview = sleepy_jw::pipeline::preview::create_import_preview(parsed, 0, "", &[], Vec::new(), "");
+    let preview =
+        sleepy_jw::pipeline::preview::create_import_preview(parsed, 0, "", &[], Vec::new(), "");
     let attempts = vec![("thu", thu_attempt(&["thu:skipped-unsupported=2"]))];
     let warning = thu_parser_warning(Some("thu"), &attempts, "zh-CN").unwrap();
-    let sections =
-        sleepy_app::screens::import::preview_ui::preview_sections_with_warning(&preview, Some(&warning));
+    let sections = sleepy_app::screens::import::preview_ui::preview_sections_with_warning(
+        &preview,
+        Some(&warning),
+    );
     assert_eq!(PreviewSectionKind::ParserWarning, sections[0].kind);
     assert_eq!("errorContainer", sections[0].container);
     assert_eq!(Some("onErrorContainer"), sections[0].fg);

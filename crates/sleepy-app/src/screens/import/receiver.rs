@@ -82,7 +82,9 @@ pub struct ImportReceiver {
 
 impl ImportReceiver {
     pub fn new() -> Self {
-        Self { pending: RefCell::new(None) }
+        Self {
+            pending: RefCell::new(None),
+        }
     }
 
     /// 文本投递 (ImportReceiverActivity :41-75): 空白/未知扩展名静默回主窗。
@@ -171,7 +173,10 @@ impl ImportByteSink for ImportReceiver {
             AssocRoute::BackupMigration => PendingPayload::BackupBytes(content.to_vec()),
             AssocRoute::NativeSchedule | AssocRoute::ScheduleText => {
                 // 与 Delivered 决策保持一致: lossy 解码后写槽 (基线 REPLACE 语义)。
-                PendingPayload::Text { route, text: String::from_utf8_lossy(content).into_owned() }
+                PendingPayload::Text {
+                    route,
+                    text: String::from_utf8_lossy(content).into_owned(),
+                }
             }
         };
         *self.pending.borrow_mut() = Some(payload);

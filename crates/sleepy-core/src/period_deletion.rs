@@ -35,7 +35,9 @@ pub fn delete_period_table_atomically(
     date: NaiveDate,
 ) -> Result<bool, String> {
     store.atomic(&mut |ops| {
-        let Some(period) = ops.get_period(id)? else { return Ok(false) };
+        let Some(period) = ops.get_period(id)? else {
+            return Ok(false);
+        };
         let tables = ops.get_bound_tables(id)?;
         // 放弃未保存编辑器时不得删除已被其他课表采用的作息。
         if only_if_unbound && !tables.is_empty() {

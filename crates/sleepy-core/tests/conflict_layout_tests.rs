@@ -4,7 +4,7 @@
 //! ConflictCard.kt:240-245/289-324/350-378 纯几何(Dp 以 f32 表达)。
 
 use sleepy_core::conflict::{
-    conflict_card_rect_frac, conflict_cluster_key, conflict_mark_rect_frac, cluster_y_offset,
+    cluster_y_offset, conflict_card_rect_frac, conflict_cluster_key, conflict_mark_rect_frac,
     find_clusters, primary_order, prune_conflict_default_top, ConflictVariant,
 };
 use sleepy_core::model::Course;
@@ -44,9 +44,16 @@ fn detail_sheet_path_raw_rows_no_false_cluster_for_disjoint_times() {
     let morning = c(1, 1, 1, 2, true, "08:20", "09:05");
     let b = c(2, 1, 1, 2, true, "16:40", "16:50");
     let by_time = find_clusters(&[morning.clone(), b.clone()], Some(TJ));
-    assert!(by_time.is_empty(), "时间零交集的 ownTime 课对不得成簇(详情页/今日页路径)");
+    assert!(
+        by_time.is_empty(),
+        "时间零交集的 ownTime 课对不得成簇(详情页/今日页路径)"
+    );
     let by_node = find_clusters(&[morning, b], None);
-    assert_eq!(1, by_node.len(), "节点域对照: 同节点区间会成簇(旧路径误报本体)");
+    assert_eq!(
+        1,
+        by_node.len(),
+        "节点域对照: 同节点区间会成簇(旧路径误报本体)"
+    );
 }
 
 #[test]
@@ -54,7 +61,11 @@ fn detail_sheet_path_real_overlap_still_clusters() {
     let reg = c(1, 1, 8, 1, false, "", "");
     let b = c(2, 1, 8, 1, true, "16:40", "16:50");
     let clusters = find_clusters(&[reg, b], Some(TJ));
-    assert_eq!(1, clusters.len(), "16:40-16:50 与 16:00-16:45 重叠 5 分钟 → 成簇");
+    assert_eq!(
+        1,
+        clusters.len(),
+        "16:40-16:50 与 16:00-16:45 重叠 5 分钟 → 成簇"
+    );
 }
 
 #[test]
@@ -96,7 +107,11 @@ fn frac_rect_stack_bottom_card_bounded_to_weighted_own_interval() {
     );
     let own_h = row_h * span - gap_h;
     let h = own_h - inset;
-    assert!((r.height - h).abs() < 1e-3, "底卡高度 = 加权自身时长 - inset: {}", r.height);
+    assert!(
+        (r.height - h).abs() < 1e-3,
+        "底卡高度 = 加权自身时长 - inset: {}",
+        r.height
+    );
     assert!(
         ((r.y + r.height) - (row_h * (9.0 - min_start_row) - gap_h)).abs() < 1e-3,
         "底卡下缘贴自身加权区间底(节9 行底 = 加权 2.0 行处)"
@@ -108,16 +123,73 @@ fn frac_rect_stack_bottom_card_bounded_to_weighted_own_interval() {
 #[test]
 fn frac_rect_top_stack_and_rail_and_full_forms() {
     // 顶卡 STACK: 锚左上, 宽高各缩 inset
-    let top = conflict_card_rect_frac(2.0, 3.0, true, ConflictVariant::Stack, 100.0, 58.0, 4.0, 1.0, 7.0, None, None);
-    assert_eq!((0.0, 58.0, 93.0, 58.0 * 3.0 - 4.0 - 7.0), (top.x, top.y, top.width, top.height));
+    let top = conflict_card_rect_frac(
+        2.0,
+        3.0,
+        true,
+        ConflictVariant::Stack,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        None,
+        None,
+    );
+    assert_eq!(
+        (0.0, 58.0, 93.0, 58.0 * 3.0 - 4.0 - 7.0),
+        (top.x, top.y, top.width, top.height)
+    );
     // 顶卡 RAIL: 右缘收窄, 高不缩
-    let rail = conflict_card_rect_frac(2.0, 3.0, true, ConflictVariant::Rail, 100.0, 58.0, 4.0, 1.0, 7.0, None, None);
-    assert_eq!((0.0, 93.0, 58.0 * 3.0 - 4.0), (rail.x, rail.width, rail.height));
+    let rail = conflict_card_rect_frac(
+        2.0,
+        3.0,
+        true,
+        ConflictVariant::Rail,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        None,
+        None,
+    );
+    assert_eq!(
+        (0.0, 93.0, 58.0 * 3.0 - 4.0),
+        (rail.x, rail.width, rail.height)
+    );
     // 非顶 RAIL / FOLD / NONE: 全宽全高
-    let full = conflict_card_rect_frac(2.0, 3.0, false, ConflictVariant::Rail, 100.0, 58.0, 4.0, 1.0, 7.0, None, None);
-    assert_eq!((0.0, 100.0, 58.0 * 3.0 - 4.0), (full.x, full.width, full.height));
+    let full = conflict_card_rect_frac(
+        2.0,
+        3.0,
+        false,
+        ConflictVariant::Rail,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        None,
+        None,
+    );
+    assert_eq!(
+        (0.0, 100.0, 58.0 * 3.0 - 4.0),
+        (full.x, full.width, full.height)
+    );
     // 高度下限 rowH * 0.3
-    let tiny = conflict_card_rect_frac(1.0, 0.1, false, ConflictVariant::None, 100.0, 58.0, 4.0, 1.0, 7.0, None, None);
+    let tiny = conflict_card_rect_frac(
+        1.0,
+        0.1,
+        false,
+        ConflictVariant::None,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        None,
+        None,
+    );
     assert_eq!(58.0 * 0.3 - 4.0, tiny.height);
 }
 
@@ -125,30 +197,97 @@ fn frac_rect_top_stack_and_rail_and_full_forms() {
 fn frac_rect_weighted_span_callback_overrides_bare_row_height() {
     // spanDpOf: 行差按分钟加权换算 dp(与外层 yOfRows 同一真值)
     let span = |from: f32, to: f32| (to - from) * 40.0;
-    let r = conflict_card_rect_frac(2.5, 1.0, false, ConflictVariant::Stack, 100.0, 58.0, 4.0, 1.0, 7.0, Some(&span), None);
-    assert_eq!((2.5 - 1.0) * 40.0 + 7.0, r.y, "y 走加权 span, x/y 锚自身区间");
+    let r = conflict_card_rect_frac(
+        2.5,
+        1.0,
+        false,
+        ConflictVariant::Stack,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        Some(&span),
+        None,
+    );
+    assert_eq!(
+        (2.5 - 1.0) * 40.0 + 7.0,
+        r.y,
+        "y 走加权 span, x/y 锚自身区间"
+    );
     // contentSpanDpOf 优先于 spanDpOf 决定高度, 位置仍走 spanDpOf
     let content = |from: f32, to: f32| (to - from) * 30.0;
-    let r2 = conflict_card_rect_frac(2.5, 1.0, false, ConflictVariant::Stack, 100.0, 58.0, 4.0, 1.0, 7.0, Some(&span), Some(&content));
+    let r2 = conflict_card_rect_frac(
+        2.5,
+        1.0,
+        false,
+        ConflictVariant::Stack,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        7.0,
+        Some(&span),
+        Some(&content),
+    );
     assert_eq!(30.0 - 4.0 - 7.0, r2.height);
     assert_eq!((2.5 - 1.0) * 40.0 + 7.0, r2.y);
 }
 
 #[test]
 fn mark_rect_anchors_own_interval_bottom_right_36dp_square() {
-    let r = conflict_mark_rect_frac(2.0, 2.0, ConflictVariant::Stack, 100.0, 58.0, 4.0, 1.0, 58.0 * 4.0, 7.0, None, None);
+    let r = conflict_mark_rect_frac(
+        2.0,
+        2.0,
+        ConflictVariant::Stack,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        58.0 * 4.0,
+        7.0,
+        None,
+        None,
+    );
     let own_h = 58.0 * 2.0 - 4.0;
     assert_eq!(36.0, r.width, "16 + 20 = 36dp 见方");
     assert_eq!(36.0, r.height);
     assert_eq!(100.0 - 36.0, r.x);
     assert_eq!(58.0 + own_h - 36.0, r.y);
     // side 超课高时压回课高
-    let small = conflict_mark_rect_frac(1.0, 0.2, ConflictVariant::Rail, 100.0, 58.0, 4.0, 1.0, 300.0, 7.0, None, None);
+    let small = conflict_mark_rect_frac(
+        1.0,
+        0.2,
+        ConflictVariant::Rail,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        300.0,
+        7.0,
+        None,
+        None,
+    );
     let own_h_small = (58.0 * 0.2f32).max(58.0 * 0.3) - 4.0;
     assert_eq!(own_h_small, small.width);
     // FOLD/NONE → 零矩形
-    let zero = conflict_mark_rect_frac(2.0, 2.0, ConflictVariant::Fold, 100.0, 58.0, 4.0, 1.0, 200.0, 7.0, None, None);
-    assert_eq!((0.0, 0.0, 0.0, 0.0), (zero.x, zero.y, zero.width, zero.height));
+    let zero = conflict_mark_rect_frac(
+        2.0,
+        2.0,
+        ConflictVariant::Fold,
+        100.0,
+        58.0,
+        4.0,
+        1.0,
+        200.0,
+        7.0,
+        None,
+        None,
+    );
+    assert_eq!(
+        (0.0, 0.0, 0.0, 0.0),
+        (zero.x, zero.y, zero.width, zero.height)
+    );
 }
 
 #[test]
@@ -156,7 +295,10 @@ fn cluster_y_offset_is_negative_or_zero_toward_min_start_row() {
     // issue#146: 主分支与兜底必须同号(向上)
     assert_eq!(58.0 * (7.0 - 8.5), cluster_y_offset(58.0, 8.5, 7.0, None));
     let span = |from: f32, to: f32| (to - from) * 40.0;
-    assert_eq!((7.0 - 8.5) * 40.0, cluster_y_offset(58.0, 8.5, 7.0, Some(&span)));
+    assert_eq!(
+        (7.0 - 8.5) * 40.0,
+        cluster_y_offset(58.0, 8.5, 7.0, Some(&span))
+    );
     assert_eq!(0.0, cluster_y_offset(58.0, 7.0, 7.0, None));
 }
 
@@ -173,7 +315,10 @@ fn node_domain_transitive_chain_and_cross_day_isolation() {
     let clusters = find_clusters(&[a, b, d, other_day, lonely], None);
     assert_eq!(1, clusters.len());
     assert_eq!(1, clusters[0].day);
-    assert_eq!(vec![1i64, 2, 3], clusters[0].courses.iter().map(|x| x.id).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1i64, 2, 3],
+        clusters[0].courses.iter().map(|x| x.id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -182,10 +327,16 @@ fn cluster_members_sorted_by_primary_order_step_desc_then_node_then_id() {
     let short_a = c(2, 1, 1, 2, false, "", "");
     let short_b = c(1, 1, 1, 2, false, "", "");
     let clusters = find_clusters(&[short_a.clone(), long.clone(), short_b.clone()], None);
-    assert_eq!(vec![9i64, 1, 2], clusters[0].courses.iter().map(|x| x.id).collect::<Vec<_>>());
     assert_eq!(
         vec![9i64, 1, 2],
-        primary_order(&[short_a.clone(), long.clone(), short_b.clone()]).iter().map(|x| x.id).collect::<Vec<_>>()
+        clusters[0].courses.iter().map(|x| x.id).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec![9i64, 1, 2],
+        primary_order(&[short_a.clone(), long.clone(), short_b.clone()])
+            .iter()
+            .map(|x| x.id)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -211,7 +362,11 @@ fn cluster_key_formula_is_day_start_step_of_first_member() {
     let reg = c(1, 5, 8, 3, false, "", "");
     let b = c(2, 5, 8, 1, false, "", "");
     let clusters = find_clusters(&[reg, b], None);
-    assert_eq!("5:8:3", conflict_cluster_key(&clusters[0]), "主序最前(step 最大)为锚");
+    assert_eq!(
+        "5:8:3",
+        conflict_cluster_key(&clusters[0]),
+        "主序最前(step 最大)为锚"
+    );
 }
 
 #[test]
@@ -229,5 +384,8 @@ fn prune_drops_dead_rep_and_dead_key_keeps_live_pair() {
     assert_eq!(1, pruned.len());
     assert_eq!(Some(&2), pruned.get("1:8:1"));
     assert!(prune_conflict_default_top(&stored2, &[reg.clone(), b.clone()], Some(TJ)).is_empty());
-    assert!(prune_conflict_default_top(&stored, &[], Some(TJ)).is_empty(), "课程清空 → 全删");
+    assert!(
+        prune_conflict_default_top(&stored, &[], Some(TJ)).is_empty(),
+        "课程清空 → 全删"
+    );
 }

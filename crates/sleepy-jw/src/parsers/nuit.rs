@@ -21,13 +21,17 @@ fn content(v: Option<&Value>) -> Option<String> {
 }
 
 fn string_of(map: &Map<String, Value>, key: &str) -> String {
-    content(map.get(key)).map(|s| c::trim(&s).to_string()).unwrap_or_default()
+    content(map.get(key))
+        .map(|s| c::trim(&s).to_string())
+        .unwrap_or_default()
 }
 
 /// appointments: 每个完整四字段前缀命中, 段 = 本命中起点到下一命中起点(或串尾),
 /// trimStart(',', '，') 再 trim。
 fn appointments(details: &str) -> Vec<String> {
-    let re = c::java_regex(r"(?:^|[,，])\s*([0-9][^/]*?)/\s*星期[一二三四五六日]\s*/\s*第\d+节-第\d+节\s*/\s*[^/]+?\[主讲]\s*/");
+    let re = c::java_regex(
+        r"(?:^|[,，])\s*([0-9][^/]*?)/\s*星期[一二三四五六日]\s*/\s*第\d+节-第\d+节\s*/\s*[^/]+?\[主讲]\s*/",
+    );
     let starts: Vec<usize> = re.find_iter(details).flatten().map(|m| m.start()).collect();
     starts
         .iter()
@@ -44,13 +48,18 @@ fn parse_weeks(text: &str) -> Vec<i32> {
     school_week_ranges(&stripped, false)
         .into_iter()
         .flat_map(|(first, last, parity)| {
-            (first..=last).filter(move |w| parity == 0 || w % 2 == parity % 2).collect::<Vec<_>>()
+            (first..=last)
+                .filter(move |w| parity == 0 || w % 2 == parity % 2)
+                .collect::<Vec<_>>()
         })
         .collect()
 }
 
 fn parse_detail(name: &str, detail: &str) -> Vec<Course> {
-    let Some(m) = c::match_entire(r"(.+?)\s*/\s*星期([一二三四五六日])\s*/\s*第(\d+)节-第(\d+)节\s*/\s*(.+?)\[主讲\]\s*/\s*(.+)", c::trim(detail)) else {
+    let Some(m) = c::match_entire(
+        r"(.+?)\s*/\s*星期([一二三四五六日])\s*/\s*第(\d+)节-第(\d+)节\s*/\s*(.+?)\[主讲\]\s*/\s*(.+)",
+        c::trim(detail),
+    ) else {
         return Vec::new();
     };
     let weeks = parse_weeks(&m[1]);
@@ -64,14 +73,23 @@ fn parse_detail(name: &str, detail: &str) -> Vec<Course> {
         "日" => 7,
         _ => return Vec::new(),
     };
-    let Some(start) = c::to_int(&m[3]) else { return Vec::new() };
-    let Some(end) = c::to_int(&m[4]) else { return Vec::new() };
-    if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&start) || !(start..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&end) {
+    let Some(start) = c::to_int(&m[3]) else {
+        return Vec::new();
+    };
+    let Some(end) = c::to_int(&m[4]) else {
+        return Vec::new();
+    };
+    if !(1..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&start)
+        || !(start..=EXPLICIT_SCHEDULE_RESOURCE_BOUND).contains(&end)
+    {
         return Vec::new();
     }
     let teacher = c::trim(&m[5]);
     let room = c::trim(&m[6]);
-    weeks.into_iter().map(|week| Course::new(name, room, teacher, day, start, end, week, week)).collect()
+    weeks
+        .into_iter()
+        .map(|week| Course::new(name, room, teacher, day, start, end, week, week))
+        .collect()
 }
 
 pub fn generate(source: &str) -> Vec<Course> {
@@ -83,7 +101,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     };
     let mut out = Vec::new();
     for element in rows {
-        let Some(o) = element.as_object() else { continue };
+        let Some(o) = element.as_object() else {
+            continue;
+        };
         let name = string_of(o, "courseName");
         let details = string_of(o, "classDateAndPlace");
         if c::is_blank(&name) || c::is_blank(&details) {
@@ -120,4 +140,3 @@ pub fn matched_features(source: &str) -> Vec<String> {
     }
     out
 }
-

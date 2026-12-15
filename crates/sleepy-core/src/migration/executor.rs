@@ -101,7 +101,10 @@ pub fn export(
     }
     let manifest = Manifest {
         created_at,
-        modules: payloads.keys().map(|m| m.entry_name().to_string()).collect(),
+        modules: payloads
+            .keys()
+            .map(|m| m.entry_name().to_string())
+            .collect(),
         ..Default::default()
     };
     let bytes = package::write(&payloads, created_at)?;
@@ -182,7 +185,11 @@ pub fn import(
                     codec::apply(local, file_snapshot, mode == ImportMode::Merge);
                 }
                 counts.pref_files += snapshot.files.len();
-                counts.pref_keys += snapshot.files.values().map(|f| f.entries.len()).sum::<usize>();
+                counts.pref_keys += snapshot
+                    .files
+                    .values()
+                    .map(|f| f.entries.len())
+                    .sum::<usize>();
                 applied.push(module);
             }
             MigrationModule::Credentials => continue, // 未知历史内容, 忽略

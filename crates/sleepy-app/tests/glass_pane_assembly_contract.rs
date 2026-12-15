@@ -7,9 +7,9 @@ use sleepy_glass::contour::{
     capsule_continuous_path, LiquidGlassCornerRadii, LiquidGlassExactContour, OutlinePath,
 };
 use sleepy_glass::material::{Color, LiquidGlassGlow, LiquidGlassRim, LiquidGlassStyle};
+use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_glass::pipeline::uniforms::{ContourInput, HeadInput};
 use sleepy_glass::pipeline::wire::{fallback_uniform, uniform_bytes, FallbackInput};
-use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_glass::shader::GlassUniforms;
 
 fn head_input() -> HeadInput {
@@ -29,7 +29,11 @@ fn head_input() -> HeadInput {
     }
 }
 
-fn contour_input<'a>(outline: &'a OutlinePath, exact: &'a [LiquidGlassExactContour], rim: &'a LiquidGlassRim) -> ContourInput<'a> {
+fn contour_input<'a>(
+    outline: &'a OutlinePath,
+    exact: &'a [LiquidGlassExactContour],
+    rim: &'a LiquidGlassRim,
+) -> ContourInput<'a> {
     ContourInput {
         size_dp: [150.0, 31.0],
         corners: LiquidGlassCornerRadii::uniform(15.5),
@@ -52,7 +56,11 @@ fn android_assembled_uniforms_carry_head_and_contour() {
     let outline = OutlinePath::new(capsule_continuous_path(size()).unwrap());
     let exact = LiquidGlassExactContour::from_path(&outline).unwrap();
     let rim = LiquidGlassRim::sheet();
-    let u = assemble_full_pane_uniforms(&head_input(), &contour_input(&outline, std::slice::from_ref(&exact), &rim), &style);
+    let u = assemble_full_pane_uniforms(
+        &head_input(),
+        &contour_input(&outline, std::slice::from_ref(&exact), &rim),
+        &style,
+    );
     // head 段。
     assert_eq!(u.u_frame, [-23.5, -47.0, 0.5, 0.5]);
     assert_eq!(u.u_corners, [15.5; 4]);
@@ -76,7 +84,11 @@ fn android_pane_callback_carries_full_contour_uniforms() {
     let outline = OutlinePath::new(capsule_continuous_path(size()).unwrap());
     let exact = LiquidGlassExactContour::from_path(&outline).unwrap();
     let rim = LiquidGlassRim::sheet();
-    let u = assemble_full_pane_uniforms(&head_input(), &contour_input(&outline, std::slice::from_ref(&exact), &rim), &style);
+    let u = assemble_full_pane_uniforms(
+        &head_input(),
+        &contour_input(&outline, std::slice::from_ref(&exact), &rim),
+        &style,
+    );
     let fallback = fallback_uniform(
         &FallbackInput {
             origin_px: [47.0, 94.0],
@@ -112,9 +124,17 @@ fn android_assembly_equals_manual_two_stage_fill() {
     let outline = OutlinePath::new(capsule_continuous_path(size()).unwrap());
     let exact = LiquidGlassExactContour::from_path(&outline).unwrap();
     let rim = LiquidGlassRim::sheet();
-    let assembled = assemble_full_pane_uniforms(&head_input(), &contour_input(&outline, std::slice::from_ref(&exact), &rim), &style);
+    let assembled = assemble_full_pane_uniforms(
+        &head_input(),
+        &contour_input(&outline, std::slice::from_ref(&exact), &rim),
+        &style,
+    );
     let mut manual: GlassUniforms = unsafe { core::mem::zeroed() };
     fill_head(&mut manual, &head_input(), &style);
-    fill_contour(&mut manual, &contour_input(&outline, std::slice::from_ref(&exact), &rim), &style);
+    fill_contour(
+        &mut manual,
+        &contour_input(&outline, std::slice::from_ref(&exact), &rim),
+        &style,
+    );
     assert_eq!(uniform_bytes(&assembled), uniform_bytes(&manual));
 }

@@ -19,6 +19,7 @@ use sleepy_app::host::prefs_bridge::HostPrefsSnapshot;
 use sleepy_app::host::session::ShellHostState;
 use sleepy_app::host::window::window_logical_size;
 use sleepy_app::host::wiring::{decide_shell_frame, handle_esc, EscOutcome, ShellFrameDecision};
+use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::import::{show_draft_box, show_import_entry};
 use sleepy_app::render::manage::{
     show_all_tables, show_course_list, show_edit_table_form, show_period_tables, TablesPageAction,
@@ -35,9 +36,7 @@ use sleepy_app::render::settings::{
     show_reminder_page, show_settings_row, show_widget_page,
 };
 use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
-use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::strings::resolve_string;
-use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
@@ -50,6 +49,7 @@ use sleepy_app::screens::mine::settings::display::{
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot;
+use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 use sleepy_app::screens::today::detail::{course_detail, detail_time_string, CourseDetailSheet};
 use sleepy_app::screens::today::model::build_today_view_model;
 use sleepy_app::screens::widgets::gallery::{build_gallery_rows, GalleryInteraction};
@@ -156,7 +156,9 @@ fn main() -> eframe::Result {
             if let Some(path) = std::env::args().nth(1) {
                 if let Ok(bytes) = std::fs::read(&path) {
                     let route = sleepy_app::desktop::file_assoc::decide_open(&path);
-                    if let sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(route) = route {
+                    if let sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(route) =
+                        route
+                    {
                         let payload = sleepy_app::desktop::import_seam::encode_import_payload_bytes(
                             route, &bytes,
                         );
@@ -173,7 +175,10 @@ fn main() -> eframe::Result {
             // 锁与通道都不可用: 降级单进程直启(不崩启动)。
         }
     }
-    let waiter_stop = if matches!(launch, Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary)) {
+    let waiter_stop = if matches!(
+        launch,
+        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary)
+    ) {
         Some(sleepy_app::desktop::single_instance::spawn_instance_waiter(
             backend.clone(),
             channel_tx,
@@ -193,7 +198,8 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
             // 启动快照: typed getter 崩溃语义单点; 打开失败回纯内存默认 (不崩启动)。
-            let store = JsonFilePrefs::open(PREFS_FILE).unwrap_or_else(|_| JsonFilePrefs::in_memory());
+            let store =
+                JsonFilePrefs::open(PREFS_FILE).unwrap_or_else(|_| JsonFilePrefs::in_memory());
             let prefs = AppPrefs::new(store);
             // 玻璃管线初始化 (render-1 义务2): wgpu 渲染状态存在时创建
             // GlassHostState 并注入 callback_resources (glass-3 契约);
@@ -254,7 +260,8 @@ struct ShellApp {
     /// (外呼只在 main() 生产路径发生, 测试构造零网络)。
     update_notice: sleepy_app::host::update_notice::UpdateNoticeHost,
     /// D6: 后台拉取结果管道(生产 main() 起线程, 帧泵 drain; 测试恒 None)。
-    update_check_rx: Option<std::sync::mpsc::Receiver<Option<sleepy_app::screens::mine::update::UpdateInfo>>>,
+    update_check_rx:
+        Option<std::sync::mpsc::Receiver<Option<sleepy_app::screens::mine::update::UpdateInfo>>>,
     dock_seam: DockOverlaySeam,
     clock: SystemBootClock,
     production_clock: ProductionClock,
@@ -356,7 +363,8 @@ struct ShellApp {
     import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
     // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
     instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
-    channel_rx: Option<std::sync::mpsc::Receiver<sleepy_app::desktop::single_instance::ChannelMessage>>,
+    channel_rx:
+        Option<std::sync::mpsc::Receiver<sleepy_app::desktop::single_instance::ChannelMessage>>,
     // 通道 backup 载荷暂存(消费点 = backup_chain.stage_import_bytes)。
     pending_backup_bytes: Option<Vec<u8>>,
     /// 义务 11: 备份恢复链状态机(BackupScreen migrationBusy/pending/弹窗/toast)。
@@ -544,7 +552,8 @@ impl ShellApp {
             &repo.prefs().get_update_notice_dismissed_version(),
         );
         let host = ShellHostState::new(&snapshot.start_view);
-        let schedule_view_mode = sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
+        let schedule_view_mode =
+            sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
         Self {
             repo,
@@ -581,7 +590,9 @@ impl ShellApp {
             import_parsed: None,
             import_target_table_id: 0,
             import_preview: None,
-            preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState::new(0),
+            preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState::new(
+                0,
+            ),
             import_effective_type: None,
             import_parse_attempts: Vec::new(),
             confirmed_start_date: String::new(),
@@ -790,23 +801,40 @@ impl ShellApp {
     /// FloatOccurrenceHandler.move(起拖页 resolve → 目标格) → saveOccurrence,
     /// saved → dismiss / 否决 → spring_float_back(C 契约)。
     fn handle_float_dropped(
-        &mut self, decision: sleepy_app::screens::schedule::float_drag::FloatCommitDecision,
+        &mut self,
+        decision: sleepy_app::screens::schedule::float_drag::FloatCommitDecision,
     ) {
         use sleepy_app::screens::schedule::float_drag::FloatCommitDecision as D;
         let (day, node, step) = match decision {
-            D::Submit { day, start_node, step, .. } => (day, start_node, step),
+            D::Submit {
+                day,
+                start_node,
+                step,
+                ..
+            } => (day, start_node, step),
             // Noop(轻点不提交不弹回)/Dismiss(原位收层)/SpringBack(弹回)
             // 已在 commit_float_drop 内处置, 宿主零追加动作。
             _ => return,
         };
-        let Some(projected) = self.float_state.course.clone() else { return };
-        let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+        let Some(projected) = self.float_state.course.clone() else {
+            return;
+        };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else {
+            return;
+        };
         let week = self.float_state.week;
         let source_week = self.float_state.origin_week;
-        let mut handler = sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+        let mut handler =
+            sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
         handler.start_move(
-            &mut self.repo, &projected, week, day, node, step,
-            sleepy_app::screens::edit::float_occurrence::FloatEditIntent::Move, source_week,
+            &mut self.repo,
+            &projected,
+            week,
+            day,
+            node,
+            step,
+            sleepy_app::screens::edit::float_occurrence::FloatEditIntent::Move,
+            source_week,
         );
         self.float_handler = Some(handler);
         self.float_span_mode = false;
@@ -816,24 +844,41 @@ impl ShellApp {
     /// 修复轮 1: 浮卡「调整本次/删除本次」入口(基线浮框菜单 OccurrenceEditor)。
     /// 悬停/点击浮卡即开菜单态; startInEdit=true 直接表单态。
     fn open_occurrence_editor_from_float(&mut self, start_in_edit: bool) {
-        let Some(course) = self.float_state.course.clone() else { return };
-        let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+        let Some(course) = self.float_state.course.clone() else {
+            return;
+        };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else {
+            return;
+        };
         let week = self.float_state.week;
-        let display_date = sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
+        let display_date =
+            sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
         let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
-        let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(&course, display_date, &transfers)
-        else { return };
+        let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(
+            &course,
+            display_date,
+            &transfers,
+        ) else {
+            return;
+        };
         self.occurrence_editor = Some(
-            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(occ, table, start_in_edit),
+            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(
+                occ,
+                table,
+                start_in_edit,
+            ),
         );
     }
 
     /// OccurrenceEditor 帧动作分派(菜单态/表单态/对话框回答)。
     fn handle_occurrence_edit_action(
-        &mut self, action: sleepy_app::render::edit_paint::OccurrenceEditAction,
+        &mut self,
+        action: sleepy_app::render::edit_paint::OccurrenceEditAction,
     ) {
         use sleepy_app::render::edit_paint::OccurrenceEditAction as A;
-        let Some(mut editor) = self.occurrence_editor.take() else { return };
+        let Some(mut editor) = self.occurrence_editor.take() else {
+            return;
+        };
         match action {
             A::Dismiss => {
                 self.occurrence_editor = None;
@@ -866,14 +911,25 @@ impl ShellApp {
             PendingResizeOutcome::Noop => {}
             PendingResizeOutcome::Dismiss => self.float_state.dismiss(),
             PendingResizeOutcome::Submit { day, node, step } => {
-                let Some(course) = self.float_state.course.clone() else { return };
-                let Some(table) = self.pipeline.effective_current_table().cloned() else { return };
+                let Some(course) = self.float_state.course.clone() else {
+                    return;
+                };
+                let Some(table) = self.pipeline.effective_current_table().cloned() else {
+                    return;
+                };
                 let week = self.float_state.week;
                 let origin_week = self.float_state.origin_week;
-                let mut handler = sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+                let mut handler =
+                    sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
                 handler.start_move(
-                    &mut self.repo, &course, week, day, node, step,
-                    sleepy_app::screens::edit::float_occurrence::FloatEditIntent::SpanResize, origin_week,
+                    &mut self.repo,
+                    &course,
+                    week,
+                    day,
+                    node,
+                    step,
+                    sleepy_app::screens::edit::float_occurrence::FloatEditIntent::SpanResize,
+                    origin_week,
                 );
                 self.float_handler = Some(handler);
                 self.float_span_mode = true;
@@ -884,7 +940,9 @@ impl ShellApp {
 
     /// span 提交链收口: saved → 收层 / 否决 → revert_span(D 契约, 与 C 的 spring 区分)。
     fn pump_float_handler_span(&mut self) {
-        let Some(handler) = self.float_handler.as_ref() else { return };
+        let Some(handler) = self.float_handler.as_ref() else {
+            return;
+        };
         if let Some(outcome) = handler.outcome() {
             use sleepy_app::screens::edit::float_occurrence::Outcome;
             match outcome {
@@ -904,7 +962,9 @@ impl ShellApp {
 
     /// 浮卡管线推进: 无挂起(几何未变/NOT_FOUND)立即收口; 有挂起等对话框回答。
     fn pump_float_handler(&mut self) {
-        let Some(handler) = self.float_handler.as_ref() else { return };
+        let Some(handler) = self.float_handler.as_ref() else {
+            return;
+        };
         if let Some(outcome) = handler.outcome() {
             use sleepy_app::screens::edit::float_occurrence::Outcome;
             match outcome {
@@ -950,7 +1010,9 @@ impl ShellApp {
     /// onUpdateFromJw 宿主消费: 打开导入壳并注入目标表(WebView 登录
     /// 平台面归 CI; 更新 diff 链归 jw 批, 本层只落路由与目标语境)。
     fn start_jw_update(&mut self, table_id: i64) {
-        let Some(req) = self.jw_update_request(table_id) else { return };
+        let Some(req) = self.jw_update_request(table_id) else {
+            return;
+        };
         // 义务 4: 第二重置点(remember :207-208/:211 随新 Activity 重建);
         // selectedSchool = 更新源学校(:826 parsedSchool ?: selectedSchool 兜底)。
         self.last_capture_result = None;
@@ -975,7 +1037,9 @@ impl ShellApp {
     /// 复制确认(AllTablesScreen.kt:318-329): duplicateTable 单点,
     /// newId>0 才关弹窗; 成功后重跑装载链(表集合变更)。
     fn confirm_copy(&mut self) {
-        let Some(dialog) = self.copy_dialog.clone() else { return };
+        let Some(dialog) = self.copy_dialog.clone() else {
+            return;
+        };
         let result = sleepy_app::screens::manage::tables::confirm_table_copy(
             &mut self.repo,
             dialog.source_id,
@@ -995,7 +1059,9 @@ impl ShellApp {
     /// 错误提示/确定(非空白且不撞名才可点)/取消。桌面经典形态浮层,
     /// 玻璃光学分支归 CI(与详情弹层同款 Area+Frame)。
     fn paint_copy_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(dialog) = self.copy_dialog.as_mut() else { return };
+        let Some(dialog) = self.copy_dialog.as_mut() else {
+            return;
+        };
         let candidate = sleepy_app::screens::manage::tables::table_copy_candidate(&dialog.name);
         let taken = sleepy_app::screens::manage::tables::table_copy_name_taken(
             &candidate,
@@ -1014,16 +1080,30 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("all_tables_duplicate"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(
+                                ui,
+                                &resolve_string("all_tables_duplicate"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
                             ui.label(resolve_string("edit_table_name"));
                             ui.add(egui::TextEdit::singleline(&mut dialog.name));
                             if taken {
-                                styled_label(ui, &resolve_string("period_table_name_taken"), TypeToken::BodySmall, scheme.error);
+                                styled_label(
+                                    ui,
+                                    &resolve_string("period_table_name_taken"),
+                                    TypeToken::BodySmall,
+                                    scheme.error,
+                                );
                             }
                             ui.horizontal(|ui| {
                                 // confirmEnabled = name 非空白 && !nameTaken(:43)。
-                                let enabled = !sleepy_core::format::kotlin_is_blank(&candidate) && !taken;
-                                if ui.add_enabled(enabled, egui::Button::new(resolve_string("ok"))).clicked() {
+                                let enabled =
+                                    !sleepy_core::format::kotlin_is_blank(&candidate) && !taken;
+                                if ui
+                                    .add_enabled(enabled, egui::Button::new(resolve_string("ok")))
+                                    .clicked()
+                                {
                                     confirm = true;
                                 }
                                 if ui.button(resolve_string("cancel")).clicked() {
@@ -1092,13 +1172,27 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("settings_migration_import_dialog_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            styled_label(ui, &resolve_string("settings_migration_import_dialog_text"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("settings_migration_import_dialog_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            styled_label(
+                                ui,
+                                &resolve_string("settings_migration_import_dialog_text"),
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
                             let mut button = |ui: &mut egui::Ui, action: ImportAction| {
                                 let label = match action {
                                     ImportAction::Cancel => resolve_string("cancel"),
-                                    ImportAction::Merge => resolve_string("settings_migration_import_merge"),
-                                    ImportAction::Overwrite => resolve_string("settings_migration_import_overwrite"),
+                                    ImportAction::Merge => {
+                                        resolve_string("settings_migration_import_merge")
+                                    }
+                                    ImportAction::Overwrite => {
+                                        resolve_string("settings_migration_import_overwrite")
+                                    }
                                 };
                                 if ui.button(label).clicked() {
                                     picked = Some(action);
@@ -1132,7 +1226,9 @@ impl ShellApp {
     /// 义务 11: confirm_import 宿主装配 + 成功后重跑装载链与 prefs 重读
     /// (基线 StateFlow 自动重组的桌面显式对位)。
     fn run_backup_import(&mut self, mode: sleepy_core::migration::executor::ImportMode) {
-        let result = self.backup_chain.confirm_import(mode, &mut self.repo, &mut self.prefs_files);
+        let result = self
+            .backup_chain
+            .confirm_import(mode, &mut self.repo, &mut self.prefs_files);
         if result.is_some() {
             let _ = self.prefs_files.persist_all();
             self.reload_data();
@@ -1165,11 +1261,12 @@ impl ShellApp {
         scheme: &WakeUpColorScheme,
         settings_style: SettingsStyle,
     ) {
-        use sleepy_app::screens::mine::backup_host::{webdav_card_row_action, WebDavCardAction};
         use sleepy_app::screens::mine::backup_form::WebDavCardRow;
+        use sleepy_app::screens::mine::backup_host::{webdav_card_row_action, WebDavCardAction};
         let busy = self.backup_chain.migration_busy() || self.backup_chain.webdav_busy();
         let settings = self.webdav.as_ref().and_then(|h| h.settings.clone());
-        let rows = sleepy_app::screens::mine::backup_form::webdav_card_rows(settings.as_ref(), busy);
+        let rows =
+            sleepy_app::screens::mine::backup_form::webdav_card_rows(settings.as_ref(), busy);
         let mut clicked: Option<WebDavCardAction> = None;
         egui::Frame::new()
             .fill(scheme.surface_container)
@@ -1180,15 +1277,27 @@ impl ShellApp {
                         WebDavCardRow::Title { subtitle } => {
                             // 标题行: webdav_section_title + 副标题(:74-76/:124-133)。
                             if sleepy_app::render::settings::show_settings_row(
-                                ui, scheme, settings_style, "webdav_section_title",
-                                Some(subtitle), true, false, false, false,
+                                ui,
+                                scheme,
+                                settings_style,
+                                "webdav_section_title",
+                                Some(subtitle),
+                                true,
+                                false,
+                                false,
+                                false,
                             ) {
                                 clicked = webdav_card_row_action(settings.as_ref(), busy, index);
                             }
                             continue;
                         }
                         WebDavCardRow::ReentryNotice => {
-                            styled_label(ui, &resolve_string("webdav_password_reentry_notice"), TypeToken::BodySmall, scheme.error);
+                            styled_label(
+                                ui,
+                                &resolve_string("webdav_password_reentry_notice"),
+                                TypeToken::BodySmall,
+                                scheme.error,
+                            );
                             continue;
                         }
                         WebDavCardRow::Upload { enabled, working } => {
@@ -1204,7 +1313,15 @@ impl ShellApp {
                         }
                     };
                     if sleepy_app::render::settings::show_settings_row(
-                        ui, scheme, settings_style, &title, None, enabled, false, false, false,
+                        ui,
+                        scheme,
+                        settings_style,
+                        &title,
+                        None,
+                        enabled,
+                        false,
+                        false,
+                        false,
                     ) {
                         clicked = webdav_card_row_action(settings.as_ref(), busy, index);
                     }
@@ -1247,17 +1364,30 @@ impl ShellApp {
     /// BackupScreen.kt:429-454)。四字段 + 密码可见切换 + 提示/告示 +
     /// 移除入口(两态确认) + 测试保存/取消, busy 闸走 settings_dialog_controls。
     fn paint_webdav_settings_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(host) = self.webdav.as_mut() else { return };
+        let Some(host) = self.webdav.as_mut() else {
+            return;
+        };
         if !host.show_settings {
             return;
         }
         let controls = host.dialog_controls(&self.backup_chain);
         let hint = host.password_hint_text();
-        let needs_reentry = host.settings.as_ref().is_some_and(|s| s.password_needs_reentry);
+        let needs_reentry = host
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.password_needs_reentry);
         let error = host.dialog_error.clone();
         let busy = self.backup_chain.webdav_busy();
         #[derive(PartialEq)]
-        enum Picked { None, Dismiss, Confirm, Forget, ToggleVisibility, ForgetConfirm, ForgetDismiss }
+        enum Picked {
+            None,
+            Dismiss,
+            Confirm,
+            Forget,
+            ToggleVisibility,
+            ForgetConfirm,
+            ForgetDismiss,
+        }
         let mut picked = Picked::None;
         egui::Area::new(egui::Id::new("webdav_settings_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -1269,7 +1399,12 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("webdav_config_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(
+                                ui,
+                                &resolve_string("webdav_config_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
                             // 修复轮 P3-1: 内容列 heightIn(max=520.dp)+verticalScroll
                             // (:214), 标题/按钮行在滚动域外(AlertDialog 槽位)。
                             // :214 heightIn(max=520.dp) 对位: 上限 520dp;
@@ -1280,58 +1415,131 @@ impl ShellApp {
                                 .max_height(520.0)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                            // :216-224 serverUrl 单行。
-                            styled_label(ui, &resolve_string("webdav_server_url"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.server_url));
-                            // :226-235 directory + supportingText。
-                            styled_label(ui, &resolve_string("webdav_directory"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.directory));
-                            styled_label(ui, &resolve_string("webdav_directory_hint"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            // :236-245 username。
-                            styled_label(ui, &resolve_string("webdav_username"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut host.dialog.username));
-                            // :246-285 password + supportingText + 可见切换。
-                            styled_label(ui, &resolve_string("webdav_password"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            ui.horizontal(|ui| {
-                                ui.add_enabled(
-                                    !busy,
-                                    egui::TextEdit::singleline(&mut host.dialog.password)
-                                        .password(!host.dialog.password_visible),
-                                );
-                                // :264-284 trailingIcon: 可见性切换(contentDescription
-                                // webdav_password_show/hide, 桌面按钮文本承载)。
-                                let toggle_label = if host.dialog.password_visible {
-                                    resolve_string("webdav_password_hide")
-                                } else {
-                                    resolve_string("webdav_password_show")
-                                };
-                                if ui.button(toggle_label).clicked() {
-                                    picked = Picked::ToggleVisibility;
-                                }
-                            });
-                            styled_label(ui, &hint, TypeToken::BodySmall, scheme.on_surface_variant);
-                            // :286-295 隐私/建目录告示。
-                            styled_label(ui, &resolve_string("webdav_privacy_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            styled_label(ui, &resolve_string("webdav_directory_create_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
-                            // :296-302 reentry 提示(error 色)。
-                            if needs_reentry {
-                                styled_label(ui, &resolve_string("webdav_password_reentry_notice"), TypeToken::BodySmall, scheme.error);
-                            }
-                            // :303-309 errorMessage(error 色)。
-                            if let Some(message) = &error {
-                                styled_label(ui, message, TypeToken::BodySmall, scheme.error);
-                            }
-                            // :310-314 移除入口 iff initial != null, enabled=!busy。
-                            if controls.forget_visible {
-                                if ui.add_enabled(controls.forget_enabled, egui::Button::new(resolve_string("webdav_forget_configuration"))).clicked() {
-                                    picked = Picked::Forget;
-                                }
-                            }
+                                    ui.spacing_mut().item_spacing.y = 12.0;
+                                    // :216-224 serverUrl 单行。
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_server_url"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    ui.add_enabled(
+                                        !busy,
+                                        egui::TextEdit::singleline(&mut host.dialog.server_url),
+                                    );
+                                    // :226-235 directory + supportingText。
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_directory"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    ui.add_enabled(
+                                        !busy,
+                                        egui::TextEdit::singleline(&mut host.dialog.directory),
+                                    );
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_directory_hint"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    // :236-245 username。
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_username"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    ui.add_enabled(
+                                        !busy,
+                                        egui::TextEdit::singleline(&mut host.dialog.username),
+                                    );
+                                    // :246-285 password + supportingText + 可见切换。
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_password"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    ui.horizontal(|ui| {
+                                        ui.add_enabled(
+                                            !busy,
+                                            egui::TextEdit::singleline(&mut host.dialog.password)
+                                                .password(!host.dialog.password_visible),
+                                        );
+                                        // :264-284 trailingIcon: 可见性切换(contentDescription
+                                        // webdav_password_show/hide, 桌面按钮文本承载)。
+                                        let toggle_label = if host.dialog.password_visible {
+                                            resolve_string("webdav_password_hide")
+                                        } else {
+                                            resolve_string("webdav_password_show")
+                                        };
+                                        if ui.button(toggle_label).clicked() {
+                                            picked = Picked::ToggleVisibility;
+                                        }
+                                    });
+                                    styled_label(
+                                        ui,
+                                        &hint,
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    // :286-295 隐私/建目录告示。
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_privacy_notice"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("webdav_directory_create_notice"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                    // :296-302 reentry 提示(error 色)。
+                                    if needs_reentry {
+                                        styled_label(
+                                            ui,
+                                            &resolve_string("webdav_password_reentry_notice"),
+                                            TypeToken::BodySmall,
+                                            scheme.error,
+                                        );
+                                    }
+                                    // :303-309 errorMessage(error 色)。
+                                    if let Some(message) = &error {
+                                        styled_label(
+                                            ui,
+                                            message,
+                                            TypeToken::BodySmall,
+                                            scheme.error,
+                                        );
+                                    }
+                                    // :310-314 移除入口 iff initial != null, enabled=!busy。
+                                    if controls.forget_visible {
+                                        if ui
+                                            .add_enabled(
+                                                controls.forget_enabled,
+                                                egui::Button::new(resolve_string(
+                                                    "webdav_forget_configuration",
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            picked = Picked::Forget;
+                                        }
+                                    }
                                 });
                             ui.horizontal(|ui| {
                                 // :344-346 dismissButton enabled=!busy。
-                                if ui.add_enabled(controls.dismiss_enabled, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        controls.dismiss_enabled,
+                                        egui::Button::new(resolve_string("cancel")),
+                                    )
+                                    .clicked()
+                                {
                                     picked = Picked::Dismiss;
                                 }
                                 // :317-343 confirmButton enabled=!busy; busy 换 testing 文案。
@@ -1340,7 +1548,13 @@ impl ShellApp {
                                 } else {
                                     resolve_string("webdav_test_and_save")
                                 };
-                                if ui.add_enabled(controls.confirm_enabled, egui::Button::new(confirm_label)).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        controls.confirm_enabled,
+                                        egui::Button::new(confirm_label),
+                                    )
+                                    .clicked()
+                                {
                                     picked = Picked::Confirm;
                                 }
                             });
@@ -1352,13 +1566,28 @@ impl ShellApp {
                                     .inner_margin(egui::Margin::same(12))
                                     .show(ui, |ui| {
                                         ui.vertical(|ui| {
-                                            styled_label(ui, &resolve_string("webdav_forget_title"), TypeToken::TitleMedium, scheme.on_surface);
-                                            styled_label(ui, &resolve_string("webdav_forget_warning"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                                            styled_label(
+                                                ui,
+                                                &resolve_string("webdav_forget_title"),
+                                                TypeToken::TitleMedium,
+                                                scheme.on_surface,
+                                            );
+                                            styled_label(
+                                                ui,
+                                                &resolve_string("webdav_forget_warning"),
+                                                TypeToken::BodyMedium,
+                                                scheme.on_surface_variant,
+                                            );
                                             ui.horizontal(|ui| {
                                                 if ui.button(resolve_string("cancel")).clicked() {
                                                     picked = Picked::ForgetDismiss;
                                                 }
-                                                if ui.button(resolve_string("webdav_forget_configuration")).clicked() {
+                                                if ui
+                                                    .button(resolve_string(
+                                                        "webdav_forget_configuration",
+                                                    ))
+                                                    .clicked()
+                                                {
                                                     picked = Picked::ForgetConfirm;
                                                 }
                                             });
@@ -1368,7 +1597,9 @@ impl ShellApp {
                         });
                     });
             });
-        let Some(host) = self.webdav.as_mut() else { return };
+        let Some(host) = self.webdav.as_mut() else {
+            return;
+        };
         match picked {
             Picked::Dismiss => host.dismiss_settings_dialog(),
             Picked::Confirm => {
@@ -1377,7 +1608,9 @@ impl ShellApp {
                 self.drain_webdav_toasts();
             }
             Picked::Forget => host.dialog.show_forget_confirmation = true,
-            Picked::ToggleVisibility => host.dialog.password_visible = !host.dialog.password_visible,
+            Picked::ToggleVisibility => {
+                host.dialog.password_visible = !host.dialog.password_visible
+            }
             Picked::ForgetConfirm => {
                 // :355-357 先关确认弹窗再 onForget。
                 host.dialog.show_forget_confirmation = false;
@@ -1393,11 +1626,15 @@ impl ShellApp {
     /// app-closeout 义务 1: 上传确认弹窗(BackupScreen.kt:412-427 +
     /// WebDavBackupControls.kt:167-189)。settings null 渲染期兜底清标志。
     fn paint_webdav_upload_confirm(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(host) = self.webdav.as_mut() else { return };
+        let Some(host) = self.webdav.as_mut() else {
+            return;
+        };
         if !host.show_upload_confirm {
             return;
         }
-        let Some(target) = host.upload_confirm_target() else { return };
+        let Some(target) = host.upload_confirm_target() else {
+            return;
+        };
         let mut picked: Option<bool> = None;
         egui::Area::new(egui::Id::new("webdav_upload_confirm"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -1409,9 +1646,24 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("webdav_upload_confirm_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            styled_label(ui, &target, TypeToken::BodyMedium, scheme.on_surface_variant);
-                            styled_label(ui, &resolve_string("webdav_privacy_notice"), TypeToken::BodySmall, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("webdav_upload_confirm_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            styled_label(
+                                ui,
+                                &target,
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
+                            styled_label(
+                                ui,
+                                &resolve_string("webdav_privacy_notice"),
+                                TypeToken::BodySmall,
+                                scheme.on_surface_variant,
+                            );
                             ui.horizontal(|ui| {
                                 if ui.button(resolve_string("cancel")).clicked() {
                                     picked = Some(false);
@@ -1434,7 +1686,11 @@ impl ShellApp {
                 let now_millis = self.data_now().and_utc().timestamp_millis();
                 if let Some(host) = self.webdav.as_mut() {
                     host.confirm_upload(
-                        &mut self.backup_chain, &self.repo, &self.prefs_files, &stamp, now_millis,
+                        &mut self.backup_chain,
+                        &self.repo,
+                        &self.prefs_files,
+                        &stamp,
+                        now_millis,
                     );
                 }
                 self.drain_webdav_toasts();
@@ -1447,7 +1703,9 @@ impl ShellApp {
     /// WebDavBackupControls.kt:368-417)。空文案 vs keyed 列表,
     /// busy 闸 dismiss/select 走 remote_dialog_view 单点。
     fn paint_webdav_remote_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(host) = self.webdav.as_mut() else { return };
+        let Some(host) = self.webdav.as_mut() else {
+            return;
+        };
         if !host.show_remote {
             return;
         }
@@ -1465,9 +1723,19 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("webdav_remote_title"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(
+                                ui,
+                                &resolve_string("webdav_remote_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
                             if view.empty_visible {
-                                styled_label(ui, &resolve_string("webdav_remote_empty"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                                styled_label(
+                                    ui,
+                                    &resolve_string("webdav_remote_empty"),
+                                    TypeToken::BodyMedium,
+                                    scheme.on_surface_variant,
+                                );
                             }
                             // 修复轮 P3-1: 远端列表 heightIn(max=400.dp)
                             // (:383 LazyColumn), 空态文案在滚动域外。
@@ -1484,8 +1752,18 @@ impl ShellApp {
                                             ui.spacing_mut().item_spacing.y = 4.0;
                                             let inner = ui.vertical(|ui| {
                                                 ui.spacing_mut().item_spacing.y = 4.0;
-                                                styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
-                                                styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
+                                                styled_label(
+                                                    ui,
+                                                    &row.file_name,
+                                                    TypeToken::BodyMedium,
+                                                    scheme.on_surface,
+                                                );
+                                                styled_label(
+                                                    ui,
+                                                    &row.detail,
+                                                    TypeToken::BodySmall,
+                                                    scheme.on_surface_variant,
+                                                );
                                             });
                                             let response = ui.interact(
                                                 inner.response.rect,
@@ -1499,7 +1777,10 @@ impl ShellApp {
                                     });
                             }
                             // :413-415 confirmButton=取消, enabled=!busy。
-                            if ui.add_enabled(!busy, egui::Button::new(resolve_string("cancel"))).clicked() {
+                            if ui
+                                .add_enabled(!busy, egui::Button::new(resolve_string("cancel")))
+                                .clicked()
+                            {
                                 dismiss = true;
                             }
                         });
@@ -1531,31 +1812,44 @@ impl ShellApp {
         let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
         let mut detail_courses: Vec<sleepy_core::model::Course> = Vec::new();
         for day in 1..=7 {
-            let date = sleepy_core::date_utils::date_of_week(
-                &table.start_date, self.schedule_week, day,
-            );
+            let date =
+                sleepy_core::date_utils::date_of_week(&table.start_date, self.schedule_week, day);
             for mut c in sleepy_core::prefs::holiday::courses_for_date(
-                date, &table.start_date, table.max_week, &all, &transfers,
+                date,
+                &table.start_date,
+                table.max_week,
+                &all,
+                &transfers,
             ) {
                 c.day = day;
                 detail_courses.push(c);
             }
         }
-        let time_json = self.pipeline.effective_current_table().map(|t| t.time_json.clone());
-        let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
-            .iter().map(|(k, v)| (k.clone(), *v)).collect();
+        let time_json = self
+            .pipeline
+            .effective_current_table()
+            .map(|t| t.time_json.clone());
+        let saved: HashMap<String, i64> = self
+            .repo
+            .prefs()
+            .get_conflict_default_top()
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
         let time = detail_time_string(course);
         self.detail_course = Some(course.clone());
         // P2-1: 课表页开弹 = onDefaultTopChanged 非空来源(:565-572)。
         self.detail_from_today = false;
-        self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
-            course,
-            Some(time),
-            &detail_courses,
-            time_json.as_deref(),
-            true,
-            Some(&saved),
-        ));
+        self.detail_sheet = Some(
+            sleepy_app::screens::today::detail::course_detail_with_saved(
+                course,
+                Some(time),
+                &detail_courses,
+                time_json.as_deref(),
+                true,
+                Some(&saved),
+            ),
+        );
     }
 
     /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:565-572):
@@ -1570,7 +1864,9 @@ impl ShellApp {
             self.schedule_override_session
                 .apply_default_top_change(&change.cluster_key, change.rep_id);
         }
-        self.repo.prefs_mut().put_conflict_default_top(&change.cluster_key, change.rep_id);
+        self.repo
+            .prefs_mut()
+            .put_conflict_default_top(&change.cluster_key, change.rep_id);
         let _ = self.repo.prefs().store().persist();
         if let Some(course) = self.detail_course.clone() {
             if self.detail_from_today {
@@ -1589,23 +1885,32 @@ impl ShellApp {
             return;
         };
         let time = detail_time_string(&course);
-        let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
-            .iter().map(|(k, v)| (k.clone(), *v)).collect();
+        let saved: HashMap<String, i64> = self
+            .repo
+            .prefs()
+            .get_conflict_default_top()
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
         self.detail_course = Some(course.clone());
-        self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
-            &course,
-            Some(time),
-            &model.courses,
-            model.time_json.as_deref(),
-            true,
-            Some(&saved),
-        ));
+        self.detail_sheet = Some(
+            sleepy_app::screens::today::detail::course_detail_with_saved(
+                &course,
+                Some(time),
+                &model.courses,
+                model.time_json.as_deref(),
+                true,
+                Some(&saved),
+            ),
+        );
     }
 
     /// 义务 11: onEdit(TodayScreen.kt:215-218): 先收弹层再路由课程。
     /// AddCourseScreen 全页移植归课程编辑批, 路由目标暂存。
     fn handle_detail_edit(&mut self) {
-        let Some(course) = self.detail_course.clone() else { return };
+        let Some(course) = self.detail_course.clone() else {
+            return;
+        };
         let decision = sleepy_app::screens::today::detail::edit_entry_decision(course.id);
         if decision.dismiss {
             self.detail_sheet = None;
@@ -1613,7 +1918,12 @@ impl ShellApp {
         }
         if let Some(id) = decision.route_course_id {
             // 基线 :563-564 state.courses.firstOrNull { it.id } ?: course。
-            let resolved = self.pipeline.courses().iter().find(|c| c.id == id).cloned()
+            let resolved = self
+                .pipeline
+                .courses()
+                .iter()
+                .find(|c| c.id == id)
+                .cloned()
                 .unwrap_or(course);
             self.pending_edit_course = Some(resolved.clone());
             // course-edit 批: AddCourseScreen 全页真实路由(暂存点闭合)。
@@ -1623,10 +1933,13 @@ impl ShellApp {
 
     /// course-edit 批: AddCourseScreen 进页(remember(editingCourse.id) 重建对位)。
     fn open_course_edit(
-        &mut self, editing: Option<sleepy_core::model::Course>,
+        &mut self,
+        editing: Option<sleepy_core::model::Course>,
         slot: Option<sleepy_app::screens::edit::course_editor::InitialCourseSlot>,
     ) {
-        let time_json = self.pipeline.effective_render_time_json()
+        let time_json = self
+            .pipeline
+            .effective_render_time_json()
             .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
         let max_std = sleepy_core::time_table::max_standard_node(&time_json);
         let mut editor = sleepy_app::screens::edit::course_editor::CourseEditor::new(
@@ -1643,9 +1956,12 @@ impl ShellApp {
 
     /// course-edit 批: CourseEdit 帧动作分派(保存/卡操作/同名 carry/组色草稿)。
     fn handle_course_edit_action(
-        &mut self, action: sleepy_app::render::edit_paint::CourseEditAction,
+        &mut self,
+        action: sleepy_app::render::edit_paint::CourseEditAction,
     ) {
-        let Some(mut editor) = self.course_editor.take() else { return };
+        let Some(mut editor) = self.course_editor.take() else {
+            return;
+        };
         self.handle_course_edit_action_inner(&mut editor, action);
         self.course_editor = Some(editor);
         // onSaved = reload + 收页(基线 onSaved → navigator.pop)。
@@ -1659,7 +1975,8 @@ impl ShellApp {
 
     /// course-edit 批: 动作分派本体(editor 已移出 self, 避免双借用)。
     fn handle_course_edit_action_inner(
-        &mut self, editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
+        &mut self,
+        editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
         action: sleepy_app::render::edit_paint::CourseEditAction,
     ) {
         use sleepy_app::render::edit_paint::CourseEditAction as A;
@@ -1672,7 +1989,14 @@ impl ShellApp {
                 // course-edit 修复轮 1 P1: 每次保存生成新组 UUID,
                 // 两门不同名新课组不互染(基线 :525 UUID.randomUUID)。
                 let group_uuid = uuid::Uuid::new_v4().to_string();
-                editor.perform_save(&mut self.repo, tid, table.as_ref(), &group_uuid, None, today);
+                editor.perform_save(
+                    &mut self.repo,
+                    tid,
+                    table.as_ref(),
+                    &group_uuid,
+                    None,
+                    today,
+                );
             }
             A::AddSlot => editor.add_slot(),
             A::ToggleBlock(id) => editor.toggle_block(id),
@@ -1695,7 +2019,9 @@ impl ShellApp {
             A::ModifyExisting => {
                 let courses = self.pipeline.courses().to_vec();
                 if let Some(existing) = editor.same_name_course(&courses) {
-                    let time_json = self.pipeline.effective_render_time_json()
+                    let time_json = self
+                        .pipeline
+                        .effective_render_time_json()
                         .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
                     let max_std = sleepy_core::time_table::max_standard_node(&time_json);
                     let mut next = editor.adopt(existing, max_std);
@@ -1711,28 +2037,43 @@ impl ShellApp {
             }
             // ---- 修复轮 1 接线: 调色盘/弹层/逐卡控件动作 ----
             A::OpenGroupPicker => editor.open_group_picker(),
-            A::PickerConfirm => { editor.confirm_picker(); }
+            A::PickerConfirm => {
+                editor.confirm_picker();
+            }
             A::PickerCancel => editor.cancel_picker(),
             A::OpenBlockPicker(id) => editor.open_block_picker(id),
             A::BlockPickerConfirm => editor.confirm_block_picker(),
             A::BlockPickerCancel => editor.cancel_block_picker(),
             A::BlockColorMode(id, mode) => editor.set_block_color_mode(id, mode),
             A::SetWeekType(id, ty) => {
-                let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
+                let max_week = self
+                    .pipeline
+                    .current_table()
+                    .map(|t| t.max_week)
+                    .unwrap_or(30)
+                    .clamp(1, 30);
                 editor.set_week_type(id, ty, max_week);
             }
             A::ToggleWeekOnBlock(id, week) => {
-                let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
+                let max_week = self
+                    .pipeline
+                    .current_table()
+                    .map(|t| t.max_week)
+                    .unwrap_or(30)
+                    .clamp(1, 30);
                 editor.toggle_week_on_block(id, week, max_week);
             }
             A::ToggleIrregularNode(id, on) => editor.toggle_irregular_node(id, on),
             A::PickExistingEdge(node) => editor.pick_existing_edge(node),
             A::OpenNewSlot(id, node) => {
-                let time_json = self.pipeline.effective_render_time_json()
+                let time_json = self
+                    .pipeline
+                    .effective_render_time_json()
                     .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
                 let json = editor.effective_time_json(Some(&time_json));
                 if let Some(c) = sleepy_core::time_table::edge_candidates(&json)
-                    .into_iter().find(|c| c.node == node && !c.exists)
+                    .into_iter()
+                    .find(|c| c.node == node && !c.exists)
                 {
                     editor.open_new_slot(id, c);
                 }
@@ -1742,8 +2083,11 @@ impl ShellApp {
             A::OpenSlotEdit(block_id, start, end) => {
                 // 修复轮 2 P2: 恒用被点卡自己的槽位节点(基线 :875/:1868-1875
                 // onEditSlot(selected.node,...) — selected 属被点卡), 禁取首张非常规卡。
-                if let Some(node) = editor.blocks.iter()
-                    .find(|b| b.id == block_id).map(|b| b.selected_edge_node)
+                if let Some(node) = editor
+                    .blocks
+                    .iter()
+                    .find(|b| b.id == block_id)
+                    .map(|b| b.selected_edge_node)
                 {
                     editor.slot_edit_target = Some((node, start, end));
                 }
@@ -1751,7 +2095,9 @@ impl ShellApp {
             A::ConfirmSlotEdit(node, start, end) => editor.confirm_slot_edit(node, &start, &end),
             A::CancelSlotEdit => editor.slot_edit_target = None,
             A::ToggleIrregularTime(id, on) => {
-                let time_json = self.pipeline.effective_render_time_json()
+                let time_json = self
+                    .pipeline
+                    .effective_render_time_json()
                     .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
                 let json = editor.effective_time_json(Some(&time_json));
                 editor.toggle_irregular_time(id, on, &json);
@@ -1792,13 +2138,23 @@ impl ShellApp {
                     .map_err(|e| e.to_string())
             }
         }
-        let Some(table) = self.pipeline.current_table().cloned() else { return };
+        let Some(table) = self.pipeline.current_table().cloned() else {
+            return;
+        };
         // 基线 :315 courses = state.courses(全表课程, 非周投影)。
         let courses = self.pipeline.courses().to_vec();
         let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
         let now_local = self.data_now();
         let now_utc = now_local.and_utc();
-        match share_payload(format, &table, &courses, &transfers, now_local, now_utc, Some(&CoreEncoder)) {
+        match share_payload(
+            format,
+            &table,
+            &courses,
+            &transfers,
+            now_local,
+            now_utc,
+            Some(&CoreEncoder),
+        ) {
             Ok(payload) => {
                 // 系统分享通道(shareText/exportAndShare)平台面归 CI;
                 // 载荷产物保留供通道接线与契约测试。
@@ -1812,7 +2168,12 @@ impl ShellApp {
 
     /// 分享弹层(ScheduleScreen.kt:313-319): 底部浮层与详情弹层同款,
     /// 选中即分享保持展开(sheet_dismiss_on_select=false)。
-    fn paint_share_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, ui_style: UiStyle) {
+    fn paint_share_sheet(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: UiStyle,
+    ) {
         if !self.show_share_sheet {
             return;
         }
@@ -1823,10 +2184,18 @@ impl ShellApp {
                 let top = sheet_top_corner(ui_style) as u8;
                 egui::Frame::new()
                     .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
+                    .corner_radius(egui::CornerRadius {
+                        nw: top,
+                        ne: top,
+                        sw: 0,
+                        se: 0,
+                    })
                     .show(ui, |ui| {
                         picked = sleepy_app::render::sheets::show_share_sheet(
-                            ui, scheme, ui_style, self.sheet_glass_present(),
+                            ui,
+                            scheme,
+                            ui_style,
+                            self.sheet_glass_present(),
                         );
                     });
             });
@@ -1844,20 +2213,29 @@ impl ShellApp {
 
     /// 编辑课表入口: 表单从真实表行播种(onOpenEditTable 对位)。
     fn open_edit_table(&mut self, table_id: i64) {
-        let Some(table) = self.repo.get_table(table_id) else { return };
+        let Some(table) = self.repo.get_table(table_id) else {
+            return;
+        };
         // 义务 11: 编辑区展示有效时间表(:189 timeJson = effective ?: compat);
         // 会话状态 remember(table.id) 重建, original = 进入时刻实际生效作息。
-        let effective = self.repo.get_table(table_id)
+        let effective = self
+            .repo
+            .get_table(table_id)
             .and_then(|t| t.period_table_id)
             .and_then(|id| self.repo.get_period(id));
-        let time_json = effective.as_ref().map(|p| p.time_json.clone())
+        let time_json = effective
+            .as_ref()
+            .map(|p| p.time_json.clone())
             .unwrap_or_else(|| table.time_json.clone());
-        let config_json = effective.as_ref().map(|p| p.smart_config_json.clone())
+        let config_json = effective
+            .as_ref()
+            .map(|p| p.smart_config_json.clone())
             .unwrap_or_else(|| table.smart_config_json.clone());
         let rows = sleepy_core::time_table::parse_time_slot_rows(&time_json);
         let stored: Option<sleepy_jw::pipeline::smart_config::SmartPeriodConfig> =
             serde_json::from_str(&config_json).ok();
-        let resolved = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(&rows, stored.as_ref());
+        let resolved =
+            sleepy_jw::pipeline::smart_config::resolve_auto_period_config(&rows, stored.as_ref());
         self.edit_form = EditTableForm {
             name: table.name.clone(),
             start_date: table.start_date.clone(),
@@ -1870,9 +2248,11 @@ impl ShellApp {
             ),
             baseline_config_json: self.edit_form_baseline_config(&time_json, stored.as_ref()),
         };
-        self.edit_policy = Some(sleepy_app::screens::manage::edit_table::ScheduleEditPolicyState::new(
-            table_id, effective,
-        ));
+        self.edit_policy = Some(
+            sleepy_app::screens::manage::edit_table::ScheduleEditPolicyState::new(
+                table_id, effective,
+            ),
+        );
         self.edit_table_id = Some(table_id);
         // app-closeout 义务 8c: 常规编辑入口非 pendingNew(SleepyNavHost.kt
         // :366-374 routePendingNew=NO_ID → None)。
@@ -1902,14 +2282,18 @@ impl ShellApp {
         }
         let prev_default = self.pipeline.current_table().map(|t| t.id);
         let draft = sleepy_app::screens::manage::tables::new_table_draft(
-            self.pipeline.tables(), self.data_now().date(),
+            self.pipeline.tables(),
+            self.data_now().date(),
         );
-        let new_id = self.repo.insert_table(sleepy_core::model::TimeTable {
-            name: draft.name,
-            start_date: draft.start_date,
-            is_default: draft.is_default,
-            ..sleepy_core::model::TimeTable::default()
-        }).expect("createEmptyTable insertTable");
+        let new_id = self
+            .repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: draft.name,
+                start_date: draft.start_date,
+                is_default: draft.is_default,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .expect("createEmptyTable insertTable");
         // notifyWidgets=false: 不发 widget 刷新; 装载链只更新表集合视野。
         self.reload_data();
         self.open_edit_table(new_id);
@@ -1959,7 +2343,9 @@ impl ShellApp {
         self.reload_data();
         let remaining = self.repo.get_all_tables();
         if let Some(target) = sleepy_app::screens::manage::tables::fallback_table_after_discard(
-            &remaining, new_id, fallback_id,
+            &remaining,
+            new_id,
+            fallback_id,
         ) {
             let now = self.data_now();
             self.pipeline.select_table(&mut self.repo, target, now);
@@ -1979,7 +2365,9 @@ impl ShellApp {
         let config = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(&rows, stored)
             .unwrap_or_else(|| sleepy_jw::pipeline::smart_config::SmartPeriodConfig {
                 total_periods: (rows.len() as i32).max(1),
-                start_time: rows.first().map(|r| r.start.clone())
+                start_time: rows
+                    .first()
+                    .map(|r| r.start.clone())
                     .filter(|s| !sleepy_core::format::kotlin_is_blank(s))
                     .unwrap_or_else(|| "08:00".to_owned()),
                 ..Default::default()
@@ -1994,17 +2382,28 @@ impl ShellApp {
         use sleepy_app::screens::manage::edit_table::{
             plan_edit_table_save, EditTableError, EditTableSave, EditTableWrite,
         };
-        let Some(table_id) = self.edit_table_id else { return };
-        let Some(table) = self.repo.get_table(table_id) else { return };
-        let Some(state) = self.edit_policy.as_mut() else { return };
+        let Some(table_id) = self.edit_table_id else {
+            return;
+        };
+        let Some(table) = self.repo.get_table(table_id) else {
+            return;
+        };
+        let Some(state) = self.edit_policy.as_mut() else {
+            return;
+        };
         // 有效作息跟随 pendingBind(:176-178)。
         let effective = sleepy_app::screens::manage::edit_table::effective_period_for_pending_bind(
             None,
             &self.repo.get_all_period_tables(),
             self.edit_pending_bind,
-        ).cloned();
+        )
+        .cloned();
         let decision = plan_edit_table_save(
-            &table, &self.edit_form, self.edit_pending_bind, effective.as_ref(), state,
+            &table,
+            &self.edit_form,
+            self.edit_pending_bind,
+            effective.as_ref(),
+            state,
         );
         match decision {
             EditTableSave::Error(err) => {
@@ -2028,18 +2427,24 @@ impl ShellApp {
                 self.edit_error = None;
                 let date = self.data_now().date();
                 match write {
-                    EditTableWrite::ExecutePolicy(plan) | EditTableWrite::AwaitPolicyExecuted(plan) => {
+                    EditTableWrite::ExecutePolicy(plan)
+                    | EditTableWrite::AwaitPolicyExecuted(plan) => {
                         if let Some(state) = self.edit_policy.as_mut() {
                             sleepy_app::screens::manage::edit_table::execute_policy_save(
-                                &mut self.repo, &plan, state, date,
+                                &mut self.repo,
+                                &plan,
+                                state,
+                                date,
                             );
                         }
                     }
                     EditTableWrite::UnbindAndRemap { updated } => {
-                        self.repo.update_table_metadata_and_bind(&updated, None, None);
+                        self.repo
+                            .update_table_metadata_and_bind(&updated, None, None);
                     }
                     EditTableWrite::MetadataAndPeriod { updated, period } => {
-                        self.repo.update_table_metadata_with_period_table(&updated, &period);
+                        self.repo
+                            .update_table_metadata_with_period_table(&updated, &period);
                     }
                     EditTableWrite::UnboundRemap { updated } => {
                         self.repo.update_table_remapping_courses(&updated, None);
@@ -2070,32 +2475,48 @@ impl ShellApp {
         if let Some(state) = self.edit_policy.as_mut() {
             state.cancel_policy();
         }
-        let Some(table_id) = self.edit_table_id else { return };
-        let Some(table) = self.repo.get_table(table_id) else { return };
+        let Some(table_id) = self.edit_table_id else {
+            return;
+        };
+        let Some(table) = self.repo.get_table(table_id) else {
+            return;
+        };
         let effective = sleepy_app::screens::manage::edit_table::effective_period_for_pending_bind(
             None,
             &self.repo.get_all_period_tables(),
             self.edit_pending_bind,
-        ).cloned();
-        let time_json = effective.as_ref().map(|p| p.time_json.clone())
+        )
+        .cloned();
+        let time_json = effective
+            .as_ref()
+            .map(|p| p.time_json.clone())
             .unwrap_or_else(|| table.time_json.clone());
-        let config_json = effective.as_ref().map(|p| p.smart_config_json.clone())
+        let config_json = effective
+            .as_ref()
+            .map(|p| p.smart_config_json.clone())
             .unwrap_or_else(|| table.smart_config_json.clone());
         self.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&time_json);
         let stored = serde_json::from_str(&config_json).ok();
-        self.edit_form.stored_config = sleepy_jw::pipeline::smart_config::resolve_auto_period_config(
-            &self.edit_form.rows, stored.as_ref(),
-        );
+        self.edit_form.stored_config =
+            sleepy_jw::pipeline::smart_config::resolve_auto_period_config(
+                &self.edit_form.rows,
+                stored.as_ref(),
+            );
         self.edit_form.baseline_time_json =
             sleepy_core::time_table::build_time_json_from_rows(&self.edit_form.rows);
-        self.edit_form.baseline_config_json = self.edit_form_baseline_config(&time_json, stored.as_ref());
+        self.edit_form.baseline_config_json =
+            self.edit_form_baseline_config(&time_json, stored.as_ref());
     }
 
     /// 换绑确认(:592-608): 确认才 updateTableMetadataAndBind, 成功收页。
     fn confirm_rebind(&mut self) {
-        let Some(rebind) = self.pending_rebind.take() else { return };
+        let Some(rebind) = self.pending_rebind.take() else {
+            return;
+        };
         self.repo.update_table_metadata_and_bind(
-            &rebind.table, Some(rebind.target_id), rebind.period.as_ref(),
+            &rebind.table,
+            Some(rebind.target_id),
+            rebind.period.as_ref(),
         );
         self.reload_data();
         self.close_subpage();
@@ -2107,17 +2528,25 @@ impl ShellApp {
         if !self.show_conflict_sheet {
             return;
         }
-        let Some(state) = self.edit_policy.as_ref() else { return };
-        let Some(effective) = state.original().cloned() else { return };
+        let Some(state) = self.edit_policy.as_ref() else {
+            return;
+        };
+        let Some(effective) = state.original().cloned() else {
+            return;
+        };
         let bound = sleepy_app::screens::manage::periods::period_bound_count(
-            effective.id, &self.repo.get_all_tables(),
+            effective.id,
+            &self.repo.get_all_tables(),
         );
         let other = bound.saturating_sub(1);
         let tail = if other == 0 {
             resolve_string("schedule_conflict_dialog_summary_only_this")
         } else {
-            resolve_string("schedule_conflict_dialog_summary_other_count")
-                .replacen("%1$d", &other.to_string(), 1)
+            resolve_string("schedule_conflict_dialog_summary_other_count").replacen(
+                "%1$d",
+                &other.to_string(),
+                1,
+            )
         };
         let summary = resolve_string("schedule_conflict_dialog_summary")
             .replacen("%1$s", &effective.name, 1)
@@ -2125,13 +2554,32 @@ impl ShellApp {
         let sync_sub = if other == 0 {
             resolve_string("schedule_conflict_option_sync_sub_only")
         } else {
-            resolve_string("schedule_conflict_option_sync_sub_other")
-                .replacen("%1$d", &other.to_string(), 1)
+            resolve_string("schedule_conflict_option_sync_sub_other").replacen(
+                "%1$d",
+                &other.to_string(),
+                1,
+            )
         };
         let options = [
-            (SchedulePolicy::DetachCopy, resolve_string("schedule_conflict_option_detach_title"), resolve_string("schedule_conflict_option_detach_sub")),
-            (SchedulePolicy::CreateNew, resolve_string("schedule_conflict_option_create_title"), resolve_string("schedule_conflict_option_create_sub")),
-            (SchedulePolicy::Sync, resolve_string("schedule_conflict_option_sync_title").replacen("%1$s", &effective.name, 1), sync_sub),
+            (
+                SchedulePolicy::DetachCopy,
+                resolve_string("schedule_conflict_option_detach_title"),
+                resolve_string("schedule_conflict_option_detach_sub"),
+            ),
+            (
+                SchedulePolicy::CreateNew,
+                resolve_string("schedule_conflict_option_create_title"),
+                resolve_string("schedule_conflict_option_create_sub"),
+            ),
+            (
+                SchedulePolicy::Sync,
+                resolve_string("schedule_conflict_option_sync_title").replacen(
+                    "%1$s",
+                    &effective.name,
+                    1,
+                ),
+                sync_sub,
+            ),
         ];
         let mut picked: Option<Option<SchedulePolicy>> = None;
         let top = sheet_top_corner(self.repo.prefs().get_ui_style()) as u8;
@@ -2140,19 +2588,39 @@ impl ShellApp {
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
                     .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
+                    .corner_radius(egui::CornerRadius {
+                        nw: top,
+                        ne: top,
+                        sw: 0,
+                        se: 0,
+                    })
                     .inner_margin(egui::Margin::symmetric(16, 20))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
-                            styled_label(ui, &resolve_string("schedule_conflict_dialog_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            styled_label(ui, &summary, TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("schedule_conflict_dialog_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            styled_label(
+                                ui,
+                                &summary,
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
                             ui.add_space(12.0);
                             for (policy, title, subtitle) in &options {
                                 if ui.button(title).clicked() {
                                     picked = Some(Some(*policy));
                                 }
-                                styled_label(ui, subtitle, TypeToken::BodySmall, scheme.on_surface_variant);
+                                styled_label(
+                                    ui,
+                                    subtitle,
+                                    TypeToken::BodySmall,
+                                    scheme.on_surface_variant,
+                                );
                             }
                             ui.add_space(12.0);
                             if ui.button(resolve_string("cancel")).clicked() {
@@ -2185,13 +2653,26 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
-                            styled_label(ui, &resolve_string("period_table_bind_preview_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            styled_label(ui, &resolve_string("period_table_bind_preview_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("period_table_bind_preview_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            styled_label(
+                                ui,
+                                &resolve_string("period_table_bind_preview_body"),
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
                             ui.horizontal(|ui| {
                                 if ui.button(resolve_string("cancel")).clicked() {
                                     dismiss = true;
                                 }
-                                if ui.button(resolve_string("period_table_preview_confirm")).clicked() {
+                                if ui
+                                    .button(resolve_string("period_table_preview_confirm"))
+                                    .clicked()
+                                {
                                     confirm = true;
                                 }
                             });
@@ -2207,7 +2688,9 @@ impl ShellApp {
 
     fn today_model(&mut self) -> sleepy_app::screens::today::model::TodayViewModel {
         let today = self.data_now().date();
-        let input = self.pipeline.today_input(&mut self.repo, today, self.today_override);
+        let input = self
+            .pipeline
+            .today_input(&mut self.repo, today, self.today_override);
         build_today_view_model(&input)
     }
 
@@ -2241,7 +2724,9 @@ impl ShellApp {
 
     /// 帧泵: 后台结果到达即落宿主槽并清管道(失败静默保持隐藏)。
     fn drain_update_check(&mut self) {
-        let Some(rx) = &self.update_check_rx else { return };
+        let Some(rx) = &self.update_check_rx else {
+            return;
+        };
         match rx.try_recv() {
             Ok(Some(info)) => {
                 if info.is_update_available {
@@ -2275,7 +2760,10 @@ impl eframe::App for ShellApp {
         // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
         // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
         let now = ui.input(|i| i.time);
-        let dt = self.last_frame_time.map(|t| (now - t) as f32).unwrap_or(0.0);
+        let dt = self
+            .last_frame_time
+            .map(|t| (now - t) as f32)
+            .unwrap_or(0.0);
         self.last_frame_time = Some(now);
         self.float_return.advance(&mut self.float_state, dt);
 
@@ -2343,7 +2831,8 @@ impl eframe::App for ShellApp {
             self.dock_seam.measured_overlay(),
         );
         let scheme = &theme.scheme;
-        ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, scheme.background);
         let settings_style = self.settings_style(theme.ui_style);
         let nav_style = NavStyle::from_theme(&theme, self.glass_tier);
         let ui_style = theme.ui_style;
@@ -2357,7 +2846,12 @@ impl eframe::App for ShellApp {
                     self.paint_subpage(ui, page, scheme, settings_style);
                 }
             }
-            ShellFrameDecision::Main { split, nav_form, dock_bottom_inset, .. } => {
+            ShellFrameDecision::Main {
+                split,
+                nav_form,
+                dock_bottom_inset,
+                ..
+            } => {
                 // 义务 3: 双栏左 pane 恒组合课表页 → 会话存活; 单栏切走即重置。
                 let schedule_visible = split || self.host.session().selected() == Tab::Schedule;
                 self.sync_schedule_session_lifecycle(schedule_visible);
@@ -2392,7 +2886,8 @@ impl eframe::App for ShellApp {
                 ui.ctx().zoom_factor(),
             );
             let neutral = course_neutral_argb(scheme);
-            let argb = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            let argb =
+                pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             // 义务 12: 阴影/把手/卡内文字随 CourseOverlayCard 管线补齐,
             // 副信息/灰显样式取 prefs 真值(与课表页卡同源)。
             let style = sleepy_app::render::pages::ScheduleCardStyle {
@@ -2406,15 +2901,27 @@ impl eframe::App for ShellApp {
                 paint_state.y += snapshot.origin.y;
             }
             sleepy_app::render::float_host::paint_float_card(
-                ui, &paint_state, &env, scheme, &style, dark, |_| argb,
+                ui,
+                &paint_state,
+                &env,
+                scheme,
+                &style,
+                dark,
+                |_| argb,
             );
             // 修复轮 1: 浮卡「调整本次」可达入口(基线浮框 edit 菜单项;
             // 浮框 popup 像素面归渲染批, 本批以卡下按钮落可达性)。
             // 拖拽/落库挂起期间不出入口(基线浮框随拖拽隐藏)。
-            if !self.float_state.dragging && self.float_handler.is_none() && self.occurrence_editor.is_none() {
+            if !self.float_state.dragging
+                && self.float_handler.is_none()
+                && self.occurrence_editor.is_none()
+            {
                 let mut open_adjust = false;
                 egui::Area::new(egui::Id::unique("float_adjust_entry"))
-                    .fixed_pos(egui::pos2(paint_state.x, paint_state.y + paint_state.height + 4.0))
+                    .fixed_pos(egui::pos2(
+                        paint_state.x,
+                        paint_state.y + paint_state.height + 4.0,
+                    ))
                     .show(ui.ctx(), |ui| {
                         if ui.button(resolve_string("occurrence_adjust")).clicked() {
                             open_adjust = true;
@@ -2428,10 +2935,13 @@ impl eframe::App for ShellApp {
         // 编辑弹窗(OccurrenceEditor)绘制与动作回灌。
         if self.occurrence_editor.is_some() {
             let mut editor = self.occurrence_editor.take().unwrap();
-            let mut actions = sleepy_app::render::edit_paint::show_occurrence_editor(ui, scheme, &mut editor);
-            let dialog_action = editor.dialogs.question.clone().and_then(|q| {
-                sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
-            });
+            let mut actions =
+                sleepy_app::render::edit_paint::show_occurrence_editor(ui, scheme, &mut editor);
+            let dialog_action = editor
+                .dialogs
+                .question
+                .clone()
+                .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
             self.occurrence_editor = Some(editor);
             if let Some(a) = dialog_action {
                 if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = a {
@@ -2483,10 +2993,8 @@ impl ShellApp {
         dark: bool,
     ) {
         let full = ui.max_rect();
-        let rail_rect = egui::Rect::from_min_size(
-            full.min,
-            egui::vec2(RAIL_WIDTH_DP, full.height()),
-        );
+        let rail_rect =
+            egui::Rect::from_min_size(full.min, egui::vec2(RAIL_WIDTH_DP, full.height()));
         if let Some(tab) = show_rail(
             ui,
             rail_rect,
@@ -2499,10 +3007,8 @@ impl ShellApp {
         }
         // 基线 :777 content Row width = 窗口宽 - Rail 宽; locked split_geometry
         // 原样复用, 入参换成剩余宽 (决策层 is_split 仍按窗口尺寸判)。
-        let content_area = egui::Rect::from_min_max(
-            egui::pos2(full.min.x + RAIL_WIDTH_DP, full.min.y),
-            full.max,
-        );
+        let content_area =
+            egui::Rect::from_min_max(egui::pos2(full.min.x + RAIL_WIDTH_DP, full.min.y), full.max);
         let geometry = split_geometry(content_area.width(), content_area.height());
         let panes = split_panes(self.host.session().selected());
         let origin = egui::pos2(
@@ -2521,13 +3027,35 @@ impl ShellApp {
             egui::pos2(gutter.max.x + HALF_SPACING, origin.y),
             egui::vec2(geometry.half_width, geometry.content_height),
         );
-        ui.painter().rect_filled(left, CARD_CORNER_RADIUS, scheme.surface_container_low);
+        ui.painter()
+            .rect_filled(left, CARD_CORNER_RADIUS, scheme.surface_container_low);
         ui.painter().rect_filled(gutter, 0.0, scheme.background);
-        ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
+        ui.painter()
+            .rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
 
         let neutral = course_neutral_argb(scheme);
-        self.paint_pane(ui, left, panes.left, scheme, settings_style, ui_style, dark, neutral, true);
-        self.paint_pane(ui, right, panes.right, scheme, settings_style, ui_style, dark, neutral, true);
+        self.paint_pane(
+            ui,
+            left,
+            panes.left,
+            scheme,
+            settings_style,
+            ui_style,
+            dark,
+            neutral,
+            true,
+        );
+        self.paint_pane(
+            ui,
+            right,
+            panes.right,
+            scheme,
+            settings_style,
+            ui_style,
+            dark,
+            neutral,
+            true,
+        );
         self.paint_detail_sheet(ui, scheme, ui_style);
     }
 
@@ -2550,10 +3078,7 @@ impl ShellApp {
         // 首帧 76 估算, 不变量 8); 底栏绘制体高仍按形态常量。
         let reserved = inset.max(bar_height);
         let content_height = (full.height() - reserved).max(0.0);
-        let content = egui::Rect::from_min_size(
-            full.min,
-            egui::vec2(full.width(), content_height),
-        );
+        let content = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), content_height));
         let neutral = course_neutral_argb(scheme);
         self.paint_pane(
             ui,
@@ -2655,12 +3180,17 @@ impl ShellApp {
             i.events
                 .iter()
                 .filter_map(|e| match e {
-                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        ..
+                    } => {
                         let local = *pos - origin.to_vec2();
                         // 命中判定只在按下拍: 逐卡矩形与 lift 几何同本地域。
                         let hit = if *pressed {
-                            snapshot.cards.iter().find(|(_, r)| r.contains(local)).map(|(course, r)| {
-                                sleepy_app::host::float_gestures::GridCardHit {
+                            snapshot.cards.iter().find(|(_, r)| r.contains(local)).map(
+                                |(course, r)| sleepy_app::host::float_gestures::GridCardHit {
                                     course: course.clone(),
                                     lift: sleepy_app::screens::schedule::float_drag::FloatLift {
                                         day: course.day,
@@ -2673,8 +3203,8 @@ impl ShellApp {
                                         height: r.height(),
                                         is_grey: grey_days.contains(&course.day),
                                     },
-                                }
-                            })
+                                },
+                            )
                         } else {
                             None
                         };
@@ -2740,7 +3270,9 @@ impl ShellApp {
             if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                 if ui.input(|i| i.pointer.primary_pressed()) {
                     let local = pos - origin.to_vec2();
-                    if let Some((course, _)) = snapshot.cards.iter().find(|(_, r)| r.contains(local)) {
+                    if let Some((course, _)) =
+                        snapshot.cards.iter().find(|(_, r)| r.contains(local))
+                    {
                         self.last_tapped_course = Some(course.clone());
                     }
                 }
@@ -2778,12 +3310,16 @@ impl ShellApp {
         let time_json = self.pipeline.effective_render_time_json()?;
         let slots = sleepy_core::time_table::time_slots_for(&time_json);
         for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
-            let row_top = body_y0 + snapshot.geometry.y_of_rows(
-                row_index as f32, snapshot.row_h, snapshot.meal_gap_extra,
-            );
+            let row_top = body_y0
+                + snapshot.geometry.y_of_rows(
+                    row_index as f32,
+                    snapshot.row_h,
+                    snapshot.meal_gap_extra,
+                );
             let row_bottom = row_top + snapshot.row_h - snapshot.gap_h;
             if local.y >= row_top && local.y < row_bottom {
-                let placeholder = slots.iter()
+                let placeholder = slots
+                    .iter()
                     .find(|s| s.node_start == *node)
                     .map(|s| s.is_placeholder())
                     .unwrap_or(true);
@@ -2805,12 +3341,20 @@ impl ShellApp {
         }
         let down = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } => Some(*pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => Some(*pos),
                 _ => None,
             })
         });
         let Some(pos) = down else { return false };
-        let inside = self.quick_add_capsule.map(|r| r.contains(pos)).unwrap_or(false);
+        let inside = self
+            .quick_add_capsule
+            .map(|r| r.contains(pos))
+            .unwrap_or(false);
         self.quick_add_state.outside_press(inside)
     }
 
@@ -2821,23 +3365,38 @@ impl ShellApp {
         if self.float_state.course.is_some() {
             return;
         }
-        let Some(snapshot) = self.schedule_snapshot.clone() else { return };
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            return;
+        };
         let origin = snapshot.origin;
         let samples: Vec<(egui::Pos2, bool, Option<(i32, i32)>)> = ui.input(|i| {
-            i.events.iter().filter_map(|e| match e {
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
-                    let local = *pos - origin.to_vec2();
-                    let cell = if *pressed { self.quick_add_cell_at(local, &snapshot) } else { None };
-                    Some((local, *pressed, cell))
-                }
-                egui::Event::PointerMoved(pos) => Some((*pos - origin.to_vec2(), true, None)),
-                _ => None,
-            }).collect()
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        ..
+                    } => {
+                        let local = *pos - origin.to_vec2();
+                        let cell = if *pressed {
+                            self.quick_add_cell_at(local, &snapshot)
+                        } else {
+                            None
+                        };
+                        Some((local, *pressed, cell))
+                    }
+                    egui::Event::PointerMoved(pos) => Some((*pos - origin.to_vec2(), true, None)),
+                    _ => None,
+                })
+                .collect()
         });
         for (pos, pressed, cell) in samples {
-            if let Some(range) = self.quick_add_press.on_sample(
-                (pos.x, pos.y), now * 1000.0, pressed, cell,
-            ) {
+            if let Some(range) =
+                self.quick_add_press
+                    .on_sample((pos.x, pos.y), now * 1000.0, pressed, cell)
+            {
                 self.quick_add_state.select(range);
             }
         }
@@ -2846,9 +3405,10 @@ impl ShellApp {
         if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
             if ui.input(|i| i.pointer.primary_down()) {
                 let local = pos - origin.to_vec2();
-                if let Some(range) = self.quick_add_press.on_sample(
-                    (local.x, local.y), now * 1000.0, true, None,
-                ) {
+                if let Some(range) =
+                    self.quick_add_press
+                        .on_sample((local.x, local.y), now * 1000.0, true, None)
+                {
                     self.quick_add_state.select(range);
                 }
                 ui.ctx().request_repaint();
@@ -2884,22 +3444,37 @@ impl ShellApp {
         };
         // 修复轮 P2-3: 几何单源 = 快照 body_y0; env 仅供「+」字号缩放。
         let env = sleepy_app::host::prefs_bridge::schedule_page_env(
-            self.repo.prefs(), ui.ctx().pixels_per_point(), ui.ctx().zoom_factor(),
+            self.repo.prefs(),
+            ui.ctx().pixels_per_point(),
+            ui.ctx().zoom_factor(),
         );
         let body_y0 = snapshot.body_y0;
-        let y_start = snapshot.geometry.y_of_rows(start_idx as f32, snapshot.row_h, snapshot.meal_gap_extra);
-        let y_end = snapshot.geometry.y_of_rows(end_idx as f32, snapshot.row_h, snapshot.meal_gap_extra)
-            + snapshot.row_h - snapshot.gap_h;
+        let y_start =
+            snapshot
+                .geometry
+                .y_of_rows(start_idx as f32, snapshot.row_h, snapshot.meal_gap_extra);
+        let y_end =
+            snapshot
+                .geometry
+                .y_of_rows(end_idx as f32, snapshot.row_h, snapshot.meal_gap_extra)
+                + snapshot.row_h
+                - snapshot.gap_h;
         let rect = egui::Rect::from_min_size(
             egui::pos2(
-                snapshot.origin.x + snapshot.time_w + snapshot.gap_w
+                snapshot.origin.x
+                    + snapshot.time_w
+                    + snapshot.gap_w
                     + (snapshot.col_w + snapshot.gap_w) * day_index as f32,
                 snapshot.origin.y + body_y0 + y_start,
             ),
             egui::vec2(snapshot.col_w, y_end - y_start),
         );
         self.quick_add_capsule = Some(rect);
-        let response = ui.interact(rect, ui.id().with("quick_add_capsule"), egui::Sense::click());
+        let response = ui.interact(
+            rect,
+            ui.id().with("quick_add_capsule"),
+            egui::Sense::click(),
+        );
         // app-closeout 义务 8d: contentDescription=label(QuickAddCourse.kt
         // :79 label=occurrence_quick_add(startNode,endNode), :90 semantics)。
         // 上下拉伸把手 contentDescription=occurrence_quick_add_start/end
@@ -2911,16 +3486,33 @@ impl ShellApp {
             .replace("%2$d", &sel.end_node.to_string());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         let painter = ui.painter();
-        painter.rect_filled(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), scheme.primary_container);
+        painter.rect_filled(
+            rect,
+            sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium),
+            scheme.primary_container,
+        );
         // 修复轮 P3-5: isGlass = LiquidGlass 且玻璃宿主在场(QuickAddCourse
         // .kt:76-77/:89): 玻璃胶囊免 1dp primary 描边, 缺席仍描边;
         // 能力判定走 sheet_glass_present 同源单点。
-        let is_glass = self.sheet_glass_present()
-            && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+        let is_glass =
+            self.sheet_glass_present() && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
         if !is_glass {
-            painter.rect_stroke(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), egui::Stroke::new(1.0, scheme.primary), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                rect,
+                sleepy_app::theme::shape::corner_radius(
+                    sleepy_app::theme::shape::ShapeToken::Medium,
+                ),
+                egui::Stroke::new(1.0, scheme.primary),
+                egui::StrokeKind::Inside,
+            );
         }
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(24.0 * env.scale), scheme.on_primary_container);
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "+",
+            egui::FontId::proportional(24.0 * env.scale),
+            scheme.on_primary_container,
+        );
         if response.clicked() {
             // onConfirm(:1374-1377): dismiss + onQuickAdd; ScheduleScreen.kt
             // :429 补 currentTable.id + page+1 → InitialCourseSlot。
@@ -2990,19 +3582,31 @@ impl ShellApp {
         let scale_uncommitted = self.row_scale_session.uncommitted();
         let week = self.pipeline.selected_week();
         let max_week = self.pipeline.display_max_week();
-        let start_date = self.pipeline.current_table().map(|t| t.start_date.clone()).unwrap_or_default();
+        let start_date = self
+            .pipeline
+            .current_table()
+            .map(|t| t.start_date.clone())
+            .unwrap_or_default();
         let today = self.data_now().date();
-        let actual_week = self.pipeline.week_display_context()
+        let actual_week = self
+            .pipeline
+            .week_display_context()
             .map(|c| c.actual_week)
             .unwrap_or_else(|| sleepy_core::date_utils::current_week(&start_date, today));
         let is_on_actual = week == actual_week;
         // semesterStatus 与 week_display.rs 同源单点(desktop/reminder,
         // WeekDisplayContext.semester_status 同一枚举), 禁第二份判型。
-        let semester = self.pipeline.week_display_context()
+        let semester = self
+            .pipeline
+            .week_display_context()
             .map(|c| c.semester_status)
-            .unwrap_or_else(|| sleepy_app::desktop::reminder::semester_status(&start_date, max_week, today));
+            .unwrap_or_else(|| {
+                sleepy_app::desktop::reminder::semester_status(&start_date, max_week, today)
+            });
         let status = match semester {
-            sleepy_app::desktop::reminder::SemesterStatus::BeforeStart => tb::SemesterStatus::BeforeStart,
+            sleepy_app::desktop::reminder::SemesterStatus::BeforeStart => {
+                tb::SemesterStatus::BeforeStart
+            }
             sleepy_app::desktop::reminder::SemesterStatus::AfterEnd => tb::SemesterStatus::AfterEnd,
             sleepy_app::desktop::reminder::SemesterStatus::InRange => tb::SemesterStatus::InRange,
         };
@@ -3021,20 +3625,31 @@ impl ShellApp {
         // 控制器裁决 6): 非 controls → 经典 32dp; glasmio(仅 UiStyle) → 36dp 实体;
         // 其余 → 36dp glassControl。tier=None/TintOnly 时落经典有底, 不落无底分支。
         let nav_form = sleepy_app::glass_host::availability::week_nav_form(
-            ui_style == UiStyle::LiquidGlass, self.glass_tier,
+            ui_style == UiStyle::LiquidGlass,
+            self.glass_tier,
         );
-        let optical = !matches!(nav_form, sleepy_app::glass_host::availability::WeekNavForm::Classic);
+        let optical = !matches!(
+            nav_form,
+            sleepy_app::glass_host::availability::WeekNavForm::Classic
+        );
         let action = tb::action_size_dp(optical);
         // labelStyle = labelLarge.copy(SemiBold)(:683); egui 无 SemiBold 轴,
         // Medium 族折算(peek.rs:137 同型, 记档)。
         let label_format = text_format(TypeToken::LabelLarge);
         let label_size = label_format.font_id.size;
         let measurer = sleepy_app::render::measure::PainterMeasurer::new(
-            ui.painter(), label_format.font_id.family.clone(),
+            ui.painter(),
+            label_format.font_id.family.clone(),
         );
         let budget = sleepy_app::render::measure::toolbar_budget_from_texts(
-            &measurer, action, &week_label, &number_label,
-            label_size, label_size, history, scale_uncommitted,
+            &measurer,
+            action,
+            &week_label,
+            &number_label,
+            label_size,
+            label_size,
+            history,
+            scale_uncommitted,
         );
         let width = ui.available_width();
         let input = tb::ToolbarLayoutInput {
@@ -3046,10 +3661,15 @@ impl ShellApp {
         };
         let decision = tb::decide_toolbar_layout(&input);
         let grouped = decision.mode == tb::WeekControlDensity::Grouped;
-        let middle = if grouped { budget.center_grouped } else { budget.center_full };
+        let middle = if grouped {
+            budget.center_grouped
+        } else {
+            budget.center_full
+        };
         let left_w = tb::side_width_dp(&budget.start, &decision.side);
         let right_w = tb::side_width_dp(&budget.end, &decision.side);
-        let fit_scale = tb::toolbar_fit_scale(width, decision.inset, decision.gap, middle, left_w, right_w);
+        let fit_scale =
+            tb::toolbar_fit_scale(width, decision.inset, decision.gap, middle, left_w, right_w);
         let scale = decision.side.scale * fit_scale;
         // 槽高: 经典座 48dp(:875), 光学座 36dp(:903); 容器 vertical 6dp(:703)。
         let slot_h = action.max(32.0);
@@ -3060,7 +3680,11 @@ impl ShellApp {
         let painter = ui.painter().clone();
         let cy = bar_rect.center().y;
         // controlFill(GlassControlModifier.kt:294): LiquidGlass+host → 透明。
-        let control_fill = if optical { egui::Color32::TRANSPARENT } else { scheme.surface_container_high };
+        let control_fill = if optical {
+            egui::Color32::TRANSPARENT
+        } else {
+            scheme.surface_container_high
+        };
         let mut undo_clicked = false;
         let mut redo_clicked = false;
         let mut switch_clicked = false;
@@ -3077,7 +3701,14 @@ impl ShellApp {
         let dark = ui.ctx().global_style().visuals.dark_mode;
         let seat_tier = self.glass_tier;
         let scheme_copy = *scheme;
-        let mut week_nav = |painter: &egui::Painter, ui: &mut egui::Ui, center: egui::Pos2, icon: &sleepy_app::render::icons::Icon, tag: &str, desc: Option<&str>, seat_scale: f32| -> bool {
+        let mut week_nav = |painter: &egui::Painter,
+                            ui: &mut egui::Ui,
+                            center: egui::Pos2,
+                            icon: &sleepy_app::render::icons::Icon,
+                            tag: &str,
+                            desc: Option<&str>,
+                            seat_scale: f32|
+         -> bool {
             let seat = action * seat_scale;
             let seat_rect = egui::Rect::from_center_size(center, egui::vec2(seat, seat));
             let id = ui.id().with(tag);
@@ -3087,7 +3718,10 @@ impl ShellApp {
             }
             // P1-5: 三分支消费 week_nav_form 单点(Glasmio 与 GlassControl 同走
             // 光学座装配, GlassControl 兜底分支在 glasmio 恒真时不可达, 契约保留)。
-            if matches!(nav_form, sleepy_app::glass_host::availability::WeekNavForm::Classic) {
+            if matches!(
+                nav_form,
+                sleepy_app::glass_host::availability::WeekNavForm::Classic
+            ) {
                 painter.circle_filled(center, 16.0 * seat_scale, control_fill);
             } else if let Some(tier) = seat_tier {
                 // 场景快照必须在座自身元素绘制前录(end_pass 清 graphics)。
@@ -3097,12 +3731,18 @@ impl ShellApp {
                     seat_rect.min,
                 );
                 let seat_uniforms = sleepy_app::render::nav::glass_control_seat(
-                    &scheme_copy, dark, seat_scale, ui.ctx().pixels_per_point(), tier,
+                    &scheme_copy,
+                    dark,
+                    seat_scale,
+                    ui.ctx().pixels_per_point(),
+                    tier,
                 );
                 match tier {
                     sleepy_glass::pipeline::decide::PipelineTier::TintOnly => {
                         let shape = sleepy_app::glass_host::pipeline::tint_only_pane_shape(
-                            seat_rect, &seat_uniforms.fallback, ui.ctx().pixels_per_point(),
+                            seat_rect,
+                            &seat_uniforms.fallback,
+                            ui.ctx().pixels_per_point(),
                         );
                         painter.add(shape);
                     }
@@ -3125,14 +3765,28 @@ impl ShellApp {
             }
             let icon_side = 20.0 * seat_scale;
             let icon_rect = egui::Rect::from_center_size(center, egui::vec2(icon_side, icon_side));
-            sleepy_app::render::icons::paint_icon(painter, icon, icon_rect, scheme.on_surface_variant);
+            sleepy_app::render::icons::paint_icon(
+                painter,
+                icon,
+                icon_rect,
+                scheme.on_surface_variant,
+            );
             response.clicked()
         };
         // start 槽(:721-745): 切表按钮 + gap + 历史胶囊。
-        let start_x = tb::toolbar_action_x(width, decision.inset, left_w, fit_scale, true, true) + bar_rect.min.x;
+        let start_x = tb::toolbar_action_x(width, decision.inset, left_w, fit_scale, true, true)
+            + bar_rect.min.x;
         let mut x = start_x;
         let switch_center = egui::pos2(x + action * scale / 2.0, cy);
-        switch_clicked = week_nav(&painter, ui, switch_center, &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED, "schedule_switch_table", Some(&resolve_string("schedule_switch_table")), scale);
+        switch_clicked = week_nav(
+            &painter,
+            ui,
+            switch_center,
+            &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED,
+            "schedule_switch_table",
+            Some(&resolve_string("schedule_switch_table")),
+            scale,
+        );
         x += action * scale;
         if history {
             let gap = decision.side.gap * decision.side.scale * fit_scale;
@@ -3140,37 +3794,71 @@ impl ShellApp {
             // UndoRedoCapsule(:947-1030): 32dp 两半 + 1x14dp 中缝 α0.6,
             // 整胶囊 controlFill 圆底; 各半按自身快照启用, 禁用图标 α0.38。
             let half = 32.0 * scale;
-            let capsule = egui::Rect::from_min_size(egui::pos2(x, cy - half / 2.0), egui::vec2(half * 2.0 + 1.0 * scale, half));
+            let capsule = egui::Rect::from_min_size(
+                egui::pos2(x, cy - half / 2.0),
+                egui::vec2(half * 2.0 + 1.0 * scale, half),
+            );
             painter.rect_filled(capsule, half / 2.0, control_fill);
             let undo_center = egui::pos2(x + half / 2.0, cy);
             let undo_rect = egui::Rect::from_center_size(undo_center, egui::vec2(half, half));
-            let undo_response = ui.interact(undo_rect, ui.id().with("schedule_undo"), egui::Sense::click());
-            undo_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_undo, resolve_string("schedule_undo")));
+            let undo_response = ui.interact(
+                undo_rect,
+                ui.id().with("schedule_undo"),
+                egui::Sense::click(),
+            );
+            undo_response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    has_undo,
+                    resolve_string("schedule_undo"),
+                )
+            });
             let undo_tint = sleepy_app::render::theme::with_alpha(
-                scheme.on_surface_variant, if has_undo { 1.0 } else { 0.38 },
+                scheme.on_surface_variant,
+                if has_undo { 1.0 } else { 0.38 },
             );
             sleepy_app::render::icons::paint_icon(
-                &painter, &sleepy_app::render::icons::UNDO_OUTLINED,
+                &painter,
+                &sleepy_app::render::icons::UNDO_OUTLINED,
                 egui::Rect::from_center_size(undo_center, egui::vec2(20.0 * scale, 20.0 * scale)),
                 undo_tint,
             );
             if has_undo && undo_response.clicked() {
                 undo_clicked = true;
             }
-            let divider = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, sleepy_app::theme::mode::alpha::INACTIVE);
+            let divider = sleepy_app::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                sleepy_app::theme::mode::alpha::INACTIVE,
+            );
             painter.rect_filled(
-                egui::Rect::from_min_size(egui::pos2(x + half, cy - 7.0 * scale), egui::vec2(1.0 * scale, 14.0 * scale)),
-                0.0, divider,
+                egui::Rect::from_min_size(
+                    egui::pos2(x + half, cy - 7.0 * scale),
+                    egui::vec2(1.0 * scale, 14.0 * scale),
+                ),
+                0.0,
+                divider,
             );
             let redo_center = egui::pos2(x + half + 1.0 * scale + half / 2.0, cy);
             let redo_rect = egui::Rect::from_center_size(redo_center, egui::vec2(half, half));
-            let redo_response = ui.interact(redo_rect, ui.id().with("schedule_redo"), egui::Sense::click());
-            redo_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_redo, resolve_string("schedule_redo")));
+            let redo_response = ui.interact(
+                redo_rect,
+                ui.id().with("schedule_redo"),
+                egui::Sense::click(),
+            );
+            redo_response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    has_redo,
+                    resolve_string("schedule_redo"),
+                )
+            });
             let redo_tint = sleepy_app::render::theme::with_alpha(
-                scheme.on_surface_variant, if has_redo { 1.0 } else { 0.38 },
+                scheme.on_surface_variant,
+                if has_redo { 1.0 } else { 0.38 },
             );
             sleepy_app::render::icons::paint_icon(
-                &painter, &sleepy_app::render::icons::REDO_OUTLINED,
+                &painter,
+                &sleepy_app::render::icons::REDO_OUTLINED,
                 egui::Rect::from_center_size(redo_center, egui::vec2(20.0 * scale, 20.0 * scale)),
                 redo_tint,
             );
@@ -3184,8 +3872,13 @@ impl ShellApp {
             x += gap;
             let keep_center = egui::pos2(x + action * scale / 2.0, cy);
             scale_keep_clicked = week_nav(
-                &painter, ui, keep_center, &sleepy_app::render::icons::CHECK_OUTLINED,
-                "schedule_scale_keep", Some(&resolve_string("schedule_scale_keep")), scale,
+                &painter,
+                ui,
+                keep_center,
+                &sleepy_app::render::icons::CHECK_OUTLINED,
+                "schedule_scale_keep",
+                Some(&resolve_string("schedule_scale_keep")),
+                scale,
             );
         }
         // center 槽(:746-829): 精确水平居中(ScheduleToolbarLayout.kt:88)。
@@ -3193,11 +3886,21 @@ impl ShellApp {
         // 只有 placeWithLayer 的 fitScale 生效(:100-107), side.scale 不进来。
         let cscale = fit_scale;
         let center_x = tb::toolbar_center_x(width, middle, fit_scale) + bar_rect.min.x;
-        let label_text = if grouped { number_label.clone() } else { week_label.clone() };
+        let label_text = if grouped {
+            number_label.clone()
+        } else {
+            week_label.clone()
+        };
         let mut label_job_format = label_format.clone();
-        label_job_format.color = if is_on_actual && !grouped { scheme.on_primary_container } else { scheme.primary };
+        label_job_format.color = if is_on_actual && !grouped {
+            scheme.on_primary_container
+        } else {
+            scheme.primary
+        };
         let label_galley = painter.layout_no_wrap(
-            label_text.clone(), label_job_format.font_id.clone(), label_job_format.color,
+            label_text.clone(),
+            label_job_format.font_id.clone(),
+            label_job_format.color,
         );
         let label_text_w = label_galley.size().x;
         let visible_label = tb::week_visible_label(decision.mode, week);
@@ -3208,38 +3911,72 @@ impl ShellApp {
             let arrow = 32.0 * cscale;
             let prev_center = egui::pos2(cx + arrow / 2.0, cy);
             let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
-            let prev_response = ui.interact(prev_rect, ui.id().with("schedule_prev_week_grouped"), egui::Sense::click());
+            let prev_response = ui.interact(
+                prev_rect,
+                ui.id().with("schedule_prev_week_grouped"),
+                egui::Sense::click(),
+            );
             sleepy_app::render::icons::paint_icon(
-                &painter, &sleepy_app::render::icons::CHEVRON_LEFT_OUTLINED,
+                &painter,
+                &sleepy_app::render::icons::CHEVRON_LEFT_OUTLINED,
                 egui::Rect::from_center_size(prev_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
                 scheme.on_surface_variant,
             );
             prev_clicked = prev_response.clicked();
             cx += arrow;
-            let divider = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, sleepy_app::theme::mode::alpha::INACTIVE);
+            let divider = sleepy_app::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                sleepy_app::theme::mode::alpha::INACTIVE,
+            );
             painter.rect_filled(
-                egui::Rect::from_min_size(egui::pos2(cx, cy - 7.0 * cscale), egui::vec2(1.0 * cscale, 14.0 * cscale)),
-                0.0, divider,
+                egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - 7.0 * cscale),
+                    egui::vec2(1.0 * cscale, 14.0 * cscale),
+                ),
+                0.0,
+                divider,
             );
             cx += 1.0 * cscale;
             // 数字标签(:788-790): groupedLabelWidth x 32dp 点击域。
             let gw = tb::grouped_label_width(label_text_w) * cscale;
-            let label_rect = egui::Rect::from_min_size(egui::pos2(cx, cy - 16.0 * cscale), egui::vec2(gw, 32.0 * cscale));
-            let label_response = ui.interact(label_rect, ui.id().with("schedule_week_label"), egui::Sense::click());
-            label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone()));
-            painter.galley(label_rect.center() - label_galley.size() / 2.0, label_galley.clone(), label_job_format.color);
+            let label_rect = egui::Rect::from_min_size(
+                egui::pos2(cx, cy - 16.0 * cscale),
+                egui::vec2(gw, 32.0 * cscale),
+            );
+            let label_response = ui.interact(
+                label_rect,
+                ui.id().with("schedule_week_label"),
+                egui::Sense::click(),
+            );
+            label_response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+            });
+            painter.galley(
+                label_rect.center() - label_galley.size() / 2.0,
+                label_galley.clone(),
+                label_job_format.color,
+            );
             label_clicked = label_response.clicked();
             cx += gw;
             painter.rect_filled(
-                egui::Rect::from_min_size(egui::pos2(cx, cy - 7.0 * cscale), egui::vec2(1.0 * cscale, 14.0 * cscale)),
-                0.0, divider,
+                egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - 7.0 * cscale),
+                    egui::vec2(1.0 * cscale, 14.0 * cscale),
+                ),
+                0.0,
+                divider,
             );
             cx += 1.0 * cscale;
             let next_center = egui::pos2(cx + arrow / 2.0, cy);
             let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
-            let next_response = ui.interact(next_rect, ui.id().with("schedule_next_week_grouped"), egui::Sense::click());
+            let next_response = ui.interact(
+                next_rect,
+                ui.id().with("schedule_next_week_grouped"),
+                egui::Sense::click(),
+            );
             sleepy_app::render::icons::paint_icon(
-                &painter, &sleepy_app::render::icons::CHEVRON_RIGHT_OUTLINED,
+                &painter,
+                &sleepy_app::render::icons::CHEVRON_RIGHT_OUTLINED,
                 egui::Rect::from_center_size(next_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
                 scheme.on_surface_variant,
             );
@@ -3247,34 +3984,89 @@ impl ShellApp {
         } else {
             let gap = 8.0 * cscale;
             let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
-            prev_clicked = week_nav(&painter, ui, prev_center, &sleepy_app::render::icons::CHEVRON_LEFT_OUTLINED, "schedule_prev_week", None, cscale);
+            prev_clicked = week_nav(
+                &painter,
+                ui,
+                prev_center,
+                &sleepy_app::render::icons::CHEVRON_LEFT_OUTLINED,
+                "schedule_prev_week",
+                None,
+                cscale,
+            );
             cx += action * cscale + gap;
             // Full 标签(:791-799): shapes.medium 12dp 圆角,
             // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
             let label_w = label_text_w + 28.0 * cscale;
             let label_h = label_galley.size().y + 8.0 * cscale;
-            let label_rect = egui::Rect::from_min_size(egui::pos2(cx, cy - label_h / 2.0), egui::vec2(label_w, label_h));
+            let label_rect = egui::Rect::from_min_size(
+                egui::pos2(cx, cy - label_h / 2.0),
+                egui::vec2(label_w, label_h),
+            );
             let label_bg = if is_on_actual {
                 scheme.primary_container
             } else {
-                sleepy_app::render::theme::with_alpha(scheme.primary_container, sleepy_app::theme::mode::alpha::INACTIVE)
+                sleepy_app::render::theme::with_alpha(
+                    scheme.primary_container,
+                    sleepy_app::theme::mode::alpha::INACTIVE,
+                )
             };
-            painter.rect_filled(label_rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium) * cscale, label_bg);
-            let label_response = ui.interact(label_rect, ui.id().with("schedule_week_label"), egui::Sense::click());
-            label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone()));
-            painter.galley(label_rect.center() - label_galley.size() / 2.0, label_galley.clone(), label_job_format.color);
+            painter.rect_filled(
+                label_rect,
+                sleepy_app::theme::shape::corner_radius(
+                    sleepy_app::theme::shape::ShapeToken::Medium,
+                ) * cscale,
+                label_bg,
+            );
+            let label_response = ui.interact(
+                label_rect,
+                ui.id().with("schedule_week_label"),
+                egui::Sense::click(),
+            );
+            label_response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+            });
+            painter.galley(
+                label_rect.center() - label_galley.size() / 2.0,
+                label_galley.clone(),
+                label_job_format.color,
+            );
             label_clicked = label_response.clicked();
             cx += label_w + gap;
             let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
-            next_clicked = week_nav(&painter, ui, next_center, &sleepy_app::render::icons::CHEVRON_RIGHT_OUTLINED, "schedule_next_week", None, cscale);
+            next_clicked = week_nav(
+                &painter,
+                ui,
+                next_center,
+                &sleepy_app::render::icons::CHEVRON_RIGHT_OUTLINED,
+                "schedule_next_week",
+                None,
+                cscale,
+            );
         }
         // end 槽(:838-852): 加课 + gap + 分享, 右缘锚放(:95-104 LTR)。
-        let end_x = tb::toolbar_action_x(width, decision.inset, right_w, fit_scale, false, true) + bar_rect.min.x;
+        let end_x = tb::toolbar_action_x(width, decision.inset, right_w, fit_scale, false, true)
+            + bar_rect.min.x;
         let add_center = egui::pos2(end_x + action * scale / 2.0, cy);
-        add_clicked = week_nav(&painter, ui, add_center, &sleepy_app::render::icons::ADD_OUTLINED, "schedule_add_course", Some(&resolve_string("schedule_add_course")), scale);
+        add_clicked = week_nav(
+            &painter,
+            ui,
+            add_center,
+            &sleepy_app::render::icons::ADD_OUTLINED,
+            "schedule_add_course",
+            Some(&resolve_string("schedule_add_course")),
+            scale,
+        );
         let gap = decision.side.gap * decision.side.scale * fit_scale;
         let share_center = egui::pos2(end_x + action * scale + gap + action * scale / 2.0, cy);
-        share_clicked = week_nav(&painter, ui, share_center, &sleepy_app::render::icons::IOS_SHARE_OUTLINED, "schedule_share", Some(&resolve_string("schedule_share_table")), scale);
+        share_clicked = week_nav(
+            &painter,
+            ui,
+            share_center,
+            &sleepy_app::render::icons::IOS_SHARE_OUTLINED,
+            "schedule_share",
+            Some(&resolve_string("schedule_share_table")),
+            scale,
+        );
         // 回调分派(基线 :269-333): 帧内先画后动, 避免借用冲突。
         if undo_clicked {
             self.handle_undo_click();
@@ -3337,48 +4129,77 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("schedule_jump_week"), TypeToken::TitleMedium, scheme.on_surface);
+                            styled_label(
+                                ui,
+                                &resolve_string("schedule_jump_week"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
                             let inner_w = 320.0f32.min(ui.available_width());
                             let per_row = (((inner_w + 8.0) / 52.0).floor() as i32).max(1);
-                            egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
-                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                                let rows = (max_week + per_row - 1) / per_row;
-                                for row in 0..rows {
-                                    // 修复轮 P3-3: spacedBy(8.dp,
-                                    // CenterHorizontally)(:48), 末行不满
-                                    // 也居中: 按本行颗数补左缩进。
-                                    let count = (max_week - row * per_row).min(per_row);
-                                    let row_w = count as f32 * 44.0 + (count - 1).max(0) as f32 * 8.0;
-                                    let full_w = per_row as f32 * 44.0 + (per_row - 1).max(0) as f32 * 8.0;
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(((full_w - row_w) / 2.0).max(0.0));
-                                        for col in 0..per_row {
-                                            let week = row * per_row + col + 1;
-                                            if week > max_week {
-                                                break;
+                            egui::ScrollArea::vertical()
+                                .max_height(400.0)
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                                    let rows = (max_week + per_row - 1) / per_row;
+                                    for row in 0..rows {
+                                        // 修复轮 P3-3: spacedBy(8.dp,
+                                        // CenterHorizontally)(:48), 末行不满
+                                        // 也居中: 按本行颗数补左缩进。
+                                        let count = (max_week - row * per_row).min(per_row);
+                                        let row_w =
+                                            count as f32 * 44.0 + (count - 1).max(0) as f32 * 8.0;
+                                        let full_w = per_row as f32 * 44.0
+                                            + (per_row - 1).max(0) as f32 * 8.0;
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(((full_w - row_w) / 2.0).max(0.0));
+                                            for col in 0..per_row {
+                                                let week = row * per_row + col + 1;
+                                                if week > max_week {
+                                                    break;
+                                                }
+                                                let selected = week == current;
+                                                let (rect, response) = ui.allocate_exact_size(
+                                                    egui::vec2(44.0, 44.0),
+                                                    egui::Sense::click(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    rect.center(),
+                                                    22.0,
+                                                    if selected {
+                                                        scheme.primary
+                                                    } else {
+                                                        scheme.surface_container_high
+                                                    },
+                                                );
+                                                let mut format = text_format(TypeToken::LabelLarge);
+                                                format.font_id.family = if selected {
+                                                    sleepy_app::theme::fonts::bold_family()
+                                                } else {
+                                                    egui::FontFamily::Proportional
+                                                };
+                                                let color = if selected {
+                                                    scheme.on_primary
+                                                } else {
+                                                    scheme.on_surface
+                                                };
+                                                let galley = ui.painter().layout_no_wrap(
+                                                    week.to_string(),
+                                                    format.font_id.clone(),
+                                                    color,
+                                                );
+                                                ui.painter().galley(
+                                                    rect.center() - galley.size() / 2.0,
+                                                    galley,
+                                                    color,
+                                                );
+                                                if response.clicked() {
+                                                    select = Some(week);
+                                                }
                                             }
-                                            let selected = week == current;
-                                            let (rect, response) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::click());
-                                            ui.painter().circle_filled(
-                                                rect.center(), 22.0,
-                                                if selected { scheme.primary } else { scheme.surface_container_high },
-                                            );
-                                            let mut format = text_format(TypeToken::LabelLarge);
-                                            format.font_id.family = if selected {
-                                                sleepy_app::theme::fonts::bold_family()
-                                            } else {
-                                                egui::FontFamily::Proportional
-                                            };
-                                            let color = if selected { scheme.on_primary } else { scheme.on_surface };
-                                            let galley = ui.painter().layout_no_wrap(week.to_string(), format.font_id.clone(), color);
-                                            ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
-                                            if response.clicked() {
-                                                select = Some(week);
-                                            }
-                                        }
-                                    });
-                                }
-                            });
+                                        });
+                                    }
+                                });
                             if ui.button(resolve_string("cancel")).clicked() {
                                 dismiss = true;
                             }
@@ -3416,54 +4237,84 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("schedule_switch_table"), TypeToken::TitleMedium, scheme.on_surface);
-                            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                for table in &tables {
-                                    let is_current = Some(table.id) == selected_id;
-                                    let row_w = ui.available_width();
-                                    let mut format = text_format(TypeToken::BodyMedium);
-                                    format.font_id.family = sleepy_app::theme::fonts::medium_family();
-                                    format.color = if is_current { scheme.on_primary_container } else { scheme.on_surface };
-                                    let color = format.color;
-                                    // 修复轮 P3-4: maxLines=2 + weight(1f)
-                                    // (ScheduleScreen.kt:617-621): 名列宽 =
-                                    // 行宽 - 左右 padding - 当前行 Check 座,
-                                    // wrap.max_rows=2 + 省略号收尾(课卡 :615-619
-                                    // 同款折算, 禁 layout_no_wrap 无限宽)。
-                                    let check_seat = if is_current { 18.0 + 8.0 } else { 0.0 };
-                                    let text_w = (row_w - 16.0 - check_seat).max(40.0);
-                                    let mut job = egui::text::LayoutJob::single_section(table.name.clone(), format);
-                                    job.wrap.max_width = text_w;
-                                    job.wrap.max_rows = 2;
-                                    // Compose 对无空白长串按字形断行, 对位
-                                    // break_anywhere(课卡名同语域)。
-                                    job.wrap.break_anywhere = true;
-                                    job.wrap.overflow_character = Some('…');
-                                    let galley = ui.painter().layout_job(job);
-                                    let row_h = galley.size().y.max(18.0) + 20.0;
-                                    let (rect, response) = ui.allocate_exact_size(egui::vec2(row_w, row_h), egui::Sense::click());
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Small),
-                                        if is_current { scheme.primary_container } else { scheme.surface_container },
-                                    );
-                                    let text_pos = egui::pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0);
-                                    ui.painter().galley(text_pos, galley, color);
-                                    if is_current {
-                                        let check_rect = egui::Rect::from_center_size(
-                                            egui::pos2(rect.max.x - 8.0 - 9.0, rect.center().y),
-                                            egui::vec2(18.0, 18.0),
+                            styled_label(
+                                ui,
+                                &resolve_string("schedule_switch_table"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            egui::ScrollArea::vertical()
+                                .max_height(360.0)
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    for table in &tables {
+                                        let is_current = Some(table.id) == selected_id;
+                                        let row_w = ui.available_width();
+                                        let mut format = text_format(TypeToken::BodyMedium);
+                                        format.font_id.family =
+                                            sleepy_app::theme::fonts::medium_family();
+                                        format.color = if is_current {
+                                            scheme.on_primary_container
+                                        } else {
+                                            scheme.on_surface
+                                        };
+                                        let color = format.color;
+                                        // 修复轮 P3-4: maxLines=2 + weight(1f)
+                                        // (ScheduleScreen.kt:617-621): 名列宽 =
+                                        // 行宽 - 左右 padding - 当前行 Check 座,
+                                        // wrap.max_rows=2 + 省略号收尾(课卡 :615-619
+                                        // 同款折算, 禁 layout_no_wrap 无限宽)。
+                                        let check_seat = if is_current { 18.0 + 8.0 } else { 0.0 };
+                                        let text_w = (row_w - 16.0 - check_seat).max(40.0);
+                                        let mut job = egui::text::LayoutJob::single_section(
+                                            table.name.clone(),
+                                            format,
                                         );
-                                        sleepy_app::render::icons::paint_icon(
-                                            ui.painter(), &sleepy_app::render::icons::CHECK_OUTLINED, check_rect, scheme.primary,
+                                        job.wrap.max_width = text_w;
+                                        job.wrap.max_rows = 2;
+                                        // Compose 对无空白长串按字形断行, 对位
+                                        // break_anywhere(课卡名同语域)。
+                                        job.wrap.break_anywhere = true;
+                                        job.wrap.overflow_character = Some('…');
+                                        let galley = ui.painter().layout_job(job);
+                                        let row_h = galley.size().y.max(18.0) + 20.0;
+                                        let (rect, response) = ui.allocate_exact_size(
+                                            egui::vec2(row_w, row_h),
+                                            egui::Sense::click(),
                                         );
+                                        ui.painter().rect_filled(
+                                            rect,
+                                            sleepy_app::theme::shape::corner_radius(
+                                                sleepy_app::theme::shape::ShapeToken::Small,
+                                            ),
+                                            if is_current {
+                                                scheme.primary_container
+                                            } else {
+                                                scheme.surface_container
+                                            },
+                                        );
+                                        let text_pos = egui::pos2(
+                                            rect.min.x + 8.0,
+                                            rect.center().y - galley.size().y / 2.0,
+                                        );
+                                        ui.painter().galley(text_pos, galley, color);
+                                        if is_current {
+                                            let check_rect = egui::Rect::from_center_size(
+                                                egui::pos2(rect.max.x - 8.0 - 9.0, rect.center().y),
+                                                egui::vec2(18.0, 18.0),
+                                            );
+                                            sleepy_app::render::icons::paint_icon(
+                                                ui.painter(),
+                                                &sleepy_app::render::icons::CHECK_OUTLINED,
+                                                check_rect,
+                                                scheme.primary,
+                                            );
+                                        }
+                                        if response.clicked() {
+                                            select = Some(table.id);
+                                        }
                                     }
-                                    if response.clicked() {
-                                        select = Some(table.id);
-                                    }
-                                }
-                            });
+                                });
                         });
                     });
             });
@@ -3496,12 +4347,16 @@ impl ShellApp {
                 match phase {
                     TouchPhase::Start if grid.contains(pos) => self.row_pinch.ingest(
                         sleepy_app::screens::schedule::row_scale::TouchEvent::Start {
-                            id: id.0, x: pos.x, y: pos.y,
+                            id: id.0,
+                            x: pos.x,
+                            y: pos.y,
                         },
                     ),
                     TouchPhase::Move => self.row_pinch.ingest(
                         sleepy_app::screens::schedule::row_scale::TouchEvent::Move {
-                            id: id.0, x: pos.x, y: pos.y,
+                            id: id.0,
+                            x: pos.x,
+                            y: pos.y,
                         },
                     ),
                     TouchPhase::End | TouchPhase::Cancel => self.row_pinch.ingest(
@@ -3511,14 +4366,17 @@ impl ShellApp {
                 }
             }
         }
-        let Some(snapshot) = &self.schedule_snapshot else { return };
+        let Some(snapshot) = &self.schedule_snapshot else {
+            return;
+        };
         let outcome = self.row_pinch.update(
             snapshot.row_h,
             snapshot.base_row_h,
             self.repo.prefs().get_grid_scale(),
         );
         if let Some(next_row_dp) = outcome.row_dp {
-            self.row_scale_session.set_from_row_height(next_row_dp, snapshot.base_row_h);
+            self.row_scale_session
+                .set_from_row_height(next_row_dp, snapshot.base_row_h);
             ui.ctx().request_repaint();
         }
         let _ = outcome.consume;
@@ -3527,12 +4385,27 @@ impl ShellApp {
     /// D4 Full 周视图页(CourseTableView.kt FullWeekView → DetailPanel):
     /// week.rs 冻结决策层消费, week_scale/two_column/hide_empty_days/use_alias
     /// 全部 prefs 实值; 点击课程走既有详情单点(open_course_detail)。
-    fn paint_full_week_page(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+    fn paint_full_week_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        dark: bool,
+        neutral: u32,
+    ) {
         let week = self.schedule_week;
         let courses = self.pipeline.week_courses(&mut self.repo, week);
         let time_json = self.pipeline.effective_render_time_json();
-        let visible_days: Vec<i32> = self.repo.prefs_mut().get_visible_days().into_iter().collect();
-        let grey_days: Vec<i32> = self.pipeline.week_grey_days(&mut self.repo, week).into_iter().collect();
+        let visible_days: Vec<i32> = self
+            .repo
+            .prefs_mut()
+            .get_visible_days()
+            .into_iter()
+            .collect();
+        let grey_days: Vec<i32> = self
+            .pipeline
+            .week_grey_days(&mut self.repo, week)
+            .into_iter()
+            .collect();
         let hue_map: HashMap<String, f32> = {
             let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
             sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
@@ -3546,7 +4419,8 @@ impl ShellApp {
         // P1-1: LessonRow 取色带 groupRows(DetailDayCard :2352 groups =
         // 当日 courses.groupBy{groupId} → :2470 pickCourseColorComposeWithGroupRows),
         // 同名课程多地点 AUTO/CUSTOM 取色按同日同组行走 group 单点。
-        let mut day_groups: HashMap<(i32, String), Vec<sleepy_core::model::Course>> = HashMap::new();
+        let mut day_groups: HashMap<(i32, String), Vec<sleepy_core::model::Course>> =
+            HashMap::new();
         for course in &courses {
             day_groups
                 .entry((course.day, course.group_id.clone()))
@@ -3561,13 +4435,23 @@ impl ShellApp {
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]);
             let color = sleepy_app::theme::course_color::pick_course_color_int_with_group_rows(
-                course, group_rows, dark, neutral, colorless, hue, &mut self.color_cache,
+                course,
+                group_rows,
+                dark,
+                neutral,
+                colorless,
+                hue,
+                &mut self.color_cache,
             );
             colors.insert(course.id, color);
         }
         // P1-1: FullWeekView 上下文装配(ScheduleScreen.kt:404-424)。
         // timeJsonByDay(:379-395): Full 视图逐日按实际日期水合作息, 解析失败回落当前水合表。
-        let start_date = self.pipeline.current_table().map(|t| t.start_date.clone()).unwrap_or_default();
+        let start_date = self
+            .pipeline
+            .current_table()
+            .map(|t| t.start_date.clone())
+            .unwrap_or_default();
         let mut time_json_by_day: HashMap<i32, String> = HashMap::new();
         if !start_date.trim().is_empty() {
             let fallback = time_json.clone().unwrap_or_default();
@@ -3622,11 +4506,18 @@ impl ShellApp {
                     courses.iter().find(|c| c.id == id).cloned(),
                     self.pipeline.effective_current_table().cloned(),
                 ) {
-                    let display_date = sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
+                    let display_date =
+                        sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
                     let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
-                    if let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(&course, display_date, &transfers) {
+                    if let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(
+                        &course,
+                        display_date,
+                        &transfers,
+                    ) {
                         self.occurrence_editor = Some(
-                            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(occ, table, false),
+                            sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(
+                                occ, table, false,
+                            ),
                         );
                     }
                 }
@@ -3635,7 +4526,13 @@ impl ShellApp {
         }
     }
 
-    fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+    fn paint_schedule(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        dark: bool,
+        neutral: u32,
+    ) {
         // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
         // ScheduleScreen.kt:376) + effectiveRenderTimeJson(sanitize)。
         let week = self.pipeline.selected_week();
@@ -3657,7 +4554,8 @@ impl ShellApp {
         // D4: 周视图/网格视图切换栏(ScheduleScreen.kt:335-347):
         // show_view_switcher 关则整条不画; 点击只改会话态(不写 prefs)。
         if self.repo.prefs().is_show_view_switcher() {
-            let optical = self.glass_available && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+            let optical =
+                self.glass_available && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
             if let Some(mode) = sleepy_app::render::pages::show_view_switcher(
                 ui,
                 scheme,
@@ -3675,8 +4573,17 @@ impl ShellApp {
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());
         let time_json = self.pipeline.effective_render_time_json();
-        let visible_days: Vec<i32> = self.repo.prefs_mut().get_visible_days().into_iter().collect();
-        let grey_days: Vec<i32> = self.pipeline.week_grey_days(&mut self.repo, week).into_iter().collect();
+        let visible_days: Vec<i32> = self
+            .repo
+            .prefs_mut()
+            .get_visible_days()
+            .into_iter()
+            .collect();
+        let grey_days: Vec<i32> = self
+            .pipeline
+            .week_grey_days(&mut self.repo, week)
+            .into_iter()
+            .collect();
         // G8: remember(selectedTableId) 会话态同步(切表两值重建为偏好值),
         // 捏合手势帧泵(设置开关关闭则手势不挂), 会话缩放注入 env 供行高消费。
         self.row_scale_session.sync_table(
@@ -3706,14 +4613,25 @@ impl ShellApp {
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &courses {
             let hue = hue_map.get(&course.group_id).copied();
-            let color = pick_course_color_int(course, dark, neutral, colorless, hue, &mut self.color_cache);
+            let color =
+                pick_course_color_int(course, dark, neutral, colorless, hue, &mut self.color_cache);
             colors.insert(course.id, color);
         }
-        let card_style = sleepy_app::host::schedule_pipeline::schedule_card_style(self.repo.prefs_mut());
+        let card_style =
+            sleepy_app::host::schedule_pipeline::schedule_card_style(self.repo.prefs_mut());
         // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
-        self.schedule_snapshot = show_schedule_page(ui, scheme, &courses, time_json.as_deref(), &visible_days, &env, &card_style, &grey_days, dark, |course| {
-            colors.get(&course.id).copied().unwrap_or(neutral)
-        });
+        self.schedule_snapshot = show_schedule_page(
+            ui,
+            scheme,
+            &courses,
+            time_json.as_deref(),
+            &visible_days,
+            &env,
+            &card_style,
+            &grey_days,
+            dark,
+            |course| colors.get(&course.id).copied().unwrap_or(neutral),
+        );
         if self.schedule_snapshot.is_none() {
             self.schedule_grid_rect = None;
         }
@@ -3744,32 +4662,44 @@ impl ShellApp {
     /// body_y0, 即绘制帧真实 env 算出的 pad+head_h+gap_h)。
     /// testTag "add-course-$day-$node"(:1132) 对位 id 键。
     fn register_quick_add_cell_semantics(&mut self, ui: &mut egui::Ui) {
-        let Some(snapshot) = self.schedule_snapshot.clone() else { return };
-        let Some(time_json) = self.pipeline.effective_render_time_json() else { return };
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            return;
+        };
+        let Some(time_json) = self.pipeline.effective_render_time_json() else {
+            return;
+        };
         let slots = sleepy_core::time_table::time_slots_for(&time_json);
         let body_y0 = snapshot.body_y0;
         let pitch = snapshot.col_w + snapshot.gap_w;
         for (row_index, node) in snapshot.visible_nodes.iter().enumerate() {
-            let placeholder = slots.iter()
+            let placeholder = slots
+                .iter()
                 .find(|s| s.node_start == *node)
                 .map(|s| s.is_placeholder())
                 .unwrap_or(true);
             if placeholder {
                 continue;
             }
-            let row_top = body_y0 + snapshot.geometry.y_of_rows(
-                row_index as f32, snapshot.row_h, snapshot.meal_gap_extra,
-            );
+            let row_top = body_y0
+                + snapshot.geometry.y_of_rows(
+                    row_index as f32,
+                    snapshot.row_h,
+                    snapshot.meal_gap_extra,
+                );
             for (day_index, day) in snapshot.sorted_days.iter().enumerate() {
                 let rect = egui::Rect::from_min_size(
                     egui::pos2(
-                        snapshot.origin.x + snapshot.time_w + snapshot.gap_w + pitch * day_index as f32,
+                        snapshot.origin.x
+                            + snapshot.time_w
+                            + snapshot.gap_w
+                            + pitch * day_index as f32,
                         snapshot.origin.y + row_top,
                     ),
                     egui::vec2(snapshot.col_w, snapshot.row_h - snapshot.gap_h),
                 );
                 let day_name = sleepy_app::screens::today::model::localized_day(
-                    *day, &sleepy_app::screens::today::model::DAY_NAMES,
+                    *day,
+                    &sleepy_app::screens::today::model::DAY_NAMES,
                 );
                 let label = resolve_string("occurrence_add_cell")
                     .replace("%1$s", &day_name)
@@ -3779,16 +4709,26 @@ impl ShellApp {
                     ui.id().with(("add_course_cell", *day, *node)),
                     egui::Sense::hover(),
                 );
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
             }
         }
     }
 
-    fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32, container: sleepy_app::render::pages::TodayContainer) {
+    fn paint_today(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        dark: bool,
+        neutral: u32,
+        container: sleepy_app::render::pages::TodayContainer,
+    ) {
         let model = self.today_model();
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &model.courses {
-            let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+            let color =
+                pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             colors.insert(course.id, color);
         }
         let now = self.production_clock.now_local();
@@ -3808,18 +4748,25 @@ impl ShellApp {
                     // (CourseDetailSheet.kt:218-222 null 分支),
                     // 来源登记 detail_from_today, 分发点分路。
                     let time = detail_time_string(course);
-                    let saved: HashMap<String, i64> = self.repo.prefs().get_conflict_default_top()
-                        .iter().map(|(k, v)| (k.clone(), *v)).collect();
+                    let saved: HashMap<String, i64> = self
+                        .repo
+                        .prefs()
+                        .get_conflict_default_top()
+                        .iter()
+                        .map(|(k, v)| (k.clone(), *v))
+                        .collect();
                     self.detail_course = Some(course.clone());
                     self.detail_from_today = true;
-                    self.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail_with_saved(
-                        course,
-                        Some(time),
-                        &model.courses,
-                        model.time_json.as_deref(),
-                        true,
-                        Some(&saved),
-                    ));
+                    self.detail_sheet = Some(
+                        sleepy_app::screens::today::detail::course_detail_with_saved(
+                            course,
+                            Some(time),
+                            &model.courses,
+                            model.time_json.as_deref(),
+                            true,
+                            Some(&saved),
+                        ),
+                    );
                 }
             }
             None => {}
@@ -3835,9 +4782,13 @@ impl ShellApp {
         match show_manage_tab(ui, scheme, table.as_ref(), current_week, course_count) {
             Some(ManageTabAction::AddTable) => self.push_import_entry(false),
             Some(ManageTabAction::ManualAdd) => self.push_import_entry(true),
-            Some(ManageTabAction::PeriodTables) => self.push_subpage(Subpage::Mine(MineRoute::PeriodTables)),
+            Some(ManageTabAction::PeriodTables) => {
+                self.push_subpage(Subpage::Mine(MineRoute::PeriodTables))
+            }
             Some(ManageTabAction::Export) => self.push_subpage(Subpage::Mine(MineRoute::Backup)),
-            Some(ManageTabAction::AllTables) => self.push_subpage(Subpage::Mine(MineRoute::AllTables)),
+            Some(ManageTabAction::AllTables) => {
+                self.push_subpage(Subpage::Mine(MineRoute::AllTables))
+            }
             // 无表时 show_manage_tab 不产 EditCurrentTable; 分支保留为完整消费。
             Some(ManageTabAction::EditCurrentTable) => self.push_subpage(Subpage::EditTable),
             None => {}
@@ -4025,26 +4976,46 @@ impl ShellApp {
 
     /// course-edit 批: AddCourseScreen 绘制消费(决策全部走 screens/edit 模型)。
     fn paint_course_edit(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(mut editor) = self.course_editor.take() else { return };
+        let Some(mut editor) = self.course_editor.take() else {
+            return;
+        };
         let courses = self.pipeline.courses().to_vec();
         let can_save = editor.can_save(&courses);
         let same_name = editor.same_name_course(&courses).is_some();
-        let summary = self.pipeline.effective_current_table()
-            .map(|t| editor.schedule_summary(t)).unwrap_or_default();
-        let base_time_json = self.pipeline.effective_render_time_json()
+        let summary = self
+            .pipeline
+            .effective_current_table()
+            .map(|t| editor.schedule_summary(t))
+            .unwrap_or_default();
+        let base_time_json = self
+            .pipeline
+            .effective_render_time_json()
             .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_string());
-        let max_week = self.pipeline.current_table().map(|t| t.max_week).unwrap_or(30).clamp(1, 30);
+        let max_week = self
+            .pipeline
+            .current_table()
+            .map(|t| t.max_week)
+            .unwrap_or(30)
+            .clamp(1, 30);
         let actions = sleepy_app::render::edit_paint::show_course_editor(
-            ui, scheme, &mut editor, can_save, same_name, &summary,
-            &base_time_json, max_week,
+            ui,
+            scheme,
+            &mut editor,
+            can_save,
+            same_name,
+            &summary,
+            &base_time_json,
+            max_week,
         );
         if let Some(err) = editor.save_error.clone() {
             styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
         }
         // 保存管线对话框(destinations/冲突/删除确认)。
-        let dialog_action = editor.dialogs.question.clone().and_then(|q| {
-            sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
-        });
+        let dialog_action = editor
+            .dialogs
+            .question
+            .clone()
+            .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
         self.course_editor = Some(editor);
         if let Some(a) = dialog_action {
             self.handle_course_edit_action(a);
@@ -4054,14 +5025,15 @@ impl ShellApp {
         }
     }
 
-
     /// course-edit 批: 浮卡落库对话框绘制与回答回灌。
     fn paint_float_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(handler) = self.float_handler.as_ref() else { return };
-        let Some(q) = handler.dialogs.question.clone() else { return };
-        if let Some(action) =
-            sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
-        {
+        let Some(handler) = self.float_handler.as_ref() else {
+            return;
+        };
+        let Some(q) = handler.dialogs.question.clone() else {
+            return;
+        };
+        if let Some(action) = sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q) {
             if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = action {
                 self.answer_float_dialog(index);
             }
@@ -4071,14 +5043,17 @@ impl ShellApp {
     /// course-edit 批: 删表确认链(确认 → repo.deleteTable → VM:694-699 两行语义:
     /// manualSelectDone 复位, 不选表不改默认; 取消零写入)。
     fn paint_delete_table_confirm(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let Some(tid) = self.delete_table_confirm else { return };
+        let Some(tid) = self.delete_table_confirm else {
+            return;
+        };
         let Some(table) = self.repo.get_table(tid) else {
             self.delete_table_confirm = None;
             return;
         };
         let count = self.repo.get_courses(tid).len() as i64;
         let message = sleepy_app::screens::manage::tables::table_delete_message(&table, count);
-        let answer = sleepy_app::render::edit_paint::show_delete_table_confirm(ui, scheme, &message);
+        let answer =
+            sleepy_app::render::edit_paint::show_delete_table_confirm(ui, scheme, &message);
         match answer {
             sleepy_app::render::edit_paint::DeleteTableAnswer::Confirm => {
                 self.delete_table_confirm = None;
@@ -4121,7 +5096,15 @@ impl ShellApp {
                 let tables = self.pipeline.tables().to_vec();
                 let selected = self.pipeline.selected_table_id().unwrap_or(0);
                 let current_week = self.pipeline.current_week();
-                let action = show_all_tables(ui, scheme, ui_style, &tables, selected, current_week, &self.catalog);
+                let action = show_all_tables(
+                    ui,
+                    scheme,
+                    ui_style,
+                    &tables,
+                    selected,
+                    current_week,
+                    &self.catalog,
+                );
                 match action {
                     Some(TablesPageAction::Edit(id)) => self.open_edit_table(id),
                     // app-closeout 义务 8c: 新建键 = onCreateNewTable
@@ -4143,9 +5126,10 @@ impl ShellApp {
                     Some(TablesPageAction::Copy(id)) => {
                         // :211-224 复制先命名弹窗(suggestUniqueName 预填)。
                         let periods = self.repo.get_all_period_tables();
-                        self.copy_dialog = sleepy_app::screens::manage::tables::open_table_copy_dialog(
-                            &tables, &periods, id,
-                        );
+                        self.copy_dialog =
+                            sleepy_app::screens::manage::tables::open_table_copy_dialog(
+                                &tables, &periods, id,
+                            );
                     }
                     Some(TablesPageAction::UpdateFromJw(id)) => self.start_jw_update(id),
                     None => {}
@@ -4170,7 +5154,10 @@ impl ShellApp {
                 show_appearance_sections(ui, scheme, settings_style, |ui, key| {
                     if key == "appearance_section_theme" {
                         for (mode_key, label) in theme_mode_options() {
-                            if ui.selectable_label(mode_key == current.as_str(), label).clicked() {
+                            if ui
+                                .selectable_label(mode_key == current.as_str(), label)
+                                .clicked()
+                            {
                                 picked = Some(mode_key);
                             }
                         }
@@ -4198,7 +5185,14 @@ impl ShellApp {
                     daily_enabled: false,
                     date_rules_enabled: false,
                 };
-                show_reminder_page(ui, scheme, settings_style, &gates, false, &mut self.reminder_master);
+                show_reminder_page(
+                    ui,
+                    scheme,
+                    settings_style,
+                    &gates,
+                    false,
+                    &mut self.reminder_master,
+                );
             }
             MineRoute::Holiday => {
                 for row in holiday_rows(true) {
@@ -4233,7 +5227,9 @@ impl ShellApp {
             MineRoute::Backup => {
                 // 义务 11: 双 busy 真值 + 行点击路由(BackupScreen.kt:322-400)。
                 let clicked = show_backup_page(
-                    ui, scheme, settings_style,
+                    ui,
+                    scheme,
+                    settings_style,
                     self.backup_chain.migration_busy(),
                     self.backup_chain.webdav_busy(),
                 );
@@ -4271,7 +5267,9 @@ impl ShellApp {
                 // P2-3: 更新 banner(dismiss 按版本持久化) + 自动检查开关
                 // (关闭 → clearCache), 基线 AboutScreen.kt:312/:434 生产接线。
                 let mut update_ui = sleepy_app::render::settings::AboutUpdateUi {
-                    update_version: self.update_notice.update_available()
+                    update_version: self
+                        .update_notice
+                        .update_available()
                         .filter(|_| self.update_notice.visible())
                         .map(|u| u.version.clone()),
                     update_check_enabled: self.repo.prefs().is_update_check_enabled(),
@@ -4294,7 +5292,9 @@ impl ShellApp {
         match action {
             Some(AboutPageAction::DismissUpdate) => {
                 if let Some(version) = self.update_notice.dismiss() {
-                    self.repo.prefs_mut().set_update_notice_dismissed_version(&version);
+                    self.repo
+                        .prefs_mut()
+                        .set_update_notice_dismissed_version(&version);
                 }
             }
             Some(AboutPageAction::UpdateCheckChanged(v)) => {
@@ -4352,9 +5352,11 @@ impl ShellApp {
         // 新建模式 = 新建空白课表(:237/:307 onCreateNewTable →
         // createTableAndEdit)。其余行(JwDirect/File/ExistingTables/AiPrompt)
         // 平台面归各自批, 本批只接 Manual。
-        if action == Some(sleepy_app::render::import::EntryPaintAction::Row(
-            sleepy_app::screens::import::entry::EntryKind::Manual,
-        )) {
+        if action
+            == Some(sleepy_app::render::import::EntryPaintAction::Row(
+                sleepy_app::screens::import::entry::EntryKind::Manual,
+            ))
+        {
             if adding {
                 self.open_course_edit(None, None);
             } else {
@@ -4374,9 +5376,11 @@ impl ShellApp {
             self.paint_selection_sheet(ui, scheme);
             return;
         }
-        let Some(preview) = self.import_preview.clone() else { return };
-        let is_pure_period = preview.parse_result.courses.is_empty()
-            && preview.parse_result.period_table.is_some();
+        let Some(preview) = self.import_preview.clone() else {
+            return;
+        };
+        let is_pure_period =
+            preview.parse_result.courses.is_empty() && preview.parse_result.period_table.is_some();
         if is_pure_period {
             self.paint_pure_period_dialog(ui, scheme);
         } else if !self.import_adding_courses {
@@ -4392,15 +5396,29 @@ impl ShellApp {
         let mut dismiss = false;
         let enabled = self.pure_period_confirm_enabled();
         let candidate = self.pure_period_name.trim().to_string();
-        let course_names: Vec<String> =
-            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
-        let period_names: Vec<String> =
-            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let course_names: Vec<String> = self
+            .repo
+            .get_all_tables()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = self
+            .repo
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         let taken = !sleepy_core::format::kotlin_is_blank(&candidate)
             && sleepy_jw::pipeline::import_policy::is_table_name_taken(
-                &candidate, &course_names, &period_names,
+                &candidate,
+                &course_names,
+                &period_names,
             );
-        let dismiss_allowed = self.import_state.as_ref().map(|s| s.dismiss_allowed()).unwrap_or(true);
+        let dismiss_allowed = self
+            .import_state
+            .as_ref()
+            .map(|s| s.dismiss_allowed())
+            .unwrap_or(true);
         egui::Area::new(egui::Id::new("import_pure_period_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
@@ -4411,18 +5429,47 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("period_table_import_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            styled_label(ui, &resolve_string("period_table_import_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("period_table_import_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            styled_label(
+                                ui,
+                                &resolve_string("period_table_import_body"),
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
                             ui.label(resolve_string("period_table_name_label"));
                             ui.add(egui::TextEdit::singleline(&mut self.pure_period_name));
                             if taken {
-                                styled_label(ui, &resolve_string("period_table_name_taken"), TypeToken::BodySmall, scheme.error);
+                                styled_label(
+                                    ui,
+                                    &resolve_string("period_table_name_taken"),
+                                    TypeToken::BodySmall,
+                                    scheme.error,
+                                );
                             }
                             ui.horizontal(|ui| {
-                                if ui.add_enabled(enabled, egui::Button::new(resolve_string("period_table_import_confirm"))).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        enabled,
+                                        egui::Button::new(resolve_string(
+                                            "period_table_import_confirm",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
                                     confirm = true;
                                 }
-                                if ui.add_enabled(dismiss_allowed, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        dismiss_allowed,
+                                        egui::Button::new(resolve_string("cancel")),
+                                    )
+                                    .clicked()
+                                {
                                     dismiss = true;
                                 }
                             });
@@ -4447,7 +5494,11 @@ impl ShellApp {
     ) {
         let mut confirm = false;
         let mut dismiss = false;
-        let applying = self.import_state.as_ref().map(|s| !s.apply_allowed()).unwrap_or(false);
+        let applying = self
+            .import_state
+            .as_ref()
+            .map(|s| !s.apply_allowed())
+            .unwrap_or(false);
         let periods = self.repo.get_all_period_tables();
         egui::Area::new(egui::Id::new("import_confirm_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -4459,21 +5510,51 @@ impl ShellApp {
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(ui, &resolve_string("import_confirm_title"), TypeToken::TitleMedium, scheme.on_surface);
-                            ui.label(resolve_string("export_course_count")
-                                .replacen("%1$d", &preview.parse_result.courses.len().to_string(), 1));
+                            styled_label(
+                                ui,
+                                &resolve_string("import_confirm_title"),
+                                TypeToken::TitleMedium,
+                                scheme.on_surface,
+                            );
+                            ui.label(resolve_string("export_course_count").replacen(
+                                "%1$d",
+                                &preview.parse_result.courses.len().to_string(),
+                                1,
+                            ));
                             if !preview.parse_result.dropped_lines.is_empty() {
-                                styled_label(ui, &resolve_string("import_dropped_title")
-                                    .replacen("%1$d", &preview.parse_result.dropped_lines.len().to_string(), 1),
-                                    TypeToken::BodySmall, scheme.error);
+                                styled_label(
+                                    ui,
+                                    &resolve_string("import_dropped_title").replacen(
+                                        "%1$d",
+                                        &preview.parse_result.dropped_lines.len().to_string(),
+                                        1,
+                                    ),
+                                    TypeToken::BodySmall,
+                                    scheme.error,
+                                );
                                 for line in preview.parse_result.dropped_lines.iter().take(3) {
-                                    styled_label(ui, line, TypeToken::BodySmall, scheme.on_surface_variant);
+                                    styled_label(
+                                        ui,
+                                        line,
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
                                 }
                             }
                             for warning in &preview.parse_result.warnings {
-                                styled_label(ui, warning, TypeToken::BodySmall, scheme.on_surface_variant);
+                                styled_label(
+                                    ui,
+                                    warning,
+                                    TypeToken::BodySmall,
+                                    scheme.on_surface_variant,
+                                );
                             }
-                            styled_label(ui, &resolve_string("import_confirm_body"), TypeToken::BodyMedium, scheme.on_surface_variant);
+                            styled_label(
+                                ui,
+                                &resolve_string("import_confirm_body"),
+                                TypeToken::BodyMedium,
+                                scheme.on_surface_variant,
+                            );
                             ui.label(resolve_string("import_table_name"));
                             ui.add(egui::TextEdit::singleline(&mut self.confirmed_table_name));
                             ui.label(resolve_string("import_week_start"));
@@ -4481,43 +5562,72 @@ impl ShellApp {
                             if let Some(err) = &self.confirm_error {
                                 styled_label(ui, err, TypeToken::BodySmall, scheme.error);
                             }
-                            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                                ui.label(resolve_string("time_slot_rows"));
-                                for (index, row) in self.confirm_rows.iter_mut().enumerate() {
-                                    ui.horizontal(|ui| {
-                                        ui.label(resolve_string("course_node_format")
-                                            .replacen("%1$s", &(index + 1).to_string(), 1));
-                                        ui.add(egui::TextEdit::singleline(&mut row.start));
-                                        ui.add(egui::TextEdit::singleline(&mut row.end));
-                                    });
-                                }
-                                // 第三 Tab 作息表选项(:1817-1823): null=未绑定。
-                                ui.label(resolve_string("period_tables_tab"));
-                                if ui.add(egui::RadioButton::new(
-                                    self.confirmed_bind_period_id.is_none(),
-                                    resolve_string("period_table_unbound"),
-                                )).clicked() {
-                                    self.confirmed_bind_period_id = None;
-                                }
-                                for p in &periods {
-                                    let label = format!(
-                                        "{} · {}",
-                                        p.name,
-                                        resolve_string("period_table_nodes_count")
-                                            .replacen("%1$d", &p.nodes_per_day.to_string(), 1),
-                                    );
-                                    if ui.add(egui::RadioButton::new(
-                                        self.confirmed_bind_period_id == Some(p.id), label,
-                                    )).clicked() {
-                                        self.confirmed_bind_period_id = Some(p.id);
+                            egui::ScrollArea::vertical()
+                                .max_height(320.0)
+                                .show(ui, |ui| {
+                                    ui.label(resolve_string("time_slot_rows"));
+                                    for (index, row) in self.confirm_rows.iter_mut().enumerate() {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                resolve_string("course_node_format").replacen(
+                                                    "%1$s",
+                                                    &(index + 1).to_string(),
+                                                    1,
+                                                ),
+                                            );
+                                            ui.add(egui::TextEdit::singleline(&mut row.start));
+                                            ui.add(egui::TextEdit::singleline(&mut row.end));
+                                        });
                                     }
-                                }
-                            });
+                                    // 第三 Tab 作息表选项(:1817-1823): null=未绑定。
+                                    ui.label(resolve_string("period_tables_tab"));
+                                    if ui
+                                        .add(egui::RadioButton::new(
+                                            self.confirmed_bind_period_id.is_none(),
+                                            resolve_string("period_table_unbound"),
+                                        ))
+                                        .clicked()
+                                    {
+                                        self.confirmed_bind_period_id = None;
+                                    }
+                                    for p in &periods {
+                                        let label = format!(
+                                            "{} · {}",
+                                            p.name,
+                                            resolve_string("period_table_nodes_count").replacen(
+                                                "%1$d",
+                                                &p.nodes_per_day.to_string(),
+                                                1
+                                            ),
+                                        );
+                                        if ui
+                                            .add(egui::RadioButton::new(
+                                                self.confirmed_bind_period_id == Some(p.id),
+                                                label,
+                                            ))
+                                            .clicked()
+                                        {
+                                            self.confirmed_bind_period_id = Some(p.id);
+                                        }
+                                    }
+                                });
                             ui.horizontal(|ui| {
-                                if ui.add_enabled(!applying, egui::Button::new(resolve_string("import_confirm"))).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        !applying,
+                                        egui::Button::new(resolve_string("import_confirm")),
+                                    )
+                                    .clicked()
+                                {
                                     confirm = true;
                                 }
-                                if ui.add_enabled(!applying, egui::Button::new(resolve_string("cancel"))).clicked() {
+                                if ui
+                                    .add_enabled(
+                                        !applying,
+                                        egui::Button::new(resolve_string("cancel")),
+                                    )
+                                    .clicked()
+                                {
                                     dismiss = true;
                                 }
                             });
@@ -4594,7 +5704,10 @@ impl ShellApp {
                     });
             });
         match action {
-            Some(PreviewPaintAction::Apply { backup_original, append_conflicts }) => {
+            Some(PreviewPaintAction::Apply {
+                backup_original,
+                append_conflicts,
+            }) => {
                 self.handle_preview_apply(backup_original, append_conflicts);
             }
             Some(PreviewPaintAction::Cancel) => {
@@ -4639,27 +5752,35 @@ impl ShellApp {
             build_zip, diag_export_failed_text, diag_export_saved_text, dump_zip_name,
             DiagnosticSnapshot, DumpContext, EnvInfo,
         };
-        use sleepy_app::screens::import::preview_ui::{export_diagnostics_decision, ExportDumpDecision};
-        let has_record = self.last_diagnostic_snapshot.is_some() || self.last_capture_result.is_some();
+        use sleepy_app::screens::import::preview_ui::{
+            export_diagnostics_decision, ExportDumpDecision,
+        };
+        let has_record =
+            self.last_diagnostic_snapshot.is_some() || self.last_capture_result.is_some();
         match export_diagnostics_decision(self.diag_dump_busy, has_record) {
             ExportDumpDecision::Busy => {}
             ExportDumpDecision::NoRecord => {
                 // :373 statusMsg = jw_diag_export_failed("无抓取记录")。
-                self.import_toast =
-                    Some(diag_export_failed_text("无抓取记录", &self.repo.prefs().get_language()));
+                self.import_toast = Some(diag_export_failed_text(
+                    "无抓取记录",
+                    &self.repo.prefs().get_language(),
+                ));
             }
             ExportDumpDecision::Proceed => {
                 // :385 entering(ZipAssembly) — 同步装配, 忙旗进出对位闸窗口。
                 // B2 单元 13: 进度卡宣布-再执行(entering 置当前段, stepsDone=0)。
                 self.diag_dump_busy = true;
-                self.diag_dump_progress = Some(sleepy_app::screens::import::diag_progress::DiagDumpProgress {
-                    stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
-                    steps_done: 0,
+                self.diag_dump_progress = Some(
+                    sleepy_app::screens::import::diag_progress::DiagDumpProgress {
+                        stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
+                        steps_done: 0,
+                    },
+                );
+                let snapshot = self.last_diagnostic_snapshot.clone().unwrap_or_else(|| {
+                    DiagnosticSnapshot::from_result(
+                        self.last_capture_result.clone().expect("has_record"),
+                    )
                 });
-                let snapshot = self
-                    .last_diagnostic_snapshot
-                    .clone()
-                    .unwrap_or_else(|| DiagnosticSnapshot::from_result(self.last_capture_result.clone().expect("has_record")));
                 // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
                 let school = self
                     .import_parsed
@@ -4678,8 +5799,18 @@ impl ShellApp {
                     Some(school) => {
                         let stamp = self.diag_session.current_session_id().to_owned();
                         let env = EnvInfo::no_context();
-                        let ctx = DumpContext { stamp: &stamp, now: self.data_now(), env: &env };
-                        let bytes = build_zip(&ctx, &school, &snapshot.result, &snapshot, &self.diag_session);
+                        let ctx = DumpContext {
+                            stamp: &stamp,
+                            now: self.data_now(),
+                            env: &env,
+                        };
+                        let bytes = build_zip(
+                            &ctx,
+                            &school,
+                            &snapshot.result,
+                            &snapshot,
+                            &self.diag_session,
+                        );
                         let zip_name = dump_zip_name(&self.diag_session);
                         self.pending_diag_zip = Some((zip_name.clone(), bytes));
                         Ok(zip_name)
@@ -4735,60 +5866,103 @@ impl ShellApp {
                                     dismiss = true;
                                 }
                                 ui.vertical(|ui| {
-                                    styled_label(ui, &resolve_string("select_courses_title"), TypeToken::TitleMedium, scheme.on_surface);
-                                    styled_label(ui, &resolve_string("select_courses_count")
-                                        .replacen("%1$d", &selected_count.to_string(), 1)
-                                        .replacen("%2$d", &total.to_string(), 1),
-                                        TypeToken::LabelSmall, scheme.on_surface_variant);
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("select_courses_title"),
+                                        TypeToken::TitleMedium,
+                                        scheme.on_surface,
+                                    );
+                                    styled_label(
+                                        ui,
+                                        &resolve_string("select_courses_count")
+                                            .replacen("%1$d", &selected_count.to_string(), 1)
+                                            .replacen("%2$d", &total.to_string(), 1),
+                                        TypeToken::LabelSmall,
+                                        scheme.on_surface_variant,
+                                    );
                                 });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.add_enabled(selected_count > 0, egui::Button::new(resolve_string("import_confirm"))).clicked() {
-                                        confirm = true;
-                                    }
-                                    let toggle_label = if all_selected {
-                                        resolve_string("select_courses_none")
-                                    } else {
-                                        resolve_string("select_courses_all")
-                                    };
-                                    if ui.button(toggle_label).clicked() {
-                                        toggle_all = true;
-                                    }
-                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add_enabled(
+                                                selected_count > 0,
+                                                egui::Button::new(resolve_string("import_confirm")),
+                                            )
+                                            .clicked()
+                                        {
+                                            confirm = true;
+                                        }
+                                        let toggle_label = if all_selected {
+                                            resolve_string("select_courses_none")
+                                        } else {
+                                            resolve_string("select_courses_all")
+                                        };
+                                        if ui.button(toggle_label).clicked() {
+                                            toggle_all = true;
+                                        }
+                                    },
+                                );
                             });
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                for group in &self.selection_groups {
-                                    let mut checked = self.selection_selected.contains(&group.id);
-                                    egui::Frame::new()
-                                        .fill(scheme.surface_container)
-                                        .corner_radius(16.0)
-                                        .inner_margin(egui::Margin::same(12))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                if ui.checkbox(&mut checked, "").changed() {
-                                                    if checked {
-                                                        self.selection_selected.push(group.id.clone());
-                                                    } else {
-                                                        self.selection_selected.retain(|id| id != &group.id);
+                            egui::ScrollArea::vertical()
+                                .max_height(420.0)
+                                .show(ui, |ui| {
+                                    for group in &self.selection_groups {
+                                        let mut checked =
+                                            self.selection_selected.contains(&group.id);
+                                        egui::Frame::new()
+                                            .fill(scheme.surface_container)
+                                            .corner_radius(16.0)
+                                            .inner_margin(egui::Margin::same(12))
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    if ui.checkbox(&mut checked, "").changed() {
+                                                        if checked {
+                                                            self.selection_selected
+                                                                .push(group.id.clone());
+                                                        } else {
+                                                            self.selection_selected
+                                                                .retain(|id| id != &group.id);
+                                                        }
                                                     }
-                                                }
-                                                ui.vertical(|ui| {
-                                                    let label = if sleepy_core::format::kotlin_is_blank(&group.course_name) {
-                                                        resolve_string("course_detail_title")
-                                                    } else {
-                                                        group.course_name.clone()
-                                                    };
-                                                    styled_label(ui, &label, TypeToken::BodyMedium, scheme.on_surface);
-                                                    if !group.teacher.is_empty() {
-                                                        styled_label(ui, &group.teacher, TypeToken::BodySmall, scheme.on_surface_variant);
-                                                    }
-                                                    if !group.rooms.is_empty() {
-                                                        styled_label(ui, &group.rooms.join(" / "), TypeToken::BodySmall, scheme.on_surface_variant);
-                                                    }
+                                                    ui.vertical(|ui| {
+                                                        let label =
+                                                            if sleepy_core::format::kotlin_is_blank(
+                                                                &group.course_name,
+                                                            ) {
+                                                                resolve_string(
+                                                                    "course_detail_title",
+                                                                )
+                                                            } else {
+                                                                group.course_name.clone()
+                                                            };
+                                                        styled_label(
+                                                            ui,
+                                                            &label,
+                                                            TypeToken::BodyMedium,
+                                                            scheme.on_surface,
+                                                        );
+                                                        if !group.teacher.is_empty() {
+                                                            styled_label(
+                                                                ui,
+                                                                &group.teacher,
+                                                                TypeToken::BodySmall,
+                                                                scheme.on_surface_variant,
+                                                            );
+                                                        }
+                                                        if !group.rooms.is_empty() {
+                                                            styled_label(
+                                                                ui,
+                                                                &group.rooms.join(" / "),
+                                                                TypeToken::BodySmall,
+                                                                scheme.on_surface_variant,
+                                                            );
+                                                        }
+                                                    });
                                                 });
                                             });
-                                        });
-                                }
-                            });
+                                    }
+                                });
                         });
                     });
             });
@@ -4798,7 +5972,8 @@ impl ShellApp {
             self.pending_selection_preview = None;
         } else if toggle_all {
             self.selection_selected = sleepy_jw::pipeline::selection::toggle_select_all(
-                &self.selection_groups, &self.selection_selected,
+                &self.selection_groups,
+                &self.selection_selected,
             );
         }
     }
@@ -4809,7 +5984,9 @@ impl ShellApp {
     /// (恢复链消费面归义务 11 数据管线, 报告记档)。
     fn consume_channel_pending(&mut self, ctx: &egui::Context) {
         use sleepy_app::screens::import::receiver::PendingPayload;
-        let Some(pending) = self.instance_wiring.receiver.consume_pending() else { return };
+        let Some(pending) = self.instance_wiring.receiver.consume_pending() else {
+            return;
+        };
         self.host.session_mut().select(Tab::Manage);
         self.push_import_entry(false);
         match pending {
@@ -4832,11 +6009,18 @@ impl ShellApp {
     /// 成功 acceptPreview 路由 / 失败 onError 统一错误; finally isLoading=false。
     /// u11r: Parsed 产物过 build_import_preview(store) 装配 ImportPreview,
     /// 再按路由分发(勾选暂存/commitPreview 预填/纯作息命名预填)。
-    fn run_import_parse(&mut self, transport: &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport) {
+    fn run_import_parse(
+        &mut self,
+        transport: &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport,
+    ) {
         use sleepy_app::screens::import::entry::PreviewRoute;
-        use sleepy_app::screens::import::preview_chain::{build_import_preview_live, PreviewOutcome};
+        use sleepy_app::screens::import::preview_chain::{
+            build_import_preview_live, PreviewOutcome,
+        };
         let target = self.import_target_table_id;
-        let Some(state) = self.import_state.as_mut() else { return };
+        let Some(state) = self.import_state.as_mut() else {
+            return;
+        };
         state.set_loading(true);
         let outcome = build_import_preview_live(&self.import_text, target, transport);
         match outcome {
@@ -4847,7 +6031,10 @@ impl ShellApp {
                 self.import_parsed = Some(parsed.clone());
                 let today = self.data_now().date();
                 match sleepy_jw::pipeline::preview::build_import_preview(
-                    &mut self.repo, parsed, target, today,
+                    &mut self.repo,
+                    parsed,
+                    target,
+                    today,
                 ) {
                     Ok(preview) => match route {
                         PreviewRoute::Selection { .. } => self.stage_selection(preview),
@@ -4903,9 +6090,11 @@ impl ShellApp {
             sleepy_jw::pipeline::import_policy::required_nodes_for_import(parsed),
         );
         self.confirmed_bind_period_id = None;
-        self.confirm_rows = sleepy_core::time_table::parse_time_slot_rows(&self.confirmed_time_json);
+        self.confirm_rows =
+            sleepy_core::time_table::parse_time_slot_rows(&self.confirmed_time_json);
         self.confirm_error = None;
-        self.preview_dialog_state.reset_for_target(preview.target_table_id);
+        self.preview_dialog_state
+            .reset_for_target(preview.target_table_id);
         self.import_preview = Some(preview);
     }
 
@@ -4923,14 +6112,19 @@ impl ShellApp {
     /// 勾选确认(:753-764): 过滤 → 空提示 / 非空重建预览进冲突框。
     fn handle_selection_confirm(&mut self) {
         use sleepy_app::screens::import::entry::{ImportError, PreviewRoute};
-        let Some(staged) = self.pending_selection_preview.take() else { return };
+        let Some(staged) = self.pending_selection_preview.take() else {
+            return;
+        };
         let selected: std::collections::HashSet<String> =
             self.selection_selected.iter().cloned().collect();
         let filtered = sleepy_jw::pipeline::selection::filter_courses_by_selected_keys(
-            &staged.parse_result.courses, &selected,
+            &staged.parse_result.courses,
+            &selected,
         );
         let count = filtered.len();
-        let route = self.import_state.as_mut()
+        let route = self
+            .import_state
+            .as_mut()
             .map(|s| s.confirm_selection(count))
             .unwrap_or(PreviewRoute::Rejected(ImportError::SelectionEmpty));
         if route != PreviewRoute::ConflictDialog {
@@ -4940,10 +6134,14 @@ impl ShellApp {
         parse_result.courses = filtered;
         let today = self.data_now().date();
         match sleepy_jw::pipeline::preview::build_import_preview(
-            &mut self.repo, parse_result, staged.target_table_id, today,
+            &mut self.repo,
+            parse_result,
+            staged.target_table_id,
+            today,
         ) {
             Ok(preview) => {
-                self.preview_dialog_state.reset_for_target(preview.target_table_id);
+                self.preview_dialog_state
+                    .reset_for_target(preview.target_table_id);
                 self.import_preview = Some(preview);
             }
             Err(msg) => {
@@ -4956,13 +6154,26 @@ impl ShellApp {
 
     /// 纯作息命名预填(:606-611): suggestUniqueName(源名, 课程表∪作息表)。
     fn prefill_pure_period_name(&mut self, preview: &sleepy_jw::pipeline::preview::ImportPreview) {
-        let Some(pt) = preview.parse_result.period_table.as_ref() else { return };
-        let course_names: Vec<String> =
-            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
-        let period_names: Vec<String> =
-            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let Some(pt) = preview.parse_result.period_table.as_ref() else {
+            return;
+        };
+        let course_names: Vec<String> = self
+            .repo
+            .get_all_tables()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = self
+            .repo
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         self.pure_period_name = sleepy_jw::pipeline::import_policy::suggest_unique_name(
-            &pt.name, &course_names, &period_names, "",
+            &pt.name,
+            &course_names,
+            &period_names,
+            "",
         );
     }
 
@@ -4972,23 +6183,44 @@ impl ShellApp {
         if sleepy_core::format::kotlin_is_blank(candidate) {
             return false;
         }
-        let course_names: Vec<String> =
-            self.repo.get_all_tables().iter().map(|t| t.name.clone()).collect();
-        let period_names: Vec<String> =
-            self.repo.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
-        let loading = self.import_state.as_ref().map(|s| !s.apply_allowed()).unwrap_or(false);
-        !loading && !sleepy_jw::pipeline::import_policy::is_table_name_taken(
-            candidate, &course_names, &period_names,
-        )
+        let course_names: Vec<String> = self
+            .repo
+            .get_all_tables()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = self
+            .repo
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let loading = self
+            .import_state
+            .as_ref()
+            .map(|s| !s.apply_allowed())
+            .unwrap_or(false);
+        !loading
+            && !sleepy_jw::pipeline::import_policy::is_table_name_taken(
+                candidate,
+                &course_names,
+                &period_names,
+            )
     }
 
     /// 纯作息确认(:620-637): applyPurePeriodImport → 成功关页/失败 errorMsg。
     fn handle_pure_period_confirm(&mut self) {
-        let Some(preview) = self.import_preview.as_ref() else { return };
-        let Some(pt) = preview.parse_result.period_table.clone() else { return };
+        let Some(preview) = self.import_preview.as_ref() else {
+            return;
+        };
+        let Some(pt) = preview.parse_result.period_table.clone() else {
+            return;
+        };
         let candidate = self.pure_period_name.trim().to_string();
         match sleepy_jw::pipeline::preview::apply_pure_period_import(
-            &mut self.repo, &candidate, &pt,
+            &mut self.repo,
+            &candidate,
+            &pt,
         ) {
             Ok(_) => self.finish_import_success(),
             Err(msg) => {
@@ -5004,7 +6236,9 @@ impl ShellApp {
     /// 通过 → onTimeJsonChange(buildTimeJsonFromRows) → applyNewTableImport。
     fn handle_new_table_confirm(&mut self) {
         use sleepy_app::screens::import::entry::ImportError;
-        let Some(preview) = self.import_preview.clone() else { return };
+        let Some(preview) = self.import_preview.clone() else {
+            return;
+        };
         let start = self.confirmed_start_date.clone();
         if sleepy_core::format::kotlin_is_blank(&start) {
             self.confirm_error = Some(resolve_string("import_start_date_required"));
@@ -5013,20 +6247,28 @@ impl ShellApp {
         let shape_ok = start.len() == 10
             && start.as_bytes()[4] == b'-'
             && start.as_bytes()[7] == b'-'
-            && start.bytes().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
+            && start
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
         let parsed_date = chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d").ok();
         if !shape_ok || parsed_date.is_none() {
             self.confirm_error = Some(resolve_string("start_date_format"));
             return;
         }
         let periods = self.repo.get_all_period_tables();
-        let tables: Vec<(i64, String)> =
-            periods.iter().map(|p| (p.id, p.time_json.clone())).collect();
+        let tables: Vec<(i64, String)> = periods
+            .iter()
+            .map(|p| (p.id, p.time_json.clone()))
+            .collect();
         let effective_rows = sleepy_core::time_table::effective_rows_for_confirm(
-            &self.confirm_rows, self.confirmed_bind_period_id, &tables,
+            &self.confirm_rows,
+            self.confirmed_bind_period_id,
+            &tables,
         );
         if let Some(err) = sleepy_jw::pipeline::preview::import_period_validation_error(
-            &preview.parse_result.courses, &effective_rows,
+            &preview.parse_result.courses,
+            &effective_rows,
         ) {
             self.confirm_error = Some(err);
             return;
@@ -5042,7 +6284,9 @@ impl ShellApp {
             ..sleepy_jw::pipeline::preview::NewTableImportRequest::default()
         };
         match sleepy_jw::pipeline::preview::apply_new_table_import(
-            &mut self.repo, &preview, request,
+            &mut self.repo,
+            &preview,
+            request,
         ) {
             Ok(_) => {
                 // 修复轮 1 F5: importNewTable(:306) onDataChanged, 编排在
@@ -5062,13 +6306,19 @@ impl ShellApp {
     /// ImportPreviewDialog onApply(:722-742): applyCourseImport;
     /// onError = { errorMsg = it } 原文透传(无 readFailed 前缀)。
     fn handle_preview_apply(&mut self, backup_original: bool, append_conflicts: bool) {
-        let Some(preview) = self.import_preview.clone() else { return };
+        let Some(preview) = self.import_preview.clone() else {
+            return;
+        };
         let decision = sleepy_jw::pipeline::preview::ImportDecision {
-            backup_original, append_conflicts,
+            backup_original,
+            append_conflicts,
         };
         let today = self.data_now().date();
         match sleepy_jw::pipeline::preview::apply_course_import(
-            &mut self.repo, &preview, decision, today,
+            &mut self.repo,
+            &preview,
+            decision,
+            today,
         ) {
             Ok(()) => {
                 // 修复轮 1 F5: applyCourseImport(:193) added>0 才 onDataChanged;
@@ -5130,8 +6380,21 @@ impl ShellApp {
         let instances: Vec<_> = self.float_widgets.instances().to_vec();
         let today = self.data_now().date();
         let now_dt = self.data_now();
-        let now_min = Some(now_dt.time().format("%H").to_string().parse::<i32>().unwrap_or(0) * 60
-            + now_dt.time().format("%M").to_string().parse::<i32>().unwrap_or(0));
+        let now_min = Some(
+            now_dt
+                .time()
+                .format("%H")
+                .to_string()
+                .parse::<i32>()
+                .unwrap_or(0)
+                * 60
+                + now_dt
+                    .time()
+                    .format("%M")
+                    .to_string()
+                    .parse::<i32>()
+                    .unwrap_or(0),
+        );
         let density = ui.ctx().pixels_per_point();
         let neutral = course_neutral_argb(scheme);
         let dark = ui.ctx().global_style().visuals.dark_mode;
@@ -5139,20 +6402,26 @@ impl ShellApp {
         for instance in instances {
             let id = instance.widget_id;
             let request = instance.request.clone();
-            let Some(family) = sleepy_app::host::float_runtime::family_for_receiver(request.receiver_name) else {
+            let Some(family) =
+                sleepy_app::host::float_runtime::family_for_receiver(request.receiver_name)
+            else {
                 continue;
             };
             // P1-3: 实例数据装配走 instance_data 单点(基线 WidgetWeekDataLoader +
             // 各族 loadDataSync): targetWeek 解析 / 调休投影 / 作息水合 /
             // NEAREST_BUSY_DAY 锚 targetDate / 取色(色感开关 + 持久 hue)。
             let tables = self.repo.get_all_tables();
-            let table = request.binding_table_id
+            let table = request
+                .binding_table_id
                 .and_then(|tid| tables.iter().find(|t| t.id == tid).cloned())
                 .or_else(|| self.pipeline.current_table().cloned());
-            let courses: Vec<sleepy_core::model::Course> = table.as_ref()
-                .map(|t| self.repo.get_courses(t.id)).unwrap_or_default();
+            let courses: Vec<sleepy_core::model::Course> = table
+                .as_ref()
+                .map(|t| self.repo.get_courses(t.id))
+                .unwrap_or_default();
             let enabled = sleepy_app::widgets::instance_data::nearest_busy_enabled_for_family(
-                self.repo.prefs(), family,
+                self.repo.prefs(),
+                family,
             );
             let (today_data, two_day, week, resolved_today) = match table.as_ref() {
                 Some(t) => {
@@ -5164,8 +6433,14 @@ impl ShellApp {
                         sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses
                     };
                     let display = sleepy_app::widgets::week_display::resolve(
-                        &t.start_date, t.max_week, now_dt, &courses, &t.time_json,
-                        enabled, &transfers, trigger,
+                        &t.start_date,
+                        t.max_week,
+                        now_dt,
+                        &courses,
+                        &t.time_json,
+                        enabled,
+                        &transfers,
+                        trigger,
                     );
                     let source = sleepy_app::widgets::instance_data::WidgetWeekSource {
                         table: t.clone(),
@@ -5175,9 +6450,8 @@ impl ShellApp {
                         period_table,
                     };
                     let resolved = source.resolved_today(today);
-                    let mut forms = sleepy_app::widgets::instance_data::assemble_widget_forms(
-                        &source, now_dt,
-                    );
+                    let mut forms =
+                        sleepy_app::widgets::instance_data::assemble_widget_forms(&source, now_dt);
                     forms.today.is_dark = dark;
                     forms.week.is_dark = dark;
                     forms.week.compact_window = forms.week.days.clone();
@@ -5186,13 +6460,13 @@ impl ShellApp {
                 }
                 None => {
                     let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
-                    let mut today_data = sleepy_app::widgets::models::WidgetData::new(
-                        today, Vec::new(), tj, false,
-                    );
+                    let mut today_data =
+                        sleepy_app::widgets::models::WidgetData::new(today, Vec::new(), tj, false);
                     today_data.is_dark = dark;
                     let mut week = sleepy_app::widgets::models::WeekData::new(Vec::new(), false);
                     week.is_dark = dark;
-                    let mut two_day = sleepy_app::widgets::models::TwoDayData::new(Vec::new(), false);
+                    let mut two_day =
+                        sleepy_app::widgets::models::TwoDayData::new(Vec::new(), false);
                     two_day.is_dark = dark;
                     (today_data, two_day, week, today)
                 }
@@ -5201,7 +6475,8 @@ impl ShellApp {
             // TodayWidget :78-83), groupRows 与 LessonRow 同族。
             let colorless = self.repo.prefs().is_course_colorless();
             let hue_map: HashMap<String, f32> = {
-                let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
+                let mut dao =
+                    sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
                 sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
                     &mut dao,
                     sleepy_core::model::CourseColor::GLOBAL_TABLE_KEY,
@@ -5211,43 +6486,73 @@ impl ShellApp {
             };
             let mut group_rows: HashMap<String, Vec<sleepy_core::model::Course>> = HashMap::new();
             for course in &courses {
-                group_rows.entry(course.group_id.clone()).or_default().push(course.clone());
+                group_rows
+                    .entry(course.group_id.clone())
+                    .or_default()
+                    .push(course.clone());
             }
             let mut colors: HashMap<i64, u32> = HashMap::new();
             for course in &courses {
-                let rows = group_rows.get(&course.group_id).map(|v| v.as_slice()).unwrap_or(&[]);
+                let rows = group_rows
+                    .get(&course.group_id)
+                    .map(|v| v.as_slice())
+                    .unwrap_or(&[]);
                 let hue = hue_map.get(&course.group_id).copied();
                 let color = sleepy_app::theme::course_color::pick_course_color_int_with_group_rows(
-                    course, rows, dark, neutral, colorless, hue, &mut self.color_cache,
+                    course,
+                    rows,
+                    dark,
+                    neutral,
+                    colorless,
+                    hue,
+                    &mut self.color_cache,
                 );
                 colors.insert(course.id, color);
             }
             let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(id);
             let screen = ui.max_rect();
             let work = sleepy_app::desktop::window_memory::WorkArea {
-                x: screen.min.x, y: screen.min.y, width: screen.width(), height: screen.height(),
+                x: screen.min.x,
+                y: screen.min.y,
+                width: screen.width(),
+                height: screen.height(),
             };
-            let geometry = sleepy_app::desktop::window_memory::restore_widget_geometry(self.repo.prefs_mut(), id, work);
-            let builder = sleepy_app::host::float_runtime::viewport_builder(&request, density, geometry);
+            let geometry = sleepy_app::desktop::window_memory::restore_widget_geometry(
+                self.repo.prefs_mut(),
+                id,
+                work,
+            );
+            let builder =
+                sleepy_app::host::float_runtime::viewport_builder(&request, density, geometry);
             let scheme_copy = *scheme;
-            let settings = sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
+            let settings =
+                sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
             let mut should_close = false;
-            ui.ctx().show_viewport_immediate(viewport_id, builder, |vui, _class| {
-                if vui.ctx().input(|i| i.viewport().close_requested()) {
-                    should_close = true;
-                }
-                let _ = settings; // 拖拽闸/锁定位输入消费归编辑页批, 记档。
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(scheme_copy.surface_container_high))
-                    .show(vui, |vui| {
-                        let size = vui.available_size();
-                        sleepy_app::host::float_runtime::paint_widget_form(
-                            vui, &scheme_copy, family, &today_data, &two_day, &week,
-                            resolved_today, now_min, size.x, size.y,
-                            |c| colors.get(&c.id).copied().unwrap_or(neutral),
-                        );
-                    });
-            });
+            ui.ctx()
+                .show_viewport_immediate(viewport_id, builder, |vui, _class| {
+                    if vui.ctx().input(|i| i.viewport().close_requested()) {
+                        should_close = true;
+                    }
+                    let _ = settings; // 拖拽闸/锁定位输入消费归编辑页批, 记档。
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(scheme_copy.surface_container_high))
+                        .show(vui, |vui| {
+                            let size = vui.available_size();
+                            sleepy_app::host::float_runtime::paint_widget_form(
+                                vui,
+                                &scheme_copy,
+                                family,
+                                &today_data,
+                                &two_day,
+                                &week,
+                                resolved_today,
+                                now_min,
+                                size.x,
+                                size.y,
+                                |c| colors.get(&c.id).copied().unwrap_or(neutral),
+                            );
+                        });
+                });
             if should_close {
                 closed.push(id);
             }
@@ -5255,7 +6560,9 @@ impl ShellApp {
         for id in closed {
             // float_shell 清理单点: 设置三键 + 几何记忆 + 实例移除。
             let _ = sleepy_app::host::float_shell::close_widget_commands(
-                id, &mut self.float_widget_settings, self.repo.prefs_mut(),
+                id,
+                &mut self.float_widget_settings,
+                self.repo.prefs_mut(),
             );
             self.float_widgets.remove(id);
         }
@@ -5280,12 +6587,19 @@ impl ShellApp {
                 // D5 CreateVariant: 唯一创建通路 — build_create_request →
                 // pin_outcome → 实例注册(此前该分支被误当组 key 折叠, 生产零创建)。
                 let binding = self.pipeline.selected_table_id();
-                if let Some(request) = sleepy_app::screens::widgets::create::build_create_request(variant, binding) {
-                    let outcome = sleepy_app::screens::widgets::create::pin_outcome(true, true, &request);
-                    if let sleepy_app::screens::widgets::create::PinOutcome::Requested(request) = outcome {
+                if let Some(request) =
+                    sleepy_app::screens::widgets::create::build_create_request(variant, binding)
+                {
+                    let outcome =
+                        sleepy_app::screens::widgets::create::pin_outcome(true, true, &request);
+                    if let sleepy_app::screens::widgets::create::PinOutcome::Requested(request) =
+                        outcome
+                    {
                         let id = self.float_widgets.register(request.clone());
                         sleepy_app::screens::widgets::settings::write(
-                            &mut self.float_widget_settings, id, &request.settings,
+                            &mut self.float_widget_settings,
+                            id,
+                            &request.settings,
                         );
                         self.gallery_expanded = None;
                     }
@@ -5295,7 +6609,12 @@ impl ShellApp {
     }
 
     /// 详情弹层: 底部浮层, Esc 关闭 (栈序在子页之前)。
-    fn paint_detail_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, ui_style: UiStyle) {
+    fn paint_detail_sheet(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: UiStyle,
+    ) {
         let Some(sheet) = self.detail_sheet.clone() else {
             return;
         };
@@ -5308,7 +6627,12 @@ impl ShellApp {
                 let top = sheet_top_corner(ui_style) as u8;
                 egui::Frame::new()
                     .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius { nw: top, ne: top, sw: 0, se: 0 })
+                    .corner_radius(egui::CornerRadius {
+                        nw: top,
+                        ne: top,
+                        sw: 0,
+                        se: 0,
+                    })
                     .show(ui, |ui| {
                         action = show_course_detail_sheet(
                             ui,
@@ -5337,9 +6661,17 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
-                let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
+                let on = self
+                    .display_toggles
+                    .entry(row.key.to_owned())
+                    .or_insert(false);
                 ui.horizontal(|ui| {
-                    styled_label(ui, &resolve_string(row.key), TypeToken::BodyMedium, scheme.on_surface);
+                    styled_label(
+                        ui,
+                        &resolve_string(row.key),
+                        TypeToken::BodyMedium,
+                        scheme.on_surface,
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.checkbox(on, "");
                     });
@@ -5351,30 +6683,47 @@ impl ShellApp {
                 // 无对位键回退首项; 点击写穿 typed setter + 显式落盘
                 // (:315/:408 onSelect setXxx 的 apply 对位)。
                 if !self.display_segments.contains_key(row.key) {
-                    let seeded = sleepy_app::host::prefs_bridge::read_segmented(self.repo.prefs_mut(), row.key)
-                        .or_else(|| options.first().map(|(k, _)| (*k).to_owned()))
-                        .unwrap_or_default();
+                    let seeded = sleepy_app::host::prefs_bridge::read_segmented(
+                        self.repo.prefs_mut(),
+                        row.key,
+                    )
+                    .or_else(|| options.first().map(|(k, _)| (*k).to_owned()))
+                    .unwrap_or_default();
                     self.display_segments.insert(row.key.to_owned(), seeded);
                 }
                 let selected = self.display_segments[row.key].clone();
                 let mut picked = None;
                 ui.horizontal(|ui| {
                     for (key, label) in options {
-                        if ui.selectable_label(selected == *key, resolve_string(label)).clicked() {
+                        if ui
+                            .selectable_label(selected == *key, resolve_string(label))
+                            .clicked()
+                        {
                             picked = Some((*key).to_owned());
                         }
                     }
                 });
                 if let Some(key) = picked {
-                    if sleepy_app::host::prefs_bridge::write_segmented(self.repo.prefs_mut(), row.key, &key) {
+                    if sleepy_app::host::prefs_bridge::write_segmented(
+                        self.repo.prefs_mut(),
+                        row.key,
+                        &key,
+                    ) {
                         // apply 对位: 落盘失败不吞(崩溃语义与写坏盘可见)。
-                        self.repo.prefs().store().persist().expect("prefs persist failed");
+                        self.repo
+                            .prefs()
+                            .store()
+                            .persist()
+                            .expect("prefs persist failed");
                     }
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
             }
             DisplayRowKind::Slider => {
-                let value = self.display_sliders.entry(row.key.to_owned()).or_insert(1.0);
+                let value = self
+                    .display_sliders
+                    .entry(row.key.to_owned())
+                    .or_insert(1.0);
                 ui.add(egui::Slider::new(value, 0.5..=2.0).text(resolve_string(row.key)));
             }
             _ => {
@@ -5403,9 +6752,17 @@ impl ShellApp {
         for row in rows {
             match row.kind {
                 CommonRowKind::Toggle => {
-                    let on = self.display_toggles.entry(row.key.to_owned()).or_insert(false);
+                    let on = self
+                        .display_toggles
+                        .entry(row.key.to_owned())
+                        .or_insert(false);
                     ui.horizontal(|ui| {
-                        styled_label(ui, &resolve_string(row.key), TypeToken::BodyMedium, scheme.on_surface);
+                        styled_label(
+                            ui,
+                            &resolve_string(row.key),
+                            TypeToken::BodyMedium,
+                            scheme.on_surface,
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.checkbox(on, "");
                         });
@@ -5474,7 +6831,10 @@ fn subpage_title(page: Subpage) -> &'static str {
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Color32) {
     let mut format = text_format(token);
     format.color = color;
-    ui.label(egui::text::LayoutJob::single_section(text.to_owned(), format));
+    ui.label(egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        format,
+    ));
 }
 #[cfg(test)]
 mod shell_capability_tests {
@@ -5494,7 +6854,10 @@ mod shell_capability_tests {
         let app = app(Some(PipelineTier::TintOnly));
         let style = app.settings_style(UiStyle::LiquidGlass);
         assert!(style.liquid_glass, "样式输入仍随 prefs");
-        assert!(!style.glass_host_present, "TintOnly 无玻璃光学能力, 宿主判定应为 false");
+        assert!(
+            !style.glass_host_present,
+            "TintOnly 无玻璃光学能力, 宿主判定应为 false"
+        );
         assert!(!style.is_glasmio(), "TintOnly 不得进 glasmio 分支");
     }
 
@@ -5511,7 +6874,10 @@ mod shell_capability_tests {
     #[test]
     fn detail_sheet_tint_only_header_is_not_glass() {
         let app = app(Some(PipelineTier::TintOnly));
-        assert!(!app.sheet_glass_present(), "TintOnly 弹层头底色应走 surfaceContainer 而非透明");
+        assert!(
+            !app.sheet_glass_present(),
+            "TintOnly 弹层头底色应走 surfaceContainer 而非透明"
+        );
         let full = self::app(Some(PipelineTier::Full));
         assert!(full.sheet_glass_present());
     }
@@ -5553,7 +6919,10 @@ mod segmented_fix {
         let style = app.settings_style(UiStyle::Classic);
         let row = seg_row();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
             ..Default::default()
         };
         let selection_fill = ctx.global_style().visuals.selection.bg_fill;
@@ -5561,16 +6930,27 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let room = output.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == "教室" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("教室选项");
+        let room = output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == "教室" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("教室选项");
         let has_selected_bg = output.shapes.iter().any(|c| match &c.shape {
             Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(room),
             _ => false,
         });
         assert!(has_selected_bg, "首帧首项(教室)应默认选中, 而不是三项全灰");
-        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("room"));
+        assert_eq!(
+            app.display_segments
+                .get("settings_grid_sub_info")
+                .map(String::as_str),
+            Some("room")
+        );
     }
 
     #[test]
@@ -5581,7 +6961,10 @@ mod segmented_fix {
         let style = app.settings_style(UiStyle::Classic);
         let row = seg_row();
         let base = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
             ..Default::default()
         };
         // 帧1: 布局并取教师项中心。
@@ -5589,16 +6972,32 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("教师选项");
+        let teacher = first
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == "教师" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("教师选项");
         // 帧2: 在教师中心按下并抬起。
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
-                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
-                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos: teacher,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: teacher,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -5606,21 +7005,37 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         second.textures_delta.clear();
-        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("teacher"), "点击应回传选中 key");
+        assert_eq!(
+            app.display_segments
+                .get("settings_grid_sub_info")
+                .map(String::as_str),
+            Some("teacher"),
+            "点击应回传选中 key"
+        );
         // 帧3: 教师项应带选中底色, 教室项不再选中。
         let selection_fill = ctx.global_style().visuals.selection.bg_fill;
         let mut third = ctx.run_ui(base, |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         third.textures_delta.clear();
-        let center_of = |text: &str| third.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect(text);
-        let bg_covers = |p: egui::Pos2| third.shapes.iter().any(|c| match &c.shape {
-            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-            _ => false,
-        });
+        let center_of = |text: &str| {
+            third
+                .shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    Shape::Text(t) if t.galley.job.text == text => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .expect(text)
+        };
+        let bg_covers = |p: egui::Pos2| {
+            third.shapes.iter().any(|c| match &c.shape {
+                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
+                _ => false,
+            })
+        };
         assert!(bg_covers(center_of("教师")), "点击后教师项应显示选中态");
         assert!(!bg_covers(center_of("教室")), "教室项应让出选中态");
     }
@@ -5637,7 +7052,10 @@ mod segmented_fix {
         let style = app.settings_style(UiStyle::Classic);
         let row = seg_row();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
             ..Default::default()
         };
         let selection_fill = ctx.global_style().visuals.selection.bg_fill;
@@ -5645,17 +7063,32 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let center_of = |text: &str| output.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect(text);
-        let bg_covers = |p: egui::Pos2| output.shapes.iter().any(|c| match &c.shape {
-            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-            _ => false,
-        });
+        let center_of = |text: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    Shape::Text(t) if t.galley.job.text == text => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .expect(text)
+        };
+        let bg_covers = |p: egui::Pos2| {
+            output.shapes.iter().any(|c| match &c.shape {
+                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
+                _ => false,
+            })
+        };
         assert!(bg_covers(center_of("无")), "存值 none 应首帧选中");
         assert!(!bg_covers(center_of("教室")), "首项不得抢占存值选中态");
-        assert_eq!(app.display_segments.get("settings_grid_sub_info").map(String::as_str), Some("none"));
+        assert_eq!(
+            app.display_segments
+                .get("settings_grid_sub_info")
+                .map(String::as_str),
+            Some("none")
+        );
     }
 
     #[test]
@@ -5666,7 +7099,10 @@ mod segmented_fix {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let row = seg_row();
         let base = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
             ..Default::default()
         };
         let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
@@ -5675,15 +7111,31 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("教师选项");
+        let teacher = first
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == "教师" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("教师选项");
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
-                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
-                egui::Event::PointerButton { pos: teacher, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos: teacher,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: teacher,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -5691,7 +7143,11 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         second.textures_delta.clear();
-        assert_eq!(app.repo.prefs_mut().get_grid_sub_info(), "teacher", "点击必须写穿 prefs");
+        assert_eq!(
+            app.repo.prefs_mut().get_grid_sub_info(),
+            "teacher",
+            "点击必须写穿 prefs"
+        );
         // 重启对位: 新 app 用同 prefs(内存库随取), 首帧选中教师。
         let conn = sleepy_core::db::open_memory().unwrap();
         let mut restarted = ShellApp::with_repo(
@@ -5704,14 +7160,23 @@ mod segmented_fix {
         });
         third.textures_delta.clear();
         let selection_fill = ctx.global_style().visuals.selection.bg_fill;
-        let teacher2 = third.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text == "教师" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("教师选项");
-        assert!(third.shapes.iter().any(|c| match &c.shape {
-            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(teacher2),
-            _ => false,
-        }), "重启后选中态必须由 prefs 恢复");
+        let teacher2 = third
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == "教师" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("教师选项");
+        assert!(
+            third.shapes.iter().any(|c| match &c.shape {
+                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(teacher2),
+                _ => false,
+            }),
+            "重启后选中态必须由 prefs 恢复"
+        );
     }
 }
 
@@ -5733,10 +7198,19 @@ mod sheet_corner_fix {
             course_name: "高等数学".to_owned(),
             ..Default::default()
         };
-        app.detail_sheet = Some(course_detail(&course, None, std::slice::from_ref(&course), None, false));
+        app.detail_sheet = Some(course_detail(
+            &course,
+            None,
+            std::slice::from_ref(&course),
+            None,
+            false,
+        ));
         let scheme = sleepy_app::theme::palette::light_scheme();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         // Area 首帧是 sizing pass(不可见), 第二帧才落形;
@@ -5745,7 +7219,10 @@ mod sheet_corner_fix {
             app.paint_detail_sheet(ui, &scheme, style);
         });
         warm.textures_delta.clear();
-        let settled = egui::RawInput { time: Some(10.0), ..input };
+        let settled = egui::RawInput {
+            time: Some(10.0),
+            ..input
+        };
         let mut output = ctx.run_ui(settled, |ui| {
             app.paint_detail_sheet(ui, &scheme, style);
         });
@@ -5754,7 +7231,9 @@ mod sheet_corner_fix {
             .shapes
             .iter()
             .filter_map(|c| match &c.shape {
-                Shape::Rect(r) if r.fill == scheme.surface_container => Some((r.rect.area(), r.corner_radius)),
+                Shape::Rect(r) if r.fill == scheme.surface_container => {
+                    Some((r.rect.area(), r.corner_radius))
+                }
                 _ => None,
             })
             .max_by(|a, b| a.0.total_cmp(&b.0))
@@ -5799,7 +7278,10 @@ mod import_parse_wiring {
             _body: &str,
             _headers: &[(String, String)],
         ) -> Result<PostReply, String> {
-            Ok(PostReply { status: 503, text: String::new() })
+            Ok(PostReply {
+                status: 503,
+                text: String::new(),
+            })
         }
     }
 
@@ -5840,7 +7322,9 @@ mod import_parse_wiring {
         use sleepy_app::desktop::file_assoc::AssocRoute;
         let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
         let text = r#"{"name":"外部表","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
-        app.instance_wiring.receiver.receive_text("外部表.json", text);
+        app.instance_wiring
+            .receiver
+            .receive_text("外部表.json", text);
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         app.consume_channel_pending(&ctx);
@@ -5849,7 +7333,9 @@ mod import_parse_wiring {
         assert_eq!(1, app.import_parsed.as_ref().unwrap().courses.len());
         assert!(app.instance_wiring.receiver.consume_pending().is_none());
         // backup 字节载荷: 暂存待恢复链(义务 11), 不进课表解析。
-        app.instance_wiring.receiver.receive_bytes("包.sleepybackup", b"PK\x03\x04x");
+        app.instance_wiring
+            .receiver
+            .receive_bytes("包.sleepybackup", b"PK\x03\x04x");
         app.consume_channel_pending(&ctx);
         assert_eq!(Some(b"PK\x03\x04x".to_vec()), app.pending_backup_bytes);
         assert_eq!(AssocRoute::BackupMigration, AssocRoute::BackupMigration);
@@ -5890,7 +7376,10 @@ mod host_data_wiring {
 
     fn test_now() -> NaiveDateTime {
         // 2026-09-21 = startDate 2026-09-07 第 3 周周一。
-        NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+        NaiveDate::from_ymd_opt(2026, 9, 21)
+            .unwrap()
+            .and_hms_opt(10, 0, 0)
+            .unwrap()
     }
 
     fn wired_app() -> ShellApp {
@@ -5898,26 +7387,32 @@ mod host_data_wiring {
         let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
         let mut app = ShellApp::with_repo(Repo::new(conn, prefs, fixed_now_ms), None);
         app.test_now = Some(test_now());
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(),
-            start_date: "2026-09-07".to_owned(),
-            max_week: 20,
-            nodes_per_day: 12,
-            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            created_at: 100,
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id,
-            course_name: "周一课".to_owned(),
-            day: 1,
-            start_node: 1,
-            step: 2,
-            start_week: 1,
-            end_week: 20,
-            group_id: "g-mon".to_owned(),
-            ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 100,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "周一课".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g-mon".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         app
     }
@@ -5935,14 +7430,20 @@ mod host_data_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_schedule(ui, &scheme, false, neutral);
         });
         output.textures_delta.clear();
-        let snap = app.schedule_snapshot.as_ref().expect("有课有作息应产网格快照");
+        let snap = app
+            .schedule_snapshot
+            .as_ref()
+            .expect("有课有作息应产网格快照");
         assert_eq!(snap.cards.len(), 1, "第 3 周周一课应上屏");
         assert_eq!(snap.cards[0].0.course_name, "周一课");
         assert_eq!(app.schedule_week, 3, "首载 selectedWeek = 真实周 3");
@@ -5955,20 +7456,32 @@ mod host_data_wiring {
         let ctx = app_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_manage(ui, &scheme);
         });
         output.textures_delta.clear();
-        let texts: Vec<String> = output.shapes.iter().filter_map(|c| match &c.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "甲"), "管理 tab 应显示真实表名, 实际 {texts:?}");
+        let texts: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(
-            texts.iter().any(|t| t.contains("第3周") && t.contains("1个上课安排")),
+            texts.iter().any(|t| t == "甲"),
+            "管理 tab 应显示真实表名, 实际 {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("第3周") && t.contains("1个上课安排")),
             "table_info = currentWeek + courses.size (ManagementPage.kt:119)"
         );
     }
@@ -5992,17 +7505,21 @@ mod host_data_wiring {
             sleepy_app::render::settings::AboutPageAction::DismissUpdate,
         ));
         assert_eq!(
-            app.repo.prefs().get_update_notice_dismissed_version(), "9.9.9",
+            app.repo.prefs().get_update_notice_dismissed_version(),
+            "9.9.9",
             "dismiss 版本必须持久化(此前无人写 prefs)"
         );
         assert!(!app.update_notice.visible());
         // 重启播种: 同版本不再显示(loadDismissedVersion)。
         assert_eq!(app.update_notice.dismissed_version(), "9.9.9");
         // 关检查出口消费 = set_update_check_enabled(false) + clear_cache。
-        app.update_notice.apply_result(sleepy_app::screens::mine::update::UpdateInfo {
-            version: "9.9.10".into(), changelog: String::new(),
-            download_url: String::new(), is_update_available: true,
-        });
+        app.update_notice
+            .apply_result(sleepy_app::screens::mine::update::UpdateInfo {
+                version: "9.9.10".into(),
+                changelog: String::new(),
+                download_url: String::new(),
+                is_update_available: true,
+            });
         assert!(app.update_notice.visible());
         // 真实生产路径: 渲染发 UpdateCheckChanged(false) → 宿主 handler 消费。
         app.handle_about_page_action(Some(
@@ -6041,7 +7558,11 @@ mod host_data_wiring {
         let mut app = wired_app();
         let view = app.mine_model(UiStyle::Classic);
         let values: Vec<&str> = view.stats.iter().map(|s| s.value.as_str()).collect();
-        assert_eq!(values, vec!["1", "1", "0"], "课表数/课程数(distinct)/作息表数");
+        assert_eq!(
+            values,
+            vec!["1", "1", "0"],
+            "课表数/课程数(distinct)/作息表数"
+        );
     }
 
     #[test]
@@ -6049,7 +7570,10 @@ mod host_data_wiring {
         let mut app = wired_app();
         let model = app.today_model();
         assert_eq!(model.display_date, test_now().date());
-        assert!(model.courses.iter().any(|c| c.course_name == "周一课"), "周一今日应有课");
+        assert!(
+            model.courses.iter().any(|c| c.course_name == "周一课"),
+            "周一今日应有课"
+        );
         assert_eq!(model.actual_week, 3);
     }
 
@@ -6058,7 +7582,10 @@ mod host_data_wiring {
         let mut app = wired_app();
         app.apply_week_bump(4);
         assert_eq!(app.schedule_week, 4, "落定周写穿管线 selectedWeek");
-        assert!(app.pipeline.week_selection_manual(), "changeWeek 置手动标志");
+        assert!(
+            app.pipeline.week_selection_manual(),
+            "changeWeek 置手动标志"
+        );
         app.apply_week_bump(99);
         assert_eq!(app.schedule_week, 4, "越上界拒绝保持原周");
         app.apply_week_bump(0);
@@ -6083,7 +7610,10 @@ mod host_tables_wiring {
     use sleepy_core::model::{Course, TimeTable};
 
     fn now() -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap()
+        NaiveDate::from_ymd_opt(2026, 9, 21)
+            .unwrap()
+            .and_hms_opt(10, 0, 0)
+            .unwrap()
     }
 
     fn two_table_app() -> (ShellApp, i64, i64) {
@@ -6094,20 +7624,44 @@ mod host_tables_wiring {
             None,
         );
         app.test_now = Some(now());
-        let a = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            created_at: 100, ..TimeTable::default()
-        }).unwrap();
-        let b = app.repo.insert_table(TimeTable {
-            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            created_at: 200, ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: a, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g-1".to_owned(), ..Course::default()
-        });
+        let a = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 100,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        let b = app
+            .repo
+            .insert_table(TimeTable {
+                name: "乙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 200,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: a,
+                course_name: "高数".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g-1".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         app.host.session_mut().select(Tab::Mine);
         (app, a, b)
@@ -6123,7 +7677,10 @@ mod host_tables_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
@@ -6138,20 +7695,35 @@ mod host_tables_wiring {
     /// 单帧塞按下+抬起事件不触发)。occurrence 选同文本第几处(0 起)。
     fn click_text(c: &egui::Context, app: &mut ShellApp, text: &str, occurrence: usize) {
         let first = paint_tables(c, app);
-        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).nth(occurrence).unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .nth(occurrence)
+            .unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -6160,9 +7732,12 @@ mod host_tables_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
@@ -6228,13 +7803,21 @@ mod host_tables_wiring {
             .unwrap_or_else(|| panic!("找不到第{occurrence}个复制图标"));
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -6243,9 +7826,12 @@ mod host_tables_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
@@ -6259,17 +7845,39 @@ mod host_tables_wiring {
         let (mut app, a, b) = two_table_app();
         let c = ctx();
         let out = paint_tables(&c, &mut app);
-        let texts: Vec<String> = out.shapes.iter().filter_map(|c| match &c.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "甲") && texts.iter().any(|t| t == "乙"), "两行真实表名 {texts:?}");
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "甲") && texts.iter().any(|t| t == "乙"),
+            "两行真实表名 {texts:?}"
+        );
         assert_eq!(app.pipeline.selected_table_id(), Some(a));
         click_text(&c, &mut app, "乙", 0);
-        assert_eq!(app.pipeline.selected_table_id(), Some(b), "点非当前行 selectTable");
-        assert_eq!(app.repo.prefs().get_current_table_id(), Some(b), "写穿 prefs");
-        assert!(app.repo.get_default_table().is_some_and(|t| t.id == b), "setDefault 同步");
-        assert_eq!(app.subpages.last().copied(), None, "留在本页不弹层 (v7.10.16w)");
+        assert_eq!(
+            app.pipeline.selected_table_id(),
+            Some(b),
+            "点非当前行 selectTable"
+        );
+        assert_eq!(
+            app.repo.prefs().get_current_table_id(),
+            Some(b),
+            "写穿 prefs"
+        );
+        assert!(
+            app.repo.get_default_table().is_some_and(|t| t.id == b),
+            "setDefault 同步"
+        );
+        assert_eq!(
+            app.subpages.last().copied(),
+            None,
+            "留在本页不弹层 (v7.10.16w)"
+        );
         assert_eq!(app.host.session().selected(), Tab::Mine);
     }
 
@@ -6295,10 +7903,15 @@ mod host_tables_wiring {
     #[test]
     fn jw_update_resolves_verified_source_and_routes_with_target() {
         let (mut app, a, _b) = two_table_app();
-        let school = app.catalog.iter()
-            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
         let mut t = app.repo.get_table(a).unwrap();
-        t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+        t.jw_school_source_json =
+            sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
         t.jw_school_source_verified = true;
         app.repo.update_table_row_for_test(&t);
         app.reload_data();
@@ -6344,11 +7957,16 @@ mod host_backup_wiring {
             sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
             None,
         );
-        app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        app.repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         app
     }
@@ -6357,13 +7975,21 @@ mod host_backup_wiring {
     fn export_click_produces_package_and_launcher_result_toasts() {
         let mut app = backup_app();
         let prefs = PrefsFiles::in_memory();
-        let bytes = app.backup_chain.on_export_click(&app.repo, &prefs, 1_700_000_000_000)
+        let bytes = app
+            .backup_chain
+            .on_export_click(&app.repo, &prefs, 1_700_000_000_000)
             .expect("导出收集应成功");
         assert!(bytes.starts_with(b"PK"), "sleepybackup = ZIP 容器");
-        assert!(app.backup_chain.migration_busy(), "launcher 回调前 busy 保持");
+        assert!(
+            app.backup_chain.migration_busy(),
+            "launcher 回调前 busy 保持"
+        );
         app.backup_chain.export_launcher_result(true, true);
         assert!(!app.backup_chain.migration_busy());
-        assert_eq!(Some("已导出 .sleepybackup".to_owned()), app.backup_chain.take_toast());
+        assert_eq!(
+            Some("已导出 .sleepybackup".to_owned()),
+            app.backup_chain.take_toast()
+        );
     }
 
     #[test]
@@ -6377,13 +8003,22 @@ mod host_backup_wiring {
         app.reload_data();
         assert!(app.pipeline.tables().is_empty());
         app.backup_chain.stage_import_bytes(bytes);
-        assert!(app.backup_chain.show_import_dialog(), "importLauncher 成功 → 弹窗");
-        let toast = app.backup_chain.confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
+        assert!(
+            app.backup_chain.show_import_dialog(),
+            "importLauncher 成功 → 弹窗"
+        );
+        let toast = app
+            .backup_chain
+            .confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
             .expect("合并导入应执行");
         assert_eq!("导入完成：1 张课表、0 门课程", toast);
         assert!(!app.backup_chain.show_import_dialog());
         assert!(app.backup_chain.pending_import_bytes().is_none());
-        assert_eq!(1, app.backup_chain.refresh_widgets_requests(), "导入成功统一刷新小组件");
+        assert_eq!(
+            1,
+            app.backup_chain.refresh_widgets_requests(),
+            "导入成功统一刷新小组件"
+        );
         app.reload_data();
         assert_eq!(1, app.pipeline.tables().len(), "宿主重跑装载链见到恢复表");
     }
@@ -6392,11 +8027,18 @@ mod host_backup_wiring {
     fn import_dialog_cancel_clears_pending_without_import() {
         let mut app = backup_app();
         let mut prefs = PrefsFiles::in_memory();
-        let bytes = BackupChain::export_complete_backup(&app.repo, &prefs, 1_700_000_000_000).unwrap();
+        let bytes =
+            BackupChain::export_complete_backup(&app.repo, &prefs, 1_700_000_000_000).unwrap();
         app.backup_chain.stage_import_bytes(bytes);
         app.backup_chain.dismiss_import_dialog();
-        assert!(app.backup_chain.pending_import_bytes().is_none(), "dismiss 清 pending (:467)");
-        assert!(app.backup_chain.confirm_import(ImportMode::Overwrite, &mut app.repo, &mut prefs).is_none());
+        assert!(
+            app.backup_chain.pending_import_bytes().is_none(),
+            "dismiss 清 pending (:467)"
+        );
+        assert!(app
+            .backup_chain
+            .confirm_import(ImportMode::Overwrite, &mut app.repo, &mut prefs)
+            .is_none());
         assert!(app.backup_chain.take_toast().is_none());
     }
 
@@ -6408,21 +8050,35 @@ mod host_backup_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let mut first = ctx.run_ui(base.clone(), |ui| {
             app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
         });
         first.textures_delta.clear();
-        let pos = first.shapes.iter().find_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == "创建完整备份" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("备份页应有创建完整备份行");
+        let pos = first
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "创建完整备份" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("备份页应有创建完整备份行");
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -6431,17 +8087,28 @@ mod host_backup_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = ctx.run_ui(release, |ui| {
             app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
         });
         out.textures_delta.clear();
-        assert!(app.backup_chain.migration_busy(), "点创建完整备份 → 收集成功后等 launcher 回调");
-        assert!(app.pending_export_filename.as_deref().is_some_and(|n| n.starts_with("sleepy-backup-") && n.ends_with(".sleepybackup")), "文件名时间戳格式");
+        assert!(
+            app.backup_chain.migration_busy(),
+            "点创建完整备份 → 收集成功后等 launcher 回调"
+        );
+        assert!(
+            app.pending_export_filename
+                .as_deref()
+                .is_some_and(|n| n.starts_with("sleepy-backup-") && n.ends_with(".sleepybackup")),
+            "文件名时间戳格式"
+        );
     }
 
     // ── app-closeout 义务 1: WebDAV 设置对话框宿主消费(逐帧探针) ──
@@ -6475,7 +8142,10 @@ mod host_backup_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
@@ -6489,20 +8159,35 @@ mod host_backup_wiring {
     /// host_tables_wiring::click_text 同构, 路由换 Backup。
     fn click_backup_text(c: &egui::Context, app: &mut ShellApp, text: &str, occurrence: usize) {
         let first = paint_backup_route(c, app);
-        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).nth(occurrence).unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .nth(occurrence)
+            .unwrap_or_else(|| panic!("找不到文本 {text} 第{occurrence}处"));
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -6511,9 +8196,12 @@ mod host_backup_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
@@ -6523,10 +8211,13 @@ mod host_backup_wiring {
     }
 
     fn backup_texts(out: &egui::FullOutput) -> Vec<String> {
-        out.shapes.iter().filter_map(|c| match &c.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect()
+        out.shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// 修复轮 P2-4: 基线 BackupScreen.kt:400-407 只有一张 WebDavCard,
@@ -6551,9 +8242,20 @@ mod host_backup_wiring {
         install_fonts(&c);
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "WebDAV 备份"), "卡标题行 {texts:?}");
-        assert!(texts.iter().any(|t| t == "可选：备份到你自己的 WebDAV 服务器"), "未配置副标题");
-        assert!(!texts.iter().any(|t| t == "设置 WebDAV 服务器"), "初始无弹窗");
+        assert!(
+            texts.iter().any(|t| t == "WebDAV 备份"),
+            "卡标题行 {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "可选：备份到你自己的 WebDAV 服务器"),
+            "未配置副标题"
+        );
+        assert!(
+            !texts.iter().any(|t| t == "设置 WebDAV 服务器"),
+            "初始无弹窗"
+        );
         // 卡标题行点击(onConfigure :404)。P2-4 后单卡单标题, 取第 0 处。
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         let host = app.webdav.as_ref().unwrap();
@@ -6563,10 +8265,19 @@ mod host_backup_wiring {
         assert_eq!("", host.dialog.password, ":203 password 恒空串");
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "设置 WebDAV 服务器"), "弹窗标题上屏");
+        assert!(
+            texts.iter().any(|t| t == "设置 WebDAV 服务器"),
+            "弹窗标题上屏"
+        );
         assert!(texts.iter().any(|t| t == "测试连接并保存"), "confirm 按钮");
-        assert!(texts.iter().any(|t| t == "无需认证的服务器可留空"), ":254 未存密码提示");
-        assert!(!texts.iter().any(|t| t == "移除此设备上的配置"), ":310 initial null 无移除入口");
+        assert!(
+            texts.iter().any(|t| t == "无需认证的服务器可留空"),
+            ":254 未存密码提示"
+        );
+        assert!(
+            !texts.iter().any(|t| t == "移除此设备上的配置"),
+            ":310 initial null 无移除入口"
+        );
     }
 
     #[test]
@@ -6588,12 +8299,21 @@ mod host_backup_wiring {
         let saved = host.settings.as_ref().expect(":220 settings 更新");
         assert_eq!("https://example.test/dav/", saved.server_url);
         assert!(saved.has_stored_password);
-        assert_eq!(Some("WebDAV 配置已验证并保存".to_owned()), app.backup_toast, ":222 toast 上屏");
+        assert_eq!(
+            Some("WebDAV 配置已验证并保存".to_owned()),
+            app.backup_toast,
+            ":222 toast 上屏"
+        );
         assert!(!app.backup_chain.webdav_busy(), ":238 finally");
         // 配置后卡行序: 标题(已配置副标题)→上传→恢复(:80-103)。
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "服务器：https://example.test/dav/"), ":76 configured_sub");
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "服务器：https://example.test/dav/"),
+            ":76 configured_sub"
+        );
         assert!(texts.iter().any(|t| t == "上传当前完整备份"), "上传行");
         assert!(texts.iter().any(|t| t == "从服务器选择备份恢复"), "恢复行");
     }
@@ -6619,7 +8339,9 @@ mod host_backup_wiring {
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
         assert!(
-            texts.iter().any(|t| t == "服务器拒绝了用户名或密码，请检查后重试。"),
+            texts
+                .iter()
+                .any(|t| t == "服务器拒绝了用户名或密码，请检查后重试。"),
             ":303-309 errorMessage 上屏 {texts:?}"
         );
         assert!(app.backup_toast.is_none(), "dialogError 不走 Toast");
@@ -6672,25 +8394,42 @@ mod host_backup_wiring {
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "移除此设备上的配置"), "移除入口上屏 {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == "移除此设备上的配置"),
+            "移除入口上屏 {texts:?}"
+        );
         // 长提示在 600dp 宽弹窗内换行, galley 文本含换行; 去空白后包含判定。
-        let joined: String = texts.concat().chars().filter(|c| !c.is_whitespace()).collect();
+        let joined: String = texts
+            .concat()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         assert!(
             joined.contains("留空会保留已保存的密码；如需清除，请先移除配置"),
             ":254 已存密码提示 {texts:?}"
         );
         click_backup_text(&c, &mut app, "移除此设备上的配置", 0);
-        assert!(app.webdav.as_ref().unwrap().dialog.show_forget_confirmation, ":311 确认弹窗开");
+        assert!(
+            app.webdav.as_ref().unwrap().dialog.show_forget_confirmation,
+            ":311 确认弹窗开"
+        );
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "移除 WebDAV 配置？"), ":352 确认标题");
+        assert!(
+            texts.iter().any(|t| t == "移除 WebDAV 配置？"),
+            ":352 确认标题"
+        );
         // 确认弹窗内移除按钮是第 1 处(第 0 处为设置弹窗入口)。
         click_backup_text(&c, &mut app, "移除此设备上的配置", 1);
         let host = app.webdav.as_ref().unwrap();
         assert!(host.settings.is_none(), ":442 settings=null");
         assert!(!host.show_settings, ":443 关弹窗");
         assert!(!host.dialog.show_forget_confirmation, ":356 先关确认");
-        assert_eq!(Some("已移除此设备上的 WebDAV 配置".to_owned()), app.backup_toast, ":444");
+        assert_eq!(
+            Some("已移除此设备上的 WebDAV 配置".to_owned()),
+            app.backup_toast,
+            ":444"
+        );
     }
 
     #[test]
@@ -6707,19 +8446,30 @@ mod host_backup_wiring {
         click_backup_text(&c, &mut app, "测试连接并保存", 0);
         app.backup_toast = None;
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         click_backup_text(&c, &mut app, "上传当前完整备份", 0);
-        assert!(app.webdav.as_ref().unwrap().show_upload_confirm, ":405 确认弹窗开");
+        assert!(
+            app.webdav.as_ref().unwrap().show_upload_confirm,
+            ":405 确认弹窗开"
+        );
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
         assert!(texts.iter().any(|t| t == "上传完整备份？"), ":175 确认标题");
         assert!(
-            texts.iter().any(|t| t == "备份会发送到：https://example.test/dav//Sleepy"),
+            texts
+                .iter()
+                .any(|t| t == "备份会发送到：https://example.test/dav//Sleepy"),
             ":178 目标文案 {texts:?}"
         );
         click_backup_text(&c, &mut app, "确认上传", 0);
-        assert!(!app.webdav.as_ref().unwrap().show_upload_confirm, ":420 先关确认");
+        assert!(
+            !app.webdav.as_ref().unwrap().show_upload_confirm,
+            ":420 先关确认"
+        );
         assert_eq!(
             Some("已上传：sleepy-backup-20260921-100000-000.sleepybackup".to_owned()),
             app.backup_toast,
@@ -6739,11 +8489,14 @@ mod host_backup_wiring {
              <D:getcontentlength>2048</D:getcontentlength></D:prop>\
              <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>";
         let mut app = backup_app();
-        install_webdav_mock(&mut app, vec![
-            webdav_collection_207(),
-            (207, listing.as_bytes().to_vec()),
-            (200, b"PK\x03\x04remote".to_vec()),
-        ]);
+        install_webdav_mock(
+            &mut app,
+            vec![
+                webdav_collection_207(),
+                (207, listing.as_bytes().to_vec()),
+                (200, b"PK\x03\x04remote".to_vec()),
+            ],
+        );
         let c = egui::Context::default();
         install_fonts(&c);
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
@@ -6760,14 +8513,22 @@ mod host_backup_wiring {
         assert!(texts.iter().any(|t| t == "选择远端备份"), ":377 标题");
         assert!(texts.iter().any(|t| t == "a.sleepybackup"), "keyed 行");
         assert!(
-            texts.iter().any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
+            texts
+                .iter()
+                .any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
             ":398-405 明细 {texts:?}"
         );
         // P3-2 后单 TextButton 行, 文件名恰一处, 整行可点。
         click_backup_text(&c, &mut app, "a.sleepybackup", 0);
-        assert!(!app.webdav.as_ref().unwrap().show_remote, ":283 下载前关弹窗");
+        assert!(
+            !app.webdav.as_ref().unwrap().show_remote,
+            ":283 下载前关弹窗"
+        );
         assert!(app.backup_chain.show_import_dialog(), ":290 进导入弹窗");
-        assert_eq!(Some(b"PK\x03\x04remote".as_slice()), app.backup_chain.pending_import_bytes());
+        assert_eq!(
+            Some(b"PK\x03\x04remote".as_slice()),
+            app.backup_chain.pending_import_bytes()
+        );
     }
 
     #[test]
@@ -6779,10 +8540,16 @@ mod host_backup_wiring {
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
         click_backup_text(&c, &mut app, "显示密码", 0);
-        assert!(app.webdav.as_ref().unwrap().dialog.password_visible, ":271 取反");
+        assert!(
+            app.webdav.as_ref().unwrap().dialog.password_visible,
+            ":271 取反"
+        );
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
-        assert!(texts.iter().any(|t| t == "隐藏密码"), ":268-269 可见态换隐藏文案");
+        assert!(
+            texts.iter().any(|t| t == "隐藏密码"),
+            ":268-269 可见态换隐藏文案"
+        );
         click_backup_text(&c, &mut app, "隐藏密码", 0);
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
     }
@@ -6820,7 +8587,10 @@ mod host_backup_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 3000.0),
+            )),
             ..Default::default()
         };
         // Area 首帧 sizing pass, 两帧热身取稳态。
@@ -6843,8 +8613,12 @@ mod host_backup_wiring {
                 if cl.clip_rect.height() >= 3000.0 {
                     continue;
                 }
-                if text.contains("密码") || text.contains("目录") || text.contains("隐私")
-                    || text.contains("移除") || text.contains("诊断") || text.contains("连接失败")
+                if text.contains("密码")
+                    || text.contains("目录")
+                    || text.contains("隐私")
+                    || text.contains("移除")
+                    || text.contains("诊断")
+                    || text.contains("连接失败")
                 {
                     let visible = t.visual_bounding_rect().intersect(cl.clip_rect);
                     if visible.is_positive() {
@@ -6878,10 +8652,10 @@ mod host_backup_wiring {
              <D:getcontentlength>2048</D:getcontentlength></D:prop>\
              <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>";
         let mut app = backup_app();
-        install_webdav_mock(&mut app, vec![
-            webdav_collection_207(),
-            (207, listing.as_bytes().to_vec()),
-        ]);
+        install_webdav_mock(
+            &mut app,
+            vec![webdav_collection_207(), (207, listing.as_bytes().to_vec())],
+        );
         let c = egui::Context::default();
         install_fonts(&c);
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
@@ -6894,9 +8668,14 @@ mod host_backup_wiring {
         let out = paint_backup_route(&c, &mut app);
         let texts = backup_texts(&out);
         let count = texts.iter().filter(|t| *t == "a.sleepybackup").count();
-        assert_eq!(1, count, "文件名只许渲染一次(:385-407 单 TextButton), 实得 {count}: {texts:?}");
+        assert_eq!(
+            1, count,
+            "文件名只许渲染一次(:385-407 单 TextButton), 实得 {count}: {texts:?}"
+        );
         assert!(
-            texts.iter().any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
+            texts
+                .iter()
+                .any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
             "明细行仍在: {texts:?}"
         );
     }
@@ -6922,10 +8701,10 @@ mod host_backup_wiring {
         }
         listing.push_str("</D:multistatus>");
         let mut app = backup_app();
-        install_webdav_mock(&mut app, vec![
-            webdav_collection_207(),
-            (207, listing.into_bytes()),
-        ]);
+        install_webdav_mock(
+            &mut app,
+            vec![webdav_collection_207(), (207, listing.into_bytes())],
+        );
         let c = egui::Context::default();
         install_fonts(&c);
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
@@ -6952,7 +8731,10 @@ mod host_backup_wiring {
                 }
             }
         }
-        assert!(rows >= 6, "多行列表须真实上屏(裁剪后视口内文本数), 实得 {rows}");
+        assert!(
+            rows >= 6,
+            "多行列表须真实上屏(裁剪后视口内文本数), 实得 {rows}"
+        );
         let min_y = ys.iter().cloned().fold(f32::INFINITY, f32::min);
         let max_y = ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
         assert!(
@@ -6983,17 +8765,36 @@ mod host_share_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g-1".to_owned(), ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "高数".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g-1".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         app
     }
@@ -7002,7 +8803,10 @@ mod host_share_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
@@ -7014,10 +8818,15 @@ mod host_share_wiring {
 
     fn click_text(c: &egui::Context, app: &mut ShellApp, text: &str) {
         let first = paint_schedule(c, app);
-        let pos = host_topbar_icon_wiring::topbar_shapes(&first).iter().find_map(|shape| match shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).unwrap_or_else(|| panic!("找不到文本 {text}"));
+        let pos = host_topbar_icon_wiring::topbar_shapes(&first)
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到文本 {text}"));
         click_at(c, app, pos);
     }
 
@@ -7027,13 +8836,21 @@ mod host_share_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -7042,9 +8859,12 @@ mod host_share_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
@@ -7064,8 +8884,12 @@ mod host_share_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let first = paint_schedule(&c, &mut app);
         let share_pos = host_topbar_icon_wiring::find_icon_center(
-            &first, &sleepy_app::render::icons::IOS_SHARE_OUTLINED, 20.0, scheme.on_surface_variant,
-        ).expect("IosShare 图标上屏");
+            &first,
+            &sleepy_app::render::icons::IOS_SHARE_OUTLINED,
+            20.0,
+            scheme.on_surface_variant,
+        )
+        .expect("IosShare 图标上屏");
         click_at(&c, &mut app, share_pos);
         assert!(app.show_share_sheet, "顶栏分享触发点打开弹层");
         click_text(&c, &mut app, "Sleepy 原生格式");
@@ -7073,11 +8897,17 @@ mod host_share_wiring {
         match payload {
             SharePayload::Text { content, subject } => {
                 assert_eq!("甲", subject);
-                assert!(content.contains("高数"), "全表课程进分享文本(基线 state.courses)");
+                assert!(
+                    content.contains("高数"),
+                    "全表课程进分享文本(基线 state.courses)"
+                );
             }
             other => panic!("原生格式应为文本载荷, 实际 {other:?}"),
         }
-        assert!(app.show_share_sheet, "选中后弹窗保持展开 (sheet_dismiss_on_select=false)");
+        assert!(
+            app.show_share_sheet,
+            "选中后弹窗保持展开 (sheet_dismiss_on_select=false)"
+        );
     }
 
     #[test]
@@ -7107,19 +8937,24 @@ mod host_share_wiring {
         // core 逐日投影导出 ICS, 宿主落 File 载荷且无缺口 toast(旧缺口锁同步更新)。
         let mut app = share_app();
         let id = app.pipeline.selected_table_id().unwrap();
-        app.repo.prefs_mut().set_holiday_transfers(id, vec![
-            sleepy_core::prefs::holiday::HolidayTransferEntry {
+        app.repo.prefs_mut().set_holiday_transfers(
+            id,
+            vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
                 source_date: chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
                 target_date: chrono::NaiveDate::from_ymd_opt(2026, 9, 27).unwrap(),
                 segment_id: "seg-1".to_owned(),
-            },
-        ]);
+            }],
+        );
         app.show_share_sheet = true;
         let c = egui::Context::default();
         install_fonts(&c);
         paint_schedule(&c, &mut app);
         click_text(&c, &mut app, "ICS 日历");
-        match app.last_share_payload.as_ref().expect("非空调休须产出 ICS 载荷") {
+        match app
+            .last_share_payload
+            .as_ref()
+            .expect("非空调休须产出 ICS 载荷")
+        {
             sleepy_app::screens::today::share::SharePayload::File { mime, content, .. } => {
                 assert_eq!(*mime, "text/calendar");
                 assert!(content.contains("BEGIN:VCALENDAR"), "ICS 正文: {content}");
@@ -7139,7 +8974,10 @@ mod host_share_wiring {
         );
         app.reload_data();
         app.open_share_sheet();
-        assert!(!app.show_share_sheet, "currentTable null → let 不弹 (:313-319)");
+        assert!(
+            !app.show_share_sheet,
+            "currentTable null → let 不弹 (:313-319)"
+        );
     }
 }
 
@@ -7163,27 +9001,58 @@ mod host_detail_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         let mut a = Course {
-            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g-a".to_owned(), ..Course::default()
+            table_id: id,
+            course_name: "高数".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-a".to_owned(),
+            ..Course::default()
         };
         a.id = CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), a.clone());
         let mut b = Course {
-            table_id: id, course_name: "大物".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g-b".to_owned(), ..Course::default()
+            table_id: id,
+            course_name: "大物".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-b".to_owned(),
+            ..Course::default()
         };
         b.id = CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), b.clone());
         app.reload_data();
         let courses = app.repo.get_courses(id);
-        let a = courses.iter().find(|c| c.course_name == "高数").unwrap().clone();
-        let b = courses.iter().find(|c| c.course_name == "大物").unwrap().clone();
+        let a = courses
+            .iter()
+            .find(|c| c.course_name == "高数")
+            .unwrap()
+            .clone();
+        let b = courses
+            .iter()
+            .find(|c| c.course_name == "大物")
+            .unwrap()
+            .clone();
         (app, a, b)
     }
 
@@ -7203,21 +9072,58 @@ mod host_detail_wiring {
         let (mut app, a, b) = detail_app();
         app.open_course_detail(&a);
         let (key, rep) = {
-            let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
-            (top.cluster_key.clone(), top.rows.iter().find(|r| r.rep_id == b.id).unwrap().rep_id)
+            let top = app
+                .detail_sheet
+                .as_ref()
+                .unwrap()
+                .default_top
+                .as_ref()
+                .unwrap();
+            (
+                top.cluster_key.clone(),
+                top.rows.iter().find(|r| r.rep_id == b.id).unwrap().rep_id,
+            )
         };
         app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
-            cluster_key: key.clone(), rep_id: Some(rep),
+            cluster_key: key.clone(),
+            rep_id: Some(rep),
         });
-        assert_eq!(Some(&rep), app.repo.prefs().get_conflict_default_top().get(&key), "写穿 prefs");
-        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
-        assert!(top.rows.iter().find(|r| r.rep_id == rep).unwrap().selected, "重建后勾选");
+        assert_eq!(
+            Some(&rep),
+            app.repo.prefs().get_conflict_default_top().get(&key),
+            "写穿 prefs"
+        );
+        let top = app
+            .detail_sheet
+            .as_ref()
+            .unwrap()
+            .default_top
+            .as_ref()
+            .unwrap();
+        assert!(
+            top.rows.iter().find(|r| r.rep_id == rep).unwrap().selected,
+            "重建后勾选"
+        );
         // 已选再点 = 清除(:214-215 rep null)。
         app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
-            cluster_key: key.clone(), rep_id: None,
+            cluster_key: key.clone(),
+            rep_id: None,
         });
-        assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none(), "清除持久化");
-        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
+        assert!(
+            app.repo
+                .prefs()
+                .get_conflict_default_top()
+                .get(&key)
+                .is_none(),
+            "清除持久化"
+        );
+        let top = app
+            .detail_sheet
+            .as_ref()
+            .unwrap()
+            .default_top
+            .as_ref()
+            .unwrap();
         assert!(top.rows.iter().all(|r| !r.selected));
     }
 
@@ -7229,17 +9135,45 @@ mod host_detail_wiring {
         let key = "1:1:2".to_string();
         app.schedule_override_session.on_rotation_step(&key, 2);
         app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
-            cluster_key: key.clone(), rep_id: Some(b.id),
+            cluster_key: key.clone(),
+            rep_id: Some(b.id),
         });
-        assert_eq!(Some(b.id), app.schedule_override_session.top_overrides.get(&key).copied(), "会话级同帧换层");
-        assert!(app.schedule_override_session.rotation_steps.get(&key).is_none(), "同簇轮换让位(评审 #4)");
-        assert_eq!(Some(&b.id), app.repo.prefs().get_conflict_default_top().get(&key), "持久化照写");
+        assert_eq!(
+            Some(b.id),
+            app.schedule_override_session
+                .top_overrides
+                .get(&key)
+                .copied(),
+            "会话级同帧换层"
+        );
+        assert!(
+            app.schedule_override_session
+                .rotation_steps
+                .get(&key)
+                .is_none(),
+            "同簇轮换让位(评审 #4)"
+        );
+        assert_eq!(
+            Some(&b.id),
+            app.repo.prefs().get_conflict_default_top().get(&key),
+            "持久化照写"
+        );
         // rep null: 会话键删除 + 持久化清除。
         app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
-            cluster_key: key.clone(), rep_id: None,
+            cluster_key: key.clone(),
+            rep_id: None,
         });
-        assert!(app.schedule_override_session.top_overrides.get(&key).is_none());
-        assert!(app.repo.prefs().get_conflict_default_top().get(&key).is_none());
+        assert!(app
+            .schedule_override_session
+            .top_overrides
+            .get(&key)
+            .is_none());
+        assert!(app
+            .repo
+            .prefs()
+            .get_conflict_default_top()
+            .get(&key)
+            .is_none());
     }
 
     // P2-1: 今日页详情 radio 纯持久化 — TodayScreen.kt:209-218 不传
@@ -7251,43 +9185,102 @@ mod host_detail_wiring {
         let (mut app, a, b) = detail_app();
         let key = "1:1:2".to_string();
         app.schedule_override_session.on_rotation_step(&key, 2);
-        app.schedule_override_session.set_top_override(&key, Some(a.id));
+        app.schedule_override_session
+            .set_top_override(&key, Some(a.id));
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
             ..Default::default()
         };
         let frame = |app: &mut ShellApp, events: Vec<egui::Event>| -> egui::FullOutput {
             let mut out = ctx.run_ui(egui::RawInput { events, ..input() }, |ui| {
-                app.paint_today(ui, &scheme, false, neutral, sleepy_app::render::pages::TodayContainer::Compact);
+                app.paint_today(
+                    ui,
+                    &scheme,
+                    false,
+                    neutral,
+                    sleepy_app::render::pages::TodayContainer::Compact,
+                );
             });
             out.textures_delta.clear();
             out
         };
         let warm = frame(&mut app, Vec::new());
-        let pos = warm.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == "高数" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).next().expect("今日卡文本上屏");
-        frame(&mut app, vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
-        ]);
-        frame(&mut app, vec![
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-        ]);
+        let pos = warm
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "高数" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .expect("今日卡文本上屏");
+        frame(
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        frame(
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+        );
         assert!(app.detail_sheet.is_some(), "今日卡点击开详情");
         app.apply_default_top(sleepy_app::screens::today::detail::DefaultTopChange {
-            cluster_key: key.clone(), rep_id: Some(b.id),
+            cluster_key: key.clone(),
+            rep_id: Some(b.id),
         });
-        assert_eq!(Some(&b.id), app.repo.prefs().get_conflict_default_top().get(&key), "持久化单写(:221)");
-        assert_eq!(Some(2), app.schedule_override_session.rotation_steps.get(&key).copied(), "今日来源不清轮换");
-        assert_eq!(Some(a.id), app.schedule_override_session.top_overrides.get(&key).copied(), "今日来源不写会话 override");
-        let top = app.detail_sheet.as_ref().unwrap().default_top.as_ref().unwrap();
-        assert!(top.rows.iter().find(|r| r.rep_id == b.id).unwrap().selected, "弹层重建勾选读 prefs(:184)");
+        assert_eq!(
+            Some(&b.id),
+            app.repo.prefs().get_conflict_default_top().get(&key),
+            "持久化单写(:221)"
+        );
+        assert_eq!(
+            Some(2),
+            app.schedule_override_session
+                .rotation_steps
+                .get(&key)
+                .copied(),
+            "今日来源不清轮换"
+        );
+        assert_eq!(
+            Some(a.id),
+            app.schedule_override_session
+                .top_overrides
+                .get(&key)
+                .copied(),
+            "今日来源不写会话 override"
+        );
+        let top = app
+            .detail_sheet
+            .as_ref()
+            .unwrap()
+            .default_top
+            .as_ref()
+            .unwrap();
+        assert!(
+            top.rows.iter().find(|r| r.rep_id == b.id).unwrap().selected,
+            "弹层重建勾选读 prefs(:184)"
+        );
     }
 
     #[test]
@@ -7295,19 +9288,39 @@ mod host_detail_wiring {
         // 义务 3: remember 生命周期 — 离开课表页(单栏切 tab/子页覆盖)重置;
         // 周切换/翻页不经过边沿, 会话存活; 双栏左 pane 恒组合 → 恒存活。
         let (mut app, _a, b) = detail_app();
-        app.schedule_override_session.set_top_override("1:1:2", Some(b.id));
+        app.schedule_override_session
+            .set_top_override("1:1:2", Some(b.id));
         app.schedule_override_session.on_rotation_step("1:1:2", 2);
         // 持续在页(周切换只是重绘): active→active 不清。
         app.sync_schedule_session_lifecycle(true);
-        assert_eq!(Some(b.id), app.schedule_override_session.top_overrides.get("1:1:2").copied(), "翻页/周切换不丢");
+        assert_eq!(
+            Some(b.id),
+            app.schedule_override_session
+                .top_overrides
+                .get("1:1:2")
+                .copied(),
+            "翻页/周切换不丢"
+        );
         // 离开(active→inactive): 两 map 重置。
         app.sync_schedule_session_lifecycle(false);
-        assert!(app.schedule_override_session.top_overrides.is_empty(), "离页重置 topOverrides");
-        assert!(app.schedule_override_session.rotation_steps.is_empty(), "离页重置 rotationSteps");
+        assert!(
+            app.schedule_override_session.top_overrides.is_empty(),
+            "离页重置 topOverrides"
+        );
+        assert!(
+            app.schedule_override_session.rotation_steps.is_empty(),
+            "离页重置 rotationSteps"
+        );
         // 回页重播种后再次离页仍重置(边沿可重复)。
         app.schedule_override_session.on_rotation_step("1:1:2", 1);
         app.sync_schedule_session_lifecycle(true);
-        assert_eq!(Some(1), app.schedule_override_session.rotation_steps.get("1:1:2").copied());
+        assert_eq!(
+            Some(1),
+            app.schedule_override_session
+                .rotation_steps
+                .get("1:1:2")
+                .copied()
+        );
         app.sync_schedule_session_lifecycle(false);
         assert!(app.schedule_override_session.rotation_steps.is_empty());
     }
@@ -7318,12 +9331,19 @@ mod host_detail_wiring {
         app.open_course_detail(&a);
         app.handle_detail_edit();
         assert!(app.detail_sheet.is_none(), "先收弹层 (TodayScreen.kt:216)");
-        assert_eq!(Some(a.id), app.pending_edit_course.as_ref().map(|c| c.id), "再路由课程");
+        assert_eq!(
+            Some(a.id),
+            app.pending_edit_course.as_ref().map(|c| c.id),
+            "再路由课程"
+        );
         // course-edit 批: 暂存点闭合 — CourseEdit 子页真实路由 + 会话回填。
         assert_eq!(app.subpages.last().copied(), Some(Subpage::CourseEdit));
         let editor = app.course_editor.as_ref().unwrap();
         assert_eq!(editor.editing_course.as_ref().map(|c| c.id), Some(a.id));
-        assert!(editor.blocks.iter().any(|b| b.source_ids.contains(&a.id)), "同组回填命中卡");
+        assert!(
+            editor.blocks.iter().any(|b| b.source_ids.contains(&a.id)),
+            "同组回填命中卡"
+        );
     }
 
     // ---- course-edit 批: main.rs 三处暂存点/落库/删表链 ----
@@ -7346,7 +9366,10 @@ mod host_detail_wiring {
         assert!(app.course_editor.is_none(), "onSaved 收会话");
         assert!(app.subpages.is_empty(), "onSaved 收子页");
         let rows = app.repo.get_courses(a.table_id);
-        assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| c.alias == "高数别名"));
+        assert!(rows
+            .iter()
+            .filter(|c| c.group_id == a.group_id)
+            .all(|c| c.alias == "高数别名"));
     }
 
     #[test]
@@ -7375,8 +9398,16 @@ mod host_detail_wiring {
         }
         let rows = app.repo.get_courses(tid);
         assert_eq!(rows.len(), 2);
-        let g1 = &rows.iter().find(|c| c.course_name == "物理").unwrap().group_id;
-        let g2 = &rows.iter().find(|c| c.course_name == "化学").unwrap().group_id;
+        let g1 = &rows
+            .iter()
+            .find(|c| c.course_name == "物理")
+            .unwrap()
+            .group_id;
+        let g2 = &rows
+            .iter()
+            .find(|c| c.course_name == "化学")
+            .unwrap()
+            .group_id;
         assert_ne!(g1, g2, "两门不同名新课组不互染");
         assert_ne!(g1, "new-group");
         app.repo.delete_course_group(tid, g1);
@@ -7410,10 +9441,17 @@ mod host_detail_wiring {
         assert!(app.occurrence_editor.is_none(), "saved → dismiss 收弹窗");
         assert!(app.float_state.course.is_none(), "saved → 浮卡收层");
         let rows = app.repo.get_courses(a.table_id);
-        let moved = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        let moved = rows
+            .iter()
+            .find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3)
+            .unwrap();
         assert_eq!(moved.room, "B202");
-        assert!(rows.iter().filter(|c| c.group_id == a.group_id && c.id == a.id)
-            .all(|c| c.room == a.room && !c.in_week(3)), "其余周次地点不动");
+        assert!(
+            rows.iter()
+                .filter(|c| c.group_id == a.group_id && c.id == a.id)
+                .all(|c| c.room == a.room && !c.in_week(3)),
+            "其余周次地点不动"
+        );
     }
 
     #[test]
@@ -7432,7 +9470,10 @@ mod host_detail_wiring {
         );
         assert!(app.occurrence_editor.is_none());
         let rows = app.repo.get_courses(a.table_id);
-        assert!(rows.iter().filter(|c| c.group_id == a.group_id).all(|c| !c.in_week(3)));
+        assert!(rows
+            .iter()
+            .filter(|c| c.group_id == a.group_id)
+            .all(|c| !c.in_week(3)));
     }
 
     #[test]
@@ -7480,7 +9521,10 @@ mod host_detail_wiring {
         assert!(app.float_state.course.is_some(), "否决卡保留");
         assert_eq!(
             (app.float_state.start_node, app.float_state.end_node),
-            (app.float_state.origin_start_node, app.float_state.origin_end_node),
+            (
+                app.float_state.origin_start_node,
+                app.float_state.origin_end_node
+            ),
             "否决 → revert_span 复原跨度(D 契约, 非 spring)",
         );
         assert_eq!(app.float_state.y, app.float_state.origin_y);
@@ -7499,13 +9543,16 @@ mod host_detail_wiring {
         app.float_state.origin_end_node = 2;
         app.submit_pending_resize();
         app.answer_float_dialog(Some(0)); // SpanResize 确认
-        // detail_app 两课同格: 冲突审批放行。
+                                          // detail_app 两课同格: 冲突审批放行。
         if app.float_handler.is_some() {
             app.answer_float_dialog(Some(0));
         }
         assert!(app.float_state.course.is_none(), "saved → dismiss");
         let rows = app.repo.get_courses(a.table_id);
-        let changed = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        let changed = rows
+            .iter()
+            .find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3)
+            .unwrap();
         assert_eq!(changed.step, 4, "拉伸跨度落库");
     }
 
@@ -7530,14 +9577,27 @@ mod host_detail_wiring {
         // 点第二张卡的编辑入口(携带该卡 start/end)。
         app.handle_course_edit_action(
             sleepy_app::render::edit_paint::CourseEditAction::OpenSlotEdit(
-                id2, "21:00".into(), "21:45".into(),
+                id2,
+                "21:00".into(),
+                "21:45".into(),
             ),
         );
-        let target = app.course_editor.as_ref().unwrap().slot_edit_target.clone().unwrap();
-        assert_eq!(target.0, node2, "被点第二张卡的节点 13, 不是首张非常规卡的 0");
+        let target = app
+            .course_editor
+            .as_ref()
+            .unwrap()
+            .slot_edit_target
+            .clone()
+            .unwrap();
+        assert_eq!(
+            target.0, node2,
+            "被点第二张卡的节点 13, 不是首张非常规卡的 0"
+        );
         app.handle_course_edit_action(
             sleepy_app::render::edit_paint::CourseEditAction::ConfirmSlotEdit(
-                target.0, "21:05".into(), "21:50".into(),
+                target.0,
+                "21:05".into(),
+                "21:50".into(),
             ),
         );
         let edits = &app.course_editor.as_ref().unwrap().pending_edge_edits;
@@ -7563,10 +9623,23 @@ mod host_detail_wiring {
             sleepy_app::render::edit_paint::OccurrenceEditAction::Dismiss,
         );
         assert!(app.occurrence_editor.is_none(), "取消收弹窗");
-        assert!(app.float_state.course.is_some(), "取消浮卡保留(基线 onDismiss 只收 sheet)");
+        assert!(
+            app.float_state.course.is_some(),
+            "取消浮卡保留(基线 onDismiss 只收 sheet)"
+        );
         assert_eq!(app.repo.refresh_widgets_requests(), before, "取消零通知");
-        assert_eq!(app.repo.undo().has_snapshot(), undo_before, "取消零撤回快照");
-        assert!(app.repo.get_courses(a.table_id).iter().all(|c| c.room != "B202"), "取消零写库");
+        assert_eq!(
+            app.repo.undo().has_snapshot(),
+            undo_before,
+            "取消零撤回快照"
+        );
+        assert!(
+            app.repo
+                .get_courses(a.table_id)
+                .iter()
+                .all(|c| c.room != "B202"),
+            "取消零写库"
+        );
     }
 
     #[test]
@@ -7593,7 +9666,10 @@ mod host_detail_wiring {
             );
         }
         let rows = app.repo.get_courses(a.table_id);
-        let moved = rows.iter().find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3).unwrap();
+        let moved = rows
+            .iter()
+            .find(|c| c.group_id == a.group_id && c.start_week == 3 && c.end_week == 3)
+            .unwrap();
         assert_eq!(moved.day, 3, "改日期落周三");
     }
 
@@ -7608,7 +9684,11 @@ mod host_detail_wiring {
         app.course_editor = None;
         app.close_subpage();
         assert_eq!(app.repo.get_courses(a.table_id), before);
-        assert_eq!(app.repo.refresh_widgets_requests(), notifications, "不保存零通知");
+        assert_eq!(
+            app.repo.refresh_widgets_requests(),
+            notifications,
+            "不保存零通知"
+        );
     }
 
     #[test]
@@ -7621,16 +9701,26 @@ mod host_detail_wiring {
         app.float_state.dragging = false;
         let before = app.repo.refresh_widgets_requests();
         app.handle_float_dropped(FloatCommitDecision::Submit {
-            day_index: 1, day: 2, start_node: 3, step: 2,
+            day_index: 1,
+            day: 2,
+            start_node: 3,
+            step: 2,
         });
         // 无撞车 → 确认弹窗挂起; 回答确认后恰一次落库。
         assert!(app.float_handler.is_some(), "停在移动确认挂起点");
         app.answer_float_dialog(Some(0));
         assert!(app.float_handler.is_none());
-        assert_eq!(app.repo.refresh_widgets_requests(), before + 1, "恰一次 onDataChanged");
+        assert_eq!(
+            app.repo.refresh_widgets_requests(),
+            before + 1,
+            "恰一次 onDataChanged"
+        );
         assert!(app.float_state.course.is_none(), "saved → dismiss");
         let rows = app.repo.get_courses(a.table_id);
-        let moved = rows.iter().find(|c| c.start_week == 3 && c.end_week == 3 && c.group_id == a.group_id).unwrap();
+        let moved = rows
+            .iter()
+            .find(|c| c.start_week == 3 && c.end_week == 3 && c.group_id == a.group_id)
+            .unwrap();
         assert_eq!((moved.day, moved.start_node, moved.step), (2, 3, 2));
     }
 
@@ -7644,12 +9734,19 @@ mod host_detail_wiring {
         let before = app.repo.refresh_widgets_requests();
         let tick = app.float_state.return_tick;
         app.handle_float_dropped(FloatCommitDecision::Submit {
-            day_index: 1, day: 2, start_node: 3, step: 2,
+            day_index: 1,
+            day: 2,
+            start_node: 3,
+            step: 2,
         });
         app.answer_float_dialog(None);
         assert_eq!(app.repo.refresh_widgets_requests(), before, "取消零写入");
         assert!(app.float_state.course.is_some(), "否决 → 弹回原位浮着");
-        assert_eq!(app.float_state.return_tick, tick + 1, "spring_float_back 唤醒归位");
+        assert_eq!(
+            app.float_state.return_tick,
+            tick + 1,
+            "spring_float_back 唤醒归位"
+        );
     }
 
     #[test]
@@ -7658,12 +9755,19 @@ mod host_detail_wiring {
         let (mut app, a, _b) = detail_app();
         app.float_state.course = Some(a.clone());
         let before = app.repo.refresh_widgets_requests();
-        for decision in [FloatCommitDecision::Noop, FloatCommitDecision::Dismiss, FloatCommitDecision::SpringBack] {
+        for decision in [
+            FloatCommitDecision::Noop,
+            FloatCommitDecision::Dismiss,
+            FloatCommitDecision::SpringBack,
+        ] {
             app.handle_float_dropped(decision);
         }
         assert!(app.float_handler.is_none());
         assert_eq!(app.repo.refresh_widgets_requests(), before);
-        assert!(app.float_state.course.is_some(), "决策已由模型处置, 宿主零追加");
+        assert!(
+            app.float_state.course.is_some(),
+            "决策已由模型处置, 宿主零追加"
+        );
     }
 
     #[test]
@@ -7672,10 +9776,15 @@ mod host_detail_wiring {
         // 不 selectTable 不 setDefault; 回退选表只属 pendingNew 的 discardNewTableAndAwait。
         let (mut app, a, _b) = detail_app();
         let tid = a.table_id;
-        let second = app.repo.insert_table(TimeTable {
-            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
+        let second = app
+            .repo
+            .insert_table(TimeTable {
+                name: "乙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         // 用户手选表 B(manualSelectDone=true), 在 B 的编辑页删掉 B。
         let now = app.data_now();
@@ -7687,7 +9796,10 @@ mod host_detail_wiring {
         app.confirm_delete_table(second);
         assert!(app.repo.get_table(second).is_none(), "确认 → repo 删除");
         assert_eq!(app.repo.get_courses(second), vec![], "课程级联删除");
-        assert!(!app.pipeline.manual_select_done(), "删除后 manual 复位交回自动解析");
+        assert!(
+            !app.pipeline.manual_select_done(),
+            "删除后 manual 复位交回自动解析"
+        );
         // 手选 B 时基线 selectTable 已 setDefault(B): 删 B 默认随之消失属基线语义;
         // 不变量 = 删除动作不得把默认移交给幸存表(旧实现 fallback select_table 会擅改)。
         let default_after = app.repo.get_default_table().map(|t| t.id);
@@ -7704,16 +9816,25 @@ mod host_detail_wiring {
         // 基线此路径零选表动作: 删非当前表, 当前选中/默认表原样。
         let (mut app, a, _b) = detail_app();
         let current = a.table_id;
-        let other = app.repo.insert_table(TimeTable {
-            name: "丙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
+        let other = app
+            .repo
+            .insert_table(TimeTable {
+                name: "丙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         let default_before = app.repo.get_default_table().map(|t| t.id);
         let selected_before = app.pipeline.selected_table_id();
         app.confirm_delete_table(other);
         assert!(app.repo.get_table(other).is_none());
-        assert_eq!(app.pipeline.selected_table_id(), selected_before, "删非当前表零选表动作");
+        assert_eq!(
+            app.pipeline.selected_table_id(),
+            selected_before,
+            "删非当前表零选表动作"
+        );
         assert_eq!(app.repo.get_default_table().map(|t| t.id), default_before);
         let _ = current;
     }
@@ -7740,7 +9861,10 @@ mod host_detail_wiring {
         let msg = sleepy_app::screens::manage::tables::table_delete_message(&table, count);
         assert!(msg.contains(&table.name));
         assert!(msg.contains(&format!("共 {count} 门课程")));
-        assert!(sleepy_app::screens::manage::tables::table_delete_confirmed(1), "最后一张也可删");
+        assert!(
+            sleepy_app::screens::manage::tables::table_delete_confirmed(1),
+            "最后一张也可删"
+        );
     }
 }
 
@@ -7760,7 +9884,11 @@ mod neutral_color_audit {
         for scheme in [light_scheme(), dark_scheme()] {
             let neutral = course_neutral_argb(&scheme);
             assert_eq!(neutral, to_argb_color(scheme.secondary_container));
-            assert_ne!(neutral, to_argb_color(scheme.surface_container_high), "禁灰底");
+            assert_ne!(
+                neutral,
+                to_argb_color(scheme.surface_container_high),
+                "禁灰底"
+            );
         }
     }
 }
@@ -7780,7 +9908,8 @@ mod host_edit_save_wiring {
     use sleepy_core::model::{Course, PeriodTable, TimeTable};
 
     fn tj(rows: &[(i32, &str, &str)]) -> String {
-        let items: Vec<String> = rows.iter()
+        let items: Vec<String> = rows
+            .iter()
             .map(|(n, s, e)| format!("{{\"node\":{n},\"start\":\"{s}\",\"end\":\"{e}\"}}"))
             .collect();
         format!("[{}]", items.join(","))
@@ -7794,17 +9923,40 @@ mod host_edit_save_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 3, time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "连堂".to_owned(), day: 1, start_node: 2, step: 2,
-            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 3,
+                time_json: tj(&[
+                    (1, "08:00", "08:45"),
+                    (2, "08:55", "09:40"),
+                    (3, "10:00", "10:45"),
+                ]),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "连堂".to_owned(),
+                day: 1,
+                start_node: 2,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         (app, id)
     }
@@ -7814,12 +9966,17 @@ mod host_edit_save_wiring {
         let (mut app, id) = edit_app();
         app.open_edit_table(id);
         // 课表 3→2 节, 首节挪到原第二节钟点 → 连堂 2..3 → 1..2。
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:55", "09:40"), (2, "10:00", "10:45")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:55", "09:40"),
+            (2, "10:00", "10:45"),
+        ]));
         app.handle_edit_table_save();
         let courses = app.repo.get_courses(id);
-        assert_eq!((courses[0].start_node, courses[0].step), (1, 2), "重映射落库");
+        assert_eq!(
+            (courses[0].start_node, courses[0].step),
+            (1, 2),
+            "重映射落库"
+        );
         assert!(app.subpages.is_empty(), "保存成功收子页(onSaved)");
         assert_eq!(None, app.edit_error.as_deref());
     }
@@ -7830,31 +9987,52 @@ mod host_edit_save_wiring {
         app.open_edit_table(id);
         app.edit_form.max_week_text = "0".to_owned();
         app.handle_edit_table_save();
-        assert_eq!(Some(resolve_string("edit_table_max_week_error")), app.edit_error, "错误文案上屏");
-        assert_eq!(Some(Subpage::EditTable), app.subpages.last().copied(), "校验失败留页");
+        assert_eq!(
+            Some(resolve_string("edit_table_max_week_error")),
+            app.edit_error,
+            "错误文案上屏"
+        );
+        assert_eq!(
+            Some(Subpage::EditTable),
+            app.subpages.last().copied(),
+            "校验失败留页"
+        );
         assert_eq!(20, app.repo.get_table(id).unwrap().max_week, "零写库");
     }
 
     #[test]
     fn bound_schedule_change_opens_policy_gate_without_writing() {
         let (mut app, id) = edit_app();
-        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "共享".to_owned(),
-            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-            nodes_per_day: 3,
-            ..PeriodTable::default()
-        });
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: tj(&[
+                    (1, "08:00", "08:45"),
+                    (2, "08:55", "09:40"),
+                    (3, "10:00", "10:45"),
+                ]),
+                nodes_per_day: 3,
+                ..PeriodTable::default()
+            },
+        );
         app.repo.bind_period_table(id, Some(pid));
         app.open_edit_table(id);
         // 编辑区展示共享表内容; 改节次 → 三选项闸门。
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:10", "08:55"),
+            (2, "09:05", "09:50"),
+            (3, "10:10", "10:55"),
+        ]));
         app.handle_edit_table_save();
         assert!(app.show_conflict_sheet, "改作息+无策略 → 弹三选项");
         assert!(app.subpages.contains(&Subpage::EditTable), "闸门期留页");
         assert_eq!(
-            tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            tj(&[
+                (1, "08:00", "08:45"),
+                (2, "08:55", "09:40"),
+                (3, "10:00", "10:45")
+            ]),
             app.repo.get_period(pid).unwrap().time_json,
             "选择只登记不写库(invariant ③)",
         );
@@ -7863,7 +10041,11 @@ mod host_edit_save_wiring {
         assert!(!app.show_conflict_sheet);
         app.handle_edit_table_save();
         assert_eq!(
-            tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
+            tj(&[
+                (1, "08:10", "08:55"),
+                (2, "09:05", "09:50"),
+                (3, "10:10", "10:55")
+            ]),
             app.repo.get_period(pid).unwrap().time_json,
             "策略执行写回共享表",
         );
@@ -7873,45 +10055,68 @@ mod host_edit_save_wiring {
     #[test]
     fn conflict_cancel_restores_rows_from_store_and_clears_policy() {
         let (mut app, id) = edit_app();
-        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "共享".to_owned(),
-            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-            nodes_per_day: 3,
-            ..PeriodTable::default()
-        });
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: tj(&[
+                    (1, "08:00", "08:45"),
+                    (2, "08:55", "09:40"),
+                    (3, "10:00", "10:45"),
+                ]),
+                nodes_per_day: 3,
+                ..PeriodTable::default()
+            },
+        );
         app.repo.bind_period_table(id, Some(pid));
         app.open_edit_table(id);
         app.edit_form.name = "改名保留".to_owned();
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:10", "08:55"),
+            (2, "09:05", "09:50"),
+            (3, "10:10", "10:55"),
+        ]));
         app.handle_edit_table_save();
         assert!(app.show_conflict_sheet);
         app.handle_conflict_cancel();
         assert!(!app.show_conflict_sheet);
         assert_eq!(
-            sleepy_core::time_table::parse_time_slot_rows(
-                &tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-            ),
+            sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+                (1, "08:00", "08:45"),
+                (2, "08:55", "09:40"),
+                (3, "10:00", "10:45")
+            ]),),
             app.edit_form.rows,
             "取消撤销作息改动, 节次行回库中真值(scheduleEpoch 对位)",
         );
-        assert_eq!("改名保留", app.edit_form.name, "其他字段草稿保留(invariant ⑥)");
+        assert_eq!(
+            "改名保留", app.edit_form.name,
+            "其他字段草稿保留(invariant ⑥)"
+        );
     }
 
     #[test]
     fn rebind_requires_confirm_dialog_before_write() {
         let (mut app, id) = edit_app();
-        let target = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "目标".to_owned(), time_json: tj(&[(1, "09:00", "09:45")]), nodes_per_day: 1,
-            ..PeriodTable::default()
-        });
+        let target = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "目标".to_owned(),
+                time_json: tj(&[(1, "09:00", "09:45")]),
+                nodes_per_day: 1,
+                ..PeriodTable::default()
+            },
+        );
         app.open_edit_table(id);
         // 模拟第三 Tab 改选目标作息(pendingBind)。
         app.edit_pending_bind = Some(target);
         app.handle_edit_table_save();
         assert!(app.pending_rebind.is_some(), "换绑先弹确认框");
-        assert_eq!(None, app.repo.get_table(id).unwrap().period_table_id, "确认前零写库");
+        assert_eq!(
+            None,
+            app.repo.get_table(id).unwrap().period_table_id,
+            "确认前零写库"
+        );
         app.confirm_rebind();
         let after = app.repo.get_table(id).unwrap();
         assert_eq!(Some(target), after.period_table_id);
@@ -7921,15 +10126,24 @@ mod host_edit_save_wiring {
     #[test]
     fn edit_session_seeds_policy_state_from_effective_period() {
         let (mut app, id) = edit_app();
-        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "共享".to_owned(), time_json: tj(&[(1, "09:00", "09:45")]), nodes_per_day: 1,
-            ..PeriodTable::default()
-        });
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: tj(&[(1, "09:00", "09:45")]),
+                nodes_per_day: 1,
+                ..PeriodTable::default()
+            },
+        );
         app.repo.bind_period_table(id, Some(pid));
         app.open_edit_table(id);
         let state = app.edit_policy.as_ref().expect("编辑会话状态");
         assert_eq!(id, state.table_id());
-        assert_eq!(Some(pid), state.original().map(|p| p.id), "original=进入时刻实际生效作息");
+        assert_eq!(
+            Some(pid),
+            state.original().map(|p| p.id),
+            "original=进入时刻实际生效作息"
+        );
         // 编辑区行来自共享表而非兼容列(:189 timeJson=effective?:compat)。
         assert_eq!(
             sleepy_core::time_table::parse_time_slot_rows(&tj(&[(1, "09:00", "09:45")])),
@@ -7945,28 +10159,43 @@ mod host_edit_save_wiring {
     #[test]
     fn android_policy_radio_invalidates_immediately_on_rows_change() {
         let (mut app, id) = edit_app();
-        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "共享".to_owned(),
-            time_json: tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-            nodes_per_day: 3,
-            ..PeriodTable::default()
-        });
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: tj(&[
+                    (1, "08:00", "08:45"),
+                    (2, "08:55", "09:40"),
+                    (3, "10:00", "10:45"),
+                ]),
+                nodes_per_day: 3,
+                ..PeriodTable::default()
+            },
+        );
         app.repo.bind_period_table(id, Some(pid));
         app.open_edit_table(id);
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:10", "08:55"), (2, "09:05", "09:50"), (3, "10:10", "10:55")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:10", "08:55"),
+            (2, "09:05", "09:50"),
+            (3, "10:10", "10:55"),
+        ]));
         app.handle_edit_table_save();
         assert!(app.show_conflict_sheet, "改作息+无策略 → 弹三选项");
         app.handle_conflict_select(SchedulePolicy::Sync);
-        assert_eq!(SchedulePolicy::Sync, app.edit_policy.as_ref().unwrap().pending_policy());
+        assert_eq!(
+            SchedulePolicy::Sync,
+            app.edit_policy.as_ref().unwrap().pending_policy()
+        );
         let c = egui::Context::default();
         install_fonts(&c);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let paint = |app: &mut ShellApp| {
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(600.0, 3000.0),
+                )),
                 ..Default::default()
             };
             let mut out = c.run_ui(input, |ui| {
@@ -7982,16 +10211,25 @@ mod host_edit_save_wiring {
             "无变化帧不得清策略",
         );
         // 再改节次(编辑事件对位: 表单行变化) → 下一帧策略当场失效。
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:20", "09:05"), (2, "09:15", "10:00"), (3, "10:20", "11:05")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:20", "09:05"),
+            (2, "09:15", "10:00"),
+            (3, "10:20", "11:05"),
+        ]));
         paint(&mut app);
         assert_eq!(
             SchedulePolicy::None,
             app.edit_policy.as_ref().unwrap().pending_policy(),
             "节次变化即 updateDraft, 旧策略当场失效(:327 invariant ⑤)",
         );
-        assert!(app.repo.get_period(pid).unwrap().time_json.contains("08:00"), "失效不写库");
+        assert!(
+            app.repo
+                .get_period(pid)
+                .unwrap()
+                .time_json
+                .contains("08:00"),
+            "失效不写库"
+        );
     }
 
     #[test]
@@ -7999,16 +10237,27 @@ mod host_edit_save_wiring {
         // execute_policy_save 编排消费 Repo 落库面(u11p): DetachCopy
         // 先解绑恢复快照再写草稿兼容列, 课程按 previousTimeJson 重映射。
         let (mut app, id) = edit_app();
-        let shared_json = tj(&[(1, "07:30", "08:15"), (2, "08:25", "09:10"), (3, "09:20", "10:05")]);
-        let pid = PeriodTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), PeriodTable {
-            name: "共享".to_owned(), time_json: shared_json.clone(), nodes_per_day: 3,
-            ..PeriodTable::default()
-        });
+        let shared_json = tj(&[
+            (1, "07:30", "08:15"),
+            (2, "08:25", "09:10"),
+            (3, "09:20", "10:05"),
+        ]);
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: shared_json.clone(),
+                nodes_per_day: 3,
+                ..PeriodTable::default()
+            },
+        );
         app.repo.bind_period_table(id, Some(pid));
         app.open_edit_table(id);
-        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(
-            &tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
-        );
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:00", "08:45"),
+            (2, "08:55", "09:40"),
+            (3, "10:00", "10:45"),
+        ]));
         app.handle_edit_table_save();
         assert!(app.show_conflict_sheet);
         app.handle_conflict_select(SchedulePolicy::DetachCopy);
@@ -8017,7 +10266,11 @@ mod host_edit_save_wiring {
         assert_eq!(None, after.period_table_id, "解绑");
         assert!(after.pre_bind_snapshot_json.is_empty());
         assert_eq!(
-            tj(&[(1, "08:00", "08:45"), (2, "08:55", "09:40"), (3, "10:00", "10:45")]),
+            tj(&[
+                (1, "08:00", "08:45"),
+                (2, "08:55", "09:40"),
+                (3, "10:00", "10:45")
+            ]),
             after.time_json,
             "草稿兼容列写入在最后保赢",
         );
@@ -8054,7 +10307,10 @@ mod host_import_preview_wiring {
             _body: &str,
             _headers: &[(String, String)],
         ) -> Result<PostReply, String> {
-            Ok(PostReply { status: 503, text: String::new() })
+            Ok(PostReply {
+                status: 503,
+                text: String::new(),
+            })
         }
     }
 
@@ -8066,25 +10322,40 @@ mod host_import_preview_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         app
     }
 
     fn seed_table(app: &mut ShellApp, name: &str) -> i64 {
-        let id = app.repo.insert_table(TimeTable {
-            name: name.to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: name.to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         id
     }
 
     fn seed_course(app: &mut ShellApp, table_id: i64, name: &str, day: i32) {
         let c = Course {
-            table_id, course_name: name.to_owned(), day, start_node: 1, step: 2,
-            start_week: 1, end_week: 16, ..Course::default()
+            table_id,
+            course_name: name.to_owned(),
+            day,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 16,
+            ..Course::default()
         };
         CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), c);
     }
@@ -8106,9 +10377,8 @@ mod host_import_preview_wiring {
         // :192 tableName.ifBlank { default_table_name }
         assert_eq!("默认", app.confirmed_table_name);
         // :193-197 mergeMostComplete("", parse.timeJson, max(nodes, reach))
-        let expected = sleepy_core::time_table::merge_most_complete(
-            "", &preview.parse_result.time_json, 2,
-        );
+        let expected =
+            sleepy_core::time_table::merge_most_complete("", &preview.parse_result.time_json, 2);
         assert_eq!(expected, app.confirmed_time_json);
         assert_eq!(None, app.confirmed_bind_period_id, ":198 bind 重置 null");
         assert_eq!(2, app.confirm_rows.len(), "rows remember(timeJson)");
@@ -8174,7 +10444,10 @@ mod host_import_preview_wiring {
         let tables = app.repo.get_all_tables();
         assert_eq!(1, tables.len());
         assert_eq!("秋季表", tables[0].name);
-        assert_eq!(app.confirmed_start_date, tables[0].start_date, "确认值透传落库");
+        assert_eq!(
+            app.confirmed_start_date, tables[0].start_date,
+            "确认值透传落库"
+        );
         assert_eq!(1, app.repo.get_courses(tables[0].id).len());
         assert!(app.import_preview.is_none(), "preview = null");
         assert_eq!(Some("导入成功".to_owned()), app.import_toast);
@@ -8188,10 +10461,16 @@ mod host_import_preview_wiring {
         seed_course(&mut app, id, "已有", 3);
         let text = r#"{"name":"进件","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0},{"name":"大物","day":2,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
         app.push_import_entry(true);
-        assert!(app.import_state.as_ref().unwrap().context_has_target(), "加课入口带目标表");
+        assert!(
+            app.import_state.as_ref().unwrap().context_has_target(),
+            "加课入口带目标表"
+        );
         app.import_text = text.to_owned();
         app.run_import_parse(&NoNet);
-        let staged = app.pending_selection_preview.as_ref().expect("pendingSelection 暂存");
+        let staged = app
+            .pending_selection_preview
+            .as_ref()
+            .expect("pendingSelection 暂存");
         assert_eq!(id, staged.target_table_id);
         assert_eq!(2, app.selection_groups.len());
         assert_eq!(2, app.selection_selected.len(), "默认全选");
@@ -8252,7 +10531,8 @@ mod host_import_preview_wiring {
     fn pure_period_route_prefills_unique_name_and_applies_period_only() {
         let mut app = import_app();
         app.repo.insert_period_table_stamped(PeriodTable {
-            name: "作息表".to_owned(), nodes_per_day: 2,
+            name: "作息表".to_owned(),
+            nodes_per_day: 2,
             time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
             ..PeriodTable::default()
         });
@@ -8276,7 +10556,8 @@ mod host_import_preview_wiring {
     fn pure_period_confirm_disabled_when_blank_or_taken() {
         let mut app = import_app();
         app.repo.insert_period_table_stamped(PeriodTable {
-            name: "作息表".to_owned(), nodes_per_day: 2,
+            name: "作息表".to_owned(),
+            nodes_per_day: 2,
             time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
             ..PeriodTable::default()
         });
@@ -8317,17 +10598,36 @@ mod host_topbar_icon_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g-1".to_owned(), ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "高数".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g-1".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         app
     }
@@ -8369,7 +10669,10 @@ mod host_topbar_icon_wiring {
         ctx.set_style_of(egui::Theme::Dark, style);
         ctx.set_theme(egui::Theme::Light);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| {
@@ -8383,13 +10686,21 @@ mod host_topbar_icon_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -8398,9 +10709,12 @@ mod host_topbar_icon_wiring {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = ctx.run_ui(release, |ui| {
@@ -8419,13 +10733,16 @@ mod host_topbar_icon_wiring {
         slot_side: f32,
         tint: egui::Color32,
     ) -> Option<egui::Pos2> {
-        let origin_slot = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(slot_side, slot_side));
+        let origin_slot =
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(slot_side, slot_side));
         let probe = ic::icon_mesh(icon, origin_slot, tint);
         let pb = probe.calc_bounds();
         let ink_offset = pb.center() - origin_slot.center();
         topbar_shapes(out).iter().find_map(|shape| match shape {
             egui::Shape::Mesh(m) => {
-                if m.vertices.len() != probe.vertices.len() || m.indices.len() != probe.indices.len() {
+                if m.vertices.len() != probe.vertices.len()
+                    || m.indices.len() != probe.indices.len()
+                {
                     return None;
                 }
                 let b = m.calc_bounds();
@@ -8436,11 +10753,14 @@ mod host_topbar_icon_wiring {
                     return None;
                 }
                 let slot_center = b.center() - ink_offset;
-                let slot = egui::Rect::from_center_size(slot_center, egui::vec2(slot_side, slot_side));
+                let slot =
+                    egui::Rect::from_center_size(slot_center, egui::vec2(slot_side, slot_side));
                 let expected = ic::icon_mesh(icon, slot, tint);
                 // 全顶点逐一对位: 镜像图标(ChevronLeft/Right)顶点数/墨迹宽高
                 // 全同, 只有顶点坐标能区分身份。
-                if m.vertices.iter().zip(expected.vertices.iter())
+                if m.vertices
+                    .iter()
+                    .zip(expected.vertices.iter())
                     .all(|(a, e)| (a.pos - e.pos).length() <= 0.01 && a.color == e.color)
                 {
                     Some(slot_center)
@@ -8453,10 +10773,15 @@ mod host_topbar_icon_wiring {
     }
 
     fn text_center(out: &egui::FullOutput, text: &str) -> egui::Pos2 {
-        topbar_shapes(out).iter().find_map(|shape| match shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).unwrap_or_else(|| panic!("找不到文本 {text}"))
+        topbar_shapes(out)
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到文本 {text}"))
     }
 
     #[test]
@@ -8467,24 +10792,48 @@ mod host_topbar_icon_wiring {
         let out = topbar_frame(&ctx, &mut app, 900.0);
         let tint = scheme.on_surface_variant;
         // WeekNavButton 经典分支(:875-890): 48dp 座/32dp 圆/20dp 图标。
-        for icon in [&ic::CALENDAR_MONTH_OUTLINED, &ic::CHEVRON_LEFT_OUTLINED, &ic::CHEVRON_RIGHT_OUTLINED, &ic::ADD_OUTLINED, &ic::IOS_SHARE_OUTLINED] {
+        for icon in [
+            &ic::CALENDAR_MONTH_OUTLINED,
+            &ic::CHEVRON_LEFT_OUTLINED,
+            &ic::CHEVRON_RIGHT_OUTLINED,
+            &ic::ADD_OUTLINED,
+            &ic::IOS_SHARE_OUTLINED,
+        ] {
             assert!(
                 find_icon_center(&out, icon, 20.0, tint).is_some(),
-                "{} 20dp 真图标上屏", icon.name
+                "{} 20dp 真图标上屏",
+                icon.name
             );
         }
-        let texts: Vec<String> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(!texts.iter().any(|t| t == "分享课表"), "分享文字按钮退役, 走 IosShare 图标");
-        assert!(texts.iter().any(|t| t == "第 3 周"), "Full 档周文案 labelLarge(真实周 3)");
+        let texts: Vec<String> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !texts.iter().any(|t| t == "分享课表"),
+            "分享文字按钮退役, 走 IosShare 图标"
+        );
+        assert!(
+            texts.iter().any(|t| t == "第 3 周"),
+            "Full 档周文案 labelLarge(真实周 3)"
+        );
         // 32dp 圆底 surfaceContainerHigh: 四颗 WeekNavButton 各一(:881-885)。
-        let circles = topbar_shapes(&out).iter().filter(|shape| match shape {
-            egui::Shape::Circle(c) => (c.radius - 16.0).abs() < 0.01 && c.fill == scheme.surface_container_high,
-            _ => false,
-        }).count();
-        assert_eq!(5, circles, "switch/prev/next/add/share 五颗 WeekNavButton 经典圆底(:881-885)");
+        let circles = topbar_shapes(&out)
+            .iter()
+            .filter(|shape| match shape {
+                egui::Shape::Circle(c) => {
+                    (c.radius - 16.0).abs() < 0.01 && c.fill == scheme.surface_container_high
+                }
+                _ => false,
+            })
+            .count();
+        assert_eq!(
+            5, circles,
+            "switch/prev/next/add/share 五颗 WeekNavButton 经典圆底(:881-885)"
+        );
     }
 
     #[test]
@@ -8493,10 +10842,18 @@ mod host_topbar_icon_wiring {
         let ctx = topbar_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let center = find_icon_center(&out, &ic::IOS_SHARE_OUTLINED, 20.0, scheme.on_surface_variant)
-            .expect("share 图标");
+        let center = find_icon_center(
+            &out,
+            &ic::IOS_SHARE_OUTLINED,
+            20.0,
+            scheme.on_surface_variant,
+        )
+        .expect("share 图标");
         topbar_click(&ctx, &mut app, center);
-        assert!(app.show_share_sheet, "IosShare 点击 → showShareSheet(:840-843)");
+        assert!(
+            app.show_share_sheet,
+            "IosShare 点击 → showShareSheet(:840-843)"
+        );
     }
 
     #[test]
@@ -8508,9 +10865,16 @@ mod host_topbar_icon_wiring {
         let center = find_icon_center(&out, &ic::ADD_OUTLINED, 20.0, scheme.on_surface_variant)
             .expect("add 图标");
         topbar_click(&ctx, &mut app, center);
-        assert_eq!(Some(&Subpage::CourseEdit), app.subpages.last(), "onManualAdd → openAddCourse(MainActivity.kt:330-360)");
+        assert_eq!(
+            Some(&Subpage::CourseEdit),
+            app.subpages.last(),
+            "onManualAdd → openAddCourse(MainActivity.kt:330-360)"
+        );
         assert!(app.course_editor.is_some(), "CourseEditor 新建");
-        assert!(app.course_editor.as_ref().unwrap().editing_course.is_none(), "加课非编辑态");
+        assert!(
+            app.course_editor.as_ref().unwrap().editing_course.is_none(),
+            "加课非编辑态"
+        );
     }
 
     #[test]
@@ -8520,13 +10884,33 @@ mod host_topbar_icon_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         assert_eq!(3, app.pipeline.selected_week());
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let next = find_icon_center(&out, &ic::CHEVRON_RIGHT_OUTLINED, 20.0, scheme.on_surface_variant).unwrap();
+        let next = find_icon_center(
+            &out,
+            &ic::CHEVRON_RIGHT_OUTLINED,
+            20.0,
+            scheme.on_surface_variant,
+        )
+        .unwrap();
         topbar_click(&ctx, &mut app, next);
-        assert_eq!(4, app.pipeline.selected_week(), "onNextWeek = changeWeek(selected+1)");
+        assert_eq!(
+            4,
+            app.pipeline.selected_week(),
+            "onNextWeek = changeWeek(selected+1)"
+        );
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let prev = find_icon_center(&out, &ic::CHEVRON_LEFT_OUTLINED, 20.0, scheme.on_surface_variant).unwrap();
+        let prev = find_icon_center(
+            &out,
+            &ic::CHEVRON_LEFT_OUTLINED,
+            20.0,
+            scheme.on_surface_variant,
+        )
+        .unwrap();
         topbar_click(&ctx, &mut app, prev);
-        assert_eq!(3, app.pipeline.selected_week(), "onPrevWeek = changeWeek(selected-1)");
+        assert_eq!(
+            3,
+            app.pipeline.selected_week(),
+            "onPrevWeek = changeWeek(selected-1)"
+        );
     }
 
     #[test]
@@ -8537,7 +10921,11 @@ mod host_topbar_icon_wiring {
         let out = topbar_frame(&ctx, &mut app, 900.0);
         let label = text_center(&out, "第 5 周");
         topbar_click(&ctx, &mut app, label);
-        assert_eq!(3, app.pipeline.selected_week(), "非实际周点击 → onJumpToActual(:690-692)");
+        assert_eq!(
+            3,
+            app.pipeline.selected_week(),
+            "非实际周点击 → onJumpToActual(:690-692)"
+        );
         assert!(!app.schedule_week_picker, "非实际周不开选择器");
         let out = topbar_frame(&ctx, &mut app, 900.0);
         let label = text_center(&out, "第 3 周");
@@ -8555,12 +10943,19 @@ mod host_topbar_icon_wiring {
         app.schedule_week_picker = true;
         topbar_frame(&ctx, &mut app, 900.0);
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let mut circles: Vec<egui::Pos2> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Circle(c) if (c.radius - 22.0).abs() < 0.01 => Some(c.center),
-            _ => None,
-        }).collect();
+        let mut circles: Vec<egui::Pos2> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Circle(c) if (c.radius - 22.0).abs() < 0.01 => Some(c.center),
+                _ => None,
+            })
+            .collect();
         assert_eq!(20, circles.len(), "maxWeek=20 → 20 颗周圆");
-        circles.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap().then(a.x.partial_cmp(&b.x).unwrap()));
+        circles.sort_by(|a, b| {
+            a.y.partial_cmp(&b.y)
+                .unwrap()
+                .then(a.x.partial_cmp(&b.x).unwrap())
+        });
         let mut rows: Vec<Vec<f32>> = Vec::new();
         for c in &circles {
             match rows.last_mut() {
@@ -8569,7 +10964,12 @@ mod host_topbar_icon_wiring {
             }
         }
         // rows 首元素是 y, 其余是 x; 20 颗 per_row=6 → 6/6/6/2 四行。
-        assert_eq!(4, rows.len(), "折行 6/6/6/2, 实得 {:?}", rows.iter().map(|r| r.len() - 1).collect::<Vec<_>>());
+        assert_eq!(
+            4,
+            rows.len(),
+            "折行 6/6/6/2, 实得 {:?}",
+            rows.iter().map(|r| r.len() - 1).collect::<Vec<_>>()
+        );
         let full_center = {
             let xs = &rows[0][1..];
             (xs.first().unwrap() + xs.last().unwrap()) / 2.0
@@ -8591,22 +10991,41 @@ mod host_topbar_icon_wiring {
         // Area 首帧尺寸未知, 先布局一帧再取圆标坐标。
         topbar_frame(&ctx, &mut app, 900.0);
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let texts: Vec<String> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "跳转到周次"), "schedule_jump_week 标题(:41)");
+        let texts: Vec<String> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "跳转到周次"),
+            "schedule_jump_week 标题(:41)"
+        );
         // 44dp 圆 20 颗(1..=maxWeek), 选中周 primary 其余 surfaceContainerHigh(:55-58)。
         let scheme = sleepy_app::theme::palette::light_scheme();
-        let circles: Vec<(egui::Pos2, egui::Color32)> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Circle(c) if (c.radius - 22.0).abs() < 0.01 => Some((c.center, c.fill)),
-            _ => None,
-        }).collect();
+        let circles: Vec<(egui::Pos2, egui::Color32)> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Circle(c) if (c.radius - 22.0).abs() < 0.01 => {
+                    Some((c.center, c.fill))
+                }
+                _ => None,
+            })
+            .collect();
         assert_eq!(20, circles.len(), "maxWeek=20 → 20 颗 44dp 周圆");
-        assert_eq!(1, circles.iter().filter(|(_, f)| *f == scheme.primary).count(), "当前周唯一 primary");
+        assert_eq!(
+            1,
+            circles.iter().filter(|(_, f)| *f == scheme.primary).count(),
+            "当前周唯一 primary"
+        );
         let week7 = text_center(&out, "7");
         topbar_click(&ctx, &mut app, week7);
-        assert_eq!(7, app.pipeline.selected_week(), "onSelectWeek → changeWeek(:851-856)");
+        assert_eq!(
+            7,
+            app.pipeline.selected_week(),
+            "onSelectWeek → changeWeek(:851-856)"
+        );
         assert!(!app.schedule_week_picker, "选中即关");
         app.schedule_week_picker = true;
         topbar_frame(&ctx, &mut app, 900.0);
@@ -8624,57 +11043,103 @@ mod host_topbar_icon_wiring {
     fn android_table_switcher_name_wraps_two_lines_max() {
         let mut app = topbar_app();
         let long_name = "超长课表名称测试".repeat(16);
-        app.repo.insert_table(TimeTable {
-            name: long_name.clone(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        app.repo
+            .insert_table(TimeTable {
+                name: long_name.clone(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         let ctx = topbar_ctx();
         app.schedule_table_switcher = true;
         topbar_frame(&ctx, &mut app, 900.0);
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let galley = topbar_shapes(&out).iter().find_map(|shape| match shape {
-            egui::Shape::Text(t) if t.galley.job.text == long_name => Some(t.galley.clone()),
-            _ => None,
-        }).expect("长名表行须上屏");
+        let galley = topbar_shapes(&out)
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == long_name => Some(t.galley.clone()),
+                _ => None,
+            })
+            .expect("长名表行须上屏");
         assert_eq!(
-            2, galley.rows.len(),
+            2,
+            galley.rows.len(),
             "128 字长名折行且恰两行(:620 maxLines=2 + weight(1f) 有限列宽), 实得 {} 行",
             galley.rows.len()
         );
-        let last_row_has_ellipsis = galley.rows.last().unwrap().glyphs.iter().any(|g| g.chr == '…');
-        assert!(last_row_has_ellipsis, "两行截断须省略号收尾(Compose Ellipsis 对位)");
+        let last_row_has_ellipsis = galley
+            .rows
+            .last()
+            .unwrap()
+            .glyphs
+            .iter()
+            .any(|g| g.chr == '…');
+        assert!(
+            last_row_has_ellipsis,
+            "两行截断须省略号收尾(Compose Ellipsis 对位)"
+        );
     }
 
     #[test]
     fn android_topbar_table_switcher_selects_table_and_closes() {
         let mut app = topbar_app();
-        let id2 = app.repo.insert_table(TimeTable {
-            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 18,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        let id2 = app
+            .repo
+            .insert_table(TimeTable {
+                name: "乙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 18,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         let ctx = topbar_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let switch = find_icon_center(&out, &ic::CALENDAR_MONTH_OUTLINED, 20.0, scheme.on_surface_variant).unwrap();
+        let switch = find_icon_center(
+            &out,
+            &ic::CALENDAR_MONTH_OUTLINED,
+            20.0,
+            scheme.on_surface_variant,
+        )
+        .unwrap();
         topbar_click(&ctx, &mut app, switch);
-        assert!(app.schedule_table_switcher, "CalendarMonth → showTableSwitcher(:274)");
+        assert!(
+            app.schedule_table_switcher,
+            "CalendarMonth → showTableSwitcher(:274)"
+        );
         topbar_frame(&ctx, &mut app, 900.0);
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let texts: Vec<String> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "切换课表"), "schedule_switch_table 标题(:595)");
+        let texts: Vec<String> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "切换课表"),
+            "schedule_switch_table 标题(:595)"
+        );
         assert!(texts.iter().any(|t| t == "乙"), "全表逐行(:602)");
         // 当前行 Check 18dp primary(:626-632)。
-        assert!(find_icon_center(&out, &ic::CHECK_OUTLINED, 18.0, scheme.primary).is_some(), "当前行勾选");
+        assert!(
+            find_icon_center(&out, &ic::CHECK_OUTLINED, 18.0, scheme.primary).is_some(),
+            "当前行勾选"
+        );
         let row = text_center(&out, "乙");
         topbar_click(&ctx, &mut app, row);
-        assert_eq!(Some(id2), app.pipeline.selected_table_id(), "onSelect → selectTable(:325-328)");
+        assert_eq!(
+            Some(id2),
+            app.pipeline.selected_table_id(),
+            "onSelect → selectTable(:325-328)"
+        );
         assert!(!app.schedule_table_switcher, "选中即关");
     }
 
@@ -8691,10 +11156,15 @@ mod host_topbar_icon_wiring {
             find_icon_center(&out, &ic::ADD_OUTLINED, 20.0, scheme.on_surface_variant).is_some(),
             "液态样式无宿主: WeekNavButton 经典 48dp 分支"
         );
-        let circles = topbar_shapes(&out).iter().filter(|shape| match shape {
-            egui::Shape::Circle(c) => (c.radius - 16.0).abs() < 0.01 && c.fill == scheme.surface_container_high,
-            _ => false,
-        }).count();
+        let circles = topbar_shapes(&out)
+            .iter()
+            .filter(|shape| match shape {
+                egui::Shape::Circle(c) => {
+                    (c.radius - 16.0).abs() < 0.01 && c.fill == scheme.surface_container_high
+                }
+                _ => false,
+            })
+            .count();
         assert_eq!(5, circles, "无宿主保留经典圆底(controlFill :294)");
     }
 
@@ -8703,15 +11173,21 @@ mod host_topbar_icon_wiring {
         let mut app = topbar_app();
         // 学期未开始: today 早于 startDate。
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 8, 30).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 8, 30)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         app.reload_data();
         let ctx = topbar_ctx();
         let out = topbar_frame(&ctx, &mut app, 900.0);
-        let texts: Vec<String> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(texts.iter().any(|t| t == "第 1 周"), "学期前钳周 1");
         // weekDescription = "{status} · {label}"(:680) 挂 semantics。
         let desc = sleepy_app::screens::schedule::topbar::week_description(
@@ -8720,7 +11196,11 @@ mod host_topbar_icon_wiring {
             Some(&resolve_string("semester_not_started")),
         );
         assert_eq!("学期未开始 · 第 1 周", desc);
-        assert_eq!(Some(desc), app.schedule_week_content_description, "contentDescription 登记(:797)");
+        assert_eq!(
+            Some(desc),
+            app.schedule_week_content_description,
+            "contentDescription 登记(:797)"
+        );
     }
 
     #[test]
@@ -8728,20 +11208,32 @@ mod host_topbar_icon_wiring {
         let mut app = topbar_app();
         let ctx = topbar_ctx();
         let out = topbar_frame(&ctx, &mut app, 300.0);
-        let texts: Vec<String> = topbar_shapes(&out).iter().filter_map(|shape| match shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = topbar_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(texts.iter().any(|t| t == "3"), "Grouped 兜底数字文案(:806)");
         assert!(!texts.iter().any(|t| t == "第 3 周"), "Grouped 不上全文案");
         let scheme = sleepy_app::theme::palette::light_scheme();
         let divider = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, 0.6);
-        let dividers = topbar_shapes(&out).iter().filter(|shape| match shape {
-            egui::Shape::Rect(r) => (r.rect.width() - 1.0).abs() < 0.01
-                && (r.rect.height() - 14.0).abs() < 0.01 && r.fill == divider,
-            _ => false,
-        }).count();
-        assert_eq!(2, dividers, "Grouped 两根 WeekGroupDivider 1x14dp(:934-937)");
+        let dividers = topbar_shapes(&out)
+            .iter()
+            .filter(|shape| match shape {
+                egui::Shape::Rect(r) => {
+                    (r.rect.width() - 1.0).abs() < 0.01
+                        && (r.rect.height() - 14.0).abs() < 0.01
+                        && r.fill == divider
+                }
+                _ => false,
+            })
+            .count();
+        assert_eq!(
+            2, dividers,
+            "Grouped 两根 WeekGroupDivider 1x14dp(:934-937)"
+        );
     }
 }
 
@@ -8766,16 +11258,25 @@ mod host_undo_topbar_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         // 种子走 DAO 直插: repo.insert_table 本身捕获快照(基线可撤回),
         // 空历史断言需要零快照起点。
-        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            is_default: true,
-            ..TimeTable::default()
-        });
+        let id = TimeTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                is_default: true,
+                ..TimeTable::default()
+            },
+        );
         app.reload_data();
         (app, id)
     }
@@ -8796,7 +11297,12 @@ mod host_undo_topbar_wiring {
         assert_eq!("甲", app.repo.get_table(id).unwrap().name, "快照回滚");
         assert_eq!(
             "甲",
-            app.pipeline.tables().iter().find(|t| t.id == id).unwrap().name,
+            app.pipeline
+                .tables()
+                .iter()
+                .find(|t| t.id == id)
+                .unwrap()
+                .name,
             "装载链重跑",
         );
         assert_eq!(None, app.schedule_toast, "成功无 toast");
@@ -8816,7 +11322,11 @@ mod host_undo_topbar_wiring {
         app.handle_undo_click();
         assert!(app.repo.undo().has_redo_snapshot());
         app.handle_redo_click();
-        assert_eq!("乙", app.repo.get_table(id).unwrap().name, "取消撤回回到改后值");
+        assert_eq!(
+            "乙",
+            app.repo.get_table(id).unwrap().name,
+            "取消撤回回到改后值"
+        );
         assert_eq!(None, app.schedule_toast);
         app.handle_redo_click();
         assert_eq!(Some("没有可取消的撤回".to_owned()), app.schedule_toast);
@@ -8832,8 +11342,14 @@ mod host_undo_topbar_wiring {
         sleepy_core::migration::database::CourseDao::insert(
             &mut SqliteDaos::new(app.repo.connection()),
             sleepy_core::model::Course {
-                table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-                start_week: 1, end_week: 20, group_id: "g-1".to_owned(),
+                table_id: id,
+                course_name: "高数".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g-1".to_owned(),
                 ..sleepy_core::model::Course::default()
             },
         );
@@ -8843,7 +11359,10 @@ mod host_undo_topbar_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let frame = |app: &mut ShellApp| -> egui::FullOutput {
@@ -8857,23 +11376,59 @@ mod host_undo_topbar_wiring {
         let disabled = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, 0.38);
         let none = frame(&mut app);
         assert!(
-            host_topbar_icon_wiring::find_icon_center(&none, &sleepy_app::render::icons::UNDO_OUTLINED, 20.0, enabled).is_none()
-                && host_topbar_icon_wiring::find_icon_center(&none, &sleepy_app::render::icons::UNDO_OUTLINED, 20.0, disabled).is_none(),
+            host_topbar_icon_wiring::find_icon_center(
+                &none,
+                &sleepy_app::render::icons::UNDO_OUTLINED,
+                20.0,
+                enabled
+            )
+            .is_none()
+                && host_topbar_icon_wiring::find_icon_center(
+                    &none,
+                    &sleepy_app::render::icons::UNDO_OUTLINED,
+                    20.0,
+                    disabled
+                )
+                .is_none(),
             "无快照历史区不挂载"
         );
         assert!(
-            host_topbar_icon_wiring::find_icon_center(&none, &sleepy_app::render::icons::REDO_OUTLINED, 20.0, enabled).is_none()
-                && host_topbar_icon_wiring::find_icon_center(&none, &sleepy_app::render::icons::REDO_OUTLINED, 20.0, disabled).is_none(),
+            host_topbar_icon_wiring::find_icon_center(
+                &none,
+                &sleepy_app::render::icons::REDO_OUTLINED,
+                20.0,
+                enabled
+            )
+            .is_none()
+                && host_topbar_icon_wiring::find_icon_center(
+                    &none,
+                    &sleepy_app::render::icons::REDO_OUTLINED,
+                    20.0,
+                    disabled
+                )
+                .is_none(),
             "无快照历史区不挂载"
         );
         rename_via_checked_update(&mut app, id, "乙");
         let with_undo = frame(&mut app);
         assert!(
-            host_topbar_icon_wiring::find_icon_center(&with_undo, &sleepy_app::render::icons::UNDO_OUTLINED, 20.0, enabled).is_some(),
+            host_topbar_icon_wiring::find_icon_center(
+                &with_undo,
+                &sleepy_app::render::icons::UNDO_OUTLINED,
+                20.0,
+                enabled
+            )
+            .is_some(),
             "有 undo 快照: 撤回半启用 α1.0"
         );
         assert!(
-            host_topbar_icon_wiring::find_icon_center(&with_undo, &sleepy_app::render::icons::REDO_OUTLINED, 20.0, disabled).is_some(),
+            host_topbar_icon_wiring::find_icon_center(
+                &with_undo,
+                &sleepy_app::render::icons::REDO_OUTLINED,
+                20.0,
+                disabled
+            )
+            .is_some(),
             "历史区两半同挂载: 无 redo 快照禁用 α0.38 占位保形"
         );
     }
@@ -8887,16 +11442,27 @@ mod host_undo_topbar_wiring {
         sleepy_core::migration::database::CourseDao::insert(
             &mut SqliteDaos::new(app.repo.connection()),
             sleepy_core::model::Course {
-                table_id: id, course_name: "线代".to_owned(), day: 1, start_node: 1, step: 2,
-                start_week: 5, end_week: 5, group_id: "g-5".to_owned(),
+                table_id: id,
+                course_name: "线代".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 5,
+                end_week: 5,
+                group_id: "g-5".to_owned(),
                 ..sleepy_core::model::Course::default()
             },
         );
         app.reload_data();
         assert_eq!(3, app.pipeline.selected_week(), "夹具语境: 选中周=第3周");
-        assert!(!app.pipeline.courses().is_empty(), "全表有课(:219 state.courses)");
         assert!(
-            app.pipeline.week_courses(&mut app.repo, app.pipeline.selected_week()).is_empty(),
+            !app.pipeline.courses().is_empty(),
+            "全表有课(:219 state.courses)"
+        );
+        assert!(
+            app.pipeline
+                .week_courses(&mut app.repo, app.pipeline.selected_week())
+                .is_empty(),
             "周投影为空(反例前提)",
         );
         let ctx = egui::Context::default();
@@ -8904,7 +11470,10 @@ mod host_undo_topbar_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| {
@@ -8927,14 +11496,20 @@ mod host_undo_topbar_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| {
             app.paint_schedule(ui, &scheme, false, neutral);
         });
         out.textures_delta.clear();
-        assert_eq!(None, app.schedule_week_content_description, "无课不画顶栏(:219)");
+        assert_eq!(
+            None, app.schedule_week_content_description,
+            "无课不画顶栏(:219)"
+        );
     }
 }
 
@@ -8958,14 +11533,23 @@ mod host_thu_warning_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            is_default: true,
-            ..TimeTable::default()
-        });
+        let id = TimeTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                is_default: true,
+                ..TimeTable::default()
+            },
+        );
         app.reload_data();
         (app, id)
     }
@@ -8977,7 +11561,14 @@ mod host_thu_warning_wiring {
             "#FF6750A4",
         )
         .unwrap();
-        sleepy_jw::pipeline::preview::create_import_preview(parsed, table_id, "甲", &[], Vec::new(), "")
+        sleepy_jw::pipeline::preview::create_import_preview(
+            parsed,
+            table_id,
+            "甲",
+            &[],
+            Vec::new(),
+            "",
+        )
     }
 
     fn thu_attempts() -> Vec<(String, sleepy_jw::registry::ParserOutput)> {
@@ -8992,12 +11583,18 @@ mod host_thu_warning_wiring {
         )]
     }
 
-    fn painted_texts(app: &mut ShellApp, preview: &sleepy_jw::pipeline::preview::ImportPreview) -> Vec<String> {
+    fn painted_texts(
+        app: &mut ShellApp,
+        preview: &sleepy_jw::pipeline::preview::ImportPreview,
+    ) -> Vec<String> {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         // Area 首帧尺寸未知会被裁剪成 Noop, 跑两帧取第二帧(面积落定)。
@@ -9009,10 +11606,13 @@ mod host_thu_warning_wiring {
             app.paint_conflict_preview(ui, &scheme, preview);
         });
         out.textures_delta.clear();
-        out.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect()
+        out.shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
@@ -9080,7 +11680,10 @@ mod host_widget_refresh_wiring {
             _body: &str,
             _headers: &[(String, String)],
         ) -> Result<PostReply, String> {
-            Ok(PostReply { status: 503, text: String::new() })
+            Ok(PostReply {
+                status: 503,
+                text: String::new(),
+            })
         }
     }
 
@@ -9092,17 +11695,26 @@ mod host_widget_refresh_wiring {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         app
     }
 
     fn seed_table(app: &mut ShellApp, name: &str) -> i64 {
-        let id = app.repo.insert_table(TimeTable {
-            name: name.to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: name.to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         id
     }
@@ -9122,8 +11734,16 @@ mod host_widget_refresh_wiring {
         app.handle_selection_confirm();
         app.handle_preview_apply(true, false);
         assert_eq!(1, app.repo.get_courses(id).len(), "进件落库");
-        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), ":193 消费点");
-        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "reload :461");
+        assert_eq!(
+            repo_before + 1,
+            app.repo.refresh_widgets_requests(),
+            ":193 消费点"
+        );
+        assert_eq!(
+            pipe_before + 1,
+            app.pipeline.refresh_widgets_requests(),
+            "reload :461"
+        );
     }
 
     #[test]
@@ -9131,10 +11751,19 @@ mod host_widget_refresh_wiring {
         // :193 added==0 不通知; 失败不 reload, 双计数零增量。
         let mut app = refresh_app();
         let id = seed_table(&mut app, "甲");
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "高数".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 16, ..Course::default()
-        });
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "高数".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 16,
+                ..Course::default()
+            },
+        );
         let repo_before = app.repo.refresh_widgets_requests();
         let pipe_before = app.pipeline.refresh_widgets_requests();
         app.push_import_entry(true);
@@ -9142,7 +11771,11 @@ mod host_widget_refresh_wiring {
         app.run_import_parse(&NoNet);
         app.handle_selection_confirm();
         app.handle_preview_apply(true, false);
-        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "全冲突零请求");
+        assert_eq!(
+            repo_before,
+            app.repo.refresh_widgets_requests(),
+            "全冲突零请求"
+        );
         assert_eq!(pipe_before, app.pipeline.refresh_widgets_requests());
     }
 
@@ -9157,8 +11790,16 @@ mod host_widget_refresh_wiring {
         app.run_import_parse(&NoNet);
         app.handle_new_table_confirm();
         assert_eq!(1, app.repo.get_all_tables().len());
-        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), ":306 消费点");
-        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "reload :461");
+        assert_eq!(
+            repo_before + 1,
+            app.repo.refresh_widgets_requests(),
+            ":306 消费点"
+        );
+        assert_eq!(
+            pipe_before + 1,
+            app.pipeline.refresh_widgets_requests(),
+            "reload :461"
+        );
     }
 
     #[test]
@@ -9191,8 +11832,16 @@ mod host_widget_refresh_wiring {
         app.handle_pure_period_confirm();
         assert_eq!(1, app.repo.get_all_period_tables().len());
         assert!(app.repo.get_all_tables().is_empty(), "纯作息不建空课表");
-        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "纯作息零 repo 请求");
-        assert_eq!(pipe_before, app.pipeline.refresh_widgets_requests(), "无表零发射");
+        assert_eq!(
+            repo_before,
+            app.repo.refresh_widgets_requests(),
+            "纯作息零 repo 请求"
+        );
+        assert_eq!(
+            pipe_before,
+            app.pipeline.refresh_widgets_requests(),
+            "无表零发射"
+        );
     }
 
     #[test]
@@ -9204,19 +11853,33 @@ mod host_widget_refresh_wiring {
         let repo_before = app.repo.refresh_widgets_requests();
         let pipe_before = app.pipeline.refresh_widgets_requests();
         app.copy_dialog = Some(sleepy_app::screens::manage::tables::TableCopyDialog {
-            source_id: a, name: "甲副本".to_owned(),
+            source_id: a,
+            name: "甲副本".to_owned(),
         });
         app.confirm_copy();
         assert!(app.copy_dialog.is_none(), "成功关弹窗");
-        assert_eq!(pipe_before + 2, app.pipeline.refresh_widgets_requests(), ":527 + reload :461");
-        assert_eq!(repo_before, app.repo.refresh_widgets_requests(), "insertTable 不通知");
+        assert_eq!(
+            pipe_before + 2,
+            app.pipeline.refresh_widgets_requests(),
+            ":527 + reload :461"
+        );
+        assert_eq!(
+            repo_before,
+            app.repo.refresh_widgets_requests(),
+            "insertTable 不通知"
+        );
         let pipe_now = app.pipeline.refresh_widgets_requests();
         app.copy_dialog = Some(sleepy_app::screens::manage::tables::TableCopyDialog {
-            source_id: a, name: "甲".to_owned(),
+            source_id: a,
+            name: "甲".to_owned(),
         });
         app.confirm_copy();
         assert!(app.copy_dialog.is_some(), "撞名留在弹窗");
-        assert_eq!(pipe_now, app.pipeline.refresh_widgets_requests(), "失败零请求");
+        assert_eq!(
+            pipe_now,
+            app.pipeline.refresh_widgets_requests(),
+            "失败零请求"
+        );
     }
 
     #[test]
@@ -9230,10 +11893,21 @@ mod host_widget_refresh_wiring {
         let repo_before = app.repo.refresh_widgets_requests();
         let pipe_before = app.pipeline.refresh_widgets_requests();
         app.handle_undo_click();
-        assert_eq!(repo_before + 1, app.repo.refresh_widgets_requests(), "restore :82");
-        assert_eq!(pipe_before + 1, app.pipeline.refresh_widgets_requests(), "装载链 :461");
+        assert_eq!(
+            repo_before + 1,
+            app.repo.refresh_widgets_requests(),
+            "restore :82"
+        );
+        assert_eq!(
+            pipe_before + 1,
+            app.pipeline.refresh_widgets_requests(),
+            "装载链 :461"
+        );
         let now = app.data_now();
-        assert!(app.pipeline.undo_last_change(&mut app.repo, now), "第二份快照");
+        assert!(
+            app.pipeline.undo_last_change(&mut app.repo, now),
+            "第二份快照"
+        );
         let repo_now = app.repo.refresh_widgets_requests();
         let pipe_now = app.pipeline.refresh_widgets_requests();
         app.handle_undo_click();
@@ -9263,12 +11937,20 @@ mod app_closeout_delete_entry {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         (app, id)
     }
@@ -9277,7 +11959,10 @@ mod app_closeout_delete_entry {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
@@ -9291,20 +11976,35 @@ mod app_closeout_delete_entry {
     fn click_delete(c: &egui::Context, app: &mut ShellApp) {
         let text = resolve_string("edit_table_delete");
         let first = paint_edit(c, app);
-        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).next().unwrap_or_else(|| panic!("编辑页应渲染删除键文案 {text}"));
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("编辑页应渲染删除键文案 {text}"));
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
             ..Default::default()
         };
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base.clone()
         };
@@ -9313,9 +12013,12 @@ mod app_closeout_delete_entry {
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
@@ -9333,7 +12036,9 @@ mod app_closeout_delete_entry {
         let out = paint_edit(&c, &mut app);
         let text = resolve_string("edit_table_delete");
         assert!(
-            out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
+            out.shapes
+                .iter()
+                .any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
             "常规编辑入口必须渲染删除键(EditTableScreen.kt:521 pendingNewTableId == null)",
         );
     }
@@ -9345,7 +12050,11 @@ mod app_closeout_delete_entry {
         let c = egui::Context::default();
         install_fonts(&c);
         click_delete(&c, &mut app);
-        assert_eq!(Some(id), app.delete_table_confirm, "点击删除键 = showDeleteConfirm(:526), 不直接删");
+        assert_eq!(
+            Some(id),
+            app.delete_table_confirm,
+            "点击删除键 = showDeleteConfirm(:526), 不直接删"
+        );
         assert!(app.repo.get_table(id).is_some(), "确认前零写库");
     }
 }
@@ -9370,21 +12079,36 @@ mod app_closeout_edit_toast {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         (app, id)
     }
 
-    fn paint_edit(c: &egui::Context, app: &mut ShellApp, events: Vec<egui::Event>) -> egui::FullOutput {
+    fn paint_edit(
+        c: &egui::Context,
+        app: &mut ShellApp,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 3000.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 3000.0),
+            )),
             events,
             ..Default::default()
         };
@@ -9408,29 +12132,75 @@ mod app_closeout_edit_toast {
         paint_edit(&c, &mut app, Vec::new());
         let first = paint_edit(&c, &mut app, Vec::new());
         // 默认 total_periods=12: smart_total 字段缓冲文本 "12"。
-        let pos = first.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) if t.galley.job.text == "12" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).next().expect("Auto 模式总节数字段上屏");
-        paint_edit(&c, &mut app, vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-        ]);
-        paint_edit(&c, &mut app, vec![
-            egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND },
-            egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::COMMAND },
-            egui::Event::Paste("0".to_owned()),
-        ]);
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "12" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .expect("Auto 模式总节数字段上屏");
+        paint_edit(
+            &c,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        paint_edit(
+            &c,
+            &mut app,
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::A,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                },
+                egui::Event::Key {
+                    key: egui::Key::A,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                },
+                egui::Event::Paste("0".to_owned()),
+            ],
+        );
         let out = paint_edit(&c, &mut app, Vec::new());
         let msg = resolve_string("smart_period_invalid_count");
-        let hits = out.shapes.iter().filter(|cl| matches!(&cl.shape,
-            egui::Shape::Text(t) if t.galley.job.text == msg)).count();
+        let hits = out
+            .shapes
+            .iter()
+            .filter(|cl| {
+                matches!(&cl.shape,
+            egui::Shape::Text(t) if t.galley.job.text == msg)
+            })
+            .count();
         assert!(
             hits >= 2,
             "拒收帧编辑页行内红字 + Toast 短条并存(SmartPeriodEditor.kt:93/:152-160), 实得 {hits} 处",
         );
-        assert_eq!(None, app.schedule_toast, "编辑页拒收不借道课表页 Toast 槽(迟显=基线没有的行为)");
+        assert_eq!(
+            None, app.schedule_toast,
+            "编辑页拒收不借道课表页 Toast 槽(迟显=基线没有的行为)"
+        );
     }
 }
 
@@ -9458,16 +12228,29 @@ mod app_closeout_pending_new {
         );
         // 2026-09-23 周三 → 本周周一 09-21 减一周 = 09-14。
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 23).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 23)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let a = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
-        let b = app.repo.insert_table(TimeTable {
-            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            ..TimeTable::default()
-        }).unwrap();
+        let a = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        let b = app
+            .repo
+            .insert_table(TimeTable {
+                name: "乙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
         app.reload_data();
         (app, a, b)
     }
@@ -9477,14 +12260,27 @@ mod app_closeout_pending_new {
         let (mut app, a, _b) = pending_app();
         let selected_before = app.pipeline.selected_table_id();
         app.create_table_and_edit();
-        let new_id = app.edit_pending_new.expect("pendingNew 登记(SleepyNavHost.kt:389)");
+        let new_id = app
+            .edit_pending_new
+            .expect("pendingNew 登记(SleepyNavHost.kt:389)");
         assert_eq!(Some(new_id), app.edit_table_id);
-        assert_eq!(Some(a), app.edit_prev_default, "prevDefault = 当前表(MainActivity.kt:311)");
-        let row = app.repo.get_table(new_id).expect("创建即落库(:163 createEmptyTable)");
+        assert_eq!(
+            Some(a),
+            app.edit_prev_default,
+            "prevDefault = 当前表(MainActivity.kt:311)"
+        );
+        let row = app
+            .repo
+            .get_table(new_id)
+            .expect("创建即落库(:163 createEmptyTable)");
         assert_eq!("默认3", row.name, "名字从表数+1 起顺延(:538-540)");
         assert_eq!("2026-09-14", row.start_date, "上周一(:542-543)");
         assert!(!row.is_default, "非首表不抢默认(:545)");
-        assert_eq!(selected_before, app.pipeline.selected_table_id(), "commitSelection=false 不动选中(:536)");
+        assert_eq!(
+            selected_before,
+            app.pipeline.selected_table_id(),
+            "commitSelection=false 不动选中(:536)"
+        );
         assert_eq!(Some(Subpage::EditTable), app.subpages.last().copied());
         assert_eq!("默认3", app.edit_form.name, "编辑页从新行播种");
     }
@@ -9498,12 +12294,21 @@ mod app_closeout_pending_new {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 23).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 23)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
         app.create_table_and_edit();
         let new_id = app.edit_pending_new.expect("空库也可新建");
-        assert_eq!(None, app.edit_prev_default, "无当前表 prevDefault = NO_ID → None");
-        assert!(app.repo.get_table(new_id).unwrap().is_default, "首表自动默认(:545-546)");
+        assert_eq!(
+            None, app.edit_prev_default,
+            "无当前表 prevDefault = NO_ID → None"
+        );
+        assert!(
+            app.repo.get_table(new_id).unwrap().is_default,
+            "首表自动默认(:545-546)"
+        );
         assert_eq!("默认1", app.repo.get_table(new_id).unwrap().name);
     }
 
@@ -9522,8 +12327,15 @@ mod app_closeout_pending_new {
         let new_id = app.edit_pending_new.unwrap();
         assert_eq!(Some(b), app.edit_prev_default);
         app.handle_edit_table_back();
-        assert!(app.repo.get_table(new_id).is_none(), "丢弃 = 删残留行(:708)");
-        assert_eq!(Some(b), app.pipeline.selected_table_id(), "回退 prevDefault 优先于 default(:711-712)");
+        assert!(
+            app.repo.get_table(new_id).is_none(),
+            "丢弃 = 删残留行(:708)"
+        );
+        assert_eq!(
+            Some(b),
+            app.pipeline.selected_table_id(),
+            "回退 prevDefault 优先于 default(:711-712)"
+        );
         assert_eq!(None, app.edit_pending_new, "pending 清空(:393)");
         assert_eq!(None, app.edit_prev_default);
         assert!(app.subpages.is_empty(), "收页(:396 navigator.pop)");
@@ -9544,7 +12356,11 @@ mod app_closeout_pending_new {
         app.reload_data();
         app.handle_edit_table_back();
         assert!(app.repo.get_table(new_id).is_none());
-        assert_eq!(Some(a), app.pipeline.selected_table_id(), "fallback 不存在 → 现存 default(:713)");
+        assert_eq!(
+            Some(a),
+            app.pipeline.selected_table_id(),
+            "fallback 不存在 → 现存 default(:713)"
+        );
     }
 
     // P1-2: Esc 路径契约锁 — 系统返回键与编辑页返回按钮同链
@@ -9557,9 +12373,19 @@ mod app_closeout_pending_new {
         app.reload_data();
         app.create_table_and_edit();
         let new_id = app.edit_pending_new.unwrap();
-        assert!(app.handle_subpage_esc(), "子页层 Esc 必须消费(:379 BackHandler enabled)");
-        assert!(app.repo.get_table(new_id).is_none(), "Esc 丢弃 = 删残留行(:383 discardNewTable)");
-        assert_eq!(Some(b), app.pipeline.selected_table_id(), "回退 prevDefault 优先(:711-712)");
+        assert!(
+            app.handle_subpage_esc(),
+            "子页层 Esc 必须消费(:379 BackHandler enabled)"
+        );
+        assert!(
+            app.repo.get_table(new_id).is_none(),
+            "Esc 丢弃 = 删残留行(:383 discardNewTable)"
+        );
+        assert_eq!(
+            Some(b),
+            app.pipeline.selected_table_id(),
+            "回退 prevDefault 优先(:711-712)"
+        );
         assert_eq!(None, app.edit_pending_new, "pending 清空(:381)");
         assert_eq!(None, app.edit_prev_default, "prevDefault 清空(:382)");
         assert!(app.subpages.is_empty(), "收页(:384 navigator.pop)");
@@ -9576,7 +12402,10 @@ mod app_closeout_pending_new {
         let (mut app, a, _b) = pending_app();
         app.open_edit_table(a);
         assert!(app.handle_subpage_esc());
-        assert!(app.repo.get_table(a).is_some(), "常规入口 Esc 零写库(:376 onBack)");
+        assert!(
+            app.repo.get_table(a).is_some(),
+            "常规入口 Esc 零写库(:376 onBack)"
+        );
         assert_eq!(None, app.edit_pending_new);
         assert!(app.subpages.is_empty());
     }
@@ -9610,7 +12439,10 @@ mod app_closeout_pending_new {
         let (mut app, a, _b) = pending_app();
         app.open_edit_table(a);
         app.handle_edit_table_back();
-        assert!(app.repo.get_table(a).is_some(), "常规入口返回零写库(:225 onBack)");
+        assert!(
+            app.repo.get_table(a).is_some(),
+            "常规入口返回零写库(:225 onBack)"
+        );
         assert_eq!(None, app.edit_pending_new);
         assert!(app.subpages.is_empty());
     }
@@ -9639,7 +12471,11 @@ mod app_closeout_pending_new {
         app.confirm_delete_table(new_id);
         assert!(app.repo.get_table(new_id).is_none());
         assert_eq!(None, app.edit_pending_new, "onDeleted 清 pending(:401-403)");
-        assert_eq!(Some(a), app.pipeline.selected_table_id(), "常规删除不 selectTable, 交回 default 解析");
+        assert_eq!(
+            Some(a),
+            app.pipeline.selected_table_id(),
+            "常规删除不 selectTable, 交回 default 解析"
+        );
     }
 
     #[test]
@@ -9649,13 +12485,19 @@ mod app_closeout_pending_new {
         let delete_visible = sleepy_app::screens::manage::tables::table_delete_entry_visible(
             app.edit_pending_new.is_some(),
         );
-        assert!(!delete_visible, "pendingNew 不画删除键(EditTableScreen.kt:521)");
+        assert!(
+            !delete_visible,
+            "pendingNew 不画删除键(EditTableScreen.kt:521)"
+        );
         let c = egui::Context::default();
         install_fonts(&c);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
@@ -9664,7 +12506,9 @@ mod app_closeout_pending_new {
         out.textures_delta.clear();
         let text = resolve_string("edit_table_delete");
         assert!(
-            !out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
+            !out.shapes
+                .iter()
+                .any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
             "pendingNew 编辑页删除键必须缺席",
         );
     }
@@ -9690,24 +12534,47 @@ mod app_closeout_quick_add_host {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "周一课".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "周一课".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         // 显式落周 3(手动选周, 避开 nearest-busy-day 目标周解析的偏好差异)。
         app.apply_week_bump(3);
         app
     }
 
-    fn paint_grid(app: &mut ShellApp, c: &egui::Context, input: egui::RawInput) -> egui::FullOutput {
+    fn paint_grid(
+        app: &mut ShellApp,
+        c: &egui::Context,
+        input: egui::RawInput,
+    ) -> egui::FullOutput {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
         let mut out = c.run_ui(input, |ui| {
@@ -9719,7 +12586,10 @@ mod app_closeout_quick_add_host {
 
     fn base_input() -> egui::RawInput {
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         }
     }
@@ -9728,15 +12598,26 @@ mod app_closeout_quick_add_host {
     fn empty_cell_pos(app: &ShellApp) -> egui::Pos2 {
         use sleepy_app::screens::schedule::grid::{day_head_height_dp, grid_padding_dp};
         let snap = app.schedule_snapshot.as_ref().expect("网格快照");
-        let day_index = snap.sorted_days.iter().position(|d| *d == 3).expect("周三列可见");
+        let day_index = snap
+            .sorted_days
+            .iter()
+            .position(|d| *d == 3)
+            .expect("周三列可见");
         let row = *snap.row_index_of.get(&5).expect("第5节可见");
         let pad = grid_padding_dp(1.0, 1.0);
         let head = day_head_height_dp(1.0, false);
-        let y0 = pad + head + snap.gap_h
-            + snap.geometry.y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
+        let y0 = pad
+            + head
+            + snap.gap_h
+            + snap
+                .geometry
+                .y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
         egui::pos2(
-            snap.origin.x + snap.time_w + snap.gap_w
-                + (snap.col_w + snap.gap_w) * day_index as f32 + snap.col_w / 2.0,
+            snap.origin.x
+                + snap.time_w
+                + snap.gap_w
+                + (snap.col_w + snap.gap_w) * day_index as f32
+                + snap.col_w / 2.0,
             snap.origin.y + y0 + snap.row_h / 2.0,
         )
     }
@@ -9753,7 +12634,12 @@ mod app_closeout_quick_add_host {
             time: Some(1.0),
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base_input()
         };
@@ -9761,32 +12647,57 @@ mod app_closeout_quick_add_host {
         // 按下拍样本喂判型单点(帧输入通道在 run_ui 内, 此处以样本直驱)。
         let origin = app.schedule_snapshot.as_ref().unwrap().origin;
         let local = (pos.x - origin.x, pos.y - origin.y);
-        let cell = app.quick_add_cell_at(egui::pos2(local.0, local.1), app.schedule_snapshot.as_ref().unwrap());
+        let cell = app.quick_add_cell_at(
+            egui::pos2(local.0, local.1),
+            app.schedule_snapshot.as_ref().unwrap(),
+        );
         assert_eq!(Some((3, 5)), cell, "空格命中 = 周三第5节");
-        assert_eq!(None, app.quick_add_press.on_sample(local, 1000.0, true, cell));
+        assert_eq!(
+            None,
+            app.quick_add_press.on_sample(local, 1000.0, true, cell)
+        );
         assert_eq!(None, app.quick_add_state.selection, "未满 400ms 不起选区");
         // 静止续喂到 t=1.5(≥400ms)。
         if let Some(range) = app.quick_add_press.on_sample(local, 1500.0, true, None) {
             app.quick_add_state.select(range);
         }
         let sel = app.quick_add_state.selection.expect("长按超时起选区");
-        assert_eq!((3, 5, 5), (sel.day, sel.start_node, sel.end_node), "周三第5节单节");
+        assert_eq!(
+            (3, 5, 5),
+            (sel.day, sel.start_node, sel.end_node),
+            "周三第5节单节"
+        );
         // 胶囊确认(onConfirm 消费单点): dismiss + InitialCourseSlot 播种。
         let (day, node, step) = app.quick_add_state.confirm().expect("确认回传");
         let table_id = app.pipeline.current_table().unwrap().id;
         let week = app.schedule_week;
         let slot = sleepy_app::screens::edit::course_editor::InitialCourseSlot {
-            table_id, week, day, node, step,
+            table_id,
+            week,
+            day,
+            node,
+            step,
         };
         app.open_course_edit(None, Some(slot));
         assert_eq!(Some(Subpage::CourseEdit), app.subpages.last().copied());
         let editor = app.course_editor.as_ref().expect("编辑页进页");
         assert!(!editor.show_full_editor, "空格子入口 = 简版表单");
         let slot = editor.initial_slot.expect("InitialCourseSlot 注入");
-        assert_eq!((table_id, week, 3, 5, 1), (slot.table_id, slot.week, slot.day, slot.node, slot.step));
+        assert_eq!(
+            (table_id, week, 3, 5, 1),
+            (slot.table_id, slot.week, slot.day, slot.node, slot.step)
+        );
         let first = &editor.blocks[0];
         assert_eq!(vec![3], first.days);
-        assert_eq!((3, 3, 5, 1), (first.start_week, first.end_week, first.start_node, first.step));
+        assert_eq!(
+            (3, 3, 5, 1),
+            (
+                first.start_week,
+                first.end_week,
+                first.start_node,
+                first.step
+            )
+        );
         assert_eq!(None, app.quick_add_state.selection, "确认即 dismiss");
     }
 
@@ -9799,27 +12710,35 @@ mod app_closeout_quick_add_host {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let select_and_paint = |app: &mut ShellApp, c: &egui::Context| {
             paint_grid(app, c, base_input());
-            app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
-                day: 3, start_node: 5, end_node: 5,
-            });
+            app.quick_add_state
+                .select(sleepy_app::screens::schedule::QuickAddRange {
+                    day: 3,
+                    start_node: 5,
+                    end_node: 5,
+                });
             let out = paint_grid(app, c, base_input());
             let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
-            let has_border = host_topbar_icon_wiring::topbar_shapes(&out).iter().any(|shape| match shape {
-                egui::Shape::Rect(r) => {
-                    (r.rect.min - capsule.min).length() < 0.5
-                        && (r.rect.max - capsule.max).length() < 0.5
-                        && r.stroke.width > 0.0
-                        && r.stroke.color == scheme.primary
-                }
-                _ => false,
-            });
+            let has_border = host_topbar_icon_wiring::topbar_shapes(&out)
+                .iter()
+                .any(|shape| match shape {
+                    egui::Shape::Rect(r) => {
+                        (r.rect.min - capsule.min).length() < 0.5
+                            && (r.rect.max - capsule.max).length() < 0.5
+                            && r.stroke.width > 0.0
+                            && r.stroke.color == scheme.primary
+                    }
+                    _ => false,
+                });
             has_border
         };
         // 经典(无玻璃宿主): 1dp primary 描边保留。
         let mut classic = quick_add_app();
         let c1 = egui::Context::default();
         install_fonts(&c1);
-        assert!(select_and_paint(&mut classic, &c1), "无玻璃宿主胶囊须描边(:89 else 分支)");
+        assert!(
+            select_and_paint(&mut classic, &c1),
+            "无玻璃宿主胶囊须描边(:89 else 分支)"
+        );
         // LiquidGlass + Full 宿主: 免描边。
         let conn = sleepy_core::db::open_memory().unwrap();
         let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
@@ -9828,18 +12747,27 @@ mod app_closeout_quick_add_host {
             Some(PipelineTier::Full),
         );
         glass.test_now = classic.test_now;
-        glass.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
+        glass
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
         glass.reload_data();
         glass.apply_week_bump(3);
         glass.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
         assert!(glass.sheet_glass_present(), "Full tier 玻璃宿主在场");
         let c2 = egui::Context::default();
         install_fonts(&c2);
-        assert!(!select_and_paint(&mut glass, &c2), "玻璃宿主在场胶囊免描边(:89 isGlass 分支)");
+        assert!(
+            !select_and_paint(&mut glass, &c2),
+            "玻璃宿主在场胶囊免描边(:89 isGlass 分支)"
+        );
     }
 
     #[test]
@@ -9848,30 +12776,50 @@ mod app_closeout_quick_add_host {
         let c = egui::Context::default();
         install_fonts(&c);
         paint_grid(&mut app, &c, base_input());
-        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
-            day: 3, start_node: 5, end_node: 5,
-        });
+        app.quick_add_state
+            .select(sleepy_app::screens::schedule::QuickAddRange {
+                day: 3,
+                start_node: 5,
+                end_node: 5,
+            });
         // 布局帧: 胶囊上屏并登记 bounds。
         let out = paint_grid(&mut app, &c, base_input());
         let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
-        assert!(out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == "+")), "胶囊 + 号上屏");
+        assert!(
+            out.shapes
+                .iter()
+                .any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == "+")),
+            "胶囊 + 号上屏"
+        );
         let pos = capsule.center();
         let press = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::default() },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
             ],
             ..base_input()
         };
         paint_grid(&mut app, &c, press);
         let release = egui::RawInput {
-            events: vec![
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::default() },
-            ],
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
             ..base_input()
         };
         paint_grid(&mut app, &c, release);
-        assert_eq!(Some(Subpage::CourseEdit), app.subpages.last().copied(), "胶囊点击 → 加课页");
+        assert_eq!(
+            Some(Subpage::CourseEdit),
+            app.subpages.last().copied(),
+            "胶囊点击 → 加课页"
+        );
         let editor = app.course_editor.as_ref().expect("编辑页进页");
         assert!(!editor.show_full_editor, "简版表单");
         assert_eq!(Some(3), editor.initial_slot.map(|s| s.day));
@@ -9884,13 +12832,19 @@ mod app_closeout_quick_add_host {
     // 真实行顶带内的点落进旧域行隙 → 长按落空; 胶囊(真实 env)与命中域矛盾。
     fn hidpi_input() -> egui::RawInput {
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         // HiDPI density=2 注入(egui 0.38: 密度走根视口 ViewportInfo)。
         input.viewports.insert(
             egui::ViewportId::ROOT,
-            egui::ViewportInfo { native_pixels_per_point: Some(2.0), ..Default::default() },
+            egui::ViewportInfo {
+                native_pixels_per_point: Some(2.0),
+                ..Default::default()
+            },
         );
         input
     }
@@ -9911,13 +12865,23 @@ mod app_closeout_quick_add_host {
         let env = sleepy_app::host::prefs_bridge::schedule_page_env(app.repo.prefs(), density, 1.0);
         let pad = sleepy_app::screens::schedule::grid::grid_padding_dp(env.scale, env.density);
         let head = sleepy_app::screens::schedule::grid::day_head_height_dp(env.scale, false);
-        let day_index = snap.sorted_days.iter().position(|d| *d == 3).expect("周三列");
+        let day_index = snap
+            .sorted_days
+            .iter()
+            .position(|d| *d == 3)
+            .expect("周三列");
         let row = *snap.row_index_of.get(&5).expect("第5节可见");
-        let y0 = pad + head + snap.gap_h
-            + snap.geometry.y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
+        let y0 = pad
+            + head
+            + snap.gap_h
+            + snap
+                .geometry
+                .y_of_rows(row as f32, snap.row_h, snap.meal_gap_extra);
         egui::Rect::from_min_size(
             egui::pos2(
-                snap.origin.x + snap.time_w + snap.gap_w
+                snap.origin.x
+                    + snap.time_w
+                    + snap.gap_w
                     + (snap.col_w + snap.gap_w) * day_index as f32,
                 snap.origin.y + y0,
             ),
@@ -9938,11 +12902,18 @@ mod app_closeout_quick_add_host {
         let origin = app.schedule_snapshot.as_ref().unwrap().origin;
         let local = global - origin.to_vec2();
         let cell = app.quick_add_cell_at(local, app.schedule_snapshot.as_ref().unwrap());
-        assert_eq!(Some((3, 5)), cell, "真实 env 行顶带内必须命中周三第5节(scale=1.2, density=2)");
+        assert_eq!(
+            Some((3, 5)),
+            cell,
+            "真实 env 行顶带内必须命中周三第5节(scale=1.2, density=2)"
+        );
         // 胶囊与命中同域: 选区胶囊(真实 env 绘制)必须罩住同一命中点。
-        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
-            day: 3, start_node: 5, end_node: 5,
-        });
+        app.quick_add_state
+            .select(sleepy_app::screens::schedule::QuickAddRange {
+                day: 3,
+                start_node: 5,
+                end_node: 5,
+            });
         paint_grid_hidpi(&mut app, &c);
         let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
         assert!(capsule.contains(global), "胶囊与命中域不得互相矛盾");
@@ -9961,15 +12932,26 @@ mod app_closeout_quick_add_host {
         let out = paint_grid_hidpi(&mut app, &c);
         let expected = real_cell_rect(&app, 2.0);
         let day_name = sleepy_app::screens::today::model::localized_day(
-            3, &sleepy_app::screens::today::model::DAY_NAMES,
+            3,
+            &sleepy_app::screens::today::model::DAY_NAMES,
         );
         let label = resolve_string("occurrence_add_cell")
             .replace("%1$s", &day_name)
             .replace("%2$d", "5");
-        let bounds = out.platform_output.accesskit_update.as_ref()
+        let bounds = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
             .expect("accesskit 树")
-            .nodes.iter()
-            .find_map(|(_, n)| if n.label() == Some(label.as_str()) { n.bounds() } else { None })
+            .nodes
+            .iter()
+            .find_map(|(_, n)| {
+                if n.label() == Some(label.as_str()) {
+                    n.bounds()
+                } else {
+                    None
+                }
+            })
             .unwrap_or_else(|| panic!("空格加课语义节点必须在册: {label}"));
         assert!(
             (bounds.x0 as f32 - expected.min.x).abs() < 0.25
@@ -9986,12 +12968,18 @@ mod app_closeout_quick_add_host {
         let c = egui::Context::default();
         install_fonts(&c);
         paint_grid(&mut app, &c, base_input());
-        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
-            day: 3, start_node: 5, end_node: 5,
-        });
+        app.quick_add_state
+            .select(sleepy_app::screens::schedule::QuickAddRange {
+                day: 3,
+                start_node: 5,
+                end_node: 5,
+            });
         app.apply_week_bump(4);
         paint_grid(&mut app, &c, base_input());
-        assert_eq!(None, app.quick_add_state.selection, "切周 remember 键变 → 选区重建");
+        assert_eq!(
+            None, app.quick_add_state.selection,
+            "切周 remember 键变 → 选区重建"
+        );
     }
 }
 
@@ -10019,17 +13007,36 @@ mod app_closeout_a11y {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = app.repo.insert_table(TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            ..TimeTable::default()
-        }).unwrap();
-        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), Course {
-            table_id: id, course_name: "周一课".to_owned(), day: 1, start_node: 1, step: 2,
-            start_week: 1, end_week: 20, group_id: "g".to_owned(), ..Course::default()
-        });
+        let id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: id,
+                course_name: "周一课".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 20,
+                group_id: "g".to_owned(),
+                ..Course::default()
+            },
+        );
         app.reload_data();
         app.apply_week_bump(3);
         app
@@ -10037,15 +13044,25 @@ mod app_closeout_a11y {
 
     fn a11y_input() -> egui::RawInput {
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         }
     }
 
     /// accesskit 树里全部节点 label(空 label 节点不计)。
     fn node_labels(out: &egui::FullOutput) -> Vec<String> {
-        out.platform_output.accesskit_update.as_ref()
-            .map(|u| u.nodes.iter().filter_map(|(_, n)| n.label().map(str::to_owned)).collect())
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .map(|u| {
+                u.nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -10119,9 +13136,12 @@ mod app_closeout_a11y {
             app.paint_schedule(ui, &scheme, false, neutral);
         });
         clear_textures(&mut first);
-        app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
-            day: 3, start_node: 5, end_node: 5,
-        });
+        app.quick_add_state
+            .select(sleepy_app::screens::schedule::QuickAddRange {
+                day: 3,
+                start_node: 5,
+                end_node: 5,
+            });
         let mut out = c.run_ui(a11y_input(), |ui| {
             app.paint_schedule(ui, &scheme, false, neutral);
         });
@@ -10160,14 +13180,23 @@ mod app_closeout_diag_host {
             None,
         );
         app.test_now = Some(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 21).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
         );
-        let id = TimeTableDao::insert(&mut SqliteDaos::new(app.repo.connection()), TimeTable {
-            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
-            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
-            is_default: true,
-            ..TimeTable::default()
-        });
+        let id = TimeTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                is_default: true,
+                ..TimeTable::default()
+            },
+        );
         app.reload_data();
         (app, id)
     }
@@ -10179,7 +13208,14 @@ mod app_closeout_diag_host {
             "#FF6750A4",
         )
         .unwrap();
-        sleepy_jw::pipeline::preview::create_import_preview(parsed, table_id, "甲", &[], Vec::new(), "")
+        sleepy_jw::pipeline::preview::create_import_preview(
+            parsed,
+            table_id,
+            "甲",
+            &[],
+            Vec::new(),
+            "",
+        )
     }
 
     fn frame_result() -> sleepy_app::jw_login::frames::FrameCaptureResult {
@@ -10209,7 +13245,10 @@ mod app_closeout_diag_host {
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         app.preview_dialog_state.toggle_diagnostics();
@@ -10221,16 +13260,22 @@ mod app_closeout_diag_host {
             app.paint_conflict_preview(ui, &scheme, &preview);
         });
         out.textures_delta.clear();
-        let texts: Vec<String> = out.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(
             !texts.iter().any(|t| t == "导出排查全量包"),
             "ImportSheet 路无钩子(:719/:1394), 导出按钮禁上屏; 实得 {texts:?}",
         );
         assert!(
-            !texts.iter().any(|t| t == "导入成功但解析有问题？" || t == "点击收起"),
+            !texts
+                .iter()
+                .any(|t| t == "导入成功但解析有问题？" || t == "点击收起"),
             "折叠行整体不挂(:1616 onExportDiagnostics?.let); 实得 {texts:?}",
         );
     }
@@ -10241,11 +13286,16 @@ mod app_closeout_diag_host {
     #[test]
     fn android_preview_diag_row_present_on_jw_activity_path() {
         let (mut app, id) = diag_app();
-        let school = app.catalog.iter()
-            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
         {
             let mut t = app.repo.get_table(id).unwrap();
-            t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_json =
+                sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
             t.jw_school_source_verified = true;
             app.repo.update_table_row_for_test(&t);
         }
@@ -10256,7 +13306,10 @@ mod app_closeout_diag_host {
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         app.preview_dialog_state.toggle_diagnostics();
@@ -10268,10 +13321,14 @@ mod app_closeout_diag_host {
             app.paint_conflict_preview(ui, &scheme, &preview);
         });
         out.textures_delta.clear();
-        let texts: Vec<String> = out.shapes.iter().filter_map(|cl| match &cl.shape {
-            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(
             texts.iter().any(|t| t == "导出排查全量包"),
             "Activity 路恒挂(:825) → 展开态导出按钮上屏; 实得 {texts:?}",
@@ -10309,7 +13366,10 @@ mod app_closeout_diag_host {
         let (mut app, _id) = diag_app();
         app.note_capture_result(frame_result(), None);
         app.export_diagnostic_dump();
-        assert_eq!(Some("排查包生成失败：未选择学校".to_owned()), app.import_toast);
+        assert_eq!(
+            Some("排查包生成失败：未选择学校".to_owned()),
+            app.import_toast
+        );
         assert!(app.pending_diag_zip.is_none());
         assert!(!app.diag_dump_busy, ":414 dumpProgress=null");
     }
@@ -10319,8 +13379,12 @@ mod app_closeout_diag_host {
     fn android_export_record_with_school_produces_named_zip() {
         let (mut app, _id) = diag_app();
         app.note_capture_result(frame_result(), None);
-        let school = app.catalog.iter()
-            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
         app.import_school = Some(school);
         app.export_diagnostic_dump();
         let (zip_name, bytes) = app.pending_diag_zip.clone().expect("落盘暂存槽");
@@ -10357,11 +13421,16 @@ mod app_closeout_diag_host {
     #[test]
     fn android_start_jw_update_resets_and_injects_school() {
         let (mut app, id) = diag_app();
-        let school = app.catalog.iter()
-            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
         {
             let mut t = app.repo.get_table(id).unwrap();
-            t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_json =
+                sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
             t.jw_school_source_verified = true;
             app.repo.update_table_row_for_test(&t);
         }
@@ -10372,7 +13441,9 @@ mod app_closeout_diag_host {
         assert!(app.last_capture_result.is_none());
         assert!(app.last_diagnostic_snapshot.is_none());
         assert!(!app.diag_dump_busy);
-        assert_eq!(Some("安徽第二医学院".to_owned()), app.import_school.map(|s| s.name));
+        assert_eq!(
+            Some("安徽第二医学院".to_owned()),
+            app.import_school.map(|s| s.name)
+        );
     }
 }
-

@@ -11,7 +11,10 @@ use sleepy_app::jw_login::frames::{
 use sleepy_app::jw_login::parsers_wiring::RegistryFrameParsers;
 
 fn fixture(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {full}: {e}"))
 }
 
@@ -39,7 +42,10 @@ fn declared_course_count_uses_real_zf_new_parser_on_captured_html() {
     let list = root.get("courses").unwrap_or(&root);
     let expected_count = list.as_array().unwrap().len();
     assert!(expected_count > 0);
-    assert_eq!(parsers.declared_course_count("zf_new", &html), expected_count);
+    assert_eq!(
+        parsers.declared_course_count("zf_new", &html),
+        expected_count
+    );
 }
 
 #[test]
@@ -100,7 +106,10 @@ fn registry_select_best_actually_invokes_factory_candidates() {
             None,
             move |ty, _| {
                 calls.lock().unwrap().push(ty.to_string());
-                sleepy_jw::registry::run_factory(ty, "<html><body><p>no timetable</p></body></html>")
+                sleepy_jw::registry::run_factory(
+                    ty,
+                    "<html><body><p>no timetable</p></body></html>",
+                )
             },
         )
     };

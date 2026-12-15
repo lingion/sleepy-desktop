@@ -36,7 +36,10 @@ fn c(id: i64, sn: i32, step: i32, own: bool, st: &str, en: &str) -> Course {
 }
 
 fn b_and_reg() -> (Course, Course) {
-    (c(2, 8, 1, true, "16:40", "16:50"), c(1, 8, 1, false, "", ""))
+    (
+        c(2, 8, 1, true, "16:40", "16:50"),
+        c(1, 8, 1, false, "", ""),
+    )
 }
 
 /// R1(:98-109): span = endFrac - startFrac, 不是 endFrac 本身。
@@ -50,7 +53,10 @@ fn own_time_cluster_span_is_end_minus_start_not_end() {
         (span - 1.111).abs() < 0.01,
         "B 真实时长 ≈ 1.111 标准行, 实得 {span}"
     );
-    assert!(span < 2.0, "旧 bug 把 endFrac(~9.0) 当 span, span 必须远小于 2");
+    assert!(
+        span < 2.0,
+        "旧 bug 把 endFrac(~9.0) 当 span, span 必须远小于 2"
+    );
     assert!(frac.0 > 7.0 && frac.0 < 8.0, "起点落在节8 行内");
 }
 
@@ -79,7 +85,10 @@ fn weighted_axis_b_top_above_1645_line() {
         .expect("节8 基槽位存在");
     let b_top = y_of_rows(frac.0);
     let line_1645 = y_of_rows((idx8 + 1) as f32);
-    assert!(b_top < line_1645, "B 顶端 {b_top} 必须在 16:45 线 {line_1645} 之上");
+    assert!(
+        b_top < line_1645,
+        "B 顶端 {b_top} 必须在 16:45 线 {line_1645} 之上"
+    );
     assert!(
         (frac.0 - (7.0 + 40.0 / 45.0)).abs() < 0.001,
         "顶端 = 节8 行顶 + 40/45, 实得 {}",

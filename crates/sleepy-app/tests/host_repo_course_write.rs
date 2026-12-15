@@ -24,7 +24,11 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 
 fn repo() -> Repo<JsonFilePrefs, impl Fn() -> i64 + Clone> {
     let (_t, now) = clock();
-    Repo::new(open_memory().unwrap(), AppPrefs::new(JsonFilePrefs::in_memory()), now)
+    Repo::new(
+        open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        now,
+    )
 }
 
 fn date(s: &str) -> chrono::NaiveDate {
@@ -159,8 +163,14 @@ fn row_key_differ_alias_change_still_updates_though_not_in_key() {
 fn row_key_of_carries_nine_identity_fields() {
     let c = course();
     let k = RowKey::of(&c);
-    assert_eq!((k.day, k.start_node, k.step, k.start_week, k.end_week), (1, 1, 2, 1, 16));
-    assert_eq!((k.week_type, k.room.as_str(), k.teacher.as_str()), (0, "A101", ""));
+    assert_eq!(
+        (k.day, k.start_node, k.step, k.start_week, k.end_week),
+        (1, 1, 2, 1, 16)
+    );
+    assert_eq!(
+        (k.week_type, k.room.as_str(), k.teacher.as_str()),
+        (0, "A101", "")
+    );
     assert_eq!(k.fixed_date, None);
 }
 
@@ -213,7 +223,10 @@ fn save_occurrence_keeping_room_verbatim_merges_back_into_one_row() {
 #[test]
 fn save_occurrence_dirty_stored_room_left_byte_identical_still_merges_back() {
     let mut r = repo();
-    let dirty = Course { room: "A101 ".into(), ..course() };
+    let dirty = Course {
+        room: "A101 ".into(),
+        ..course()
+    };
     seed(&mut r, &[dirty.clone()]);
     let occ = resolve(&dirty, date("2026-10-05"), &[]).unwrap();
     let mut replacement = dirty.clone();
@@ -237,7 +250,10 @@ fn save_occurrence_concurrent_room_change_rejects_as_stale_with_zero_writes() {
     let snapshot = r.get_courses(1);
     let expected_table = effective(&r);
     // 打开弹窗后并发改库里 room(模拟另一端编辑)。
-    let changed = Course { room: "C303".into(), ..c.clone() };
+    let changed = Course {
+        room: "C303".into(),
+        ..c.clone()
+    };
     {
         let mut daos = SqliteDaos::new(r.connection());
         CourseDao::insert_keep_id(&mut daos, changed.clone());
@@ -276,7 +292,9 @@ fn save_occurrence_expected_transfer_mismatch_rejects() {
     let occ = resolve(&c, date("2026-10-05"), &[]).unwrap();
     let snapshot = r.get_courses(1);
     let stale_transfers = vec![HolidayTransferEntry {
-        source_date: date("2026-10-05"), target_date: date("2026-10-11"), segment_id: "h".into(),
+        source_date: date("2026-10-05"),
+        target_date: date("2026-10-11"),
+        segment_id: "h".into(),
     }];
     assert!(!r.save_occurrence(&occ, None, &snapshot, &effective(&r), &stale_transfers));
 }
@@ -305,10 +323,30 @@ fn draft_row(day: i32, node: i32, color: &str, mode: i32) -> Course {
 fn save_course_draft_editing_group_updates_follow_rows_and_keeps_custom_auto() {
     let mut r = repo();
     let originals = vec![
-        Course { id: 1, day: 1, start_node: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) },
-        Course { id: 2, day: 3, start_node: 3, ..draft_row(3, 3, "#FF3399DD", course_color_mode::GROUP) },
-        Course { id: 3, day: 5, start_node: 5, ..draft_row(5, 5, "#FFAA0000", course_color_mode::CUSTOM) },
-        Course { id: 4, day: 2, start_node: 7, ..draft_row(2, 7, "", course_color_mode::AUTO) },
+        Course {
+            id: 1,
+            day: 1,
+            start_node: 1,
+            ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+        },
+        Course {
+            id: 2,
+            day: 3,
+            start_node: 3,
+            ..draft_row(3, 3, "#FF3399DD", course_color_mode::GROUP)
+        },
+        Course {
+            id: 3,
+            day: 5,
+            start_node: 5,
+            ..draft_row(5, 5, "#FFAA0000", course_color_mode::CUSTOM)
+        },
+        Course {
+            id: 4,
+            day: 2,
+            start_node: 7,
+            ..draft_row(2, 7, "", course_color_mode::AUTO)
+        },
     ];
     seed(&mut r, &originals);
     let picked = "#FF00FF00";
@@ -324,7 +362,14 @@ fn save_course_draft_editing_group_updates_follow_rows_and_keeps_custom_auto() {
         .collect();
     let snapshot = r.get_courses(1);
     let before = r.refresh_widgets_requests();
-    assert!(r.save_course_draft(&drafts, Some("math"), &snapshot, &effective(&r), &effective(&r).time_json, &[]));
+    assert!(r.save_course_draft(
+        &drafts,
+        Some("math"),
+        &snapshot,
+        &effective(&r),
+        &effective(&r).time_json,
+        &[]
+    ));
     let rows = r.get_courses(1);
     assert_eq!(rows.iter().find(|c| c.id == 1).unwrap().color, picked);
     assert_eq!(rows.iter().find(|c| c.id == 2).unwrap().color, picked);
@@ -340,24 +385,54 @@ fn save_course_draft_editing_group_updates_follow_rows_and_keeps_custom_auto() {
 #[test]
 fn save_course_draft_unchanged_draft_is_byte_identical_and_notifies_once() {
     let mut r = repo();
-    let originals = vec![Course { id: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) }];
+    let originals = vec![Course {
+        id: 1,
+        ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+    }];
     seed(&mut r, &originals);
-    let drafts: Vec<Course> = originals.iter().map(|c| Course { id: 0, ..c.clone() }).collect();
+    let drafts: Vec<Course> = originals
+        .iter()
+        .map(|c| Course { id: 0, ..c.clone() })
+        .collect();
     let before = r.refresh_widgets_requests();
-    assert!(r.save_course_draft(&drafts, Some("math"), &r.get_courses(1), &effective(&r), &effective(&r).time_json, &[]));
+    assert!(r.save_course_draft(
+        &drafts,
+        Some("math"),
+        &r.get_courses(1),
+        &effective(&r),
+        &effective(&r).time_json,
+        &[]
+    ));
     assert_eq!(r.get_courses(1), originals);
-    assert_eq!(r.refresh_widgets_requests(), before + 1, "基线 saved=true 无条件通知");
+    assert_eq!(
+        r.refresh_widgets_requests(),
+        before + 1,
+        "基线 saved=true 无条件通知"
+    );
 }
 
 #[test]
 fn save_course_draft_stale_snapshot_rejects_with_zero_writes() {
     let mut r = repo();
-    let originals = vec![Course { id: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) }];
+    let originals = vec![Course {
+        id: 1,
+        ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+    }];
     seed(&mut r, &originals);
-    let drafts = vec![Course { color: "#FF00FF00".into(), ..draft_row(1, 1, "", course_color_mode::GROUP) }];
+    let drafts = vec![Course {
+        color: "#FF00FF00".into(),
+        ..draft_row(1, 1, "", course_color_mode::GROUP)
+    }];
     let stale_snapshot: Vec<Course> = vec![];
     let before = r.refresh_widgets_requests();
-    assert!(!r.save_course_draft(&drafts, Some("math"), &stale_snapshot, &effective(&r), &effective(&r).time_json, &[]));
+    assert!(!r.save_course_draft(
+        &drafts,
+        Some("math"),
+        &stale_snapshot,
+        &effective(&r),
+        &effective(&r).time_json,
+        &[]
+    ));
     assert_eq!(r.get_courses(1), originals);
     assert_eq!(r.refresh_widgets_requests(), before);
     assert!(!r.undo().has_snapshot());
@@ -368,10 +443,25 @@ fn save_course_draft_new_course_assigns_group_and_persists_hues() {
     let mut r = repo();
     seed(&mut r, &[]);
     let drafts = vec![
-        Course { group_id: String::new(), course_name: "Physics".into(), ..draft_row(1, 1, "#FF00FF00", course_color_mode::GROUP) },
-        Course { group_id: String::new(), course_name: "Physics".into(), ..draft_row(3, 3, "#FF00FF00", course_color_mode::GROUP) },
+        Course {
+            group_id: String::new(),
+            course_name: "Physics".into(),
+            ..draft_row(1, 1, "#FF00FF00", course_color_mode::GROUP)
+        },
+        Course {
+            group_id: String::new(),
+            course_name: "Physics".into(),
+            ..draft_row(3, 3, "#FF00FF00", course_color_mode::GROUP)
+        },
     ];
-    assert!(r.save_course_draft(&drafts, None, &[], &effective(&r), &effective(&r).time_json, &[]));
+    assert!(r.save_course_draft(
+        &drafts,
+        None,
+        &[],
+        &effective(&r),
+        &effective(&r).time_json,
+        &[]
+    ));
     let rows = r.get_courses(1);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].group_id, rows[1].group_id);
@@ -383,9 +473,17 @@ fn save_course_draft_time_json_change_writes_table_when_unbound() {
     let mut r = repo();
     seed(&mut r, &[]);
     let new_json = sleepy_core::time_table::insert_edge_node(
-        &effective(&r).time_json, sleepy_core::time_table::EdgeClass::Before, "07:30", "08:00",
+        &effective(&r).time_json,
+        sleepy_core::time_table::EdgeClass::Before,
+        "07:30",
+        "08:00",
     );
-    let drafts = vec![Course { start_node: 0, step: 1, is_irregular_node: true, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) }];
+    let drafts = vec![Course {
+        start_node: 0,
+        step: 1,
+        is_irregular_node: true,
+        ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+    }];
     assert!(r.save_course_draft(&drafts, None, &[], &effective(&r), &new_json, &[]));
     assert_eq!(r.get_table(1).unwrap().time_json, new_json);
     let rows = r.get_courses(1);
@@ -398,10 +496,21 @@ fn save_course_draft_time_json_change_writes_table_when_unbound() {
 fn delete_course_group_removes_group_and_notifies_once_with_single_undo() {
     let mut r = repo();
     let group_rows = vec![
-        Course { id: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) },
-        Course { id: 2, ..draft_row(3, 3, "#FF3399DD", course_color_mode::GROUP) },
+        Course {
+            id: 1,
+            ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+        },
+        Course {
+            id: 2,
+            ..draft_row(3, 3, "#FF3399DD", course_color_mode::GROUP)
+        },
     ];
-    let other = Course { id: 3, group_id: "other".into(), course_name: "Other".into(), ..draft_row(5, 5, "#FFAA0000", course_color_mode::CUSTOM) };
+    let other = Course {
+        id: 3,
+        group_id: "other".into(),
+        course_name: "Other".into(),
+        ..draft_row(5, 5, "#FFAA0000", course_color_mode::CUSTOM)
+    };
     let mut all = group_rows.clone();
     all.push(other.clone());
     seed(&mut r, &all);
@@ -416,7 +525,11 @@ fn delete_course_group_removes_group_and_notifies_once_with_single_undo() {
 #[test]
 fn delete_course_group_blank_group_is_rejected_but_baseline_captures_first() {
     let mut r = repo();
-    let blank = Course { id: 1, group_id: " ".into(), ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) };
+    let blank = Course {
+        id: 1,
+        group_id: " ".into(),
+        ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+    };
     seed(&mut r, &[blank.clone()]);
     let before = r.refresh_widgets_requests();
     r.delete_course_group(1, " ");
@@ -457,12 +570,26 @@ fn save_occurrence_transaction_failure_returns_stale_not_panic() {
 fn save_course_draft_transaction_failure_returns_stale_not_panic() {
     // 基线 performSave catch(e) → saveError 文案, 不崩。
     let mut r = repo();
-    let originals = vec![Course { id: 1, ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP) }];
+    let originals = vec![Course {
+        id: 1,
+        ..draft_row(1, 1, "#FF3399DD", course_color_mode::GROUP)
+    }];
     seed(&mut r, &originals);
-    let drafts = vec![Course { day: 3, color: "#FF00FF00".into(), ..draft_row(3, 1, "", course_color_mode::GROUP) }];
+    let drafts = vec![Course {
+        day: 3,
+        color: "#FF00FF00".into(),
+        ..draft_row(3, 1, "", course_color_mode::GROUP)
+    }];
     block_delete_of(&r, 1);
     let before = r.refresh_widgets_requests();
-    let saved = r.save_course_draft(&drafts, Some("math"), &r.get_courses(1), &effective(&r), &effective(&r).time_json, &[]);
+    let saved = r.save_course_draft(
+        &drafts,
+        Some("math"),
+        &r.get_courses(1),
+        &effective(&r),
+        &effective(&r).time_json,
+        &[],
+    );
     assert!(!saved, "事务失败 → STALE(false), 不得 panic");
     assert_eq!(r.get_courses(1), originals, "回滚后库行原样");
     assert_eq!(r.refresh_widgets_requests(), before, "失败零通知");

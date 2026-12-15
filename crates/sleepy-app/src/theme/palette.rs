@@ -575,34 +575,68 @@ pub struct ThemePreset {
 }
 
 pub fn default_preset() -> ThemePreset {
-    ThemePreset { key: KEY_DEFAULT, name: "淡紫", light: light_scheme(), dark: dark_scheme() }
+    ThemePreset {
+        key: KEY_DEFAULT,
+        name: "淡紫",
+        light: light_scheme(),
+        dark: dark_scheme(),
+    }
 }
 
 pub fn spring_preset() -> ThemePreset {
-    ThemePreset { key: KEY_SPRING, name: "春绿", light: spring_light(), dark: spring_dark() }
+    ThemePreset {
+        key: KEY_SPRING,
+        name: "春绿",
+        light: spring_light(),
+        dark: spring_dark(),
+    }
 }
 
 pub fn ocean_preset() -> ThemePreset {
-    ThemePreset { key: KEY_OCEAN, name: "海蓝", light: ocean_light(), dark: ocean_dark() }
+    ThemePreset {
+        key: KEY_OCEAN,
+        name: "海蓝",
+        light: ocean_light(),
+        dark: ocean_dark(),
+    }
 }
 
 pub fn peach_preset() -> ThemePreset {
-    ThemePreset { key: KEY_PEACH, name: "蜜桃粉", light: peach_light(), dark: peach_dark() }
+    ThemePreset {
+        key: KEY_PEACH,
+        name: "蜜桃粉",
+        light: peach_light(),
+        dark: peach_dark(),
+    }
 }
 
 pub fn slate_preset() -> ThemePreset {
-    ThemePreset { key: KEY_SLATE, name: "石板灰", light: slate_light(), dark: slate_dark() }
+    ThemePreset {
+        key: KEY_SLATE,
+        name: "石板灰",
+        light: slate_light(),
+        dark: slate_dark(),
+    }
 }
 
 /// ThemePresets.kt:372 all — system 不在表内 (provider 特殊分支)。
 pub fn all() -> [ThemePreset; 5] {
-    [default_preset(), spring_preset(), ocean_preset(), peach_preset(), slate_preset()]
+    [
+        default_preset(),
+        spring_preset(),
+        ocean_preset(),
+        peach_preset(),
+        slate_preset(),
+    ]
 }
 
 /// ThemePresets.kt:374-377 byKey: null/未知键 → Default。
 pub fn by_key(key: Option<&str>) -> ThemePreset {
     match key {
         None => default_preset(),
-        Some(k) => all().into_iter().find(|p| p.key == k).unwrap_or_else(default_preset),
+        Some(k) => all()
+            .into_iter()
+            .find(|p| p.key == k)
+            .unwrap_or_else(default_preset),
     }
 }

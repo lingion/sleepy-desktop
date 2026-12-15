@@ -36,10 +36,16 @@ fn parse_week_segments(s: &str) -> Vec<(i32, i32)> {
     let replaced = s.replace('周', "").replace("(单)", "").replace("(双)", "");
     let clean = c::trim(&replaced);
     let mut out = Vec::new();
-    for seg in clean.split([',', '，']).map(c::trim).filter(|s| !s.is_empty()) {
+    for seg in clean
+        .split([',', '，'])
+        .map(c::trim)
+        .filter(|s| !s.is_empty())
+    {
         if seg.contains('-') {
             let parts: Vec<&str> = seg.splitn(2, '-').map(c::trim).collect();
-            let Some(a) = c::to_int(parts.first().copied().unwrap_or("")) else { continue };
+            let Some(a) = c::to_int(parts.first().copied().unwrap_or("")) else {
+                continue;
+            };
             let b = c::to_int(parts.get(1).copied().unwrap_or("")).unwrap_or(a);
             out.push((a, b));
         } else {
@@ -52,20 +58,30 @@ fn parse_week_segments(s: &str) -> Vec<(i32, i32)> {
 
 /// generateCourseList(:27-69)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(root) = parse_root(source) else { return Vec::new() };
-    let Some(root) = root.as_object() else { return Vec::new() };
-    let Some(kb_list) = root.get("kbList").and_then(Value::as_array) else { return Vec::new() };
+    let Some(root) = parse_root(source) else {
+        return Vec::new();
+    };
+    let Some(root) = root.as_object() else {
+        return Vec::new();
+    };
+    let Some(kb_list) = root.get("kbList").and_then(Value::as_array) else {
+        return Vec::new();
+    };
     let br = c::java_regex(r"(?i)<br\s*/?>");
     let mut out: Vec<Course> = Vec::new();
     for el in kb_list {
         let Some(obj) = el.as_object() else { continue };
-        let Some(xqj) = c::to_int(&str_of(obj, "xqj")) else { continue };
+        let Some(xqj) = c::to_int(&str_of(obj, "xqj")) else {
+            continue;
+        };
         let type_int = match str_of(obj, "dsz").as_str() {
             "0" => 1,
             "1" => 2,
             _ => 0,
         };
-        let Some(djj) = c::to_int(&str_of(obj, "djj")) else { continue };
+        let Some(djj) = c::to_int(&str_of(obj, "djj")) else {
+            continue;
+        };
         let skcd = if obj.contains_key("skcd") {
             match c::to_int(&str_of(obj, "skcd")) {
                 Some(v) => v,
@@ -74,13 +90,19 @@ pub fn generate(source: &str) -> Vec<Course> {
         } else {
             1
         };
-        let Some(end_node) = explicit_schedule_end(djj, skcd) else { continue };
+        let Some(end_node) = explicit_schedule_end(djj, skcd) else {
+            continue;
+        };
         if !(1..=7).contains(&xqj) {
             continue;
         }
         let raw_kcb = str_of(obj, "kcb");
         let head = raw_kcb.splitn(2, "zwf").next().unwrap_or("");
-        let kcb: Vec<String> = br.split(head).filter_map(Result::ok).map(|s| s.to_string()).collect();
+        let kcb: Vec<String> = br
+            .split(head)
+            .filter_map(Result::ok)
+            .map(|s| s.to_string())
+            .collect();
         if kcb.is_empty() {
             continue;
         }
@@ -107,7 +129,13 @@ pub fn confidence(source: &str) -> i32 {
     parse_root(source)
         .as_ref()
         .and_then(Value::as_object)
-        .map(|root| if root.get("kbList").map(Value::is_array).unwrap_or(false) { 90 } else { 0 })
+        .map(|root| {
+            if root.get("kbList").map(Value::is_array).unwrap_or(false) {
+                90
+            } else {
+                0
+            }
+        })
         .unwrap_or(0)
 }
 
@@ -118,5 +146,9 @@ pub fn matched_features(source: &str) -> Vec<String> {
         .and_then(Value::as_object)
         .map(|root| root.get("kbList").map(Value::is_array).unwrap_or(false))
         .unwrap_or(false);
-    if hit { vec!["kbList".to_string()] } else { Vec::new() }
+    if hit {
+        vec!["kbList".to_string()]
+    } else {
+        Vec::new()
+    }
 }

@@ -12,7 +12,11 @@ const TOPBAR_KEYS: &[(&str, &str, &str)] = &[
     ("schedule_add_course", "添加课程", "Add Course"),
     ("schedule_switch_table", "切换课表", "Switch schedule"),
     ("schedule_jump_week", "跳转到周次", "Jump to week"),
-    ("semester_not_started", "学期未开始", "Semester hasn't started"),
+    (
+        "semester_not_started",
+        "学期未开始",
+        "Semester hasn't started",
+    ),
     ("semester_ended", "学期已结束", "Semester is over"),
 ];
 

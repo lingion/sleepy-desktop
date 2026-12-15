@@ -38,7 +38,11 @@ pub struct GeneralPageRow {
 }
 
 fn row(key: &'static str, is_section_title: bool, show_top_separator: bool) -> GeneralPageRow {
-    GeneralPageRow { key, is_section_title, show_top_separator }
+    GeneralPageRow {
+        key,
+        is_section_title,
+        show_top_separator,
+    }
 }
 
 /// 页面行序: 语言 → 性能(标题+高刷新) → 编辑(标题+撤回标题+三段+输入框)。
@@ -81,7 +85,11 @@ impl UndoState {
     pub fn initial(depth: i32) -> Self {
         Self {
             depth,
-            custom_depth: if depth > 0 { depth.to_string() } else { "5".to_string() },
+            custom_depth: if depth > 0 {
+                depth.to_string()
+            } else {
+                "5".to_string()
+            },
         }
     }
 
@@ -101,13 +109,17 @@ impl UndoState {
         let next = match mode {
             UndoMode::Off => 0,
             UndoMode::Unlimited => -1,
-            UndoMode::Limited => java_parse_int(&self.custom_depth).filter(|v| *v > 0).unwrap_or(5),
+            UndoMode::Limited => java_parse_int(&self.custom_depth)
+                .filter(|v| *v > 0)
+                .unwrap_or(5),
         };
         if mode == UndoMode::Limited {
             self.custom_depth = next.to_string();
         }
         self.depth = next;
-        UndoTransition { persist_depth: Some(next) }
+        UndoTransition {
+            persist_depth: Some(next),
+        }
     }
 
     /// :137-141 onValueChange: UTF-16 码元长度 <=6 且逐 UTF-16 char isDigit。
@@ -118,15 +130,21 @@ impl UndoState {
             self.custom_depth = value.to_string();
             if let Some(parsed) = java_parse_int(value).filter(|v| *v > 0) {
                 self.depth = parsed;
-                return UndoTransition { persist_depth: Some(parsed) };
+                return UndoTransition {
+                    persist_depth: Some(parsed),
+                };
             }
         }
-        UndoTransition { persist_depth: None }
+        UndoTransition {
+            persist_depth: None,
+        }
     }
 
     /// :145 isError。
     pub fn is_error(&self) -> bool {
-        !java_parse_int(&self.custom_depth).map(|v| v > 0).unwrap_or(false)
+        !java_parse_int(&self.custom_depth)
+            .map(|v| v > 0)
+            .unwrap_or(false)
     }
 
     /// :134 输入框可见性。

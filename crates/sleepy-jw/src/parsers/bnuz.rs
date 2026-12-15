@@ -15,8 +15,18 @@ use crate::course::Course;
 use super::common as c;
 
 const OTHER_HEADER: [&str; 12] = [
-    "时间", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日",
-    "早晨", "上午", "下午", "晚上",
+    "时间",
+    "星期一",
+    "星期二",
+    "星期三",
+    "星期四",
+    "星期五",
+    "星期六",
+    "星期日",
+    "早晨",
+    "上午",
+    "下午",
+    "晚上",
 ];
 
 /// weekRuns(:111-123): 逗号/全角逗号切 token, 剥周 trim 后全串匹配;
@@ -26,12 +36,17 @@ fn week_runs(text: &str) -> Vec<(i32, i32, i32)> {
     for token in text.split([',', '，']) {
         let cleaned = token.replace('周', "");
         let cleaned = c::trim(&cleaned);
-        let Some(m) = c::match_entire(r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*(单|双)?", cleaned) else {
+        let Some(m) = c::match_entire(r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*(单|双)?", cleaned)
+        else {
             return Vec::new();
         };
-        let Some(from) = c::to_int(&m[1]) else { return Vec::new() };
+        let Some(from) = c::to_int(&m[1]) else {
+            return Vec::new();
+        };
         let last_text = if m[2].is_empty() { &m[1] } else { &m[2] };
-        let Some(to) = c::to_int(last_text) else { return Vec::new() };
+        let Some(to) = c::to_int(last_text) else {
+            return Vec::new();
+        };
         if from <= 0 || to < from {
             return Vec::new();
         }
@@ -69,11 +84,17 @@ fn parse_modern(body: scraper::ElementRef<'_>) -> Vec<Course> {
             };
             for paragraph in paragraphs {
                 let text = c::trim(&ch::text(paragraph)).to_string();
-                let Some(caps) = schedule_re.captures(&text).ok().flatten() else { continue };
+                let Some(caps) = schedule_re.captures(&text).ok().flatten() else {
+                    continue;
+                };
                 let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or("");
-                let Some(first) = c::to_int(g(2)) else { continue };
+                let Some(first) = c::to_int(g(2)) else {
+                    continue;
+                };
                 let last_text = if g(3).is_empty() { g(2) } else { g(3) };
-                let Some(last) = c::to_int(last_text) else { continue };
+                let Some(last) = c::to_int(last_text) else {
+                    continue;
+                };
                 if first <= 0 || last < first {
                     continue;
                 }
@@ -89,7 +110,8 @@ fn parse_modern(body: scraper::ElementRef<'_>) -> Vec<Course> {
                     .map(|el| c::trim(&ch::text(*el)).to_string())
                     .unwrap_or_default();
                 for (from, to, ty) in week_runs(g(1)) {
-                    let mut course = Course::new(&name, &room, &teacher, day, first, last, from, to);
+                    let mut course =
+                        Course::new(&name, &room, &teacher, day, first, last, from, to);
                     course.course_type = ty;
                     out.push(course);
                 }
@@ -141,7 +163,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         return parse_modern(body);
     }
     let mut result: Vec<Course> = Vec::new();
-    let Some(table1) = ch::select_first(&doc, "#table1") else { return result };
+    let Some(table1) = ch::select_first(&doc, "#table1") else {
+        return result;
+    };
     for tr in c::by_tag(table1, "tr") {
         let mut node: i32 = 0;
         let mut count_flag = false;
@@ -193,21 +217,43 @@ pub fn generate(source: &str) -> Vec<Course> {
                     continue;
                 }
                 let teacher = c::trim(substring_before(teacher_and_week, "{")).to_string();
-                let week_str = c::trim(substring_before(substring_after(teacher_and_week, "{"), "}")).to_string();
+                let week_str = c::trim(substring_before(
+                    substring_after(teacher_and_week, "{"),
+                    "}",
+                ))
+                .to_string();
                 // B3: 无 "(N节)" 后缀丢弃该 section(上游 NFE 整表崩)。
-                let step_text = c::trim(substring_before_last(substring_after_last(room_str, "("), "节")).to_string();
+                let step_text = c::trim(substring_before_last(
+                    substring_after_last(room_str, "("),
+                    "节",
+                ))
+                .to_string();
                 let step = c::to_int(&step_text);
                 let overflow = step
                     .map(|s| node as i64 + s as i64 - 1 > i32::MAX as i64)
                     .unwrap_or(false);
-                if step.is_none() || step.unwrap() <= 0 || node <= 0 || !(1..=7).contains(&count_day) || overflow {
+                if step.is_none()
+                    || step.unwrap() <= 0
+                    || node <= 0
+                    || !(1..=7).contains(&count_day)
+                    || overflow
+                {
                     i += 2;
                     continue;
                 }
                 let step = step.unwrap();
                 let room = c::trim(substring_before_last(room_str, "(")).to_string();
                 for (start_week, end_week, ty) in week_runs(&week_str) {
-                    let mut course = Course::new(course_name, &room, &teacher, count_day, node, node + step - 1, start_week, end_week);
+                    let mut course = Course::new(
+                        course_name,
+                        &room,
+                        &teacher,
+                        count_day,
+                        node,
+                        node + step - 1,
+                        start_week,
+                        end_week,
+                    );
                     course.course_type = ty;
                     result.push(course);
                 }

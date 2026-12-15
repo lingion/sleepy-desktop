@@ -21,9 +21,18 @@ pub struct TrayMenuItem {
 /// 菜单项恒定顺序: 显示主窗 → 今日速览 → 退出。
 pub fn menu_items() -> [TrayMenuItem; 3] {
     [
-        TrayMenuItem { action: TrayAction::ShowMainWindow, label: "显示主窗" },
-        TrayMenuItem { action: TrayAction::TodayOverview, label: "今日速览" },
-        TrayMenuItem { action: TrayAction::Quit, label: "退出" },
+        TrayMenuItem {
+            action: TrayAction::ShowMainWindow,
+            label: "显示主窗",
+        },
+        TrayMenuItem {
+            action: TrayAction::TodayOverview,
+            label: "今日速览",
+        },
+        TrayMenuItem {
+            action: TrayAction::Quit,
+            label: "退出",
+        },
     ]
 }
 
@@ -51,7 +60,10 @@ impl Default for TrayState {
 
 impl TrayState {
     pub fn new() -> Self {
-        Self { main_window_visible: true, quit_requested: false }
+        Self {
+            main_window_visible: true,
+            quit_requested: false,
+        }
     }
 
     pub fn main_window_visible(&self) -> bool {

@@ -35,8 +35,12 @@ fn parse_course_json_array(json_str: &str) -> Vec<Course> {
             None => return Vec::new(),
         },
         Some(u) if u == u16::from(b'{') => {
-            let Some((value, order)) = c::strict_value_ordered(json_str) else { return Vec::new() };
-            let Value::Object(map) = &value else { return Vec::new() };
+            let Some((value, order)) = c::strict_value_ordered(json_str) else {
+                return Vec::new();
+            };
+            let Value::Object(map) = &value else {
+                return Vec::new();
+            };
             match find_kb_list_array(map, &order, 0) {
                 Some(a) => a.clone(),
                 None => return Vec::new(),
@@ -52,12 +56,18 @@ fn parse_course_json_array(json_str: &str) -> Vec<Course> {
         if c::has_any(o, &["teaxms", "jxcdmcs", "jcdm2", "zcs"]) {
             continue;
         }
-        let name = c::first_str(o, &["kcmc", "kcm", "kc_mc", "courseName", "rlkcmc", "jxbmc"]);
+        let name = c::first_str(
+            o,
+            &["kcmc", "kcm", "kc_mc", "courseName", "rlkcmc", "jxbmc"],
+        );
         if c::is_blank(&name) {
             continue;
         }
         let teacher = c::first_str(o, &["xm", "jsxm", "teacher", "attendClassTeacher", "skjs"]);
-        let room = c::first_str(o, &["cdmc", "classroomName", "jxcd", "jsmc", "jxlh", "jasdm"]);
+        let room = c::first_str(
+            o,
+            &["cdmc", "classroomName", "jxcd", "jsmc", "jxlh", "jasdm"],
+        );
         let numeric_day = c::first_str(o, &["xqj", "kcxq", "xq", "classDay", "skxq"]);
         let day = if !numeric_day.is_empty() {
             c::to_int(&numeric_day)
@@ -87,7 +97,11 @@ fn parse_course_json_array(json_str: &str) -> Vec<Course> {
 
 /// findKbListArray(:125-147): kbList/kbxx/tmp_list 优先, 再按 JSONObject.keys()
 /// (Java HashMap 桶序)递归下钻, 深度上限 4。
-fn find_kb_list_array<'a>(obj: &'a Map<String, Value>, order: &KeyOrder, depth: i32) -> Option<&'a Vec<Value>> {
+fn find_kb_list_array<'a>(
+    obj: &'a Map<String, Value>,
+    order: &KeyOrder,
+    depth: i32,
+) -> Option<&'a Vec<Value>> {
     if depth > 4 {
         return None;
     }
@@ -98,7 +112,11 @@ fn find_kb_list_array<'a>(obj: &'a Map<String, Value>, order: &KeyOrder, depth: 
             }
         }
     }
-    let inserted: Vec<String> = order.object_entries().iter().map(|(k, _)| k.clone()).collect();
+    let inserted: Vec<String> = order
+        .object_entries()
+        .iter()
+        .map(|(k, _)| k.clone())
+        .collect();
     for key in c::java_hash_order(obj, &inserted) {
         if let Some(v) = c::opt_object(obj, &key) {
             let sub = order.child(&[&key]).cloned().unwrap_or(KeyOrder::Leaf);
@@ -112,8 +130,13 @@ fn find_kb_list_array<'a>(obj: &'a Map<String, Value>, order: &KeyOrder, depth: 
                 return Some(arr);
             }
             for (i, inner) in arr.iter().enumerate() {
-                let Some(inner_obj) = inner.as_object() else { continue };
-                let sub = order.child(&[&key, &i.to_string()]).cloned().unwrap_or(KeyOrder::Leaf);
+                let Some(inner_obj) = inner.as_object() else {
+                    continue;
+                };
+                let sub = order
+                    .child(&[&key, &i.to_string()])
+                    .cloned()
+                    .unwrap_or(KeyOrder::Leaf);
                 if let Some(found) = find_kb_list_array(inner_obj, &sub, depth + 1) {
                     return Some(found);
                 }
@@ -125,7 +148,9 @@ fn find_kb_list_array<'a>(obj: &'a Map<String, Value>, order: &KeyOrder, depth: 
 
 fn is_course_array(array: &[Value]) -> bool {
     array.iter().any(|row| {
-        let Some(row) = row.as_object() else { return false };
+        let Some(row) = row.as_object() else {
+            return false;
+        };
         if c::has_any(row, &["teaxms", "jxcdmcs", "jcdm2", "zcs"]) {
             return false;
         }
@@ -134,7 +159,9 @@ fn is_course_array(array: &[Value]) -> bool {
             &["xqj", "kcxq", "xq", "classDay", "skxq", "xqjmc"][..],
             &["jcs", "jc", "classSessions", "ksjcsd", "ksjc"][..],
             &["zcd", "kkzc", "zc", "classWeek", "skzc"][..],
-        ].iter().all(|keys| c::has_any(row, keys))
+        ]
+        .iter()
+        .all(|keys| c::has_any(row, keys))
     })
 }
 
@@ -221,7 +248,8 @@ pub(crate) fn parse_week_str(s0: &str) -> Vec<(i32, i32, i32)> {
     // 递延边缘差异(审查 F6): UTF-16 长度 >= 2 守卫使单字符 "{" 走原串路径;
     // 基线 Kotlin substring(1, length-1) 在单字符时抛 IndexOutOfBounds,
     // registry 捕获后整页为空。病态输入下行为不同, 本轮只记档不改行为。
-    let stripped = if raw.starts_with('{') && raw.ends_with('}') && raw.encode_utf16().count() >= 2 {
+    let stripped = if raw.starts_with('{') && raw.ends_with('}') && raw.encode_utf16().count() >= 2
+    {
         let u: Vec<u16> = raw.encode_utf16().collect();
         String::from_utf16_lossy(&u[1..u.len() - 1])
     } else {
@@ -236,7 +264,12 @@ pub(crate) fn parse_week_str(s0: &str) -> Vec<(i32, i32, i32)> {
         if slen > c::BOUND as usize {
             return Vec::new();
         }
-        let weeks: Vec<i32> = s.chars().enumerate().filter(|(_, ch)| *ch == '1').map(|(i, _)| i as i32 + 1).collect();
+        let weeks: Vec<i32> = s
+            .chars()
+            .enumerate()
+            .filter(|(_, ch)| *ch == '1')
+            .map(|(i, _)| i as i32 + 1)
+            .collect();
         return bits_to_ranges(&weeks);
     }
     let pattern = r"(?:第\s*)?(\d+)\s*(?:-\s*(\d+))?\s*(?:周\s*)?(?:(?:\(([单双])(?:周)?\)|([单双])(?:周)?)\s*)?(?:周)?";
@@ -246,7 +279,9 @@ pub(crate) fn parse_week_str(s0: &str) -> Vec<(i32, i32, i32)> {
             Some(g) => g,
             None => return Vec::new(),
         };
-        let Some(start) = c::to_int(&groups[1]) else { return Vec::new() };
+        let Some(start) = c::to_int(&groups[1]) else {
+            return Vec::new();
+        };
         let end_text = &groups[2];
         let end = if end_text.is_empty() {
             start
@@ -259,8 +294,16 @@ pub(crate) fn parse_week_str(s0: &str) -> Vec<(i32, i32, i32)> {
         if !(1..=c::BOUND).contains(&start) || !(start..=c::BOUND).contains(&end) {
             return Vec::new();
         }
-        let parity = if groups[3].is_empty() { groups[4].clone() } else { groups[3].clone() };
-        let ty = match parity.as_str() { "单" => 1, "双" => 2, _ => 0 };
+        let parity = if groups[3].is_empty() {
+            groups[4].clone()
+        } else {
+            groups[3].clone()
+        };
+        let ty = match parity.as_str() {
+            "单" => 1,
+            "双" => 2,
+            _ => 0,
+        };
         result.push((start, end, ty));
     }
     result
@@ -350,8 +393,14 @@ fn parse_table1_festival_view(table: scraper::ElementRef<'_>) -> Vec<Course> {
             if td_id.is_empty() {
                 continue;
             }
-            let first = td_id.encode_utf16().next().map(|u| String::from_utf16_lossy(&[u])).unwrap_or_default();
-            let Some(day) = c::to_int(&first) else { continue };
+            let first = td_id
+                .encode_utf16()
+                .next()
+                .map(|u| String::from_utf16_lossy(&[u]))
+                .unwrap_or_default();
+            let Some(day) = c::to_int(&first) else {
+                continue;
+            };
             if !(1..=7).contains(&day) {
                 continue;
             }
@@ -360,7 +409,8 @@ fn parse_table1_festival_view(table: scraper::ElementRef<'_>) -> Vec<Course> {
                 if course_text.encode_utf16().count() <= 1 {
                     continue;
                 }
-                let course_name = c::trim(&c::elements_text(&c::by_class(div, "title"))).to_string();
+                let course_name =
+                    c::trim(&c::elements_text(&c::by_class(div, "title"))).to_string();
                 if course_name.is_empty() {
                     continue;
                 }
@@ -376,7 +426,10 @@ fn parse_table1_festival_view(table: scraper::ElementRef<'_>) -> Vec<Course> {
                         .unwrap_or_default();
                     if label.is_empty() {
                         label = title_element
-                            .map(|t| c::trim(t.value().attr("data-original-title").unwrap_or("")).to_string())
+                            .map(|t| {
+                                c::trim(t.value().attr("data-original-title").unwrap_or(""))
+                                    .to_string()
+                            })
                             .unwrap_or_default();
                     }
                     let ptext = || c::trim(&c::text(p)).to_string();
@@ -397,7 +450,9 @@ fn parse_table1_festival_view(table: scraper::ElementRef<'_>) -> Vec<Course> {
                     continue;
                 }
                 let schedule = time_str.replace('（', "(").replace('）', ")");
-                let Some((_, groups, _, end)) = c::regex_find(r"\(([^()]*)节\)", &schedule) else { continue };
+                let Some((_, groups, _, end)) = c::regex_find(r"\(([^()]*)节\)", &schedule) else {
+                    continue;
+                };
                 let nodes = parse_section_ranges(&groups[1]);
                 if nodes.is_empty() {
                     continue;
@@ -406,7 +461,8 @@ fn parse_table1_festival_view(table: scraper::ElementRef<'_>) -> Vec<Course> {
                 let ranges = parse_week_str(week_text);
                 for &(sw, ew, ty) in &ranges {
                     for &(sn, en) in &nodes {
-                        let mut course = Course::new(&course_name, &room, &teacher, day, sn, en, sw, ew);
+                        let mut course =
+                            Course::new(&course_name, &room, &teacher, day, sn, en, sw, ew);
                         course.course_type = ty;
                         course.credit = credit;
                         course.note = note.clone();
@@ -427,12 +483,16 @@ fn parse_kbgrid_table0(table: scraper::ElementRef<'_>) -> Vec<Course> {
             if td_id.is_empty() {
                 continue;
             }
-            let Some(day) = c::to_int(td_id.split('-').next().unwrap_or("")) else { continue };
+            let Some(day) = c::to_int(td_id.split('-').next().unwrap_or("")) else {
+                continue;
+            };
             if !(1..=7).contains(&day) {
                 continue;
             }
             for tc in c::by_class(td, "timetable_con") {
-                let name = c::by_class(tc, "title").into_iter().next()
+                let name = c::by_class(tc, "title")
+                    .into_iter()
+                    .next()
                     .map(|t| c::trim(&c::text(t)).to_string())
                     .unwrap_or_default();
                 if name.is_empty() {
@@ -444,15 +504,23 @@ fn parse_kbgrid_table0(table: scraper::ElementRef<'_>) -> Vec<Course> {
                 }
                 let info_fonts = c::by_tag(p_list[0], "font");
                 let info_str = c::trim(
-                    &info_fonts.get(1).map(|f| c::text(*f)).unwrap_or_else(|| c::text(p_list[0])),
-                ).to_string();
+                    &info_fonts
+                        .get(1)
+                        .map(|f| c::text(*f))
+                        .unwrap_or_else(|| c::text(p_list[0])),
+                )
+                .to_string();
                 let position = c::trim(&c::text(p_list[1])).to_string();
                 let teacher = c::trim(&c::text(p_list[2])).to_string();
 
-                let Some((whole, _, _, _)) = c::regex_find(NODE_PATTERN, &info_str) else { continue };
+                let Some((whole, _, _, _)) = c::regex_find(NODE_PATTERN, &info_str) else {
+                    continue;
+                };
                 let inner = whole[1..].strip_suffix("节)").unwrap_or("");
                 let nodes: Vec<&str> = inner.split('-').collect();
-                let Some(start_node) = c::to_int(nodes[0]) else { continue };
+                let Some(start_node) = c::to_int(nodes[0]) else {
+                    continue;
+                };
                 let end_node = if nodes.len() == 1 {
                     start_node
                 } else {
@@ -461,7 +529,9 @@ fn parse_kbgrid_table0(table: scraper::ElementRef<'_>) -> Vec<Course> {
                         None => continue,
                     }
                 };
-                if !(1..=c::BOUND).contains(&start_node) || !(start_node..=c::BOUND).contains(&end_node) {
+                if !(1..=c::BOUND).contains(&start_node)
+                    || !(start_node..=c::BOUND).contains(&end_node)
+                {
                     continue;
                 }
                 let re = c::java_regex(NODE_PATTERN);
@@ -471,7 +541,9 @@ fn parse_kbgrid_table0(table: scraper::ElementRef<'_>) -> Vec<Course> {
                     continue;
                 }
                 for &(sw, ew, ty) in &ranges {
-                    let mut course = Course::new(&name, &position, &teacher, day, start_node, end_node, sw, ew);
+                    let mut course = Course::new(
+                        &name, &position, &teacher, day, start_node, end_node, sw, ew,
+                    );
                     course.course_type = ty;
                     result.push(course);
                 }
@@ -501,7 +573,9 @@ fn parse_kblist_table(table: scraper::ElementRef<'_>) -> Vec<Course> {
                 continue;
             }
             let nodes = c::split_limit2(&section_str, '-');
-            let Some(start_node) = c::to_int(c::trim(&nodes[0])) else { continue };
+            let Some(start_node) = c::to_int(c::trim(&nodes[0])) else {
+                continue;
+            };
             let end_node = if nodes.len() == 1 {
                 start_node
             } else {
@@ -510,22 +584,29 @@ fn parse_kblist_table(table: scraper::ElementRef<'_>) -> Vec<Course> {
                     None => continue,
                 }
             };
-            if !(1..=c::BOUND).contains(&start_node) || !(start_node..=c::BOUND).contains(&end_node) {
+            if !(1..=c::BOUND).contains(&start_node) || !(start_node..=c::BOUND).contains(&end_node)
+            {
                 continue;
             }
-            let name = c::by_class(tds[1], "title").into_iter().next()
+            let name = c::by_class(tds[1], "title")
+                .into_iter()
+                .next()
                 .map(|t| c::trim(&c::text(t)).to_string())
                 .unwrap_or_default();
             if name.is_empty() {
                 continue;
             }
             let all_text = c::text(tds[1]);
-            let week_str = c::regex_find_java_dollar(r"周数\s*[：:]\s*(.+?)(?=上课地点|教师|$)", &all_text)
-                .map(|(_, g, _, _)| c::trim(&g[1]).to_string()).unwrap_or_default();
+            let week_str =
+                c::regex_find_java_dollar(r"周数\s*[：:]\s*(.+?)(?=上课地点|教师|$)", &all_text)
+                    .map(|(_, g, _, _)| c::trim(&g[1]).to_string())
+                    .unwrap_or_default();
             let room = c::regex_find_java_dollar(r"上课地点\s*[：:]\s*(.+?)(?=教师|$)", &all_text)
-                .map(|(_, g, _, _)| c::trim(&g[1]).to_string()).unwrap_or_default();
+                .map(|(_, g, _, _)| c::trim(&g[1]).to_string())
+                .unwrap_or_default();
             let teacher = c::regex_find_java_dollar(r"教师[\s　]*[：:]\s*(.+?)$", &all_text)
-                .map(|(_, g, _, _)| c::trim(&g[1]).to_string()).unwrap_or_default();
+                .map(|(_, g, _, _)| c::trim(&g[1]).to_string())
+                .unwrap_or_default();
             if week_str.is_empty() {
                 continue;
             }
@@ -534,7 +615,8 @@ fn parse_kblist_table(table: scraper::ElementRef<'_>) -> Vec<Course> {
                 continue;
             }
             for &(sw, ew, ty) in &ranges {
-                let mut course = Course::new(&name, &room, &teacher, day, start_node, end_node, sw, ew);
+                let mut course =
+                    Course::new(&name, &room, &teacher, day, start_node, end_node, sw, ew);
                 course.course_type = ty;
                 result.push(course);
             }
@@ -553,7 +635,9 @@ fn parse_kbcontent_container(container: scraper::ElementRef<'_>) -> Vec<Course> 
         }
         let first_cell_text = c::trim(&c::text(tds[0])).to_string();
         let is_section_header = first_cell_text.contains('节')
-            && tds.iter().all(|td| c::by_class(*td, "kbcontent").is_empty());
+            && tds
+                .iter()
+                .all(|td| c::by_class(*td, "kbcontent").is_empty());
         if is_section_header {
             continue;
         }
@@ -589,11 +673,14 @@ fn parse_cell(html: &str, day: i32, node_count: i32) -> Vec<Course> {
     let week_str = week_full.split("(周)").next().unwrap_or("").to_string();
     let ranges = parse_week_str(&week_str);
     let node = node_count * 2 - 1;
-    ranges.iter().map(|&(sw, ew, ty)| {
-        let mut course = Course::new(&name, &room, &teacher, day, node, node + 1, sw, ew);
-        course.course_type = ty;
-        course
-    }).collect()
+    ranges
+        .iter()
+        .map(|&(sw, ew, ty)| {
+            let mut course = Course::new(&name, &room, &teacher, day, node, node + 1, sw, ew);
+            course.course_type = ty;
+            course
+        })
+        .collect()
 }
 
 /// confidence(:634-642): 静态锚, 禁调 generate。

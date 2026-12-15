@@ -22,7 +22,11 @@ impl OsTheme for EguiOsTheme {
 /// secondaryContainer=选中指示(NavigationBarItemDefaults 同角色),
 /// outlineVariant=分隔发丝。
 pub fn scheme_to_visuals(scheme: &WakeUpColorScheme, dark: bool) -> Visuals {
-    let mut v = if dark { Visuals::dark() } else { Visuals::light() };
+    let mut v = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
     v.dark_mode = dark;
     v.panel_fill = scheme.background;
     v.window_fill = scheme.surface_container_high;

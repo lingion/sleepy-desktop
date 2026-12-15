@@ -35,8 +35,15 @@ pub fn export_file(
     jw_school_source_json: &str,
 ) -> String {
     let body = build_body(
-        table_name, start_date, max_week, nodes_per_day, time_json, courses,
-        period_table, import_source_json, jw_school_source_json,
+        table_name,
+        start_date,
+        max_week,
+        nodes_per_day,
+        time_json,
+        courses,
+        period_table,
+        import_source_json,
+        jw_school_source_json,
     );
     format!("{body}\nz|chk=crc32:{}", crc32(body.as_bytes()))
 }
@@ -55,8 +62,15 @@ pub fn export_share_text(
     jw_school_source_json: &str,
 ) -> String {
     let body = build_body(
-        table_name, start_date, max_week, nodes_per_day, time_json, courses,
-        period_table, import_source_json, jw_school_source_json,
+        table_name,
+        start_date,
+        max_week,
+        nodes_per_day,
+        time_json,
+        courses,
+        period_table,
+        import_source_json,
+        jw_school_source_json,
     );
     format!("【来自Sleepy】\n课程分享：\n\n<<<SLEEPY-BEGIN>>>\n{body}\n<<<SLEEPY-END>>>")
 }
@@ -71,7 +85,17 @@ pub fn export_raw_body(
     courses: &[Course],
     period_table: Option<&PeriodTableExport>,
 ) -> String {
-    build_body(table_name, start_date, max_week, nodes_per_day, time_json, courses, period_table, "", "")
+    build_body(
+        table_name,
+        start_date,
+        max_week,
+        nodes_per_day,
+        time_json,
+        courses,
+        period_table,
+        "",
+        "",
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -90,7 +114,11 @@ fn build_body(
     sb.push_str("#sleepy-v1\n");
 
     // ---- T 行(§3.5) ----
-    let name = if kotlin_is_blank(table_name) { "导入的课表" } else { table_name };
+    let name = if kotlin_is_blank(table_name) {
+        "导入的课表"
+    } else {
+        table_name
+    };
     sb.push('T');
     sb.push_str(&escape(name));
     sb.push('|');
@@ -125,7 +153,12 @@ fn build_body(
             sb.push_str("Pd\n");
         } else if !kotlin_is_blank(&pt.time_json) {
             for n in parse_nodes(&pt.time_json) {
-                sb.push_str(&format!("Pn{}|{}|{}\n", n.node, fmt_time(n.start), fmt_time(n.end)));
+                sb.push_str(&format!(
+                    "Pn{}|{}|{}\n",
+                    n.node,
+                    fmt_time(n.start),
+                    fmt_time(n.end)
+                ));
             }
         }
     }
@@ -135,7 +168,12 @@ fn build_body(
         sb.push_str("Nd\n");
     } else if !kotlin_is_blank(time_json) {
         for n in parse_nodes(time_json) {
-            sb.push_str(&format!("N{}|{}|{}\n", n.node, fmt_time(n.start), fmt_time(n.end)));
+            sb.push_str(&format!(
+                "N{}|{}|{}\n",
+                n.node,
+                fmt_time(n.start),
+                fmt_time(n.end)
+            ));
         }
     }
 
@@ -163,7 +201,9 @@ pub fn export_period_table_json(pt: &PeriodTable) -> String {
         .map(|n| {
             format!(
                 "{{\"node\":{},\"startTime\":\"{}\",\"endTime\":\"{}\"}}",
-                n.node, fmt_time(n.start), fmt_time(n.end)
+                n.node,
+                fmt_time(n.start),
+                fmt_time(n.end)
             )
         })
         .collect();
@@ -206,7 +246,12 @@ fn build_period_only_body(pt: &PeriodTable) -> String {
         sb.push_str("Pd\n");
     } else {
         for n in parse_nodes(&pt.time_json) {
-            sb.push_str(&format!("Pn{}|{}|{}\n", n.node, fmt_time(n.start), fmt_time(n.end)));
+            sb.push_str(&format!(
+                "Pn{}|{}|{}\n",
+                n.node,
+                fmt_time(n.start),
+                fmt_time(n.end)
+            ));
         }
     }
     sb.trim_end_matches('\n').to_string()
@@ -251,7 +296,10 @@ fn export_courses(courses: &[Course], force_token: bool) -> Vec<String> {
 
 fn next_token(token_map: &mut HashMap<String, String>, group_id: &str) -> String {
     let next = (token_map.len() + 1).to_string();
-    token_map.entry(group_id.to_string()).or_insert(next).clone()
+    token_map
+        .entry(group_id.to_string())
+        .or_insert(next)
+        .clone()
 }
 
 fn build_course_line(c: &Course, token: &str) -> String {
@@ -263,7 +311,12 @@ fn build_course_line(c: &Course, token: &str) -> String {
     sb.push_str(&format!("{}-{}", c.start_node, c.start_node + c.step - 1));
     sb.push('|');
     let selected: Option<IntSet> = c.explicit_weeks().map(|v| v.into_iter().collect());
-    sb.push_str(&week_spec_to_token(c.start_week, c.end_week, c.week_type, selected));
+    sb.push_str(&week_spec_to_token(
+        c.start_week,
+        c.end_week,
+        c.week_type,
+        selected,
+    ));
     sb.push('|');
     sb.push_str(&escape(&c.teacher));
     sb.push('|');
@@ -297,7 +350,10 @@ fn build_course_line(c: &Course, token: &str) -> String {
 fn has_same_name_multiple_groups(courses: &[Course]) -> bool {
     let mut by_name: HashMap<&str, Vec<&str>> = HashMap::new();
     for c in courses {
-        by_name.entry(kotlin_trim(&c.course_name)).or_default().push(&c.group_id);
+        by_name
+            .entry(kotlin_trim(&c.course_name))
+            .or_default()
+            .push(&c.group_id);
     }
     by_name.values().any(|gids| {
         let mut distinct: Vec<&&str> = gids.iter().collect();

@@ -3,12 +3,17 @@
 //! 文案逐字来自基线 strings.xml; 平台落地抽 NotificationSink, 测试 Fake, 零真通知。
 
 use chrono::{NaiveDate, NaiveDateTime};
-use sleepy_app::desktop::agenda::{build_daily_agenda, build_daily_schedule_summary, DailyTableCourses};
+use sleepy_app::desktop::agenda::{
+    build_daily_agenda, build_daily_schedule_summary, DailyTableCourses,
+};
 use sleepy_app::desktop::notify::{
     before_class_notification, daily_fire_allowed, daily_summary_notification,
     suppress_notification, DesktopNotification, NotificationSink,
 };
-use sleepy_app::desktop::reminder::{AlarmExtras, CHANNEL_BEFORE_CLASS, CHANNEL_DAILY, CHANNEL_FLUID, NOTIFY_BEFORE_CLASS_BASE, NOTIFY_DAILY, NOTIFY_TOMORROW_DAILY};
+use sleepy_app::desktop::reminder::{
+    AlarmExtras, CHANNEL_BEFORE_CLASS, CHANNEL_DAILY, CHANNEL_FLUID, NOTIFY_BEFORE_CLASS_BASE,
+    NOTIFY_DAILY, NOTIFY_TOMORROW_DAILY,
+};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore};
 
@@ -40,7 +45,12 @@ fn extras() -> AlarmExtras {
 }
 
 fn owner(enabled: bool) -> TimeTable {
-    TimeTable { id: 1, name: "主课表".into(), reminder_enabled: enabled, ..TimeTable::default() }
+    TimeTable {
+        id: 1,
+        name: "主课表".into(),
+        reminder_enabled: enabled,
+        ..TimeTable::default()
+    }
 }
 
 fn fire(
@@ -134,7 +144,8 @@ fn fluid_body_joins_selected_fields_in_fixed_order() {
     assert!(n.ongoing);
     // 默认字段集 name,time,room,teacher; 顺序恒 name→time→room→teacher (:782-787)。
     assert_eq!("高等数学  ·  08:00  ·  101  ·  张三", n.body);
-    p.store_mut().put_string("before_class_fluid_fields", "time,name");
+    p.store_mut()
+        .put_string("before_class_fluid_fields", "time,name");
     let n2 = fire(&p, &extras(), Some(&tbl), Some(1), true, None).unwrap();
     assert_eq!("高等数学  ·  08:00", n2.body);
 }
@@ -148,7 +159,8 @@ fn fluid_blank_room_and_teacher_are_dropped_and_empty_fields_fall_back_to_name()
     e.teacher = "".into();
     let n = fire(&p, &e, Some(&tbl), Some(1), true, None).unwrap();
     assert_eq!("高等数学  ·  08:00", n.body);
-    p.store_mut().put_string("before_class_fluid_fields", "room,teacher");
+    p.store_mut()
+        .put_string("before_class_fluid_fields", "room,teacher");
     let n2 = fire(&p, &e, Some(&tbl), Some(1), true, None).unwrap();
     assert_eq!("高等数学", n2.body);
 }
@@ -180,10 +192,21 @@ fn nel_only_room_is_non_blank_and_kept_in_fluid_body() {
 
 // ==================== 每日/明日摘要 (sendScheduleSummary) ====================
 
-fn agenda_with(courses: Vec<Course>, tables: Vec<TimeTable>, date: NaiveDate) -> sleepy_app::desktop::agenda::DailyAgenda {
+fn agenda_with(
+    courses: Vec<Course>,
+    tables: Vec<TimeTable>,
+    date: NaiveDate,
+) -> sleepy_app::desktop::agenda::DailyAgenda {
     let inputs: Vec<DailyTableCourses> = tables
         .iter()
-        .map(|t| DailyTableCourses { table: t.clone(), courses: courses.iter().filter(|c| c.table_id == t.id).cloned().collect() })
+        .map(|t| DailyTableCourses {
+            table: t.clone(),
+            courses: courses
+                .iter()
+                .filter(|c| c.table_id == t.id)
+                .cloned()
+                .collect(),
+        })
         .collect();
     let summary = build_daily_schedule_summary(&inputs);
     build_daily_agenda(date, &summary, &tables)
@@ -191,10 +214,21 @@ fn agenda_with(courses: Vec<Course>, tables: Vec<TimeTable>, date: NaiveDate) ->
 
 fn math_course(id: i64, table_id: i64, start: &str) -> Course {
     Course {
-        id, table_id, group_id: format!("g{id}"), course_name: "Math".into(),
-        day: 3, start_node: 1, step: 1, start_week: 1, end_week: 20, week_type: 0,
-        room: "101".into(), teacher: "A".into(),
-        own_time: true, start_time: start.into(), end_time: "09:00".into(),
+        id,
+        table_id,
+        group_id: format!("g{id}"),
+        course_name: "Math".into(),
+        day: 3,
+        start_node: 1,
+        step: 1,
+        start_week: 1,
+        end_week: 20,
+        week_type: 0,
+        room: "101".into(),
+        teacher: "A".into(),
+        own_time: true,
+        start_time: start.into(),
+        end_time: "09:00".into(),
         ..Course::default()
     }
 }
@@ -230,28 +264,51 @@ fn other_relative_day_uses_date_wording() {
 
 #[test]
 fn with_courses_title_counts_items_and_body_previews_first_line() {
-    let a = agenda_with(vec![math_course(1, 1, "08:00"), math_course(2, 1, "10:00")], vec![owner(true)], today());
+    let a = agenda_with(
+        vec![math_course(1, 1, "08:00"), math_course(2, 1, "10:00")],
+        vec![owner(true)],
+        today(),
+    );
     let n = daily_summary_notification(&a, false, false, today()).unwrap();
     assert_eq!("今天有 2 次课", n.title);
     assert_eq!("首课 08:00 · Math · 101", n.body);
     // 单表无来源标注; expanded 只有可见行。
     assert_eq!("08:00 · Math · 101\n10:00 · Math · 101", n.expanded);
     let tomorrow = today() + chrono::Duration::days(1);
-    let a2 = agenda_with(vec![math_course(1, 1, "08:00")], vec![owner(true)], tomorrow);
+    let a2 = agenda_with(
+        vec![math_course(1, 1, "08:00")],
+        vec![owner(true)],
+        tomorrow,
+    );
     let n2 = daily_summary_notification(&a2, false, true, today()).unwrap();
     assert_eq!("明天有 1 次课", n2.title);
 }
 
 #[test]
 fn multi_table_expanded_prepends_source_count_and_caps_preview_at_six() {
-    let t2 = TimeTable { id: 2, name: "辅修".into(), reminder_enabled: true, ..TimeTable::default() };
-    let courses: Vec<Course> = (1..=9).map(|i| math_course(i, 1, &format!("{:02}:00", 7 + i))).collect();
+    let t2 = TimeTable {
+        id: 2,
+        name: "辅修".into(),
+        reminder_enabled: true,
+        ..TimeTable::default()
+    };
+    let courses: Vec<Course> = (1..=9)
+        .map(|i| math_course(i, 1, &format!("{:02}:00", 7 + i)))
+        .collect();
     let a = agenda_with(courses, vec![owner(true), t2], today());
     let n = daily_summary_notification(&a, false, false, today()).unwrap();
     // :694 来源计数行用 agenda.tableCount (参与条目的表数=1), 不是 enabled 表总数 (2);
     // 空表保留归属标注但不膨胀计数 (DailyAgendaTest enabledEmptyTable 同语义)。
-    assert!(n.expanded.starts_with("1 张课表\n"), "expanded = {}", n.expanded);
-    assert!(n.expanded.ends_with("\n另有 3 次课"), "expanded = {}", n.expanded);
+    assert!(
+        n.expanded.starts_with("1 张课表\n"),
+        "expanded = {}",
+        n.expanded
+    );
+    assert!(
+        n.expanded.ends_with("\n另有 3 次课"),
+        "expanded = {}",
+        n.expanded
+    );
     // 可见 6 行 + 来源行 + 更多行 = 8 行。
     assert_eq!(8, n.expanded.lines().count());
 }
@@ -275,7 +332,10 @@ fn receiver_gate_recheck_matches_android_receiver_conditions() {
 // ==================== DND 抑制 (桌面对位) ====================
 
 fn interval() -> (NaiveDateTime, NaiveDateTime) {
-    (today().and_hms_opt(8, 0, 0).unwrap(), today().and_hms_opt(9, 40, 0).unwrap())
+    (
+        today().and_hms_opt(8, 0, 0).unwrap(),
+        today().and_hms_opt(9, 40, 0).unwrap(),
+    )
 }
 
 #[test]
@@ -287,8 +347,16 @@ fn class_dnd_suppresses_only_inside_class_intervals() {
     assert!(!suppress_notification(true, &iv, outside));
     assert!(!suppress_notification(false, &iv, inside));
     // 边界: 起点含, 终点不含。
-    assert!(suppress_notification(true, &iv, today().and_hms_opt(8, 0, 0).unwrap()));
-    assert!(!suppress_notification(true, &iv, today().and_hms_opt(9, 40, 0).unwrap()));
+    assert!(suppress_notification(
+        true,
+        &iv,
+        today().and_hms_opt(8, 0, 0).unwrap()
+    ));
+    assert!(!suppress_notification(
+        true,
+        &iv,
+        today().and_hms_opt(9, 40, 0).unwrap()
+    ));
 }
 
 // ==================== Sink 接缝 ====================

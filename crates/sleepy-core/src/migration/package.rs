@@ -91,7 +91,10 @@ pub fn write(
     sorted.sort_by_key(|(m, _)| m.entry_name());
     let manifest = Manifest {
         created_at,
-        modules: sorted.iter().map(|(m, _)| m.entry_name().to_string()).collect(),
+        modules: sorted
+            .iter()
+            .map(|(m, _)| m.entry_name().to_string())
+            .collect(),
         ..Default::default()
     };
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));

@@ -63,13 +63,26 @@ pub enum GestureEffect {
 enum Phase {
     Idle,
     /// 长按等待段(网格卡起手): 不消费, 越 slop 即让位滚动。
-    WaitLongPress { down: egui::Pos2, down_ms: f64, last: egui::Pos2, hit: GridCardHit },
+    WaitLongPress {
+        down: egui::Pos2,
+        down_ms: f64,
+        last: egui::Pos2,
+        hit: GridCardHit,
+    },
     /// 浮起死区段: 已认领, 累计越 2×slop 入拖拽并补齐位移。
-    LiftDeadzone { anchor: egui::Pos2 },
+    LiftDeadzone {
+        anchor: egui::Pos2,
+    },
     /// 浮卡起手待认领: 单 slop, 首帧扣 overSlop。
-    CardPending { down: egui::Pos2 },
+    CardPending {
+        down: egui::Pos2,
+    },
     /// 拖拽中: 逐帧 delta + 驻留计时。
-    Dragging { last: egui::Pos2, last_dwell_ms: f64, dwell: EdgeDwell },
+    Dragging {
+        last: egui::Pos2,
+        last_dwell_ms: f64,
+        dwell: EdgeDwell,
+    },
     /// 被滚动/他方劫走: 全程静默直到松手。
     Stolen,
 }
@@ -90,7 +103,10 @@ impl Default for FloatGestureHost {
 
 impl FloatGestureHost {
     pub fn new() -> Self {
-        Self { phase: Phase::Idle, max_week: 0 }
+        Self {
+            phase: Phase::Idle,
+            max_week: 0,
+        }
     }
 
     /// 学期最大周(数据管线注入; 边界判定消费 edge_dwell_step 单点)。
@@ -113,7 +129,12 @@ impl FloatGestureHost {
                     self.begin_press(state, ctx, &sample, &mut effects);
                 }
             }
-            Phase::WaitLongPress { down, down_ms, last, hit } => {
+            Phase::WaitLongPress {
+                down,
+                down_ms,
+                last,
+                hit,
+            } => {
                 if !sample.pressed {
                     // 早松: 位移不超 slop = 轻点, 否则静默(基线 releasedEarly)。
                     if (last - down).length() <= TOUCH_SLOP_DP {
@@ -128,7 +149,12 @@ impl FloatGestureHost {
                     effects.push(GestureEffect::Lifted);
                     self.phase = Phase::LiftDeadzone { anchor: sample.pos };
                 } else {
-                    self.phase = Phase::WaitLongPress { down, down_ms, last: sample.pos, hit };
+                    self.phase = Phase::WaitLongPress {
+                        down,
+                        down_ms,
+                        last: sample.pos,
+                        hit,
+                    };
                 }
             }
             Phase::LiftDeadzone { anchor } => {
@@ -160,7 +186,11 @@ impl FloatGestureHost {
                     }
                 }
             }
-            Phase::Dragging { last, last_dwell_ms, mut dwell } => {
+            Phase::Dragging {
+                last,
+                last_dwell_ms,
+                mut dwell,
+            } => {
                 if !sample.pressed {
                     // 抬手/终结 → commitFloatDrop(合法落点与弹回同一判定)。
                     let decision = commit_float_drop(state, ctx);
@@ -182,7 +212,11 @@ impl FloatGestureHost {
                             effects.push(GestureEffect::WeekBumped(bump));
                         }
                     }
-                    self.phase = Phase::Dragging { last: sample.pos, last_dwell_ms, dwell };
+                    self.phase = Phase::Dragging {
+                        last: sample.pos,
+                        last_dwell_ms,
+                        dwell,
+                    };
                 }
             }
             Phase::Stolen => {

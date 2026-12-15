@@ -5,7 +5,9 @@
 
 use scraper::{ElementRef, Html};
 
-use crate::bounds::{explicit_schedule_end, explicit_schedule_pair, EXPLICIT_SCHEDULE_RESOURCE_BOUND};
+use crate::bounds::{
+    explicit_schedule_end, explicit_schedule_pair, EXPLICIT_SCHEDULE_RESOURCE_BOUND,
+};
 use crate::course::Course;
 use crate::table_candidates::course_table_candidates;
 use crate::week_ranges::{school_node_ranges, school_week_ranges};
@@ -23,10 +25,18 @@ const QMU_PARITY: [&str; 5] = ["单周", "双周", "全周", "单", "双"];
 /// generateCourseList(:7-14)。
 pub fn generate(source: &str, protocol: &str) -> Vec<Course> {
     match protocol {
-        "jmucy" => first_semester(source, "#ctl00_ContentPlaceHolder3_ScheduleTable", parse_jmucy),
+        "jmucy" => first_semester(
+            source,
+            "#ctl00_ContentPlaceHolder3_ScheduleTable",
+            parse_jmucy,
+        ),
         "nuaajc" => {
             let doc = Html::parse_document(source);
-            course_table_candidates(doc.root_element(), Some("#GrwCourseTablePrint"), parse_nuaajc)
+            course_table_candidates(
+                doc.root_element(),
+                Some("#GrwCourseTablePrint"),
+                parse_nuaajc,
+            )
         }
         "qmu" => first_semester(source, "table[frame=box]", parse_qmu),
         "javtc" => {
@@ -95,7 +105,10 @@ where
 
 /// rows(:30): "> tr, > thead > tr, > tbody > tr, > tfoot > tr"。
 fn rows<'a>(table: ElementRef<'a>) -> Vec<ElementRef<'a>> {
-    ch::element_select(table, ":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")
+    ch::element_select(
+        table,
+        ":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr",
+    )
 }
 
 /// cells(:32): children 中 tagName == td。
@@ -136,16 +149,28 @@ fn remove_surrounding(s: &str, prefix: &str, suffix: &str) -> String {
 fn parse_jmucy(table: ElementRef<'_>) -> Vec<Course> {
     let named = ch::id(table) == "ctl00_ContentPlaceHolder3_ScheduleTable";
     let table_rows = rows(table);
-    if !named && table_rows.iter().skip(1).any(|row| cells(*row).iter().any(|td| is_merged(*td))) {
+    if !named
+        && table_rows
+            .iter()
+            .skip(1)
+            .any(|row| cells(*row).iter().any(|td| is_merged(*td)))
+    {
         return Vec::new();
     }
     let mut output = Vec::new();
     for (row_index, row) in table_rows.into_iter().enumerate() {
-        let Some(nodes) = explicit_schedule_pair(row_index as i32) else { continue };
+        let Some(nodes) = explicit_schedule_pair(row_index as i32) else {
+            continue;
+        };
         let row_cells = cells(row);
-        let Some(&first) = row_cells.first() else { continue };
+        let Some(&first) = row_cells.first() else {
+            continue;
+        };
         let label = ch::text(first);
-        if !named && label != "节次" && Some(label.as_str()) != PAIR_LABELS.get(row_index.wrapping_sub(1)).copied() {
+        if !named
+            && label != "节次"
+            && Some(label.as_str()) != PAIR_LABELS.get(row_index.wrapping_sub(1)).copied()
+        {
             continue;
         }
         for (day, cell) in row_cells.into_iter().enumerate() {
@@ -158,14 +183,20 @@ fn parse_jmucy(table: ElementRef<'_>) -> Vec<Course> {
                 if fields.len() < 3 || (!named && fields.len() > 4) {
                     continue;
                 }
-                let room = if fields.len() > 3 { fields[1].clone() } else { String::new() };
+                let room = if fields.len() > 3 {
+                    fields[1].clone()
+                } else {
+                    String::new()
+                };
                 let teacher = fields[fields.len() - 2].clone();
                 let weeks = fields[fields.len() - 1].clone();
                 if !named && !weeks.contains('周') {
                     continue;
                 }
                 for (start, end, parity) in school_week_ranges(&weeks, false) {
-                    let mut course = Course::new(&fields[0], &room, &teacher, day, nodes.0, nodes.1, start, end);
+                    let mut course = Course::new(
+                        &fields[0], &room, &teacher, day, nodes.0, nodes.1, start, end,
+                    );
                     course.course_type = parity;
                     output.push(course);
                 }
@@ -189,7 +220,9 @@ fn parse_nuaajc(table: ElementRef<'_>) -> Vec<Course> {
         })
         .map(|(i, _)| i)
         .collect();
-    let [header_index] = qualifying[..] else { return Vec::new() };
+    let [header_index] = qualifying[..] else {
+        return Vec::new();
+    };
     let header = table_rows[header_index];
     let header_children = ch::children(header);
     if header_children.iter().any(|child| is_merged(*child)) {
@@ -205,7 +238,10 @@ fn parse_nuaajc(table: ElementRef<'_>) -> Vec<Course> {
             return Vec::new();
         }
     }
-    if !["kcm", "week", "unit", "weekly"].iter().all(|k| columns.contains_key(*k)) {
+    if !["kcm", "week", "unit", "weekly"]
+        .iter()
+        .all(|k| columns.contains_key(*k))
+    {
         return Vec::new();
     }
     let mut output = Vec::new();
@@ -217,7 +253,10 @@ fn parse_nuaajc(table: ElementRef<'_>) -> Vec<Course> {
         if row_cells.len() != ch::children(row).len() {
             continue;
         }
-        if row_cells.iter().any(|td| ch::element_select_first(*td, "table").is_some()) {
+        if row_cells
+            .iter()
+            .any(|td| ch::element_select_first(*td, "table").is_some())
+        {
             continue;
         }
         let value = |key: &str| -> String {
@@ -231,14 +270,35 @@ fn parse_nuaajc(table: ElementRef<'_>) -> Vec<Course> {
         if name.is_empty() {
             continue;
         }
-        let Some(day) = c::to_int(&value("week")).filter(|d| (1..=7).contains(d)) else { continue };
-        let Some(node) = c::to_int(&value("unit")) else { continue };
+        let Some(day) = c::to_int(&value("week")).filter(|d| (1..=7).contains(d)) else {
+            continue;
+        };
+        let Some(node) = c::to_int(&value("unit")) else {
+            continue;
+        };
         let length_text = value("lsjs");
-        let length_text = if length_text.is_empty() { "1".to_string() } else { length_text };
-        let Some(length) = c::to_int(&length_text) else { continue };
-        let Some(last) = explicit_schedule_end(node, length) else { continue };
+        let length_text = if length_text.is_empty() {
+            "1".to_string()
+        } else {
+            length_text
+        };
+        let Some(length) = c::to_int(&length_text) else {
+            continue;
+        };
+        let Some(last) = explicit_schedule_end(node, length) else {
+            continue;
+        };
         for (start, end, parity) in school_week_ranges(&value("weekly"), false) {
-            let mut course = Course::new(&name, &value("roomid"), &value("jsm"), day, node, last, start, end);
+            let mut course = Course::new(
+                &name,
+                &value("roomid"),
+                &value("jsm"),
+                day,
+                node,
+                last,
+                start,
+                end,
+            );
             course.course_type = parity;
             output.push(course);
         }
@@ -265,7 +325,9 @@ fn parse_qmu(table: ElementRef<'_>) -> Vec<Course> {
             return Vec::new();
         }
         group += 1;
-        let Some(nodes) = explicit_schedule_pair(group) else { break };
+        let Some(nodes) = explicit_schedule_pair(group) else {
+            break;
+        };
         for (day_index, cell) in row_cells.into_iter().take(7).enumerate() {
             if ch::element_select_first(cell, "table").is_some() {
                 continue;
@@ -275,20 +337,40 @@ fn parse_qmu(table: ElementRef<'_>) -> Vec<Course> {
                 .map(|piece| ch::parse_text(piece))
                 .collect();
             for index in 3..lines.len() {
-                let Some(m) = c::match_entire(r"([0-9.\-]+)周\s+([^ ]*)\s+([0-9]+)节", &lines[index]) else { continue };
+                let Some(m) =
+                    c::match_entire(r"([0-9.\-]+)周\s+([^ ]*)\s+([0-9]+)节", &lines[index])
+                else {
+                    continue;
+                };
                 if lines[index - 3].is_empty() {
                     continue;
                 }
                 if !named && !QMU_PARITY.contains(&m[2].as_str()) {
                     continue;
                 }
-                let Some(length) = c::to_int(&m[3]).map(|v| v.min(2)) else { continue };
-                let Some(last) = explicit_schedule_end(nodes.0, length) else { continue };
-                let parity = if m[2].contains('单') { 1 } else if m[2].contains('双') { 2 } else { 0 };
+                let Some(length) = c::to_int(&m[3]).map(|v| v.min(2)) else {
+                    continue;
+                };
+                let Some(last) = explicit_schedule_end(nodes.0, length) else {
+                    continue;
+                };
+                let parity = if m[2].contains('单') {
+                    1
+                } else if m[2].contains('双') {
+                    2
+                } else {
+                    0
+                };
                 for (start, end, _) in school_week_ranges(&m[1].replace('.', ","), false) {
                     let mut course = Course::new(
-                        &lines[index - 3], &lines[index - 1], &lines[index - 2],
-                        day_index as i32 + 1, nodes.0, last, start, end,
+                        &lines[index - 3],
+                        &lines[index - 1],
+                        &lines[index - 2],
+                        day_index as i32 + 1,
+                        nodes.0,
+                        last,
+                        start,
+                        end,
                     );
                     course.course_type = parity;
                     output.push(course);
@@ -313,11 +395,18 @@ fn parse_javtc(table: ElementRef<'_>) -> Vec<Course> {
             continue;
         }
         let first_text = ch::text(row_cells[0]);
-        let Some(pair) = PAIR_LABELS.iter().position(|label| first_text.contains(label)) else { continue };
+        let Some(pair) = PAIR_LABELS
+            .iter()
+            .position(|label| first_text.contains(label))
+        else {
+            continue;
+        };
         let pair = pair as i32;
         for day in 1..=7 {
             for link in ch::element_select(row_cells[day as usize], "a[title]") {
-                let closest = ch::parents(link).into_iter().find(|p| p.value().name() == "table");
+                let closest = ch::parents(link)
+                    .into_iter()
+                    .find(|p| p.value().name() == "table");
                 if closest.map(|t| t.id()) != Some(table.id()) {
                     continue;
                 }
@@ -329,8 +418,10 @@ fn parse_javtc(table: ElementRef<'_>) -> Vec<Course> {
                     continue;
                 }
                 if !named
-                    && !(fields[2].starts_with("课程名称：") && fields[3].starts_with("授课教师：")
-                        && fields[5].starts_with("上课周次：") && fields[6].starts_with("开课地点："))
+                    && !(fields[2].starts_with("课程名称：")
+                        && fields[3].starts_with("授课教师：")
+                        && fields[5].starts_with("上课周次：")
+                        && fields[6].starts_with("开课地点："))
                 {
                     continue;
                 }
@@ -340,8 +431,19 @@ fn parse_javtc(table: ElementRef<'_>) -> Vec<Course> {
                 }
                 let teacher = after_last(&fields[3], "授课教师：");
                 let room = after_last(&fields[6], "开课地点：");
-                for (start, end, parity) in school_week_ranges(&after_last(&fields[5], "上课周次："), false) {
-                    let mut course = Course::new(&name, &room, &teacher, day, pair * 2 + 1, pair * 2 + 2, start, end);
+                for (start, end, parity) in
+                    school_week_ranges(&after_last(&fields[5], "上课周次："), false)
+                {
+                    let mut course = Course::new(
+                        &name,
+                        &room,
+                        &teacher,
+                        day,
+                        pair * 2 + 1,
+                        pair * 2 + 2,
+                        start,
+                        end,
+                    );
                     course.course_type = parity;
                     output.push(course);
                 }
@@ -360,21 +462,31 @@ fn parse_hitsz(source: &str) -> Vec<Course> {
         .into_iter()
         .map(|body| {
             let named = has_class(body, "ivu-table-tbody")
-                || ch::parents(body).iter().any(|p| has_class(*p, "ivu-table-tbody"));
+                || ch::parents(body)
+                    .iter()
+                    .any(|p| has_class(*p, "ivu-table-tbody"));
             (body.id(), named)
         })
         .collect();
     let mut layouts = String::from("<div>");
     for (id, named) in bodies {
         let el = ElementRef::wrap(doc.tree.get(id).expect("tbody node")).expect("tbody element");
-        layouts.push_str(if named { "<table class=\"ivu-table-tbody\">" } else { "<table>" });
+        layouts.push_str(if named {
+            "<table class=\"ivu-table-tbody\">"
+        } else {
+            "<table>"
+        });
         layouts.push_str(&el.html());
         layouts.push_str("</table>");
         doc.tree.get_mut(id).expect("tbody node").detach();
     }
     layouts.push_str("</div>");
     let layouts_doc = Html::parse_fragment(&layouts);
-    course_table_candidates(layouts_doc.root_element(), Some("table.ivu-table-tbody"), hitsz_table)
+    course_table_candidates(
+        layouts_doc.root_element(),
+        Some("table.ivu-table-tbody"),
+        hitsz_table,
+    )
 }
 
 /// hitszTable(:162-197): 命名表/命名卡免严格形态校验; 理论课四字段
@@ -383,7 +495,11 @@ fn hitsz_table(table: ElementRef<'_>) -> Vec<Course> {
     let mut output = Vec::new();
     let table_rows = rows(table);
     let named_body = has_class(table, "ivu-table-tbody");
-    if !named_body && table_rows.iter().any(|row| cells(*row).iter().any(|td| is_merged(*td))) {
+    if !named_body
+        && table_rows
+            .iter()
+            .any(|row| cells(*row).iter().any(|td| is_merged(*td)))
+    {
         return Vec::new();
     }
     let bracket = c::java_regex(r"\[([^]]*)]");
@@ -398,7 +514,10 @@ fn hitsz_table(table: ElementRef<'_>) -> Vec<Course> {
                 if !named_card && !ch::children(card).is_empty() {
                     continue;
                 }
-                if ch::parents(card).iter().any(|p| has_class(*p, "ivu-card-body")) {
+                if ch::parents(card)
+                    .iter()
+                    .any(|p| has_class(*p, "ivu-card-body"))
+                {
                     continue;
                 }
                 let fields = split_char(&ch::text(card), ' ');
@@ -415,8 +534,16 @@ fn hitsz_table(table: ElementRef<'_>) -> Vec<Course> {
                 if bracket_values.len() < 2 {
                     continue;
                 }
-                let node_text = if lab { bracket_values[0].clone() } else { fields[fields.len() - 1].clone() };
-                let week_text = if lab { bracket_values[bracket_values.len() - 1].clone() } else { bracket_values[0].clone() };
+                let node_text = if lab {
+                    bracket_values[0].clone()
+                } else {
+                    fields[fields.len() - 1].clone()
+                };
+                let week_text = if lab {
+                    bracket_values[bracket_values.len() - 1].clone()
+                } else {
+                    bracket_values[0].clone()
+                };
                 if !named_body || !named_card {
                     if c::match_entire(r"\[[^\[\]]+]\[[^\[\]]*]", timing).is_none()
                         || !week_text.contains('周')
@@ -425,10 +552,16 @@ fn hitsz_table(table: ElementRef<'_>) -> Vec<Course> {
                     {
                         continue;
                     }
-                    if lab && (fields.len() != 3 || c::match_entire(r"\[([^]]*)]", &fields[fields.len() - 1]).is_none()) {
+                    if lab
+                        && (fields.len() != 3
+                            || c::match_entire(r"\[([^]]*)]", &fields[fields.len() - 1]).is_none())
+                    {
                         continue;
                     }
-                    if !lab && (fields.len() != 4 || c::match_entire(r"\[([^]]*)]", &fields[1]).is_none()) {
+                    if !lab
+                        && (fields.len() != 4
+                            || c::match_entire(r"\[([^]]*)]", &fields[1]).is_none())
+                    {
                         continue;
                     }
                 }
@@ -446,11 +579,15 @@ fn hitsz_table(table: ElementRef<'_>) -> Vec<Course> {
                 let teacher = if lab {
                     String::new()
                 } else {
-                    fields.get(fields.len() - 3).map(|f| remove_surrounding(f, "[", "]")).unwrap_or_default()
+                    fields
+                        .get(fields.len() - 3)
+                        .map(|f| remove_surrounding(f, "[", "]"))
+                        .unwrap_or_default()
                 };
                 for (start, end, parity) in school_week_ranges(&week_text, false) {
                     for &(first, last) in &nodes {
-                        let mut course = Course::new(&fields[0], &room, &teacher, day, first, last, start, end);
+                        let mut course =
+                            Course::new(&fields[0], &room, &teacher, day, first, last, start, end);
                         course.course_type = parity;
                         output.push(course);
                     }

@@ -10,12 +10,11 @@ use sleepy_app::screens::schedule::header::{
     adaptive_font_for_preview, clamp_hanging, header_label_text, hide_time_font_scale,
     ink_union_placement, legacy_axis_x, legacy_centered_column_px, legacy_column_vertical_fit,
     legacy_column_width_dp, legacy_dash_column_px, legacy_line_width_dp, legacy_row_offsets,
-    legacy_time_width_dp, legacy_vertical_fit, normalize_header_layout,
-    normalize_time_alignment, period_full_label, period_label, period_range,
-    solve_column_placement, solve_placement, three_line_guard_scale, three_line_width_dp,
-    AdaptiveFont, LegacyDashRowInk, PeriodHeaderMetrics, RowConstraint, BASE_LABEL_SP,
-    BASE_TIME_SP, MAX_LABEL_SP, MAX_TIME_SP, MIN_LABEL_SP, MIN_TIME_SP,
-    PERIOD_HEADER_CARD_PAD_DP,
+    legacy_time_width_dp, legacy_vertical_fit, normalize_header_layout, normalize_time_alignment,
+    period_full_label, period_label, period_range, solve_column_placement, solve_placement,
+    three_line_guard_scale, three_line_width_dp, AdaptiveFont, LegacyDashRowInk,
+    PeriodHeaderMetrics, RowConstraint, BASE_LABEL_SP, BASE_TIME_SP, MAX_LABEL_SP, MAX_TIME_SP,
+    MIN_LABEL_SP, MIN_TIME_SP, PERIOD_HEADER_CARD_PAD_DP,
 };
 use sleepy_core::prefs::keys::{
     KEY_PERIOD_HEADER_HANGING, KEY_PERIOD_HEADER_HIDE_TIME, KEY_PERIOD_HEADER_LAYOUT,
@@ -34,10 +33,11 @@ fn near(a: f32, b: f32) {
 
 #[test]
 fn formatter_five_styles_produce_distinct_labels() {
-    let labels: std::collections::HashSet<String> = ["arabic", "chinese", "financial", "circled", "roman"]
-        .iter()
-        .map(|s| period_label(1, s))
-        .collect();
+    let labels: std::collections::HashSet<String> =
+        ["arabic", "chinese", "financial", "circled", "roman"]
+            .iter()
+            .map(|s| period_label(1, s))
+            .collect();
     assert_eq!(5, labels.len());
     assert_ne!("1", period_label(1, "chinese"));
 }
@@ -115,7 +115,10 @@ fn period_header_pref_key_literals_are_locked() {
     assert_eq!("period_header_hanging", KEY_PERIOD_HEADER_HANGING);
     assert_eq!("period_header_show_x", KEY_PERIOD_HEADER_SHOW_X);
     assert_eq!("period_header_hide_time", KEY_PERIOD_HEADER_HIDE_TIME);
-    assert_eq!("period_header_time_alignment", KEY_PERIOD_HEADER_TIME_ALIGNMENT);
+    assert_eq!(
+        "period_header_time_alignment",
+        KEY_PERIOD_HEADER_TIME_ALIGNMENT
+    );
 }
 
 #[test]
@@ -145,7 +148,12 @@ fn hanging_clamps_to_minus_one_plus_one() {
 // ===== PeriodHeaderMetrics / solvePlacement(LayoutModelTest) =====
 
 fn metrics() -> PeriodHeaderMetrics {
-    PeriodHeaderMetrics { start_width: 40.0, end_width: 36.0, label_width: 28.0, show_x: false }
+    PeriodHeaderMetrics {
+        start_width: 40.0,
+        end_width: 36.0,
+        label_width: 28.0,
+        show_x: false,
+    }
 }
 
 #[test]
@@ -204,11 +212,21 @@ fn zero_hanging_centers_label_on_time_block_center() {
 // ===== solveColumnPlacement(PeriodHeaderColumnUniformPlacementTest) =====
 
 fn wide_row() -> PeriodHeaderMetrics {
-    PeriodHeaderMetrics { start_width: 34.0, end_width: 34.0, label_width: 60.0, show_x: false }
+    PeriodHeaderMetrics {
+        start_width: 34.0,
+        end_width: 34.0,
+        label_width: 60.0,
+        show_x: false,
+    }
 }
 
 fn narrow_row() -> PeriodHeaderMetrics {
-    PeriodHeaderMetrics { start_width: 30.0, end_width: 30.0, label_width: 16.0, show_x: false }
+    PeriodHeaderMetrics {
+        start_width: 30.0,
+        end_width: 30.0,
+        label_width: 16.0,
+        show_x: false,
+    }
 }
 
 #[test]
@@ -288,7 +306,11 @@ fn preview_and_grid_use_the_same_font_for_the_same_card() {
     let grid = adaptive_font_for_column(
         240.0,
         52.0,
-        &[RowConstraint { ink_width_sp: 86.0, time_max_width_sp: 58.0, label_width_sp: 72.0 }],
+        &[RowConstraint {
+            ink_width_sp: 86.0,
+            time_max_width_sp: 58.0,
+            label_width_sp: 72.0,
+        }],
     );
     near(preview.time_size, grid.time_size);
     near(preview.label_size, grid.label_size);
@@ -331,7 +353,9 @@ fn extreme_tiny_card_shrinks_proportionally_not_floored() {
 
 #[test]
 fn three_rows_never_overlap_for_any_card_height() {
-    for h in [14.0f32, 18.0, 22.0, 26.0, 30.0, 36.0, 44.0, 52.0, 60.0, 80.0, 96.0] {
+    for h in [
+        14.0f32, 18.0, 22.0, 26.0, 30.0, 36.0, 44.0, 52.0, 60.0, 80.0, 96.0,
+    ] {
         let v = adaptive_font_compute(200.0, h, 0.0, 0.0, 0.0);
         let occupied = v.time_size * 2.5 + v.label_size * 1.25;
         assert!(occupied <= h + 0.001, "h={h}: occupied={occupied}");
@@ -379,8 +403,16 @@ fn column_picks_widest_row_to_decide_label_size() {
         240.0,
         52.0,
         &[
-            RowConstraint { ink_width_sp: 80.0, time_max_width_sp: 58.0, label_width_sp: 72.0 },
-            RowConstraint { ink_width_sp: 120.0, time_max_width_sp: 58.0, label_width_sp: 90.0 },
+            RowConstraint {
+                ink_width_sp: 80.0,
+                time_max_width_sp: 58.0,
+                label_width_sp: 72.0,
+            },
+            RowConstraint {
+                ink_width_sp: 120.0,
+                time_max_width_sp: 58.0,
+                label_width_sp: 90.0,
+            },
         ],
     );
     let widest = adaptive_font_compute(240.0, 52.0, 120.0, 58.0, 90.0);
@@ -398,10 +430,16 @@ fn empty_column_font_falls_back_to_preview_formula() {
 
 #[test]
 fn line_height_sp_is_max_of_box_and_gradient() {
-    let f = AdaptiveFont { time_size: 14.0, label_size: 16.0 };
+    let f = AdaptiveFont {
+        time_size: 14.0,
+        label_size: 16.0,
+    };
     // max(14×1.25, 14+1) = max(17.5, 15) = 17.5
     near(17.5, f.line_height_sp());
-    let small = AdaptiveFont { time_size: 2.0, label_size: 3.0 };
+    let small = AdaptiveFont {
+        time_size: 2.0,
+        label_size: 3.0,
+    };
     // max(2.5, 3) = 3
     near(3.0, small.line_height_sp());
 }
@@ -424,11 +462,25 @@ fn legacy_column_width_is_the_widest_measured_row() {
 // ===== legacyDashColumnPx(LegacyDashColumnGeometryTest) =====
 
 fn row_a() -> LegacyDashRowInk {
-    LegacyDashRowInk { label_px: 16.0, time_left_px: 30.0, dash_px: 0.0, time_right_px: 30.0, label_height_px: 0.0, time_height_px: 0.0 }
+    LegacyDashRowInk {
+        label_px: 16.0,
+        time_left_px: 30.0,
+        dash_px: 0.0,
+        time_right_px: 30.0,
+        label_height_px: 0.0,
+        time_height_px: 0.0,
+    }
 }
 
 fn row_b() -> LegacyDashRowInk {
-    LegacyDashRowInk { label_px: 80.0, time_left_px: 20.0, dash_px: 0.0, time_right_px: 45.0, label_height_px: 0.0, time_height_px: 0.0 }
+    LegacyDashRowInk {
+        label_px: 80.0,
+        time_left_px: 20.0,
+        dash_px: 0.0,
+        time_right_px: 45.0,
+        label_height_px: 0.0,
+        time_height_px: 0.0,
+    }
 }
 
 #[test]
@@ -448,7 +500,10 @@ fn label_centers_on_shared_dash_axis() {
     let rows = [row_a(), row_b()];
     let g = legacy_dash_column_px(&rows, 3.0);
     for (i, row) in rows.iter().enumerate() {
-        near(g.dash_center_x, g.placements[i].label_left + row.label_px / 2.0);
+        near(
+            g.dash_center_x,
+            g.placements[i].label_left + row.label_px / 2.0,
+        );
     }
 }
 
@@ -459,7 +514,10 @@ fn widest_row_keeps_padding_margin_on_both_sides() {
     near(3.0 + 40.0, g.dash_center_x);
     near(40.0 + 45.0 + 6.0, g.column_width_px);
     near(3.0, g.placements[1].label_left);
-    near(g.column_width_px - 3.0, g.dash_center_x + rows[1].dash_px + rows[1].time_right_px);
+    near(
+        g.column_width_px - 3.0,
+        g.dash_center_x + rows[1].dash_px + rows[1].time_right_px,
+    );
 }
 
 #[test]
@@ -485,8 +543,22 @@ fn empty_dash_column_returns_zero_geometry() {
 #[test]
 fn column_width_accommodates_full_time_string_including_dash() {
     let rows = [
-        LegacyDashRowInk { label_px: 16.0, time_left_px: 30.0, dash_px: 6.0, time_right_px: 30.0, label_height_px: 0.0, time_height_px: 0.0 },
-        LegacyDashRowInk { label_px: 60.0, time_left_px: 32.0, dash_px: 6.0, time_right_px: 45.0, label_height_px: 0.0, time_height_px: 0.0 },
+        LegacyDashRowInk {
+            label_px: 16.0,
+            time_left_px: 30.0,
+            dash_px: 6.0,
+            time_right_px: 30.0,
+            label_height_px: 0.0,
+            time_height_px: 0.0,
+        },
+        LegacyDashRowInk {
+            label_px: 60.0,
+            time_left_px: 32.0,
+            dash_px: 6.0,
+            time_right_px: 45.0,
+            label_height_px: 0.0,
+            time_height_px: 0.0,
+        },
     ];
     let g = legacy_dash_column_px(&rows, 3.0);
     near(3.0 + 35.0, g.dash_center_x);
@@ -507,8 +579,22 @@ fn column_width_accommodates_full_time_string_including_dash() {
 #[test]
 fn centers_complete_time_range_and_period_label_on_same_axis() {
     let rows = [
-        LegacyDashRowInk { label_px: 20.0, time_left_px: 30.0, dash_px: 6.0, time_right_px: 36.0, label_height_px: 0.0, time_height_px: 0.0 },
-        LegacyDashRowInk { label_px: 54.0, time_left_px: 32.0, dash_px: 6.0, time_right_px: 30.0, label_height_px: 0.0, time_height_px: 0.0 },
+        LegacyDashRowInk {
+            label_px: 20.0,
+            time_left_px: 30.0,
+            dash_px: 6.0,
+            time_right_px: 36.0,
+            label_height_px: 0.0,
+            time_height_px: 0.0,
+        },
+        LegacyDashRowInk {
+            label_px: 54.0,
+            time_left_px: 32.0,
+            dash_px: 6.0,
+            time_right_px: 30.0,
+            label_height_px: 0.0,
+            time_height_px: 0.0,
+        },
     ];
     let g = legacy_centered_column_px(&rows, 4.0);
     near(g.column_width_px / 2.0, g.dash_center_x);
@@ -535,7 +621,14 @@ fn empty_centered_column_returns_zero_geometry() {
 // ===== legacyVerticalFit / legacyColumnVerticalFit(LegacyDashVerticalFitTest) =====
 
 fn vrow() -> LegacyDashRowInk {
-    LegacyDashRowInk { label_px: 20.0, time_left_px: 30.0, dash_px: 6.0, time_right_px: 30.0, label_height_px: 14.0, time_height_px: 13.0 }
+    LegacyDashRowInk {
+        label_px: 20.0,
+        time_left_px: 30.0,
+        dash_px: 6.0,
+        time_right_px: 30.0,
+        label_height_px: 14.0,
+        time_height_px: 13.0,
+    }
 }
 
 #[test]
@@ -566,7 +659,11 @@ fn vertical_fit_floors_scale_at_min_scale() {
 #[test]
 fn vertical_fit_degrades_to_width_when_heights_unmeasured() {
     // 高度 0 → labelH=labelPx=20, timeH=30+6+30=66 → union 86。
-    let row = LegacyDashRowInk { label_height_px: 0.0, time_height_px: 0.0, ..vrow() };
+    let row = LegacyDashRowInk {
+        label_height_px: 0.0,
+        time_height_px: 0.0,
+        ..vrow()
+    };
     let fit = legacy_vertical_fit(&row, 86.0, 0.6);
     near(1.0, fit.font_scale);
     near(0.0, fit.label_top_px);
@@ -585,7 +682,10 @@ fn vertical_fit_zero_inputs_return_identity() {
 fn column_uses_widest_row_for_scale() {
     let rows = [
         vrow(),
-        LegacyDashRowInk { label_px: 80.0, ..vrow() },
+        LegacyDashRowInk {
+            label_px: 80.0,
+            ..vrow()
+        },
     ];
     let col = legacy_column_vertical_fit(&rows, 27.0, 0.6, 0.0);
     near(1.0, col.font_scale);
@@ -594,7 +694,13 @@ fn column_uses_widest_row_for_scale() {
 
 #[test]
 fn column_shrinks_to_tightest_row() {
-    let rows = [vrow(), LegacyDashRowInk { label_px: 80.0, ..vrow() }];
+    let rows = [
+        vrow(),
+        LegacyDashRowInk {
+            label_px: 80.0,
+            ..vrow()
+        },
+    ];
     let col = legacy_column_vertical_fit(&rows, 20.0, 0.6, 0.0);
     near(20.0 / 27.0, col.font_scale);
 }
@@ -670,19 +776,34 @@ fn legacy_line_width_uses_dash_column_plus_double_pad() {
 fn legacy_time_width_hide_time_collapses_to_label_with_36_floor() {
     let rows = [row_a(), row_b()];
     // hideTime: max label 80 → 80+6=86 > 36。
-    near(86.0, legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, true, false));
+    near(
+        86.0,
+        legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, true, false),
+    );
     // 短标签 → 36×scale 下限。
-    near(36.0, legacy_time_width_dp(&[10.0], &rows, 1.0, 1.0, true, false));
-    near(72.0, legacy_time_width_dp(&[10.0], &rows, 2.0, 1.0, true, false));
+    near(
+        36.0,
+        legacy_time_width_dp(&[10.0], &rows, 1.0, 1.0, true, false),
+    );
+    near(
+        72.0,
+        legacy_time_width_dp(&[10.0], &rows, 2.0, 1.0, true, false),
+    );
 }
 
 #[test]
 fn legacy_time_width_center_time_uses_centered_column() {
     let rows = [row_a(), row_b()];
     // centered: halfExtent = max(8,30,40,32.5)=40 → width 80 → +6。
-    near(86.0, legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, false, true));
+    near(
+        86.0,
+        legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, false, true),
+    );
     // dash 模式走 legacyLineWidthDp。
-    near(91.0, legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, false, false));
+    near(
+        91.0,
+        legacy_time_width_dp(&[16.0, 80.0], &rows, 1.0, 1.0, false, false),
+    );
 }
 
 // ===== 三行守卫 / hideTime 单行 / ink union(CellContent 决策面) =====
@@ -727,7 +848,14 @@ fn ink_union_recenters_offsets_and_clamps_width() {
 
 #[test]
 fn legacy_axis_defaults_to_row_extent_or_card_center() {
-    let row = LegacyDashRowInk { label_px: 16.0, time_left_px: 30.0, dash_px: 6.0, time_right_px: 30.0, label_height_px: 0.0, time_height_px: 0.0 };
+    let row = LegacyDashRowInk {
+        label_px: 16.0,
+        time_left_px: 30.0,
+        dash_px: 6.0,
+        time_right_px: 30.0,
+        label_height_px: 0.0,
+        time_height_px: 0.0,
+    };
     // dash 模式: max(label/2, timeLeft+dash/2) = max(8, 33) = 33。
     near(33.0, legacy_axis_x(&row, false, 200.0));
     // center 模式: 卡宽一半。
@@ -736,7 +864,14 @@ fn legacy_axis_defaults_to_row_extent_or_card_center() {
 
 #[test]
 fn legacy_row_offsets_put_dash_glyph_or_string_center_on_axis() {
-    let row = LegacyDashRowInk { label_px: 16.0, time_left_px: 30.0, dash_px: 6.0, time_right_px: 30.0, label_height_px: 0.0, time_height_px: 0.0 };
+    let row = LegacyDashRowInk {
+        label_px: 16.0,
+        time_left_px: 30.0,
+        dash_px: 6.0,
+        time_right_px: 30.0,
+        label_height_px: 0.0,
+        time_height_px: 0.0,
+    };
     // dash: labelLeft = 33-8 = 25; timeLeft = 33-30-3 = 0。
     let (label_left, time_left) = legacy_row_offsets(&row, 33.0, false);
     near(25.0, label_left);

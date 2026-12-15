@@ -62,15 +62,23 @@ fn parse_jnu(source: &str) -> Vec<Course> {
     let boundary_re = c::java_regex(r"(?i)</html\s*>");
     let boundary = boundary_re.find(source).ok().flatten();
     let remainder = boundary.map(|m| &source[m.end()..]).unwrap_or("");
-    let document = if c::is_blank(remainder) { source } else { remainder };
+    let document = if c::is_blank(remainder) {
+        source
+    } else {
+        remainder
+    };
     if let Some(end) = boundary_re.find(document).ok().flatten() {
         if !c::is_blank(&document[end.end()..]) {
             return Vec::new();
         }
     }
     let doc = Html::parse_document(document);
-    let Some(report) = c::by_id(doc.root_element(), "oReportCell") else { return Vec::new() };
-    let Some(table) = c::element_select_first(report, ".a8") else { return Vec::new() };
+    let Some(report) = c::by_id(doc.root_element(), "oReportCell") else {
+        return Vec::new();
+    };
+    let Some(table) = c::element_select_first(report, ".a8") else {
+        return Vec::new();
+    };
     let rows = c::element_select(table, "tr");
     if rows.len() < 10 {
         return Vec::new();
@@ -93,8 +101,12 @@ fn parse_jnu(source: &str) -> Vec<Course> {
             let (start_week, end_week) = match &weeks {
                 None => (1, 18),
                 Some((_, groups, _, _)) => {
-                    let Some(start) = c::to_int(&groups[1]) else { continue };
-                    let Some(end) = c::to_int(&groups[2]) else { continue };
+                    let Some(start) = c::to_int(&groups[1]) else {
+                        continue;
+                    };
+                    let Some(end) = c::to_int(&groups[2]) else {
+                        continue;
+                    };
                     (start, end)
                 }
             };
@@ -115,7 +127,16 @@ fn parse_jnu(source: &str) -> Vec<Course> {
                 after_last(before_last(&text, " "), " ").to_string()
             };
             let name = before_last(after_first(&text, "课程："), "(").to_string();
-            let course = Course::new(&name, &room, "", day_index as i32 + 1, node, node, start_week, end_week);
+            let course = Course::new(
+                &name,
+                &room,
+                "",
+                day_index as i32 + 1,
+                node,
+                node,
+                start_week,
+                end_week,
+            );
             let mut course = course;
             course.course_type = parity;
             // 相邻同课合并: 除 endNode == startNode-1 外全字段相等才扩展。
@@ -142,7 +163,9 @@ fn parse_jnu(source: &str) -> Vec<Course> {
 /// parseSwust(:55-76): UICourseTable tbody 物理行号 + 末七列; 无独立教师字段。
 fn parse_swust(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(body) = crate::html::select_first(&doc, ".UICourseTable tbody") else { return Vec::new() };
+    let Some(body) = crate::html::select_first(&doc, ".UICourseTable tbody") else {
+        return Vec::new();
+    };
     let mut output = Vec::new();
     for (index, row) in c::element_select(body, "tr").iter().enumerate() {
         let cells = c::element_select(*row, "td");
@@ -152,16 +175,23 @@ fn parse_swust(source: &str) -> Vec<Course> {
         let last_seven = &cells[cells.len() - 7..];
         for (column, cell) in last_seven.iter().enumerate() {
             for lecture in c::element_select(*cell, ".lecture") {
-                let name = c::trim(&c::elements_text(&c::element_select(lecture, ".course"))).to_string();
-                let room = c::trim(&c::elements_text(&c::element_select(lecture, ".place"))).to_string();
-                let week_raw = c::trim(&c::elements_text(&c::element_select(lecture, ".week"))).to_string();
+                let name =
+                    c::trim(&c::elements_text(&c::element_select(lecture, ".course"))).to_string();
+                let room =
+                    c::trim(&c::elements_text(&c::element_select(lecture, ".place"))).to_string();
+                let week_raw =
+                    c::trim(&c::elements_text(&c::element_select(lecture, ".week"))).to_string();
                 let weeks_text = c::trim(week_raw.split('(').next().unwrap_or("")).to_string();
                 if c::match_entire(r"\d+(?:-\d+)?", &weeks_text).is_none() {
                     continue;
                 }
                 let weeks: Vec<&str> = weeks_text.split('-').collect();
-                let Some(start) = weeks.first().and_then(|s| c::to_int(c::trim(s))) else { continue };
-                let Some(end) = weeks.last().and_then(|s| c::to_int(c::trim(s))) else { continue };
+                let Some(start) = weeks.first().and_then(|s| c::to_int(c::trim(s))) else {
+                    continue;
+                };
+                let Some(end) = weeks.last().and_then(|s| c::to_int(c::trim(s))) else {
+                    continue;
+                };
                 output.push(Course::new(
                     &name,
                     &room,

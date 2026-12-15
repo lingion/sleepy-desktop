@@ -5,8 +5,8 @@
 use sleepy_app::shell::layout::{
     dock_bottom_inset, effective_right_tab, is_split, rail_items, split_geometry, split_panes,
     RailItem, CARD_CORNER_RADIUS, COMBINED_CAPSULE_HEIGHT, COMBINED_CAPSULE_WIDTH,
-    DOCK_BOTTOM_FLOAT, DOCK_CAPSULE_HEIGHT, GUTTER_WIDTH, HALF_SPACING,
-    OUTER_PADDING_HORIZONTAL, OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
+    DOCK_BOTTOM_FLOAT, DOCK_CAPSULE_HEIGHT, GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL,
+    OUTER_PADDING_VERTICAL, SPLIT_MIN_WIDTH,
 };
 use sleepy_app::shell::tabs::Tab;
 
@@ -93,7 +93,11 @@ fn rail_items_order_is_always_today_manage_mine_with_combined_at_current() {
     ] {
         let items = rail_items(current);
         let tabs: Vec<Tab> = items.iter().map(|item| item.tab()).collect();
-        assert_eq!(tabs, vec![Tab::Today, Tab::Manage, Tab::Mine], "current={current:?}");
+        assert_eq!(
+            tabs,
+            vec![Tab::Today, Tab::Manage, Tab::Mine],
+            "current={current:?}"
+        );
         for (idx, item) in items.iter().enumerate() {
             if idx == combined_position {
                 assert!(
@@ -102,7 +106,13 @@ fn rail_items_order_is_always_today_manage_mine_with_combined_at_current() {
                 );
             } else {
                 assert!(
-                    matches!(item, RailItem::Plain { selected: false, .. }),
+                    matches!(
+                        item,
+                        RailItem::Plain {
+                            selected: false,
+                            ..
+                        }
+                    ),
                     "current={current:?} idx={idx} 应为普通未选项"
                 );
             }

@@ -33,18 +33,66 @@ pub fn element_select_first<'a>(el: ElementRef<'a>, selector: &str) -> Option<El
 fn is_block(tag: &str) -> bool {
     matches!(
         tag,
-        "html" | "head" | "body" | "section" | "nav" | "aside" | "header" | "footer"
-            | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "pre"
-            | "div" | "blockquote" | "hr" | "address" | "figure" | "figcaption"
-            | "form" | "fieldset" | "dl" | "dt" | "dd" | "li" | "table" | "caption"
-            | "thead" | "tfoot" | "tbody" | "colgroup" | "col" | "tr" | "th" | "td"
-            | "details" | "menu" | "article" | "main" | "center" | "dir" | "listing"
-            | "script" | "style" | "title" | "noscript"
+        "html"
+            | "head"
+            | "body"
+            | "section"
+            | "nav"
+            | "aside"
+            | "header"
+            | "footer"
+            | "p"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "ul"
+            | "ol"
+            | "pre"
+            | "div"
+            | "blockquote"
+            | "hr"
+            | "address"
+            | "figure"
+            | "figcaption"
+            | "form"
+            | "fieldset"
+            | "dl"
+            | "dt"
+            | "dd"
+            | "li"
+            | "table"
+            | "caption"
+            | "thead"
+            | "tfoot"
+            | "tbody"
+            | "colgroup"
+            | "col"
+            | "tr"
+            | "th"
+            | "td"
+            | "details"
+            | "menu"
+            | "article"
+            | "main"
+            | "center"
+            | "dir"
+            | "listing"
+            | "script"
+            | "style"
+            | "title"
+            | "noscript"
     )
 }
 
 fn last_char_is_whitespace(accum: &str) -> bool {
-    accum.chars().last().map(char::is_whitespace).unwrap_or(false)
+    accum
+        .chars()
+        .last()
+        .map(char::is_whitespace)
+        .unwrap_or(false)
 }
 
 /// Jsoup StringUtil.appendNormalisedWhitespace: 空白串折叠为单空格,
@@ -73,24 +121,22 @@ pub fn text(el: ElementRef<'_>) -> String {
     // traverse 首个边是 Edge::Open(el 自身); Jsoup text() 同样含自身(head 时 accum 为空不补)。
     while let Some(edge) = traverse.next() {
         match edge {
-            ego_tree::iter::Edge::Open(node) => {
-                match node.value() {
-                    scraper::node::Node::Text(t) => {
-                        let strip = last_char_is_whitespace(&accum);
-                        append_normalised(&mut accum, &t.text, strip);
-                    }
-                    scraper::node::Node::Element(e) => {
-                        let tag = e.name();
-                        if !accum.is_empty()
-                            && (is_block(tag) || tag == "br")
-                            && !last_char_is_whitespace(&accum)
-                        {
-                            accum.push(' ');
-                        }
-                    }
-                    _ => {}
+            ego_tree::iter::Edge::Open(node) => match node.value() {
+                scraper::node::Node::Text(t) => {
+                    let strip = last_char_is_whitespace(&accum);
+                    append_normalised(&mut accum, &t.text, strip);
                 }
-            }
+                scraper::node::Node::Element(e) => {
+                    let tag = e.name();
+                    if !accum.is_empty()
+                        && (is_block(tag) || tag == "br")
+                        && !last_char_is_whitespace(&accum)
+                    {
+                        accum.push(' ');
+                    }
+                }
+                _ => {}
+            },
             ego_tree::iter::Edge::Close(_) => {}
         }
     }

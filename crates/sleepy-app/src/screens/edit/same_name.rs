@@ -39,12 +39,18 @@ impl SameNameCoursePrompt {
 
     /// 「改名」副产物(:1086-1089): 光标回课名框 + 键盘回来。
     pub fn rename_effect() -> RenameEffect {
-        RenameEffect { request_name_focus: true, show_keyboard: true }
+        RenameEffect {
+            request_name_focus: true,
+            show_keyboard: true,
+        }
     }
 
     /// 「在同名课程基础上修改」不拉键盘(:1095-1101)。
     pub fn modify_effect() -> RenameEffect {
-        RenameEffect { request_name_focus: false, show_keyboard: false }
+        RenameEffect {
+            request_name_focus: false,
+            show_keyboard: false,
+        }
     }
 
     /// 读屏标记挂提示文字自己身上, 不带上按钮(:1074-1080)。

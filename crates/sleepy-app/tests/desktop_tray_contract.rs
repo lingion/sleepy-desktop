@@ -1,15 +1,17 @@
 //! desktop-1 托盘菜单模型契约 (桌面新增能力, DESIGN.md:141:
 //! 托盘三动作 = 显示主窗/今日速览/退出)。纯逻辑, tray-icon 接线归平台壳。
 
-use sleepy_app::desktop::tray::{
-    menu_items, TrayAction, TrayMenuItem, TrayOutcome, TrayState,
-};
+use sleepy_app::desktop::tray::{menu_items, TrayAction, TrayMenuItem, TrayOutcome, TrayState};
 
 #[test]
 fn menu_order_is_always_show_main_today_overview_quit() {
     let items = menu_items();
     assert_eq!(
-        vec![TrayAction::ShowMainWindow, TrayAction::TodayOverview, TrayAction::Quit],
+        vec![
+            TrayAction::ShowMainWindow,
+            TrayAction::TodayOverview,
+            TrayAction::Quit
+        ],
         items.iter().map(|i| i.action).collect::<Vec<_>>()
     );
 }
@@ -17,7 +19,10 @@ fn menu_order_is_always_show_main_today_overview_quit() {
 #[test]
 fn menu_labels_are_the_design_chinese_wording() {
     let items: Vec<TrayMenuItem> = menu_items().to_vec();
-    assert_eq!(vec!["显示主窗", "今日速览", "退出"], items.iter().map(|i| i.label).collect::<Vec<_>>());
+    assert_eq!(
+        vec!["显示主窗", "今日速览", "退出"],
+        items.iter().map(|i| i.label).collect::<Vec<_>>()
+    );
 }
 
 #[test]

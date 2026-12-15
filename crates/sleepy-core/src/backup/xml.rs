@@ -71,7 +71,9 @@ pub fn parse(xml: &str) -> Result<Document, &'static str> {
     while pos < bytes.len() {
         if bytes[pos] == b'<' {
             if xml[pos..].starts_with("<?") {
-                let end = xml[pos..].find("?>").ok_or("unterminated processing instruction")?;
+                let end = xml[pos..]
+                    .find("?>")
+                    .ok_or("unterminated processing instruction")?;
                 pos += end + 2;
             } else if xml[pos..].starts_with("<!--") {
                 let end = xml[pos..].find("-->").ok_or("unterminated comment")?;
@@ -88,10 +90,7 @@ pub fn parse(xml: &str) -> Result<Document, &'static str> {
                 let name = xml[pos + 2..end].trim();
                 flush_text(&mut stack, &mut text);
                 // 宽松闭合: 弹到同名元素; 无匹配则忽略 (Jsoup xmlParser 容忍)。
-                if let Some(depth) = stack
-                    .iter()
-                    .rposition(|e| e.tag.eq_ignore_ascii_case(name))
-                {
+                if let Some(depth) = stack.iter().rposition(|e| e.tag.eq_ignore_ascii_case(name)) {
                     while stack.len() > depth + 1 {
                         let done = stack.pop().unwrap();
                         stack.last_mut().unwrap().children.push(Node::Element(done));
@@ -112,10 +111,7 @@ pub fn parse(xml: &str) -> Result<Document, &'static str> {
                 } else {
                     inner
                 };
-                let tag: String = inner
-                    .chars()
-                    .take_while(|c| !c.is_whitespace())
-                    .collect();
+                let tag: String = inner.chars().take_while(|c| !c.is_whitespace()).collect();
                 if tag.is_empty() {
                     return Err("empty tag name");
                 }
@@ -125,7 +121,11 @@ pub fn parse(xml: &str) -> Result<Document, &'static str> {
                     children: Vec::new(),
                 };
                 if self_closing {
-                    stack.last_mut().unwrap().children.push(Node::Element(element));
+                    stack
+                        .last_mut()
+                        .unwrap()
+                        .children
+                        .push(Node::Element(element));
                 } else {
                     stack.push(element);
                 }
@@ -193,7 +193,9 @@ fn decode_entities(text: &str) -> String {
                     _ => entity
                         .strip_prefix('#')
                         .and_then(|num| {
-                            if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) {
+                            if let Some(hex) =
+                                num.strip_prefix('x').or_else(|| num.strip_prefix('X'))
+                            {
                                 u32::from_str_radix(hex, 16).ok()
                             } else {
                                 num.parse::<u32>().ok()

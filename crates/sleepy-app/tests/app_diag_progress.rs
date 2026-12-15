@@ -19,7 +19,13 @@ fn nine_stages_in_baseline_collection_order() {
 
 #[test]
 fn percent_is_done_over_total_clamped() {
-    let p = |done: i32| DiagDumpProgress { stage: DumpStage::ZipAssembly, steps_done: done }.percent();
+    let p = |done: i32| {
+        DiagDumpProgress {
+            stage: DumpStage::ZipAssembly,
+            steps_done: done,
+        }
+        .percent()
+    };
     assert_eq!(p(0), 0);
     assert_eq!(p(4), 44);
     assert_eq!(p(9), 100);
@@ -29,7 +35,10 @@ fn percent_is_done_over_total_clamped() {
 
 #[test]
 fn step_text_counts_from_one_of_nine() {
-    let prog = DiagDumpProgress { stage: DumpStage::ZipAssembly, steps_done: 7 };
+    let prog = DiagDumpProgress {
+        stage: DumpStage::ZipAssembly,
+        steps_done: 7,
+    };
     assert_eq!(prog.step_text("zh-CN"), "步骤 8 / 9");
     assert_eq!(prog.step_text("en"), "Step 8 / 9");
 }
@@ -38,12 +47,27 @@ fn step_text_counts_from_one_of_nine() {
 fn stage_labels_match_baseline_zh_rCN_and_en_verbatim() {
     // zh 口径 = values-zh-rCN(738-746): 差异键 network_replay/resource_replay
     // 用 "≤30秒/≤16秒"(默认 values 为 "≤30s/≤16s", 差异入册)。
-    assert_eq!(DumpStage::NetworkReplay.label("zh-CN"), "网络请求重放（≤30秒）…");
-    assert_eq!(DumpStage::ResourceReplay.label("zh-CN"), "同源资源重取（≤16秒）…");
+    assert_eq!(
+        DumpStage::NetworkReplay.label("zh-CN"),
+        "网络请求重放（≤30秒）…"
+    );
+    assert_eq!(
+        DumpStage::ResourceReplay.label("zh-CN"),
+        "同源资源重取（≤16秒）…"
+    );
     assert_eq!(DumpStage::ZipAssembly.label("zh-CN"), "打包排查全量包…");
-    assert_eq!(DumpStage::NetworkReplay.label("en"), "Replaying network requests (≤30s)…");
-    assert_eq!(DumpStage::ResourceReplay.label("en"), "Re-fetching same-origin resources (≤16s)…");
-    assert_eq!(DumpStage::SaveShare.label("en"), "Saving to Downloads and opening share sheet…");
+    assert_eq!(
+        DumpStage::NetworkReplay.label("en"),
+        "Replaying network requests (≤30s)…"
+    );
+    assert_eq!(
+        DumpStage::ResourceReplay.label("en"),
+        "Re-fetching same-origin resources (≤16s)…"
+    );
+    assert_eq!(
+        DumpStage::SaveShare.label("en"),
+        "Saving to Downloads and opening share sheet…"
+    );
     // 其余 6 段 zh/en 也逐字可解(非裸键)。
     for stage in DumpStage::ALL {
         let zh = stage.label("zh-CN");

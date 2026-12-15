@@ -6,7 +6,17 @@ use sleepy_jw::course::Course;
 use sleepy_jw::parsers::yl::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, from: i32, to: i32, ty: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    from: i32,
+    to: i32,
+    ty: i32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, from, to);
     c.course_type = ty;
     c
@@ -41,9 +51,14 @@ fn yl_reads_course_boxes_fields_and_comma_separated_period_endpoints() {
 fn yl_confidence_and_features_follow_marker_semantics() {
     assert_eq!(0, confidence("<html>plain</html>"));
     assert_eq!(70, confidence("{}"));
-    assert_eq!(90, confidence("<div class='app-components-CourseTimeTable-styles-timeTable-hash'></div>"));
+    assert_eq!(
+        90,
+        confidence("<div class='app-components-CourseTimeTable-styles-timeTable-hash'></div>")
+    );
     assert_eq!(
         vec!["marker=CourseTimeTable-styles-timeTable".to_string()],
-        matched_features("<div class='app-components-CourseTimeTable-styles-timeTable-hash'></div>")
+        matched_features(
+            "<div class='app-components-CourseTimeTable-styles-timeTable-hash'></div>"
+        )
     );
 }

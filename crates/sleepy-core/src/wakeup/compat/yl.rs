@@ -2,7 +2,7 @@
 //! 奕联嵌套课程盒; 首列是节次 gutter(day=0 基下标被 1..7 闸跳过)。
 
 use super::course::JwCourse;
-use super::grammar::{kotlin_trim, java_parse_int};
+use super::grammar::{java_parse_int, kotlin_trim};
 use super::helpers::{ascii_number_runs, distinct_courses, parse_week_tokens};
 use super::html;
 
@@ -19,12 +19,15 @@ pub fn generate(source: &str) -> Vec<JwCourse> {
 
 pub fn parse_yl(source: &str) -> Vec<JwCourse> {
     let doc = scraper::Html::parse_document(source);
-    let Some(table) =
-        html::select_first(&doc, "div[class*=app-components-CourseTimeTable-styles-timeTable]")
-    else {
+    let Some(table) = html::select_first(
+        &doc,
+        "div[class*=app-components-CourseTimeTable-styles-timeTable]",
+    ) else {
         return Vec::new();
     };
-    let Some(body) = html::element_select_first(table, "tbody") else { return Vec::new() };
+    let Some(body) = html::element_select_first(table, "tbody") else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for row in html::element_select(body, "tr") {
         for (day0, cell) in html::children_tagged(row, &["td"]).into_iter().enumerate() {
@@ -32,9 +35,10 @@ pub fn parse_yl(source: &str) -> Vec<JwCourse> {
             if !(1..=7).contains(&day) {
                 continue;
             }
-            for course_box in
-                html::element_select(cell, "div[class*=app-components-CourseTimeTable-styles-courseBox]")
-            {
+            for course_box in html::element_select(
+                cell,
+                "div[class*=app-components-CourseTimeTable-styles-courseBox]",
+            ) {
                 let fields = html::children(course_box);
                 if fields.len() < 5 {
                     continue;
@@ -48,7 +52,9 @@ pub fn parse_yl(source: &str) -> Vec<JwCourse> {
                     .into_iter()
                     .filter_map(java_parse_int)
                     .collect();
-                let Some(&start) = nodes.first() else { continue };
+                let Some(&start) = nodes.first() else {
+                    continue;
+                };
                 let end = *nodes.last().unwrap();
                 if start < 1 || end < start {
                     continue;

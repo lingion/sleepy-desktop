@@ -107,7 +107,10 @@ fn sampling_maps_origin_and_pixel_center_clamp() {
     // LiquidGlassShader.sampling(:221-229):perDp=1/texelsPerDp;
     // uSample=(−origin×perDp, perDp, perDp);uClamp=像素中心 [l+.5,t+.5,r−.5,b−.5]。
     let s = sampling([47.0, 94.0], 2.0, Rect2::new(0.0, 0.0, 100.0, 200.0));
-    assert_eq!(s.map(bits), [-47.0f32 * 0.5, -94.0 * 0.5, 0.5, 0.5, 0.5, 0.5, 99.5, 199.5].map(bits));
+    assert_eq!(
+        s.map(bits),
+        [-47.0f32 * 0.5, -94.0 * 0.5, 0.5, 0.5, 0.5, 0.5, 99.5, 199.5].map(bits)
+    );
 }
 
 #[test]

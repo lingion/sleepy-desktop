@@ -134,7 +134,9 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn get_bool(&self, key: &str, default: bool) -> bool {
-        self.cast_or_panic(key, PrefType::BOOL).map(|v| v.bool).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::BOOL)
+            .map(|v| v.bool)
+            .unwrap_or(default)
     }
 
     fn get_int(&self, key: &str, default: i32) -> i32 {
@@ -144,11 +146,15 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn get_long(&self, key: &str, default: i64) -> i64 {
-        self.cast_or_panic(key, PrefType::LONG).map(|v| v.number).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::LONG)
+            .map(|v| v.number)
+            .unwrap_or(default)
     }
 
     fn get_float(&self, key: &str, default: f32) -> f32 {
-        self.cast_or_panic(key, PrefType::FLOAT).map(|v| v.float).unwrap_or(default)
+        self.cast_or_panic(key, PrefType::FLOAT)
+            .map(|v| v.float)
+            .unwrap_or(default)
     }
 
     fn get_string(&self, key: &str, default: &str) -> String {
@@ -158,7 +164,8 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn get_string_opt(&self, key: &str) -> Option<String> {
-        self.cast_or_panic(key, PrefType::STRING).map(|v| v.string.clone())
+        self.cast_or_panic(key, PrefType::STRING)
+            .map(|v| v.string.clone())
     }
 
     fn get_string_set(&self, key: &str, default: &[&str]) -> Vec<String> {
@@ -184,16 +191,20 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn put_float(&mut self, key: &str, value: f32) {
-        self.entries.insert(key.to_string(), PrefValue::float(value));
+        self.entries
+            .insert(key.to_string(), PrefValue::float(value));
     }
 
     fn put_string(&mut self, key: &str, value: &str) {
-        self.entries.insert(key.to_string(), PrefValue::string(value));
+        self.entries
+            .insert(key.to_string(), PrefValue::string(value));
     }
 
     fn put_string_set(&mut self, key: &str, values: &[&str]) {
-        self.entries
-            .insert(key.to_string(), PrefValue::string_set(values.iter().copied()));
+        self.entries.insert(
+            key.to_string(),
+            PrefValue::string_set(values.iter().copied()),
+        );
     }
 
     fn remove(&mut self, key: &str) {
@@ -400,7 +411,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_today_reminder_enabled(&self) -> bool {
-        self.store.get_bool(KEY_TODAY_REMINDER_ENABLED, DEFAULT_TODAY_REMINDER_ENABLED)
+        self.store
+            .get_bool(KEY_TODAY_REMINDER_ENABLED, DEFAULT_TODAY_REMINDER_ENABLED)
     }
 
     pub fn set_today_reminder_enabled(&mut self, v: bool) {
@@ -408,7 +420,10 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_tomorrow_reminder_enabled(&self) -> bool {
-        self.store.get_bool(KEY_TOMORROW_REMINDER_ENABLED, DEFAULT_TOMORROW_REMINDER_ENABLED)
+        self.store.get_bool(
+            KEY_TOMORROW_REMINDER_ENABLED,
+            DEFAULT_TOMORROW_REMINDER_ENABLED,
+        )
     }
 
     pub fn set_tomorrow_reminder_enabled(&mut self, v: bool) {
@@ -416,7 +431,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_tomorrow_reminder_time(&self) -> String {
-        self.store.get_string(KEY_TOMORROW_REMINDER_TIME, DEFAULT_TOMORROW_REMINDER_TIME)
+        self.store
+            .get_string(KEY_TOMORROW_REMINDER_TIME, DEFAULT_TOMORROW_REMINDER_TIME)
     }
 
     pub fn set_tomorrow_reminder_time(&mut self, time: &str) {
@@ -466,7 +482,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_calendar_import_range(&self) -> String {
-        self.store.get_string(KEY_CALENDAR_IMPORT_RANGE, "NEXT_WEEK")
+        self.store
+            .get_string(KEY_CALENDAR_IMPORT_RANGE, "NEXT_WEEK")
     }
 
     pub fn set_calendar_import_range(&mut self, range: &str) {
@@ -488,7 +505,11 @@ impl<S: PrefsStore> AppPrefs<S> {
     /// None = 日历事件不带普通提醒 (盘上 -1)。
     pub fn get_calendar_reminder_minutes(&self) -> Option<i32> {
         let v = self.store.get_int(KEY_CALENDAR_REMINDER_MINUTES, 15);
-        if v >= 0 { Some(v) } else { None }
+        if v >= 0 {
+            Some(v)
+        } else {
+            None
+        }
     }
 
     pub fn set_calendar_reminder_minutes(&mut self, minutes: Option<i32>) {
@@ -505,18 +526,23 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_calendar_first_alarm_minutes(&self) -> i32 {
-        self.store.get_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, 60).clamp(0, 999)
+        self.store
+            .get_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, 60)
+            .clamp(0, 999)
     }
 
     pub fn set_calendar_first_alarm_minutes(&mut self, minutes: i32) {
-        self.store.put_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, minutes.clamp(0, 999));
+        self.store
+            .put_int(KEY_CALENDAR_FIRST_ALARM_MINUTES, minutes.clamp(0, 999));
     }
 
     // ===== 课前提醒形态 (互斥, legacy 双开关无损迁移) =====
 
     pub fn get_before_class_mode(&self) -> String {
         if self.store.contains(KEY_BEFORE_CLASS_MODE) {
-            return self.store.get_string(KEY_BEFORE_CLASS_MODE, BEFORE_CLASS_MODE_BANNER);
+            return self
+                .store
+                .get_string(KEY_BEFORE_CLASS_MODE, BEFORE_CLASS_MODE_BANNER);
         }
         if self.store.get_bool(KEY_BEFORE_CLASS_FLUID, false) {
             BEFORE_CLASS_MODE_FLUID.to_string()
@@ -547,7 +573,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_before_class_fluid_primary(&self) -> String {
-        self.store.get_string(KEY_BEFORE_CLASS_FLUID_PRIMARY, "room")
+        self.store
+            .get_string(KEY_BEFORE_CLASS_FLUID_PRIMARY, "room")
     }
 
     pub fn set_before_class_fluid_primary(&mut self, value: &str) {
@@ -595,7 +622,11 @@ impl<S: PrefsStore> AppPrefs<S> {
     // ===== 应用材质 (ui_style 单一真相源, dock_theme 停写只读迁移) =====
 
     pub fn get_ui_style(&self) -> UiStyle {
-        let key = if self.store.contains(KEY_UI_STYLE) { KEY_UI_STYLE } else { KEY_DOCK_THEME };
+        let key = if self.store.contains(KEY_UI_STYLE) {
+            KEY_UI_STYLE
+        } else {
+            KEY_DOCK_THEME
+        };
         // getString(key, null): 类型不符抛 ClassCastException (语义单点), 缺失 null
         UiStyle::from_key(self.store.get_string_opt(key).as_deref())
     }
@@ -619,11 +650,13 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_update_notice_dismissed_version(&self) -> String {
-        self.store.get_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, "")
+        self.store
+            .get_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, "")
     }
 
     pub fn set_update_notice_dismissed_version(&mut self, version: &str) {
-        self.store.put_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, version);
+        self.store
+            .put_string(KEY_UPDATE_NOTICE_DISMISSED_VERSION, version);
     }
 
     // ===== 网格卡片副信息 (缓存) =====
@@ -662,7 +695,9 @@ impl<S: PrefsStore> AppPrefs<S> {
 
     fn migrated_inset(&mut self, key: &str) -> f32 {
         if !self.store.contains(key) {
-            let legacy = self.store.get_float(KEY_CONFLICT_TOP_INSET, CONFLICT_TOP_INSET_DEFAULT);
+            let legacy = self
+                .store
+                .get_float(KEY_CONFLICT_TOP_INSET, CONFLICT_TOP_INSET_DEFAULT);
             self.store.put_float(key, legacy);
         }
         self.store.get_float(key, CONFLICT_TOP_INSET_DEFAULT)
@@ -693,7 +728,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_conflict_fold_size(&self) -> f32 {
-        self.store.get_float(KEY_CONFLICT_FOLD_SIZE, CONFLICT_FOLD_SIZE_DEFAULT)
+        self.store
+            .get_float(KEY_CONFLICT_FOLD_SIZE, CONFLICT_FOLD_SIZE_DEFAULT)
     }
 
     pub fn set_conflict_fold_size(&mut self, value: f32) {
@@ -793,7 +829,11 @@ impl<S: PrefsStore> AppPrefs<S> {
 
     pub fn set_visible_days(&mut self, days: &BTreeSet<i32>) {
         self.caches.visible_days = Some(days.clone());
-        let text = days.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+        let text = days
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         self.store.put_string(KEY_VISIBLE_DAYS, &text);
     }
 
@@ -832,7 +872,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     // ===== 课程配色三档 + 种子色 =====
 
     pub fn get_course_color_mode(&self) -> i32 {
-        self.store.get_int(KEY_COURSE_COLOR_MODE, COURSE_COLOR_MODE_CLASSIC)
+        self.store
+            .get_int(KEY_COURSE_COLOR_MODE, COURSE_COLOR_MODE_CLASSIC)
     }
 
     pub fn set_course_color_mode(&mut self, v: i32) {
@@ -845,7 +886,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_course_color_seed_hue(&self) -> f32 {
-        self.store.get_float(KEY_COURSE_COLOR_SEED_HUE, COURSE_COLOR_SEED_UNSET)
+        self.store
+            .get_float(KEY_COURSE_COLOR_SEED_HUE, COURSE_COLOR_SEED_UNSET)
     }
 
     pub fn set_course_color_seed_hue(&mut self, hue: f32) {
@@ -895,7 +937,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_grid_pinch_zoom(&self) -> bool {
-        self.store.get_bool(KEY_GRID_PINCH_ZOOM, DEFAULT_GRID_PINCH_ZOOM)
+        self.store
+            .get_bool(KEY_GRID_PINCH_ZOOM, DEFAULT_GRID_PINCH_ZOOM)
     }
 
     pub fn set_grid_pinch_zoom(&mut self, v: bool) {
@@ -904,7 +947,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_grid_show_separators(&self) -> bool {
-        self.store.get_bool(KEY_GRID_SHOW_SEPARATORS, DEFAULT_GRID_SHOW_SEPARATORS)
+        self.store
+            .get_bool(KEY_GRID_SHOW_SEPARATORS, DEFAULT_GRID_SHOW_SEPARATORS)
     }
 
     pub fn set_grid_show_separators(&mut self, v: bool) {
@@ -913,7 +957,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_grid_long_break_spacing(&self) -> bool {
-        self.store.get_bool(KEY_GRID_LONG_BREAK_SPACING, DEFAULT_GRID_LONG_BREAK_SPACING)
+        self.store
+            .get_bool(KEY_GRID_LONG_BREAK_SPACING, DEFAULT_GRID_LONG_BREAK_SPACING)
     }
 
     pub fn set_grid_long_break_spacing(&mut self, v: bool) {
@@ -924,7 +969,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     // ===== 最近有课日 (总开关 + 六场景子开关, 子开关双发射) =====
 
     pub fn is_nearest_busy_day(&self) -> bool {
-        self.store.get_bool(KEY_NEAREST_BUSY_DAY, DEFAULT_NEAREST_BUSY_DAY)
+        self.store
+            .get_bool(KEY_NEAREST_BUSY_DAY, DEFAULT_NEAREST_BUSY_DAY)
     }
 
     pub fn set_nearest_busy_day(&mut self, v: bool) {
@@ -933,7 +979,10 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_nearest_busy_day_trigger_raw(&self) -> String {
-        self.store.get_string(KEY_NEAREST_BUSY_DAY_TRIGGER, NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES)
+        self.store.get_string(
+            KEY_NEAREST_BUSY_DAY_TRIGGER,
+            NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES,
+        )
     }
 
     pub fn is_nearest_busy_day_empty_day_trigger(&self) -> bool {
@@ -946,7 +995,8 @@ impl<S: PrefsStore> AppPrefs<S> {
         } else {
             NEAREST_BUSY_DAY_TRIGGER_AFTER_CLASSES
         };
-        self.store.put_string(KEY_NEAREST_BUSY_DAY_TRIGGER, normalized);
+        self.store
+            .put_string(KEY_NEAREST_BUSY_DAY_TRIGGER, normalized);
         self.emit(KEY_NEAREST_BUSY_DAY_TRIGGER);
         self.emit(KEY_NEAREST_BUSY_DAY);
     }
@@ -982,7 +1032,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_nearest_busy_day_widget_two_day(&self) -> bool {
-        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY, true)
+        self.store
+            .get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_TWODAY, true)
     }
 
     pub fn set_nearest_busy_day_widget_two_day(&mut self, v: bool) {
@@ -992,7 +1043,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_nearest_busy_day_widget_week_grid(&self) -> bool {
-        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID, true)
+        self.store
+            .get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKGRID, true)
     }
 
     pub fn set_nearest_busy_day_widget_week_grid(&mut self, v: bool) {
@@ -1002,7 +1054,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_nearest_busy_day_widget_week_list(&self) -> bool {
-        self.store.get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST, true)
+        self.store
+            .get_bool(KEY_NEAREST_BUSY_DAY_WIDGET_WEEKLIST, true)
     }
 
     pub fn set_nearest_busy_day_widget_week_list(&mut self, v: bool) {
@@ -1063,11 +1116,14 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_grid_corner_ratio(&self) -> f32 {
-        self.store.get_float(KEY_GRID_CORNER_RATIO, 1.0).clamp(0.0, 2.0)
+        self.store
+            .get_float(KEY_GRID_CORNER_RATIO, 1.0)
+            .clamp(0.0, 2.0)
     }
 
     pub fn set_grid_corner_ratio(&mut self, v: f32) {
-        self.store.put_float(KEY_GRID_CORNER_RATIO, v.clamp(0.0, 2.0));
+        self.store
+            .put_float(KEY_GRID_CORNER_RATIO, v.clamp(0.0, 2.0));
         self.emit(KEY_GRID_CORNER_RATIO);
     }
 
@@ -1075,14 +1131,21 @@ impl<S: PrefsStore> AppPrefs<S> {
 
     /// 老版本存 horizontal/vertical, 读取时映射回两态, 升级不丢选择。
     pub fn get_period_header_layout(&self) -> String {
-        match self.store.get_string(KEY_PERIOD_HEADER_LAYOUT, "legacy").as_str() {
+        match self
+            .store
+            .get_string(KEY_PERIOD_HEADER_LAYOUT, "legacy")
+            .as_str()
+        {
             "three_line" | "vertical" => "three_line".to_string(),
             _ => "legacy".to_string(),
         }
     }
 
     pub fn set_period_header_layout(&mut self, value: &str) {
-        assert!(value == "legacy" || value == "three_line", "invalid header layout");
+        assert!(
+            value == "legacy" || value == "three_line",
+            "invalid header layout"
+        );
         self.store.put_string(KEY_PERIOD_HEADER_LAYOUT, value);
         self.emit(KEY_PERIOD_HEADER_LAYOUT);
     }
@@ -1101,11 +1164,14 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_period_header_hanging(&self) -> f32 {
-        self.store.get_float(KEY_PERIOD_HEADER_HANGING, 0.0).clamp(-1.0, 1.0)
+        self.store
+            .get_float(KEY_PERIOD_HEADER_HANGING, 0.0)
+            .clamp(-1.0, 1.0)
     }
 
     pub fn set_period_header_hanging(&mut self, value: f32) {
-        self.store.put_float(KEY_PERIOD_HEADER_HANGING, value.clamp(-1.0, 1.0));
+        self.store
+            .put_float(KEY_PERIOD_HEADER_HANGING, value.clamp(-1.0, 1.0));
         self.emit(KEY_PERIOD_HEADER_HANGING);
     }
 
@@ -1128,15 +1194,23 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn get_period_header_time_alignment(&self) -> String {
-        match self.store.get_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, "dash").as_str() {
+        match self
+            .store
+            .get_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, "dash")
+            .as_str()
+        {
             "center" => "center".to_string(),
             _ => "dash".to_string(),
         }
     }
 
     pub fn set_period_header_time_alignment(&mut self, value: &str) {
-        assert!(value == "dash" || value == "center", "invalid time alignment");
-        self.store.put_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, value);
+        assert!(
+            value == "dash" || value == "center",
+            "invalid time alignment"
+        );
+        self.store
+            .put_string(KEY_PERIOD_HEADER_TIME_ALIGNMENT, value);
         self.emit(KEY_PERIOD_HEADER_TIME_ALIGNMENT);
     }
 
@@ -1238,7 +1312,10 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn set_holiday_style(&mut self, style: &str) {
-        assert!(style == "grey" || style == "strikethrough", "invalid holiday style");
+        assert!(
+            style == "grey" || style == "strikethrough",
+            "invalid holiday style"
+        );
         self.caches.holiday_style = Some(style.to_string());
         self.store.put_string(KEY_HOLIDAY_STYLE, style);
     }
@@ -1252,7 +1329,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_holiday_reminder_rules_enabled(&self) -> bool {
-        self.store.get_bool(KEY_HOLIDAY_REMINDER_RULES_ENABLED, false)
+        self.store
+            .get_bool(KEY_HOLIDAY_REMINDER_RULES_ENABLED, false)
     }
 
     pub fn set_holiday_reminder_rules_enabled(&mut self, v: bool) {
@@ -1260,7 +1338,8 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_holiday_reminder_public_holiday_enabled(&self) -> bool {
-        self.store.get_bool(KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY, true)
+        self.store
+            .get_bool(KEY_HOLIDAY_REMINDER_PUBLIC_HOLIDAY, true)
     }
 
     pub fn set_holiday_reminder_public_holiday_enabled(&mut self, v: bool) {
@@ -1268,15 +1347,18 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_holiday_reminder_transfer_holiday_enabled(&self) -> bool {
-        self.store.get_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, true)
+        self.store
+            .get_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, true)
     }
 
     pub fn set_holiday_reminder_transfer_holiday_enabled(&mut self, v: bool) {
-        self.store.put_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, v);
+        self.store
+            .put_bool(KEY_HOLIDAY_REMINDER_TRANSFER_HOLIDAY, v);
     }
 
     pub fn is_holiday_reminder_makeup_workday_enabled(&self) -> bool {
-        self.store.get_bool(KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY, true)
+        self.store
+            .get_bool(KEY_HOLIDAY_REMINDER_MAKEUP_WORKDAY, true)
     }
 
     pub fn set_holiday_reminder_makeup_workday_enabled(&mut self, v: bool) {
@@ -1284,11 +1366,13 @@ impl<S: PrefsStore> AppPrefs<S> {
     }
 
     pub fn is_holiday_reminder_ordinary_weekend_enabled(&self) -> bool {
-        self.store.get_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, true)
+        self.store
+            .get_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, true)
     }
 
     pub fn set_holiday_reminder_ordinary_weekend_enabled(&mut self, v: bool) {
-        self.store.put_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, v);
+        self.store
+            .put_bool(KEY_HOLIDAY_REMINDER_ORDINARY_WEEKEND, v);
     }
 
     // ===== 节假日用户覆盖段 (缓存) =====
@@ -1321,12 +1405,16 @@ impl<S: PrefsStore> AppPrefs<S> {
         }
         let raw = self.store.get_string(&Self::transfer_key(table_id), "[]");
         let parsed = decode_transfers(&raw);
-        self.caches.holiday_transfers.insert(table_id, parsed.clone());
+        self.caches
+            .holiday_transfers
+            .insert(table_id, parsed.clone());
         parsed
     }
 
     pub fn set_holiday_transfers(&mut self, table_id: i64, transfers: Vec<HolidayTransferEntry>) {
-        self.caches.holiday_transfers.insert(table_id, transfers.clone());
+        self.caches
+            .holiday_transfers
+            .insert(table_id, transfers.clone());
         let text = encode_transfers(&transfers);
         self.store.put_string(&Self::transfer_key(table_id), &text);
     }
@@ -1369,7 +1457,11 @@ impl<S: PrefsStore> AppPrefs<S> {
     /// 盘上默认 -1; 只有正 ID 视为已选中。
     pub fn get_current_table_id(&self) -> Option<i64> {
         let id = self.store.get_long(KEY_CURRENT_TABLE_ID, -1);
-        if id > 0 { Some(id) } else { None }
+        if id > 0 {
+            Some(id)
+        } else {
+            None
+        }
     }
 
     pub fn set_current_table_id(&mut self, table_id: i64) {

@@ -14,7 +14,11 @@ use super::html;
 use super::umooc_weeks::umooc_weeks;
 use super::weeks::merge_course_weeks;
 
-pub const MARKERS: [&str; 3] = ["timetable", "infolist_hr_common", "academic/common/security"];
+pub const MARKERS: [&str; 3] = [
+    "timetable",
+    "infolist_hr_common",
+    "academic/common/security",
+];
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
     parse_umooc(source)
@@ -59,7 +63,9 @@ pub fn parse_umooc(source: &str) -> Vec<JwCourse> {
             if identity.len() != 2 {
                 continue;
             }
-            let Some(day) = java_parse_int(kotlin_trim(identity[0])) else { continue };
+            let Some(day) = java_parse_int(kotlin_trim(identity[0])) else {
+                continue;
+            };
             let node = match header_node {
                 Some(n) => n,
                 None => match java_parse_int(kotlin_trim(identity[1])) {
@@ -87,7 +93,11 @@ pub fn parse_umooc(source: &str) -> Vec<JwCourse> {
                     continue;
                 }
                 let room = lines[1].clone();
-                let teacher = if lines.len() < 5 { lines[1].clone() } else { lines[2].clone() };
+                let teacher = if lines.len() < 5 {
+                    lines[1].clone()
+                } else {
+                    lines[2].clone()
+                };
                 let weeks_text = lines
                     .iter()
                     .rev()
@@ -101,7 +111,9 @@ pub fn parse_umooc(source: &str) -> Vec<JwCourse> {
                     .map(|l| kotlin_trim(l.split('【').next().unwrap_or("")).to_string())
                     .unwrap_or_default();
                 for week in umooc_weeks(&weeks_text) {
-                    out.push(JwCourse::new(&name, &room, &teacher, day, node, node, week, week));
+                    out.push(JwCourse::new(
+                        &name, &room, &teacher, day, node, node, week, week,
+                    ));
                 }
             }
         }

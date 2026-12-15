@@ -60,7 +60,10 @@ fn page_rows_follow_contract_order_with_conditional_refresh() {
 fn manage_and_shared_display_are_navigation_entries() {
     let rows = widget_page_rows(false);
     assert_eq!(rows[0].kind, WidgetRowKind::Navigation);
-    let shared = rows.iter().find(|r| r.key == "settings_widget_shared_display").unwrap();
+    let shared = rows
+        .iter()
+        .find(|r| r.key == "settings_widget_shared_display")
+        .unwrap();
     assert_eq!(shared.kind, WidgetRowKind::Navigation);
     // 共享显示页是显示行为唯一归属: 本页模型不含 nearest_busy_day 写入面
     // (结构锁: WidgetToggle 只有 colorless/separator/vert_punct 三键)。
@@ -71,7 +74,14 @@ fn manage_and_shared_display_are_navigation_entries() {
             _ => None,
         })
         .collect();
-    assert_eq!(toggles, vec!["settings_widget_colorless", "settings_widget_separator", "settings_widget_vert_punct_experimental"]);
+    assert_eq!(
+        toggles,
+        vec![
+            "settings_widget_colorless",
+            "settings_widget_separator",
+            "settings_widget_vert_punct_experimental"
+        ]
+    );
 }
 
 #[test]
@@ -103,5 +113,8 @@ fn every_toggle_write_persists_and_requests_widget_refresh() {
     // 枚举面锁: 本页没有第四个可写开关。
     assert_eq!(WidgetToggle::Colorless.key(), "settings_widget_colorless");
     assert_eq!(WidgetToggle::Separator.key(), "settings_widget_separator");
-    assert_eq!(WidgetToggle::VertPunct.key(), "settings_widget_vert_punct_experimental");
+    assert_eq!(
+        WidgetToggle::VertPunct.key(),
+        "settings_widget_vert_punct_experimental"
+    );
 }

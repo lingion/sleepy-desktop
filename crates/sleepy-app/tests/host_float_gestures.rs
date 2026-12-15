@@ -15,9 +15,7 @@ use egui::pos2;
 use sleepy_app::host::float_gestures::{
     FloatGestureHost, GestureEffect, GridCardHit, PointerSample, TOUCH_SLOP_DP,
 };
-use sleepy_app::screens::schedule::float_drag::{
-    CourseFloatState, FloatGridContext, FloatLift,
-};
+use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatGridContext, FloatLift};
 use sleepy_app::screens::schedule::grid::GridGeometry;
 use sleepy_core::model::Course;
 
@@ -78,22 +76,44 @@ fn hit() -> GridCardHit {
     GridCardHit {
         course: course(),
         lift: FloatLift {
-            day: 2, week: 1, start_node: 1, end_node: 2,
-            x: 40.0, y: 0.0, width: 40.0, height: 108.0, is_grey: false,
+            day: 2,
+            week: 1,
+            start_node: 1,
+            end_node: 2,
+            x: 40.0,
+            y: 0.0,
+            width: 40.0,
+            height: 108.0,
+            is_grey: false,
         },
     }
 }
 
 fn down(x: f32, y: f32, t: f64) -> PointerSample {
-    PointerSample { pos: pos2(x, y), time_ms: t, pressed: true, hit: Some(hit()) }
+    PointerSample {
+        pos: pos2(x, y),
+        time_ms: t,
+        pressed: true,
+        hit: Some(hit()),
+    }
 }
 
 fn mv(x: f32, y: f32, t: f64) -> PointerSample {
-    PointerSample { pos: pos2(x, y), time_ms: t, pressed: true, hit: None }
+    PointerSample {
+        pos: pos2(x, y),
+        time_ms: t,
+        pressed: true,
+        hit: None,
+    }
 }
 
 fn up(x: f32, y: f32, t: f64) -> PointerSample {
-    PointerSample { pos: pos2(x, y), time_ms: t, pressed: false, hit: None }
+    PointerSample {
+        pos: pos2(x, y),
+        time_ms: t,
+        pressed: false,
+        hit: None,
+    }
 }
 
 #[test]
@@ -128,7 +148,12 @@ fn long_press_timeout_lifts_then_deadzone_then_drag_then_drop_dismisses_at_origi
     // 拖回原位松手 → commitFloatDrop 原位收层 Dismiss。
     host.on_pointer(&mut state, &ctx, 16, mv(62.0, 51.0, 600.0));
     let effects = host.on_pointer(&mut state, &ctx, 16, up(62.0, 51.0, 650.0));
-    assert!(effects.iter().any(|e| matches!(e, GestureEffect::Dropped(_))), "松手必走落点判定");
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, GestureEffect::Dropped(_))),
+        "松手必走落点判定"
+    );
     assert!(state.course.is_none(), "原位松手 dismiss");
 }
 
@@ -169,7 +194,12 @@ fn lifted_card_drag_claims_at_single_slop_with_over_slop_compensation() {
     state.lift(course(), hit().lift);
     let mut host = FloatGestureHost::new();
     // 按在浮卡上(卡矩形 40..80 × 0..108)。
-    let d = PointerSample { pos: pos2(60.0, 50.0), time_ms: 0.0, pressed: true, hit: None };
+    let d = PointerSample {
+        pos: pos2(60.0, 50.0),
+        time_ms: 0.0,
+        pressed: true,
+        hit: None,
+    };
     let effects = host.on_pointer(&mut state, &ctx, 16, d);
     assert!(effects.is_empty(), "浮卡上按下不 dismiss");
     // 位移 12 越单 slop(8): 首帧位移 = 累计 - overSlop = 恰好 slop 分量。
@@ -182,7 +212,9 @@ fn lifted_card_drag_claims_at_single_slop_with_over_slop_compensation() {
     assert_eq!(state.x, 40.0 + TOUCH_SLOP_DP + 4.0);
     // 松手走落点判定。
     let effects = host.on_pointer(&mut state, &ctx, 16, up(76.0, 50.0, 180.0));
-    assert!(effects.iter().any(|e| matches!(e, GestureEffect::Dropped(_))));
+    assert!(effects
+        .iter()
+        .any(|e| matches!(e, GestureEffect::Dropped(_))));
 }
 
 #[test]
@@ -192,7 +224,12 @@ fn outside_press_dismisses_lifted_card() {
     let mut state = CourseFloatState::default();
     state.lift(course(), hit().lift);
     let mut host = FloatGestureHost::new();
-    let d = PointerSample { pos: pos2(200.0, 300.0), time_ms: 0.0, pressed: true, hit: None };
+    let d = PointerSample {
+        pos: pos2(200.0, 300.0),
+        time_ms: 0.0,
+        pressed: true,
+        hit: None,
+    };
     let effects = host.on_pointer(&mut state, &ctx, 16, d);
     assert!(effects.contains(&GestureEffect::Dismissed));
     assert!(state.course.is_none(), "空档按下收层");
@@ -209,7 +246,11 @@ fn drag_start_snapshots_edge_anchors_and_direction_reset() {
     state.last_drag_dir_y = 1;
     host.on_pointer(&mut state, &ctx, 16, mv(90.0, 50.0, 450.0));
     assert!(state.dragging);
-    assert_eq!(state.drag_origin_cx, 40.0 + 20.0, "锚 = 起拖时刻卡中心(位移应用前)");
+    assert_eq!(
+        state.drag_origin_cx,
+        40.0 + 20.0,
+        "锚 = 起拖时刻卡中心(位移应用前)"
+    );
     assert_eq!(state.anchor_root_left_px, ctx.anchor_root_left_px);
     assert_eq!(state.last_drag_dir_y, 0, "起拖清纵向倾向");
 }
@@ -252,8 +293,18 @@ fn edge_dwell_at_semester_boundary_shows_blocked_and_never_bumps() {
     host.on_pointer(&mut state, &ctx, 1, mv(60.0, 50.0, 400.0));
     host.on_pointer(&mut state, &ctx, 1, mv(300.0, 50.0, 450.0));
     for i in 1..=20 {
-        let effects = host.on_pointer(&mut state, &ctx, 1, mv(300.0, 50.0, 450.0 + 50.0 * i as f64));
-        assert!(!effects.iter().any(|e| matches!(e, GestureEffect::WeekBumped(_))), "末周禁翻页");
+        let effects = host.on_pointer(
+            &mut state,
+            &ctx,
+            1,
+            mv(300.0, 50.0, 450.0 + 50.0 * i as f64),
+        );
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, GestureEffect::WeekBumped(_))),
+            "末周禁翻页"
+        );
     }
     assert_eq!(state.week, 1);
     assert_eq!(state.edge_blocked, 1, "学期边界示形");
@@ -272,12 +323,20 @@ fn drop_on_other_cell_submits_and_pins_to_snap() {
     host.on_pointer(&mut state, &ctx, 16, mv(140.0, 162.0, 450.0));
     host.on_pointer(&mut state, &ctx, 16, mv(140.0, 162.0, 500.0));
     let effects = host.on_pointer(&mut state, &ctx, 16, up(140.0, 162.0, 550.0));
-    let decision = effects.iter().find_map(|e| match e {
-        GestureEffect::Dropped(d) => Some(*d),
-        _ => None,
-    }).expect("落点判定");
+    let decision = effects
+        .iter()
+        .find_map(|e| match e {
+            GestureEffect::Dropped(d) => Some(*d),
+            _ => None,
+        })
+        .expect("落点判定");
     match decision {
-        sleepy_app::screens::schedule::float_drag::FloatCommitDecision::Submit { day, start_node, step, .. } => {
+        sleepy_app::screens::schedule::float_drag::FloatCommitDecision::Submit {
+            day,
+            start_node,
+            step,
+            ..
+        } => {
             assert_eq!(day, 4);
             assert_eq!(start_node, 3);
             assert_eq!(step, 2);
@@ -293,7 +352,13 @@ fn drop_on_other_cell_submits_and_pins_to_snap() {
 #[test]
 fn main_wires_gesture_host_into_frame_loop() {
     let src = include_str!("../src/main.rs");
-    assert!(src.contains("FloatGestureHost"), "手势宿主必须接进 ShellApp");
-    assert!(src.contains("float_gestures"), "输入源必须走 host::float_gestures");
+    assert!(
+        src.contains("FloatGestureHost"),
+        "手势宿主必须接进 ShellApp"
+    );
+    assert!(
+        src.contains("float_gestures"),
+        "输入源必须走 host::float_gestures"
+    );
     assert!(src.contains("on_pointer("), "egui 指针样本必须喂给手势宿主");
 }

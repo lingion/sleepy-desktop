@@ -18,7 +18,11 @@ fn fixture() -> String {
 
 fn seu(source: &str) -> Vec<Course> {
     let courses = parser_for("seu", source).unwrap().courses;
-    assert_eq!(courses, select_best(source, Some("seu")).0, "selectBest seu");
+    assert_eq!(
+        courses,
+        select_best(source, Some("seu")).0,
+        "selectBest seu"
+    );
     assert!(candidate_types().contains(&"seu"));
     courses
 }
@@ -26,19 +30,36 @@ fn seu(source: &str) -> Vec<Course> {
 // 基线: parses SEU courses - total count is correct。
 #[test]
 fn seu_total_count_is_correct() {
-    assert_eq!(6, seu(&fixture()).len(), "1-16周 1 + 2-15单 1 + 2,4,6周 3 + 1-16双 1 = 6");
+    assert_eq!(
+        6,
+        seu(&fixture()).len(),
+        "1-16周 1 + 2-15单 1 + 2,4,6周 3 + 1-16双 1 = 6"
+    );
 }
 
 // 基线: parses SEU courses - 高等数学 maps to correct fields。
 #[test]
 fn seu_math_maps_to_correct_fields() {
     let courses = seu(&fixture());
-    let c = courses.iter().find(|c| c.name == "高等数学").expect("应找到 高等数学");
+    let c = courses
+        .iter()
+        .find(|c| c.name == "高等数学")
+        .expect("应找到 高等数学");
     assert_eq!(
         (1, 1, 2, 1, 16, 0),
-        (c.day, c.start_node, c.end_node, c.start_week, c.end_week, c.course_type)
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.start_week,
+            c.end_week,
+            c.course_type
+        )
     );
-    assert_eq!(("张老师", "九龙湖A楼301"), (c.teacher.as_str(), c.room.as_str()));
+    assert_eq!(
+        ("张老师", "九龙湖A楼301"),
+        (c.teacher.as_str(), c.room.as_str())
+    );
 }
 
 // 基线: parses SEU courses - 大学物理 weekday 3 nodes 5-6。
@@ -49,7 +70,14 @@ fn seu_physics_odd_week_start_adjusted() {
     // 2-15周(单): 2 偶不在单周集合 → 段首 3。
     assert_eq!(
         (3, 5, 6, 3, 15, 1),
-        (c.day, c.start_node, c.end_node, c.start_week, c.end_week, c.course_type)
+        (
+            c.day,
+            c.start_node,
+            c.end_node,
+            c.start_week,
+            c.end_week,
+            c.course_type
+        )
     );
 }
 
@@ -57,9 +85,15 @@ fn seu_physics_odd_week_start_adjusted() {
 #[test]
 fn seu_discrete_weeks_expand_to_three_entries() {
     let courses = seu(&fixture());
-    let lab: Vec<&Course> = courses.iter().filter(|c| c.name == "数据结构实验").collect();
+    let lab: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "数据结构实验")
+        .collect();
     assert_eq!(3, lab.len());
-    assert_eq!(vec![2, 4, 6], lab.iter().map(|c| c.start_week).collect::<Vec<_>>());
+    assert_eq!(
+        vec![2, 4, 6],
+        lab.iter().map(|c| c.start_week).collect::<Vec<_>>()
+    );
     for c in lab {
         assert_eq!((5, 7, 8), (c.day, c.start_node, c.end_node));
     }
@@ -157,7 +191,10 @@ fn seu_v2_wrapped_format_parses_correctly() {
     let courses = seu(source);
     assert_eq!(1, courses.len());
     let c = &courses[0];
-    assert_eq!(("数据结构", "张老师", "教一楼301"), (c.name.as_str(), c.teacher.as_str(), c.room.as_str()));
+    assert_eq!(
+        ("数据结构", "张老师", "教一楼301"),
+        (c.name.as_str(), c.teacher.as_str(), c.room.as_str())
+    );
     assert_eq!((3, 3, 4), (c.day, c.start_node, c.end_node));
 }
 
@@ -167,7 +204,14 @@ fn seu_v2_bitmap_takes_precedence_over_incomplete_week_label() {
     let source = r#"{"datas":{"xskcb":{"rows":[{"KCM":"高等数学","SKXQ":2,"KSJC":1,"JSJC":2,"ZCMC":"1-16周","SKZC":"1010100000000000"}]}}}"#;
     let courses = seu(source);
     assert_eq!(1, courses.len());
-    assert_eq!((1, 5, 1), (courses[0].start_week, courses[0].end_week, courses[0].course_type));
+    assert_eq!(
+        (1, 5, 1),
+        (
+            courses[0].start_week,
+            courses[0].end_week,
+            courses[0].course_type
+        )
+    );
 }
 
 // 基线: v2 bitmap preserves holes as separate week ranges。
@@ -178,7 +222,10 @@ fn seu_v2_bitmap_preserves_holes_as_separate_ranges() {
     assert_eq!(2, courses.len());
     assert_eq!(
         vec![(1, 2), (4, 5)],
-        courses.iter().map(|c| (c.start_week, c.end_week)).collect::<Vec<_>>()
+        courses
+            .iter()
+            .map(|c| (c.start_week, c.end_week))
+            .collect::<Vec<_>>()
     );
 }
 

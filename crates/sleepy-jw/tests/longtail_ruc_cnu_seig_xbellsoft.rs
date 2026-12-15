@@ -42,7 +42,14 @@ fn occurrences_clock(rows: &[Course]) -> Vec<String> {
             }
             out.push(format!(
                 "{}|{}|{}|{}|{}|{}|{week}|{}|{}",
-                r.name, r.teacher, r.room, r.day, r.start_node, r.end_node, r.start_time, r.end_time
+                r.name,
+                r.teacher,
+                r.room,
+                r.day,
+                r.start_node,
+                r.end_node,
+                r.start_time,
+                r.end_time
             ));
         }
     }
@@ -53,8 +60,16 @@ fn occurrences_clock(rows: &[Course]) -> Vec<String> {
 fn verify(ty: &str, source: &str, expected: &[String]) {
     let mut want = expected.to_vec();
     want.sort();
-    assert_eq!(want, occurrences(&parser_for(ty, source).unwrap().courses), "parserFor {ty}");
-    assert_eq!(want, occurrences(&select_best(source, Some(ty)).0), "selectBest {ty}");
+    assert_eq!(
+        want,
+        occurrences(&parser_for(ty, source).unwrap().courses),
+        "parserFor {ty}"
+    );
+    assert_eq!(
+        want,
+        occurrences(&select_best(source, Some(ty)).0),
+        "selectBest {ty}"
+    );
     assert!(!candidate_types().contains(&ty), "allCandidates 不含 {ty}");
 }
 
@@ -92,10 +107,15 @@ fn ruc_default_hours() -> Vec<Value> {
 #[test]
 fn ruc_parser_availability_does_not_bypass_the_existing_catalog_ownership_gate() {
     let schools = schools();
-    let school = schools.iter().find(|s| s.name == "中国人民大学（微人大） - 研究生");
+    let school = schools
+        .iter()
+        .find(|s| s.name == "中国人民大学（微人大） - 研究生");
     assert!(supports(Some("ruc")));
     assert_eq!(None, school.and_then(|s| s.ty.as_deref()));
-    assert_eq!("grad_pending", school.map(|s| s.status.as_str()).unwrap_or("grad_pending"));
+    assert_eq!(
+        "grad_pending",
+        school.map(|s| s.status.as_str()).unwrap_or("grad_pending")
+    );
     assert_eq!("", school.map(|s| s.url.as_str()).unwrap_or(""));
 }
 
@@ -103,17 +123,31 @@ fn ruc_parser_availability_does_not_bypass_the_existing_catalog_ownership_gate()
 #[test]
 fn ruc_duration_sparse_weeks_and_clock_stay_attached_to_each_occurrence() {
     let html = ruc_source(
-        vec![Value::Null, ruc_default_lesson(), ruc_lesson("研讨{甲}", "7", "1", "1", "2,6,10周")],
+        vec![
+            Value::Null,
+            ruc_default_lesson(),
+            ruc_lesson("研讨{甲}", "7", "1", "1", "2,6,10周"),
+        ],
         ruc_default_hours(),
     );
     let mut expected: Vec<String> = [1, 3, 5, 7, 11, 13, 15]
         .iter()
         .map(|w| format!("研讨{{甲}}|王老师|明德楼301|5|3|4|{w}|10:00|11:40"))
         .collect();
-    expected.extend([2, 6, 10].iter().map(|w| format!("研讨{{甲}}|王老师|明德楼301|7|1|1|{w}|08:00|08:45")));
+    expected.extend(
+        [2, 6, 10]
+            .iter()
+            .map(|w| format!("研讨{{甲}}|王老师|明德楼301|7|1|1|{w}|08:00|08:45")),
+    );
     expected.sort();
-    assert_eq!(expected, occurrences_clock(&parser_for("ruc", &html).unwrap().courses));
-    assert_eq!(expected, occurrences_clock(&select_best(&html, Some("ruc")).0));
+    assert_eq!(
+        expected,
+        occurrences_clock(&parser_for("ruc", &html).unwrap().courses)
+    );
+    assert_eq!(
+        expected,
+        occurrences_clock(&select_best(&html, Some("ruc")).0)
+    );
     assert!(!candidate_types().contains(&"ruc"));
 }
 
@@ -131,7 +165,11 @@ fn ruc_rejects_invalid_coordinates_and_malformed_week_expressions_without_defaul
         ruc_lesson("研讨{甲}", "5", "3", "2", "1-7,待定"),
         ruc_lesson("", "5", "3", "2", "1-7,11-15单周"),
     ];
-    assert!(select_best(&ruc_source(invalid, ruc_default_hours()), Some("ruc")).0.is_empty());
+    assert!(
+        select_best(&ruc_source(invalid, ruc_default_hours()), Some("ruc"))
+            .0
+            .is_empty()
+    );
 }
 
 // 基线: RUC missing clock bucket does not shift following periods or invent a partial clock。
@@ -148,7 +186,10 @@ fn ruc_missing_clock_bucket_does_not_shift_following_periods_or_invent_a_partial
     second.start_time = "10:00".into();
     second.end_time = "10:45".into();
     assert_eq!(
-        vec![Course::new("研讨{甲}", "明德楼301", "王老师", 5, 1, 2, 1, 1), second],
+        vec![
+            Course::new("研讨{甲}", "明德楼301", "王老师", 5, 1, 2, 1, 1),
+            second
+        ],
         parser_for("ruc", &html).unwrap().courses
     );
 }
@@ -158,23 +199,49 @@ fn ruc_missing_clock_bucket_does_not_shift_following_periods_or_invent_a_partial
 #[test]
 fn ruc_strings_containing_delimiter_text_do_not_truncate_json_and_draft_retains_clock() {
     let html = ruc_source(
-        vec![ruc_lesson("var morning = 和 \"转义\"", "5", "1", "2", "2-4双周")],
+        vec![ruc_lesson(
+            "var morning = 和 \"转义\"",
+            "5",
+            "1",
+            "2",
+            "2-4双周",
+        )],
         ruc_default_hours(),
     );
-    let mut expected = Course::new("var morning = 和 \"转义\"", "明德楼301", "王老师", 5, 1, 2, 2, 4);
+    let mut expected = Course::new(
+        "var morning = 和 \"转义\"",
+        "明德楼301",
+        "王老师",
+        5,
+        1,
+        2,
+        2,
+        4,
+    );
     expected.course_type = 2;
     expected.start_time = "08:00".into();
     expected.end_time = "09:40".into();
     let courses = parser_for("ruc", &html).unwrap().courses;
     assert_eq!(vec![expected], courses);
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "R".into(), name: "人大".into(), ty: Some("ruc".into()), ..Default::default() },
+        school: School {
+            sort_key: "R".into(),
+            name: "人大".into(),
+            ty: Some("ruc".into()),
+            ..Default::default()
+        },
         courses: courses.clone(),
         ..Default::default()
     };
     let restored = JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
     assert_eq!(courses, restored.courses);
-    assert_eq!(("08:00", "09:40"), (restored.courses[0].start_time.as_str(), restored.courses[0].end_time.as_str()));
+    assert_eq!(
+        ("08:00", "09:40"),
+        (
+            restored.courses[0].start_time.as_str(),
+            restored.courses[0].end_time.as_str()
+        )
+    );
 }
 
 fn ruc_bounds_parse(first: i32, length: i32) -> Vec<Course> {
@@ -198,12 +265,24 @@ fn ruc_keeps_explicit_periods_above_thirty_and_crossing_thirty() {
 // 基线 JwRucNodeBoundsTest: resourceBoundaryPreservesLastPeriodAndRejectsInvalidSpans。
 #[test]
 fn ruc_resource_boundary_preserves_last_period_and_rejects_invalid_spans() {
-    assert_eq!(vec![Course::new("数学", "A", "王老师", 2, 366, 366, 1, 8)], ruc_bounds_parse(366, 1));
+    assert_eq!(
+        vec![Course::new("数学", "A", "王老师", 2, 366, 366, 1, 8)],
+        ruc_bounds_parse(366, 1)
+    );
     for (first, length) in [
-        (367, 1), (366, 2), (1, 367), (0, 1), (1, 0), (-1, 1),
-        (i32::MAX, 2), (1, i32::MAX),
+        (367, 1),
+        (366, 2),
+        (1, 367),
+        (0, 1),
+        (1, 0),
+        (-1, 1),
+        (i32::MAX, 2),
+        (1, i32::MAX),
     ] {
-        assert!(ruc_bounds_parse(first, length).is_empty(), "first={first} length={length}");
+        assert!(
+            ruc_bounds_parse(first, length).is_empty(),
+            "first={first} length={length}"
+        );
     }
 }
 
@@ -245,7 +324,11 @@ fn cnu_eight_and_nine_column_rows_retain_weekdays_and_isolated_course_fields() {
     let html = cnu_table(&format!(
         "{}{}",
         cnu_row(1, 1, &cnu_default_course("数学I", "1-3,7-8周[1-2节]")),
-        cnu_row(2, 7, &cnu_course("数学II", "2-4周[5-6节]", "李老师", "B202"))
+        cnu_row(
+            2,
+            7,
+            &cnu_course("数学II", "2-4周[5-6节]", "李老师", "B202")
+        )
     ));
     let expected = vec![
         Course::new("数学I", "A301", "张老师", 1, 1, 2, 1, 3),
@@ -259,11 +342,15 @@ fn cnu_eight_and_nine_column_rows_retain_weekdays_and_isolated_course_fields() {
 // 基线: multiple courses in one cell never concatenate names or inherit teachers。
 #[test]
 fn cnu_multiple_courses_in_one_cell_never_concatenate_names_or_inherit_teachers() {
-    let html = cnu_table(&cnu_row(1, 3, &format!(
-        "{}{}",
-        cnu_default_course("数据库", "2-4周[3-4节]"),
-        cnu_course("编译原理", "6-7周[3-4节]", "王老师", "C303")
-    )));
+    let html = cnu_table(&cnu_row(
+        1,
+        3,
+        &format!(
+            "{}{}",
+            cnu_default_course("数据库", "2-4周[3-4节]"),
+            cnu_course("编译原理", "6-7周[3-4节]", "王老师", "C303")
+        ),
+    ));
     assert_eq!(
         vec![
             Course::new("数据库", "A301", "张老师", 3, 3, 4, 2, 4),
@@ -276,7 +363,11 @@ fn cnu_multiple_courses_in_one_cell_never_concatenate_names_or_inherit_teachers(
 // 基线: sparse periods never become a continuous class and parity is retained。
 #[test]
 fn cnu_sparse_periods_never_become_a_continuous_class_and_parity_is_retained() {
-    let html = cnu_table(&cnu_row(1, 2, &cnu_default_course("实验", "1-7单周[1,3-4节]")));
+    let html = cnu_table(&cnu_row(
+        1,
+        2,
+        &cnu_default_course("实验", "1-7单周[1,3-4节]"),
+    ));
     let mut expected = Vec::new();
     for week in [1, 3, 5, 7] {
         expected.push(format!("实验|张老师|A301|2|1|1|{week}"));
@@ -290,11 +381,22 @@ fn cnu_sparse_periods_never_become_a_continuous_class_and_parity_is_retained() {
 #[test]
 fn cnu_invalid_timing_and_label_columns_cannot_create_default_courses() {
     for timing in [
-        "周[1-2节]", "0-8周[1-2节]", "1-8周[0-2节]", "1-8周[5-3节]", "-1-8周[1-2节]",
-        "1-8周[1.5节]", "1-8周[2147483648节]", "1-8,待定周[1-2节]",
+        "周[1-2节]",
+        "0-8周[1-2节]",
+        "1-8周[0-2节]",
+        "1-8周[5-3节]",
+        "-1-8周[1-2节]",
+        "1-8周[1.5节]",
+        "1-8周[2147483648节]",
+        "1-8,待定周[1-2节]",
     ] {
         assert!(
-            cnu_parsed(&cnu_table(&cnu_row(1, 1, &cnu_default_course("错误课", timing)))).is_empty(),
+            cnu_parsed(&cnu_table(&cnu_row(
+                1,
+                1,
+                &cnu_default_course("错误课", timing)
+            )))
+            .is_empty(),
             "{timing}"
         );
     }
@@ -314,7 +416,11 @@ fn cnu_invalid_timing_and_label_columns_cannot_create_default_courses() {
 // 基线: explicit high section survives without an invented thirty section cap。
 #[test]
 fn cnu_explicit_high_section_survives_without_an_invented_thirty_section_cap() {
-    let html = cnu_table(&cnu_row(1, 1, &cnu_default_course("高级实验", "1-8周[31节]")));
+    let html = cnu_table(&cnu_row(
+        1,
+        1,
+        &cnu_default_course("高级实验", "1-8周[31节]"),
+    ));
     assert_eq!(
         vec![Course::new("高级实验", "A301", "张老师", 1, 31, 31, 1, 8)],
         cnu_parsed(&html)
@@ -330,7 +436,10 @@ fn cnu_menu_tbody_cannot_hide_the_real_timetable_and_duplicate_blocks_do_not_dup
         cnu_table("<tr><td>菜单</td></tr>"),
         cnu_table(&cnu_row(1, 4, &format!("{item}{item}")))
     );
-    assert_eq!(vec![Course::new("课程甲", "A301", "张老师", 4, 7, 8, 1, 4)], cnu_parsed(&html));
+    assert_eq!(
+        vec![Course::new("课程甲", "A301", "张老师", 4, 7, 8, 1, 4)],
+        cnu_parsed(&html)
+    );
 }
 
 // 基线: all fields survive draft and entity mapping。
@@ -338,9 +447,18 @@ fn cnu_menu_tbody_cannot_hide_the_real_timetable_and_duplicate_blocks_do_not_dup
 #[test]
 fn cnu_all_fields_survive_draft_and_entity_mapping() {
     let expected = vec![Course::new("机器学习2", "D404", "赵老师", 6, 9, 10, 3, 6)];
-    let courses = cnu_parsed(&cnu_table(&cnu_row(2, 6, &cnu_course("机器学习2", "3-6周[9-10节]", "赵老师", "D404"))));
+    let courses = cnu_parsed(&cnu_table(&cnu_row(
+        2,
+        6,
+        &cnu_course("机器学习2", "3-6周[9-10节]", "赵老师", "D404"),
+    )));
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "C".into(), name: "长春师范大学".into(), ty: Some("cnu".into()), ..Default::default() },
+        school: School {
+            sort_key: "C".into(),
+            name: "长春师范大学".into(),
+            ty: Some("cnu".into()),
+            ..Default::default()
+        },
         courses: courses.clone(),
         ..Default::default()
     };
@@ -352,7 +470,10 @@ fn cnu_all_fields_survive_draft_and_entity_mapping() {
 #[test]
 fn cnu_declared_source_catalog_uses_the_native_protocol_without_changing_verification() {
     let schools = schools();
-    let school = schools.iter().find(|s| s.name == "长春师范大学").expect("长春师范大学");
+    let school = schools
+        .iter()
+        .find(|s| s.name == "长春师范大学")
+        .expect("长春师范大学");
     assert_eq!(Some("cnu"), school.ty.as_deref());
     assert!(school.is_unverified());
 }
@@ -391,16 +512,31 @@ fn seig_both_catalog_declarations_use_the_explicit_grid_parser() {
 fn seig_row_order_and_last_parenthesis_preserve_sparse_weeks_sunday_and_course_title() {
     let mut rows = String::new();
     for cells in [
-        ["程序设计(实验)(A 王老师 1周 3周 7周 [B201])", "", "", "", "", "", "体育(B 李老师 2周 6周 [操场])"],
+        [
+            "程序设计(实验)(A 王老师 1周 3周 7周 [B201])",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "体育(B 李老师 2周 6周 [操场])",
+        ],
         ["", "数据库(C 张老师 4周 5周 [C302])", "", "", "", "", ""],
     ] {
         let tds: String = cells.iter().map(|c| format!("<td>{c}</td>")).collect();
         rows.push_str(&format!("<tr><td>标签</td>{tds}</tr>"));
     }
     let html = seig_table(&rows);
-    let mut expected: Vec<String> = [1, 3, 7].iter().map(|w| format!("程序设计(实验)|王老师|B201|1|1|2|{w}")).collect();
+    let mut expected: Vec<String> = [1, 3, 7]
+        .iter()
+        .map(|w| format!("程序设计(实验)|王老师|B201|1|1|2|{w}"))
+        .collect();
     expected.extend([2, 6].iter().map(|w| format!("体育|李老师|操场|7|1|2|{w}")));
-    expected.extend([4, 5].iter().map(|w| format!("数据库|张老师|C302|2|3|4|{w}")));
+    expected.extend(
+        [4, 5]
+            .iter()
+            .map(|w| format!("数据库|张老师|C302|2|3|4|{w}")),
+    );
     verify("seig", &html, &expected);
 }
 
@@ -421,7 +557,9 @@ fn seig_bad_cells_and_empty_rows_do_not_shift_later_periods_or_invent_weeks() {
         vec!["正确|王老师|B|1|5|6|9"],
         occurrences(&select_best(&html, Some("seig")).0)
     );
-    assert!(select_best(&html.replace("星期三", "其它"), Some("seig")).0.is_empty());
+    assert!(select_best(&html.replace("星期三", "其它"), Some("seig"))
+        .0
+        .is_empty());
 }
 
 // 基线 JwSeigNodeBoundsTest: sixteenthPairKeepsSundaySparseWeeksAndParenthesizedTitle。
@@ -435,7 +573,10 @@ fn seig_sixteenth_pair_keeps_sunday_sparse_weeks_and_parenthesized_title() {
     let mut first = Course::new("程序设计(实验)", "B201", "王老师", 7, 31, 32, 1, 3);
     first.course_type = 1;
     assert_eq!(
-        vec![first, Course::new("程序设计(实验)", "B201", "王老师", 7, 31, 32, 7, 7)],
+        vec![
+            first,
+            Course::new("程序设计(实验)", "B201", "王老师", 7, 31, 32, 7, 7)
+        ],
         sleepy_jw::parsers::seig::generate(&source)
     );
 }
@@ -515,8 +656,16 @@ fn xb_source_parity_codes_and_single_period_semantics_preserve_exact_occurrences
             .collect();
         expected.sort();
         assert_eq!(expected, occurrences(&xb_parse(&source)), "code={code}");
-        assert_eq!(expected, occurrences(&select_best(&source, Some("login_xbellsoft")).0), "code={code}");
-        assert_eq!(expected, occurrences(&sleepy_jw::parsers::jz::generate(&source)), "JwJz code={code}");
+        assert_eq!(
+            expected,
+            occurrences(&select_best(&source, Some("login_xbellsoft")).0),
+            "code={code}"
+        );
+        assert_eq!(
+            expected,
+            occurrences(&sleepy_jw::parsers::jz::generate(&source)),
+            "JwJz code={code}"
+        );
     }
 }
 
@@ -527,7 +676,10 @@ fn xb_sparse_ranges_empty_trailing_separators_and_nullable_text_preserve_fields(
     xb_set(&mut row, "qmz", json!("1;4;10-12;"));
     xb_set(&mut row, "jsxm", Value::Null);
     xb_set(&mut row, "skdd", Value::Null);
-    let mut expected: Vec<String> = [1, 4, 10, 11, 12].iter().map(|w| format!("操作系统|||7|5|5|{w}")).collect();
+    let mut expected: Vec<String> = [1, 4, 10, 11, 12]
+        .iter()
+        .map(|w| format!("操作系统|||7|5|5|{w}"))
+        .collect();
     expected.sort();
     assert_eq!(expected, occurrences(&xb_parse(&format!("[{row}]"))));
 }
@@ -535,11 +687,24 @@ fn xb_sparse_ranges_empty_trailing_separators_and_nullable_text_preserve_fields(
 // 基线: malformed week expressions invalidate the whole row without numeric stripping。
 #[test]
 fn xb_malformed_week_expressions_invalidate_the_whole_row_without_numeric_stripping() {
-    for weeks in ["-1-8", "1.5-8", "1-3;bad;7-9", "0-8", "8-1", "1-367", "1-3-5", "999999999999999999", ""] {
+    for weeks in [
+        "-1-8",
+        "1.5-8",
+        "1-3;bad;7-9",
+        "0-8",
+        "8-1",
+        "1-367",
+        "1-3-5",
+        "999999999999999999",
+        "",
+    ] {
         let mut row = xb_row();
         xb_set(&mut row, "qmz", json!(weeks));
         let source = format!("[{row}]");
-        assert!(sleepy_jw::parsers::jz::generate(&source).is_empty(), "{weeks}");
+        assert!(
+            sleepy_jw::parsers::jz::generate(&source).is_empty(),
+            "{weeks}"
+        );
         assert!(xb_parse(&source).is_empty(), "{weeks}");
     }
 }
@@ -548,13 +713,20 @@ fn xb_malformed_week_expressions_invalidate_the_whole_row_without_numeric_stripp
 #[test]
 fn xb_missing_and_fractional_integer_fields_are_never_truncated_or_defaulted() {
     for (key, value) in [
-        ("xqj", json!(7.9)), ("xqj", json!(8)), ("djj", json!(5.5)),
-        ("djj", json!(0)), ("djj", json!(367)), ("dsz", json!(1.5)),
+        ("xqj", json!(7.9)),
+        ("xqj", json!(8)),
+        ("djj", json!(5.5)),
+        ("djj", json!(0)),
+        ("djj", json!(367)),
+        ("dsz", json!(1.5)),
     ] {
         let mut row = xb_row();
         xb_set(&mut row, key, value.clone());
         let source = format!("[{row}]");
-        assert!(sleepy_jw::parsers::jz::generate(&source).is_empty(), "{key}={value}");
+        assert!(
+            sleepy_jw::parsers::jz::generate(&source).is_empty(),
+            "{key}={value}"
+        );
         assert!(xb_parse(&source).is_empty(), "{key}={value}");
     }
     for key in ["xqj", "djj", "dsz", "qmz"] {
@@ -562,7 +734,10 @@ fn xb_missing_and_fractional_integer_fields_are_never_truncated_or_defaulted() {
         row.as_object_mut().unwrap().remove(key);
         let source = format!("[{row}]");
         assert!(xb_parse(&source).is_empty(), "{key}");
-        assert!(sleepy_jw::parsers::jz::generate(&source).is_empty(), "{key}");
+        assert!(
+            sleepy_jw::parsers::jz::generate(&source).is_empty(),
+            "{key}"
+        );
     }
 }
 
@@ -574,9 +749,22 @@ fn xb_explicit_high_periods_survive_declared_import_and_the_resource_boundary() 
         xb_set(&mut row, "djj", json!(node));
         xb_set(&mut row, "qmz", json!("3-4"));
         let source = format!("[{row}]");
-        let expected = vec![Course::new("操作系统", "E501", "何老师", 7, node, node, 3, 4)];
+        let expected = vec![Course::new(
+            "操作系统",
+            "E501",
+            "何老师",
+            7,
+            node,
+            node,
+            3,
+            4,
+        )];
         assert_eq!(expected, xb_parse(&source), "node={node}");
-        assert_eq!(expected, sleepy_jw::parsers::jz::generate(&source), "node={node}");
+        assert_eq!(
+            expected,
+            sleepy_jw::parsers::jz::generate(&source),
+            "node={node}"
+        );
     }
 }
 
@@ -595,7 +783,9 @@ fn xb_one_invalid_row_cannot_contaminate_another_or_trigger_a_different_protocol
     assert!(select_best(
         r#"[{"courseName":"异协议","weekday":1,"beginSection":1,"weeks":[1]}]"#,
         Some("login_xbellsoft")
-    ).0.is_empty());
+    )
+    .0
+    .is_empty());
 }
 
 // 基线: declared raw rows survive draft and entity conversion。
@@ -607,7 +797,12 @@ fn xb_declared_raw_rows_survive_draft_and_entity_conversion() {
     xb_set(&mut row, "dsz", json!(1));
     let courses = xb_parse(&format!("[{row}]"));
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "X".into(), name: "Xbellsoft".into(), ty: Some("login_xbellsoft".into()), ..Default::default() },
+        school: School {
+            sort_key: "X".into(),
+            name: "Xbellsoft".into(),
+            ty: Some("login_xbellsoft".into()),
+            ..Default::default()
+        },
         courses: courses.clone(),
         ..Default::default()
     };
@@ -628,12 +823,18 @@ fn xb_overlapping_ranges_and_records_represent_each_physical_occurrence_once() {
     xb_set(&mut moved, "qmz", json!("5"));
     xb_set(&mut moved, "skdd", json!("另一教室"));
     xb_set(&mut moved, "dsz", json!(1));
-    let mut expected: Vec<String> = [1, 3, 5, 7, 9].iter().map(|w| format!("操作系统|何老师|E501|7|5|5|{w}")).collect();
+    let mut expected: Vec<String> = [1, 3, 5, 7, 9]
+        .iter()
+        .map(|w| format!("操作系统|何老师|E501|7|5|5|{w}"))
+        .collect();
     expected.push("操作系统|何老师|另一教室|7|5|5|5".to_string());
     expected.sort();
     let source = format!("[{first},{second},{moved}]");
     assert_eq!(expected, occurrences(&xb_parse(&source)));
-    assert_eq!(expected, occurrences(&sleepy_jw::parsers::jz::generate(&source)));
+    assert_eq!(
+        expected,
+        occurrences(&sleepy_jw::parsers::jz::generate(&source))
+    );
 }
 
 // 基线: parity without any matching week is not an importable course。
@@ -657,9 +858,16 @@ fn xb_parity_without_any_matching_week_is_not_an_importable_course() {
 fn xbellsoft_object_trailing_comma_falls_back_via_registry() {
     let bad = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8",}]"#;
     assert!(
-        parser_for("login_xbellsoft", bad).unwrap().courses.is_empty(),
+        parser_for("login_xbellsoft", bad)
+            .unwrap()
+            .courses
+            .is_empty(),
         "行对象尾逗号 → JSONArray 构造失败 → 整表回退空(jw 生产入口)"
     );
     let ok = r#"[{"kcmc":"数据结构","xqj":3,"jsxm":"钱老师","skdd":"教2-301","djj":5,"dsz":2,"qmz":"1-8"}]"#;
-    assert_eq!(1, parser_for("login_xbellsoft", ok).unwrap().courses.len(), "正例对照");
+    assert_eq!(
+        1,
+        parser_for("login_xbellsoft", ok).unwrap().courses.len(),
+        "正例对照"
+    );
 }

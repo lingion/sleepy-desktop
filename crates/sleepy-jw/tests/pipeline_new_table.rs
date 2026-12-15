@@ -5,8 +5,8 @@
 use indexmap::IndexMap;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_jw::pipeline::new_table::{
-    import_name_key, import_new_table_atomically, known_name_to_group_id,
-    normalized_import_groups, NewTableImportStore,
+    import_name_key, import_new_table_atomically, known_name_to_group_id, normalized_import_groups,
+    NewTableImportStore,
 };
 
 struct SqlStore {
@@ -25,8 +25,13 @@ impl SqlStore {
              INSERT INTO periods VALUES(7,'original');
              INSERT INTO tables VALUES(1,7,1);
              INSERT INTO courses VALUES(1,1,'old');",
-        ).unwrap();
-        Self { conn, fail_at, captured: false }
+        )
+        .unwrap();
+        Self {
+            conn,
+            fail_at,
+            captured: false,
+        }
     }
     fn scalar(&self, sql: &str) -> String {
         // 对位安卓 cursor.getString(0): SQLite 把 INTEGER 列值转文本返回。
@@ -41,49 +46,71 @@ impl SqlStore {
             .unwrap()
     }
     fn injected(&self, stage: &str) -> Result<(), String> {
-        if self.fail_at == Some(stage) { Err("injected".to_string()) } else { Ok(()) }
+        if self.fail_at == Some(stage) {
+            Err("injected".to_string())
+        } else {
+            Ok(())
+        }
     }
 }
 
 impl NewTableImportStore for SqlStore {
     fn atomic<T>(&mut self, block: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String>
-    where Self: Sized {
+    where
+        Self: Sized,
+    {
         self.conn.execute_batch("BEGIN").unwrap();
         match block(self) {
-            Ok(v) => { self.conn.execute_batch("COMMIT").unwrap(); Ok(v) }
-            Err(e) => { self.conn.execute_batch("ROLLBACK").unwrap(); Err(e) }
+            Ok(v) => {
+                self.conn.execute_batch("COMMIT").unwrap();
+                Ok(v)
+            }
+            Err(e) => {
+                self.conn.execute_batch("ROLLBACK").unwrap();
+                Err(e)
+            }
         }
     }
     fn period_exists(&mut self, id: i64) -> bool {
         self.scalar(&format!("SELECT COUNT(*) FROM periods WHERE id={id}")) == "1"
     }
-    fn capture_undo(&mut self) { self.captured = true; }
+    fn capture_undo(&mut self) {
+        self.captured = true;
+    }
     fn insert_period(&mut self, period: PeriodTable) -> Result<i64, String> {
         assert!(self.captured, "Undo must precede the first period write");
-        self.conn.execute("INSERT INTO periods(time) VALUES(?1)", [&period.time_json]).unwrap();
+        self.conn
+            .execute("INSERT INTO periods(time) VALUES(?1)", [&period.time_json])
+            .unwrap();
         self.injected("period")?;
         Ok(self.conn.last_insert_rowid())
     }
     fn insert_table(&mut self, table: TimeTable) -> Result<i64, String> {
         assert!(self.captured, "Undo must precede the first timetable write");
         let period = table.period_table_id.expect("insertTable 必须携带作息绑定");
-        self.conn.execute("INSERT INTO tables(period,selected) VALUES(?1,0)", [period]).unwrap();
+        self.conn
+            .execute("INSERT INTO tables(period,selected) VALUES(?1,0)", [period])
+            .unwrap();
         self.injected("table")?;
         Ok(self.conn.last_insert_rowid())
     }
     fn insert_courses(&mut self, courses: Vec<Course>) -> Result<(), String> {
         for c in &courses {
-            self.conn.execute(
-                "INSERT INTO courses(tableId,groupId) VALUES(?1,?2)",
-                rusqlite::params![c.table_id, c.group_id],
-            ).unwrap();
+            self.conn
+                .execute(
+                    "INSERT INTO courses(tableId,groupId) VALUES(?1,?2)",
+                    rusqlite::params![c.table_id, c.group_id],
+                )
+                .unwrap();
         }
         self.injected("courses")
     }
     fn set_default(&mut self, id: i64) -> Result<(), String> {
-        self.conn.execute_batch(&format!(
-            "UPDATE tables SET selected=CASE WHEN id={id} THEN 1 ELSE 0 END"
-        )).unwrap();
+        self.conn
+            .execute_batch(&format!(
+                "UPDATE tables SET selected=CASE WHEN id={id} THEN 1 ELSE 0 END"
+            ))
+            .unwrap();
         self.injected("default")
     }
     // 基线 SqlStore 不覆写 tableCount() — 走接口默认 0(isFirst=true), 此处同构。
@@ -107,9 +134,17 @@ fn course(group: &str) -> Course {
 fn apply(store: &mut SqlStore, binding: Option<i64>, keep: bool) -> Result<i64, String> {
     import_new_table_atomically(
         store,
-        TimeTable { name: "new".into(), start_date: "2026-09-07".into(), ..TimeTable::default() },
+        TimeTable {
+            name: "new".into(),
+            start_date: "2026-09-07".into(),
+            ..TimeTable::default()
+        },
         vec![course("a"), course("b")],
-        Some(PeriodTable { name: "new".into(), time_json: "confirmed".into(), ..PeriodTable::default() }),
+        Some(PeriodTable {
+            name: "new".into(),
+            time_json: "confirmed".into(),
+            ..PeriodTable::default()
+        }),
         binding,
         keep,
     )
@@ -142,8 +177,14 @@ fn explicit_binding_is_not_copied_or_overwritten() {
     let id = apply(&mut s, Some(7), false).unwrap();
     assert_eq!(s.scalar("SELECT COUNT(*) FROM periods"), "1");
     assert_eq!(s.scalar("SELECT time FROM periods WHERE id=7"), "original");
-    assert_eq!(s.scalar(&format!("SELECT period FROM tables WHERE id={id}")), "7");
-    assert_eq!(s.scalar("SELECT id FROM tables WHERE selected=1"), id.to_string());
+    assert_eq!(
+        s.scalar(&format!("SELECT period FROM tables WHERE id={id}")),
+        "7"
+    );
+    assert_eq!(
+        s.scalar("SELECT id FROM tables WHERE selected=1"),
+        id.to_string()
+    );
 }
 
 #[test]
@@ -158,7 +199,9 @@ fn confirmed_private_schedule_and_group_policy_are_preserved() {
             "confirmed"
         );
         assert_eq!(
-            s.scalar(&format!("SELECT COUNT(DISTINCT groupId) FROM courses WHERE tableId={id}")),
+            s.scalar(&format!(
+                "SELECT COUNT(DISTINCT groupId) FROM courses WHERE tableId={id}"
+            )),
             if keep { "2" } else { "1" }
         );
     }
@@ -184,11 +227,22 @@ fn import_name_key_trims_collapses_whitespace_and_casefolds() {
 fn roster_group_id_wins_over_row_group_id_and_uuid_fills_blank() {
     let mut roster = IndexMap::new();
     roster.insert("same name".to_string(), "roster-g".to_string());
-    let rows = vec![course("a"), course("b"), Course { course_name: "Other".into(), group_id: "  ".into(), ..Course::default() }];
+    let rows = vec![
+        course("a"),
+        course("b"),
+        Course {
+            course_name: "Other".into(),
+            group_id: "  ".into(),
+            ..Course::default()
+        },
+    ];
     let out = normalized_import_groups(&rows, &roster);
     assert_eq!(out[0].group_id, "roster-g");
     assert_eq!(out[1].group_id, "roster-g");
-    assert!(!out[2].group_id.trim().is_empty(), "空白组 id 必须补新 UUID");
+    assert!(
+        !out[2].group_id.trim().is_empty(),
+        "空白组 id 必须补新 UUID"
+    );
     // 无 roster 时行自带组 id 优先且同名共享。
     let out2 = normalized_import_groups(&rows, &IndexMap::new());
     assert_eq!(out2[0].group_id, "a");
@@ -200,7 +254,11 @@ fn known_name_map_is_first_wins_by_feed_order_and_skips_blank_groups() {
     let rows = vec![
         course("first"),
         course("second"),
-        Course { course_name: "Blank".into(), group_id: " ".into(), ..Course::default() },
+        Course {
+            course_name: "Blank".into(),
+            group_id: " ".into(),
+            ..Course::default()
+        },
     ];
     let map = known_name_to_group_id(&rows);
     assert_eq!(map.get("same name").map(String::as_str), Some("first"));

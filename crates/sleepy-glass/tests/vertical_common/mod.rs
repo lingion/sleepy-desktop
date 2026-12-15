@@ -421,8 +421,12 @@ pub struct TableMeasure {
 }
 
 impl TableMeasure {
-    pub const REGULAR: TableMeasure = TableMeasure { table: REGULAR_ADVANCES };
-    pub const BOLD: TableMeasure = TableMeasure { table: BOLD_ADVANCES };
+    pub const REGULAR: TableMeasure = TableMeasure {
+        table: REGULAR_ADVANCES,
+    };
+    pub const BOLD: TableMeasure = TableMeasure {
+        table: BOLD_ADVANCES,
+    };
 }
 
 impl Measure for TableMeasure {

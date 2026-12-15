@@ -241,7 +241,12 @@ pub fn conflict_line(conflict: &sleepy_jw::pipeline::preview::CourseConflict) ->
 
 /// L1531-1537: conflicts.take(3) 的显示行。
 pub fn conflict_lines(preview: &ImportPreview) -> Vec<String> {
-    preview.conflicts.iter().take(LAYOUT.conflict_cap).map(conflict_line).collect()
+    preview
+        .conflicts
+        .iter()
+        .take(LAYOUT.conflict_cap)
+        .map(conflict_line)
+        .collect()
 }
 
 /// 分区种类 (渲染顺序即 Vec 顺序)。
@@ -332,7 +337,8 @@ pub fn preview_sections_with_warning(
 
     // 多地点 L1484-1516: take(5) + more_unexpanded 溢出。
     if !preview.multi_location_warnings.is_empty() {
-        let mut section = PreviewSection::base(PreviewSectionKind::MultiLocation, "secondaryContainer");
+        let mut section =
+            PreviewSection::base(PreviewSectionKind::MultiLocation, "secondaryContainer");
         section.title = Some(MSG_MULTI_LOCATION_TITLE.to_string());
         section.items = preview
             .multi_location_warnings
@@ -341,8 +347,9 @@ pub fn preview_sections_with_warning(
             .map(|w| format!("• {w}"))
             .collect();
         if preview.multi_location_warnings.len() > LAYOUT.multi_location_cap {
-            section.overflow =
-                Some(more_unexpanded_text(preview.multi_location_warnings.len() - LAYOUT.multi_location_cap));
+            section.overflow = Some(more_unexpanded_text(
+                preview.multi_location_warnings.len() - LAYOUT.multi_location_cap,
+            ));
         }
         sections.push(section);
     }
@@ -353,7 +360,9 @@ pub fn preview_sections_with_warning(
         section.title = Some(LABEL_CONFLICTS.to_string());
         section.items = conflict_lines(preview);
         if preview.conflicts.len() > LAYOUT.conflict_cap {
-            section.overflow = Some(conflict_more_text(preview.conflicts.len() - LAYOUT.conflict_cap));
+            section.overflow = Some(conflict_more_text(
+                preview.conflicts.len() - LAYOUT.conflict_cap,
+            ));
         }
         sections.push(section);
     }
@@ -365,7 +374,11 @@ pub fn preview_sections_with_warning(
         section.title = Some(dropped_title_text(dropped.len()));
         section.hint = Some(MSG_DROPPED_HINT.to_string());
         section.monospace = true;
-        section.items = dropped.iter().take(LAYOUT.conflict_cap).map(|l| format!("• {l}")).collect();
+        section.items = dropped
+            .iter()
+            .take(LAYOUT.conflict_cap)
+            .map(|l| format!("• {l}"))
+            .collect();
         if dropped.len() > LAYOUT.conflict_cap {
             section.overflow = Some(conflict_more_text(dropped.len() - LAYOUT.conflict_cap));
         }
@@ -377,7 +390,11 @@ pub fn preview_sections_with_warning(
     if !warnings.is_empty() {
         let mut section = PreviewSection::base(PreviewSectionKind::Warnings, "secondaryContainer");
         section.title = Some(MSG_WARNINGS_TITLE.to_string());
-        section.items = warnings.iter().take(LAYOUT.warning_cap).map(|l| format!("• {l}")).collect();
+        section.items = warnings
+            .iter()
+            .take(LAYOUT.warning_cap)
+            .map(|l| format!("• {l}"))
+            .collect();
         if warnings.len() > LAYOUT.warning_cap {
             section.overflow = Some(conflict_more_text(warnings.len() - LAYOUT.warning_cap));
         }
@@ -390,8 +407,14 @@ pub fn preview_sections_with_warning(
 /// Info 区行 (L1472-1482): 表名/开始日期恒显; 建议行仅 targetTableId != 0。
 pub fn preview_info_rows(preview: &ImportPreview) -> Vec<InfoRow> {
     let mut rows = vec![
-        InfoRow { label: LABEL_TABLE_NAME, value: preview.parse_result.table_name.clone() },
-        InfoRow { label: LABEL_START_DATE, value: preview.parse_result.start_date.clone() },
+        InfoRow {
+            label: LABEL_TABLE_NAME,
+            value: preview.parse_result.table_name.clone(),
+        },
+        InfoRow {
+            label: LABEL_START_DATE,
+            value: preview.parse_result.start_date.clone(),
+        },
     ];
     if preview.target_table_id != 0 {
         let value = if preview.conflict_count() == 0 {
@@ -399,7 +422,10 @@ pub fn preview_info_rows(preview: &ImportPreview) -> Vec<InfoRow> {
         } else {
             conflict_count_text(preview.conflict_count())
         };
-        rows.push(InfoRow { label: LABEL_SUGGESTION, value });
+        rows.push(InfoRow {
+            label: LABEL_SUGGESTION,
+            value,
+        });
     }
     rows
 }
@@ -467,8 +493,8 @@ impl PreviewDialogState {
     pub fn new(target_table_id: i64) -> Self {
         Self {
             target_key: target_table_id,
-            backup_original: true, // L1400 mutableStateOf(true)
-            append_conflicts: false, // L1401 mutableStateOf(false)
+            backup_original: true,       // L1400 mutableStateOf(true)
+            append_conflicts: false,     // L1401 mutableStateOf(false)
             diagnostics_expanded: false, // L1402 mutableStateOf(false)
             is_applying: false,
         }
@@ -564,8 +590,16 @@ impl PreviewDialogState {
             return None;
         }
         Some(DiagnosticsRow {
-            toggle_label: if self.diagnostics_expanded { MSG_COLLAPSE } else { MSG_DIAG_EXPAND },
-            export_label: if self.diagnostics_expanded { Some(MSG_DIAG_EXPORT) } else { None },
+            toggle_label: if self.diagnostics_expanded {
+                MSG_COLLAPSE
+            } else {
+                MSG_DIAG_EXPAND
+            },
+            export_label: if self.diagnostics_expanded {
+                Some(MSG_DIAG_EXPORT)
+            } else {
+                None
+            },
             export_enabled: !self.is_applying,
         })
     }

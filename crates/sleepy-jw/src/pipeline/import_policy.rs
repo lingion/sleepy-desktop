@@ -88,7 +88,9 @@ pub fn effective_rows_for_confirm(
     bind_id: Option<i64>,
     tables: &[(i64, String)],
 ) -> Vec<TimeSlotRow> {
-    let Some(id) = bind_id else { return manual_rows.to_vec() };
+    let Some(id) = bind_id else {
+        return manual_rows.to_vec();
+    };
     if id <= 0 {
         return manual_rows.to_vec();
     }
@@ -131,7 +133,11 @@ pub fn first_missing_course_node(courses: &[Course], rows: &[TimeSlotRow]) -> Op
 }
 
 /// TimeTableEntity.hydratedWith(:89-97): 绑定存在则覆盖兼容列。
-pub fn hydrated_with(table: &TimeTable, period: Option<&PeriodTable>, date: chrono::NaiveDate) -> TimeTable {
+pub fn hydrated_with(
+    table: &TimeTable,
+    period: Option<&PeriodTable>,
+    date: chrono::NaiveDate,
+) -> TimeTable {
     match period {
         None => table.clone(),
         Some(p) => {
@@ -153,14 +159,24 @@ pub fn suggest_unique_name(
     period_table_names: &[String],
     default_name: &str,
 ) -> String {
-    let effective = if crate::script::grammar::kotlin_trim(base).is_empty() { default_name } else { base };
+    let effective = if crate::script::grammar::kotlin_trim(base).is_empty() {
+        default_name
+    } else {
+        base
+    };
     if !is_table_name_taken(effective, course_table_names, period_table_names) {
         return effective.to_string();
     }
     let mut index = 2;
-    while is_table_name_taken(&format!("{effective}{index}"), course_table_names, period_table_names)
-        || is_table_name_taken(&format!("{effective}({index})"), course_table_names, period_table_names)
-    {
+    while is_table_name_taken(
+        &format!("{effective}{index}"),
+        course_table_names,
+        period_table_names,
+    ) || is_table_name_taken(
+        &format!("{effective}({index})"),
+        course_table_names,
+        period_table_names,
+    ) {
         index += 1;
     }
     format!("{effective}{index}")
@@ -168,7 +184,11 @@ pub fn suggest_unique_name(
 
 /// TimeTableUtils.isTableNameTaken(:1192-1212): 空白名恒 false, 否则精确 contains。
 /// 基线无剥后缀逻辑 — "(N)" 兼容只存在于 suggestUniqueName 的 while 双查。
-pub fn is_table_name_taken(name: &str, course_table_names: &[String], period_table_names: &[String]) -> bool {
+pub fn is_table_name_taken(
+    name: &str,
+    course_table_names: &[String],
+    period_table_names: &[String],
+) -> bool {
     if crate::script::grammar::kotlin_trim(name).is_empty() {
         return false;
     }
@@ -176,7 +196,12 @@ pub fn is_table_name_taken(name: &str, course_table_names: &[String], period_tab
 }
 
 /// CourseImportPolicy.timeJsonForAppend(:8-10): 绑表保 current 原样。
-pub fn time_json_for_append(current: &str, incoming: &str, required_nodes: i32, bound: bool) -> String {
+pub fn time_json_for_append(
+    current: &str,
+    incoming: &str,
+    required_nodes: i32,
+    bound: bool,
+) -> String {
     if bound {
         current.to_string()
     } else {
@@ -189,8 +214,16 @@ pub fn time_json_for_append(current: &str, incoming: &str, required_nodes: i32, 
 pub fn merge_time_json(current: &str, incoming: &str, required_nodes: i32) -> String {
     // Kotlin isBlank (JDK 空白集) — core-5 收敛, 不用 Rust White_Space。
     let blank = sleepy_core::format::kotlin_is_blank;
-    let current_rows = if blank(current) { Vec::new() } else { parse_time_slot_rows(current) };
-    let incoming_rows = if blank(incoming) { Vec::new() } else { parse_time_slot_rows(incoming) };
+    let current_rows = if blank(current) {
+        Vec::new()
+    } else {
+        parse_time_slot_rows(current)
+    };
+    let incoming_rows = if blank(incoming) {
+        Vec::new()
+    } else {
+        parse_time_slot_rows(incoming)
+    };
     // Kotlin: mergeMostComplete(incoming, current, ...) — 入参序不可颠倒。
     let extended = merge_most_complete(incoming, current, required_nodes);
     let mut by_node: IndexMap<i32, TimeSlotRow> = IndexMap::new();
@@ -224,7 +257,11 @@ fn java_local_time(raw: &str) -> Option<NaiveTime> {
     if b.len() == 8 && b[5] != b':' {
         return None;
     }
-    if !b.iter().enumerate().all(|(i, c)| i == 2 || (b.len() == 8 && i == 5) || c.is_ascii_digit()) {
+    if !b
+        .iter()
+        .enumerate()
+        .all(|(i, c)| i == 2 || (b.len() == 8 && i == 5) || c.is_ascii_digit())
+    {
         return None;
     }
     NaiveTime::parse_from_str(raw, "%H:%M:%S")
@@ -263,9 +300,7 @@ pub fn conflicts(a: &Course, b: &Course, time_json: &str) -> bool {
     }
     match (interval(a, time_json), interval(b, time_json)) {
         (Some((as_, ae)), Some((bs, be))) => as_ < be && bs < ae,
-        _ => {
-            a.start_node <= b.start_node + b.step - 1 && b.start_node <= a.start_node + a.step - 1
-        }
+        _ => a.start_node <= b.start_node + b.step - 1 && b.start_node <= a.start_node + a.step - 1,
     }
 }
 

@@ -14,22 +14,40 @@ fn entries() -> Vec<(String, Value)> {
     arr.as_array()
         .expect("array")
         .iter()
-        .map(|o| (o.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(), o.clone()))
+        .map(|o| {
+            (
+                o.get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                o.clone(),
+            )
+        })
         .collect()
 }
 
 fn entry_of(name: &str) -> Option<Value> {
-    entries().into_iter().find(|(n, _)| n == name).map(|(_, o)| o)
+    entries()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, o)| o)
 }
 
 fn opt_str(o: &Value, key: &str) -> String {
-    o.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+    o.get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
 }
 
 fn aliases(o: &Value) -> Vec<String> {
     o.get("aliases")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
+        .map(|a| {
+            a.iter()
+                .map(|v| v.as_str().unwrap_or("").to_string())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -49,9 +67,17 @@ fn caie_org_sold_domain_must_never_appear() {
 // 基线: private RFC1918 urls must never appear。
 #[test]
 fn private_rfc1918_urls_must_never_appear() {
-    let re = fancy_regex::Regex::new(r"https?://(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)").unwrap();
-    let hits: Vec<String> = re.find_iter(SCHOOLS_JSON).filter_map(|m| m.ok()).map(|m| m.as_str().to_string()).collect();
-    assert!(hits.is_empty(), "schools.json 含 RFC1918 私网地址: {hits:?}");
+    let re =
+        fancy_regex::Regex::new(r"https?://(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)").unwrap();
+    let hits: Vec<String> = re
+        .find_iter(SCHOOLS_JSON)
+        .filter_map(|m| m.ok())
+        .map(|m| m.as_str().to_string())
+        .collect();
+    assert!(
+        hits.is_empty(),
+        "schools.json 含 RFC1918 私网地址: {hits:?}"
+    );
 }
 
 // ---- 2. WHUT 同型翻车校的入口钉死 ----
@@ -153,11 +179,22 @@ fn renamed_schools_use_new_official_names() {
     assert!(entry_of("山东第二医科大学").is_some());
     assert!(entry_of("嘉兴南湖学院").is_some());
     assert!(entry_of("信阳师范大学").is_some());
-    for old in ["滨州医学院", "潍坊医学院", "嘉兴学院南湖学院", "信阳师范学院"] {
-        assert!(entries().iter().all(|(n, _)| n != old), "旧校名 '{old}' 不应残留");
+    for old in [
+        "滨州医学院",
+        "潍坊医学院",
+        "嘉兴学院南湖学院",
+        "信阳师范学院",
+    ] {
+        assert!(
+            entries().iter().all(|(n, _)| n != old),
+            "旧校名 '{old}' 不应残留"
+        );
     }
     let xinyang = entry_of("信阳师范大学").expect("信阳师范大学");
-    assert!(aliases(&xinyang).iter().any(|a| a == "信阳师院"), "更名兼容靠 aliases");
+    assert!(
+        aliases(&xinyang).iter().any(|a| a == "信阳师院"),
+        "更名兼容靠 aliases"
+    );
 }
 
 // 基线: Binzhou and Weifang medical schools remain distinct after renaming。
@@ -165,7 +202,10 @@ fn renamed_schools_use_new_official_names() {
 fn binzhou_weifang_medical_distinct_after_renaming() {
     let list = schools();
     let binzhou: Vec<&catalog::School> = list.iter().filter(|s| s.name == "山东医药大学").collect();
-    let weifang: Vec<&catalog::School> = list.iter().filter(|s| s.name == "山东第二医科大学").collect();
+    let weifang: Vec<&catalog::School> = list
+        .iter()
+        .filter(|s| s.name == "山东第二医科大学")
+        .collect();
     assert_eq!(1, binzhou.len(), "山东医药大学 single");
     assert_eq!(1, weifang.len(), "山东第二医科大学 single");
     let binzhou = binzhou[0];
@@ -174,8 +214,14 @@ fn binzhou_weifang_medical_distinct_after_renaming() {
     assert_eq!("http://jwgl.sdsmu.edu.cn/jwglxt", weifang.url);
     assert_eq!(Some("zf_new"), weifang.ty.as_deref());
     assert!(weifang.is_supported());
-    assert!(!weifang.aliases.iter().any(|a| a == "滨州医学院"), "滨州医学院不得归入潍坊医学院别名");
-    assert!(!binzhou.aliases.iter().any(|a| a == "潍坊医学院"), "潍坊医学院不得归入滨州医学院别名");
+    assert!(
+        !weifang.aliases.iter().any(|a| a == "滨州医学院"),
+        "滨州医学院不得归入潍坊医学院别名"
+    );
+    assert!(
+        !binzhou.aliases.iter().any(|a| a == "潍坊医学院"),
+        "潍坊医学院不得归入滨州医学院别名"
+    );
 }
 
 // ---- 5. 已删除的僵尸条目不得复活 ----
@@ -183,7 +229,11 @@ fn binzhou_weifang_medical_distinct_after_renaming() {
 // 基线: removed zombie entries must stay deleted。
 #[test]
 fn removed_zombie_entries_stay_deleted() {
-    let zombies = ["广西大学行健文理学院", "广东环境保护工程职业学院", "广西师范学院"];
+    let zombies = [
+        "广西大学行健文理学院",
+        "广东环境保护工程职业学院",
+        "广西师范学院",
+    ];
     let hits: Vec<String> = entries()
         .into_iter()
         .filter(|(_, o)| {
@@ -204,12 +254,27 @@ fn supported_school_count_includes_verified_additions() {
     let list = schools();
     let supported: Vec<&catalog::School> = list.iter().filter(|s| s.is_supported()).collect();
     assert_eq!(357, supported.len());
-    let excluded = ["青岛大学", "南通理工学院（2023届及之后）", "江西科技师范大学", "同济大学 - 研究生", "青岛城市学院"];
-    assert_eq!(352, supported.iter().filter(|s| !excluded.contains(&s.name.as_str())).count());
+    let excluded = [
+        "青岛大学",
+        "南通理工学院（2023届及之后）",
+        "江西科技师范大学",
+        "同济大学 - 研究生",
+        "青岛城市学院",
+    ];
+    assert_eq!(
+        352,
+        supported
+            .iter()
+            .filter(|s| !excluded.contains(&s.name.as_str()))
+            .count()
+    );
     let qd: Vec<&&catalog::School> = supported.iter().filter(|s| s.name == "青岛大学").collect();
     assert_eq!(1, qd.len());
     assert_eq!(Some("sg_asset"), qd[0].ty.as_deref());
-    let nt: Vec<&&catalog::School> = supported.iter().filter(|s| s.name == "南通理工学院（2023届及之后）").collect();
+    let nt: Vec<&&catalog::School> = supported
+        .iter()
+        .filter(|s| s.name == "南通理工学院（2023届及之后）")
+        .collect();
     assert_eq!(1, nt.len());
     assert_eq!(Some("zf_new"), nt[0].ty.as_deref());
 }
@@ -217,13 +282,19 @@ fn supported_school_count_includes_verified_additions() {
 // 基线: QDC entry is supported after 2026-11-27 import report。
 #[test]
 fn qdc_entry_supported_after_import_report() {
-    let hits: Vec<catalog::School> = schools().into_iter().filter(|s| s.catalog_id == "moe:4137013378").collect();
+    let hits: Vec<catalog::School> = schools()
+        .into_iter()
+        .filter(|s| s.catalog_id == "moe:4137013378")
+        .collect();
     assert_eq!(1, hits.len());
     let school = &hits[0];
     assert_eq!("青岛城市学院", school.name);
     assert_eq!(catalog::STATUS_SUPPORTED, school.status);
     assert_eq!(Some("zf_new"), school.ty.as_deref());
-    assert_eq!("http://jwgl.qdc.edu.cn/jwglxt/xtgl/login_slogin.html", school.url);
+    assert_eq!(
+        "http://jwgl.qdc.edu.cn/jwglxt/xtgl/login_slogin.html",
+        school.url
+    );
     assert!(school.is_supported());
     assert!(school.can_import());
     assert!(!school.is_unverified());
@@ -233,7 +304,10 @@ fn qdc_entry_supported_after_import_report() {
 // 基线: TJU graduate entry is grad_supported after 2026-11-25 import report。
 #[test]
 fn tju_graduate_entry_grad_supported() {
-    let hits: Vec<catalog::School> = schools().into_iter().filter(|s| s.catalog_id == "wakeup:fd1f929ef2d8152a969e").collect();
+    let hits: Vec<catalog::School> = schools()
+        .into_iter()
+        .filter(|s| s.catalog_id == "wakeup:fd1f929ef2d8152a969e")
+        .collect();
     assert_eq!(1, hits.len());
     let school = &hits[0];
     assert_eq!("同济大学 - 研究生", school.name);
@@ -250,13 +324,19 @@ fn tju_graduate_entry_grad_supported() {
 // 基线: JXSTNU reported entry is supported without changing import configuration。
 #[test]
 fn jxstnu_reported_entry_supported() {
-    let hits: Vec<catalog::School> = schools().into_iter().filter(|s| s.catalog_id == "moe:4136011318").collect();
+    let hits: Vec<catalog::School> = schools()
+        .into_iter()
+        .filter(|s| s.catalog_id == "moe:4136011318")
+        .collect();
     assert_eq!(1, hits.len());
     let school = &hits[0];
     assert_eq!("江西科技师范大学", school.name);
     assert_eq!(catalog::STATUS_SUPPORTED, school.status);
     assert_eq!(Some("zf_new"), school.ty.as_deref());
-    assert_eq!("https://cas-jxstnu-edu-cn-s.atrust.jxstnu.edu.cn/lyuapServer/login", school.url);
+    assert_eq!(
+        "https://cas-jxstnu-edu-cn-s.atrust.jxstnu.edu.cn/lyuapServer/login",
+        school.url
+    );
     assert!(school.is_supported());
     assert!(school.can_import());
     assert!(!school.is_unverified());
@@ -267,18 +347,39 @@ fn jxstnu_reported_entry_supported() {
 #[test]
 fn jlbtc_entry_pinned_to_chaoxing_evidence() {
     let e = entry_of("吉林工商学院").expect("吉林工商学院 条目缺失");
-    assert!(opt_str(&e, "url").contains("jwxt.jlbtc.edu.cn"), "入口应为 jwxt.jlbtc.edu.cn");
-    assert_eq!("chaoxing", opt_str(&e, "type"), "应为 chaoxing (Powered by ChaoXing 采集包实锤)");
+    assert!(
+        opt_str(&e, "url").contains("jwxt.jlbtc.edu.cn"),
+        "入口应为 jwxt.jlbtc.edu.cn"
+    );
+    assert_eq!(
+        "chaoxing",
+        opt_str(&e, "type"),
+        "应为 chaoxing (Powered by ChaoXing 采集包实锤)"
+    );
 }
 
 // 基线: hbsm entry pinned to collector evidence。
 #[test]
 fn hbsm_entry_pinned_to_collector_evidence() {
     let e = entry_of("湖北商贸学院").expect("湖北商贸学院 条目缺失");
-    assert!(opt_str(&e, "url").contains("jwxt.hbc.edu.cn"), "入口应为 jwxt.hbc.edu.cn");
-    assert_eq!("zf_new", opt_str(&e, "type"), "应为 zf_new (kbList JSON 采集包实锤)");
-    assert_eq!("hubeishangmaoxueyuan", opt_str(&e, "sortKeyFull"), "sortKeyFull 应为全拼");
-    assert!(aliases(&e).iter().any(|a| a == "hbc.edu.cn"), "至少含 hbc.edu.cn 别名");
+    assert!(
+        opt_str(&e, "url").contains("jwxt.hbc.edu.cn"),
+        "入口应为 jwxt.hbc.edu.cn"
+    );
+    assert_eq!(
+        "zf_new",
+        opt_str(&e, "type"),
+        "应为 zf_new (kbList JSON 采集包实锤)"
+    );
+    assert_eq!(
+        "hubeishangmaoxueyuan",
+        opt_str(&e, "sortKeyFull"),
+        "sortKeyFull 应为全拼"
+    );
+    assert!(
+        aliases(&e).iter().any(|a| a == "hbc.edu.cn"),
+        "至少含 hbc.edu.cn 别名"
+    );
 }
 
 // 基线: ysu entry pinned to collector and replay evidence。
@@ -286,10 +387,24 @@ fn hbsm_entry_pinned_to_collector_evidence() {
 fn ysu_entry_pinned_to_collector_and_replay_evidence() {
     let e = entry_of("燕山大学").expect("燕山大学 条目缺失");
     let url = opt_str(&e, "url");
-    assert!(url.contains("cer.ysu.edu.cn/authserver/login"), "入口应为 cer.ysu.edu.cn 统一身份认证");
-    assert!(url.contains("yjsxt.ysu.edu.cn%2Fapi%2FcasLogin%2Fysu"), "service 应回调 yjsxt casLogin");
-    assert_eq!("boya_pp", opt_str(&e, "type"), "应为 boya_pp (博雅研究生平台实锤)");
-    assert_eq!("grad_supported", opt_str(&e, "status"), "应为 grad_supported (研究生入口)");
+    assert!(
+        url.contains("cer.ysu.edu.cn/authserver/login"),
+        "入口应为 cer.ysu.edu.cn 统一身份认证"
+    );
+    assert!(
+        url.contains("yjsxt.ysu.edu.cn%2Fapi%2FcasLogin%2Fysu"),
+        "service 应回调 yjsxt casLogin"
+    );
+    assert_eq!(
+        "boya_pp",
+        opt_str(&e, "type"),
+        "应为 boya_pp (博雅研究生平台实锤)"
+    );
+    assert_eq!(
+        "grad_supported",
+        opt_str(&e, "status"),
+        "应为 grad_supported (研究生入口)"
+    );
 }
 
 // ---- 7. 实采包钉死 ----
@@ -298,16 +413,30 @@ fn ysu_entry_pinned_to_collector_and_replay_evidence() {
 #[test]
 fn gdmu_entry_pinned_to_collector_evidence() {
     let e = entry_of("广东医科大学").expect("广东医科大学 条目缺失");
-    assert!(opt_str(&e, "url").contains("jw.gdmu.edu.cn"), "广东医科大学 入口应为 jw.gdmu.edu.cn");
-    assert_eq!("zf_new", opt_str(&e, "type"), "广东医科大学 应为 zf_new (zftal-ui-v5 + /kbcx/ 菜单实锤)");
+    assert!(
+        opt_str(&e, "url").contains("jw.gdmu.edu.cn"),
+        "广东医科大学 入口应为 jw.gdmu.edu.cn"
+    );
+    assert_eq!(
+        "zf_new",
+        opt_str(&e, "type"),
+        "广东医科大学 应为 zf_new (zftal-ui-v5 + /kbcx/ 菜单实锤)"
+    );
 }
 
 // 基线: gzhmu entry pinned to official qz evidence。
 #[test]
 fn gzhmu_entry_pinned_to_official_qz_evidence() {
     let e = entry_of("广州医科大学").expect("广州医科大学 条目缺失");
-    assert!(opt_str(&e, "url").contains("/jsxsd"), "广州医科大学 入口应含 /jsxsd");
-    assert_eq!("qz", opt_str(&e, "type"), "广州医科大学 应为 qz (官方通知'强智教务管理系统'+jsxsd 路径)");
+    assert!(
+        opt_str(&e, "url").contains("/jsxsd"),
+        "广州医科大学 入口应含 /jsxsd"
+    );
+    assert_eq!(
+        "qz",
+        opt_str(&e, "type"),
+        "广州医科大学 应为 qz (官方通知'强智教务管理系统'+jsxsd 路径)"
+    );
 }
 
 // ---- 7a. NBCC 协议改判+学生回传裁决钉死 ----
@@ -315,14 +444,38 @@ fn gzhmu_entry_pinned_to_official_qz_evidence() {
 // 基线: nbcc entry pinned。
 #[test]
 fn nbcc_entry_pinned() {
-    let hits: Vec<(String, Value)> = entries().into_iter().filter(|(_, o)| opt_str(o, "catalogId") == "moe:4133012645").collect();
-    assert_eq!(1, hits.len(), "catalogId moe:4133012645 必须唯一定位 NBCC 条目");
+    let hits: Vec<(String, Value)> = entries()
+        .into_iter()
+        .filter(|(_, o)| opt_str(o, "catalogId") == "moe:4133012645")
+        .collect();
+    assert_eq!(
+        1,
+        hits.len(),
+        "catalogId moe:4133012645 必须唯一定位 NBCC 条目"
+    );
     let e = &hits[0].1;
     assert_eq!("宁波城市职业技术学院", opt_str(e, "name"), "校名对位");
-    assert_eq!("classic_eams", opt_str(e, "type"), "应为 classic_eams (TaskActivity 指纹+Dart 参数体双源实锤)");
-    assert!(e.get("enableFetch").and_then(|v| v.as_bool()).unwrap_or(false), "enableFetch 必须为 true (形态B 抓取链开关)");
-    assert_eq!("supported", opt_str(e, "status"), "status 已 verify (2026-10-26 实测 146 门课导入成功)");
-    assert_eq!("https://webvpn.nbcc.edu.cn/login", opt_str(e, "url"), "url 裁决已定: 钉死 Q1 门户 /login");
+    assert_eq!(
+        "classic_eams",
+        opt_str(e, "type"),
+        "应为 classic_eams (TaskActivity 指纹+Dart 参数体双源实锤)"
+    );
+    assert!(
+        e.get("enableFetch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        "enableFetch 必须为 true (形态B 抓取链开关)"
+    );
+    assert_eq!(
+        "supported",
+        opt_str(e, "status"),
+        "status 已 verify (2026-10-26 实测 146 门课导入成功)"
+    );
+    assert_eq!(
+        "https://webvpn.nbcc.edu.cn/login",
+        opt_str(e, "url"),
+        "url 裁决已定: 钉死 Q1 门户 /login"
+    );
 }
 
 // ---- 7b. 南开大学 classic_eams 形态B 开闸钉死 ----
@@ -330,14 +483,34 @@ fn nbcc_entry_pinned() {
 // 基线: nankai entry pinned。
 #[test]
 fn nankai_entry_pinned() {
-    let hits: Vec<(String, Value)> = entries().into_iter().filter(|(_, o)| opt_str(o, "catalogId") == "N_南开大学").collect();
+    let hits: Vec<(String, Value)> = entries()
+        .into_iter()
+        .filter(|(_, o)| opt_str(o, "catalogId") == "N_南开大学")
+        .collect();
     assert_eq!(1, hits.len(), "catalogId N_南开大学 必须唯一定位南开条目");
     let e = &hits[0].1;
     assert_eq!("南开大学", opt_str(e, "name"), "校名对位");
-    assert_eq!("classic_eams", opt_str(e, "type"), "应为 classic_eams (三源端点共识+TaskActivity 同族互证)");
-    assert_eq!("supported", opt_str(e, "status"), "status 显式钉 supported (真机回传裁决)");
-    assert!(e.get("enableFetch").and_then(|v| v.as_bool()).unwrap_or(false), "enableFetch 必须为 true (形态B 抓取链开关)");
-    assert_eq!("https://eamis.nankai.edu.cn/", opt_str(e, "url"), "url 钉死 eamis 根");
+    assert_eq!(
+        "classic_eams",
+        opt_str(e, "type"),
+        "应为 classic_eams (三源端点共识+TaskActivity 同族互证)"
+    );
+    assert_eq!(
+        "supported",
+        opt_str(e, "status"),
+        "status 显式钉 supported (真机回传裁决)"
+    );
+    assert!(
+        e.get("enableFetch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        "enableFetch 必须为 true (形态B 抓取链开关)"
+    );
+    assert_eq!(
+        "https://eamis.nankai.edu.cn/",
+        opt_str(e, "url"),
+        "url 钉死 eamis 根"
+    );
 }
 
 // ---- 8. UCAS 入口钉死 ----
@@ -347,6 +520,12 @@ fn nankai_entry_pinned() {
 fn ucas_entry_url_points_at_sep_auth_gateway() {
     let e = entry_of("中国科学院大学").expect("中国科学院大学 条目缺失");
     let url = opt_str(&e, "url");
-    assert!(url.starts_with("https://sep.ucas.ac.cn/"), "UCAS 入口应指向 SEP 门户根: {url}");
-    assert!(!url.contains("xkgo.ucas.ac.cn"), "UCAS 入口禁指向 xkgo 课表 URL: {url}");
+    assert!(
+        url.starts_with("https://sep.ucas.ac.cn/"),
+        "UCAS 入口应指向 SEP 门户根: {url}"
+    );
+    assert!(
+        !url.contains("xkgo.ucas.ac.cn"),
+        "UCAS 入口禁指向 xkgo 课表 URL: {url}"
+    );
 }

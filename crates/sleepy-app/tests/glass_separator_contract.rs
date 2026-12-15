@@ -9,7 +9,11 @@ use sleepy_app::theme::palette::{all as theme_presets, default_preset, WakeUpCol
 
 fn scheme(dark: bool) -> WakeUpColorScheme {
     let preset = default_preset();
-    if dark { preset.dark } else { preset.light }
+    if dark {
+        preset.dark
+    } else {
+        preset.light
+    }
 }
 
 fn glasmio() -> SettingsStyle {
@@ -31,7 +35,10 @@ fn glasmio_light_separator_is_glasmio_default_constant() {
 fn glasmio_dark_separator_is_glasmio_default_constant() {
     // 0x2BFFFFFF = 43% 白发丝(ARGB)。
     let color = mine_separator_color(&scheme(true), glasmio(), true);
-    assert_eq!(color, egui::Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x2B));
+    assert_eq!(
+        color,
+        egui::Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x2B)
+    );
 }
 
 #[test]
@@ -40,7 +47,10 @@ fn classic_separator_stays_outline_variant_at_hairline() {
         let s = scheme(dark);
         let rgba = s.outline_variant.to_srgba_unmultiplied();
         let expected = egui::Color32::from_rgba_unmultiplied(
-            rgba[0], rgba[1], rgba[2], (0.3_f32 * 255.0).round() as u8,
+            rgba[0],
+            rgba[1],
+            rgba[2],
+            (0.3_f32 * 255.0).round() as u8,
         );
         assert_eq!(mine_separator_color(&s, classic(), dark), expected);
         // 非 glasmio 分支与 glasmio 常量不同(分支真实分流, 非同一兜底)。

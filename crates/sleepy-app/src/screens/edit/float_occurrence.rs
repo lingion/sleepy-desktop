@@ -57,7 +57,10 @@ enum Phase {
     Idle,
     AwaitConfirm(Box<MoveCtx>),
     AwaitDestinations(Box<MoveCtx>),
-    AwaitConflicts { ctx: Box<MoveCtx>, replacement: Course },
+    AwaitConflicts {
+        ctx: Box<MoveCtx>,
+        replacement: Course,
+    },
     AwaitDelete(Box<MoveCtx>),
     Done(Outcome),
 }
@@ -67,7 +70,8 @@ pub fn span_label(day: i32, start_node: i32, step: i32) -> String {
     format!(
         "{} {}",
         localized_day(day, &DAY_NAMES),
-        resolve_string("course_node_format").replace("%1$s", &format!("{start_node}-{}", start_node + step - 1))
+        resolve_string("course_node_format")
+            .replace("%1$s", &format!("{start_node}-{}", start_node + step - 1))
     )
 }
 
@@ -91,14 +95,20 @@ fn fill(key: &str, args: &[String]) -> String {
     let mut s = resolve_string(key);
     for (i, arg) in args.iter().enumerate() {
         let n = i + 1;
-        s = s.replace(&format!("%{n}$s"), arg).replace(&format!("%{n}$d"), arg);
+        s = s
+            .replace(&format!("%{n}$s"), arg)
+            .replace(&format!("%{n}$d"), arg);
     }
     s
 }
 
 impl FloatOccurrenceHandler {
     pub fn new(table: TimeTable) -> Self {
-        Self { table, dialogs: OccurrenceSaveDialogs::default(), phase: Phase::Idle }
+        Self {
+            table,
+            dialogs: OccurrenceSaveDialogs::default(),
+            phase: Phase::Idle,
+        }
     }
 
     /// 终态取走; 未到终态返回 None。
@@ -121,8 +131,15 @@ impl FloatOccurrenceHandler {
     /// move(:57-121)。跑到首个挂起点暂停或直接到终态。
     #[allow(clippy::too_many_arguments)]
     pub fn start_move<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, projected: &Course, week: i32, day: i32,
-        node: i32, step: i32, intent: FloatEditIntent, source_week: i32,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        projected: &Course,
+        week: i32,
+        day: i32,
+        node: i32,
+        step: i32,
+        intent: FloatEditIntent,
+        source_week: i32,
     ) {
         self.phase = Phase::Idle;
         let transfers = repo.prefs_mut().get_holiday_transfers(self.table.id);
@@ -144,26 +161,42 @@ impl FloatOccurrenceHandler {
         }
         let displayed = original.normalize_node(&self.table.time_json);
         let cross_week = week != source_week;
-        let geometry_changed =
-            cross_week || day != projected.day || node != displayed.start_node || step != displayed.step;
+        let geometry_changed = cross_week
+            || day != projected.day
+            || node != displayed.start_node
+            || step != displayed.step;
         // 几何未变: 直接完成, 不拆课程、不写库、不捕获撤回快照。
         if !geometry_changed {
             self.finish(Outcome::Saved);
             return;
         }
         let span_confirm = !cross_week
-            && (intent == FloatEditIntent::SpanResize || (day == projected.day && node == displayed.start_node));
-        let title = if span_confirm { "occurrence_span_confirm_title" } else { "occurrence_move_confirm_title" };
+            && (intent == FloatEditIntent::SpanResize
+                || (day == projected.day && node == displayed.start_node));
+        let title = if span_confirm {
+            "occurrence_span_confirm_title"
+        } else {
+            "occurrence_move_confirm_title"
+        };
         let message = fill(
             "occurrence_change_confirm_message",
             &[
                 original.course_name.clone(),
                 if cross_week {
-                    week_span_label(source_week, projected.day, displayed.start_node, displayed.step)
+                    week_span_label(
+                        source_week,
+                        projected.day,
+                        displayed.start_node,
+                        displayed.step,
+                    )
                 } else {
                     span_label(projected.day, displayed.start_node, displayed.step)
                 },
-                if cross_week { week_span_label(week, day, node, step) } else { span_label(day, node, step) },
+                if cross_week {
+                    week_span_label(week, day, node, step)
+                } else {
+                    span_label(day, node, step)
+                },
             ],
         );
         let ctx = Box::new(MoveCtx {
@@ -177,14 +210,20 @@ impl FloatOccurrenceHandler {
             node,
             step,
         });
-        self.dialogs.ask_plain(title, &message, vec![resolve_string("ok")], false);
+        self.dialogs
+            .ask_plain(title, &message, vec![resolve_string("ok")], false);
         self.phase = Phase::AwaitConfirm(ctx);
     }
 
     /// saveOccurrence 的期望表 = 库内行水合(基线 VM 传 effectiveCurrentTable;
     /// 注入时钟决定 hydratedWith 的 combo 日期, 与 repo 事务内同一 now_date)。
-    fn expected_table<S: PrefsStore, F: Fn() -> i64 + Clone>(&self, repo: &mut Repo<S, F>) -> TimeTable {
-        let stored = repo.get_table(self.table.id).unwrap_or_else(|| self.table.clone());
+    fn expected_table<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &self,
+        repo: &mut Repo<S, F>,
+    ) -> TimeTable {
+        let stored = repo
+            .get_table(self.table.id)
+            .unwrap_or_else(|| self.table.clone());
         let bound = stored.period_table_id.and_then(|id| repo.get_period(id));
         let date = chrono::DateTime::from_timestamp_millis(ScheduleImportStore::now_millis(repo))
             .map(|t| t.with_timezone(&chrono::Local).date_naive())
@@ -194,7 +233,9 @@ impl FloatOccurrenceHandler {
 
     /// 回答首确认/目的地/冲突任一挂起点后推进; 返回新的挂起点是否仍在。
     pub fn resume<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, index: Option<usize>,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        index: Option<usize>,
     ) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::AwaitConfirm(ctx) => {
@@ -205,7 +246,12 @@ impl FloatOccurrenceHandler {
                 }
                 // 时间模式沿用原课; ownTime/不规则时段课换格即换成目标节次栅格时间。
                 let custom = ctx.original.own_time;
-                let start = ctx.rows.iter().find(|r| r.node == ctx.node).map(|r| r.start.clone()).unwrap_or_default();
+                let start = ctx
+                    .rows
+                    .iter()
+                    .find(|r| r.node == ctx.node)
+                    .map(|r| r.start.clone())
+                    .unwrap_or_default();
                 let end = ctx
                     .rows
                     .iter()
@@ -216,18 +262,27 @@ impl FloatOccurrenceHandler {
                     start_node: ctx.node,
                     step: ctx.step,
                     own_time: custom,
-                    is_irregular_node: ctx.rows.iter().any(|r| r.node == ctx.node && r.edge_class.is_some()),
+                    is_irregular_node: ctx
+                        .rows
+                        .iter()
+                        .any(|r| r.node == ctx.node && r.edge_class.is_some()),
                     start_time: if custom { start } else { String::new() },
                     end_time: if custom { end } else { String::new() },
                     ..ctx.original.clone()
                 }
                 .normalize_node(&self.table.time_json);
                 if ctx.target_date == ctx.occurrence.display_date {
-                    let replacement = at_date(&edited, ctx.occurrence.source_date, &self.table, ctx.original.fixed_date.is_some());
+                    let replacement = at_date(
+                        &edited,
+                        ctx.occurrence.source_date,
+                        &self.table,
+                        ctx.original.fixed_date.is_some(),
+                    );
                     self.enter_conflicts(ctx, replacement);
                 } else {
                     let seed = at_date(&edited, ctx.target_date, &self.table, false);
-                    self.dialogs.start_destinations(&[seed], &self.table, &ctx.transfers);
+                    self.dialogs
+                        .start_destinations(&[seed], &self.table, &ctx.transfers);
                     self.phase = Phase::AwaitDestinations(ctx);
                 }
                 self.pump(repo);
@@ -249,13 +304,25 @@ impl FloatOccurrenceHandler {
     }
 
     fn enter_conflicts(&mut self, ctx: Box<MoveCtx>, replacement: Course) {
-        let remaining = without(&ctx.original, ctx.occurrence.source_date, &self.table.start_date);
-        let mut stored: Vec<Course> =
-            ctx.snapshot.iter().filter(|c| c.id != ctx.original.id).cloned().collect();
+        let remaining = without(
+            &ctx.original,
+            ctx.occurrence.source_date,
+            &self.table.start_date,
+        );
+        let mut stored: Vec<Course> = ctx
+            .snapshot
+            .iter()
+            .filter(|c| c.id != ctx.original.id)
+            .cloned()
+            .collect();
         stored.extend(remaining);
         let details = conflict_details(
-            std::slice::from_ref(&replacement), &stored, &self.table, &ctx.transfers,
-            &DAY_NAMES, &resolve_string("conflict_detail_line"),
+            std::slice::from_ref(&replacement),
+            &stored,
+            &self.table,
+            &ctx.transfers,
+            &DAY_NAMES,
+            &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);
         self.phase = Phase::AwaitConflicts { ctx, replacement };
@@ -293,10 +360,17 @@ impl FloatOccurrenceHandler {
                     }
                     Some(true) => {
                         let saved = repo.save_occurrence(
-                            &ctx.occurrence, Some(replacement), &ctx.snapshot,
-                            &ctx.expected_table, &ctx.transfers,
+                            &ctx.occurrence,
+                            Some(replacement),
+                            &ctx.snapshot,
+                            &ctx.expected_table,
+                            &ctx.transfers,
                         );
-                        self.finish(if saved { Outcome::Saved } else { Outcome::Stale });
+                        self.finish(if saved {
+                            Outcome::Saved
+                        } else {
+                            Outcome::Stale
+                        });
                         return;
                     }
                 },
@@ -310,7 +384,10 @@ impl FloatOccurrenceHandler {
 
     /// delete(:152-...): 先确认弹窗, replacement=None 拆行落库。
     pub fn start_delete<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, projected: &Course, week: i32,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        projected: &Course,
+        week: i32,
     ) {
         self.phase = Phase::Idle;
         let transfers = repo.prefs_mut().get_holiday_transfers(self.table.id);
@@ -342,14 +419,18 @@ impl FloatOccurrenceHandler {
             step: 0,
         });
         self.dialogs.ask_plain(
-            "occurrence_delete_title", &message,
-            vec![resolve_string("occurrence_delete")], true,
+            "occurrence_delete_title",
+            &message,
+            vec![resolve_string("occurrence_delete")],
+            true,
         );
         self.phase = Phase::AwaitDelete(ctx);
     }
 
     pub fn resume_delete<S: PrefsStore, F: Fn() -> i64 + Clone>(
-        &mut self, repo: &mut Repo<S, F>, index: Option<usize>,
+        &mut self,
+        repo: &mut Repo<S, F>,
+        index: Option<usize>,
     ) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::AwaitDelete(ctx) => {
@@ -359,9 +440,17 @@ impl FloatOccurrenceHandler {
                     return;
                 }
                 let saved = repo.save_occurrence(
-                    &ctx.occurrence, None, &ctx.snapshot, &ctx.expected_table, &ctx.transfers,
+                    &ctx.occurrence,
+                    None,
+                    &ctx.snapshot,
+                    &ctx.expected_table,
+                    &ctx.transfers,
                 );
-                self.finish(if saved { Outcome::Saved } else { Outcome::Stale });
+                self.finish(if saved {
+                    Outcome::Saved
+                } else {
+                    Outcome::Stale
+                });
             }
             other => self.phase = other,
         }

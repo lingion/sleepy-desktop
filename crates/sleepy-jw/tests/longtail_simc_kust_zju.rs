@@ -24,7 +24,19 @@ fn fixture(path: &str) -> String {
     .expect("fixture")
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, start: &str, end: &str, credit: f32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    start: &str,
+    end: &str,
+    credit: f32,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, sw, ew);
     c.start_time = start.into();
     c.end_time = end.into();
@@ -34,7 +46,11 @@ fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: 
 
 fn simc_routes(html: &str) -> Vec<Course> {
     let courses = parser_for("simc", html).unwrap().courses;
-    assert_eq!(courses, select_best(html, Some("simc")).0, "selectBest simc");
+    assert_eq!(
+        courses,
+        select_best(html, Some("simc")).0,
+        "selectBest simc"
+    );
     courses
 }
 
@@ -45,7 +61,9 @@ fn simc_task(bitmap: &str, indices: &[(i32, i32)], name: &str, teacher: &str) ->
         "activity = new TaskActivity(\"t\",\"{teacher}\",\"c\",\"{name}\",\"r\",\"实训楼301\",\"{bitmap}\");\n"
     );
     for (day, node) in indices {
-        out.push_str(&format!("index = {day}*unitCount+{node}; table.activities[index].push(activity);\n"));
+        out.push_str(&format!(
+            "index = {day}*unitCount+{node}; table.activities[index].push(activity);\n"
+        ));
     }
     out
 }
@@ -65,7 +83,10 @@ fn simc_page(tasks: &str, marshal: &str, unit_count: bool) -> String {
 #[test]
 fn simc_offset_repeated_bitmap_and_remapped_sections_preserve_each_occurrence() {
     let html = simc_page(
-        &simc_default_task("010101", &[(0, 0), (0, 1), (0, 3), (0, 4), (0, 8), (0, 13), (2, 6)]),
+        &simc_default_task(
+            "010101",
+            &[(0, 0), (0, 1), (0, 3), (0, 4), (0, 8), (0, 13), (2, 6)],
+        ),
         "table.marshalTable(5,2,8);",
         true,
     );
@@ -78,11 +99,35 @@ fn simc_offset_repeated_bitmap_and_remapped_sections_preserve_each_occurrence() 
                 5 => ("13:00", "13:45"),
                 _ => ("16:15", "17:45"),
             };
-            expected.push(typed("机电", "实训楼301", "张老师", 1, start, end, week, week, st, en, 2.5));
+            expected.push(typed(
+                "机电",
+                "实训楼301",
+                "张老师",
+                1,
+                start,
+                end,
+                week,
+                week,
+                st,
+                en,
+                2.5,
+            ));
         }
     }
     for week in [2, 4, 6, 8] {
-        expected.push(typed("机电", "实训楼301", "张老师", 3, 7, 7, week, week, "14:45", "15:30", 2.5));
+        expected.push(typed(
+            "机电",
+            "实训楼301",
+            "张老师",
+            3,
+            7,
+            7,
+            week,
+            week,
+            "14:45",
+            "15:30",
+            2.5,
+        ));
     }
     assert_eq!(expected, simc_routes(&html));
 }
@@ -104,7 +149,21 @@ fn simc_four_extended_session_types_preserve_actual_times_and_lunch_boundary() {
         );
         let expected: Vec<Course> = ranges
             .iter()
-            .map(|&(first, last)| typed("机电", "实训楼301", "张老师", 7, first, last, 1, 1, st, en, 2.5))
+            .map(|&(first, last)| {
+                typed(
+                    "机电",
+                    "实训楼301",
+                    "张老师",
+                    7,
+                    first,
+                    last,
+                    1,
+                    1,
+                    st,
+                    en,
+                    2.5,
+                )
+            })
             .collect();
         assert_eq!(expected, simc_routes(&html), "raw={raw}");
     }
@@ -125,10 +184,58 @@ fn simc_overlapping_blocks_merge_only_matching_weeks_teachers_and_places() {
     );
     assert_eq!(
         vec![
-            typed("机电", "实训楼301", "张老师", 1, 1, 1, 1, 1, "08:30", "09:15", 2.5),
-            typed("机电", "实训楼301", "张老师", 1, 2, 2, 2, 2, "09:15", "10:00", 2.5),
-            typed("机电", "实训楼301", "张老师", 1, 1, 2, 3, 3, "08:30", "10:00", 2.5),
-            typed("机电", "实训楼301", "李老师", 1, 3, 3, 3, 3, "10:15", "11:00", 2.5),
+            typed(
+                "机电",
+                "实训楼301",
+                "张老师",
+                1,
+                1,
+                1,
+                1,
+                1,
+                "08:30",
+                "09:15",
+                2.5
+            ),
+            typed(
+                "机电",
+                "实训楼301",
+                "张老师",
+                1,
+                2,
+                2,
+                2,
+                2,
+                "09:15",
+                "10:00",
+                2.5
+            ),
+            typed(
+                "机电",
+                "实训楼301",
+                "张老师",
+                1,
+                1,
+                2,
+                3,
+                3,
+                "08:30",
+                "10:00",
+                2.5
+            ),
+            typed(
+                "机电",
+                "实训楼301",
+                "李老师",
+                1,
+                3,
+                3,
+                3,
+                3,
+                "10:15",
+                "11:00",
+                2.5
+            ),
         ],
         simc_routes(&html)
     );
@@ -139,10 +246,26 @@ fn simc_overlapping_blocks_merge_only_matching_weeks_teachers_and_places() {
 fn simc_missing_or_invalid_marshal_and_bitmap_never_fall_back_to_classic_semantics() {
     for html in [
         simc_page(&simc_default_task("010101", &[(0, 0)]), "", true),
-        simc_page(&simc_default_task("010101", &[(0, 0)]), "table.marshalTable(0,1,6);", true),
-        simc_page(&simc_default_task("010101", &[(0, 0)]), "table.marshalTable(1,9,3);", true),
-        simc_page(&simc_default_task("01x101", &[(0, 0)]), "table.marshalTable(5,2,8);", true),
-        simc_page(&simc_default_task("010101", &[(0, 0)]), "table.marshalTable(12,2,8);", true),
+        simc_page(
+            &simc_default_task("010101", &[(0, 0)]),
+            "table.marshalTable(0,1,6);",
+            true,
+        ),
+        simc_page(
+            &simc_default_task("010101", &[(0, 0)]),
+            "table.marshalTable(1,9,3);",
+            true,
+        ),
+        simc_page(
+            &simc_default_task("01x101", &[(0, 0)]),
+            "table.marshalTable(5,2,8);",
+            true,
+        ),
+        simc_page(
+            &simc_default_task("010101", &[(0, 0)]),
+            "table.marshalTable(12,2,8);",
+            true,
+        ),
     ] {
         assert!(simc_routes(&html).is_empty(), "{html}");
     }
@@ -164,7 +287,19 @@ fn simc_mixed_ordinary_and_extended_slots_never_emit_half_a_clock_range() {
     );
     // 映射槽位非单值不给扩展钟点; 10..11 混段在十节钟点表无完整定义。
     assert_eq!(
-        vec![typed("机电", "实训楼301", "张老师", 1, 10, 11, 1, 1, "", "", 2.5)],
+        vec![typed(
+            "机电",
+            "实训楼301",
+            "张老师",
+            1,
+            10,
+            11,
+            1,
+            1,
+            "",
+            "",
+            2.5
+        )],
         simc_routes(&html)
     );
 }
@@ -179,7 +314,8 @@ fn simc_school_selection_and_draft_restore_retain_times_and_credits() {
         "table.marshalTable(1,1,2);",
         true,
     );
-    for name in ["上海工程技术大学高等职业技术学院", "上海市高级技工学校"] {
+    for name in ["上海工程技术大学高等职业技术学院", "上海市高级技工学校"]
+    {
         let matches: Vec<&School> = schools.iter().filter(|s| s.name == name).collect();
         assert_eq!(1, matches.len(), "{name}");
         assert_eq!(Some("simc"), matches[0].ty.as_deref(), "{name}");
@@ -189,13 +325,38 @@ fn simc_school_selection_and_draft_restore_retain_times_and_credits() {
             courses: courses.clone(),
             ..Default::default()
         };
-        let restored = JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
+        let restored =
+            JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
         assert_eq!(courses, restored.courses);
         assert_eq!(1, restored.courses.len());
         let c = &restored.courses[0];
         assert_eq!(
-            ("机电", "张老师", "实训楼301", 3, 5, 6, 1, 1, "13:00", "14:30", 2.5f32),
-            (c.name.as_str(), c.teacher.as_str(), c.room.as_str(), c.day, c.start_node, c.end_node, c.start_week, c.end_week, c.start_time.as_str(), c.end_time.as_str(), c.credit)
+            (
+                "机电",
+                "张老师",
+                "实训楼301",
+                3,
+                5,
+                6,
+                1,
+                1,
+                "13:00",
+                "14:30",
+                2.5f32
+            ),
+            (
+                c.name.as_str(),
+                c.teacher.as_str(),
+                c.room.as_str(),
+                c.day,
+                c.start_node,
+                c.end_node,
+                c.start_week,
+                c.end_week,
+                c.start_time.as_str(),
+                c.end_time.as_str(),
+                c.credit
+            )
         );
     }
 }
@@ -205,7 +366,8 @@ fn simc_school_selection_and_draft_restore_retain_times_and_credits() {
 // 基线 FourSchoolParserTest: KMUST grid deduplicates rowspan cells and merges sections。
 #[test]
 fn kust_grid_deduplicates_rowspan_cells_and_merges_sections() {
-    let courses = sleepy_jw::parsers::kust::generate(&fixture("fixtures/kmust/queryAWeekSchedule.json"));
+    let courses =
+        sleepy_jw::parsers::kust::generate(&fixture("fixtures/kmust/queryAWeekSchedule.json"));
     assert_eq!(2, courses.len());
     let day1: Vec<&Course> = courses.iter().filter(|c| c.day == 1).collect();
     assert_eq!(1, day1[0].start_node);
@@ -223,9 +385,17 @@ fn kust_source(cells: Vec<Value>) -> String {
 // 基线 Resilience: KUST keeps repeated lessons separated by an empty period。
 #[test]
 fn kust_keeps_repeated_lessons_separated_by_an_empty_period() {
-    let rows = parser_for("kust", &kust_source(vec![
-        json!("专题,A;甲"), json!("专题,A;甲"), json!(""), json!("专题,A;甲"),
-    ])).unwrap().courses;
+    let rows = parser_for(
+        "kust",
+        &kust_source(vec![
+            json!("专题,A;甲"),
+            json!("专题,A;甲"),
+            json!(""),
+            json!("专题,A;甲"),
+        ]),
+    )
+    .unwrap()
+    .courses;
     assert_eq!(
         vec![
             Course::new("专题", "A", "甲", 1, 1, 2, 3, 3),
@@ -240,7 +410,9 @@ fn kust_keeps_repeated_lessons_separated_by_an_empty_period() {
 fn kust_skips_a_malformed_cell_without_losing_following_good_lessons() {
     assert_eq!(
         vec![Course::new("专题", "A", "甲", 1, 2, 2, 3, 3)],
-        parser_for("kust", &kust_source(vec![json!({}), json!("专题,A;甲")])).unwrap().courses
+        parser_for("kust", &kust_source(vec![json!({}), json!("专题,A;甲")]))
+            .unwrap()
+            .courses
     );
 }
 
@@ -252,7 +424,8 @@ fn kust_out_of_range_weekday_columns_cannot_overwrite_sunday() {
         row.push(json!(""));
     }
     row.push(json!("坏课,A;甲"));
-    let source = json!({"data": {"zs": 3, "resultsJsonArr": [json!([]), json!([]), row]}}).to_string();
+    let source =
+        json!({"data": {"zs": 3, "resultsJsonArr": [json!([]), json!([]), row]}}).to_string();
     assert!(parser_for("kust", &source).unwrap().courses.is_empty());
 }
 
@@ -264,7 +437,12 @@ fn kust_lesson_identity_preserves_delimiters_inside_actual_fields() {
             Course::new("专题|A", "B", "甲", 1, 1, 1, 3, 3),
             Course::new("专题", "A|B", "甲", 1, 2, 2, 3, 3),
         ],
-        parser_for("kust", &kust_source(vec![json!("专题|A,B;甲"), json!("专题,A|B;甲")])).unwrap().courses
+        parser_for(
+            "kust",
+            &kust_source(vec![json!("专题|A,B;甲"), json!("专题,A|B;甲")])
+        )
+        .unwrap()
+        .courses
     );
 }
 
@@ -285,10 +463,22 @@ fn zju_total_count_is_correct() {
 #[test]
 fn zju_math_maps_to_correct_fields() {
     let courses = sleepy_jw::parsers::zju::generate(&zju_sample());
-    let math = courses.iter().find(|c| c.name == "高等数学").expect("高等数学");
+    let math = courses
+        .iter()
+        .find(|c| c.name == "高等数学")
+        .expect("高等数学");
     assert_eq!(
         ("王教授", "紫金港东1A-301", 1, 1, 2, 1, 16, 0),
-        (math.teacher.as_str(), math.room.as_str(), math.day, math.start_node, math.end_node, math.start_week, math.end_week, math.course_type)
+        (
+            math.teacher.as_str(),
+            math.room.as_str(),
+            math.day,
+            math.start_node,
+            math.end_node,
+            math.start_week,
+            math.end_week,
+            math.course_type
+        )
     );
 }
 
@@ -296,16 +486,32 @@ fn zju_math_maps_to_correct_fields() {
 #[test]
 fn zju_physics_weekday_three_nodes_five_six_odd_weeks() {
     let courses = sleepy_jw::parsers::zju::generate(&zju_sample());
-    let phys = courses.iter().find(|c| c.name == "大学物理").expect("大学物理");
+    let phys = courses
+        .iter()
+        .find(|c| c.name == "大学物理")
+        .expect("大学物理");
     // 单周=奇数, 2-15(单) → 起点 3 (2 偶校正为 3), 终点 15。
-    assert_eq!((3, 5, 6, 3, 15, 1), (phys.day, phys.start_node, phys.end_node, phys.start_week, phys.end_week, phys.course_type));
+    assert_eq!(
+        (3, 5, 6, 3, 15, 1),
+        (
+            phys.day,
+            phys.start_node,
+            phys.end_node,
+            phys.start_week,
+            phys.end_week,
+            phys.course_type
+        )
+    );
 }
 
 // 基线: parses ZJU courses - 离散周 2,4,6,8,10,12,14,16 expands to eight entries。
 #[test]
 fn zju_discrete_weeks_expand_to_eight_entries() {
     let courses = sleepy_jw::parsers::zju::generate(&zju_sample());
-    let lab: Vec<&Course> = courses.iter().filter(|c| c.name == "数据结构实验").collect();
+    let lab: Vec<&Course> = courses
+        .iter()
+        .filter(|c| c.name == "数据结构实验")
+        .collect();
     assert_eq!(8, lab.len());
     assert_eq!(5, lab[0].day);
     assert_eq!(7, lab[0].start_node);
@@ -318,9 +524,22 @@ fn zju_discrete_weeks_expand_to_eight_entries() {
 #[test]
 fn zju_even_week_course_type_two() {
     let courses = sleepy_jw::parsers::zju::generate(&zju_sample());
-    let eng = courses.iter().find(|c| c.name == "英语口语").expect("英语口语");
+    let eng = courses
+        .iter()
+        .find(|c| c.name == "英语口语")
+        .expect("英语口语");
     // 双周=偶数, 1-16(双) → 起点 2 (1 奇校正为 2), 终点 16。
-    assert_eq!((2, 9, 10, 2, 16, 2), (eng.day, eng.start_node, eng.end_node, eng.start_week, eng.end_week, eng.course_type));
+    assert_eq!(
+        (2, 9, 10, 2, 16, 2),
+        (
+            eng.day,
+            eng.start_node,
+            eng.end_node,
+            eng.start_week,
+            eng.end_week,
+            eng.course_type
+        )
+    );
 }
 
 // 基线: parses ZJU courses - teacher falls back when missing in kcb。
@@ -348,7 +567,9 @@ fn zju_confidence_is_zero_when_kb_list_missing() {
 // 基线: parses ZJU courses - matchedFeatures lists kbList anchor。
 #[test]
 fn zju_matched_features_lists_kb_list_anchor() {
-    assert!(sleepy_jw::parsers::zju::matched_features(&zju_sample()).iter().any(|f| f.to_lowercase().contains("kblist")));
+    assert!(sleepy_jw::parsers::zju::matched_features(&zju_sample())
+        .iter()
+        .any(|f| f.to_lowercase().contains("kblist")));
 }
 
 fn zju_resilience_source(br: &str) -> Value {
@@ -359,10 +580,18 @@ fn zju_resilience_source(br: &str) -> Value {
 // 基线 Resilience: ZJU break tag case and closing style do not lose fields。
 #[test]
 fn zju_break_tag_case_and_closing_style_do_not_lose_fields() {
-    let expected = parser_for("zju", &zju_resilience_source("<br>").to_string()).unwrap().courses;
+    let expected = parser_for("zju", &zju_resilience_source("<br>").to_string())
+        .unwrap()
+        .courses;
     assert!(!expected.is_empty());
     for br in ["<BR>", "<br/>", "<br />", "<Br >"] {
-        assert_eq!(expected, parser_for("zju", &zju_resilience_source(br).to_string()).unwrap().courses, "{br}");
+        assert_eq!(
+            expected,
+            parser_for("zju", &zju_resilience_source(br).to_string())
+                .unwrap()
+                .courses,
+            "{br}"
+        );
     }
 }
 
@@ -371,5 +600,8 @@ fn zju_break_tag_case_and_closing_style_do_not_lose_fields() {
 fn zju_explicit_malformed_duration_cannot_silently_become_one_period() {
     let mut source = zju_resilience_source("<br>");
     source["kbList"][0]["skcd"] = json!("broken");
-    assert!(parser_for("zju", &source.to_string()).unwrap().courses.is_empty());
+    assert!(parser_for("zju", &source.to_string())
+        .unwrap()
+        .courses
+        .is_empty());
 }

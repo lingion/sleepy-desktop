@@ -26,9 +26,16 @@ pub struct SourceSegment {
 /// drawPrefix(GlassHost.kt:70):sources.filter{depth<consumer}.sortedBy{depth}。
 /// Kotlin sortedBy 稳定排序 → 等深度并列保持插入序(LinkedHashSet)。
 pub fn draw_prefix(sources: &[SourceSegment], consumer_depth: f32) -> Vec<SourceSegment> {
-    let mut filtered: Vec<SourceSegment> =
-        sources.iter().copied().filter(|s| s.depth < consumer_depth).collect();
-    filtered.sort_by(|a, b| a.depth.partial_cmp(&b.depth).unwrap_or(core::cmp::Ordering::Equal));
+    let mut filtered: Vec<SourceSegment> = sources
+        .iter()
+        .copied()
+        .filter(|s| s.depth < consumer_depth)
+        .collect();
+    filtered.sort_by(|a, b| {
+        a.depth
+            .partial_cmp(&b.depth)
+            .unwrap_or(core::cmp::Ordering::Equal)
+    });
     filtered
 }
 
@@ -64,7 +71,9 @@ pub fn resolve_sampling(
     if overlay {
         SamplingSource::OverlayScene // :39-40(samplingHost 是谁不影响源种类)
     } else {
-        SamplingSource::HostPrefix { depth_bits: consumer_depth.to_bits() } // :40
+        SamplingSource::HostPrefix {
+            depth_bits: consumer_depth.to_bits(),
+        } // :40
     }
 }
 

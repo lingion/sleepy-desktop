@@ -89,7 +89,10 @@ impl Fixture {
 }
 
 fn standard_fixture() -> Fixture {
-    Fixture::new(&[1, 2, 3, 4, 5, 6, 7], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    Fixture::new(
+        &[1, 2, 3, 4, 5, 6, 7],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    )
 }
 
 fn lifted_state() -> CourseFloatState {
@@ -192,33 +195,66 @@ fn scrim_alpha_switches_at_api_31() {
 
 #[test]
 fn blur_radius_only_while_lifted_and_not_dragging() {
-    assert_eq!(20.0f32.to_bits(), float_blur_radius_dp(true, false).to_bits());
+    assert_eq!(
+        20.0f32.to_bits(),
+        float_blur_radius_dp(true, false).to_bits()
+    );
     assert_eq!(0.0f32.to_bits(), float_blur_radius_dp(true, true).to_bits());
-    assert_eq!(0.0f32.to_bits(), float_blur_radius_dp(false, false).to_bits());
-    assert_eq!(0.0f32.to_bits(), float_blur_radius_dp(false, true).to_bits());
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_blur_radius_dp(false, false).to_bits()
+    );
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_blur_radius_dp(false, true).to_bits()
+    );
 }
 
 // ===== EdgePeek alpha/shrink/几何(EdgePeek.kt:72-103) =====
 
 #[test]
 fn peek_alpha_is_zero_before_entering_the_zone() {
-    assert_eq!(0.0f32.to_bits(), float_edge_peek_alpha(0.0, false).to_bits());
-    assert_eq!(0.0f32.to_bits(), float_edge_peek_alpha(-0.5, true).to_bits());
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_edge_peek_alpha(0.0, false).to_bits()
+    );
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_edge_peek_alpha(-0.5, true).to_bits()
+    );
 }
 
 #[test]
 fn peek_alpha_blocked_holds_fixed_low_opacity() {
-    assert_eq!(0.35f32.to_bits(), float_edge_peek_alpha(0.2, true).to_bits());
-    assert_eq!(0.35f32.to_bits(), float_edge_peek_alpha(1.0, true).to_bits());
+    assert_eq!(
+        0.35f32.to_bits(),
+        float_edge_peek_alpha(0.2, true).to_bits()
+    );
+    assert_eq!(
+        0.35f32.to_bits(),
+        float_edge_peek_alpha(1.0, true).to_bits()
+    );
     // 未 blocking 时 35% 之前恒透明。
-    assert_eq!(0.0f32.to_bits(), float_edge_peek_alpha(0.2, false).to_bits());
-    assert_eq!(0.0f32.to_bits(), float_edge_peek_alpha(0.35, false).to_bits());
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_edge_peek_alpha(0.2, false).to_bits()
+    );
+    assert_eq!(
+        0.0f32.to_bits(),
+        float_edge_peek_alpha(0.35, false).to_bits()
+    );
 }
 
 #[test]
 fn peek_alpha_grows_from_fade_start_to_one() {
-    assert_eq!(1.0f32.to_bits(), float_edge_peek_alpha(1.0, false).to_bits());
-    assert_eq!(1.0f32.to_bits(), float_edge_peek_alpha(2.0, false).to_bits());
+    assert_eq!(
+        1.0f32.to_bits(),
+        float_edge_peek_alpha(1.0, false).to_bits()
+    );
+    assert_eq!(
+        1.0f32.to_bits(),
+        float_edge_peek_alpha(2.0, false).to_bits()
+    );
     let mid = float_edge_peek_alpha(0.675, false);
     assert!(mid > 0.45 && mid < 0.55, "mid alpha = {mid}");
 }
@@ -232,8 +268,14 @@ fn peek_shrink_starts_at_110_percent_and_converges_to_one() {
     assert!((float_edge_peek_shrink(1.0, false) - 1.0).abs() < 1e-6);
     assert!((float_edge_peek_shrink(0.5, false) - 1.05).abs() < 1e-5);
     // 学期边界: 恒定 1.0, 不随进度生长。
-    assert_eq!(1.0f32.to_bits(), float_edge_peek_shrink(0.0, true).to_bits());
-    assert_eq!(1.0f32.to_bits(), float_edge_peek_shrink(1.0, true).to_bits());
+    assert_eq!(
+        1.0f32.to_bits(),
+        float_edge_peek_shrink(0.0, true).to_bits()
+    );
+    assert_eq!(
+        1.0f32.to_bits(),
+        float_edge_peek_shrink(1.0, true).to_bits()
+    );
 }
 
 #[test]
@@ -270,11 +312,13 @@ fn lift_snapshots_origin_and_clears_transient_drag_state() {
     state.edge_blocked = 1;
     state.peek_progress = 1.0;
     state.last_drag_dir_y = -1;
-    state.drop_target = Some(sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
-        day_index: 2,
-        start_node: 3,
-        step: 2,
-    });
+    state.drop_target = Some(
+        sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
+            day_index: 2,
+            start_node: 3,
+            step: 2,
+        },
+    );
     state.lift(
         c(9, 3, 4, 2),
         FloatLift {
@@ -331,11 +375,13 @@ fn dismiss_clears_lift_but_keeps_return_bookkeeping() {
     state.dragging = true;
     state.edge_dir = -1;
     state.peek_progress = 0.5;
-    state.drop_target = Some(sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
-        day_index: 0,
-        start_node: 1,
-        step: 1,
-    });
+    state.drop_target = Some(
+        sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
+            day_index: 0,
+            start_node: 1,
+            step: 1,
+        },
+    );
     let tick = state.return_tick;
     state.dismiss();
     assert!(!state.active());
@@ -373,7 +419,10 @@ fn pending_resize_decision_follows_d_contract() {
     let mut state = CourseFloatState::default();
     assert_eq!(PendingResizeOutcome::Noop, state.pending_resize_outcome());
     let mut state = lifted_state();
-    assert_eq!(PendingResizeOutcome::Dismiss, state.pending_resize_outcome());
+    assert_eq!(
+        PendingResizeOutcome::Dismiss,
+        state.pending_resize_outcome()
+    );
     state.end_node = 4;
     assert_eq!(
         PendingResizeOutcome::Submit {
@@ -390,11 +439,13 @@ fn spring_float_back_clears_dragging_and_requests_return() {
     let mut state = lifted_state();
     state.dragging = true;
     state.last_drag_dir_y = 1;
-    state.drop_target = Some(sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
-        day_index: 1,
-        start_node: 1,
-        step: 2,
-    });
+    state.drop_target = Some(
+        sleepy_app::screens::schedule::float_drag::OccurrenceDropTarget {
+            day_index: 1,
+            start_node: 1,
+            step: 2,
+        },
+    );
     assert_eq!(0, state.return_tick);
     state.spring_float_back();
     assert!(!state.dragging);
@@ -597,9 +648,15 @@ fn commit_noop_unless_dragging_and_lifted() {
     let fixture = standard_fixture();
     let ctx = fixture.ctx();
     let mut state = CourseFloatState::default();
-    assert_eq!(FloatCommitDecision::Noop, commit_float_drop(&mut state, &ctx));
+    assert_eq!(
+        FloatCommitDecision::Noop,
+        commit_float_drop(&mut state, &ctx)
+    );
     let mut state = lifted_state();
-    assert_eq!(FloatCommitDecision::Noop, commit_float_drop(&mut state, &ctx));
+    assert_eq!(
+        FloatCommitDecision::Noop,
+        commit_float_drop(&mut state, &ctx)
+    );
 }
 
 #[test]
@@ -612,7 +669,10 @@ fn commit_at_origin_position_dismisses_immediately() {
     state.drag_origin_cx = 60.0;
     state.x = 40.0;
     state.y = 0.0;
-    assert_eq!(FloatCommitDecision::Dismiss, commit_float_drop(&mut state, &ctx));
+    assert_eq!(
+        FloatCommitDecision::Dismiss,
+        commit_float_drop(&mut state, &ctx)
+    );
 }
 
 #[test]
@@ -673,7 +733,10 @@ fn commit_vertical_out_of_grid_springs_back() {
     state.drag_origin_cx = 100.0;
     state.x = 100.0;
     state.y = 10_000.0;
-    assert_eq!(FloatCommitDecision::SpringBack, commit_float_drop(&mut state, &ctx));
+    assert_eq!(
+        FloatCommitDecision::SpringBack,
+        commit_float_drop(&mut state, &ctx)
+    );
 }
 
 // ===== 边缘驻留(EdgePeek 循环 :857-908) =====
@@ -898,7 +961,10 @@ fn vertical_scroll_stops_at_scroll_boundaries() {
         cur_scroll: 0.0,
         max_scroll: 500.0,
     };
-    assert_eq!(0, float_scroll_decision(&scroll_state(-100.0, 50.0, 0), &top).dir);
+    assert_eq!(
+        0,
+        float_scroll_decision(&scroll_state(-100.0, 50.0, 0), &top).dir
+    );
     let bottom = FloatScrollViewport {
         max_height: 400.0,
         head_h: 0.0,
@@ -907,7 +973,10 @@ fn vertical_scroll_stops_at_scroll_boundaries() {
         max_scroll: 500.0,
     };
     // cardTop=900-500=400(不触顶), cardBottom=500 → bottom 溢出 148, 但已到滚动底。
-    assert_eq!(0, float_scroll_decision(&scroll_state(900.0, 100.0, 0), &bottom).dir);
+    assert_eq!(
+        0,
+        float_scroll_decision(&scroll_state(900.0, 100.0, 0), &bottom).dir
+    );
 }
 
 // ===== dragDimmed 置灰判定(:1314-1317) =====
@@ -989,8 +1058,15 @@ fn relift_same_course_during_return_voids_the_old_return_animation() {
     state.lift(
         c(7, 2, 1, 2),
         FloatLift {
-            day: 2, week: 1, start_node: 1, end_node: 2,
-            x: 140.0, y: 20.0, width: 40.0, height: 108.0, is_grey: false,
+            day: 2,
+            week: 1,
+            start_node: 1,
+            end_node: 2,
+            x: 140.0,
+            y: 20.0,
+            width: 40.0,
+            height: 108.0,
+            is_grey: false,
         },
     );
     assert_eq!(0, state.return_tick);
@@ -1009,8 +1085,15 @@ fn animation_generation_survives_the_one_zero_one_tick_collision() {
     state.lift(
         c(7, 2, 1, 2),
         FloatLift {
-            day: 2, week: 1, start_node: 1, end_node: 2,
-            x: 100.0, y: 0.0, width: 40.0, height: 108.0, is_grey: false,
+            day: 2,
+            week: 1,
+            start_node: 1,
+            end_node: 2,
+            x: 100.0,
+            y: 0.0,
+            width: 40.0,
+            height: 108.0,
+            is_grey: false,
         },
     );
     state.spring_float_back();
@@ -1029,8 +1112,15 @@ fn relift_different_course_voids_return_by_identity_and_generation() {
     state.lift(
         c(8, 3, 3, 1),
         FloatLift {
-            day: 3, week: 1, start_node: 3, end_node: 3,
-            x: 80.0, y: 112.0, width: 40.0, height: 52.0, is_grey: false,
+            day: 3,
+            week: 1,
+            start_node: 3,
+            end_node: 3,
+            x: 80.0,
+            y: 112.0,
+            width: 40.0,
+            height: 52.0,
+            is_grey: false,
         },
     );
     state.spring_float_back();
@@ -1069,8 +1159,15 @@ fn generation_is_monotonic_across_lift_spring_and_dismiss() {
     state.lift(
         c(7, 2, 1, 2),
         FloatLift {
-            day: 2, week: 1, start_node: 1, end_node: 2,
-            x: 100.0, y: 0.0, width: 40.0, height: 108.0, is_grey: false,
+            day: 2,
+            week: 1,
+            start_node: 1,
+            end_node: 2,
+            x: 100.0,
+            y: 0.0,
+            width: 40.0,
+            height: 108.0,
+            is_grey: false,
         },
     );
     let g3 = state.return_animation_gen;

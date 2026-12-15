@@ -62,7 +62,14 @@ impl TableReminderState {
         }
         self.next_seq += 1;
         let seq = self.next_seq;
-        self.writes.insert(id, PendingWrite { target: enabled, returned: false, seq });
+        self.writes.insert(
+            id,
+            PendingWrite {
+                target: enabled,
+                returned: false,
+                seq,
+            },
+        );
         self.writes_log.push((id, enabled));
         Some(WriteHandle { id, seq })
     }
@@ -101,7 +108,10 @@ impl TableReminderState {
         if self.writes.is_empty() {
             return;
         }
-        let by_id: HashMap<i64, bool> = observed.iter().map(|t| (t.id, t.reminder_enabled)).collect();
+        let by_id: HashMap<i64, bool> = observed
+            .iter()
+            .map(|t| (t.id, t.reminder_enabled))
+            .collect();
         self.writes.retain(|id, request| match by_id.get(id) {
             // 删除释放; 仍在则等 (未返回 || 回声不等于目标)。
             Some(echo) => !request.returned || *echo != request.target,
@@ -168,7 +178,11 @@ pub fn table_reminder_view(
     embedded_in_group: bool,
     glasmio: bool,
 ) -> TableReminderView {
-    let subtitle_key = if master_enabled { "table_reminder_subtitle" } else { "table_reminder_master_off" };
+    let subtitle_key = if master_enabled {
+        "table_reminder_subtitle"
+    } else {
+        "table_reminder_master_off"
+    };
     let empty_visible = tables.map(|t| t.is_empty()).unwrap_or(false);
     let rows = tables
         .unwrap_or(&[])
@@ -182,5 +196,9 @@ pub fn table_reminder_view(
             show_top_separator: glasmio && (embedded_in_group || index > 0),
         })
         .collect();
-    TableReminderView { subtitle_key, empty_visible, rows }
+    TableReminderView {
+        subtitle_key,
+        empty_visible,
+        rows,
+    }
 }

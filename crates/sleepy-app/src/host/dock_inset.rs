@@ -15,7 +15,9 @@ pub struct DockOverlaySeam {
 
 impl DockOverlaySeam {
     pub fn new() -> Self {
-        Self { measured_overlay: 0.0 }
+        Self {
+            measured_overlay: 0.0,
+        }
     }
 
     /// 渲染层实测回调: >0 生效, <=0 视为未测/收起 (回落估算)。

@@ -3,12 +3,14 @@
 //! WeekGridWidgetProvider.renderBitmap 餐段检测行到显示行映射(b356e2349)。
 //! 预览 observe 流的监听注册/取消与位图渲染归平台壳与 widgets-2 金像轨。
 
+use sleepy_app::widgets::forms::all_widget_variants;
 use sleepy_app::widgets::forms::{
     edit_wide_grid_applies_to, refresh_receiver_names, XIAOMI_UPDATE_ACTION,
 };
-use sleepy_app::widgets::forms::all_widget_variants;
 use sleepy_app::widgets::grid_card::{meal_break_display_index, meal_break_display_map};
-use sleepy_app::widgets::preview::{resolve_wide_preview_status, status_has_frames, WidePreviewInput, WidePreviewStatus};
+use sleepy_app::widgets::preview::{
+    resolve_wide_preview_status, status_has_frames, WidePreviewInput, WidePreviewStatus,
+};
 
 fn input() -> WidePreviewInput {
     WidePreviewInput {
@@ -29,7 +31,10 @@ fn input() -> WidePreviewInput {
 fn preview_unknown_receiver_is_unavailable_without_frames() {
     let mut i = input();
     i.mode_known = false;
-    assert_eq!(resolve_wide_preview_status(&i), WidePreviewStatus::Unavailable);
+    assert_eq!(
+        resolve_wide_preview_status(&i),
+        WidePreviewStatus::Unavailable
+    );
     assert!(!status_has_frames(WidePreviewStatus::Unavailable));
 }
 
@@ -56,7 +61,11 @@ fn preview_any_re_read_difference_is_stale_and_wins_over_content_status() {
             2 => i.theme_unchanged = false,
             _ => i.alias_unchanged = false,
         }
-        assert_eq!(resolve_wide_preview_status(&i), WidePreviewStatus::Stale, "字段 {field} 变化必须判陈旧");
+        assert_eq!(
+            resolve_wide_preview_status(&i),
+            WidePreviewStatus::Stale,
+            "字段 {field} 变化必须判陈旧"
+        );
         assert!(!status_has_frames(WidePreviewStatus::Stale));
     }
 }
@@ -79,7 +88,10 @@ fn preview_all_days_empty_is_empty_not_no_table() {
 
 #[test]
 fn preview_ready_and_loading_error_frame_rules() {
-    assert_eq!(resolve_wide_preview_status(&input()), WidePreviewStatus::Ready);
+    assert_eq!(
+        resolve_wide_preview_status(&input()),
+        WidePreviewStatus::Ready
+    );
     assert!(status_has_frames(WidePreviewStatus::Ready));
     assert!(!status_has_frames(WidePreviewStatus::Loading));
     assert!(!status_has_frames(WidePreviewStatus::Error));
@@ -89,7 +101,10 @@ fn preview_ready_and_loading_error_frame_rules() {
 
 #[test]
 fn registration_first_five_receivers_and_wide_pair_sizes() {
-    let names: Vec<&str> = all_widget_variants().iter().map(|v| v.receiver_name).collect();
+    let names: Vec<&str> = all_widget_variants()
+        .iter()
+        .map(|v| v.receiver_name)
+        .collect();
     assert_eq!(
         names[..5],
         [
@@ -101,8 +116,14 @@ fn registration_first_five_receivers_and_wide_pair_sizes() {
         ]
     );
     assert!(!names.contains(&"WeekGridWideWidgetProvider"));
-    for name in ["WeekGridVerticalWidgetProvider", "WeekGridHorizontalWidgetProvider"] {
-        let entry = all_widget_variants().iter().find(|v| v.receiver_name == name).unwrap();
+    for name in [
+        "WeekGridVerticalWidgetProvider",
+        "WeekGridHorizontalWidgetProvider",
+    ] {
+        let entry = all_widget_variants()
+            .iter()
+            .find(|v| v.receiver_name == name)
+            .unwrap();
         assert_eq!((entry.width_dp, entry.height_dp), (300, 160));
         assert!(refresh_receiver_names().contains(&entry.receiver_name));
     }
@@ -111,7 +132,13 @@ fn registration_first_five_receivers_and_wide_pair_sizes() {
 #[test]
 fn updater_refresh_list_covers_every_variant_in_declaration_order() {
     let receivers = refresh_receiver_names();
-    assert_eq!(receivers, all_widget_variants().iter().map(|v| v.receiver_name).collect::<Vec<_>>());
+    assert_eq!(
+        receivers,
+        all_widget_variants()
+            .iter()
+            .map(|v| v.receiver_name)
+            .collect::<Vec<_>>()
+    );
     for expected in [
         "TodayWidgetReceiver",
         "TodaySmallWidgetReceiver",
@@ -130,8 +157,12 @@ fn updater_refresh_list_covers_every_variant_in_declaration_order() {
 
 #[test]
 fn edit_wide_grid_section_only_applies_to_explicit_new_receivers() {
-    assert!(edit_wide_grid_applies_to(Some("WeekGridVerticalWidgetProvider")));
-    assert!(edit_wide_grid_applies_to(Some("WeekGridHorizontalWidgetProvider")));
+    assert!(edit_wide_grid_applies_to(Some(
+        "WeekGridVerticalWidgetProvider"
+    )));
+    assert!(edit_wide_grid_applies_to(Some(
+        "WeekGridHorizontalWidgetProvider"
+    )));
     for name in [
         None,
         Some("WeekGridWideWidgetProvider"),
@@ -139,13 +170,19 @@ fn edit_wide_grid_section_only_applies_to_explicit_new_receivers() {
         Some("WeekGridSmallWidgetProvider"),
         Some("TodayWideWidgetReceiver"),
     ] {
-        assert!(!edit_wide_grid_applies_to(name), "{name:?} 不该出现宽网格编辑段");
+        assert!(
+            !edit_wide_grid_applies_to(name),
+            "{name:?} 不该出现宽网格编辑段"
+        );
     }
 }
 
 #[test]
 fn xiaomi_refresh_action_is_public_appvault_broadcast() {
-    assert_eq!(XIAOMI_UPDATE_ACTION, "miui.appwidget.action.APPWIDGET_UPDATE");
+    assert_eq!(
+        XIAOMI_UPDATE_ACTION,
+        "miui.appwidget.action.APPWIDGET_UPDATE"
+    );
 }
 
 // ---- 餐段检测行 → 显示行映射(renderBitmap :259-267) ----

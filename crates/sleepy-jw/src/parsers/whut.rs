@@ -47,7 +47,9 @@ fn dynamic_sections(source: &str) -> HashMap<i32, i32> {
         _ => values.keys().cloned().collect(),
     };
     for key in c::java_hash_order(values, &inserted) {
-        let Some(dm) = c::to_int(&key).filter(|v| *v > 0) else { continue };
+        let Some(dm) = c::to_int(&key).filter(|v| *v > 0) else {
+            continue;
+        };
         let node = values
             .get(&key)
             .map(crate::orgjson::value_to_string)
@@ -83,9 +85,15 @@ fn legacy_generate(table: ElementRef<'_>) -> Vec<Course> {
             continue;
         }
         // row.children().filter td.dropWhile { !hasAttr("style") }
-        let cells: Vec<ElementRef<'_>> = row.children().filter_map(ElementRef::wrap).filter(|e| e.value().name() == "td").collect();
+        let cells: Vec<ElementRef<'_>> = row
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|e| e.value().name() == "td")
+            .collect();
         let first_styled = cells.iter().position(|e| e.value().attr("style").is_some());
-        let Some(first_styled) = first_styled else { continue };
+        let Some(first_styled) = first_styled else {
+            continue;
+        };
         for (index, cell) in cells[first_styled..].iter().enumerate() {
             let day = index as i32 + 1;
             if !(1..=7).contains(&day) {
@@ -93,12 +101,17 @@ fn legacy_generate(table: ElementRef<'_>) -> Vec<Course> {
             }
             for item in c::element_select(*cell, "a") {
                 let name = c::trim(&sleepy_core::wakeup::compat::html::own_text(item)).to_string();
-                let children: Vec<ElementRef<'_>> = item.children().filter_map(ElementRef::wrap).collect();
+                let children: Vec<ElementRef<'_>> =
+                    item.children().filter_map(ElementRef::wrap).collect();
                 if name.is_empty() || children.len() < 2 {
                     continue;
                 }
-                let time = c::trim(&c::text(children[1])).replace('（', "(").replace('）', ")");
-                let Some(m) = c::match_entire(r"(.+)\(([^()]*)节\)", &time) else { continue };
+                let time = c::trim(&c::text(children[1]))
+                    .replace('（', "(")
+                    .replace('）', ")");
+                let Some(m) = c::match_entire(r"(.+)\(([^()]*)节\)", &time) else {
+                    continue;
+                };
                 let weeks = school_week_ranges(&m[1], false);
                 // HTML already contains physical periods. Only the JSON path uses DM mapping.
                 for (first, last) in school_node_ranges(&m[2]) {
@@ -126,7 +139,10 @@ pub fn generate(source: &str) -> Vec<Course> {
     }
     let dynamic = dynamic_sections(source);
     wisedu::generate_with(source, &["cxxszhxqkb", "cxxskcb", "xskcb"], &|dm| {
-        dynamic.get(&dm).copied().unwrap_or_else(|| map_section_dm(dm))
+        dynamic
+            .get(&dm)
+            .copied()
+            .unwrap_or_else(|| map_section_dm(dm))
     })
 }
 

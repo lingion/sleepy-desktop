@@ -13,7 +13,10 @@ use sleepy_core::model::{Course, PeriodTable, TimeTable};
 /// persistNewGroupColors 默认实现与安卓接口默认一致; Room 适配层后续覆盖。
 pub trait NewTableImportStore {
     /// atomic(block): 事务包裹, block 失败必须整体回滚。
-    fn atomic<T>(&mut self, block: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String>
+    fn atomic<T>(
+        &mut self,
+        block: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String>
     where
         Self: Sized;
     fn period_exists(&mut self, id: i64) -> bool;
@@ -22,8 +25,12 @@ pub trait NewTableImportStore {
     fn insert_table(&mut self, table: TimeTable) -> Result<i64, String>;
     fn insert_courses(&mut self, courses: Vec<Course>) -> Result<(), String>;
     fn set_default(&mut self, id: i64) -> Result<(), String>;
-    fn table_count(&mut self) -> i32 { 0 }
-    fn known_name_roster(&mut self) -> IndexMap<String, String> { IndexMap::new() }
+    fn table_count(&mut self) -> i32 {
+        0
+    }
+    fn known_name_roster(&mut self) -> IndexMap<String, String> {
+        IndexMap::new()
+    }
     fn persist_new_group_colors(&mut self, _courses: &[Course]) {}
 }
 
@@ -59,11 +66,14 @@ pub fn import_new_table_atomically<S: NewTableImportStore>(
         t.period_table_id = period_id;
         t.is_default = is_first;
         let table_id = s.insert_table(t)?;
-        let rows: Vec<Course> = courses.into_iter().map(|mut c| {
-            c.id = 0;
-            c.table_id = table_id;
-            c
-        }).collect();
+        let rows: Vec<Course> = courses
+            .into_iter()
+            .map(|mut c| {
+                c.id = 0;
+                c.table_id = table_id;
+                c
+            })
+            .collect();
         let grouped = if keep_groups {
             rows
         } else {
@@ -93,26 +103,31 @@ pub fn normalized_import_groups(
     known_name_to_group: &IndexMap<String, String>,
 ) -> Vec<Course> {
     let mut name_to_group_id: IndexMap<String, String> = IndexMap::new();
-    courses.iter().map(|c| {
-        let key = import_name_key(&c.course_name);
-        let gid = name_to_group_id
-            .entry(key.clone())
-            .or_insert_with(|| {
-                known_name_to_group.get(&key).cloned()
-                    .or_else(|| {
-                        if crate::script::grammar::kotlin_trim(&c.group_id).is_empty() {
-                            None
-                        } else {
-                            Some(c.group_id.clone())
-                        }
-                    })
-                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
-            })
-            .clone();
-        let mut out = c.clone();
-        out.group_id = gid;
-        out
-    }).collect()
+    courses
+        .iter()
+        .map(|c| {
+            let key = import_name_key(&c.course_name);
+            let gid = name_to_group_id
+                .entry(key.clone())
+                .or_insert_with(|| {
+                    known_name_to_group
+                        .get(&key)
+                        .cloned()
+                        .or_else(|| {
+                            if crate::script::grammar::kotlin_trim(&c.group_id).is_empty() {
+                                None
+                            } else {
+                                Some(c.group_id.clone())
+                            }
+                        })
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
+                })
+                .clone();
+            let mut out = c.clone();
+            out.group_id = gid;
+            out
+        })
+        .collect()
 }
 
 /// knownNameToGroupId(:71-79): LinkedHashMap putIfAbsent, id 升序喂入 first-wins。

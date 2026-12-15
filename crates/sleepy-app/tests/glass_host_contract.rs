@@ -14,17 +14,30 @@ fn cap(id: u32, role: CaptureRole) -> CaptureRequest {
 }
 
 fn pane(id: u32, depth: f32, source: u32) -> PaneRequest {
-    PaneRequest { id, depth, source, target: DrawTarget::Screen }
+    PaneRequest {
+        id,
+        depth,
+        source,
+        target: DrawTarget::Screen,
+    }
 }
 
 #[test]
 fn captures_run_before_panes_in_insertion_order() {
-    let captures = [cap(1, CaptureRole::Backdrop), cap(2, CaptureRole::LensContent)];
+    let captures = [
+        cap(1, CaptureRole::Backdrop),
+        cap(2, CaptureRole::LensContent),
+    ];
     let panes = [pane(10, 0.5, 1), pane(11, 2.0, 2)];
     let steps = plan_frame(&captures, &panes).unwrap();
     assert_eq!(
         steps,
-        vec![Step::Capture(0), Step::Capture(1), Step::Pane(0), Step::Pane(1)]
+        vec![
+            Step::Capture(0),
+            Step::Capture(1),
+            Step::Pane(0),
+            Step::Pane(1)
+        ]
     );
 }
 
@@ -36,13 +49,21 @@ fn panes_sorted_by_depth_ascending_stable() {
     let steps = plan_frame(&captures, &panes).unwrap();
     assert_eq!(
         steps,
-        vec![Step::Capture(0), Step::Pane(1), Step::Pane(0), Step::Pane(2)]
+        vec![
+            Step::Capture(0),
+            Step::Pane(1),
+            Step::Pane(0),
+            Step::Pane(2)
+        ]
     );
 }
 
 #[test]
 fn offscreen_pane_target_must_exist_as_capture() {
-    let captures = [cap(1, CaptureRole::Backdrop), cap(2, CaptureRole::LensBackdrop)];
+    let captures = [
+        cap(1, CaptureRole::Backdrop),
+        cap(2, CaptureRole::LensBackdrop),
+    ];
     let mut platter = pane(10, 1.0, 1);
     platter.target = DrawTarget::Capture(2);
     let lens = pane(11, 2.0, 2);
@@ -54,7 +75,10 @@ fn offscreen_pane_target_must_exist_as_capture() {
 fn missing_source_capture_is_error() {
     let captures = [cap(1, CaptureRole::Backdrop)];
     let panes = [pane(10, 1.0, 99)];
-    assert_eq!(plan_frame(&captures, &panes), Err(PlanError::MissingCapture(99)));
+    assert_eq!(
+        plan_frame(&captures, &panes),
+        Err(PlanError::MissingCapture(99))
+    );
 }
 
 #[test]
@@ -62,7 +86,10 @@ fn missing_target_capture_is_error() {
     let captures = [cap(1, CaptureRole::Backdrop)];
     let mut p = pane(10, 1.0, 1);
     p.target = DrawTarget::Capture(99);
-    assert_eq!(plan_frame(&captures, &[p]), Err(PlanError::MissingCapture(99)));
+    assert_eq!(
+        plan_frame(&captures, &[p]),
+        Err(PlanError::MissingCapture(99))
+    );
 }
 
 #[test]
@@ -123,8 +150,15 @@ fn tint_only_pane_shape_is_pure_cpu_centered_stroke() {
     let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(50.0, 30.0));
     let shape = tint_only_pane_shape(rect, &f, 2.0);
     assert_eq!(shape.rect, rect);
-    assert_eq!(shape.stroke_kind, egui::epaint::StrokeKind::Middle, "中心线跨内外各 0.25dp");
-    assert_eq!(shape.stroke.width, 0.5, "0.5dp 发丝(params.y=1px ÷ density=2)");
+    assert_eq!(
+        shape.stroke_kind,
+        egui::epaint::StrokeKind::Middle,
+        "中心线跨内外各 0.25dp"
+    );
+    assert_eq!(
+        shape.stroke.width, 0.5,
+        "0.5dp 发丝(params.y=1px ÷ density=2)"
+    );
     assert_eq!(shape.fill.a(), 128, "tint α=0.5 → 128/255");
     assert_eq!(shape.stroke.color.a(), 31, "border α=0.12 → 31/255(取整)");
     assert_eq!(shape.corner_radius.nw, 12);

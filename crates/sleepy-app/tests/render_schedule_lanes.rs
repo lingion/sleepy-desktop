@@ -137,7 +137,7 @@ fn same_day_overlap_still_splits_half_width_lanes() {
 mod card_paint_fix {
     use super::*;
     use egui::Shape;
-    use sleepy_app::render::pages::{show_schedule_page, SchedulePageEnv, ScheduleCardStyle};
+    use sleepy_app::render::pages::{show_schedule_page, ScheduleCardStyle, SchedulePageEnv};
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::palette::light_scheme;
 
@@ -163,22 +163,42 @@ mod card_paint_fix {
         cards: Vec<(Rect, u8)>,
     }
 
-    fn record(courses: &[Course], argb: u32, style: ScheduleCardStyle, env: SchedulePageEnv) -> Rec {
+    fn record(
+        courses: &[Course],
+        argb: u32,
+        style: ScheduleCardStyle,
+        env: SchedulePageEnv,
+    ) -> Rec {
         let ctx = Context::default();
         install_fonts(&ctx);
         let scheme = light_scheme();
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let courses = courses.to_vec();
         let mut output = ctx.run_ui(input, |ui| {
             show_schedule_page(
-                ui, &scheme, &courses, Some(TJ), &[1], &env, &style, &[], false, |_| argb,
+                ui,
+                &scheme,
+                &courses,
+                Some(TJ),
+                &[1],
+                &env,
+                &style,
+                &[],
+                false,
+                |_| argb,
             );
         });
         output.textures_delta.clear();
-        let mut rec = Rec { texts: Vec::new(), cards: Vec::new() };
+        let mut rec = Rec {
+            texts: Vec::new(),
+            cards: Vec::new(),
+        };
         for clipped in &output.shapes {
             match &clipped.shape {
                 Shape::Text(t) => {
@@ -207,16 +227,38 @@ mod card_paint_fix {
 
     #[test]
     fn dark_course_bg_switches_text_to_white() {
-        let rec = record(&[named_course(1, 1, "高等数学")], DARK_ARGB, ScheduleCardStyle::default(), SchedulePageEnv::default());
-        let name = rec.texts.iter().find(|(t, ..)| t.contains("高等数学")).expect("课名文本");
-        assert_eq!(name.1, egui::Color32::WHITE, "深课色底应切白字(textColorOn)");
+        let rec = record(
+            &[named_course(1, 1, "高等数学")],
+            DARK_ARGB,
+            ScheduleCardStyle::default(),
+            SchedulePageEnv::default(),
+        );
+        let name = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t.contains("高等数学"))
+            .expect("课名文本");
+        assert_eq!(
+            name.1,
+            egui::Color32::WHITE,
+            "深课色底应切白字(textColorOn)"
+        );
     }
 
     #[test]
     fn light_course_bg_keeps_on_surface_text() {
         let scheme = light_scheme();
-        let rec = record(&[named_course(1, 1, "高等数学")], LIGHT_ARGB, ScheduleCardStyle::default(), SchedulePageEnv::default());
-        let name = rec.texts.iter().find(|(t, ..)| t.contains("高等数学")).expect("课名文本");
+        let rec = record(
+            &[named_course(1, 1, "高等数学")],
+            LIGHT_ARGB,
+            ScheduleCardStyle::default(),
+            SchedulePageEnv::default(),
+        );
+        let name = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t.contains("高等数学"))
+            .expect("课名文本");
         assert_eq!(name.1, scheme.on_surface, "浅课色底应回 onSurface");
     }
 
@@ -224,32 +266,88 @@ mod card_paint_fix {
     fn long_name_wraps_multiline_with_ellipsis_not_char_cut() {
         // 40 字长课名: 基线 maxLines6 逐行换行 + 末行省略号, 不是单行拦腰截断。
         let long = "数据结构与算法分析课程设计实践".repeat(40);
-        let rec = record(&[named_course(1, 1, &long)], LIGHT_ARGB, ScheduleCardStyle::default(), SchedulePageEnv::default());
-        let name_lines: Vec<_> = rec.texts.iter().filter(|(t, ..)| {
-            t != "A101" && !t.starts_with("周") && !t.contains(':') && !t.chars().all(|c| c.is_ascii_digit())
-        }).collect();
-        assert!(name_lines.len() >= 2, "长课名应多行换行, 实际 {} 行", name_lines.len());
+        let rec = record(
+            &[named_course(1, 1, &long)],
+            LIGHT_ARGB,
+            ScheduleCardStyle::default(),
+            SchedulePageEnv::default(),
+        );
+        let name_lines: Vec<_> = rec
+            .texts
+            .iter()
+            .filter(|(t, ..)| {
+                t != "A101"
+                    && !t.starts_with("周")
+                    && !t.contains(':')
+                    && !t.chars().all(|c| c.is_ascii_digit())
+            })
+            .collect();
+        assert!(
+            name_lines.len() >= 2,
+            "长课名应多行换行, 实际 {} 行",
+            name_lines.len()
+        );
         assert!(name_lines.len() <= 6, "maxLines 6 上限");
-        assert!(name_lines.last().unwrap().0.ends_with('…'), "溢出应以省略号收尾");
-        assert!(!name_lines.iter().any(|(t, ..)| t.chars().count() == long.chars().count()), "不应整名塞一行");
+        assert!(
+            name_lines.last().unwrap().0.ends_with('…'),
+            "溢出应以省略号收尾"
+        );
+        assert!(
+            !name_lines
+                .iter()
+                .any(|(t, ..)| t.chars().count() == long.chars().count()),
+            "不应整名塞一行"
+        );
     }
 
     #[test]
     fn name_font_is_10_scale_and_corner_consumes_locked_dp() {
-        let env = SchedulePageEnv { scale: 1.5, corner_ratio: 0.8, ..Default::default() };
-        let rec = record(&[named_course(1, 1, "高等数学")], LIGHT_ARGB, ScheduleCardStyle::default(), env);
-        let name = rec.texts.iter().find(|(t, ..)| t.contains("高等数学")).unwrap();
-        assert!((name.2.size - 15.0).abs() < 0.01, "课名字号 = 10×scale = 15, 实际 {}", name.2.size);
+        let env = SchedulePageEnv {
+            scale: 1.5,
+            corner_ratio: 0.8,
+            ..Default::default()
+        };
+        let rec = record(
+            &[named_course(1, 1, "高等数学")],
+            LIGHT_ARGB,
+            ScheduleCardStyle::default(),
+            env,
+        );
+        let name = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t.contains("高等数学"))
+            .unwrap();
+        assert!(
+            (name.2.size - 15.0).abs() < 0.01,
+            "课名字号 = 10×scale = 15, 实际 {}",
+            name.2.size
+        );
         let expected_corner = (12.0f32 * 1.5 * 0.8).round() as u8;
-        assert_eq!(rec.cards[0].1, expected_corner, "圆角消费 course_card_corner_dp(12×scale×cornerRatio)");
+        assert_eq!(
+            rec.cards[0].1, expected_corner,
+            "圆角消费 course_card_corner_dp(12×scale×cornerRatio)"
+        );
     }
 
     #[test]
     fn sub_info_room_drawn_at_high_content_alpha() {
-        let style = ScheduleCardStyle { sub_info: "room".to_owned(), ..Default::default() };
+        let style = ScheduleCardStyle {
+            sub_info: "room".to_owned(),
+            ..Default::default()
+        };
         let scheme = light_scheme();
-        let rec = record(&[named_course(1, 1, "高等数学")], LIGHT_ARGB, style, SchedulePageEnv::default());
-        let room = rec.texts.iter().find(|(t, ..)| t == "A101").expect("副信息教室行");
+        let rec = record(
+            &[named_course(1, 1, "高等数学")],
+            LIGHT_ARGB,
+            style,
+            SchedulePageEnv::default(),
+        );
+        let room = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "A101")
+            .expect("副信息教室行");
         let expected = sleepy_app::render::theme::with_alpha(scheme.on_surface, 0.8);
         assert_eq!(room.1, expected, "副信息色 = fg@highContent(0.8)");
         assert!((room.2.size - 9.0).abs() < 0.01, "副信息字号 9×scale");
@@ -257,33 +355,67 @@ mod card_paint_fix {
 
     #[test]
     fn grey_day_card_dims_and_strikes_when_holiday_strikethrough() {
-        let style = ScheduleCardStyle { holiday_style: "strikethrough".to_owned(), ..Default::default() };
+        let style = ScheduleCardStyle {
+            holiday_style: "strikethrough".to_owned(),
+            ..Default::default()
+        };
         let ctx = Context::default();
         install_fonts(&ctx);
         let scheme = light_scheme();
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
             ..Default::default()
         };
         let courses = vec![named_course(1, 1, "高等数学")];
         let mut output = ctx.run_ui(input, |ui| {
             show_schedule_page(
-                ui, &scheme, &courses, Some(TJ), &[1], &SchedulePageEnv::default(), &style, &[1], false, |_| LIGHT_ARGB,
+                ui,
+                &scheme,
+                &courses,
+                Some(TJ),
+                &[1],
+                &SchedulePageEnv::default(),
+                &style,
+                &[1],
+                false,
+                |_| LIGHT_ARGB,
             );
         });
         output.textures_delta.clear();
-        let name = output.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if t.galley.job.text.contains("高等数学") => Some(t.galley.clone()),
-            _ => None,
-        }).expect("灰日课名");
+        let name = output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text.contains("高等数学") => {
+                    Some(t.galley.clone())
+                }
+                _ => None,
+            })
+            .expect("灰日课名");
         let f = &name.job.sections[0].format;
-        assert!(f.strikethrough.width > 0.0, "灰日 strikethrough 样式应画删除线");
+        assert!(
+            f.strikethrough.width > 0.0,
+            "灰日 strikethrough 样式应画删除线"
+        );
         let expected_alpha = (255.0f32 * 0.6).round() as u8;
         assert_eq!(f.color.a(), expected_alpha, "灰日文字 alpha inactive 0.6");
-        let card = output.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Rect(r) if r.fill != scheme.surface && r.fill != scheme.surface_container && r.fill.a() > 0 => Some(r.fill),
-            _ => None,
-        }).expect("灰日卡底");
+        let card = output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Rect(r)
+                    if r.fill != scheme.surface
+                        && r.fill != scheme.surface_container
+                        && r.fill.a() > 0 =>
+                {
+                    Some(r.fill)
+                }
+                _ => None,
+            })
+            .expect("灰日卡底");
         assert_eq!(card.a(), expected_alpha, "灰日卡底 alpha inactive 0.6");
     }
 }

@@ -15,7 +15,9 @@
 
 use chrono::{DateTime, NaiveDateTime, Timelike, Utc};
 use sleepy_core::format::native_exporter::{export_raw_body, export_share_text};
-use sleepy_core::format::schedule_exporter::{export_ics_at_with_transfers, export_wakeup_json, ExportError};
+use sleepy_core::format::schedule_exporter::{
+    export_ics_at_with_transfers, export_wakeup_json, ExportError,
+};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 
@@ -50,12 +52,12 @@ pub fn share_entries() -> [ShareEntry; 5] {
         },
         ShareEntry {
             format: ShareFormat::Native,
-            title: "Sleepy 原生格式", // :248
+            title: "Sleepy 原生格式",                   // :248
             subtitle: "完整备份·体积最小·推荐迁移分享", // :251
         },
         ShareEntry {
             format: ShareFormat::ShareText,
-            title: "分享文本", // :368
+            title: "分享文本",                            // :368
             subtitle: "短文本格式，可粘贴到任何聊天工具", // :376
         },
         ShareEntry {
@@ -85,8 +87,16 @@ pub trait ShareLinkEncoder {
 /// 分享载荷: 文本(shareText) / 文件(exportAndShare) 两形态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SharePayload {
-    Text { content: String, subject: String },
-    File { file_name: String, mime: &'static str, content: String, display_name: String },
+    Text {
+        content: String,
+        subject: String,
+    },
+    File {
+        file_name: String,
+        mime: &'static str,
+        content: String,
+        display_name: String,
+    },
 }
 
 /// 载荷错误通道(编码器缺失/编码失败/core 导出失败)。
@@ -149,8 +159,13 @@ pub fn share_payload(
                 courses,
                 None,
             );
-            let link = encoder.encode_link(&raw).map_err(ShareError::EncoderFailed)?;
-            Ok(SharePayload::Text { content: link, subject: table.name.clone() })
+            let link = encoder
+                .encode_link(&raw)
+                .map_err(ShareError::EncoderFailed)?;
+            Ok(SharePayload::Text {
+                content: link,
+                subject: table.name.clone(),
+            })
         }
         ShareFormat::Native | ShareFormat::ShareText => {
             // :106-110/:130-134 两入口同参调用(缺陷按原样保留: 副标题承诺不同, 内容相同)
@@ -165,7 +180,10 @@ pub fn share_payload(
                 &table.import_source_json,
                 &table.jw_school_source_json,
             );
-            Ok(SharePayload::Text { content, subject: table.name.clone() })
+            Ok(SharePayload::Text {
+                content,
+                subject: table.name.clone(),
+            })
         }
         ShareFormat::WakeUpJson => Ok(SharePayload::File {
             file_name: share_file_name(&table.name, &share_stamp(now_local), "json"),
@@ -221,7 +239,10 @@ mod tests {
     }
 
     fn local_now() -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 12, 13).unwrap().and_hms_opt(4, 5, 6).unwrap()
+        NaiveDate::from_ymd_opt(2026, 12, 13)
+            .unwrap()
+            .and_hms_opt(4, 5, 6)
+            .unwrap()
     }
 
     fn utc_now() -> DateTime<Utc> {
@@ -248,7 +269,13 @@ mod tests {
             None,
         )
         .expect("G5 接真后非空 transfers 必须成功导出");
-        let SharePayload::File { content, mime, file_name, .. } = payload else {
+        let SharePayload::File {
+            content,
+            mime,
+            file_name,
+            ..
+        } = payload
+        else {
             panic!("ICS 应为文件载荷");
         };
         assert_eq!("text/calendar", mime);
@@ -259,22 +286,35 @@ mod tests {
         assert!(!content.contains("DTSTART:20260908T"), "放假源日无课");
         assert!(content.contains("DTSTART:20260913T"), "补班日事件在目标日");
         assert!(content.contains("DTSTART:20260915T"), "第 2 周二照常");
-        assert!(content.contains("-2026-09-13@sleepy"), "UID 带 fixedDate 后缀");
+        assert!(
+            content.contains("-2026-09-13@sleepy"),
+            "UID 带 fixedDate 后缀"
+        );
     }
 
     /// 空 transfers 与既有三参主路径逐字节一致(委托同一 core 函数)。
     #[test]
     fn ics_empty_transfers_byte_identical_to_plain_path() {
         let payload = share_payload(
-            ShareFormat::Ics, &table(), &[course()], &[], local_now(), utc_now(), None,
+            ShareFormat::Ics,
+            &table(),
+            &[course()],
+            &[],
+            local_now(),
+            utc_now(),
+            None,
         )
         .unwrap();
-        let SharePayload::File { content, .. } = payload else { panic!("文件载荷") };
-        let plain = sleepy_core::format::schedule_exporter::export_ics_at(
-            &table(), &[course()], utc_now(),
-        )
-        .unwrap();
+        let SharePayload::File { content, .. } = payload else {
+            panic!("文件载荷")
+        };
+        let plain =
+            sleepy_core::format::schedule_exporter::export_ics_at(&table(), &[course()], utc_now())
+                .unwrap();
         assert_eq!(plain, content);
-        assert!(content.contains("RRULE:FREQ=WEEKLY"), "主路径周重复规则保留");
+        assert!(
+            content.contains("RRULE:FREQ=WEEKLY"),
+            "主路径周重复规则保留"
+        );
     }
 }

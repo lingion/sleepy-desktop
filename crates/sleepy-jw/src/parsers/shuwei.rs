@@ -12,7 +12,10 @@ use super::kingo::from_core;
 
 /// JwShuweiParser.generateCourseList(): parseShuwei 为空则回退父类 markers 链。
 pub fn generate(source: &str) -> Vec<Course> {
-    core_shuwei::generate(source).iter().map(from_core).collect()
+    core_shuwei::generate(source)
+        .iter()
+        .map(from_core)
+        .collect()
 }
 
 /// WakeUpMarkerParser.confidence → WakeUpCompat.confidence(source, markers)。

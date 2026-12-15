@@ -80,7 +80,10 @@ fn identifier_start_and_part_membership_follow_the_kotlin_regex() {
 #[test]
 fn java_trim_strips_control_chars_only_not_unicode_space() {
     // Java String.trim(): every char <= U+0020.
-    assert_eq!(grammar::java_trim(" \t\r\nabc \u{00A0}\u{3000}"), "abc \u{00A0}\u{3000}");
+    assert_eq!(
+        grammar::java_trim(" \t\r\nabc \u{00A0}\u{3000}"),
+        "abc \u{00A0}\u{3000}"
+    );
     assert_eq!(grammar::java_trim(""), "");
     assert_eq!(grammar::java_trim("abc"), "abc");
 }
@@ -89,7 +92,10 @@ fn java_trim_strips_control_chars_only_not_unicode_space() {
 fn kotlin_trim_strips_unicode_space_but_not_zero_width() {
     // Kotlin String.trim(): Char.isWhitespace() = isWhitespace || isSpaceChar.
     assert_eq!(grammar::kotlin_trim("\u{00A0}abc\u{3000}"), "abc");
-    assert_eq!(grammar::kotlin_trim("\u{200B}abc\u{200B}"), "\u{200B}abc\u{200B}");
+    assert_eq!(
+        grammar::kotlin_trim("\u{200B}abc\u{200B}"),
+        "\u{200B}abc\u{200B}"
+    );
     assert_eq!(grammar::kotlin_trim_start("\u{00A0}abc "), "abc ");
 }
 
@@ -157,7 +163,9 @@ fn lexer_identifier_classes_never_depend_on_fancy_regex_tables() {
     for c in [0x16D40u32, 0x11F00, 0x1E4D0, 0x105C0] {
         if let Some(ch) = char::from_u32(c) {
             let jdk_part = grammar::id_part_cp(ch);
-            let fancy_part = grammar::part_regex().is_match(&ch.to_string()).unwrap_or(false);
+            let fancy_part = grammar::part_regex()
+                .is_match(&ch.to_string())
+                .unwrap_or(false);
             if jdk_part != fancy_part {
                 // Divergence is allowed and annotated; the BMP lexer answer
                 // (surrogate halves for astral input) must stay JDK-side.

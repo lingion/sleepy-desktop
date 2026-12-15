@@ -102,7 +102,9 @@ pub fn seed_jar(
     webview_url: &str,
     cookies: &[wry::cookie::Cookie<'static>],
 ) -> usize {
-    let Ok(url) = Url::parse(webview_url) else { return 0 };
+    let Ok(url) = Url::parse(webview_url) else {
+        return 0;
+    };
     let strings = cookie_seed_strings(cookies);
     for s in &strings {
         jar.add_cookie_str(s, &url);

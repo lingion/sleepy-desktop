@@ -48,8 +48,7 @@ const MAX_DECOMPRESSED_BYTES: usize = 524_288;
 
 /// SHA-256("sleepy-web-share-v1-key")[0..15](基线 :39-44 逐值)。
 const SHARE_KEY_BYTES: [u8; 16] = [
-    0x63, 0xb5, 0xd1, 0x60, 0x6a, 0x83, 0xe3, 0x01,
-    0x0a, 0xff, 0x2c, 0x99, 0xcf, 0x70, 0x9b, 0xc4,
+    0x63, 0xb5, 0xd1, 0x60, 0x6a, 0x83, 0xe3, 0x01, 0x0a, 0xff, 0x2c, 0x99, 0xcf, 0x70, 0x9b, 0xc4,
 ];
 const SHARE_AAD_BYTES: &[u8] = b"sleepy-share-v1";
 
@@ -109,7 +108,13 @@ pub fn encode_schedule_link(
     base_url: &str,
 ) -> Result<String, ShareLinkError> {
     let body = export_raw_body(
-        table_name, start_date, max_week, nodes_per_day, time_json, courses, period_table,
+        table_name,
+        start_date,
+        max_week,
+        nodes_per_day,
+        time_json,
+        courses,
+        period_table,
     );
     encode_link(&body, base_url)
 }
@@ -159,14 +164,19 @@ fn encode_token_inner(sleepy_v1_body: &str, iv: Option<&[u8]>) -> Result<String,
             }
             nonce.copy_from_slice(iv);
         }
-        None => rand::rngs::OsRng.try_fill_bytes(&mut nonce).expect("OS RNG"),
+        None => rand::rngs::OsRng
+            .try_fill_bytes(&mut nonce)
+            .expect("OS RNG"),
     }
 
     let cipher = Aes128Gcm::new_from_slice(&SHARE_KEY_BYTES).expect("16-byte key");
     let encrypted = cipher
         .encrypt(
             Nonce::from_slice(&nonce),
-            Payload { msg: &compressed, aad: SHARE_AAD_BYTES },
+            Payload {
+                msg: &compressed,
+                aad: SHARE_AAD_BYTES,
+            },
         )
         .expect("AES-GCM encrypt of in-memory payload");
 
@@ -185,10 +195,14 @@ pub fn decode_token(token: &str) -> Result<String, ShareLinkError> {
     }
     let envelope = java_base64_url_decode(cleaned)?;
     if envelope.len() < MIN_ENVELOPE_BYTES {
-        return Err(ShareLinkError::Truncated { actual: envelope.len() });
+        return Err(ShareLinkError::Truncated {
+            actual: envelope.len(),
+        });
     }
     if envelope[0] != SHARE_FORMAT_VERSION {
-        return Err(ShareLinkError::UnsupportedVersion { actual: envelope[0] as i8 });
+        return Err(ShareLinkError::UnsupportedVersion {
+            actual: envelope[0] as i8,
+        });
     }
 
     let nonce = &envelope[1..1 + IV_LENGTH];
@@ -201,7 +215,10 @@ pub fn decode_token(token: &str) -> Result<String, ShareLinkError> {
     let compressed = cipher
         .decrypt(
             Nonce::from_slice(nonce),
-            Payload { msg: ciphertext, aad: SHARE_AAD_BYTES },
+            Payload {
+                msg: ciphertext,
+                aad: SHARE_AAD_BYTES,
+            },
         )
         .map_err(|_| ShareLinkError::AuthenticationFailed)?;
 
@@ -257,7 +274,13 @@ pub fn java_base64_url_decode(text: &str) -> Result<Vec<u8>, ShareLinkError> {
     }
     let src: Vec<u8> = text
         .chars()
-        .map(|c| if (c as u32) <= 0xFF { c as u32 as u8 } else { b'?' })
+        .map(|c| {
+            if (c as u32) <= 0xFF {
+                c as u32 as u8
+            } else {
+                b'?'
+            }
+        })
         .collect();
     let sl = src.len();
     if sl == 0 {
@@ -279,7 +302,12 @@ pub fn java_base64_url_decode(text: &str) -> Result<Vec<u8>, ShareLinkError> {
         if b < 0 {
             if b == -2 {
                 // '=': shiftto==18 多余 padding; shiftto==6 且缺尾 '=' 或后随非 '=' → 错。
-                if (shiftto == 6 && (sp == sl || { let n = src[sp]; sp += 1; n != b'=' }))
+                if (shiftto == 6
+                    && (sp == sl || {
+                        let n = src[sp];
+                        sp += 1;
+                        n != b'='
+                    }))
                     || shiftto == 18
                 {
                     return Err(ShareLinkError::InvalidBase64(

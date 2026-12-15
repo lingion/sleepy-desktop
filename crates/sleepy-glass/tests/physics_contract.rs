@@ -50,7 +50,8 @@ fn spring_description_with_duration_and_bounce_bouncy() {
     let spring = SpringDescription::with_duration_and_bounce(400, 0.15).unwrap();
     close(spring.mass, 1.0, 1e-6);
     let duration_sec = 0.4;
-    let expected_k = (4.0 * std::f64::consts::PI * std::f64::consts::PI) / (duration_sec * duration_sec);
+    let expected_k =
+        (4.0 * std::f64::consts::PI * std::f64::consts::PI) / (duration_sec * duration_sec);
     close(spring.stiffness, expected_k, 1e-5);
     let damping_ratio = 1.0 - 0.15;
     let expected_c = damping_ratio * 2.0 * expected_k.sqrt();
@@ -66,7 +67,10 @@ fn spring_simulation_critically_damped_trajectory() {
     close(sim.dx(0.0), 0.0, 1e-6);
     assert!(!sim.is_done(0.0));
     let x_at_500ms = sim.x(0.5);
-    assert!(x_at_500ms > 90.0, "At 500ms should be near 100, got {x_at_500ms}");
+    assert!(
+        x_at_500ms > 90.0,
+        "At 500ms should be near 100, got {x_at_500ms}"
+    );
     assert!(sim.is_done(1.5));
     close(sim.x(1.5), 100.0, 1e-3);
 }
@@ -219,7 +223,13 @@ fn jelly_wobble_and_press_growth_match_source_formulas() {
 fn flclash_spring_presets_match_navigation_dock_source() {
     // LiquidGlassPhysics.kt:304-368(FlClashSprings,逐字对齐 navigation_dock.dart:59-100)
     let track = physics::springs::track();
-    close(track.stiffness, SpringDescription::with_duration_and_bounce(120, 0.0).unwrap().stiffness, 0.0);
+    close(
+        track.stiffness,
+        SpringDescription::with_duration_and_bounce(120, 0.0)
+            .unwrap()
+            .stiffness,
+        0.0,
+    );
     let press = physics::springs::press();
     close(press.mass, 1.0, 0.0);
     close(press.stiffness, 311.0, 0.0);
@@ -228,7 +238,13 @@ fn flclash_spring_presets_match_navigation_dock_source() {
     close(follow.stiffness, 1024.0, 0.0);
     close(follow.damping, 0.9 * 2.0 * 1024.0f64.sqrt(), 1e-12);
     let lift = physics::springs::lift();
-    close(lift.stiffness, SpringDescription::with_duration_and_bounce(250, 0.0).unwrap().stiffness, 0.0);
+    close(
+        lift.stiffness,
+        SpringDescription::with_duration_and_bounce(250, 0.0)
+            .unwrap()
+            .stiffness,
+        0.0,
+    );
     let travel = physics::springs::travel();
     let travel_expected = SpringDescription::with_duration_and_bounce(400, 0.15).unwrap();
     close(travel.stiffness, travel_expected.stiffness, 0.0);
@@ -245,11 +261,29 @@ fn flclash_spring_presets_match_navigation_dock_source() {
     close(hover.stiffness, hover_expected.stiffness, 0.0);
     close(hover.damping, hover_expected.damping, 0.0);
     let fade = physics::springs::fade();
-    close(fade.stiffness, SpringDescription::with_duration_and_bounce(200, 0.0).unwrap().stiffness, 0.0);
+    close(
+        fade.stiffness,
+        SpringDescription::with_duration_and_bounce(200, 0.0)
+            .unwrap()
+            .stiffness,
+        0.0,
+    );
     let glow_in = physics::springs::glow_in();
-    close(glow_in.stiffness, SpringDescription::with_duration_and_bounce(100, 0.0).unwrap().stiffness, 0.0);
+    close(
+        glow_in.stiffness,
+        SpringDescription::with_duration_and_bounce(100, 0.0)
+            .unwrap()
+            .stiffness,
+        0.0,
+    );
     let glow_out = physics::springs::glow_out();
-    close(glow_out.stiffness, SpringDescription::with_duration_and_bounce(500, 0.0).unwrap().stiffness, 0.0);
+    close(
+        glow_out.stiffness,
+        SpringDescription::with_duration_and_bounce(500, 0.0)
+            .unwrap()
+            .stiffness,
+        0.0,
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -396,7 +430,13 @@ fn transitions_include_their_explicit_boundary_and_new_owner_resets_history() {
 #[test]
 fn thresholds_must_be_finite_ordered_and_normalized() {
     // BackdropAppearanceHysteresisTest.kt:41-49
-    for (low, high) in [(0.0f32, 0.0f32), (0.7, 0.6), (-0.1, 0.8), (0.2, 1.1), (f32::NAN, 0.8)] {
+    for (low, high) in [
+        (0.0f32, 0.0f32),
+        (0.7, 0.6),
+        (-0.1, 0.8),
+        (0.2, 1.1),
+        (f32::NAN, 0.8),
+    ] {
         assert!(BackdropAppearanceHysteresis::new(true, high, low).is_err());
     }
 }

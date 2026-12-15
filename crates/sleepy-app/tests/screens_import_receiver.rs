@@ -4,7 +4,8 @@
 
 use sleepy_app::desktop::file_assoc::AssocRoute;
 use sleepy_app::desktop::import_seam::{
-    decode_import_payload_bytes, encode_import_payload_bytes, unframe_payload, IMPORT_PAYLOAD_HEADER,
+    decode_import_payload_bytes, encode_import_payload_bytes, unframe_payload,
+    IMPORT_PAYLOAD_HEADER,
 };
 use sleepy_app::screens::import::receiver::{
     mime_registered, ImportReceiver, PendingPayload, ReceiverOutcome, EXTRA_FROM_IMPORT_RECEIVER,
@@ -13,18 +14,21 @@ use sleepy_app::screens::import::receiver::{
 
 #[test]
 fn registered_mime_face_is_byte_exact_to_manifest_106_121() {
-    assert_eq!(REGISTERED_MIMES, [
-        "application/json",
-        "text/plain",
-        "text/html",
-        "application/xhtml+xml",
-        "text/calendar",
-        "text/x-vcalendar",
-        "text/csv",
-        "text/comma-separated-values",
-        "text/xml",
-        "application/xml",
-    ]);
+    assert_eq!(
+        REGISTERED_MIMES,
+        [
+            "application/json",
+            "text/plain",
+            "text/html",
+            "application/xhtml+xml",
+            "text/calendar",
+            "text/x-vcalendar",
+            "text/csv",
+            "text/comma-separated-values",
+            "text/xml",
+            "application/xml",
+        ]
+    );
     for mime in REGISTERED_MIMES {
         assert!(mime_registered(mime), "manifest 注册面必须全部命中: {mime}");
     }
@@ -33,12 +37,23 @@ fn registered_mime_face_is_byte_exact_to_manifest_106_121() {
 
 #[test]
 fn forbidden_binary_mime_prefixes_lock_no_binary_registration() {
-    assert_eq!(FORBIDDEN_MIME_PREFIXES, [
-        "application/octet-stream", "application/pdf", "application/zip", "image/", "video/", "audio/",
-    ]);
+    assert_eq!(
+        FORBIDDEN_MIME_PREFIXES,
+        [
+            "application/octet-stream",
+            "application/pdf",
+            "application/zip",
+            "image/",
+            "video/",
+            "audio/",
+        ]
+    );
     for mime in REGISTERED_MIMES {
         for prefix in FORBIDDEN_MIME_PREFIXES {
-            assert!(!mime.starts_with(prefix), "{mime} 不得落在二进制前缀 {prefix}");
+            assert!(
+                !mime.starts_with(prefix),
+                "{mime} 不得落在二进制前缀 {prefix}"
+            );
         }
     }
 }
@@ -58,19 +73,31 @@ fn text_delivery_sets_pending_and_consume_is_one_shot() {
         }
         _ => panic!("文本路由必须进 Text 载荷"),
     }
-    assert!(rx.consume_pending().is_none(), "companion.pendingImportText 一次性消费");
+    assert!(
+        rx.consume_pending().is_none(),
+        "companion.pendingImportText 一次性消费"
+    );
 }
 
 #[test]
 fn blank_content_and_missing_path_silently_return_to_main_window() {
     let rx = ImportReceiver::new();
     // ImportReceiverActivity.kt:58-61 isNullOrBlank → finishWithError("empty") 静默回主窗。
-    assert_eq!(rx.receive_text("a.json", "   \n\t"), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_text("a.json", "   \n\t"),
+        ReceiverOutcome::SilentMainWindow
+    );
     assert!(rx.consume_pending().is_none());
     // :31-35 uri == null → finishWithError("no_uri")。
-    assert_eq!(rx.receive_text("", "#sleepy-v1\n"), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_text("", "#sleepy-v1\n"),
+        ReceiverOutcome::SilentMainWindow
+    );
     // 未知扩展名 (:52-53 file_assoc 决策) 同样静默。
-    assert_eq!(rx.receive_text("a.exe", "payload"), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_text("a.exe", "payload"),
+        ReceiverOutcome::SilentMainWindow
+    );
     assert!(rx.consume_pending().is_none());
 }
 
@@ -87,7 +114,10 @@ fn backup_bytes_are_preserved_exactly_through_byte_sink() {
         _ => panic!("backup 路由必须保留原始字节"),
     }
     // 空字节 → 静默回主窗 (:58-61 空白判据对二进制 = 空)。
-    assert_eq!(rx.receive_bytes("x.sleepybackup", &[]), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_bytes("x.sleepybackup", &[]),
+        ReceiverOutcome::SilentMainWindow
+    );
 }
 
 #[test]
@@ -114,7 +144,10 @@ fn byte_sink_deliver_and_slot_stay_consistent() {
     let rx = ImportReceiver::new();
     // ImportByteSink::deliver_bytes 文本路由 lossy 后写槽: Delivered 与槽一致。
     let decision = deliver_open_bytes("x.json", &[0xff], &rx as &dyn ImportByteSink);
-    assert_eq!(decision, sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(AssocRoute::ScheduleText));
+    assert_eq!(
+        decision,
+        sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(AssocRoute::ScheduleText)
+    );
     match rx.consume_pending().unwrap() {
         PendingPayload::Text { text, .. } => assert_eq!(text, "\u{fffd}"),
         _ => panic!(),
@@ -140,7 +173,10 @@ fn nel_only_text_is_not_blank_under_kotlin_semantics_and_delivers() {
     // 普通空白仍静默 (反例: 空格/换行/制表符全空白)。
     let blank = encode_import_payload_bytes(AssocRoute::ScheduleText, " \n\t".as_bytes());
     let blank_frame = sleepy_app::desktop::import_seam::frame_payload(&blank);
-    assert_eq!(rx.receive_channel_frame(&blank_frame), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_channel_frame(&blank_frame),
+        ReceiverOutcome::SilentMainWindow
+    );
     assert!(rx.consume_pending().is_none());
 }
 
@@ -149,7 +185,10 @@ fn later_delivery_overwrites_companion_slot_before_consumption() {
     let rx = ImportReceiver::new();
     // ImportReceiverActivity.kt:64 companion 赋值 = 覆盖写, ImportSheet 读到最近一份。
     rx.receive_text("a.json", "first");
-    assert_eq!(rx.receive_text("b.txt", "second"), ReceiverOutcome::Delivered(AssocRoute::ScheduleText));
+    assert_eq!(
+        rx.receive_text("b.txt", "second"),
+        ReceiverOutcome::Delivered(AssocRoute::ScheduleText)
+    );
     match rx.consume_pending().unwrap() {
         PendingPayload::Text { text, .. } => assert_eq!(text, "second"),
         _ => panic!(),
@@ -164,11 +203,14 @@ fn multi_file_drop_processes_each_in_order() {
         ("b.sleepybackup".to_string(), b"PK\x03\x04two".to_vec()),
         ("c.exe".to_string(), b"skip".to_vec()),
     ]);
-    assert_eq!(decisions, vec![
-        ReceiverOutcome::Delivered(AssocRoute::ScheduleText),
-        ReceiverOutcome::Delivered(AssocRoute::BackupMigration),
-        ReceiverOutcome::SilentMainWindow,
-    ]);
+    assert_eq!(
+        decisions,
+        vec![
+            ReceiverOutcome::Delivered(AssocRoute::ScheduleText),
+            ReceiverOutcome::Delivered(AssocRoute::BackupMigration),
+            ReceiverOutcome::SilentMainWindow,
+        ]
+    );
     // 覆盖语义下槽位保留最后一份成功投递。
     match rx.consume_pending().unwrap() {
         PendingPayload::BackupBytes(bytes) => assert_eq!(bytes, b"PK\x03\x04two"),
@@ -192,7 +234,10 @@ fn length_frame_roundtrip_carries_full_payload() {
     assert_eq!(&frame[..4], &(payload.len() as u32).to_be_bytes());
     let unframed = unframe_payload(&frame).unwrap();
     assert_eq!(unframed, payload.as_slice());
-    assert_eq!(decode_import_payload_bytes(unframed).unwrap().0, AssocRoute::ScheduleText);
+    assert_eq!(
+        decode_import_payload_bytes(unframed).unwrap().0,
+        AssocRoute::ScheduleText
+    );
 }
 
 #[test]
@@ -206,7 +251,9 @@ fn broken_length_frames_are_rejected_not_panicked() {
     let mut extra = 2u32.to_be_bytes().to_vec();
     extra.extend_from_slice(b"abcd");
     assert!(unframe_payload(&extra).is_none());
-    let mut oversize = (MAX_CHANNEL_PAYLOAD_BYTES as u32 + 1).to_be_bytes().to_vec();
+    let mut oversize = (MAX_CHANNEL_PAYLOAD_BYTES as u32 + 1)
+        .to_be_bytes()
+        .to_vec();
     oversize.extend_from_slice(b"x");
     assert!(unframe_payload(&oversize).is_none());
 }
@@ -214,13 +261,20 @@ fn broken_length_frames_are_rejected_not_panicked() {
 #[test]
 fn channel_frame_delivery_decodes_route_and_content() {
     let rx = ImportReceiver::new();
-    let payload = encode_import_payload_bytes(AssocRoute::ScheduleText, b"#sleepy-v1\nCx|1|1|1-2|||||||");
+    let payload =
+        encode_import_payload_bytes(AssocRoute::ScheduleText, b"#sleepy-v1\nCx|1|1|1-2|||||||");
     let frame = sleepy_app::desktop::import_seam::frame_payload(&payload);
-    assert_eq!(rx.receive_channel_frame(&frame), ReceiverOutcome::Delivered(AssocRoute::ScheduleText));
+    assert_eq!(
+        rx.receive_channel_frame(&frame),
+        ReceiverOutcome::Delivered(AssocRoute::ScheduleText)
+    );
     match rx.consume_pending().unwrap() {
         PendingPayload::Text { text, .. } => assert!(text.starts_with("#sleepy-v1")),
         _ => panic!(),
     }
     // 坏帧不投递且不弹窗。
-    assert_eq!(rx.receive_channel_frame(&[0, 0, 0, 9]), ReceiverOutcome::SilentMainWindow);
+    assert_eq!(
+        rx.receive_channel_frame(&[0, 0, 0, 9]),
+        ReceiverOutcome::SilentMainWindow
+    );
 }

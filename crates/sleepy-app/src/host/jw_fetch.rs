@@ -14,7 +14,8 @@
 /// 基线 FETCH_TIMEOUT_MS = 20_000L (JwWebViewLoginScreen.kt:93)。
 pub const FETCH_TIMEOUT_MS: i64 = 20_000;
 /// 基线 SG_ASSET_TIMEOUT_MS = 120_000L (:96), 消费 jw 批常量单点。
-pub const SG_ASSET_TIMEOUT_MS: i64 = sleepy_jw::parsers::sg_bridge::eval::SG_ASSET_TIMEOUT_MS as i64;
+pub const SG_ASSET_TIMEOUT_MS: i64 =
+    sleepy_jw::parsers::sg_bridge::eval::SG_ASSET_TIMEOUT_MS as i64;
 
 /// 执行预算 (JwFetchBudget.kt:7-45)。now 注入单调毫秒。
 pub struct JwFetchBudget<F: Fn() -> i64> {
@@ -26,7 +27,12 @@ pub struct JwFetchBudget<F: Fn() -> i64> {
 
 impl<F: Fn() -> i64> JwFetchBudget<F> {
     pub fn new(now: F) -> Self {
-        Self { now, capture_id: None, remaining: 0, running_since: None }
+        Self {
+            now,
+            capture_id: None,
+            remaining: 0,
+            running_since: None,
+        }
     }
 
     pub fn capture_id(&self) -> Option<&str> {

@@ -3,16 +3,18 @@
 //! 只锁渲染接线行为: 灰日判定查 day.date、卡片 alpha 矩阵(灰 120/220 正常)、
 //! 文字亮度阈值 145、圆角 min(6d, h/4)、灰显删除线开关、几何偏移消费。
 
+use chrono::NaiveDate;
 use sleepy_app::render::wide_shell::{
     wide_card_alpha, wide_card_radius, wide_ink_alpha, wide_ink_color, wide_strike_thru,
     WideCardPaint,
 };
 use sleepy_app::widgets::geometry::visible_dates;
-use sleepy_app::widgets::wide_layout::{layout, WideLayoutSettings};
-use sleepy_app::widgets::geometry::{WeekGridWideMode, WeekGridWideSettings, WeekGridWideLabelSide};
+use sleepy_app::widgets::geometry::{
+    WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings,
+};
 use sleepy_app::widgets::models::{DayData, WeekData};
+use sleepy_app::widgets::wide_layout::{layout, WideLayoutSettings};
 use sleepy_core::model::Course;
-use chrono::NaiveDate;
 
 fn day(date: &str, is_grey: bool) -> DayData {
     let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
@@ -70,7 +72,10 @@ fn wide_strike_only_on_grey_with_strikethrough_style() {
 fn wide_card_paint_resolves_grey_from_day_date_not_row_order() {
     // :198 grey = data.days.firstOrNull { it.date == card.date }?.isGrey。
     let days = vec![day("2026-12-07", false), day("2026-12-08", true)];
-    let grey = days.iter().find(|d| d.date == NaiveDate::parse_from_str("2026-12-08", "%Y-%m-%d").unwrap()).map(|d| d.is_grey);
+    let grey = days
+        .iter()
+        .find(|d| d.date == NaiveDate::parse_from_str("2026-12-08", "%Y-%m-%d").unwrap())
+        .map(|d| d.is_grey);
     assert_eq!(grey, Some(true));
     let paint = WideCardPaint::new(0xFFFF_F8EB, grey.unwrap_or(false), false, "dot");
     assert_eq!(paint.fill.to_srgba_unmultiplied()[3], 120);
@@ -87,12 +92,21 @@ fn layout_with_measure_injection_consumes_geometry_offset() {
     let env = WideLayoutSettings {
         density: 2.0,
         font_scale: 1.0,
-        settings: WeekGridWideSettings { mode: WeekGridWideMode::Vertical, label_side: WeekGridWideLabelSide::Left },
+        settings: WeekGridWideSettings {
+            mode: WeekGridWideMode::Vertical,
+            label_side: WeekGridWideLabelSide::Left,
+        },
         use_alias: false,
     };
-    let dates = visible_dates(NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap(), WeekGridWideMode::Vertical);
+    let dates = visible_dates(
+        NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap(),
+        WeekGridWideMode::Vertical,
+    );
     assert_eq!(dates.len(), 7);
-    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap().and_hms_opt(8, 30, 0).unwrap();
+    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d")
+        .unwrap()
+        .and_hms_opt(8, 30, 0)
+        .unwrap();
     let geometry = layout(&data, &env, now, 700, 500);
     assert!(!geometry.cards.is_empty(), "窗口内需有卡");
     let card = &geometry.cards[0];
@@ -130,14 +144,24 @@ fn header_geometry(vertical: bool) -> sleepy_app::widgets::wide_layout::WideGrid
     course_day.time_json = r#"[{"node":1,"start":"08:00","end":"08:50"},{"node":2,"start":"09:00","end":"09:50"},{"node":3,"start":"10:00","end":"10:50"}]"#.to_string();
     let mut data = WeekData::new(vec![course_day], true);
     data.nearest_busy_target_date = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").ok();
-    let mode = if vertical { WeekGridWideMode::Vertical } else { WeekGridWideMode::Horizontal };
+    let mode = if vertical {
+        WeekGridWideMode::Vertical
+    } else {
+        WeekGridWideMode::Horizontal
+    };
     let env = WideLayoutSettings {
         density: 2.0,
         font_scale: 1.0,
-        settings: WeekGridWideSettings { mode, label_side: WeekGridWideLabelSide::Left },
+        settings: WeekGridWideSettings {
+            mode,
+            label_side: WeekGridWideLabelSide::Left,
+        },
         use_alias: false,
     };
-    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").unwrap().and_hms_opt(8, 30, 0).unwrap();
+    let now = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d")
+        .unwrap()
+        .and_hms_opt(8, 30, 0)
+        .unwrap();
     layout(&data, &env, now, 700, 500)
 }
 
@@ -149,7 +173,10 @@ fn record_header_centers(vertical: bool, origin: egui::Pos2) -> Vec<(String, f32
     let geometry = header_geometry(vertical);
     let env = shell_env(vertical);
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 900.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(1200.0, 900.0),
+        )),
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
@@ -215,7 +242,10 @@ fn shell_shows_empty_hint(data: &WeekData, hint: &str) -> bool {
     let geometry = header_geometry(false);
     let env = shell_env(false);
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 900.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(1200.0, 900.0),
+        )),
         ..Default::default()
     };
     let data = data.clone();
@@ -231,7 +261,10 @@ fn shell_shows_empty_hint(data: &WeekData, hint: &str) -> bool {
             &[],
             |_| "DAY".to_string(),
             |m| m.map(|v| v.to_string()).unwrap_or_default(),
-            |size| sleepy_app::widgets::wide_layout::FontMetrics { ascent: -0.8 * size, descent: 0.2 * size },
+            |size| sleepy_app::widgets::wide_layout::FontMetrics {
+                ascent: -0.8 * size,
+                descent: 0.2 * size,
+            },
             hint,
         );
     });
@@ -248,9 +281,15 @@ fn wide_empty_hint_only_when_no_table_even_if_week_has_no_courses() {
     // 有课表但本周无课 → 只画网格, 不叠"暂无课表"点题。
     let mut data = WeekData::new(vec![day("2026-12-07", false)], true);
     data.nearest_busy_target_date = NaiveDate::parse_from_str("2026-12-07", "%Y-%m-%d").ok();
-    assert!(!shell_shows_empty_hint(&data, "暂无课表"), "有课表空周不应出现空态点题");
+    assert!(
+        !shell_shows_empty_hint(&data, "暂无课表"),
+        "有课表空周不应出现空态点题"
+    );
     data.has_table = false;
-    assert!(shell_shows_empty_hint(&data, "暂无课表"), "无课表必须出现空态点题");
+    assert!(
+        shell_shows_empty_hint(&data, "暂无课表"),
+        "无课表必须出现空态点题"
+    );
 }
 
 // ==================== 修复轮 P3-4: 宽壳字体度量真实测量 ====================
@@ -282,7 +321,11 @@ fn wide_font_metrics_measured_from_installed_fonts_not_ratio_guess() {
             descent: row_height - ascent,
         }
     });
-    assert!(metrics.ascent < 0.0, "ascent 应为负基线偏移: {}", metrics.ascent);
+    assert!(
+        metrics.ascent < 0.0,
+        "ascent 应为负基线偏移: {}",
+        metrics.ascent
+    );
     let advance = metrics.descent - metrics.ascent;
     assert!(advance > 0.0);
     // 与比例猜测显著不同(NotoSansSC 行高约 1.4-1.5em, 非 1.0em)。
@@ -294,13 +337,26 @@ fn wide_font_metrics_measured_from_installed_fonts_not_ratio_guess() {
     let painter_ctx = Context::default();
     install_fonts(&painter_ctx);
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(400.0, 300.0),
+        )),
         ..Default::default()
     };
     let mut output = painter_ctx.run_ui(input, |ui| {
         let m = sleepy_app::render::wide_shell::measured_font_metrics(ui.painter(), size);
-        assert!((m.ascent - metrics.ascent).abs() < 0.01, "ascent 单点应等于实测: {} vs {}", m.ascent, metrics.ascent);
-        assert!((m.descent - metrics.descent).abs() < 0.01, "descent 单点应等于实测: {} vs {}", m.descent, metrics.descent);
+        assert!(
+            (m.ascent - metrics.ascent).abs() < 0.01,
+            "ascent 单点应等于实测: {} vs {}",
+            m.ascent,
+            metrics.ascent
+        );
+        assert!(
+            (m.descent - metrics.descent).abs() < 0.01,
+            "descent 单点应等于实测: {} vs {}",
+            m.descent,
+            metrics.descent
+        );
     });
     output.textures_delta.clear();
 }

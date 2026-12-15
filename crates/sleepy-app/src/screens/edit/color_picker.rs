@@ -19,7 +19,11 @@ pub struct ColorPickerState {
 }
 
 fn channels(c: Color32) -> (f32, f32, f32) {
-    (c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0)
+    (
+        c.r() as f32 / 255.0,
+        c.g() as f32 / 255.0,
+        c.b() as f32 / 255.0,
+    )
 }
 
 impl ColorPickerState {
@@ -29,7 +33,12 @@ impl ColorPickerState {
             .unwrap_or(Color32::from_rgb(0x67, 0x50, 0xA4));
         let (r, g, b) = channels(rgb);
         let (h, s, v) = CustomSchemeDeriver::rgb_to_hsv(r, g, b);
-        Self { hue: h, saturation: s, value: v, hue_baseline: h }
+        Self {
+            hue: h,
+            saturation: s,
+            value: v,
+            hue_baseline: h,
+        }
     }
 
     /// currentHex(:77): HSVToColor → "#%08X"(alpha 恒 FF)。

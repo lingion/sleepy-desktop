@@ -37,7 +37,12 @@ pub struct WindowGeometry {
 
 impl Default for WindowGeometry {
     fn default() -> Self {
-        Self { x: None, y: None, width: DEFAULT_INNER_WIDTH, height: DEFAULT_INNER_HEIGHT }
+        Self {
+            x: None,
+            y: None,
+            width: DEFAULT_INNER_WIDTH,
+            height: DEFAULT_INNER_HEIGHT,
+        }
     }
 }
 
@@ -57,8 +62,10 @@ pub fn save_geometry<S: PrefsStore>(prefs: &mut AppPrefs<S>, geometry: WindowGeo
 
 /// 尺寸钳 [MIN, 工作区尺寸]; 位置钳使整窗落在工作区内。
 pub fn clamp_to_work_area(g: WindowGeometry, work: WorkArea) -> WindowGeometry {
-    let width = finite_or(g.width, DEFAULT_INNER_WIDTH).clamp(MIN_INNER_WIDTH, work.width.max(MIN_INNER_WIDTH));
-    let height = finite_or(g.height, DEFAULT_INNER_HEIGHT).clamp(MIN_INNER_HEIGHT, work.height.max(MIN_INNER_HEIGHT));
+    let width = finite_or(g.width, DEFAULT_INNER_WIDTH)
+        .clamp(MIN_INNER_WIDTH, work.width.max(MIN_INNER_WIDTH));
+    let height = finite_or(g.height, DEFAULT_INNER_HEIGHT)
+        .clamp(MIN_INNER_HEIGHT, work.height.max(MIN_INNER_HEIGHT));
     let clamp_pos = |v: Option<f32>, origin: f32, extent: f32, size: f32| {
         v.filter(|p| p.is_finite())
             .map(|p| p.clamp(origin, (origin + extent - size).max(origin)))
@@ -72,7 +79,11 @@ pub fn clamp_to_work_area(g: WindowGeometry, work: WorkArea) -> WindowGeometry {
 }
 
 fn finite_or(v: f32, fallback: f32) -> f32 {
-    if v.is_finite() { v } else { fallback }
+    if v.is_finite() {
+        v
+    } else {
+        fallback
+    }
 }
 
 // ── 悬浮小窗每实例几何记忆 (host-runtime 义务 5, 桌面新增) ──
@@ -107,7 +118,9 @@ pub fn restore_widget_geometry<S: PrefsStore>(
     widget_id: i32,
     work: WorkArea,
 ) -> WindowGeometry {
-    let raw = prefs.store().get_string_opt(&widget_geometry_key(widget_id));
+    let raw = prefs
+        .store()
+        .get_string_opt(&widget_geometry_key(widget_id));
     let parsed = raw.as_deref().and_then(decode);
     clamp_widget_to_work_area(parsed.unwrap_or_default(), work)
 }
@@ -119,12 +132,17 @@ pub fn save_widget_geometry<S: PrefsStore>(
     geometry: WindowGeometry,
 ) {
     let text = encode(geometry);
-    prefs.store_mut().put_string(&widget_geometry_key(widget_id), &text);
+    prefs
+        .store_mut()
+        .put_string(&widget_geometry_key(widget_id), &text);
 }
 
 /// 删除实例时清除几何记忆 (onDeleted 桌面新增清理项)。
 pub fn remove_widget_geometry<S: PrefsStore>(prefs: &mut AppPrefs<S>, widget_id: i32) {
-    prefs.store_mut().entries_mut().shift_remove(&widget_geometry_key(widget_id));
+    prefs
+        .store_mut()
+        .entries_mut()
+        .shift_remove(&widget_geometry_key(widget_id));
 }
 
 fn encode(g: WindowGeometry) -> String {
@@ -149,7 +167,10 @@ fn decode(raw: &str) -> Option<WindowGeometry> {
         match obj.get(key) {
             None => Some(None),
             Some(serde_json::Value::Null) => Some(None),
-            Some(v) => v.as_f64().map(|f| Some(f as f32)).filter(|o| o.map(|f| f.is_finite()).unwrap_or(true)),
+            Some(v) => v
+                .as_f64()
+                .map(|f| Some(f as f32))
+                .filter(|o| o.map(|f| f.is_finite()).unwrap_or(true)),
         }
     };
     let x = num("x")?;
@@ -159,5 +180,10 @@ fn decode(raw: &str) -> Option<WindowGeometry> {
     if !width.is_finite() || !height.is_finite() {
         return None;
     }
-    Some(WindowGeometry { x, y, width, height })
+    Some(WindowGeometry {
+        x,
+        y,
+        width,
+        height,
+    })
 }

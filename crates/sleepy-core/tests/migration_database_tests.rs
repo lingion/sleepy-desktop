@@ -4,8 +4,10 @@
 
 use indexmap::IndexMap;
 
-use sleepy_core::migration::database::{self, CourseRow, DatabaseSnapshot, ImportDraftRow, PeriodTableRow, TimeTableRow};
-use sleepy_core::migration::{MigrationModule};
+use sleepy_core::migration::database::{
+    self, CourseRow, DatabaseSnapshot, ImportDraftRow, PeriodTableRow, TimeTableRow,
+};
+use sleepy_core::migration::MigrationModule;
 use sleepy_core::model::{Course, ImportDraft, PeriodTable, TimeTable};
 use sleepy_core::time_table::DEFAULT_TIME_JSON;
 
@@ -19,7 +21,10 @@ pub struct FakeCourseDao {
 
 impl FakeCourseDao {
     fn new() -> Self {
-        Self { rows: IndexMap::new(), next_id: 1 }
+        Self {
+            rows: IndexMap::new(),
+            next_id: 1,
+        }
     }
 }
 
@@ -56,7 +61,10 @@ pub struct FakeTimeTableDao {
 
 impl FakeTimeTableDao {
     fn new() -> Self {
-        Self { rows: IndexMap::new(), next_id: 1 }
+        Self {
+            rows: IndexMap::new(),
+            next_id: 1,
+        }
     }
     fn get_default(&self) -> Option<TimeTable> {
         // TimeTableDao.getDefault = WHERE isDefault=1 LIMIT 1 (无 ORDER BY, 首行序)
@@ -97,7 +105,10 @@ pub struct FakePeriodTableDao {
 
 impl FakePeriodTableDao {
     fn new() -> Self {
-        Self { rows: IndexMap::new(), next_id: 1 }
+        Self {
+            rows: IndexMap::new(),
+            next_id: 1,
+        }
     }
 }
 
@@ -276,19 +287,44 @@ fn json_roundtrip_preserves_snapshot() {
 #[test]
 fn collect_reads_all_four_tables() {
     let mut daos = Daos::new();
-    database::PeriodTableDao::insert(&mut daos.period, PeriodTable {
-        name: "作息".into(), time_json: "[]".into(), created_at: 1, updated_at: 1,
-        ..Default::default()
-    });
-    database::TimeTableDao::insert(&mut daos.time, TimeTable {
-        name: "表".into(), start_date: "2026-09-01".into(), time_json: "[]".into(), created_at: 1,
-        ..Default::default()
-    });
-    database::CourseDao::insert(&mut daos.course, Course { id: 0, ..sample_course(1, "高数") });
-    database::ImportDraftDao::upsert(&mut daos.draft, ImportDraft {
-        id: "d".into(), payload_json: "{}".into(), created_at: 1, updated_at: 1,
-        source_type: String::new(), source_url: String::new(),
-    });
+    database::PeriodTableDao::insert(
+        &mut daos.period,
+        PeriodTable {
+            name: "作息".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            updated_at: 1,
+            ..Default::default()
+        },
+    );
+    database::TimeTableDao::insert(
+        &mut daos.time,
+        TimeTable {
+            name: "表".into(),
+            start_date: "2026-09-01".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    database::CourseDao::insert(
+        &mut daos.course,
+        Course {
+            id: 0,
+            ..sample_course(1, "高数")
+        },
+    );
+    database::ImportDraftDao::upsert(
+        &mut daos.draft,
+        ImportDraft {
+            id: "d".into(),
+            payload_json: "{}".into(),
+            created_at: 1,
+            updated_at: 1,
+            source_type: String::new(),
+            source_url: String::new(),
+        },
+    );
 
     let snapshot = database::collect(&daos.course, &daos.time, &daos.period, &daos.draft);
     assert_eq!(snapshot.period_tables.len(), 1);
@@ -302,20 +338,48 @@ fn overwrite_restores_original_ids_and_relations() {
     let snapshot = sample_snapshot();
     let mut daos = Daos::new();
     // 本机已有脏数据, 应被清空
-    database::CourseDao::insert(&mut daos.course, Course { id: 500, ..sample_course(99, "高数") });
-    database::TimeTableDao::insert(&mut daos.time, TimeTable {
-        id: 500, name: "旧表".into(), start_date: String::new(), time_json: "[]".into(), created_at: 1,
-        ..Default::default()
-    });
+    database::CourseDao::insert(
+        &mut daos.course,
+        Course {
+            id: 500,
+            ..sample_course(99, "高数")
+        },
+    );
+    database::TimeTableDao::insert(
+        &mut daos.time,
+        TimeTable {
+            id: 500,
+            name: "旧表".into(),
+            start_date: String::new(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
 
-    database::apply_overwrite(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_overwrite(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
 
-    assert_eq!(daos.period.rows.keys().copied().collect::<Vec<_>>(), vec![9]);
+    assert_eq!(
+        daos.period.rows.keys().copied().collect::<Vec<_>>(),
+        vec![9]
+    );
     assert_eq!(daos.time.rows.keys().copied().collect::<Vec<_>>(), vec![5]);
     assert_eq!(daos.time.rows[&5].period_table_id, Some(9));
-    assert_eq!(daos.course.rows.keys().copied().collect::<Vec<_>>(), vec![101]);
+    assert_eq!(
+        daos.course.rows.keys().copied().collect::<Vec<_>>(),
+        vec![101]
+    );
     assert_eq!(daos.course.rows[&101].table_id, 5);
-    assert_eq!(daos.draft.rows.keys().cloned().collect::<Vec<_>>(), vec!["draft-1"]);
+    assert_eq!(
+        daos.draft.rows.keys().cloned().collect::<Vec<_>>(),
+        vec!["draft-1"]
+    );
 }
 
 #[test]
@@ -323,17 +387,43 @@ fn merge_remaps_ids_so_package_rows_never_collide_with_local_rows() {
     let snapshot = sample_snapshot();
     let mut daos = Daos::new();
     // 本机与包内完全同 id
-    database::PeriodTableDao::insert(&mut daos.period, PeriodTable {
-        id: 9, name: "本地作息".into(), time_json: "[]".into(), created_at: 1, updated_at: 1,
-        ..Default::default()
-    });
-    database::TimeTableDao::insert(&mut daos.time, TimeTable {
-        id: 5, name: "本地表".into(), start_date: String::new(), time_json: "[]".into(), created_at: 1,
-        ..Default::default()
-    });
-    database::CourseDao::insert(&mut daos.course, Course { id: 101, ..sample_course(5, "本地课") });
+    database::PeriodTableDao::insert(
+        &mut daos.period,
+        PeriodTable {
+            id: 9,
+            name: "本地作息".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            updated_at: 1,
+            ..Default::default()
+        },
+    );
+    database::TimeTableDao::insert(
+        &mut daos.time,
+        TimeTable {
+            id: 5,
+            name: "本地表".into(),
+            start_date: String::new(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    database::CourseDao::insert(
+        &mut daos.course,
+        Course {
+            id: 101,
+            ..sample_course(5, "本地课")
+        },
+    );
 
-    database::apply_merge(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_merge(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
 
     // 本机数据原样保留
     assert_eq!(daos.period.rows[&9].name, "本地作息");
@@ -343,7 +433,10 @@ fn merge_remaps_ids_so_package_rows_never_collide_with_local_rows() {
     let new_period_id = *daos.period.rows.keys().find(|k| **k != 9).unwrap();
     let new_table_id = *daos.time.rows.keys().find(|k| **k != 5).unwrap();
     let new_course_id = *daos.course.rows.keys().find(|k| **k != 101).unwrap();
-    assert_eq!(daos.time.rows[&new_table_id].period_table_id, Some(new_period_id));
+    assert_eq!(
+        daos.time.rows[&new_table_id].period_table_id,
+        Some(new_period_id)
+    );
     assert_eq!(daos.course.rows[&new_course_id].table_id, new_table_id);
     assert_eq!(daos.course.rows[&new_course_id].course_name, "高数");
 }
@@ -351,12 +444,21 @@ fn merge_remaps_ids_so_package_rows_never_collide_with_local_rows() {
 #[test]
 fn merge_skips_orphan_course_whose_table_is_not_in_package() {
     let mut snapshot = sample_snapshot();
-    snapshot.courses = vec![CourseRow { table_id: 404, ..snapshot.courses[0].clone() }];
+    snapshot.courses = vec![CourseRow {
+        table_id: 404,
+        ..snapshot.courses[0].clone()
+    }];
     snapshot.time_tables.clear();
     snapshot.period_tables.clear();
     let mut daos = Daos::new();
 
-    database::apply_merge(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_merge(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
 
     assert_eq!(daos.course.rows.len(), 0);
     assert!(daos.time.get_default().is_none());
@@ -365,32 +467,53 @@ fn merge_skips_orphan_course_whose_table_is_not_in_package() {
 #[test]
 fn merge_keeps_local_automatic_selection_and_does_not_import_enabled_overrides() {
     let mut daos = Daos::new();
-    let local_id = database::TimeTableDao::insert(&mut daos.time, TimeTable {
-        name: "Local".into(), start_date: String::new(), is_default: true,
-        ..Default::default()
-    });
+    let local_id = database::TimeTableDao::insert(
+        &mut daos.time,
+        TimeTable {
+            name: "Local".into(),
+            start_date: String::new(),
+            is_default: true,
+            ..Default::default()
+        },
+    );
     let mut snapshot = sample_snapshot();
     for row in &mut snapshot.time_tables {
         row.reminder_enabled = true;
         row.reminder_override = Some(true);
         row.is_default = true;
     }
-    database::apply_merge(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_merge(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
     let all = database::TimeTableDao::get_all(&daos.time);
     // resolveReminderTableScope (ReminderTableScope.kt:6-19) 直译消费断言
     let resolved = resolve_reminder_table_scope(&all, Some(local_id));
     assert_eq!(
-        resolved.iter().filter(|t| t.reminder_enabled).map(|t| t.id).collect::<Vec<_>>(),
+        resolved
+            .iter()
+            .filter(|t| t.reminder_enabled)
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
         vec![local_id]
     );
     assert_eq!(
-        all.iter().filter(|t| t.is_default).map(|t| t.id).collect::<Vec<_>>(),
+        all.iter()
+            .filter(|t| t.is_default)
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
         vec![local_id]
     );
 }
 
 /// ReminderTableScope.kt 测试辅助直译 (仅作本测试断言消费, 生产接缝归 repository 批)。
-fn resolve_reminder_table_scope(tables: &[TimeTable], selected_table_id: Option<i64>) -> Vec<TimeTable> {
+fn resolve_reminder_table_scope(
+    tables: &[TimeTable],
+    selected_table_id: Option<i64>,
+) -> Vec<TimeTable> {
     let customized = tables.iter().any(|t| t.reminder_override.is_some());
     let selected = tables
         .iter()
@@ -405,7 +528,10 @@ fn resolve_reminder_table_scope(tables: &[TimeTable], selected_table_id: Option<
             } else {
                 Some(t.id) == selected.map(|s| s.id) && t.reminder_enabled
             };
-            TimeTable { reminder_enabled: enabled, ..t.clone() }
+            TimeTable {
+                reminder_enabled: enabled,
+                ..t.clone()
+            }
         })
         .collect()
 }
@@ -452,18 +578,37 @@ fn database_backup_codec_preserves_jw_school_source_but_drops_verified() {
 fn overwrite_recovers_invalid_week_counts_and_keeps_original_ids() {
     let snapshot = week_recovery_snapshot();
     let mut daos = Daos::new();
-    database::apply_overwrite(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_overwrite(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
     let expected_weeks = [1, 18, 20, 1, 3];
     for (i, w) in expected_weeks.iter().enumerate() {
         let id = (i + 1) as i64;
-        assert_eq!(daos.time.rows[&id].max_week, *w, "Imported {id} must be usable immediately");
+        assert_eq!(
+            daos.time.rows[&id].max_week, *w,
+            "Imported {id} must be usable immediately"
+        );
         assert_eq!(daos.time.rows[&id].period_table_id, Some(9));
-        assert_eq!(daos.time.rows[&id].is_default, snapshot.time_tables[i].is_default);
-        assert_eq!(daos.time.rows[&id].reminder_override, snapshot.time_tables[i].reminder_override);
+        assert_eq!(
+            daos.time.rows[&id].is_default,
+            snapshot.time_tables[i].is_default
+        );
+        assert_eq!(
+            daos.time.rows[&id].reminder_override,
+            snapshot.time_tables[i].reminder_override
+        );
     }
     // 源快照 maxWeek 不被修改
     assert_eq!(
-        snapshot.time_tables.iter().map(|t| t.max_week).collect::<Vec<_>>(),
+        snapshot
+            .time_tables
+            .iter()
+            .map(|t| t.max_week)
+            .collect::<Vec<_>>(),
         vec![0, -3, 20, 0, 0]
     );
     // 无课表兜底 1
@@ -474,16 +619,39 @@ fn overwrite_recovers_invalid_week_counts_and_keeps_original_ids() {
 fn merge_recovers_week_counts_and_keeps_local_selection_when_local_tables_exist() {
     let snapshot = week_recovery_snapshot();
     let mut daos = Daos::new();
-    database::TimeTableDao::insert(&mut daos.time, TimeTable {
-        id: 100, name: "Local table".into(), start_date: "2026-09-07".into(), max_week: 30,
-        period_table_id: Some(9), is_default: true, reminder_override: Some(true), created_at: 1,
-        ..Default::default()
-    });
-    database::apply_merge(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::TimeTableDao::insert(
+        &mut daos.time,
+        TimeTable {
+            id: 100,
+            name: "Local table".into(),
+            start_date: "2026-09-07".into(),
+            max_week: 30,
+            period_table_id: Some(9),
+            is_default: true,
+            reminder_override: Some(true),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    database::apply_merge(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
     let expected_weeks = [1, 18, 20, 1, 3];
-    let imported: Vec<&TimeTable> = daos.time.rows.values().filter(|t| t.name.starts_with("Imported")).collect();
+    let imported: Vec<&TimeTable> = daos
+        .time
+        .rows
+        .values()
+        .filter(|t| t.name.starts_with("Imported"))
+        .collect();
     for (i, w) in expected_weeks.iter().enumerate() {
-        let row = imported.iter().find(|t| t.name == format!("Imported {}", i + 1)).unwrap();
+        let row = imported
+            .iter()
+            .find(|t| t.name == format!("Imported {}", i + 1))
+            .unwrap();
         assert_eq!(row.max_week, *w);
         assert!(!row.is_default);
         assert!(!row.reminder_enabled);
@@ -497,14 +665,31 @@ fn merge_recovers_week_counts_and_keeps_local_selection_when_local_tables_exist(
 fn merge_into_empty_database_keeps_imported_default_and_reminders() {
     let snapshot = week_recovery_snapshot();
     let mut daos = Daos::new();
-    database::apply_merge(&snapshot, &mut daos.course, &mut daos.time, &mut daos.period, &mut daos.draft);
+    database::apply_merge(
+        &snapshot,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    );
     let expected_weeks = [1, 18, 20, 1, 3];
     for (i, w) in expected_weeks.iter().enumerate() {
-        let row = daos.time.rows.values().find(|t| t.name == format!("Imported {}", i + 1)).unwrap();
+        let row = daos
+            .time
+            .rows
+            .values()
+            .find(|t| t.name == format!("Imported {}", i + 1))
+            .unwrap();
         assert_eq!(row.max_week, *w);
         assert_eq!(row.is_default, snapshot.time_tables[i].is_default);
-        assert_eq!(row.reminder_enabled, snapshot.time_tables[i].reminder_enabled);
-        assert_eq!(row.reminder_override, snapshot.time_tables[i].reminder_override);
+        assert_eq!(
+            row.reminder_enabled,
+            snapshot.time_tables[i].reminder_enabled
+        );
+        assert_eq!(
+            row.reminder_override,
+            snapshot.time_tables[i].reminder_override
+        );
     }
 }
 
@@ -524,34 +709,47 @@ fn week_recovery_snapshot() -> DatabaseSnapshot {
         };
         time_tables.push(database::time_table_to_row(&entity));
     }
-    let courses = [(10, 2, 18), (11, 2, 7), (12, 3, 25), (13, 4, -1), (14, 5, 3)]
-        .iter()
-        .map(|(id, table_id, end_week)| {
-            database::course_to_row(&Course {
-                id: *id,
-                table_id: *table_id,
-                group_id: format!("group{id}"),
-                course_name: format!("Course {id}"),
-                day: 1,
-                start_node: 1,
-                step: 1,
-                start_week: 1,
-                end_week: *end_week,
-                color: "#6750A4".into(),
-                ..Default::default()
-            })
+    let courses = [
+        (10, 2, 18),
+        (11, 2, 7),
+        (12, 3, 25),
+        (13, 4, -1),
+        (14, 5, 3),
+    ]
+    .iter()
+    .map(|(id, table_id, end_week)| {
+        database::course_to_row(&Course {
+            id: *id,
+            table_id: *table_id,
+            group_id: format!("group{id}"),
+            course_name: format!("Course {id}"),
+            day: 1,
+            start_node: 1,
+            step: 1,
+            start_week: 1,
+            end_week: *end_week,
+            color: "#6750A4".into(),
+            ..Default::default()
         })
-        .collect();
+    })
+    .collect();
     DatabaseSnapshot {
         period_tables: vec![database::period_table_to_row(&PeriodTable {
-            id: 9, name: "Imported periods".into(), created_at: 1, updated_at: 1,
+            id: 9,
+            name: "Imported periods".into(),
+            created_at: 1,
+            updated_at: 1,
             ..Default::default()
         })],
         time_tables,
         courses,
         import_drafts: vec![database::draft_to_row(&ImportDraft {
-            id: "draft".into(), payload_json: "{}".into(), created_at: 1, updated_at: 1,
-            source_type: String::new(), source_url: String::new(),
+            id: "draft".into(),
+            payload_json: "{}".into(),
+            created_at: 1,
+            updated_at: 1,
+            source_type: String::new(),
+            source_url: String::new(),
         })],
     }
 }
@@ -588,7 +786,10 @@ fn decode_rejects_time_table_row_missing_time_json() {
     // 安卓 kotlinx 解码抛 MissingFieldException 拒包, 桌面必须同样拒绝, 不得填默认时间。
     let text = r##"{"timeTables":[{"id":1,"name":"t","startDate":"2026-09-01","createdAt":1}]}"##;
     let err = database::decode(text).unwrap_err();
-    assert!(err.to_string().contains("timeJson"), "缺 timeJson 必须报错, 实际: {err}");
+    assert!(
+        err.to_string().contains("timeJson"),
+        "缺 timeJson 必须报错, 实际: {err}"
+    );
 }
 
 #[test]
@@ -596,5 +797,8 @@ fn decode_rejects_period_table_row_missing_time_json() {
     // 基线 :76 PeriodTableRow.timeJson 同样无默认值, 缺字段拒包。
     let text = r##"{"periodTables":[{"id":1,"name":"p","createdAt":1,"updatedAt":1}]}"##;
     let err = database::decode(text).unwrap_err();
-    assert!(err.to_string().contains("timeJson"), "缺 timeJson 必须报错, 实际: {err}");
+    assert!(
+        err.to_string().contains("timeJson"),
+        "缺 timeJson 必须报错, 实际: {err}"
+    );
 }

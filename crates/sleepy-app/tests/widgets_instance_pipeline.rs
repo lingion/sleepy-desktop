@@ -17,8 +17,8 @@ use sleepy_app::widgets::forms::WidgetFamily;
 use sleepy_app::widgets::geometry::WeekGridWideMode;
 use sleepy_app::widgets::instance_data::{
     boundary_families, load_data_for_date, load_data_sync, period_boundary_armed,
-    resolve_bound_table, resolve_current_table, resolve_week_source,
-    toggle_nearest_busy_day, wide_courses_for_date, wide_data_for_source, InstanceDataEnv,
+    resolve_bound_table, resolve_current_table, resolve_week_source, toggle_nearest_busy_day,
+    wide_courses_for_date, wide_data_for_source, InstanceDataEnv,
 };
 use sleepy_app::widgets::models::WeekDisplayStatus;
 use sleepy_app::widgets::preview::WidePreviewStatus;
@@ -113,7 +113,10 @@ fn current_table_default_hit_takes_first_in_created_at_desc_order() {
     let mut e = env();
     // createdAt DESC(基线 TimeTableDao.getAll ORDER BY createdAt DESC):
     // 供给方按 DESC 序给快照, 更新的默认表在前, defaultHit 取第一个命中。
-    e.tables = vec![table(2, "NewDefault", true, 200), table(1, "OldDefault", true, 100)];
+    e.tables = vec![
+        table(2, "NewDefault", true, 200),
+        table(1, "OldDefault", true, 100),
+    ];
     e.courses = vec![course(1, 1, "A", 1), course(2, 2, "B", 1)];
     assert_eq!(resolve_current_table(&e).map(|t| t.id), Some(2));
 }
@@ -130,7 +133,11 @@ fn bound_table_wins_over_default_and_deleted_binding_falls_back_lazily() {
     assert_eq!(resolve_bound_table(&e, 81), None);
     let source = resolve_week_source(&mut e, 81, true).expect("回退默认表");
     assert_eq!(source.table.id, 1);
-    assert_eq!(e.bindings.get("app_widget_81"), Some(&2), "懒失效禁改写绑定");
+    assert_eq!(
+        e.bindings.get("app_widget_81"),
+        Some(&2),
+        "懒失效禁改写绑定"
+    );
 }
 
 #[test]
@@ -158,13 +165,20 @@ fn bound_and_current_tables_hydrate_period_table_and_dangling_reference_falls_ba
 fn load_data_for_date_auto_nearest_jumps_to_busy_day_and_marks_fields() {
     let mut e = env();
     let data = load_data_for_date(&mut e, 81, d("2026-12-10"), d("2026-12-10"), true);
-    assert_eq!(data.date, d("2026-12-12"), "今天空课 → 自动跳最近有课日(周六)");
+    assert_eq!(
+        data.date,
+        d("2026-12-12"),
+        "今天空课 → 自动跳最近有课日(周六)"
+    );
     assert!(data.has_table);
     assert_eq!(data.courses.len(), 1);
     assert_eq!(data.week_display_status, WeekDisplayStatus::NearestBusyDay);
     assert_eq!(data.nearest_busy_target_date, Some(d("2026-12-12")));
     assert!(!data.is_today);
-    assert!(data.appearance.is_some(), "appearance 恒经 store read(缺省值)");
+    assert!(
+        data.appearance.is_some(),
+        "appearance 恒经 store read(缺省值)"
+    );
 }
 
 #[test]
@@ -224,7 +238,10 @@ fn case7_nearest_day_toggle_respects_global_and_today_switches() {
     e.prefs.set_nearest_busy_day(false);
     assert_eq!(load_data_sync(&mut e, 81).nearest_busy_target_date, None);
     toggle_nearest_busy_day(&mut e, 81);
-    assert!(!e.nav.has_navigation(81, today), "全局闸关 → toggle 走 remove 不建导航");
+    assert!(
+        !e.nav.has_navigation(81, today),
+        "全局闸关 → toggle 走 remove 不建导航"
+    );
 
     e.prefs.set_nearest_busy_day(true);
     e.prefs.set_nearest_busy_day_widget_today(false);
@@ -260,7 +277,10 @@ fn case9_automatic_nearest_day_returns_to_explicit_today_without_bouncing_back()
 fn appearance_store_values_flow_into_loaded_data() {
     let mut e = env();
     e.appearances.insert("81".to_string(), PrefValue::Int(40));
-    e.appearances.insert("bg_color_81".to_string(), PrefValue::String("#262a30".to_string()));
+    e.appearances.insert(
+        "bg_color_81".to_string(),
+        PrefValue::String("#262a30".to_string()),
+    );
     let data = load_data_sync(&mut e, 81);
     let appearance = data.appearance.expect("appearance 恒在");
     assert_eq!(appearance.opacity, 40);
@@ -278,14 +298,24 @@ fn case95_following_default_is_resolved_again_and_empty_never_injects_sample_cou
     e.courses.push(course(2, 2, "B course", 4));
     let source = resolve_week_source(&mut e, 51, true).expect("默认表");
     let frame = wide_data_for_source(&mut e, Some(&source), WeekGridWideMode::Vertical);
-    let names: Vec<&str> = frame.days.iter().flat_map(|d| d.courses.iter()).map(|c| c.course_name.as_str()).collect();
+    let names: Vec<&str> = frame
+        .days
+        .iter()
+        .flat_map(|d| d.courses.iter())
+        .map(|c| c.course_name.as_str())
+        .collect();
     assert_eq!(names, vec!["Real course"], "默认表 A 的课");
     // setDefault(B): 再解 → B。
     e.tables[0].is_default = false;
     e.tables[1].is_default = true;
     let source = resolve_week_source(&mut e, 51, true).expect("新默认表");
     let frame = wide_data_for_source(&mut e, Some(&source), WeekGridWideMode::Vertical);
-    let names: Vec<&str> = frame.days.iter().flat_map(|d| d.courses.iter()).map(|c| c.course_name.as_str()).collect();
+    let names: Vec<&str> = frame
+        .days
+        .iter()
+        .flat_map(|d| d.courses.iter())
+        .map(|c| c.course_name.as_str())
+        .collect();
     assert_eq!(names, vec!["B course"]);
     // 显式绑定空表 → 诚实空图: 1 帧, hasTable=true, 全天空课, 绝不注样本。
     e.tables.push(table(3, "Empty", false, 300));
@@ -293,7 +323,10 @@ fn case95_following_default_is_resolved_again_and_empty_never_injects_sample_cou
     let source = resolve_week_source(&mut e, 51, true).expect("空表也是源");
     let frame = wide_data_for_source(&mut e, Some(&source), WeekGridWideMode::Vertical);
     assert!(frame.has_table);
-    assert!(frame.days.iter().all(|d| d.courses.is_empty()), "空态永不注样本课");
+    assert!(
+        frame.days.iter().all(|d| d.courses.is_empty()),
+        "空态永不注样本课"
+    );
     assert_eq!(frame.days.len(), 7, "VERTICAL 一帧七天");
 }
 
@@ -308,10 +341,18 @@ fn case110_missing_table_has_one_honest_empty_frame_but_unknown_receiver_has_non
     assert!(!frame.has_table);
     assert!(frame.days.is_empty(), "NO_TABLE 一帧诚实空图: days 空");
     // 帧产出有无契约: NO_TABLE/EMPTY/READY 各 1 帧, UNAVAILABLE 0 帧。
-    assert!(sleepy_app::widgets::preview::status_has_frames(WidePreviewStatus::NoTable));
-    assert!(sleepy_app::widgets::preview::status_has_frames(WidePreviewStatus::Empty));
-    assert!(sleepy_app::widgets::preview::status_has_frames(WidePreviewStatus::Ready));
-    assert!(!sleepy_app::widgets::preview::status_has_frames(WidePreviewStatus::Unavailable));
+    assert!(sleepy_app::widgets::preview::status_has_frames(
+        WidePreviewStatus::NoTable
+    ));
+    assert!(sleepy_app::widgets::preview::status_has_frames(
+        WidePreviewStatus::Empty
+    ));
+    assert!(sleepy_app::widgets::preview::status_has_frames(
+        WidePreviewStatus::Ready
+    ));
+    assert!(!sleepy_app::widgets::preview::status_has_frames(
+        WidePreviewStatus::Unavailable
+    ));
 }
 
 #[test]
@@ -324,7 +365,10 @@ fn wide_courses_before_start_previews_week_one_and_after_end_stays_honest() {
     assert_eq!(courses.len(), 1, "学期前预览第一周课");
     // 学期后(2027-09): 不注课。
     let after = d("2027-09-25");
-    assert!(wide_courses_for_date(&source, after).is_empty(), "学期后诚实空");
+    assert!(
+        wide_courses_for_date(&source, after).is_empty(),
+        "学期后诚实空"
+    );
 }
 
 // ==================== :157 周期边界调度 desktop_new ====================
@@ -406,9 +450,14 @@ mod p13_float_assembly {
 
     fn display(now: NaiveDateTime, courses: &[Course]) -> WeekDisplayContext {
         resolve_display(
-            "2026-12-07", 16, now, courses,
+            "2026-12-07",
+            16,
+            now,
+            courses,
             sleepy_core::time_table::DEFAULT_TIME_JSON,
-            false, &[], sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
+            false,
+            &[],
+            sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
         )
     }
 
@@ -424,8 +473,11 @@ mod p13_float_assembly {
         let src = source(courses, disp);
         let forms = assemble_widget_forms(&src, now);
         let day2 = forms.week.days.iter().find(|x| x.day_of_week == 2).unwrap();
-        assert_eq!(day2.courses.iter().map(|c| c.id).collect::<Vec<_>>(), vec![2],
-            "targetWeek 投影: 只第 2 周课");
+        assert_eq!(
+            day2.courses.iter().map(|c| c.id).collect::<Vec<_>>(),
+            vec![2],
+            "targetWeek 投影: 只第 2 周课"
+        );
         assert_eq!(day2.date, d("2026-12-15"), "dateFor 真实日期");
     }
 
@@ -443,16 +495,23 @@ mod p13_float_assembly {
             segment_id: "seg".into(),
         };
         disp = resolve_display(
-            "2026-12-07", 16, now, &courses,
+            "2026-12-07",
+            16,
+            now,
+            &courses,
             sleepy_core::time_table::DEFAULT_TIME_JSON,
-            false, &[transfer.clone()],
+            false,
+            &[transfer.clone()],
             sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
         );
         let mut src = source(courses, disp);
         src.transfers = vec![transfer];
         let forms = assemble_widget_forms(&src, now);
         let day2 = forms.week.days.iter().find(|x| x.day_of_week == 2).unwrap();
-        assert!(day2.courses.iter().any(|c| c.id == 9), "调休日投影 source 日课");
+        assert!(
+            day2.courses.iter().any(|c| c.id == 9),
+            "调休日投影 source 日课"
+        );
         let day3 = forms.week.days.iter().find(|x| x.day_of_week == 3).unwrap();
         assert!(day3.courses.is_empty(), "被调走的 source 日无课");
     }
@@ -465,8 +524,7 @@ mod p13_float_assembly {
         let courses = vec![course(1, 2, 1, 16)];
         let disp = display(now, &courses);
         let mut src = source(courses, disp);
-        let period_json = sleepy_core::time_table::DEFAULT_TIME_JSON
-            .replace("08:00", "09:30");
+        let period_json = sleepy_core::time_table::DEFAULT_TIME_JSON.replace("08:00", "09:30");
         src.period_table = Some(sleepy_core::model::PeriodTable {
             id: 7,
             name: "P".into(),
@@ -476,7 +534,11 @@ mod p13_float_assembly {
         src.table.period_table_id = Some(7);
         let forms = assemble_widget_forms(&src, now);
         let day2 = forms.week.days.iter().find(|x| x.day_of_week == 2).unwrap();
-        assert!(day2.time_json.contains("09:30"), "当日作息水合: {}", day2.time_json);
+        assert!(
+            day2.time_json.contains("09:30"),
+            "当日作息水合: {}",
+            day2.time_json
+        );
     }
 
     #[test]
@@ -486,13 +548,22 @@ mod p13_float_assembly {
         let now = d("2026-12-15").and_hms_opt(23, 0, 0).unwrap();
         let courses = vec![course(3, 3, 1, 16)];
         let disp = resolve_display(
-            "2026-12-07", 16, now, &courses,
+            "2026-12-07",
+            16,
+            now,
+            &courses,
             sleepy_core::time_table::DEFAULT_TIME_JSON,
-            true, &[], sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
+            true,
+            &[],
+            sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses,
         );
         assert_eq!(disp.status, WeekDisplayStatus::NearestBusyDay);
         let src = source(courses, disp);
-        assert_eq!(src.resolved_today(now.date()), d("2026-12-16"), "resolvedToday = targetDate");
+        assert_eq!(
+            src.resolved_today(now.date()),
+            d("2026-12-16"),
+            "resolvedToday = targetDate"
+        );
         let forms = assemble_widget_forms(&src, now);
         assert_eq!(forms.today.date, d("2026-12-16"), "今日卡锚 targetDate");
         assert!(!forms.today.is_today, "跳到的不是真实今天");
@@ -504,32 +575,80 @@ mod p13_float_assembly {
         let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
         // 基线默认: 全局闸 false, 四个 widget 分闸 true(AppPrefs.kt:131 等)。
         // 全局闸关 → 各族恒 false(分闸再开也不生效)。
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::Today));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::TwoDay));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekList));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekGrid));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::Today
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::TwoDay
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekList
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekGrid
+        ));
         prefs.set_nearest_busy_day(true);
         // 分闸全关: 各族 false。
         prefs.set_nearest_busy_day_widget_today(false);
         prefs.set_nearest_busy_day_widget_two_day(false);
         prefs.set_nearest_busy_day_widget_week_list(false);
         prefs.set_nearest_busy_day_widget_week_grid(false);
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::Today));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::TwoDay));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekList));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekGrid));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::Today
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::TwoDay
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekList
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekGrid
+        ));
         // 只开今日: 仅 Today 族 true(WeekView 与 WeekList 同闸, TwoDaySmall 与 TwoDay 同闸)。
         prefs.set_nearest_busy_day_widget_today(true);
-        assert!(nearest_busy_enabled_for_family(&prefs, WidgetFamily::TodaySmall));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::TwoDay));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekView));
+        assert!(nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::TodaySmall
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::TwoDay
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekView
+        ));
         prefs.set_nearest_busy_day_widget_week_list(true);
-        assert!(nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekView));
-        assert!(nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekListWide));
-        assert!(!nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekGridVertical));
+        assert!(nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekView
+        ));
+        assert!(nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekListWide
+        ));
+        assert!(!nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekGridVertical
+        ));
         prefs.set_nearest_busy_day_widget_week_grid(true);
-        assert!(nearest_busy_enabled_for_family(&prefs, WidgetFamily::WeekGridVertical));
+        assert!(nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::WeekGridVertical
+        ));
         prefs.set_nearest_busy_day_widget_two_day(true);
-        assert!(nearest_busy_enabled_for_family(&prefs, WidgetFamily::TwoDayWide));
+        assert!(nearest_busy_enabled_for_family(
+            &prefs,
+            WidgetFamily::TwoDayWide
+        ));
     }
 }

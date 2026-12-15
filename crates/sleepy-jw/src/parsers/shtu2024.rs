@@ -46,7 +46,12 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:18-19)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if ch::select_first(&doc, "[id^=jsTbl_] .arrage, table.MsoNormalTable.mtt_table .arrage").is_some() {
+    if ch::select_first(
+        &doc,
+        "[id^=jsTbl_] .arrage, table.MsoNormalTable.mtt_table .arrage",
+    )
+    .is_some()
+    {
         100
     } else {
         0

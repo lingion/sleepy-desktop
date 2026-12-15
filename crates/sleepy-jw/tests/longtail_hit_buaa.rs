@@ -17,7 +17,11 @@ fn routes(ty: &str, source: &str) -> Vec<Course> {
     let courses = parser_for(ty, source).unwrap().courses;
     assert_eq!(courses, select_best(source, Some(ty)).0, "selectBest {ty}");
     let school = School::new("T", "协议回归", "", Some(ty));
-    let snapshot = JwImportDraftSnapshot { school, courses: courses.clone(), ..Default::default() };
+    let snapshot = JwImportDraftSnapshot {
+        school,
+        courses: courses.clone(),
+        ..Default::default()
+    };
     let restored = JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap();
     assert_eq!(courses, restored.courses, "draft 往返 {ty}");
     courses
@@ -28,7 +32,21 @@ fn typed(mut c: Course, ty: i32) -> Course {
     c
 }
 
-fn full(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, start: &str, end: &str, credit: f32, note: &str) -> Course {
+fn full(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    start: &str,
+    end: &str,
+    credit: f32,
+    note: &str,
+) -> Course {
     let mut c = Course::new(name, room, teacher, day, sn, en, sw, ew);
     c.course_type = ty;
     c.start_time = start.into();
@@ -52,7 +70,12 @@ fn hit_table(nodes: &str, card: &str, eight_columns: bool, anchor: &str) -> Stri
 // 基线: hitPreservesMultipleTeachersLocalParityAndSparseWeeks。
 #[test]
 fn hit_multiple_teachers_local_parity_sparse_weeks() {
-    let source = hit_table("第1-2节", "数学<br>王老师[1-5单]周A，李老师[2-8双]周B<br>英语<br>陈老师[1,3,7]周C", false, "class='xfyq_con'");
+    let source = hit_table(
+        "第1-2节",
+        "数学<br>王老师[1-5单]周A，李老师[2-8双]周B<br>英语<br>陈老师[1,3,7]周C",
+        false,
+        "class='xfyq_con'",
+    );
     assert_eq!(
         vec![
             typed(Course::new("数学", "A", "王老师", 1, 1, 2, 1, 5), 1),
@@ -68,7 +91,12 @@ fn hit_multiple_teachers_local_parity_sparse_weeks() {
 // 基线: hitSupportsEightColumnRowsExplicitNodesAndSameNameContinuation。
 #[test]
 fn hit_eight_columns_explicit_nodes_continuation() {
-    let source = hit_table("第3,5节", "数学<br>王老师[1-8]周A第9-10节<br>李老师[9-16]周B第9-10节", true, "class='xfyq_con'");
+    let source = hit_table(
+        "第3,5节",
+        "数学<br>王老师[1-8]周A第9-10节<br>李老师[9-16]周B第9-10节",
+        true,
+        "class='xfyq_con'",
+    );
     assert_eq!(
         vec![
             Course::new("数学", "A", "王老师", 1, 9, 10, 1, 8),
@@ -81,7 +109,15 @@ fn hit_eight_columns_explicit_nodes_continuation() {
             Course::new("数学", "A", "王老师", 1, 3, 3, 1, 8),
             Course::new("数学", "A", "王老师", 1, 5, 5, 1, 8),
         ],
-        routes("hit", &hit_table("第3,5节", "数学<br>王老师[1-8]周A", true, "class='xfyq_con'"))
+        routes(
+            "hit",
+            &hit_table(
+                "第3,5节",
+                "数学<br>王老师[1-8]周A",
+                true,
+                "class='xfyq_con'"
+            )
+        )
     );
 }
 
@@ -91,7 +127,12 @@ fn hit_first_productive_head_segment_second_anchor() {
     let source = format!(
         "<head>metadata</head>{}<head>duplicate</head>{}",
         hit_table("第1-2节", "数学<br>王老师[1-8周]A", false, "id='xszp'"),
-        hit_table("第9-10节", "数学<br>王老师[1-8]周A", false, "class='xfyq_con'")
+        hit_table(
+            "第9-10节",
+            "数学<br>王老师[1-8]周A",
+            false,
+            "class='xfyq_con'"
+        )
     );
     assert_eq!(
         vec![Course::new("数学", "A", "王老师", 1, 1, 2, 1, 8)],
@@ -109,10 +150,18 @@ fn hit_rejects_bad_ranges_no_name_borrow() {
         ("第1-2节", "王老师[1-8]周A"),
         ("第1-2节", "数学<br>王老师[未知]周A"),
     ] {
-        assert!(routes("hit", &hit_table(node, raw, false, "class='xfyq_con'")).is_empty(), "{node} {raw}");
+        assert!(
+            routes("hit", &hit_table(node, raw, false, "class='xfyq_con'")).is_empty(),
+            "{node} {raw}"
+        );
     }
-    let source = hit_table("第1-2节", "数学<br>王老师[1-8]周A", false, "class='xfyq_con'")
-        .replacen("<td></td>", "<td>李老师[1-8]周B</td>", 1);
+    let source = hit_table(
+        "第1-2节",
+        "数学<br>王老师[1-8]周A",
+        false,
+        "class='xfyq_con'",
+    )
+    .replacen("<td></td>", "<td>李老师[1-8]周B</td>", 1);
     assert_eq!(
         vec![Course::new("数学", "A", "王老师", 1, 1, 2, 1, 8)],
         routes("hit", &source)
@@ -190,8 +239,36 @@ fn buaa_every_teacher_own_weeks() {
     let source = buaa_default(&["王老师[1-5周(单)] 李老师[2-8周(双)]"]);
     assert_eq!(
         vec![
-            full("数学", "A", "王老师", 7, 3, 4, 1, 5, 1, "09:50", "11:25", 2.5, "课程备注"),
-            full("数学", "A", "李老师", 7, 3, 4, 2, 8, 2, "09:50", "11:25", 2.5, "课程备注"),
+            full(
+                "数学",
+                "A",
+                "王老师",
+                7,
+                3,
+                4,
+                1,
+                5,
+                1,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
+            full(
+                "数学",
+                "A",
+                "李老师",
+                7,
+                3,
+                4,
+                2,
+                8,
+                2,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
         ],
         routes("buaa", &source)
     );
@@ -203,11 +280,81 @@ fn buaa_week_first_forms_place_overrides() {
     let source = buaa_default(&["1-5周(单),8周 王老师[主讲] B", "2,4,8周 李老师 C 3节"]);
     assert_eq!(
         vec![
-            full("数学", "B", "王老师", 7, 3, 4, 1, 5, 1, "09:50", "11:25", 2.5, "课程备注"),
-            full("数学", "B", "王老师", 7, 3, 4, 8, 8, 0, "09:50", "11:25", 2.5, "课程备注"),
-            full("数学", "C", "李老师", 7, 3, 4, 2, 2, 0, "09:50", "11:25", 2.5, "课程备注"),
-            full("数学", "C", "李老师", 7, 3, 4, 4, 4, 0, "09:50", "11:25", 2.5, "课程备注"),
-            full("数学", "C", "李老师", 7, 3, 4, 8, 8, 0, "09:50", "11:25", 2.5, "课程备注"),
+            full(
+                "数学",
+                "B",
+                "王老师",
+                7,
+                3,
+                4,
+                1,
+                5,
+                1,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
+            full(
+                "数学",
+                "B",
+                "王老师",
+                7,
+                3,
+                4,
+                8,
+                8,
+                0,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
+            full(
+                "数学",
+                "C",
+                "李老师",
+                7,
+                3,
+                4,
+                2,
+                2,
+                0,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
+            full(
+                "数学",
+                "C",
+                "李老师",
+                7,
+                3,
+                4,
+                4,
+                4,
+                0,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
+            full(
+                "数学",
+                "C",
+                "李老师",
+                7,
+                3,
+                4,
+                8,
+                8,
+                0,
+                "09:50",
+                "11:25",
+                2.5,
+                "课程备注"
+            ),
         ],
         routes("buaa", &source)
     );
@@ -217,8 +364,13 @@ fn buaa_week_first_forms_place_overrides() {
 #[test]
 fn buaa_rejects_invalid_arrangement_no_whole_semester_default() {
     for text in [
-        "王老师[8-1周]", "王老师[0-8周]", "王老师[1-367周]", "王老师[未知周]",
-        "1-8周", "A101", "王老师[1-8周] 无法识别尾注",
+        "王老师[8-1周]",
+        "王老师[0-8周]",
+        "王老师[1-367周]",
+        "王老师[未知周]",
+        "1-8周",
+        "A101",
+        "王老师[1-8周] 无法识别尾注",
     ] {
         assert!(routes("buaa", &buaa_default(&[text])).is_empty(), "{text}");
     }
@@ -232,10 +384,16 @@ fn buaa_rejects_invalid_arrangement_no_whole_semester_default() {
     ] {
         let mut copy = base.clone();
         copy["datas"]["arrangedList"][0][key] = value.clone();
-        assert!(routes("buaa", &copy.to_string()).is_empty(), "{key}={value}");
+        assert!(
+            routes("buaa", &copy.to_string()).is_empty(),
+            "{key}={value}"
+        );
     }
     let mut no_detail = base.clone();
-    no_detail["datas"]["arrangedList"][0].as_object_mut().unwrap().remove("cellDetail");
+    no_detail["datas"]["arrangedList"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cellDetail");
     assert!(routes("buaa", &no_detail.to_string()).is_empty());
 }
 
@@ -244,8 +402,25 @@ fn buaa_rejects_invalid_arrangement_no_whole_semester_default() {
 fn buaa_period_only_data_invalid_credit_normalized() {
     for credit in ["NaN", "Infinity", "-2"] {
         assert_eq!(
-            vec![full("数学", "A", "王老师", 7, 3, 4, 1, 8, 0, "", "", 0.0, "课程备注")],
-            routes("buaa", &buaa_source(&["王老师[1-8周]"], credit, "", "").to_string()),
+            vec![full(
+                "数学",
+                "A",
+                "王老师",
+                7,
+                3,
+                4,
+                1,
+                8,
+                0,
+                "",
+                "",
+                0.0,
+                "课程备注"
+            )],
+            routes(
+                "buaa",
+                &buaa_source(&["王老师[1-8周]"], credit, "", "").to_string()
+            ),
             "credit={credit}"
         );
     }

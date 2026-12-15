@@ -37,9 +37,7 @@ fn int_of(map: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<i32> {
         let Some(el) = map.get(*key) else { continue };
         let n = match el {
             Value::Array(items) => items.first().and_then(content).and_then(|s| c::to_int(&s)),
-            other => content(other).and_then(|s| {
-                c::to_int(&s).or_else(|| c::to_int(c::trim(&s)))
-            }),
+            other => content(other).and_then(|s| c::to_int(&s).or_else(|| c::to_int(c::trim(&s)))),
         };
         if n.is_some() {
             return n;
@@ -50,7 +48,11 @@ fn int_of(map: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<i32> {
 
 /// confidence(:60-61)。
 pub fn confidence(source: &str) -> i32 {
-    if source.contains("\"rows\"") && source.contains("\"courseName\"") { 90 } else { 0 }
+    if source.contains("\"rows\"") && source.contains("\"courseName\"") {
+        90
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:63-70)。
@@ -118,9 +120,14 @@ fn week_runs(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
 
 /// generateCourseList(:92-169)。
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(rows) = extract_rows(source) else { return Vec::new() };
+    let Some(rows) = extract_rows(source) else {
+        return Vec::new();
+    };
     // (name, day, room, teacher) → node → 周次集合(LinkedHashMap 保序)。
-    let mut grouped: IndexMap<(String, i32, String, String), IndexMap<i32, std::collections::BTreeSet<i32>>> = IndexMap::new();
+    let mut grouped: IndexMap<
+        (String, i32, String, String),
+        IndexMap<i32, std::collections::BTreeSet<i32>>,
+    > = IndexMap::new();
     for el in &rows {
         let Some(o) = el.as_object() else { continue };
         if o.get("suspension").and_then(content).as_deref() == Some("true") {
@@ -133,18 +140,28 @@ pub fn generate(source: &str) -> Vec<Course> {
         if c::is_blank(&name) {
             continue;
         }
-        let Some(day) = int_of(o, &["week"]) else { continue };
+        let Some(day) = int_of(o, &["week"]) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
-        let Some(node) = int_of(o, &["lessonNumber"]) else { continue };
+        let Some(node) = int_of(o, &["lessonNumber"]) else {
+            continue;
+        };
         if node < 1 {
             continue;
         }
-        let Some(week) = int_of(o, &["whichWeek", "originWhichWeek"]) else { continue };
+        let Some(week) = int_of(o, &["whichWeek", "originWhichWeek"]) else {
+            continue;
+        };
         let room = {
             let primary = str_of(o, "classroomName");
-            if c::is_blank(&primary) { str_of(o, "classroomCode") } else { primary }
+            if c::is_blank(&primary) {
+                str_of(o, "classroomCode")
+            } else {
+                primary
+            }
         };
         // runCatching: courseTeacher 非数组整体异常 → ""。
         let teacher = match o.get("courseTeacher") {
@@ -187,7 +204,8 @@ pub fn generate(source: &str) -> Vec<Course> {
             let end_node = nodes[j];
             let weeks: Vec<i32> = node_weeks[&nodes[i]].iter().copied().collect();
             for (sw, ew, ty) in week_runs(&weeks) {
-                let mut course = Course::new(name, room, teacher, *day, start_node, end_node, sw, ew);
+                let mut course =
+                    Course::new(name, room, teacher, *day, start_node, end_node, sw, ew);
                 course.course_type = ty;
                 result.push(course);
             }

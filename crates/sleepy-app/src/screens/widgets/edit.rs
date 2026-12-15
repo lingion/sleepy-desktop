@@ -79,8 +79,11 @@ pub mod appearance_store {
     /// read(:79-87): 类型不符 → 缺省; opacity 读后钳 0..100; 底色规整。
     pub fn read(raw: &BTreeMap<String, PrefValue>, widget_id: i32) -> TodayWidgetAppearance {
         TodayWidgetAppearance {
-            opacity: int(raw, &widget_id.to_string()).unwrap_or(100).clamp(0, 100),
-            course_color_marker: bool_of(raw, &format!("course_marker_{widget_id}")).unwrap_or(false),
+            opacity: int(raw, &widget_id.to_string())
+                .unwrap_or(100)
+                .clamp(0, 100),
+            course_color_marker: bool_of(raw, &format!("course_marker_{widget_id}"))
+                .unwrap_or(false),
             show_remaining_course_capsule: bool_of(raw, &format!("remaining_capsule_{widget_id}"))
                 .unwrap_or(true),
             background_color_hex: normalize_hex(
@@ -90,8 +93,15 @@ pub mod appearance_store {
     }
 
     /// write(:89-98): opacity 写前钳; 无效底色移除键。
-    pub fn write(raw: &mut BTreeMap<String, PrefValue>, widget_id: i32, appearance: &TodayWidgetAppearance) {
-        raw.insert(widget_id.to_string(), PrefValue::Int(appearance.opacity.clamp(0, 100)));
+    pub fn write(
+        raw: &mut BTreeMap<String, PrefValue>,
+        widget_id: i32,
+        appearance: &TodayWidgetAppearance,
+    ) {
+        raw.insert(
+            widget_id.to_string(),
+            PrefValue::Int(appearance.opacity.clamp(0, 100)),
+        );
         raw.insert(
             format!("course_marker_{widget_id}"),
             PrefValue::Bool(appearance.course_color_marker),
@@ -126,14 +136,20 @@ pub mod appearance_store {
     /// addCustomColor(:112-118): 规整并入, 序列化落盘, 返回新列表。
     pub fn add_custom_color(raw: &mut BTreeMap<String, PrefValue>, hex: &str) -> Vec<String> {
         let updated = list_add(&read_custom_colors(raw), hex);
-        raw.insert(KEY_CUSTOM_COLORS.to_string(), PrefValue::String(serialize_custom_colors(&updated)));
+        raw.insert(
+            KEY_CUSTOM_COLORS.to_string(),
+            PrefValue::String(serialize_custom_colors(&updated)),
+        );
         updated
     }
 
     /// removeCustomColor(:120-126)。
     pub fn remove_custom_color(raw: &mut BTreeMap<String, PrefValue>, hex: &str) -> Vec<String> {
         let updated = list_remove(&read_custom_colors(raw), hex);
-        raw.insert(KEY_CUSTOM_COLORS.to_string(), PrefValue::String(serialize_custom_colors(&updated)));
+        raw.insert(
+            KEY_CUSTOM_COLORS.to_string(),
+            PrefValue::String(serialize_custom_colors(&updated)),
+        );
         updated
     }
 }
@@ -242,7 +258,11 @@ pub enum EditSection {
 
 /// Appearance.appliesTo(:84-87): receiver 在注册表内。
 pub fn appearance_applies_to(receiver: Option<&str>) -> bool {
-    receiver.is_some_and(|name| all_widget_variants().iter().any(|v| v.receiver_name == name))
+    receiver.is_some_and(|name| {
+        all_widget_variants()
+            .iter()
+            .any(|v| v.receiver_name == name)
+    })
 }
 
 /// Scroll 分区显示条件(:44): receiver 不含 "WeekGrid"(null 视为显示)。
@@ -306,8 +326,16 @@ pub struct AliasOption {
 /// 别名选项(:38-50): 原名在前, 别名在后。
 pub fn build_alias_options(use_alias: bool) -> Vec<AliasOption> {
     vec![
-        AliasOption { label_res: "settings_name_original", selected: !use_alias, value: false },
-        AliasOption { label_res: "settings_name_alias", selected: use_alias, value: true },
+        AliasOption {
+            label_res: "settings_name_original",
+            selected: !use_alias,
+            value: false,
+        },
+        AliasOption {
+            label_res: "settings_name_alias",
+            selected: use_alias,
+            value: true,
+        },
     ]
 }
 
@@ -374,7 +402,10 @@ pub fn opacity_slider_change(
 ) -> (i32, Option<TodayWidgetAppearance>) {
     let rounded = kotlin_round_to_int(value).clamp(0, 100);
     let write = if rounded != appearance.opacity {
-        Some(TodayWidgetAppearance { opacity: rounded, ..appearance.clone() })
+        Some(TodayWidgetAppearance {
+            opacity: rounded,
+            ..appearance.clone()
+        })
     } else {
         None
     };
@@ -388,7 +419,10 @@ pub fn opacity_slider_finish(
 ) -> Option<TodayWidgetAppearance> {
     let committed = local.clamp(0, 100);
     if committed != appearance.opacity {
-        Some(TodayWidgetAppearance { opacity: committed, ..appearance.clone() })
+        Some(TodayWidgetAppearance {
+            opacity: committed,
+            ..appearance.clone()
+        })
     } else {
         None
     }
@@ -403,7 +437,10 @@ pub fn opacity_ghost_baseline(raw: &BTreeMap<String, PrefValue>, widget_id: i32)
 
 /// 色板并集(:315-317): 预设在前 + 自定义(distinct 保首见序)。
 pub fn swatch_list(custom: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = PRESET_BACKGROUND_HEXES.iter().map(|s| s.to_string()).collect();
+    let mut out: Vec<String> = PRESET_BACKGROUND_HEXES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     for hex in custom {
         if !out.contains(hex) {
             out.push(hex.clone());
@@ -414,7 +451,11 @@ pub fn swatch_list(custom: &[String]) -> Vec<String> {
 
 /// 色板点击(:319-334): opacity==0 时提到 85, 其余保持; 底色置为该 hex。
 pub fn swatch_click(appearance: &TodayWidgetAppearance, hex: &str) -> TodayWidgetAppearance {
-    let next_opacity = if appearance.opacity == 0 { 85 } else { appearance.opacity };
+    let next_opacity = if appearance.opacity == 0 {
+        85
+    } else {
+        appearance.opacity
+    };
     TodayWidgetAppearance {
         opacity: next_opacity,
         background_color_hex: Some(hex.to_string()),
@@ -424,7 +465,10 @@ pub fn swatch_click(appearance: &TodayWidgetAppearance, hex: &str) -> TodayWidge
 
 /// 默认色板点击(:310-312): 只清底色。
 pub fn default_swatch_click(appearance: &TodayWidgetAppearance) -> TodayWidgetAppearance {
-    TodayWidgetAppearance { background_color_hex: None, ..appearance.clone() }
+    TodayWidgetAppearance {
+        background_color_hex: None,
+        ..appearance.clone()
+    }
 }
 
 /// 重置(:380-383)。
@@ -483,7 +527,10 @@ pub fn wide_preview_decision(
         WidePreviewStatus::Ready => None,
     };
     let show_spinner = !has_frame
-        && matches!(status, WidePreviewStatus::Loading | WidePreviewStatus::Stale);
+        && matches!(
+            status,
+            WidePreviewStatus::Loading | WidePreviewStatus::Stale
+        );
     let side_options = if mode == WeekGridWideMode::Horizontal {
         vec![WeekGridWideLabelSide::Left, WeekGridWideLabelSide::Right]
     } else {
@@ -533,7 +580,12 @@ pub struct AliasEffects {
 
 /// :182-188 全局一档, 写 AppPrefs 后 reload + notify。
 pub fn set_use_alias_effects(value: bool) -> AliasEffects {
-    AliasEffects { value, write_global_pref: true, reload: true, notify_data_changed: true }
+    AliasEffects {
+        value,
+        write_global_pref: true,
+        reload: true,
+        notify_data_changed: true,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -547,7 +599,13 @@ pub struct ScrollEffects {
 
 /// :158-164 本实例一档, 写 Store 后 reload + notify。
 pub fn set_scroll_effects(widget_id: i32, value: bool) -> ScrollEffects {
-    ScrollEffects { widget_id, value, write_per_widget: true, reload: true, notify_data_changed: true }
+    ScrollEffects {
+        widget_id,
+        value,
+        write_per_widget: true,
+        reload: true,
+        notify_data_changed: true,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -561,7 +619,13 @@ pub struct CompactEffects {
 
 /// :170-176 本实例一档, 写 Store 后 reload + notify。
 pub fn set_compact_effects(widget_id: i32, value: bool) -> CompactEffects {
-    CompactEffects { widget_id, value, write_per_widget: true, reload: true, notify_data_changed: true }
+    CompactEffects {
+        widget_id,
+        value,
+        write_per_widget: true,
+        reload: true,
+        notify_data_changed: true,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -572,7 +636,10 @@ pub struct AppearanceEffects {
 
 /// :108-112 写 Store + copy 直替, 不 reload。
 pub fn set_appearance_effects() -> AppearanceEffects {
-    AppearanceEffects { reload: false, notify_data_changed: true }
+    AppearanceEffects {
+        reload: false,
+        notify_data_changed: true,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -588,11 +655,19 @@ pub fn add_custom_color_effects(state: &EditState, hex: &str) -> Option<CustomCo
     let custom_colors = add_custom_color(&state.custom_background_colors, hex);
     let current = &state.appearance;
     let appearance = TodayWidgetAppearance {
-        opacity: if current.opacity == 0 { 85 } else { current.opacity },
+        opacity: if current.opacity == 0 {
+            85
+        } else {
+            current.opacity
+        },
         background_color_hex: Some(normalized),
         ..current.clone()
     };
-    Some(CustomColorEffects { custom_colors, appearance, notify_data_changed: true })
+    Some(CustomColorEffects {
+        custom_colors,
+        appearance,
+        notify_data_changed: true,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -614,11 +689,22 @@ pub fn remove_custom_color_effects(state: &EditState, hex: &str) -> Option<Remov
         .as_deref()
         .is_some_and(|bg| bg.eq_ignore_ascii_case(&normalized));
     let (appearance, appearance_write) = if hit {
-        (TodayWidgetAppearance { background_color_hex: None, ..current.clone() }, true)
+        (
+            TodayWidgetAppearance {
+                background_color_hex: None,
+                ..current.clone()
+            },
+            true,
+        )
     } else {
         (current.clone(), false)
     };
-    Some(RemoveColorEffects { custom_colors, appearance, appearance_write, notify_data_changed: true })
+    Some(RemoveColorEffects {
+        custom_colors,
+        appearance,
+        appearance_write,
+        notify_data_changed: true,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -636,9 +722,16 @@ pub fn set_wide_label_side_effects(
     side: WeekGridWideLabelSide,
 ) -> WideLabelSideEffects {
     let current = wide_settings_read(raw, widget_id, receiver);
-    let settings = WeekGridWideSettings { label_side: side, ..current };
+    let settings = WeekGridWideSettings {
+        label_side: side,
+        ..current
+    };
     // 写路径由壳层用 wide_layout::wide_settings_write 同名单点执行(本决策只产出目标设置)。
-    WideLabelSideEffects { settings, notify_data_changed: true, reload: false }
+    WideLabelSideEffects {
+        settings,
+        notify_data_changed: true,
+        reload: false,
+    }
 }
 
 // ── 预览样本与数据决策(WidgetAppearancePreview.kt) ──
@@ -757,27 +850,64 @@ pub fn two_day_preview_plan(
 /// loadOtherBitmap 位图路由(:42-76)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OtherPreviewRoute {
-    WideGrid { width_dp: f32, height_dp: f32 },
-    WeekList { width_dp: f32, height_dp: f32, small: bool },
-    WeekView { width_dp: f32, height_dp: f32, small: bool },
-    GridSmallToday { width_dp: f32, height_dp: f32 },
-    GridFull { width_dp: f32, height_dp: f32 },
+    WideGrid {
+        width_dp: f32,
+        height_dp: f32,
+    },
+    WeekList {
+        width_dp: f32,
+        height_dp: f32,
+        small: bool,
+    },
+    WeekView {
+        width_dp: f32,
+        height_dp: f32,
+        small: bool,
+    },
+    GridSmallToday {
+        width_dp: f32,
+        height_dp: f32,
+    },
+    GridFull {
+        width_dp: f32,
+        height_dp: f32,
+    },
 }
 
 pub fn other_preview_route(receiver_name: &str) -> OtherPreviewRoute {
-    if receiver_name.starts_with("WeekGridVertical") || receiver_name.starts_with("WeekGridHorizontal") {
-        return OtherPreviewRoute::WideGrid { width_dp: 280.0, height_dp: 160.0 };
+    if receiver_name.starts_with("WeekGridVertical")
+        || receiver_name.starts_with("WeekGridHorizontal")
+    {
+        return OtherPreviewRoute::WideGrid {
+            width_dp: 280.0,
+            height_dp: 160.0,
+        };
     }
-    let small = receiver_name.starts_with("WeekListSmall") || receiver_name.starts_with("WeekViewSmall");
+    let small =
+        receiver_name.starts_with("WeekListSmall") || receiver_name.starts_with("WeekViewSmall");
     let width = if small { 140.0 } else { 280.0 };
     if receiver_name.starts_with("WeekList") {
-        return OtherPreviewRoute::WeekList { width_dp: width, height_dp: 160.0, small };
+        return OtherPreviewRoute::WeekList {
+            width_dp: width,
+            height_dp: 160.0,
+            small,
+        };
     }
     if receiver_name.starts_with("WeekView") {
-        return OtherPreviewRoute::WeekView { width_dp: width, height_dp: 160.0, small };
+        return OtherPreviewRoute::WeekView {
+            width_dp: width,
+            height_dp: 160.0,
+            small,
+        };
     }
     if receiver_name.starts_with("WeekGridSmall") {
-        return OtherPreviewRoute::GridSmallToday { width_dp: 160.0, height_dp: 160.0 };
+        return OtherPreviewRoute::GridSmallToday {
+            width_dp: 160.0,
+            height_dp: 160.0,
+        };
     }
-    OtherPreviewRoute::GridFull { width_dp: 280.0, height_dp: 250.0 }
+    OtherPreviewRoute::GridFull {
+        width_dp: 280.0,
+        height_dp: 250.0,
+    }
 }

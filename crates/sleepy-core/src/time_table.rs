@@ -202,7 +202,9 @@ fn org_opt_string(
         Some(serde_json::Value::Null) => "null".to_string(),
         Some(v) => crate::wakeup::compat::orgjson::ordered_value_to_string(
             v,
-            order.child(&[key]).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
+            order
+                .child(&[key])
+                .unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
         ),
         None => fallback.to_string(),
     }
@@ -233,7 +235,8 @@ pub fn parse_time_slot_rows(time_json: &str) -> Vec<TimeSlotRow> {
     // 宽容, 拒对象尾逗号/NaN/Inf, 数组尾逗号 JavaNull 占位, 尾部垃圾容忍),
     // 键插入序 LinkedHashMap。serde_json 默认 Map=BTreeMap 字母序且严格解析,
     // compat JVM 词法器对脏数据过宽, 故走 android_array_construct(修复轮 P1)。
-    let Some((arr, order)) = crate::wakeup::compat::orgjson::android_array_construct(time_json) else {
+    let Some((arr, order)) = crate::wakeup::compat::orgjson::android_array_construct(time_json)
+    else {
         return fallback();
     };
     let array_orders = order.array_items();
@@ -242,7 +245,9 @@ pub fn parse_time_slot_rows(time_json: &str) -> Vec<TimeSlotRow> {
         let Some(obj) = item.as_object() else {
             return fallback();
         };
-        let row_order = array_orders.get(i).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
+        let row_order = array_orders
+            .get(i)
+            .unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
         rows.push(TimeSlotRow {
             node: org_opt_int(obj, "node", (i + 1) as i32),
             start: org_opt_string(obj, row_order, "start", smart_start_default((i + 1) as i32)),
@@ -287,11 +292,26 @@ pub fn build_time_json_from_rows(rows: &[TimeSlotRow]) -> String {
 pub enum PeriodValidationResult {
     Valid,
     Empty,
-    InvalidFormat { node: i32, raw_start: String, raw_end: String },
-    EndBeforeStart { node: i32, start: String, end: String },
+    InvalidFormat {
+        node: i32,
+        raw_start: String,
+        raw_end: String,
+    },
+    EndBeforeStart {
+        node: i32,
+        start: String,
+        end: String,
+    },
     InvalidData,
-    DuplicateNode { node: i32 },
-    Overlap { prev_node: i32, prev_end: String, next_node: i32, next_start: String },
+    DuplicateNode {
+        node: i32,
+    },
+    Overlap {
+        prev_node: i32,
+        prev_end: String,
+        next_node: i32,
+        next_start: String,
+    },
 }
 
 impl PeriodValidationResult {
@@ -323,7 +343,9 @@ pub fn validate_period_rows(rows: &[TimeSlotRow]) -> PeriodValidationResult {
         if !seen.insert(row.node) {
             return PeriodValidationResult::DuplicateNode { node: row.node };
         }
-        let (Some(start), Some(end)) = (parse_period_clock(&row.start), parse_period_clock(&row.end)) else {
+        let (Some(start), Some(end)) =
+            (parse_period_clock(&row.start), parse_period_clock(&row.end))
+        else {
             return PeriodValidationResult::InvalidFormat {
                 node: row.node,
                 raw_start: row.start.clone(),
@@ -405,7 +427,11 @@ pub fn validate_time_json(time_json: &str) -> PeriodValidationResult {
 
 /// 无损合并(:511-577): 结果节次数 = max(双方声明, requiredNodeCount), 任何一方不被压小。
 /// 同节次导入源非空时间优先; 显式源钟点(含错误)原样保留; 生成默认不得造出非法区间。
-pub fn merge_most_complete(current_json: &str, incoming_json: &str, required_node_count: i32) -> String {
+pub fn merge_most_complete(
+    current_json: &str,
+    incoming_json: &str,
+    required_node_count: i32,
+) -> String {
     let parse_nonblank = |s: &str| -> Vec<TimeSlotRow> {
         if crate::format::kotlin_is_blank(s) {
             Vec::new()
@@ -437,7 +463,8 @@ pub fn merge_most_complete(current_json: &str, incoming_json: &str, required_nod
     let default_table_rows = parse_time_slot_rows(DEFAULT_TIME_JSON);
     let default_rows = by_node(&default_table_rows);
     // sourceStarts: 双方声明的有效开始钟点(导入优先), 供生成行避让后续源时间
-    let mut source_starts: std::collections::BTreeMap<i32, NaiveTime> = std::collections::BTreeMap::new();
+    let mut source_starts: std::collections::BTreeMap<i32, NaiveTime> =
+        std::collections::BTreeMap::new();
     let mut all_nodes: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
     all_nodes.extend(cur.keys().copied());
     all_nodes.extend(inc.keys().copied());
@@ -453,33 +480,46 @@ pub fn merge_most_complete(current_json: &str, incoming_json: &str, required_nod
         }
     }
     let nonblank = |s: &str| -> Option<String> {
-        if crate::format::kotlin_is_blank(s) { None } else { Some(s.to_string()) }
+        if crate::format::kotlin_is_blank(s) {
+            None
+        } else {
+            Some(s.to_string())
+        }
     };
     let mut rows: Vec<TimeSlotRow> = Vec::new();
     for node in 1..=count {
         let i = inc.get(&node).copied();
         let c = cur.get(&node).copied();
-        let start = i.and_then(|r| nonblank(&r.start)).or_else(|| c.and_then(|r| nonblank(&r.start)));
-        let end = i.and_then(|r| nonblank(&r.end)).or_else(|| c.and_then(|r| nonblank(&r.end)));
+        let start = i
+            .and_then(|r| nonblank(&r.start))
+            .or_else(|| c.and_then(|r| nonblank(&r.start)));
+        let end = i
+            .and_then(|r| nonblank(&r.end))
+            .or_else(|| c.and_then(|r| nonblank(&r.end)));
         let previous = rows.last();
         let next_start = source_starts.range(node + 1..).next().map(|(_, t)| *t);
-        let fallback = imported_default(node, previous, default_rows.get(&node).copied(), next_start);
+        let fallback =
+            imported_default(node, previous, default_rows.get(&node).copied(), next_start);
         let candidate = TimeSlotRow {
             node,
             start: start.clone().unwrap_or_else(|| fallback.start.clone()),
             end: end.clone().unwrap_or_else(|| fallback.end.clone()),
             edge_class: None,
         };
-        rows.push(if (start.is_some() && end.is_some()) || fits_imported_gap(&candidate, previous, next_start) {
-            candidate
-        } else {
-            TimeSlotRow {
-                node,
-                start: start.unwrap_or_default(),
-                end: end.unwrap_or_default(),
-                edge_class: None,
-            }
-        });
+        rows.push(
+            if (start.is_some() && end.is_some())
+                || fits_imported_gap(&candidate, previous, next_start)
+            {
+                candidate
+            } else {
+                TimeSlotRow {
+                    node,
+                    start: start.unwrap_or_default(),
+                    end: end.unwrap_or_default(),
+                    edge_class: None,
+                }
+            },
+        );
     }
     build_time_json_from_rows(&rows)
 }
@@ -491,7 +531,12 @@ fn imported_default(
     standard: Option<&TimeSlotRow>,
     next_start: Option<NaiveTime>,
 ) -> TimeSlotRow {
-    let blank = TimeSlotRow { node, start: String::new(), end: String::new(), edge_class: None };
+    let blank = TimeSlotRow {
+        node,
+        start: String::new(),
+        end: String::new(),
+        edge_class: None,
+    };
     if let Some(std_row) = standard {
         if fits_imported_gap(std_row, previous, next_start) {
             return std_row.clone();
@@ -519,15 +564,24 @@ fn imported_default(
 }
 
 /// fitsImportedGap(:570-577)。
-fn fits_imported_gap(row: &TimeSlotRow, previous: Option<&TimeSlotRow>, next_start: Option<NaiveTime>) -> bool {
-    let (Some(start), Some(end)) = (parse_period_clock(&row.start), parse_period_clock(&row.end)) else {
+fn fits_imported_gap(
+    row: &TimeSlotRow,
+    previous: Option<&TimeSlotRow>,
+    next_start: Option<NaiveTime>,
+) -> bool {
+    let (Some(start), Some(end)) = (parse_period_clock(&row.start), parse_period_clock(&row.end))
+    else {
         return false;
     };
     if end <= start || next_start.map(|ns| end > ns).unwrap_or(false) {
         return false;
     }
-    let Some(previous) = previous else { return true };
-    let Some(previous_end) = parse_period_clock(&previous.end) else { return false };
+    let Some(previous) = previous else {
+        return true;
+    };
+    let Some(previous_end) = parse_period_clock(&previous.end) else {
+        return false;
+    };
     start >= previous_end
 }
 
@@ -687,13 +741,24 @@ pub fn course_time_string(
     start_time: &str,
     end_time: &str,
 ) -> Option<String> {
-    course_time_parts(course_start_node, course_step, time_json, own_time, start_time, end_time)
-        .map(|(a, b)| format!("{a}-{b}"))
+    course_time_parts(
+        course_start_node,
+        course_step,
+        time_json,
+        own_time,
+        start_time,
+        end_time,
+    )
+    .map(|(a, b)| format!("{a}-{b}"))
 }
 
 /// timeToFractionalRows(:198-221): 行坐标小数(1.0 = 一整行)。
 /// 槽内 → 行下标 + 分钟比例; 空隙 → 下一行顶端; 界外 → 0 / 槽位总数; 退化 → None。
-pub fn time_to_fractional_rows(start_time: &str, end_time: &str, slots: &[TimeSlot]) -> Option<(f32, f32)> {
+pub fn time_to_fractional_rows(
+    start_time: &str,
+    end_time: &str,
+    slots: &[TimeSlot],
+) -> Option<(f32, f32)> {
     if slots.is_empty() {
         return None;
     }
@@ -750,7 +815,10 @@ pub fn build_render_slot_plan_with_base(
     base: Vec<TimeSlot>,
 ) -> RenderSlotPlan {
     if base.is_empty() {
-        return RenderSlotPlan { slots: base, slot_weights: None };
+        return RenderSlotPlan {
+            slots: base,
+            slot_weights: None,
+        };
     }
     // 空隙下标 → (占位起点, 占位终点)
     let mut placeholder_by_gap: std::collections::HashMap<usize, (NaiveTime, NaiveTime)> =
@@ -759,7 +827,10 @@ pub fn build_render_slot_plan_with_base(
         if !c.own_time {
             continue;
         }
-        let (Some(st), Some(et)) = (parse_local_time(&c.start_time), parse_local_time(&c.end_time)) else {
+        let (Some(st), Some(et)) = (
+            parse_local_time(&c.start_time),
+            parse_local_time(&c.end_time),
+        ) else {
             continue;
         };
         if et <= st {
@@ -780,7 +851,10 @@ pub fn build_render_slot_plan_with_base(
         }
     }
     if placeholder_by_gap.is_empty() {
-        return RenderSlotPlan { slots: base, slot_weights: None };
+        return RenderSlotPlan {
+            slots: base,
+            slot_weights: None,
+        };
     }
     let minutes = |a: NaiveTime, b: NaiveTime| -> i32 {
         ((b.num_seconds_from_midnight_pub() - a.num_seconds_from_midnight_pub()) / 60).max(1)
@@ -806,7 +880,10 @@ pub fn build_render_slot_plan_with_base(
             );
         }
     }
-    RenderSlotPlan { slots: out, slot_weights: Some(weights) }
+    RenderSlotPlan {
+        slots: out,
+        slot_weights: Some(weights),
+    }
 }
 
 /// parseFlexibleLocalTime(:1030-1040): split(':') 至少 2 段; 秒段不可解析 → 0(基线 ?: 0 怪癖)。
@@ -821,7 +898,10 @@ fn parse_flexible_local_time(raw: &str) -> Option<NaiveTime> {
     }
     let hour = crate::format::kotlin_to_int(parts[0])?;
     let minute = crate::format::kotlin_to_int(parts[1])?;
-    let second = parts.get(2).and_then(|s| crate::format::kotlin_to_int(s)).unwrap_or(0);
+    let second = parts
+        .get(2)
+        .and_then(|s| crate::format::kotlin_to_int(s))
+        .unwrap_or(0);
     if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=59).contains(&second) {
         return None;
     }
@@ -887,7 +967,10 @@ pub fn preview_period_table_change(
     let old_nodes = parse_nodes(old_time_json);
     let new_nodes = parse_nodes(new_time_json);
     let node_time = |nodes: &[NodeTime], n: i32| -> Option<(String, String)> {
-        nodes.iter().find(|x| x.node == n).map(|x| (format_time(x.start), format_time(x.end)))
+        nodes
+            .iter()
+            .find(|x| x.node == n)
+            .map(|x| (format_time(x.start), format_time(x.end)))
     };
     for c in courses {
         if c.own_time || c.is_irregular_time() {
@@ -918,13 +1001,19 @@ pub fn preview_period_table_change(
             });
         }
     }
-    PeriodTablePreview { changed_courses: changed, unchanged_count: unchanged }
+    PeriodTablePreview {
+        changed_courses: changed,
+        unchanged_count: unchanged,
+    }
 }
 
 /// maxContiguousFromOne(:919-925): 标准行(edge 恒非标准) 1..N 最大连续 N。
 fn max_contiguous_from_one(rows: &[TimeSlotRow]) -> i32 {
-    let standard: std::collections::HashSet<i32> =
-        rows.iter().filter(|r| r.edge_class.is_none()).map(|r| r.node).collect();
+    let standard: std::collections::HashSet<i32> = rows
+        .iter()
+        .filter(|r| r.edge_class.is_none())
+        .map(|r| r.node)
+        .collect();
     if !standard.contains(&1) {
         return 0;
     }
@@ -945,15 +1034,29 @@ pub fn insert_edge_node(time_json: &str, edge_class: EdgeClass, start: &str, end
     let rows = parse_time_slot_rows(time_json);
     let new_node = match edge_class {
         EdgeClass::Before => {
-            let existing: Vec<i32> =
-                rows.iter().filter(|r| r.edge_class == Some(EdgeClass::Before)).map(|r| r.node).collect();
-            if existing.is_empty() { 0 } else { existing.iter().min().unwrap() - 1 }
+            let existing: Vec<i32> = rows
+                .iter()
+                .filter(|r| r.edge_class == Some(EdgeClass::Before))
+                .map(|r| r.node)
+                .collect();
+            if existing.is_empty() {
+                0
+            } else {
+                existing.iter().min().unwrap() - 1
+            }
         }
         EdgeClass::After => {
             let max_std = max_contiguous_from_one(&rows);
-            let existing: Vec<i32> =
-                rows.iter().filter(|r| r.edge_class == Some(EdgeClass::After)).map(|r| r.node).collect();
-            if existing.is_empty() { max_std + 1 } else { existing.iter().max().unwrap() + 1 }
+            let existing: Vec<i32> = rows
+                .iter()
+                .filter(|r| r.edge_class == Some(EdgeClass::After))
+                .map(|r| r.node)
+                .collect();
+            if existing.is_empty() {
+                max_std + 1
+            } else {
+                existing.iter().max().unwrap() + 1
+            }
         }
     };
     let mut all = rows;
@@ -979,7 +1082,12 @@ pub fn remove_edge_node_if_unused(
     if target.edge_class.is_none() || used_nodes.contains(&edge_node) {
         return time_json.to_string();
     }
-    build_time_json_from_rows(&rows.into_iter().filter(|r| r.node != edge_node).collect::<Vec<_>>())
+    build_time_json_from_rows(
+        &rows
+            .into_iter()
+            .filter(|r| r.node != edge_node)
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// edgeNodesOf(:986-994): Before 降序, After 升序。
@@ -1023,18 +1131,26 @@ pub struct EdgeCandidate {
 impl EdgeCandidate {
     /// 候选归属: node <= 0 → Before, 否则 After(:1054-1055)。
     pub fn edge_class(&self) -> EdgeClass {
-        if self.node <= 0 { EdgeClass::Before } else { EdgeClass::After }
+        if self.node <= 0 {
+            EdgeClass::Before
+        } else {
+            EdgeClass::After
+        }
     }
 }
 
 /// edgeCandidates(:1063-1075): Before 组升序 + After 组升序, 每组含紧贴边界的一个新建候选。
 pub fn edge_candidates(time_json: &str) -> Vec<EdgeCandidate> {
     let rows = parse_time_slot_rows(time_json);
-    let mut before: Vec<&TimeSlotRow> =
-        rows.iter().filter(|r| r.edge_class == Some(EdgeClass::Before)).collect();
+    let mut before: Vec<&TimeSlotRow> = rows
+        .iter()
+        .filter(|r| r.edge_class == Some(EdgeClass::Before))
+        .collect();
     before.sort_by_key(|r| r.node);
-    let mut after: Vec<&TimeSlotRow> =
-        rows.iter().filter(|r| r.edge_class == Some(EdgeClass::After)).collect();
+    let mut after: Vec<&TimeSlotRow> = rows
+        .iter()
+        .filter(|r| r.edge_class == Some(EdgeClass::After))
+        .collect();
     after.sort_by_key(|r| r.node);
     let max_std = max_contiguous_from_one(&rows);
     let new_before = before.first().map(|r| r.node).unwrap_or(1) - 1;
@@ -1045,10 +1161,20 @@ pub fn edge_candidates(time_json: &str) -> Vec<EdgeCandidate> {
         end: r.end.clone(),
         exists: true,
     };
-    let mut out = vec![EdgeCandidate { node: new_before, start: String::new(), end: String::new(), exists: false }];
+    let mut out = vec![EdgeCandidate {
+        node: new_before,
+        start: String::new(),
+        end: String::new(),
+        exists: false,
+    }];
     out.extend(before.iter().map(|r| existing(r)));
     out.extend(after.iter().map(|r| existing(r)));
-    out.push(EdgeCandidate { node: new_after, start: String::new(), end: String::new(), exists: false });
+    out.push(EdgeCandidate {
+        node: new_after,
+        start: String::new(),
+        end: String::new(),
+        exists: false,
+    });
     out
 }
 
@@ -1125,21 +1251,29 @@ pub fn remap_renumbered_edge_courses(
     old_time_json: &str,
     new_time_json: &str,
 ) -> Vec<crate::model::Course> {
-    let old_edges: Vec<TimeSlotRow> =
-        parse_time_slot_rows(old_time_json).into_iter().filter(|r| r.edge_class.is_some()).collect();
+    let old_edges: Vec<TimeSlotRow> = parse_time_slot_rows(old_time_json)
+        .into_iter()
+        .filter(|r| r.edge_class.is_some())
+        .collect();
     if old_edges.is_empty() {
         return courses.to_vec();
     }
-    let new_edges: Vec<TimeSlotRow> =
-        parse_time_slot_rows(new_time_json).into_iter().filter(|r| r.edge_class.is_some()).collect();
+    let new_edges: Vec<TimeSlotRow> = parse_time_slot_rows(new_time_json)
+        .into_iter()
+        .filter(|r| r.edge_class.is_some())
+        .collect();
     let mut identities: std::collections::HashMap<i32, i32> = std::collections::HashMap::new();
     // EdgeClass.entries 序 = Before, After。
     for direction in [EdgeClass::Before, EdgeClass::After] {
-        let mut previous: Vec<&TimeSlotRow> =
-            old_edges.iter().filter(|r| r.edge_class == Some(direction)).collect();
+        let mut previous: Vec<&TimeSlotRow> = old_edges
+            .iter()
+            .filter(|r| r.edge_class == Some(direction))
+            .collect();
         previous.sort_by_key(|r| r.node);
-        let mut next: Vec<&TimeSlotRow> =
-            new_edges.iter().filter(|r| r.edge_class == Some(direction)).collect();
+        let mut next: Vec<&TimeSlotRow> = new_edges
+            .iter()
+            .filter(|r| r.edge_class == Some(direction))
+            .collect();
         next.sort_by_key(|r| r.node);
         if previous.len() == next.len() {
             for (old, updated) in previous.iter().zip(next.iter()) {
@@ -1173,7 +1307,10 @@ pub fn remap_renumbered_edge_courses(
             if end - start + 1 != course.step {
                 return course.clone();
             }
-            crate::model::Course { start_node: start, ..course.clone() }
+            crate::model::Course {
+                start_node: start,
+                ..course.clone()
+            }
         })
         .collect()
 }
@@ -1189,7 +1326,8 @@ pub fn is_period_table_valid(time_json: &str) -> bool {
 /// 平台缝: 安卓 JSONArray.toString() 输出 HashMap 桶序, 此处保插入序 —
 /// 语义等价(键集合与值不变), 偏差记录见 task-core-5-report。
 pub fn sanitize_time_json_for_display(time_json: &str) -> String {
-    let Some((value, order)) = crate::wakeup::compat::orgjson::strict_value_ordered(time_json) else {
+    let Some((value, order)) = crate::wakeup::compat::orgjson::strict_value_ordered(time_json)
+    else {
         return time_json.to_string();
     };
     let serde_json::Value::Array(items) = &value else {
@@ -1199,12 +1337,16 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
     let mut changed = false;
     let mut rendered: Vec<String> = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        let child = array_orders.get(index).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
+        let child = array_orders
+            .get(index)
+            .unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf);
         let Some(obj) = item.as_object() else {
             // 非对象元素仍进 array.toString()(基线 optJSONObject ?: continue 只
             // 跳过改写, 序列化保留全部元素): JSONStringer.value 面 — 字符串带
             // 引号、数字 numberToString、键保插入序(vts-fold :1168 收口)。
-            rendered.push(crate::wakeup::compat::orgjson::value_to_string_ordered(item, child));
+            rendered.push(crate::wakeup::compat::orgjson::value_to_string_ordered(
+                item, child,
+            ));
             continue;
         };
         let mut entries: Vec<(String, serde_json::Value)> = Vec::new();
@@ -1226,7 +1368,9 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
 
 /// start/end 值: 字符串原语 + 有效钟面 + raw != kotlin_trim(raw) → 改写。
 fn changed_flag_trim(v: &serde_json::Value, out: &mut serde_json::Value) -> bool {
-    let serde_json::Value::String(raw) = v else { return false };
+    let serde_json::Value::String(raw) = v else {
+        return false;
+    };
     if parse_period_clock(raw).is_none() {
         return false;
     }
@@ -1254,7 +1398,9 @@ fn render_object(
                 crate::wakeup::compat::orgjson::android_quote(k),
                 crate::wakeup::compat::orgjson::value_to_string_ordered(
                     v,
-                    order.child(&[k]).unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
+                    order
+                        .child(&[k])
+                        .unwrap_or(&crate::wakeup::compat::orgjson::KeyOrder::Leaf),
                 ),
             )
         })
@@ -1265,7 +1411,10 @@ fn render_object(
 /// findConflictForSlot(:785-813): 单节实时冲突检测。双空白豁免; 重复 node →
 /// DuplicateNode; 坏钟面 → InvalidFormat; end<=start → EndBeforeStart;
 /// 前后最近非空白邻节判 Overlap。无冲突/未知 node → None。
-pub fn find_conflict_for_slot(rows: &[TimeSlotRow], target_node: i32) -> Option<PeriodValidationResult> {
+pub fn find_conflict_for_slot(
+    rows: &[TimeSlotRow],
+    target_node: i32,
+) -> Option<PeriodValidationResult> {
     let blank = crate::format::kotlin_is_blank;
     let target = rows.iter().find(|r| r.node == target_node)?;
     if blank(&target.start) && blank(&target.end) {
@@ -1294,7 +1443,10 @@ pub fn find_conflict_for_slot(rows: &[TimeSlotRow], target_node: i32) -> Option<
         .iter()
         .filter(|r| r.node != target_node && !blank(&r.start) && !blank(&r.end))
         .collect();
-    let prev = others.iter().filter(|r| r.node < target_node).max_by_key(|r| r.node);
+    let prev = others
+        .iter()
+        .filter(|r| r.node < target_node)
+        .max_by_key(|r| r.node);
     if let Some(prev) = prev {
         if let Some(p_end) = parse_period_clock(&prev.end) {
             if start < p_end {
@@ -1307,7 +1459,10 @@ pub fn find_conflict_for_slot(rows: &[TimeSlotRow], target_node: i32) -> Option<
             }
         }
     }
-    let next = others.iter().filter(|r| r.node > target_node).min_by_key(|r| r.node);
+    let next = others
+        .iter()
+        .filter(|r| r.node > target_node)
+        .min_by_key(|r| r.node);
     if let Some(next) = next {
         if let Some(n_start) = parse_period_clock(&next.start) {
             if n_start < end {
@@ -1338,7 +1493,9 @@ pub fn is_time_slot_order_valid(rows: &[TimeSlotRow]) -> bool {
         if blank(&row.start) && blank(&row.end) {
             continue;
         }
-        let (Some(start), Some(end)) = (parse_period_clock(&row.start), parse_period_clock(&row.end)) else {
+        let (Some(start), Some(end)) =
+            (parse_period_clock(&row.start), parse_period_clock(&row.end))
+        else {
             return false;
         };
         if start >= end {
@@ -1371,7 +1528,10 @@ pub fn reorder_time_slot_rows(
     moved
         .into_iter()
         .enumerate()
-        .map(|(i, row)| TimeSlotRow { node: i as i32 + 1, ..row })
+        .map(|(i, row)| TimeSlotRow {
+            node: i as i32 + 1,
+            ..row
+        })
         .collect()
 }
 
@@ -1409,8 +1569,12 @@ pub fn can_reorder_time_slot(
         let mapped: Vec<i32> = (course.start_node..course.start_node + course.step)
             .filter_map(|node| old_node_to_new_node.get(&node).copied())
             .collect();
-        let Some(min_mapped) = mapped.iter().min().copied() else { return false };
-        let Some(max_mapped) = mapped.iter().max().copied() else { return false };
+        let Some(min_mapped) = mapped.iter().min().copied() else {
+            return false;
+        };
+        let Some(max_mapped) = mapped.iter().max().copied() else {
+            return false;
+        };
         let mapped_set: std::collections::HashSet<i32> = mapped.iter().copied().collect();
         let range_set: std::collections::HashSet<i32> = (min_mapped..=max_mapped).collect();
         mapped.len() as i32 == course.step && mapped_set != range_set
@@ -1435,7 +1599,10 @@ impl From<TimeSlotRow> for ManualEditorRow {
     fn from(row: TimeSlotRow) -> Self {
         let pending_manual_insertion =
             crate::format::kotlin_is_blank(&row.start) || crate::format::kotlin_is_blank(&row.end);
-        Self { row, pending_manual_insertion }
+        Self {
+            row,
+            pending_manual_insertion,
+        }
     }
 }
 
@@ -1448,26 +1615,39 @@ fn renumber_manual_rows(rows: &[ManualEditorRow]) -> Vec<ManualEditorRow> {
         .filter(|r| r.row.edge_class.is_none())
         .enumerate()
         .map(|(index, r)| ManualEditorRow {
-            row: TimeSlotRow { node: index as i32 + 1, ..r.row.clone() },
+            row: TimeSlotRow {
+                node: index as i32 + 1,
+                ..r.row.clone()
+            },
             ..r.clone()
         })
         .collect();
-    let mut before: Vec<ManualEditorRow> =
-        rows.iter().filter(|r| r.row.edge_class == Some(EdgeClass::Before)).cloned().collect();
+    let mut before: Vec<ManualEditorRow> = rows
+        .iter()
+        .filter(|r| r.row.edge_class == Some(EdgeClass::Before))
+        .cloned()
+        .collect();
     before.sort_by_key(|r| r.row.node);
-    let mut after: Vec<ManualEditorRow> =
-        rows.iter().filter(|r| r.row.edge_class == Some(EdgeClass::After)).cloned().collect();
+    let mut after: Vec<ManualEditorRow> = rows
+        .iter()
+        .filter(|r| r.row.edge_class == Some(EdgeClass::After))
+        .cloned()
+        .collect();
     after.sort_by_key(|r| r.row.node);
     let after: Vec<ManualEditorRow> = after
         .into_iter()
         .enumerate()
         .map(|(index, r)| ManualEditorRow {
-            row: TimeSlotRow { node: standard.len() as i32 + index as i32 + 1, ..r.row },
+            row: TimeSlotRow {
+                node: standard.len() as i32 + index as i32 + 1,
+                ..r.row
+            },
             ..r
         })
         .collect();
-    let (established, unfinished): (Vec<ManualEditorRow>, Vec<ManualEditorRow>) =
-        standard.into_iter().partition(|r| !r.pending_manual_insertion);
+    let (established, unfinished): (Vec<ManualEditorRow>, Vec<ManualEditorRow>) = standard
+        .into_iter()
+        .partition(|r| !r.pending_manual_insertion);
     let mut result = before;
     result.extend(established);
     result.extend(after);
@@ -1478,7 +1658,11 @@ fn renumber_manual_rows(rows: &[ManualEditorRow]) -> Vec<ManualEditorRow> {
 /// removeAndRenumber(:484-485): 删除某 node 后重排标准节次 1..N,
 /// 保留 Before 身份并顺延 After 节次。
 pub fn remove_and_renumber(rows: &[ManualEditorRow], node: i32) -> Vec<ManualEditorRow> {
-    let kept: Vec<ManualEditorRow> = rows.iter().filter(|r| r.row.node != node).cloned().collect();
+    let kept: Vec<ManualEditorRow> = rows
+        .iter()
+        .filter(|r| r.row.node != node)
+        .cloned()
+        .collect();
     renumber_manual_rows(&kept)
 }
 
@@ -1488,7 +1672,12 @@ pub fn append_empty_row(rows: &[ManualEditorRow]) -> Vec<ManualEditorRow> {
     let next_node = rows.iter().filter(|r| r.row.edge_class.is_none()).count() as i32 + 1;
     let mut extended = rows.to_vec();
     extended.push(ManualEditorRow {
-        row: TimeSlotRow { node: next_node, start: String::new(), end: String::new(), edge_class: None },
+        row: TimeSlotRow {
+            node: next_node,
+            start: String::new(),
+            end: String::new(),
+            edge_class: None,
+        },
         pending_manual_insertion: true,
     });
     let numbered = renumber_manual_rows(&extended);
@@ -1533,7 +1722,8 @@ pub fn update_manual_row_time(
         end: end.unwrap_or(&previous.row.end).to_string(),
         ..previous.row.clone()
     };
-    let completed_start = if previous.row.edge_class.is_none() && previous.pending_manual_insertion {
+    let completed_start = if previous.row.edge_class.is_none() && previous.pending_manual_insertion
+    {
         complete_manual_start(&updated_row)
     } else {
         None
@@ -1550,9 +1740,17 @@ pub fn update_manual_row_time(
     };
     let edited: Vec<ManualEditorRow> = rows
         .iter()
-        .map(|r| if r.row.node == node { updated.clone() } else { r.clone() })
+        .map(|r| {
+            if r.row.node == node {
+                updated.clone()
+            } else {
+                r.clone()
+            }
+        })
         .collect();
-    let Some(completed_start) = completed_start else { return edited };
+    let Some(completed_start) = completed_start else {
+        return edited;
+    };
 
     let (established, unfinished): (Vec<ManualEditorRow>, Vec<ManualEditorRow>) = edited
         .iter()
@@ -1567,8 +1765,11 @@ pub fn update_manual_row_time(
     let mut ordered = established;
     ordered.insert(insertion_index, updated);
     ordered.extend(unfinished);
-    let mut with_edges: Vec<ManualEditorRow> =
-        edited.iter().filter(|r| r.row.edge_class.is_some()).cloned().collect();
+    let mut with_edges: Vec<ManualEditorRow> = edited
+        .iter()
+        .filter(|r| r.row.edge_class.is_some())
+        .cloned()
+        .collect();
     with_edges.extend(ordered);
     renumber_manual_rows(&with_edges)
 }
@@ -1580,7 +1781,9 @@ pub fn effective_rows_for_confirm(
     bind_id: Option<i64>,
     tables: &[(i64, String)],
 ) -> Vec<TimeSlotRow> {
-    let Some(id) = bind_id else { return manual_rows.to_vec() };
+    let Some(id) = bind_id else {
+        return manual_rows.to_vec();
+    };
     if id <= 0 {
         return manual_rows.to_vec();
     }

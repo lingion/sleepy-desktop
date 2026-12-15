@@ -54,7 +54,9 @@ fn gaussian_kernel_is_normalized_symmetric_three_sigma() {
     }
     // 中心权重 = exp(0)/Σexp(−j²/8):对位离散高斯定义。
     let radius = 6i32;
-    let raw: Vec<f64> = (-radius..=radius).map(|j| (-((j * j) as f64) / (2.0 * 4.0)).exp()).collect();
+    let raw: Vec<f64> = (-radius..=radius)
+        .map(|j| (-((j * j) as f64) / (2.0 * 4.0)).exp())
+        .collect();
     let total: f64 = raw.iter().sum();
     for (i, w) in k.iter().enumerate() {
         let expect = (raw[i] / total) as f32;
@@ -99,10 +101,12 @@ fn blur_axis_vertical_matches_transposed_horizontal() {
     // 分离性:竖卷积(x,y) = 横卷积转置(y,x)。4×3 渐变图。
     let w = 4usize;
     let h = 3usize;
-    let px: Vec<f32> = (0..w * h).flat_map(|i| {
-        let v = i as f32 / 12.0;
-        [v, 1.0 - v, 0.25, 1.0]
-    }).collect();
+    let px: Vec<f32> = (0..w * h)
+        .flat_map(|i| {
+            let v = i as f32 / 12.0;
+            [v, 1.0 - v, 0.25, 1.0]
+        })
+        .collect();
     let k = gaussian_kernel_1d(1.2);
     let vert = blur_axis(&px, w, h, &k, false);
     let mut transposed = vec![0.0f32; w * h * 4];

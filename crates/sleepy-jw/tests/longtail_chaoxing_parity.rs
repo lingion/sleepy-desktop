@@ -26,10 +26,16 @@ fn chaoxing_bare_array_and_parenthesized_week_annotation_preserve_schedule() {
     let source = r#"[{"kcmc":"<b>数学</b>","xq":"4","djc":5,"tmc":"教师","croommc":"A101","zc":"1(调整2),3-5","zctype":"0"}]"#;
     let actual = legacy_generate(source);
     assert!(!actual.is_empty());
-    assert_eq!(std::collections::BTreeSet::from([1, 3, 4, 5]), weeks(&actual));
+    assert_eq!(
+        std::collections::BTreeSet::from([1, 3, 4, 5]),
+        weeks(&actual)
+    );
     assert!(actual.iter().all(|c| c.day == 4));
     assert!(actual.iter().all(|c| c.start_node == 5));
     // registry 路由(login_chaoxing 键 = 基线 JwChaoxingLegacyParser 通路)。
-    assert_eq!(actual, parser_for("login_chaoxing", source).unwrap().courses);
+    assert_eq!(
+        actual,
+        parser_for("login_chaoxing", source).unwrap().courses
+    );
     assert_eq!(actual, select_best(source, Some("login_chaoxing")).0);
 }

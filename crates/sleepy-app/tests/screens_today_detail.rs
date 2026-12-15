@@ -37,7 +37,10 @@ fn c(id: i64, day: i32, sn: i32, step: i32, own: bool, st: &str, en: &str) -> Co
 }
 
 fn named(id: i64, name: &str) -> Course {
-    Course { course_name: name.into(), ..c(id, 1, 1, 2, false, "", "") }
+    Course {
+        course_name: name.into(),
+        ..c(id, 1, 1, 2, false, "", "")
+    }
 }
 
 // ===== 字段组装(:105-153) =====
@@ -55,7 +58,11 @@ fn rows_assemble_name_teacher_room_week_note_in_order() {
     assert!(sheet.visible);
     assert_eq!("高数", sheet.title);
     assert_eq!(Some("第1-2节".to_string()), sheet.time_chip);
-    let rows: Vec<(&str, &str)> = sheet.rows.iter().map(|r| (r.key.as_str(), r.value.as_str())).collect();
+    let rows: Vec<(&str, &str)> = sheet
+        .rows
+        .iter()
+        .map(|r| (r.key.as_str(), r.value.as_str()))
+        .collect();
     assert_eq!(
         vec![
             ("课程", "高数"),
@@ -80,10 +87,19 @@ fn blank_name_falls_back_title_and_placeholder() {
 
 #[test]
 fn blank_teacher_room_note_rows_absent() {
-    let course = Course { teacher: "\u{2007}".into(), room: String::new(), note: "\u{3000}".into(), ..named(1, "X") };
+    let course = Course {
+        teacher: "\u{2007}".into(),
+        room: String::new(),
+        note: "\u{3000}".into(),
+        ..named(1, "X")
+    };
     let sheet = course_detail(&course, None, &[], None, true);
     let keys: Vec<&str> = sheet.rows.iter().map(|r| r.key.as_str()).collect();
-    assert_eq!(vec!["课程", "时间"], keys, "Kotlin isBlank 认 FIGURE SPACE/全角空格");
+    assert_eq!(
+        vec!["课程", "时间"],
+        keys,
+        "Kotlin isBlank 认 FIGURE SPACE/全角空格"
+    );
 }
 
 #[test]
@@ -103,11 +119,17 @@ fn missing_course_hides_sheet() {
 #[test]
 fn cluster_only_for_same_day_and_at_least_two_members() {
     let target = named(1, "A");
-    let other_day = Course { day: 2, ..named(2, "B") };
+    let other_day = Course {
+        day: 2,
+        ..named(2, "B")
+    };
     let sheet = course_detail(&target, None, &[target.clone(), other_day], None, true);
     assert!(sheet.default_top.is_none(), "异日课不参与聚簇");
 
-    let non_conflict = Course { start_node: 5, ..named(2, "B") };
+    let non_conflict = Course {
+        start_node: 5,
+        ..named(2, "B")
+    };
     let sheet = course_detail(&target, None, &[target.clone(), non_conflict], None, true);
     assert!(sheet.default_top.is_none(), "同目无交集不成簇");
 }
@@ -119,8 +141,17 @@ fn detail_sheet_raw_rows_no_false_cluster_for_disjoint_times() {
     let morning = c(1, 1, 1, 2, true, "08:20", "09:05");
     let b = c(2, 1, 1, 2, true, "16:40", "16:50");
     // 详情路径带 timeJson: 时间零交集不成簇
-    let sheet = course_detail(&morning, None, &[morning.clone(), b.clone()], Some(TJ), true);
-    assert!(sheet.default_top.is_none(), "时间零交集 ownTime 课对不得成簇");
+    let sheet = course_detail(
+        &morning,
+        None,
+        &[morning.clone(), b.clone()],
+        Some(TJ),
+        true,
+    );
+    assert!(
+        sheet.default_top.is_none(),
+        "时间零交集 ownTime 课对不得成簇"
+    );
     // 节点域对照: 同节点区间会成簇(旧路径误报本体)
     assert_eq!(1, find_clusters(&[morning, b], None).len());
 }
@@ -131,7 +162,10 @@ fn detail_sheet_real_overlap_still_clusters() {
     let b = c(2, 1, 8, 1, true, "16:40", "16:50");
     let sheet = course_detail(&reg, None, &[reg.clone(), b.clone()], Some(TJ), true);
     let top = sheet.default_top.expect("重叠 5 分钟必须成簇");
-    assert_eq!("1:8:1", top.cluster_key, "簇键 = day:startNode:step(引擎唯一真值)");
+    assert_eq!(
+        "1:8:1", top.cluster_key,
+        "簇键 = day:startNode:step(引擎唯一真值)"
+    );
 }
 
 #[test]
@@ -176,7 +210,10 @@ fn single_layer_chain_has_no_picker() {
     // v7.10.16p: 时间域成簇但节点域并排(链组只串成一条链) → layers.size < 2 不显示。
     // 边缘槽位课(isIrregularNode)保留占位节点 1-2, 时间 16:40-16:50 与节8 真重叠。
     let reg = c(1, 1, 8, 1, false, "", "");
-    let edge = Course { is_irregular_node: true, ..c(2, 1, 1, 2, true, "16:40", "16:50") };
+    let edge = Course {
+        is_irregular_node: true,
+        ..c(2, 1, 1, 2, true, "16:40", "16:50")
+    };
     let sheet = course_detail(&reg, None, &[reg.clone(), edge], Some(TJ), true);
     assert!(sheet.default_top.is_none(), "单图层无谁压谁, 不弹默认置顶");
 }
@@ -194,22 +231,49 @@ fn saved_rep_id_marks_selected_row_and_toggle_clears() {
     };
     let sheet = course_detail_with_saved(&all[0], None, &all, Some(TJ), true, Some(&prefs));
     let top = sheet.default_top.unwrap();
-    let selected = top.rows.iter().find(|r| r.selected).expect("已存 repId 行勾选");
+    let selected = top
+        .rows
+        .iter()
+        .find(|r| r.selected)
+        .expect("已存 repId 行勾选");
     let rep = selected.rep_id;
-    assert_eq!(DefaultTopChange { cluster_key: key.clone(), rep_id: None }, select_default_top(&key, rep, Some(rep)), "再点已选行 = 清除");
-    assert_eq!(DefaultTopChange { cluster_key: "k".into(), rep_id: Some(rep) }, select_default_top("k", rep, None), "未存时点选 = 写入 repId");
+    assert_eq!(
+        DefaultTopChange {
+            cluster_key: key.clone(),
+            rep_id: None
+        },
+        select_default_top(&key, rep, Some(rep)),
+        "再点已选行 = 清除"
+    );
+    assert_eq!(
+        DefaultTopChange {
+            cluster_key: "k".into(),
+            rep_id: Some(rep)
+        },
+        select_default_top("k", rep, None),
+        "未存时点选 = 写入 repId"
+    );
 }
 
 #[test]
 fn blank_layer_member_names_fall_back_placeholder() {
     let all = vec![
         c(1, 1, 1, 4, false, "", ""),
-        Course { course_name: "".into(), ..c(2, 1, 2, 2, false, "", "") },
+        Course {
+            course_name: "".into(),
+            ..c(2, 1, 2, 2, false, "", "")
+        },
         c(3, 1, 3, 2, false, "", ""),
     ];
     let sheet = course_detail(&all[0], None, &all, Some(TJ), true);
     let top = sheet.default_top.unwrap();
-    assert!(top.rows.iter().flat_map(|r| r.label.split('、')).any(|n| n == "—"), "空名图层成员显示 —");
+    assert!(
+        top.rows
+            .iter()
+            .flat_map(|r| r.label.split('、'))
+            .any(|n| n == "—"),
+        "空名图层成员显示 —"
+    );
 }
 
 // ===== 撤回(core-6 接缝) =====

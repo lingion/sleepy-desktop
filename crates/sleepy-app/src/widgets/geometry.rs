@@ -9,7 +9,9 @@ use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 
 use crate::widgets::fixed_window::{entries_of, window, Mode, WindowResult};
 use crate::widgets::lanes::{week_lane_rows, WeekLaneRow};
-use crate::widgets::models::{DayData, SemesterStatus, TwoDayData, WeekData, WeekDisplayStatus, WidgetData};
+use crate::widgets::models::{
+    DayData, SemesterStatus, TwoDayData, WeekData, WeekDisplayStatus, WidgetData,
+};
 use crate::widgets::text::{display_name, wrap_max_2_lines};
 
 /// ROW_H_DP(TodayRowGeometry.kt:24)。
@@ -38,7 +40,11 @@ pub struct RowSpan {
 
 /// contentTopDp(:56-57)。
 pub fn content_top_dp(header_space: bool) -> f32 {
-    if header_space { PAD_TOP_DP } else { PAD_TOP_DP + HEADER_ADVANCE_DP }
+    if header_space {
+        PAD_TOP_DP
+    } else {
+        PAD_TOP_DP + HEADER_ADVANCE_DP
+    }
 }
 
 /// rowHeightDp(:82-89): laneCount=1 → 行内课数堆叠; 冲突行 → 最高栏堆叠数。
@@ -54,7 +60,9 @@ fn max_stack_of(row: &WeekLaneRow) -> usize {
     }
     let mut counts: std::collections::HashMap<i32, usize> = std::collections::HashMap::new();
     for c in &row.courses {
-        *counts.entry(row.lane_of.get(&c.id).copied().unwrap_or(0)).or_default() += 1;
+        *counts
+            .entry(row.lane_of.get(&c.id).copied().unwrap_or(0))
+            .or_default() += 1;
     }
     counts.values().copied().max().unwrap_or(0).max(1)
 }
@@ -65,7 +73,12 @@ pub fn row_spans(courses: &[Course], header_space: bool, time_json: Option<&str>
     let mut y = content_top_dp(header_space);
     for (idx, row) in week_lane_rows(courses, time_json).into_iter().enumerate() {
         let h = row_height_dp(&row);
-        spans.push(RowSpan { row_index: idx, row, top_dp: y, bottom_dp: y + h });
+        spans.push(RowSpan {
+            row_index: idx,
+            row,
+            top_dp: y,
+            bottom_dp: y + h,
+        });
         y += h + ROW_GAP_DP;
     }
     spans
@@ -90,7 +103,11 @@ pub fn compute_today_window(data: &WidgetData, h_dp: f32, now_min: Option<i32>) 
     window(
         &entries,
         avail_h,
-        if now_min.is_some() { Mode::TimeWindow } else { Mode::Head },
+        if now_min.is_some() {
+            Mode::TimeWindow
+        } else {
+            Mode::Head
+        },
         now_min,
         ROW_GAP_DP,
         0.0,
@@ -127,7 +144,11 @@ pub fn compute_two_day_windows(
             window(
                 &entries,
                 avail_h,
-                if is_today && now_min.is_some() { Mode::TimeWindow } else { Mode::Head },
+                if is_today && now_min.is_some() {
+                    Mode::TimeWindow
+                } else {
+                    Mode::Head
+                },
                 if is_today { now_min } else { None },
                 6.0,
                 footer_h,
@@ -138,7 +159,11 @@ pub fn compute_two_day_windows(
 
 /// computeWeekListWindows(WeekListWidget.kt:142-159): availH=hDp−58−statusH;
 /// 每课一行 19dp(16+3 含尾 gap), HEAD, gap 0, 页脚 19。
-pub fn compute_week_list_windows(shown_days: &[DayData], h_dp: f32, status_h: f32) -> Vec<WindowResult> {
+pub fn compute_week_list_windows(
+    shown_days: &[DayData],
+    h_dp: f32,
+    status_h: f32,
+) -> Vec<WindowResult> {
     shown_days
         .iter()
         .map(|day| {
@@ -207,7 +232,13 @@ pub fn bottom_bar_wide_fits(
     if w_dp <= 0 {
         return true;
     }
-    let buttons = if !nav_enabled { 0.0 } else if show_center_button { 132.0 } else { 80.0 };
+    let buttons = if !nav_enabled {
+        0.0
+    } else if show_center_button {
+        132.0
+    } else {
+        80.0
+    };
     let capsule = if show_capsule { 36.0 + 4.0 } else { 0.0 };
     20.0 + capsule + buttons <= w_dp as f32
 }
@@ -264,7 +295,9 @@ fn shown_days<'a>(days: &'a [DayData], visible_days: &[i32]) -> Vec<&'a DayData>
     let mut out: Vec<&DayData> = if visible_days.is_empty() {
         days.iter().collect()
     } else {
-        days.iter().filter(|d| visible_days.contains(&d.day_of_week)).collect()
+        days.iter()
+            .filter(|d| visible_days.contains(&d.day_of_week))
+            .collect()
     };
     out.sort_by_key(|d| d.day_of_week);
     out
@@ -281,7 +314,11 @@ pub fn week_list_content_height_dp(data: &WeekData, visible_days: &[i32]) -> f32
     if shown.is_empty() {
         return outer_pad * 2.0 + 20.0;
     }
-    let status_h = if data.semester_status != SemesterStatus::InRange { 16.0 } else { 0.0 };
+    let status_h = if data.semester_status != SemesterStatus::InRange {
+        16.0
+    } else {
+        0.0
+    };
     let col_h = shown
         .iter()
         .map(|day| {
@@ -318,7 +355,11 @@ pub fn week_view_content_height_dp(
     if shown.is_empty() {
         return outer_pad * 2.0 + 20.0;
     }
-    let status_h = if data.semester_status != SemesterStatus::InRange { 16.0 } else { 0.0 };
+    let status_h = if data.semester_status != SemesterStatus::InRange {
+        16.0
+    } else {
+        0.0
+    };
     let col_gap = 4.0f32;
     let col_w = (w_dp - outer_pad * 2.0 - col_gap * (shown.len() - 1) as f32) / shown.len() as f32;
     let text_pad = 4.0f32;
@@ -331,7 +372,8 @@ pub fn week_view_content_height_dp(
                 cy += 14.0 + 4.0;
                 for course in day.courses.iter().take(max_courses_per_day) {
                     let name = display_name(course, use_alias);
-                    let lines = wrap_max_2_lines(&name, &break_text, &measure, max_text_width * density);
+                    let lines =
+                        wrap_max_2_lines(&name, &break_text, &measure, max_text_width * density);
                     cy += lines.len() as f32 * line_h;
                     cy += 3.0;
                 }
@@ -355,7 +397,11 @@ pub fn compact_shown_days(data: &WeekData, visible_days: &[i32], today_dow: i32)
                 .filter(|d| visible_days.contains(&d.day_of_week))
                 .cloned()
                 .collect();
-            if filtered.is_empty() { data.compact_window.clone() } else { filtered }
+            if filtered.is_empty() {
+                data.compact_window.clone()
+            } else {
+                filtered
+            }
         };
         let mut win = win;
         win.sort_by_key(|d| d.date);
@@ -364,12 +410,20 @@ pub fn compact_shown_days(data: &WeekData, visible_days: &[i32], today_dow: i32)
     let pool: Vec<DayData> = if visible_days.is_empty() {
         data.days.clone()
     } else {
-        data.days.iter().filter(|d| visible_days.contains(&d.day_of_week)).cloned().collect()
+        data.days
+            .iter()
+            .filter(|d| visible_days.contains(&d.day_of_week))
+            .cloned()
+            .collect()
     };
     let pooled = WeekData::new(pool, data.has_table);
     let dows = week_view_compact_columns(&pooled, today_dow, 3);
-    let mut out: Vec<DayData> =
-        data.days.iter().filter(|d| dows.contains(&d.day_of_week)).cloned().collect();
+    let mut out: Vec<DayData> = data
+        .days
+        .iter()
+        .filter(|d| dows.contains(&d.day_of_week))
+        .cloned()
+        .collect();
     out.sort_by_key(|d| d.day_of_week);
     out
 }
@@ -384,7 +438,10 @@ pub fn visible_days_for_render(
     let mut filtered: Vec<DayData> = if visible_days.is_empty() {
         days.to_vec()
     } else {
-        days.iter().filter(|d| visible_days.contains(&d.day_of_week)).cloned().collect()
+        days.iter()
+            .filter(|d| visible_days.contains(&d.day_of_week))
+            .cloned()
+            .collect()
     };
     if !keep_date_order {
         filtered.sort_by_key(|d| d.day_of_week);
@@ -394,7 +451,11 @@ pub fn visible_days_for_render(
 
 /// compactWindowDates(:1098-1104): 今日居首 → [a, a+1, a+2]; 居次 → [a−1, a, a+1];
 /// 固定三天不跳空, 可越出本周。anchor 默认 today(最近有课日自动跳时显式传入)。
-pub fn compact_window_dates(today: NaiveDate, today_first: bool, anchor_date: NaiveDate) -> Vec<NaiveDate> {
+pub fn compact_window_dates(
+    today: NaiveDate,
+    today_first: bool,
+    anchor_date: NaiveDate,
+) -> Vec<NaiveDate> {
     let _ = today; // 缺省 anchor=today 由调用方求值后显式传入。
     if today_first {
         vec![
@@ -415,9 +476,17 @@ pub fn compact_window_dates(today: NaiveDate, today_first: bool, anchor_date: Na
 /// 与今天距离最近 maxColumns 列(稳定排序平手保持池序), 最终星序输出。
 pub fn week_view_compact_columns(data: &WeekData, today_dow: i32, max_columns: usize) -> Vec<i32> {
     let mut pool: Vec<i32> = {
-        let busy: Vec<i32> =
-            data.days.iter().filter(|d| !d.courses.is_empty()).map(|d| d.day_of_week).collect();
-        if busy.is_empty() { data.days.iter().map(|d| d.day_of_week).collect() } else { busy }
+        let busy: Vec<i32> = data
+            .days
+            .iter()
+            .filter(|d| !d.courses.is_empty())
+            .map(|d| d.day_of_week)
+            .collect();
+        if busy.is_empty() {
+            data.days.iter().map(|d| d.day_of_week).collect()
+        } else {
+            busy
+        }
     };
     if !pool.contains(&today_dow) {
         pool.push(today_dow);
@@ -431,10 +500,19 @@ pub fn week_view_compact_columns(data: &WeekData, today_dow: i32, max_columns: u
 /// weekGridMinimumTodayData(:1126-1148): 最近有课日 → 显式 target ?: 首个有课日 ?:
 /// 最早日期 ?: today; 否则 today。timeJson 取首日; isToday=target==today。
 pub fn week_grid_minimum_today_data(data: &WeekData, today: NaiveDate) -> WidgetData {
-    let time_json = data.days.first().map(|d| d.time_json.clone()).unwrap_or_default();
+    let time_json = data
+        .days
+        .first()
+        .map(|d| d.time_json.clone())
+        .unwrap_or_default();
     let target_date = if data.week_display_status == WeekDisplayStatus::NearestBusyDay {
         data.nearest_busy_target_date
-            .or_else(|| data.days.iter().find(|d| !d.courses.is_empty()).map(|d| d.date))
+            .or_else(|| {
+                data.days
+                    .iter()
+                    .find(|d| !d.courses.is_empty())
+                    .map(|d| d.date)
+            })
             .or_else(|| data.days.iter().map(|d| d.date).min())
             .unwrap_or(today)
     } else {
@@ -481,7 +559,10 @@ pub struct WeekGridWideSettings {
 
 impl Default for WeekGridWideSettings {
     fn default() -> Self {
-        Self { mode: WeekGridWideMode::Vertical, label_side: WeekGridWideLabelSide::Left }
+        Self {
+            mode: WeekGridWideMode::Vertical,
+            label_side: WeekGridWideLabelSide::Left,
+        }
     }
 }
 
@@ -508,8 +589,14 @@ pub fn visible_dates(today: NaiveDate, mode: WeekGridWideMode) -> Vec<NaiveDate>
     } else {
         today - chrono::Duration::days(today.weekday().number_from_monday() as i64 - 1)
     };
-    let count = if mode == WeekGridWideMode::Horizontal { 3 } else { 7 };
-    (0..count).map(|i| start + chrono::Duration::days(i)).collect()
+    let count = if mode == WeekGridWideMode::Horizontal {
+        3
+    } else {
+        7
+    };
+    (0..count)
+        .map(|i| start + chrono::Duration::days(i))
+        .collect()
 }
 
 /// visiblePeriods: count=capacity.max(4).min(size); finished=takeWhile 已下课;
@@ -521,11 +608,18 @@ pub fn visible_periods(periods: &[WidePeriod], now_minute: i32, capacity: i32) -
         .iter()
         .take_while(|p| p.end_minute.is_some_and(|end| now_minute >= end))
         .count() as i32;
-    PeriodWindow { start_index: finished.min(size - count), count }
+    PeriodWindow {
+        start_index: finished.min(size - count),
+        count,
+    }
 }
 
 /// intersectPeriodSpan: 窗口相对 [first, last] 闭区间; 无交集 → None。
-pub fn intersect_period_span(start_index: i32, end_exclusive: i32, window: PeriodWindow) -> Option<(i32, i32)> {
+pub fn intersect_period_span(
+    start_index: i32,
+    end_exclusive: i32,
+    window: PeriodWindow,
+) -> Option<(i32, i32)> {
     let first = start_index.max(window.start_index);
     let end = end_exclusive.min(window.start_index + window.count);
     if first < end {
@@ -561,7 +655,8 @@ fn opt_int(node: Option<&serde_json::Value>, fallback: i32) -> i32 {
 /// WeekGridWideRenderer.periods(:35-43): node 缺省 index+1; 分钟钟面解析(HH:mm[:ss]);
 /// 非对象行跳过; 按 node 稳定排序; 坏 JSON → 空。
 pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
-    let Ok(serde_json::Value::Array(rows)) = serde_json::from_str::<serde_json::Value>(time_json) else {
+    let Ok(serde_json::Value::Array(rows)) = serde_json::from_str::<serde_json::Value>(time_json)
+    else {
         return Vec::new();
     };
     let mut out: Vec<WidePeriod> = rows
@@ -570,7 +665,8 @@ pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
         .filter_map(|(index, row)| {
             let obj = row.as_object()?;
             let minute = |key: &str| -> Option<i32> {
-                let raw = kotlin_trim(obj.get(key).and_then(|v| v.as_str()).unwrap_or("")).to_string();
+                let raw =
+                    kotlin_trim(obj.get(key).and_then(|v| v.as_str()).unwrap_or("")).to_string();
                 let t = sleepy_core::time_table::parse_local_time(&raw)?;
                 use chrono::Timelike;
                 Some((t.hour() * 3600 + t.minute() * 60 + t.second()) as i32 / 60)
@@ -635,7 +731,13 @@ impl OrderedJson {
             OrderedJson::Object(entries) => {
                 let parts: Vec<String> = entries
                     .iter()
-                    .map(|(k, v)| format!("{}:{}", serde_json::to_string(k).expect("键序列化不失败"), v.to_compact_string()))
+                    .map(|(k, v)| {
+                        format!(
+                            "{}:{}",
+                            serde_json::to_string(k).expect("键序列化不失败"),
+                            v.to_compact_string()
+                        )
+                    })
                     .collect();
                 format!("{{{}}}", parts.join(","))
             }
@@ -664,19 +766,27 @@ impl<'de> serde::Deserialize<'de> for OrderedJson {
                 Ok(OrderedJson::Number(v.into()))
             }
             fn visit_f64<E>(self, v: f64) -> Result<OrderedJson, E> {
-                Ok(serde_json::Number::from_f64(v).map(OrderedJson::Number).unwrap_or(OrderedJson::Null))
+                Ok(serde_json::Number::from_f64(v)
+                    .map(OrderedJson::Number)
+                    .unwrap_or(OrderedJson::Null))
             }
             fn visit_str<E>(self, v: &str) -> Result<OrderedJson, E> {
                 Ok(OrderedJson::String(v.to_string()))
             }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<OrderedJson, A::Error> {
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<OrderedJson, A::Error> {
                 let mut items = Vec::new();
                 while let Some(item) = seq.next_element()? {
                     items.push(item);
                 }
                 Ok(OrderedJson::Array(items))
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<OrderedJson, A::Error> {
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OrderedJson, A::Error> {
                 let mut entries = Vec::new();
                 while let Some((k, v)) = map.next_entry::<String, OrderedJson>()? {
                     entries.push((k, v));
@@ -718,5 +828,9 @@ pub fn sanitize_time_json_for_display(time_json: &str) -> String {
         }
         out_rows.push(OrderedJson::Object(new_entries));
     }
-    if changed { OrderedJson::Array(out_rows).to_compact_string() } else { time_json.to_string() }
+    if changed {
+        OrderedJson::Array(out_rows).to_compact_string()
+    } else {
+        time_json.to_string()
+    }
 }

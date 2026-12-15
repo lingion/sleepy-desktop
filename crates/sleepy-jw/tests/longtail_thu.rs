@@ -23,7 +23,11 @@ fn fixture() -> String {
 
 fn thu_courses(source: &str) -> Vec<Course> {
     let out = parser_for("thu", source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some("thu")).0, "selectBest thu");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some("thu")).0,
+        "selectBest thu"
+    );
     assert!(candidate_types().contains(&"thu"));
     out.courses
 }
@@ -36,7 +40,10 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
                 continue;
             }
             for n in c.start_node..=c.end_node {
-                out.push(format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, n, w));
+                out.push(format!(
+                    "{}|{}|{}|{}|{}|{}",
+                    c.name, c.teacher, c.room, c.day, n, w
+                ));
             }
         }
     }
@@ -44,7 +51,14 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
     out
 }
 
-fn expected(name: &str, teacher: &str, room: &str, day: i32, nodes: &[i32], weeks: &[i32]) -> Vec<String> {
+fn expected(
+    name: &str,
+    teacher: &str,
+    room: &str,
+    day: i32,
+    nodes: &[i32],
+    weeks: &[i32],
+) -> Vec<String> {
     let mut out = Vec::new();
     for w in weeks {
         for n in nodes {
@@ -56,7 +70,15 @@ fn expected(name: &str, teacher: &str, room: &str, day: i32, nodes: &[i32], week
 }
 
 /// JwThuScriptParserTest.normal(:8-16)。
-fn normal_script(name: &str, weeks: &str, big: i32, day: i32, id: &str, room: &str, teacher: &str) -> String {
+fn normal_script(
+    name: &str,
+    weeks: &str,
+    big: i32,
+    day: i32,
+    id: &str,
+    room: &str,
+    teacher: &str,
+) -> String {
     format!(
         "strHTML += \"<a class='mainHref' href='page?x=1234567890;{id}'>\";\n\
          strHTML += \"<b>{name}</b>\";\n\
@@ -164,31 +186,75 @@ fn thu_parses_five_courses_exact_fields() {
     let math = courses.iter().find(|c| c.name == "高等数学").unwrap();
     assert_eq!(
         (1, 1, 2, 1, 8, 0),
-        (math.day, math.start_node, math.end_node, math.start_week, math.end_week, math.course_type)
+        (
+            math.day,
+            math.start_node,
+            math.end_node,
+            math.start_week,
+            math.end_week,
+            math.course_type
+        )
     );
-    assert_eq!(("张三", "六教6A201"), (math.teacher.as_str(), math.room.as_str()));
+    assert_eq!(
+        ("张三", "六教6A201"),
+        (math.teacher.as_str(), math.room.as_str())
+    );
     let phys = courses.iter().find(|c| c.name == "大学物理").unwrap();
     assert_eq!(
         (3, 3, 5, 1, 16, 0),
-        (phys.day, phys.start_node, phys.end_node, phys.start_week, phys.end_week, phys.course_type)
+        (
+            phys.day,
+            phys.start_node,
+            phys.end_node,
+            phys.start_week,
+            phys.end_week,
+            phys.course_type
+        )
     );
-    assert_eq!(("李四", "主楼401"), (phys.teacher.as_str(), phys.room.as_str()));
+    assert_eq!(
+        ("李四", "主楼401"),
+        (phys.teacher.as_str(), phys.room.as_str())
+    );
     let eng = courses.iter().find(|c| c.name == "英语").unwrap();
     assert_eq!(
         (5, 10, 11, 1, 16, 1),
-        (eng.day, eng.start_node, eng.end_node, eng.start_week, eng.end_week, eng.course_type)
+        (
+            eng.day,
+            eng.start_node,
+            eng.end_node,
+            eng.start_week,
+            eng.end_week,
+            eng.course_type
+        )
     );
-    assert_eq!(("王五", "三教305"), (eng.teacher.as_str(), eng.room.as_str()));
+    assert_eq!(
+        ("王五", "三教305"),
+        (eng.teacher.as_str(), eng.room.as_str())
+    );
     let pe = courses.iter().find(|c| c.name == "体育").unwrap();
     assert_eq!(
         (2, 6, 7, 2, 16, 2),
-        (pe.day, pe.start_node, pe.end_node, pe.start_week, pe.end_week, pe.course_type)
+        (
+            pe.day,
+            pe.start_node,
+            pe.end_node,
+            pe.start_week,
+            pe.end_week,
+            pe.course_type
+        )
     );
     assert_eq!(("赵六", "操场"), (pe.teacher.as_str(), pe.room.as_str()));
     let ds = courses.iter().find(|c| c.name == "数据结构").unwrap();
     assert_eq!(
         (4, 6, 7, 3, 15, 1),
-        (ds.day, ds.start_node, ds.end_node, ds.start_week, ds.end_week, ds.course_type)
+        (
+            ds.day,
+            ds.start_node,
+            ds.end_node,
+            ds.start_week,
+            ds.end_week,
+            ds.course_type
+        )
     );
     assert_eq!(("孙七", "主楼510"), (ds.teacher.as_str(), ds.room.as_str()));
 }
@@ -207,7 +273,10 @@ fn thu_sample_high_confidence_anchor_features() {
         "thu:xktype-必修/限选/任选",
         "thu:week-text-grammar",
     ] {
-        assert!(out.matched_features.iter().any(|f| f == anchor), "缺少 {anchor}");
+        assert!(
+            out.matched_features.iter().any(|f| f == anchor),
+            "缺少 {anchor}"
+        );
     }
 }
 
@@ -226,7 +295,10 @@ fn thu_login_only_guard_feature() {
     let out = parser_for("thu", html).unwrap();
     assert!(out.courses.is_empty());
     assert_eq!(0, out.confidence);
-    assert!(out.matched_features.iter().any(|f| f == "guard:login-only-no-setInitValue"));
+    assert!(out
+        .matched_features
+        .iter()
+        .any(|f| f == "guard:login-only-no-setInitValue"));
 }
 
 // 基线: registry routes thu type to JwThuparser(parser_for 三锁替代)。
@@ -241,7 +313,10 @@ fn thu_registry_routes_thu_type() {
 fn thu_select_best_declared_five_courses() {
     let (courses, attempts) = select_best(&fixture(), Some("thu"));
     assert_eq!(5, courses.len());
-    let attempt = attempts.iter().find(|a| a.ty.as_deref() == Some("thu")).expect("thu attempt");
+    let attempt = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("thu"))
+        .expect("thu attempt");
     assert_eq!(5, attempt.course_count);
     assert!(attempt.confidence >= 80);
 }
@@ -250,13 +325,19 @@ fn thu_select_best_declared_five_courses() {
 // schools.json 段落地; FrameSnapshot/FrameTraversalTree/detectProtocolFromUrl 宿主层记档。
 #[test]
 fn thu_schools_json_tsinghua_entry() {
-    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json")).expect("schools.json");
-    let school = schools.iter().find(|s| s.name == "清华大学").expect("清华大学");
+    let schools = sleepy_jw::catalog::parse_schools_json(include_str!("../assets/schools.json"))
+        .expect("schools.json");
+    let school = schools
+        .iter()
+        .find(|s| s.name == "清华大学")
+        .expect("清华大学");
     assert_eq!(Some("thu"), school.ty.as_deref());
     assert_eq!("https://zhjwxk.cic.tsinghua.edu.cn/", school.url);
     let courses = thu_courses(&fixture());
     assert_eq!(5, courses.len());
-    assert!(courses.iter().all(|c| (1..=7).contains(&c.day) && c.start_node >= 1 && c.end_node >= c.start_node));
+    assert!(courses
+        .iter()
+        .all(|c| (1..=7).contains(&c.day) && c.start_node >= 1 && c.end_node >= c.start_node));
 }
 
 // 基线: login and unrelated scripts do not enter thu capture —
@@ -286,7 +367,10 @@ fn thu_c2_without_schedule_no_monday_placeholder() {
     assert!(courses.is_empty());
     assert_eq!(1, skipped);
     let out = parser_for("thu", c2).unwrap();
-    assert!(out.matched_features.iter().any(|f| f == "thu:skipped-unsupported=1"));
+    assert!(out
+        .matched_features
+        .iter()
+        .any(|f| f == "thu:skipped-unsupported=1"));
 }
 
 // 基线: registry reports skipped C2 in mixed timetable。
@@ -296,8 +380,14 @@ fn thu_registry_reports_skipped_c2_mixed() {
     let html = fixture().replace("Event.observe(window", &format!("{c2}Event.observe(window"));
     let (courses, attempts) = select_best(&html, Some("thu"));
     assert_eq!(5, courses.len());
-    let attempt = attempts.iter().find(|a| a.ty.as_deref() == Some("thu")).unwrap();
-    assert!(attempt.matched_features.iter().any(|f| f == "thu:skipped-unsupported=1"));
+    let attempt = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("thu"))
+        .unwrap();
+    assert!(attempt
+        .matched_features
+        .iter()
+        .any(|f| f == "thu:skipped-unsupported=1"));
 }
 
 // 基线: missing room does not consume next course。
@@ -307,8 +397,14 @@ fn thu_missing_room_does_not_consume_next() {
     assert!(!html.contains("六教6A201"));
     let courses = thu_courses(&html);
     assert_eq!(5, courses.len());
-    assert_eq!("", courses.iter().find(|c| c.name == "高等数学").unwrap().room);
-    assert_eq!("主楼401", courses.iter().find(|c| c.name == "大学物理").unwrap().room);
+    assert_eq!(
+        "",
+        courses.iter().find(|c| c.name == "高等数学").unwrap().room
+    );
+    assert_eq!(
+        "主楼401",
+        courses.iter().find(|c| c.name == "大学物理").unwrap().room
+    );
 }
 
 // 基线: incomplete course cannot swallow following course。
@@ -350,16 +446,28 @@ fn thu_invalid_week_ranges_skipped_and_counted() {
 #[test]
 fn thu_script_sparse_weeks_decimal_names_notes_no_credit() {
     let meta = "var gridColumns = [\"课程名\",\"任课教师\",\"选课文字说明\"];\n            var gridData = [[\"分析2\",\"备选教师\",\"限选, 实验[甲]\"]];";
-    let source = script_html(&normal_script("分析2", "第1,3-4周", 2, 3, "12345678", "A", "王"), meta);
+    let source = script_html(
+        &normal_script("分析2", "第1,3-4周", 2, 3, "12345678", "A", "王"),
+        meta,
+    );
     let actual = thu_script::generate(&source, None);
     assert_eq!(
         vec![
-            noted(Course::new("分析2", "A", "王", 3, 3, 5, 1, 1), "限选, 实验[甲]"),
-            noted(Course::new("分析2", "A", "王", 3, 3, 5, 3, 4), "限选, 实验[甲]"),
+            noted(
+                Course::new("分析2", "A", "王", 3, 3, 5, 1, 1),
+                "限选, 实验[甲]"
+            ),
+            noted(
+                Course::new("分析2", "A", "王", 3, 3, 5, 3, 4),
+                "限选, 实验[甲]"
+            ),
         ],
         actual
     );
-    assert_eq!(expected("分析2", "王", "A", 3, &[3, 4, 5], &[1, 3, 4]), occurrences(&actual));
+    assert_eq!(
+        expected("分析2", "王", "A", 3, &[3, 4, 5], &[1, 3, 4]),
+        occurrences(&actual)
+    );
     assert!(actual.iter().all(|c| c.credit == 0.0));
 }
 
@@ -373,13 +481,20 @@ fn thu_script_special_course_clocks_note_teacher() {
         .iter()
         .map(|w| {
             noted(
-                clocked(Course::new("实验2", "理科楼(北大)", "李, 陈", 7, 1, 2, *w, *w), "08:05", "09:40"),
+                clocked(
+                    Course::new("实验2", "理科楼(北大)", "李, 陈", 7, 1, 2, *w, *w),
+                    "08:05",
+                    "09:40",
+                ),
                 "北大教辅, 必选",
             )
         })
         .collect();
     assert_eq!(want, actual);
-    assert_eq!(expected("实验2", "李, 陈", "理科楼(北大)", 7, &[1, 2], &[2, 5]), occurrences(&actual));
+    assert_eq!(
+        expected("实验2", "李, 陈", "理科楼(北大)", 7, &[1, 2], &[2, 5]),
+        occurrences(&actual)
+    );
 }
 
 // 基线: semester rescheduling moves exact original occurrence and suppresses holiday replacement。
@@ -418,12 +533,39 @@ fn thu_script_week_count_whole_semester_markers() {
         normal_script("单周课", "单周", 4, 4, "12345678", "A", "王")
     );
     let actual = thu_script::generate(&script_html(&body, ""), Some(r#"{"weekCount":18}"#));
-    assert_eq!(Course::new("全学期", "A", "王", 6, 12, 14, 1, 18), actual[0]);
+    assert_eq!(
+        Course::new("全学期", "A", "王", 6, 12, 14, 1, 18),
+        actual[0]
+    );
     assert_eq!(Course::new("后半", "A", "王", 5, 10, 11, 9, 18), actual[1]);
-    assert_eq!(vec![typed(Course::new("单周课", "A", "王", 4, 8, 9, 1, 18), 1)], actual[2..].to_vec());
-    let mut want = expected("全学期", "王", "A", 6, &[12, 13, 14], &(1..=18).collect::<Vec<_>>());
-    want.extend(expected("后半", "王", "A", 5, &[10, 11], &(9..=18).collect::<Vec<_>>()));
-    want.extend(expected("单周课", "王", "A", 4, &[8, 9], &(1..=17).step_by(2).collect::<Vec<_>>()));
+    assert_eq!(
+        vec![typed(Course::new("单周课", "A", "王", 4, 8, 9, 1, 18), 1)],
+        actual[2..].to_vec()
+    );
+    let mut want = expected(
+        "全学期",
+        "王",
+        "A",
+        6,
+        &[12, 13, 14],
+        &(1..=18).collect::<Vec<_>>(),
+    );
+    want.extend(expected(
+        "后半",
+        "王",
+        "A",
+        5,
+        &[10, 11],
+        &(9..=18).collect::<Vec<_>>(),
+    ));
+    want.extend(expected(
+        "单周课",
+        "王",
+        "A",
+        4,
+        &[8, 9],
+        &(1..=17).step_by(2).collect::<Vec<_>>(),
+    ));
     want.sort();
     assert_eq!(want, occurrences(&actual));
 }
@@ -431,15 +573,24 @@ fn thu_script_week_count_whole_semester_markers() {
 // 基线: unknown weeks malformed semester and invalid clocks do not create records。
 #[test]
 fn thu_script_unknown_weeks_malformed_semester_invalid_clocks() {
-    let unknown = script_html(&normal_script("未知", "待定", 2, 3, "12345678", "A", "王"), "");
+    let unknown = script_html(
+        &normal_script("未知", "待定", 2, 3, "12345678", "A", "王"),
+        "",
+    );
     assert!(thu_script::generate(&unknown, None).is_empty());
-    let known = script_html(&normal_script("已知", "第5周", 2, 3, "12345678", "A", "王"), "");
+    let known = script_html(
+        &normal_script("已知", "第5周", 2, 3, "12345678", "A", "王"),
+        "",
+    );
     for json in [
         r#"{"weekCount":2.5}"#,
         r#"{"reschedule":[[1,1,2]]}"#,
         r#"{"reschedule":[[1,1,2,7],[1,1,3,7]]}"#,
     ] {
-        assert!(thu_script::generate(&known, Some(json)).is_empty(), "{json}");
+        assert!(
+            thu_script::generate(&known, Some(json)).is_empty(),
+            "{json}"
+        );
     }
     let bad = "strHTML = \"<a class='blue_red_none'><b><font color='blue'>坏时间</font></b></a><font color='blue'>本校(A；第5周；时间：10:00-9:00)</font>\";\n            document.getElementById('a1_1').innerHTML += strHTML;";
     assert!(thu_script::generate(&script_html(bad, ""), None).is_empty());
@@ -459,8 +610,14 @@ fn thu_script_comments_and_missing_fields_no_steal() {
         "",
     );
     let actual = thu_script::generate(&source, None);
-    assert_eq!(vec![Course::new("保留2", "http://room", "李", 2, 1, 2, 5, 5)], actual);
-    assert_eq!(expected("保留2", "李", "http://room", 2, &[1, 2], &[5]), occurrences(&actual));
+    assert_eq!(
+        vec![Course::new("保留2", "http://room", "李", 2, 1, 2, 5, 5)],
+        actual
+    );
+    assert_eq!(
+        expected("保留2", "李", "http://room", 2, &[1, 2], &[5]),
+        occurrences(&actual)
+    );
 }
 
 // ---- C. JwThuIntegrationTest ----
@@ -521,14 +678,20 @@ fn thu_integ_wrapper_keeps_diagnostics_and_fixture() {
     let out = parser_for("thu", &fixture()).unwrap();
     assert_eq!(5, out.courses.len());
     assert!(out.confidence >= 80);
-    assert!(out.matched_features.iter().any(|f| f == "thu:week-text-grammar"));
+    assert!(out
+        .matched_features
+        .iter()
+        .any(|f| f == "thu:week-text-grammar"));
     let special = "strHTML = \"<a class='blue_red_none' href='/x?p_id=ABCDEFG1'><b><font color='blue'>缺失详情</font></b></a><font color='blue'>北大</font>\";\ngetElementById('a1_1').innerHTML += strHTML;";
     let invalid = integ_html(special, "");
     let (courses, skipped) = thu::generate_counted(&invalid);
     assert!(courses.is_empty());
     assert_eq!(1, skipped);
     let out = parser_for("thu", &invalid).unwrap();
-    assert!(out.matched_features.iter().any(|f| f == "thu:skipped-unsupported=1"));
+    assert!(out
+        .matched_features
+        .iter()
+        .any(|f| f == "thu:skipped-unsupported=1"));
 }
 
 // 基线: sameNameMetadataDoesNotOverwriteOtherClass。
@@ -584,7 +747,11 @@ fn thu_capture_url_and_envelope_courses() {
 // 基线: capturedCalendarSurvivesRegistryStaticAndDraftWithItsWeekCount。
 #[test]
 fn thu_capture_survives_registry_static_week_count() {
-    let payload = cap::wrap(&capture_html("2026-2027-1"), r#"{"weekCount":18,"reschedule":[[1,1,2,7],[3,1]]}"#).unwrap();
+    let payload = cap::wrap(
+        &capture_html("2026-2027-1"),
+        r#"{"weekCount":18,"reschedule":[[1,1,2,7],[3,1]]}"#,
+    )
+    .unwrap();
     assert_eq!(
         vec![
             Course::new("清华课程", "主楼", "王老师", 1, 1, 2, 2, 2),
@@ -594,7 +761,10 @@ fn thu_capture_survives_registry_static_week_count() {
         thu_courses(&payload)
     );
     assert_eq!(18, resolve_week_count(&payload, Some("thu"), ""));
-    let wrong = payload.replace("\"semester\":\"2026-2027-1\"", "\"semester\":\"2026-2027-2\"");
+    let wrong = payload.replace(
+        "\"semester\":\"2026-2027-1\"",
+        "\"semester\":\"2026-2027-2\"",
+    );
     assert_ne!(wrong, payload, "envelope 序列化含学期字段");
     assert!(select_best(&wrong, Some("thu")).0.is_empty());
     assert_eq!(0, resolve_week_count(&wrong, Some("thu"), ""));
@@ -607,7 +777,10 @@ fn thu_capture_changed_semester_malformed_envelope_rejected() {
     let courses = thu_courses(&valid);
     assert_eq!(1, courses.len());
     assert_eq!(18, courses[0].end_week);
-    let wrong_semester = valid.replace("\"semester\":\"2026-2027-1\"", "\"semester\":\"2026-2027-2\"");
+    let wrong_semester = valid.replace(
+        "\"semester\":\"2026-2027-1\"",
+        "\"semester\":\"2026-2027-2\"",
+    );
     let zero_count = valid.replace("\"weekCount\":18", "\"weekCount\":0");
     let string_flag = valid.replace("\"sleepyThuCapture\":true", "\"sleepyThuCapture\":\"true\"");
     for raw in [&wrong_semester, &zero_count, &string_flag] {
@@ -642,7 +815,11 @@ fn thu_binding_renamed_metadata_special_clocks() {
         .iter()
         .map(|w| {
             noted(
-                clocked(Course::new("实验", "A楼(北大)", "李, 陈", 7, 1, 2, *w, *w), "08:05", "09:40"),
+                clocked(
+                    Course::new("实验", "A楼(北大)", "李, 陈", 7, 1, 2, *w, *w),
+                    "08:05",
+                    "09:40",
+                ),
                 "必选, 甲[班]",
             )
         })
@@ -653,8 +830,10 @@ fn thu_binding_renamed_metadata_special_clocks() {
 // 基线: unrelated semicolon strings do not enter renamed details。
 #[test]
 fn thu_binding_unrelated_semicolon_strings_excluded() {
-    let source = renamed(&binding_html(&binding_normal()))
-        .replace("details += \"；A楼\";", "noise += \"；无关地点\"; details += \"；A楼\";");
+    let source = renamed(&binding_html(&binding_normal())).replace(
+        "details += \"；A楼\";",
+        "noise += \"；无关地点\"; details += \"；A楼\";",
+    );
     assert_eq!(
         thu_courses(&binding_html(&binding_normal())),
         thu_courses(&source)
@@ -670,7 +849,11 @@ fn thu_binding_renamed_inherited_course_fields() {
     ));
     let want: Vec<Course> = [3, 4]
         .iter()
-        .flat_map(|day| [1, 3].iter().map(move |w| Course::new("数学", "A楼", "王", *day, 3, 5, *w, *w)))
+        .flat_map(|day| {
+            [1, 3]
+                .iter()
+                .map(move |w| Course::new("数学", "A楼", "王", *day, 3, 5, *w, *w))
+        })
         .collect();
     assert_eq!(want, thu_courses(&renamed(&source)));
 }
@@ -691,8 +874,15 @@ fn thu_binding_separate_scripts_cannot_complete() {
 fn thu_binding_quoted_commented_examples_no_courses() {
     let body = renamed(&binding_normal());
     let quoted = serde_json::to_string(&body).unwrap();
-    for text in [format!("/*{body}*/"), format!("const example={quoted};"), format!("const example=`{body}`;")] {
-        assert!(thu_courses(&format!("<script>{text}</script>")).is_empty(), "{text}");
+    for text in [
+        format!("/*{body}*/"),
+        format!("const example={quoted};"),
+        format!("const example=`{body}`;"),
+    ] {
+        assert!(
+            thu_courses(&format!("<script>{text}</script>")).is_empty(),
+            "{text}"
+        );
     }
 }
 
@@ -702,8 +892,14 @@ fn thu_binding_unrelated_arrays_keep_metadata() {
     let special = "courseMarkup=\"<a class='blue_red_none' href='page?p_id=ABCDEFG1'><b><font color='blue'>实验</font></b></a><font color='blue'>北大(A楼；第2周)</font>\";\n            document.getElementById('a1_7').innerHTML += courseMarkup;";
     let metadata = "const headings=[\"课程名\",\"任课教师\",\"选课文字说明\"];\n            const records=[[\"实验\",\"李老师\",\"必选说明\"]];";
     let noise = "const unrelated=[[\"菜单\",\"无关教师\",\"无关说明\"]];";
-    let want = vec![noted(Course::new("实验", "A楼(北大)", "李老师", 7, 1, 2, 2, 2), "必选说明")];
-    for body in [format!("{noise}{metadata}{special}"), format!("{metadata}{noise}{special}")] {
+    let want = vec![noted(
+        Course::new("实验", "A楼(北大)", "李老师", 7, 1, 2, 2, 2),
+        "必选说明",
+    )];
+    for body in [
+        format!("{noise}{metadata}{special}"),
+        format!("{metadata}{noise}{special}"),
+    ] {
         assert_eq!(want, thu_courses(&binding_html(&body)));
     }
 }
@@ -713,7 +909,10 @@ fn thu_binding_unrelated_arrays_keep_metadata() {
 fn thu_binding_unrelated_heading_schema_not_selected() {
     let body = "const menuHeadings=[\"编号\",\"课程名\"];\n            const menuRows=[[\"课程列表\",\"无关\"]];\n            const headings=[\"任课教师\",\"选课文字说明\",\"课程名\"];\n            const records=[[\"李老师\",\"必选说明\",\"实验\"]];\n            courseMarkup=\"<a class='blue_red_none' href='page?p_id=ABCDEFG1'><b><font color='blue'>实验</font></b></a><font color='blue'>北大(A楼；第2周)</font>\";\n            document.getElementById('a1_7').innerHTML += courseMarkup;";
     assert_eq!(
-        vec![noted(Course::new("实验", "A楼(北大)", "李老师", 7, 1, 2, 2, 2), "必选说明")],
+        vec![noted(
+            Course::new("实验", "A楼(北大)", "李老师", 7, 1, 2, 2, 2),
+            "必选说明"
+        )],
         thu_courses(&binding_html(body))
     );
 }

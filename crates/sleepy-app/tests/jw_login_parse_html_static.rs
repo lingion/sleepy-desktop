@@ -34,10 +34,15 @@ fn android_parse_static_scau_override_redirects_qz_zf_zf1() {
     let expected = sleepy_jw::parsers::scau::parse_element_ui_strategy(&html);
     assert_eq!(2, expected.len(), "override 谓词非空");
     for ty in ["qz", "zf", "zf_1"] {
-        let (courses, attempts) = parse_html_static(&html, ty).unwrap_or_else(|e| panic!("{ty}: {}", e.message));
+        let (courses, attempts) =
+            parse_html_static(&html, ty).unwrap_or_else(|e| panic!("{ty}: {}", e.message));
         assert_eq!(expected, courses, "{ty} override 课程");
         assert_eq!(1, attempts.len());
-        assert_eq!(Some("scau".to_string()), attempts[0].ty, "{ty} override attempts.type");
+        assert_eq!(
+            Some("scau".to_string()),
+            attempts[0].ty,
+            "{ty} override attempts.type"
+        );
         assert_eq!("JwScauParser", attempts[0].parser_name);
         assert_eq!(2, attempts[0].course_count);
         assert_eq!(None, attempts[0].exception);
@@ -50,7 +55,10 @@ fn android_parse_static_scau_override_requires_both_anchors_and_strategy() {
     // 缺 el-table__body-wrapper 锚 → 不改判, 声明 qz 走原路 (无 kbtable → NoTable)。
     let no_wrapper = html.replace("el-table__body-wrapper", "plain-wrapper");
     let err = parse_html_static(&no_wrapper, "qz").unwrap_err();
-    assert_eq!("页面缺少 #kbtable，可能未到达课表页/选错教务类型", err.message);
+    assert_eq!(
+        "页面缺少 #kbtable，可能未到达课表页/选错教务类型",
+        err.message
+    );
     // 双锚在但 strategy 空 → 不改判; 老正方无 Table1 返回空课程 (不抛, 基线
     // JwOldZfParser 语义, 只有 qz 系缺 #kbtable 才抛 NO_TABLE_CONTAINER_MARKER)。
     let empty_strategy = "<div class='el-table__body-wrapper'><table class='el-table__body'><tbody><tr><td>1-2节</td><td>无结构</td></tr></tbody></table></div>";
@@ -119,7 +127,10 @@ fn android_parse_static_unknown_type_wraps_none_attempt() {
 fn android_parse_static_qz_missing_kbtable_bubbles_no_table_marker() {
     for ty in ["qz", "qz_fspt", "qz_2017"] {
         let err = parse_html_static("<html><body>无表</body></html>", ty).unwrap_err();
-        assert_eq!("页面缺少 #kbtable，可能未到达课表页/选错教务类型", err.message, "{ty}");
+        assert_eq!(
+            "页面缺少 #kbtable，可能未到达课表页/选错教务类型", err.message,
+            "{ty}"
+        );
         let a = &err.attempts[0];
         assert_eq!("JwQzParser", a.parser_name, "{ty}");
         assert_eq!(Some("qz".to_string()), a.ty, "{ty}");
@@ -179,25 +190,51 @@ fn android_parse_static_zf_string_index_exception_keeps_full_message_within_take
     let err = parse_html_static(html, "zf").unwrap_err();
     let a = &err.attempts[0];
     let exception = a.exception.as_deref().unwrap();
-    assert!(exception.starts_with("StringIndexOutOfBoundsException: begin -1, end 0, length "), "{exception}");
+    assert!(
+        exception.starts_with("StringIndexOutOfBoundsException: begin -1, end 0, length "),
+        "{exception}"
+    );
     // length 尾数不得被截: 整体 = 前缀 + message, message 全长 < 60。
-    let body = exception.strip_prefix("StringIndexOutOfBoundsException: ").unwrap();
+    let body = exception
+        .strip_prefix("StringIndexOutOfBoundsException: ")
+        .unwrap();
     assert!(body.chars().count() < 60);
-    assert!(body.chars().last().unwrap().is_ascii_digit(), "尾数字符保留: {body}");
+    assert!(
+        body.chars().last().unwrap().is_ascii_digit(),
+        "尾数字符保留: {body}"
+    );
     assert_eq!(format!("parser 解析异常: {exception}"), err.message);
 }
 
 #[test]
 fn android_parse_static_qz_app_bad_json_wraps_json_decoding_exception() {
     let err = parse_html_static("{bad json", "qz_app").unwrap_err();
-    assert!(err.message.starts_with("parser 解析异常: JsonDecodingException: "), "{}", err.message);
+    assert!(
+        err.message
+            .starts_with("parser 解析异常: JsonDecodingException: "),
+        "{}",
+        err.message
+    );
     let a = &err.attempts[0];
     assert_eq!(Some("qz_app".to_string()), a.ty);
     assert_eq!(0, a.course_count);
-    assert!(a.exception.as_deref().unwrap().starts_with("JsonDecodingException: "));
+    assert!(a
+        .exception
+        .as_deref()
+        .unwrap()
+        .starts_with("JsonDecodingException: "));
     // take(60): exception 串长度不超过 "JsonDecodingException: " + 60 字符。
-    let suffix = a.exception.as_deref().unwrap().strip_prefix("JsonDecodingException: ").unwrap();
-    assert!(suffix.chars().count() <= 60, "take(60) 越界: {}", suffix.chars().count());
+    let suffix = a
+        .exception
+        .as_deref()
+        .unwrap()
+        .strip_prefix("JsonDecodingException: ")
+        .unwrap();
+    assert!(
+        suffix.chars().count() <= 60,
+        "take(60) 越界: {}",
+        suffix.chars().count()
+    );
 }
 
 // ---------- 成功路径 attempts 组装 (:278-289) ----------
@@ -213,7 +250,10 @@ fn android_parse_static_cf_success_attempt_carries_diag_confidence_features() {
     assert_eq!(Some("cf".to_string()), a.ty);
     assert_eq!(2, a.course_count);
     assert_eq!(sleepy_jw::parsers::cf::confidence(&html), a.confidence);
-    assert_eq!(sleepy_jw::parsers::cf::matched_features(&html), a.matched_features);
+    assert_eq!(
+        sleepy_jw::parsers::cf::matched_features(&html),
+        a.matched_features
+    );
     assert_eq!(None, a.exception);
 }
 
@@ -235,7 +275,8 @@ fn declared_samples() -> Vec<(&'static str, String)> {
 #[test]
 fn android_parse_static_declared_capture_samples_nonempty() {
     for (ty, html) in declared_samples() {
-        let (courses, _) = parse_html_static(&html, ty).unwrap_or_else(|e| panic!("{ty}: {}", e.message));
+        let (courses, _) =
+            parse_html_static(&html, ty).unwrap_or_else(|e| panic!("{ty}: {}", e.message));
         assert!(!courses.is_empty(), "{ty} parseHtmlStatic 非空");
     }
 }
@@ -254,12 +295,22 @@ fn android_parse_static_gdut_typical_matches_direct_parser() {
 fn android_parse_static_gdut_ruc_shcc_shared_schema_declarations() {
     // 基线 :131-151 shared schema extraction (parseHtmlStatic 腿)。
     let sources: Vec<(&str, &str, &str)> = vec![
-        ("ruc", "data", r#"{"schoolHours":["08:00~08:45"],"course":[{"title":"课程甲","week":"1","start":"1","quittingTime":"1","weekly":"1周"}]}"#),
-        ("shcc", "ypData", r#"[{"kcS":"课程甲","js":"张(1-2)","jsmc":"A","xqj":3,"djj":5,"skcd":2}]"#),
+        (
+            "ruc",
+            "data",
+            r#"{"schoolHours":["08:00~08:45"],"course":[{"title":"课程甲","week":"1","start":"1","quittingTime":"1","weekly":"1周"}]}"#,
+        ),
+        (
+            "shcc",
+            "ypData",
+            r#"[{"kcS":"课程甲","js":"张(1-2)","jsmc":"A","xqj":3,"djj":5,"skcd":2}]"#,
+        ),
     ];
     for (ty, original_name, data) in sources {
         let original = format!("<script>var {original_name}={data};</script>");
-        let expected = sleepy_jw::registry::parser_for(ty, &original).unwrap().courses;
+        let expected = sleepy_jw::registry::parser_for(ty, &original)
+            .unwrap()
+            .courses;
         assert!(!expected.is_empty(), "{ty} 原声明非空");
         for declaration in ["var A", "let B", "const anyName", "window.payload"] {
             let html = format!("<script>{declaration}={data};</script>");
@@ -279,8 +330,26 @@ fn android_parse_static_gdut_full_semester_preserves_every_course() {
         Course::new("大学物理(2)", "教室02", "教师03", 1, 3, 4, 1, 5),
         Course::new("大学物理(2)", "教室02", "教师03", 1, 3, 4, 7, 19),
         Course::new("大学物理(2)", "教室02", "教师03", 3, 3, 4, 1, 14),
-        Course::new("大学物理实验(2)", "教室03,教室04,教室05,教室06,教室07", "教师04,教师05,教师06,教师07,教师08,教师09,教师10", 5, 3, 5, 1, 4),
-        Course::new("大学物理实验(2)", "教室03,教室04,教室05,教室06,教室07", "教师04,教师05,教师06,教师07,教师08,教师09,教师10", 5, 3, 5, 6, 9),
+        Course::new(
+            "大学物理实验(2)",
+            "教室03,教室04,教室05,教室06,教室07",
+            "教师04,教师05,教师06,教师07,教师08,教师09,教师10",
+            5,
+            3,
+            5,
+            1,
+            4,
+        ),
+        Course::new(
+            "大学物理实验(2)",
+            "教室03,教室04,教室05,教室06,教室07",
+            "教师04,教师05,教师06,教师07,教师08,教师09,教师10",
+            5,
+            3,
+            5,
+            6,
+            9,
+        ),
         Course::new("电路", "教室08", "教师11", 3, 1, 2, 1, 19),
         Course::new("电路", "教室09", "教师11", 4, 1, 2, 1, 4),
         Course::new("电路", "教室10", "教师11", 5, 1, 2, 1, 3),
@@ -290,7 +359,16 @@ fn android_parse_static_gdut_full_semester_preserves_every_course() {
         Course::new("电路实验", "教室12", "教师12", 4, 11, 12, 7, 7),
         Course::new("电路实验", "教室12", "教师12", 4, 10, 12, 3, 4),
         Course::new("电路实验", "教室12", "教师12", 4, 10, 12, 17, 17),
-        Course::new("大学美育(2)", "教室13", "教师13,教师14,教师15", 6, 6, 8, 7, 14),
+        Course::new(
+            "大学美育(2)",
+            "教室13",
+            "教师13,教师14,教师15",
+            6,
+            6,
+            8,
+            7,
+            14,
+        ),
         Course::new("概率论与数理统计", "教室01", "教师16", 1, 6, 7, 7, 10),
         Course::new("概率论与数理统计", "教室14", "教师16", 2, 6, 7, 1, 5),
         Course::new("概率论与数理统计", "教室14", "教师16", 2, 6, 7, 7, 17),
@@ -325,6 +403,9 @@ fn android_parse_static_gdut_full_semester_preserves_every_course() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(16, names.len());
-    let sum: i32 = courses.iter().map(|c| (c.end_week - c.start_week + 1) * (c.end_node - c.start_node + 1)).sum();
+    let sum: i32 = courses
+        .iter()
+        .map(|c| (c.end_week - c.start_week + 1) * (c.end_node - c.start_node + 1))
+        .sum();
     assert_eq!(503, sum);
 }

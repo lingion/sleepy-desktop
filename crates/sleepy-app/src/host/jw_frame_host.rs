@@ -19,8 +19,8 @@
 
 use crate::jw_login::frames::{
     capture_script, capture_with_retry_step, select_best_frame, unwrap_capture_response,
-    webview_no_response_result, FrameCaptureResult, FrameCaptureStatus, FrameParsers,
-    RetryAction, CAPTURE_MAX_DEPTH, CAPTURE_RETRY_INTERVAL_MS,
+    webview_no_response_result, FrameCaptureResult, FrameCaptureStatus, FrameParsers, RetryAction,
+    CAPTURE_MAX_DEPTH, CAPTURE_RETRY_INTERVAL_MS,
 };
 use crate::render::strings::resolve_string_locale;
 
@@ -56,9 +56,9 @@ pub fn route_capture_result(
         result.diagnostic_hint.clone()
     };
     match result.status {
-        FrameCaptureStatus::Ok | FrameCaptureStatus::EmptySemester => {
-            FrameHostOutcome::Deliver { html: result.html.clone() }
-        }
+        FrameCaptureStatus::Ok | FrameCaptureStatus::EmptySemester => FrameHostOutcome::Deliver {
+            html: result.html.clone(),
+        },
         _ => FrameHostOutcome::Error { result, hint },
     }
 }

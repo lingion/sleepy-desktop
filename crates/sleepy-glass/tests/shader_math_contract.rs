@@ -71,8 +71,10 @@ fn vogel_disc_spread_is_sqrt_half_step_vogel_radius() {
         let r = (t[0] * t[0] + t[1] * t[1]).sqrt();
         let expected = 2.0f32 * spread;
         // ray 由 f32 复数旋转累乘,|ray| 每步漂 ~1 ULP;64 步累积界 64×eps(相对)。
-        assert!((r - expected).abs() <= 64.0 * f32::EPSILON * expected.max(1.0),
-            "tap {i} radius {r} != {expected}");
+        assert!(
+            (r - expected).abs() <= 64.0 * f32::EPSILON * expected.max(1.0),
+            "tap {i} radius {r} != {expected}"
+        );
     }
     // 首末半径显式锁(Vogel 半开区间 (i+0.5)/N)。
     let r0 = (taps[0][0].powi(2) + taps[0][1].powi(2)).sqrt();
@@ -91,7 +93,10 @@ fn vogel_direction_tracks_analytic_golden_angle_within_ulp_accumulation() {
         // taps 含 spread 半径缩放,先归一化再与解析单位方向点积。
         let len = (taps[i][0] * taps[i][0] + taps[i][1] * taps[i][1]).sqrt();
         let dot = (taps[i][0] * want[0] + taps[i][1] * want[1]) / len;
-        assert!(dot > 1.0 - 1e-5, "tap {i} drifted from analytic golden angle: dot={dot}");
+        assert!(
+            dot > 1.0 - 1e-5,
+            "tap {i} drifted from analytic golden angle: dot={dot}"
+        );
     }
 }
 
@@ -146,7 +151,10 @@ fn rounded_box_normal_known_points() {
     assert_eq!(rounded_box_normal([0.0, -15.0], half, r), [0.0, -1.0]);
     let d = 1.0f32 / 2.0f32.sqrt();
     let n = rounded_box_normal([16.0 + d, 6.0 + d], half, r);
-    assert!((n[0] - d).abs() < 1e-6 && (n[1] - d).abs() < 1e-6, "corner normal {n:?}");
+    assert!(
+        (n[0] - d).abs() < 1e-6 && (n[1] - d).abs() < 1e-6,
+        "corner normal {n:?}"
+    );
     let n = rounded_box_normal([-16.0 - d, -6.0 - d], half, r);
     assert!((n[0] + d).abs() < 1e-6 && (n[1] + d).abs() < 1e-6);
     // 面内中心:q 双负,取 q.x>q.y 轴(agsl 三分支第二支)。

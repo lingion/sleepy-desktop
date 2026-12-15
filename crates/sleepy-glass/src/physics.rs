@@ -52,9 +52,17 @@ impl SpringDescription {
         let mass = 1.0;
         let stiffness = (4.0 * std::f64::consts::PI * std::f64::consts::PI * mass)
             / (duration_sec * duration_sec);
-        let damping_ratio = if bounce > 0.0 { 1.0 - bounce } else { 1.0 / (bounce + 1.0) };
+        let damping_ratio = if bounce > 0.0 {
+            1.0 - bounce
+        } else {
+            1.0 / (bounce + 1.0)
+        };
         let damping = damping_ratio * 2.0 * (mass * stiffness).sqrt();
-        Ok(Self { mass, stiffness, damping })
+        Ok(Self {
+            mass,
+            stiffness,
+            damping,
+        })
     }
 }
 
@@ -67,7 +75,10 @@ pub struct SpringTolerance {
 
 impl Default for SpringTolerance {
     fn default() -> Self {
-        Self { distance: 1e-3, velocity: 1e-3 }
+        Self {
+            distance: 1e-3,
+            velocity: 1e-3,
+        }
     }
 }
 
@@ -127,7 +138,13 @@ pub struct SpringSimulation {
 
 impl SpringSimulation {
     pub fn new(spring: SpringDescription, start: f64, end: f64, initial_velocity: f64) -> Self {
-        Self::with_tolerance(spring, start, end, initial_velocity, SpringTolerance::default())
+        Self::with_tolerance(
+            spring,
+            start,
+            end,
+            initial_velocity,
+            SpringTolerance::default(),
+        )
     }
 
     pub fn with_tolerance(
@@ -165,7 +182,14 @@ impl SpringSimulation {
             let c1 = x0 - c2;
             SpringSolution::Overdamped { r1, r2, c1, c2 }
         };
-        Self { spring, start, end, initial_velocity, tolerance, solution }
+        Self {
+            spring,
+            start,
+            end,
+            initial_velocity,
+            tolerance,
+            solution,
+        }
     }
 
     /// 给定时间 t(秒)下的位置(绝对坐标)。:195
@@ -229,8 +253,7 @@ impl SpringState {
         }
         // Kotlin :234 `target - value` 两操作数均为 Float, 先在 f32 中相减,
         // 再被 Double stiffness 提升为 f64; 先提升再减会少一次 f32 舍入。
-        ((sp.stiffness * (self.target - self.value) as f64
-            - sp.damping * self.velocity as f64)
+        ((sp.stiffness * (self.target - self.value) as f64 - sp.damping * self.velocity as f64)
             / sp.mass) as f32
     }
 
@@ -377,7 +400,7 @@ pub mod dock {
     pub const SHADOW_ROOM: f32 = 8.0; // :377
     pub const HIT_SLOP: f32 = 8.0; // :378
     pub const MAX_ITEM_EXTENT: f32 = 86.0; // :379
-    // iOS 26.5 natural fitting layout keeps a 94pt lens as destinations overlap.
+                                           // iOS 26.5 natural fitting layout keeps a 94pt lens as destinations overlap.
     pub const MIN_LENS_WIDTH: f32 = 94.0; // :381
     pub const FULL_WIDTH_COUNT: i32 = 5; // :382
     pub const ICON_SIZE: f32 = 28.0; // :383
@@ -455,15 +478,27 @@ pub mod dock {
 
     pub fn dock_layout(span: f32, count: i32) -> DockLayout {
         if count <= 1 {
-            return DockLayout { pitch: span - BAR_PADDING * 2.0, lens: span, inset: BAR_PADDING };
+            return DockLayout {
+                pitch: span - BAR_PADDING * 2.0,
+                lens: span,
+                inset: BAR_PADDING,
+            };
         }
         let pitch = (span - BAR_PADDING * 2.0) / count as f32;
         if pitch + BAR_PADDING * 2.0 >= MIN_LENS_WIDTH {
-            return DockLayout { pitch, lens: pitch + BAR_PADDING * 2.0, inset: BAR_PADDING };
+            return DockLayout {
+                pitch,
+                lens: pitch + BAR_PADDING * 2.0,
+                inset: BAR_PADDING,
+            };
         }
         let lens = MIN_LENS_WIDTH.min(span);
         let closed = (span - lens) / (count - 1) as f32;
-        DockLayout { pitch: closed, lens, inset: (lens - closed) / 2.0 }
+        DockLayout {
+            pitch: closed,
+            lens,
+            inset: (lens - closed) / 2.0,
+        }
     }
 
     /// 果冻弹性目标计算 `_wobble`(navigation_dock.dart:974-983)。
@@ -510,7 +545,11 @@ impl BackdropAppearanceHysteresis {
         {
             return Err("thresholds must be finite, ordered and normalized");
         }
-        Ok(Self { enter_light_luma, enter_dark_luma, dark: initial_dark })
+        Ok(Self {
+            enter_light_luma,
+            enter_dark_luma,
+            dark: initial_dark,
+        })
     }
 
     /// 非法或失败样本保持上一次接受的状态(:21-26)。

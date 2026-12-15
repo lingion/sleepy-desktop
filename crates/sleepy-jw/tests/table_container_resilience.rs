@@ -14,7 +14,10 @@ const NOISE: &str = "<table id='menu'><tr><td>菜单</td><td>公告</td></tr></t
 fn rows(cells: &[&str]) -> String {
     format!(
         "<tr>{}</tr>",
-        cells.iter().map(|c| format!("<td>{c}</td>")).collect::<String>()
+        cells
+            .iter()
+            .map(|c| format!("<td>{c}</td>"))
+            .collect::<String>()
     )
 }
 
@@ -34,7 +37,9 @@ fn sdu() -> String {
     format!(
         "<table id='ysjddDataTableId'>{}{}</table>",
         sdu_header(),
-        rows(&["序号", "代码", "专题", "类别", "学分", "院系", "班级", "甲", "1,3周", "3", "1", "A"]),
+        rows(&[
+            "序号", "代码", "专题", "类别", "学分", "院系", "班级", "甲", "1,3周", "3", "1", "A"
+        ]),
     )
 }
 
@@ -64,7 +69,16 @@ fn nua() -> String {
 fn dhu() -> String {
     format!(
         "<table>{}{}</table>",
-        rows(&["节次", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]),
+        rows(&[
+            "节次",
+            "星期一",
+            "星期二",
+            "星期三",
+            "星期四",
+            "星期五",
+            "星期六",
+            "星期日"
+        ]),
         rows(&["一节", "专题 1,3周 甲 A", "", "", "", "", "", ""]),
     )
 }
@@ -93,10 +107,21 @@ fn verify(ty: &str, source: &str, id: Option<&str>) {
         format!("{renamed}{NOISE}"),
         format!("<section>{NOISE}{renamed}</section>"),
     ] {
-        assert_eq!(expected, parser_for(ty, &variant).unwrap().courses, "parserFor {ty}");
-        assert_eq!(expected, select_best(&variant, Some(ty)).0, "selectBest {ty}");
+        assert_eq!(
+            expected,
+            parser_for(ty, &variant).unwrap().courses,
+            "parserFor {ty}"
+        );
+        assert_eq!(
+            expected,
+            select_best(&variant, Some(ty)).0,
+            "selectBest {ty}"
+        );
     }
-    assert!(parser_for(ty, NOISE).unwrap().courses.is_empty(), "{ty} 噪声空");
+    assert!(
+        parser_for(ty, NOISE).unwrap().courses.is_empty(),
+        "{ty} 噪声空"
+    );
 }
 
 // 基线: BFA six field row schema survives container rename and surrounding tables。
@@ -136,12 +161,17 @@ fn duplicate_complete_layouts_are_selected_once_and_different_candidates_are_amb
         let expected = parser_for(ty, &source).unwrap().courses;
         assert_eq!(
             expected,
-            parser_for(ty, &format!("{renamed}{renamed}")).unwrap().courses,
+            parser_for(ty, &format!("{renamed}{renamed}"))
+                .unwrap()
+                .courses,
             "重复取一 {ty}"
         );
         let other = renamed.replace("专题", "另一课").replace("农业", "另一课");
         assert!(
-            parser_for(ty, &format!("{renamed}{other}")).unwrap().courses.is_empty(),
+            parser_for(ty, &format!("{renamed}{other}"))
+                .unwrap()
+                .courses
+                .is_empty(),
             "异课歧义 {ty}"
         );
     }
@@ -211,7 +241,11 @@ fn explicit_existing_containers_keep_priority_over_other_structural_candidates()
 fn gliet_row_index_fifteen_is_explicit_single_period_thirty_one() {
     let mut source = String::from("<table role='presentation'>");
     for i in 0..=15 {
-        source.push_str(&format!("<tr><td>第{}、{}节</td><td>", i * 2 + 1, i * 2 + 2));
+        source.push_str(&format!(
+            "<tr><td>第{}、{}节</td><td>",
+            i * 2 + 1,
+            i * 2 + 2
+        ));
         if i == 15 {
             source.push_str("<div>课号:101甲老师<br>课程甲<br>(1-2)A101</div>");
         }
@@ -219,7 +253,10 @@ fn gliet_row_index_fifteen_is_explicit_single_period_thirty_one() {
     }
     source.push_str("</table>");
     let courses = parser_for("gliet", &source).unwrap().courses;
-    assert_eq!(vec![Course::new("课程甲", "A101", "甲老师", 1, 31, 31, 1, 2)], courses);
+    assert_eq!(
+        vec![Course::new("课程甲", "A101", "甲老师", 1, 31, 31, 1, 2)],
+        courses
+    );
     assert_eq!(courses, select_best(&source, Some("gliet")).0);
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
@@ -233,6 +270,8 @@ fn gliet_row_index_fifteen_is_explicit_single_period_thirty_one() {
     };
     assert_eq!(
         courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
 }

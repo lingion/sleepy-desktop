@@ -46,7 +46,7 @@ fn name_ceil_is_min_of_header_cap_and_width_cap() {
     close(avail_w, 24.0);
     let b = name_budget(112.0, avail_w, 26.0, 8.0, 22.0);
     close(b.name_ceil, 26.0f32.min(24.0f32 * 0.92f32)); // min(26, 22.08)=22.08
-    // dayAvailW 下限 dp(8):dayW=10 → (10-16).max(16)=16 → byW=14.72 < 26 → ceil=14.72。
+                                                        // dayAvailW 下限 dp(8):dayW=10 → (10-16).max(16)=16 → byW=14.72 < 26 → ceil=14.72。
     let avail_w = day_avail_width(10.0, 8.0, 16.0);
     close(avail_w, 16.0);
     let b = name_budget(112.0, avail_w, 26.0, 8.0, 22.0);
@@ -165,14 +165,25 @@ fn budget_period_clamps_negative_to_zero_but_paint_period_does_not() {
     // 无 room 时绘制期同样最终夹 0。
     close(name_avail_height(4.0, 8.0, 22.0, false, false), 0.0);
     // 正常卡两期同值:cardH=100, pad=8 → avail=84, reserve=min(15.4,29.4)=15.4。
-    close(name_avail_height(100.0, 8.0, 22.0, true, true), 84.0f32 - (22.0f32 * 0.7f32));
-    close(name_avail_height(100.0, 8.0, 22.0, true, false), 84.0f32 - (22.0f32 * 0.7f32));
+    close(
+        name_avail_height(100.0, 8.0, 22.0, true, true),
+        84.0f32 - (22.0f32 * 0.7f32),
+    );
+    close(
+        name_avail_height(100.0, 8.0, 22.0, true, false),
+        84.0f32 - (22.0f32 * 0.7f32),
+    );
 }
 
 // ---- 契约 3+4: 贪心截断 (:787-831) ----
 
 /// 用固定 charSize 直接测截断(绕开统一字号选择,锁贪心本身)。
-fn fit_at(name: &str, avail: f32, size: f32, vert: bool) -> sleepy_glass::vertical::fit::VerticalFit {
+fn fit_at(
+    name: &str,
+    avail: f32,
+    size: f32,
+    vert: bool,
+) -> sleepy_glass::vertical::fit::VerticalFit {
     fit_vertical_name(name, avail, size, vert, &TableMeasure::BOLD)
 }
 
@@ -217,7 +228,10 @@ fn latin_group_is_atomic_never_split() {
     assert_eq!(f.drawn.len(), 1);
     assert_eq!(f.drawn[0].kind, FitTokenType::Latin);
     assert_eq!(f.drawn[0].text, "Web");
-    close(f.drawn[0].height, (0.915f32 + 0.581f32 + 0.644f32) * 11.0f32);
+    close(
+        f.drawn[0].height,
+        (0.915f32 + 0.581f32 + 0.644f32) * 11.0f32,
+    );
     // 差一丝 → 整组放不下即断,首组即断 → drawn 空 → 极矮兜底接管(见下)。
     // 用带前缀 CJK 的名字验证"整组不进,前缀保留"。
     let f = fit_at("学Web", 11.0 + 2.14 * 11.0 - 0.1, 11.0, false);

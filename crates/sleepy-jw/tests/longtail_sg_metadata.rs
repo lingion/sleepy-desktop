@@ -13,7 +13,11 @@ use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot, JwSgSourceMeta
 
 fn base_draft_json() -> serde_json::Value {
     let snapshot = JwImportDraftSnapshot {
-        school: School { sort_key: "U".into(), name: "旧课表".into(), ..Default::default() },
+        school: School {
+            sort_key: "U".into(),
+            name: "旧课表".into(),
+            ..Default::default()
+        },
         ..Default::default()
     };
     serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot)).unwrap()
@@ -35,8 +39,14 @@ fn invalid_source_config_is_rejected_at_the_draft_boundary() {
         let source = format!(r#"{{"schemaVersion":1,"config":{config}}}"#);
         assert!(JwSgSourceMetadata::read(&source).is_none(), "{config}");
         let mut draft = base.clone();
-        draft.as_object_mut().unwrap().insert("importSourceJson".into(), serde_json::json!(source));
-        assert!(JwImportDraftCodec::from_json(&draft.to_string()).is_none(), "{config}");
+        draft
+            .as_object_mut()
+            .unwrap()
+            .insert("importSourceJson".into(), serde_json::json!(source));
+        assert!(
+            JwImportDraftCodec::from_json(&draft.to_string()).is_none(),
+            "{config}"
+        );
     }
 }
 
@@ -48,9 +58,19 @@ fn native_and_json_exports_retain_provenance_through_real_parsers() {
     let mut metadata: serde_json::Value = serde_json::from_str(
         r#"{"schemaVersion":1,"adapter":{"schoolId":"UJS","adapterId":"UJS_02","name":"研究生","category":"研究生","importUrl":"https://example.edu.cn/yjs"},"config":{"semesterStartDate":null,"semesterTotalWeeks":24,"defaultClassDuration":50,"defaultBreakDuration":0,"firstDayOfWeek":7}}"#,
     ).unwrap();
-    let adapter = metadata.get_mut("adapter").unwrap().as_object_mut().unwrap();
-    adapter.insert("name".into(), serde_json::json!("研究生|入口\n二 Ａ１－～　𠮷"));
-    adapter.insert("importUrl".into(), serde_json::json!("https://example.edu.cn/Ａ１?name=～"));
+    let adapter = metadata
+        .get_mut("adapter")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    adapter.insert(
+        "name".into(),
+        serde_json::json!("研究生|入口\n二 Ａ１－～　𠮷"),
+    );
+    adapter.insert(
+        "importUrl".into(),
+        serde_json::json!("https://example.edu.cn/Ａ１?name=～"),
+    );
     let source = metadata.to_string();
 
     let table = TimeTable {
@@ -78,19 +98,41 @@ fn native_and_json_exports_retain_provenance_through_real_parsers() {
     };
     let courses = vec![course];
     let exported = [
-        native_exporter::export_file(&table.name, &table.start_date, 24, 12, &table.time_json, &courses, None, &source, ""),
-        native_exporter::export_share_text(&table.name, &table.start_date, 24, 12, &table.time_json, &courses, None, &source, ""),
+        native_exporter::export_file(
+            &table.name,
+            &table.start_date,
+            24,
+            12,
+            &table.time_json,
+            &courses,
+            None,
+            &source,
+            "",
+        ),
+        native_exporter::export_share_text(
+            &table.name,
+            &table.start_date,
+            24,
+            12,
+            &table.time_json,
+            &courses,
+            None,
+            &source,
+            "",
+        ),
         schedule_exporter::export_wakeup_json(&table, &courses),
         schedule_exporter::export_wakeup_share_text(&table, &courses),
     ];
     for (i, text) in exported.iter().enumerate() {
-        let result = schedule_parser::parse(text, 0, "#FF6750A4").unwrap_or_else(|e| panic!("导出形 {i} 解析失败: {e}\n{text}"));
+        let result = schedule_parser::parse(text, 0, "#FF6750A4")
+            .unwrap_or_else(|e| panic!("导出形 {i} 解析失败: {e}\n{text}"));
         assert_eq!(source, result.import_source_json, "导出形 {i}");
         assert_eq!(1, result.courses.len(), "导出形 {i}");
         assert_eq!("离散数学", result.courses[0].course_name, "导出形 {i}");
         assert!(
             !result.warnings.iter().any(|w| w.contains("完整性校验")),
-            "未篡改导出不得报完整性警告(导出形 {i}): {:?}", result.warnings
+            "未篡改导出不得报完整性警告(导出形 {i}): {:?}",
+            result.warnings
         );
     }
 }

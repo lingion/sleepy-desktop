@@ -54,16 +54,36 @@ fn html_generate(source: &str) -> Vec<Course> {
             Some(pos) => raw_name[pos + 1..].to_string(),
             None => raw_name.clone(),
         };
-        let name = if c::is_blank(&after) { raw_name.clone() } else { after };
-        let Some(day) = c::to_int(&field("星期")) else { continue };
-        let Some(nodes) = c::match_entire(r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*节", &field("节次")) else { continue };
-        let Some(first) = c::to_int(&nodes[1]) else { continue };
-        let last_text = if nodes[2].is_empty() { &nodes[1] } else { &nodes[2] };
-        let Some(last) = c::to_int(last_text) else { continue };
+        let name = if c::is_blank(&after) {
+            raw_name.clone()
+        } else {
+            after
+        };
+        let Some(day) = c::to_int(&field("星期")) else {
+            continue;
+        };
+        let Some(nodes) =
+            c::match_entire(r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*节", &field("节次"))
+        else {
+            continue;
+        };
+        let Some(first) = c::to_int(&nodes[1]) else {
+            continue;
+        };
+        let last_text = if nodes[2].is_empty() {
+            &nodes[1]
+        } else {
+            &nodes[2]
+        };
+        let Some(last) = c::to_int(last_text) else {
+            continue;
+        };
         if c::is_blank(&name) || !(1..=7).contains(&day) || first <= 0 || last < first {
             continue;
         }
-        let Some(week_runs) = html_parse_weeks(&field("上课周次")) else { continue };
+        let Some(week_runs) = html_parse_weeks(&field("上课周次")) else {
+            continue;
+        };
         let teacher = field("授课教师");
         let room = field("教学场地");
         for (from, to, ty) in week_runs {
@@ -84,14 +104,21 @@ fn html_parse_weeks(text: &str) -> Option<Vec<(i32, i32, i32)>> {
     let mut runs = Vec::new();
     for part in c::split_chars(text, &[',', '，']) {
         let token = c::trim(&part).replace('（', "(").replace('）', ")");
-        let m = c::match_entire(r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*(单|双)?周?(?:\((单|双)周?\))?", &token)?;
+        let m = c::match_entire(
+            r"第?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*(单|双)?周?(?:\((单|双)周?\))?",
+            &token,
+        )?;
         let from = c::to_int(&m[1])?;
         let to_text = if m[2].is_empty() { &m[1] } else { &m[2] };
         let to = c::to_int(to_text)?;
         if from <= 0 || to < from {
             return None;
         }
-        let parity = if m[3].is_empty() { m[4].as_str() } else { m[3].as_str() };
+        let parity = if m[3].is_empty() {
+            m[4].as_str()
+        } else {
+            m[3].as_str()
+        };
         let ty = match parity {
             "单" => 1,
             "双" => 2,
@@ -137,11 +164,15 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
     if html_confidence(source) > 0 {
         return Ok(html_generate(source));
     }
-    let Some(root) = crate::orgjson::strict_object(source) else { return Ok(Vec::new()) };
+    let Some(root) = crate::orgjson::strict_object(source) else {
+        return Ok(Vec::new());
+    };
     if root.contains_key("requestedWeeks") {
         validate_capture(&root)?;
     }
-    let Some(weeks_arr) = root.get("weeks").and_then(Value::as_array) else { return Ok(Vec::new()) };
+    let Some(weeks_arr) = root.get("weeks").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
     let periods = parse_periods(root.get("periods").and_then(Value::as_array));
 
     let mut flat_rows: Vec<(&Map<String, Value>, i32)> = Vec::new();
@@ -162,9 +193,13 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
         remember(&mut end_by_time, end, Some(*node));
     }
     for bucket in weeks_arr {
-        let Some(week) = bucket.as_object() else { continue };
+        let Some(week) = bucket.as_object() else {
+            continue;
+        };
         let week_no = opt_int(week, "week", 0);
-        let Some(rows) = week.get("rows").and_then(Value::as_array) else { continue };
+        let Some(rows) = week.get("rows").and_then(Value::as_array) else {
+            continue;
+        };
         for item in rows {
             let Some(o) = item.as_object() else { continue };
             flat_rows.push((o, week_no));
@@ -194,11 +229,17 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
         let teacher = c::trim(&c::opt_string(o, "teaxms")).to_string();
         let room_raw = c::trim(&c::opt_string(o, "jxcdmc")).to_string();
         let room = if c::is_blank(&room_raw) {
-            if c::opt_string(o, "bapjxcd") == "1" { "不用场地".to_string() } else { String::new() }
+            if c::opt_string(o, "bapjxcd") == "1" {
+                "不用场地".to_string()
+            } else {
+                String::new()
+            }
         } else {
             room_raw
         };
-        let Some(day) = c::to_int(c::trim(&c::opt_string(o, "xq"))) else { continue };
+        let Some(day) = c::to_int(c::trim(&c::opt_string(o, "xq"))) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
@@ -210,7 +251,10 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
         if !c::is_blank(&c::opt_string(o, "jssj")) && jssj_n.is_empty() {
             continue;
         }
-        if !qssj_n.is_empty() && !jssj_n.is_empty() && !Course::is_valid_time_range(&qssj_n, &jssj_n) {
+        if !qssj_n.is_empty()
+            && !jssj_n.is_empty()
+            && !Course::is_valid_time_range(&qssj_n, &jssj_n)
+        {
             continue;
         }
         let ps = c::trim(&c::opt_string(o, "ps")).to_string();
@@ -218,16 +262,34 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
         let single = |map: &HashMap<String, Vec<i32>>, key: &str| -> Option<i32> {
             map.get(key).filter(|v| v.len() == 1).map(|v| v[0])
         };
-        let start_node = if !ps.is_empty() { c::to_int(&ps) } else { single(&start_by_time, &qssj_n) };
-        let Some(start_node) = start_node else { continue };
-        let end_node = if !pe.is_empty() { c::to_int(&pe) } else { single(&end_by_time, &jssj_n) };
+        let start_node = if !ps.is_empty() {
+            c::to_int(&ps)
+        } else {
+            single(&start_by_time, &qssj_n)
+        };
+        let Some(start_node) = start_node else {
+            continue;
+        };
+        let end_node = if !pe.is_empty() {
+            c::to_int(&pe)
+        } else {
+            single(&end_by_time, &jssj_n)
+        };
         let Some(end_node) = end_node else { continue };
         if start_node <= 0 || end_node < start_node {
             continue;
         }
         let has_time = Course::is_valid_time_range(&qssj_n, &jssj_n);
-        let start_time = if has_time { qssj_n.clone() } else { String::new() };
-        let end_time = if has_time { jssj_n.clone() } else { String::new() };
+        let start_time = if has_time {
+            qssj_n.clone()
+        } else {
+            String::new()
+        };
+        let end_time = if has_time {
+            jssj_n.clone()
+        } else {
+            String::new()
+        };
         let zc = c::trim(&c::opt_string(o, "zc")).to_string();
         let add_weeks: Vec<i32> = if !zc.is_empty() {
             strict_weeks(&zc)
@@ -272,7 +334,16 @@ pub fn generate(source: &str) -> Result<Vec<Course>, String> {
         weeks.sort_unstable();
         weeks.dedup();
         for (sw, ew, ty) in week_int_list_to_week_bean_list(&weeks) {
-            let mut course = Course::new(&a.name, &a.room, &a.teacher, a.day, a.start_node, a.end_node, sw, ew);
+            let mut course = Course::new(
+                &a.name,
+                &a.room,
+                &a.teacher,
+                a.day,
+                a.start_node,
+                a.end_node,
+                sw,
+                ew,
+            );
             course.course_type = ty;
             course.start_time = a.start_time.clone();
             course.end_time = a.end_time.clone();
@@ -305,10 +376,16 @@ fn norm_time(t: &str) -> String {
     let Some(m) = c::match_entire(r"([0-9]{1,2}):([0-9]{1,2})(?::([0-9]{2}))?", c::trim(t)) else {
         return String::new();
     };
-    let Some(h) = c::to_int(&m[1]) else { return String::new() };
-    let Some(min) = c::to_int(&m[2]) else { return String::new() };
+    let Some(h) = c::to_int(&m[1]) else {
+        return String::new();
+    };
+    let Some(min) = c::to_int(&m[2]) else {
+        return String::new();
+    };
     let s_text = if m[3].is_empty() { "0" } else { m[3].as_str() };
-    let Some(s) = c::to_int(s_text) else { return String::new() };
+    let Some(s) = c::to_int(s_text) else {
+        return String::new();
+    };
     if !(0..=23).contains(&h) || !(0..=59).contains(&min) || !(0..=59).contains(&s) {
         return String::new();
     }
@@ -321,9 +398,13 @@ fn strict_weeks(text: &str) -> Vec<i32> {
         let Some(m) = c::match_entire(r"([0-9]+)(?:\s*[-~—]\s*([0-9]+))?", c::trim(token)) else {
             return Vec::new();
         };
-        let Some(from) = c::to_int(&m[1]) else { return Vec::new() };
+        let Some(from) = c::to_int(&m[1]) else {
+            return Vec::new();
+        };
         let to_text = if m[2].is_empty() { &m[1] } else { &m[2] };
-        let Some(to) = c::to_int(to_text) else { return Vec::new() };
+        let Some(to) = c::to_int(to_text) else {
+            return Vec::new();
+        };
         if from <= 0 || to < from || to > 366 {
             return Vec::new();
         }
@@ -340,7 +421,9 @@ pub fn parse_week_list(zcs: &str) -> Vec<i32> {
     for token in zcs.split(',') {
         let t = c::trim(token);
         if let Some((_, groups, _, _)) = c::regex_find(r"^([0-9]+)\s*[-~—]\s*([0-9]+)$", t) {
-            let (Some(a), Some(b)) = (c::to_int(&groups[1]), c::to_int(&groups[2])) else { continue };
+            let (Some(a), Some(b)) = (c::to_int(&groups[1]), c::to_int(&groups[2])) else {
+                continue;
+            };
             if a <= b {
                 out.extend(a..=b);
             }
@@ -364,24 +447,31 @@ fn week_number(value: Option<&Value>) -> Option<i32> {
 }
 
 fn validate_capture(root: &Map<String, Value>) -> Result<(), String> {
-    let requested = root.get("requestedWeeks").and_then(Value::as_array)
+    let requested = root
+        .get("requestedWeeks")
+        .and_then(Value::as_array)
         .filter(|a| !a.is_empty())
         .ok_or_else(|| "Missing requested weeks".to_string())?;
     let expected: Vec<Option<i32>> = requested.iter().map(|v| week_number(Some(v))).collect();
     let mut expected_values: Vec<i32> = Vec::new();
     for value in &expected {
-        let Some(v) = value else { return Err("Invalid requested weeks".to_string()) };
+        let Some(v) = value else {
+            return Err("Invalid requested weeks".to_string());
+        };
         if expected_values.contains(v) {
             return Err("Invalid requested weeks".to_string());
         }
         expected_values.push(*v);
     }
-    let buckets = root.get("weeks").and_then(Value::as_array)
+    let buckets = root
+        .get("weeks")
+        .and_then(Value::as_array)
         .filter(|a| a.len() == expected_values.len())
         .ok_or_else(|| "Incomplete week capture".to_string())?;
     let mut actual_values: Vec<i32> = Vec::new();
     for bucket in buckets {
-        let bucket = bucket.as_object()
+        let bucket = bucket
+            .as_object()
             .filter(|b| b.get("rows").map(Value::is_array).unwrap_or(false))
             .ok_or_else(|| "Invalid week bucket".to_string())?;
         let Some(v) = week_number(bucket.get("week")) else {

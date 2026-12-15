@@ -113,8 +113,19 @@ pub fn mask_read(raw: &str) -> (String, String) {
             operand = !member
                 && matches!(
                     token.as_str(),
-                    "return" | "throw" | "case" | "delete" | "void" | "typeof" | "new" | "in"
-                        | "instanceof" | "yield" | "await" | "else" | "do"
+                    "return"
+                        | "throw"
+                        | "case"
+                        | "delete"
+                        | "void"
+                        | "typeof"
+                        | "new"
+                        | "in"
+                        | "instanceof"
+                        | "yield"
+                        | "await"
+                        | "else"
+                        | "do"
                 );
         } else if grammar::char_is_java_digit(c) {
             // JwScriptMask.kt:67-71 — 数字词, 尾随 letterOrDigit + "._"。
@@ -141,7 +152,10 @@ pub fn mask_read(raw: &str) -> (String, String) {
                 Some('{') => {
                     objects.push(
                         operand
-                            && !matches!(token.as_str(), "" | ";" | ")" | "=>" | "else" | "try" | "finally" | "do"),
+                            && !matches!(
+                                token.as_str(),
+                                "" | ";" | ")" | "=>" | "else" | "try" | "finally" | "do"
+                            ),
                     );
                     operand = true;
                 }
@@ -168,7 +182,10 @@ pub fn mask_read(raw: &str) -> (String, String) {
             i += 1;
         }
     }
-    (String::from_utf16_lossy(&plain), String::from_utf16_lossy(&code))
+    (
+        String::from_utf16_lossy(&plain),
+        String::from_utf16_lossy(&code),
+    )
 }
 
 /// Jsoup Element.data(): script 元素原始数据(不做实体解码), scraper text() 等价。
@@ -210,7 +227,9 @@ pub fn find(source_text: &str, accepts: impl Fn(&Literal) -> bool) -> Option<Lit
             }
             parsed_chars += length;
             let json = String::from_utf16_lossy(&u[start..=end]);
-            let Some(value) = orgjson::next_value(&json) else { continue };
+            let Some(value) = orgjson::next_value(&json) else {
+                continue;
+            };
             let prefix_start = start.saturating_sub(256);
             let prefix = String::from_utf16_lossy(&u[prefix_start..start]);
             let binding = binding_pattern()
@@ -218,13 +237,17 @@ pub fn find(source_text: &str, accepts: impl Fn(&Literal) -> bool) -> Option<Lit
                 .filter(|caps| {
                     caps.get(0).is_some_and(|m| {
                         m.end() == prefix.len()
-                            || prefix[m.end()..]
-                                .chars()
-                                .all(|c| matches!(c, '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}'))
+                            || prefix[m.end()..].chars().all(|c| {
+                                matches!(c, '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}')
+                            })
                     })
                 })
                 .and_then(|caps| caps.get(1).map(|g| grammar::collapse_java_s(g.as_str())));
-            let literal = Literal { json, value, binding };
+            let literal = Literal {
+                json,
+                value,
+                binding,
+            };
             if accepts(&literal) {
                 return Some(literal);
             }

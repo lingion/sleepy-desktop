@@ -107,9 +107,9 @@ fn opt_int(obj: &[(String, AndroidValue)], key: &str, fallback: i32) -> i32 {
         Some(AndroidValue::Int(i)) => *i,
         Some(AndroidValue::Long(l)) => *l as i32,
         Some(AndroidValue::Double(d)) => *d as i32,
-        Some(AndroidValue::Str(u)) => {
-            String::from_utf16_lossy(u).parse::<i32>().unwrap_or(fallback)
-        }
+        Some(AndroidValue::Str(u)) => String::from_utf16_lossy(u)
+            .parse::<i32>()
+            .unwrap_or(fallback),
         _ => fallback,
     }
 }
@@ -158,11 +158,26 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
                 }
                 if let Some(adapter) = self.sg_adapter_choice() {
                     let adapter_obj = AndroidValue::Object(vec![
-                        ("adapterId".to_owned(), AndroidValue::Str(adapter.adapter_id.encode_utf16().collect())),
-                        ("schoolId".to_owned(), AndroidValue::Str(adapter.school_id.encode_utf16().collect())),
-                        ("category".to_owned(), AndroidValue::Str(adapter.category.encode_utf16().collect())),
-                        ("name".to_owned(), AndroidValue::Str(adapter.adapter_name.encode_utf16().collect())),
-                        ("importUrl".to_owned(), AndroidValue::Str(adapter.import_url.encode_utf16().collect())),
+                        (
+                            "adapterId".to_owned(),
+                            AndroidValue::Str(adapter.adapter_id.encode_utf16().collect()),
+                        ),
+                        (
+                            "schoolId".to_owned(),
+                            AndroidValue::Str(adapter.school_id.encode_utf16().collect()),
+                        ),
+                        (
+                            "category".to_owned(),
+                            AndroidValue::Str(adapter.category.encode_utf16().collect()),
+                        ),
+                        (
+                            "name".to_owned(),
+                            AndroidValue::Str(adapter.adapter_name.encode_utf16().collect()),
+                        ),
+                        (
+                            "importUrl".to_owned(),
+                            AndroidValue::Str(adapter.import_url.encode_utf16().collect()),
+                        ),
                     ]);
                     entries.push(("adapter".to_owned(), adapter_obj));
                 }
@@ -210,14 +225,20 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
                             .filter_map(|seg| {
                                 let p: Vec<&str> = kotlin_trim(seg).split('-').collect();
                                 if p.len() == 2 {
-                                    Some((kotlin_trim(p[0]).to_owned(), kotlin_trim(p[1]).to_owned()))
+                                    Some((
+                                        kotlin_trim(p[0]).to_owned(),
+                                        kotlin_trim(p[1]).to_owned(),
+                                    ))
                                 } else {
                                     None
                                 }
                             })
                             .collect();
                         periods.extend(
-                            slots.into_iter().enumerate().map(|(i, (s, e))| (i as i32 + 1, s, e)),
+                            slots
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (s, e))| (i as i32 + 1, s, e)),
                         );
                     }
                     let cfg_start = opt_string(cfg_entries, "termStartDate");

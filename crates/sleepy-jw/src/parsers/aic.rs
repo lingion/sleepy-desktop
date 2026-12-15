@@ -22,9 +22,8 @@ fn err(class: &str, message: &str) -> String {
 
 /// table(:7-16): 学期标记可能在表后 script; 片段按相邻 table#table 起点切界。
 fn semester_table<'a>(doc: &'a Html, source: &str) -> Option<ElementRef<'a>> {
-    let starts = c::java_regex(
-        r#"(?i)<table\b[^>]*\bid\s*=\s*(?:"table"|'table'|table(?=[\s>]))[^>]*>"#,
-    );
+    let starts =
+        c::java_regex(r#"(?i)<table\b[^>]*\bid\s*=\s*(?:"table"|'table'|table(?=[\s>]))[^>]*>"#);
     let ranges: Vec<usize> = starts
         .find_iter(source)
         .filter_map(Result::ok)
@@ -37,7 +36,9 @@ fn semester_table<'a>(doc: &'a Html, source: &str) -> Option<ElementRef<'a>> {
             let frag_doc = Html::parse_fragment(fragment);
             // 片段文档首个 table#table; 生命周期挂在调用方 doc 上不可行,
             // 改为在整文档中找同一起点位置的表: 片段解析后按结构在 doc 内定位。
-            let Some(frag_table) = ch::select_first(&frag_doc, "table#table") else { continue };
+            let Some(frag_table) = ch::select_first(&frag_doc, "table#table") else {
+                continue;
+            };
             let signature = ch::inner_html(frag_table);
             for table in ch::select(doc, "table#table") {
                 if ch::inner_html(table) == signature {
@@ -88,8 +89,10 @@ pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
                     return Err(err("IllegalArgumentException", "请选择学期课表后再导入"));
                 };
                 let weeks = school_week_ranges(&ch::text(week_detail), false);
-                let teacher = c::trim(&c::elements_text(&ch::element_select(item, ".teacher"))).to_string();
-                let room = c::trim(&c::elements_text(&ch::element_select(item, ".place"))).to_string();
+                let teacher =
+                    c::trim(&c::elements_text(&ch::element_select(item, ".teacher"))).to_string();
+                let room =
+                    c::trim(&c::elements_text(&ch::element_select(item, ".place"))).to_string();
                 for (from, to, parity) in weeks {
                     let mut course = Course::new(&name, &room, &teacher, day, node, node, from, to);
                     course.course_type = parity;
@@ -111,7 +114,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:40)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if semester_table(&doc, source).is_some() { 100 } else { 0 }
+    if semester_table(&doc, source).is_some() {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:41)。

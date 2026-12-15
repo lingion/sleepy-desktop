@@ -15,9 +15,16 @@ use sleepy_core::wakeup::compat::html as ch;
 
 /// companion gxicPeriods(:129-130)。
 const GXIC_PERIODS: [(&str, &str); 10] = [
-    ("08:40", "09:20"), ("09:30", "10:10"), ("10:30", "11:10"), ("11:20", "12:00"),
-    ("14:30", "15:10"), ("15:20", "16:00"), ("16:10", "16:50"), ("17:00", "17:40"),
-    ("19:40", "20:20"), ("20:30", "21:10"),
+    ("08:40", "09:20"),
+    ("09:30", "10:10"),
+    ("10:30", "11:10"),
+    ("11:20", "12:00"),
+    ("14:30", "15:10"),
+    ("15:20", "16:00"),
+    ("16:10", "16:50"),
+    ("17:00", "17:40"),
+    ("19:40", "20:20"),
+    ("20:30", "21:10"),
 ];
 
 /// generateCourseList(:7-15): 协议分发 + 统一尾过滤。
@@ -44,7 +51,11 @@ pub fn generate(source: &str, protocol: &str) -> Vec<Course> {
 }
 
 fn split_re(pattern: &'static str, input: &str) -> Vec<String> {
-    c::java_regex(pattern).split(input).filter_map(Result::ok).map(str::to_string).collect()
+    c::java_regex(pattern)
+        .split(input)
+        .filter_map(Result::ok)
+        .map(str::to_string)
+        .collect()
 }
 
 /// lines(:125-126): html() 按 <br> 切段, 每段 Jsoup.parse().text().trim()。
@@ -64,7 +75,12 @@ fn link_name(link: ElementRef<'_>) -> String {
         match child.value() {
             scraper::node::Node::Element(e) if e.name() == "br" => break,
             scraper::node::Node::Text(t) => {
-                frag.push_str(&t.text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+                frag.push_str(
+                    &t.text
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;"),
+                );
             }
             scraper::node::Node::Element(_) => {
                 if let Some(er) = ElementRef::wrap(child) {
@@ -82,25 +98,54 @@ fn link_name(link: ElementRef<'_>) -> String {
 fn gxic(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
     // Jsoup 接受未引号 98%; scraper CSS 需引号(已知坑)。
-    let Some(table) = ch::select_first(&doc, "table[width='98%']") else { return Vec::new() };
-    let headers: Vec<String> = ch::element_select(table, "th").iter().map(|&th| ch::text(th)).collect();
-    let sunday = headers.iter().position(|h| h.contains("星期天") || h.contains("星期日")).map(|i| i as i32).unwrap_or(-1);
-    let monday = headers.iter().position(|h| h.contains("星期一")).map(|i| i as i32).unwrap_or(-1);
+    let Some(table) = ch::select_first(&doc, "table[width='98%']") else {
+        return Vec::new();
+    };
+    let headers: Vec<String> = ch::element_select(table, "th")
+        .iter()
+        .map(|&th| ch::text(th))
+        .collect();
+    let sunday = headers
+        .iter()
+        .position(|h| h.contains("星期天") || h.contains("星期日"))
+        .map(|i| i as i32)
+        .unwrap_or(-1);
+    let monday = headers
+        .iter()
+        .position(|h| h.contains("星期一"))
+        .map(|i| i as i32)
+        .unwrap_or(-1);
     let sunday_first = sunday >= 0 && monday >= 0 && sunday < monday;
     let sections: HashMap<&str, i32> = HashMap::from([
-        ("第0102节", 1), ("第0304节", 3), ("第0506节", 5), ("第0708节", 7), ("第0910节", 9),
+        ("第0102节", 1),
+        ("第0304节", 3),
+        ("第0506节", 5),
+        ("第0708节", 7),
+        ("第0910节", 9),
     ]);
     let mut output = Vec::new();
     for row in ch::element_select(table, "tr") {
         let cells = ch::element_select(row, "td");
-        let Some(&first_cell) = cells.first() else { continue };
-        let Some(&first) = sections.get(c::trim(&ch::text(first_cell))) else { continue };
+        let Some(&first_cell) = cells.first() else {
+            continue;
+        };
+        let Some(&first) = sections.get(c::trim(&ch::text(first_cell))) else {
+            continue;
+        };
         for (column, cell) in cells.iter().skip(1).enumerate() {
             let column = column as i32;
             if column > 6 {
                 continue;
             }
-            let day = if sunday_first { if column == 0 { 7 } else { column } } else { column + 1 };
+            let day = if sunday_first {
+                if column == 0 {
+                    7
+                } else {
+                    column
+                }
+            } else {
+                column + 1
+            };
             for link in ch::element_select(*cell, "a[title]") {
                 let name = link_name(link);
                 let fields: Vec<String> = split_re(r"\r\n|\r|\n", &ch::attr(link, "title"))
@@ -108,15 +153,24 @@ fn gxic(source: &str) -> Vec<Course> {
                     .map(|line| c::trim(line).to_string())
                     .collect();
                 let field = |label: &str| -> Option<String> {
-                    fields.iter().find(|f| f.starts_with(label)).map(|f| c::trim(&f[label.len()..]).to_string())
+                    fields
+                        .iter()
+                        .find(|f| f.starts_with(label))
+                        .map(|f| c::trim(&f[label.len()..]).to_string())
                 };
-                let Some(weeks) = field("上课周次：") else { continue };
+                let Some(weeks) = field("上课周次：") else {
+                    continue;
+                };
                 for (start, end, parity) in school_week_ranges(&weeks, false) {
                     let mut course = Course::new(
                         &name,
                         &field("开课地点：").unwrap_or_default(),
                         &field("授课教师：").unwrap_or_default(),
-                        day, first, first + 1, start, end,
+                        day,
+                        first,
+                        first + 1,
+                        start,
+                        end,
                     );
                     course.course_type = parity;
                     course.start_time = GXIC_PERIODS[(first - 1) as usize].0.to_string();
@@ -133,7 +187,9 @@ fn gxic(source: &str) -> Vec<Course> {
 /// 学分 toFloatOrNull 有限且 >=0 否则 0。
 fn gxnu(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(table) = c::by_id(doc.root_element(), "xkjbgzszGridIdGrid") else { return Vec::new() };
+    let Some(table) = c::by_id(doc.root_element(), "xkjbgzszGridIdGrid") else {
+        return Vec::new();
+    };
     let mut output = Vec::new();
     for row in ch::element_select(table, "tbody tr") {
         let field = |key: &str| -> String {
@@ -144,21 +200,38 @@ fn gxnu(source: &str) -> Vec<Course> {
         };
         let name = field("kcmc");
         let teacher = field("rkjs");
-        let credit = c::to_float(&field("xf")).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+        let credit = c::to_float(&field("xf"))
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
         for arrangement in field("sksjdd").split([';', '；']) {
             let Some(m) = c::match_entire(
                 r"(.+?)\s*星期([一二三四五六日天])\s+([0-9,，\-]+)节\s*【([^】]*)】",
                 c::trim(arrangement),
-            ) else { continue };
+            ) else {
+                continue;
+            };
             let day_char = m[2].replace('天', "日");
-            let day = "一二三四五六日".chars().position(|ch_| day_char.starts_with(ch_)).map(|p| p as i32 + 1).unwrap_or(0);
+            let day = "一二三四五六日"
+                .chars()
+                .position(|ch_| day_char.starts_with(ch_))
+                .map(|p| p as i32 + 1)
+                .unwrap_or(0);
             let weeks_text = c::trim(&m[1]);
             let weeks_text = weeks_text.strip_suffix('周').unwrap_or(weeks_text);
             let weeks = school_week_ranges(weeks_text, false);
             let nodes = school_node_ranges(&m[3]);
             for &(first, last) in &nodes {
                 for &(start, end, parity) in &weeks {
-                    let mut course = Course::new(&name, c::trim(&m[4]), &teacher, day, first, last, start, end);
+                    let mut course = Course::new(
+                        &name,
+                        c::trim(&m[4]),
+                        &teacher,
+                        day,
+                        first,
+                        last,
+                        start,
+                        end,
+                    );
                     course.course_type = parity;
                     course.credit = credit;
                     output.push(course);
@@ -178,7 +251,10 @@ fn jxnu(source: &str) -> Vec<Course> {
         for row in ch::element_select(lesson, "tr") {
             let cells = ch::element_select(row, "td");
             let cell_text = |i: usize| -> String {
-                cells.get(i).map(|&td| c::trim(&ch::text(td)).to_string()).unwrap_or_default()
+                cells
+                    .get(i)
+                    .map(|&td| c::trim(&ch::text(td)).to_string())
+                    .unwrap_or_default()
             };
             let name = cell_text(1);
             if !name.is_empty() {
@@ -190,13 +266,23 @@ fn jxnu(source: &str) -> Vec<Course> {
             }
         }
     }
-    let Some(table) = c::by_id(doc.root_element(), "_ctl1_NewKcb") else { return Vec::new() };
+    let Some(table) = c::by_id(doc.root_element(), "_ctl1_NewKcb") else {
+        return Vec::new();
+    };
     let blocks: HashMap<usize, (i32, i32)> = HashMap::from([
-        (1, (1, 2)), (2, (3, 3)), (3, (4, 4)), (4, (5, 5)), (6, (6, 7)), (7, (8, 9)), (8, (10, 10)),
+        (1, (1, 2)),
+        (2, (3, 3)),
+        (3, (4, 4)),
+        (4, (5, 5)),
+        (6, (6, 7)),
+        (7, (8, 9)),
+        (8, (10, 10)),
     ]);
     let mut output = Vec::new();
     for (index, row) in ch::element_select(table, "tr").into_iter().enumerate() {
-        let Some(&(first, last)) = blocks.get(&index) else { continue };
+        let Some(&(first, last)) = blocks.get(&index) else {
+            continue;
+        };
         if ch::attr(row, "bgcolor").eq_ignore_ascii_case("#00ccff") {
             continue;
         }
@@ -208,7 +294,10 @@ fn jxnu(source: &str) -> Vec<Course> {
             }
             day += 1;
             for card in ch::element_select(cell, "div") {
-                if ch::children(card).iter().any(|child| child.value().name() == "div") {
+                if ch::children(card)
+                    .iter()
+                    .any(|child| child.value().name() == "div")
+                {
                     continue;
                 }
                 let card_lines = lines(card);
@@ -231,7 +320,9 @@ fn jxnu(source: &str) -> Vec<Course> {
 /// label/svg 图标配对, calculator 分段重置教师, environment 房间[周次]。
 fn nnutc(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let Some(body) = ch::select_first(&doc, "tbody") else { return Vec::new() };
+    let Some(body) = ch::select_first(&doc, "tbody") else {
+        return Vec::new();
+    };
     let mut output = Vec::new();
     for row in ch::element_select(body, "tr") {
         for (day, cell) in ch::element_select(row, "td").into_iter().enumerate() {
@@ -240,17 +331,34 @@ fn nnutc(source: &str) -> Vec<Course> {
                 continue;
             }
             for card in ch::element_select(cell, "div[class]") {
-                if ch::children(card).iter().any(|child| child.value().name() == "div" && ch::has_attr(*child, "class")) {
+                if ch::children(card)
+                    .iter()
+                    .any(|child| child.value().name() == "div" && ch::has_attr(*child, "class"))
+                {
                     continue;
                 }
-                let labels: Vec<String> = ch::element_select(card, "label").iter().map(|&l| c::trim(&ch::text(l)).to_string()).collect();
-                let icons: Vec<String> = ch::element_select(card, "svg").iter().map(|&s| ch::attr(s, "data-icon")).collect();
+                let labels: Vec<String> = ch::element_select(card, "label")
+                    .iter()
+                    .map(|&l| c::trim(&ch::text(l)).to_string())
+                    .collect();
+                let icons: Vec<String> = ch::element_select(card, "svg")
+                    .iter()
+                    .map(|&s| ch::attr(s, "data-icon"))
+                    .collect();
                 if labels.is_empty() || labels.len() != icons.len() {
                     continue;
                 }
-                let Some(m) = c::match_entire(r"第([0-9,，\-]+)节", &labels[labels.len() - 1]) else { continue };
+                let Some(m) = c::match_entire(r"第([0-9,，\-]+)节", &labels[labels.len() - 1])
+                else {
+                    continue;
+                };
                 let nodes = school_node_ranges(&m[1]);
-                let starts: Vec<usize> = icons.iter().enumerate().filter(|(_, icon)| *icon == "calculator").map(|(i, _)| i).collect();
+                let starts: Vec<usize> = icons
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, icon)| *icon == "calculator")
+                    .map(|(i, _)| i)
+                    .collect();
                 for (segment, &begin) in starts.iter().enumerate() {
                     let until = starts.get(segment + 1).copied().unwrap_or(labels.len());
                     let teacher = (begin..until)
@@ -258,11 +366,23 @@ fn nnutc(source: &str) -> Vec<Course> {
                         .map(|i| labels[i].clone())
                         .unwrap_or_default();
                     for index in (begin..until).filter(|&i| icons[i] == "environment") {
-                        let Some(room) = c::match_entire(r"([^\[]*)\[([^]]+)]", &labels[index]) else { continue };
+                        let Some(room) = c::match_entire(r"([^\[]*)\[([^]]+)]", &labels[index])
+                        else {
+                            continue;
+                        };
                         let weeks = school_week_ranges(&room[2], true);
                         for &(first, last) in &nodes {
                             for &(start, end, parity) in &weeks {
-                                let mut course = Course::new(&labels[begin], c::trim(&room[1]), &teacher, day, first, last, start, end);
+                                let mut course = Course::new(
+                                    &labels[begin],
+                                    c::trim(&room[1]),
+                                    &teacher,
+                                    day,
+                                    first,
+                                    last,
+                                    start,
+                                    end,
+                                );
                                 course.course_type = parity;
                                 output.push(course);
                             }

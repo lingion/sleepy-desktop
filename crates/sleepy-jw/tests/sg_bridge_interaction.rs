@@ -10,9 +10,9 @@
 //! 断言面: 脚本参数用 JVM org.json(next_value)解析, 与基线测试的
 //! testImplementation org.json:json 同面。
 
+use sleepy_jw::orgjson::{android_quote, next_value};
 use sleepy_jw::parsers::sg_bridge::eval::RespondValue;
 use sleepy_jw::parsers::sg_bridge::interaction::{Kind, SgInteraction};
-use sleepy_jw::orgjson::{android_quote, next_value};
 
 /// 请求构造: 键序与基线 JSONObject.put 一致(解析面不看键序)。
 enum Field {
@@ -105,7 +105,14 @@ impl Harness {
         self.acknowledge_in("session", id, attempt, accepted, error);
     }
 
-    fn acknowledge_in(&mut self, session: &str, id: i64, attempt: i64, accepted: bool, error: &str) {
+    fn acknowledge_in(
+        &mut self,
+        session: &str,
+        id: i64,
+        attempt: i64,
+        accepted: bool,
+        error: &str,
+    ) {
         let json = acknowledge_json(id, attempt, accepted, error, session);
         self.host.handle_acknowledged(&json);
     }
@@ -114,7 +121,11 @@ impl Harness {
 #[test]
 fn alert_waits_for_user_and_matching_acknowledgement() {
     let mut h = Harness::new();
-    h.request(1, "alert", &[("content", s("导入所选学期？")), ("confirmText", s("开始"))]);
+    h.request(
+        1,
+        "alert",
+        &[("content", s("导入所选学期？")), ("confirmText", s("开始"))],
+    );
     assert!(h.host.dialog_showing(), "请求后必须立即展示");
     assert_eq!(vec![true], h.host.waiting_log());
     assert!(h.host.scripts().is_empty(), "未点击前不得发送任何脚本");
@@ -134,7 +145,15 @@ fn alert_waits_for_user_and_matching_acknowledgement() {
 #[test]
 fn prompt_rejects_then_retains_input_and_uses_a_new_attempt() {
     let mut h = Harness::new();
-    h.request(1, "prompt", &[("tip", s("起始学年")), ("defaultText", s("bad")), ("validatorName", s("validateYearInput"))]);
+    h.request(
+        1,
+        "prompt",
+        &[
+            ("tip", s("起始学年")),
+            ("defaultText", s("bad")),
+            ("validatorName", s("validateYearInput")),
+        ],
+    );
     assert_eq!(Some("bad"), h.host.input_text().as_deref());
     h.host.click_positive();
     let args = response(&h.host, 0);
@@ -157,7 +176,10 @@ fn prompt_rejects_then_retains_input_and_uses_a_new_attempt() {
     assert!(!h.host.dialog_showing());
     assert_eq!(vec![true, false, true, false], h.host.waiting_log());
     assert!(
-        h.host.scripts().iter().all(|script| !script.contains("validateYearInput")),
+        h.host
+            .scripts()
+            .iter()
+            .all(|script| !script.contains("validateYearInput")),
         "host 不执行来源校验函数"
     );
 }
@@ -168,7 +190,10 @@ fn selection_with_negative_default_has_no_checked_item_and_cannot_confirm() {
     h.request(
         1,
         "singleSelection",
-        &[("items", Field::Array(vec!["甲".into(), "乙".into()])), ("defaultSelectedIndex", Field::Int(-1))],
+        &[
+            ("items", Field::Array(vec!["甲".into(), "乙".into()])),
+            ("defaultSelectedIndex", Field::Int(-1)),
+        ],
     );
     assert_eq!(-1, h.host.checked_item());
     assert!(!h.host.positive_enabled());
@@ -187,7 +212,10 @@ fn valid_selection_default_still_waits_and_out_of_bounds_default_does_not_choose
     h.request(
         1,
         "singleSelection",
-        &[("itemsJsonString", s("[\"甲\",\"乙\"]")), ("defaultSelectedIndex", Field::Int(1))],
+        &[
+            ("itemsJsonString", s("[\"甲\",\"乙\"]")),
+            ("defaultSelectedIndex", Field::Int(1)),
+        ],
     );
     assert_eq!(1, h.host.checked_item());
     assert!(h.host.scripts().is_empty());
@@ -196,7 +224,10 @@ fn valid_selection_default_still_waits_and_out_of_bounds_default_does_not_choose
     h.request(
         2,
         "singleSelection",
-        &[("items", Field::Array(vec!["甲".into(), "乙".into()])), ("defaultSelectedIndex", Field::Int(20))],
+        &[
+            ("items", Field::Array(vec!["甲".into(), "乙".into()])),
+            ("defaultSelectedIndex", Field::Int(20)),
+        ],
     );
     assert_eq!(-1, h.host.checked_item(), "越界默认值不得回退到第一项");
     assert!(!h.host.positive_enabled());
@@ -212,7 +243,11 @@ fn queued_dialogs_keep_arrival_order_and_duplicate_request_does_not_reopen() {
     assert_eq!(first, h.host.active_request_id(), "重复请求不得重开弹窗");
     h.host.click_positive();
     h.acknowledge(2, 1, true, "");
-    assert_eq!(first, h.host.active_request_id(), "错请求的 ack 不得推进队列");
+    assert_eq!(
+        first,
+        h.host.active_request_id(),
+        "错请求的 ack 不得推进队列"
+    );
     h.acknowledge(1, 1, true, "");
     let second = h.host.active_request_id();
     assert_ne!(first, second);
@@ -230,7 +265,11 @@ fn cancel_button_cancels_whole_queue_with_typed_results_and_notifies_once() {
     let mut h = Harness::new();
     h.request(1, "alert", &[]);
     h.request(2, "prompt", &[]);
-    h.request(3, "singleSelection", &[("items", Field::Array(vec!["甲".into()]))]);
+    h.request(
+        3,
+        "singleSelection",
+        &[("items", Field::Array(vec!["甲".into()]))],
+    );
     h.host.click_negative();
     assert!(!h.host.dialog_showing());
     assert_eq!(3, h.host.scripts().len());
@@ -267,7 +306,11 @@ fn back_or_outside_cancellation_returns_null_for_prompt_and_drops_old_acknowledg
 #[test]
 fn external_cleanup_sends_cancellation_without_user_callback() {
     let mut h = Harness::new();
-    h.request(1, "singleSelection", &[("items", Field::Array(vec!["甲".into()]))]);
+    h.request(
+        1,
+        "singleSelection",
+        &[("items", Field::Array(vec!["甲".into()]))],
+    );
     h.host.cancel_session();
     assert!(!h.host.dialog_showing());
     assert!(response(&h.host, 0)[3].is_null());
@@ -286,13 +329,22 @@ fn resuming_budget_can_cancel_synchronously_without_sending_a_stale_confirmation
     }
     let mut host = SgInteraction::with_waiting_hook(cancel_on_idle);
     host.begin_session("session");
-    host.handle_request(&request_json(1, "prompt", "session", &[("defaultText", s("2026"))]));
+    host.handle_request(&request_json(
+        1,
+        "prompt",
+        "session",
+        &[("defaultText", s("2026"))],
+    ));
     host.click_positive();
     assert!(!host.dialog_showing());
     assert_eq!(1, host.scripts().len(), "过期确认值不得发送");
     let args = response(&host, 0);
     assert!(args[3].is_null(), "取消回放必须是 null");
-    assert_eq!(Some(2), args[2].as_i64(), "取消回放 attempt = 提交 attempt + 1");
+    assert_eq!(
+        Some(2),
+        args[2].as_i64(),
+        "取消回放 attempt = 提交 attempt + 1"
+    );
     assert_eq!(vec![true, false], host.waiting_log());
 }
 
@@ -316,7 +368,8 @@ fn malformed_and_other_session_requests_do_not_open_or_consume_a_dialog() {
     h.host.handle_request("not-json");
     h.request(1, "unsupported", &[]);
     h.request_in("old", 2, "alert", &[]);
-    h.host.handle_request("{\"sessionId\":\"session\",\"requestId\":1.5,\"kind\":\"alert\"}");
+    h.host
+        .handle_request("{\"sessionId\":\"session\",\"requestId\":1.5,\"kind\":\"alert\"}");
     assert!(h.host.scripts().is_empty());
     assert!(h.host.waiting_log().is_empty());
     h.request(3, "alert", &[]);
@@ -331,7 +384,11 @@ fn respond_encoding_matches_baseline_value_faces() {
     assert_eq!("null", RespondValue::Null.encode());
     assert_eq!("true", RespondValue::Bool(true).encode());
     assert_eq!("2", RespondValue::Int(2).encode());
-    assert_eq!("\"a\\/b\"", RespondValue::Text("a/b".into()).encode(), "quote '/' 恒转义");
+    assert_eq!(
+        "\"a\\/b\"",
+        RespondValue::Text("a/b".into()).encode(),
+        "quote '/' 恒转义"
+    );
 }
 
 #[test]
@@ -344,7 +401,11 @@ fn request_kinds_map_to_alert_prompt_selection_exactly() {
     h.request(2, "prompt", &[]);
     assert_eq!(Some(Kind::Prompt), h.host.active_kind());
     h.host.begin_session("session");
-    h.request(3, "selection", &[("items", Field::Array(vec!["甲".into()]))]);
+    h.request(
+        3,
+        "selection",
+        &[("items", Field::Array(vec!["甲".into()]))],
+    );
     assert_eq!(Some(Kind::Selection), h.host.active_kind());
 }
 #[test]
@@ -353,7 +414,11 @@ fn prompt_without_input_control_does_not_submit_like_elvis_return() {
     // `current.input?.text?.toString() ?: return`: 无输入控件静默不提交,
     // attempt 不递增、submitting 不置位、无 reply 脚本。
     let mut h = Harness::new();
-    h.request(1, "prompt", &[("tip", s("起始学年")), ("defaultText", s("2026"))]);
+    h.request(
+        1,
+        "prompt",
+        &[("tip", s("起始学年")), ("defaultText", s("2026"))],
+    );
     assert_eq!(Some(Kind::Prompt), h.host.active_kind());
     h.host.detach_input_control();
     assert_eq!(None, h.host.input_text());

@@ -9,25 +9,67 @@ use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::registry::{parser_for, select_best};
 
-const C_TYPES: [&str; 10] = ["xhtd", "xytc", "cidp", "sdpei", "shu", "cqu", "jmpt", "lngd", "vatuu", "yzzy"];
+const C_TYPES: [&str; 10] = [
+    "xhtd", "xytc", "cidp", "sdpei", "shu", "cqu", "jmpt", "lngd", "vatuu", "yzzy",
+];
 
-fn course(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32) -> Course {
+fn course(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, sw, ew)
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut value = course(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value
 }
 
-fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, credit: f32) -> Course {
+fn credited(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    credit: f32,
+) -> Course {
     let mut value = course(name, room, teacher, day, sn, en, sw, ew);
     value.credit = credit;
     value
 }
 
-fn noted(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, note: &str) -> Course {
+fn noted(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    note: &str,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.note = note.into();
     value
@@ -35,7 +77,11 @@ fn noted(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: 
 
 fn imported(source: &str, ty: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -48,7 +94,9 @@ fn imported(source: &str, ty: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -61,7 +109,10 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
                 .filter(|week| c.course_type == 0 || week % 2 == c.course_type % 2)
                 .flat_map(move |week| {
                     (c.start_node..=c.end_node).map(move |node| {
-                        format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, node, week)
+                        format!(
+                            "{}|{}|{}|{}|{}|{}",
+                            c.name, c.teacher, c.room, c.day, node, week
+                        )
                     })
                 })
         })
@@ -70,10 +121,21 @@ fn occurrences(rows: &[Course]) -> Vec<String> {
     out
 }
 
-fn expected(name: &str, teacher: &str, room: &str, day: i32, nodes: &[i32], weeks: &[i32]) -> Vec<String> {
+fn expected(
+    name: &str,
+    teacher: &str,
+    room: &str,
+    day: i32,
+    nodes: &[i32],
+    weeks: &[i32],
+) -> Vec<String> {
     let mut out: Vec<String> = weeks
         .iter()
-        .flat_map(|week| nodes.iter().map(move |node| format!("{name}|{teacher}|{room}|{day}|{node}|{week}")))
+        .flat_map(|week| {
+            nodes
+                .iter()
+                .map(move |node| format!("{name}|{teacher}|{room}|{day}|{node}|{week}"))
+        })
         .collect();
     out.sort();
     out
@@ -116,8 +178,34 @@ fn xytc_six_seven_eleven_thirteen_token_shapes_retain_the_bridge_records() {
         "<table id='report_tSxsgrkbcx'><tr>{}{}{}{}</tr></table>",
         cell(&["一", "1-3单周", "星期1", "1-2节", "A", "王"]),
         cell(&["二", "2-4双周", "忽略", "星期2", "3-4节", "B", "李"]),
-        cell(&["三", "5周", "星期3", "5节", "C", "陈<br>四", "7周", "星期4", "7节", "D", "周"]),
-        cell(&["五", "9周", "忽略", "星期5", "9节", "E", "吴<br>六", "11周", "忽略", "星期6", "11节", "F", "赵"]),
+        cell(&[
+            "三",
+            "5周",
+            "星期3",
+            "5节",
+            "C",
+            "陈<br>四",
+            "7周",
+            "星期4",
+            "7节",
+            "D",
+            "周"
+        ]),
+        cell(&[
+            "五",
+            "9周",
+            "忽略",
+            "星期5",
+            "9节",
+            "E",
+            "吴<br>六",
+            "11周",
+            "忽略",
+            "星期6",
+            "11节",
+            "F",
+            "赵"
+        ]),
     );
     let actual = imported(&html, "xytc");
     let records = vec![
@@ -132,9 +220,14 @@ fn xytc_six_seven_eleven_thirteen_token_shapes_retain_the_bridge_records() {
     let mut want = expected("一", "王", "A", 1, &[1, 2], &[1, 3]);
     want.extend(expected("二", "李", "B", 2, &[3, 4], &[2, 4]));
     want.extend(
-        ["三|陈|C|3|5|5", "四|周|D|4|7|7", "五|吴|E|5|9|9", "六|赵|F|6|11|11"]
-            .iter()
-            .map(|s| s.to_string()),
+        [
+            "三|陈|C|3|5|5",
+            "四|周|D|4|7|7",
+            "五|吴|E|5|9|9",
+            "六|赵|F|6|11|11",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
     );
     want.sort();
     assert_eq!(want, occurrences(&actual));
@@ -148,10 +241,16 @@ fn cidp_data_class_is_already_the_first_node_and_circled_step_is_exact() {
     );
     let actual = imported(&html, "cidp");
     assert_eq!(
-        vec![1, 4, 7].into_iter().map(|w| course("地学2", "主101", "王", 7, 3, 4, w, w)).collect::<Vec<_>>(),
+        vec![1, 4, 7]
+            .into_iter()
+            .map(|w| course("地学2", "主101", "王", 7, 3, 4, w, w))
+            .collect::<Vec<_>>(),
         actual
     );
-    assert_eq!(expected("地学2", "王", "主101", 7, &[3, 4], &[1, 4, 7]), occurrences(&actual));
+    assert_eq!(
+        expected("地学2", "王", "主101", 7, &[3, 4], &[1, 4, 7]),
+        occurrences(&actual)
+    );
     assert!(imported(&html.replace('③', "X"), "cidp").is_empty());
 }
 
@@ -182,7 +281,16 @@ fn sdpei_labelled_teaching_rows_and_rowspans_keep_weekday_coordinates() {
 
 #[test]
 fn shu_credits_numeric_name_and_separate_weekday_week_sets_survive() {
-    let fields = ["编号", "类别", "代数2", "2.5", "忽略", "李", "一1-2(1,3周)三5-6(2-6双周)", "A"];
+    let fields = [
+        "编号",
+        "类别",
+        "代数2",
+        "2.5",
+        "忽略",
+        "李",
+        "一1-2(1,3周)三5-6(2-6双周)",
+        "A",
+    ];
     let cells: String = fields.iter().map(|f| format!("<td>{f}</td>")).collect();
     let html = format!("<table><tr name='rowclass'>{cells}</tr></table>");
     let actual = imported(&html, "shu");
@@ -220,24 +328,47 @@ fn cqu_html_explicit_time_keeps_sparse_weeks_without_five_day_fallback() {
     );
     let actual = imported(&html, "cqu");
     assert_eq!(
-        vec![course("物理2", "A", "王", 7, 3, 4, 1, 1), course("物理2", "A", "王", 7, 3, 4, 3, 3)],
+        vec![
+            course("物理2", "A", "王", 7, 3, 4, 1, 1),
+            course("物理2", "A", "王", 7, 3, 4, 3, 3)
+        ],
         actual
     );
-    assert_eq!(expected("物理2", "王", "A", 7, &[3, 4], &[1, 3]), occurrences(&actual));
+    assert_eq!(
+        expected("物理2", "王", "A", 7, &[3, 4], &[1, 3]),
+        occurrences(&actual)
+    );
 }
 
 #[test]
 fn jmpt_day_rowspan_expires_and_note_inverse_parity_do_not_leak_between_tokens() {
     let row = |lead: &str, name: &str, weeks: &str, note: &str| {
-        let rest: String = [weeks, "3", "4", name, "忽略", "李", "B", note, "不单周", "其他", "其他"]
-            .iter()
-            .map(|v| format!("<td>{v}</td>"))
-            .collect();
+        let rest: String = [
+            weeks,
+            "3",
+            "4",
+            name,
+            "忽略",
+            "李",
+            "B",
+            note,
+            "不单周",
+            "其他",
+            "其他",
+        ]
+        .iter()
+        .map(|v| format!("<td>{v}</td>"))
+        .collect();
         format!("<tr>{lead}{rest}</tr>")
     };
     let html = format!(
         "<table class='admintable'></table><table class='admintable'>{}{}{}</table>",
-        row("<td rowspan='2'>星期三</td>", "工程2", "第1-4周、6周", "限选"),
+        row(
+            "<td rowspan='2'>星期三</td>",
+            "工程2",
+            "第1-4周、6周",
+            "限选"
+        ),
         row("", "工程3", "第8周", "实验"),
         row("", "错误继承", "第10周", ""),
     );
@@ -273,8 +404,14 @@ fn lngd_modern_and_legacy_credits_are_decimal_and_teacher_does_not_cross_courses
     assert_eq!(want, occurrences(&actual));
     let old = "<div id='wdkb-kb'><div class='kbappTimetableContentContainer'><div class='kbappTimetableDayColumnRoot'><div class='kbappTimetableCourseRenderCourseItemContainer'><div class='kbappTimetableCourseRenderCourseItemInfoText'>旧课2 1.5学分</div><div class='kbappTimetableCourseRenderCourseItemInfoText'>2周李四 第5节-第6节 C</div></div></div></div></div>";
     let old_actual = imported(old, "lngd");
-    assert_eq!(vec![credited("旧课2", "C", "李四", 1, 5, 6, 2, 2, 1.5)], old_actual);
-    assert_eq!(expected("旧课2", "李四", "C", 1, &[5, 6], &[2]), occurrences(&old_actual));
+    assert_eq!(
+        vec![credited("旧课2", "C", "李四", 1, 5, 6, 2, 2, 1.5)],
+        old_actual
+    );
+    assert_eq!(
+        expected("旧课2", "李四", "C", 1, &[5, 6], &[2]),
+        occurrences(&old_actual)
+    );
 }
 
 #[test]
@@ -293,7 +430,11 @@ fn vatuu_header_offset_and_parenthesized_teacher_preserve_all_four_field_groups(
     want.extend(expected("英语3", "李", "B", 1, &[1], &[2, 4]));
     want.sort();
     assert_eq!(want, occurrences(&actual));
-    assert!(imported(&html.replace("class='table_border'", "class='table_border' id='table3'"), "vatuu").is_empty());
+    assert!(imported(
+        &html.replace("class='table_border'", "class='table_border' id='table3'"),
+        "vatuu"
+    )
+    .is_empty());
 }
 
 #[test]
@@ -345,8 +486,9 @@ fn xhtd_more_than_fifteen_blocks_and_blank_optional_teacher_remain_aligned() {
             .iter()
             .flat_map(|c| {
                 (c.start_week..=c.end_week).flat_map(move |w| {
-                    (c.start_node..=c.end_node)
-                        .map(move |n| format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, n, w))
+                    (c.start_node..=c.end_node).map(move |n| {
+                        format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, n, w)
+                    })
                 })
             })
             .collect::<Vec<_>>()
@@ -364,8 +506,9 @@ fn cqu_explicit_thirty_first_node_remains_valid_without_school_bound_evidence() 
             .iter()
             .flat_map(|c| {
                 (c.start_week..=c.end_week).flat_map(move |w| {
-                    (c.start_node..=c.end_node)
-                        .map(move |n| format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, n, w))
+                    (c.start_node..=c.end_node).map(move |n| {
+                        format!("{}|{}|{}|{}|{}|{}", c.name, c.teacher, c.room, c.day, n, w)
+                    })
                 })
             })
             .collect::<Vec<_>>()
@@ -378,13 +521,18 @@ fn routing(type_: &str, source: &str, expected_course: Course) {
     let (courses, attempts) = select_best(source, Some(type_));
     assert_eq!(vec![expected_course], courses, "{type_}");
     assert!(
-        attempts.iter().any(|a| a.ty.as_deref() == Some(type_) && a.course_count == 1 && a.exception.is_none()),
+        attempts.iter().any(|a| a.ty.as_deref() == Some(type_)
+            && a.course_count == 1
+            && a.exception.is_none()),
         "{type_}"
     );
     assert!(
-        select_best("{\"activities\":[{\"courseName\":\"外来\",\"weekday\":1,\"weeks\":[5]}]}", Some(type_))
-            .0
-            .is_empty(),
+        select_best(
+            "{\"activities\":[{\"courseName\":\"外来\",\"weekday\":1,\"weeks\":[5]}]}",
+            Some(type_)
+        )
+        .0
+        .is_empty(),
         "{type_}"
     );
 }
@@ -407,7 +555,11 @@ fn routing_cidp() {
         "<div id='scheduleTable'><div class='Content' data-week='1' data-class='1'>{}</div></div>",
         "<div class='divOneClass'><span class='spLUName'>课程2</span><span class='spTeacherName'>王</span><span class='spWeekInfo'>5周</span><span class='spClassroom'>A</span></div>"
     );
-    routing("cidp", html.as_str(), course("课程2", "A", "王", 1, 1, 2, 5, 5));
+    routing(
+        "cidp",
+        html.as_str(),
+        course("课程2", "A", "王", 1, 1, 2, 5, 5),
+    );
 }
 
 #[test]
@@ -416,17 +568,34 @@ fn routing_sdpei() {
         "<table id='tableMain'><tr><th>第一节</th><td>{}</td></tr></table>",
         "<div class='divOneClass'><span class='spLUName'>课程2</span><span class='spTeacherName'>王</span><span class='spWeekInfo'>5周</span><span class='spClassroom'>A</span></div>"
     );
-    routing("sdpei", html.as_str(), course("课程2", "A", "王", 1, 1, 1, 5, 5));
+    routing(
+        "sdpei",
+        html.as_str(),
+        course("课程2", "A", "王", 1, 1, 1, 5, 5),
+    );
 }
 
 #[test]
 fn routing_shu() {
-    let cells: String = ["编号", "类别", "课程2", "2.5", "其他", "王", "一1-1(5周)", "A"]
-        .iter()
-        .map(|v| format!("<td>{v}</td>"))
-        .collect();
+    let cells: String = [
+        "编号",
+        "类别",
+        "课程2",
+        "2.5",
+        "其他",
+        "王",
+        "一1-1(5周)",
+        "A",
+    ]
+    .iter()
+    .map(|v| format!("<td>{v}</td>"))
+    .collect();
     let html = format!("<table><tr name='rowclass'>{cells}</tr></table>");
-    routing("shu", html.as_str(), credited("课程2", "A", "王", 1, 1, 1, 5, 5, 2.5));
+    routing(
+        "shu",
+        html.as_str(),
+        credited("课程2", "A", "王", 1, 1, 1, 5, 5, 2.5),
+    );
 }
 
 #[test]
@@ -437,20 +606,30 @@ fn routing_cqu() {
 
 #[test]
 fn routing_jmpt() {
-    let cells: String = ["第5周", "1", "1", "课程2", "其他", "王", "A", "限选", "每周", "其他", "其他"]
-        .iter()
-        .map(|v| format!("<td>{v}</td>"))
-        .collect();
+    let cells: String = [
+        "第5周", "1", "1", "课程2", "其他", "王", "A", "限选", "每周", "其他", "其他",
+    ]
+    .iter()
+    .map(|v| format!("<td>{v}</td>"))
+    .collect();
     let html = format!(
         "<table class='admintable'></table><table class='admintable'><tr><td rowspan='1'>星期一</td>{cells}</tr></table>"
     );
-    routing("jmpt", html.as_str(), noted("课程2", "A", "王", 1, 1, 1, 5, 5, 0, "限选"));
+    routing(
+        "jmpt",
+        html.as_str(),
+        noted("课程2", "A", "王", 1, 1, 1, 5, 5, 0, "限选"),
+    );
 }
 
 #[test]
 fn routing_lngd() {
     let html = "<div id='root'><div class='kbappTimetableDayColumnRoot___1DlDV'><div class='kbappTimetableCourseRenderCourseItem___MgPtp'><div class='title___3o2RH'>课程2 2.5学分</div><div class='kbappTimetableCourseRenderCourseItemInfoText___2Zmwu'>5周王 第1节-第1节 A</div></div></div></div>";
-    routing("lngd", html, credited("课程2", "A", "王", 1, 1, 1, 5, 5, 2.5));
+    routing(
+        "lngd",
+        html,
+        credited("课程2", "A", "王", 1, 1, 1, 5, 5, 2.5),
+    );
 }
 
 #[test]
@@ -499,10 +678,19 @@ fn xytc_three_bridge_fragments_use_both_source_length_branches() {
 
 #[test]
 fn shu_leading_parity_before_explicit_weeks_does_not_default_whole_semester() {
-    let cells: String = ["编号", "类别", "上海2", "2", "其他", "王", "一1-2(单第1-5周)三3-4(双第2-6周)", "A"]
-        .iter()
-        .map(|v| format!("<td>{v}</td>"))
-        .collect();
+    let cells: String = [
+        "编号",
+        "类别",
+        "上海2",
+        "2",
+        "其他",
+        "王",
+        "一1-2(单第1-5周)三3-4(双第2-6周)",
+        "A",
+    ]
+    .iter()
+    .map(|v| format!("<td>{v}</td>"))
+    .collect();
     let html = format!("<table><tr name='rowclass'>{cells}</tr></table>");
     let actual = imported(&html, "shu");
     assert_eq!(
@@ -557,20 +745,35 @@ fn xhtd_parity_parentheses_before_week_character_retain_exact_odd_occurrences() 
 #[test]
 fn confidence_is_one_hundred_on_anchor_hits_and_zero_off_layout() {
     let cases: [(&str, String); 10] = [
-        ("xhtd", "<div id='kbtable'><div id='1-1'></div></div>".into()),
+        (
+            "xhtd",
+            "<div id='kbtable'><div id='1-1'></div></div>".into(),
+        ),
         ("xytc", "<table id='report_tSxsgrkbcx'></table>".into()),
-        ("cidp", "<div id='scheduleTable'><div class='Content'></div></div>".into()),
+        (
+            "cidp",
+            "<div id='scheduleTable'><div class='Content'></div></div>".into(),
+        ),
         ("sdpei", "<table id='tableMain'></table>".into()),
         ("shu", "<div name='rowclass'></div>".into()),
-        ("cqu", "<div class='print-schedule-table'><div class='item-box'></div></div>".into()),
-        ("jmpt", "<table class='admintable'></table><table class='admintable'></table>".into()),
+        (
+            "cqu",
+            "<div class='print-schedule-table'><div class='item-box'></div></div>".into(),
+        ),
+        (
+            "jmpt",
+            "<table class='admintable'></table><table class='admintable'></table>".into(),
+        ),
         (
             "lngd",
             "<div id='root'><div class='kbappTimetableDayColumnRoot___1DlDV'></div></div>".into(),
         ),
         ("vatuu", "<table class='table_border'></table>".into()),
         // div 必须是 td 后代: table 直属 div 会被 HTML5 寄养规则移出表外。
-        ("yzzy", "<table id='timetable'><tr><td><div class='kbcontent'></div></td></tr></table>".into()),
+        (
+            "yzzy",
+            "<table id='timetable'><tr><td><div class='kbcontent'></div></td></tr></table>".into(),
+        ),
     ];
     for (ty, html) in cases {
         assert_eq!(100, parser_for(ty, &html).unwrap().confidence, "{ty}");

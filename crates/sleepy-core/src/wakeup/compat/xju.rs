@@ -37,8 +37,18 @@ fn node_label_to_int(raw: &str) -> Option<i32> {
         }
     }
     let cn: &[(&str, i32)] = &[
-        ("一", 1), ("二", 2), ("三", 3), ("四", 4), ("五", 5), ("六", 6),
-        ("七", 7), ("八", 8), ("九", 9), ("十", 10), ("十一", 11), ("十二", 12),
+        ("一", 1),
+        ("二", 2),
+        ("三", 3),
+        ("四", 4),
+        ("五", 5),
+        ("六", 6),
+        ("七", 7),
+        ("八", 8),
+        ("九", 9),
+        ("十", 10),
+        ("十一", 11),
+        ("十二", 12),
     ];
     if let Some((_, n)) = cn.iter().find(|(label, _)| *label == trimmed) {
         return Some(*n);
@@ -62,7 +72,8 @@ pub fn parse_xju(source: &str) -> Vec<JwCourse> {
             .into_iter()
             .find(|el| html::id(*el) == id)
     };
-    let Some(table) = by_id("ctl00_contentParent_dgData").or_else(|| by_id("contentParent_dgData")) else {
+    let Some(table) = by_id("ctl00_contentParent_dgData").or_else(|| by_id("contentParent_dgData"))
+    else {
         return Vec::new();
     };
     let rows = html::element_select(table, "tr");
@@ -141,7 +152,9 @@ pub fn parse_xju(source: &str) -> Vec<JwCourse> {
             } else {
                 Some(1)
             };
-            let (Some(cs), Some(rs)) = (cs, rs) else { return Vec::new() };
+            let (Some(cs), Some(rs)) = (cs, rs) else {
+                return Vec::new();
+            };
             if !(1..=ths.len() as i32).contains(&cs)
                 || !(1..=(data_rows.len() - row_idx) as i32).contains(&rs)
             {
@@ -212,7 +225,9 @@ pub fn parse_xju(source: &str) -> Vec<JwCourse> {
             if emitted.contains(&(day, node)) {
                 continue;
             }
-            let Some(raw) = grid.get(&(day, node)) else { continue };
+            let Some(raw) = grid.get(&(day, node)) else {
+                continue;
+            };
             if raw.is_empty() {
                 continue;
             }
@@ -272,7 +287,9 @@ fn extract_xju_courses(cell_text: &str, day: i32, start_node: i32, end_node: i32
             if !matches.is_empty() {
                 let (first_start, first_inner) = &matches[0];
                 let name_prefix = kotlin_trim(&block[..*first_start]).to_string();
-                let is_legacy = name_prefix.is_empty() && first_inner.contains('(') && first_inner.contains('[');
+                let is_legacy = name_prefix.is_empty()
+                    && first_inner.contains('(')
+                    && first_inner.contains('[');
                 if is_legacy {
                     let name = kotlin_trim(first_inner.split('(').next().unwrap_or("")).to_string();
                     let weeks_section = group1(&paren, first_inner);
@@ -283,7 +300,9 @@ fn extract_xju_courses(cell_text: &str, day: i32, start_node: i32, end_node: i32
                         for (from, to, course_type) in parse_week_tokens(week_entry) {
                             out.push(JwCourse {
                                 course_type,
-                                ..JwCourse::new(&name, &room, &teacher, day, start_node, end_node, from, to)
+                                ..JwCourse::new(
+                                    &name, &room, &teacher, day, start_node, end_node, from, to,
+                                )
                             });
                         }
                     }
@@ -291,10 +310,14 @@ fn extract_xju_courses(cell_text: &str, day: i32, start_node: i32, end_node: i32
                 }
                 let name = name_prefix;
                 for (_, inner) in &matches {
-                    for (from, to, teacher, room, course_type) in parse_xju_weeks_with_brackets(inner) {
+                    for (from, to, teacher, room, course_type) in
+                        parse_xju_weeks_with_brackets(inner)
+                    {
                         out.push(JwCourse {
                             course_type,
-                            ..JwCourse::new(&name, &room, &teacher, day, start_node, end_node, from, to)
+                            ..JwCourse::new(
+                                &name, &room, &teacher, day, start_node, end_node, from, to,
+                            )
                         });
                     }
                 }

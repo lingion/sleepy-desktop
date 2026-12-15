@@ -12,9 +12,7 @@
 
 use std::collections::HashMap;
 
-use sleepy_core::conflict::{
-    chain_groups, conflict_cluster_key, find_clusters, ConflictCluster,
-};
+use sleepy_core::conflict::{chain_groups, conflict_cluster_key, find_clusters, ConflictCluster};
 use sleepy_core::model::Course;
 use sleepy_core::wakeup::compat::grammar::kotlin_trim;
 
@@ -93,14 +91,20 @@ fn cluster_for(
     all_courses: &[Course],
     time_json: Option<&str>,
 ) -> Option<ConflictCluster> {
-    let same_day: Vec<Course> = all_courses.iter().filter(|c| c.day == course.day).cloned().collect();
+    let same_day: Vec<Course> = all_courses
+        .iter()
+        .filter(|c| c.day == course.day)
+        .cloned()
+        .collect();
     let prepared: Vec<Course> = match time_json {
         None => same_day,
         Some(tj) => same_day.iter().map(|c| c.normalize_node(tj)).collect(),
     };
     find_clusters(&prepared, time_json)
         .into_iter()
-        .find(|cluster| cluster.courses.iter().any(|c| c.id == course.id) && cluster.courses.len() >= 2)
+        .find(|cluster| {
+            cluster.courses.iter().any(|c| c.id == course.id) && cluster.courses.len() >= 2
+        })
 }
 
 /// 置顶区(:167-248): chainGroups <2 层直接不显示(v7.10.16p 无真重叠不弹)。
@@ -120,10 +124,20 @@ fn default_top_section(
             let rep_id = layer[0].id;
             let label = layer
                 .iter()
-                .map(|c| if kotlin_is_blank(&c.course_name) { "—" } else { c.course_name.as_str() })
+                .map(|c| {
+                    if kotlin_is_blank(&c.course_name) {
+                        "—"
+                    } else {
+                        c.course_name.as_str()
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join("、");
-            DefaultTopRow { rep_id, label, selected: saved_rep_id == Some(rep_id) }
+            DefaultTopRow {
+                rep_id,
+                label,
+                selected: saved_rep_id == Some(rep_id),
+            }
         })
         .collect();
     Some(DefaultTopSection { cluster_key, rows })
@@ -157,13 +171,23 @@ pub fn course_detail_with_saved(
     let mut rows = Vec::new();
     rows.push(DetailRow {
         key: "课程".into(), // strings.xml:271 course_field_name
-        value: if kotlin_is_blank(&course.course_name) { "—".into() } else { course.course_name.clone() },
+        value: if kotlin_is_blank(&course.course_name) {
+            "—".into()
+        } else {
+            course.course_name.clone()
+        },
     });
     if !kotlin_is_blank(&course.teacher) {
-        rows.push(DetailRow { key: "老师".into(), value: course.teacher.clone() }); // :272
+        rows.push(DetailRow {
+            key: "老师".into(),
+            value: course.teacher.clone(),
+        }); // :272
     }
     if !kotlin_is_blank(&course.room) {
-        rows.push(DetailRow { key: "地点".into(), value: course.room.clone() }); // :273
+        rows.push(DetailRow {
+            key: "地点".into(),
+            value: course.room.clone(),
+        }); // :273
     }
     rows.push(DetailRow {
         key: "时间".into(), // :275 course_field_week
@@ -176,7 +200,10 @@ pub fn course_detail_with_saved(
         ),
     });
     if !kotlin_is_blank(&course.note) {
-        rows.push(DetailRow { key: "备注".into(), value: course.note.clone() }); // :274
+        rows.push(DetailRow {
+            key: "备注".into(),
+            value: course.note.clone(),
+        }); // :274
     }
     let default_top = cluster_for(course, all_courses, time_json)
         .as_ref()
@@ -187,7 +214,11 @@ pub fn course_detail_with_saved(
         time_chip: time_string,
         rows,
         default_top,
-        edit_action: if has_edit { Some(DetailAction::Edit) } else { None },
+        edit_action: if has_edit {
+            Some(DetailAction::Edit)
+        } else {
+            None
+        },
     }
 }
 
@@ -204,8 +235,15 @@ pub fn select_default_top(
     layer_rep_id: i64,
     saved_rep_id: Option<i64>,
 ) -> DefaultTopChange {
-    let rep = if saved_rep_id == Some(layer_rep_id) { None } else { Some(layer_rep_id) };
-    DefaultTopChange { cluster_key: cluster_key.to_string(), rep_id: rep }
+    let rep = if saved_rep_id == Some(layer_rep_id) {
+        None
+    } else {
+        Some(layer_rep_id)
+    };
+    DefaultTopChange {
+        cluster_key: cluster_key.to_string(),
+        rep_id: rep,
+    }
 }
 
 /// 编辑入口决策(TodayScreen.kt:215-218): 先收弹层(selectedCourse=null)再路由课程。
@@ -216,7 +254,10 @@ pub struct EditEntryDecision {
 }
 
 pub fn edit_entry_decision(course_id: i64) -> EditEntryDecision {
-    EditEntryDecision { dismiss: true, route_course_id: Some(course_id) }
+    EditEntryDecision {
+        dismiss: true,
+        route_course_id: Some(course_id),
+    }
 }
 
 // ==================== 撤回(core-6 接缝) ====================
@@ -252,7 +293,10 @@ pub struct UndoDeleteAction {
     pub course_id: i64,
 }
 
-pub fn undo_delete_action(source: &impl DetailUndoSource, course_id: i64) -> Option<UndoDeleteAction> {
+pub fn undo_delete_action(
+    source: &impl DetailUndoSource,
+    course_id: i64,
+) -> Option<UndoDeleteAction> {
     if source.has_undo() {
         Some(UndoDeleteAction { course_id })
     } else {

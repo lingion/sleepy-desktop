@@ -44,7 +44,11 @@ fn defaults_are_on_top_true_click_through_false_position_locked_false() {
     let raw = HashMap::new();
     assert_eq!(
         read(&raw, 96),
-        DesktopWidgetSettings { always_on_top: true, click_through: false, position_locked: false }
+        DesktopWidgetSettings {
+            always_on_top: true,
+            click_through: false,
+            position_locked: false
+        }
     );
     // 结构体默认与空存储一致。
     assert_eq!(DesktopWidgetSettings::default(), read(&raw, 96));
@@ -68,12 +72,20 @@ fn write_read_roundtrip_and_instance_isolation() {
     write(
         &mut raw,
         96,
-        &DesktopWidgetSettings { always_on_top: false, click_through: false, position_locked: true },
+        &DesktopWidgetSettings {
+            always_on_top: false,
+            click_through: false,
+            position_locked: true,
+        },
     );
     write(&mut raw, 97, &DesktopWidgetSettings::default());
     assert_eq!(
         read(&raw, 96),
-        DesktopWidgetSettings { always_on_top: false, click_through: false, position_locked: true }
+        DesktopWidgetSettings {
+            always_on_top: false,
+            click_through: false,
+            position_locked: true
+        }
     );
     assert_eq!(read(&raw, 97), DesktopWidgetSettings::default(), "实例隔离");
 }
@@ -84,7 +96,11 @@ fn remove_clears_only_this_instance_three_keys() {
     write(&mut raw, 96, &DesktopWidgetSettings::default());
     write(&mut raw, 97, &DesktopWidgetSettings::default());
     remove(&mut raw, 96);
-    assert_eq!(read(&raw, 96), DesktopWidgetSettings::default(), "键全清后回默认");
+    assert_eq!(
+        read(&raw, 96),
+        DesktopWidgetSettings::default(),
+        "键全清后回默认"
+    );
     assert!(raw.contains_key(&always_on_top_key(97)), "他实例不受伤");
     assert_eq!(raw.len(), 3);
 }
@@ -94,7 +110,11 @@ fn three_setters_emit_exact_key_write_with_notify() {
     let on_top = set_always_on_top_effects(96, false);
     assert_eq!(
         on_top,
-        DesktopWriteEffects { persist_key: always_on_top_key(96), value: false, notify_data_changed: true }
+        DesktopWriteEffects {
+            persist_key: always_on_top_key(96),
+            value: false,
+            notify_data_changed: true
+        }
     );
     let through = set_click_through_effects(96, true);
     assert_eq!(through.persist_key, click_through_key(96));
@@ -112,11 +132,18 @@ fn click_through_forces_effective_position_lock_without_overwriting_storage() {
     write(
         &mut raw,
         96,
-        &DesktopWidgetSettings { always_on_top: true, click_through: true, position_locked: false },
+        &DesktopWidgetSettings {
+            always_on_top: true,
+            click_through: true,
+            position_locked: false,
+        },
     );
     let settings = read(&raw, 96);
     assert!(!settings.position_locked, "存储值保持独立");
-    assert!(position_locked_effective(&settings), "穿透生效 → 锁定位生效");
+    assert!(
+        position_locked_effective(&settings),
+        "穿透生效 → 锁定位生效"
+    );
     assert!(!drag_enabled(&settings), "穿透窗口收不到指针事件, 拖拽禁用");
     assert!(raw.contains_key(&click_through_key(96)));
 
@@ -124,7 +151,11 @@ fn click_through_forces_effective_position_lock_without_overwriting_storage() {
     write(
         &mut raw,
         96,
-        &DesktopWidgetSettings { always_on_top: true, click_through: false, position_locked: false },
+        &DesktopWidgetSettings {
+            always_on_top: true,
+            click_through: false,
+            position_locked: false,
+        },
     );
     let settings = read(&raw, 96);
     assert!(!position_locked_effective(&settings));
@@ -133,7 +164,11 @@ fn click_through_forces_effective_position_lock_without_overwriting_storage() {
 
 #[test]
 fn effective_position_lock_covers_explicit_lock_alone() {
-    let settings = DesktopWidgetSettings { always_on_top: true, click_through: false, position_locked: true };
+    let settings = DesktopWidgetSettings {
+        always_on_top: true,
+        click_through: false,
+        position_locked: true,
+    };
     assert!(position_locked_effective(&settings));
     assert!(!drag_enabled(&settings), "锁定位即禁拖拽");
 }
@@ -142,7 +177,11 @@ fn effective_position_lock_covers_explicit_lock_alone() {
 
 #[test]
 fn behavior_rows_lock_full_order_and_marks_desktop_new() {
-    let settings = DesktopWidgetSettings { always_on_top: false, click_through: true, position_locked: true };
+    let settings = DesktopWidgetSettings {
+        always_on_top: false,
+        click_through: true,
+        position_locked: true,
+    };
     let rows = behavior_rows(&settings);
     assert_eq!(
         rows,
@@ -173,10 +212,18 @@ fn behavior_rows_lock_full_order_and_marks_desktop_new() {
 
 #[test]
 fn behavior_rows_effective_lock_reflects_click_through_coupling() {
-    let settings = DesktopWidgetSettings { always_on_top: true, click_through: true, position_locked: false };
+    let settings = DesktopWidgetSettings {
+        always_on_top: true,
+        click_through: true,
+        position_locked: false,
+    };
     let rows = behavior_rows(&settings);
     assert!(rows[2].value, "行内锁定位显示的是生效值(穿透耦合)");
-    let settings = DesktopWidgetSettings { always_on_top: true, click_through: false, position_locked: false };
+    let settings = DesktopWidgetSettings {
+        always_on_top: true,
+        click_through: false,
+        position_locked: false,
+    };
     assert!(!behavior_rows(&settings)[2].value);
 }
 

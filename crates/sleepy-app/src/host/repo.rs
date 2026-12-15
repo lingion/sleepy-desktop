@@ -97,7 +97,9 @@ impl CourseColorDao for SqlCourseColorDao<'_> {
             .prepare("SELECT groupId, hue FROM course_colors WHERE tableKey = ?1")
             .expect("course_colors getHueMap prepare failed");
         let rows = stmt
-            .query_map([table_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f32>(1)?)))
+            .query_map([table_key], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, f32>(1)?))
+            })
             .expect("course_colors getHueMap failed");
         rows.map(|r| r.expect("course_colors row failed")).collect()
     }
@@ -138,7 +140,15 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     pub fn new(conn: Connection, prefs: AppPrefs<S>, now: F) -> Self {
         let mut undo = UndoManager::new();
         undo.apply_max_depth(prefs.get_undo_depth());
-        Self { conn, prefs, now, undo, os_dark: false, tx_depth: 0, refresh_widgets_requests: 0 }
+        Self {
+            conn,
+            prefs,
+            now,
+            undo,
+            os_dark: false,
+            tx_depth: 0,
+            refresh_widgets_requests: 0,
+        }
     }
 
     pub fn connection(&self) -> &Connection {
@@ -222,7 +232,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     }
 
     pub fn get_period(&self, id: i64) -> Option<PeriodTable> {
-        self.get_all_period_tables().into_iter().find(|p| p.id == id)
+        self.get_all_period_tables()
+            .into_iter()
+            .find(|p| p.id == id)
     }
 
     /// captureForUndo(:38-45) 四快照面。
@@ -284,7 +296,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.capture_for_undo();
         let orphan_ids: Vec<i64> = self.get_courses(id).iter().map(|c| c.id).collect();
         self.conn
-            .execute("DELETE FROM time_tables WHERE id = ?1", rusqlite::params![id])
+            .execute(
+                "DELETE FROM time_tables WHERE id = ?1",
+                rusqlite::params![id],
+            )
             .expect("time_tables deleteById failed");
         self.prefs.clear_holiday_transfers(id);
         self.on_data_changed();
@@ -293,7 +308,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     /// applySnapshot(:54-68): 事务内三表清空 → period→table→course 重插 → default。
     fn apply_snapshot(&mut self, snap: &UndoSnapshot) {
-        let tx = self.conn.unchecked_transaction().expect("undo transaction begin failed");
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .expect("undo transaction begin failed");
         {
             let mut daos = SqliteDaos::new(&tx);
             CourseDao::delete_all(&mut daos);
@@ -317,7 +335,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     /// restoreLastSnapshot(:71-85)。
     pub fn restore_last_snapshot(&mut self) -> bool {
-        let Some(undo_snap) = self.undo.poll() else { return false };
+        let Some(undo_snap) = self.undo.poll() else {
+            return false;
+        };
         let redo_snap = self.snapshot_current();
         self.undo.set_restoring(true);
         self.apply_snapshot(&undo_snap);
@@ -330,7 +350,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     /// redoLastUndo(:88-104)。
     pub fn redo_last_undo(&mut self) -> bool {
-        let Some(redo_snap) = self.undo.poll_redo() else { return false };
+        let Some(redo_snap) = self.undo.poll_redo() else {
+            return false;
+        };
         let undo_snap = self.snapshot_current();
         self.undo.set_restoring(true);
         self.apply_snapshot(&redo_snap);
@@ -351,7 +373,8 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         let default_time_json = self.get_default_table().map(|t| t.time_json);
         let stored_map: std::collections::HashMap<String, i64> =
             stored.iter().map(|(k, v)| (k.clone(), *v)).collect();
-        let pruned = prune_conflict_default_top(&stored_map, &all_courses, default_time_json.as_deref());
+        let pruned =
+            prune_conflict_default_top(&stored_map, &all_courses, default_time_json.as_deref());
         if pruned.len() != stored.len() {
             let next: indexmap::IndexMap<String, i64> = pruned.into_iter().collect();
             self.prefs.set_conflict_default_top(next);
@@ -378,7 +401,8 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     pub fn update_table_checked(&mut self, table: &TimeTable) {
         self.require_positive_week_count(table);
         self.capture_for_undo();
-        self.update_table_row(table).expect("tableDao.update failed");
+        self.update_table_row(table)
+            .expect("tableDao.update failed");
         self.on_data_changed();
     }
 
@@ -411,23 +435,38 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             if table.time_json != old_json {
                 let courses = r.get_courses(table.id);
                 let edges = sleepy_core::time_table::remap_renumbered_edge_courses(
-                    &courses, &old_json, &table.time_json,
+                    &courses,
+                    &old_json,
+                    &table.time_json,
                 );
                 for (index, c) in courses.iter().enumerate() {
                     let remapped = if c.is_irregular_node {
                         edges[index].clone()
                     } else if c.own_time {
                         match sleepy_core::time_table::time_to_node(
-                            &c.start_time, &c.end_time, &table.time_json,
+                            &c.start_time,
+                            &c.end_time,
+                            &table.time_json,
                         ) {
-                            Some((node, step)) => Course { start_node: node, step, ..c.clone() },
+                            Some((node, step)) => Course {
+                                start_node: node,
+                                step,
+                                ..c.clone()
+                            },
                             None => c.clone(),
                         }
                     } else {
                         let (node, step) = sleepy_core::time_table::remap_course_nodes(
-                            c.start_node, c.step, &old_json, &table.time_json,
+                            c.start_node,
+                            c.step,
+                            &old_json,
+                            &table.time_json,
                         );
-                        Course { start_node: node, step, ..c.clone() }
+                        Course {
+                            start_node: node,
+                            step,
+                            ..c.clone()
+                        }
                     };
                     if remapped != *c {
                         r.update_course_row(&remapped)?;
@@ -443,7 +482,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     /// bindPeriodTable(:605-625): 首绑存快照/解绑恢复/换绑只改指针;
     /// 悬空目标拒绝, 无效动作不拍撤回快照。
     pub fn bind_period_table(&mut self, table_id: i64, period_id: Option<i64>) {
-        let Some(table) = self.get_table(table_id) else { return };
+        let Some(table) = self.get_table(table_id) else {
+            return;
+        };
         if let Some(pid) = period_id {
             if self.get_period(pid).is_none() {
                 return;
@@ -457,7 +498,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             let next = match (table.period_table_id, period_id) {
                 (None, Some(pid)) => table.snapshot_for_bind(pid),
                 (Some(_), None) => table.restored_for_unbind(),
-                _ => TimeTable { period_table_id: period_id, ..table.clone() },
+                _ => TimeTable {
+                    period_table_id: period_id,
+                    ..table.clone()
+                },
             };
             r.update_table_row(&next)
         })
@@ -467,7 +511,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     /// updateSharedPeriodPreservingEdgeCourses(:634-651, 事务内调用):
     /// 共享表时间域变更 → 全部绑定课表边缘课保身份迁移 → 行写入 updatedAt 盖章。
-    fn update_shared_period_preserving_edge_courses(&mut self, period: &PeriodTable) -> Result<(), String> {
+    fn update_shared_period_preserving_edge_courses(
+        &mut self,
+        period: &PeriodTable,
+    ) -> Result<(), String> {
         if let Some(previous) = self.get_period(period.id) {
             if previous.time_json != period.time_json {
                 let bound_ids: Vec<i64> = self
@@ -479,7 +526,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                 for table_id in bound_ids {
                     let courses = self.get_courses(table_id);
                     let remapped = sleepy_core::time_table::remap_renumbered_edge_courses(
-                        &courses, &previous.time_json, &period.time_json,
+                        &courses,
+                        &previous.time_json,
+                        &period.time_json,
                     );
                     for (index, c) in remapped.iter().enumerate() {
                         if *c != courses[index] {
@@ -489,7 +538,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                 }
             }
         }
-        let stamped = PeriodTable { updated_at: (self.now)(), ..period.clone() };
+        let stamped = PeriodTable {
+            updated_at: (self.now)(),
+            ..period.clone()
+        };
         self.update_period_row(&stamped)
     }
 
@@ -508,19 +560,34 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     /// write_time_domain=true 同步写时间域三列(仅解绑场景)。
     pub fn update_table_metadata(&mut self, table: &TimeTable, write_time_domain: bool) {
         self.require_positive_week_count(table);
-        let Some(current) = self.get_table(table.id) else { return };
+        let Some(current) = self.get_table(table.id) else {
+            return;
+        };
         self.capture_for_undo();
         let merged = TimeTable {
             name: table.name.clone(),
             start_date: table.start_date.clone(),
             max_week: table.max_week,
-            time_json: if write_time_domain { table.time_json.clone() } else { current.time_json.clone() },
-            smart_config_json: if write_time_domain { table.smart_config_json.clone() } else { current.smart_config_json.clone() },
-            nodes_per_day: if write_time_domain { table.nodes_per_day } else { current.nodes_per_day },
+            time_json: if write_time_domain {
+                table.time_json.clone()
+            } else {
+                current.time_json.clone()
+            },
+            smart_config_json: if write_time_domain {
+                table.smart_config_json.clone()
+            } else {
+                current.smart_config_json.clone()
+            },
+            nodes_per_day: if write_time_domain {
+                table.nodes_per_day
+            } else {
+                current.nodes_per_day
+            },
             ..current.clone()
         };
         if merged != current {
-            self.update_table_row(&merged).expect("updateTableMetadata failed");
+            self.update_table_row(&merged)
+                .expect("updateTableMetadata failed");
         }
         // :363 onDataChanged 无条件(merged==current 也通知), 对位基线。
         self.on_data_changed();
@@ -528,9 +595,15 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
 
     /// updateTableMetadataWithPeriodTable(:373-391, 2026-09-23 症状3):
     /// 元数据 + 共享表内容单快照单事务双写; 兼容列/绑定关系零触碰。
-    pub fn update_table_metadata_with_period_table(&mut self, table: &TimeTable, period: &PeriodTable) {
+    pub fn update_table_metadata_with_period_table(
+        &mut self,
+        table: &TimeTable,
+        period: &PeriodTable,
+    ) {
         self.require_positive_week_count(table);
-        let Some(current) = self.get_table(table.id) else { return };
+        let Some(current) = self.get_table(table.id) else {
+            return;
+        };
         if self.get_period(period.id).is_none() {
             return;
         }
@@ -559,7 +632,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         period_content: Option<&PeriodTable>,
     ) {
         self.require_positive_week_count(table);
-        let Some(current) = self.get_table(table.id) else { return };
+        let Some(current) = self.get_table(table.id) else {
+            return;
+        };
         if let Some(pid) = period_id {
             if self.get_period(pid).is_none() {
                 return;
@@ -587,7 +662,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                         ..restored
                     }
                 }
-                _ => TimeTable { period_table_id: period_id, ..current.clone() },
+                _ => TimeTable {
+                    period_table_id: period_id,
+                    ..current.clone()
+                },
             };
             if let Some(content) = period_content {
                 r.update_shared_period_preserving_edge_courses(content)?;
@@ -609,7 +687,11 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.capture_for_undo();
         let now = (self.now)();
         let stamped = if period.created_at == 0 {
-            PeriodTable { created_at: now, updated_at: now, ..period }
+            PeriodTable {
+                created_at: now,
+                updated_at: now,
+                ..period
+            }
         } else {
             period
         };
@@ -626,10 +708,21 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         nodes_per_day: i32,
         smart_config_json: &str,
     ) -> i64 {
-        let course_names: Vec<String> = self.get_all_tables().iter().map(|t| t.name.clone()).collect();
-        let period_names: Vec<String> = self.get_all_period_tables().iter().map(|p| p.name.clone()).collect();
+        let course_names: Vec<String> = self
+            .get_all_tables()
+            .iter()
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = self
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         let unique = sleepy_jw::pipeline::import_policy::suggest_unique_name(
-            name, &course_names, &period_names, default_name,
+            name,
+            &course_names,
+            &period_names,
+            default_name,
         );
         self.insert_period_table_stamped(PeriodTable {
             name: unique,
@@ -662,10 +755,22 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                  reminderOverride=?13, importSourceJson=?14, jwSchoolSourceJson=?15, \
                  jwSchoolSourceVerified=?16 WHERE id=?17",
                 rusqlite::params![
-                    t.name, t.start_date, t.max_week, t.nodes_per_day, t.time_json, t.color,
-                    t.is_default, t.smart_config_json, t.created_at, t.period_table_id,
-                    t.pre_bind_snapshot_json, t.reminder_enabled, t.reminder_override,
-                    t.import_source_json, t.jw_school_source_json, t.jw_school_source_verified,
+                    t.name,
+                    t.start_date,
+                    t.max_week,
+                    t.nodes_per_day,
+                    t.time_json,
+                    t.color,
+                    t.is_default,
+                    t.smart_config_json,
+                    t.created_at,
+                    t.period_table_id,
+                    t.pre_bind_snapshot_json,
+                    t.reminder_enabled,
+                    t.reminder_override,
+                    t.import_source_json,
+                    t.jw_school_source_json,
+                    t.jw_school_source_verified,
                     t.id,
                 ],
             )
@@ -680,8 +785,14 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                  smartConfigJson=?4, comboScheduleJson=?5, createdAt=?6, updatedAt=?7 \
                  WHERE id=?8",
                 rusqlite::params![
-                    p.name, p.nodes_per_day, p.time_json, p.smart_config_json,
-                    p.combo_schedule_json, p.created_at, p.updated_at, p.id,
+                    p.name,
+                    p.nodes_per_day,
+                    p.time_json,
+                    p.smart_config_json,
+                    p.combo_schedule_json,
+                    p.created_at,
+                    p.updated_at,
+                    p.id,
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -698,10 +809,29 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
                  isIrregularNode=?17, isIrregularTime=?16, startTime=?18, endTime=?19, \
                  credit=?20, level=?21, fixedDate=?22, selectedWeeks=?23 WHERE id=?24",
                 rusqlite::params![
-                    c.group_id, c.table_id, c.course_name, c.teacher, c.room, c.note, c.alias,
-                    c.day, c.start_node, c.step, c.start_week, c.end_week, c.week_type, c.color,
-                    c.color_mode, c.own_time, c.is_irregular_node,
-                    c.start_time, c.end_time, c.credit, c.level, c.fixed_date, c.selected_weeks,
+                    c.group_id,
+                    c.table_id,
+                    c.course_name,
+                    c.teacher,
+                    c.room,
+                    c.note,
+                    c.alias,
+                    c.day,
+                    c.start_node,
+                    c.step,
+                    c.start_week,
+                    c.end_week,
+                    c.week_type,
+                    c.color,
+                    c.color_mode,
+                    c.own_time,
+                    c.is_irregular_node,
+                    c.start_time,
+                    c.end_time,
+                    c.credit,
+                    c.level,
+                    c.fixed_date,
+                    c.selected_weeks,
                     c.id,
                 ],
             )
@@ -745,8 +875,11 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         let original = self.get_group_courses(table_id, group_id);
         let merged = crate::screens::edit::course_occurrence::merge_matching_rows(&original);
         let retained: std::collections::HashSet<i64> = merged.iter().map(|c| c.id).collect();
-        let removed: Vec<i64> =
-            original.iter().filter(|c| !retained.contains(&c.id)).map(|c| c.id).collect();
+        let removed: Vec<i64> = original
+            .iter()
+            .filter(|c| !retained.contains(&c.id))
+            .map(|c| c.id)
+            .collect();
         let updates: Vec<Course> = merged
             .into_iter()
             .filter(|row| original.iter().find(|o| o.id == row.id) != Some(row))
@@ -763,9 +896,14 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
     /// reclaimUnusedEdgeNodes(:847-875): 删课/删组后回收无人引用边缘节点。
     /// 直接走 tableDao.update 绕过 captureForUndo — 上层已捕获删前完整快照。
     fn reclaim_unused_edge_nodes(&self, table_id: i64) -> Result<(), String> {
-        let Some(table) = self.get_table(table_id) else { return Ok(()) };
+        let Some(table) = self.get_table(table_id) else {
+            return Ok(());
+        };
         let period = table.period_table_id.and_then(|id| self.get_period(id));
-        let time_json = period.as_ref().map(|p| p.time_json.clone()).unwrap_or_else(|| table.time_json.clone());
+        let time_json = period
+            .as_ref()
+            .map(|p| p.time_json.clone())
+            .unwrap_or_else(|| table.time_json.clone());
         // 共享槽位可能被他表引用: 绑定期全部课表参与 used 计算。
         let owners: Vec<i64> = match &period {
             None => vec![table.id],
@@ -801,11 +939,17 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         if reclaimed != time_json {
             match period {
                 Some(p) => {
-                    let next = PeriodTable { time_json: reclaimed, ..p };
+                    let next = PeriodTable {
+                        time_json: reclaimed,
+                        ..p
+                    };
                     self.update_period_row(&next)?;
                 }
                 None => {
-                    let next = TimeTable { time_json: reclaimed, ..table };
+                    let next = TimeTable {
+                        time_json: reclaimed,
+                        ..table
+                    };
                     self.update_table_row(&next)?;
                 }
             }
@@ -827,7 +971,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         let expected_table = expected_table.clone();
         let expected_transfers = expected_transfers.to_vec();
         let result = ScheduleImportStore::atomic(self, |r| {
-            let Some(table) = r.get_table(expected_table.id) else { return Ok(false) };
+            let Some(table) = r.get_table(expected_table.id) else {
+                return Ok(false);
+            };
             let period = table.period_table_id.and_then(|id| r.get_period(id));
             let effective = table.hydrated_with(period.as_ref(), r.now_date());
             let transfers = r.prefs_mut().get_holiday_transfers(table.id);
@@ -851,7 +997,11 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             let has_replacement = replacement.is_some();
             if let Some(rep) = replacement {
                 let row = Course {
-                    id: if remaining.is_empty() { occurrence.course.id } else { 0 },
+                    id: if remaining.is_empty() {
+                        occurrence.course.id
+                    } else {
+                        0
+                    },
                     table_id: table.id,
                     group_id: occurrence.course.group_id.clone(),
                     ..rep
@@ -893,7 +1043,9 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         let time_json = time_json.to_string();
         let expected_transfers = expected_transfers.to_vec();
         let result = ScheduleImportStore::atomic(self, |r| {
-            let Some(table) = r.get_table(expected_table.id) else { return Ok(false) };
+            let Some(table) = r.get_table(expected_table.id) else {
+                return Ok(false);
+            };
             let period = table.period_table_id.and_then(|id| r.get_period(id));
             let transfers = r.prefs_mut().get_holiday_transfers(table.id);
             if table.hydrated_with(period.as_ref(), r.now_date()) != expected_table
@@ -906,18 +1058,27 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
             if time_json != expected_table.time_json {
                 match &period {
                     Some(p) => {
-                        let next = PeriodTable { time_json: time_json.clone(), ..p.clone() };
+                        let next = PeriodTable {
+                            time_json: time_json.clone(),
+                            ..p.clone()
+                        };
                         r.update_period_row(&next)?;
                     }
                     None => {
-                        let next = TimeTable { time_json: time_json.clone(), ..table.clone() };
+                        let next = TimeTable {
+                            time_json: time_json.clone(),
+                            ..table.clone()
+                        };
                         r.update_table_row(&next)?;
                     }
                 }
             }
             if let Some(gid) = &editing_group {
-                let server: Vec<Course> =
-                    expected_courses.iter().filter(|c| &c.group_id == gid).cloned().collect();
+                let server: Vec<Course> = expected_courses
+                    .iter()
+                    .filter(|c| &c.group_id == gid)
+                    .cloned()
+                    .collect();
                 let d = crate::screens::edit::row_key_differ::diff(&drafts, &server);
                 if !d.to_delete.is_empty() {
                     r.delete_course_rows(&d.to_delete)?;
@@ -996,10 +1157,14 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
             Ok(_) if depth == 1 => "COMMIT".to_string(),
             Ok(_) => format!("RELEASE SAVEPOINT repo_sp_{depth}"),
             Err(_) if depth == 1 => "ROLLBACK".to_string(),
-            Err(_) => format!("ROLLBACK TO SAVEPOINT repo_sp_{depth}; RELEASE SAVEPOINT repo_sp_{depth}"),
+            Err(_) => {
+                format!("ROLLBACK TO SAVEPOINT repo_sp_{depth}; RELEASE SAVEPOINT repo_sp_{depth}")
+            }
         };
         self.tx_depth -= 1;
-        self.conn.execute_batch(&finish).map_err(|e| e.to_string())?;
+        self.conn
+            .execute_batch(&finish)
+            .map_err(|e| e.to_string())?;
         result
     }
 
@@ -1040,7 +1205,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
     }
 
     fn insert_table(&mut self, table: TimeTable) -> Result<i64, String> {
-        Ok(TimeTableDao::insert(&mut SqliteDaos::new(&self.conn), table))
+        Ok(TimeTableDao::insert(
+            &mut SqliteDaos::new(&self.conn),
+            table,
+        ))
     }
 
     fn insert_courses(&mut self, courses: &[Course]) -> Result<(), String> {
@@ -1052,7 +1220,10 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
     }
 
     fn insert_period_table(&mut self, period: PeriodTable) -> Result<i64, String> {
-        Ok(PeriodTableDao::insert(&mut SqliteDaos::new(&self.conn), period))
+        Ok(PeriodTableDao::insert(
+            &mut SqliteDaos::new(&self.conn),
+            period,
+        ))
     }
 
     fn update_table(&mut self, table: TimeTable) -> Result<(), String> {
@@ -1134,7 +1305,12 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> crate::screens::manage::edit_table::
         smart_config_json: &str,
     ) -> i64 {
         Repo::insert_period_table_with_unique_name(
-            self, name, default_name, time_json, nodes_per_day, smart_config_json,
+            self,
+            name,
+            default_name,
+            time_json,
+            nodes_per_day,
+            smart_config_json,
         )
     }
 

@@ -26,20 +26,22 @@
 // (根 Cargo.toml 归控制器)。以 FIPS 已知向量自校后再消费。
 mod sha256_test_support {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
 
     pub fn sha256_hex(input: &[u8]) -> String {
         let mut h: [u32; 8] = [
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+            0x5be0cd19,
         ];
         let bit_len = (input.len() as u64) * 8;
         let mut msg = input.to_vec();
@@ -65,13 +67,21 @@ mod sha256_test_support {
             for i in 0..64 {
                 let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
                 let ch = (e & f) ^ ((!e) & g);
-                let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+                let t1 = hh
+                    .wrapping_add(s1)
+                    .wrapping_add(ch)
+                    .wrapping_add(K[i])
+                    .wrapping_add(w[i]);
                 let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
                 let maj = (a & b) ^ (a & c) ^ (b & c);
                 let t2 = s0.wrapping_add(maj);
-                hh = g; g = f; f = e;
+                hh = g;
+                g = f;
+                f = e;
                 e = d.wrapping_add(t1);
-                d = c; c = b; b = a;
+                d = c;
+                c = b;
+                b = a;
                 a = t1.wrapping_add(t2);
             }
             for (slot, v) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
@@ -97,14 +107,13 @@ fn sha256_support_matches_fips_known_vectors() {
 
 use sleepy_app::screens::mine::about::{
     about_external_links, about_page_cards, attributions_entries, attributions_groups,
-    check_update_guard, compare_versions, download_progress, github_issue_url,
-    markdown_parse, markdown_parse_inline, mirror_download_url, notice_visible,
-    official_join_component_uri, parse_mirror_page, parse_release_json, parsers_notices,
-    qq_group_card_uri, qq_group_card_uri_alt, qq_web_fallback_uri, release_notes_markdown,
-    release_notes_version, to_direct_github_url, update_check_toggle, update_dialog_view,
-    version_code_of, Diagnostic, MarkdownBlock, MarkdownInline, UpdateDialogButton,
-    UpdateInfo, UpdateUiState, UnlockTapCounter, ABOUT_LICENSE_URL, ABOUT_PRIVACY_URL,
-    ABOUT_SOURCE_URL, VERSION_CODE, VERSION_NAME,
+    check_update_guard, compare_versions, download_progress, github_issue_url, markdown_parse,
+    markdown_parse_inline, mirror_download_url, notice_visible, official_join_component_uri,
+    parse_mirror_page, parse_release_json, parsers_notices, qq_group_card_uri,
+    qq_group_card_uri_alt, qq_web_fallback_uri, release_notes_markdown, release_notes_version,
+    to_direct_github_url, update_check_toggle, update_dialog_view, version_code_of, Diagnostic,
+    MarkdownBlock, MarkdownInline, UnlockTapCounter, UpdateDialogButton, UpdateInfo, UpdateUiState,
+    ABOUT_LICENSE_URL, ABOUT_PRIVACY_URL, ABOUT_SOURCE_URL, VERSION_CODE, VERSION_NAME,
 };
 
 // ── 卡序 (WidgetMiscOrganizationContractTest) ─────────────────────────
@@ -134,9 +143,15 @@ fn external_links_order_is_source_privacy_licenses_in_both_styles() {
     for glass in [true, false] {
         let links = about_external_links(glass);
         let keys: Vec<&str> = links.iter().map(|l| l.key).collect();
-        assert_eq!(keys, vec!["about_source", "about_privacy", "about_license_title"]);
+        assert_eq!(
+            keys,
+            vec!["about_source", "about_privacy", "about_license_title"]
+        );
         let urls: Vec<&str> = links.iter().map(|l| l.destination).collect();
-        assert_eq!(urls, vec![ABOUT_SOURCE_URL, ABOUT_PRIVACY_URL, ABOUT_LICENSE_URL]);
+        assert_eq!(
+            urls,
+            vec![ABOUT_SOURCE_URL, ABOUT_PRIVACY_URL, ABOUT_LICENSE_URL]
+        );
     }
     assert_eq!(ABOUT_SOURCE_URL, "https://github.com/lingion/sleepy");
     assert_eq!(ABOUT_PRIVACY_URL, "https://sleepy.qdp.qzz.io/privacy");
@@ -252,7 +267,8 @@ fn parse_release_accepts_new_naming_and_prefers_legacy_when_both() {
 // JSONObject.toString 保 LinkedHashMap 插入序 + quote('/' 恒转义)。
 // 基线 UpdateInfo.kt:34-35, 双 oracle optstring_null_android_sdk35.txt。
 #[test]
-fn android_parse_release_opt_string_coerces_containers_to_insertion_order_json_and_null_to_literal() {
+fn android_parse_release_opt_string_coerces_containers_to_insertion_order_json_and_null_to_literal()
+{
     // UpdateInfo.kt:34-35 org.json optString 安卓口径: 嵌套对象/数组返回其
     // toString 紧凑文本(插入序), 显式 null → "null", 缺失 → ""。
     let nested = "{\"tag_name\":\"v1.0.32\",\"body\":{\"zh\":\"修复\",\"en\":\"fix\"},\"assets\":[\
@@ -261,7 +277,10 @@ fn android_parse_release_opt_string_coerces_containers_to_insertion_order_json_a
     // 键序判别: zh 前 en 后(serde 字母序实现会输出 en 在前, 红)。
     assert_eq!(info.changelog, "{\"zh\":\"修复\",\"en\":\"fix\"}");
     // quote 判别: '/' 恒转义(serde 面不转义, 红); path 前 host 后保插入序。
-    assert_eq!(info.download_url, "{\"path\":\"\\/a.apk\",\"host\":\"https:\\/\\/example.com\"}");
+    assert_eq!(
+        info.download_url,
+        "{\"path\":\"\\/a.apk\",\"host\":\"https:\\/\\/example.com\"}"
+    );
     let arr = "{\"tag_name\":\"v1.0.32\",\"body\":[1,\"a\",null],\"assets\":[]}";
     let info = parse_release_json(arr, "1.0.31", "arm64-v8a").unwrap();
     assert_eq!(info.changelog, "[1,\"a\",null]");
@@ -276,11 +295,14 @@ fn android_parse_release_opt_string_coerces_containers_to_insertion_order_json_a
 // vts-fold 数字判别: 容器内 numberToString(1.0→1, -0.0→-0, 1e21→1.0E21
 // 走 Double.toString); 标量 tag_name Double 面保留 ".0"(getString 口径)。
 #[test]
-fn android_parse_release_numbers_follow_number_to_string_in_containers_and_double_to_string_scalar() {
+fn android_parse_release_numbers_follow_number_to_string_in_containers_and_double_to_string_scalar()
+{
     let json = "{\"tag_name\":\"v1.0.32\",\"body\":{\"a\":1.0,\"b\":-0.0,\"c\":1e21,\"d\":1.5},\"assets\":[]}";
     let info = parse_release_json(json, "1.0.31", "arm64-v8a").unwrap();
-    assert_eq!(info.changelog, "{\"a\":1,\"b\":-0,\"c\":1.0E21,\"d\":1.5}",
-        "numberToString: 1.0→1, -0.0→-0; 1e21 非 long 回环走 Double.toString=1.0E21");
+    assert_eq!(
+        info.changelog, "{\"a\":1,\"b\":-0,\"c\":1.0E21,\"d\":1.5}",
+        "numberToString: 1.0→1, -0.0→-0; 1e21 非 long 回环走 Double.toString=1.0E21"
+    );
     // 标量数字 tag_name: Double.toString 保留 ".0"(容器 numberToString 才折整)。
     let scalar = "{\"tag_name\":2.0,\"body\":\"x\",\"assets\":[]}";
     let info = parse_release_json(scalar, "1.0.31", "arm64-v8a").unwrap();
@@ -292,17 +314,22 @@ fn android_parse_release_numbers_follow_number_to_string_in_containers_and_doubl
 fn android_parse_release_container_strings_quote_control_chars() {
     let json = "{\"tag_name\":\"v1.0.32\",\"body\":{\"k\":\"a\\tb\\nc\\u0001d\"},\"assets\":[]}";
     let info = parse_release_json(json, "1.0.31", "arm64-v8a").unwrap();
-    assert_eq!(info.changelog, "{\"k\":\"a\\tb\\nc\\u0001d\"}",
-        "JSONStringer.string: \\t/\\n 缩写, U+0001 → \\u0001 小写");
+    assert_eq!(
+        info.changelog, "{\"k\":\"a\\tb\\nc\\u0001d\"}",
+        "JSONStringer.string: \\t/\\n 缩写, U+0001 → \\u0001 小写"
+    );
 }
 
 // vts-fold 构造词法判别: 安卓 JSONObject(text) 拒对象尾逗号(基线 catch →
 // Err); 尾部垃圾容忍(只取 nextValue)。serde_json::from_str 双向都偏。
 #[test]
-fn android_parse_release_constructor_rejects_object_trailing_comma_and_tolerates_trailing_garbage() {
+fn android_parse_release_constructor_rejects_object_trailing_comma_and_tolerates_trailing_garbage()
+{
     let trailing_comma = "{\"tag_name\":\"v1.0.32\",\"body\":\"x\",}";
-    assert!(parse_release_json(trailing_comma, "1.0.31", "arm64-v8a").is_err(),
-        "对象尾逗号安卓构造抛 JSONException → Err; serde/JVM 面接受");
+    assert!(
+        parse_release_json(trailing_comma, "1.0.31", "arm64-v8a").is_err(),
+        "对象尾逗号安卓构造抛 JSONException → Err; serde/JVM 面接受"
+    );
     let garbage = "{\"tag_name\":\"v1.0.32\",\"body\":\"x\"} 尾部垃圾";
     let info = parse_release_json(garbage, "1.0.31", "arm64-v8a").unwrap();
     assert_eq!(info.changelog, "x", "安卓构造只取 nextValue, 尾部垃圾容忍");
@@ -332,11 +359,16 @@ fn mirror_rewrite_only_touches_release_download_paths() {
 #[test]
 fn mirror_to_direct_fallback_is_idempotent_and_path_scoped() {
     // github_direct_url_is_derived_from_mirror_url_for_fallback
-    let mirror = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
-    let direct = "https://github.com/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
+    let mirror =
+        "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
+    let direct =
+        "https://github.com/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
     assert_eq!(to_direct_github_url(mirror), direct);
     assert_eq!(to_direct_github_url(direct), direct);
-    assert_eq!(to_direct_github_url("https://gh.qdp.qzz.io/other/page"), "https://gh.qdp.qzz.io/other/page");
+    assert_eq!(
+        to_direct_github_url("https://gh.qdp.qzz.io/other/page"),
+        "https://gh.qdp.qzz.io/other/page"
+    );
 }
 
 // ── parseMirrorPage (UpdateInfoParseTest mirrorPage_*) ────────────────
@@ -380,8 +412,14 @@ fn mirror_page_strips_tags_returns_empty_without_body_and_stops_at_first_div() {
     assert!(!md.contains("data-pjax"));
     assert!(!md.contains("</body>"));
     assert!(!md.contains("</html>"));
-    assert_eq!(parse_mirror_page("<html><body>404</body></html>", "v1.0.39"), "");
-    let two = MIRROR_PAGE.replace("</body>", "<div class=\"markdown-body\"><h2>comment</h2></div></body>");
+    assert_eq!(
+        parse_mirror_page("<html><body>404</body></html>", "v1.0.39"),
+        ""
+    );
+    let two = MIRROR_PAGE.replace(
+        "</body>",
+        "<div class=\"markdown-body\"><h2>comment</h2></div></body>",
+    );
     let md = parse_mirror_page(&two, "v1.0.39");
     assert!(md.contains("Each time slot keeps its own week range"));
     assert!(!md.contains("comment"));
@@ -391,17 +429,31 @@ fn mirror_page_strips_tags_returns_empty_without_body_and_stops_at_first_div() {
 
 #[test]
 fn notice_visible_rules_match_version_scoped_dismissal() {
-    let update = UpdateInfo { version: "1.2.0".into(), changelog: "notes".into(), download_url: "url".into(), is_update_available: true };
+    let update = UpdateInfo {
+        version: "1.2.0".into(),
+        changelog: "notes".into(),
+        download_url: "url".into(),
+        is_update_available: true,
+    };
     // new_update_is_visible_without_dismissal
     assert!(notice_visible(Some(&update), None));
     // dismissal_hides_only_the_same_version
     assert!(!notice_visible(Some(&update), Some("1.2.0")));
-    let newer = UpdateInfo { version: "1.3.0".into(), ..update.clone() };
+    let newer = UpdateInfo {
+        version: "1.3.0".into(),
+        ..update.clone()
+    };
     assert!(notice_visible(Some(&newer), Some("1.2.0")));
     // no_update_or_blank_version_is_not_visible
-    let unavailable = UpdateInfo { is_update_available: false, ..update.clone() };
+    let unavailable = UpdateInfo {
+        is_update_available: false,
+        ..update.clone()
+    };
     assert!(!notice_visible(Some(&unavailable), None));
-    let blank = UpdateInfo { version: "".into(), ..update.clone() };
+    let blank = UpdateInfo {
+        version: "".into(),
+        ..update.clone()
+    };
     assert!(!notice_visible(Some(&blank), None));
     assert!(!notice_visible(None, None));
 }
@@ -413,11 +465,16 @@ fn markdown_heading_levels_and_paragraphs() {
     // parsesHeadingLevels / plainTextYieldsSingleParagraph
     assert_eq!(
         markdown_parse("## New\n\nbody"),
-        vec![MarkdownBlock::Heading(2, "New".into()), MarkdownBlock::Paragraph("body".into())]
+        vec![
+            MarkdownBlock::Heading(2, "New".into()),
+            MarkdownBlock::Paragraph("body".into())
+        ]
     );
     let blocks = markdown_parse("v1.0.40\n\nThree additions and one fix.");
     assert_eq!(blocks.len(), 2);
-    assert!(blocks.iter().all(|b| matches!(b, MarkdownBlock::Paragraph(_))));
+    assert!(blocks
+        .iter()
+        .all(|b| matches!(b, MarkdownBlock::Paragraph(_))));
 }
 
 #[test]
@@ -425,7 +482,11 @@ fn markdown_consecutive_items_group_and_split_from_paragraph() {
     // parsesConsecutiveListItemsIntoOneGroup / keepsListSplitFromParagraph
     assert_eq!(
         markdown_parse("- a\n- b\n- c"),
-        vec![MarkdownBlock::Bullet(vec!["a".into(), "b".into(), "c".into()])]
+        vec![MarkdownBlock::Bullet(vec![
+            "a".into(),
+            "b".into(),
+            "c".into()
+        ])]
     );
     assert_eq!(
         markdown_parse("intro:\n\n- a\n- b"),
@@ -483,7 +544,9 @@ fn markdown_probe_all_nine_list_items_survive() {
     let items: Vec<&str> = blocks
         .iter()
         .filter_map(|b| match b {
-            MarkdownBlock::Bullet(items) => Some(items.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
+            MarkdownBlock::Bullet(items) => {
+                Some(items.iter().map(|s| s.as_str()).collect::<Vec<_>>())
+            }
             _ => None,
         })
         .flatten()
@@ -511,7 +574,11 @@ fn markdown_probe_unclosed_bold_and_nested_paren_url_do_not_lose_text() {
 fn markdown_probe_cjk_charset_survives_round_trip() {
     // probeNoContentLossAcrossWholeBody: 中文字符集合 parse+parseInline 前后一致。
     use std::collections::BTreeSet;
-    let cjk = |s: &str| -> BTreeSet<char> { s.chars().filter(|c| ('\u{4E00}'..'\u{9FFF}').contains(c)).collect() };
+    let cjk = |s: &str| -> BTreeSet<char> {
+        s.chars()
+            .filter(|c| ('\u{4E00}'..'\u{9FFF}').contains(c))
+            .collect()
+    };
     let rendered: String = markdown_parse(PROBE_BODY)
         .iter()
         .flat_map(|b| match b {
@@ -558,10 +625,14 @@ fn release_notes_asset_selects_each_apk_and_preserves_both_languages() {
     }
     // 双语: 恰好两个一级标题 (# Sleepy v1.1.0 英中各一)。
     let blocks = markdown_parse(markdown);
-    let h1 = blocks.iter().filter(|b| matches!(b, MarkdownBlock::Heading(1, _))).count();
+    let h1 = blocks
+        .iter()
+        .filter(|b| matches!(b, MarkdownBlock::Heading(1, _)))
+        .count();
     assert_eq!(h1, 2);
     // 每个非空白源行经块+行内解析后可见文本不丢。
-    let visible = |t: &str| -> String { markdown_parse_inline(t).iter().map(|s| s.text()).collect() };
+    let visible =
+        |t: &str| -> String { markdown_parse_inline(t).iter().map(|s| s.text()).collect() };
     let rendered: Vec<String> = blocks
         .iter()
         .flat_map(|b| match b {
@@ -623,11 +694,24 @@ fn attribution_assets_are_reference_tree_verbatim() {
     assert_eq!(entries.len(), 193);
     assert_eq!(
         attributions_groups(),
-        vec!["sources", "libraries", "dependencies", "data", "design", "glass-research", "vendor", "background", "protocol-research"]
+        vec![
+            "sources",
+            "libraries",
+            "dependencies",
+            "data",
+            "design",
+            "glass-research",
+            "vendor",
+            "background",
+            "protocol-research"
+        ]
     );
     let notices = parsers_notices();
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].name, "本数据基于 dIT8Zv/WakeupSchedule_BUPT 修改");
+    assert_eq!(
+        notices[0].name,
+        "本数据基于 dIT8Zv/WakeupSchedule_BUPT 修改"
+    );
     assert_eq!(notices[0].license, "Apache License 2.0");
 }
 
@@ -658,15 +742,37 @@ fn asset_bytes_match_reference_tree_sha256() {
     );
     // notices/ 6 份逐文件锁 (参照树 diff -rq 一致的实物哈希)。
     let notices: [(&str, &str); 6] = [
-        (include_str!("../src/screens/mine/assets/notices/FLClash-GPL-3.0.txt"), "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
-        (include_str!("../src/screens/mine/assets/notices/Flutter-BSD-3-Clause.txt"), "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9"),
-        (include_str!("../src/screens/mine/assets/notices/Kyant-Backdrop-Apache-2.0.txt"), "cf96a8b6ffc27b4d1e184d80afec475b09fe921c1dcc491ad74c0e8478a77d31"),
-        (include_str!("../src/screens/mine/assets/notices/NexioSchedule-AGPL-3.0.txt"), "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"),
-        (include_str!("../src/screens/mine/assets/notices/SleepDown-LICENSE.md"), "f4c89976e3986b7105d7a6d2d509fe4baa845f3a033f58bb8021629d34731023"),
-        (include_str!("../src/screens/mine/assets/notices/SleepDown-THIRD_PARTY_NOTICES.md"), "a24cd028cbc6677d941b59891809cf13e4d9f1f9b604cf7350e7dbd2d007ae68"),
+        (
+            include_str!("../src/screens/mine/assets/notices/FLClash-GPL-3.0.txt"),
+            "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        ),
+        (
+            include_str!("../src/screens/mine/assets/notices/Flutter-BSD-3-Clause.txt"),
+            "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
+        ),
+        (
+            include_str!("../src/screens/mine/assets/notices/Kyant-Backdrop-Apache-2.0.txt"),
+            "cf96a8b6ffc27b4d1e184d80afec475b09fe921c1dcc491ad74c0e8478a77d31",
+        ),
+        (
+            include_str!("../src/screens/mine/assets/notices/NexioSchedule-AGPL-3.0.txt"),
+            "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        ),
+        (
+            include_str!("../src/screens/mine/assets/notices/SleepDown-LICENSE.md"),
+            "f4c89976e3986b7105d7a6d2d509fe4baa845f3a033f58bb8021629d34731023",
+        ),
+        (
+            include_str!("../src/screens/mine/assets/notices/SleepDown-THIRD_PARTY_NOTICES.md"),
+            "a24cd028cbc6677d941b59891809cf13e4d9f1f9b604cf7350e7dbd2d007ae68",
+        ),
     ];
     for (i, (text, expected)) in notices.iter().enumerate() {
-        assert_eq!(hash(text.as_bytes()), *expected, "notices 文件 {i} 内容与参照树哈希不符");
+        assert_eq!(
+            hash(text.as_bytes()),
+            *expected,
+            "notices 文件 {i} 内容与参照树哈希不符"
+        );
     }
 }
 
@@ -741,7 +847,8 @@ fn feedback_github_url_encodes_and_orders_template_title_body() {
 #[test]
 fn feedback_mailto_uses_confirmed_address_and_encodes() {
     // mailtoUri_usesConfirmedAddressAndEncodesFields / urls_haveNoTrailingAmpersand
-    let url = sleepy_app::screens::mine::about::mailto_uri("中文标题", "内容\n和&符号", &diagnostic());
+    let url =
+        sleepy_app::screens::mine::about::mailto_uri("中文标题", "内容\n和&符号", &diagnostic());
     assert!(url.starts_with("mailto:lingion@hrbeu.edu.cn?subject="));
     assert!(url.contains("body="));
     assert!(!url.contains(' '));
@@ -760,11 +867,17 @@ fn feedback_diagnostic_block_contains_all_fields_and_escapes_markdown() {
     assert!(block.contains("**Resolution:** 1080x2400"));
     assert!(block.contains("**Locale:** zh-CN"));
     assert!(block.contains("**Build:** Debug"));
-    let release = Diagnostic { is_debug: false, ..diagnostic() };
+    let release = Diagnostic {
+        is_debug: false,
+        ..diagnostic()
+    };
     let block = sleepy_app::screens::mine::about::format_diagnostic(&release);
     assert!(block.contains("**Build:** Release"));
     assert!(!block.contains("**Build:** Debug"));
-    let injected = Diagnostic { version_name: "**injected**".into(), ..diagnostic() };
+    let injected = Diagnostic {
+        version_name: "**injected**".into(),
+        ..diagnostic()
+    };
     let block = sleepy_app::screens::mine::about::format_diagnostic(&injected);
     assert!(block.contains("\\*\\*injected\\*\\*"));
 }
@@ -807,14 +920,25 @@ fn update_state_check_guard_and_dialog_visibility() {
     // UpdateChangelogDialog :56-58/:220 只有四态弹窗。
     assert!(check_update_guard(&UpdateUiState::Idle));
     assert!(!check_update_guard(&UpdateUiState::Checking));
-    assert!(check_update_guard(&UpdateUiState::UpdateAvailable { version: "1".into(), changelog: "".into(), url: "".into() }));
-    let available = UpdateUiState::UpdateAvailable { version: "1.2.0".into(), changelog: "notes".into(), url: "u".into() };
+    assert!(check_update_guard(&UpdateUiState::UpdateAvailable {
+        version: "1".into(),
+        changelog: "".into(),
+        url: "".into()
+    }));
+    let available = UpdateUiState::UpdateAvailable {
+        version: "1.2.0".into(),
+        changelog: "notes".into(),
+        url: "u".into(),
+    };
     let view = update_dialog_view(&available, false);
     assert!(view.visible);
     assert!(view.dismiss_enabled);
     assert_eq!(view.title_key, "update_found_title");
     assert_eq!(view.version, "1.2.0");
-    assert_eq!(view.buttons, vec![UpdateDialogButton::Cancel, UpdateDialogButton::Download]);
+    assert_eq!(
+        view.buttons,
+        vec![UpdateDialogButton::Cancel, UpdateDialogButton::Download]
+    );
     // Idle/Checking/NoUpdate 不弹窗。
     assert!(!update_dialog_view(&UpdateUiState::Idle, false).visible);
     assert!(!update_dialog_view(&UpdateUiState::Checking, false).visible);
@@ -844,14 +968,25 @@ fn update_state_downloading_blocks_dismiss_and_installing_has_no_buttons() {
 fn update_state_failed_retry_routes_by_is_check_failure() {
     // :619-623 Failed.isCheckFailure → 重查, 否则重下载; :181-213 取消+重试。
     let check_fail = UpdateUiState::Failed {
-        message: "HTTP 500".into(), version: "".into(), changelog: "".into(), url: "".into(), is_check_failure: true,
+        message: "HTTP 500".into(),
+        version: "".into(),
+        changelog: "".into(),
+        url: "".into(),
+        is_check_failure: true,
     };
     let view = update_dialog_view(&check_fail, false);
-    assert_eq!(view.buttons, vec![UpdateDialogButton::Cancel, UpdateDialogButton::Retry]);
+    assert_eq!(
+        view.buttons,
+        vec![UpdateDialogButton::Cancel, UpdateDialogButton::Retry]
+    );
     assert_eq!(view.fail_message.as_deref(), Some("HTTP 500"));
     assert_eq!(view.retry_is_recheck, Some(true));
     let download_fail = UpdateUiState::Failed {
-        message: "timeout".into(), version: "1.2.0".into(), changelog: "notes".into(), url: "u".into(), is_check_failure: false,
+        message: "timeout".into(),
+        version: "1.2.0".into(),
+        changelog: "notes".into(),
+        url: "u".into(),
+        is_check_failure: false,
     };
     let view = update_dialog_view(&download_fail, false);
     assert_eq!(view.retry_is_recheck, Some(false));

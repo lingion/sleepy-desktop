@@ -56,9 +56,7 @@ pub fn compare_versions(left: &str, right: &str) -> i32 {
 pub fn notice_visible(update: Option<&UpdateInfo>, dismissed_version: &str) -> bool {
     match update {
         Some(u) => {
-            u.is_update_available
-                && !u.version.trim().is_empty()
-                && u.version != dismissed_version
+            u.is_update_available && !u.version.trim().is_empty() && u.version != dismissed_version
         }
         None => false,
     }
@@ -94,13 +92,33 @@ pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Updat
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .strip_prefix('v')
-        .unwrap_or(release.get("tag_name").and_then(|v| v.as_str()).unwrap_or(""))
+        .unwrap_or(
+            release
+                .get("tag_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
+        )
         .to_string();
-    let body = release.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let body = release
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let Some(assets) = release.get("assets").and_then(|v| v.as_array()) else {
-        let is_update_available =
-            compare_versions(if version.is_empty() { "0" } else { version.as_str() }, current_version) > 0;
-        return UpdateInfo { version, changelog: body, download_url: String::new(), is_update_available };
+        let is_update_available = compare_versions(
+            if version.is_empty() {
+                "0"
+            } else {
+                version.as_str()
+            },
+            current_version,
+        ) > 0;
+        return UpdateInfo {
+            version,
+            changelog: body,
+            download_url: String::new(),
+            is_update_available,
+        };
     };
     let candidates = [
         format!("app-{abi}-release.apk"),
@@ -121,8 +139,20 @@ pub fn parse_release_json(json: &str, current_version: &str, abi: &str) -> Updat
         .unwrap_or_default();
     let force = body.contains(FORCE_FLAG);
     let is_update_available = force
-        || compare_versions(if version.is_empty() { "0" } else { version.as_str() }, current_version) > 0;
-    UpdateInfo { version, changelog: body, download_url, is_update_available }
+        || compare_versions(
+            if version.is_empty() {
+                "0"
+            } else {
+                version.as_str()
+            },
+            current_version,
+        ) > 0;
+    UpdateInfo {
+        version,
+        changelog: body,
+        download_url,
+        is_update_available,
+    }
 }
 
 /// parseMirrorPage(UpdateInfo.kt:81-89): 取第一个 markdown-body div 块,
@@ -150,7 +180,11 @@ fn html_to_markdown(html: &str) -> String {
     s = re(r"(?s)<h([1-6])[^>]*>(.*?)</h\1>")
         .replace_all(&s, |c: &fancy_regex::Captures| {
             let level: usize = c.get(1).unwrap().as_str().parse().unwrap_or(1);
-            format!("\n\n{} {}\n\n", "#".repeat(level), c.get(2).unwrap().as_str().trim())
+            format!(
+                "\n\n{} {}\n\n",
+                "#".repeat(level),
+                c.get(2).unwrap().as_str().trim()
+            )
         })
         .into_owned();
     s = re(r"(?s)<li[^>]*>(.*?)</li>")

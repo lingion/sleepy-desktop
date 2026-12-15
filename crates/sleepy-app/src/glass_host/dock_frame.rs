@@ -31,9 +31,9 @@ use sleepy_glass::pipeline::wire::{fallback_uniform_bytes, haze_blur_pass_pair, 
 use super::pipeline::{create_rt, GlassHostState};
 use super::plan::{CaptureRole, DrawTarget, PaneRequest, PlanError, Step};
 use crate::render::nav::{
-    platter_haze_atlas, DockFrame, DockFrameInput, DockPaneSpec,
-    DOCK_BACKDROP_ID, DOCK_BLUR_TEMP_ID, DOCK_GLYPHS_ID, DOCK_HAZE_ID, DOCK_LENS_BACKDROP_ID,
-    DOCK_PLATTER_ID, DOCK_PLATTER_SOURCE_ID, DOCK_SHADOW_ROOM_DP,
+    platter_haze_atlas, DockFrame, DockFrameInput, DockPaneSpec, DOCK_BACKDROP_ID,
+    DOCK_BLUR_TEMP_ID, DOCK_GLYPHS_ID, DOCK_HAZE_ID, DOCK_LENS_BACKDROP_ID, DOCK_PLATTER_ID,
+    DOCK_PLATTER_SOURCE_ID, DOCK_SHADOW_ROOM_DP,
 };
 
 /// lens 光学 pass 闸(:751/:893 lift>0.001)。
@@ -64,7 +64,10 @@ pub fn glyph_capture_shapes(glyphs: &[DockGlyph], carrier_origin: egui::Pos2) ->
 /// platter 源裁剪 = 载体宽 × BAR_HEIGHT; haze 双图谱/中间趟走 atlas 单点。
 pub fn plan_dock_capture_ids(input: &DockFrameInput) -> Vec<(u32, [f32; 2])> {
     let d = input.density;
-    let carrier = [input.carrier_rect.width() * d, input.carrier_rect.height() * d];
+    let carrier = [
+        input.carrier_rect.width() * d,
+        input.carrier_rect.height() * d,
+    ];
     let mut sizes: Vec<(u32, [f32; 2])> = vec![
         (DOCK_BACKDROP_ID, carrier),
         (DOCK_PLATTER_SOURCE_ID, [carrier[0], BAR_HEIGHT * d]),
@@ -76,7 +79,10 @@ pub fn plan_dock_capture_ids(input: &DockFrameInput) -> Vec<(u32, [f32; 2])> {
         sizes.push((DOCK_HAZE_ID, atlas.size_px));
         sizes.push((
             DOCK_BLUR_TEMP_ID,
-            [atlas.clear_bounds_px.width(), atlas.clear_bounds_px.height()],
+            [
+                atlas.clear_bounds_px.width(),
+                atlas.clear_bounds_px.height(),
+            ],
         ));
     }
     sizes
@@ -86,11 +92,24 @@ pub fn plan_dock_capture_ids(input: &DockFrameInput) -> Vec<(u32, [f32; 2])> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DockCommand {
     /// egui 场景录进捕获 RT(haze/中间趟是纯 GPU 合成目标, 不录场景)。
-    RenderCapture { id: u32 },
-    CopyTexture { from: u32, to: u32 },
-    BlurPass { from: u32, to: u32, horizontal: bool, sigma_px: f32 },
+    RenderCapture {
+        id: u32,
+    },
+    CopyTexture {
+        from: u32,
+        to: u32,
+    },
+    BlurPass {
+        from: u32,
+        to: u32,
+        horizontal: bool,
+        sigma_px: f32,
+    },
     /// 预乘 SRC_OVER 叠图(lensBackdrop = backdrop × platterBackdrop)。
-    BlitOver { from: u32, to: u32 },
+    BlitOver {
+        from: u32,
+        to: u32,
+    },
     GlassPass {
         source: u32,
         target: DrawTarget,
@@ -127,7 +146,8 @@ pub fn execute_dock_steps(
         platter_vp[2] as u32,
         platter_vp[3] as u32,
     ];
-    let lens_origin = crate::render::nav::lens_carrier_origin_px(input, frame.layout, frame.lens_rect);
+    let lens_origin =
+        crate::render::nav::lens_carrier_origin_px(input, frame.layout, frame.lens_rect);
     let lens_sc = [
         (carrier_vp[0] + lens_origin[0]) as u32,
         (carrier_vp[1] + lens_origin[1]) as u32,
@@ -160,8 +180,9 @@ pub fn execute_dock_steps(
                         // 旧图谱路径喂 Android radius 单位(Effect.kt:251 注释),
                         // createBlurEffect 内部 HWUI radius→sigma(:270-277);
                         // 桌面显式走同一换算单点再进离散核。σ≤0 恒等不编码。
-                        let sigma =
-                            sleepy_glass::fallback::android_blur_radius_to_sigma(atlas.remaining_blur_px);
+                        let sigma = sleepy_glass::fallback::android_blur_radius_to_sigma(
+                            atlas.remaining_blur_px,
+                        );
                         if haze_blur_pass_pair(atlas, sigma).is_some() {
                             log.push(DockCommand::BlurPass {
                                 from: DOCK_HAZE_ID,
@@ -256,9 +277,9 @@ pub fn resolve_glass_pass_pane(
         .position(|p| p.source == source && p.target == target)
         .or_else(|| {
             if target == DrawTarget::Screen {
-                panes.iter().position(|p| {
-                    p.source == source && matches!(p.target, DrawTarget::Capture(_))
-                })
+                panes
+                    .iter()
+                    .position(|p| p.source == source && matches!(p.target, DrawTarget::Capture(_)))
             } else {
                 None
             }
@@ -339,7 +360,14 @@ impl DockFrameExecutor {
         scene: Vec<ClippedShape>,
         glyphs: Vec<ClippedShape>,
     ) -> Self {
-        Self { ctx, input, frame, scene, glyphs, prepared: Mutex::new(Vec::new()) }
+        Self {
+            ctx,
+            input,
+            frame,
+            scene,
+            glyphs,
+            prepared: Mutex::new(Vec::new()),
+        }
     }
 
     /// platter 域读回(:530-616 层1): 场景 + bg/border + 沉底底盘, 上移
@@ -370,10 +398,18 @@ impl DockFrameExecutor {
             sleepy_glass::fallback::dock_backing_alpha(self.input.dark),
         );
         let radius = BAR_HEIGHT / 2.0;
-        out.push(ClippedShape::new(platter, egui::epaint::RectShape::filled(platter, radius, bg)));
+        out.push(ClippedShape::new(
+            platter,
+            egui::epaint::RectShape::filled(platter, radius, bg),
+        ));
         let b = sleepy_glass::fallback::dock_border_color(self.input.dark);
         let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let border = egui::Color32::from_rgba_unmultiplied(to_u8(b[0]), to_u8(b[1]), to_u8(b[2]), to_u8(b[3]));
+        let border = egui::Color32::from_rgba_unmultiplied(
+            to_u8(b[0]),
+            to_u8(b[1]),
+            to_u8(b[2]),
+            to_u8(b[3]),
+        );
         out.push(ClippedShape::new(
             platter,
             egui::epaint::RectShape::stroke(
@@ -385,7 +421,10 @@ impl DockFrameExecutor {
         ));
         // 沉底底盘(:594-616)画在 platter padding 内; 窗口坐标 → platter 域。
         if let Some(rest) = crate::render::nav::resting_platter_paint(&self.input) {
-            let local = rest.rect.translate(-self.input.carrier_rect.min.to_vec2()).translate(up);
+            let local = rest
+                .rect
+                .translate(-self.input.carrier_rect.min.to_vec2())
+                .translate(up);
             out.push(ClippedShape::new(
                 local,
                 egui::epaint::RectShape::filled(local, rest.radius, rest.color),
@@ -415,7 +454,9 @@ impl DockFrameExecutor {
             mapped_at_creation: false,
         });
         queue.write_buffer(&buffer, 0, &bytes);
-        state.pipeline.bind_group(device, &buffer, &state.targets[&source].view)
+        state
+            .pipeline
+            .bind_group(device, &buffer, &state.targets[&source].view)
     }
 }
 
@@ -439,11 +480,15 @@ impl CallbackTrait for DockFrameExecutor {
         let sizes = plan_dock_capture_ids(&self.input);
         // RT 就绪(尺寸漂移即重建; mip=1/sample=1 走 rt_spec 单点)。
         for c in &self.frame.captures {
-            let (_, size) = sizes.iter().find(|(id, _)| *id == c.id).expect("size table covers captures");
+            let (_, size) = sizes
+                .iter()
+                .find(|(id, _)| *id == c.id)
+                .expect("size table covers captures");
             let spec = sleepy_glass::pipeline::frame::rt_spec(rt_kind_for(c.role, c.id), *size);
-            let stale = state.targets.get(&c.id).map(|rt| {
-                rt.texture.width() != spec.width || rt.texture.height() != spec.height
-            });
+            let stale = state
+                .targets
+                .get(&c.id)
+                .map(|rt| rt.texture.width() != spec.width || rt.texture.height() != spec.height);
             if stale != Some(false) {
                 state.targets.insert(
                     c.id,
@@ -502,8 +547,9 @@ impl CallbackTrait for DockFrameExecutor {
                         && matches!(log.get(i + 1), Some(DockCommand::BlurPass { .. }))
                     {
                         let atlas = self.frame.platter_atlas.expect("haze copy implies atlas");
-                        let sigma =
-                            sleepy_glass::fallback::android_blur_radius_to_sigma(atlas.remaining_blur_px);
+                        let sigma = sleepy_glass::fallback::android_blur_radius_to_sigma(
+                            atlas.remaining_blur_px,
+                        );
                         state.pipeline.compose_haze_atlas(
                             device,
                             queue,
@@ -520,8 +566,9 @@ impl CallbackTrait for DockFrameExecutor {
                     if to == DOCK_HAZE_ID {
                         // σ≤0: 只 copy clear 槽(compose 单点内 blur pair None 同义)。
                         let atlas = self.frame.platter_atlas.expect("haze copy implies atlas");
-                        let sigma =
-                            sleepy_glass::fallback::android_blur_radius_to_sigma(atlas.remaining_blur_px);
+                        let sigma = sleepy_glass::fallback::android_blur_radius_to_sigma(
+                            atlas.remaining_blur_px,
+                        );
                         state.pipeline.compose_haze_atlas(
                             device,
                             queue,
@@ -584,7 +631,12 @@ impl CallbackTrait for DockFrameExecutor {
                     // LENS_BACKDROP 之后, 已折叠进 compose_lens_backdrop。
                     unreachable!("blit is folded into compose_lens_backdrop");
                 }
-                DockCommand::GlassPass { source, target, viewport_px, scissor_px } => {
+                DockCommand::GlassPass {
+                    source,
+                    target,
+                    viewport_px,
+                    scissor_px,
+                } => {
                     // 层1 主屏可见面在 panes 无 (source,Screen) 条目,
                     // 映射按 source 回退到 platter Capture pane(P1-1)。
                     let pane_index = resolve_glass_pass_pane(&self.frame.panes, source, target)
@@ -595,7 +647,9 @@ impl CallbackTrait for DockFrameExecutor {
                         DrawTarget::Capture(id) => {
                             let pipeline = match state.pipeline.tier {
                                 PipelineTier::Full => state.pipeline.glass_pipeline.as_ref(),
-                                PipelineTier::BlurVibrancy => state.pipeline.fallback_pipeline.as_ref(),
+                                PipelineTier::BlurVibrancy => {
+                                    state.pipeline.fallback_pipeline.as_ref()
+                                }
                                 PipelineTier::TintOnly => unreachable!(),
                             }
                             .expect("decide_tier guarantees matching pipeline");

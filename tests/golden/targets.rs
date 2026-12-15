@@ -52,7 +52,10 @@ impl ThemeVariant {
         matches!(self, ThemeVariant::CustomLight | ThemeVariant::CustomDark)
     }
     pub fn dark(self) -> bool {
-        matches!(self, ThemeVariant::ClassicDark | ThemeVariant::GlassDark | ThemeVariant::CustomDark)
+        matches!(
+            self,
+            ThemeVariant::ClassicDark | ThemeVariant::GlassDark | ThemeVariant::CustomDark
+        )
     }
     pub fn is_glass(self) -> bool {
         matches!(self, ThemeVariant::GlassLight | ThemeVariant::GlassDark)
@@ -145,14 +148,19 @@ pub struct TargetMeta {
 
 pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
     let pane_outline = match target.family {
-        GoldenFamily::Widget => Some(widget_pane_outline(target.width as f32, target.height as f32)),
+        GoldenFamily::Widget => Some(widget_pane_outline(
+            target.width as f32,
+            target.height as f32,
+        )),
         GoldenFamily::Shell | GoldenFamily::Nav => None,
     };
     let border_rgb8 = match target.theme {
         ThemeVariant::GlassLight => Some(glass_border_rgb8(false)),
         ThemeVariant::GlassDark => Some(glass_border_rgb8(true)),
-        ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
-        | ThemeVariant::CustomLight | ThemeVariant::CustomDark => None,
+        ThemeVariant::ClassicLight
+        | ThemeVariant::ClassicDark
+        | ThemeVariant::CustomLight
+        | ThemeVariant::CustomDark => None,
     };
     let growth_direction = border_rgb8.map(|rgb| {
         border_growth_direction([
@@ -161,7 +169,11 @@ pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
             rgb[2] as f32 / 255.0,
         ])
     });
-    TargetMeta { pane_outline, border_rgb8, growth_direction }
+    TargetMeta {
+        pane_outline,
+        border_rgb8,
+        growth_direction,
+    }
 }
 
 /// 主页 tab 场景投影 (shell::tabs::Tab 的金像侧别名, 避免壳枚举进目标表签名)。
@@ -234,14 +246,18 @@ pub fn scenes_doc() -> serde_json::Value {
 
 fn layout_size(doc: &serde_json::Value, name: &str) -> (u32, u32) {
     let l = &doc["layouts"][name];
-    (l["width"].as_u64().expect("layout width") as u32,
-     l["height"].as_u64().expect("layout height") as u32)
+    (
+        l["width"].as_u64().expect("layout width") as u32,
+        l["height"].as_u64().expect("layout height") as u32,
+    )
 }
 
 fn tier_size(doc: &serde_json::Value, name: &str) -> (u32, u32) {
     let t = &doc["widget_tiers"][name];
-    (t["width"].as_u64().expect("tier width") as u32,
-     t["height"].as_u64().expect("tier height") as u32)
+    (
+        t["width"].as_u64().expect("tier width") as u32,
+        t["height"].as_u64().expect("tier height") as u32,
+    )
 }
 
 /// 全量目标表 (确定性排序, 契约锁 ids_are_unique_and_deterministically_sorted)。
@@ -390,7 +406,6 @@ fn leak_id(id: String) -> &'static str {
 
 use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::wiring::{decide_shell_frame, ShellFrameDecision};
-use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
 use sleepy_app::render::pages::{
     show_manage_tab, show_schedule_page, show_today_page, ScheduleCardStyle, SchedulePageEnv,
@@ -412,6 +427,7 @@ use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
 use sleepy_app::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::store::{JsonFilePrefs, UiStyle};
+use sleepy_glass::pipeline::decide::PipelineTier;
 
 /// 固定种子帧的墙钟: 2026-12-07 (周一) 10:00, 学期第 15 周。
 /// 金像三要素之外的一切输入都由 GOLDEN_SEED 派生, 禁读真实时钟。
@@ -501,10 +517,18 @@ fn custom_fixture() -> sleepy_app::theme::custom::CustomTheme {
         id: f["id"].as_str().expect("fixture id").to_string(),
         name: f["name"].as_str().expect("fixture name").to_string(),
         primary: f["primary"].as_str().expect("fixture primary").to_string(),
-        secondary: f["secondary"].as_str().expect("fixture secondary").to_string(),
-        tertiary: f["tertiary"].as_str().expect("fixture tertiary").to_string(),
+        secondary: f["secondary"]
+            .as_str()
+            .expect("fixture secondary")
+            .to_string(),
+        tertiary: f["tertiary"]
+            .as_str()
+            .expect("fixture tertiary")
+            .to_string(),
         surface_hue: f["surface_hue"].as_f64().expect("fixture surface_hue"),
-        surface_chroma: f["surface_chroma"].as_f64().expect("fixture surface_chroma"),
+        surface_chroma: f["surface_chroma"]
+            .as_f64()
+            .expect("fixture surface_chroma"),
         created_at: 0,
     }
 }
@@ -554,40 +578,48 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     ctx.set_pixels_per_point(1.0);
     // 主题视觉态与 scheme 同源 (玻璃 Dock 装配读 global_style dark_mode,
     // 必须与目标主题一致, 否则暗色目标拿到浅色 Dock 参数)。
-    ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+    ctx.set_visuals(if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
     let w = target.width as f32;
     let h = target.height as f32;
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, h))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(w, h),
+        )),
         ..Default::default()
     };
     let scheme2 = scheme;
-    let output = ctx.run_ui(input, |ui| {
-        match target.family {
-            GoldenFamily::Shell | GoldenFamily::Nav => paint_shell_frame(
-                ui,
-                &scheme2,
-                dark,
-                ui_style,
-                w,
-                h,
-                target.tab.unwrap_or(GoldenTab::Schedule),
-                target.nav_dock,
-            ),
-            GoldenFamily::Widget => paint_widget_frame(
-                ui,
-                &scheme2,
-                dark,
-                ui_style,
-                target.widget_form.expect("widget target form"),
-                target.long_names,
-                w,
-                h,
-            ),
-        }
+    let output = ctx.run_ui(input, |ui| match target.family {
+        GoldenFamily::Shell | GoldenFamily::Nav => paint_shell_frame(
+            ui,
+            &scheme2,
+            dark,
+            ui_style,
+            w,
+            h,
+            target.tab.unwrap_or(GoldenTab::Schedule),
+            target.nav_dock,
+        ),
+        GoldenFamily::Widget => paint_widget_frame(
+            ui,
+            &scheme2,
+            dark,
+            ui_style,
+            target.widget_form.expect("widget target form"),
+            target.long_names,
+            w,
+            h,
+        ),
     });
     let primitives = ctx.tessellate(output.shapes, 1.0);
-    ComposedFrame { primitives, textures_delta: output.textures_delta }
+    ComposedFrame {
+        primitives,
+        textures_delta: output.textures_delta,
+    }
 }
 
 /// 主壳静态首帧: decide_shell_frame 决策 → Rail/底栏 + 按 tab 的页面。
@@ -614,12 +646,26 @@ fn paint_shell_frame(
     // 与 PipelineTier::Full (CI xvfb+llvmpipe 满血 WGSL 可用), 经典/自定义
     // 档保持 false/None。旧实现恒 false/None → 玻璃目标与经典逐像素相同。
     let glass = ui_style == UiStyle::LiquidGlass;
-    let tier = if glass { Some(PipelineTier::Full) } else { None };
+    let tier = if glass {
+        Some(PipelineTier::Full)
+    } else {
+        None
+    };
     let decision = decide_shell_frame(w, h, &session, nav_dock, shell_style, glass, 0.0);
-    ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
-    let nav_style = NavStyle { scheme: *scheme, tier };
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, scheme.background);
+    let nav_style = NavStyle {
+        scheme: *scheme,
+        tier,
+    };
     let neutral = neutral_argb(scheme);
-    let ShellFrameDecision::Main { split, nav_form, dock_bottom_inset: inset, .. } = decision else {
+    let ShellFrameDecision::Main {
+        split,
+        nav_form,
+        dock_bottom_inset: inset,
+        ..
+    } = decision
+    else {
         return;
     };
     if split {
@@ -627,10 +673,8 @@ fn paint_shell_frame(
         let rail_rect =
             egui::Rect::from_min_size(full.min, egui::vec2(RAIL_WIDTH_DP, full.height()));
         show_rail(ui, rail_rect, session.selected(), false, &nav_style);
-        let content_area = egui::Rect::from_min_max(
-            egui::pos2(full.min.x + RAIL_WIDTH_DP, full.min.y),
-            full.max,
-        );
+        let content_area =
+            egui::Rect::from_min_max(egui::pos2(full.min.x + RAIL_WIDTH_DP, full.min.y), full.max);
         let geometry = split_geometry(content_area.width(), content_area.height());
         let origin = egui::pos2(
             content_area.min.x + OUTER_PADDING_HORIZONTAL,
@@ -648,12 +692,18 @@ fn paint_shell_frame(
             egui::pos2(gutter.max.x + HALF_SPACING, origin.y),
             egui::vec2(geometry.half_width, geometry.content_height),
         );
-        ui.painter().rect_filled(left, CARD_CORNER_RADIUS, scheme.surface_container_low);
+        ui.painter()
+            .rect_filled(left, CARD_CORNER_RADIUS, scheme.surface_container_low);
         ui.painter().rect_filled(gutter, 0.0, scheme.background);
-        ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
+        ui.painter()
+            .rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
         paint_schedule_pane(ui, left, scheme, dark, neutral);
         // 基线 effectiveRightTab: 课表 tab 在双栏派生为今日 (DESIGN 不变量 3)。
-        let right_tab = if tab == GoldenTab::Schedule { GoldenTab::Today } else { tab };
+        let right_tab = if tab == GoldenTab::Schedule {
+            GoldenTab::Today
+        } else {
+            tab
+        };
         paint_tab_pane(ui, right, right_tab, scheme, dark, neutral, ui_style);
     } else {
         let full = ui.max_rect();
@@ -678,7 +728,15 @@ fn paint_shell_frame(
             egui::pos2(full.min.x, content.max.y),
             egui::vec2(full.width(), bar_height),
         );
-        show_bottom_nav(ui, bar_rect, nav_form, session.selected(), session.today_first(), false, &nav_style);
+        show_bottom_nav(
+            ui,
+            bar_rect,
+            nav_form,
+            session.selected(),
+            session.today_first(),
+            false,
+            &nav_style,
+        );
     }
 }
 
@@ -724,7 +782,10 @@ fn paint_mine_pane(
         table_count: 1,
         courses: golden_courses()
             .into_iter()
-            .map(|c| MineCourse { course_name: c.course_name, group_id: c.id })
+            .map(|c| MineCourse {
+                course_name: c.course_name,
+                group_id: c.id,
+            })
             .collect(),
         period_table_count: 1,
         liquid_glass: ui_style == UiStyle::LiquidGlass,
@@ -756,7 +817,10 @@ fn paint_schedule_pane(
     let courses = golden_courses();
     let colors = course_colors(&courses, dark, neutral);
     let env = SchedulePageEnv::default();
-    let style = ScheduleCardStyle { sub_info: "room".to_string(), holiday_style: "grey".to_string() };
+    let style = ScheduleCardStyle {
+        sub_info: "room".to_string(),
+        holiday_style: "grey".to_string(),
+    };
     let visible_days: Vec<i32> = (1..=7).collect();
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
@@ -796,10 +860,15 @@ fn paint_today_pane(
     let model = build_today_view_model(&input);
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
-        show_today_page(ui, scheme, &model, golden_now(), dark,
-            sleepy_app::render::pages::TodayContainer::Compact, |c| {
-            colors.get(&c.id).copied().unwrap_or(neutral)
-        });
+        show_today_page(
+            ui,
+            scheme,
+            &model,
+            golden_now(),
+            dark,
+            sleepy_app::render::pages::TodayContainer::Compact,
+            |c| colors.get(&c.id).copied().unwrap_or(neutral),
+        );
     });
 }
 
@@ -834,16 +903,20 @@ fn paint_widget_frame(
     let neutral = neutral_argb(scheme);
     let colors = course_colors(&courses, dark, neutral);
     let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_string();
-    let day_courses = |day: i32| -> Vec<Course> {
-        courses.iter().filter(|c| c.day == day).cloned().collect()
-    };
+    let day_courses =
+        |day: i32| -> Vec<Course> { courses.iter().filter(|c| c.day == day).cloned().collect() };
     let mut today_data = WidgetData::new(today, day_courses(1), tj.clone(), true);
     today_data.is_dark = dark;
     let days: Vec<DayData> = (0..7i64)
         .map(|offset| {
             use chrono::Datelike as _;
             let date = today + chrono::Duration::days(offset);
-            DayData::new(date, date.weekday().number_from_monday() as i32, day_courses(offset as i32 + 1), tj.clone())
+            DayData::new(
+                date,
+                date.weekday().number_from_monday() as i32,
+                day_courses(offset as i32 + 1),
+                tj.clone(),
+            )
         })
         .collect();
     let mut week = WeekData::new(days.clone(), true);
@@ -866,34 +939,81 @@ fn paint_widget_frame(
     match form {
         WidgetForm::Today => {
             show_today_widget(
-                ui, scheme, &today_data, WidgetFamily::Today, h, Some(GOLDEN_NOW_MIN),
-                true, false, true, WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                &today_data,
+                WidgetFamily::Today,
+                h,
+                Some(GOLDEN_NOW_MIN),
+                true,
+                false,
+                true,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetForm::TwoDay => {
             show_two_day_widget(
-                ui, scheme, &two_day, WidgetFamily::TwoDay, h, Some(GOLDEN_NOW_MIN),
-                today, sleepy_app::widgets::fixed_window::FOOTER_H_DP,
-                WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                &two_day,
+                WidgetFamily::TwoDay,
+                h,
+                Some(GOLDEN_NOW_MIN),
+                today,
+                sleepy_app::widgets::fixed_window::FOOTER_H_DP,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetForm::WeekList => {
             show_week_list_widget(
-                ui, scheme, &week, WidgetFamily::WeekList, h, 0.0,
-                WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                &week,
+                WidgetFamily::WeekList,
+                h,
+                0.0,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetForm::WeekView => {
             show_week_view_widget(
-                ui, scheme, &week, WidgetFamily::WeekView, h, 0.0, 16.0,
-                WidgetScrollPolicy::Fixed, true, &measure,
+                ui,
+                scheme,
+                &week,
+                WidgetFamily::WeekView,
+                h,
+                0.0,
+                16.0,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
             );
         }
         WidgetForm::WeekGrid => {
             let prefs = JsonFilePrefs::in_memory();
             show_week_grid_compact_widget(
-                ui, &week, today, w, h, 1.0, 1.0, 12, false, true, false,
-                "dot", &Default::default(), 0, scheme, &prefs,
+                ui,
+                &week,
+                today,
+                w,
+                h,
+                1.0,
+                1.0,
+                12,
+                false,
+                true,
+                false,
+                "dot",
+                &Default::default(),
+                0,
+                scheme,
+                &prefs,
                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
             );
         }
@@ -905,7 +1025,10 @@ fn paint_widget_frame(
         let border = sleepy_app::render::golden_meta::glass_border_rgba(dark);
         let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
         let color = egui::Color32::from_rgba_unmultiplied(
-            to_u8(border[0]), to_u8(border[1]), to_u8(border[2]), to_u8(border[3]),
+            to_u8(border[0]),
+            to_u8(border[1]),
+            to_u8(border[2]),
+            to_u8(border[3]),
         );
         let rect = ui.max_rect();
         ui.painter().rect_stroke(
@@ -929,7 +1052,10 @@ pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
     }
     let expect = width as usize * height as usize * 4;
     if rgba.len() != expect {
-        return Err(format!("png data length {} != {expect} ({width}x{height} rgba)", rgba.len()));
+        return Err(format!(
+            "png data length {} != {expect} ({width}x{height} rgba)",
+            rgba.len()
+        ));
     }
     fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
         out.extend_from_slice(&(body.len() as u32).to_be_bytes());
@@ -964,7 +1090,10 @@ pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
 /// 真实离屏截屏 (CI only 执行路径): headless wgpu → egui 帧 →
 /// egui_wgpu Renderer 录进 gamma RT (Rgba8Unorm, mip=1) → readback → PNG。
 /// 本机 Hackintosh 禁调用本函数 (harness #[ignore] 闸门)。
-pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) -> Result<(), String> {
+pub fn capture_target_to_png(
+    target: &GoldenTarget,
+    out_path: &std::path::Path,
+) -> Result<(), String> {
     let mut frame = compose_target_frame(target);
     // CI 首跑红根因 (run 49547577116): epaint TexturesDelta 带未应用 delta 被
     // drop 触发 debug_assert panic (epaint-0.38.0 textures.rs:337)。
@@ -988,7 +1117,10 @@ pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) 
     }
     let frame = PendingFrame(frame);
     if frame.primitives.is_empty() {
-        return Err(format!("{}: empty frame, refusing to write blank PNG", target.id));
+        return Err(format!(
+            "{}: empty frame, refusing to write blank PNG",
+            target.id
+        ));
     }
     // verify-2 D3: 必须走 *_from_env (wgpu-types-30.0.2 instance.rs:85-88,
     // 非 env 构造 backends 恒 all)。CI 的 WGPU_BACKEND=gl 只对 env 构造生效;
@@ -1018,11 +1150,18 @@ pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) 
     let (device, queue) = block_on_device_request(&instance, &adapter)?;
     let w = target.width;
     let h = target.height;
-    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [w, h], pixels_per_point: 1.0 };
+    let screen = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [w, h],
+        pixels_per_point: 1.0,
+    };
     let rt_format = sleepy_app::glass_host::pipeline::RT_FORMAT;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("golden-rt"),
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -1031,13 +1170,21 @@ pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) 
         view_formats: &[],
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut renderer = egui_wgpu::Renderer::new(&device, rt_format, egui_wgpu::RendererOptions::PREDICTABLE);
+    let mut renderer =
+        egui_wgpu::Renderer::new(&device, rt_format, egui_wgpu::RendererOptions::PREDICTABLE);
     // 玻璃档 Dock 光学链: GlassHostState 进 callback_resources (glass-3 契约)。
     // 经典/降级档不装 pane 回调, state 仅承载 capture_renderer 语义不触发。
-    if matches!(target.theme, ThemeVariant::GlassLight | ThemeVariant::GlassDark) {
-        renderer.callback_resources.insert(GlassHostState::new(&device));
+    if matches!(
+        target.theme,
+        ThemeVariant::GlassLight | ThemeVariant::GlassDark
+    ) {
+        renderer
+            .callback_resources
+            .insert(GlassHostState::new(&device));
     }
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("golden-enc") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("golden-enc"),
+    });
     for (id, deltas) in &frame.textures_delta.set {
         for delta in deltas {
             renderer.update_texture(&device, &queue, *id, delta);
@@ -1086,9 +1233,17 @@ pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) 
         },
         wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) },
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
         },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
     let (tx, rx) = std::sync::mpsc::channel();

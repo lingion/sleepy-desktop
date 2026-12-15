@@ -21,37 +21,188 @@ pub const STATUS_LEGACY: &str = "legacy";
 /// JwParserRegistry.FACTORIES keys in linkedMapOf insertion order, resolved
 /// from the JwProtocol TYPE_ constants at b356e2349 (182 entries).
 pub const FACTORY_KEYS: [&str; 182] = [
-    "shuwei_m", "xatu_shuwei", "sias_shuwei", "snut_shuwei", "uestc_shuwei", "hunnu_shuwei",
-    "xsyu_shuwei", "nwpu", "jmu", "shuwei_new", "ahnu", "hfu",
-    "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
-    "sicnu", "nuist", "sit", "sysu", "sues", "jz_1",
-    "jz_x", "wist", "xmu", "swjtu_post", "kg_zx", "hbut",
-    "hnjm", "lz", "nau", "nju", "cqupt", "xhtd",
-    "xytc", "cidp", "sdpei", "shu", "jmpt", "lngd",
-    "vatuu", "yzzy", "hit", "buaa", "gxic", "gxnu",
-    "jxnu", "nnutc", "shsmu", "ygu", "xjtu_post", "uestc_post",
-    "bfa_post", "gdbyxy", "cupl_post", "ysu_post", "whu_post", "hrbeu_post",
-    "shtu_post", "ustc_post", "xauat_post", "zju_post", "csv", "shuwei_old",
-    "jnu", "swust", "jmucy", "nuaajc", "qmu", "javtc",
-    "hitsz", "kingo_new", "kingo_zx", "jz", "south_soft", "login_chaoxing",
-    "shuwei_json", "umooc", "yl", "suda_post", "cumtb", "xju_post",
-    "ecupl", "ecupl_script", "ecupl_super", "new_urp_super", "thu", "nwpu_post",
-    "wisedu", "whut", "cqu", "chaoxing", "boya_pp", "eams5",
-    "classic_eams", "nuit", "kust", "seu", "zju", "ustc",
-    "scu", "neu", "bjtu", "yethan", "urp_new", "urp_new_ajax",
-    "zf_new", "zf", "zf_1", "zf_cls", "urp", "qz",
-    "qz_2017", "qz_2024", "qz_fspt", "qz_ustb", "qz_crazy", "qz_br",
-    "qz_with_node", "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut",
-    "qz_bjfu", "simc", "shtu_post_2024", "ruc", "bfa", "hust",
-    "aic", "hbmzu", "nua", "stum", "ahmu", "gdei",
-    "jlu_post", "ccibe", "cppu", "shcc", "fstvc", "gdbh",
-    "gliet", "cnu", "login_xbellsoft", "cdut", "gzhuyjs", "dhu",
-    "ecjtu", "zptc", "ctgu", "nyist", "jxau", "fdu",
-    "ztvtit", "sdu", "seig", "kingosoft", "chaoxing_share", "qz_old",
-    "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old", "qz_app", "qz_ieas", "ucas",
-    "cf_new", "cf", "pku", "bnuz", "hnust", "hniu",
-    "sustech", "uic", "cityu", "stu", "nfu", "scau",
-    "sg_asset", "jw_home",
+    "shuwei_m",
+    "xatu_shuwei",
+    "sias_shuwei",
+    "snut_shuwei",
+    "uestc_shuwei",
+    "hunnu_shuwei",
+    "xsyu_shuwei",
+    "nwpu",
+    "jmu",
+    "shuwei_new",
+    "ahnu",
+    "hfu",
+    "huat",
+    "seu_2017",
+    "shu2024",
+    "tju",
+    "hqu",
+    "changzhou",
+    "sicnu",
+    "nuist",
+    "sit",
+    "sysu",
+    "sues",
+    "jz_1",
+    "jz_x",
+    "wist",
+    "xmu",
+    "swjtu_post",
+    "kg_zx",
+    "hbut",
+    "hnjm",
+    "lz",
+    "nau",
+    "nju",
+    "cqupt",
+    "xhtd",
+    "xytc",
+    "cidp",
+    "sdpei",
+    "shu",
+    "jmpt",
+    "lngd",
+    "vatuu",
+    "yzzy",
+    "hit",
+    "buaa",
+    "gxic",
+    "gxnu",
+    "jxnu",
+    "nnutc",
+    "shsmu",
+    "ygu",
+    "xjtu_post",
+    "uestc_post",
+    "bfa_post",
+    "gdbyxy",
+    "cupl_post",
+    "ysu_post",
+    "whu_post",
+    "hrbeu_post",
+    "shtu_post",
+    "ustc_post",
+    "xauat_post",
+    "zju_post",
+    "csv",
+    "shuwei_old",
+    "jnu",
+    "swust",
+    "jmucy",
+    "nuaajc",
+    "qmu",
+    "javtc",
+    "hitsz",
+    "kingo_new",
+    "kingo_zx",
+    "jz",
+    "south_soft",
+    "login_chaoxing",
+    "shuwei_json",
+    "umooc",
+    "yl",
+    "suda_post",
+    "cumtb",
+    "xju_post",
+    "ecupl",
+    "ecupl_script",
+    "ecupl_super",
+    "new_urp_super",
+    "thu",
+    "nwpu_post",
+    "wisedu",
+    "whut",
+    "cqu",
+    "chaoxing",
+    "boya_pp",
+    "eams5",
+    "classic_eams",
+    "nuit",
+    "kust",
+    "seu",
+    "zju",
+    "ustc",
+    "scu",
+    "neu",
+    "bjtu",
+    "yethan",
+    "urp_new",
+    "urp_new_ajax",
+    "zf_new",
+    "zf",
+    "zf_1",
+    "zf_cls",
+    "urp",
+    "qz",
+    "qz_2017",
+    "qz_2024",
+    "qz_fspt",
+    "qz_ustb",
+    "qz_crazy",
+    "qz_br",
+    "qz_with_node",
+    "qz_single_node",
+    "qz_njust",
+    "qz_wit",
+    "qz_ecust",
+    "qz_ahut",
+    "qz_bjfu",
+    "simc",
+    "shtu_post_2024",
+    "ruc",
+    "bfa",
+    "hust",
+    "aic",
+    "hbmzu",
+    "nua",
+    "stum",
+    "ahmu",
+    "gdei",
+    "jlu_post",
+    "ccibe",
+    "cppu",
+    "shcc",
+    "fstvc",
+    "gdbh",
+    "gliet",
+    "cnu",
+    "login_xbellsoft",
+    "cdut",
+    "gzhuyjs",
+    "dhu",
+    "ecjtu",
+    "zptc",
+    "ctgu",
+    "nyist",
+    "jxau",
+    "fdu",
+    "ztvtit",
+    "sdu",
+    "seig",
+    "kingosoft",
+    "chaoxing_share",
+    "qz_old",
+    "jlict_qz_old",
+    "ccut_qz_old",
+    "ccsu_qz_old",
+    "qz_app",
+    "qz_ieas",
+    "ucas",
+    "cf_new",
+    "cf",
+    "pku",
+    "bnuz",
+    "hnust",
+    "hniu",
+    "sustech",
+    "uic",
+    "cityu",
+    "stu",
+    "nfu",
+    "scau",
+    "sg_asset",
+    "jw_home",
 ];
 
 /// JwParserRegistry.supports: registration check only, no parser construction.
@@ -134,7 +285,9 @@ impl School {
     }
 
     pub fn is_grad(&self) -> bool {
-        self.status == STATUS_GRAD_SUPPORTED || self.status == STATUS_GRAD_PENDING || self.status == STATUS_GRAD_UNVERIFIED
+        self.status == STATUS_GRAD_SUPPORTED
+            || self.status == STATUS_GRAD_PENDING
+            || self.status == STATUS_GRAD_UNVERIFIED
     }
 
     pub fn is_pending(&self) -> bool {
@@ -142,7 +295,8 @@ impl School {
     }
 
     pub fn can_import(&self) -> bool {
-        (self.is_supported() || (self.is_unverified() && supports(self.ty.as_deref()))) && self.has_url()
+        (self.is_supported() || (self.is_unverified() && supports(self.ty.as_deref())))
+            && self.has_url()
     }
 
     /// java.net.URI subset: scheme http/https (case-insensitive), a non-blank
@@ -153,12 +307,16 @@ impl School {
         if url.chars().any(|c| c.is_whitespace() || (c as u32) < 0x20) {
             return false;
         }
-        let Some((scheme, rest)) = url.split_once(':') else { return false };
+        let Some((scheme, rest)) = url.split_once(':') else {
+            return false;
+        };
         let scheme = scheme.to_ascii_lowercase();
         if scheme != "http" && scheme != "https" {
             return false;
         }
-        let Some(rest) = rest.strip_prefix("//") else { return false };
+        let Some(rest) = rest.strip_prefix("//") else {
+            return false;
+        };
         let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let authority = &rest[..authority_end];
         if authority.is_empty() || authority.contains('@') {
@@ -166,7 +324,9 @@ impl School {
         }
         let host = if let Some(stripped) = authority.strip_prefix('[') {
             // IPv6 literal: [address] with an optional :port suffix.
-            let Some((host, tail)) = stripped.split_once(']') else { return false };
+            let Some((host, tail)) = stripped.split_once(']') else {
+                return false;
+            };
             if !tail.is_empty() && !valid_port(tail) {
                 return false;
             }
@@ -226,7 +386,9 @@ pub fn parse_schools_json(text: &str) -> Option<Vec<School>> {
     let items = orgjson::strict_array(text)?;
     let mut list = Vec::with_capacity(items.len());
     for item in items {
-        let Value::Object(obj) = item else { return None };
+        let Value::Object(obj) = item else {
+            return None;
+        };
         // T12: objects with any "_"-prefixed key are audit metadata.
         if obj.keys().any(|k| k.starts_with('_')) {
             continue;
@@ -251,7 +413,11 @@ pub fn parse_schools_json(text: &str) -> Option<Vec<School>> {
             None | Some(Value::Null) => None,
             Some(_) => {
                 let raw = opt_string(&obj, "type");
-                if grammar::kotlin_trim(&raw).is_empty() { None } else { Some(raw) }
+                if grammar::kotlin_trim(&raw).is_empty() {
+                    None
+                } else {
+                    Some(raw)
+                }
             }
         };
         list.push(School {

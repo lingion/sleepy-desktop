@@ -13,7 +13,8 @@ const HZU_WINTER: &str = "08:00-08:50 09:00-09:50 10:10-11:00 11:10-12:00 14:00-
 const NWAFU_WINTER: &str = "08:00-08:45 08:55-09:40 10:10-10:55 11:05-11:50 14:00-14:45 14:55-15:40 16:00-16:45 16:55-17:40 19:00-19:45 19:50-20:35 20:40-21:25";
 const NWAFU_SUMMER: &str = "08:00-08:45 08:55-09:40 10:10-10:55 11:05-11:50 14:30-15:15 15:25-16:10 16:30-17:15 17:25-18:10 19:30-20:15 20:20-21:05 21:10-21:55";
 const QDU_SUMMER: &str = "08:00-08:50 09:00-09:50 10:10-11:00 11:10-12:00 14:00-14:50 15:00-15:50 16:00-16:50 17:00-17:50 19:00-19:50 20:00-20:50 21:00-21:50";
-const QDU_WINTER_DIFF: &str = "13:30-14:20 14:30-15:20 15:30-16:20 16:30-17:20 18:30-19:20 19:30-20:20 20:30-21:20";
+const QDU_WINTER_DIFF: &str =
+    "13:30-14:20 14:30-15:20 15:30-16:20 16:30-17:20 18:30-19:20 19:30-20:20 20:30-21:20";
 const TSU_SUMMER: &str = "08:00-08:45 08:55-09:40 10:00-10:45 10:55-11:40 14:30-15:15 15:25-16:10 16:30-17:15 17:25-18:10 19:00-19:45 19:55-20:40";
 const TSU_WINTER_DIFF: &str = "14:00-14:45 14:55-15:40 16:00-16:45 16:55-17:40";
 const UJS_SUMMER: &str = "08:00-08:45 08:55-09:40 10:10-10:55 11:05-11:50 14:00-14:45 14:55-15:40 16:00-16:45 16:55-17:40 19:00-19:45 19:55-20:40 20:50-21:35";
@@ -77,7 +78,11 @@ fn invalid(base: &str, combo: &str) {
 
 #[test]
 fn hzu_partial_summer_has_closed_bounds_and_falls_back_to_winter_in_gaps() {
-    let mut summer = rule("2026-05-01", "2026-10-04", select(&slots(HZU_SUMMER, 1), 5, 8));
+    let mut summer = rule(
+        "2026-05-01",
+        "2026-10-04",
+        select(&slots(HZU_SUMMER, 1), 5, 8),
+    );
     summer["defaultClassDuration"] = json!(50);
     summer["defaultBreakDuration"] = json!(10);
     let plan = validate(&slots(HZU_WINTER, 1).to_string(), &combo(vec![summer])).unwrap();
@@ -113,7 +118,11 @@ fn qdu_eleven_periods_switch_afternoon_by_date_and_keep_morning_stable() {
     let plan = validate(
         &slots(QDU_SUMMER, 1).to_string(),
         &combo(vec![
-            rule("2026-05-01", "2026-09-30", select(&slots(QDU_SUMMER, 1), 5, 9)),
+            rule(
+                "2026-05-01",
+                "2026-09-30",
+                select(&slots(QDU_SUMMER, 1), 5, 9),
+            ),
             rule("2026-10-01", "2027-04-30", slots(QDU_WINTER_DIFF, 5)),
         ]),
     )
@@ -227,17 +236,24 @@ fn overlapping_rules_use_original_first_match_even_when_first_difference_is_empt
     second["name"] = json!("second");
     assert_eq!(
         "10:00",
-        rows(&validate(&basic().to_string(), &combo(vec![first.clone(), second.clone()]))
+        rows(
+            &validate(
+                &basic().to_string(),
+                &combo(vec![first.clone(), second.clone()])
+            )
             .unwrap()
-            .resolve(d(2026, 5, 20)))[0]
-            .start
+            .resolve(d(2026, 5, 20))
+        )[0]
+        .start
     );
     assert_eq!(
         "08:00",
-        rows(&validate(&basic().to_string(), &combo(vec![second, first]))
-            .unwrap()
-            .resolve(d(2026, 5, 20)))[0]
-            .start
+        rows(
+            &validate(&basic().to_string(), &combo(vec![second, first]))
+                .unwrap()
+                .resolve(d(2026, 5, 20))
+        )[0]
+        .start
     );
 }
 
@@ -245,7 +261,11 @@ fn overlapping_rules_use_original_first_match_even_when_first_difference_is_empt
 fn leap_day_and_single_day_rule_do_not_move_to_monday() {
     let plan = validate(
         &basic().to_string(),
-        &combo(vec![rule("2028-02-29", "2028-02-29", slots("10:00-10:45", 2))]),
+        &combo(vec![rule(
+            "2028-02-29",
+            "2028-02-29",
+            slots("10:00-10:45", 2),
+        )]),
     )
     .unwrap();
     assert_eq!("09:00", rows(&plan.resolve(d(2028, 2, 28)))[1].start);
@@ -255,35 +275,64 @@ fn leap_day_and_single_day_rule_do_not_move_to_monday() {
 
 #[test]
 fn native_base_and_source_base_produce_complete_native_json_using_real_time_helpers() {
-    let native = r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"09:00","end":"09:45"}]"#;
-    let json = combo(vec![rule("2026-01-01", "2026-12-31", slots("10:00-10:45", 2))]);
+    let native =
+        r#"[{"node":1,"start":"08:00","end":"08:45"},{"node":2,"start":"09:00","end":"09:45"}]"#;
+    let json = combo(vec![rule(
+        "2026-01-01",
+        "2026-12-31",
+        slots("10:00-10:45", 2),
+    )]);
     let expected = vec![
-        TimeSlotRow { node: 1, start: "08:00".into(), end: "08:45".into(), edge_class: None },
-        TimeSlotRow { node: 2, start: "10:00".into(), end: "10:45".into(), edge_class: None },
+        TimeSlotRow {
+            node: 1,
+            start: "08:00".into(),
+            end: "08:45".into(),
+            edge_class: None,
+        },
+        TimeSlotRow {
+            node: 2,
+            start: "10:00".into(),
+            end: "10:45".into(),
+            edge_class: None,
+        },
     ];
     let output = resolve(native, &json, d(2026, 6, 1)).unwrap();
     assert_eq!(expected, rows(&output));
     assert_eq!(build_time_json_from_rows(&expected), output);
-    assert_eq!(output, resolve_date_str(&basic().to_string(), &json, "2026-06-01").unwrap());
+    assert_eq!(
+        output,
+        resolve_date_str(&basic().to_string(), &json, "2026-06-01").unwrap()
+    );
     let first: Value = serde_json::from_str::<Vec<Value>>(&output).unwrap()[0].clone();
-    let mut keys: Vec<&str> = first.as_object().unwrap().keys().map(|s| s.as_str()).collect();
+    let mut keys: Vec<&str> = first
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|s| s.as_str())
+        .collect();
     keys.sort_unstable();
     assert_eq!(vec!["end", "node", "start"], keys);
 }
 
 #[test]
 fn difference_array_order_does_not_renumber_or_reorder_the_base() {
-    let diff = json!([
-        slots("10:00-10:45", 2)[0],
-        slots("08:15-09:00", 1)[0],
-    ]);
+    let diff = json!([slots("10:00-10:45", 2)[0], slots("08:15-09:00", 1)[0],]);
     let result = rows(
-        &validate(&basic().to_string(), &combo(vec![rule("2026-01-01", "2026-12-31", diff)]))
-            .unwrap()
-            .resolve(d(2026, 1, 1)),
+        &validate(
+            &basic().to_string(),
+            &combo(vec![rule("2026-01-01", "2026-12-31", diff)]),
+        )
+        .unwrap()
+        .resolve(d(2026, 1, 1)),
     );
-    assert_eq!(vec![1, 2], result.iter().map(|r| r.node).collect::<Vec<_>>());
-    assert_eq!(vec!["08:15", "10:00"], result.iter().map(|r| r.start.as_str()).collect::<Vec<_>>());
+    assert_eq!(
+        vec![1, 2],
+        result.iter().map(|r| r.node).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        vec!["08:15", "10:00"],
+        result.iter().map(|r| r.start.as_str()).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -292,7 +341,10 @@ fn missing_durations_are_metadata_defaults_and_explicit_durations_never_rebuild_
     r["defaultClassDuration"] = json!(9_007_199_254_740_991_i64);
     r["defaultBreakDuration"] = json!(0);
     let plan = validate(&basic().to_string(), &combo(vec![r])).unwrap();
-    assert_eq!(9_007_199_254_740_991, plan.public_schedules[0].default_class_duration);
+    assert_eq!(
+        9_007_199_254_740_991,
+        plan.public_schedules[0].default_class_duration
+    );
     assert_eq!(0, plan.public_schedules[0].default_break_duration);
     assert_eq!("08:45", rows(&plan.resolve(d(2026, 1, 1)))[0].end);
     let defaults = validate(
@@ -312,7 +364,10 @@ fn no_rules_and_optional_empty_name_return_the_validated_base() {
     assert_eq!(Some("".to_string()), plan.name);
     assert!(plan.public_schedules.is_empty());
     assert_eq!(plan.base_time_json, plan.resolve(d(2026, 1, 1)));
-    assert_eq!(None, validate(&basic().to_string(), &combo(vec![])).unwrap().name);
+    assert_eq!(
+        None,
+        validate(&basic().to_string(), &combo(vec![])).unwrap().name
+    );
 }
 
 #[test]
@@ -330,7 +385,15 @@ fn accepts_366_base_periods_without_an_arbitrary_thirty_period_limit() {
         }));
     }
     let base = Value::Array(periods.clone());
-    assert_eq!(366, rows(&validate(&base.to_string(), &combo(vec![])).unwrap().base_time_json).len());
+    assert_eq!(
+        366,
+        rows(
+            &validate(&base.to_string(), &combo(vec![]))
+                .unwrap()
+                .base_time_json
+        )
+        .len()
+    );
     periods.push(json!({"number": 367, "startTime": "06:06", "endTime": "06:07"}));
     invalid(&Value::Array(periods).to_string(), &combo(vec![]));
     invalid("[]", &combo(vec![]));
@@ -369,18 +432,43 @@ fn rejects_wrong_numeric_types_without_coercion() {
         invalid(&base.to_string(), &combo(vec![]));
         let mut diff = slots("10:00-10:45", 2);
         diff[0]["number"] = value.clone();
-        invalid(&basic().to_string(), &combo(vec![rule("2026-01-01", "2026-12-31", diff)]));
+        invalid(
+            &basic().to_string(),
+            &combo(vec![rule("2026-01-01", "2026-12-31", diff)]),
+        );
     }
-    invalid(r#"[{"node":"1","start":"08:00","end":"08:45"}]"#, &combo(vec![]));
-    invalid(&basic().to_string().replace("\"number\":1", "\"number\":1e0"), &combo(vec![]));
-    invalid(&basic().to_string().replace("\"number\":1", "\"number\":1.0"), &combo(vec![]));
+    invalid(
+        r#"[{"node":"1","start":"08:00","end":"08:45"}]"#,
+        &combo(vec![]),
+    );
+    invalid(
+        &basic()
+            .to_string()
+            .replace("\"number\":1", "\"number\":1e0"),
+        &combo(vec![]),
+    );
+    invalid(
+        &basic()
+            .to_string()
+            .replace("\"number\":1", "\"number\":1.0"),
+        &combo(vec![]),
+    );
 }
 
 #[test]
 fn rejects_missing_empty_wrong_type_and_non_minute_clocks() {
     for value in [
-        json!(""), json!("8:00"), json!("08:0"), json!(" 08:00"), json!("08:00 "),
-        json!("24:00"), json!("08:60"), json!("08:00:00"), json!(800), json!(true), json!(null),
+        json!(""),
+        json!("8:00"),
+        json!("08:0"),
+        json!(" 08:00"),
+        json!("08:00 "),
+        json!("24:00"),
+        json!("08:60"),
+        json!("08:00:00"),
+        json!(800),
+        json!(true),
+        json!(null),
     ] {
         for key in ["startTime", "endTime"] {
             let mut base = basic();
@@ -388,7 +476,10 @@ fn rejects_missing_empty_wrong_type_and_non_minute_clocks() {
             invalid(&base.to_string(), &combo(vec![]));
             let mut diff = slots("10:00-10:45", 2);
             diff[0][key] = value.clone();
-            invalid(&basic().to_string(), &combo(vec![rule("2026-01-01", "2026-12-31", diff)]));
+            invalid(
+                &basic().to_string(),
+                &combo(vec![rule("2026-01-01", "2026-12-31", diff)]),
+            );
         }
     }
     for key in ["startTime", "endTime"] {
@@ -403,7 +494,10 @@ fn rejects_non_positive_durations_and_complete_table_overlaps_including_unchange
     for bad in ["08:00-08:00", "08:45-08:00", "23:30-00:15"] {
         invalid(&slots(bad, 1).to_string(), &combo(vec![]));
     }
-    invalid(&slots("08:00-09:01 09:00-09:45", 1).to_string(), &combo(vec![]));
+    invalid(
+        &slots("08:00-09:01 09:00-09:45", 1).to_string(),
+        &combo(vec![]),
+    );
     for bad in ["08:30-09:15", "07:00-07:45"] {
         invalid(
             &basic().to_string(),
@@ -412,7 +506,11 @@ fn rejects_non_positive_durations_and_complete_table_overlaps_including_unchange
     }
     invalid(
         &basic().to_string(),
-        &combo(vec![rule("2026-01-01", "2026-12-31", slots("08:00-09:01", 1))]),
+        &combo(vec![rule(
+            "2026-01-01",
+            "2026-12-31",
+            slots("08:00-09:01", 1),
+        )]),
     );
 }
 
@@ -428,11 +526,26 @@ fn rejects_invalid_rules_even_when_they_never_match_the_query_date() {
 #[test]
 fn rejects_malformed_dates_and_inverted_ranges_without_normalizing_them() {
     for date in [
-        "2026-02-29", "2028-02-30", "2026-04-31", "2026-13-01", "2026-00-01",
-        "2026-1-01", "2026-01-1", " 2026-01-01", "2026-01-01 ", "2026-01-01T00:00:00", "0000-01-01",
+        "2026-02-29",
+        "2028-02-30",
+        "2026-04-31",
+        "2026-13-01",
+        "2026-00-01",
+        "2026-1-01",
+        "2026-01-1",
+        " 2026-01-01",
+        "2026-01-01 ",
+        "2026-01-01T00:00:00",
+        "0000-01-01",
     ] {
-        invalid(&basic().to_string(), &combo(vec![rule(date, "2028-12-31", json!([]))]));
-        invalid(&basic().to_string(), &combo(vec![rule("2026-01-01", date, json!([]))]));
+        invalid(
+            &basic().to_string(),
+            &combo(vec![rule(date, "2028-12-31", json!([]))]),
+        );
+        invalid(
+            &basic().to_string(),
+            &combo(vec![rule("2026-01-01", date, json!([]))]),
+        );
         assert!(resolve_date_str(&basic().to_string(), &combo(vec![]), date).is_err());
     }
     invalid(
@@ -452,7 +565,14 @@ fn rejects_missing_null_or_wrong_type_rule_fields_and_metadata() {
         invalid(&basic().to_string(), &combo(vec![null_rule]));
     }
     for key in ["defaultClassDuration", "defaultBreakDuration"] {
-        for value in [json!("45"), json!(1.5), json!(true), json!(null), json!(-1), json!(9_007_199_254_740_992_i64)] {
+        for value in [
+            json!("45"),
+            json!(1.5),
+            json!(true),
+            json!(null),
+            json!(-1),
+            json!(9_007_199_254_740_992_i64),
+        ] {
             let mut r = rule("2026-01-01", "2026-12-31", json!([]));
             r[key] = value.clone();
             invalid(&basic().to_string(), &combo(vec![r]));
@@ -462,8 +582,13 @@ fn rejects_missing_null_or_wrong_type_rule_fields_and_metadata() {
     zero["defaultClassDuration"] = json!(0);
     invalid(&basic().to_string(), &combo(vec![zero]));
     for json in [
-        "{}", "[]", "null", "{\"publicSchedules\":null}", "{\"publicSchedules\":{}}",
-        "{\"publicSchedules\":[null]}", "{\"publicSchedules\":[],\"name\":null}",
+        "{}",
+        "[]",
+        "null",
+        "{\"publicSchedules\":null}",
+        "{\"publicSchedules\":{}}",
+        "{\"publicSchedules\":[null]}",
+        "{\"publicSchedules\":[],\"name\":null}",
     ] {
         invalid(&basic().to_string(), json);
     }
@@ -473,7 +598,13 @@ fn rejects_missing_null_or_wrong_type_rule_fields_and_metadata() {
 fn rejects_malformed_and_lenient_json_instead_of_falling_back_to_default_periods() {
     let basic_str = basic().to_string();
     for json in [
-        "", "[", "null", "{}", "[null]", "[1]", "[{}]",
+        "",
+        "[",
+        "null",
+        "{}",
+        "[null]",
+        "[1]",
+        "[{}]",
         "[{'number':1,'startTime':'08:00','endTime':'08:45'}]",
         "[{number:1,startTime:\"08:00\",endTime:\"08:45\"}]",
     ] {
@@ -482,8 +613,12 @@ fn rejects_malformed_and_lenient_json_instead_of_falling_back_to_default_periods
     invalid(&format!("{basic_str} trailing"), &combo(vec![]));
     invalid(&format!("[{basic_str},]"), &combo(vec![]));
     for json in [
-        "", "{", "{'publicSchedules':[]}", "{publicSchedules:[]}",
-        "{\"publicSchedules\":[],}", "{\"publicSchedules\":[]} trailing",
+        "",
+        "{",
+        "{'publicSchedules':[]}",
+        "{publicSchedules:[]}",
+        "{\"publicSchedules\":[],}",
+        "{\"publicSchedules\":[]} trailing",
         "{\"publicSchedules\":[],\"publicSchedules\":[]}",
     ] {
         invalid(&basic_str, json);
@@ -501,7 +636,10 @@ fn rejects_malformed_and_lenient_json_instead_of_falling_back_to_default_periods
 
 #[test]
 fn rejects_mixed_base_dialects_and_incomplete_native_rows() {
-    invalid(r#"[{"node":1,"number":1,"start":"08:00","end":"08:45"}]"#, &combo(vec![]));
+    invalid(
+        r#"[{"node":1,"number":1,"start":"08:00","end":"08:45"}]"#,
+        &combo(vec![]),
+    );
     invalid(
         r#"[{"node":1,"start":"08:00","end":"08:45"},{"number":2,"startTime":"09:00","endTime":"09:45"}]"#,
         &combo(vec![]),
@@ -519,7 +657,11 @@ fn rejects_mixed_base_dialects_and_incomplete_native_rows() {
 fn validated_rule_lists_are_owned_snapshots() {
     let plan = validate(
         &basic().to_string(),
-        &combo(vec![rule("2026-01-01", "2026-12-31", slots("10:00-10:45", 2))]),
+        &combo(vec![rule(
+            "2026-01-01",
+            "2026-12-31",
+            slots("10:00-10:45", 2),
+        )]),
     )
     .unwrap();
     let mut rules_copy = plan.public_schedules.clone();
@@ -528,25 +670,48 @@ fn validated_rule_lists_are_owned_snapshots() {
     let mut slots_copy = plan.public_schedules[0].time_slots.clone();
     slots_copy.clear();
     assert_eq!(1, plan.public_schedules[0].time_slots.len());
-    assert!(!sleepy_core::format::kotlin_is_blank(&plan.resolve(d(2026, 1, 1))));
+    assert!(!sleepy_core::format::kotlin_is_blank(
+        &plan.resolve(d(2026, 1, 1))
+    ));
 }
 
 /// fail-closed 可诊断文案抽查(逐字对齐 IllegalArgumentException message)。
 #[test]
 fn fail_closed_error_messages_are_verbatim() {
     let b = basic().to_string();
-    assert_eq!(Err("base must be an array".to_string()), validate("{}", &combo(vec![])));
-    assert_eq!(Err("base must contain 1..366 periods".to_string()), validate("[]", &combo(vec![])));
-    assert_eq!(Err("base[0] must be an object".to_string()), validate("[1]", &combo(vec![])));
-    assert_eq!(Err("base must be valid JSON".to_string()), validate("[", &combo(vec![])));
-    assert_eq!(Err("combination must be an object".to_string()), validate(&b, "[]"));
+    assert_eq!(
+        Err("base must be an array".to_string()),
+        validate("{}", &combo(vec![]))
+    );
+    assert_eq!(
+        Err("base must contain 1..366 periods".to_string()),
+        validate("[]", &combo(vec![]))
+    );
+    assert_eq!(
+        Err("base[0] must be an object".to_string()),
+        validate("[1]", &combo(vec![]))
+    );
+    assert_eq!(
+        Err("base must be valid JSON".to_string()),
+        validate("[", &combo(vec![]))
+    );
+    assert_eq!(
+        Err("combination must be an object".to_string()),
+        validate(&b, "[]")
+    );
     assert_eq!(
         Err("combination.publicSchedules must be an array".to_string()),
         validate(&b, "{\"publicSchedules\":{}}")
     );
-    assert_eq!(Err("combination must be valid JSON".to_string()), validate(&b, "{"));
+    assert_eq!(
+        Err("combination must be valid JSON".to_string()),
+        validate(&b, "{")
+    );
     let bad_clock = slots("8:00-08:45", 1).to_string();
-    assert_eq!(Err("base[0] clocks must be strict HH:mm".to_string()), validate(&bad_clock, &combo(vec![])));
+    assert_eq!(
+        Err("base[0] clocks must be strict HH:mm".to_string()),
+        validate(&bad_clock, &combo(vec![]))
+    );
     let mut r = rule("2026-02-30", "2026-12-31", json!([]));
     r["name"] = json!("x");
     assert_eq!(

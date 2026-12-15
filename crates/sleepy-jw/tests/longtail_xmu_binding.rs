@@ -21,7 +21,16 @@ fn json_quote(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\\\""))
 }
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+) -> Course {
     Course::new(name, room, teacher, day, sn, en, sw, ew)
 }
 
@@ -37,10 +46,28 @@ fn xmu_renamed_bindings_need_no_trailing_declaration_and_keep_week_one() {
         let source = format!("<script>{binding}={xmu};</script>");
         let parsed: Vec<Course> = parse_jz_xmu(&source)
             .iter()
-            .map(|c| typed(&c.name, &c.room, &c.teacher, c.day, c.start_node, c.end_node, c.start_week, c.end_week))
+            .map(|c| {
+                typed(
+                    &c.name,
+                    &c.room,
+                    &c.teacher,
+                    c.day,
+                    c.start_node,
+                    c.end_node,
+                    c.start_week,
+                    c.end_week,
+                )
+            })
             .collect();
-        assert_eq!(expected, parsed, "{binding}: parseJzXmu 三绑定保持 1/3/5 周");
-        assert_eq!(expected, select_best(&source, Some("jz")).0, "{binding}: selectBest(\"jz\")");
+        assert_eq!(
+            expected, parsed,
+            "{binding}: parseJzXmu 三绑定保持 1/3/5 周"
+        );
+        assert_eq!(
+            expected,
+            select_best(&source, Some("jz")).0,
+            "{binding}: selectBest(\"jz\")"
+        );
         assert!(jz::confidence(&source) > 0, "{binding}: confidence > 0");
     }
 }

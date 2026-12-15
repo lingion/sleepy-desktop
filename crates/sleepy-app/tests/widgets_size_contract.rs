@@ -18,13 +18,21 @@ fn single_size_entry_is_used_as_is() {
 #[test]
 fn no_hint_defaults_to_portrait_entry_for_genuine_orientation_pairs() {
     // 竖 120x300 vs 横 320x140 真方向对: 无 hint 默认竖放取 h>=w 份。
-    assert_pair(pick_size_dp(&[(120.0, 300.0), (320.0, 140.0)], None), 120.0, 300.0);
+    assert_pair(
+        pick_size_dp(&[(120.0, 300.0), (320.0, 140.0)], None),
+        120.0,
+        300.0,
+    );
 }
 
 #[test]
 fn ties_on_width_prefer_smaller_height_with_scroll_fallback() {
     // 同宽镜像对: 高度小者, 滚动分支兜底。
-    assert_pair(pick_size_dp(&[(200.0, 100.0), (200.0, 200.0)], None), 200.0, 100.0);
+    assert_pair(
+        pick_size_dp(&[(200.0, 100.0), (200.0, 200.0)], None),
+        200.0,
+        100.0,
+    );
 }
 
 #[test]
@@ -78,13 +86,26 @@ fn mirror_pair_ignores_hint_and_keeps_smaller_height_tie_break() {
 #[test]
 fn mirror_tolerance_is_inclusive_at_two_dp_and_exclusive_beyond() {
     // 差恰 2dp = 镜像(取矮); 差 2.5dp = 真方向对(无 hint 取竖份 300 高)。
-    assert_pair(pick_size_dp(&[(202.0, 100.0), (200.0, 300.0)], None), 202.0, 100.0);
-    assert_pair(pick_size_dp(&[(202.5, 100.0), (200.0, 300.0)], None), 200.0, 300.0);
+    assert_pair(
+        pick_size_dp(&[(202.0, 100.0), (200.0, 300.0)], None),
+        202.0,
+        100.0,
+    );
+    assert_pair(
+        pick_size_dp(&[(202.5, 100.0), (200.0, 300.0)], None),
+        200.0,
+        300.0,
+    );
 }
 
 #[test]
 fn more_than_two_entries_picks_best_for_hint_not_blind_top_two() {
-    let sizes = [(120.0, 300.0), (100.0, 220.0), (320.0, 140.0), (240.0, 110.0)];
+    let sizes = [
+        (120.0, 300.0),
+        (100.0, 220.0),
+        (320.0, 140.0),
+        (240.0, 110.0),
+    ];
     assert_pair(pick_size_dp(&sizes, Some((80.0, 250.0))), 100.0, 220.0);
     assert_pair(pick_size_dp(&sizes, Some((300.0, 100.0))), 320.0, 140.0);
 }
@@ -121,7 +142,11 @@ fn invalid_hint_falls_back_to_portrait_default() {
 #[test]
 fn all_landscape_without_hint_takes_smallest_height_via_width_desc() {
     // 全横态 (h<w): 排序键第二级宽度降序 → 宽度最大者(基线 thenByDescending width)。
-    assert_pair(pick_size_dp(&[(320.0, 140.0), (240.0, 110.0)], None), 320.0, 140.0);
+    assert_pair(
+        pick_size_dp(&[(320.0, 140.0), (240.0, 110.0)], None),
+        320.0,
+        140.0,
+    );
 }
 
 #[test]

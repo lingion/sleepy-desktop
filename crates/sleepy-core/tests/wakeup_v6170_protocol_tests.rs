@@ -36,8 +36,14 @@ fn constants_match_vendor_wakeup_v6170_verbatim() {
 fn cuid_and_adid_derive_from_android_id_exactly_as_vendor() {
     let v = vectors();
     let ids = &v["deviceWithIds"];
-    assert_eq!(protocol::cuid_from_android_id("0000000000000000"), vstr(ids, "cuid"));
-    assert_eq!(protocol::adid_from_android_id("0000000000000000"), vstr(ids, "adid"));
+    assert_eq!(
+        protocol::cuid_from_android_id("0000000000000000"),
+        vstr(ids, "cuid")
+    );
+    assert_eq!(
+        protocol::adid_from_android_id("0000000000000000"),
+        vstr(ids, "adid")
+    );
     let device = Device::create("0000000000000000", "", "");
     assert_eq!(device.cuid, vstr(ids, "cuid"));
     assert_eq!(device.adid, vstr(ids, "adid"));
@@ -60,7 +66,10 @@ fn token_from_sign_b_recovers_vendor_token_and_rejects_rand10_mismatch() {
     let f = &v["signB"];
     let rand10 = vstr(&v, "fixRand10");
     let cipher = vstr(f, "cipherNativeHex");
-    assert_eq!(protocol::token_from_sign_b(&cipher, &rand10).unwrap(), vstr(f, "token"));
+    assert_eq!(
+        protocol::token_from_sign_b(&cipher, &rand10).unwrap(),
+        vstr(f, "token")
+    );
     assert_eq!(
         protocol::token_from_sign_b(&cipher, "ABCDEFGHIX").unwrap_err(),
         "WakeUP antispam token 校验失败。",
@@ -71,7 +80,10 @@ fn token_from_sign_b_recovers_vendor_token_and_rejects_rand10_mismatch() {
 fn get_rc4_key_matches_vendor_transform_chain() {
     let v = vectors();
     let f = &v["rc4Key"];
-    assert_eq!(protocol::get_rc4_key(&vstr(f, "token"), &protocol::V6170), vstr(f, "key"));
+    assert_eq!(
+        protocol::get_rc4_key(&vstr(f, "token"), &protocol::V6170),
+        vstr(f, "key")
+    );
 }
 
 #[test]
@@ -111,7 +123,12 @@ fn common_params_order_and_values_match_vendor_list() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p[0].as_str().unwrap().to_string(), p[1].as_str().unwrap().to_string()))
+        .map(|p| {
+            (
+                p[0].as_str().unwrap().to_string(),
+                p[1].as_str().unwrap().to_string(),
+            )
+        })
         .collect();
     assert_eq!(actual, expected);
 }
@@ -128,20 +145,34 @@ fn extract_key_and_validate_key_match_vendor_table() {
     for row in v["extractKey"].as_array().unwrap() {
         let text = row[0].as_str().unwrap();
         let extracted = row[1].as_str().unwrap();
-        assert_eq!(protocol::extract_key_from_text(Some(text)), extracted, "extract: {text}");
+        assert_eq!(
+            protocol::extract_key_from_text(Some(text)),
+            extracted,
+            "extract: {text}"
+        );
         let error = protocol::validate_key(Some(text));
         if row[2].as_bool() == Some(true) {
             assert_eq!(error, None, "validate should pass: {text}");
         } else {
-            assert_eq!(error.as_deref(), row[2].as_str(), "validate message: {text}");
+            assert_eq!(
+                error.as_deref(),
+                row[2].as_str(),
+                "validate message: {text}"
+            );
         }
     }
 }
 
 #[test]
 fn validate_key_rejects_empty_input_with_vendor_message() {
-    assert_eq!(protocol::validate_key(None).as_deref(), Some("输入不能为空！"));
-    assert_eq!(protocol::validate_key(Some("   ")).as_deref(), Some("输入不能为空！"));
+    assert_eq!(
+        protocol::validate_key(None).as_deref(),
+        Some("输入不能为空！")
+    );
+    assert_eq!(
+        protocol::validate_key(Some("   ")).as_deref(),
+        Some("输入不能为空！")
+    );
     assert_eq!(protocol::extract_key_from_text(None), "");
 }
 
@@ -199,7 +230,10 @@ fn time_slots_double_filter_matches_vendor() {
     let parts = share_parts();
     let nodes = protocol::normalize_nodes(&parts.ui_config);
     assert_eq!(nodes.into_iter().collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
-    let slots = protocol::convert_time_slots(&parts.time_slots_raw, &protocol::normalize_nodes(&parts.ui_config));
+    let slots = protocol::convert_time_slots(
+        &parts.time_slots_raw,
+        &protocol::normalize_nodes(&parts.ui_config),
+    );
     let expected = v["shareDataPartsParsed"]["timeSlots"].as_array().unwrap();
     assert_eq!(slots.len(), expected.len());
     for (i, (node, start, end)) in slots.iter().enumerate() {
@@ -213,7 +247,12 @@ fn time_slots_double_filter_matches_vendor() {
 #[test]
 fn normalize_nodes_expands_scalar_and_defaults_empty() {
     let obj: serde_json::Map<String, Value> = serde_json::from_str(r#"{"nodes":3}"#).unwrap();
-    assert_eq!(protocol::normalize_nodes(&obj).into_iter().collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(
+        protocol::normalize_nodes(&obj)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
     let obj: serde_json::Map<String, Value> = serde_json::from_str(r#"{"nodes":0}"#).unwrap();
     assert!(protocol::normalize_nodes(&obj).is_empty());
     assert!(protocol::normalize_nodes(&serde_json::Map::new()).is_empty());
@@ -255,9 +294,18 @@ fn course_config_shape_fields_survive_the_port() {
         protocol::convert_to_semester_start_date(parts.ui_config["startDate"].as_str()).as_deref(),
         shape["semesterStartDate"].as_str(),
     );
-    assert_eq!(parts.ui_config["maxWeek"].as_i64().unwrap(), shape["semesterTotalWeeks"].as_i64().unwrap());
-    assert_eq!(parts.base_config["courseLen"].as_i64().unwrap(), shape["defaultClassDuration"].as_i64().unwrap());
-    assert_eq!(parts.base_config["theBreakLen"].as_i64().unwrap(), shape["defaultBreakDuration"].as_i64().unwrap());
+    assert_eq!(
+        parts.ui_config["maxWeek"].as_i64().unwrap(),
+        shape["semesterTotalWeeks"].as_i64().unwrap()
+    );
+    assert_eq!(
+        parts.base_config["courseLen"].as_i64().unwrap(),
+        shape["defaultClassDuration"].as_i64().unwrap()
+    );
+    assert_eq!(
+        parts.base_config["theBreakLen"].as_i64().unwrap(),
+        shape["defaultBreakDuration"].as_i64().unwrap()
+    );
 }
 
 #[test]
@@ -270,9 +318,15 @@ fn decode_share_payload_unwraps_both_data_shapes_like_vendor() {
         &sleepy_core::wakeup::crypto::rc4(&inner, &rc4_key),
     );
     let flat = json!({"code": 0, "data": encrypted});
-    assert_eq!(protocol::decode_share_payload(&flat, &rc4_key).unwrap(), share_data);
+    assert_eq!(
+        protocol::decode_share_payload(&flat, &rc4_key).unwrap(),
+        share_data
+    );
     let nested = json!({"code": 0, "data": {"data": encrypted}});
-    assert_eq!(protocol::decode_share_payload(&nested, &rc4_key).unwrap(), share_data);
+    assert_eq!(
+        protocol::decode_share_payload(&nested, &rc4_key).unwrap(),
+        share_data
+    );
 }
 
 #[test]

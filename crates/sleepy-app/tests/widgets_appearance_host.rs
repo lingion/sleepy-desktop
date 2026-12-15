@@ -50,17 +50,32 @@ fn custom_theme(id: &str) -> CustomTheme {
 #[test]
 fn preset_key_resolves_theme_presets_light_and_dark_and_unknown_falls_back() {
     let prefs = JsonFilePrefs::in_memory();
-    assert_eq!(resolve_widget_color_scheme(&prefs, "ocean", false), by_key(Some("ocean")).light);
-    assert_eq!(resolve_widget_color_scheme(&prefs, "ocean", true), by_key(Some("ocean")).dark);
-    assert_eq!(resolve_widget_color_scheme(&prefs, "no-such-key", false), by_key(None).light);
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "ocean", false),
+        by_key(Some("ocean")).light
+    );
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "ocean", true),
+        by_key(Some("ocean")).dark
+    );
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "no-such-key", false),
+        by_key(None).light
+    );
 }
 
 #[test]
 fn system_key_falls_back_to_default_preset_on_desktop_seam() {
     // 桌面无 Material You(动态取色缝恒假), system 与未知键同走 byKey 回落。
     let prefs = JsonFilePrefs::in_memory();
-    assert_eq!(resolve_widget_color_scheme(&prefs, "system", false), by_key(None).light);
-    assert_eq!(resolve_widget_color_scheme(&prefs, "system", true), by_key(None).dark);
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "system", false),
+        by_key(None).light
+    );
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "system", true),
+        by_key(None).dark
+    );
 }
 
 #[test]
@@ -83,8 +98,14 @@ fn custom_key_missing_falls_back_to_default_preset_not_app_fallback_literal() {
     // WidgetContent.kt:129-132: widget 路径缺失回落 byKey(KEY_DEFAULT),
     // 与 App 端 fallback_custom_theme 派生不同 — 禁抄 App 缝。
     let prefs = JsonFilePrefs::in_memory();
-    assert_eq!(resolve_widget_color_scheme(&prefs, "custom:gone", false), by_key(None).light);
-    assert_eq!(resolve_widget_color_scheme(&prefs, "custom:gone", true), by_key(None).dark);
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "custom:gone", false),
+        by_key(None).light
+    );
+    assert_eq!(
+        resolve_widget_color_scheme(&prefs, "custom:gone", true),
+        by_key(None).dark
+    );
 }
 
 #[test]
@@ -164,13 +185,29 @@ fn compact_header_colors_appearance_overrides_four_slots_but_not_today_and_resol
     let data = sample_week("ocean", Some(appearance.clone()));
     let scheme = light_scheme();
     let ocean = by_key(Some("ocean")).light;
-    let resolved = resolve_today_scheme(&scheme_for_appearance(&ocean, data.is_dark), Some(&appearance));
+    let resolved = resolve_today_scheme(
+        &scheme_for_appearance(&ocean, data.is_dark),
+        Some(&appearance),
+    );
     let c = compact_header_colors(&prefs, &data, &scheme);
-    assert_eq!(c.bg_surface, resolved.bg, "bgSurface = appearanceScheme.bg(:227)");
+    assert_eq!(
+        c.bg_surface, resolved.bg,
+        "bgSurface = appearanceScheme.bg(:227)"
+    );
     assert_eq!(c.fg_primary, resolved.primary, "fgPrimary 覆写(:230)");
-    assert_eq!(c.fg_on_surface, resolved.on_surface, "fgOnSurface 覆写(:231)");
-    assert_eq!(c.fg_on_surface_var, resolved.on_surface_variant, "fgOnSurfaceVar 覆写(:232)");
-    assert_eq!(c.bg_today, to_argb(scheme.primary_container), "bgToday 恒取传入 scheme(:229), 禁覆写");
+    assert_eq!(
+        c.fg_on_surface, resolved.on_surface,
+        "fgOnSurface 覆写(:231)"
+    );
+    assert_eq!(
+        c.fg_on_surface_var, resolved.on_surface_variant,
+        "fgOnSurfaceVar 覆写(:232)"
+    );
+    assert_eq!(
+        c.bg_today,
+        to_argb(scheme.primary_container),
+        "bgToday 恒取传入 scheme(:229), 禁覆写"
+    );
     assert_ne!(c.bg_surface, to_argb(scheme.surface), "覆写必须真实生效");
 }
 
@@ -183,7 +220,10 @@ fn record(data: &WeekData) -> Recorded {
     let ctx = Context::default();
     install_fonts(&ctx);
     let input = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 1000.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(800.0, 1000.0),
+        )),
         ..Default::default()
     };
     let data = data.clone();
@@ -191,12 +231,30 @@ fn record(data: &WeekData) -> Recorded {
     let prefs = JsonFilePrefs::in_memory();
     let mut output = ctx.run_ui(input, |ui| {
         show_week_grid_compact_widget(
-            ui, &data, d("2026-12-07"), 700.0, 900.0, 2.0, 1.0, 12, false, false, false,
-            "dot", &Default::default(), 0, &scheme, &prefs, |_| 0xFFE57373,
+            ui,
+            &data,
+            d("2026-12-07"),
+            700.0,
+            900.0,
+            2.0,
+            1.0,
+            12,
+            false,
+            false,
+            false,
+            "dot",
+            &Default::default(),
+            0,
+            &scheme,
+            &prefs,
+            |_| 0xFFE57373,
         );
     });
     output.textures_delta.clear();
-    let mut rec = Recorded { rects: Vec::new(), texts: Vec::new() };
+    let mut rec = Recorded {
+        rects: Vec::new(),
+        texts: Vec::new(),
+    };
     for clipped in &output.shapes {
         match &clipped.shape {
             Shape::Rect(r) => rec.rects.push((r.rect, r.fill, r.corner_radius.nw)),
@@ -218,25 +276,63 @@ fn compact_paint_injects_appearance_colors_into_header_cells_and_texts() {
     let data = sample_week("default", Some(appearance.clone()));
     let scheme = light_scheme();
     let resolved = resolve_today_scheme(
-        &scheme_for_appearance(&resolve_widget_color_scheme(&JsonFilePrefs::in_memory(), "default", false), false),
+        &scheme_for_appearance(
+            &resolve_widget_color_scheme(&JsonFilePrefs::in_memory(), "default", false),
+            false,
+        ),
         Some(&appearance),
     );
     let rec = record(&data);
     let bg = argb_to_color32(resolved.bg);
-    let header_cells: Vec<_> = rec.rects.iter().filter(|(_, _, corner)| *corner == 14).collect();
+    let header_cells: Vec<_> = rec
+        .rects
+        .iter()
+        .filter(|(_, _, corner)| *corner == 14)
+        .collect();
     assert_eq!(header_cells.len(), 2, "两列表头格");
     let today_fill = scheme.primary_container;
-    let today_cells: Vec<_> = header_cells.iter().filter(|(_, f, _)| *f == today_fill).collect();
+    let today_cells: Vec<_> = header_cells
+        .iter()
+        .filter(|(_, f, _)| *f == today_fill)
+        .collect();
     let override_cells: Vec<_> = header_cells.iter().filter(|(_, f, _)| *f == bg).collect();
-    assert_eq!(today_cells.len(), 1, "今日格恒 primaryContainer, 禁被外观覆写");
-    assert_eq!(override_cells.len(), 1, "非今日格必须填 appearanceScheme.bg");
+    assert_eq!(
+        today_cells.len(),
+        1,
+        "今日格恒 primaryContainer, 禁被外观覆写"
+    );
+    assert_eq!(
+        override_cells.len(),
+        1,
+        "非今日格必须填 appearanceScheme.bg"
+    );
     assert!(today_cells[0].0.left() < override_cells[0].0.left());
-    let today_name = rec.texts.iter().find(|(t, _)| t == "周一").expect("周一天名");
-    let other_name = rec.texts.iter().find(|(t, _)| t == "周二").expect("周二天名");
-    assert_eq!(today_name.1, argb_to_color32(resolved.primary), "今日天名 fgPrimary 覆写");
-    assert_eq!(other_name.1, argb_to_color32(resolved.on_surface), "非今日天名 fgOnSurface 覆写");
+    let today_name = rec
+        .texts
+        .iter()
+        .find(|(t, _)| t == "周一")
+        .expect("周一天名");
+    let other_name = rec
+        .texts
+        .iter()
+        .find(|(t, _)| t == "周二")
+        .expect("周二天名");
+    assert_eq!(
+        today_name.1,
+        argb_to_color32(resolved.primary),
+        "今日天名 fgPrimary 覆写"
+    );
+    assert_eq!(
+        other_name.1,
+        argb_to_color32(resolved.on_surface),
+        "非今日天名 fgOnSurface 覆写"
+    );
     let sub_color = argb_to_color32(resolved.on_surface_variant);
-    let subs: Vec<_> = rec.texts.iter().filter(|(t, c)| *c == sub_color && t != "周一" && t != "周二").collect();
+    let subs: Vec<_> = rec
+        .texts
+        .iter()
+        .filter(|(t, c)| *c == sub_color && t != "周一" && t != "周二")
+        .collect();
     assert_eq!(subs.len(), 2, "两列第二行 fgOnSurfaceVar 覆写");
 }
 

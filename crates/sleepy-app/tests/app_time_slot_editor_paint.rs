@@ -28,7 +28,10 @@ fn ctx() -> Context {
 
 fn base_input() -> RawInput {
     RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(600.0, 1200.0),
+        )),
         ..Default::default()
     }
 }
@@ -46,7 +49,12 @@ fn form(rows: Vec<TimeSlotRow>) -> EditTableForm {
 }
 
 fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
-    TimeSlotRow { node, start: start.into(), end: end.into(), edge_class: None }
+    TimeSlotRow {
+        node,
+        start: start.into(),
+        end: end.into(),
+        edge_class: None,
+    }
 }
 
 /// 帧内绘制实体统计: (行标签数, 删除图标网格数)。
@@ -57,7 +65,8 @@ fn paint_counts(out: &egui::FullOutput) -> (usize, usize) {
         match &cl.shape {
             Shape::Text(t) => {
                 let text = &t.galley.job.text;
-                if text.starts_with('第') && text.ends_with('节')
+                if text.starts_with('第')
+                    && text.ends_with('节')
                     && text[3..text.len() - 3].chars().all(|c| c.is_ascii_digit())
                     && text.len() > 6
                 {
@@ -80,27 +89,38 @@ fn paint_counts(out: &egui::FullOutput) -> (usize, usize) {
 }
 
 fn texts(out: &egui::FullOutput) -> Vec<String> {
-    out.shapes.iter().filter_map(|cl| match &cl.shape {
-        Shape::Text(t) => Some(t.galley.job.text.clone()),
-        _ => None,
-    }).collect()
+    out.shapes
+        .iter()
+        .filter_map(|cl| match &cl.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn text_pos(out: &egui::FullOutput, text: &str) -> egui::Pos2 {
-    out.shapes.iter().find_map(|cl| match &cl.shape {
-        Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
-        _ => None,
-    }).unwrap_or_else(|| panic!("找不到文本 {text}; painted={:?}", texts(out)))
+    out.shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("找不到文本 {text}; painted={:?}", texts(out)))
 }
 
 fn editor_frame(
-    c: &Context, input: RawInput, form: &mut EditTableForm, editor: &mut TimeSlotEditorUiState,
+    c: &Context,
+    input: RawInput,
+    form: &mut EditTableForm,
+    editor: &mut TimeSlotEditorUiState,
 ) -> egui::FullOutput {
     let scheme = light_scheme();
     let mut out = c.run_ui(input, |ui| {
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            show_time_slot_editor(ui, &scheme, form, editor, &[], None);
-        });
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                show_time_slot_editor(ui, &scheme, form, editor, &[], None);
+            });
     });
     out.textures_delta.clear();
     out
@@ -108,7 +128,10 @@ fn editor_frame(
 
 /// 三帧点击文本(布局 → 按下 → 抬起)。
 fn click_text(
-    c: &Context, form: &mut EditTableForm, editor: &mut TimeSlotEditorUiState, text: &str,
+    c: &Context,
+    form: &mut EditTableForm,
+    editor: &mut TimeSlotEditorUiState,
+    text: &str,
 ) {
     let base = base_input();
     editor_frame(c, base.clone(), form, editor);
@@ -117,50 +140,68 @@ fn click_text(
     let press = RawInput {
         events: vec![
             Event::PointerMoved(pos),
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
         ],
         ..base.clone()
     };
     editor_frame(c, press, form, editor);
     let release = RawInput {
-        events: vec![
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
-        ],
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
         ..base
     };
     editor_frame(c, release, form, editor);
 }
 
 /// 三帧点击删除图标网格中心(第一个 20dp 网格)。
-fn click_first_delete(
-    c: &Context, form: &mut EditTableForm, editor: &mut TimeSlotEditorUiState,
-) {
+fn click_first_delete(c: &Context, form: &mut EditTableForm, editor: &mut TimeSlotEditorUiState) {
     let base = base_input();
     editor_frame(c, base.clone(), form, editor);
     let first = editor_frame(c, base.clone(), form, editor);
-    let pos = first.shapes.iter().find_map(|cl| match &cl.shape {
-        Shape::Mesh(m) => {
-            let b = m.calc_bounds();
-            if (b.width() - 16.67).abs() <= 0.5 && (b.height() - 16.67).abs() <= 0.5 {
-                Some(b.center())
-            } else {
-                None
+    let pos = first
+        .shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Mesh(m) => {
+                let b = m.calc_bounds();
+                if (b.width() - 16.67).abs() <= 0.5 && (b.height() - 16.67).abs() <= 0.5 {
+                    Some(b.center())
+                } else {
+                    None
+                }
             }
-        }
-        _ => None,
-    }).expect("两行态必须画删除图标");
+            _ => None,
+        })
+        .expect("两行态必须画删除图标");
     let press = RawInput {
         events: vec![
             Event::PointerMoved(pos),
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
         ],
         ..base.clone()
     };
     editor_frame(c, press, form, editor);
     let release = RawInput {
-        events: vec![
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
-        ],
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
         ..base
     };
     editor_frame(c, release, form, editor);
@@ -197,7 +238,10 @@ fn android_motion_deleting_a_row_collapses_it_away() {
     let (rows, deletes) = paint_counts(&out);
     assert_eq!(1, rows, "删行收拢后行节点必须消失");
     assert_eq!(1, f.rows.len());
-    assert_eq!(0, deletes, "剩单行后删除入口必须收起 (canDelete = size > 1)");
+    assert_eq!(
+        0, deletes,
+        "剩单行后删除入口必须收起 (canDelete = size > 1)"
+    );
 }
 
 #[test]
@@ -223,14 +267,22 @@ fn android_layout_narrow_number_fields_keep_their_editable_identity() {
     editor.mode = TimeSlotEditorMode::Auto;
     let scheme = light_scheme();
     let narrow = RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(216.0, 1800.0))),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(216.0, 1800.0),
+        )),
         ..Default::default()
     };
-    let frame = |c: &Context, input: RawInput, f: &mut EditTableForm, editor: &mut TimeSlotEditorUiState| {
+    let frame = |c: &Context,
+                 input: RawInput,
+                 f: &mut EditTableForm,
+                 editor: &mut TimeSlotEditorUiState| {
         let mut out = c.run_ui(input, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                show_time_slot_editor(ui, &scheme, f, editor, &[], None);
-            });
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    show_time_slot_editor(ui, &scheme, f, editor, &[], None);
+                });
         });
         out.textures_delta.clear();
         out
@@ -242,16 +294,38 @@ fn android_layout_narrow_number_fields_keep_their_editable_identity() {
     let focus = RawInput {
         events: vec![
             Event::PointerMoved(pos),
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
-            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            },
         ],
         ..narrow.clone()
     };
     frame(&c, focus, &mut f, &mut editor);
     let paste = RawInput {
         events: vec![
-            Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND },
-            Event::Key { key: Key::A, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::COMMAND },
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
             Event::Paste("50".to_owned()),
         ],
         ..narrow
@@ -259,7 +333,10 @@ fn android_layout_narrow_number_fields_keep_their_editable_identity() {
     frame(&c, paste, &mut f, &mut editor);
     assert_eq!(
         50,
-        f.stored_config.as_ref().expect("Auto 模式必须持有配置").period_minutes,
+        f.stored_config
+            .as_ref()
+            .expect("Auto 模式必须持有配置")
+            .period_minutes,
         "整串替换 50 必须写进 periodMinutes(可编辑身份不丢)"
     );
 }

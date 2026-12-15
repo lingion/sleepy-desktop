@@ -72,7 +72,10 @@ pub fn mine_leading_box(style: SettingsStyle) -> LeadingBox {
     if style.is_glasmio() {
         LeadingBox::BareIcon { icon_size: 22.0 }
     } else {
-        LeadingBox::Boxed { box_size: 36.0, icon_size: 20.0 }
+        LeadingBox::Boxed {
+            box_size: 36.0,
+            icon_size: 20.0,
+        }
     }
 }
 
@@ -89,7 +92,11 @@ pub fn stat_divider_height() -> f32 {
 /// separatorColor(:120-124): glasmio = LocalGlassColors.separator
 /// (Glasmio v0.1.4 GlassTokens.kt:186 真值, light 0xFFE6E6E6 / dark 0x2BFFFFFF;
 /// SettingsGlassColors.kt:147 保留 Glasmio 原值), classic = outlineVariant@hairline。
-pub fn mine_separator_color(scheme: &WakeUpColorScheme, style: SettingsStyle, dark: bool) -> Color32 {
+pub fn mine_separator_color(
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    dark: bool,
+) -> Color32 {
     if style.is_glasmio() {
         return if dark {
             Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x2B)
@@ -133,7 +140,8 @@ pub fn show_settings_row(
 ) -> bool {
     let has_desc = crate::screens::mine::settings::layout::shows_description(description);
     if show_top_separator {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
         ui.painter().rect_filled(
             rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
             0.0,
@@ -155,7 +163,10 @@ pub fn show_settings_row(
             ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
             if leading {
                 match mine_leading_box(style) {
-                    LeadingBox::Boxed { box_size, icon_size } => {
+                    LeadingBox::Boxed {
+                        box_size,
+                        icon_size,
+                    } => {
                         let (box_rect, _) = ui.allocate_exact_size(
                             egui::vec2(box_size, box_size),
                             egui::Sense::hover(),
@@ -165,15 +176,26 @@ pub fn show_settings_row(
                             corner_radius(ShapeToken::Medium),
                             scheme.primary_container,
                         );
-                        let inner = egui::Rect::from_center_size(box_rect.center(), egui::vec2(icon_size, icon_size));
-                        ui.painter().rect_filled(inner, icon_size / 4.0, scheme.on_primary_container);
+                        let inner = egui::Rect::from_center_size(
+                            box_rect.center(),
+                            egui::vec2(icon_size, icon_size),
+                        );
+                        ui.painter().rect_filled(
+                            inner,
+                            icon_size / 4.0,
+                            scheme.on_primary_container,
+                        );
                     }
                     LeadingBox::BareIcon { icon_size } => {
                         let (icon_rect, _) = ui.allocate_exact_size(
                             egui::vec2(icon_size, icon_size),
                             egui::Sense::hover(),
                         );
-                        ui.painter().circle_filled(icon_rect.center(), icon_size / 2.0, scheme.primary);
+                        ui.painter().circle_filled(
+                            icon_rect.center(),
+                            icon_size / 2.0,
+                            scheme.primary,
+                        );
                     }
                 }
             }
@@ -190,7 +212,12 @@ pub fn show_settings_row(
                 let title_text = crate::render::strings::resolve_string(title);
                 styled_label(ui, &title_text, TypeToken::BodyMedium, dimmed_title);
                 if has_desc {
-                    styled_label(ui, description.unwrap_or(""), TypeToken::BodySmall, scheme.on_surface_variant);
+                    styled_label(
+                        ui,
+                        description.unwrap_or(""),
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -227,8 +254,18 @@ pub fn show_mine_page(
             // Header(:129-142): headlineMedium Bold + bodyMedium, xxs 4。
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                styled_label(ui, &view.header_title, TypeToken::HeadlineMedium, scheme.on_background);
-                styled_label(ui, &view.header_subtitle, TypeToken::BodyMedium, scheme.on_surface_variant);
+                styled_label(
+                    ui,
+                    &view.header_title,
+                    TypeToken::HeadlineMedium,
+                    scheme.on_background,
+                );
+                styled_label(
+                    ui,
+                    &view.header_subtitle,
+                    TypeToken::BodyMedium,
+                    scheme.on_surface_variant,
+                );
             });
             // StatsCard(:272-296): groupShape 圆角, vertical 16 / horizontal 8。
             egui::Frame::new()
@@ -244,16 +281,15 @@ pub fn show_mine_page(
                                     egui::vec2(1.0, stat_divider_height()),
                                     egui::Sense::hover(),
                                 );
-                                ui.painter()
-                                    .rect_filled(
-                                        rect,
-                                        0.0,
-                                        mine_separator_color(
-                                            scheme,
-                                            style,
-                                            ui.ctx().global_style().visuals.dark_mode,
-                                        ),
-                                    );
+                                ui.painter().rect_filled(
+                                    rect,
+                                    0.0,
+                                    mine_separator_color(
+                                        scheme,
+                                        style,
+                                        ui.ctx().global_style().visuals.dark_mode,
+                                    ),
+                                );
                             }
                             let response = ui
                                 .allocate_ui_with_layout(
@@ -261,8 +297,18 @@ pub fn show_mine_page(
                                     egui::Layout::top_down(egui::Align::Center),
                                     |ui| {
                                         ui.spacing_mut().item_spacing.y = 4.0;
-                                        styled_label(ui, &stat.value, TypeToken::HeadlineSmall, stat_item_value_color(scheme));
-                                        styled_label(ui, &stat.label, TypeToken::LabelMedium, scheme.on_surface_variant);
+                                        styled_label(
+                                            ui,
+                                            &stat.value,
+                                            TypeToken::HeadlineSmall,
+                                            stat_item_value_color(scheme),
+                                        );
+                                        styled_label(
+                                            ui,
+                                            &stat.label,
+                                            TypeToken::LabelMedium,
+                                            scheme.on_surface_variant,
+                                        );
                                     },
                                 )
                                 .response;
@@ -283,11 +329,17 @@ pub fn show_mine_page(
             for (index, section) in view.sections.iter().enumerate() {
                 ui.add_space(section_top_pad(index == 0));
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y =
-                        if style.is_glasmio() { 0.0 } else { HEADER_GAP_DP };
+                    ui.spacing_mut().item_spacing.y = if style.is_glasmio() {
+                        0.0
+                    } else {
+                        HEADER_GAP_DP
+                    };
                     // headingStyle: glasmio labelLarge / classic titleSmall(:75-107)。
-                    let title_token =
-                        if style.is_glasmio() { TypeToken::LabelLarge } else { TypeToken::TitleSmall };
+                    let title_token = if style.is_glasmio() {
+                        TypeToken::LabelLarge
+                    } else {
+                        TypeToken::TitleSmall
+                    };
                     let title_color = if style.is_glasmio() {
                         scheme.on_surface_variant
                     } else {
@@ -359,8 +411,15 @@ pub fn show_general_page(
         match row.key {
             "settings_language" => {
                 if show_settings_row(
-                    ui, scheme, style, row.key, Some(language_label), true, false,
-                    row.show_top_separator, false,
+                    ui,
+                    scheme,
+                    style,
+                    row.key,
+                    Some(language_label),
+                    true,
+                    false,
+                    row.show_top_separator,
+                    false,
                 ) {
                     clicked_key = Some(row.key);
                 }
@@ -379,8 +438,15 @@ pub fn show_general_page(
             }
             _ => {
                 if show_settings_row(
-                    ui, scheme, style, row.key, None, true, false,
-                    row.show_top_separator, false,
+                    ui,
+                    scheme,
+                    style,
+                    row.key,
+                    None,
+                    true,
+                    false,
+                    row.show_top_separator,
+                    false,
                 ) {
                     clicked_key = Some(row.key);
                 }
@@ -409,9 +475,15 @@ pub fn show_widget_page(
             }
             WidgetRowKind::Toggle(kind) => {
                 let value: &mut bool = match kind {
-                    crate::screens::mine::settings::widget::WidgetToggle::Colorless => &mut *colorless,
-                    crate::screens::mine::settings::widget::WidgetToggle::Separator => &mut *separator,
-                    crate::screens::mine::settings::widget::WidgetToggle::VertPunct => &mut *vert_punct,
+                    crate::screens::mine::settings::widget::WidgetToggle::Colorless => {
+                        &mut *colorless
+                    }
+                    crate::screens::mine::settings::widget::WidgetToggle::Separator => {
+                        &mut *separator
+                    }
+                    crate::screens::mine::settings::widget::WidgetToggle::VertPunct => {
+                        &mut *vert_punct
+                    }
                 };
                 ui.horizontal(|ui| {
                     ui.set_min_height(list_row_min_height(style, false));
@@ -422,9 +494,7 @@ pub fn show_widget_page(
                 });
             }
             WidgetRowKind::Navigation | WidgetRowKind::RefreshButton => {
-                if show_settings_row(
-                    ui, scheme, style, row.key, None, true, false, false, false,
-                ) {
+                if show_settings_row(ui, scheme, style, row.key, None, true, false, false, false) {
                     clicked_key = Some(row.key);
                 }
             }
@@ -460,15 +530,21 @@ pub fn show_reminder_page(
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
                 if show_settings_row(
-                    ui, scheme, style, row.key, None, master_enabled, false, false, false,
+                    ui,
+                    scheme,
+                    style,
+                    row.key,
+                    None,
+                    master_enabled,
+                    false,
+                    false,
+                    false,
                 ) {
                     clicked_key = Some(row.key);
                 }
             }
             ReminderPageRowKind::Card | ReminderPageRowKind::Navigate => {
-                if show_settings_row(
-                    ui, scheme, style, row.key, None, true, false, false, false,
-                ) {
+                if show_settings_row(ui, scheme, style, row.key, None, true, false, false, false) {
                     clicked_key = Some(row.key);
                 }
             }
@@ -485,13 +561,20 @@ pub fn show_backup_page(
     migration_busy: bool,
     webdav_busy: bool,
 ) -> Option<&'static str> {
-    use crate::screens::mine::backup_form::{backup_page_rows, local_actions_enabled, BackupRowKind};
+    use crate::screens::mine::backup_form::{
+        backup_page_rows, local_actions_enabled, BackupRowKind,
+    };
     let enabled = local_actions_enabled(migration_busy, webdav_busy);
     let mut clicked_key = None;
     for row in backup_page_rows() {
         match row {
             BackupRowKind::Description => {
-                styled_label(ui, "backup_description", TypeToken::BodySmall, scheme.on_surface_variant);
+                styled_label(
+                    ui,
+                    "backup_description",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
             }
             BackupRowKind::LocalCreate | BackupRowKind::LocalRestore => {
                 let key = match row {
@@ -552,7 +635,12 @@ pub fn show_about_page(
         let banner = egui::Frame::new()
             .fill(crate::render::theme::with_alpha(scheme.primary, 0.12))
             .corner_radius(corner)
-            .inner_margin(egui::Margin { left: 16, right: 4, top: 8, bottom: 8 })
+            .inner_margin(egui::Margin {
+                left: 16,
+                right: 4,
+                top: 8,
+                bottom: 8,
+            })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let text = crate::render::strings::resolve_string("about_update_available")
@@ -560,22 +648,26 @@ pub fn show_about_page(
                     let mut format = crate::theme::type_scale::text_format(TypeToken::BodyMedium);
                     format.font_id.family = crate::theme::fonts::bold_family();
                     format.color = scheme.primary;
-                    let label = ui.add(egui::Label::new(
-                        egui::text::LayoutJob::single_section(text, format),
-                    ).sense(egui::Sense::click()));
+                    let label = ui.add(
+                        egui::Label::new(egui::text::LayoutJob::single_section(text, format))
+                            .sense(egui::Sense::click()),
+                    );
                     if label.clicked() {
                         action = Some(AboutPageAction::OpenUpdatePage);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let close = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new("✕").color(scheme.primary),
-                            ).fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::NONE),
+                            egui::Button::new(egui::RichText::new("✕").color(scheme.primary))
+                                .fill(egui::Color32::TRANSPARENT)
+                                .stroke(egui::Stroke::NONE),
                         );
-                        close.widget_info(|| egui::WidgetInfo::labeled(
-                            egui::Role::Button, true,
-                            crate::render::strings::resolve_string("about_update_dismiss"),
-                        ));
+                        close.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                crate::render::strings::resolve_string("about_update_dismiss"),
+                            )
+                        });
                         if close.clicked() {
                             action = Some(AboutPageAction::DismissUpdate);
                         }
@@ -656,8 +748,11 @@ pub fn show_appearance_sections(
 ) {
     for section in crate::screens::mine::settings::appearance::appearance_sections() {
         ui.add_space(section_top_pad(section.first));
-        let title_token =
-            if style.is_glasmio() { TypeToken::LabelLarge } else { TypeToken::TitleSmall };
+        let title_token = if style.is_glasmio() {
+            TypeToken::LabelLarge
+        } else {
+            TypeToken::TitleSmall
+        };
         styled_label(ui, section.key, title_token, scheme.on_surface);
         egui::Frame::new()
             .fill(scheme.surface_container)

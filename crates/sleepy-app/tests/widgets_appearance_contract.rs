@@ -2,12 +2,12 @@
 //! 基线测试 WidgetAppearanceTest 纯逻辑用例逐条(配色派生/自定义色板管理),
 //! ARGB 颜色断言逐值相等; XML 布局与 receiver 注册类断言折算到 forms 契约/平台壳。
 
+use sleepy_app::theme::course_color::luminance_argb;
 use sleepy_app::widgets::appearance::{
     add_custom_color, blend_rgb, format_rgb_hex, normalize_hex, parse_custom_colors, parse_hex_rgb,
     remove_custom_color, resolve_today_scheme, serialize_custom_colors, TodayWidgetAppearance,
     WidgetScheme, MAX_CUSTOM_COLORS, PRESET_BACKGROUND_HEXES,
 };
-use sleepy_app::theme::course_color::luminance_argb;
 
 fn light_base() -> WidgetScheme {
     WidgetScheme {
@@ -51,11 +51,21 @@ fn none_appearance_returns_base_verbatim() {
 #[test]
 fn translucent_default_appearance_preserves_theme_hues_and_applies_background_alpha() {
     let base = light_base();
-    let appearance = TodayWidgetAppearance { opacity: 50, course_color_marker: true, ..Default::default() };
+    let appearance = TodayWidgetAppearance {
+        opacity: 50,
+        course_color_marker: true,
+        ..Default::default()
+    };
     let resolved = resolve_today_scheme(&base, Some(&appearance));
     let expected_alpha: u32 = (255 * 50 + 50) / 100;
-    assert_eq!(resolved.bg, (expected_alpha << 24) | (base.bg & 0x00FF_FFFF));
-    assert_eq!(resolved.surface_variant, (expected_alpha << 24) | (base.surface_variant & 0x00FF_FFFF));
+    assert_eq!(
+        resolved.bg,
+        (expected_alpha << 24) | (base.bg & 0x00FF_FFFF)
+    );
+    assert_eq!(
+        resolved.surface_variant,
+        (expected_alpha << 24) | (base.surface_variant & 0x00FF_FFFF)
+    );
     assert_eq!(resolved.primary, base.primary);
     assert_eq!(resolved.on_surface, base.on_surface);
     assert_eq!(resolved.course_fill_alpha, Some(expected_alpha as i32));
@@ -118,13 +128,25 @@ fn custom_light_background_adapts_ink_to_dark_and_marks_scheme_light() {
 
 #[test]
 fn background_alpha_rounds_half_up_and_clamps() {
-    let a = TodayWidgetAppearance { opacity: 50, ..Default::default() };
+    let a = TodayWidgetAppearance {
+        opacity: 50,
+        ..Default::default()
+    };
     assert_eq!(a.background_alpha(), 128);
-    let a = TodayWidgetAppearance { opacity: 1, ..Default::default() };
+    let a = TodayWidgetAppearance {
+        opacity: 1,
+        ..Default::default()
+    };
     assert_eq!(a.background_alpha(), 3, "(255+50)/100 整除 = 3");
-    let a = TodayWidgetAppearance { opacity: 150, ..Default::default() };
+    let a = TodayWidgetAppearance {
+        opacity: 150,
+        ..Default::default()
+    };
     assert_eq!(a.background_alpha(), 255, "钳到 100");
-    let a = TodayWidgetAppearance { opacity: -10, ..Default::default() };
+    let a = TodayWidgetAppearance {
+        opacity: -10,
+        ..Default::default()
+    };
     assert_eq!(a.background_alpha(), 0, "钳到 0");
 }
 
@@ -140,7 +162,11 @@ fn appearance_defaults_match_baseline() {
 #[test]
 fn parse_hex_accepts_rgb_and_argb_dropping_alpha() {
     assert_eq!(parse_hex_rgb(Some("#1A2B3C")), Some(0xFF1A2B3C));
-    assert_eq!(parse_hex_rgb(Some("#ff1a2b3c")), Some(0xFF1A2B3C), "AA 段丢弃强制不透明");
+    assert_eq!(
+        parse_hex_rgb(Some("#ff1a2b3c")),
+        Some(0xFF1A2B3C),
+        "AA 段丢弃强制不透明"
+    );
     assert_eq!(parse_hex_rgb(Some(" #1a2b3c ")), Some(0xFF1A2B3C));
     assert_eq!(parse_hex_rgb(Some("not-a-color")), None);
     assert_eq!(parse_hex_rgb(Some("#12345")), None);
@@ -157,7 +183,11 @@ fn parse_hex_radix16_follows_kotlin_to_long_or_null_unicode_digits() {
         Some(0xFF1A2B3C),
         "全角１按 digit 1 接受"
     );
-    assert_eq!(parse_hex_rgb(Some("#\u{1D7D8}A2B3C")), None, "增补平面数字拒绝");
+    assert_eq!(
+        parse_hex_rgb(Some("#\u{1D7D8}A2B3C")),
+        None,
+        "增补平面数字拒绝"
+    );
     assert_eq!(
         parse_hex_rgb(Some("#-A2B3C")),
         Some(0xFF000000 | 0xF5D4C4),
@@ -166,8 +196,16 @@ fn parse_hex_radix16_follows_kotlin_to_long_or_null_unicode_digits() {
     assert_eq!(parse_hex_rgb(Some("#+A2B3C")), Some(0xFF0A2B3C), "正号接受");
     // 基线长度闸(7/9 字符 → body 6/8 位)先于解析, 8 位十六进制不可能溢出 i64;
     // i64 溢出拒绝在实现内防御性保留, 公共面无溢出可达例, 用 8 位上界锁边界。
-    assert_eq!(parse_hex_rgb(Some("#FFFFFFFF")), Some(0xFF000000 | 0xFFFFFF), "8 位上界接受");
-    assert_eq!(parse_hex_rgb(Some("#123456789")), None, "9 位 body 超长度闸拒绝");
+    assert_eq!(
+        parse_hex_rgb(Some("#FFFFFFFF")),
+        Some(0xFF000000 | 0xFFFFFF),
+        "8 位上界接受"
+    );
+    assert_eq!(
+        parse_hex_rgb(Some("#123456789")),
+        None,
+        "9 位 body 超长度闸拒绝"
+    );
 }
 
 #[test]
@@ -242,7 +280,11 @@ fn parse_custom_colors_order_preserving_global_dedup_take_twelve() {
 
 #[test]
 fn serialize_custom_colors_normalizes_dedups_caps() {
-    let list = vec!["#ff010101".to_string(), "#010101".to_string(), "#020202".to_string()];
+    let list = vec![
+        "#ff010101".to_string(),
+        "#010101".to_string(),
+        "#020202".to_string(),
+    ];
     assert_eq!(serialize_custom_colors(&list), "#010101,#020202");
 }
 

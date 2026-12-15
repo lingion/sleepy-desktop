@@ -21,9 +21,7 @@ use std::path::PathBuf;
 
 use indexmap::IndexMap;
 use sleepy_core::migration::database::SqliteDaos;
-use sleepy_core::migration::executor::{
-    self, ImportMode, MigrationPrefsStore,
-};
+use sleepy_core::migration::executor::{self, ImportMode, MigrationPrefsStore};
 use sleepy_core::migration::MigrationModule;
 use sleepy_core::prefs::codec::PrefValue;
 use sleepy_core::prefs::store::{JsonFilePrefs, PrefsStore};
@@ -42,12 +40,20 @@ pub struct PrefsFiles {
 
 impl PrefsFiles {
     pub fn in_memory() -> Self {
-        Self { docs: IndexMap::new(), dir: None, main_path: None }
+        Self {
+            docs: IndexMap::new(),
+            dir: None,
+            main_path: None,
+        }
     }
 
     /// 宿主构造: dir = prefs 目录; main_path = 主文件真实路径(与 AppPrefs 同 path)。
     pub fn open(dir: PathBuf, main_path: PathBuf) -> Self {
-        Self { docs: IndexMap::new(), dir: Some(dir), main_path: Some(main_path) }
+        Self {
+            docs: IndexMap::new(),
+            dir: Some(dir),
+            main_path: Some(main_path),
+        }
     }
 
     fn path_for(&self, file_name: &str) -> Option<PathBuf> {
@@ -56,7 +62,9 @@ impl PrefsFiles {
                 return Some(p.clone());
             }
         }
-        self.dir.as_ref().map(|d| d.join(format!("{file_name}.json")))
+        self.dir
+            .as_ref()
+            .map(|d| d.join(format!("{file_name}.json")))
     }
 
     fn ensure(&mut self, file_name: &str) -> &mut JsonFilePrefs {
@@ -158,7 +166,8 @@ impl BackupChain {
 
     /// importLauncher(:190-191) 读失败分支。
     pub fn import_read_failed(&mut self) {
-        self.toasts.push(resolve_string("settings_migration_import_fail"));
+        self.toasts
+            .push(resolve_string("settings_migration_import_fail"));
     }
 
     /// 弹窗 dismiss/Cancel(:467/:475): 关弹窗 + 清 pending。
@@ -185,7 +194,9 @@ impl BackupChain {
         repo: &mut Repo<S, F>,
         prefs: &mut PrefsFiles,
     ) -> Option<String> {
-        let Some(bytes) = self.pending_import_bytes.clone() else { return None };
+        let Some(bytes) = self.pending_import_bytes.clone() else {
+            return None;
+        };
         if self.webdav_busy {
             return None;
         }
@@ -237,8 +248,7 @@ impl BackupChain {
         .collect();
         let conn = repo.connection();
         let daos = SqliteDaos::new(conn);
-        executor::export(&selected, prefs, &daos, &daos, &daos, &daos, created_at)
-            .map(|r| r.bytes)
+        executor::export(&selected, prefs, &daos, &daos, &daos, &daos, created_at).map(|r| r.bytes)
     }
 
     /// onMigrationExportClick(:198-215): 双 busy 闸; 收集成功 pendingExport +
@@ -260,7 +270,8 @@ impl BackupChain {
                 Some(bytes)
             }
             Err(_) => {
-                self.toasts.push(resolve_string("settings_migration_export_fail"));
+                self.toasts
+                    .push(resolve_string("settings_migration_export_fail"));
                 self.migration_busy = false;
                 None
             }

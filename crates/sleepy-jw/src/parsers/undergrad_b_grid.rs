@@ -34,25 +34,49 @@ fn after<'a>(s: &'a str, delim: char) -> &'a str {
 }
 
 fn split_re(pattern: &'static str, input: &str) -> Vec<String> {
-    c::java_regex(pattern).split(input).filter_map(Result::ok).map(str::to_string).collect()
+    c::java_regex(pattern)
+        .split(input)
+        .filter_map(Result::ok)
+        .map(str::to_string)
+        .collect()
 }
 
 /// lines(raw)(:17): 字符串按 <br> 切分逐段 parse_text。
 fn lines(raw: &str) -> Vec<String> {
-    split_re(r"(?i)<br\s*/?>", raw).iter().map(|html| ch::parse_text(html)).collect()
+    split_re(r"(?i)<br\s*/?>", raw)
+        .iter()
+        .map(|html| ch::parse_text(html))
+        .collect()
 }
 
 fn td_children(row: ElementRef<'_>) -> Vec<ElementRef<'_>> {
-    ch::children(row).into_iter().filter(|el| el.value().name() == "td").collect()
+    ch::children(row)
+        .into_iter()
+        .filter(|el| el.value().name() == "td")
+        .collect()
 }
 
 fn rowspan(cell: ElementRef<'_>) -> Option<i32> {
     let raw = ch::attr(cell, "rowspan");
-    let raw = if c::is_blank(&raw) { "1".to_string() } else { raw };
+    let raw = if c::is_blank(&raw) {
+        "1".to_string()
+    } else {
+        raw
+    };
     c::to_int(&raw)
 }
 
-fn course_typed(name: &str, room: &str, teacher: &str, day: i32, node: i32, last_node: i32, first: i32, last: i32, parity: i32) -> Course {
+fn course_typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    node: i32,
+    last_node: i32,
+    first: i32,
+    last: i32,
+    parity: i32,
+) -> Course {
     let mut course = Course::new(name, room, teacher, day, node, last_node, first, last);
     course.course_type = parity;
     course
@@ -74,7 +98,9 @@ pub fn generate(source: &str, protocol: &str) -> Vec<Course> {
 /// sicnu(:19-78): colspan 分隔行不耗节次; width 列跳过; 分号分课,
 /// 单行续课继承名与奇偶, ** 双周 * 单周。
 fn sicnu(doc: &Html) -> Vec<Course> {
-    let Some(table) = crate::html::select_first(doc, ".PintTableStyle") else { return Vec::new() };
+    let Some(table) = crate::html::select_first(doc, ".PintTableStyle") else {
+        return Vec::new();
+    };
     let mut occupied = [0i32; 7];
     let mut output = Vec::new();
     let mut node = 1i32;
@@ -97,16 +123,23 @@ fn sicnu(doc: &Html) -> Vec<Course> {
                 break;
             }
             let Some(span) = rowspan(cell) else { break };
-            let Some(last_node) = end_node(node, span) else { break };
+            let Some(last_node) = end_node(node, span) else {
+                break;
+            };
             let day = column as i32 + 1;
             occupied[column] = last_node;
             column += 1;
-            let raw = c::element_select_first(cell, "span").map(ch::inner_html).unwrap_or_else(|| ch::inner_html(cell));
+            let raw = c::element_select_first(cell, "span")
+                .map(ch::inner_html)
+                .unwrap_or_else(|| ch::inner_html(cell));
             let mut name = String::new();
             let mut parity = 0;
             for piece in raw.split(';') {
                 let stripped = replace_all_regex(bracket, piece, "");
-                let parts: Vec<String> = lines(&stripped).into_iter().skip_while(|line| c::is_blank(line)).collect();
+                let parts: Vec<String> = lines(&stripped)
+                    .into_iter()
+                    .skip_while(|line| c::is_blank(line))
+                    .collect();
                 if parts.is_empty() {
                     continue;
                 }
@@ -146,7 +179,9 @@ fn sicnu(doc: &Html) -> Vec<Course> {
                 let room = before(&detail, '(').to_string();
                 let week_text = before(before(after(&detail, '('), '周'), ')').to_string();
                 for (first, last, _) in weeks(&week_text) {
-                    output.push(course_typed(&name, &room, &teacher, day, node, last_node, first, last, parity));
+                    output.push(course_typed(
+                        &name, &room, &teacher, day, node, last_node, first, last, parity,
+                    ));
                 }
             }
         }
@@ -180,9 +215,13 @@ fn replace_all_regex(re: &fancy_regex::Regex, input: &str, replacement: &str) ->
 /// nuist(:80-123): 首行非星期前导列数; ～ 标签置 doubleRow; ◆/br 分课,
 /// ◇ 分字段, {NNNN节} 打包节次, 元数据周次优先。
 fn nuist(doc: &Html) -> Vec<Course> {
-    let Some(table) = c::by_id(doc.root_element(), "TABLE1") else { return Vec::new() };
+    let Some(table) = c::by_id(doc.root_element(), "TABLE1") else {
+        return Vec::new();
+    };
     let rows = c::element_select(table, "tr");
-    let Some(first_row) = rows.first() else { return Vec::new() };
+    let Some(first_row) = rows.first() else {
+        return Vec::new();
+    };
     let leading = c::element_select(*first_row, "td")
         .iter()
         .filter(|td| !c::trim(&c::text(**td)).starts_with("星期"))
@@ -193,7 +232,8 @@ fn nuist(doc: &Html) -> Vec<Course> {
     let packed_re = c::java_regex(r"[0-9]{1,4}");
     let matches_entire = |re: &fancy_regex::Regex, s: &str| -> bool {
         re.captures(s).ok().flatten().is_some_and(|caps| {
-            caps.get(0).is_some_and(|m| m.start() == 0 && m.end() == s.len())
+            caps.get(0)
+                .is_some_and(|m| m.start() == 0 && m.end() == s.len())
         })
     };
     let parenthesized = |value: &str| c::trim(before(after_or(value, '(', ""), ')')).to_string();
@@ -211,7 +251,10 @@ fn nuist(doc: &Html) -> Vec<Course> {
             }
             let day = column as i32 - leading as i32 + 1;
             for piece in split_re(r"(?i)◆|(?:<br\s*/?>)+", &ch::inner_html(*cell)) {
-                let fields: Vec<String> = ch::parse_text(&piece).split('◇').map(|f| c::trim(f).to_string()).collect();
+                let fields: Vec<String> = ch::parse_text(&piece)
+                    .split('◇')
+                    .map(|f| c::trim(f).to_string())
+                    .collect();
                 let name = fields.first().cloned().unwrap_or_default();
                 if c::is_blank(&name) || fields.len() < 2 {
                     continue;
@@ -219,7 +262,11 @@ fn nuist(doc: &Html) -> Vec<Course> {
                 let field = |i: usize| fields.get(i).cloned().unwrap_or_default();
                 let teacher = c::trim(before(&field(1), '(')).to_string();
                 let first_weeks = parenthesized(&field(1));
-                let metadata_weeks = if matches_entire(digit_span, &first_weeks) { first_weeks } else { parenthesized(&field(3)) };
+                let metadata_weeks = if matches_entire(digit_span, &first_weeks) {
+                    first_weeks
+                } else {
+                    parenthesized(&field(3))
+                };
                 let room = {
                     let primary = c::trim(after_or(&field(4), '}', "")).to_string();
                     if c::is_blank(&primary) {
@@ -234,12 +281,19 @@ fn nuist(doc: &Html) -> Vec<Course> {
                     }
                     let encoded = before(after_or(timing, '{', ""), '}');
                     let encoded = encoded.strip_suffix('节').unwrap_or(encoded);
-                    let packed = if matches_entire(packed_re, encoded) { Some(encoded) } else { None };
+                    let packed = if matches_entire(packed_re, encoded) {
+                        Some(encoded)
+                    } else {
+                        None
+                    };
                     let digit = |ch: char| ch.to_digit(10).unwrap_or(0) as i32;
                     let nodes = match packed.map(str::len) {
                         Some(1) | Some(2) => {
                             let p = packed.unwrap();
-                            (digit(p.chars().next().unwrap()), digit(p.chars().last().unwrap()))
+                            (
+                                digit(p.chars().next().unwrap()),
+                                digit(p.chars().last().unwrap()),
+                            )
                         }
                         Some(3) => {
                             let p = packed.unwrap();
@@ -248,7 +302,10 @@ fn nuist(doc: &Html) -> Vec<Course> {
                         }
                         Some(4) => {
                             let p = packed.unwrap();
-                            (c::to_int(&p[..2]).unwrap_or(0), c::to_int(&p[2..]).unwrap_or(0))
+                            (
+                                c::to_int(&p[..2]).unwrap_or(0),
+                                c::to_int(&p[2..]).unwrap_or(0),
+                            )
                         }
                         _ => {
                             if double_row {
@@ -272,7 +329,9 @@ fn nuist(doc: &Html) -> Vec<Course> {
                     };
                     let week_ranges = weeks(&raw_weeks.replace('单', "").replace('双', ""));
                     for (first, last, _) in week_ranges {
-                        output.push(course_typed(&name, &room, &teacher, day, nodes.0, nodes.1, first, last, parity));
+                        output.push(course_typed(
+                            &name, &room, &teacher, day, nodes.0, nodes.1, first, last, parity,
+                        ));
                     }
                 }
             }
@@ -288,8 +347,12 @@ fn sit(source: &str) -> Vec<Course> {
         None => source,
     };
     let body = Html::parse_document(tail);
-    let Some(form) = crate::html::select_first(&body, "form") else { return Vec::new() };
-    let Some(table) = c::element_select_first(form, "table") else { return Vec::new() };
+    let Some(form) = crate::html::select_first(&body, "form") else {
+        return Vec::new();
+    };
+    let Some(table) = c::element_select_first(form, "table") else {
+        return Vec::new();
+    };
     let mut output = Vec::new();
     let mut occupied = [0i32; 7];
     for (row_index, row) in c::element_select(table, "tr").iter().enumerate() {
@@ -297,7 +360,11 @@ fn sit(source: &str) -> Vec<Course> {
             continue;
         }
         let cells = td_children(*row);
-        let Some(node) = cells.first().and_then(|cell| c::to_int(c::trim(&c::text(*cell)))).filter(|n| *n > 0) else {
+        let Some(node) = cells
+            .first()
+            .and_then(|cell| c::to_int(c::trim(&c::text(*cell))))
+            .filter(|n| *n > 0)
+        else {
             continue;
         };
         let mut column = 0usize;
@@ -310,11 +377,17 @@ fn sit(source: &str) -> Vec<Course> {
             }
             let day = column as i32 + 1;
             let Some(span) = rowspan(*cell) else { break };
-            let Some(last_node) = end_node(node, span) else { break };
+            let Some(last_node) = end_node(node, span) else {
+                break;
+            };
             occupied[column] = last_node;
             column += 1;
             for entry in c::element_select(*cell, "[name=d1]") {
-                let fields: Vec<String> = c::text(entry).split(' ').filter(|f| !c::is_blank(f)).map(str::to_string).collect();
+                let fields: Vec<String> = c::text(entry)
+                    .split(' ')
+                    .filter(|f| !c::is_blank(f))
+                    .map(str::to_string)
+                    .collect();
                 if fields.len() < 5 {
                     continue;
                 }
@@ -333,7 +406,10 @@ fn sit(source: &str) -> Vec<Course> {
                 let dropped: String = stripped.chars().skip(1).collect();
                 let week_text = dropped.strip_suffix('周').unwrap_or(&dropped);
                 for (first, last, _) in weeks(week_text) {
-                    output.push(course_typed(&fields[0], &fields[2], &fields[4], day, node, last_node, first, last, parity));
+                    output.push(course_typed(
+                        &fields[0], &fields[2], &fields[4], day, node, last_node, first, last,
+                        parity,
+                    ));
                 }
             }
         }
@@ -348,13 +424,23 @@ fn sysu(doc: &Html) -> Vec<Course> {
     if tables.len() < 2 {
         return Vec::new();
     }
-    let Some(header_row) = c::element_select_first(tables[0], "tr") else { return Vec::new() };
+    let Some(header_row) = c::element_select_first(tables[0], "tr") else {
+        return Vec::new();
+    };
     let headers = c::element_select(header_row, "th");
     if headers.is_empty() {
         return Vec::new();
     }
-    let sunday = headers.iter().position(|th| c::text(*th).contains("星期日")).map(|p| p as i32).unwrap_or(-1);
-    let monday = headers.iter().position(|th| c::text(*th).contains("星期一")).map(|p| p as i32).unwrap_or(-1);
+    let sunday = headers
+        .iter()
+        .position(|th| c::text(*th).contains("星期日"))
+        .map(|p| p as i32)
+        .unwrap_or(-1);
+    let monday = headers
+        .iter()
+        .position(|th| c::text(*th).contains("星期一"))
+        .map(|p| p as i32)
+        .unwrap_or(-1);
     let sunday_first = sunday >= 0 && monday >= 0 && sunday < monday;
     let mut widths: Vec<i32> = Vec::new();
     for th in &headers {
@@ -362,8 +448,14 @@ fn sysu(doc: &Html) -> Vec<Course> {
             continue;
         }
         let raw = ch::attr(*th, "colspan");
-        let raw = if c::is_blank(&raw) { "1".to_string() } else { raw };
-        let Some(width) = c::to_int(&raw).filter(|n| *n > 0) else { return Vec::new() };
+        let raw = if c::is_blank(&raw) {
+            "1".to_string()
+        } else {
+            raw
+        };
+        let Some(width) = c::to_int(&raw).filter(|n| *n > 0) else {
+            return Vec::new();
+        };
         widths.push(width);
     }
     if !(1..=7).contains(&widths.len()) {
@@ -380,7 +472,9 @@ fn sysu(doc: &Html) -> Vec<Course> {
     }
     let mut occupied: Vec<Occupied> = Vec::new();
     let mut output = Vec::new();
-    let Some(body) = c::element_select_first(tables[1], "tbody") else { return Vec::new() };
+    let Some(body) = c::element_select_first(tables[1], "tbody") else {
+        return Vec::new();
+    };
     let rows = c::element_select(body, "tr");
     if rows.is_empty() {
         return Vec::new();
@@ -395,21 +489,41 @@ fn sysu(doc: &Html) -> Vec<Course> {
                 continue;
             }
             loop {
-                let Some(previous) = occupied.iter().find(|o| offset >= o.first && offset < o.last) else { break };
+                let Some(previous) = occupied
+                    .iter()
+                    .find(|o| offset >= o.first && offset < o.last)
+                else {
+                    break;
+                };
                 offset = previous.last;
             }
             let raw = ch::attr(cell, "colspan");
-            let raw = if c::is_blank(&raw) { "1".to_string() } else { raw };
-            let Some(colspan) = c::to_int(&raw).filter(|n| *n > 0) else { break };
-            let day_index = (0..widths.len()).find(|i| offset >= boundaries[*i] && offset < boundaries[*i + 1]);
+            let raw = if c::is_blank(&raw) {
+                "1".to_string()
+            } else {
+                raw
+            };
+            let Some(colspan) = c::to_int(&raw).filter(|n| *n > 0) else {
+                break;
+            };
+            let day_index =
+                (0..widths.len()).find(|i| offset >= boundaries[*i] && offset < boundaries[*i + 1]);
             let last = offset + colspan as i64;
             let Some(day_index) = day_index else { break };
-            if last > boundaries[day_index + 1] || occupied.iter().any(|o| offset < o.last && last > o.first) {
+            if last > boundaries[day_index + 1]
+                || occupied.iter().any(|o| offset < o.last && last > o.first)
+            {
                 break;
             }
             let Some(span) = rowspan(cell) else { break };
-            let Some(last_node) = end_node(node, span) else { break };
-            occupied.push(Occupied { first: offset, last, until_node: last_node });
+            let Some(last_node) = end_node(node, span) else {
+                break;
+            };
+            occupied.push(Occupied {
+                first: offset,
+                last,
+                until_node: last_node,
+            });
             offset = last;
             if class == "11111" || c::is_blank(&c::text(cell)) {
                 continue;
@@ -422,7 +536,9 @@ fn sysu(doc: &Html) -> Vec<Course> {
                 continue;
             }
             let name_pieces: Vec<&str> = parts[1].split(['(', ')']).collect();
-            let Some(name) = name_pieces.get(2) else { continue };
+            let Some(name) = name_pieces.get(2) else {
+                continue;
+            };
             let day = if sunday_first {
                 if day_index == 0 {
                     7
@@ -439,9 +555,14 @@ fn sysu(doc: &Html) -> Vec<Course> {
             } else {
                 0
             };
-            let raw_weeks = parts[0].replace("每周", "").replace("单周", "").replace("双周", "");
+            let raw_weeks = parts[0]
+                .replace("每周", "")
+                .replace("单周", "")
+                .replace("双周", "");
             for (first, end, _) in weeks(&raw_weeks) {
-                output.push(course_typed(name, &parts[3], &parts[2], day, node, last_node, first, end, parity));
+                output.push(course_typed(
+                    name, &parts[3], &parts[2], day, node, last_node, first, end, parity,
+                ));
             }
         }
     }

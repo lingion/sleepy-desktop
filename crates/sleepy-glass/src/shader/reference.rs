@@ -42,7 +42,12 @@ pub enum FrostMode {
 
 /// agsl:283-291:σ=frost/uSample.zw;HWUI 档先 0.57735σ+0.5(σ>0 时),
 /// 再 √max(σ²−held²,0)(held=uTexels.y,纹理已含 sigma)。
-pub fn frost_sigma(frost: f32, sample_scale: [f32; 2], held_texel: f32, mode: FrostMode) -> [f32; 2] {
+pub fn frost_sigma(
+    frost: f32,
+    sample_scale: [f32; 2],
+    held_texel: f32,
+    mode: FrostMode,
+) -> [f32; 2] {
     let mut sx = frost / sample_scale[0];
     let mut sy = frost / sample_scale[1];
     if mode == FrostMode::HwuiRadius {
@@ -130,9 +135,7 @@ pub fn sample_behind_offsets(frost_dp: f32) -> [[f32; 2]; 4] {
 pub fn rounded_box_distance(p: [f32; 2], half_size: [f32; 2], radius: f32) -> f32 {
     let qx = p[0].abs() - half_size[0] + radius;
     let qy = p[1].abs() - half_size[1] + radius;
-    (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt()
-        + qx.max(qy).min(0.0)
-        - radius
+    (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt() + qx.max(qy).min(0.0) - radius
 }
 
 /// agsl:336-342 圆角盒外法线:角部 normalize(q),否则取 q 主导轴,符号随象限。

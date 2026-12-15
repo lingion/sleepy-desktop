@@ -26,7 +26,8 @@ fn course_counts(list: &[Course]) -> Vec<(Course, usize)> {
 /// Map 相等与键序无关。
 fn same_counts(a: &[(Course, usize)], b: &[(Course, usize)]) -> bool {
     a.len() == b.len()
-        && a.iter().all(|(course, n)| b.iter().any(|(other, m)| other == course && m == n))
+        && a.iter()
+            .all(|(course, n)| b.iter().any(|(other, m)| other == course && m == n))
 }
 
 pub fn course_table_candidates<'a, F>(
@@ -66,9 +67,14 @@ where
         .map(|t| parse(t))
         .filter(|out| !out.is_empty())
         .collect();
-    let Some(first) = candidates.first() else { return Vec::new() };
+    let Some(first) = candidates.first() else {
+        return Vec::new();
+    };
     let contents = course_counts(first);
-    if candidates.iter().all(|out| same_counts(&course_counts(out), &contents)) {
+    if candidates
+        .iter()
+        .all(|out| same_counts(&course_counts(out), &contents))
+    {
         first.clone()
     } else {
         Vec::new()

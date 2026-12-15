@@ -26,10 +26,18 @@ fn snapshot() -> JwImportDraftSnapshot {
 #[test]
 fn original_calendar_survives_edited_date_and_draft_round_trip() {
     let mut json: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot())).unwrap();
-    json.as_object_mut().unwrap().insert("datedCourseOrigin".into(), Value::from("2026-09-07"));
+    json.as_object_mut()
+        .unwrap()
+        .insert("datedCourseOrigin".into(), Value::from("2026-09-07"));
     let restored = JwImportDraftCodec::from_json(&json.to_string()).unwrap();
     let saved: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&restored)).unwrap();
-    assert_eq!("2026-09-07", saved.get("datedCourseOrigin").and_then(Value::as_str).unwrap());
+    assert_eq!(
+        "2026-09-07",
+        saved
+            .get("datedCourseOrigin")
+            .and_then(Value::as_str)
+            .unwrap()
+    );
     assert_eq!("2026-09-14", restored.term_start_date);
     assert_eq!(1, restored.courses.len());
     assert_eq!(6, restored.courses[0].start_week);
@@ -39,9 +47,15 @@ fn original_calendar_survives_edited_date_and_draft_round_trip() {
 #[test]
 fn invalid_dated_origin_is_not_silently_loaded_as_ordinary_course_weeks() {
     for value in ["2026-02-30", "2026-09-08", "bad"] {
-        let mut json: Value = serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot())).unwrap();
-        json.as_object_mut().unwrap().insert("datedCourseOrigin".into(), Value::from(value));
-        assert!(JwImportDraftCodec::from_json(&json.to_string()).is_none(), "datedCourseOrigin={value} 必须拒包");
+        let mut json: Value =
+            serde_json::from_str(&JwImportDraftCodec::to_json(&snapshot())).unwrap();
+        json.as_object_mut()
+            .unwrap()
+            .insert("datedCourseOrigin".into(), Value::from(value));
+        assert!(
+            JwImportDraftCodec::from_json(&json.to_string()).is_none(),
+            "datedCourseOrigin={value} 必须拒包"
+        );
     }
 }
 

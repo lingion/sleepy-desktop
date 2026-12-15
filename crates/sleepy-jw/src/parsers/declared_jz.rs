@@ -17,10 +17,17 @@ pub fn generate(ty: &str, source: &str) -> Result<Vec<Course>, String> {
     match ty {
         "jz_1" => core_jz::parse_jz_html_checked(source)
             .map(|items| items.iter().map(from_core).collect()),
-        "jz_x" => core_jz::parse_jz_x_checked(source)
-            .map(|items| items.iter().map(from_core).collect()),
-        "wist" => Ok(core_jz::parse_jz_wist(source).iter().map(from_core).collect()),
-        "xmu" => Ok(core_jz::parse_jz_xmu(source).iter().map(from_core).collect()),
+        "jz_x" => {
+            core_jz::parse_jz_x_checked(source).map(|items| items.iter().map(from_core).collect())
+        }
+        "wist" => Ok(core_jz::parse_jz_wist(source)
+            .iter()
+            .map(from_core)
+            .collect()),
+        "xmu" => Ok(core_jz::parse_jz_xmu(source)
+            .iter()
+            .map(from_core)
+            .collect()),
         // parseJzNativeChain: 全空且有异常时基线抛 IllegalStateException
         // (message = errors.joinToString("\n"), suppressed = 各异常)。
         "swjtu_post" => {

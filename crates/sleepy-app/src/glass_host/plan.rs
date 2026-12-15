@@ -58,11 +58,17 @@ pub enum Step {
 /// 规划:全部捕获先行(插入序),pane 按 depth 升序稳定排(scenes.rs 同源语义)。
 /// source/target 引用的 capture id 必须存在(GlassHost 漏一层=整块玻璃采样错背景,
 /// 这里把「漏层」在规划期变成显式错误)。
-pub fn plan_frame(captures: &[CaptureRequest], panes: &[PaneRequest]) -> Result<Vec<Step>, PlanError> {
+pub fn plan_frame(
+    captures: &[CaptureRequest],
+    panes: &[PaneRequest],
+) -> Result<Vec<Step>, PlanError> {
     let mut steps: Vec<Step> = (0..captures.len()).map(Step::Capture).collect();
     let mut order: Vec<usize> = (0..panes.len()).collect();
     order.sort_by(|&a, &b| {
-        panes[a].depth.partial_cmp(&panes[b].depth).unwrap_or(core::cmp::Ordering::Equal)
+        panes[a]
+            .depth
+            .partial_cmp(&panes[b].depth)
+            .unwrap_or(core::cmp::Ordering::Equal)
     });
     for i in order {
         let p = &panes[i];
@@ -86,7 +92,11 @@ pub struct DockFallbackPaint;
 /// 仅 TintOnly 返回退化参数;其余档 Dock 背板走 blur+tint 正常路径
 /// (decide.rs dock_backing_degrades 同源)。
 pub fn dock_fallback_paint(tier: PipelineTier) -> Option<DockFallbackPaint> {
-    if tier == PipelineTier::TintOnly { Some(DockFallbackPaint) } else { None }
+    if tier == PipelineTier::TintOnly {
+        Some(DockFallbackPaint)
+    } else {
+        None
+    }
 }
 
 impl DockFallbackPaint {

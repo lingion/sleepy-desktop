@@ -117,8 +117,7 @@ pub fn paint_float_card(
         egui::pos2(state.x, state.y),
         egui::vec2(state.width, state.height),
     );
-    let corner =
-        crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
+    let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
     let argb = color_of(course);
     let bg = egui::Color32::from_rgb(
         ((argb >> 16) & 0xFF) as u8,
@@ -148,13 +147,25 @@ pub fn paint_float_card(
         crate::theme::palette::light_course_palette_primary()
     });
     crate::render::pages::paint_course_card_contents(
-        painter, scheme, rect, course, bg, env, style, state.is_grey, palette_dark,
+        painter,
+        scheme,
+        rect,
+        course,
+        bg,
+        env,
+        style,
+        state.is_grey,
+        palette_dark,
     );
     // 上下把手: 14dp 命中区中央 16x3 primary 胶囊(FloatOccurrence.kt:513-531)。
     let handle = egui::vec2(16.0, 3.0);
     let pill = ((handle.y / 2.0).round().max(1.0)) as u8;
     for top in [true, false] {
-        let cy = if top { rect.top() + 7.0 } else { rect.bottom() - 7.0 };
+        let cy = if top {
+            rect.top() + 7.0
+        } else {
+            rect.bottom() - 7.0
+        };
         let hr = egui::Rect::from_center_size(egui::pos2(rect.center().x, cy), handle);
         painter.rect_filled(hr, pill, scheme.primary);
     }

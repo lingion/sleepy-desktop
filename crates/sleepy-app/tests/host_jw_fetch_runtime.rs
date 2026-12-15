@@ -30,7 +30,12 @@ fn clock() -> (Rc<Cell<i64>>, impl Fn() -> i64 + Clone) {
 }
 
 fn school(ty: &str) -> School {
-    School { name: "测试大学".to_owned(), url: "https://jw.example.edu.cn/login".to_owned(), ty: Some(ty.to_owned()), ..School::default() }
+    School {
+        name: "测试大学".to_owned(),
+        url: "https://jw.example.edu.cn/login".to_owned(),
+        ty: Some(ty.to_owned()),
+        ..School::default()
+    }
 }
 
 #[test]
@@ -59,7 +64,10 @@ fn evaluate_non_sg_scopes_script_and_arms_timeout() {
     assert!(rt.tick().is_none());
     t.set(20_000);
     let err = rt.tick().expect("20s 到点必报超时");
-    assert_eq!(err.result.status, FrameCaptureStatus::ContainerEmptyAfterDelay);
+    assert_eq!(
+        err.result.status,
+        FrameCaptureStatus::ContainerEmptyAfterDelay
+    );
     assert_eq!(err.hint, resolve_string("jw_fetch_timeout"));
     assert_eq!(rt.budget().capture_id(), None, "报错前 cancelCapture");
 }
@@ -73,10 +81,12 @@ fn evaluate_sg_uses_raw_js_and_begins_interaction_session() {
     assert_eq!(script, js, "sg 脚本原样 evaluate, 不做词法包装");
     assert_eq!(rt.sg_session_id(), Some("cap-sg"));
     // 会话已开: 匹配 sessionId 的交互请求可入队展示。
-    rt.sg_interaction_mut().handle_request(
-        r#"{"sessionId":"cap-sg","requestId":1,"kind":"alert","message":"hi"}"#,
+    rt.sg_interaction_mut()
+        .handle_request(r#"{"sessionId":"cap-sg","requestId":1,"kind":"alert","message":"hi"}"#);
+    assert!(
+        rt.sg_interaction().dialog_showing(),
+        "beginSession 必须已生效"
     );
-    assert!(rt.sg_interaction().dialog_showing(), "beginSession 必须已生效");
 }
 
 #[test]
@@ -88,7 +98,10 @@ fn evaluate_cancels_previous_capture_and_emits_shim_cancel() {
     rt.evaluate_fetch_with_timeout("b", 120_000, "new", true);
     let scripts = rt.take_pending_scripts();
     assert!(
-        scripts.iter().any(|s| s.contains("window.SleepySgShim && window.SleepySgShim.cancelSession(\"old\");")),
+        scripts
+            .iter()
+            .any(|s| s
+                .contains("window.SleepySgShim && window.SleepySgShim.cancelSession(\"old\");")),
         "旧会话必须经 shim 取消, 实际: {scripts:?}"
     );
     assert_eq!(rt.sg_session_id(), Some("new"));
@@ -120,7 +133,10 @@ fn waiting_pauses_budget_and_timeout_chain_dies_silently() {
     t.set(900);
     rt.set_waiting(true); // 暂停: remaining=100
     t.set(5_000); // 远超原到期点
-    assert!(rt.tick().is_none(), "暂停中到点 left=null → 链静默终止, 禁误杀");
+    assert!(
+        rt.tick().is_none(),
+        "暂停中到点 left=null → 链静默终止, 禁误杀"
+    );
     assert_eq!(rt.budget().capture_id(), Some("cap"), "预算保留");
     // 恢复: 重起表 + 重排超时(remaining=100)。
     rt.set_waiting(false);
@@ -128,7 +144,10 @@ fn waiting_pauses_budget_and_timeout_chain_dies_silently() {
     assert!(rt.tick().is_none());
     t.set(5_100);
     let err = rt.tick().expect("恢复后 100ms 到点报超时");
-    assert_eq!(err.result.status, FrameCaptureStatus::ContainerEmptyAfterDelay);
+    assert_eq!(
+        err.result.status,
+        FrameCaptureStatus::ContainerEmptyAfterDelay
+    );
 }
 
 #[test]
@@ -162,9 +181,8 @@ fn waiting_log_drain_applies_budget_and_rearms_on_resume() {
     let mut rt = JwFetchRuntime::new(now, school("sg_asset"));
     rt.evaluate_fetch_with_timeout("js", 1_000, "cap", true);
     // 交互层进入等待(弹窗展示) → waiting_log 追加 true。
-    rt.sg_interaction_mut().handle_request(
-        r#"{"sessionId":"cap","requestId":1,"kind":"alert","message":"hi"}"#,
-    );
+    rt.sg_interaction_mut()
+        .handle_request(r#"{"sessionId":"cap","requestId":1,"kind":"alert","message":"hi"}"#);
     t.set(400);
     rt.drain_waiting_changes();
     assert_eq!(rt.budget().remaining_ms("cap"), None, "等待中预算暂停");
@@ -172,7 +190,11 @@ fn waiting_log_drain_applies_budget_and_rearms_on_resume() {
     rt.sg_interaction_mut().click_positive();
     t.set(5_000);
     rt.drain_waiting_changes();
-    assert_eq!(rt.budget().remaining_ms("cap"), Some(600), "暂停折算 600 恢复起表");
+    assert_eq!(
+        rt.budget().remaining_ms("cap"),
+        Some(600),
+        "暂停折算 600 恢复起表"
+    );
     t.set(5_599);
     assert!(rt.tick().is_none());
     t.set(5_600);

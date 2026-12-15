@@ -200,9 +200,7 @@ fn paint_window_rows(
                                 .truncate(),
                         );
                         let time = entry_time_text(entry);
-                        for line in
-                            course_meta_lines(measure, lane_w - 10.0, &time, &course.room)
-                        {
+                        for line in course_meta_lines(measure, lane_w - 10.0, &time, &course.room) {
                             let mut f = text_format(TypeToken::LabelSmall);
                             f.color = scheme.on_surface_variant;
                             ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
@@ -266,14 +264,11 @@ pub fn show_today_widget(
                         scheme.on_surface_variant
                     };
                     let resp = ui.add(
-                        egui::Label::new(egui::text::LayoutJob::single_section(
-                            right.clone(),
-                            {
-                                let mut f = text_format(TypeToken::LabelSmall);
-                                f.color = color;
-                                f
-                            },
-                        ))
+                        egui::Label::new(egui::text::LayoutJob::single_section(right.clone(), {
+                            let mut f = text_format(TypeToken::LabelSmall);
+                            f.color = color;
+                            f
+                        }))
                         .sense(egui::Sense::click()),
                     );
                     if parts.right_is_action && resp.clicked() {
@@ -288,7 +283,14 @@ pub fn show_today_widget(
                 }
                 BodyMode::Scrolled => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        paint_window_rows(ui, scheme, &window, ui.available_width(), use_alias, measure)
+                        paint_window_rows(
+                            ui,
+                            scheme,
+                            &window,
+                            ui.available_width(),
+                            use_alias,
+                            measure,
+                        )
                     });
                 }
             }
@@ -410,7 +412,9 @@ pub fn show_week_list_widget(
                         let text = ellipsize_by(measure, &name, width);
                         let mut f = text_format(TypeToken::BodySmall);
                         f.color = scheme.on_surface;
-                        ui.add(egui::Label::new(egui::text::LayoutJob::single_section(text, f)));
+                        ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+                            text, f,
+                        )));
                     }
                 }
                 if let Some(label) = footer_label(result) {
@@ -475,7 +479,10 @@ pub fn show_week_view_widget(
             + 3.0
     });
     let fits = windows.iter().all(window_fits);
-    let content_total: f32 = windows.iter().map(|w| w.visible.len() as f32 * line_h).sum();
+    let content_total: f32 = windows
+        .iter()
+        .map(|w| w.visible.len() as f32 * line_h)
+        .sum();
     let mode = form_body_mode(family, policy, content_total, height_dp, fits);
     widget_card(ui, scheme, |ui| {
         let body = |ui: &mut egui::Ui| {
@@ -600,7 +607,11 @@ fn paint_week_grid_compact(
     // 基底按小组件自身 theme_key 决议, bgToday 恒取 app scheme。
     let header_colors = crate::widgets::scheme_host::compact_header_colors(prefs, data, scheme);
     let measure = EguiMeasure::new(painter, FontFamily::Proportional);
-    let days = compact_shown_days(data, &data.visible_days, today.weekday().number_from_monday() as i32);
+    let days = compact_shown_days(
+        data,
+        &data.visible_days,
+        today.weekday().number_from_monday() as i32,
+    );
     let day_count = days.len().clamp(1, 7) as f32;
     let dp = |v: f32| rounded_dp(v, density);
     let outer_pad = dp(6.0);
@@ -609,8 +620,13 @@ fn paint_week_grid_compact(
     let gap_h = dp(1.5);
     let gap_w = dp(2.5);
     let body_w = rect.width() - outer_pad * 2.0;
-    let (body_h, slot_h) =
-        week_grid_body_geom_px(rect.height() as i32, density, max_node, meal_break_count.max(0), font_scale);
+    let (body_h, slot_h) = week_grid_body_geom_px(
+        rect.height() as i32,
+        density,
+        max_node,
+        meal_break_count.max(0),
+        font_scale,
+    );
     let total_gap_w = gap_w * (day_count + 1.0);
     let day_w = ((body_w - time_w - total_gap_w) / day_count).max(dp(20.0));
     let body_top = rect.top() + head_h;
@@ -632,10 +648,7 @@ fn paint_week_grid_compact(
         let is_today = day_data.map(|d| d.is_today(today)).unwrap_or(false);
         let count = day_data.map(|d| d.courses.len()).unwrap_or(0);
         painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(col_x, head_y),
-                egui::vec2(day_w, head_h),
-            ),
+            egui::Rect::from_min_size(egui::pos2(col_x, head_y), egui::vec2(day_w, head_h)),
             dp(14.0),
             if is_today {
                 crate::widgets::scheme_host::argb_to_color32(header_colors.bg_today)
@@ -663,7 +676,11 @@ fn paint_week_grid_compact(
             None
         };
         let sub = date_str.unwrap_or_else(|| {
-            if count > 0 { count.to_string() } else { "—".to_string() }
+            if count > 0 {
+                count.to_string()
+            } else {
+                "—".to_string()
+            }
         });
         paint_widget_baseline_text(
             painter,
@@ -683,10 +700,13 @@ fn paint_week_grid_compact(
     let day_avail_w = day_avail_width(day_w, unified_pad, dp(8.0));
     let name_ceil = name_max.min(day_avail_w * 0.92);
     let all_courses: Vec<Course> = days.iter().flat_map(|d| d.courses.clone()).collect();
-    let cards: Vec<CardBudget> =
-        card_budgets(&all_courses, max_node, slot_h, gap_h, use_alias);
+    let cards: Vec<CardBudget> = card_budgets(&all_courses, max_node, slot_h, gap_h, use_alias);
     let char_size = unified_char_size(
-        &NameBudget { unified_pad, name_min, name_ceil },
+        &NameBudget {
+            unified_pad,
+            name_min,
+            name_ceil,
+        },
         &cards,
         false,
         &measure,
@@ -719,10 +739,7 @@ fn paint_week_grid_compact(
             );
             let card_h = span_height_px(slot_h, gap_h, start_idx, step, max_node);
             let card = egui::Rect::from_min_size(
-                egui::pos2(
-                    col_x + day_w * lane.lane_start_fraction,
-                    top,
-                ),
+                egui::pos2(col_x + day_w * lane.lane_start_fraction, top),
                 egui::vec2(day_w * lane.lane_width_fraction, card_h),
             );
             let base = color_of(&lane.course);
@@ -790,7 +807,12 @@ pub fn show_week_grid_wide_widget(
                 .find(|d| d.date == card.date)
                 .map(|d| d.is_grey)
                 .unwrap_or(false);
-            WideCardPaint::new(color_of(&card.course), is_grey, env.colorless, env.holiday_style)
+            WideCardPaint::new(
+                color_of(&card.course),
+                is_grey,
+                env.colorless,
+                env.holiday_style,
+            )
         })
         .collect();
     paint_wide_shell(

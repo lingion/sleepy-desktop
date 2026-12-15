@@ -40,7 +40,9 @@ pub fn generate_with_transform(source: &str, transform: &dyn Fn(&str) -> String)
     for (name, teacher, room, weeks, indices) in decoded_activities(&script, None, transform) {
         for (day, start_node, end_node) in merge_consecutive_nodes(&indices) {
             for &week in &weeks {
-                out.push(Course::new(&name, &room, &teacher, day, start_node, end_node, week, week));
+                out.push(Course::new(
+                    &name, &room, &teacher, day, start_node, end_node, week, week,
+                ));
             }
         }
     }
@@ -66,13 +68,18 @@ fn decoded_activities(
     default_unit_count: Option<i32>,
     transform: &dyn Fn(&str) -> String,
 ) -> Vec<Activity> {
-    let count = unit_count_from_page(script).or(default_unit_count).filter(|c| *c > 0);
-    let Some(count) = count else { return Vec::new() };
+    let count = unit_count_from_page(script)
+        .or(default_unit_count)
+        .filter(|c| *c > 0);
+    let Some(count) = count else {
+        return Vec::new();
+    };
     blocks(script, count, transform)
         .into_iter()
         .filter_map(|(task, indices)| {
             let name = resolve_course_name(script, &task);
-            if task.teacher == "-1" || task.room == "停课" || grammar::kotlin_trim(&name).is_empty() {
+            if task.teacher == "-1" || task.room == "停课" || grammar::kotlin_trim(&name).is_empty()
+            {
                 None
             } else {
                 Some((name, task.teacher, task.room, task.weeks, indices))
@@ -126,7 +133,9 @@ fn blocks(
 
     for (i, m) in matches.iter().enumerate() {
         let arg_start = m.range.end; // UTF-16 offset just past '('
-        let Some((args, closing_paren)) = script.arguments(arg_start - 1) else { continue };
+        let Some((args, closing_paren)) = script.arguments(arg_start - 1) else {
+            continue;
+        };
         if args.len() < 7 {
             continue;
         }
@@ -148,14 +157,25 @@ fn blocks(
         let quoted = is_quoted(name_arg);
         let task = Task {
             teacher: grammar::kotlin_trim(&teacher).to_string(),
-            name: if quoted { unquote(script, name_arg) } else { String::new() },
+            name: if quoted {
+                unquote(script, name_arg)
+            } else {
+                String::new()
+            },
             room: grammar::kotlin_trim(&room).to_string(),
             weeks,
             block_start: m.range.start,
-            name_expr: if quoted { None } else { Some(grammar::kotlin_trim(name_arg).to_string()) },
+            name_expr: if quoted {
+                None
+            } else {
+                Some(grammar::kotlin_trim(name_arg).to_string())
+            },
         };
 
-        let next_task = matches.get(i + 1).map(|n| n.range.start).unwrap_or(script.text_len());
+        let next_task = matches
+            .get(i + 1)
+            .map(|n| n.range.start)
+            .unwrap_or(script.text_len());
         let activity_receivers: BTreeSet<String> = script
             .matches(&activities_pattern)
             .into_iter()
@@ -179,19 +199,27 @@ fn blocks(
             .map(|c| c.get(1).map(|g| g.as_str().to_string()).unwrap_or_default())
             .collect();
         let mut index_pairs: Vec<(i32, i32)> = Vec::new();
-        for assignment in assignments.iter().filter(|a| (closing_paren + 1..block_end).contains(&a.start)) {
+        for assignment in assignments
+            .iter()
+            .filter(|a| (closing_paren + 1..block_end).contains(&a.start))
+        {
             if !referenced_indices.is_empty() && !referenced_indices.contains(&assignment.target) {
                 continue;
             }
             let expression = &assignment.expression;
             let coordinate = formula.captures(expression).ok().flatten().filter(|c| {
-                c.get(0).is_some_and(|whole| whole.start() == 0 && whole.end() == expression.len())
+                c.get(0)
+                    .is_some_and(|whole| whole.start() == 0 && whole.end() == expression.len())
             });
             let linear: Option<i64> = if let Some(coordinate) = coordinate {
                 let g = |idx: usize| coordinate.get(idx).map(|x| x.as_str()).unwrap_or("");
-                let Some(day) = grammar::java_parse_long(g(1)) else { continue };
+                let Some(day) = grammar::java_parse_long(g(1)) else {
+                    continue;
+                };
                 let multiplier = g(2);
-                let Some(node) = grammar::java_parse_long(g(3)) else { continue };
+                let Some(node) = grammar::java_parse_long(g(3)) else {
+                    continue;
+                };
                 let declaration = assignments
                     .iter()
                     .rev()
@@ -210,7 +238,9 @@ fn blocks(
                 if stride <= 0 {
                     continue;
                 }
-                if multiplier_num.is_none() && (!(0..=6).contains(&day) || !(0..stride).contains(&node)) {
+                if multiplier_num.is_none()
+                    && (!(0..=6).contains(&day) || !(0..stride).contains(&node))
+                {
                     continue;
                 }
                 day.checked_mul(stride).and_then(|v| v.checked_add(node))
@@ -233,7 +263,12 @@ fn blocks(
     result
 }
 
-fn resolve_teachers(script: &ScriptSource, assignments: &[Assignment], expression: &str, before: usize) -> String {
+fn resolve_teachers(
+    script: &ScriptSource,
+    assignments: &[Assignment],
+    expression: &str,
+    before: usize,
+) -> String {
     let binding = js_identifier_path();
     let names = |raw: &str, objects: bool| -> Option<String> {
         // 基线 JwClassicEamsParser.kt:207 runCatching { JSONArray(raw) }.getOrNull()
@@ -315,7 +350,9 @@ fn resolve_teachers(script: &ScriptSource, assignments: &[Assignment], expressio
     ));
     if let Some(caps) = mapped_re.captures(expression).ok().flatten() {
         let mapped = caps.get(1).map(|g| g.as_str()).unwrap_or("");
-        return value(mapped).and_then(|v| names(&v, true)).unwrap_or_default();
+        return value(mapped)
+            .and_then(|v| names(&v, true))
+            .unwrap_or_default();
     }
     assignments
         .iter()
@@ -329,14 +366,18 @@ fn resolve_course_name(script: &ScriptSource, task: &Task) -> String {
     if !grammar::kotlin_trim(&task.name).is_empty() {
         return task.name.clone();
     }
-    let Some(expression) = &task.name_expr else { return String::new() };
+    let Some(expression) = &task.name_expr else {
+        return String::new();
+    };
     let next_task = script
         .matches(TASK_PATTERN)
         .into_iter()
         .find(|m| m.range.start > task.block_start)
         .map(|m| m.range.start)
         .unwrap_or(script.text_len());
-    script.resolve_string(expression, task.block_start, next_task).unwrap_or_default()
+    script
+        .resolve_string(expression, task.block_start, next_task)
+        .unwrap_or_default()
 }
 
 fn bitmap_to_weeks(bitmap: &str) -> Vec<i32> {
@@ -421,5 +462,7 @@ fn is_quoted(value: &str) -> bool {
 }
 
 fn unquote(script: &ScriptSource, arg: &str) -> String {
-    script.string(arg).unwrap_or_else(|| grammar::kotlin_trim(arg).to_string())
+    script
+        .string(arg)
+        .unwrap_or_else(|| grammar::kotlin_trim(arg).to_string())
 }

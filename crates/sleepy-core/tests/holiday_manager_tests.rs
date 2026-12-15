@@ -23,43 +23,115 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, day).unwrap()
 }
 
-fn holiday() -> NaiveDate { d(2025, 1, 1) }
-fn saturday() -> NaiveDate { d(2025, 1, 4) }
-fn sunday_workday() -> NaiveDate { d(2025, 1, 26) }
-fn weekday() -> NaiveDate { d(2025, 1, 6) }
+fn holiday() -> NaiveDate {
+    d(2025, 1, 1)
+}
+fn saturday() -> NaiveDate {
+    d(2025, 1, 4)
+}
+fn sunday_workday() -> NaiveDate {
+    d(2025, 1, 26)
+}
+fn weekday() -> NaiveDate {
+    d(2025, 1, 6)
+}
 
 fn entry(date: NaiveDate, name: &str, kind: &str) -> HolidayEntry {
-    HolidayEntry { date, name: name.into(), kind: kind.into() }
+    HolidayEntry {
+        date,
+        name: name.into(),
+        kind: kind.into(),
+    }
 }
 
 fn transfer(source: NaiveDate, target: NaiveDate, seg: &str) -> HolidayTransferEntry {
-    HolidayTransferEntry { source_date: source, target_date: target, segment_id: seg.into() }
+    HolidayTransferEntry {
+        source_date: source,
+        target_date: target,
+        segment_id: seg.into(),
+    }
 }
 
 // ===== decideGrey 三开关 =====
 
 #[test]
 fn decide_grey_respects_holiday_toggle() {
-    assert!(decide_grey(holiday(), &BTreeSet::from([holiday()]), &BTreeSet::new(), true, false, false, false));
-    assert!(!decide_grey(holiday(), &BTreeSet::from([holiday()]), &BTreeSet::new(), false, false, false, false));
+    assert!(decide_grey(
+        holiday(),
+        &BTreeSet::from([holiday()]),
+        &BTreeSet::new(),
+        true,
+        false,
+        false,
+        false
+    ));
+    assert!(!decide_grey(
+        holiday(),
+        &BTreeSet::from([holiday()]),
+        &BTreeSet::new(),
+        false,
+        false,
+        false,
+        false
+    ));
 }
 
 #[test]
 fn decide_grey_respects_weekend_toggle() {
-    assert!(decide_grey(saturday(), &BTreeSet::new(), &BTreeSet::new(), false, true, false, false));
-    assert!(!decide_grey(saturday(), &BTreeSet::new(), &BTreeSet::new(), false, false, false, false));
+    assert!(decide_grey(
+        saturday(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        false,
+        true,
+        false,
+        false
+    ));
+    assert!(!decide_grey(
+        saturday(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        false,
+        false,
+        false,
+        false
+    ));
 }
 
 #[test]
 fn decide_grey_can_ignore_makeup_workday() {
     let workdays = BTreeSet::from([sunday_workday()]);
-    assert!(!decide_grey(sunday_workday(), &BTreeSet::new(), &workdays, false, true, true, false));
-    assert!(decide_grey(sunday_workday(), &BTreeSet::new(), &workdays, false, true, false, false));
+    assert!(!decide_grey(
+        sunday_workday(),
+        &BTreeSet::new(),
+        &workdays,
+        false,
+        true,
+        true,
+        false
+    ));
+    assert!(decide_grey(
+        sunday_workday(),
+        &BTreeSet::new(),
+        &workdays,
+        false,
+        true,
+        false,
+        false
+    ));
 }
 
 #[test]
 fn decide_grey_never_greys_normal_weekday_without_holiday() {
-    assert!(!decide_grey(weekday(), &BTreeSet::new(), &BTreeSet::new(), true, true, false, false));
+    assert!(!decide_grey(
+        weekday(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        true,
+        true,
+        false,
+        false
+    ));
 }
 
 // ===== yearData / refreshedEntries =====
@@ -120,7 +192,10 @@ fn parse_entries_sorts_and_keeps_supported_types() {
         {"date":"2025-01-26","name":"春节","type":"transfer_workday"},
         {"date":"2025-01-01","name":"元旦","type":"public_holiday"}]}"#;
     let entries = parse_entries(json);
-    assert_eq!(vec![d(2025, 1, 1), sunday_workday()], entries.iter().map(|e| e.date).collect::<Vec<_>>());
+    assert_eq!(
+        vec![d(2025, 1, 1), sunday_workday()],
+        entries.iter().map(|e| e.date).collect::<Vec<_>>()
+    );
     assert_eq!(
         vec![TYPE_PUBLIC_HOLIDAY, TYPE_TRANSFER_WORKDAY],
         entries.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>()
@@ -178,7 +253,11 @@ fn public_holiday_with_transfer_mapping_is_not_skipped() {
 #[test]
 fn date_not_in_holidays_is_not_skipped() {
     let dd = d(2026, 10, 1);
-    assert!(!decide_skip_public_holiday(dd, &BTreeSet::from([d(2026, 5, 1)]), false));
+    assert!(!decide_skip_public_holiday(
+        dd,
+        &BTreeSet::from([d(2026, 5, 1)]),
+        false
+    ));
 }
 
 #[test]
@@ -190,8 +269,12 @@ fn empty_set_network_failed_state_is_not_skipped() {
 
 // ===== HolidayGreyTransferTest =====
 
-fn national_day() -> NaiveDate { d(2026, 10, 1) }
-fn workday_oct() -> NaiveDate { d(2026, 10, 10) }
+fn national_day() -> NaiveDate {
+    d(2026, 10, 1)
+}
+fn workday_oct() -> NaiveDate {
+    d(2026, 10, 10)
+}
 
 #[test]
 fn mapped_source_date_never_greys_even_if_holiday() {
@@ -199,7 +282,15 @@ fn mapped_source_date_never_greys_even_if_holiday() {
     let workdays = BTreeSet::from([workday_oct()]);
     let transfers = vec![transfer(national_day(), d(2026, 10, 8), "seg")];
     let is_mapped = transfer_for(national_day(), &transfers).is_some();
-    assert!(!decide_grey(national_day(), &holidays, &workdays, true, true, true, is_mapped));
+    assert!(!decide_grey(
+        national_day(),
+        &holidays,
+        &workdays,
+        true,
+        true,
+        true,
+        is_mapped
+    ));
 }
 
 #[test]
@@ -209,7 +300,9 @@ fn unmapped_holiday_still_greys() {
     let transfers = vec![transfer(national_day(), d(2026, 10, 8), "seg")];
     let unmapped = d(2026, 10, 2); // 同段未映射的假日
     let is_mapped = transfer_for(unmapped, &transfers).is_some();
-    assert!(decide_grey(unmapped, &holidays, &workdays, true, true, true, is_mapped));
+    assert!(decide_grey(
+        unmapped, &holidays, &workdays, true, true, true, is_mapped
+    ));
 }
 
 #[test]
@@ -217,7 +310,15 @@ fn empty_transfers_keeps_legacy_grey_behavior() {
     // 兼容锁: dateHasTransfer=false 时逐位等同旧签名结果。
     let holidays = BTreeSet::from([national_day(), d(2026, 10, 2), d(2026, 10, 3)]);
     let workdays = BTreeSet::from([workday_oct()]);
-    let legacy = decide_grey(national_day(), &holidays, &workdays, true, true, true, false);
+    let legacy = decide_grey(
+        national_day(),
+        &holidays,
+        &workdays,
+        true,
+        true,
+        true,
+        false,
+    );
     assert!(legacy);
 }
 
@@ -229,9 +330,19 @@ fn year_cache(entries: Vec<HolidayEntry>) -> BTreeMap<i32, Vec<HolidayEntry>> {
 
 #[test]
 fn fast_compute_grey_days_returns_empty_when_toggles_disabled() {
-    let dates: BTreeMap<i32, NaiveDate> =
-        (1..=7).map(|day| (day as i32, d(2025, 1, day as u32))).collect();
-    let result = fast_compute_grey_days(&dates, false, false, false, Some(1), &[], &[], &year_cache(vec![]));
+    let dates: BTreeMap<i32, NaiveDate> = (1..=7)
+        .map(|day| (day as i32, d(2025, 1, day as u32)))
+        .collect();
+    let result = fast_compute_grey_days(
+        &dates,
+        false,
+        false,
+        false,
+        Some(1),
+        &[],
+        &[],
+        &year_cache(vec![]),
+    );
     assert!(result.is_empty());
 }
 
@@ -256,9 +367,11 @@ fn fast_compute_custom_workdays_only_apply_with_table_id() {
     let dates = BTreeMap::from([(6, sat)]);
     let transfers = vec![transfer(d(2025, 1, 1), sat, "seg")];
     let cache = year_cache(vec![]);
-    let without_table = fast_compute_grey_days(&dates, true, true, true, None, &transfers, &[], &cache);
+    let without_table =
+        fast_compute_grey_days(&dates, true, true, true, None, &transfers, &[], &cache);
     assert!(without_table.contains(&6));
-    let with_table = fast_compute_grey_days(&dates, true, true, true, Some(1), &transfers, &[], &cache);
+    let with_table =
+        fast_compute_grey_days(&dates, true, true, true, Some(1), &transfers, &[], &cache);
     assert!(!with_table.contains(&6));
 }
 
@@ -281,11 +394,33 @@ fn should_grey_pure_merges_overrides_and_custom_workdays() {
     // 网络: 元旦放假; 用户 REMOVED 抹掉 → 不再灰。
     let network = vec![entry(holiday(), "元旦", TYPE_PUBLIC_HOLIDAY)];
     let ov = HolidayRange {
-        id: "id1".into(), name: "元旦".into(), start_date: holiday(), end_date: holiday(),
-        kind: REMOVED.into(), source_key: Some("holiday:2025-01-01".into()),
+        id: "id1".into(),
+        name: "元旦".into(),
+        start_date: holiday(),
+        end_date: holiday(),
+        kind: REMOVED.into(),
+        source_key: Some("holiday:2025-01-01".into()),
     };
-    assert!(should_grey_pure(holiday(), &network, &[], true, true, true, Some(1), &[]));
-    assert!(!should_grey_pure(holiday(), &network, &[ov], true, true, true, Some(1), &[]));
+    assert!(should_grey_pure(
+        holiday(),
+        &network,
+        &[],
+        true,
+        true,
+        true,
+        Some(1),
+        &[]
+    ));
+    assert!(!should_grey_pure(
+        holiday(),
+        &network,
+        &[ov],
+        true,
+        true,
+        true,
+        Some(1),
+        &[]
+    ));
 }
 
 #[test]
@@ -295,18 +430,63 @@ fn should_grey_pure_mapped_holiday_never_greys_and_target_is_workday() {
     let target = d(2026, 10, 11); // 周日
     let network = vec![entry(national, "国庆节", TYPE_PUBLIC_HOLIDAY)];
     let transfers = vec![transfer(national, target, "seg")];
-    assert!(!should_grey_pure(national, &network, &[], true, true, true, Some(1), &transfers));
-    assert!(!should_grey_pure(target, &network, &[], true, true, true, Some(1), &transfers));
+    assert!(!should_grey_pure(
+        national,
+        &network,
+        &[],
+        true,
+        true,
+        true,
+        Some(1),
+        &transfers
+    ));
+    assert!(!should_grey_pure(
+        target,
+        &network,
+        &[],
+        true,
+        true,
+        true,
+        Some(1),
+        &transfers
+    ));
     // tableId=None: customWorkdays 不生效, 目标周日灰。
-    assert!(should_grey_pure(target, &network, &[], true, true, true, None, &transfers));
+    assert!(should_grey_pure(
+        target,
+        &network,
+        &[],
+        true,
+        true,
+        true,
+        None,
+        &transfers
+    ));
 }
 
 #[test]
 fn should_grey_pure_weekend_workday_exemption_requires_both_toggles() {
     let sat_workday = workday_oct(); // 2026-10-10 周六补班
     let network = vec![entry(sat_workday, "班", TYPE_TRANSFER_WORKDAY)];
-    assert!(!should_grey_pure(sat_workday, &network, &[], true, true, true, None, &[]));
-    assert!(should_grey_pure(sat_workday, &network, &[], true, true, false, None, &[]));
+    assert!(!should_grey_pure(
+        sat_workday,
+        &network,
+        &[],
+        true,
+        true,
+        true,
+        None,
+        &[]
+    ));
+    assert!(should_grey_pure(
+        sat_workday,
+        &network,
+        &[],
+        true,
+        true,
+        false,
+        None,
+        &[]
+    ));
 }
 
 #[test]
@@ -317,7 +497,12 @@ fn is_weekend_matches_saturday_and_sunday() {
     assert!(!is_weekend(holiday())); // 2025-01-01 周三
 }
 
-fn policy_input(date: NaiveDate, holidays: BTreeSet<NaiveDate>, workdays: BTreeSet<NaiveDate>, available: bool) -> HolidayPolicyInput {
+fn policy_input(
+    date: NaiveDate,
+    holidays: BTreeSet<NaiveDate>,
+    workdays: BTreeSet<NaiveDate>,
+    available: bool,
+) -> HolidayPolicyInput {
     HolidayPolicyInput {
         date,
         public_holidays: holidays,
@@ -335,9 +520,12 @@ fn policy_input(date: NaiveDate, holidays: BTreeSet<NaiveDate>, workdays: BTreeS
 #[test]
 fn merged_user_override_participates_in_policy_classification() {
     let override_range = HolidayRange {
-        id: "user-holiday".into(), name: "User holiday".into(),
-        start_date: holiday(), end_date: holiday(),
-        kind: TYPE_PUBLIC_HOLIDAY.into(), source_key: None,
+        id: "user-holiday".into(),
+        name: "User holiday".into(),
+        start_date: holiday(),
+        end_date: holiday(),
+        kind: TYPE_PUBLIC_HOLIDAY.into(),
+        source_key: None,
     };
     let merged = merge_segments(&[], &[override_range]);
     let (holidays, workdays) = to_sets(&merged.active);
@@ -355,7 +543,12 @@ fn unavailable_empty_fetch_yields_data_unavailable_policy_decision() {
         transfer_holiday_reminder: false,
         makeup_workday_reminder: false,
         ordinary_weekend_reminder: false,
-        ..policy_input(holiday(), BTreeSet::new(), BTreeSet::new(), unavailable.available)
+        ..policy_input(
+            holiday(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            unavailable.available,
+        )
     };
     let decision = policy_decide(&i);
     assert_eq!(Category::DataUnavailable, decision.category);
@@ -367,7 +560,10 @@ fn override_entries_do_not_make_failed_year_authoritative_for_policy() {
     let override_entries = vec![entry(holiday(), "User holiday", TYPE_PUBLIC_HOLIDAY)];
     let result = year_data(override_entries, true, false);
     let decision = policy_decide(&policy_input(
-        holiday(), BTreeSet::from([holiday()]), BTreeSet::new(), result.available,
+        holiday(),
+        BTreeSet::from([holiday()]),
+        BTreeSet::new(),
+        result.available,
     ));
     assert_eq!(Category::DataUnavailable, decision.category);
     assert!(decision.allow_reminder);
@@ -378,13 +574,24 @@ fn override_entries_do_not_make_failed_year_authoritative_for_policy() {
 #[test]
 fn merged_user_override_participates_in_grey_classification() {
     let override_range = HolidayRange {
-        id: "user-holiday".into(), name: "User holiday".into(),
-        start_date: holiday(), end_date: holiday(),
-        kind: TYPE_PUBLIC_HOLIDAY.into(), source_key: None,
+        id: "user-holiday".into(),
+        name: "User holiday".into(),
+        start_date: holiday(),
+        end_date: holiday(),
+        kind: TYPE_PUBLIC_HOLIDAY.into(),
+        source_key: None,
     };
     let merged = merge_segments(&[], &[override_range]);
     let (holidays, workdays) = to_sets(&merged.active);
     assert!(holidays.contains(&holiday()));
     assert!(workdays.is_empty());
-    assert!(decide_grey(holiday(), &holidays, &workdays, true, true, true, false));
+    assert!(decide_grey(
+        holiday(),
+        &holidays,
+        &workdays,
+        true,
+        true,
+        true,
+        false
+    ));
 }

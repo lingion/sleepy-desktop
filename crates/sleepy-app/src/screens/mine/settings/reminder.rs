@@ -25,12 +25,12 @@
 //! (desktop-1); 日期/星期文案消费 screens::today::model::{localized_day, DAY_NAMES}
 //! (strings.xml:821-822 文案 + DateUtils.kt:118 M/d)。
 
+use crate::screens::today::model::localized_day;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::prefs::keys::{BEFORE_CLASS_MODE_BANNER, BEFORE_CLASS_MODE_FLUID};
-use sleepy_core::wakeup::compat::grammar::{char_is_java_digit, java_parse_int};
 use sleepy_core::time_table::NodeTime;
-use crate::screens::today::model::localized_day;
+use sleepy_core::wakeup::compat::grammar::{char_is_java_digit, java_parse_int};
 
 /// 页行种类 (:582-1229)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,9 @@ pub enum ReminderPageRowKind {
     MasterCard,
     AttentionBanner,
     /// TableReminderCard 恒在, 携带实时 master 开关。
-    TableReminderCard { master_enabled: bool },
+    TableReminderCard {
+        master_enabled: bool,
+    },
     Card,
     Navigate,
 }
@@ -63,9 +65,10 @@ pub struct ReminderGatesSnapshot {
 /// 顶层行序: master → attention(条件) → TableReminderCard → master 门控双卡
 /// → dateRules(恒在) → master 门控 classDnd → reliability(恒在)。
 pub fn reminder_page_rows(gates: &ReminderGatesSnapshot, attention: bool) -> Vec<ReminderPageRow> {
-    let mut rows = vec![
-        ReminderPageRow { key: "reminder_master", kind: ReminderPageRowKind::MasterCard },
-    ];
+    let mut rows = vec![ReminderPageRow {
+        key: "reminder_master",
+        kind: ReminderPageRowKind::MasterCard,
+    }];
     if attention {
         rows.push(ReminderPageRow {
             key: "settings_reminder_permissions_attention",
@@ -74,17 +77,34 @@ pub fn reminder_page_rows(gates: &ReminderGatesSnapshot, attention: bool) -> Vec
     }
     rows.push(ReminderPageRow {
         key: "settings_table_reminder_scope",
-        kind: ReminderPageRowKind::TableReminderCard { master_enabled: gates.master_enabled },
+        kind: ReminderPageRowKind::TableReminderCard {
+            master_enabled: gates.master_enabled,
+        },
     });
     if gates.master_enabled {
-        rows.push(ReminderPageRow { key: "reminder_before_class", kind: ReminderPageRowKind::Card });
-        rows.push(ReminderPageRow { key: "reminder_daily", kind: ReminderPageRowKind::Card });
+        rows.push(ReminderPageRow {
+            key: "reminder_before_class",
+            kind: ReminderPageRowKind::Card,
+        });
+        rows.push(ReminderPageRow {
+            key: "reminder_daily",
+            kind: ReminderPageRowKind::Card,
+        });
     }
-    rows.push(ReminderPageRow { key: "reminder_date_rules", kind: ReminderPageRowKind::Card });
+    rows.push(ReminderPageRow {
+        key: "reminder_date_rules",
+        kind: ReminderPageRowKind::Card,
+    });
     if gates.master_enabled {
-        rows.push(ReminderPageRow { key: "reminder_class_dnd", kind: ReminderPageRowKind::Card });
+        rows.push(ReminderPageRow {
+            key: "reminder_class_dnd",
+            kind: ReminderPageRowKind::Card,
+        });
     }
-    rows.push(ReminderPageRow { key: "reminder_permissions", kind: ReminderPageRowKind::Card });
+    rows.push(ReminderPageRow {
+        key: "reminder_permissions",
+        kind: ReminderPageRowKind::Card,
+    });
     rows
 }
 
@@ -134,7 +154,10 @@ pub struct MasterOnEffect {
 }
 
 pub fn permission_result(granted: bool) -> MasterOnEffect {
-    MasterOnEffect { persist_master: granted, request_reschedule: granted }
+    MasterOnEffect {
+        persist_master: granted,
+        request_reschedule: granted,
+    }
 }
 
 /// 分钟输入过滤结果 (:693-700)。
@@ -172,14 +195,21 @@ pub fn debounce_minutes(input: &str) -> Option<i32> {
 
 /// 形态选项 (:736-739)。
 pub fn mode_options() -> [(&'static str, &'static str); 2] {
-    [(BEFORE_CLASS_MODE_BANNER, "横幅"), (BEFORE_CLASS_MODE_FLUID, "流体云")]
+    [
+        (BEFORE_CLASS_MODE_BANNER, "横幅"),
+        (BEFORE_CLASS_MODE_FLUID, "流体云"),
+    ]
 }
 
 /// 形态互斥迁移 (:741-750): 同值零动作; 异值写 mode+fluidEnabled 并 requestStop。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModeSelection {
     Unchanged,
-    Changed { persist_mode: &'static str, fluid_enabled: bool, request_stop: bool },
+    Changed {
+        persist_mode: &'static str,
+        fluid_enabled: bool,
+        request_stop: bool,
+    },
 }
 
 pub fn select_mode(current: &'static str, next: &'static str) -> ModeSelection {
@@ -232,18 +262,35 @@ pub struct ReminderSubRow {
 }
 
 fn sub(key: &'static str, kind: ReminderSubRowKind) -> ReminderSubRow {
-    ReminderSubRow { key, kind, enabled: None }
+    ReminderSubRow {
+        key,
+        kind,
+        enabled: None,
+    }
 }
 
 /// beforeClass 卡行序 (:641-999): toggle → [minutes, preview, mode, fluid...]。
-pub fn before_class_card_rows(before_class_enabled: bool, _mode: &str, fluid_enabled: bool) -> Vec<ReminderSubRow> {
-    let mut rows = vec![sub("reminder_before_class_toggle", ReminderSubRowKind::Toggle)];
+pub fn before_class_card_rows(
+    before_class_enabled: bool,
+    _mode: &str,
+    fluid_enabled: bool,
+) -> Vec<ReminderSubRow> {
+    let mut rows = vec![sub(
+        "reminder_before_class_toggle",
+        ReminderSubRowKind::Toggle,
+    )];
     if before_class_enabled {
         rows.push(sub("reminder_before_minutes", ReminderSubRowKind::Text));
-        rows.push(sub("reminder_before_class_preview", ReminderSubRowKind::Text));
+        rows.push(sub(
+            "reminder_before_class_preview",
+            ReminderSubRowKind::Text,
+        ));
         rows.push(sub("reminder_mode", ReminderSubRowKind::Segmented));
         if fluid_enabled {
-            rows.push(sub("reminder_fluid_fields", ReminderSubRowKind::FluidFields));
+            rows.push(sub(
+                "reminder_fluid_fields",
+                ReminderSubRowKind::FluidFields,
+            ));
             rows.push(sub("reminder_fluid_test", ReminderSubRowKind::FluidTest));
         }
     }
@@ -254,11 +301,23 @@ pub fn before_class_card_rows(before_class_enabled: bool, _mode: &str, fluid_ena
 pub fn daily_card_rows(daily_enabled: bool) -> Vec<ReminderSubRow> {
     let mut rows = vec![sub("reminder_daily_toggle", ReminderSubRowKind::Toggle)];
     if daily_enabled {
-        rows.push(sub("reminder_daily_today_toggle", ReminderSubRowKind::Toggle));
-        rows.push(sub("reminder_daily_today_time", ReminderSubRowKind::TimePicker));
-        rows.push(sub("reminder_daily_today_preview", ReminderSubRowKind::Text));
+        rows.push(sub(
+            "reminder_daily_today_toggle",
+            ReminderSubRowKind::Toggle,
+        ));
+        rows.push(sub(
+            "reminder_daily_today_time",
+            ReminderSubRowKind::TimePicker,
+        ));
+        rows.push(sub(
+            "reminder_daily_today_preview",
+            ReminderSubRowKind::Text,
+        ));
         rows.push(sub("reminder_tomorrow_toggle", ReminderSubRowKind::Toggle));
-        rows.push(sub("reminder_tomorrow_time", ReminderSubRowKind::TimePicker));
+        rows.push(sub(
+            "reminder_tomorrow_time",
+            ReminderSubRowKind::TimePicker,
+        ));
         rows.push(sub("reminder_tomorrow_preview", ReminderSubRowKind::Text));
     }
     rows
@@ -266,20 +325,36 @@ pub fn daily_card_rows(daily_enabled: bool) -> Vec<ReminderSubRow> {
 
 /// dateRules 卡行序 (:1090-1187): 恒在; off→inactive; on→四子开关+advanced。
 pub fn date_rules_card_rows(date_rules_enabled: bool) -> Vec<ReminderSubRow> {
-    let mut rows = vec![sub("reminder_date_rules_toggle", ReminderSubRowKind::Toggle)];
+    let mut rows = vec![sub(
+        "reminder_date_rules_toggle",
+        ReminderSubRowKind::Toggle,
+    )];
     if !date_rules_enabled {
-        rows.push(sub("reminder_date_rules_inactive", ReminderSubRowKind::Text));
+        rows.push(sub(
+            "reminder_date_rules_inactive",
+            ReminderSubRowKind::Text,
+        ));
     } else {
-        rows.push(sub("reminder_date_rules_advanced_subtitle", ReminderSubRowKind::Text));
+        rows.push(sub(
+            "reminder_date_rules_advanced_subtitle",
+            ReminderSubRowKind::Text,
+        ));
         for key in [
             "reminder_date_rules_public_holiday",
             "reminder_date_rules_transfer_holiday",
             "reminder_date_rules_makeup_workday",
             "reminder_date_rules_ordinary_weekend",
         ] {
-            rows.push(ReminderSubRow { key, kind: ReminderSubRowKind::Toggle, enabled: Some(date_rules_enabled) });
+            rows.push(ReminderSubRow {
+                key,
+                kind: ReminderSubRowKind::Toggle,
+                enabled: Some(date_rules_enabled),
+            });
         }
-        rows.push(sub("reminder_date_rules_advanced_button", ReminderSubRowKind::AdvancedButton));
+        rows.push(sub(
+            "reminder_date_rules_advanced_button",
+            ReminderSubRowKind::AdvancedButton,
+        ));
     }
     rows
 }
@@ -314,10 +389,13 @@ pub enum DailyTimeTarget {
 /// 选择器初值 (:1288-1296): split(":") 逐段 toIntOrNull, 回退 7/22 与 0。
 pub fn picker_initial(selected_time: &str, target: DailyTimeTarget) -> (i32, i32) {
     let parts: Vec<&str> = selected_time.split(':').collect();
-    let hour = parts
-        .first()
-        .and_then(|p| java_parse_int(p))
-        .unwrap_or(if target == DailyTimeTarget::Today { 7 } else { 22 });
+    let hour = parts.first().and_then(|p| java_parse_int(p)).unwrap_or(
+        if target == DailyTimeTarget::Today {
+            7
+        } else {
+            22
+        },
+    );
     let minute = parts.get(1).and_then(|p| java_parse_int(p)).unwrap_or(0);
     (hour, minute)
 }
@@ -374,11 +452,17 @@ pub fn parse_hhmm_own_time(raw: &str) -> Option<NaiveTime> {
 }
 
 /// courseStartTime (:180-187): ownTime && !isBlank → H:mm; 否则节点查找。
-pub fn preview_course_start_time(course: &ReminderCourseInput, nodes: &[NodeTime]) -> Option<NaiveTime> {
+pub fn preview_course_start_time(
+    course: &ReminderCourseInput,
+    nodes: &[NodeTime],
+) -> Option<NaiveTime> {
     if course.own_time && !kotlin_is_blank(&course.start_time) {
         return parse_hhmm_own_time(&course.start_time);
     }
-    nodes.iter().find(|n| n.node == course.start_node).map(|n| n.start)
+    nodes
+        .iter()
+        .find(|n| n.node == course.start_node)
+        .map(|n| n.start)
 }
 
 /// 排序 (:141): startTime?:LocalTime.MAX 升序, 再 startNode 升序。
@@ -387,13 +471,22 @@ pub fn sort_preview_courses(
     nodes: &[NodeTime],
 ) -> Vec<ReminderCourseInput> {
     let max = NaiveTime::from_hms_opt(23, 59, 59).unwrap();
-    courses.sort_by_key(|c| (preview_course_start_time(c, nodes).unwrap_or(max), c.start_node));
+    courses.sort_by_key(|c| {
+        (
+            preview_course_start_time(c, nodes).unwrap_or(max),
+            c.start_node,
+        )
+    });
     courses
 }
 
 impl ReminderDayPreview {
     /// dayPreview (:144-154): 先排序, 首课格式化 HH:mm, 无时间 "--:--"。
-    pub fn from_courses(date: NaiveDate, courses: Vec<ReminderCourseInput>, nodes: &[NodeTime]) -> Self {
+    pub fn from_courses(
+        date: NaiveDate,
+        courses: Vec<ReminderCourseInput>,
+        nodes: &[NodeTime],
+    ) -> Self {
         let courses = sort_preview_courses(courses, nodes);
         let first_course = courses.first().map(|course| ReminderCoursePreview {
             date,
@@ -402,7 +495,11 @@ impl ReminderDayPreview {
                 .map(|t| t.format("%H:%M").to_string())
                 .unwrap_or_else(|| "--:--".to_string()),
         });
-        Self { date, courses, first_course }
+        Self {
+            date,
+            courses,
+            first_course,
+        }
     }
 }
 
@@ -429,7 +526,9 @@ where
         let candidates = courses_on(date);
         let mut best: Option<(NaiveTime, ReminderCourseInput)> = None;
         for course in candidates {
-            let Some(start) = preview_course_start_time(&course, nodes) else { continue };
+            let Some(start) = preview_course_start_time(&course, nodes) else {
+                continue;
+            };
             if offset == 0 && start <= now {
                 continue;
             }
@@ -443,7 +542,11 @@ where
             }
         }
         if let Some((start, course)) = best {
-            return Some(ReminderCoursePreview { date, course, start_time: start.format("%H:%M").to_string() });
+            return Some(ReminderCoursePreview {
+                date,
+                course,
+                start_time: start.format("%H:%M").to_string(),
+            });
         }
     }
     None
@@ -459,21 +562,36 @@ fn date_label(prefix: &str, date: NaiveDate) -> String {
         "{} {}（{}）",
         prefix,
         short_date_slash(date),
-        localized_day(date.weekday().number_from_monday() as i32, &crate::screens::today::model::DAY_NAMES)
+        localized_day(
+            date.weekday().number_from_monday() as i32,
+            &crate::screens::today::model::DAY_NAMES
+        )
     )
 }
 
 fn course_name_or_default(name: &str) -> String {
-    if kotlin_is_blank(name) { "课程".to_string() } else { name.to_string() }
+    if kotlin_is_blank(name) {
+        "课程".to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 fn room_or_default(room: &str) -> String {
-    if kotlin_is_blank(room) { "未知教室".to_string() } else { room.to_string() }
+    if kotlin_is_blank(room) {
+        "未知教室".to_string()
+    } else {
+        room.to_string()
+    }
 }
 
 fn teacher_suffix(teacher: &str) -> String {
     let trimmed = kotlin_trim(teacher);
-    if trimmed.is_empty() { String::new() } else { format!("，老师：{trimmed}") }
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("，老师：{trimmed}")
+    }
 }
 
 /// 每日预览文案 (:191-219)。day_label = "今日"/"明日" (资源 :821-822)。
@@ -501,7 +619,10 @@ pub fn build_before_class_preview_text(preview: &ReminderSchedulePreview) -> Str
     format!(
         "示例：{}（{}），下节课是「{}」，于 {} 在 {} 上课{}",
         short_date_slash(next.date),
-        localized_day(next.date.weekday().number_from_monday() as i32, &crate::screens::today::model::DAY_NAMES),
+        localized_day(
+            next.date.weekday().number_from_monday() as i32,
+            &crate::screens::today::model::DAY_NAMES
+        ),
         course_name_or_default(&next.course.course_name),
         next.start_time,
         room_or_default(&next.course.room),

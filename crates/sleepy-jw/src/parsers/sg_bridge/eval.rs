@@ -25,11 +25,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use boa_engine::gc::{Finalize, Trace};
 use boa_engine::{
     js_string, object::ObjectInitializer, property::Attribute, Context, JsValue, NativeFunction,
     Source,
 };
-use boa_engine::gc::{Finalize, Trace};
 
 use super::quote;
 
@@ -99,10 +99,7 @@ unsafe impl Trace for EventQueue {
     boa_engine::gc::empty_trace!();
 }
 
-fn callback_native(
-    queue: &EventQueue,
-    pick: fn(Vec<u16>) -> BridgeEvent,
-) -> NativeFunction {
+fn callback_native(queue: &EventQueue, pick: fn(Vec<u16>) -> BridgeEvent) -> NativeFunction {
     let captures = queue.clone();
     NativeFunction::from_copy_closure_with_captures(
         move |_this, args, queue: &EventQueue, context| {
@@ -140,8 +137,8 @@ impl SgBridgeSession {
 
         // window === globalThis(WebView 文档面), 平台对象本身不注入。
         let global = context.global_object();
-        if let Err(e) = context
-            .register_global_property(js_string!("window"), global.clone(), Attribute::all())
+        if let Err(e) =
+            context.register_global_property(js_string!("window"), global.clone(), Attribute::all())
         {
             errors.push(e.to_string());
         }
@@ -164,8 +161,8 @@ impl SgBridgeSession {
             )
             .build();
 
-        if let Err(e) = context
-            .register_global_property(js_string!("__sleepyBridge"), bridge, Attribute::all())
+        if let Err(e) =
+            context.register_global_property(js_string!("__sleepyBridge"), bridge, Attribute::all())
         {
             errors.push(e.to_string());
         }
@@ -179,7 +176,12 @@ impl SgBridgeSession {
             errors.push(e.to_string());
         }
 
-        Self { context, queue, session_id: session_id.to_string(), errors }
+        Self {
+            context,
+            queue,
+            session_id: session_id.to_string(),
+            errors,
+        }
     }
 
     /// 同步段异常日志(基线 console 报错面的桌面对位)。
@@ -219,7 +221,10 @@ impl SgBridgeSession {
     /// `SleepySgShim.cancelSession(quote(sessionId))` — 挂起项按 kind
     /// 回放 typed 值(alert→false, 其余 null), 会话转 cancelled。
     pub fn cancel_session(&mut self) {
-        let js = format!("window.SleepySgShim.cancelSession({});", quote(&self.session_id));
+        let js = format!(
+            "window.SleepySgShim.cancelSession({});",
+            quote(&self.session_id)
+        );
         let _ = self.eval(&js);
     }
 
@@ -249,7 +254,9 @@ impl SgBridgeSession {
 
     fn eval(&mut self, js: &str) -> Result<(), String> {
         self.context.run_jobs().map_err(|e| e.to_string())?;
-        self.context.eval(Source::from_bytes(js.as_bytes())).map_err(|e| e.to_string())?;
+        self.context
+            .eval(Source::from_bytes(js.as_bytes()))
+            .map_err(|e| e.to_string())?;
         self.context.run_jobs().map_err(|e| e.to_string())?;
         Ok(())
     }

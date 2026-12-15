@@ -7,7 +7,9 @@
 //! oracle4(字面量/键约束/转义)、oracle5(容器序列化/孤代理/NULL 哨兵)。
 //! JVM 分叉行(quote 斜杠等)以安卓生产面为准, 已在报告记档。
 
-use sleepy_jw::orgjson::{android_array, android_next_value, android_object, android_quote, AndroidValue};
+use sleepy_jw::orgjson::{
+    android_array, android_next_value, android_object, android_quote, AndroidValue,
+};
 
 fn get_str(input: &str, key: &str) -> Option<String> {
     let entries = android_object(input).expect("对象解析成功");
@@ -54,7 +56,10 @@ fn int_long_double_scalar_faces_diverge() {
         AndroidValue::Long(9223372036854775807),
         android_next_value("9223372036854775807").unwrap()
     );
-    assert_eq!(AndroidValue::Double(1.0), android_next_value("1.0").unwrap());
+    assert_eq!(
+        AndroidValue::Double(1.0),
+        android_next_value("1.0").unwrap()
+    );
     // oracle4 literal_vt: Double.toString 保留 ".0"。
     assert_eq!("1.0", get_str("{\"v\":1.0}", "v").unwrap());
     assert_eq!("1", get_str("{\"v\":1}", "v").unwrap());
@@ -108,7 +113,10 @@ fn container_serialization_matches_android_bytecode_faces() {
     let v = android_next_value("[,1]").unwrap();
     assert_eq!("[null,1]", v.java_to_string());
     let v = android_next_value("{\"a\":{\"b\":[\"x/y\",null,true,2]}}").unwrap();
-    assert_eq!("{\"a\":{\"b\":[\"x\\/y\",null,true,2]}}", v.java_to_string());
+    assert_eq!(
+        "{\"a\":{\"b\":[\"x\\/y\",null,true,2]}}",
+        v.java_to_string()
+    );
 }
 
 #[test]
@@ -151,8 +159,14 @@ fn literal_radix_and_case_faces() {
     // readLiteral: null/true/false equalsIgnoreCase; 0x 十六进制去前缀,
     // 前导 0 八进制; '+' 前缀 parseLong 接受。
     assert_eq!(AndroidValue::Null, android_next_value("NULL").unwrap());
-    assert_eq!(AndroidValue::Bool(true), android_next_value("TrUe").unwrap());
-    assert_eq!(AndroidValue::Bool(false), android_next_value("FALSE").unwrap());
+    assert_eq!(
+        AndroidValue::Bool(true),
+        android_next_value("TrUe").unwrap()
+    );
+    assert_eq!(
+        AndroidValue::Bool(false),
+        android_next_value("FALSE").unwrap()
+    );
     assert_eq!(AndroidValue::Int(255), android_next_value("0xff").unwrap());
     assert_eq!(AndroidValue::Int(8), android_next_value("010").unwrap());
     assert_eq!(AndroidValue::Int(5), android_next_value("+5").unwrap());
@@ -262,7 +276,10 @@ fn hex_network_face_subnormal_overflow_and_long_mantissa() {
         AndroidValue::Double(d) => assert_eq!(1u64, d.to_bits(), "0x1p-1074 必须是 4.9E-324"),
         other => panic!("期望 Double(4.9E-324), 实际 {other:?}"),
     }
-    assert!(android_object("{\"a\":0x1p2147483648}").is_none(), "饱和指数必须整次拒绝");
+    assert!(
+        android_object("{\"a\":0x1p2147483648}").is_none(),
+        "饱和指数必须整次拒绝"
+    );
     assert!(android_object("{\"a\":0x1p999999999999}").is_none());
     let obj = android_object("{\"a\":0x1.0000000000000000000000000001p0}").expect("长尾数可解析");
     match &obj[0].1 {
@@ -270,6 +287,16 @@ fn hex_network_face_subnormal_overflow_and_long_mantissa() {
         other => panic!("期望 Double(1.0), 实际 {other:?}"),
     }
     // toString 网络面: 4.9E-324 与 1(整值收编)。
-    assert_eq!("{\"a\":4.9E-324}", android_next_value("{\"a\":0x1p-1074}").unwrap().java_to_string());
-    assert_eq!("{\"a\":1}", android_next_value("{\"a\":0x1.0000000000000000000000000001p0}").unwrap().java_to_string());
+    assert_eq!(
+        "{\"a\":4.9E-324}",
+        android_next_value("{\"a\":0x1p-1074}")
+            .unwrap()
+            .java_to_string()
+    );
+    assert_eq!(
+        "{\"a\":1}",
+        android_next_value("{\"a\":0x1.0000000000000000000000000001p0}")
+            .unwrap()
+            .java_to_string()
+    );
 }

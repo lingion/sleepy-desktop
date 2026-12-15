@@ -9,7 +9,10 @@ use sleepy_jw::parsers::xju::{confidence, generate, matched_features};
 use sleepy_jw::registry::{parser_for, select_best};
 
 fn fixture(path: &str) -> String {
-    let full = format!("{}/../../tests/fixtures/android/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!(
+        "{}/../../tests/fixtures/android/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("fixture {path}: {e}"))
 }
 
@@ -19,7 +22,10 @@ fn occurrences(courses: &[Course]) -> Vec<String> {
         for week in c.start_week..=c.end_week {
             if c.course_type == 0 || week % 2 == c.course_type % 2 {
                 for node in c.start_node..=c.end_node {
-                    out.push(format!("{}|{}|{}|{}|{node}|{week}", c.name, c.teacher, c.room, c.day));
+                    out.push(format!(
+                        "{}|{}|{}|{}|{node}|{week}",
+                        c.name, c.teacher, c.room, c.day
+                    ));
                 }
             }
         }
@@ -60,8 +66,18 @@ fn xju_dg_data_html_routes_through_registry_fallback_to_xju_parser() {
       <tr><td align="center">1</td><td></td><td>｛高等数学(1-16周)[教师：张三,地点：X101]｝</td><td></td><td></td><td></td><td></td><td></td></tr>
       </table></body></html>"#;
     let (courses, attempts) = select_best(source, None);
-    assert!(!courses.is_empty(), "应解析出课程, 实际 attempts={:?}", attempts.iter().map(|a| (&a.parser_name, a.course_count)).collect::<Vec<_>>());
-    let best = attempts.iter().filter(|a| a.course_count == courses.len()).max_by_key(|a| a.confidence);
+    assert!(
+        !courses.is_empty(),
+        "应解析出课程, 实际 attempts={:?}",
+        attempts
+            .iter()
+            .map(|a| (&a.parser_name, a.course_count))
+            .collect::<Vec<_>>()
+    );
+    let best = attempts
+        .iter()
+        .filter(|a| a.course_count == courses.len())
+        .max_by_key(|a| a.confidence);
     assert_eq!(Some("xju_post"), best.and_then(|a| a.ty.as_deref()));
     assert_eq!("高等数学", courses[0].name);
     assert_eq!(1, courses[0].day);
@@ -75,8 +91,14 @@ fn xju_source(raw: &str, span: &str) -> String {
 
 #[test]
 fn xju_independent_bracket_segments_preserve_teacher_room_and_parity() {
-    let html = xju_source("数学｛1-5周单[教师:甲,地点:A]、6-8周双[教师:乙,地点:B]｝", "1");
-    let mut expected: Vec<String> = [1, 3, 5].iter().map(|w| format!("数学|甲|A|7|1|{w}")).collect();
+    let html = xju_source(
+        "数学｛1-5周单[教师:甲,地点:A]、6-8周双[教师:乙,地点:B]｝",
+        "1",
+    );
+    let mut expected: Vec<String> = [1, 3, 5]
+        .iter()
+        .map(|w| format!("数学|甲|A|7|1|{w}"))
+        .collect();
     expected.extend([6, 8].iter().map(|w| format!("数学|乙|B|7|1|{w}")));
     expected.sort();
     assert_eq!(expected, occurrences(&generate(&html)));
@@ -140,7 +162,10 @@ fn registry_selects_xju_parser_for_fixture_without_declared_type() {
     let source = fixture("jw_fixtures/xju-postgraduate-dgdata.html");
     let (courses, attempts) = select_best(&source, None);
     assert!(!courses.is_empty());
-    let best = attempts.iter().filter(|a| a.course_count == courses.len()).max_by_key(|a| a.confidence);
+    let best = attempts
+        .iter()
+        .filter(|a| a.course_count == courses.len())
+        .max_by_key(|a| a.confidence);
     assert_eq!(Some("xju_post"), best.and_then(|a| a.ty.as_deref()));
 }
 
@@ -162,15 +187,25 @@ fn xju_fullwidth_semicolon_splits_multiple_courses_in_one_cell() {
 fn real_gwork_page_parses_courses_with_time_band_header_and_chinese_node_labels() {
     let html = fixture("jw_fixtures/xju-postgraduate-real-gwork.html");
     let courses = generate(&html);
-    assert!(courses.len() >= 3, "真实 Gwork 课表页应至少解析出 3 门课, 实得 {}", courses.len());
-    let gao = courses.iter().find(|c| c.name == "高级算法设计与分析1班").unwrap();
+    assert!(
+        courses.len() >= 3,
+        "真实 Gwork 课表页应至少解析出 3 门课, 实得 {}",
+        courses.len()
+    );
+    let gao = courses
+        .iter()
+        .find(|c| c.name == "高级算法设计与分析1班")
+        .unwrap();
     assert_eq!(3, gao.day);
     assert_eq!(3, gao.start_node);
     assert_eq!(4, gao.end_node);
     assert_eq!("孙冬璞", gao.teacher);
     assert_eq!(12, gao.start_week);
     assert_eq!(19, gao.end_week);
-    let gao2 = courses.iter().find(|c| c.name == "高级算法设计与分析1班" && c.day == 1 && c.start_node == 5).unwrap();
+    let gao2 = courses
+        .iter()
+        .find(|c| c.name == "高级算法设计与分析1班" && c.day == 1 && c.start_node == 5)
+        .unwrap();
     assert_eq!(6, gao2.end_node);
     assert_eq!("孙冬璞", gao2.teacher);
     let ml = courses.iter().find(|c| c.name == "机器学习1班").unwrap();
@@ -180,7 +215,10 @@ fn real_gwork_page_parses_courses_with_time_band_header_and_chinese_node_labels(
     assert_eq!("陈晨", ml.teacher);
     assert_eq!(3, ml.start_week);
     assert_eq!(10, ml.end_week);
-    let ml2 = courses.iter().find(|c| c.name == "机器学习1班" && c.day == 4 && c.start_node == 7).unwrap();
+    let ml2 = courses
+        .iter()
+        .find(|c| c.name == "机器学习1班" && c.day == 4 && c.start_node == 7)
+        .unwrap();
     assert_eq!(8, ml2.end_node);
     let cms = courses.iter().find(|c| c.name == "组合数学1班").unwrap();
     assert_eq!(2, cms.day);
@@ -189,7 +227,10 @@ fn real_gwork_page_parses_courses_with_time_band_header_and_chinese_node_labels(
     assert_eq!("高峻", cms.teacher);
     assert_eq!(4, cms.start_week);
     assert_eq!(11, cms.end_week);
-    let cms2 = courses.iter().find(|c| c.name == "组合数学1班" && c.day == 4 && c.start_node == 9).unwrap();
+    let cms2 = courses
+        .iter()
+        .find(|c| c.name == "组合数学1班" && c.day == 4 && c.start_node == 9)
+        .unwrap();
     assert_eq!(10, cms2.end_node);
     assert_eq!(4, cms2.start_week);
     assert_eq!(11, cms2.end_week);
@@ -209,5 +250,8 @@ fn xju_routes_and_confidence_follow_marker_semantics() {
     assert_eq!(0, confidence("<html>plain</html>"));
     assert_eq!(70, confidence("{}"));
     assert_eq!(90, confidence("<div>xju</div>"));
-    assert_eq!(vec!["marker=xju".to_string()], matched_features("<div>xju</div>"));
+    assert_eq!(
+        vec!["marker=xju".to_string()],
+        matched_features("<div>xju</div>")
+    );
 }

@@ -18,7 +18,9 @@ const KEYS: [&str; 4] = ["kcmc", "xq", "jcdm2", "zcs"];
 fn course_data(source: &str) -> Option<script_json::Literal> {
     if KEYS.iter().all(|k| source.contains(k)) {
         if let Some(literal) = script_json::find(source, |literal| {
-            let Value::Array(arr) = &literal.value else { return false };
+            let Value::Array(arr) = &literal.value else {
+                return false;
+            };
             arr.iter().any(|item| {
                 item.as_object()
                     .map(|row| KEYS.iter().all(|k| row.contains_key(*k)))
@@ -32,7 +34,11 @@ fn course_data(source: &str) -> Option<script_json::Literal> {
         return script_json::find(source, |literal| {
             let binding = literal.binding.as_deref().unwrap_or("");
             binding.rsplit('.').next().unwrap_or("") == "kbxx"
-                && literal.value.as_array().map(|a| a.is_empty()).unwrap_or(false)
+                && literal
+                    .value
+                    .as_array()
+                    .map(|a| a.is_empty())
+                    .unwrap_or(false)
         });
     }
     None
@@ -47,8 +53,12 @@ pub fn extract_kbxx_json(source: &str) -> Option<String> {
 }
 
 pub fn generate(source: &str) -> Vec<Course> {
-    let Some(literal) = course_data(source) else { return Vec::new() };
-    let Value::Array(arr) = &literal.value else { return Vec::new() };
+    let Some(literal) = course_data(source) else {
+        return Vec::new();
+    };
+    let Value::Array(arr) = &literal.value else {
+        return Vec::new();
+    };
     let mut result = Vec::new();
     for item in arr {
         let Some(o) = item.as_object() else { continue };
@@ -58,7 +68,9 @@ pub fn generate(source: &str) -> Vec<Course> {
         }
         let teacher = c::trim(&c::opt_string(o, "teaxms")).to_string();
         let room = c::trim(&c::opt_string(o, "jxcdmcs")).to_string();
-        let Some(day) = c::to_int(c::trim(&c::opt_string(o, "xq"))) else { continue };
+        let Some(day) = c::to_int(c::trim(&c::opt_string(o, "xq"))) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }

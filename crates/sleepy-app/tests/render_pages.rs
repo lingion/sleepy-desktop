@@ -110,21 +110,43 @@ mod today_page_fix {
         install_fonts(&ctx);
         let scheme = light_scheme();
         let m = model();
-        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(7, 0, 0)
+            .unwrap();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1200.0),
+            )),
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            show_today_page(ui, &scheme, &m, now, false, sleepy_app::render::pages::TodayContainer::Compact, |_| argb);
+            show_today_page(
+                ui,
+                &scheme,
+                &m,
+                now,
+                false,
+                sleepy_app::render::pages::TodayContainer::Compact,
+                |_| argb,
+            );
         });
         output.textures_delta.clear();
-        let mut rec = Rec { texts: Vec::new(), rects: Vec::new() };
+        let mut rec = Rec {
+            texts: Vec::new(),
+            rects: Vec::new(),
+        };
         for clipped in &output.shapes {
             match &clipped.shape {
                 Shape::Text(t) => {
                     let f = &t.galley.job.sections[0].format;
-                    rec.texts.push((t.galley.job.text.clone(), f.color, f.font_id.size, f.font_id.family.clone()));
+                    rec.texts.push((
+                        t.galley.job.text.clone(),
+                        f.color,
+                        f.font_id.size,
+                        f.font_id.family.clone(),
+                    ));
                 }
                 Shape::Rect(r) => rec.rects.push((r.fill, r.corner_radius.nw)),
                 _ => {}
@@ -137,14 +159,34 @@ mod today_page_fix {
     fn today_header_date_headline_28_day_title_16_topline_label_12() {
         let scheme = light_scheme();
         let rec = record(0xFFFFF8EB);
-        let date = rec.texts.iter().find(|(t, ..)| t == "12月7日").expect("date_long_format 日期");
-        assert!((date.2 - 28.0).abs() < 0.01, "日期 headlineMedium 28, 实际 {}", date.2);
+        let date = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "12月7日")
+            .expect("date_long_format 日期");
+        assert!(
+            (date.2 - 28.0).abs() < 0.01,
+            "日期 headlineMedium 28, 实际 {}",
+            date.2
+        );
         assert_eq!(date.1, scheme.on_surface, "日期色 onSurface");
         let day = rec.texts.iter().find(|(t, ..)| t == "周一").expect("星期");
-        assert!((day.2 - 16.0).abs() < 0.01, "星期 titleMedium 16, 实际 {}", day.2);
+        assert!(
+            (day.2 - 16.0).abs() < 0.01,
+            "星期 titleMedium 16, 实际 {}",
+            day.2
+        );
         assert_eq!(day.1, scheme.on_surface_variant, "星期色 onSurfaceVariant");
-        let top = rec.texts.iter().find(|(t, ..)| t == "今天").expect("顶行今天");
-        assert!((top.2 - 12.0).abs() < 0.01, "顶行 labelMedium 12, 实际 {}", top.2);
+        let top = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "今天")
+            .expect("顶行今天");
+        assert!(
+            (top.2 - 12.0).abs() < 0.01,
+            "顶行 labelMedium 12, 实际 {}",
+            top.2
+        );
     }
 
     #[test]
@@ -152,26 +194,53 @@ mod today_page_fix {
         let rec = record(DARK_ARGB);
         let dark_rgb = egui::Color32::from_rgb(0x30, 0x3F, 0x9F);
         let card = rec.rects.iter().find(|(f, _)| *f == dark_rgb);
-        assert!(card.is_some(), "卡底应为全不透明课色 background(bg), 不带小组件 alpha");
+        assert!(
+            card.is_some(),
+            "卡底应为全不透明课色 background(bg), 不带小组件 alpha"
+        );
     }
 
     #[test]
     fn today_card_texts_use_text_color_on_and_token_sizes() {
         let rec = record(DARK_ARGB);
         let white = egui::Color32::WHITE;
-        let name = rec.texts.iter().find(|(t, ..)| t == "高等数学").expect("课名");
+        let name = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "高等数学")
+            .expect("课名");
         assert_eq!(name.1, white, "深课色 fg 切白");
         assert!((name.2 - 16.0).abs() < 0.01, "课名 titleMedium 16");
         let node = rec.texts.iter().find(|(t, ..)| t == "1-2节").expect("节次");
         assert_eq!(node.1, white, "节次 fg");
         assert!((node.2 - 16.0).abs() < 0.01, "节次 titleMedium 16 Bold");
-        assert_eq!(node.3, egui::FontFamily::Name("NotoSansSC-Bold".into()), "节次 Bold 字族");
-        let meta = rec.texts.iter().find(|(t, ..)| t == "张三 · A101").expect("meta");
+        assert_eq!(
+            node.3,
+            egui::FontFamily::Name("NotoSansSC-Bold".into()),
+            "节次 Bold 字族"
+        );
+        let meta = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "张三 · A101")
+            .expect("meta");
         assert!((meta.2 - 12.0).abs() < 0.01, "meta bodySmall 12");
-        assert_eq!(meta.1.a(), (255.0f32 * 0.8).round() as u8, "meta fg@highContent");
-        let time = rec.texts.iter().find(|(t, ..)| t.contains(':') && t.contains('-')).expect("时间");
+        assert_eq!(
+            meta.1.a(),
+            (255.0f32 * 0.8).round() as u8,
+            "meta fg@highContent"
+        );
+        let time = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t.contains(':') && t.contains('-'))
+            .expect("时间");
         assert!((time.2 - 11.0).abs() < 0.01, "时间 labelSmall 11");
-        assert_eq!(time.1.a(), (255.0f32 * 0.8).round() as u8, "时间 fg@highContent");
+        assert_eq!(
+            time.1.a(),
+            (255.0f32 * 0.8).round() as u8,
+            "时间 fg@highContent"
+        );
     }
 
     #[test]
@@ -186,14 +255,28 @@ mod today_page_fix {
         install_fonts(&ctx);
         let scheme = dark_scheme();
         let m = model();
-        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(7, 0, 0)
+            .unwrap();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1200.0),
+            )),
             ..Default::default()
         };
         const LIGHT_CUSTOM: u32 = 0xFFFFF8EB; // 浅自定义课色, luminance > 0.5
         let mut output = ctx.run_ui(input, |ui| {
-            show_today_page(ui, &scheme, &m, now, true, sleepy_app::render::pages::TodayContainer::Compact, |_| LIGHT_CUSTOM);
+            show_today_page(
+                ui,
+                &scheme,
+                &m,
+                now,
+                true,
+                sleepy_app::render::pages::TodayContainer::Compact,
+                |_| LIGHT_CUSTOM,
+            );
         });
         output.textures_delta.clear();
         let mut name_color = None;
@@ -210,7 +293,10 @@ mod today_page_fix {
             egui::Color32::BLACK,
             "暗色主题+浅课色 fg 应切 BLACK(基线 isPaletteDark 随主题), 实际 {fg:?}"
         );
-        assert_ne!(fg, scheme.on_surface, "暗色 onSurface 为浅字, 浅底浅字不可读");
+        assert_ne!(
+            fg, scheme.on_surface,
+            "暗色 onSurface 为浅字, 浅底浅字不可读"
+        );
     }
 }
 
@@ -227,15 +313,23 @@ mod today_container_fix {
 
     fn model() -> sleepy_app::screens::today::model::TodayViewModel {
         let course = Course {
-            id: 1, day: 1, start_node: 1, step: 2, start_week: 1, end_week: 20,
+            id: 1,
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
             course_name: "高等数学".to_owned(),
             ..Course::default()
         };
         let input = TodayInput {
             today: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
             current_table: Some(TimeTable {
-                id: 1, name: "表".to_owned(), start_date: "2026-09-07".to_owned(),
-                max_week: 20, ..TimeTable::default()
+                id: 1,
+                name: "表".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
             }),
             current_week: 14,
             courses: vec![course],
@@ -251,27 +345,43 @@ mod today_container_fix {
         install_fonts(&ctx);
         let scheme = light_scheme();
         let m = model();
-        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(7, 0, 0)
+            .unwrap();
         let input = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1200.0),
+            )),
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
             show_today_page(ui, &scheme, &m, now, false, container, |_| 0xFF303F9F);
         });
         output.textures_delta.clear();
-        output.shapes.iter().find_map(|c| match &c.shape {
-            Shape::Text(t) if !t.galley.job.text.is_empty() => Some(t.pos),
-            _ => None,
-        }).expect("今日页首条文本")
+        output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if !t.galley.job.text.is_empty() => Some(t.pos),
+                _ => None,
+            })
+            .expect("今日页首条文本")
     }
 
     #[test]
     fn today_container_metrics_match_baseline_two_layouts() {
         // TodayScreen.kt:115-122: 四边 16 + 间距 16 + 底部导航余量;
         // CompactTodayPane :271-276: 水平 16 垂直 12 + 间距 12。
-        assert_eq!(TodayContainer::FullPage { nav_extra: 76.0 }.layout_metrics(), (16.0, 16.0, 76.0, 16.0));
-        assert_eq!(TodayContainer::Compact.layout_metrics(), (16.0, 12.0, 0.0, 12.0));
+        assert_eq!(
+            TodayContainer::FullPage { nav_extra: 76.0 }.layout_metrics(),
+            (16.0, 16.0, 76.0, 16.0)
+        );
+        assert_eq!(
+            TodayContainer::Compact.layout_metrics(),
+            (16.0, 12.0, 0.0, 12.0)
+        );
     }
 
     #[test]
@@ -280,9 +390,17 @@ mod today_container_fix {
         let compact = first_text_pos(TodayContainer::Compact);
         // 两布局左边距同为 16; 顶边距 16 vs 12 差 4dp(D7 缺陷值)。
         assert!((full.x - 16.0).abs() < 0.5, "整页左边距 16: {}", full.x);
-        assert!((compact.x - 16.0).abs() < 0.5, "紧凑左边距 16: {}", compact.x);
+        assert!(
+            (compact.x - 16.0).abs() < 0.5,
+            "紧凑左边距 16: {}",
+            compact.x
+        );
         assert!((full.y - 16.0).abs() < 0.5, "整页顶边距 16: {}", full.y);
-        assert!((compact.y - 12.0).abs() < 0.5, "紧凑顶边距 12: {}", compact.y);
+        assert!(
+            (compact.y - 12.0).abs() < 0.5,
+            "紧凑顶边距 12: {}",
+            compact.y
+        );
     }
 }
 
@@ -290,8 +408,10 @@ mod today_container_fix {
 
 mod week_view_page_fix {
     use chrono::NaiveDate;
-    use egui::{Context, Event, PointerButton, Modifiers, RawInput, Shape};
-    use sleepy_app::render::pages::{show_view_switcher, show_week_page, WeekPageAction, WeekPageContext};
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::render::pages::{
+        show_view_switcher, show_week_page, WeekPageAction, WeekPageContext,
+    };
     use sleepy_app::screens::schedule::topbar::ViewMode;
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::palette::light_scheme;
@@ -301,7 +421,12 @@ mod week_view_page_fix {
 
     fn course(id: i64, day: i32) -> Course {
         Course {
-            id, day, start_node: 1, step: 1, start_week: 1, end_week: 20,
+            id,
+            day,
+            start_node: 1,
+            step: 1,
+            start_week: 1,
+            end_week: 20,
             course_name: format!("课{id}"),
             ..Course::default()
         }
@@ -315,7 +440,10 @@ mod week_view_page_fix {
 
     fn base_input() -> RawInput {
         RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1200.0),
+            )),
             ..Default::default()
         }
     }
@@ -327,23 +455,48 @@ mod week_view_page_fix {
         let courses = [course(1, 1), course(2, 3)];
         let mut output = c.run_ui(base_input(), |ui| {
             show_week_page(
-                ui, &scheme, &courses, &[1, 2, 3], Some(TJ), &[],
-                1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373,
+                ui,
+                &scheme,
+                &courses,
+                &[1, 2, 3],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
             );
         });
         output.textures_delta.clear();
-        let texts: Vec<String> = output.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(texts.iter().any(|t| t == "周一"), "日头周一: {texts:?}");
         assert!(texts.iter().any(|t| t == "周三"), "日头周三");
         assert!(texts.iter().any(|t| t == "课1"), "LessonRow 课名独立文本");
         // node 模式侧栏 = shortNodeString "1-1节"(基线 :2517), 不是 "课名 · 时间" 拼串。
-        assert!(texts.iter().any(|t| t == "1-1节"), "node 侧栏节次串: {texts:?}");
-        assert!(!texts.iter().any(|t| t.contains(" · 08:00")), "禁旧拼串文案");
+        assert!(
+            texts.iter().any(|t| t == "1-1节"),
+            "node 侧栏节次串: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains(" · 08:00")),
+            "禁旧拼串文案"
+        );
         // WeekStrip 胶囊课数 chip(:2100 course_count_format)。
-        assert!(texts.iter().any(|t| t == "1 门"), "WeekStrip 课数 chip: {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == "1 门"),
+            "WeekStrip 课数 chip: {texts:?}"
+        );
     }
 
     #[test]
@@ -352,19 +505,41 @@ mod week_view_page_fix {
         let c = ctx();
         let scheme = light_scheme();
         let courses = [course(1, 1)];
-        let wctx = WeekPageContext { display_mode: "time".into(), ..Default::default() };
+        let wctx = WeekPageContext {
+            display_mode: "time".into(),
+            ..Default::default()
+        };
         let mut output = c.run_ui(base_input(), |ui| {
             show_week_page(
-                ui, &scheme, &courses, &[1], Some(TJ), &[],
-                1.0, 1.0, false, "days", false, false, &wctx, |_| 0xFFE57373,
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &wctx,
+                |_| 0xFFE57373,
             );
         });
         output.textures_delta.clear();
-        let texts: Vec<String> = output.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t.starts_with("08:00-\n")), "time 侧栏折行: {texts:?}");
+        let texts: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.starts_with("08:00-\n")),
+            "time 侧栏折行: {texts:?}"
+        );
     }
 
     #[test]
@@ -373,38 +548,118 @@ mod week_view_page_fix {
         let scheme = light_scheme();
         let courses = [course(7, 1)];
         let mut warm = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         warm.textures_delta.clear();
         let mut first = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         first.textures_delta.clear();
-        let pos = first.shapes.iter().find_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text.contains("课7") => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).expect("课程文本");
+        let pos = first
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.job.text.contains("课7") => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("课程文本");
         let press = RawInput {
             events: vec![
                 Event::PointerMoved(pos),
-                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::default(),
+                },
             ],
             ..base_input()
         };
         let mut mid = c.run_ui(press, |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         mid.textures_delta.clear();
         let release = RawInput {
-            events: vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() }],
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            }],
             ..base_input()
         };
         let mut clicked = None;
         let mut out = c.run_ui(release, |ui| {
-            clicked = show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            clicked = show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         out.textures_delta.clear();
-        assert_eq!(clicked, Some(WeekPageAction::OpenDetail(7)), "轻点发射详情出口");
+        assert_eq!(
+            clicked,
+            Some(WeekPageAction::OpenDetail(7)),
+            "轻点发射详情出口"
+        );
     }
 
     #[test]
@@ -421,18 +676,39 @@ mod week_view_page_fix {
             ..Default::default()
         };
         let mut out = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &wctx, |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1, 2],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &wctx,
+                |_| 0xFFE57373,
+            );
         });
         out.textures_delta.clear();
-        assert!(out.shapes.iter().any(|s| match &s.shape {
-            Shape::Rect(r) => r.fill == scheme.primary_container,
-            _ => false,
-        }), "今日胶囊 primaryContainer");
+        assert!(
+            out.shapes.iter().any(|s| match &s.shape {
+                Shape::Rect(r) => r.fill == scheme.primary_container,
+                _ => false,
+            }),
+            "今日胶囊 primaryContainer"
+        );
         // 日卡头部带今天后缀(:2331)。
-        assert!(out.shapes.iter().any(|s| match &s.shape {
-            Shape::Text(t) => t.galley.job.text == "周一 · 今天",
-            _ => false,
-        }), "日头今天后缀");
+        assert!(
+            out.shapes.iter().any(|s| match &s.shape {
+                Shape::Text(t) => t.galley.job.text == "周一 · 今天",
+                _ => false,
+            }),
+            "日头今天后缀"
+        );
     }
 
     #[test]
@@ -442,18 +718,43 @@ mod week_view_page_fix {
         let c = ctx();
         let scheme = light_scheme();
         let mut out = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &[], &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &[],
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         out.textures_delta.clear();
-        let texts: Vec<String> = out.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "无课程"), "空日文案已 trimStart: {texts:?}");
-        assert!(out.shapes.iter().any(|s| match &s.shape {
-            Shape::Rect(r) => r.fill == scheme.surface_container_low,
-            _ => false,
-        }), "空日卡 surfaceContainerLow");
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "无课程"),
+            "空日文案已 trimStart: {texts:?}"
+        );
+        assert!(
+            out.shapes.iter().any(|s| match &s.shape {
+                Shape::Rect(r) => r.fill == scheme.surface_container_low,
+                _ => false,
+            }),
+            "空日卡 surfaceContainerLow"
+        );
     }
 
     #[test]
@@ -467,27 +768,53 @@ mod week_view_page_fix {
         b.group_id = "gb".into();
         let courses = [a, b]; // 同 day 同 startNode/step → 冲突两栏
         let mut out = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         out.textures_delta.clear();
         let hairline = sleepy_app::theme::mode::alpha::HAIRLINE;
         let expect = egui::Color32::from_rgba_unmultiplied(
-            scheme.on_surface.r(), scheme.on_surface.g(), scheme.on_surface.b(),
+            scheme.on_surface.r(),
+            scheme.on_surface.g(),
+            scheme.on_surface.b(),
             (hairline * 255.0).round() as u8,
         );
-        assert!(out.shapes.iter().any(|s| match &s.shape {
-            Shape::LineSegment { stroke, .. } => {
-                (stroke.width - 0.5).abs() < 0.01
-                    && stroke.color == expect
-            }
-            _ => false,
-        }), "冲突栏 0.5dp 发丝竖线");
+        assert!(
+            out.shapes.iter().any(|s| match &s.shape {
+                Shape::LineSegment { stroke, .. } => {
+                    (stroke.width - 0.5).abs() < 0.01 && stroke.color == expect
+                }
+                _ => false,
+            }),
+            "冲突栏 0.5dp 发丝竖线"
+        );
         // 两门课名都上屏(不丢课)。
-        let texts: Vec<String> = out.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
-        assert!(texts.iter().any(|t| t == "课1") && texts.iter().any(|t| t == "课2"), "两栏课名均在: {texts:?}");
+        let texts: Vec<String> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "课1") && texts.iter().any(|t| t == "课2"),
+            "两栏课名均在: {texts:?}"
+        );
     }
 
     #[test]
@@ -502,36 +829,82 @@ mod week_view_page_fix {
             show_view_switcher(ui, &scheme, ViewMode::Cards, false);
         });
         out.textures_delta.clear();
-        let rects: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Rect(r) => Some(r),
-            _ => None,
-        }).collect();
-        let track = rects.iter().find(|r| {
-            r.fill == scheme.surface_container && r.corner_radius.nw == 14
-        }).unwrap_or_else(|| panic!("经典轨 surfaceContainer r14: {:?}", rects.iter().map(|r| (r.fill, r.corner_radius.nw, r.rect)).collect::<Vec<_>>()));
-        assert!((track.rect.height() - 44.0).abs() < 0.5, "经典槽高 44: {}", track.rect.height());
-        assert!((track.rect.min.x - 16.0).abs() < 0.5, "外层水平 16: {}", track.rect.min.x);
-        let thumb = rects.iter().find(|r| {
-            r.fill == scheme.secondary_container && r.corner_radius.nw == 12
-        }).expect("thumb secondaryContainer r12");
+        let rects: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) => Some(r),
+                _ => None,
+            })
+            .collect();
+        let track = rects
+            .iter()
+            .find(|r| r.fill == scheme.surface_container && r.corner_radius.nw == 14)
+            .unwrap_or_else(|| {
+                panic!(
+                    "经典轨 surfaceContainer r14: {:?}",
+                    rects
+                        .iter()
+                        .map(|r| (r.fill, r.corner_radius.nw, r.rect))
+                        .collect::<Vec<_>>()
+                )
+            });
+        assert!(
+            (track.rect.height() - 44.0).abs() < 0.5,
+            "经典槽高 44: {}",
+            track.rect.height()
+        );
+        assert!(
+            (track.rect.min.x - 16.0).abs() < 0.5,
+            "外层水平 16: {}",
+            track.rect.min.x
+        );
+        let thumb = rects
+            .iter()
+            .find(|r| r.fill == scheme.secondary_container && r.corner_radius.nw == 12)
+            .expect("thumb secondaryContainer r12");
         let inner_w = track.rect.width() - 8.0; // horizontalInset 4×2
-        assert!((thumb.rect.width() - inner_w / 2.0).abs() < 0.5, "thumb 宽 = 内宽/2");
+        assert!(
+            (thumb.rect.width() - inner_w / 2.0).abs() < 0.5,
+            "thumb 宽 = 内宽/2"
+        );
         // Cards 选中 = 第二段。
         let seg2_center = track.rect.min.x + 4.0 + inner_w * 0.75;
         assert!(
             (thumb.rect.center().x - seg2_center).abs() < 0.5,
-            "thumb 落第二段: thumb {} vs {}", thumb.rect.center().x, seg2_center
+            "thumb 落第二段: thumb {} vs {}",
+            thumb.rect.center().x,
+            seg2_center
         );
-        assert!((thumb.rect.height() - (44.0 - 8.0)).abs() < 0.5, "thumb 高 = 44-2×4");
+        assert!(
+            (thumb.rect.height() - (44.0 - 8.0)).abs() < 0.5,
+            "thumb 高 = 44-2×4"
+        );
         // 字色: 选中(网格) onSecondaryContainer, 未选(周视图) onSurfaceVariant。
-        let texts: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t),
-            _ => None,
-        }).collect();
-        let full = texts.iter().find(|t| t.galley.job.text == "周视图").expect("Full 标签");
-        let cards = texts.iter().find(|t| t.galley.job.text == "网格").expect("Cards 标签");
-        assert_eq!(full.galley.job.sections[0].format.color, scheme.on_surface_variant);
-        assert_eq!(cards.galley.job.sections[0].format.color, scheme.on_secondary_container);
+        let texts: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        let full = texts
+            .iter()
+            .find(|t| t.galley.job.text == "周视图")
+            .expect("Full 标签");
+        let cards = texts
+            .iter()
+            .find(|t| t.galley.job.text == "网格")
+            .expect("Cards 标签");
+        assert_eq!(
+            full.galley.job.sections[0].format.color,
+            scheme.on_surface_variant
+        );
+        assert_eq!(
+            cards.galley.job.sections[0].format.color,
+            scheme.on_secondary_container
+        );
     }
 
     #[test]
@@ -545,21 +918,47 @@ mod week_view_page_fix {
             show_view_switcher(ui, &scheme, ViewMode::Full, true);
         });
         out.textures_delta.clear();
-        let rects: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Rect(r) => Some(r),
-            _ => None,
-        }).collect();
-        let track = rects.iter().find(|r| r.fill == scheme.surface_container_high)
-            .unwrap_or_else(|| panic!("玻璃轨 surfaceContainerHigh: {:?}", rects.iter().map(|r| r.fill).collect::<Vec<_>>()));
-        assert!(track.rect.height() >= 31.5 && track.rect.height() <= 32.5, "光学档 32: {}", track.rect.height());
-        assert!(track.corner_radius.nw >= (track.rect.height() / 2.0) as u8, "胶囊圆角 50%");
-        let thumb = rects.iter().find(|r| r.fill == scheme.secondary_container)
+        let rects: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) => Some(r),
+                _ => None,
+            })
+            .collect();
+        let track = rects
+            .iter()
+            .find(|r| r.fill == scheme.surface_container_high)
+            .unwrap_or_else(|| {
+                panic!(
+                    "玻璃轨 surfaceContainerHigh: {:?}",
+                    rects.iter().map(|r| r.fill).collect::<Vec<_>>()
+                )
+            });
+        assert!(
+            track.rect.height() >= 31.5 && track.rect.height() <= 32.5,
+            "光学档 32: {}",
+            track.rect.height()
+        );
+        assert!(
+            track.corner_radius.nw >= (track.rect.height() / 2.0) as u8,
+            "胶囊圆角 50%"
+        );
+        let thumb = rects
+            .iter()
+            .find(|r| r.fill == scheme.secondary_container)
             .expect("玻璃 thumb secondaryContainer");
         // horizontalInset 0 → thumb 宽 = 轨宽/2, lensInset 2 → 宽再收 4。
         assert!((thumb.rect.width() - (track.rect.width() / 2.0 - 4.0)).abs() < 0.5);
-        assert!((thumb.rect.height() - (track.rect.height() - 4.0)).abs() < 0.5, "verticalInset 2×2");
+        assert!(
+            (thumb.rect.height() - (track.rect.height() - 4.0)).abs() < 0.5,
+            "verticalInset 2×2"
+        );
         let seg1_center = track.rect.min.x + track.rect.width() * 0.25;
-        assert!((thumb.rect.center().x - seg1_center).abs() < 0.5, "Full 选中第一段");
+        assert!(
+            (thumb.rect.center().x - seg1_center).abs() < 0.5,
+            "Full 选中第一段"
+        );
     }
 
     #[test]
@@ -571,58 +970,128 @@ mod week_view_page_fix {
         let scheme = light_scheme();
         let courses = [course(1, 1)];
         let mut two = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, true, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1, 2],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                true,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         two.textures_delta.clear();
         // 日头有多处(WeekStrip 居中 + 日卡左对齐); 日卡日头 x = 外层12+栏内10+卡内10。
-        let xs_two: Vec<f32> = two.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
-            _ => None,
-        }).collect();
-        assert!(xs_two.iter().any(|x| (x - 32.0).abs() < 0.5), "两栏日卡日头 x=12+10+10: {xs_two:?}");
+        let xs_two: Vec<f32> = two
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            xs_two.iter().any(|x| (x - 32.0).abs() < 0.5),
+            "两栏日卡日头 x=12+10+10: {xs_two:?}"
+        );
 
         let mut one = c.run_ui(base_input(), |ui| {
-            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, &WeekPageContext::default(), |_| 0xFFE57373);
+            show_week_page(
+                ui,
+                &scheme,
+                &courses,
+                &[1],
+                Some(TJ),
+                &[],
+                1.0,
+                1.0,
+                false,
+                "days",
+                false,
+                false,
+                &WeekPageContext::default(),
+                |_| 0xFFE57373,
+            );
         });
         one.textures_delta.clear();
-        let xs_one: Vec<f32> = one.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
-            _ => None,
-        }).collect();
-        assert!(xs_one.iter().any(|x| (x - 22.0).abs() < 0.5), "单栏日卡日头 x=12+10: {xs_one:?}");
+        let xs_one: Vec<f32> = one
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            xs_one.iter().any(|x| (x - 22.0).abs() < 0.5),
+            "单栏日卡日头 x=12+10: {xs_one:?}"
+        );
     }
 
     #[test]
     fn view_switcher_paints_two_labels_and_emits_switch() {
         let c = ctx();
-        let mut first = c.run_ui(base_input(), |ui| { show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
+        let mut first = c.run_ui(base_input(), |ui| {
+            show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false);
+        });
         first.textures_delta.clear();
-        let texts: Vec<String> = first.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Text(t) => Some(t.galley.job.text.clone()),
-            _ => None,
-        }).collect();
+        let texts: Vec<String> = first
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
         assert!(texts.iter().any(|t| t == "周视图"), "Full 标签: {texts:?}");
         assert!(texts.iter().any(|t| t == "网格"), "Cards 标签");
         // 点 Full → 返回 Full(会话态切换, 宿主不写 prefs)。
-        let pos = first.shapes.iter().find_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text == "周视图" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).unwrap();
+        let pos = first
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.job.text == "周视图" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap();
         let press = RawInput {
             events: vec![
                 Event::PointerMoved(pos),
-                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::default(),
+                },
             ],
             ..base_input()
         };
-        let mut mid = c.run_ui(press, |ui| { show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
+        let mut mid = c.run_ui(press, |ui| {
+            show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false);
+        });
         mid.textures_delta.clear();
         let release = RawInput {
-            events: vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() }],
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            }],
             ..base_input()
         };
         let mut picked = None;
-        let mut out = c.run_ui(release, |ui| { picked = show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false); });
+        let mut out = c.run_ui(release, |ui| {
+            picked = show_view_switcher(ui, &light_scheme(), ViewMode::Cards, false);
+        });
         out.textures_delta.clear();
         assert_eq!(picked, Some(ViewMode::Full));
     }

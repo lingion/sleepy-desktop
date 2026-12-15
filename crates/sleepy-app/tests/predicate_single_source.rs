@@ -34,5 +34,11 @@ fn agenda_table_name_trim_uses_jdk_divergent_codepoints() {
     }];
     let summary = sleepy_app::desktop::agenda::build_daily_schedule_summary(&tables);
     assert_eq!(1, summary.entries.len());
-    assert_eq!("课表\u{0085}", summary.entries[0].table.name.trim_matches(format::kotlin_char_is_whitespace));
+    assert_eq!(
+        "课表\u{0085}",
+        summary.entries[0]
+            .table
+            .name
+            .trim_matches(format::kotlin_char_is_whitespace)
+    );
 }

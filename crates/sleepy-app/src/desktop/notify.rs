@@ -106,7 +106,9 @@ pub fn before_class_notification<S: PrefsStore>(
         if fields.contains("room") && !crate::theme::course_color::kotlin_is_blank(&extras.room) {
             parts.push(room_str.clone());
         }
-        if fields.contains("teacher") && !crate::theme::course_color::kotlin_is_blank(&extras.teacher) {
+        if fields.contains("teacher")
+            && !crate::theme::course_color::kotlin_is_blank(&extras.teacher)
+        {
             parts.push(extras.teacher.clone());
         }
         if parts.is_empty() {
@@ -153,7 +155,11 @@ pub fn daily_summary_notification(
     if suppressed {
         return None;
     }
-    let id = if is_tomorrow_preview { NOTIFY_TOMORROW_DAILY } else { NOTIFY_DAILY };
+    let id = if is_tomorrow_preview {
+        NOTIFY_TOMORROW_DAILY
+    } else {
+        NOTIFY_DAILY
+    };
     let relative_day = (agenda.date - notification_date).num_days();
     if agenda.items.is_empty() {
         let title = match relative_day {
@@ -186,7 +192,11 @@ pub fn daily_summary_notification(
     if !sources.is_empty() {
         lines.push(format!("{} 张课表", agenda.table_count()));
     }
-    lines.extend(visible.iter().map(|item| item.notification_line(UNKNOWN_TIME, UNKNOWN_ROOM, &sources)));
+    lines.extend(
+        visible
+            .iter()
+            .map(|item| item.notification_line(UNKNOWN_TIME, UNKNOWN_ROOM, &sources)),
+    );
     if remaining > 0 {
         lines.push(format!("另有 {remaining} 次课"));
     }

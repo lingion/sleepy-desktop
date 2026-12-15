@@ -36,10 +36,8 @@ fn schedule_conflict_time_domain_merges_fractional_clock_courses() {
     // effectiveCourseTime 归一后仍可解析, 双可解析 → 时间域并成一区(1 行), 不落入混域不并簇。
     let a = own(1, 1, 1, "10:00:00.5", "11:00:00.5");
     let b = own(2, 1, 1, "10:30", "11:30");
-    let rows = sleepy_app::screens::schedule::conflict::week_lane_rows(
-        &[a, b],
-        Some(DEFAULT_TIME_JSON),
-    );
+    let rows =
+        sleepy_app::screens::schedule::conflict::week_lane_rows(&[a, b], Some(DEFAULT_TIME_JSON));
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].courses.len(), 2);
 }
@@ -58,12 +56,24 @@ fn fixed_window_course_minutes_truncate_fractional_seconds_per_baseline_quirk() 
     use sleepy_app::widgets::fixed_window::course_start_end_min;
     // 基线 parseFlexibleLocalTime 秒段解析失败归 0: 小数秒与坏尾一律截成整秒, 原样保留。
     let fractional = own(1, 1, 2, "08:00:00.5", "09:40:00.5");
-    assert_eq!(course_start_end_min(&fractional, Some(DEFAULT_TIME_JSON)), Some((480, 580)));
+    assert_eq!(
+        course_start_end_min(&fractional, Some(DEFAULT_TIME_JSON)),
+        Some((480, 580))
+    );
     let bad_tail = own(2, 1, 2, "08:00:00.5x", "09:40");
-    assert_eq!(course_start_end_min(&bad_tail, Some(DEFAULT_TIME_JSON)), Some((480, 580)));
+    assert_eq!(
+        course_start_end_min(&bad_tail, Some(DEFAULT_TIME_JSON)),
+        Some((480, 580))
+    );
     // 标准课(非自带时间)走节点时间表, 与钟面无关。
-    let standard = Course { own_time: false, ..own(3, 1, 1, "", "") };
-    assert_eq!(course_start_end_min(&standard, Some(DEFAULT_TIME_JSON)), Some((480, 525)));
+    let standard = Course {
+        own_time: false,
+        ..own(3, 1, 1, "", "")
+    };
+    assert_eq!(
+        course_start_end_min(&standard, Some(DEFAULT_TIME_JSON)),
+        Some((480, 525))
+    );
 }
 
 #[test]

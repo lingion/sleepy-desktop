@@ -7,19 +7,51 @@ use sleepy_jw::course::Course;
 use sleepy_jw::draft::{JwImportDraftCodec, JwImportDraftSnapshot};
 use sleepy_jw::registry::{parser_for, select_best};
 
-fn typed(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32) -> Course {
+fn typed(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+) -> Course {
     let mut value = Course::new(name, room, teacher, day, sn, en, sw, ew);
     value.course_type = ty;
     value
 }
 
-fn noted(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, note: &str) -> Course {
+fn noted(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    note: &str,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.note = note.into();
     value
 }
 
-fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, sw: i32, ew: i32, ty: i32, credit: f32) -> Course {
+fn credited(
+    name: &str,
+    room: &str,
+    teacher: &str,
+    day: i32,
+    sn: i32,
+    en: i32,
+    sw: i32,
+    ew: i32,
+    ty: i32,
+    credit: f32,
+) -> Course {
     let mut value = typed(name, room, teacher, day, sn, en, sw, ew, ty);
     value.credit = credit;
     value
@@ -27,7 +59,11 @@ fn credited(name: &str, room: &str, teacher: &str, day: i32, sn: i32, en: i32, s
 
 fn imported(ty: &str, source: &str) -> Vec<Course> {
     let out = parser_for(ty, source).unwrap();
-    assert_eq!(out.courses, select_best(source, Some(ty)).0, "selectBest {ty}");
+    assert_eq!(
+        out.courses,
+        select_best(source, Some(ty)).0,
+        "selectBest {ty}"
+    );
     let snapshot = JwImportDraftSnapshot {
         school: sleepy_jw::catalog::School {
             sort_key: "T".into(),
@@ -40,7 +76,9 @@ fn imported(ty: &str, source: &str) -> Vec<Course> {
     };
     assert_eq!(
         out.courses,
-        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot)).unwrap().courses
+        JwImportDraftCodec::from_json(&JwImportDraftCodec::to_json(&snapshot))
+            .unwrap()
+            .courses
     );
     out.courses
 }
@@ -62,7 +100,10 @@ fn uic(rows: &str) -> String {
 }
 
 fn uic_row(name: &str, day: usize) -> String {
-    format!("<tr>{}<td>{name}<br>A</td></tr>", "<td></td>".repeat(day - 1))
+    format!(
+        "<tr>{}<td>{name}<br>A</td></tr>",
+        "<td></td>".repeat(day - 1)
+    )
 }
 
 fn cityu(rows: &str) -> String {
@@ -144,7 +185,12 @@ fn sustech_resource_guard_keeps_the_boundary_and_good_rows() {
 
 #[test]
 fn uic_keeps_physical_rows_sunday_and_teacher_lookup() {
-    let source = uic(&format!("{}{}{}", "<tr></tr>".repeat(30), uic_row("离散数学", 7), uic_row("离散数学", 1)));
+    let source = uic(&format!(
+        "{}{}{}",
+        "<tr></tr>".repeat(30),
+        uic_row("离散数学", 7),
+        uic_row("离散数学", 1)
+    ));
     assert_eq!(
         vec![
             typed("离散数学", "A", "王老师", 7, 31, 31, 1, 20, 0),
@@ -156,7 +202,11 @@ fn uic_keeps_physical_rows_sunday_and_teacher_lookup() {
 
 #[test]
 fn uic_resource_guard_keeps_the_last_supported_row() {
-    let source = uic(&format!("{}{}", "<tr></tr>".repeat(365), uic_row("离散数学", 2).repeat(2)));
+    let source = uic(&format!(
+        "{}{}",
+        "<tr></tr>".repeat(365),
+        uic_row("离散数学", 2).repeat(2)
+    ));
     assert_eq!(
         vec![typed("离散数学", "A", "王老师", 2, 366, 366, 1, 20, 0)],
         imported("uic", &source)
@@ -310,7 +360,18 @@ fn cityu_recovers_weekday_after_row_spans() {
 fn stu_decodes_sunday_letters_credit_and_parity() {
     let source = "<table id=\"DataGrid1\"><tr class=\"DGHeaderStyle\"><td>表头</td></tr><tr><td>1</td><td>[CS101]离散数学</td><td>2.5</td><td>王老师</td><td>理科楼201</td><td>2-16</td><td>AB双</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr class=\"DGFooterStyle\"><td>页脚</td></tr></table>";
     assert_eq!(
-        vec![credited("离散数学", "理科楼201", "王老师", 7, 11, 12, 2, 16, 2, 2.5)],
+        vec![credited(
+            "离散数学",
+            "理科楼201",
+            "王老师",
+            7,
+            11,
+            12,
+            2,
+            16,
+            2,
+            2.5
+        )],
         imported("stu", source)
     );
 }
@@ -371,13 +432,18 @@ fn sustech_rejects_invalid_days_sections_and_weeks() {
     ];
     for (key, text) in arrangements {
         let source = format!("[{{\"KEY\":\"{key}\",\"SKSJ\":\"{text}\"}}]");
-        assert_eq!(Vec::<Course>::new(), imported("sustech", &source), "{key} {text}");
+        assert_eq!(
+            Vec::<Course>::new(),
+            imported("sustech", &source),
+            "{key} {text}"
+        );
     }
 }
 
 #[test]
 fn sustech_high_sections_survive_declared_selection_import_and_draft() {
-    let source = "[{\"KEY\":\"xq7_jc1\",\"SKSJ\":\"离散数学[王老师][教学班-01][2-8双周][A][第30-31节]\"}]";
+    let source =
+        "[{\"KEY\":\"xq7_jc1\",\"SKSJ\":\"离散数学[王老师][教学班-01][2-8双周][A][第30-31节]\"}]";
     assert_eq!(
         vec![noted("离散数学", "A", "王老师", 7, 30, 31, 2, 8, 2, "01")],
         imported("sustech", source)
@@ -393,7 +459,10 @@ fn hniu_confidence_and_features_override_follows_bordercolordark_anchor() {
     let anchored = "<table bordercolordark=\"#FFFFFF\"><tbody><tr><td align=\"center\">时间</td><td valign=\"top\">离散数学<br>王老师 [1-4,6周][3-4节]<br>理科楼201</td></tr></tbody></table>";
     let out = parser_for("hniu", anchored).unwrap();
     assert_eq!(100, out.confidence, "锚命中必须 100 而非基类 0");
-    assert_eq!(vec!["bordercolordark=#FFFFFF".to_string()], out.matched_features);
+    assert_eq!(
+        vec!["bordercolordark=#FFFFFF".to_string()],
+        out.matched_features
+    );
     assert!(!out.courses.is_empty(), "generate 委托不变仍产课");
     // 大小写不敏感: lowercase 比较。
     let lower = anchored.replace("#FFFFFF", "#ffffff");
@@ -413,10 +482,20 @@ fn hniu_hundred_confidence_wins_select_best_competition() {
     let anchored = "<table bordercolordark=\"#FFFFFF\"><tbody><tr><td align=\"center\">时间</td><td valign=\"top\">离散数学<br>王老师 [1-4,6周][3-4节]<br>理科楼201</td></tr></tbody></table>";
     // 无声明竞争面: hniu 100 分强证据必须赢过其余候选(基类族 0 分)。
     let (best, attempts) = select_best(anchored, None);
-    let hniu_attempt = attempts.iter().find(|a| a.ty.as_deref() == Some("hniu")).unwrap();
+    let hniu_attempt = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("hniu"))
+        .unwrap();
     assert_eq!(100, hniu_attempt.confidence);
-    assert_eq!(vec!["bordercolordark=#FFFFFF".to_string()], hniu_attempt.matched_features);
-    assert_eq!(parser_for("hniu", anchored).unwrap().courses, best, "100 分应胜出竞争");
+    assert_eq!(
+        vec!["bordercolordark=#FFFFFF".to_string()],
+        hniu_attempt.matched_features
+    );
+    assert_eq!(
+        parser_for("hniu", anchored).unwrap().courses,
+        best,
+        "100 分应胜出竞争"
+    );
     // 声明 hniu 时结果一致。
     assert_eq!(best, select_best(anchored, Some("hniu")).0);
 }

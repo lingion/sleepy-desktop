@@ -35,7 +35,9 @@ pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
     let start = parse_date(Some(&c::opt_string(&root, "startDate")))
         .ok_or_else(|| err("缺少有效的开学日期"))?;
     let monday = monday_of(start);
-    let Some(rows) = c::opt_array(&root, "rows") else { return Ok(Vec::new()) };
+    let Some(rows) = c::opt_array(&root, "rows") else {
+        return Ok(Vec::new());
+    };
     let mut out: Vec<Course> = Vec::new();
     for row in rows {
         let Some(row) = row.as_object() else { continue };
@@ -50,10 +52,16 @@ pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
             continue;
         }
         let week = (days / 7 + 1) as i32;
-        let Some(block_raw) = row.get("JC").and_then(Value::as_str) else { continue };
+        let Some(block_raw) = row.get("JC").and_then(Value::as_str) else {
+            continue;
+        };
         let before = block_raw.split('@').next().unwrap_or("");
-        let Some(block) = c::to_int(c::trim(before)) else { continue };
-        let Some((first, last)) = explicit_schedule_pair(block) else { continue };
+        let Some(block) = c::to_int(c::trim(before)) else {
+            continue;
+        };
+        let Some((first, last)) = explicit_schedule_pair(block) else {
+            continue;
+        };
         let credit = row
             .get("XF")
             .map(|v| c::to_float(&orgjson::value_to_string(v)))
@@ -87,7 +95,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 
 /// confidence(:33)。
 pub fn confidence(source: &str) -> i32 {
-    if source.contains("\"startDate\"") && source.contains("\"SKRQ\"") { 100 } else { 0 }
+    if source.contains("\"startDate\"") && source.contains("\"SKRQ\"") {
+        100
+    } else {
+        0
+    }
 }
 
 /// matchedFeatures(:34)。

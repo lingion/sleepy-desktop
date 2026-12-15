@@ -28,8 +28,14 @@ fn role_mapping_is_one_to_one_no_invented_colors() {
     assert_eq!(v.selection.stroke.color, scheme.on_secondary_container);
     assert_eq!(v.error_fg_color, scheme.error);
     assert_eq!(v.widgets.noninteractive.bg_fill, scheme.surface_container);
-    assert_eq!(v.widgets.noninteractive.bg_stroke.color, scheme.outline_variant);
-    assert_eq!(v.widgets.noninteractive.fg_stroke.color, scheme.on_surface_variant);
+    assert_eq!(
+        v.widgets.noninteractive.bg_stroke.color,
+        scheme.outline_variant
+    );
+    assert_eq!(
+        v.widgets.noninteractive.fg_stroke.color,
+        scheme.on_surface_variant
+    );
     assert_eq!(v.widgets.inactive.bg_fill, scheme.surface_container_highest);
     assert_eq!(v.widgets.hovered.bg_fill, scheme.surface_container_high);
     assert_eq!(v.widgets.active.bg_fill, scheme.secondary_container);

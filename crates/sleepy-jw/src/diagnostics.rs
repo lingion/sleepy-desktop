@@ -24,31 +24,47 @@ pub struct DiagFullResult {
 
 /// 老正方通用"登录态失效"硬指纹(:75-77) — 整段 script 只含
 /// (window.)(parent|top).location(.href)?='logout.aspx' 一条即判。
-pub const LOGOUT_REDIRECT_PATTERN: &str =
-    r#"(?is)<script[^>]*>\s*(?:window\.)?(?:parent|top)\.location(?:\.href)?\s*=\s*['"]logout\.aspx['"]\s*;?\s*</script>"#;
+pub const LOGOUT_REDIRECT_PATTERN: &str = r#"(?is)<script[^>]*>\s*(?:window\.)?(?:parent|top)\.location(?:\.href)?\s*=\s*['"]logout\.aspx['"]\s*;?\s*</script>"#;
 
 /// JwParseDiagnostics.classify(:83-237)。html 空白对位 require 抛
 /// IllegalArgumentException(此处 panic); url 基线签名携带但正文未消费。
-pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempted: &[ParserAttempt]) -> DiagFullResult {
+pub fn classify(
+    html: &str,
+    _url: &str,
+    school: Option<&School>,
+    parsers_attempted: &[ParserAttempt],
+) -> DiagFullResult {
     assert!(!c::is_blank(html), "html 不能为空");
     let doc = Html::parse_document(html);
-    let body_text = crate::html::select_first(&doc, "body").map(c::text).unwrap_or_default();
+    let body_text = crate::html::select_first(&doc, "body")
+        .map(c::text)
+        .unwrap_or_default();
     let mut matched: Vec<String> = Vec::new();
-    let result = |category: DiagCategory, matched: Vec<String>, user_message: String| DiagFullResult {
-        category,
-        attempts: parsers_attempted.to_vec(),
-        matched_features: matched,
-        course_count: 0,
-        user_message,
-    };
+    let result =
+        |category: DiagCategory, matched: Vec<String>, user_message: String| DiagFullResult {
+            category,
+            attempts: parsers_attempted.to_vec(),
+            matched_features: matched,
+            course_count: 0,
+            user_message,
+        };
 
     // 1) 会话过期 / 登录页
     let login_markers: &[(&str, &str)] = &[
         ("logout-redirect", LOGOUT_REDIRECT_PATTERN),
         ("login_slogin", r"login_slogin|csrfToken|csrftoken"),
-        ("登录", r"用户登录|请输入密码|请输入账号|登录系统|统一身份认证登录|请重新登录"),
-        ("captcha", r"kaptcha|verifycode|RANDOMCODE|输入验证码|CheckCode"),
-        ("logon", r"Logon\.do\?method=logon|/jsxsd/xk/LoginToXk|Logon\.do"),
+        (
+            "登录",
+            r"用户登录|请输入密码|请输入账号|登录系统|统一身份认证登录|请重新登录",
+        ),
+        (
+            "captcha",
+            r"kaptcha|verifycode|RANDOMCODE|输入验证码|CheckCode",
+        ),
+        (
+            "logon",
+            r"Logon\.do\?method=logon|/jsxsd/xk/LoginToXk|Logon\.do",
+        ),
         ("cas", r"iaaa\.pku\.edu\.cn|/cas/login|casAuth"),
         ("viewstate", r"__VIEWSTATE|ASP\.NET_SessionId"),
     ];
@@ -66,7 +82,9 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
     let form_lower = form_action.to_lowercase();
     let looks_like_login = login_hit
         || (!c::is_blank(&form_action)
-            && (form_lower.contains("login") || form_lower.contains("logon") || form_lower.contains("slogin"))
+            && (form_lower.contains("login")
+                || form_lower.contains("logon")
+                || form_lower.contains("slogin"))
             && !form_lower.contains("xskbcx")
             && !form_lower.contains("xskb"));
     if looks_like_login {
@@ -82,16 +100,27 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
 
     // 1.5) 可信空课表声明 — 优先于容器缺失判定
     let empty_semester_markers = [
-        "暂无课表", "暂无课程", "本学期暂无", "本学期无课",
-        "尚未产生课表数据", "本学期暂无课表数据", "未查询到课表",
-        "没有可选的课程", "未排课",
+        "暂无课表",
+        "暂无课程",
+        "本学期暂无",
+        "本学期无课",
+        "尚未产生课表数据",
+        "本学期暂无课表数据",
+        "未查询到课表",
+        "没有可选的课程",
+        "未排课",
     ];
-    if let Some(empty_hit) = empty_semester_markers.iter().find(|m| body_text.contains(*m)) {
+    if let Some(empty_hit) = empty_semester_markers
+        .iter()
+        .find(|m| body_text.contains(*m))
+    {
         matched.push(empty_hit.to_string());
         return result(
             DiagCategory::EmptySemester,
             matched.clone(),
-            format!("页面声明本学期暂无课程：\"{empty_hit}\"。请确认已选对学期，或下学期开学后再导入"),
+            format!(
+                "页面声明本学期暂无课程：\"{empty_hit}\"。请确认已选对学期，或下学期开学后再导入"
+            ),
         );
     }
 
@@ -127,8 +156,14 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
     matched.extend(container_hits.iter().cloned());
 
     // 3) 有容器但组头无逐节行头(纯 JSON 协议 kbList/dateList/kbxx 不做行头检查)
-    let has_node_header = c::java_regex(r"第\s*[一二三四五六七八九十0-9]+\s*节").is_match(&body_text).unwrap_or(false);
-    if !has_node_header && container_hits.iter().any(|h| h != "kbList" && h != "dateList" && h != "kbxx") {
+    let has_node_header = c::java_regex(r"第\s*[一二三四五六七八九十0-9]+\s*节")
+        .is_match(&body_text)
+        .unwrap_or(false);
+    if !has_node_header
+        && container_hits
+            .iter()
+            .any(|h| h != "kbList" && h != "dateList" && h != "kbxx")
+    {
         return result(
             DiagCategory::HeaderNoNode,
             matched.clone(),
@@ -142,7 +177,8 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
     }
 
     // 4) 容器在但课程格 <img> — 图片课表
-    let img_in_table = crate::html::select(&doc, "table img").len() + crate::html::select(&doc, "td img").len();
+    let img_in_table =
+        crate::html::select(&doc, "table img").len() + crate::html::select(&doc, "td img").len();
     let img_with_long_alt = crate::html::select(&doc, "img")
         .iter()
         .filter(|img| img.value().attr("alt").unwrap_or("").encode_utf16().count() >= 3)
@@ -164,7 +200,9 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
     let expected_family: Option<&[&str]> = match school_type {
         Some("zf") | Some("zf_1") => Some(&["id=Table1"]),
         Some("zf_new") => Some(&["kbList", "kbgrid", "kblist"]),
-        Some("qz") | Some("qz_crazy") | Some("qz_br") | Some("qz_with_node") | Some("qz_old") => Some(&["id=kbtable"]),
+        Some("qz") | Some("qz_crazy") | Some("qz_br") | Some("qz_with_node") | Some("qz_old") => {
+            Some(&["id=kbtable"])
+        }
         Some("urp_new") => Some(&["dateList"]),
         Some("urp") => Some(&["displayTag"]),
         Some("cf") => Some(&["kbxx"]),
@@ -189,7 +227,12 @@ pub fn classify(html: &str, _url: &str, school: Option<&School>, parsers_attempt
     }
 
     // 7) 兜底
-    let diag_features: String = matched.iter().take(5).cloned().collect::<Vec<_>>().join("/");
+    let diag_features: String = matched
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("/");
     result(
         DiagCategory::UnknownEmpty,
         matched.clone(),

@@ -40,7 +40,10 @@ impl AutostartBackend for FakeBackend {
 fn enabling_when_already_enabled_is_a_noop() {
     let b = FakeBackend::default();
     *b.enabled.borrow_mut() = true;
-    assert_eq!(AutostartOutcome::AlreadyEnabled, sync_autostart(&b, true).unwrap());
+    assert_eq!(
+        AutostartOutcome::AlreadyEnabled,
+        sync_autostart(&b, true).unwrap()
+    );
     assert_eq!(0, *b.enable_calls.borrow());
 }
 
@@ -56,7 +59,10 @@ fn enabling_when_disabled_calls_enable_once() {
 fn disabling_when_enabled_calls_disable_once() {
     let b = FakeBackend::default();
     *b.enabled.borrow_mut() = true;
-    assert_eq!(AutostartOutcome::Disabled, sync_autostart(&b, false).unwrap());
+    assert_eq!(
+        AutostartOutcome::Disabled,
+        sync_autostart(&b, false).unwrap()
+    );
     assert_eq!(1, *b.disable_calls.borrow());
     assert!(!*b.enabled.borrow());
 }
@@ -64,14 +70,26 @@ fn disabling_when_enabled_calls_disable_once() {
 #[test]
 fn disabling_when_already_disabled_is_a_noop() {
     let b = FakeBackend::default();
-    assert_eq!(AutostartOutcome::AlreadyDisabled, sync_autostart(&b, false).unwrap());
+    assert_eq!(
+        AutostartOutcome::AlreadyDisabled,
+        sync_autostart(&b, false).unwrap()
+    );
     assert_eq!(0, *b.disable_calls.borrow());
 }
 
 #[test]
 fn backend_errors_surface_unchanged() {
-    let b = FakeBackend { fail_enable: true, ..Default::default() };
+    let b = FakeBackend {
+        fail_enable: true,
+        ..Default::default()
+    };
     assert_eq!(Err("access denied".to_string()), sync_autostart(&b, true));
-    let c = FakeBackend { fail_is_enabled: true, ..Default::default() };
-    assert_eq!(Err("registry unreadable".to_string()), sync_autostart(&c, true));
+    let c = FakeBackend {
+        fail_is_enabled: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        Err("registry unreadable".to_string()),
+        sync_autostart(&c, true)
+    );
 }

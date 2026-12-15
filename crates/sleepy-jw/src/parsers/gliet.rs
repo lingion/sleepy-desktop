@@ -36,7 +36,9 @@ pub fn generate(source: &str) -> Vec<Course> {
             })
             .collect();
         for (row_index, row) in rows.iter().enumerate() {
-            let Some((first, _)) = explicit_schedule_pair(row_index as i32 + 1) else { continue };
+            let Some((first, _)) = explicit_schedule_pair(row_index as i32 + 1) else {
+                continue;
+            };
             let last = if first > 10 { first } else { first + 1 };
             for (day, cell) in ch::children_tagged(*row, &["td"]).iter().enumerate() {
                 let day = day as i32;
@@ -68,19 +70,22 @@ pub fn generate(source: &str) -> Vec<Course> {
                     for (position, start) in starts.iter().enumerate() {
                         let end = starts.get(position + 1).copied().unwrap_or(lines.len());
                         let fields = &lines[*start..end];
-                        let Some(name) = fields.get(1).filter(|n| !c::is_blank(n)) else { continue };
+                        let Some(name) = fields.get(1).filter(|n| !c::is_blank(n)) else {
+                            continue;
+                        };
                         let teacher_raw = &fields[0];
                         let teacher = match c::regex_find(r"^课号:[0-9]+", teacher_raw) {
                             Some((_, _, _, stop)) => c::trim(&teacher_raw[stop..]).to_string(),
                             None => c::trim(teacher_raw).to_string(),
                         };
                         for line in fields.iter().skip(2) {
-                            let Some(m) = c::match_entire(r"^\(([^()]*)\)(.*)$", line) else { continue };
+                            let Some(m) = c::match_entire(r"^\(([^()]*)\)(.*)$", line) else {
+                                continue;
+                            };
                             let room = c::trim(&m[2]).to_string();
                             for (from, to, parity) in school_week_ranges(&m[1], false) {
-                                let mut course = Course::new(
-                                    name, &room, &teacher, day, first, last, from, to,
-                                );
+                                let mut course =
+                                    Course::new(name, &room, &teacher, day, first, last, from, to);
                                 course.course_type = parity;
                                 if !out.contains(&course) {
                                     out.push(course);
@@ -98,7 +103,11 @@ pub fn generate(source: &str) -> Vec<Course> {
 /// confidence(:37)。
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
-    if tables(&doc).is_empty() { 0 } else { 100 }
+    if tables(&doc).is_empty() {
+        0
+    } else {
+        100
+    }
 }
 
 /// matchedFeatures(:38)。

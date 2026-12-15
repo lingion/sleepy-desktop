@@ -53,9 +53,13 @@ fn opt_boolean(map: &Map<String, Value>, key: &str, fallback: bool) -> bool {
     match map.get(key) {
         Some(Value::Bool(b)) => *b,
         Some(Value::String(s)) => {
-            if s.eq_ignore_ascii_case("true") { true }
-            else if s.eq_ignore_ascii_case("false") { false }
-            else { fallback }
+            if s.eq_ignore_ascii_case("true") {
+                true
+            } else if s.eq_ignore_ascii_case("false") {
+                false
+            } else {
+                fallback
+            }
         }
         _ => fallback,
     }
@@ -207,7 +211,11 @@ impl JwImportDraftCodec {
             None
         } else {
             let raw = opt_string(map, "type", "");
-            if kotlin_trim(&raw).is_empty() { None } else { Some(raw) }
+            if kotlin_trim(&raw).is_empty() {
+                None
+            } else {
+                Some(raw)
+            }
         };
         Some(School {
             sort_key,
@@ -297,19 +305,37 @@ impl JwImportDraftCodec {
         root.insert("schemaVersion".into(), json!(Self::SCHEMA_VERSION));
         root.insert("phase".into(), json!(snapshot.phase.name()));
         root.insert("school".into(), Self::school_to_json(&snapshot.school));
-        root.insert("courses".into(), Value::Array(snapshot.courses.iter().map(Self::course_to_json).collect()));
-        root.insert("periods".into(), Value::Array(snapshot.periods.iter().map(Self::period_to_json).collect()));
+        root.insert(
+            "courses".into(),
+            Value::Array(snapshot.courses.iter().map(Self::course_to_json).collect()),
+        );
+        root.insert(
+            "periods".into(),
+            Value::Array(snapshot.periods.iter().map(Self::period_to_json).collect()),
+        );
         root.insert("termStartDate".into(), json!(snapshot.term_start_date));
         root.insert("termWeekCount".into(), json!(snapshot.term_week_count));
         if let Some(text) = &snapshot.term_week_text {
             root.insert("termWeekText".into(), json!(text));
         }
-        root.insert("datedCourseOrigin".into(), json!(snapshot.dated_course_origin));
+        root.insert(
+            "datedCourseOrigin".into(),
+            json!(snapshot.dated_course_origin),
+        );
         root.insert("tableName".into(), json!(snapshot.table_name));
         root.insert("smartConfigJson".into(), json!(snapshot.smart_config_json));
-        root.insert("importSourceJson".into(), json!(snapshot.import_source_json));
-        root.insert("selectedSgAdapterId".into(), json!(snapshot.selected_sg_adapter_id));
-        root.insert("comboScheduleJson".into(), json!(snapshot.combo_schedule_json));
+        root.insert(
+            "importSourceJson".into(),
+            json!(snapshot.import_source_json),
+        );
+        root.insert(
+            "selectedSgAdapterId".into(),
+            json!(snapshot.selected_sg_adapter_id),
+        );
+        root.insert(
+            "comboScheduleJson".into(),
+            json!(snapshot.combo_schedule_json),
+        );
         Value::Object(root).to_string()
     }
 
@@ -319,20 +345,26 @@ impl JwImportDraftCodec {
         if opt_int(&root, "schemaVersion", -1) != Self::SCHEMA_VERSION {
             return None;
         }
-        let phase = JwImportDraftPhase::from_name(
-            &opt_string(&root, "phase", JwImportDraftPhase::ConfigureConfirm.name()),
-        )?;
+        let phase = JwImportDraftPhase::from_name(&opt_string(
+            &root,
+            "phase",
+            JwImportDraftPhase::ConfigureConfirm.name(),
+        ))?;
         let school = Self::school_from_json(opt_object(&root, "school")?)?;
         let courses_json = opt_array(&root, "courses")?;
         let periods_json = opt_array(&root, "periods")?;
         let mut courses = Vec::new();
         for item in courses_json {
-            let Value::Object(map) = item else { return None };
+            let Value::Object(map) = item else {
+                return None;
+            };
             courses.push(Self::course_from_json(map)?);
         }
         let mut periods = Vec::new();
         for item in periods_json {
-            let Value::Object(map) = item else { return None };
+            let Value::Object(map) = item else {
+                return None;
+            };
             periods.push(Self::period_from_json(map)?);
         }
         let term_week_count = if !root.contains_key("termWeekCount") {
@@ -364,7 +396,8 @@ impl JwImportDraftCodec {
             }
         }
         let import_source_json = opt_string(&root, "importSourceJson", "");
-        if !import_source_json.is_empty() && JwSgSourceMetadata::read(&import_source_json).is_none() {
+        if !import_source_json.is_empty() && JwSgSourceMetadata::read(&import_source_json).is_none()
+        {
             return None;
         }
         Some(JwImportDraftSnapshot {
@@ -406,18 +439,30 @@ impl JwImportDraftCodec {
     }
 
     /// schoolFromSourceJson(:144-172): sourceVerified=false 恒 None(verified 闸)。
-    pub fn school_from_source_json(json_text: &str, catalog: &[School], source_verified: bool) -> Option<School> {
+    pub fn school_from_source_json(
+        json_text: &str,
+        catalog: &[School],
+        source_verified: bool,
+    ) -> Option<School> {
         if !source_verified {
             return None;
         }
         let snapshot = Self::parse_school_source_json(json_text)?;
         let matches: Vec<&School> = if !kotlin_trim(&snapshot.catalog_id).is_empty() {
-            catalog.iter().filter(|s| s.catalog_id == snapshot.catalog_id).collect()
+            catalog
+                .iter()
+                .filter(|s| s.catalog_id == snapshot.catalog_id)
+                .collect()
         } else {
-            catalog.iter().filter(|s| {
-                s.sort_key == snapshot.sort_key && s.name == snapshot.name
-                    && s.url == snapshot.url && s.ty == snapshot.ty
-            }).collect()
+            catalog
+                .iter()
+                .filter(|s| {
+                    s.sort_key == snapshot.sort_key
+                        && s.name == snapshot.name
+                        && s.url == snapshot.url
+                        && s.ty == snapshot.ty
+                })
+                .collect()
         };
         let catalog_match = if matches.len() == 1 {
             let school = matches[0];
@@ -432,7 +477,9 @@ impl JwImportDraftCodec {
         if catalog_match.is_some() || !matches.is_empty() {
             return catalog_match;
         }
-        if !kotlin_trim(&snapshot.catalog_id).is_empty() || !kotlin_trim(&snapshot.sort_key).is_empty() {
+        if !kotlin_trim(&snapshot.catalog_id).is_empty()
+            || !kotlin_trim(&snapshot.sort_key).is_empty()
+        {
             return None;
         }
         // 确认导入允许目录外学校: 保留精确 URL 供下次更新; 备份/文件导入永不置 verified。
@@ -460,13 +507,16 @@ impl JwSgSourceMetadata {
         if root.contains_key("adapter") {
             let adapter = opt_object(&root, "adapter")?;
             for key in ["schoolId", "adapterId", "name", "category", "importUrl"] {
-                if adapter.contains_key(key) && !matches!(adapter.get(key), Some(Value::String(_))) {
+                if adapter.contains_key(key) && !matches!(adapter.get(key), Some(Value::String(_)))
+                {
                     return None;
                 }
             }
         }
         if config.contains_key("semesterStartDate") && !is_null(config, "semesterStartDate") {
-            let Some(Value::String(date)) = config.get("semesterStartDate") else { return None };
+            let Some(Value::String(date)) = config.get("semesterStartDate") else {
+                return None;
+            };
             let parsed = crate::calendar::parse_date(Some(date))?;
             if parsed.format("%Y-%m-%d").to_string() != *date {
                 return None;
@@ -480,7 +530,9 @@ impl JwSgSourceMetadata {
             ("defaultBreakDuration", 0, MAX_SAFE),
         ] {
             if config.contains_key(key) {
-                let Some(Value::Number(n)) = config.get(key) else { return None };
+                let Some(Value::Number(n)) = config.get(key) else {
+                    return None;
+                };
                 let integer = kotlin_to_int64_or_null(&value_to_string(&Value::Number(n.clone())))?;
                 if integer < lo || integer > hi {
                     return None;
@@ -504,7 +556,8 @@ impl JwSgSourceMetadata {
         metadata.insert("schemaVersion".into(), json!(1));
         metadata.insert("config".into(), Value::Object(config.clone()));
         if root.contains_key("adapter") {
-            let adapter = opt_object(&root, "adapter").ok_or_else(|| "adapter invalid".to_string())?;
+            let adapter =
+                opt_object(&root, "adapter").ok_or_else(|| "adapter invalid".to_string())?;
             metadata.insert("adapter".into(), Value::Object(adapter.clone()));
         }
         let text = Value::Object(metadata).to_string();
@@ -527,7 +580,11 @@ fn kotlin_to_int64_or_null(raw: &str) -> Option<i64> {
 
 /// ExitDraftChoice(:20-24)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitDraftChoice { Continue, KeepDraft, DeleteDraft }
+pub enum ExitDraftChoice {
+    Continue,
+    KeepDraft,
+    DeleteDraft,
+}
 
 /// ExitDraftState(:27-30)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -545,7 +602,12 @@ pub enum ExitDraftEvent {
 
 /// ExitDraftOutcome(:37-42)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitDraftOutcome { None, FinishDirectly, KeepDraft, DeleteDraft }
+pub enum ExitDraftOutcome {
+    None,
+    FinishDirectly,
+    KeepDraft,
+    DeleteDraft,
+}
 
 /// ExitDraftReduction(:44-47)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -560,12 +622,18 @@ pub fn reduce_exit_draft_state(state: ExitDraftState, event: ExitDraftEvent) -> 
         ExitDraftEvent::RequestExit => {
             if state.active_import {
                 ExitDraftReduction {
-                    state: ExitDraftState { confirmation_visible: true, ..state },
+                    state: ExitDraftState {
+                        confirmation_visible: true,
+                        ..state
+                    },
                     outcome: ExitDraftOutcome::None,
                 }
             } else {
                 ExitDraftReduction {
-                    state: ExitDraftState { confirmation_visible: false, ..state },
+                    state: ExitDraftState {
+                        confirmation_visible: false,
+                        ..state
+                    },
                     outcome: ExitDraftOutcome::FinishDirectly,
                 }
             }
@@ -577,7 +645,10 @@ pub fn reduce_exit_draft_state(state: ExitDraftState, event: ExitDraftEvent) -> 
                 ExitDraftChoice::DeleteDraft => ExitDraftOutcome::DeleteDraft,
             };
             ExitDraftReduction {
-                state: ExitDraftState { confirmation_visible: false, ..state },
+                state: ExitDraftState {
+                    confirmation_visible: false,
+                    ..state
+                },
                 outcome,
             }
         }
@@ -590,7 +661,12 @@ pub fn reduce_exit_draft_state(state: ExitDraftState, event: ExitDraftEvent) -> 
 
 /// Activity 级 stage(JwImportActivity Stage)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImportStage { SelectSchool, WebViewLogin, Preview, ConfigureConfirm }
+pub enum ImportStage {
+    SelectSchool,
+    WebViewLogin,
+    Preview,
+    ConfigureConfirm,
+}
 
 /// 登录页返回动作(JwWebViewLoginScreen.kt:454-462)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -604,7 +680,11 @@ pub enum LoginBackAction {
 }
 
 /// 登录页 BackHandler 纯决策。
-pub fn login_back_action(editing_url: bool, can_go_back: bool, web_view_present: bool) -> LoginBackAction {
+pub fn login_back_action(
+    editing_url: bool,
+    can_go_back: bool,
+    web_view_present: bool,
+) -> LoginBackAction {
     if editing_url {
         return LoginBackAction::CloseUrlEditor;
     }
@@ -642,7 +722,9 @@ pub fn activity_back_action(
         ImportStage::WebViewLogin => {
             if let Some((editing_url, can_go_back, present)) = login {
                 match login_back_action(editing_url, can_go_back, present) {
-                    LoginBackAction::CancelCaptureAndExitToSchoolList => ActivityBackAction::ReturnToFilteredSchoolList,
+                    LoginBackAction::CancelCaptureAndExitToSchoolList => {
+                        ActivityBackAction::ReturnToFilteredSchoolList
+                    }
                     _ => ActivityBackAction::DelegateToLoginHandler,
                 }
             } else {
@@ -696,9 +778,18 @@ pub struct RestoredDraftConfig {
 /// ?: courses.maxOfOrNull{endWeek}?.toString().orEmpty(); count=text.toIntOrNull()?:0。
 /// tableName 空白 → "教务导入 - {school.name}"。
 pub fn restore_draft_config(snapshot: &JwImportDraftSnapshot) -> RestoredDraftConfig {
-    let term_week_text = snapshot.term_week_text.clone()
+    let term_week_text = snapshot
+        .term_week_text
+        .clone()
         .or_else(|| (snapshot.term_week_count > 0).then(|| snapshot.term_week_count.to_string()))
-        .or_else(|| snapshot.courses.iter().map(|c| c.end_week).max().map(|w| w.to_string()))
+        .or_else(|| {
+            snapshot
+                .courses
+                .iter()
+                .map(|c| c.end_week)
+                .max()
+                .map(|w| w.to_string())
+        })
         .unwrap_or_default();
     let term_week_count = kotlin_to_int_or_null(&term_week_text).unwrap_or(0);
     let table_name = if kotlin_trim(&snapshot.table_name).is_empty() {
@@ -751,46 +842,53 @@ pub fn to_course_entities(
     table_id: i64,
     default_color: &str,
 ) -> Result<Vec<sleepy_core::model::Course>, String> {
-    courses.iter().map(|jw| {
-        if !((1..=7).contains(&jw.day)
-            && jw.start_node >= 1
-            && jw.end_node >= jw.start_node
-            && jw.start_week >= 1
-            && jw.end_week >= jw.start_week
-            && (0..=2).contains(&jw.course_type))
-        {
-            return Err(format!("课程的星期、节次或周次无效：{}", jw.name));
-        }
-        if !((jw.start_time.is_empty() && jw.end_time.is_empty())
-            || Course::is_valid_time_range(&jw.start_time, &jw.end_time))
-        {
-            return Err(format!("课程起止时间无效：{}", jw.name));
-        }
-        let step = jw.end_node - jw.start_node + 1;
-        let has_actual_time = jw.has_actual_time();
-        Ok(sleepy_core::model::Course {
-            id: 0,
-            group_id: String::new(),
-            table_id,
-            course_name: if kotlin_trim(&jw.name).is_empty() { "未命名".to_string() } else { jw.name.clone() },
-            teacher: jw.teacher.clone(),
-            room: jw.room.clone(),
-            day: jw.day,
-            start_node: jw.start_node,
-            step,
-            start_week: jw.start_week,
-            end_week: jw.end_week,
-            week_type: jw.course_type,
-            color: default_color.to_string(),
-            own_time: has_actual_time,
-            is_irregular_node: has_actual_time,
-            start_time: jw.start_time.clone(),
-            end_time: jw.end_time.clone(),
-            credit: jw.credit,
-            note: jw.note.clone(),
-            ..sleepy_core::model::Course::default()
+    courses
+        .iter()
+        .map(|jw| {
+            if !((1..=7).contains(&jw.day)
+                && jw.start_node >= 1
+                && jw.end_node >= jw.start_node
+                && jw.start_week >= 1
+                && jw.end_week >= jw.start_week
+                && (0..=2).contains(&jw.course_type))
+            {
+                return Err(format!("课程的星期、节次或周次无效：{}", jw.name));
+            }
+            if !((jw.start_time.is_empty() && jw.end_time.is_empty())
+                || Course::is_valid_time_range(&jw.start_time, &jw.end_time))
+            {
+                return Err(format!("课程起止时间无效：{}", jw.name));
+            }
+            let step = jw.end_node - jw.start_node + 1;
+            let has_actual_time = jw.has_actual_time();
+            Ok(sleepy_core::model::Course {
+                id: 0,
+                group_id: String::new(),
+                table_id,
+                course_name: if kotlin_trim(&jw.name).is_empty() {
+                    "未命名".to_string()
+                } else {
+                    jw.name.clone()
+                },
+                teacher: jw.teacher.clone(),
+                room: jw.room.clone(),
+                day: jw.day,
+                start_node: jw.start_node,
+                step,
+                start_week: jw.start_week,
+                end_week: jw.end_week,
+                week_type: jw.course_type,
+                color: default_color.to_string(),
+                own_time: has_actual_time,
+                is_irregular_node: has_actual_time,
+                start_time: jw.start_time.clone(),
+                end_time: jw.end_time.clone(),
+                credit: jw.credit,
+                note: jw.note.clone(),
+                ..sleepy_core::model::Course::default()
+            })
         })
-    }).collect()
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -817,17 +915,18 @@ pub fn frame_capture_error_message(status: FrameCaptureStatus, hint: &str) -> Op
             "检测到跨域内嵌框架，无法读取课表（{hint}）。请在校园网/VPN 环境下直接打开课表页后再试"
         )),
         FrameCaptureStatus::ContainerEmptyAfterDelay => Some(
-            "课表区域已找到但内容尚未加载完成，请等待页面完整显示课表后再次点「导入此页」".to_string(),
+            "课表区域已找到但内容尚未加载完成，请等待页面完整显示课表后再次点「导入此页」"
+                .to_string(),
         ),
-        FrameCaptureStatus::IframeNavPending => Some(
-            "课表框架尚未开始加载，请等待页面完整显示课表后再点「导入此页」".to_string(),
-        ),
-        FrameCaptureStatus::WrongPage => Some(
-            "当前页面不是课表页，请先登录并进入「个人课表」页面".to_string(),
-        ),
-        FrameCaptureStatus::SessionExpired => Some(
-            "登录已过期，请在页面中重新登录后再点「导入此页」".to_string(),
-        ),
+        FrameCaptureStatus::IframeNavPending => {
+            Some("课表框架尚未开始加载，请等待页面完整显示课表后再点「导入此页」".to_string())
+        }
+        FrameCaptureStatus::WrongPage => {
+            Some("当前页面不是课表页，请先登录并进入「个人课表」页面".to_string())
+        }
+        FrameCaptureStatus::SessionExpired => {
+            Some("登录已过期，请在页面中重新登录后再点「导入此页」".to_string())
+        }
         FrameCaptureStatus::Unknown => Some(format!("抓取失败: {hint}")),
         FrameCaptureStatus::Ok | FrameCaptureStatus::EmptySemester => None,
     }
@@ -858,7 +957,13 @@ pub struct DiagResult {
 
 /// DiagMapper.mapForTest(:1596-1597) → mapImpl(context=null)。
 pub fn diag_message(diag: &DiagResult, school: &School) -> String {
-    let features = diag.matched_features.iter().take(5).cloned().collect::<Vec<_>>().join("/");
+    let features = diag
+        .matched_features
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("/");
     let base = match diag.category {
         DiagCategory::SessionExpired => format!(
             "{} 的会话已过期或未登录。请重新登录后停留到「个人课表」页再点抓取", school.name),
@@ -876,14 +981,29 @@ pub fn diag_message(diag: &DiagResult, school: &School) -> String {
             "{} 解析结果为空。诊断特征：{}", school.name, features),
     };
     const CAMPUS_HOSTS: [&str; 24] = [
-        "jwgl.lyu.edu.cn", "jwxt.lyu.edu.cn",
-        "jwxt.neu.edu.cn", "newxk.urp.seu.edu.cn", "xsjw2018.jw.scut.edu.cn",
-        "jxglstu.hfut.edu.cn", "zdbk.zju.edu.cn", "jw.ustc.edu.cn",
-        "jwms.bit.edu.cn", "jxzxehallapp.bit.edu.cn", "csujwc.its.csu.edu.cn",
-        "jwxt.whut.edu.cn", "jwxt.scnu.edu.cn", "hdjw.hnu.edu.cn",
-        "jw.ruc.edu.cn", "jw.dhu.edu.cn", "jw.ahu.edu.cn",
-        "jwxt.cumtb.edu.cn", "jwxt.ybu.edu.cn", "jwgl.shzu.edu.cn",
-        "eams.uestc.edu.cn", "eams.sufe.edu.cn", "jwglnew.hunnu.edu.cn",
+        "jwgl.lyu.edu.cn",
+        "jwxt.lyu.edu.cn",
+        "jwxt.neu.edu.cn",
+        "newxk.urp.seu.edu.cn",
+        "xsjw2018.jw.scut.edu.cn",
+        "jxglstu.hfut.edu.cn",
+        "zdbk.zju.edu.cn",
+        "jw.ustc.edu.cn",
+        "jwms.bit.edu.cn",
+        "jxzxehallapp.bit.edu.cn",
+        "csujwc.its.csu.edu.cn",
+        "jwxt.whut.edu.cn",
+        "jwxt.scnu.edu.cn",
+        "hdjw.hnu.edu.cn",
+        "jw.ruc.edu.cn",
+        "jw.dhu.edu.cn",
+        "jw.ahu.edu.cn",
+        "jwxt.cumtb.edu.cn",
+        "jwxt.ybu.edu.cn",
+        "jwgl.shzu.edu.cn",
+        "eams.uestc.edu.cn",
+        "eams.sufe.edu.cn",
+        "jwglnew.hunnu.edu.cn",
         "aao-eas.nuaa.edu.cn",
     ];
     let school_hint = if CAMPUS_HOSTS.iter().any(|h| school.url.contains(h))
@@ -891,12 +1011,21 @@ pub fn diag_message(diag: &DiagResult, school: &School) -> String {
         || school.url.contains("jwgl.gzhmu.edu.cn")
     {
         "该校教务系统仅校内可访问。若在校外，请先连接校园网或 VPN 后再试"
-    } else if school.ty.as_deref().map(|t| ["qz", "qz_crazy", "qz_br", "qz_with_node", "qz_old"].contains(&t)).unwrap_or(false) {
+    } else if school
+        .ty
+        .as_deref()
+        .map(|t| ["qz", "qz_crazy", "qz_br", "qz_with_node", "qz_old"].contains(&t))
+        .unwrap_or(false)
+    {
         "若强智教务长时间无法加载，多为会话被踢或校外网络限制，请重新登录或换网络"
     } else {
         ""
     };
-    let hint_part = if kotlin_trim(school_hint).is_empty() { String::new() } else { format!("\n\n{school_hint}") };
+    let hint_part = if kotlin_trim(school_hint).is_empty() {
+        String::new()
+    } else {
+        format!("\n\n{school_hint}")
+    };
     if diag.category == DiagCategory::UnknownEmpty {
         format!("{base}（{features}）{hint_part}")
     } else {
@@ -910,129 +1039,389 @@ pub fn diag_message(diag: &DiagResult, school: &School) -> String {
 
 /// JwProtocol.ALL_TYPES(:460-468), 36 项 UI 顺序。
 pub const ALL_TYPES: [&str; 36] = [
-    "wisedu", "cqu", "chaoxing", "boya_pp", "eams5", "classic_eams", "kust", "nuit", "pku", "bnuz",
-    "cf", "cf_new", "hnust", "hniu",
-    "seu", "zju", "ustc", "scu", "neu", "whut",
-    "bjtu", "yethan",
-    "zf", "zf_1", "urp", "urp_new", "zf_new",
-    "qz", "qz_crazy", "qz_br", "qz_with_node", "qz_ieas", "qz_app", "ucas", "qz_old",
+    "wisedu",
+    "cqu",
+    "chaoxing",
+    "boya_pp",
+    "eams5",
+    "classic_eams",
+    "kust",
+    "nuit",
+    "pku",
+    "bnuz",
+    "cf",
+    "cf_new",
+    "hnust",
+    "hniu",
+    "seu",
+    "zju",
+    "ustc",
+    "scu",
+    "neu",
+    "whut",
+    "bjtu",
+    "yethan",
+    "zf",
+    "zf_1",
+    "urp",
+    "urp_new",
+    "zf_new",
+    "qz",
+    "qz_crazy",
+    "qz_br",
+    "qz_with_node",
+    "qz_ieas",
+    "qz_app",
+    "ucas",
+    "qz_old",
     "sg_asset",
 ];
 
-
 /// JwProtocol.WAKEUP_COMPAT_TYPES(:471-499), 与 ALL_TYPES 互不重叠。
 pub const WAKEUP_COMPAT_TYPES: [&str; 145] = [
-    "shuwei_m", "xatu_shuwei", "sias_shuwei", "snut_shuwei", "uestc_shuwei", "hunnu_shuwei",
-    "xsyu_shuwei", "nwpu", "jmu", "shuwei_new", "ahnu", "hfu",
-    "huat", "seu_2017", "shu2024", "tju", "hqu", "changzhou",
-    "sicnu", "nuist", "sit", "sysu", "sues", "jz_1",
-    "jz_x", "wist", "xmu", "swjtu_post", "kg_zx", "hbut",
-    "hnjm", "lz", "nau", "nju", "cqupt", "xhtd",
-    "xytc", "cidp", "sdpei", "shu", "jmpt", "lngd",
-    "vatuu", "yzzy", "hit", "buaa", "gxic", "gxnu",
-    "jxnu", "nnutc", "shsmu", "ygu", "xjtu_post", "uestc_post",
-    "bfa_post", "gdbyxy", "cupl_post", "ysu_post", "whu_post", "hrbeu_post",
-    "shtu_post", "ustc_post", "xauat_post", "zju_post", "csv", "shuwei_old",
-    "jnu", "swust", "qz_2017", "qz_2024", "qz_fspt", "qz_ustb",
-    "zf_cls", "jmucy", "nuaajc", "qmu", "javtc", "hitsz",
-    "sustech", "uic", "cityu", "stu", "nfu", "fstvc",
-    "gdbh", "gliet", "cnu", "login_xbellsoft", "cdut", "gzhuyjs",
-    "dhu", "ecjtu", "zptc", "ctgu", "nyist", "jxau",
-    "ccibe", "cppu", "shcc", "ahmu", "gdei", "jlu_post",
-    "hbmzu", "nua", "stum", "hust", "aic", "bfa",
-    "fdu", "ztvtit", "ruc", "sdu", "seig", "simc",
-    "chaoxing_share", "shtu_post_2024", "kingosoft", "jlict_qz_old", "ccut_qz_old", "ccsu_qz_old",
-    "urp_new_ajax", "qz_single_node", "qz_njust", "qz_wit", "qz_ecust", "qz_ahut",
-    "qz_bjfu", "kingo_new", "kingo_zx", "jz", "south_soft", "login_chaoxing",
-    "shuwei_json", "umooc", "yl", "suda_post", "cumtb", "xju_post",
-    "thu", "nwpu_post", "new_urp_super", "ecupl", "ecupl_script", "ecupl_super",
+    "shuwei_m",
+    "xatu_shuwei",
+    "sias_shuwei",
+    "snut_shuwei",
+    "uestc_shuwei",
+    "hunnu_shuwei",
+    "xsyu_shuwei",
+    "nwpu",
+    "jmu",
+    "shuwei_new",
+    "ahnu",
+    "hfu",
+    "huat",
+    "seu_2017",
+    "shu2024",
+    "tju",
+    "hqu",
+    "changzhou",
+    "sicnu",
+    "nuist",
+    "sit",
+    "sysu",
+    "sues",
+    "jz_1",
+    "jz_x",
+    "wist",
+    "xmu",
+    "swjtu_post",
+    "kg_zx",
+    "hbut",
+    "hnjm",
+    "lz",
+    "nau",
+    "nju",
+    "cqupt",
+    "xhtd",
+    "xytc",
+    "cidp",
+    "sdpei",
+    "shu",
+    "jmpt",
+    "lngd",
+    "vatuu",
+    "yzzy",
+    "hit",
+    "buaa",
+    "gxic",
+    "gxnu",
+    "jxnu",
+    "nnutc",
+    "shsmu",
+    "ygu",
+    "xjtu_post",
+    "uestc_post",
+    "bfa_post",
+    "gdbyxy",
+    "cupl_post",
+    "ysu_post",
+    "whu_post",
+    "hrbeu_post",
+    "shtu_post",
+    "ustc_post",
+    "xauat_post",
+    "zju_post",
+    "csv",
+    "shuwei_old",
+    "jnu",
+    "swust",
+    "qz_2017",
+    "qz_2024",
+    "qz_fspt",
+    "qz_ustb",
+    "zf_cls",
+    "jmucy",
+    "nuaajc",
+    "qmu",
+    "javtc",
+    "hitsz",
+    "sustech",
+    "uic",
+    "cityu",
+    "stu",
+    "nfu",
+    "fstvc",
+    "gdbh",
+    "gliet",
+    "cnu",
+    "login_xbellsoft",
+    "cdut",
+    "gzhuyjs",
+    "dhu",
+    "ecjtu",
+    "zptc",
+    "ctgu",
+    "nyist",
+    "jxau",
+    "ccibe",
+    "cppu",
+    "shcc",
+    "ahmu",
+    "gdei",
+    "jlu_post",
+    "hbmzu",
+    "nua",
+    "stum",
+    "hust",
+    "aic",
+    "bfa",
+    "fdu",
+    "ztvtit",
+    "ruc",
+    "sdu",
+    "seig",
+    "simc",
+    "chaoxing_share",
+    "shtu_post_2024",
+    "kingosoft",
+    "jlict_qz_old",
+    "ccut_qz_old",
+    "ccsu_qz_old",
+    "urp_new_ajax",
+    "qz_single_node",
+    "qz_njust",
+    "qz_wit",
+    "qz_ecust",
+    "qz_ahut",
+    "qz_bjfu",
+    "kingo_new",
+    "kingo_zx",
+    "jz",
+    "south_soft",
+    "login_chaoxing",
+    "shuwei_json",
+    "umooc",
+    "yl",
+    "suda_post",
+    "cumtb",
+    "xju_post",
+    "thu",
+    "nwpu_post",
+    "new_urp_super",
+    "ecupl",
+    "ecupl_script",
+    "ecupl_super",
     "scau",
 ];
 
 /// JwProtocol.displayName(:501-680)。表驱动, 未命中回显 type 本身, None → ""。
 pub fn protocol_display_name(ty: Option<&str>) -> String {
     const NAMES: &[(&str, &str)] = &[
-        ("shuwei_m", "树维教务（shuwei_m）"), ("xatu_shuwei", "树维教务（xatu_shuwei）"),
-        ("sias_shuwei", "树维教务（sias_shuwei）"), ("snut_shuwei", "树维教务（snut_shuwei）"),
-        ("uestc_shuwei", "树维教务（uestc_shuwei）"), ("hunnu_shuwei", "树维教务（hunnu_shuwei）"),
+        ("shuwei_m", "树维教务（shuwei_m）"),
+        ("xatu_shuwei", "树维教务（xatu_shuwei）"),
+        ("sias_shuwei", "树维教务（sias_shuwei）"),
+        ("snut_shuwei", "树维教务（snut_shuwei）"),
+        ("uestc_shuwei", "树维教务（uestc_shuwei）"),
+        ("hunnu_shuwei", "树维教务（hunnu_shuwei）"),
         ("xsyu_shuwei", "树维教务（xsyu_shuwei）"),
-        ("nwpu", "西北工业大学教务"), ("jmu", "集美大学教务"), ("shuwei_new", "树维新版教务"),
-        ("ahnu", "安徽师范大学教务"), ("hfu", "HFU教务"),
-        ("huat", "湖北汽车工业学院教务"), ("seu_2017", "东南大学2017教务"),
-        ("shu2024", "上海大学2024教务"), ("tju", "同济大学教务"), ("hqu", "华侨大学教务"),
-        ("changzhou", "常州模板教务"), ("sicnu", "四川师范大学教务"), ("nuist", "NUIST模板教务"),
-        ("sit", "上海应用技术大学教务"), ("sysu", "中山大学教务"), ("sues", "上海工程技术大学教务"),
-        ("jz_1", "金智课程表"), ("jz_x", "金智扩展课程表"), ("wist", "武汉船舶课程表"),
-        ("xmu", "厦门大学教务"), ("swjtu_post", "西南交通大学研究生教务"), ("kg_zx", "青果正选课程表"),
-        ("hbut", "湖北工业大学教务"), ("hnjm", "河南经贸职业学院教务"), ("lz", "LZ模板教务"),
-        ("nau", "南京审计大学教务"), ("nju", "南京大学教务"), ("cqupt", "重庆邮电大学教务"),
-        ("xhtd", "西华通达教务"), ("xytc", "襄阳模板教务"), ("cidp", "防灾科技学院教务"),
-        ("sdpei", "山东体育学院教务"), ("shu", "上海大学旧版教务"), ("jmpt", "江门职业技术学院教务"),
-        ("lngd", "轨道装备教务"), ("vatuu", "Vatuu教务"), ("yzzy", "永州职业技术学院教务"),
-        ("hit", "哈尔滨工业大学教务"), ("buaa", "北京航空航天大学教务"),
-        ("gxic", "广西工业职业技术学院教务"), ("gxnu", "广西师范大学教务"),
-        ("jxnu", "江西师范大学教务"), ("nnutc", "南京师范大学泰州学院教务"),
-        ("shsmu", "上海交通大学医学院教务"), ("ygu", "阳光学院教务"),
-        ("xjtu_post", "西安交通大学研究生教务"), ("uestc_post", "电子科技大学研究生教务"),
-        ("bfa_post", "北京电影学院研究生教务"), ("gdbyxy", "广东白云学院教务"),
-        ("cupl_post", "中国政法大学研究生教务"), ("ysu_post", "燕山大学研究生教务"),
-        ("whu_post", "武汉大学研究生教务"), ("hrbeu_post", "哈尔滨工程大学研究生教务"),
-        ("shtu_post", "上海科技大学旧版研究生教务"), ("ustc_post", "中国科学技术大学研究生教务"),
-        ("xauat_post", "西安建筑科技大学研究生教务"), ("zju_post", "浙江大学研究生教务"),
-        ("csv", "CSV 课程表"), ("shuwei_old", "树维旧版教务"),
-        ("jnu", "JNU 旧版教务"), ("swust", "西南科技大学教务"),
-        ("qz_2017", "强智 2017 课表"), ("qz_2024", "强智 2024 课表"),
-        ("qz_fspt", "佛山职业技术学院强智教务"), ("qz_ustb", "北京科技大学强智教务"),
+        ("nwpu", "西北工业大学教务"),
+        ("jmu", "集美大学教务"),
+        ("shuwei_new", "树维新版教务"),
+        ("ahnu", "安徽师范大学教务"),
+        ("hfu", "HFU教务"),
+        ("huat", "湖北汽车工业学院教务"),
+        ("seu_2017", "东南大学2017教务"),
+        ("shu2024", "上海大学2024教务"),
+        ("tju", "同济大学教务"),
+        ("hqu", "华侨大学教务"),
+        ("changzhou", "常州模板教务"),
+        ("sicnu", "四川师范大学教务"),
+        ("nuist", "NUIST模板教务"),
+        ("sit", "上海应用技术大学教务"),
+        ("sysu", "中山大学教务"),
+        ("sues", "上海工程技术大学教务"),
+        ("jz_1", "金智课程表"),
+        ("jz_x", "金智扩展课程表"),
+        ("wist", "武汉船舶课程表"),
+        ("xmu", "厦门大学教务"),
+        ("swjtu_post", "西南交通大学研究生教务"),
+        ("kg_zx", "青果正选课程表"),
+        ("hbut", "湖北工业大学教务"),
+        ("hnjm", "河南经贸职业学院教务"),
+        ("lz", "LZ模板教务"),
+        ("nau", "南京审计大学教务"),
+        ("nju", "南京大学教务"),
+        ("cqupt", "重庆邮电大学教务"),
+        ("xhtd", "西华通达教务"),
+        ("xytc", "襄阳模板教务"),
+        ("cidp", "防灾科技学院教务"),
+        ("sdpei", "山东体育学院教务"),
+        ("shu", "上海大学旧版教务"),
+        ("jmpt", "江门职业技术学院教务"),
+        ("lngd", "轨道装备教务"),
+        ("vatuu", "Vatuu教务"),
+        ("yzzy", "永州职业技术学院教务"),
+        ("hit", "哈尔滨工业大学教务"),
+        ("buaa", "北京航空航天大学教务"),
+        ("gxic", "广西工业职业技术学院教务"),
+        ("gxnu", "广西师范大学教务"),
+        ("jxnu", "江西师范大学教务"),
+        ("nnutc", "南京师范大学泰州学院教务"),
+        ("shsmu", "上海交通大学医学院教务"),
+        ("ygu", "阳光学院教务"),
+        ("xjtu_post", "西安交通大学研究生教务"),
+        ("uestc_post", "电子科技大学研究生教务"),
+        ("bfa_post", "北京电影学院研究生教务"),
+        ("gdbyxy", "广东白云学院教务"),
+        ("cupl_post", "中国政法大学研究生教务"),
+        ("ysu_post", "燕山大学研究生教务"),
+        ("whu_post", "武汉大学研究生教务"),
+        ("hrbeu_post", "哈尔滨工程大学研究生教务"),
+        ("shtu_post", "上海科技大学旧版研究生教务"),
+        ("ustc_post", "中国科学技术大学研究生教务"),
+        ("xauat_post", "西安建筑科技大学研究生教务"),
+        ("zju_post", "浙江大学研究生教务"),
+        ("csv", "CSV 课程表"),
+        ("shuwei_old", "树维旧版教务"),
+        ("jnu", "JNU 旧版教务"),
+        ("swust", "西南科技大学教务"),
+        ("qz_2017", "强智 2017 课表"),
+        ("qz_2024", "强智 2024 课表"),
+        ("qz_fspt", "佛山职业技术学院强智教务"),
+        ("qz_ustb", "北京科技大学强智教务"),
         ("zf_cls", "正方班级课表"),
-        ("jmucy", "集美大学诚毅学院教务"), ("nuaajc", "南航金城学院教务"),
-        ("qmu", "齐齐哈尔医学院教务"), ("javtc", "江西航空职业技术学院教务"), ("hitsz", "哈工大深圳教务"),
-        ("sustech", "南方科技大学教务"), ("uic", "UIC 旧版教务"), ("cityu", "CityU 课表"),
-        ("stu", "汕头大学旧版教务"), ("nfu", "南方学院教务"),
-        ("bfa", "北京电影学院教务"), ("hust", "华中科技大学教务"), ("aic", "AIC 智能校园教务"),
-        ("hbmzu", "湖北民族大学教务"), ("nua", "南京艺术学院教务"), ("stum", "STUM 移动教务"),
-        ("ahmu", "AHMU 教务"), ("gdei", "广东第二师范学院教务"), ("jlu_post", "吉林大学研究生教务"),
-        ("ccibe", "CCIBE 教务"), ("cppu", "CPPU 教务"), ("shcc", "SHCC 教务"),
-        ("fstvc", "FSTVC 教务"), ("gdbh", "桂电北海教务"), ("gliet", "桂电教务"),
-        ("cnu", "CNU 教务"), ("login_xbellsoft", "Xbellsoft 教务"), ("cdut", "成都理工旧版教务"),
-        ("gzhuyjs", "广州大学研究生教务"), ("dhu", "东华大学旧版教务"), ("ecjtu", "华东交通旧版教务"),
-        ("zptc", "浙江邮电教务"), ("ctgu", "CTGU 旧版教务"), ("nyist", "南阳理工学院旧版教务"),
-        ("jxau", "江西农业大学旧版教务"), ("fdu", "复旦大学教务"), ("ztvtit", "浙江交通职业技术学院教务"),
-        ("ruc", "中国人民大学教务"), ("sdu", "山东大学教务"), ("seig", "广州软件学院教务"),
-        ("shtu_post_2024", "上海科技大学研究生教务"), ("kingosoft", "Kingosoft 周课表"),
-        ("jlict_qz_old", "旧版强智教务"), ("ccut_qz_old", "旧版强智教务"), ("ccsu_qz_old", "旧版强智教务"),
-        ("urp_new_ajax", "新版 URP 教务"), ("simc", "上海工程技术大学高职教务"),
+        ("jmucy", "集美大学诚毅学院教务"),
+        ("nuaajc", "南航金城学院教务"),
+        ("qmu", "齐齐哈尔医学院教务"),
+        ("javtc", "江西航空职业技术学院教务"),
+        ("hitsz", "哈工大深圳教务"),
+        ("sustech", "南方科技大学教务"),
+        ("uic", "UIC 旧版教务"),
+        ("cityu", "CityU 课表"),
+        ("stu", "汕头大学旧版教务"),
+        ("nfu", "南方学院教务"),
+        ("bfa", "北京电影学院教务"),
+        ("hust", "华中科技大学教务"),
+        ("aic", "AIC 智能校园教务"),
+        ("hbmzu", "湖北民族大学教务"),
+        ("nua", "南京艺术学院教务"),
+        ("stum", "STUM 移动教务"),
+        ("ahmu", "AHMU 教务"),
+        ("gdei", "广东第二师范学院教务"),
+        ("jlu_post", "吉林大学研究生教务"),
+        ("ccibe", "CCIBE 教务"),
+        ("cppu", "CPPU 教务"),
+        ("shcc", "SHCC 教务"),
+        ("fstvc", "FSTVC 教务"),
+        ("gdbh", "桂电北海教务"),
+        ("gliet", "桂电教务"),
+        ("cnu", "CNU 教务"),
+        ("login_xbellsoft", "Xbellsoft 教务"),
+        ("cdut", "成都理工旧版教务"),
+        ("gzhuyjs", "广州大学研究生教务"),
+        ("dhu", "东华大学旧版教务"),
+        ("ecjtu", "华东交通旧版教务"),
+        ("zptc", "浙江邮电教务"),
+        ("ctgu", "CTGU 旧版教务"),
+        ("nyist", "南阳理工学院旧版教务"),
+        ("jxau", "江西农业大学旧版教务"),
+        ("fdu", "复旦大学教务"),
+        ("ztvtit", "浙江交通职业技术学院教务"),
+        ("ruc", "中国人民大学教务"),
+        ("sdu", "山东大学教务"),
+        ("seig", "广州软件学院教务"),
+        ("shtu_post_2024", "上海科技大学研究生教务"),
+        ("kingosoft", "Kingosoft 周课表"),
+        ("jlict_qz_old", "旧版强智教务"),
+        ("ccut_qz_old", "旧版强智教务"),
+        ("ccsu_qz_old", "旧版强智教务"),
+        ("urp_new_ajax", "新版 URP 教务"),
+        ("simc", "上海工程技术大学高职教务"),
         ("chaoxing_share", "超星分享课表"),
-        ("qz_single_node", "强智教务"), ("qz_njust", "强智教务"), ("qz_wit", "强智教务"),
-        ("qz_ecust", "强智教务"), ("qz_ahut", "强智教务"), ("qz_bjfu", "强智教务"),
-        ("qz", "强智教务"), ("qz_old", "强智教务"), ("qz_crazy", "强智教务"),
-        ("qz_br", "强智教务"), ("qz_with_node", "强智教务"),
-        ("qz_app", "强智移动教务"), ("qz_ieas", "强智教务（iEAS 网络版）"),
-        ("ucas", "国科大选课系统"), ("bjtu", "北京交通大学"), ("yethan", "西南交通大学 (逐专平台)"),
-        ("zf", "正方教务"), ("zf_1", "正方教务"), ("zf_new", "正方教务"),
-        ("urp", "URP 教务"), ("urp_new", "URP 教务"),
-        ("cf", "青果教务"), ("cf_new", "青果教务（新版）"),
-        ("pku", "北京大学"), ("bnuz", "北师珠"),
-        ("kingo_new", "新青果/金智教务"), ("kingo_zx", "青果教务 (ZX 子变体)"),
-        ("jz", "金智教务（WakeUp 兼容）"), ("south_soft", "南软研究生教务"),
-        ("login_chaoxing", "超星教务（旧版）"), ("shuwei_json", "数维教务"),
-        ("umooc", "UMOOC 教务"), ("yl", "奕联教务"), ("suda_post", "苏大教务"),
-        ("cumtb", "矿大 EAMS5"), ("xju_post", "西交/新疆大学教务"),
-        ("ecupl", "华东政法大学 (ECUPL)"), ("ecupl_script", "华东政法大学 (ECUPL Script)"),
-        ("ecupl_super", "华东政法大学 (ECUPL 调度器)"), ("thu", "清华大学 (THU 教务)"),
-        ("nwpu_post", "西北工业大学研究生教务"), ("scau", "华南农业大学 (SCAU)"),
-        ("new_urp_super", "新 URP 教务 (数组变体)"), ("wisedu", "金智教务（直连）"),
-        ("cqu", "重庆大学门户"), ("chaoxing", "超星综合教务"), ("boya_pp", "博雅研究生平台"),
-        ("hnust", "湖南科大教务"), ("hniu", "湖南信息职业技术学院"),
-        ("eams5", "合工大教务 (EAMS5)"), ("classic_eams", "金智教务（经典 EAMS）"),
-        ("kust", "昆明理工大学门户"), ("nuit", "广东东软学院教务"),
-        ("seu", "东南大学"), ("zju", "浙江大学"), ("ustc", "中国科学技术大学"),
-        ("scu", "四川大学"), ("neu", "东北大学"), ("whut", "武汉理工大学"),
-        ("sg_asset", "拾光适配脚本"), ("jw_home", "教务主页"),
-        ("login", "特殊登录（v1 暂不支持）"), ("help", "如何选择教务类型"), ("maintain", "维护中"),
+        ("qz_single_node", "强智教务"),
+        ("qz_njust", "强智教务"),
+        ("qz_wit", "强智教务"),
+        ("qz_ecust", "强智教务"),
+        ("qz_ahut", "强智教务"),
+        ("qz_bjfu", "强智教务"),
+        ("qz", "强智教务"),
+        ("qz_old", "强智教务"),
+        ("qz_crazy", "强智教务"),
+        ("qz_br", "强智教务"),
+        ("qz_with_node", "强智教务"),
+        ("qz_app", "强智移动教务"),
+        ("qz_ieas", "强智教务（iEAS 网络版）"),
+        ("ucas", "国科大选课系统"),
+        ("bjtu", "北京交通大学"),
+        ("yethan", "西南交通大学 (逐专平台)"),
+        ("zf", "正方教务"),
+        ("zf_1", "正方教务"),
+        ("zf_new", "正方教务"),
+        ("urp", "URP 教务"),
+        ("urp_new", "URP 教务"),
+        ("cf", "青果教务"),
+        ("cf_new", "青果教务（新版）"),
+        ("pku", "北京大学"),
+        ("bnuz", "北师珠"),
+        ("kingo_new", "新青果/金智教务"),
+        ("kingo_zx", "青果教务 (ZX 子变体)"),
+        ("jz", "金智教务（WakeUp 兼容）"),
+        ("south_soft", "南软研究生教务"),
+        ("login_chaoxing", "超星教务（旧版）"),
+        ("shuwei_json", "数维教务"),
+        ("umooc", "UMOOC 教务"),
+        ("yl", "奕联教务"),
+        ("suda_post", "苏大教务"),
+        ("cumtb", "矿大 EAMS5"),
+        ("xju_post", "西交/新疆大学教务"),
+        ("ecupl", "华东政法大学 (ECUPL)"),
+        ("ecupl_script", "华东政法大学 (ECUPL Script)"),
+        ("ecupl_super", "华东政法大学 (ECUPL 调度器)"),
+        ("thu", "清华大学 (THU 教务)"),
+        ("nwpu_post", "西北工业大学研究生教务"),
+        ("scau", "华南农业大学 (SCAU)"),
+        ("new_urp_super", "新 URP 教务 (数组变体)"),
+        ("wisedu", "金智教务（直连）"),
+        ("cqu", "重庆大学门户"),
+        ("chaoxing", "超星综合教务"),
+        ("boya_pp", "博雅研究生平台"),
+        ("hnust", "湖南科大教务"),
+        ("hniu", "湖南信息职业技术学院"),
+        ("eams5", "合工大教务 (EAMS5)"),
+        ("classic_eams", "金智教务（经典 EAMS）"),
+        ("kust", "昆明理工大学门户"),
+        ("nuit", "广东东软学院教务"),
+        ("seu", "东南大学"),
+        ("zju", "浙江大学"),
+        ("ustc", "中国科学技术大学"),
+        ("scu", "四川大学"),
+        ("neu", "东北大学"),
+        ("whut", "武汉理工大学"),
+        ("sg_asset", "拾光适配脚本"),
+        ("jw_home", "教务主页"),
+        ("login", "特殊登录（v1 暂不支持）"),
+        ("help", "如何选择教务类型"),
+        ("maintain", "维护中"),
     ];
     match ty {
         None => String::new(),
-        Some(t) => NAMES.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()).unwrap_or_else(|| t.to_string()),
+        Some(t) => NAMES
+            .iter()
+            .find(|(k, _)| *k == t)
+            .map(|(_, v)| v.to_string())
+            .unwrap_or_else(|| t.to_string()),
     }
 }
 
@@ -1040,38 +1429,80 @@ pub fn protocol_display_name(ty: Option<&str>) -> String {
 /// 表驱动, 未命中与 None 均落 "other"(基线 else 分支)。
 pub fn protocol_category(ty: Option<&str>) -> String {
     const CATEGORIES: &[(&str, &str)] = &[
-        ("qz_2017", "qz"), ("qz_2024", "qz"), ("qz_fspt", "qz"), ("qz_ustb", "qz"),
+        ("qz_2017", "qz"),
+        ("qz_2024", "qz"),
+        ("qz_fspt", "qz"),
+        ("qz_ustb", "qz"),
         ("zf_cls", "zf"),
         ("simc", "other"),
-        ("qz_single_node", "qz"), ("qz_njust", "qz"), ("qz_wit", "qz"),
-        ("qz_ecust", "qz"), ("qz_ahut", "qz"), ("qz_bjfu", "qz"),
-        ("qz", "qz"), ("qz_old", "qz"), ("qz_crazy", "qz"), ("qz_br", "qz"),
-        ("qz_with_node", "qz"), ("qz_app", "qz"), ("qz_ieas", "qz"),
+        ("qz_single_node", "qz"),
+        ("qz_njust", "qz"),
+        ("qz_wit", "qz"),
+        ("qz_ecust", "qz"),
+        ("qz_ahut", "qz"),
+        ("qz_bjfu", "qz"),
+        ("qz", "qz"),
+        ("qz_old", "qz"),
+        ("qz_crazy", "qz"),
+        ("qz_br", "qz"),
+        ("qz_with_node", "qz"),
+        ("qz_app", "qz"),
+        ("qz_ieas", "qz"),
         ("ucas", "other"),
-        ("zf", "zf"), ("zf_1", "zf"), ("zf_new", "zf"),
-        ("urp", "urp"), ("urp_new", "urp"),
-        ("kingo_new", "other"), ("kingo_zx", "other"), ("jz", "other"), ("south_soft", "other"),
-        ("login_chaoxing", "other"), ("shuwei_json", "other"), ("umooc", "other"), ("yl", "other"),
-        ("suda_post", "other"), ("cumtb", "other"), ("xju_post", "other"), ("thu", "other"),
-        ("nwpu_post", "other"), ("new_urp_super", "other"),
-        ("ecupl", "other"), ("ecupl_script", "other"), ("ecupl_super", "other"), ("scau", "other"),
+        ("zf", "zf"),
+        ("zf_1", "zf"),
+        ("zf_new", "zf"),
+        ("urp", "urp"),
+        ("urp_new", "urp"),
+        ("kingo_new", "other"),
+        ("kingo_zx", "other"),
+        ("jz", "other"),
+        ("south_soft", "other"),
+        ("login_chaoxing", "other"),
+        ("shuwei_json", "other"),
+        ("umooc", "other"),
+        ("yl", "other"),
+        ("suda_post", "other"),
+        ("cumtb", "other"),
+        ("xju_post", "other"),
+        ("thu", "other"),
+        ("nwpu_post", "other"),
+        ("new_urp_super", "other"),
+        ("ecupl", "other"),
+        ("ecupl_script", "other"),
+        ("ecupl_super", "other"),
+        ("scau", "other"),
         ("wisedu", "wisedu"),
         ("cqu", "cqu"),
         ("chaoxing", "chaoxing"),
         ("boya_pp", "other"),
         ("eams5", "eams5"),
-        ("classic_eams", "other"), ("kust", "other"), ("nuit", "other"),
-        ("seu", "other"), ("zju", "other"), ("ustc", "other"), ("scu", "other"), ("neu", "other"), ("whut", "other"),
+        ("classic_eams", "other"),
+        ("kust", "other"),
+        ("nuit", "other"),
+        ("seu", "other"),
+        ("zju", "other"),
+        ("ustc", "other"),
+        ("scu", "other"),
+        ("neu", "other"),
+        ("whut", "other"),
         ("sg_asset", "other"),
         ("bjtu", "other"),
         ("yethan", "other"),
-        ("hnust", "hnust"), ("hniu", "hnust"),
-        ("cf", "cf"), ("cf_new", "cf"),
-        ("pku", "other"), ("bnuz", "other"),
+        ("hnust", "hnust"),
+        ("hniu", "hnust"),
+        ("cf", "cf"),
+        ("cf_new", "cf"),
+        ("pku", "other"),
+        ("bnuz", "other"),
     ];
     match ty {
         None => "other".to_string(),
-        Some(t) => CATEGORIES.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()).unwrap_or_else(|| "other".to_string()),
+        Some(t) => CATEGORIES
+            .iter()
+            .find(|(k, _)| *k == t)
+            .map(|(_, v)| v.to_string())
+            .unwrap_or_else(|| "other".to_string()),
     }
 }
 
@@ -1090,12 +1521,20 @@ impl JwImportReport {
         version_code: i32,
         date: chrono::NaiveDate,
     ) -> String {
-        let catalog_id = if kotlin_trim(&school.catalog_id).is_empty() { Self::UNKNOWN.to_string() } else { school.catalog_id.clone() };
+        let catalog_id = if kotlin_trim(&school.catalog_id).is_empty() {
+            Self::UNKNOWN.to_string()
+        } else {
+            school.catalog_id.clone()
+        };
         let protocol = match &school.ty {
             Some(t) => format!("{} ({})", protocol_display_name(Some(t)), t),
             None => format!("{} ({})", Self::UNKNOWN, Self::UNKNOWN),
         };
-        let url = if kotlin_trim(&school.url).is_empty() { Self::UNKNOWN.to_string() } else { school.url.clone() };
+        let url = if kotlin_trim(&school.url).is_empty() {
+            Self::UNKNOWN.to_string()
+        } else {
+            school.url.clone()
+        };
         format!(
             "{}\napp={} ({})\ndate={}\nschool={}\ncatalogId={}\nstatus={}\nprotocol={}\nurl={}\ncourses={}",
             Self::PASTE_MARKER, version_name, version_code, date.format("%Y-%m-%d"),

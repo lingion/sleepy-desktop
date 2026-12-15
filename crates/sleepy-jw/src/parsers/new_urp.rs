@@ -16,11 +16,16 @@ use super::common as c;
 
 pub fn generate(source: &str) -> Vec<Course> {
     let Some(literal) = script_json::find(source, |literal| {
-        let Some(obj) = literal.value.as_object() else { return false };
-        let Some(dates) = obj.get("dateList").and_then(Value::as_array) else { return false };
+        let Some(obj) = literal.value.as_object() else {
+            return false;
+        };
+        let Some(dates) = obj.get("dateList").and_then(Value::as_array) else {
+            return false;
+        };
         dates.is_empty()
             || dates.iter().any(|group| {
-                group.as_object()
+                group
+                    .as_object()
                     .and_then(|o| o.get("selectCourseList"))
                     .map(Value::is_array)
                     .unwrap_or(false)
@@ -40,7 +45,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     let mut course_list: Vec<&Map<String, Value>> = Vec::new();
     for group in date_list {
         let Some(o) = group.as_object() else { continue };
-        let Some(sc) = o.get("selectCourseList").and_then(Value::as_array) else { continue };
+        let Some(sc) = o.get("selectCourseList").and_then(Value::as_array) else {
+            continue;
+        };
         for item in sc {
             if let Some(map) = item.as_object() {
                 course_list.push(map);
@@ -51,7 +58,9 @@ pub fn generate(source: &str) -> Vec<Course> {
     for course in course_list {
         let course_name = c::trim(&c::opt_string(course, "courseName")).to_string();
         let teacher = c::trim(&c::opt_string(course, "attendClassTeacher")).to_string();
-        let Some(list) = course.get("timeAndPlaceList").and_then(Value::as_array) else { continue };
+        let Some(list) = course.get("timeAndPlaceList").and_then(Value::as_array) else {
+            continue;
+        };
         for item in list {
             let Some(tp) = item.as_object() else { continue };
             let name = if course_name.is_empty() {
@@ -62,13 +71,21 @@ pub fn generate(source: &str) -> Vec<Course> {
             if name.is_empty() {
                 continue;
             }
-            let Some(day) = c::to_int(&c::opt_string(tp, "classDay")) else { continue };
-            let Some(start_node) = c::to_int(&c::opt_string(tp, "classSessions")) else { continue };
-            let Some(continuing) = c::to_int(&c::opt_string(tp, "continuingSession")) else { continue };
+            let Some(day) = c::to_int(&c::opt_string(tp, "classDay")) else {
+                continue;
+            };
+            let Some(start_node) = c::to_int(&c::opt_string(tp, "classSessions")) else {
+                continue;
+            };
+            let Some(continuing) = c::to_int(&c::opt_string(tp, "continuingSession")) else {
+                continue;
+            };
             if !(1..=7).contains(&day) {
                 continue;
             }
-            let Some(end_node) = explicit_schedule_end(start_node, continuing) else { continue };
+            let Some(end_node) = explicit_schedule_end(start_node, continuing) else {
+                continue;
+            };
             let class_week = c::opt_string(tp, "classWeek");
             let campus = c::opt_string(tp, "campusName");
             let building = c::opt_string(tp, "teachingBuildingName");
@@ -79,7 +96,9 @@ pub fn generate(source: &str) -> Vec<Course> {
                 continue;
             }
             for (first, last, ty) in week_bits_to_ranges(&week_bits) {
-                let mut out = Course::new(&name, &full_room, &teacher, day, start_node, end_node, first, last);
+                let mut out = Course::new(
+                    &name, &full_room, &teacher, day, start_node, end_node, first, last,
+                );
                 out.course_type = ty;
                 result.push(out);
             }
@@ -106,7 +125,12 @@ pub fn confidence(source: &str) -> i32 {
 
 pub fn matched_features(source: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for key in ["dateList", "selectCourseList", "timeAndPlaceList", "classWeek"] {
+    for key in [
+        "dateList",
+        "selectCourseList",
+        "timeAndPlaceList",
+        "classWeek",
+    ] {
         if source.contains(key) {
             out.push(key.to_string());
         }
@@ -118,18 +142,26 @@ pub fn matched_features(source: &str) -> Vec<String> {
 
 pub fn super_generate(source: &str) -> Vec<Course> {
     let Some(literal) = script_json::find(source, |literal| {
-        let Value::Array(arr) = &literal.value else { return false };
+        let Value::Array(arr) = &literal.value else {
+            return false;
+        };
         course_rows(arr).iter().any(|row| {
             row.contains_key("kcm")
                 && row
                     .get("id")
-                    .map(|v| v.as_object().map(|o| o.contains_key("skzc")).unwrap_or(false))
+                    .map(|v| {
+                        v.as_object()
+                            .map(|o| o.contains_key("skzc"))
+                            .unwrap_or(false)
+                    })
                     .unwrap_or(false)
         })
     }) else {
         return Vec::new();
     };
-    let Some(arr) = orgjson::strict_array(&literal.json) else { return Vec::new() };
+    let Some(arr) = orgjson::strict_array(&literal.json) else {
+        return Vec::new();
+    };
     if arr.is_empty() {
         return Vec::new();
     }
@@ -144,14 +176,24 @@ pub fn super_generate(source: &str) -> Vec<Course> {
         let room = c::trim(&c::opt_string(item, "jasm")).to_string();
         let full_room = format!("{building}{room}");
         let full_room = c::trim(&full_room).to_string();
-        let Some(id) = item.get("id").and_then(Value::as_object) else { continue };
-        let Some(day) = c::to_int(&c::opt_string(id, "skxq")) else { continue };
+        let Some(id) = item.get("id").and_then(Value::as_object) else {
+            continue;
+        };
+        let Some(day) = c::to_int(&c::opt_string(id, "skxq")) else {
+            continue;
+        };
         if !(1..=7).contains(&day) {
             continue;
         }
-        let Some(start_node) = c::to_int(&c::opt_string(id, "skjc")) else { continue };
-        let Some(continuing) = c::to_int(&c::opt_string(item, "cxjc")) else { continue };
-        let Some(real_end_node) = explicit_schedule_end(start_node, continuing) else { continue };
+        let Some(start_node) = c::to_int(&c::opt_string(id, "skjc")) else {
+            continue;
+        };
+        let Some(continuing) = c::to_int(&c::opt_string(item, "cxjc")) else {
+            continue;
+        };
+        let Some(real_end_node) = explicit_schedule_end(start_node, continuing) else {
+            continue;
+        };
         let skzc = c::opt_string(id, "skzc");
         if c::is_blank(&skzc) {
             continue;
@@ -161,7 +203,16 @@ pub fn super_generate(source: &str) -> Vec<Course> {
             continue;
         }
         for (first, last, ty) in week_bits_to_ranges(&week_bits) {
-            let mut out = Course::new(&name, &full_room, &teacher, day, start_node, real_end_node, first, last);
+            let mut out = Course::new(
+                &name,
+                &full_room,
+                &teacher,
+                day,
+                start_node,
+                real_end_node,
+                first,
+                last,
+            );
             out.course_type = ty;
             result.push(out);
         }
@@ -190,7 +241,10 @@ fn course_rows(arr: &[Value]) -> Vec<&Map<String, Value>> {
 
 /// 位图: 空/长度>366/非 0-1 → 空; '1' 的位置 i+1。
 fn parse_week_bits(s: &str) -> Vec<i32> {
-    if s.is_empty() || s.chars().count() > BOUND as usize || s.chars().any(|ch| ch != '0' && ch != '1') {
+    if s.is_empty()
+        || s.chars().count() > BOUND as usize
+        || s.chars().any(|ch| ch != '0' && ch != '1')
+    {
         return Vec::new();
     }
     s.char_indices()
@@ -250,12 +304,18 @@ fn week_bits_to_ranges(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
 /// 二维数组结构识别(hasFlatArraySchema): 锚点 = kcm + id.skzc。
 pub fn has_flat_array_schema(source: &str) -> bool {
     script_json::find(source, |literal| {
-        let Value::Array(arr) = &literal.value else { return false };
+        let Value::Array(arr) = &literal.value else {
+            return false;
+        };
         course_rows(arr).iter().any(|row| {
             row.contains_key("kcm")
                 && row
                     .get("id")
-                    .map(|v| v.as_object().map(|o| o.contains_key("skzc")).unwrap_or(false))
+                    .map(|v| {
+                        v.as_object()
+                            .map(|o| o.contains_key("skzc"))
+                            .unwrap_or(false)
+                    })
                     .unwrap_or(false)
         })
     })

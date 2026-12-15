@@ -102,7 +102,11 @@ impl FrameSnapshot {
     /// allFrames 路径名 (frameName ?: "(top)") join "_" (:270-272)。
     fn all_frames_key(&self) -> String {
         let mut p = self.parent_path.clone();
-        p.push(self.frame_name.clone().unwrap_or_else(|| "(top)".to_string()));
+        p.push(
+            self.frame_name
+                .clone()
+                .unwrap_or_else(|| "(top)".to_string()),
+        );
         p.join("_")
     }
 }
@@ -134,7 +138,11 @@ fn opt_depth(map: &Map<String, Value>, key: &str) -> usize {
 }
 
 fn if_blank_none(s: String) -> Option<String> {
-    if s.trim().is_empty() { None } else { Some(s) }
+    if s.trim().is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 impl FrameSnapshotList {
@@ -155,11 +163,17 @@ impl FrameSnapshotList {
         let depth = opt_depth(&obj, "depth");
         let mut frames = Vec::new();
         if let Some(Value::Array(arr)) = obj.get("frames") {
-            let frame_orders = order.child(&["frames"]).map(|o| o.array_items()).unwrap_or(&[]);
+            let frame_orders = order
+                .child(&["frames"])
+                .map(|o| o.array_items())
+                .unwrap_or(&[]);
             for (index, item) in arr.iter().enumerate() {
                 let Value::Object(f) = item else { continue };
                 let f_order = frame_orders.get(index).unwrap_or(&orgjson::KeyOrder::Leaf);
-                let path_order = f_order.child(&["path"]).map(|o| o.array_items()).unwrap_or(&[]);
+                let path_order = f_order
+                    .child(&["path"])
+                    .map(|o| o.array_items())
+                    .unwrap_or(&[]);
                 let parent_path = match f.get("path") {
                     Some(Value::Array(path)) => path
                         .iter()
@@ -184,15 +198,34 @@ impl FrameSnapshotList {
                 });
             }
         }
-        Self { url, declared_max_depth: depth, frames }
+        Self {
+            url,
+            declared_max_depth: depth,
+            frames,
+        }
     }
 }
 
 /// 锚点集 (基线 :127-132, 顺序逐字 — 测试断言依赖稳定序)。
 pub const ANCHORS: [&str; 19] = [
-    "Table1", "blacktab", "kbtable", "kbgrid_table_0", "kblist_table", "kbList",
-    "kbxx", "timetable", "_dgdata", "pageRpt", "mytable", "reportArea", "xkinfo",
-    "kbDiv", "sample-table-1", "manualArrangeCourseTable", "Table6", "table_tb",
+    "Table1",
+    "blacktab",
+    "kbtable",
+    "kbgrid_table_0",
+    "kblist_table",
+    "kbList",
+    "kbxx",
+    "timetable",
+    "_dgdata",
+    "pageRpt",
+    "mytable",
+    "reportArea",
+    "xkinfo",
+    "kbDiv",
+    "sample-table-1",
+    "manualArrangeCourseTable",
+    "Table6",
+    "table_tb",
     "kbgrid_table",
 ];
 
@@ -279,9 +312,13 @@ fn cf_has_course_data(html: &str) -> bool {
     const KEYS: [&str; 4] = ["kcmc", "xq", "jcdm2", "zcs"];
     if KEYS.iter().all(|k| html.contains(k)) {
         let found = script_json::find(html, |literal| {
-            let Value::Array(arr) = &literal.value else { return false };
+            let Value::Array(arr) = &literal.value else {
+                return false;
+            };
             arr.iter().any(|row| {
-                let Value::Object(obj) = row else { return false };
+                let Value::Object(obj) = row else {
+                    return false;
+                };
                 KEYS.iter().all(|k| obj.contains_key(*k))
             })
         });
@@ -296,8 +333,7 @@ fn cf_has_course_data(html: &str) -> bool {
                 .as_deref()
                 .and_then(|b| b.rsplit('.').next())
                 .unwrap_or("");
-            binding_tail == "kbxx"
-                && matches!(&literal.value, Value::Array(arr) if arr.is_empty())
+            binding_tail == "kbxx" && matches!(&literal.value, Value::Array(arr) if arr.is_empty())
         });
         return found.is_some();
     }
@@ -309,7 +345,9 @@ fn cf_has_course_data(html: &str) -> bool {
 /// 存在含 kcm 且 id 对象含 skzc 的行。空周次位图仍是合法结构 (空学期)。
 fn urp_has_flat_array_schema(html: &str) -> bool {
     script_json::find(html, |literal| {
-        let Value::Array(arr) = &literal.value else { return false };
+        let Value::Array(arr) = &literal.value else {
+            return false;
+        };
         course_rows(arr).any(|row| {
             row.contains_key("kcm")
                 && matches!(row.get("id"), Some(Value::Object(id)) if id.contains_key("skzc"))
@@ -397,11 +435,7 @@ pub fn find_blocked_frames(snapshots: &FrameSnapshotList) -> Vec<String> {
                 .or_else(|| {
                     f.frame_src.as_deref().map(|src| {
                         let trimmed = src.trim();
-                        trimmed
-                            .rsplit('/')
-                            .next()
-                            .unwrap_or("")
-                            .to_string()
+                        trimmed.rsplit('/').next().unwrap_or("").to_string()
                     })
                 })
                 .unwrap_or_else(|| "unknown".to_string());
@@ -422,7 +456,10 @@ fn short_domain(src: &str) -> String {
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let authority = &rest[..end];
         if !authority.is_empty() && !authority.contains('@') {
-            let host = authority.rsplit_once(':').map(|(h, _)| h).unwrap_or(authority);
+            let host = authority
+                .rsplit_once(':')
+                .map(|(h, _)| h)
+                .unwrap_or(authority);
             if !host.is_empty() {
                 return host.to_lowercase();
             }
@@ -627,7 +664,9 @@ pub fn select_best_frame(
         }
     } else if declared_type.map(|t| t.trim().is_empty()).unwrap_or(true) {
         let candidates = ranked_candidates(snapshots, max_depth, parsers);
-        if let Some((candidate, count)) = probe_course_frames(snapshots, max_depth, &candidates, parsers) {
+        if let Some((candidate, count)) =
+            probe_course_frames(snapshots, max_depth, &candidates, parsers)
+        {
             let mut with_best = candidates.clone();
             with_best.push(candidate.clone());
             return FrameCaptureResult {
@@ -762,8 +801,13 @@ fn probe_course_frames<'a>(
 
 /// 延迟渲染容器锚 (基线 :491-493, 顺序逐字)。
 pub const DELAYED_CONTAINER_ANCHORS: [&str; 7] = [
-    "Table1Wrap", "kbgrid_table_0", "kblist_table", "kbcontent", "timetable_con",
-    "el-table__body", "kbDataTd",
+    "Table1Wrap",
+    "kbgrid_table_0",
+    "kblist_table",
+    "kbcontent",
+    "timetable_con",
+    "el-table__body",
+    "kbDataTd",
 ];
 
 /// 就绪三态 (基线 :495)。
@@ -910,10 +954,8 @@ pub const CAPTURE_MAX_DEPTH: usize = 8;
 /// 读取表达式换成学期快照 IIFE, 其余协议原样, 末尾统一拼 "(8);"。
 pub fn capture_script(declared_type: Option<&str>) -> String {
     let template = if declared_type == Some("thu") {
-        CAPTURE_FRAMES_JS_TEMPLATE.replace(
-            "win.document.documentElement.outerHTML",
-            THU_LIVE_HTML_JS,
-        )
+        CAPTURE_FRAMES_JS_TEMPLATE
+            .replace("win.document.documentElement.outerHTML", THU_LIVE_HTML_JS)
     } else {
         CAPTURE_FRAMES_JS_TEMPLATE.to_string()
     };
@@ -947,23 +989,26 @@ pub enum RetryAction {
     RetryAfterMs(u64),
 }
 
-pub fn capture_with_retry_step(
-    result: &FrameCaptureResult,
-    retry_count: usize,
-) -> RetryAction {
+pub fn capture_with_retry_step(result: &FrameCaptureResult, retry_count: usize) -> RetryAction {
     match check_result(result, retry_count) {
         Readiness::Ready => RetryAction::Done(result.clone()),
         Readiness::Delay => RetryAction::RetryAfterMs(CAPTURE_RETRY_INTERVAL_MS),
         Readiness::GiveUp => {
             let blank = result.html.trim().is_empty();
             let (status, hint) = if result.status == FrameCaptureStatus::SessionExpired {
-                (FrameCaptureStatus::SessionExpired, result.diagnostic_hint.clone())
+                (
+                    FrameCaptureStatus::SessionExpired,
+                    result.diagnostic_hint.clone(),
+                )
             } else if blank || check_blank_shell(&result.html) {
-                (FrameCaptureStatus::IframeNavPending, if blank {
-                    format!("课表框架尚未开始加载(重试 {retry_count} 次), 请等页面完全显示课表后再点导入")
-                } else {
-                    format!("课表容器存在但内容未填充(重试 {retry_count} 次), 请等待页面完全加载后再点导入")
-                })
+                (
+                    FrameCaptureStatus::IframeNavPending,
+                    if blank {
+                        format!("课表框架尚未开始加载(重试 {retry_count} 次), 请等页面完全显示课表后再点导入")
+                    } else {
+                        format!("课表容器存在但内容未填充(重试 {retry_count} 次), 请等待页面完全加载后再点导入")
+                    },
+                )
             } else {
                 (
                     FrameCaptureStatus::ContainerEmptyAfterDelay,
