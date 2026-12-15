@@ -813,19 +813,19 @@ impl CourseEditor {
                     sleepy_core::format::kotlin_trim(&self.course_alias),
                     &draft_time_json,
                 );
-                if block.fixed_date.is_some() && current_table.is_some() {
-                    if block.start_week != block.end_week || block.days.len() != 1 {
-                        self.save_error = Some(resolve_string("occurrence_fixed_single_day"));
-                        return;
+                match current_table {
+                    Some(table) if block.fixed_date.is_some() => {
+                        if block.start_week != block.end_week || block.days.len() != 1 {
+                            self.save_error = Some(resolve_string("occurrence_fixed_single_day"));
+                            return;
+                        }
+                        let date = date_of_week(&table.start_date, block.start_week, day);
+                        raw.push(Course {
+                            fixed_date: Some(date.format("%Y-%m-%d").to_string()),
+                            ..row
+                        });
                     }
-                    let date =
-                        date_of_week(&current_table.unwrap().start_date, block.start_week, day);
-                    raw.push(Course {
-                        fixed_date: Some(date.format("%Y-%m-%d").to_string()),
-                        ..row
-                    });
-                } else {
-                    raw.push(row);
+                    _ => raw.push(row),
                 }
             }
         }

@@ -241,17 +241,19 @@ pub fn plan_edit_table_save(
     };
 
     // :429-439 — 换绑先预览确认; 目标作息编辑一并暂存。
-    if bind_changed && pending_bind.is_some() {
-        return EditTableSave::AwaitRebind(PendingRebind {
-            target_id: pending_bind.unwrap(),
-            table: updated,
-            period: effective_period.map(|p| PeriodTable {
-                time_json: new_time_json,
-                smart_config_json,
-                nodes_per_day,
-                ..p.clone()
-            }),
-        });
+    if bind_changed {
+        if let Some(target_id) = pending_bind {
+            return EditTableSave::AwaitRebind(PendingRebind {
+                target_id,
+                table: updated,
+                period: effective_period.map(|p| PeriodTable {
+                    time_json: new_time_json,
+                    smart_config_json,
+                    nodes_per_day,
+                    ..p.clone()
+                }),
+            });
+        }
     }
 
     // :445-479 — 绑定未变且共享表有效: 输入对账后决定弹窗/执行策略/双写。

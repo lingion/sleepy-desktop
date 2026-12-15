@@ -541,7 +541,7 @@ pub fn show_schedule_page(
         return None;
     }
     let grey_set: std::collections::HashSet<i32> = grey_days.iter().copied().collect();
-    let Some(json) = time_json else { return None };
+    let json = time_json?;
     let all_slots = time_slots_for(json);
     if all_slots.is_empty() {
         return None;

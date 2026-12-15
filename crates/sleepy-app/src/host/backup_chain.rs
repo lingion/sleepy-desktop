@@ -194,9 +194,7 @@ impl BackupChain {
         repo: &mut Repo<S, F>,
         prefs: &mut PrefsFiles,
     ) -> Option<String> {
-        let Some(bytes) = self.pending_import_bytes.clone() else {
-            return None;
-        };
+        let bytes = self.pending_import_bytes.clone()?;
         if self.webdav_busy {
             return None;
         }

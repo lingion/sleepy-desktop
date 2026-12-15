@@ -452,10 +452,9 @@ impl SchedulePipeline {
         let nearest_target = ctx
             .filter(|c| c.status == WeekDisplayStatus::NearestBusyDay && c.today == today)
             .map(|c| c.target_date);
-        let display_date = if nearest_target.is_some() && !show_today_override {
-            nearest_target.unwrap()
-        } else {
-            today
+        let display_date = match nearest_target {
+            Some(target) if !show_today_override => target,
+            _ => today,
         };
         let render_tj = self
             .effective_table_for(display_date)
