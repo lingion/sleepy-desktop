@@ -17,7 +17,8 @@
 #[path = "targets.rs"]
 mod targets;
 
-use targets::{capture_target_to_png, golden_targets};
+use targets::{capture_target_to_png, compose_target_frame, golden_targets};
+use targets::{GoldenFamily, GoldenTab, GoldenTarget, ThemeVariant, GOLDEN_SEED};
 
 fn repo_root() -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = crates/sleepy-app
@@ -49,6 +50,41 @@ fn every_target_has_baseline_slot_documented() {
             target.id
         );
     }
+}
+
+#[test]
+fn capture_empty_frame_error_path_does_not_panic_on_unapplied_deltas() {
+    // CI 首跑红复现 (纯 CPU, 无 wgpu/GPU): 极窄小窗 (24x16 WeekGrid)
+    // 无可见图元 → primitives 为空, capture 走 Err 早退; 修复前该路径把带
+    // 字形纹理增量的 TexturesDelta 直接 drop, epaint debug_assert panic
+    // (epaint-0.38.0 textures.rs:337 "Deltas need to be handled")。
+    // 修复后 capture 全返回路径显式 clear, 本用例只应拿到 Err 不 panic。
+    let target = GoldenTarget {
+        id: "widget/regression_empty.png",
+        family: GoldenFamily::Widget,
+        theme: ThemeVariant::ClassicLight,
+        widget_form: Some(targets::WidgetForm::WeekGrid),
+        width: 24,
+        height: 16,
+        seed: GOLDEN_SEED,
+        tab: None,
+        nav_dock: false,
+        long_names: false,
+    };
+    // 前置事实锁: 该目标确实组装出非空 delta (否则用例测不到 drop 路径)。
+    let mut probe = compose_target_frame(&target);
+    assert!(probe.primitives.is_empty(), "极窄小窗目标应产出空帧 (primitives={})", probe.primitives.len());
+    assert!(
+        !probe.textures_delta.set.is_empty(),
+        "空帧目标应带未应用字形纹理增量 (delta drop 复现前提)"
+    );
+    probe.textures_delta.clear();
+    drop(probe);
+    let out = std::env::temp_dir().join("sleepy-golden-regression-empty-should-not-exist.png");
+    let err = capture_target_to_png(&target, &out)
+        .expect_err("空帧必须拒绝写 PNG 返回 Err");
+    assert!(err.contains("empty frame"), "错误语义不变: {err}");
+    assert!(!out.exists(), "空帧不得落盘");
 }
 
 #[test]

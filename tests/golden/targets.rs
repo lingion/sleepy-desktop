@@ -965,7 +965,28 @@ pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
 /// egui_wgpu Renderer 录进 gamma RT (Rgba8Unorm, mip=1) → readback → PNG。
 /// 本机 Hackintosh 禁调用本函数 (harness #[ignore] 闸门)。
 pub fn capture_target_to_png(target: &GoldenTarget, out_path: &std::path::Path) -> Result<(), String> {
-    let frame = compose_target_frame(target);
+    let mut frame = compose_target_frame(target);
+    // CI 首跑红根因 (run 49547577116): epaint TexturesDelta 带未应用 delta 被
+    // drop 触发 debug_assert panic (epaint-0.38.0 textures.rs:337)。
+    // 成功路径 delta 已被 renderer.update_texture / free_texture 消费,
+    // 但 wgpu 初始化/渲染任一步 Err 早退时整个 frame 连带未消费 delta 被
+    // drop。此处守卫覆盖本函数全部返回路径 (含 ? 早退与 panic 展开):
+    // drop 前显式 clear。正常走完 capture 时 set/free 已逐项移交 renderer,
+    // clear 为空操作, 与真实渲染路径的消费语义一致; 失败路径 GPU 侧从未
+    // 建立 (或已废弃), 无对应纹理可释放, 显式丢弃是唯一正确处理。
+    struct PendingFrame(ComposedFrame);
+    impl Drop for PendingFrame {
+        fn drop(&mut self) {
+            self.0.textures_delta.clear();
+        }
+    }
+    impl std::ops::Deref for PendingFrame {
+        type Target = ComposedFrame;
+        fn deref(&self) -> &ComposedFrame {
+            &self.0
+        }
+    }
+    let frame = PendingFrame(frame);
     if frame.primitives.is_empty() {
         return Err(format!("{}: empty frame, refusing to write blank PNG", target.id));
     }
