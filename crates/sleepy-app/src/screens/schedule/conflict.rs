@@ -293,7 +293,7 @@ pub fn overlay_mark_order(laid: &[LaidOutCourse]) -> Vec<CourseDrawItem> {
         .filter(|(i, _)| *i != top_idx)
         .map(|(_, l)| l)
         .collect();
-    others.sort_by(|a, b| b.z_rank.cmp(&a.z_rank)); // sortedByDescending 稳定
+    others.sort_by_key(|l| std::cmp::Reverse(l.z_rank)); // sortedByDescending 稳定
     let mut marks: Vec<&LaidOutCourse> = laid.iter().filter(|l| l.hidden).collect();
     marks.sort_by_key(|l| l.z_rank);
     let mut out: Vec<CourseDrawItem> = others

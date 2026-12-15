@@ -57,8 +57,8 @@ pub fn build_groups() -> Vec<WidgetGalleryGroup> {
         .into_iter()
         .map(|(key, variants)| {
             let mut sorted = variants;
-            // Kotlin sortedByDescending 稳定 → sort_by 保同面积相对序。
-            sorted.sort_by(|a, b| area(b).cmp(&area(a)));
+            // Kotlin sortedByDescending 稳定 → sort_by_key 同为稳定排序, 保同面积相对序。
+            sorted.sort_by_key(|v| std::cmp::Reverse(area(v)));
             let primary = sorted[0];
             let is_multi_size = sorted.len() > 1;
             let remaining_variants: Vec<WidgetVariantInfo> =

@@ -640,7 +640,7 @@ pub fn select_best_frame(
         let ty = declared_type.unwrap();
         let mut by_depth: Vec<&&FrameSnapshot> = reach.iter().collect();
         // sortedByDescending 稳定: 同深保持 DOM 序。
-        by_depth.sort_by(|a, b| b.depth.cmp(&a.depth));
+        by_depth.sort_by_key(|frame| std::cmp::Reverse(frame.depth));
         for frame in by_depth {
             let html = frame.outer_html.as_deref().unwrap_or("");
             let count = parsers.declared_course_count(ty, html);
@@ -788,7 +788,7 @@ fn probe_course_frames<'a>(
             order: i,
         })
         .collect();
-    extra.sort_by(|a, b| b.snapshot.depth.cmp(&a.snapshot.depth));
+    extra.sort_by_key(|c| std::cmp::Reverse(c.snapshot.depth));
     let mut best: Option<(Candidate<'a>, usize)> = None;
     for c in candidates.iter().cloned().chain(extra) {
         let count = parsers.best_course_count(c.snapshot.outer_html.as_deref().unwrap_or(""));
