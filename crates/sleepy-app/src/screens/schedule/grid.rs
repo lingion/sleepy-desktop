@@ -149,7 +149,7 @@ pub fn fit_row_height_dp(
     let default_row = DEFAULT_ROW_DP * safe_scale;
     let total_weight = match slot_weights {
         None => (slot_count.max(1)) as f32,
-        Some(w) if w.is_empty() => (slot_count.max(1)) as f32,
+        Some([]) => (slot_count.max(1)) as f32,
         Some(w) => {
             let mut sum = 0.0f32;
             for x in w {

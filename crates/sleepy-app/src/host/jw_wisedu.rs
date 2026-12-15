@@ -212,38 +212,35 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
         let mut term_start = term_start_date.clone();
         if periods.is_empty() && school_ty == "yethan" {
             // YETHAN(:345-392): config.data.termLessonStr 拆槽 + startDate 兜底。
-            if let Some(cfg) = opt_object(&obj, "yethanConfig").and_then(|c| match c {
-                AndroidValue::Object(entries) => opt_object(entries, "data"),
-                _ => None,
-            }) {
-                if let AndroidValue::Object(cfg_entries) = cfg {
-                    let lesson_str = opt_string(cfg_entries, "termLessonStr");
-                    if !kotlin_is_blank(&lesson_str) {
-                        let slots: Vec<(String, String)> = lesson_str
-                            .split(',')
-                            .filter_map(|seg| {
-                                let p: Vec<&str> = kotlin_trim(seg).split('-').collect();
-                                if p.len() == 2 {
-                                    Some((
-                                        kotlin_trim(p[0]).to_owned(),
-                                        kotlin_trim(p[1]).to_owned(),
-                                    ))
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-                        periods.extend(
-                            slots
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (s, e))| (i as i32 + 1, s, e)),
-                        );
-                    }
-                    let cfg_start = opt_string(cfg_entries, "termStartDate");
-                    if kotlin_is_blank(&term_start) && !kotlin_is_blank(&cfg_start) {
-                        term_start = cfg_start;
-                    }
+            if let Some(AndroidValue::Object(cfg_entries)) = opt_object(&obj, "yethanConfig")
+                .and_then(|c| match c {
+                    AndroidValue::Object(entries) => opt_object(entries, "data"),
+                    _ => None,
+                })
+            {
+                let lesson_str = opt_string(cfg_entries, "termLessonStr");
+                if !kotlin_is_blank(&lesson_str) {
+                    let slots: Vec<(String, String)> = lesson_str
+                        .split(',')
+                        .filter_map(|seg| {
+                            let p: Vec<&str> = kotlin_trim(seg).split('-').collect();
+                            if p.len() == 2 {
+                                Some((kotlin_trim(p[0]).to_owned(), kotlin_trim(p[1]).to_owned()))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    periods.extend(
+                        slots
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (s, e))| (i as i32 + 1, s, e)),
+                    );
+                }
+                let cfg_start = opt_string(cfg_entries, "termStartDate");
+                if kotlin_is_blank(&term_start) && !kotlin_is_blank(&cfg_start) {
+                    term_start = cfg_start;
                 }
             }
             if periods.is_empty() {
