@@ -96,6 +96,21 @@ pub fn week_panel_gap_dp(scale: f32) -> f32 {
     10.0 * scale
 }
 
+/// weekLaneFontScale(CourseTableView.kt:2425-2437): lane 实宽 >=150dp 保 1.0,
+/// 以下按 laneW/150 线性压缩, 0.6 封底(WEEK_LANE_SCALE_BASE/FLOOR)。
+pub fn week_lane_font_scale(lane_w_dp: f32) -> f32 {
+    if lane_w_dp >= 150.0 {
+        1.0
+    } else {
+        (lane_w_dp / 150.0).max(0.6)
+    }
+}
+
+/// weekLaneHideSideLabel(:2440): lane 实宽 <110dp 隐藏侧栏节次/时间标签。
+pub fn week_lane_hide_side_label(lane_w_dp: f32) -> bool {
+    lane_w_dp < 110.0
+}
+
 /// 单栏天卡片课程排序(:2237): sortedBy { startNode }(Kotlin 稳定排序)。
 pub fn day_courses_sorted(courses: &[Course]) -> Vec<Course> {
     let mut out = courses.to_vec();
