@@ -790,6 +790,10 @@ impl BinaryToAsciiBuffer {
 
     /// FloatingDecimal.java:819-835 estimateDecExp。
     /// 用 double 位运算估计 decExp, 是旧算法的精确起点, 必须逐位复刻。
+    // approx_constant: 基线 JDK17 jdk/internal/math/FloatingDecimal.java:821 原文写的就是截断字面量
+    // 0.301029995663981(位模式 0x3fd34413509f79fb), 与 f64::consts::LOG10_2(0x3fd34413509f79ff)
+    // 差 4 个 ulp; 换成常量会改变 decExp 估计, 所以保留原字面量。
+    #[allow(clippy::approx_constant)]
     fn estimate_dec_exp(fract_bits: u64, bin_exp: i32) -> i32 {
         let d2 = f64::from_bits(EXP_ONE | (fract_bits & SIGNIF_BIT_MASK));
         let d = (d2 - 1.5) * 0.289529654 + 0.176091259 + (bin_exp as f64) * 0.301029995663981;
