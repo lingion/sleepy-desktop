@@ -184,6 +184,10 @@ fn smoke_scene_gtk_coexist() {
         webview: Option<wry::WebView>,
         title: Arc<Mutex<Option<String>>>,
         frames: Arc<AtomicU32>,
+        // 修复轮 3 (run4 CI 实证): about:blank 加载完成旗, 由 wry
+        // on_page_load_handler(PageLoadEvent::Finished) 置位。
+        page_loaded: Arc<AtomicU32>,
+        started: Option<std::time::Instant>,
         script_sent: bool,
         read_sent: bool,
         webview_closed: bool,
@@ -202,14 +206,27 @@ fn smoke_scene_gtk_coexist() {
             let ctx = ui.ctx().clone();
             let n = self.frames.fetch_add(1, Ordering::SeqCst);
             if n == 0 {
+                self.started = Some(std::time::Instant::now());
                 // 判据 1: GTK 初始化成功(WebKit2GTK 4.1 运行时在位)。
                 gtk::init().expect("gtk::init failed (WebKit2GTK 4.1 missing?)");
                 let window = gtk::Window::new(gtk::WindowType::Toplevel);
                 window.set_default_size(320, 240);
                 window.show_all();
                 // 判据 3: 独立 gtk::Window + build_gtk, 加载 about:blank。
+                // 修复轮 3 根因 (run4 CI: 600 帧约 2.6s 跑完 title 槽恒 None):
+                // 旧实现 n>=2 即 evaluate_script, about:blank 尚未加载完,
+                // WebKit 在旧上下文执行/回调丢弃。改用 wry 0.58.2
+                // with_on_page_load_handler (lib.rs:1453), Finished 事件
+                // (lib.rs:2649) 置旗后才发脚本, 禁 sleep。
+                let page_loaded = self.page_loaded.clone();
                 let webview = wry::WebViewBuilder::new()
                     .with_url("about:blank")
+                    .with_on_page_load_handler(move |event, url| {
+                        if matches!(event, wry::PageLoadEvent::Finished) {
+                            println!("[smoke-observe] page load finished: {url}");
+                            page_loaded.store(1, Ordering::SeqCst);
+                        }
+                    })
                     .build_gtk(&window)
                     .expect("wry build_gtk failed");
                 self.window = Some(window);
@@ -217,8 +234,11 @@ fn smoke_scene_gtk_coexist() {
                 self.script_sent = true;
             }
             self.pump();
-            if n >= 2 && !self.read_sent {
-                // 判据 3: 写 document.title 后回读一致(600 帧上限兜底超时)。
+            // 修复轮 3: 加载完成才发脚本 (页面旗由 GTK 泵循环送达的
+            // on_page_load_handler 置位); n>=2 保留原最早发脚本帧位。
+            if n >= 2 && !self.read_sent && self.page_loaded.load(Ordering::SeqCst) == 1 {
+                // 判据 3: 写 document.title 后回读一致 (回调结果是 JSON
+                // 序列化字符串, 带引号, contains 断言兼容 Ok 形态)。
                 if let Some(webview) = &self.webview {
                     let title = self.title.clone();
                     webview
@@ -256,7 +276,18 @@ fn smoke_scene_gtk_coexist() {
             } else {
                 ctx.request_repaint();
             }
-            assert!(n < 600, "GTK coexist smoke timed out (600 frames without completion)");
+            // 修复轮 3 兜底改墙钟: run4 CI 高帧率下 600 帧仅约 2.6s,
+            // WebKit 加载/JS 回调墙钟不够。30s 墙钟为主时限, 帧数上限
+            // 放大到 60000 (约 100 分钟@10fps, 纯防挂死兜底, 墙钟先到)。
+            let elapsed = self.started.map(|t| t.elapsed()).unwrap_or_default();
+            assert!(
+                elapsed < std::time::Duration::from_secs(30),
+                "GTK coexist smoke timed out (30s wall clock without completion, \
+                 page_loaded={}, read_sent={}, frames={n})",
+                self.page_loaded.load(Ordering::SeqCst),
+                self.read_sent,
+            );
+            assert!(n < 60_000, "GTK coexist smoke frame cap hit (60000 frames, hang guard)");
         }
     }
 
