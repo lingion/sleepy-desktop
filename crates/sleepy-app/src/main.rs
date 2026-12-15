@@ -359,6 +359,12 @@ struct ShellApp {
     edit_policy: Option<sleepy_app::screens::manage::edit_table::ScheduleEditPolicyState>,
     /// 正在编辑的表 id(pendingNewTableId 之外的常规入口)。
     edit_table_id: Option<i64>,
+    /// app-closeout 义务 8c: pendingNew 会话态(SleepyNavHost.kt:373-374
+    /// rememberSaveable pending/prevDefault)。新建未保存行的 id;
+    /// 返回=丢弃, 保存/删除清掉。常规编辑入口恒 None。
+    edit_pending_new: Option<i64>,
+    /// 丢弃回退目标 = 进新建前的当前表(MainActivity.kt:311 prevDefault)。
+    edit_prev_default: Option<i64>,
     /// pendingBind(:139-141): 初值=现绑定; 第三 Tab 改选时更新。
     edit_pending_bind: Option<i64>,
     /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
@@ -556,6 +562,8 @@ impl ShellApp {
             },
             edit_policy: None,
             edit_table_id: None,
+            edit_pending_new: None,
+            edit_prev_default: None,
             edit_pending_bind: None,
             edit_editor_state: Default::default(),
             schedule_override_session: Default::default(),
@@ -1680,12 +1688,75 @@ impl ShellApp {
             table_id, effective,
         ));
         self.edit_table_id = Some(table_id);
+        // app-closeout 义务 8c: 常规编辑入口非 pendingNew(SleepyNavHost.kt
+        // :366-374 routePendingNew=NO_ID → None)。
+        self.edit_pending_new = None;
+        self.edit_prev_default = None;
         self.edit_pending_bind = table.period_table_id;
         self.edit_editor_state = Default::default();
         self.edit_error = None;
         self.show_conflict_sheet = false;
         self.pending_rebind = None;
         self.push_subpage(Subpage::EditTable);
+    }
+
+    /// app-closeout 义务 8c: 新建课表入口(MainActivity.kt:310-312
+    /// onCreateNewTable → createTableAndEdit(currentTable.id))。
+    /// create = createEmptyTable(commitSelection=false, notifyWidgets=false)
+    /// (ScheduleViewModel.kt:163 + :536-560): 草稿行创建即落库, 名字
+    /// 「默认N」顺延/上周一/首表默认由 tables::new_table_draft 单点供值;
+    /// 不 selectTable 不 setDefault, 选中保持旧表。pendingNew/prevDefault
+    /// 会话态登记后走常规编辑页播种。
+    fn create_table_and_edit(&mut self) {
+        // SleepyNavigator.kt:51 已在 CreateTable 页则不重复入栈。
+        if self.edit_pending_new.is_some() && self.subpages.last() == Some(&Subpage::EditTable) {
+            return;
+        }
+        let prev_default = self.pipeline.current_table().map(|t| t.id);
+        let draft = sleepy_app::screens::manage::tables::new_table_draft(
+            self.pipeline.tables(), self.data_now().date(),
+        );
+        let new_id = self.repo.insert_table(sleepy_core::model::TimeTable {
+            name: draft.name,
+            start_date: draft.start_date,
+            is_default: draft.is_default,
+            ..sleepy_core::model::TimeTable::default()
+        }).expect("createEmptyTable insertTable");
+        // notifyWidgets=false: 不发 widget 刷新; 装载链只更新表集合视野。
+        self.reload_data();
+        self.open_edit_table(new_id);
+        self.edit_pending_new = Some(new_id);
+        self.edit_prev_default = prev_default;
+    }
+
+    /// app-closeout 义务 8c: 编辑页返回键(EditTableScreen.kt:222-227
+    /// handleBack): pendingNew → onDiscardPending, 常规 → onBack 零写库。
+    fn handle_edit_table_back(&mut self) {
+        if let Some(new_id) = self.edit_pending_new {
+            let fallback = self.edit_prev_default;
+            self.edit_pending_new = None;
+            self.edit_prev_default = None;
+            self.discard_new_table(new_id, fallback);
+        }
+        self.close_subpage();
+    }
+
+    /// discardNewTableAndAwait(ScheduleViewModel.kt:707-717): 删残留行 +
+    /// manualSelectDone=false; 回退选表 fallback(仍存在) ?: default ?: first
+    /// 由 tables::fallback_table_after_discard 单点裁决, 命中才 selectTable。
+    fn discard_new_table(&mut self, new_id: i64, fallback_id: Option<i64>) {
+        self.repo.delete_table(new_id);
+        self.pipeline.reset_manual_selection();
+        self.reload_data();
+        let remaining = self.repo.get_all_tables();
+        if let Some(target) = sleepy_app::screens::manage::tables::fallback_table_after_discard(
+            &remaining, new_id, fallback_id,
+        ) {
+            let now = self.data_now();
+            self.pipeline.select_table(&mut self.repo, target, now);
+            self.schedule_week = self.pipeline.selected_week();
+            self.schedule_max_week = self.pipeline.display_max_week();
+        }
     }
 
     /// editorBaselineConfigJson(:213-215): resolve 后配置的 JSON 编码;
@@ -1765,6 +1836,10 @@ impl ShellApp {
                         self.repo.update_table_remapping_courses(&updated, None);
                     }
                 }
+                // app-closeout 义务 8c: onSaved 清 pending/prevDefault
+                // (SleepyNavHost.kt:397-399), 保存后返回不再触发弃表。
+                self.edit_pending_new = None;
+                self.edit_prev_default = None;
                 self.reload_data();
                 self.close_subpage();
             }
@@ -2978,7 +3053,13 @@ impl ShellApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("←").clicked() {
-                    self.close_subpage();
+                    // app-closeout 义务 8c: 编辑页返回 = handleBack
+                    // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
+                    if page == Subpage::EditTable {
+                        self.handle_edit_table_back();
+                    } else {
+                        self.close_subpage();
+                    }
                 }
                 styled_label(ui, subpage_title(page), TypeToken::TitleLarge, scheme.on_background);
             });
@@ -2997,11 +3078,13 @@ impl ShellApp {
                         .into_iter()
                         .map(|p| (p.id, p.name, p.nodes_per_day))
                         .collect();
-                    // app-closeout 义务 8a: 删表可见入口接真(EditTableScreen.kt
-                    // :519-521 pendingNewTableId == null 才画删除键)。常规编辑
-                    // 入口恒非 pendingNew; pendingNew 会话态由 8c 接线后供值。
+                    // app-closeout 义务 8a/8c: 删表可见入口(EditTableScreen.kt
+                    // :519-521 pendingNewTableId == null 才画删除键),
+                    // pendingNew 会话态由新建入口供值。
                     let delete_visible =
-                        sleepy_app::screens::manage::tables::table_delete_entry_visible(false);
+                        sleepy_app::screens::manage::tables::table_delete_entry_visible(
+                            self.edit_pending_new.is_some(),
+                        );
                     let action = sleepy_app::render::manage::show_edit_table_form_with_editor(
                         ui, scheme, &mut self.edit_form, policy, delete_visible,
                         &mut self.edit_editor_state, &period_options, self.edit_pending_bind,
@@ -3029,7 +3112,9 @@ impl ShellApp {
                         // course-edit 批: 删除确认弹窗全链闭合(文案消费 tables 单点)。
                         Some(sleepy_app::render::manage::EditTableAction::Delete) => {
                             if let Some(tid) = self.edit_table_id {
-                                if sleepy_app::screens::manage::tables::table_delete_entry_visible(false) {
+                                if sleepy_app::screens::manage::tables::table_delete_entry_visible(
+                                    self.edit_pending_new.is_some(),
+                                ) {
                                     self.delete_table_confirm = Some(tid);
                                 }
                             }
@@ -3128,6 +3213,10 @@ impl ShellApp {
     fn confirm_delete_table(&mut self, tid: i64) {
         self.repo.delete_table(tid);
         self.pipeline.reset_manual_selection();
+        // app-closeout 义务 8c: onDeleted = finish(SleepyNavHost.kt:401-403)
+        // 同样清 pending/prevDefault, 删除后返回不再二次丢弃。
+        self.edit_pending_new = None;
+        self.edit_prev_default = None;
         self.reload_data();
         self.close_subpage();
     }
@@ -3149,7 +3238,10 @@ impl ShellApp {
                 let action = show_all_tables(ui, scheme, ui_style, &tables, selected, current_week, &self.catalog);
                 match action {
                     Some(TablesPageAction::Edit(id)) => self.open_edit_table(id),
-                    Some(TablesPageAction::CreateNew) => self.push_import_entry(false),
+                    // app-closeout 义务 8c: 新建键 = onCreateNewTable
+                    // (AllTablesScreen.kt:286-296 → MainActivity.kt:310-312
+                    // createTableAndEdit), 不是导入壳。
+                    Some(TablesPageAction::CreateNew) => self.create_table_and_edit(),
                     Some(TablesPageAction::Select(id)) => {
                         // AllTablesScreen.kt:140-146: 点非当前行 selectTable,
                         // 留在本页(v7.10.16w 选中态就地高亮)。
@@ -3329,6 +3421,20 @@ impl ShellApp {
         if action == Some(sleepy_app::render::import::EntryPaintAction::TogglePaste) {
             if let Some(state) = self.import_state.as_mut() {
                 state.toggle_paste();
+            }
+        }
+        // app-closeout 义务 8c: 手动入口行(ImportSheet.kt:502-508)消费。
+        // 加课模式 = 手动添加课程(SleepyNavHost.kt:263 openAddCourse);
+        // 新建模式 = 新建空白课表(:237/:307 onCreateNewTable →
+        // createTableAndEdit)。其余行(JwDirect/File/ExistingTables/AiPrompt)
+        // 平台面归各自批, 本批只接 Manual。
+        if action == Some(sleepy_app::render::import::EntryPaintAction::Row(
+            sleepy_app::screens::import::entry::EntryKind::Manual,
+        )) {
+            if adding {
+                self.open_course_edit(None, None);
+            } else {
+                self.create_table_and_edit();
             }
         }
         show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
@@ -7559,5 +7665,183 @@ mod app_closeout_delete_entry {
         click_delete(&c, &mut app);
         assert_eq!(Some(id), app.delete_table_confirm, "点击删除键 = showDeleteConfirm(:526), 不直接删");
         assert!(app.repo.get_table(id).is_some(), "确认前零写库");
+    }
+}
+
+#[cfg(test)]
+mod app_closeout_pending_new {
+    //! app-closeout 义务 8c: pendingNew 新建课表入口 + 丢弃兜底消费。
+    //! 基线 MainActivity.kt:310-312 onCreateNewTable → createTableAndEdit
+    //! (currentTable.id); ScheduleViewModel.kt:159-170 newTableEditorCreation
+    //! create = createEmptyTable(commitSelection=false, notifyWidgets=false)
+    //! (:536-560), discard = discardNewTableAndAwait(:707-717);
+    //! EditTableScreen.kt:222-227 handleBack pendingNew → onDiscardPending;
+    //! :519-521 pendingNew 不画删除键; SleepyNavHost.kt:392-403 保存/删除清
+    //! pending。全部课表页新建键(AllTablesScreen.kt:286-296)与导入壳
+    //! 「新建空白课表」行(ImportSheet.kt:502-508)都走 onCreateNewTable。
+
+    use super::*;
+    use sleepy_core::model::TimeTable;
+
+    fn pending_app() -> (ShellApp, i64, i64) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        // 2026-09-23 周三 → 本周周一 09-21 减一周 = 09-14。
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 23).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        let a = app.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        let b = app.repo.insert_table(TimeTable {
+            name: "乙".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            ..TimeTable::default()
+        }).unwrap();
+        app.reload_data();
+        (app, a, b)
+    }
+
+    #[test]
+    fn android_create_table_and_edit_inserts_uncommitted_draft_and_opens_editor() {
+        let (mut app, a, _b) = pending_app();
+        let selected_before = app.pipeline.selected_table_id();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.expect("pendingNew 登记(SleepyNavHost.kt:389)");
+        assert_eq!(Some(new_id), app.edit_table_id);
+        assert_eq!(Some(a), app.edit_prev_default, "prevDefault = 当前表(MainActivity.kt:311)");
+        let row = app.repo.get_table(new_id).expect("创建即落库(:163 createEmptyTable)");
+        assert_eq!("默认3", row.name, "名字从表数+1 起顺延(:538-540)");
+        assert_eq!("2026-09-14", row.start_date, "上周一(:542-543)");
+        assert!(!row.is_default, "非首表不抢默认(:545)");
+        assert_eq!(selected_before, app.pipeline.selected_table_id(), "commitSelection=false 不动选中(:536)");
+        assert_eq!(Some(Subpage::EditTable), app.subpages.last().copied());
+        assert_eq!("默认3", app.edit_form.name, "编辑页从新行播种");
+    }
+
+    #[test]
+    fn android_create_table_and_edit_first_table_becomes_default() {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 23).unwrap().and_hms_opt(10, 0, 0).unwrap(),
+        );
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.expect("空库也可新建");
+        assert_eq!(None, app.edit_prev_default, "无当前表 prevDefault = NO_ID → None");
+        assert!(app.repo.get_table(new_id).unwrap().is_default, "首表自动默认(:545-546)");
+        assert_eq!("默认1", app.repo.get_table(new_id).unwrap().name);
+    }
+
+    #[test]
+    fn android_pending_new_back_discards_and_falls_back_to_prev_default() {
+        let (mut app, _a, b) = pending_app();
+        // 手选乙再新建: prevDefault=乙; 随后库内 default 被外部改回甲
+        // (恢复/导入等路径), prevDefault ≠ default, 回退必须命中
+        // prevDefault 而不是 default(:711-712 fallback 优先级)。
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b, now);
+        let _a = _a;
+        app.repo.set_default(_a).unwrap();
+        app.reload_data();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.unwrap();
+        assert_eq!(Some(b), app.edit_prev_default);
+        app.handle_edit_table_back();
+        assert!(app.repo.get_table(new_id).is_none(), "丢弃 = 删残留行(:708)");
+        assert_eq!(Some(b), app.pipeline.selected_table_id(), "回退 prevDefault 优先于 default(:711-712)");
+        assert_eq!(None, app.edit_pending_new, "pending 清空(:393)");
+        assert_eq!(None, app.edit_prev_default);
+        assert!(app.subpages.is_empty(), "收页(:396 navigator.pop)");
+    }
+
+    #[test]
+    fn android_pending_new_back_falls_back_to_default_then_first() {
+        let (mut app, a, b) = pending_app();
+        // 手选乙(非默认) → prevDefault = 乙; 先把乙也删掉, 丢弃时乙已不在
+        // → fallback 失效走现存 default(甲)。
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b, now);
+        app.reload_data();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.unwrap();
+        assert_eq!(Some(b), app.edit_prev_default);
+        app.repo.delete_table(b);
+        app.reload_data();
+        app.handle_edit_table_back();
+        assert!(app.repo.get_table(new_id).is_none());
+        assert_eq!(Some(a), app.pipeline.selected_table_id(), "fallback 不存在 → 现存 default(:713)");
+    }
+
+    #[test]
+    fn android_regular_edit_back_keeps_table_and_pending_untouched() {
+        let (mut app, a, _b) = pending_app();
+        app.open_edit_table(a);
+        app.handle_edit_table_back();
+        assert!(app.repo.get_table(a).is_some(), "常规入口返回零写库(:225 onBack)");
+        assert_eq!(None, app.edit_pending_new);
+        assert!(app.subpages.is_empty());
+    }
+
+    #[test]
+    fn android_pending_new_save_clears_pending_and_keeps_row() {
+        let (mut app, _a, _b) = pending_app();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.unwrap();
+        app.edit_form.name = "我的表".to_owned();
+        app.handle_edit_table_save();
+        assert!(app.repo.get_table(new_id).is_some(), "保存不丢弃");
+        assert_eq!(None, app.edit_pending_new, "onSaved 清 pending(:397-399)");
+        assert_eq!(None, app.edit_prev_default);
+        assert!(app.subpages.is_empty(), "保存收页");
+    }
+
+    #[test]
+    fn android_pending_new_delete_chain_clears_pending_without_double_delete() {
+        let (mut app, a, _b) = pending_app();
+        app.create_table_and_edit();
+        let new_id = app.edit_pending_new.unwrap();
+        // pendingNew 期间删除键不可见(8a 闸), 但确认链若被置起(onDeleted
+        // finish 路径), 确认删除后 pending 必须清, 返回不再二次丢弃。
+        app.delete_table_confirm = Some(new_id);
+        app.confirm_delete_table(new_id);
+        assert!(app.repo.get_table(new_id).is_none());
+        assert_eq!(None, app.edit_pending_new, "onDeleted 清 pending(:401-403)");
+        assert_eq!(Some(a), app.pipeline.selected_table_id(), "常规删除不 selectTable, 交回 default 解析");
+    }
+
+    #[test]
+    fn android_pending_new_hides_delete_entry() {
+        let (mut app, _a, _b) = pending_app();
+        app.create_table_and_edit();
+        let delete_visible = sleepy_app::screens::manage::tables::table_delete_entry_visible(
+            app.edit_pending_new.is_some(),
+        );
+        assert!(!delete_visible, "pendingNew 不画删除键(EditTableScreen.kt:521)");
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+        });
+        out.textures_delta.clear();
+        let text = resolve_string("edit_table_delete");
+        assert!(
+            !out.shapes.iter().any(|cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == text)),
+            "pendingNew 编辑页删除键必须缺席",
+        );
     }
 }
