@@ -373,6 +373,55 @@ class CompareTests(unittest.TestCase):
         ]:
             self.assertIn(point, names)
 
+    # ===== verify-2 修复批 A 单元3: 零基线守卫 (D2) =====
+    # 根因: main() 只遍历 baselines/**/*.png, 基线目录为空时 total 0 → exit 0,
+    # 撤 continue-on-error 后金像门在标定前恒绿 (已在 /tmp 实测复现)。
+    # 锁: 零基线判红; 显式 --calibrate 放行并逐条打印标定清单。
+
+    def run_main(self, extra_args=()):
+        argv = ["compare.py",
+                "--baseline", str(self.root / "baselines"),
+                "--actual", str(self.root / "actual"),
+                "--policy", str(self.root / "policy.json"),
+                "--report", str(self.root / "report.json"),
+                *extra_args]
+        self.root.joinpath("policy.json").write_text(json.dumps(self.policy))
+        old = sys.argv
+        sys.argv = argv
+        try:
+            return compare.main()
+        finally:
+            sys.argv = old
+
+    def test_zero_baselines_fails_without_calibrate_flag(self):
+        code = self.run_main()
+        self.assertEqual(code, 1, "零基线必须判红, 禁空目录恒绿")
+        report = json.loads(self.root.joinpath("report.json").read_text())
+        self.assertEqual(report["status"], "no_baselines")
+        self.assertEqual(report["total"], 0)
+
+    def test_zero_baselines_calibrate_flag_allows_and_prints_inventory(self):
+        actual = self.root / "actual" / "widget" / "today" / "glass_light.png"
+        compare.write_png_rgba(actual, 2, 2, solid_rows(2, 2, (1, 2, 3, 255)), 4)
+        code = self.run_main(["--calibrate"])
+        self.assertEqual(code, 0, "显式标定首跑放行")
+        report = json.loads(self.root.joinpath("report.json").read_text())
+        self.assertEqual(report["status"], "calibration")
+        self.assertEqual(report["calibration_targets"], ["widget/today/glass_light.png"])
+        self.assertEqual(report["total"], 1)
+
+    def test_calibrate_with_baselines_still_compares(self):
+        # 标定模式不豁免已有基线的比对: 有基线且超差仍判红。
+        b = self.root / "baselines" / "x.png"
+        a = self.root / "actual" / "x.png"
+        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (200, 100, 100, 255)), 4)
+        code = self.run_main(["--calibrate"])
+        self.assertEqual(code, 1)
+        report = json.loads(self.root.joinpath("report.json").read_text())
+        self.assertEqual(report["status"], "calibration")
+        self.assertEqual(report["failures"], ["x.png"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -232,10 +232,36 @@ def main() -> int:
     ap.add_argument("--actual", type=Path, default=root / "actual")
     ap.add_argument("--policy", type=Path, default=root / "tolerance_policy.json")
     ap.add_argument("--report", type=Path, default=root / "golden_report.json")
+    ap.add_argument("--calibrate", action="store_true",
+                    help="基线标定首跑: 零基线时放行并打印待标定清单; 已有基线仍照常比对")
     args = ap.parse_args()
     policy = json.loads(args.policy.read_text())
     results, failures, missing = [], [], []
-    for baseline in sorted(args.baseline.rglob("*.png")):
+    baselines = sorted(args.baseline.rglob("*.png"))
+    # verify-2 D2 零基线守卫: 基线目录为空时旧实现 total 0 → exit 0,
+    # 撤 continue-on-error 后金像门在标定前恒绿。零基线一律判红,
+    # 只有显式 --calibrate (控制器标定首跑) 放行并打印标定清单。
+    if not baselines:
+        inventory = sorted(
+            str(p.relative_to(args.actual))
+            for p in args.actual.rglob("*.png")
+        ) if args.actual.is_dir() else []
+        if args.calibrate:
+            report = {"status": "calibration", "total": len(inventory),
+                      "calibration_targets": inventory,
+                      "failures": [], "missing_actual": [], "results": []}
+            args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2))
+            print(json.dumps({"status": "calibration",
+                              "calibration_targets": inventory}, ensure_ascii=False))
+            return 0
+        report = {"status": "no_baselines", "total": 0,
+                  "failures": [], "missing_actual": [], "results": []}
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps({"status": "no_baselines", "total": 0,
+                          "hint": "基线为空判红; 标定首跑用 --calibrate 显式放行"},
+                         ensure_ascii=False))
+        return 1
+    for baseline in baselines:
         target_id = str(baseline.relative_to(args.baseline))
         actual = args.actual / target_id
         if not actual.is_file():
@@ -248,8 +274,9 @@ def main() -> int:
             if diff_rows is not None:
                 write_png_rgba(Path(outcome["diff_png"]), w, h, diff_rows, 4)
         results.append(outcome)
-    report = {"total": len(results), "failures": failures, "missing_actual": missing,
-              "results": results}
+    report = {"status": "calibration" if args.calibrate else "compare",
+              "total": len(results), "failures": failures,
+              "missing_actual": missing, "results": results}
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2))
     print(json.dumps({"total": len(results), "failed": len(failures),
                       "missing": len(missing)}, ensure_ascii=False))
