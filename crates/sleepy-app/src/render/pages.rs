@@ -8,8 +8,9 @@
 
 use chrono::NaiveDateTime;
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, Vec2};
+use crate::render::strings::resolve_string;
 use sleepy_core::model::{Course, TimeTable};
-use sleepy_core::time_table::time_slots_for;
+use sleepy_core::time_table::{course_time_string, time_slots_for};
 
 use crate::screens::schedule::grid::{
     col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp,
@@ -948,4 +949,147 @@ fn manage_card(
         .response;
     ui.interact(response.rect, ui.scope_id().with(("manage_card", title)), Sense::click())
         .clicked()
+}
+// ==================== D4: 周视图(FullWeekView)渲染入口 ====================
+
+/// D4 视图模式会话态(ScheduleScreen.kt:110-113 ViewMode, :404 when(viewMode))。
+/// 基线是纯会话态: MainActivity 持有, 启动由 AppPrefs.getStartView 播种(:264),
+/// 顶栏 Segmented 点击只改会话态不写 prefs(KEY_START_VIEW 注释: 手动切换不写入)。
+pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::topbar::ViewMode {
+    use crate::screens::schedule::topbar::ViewMode;
+    if start_view == "full" { ViewMode::Full } else { ViewMode::Cards }
+}
+
+/// 切换栏(ScheduleScreen.kt:335-347): show_view_switcher 关则整条不画,
+/// 选项恒 ViewMode.entries 序(Full → Cards), 水平 16 / 垂直 8(光学 4)。
+/// 返回被点选的视图(宿主只改会话态)。
+pub fn show_view_switcher(
+    ui: &mut Ui,
+    selected: crate::screens::schedule::topbar::ViewMode,
+    optical: bool,
+) -> Option<crate::screens::schedule::topbar::ViewMode> {
+    use crate::screens::schedule::topbar::ViewMode;
+    let mut picked = None;
+    let v_pad = if optical { 4.0 } else { 8.0 };
+    egui::Frame::new()
+        .inner_margin(egui::Margin { left: 16, right: 16, top: v_pad as i8, bottom: v_pad as i8 })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (mode, key) in [(ViewMode::Full, "view_full"), (ViewMode::Cards, "view_cards")] {
+                    if ui.selectable_label(selected == mode, resolve_string(key)).clicked() {
+                        picked = Some(mode);
+                    }
+                }
+            });
+        });
+    picked
+}
+
+/// Full 周视图(CourseTableView.kt:1886-1978 FullWeekView → DetailPanel):
+/// 按天分组竖排, week_scale 缩放, 两栏/隐藏无课日/别名走 week.rs 已冻结决策层。
+/// 返回被点击课程 id(宿主开详情)。Cards 网格另由 show_schedule_page 承担。
+#[allow(clippy::too_many_arguments)]
+pub fn show_week_page(
+    ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    courses: &[Course],
+    visible_days: &[i32],
+    time_json: Option<&str>,
+    grey_days: &[i32],
+    scale: f32,
+    corner_ratio: f32,
+    two_column: bool,
+    two_column_mode: &str,
+    hide_empty_days: bool,
+    use_alias: bool,
+    color_of: impl Fn(&Course) -> u32,
+) -> Option<i64> {
+    use crate::screens::schedule::week as wk;
+    let mut by_day: std::collections::HashMap<i32, Vec<Course>> = std::collections::HashMap::new();
+    for c in courses {
+        by_day.entry(c.day).or_default().push(c.clone());
+    }
+    let day_set: std::collections::HashSet<i32> = visible_days.iter().copied().collect();
+    let days = wk::week_display_days(&day_set, &by_day, hide_empty_days);
+    let grey: std::collections::HashSet<i32> = grey_days.iter().copied().collect();
+    let pad = wk::week_panel_padding_dp(scale);
+    let gap = wk::week_panel_gap_dp(scale);
+    let corner = wk::week_panel_corner_dp(scale, corner_ratio);
+    let mut clicked = None;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let columns: Vec<Vec<i32>> = match wk::split_week_columns(&days, &by_day, two_column, two_column_mode) {
+            Some((l, r)) => if r.is_empty() { vec![l] } else { vec![l, r] },
+            None => vec![days.clone()],
+        };
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let col_w = (ui.available_width() - gap * (columns.len().saturating_sub(1)) as f32)
+                / columns.len() as f32;
+            for column in columns {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::Frame::new()
+                            .fill(scheme.surface_container_high)
+                            .corner_radius(corner)
+                            .inner_margin(egui::Margin::same(pad as i8))
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = gap;
+                                for day in column {
+                                    let day_courses = wk::day_courses_sorted(
+                                        by_day.get(&day).map(|v| v.as_slice()).unwrap_or(&[]),
+                                    );
+                                    let header = day_name(day);
+                                    token_label(
+                                        ui,
+                                        &header,
+                                        crate::theme::type_scale::TypeToken::TitleSmall,
+                                        scheme.on_surface,
+                                        false,
+                                    );
+                                    for course in day_courses {
+                                        let name = crate::widgets::text::display_name(&course, use_alias);
+                                        let time = course_time_string(
+                                            course.start_node,
+                                            course.step,
+                                            time_json.unwrap_or(""),
+                                            course.own_time,
+                                            &course.start_time,
+                                            &course.end_time,
+                                        ).unwrap_or_default();
+                                        let argb = color_of(&course);
+                                        // ARGB → Color32 与 paint_course_card 同款位拆(既有单点式)。
+                                        let fill = Color32::from_rgb(
+                                            ((argb >> 16) & 0xFF) as u8,
+                                            ((argb >> 8) & 0xFF) as u8,
+                                            (argb & 0xFF) as u8,
+                                        );
+                                        let fill = if grey.contains(&day) {
+                                            crate::render::theme::with_alpha(fill, crate::theme::mode::alpha::INACTIVE)
+                                        } else {
+                                            fill
+                                        };
+                                        let label = if time.is_empty() {
+                                            name.clone()
+                                        } else {
+                                            format!("{name} · {time}")
+                                        };
+                                        let response = ui.add(
+                                            egui::Button::new(egui::RichText::new(label).color(scheme.on_surface))
+                                                .fill(fill)
+                                                .min_size(Vec2::new(ui.available_width(), 0.0)),
+                                        );
+                                        if response.clicked() {
+                                            clicked = Some(course.id);
+                                        }
+                                    }
+                                }
+                            });
+                    },
+                );
+            }
+        });
+    });
+    clicked
 }

@@ -611,6 +611,9 @@ fn zh_table(key: &str) -> &str {
         "settings_show_view_switcher" => "显示周视图/网格视图切换栏",
         "settings_start_view_cards" => "网格",
         "settings_start_view_full" => "周视图",
+        // B2 D4: ViewMode 标签(values strings.xml:607-608 / values-en:457-458)。
+        "view_full" => "周视图",
+        "view_cards" => "网格",
         "settings_table_reminder_scope" => "需要提醒的课表",
         "settings_undo_depth" => "撤回保留步数",
         "settings_undo_depth_label" => "撤回保留步数输入框",

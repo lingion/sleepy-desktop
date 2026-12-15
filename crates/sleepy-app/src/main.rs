@@ -449,6 +449,10 @@ struct ShellApp {
     schedule_week_picker: bool,
     /// app-closeout 义务 6: 课表切换弹窗开合(:267 showTableSwitcher)。
     schedule_table_switcher: bool,
+    /// D4: 课表视图模式会话态(MainActivity 会话层对位)。启动由 start_view
+    /// 播种(full→Full, 其余→Cards); Segmented 点击只改会话态不写 prefs
+    /// (KEY_START_VIEW 注释: 手动切换课表顶部视图不写入)。
+    schedule_view_mode: sleepy_app::screens::schedule::topbar::ViewMode,
     /// G8: 双指行高缩放会话态(ScheduleScreen.kt:163-166 remember(selectedTableId))
     /// + 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
     row_scale_session: sleepy_app::screens::schedule::row_scale::RowScaleSession,
@@ -521,6 +525,7 @@ impl ShellApp {
             &repo.prefs().get_update_notice_dismissed_version(),
         );
         let host = ShellHostState::new(&snapshot.start_view);
+        let schedule_view_mode = sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
         Self {
             repo,
@@ -654,6 +659,7 @@ impl ShellApp {
             schedule_week_picker: false,
             schedule_table_switcher: false,
             row_scale_session: Default::default(),
+            schedule_view_mode,
             row_pinch: Default::default(),
             schedule_week_content_description: None,
         }
@@ -3370,6 +3376,54 @@ impl ShellApp {
         let _ = outcome.consume;
     }
 
+    /// D4 Full 周视图页(CourseTableView.kt FullWeekView → DetailPanel):
+    /// week.rs 冻结决策层消费, week_scale/two_column/hide_empty_days/use_alias
+    /// 全部 prefs 实值; 点击课程走既有详情单点(open_course_detail)。
+    fn paint_full_week_page(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+        let week = self.schedule_week;
+        let courses = self.pipeline.week_courses(&mut self.repo, week);
+        let time_json = self.pipeline.effective_render_time_json();
+        let visible_days: Vec<i32> = self.repo.prefs_mut().get_visible_days().into_iter().collect();
+        let grey_days: Vec<i32> = self.pipeline.week_grey_days(&mut self.repo, week).into_iter().collect();
+        let hue_map: HashMap<String, f32> = {
+            let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
+            sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
+                &mut dao,
+                sleepy_core::model::CourseColor::GLOBAL_TABLE_KEY,
+            )
+            .into_iter()
+            .collect()
+        };
+        let colorless = self.repo.prefs().is_course_colorless();
+        let mut colors: HashMap<i64, u32> = HashMap::new();
+        for course in &courses {
+            let hue = hue_map.get(&course.group_id).copied();
+            let color = pick_course_color_int(course, dark, neutral, colorless, hue, &mut self.color_cache);
+            colors.insert(course.id, color);
+        }
+        let prefs = self.repo.prefs();
+        let clicked = sleepy_app::render::pages::show_week_page(
+            ui,
+            scheme,
+            &courses,
+            &visible_days,
+            time_json.as_deref(),
+            &grey_days,
+            prefs.get_week_scale(),
+            prefs.get_grid_corner_ratio(),
+            prefs.is_week_two_column(),
+            &prefs.get_week_two_column_mode(),
+            prefs.is_week_hide_empty_days(),
+            prefs.is_week_use_alias(),
+            |course| colors.get(&course.id).copied().unwrap_or(neutral),
+        );
+        if let Some(id) = clicked {
+            if let Some(course) = courses.iter().find(|c| c.id == id) {
+                self.open_course_detail(course);
+            }
+        }
+    }
+
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
         // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
         // ScheduleScreen.kt:376) + effectiveRenderTimeJson(sanitize)。
@@ -3386,6 +3440,23 @@ impl ShellApp {
         // 同款折算); 下一次成功操作不清除, 与安卓 Toast 自然超时语义记档。
         if let Some(msg) = &self.schedule_toast {
             styled_label(ui, msg, TypeToken::BodySmall, scheme.on_surface_variant);
+        }
+        // D4: 周视图/网格视图切换栏(ScheduleScreen.kt:335-347):
+        // show_view_switcher 关则整条不画; 点击只改会话态(不写 prefs)。
+        if self.repo.prefs().is_show_view_switcher() {
+            let optical = self.glass_available && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+            if let Some(mode) = sleepy_app::render::pages::show_view_switcher(
+                ui,
+                self.schedule_view_mode,
+                optical,
+            ) {
+                self.schedule_view_mode = mode;
+            }
+        }
+        if self.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
+            // Full 周视图(FullWeekView/DetailPanel): week.rs 决策层消费。
+            self.paint_full_week_page(ui, scheme, dark, neutral);
+            return;
         }
         // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
         self.schedule_grid_rect = Some(ui.available_rect_before_wrap());

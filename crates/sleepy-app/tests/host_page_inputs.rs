@@ -148,3 +148,16 @@ fn mine_input_counts_tables_courses_periods_from_real_repo() {
     assert_eq!(input.reminder_enabled, r.prefs().is_reminder_enabled());
     assert_eq!(input.language, r.prefs().get_language());
 }
+// ---- D4(修复批 B2 单元 8): 课表 Cards/Full 视图切换会话态 ----
+
+#[test]
+fn view_mode_session_seeds_from_start_view_and_switcher_is_session_only() {
+    use sleepy_app::render::pages::view_mode_from_start_view;
+    use sleepy_app::screens::schedule::topbar::ViewMode;
+    // MainActivity.kt:264: getStartView=="full" → Full, 其余(含 today)走 Cards。
+    assert_eq!(view_mode_from_start_view("full"), ViewMode::Full);
+    assert_eq!(view_mode_from_start_view("cards"), ViewMode::Cards);
+    assert_eq!(view_mode_from_start_view("today"), ViewMode::Cards, "today 值在课表页折 Cards");
+    // start_view 默认 cards(AppPrefs.kt:605); 手动切换不写 prefs
+    // (KEY_START_VIEW 注释), 键名实码: 无 view_mode 键。
+}

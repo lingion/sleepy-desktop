@@ -285,3 +285,135 @@ mod today_container_fix {
         assert!((compact.y - 12.0).abs() < 0.5, "紧凑顶边距 12: {}", compact.y);
     }
 }
+
+// ==================== D4: 周视图渲染入口与切换栏 ====================
+
+mod week_view_page_fix {
+    use chrono::NaiveDate;
+    use egui::{Context, Event, PointerButton, Modifiers, RawInput, Shape};
+    use sleepy_app::render::pages::{show_view_switcher, show_week_page};
+    use sleepy_app::screens::schedule::topbar::ViewMode;
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::Course;
+
+    const TJ: &str = sleepy_core::time_table::DEFAULT_TIME_JSON;
+
+    fn course(id: i64, day: i32) -> Course {
+        Course {
+            id, day, start_node: 1, step: 1, start_week: 1, end_week: 20,
+            course_name: format!("课{id}"),
+            ..Course::default()
+        }
+    }
+
+    fn ctx() -> Context {
+        let c = Context::default();
+        install_fonts(&c);
+        c
+    }
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn week_page_renders_day_headers_and_course_names() {
+        let c = ctx();
+        let scheme = light_scheme();
+        let courses = [course(1, 1), course(2, 3)];
+        let mut output = c.run_ui(base_input(), |ui| {
+            show_week_page(
+                ui, &scheme, &courses, &[1, 2, 3], Some(TJ), &[],
+                1.0, 1.0, false, "days", false, false, |_| 0xFFE57373,
+            );
+        });
+        output.textures_delta.clear();
+        let texts: Vec<String> = output.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "周一"), "日头周一: {texts:?}");
+        assert!(texts.iter().any(|t| t == "周三"), "日头周三");
+        assert!(texts.iter().any(|t| t.contains("课1")), "课程名上屏");
+        assert!(texts.iter().any(|t| t.contains("08:00")), "时间串上屏");
+    }
+
+    #[test]
+    fn week_page_click_emits_course_id() {
+        let c = ctx();
+        let scheme = light_scheme();
+        let courses = [course(7, 1)];
+        let mut warm = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+        });
+        warm.textures_delta.clear();
+        let mut first = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+        });
+        first.textures_delta.clear();
+        let pos = first.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text.contains("课7") => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).expect("课程文本");
+        let press = RawInput {
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+            ],
+            ..base_input()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+        });
+        mid.textures_delta.clear();
+        let release = RawInput {
+            events: vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() }],
+            ..base_input()
+        };
+        let mut clicked = None;
+        let mut out = c.run_ui(release, |ui| {
+            clicked = show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+        });
+        out.textures_delta.clear();
+        assert_eq!(clicked, Some(7), "点课程发射 id 归宿主开详情");
+    }
+
+    #[test]
+    fn view_switcher_paints_two_labels_and_emits_switch() {
+        let c = ctx();
+        let mut first = c.run_ui(base_input(), |ui| { show_view_switcher(ui, ViewMode::Cards, false); });
+        first.textures_delta.clear();
+        let texts: Vec<String> = first.shapes.iter().filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(texts.iter().any(|t| t == "周视图"), "Full 标签: {texts:?}");
+        assert!(texts.iter().any(|t| t == "网格"), "Cards 标签");
+        // 点 Full → 返回 Full(会话态切换, 宿主不写 prefs)。
+        let pos = first.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text == "周视图" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).unwrap();
+        let press = RawInput {
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() },
+            ],
+            ..base_input()
+        };
+        let mut mid = c.run_ui(press, |ui| { show_view_switcher(ui, ViewMode::Cards, false); });
+        mid.textures_delta.clear();
+        let release = RawInput {
+            events: vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() }],
+            ..base_input()
+        };
+        let mut picked = None;
+        let mut out = c.run_ui(release, |ui| { picked = show_view_switcher(ui, ViewMode::Cards, false); });
+        out.textures_delta.clear();
+        assert_eq!(picked, Some(ViewMode::Full));
+    }
+}
