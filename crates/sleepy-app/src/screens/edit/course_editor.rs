@@ -301,13 +301,14 @@ impl CourseEditor {
             .map(|c| c.blocks.clone())
             .unwrap_or_default();
         self.blocks.clear();
-        let mut bid = fresh_block_id(&carried_blocks);
+        let first_bid = fresh_block_id(&carried_blocks);
         let edge_nodes: Vec<i32> = sleepy_core::time_table::parse_time_slot_rows(time_json)
             .into_iter()
             .filter(|r| r.edge_class.is_some())
             .map(|r| r.node)
             .collect();
-        for courses in slots {
+        // slots 在前: 耗尽后不再从区间取值, 自增次数与原手写 bid += 1 相同。
+        for (courses, bid) in slots.into_iter().zip(first_bid..) {
             let first = &courses[0];
             let is_edge = edge_nodes.contains(&first.start_node);
             let mut days: Vec<i32> = courses.iter().map(|c| c.day).collect();
@@ -357,7 +358,6 @@ impl CourseEditor {
                         .unwrap_or_default();
             }
             self.blocks.push(b);
-            bid += 1;
         }
         if !carried_blocks.is_empty() {
             self.auto_expanded_block_id = None;
