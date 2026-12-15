@@ -73,7 +73,9 @@ impl CallbackTrait for SeatFrameExecutor {
         let state = resources
             .get_mut::<GlassHostState>()
             .expect("GlassHostState must be inserted into callback_resources before seat frame");
-        if state.pipeline.tier == PipelineTier::TintOnly {
+        // P1-5: 判档收敛 self.tier 单源(原 prepare 用 state.pipeline.tier、
+        // paint 用 self.tier, 两源不一致时行为分叉; 构造入参即本座唯一档位真源)。
+        if self.tier == PipelineTier::TintOnly {
             return Vec::new();
         }
         // RT 就绪: 尺寸漂移即重建(与 dock_frame 同口径)。
@@ -129,7 +131,8 @@ impl CallbackTrait for SeatFrameExecutor {
         let state = resources
             .get::<GlassHostState>()
             .expect("GlassHostState must be inserted before seat frame paint");
-        if state.pipeline.tier == PipelineTier::TintOnly {
+        // P1-5: 与 prepare 同源 self.tier(单源判档)。
+        if self.tier == PipelineTier::TintOnly {
             return;
         }
         let vp = info.viewport_in_pixels();

@@ -3017,8 +3017,13 @@ impl ShellApp {
         self.schedule_week_content_description = Some(week_description.clone());
         let ui_style = self.repo.prefs().get_ui_style();
         let style = self.settings_style(ui_style);
-        // liquidGlassControlsEnabled(GlassSlider.kt:41) = LiquidGlass && host。
-        let optical = style.liquid_glass && style.glass_host_present;
+        // P1-5: WeekNavButton 门径三分支单点(ScheduleScreen.kt:875-914,
+        // 控制器裁决 6): 非 controls → 经典 32dp; glasmio(仅 UiStyle) → 36dp 实体;
+        // 其余 → 36dp glassControl。tier=None/TintOnly 时落经典有底, 不落无底分支。
+        let nav_form = sleepy_app::glass_host::availability::week_nav_form(
+            ui_style == UiStyle::LiquidGlass, self.glass_tier,
+        );
+        let optical = !matches!(nav_form, sleepy_app::glass_host::availability::WeekNavForm::Classic);
         let action = tb::action_size_dp(optical);
         // labelStyle = labelLarge.copy(SemiBold)(:683); egui 无 SemiBold 轴,
         // Medium 族折算(peek.rs:137 同型, 记档)。
@@ -3080,7 +3085,9 @@ impl ShellApp {
             if let Some(desc) = desc {
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, desc));
             }
-            if !optical {
+            // P1-5: 三分支消费 week_nav_form 单点(Glasmio 与 GlassControl 同走
+            // 光学座装配, GlassControl 兜底分支在 glasmio 恒真时不可达, 契约保留)。
+            if matches!(nav_form, sleepy_app::glass_host::availability::WeekNavForm::Classic) {
                 painter.circle_filled(center, 16.0 * seat_scale, control_fill);
             } else if let Some(tier) = seat_tier {
                 // 场景快照必须在座自身元素绘制前录(end_pass 清 graphics)。
