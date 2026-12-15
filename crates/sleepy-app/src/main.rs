@@ -2912,7 +2912,14 @@ impl ShellApp {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         let painter = ui.painter();
         painter.rect_filled(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), scheme.primary_container);
-        painter.rect_stroke(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), egui::Stroke::new(1.0, scheme.primary), egui::StrokeKind::Inside);
+        // 修复轮 P3-5: isGlass = LiquidGlass 且玻璃宿主在场(QuickAddCourse
+        // .kt:76-77/:89): 玻璃胶囊免 1dp primary 描边, 缺席仍描边;
+        // 能力判定走 sheet_glass_present 同源单点。
+        let is_glass = self.sheet_glass_present()
+            && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+        if !is_glass {
+            painter.rect_stroke(rect, sleepy_app::theme::shape::corner_radius(sleepy_app::theme::shape::ShapeToken::Medium), egui::Stroke::new(1.0, scheme.primary), egui::StrokeKind::Inside);
+        }
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(24.0 * env.scale), scheme.on_primary_container);
         if response.clicked() {
             // onConfirm(:1374-1377): dismiss + onQuickAdd; ScheduleScreen.kt
@@ -9507,6 +9514,58 @@ mod app_closeout_quick_add_host {
         assert_eq!(vec![3], first.days);
         assert_eq!((3, 3, 5, 1), (first.start_week, first.end_week, first.start_node, first.step));
         assert_eq!(None, app.quick_add_state.selection, "确认即 dismiss");
+    }
+
+    /// 修复轮 P3-5: isGlass = LiquidGlass 且玻璃宿主在场时胶囊免描边
+    /// (QuickAddCourse.kt:89 then(if(isGlass) Modifier else
+    /// Modifier.border(1.dp, colors.primary, shape))); 玻璃缺席仍描边。
+    /// sheet_glass_present 能力单点先例。
+    #[test]
+    fn android_quick_add_capsule_border_only_without_glass_host() {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let select_and_paint = |app: &mut ShellApp, c: &egui::Context| {
+            paint_grid(app, c, base_input());
+            app.quick_add_state.select(sleepy_app::screens::schedule::QuickAddRange {
+                day: 3, start_node: 5, end_node: 5,
+            });
+            let out = paint_grid(app, c, base_input());
+            let capsule = app.quick_add_capsule.expect("胶囊矩形登记");
+            let has_border = host_topbar_icon_wiring::topbar_shapes(&out).iter().any(|shape| match shape {
+                egui::Shape::Rect(r) => {
+                    (r.rect.min - capsule.min).length() < 0.5
+                        && (r.rect.max - capsule.max).length() < 0.5
+                        && r.stroke.width > 0.0
+                        && r.stroke.color == scheme.primary
+                }
+                _ => false,
+            });
+            has_border
+        };
+        // 经典(无玻璃宿主): 1dp primary 描边保留。
+        let mut classic = quick_add_app();
+        let c1 = egui::Context::default();
+        install_fonts(&c1);
+        assert!(select_and_paint(&mut classic, &c1), "无玻璃宿主胶囊须描边(:89 else 分支)");
+        // LiquidGlass + Full 宿主: 免描边。
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut glass = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            Some(PipelineTier::Full),
+        );
+        glass.test_now = classic.test_now;
+        glass.repo.insert_table(TimeTable {
+            name: "甲".to_owned(), start_date: "2026-09-07".to_owned(), max_week: 20,
+            nodes_per_day: 12, time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        }).unwrap();
+        glass.reload_data();
+        glass.apply_week_bump(3);
+        glass.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
+        assert!(glass.sheet_glass_present(), "Full tier 玻璃宿主在场");
+        let c2 = egui::Context::default();
+        install_fonts(&c2);
+        assert!(!select_and_paint(&mut glass, &c2), "玻璃宿主在场胶囊免描边(:89 isGlass 分支)");
     }
 
     #[test]
