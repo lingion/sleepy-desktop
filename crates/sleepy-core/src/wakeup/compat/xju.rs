@@ -232,7 +232,7 @@ pub fn parse_xju(source: &str) -> Vec<JwCourse> {
                 continue;
             }
             let mut end_node = node;
-            while end_node + 1 <= 20 && grid.get(&(day, end_node + 1)) == Some(raw) {
+            while end_node < 20 && grid.get(&(day, end_node + 1)) == Some(raw) {
                 end_node += 1;
             }
             for k in node..=end_node {

@@ -112,12 +112,14 @@ fn validation_error_variants_in_order() {
 
 #[test]
 fn validation_rejects_negative_break_and_zero_duration_option() {
-    let mut c = SmartPeriodConfig::default();
-    c.breaks = vec![BreakOption {
-        minutes: -1,
-        is_long: false,
-        label: None,
-    }];
+    let mut c = SmartPeriodConfig {
+        breaks: vec![BreakOption {
+            minutes: -1,
+            is_long: false,
+            label: None,
+        }],
+        ..Default::default()
+    };
     assert_eq!(
         Some(SmartPeriodValidationError::Duration),
         c.validation_error()

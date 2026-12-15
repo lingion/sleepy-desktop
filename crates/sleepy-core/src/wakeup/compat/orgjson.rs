@@ -851,21 +851,20 @@ impl BinaryToAsciiBuffer {
         if (MIN_SMALL_BIN_EXP..=MAX_SMALL_BIN_EXP).contains(&bin_exp)
             && (n_tiny_bits as usize) < LONG_5_POW.len()
             && (n_fract_bits + N_5_BITS[n_tiny_bits as usize]) < 64
+            && n_tiny_bits == 0
         {
-            if n_tiny_bits == 0 {
-                let insignificant = if bin_exp > n_significant_bits {
-                    Self::insignificant_digits_for_pow2(bin_exp - n_significant_bits - 1)
-                } else {
-                    0
-                };
-                if bin_exp >= EXP_SHIFT {
-                    fract_bits = fract_bits.wrapping_shl((bin_exp - EXP_SHIFT) as u32);
-                } else {
-                    fract_bits >>= (EXP_SHIFT - bin_exp) as u32;
-                }
-                self.develop_long_digits(0, fract_bits, insignificant);
-                return;
+            let insignificant = if bin_exp > n_significant_bits {
+                Self::insignificant_digits_for_pow2(bin_exp - n_significant_bits - 1)
+            } else {
+                0
+            };
+            if bin_exp >= EXP_SHIFT {
+                fract_bits = fract_bits.wrapping_shl((bin_exp - EXP_SHIFT) as u32);
+            } else {
+                fract_bits >>= (EXP_SHIFT - bin_exp) as u32;
             }
+            self.develop_long_digits(0, fract_bits, insignificant);
+            return;
         }
 
         let mut dec_exp = Self::estimate_dec_exp(fract_bits, bin_exp);
@@ -1179,7 +1178,7 @@ impl FdBigInteger {
                 let mut carry = (v0 as u64) * pow5;
                 v0 = carry as u32;
                 carry >>= 32;
-                carry = (v1 as u64) * pow5 + carry;
+                carry += (v1 as u64) * pow5;
                 v1 = carry as u32;
                 let v2 = (carry >> 32) as u32;
                 if bitcount == 0 {

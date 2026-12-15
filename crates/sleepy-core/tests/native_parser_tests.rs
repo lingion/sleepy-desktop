@@ -369,14 +369,13 @@ fn gbk_garbage_fails_loud_with_encoding_cause() {
     // "#sleepy-v1\nC高数|1|1-2|1-16" 的 GBK 字节按 UTF-8 读 → U+FFFD(Python oracle 生成)
     let gbk_bytes: &[u8] = b"#sleepy-v1\nC\xb8\xdf\xca\xfd|1|1-2|1-16";
     let garbled = String::from_utf8_lossy(gbk_bytes);
-    match parse(&garbled, 7, AUTO_COLOR) {
-        Ok(pr) => assert!(
+    if let Ok(pr) = parse(&garbled, 7, AUTO_COLOR) {
+        assert!(
             pr.courses.is_empty() || !pr.dropped_lines.is_empty(),
             "courses={:?} dropped={:?}",
             pr.courses,
             pr.dropped_lines
-        ),
-        Err(_) => {}
+        )
     }
 }
 

@@ -117,9 +117,9 @@ fn append_normalised(accum: &mut String, text: &str, strip_leading: bool) {
 /// Jsoup Element.text(): 文本节点归一空白 + br/块级元素边界补空格。
 pub fn text(el: ElementRef<'_>) -> String {
     let mut accum = String::new();
-    let mut traverse = el.traverse();
+    let traverse = el.traverse();
     // traverse 首个边是 Edge::Open(el 自身); Jsoup text() 同样含自身(head 时 accum 为空不补)。
-    while let Some(edge) = traverse.next() {
+    for edge in traverse {
         match edge {
             ego_tree::iter::Edge::Open(node) => match node.value() {
                 scraper::node::Node::Text(t) => {

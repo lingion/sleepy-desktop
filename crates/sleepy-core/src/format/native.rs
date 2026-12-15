@@ -344,7 +344,7 @@ fn explicit_week_list(body: &str) -> Option<Vec<i32>> {
     for part in body.split([',', '，', '、']) {
         let ends: Vec<i32> = part
             .split('-')
-            .map(|p| kotlin_to_int(p))
+            .map(kotlin_to_int)
             .collect::<Option<Vec<_>>>()?;
         let lo = (*ends.first().unwrap()).min(*ends.last().unwrap());
         let hi = (*ends.first().unwrap()).max(*ends.last().unwrap());

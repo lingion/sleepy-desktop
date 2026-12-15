@@ -330,9 +330,8 @@ fn year_cache(entries: Vec<HolidayEntry>) -> BTreeMap<i32, Vec<HolidayEntry>> {
 
 #[test]
 fn fast_compute_grey_days_returns_empty_when_toggles_disabled() {
-    let dates: BTreeMap<i32, NaiveDate> = (1..=7)
-        .map(|day| (day as i32, d(2025, 1, day as u32)))
-        .collect();
+    let dates: BTreeMap<i32, NaiveDate> =
+        (1..=7).map(|day| (day, d(2025, 1, day as u32))).collect();
     let result = fast_compute_grey_days(
         &dates,
         false,

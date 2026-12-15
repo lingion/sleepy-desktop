@@ -81,12 +81,7 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
                             None => name_base.clone(),
                         };
                         let name = grammar::kotlin_trim(
-                            &after
-                                .replace("||##", "")
-                                .split("||")
-                                .next()
-                                .unwrap_or("")
-                                .to_string(),
+                            after.replace("||##", "").split("||").next().unwrap_or(""),
                         )
                         .to_string();
                         let teacher_raw = fields.get(index + 1).cloned().unwrap_or_default();

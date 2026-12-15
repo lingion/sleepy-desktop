@@ -376,7 +376,7 @@ impl<T: WebDavTransport> WebDavClient<T> {
                 None,
             )));
         }
-        Ok(read_limited(response.body, MAX_BACKUP_BYTES)?)
+        read_limited(response.body, MAX_BACKUP_BYTES)
     }
 
     fn execute(&self, request: &DavRequest) -> Result<DavResponse, WebDavFailure> {

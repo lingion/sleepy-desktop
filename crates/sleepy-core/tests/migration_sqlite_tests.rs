@@ -322,7 +322,6 @@ fn collect_roundtrips_real_schema_rows() {
             source_url: "u".into(),
         },
     );
-    drop(write);
 
     let snapshot = database::collect(&daos, &daos, &daos, &daos);
     assert_eq!(snapshot.period_tables.len(), 1);
@@ -446,7 +445,6 @@ fn dto_fields_roundtrip_through_sqlite_columns() {
         jw_school_source_verified: true,
     };
     let id = TimeTableDao::insert(&mut daos, entity.clone());
-    drop(daos);
     let daos = SqliteDaos::new(&conn);
     let loaded = TimeTableDao::get_all(&daos).remove(0);
     assert_eq!(loaded.id, id);

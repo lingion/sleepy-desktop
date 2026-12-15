@@ -1123,10 +1123,8 @@ pub fn parse_jz_wist(source: &str) -> Vec<JwCourse> {
                     continue;
                 }
                 for w in from..=to {
-                    if course_type == 0 || w % 2 == course_type % 2 {
-                        if !weeks.contains(&w) {
-                            weeks.push(w);
-                        }
+                    if (course_type == 0 || w % 2 == course_type % 2) && !weeks.contains(&w) {
+                        weeks.push(w);
                     }
                 }
             }
