@@ -138,7 +138,28 @@ pub enum TodayPageAction {
     OpenCourse(i64),
 }
 
-/// 今日页整页绘制(CompactTodayPane 结构: header → 空态/分段头 → 卡片)。
+/// D7 容器模式(修复批 B2 单元 11): 基线单栏 tab = TodayScreen(:115-122)
+/// 四边 16 + 底部导航余量 + 条间距 16; 双栏右半 = CompactTodayPane(:271-276)
+/// 水平 16 垂直 12 + 条间距 12。nav_extra: 基线 LazyColumn 满屏滚动尾部
+/// 留 Dock 高; 桌面单栏布局层已按 dock_bottom_inset 预留内容区高度
+/// (paint_single reserved), 等效折算注入 0, 余量语义不双重扣。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TodayContainer {
+    FullPage { nav_extra: f32 },
+    Compact,
+}
+
+impl TodayContainer {
+    /// (水平, 垂直, 底部加额, 条间距) 四元组 — 契约锁两布局边距。
+    pub fn layout_metrics(&self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::FullPage { nav_extra } => (16.0, 16.0, *nav_extra, 16.0),
+            Self::Compact => (16.0, 12.0, 0.0, 12.0),
+        }
+    }
+}
+
+/// 今日页整页绘制(header → 空态/分段头 → 卡片), 容器参数按布局注入(D7)。
 /// N1: dark 随主题(基线 TodayScreen.kt:576 isPaletteDark(palette) 探针),
 /// 与 paint_course_card 的 dark 分支同构。
 pub fn show_today_page(
@@ -147,6 +168,7 @@ pub fn show_today_page(
     model: &TodayViewModel,
     now: NaiveDateTime,
     dark: bool,
+    container: TodayContainer,
     color_of: impl Fn(&Course) -> u32,
 ) -> Option<TodayPageAction> {
     let header = today_header(model);
@@ -158,12 +180,18 @@ pub fn show_today_page(
         crate::theme::palette::light_course_palette_primary()
     });
     let mut action = None;
+    let (h_pad, v_pad, bottom_extra, gap) = container.layout_metrics();
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Frame::new()
-            .inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 12 })
+            .inner_margin(egui::Margin {
+                left: h_pad as i8,
+                right: h_pad as i8,
+                top: v_pad as i8,
+                bottom: (v_pad + bottom_extra).round() as i8,
+            })
             .show(ui, |ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 12.0;
+                    ui.spacing_mut().item_spacing.y = gap;
                     // 修复轮 P2-3: TodayHeader 逐字对基线 TodayScreen.kt:394-455:
                     // 顶行"今天/最近有课日横幅" labelMedium 12, nearest 时 primary;
                     // 日期行 date_long_format headlineMedium 28 onSurface +

@@ -2350,8 +2350,8 @@ impl ShellApp {
         ui.painter().rect_filled(right, CARD_CORNER_RADIUS, scheme.surface_container_low);
 
         let neutral = course_neutral_argb(scheme);
-        self.paint_pane(ui, left, panes.left, scheme, settings_style, ui_style, dark, neutral);
-        self.paint_pane(ui, right, panes.right, scheme, settings_style, ui_style, dark, neutral);
+        self.paint_pane(ui, left, panes.left, scheme, settings_style, ui_style, dark, neutral, true);
+        self.paint_pane(ui, right, panes.right, scheme, settings_style, ui_style, dark, neutral, true);
         self.paint_detail_sheet(ui, scheme, ui_style);
     }
 
@@ -2388,6 +2388,7 @@ impl ShellApp {
             ui_style,
             dark,
             neutral,
+            false,
         );
         // 底栏: 悬浮形态胶囊高 + 12dp bottomFloat; 贴底形态 80dp 回落栏体。
         let bar_rect = egui::Rect::from_min_size(
@@ -2422,12 +2423,23 @@ impl ShellApp {
         ui_style: UiStyle,
         dark: bool,
         neutral: u32,
+        compact: bool,
     ) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.set_clip_rect(rect);
             match tab {
                 Tab::Schedule => self.paint_schedule(ui, scheme, dark, neutral),
-                Tab::Today => self.paint_today(ui, scheme, dark, neutral),
+                Tab::Today => {
+                    // D7: 单栏 = TodayScreen 整页容器(四边 16/间距 16), 双栏 = CompactTodayPane。
+                    let container = if compact {
+                        sleepy_app::render::pages::TodayContainer::Compact
+                    } else {
+                        // 底部导航余量: 布局层 paint_single 已按 dock_bottom_inset
+                        // 预留内容区高度(基线满屏滚动尾部留白的等效折算), 注入 0 不双重扣。
+                        sleepy_app::render::pages::TodayContainer::FullPage { nav_extra: 0.0 }
+                    };
+                    self.paint_today(ui, scheme, dark, neutral, container)
+                }
                 Tab::Manage => self.paint_manage(ui, scheme),
                 Tab::Mine => self.paint_mine(ui, scheme, settings_style, ui_style),
             }
@@ -3401,7 +3413,7 @@ impl ShellApp {
         }
     }
 
-    fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
+    fn paint_today(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32, container: sleepy_app::render::pages::TodayContainer) {
         let model = self.today_model();
         let mut colors: HashMap<i64, u32> = HashMap::new();
         for course in &model.courses {
@@ -3410,7 +3422,7 @@ impl ShellApp {
         }
         let now = self.production_clock.now_local();
         // N1: dark 随主题传入, 今日页 palette 探针与课表页同构。
-        let action = show_today_page(ui, scheme, &model, now, dark, |course| {
+        let action = show_today_page(ui, scheme, &model, now, dark, container, |course| {
             colors.get(&course.id).copied().unwrap_or(neutral)
         });
         match action {

@@ -65,7 +65,7 @@ fn record_name(name: &str, width: f32) -> NameRec {
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
-        show_today_page(ui, &scheme, &m, now, false, |_| 0xFF303F9F);
+        show_today_page(ui, &scheme, &m, now, false, sleepy_app::render::pages::TodayContainer::Compact, |_| 0xFF303F9F);
     });
     output.textures_delta.clear();
     let mut found: Option<NameRec> = None;

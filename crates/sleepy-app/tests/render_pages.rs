@@ -116,7 +116,7 @@ mod today_page_fix {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            show_today_page(ui, &scheme, &m, now, false, |_| argb);
+            show_today_page(ui, &scheme, &m, now, false, sleepy_app::render::pages::TodayContainer::Compact, |_| argb);
         });
         output.textures_delta.clear();
         let mut rec = Rec { texts: Vec::new(), rects: Vec::new() };
@@ -193,7 +193,7 @@ mod today_page_fix {
         };
         const LIGHT_CUSTOM: u32 = 0xFFFFF8EB; // 浅自定义课色, luminance > 0.5
         let mut output = ctx.run_ui(input, |ui| {
-            show_today_page(ui, &scheme, &m, now, true, |_| LIGHT_CUSTOM);
+            show_today_page(ui, &scheme, &m, now, true, sleepy_app::render::pages::TodayContainer::Compact, |_| LIGHT_CUSTOM);
         });
         output.textures_delta.clear();
         let mut name_color = None;
@@ -211,5 +211,77 @@ mod today_page_fix {
             "暗色主题+浅课色 fg 应切 BLACK(基线 isPaletteDark 随主题), 实际 {fg:?}"
         );
         assert_ne!(fg, scheme.on_surface, "暗色 onSurface 为浅字, 浅底浅字不可读");
+    }
+}
+
+// ==================== D7(修复批 B2 单元 11): 今日容器两布局边距契约 ====================
+
+mod today_container_fix {
+    use chrono::NaiveDate;
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::render::pages::{show_today_page, TodayContainer};
+    use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::{Course, TimeTable};
+
+    fn model() -> sleepy_app::screens::today::model::TodayViewModel {
+        let course = Course {
+            id: 1, day: 1, start_node: 1, step: 2, start_week: 1, end_week: 20,
+            course_name: "高等数学".to_owned(),
+            ..Course::default()
+        };
+        let input = TodayInput {
+            today: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            current_table: Some(TimeTable {
+                id: 1, name: "表".to_owned(), start_date: "2026-09-07".to_owned(),
+                max_week: 20, ..TimeTable::default()
+            }),
+            current_week: 14,
+            courses: vec![course],
+            time_json: Some(sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned()),
+            ..TodayInput::default()
+        };
+        build_today_view_model(&input)
+    }
+
+    /// 首条文本(标题"今天")的左上位置 = 容器边距真值。
+    fn first_text_pos(container: TodayContainer) -> egui::Pos2 {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let scheme = light_scheme();
+        let m = model();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 1200.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show_today_page(ui, &scheme, &m, now, false, container, |_| 0xFF303F9F);
+        });
+        output.textures_delta.clear();
+        output.shapes.iter().find_map(|c| match &c.shape {
+            Shape::Text(t) if !t.galley.job.text.is_empty() => Some(t.pos),
+            _ => None,
+        }).expect("今日页首条文本")
+    }
+
+    #[test]
+    fn today_container_metrics_match_baseline_two_layouts() {
+        // TodayScreen.kt:115-122: 四边 16 + 间距 16 + 底部导航余量;
+        // CompactTodayPane :271-276: 水平 16 垂直 12 + 间距 12。
+        assert_eq!(TodayContainer::FullPage { nav_extra: 76.0 }.layout_metrics(), (16.0, 16.0, 76.0, 16.0));
+        assert_eq!(TodayContainer::Compact.layout_metrics(), (16.0, 12.0, 0.0, 12.0));
+    }
+
+    #[test]
+    fn full_page_paint_uses_16_insets_and_compact_keeps_12() {
+        let full = first_text_pos(TodayContainer::FullPage { nav_extra: 0.0 });
+        let compact = first_text_pos(TodayContainer::Compact);
+        // 两布局左边距同为 16; 顶边距 16 vs 12 差 4dp(D7 缺陷值)。
+        assert!((full.x - 16.0).abs() < 0.5, "整页左边距 16: {}", full.x);
+        assert!((compact.x - 16.0).abs() < 0.5, "紧凑左边距 16: {}", compact.x);
+        assert!((full.y - 16.0).abs() < 0.5, "整页顶边距 16: {}", full.y);
+        assert!((compact.y - 12.0).abs() < 0.5, "紧凑顶边距 12: {}", compact.y);
     }
 }
