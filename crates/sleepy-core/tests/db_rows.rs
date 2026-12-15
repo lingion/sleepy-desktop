@@ -104,5 +104,5 @@ fn time_table_row_round_trip_preserves_binding_columns() {
     assert_eq!(back.pre_bind_snapshot_json, t.pre_bind_snapshot_json);
     assert_eq!(back.reminder_enabled, t.reminder_enabled);
     assert_eq!(back.reminder_override, Some(false));
-    assert_eq!(back.jw_school_source_verified, true);
+    assert!(back.jw_school_source_verified);
 }

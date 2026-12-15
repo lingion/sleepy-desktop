@@ -679,8 +679,9 @@ fn stopped_write_keys_are_flagged_read_only_migration_sources() {
 #[test]
 fn aux_default_constants_match_android_literals() {
     // TomorrowReminderPrefsTest 逐条折算
-    assert!(keys::DEFAULT_TODAY_REMINDER_ENABLED);
-    assert!(!keys::DEFAULT_TOMORROW_REMINDER_ENABLED);
+    // 布尔常量放进 const 块做编译期断言: 锁的值不变, 常量被改时测试目标直接编译失败。
+    const { assert!(keys::DEFAULT_TODAY_REMINDER_ENABLED) };
+    const { assert!(!keys::DEFAULT_TOMORROW_REMINDER_ENABLED) };
     assert_eq!(keys::DEFAULT_TOMORROW_REMINDER_TIME, "22:00");
     // CourseColorPersistedHueTest 第 4 组
     assert_eq!(keys::COURSE_COLOR_MODE_CLASSIC, 0);
@@ -688,10 +689,10 @@ fn aux_default_constants_match_android_literals() {
     assert_eq!(keys::COURSE_COLOR_MODE_CUSTOM, 2);
     assert_eq!(keys::COURSE_COLOR_SEED_UNSET, -1.0);
     // 其余辅助常量
-    assert_eq!(keys::DEFAULT_GRID_PINCH_ZOOM, false);
-    assert_eq!(keys::DEFAULT_GRID_SHOW_SEPARATORS, false);
-    assert_eq!(keys::DEFAULT_GRID_LONG_BREAK_SPACING, false);
-    assert_eq!(keys::DEFAULT_NEAREST_BUSY_DAY, false);
+    const { assert!(!keys::DEFAULT_GRID_PINCH_ZOOM) };
+    const { assert!(!keys::DEFAULT_GRID_SHOW_SEPARATORS) };
+    const { assert!(!keys::DEFAULT_GRID_LONG_BREAK_SPACING) };
+    const { assert!(!keys::DEFAULT_NEAREST_BUSY_DAY) };
     assert_eq!(keys::CONFLICT_TOP_INSET_RANGE, (4.0, 20.0));
     assert_eq!(keys::CONFLICT_TOP_INSET_DEFAULT, 7.0);
     assert_eq!(keys::CONFLICT_FOLD_SIZE_RANGE, (8.0, 28.0));

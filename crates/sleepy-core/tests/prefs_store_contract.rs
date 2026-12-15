@@ -26,7 +26,7 @@ fn date(s: &str) -> NaiveDate {
 fn typed_getters_return_default_on_missing_key() {
     let store = JsonFilePrefs::in_memory();
     // 缺失 → 默认 (SharedPreferencesImpl 默认值只在键缺失时生效)
-    assert_eq!(store.get_bool("absent", true), true);
+    assert!(store.get_bool("absent", true));
     assert_eq!(store.get_int("absent", 42), 42);
     assert_eq!(store.get_long("absent", -1), -1);
     assert_eq!(store.get_float("absent", 1.5), 1.5);
@@ -200,7 +200,7 @@ fn json_file_missing_file_opens_empty_and_unknown_fields_tolerated() {
     )
     .unwrap();
     let loaded = JsonFilePrefs::open(&path).unwrap();
-    assert_eq!(loaded.get_bool(KEY_DARK, false), true);
+    assert!(loaded.get_bool(KEY_DARK, false));
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -213,7 +213,7 @@ fn json_file_corrupt_document_opens_empty_like_shared_preferences() {
     std::fs::write(&path, "{ this is not valid json ]").unwrap();
     let store = JsonFilePrefs::open(&path).unwrap();
     assert!(store.all().is_empty());
-    assert_eq!(store.get_bool(KEY_DARK, true), true);
+    assert!(store.get_bool(KEY_DARK, true));
     assert_eq!(store.get_string(KEY_DISPLAY_MODE, "time"), "time");
     // 结构合法但 entries 类型损坏同样回空
     std::fs::write(&path, r#"{"entries": 42}"#).unwrap();
