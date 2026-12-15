@@ -236,23 +236,28 @@ fn blocks(
 fn resolve_teachers(script: &ScriptSource, assignments: &[Assignment], expression: &str, before: usize) -> String {
     let binding = js_identifier_path();
     let names = |raw: &str, objects: bool| -> Option<String> {
-        let rows = orgjson::strict_array(raw)?;
+        // 基线 JwClassicEamsParser.kt:207 runCatching { JSONArray(raw) }.getOrNull()
+        // ?: return null — 安卓构造词法拒对象尾逗号/NaN(G9 classic 追加单元:
+        // 旧 strict_array 是 JVM 词法, 收这些输入错误解析出教师名)。
+        let rows = orgjson::android_array(raw)?;
         if rows.is_empty() {
             return None;
         }
         let mut values: Vec<String> = Vec::new();
         for row in &rows {
+            // 基线 :210 optJSONObject(index)?.opt("name") as? String /
+            // opt(index) as? String — 仅真字符串接受, null 占位行/哨兵/非串 → null。
             let value = if objects {
                 match row {
-                    serde_json::Value::Object(map) => match map.get("name") {
-                        Some(serde_json::Value::String(s)) => Some(s.clone()),
+                    orgjson::AndroidValue::Object(_) => match row.object_get("name") {
+                        Some(v @ orgjson::AndroidValue::Str(_)) => v.get_string(),
                         _ => None,
                     },
                     _ => None,
                 }
             } else {
                 match row {
-                    serde_json::Value::String(s) => Some(s.clone()),
+                    orgjson::AndroidValue::Str(_) => row.get_string(),
                     _ => None,
                 }
             };

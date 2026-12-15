@@ -560,3 +560,70 @@ fn initial_desktop_ua_only_nbcc_q1_portal_shape_is_true() {
     assert!(!classic_eams::initial_desktop_ua(&school("", Some("classic_eams"), true)));
     assert!(!classic_eams::initial_desktop_ua(&school("ht tp://bad url", Some("classic_eams"), true)));
 }
+
+// ══ G9 classic 追加单元: resolve_teachers 安卓构造词法负例锁 ══
+// 基线 JwClassicEamsParser.kt:207 names() = runCatching { JSONArray(raw) }.getOrNull()
+// ?: return null — 对象尾逗号/NaN 构造期抛 → names null; resolveTeachers 回退链
+// (value?.let { names(it,true) } ?: 继续) 最终 :236 orEmpty() → 教师空串, 课程仍产出。
+// JVM strict_array 收这些输入 → 教师字段错误解析出名字(红)。与 ecupl_script 的
+// 整表回退不同: 这里是 resolveTeachers 的基线回退行为(orEmpty, 非丢课)。
+
+fn teacher_page(act_teachers: &str) -> String {
+    format!(
+        r#"<script>
+var table0 = new CourseTable(2025,98);
+var unitCount = 12;
+var index=0;
+var activity=null;
+    var actTeachers = {act_teachers};
+    var actTeacherId = [];
+    var actTeacherName = [];
+    for (var i = 0; i < actTeachers.length; i++) {{
+            actTeacherId.push(actTeachers[i].id);
+            actTeacherName.push(actTeachers[i].name);
+    }}
+    activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"20001(100101G1)","数学分析A(100101G1)","701","伯苓楼-101","0000011110111111110000000000000000000000000000",null,null,"","","");
+    index =0*unitCount+1;
+    table0.activities[index][table0.activities[index].length]=activity;
+table0.marshalTable(2,1,21);
+</script>"#
+    )
+}
+
+#[test]
+fn classic_teachers_object_trailing_comma_falls_back_to_empty_teacher_via_registry() {
+    // 对象尾逗号 → JSONArray 构造抛 → names null → orEmpty: 教师空, 课程保留。
+    let ok = teacher_page(r#"[{id:1,name:"李老师",lab:false},{id:2,name:"王老师",lab:false}]"#);
+    let expected = classic::generate(&ok);
+    assert!(!expected.is_empty(), "正例对照前提: 页面可产课");
+    assert!(
+        expected.iter().all(|c| c.teacher == "李老师/王老师"),
+        "正例对照: names 正常 join 出双教师, 实际 {:?}",
+        expected.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>()
+    );
+    // 对象尾逗号 → JSONArray 构造抛 → names null → orEmpty: 教师空, 课程保留。
+    let bad = teacher_page(r#"[{id:1,name:"李老师",lab:false},]"#);
+    let direct = classic::generate(&bad);
+    assert_eq!(expected.len(), direct.len(), "基线 orEmpty 回退不丢课");
+    assert!(
+        direct.iter().all(|c| c.teacher.is_empty()),
+        "对象尾逗号 → 构造失败 → 教师回退空串(基线 :207/:236), 实际 {:?}",
+        direct.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>()
+    );
+    let via_registry = parser_for("classic_eams", &bad).unwrap().courses;
+    assert_eq!(expected.len(), via_registry.len());
+    assert!(
+        via_registry.iter().all(|c| c.teacher.is_empty()),
+        "registry classic_eams 分派必须吃到新词法, 实际 {:?}",
+        via_registry.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>()
+    );
+    // NaN 同层构造抛。
+    let nan = teacher_page(r#"[{id:1,name:NaN,lab:false}]"#);
+    let direct = classic::generate(&nan);
+    assert_eq!(expected.len(), direct.len());
+    assert!(
+        direct.iter().all(|c| c.teacher.is_empty()),
+        "NaN → 构造失败 → 教师空串, 实际 {:?}",
+        direct.iter().map(|c| c.teacher.as_str()).collect::<Vec<_>>()
+    );
+}
