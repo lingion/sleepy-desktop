@@ -154,6 +154,50 @@ fn capture_instance_descriptor_is_env_driven() {
 }
 
 #[test]
+fn glass_frames_differ_from_classic_frames() {
+    // verify-2 D1: 玻璃金像必须真开闸。旧实现主壳帧 glass_available=false
+    // 且 NavStyle.tier=None, 小窗帧丢弃 ui_style → 14 个玻璃目标与经典
+    // 逐图元相同, 容差策略四条玻璃规则空转。锁帧组装序列化图元差异
+    // (纯 CPU, 本机禁 GPU 下唯一可执行判别面)。
+    let all = targets::golden_targets();
+    for glass in all.iter().filter(|t| {
+        matches!(t.theme, ThemeVariant::GlassLight | ThemeVariant::GlassDark)
+    }) {
+        // 双栏壳基线即官方 NavigationRail (非玻璃控件), 玻璃与经典同帧
+        // 是基线行为, 不锁差异; 单栏底栏与五形态小窗才是玻璃分叉面。
+        if glass.family == GoldenFamily::Shell && glass.width >= 600 {
+            continue;
+        }
+        let classic_slug = if glass.theme == ThemeVariant::GlassLight {
+            "classic_light"
+        } else {
+            "classic_dark"
+        };
+        let classic_id = glass
+            .id
+            .replace("glass_light", classic_slug)
+            .replace("glass_dark", classic_slug);
+        let classic = all
+            .iter()
+            .find(|t| t.id == classic_id)
+            .unwrap_or_else(|| panic!("classic counterpart missing for {}", glass.id));
+        let mut c = targets::compose_target_frame(classic);
+        let mut g = targets::compose_target_frame(glass);
+        let dump = |f: &targets::ComposedFrame| format!("{:?}", f.primitives);
+        let same = dump(&c) == dump(&g);
+        // epaint TexturesDelta 带 Drop 断言, 本机契约不上传字形纹理,
+        // 显式 clear 后再 drop (与 render_entry_frame_composition 同口径)。
+        c.textures_delta.clear();
+        g.textures_delta.clear();
+        assert!(
+            !same,
+            "{}: 玻璃与经典帧不得逐图元相同 (D1)",
+            glass.id
+        );
+    }
+}
+
+#[test]
 fn render_entry_frame_composition_is_wired() {
     // host-runtime 义务 11 (u11t): 截屏入口接真实离屏渲染。
     // 帧组装纯 CPU 可验: 每个目标都能产出非空 tessellation 图元;

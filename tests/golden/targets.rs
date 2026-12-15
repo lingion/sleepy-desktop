@@ -183,6 +183,7 @@ fn leak_id(id: String) -> &'static str {
 
 use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::wiring::{decide_shell_frame, ShellFrameDecision};
+use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
 use sleepy_app::render::pages::{
     show_schedule_page, show_today_page, ScheduleCardStyle, SchedulePageEnv,
@@ -320,6 +321,9 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     let ctx = egui::Context::default();
     install_fonts(&ctx);
     ctx.set_pixels_per_point(1.0);
+    // 主题视觉态与 scheme 同源 (玻璃 Dock 装配读 global_style dark_mode,
+    // 必须与目标主题一致, 否则暗色目标拿到浅色 Dock 参数)。
+    ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
     let w = target.width as f32;
     let h = target.height as f32;
     let input = egui::RawInput {
@@ -334,6 +338,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
                 ui,
                 &scheme2,
                 dark,
+                ui_style,
                 target.widget_form.expect("widget target form"),
                 w,
                 h,
@@ -359,9 +364,14 @@ fn paint_shell_frame(
     let session = TabSessionState::new("cards");
     // core UiStyle → shell 接缝枚举 (prefs_bridge::to_shell_ui_style 单点)。
     let shell_style = sleepy_app::host::prefs_bridge::to_shell_ui_style(ui_style);
-    let decision = decide_shell_frame(w, h, &session, false, shell_style, false, 0.0);
+    // verify-2 D1: 玻璃档金像必须真开闸 — 玻璃主题注入 glass_available=true
+    // 与 PipelineTier::Full (CI xvfb+llvmpipe 满血 WGSL 可用), 经典档保持
+    // false/None。旧实现恒 false/None → 玻璃目标与经典逐像素相同。
+    let glass = ui_style == UiStyle::LiquidGlass;
+    let tier = if glass { Some(PipelineTier::Full) } else { None };
+    let decision = decide_shell_frame(w, h, &session, false, shell_style, glass, 0.0);
     ui.painter().rect_filled(ui.max_rect(), 0.0, scheme.background);
-    let nav_style = NavStyle { scheme: *scheme, tier: None };
+    let nav_style = NavStyle { scheme: *scheme, tier };
     let neutral = neutral_argb(scheme);
     let ShellFrameDecision::Main { split, nav_form, dock_bottom_inset: inset, .. } = decision else {
         return;
@@ -482,10 +492,15 @@ fn paint_today_pane(
 }
 
 /// 小窗五形态帧: 种子数据 → widgets_paint 单点 (族级标准档)。
+/// verify-2 D1: ui_style 传入后玻璃档在整窗 rect 上叠 16dp 轮廓发丝
+/// (golden_meta 单点: widget_pane_outline 四角 + glass_border_rgba 色值,
+/// 线宽 dock_border_width_dp 1dp×density), 经典档不叠 — 玻璃目标由此
+/// 与经典目标产生可判别图元差异 (旧实现丢弃 ui_style, 两者逐像素相同)。
 fn paint_widget_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     dark: bool,
+    ui_style: UiStyle,
     form: WidgetForm,
     w: f32,
     h: f32,
@@ -558,6 +573,26 @@ fn paint_widget_frame(
                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
             );
         }
+    }
+    // verify-2 D1: 玻璃档整窗 pane 轮廓发丝 (最后叠层, 覆盖内容边缘)。
+    // 色值/圆角/线宽全部取 golden_meta 与 glass::fallback 单点, 禁重写常量。
+    if ui_style == UiStyle::LiquidGlass {
+        let outline = widget_pane_outline(w, h);
+        let border = sleepy_app::render::golden_meta::glass_border_rgba(dark);
+        let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let color = egui::Color32::from_rgba_unmultiplied(
+            to_u8(border[0]), to_u8(border[1]), to_u8(border[2]), to_u8(border[3]),
+        );
+        let rect = ui.max_rect();
+        ui.painter().rect_stroke(
+            rect,
+            outline.corners_dp[0],
+            egui::Stroke::new(
+                sleepy_glass::fallback::dock_border_width_dp(ui.ctx().pixels_per_point()),
+                color,
+            ),
+            egui::epaint::StrokeKind::Middle,
+        );
     }
 }
 
