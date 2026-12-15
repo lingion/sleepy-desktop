@@ -223,6 +223,54 @@ fn wakeup_json_max_week_harvested_from_table_info() {
     assert_eq!(19, parse(json).unwrap().max_week);
 }
 
+// ---- G3: WakeUp JSON 三态(verify-1 甲栏 G3, core-4 minor 递延收口) ----
+// 基线真值以本机 jshell 对基线 pin 的 kotlinx-serialization-json-jvm 1.13.0 实测锁定:
+// Json { isLenient = true }(ScheduleParser.kt:33), JsonNull.content == "null"(:194),
+// JsonTreeReader.readValue: lenient 值走 consumeStringLenient, 数字保留原始字面量。
+
+#[test]
+fn wakeup_json_explicit_null_name_reads_literal_null_string() {
+    // 显式 null: .jsonPrimitive.content 对 JsonNull 返回字面串 "null", 不落默认名。
+    // 探针输出: name=null(kotlinx 1.13.0, JsonNull.content)。
+    let json = r#"{"name":null,"startDate":"2026-09-07","courses":[{"name":"X","teacher":null,"color":null,"day":null}]}"#;
+    let pr = parse(json).unwrap();
+    assert_eq!("null", pr.table_name);
+    let c = &pr.courses[0];
+    assert_eq!("null", c.teacher, "teacher 走 .content, JsonNull → \"null\"");
+    assert_eq!("null", c.color, "color 走 .content, JsonNull → \"null\"");
+    // day 走 intOrZero(): "null".toIntOrNull() = null → 0(显式值不触发外层默认 1)
+    assert_eq!(0, c.day);
+}
+
+#[test]
+fn wakeup_json_explicit_null_table_info_rejected() {
+    // tableInfo:null: root["tableInfo"]?.jsonObject 对 JsonNull 抛 IllegalArgumentException
+    // ("Element class kotlinx.serialization.json.JsonNull ... is not a JsonObject")。
+    // 桌面 get_obj 把 Null 折算成缺省是分歧: 显式 null 必须整表报错。
+    let json = r#"{"name":"T","startDate":"2026-09-07","courses":[{"name":"X"}],"tableInfo":null}"#;
+    let err = parse(json).unwrap_err();
+    assert!(
+        err.to_string().contains("not a JsonObject"),
+        "tableInfo:null must be rejected like baseline .jsonObject on JsonNull, got: {err}"
+    );
+}
+
+#[test]
+fn wakeup_json_is_lenient_accepts_unquoted_literals() {
+    // isLenient=true: 未加引号值/键收为字面量, 数字保原始文本(intOrZero 按 Kotlin 解析)。
+    // 探针输出: lenient-name=abc, lenient-course=高数, lenient-day=2,
+    // raw-1.50=1.50(intOrNull=null), raw-lead=007(intOrNull=7)。
+    // 分派闸(ScheduleParser.kt:130)要求正文含带引号的 "courses"/"tableInfo",
+    // 故键保持引号、值未加引号 — isLenient 的收敛面在值侧(consumeStringLenient)。
+    let json = r#"{"name":abc,"startDate":"2026-09-07","courses":[{"name":高数,"day":2,"startWeek":007}]}"#;
+    let pr = parse(json).unwrap();
+    assert_eq!("abc", pr.table_name);
+    let c = &pr.courses[0];
+    assert_eq!("高数", c.course_name);
+    assert_eq!(2, c.day);
+    assert_eq!(7, c.start_week, "007 保原始字面量再走 Kotlin toIntOrNull → 7");
+}
+
 // ---- 来源元数据: 全角字符保原样(original 不做全角归一) ----
 
 #[test]
@@ -318,9 +366,14 @@ fn share_text_courses_raw_room_only_reads_position() {
 
 #[test]
 fn share_text_missing_courses_rejected_verbatim() {
-    // courseDetailJson 值为 null → contentOrNull=None → 走 courses 数组回退链 → 缺失报错
+    // courseDetailJson 值为 null: 基线 :260 走 .content(JsonNull → 字面 "null"),
+    // URLDecoder.decode("null")="null" → parseToJsonElement("null")=JsonNull →
+    // .jsonArray 抛 IllegalArgumentException(1.13.0 jshell 实测)。不走 courses 回退链。
     let json = r#"{"name":"T","startDate":"2026-09-07","courseDetailJson":null}"#;
-    assert_eq!("找不到 courses 字段", parse(json).unwrap_err().to_string());
+    assert!(parse(json)
+        .unwrap_err()
+        .to_string()
+        .contains("not a JsonArray"));
 }
 
 #[test]

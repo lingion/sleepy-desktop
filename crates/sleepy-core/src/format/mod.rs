@@ -1,6 +1,7 @@
 //! sleepy-v1 原生格式三件套(纯函数层 / 行式解析 / 导出), 对位安卓 data/parser/。
 //! 证据基线: b356e2349 SleepyNativeFormat.kt / SleepyNativeParser.kt / SleepyNativeExporter.kt。
 
+pub mod kotlinx_json;
 pub mod native;
 pub mod native_exporter;
 pub mod native_parser;
