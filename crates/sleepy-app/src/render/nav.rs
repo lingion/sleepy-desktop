@@ -188,17 +188,102 @@ pub fn show_bottom_nav(
     }
     let mut clicked = None;
     let tabs = ordered_tabs(today_first);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+    if matches!(form, NavForm::GlassDock) && glass_pipeline_available(style.tier) {
+        // 玻璃 Dock 光学帧(义务5): 四层装配 + 执行器 callback; 命中/字形
+        // 走 DestinationsRow 消费(:968-1060), 动力学静置快照(动画批接弹簧)。
+        clicked = show_glass_dock(ui, rect, selected, today_first, update_notice_visible, style);
+    } else {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let n = tabs.len() as f32;
+                for tab in tabs {
+                    let w = rect.width() / n;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(w, rect.height()),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            if nav_item(ui, tab, selected == tab, update_notice_visible && tab == Tab::Mine, style) {
+                                clicked = Some(tab);
+                            }
+                        },
+                    );
+                }
+            });
+        });
+    }
+    clicked
+}
+
+/// 玻璃 Dock 载体矩形(bar rect 顶对齐, 86dp = 62 + 阴影房 12×2, :379/:387)。
+/// 宿主 bar rect 高 74(62+bottomFloat), 载体独立取 86dp 覆盖到 bar 之下,
+/// 与基线 Box 尺寸链一致; 光学捕获以载体为准。
+pub fn glass_dock_carrier_rect(bar_rect: Rect) -> Rect {
+    Rect::from_min_size(
+        bar_rect.min,
+        Vec2::new(bar_rect.width(), BAR_HEIGHT + DOCK_SHADOW_ROOM_DP * 2.0),
+    )
+}
+
+/// 玻璃 Dock 装配 + 执行器接线 + DestinationsRow 静态消费。
+/// 动力学快照: position=选中序, lift/jelly/glow 静置(:GlassDockMotion
+/// SpringState rest; 起落/果冻弹簧归动画批, 本批消费静态装配面)。
+fn show_glass_dock(
+    ui: &mut Ui,
+    bar_rect: Rect,
+    selected: Tab,
+    today_first: bool,
+    update_notice_visible: bool,
+    style: &NavStyle,
+) -> Option<Tab> {
+    let tabs = ordered_tabs(today_first);
+    let carrier = glass_dock_carrier_rect(bar_rect);
+    let position = tabs.iter().position(|t| *t == selected).unwrap_or(0) as f32;
+    let input = DockFrameInput {
+        carrier_rect: carrier,
+        density: ui.ctx().pixels_per_point(),
+        count: tabs.len() as i32,
+        position,
+        lift: 0.0,
+        jelly: 0.0,
+        stretch_y: None,
+        glow: LiquidGlassGlow::NONE,
+        scheme: style.scheme,
+        dark: ui.ctx().global_style().visuals.dark_mode,
+        tier: style.tier.expect("glass_pipeline_available gate"),
+    };
+    let frame = assemble_dock_frame(&input);
+    // 场景快照必须在 Dock 自身元素绘制前录(end_pass 清 graphics, prepare
+    // 读不到本帧); 层序 = 当前层已绘内容(内容区 + 宿主背景)。
+    let scene = crate::glass_host::dock_frame::scene_capture_shapes(
+        ui.ctx(),
+        &[ui.layer_id()],
+        carrier.min,
+    );
+    // 沉底底盘(:594-616): lift<1 时选中指示由沉底色块承担。
+    if let Some(rest) = resting_platter_paint(&input) {
+        ui.painter().rect_filled(rest.rect, rest.radius, rest.color);
+    }
+    // DestinationsRow(:968-1060): padding(horizontal=layout.inset) + weight(1f)。
+    let (_, layout) = dock_content_geometry(carrier.width() * input.density, input.density, tabs.len() as i32);
+    let row = Rect::from_min_max(
+        Pos2::new(carrier.min.x + BAR_PADDING + layout.inset, carrier.min.y + DOCK_SHADOW_ROOM_DP + BAR_PADDING),
+        Pos2::new(carrier.max.x - BAR_PADDING - layout.inset, carrier.min.y + DOCK_SHADOW_ROOM_DP + BAR_PADDING + BAR_HEIGHT - BAR_PADDING * 2.0),
+    );
+    let mut clicked = None;
+    let mut glyph_shapes: Vec<crate::glass_host::dock_frame::DockGlyph> = Vec::new();
+    ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let n = tabs.len() as f32;
             for tab in tabs {
-                let w = rect.width() / n;
+                let w = row.width() / n;
                 ui.allocate_ui_with_layout(
-                    Vec2::new(w, rect.height()),
+                    Vec2::new(w, row.height()),
                     egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                     |ui| {
-                        if nav_item(ui, tab, selected == tab, update_notice_visible && tab == Tab::Mine, style) {
+                        let hit = glass_dock_item(ui, tab, update_notice_visible && tab == Tab::Mine, style, &mut glyph_shapes);
+                        if hit {
                             clicked = Some(tab);
                         }
                     },
@@ -206,7 +291,61 @@ pub fn show_bottom_nav(
             }
         });
     });
+    let glyphs = crate::glass_host::dock_frame::glyph_capture_shapes(&glyph_shapes, carrier.min);
+    let executor = crate::glass_host::dock_frame::DockFrameExecutor::new(
+        ui.ctx().clone(),
+        input,
+        frame,
+        scene,
+        glyphs,
+    );
+    // egui-wgpu 0.38 只有 new_paint_callback 一个入口(lib.rs:33), 执行器
+    // 搭载体矩形 paint callback 进场(prepare 做捕获/合成/platter pass,
+    // paint 画 lens/lensContent — 排在字形之后, 层3/4 覆盖层2 同基线)。
+    ui.painter().add(egui::epaint::Shape::Callback(
+        egui_wgpu::Callback::new_paint_callback(carrier, executor),
+    ));
     clicked
+}
+
+/// DestinationsRow 单项(:989-1058): 24dp 图标 + LABEL_GAP 2 + LABEL_SIZE 10sp
+/// Medium 标签; tint=ordinaryTint(未选 onSurfaceVariant, 选中亦同 — 镜片
+/// 内容承担选中着色); badge 7dp TopEnd primary。绘制同时录字形捕获。
+fn glass_dock_item(
+    ui: &mut Ui,
+    tab: Tab,
+    update_dot: bool,
+    style: &NavStyle,
+    glyphs: &mut Vec<crate::glass_host::dock_frame::DockGlyph>,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+    let tint = style.scheme.on_surface_variant;
+    let font = egui::FontId::proportional(dock::LABEL_SIZE);
+    let galley = ui.painter().layout_no_wrap(tab_label(tab).to_owned(), font, tint);
+    // Column 垂直居中(:1001): 24dp 图标 + Spacer LABEL_GAP + 10sp 标签。
+    let column_h = 24.0 + dock::LABEL_GAP + galley.size().y;
+    let icon_top = rect.center().y - column_h / 2.0;
+    let icon_rect = Rect::from_min_size(
+        Pos2::new(rect.center().x - 12.0, icon_top),
+        Vec2::new(24.0, 24.0),
+    );
+    let icon_shape = crate::render::icons::icon_shape(tab_icon(tab), icon_rect, tint);
+    ui.painter().add(icon_shape.clone());
+    glyphs.push(crate::glass_host::dock_frame::DockGlyph { shape: icon_shape, clip_rect: rect });
+    let text_pos = Pos2::new(
+        rect.center().x - galley.size().x / 2.0,
+        icon_rect.bottom() + dock::LABEL_GAP,
+    );
+    let text_shape = egui::epaint::TextShape::new(text_pos, galley, tint);
+    ui.painter().add(text_shape.clone());
+    glyphs.push(crate::glass_host::dock_frame::DockGlyph { shape: text_shape.into(), clip_rect: rect });
+    if update_dot {
+        let dot_center = Pos2::new(icon_rect.right() - 3.5, icon_rect.top() + 3.5);
+        let dot = egui::epaint::CircleShape::filled(dot_center, 3.5, style.scheme.primary);
+        ui.painter().add(dot.clone());
+        glyphs.push(crate::glass_host::dock_frame::DockGlyph { shape: dot.into(), clip_rect: rect });
+    }
+    response.clicked()
 }
 
 /// P2-6: 合成跑道胶囊(CombinedRailItem, SleepyNavHost.kt:1055-1121)。
@@ -315,3 +454,394 @@ pub fn paint_tint_only_dock(painter: &egui::Painter, rect: Rect, dark: bool) {
         StrokeKind::Middle,
     );
 }
+
+// ---------------------------------------------------------------------
+// 义务5: Dock 四层光学 pane 装配(LiquidGlassNavigationBar.kt 基线 b356e2349)。
+// 纯逻辑装配, 不触 GPU; 执行器在 glass_host/dock_frame.rs。
+// ---------------------------------------------------------------------
+
+use sleepy_glass::contour::{kotlin_max_f32, kotlin_min_f32, DockPlatterShape, LiquidGlassCornerRadii};
+use sleepy_glass::material::{Color as GlassColor, ColorScheme as GlassColorScheme, LiquidGlassGlow, LiquidGlassStyle};
+use sleepy_glass::physics::dock::{self, DockLayout, BAR_HEIGHT, BAR_PADDING};
+use sleepy_glass::pipeline::atlas::{self, HazeAtlas};
+use sleepy_glass::pipeline::uniforms::{ContourInput, HeadInput};
+use sleepy_glass::pipeline::wire::{fallback_uniform, haze_sampling_pair, FallbackInput, FallbackUniform};
+use sleepy_glass::shape::{Rect2, Size2};
+use sleepy_glass::shader::GlassUniforms;
+
+use crate::glass_host::pipeline::assemble_full_pane_uniforms;
+use crate::glass_host::plan::PlanError;
+
+/// 阴影房 dp(:379 shadowRoomDp=12.dp); 载体高 = BAR_HEIGHT + 2×12 = 86dp。
+pub const DOCK_SHADOW_ROOM_DP: f32 = 12.0;
+/// lensContent 层深度(:857 层4, 在 lens 之上)。
+pub const DOCK_LENS_CONTENT_DEPTH: f32 = 2.0;
+
+/// 捕获 id 固定表(与 glass_host/dock_frame.rs 执行器共用)。
+pub const DOCK_BACKDROP_ID: u32 = 1;
+pub const DOCK_PLATTER_SOURCE_ID: u32 = 2;
+pub const DOCK_PLATTER_ID: u32 = 3;
+pub const DOCK_LENS_BACKDROP_ID: u32 = 4;
+pub const DOCK_GLYPHS_ID: u32 = 5;
+pub const DOCK_HAZE_ID: u32 = 6;
+pub const DOCK_BLUR_TEMP_ID: u32 = 7;
+
+/// tabViewDockLayout(:127-136)逐字。四 tab 用 SwiftUI TabView 参照的
+/// 88.25pt 静止镜片下限; 其余 count 委托 FlClashDockPhysics.dockLayout。
+/// max/min 走 kotlin_* 单点(NaN 传播 + ±0 取向), 禁 Rust f32::max/min。
+pub fn tab_view_dock_layout(span: f32, count: i32) -> DockLayout {
+    if count != 4 {
+        return dock::dock_layout(span, count);
+    }
+    let measured_four_tab_lens_width = 88.25f32;
+    let padding = BAR_PADDING;
+    let natural_pitch = (span - padding * 2.0) / count as f32;
+    let lens = kotlin_min_f32(
+        kotlin_max_f32(measured_four_tab_lens_width, natural_pitch + padding * 2.0),
+        span,
+    );
+    let pitch = (span - lens) / (count - 1) as f32;
+    DockLayout { pitch, lens, inset: (lens - pitch) / 2.0 }
+}
+
+/// 排版计算(:245-248): spanDp=max(1f, barWidthPx/density − BAR_PADDING×2)。
+/// 入参 bar_width_px 为物理 px。返回 (span_dp, layout)。
+pub fn dock_content_geometry(bar_width_px: f32, density: f32, count: i32) -> (f32, DockLayout) {
+    let span_dp = kotlin_max_f32(1.0, bar_width_px / density - BAR_PADDING * 2.0);
+    (span_dp, tab_view_dock_layout(span_dp, count))
+}
+
+/// 一次 Dock 装配的输入(载体矩形逻辑点 + 动力学快照 + 主题/档位)。
+#[derive(Debug, Clone)]
+pub struct DockFrameInput {
+    pub carrier_rect: Rect,
+    pub density: f32,
+    pub count: i32,
+    pub position: f32,
+    pub lift: f32,
+    pub jelly: f32,
+    pub stretch_y: Option<f32>,
+    pub glow: LiquidGlassGlow,
+    pub scheme: WakeUpColorScheme,
+    pub dark: bool,
+    pub tier: PipelineTier,
+}
+
+/// 单层 pane 的装配产物(Full uniforms + BlurVibrancy 回退面)。
+#[derive(Debug, Clone, Copy)]
+pub enum DockPaneSpec {
+    Platter { uniforms: GlassUniforms, fallback: FallbackUniform },
+    Lens { uniforms: GlassUniforms, fallback: FallbackUniform },
+    LensContent { uniforms: GlassUniforms, fallback: FallbackUniform },
+}
+
+/// 层身份(执行器/测试分辨用)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockLayerKind {
+    Platter,
+    Lens,
+    LensContent,
+}
+
+impl DockPaneSpec {
+    pub fn kind(&self) -> DockLayerKind {
+        match self {
+            Self::Platter { .. } => DockLayerKind::Platter,
+            Self::Lens { .. } => DockLayerKind::Lens,
+            Self::LensContent { .. } => DockLayerKind::LensContent,
+        }
+    }
+
+    pub fn uniforms(&self) -> &GlassUniforms {
+        match self {
+            Self::Platter { uniforms, .. } | Self::Lens { uniforms, .. } | Self::LensContent { uniforms, .. } => uniforms,
+        }
+    }
+
+    pub fn fallback(&self) -> &FallbackUniform {
+        match self {
+            Self::Platter { fallback, .. } | Self::Lens { fallback, .. } | Self::LensContent { fallback, .. } => fallback,
+        }
+    }
+
+    /// pane 帧请求。platter 源随 haze 在场与否切换(Effect.kt:92 haze>0
+    /// 才建双图谱): Full 采 HAZE, 降级采 platter 域源裁剪。
+    pub fn pane_request(&self) -> PaneRequest {
+        match self {
+            Self::Platter { uniforms, .. } => {
+                let source = if uniforms.u_haze > 0.0 { DOCK_HAZE_ID } else { DOCK_PLATTER_SOURCE_ID };
+                PaneRequest { id: 1, depth: 0.0, source, target: DrawTarget::Capture(DOCK_PLATTER_ID) }
+            }
+            Self::Lens { .. } => PaneRequest { id: 2, depth: 1.0, source: DOCK_LENS_BACKDROP_ID, target: DrawTarget::Screen },
+            Self::LensContent { .. } => PaneRequest { id: 3, depth: DOCK_LENS_CONTENT_DEPTH, source: DOCK_GLYPHS_ID, target: DrawTarget::Screen },
+        }
+    }
+}
+
+/// 一帧四层装配产物。
+#[derive(Debug, Clone)]
+pub struct DockFrame {
+    pub captures: Vec<CaptureRequest>,
+    pub panes: Vec<PaneRequest>,
+    pub specs: Vec<DockPaneSpec>,
+    pub platter_atlas: Option<HazeAtlas>,
+    pub layout: DockLayout,
+    pub lens_rect: Rect2,
+}
+
+fn glass_color(c: Color32) -> GlassColor {
+    // Color32 预乘存储; Compose Color 是直 alpha, 先解预乘再归一化。
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    GlassColor { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: a as f32 / 255.0 }
+}
+
+fn glass_scheme(scheme: &WakeUpColorScheme) -> GlassColorScheme {
+    GlassColorScheme { surface_container_highest: glass_color(scheme.surface_container_highest) }
+}
+
+/// 捕获请求固定表。Full 七块(含 haze 双图谱+中间趟); 降级五块。
+pub fn dock_capture_requests(tier: PipelineTier) -> Vec<CaptureRequest> {
+    let mut v = vec![
+        CaptureRequest { id: DOCK_BACKDROP_ID, role: CaptureRole::Backdrop },
+        CaptureRequest { id: DOCK_PLATTER_SOURCE_ID, role: CaptureRole::Backdrop },
+        CaptureRequest { id: DOCK_PLATTER_ID, role: CaptureRole::Backdrop },
+        CaptureRequest { id: DOCK_LENS_BACKDROP_ID, role: CaptureRole::LensBackdrop },
+        CaptureRequest { id: DOCK_GLYPHS_ID, role: CaptureRole::LensContent },
+    ];
+    if tier == PipelineTier::Full {
+        v.push(CaptureRequest { id: DOCK_HAZE_ID, role: CaptureRole::HazeSource });
+        v.push(CaptureRequest { id: DOCK_BLUR_TEMP_ID, role: CaptureRole::HazeSource });
+    }
+    v
+}
+
+/// platter pill 材质的 haze 双图谱(仅 Full)。hazeBlurPx=style.hazeBlur×density
+/// (Effect.kt:94 inputBlurPx=null 走半径单位), sampled=0, effectOrigin=(0,0)
+/// (platter 域源裁剪自身即原点)。
+pub fn platter_haze_atlas(input: &DockFrameInput) -> Option<HazeAtlas> {
+    if input.tier != PipelineTier::Full {
+        return None;
+    }
+    let style = LiquidGlassStyle::pill(&glass_scheme(&input.scheme), input.dark);
+    let platter_px = [input.carrier_rect.width() * input.density, BAR_HEIGHT * input.density];
+    Some(atlas::haze_atlas(platter_px, [0.0, 0.0], style.haze_blur as f32 * input.density, 0.0, 0.0))
+}
+
+/// lens 载体原点 px(:757-758): leftPx=(BAR_PADDING+inset+lensRect.left)×density,
+/// topPx=(shadowRoom+BAR_PADDING+lensRect.top)×density。载体本地坐标。
+pub fn lens_carrier_origin_px(input: &DockFrameInput, layout: DockLayout, r: Rect2) -> [f32; 2] {
+    let d = input.density;
+    [
+        (BAR_PADDING + layout.inset + r.left) * d,
+        (DOCK_SHADOW_ROOM_DP + BAR_PADDING + r.top) * d,
+    ]
+}
+
+/// 沉底底盘绘制参数(:594-616)。lift<1 才画; 色=secondaryContainer
+/// α×(1−lift)(SelectionColors.kt:16 selectedContainer=secondaryContainer)。
+#[derive(Debug, Clone, Copy)]
+pub struct RestingPlatterPaint {
+    pub rect: Rect,
+    pub radius: f32,
+    pub color: Color32,
+}
+
+pub fn resting_platter_paint(input: &DockFrameInput) -> Option<RestingPlatterPaint> {
+    if input.lift >= 1.0 {
+        return None;
+    }
+    let d = input.density;
+    let (_, layout) = dock_content_geometry(input.carrier_rect.width() * d, d, input.count);
+    let r = dock::lens_rect(input.position, input.jelly, layout.pitch, layout.lens, BAR_HEIGHT - BAR_PADDING * 2.0, input.lift, input.stretch_y);
+    let rect = Rect::from_min_size(
+        Pos2::new(
+            input.carrier_rect.min.x + BAR_PADDING * d + (layout.inset + r.left) * d,
+            input.carrier_rect.min.y + DOCK_SHADOW_ROOM_DP * d + BAR_PADDING * d + r.top * d,
+        ),
+        Vec2::new(r.width() * d, r.height() * d),
+    );
+    let base = input.scheme.secondary_container;
+    let alpha = base.a() as f32 / 255.0 * (1.0 - input.lift.clamp(0.0, 1.0));
+    Some(RestingPlatterPaint { rect, radius: r.height() * d / 2.0, color: crate::render::theme::with_alpha(base, alpha) })
+}
+
+/// lens/lensContent 共用几何装配(:766-785 / :893-916)。style 已 scale(lift)。
+fn lens_pane_uniforms(
+    input: &DockFrameInput,
+    layout: DockLayout,
+    r: Rect2,
+    style: &LiquidGlassStyle,
+    glow: LiquidGlassGlow,
+) -> (GlassUniforms, FallbackUniform) {
+    let d = input.density;
+    let carrier_px = [input.carrier_rect.width() * d, input.carrier_rect.height() * d];
+    let origin = lens_carrier_origin_px(input, layout, r);
+    let radius = r.height() / 2.0;
+    let sampling = atlas::sampling(origin, d, Rect2::new(0.0, 0.0, carrier_px[0], carrier_px[1]));
+    let head = HeadInput {
+        size_dp: [r.width(), r.height()],
+        origin_px: origin,
+        density: d,
+        stretch: 1.0,
+        atlas_size_px: carrier_px,
+        sampling,
+        haze_sampling: None,
+        held_frost_texel_px: 0.0,
+        frost_radius_sampling: false,
+        veil: [0.0; 4],
+        corners_dp: [radius; 4],
+        circular_corners: true,
+    };
+    let contour = ContourInput {
+        size_dp: [r.width(), r.height()],
+        corners: LiquidGlassCornerRadii::uniform(radius),
+        glow,
+        density: d,
+        outline: None,
+        dual_contours: None,
+        goo: None,
+        rim: None,
+        exact_contours: None,
+        cached_outline_profile: None,
+        tolerance: 0.01,
+    };
+    let uniforms = assemble_full_pane_uniforms(&head, &contour, style);
+    let fallback = fallback_uniform(
+        &FallbackInput {
+            origin_px: origin,
+            density: d,
+            sampling,
+            atlas_size_px: carrier_px,
+            pane_size_dp: [r.width(), r.height()],
+            tint: [0.0; 4],
+            corners_dp: [radius; 4],
+            border: [0.0; 4],
+        },
+        input.tier,
+    );
+    (uniforms, fallback)
+}
+
+/// 四层装配单点。platter(pill/standard)→lens→lensContent, 深度 0/1/2。
+pub fn assemble_dock_frame(input: &DockFrameInput) -> DockFrame {
+    let d = input.density;
+    let (span, layout) = dock_content_geometry(input.carrier_rect.width() * d, d, input.count);
+    let _ = span;
+    let r = dock::lens_rect(input.position, input.jelly, layout.pitch, layout.lens, BAR_HEIGHT - BAR_PADDING * 2.0, input.lift, input.stretch_y);
+    let scheme = glass_scheme(&input.scheme);
+    let carrier_px = [input.carrier_rect.width() * d, input.carrier_rect.height() * d];
+    let platter_px = [input.carrier_rect.width() * d, BAR_HEIGHT * d];
+    let platter_origin = [0.0, DOCK_SHADOW_ROOM_DP * d];
+    let platter_size_dp = [platter_px[0] / d, platter_px[1] / d];
+    let platter_radius = platter_size_dp[1] / 2.0;
+
+    // platter 层: Full 走 pill+haze 双图谱; 降级走 standard(pill)(haze→整片 blur)。
+    let atlas = platter_haze_atlas(input);
+    let base_style = LiquidGlassStyle::pill(&scheme, input.dark);
+    let (platter_uniforms, platter_sampling, platter_atlas_size) = if let Some(atlas) = atlas {
+        let (clear_s, haze_s) = haze_sampling_pair(&atlas, d);
+        let mut shape = DockPlatterShape::new(0.01);
+        let size_px = Size2::new(platter_px[0], platter_px[1]);
+        let px_outline = shape.create_outline(size_px, d).expect("platter Generic 分支").clone();
+        let exact = shape.exact_contours_for(&px_outline).expect("exact 描述符");
+        let profile = shape.optical_profile(size_px, d).expect("正尺寸必有剖面");
+        let head = HeadInput {
+            size_dp: platter_size_dp,
+            origin_px: platter_origin,
+            density: d,
+            stretch: 1.0,
+            atlas_size_px: atlas.size_px,
+            sampling: clear_s,
+            haze_sampling: Some(haze_s),
+            held_frost_texel_px: 0.0,
+            frost_radius_sampling: false,
+            veil: [0.0; 4],
+            corners_dp: [platter_radius; 4],
+            circular_corners: false,
+        };
+        let contour = ContourInput {
+            size_dp: platter_size_dp,
+            corners: LiquidGlassCornerRadii::uniform(platter_radius),
+            glow: input.glow,
+            density: d,
+            outline: Some(&profile.path),
+            dual_contours: None,
+            goo: None,
+            rim: None,
+            exact_contours: Some(&exact),
+            cached_outline_profile: Some(profile),
+            tolerance: 0.01,
+        };
+        (assemble_full_pane_uniforms(&head, &contour, &base_style), clear_s, atlas.size_px)
+    } else {
+        let style = LiquidGlassStyle::standard(base_style);
+        let sampling = atlas::sampling(platter_origin, d, Rect2::new(0.0, 0.0, carrier_px[0], carrier_px[1]));
+        let head = HeadInput {
+            size_dp: platter_size_dp,
+            origin_px: platter_origin,
+            density: d,
+            stretch: 1.0,
+            atlas_size_px: carrier_px,
+            sampling,
+            haze_sampling: None,
+            held_frost_texel_px: 0.0,
+            frost_radius_sampling: false,
+            veil: [0.0; 4],
+            corners_dp: [platter_radius; 4],
+            circular_corners: false,
+        };
+        let contour = ContourInput {
+            size_dp: platter_size_dp,
+            corners: LiquidGlassCornerRadii::uniform(platter_radius),
+            glow: input.glow,
+            density: d,
+            outline: None,
+            dual_contours: None,
+            goo: None,
+            rim: None,
+            exact_contours: None,
+            cached_outline_profile: None,
+            tolerance: 0.01,
+        };
+        (assemble_full_pane_uniforms(&head, &contour, &style), sampling, carrier_px)
+    };
+    let sc = input.scheme.surface_container;
+    let platter_fallback = fallback_uniform(
+        &FallbackInput {
+            origin_px: platter_origin,
+            density: d,
+            sampling: platter_sampling,
+            atlas_size_px: platter_atlas_size,
+            pane_size_dp: platter_size_dp,
+            tint: [sc.r() as f32 / 255.0, sc.g() as f32 / 255.0, sc.b() as f32 / 255.0, sleepy_glass::fallback::dock_backing_alpha(input.dark)],
+            corners_dp: [platter_radius; 4],
+            border: sleepy_glass::fallback::dock_border_color(input.dark),
+        },
+        input.tier,
+    );
+
+    let lens_style = LiquidGlassStyle::lens(&scheme, input.dark).scale(input.lift as f64);
+    let (lens_u, lens_f) = lens_pane_uniforms(input, layout, r, &lens_style, input.glow);
+    let content_style = LiquidGlassStyle::lens_content(&scheme, input.dark).scale(input.lift as f64);
+    let (content_u, content_f) = lens_pane_uniforms(input, layout, r, &content_style, LiquidGlassGlow::NONE);
+
+    let specs = vec![
+        DockPaneSpec::Platter { uniforms: platter_uniforms, fallback: platter_fallback },
+        DockPaneSpec::Lens { uniforms: lens_u, fallback: lens_f },
+        DockPaneSpec::LensContent { uniforms: content_u, fallback: content_f },
+    ];
+    let panes = specs.iter().map(|s| s.pane_request()).collect();
+    DockFrame { captures: dock_capture_requests(input.tier), panes, specs, platter_atlas: atlas, layout, lens_rect: r }
+}
+
+/// 玻璃 Dock 光学帧闸(dock_glass_plan 同闸): 经典形态/TintOnly/渲染器
+/// 缺失返回 None; 否则装配四层。
+pub fn dock_optical_frame(nav_form: NavForm, tier: Option<PipelineTier>, input: &DockFrameInput) -> Option<DockFrame> {
+    if !matches!(nav_form, NavForm::GlassDock | NavForm::GlassAttachedNavigationBar) || !glass_pipeline_available(tier) {
+        return None;
+    }
+    Some(assemble_dock_frame(input))
+}
+
+/// plan_frame 漏层错误的执行层别名(与 glass_host::plan::PlanError 同一)。
+pub type DockPlanError = PlanError;

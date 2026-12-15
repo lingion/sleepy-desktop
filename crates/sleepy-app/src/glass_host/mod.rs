@@ -4,6 +4,7 @@
 //! 只有 cargo check;真实渲染验证归 CI xvfb+llvmpipe(desktop-2 矩阵)。
 
 pub mod availability;
+pub mod dock_frame;
 pub mod plan;
 pub mod pipeline;
 pub mod vertical_paint;

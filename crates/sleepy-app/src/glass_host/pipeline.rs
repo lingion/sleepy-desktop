@@ -65,9 +65,9 @@ pub fn create_rt(device: &wgpu::Device, kind: RtKind, size_px: [f32; 2], label: 
 pub struct GlassPipeline {
     pub tier: PipelineTier,
     /// Full 档光学 pipeline(glass-2 fragment + 全屏三角形 vertex)。
-    glass_pipeline: Option<wgpu::RenderPipeline>,
+    pub glass_pipeline: Option<wgpu::RenderPipeline>,
     /// 降级档合成 pipeline(BlurVibrancy/TintOnly)。
-    fallback_pipeline: Option<wgpu::RenderPipeline>,
+    pub fallback_pipeline: Option<wgpu::RenderPipeline>,
     /// haze 两趟高斯 pipeline;None=blur 能力缺失(TintOnly 优先信号)。
     blur_pipeline: Option<wgpu::RenderPipeline>,
     /// lensBackdrop 合成 blit pipeline(SRC_OVER 叠图)。
@@ -222,7 +222,7 @@ impl GlassPipeline {
         }
     }
 
-    fn bind_group(
+    pub fn bind_group(
         &self,
         device: &wgpu::Device,
         uniform: &wgpu::Buffer,
