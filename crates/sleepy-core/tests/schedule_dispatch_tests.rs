@@ -56,6 +56,31 @@ fn case_g_csv_not_hijacked() {
     assert_eq!(3, pr.courses[1].day);
 }
 
+// ---- G4: 分派序唯一可重叠分支对(verify-1 甲栏 G4, core-4 minor 递延收口) ----
+// ScheduleParser.kt:129-130: body.contains("courseDetailJson") 检查先于
+// body.startsWith("{") && contains("courses")/("tableInfo") 的 WakeUp JSON 检查。
+// 两键并存时必须走分享文本 raw 路径; 本用例以字段语义差做判别:
+// raw 路径 room 只读 position、note 恒空(:445-479), WakeUp JSON 路径 room 回退
+// room 键、note 读 note 键(:404-411)。走错分支即课程名/字段双双翻车。
+
+#[test]
+fn course_detail_json_and_courses_coexist_dispatches_share_text_raw() {
+    let detail = "%5B%7B%22name%22%3A%22%E5%88%86%E4%BA%AB%E8%AF%BE%22%2C%22teacher%22%3A%22%E5%B8%88A%22%2C%22room%22%3A%22%E9%94%99%E8%AF%AF%E6%95%99%E5%AE%A4%22%2C%22note%22%3A%22%E9%94%99%E8%AF%AF%E5%A4%87%E6%B3%A8%22%2C%22position%22%3A%22%E6%AD%A3%E6%95%99%E5%AE%A4%22%2C%22day%22%3A2%2C%22startNode%22%3A3%2C%22step%22%3A1%2C%22startWeek%22%3A1%2C%22endWeek%22%3A8%2C%22type%22%3A0%2C%22color%22%3A%22%23112233%22%7D%5D";
+    let json = format!(
+        r##"{{"name":"重叠对","startDate":"2026-09-07","courseDetailJson":"{detail}","courses":[{{"name":"JSON课","room":"R","note":"N","day":5}}]}}"##
+    );
+    let pr = parse(&json).unwrap();
+    // 判别一: 课程来源必须是 courseDetailJson 解码数组, 不是 courses 键
+    assert_eq!(1, pr.courses.len());
+    assert_eq!("分享课", pr.courses[0].course_name, "并存时必须走分享文本路径(:129 先于 :130)");
+    let c = &pr.courses[0];
+    // 判别二: raw 路径字段语义(与 WakeUp JSON 路径可区分)
+    assert_eq!("正教室", c.room, "raw 路径 room 只读 position, 不回退 room 键");
+    assert_eq!("", c.note, "raw 路径 note 恒空");
+    assert_eq!(2, c.day);
+    assert_eq!(8, c.end_week);
+}
+
 // ---- 空内容与 v2 显式拒绝(与 core-3 入口同语义) ----
 
 #[test]
