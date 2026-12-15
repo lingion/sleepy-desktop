@@ -12,6 +12,63 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+// CI 修复批 U1 (run 49547577116 Windows 三红之两红):
+// winit Windows 要求主线程建 EventLoop, 而 libtest 每测试一线程
+// (--test-threads=1 也是具名工作线程, 实测 thread::current().name =
+// Some("<test>")); 且 winit EVENT_LOOP_CREATED 是进程级 AtomicBool,
+// 同进程第二个 EventLoop 必 RecreationAttempt。修法 = 子进程隔离:
+// 每个真实窗口/EventLoop 在独立子进程创建 (spawn 自身 test 二进制
+// --exact 单场景), 父测试断言子进程退出码 0 + stdout 完成标记;
+// 场景体内原有断言全部保留在子进程执行, 语义不减弱。
+// 场景体带 SLEEPY_SMOKE_SCENE_CHILD 环境闸: CI 全量 --ignored 跑到
+// 场景体时 (无标记) 直接跳过, 真实 GUI 只在父测试 spawn 的子进程执行,
+// 保证任何进程内至多一个 EventLoop (Linux gtk_coexist 同理受益)。
+const CHILD_ENV: &str = "SLEEPY_SMOKE_SCENE_CHILD";
+
+/// 父测试侧: spawn 自身 test 二进制执行单场景, 断言退出码与完成标记。
+fn run_scene_subprocess(scene_test: &str, marker: &str) {
+    let exe = std::env::current_exe().expect("current_exe (test binary)");
+    let out = std::process::Command::new(exe)
+        .args([scene_test, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD_ENV, scene_test)
+        .output()
+        .expect("spawn smoke scene child");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    println!("[smoke-child stdout]\n{stdout}");
+    if !stderr.is_empty() {
+        println!("[smoke-child stderr]\n{stderr}");
+    }
+    assert!(
+        out.status.success(),
+        "smoke scene child {scene_test} failed: {}\n{stdout}\n{stderr}",
+        out.status
+    );
+    assert!(
+        stdout.contains(marker),
+        "smoke scene child missing marker {marker}\n{stdout}"
+    );
+}
+
+/// 冒烟窗口统一 NativeOptions: Windows 下经 eframe 0.38
+/// NativeOptions.event_loop_builder 钩子调 with_any_thread(true),
+/// 允许 libtest 工作线程建 EventLoop (子进程内仍只有一个 loop)。
+fn smoke_native_options() -> eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
+        ..Default::default()
+    };
+    #[cfg(windows)]
+    {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::windows::EventLoopBuilderExtWindows;
+            builder.with_any_thread(true);
+        }));
+    }
+    options
+}
+
 /// 首帧计数; 第二帧发 ViewportCommand::Close (对位 main.rs:76 退出通路)。
 /// 首帧只 request_repaint 保证至少一帧真实上屏后再关。
 struct FirstFrameApp {
@@ -34,13 +91,24 @@ impl eframe::App for FirstFrameApp {
 }
 
 #[test]
-#[ignore = "CI only: 窗口创建→首帧→退出码 0; 本机 Hackintosh 禁跑 GUI"]
+#[ignore = "CI only: 窗口创建→首帧→退出码 0 (子进程隔离); 本机 Hackintosh 禁跑 GUI"]
 fn smoke_window_first_frame_exit_zero() {
+    run_scene_subprocess(
+        "smoke_scene_window_first_frame",
+        "[smoke-scene-ok] window_first_frame",
+    );
+}
+
+/// 子进程场景体: 原 smoke_window_first_frame_exit_zero 全部断言原样保留。
+#[test]
+#[ignore = "CI only: 子进程场景体, 由父测试 spawn 执行"]
+fn smoke_scene_window_first_frame() {
+    if std::env::var_os(CHILD_ENV).is_none() {
+        println!("[smoke-scene-skip] window_first_frame (仅子进程执行)");
+        return;
+    }
     let frames = Arc::new(AtomicU32::new(0));
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
-        ..Default::default()
-    };
+    let options = smoke_native_options();
     let frames2 = frames.clone();
     let result = eframe::run_native(
         "sleepy-smoke",
@@ -57,6 +125,7 @@ fn smoke_window_first_frame_exit_zero() {
         frames.load(Ordering::SeqCst) >= 1,
         "first frame never rendered"
     );
+    println!("[smoke-scene-ok] window_first_frame");
 }
 
 // wry Linux GTK 共存冒烟 (jw-2 遗留 P0, 修复批 B2 单元 G12):
@@ -330,8 +399,22 @@ fn smoke_desktop_surfaces_observation() {
 // 子视口内按生产分发绘制 Today 小窗一帧, 再关子视口/主窗。判据 = 两视口
 // 都至少真实渲染一帧且 eframe 退出码 0。本机禁开窗口, CI only。
 #[test]
-#[ignore = "CI only: 悬浮小窗子视口首帧 (xvfb/windows GUI); 本机 Hackintosh 禁跑"]
+#[ignore = "CI only: 悬浮小窗子视口首帧 (子进程隔离); 本机 Hackintosh 禁跑"]
 fn smoke_float_widget_viewport_first_frame() {
+    run_scene_subprocess(
+        "smoke_scene_float_widget_viewport",
+        "[smoke-scene-ok] float_widget_viewport",
+    );
+}
+
+/// 子进程场景体: 原 smoke_float_widget_viewport_first_frame 全部断言原样保留。
+#[test]
+#[ignore = "CI only: 子进程场景体, 由父测试 spawn 执行"]
+fn smoke_scene_float_widget_viewport() {
+    if std::env::var_os(CHILD_ENV).is_none() {
+        println!("[smoke-scene-skip] float_widget_viewport (仅子进程执行)");
+        return;
+    }
     struct FloatViewportProbe {
         frames: Arc<AtomicU32>,
         child_frames: Arc<AtomicU32>,
@@ -394,10 +477,7 @@ fn smoke_float_widget_viewport_first_frame() {
 
     let frames = Arc::new(AtomicU32::new(0));
     let child_frames = Arc::new(AtomicU32::new(0));
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([420.0, 800.0]),
-        ..Default::default()
-    };
+    let options = smoke_native_options();
     let frames2 = frames.clone();
     let child2 = child_frames.clone();
     let result = eframe::run_native(
@@ -417,4 +497,5 @@ fn smoke_float_widget_viewport_first_frame() {
         child_frames.load(Ordering::SeqCst) >= 1,
         "小窗子视口未渲染首帧(创建通路未接通)"
     );
+    println!("[smoke-scene-ok] float_widget_viewport");
 }

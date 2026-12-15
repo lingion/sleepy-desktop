@@ -47,3 +47,10 @@ libc = "0.2.191"
 # CI only, 本机禁执行; 控制器批准接线(NEEDS_CONTEXT 答复)。
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gtk = "0.19"
+
+# CI 修复批 U1: Windows 冒烟子进程隔离里 NativeOptions.event_loop_builder
+# 钩子调 winit EventLoopBuilderExtWindows::with_any_thread(true)
+# (libtest 每测试一线程, winit Windows 默认要求主线程建 EventLoop)。
+# 版本对位 Cargo.lock 已锁 0.30.13 (eframe 同源, feature unification 同实例)。
+[target.'cfg(windows)'.dev-dependencies]
+winit = { version = "0.30", default-features = false }
