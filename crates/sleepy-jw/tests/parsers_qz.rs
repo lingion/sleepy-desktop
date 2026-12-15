@@ -130,10 +130,10 @@ fn qz_basic_mock_still_parses() {
 #[test]
 fn qz_missing_kbtable_reports_marker() {
     let err = qz::generate(Variant::Base, "<html><body>无 kbtable</body></html>").unwrap_err();
-    assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception.as_deref());
+    assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception);
     assert_eq!(0, err.course_count);
     assert_eq!("JwQzParser", err.parser_name);
-    assert_eq!(Some("qz"), err.ty.as_deref());
+    assert_eq!(Some("qz"), err.ty);
 }
 
 // ══ JwQzParserNoTableTest ══
@@ -149,11 +149,7 @@ fn missing_timetable_reports_common_qz_error_for_every_variant() {
     ] {
         let err = qz::generate(v, html).expect_err("缺表必须报 marker");
         assert_eq!(0, err.course_count, "{v:?}");
-        assert_eq!(
-            Some("NO_TABLE_CONTAINER_MARKER"),
-            err.exception.as_deref(),
-            "{v:?}"
-        );
+        assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception, "{v:?}");
         assert_eq!("JwQzParser", err.parser_name, "{v:?}");
     }
 }
@@ -225,7 +221,7 @@ fn br_empty_kbtable_no_exception() {
 fn br_login_page_reports_marker() {
     let html = fixture("jw/fixtures/qz_br/login_page.html");
     let err = qz::generate(Variant::Br, &html).unwrap_err();
-    assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception.as_deref());
+    assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception);
 }
 
 #[test]
@@ -1425,11 +1421,7 @@ fn crazy_missing_kbtable_marker() {
     for name in ["missing_kbtable", "no_kbtable_login"] {
         let html = fixture(&format!("jw_fixtures/qz-base-crazy/{name}.html"));
         let err = qz::generate(Variant::Crazy, &html).unwrap_err();
-        assert_eq!(
-            Some("NO_TABLE_CONTAINER_MARKER"),
-            err.exception.as_deref(),
-            "{name}"
-        );
+        assert_eq!(Some("NO_TABLE_CONTAINER_MARKER"), err.exception, "{name}");
     }
 }
 

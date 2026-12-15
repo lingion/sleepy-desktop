@@ -117,7 +117,7 @@ fn before<'a>(s: &'a str, delim: &str) -> &'a str {
 }
 
 /// Kotlin substringBeforeLast(delim): 未命中返回原串。
-fn before_last<'a>(s: &'a str, delim: char) -> &'a str {
+fn before_last(s: &str, delim: char) -> &str {
     match s.rfind(delim) {
         Some(i) => &s[..i],
         None => s,
@@ -125,7 +125,7 @@ fn before_last<'a>(s: &'a str, delim: char) -> &'a str {
 }
 
 /// Kotlin substringAfterLast(delim): 未命中返回原串。
-fn after_last<'a>(s: &'a str, delim: char) -> &'a str {
+fn after_last(s: &str, delim: char) -> &str {
     match s.rfind(delim) {
         Some(i) => &s[i + delim.len_utf8()..],
         None => s,

@@ -88,35 +88,35 @@ pub fn parse_manifest(text: &str) -> Option<IndexMap<String, Vec<SchoolEntry>>> 
             _ => return None,
         };
         // getString("sgName"): 缺键或 Java null 抛 → 整次解析失败。
-        let name = android_get_string(&school, "sgName")?;
+        let name = android_get_string(school, "sgName")?;
         // optJSONArray("adapters") ?: continue(缺键/非数组只跳该校)。
-        let adapters = match android_opt(&school, "adapters") {
+        let adapters = match android_opt(school, "adapters") {
             Some(AndroidValue::Array(items)) => items,
             _ => continue,
         };
         let key = nfk(&name);
-        let school_id = android_opt_string(&school, "sgId");
+        let school_id = android_opt_string(school, "sgId");
         for adapter in adapters {
             // getJSONObject(j): 非对象抛 → 整次解析失败。
             let adapter = match adapter {
                 AndroidValue::Object(entries) => entries,
                 _ => return None,
             };
-            let js_path = android_opt_string(&adapter, "jsPath");
+            let js_path = android_opt_string(adapter, "jsPath");
             if crate::parsers::common::is_blank(&js_path) {
                 continue;
             }
             // getString("adapterId"): 缺键或 Java null 抛 → 整次解析失败。
-            let adapter_id = android_get_string(&adapter, "adapterId")?;
+            let adapter_id = android_get_string(adapter, "adapterId")?;
             out.entry(key.clone())
                 .or_insert_with(Vec::new)
                 .push(SchoolEntry {
                     sg_name: name.clone(),
                     js_asset_path: js_path,
-                    import_url: android_opt_string(&adapter, "importUrl"),
+                    import_url: android_opt_string(adapter, "importUrl"),
                     adapter_id,
-                    adapter_name: android_opt_string(&adapter, "adapterName"),
-                    category: android_opt_string(&adapter, "category"),
+                    adapter_name: android_opt_string(adapter, "adapterName"),
+                    category: android_opt_string(adapter, "category"),
                     school_id: school_id.clone(),
                 });
         }

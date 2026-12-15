@@ -21,7 +21,7 @@ fn after_or<'a>(s: &'a str, delim: char, missing: &'a str) -> &'a str {
 }
 
 /// Kotlin substringBefore(delim): 未命中返回原串。
-fn before<'a>(s: &'a str, delim: char) -> &'a str {
+fn before(s: &str, delim: char) -> &str {
     match s.find(delim) {
         Some(i) => &s[..i],
         None => s,
@@ -29,7 +29,7 @@ fn before<'a>(s: &'a str, delim: char) -> &'a str {
 }
 
 /// Kotlin substringAfter(delim): 未命中返回原串。
-fn after<'a>(s: &'a str, delim: char) -> &'a str {
+fn after(s: &str, delim: char) -> &str {
     after_or(s, delim, s)
 }
 

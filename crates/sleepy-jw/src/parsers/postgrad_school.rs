@@ -408,7 +408,7 @@ fn grid<'a>(table: ElementRef<'a>) -> Option<Vec<GridCell>> {
 }
 
 /// periodRows(:586-590): 有 td 且无 星期X 格的行按序 1 起编号。
-fn period_rows<'a>(doc: &'a Html, cells: &[GridCell]) -> HashMap<usize, i32> {
+fn period_rows(doc: &Html, cells: &[GridCell]) -> HashMap<usize, i32> {
     let mut rows: Vec<usize> = Vec::new();
     for item in cells {
         if !rows.contains(&item.row) {
@@ -436,7 +436,7 @@ fn period_rows<'a>(doc: &'a Html, cells: &[GridCell]) -> HashMap<usize, i32> {
 
 /// headerDays(:592-593): th 或父 align=center 的格, chineseDay 1..7,
 /// 列→日后写覆盖。
-fn header_days<'a>(doc: &'a Html, cells: &[GridCell]) -> HashMap<usize, i32> {
+fn header_days(doc: &Html, cells: &[GridCell]) -> HashMap<usize, i32> {
     let mut out = HashMap::new();
     for item in cells {
         let el = wrap(doc, item.cell);

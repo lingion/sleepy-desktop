@@ -33,11 +33,11 @@ fn int_of(map: &Map<String, Value>, key: &str) -> Option<i32> {
 }
 
 /// Kotlin substringBefore/After(delimiter): 找不到返回原串(前)/原串(后)。
-fn before<'a>(s: &'a str, d: char) -> &'a str {
+fn before(s: &str, d: char) -> &str {
     s.split_once(d).map(|(a, _)| a).unwrap_or(s)
 }
 
-fn after<'a>(s: &'a str, d: char) -> &'a str {
+fn after(s: &str, d: char) -> &str {
     s.split_once(d).map(|(_, b)| b).unwrap_or(s)
 }
 

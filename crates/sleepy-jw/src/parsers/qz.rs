@@ -195,7 +195,7 @@ fn parse_course_name(cfg: &Config, info_str: &str) -> String {
     let cut = super::common::java_regex(r"<(?:font|span)\b[^>]*\btitle\s*=");
     let prefix = first_part(cut, info_str);
     let br = super::common::java_regex(r"(?i)<br\s*/?>");
-    let lines: Vec<String> = regex_split(&br, &prefix)
+    let lines: Vec<String> = regex_split(br, &prefix)
         .iter()
         .map(|part| c::trim(&c::text(Html::parse_fragment(part).root_element())).to_string())
         .filter(|line| !c::is_blank(line))
@@ -278,7 +278,7 @@ fn parse_nodes(text: &str) -> Vec<(i32, i32)> {
     cleaned = c::trim(&cleaned).to_string();
     let mut values: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
     let ws = super::common::java_regex(r"\s+");
-    for part in regex_split(&super::common::java_regex(r"[,，、]"), &cleaned) {
+    for part in regex_split(super::common::java_regex(r"[,，、]"), &cleaned) {
         let token = regex_remove(ws, &part);
         let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &token) else {
             return Vec::new();
@@ -328,10 +328,10 @@ fn course_blocks(html: &str) -> Vec<String> {
     let dashes = super::common::java_regex(r"-{5,}");
     let br = super::common::java_regex(r"(?i)<br\s*/?>");
     let mut out = Vec::new();
-    for part in regex_split(&dashes, html) {
+    for part in regex_split(dashes, html) {
         let mut buffer = String::new();
         let mut has_fields = false;
-        for line in regex_split(&br, &part) {
+        for line in regex_split(br, &part) {
             let fragment = Html::parse_fragment(&line);
             let text = c::trim(&c::text(fragment.root_element())).to_string();
             if buffer.is_empty() && text.is_empty() {
@@ -467,7 +467,7 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
     let enrollment = c::by_attr_value(root, "title", "选课人数")
         .into_iter()
         .next()
-        .and_then(|first| regex_split(&br, &first.inner_html()).into_iter().nth(1))
+        .and_then(|first| regex_split(br, &first.inner_html()).into_iter().nth(1))
         .map(|line| c::text(Html::parse_fragment(&line).root_element()).to_string())
         .unwrap_or_default();
     let time = if !combined.is_empty() {
@@ -520,7 +520,7 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
         return Vec::new();
     }
     let mut out = Vec::new();
-    for segment in regex_split(&super::common::java_regex(r"[,，、\\]"), &week_text) {
+    for segment in regex_split(super::common::java_regex(r"[,，、\\]"), &week_text) {
         let ty = if segment.contains('单') {
             1
         } else if segment.contains('双') {
@@ -528,7 +528,7 @@ fn convert_core(cfg: &Config, day: i32, node_count: i32, info_str: &str) -> Vec<
         } else {
             0
         };
-        let normalized = regex_remove(&super::common::java_regex(r"[第周单双()\s]"), &segment);
+        let normalized = regex_remove(super::common::java_regex(r"[第周单双()\s]"), &segment);
         let Some(range) = c::match_entire(r"(\d+)(?:-(\d+))?", &normalized) else {
             continue;
         };

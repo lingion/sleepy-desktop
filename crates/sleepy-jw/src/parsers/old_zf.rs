@@ -304,7 +304,7 @@ fn parse_import_bean(c_day: i32, html: &str, node: i32) -> Result<Vec<ImportBean
         let body = substring_before_last(&body, "</a>");
         let split: Vec<String> = body
             .split("<br>")
-            .map(|p| strip_anchor_tag(c::trim(&p)))
+            .map(|p| strip_anchor_tag(c::trim(p)))
             .collect();
         if split.len() < 3 {
             continue;

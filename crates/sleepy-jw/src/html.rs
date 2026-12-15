@@ -47,7 +47,7 @@ pub fn cached(selector: &'static str) -> &'static Selector {
     static OTHERS: OnceLock<Mutex<HashMap<&'static str, &'static Selector>>> = OnceLock::new();
     let map = OTHERS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut guard = map.lock().expect("selector cache");
-    *guard
+    guard
         .entry(selector)
         .or_insert_with(|| Box::leak(Box::new(Selector::parse(selector).expect("valid selector"))))
 }

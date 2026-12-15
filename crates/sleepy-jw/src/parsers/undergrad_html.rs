@@ -49,7 +49,7 @@ pub fn generate(source: &str, protocol: &str) -> Vec<Course> {
 }
 
 /// Kotlin split(char/string, limit=0): 剔除尾部空串, 保留前导/中间空串。
-fn split_trim_end<'a>(parts: Vec<&'a str>) -> Vec<String> {
+fn split_trim_end(parts: Vec<&str>) -> Vec<String> {
     let mut parts = parts;
     while parts.last() == Some(&"") {
         parts.pop();
