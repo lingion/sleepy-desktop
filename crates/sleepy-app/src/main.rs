@@ -440,6 +440,10 @@ struct ShellApp {
     schedule_week_picker: bool,
     /// app-closeout 义务 6: 课表切换弹窗开合(:267 showTableSwitcher)。
     schedule_table_switcher: bool,
+    /// G8: 双指行高缩放会话态(ScheduleScreen.kt:163-166 remember(selectedTableId))
+    /// + 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
+    row_scale_session: sleepy_app::screens::schedule::row_scale::RowScaleSession,
+    row_pinch: sleepy_app::screens::schedule::row_scale::PinchGesture,
     /// app-closeout 义务 6: 周文案 contentDescription 逐帧登记(:797 semantics)。
     schedule_week_content_description: Option<String>,
 }
@@ -635,6 +639,8 @@ impl ShellApp {
             copy_dialog: None,
             schedule_week_picker: false,
             schedule_table_switcher: false,
+            row_scale_session: Default::default(),
+            row_pinch: Default::default(),
             schedule_week_content_description: None,
         }
     }
@@ -2755,6 +2761,8 @@ impl ShellApp {
             self.quick_add_state.dismiss();
             self.quick_add_key = None;
             self.quick_add_capsule = None;
+            // G8: 离开课表页手势会话一并重置(remember 作用域销毁)。
+            self.row_pinch.reset();
         }
         self.schedule_session_active = active;
     }
@@ -2787,7 +2795,10 @@ impl ShellApp {
         use sleepy_app::screens::schedule::topbar as tb;
         let has_undo = self.repo.undo().has_snapshot();
         let has_redo = self.repo.undo().has_redo_snapshot();
+        // 控制器 Ruling(progress.md 1215): 基线 historyVisibility.currentState||targetState
+        // 是过渡 latch; 桌面无 Compose 过渡动画, 瞬时挂载/卸载即等效折算, 不改。
         let history = has_undo || has_redo;
+        let scale_uncommitted = self.row_scale_session.uncommitted();
         let week = self.pipeline.selected_week();
         let max_week = self.pipeline.display_max_week();
         let start_date = self.pipeline.current_table().map(|t| t.start_date.clone()).unwrap_or_default();
@@ -2829,7 +2840,7 @@ impl ShellApp {
         );
         let budget = sleepy_app::render::measure::toolbar_budget_from_texts(
             &measurer, action, &week_label, &number_label,
-            label_size, label_size, history, false,
+            label_size, label_size, history, scale_uncommitted,
         );
         let width = ui.available_width();
         let input = tb::ToolbarLayoutInput {
@@ -2864,6 +2875,7 @@ impl ShellApp {
         let mut prev_clicked = false;
         let mut next_clicked = false;
         let mut label_clicked = false;
+        let mut scale_keep_clicked = false;
         // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底,
         // 20dp 图标 tint onSurfaceVariant; glasmio 桥面(36dp GlasmioIconButton)
         // 记档待接, 先落 36dp 无底形态(:903-914 glassControl 光学层归 dock 批)。
@@ -2932,6 +2944,16 @@ impl ShellApp {
             if has_redo && redo_response.clicked() {
                 redo_clicked = true;
             }
+        }
+        // scale_keep 钮(:736-744): 捏合未提交时追加在第 3 位, 图标 Check 无底。
+        if scale_uncommitted {
+            let gap = decision.side.gap * decision.side.scale * fit_scale;
+            x += gap;
+            let keep_center = egui::pos2(x + action * scale / 2.0, cy);
+            scale_keep_clicked = week_nav(
+                &painter, ui, keep_center, &sleepy_app::render::icons::CHECK_OUTLINED,
+                "schedule_scale_keep", Some(&resolve_string("schedule_scale_keep")), scale,
+            );
         }
         // center 槽(:746-829): 精确水平居中(ScheduleToolbarLayout.kt:88)。
         // 槽内控件固定 dp(WeekNavButton 默认 scale=1, GroupedWeekArrow 32dp),
@@ -3026,6 +3048,11 @@ impl ShellApp {
         }
         if redo_clicked {
             self.handle_redo_click();
+        }
+        if scale_keep_clicked {
+            // onScaleCommit(:296-299): 落盘长期生效 + saved 追平。
+            let committed = self.row_scale_session.commit();
+            self.repo.prefs_mut().set_grid_row_scale(committed);
         }
         if switch_clicked {
             self.schedule_table_switcher = true;
@@ -3194,6 +3221,54 @@ impl ShellApp {
         }
     }
 
+    /// G8 捏合手势帧泵: 仅 settings_grid_pinch_zoom 开启且两指起点落在网格内时挂手势,
+    /// 帧规约走 row_scale::PinchGesture(基线 pointerInput 局部变量组逐字段对位)。
+    /// 桌面网格无滚动容器(整页拟合, 基线 vericalScroll 不在本单元面), 基线锚点滚动补偿
+    /// target 在此无消费点; 消费标记保留供未来翻页手势竞争(基线 :1622-1632)。
+    fn pump_schedule_pinch(&mut self, ui: &egui::Ui) {
+        if !self.repo.prefs().is_grid_pinch_zoom() {
+            self.row_pinch.reset();
+            return;
+        }
+        let Some(grid) = self.schedule_grid_rect else {
+            self.row_pinch.reset();
+            return;
+        };
+        let events = ui.input(|i| i.events.clone());
+        for event in events {
+            if let egui::Event::Touch { id, phase, pos, .. } = event {
+                use egui::TouchPhase;
+                match phase {
+                    TouchPhase::Start if grid.contains(pos) => self.row_pinch.ingest(
+                        sleepy_app::screens::schedule::row_scale::TouchEvent::Start {
+                            id: id.0, x: pos.x, y: pos.y,
+                        },
+                    ),
+                    TouchPhase::Move => self.row_pinch.ingest(
+                        sleepy_app::screens::schedule::row_scale::TouchEvent::Move {
+                            id: id.0, x: pos.x, y: pos.y,
+                        },
+                    ),
+                    TouchPhase::End | TouchPhase::Cancel => self.row_pinch.ingest(
+                        sleepy_app::screens::schedule::row_scale::TouchEvent::End { id: id.0 },
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        let Some(snapshot) = &self.schedule_snapshot else { return };
+        let outcome = self.row_pinch.update(
+            snapshot.row_h,
+            snapshot.base_row_h,
+            self.repo.prefs().get_grid_scale(),
+        );
+        if let Some(next_row_dp) = outcome.row_dp {
+            self.row_scale_session.set_from_row_height(next_row_dp, snapshot.base_row_h);
+            ui.ctx().request_repaint();
+        }
+        let _ = outcome.consume;
+    }
+
     fn paint_schedule(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, dark: bool, neutral: u32) {
         // 义务 11: 真实周课程投影(基线 presentationCache.weekCourses,
         // ScheduleScreen.kt:376) + effectiveRenderTimeJson(sanitize)。
@@ -3216,12 +3291,20 @@ impl ShellApp {
         let time_json = self.pipeline.effective_render_time_json();
         let visible_days: Vec<i32> = self.repo.prefs_mut().get_visible_days().into_iter().collect();
         let grey_days: Vec<i32> = self.pipeline.week_grey_days(&mut self.repo, week).into_iter().collect();
+        // G8: remember(selectedTableId) 会话态同步(切表两值重建为偏好值),
+        // 捏合手势帧泵(设置开关关闭则手势不挂), 会话缩放注入 env 供行高消费。
+        self.row_scale_session.sync_table(
+            self.pipeline.selected_table_id(),
+            self.repo.prefs().get_grid_row_scale(),
+        );
+        self.pump_schedule_pinch(ui);
         // 义务 15: 课表页与浮卡同源 prefs 实值 env。
-        let env = sleepy_app::host::prefs_bridge::schedule_page_env(
+        let mut env = sleepy_app::host::prefs_bridge::schedule_page_env(
             self.repo.prefs(),
             ui.ctx().pixels_per_point(),
             ui.ctx().zoom_factor(),
         );
+        env.row_height_scale = self.row_scale_session.scale;
         // 取色预算表: 持久化 hue 单表读取(CourseColorDao.getHueMap 对位),
         // colorless prefs 消费; Fn 闭包不可携带 &mut cache, 先算后查。
         let hue_map: HashMap<String, f32> = {

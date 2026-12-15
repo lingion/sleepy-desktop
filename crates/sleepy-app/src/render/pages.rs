@@ -394,6 +394,8 @@ pub struct SchedulePageEnv {
     pub corner_ratio: f32,
     pub long_break_spacing: bool,
     pub use_alias: bool,
+    /// G8: 行高会话缩放(ScheduleScreen.kt:163 rowHeightScale), 1.0 = 无捏合改动。
+    pub row_height_scale: f32,
 }
 
 impl Default for SchedulePageEnv {
@@ -405,6 +407,7 @@ impl Default for SchedulePageEnv {
             corner_ratio: 1.0,
             long_break_spacing: true,
             use_alias: true,
+            row_height_scale: 1.0,
         }
     }
 }
@@ -439,6 +442,8 @@ pub struct ScheduleGridSnapshot {
     pub row_index_of: std::collections::HashMap<i32, usize>,
     pub geometry: GridGeometry,
     pub row_h: f32,
+    /// G8: 未乘会话缩放的行高基座(捏合缩放的 baseRowHeight 对位, :424-439)。
+    pub base_row_h: f32,
     pub meal_gap_extra: f32,
     pub gap_h: f32,
     /// host-runtime 义务 11 接缝微调: 基线灰显逐日(ScheduleScreen
@@ -514,7 +519,14 @@ pub fn show_schedule_page(
         0.0,
         band_total,
     );
-    let row_h = fit_row_height_dp(avail, Some(&weights), visible.slots.len(), env.scale);
+    // G8: 基线 CourseTableView.kt:424-439 rowHeightDp = manualRowHeightDp(base, rowHeightScale,
+    // 36×safeScale, 96×safeScale); base 仍取 fit(桌面现行基座), 会话缩放由宿主注入。
+    let base_row_h = fit_row_height_dp(avail, Some(&weights), visible.slots.len(), env.scale);
+    let row_h = crate::screens::schedule::row_scale::scaled_row_height_dp(
+        base_row_h,
+        env.row_height_scale,
+        env.scale,
+    );
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, scheme.surface);
@@ -626,6 +638,7 @@ pub fn show_schedule_page(
         row_index_of,
         geometry: geometry.clone(),
         row_h,
+        base_row_h,
         meal_gap_extra: band,
         gap_h,
         grey_days: grey_days.to_vec(),

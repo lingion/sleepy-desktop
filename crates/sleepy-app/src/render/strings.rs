@@ -148,6 +148,8 @@ fn en_table(key: &str) -> Option<&'static str> {
         "course_detail_title" => Some("Course Details"),
         // host-runtime 义务 11 (u11s): 顶栏撤回族(values-en strings.xml:82-85 逐字)。
         "schedule_undo" => Some("Undo"),
+        // B2 G8: schedule_scale_keep(values-en strings.xml:86 逐字)。
+        "schedule_scale_keep" => Some("Keep scale"),
         "schedule_undo_none" => Some("Nothing to undo"),
         "schedule_redo" => Some("Redo"),
         // app-closeout 义务 6: 顶栏真图标消费族(values-en strings.xml 逐字)。
@@ -481,6 +483,7 @@ fn zh_table(key: &str) -> &str {
         "course_detail_title" => "课程详情",
         // host-runtime 义务 11 (u11s): 顶栏撤回族(values strings.xml:86-89 逐字)。
         "schedule_undo" => "撤回",
+        "schedule_scale_keep" => "保留缩放",
         "schedule_undo_none" => "没有可撤回的操作",
         "schedule_redo" => "取消撤回",
         // app-closeout 义务 6: 顶栏真图标消费族(values-zh-rCN strings.xml 逐字)。

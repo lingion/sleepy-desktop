@@ -100,5 +100,7 @@ pub fn schedule_page_env<S: PrefsStore>(
         corner_ratio: prefs.get_grid_corner_ratio(),
         long_break_spacing: prefs.is_grid_long_break_spacing(),
         use_alias: prefs.is_grid_use_alias(),
+        // G8: 会话缩放在宿主 paint_schedule 注入(RowScaleSession), 桥面默认 1.0。
+        row_height_scale: 1.0,
     }
 }
