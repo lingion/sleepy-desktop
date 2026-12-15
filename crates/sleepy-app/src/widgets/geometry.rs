@@ -571,9 +571,7 @@ pub fn wide_periods(time_json: &str) -> Vec<WidePeriod> {
             let obj = row.as_object()?;
             let minute = |key: &str| -> Option<i32> {
                 let raw = kotlin_trim(obj.get(key).and_then(|v| v.as_str()).unwrap_or("")).to_string();
-                let t = chrono::NaiveTime::parse_from_str(&raw, "%H:%M:%S")
-                    .or_else(|_| chrono::NaiveTime::parse_from_str(&raw, "%H:%M"))
-                    .ok()?;
+                let t = sleepy_core::time_table::parse_local_time(&raw)?;
                 use chrono::Timelike;
                 Some((t.hour() * 3600 + t.minute() * 60 + t.second()) as i32 / 60)
             };

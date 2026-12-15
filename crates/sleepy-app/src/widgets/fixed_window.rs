@@ -65,11 +65,9 @@ pub fn course_start_end_min(c: &Course, time_json: Option<&str>) -> Option<(i32,
     Some((s / 60, e / 60))
 }
 
-/// LocalTime.parse(仅 HH:mm[:ss])→ toSecondOfDay。
+/// LocalTime.parse → toSecondOfDay — 单点走 core parse_local_time(G1: 含小数秒, 坏尾拒)。
 fn parse_local_time(s: &str) -> Option<i32> {
-    let t = chrono::NaiveTime::parse_from_str(s, "%H:%M:%S")
-        .or_else(|_| chrono::NaiveTime::parse_from_str(s, "%H:%M"))
-        .ok()?;
+    let t = sleepy_core::time_table::parse_local_time(s)?;
     use chrono::Timelike;
     Some((t.hour() * 3600 + t.minute() * 60 + t.second()) as i32)
 }

@@ -49,11 +49,9 @@ fn real_interval_of(c: &Course, time_json: &str) -> Option<(i64, i64)> {
     Some((st as i64, et as i64))
 }
 
-/// LocalTime.parse 后 toSecondOfDay(仅接受 HH:mm[:ss])。
+/// LocalTime.parse 后 toSecondOfDay — 单点走 core parse_local_time(G1: 含小数秒, 坏尾拒)。
 fn parse_clock(s: &str) -> Option<i32> {
-    let t = chrono::NaiveTime::parse_from_str(s, "%H:%M:%S")
-        .or_else(|_| chrono::NaiveTime::parse_from_str(s, "%H:%M"))
-        .ok()?;
+    let t = sleepy_core::time_table::parse_local_time(s)?;
     use chrono::Timelike;
     Some((t.hour() * 3600 + t.minute() * 60 + t.second()) as i32)
 }

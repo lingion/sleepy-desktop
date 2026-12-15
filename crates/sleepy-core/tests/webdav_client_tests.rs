@@ -710,6 +710,36 @@ fn list_backups_timestamp_smart_resolution_matches_java() {
 }
 
 #[test]
+fn list_backups_timestamp_variable_width_digits_match_java() {
+    // JDK 17.0.18 探针(修复批 B2 单元 1, core-6 D1 同族): RFC_1123 各数字段变宽 1..=9 位,
+    // 前导零按数值归整("045"→45 分, "030"→30 秒, 九位前导零仍合法), 十位拒绝。
+    // 旧实现 digits_at 消费全部数字再按 >9 位/超范围拒, 三位前导零形态被误杀。
+    let listing = multistatus(&format!(
+        "{}{}{}{}{}{}",
+        file_response(&format!("{DIR}/three-digit-minute.sleepybackup"), "14 Nov 2026 12:045:30 GMT", "1"),
+        file_response(&format!("{DIR}/three-digit-second.sleepybackup"), "14 Nov 2026 12:45:030 GMT", "2"),
+        file_response(&format!("{DIR}/nine-digit-padded.sleepybackup"), "14 Nov 2026 12:000000045:000000030 GMT", "3"),
+        file_response(&format!("{DIR}/bad-ten-digit-minute.sleepybackup"), "14 Nov 2026 12:0000000045:30 GMT", "4"),
+        file_response(&format!("{DIR}/bad-minute-overflow.sleepybackup"), "14 Nov 2026 12:60:30 GMT", "5"),
+        file_response(&format!("{DIR}/anchor.sleepybackup"), "14 Nov 2026 12:45:29 GMT", "6"),
+    ));
+    let client = client_with(vec![MockResponse::new(207, listing)]);
+    let backups = client.list_backups(&config(), "secret").unwrap();
+    // 前三个同毫秒 1794660330000 按原序稳定; anchor 1794660329000 次之; 两个非法归 0 沉底。
+    assert_eq!(
+        backups.iter().map(|b| b.file_name.as_str()).collect::<Vec<_>>(),
+        vec![
+            "three-digit-minute.sleepybackup",
+            "three-digit-second.sleepybackup",
+            "nine-digit-padded.sleepybackup",
+            "anchor.sleepybackup",
+            "bad-ten-digit-minute.sleepybackup",
+            "bad-minute-overflow.sleepybackup",
+        ]
+    );
+}
+
+#[test]
 fn list_backups_invalid_size_falls_back_to_zero() {
     let listing = multistatus(&file_response(
         &format!("{DIR}/x.sleepybackup"),

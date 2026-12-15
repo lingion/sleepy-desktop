@@ -108,12 +108,8 @@ pub fn time_to_node(start_time: &str, end_time: &str, time_json: &str) -> Option
     if nodes.is_empty() {
         return None;
     }
-    let st = NaiveTime::parse_from_str(start_time, "%H:%M:%S")
-        .or_else(|_| NaiveTime::parse_from_str(start_time, "%H:%M"))
-        .ok()?;
-    let et = NaiveTime::parse_from_str(end_time, "%H:%M:%S")
-        .or_else(|_| NaiveTime::parse_from_str(end_time, "%H:%M"))
-        .ok()?;
+    let st = parse_local_time(start_time)?;
+    let et = parse_local_time(end_time)?;
 
     let start_idx = nodes.iter().rposition(|n| n.start <= st).unwrap_or(0);
     let mut end_idx = start_idx;
@@ -560,11 +556,51 @@ fn format_time(t: NaiveTime) -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
-/// java.time.LocalTime.parse 语义(HH:mm 或 HH:mm:ss, 严格补零)。
-fn parse_local_time(s: &str) -> Option<NaiveTime> {
-    NaiveTime::parse_from_str(s, "%H:%M:%S")
-        .or_else(|_| NaiveTime::parse_from_str(s, "%H:%M"))
-        .ok()
+/// java.time.LocalTime.parse(ISO_LOCAL_TIME) 的单点对位: `HH:mm[:ss[.fffffffff]]`。
+/// 时/分/秒恒两位补零; 秒段后可跟小数秒, 小数点后 0..=9 位数字。
+/// JDK 17.0.18 探针(修复批 B2 单元 G1): "08:00:00.5" 合法, "08:00:00." 合法(零位小数),
+/// "08:00:00.1234567890" 十位拒绝, "8:00"/"08:0"/"08:00.5"/"08:00:00,5"/"08:00:60"/"24:00" 全拒。
+/// chrono 0.4 的 %H:%M 接受单数字时分且拒小数秒, 与 JDK 口径不同, 故不借 chrono 格式串。
+pub fn parse_local_time(s: &str) -> Option<NaiveTime> {
+    let bytes = s.as_bytes();
+    let pair = |i: usize| -> Option<u32> {
+        let (hi, lo) = (*bytes.get(i)?, *bytes.get(i + 1)?);
+        if !hi.is_ascii_digit() || !lo.is_ascii_digit() {
+            return None;
+        }
+        Some((hi - b'0') as u32 * 10 + (lo - b'0') as u32)
+    };
+    if bytes.len() < 5 || bytes[2] != b':' {
+        return None;
+    }
+    let hour = pair(0)?;
+    let minute = pair(3)?;
+    let mut second = 0u32;
+    let mut nano = 0u32;
+    if bytes.len() > 5 {
+        if bytes.get(5) != Some(&b':') {
+            return None;
+        }
+        second = pair(6)?;
+        if bytes.len() > 8 {
+            if bytes.get(8) != Some(&b'.') {
+                return None;
+            }
+            let frac = &bytes[9..];
+            if frac.len() > 9 {
+                return None;
+            }
+            let mut value = 0u32;
+            for digit in frac {
+                if !digit.is_ascii_digit() {
+                    return None;
+                }
+                value = value * 10 + (digit - b'0') as u32;
+            }
+            nano = value * 10u32.pow(9 - frac.len() as u32);
+        }
+    }
+    NaiveTime::from_hms_nano_opt(hour, minute, second, nano)
 }
 
 /// LocalTime.toString: 零秒省略秒段。
