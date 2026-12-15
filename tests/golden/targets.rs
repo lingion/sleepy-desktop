@@ -796,7 +796,8 @@ fn paint_today_pane(
     let model = build_today_view_model(&input);
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
-        show_today_page(ui, scheme, &model, golden_now(), dark, |c| {
+        show_today_page(ui, scheme, &model, golden_now(), dark,
+            sleepy_app::render::pages::TodayContainer::Compact, |c| {
             colors.get(&c.id).copied().unwrap_or(neutral)
         });
     });
