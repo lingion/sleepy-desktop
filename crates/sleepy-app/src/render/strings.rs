@@ -416,6 +416,10 @@ fn en_table(key: &str) -> Option<&'static str> {
         // 注意与 settings_start_view_full 的 "Week view"(:354-355)是两个键, 不可混用。
         "view_full" => Some("Week"),
         "view_cards" => Some("Grid"),
+        // B2 修复轮1 P2-3: 关于页更新 banner/开关(values-en:691-693+716 逐字)。
+        "about_update_check_detail" => Some("Checks GitHub Releases on app start; a banner appears on the About page when a new version is found"),
+        "about_update_available" => Some("Version %1$s is available — tap to view"),
+        "about_update_dismiss" => Some("Dismiss update banner"),
         // B2 修复轮1 P1-1: 周视图日卡/胶囊文案(values-en strings.xml:1023-1025 逐字)。
         "course_count_format" => Some("%1$d courses"),
         "today_suffix" => Some(" · Today"),
@@ -632,6 +636,10 @@ fn zh_table(key: &str) -> &str {
         // B2 D4: ViewMode 标签(values strings.xml:607-608 / values-en:457-458)。
         "view_full" => "周视图",
         "view_cards" => "网格",
+        // B2 修复轮1 P2-3: 关于页更新 banner/开关(values-zh-rCN:867-869 逐字)。
+        "about_update_check_detail" => "启动时自动检查 GitHub Releases, 发现新版本会在「关于」页顶部提示",
+        "about_update_available" => "新版 %1$s 可用,点此查看",
+        "about_update_dismiss" => "关闭更新提示",
         // B2 修复轮1 P1-1: 周视图日卡/胶囊文案(zh 取 values-zh-rCN:983-985 逐字,
         // 默认 values:1069-1071 同文)。
         "course_count_format" => "%1$d 门",

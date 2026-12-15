@@ -86,3 +86,16 @@ fn week_card_strings_zh_rcn_and_en_verbatim() {
     assert_eq!(resolve_string_locale("today_suffix", "en"), " · Today");
     assert_eq!(resolve_string_locale("no_course_today", "en"), " · No class");
 }
+
+#[test]
+fn about_update_banner_and_toggle_keys_verbatim() {
+    // values-zh-rCN:867-869 / values-en:691-693+716。
+    assert_eq!(resolve_string_locale("about_update_check_detail", "zh-CN"),
+        "启动时自动检查 GitHub Releases, 发现新版本会在「关于」页顶部提示");
+    assert_eq!(resolve_string_locale("about_update_available", "zh-CN"), "新版 %1$s 可用,点此查看");
+    assert_eq!(resolve_string_locale("about_update_dismiss", "zh-CN"), "关闭更新提示");
+    assert_eq!(resolve_string_locale("about_update_check_detail", "en"),
+        "Checks GitHub Releases on app start; a banner appears on the About page when a new version is found");
+    assert_eq!(resolve_string_locale("about_update_available", "en"), "Version %1$s is available — tap to view");
+    assert_eq!(resolve_string_locale("about_update_dismiss", "en"), "Dismiss update banner");
+}
