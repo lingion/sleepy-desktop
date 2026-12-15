@@ -339,6 +339,10 @@ struct ShellApp {
     /// selectedSchool 对位: 教务更新路注入(start_jw_update);
     /// parsedSchool 由 import_parsed.jw_school_source_json 现解(:826 优先)。
     import_school: Option<sleepy_jw::catalog::School>,
+    /// P1-4: 预览来源标记 — true = 教务 WebView Activity 路(start_jw_update,
+    /// JwImportActivity.kt:819/:825 恒挂 onExportDiagnostics); false =
+    /// ImportSheet 路(:719 不传, :1394 默认 null, diagnostics_row 恒 None)。
+    import_from_jw_activity: bool,
     /// 排查包落盘暂存槽(writeZip MediaStore/FileProvider JwCaptureDump.kt:614-664
     /// + share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
     pending_diag_zip: Option<(String, Vec<u8>)>,
@@ -596,6 +600,7 @@ impl ShellApp {
                 repo_now_ms,
             ),
             import_school: None,
+            import_from_jw_activity: false,
             pending_diag_zip: None,
             schedule_toast: None,
             // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败,
@@ -721,6 +726,8 @@ impl ShellApp {
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
         self.import_school = None;
+        // P1-4: 普通导入壳 = ImportSheet 路, 预览无诊断钩子(:719/:1394)。
+        self.import_from_jw_activity = false;
         self.import_toast = None;
         // F1: 重开导入壳清协议判型语境(基线 lastAttempts 随新解析重置)。
         self.import_effective_type = None;
@@ -942,6 +949,8 @@ impl ShellApp {
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
         self.import_school = Some(req.school.clone());
+        // P1-4: 教务更新路 = JwImportActivity 面, 预览诊断钩子恒挂(:825)。
+        self.import_from_jw_activity = true;
         self.import_toast = None;
         self.import_adding_courses = false;
         self.import_target_table_id = req.table_id;
@@ -4288,8 +4297,10 @@ impl ShellApp {
 
     /// ImportPreviewDialog(:719-745): show_import_preview 消费面 +
     /// PreviewPaintAction 分发。Apply → applyCourseImport; 开关走
-    /// PreviewDialogState 单点; 义务 4: has_export_hook=true 恒挂
-    /// (JwImportActivity.kt:825-827 onExportDiagnostics 无条件传 lambda)。
+    /// PreviewDialogState 单点; P1-4: 诊断钩子按预览来源分面 —
+    /// ImportSheet.kt:719 不传 onExportDiagnostics(:1394 默认 null,
+    /// diagnostics_row 恒 None); 恒挂只属于 JwImportActivity.kt:819/:825
+    /// (start_jw_update 注入的 WebView Activity 路, import_from_jw_activity)。
     /// D8 复核(修复批 B2 单元 12, ob4=34cb118 后): verify-2 曾记"基线为导入
     /// 流程内全屏内容"。基线实证: ImportSheet.kt:1388 ImportPreviewDialog
     /// 本体是 AlertDialog(:1405), :719 调用点在导入入口子页之上弹对话框;
@@ -4333,8 +4344,9 @@ impl ShellApp {
                             &mut self.preview_dialog_state,
                             &target_name,
                             parser_warning.as_deref(),
-                            // 义务 4: :825 恒挂 — 预览弹窗诊断钩子无条件存在。
-                            true,
+                            // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
+                            // WebView Activity 路恒挂(:825)。
+                            self.import_from_jw_activity,
                             // B2 单元 13: 进度卡快照 + locale(thu_warning 同口径)。
                             self.diag_dump_progress,
                             &self.repo.prefs().get_language(),
@@ -9206,7 +9218,8 @@ mod app_closeout_a11y {
 #[cfg(test)]
 mod app_closeout_diag_host {
     //! app-closeout 义务 4: 诊断导出宿主接线契约锁。
-    //! - has_export_hook=true 恒挂(JwImportActivity.kt:825-827)。
+    //! - P1-4 钩子按预览来源分面: ImportSheet.kt:719 不传(:1394 默认 null,
+    //!   diagnostics_row 恒 None); JwImportActivity.kt:819/:825 恒挂。
     //! - ExportDiagnostics arm 消费决策单点(:369-375 两路)。
     //! - last_capture_result 重置点对位 remember :207-208
     //!   (open_import_shell / start_jw_update)。
@@ -9263,9 +9276,11 @@ mod app_closeout_diag_host {
         }
     }
 
-    // :825 恒挂: 预览帧上屏诊断折叠行(展开后含导出按钮)。
+    // P1-4: 钩子按预览来源分面。ImportSheet.kt:719 调用点不传
+    // onExportDiagnostics(:1394 默认 null) → diagnostics_row 恒 None
+    // (:1616 ?.let), 折叠行/导出按钮一律不上屏, 展开态也不上。
     #[test]
-    fn android_preview_diag_row_always_present() {
+    fn android_preview_diag_row_absent_on_import_sheet_path() {
         let (mut app, id) = diag_app();
         let preview = preview_for(&app, id);
         let ctx = egui::Context::default();
@@ -9289,8 +9304,55 @@ mod app_closeout_diag_host {
             _ => None,
         }).collect();
         assert!(
+            !texts.iter().any(|t| t == "导出排查全量包"),
+            "ImportSheet 路无钩子(:719/:1394), 导出按钮禁上屏; 实得 {texts:?}",
+        );
+        assert!(
+            !texts.iter().any(|t| t == "导入成功但解析有问题？" || t == "点击收起"),
+            "折叠行整体不挂(:1616 onExportDiagnostics?.let); 实得 {texts:?}",
+        );
+    }
+
+    // P1-4: WebView Activity 路(start_jw_update 注入)恒挂
+    // (JwImportActivity.kt:819/:825 onExportDiagnostics 无条件传 lambda),
+    // 展开态导出按钮上屏。
+    #[test]
+    fn android_preview_diag_row_present_on_jw_activity_path() {
+        let (mut app, id) = diag_app();
+        let school = app.catalog.iter()
+            .find(|s| s.name == "安徽第二医学院").expect("目录含 wisedu 校").clone();
+        {
+            let mut t = app.repo.get_table(id).unwrap();
+            t.jw_school_source_json = sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_verified = true;
+            app.repo.update_table_row_for_test(&t);
+        }
+        app.reload_data();
+        app.start_jw_update(id);
+        let preview = preview_for(&app, id);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 1400.0))),
+            ..Default::default()
+        };
+        app.preview_dialog_state.toggle_diagnostics();
+        let mut warm = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        warm.textures_delta.clear();
+        let mut out = ctx.run_ui(input(), |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        let texts: Vec<String> = out.shapes.iter().filter_map(|cl| match &cl.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+            _ => None,
+        }).collect();
+        assert!(
             texts.iter().any(|t| t == "导出排查全量包"),
-            "has_export_hook=true(:825 恒挂) → 展开态导出按钮上屏; 实得 {texts:?}",
+            "Activity 路恒挂(:825) → 展开态导出按钮上屏; 实得 {texts:?}",
         );
     }
 

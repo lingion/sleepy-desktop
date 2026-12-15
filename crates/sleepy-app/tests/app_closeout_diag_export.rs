@@ -4,7 +4,9 @@
 //!   :370 dumpProgress != null → return(忙闸, 先于记录判定);
 //!   :372 snapshot?.result ?: lastCaptureResult ?: 早退
 //!   statusMsg = jw_diag_export_failed("无抓取记录")(:373)。
-//! - :825-827 onExportDiagnostics 恒挂(有导出钩子语义依据)。
+//! - P1-4 钩子按预览来源分面: JwImportActivity.kt:819/:825 恒挂只属于
+//!   WebView Activity 路; ImportSheet.kt:719 不传(:1394 默认 null), 该路
+//!   diagnostics_row 恒 None(宿主分面锁在 app_closeout_diag_host)。
 //! - strings.xml:695-696 / values-en:820-821 成功/失败文案模板逐字。
 //! - JwDiagnosticSession.kt:69 sessionId = SimpleDateFormat("yyyyMMdd-HHmmss",
 //!   Locale.US).format(Date()); JwCaptureDump.kt:84-85 zipName =
