@@ -75,4 +75,13 @@ impl DiagDumpProgress {
             .replacen("%1$d", &(self.steps_done + 1).to_string(), 1)
             .replacen("%2$d", &Self::TOTAL.to_string(), 1)
     }
+
+    /// jw_diag_progress_percent = "%1$d%%"(values:700, 三表同文; 错误弹窗卡
+    /// 末尾 :1542-1548 getString(…, progress.percent)): %1$d 填 percent,
+    /// %% 按 Formatter 语义转字面 %(P3-2 注记: percent 模板随错误卡补齐)。
+    pub fn percent_text(self, locale: &str) -> String {
+        resolve_string_locale("jw_diag_progress_percent", locale)
+            .replacen("%1$d", &self.percent().to_string(), 1)
+            .replace("%%", "%")
+    }
 }

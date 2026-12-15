@@ -17,6 +17,7 @@
 
 use egui::Color32;
 
+use crate::screens::import::diag_progress::DiagDumpProgress;
 use crate::screens::import::draft_box::DraftBox;
 use crate::screens::import::entry::{EntryKind, ImportEntryState};
 use crate::screens::import::preview_ui::{
@@ -24,6 +25,7 @@ use crate::screens::import::preview_ui::{
     PreviewDialogState, PreviewSection, LAYOUT,
 };
 use crate::theme::palette::WakeUpColorScheme;
+use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
 use sleepy_jw::pipeline::preview::ImportPreview;
 
@@ -297,6 +299,79 @@ pub fn show_import_preview(
         });
     });
     action
+}
+
+/// P3-1 进度卡组件单点(控制器裁决 a/d): 错误弹窗卡规格逐值对位
+/// JwImportActivity.kt:1508-1551; 报告弹窗卡(:1426-1442)归后续版本时复用本单点。
+/// - Card(fillMaxWidth, containerColor surfaceContainerHigh :1514, elevation
+///   6dp :1516); 形状 = CardDefaults medium 12(Theme.kt:343); 阴影按 float_host
+///   折算先例(blur = elevation dp, 黑 alpha 0.30, 零偏移)。
+/// - Column padding 16(:1518): 步骤 labelLarge onSurfaceVariant(:1519-1527)
+///   → 4dp → 阶段 titleSmall onSurface(:1529-1533) → 8dp → 线性进度
+///   (:1535-1540) → 4dp → jw_diag_progress_percent labelMedium
+///   onSurfaceVariant(:1542-1548)。
+pub fn paint_diag_progress_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    progress: DiagDumpProgress,
+    locale: &str,
+) {
+    egui::Frame::new()
+        .fill(scheme.surface_container_high)
+        .corner_radius(corner_radius(ShapeToken::Medium))
+        .inner_margin(egui::Margin::same(16))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 0],
+            blur: 6,
+            spread: 0,
+            color: Color32::from_black_alpha(77),
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            styled_label(
+                ui,
+                &progress.step_text(locale),
+                TypeToken::LabelLarge,
+                scheme.on_surface_variant,
+            );
+            ui.add_space(4.0);
+            styled_label(
+                ui,
+                &progress.stage.label(locale),
+                TypeToken::TitleSmall,
+                scheme.on_surface,
+            );
+            ui.add_space(8.0);
+            paint_linear_progress(
+                ui,
+                progress.percent() as f32 / 100.0,
+                scheme.primary,
+                scheme.surface_container,
+            );
+            ui.add_space(4.0);
+            styled_label(
+                ui,
+                &progress.percent_text(locale),
+                TypeToken::LabelMedium,
+                scheme.on_surface_variant,
+            );
+        });
+}
+
+/// LinearProgressIndicator 等价(控制器裁决 a): fillMaxWidth 4dp 轨道铺
+/// trackColor, 指示条 color 自左起占 progress 比例, 半高圆角。
+fn paint_linear_progress(ui: &mut egui::Ui, fraction: f32, color: Color32, track: Color32) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, track);
+    let frac = fraction.clamp(0.0, 1.0);
+    if frac > 0.0 {
+        let filled =
+            egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * frac, rect.height()));
+        painter.rect_filled(filled, 2.0, color);
+    }
 }
 
 /// 入口页帧动作: 行种类回传(路由/文件选择/粘贴解析归宿主)。

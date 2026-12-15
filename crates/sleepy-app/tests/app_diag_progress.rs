@@ -76,3 +76,18 @@ fn stage_labels_match_baseline_zh_rCN_and_en_verbatim() {
         assert!(!en.contains("jw_diag_stage"), "{stage:?} en 裸键: {en}");
     }
 }
+
+// P3-2 注记补齐: jw_diag_progress_percent = "%1$d%%"(values:700 /
+// values-en:824 / values-zh-rCN:737 三表同文), 错误弹窗卡末尾
+// getString(:1543-1546, progress.percent): %1$d 填百分比, %% 转字面 %。
+#[test]
+fn percent_text_formats_template_with_literal_percent() {
+    let p = |done: i32| DiagDumpProgress {
+        stage: DumpStage::ZipAssembly,
+        steps_done: done,
+    };
+    assert_eq!(p(0).percent_text("zh-CN"), "0%");
+    assert_eq!(p(4).percent_text("zh-CN"), "44%");
+    assert_eq!(p(9).percent_text("en"), "100%");
+    assert_eq!(p(99).percent_text("en"), "100%", "钳位后再格式化");
+}
