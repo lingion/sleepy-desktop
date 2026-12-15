@@ -216,12 +216,10 @@ jobs:
 
   golden:
     # 金像轨: 离屏截屏 (xvfb+llvmpipe) → compare.py 区域容差比对。
-    # 渲染入口未收口 (glass_host/widgets 接线在飞): 截屏用例显式
-    # TODO(render-entry) 失败, 本 job 先以 continue-on-error 观察,
-    # 收口后由控制器去掉该开关 (记档, 非静默吞错)。
+    # 渲染入口已收口 (targets.rs compose_target_frame + capture_target_to_png),
+    # 截屏失败或比对超差一律判红, 交付版禁吞红。
     runs-on: ubuntu-latest
     container: ubuntu:22.04
-    continue-on-error: true
     steps:
       - name: install gui deps
         shell: bash
