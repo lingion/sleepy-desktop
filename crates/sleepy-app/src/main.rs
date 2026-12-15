@@ -3097,7 +3097,7 @@ impl ShellApp {
                     seat_rect.min,
                 );
                 let seat_uniforms = sleepy_app::render::nav::glass_control_seat(
-                    &scheme_copy, dark, seat_scale, tier,
+                    &scheme_copy, dark, seat_scale, ui.ctx().pixels_per_point(), tier,
                 );
                 match tier {
                     sleepy_glass::pipeline::decide::PipelineTier::TintOnly => {

@@ -21,6 +21,12 @@ use crate::theme::palette::WakeUpColorScheme;
 /// 为避免与 dock 的 1 号 backdrop 在 GlassHostState.targets 中撞键, 取 0x100。
 pub const SEAT_BACKDROP_ID: u32 = 0x100;
 
+/// ⚠️-2(修复轮1): 座捕获 RT 物理 px = rect_dp × density(dock_frame.rs:66-67
+/// carrier 同口径)。纯函数供契约锁; prepare 消费同一单点。
+pub fn seat_capture_size_px(rect_dp: egui::Rect, density: f32) -> [f32; 2] {
+    [rect_dp.width() * density, rect_dp.height() * density]
+}
+
 /// 单座光学执行器。prepare: RT 就绪 → 场景捕获 → 座 pane 的 uniform 上传;
 /// paint: 按 tier 画 Full/BlurVibrancy pane(TintOnly 走纯 CPU 色块, 不进本回调)。
 pub struct SeatFrameExecutor {
@@ -79,7 +85,9 @@ impl CallbackTrait for SeatFrameExecutor {
             return Vec::new();
         }
         // RT 就绪: 尺寸漂移即重建(与 dock_frame 同口径)。
-        let size_px = [self.rect_dp.width(), self.rect_dp.height()];
+        // ⚠️-2: 捕获 RT = dp×density(dock_frame carrier 同域); 原未乘 density,
+        // 高密度屏 tessellate(ppp) 场景只落 RT 左上角, atlas/uniform 域不一致。
+        let size_px = seat_capture_size_px(self.rect_dp, self.density);
         let spec = rt_spec(RtKind::Backdrop, size_px);
         let stale = state
             .targets
@@ -103,7 +111,7 @@ impl CallbackTrait for SeatFrameExecutor {
             .render_capture(device, queue, encoder, SEAT_BACKDROP_ID, &primitives, &screen)
             .unwrap_or_else(|e| panic!("seat capture {SEAT_BACKDROP_ID} unresolved: {e:?}"));
         // 座 uniforms 装配(单点) + 上传(与 GlassPaneCallback::prepare 同式)。
-        let seat = glass_control_seat(&self.scheme, self.dark, self.seat_scale, self.tier);
+        let seat = glass_control_seat(&self.scheme, self.dark, self.seat_scale, self.density, self.tier);
         let bytes = match self.tier {
             PipelineTier::Full => uniform_bytes(&seat.uniforms).to_vec(),
             PipelineTier::BlurVibrancy => fallback_uniform_bytes(&seat.fallback).to_vec(),

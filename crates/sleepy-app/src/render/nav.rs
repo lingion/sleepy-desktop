@@ -735,12 +735,15 @@ pub fn glass_control_seat(
     scheme: &WakeUpColorScheme,
     dark: bool,
     seat_scale: f32,
+    density: f32,
     tier: PipelineTier,
 ) -> GlassControlSeat {
     let side = 36.0 * seat_scale;
     let radius = side / 2.0;
     let style = LiquidGlassStyle::regular(&glass_scheme(scheme), dark);
-    let d = 1.0;
+    // ⚠️-2(修复轮1): d 原硬编码 1.0, density!=1 时 atlas/采样域与捕获 RT
+    // (dp×density, dock_frame.rs:66-67 同口径)不一致; 现随真实 density。
+    let d = density;
     let origin = [0.0, 0.0];
     let atlas_size = [side * d, side * d];
     let sampling = atlas::sampling(origin, d, Rect2::new(0.0, 0.0, atlas_size[0], atlas_size[1]));
