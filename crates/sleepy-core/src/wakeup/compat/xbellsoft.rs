@@ -11,7 +11,10 @@ use super::orgjson;
 use super::weeks::merge_course_weeks;
 
 pub fn generate(source: &str) -> Vec<JwCourse> {
-    let Some(rows) = orgjson::strict_array(source) else { return Vec::new() };
+    // 基线 JwXbellsoftParser.kt:9 runCatching { JSONArray(source) }.getOrNull()
+    // = 安卓 API35 JSONTokener 构造语义: 对象尾逗号/NaN 等词法异常 → 整表回退
+    // (G9: 旧 strict_array 是 JVM 词法, 会收尾逗号产课, 与基线分歧)。
+    let Some((rows, _)) = orgjson::android_array_construct(source) else { return Vec::new() };
     let mut courses = Vec::new();
     for row in &rows {
         let Some(map) = row.as_object() else { continue };

@@ -624,3 +624,40 @@ addActivityByTime(activity,1,800,845);</script>"#;
     assert_eq!("08:00", courses[0].start_time);
     assert_eq!("08:45", courses[0].end_time);
 }
+
+// ---- G9 负例(verify-1 甲栏 G9): 安卓 JSONArray 构造拒尾逗号 → 整表回退 ----
+// 基线 JwXbellsoftParser.kt:9 / JwEcuplScriptParser.kt:49 均为
+// runCatching { JSONArray(text) }.getOrNull() ?: 回退。安卓 API35 org.json
+// 构造阶段即抛(尾逗号, NaN), JVM 词法 strict_array 收 → 桌面旧实现产课(红)。
+
+#[test]
+fn android_xbellsoft_object_trailing_comma_falls_back_whole_table() {
+    use sleepy_core::wakeup::compat::xbellsoft::generate as xb_generate;
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5,"dsz":2,"qmz":"1-8",}]"#;
+    assert!(
+        xb_generate(source).is_empty(),
+        "行对象尾逗号 → JSONArray 构造失败 → 整表回退空(不是逐行跳过)"
+    );
+    // NaN 字面量同属构造期拒收域(整表回退)。
+    let source = r#"[{"kcmc":"数据结构","xqj":NaN,"djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert!(xb_generate(source).is_empty(), "NaN → 构造失败 → 整表回退");
+    // 正例对照: 同一行无尾逗号正常产课, 证明回退不是把好数据也灭了。
+    let source = r#"[{"kcmc":"数据结构","xqj":3,"djj":5,"dsz":2,"qmz":"1-8"}]"#;
+    assert_eq!(1, xb_generate(source).len());
+}
+
+#[test]
+fn android_ecupl_matrix_trailing_comma_falls_back_whole_table() {
+    // RE_COURSE_TABLE 字符类容许尾逗号通过正则, 构造期拒收 → declared_source None。
+    let bad = r#"<script language="JavaScript">new CourseTable('2026-09-07',[[800,845],]);
+var activity=newActivity("T1","甲","C2","另一课(02)","R1","A101","2026-09-07",2);
+addActivityByTime(activity,1,800,845);</script>"#;
+    assert!(
+        sleepy_core::wakeup::compat::ecupl_script::generate(bad).is_empty(),
+        "矩阵尾逗号 → JSONArray 构造失败 → 整表回退空"
+    );
+    let ok = r#"<script language="JavaScript">new CourseTable('2026-09-07',[[800,845]]);
+var activity=newActivity("T1","甲","C2","另一课(02)","R1","A101","2026-09-07",2);
+addActivityByTime(activity,1,800,845);</script>"#;
+    assert!(!sleepy_core::wakeup::compat::ecupl_script::generate(ok).is_empty());
+}

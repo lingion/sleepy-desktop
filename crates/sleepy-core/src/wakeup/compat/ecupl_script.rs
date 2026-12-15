@@ -68,7 +68,9 @@ fn declared_source(source: &str) -> Option<Declared> {
         .find(|script| !script.matches_regex(&re).is_empty())?;
     let table = script.matches_regex(&re).into_iter().next()?;
     let semester = NaiveDate::parse_from_str(table.group(1), "%Y-%m-%d").ok()?;
-    let rows = orgjson::strict_array(&format!("[{}]", table.group(2)))?;
+    // 基线 JwEcuplScriptParser.kt:49 runCatching { JSONArray("[${group}]") }.getOrNull()
+    // = 安卓 API35 构造语义: 尾逗号等词法异常 → 整表回退(G9 切 android_next_value 词法)。
+    let (rows, _) = orgjson::android_array_construct(&format!("[{}]", table.group(2)))?;
     if rows.is_empty() {
         return None;
     }
