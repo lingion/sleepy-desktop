@@ -2808,6 +2808,8 @@ impl eframe::App for ShellApp {
                 self.quick_add_state.dismiss();
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
+            } else if self.dismiss_jw_error_dialog_on_back() {
+                // P2-4 (a): 错误弹窗 onDismissRequest(:1490) 先于子页返回。
             } else if !self.handle_subpage_esc() {
                 // P1-2: 子页层已在 handle_subpage_esc 内消费(EditTable 走
                 // handle_edit_table_back 同链); 主页层交 back 状态机。
@@ -5323,7 +5325,9 @@ impl ShellApp {
         let mut action = None;
         if let Some(state) = self.import_state.as_mut() {
             let text = &mut self.import_text;
-            action = show_import_entry(ui, scheme, state, text, adding);
+            // P2-4 (a): 教务 Activity 路错误归 Activity 级弹窗, 入口页不内联。
+            let inline_error = !self.import_from_jw_activity;
+            action = show_import_entry(ui, scheme, state, text, adding, inline_error);
         }
         // host-runtime 义务 1: ParseText → isLoading → buildImportPreview →
         // acceptPreview(基线 ImportSheet.kt:456-468)。同步折算: reqwest
@@ -5366,6 +5370,75 @@ impl ShellApp {
         show_draft_box(ui, scheme, &self.draft_box, |_| String::new());
         // u11r: 预览三路弹窗 + 勾选界面(基线 :598-764 分支序)。
         self.paint_import_dialogs(ui, scheme);
+        // P2-4 (a): Activity 级错误弹窗(JwImportActivity.kt:1476-1557), 组合序
+        // 在各弹窗之后(:1476 位于报告弹窗之后), 仅教务 Activity 路挂载。
+        if self.import_from_jw_activity {
+            self.paint_jw_error_dialog(ui, scheme);
+        }
+    }
+
+    /// P2-4 (a): errorMsg?.let(:1476) — 教务 Activity 路错误单源 =
+    /// ImportEntryState 错误槽(入口页不再内联)。进度卡快照随
+    /// diag_dump_progress 传入(:1508 dumpProgress?.let)。
+    fn paint_jw_error_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(message) = self
+            .import_state
+            .as_ref()
+            .and_then(|s| s.error_message())
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let locale = self.repo.prefs().get_language();
+        let action = sleepy_app::render::import::show_jw_error_dialog(
+            ui.ctx(),
+            scheme,
+            &message,
+            self.diag_dump_progress,
+            &locale,
+        );
+        if let Some(action) = action {
+            self.apply_jw_error_action(action);
+        }
+    }
+
+    /// P2-4 (a): 错误弹窗动作消费。Dismiss = onConfirm(:1483)/onDismissRequest
+    /// (:1490) errorMsg = null(#27 只关弹窗不退出页面); ExportDiagnostics =
+    /// onThird(:1485) exportDiagnosticDump(parsedSchool ?: selectedSchool,
+    /// 学校兜底在 export_diagnostic_dump 内同口径), 不关弹窗。
+    fn apply_jw_error_action(&mut self, action: sleepy_app::render::import::JwErrorDialogAction) {
+        use sleepy_app::render::import::JwErrorDialogAction;
+        match action {
+            JwErrorDialogAction::Dismiss => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.clear_error();
+                }
+            }
+            JwErrorDialogAction::ExportDiagnostics => self.export_diagnostic_dump(),
+        }
+    }
+
+    /// P2-4 (a): 错误弹窗在场判定(教务 Activity 路 + 入口子页在顶 + 错误槽非空)。
+    fn jw_error_dialog_visible(&self) -> bool {
+        self.import_from_jw_activity
+            && self.host.session().route() == sleepy_app::shell::tabs::ShellRoute::Subpage
+            && self.subpages.last() == Some(&Subpage::ImportEntry)
+            && self
+                .import_state
+                .as_ref()
+                .is_some_and(|s| s.error_message().is_some())
+    }
+
+    /// P2-4 (a): 返回键 = onDismissRequest(:1490)。弹窗在场时 Esc 只关弹窗
+    /// (errorMsg = null), 不弹子页; 返回 false 交子页返回链。
+    fn dismiss_jw_error_dialog_on_back(&mut self) -> bool {
+        if !self.jw_error_dialog_visible() {
+            return false;
+        }
+        if let Some(state) = self.import_state.as_mut() {
+            state.clear_error();
+        }
+        true
     }
 
     /// u11r 弹窗分发(:598-764): 纯作息命名框 → 新建确认框 → 加课冲突框;
@@ -5695,11 +5768,9 @@ impl ShellApp {
                             &target_name,
                             parser_warning.as_deref(),
                             // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
-                            // WebView Activity 路恒挂(:825)。
+                            // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
+                            // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
                             self.import_from_jw_activity,
-                            // B2 单元 13: 进度卡快照 + locale(thu_warning 同口径)。
-                            self.diag_dump_progress,
-                            &self.repo.prefs().get_language(),
                         );
                     });
             });
@@ -13445,5 +13516,209 @@ mod app_closeout_diag_host {
             Some("安徽第二医学院".to_owned()),
             app.import_school.map(|s| s.name)
         );
+    }
+
+    /// 修复轮1 波B: 教务 Activity 路(start_jw_update 注入已核学校)。
+    fn jw_route_app() -> (ShellApp, i64) {
+        let (mut app, id) = diag_app();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        {
+            let mut t = app.repo.get_table(id).unwrap();
+            t.jw_school_source_json =
+                sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_verified = true;
+            app.repo.update_table_row_for_test(&t);
+        }
+        app.reload_data();
+        app.start_jw_update(id);
+        (app, id)
+    }
+
+    /// 帧探针: 首帧暖字体, 返回次帧顶层文本(文本, 字色)。
+    fn frame_texts(mut paint: impl FnMut(&mut egui::Ui)) -> Vec<(String, egui::Color32)> {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut warm = ctx.run_ui(input(), |ui| paint(ui));
+        warm.textures_delta.clear();
+        let mut out = ctx.run_ui(input(), |ui| paint(ui));
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.job.text.clone(),
+                    t.galley.job.sections[0].format.color,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // P2-4 (b): 基线 ImportPreviewDialog(ImportSheet.kt:1388)无 dumpProgress
+    // 入参, 导出经 onExportDiagnostics 回到 Activity, 进度卡只在 Activity 级
+    // 弹窗内(:1426-1442/:1508-1551)。预览弹窗展开诊断行也不画进度卡。
+    #[test]
+    fn android_preview_dialog_no_longer_paints_progress_card() {
+        let (mut app, id) = jw_route_app();
+        let preview = preview_for(&app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        app.diag_dump_progress = Some(
+            sleepy_app::screens::import::diag_progress::DiagDumpProgress {
+                stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
+                steps_done: 0,
+            },
+        );
+        app.preview_dialog_state.toggle_diagnostics();
+        let texts: Vec<String> =
+            frame_texts(|ui| app.paint_conflict_preview(ui, &scheme, &preview))
+                .into_iter()
+                .map(|t| t.0)
+                .collect();
+        assert!(
+            texts.iter().any(|t| t == "导出排查全量包"),
+            "导出按钮仍挂(:1616-1654); 实得 {texts:?}",
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t == "步骤 1 / 9" || t == "打包排查全量包…"),
+            "预览弹窗不画进度卡; 实得 {texts:?}",
+        );
+    }
+
+    // P2-4 (a): 教务 Activity 路错误归 Activity 级 AlertDialog
+    // (JwImportActivity.kt:1476-1557), 入口页不再内联 BodySmall 红字。
+    #[test]
+    fn android_jw_route_error_renders_activity_dialog_not_inline() {
+        let (mut app, _id) = jw_route_app();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        app.import_state
+            .as_mut()
+            .unwrap()
+            .report_raw_error("解析失败：未找到课表");
+        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        let hits: Vec<&(String, egui::Color32)> = texts
+            .iter()
+            .filter(|t| t.0 == "解析失败：未找到课表")
+            .collect();
+        assert_eq!(1, hits.len(), "错误只在弹窗一处上屏; 实得 {texts:?}");
+        assert_eq!(
+            scheme.on_surface_variant, hits[0].1,
+            "弹窗正文色(:1500), 非入口红字"
+        );
+        for label in ["导入遇到问题", "知道了", "导出排查全量包"] {
+            assert!(
+                texts.iter().any(|t| t.0 == label),
+                "缺 {label}; 实得 {texts:?}"
+            );
+        }
+    }
+
+    // ImportSheet 路(open_import_shell)错误保持入口页内联红字, 不挂
+    // Activity 级弹窗(既有折算不动)。
+    #[test]
+    fn android_import_sheet_route_error_stays_inline() {
+        let (mut app, _id) = diag_app();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        app.open_import_shell(false);
+        app.import_state
+            .as_mut()
+            .unwrap()
+            .report_raw_error("坏数据");
+        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        assert!(
+            texts.iter().any(|t| t.0 == "坏数据" && t.1 == scheme.error),
+            "入口内联红字; 实得 {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.0 == "导入遇到问题"),
+            "ImportSheet 路不挂 Activity 级弹窗"
+        );
+    }
+
+    // P2-4 (a): 进度卡宿主 = 错误弹窗(:1508-1551), 卡在弹窗内上屏。
+    #[test]
+    fn android_jw_error_dialog_hosts_progress_card() {
+        let (mut app, _id) = jw_route_app();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        app.import_state
+            .as_mut()
+            .unwrap()
+            .report_raw_error("解析失败：x");
+        app.diag_dump_progress = Some(
+            sleepy_app::screens::import::diag_progress::DiagDumpProgress {
+                stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
+                steps_done: 0,
+            },
+        );
+        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        for label in ["步骤 1 / 9", "打包排查全量包…", "0%"] {
+            assert!(
+                texts.iter().any(|t| t.0 == label),
+                "缺 {label}; 实得 {texts:?}"
+            );
+        }
+    }
+
+    // #27(:1480): 「知道了」只关弹窗不退出页面; Esc = 返回键 = onDismissRequest
+    // (:1490)同款, 弹窗在场时先关弹窗, 不弹子页。
+    #[test]
+    fn android_jw_error_dismiss_and_esc_close_dialog_keep_page() {
+        let (mut app, _id) = jw_route_app();
+        app.import_state.as_mut().unwrap().report_raw_error("x");
+        app.apply_jw_error_action(sleepy_app::render::import::JwErrorDialogAction::Dismiss);
+        assert_eq!(None, app.import_state.as_ref().unwrap().error_message());
+        assert!(app.subpages.last() == Some(&Subpage::ImportEntry));
+        app.import_state.as_mut().unwrap().report_raw_error("y");
+        assert!(
+            app.dismiss_jw_error_dialog_on_back(),
+            "弹窗在场 Esc 先关弹窗"
+        );
+        assert_eq!(None, app.import_state.as_ref().unwrap().error_message());
+        assert!(
+            app.subpages.last() == Some(&Subpage::ImportEntry),
+            "不弹子页"
+        );
+        assert!(
+            !app.dismiss_jw_error_dialog_on_back(),
+            "无弹窗时 Esc 交子页链"
+        );
+    }
+
+    // ImportSheet 路无 Activity 级弹窗, Esc 不拦截(仍走子页返回链)。
+    #[test]
+    fn android_import_sheet_route_esc_not_intercepted() {
+        let (mut app, _id) = diag_app();
+        app.open_import_shell(false);
+        app.import_state.as_mut().unwrap().report_raw_error("x");
+        assert!(!app.dismiss_jw_error_dialog_on_back());
+    }
+
+    // 「导出排查全量包」onThird(:1485) = exportDiagnosticDump 决策单点;
+    // 无记录早退 failed 文案, 弹窗不关(onThird 不置 errorMsg)。
+    #[test]
+    fn android_jw_error_export_routes_to_dump_decision() {
+        let (mut app, _id) = jw_route_app();
+        app.import_state.as_mut().unwrap().report_raw_error("x");
+        app.apply_jw_error_action(
+            sleepy_app::render::import::JwErrorDialogAction::ExportDiagnostics,
+        );
+        assert_eq!(
+            Some("排查包生成失败：无抓取记录".to_owned()),
+            app.import_toast
+        );
+        assert!(app.import_state.as_ref().unwrap().error_message().is_some());
     }
 }

@@ -162,7 +162,9 @@ fn import_entry_paints_zh_buttons_and_parse_label() {
         state.toggle_paste();
         state.set_input_text("周一 1-2 高等数学".to_owned());
         let mut text = String::from("周一 1-2 高等数学");
-        sleepy_app::render::import::show_import_entry(ui, &scheme, &mut state, &mut text, true);
+        sleepy_app::render::import::show_import_entry(
+            ui, &scheme, &mut state, &mut text, true, true,
+        );
     });
     assert!(
         texts.iter().any(|t| t == "教务直连"),
