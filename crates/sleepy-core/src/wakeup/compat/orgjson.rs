@@ -1451,13 +1451,11 @@ impl FdBigInteger {
             let delta_signed = s.offset as i64 - self.offset as i64;
             if delta_signed >= 0 {
                 let delta = delta_signed as usize;
-                let mut t_index = delta;
-                for s_index in 0..s.n_words {
-                    diff +=
-                        (self.data[t_index] as u64) as i64 - (q * s.data[s_index] as u64) as i64;
+                for (s_index, &s_word) in s.data[..s.n_words].iter().enumerate() {
+                    let t_index = delta + s_index;
+                    diff += (self.data[t_index] as u64) as i64 - (q * s_word as u64) as i64;
                     self.data[t_index] = diff as u32;
                     diff >>= 32;
-                    t_index += 1;
                 }
             } else {
                 let delta = (-delta_signed) as usize;

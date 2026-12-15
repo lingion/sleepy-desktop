@@ -343,9 +343,9 @@ pub fn parse_kingo_super_html(source: &str, errors: &mut Vec<String>) -> Vec<JwC
                 let col_span = java_parse_int(&html::attr(cell, "colspan"))
                     .unwrap_or(1)
                     .clamp(1, 1000) as usize;
-                for r in row_index..row_index + row_span {
+                for grid_row in grid.iter_mut().skip(row_index).take(row_span) {
                     for c in column..column + col_span {
-                        grid[r].insert(c, cell);
+                        grid_row.insert(c, cell);
                     }
                 }
                 column += col_span;

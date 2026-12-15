@@ -316,8 +316,7 @@ fn resolve_teachers(
         let record_binding = script
             .matches_regex(&push)
             .into_iter()
-            .filter(|m| (reset..before).contains(&m.range.start))
-            .last()
+            .rfind(|m| (reset..before).contains(&m.range.start))
             .map(|m| m.group(1).to_string());
         if let Some(record_binding) = record_binding {
             return value(&record_binding)
@@ -339,7 +338,7 @@ fn resolve_teachers(
         .iter()
         .filter(|a| a.start < before)
         .filter_map(|a| names(&a.expression, true))
-        .last()
+        .next_back()
         .unwrap_or_default()
 }
 

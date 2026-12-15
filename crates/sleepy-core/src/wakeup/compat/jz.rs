@@ -229,8 +229,8 @@ pub fn parse_jz_super(source: &str, errors: &mut Vec<String>) -> Vec<JwCourse> {
                     None
                 }
             });
-        for col in 1..=7usize {
-            let td = tds[col];
+        // 上方已保证 tds.len() >= 8, take(8).skip(1) 与原先 1..=7 的下标遍历的是同一组列。
+        for (col, &td) in tds.iter().enumerate().take(8).skip(1) {
             let course_wrappers: Vec<ElementRef> = html::element_select(td, "div[style]")
                 .into_iter()
                 .filter(|el| {
