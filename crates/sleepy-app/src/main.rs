@@ -6558,7 +6558,9 @@ mod host_share_wiring {
     }
 
     #[test]
-    fn ics_with_transfers_reports_gap_without_payload() {
+    fn ics_with_transfers_exports_projected_calendar_without_gap_toast() {
+        // G5(B1 e6eed79)接真后基线行为: ShareScheduleSheet.kt:178 实传 transfers →
+        // core 逐日投影导出 ICS, 宿主落 File 载荷且无缺口 toast(旧缺口锁同步更新)。
         let mut app = share_app();
         let id = app.pipeline.selected_table_id().unwrap();
         app.repo.prefs_mut().set_holiday_transfers(id, vec![
@@ -6573,12 +6575,14 @@ mod host_share_wiring {
         install_fonts(&c);
         paint_schedule(&c, &mut app);
         click_text(&c, &mut app, "ICS 日历");
-        assert!(app.last_share_payload.is_none(), "非空调休显式缺口, 禁静默丢弃");
-        assert_eq!(
-            Some("ICS 调休导出未移植(CourseOccurrences/HolidayRangeOps)".to_owned()),
-            app.backup_toast,
-            "缺口走 toast 显式报出"
-        );
+        match app.last_share_payload.as_ref().expect("非空调休须产出 ICS 载荷") {
+            sleepy_app::screens::today::share::SharePayload::File { mime, content, .. } => {
+                assert_eq!(*mime, "text/calendar");
+                assert!(content.contains("BEGIN:VCALENDAR"), "ICS 正文: {content}");
+            }
+            other => panic!("ICS 入口应为文件载荷, 实际 {other:?}"),
+        }
+        assert_eq!(app.backup_toast, None, "G5 接真后无缺口 toast");
     }
 
     #[test]

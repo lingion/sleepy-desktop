@@ -207,19 +207,22 @@ fn ics_invalid_start_date_surfaces_export_error() {
 }
 
 #[test]
-fn ics_non_empty_transfers_report_porting_gap_explicitly() {
-    // 修复轮 1(Minor-7): 基线 ShareScheduleSheet.kt:178 实传 AppPrefs.getHolidayTransfers,
-    // 非空 transfers 是基线生产路径; core CourseOccurrences/HolidayRangeOps 未移植 →
-    // 显式 TransfersUnsupported, 禁止静默丢调休按空路径导出。
+fn ics_non_empty_transfers_export_projected_calendar() {
+    // G5(修复批 B1 e6eed79)接真: 基线 ShareScheduleSheet.kt:178 实传 transfers →
+    // core export_ics_at_with_transfers 逐日投影(放假日无课/补班日单事件),
+    // 不再报 TransfersUnsupported(旧缺口锁同步为接真锁)。
     let transfers = vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
         source_date: NaiveDate::from_ymd_opt(2026, 9, 28).unwrap(),
         target_date: NaiveDate::from_ymd_opt(2026, 10, 3).unwrap(),
         segment_id: "holiday".into(),
     }];
-    let err = share_payload(ShareFormat::Ics, &table(), &courses(), &transfers, local_now(), utc_now(), None)
-        .expect_err("非空 transfers 必须显式报缺口");
-    assert_eq!(ShareError::TransfersUnsupported, err);
-    assert!(err.to_string().contains("未移植"), "缺口路径显式可观测: {err}");
+    let payload = share_payload(ShareFormat::Ics, &table(), &courses(), &transfers, local_now(), utc_now(), None)
+        .expect("G5 接真后非空 transfers 必须成功导出");
+    let SharePayload::File { mime, content, .. } = payload else {
+        panic!("ICS 入口应为文件载荷");
+    };
+    assert_eq!(mime, "text/calendar");
+    assert!(content.contains("BEGIN:VCALENDAR"), "ICS 正文: {content}");
     // 其余入口基线不传 transfers, 非空也不受影响。
     let native = share_payload(ShareFormat::Native, &table(), &courses(), &transfers, local_now(), utc_now(), None);
     assert!(native.is_ok(), "transfers 只归 ICS 入口消费");
