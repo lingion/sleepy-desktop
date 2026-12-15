@@ -150,6 +150,14 @@ fn en_table(key: &str) -> Option<&'static str> {
         "schedule_undo" => Some("Undo"),
         "schedule_undo_none" => Some("Nothing to undo"),
         "schedule_redo" => Some("Redo"),
+        // app-closeout 义务 6: 顶栏真图标消费族(values-en strings.xml 逐字)。
+        // add_course :50, switch_table :81, jump_week :1020,
+        // semester_not_started :924(XML \' 转义, 运行时裸撇号), semester_ended :925。
+        "schedule_add_course" => Some("Add Course"),
+        "schedule_switch_table" => Some("Switch schedule"),
+        "schedule_jump_week" => Some("Jump to week"),
+        "semester_not_started" => Some("Semester hasn't started"),
+        "semester_ended" => Some("Semester is over"),
         "schedule_redo_none" => Some("Nothing to redo"),
         // host-runtime 义务 11: 编辑保存错误族(values-en strings.xml:96/103/104 逐字)。
         "edit_table_max_week_error" => Some("Total weeks must be a positive whole number"),
@@ -471,6 +479,14 @@ fn zh_table(key: &str) -> &str {
         "schedule_undo" => "撤回",
         "schedule_undo_none" => "没有可撤回的操作",
         "schedule_redo" => "取消撤回",
+        // app-closeout 义务 6: 顶栏真图标消费族(values-zh-rCN strings.xml 逐字)。
+        // add_course :54, switch_table :85, jump_week :1066,
+        // semester_not_started :927, semester_ended :928。
+        "schedule_add_course" => "添加课程",
+        "schedule_switch_table" => "切换课表",
+        "schedule_jump_week" => "跳转到周次",
+        "semester_not_started" => "学期未开始",
+        "semester_ended" => "学期已结束",
         "schedule_redo_none" => "没有可取消的撤回",
         "mine_refresh_widgets" => "刷新所有小组件",
         // host-runtime 义务 12: 边缘预览条周文案(values-zh-rCN strings.xml:856 逐字)。
