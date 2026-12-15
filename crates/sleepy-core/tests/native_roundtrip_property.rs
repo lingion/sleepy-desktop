@@ -98,9 +98,9 @@ fn make_courses(rng: &mut Lcg, n: usize) -> Vec<Course> {
             let start_week = rng.range(1, 20);
             let end_week = start_week + rng.range(0, 16);
             let week_type = *rng.pick(&[0, 1, 2, 3]);
-            let selected = if week_type == 3 && rng.next() % 2 == 0 {
+            let selected = if week_type == 3 && rng.next().is_multiple_of(2) {
                 let mut weeks: Vec<i32> = (start_week..=end_week)
-                    .filter(|_| rng.next() % 3 == 0)
+                    .filter(|_| rng.next().is_multiple_of(3))
                     .collect();
                 if weeks.is_empty() {
                     weeks.push(start_week);
@@ -109,11 +109,11 @@ fn make_courses(rng: &mut Lcg, n: usize) -> Vec<Course> {
             } else {
                 String::new()
             };
-            let own_time = rng.next() % 3 == 0;
+            let own_time = rng.next().is_multiple_of(3);
             let alias = rng
                 .pick(&["", "别名", "A|B\\C组", "  ", "微积分"])
                 .to_string();
-            let fixed_date = if rng.next() % 4 == 0 {
+            let fixed_date = if rng.next().is_multiple_of(4) {
                 Some(format!(
                     "2026-{:02}-{:02}",
                     rng.range(1, 12),

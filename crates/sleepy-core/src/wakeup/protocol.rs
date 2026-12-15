@@ -234,7 +234,7 @@ pub fn make_sign_a(cuid: &str, rand10: &str, constants: &Constants) -> (String, 
 /// token = text[12..22]。DES check 异常按基线文案对位 Err。
 pub fn token_from_sign_b(sign_b: &str, rand10: &str) -> Result<String, String> {
     let cipher = crypto::native_hex_decode(sign_b);
-    if cipher.len() % 8 != 0 || cipher.is_empty() {
+    if !cipher.len().is_multiple_of(8) || cipher.is_empty() {
         return Err("WakeUP 私有 DES 密文长度无效。".into());
     }
     let key_prefix: String = rand10.chars().take(5).collect();
@@ -683,9 +683,9 @@ pub fn build_schedule_json(parts: &ShareParts) -> String {
         let Some(id) = primitive_content(obj.get("id")) else {
             continue;
         };
-        if !course_map.contains_key(&id) {
+        if let std::collections::hash_map::Entry::Vacant(e) = course_map.entry(id) {
             if let Some(name) = content_or_null_safe2(obj.get("courseName")) {
-                course_map.insert(id, name);
+                e.insert(name);
             }
         }
     }

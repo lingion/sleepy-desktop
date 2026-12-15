@@ -515,7 +515,13 @@ fn parity_is_filtered_independently_of_course_week_range() {
 fn source_before_semester_cannot_leak_clamped_week_one_course() {
     // 第一周的周三课: 若去掉学期检查会被 currentWeek 钳 1 误放行。
     let first_week = course(3, 0, 1, 1);
-    assert!(selected("2026-09-02", "2026-09-13", &[first_week.clone()], 20).is_empty());
+    assert!(selected(
+        "2026-09-02",
+        "2026-09-13",
+        std::slice::from_ref(&first_week),
+        20
+    )
+    .is_empty());
     assert_eq!(
         vec![3],
         ids(&selected("2026-09-09", "2026-09-13", &[first_week], 20))
@@ -526,7 +532,13 @@ fn source_before_semester_cannot_leak_clamped_week_one_course() {
 fn source_after_semester_rejected_even_when_course_week_range_would_match() {
     // 课允许第 6 周, 但课表只到第 5 周。
     let sixth_week = course(4, 0, 6, 6);
-    assert!(selected("2026-10-14", "2026-10-11", &[sixth_week.clone()], 5).is_empty());
+    assert!(selected(
+        "2026-10-14",
+        "2026-10-11",
+        std::slice::from_ref(&sixth_week),
+        5
+    )
+    .is_empty());
     assert_eq!(
         vec![4],
         ids(&selected("2026-10-14", "2026-10-11", &[sixth_week], 6))

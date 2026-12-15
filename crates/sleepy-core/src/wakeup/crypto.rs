@@ -335,7 +335,7 @@ pub fn des_encrypt(plain: &str, key: &str) -> Vec<u8> {
 
 /// 密文长度非 8 倍数 / 填充非法 → None(Kotlin check 异常对位, :206-217)。
 pub fn des_decrypt(cipher: &[u8], key: &str) -> Option<Vec<u8>> {
-    if cipher.len() % 8 != 0 || cipher.is_empty() {
+    if !cipher.len().is_multiple_of(8) || cipher.is_empty() {
         return None;
     }
     let mut keys = subkeys(key)?;

@@ -156,8 +156,7 @@ pub fn parse_south_soft(source: &str) -> Vec<JwCourse> {
             continue;
         }
         let nodes_owned: Vec<String> = fields[4]
-            .replace('第', "")
-            .replace('节', "")
+            .replace(['第', '节'], "")
             .split('-')
             .map(str::to_string)
             .collect();

@@ -79,7 +79,7 @@ fn scan_magic(t: &str) -> Option<i32> {
     {
         i += 1;
     }
-    if i >= n || chars[i].to_ascii_lowercase() != 'v' {
+    if i >= n || !chars[i].eq_ignore_ascii_case(&'v') {
         return None;
     }
     i += 1;

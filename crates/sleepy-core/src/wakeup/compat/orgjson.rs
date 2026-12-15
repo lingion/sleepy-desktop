@@ -930,7 +930,7 @@ impl BinaryToAsciiBuffer {
                     self.digits[ndigit] = (b'0' + q as u8) as char;
                     ndigit += 1;
                 }
-                if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+                if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                     high = false;
                     low = false;
                 }
@@ -968,7 +968,7 @@ impl BinaryToAsciiBuffer {
                     self.digits[ndigit] = (b'0' + q as u8) as char;
                     ndigit += 1;
                 }
-                if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+                if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                     high = false;
                     low = false;
                 }
@@ -1006,7 +1006,7 @@ impl BinaryToAsciiBuffer {
                 self.digits[ndigit] = (b'0' + q as u8) as char;
                 ndigit += 1;
             }
-            if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+            if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                 high = false;
                 low = false;
             }
@@ -1984,7 +1984,7 @@ impl AndroidParser {
 /// serde 面非有限已在 readLiteral 拒, 此处对 Number 恒 true(防御位)。
 fn android_value_check_double_ok(v: &Value) -> bool {
     match v {
-        Value::Number(n) => n.as_f64().map_or(true, |d| d.is_finite()),
+        Value::Number(n) => n.as_f64().is_none_or(|d| d.is_finite()),
         _ => true,
     }
 }
@@ -2031,7 +2031,7 @@ fn android_java_digit(c: u16, radix: u32) -> Option<u32> {
             let mut value = 0u32;
             while value < 9
                 && c.checked_sub(value as u16 + 1)
-                    .map_or(false, super::grammar::char_is_java_digit)
+                    .is_some_and(super::grammar::char_is_java_digit)
             {
                 value += 1;
             }
