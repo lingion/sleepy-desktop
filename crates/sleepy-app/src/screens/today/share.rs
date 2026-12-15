@@ -89,15 +89,12 @@ pub enum SharePayload {
     File { file_name: String, mime: &'static str, content: String, display_name: String },
 }
 
-/// 载荷错误通道(编码器缺失/编码失败/core 导出失败/调休导出缺口)。
+/// 载荷错误通道(编码器缺失/编码失败/core 导出失败)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShareError {
     EncoderMissing,
     EncoderFailed(String),
     Export(ExportError),
-    /// 历史缺口变体(G5 已接真, 生产不再返回)。保留仅为外部旧 gap 锁测试的编译兼容,
-    /// 测试翻转与变体删除归 main.rs/tests 所有者批次(控制器裁决中)。
-    TransfersUnsupported,
 }
 
 impl std::fmt::Display for ShareError {
@@ -106,7 +103,6 @@ impl std::fmt::Display for ShareError {
             ShareError::EncoderMissing => write!(f, "分享链接编码器未接入"),
             ShareError::EncoderFailed(msg) => write!(f, "分享链接编码失败: {msg}"),
             ShareError::Export(e) => write!(f, "{e}"),
-            ShareError::TransfersUnsupported => write!(f, "ICS 调休导出未移植(CourseOccurrences/HolidayRangeOps)"),
         }
     }
 }
@@ -232,7 +228,7 @@ mod tests {
         Utc.with_ymd_and_hms(2026, 12, 13, 0, 0, 0).unwrap()
     }
 
-    /// G5 红绿: 非空 transfers 不再报 TransfersUnsupported, 产出调休投影 ICS。
+    /// G5 红绿: 非空 transfers 产出调休投影 ICS(历史缺口变体已删除)。
     /// 基线 ShareScheduleSheet.kt:178 → ScheduleExporter.kt:121-126。
     #[test]
     fn ics_non_empty_transfers_exports_projected_calendar_not_gap_error() {

@@ -210,7 +210,7 @@ fn ics_invalid_start_date_surfaces_export_error() {
 fn ics_non_empty_transfers_export_projected_calendar() {
     // G5(修复批 B1 e6eed79)接真: 基线 ShareScheduleSheet.kt:178 实传 transfers →
     // core export_ics_at_with_transfers 逐日投影(放假日无课/补班日单事件),
-    // 不再报 TransfersUnsupported(旧缺口锁同步为接真锁)。
+    // 旧缺口锁已翻转为接真锁, 历史缺口变体已删除。
     let transfers = vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
         source_date: NaiveDate::from_ymd_opt(2026, 9, 28).unwrap(),
         target_date: NaiveDate::from_ymd_opt(2026, 10, 3).unwrap(),
