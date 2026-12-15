@@ -5097,39 +5097,84 @@ impl ShellApp {
             let Some(family) = sleepy_app::host::float_runtime::family_for_receiver(request.receiver_name) else {
                 continue;
             };
-            // 实例数据: 绑定表(哨兵 0/缺失 → 当前表)按既有 instance_data 单点装配。
+            // P1-3: 实例数据装配走 instance_data 单点(基线 WidgetWeekDataLoader +
+            // 各族 loadDataSync): targetWeek 解析 / 调休投影 / 作息水合 /
+            // NEAREST_BUSY_DAY 锚 targetDate / 取色(色感开关 + 持久 hue)。
             let tables = self.repo.get_all_tables();
             let table = request.binding_table_id
                 .and_then(|tid| tables.iter().find(|t| t.id == tid).cloned())
                 .or_else(|| self.pipeline.current_table().cloned());
-            let tj = table.as_ref().map(|t| t.time_json.clone())
-                .unwrap_or_else(|| sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned());
             let courses: Vec<sleepy_core::model::Course> = table.as_ref()
                 .map(|t| self.repo.get_courses(t.id)).unwrap_or_default();
-            let day_courses = |day: i32| -> Vec<sleepy_core::model::Course> {
-                courses.iter().filter(|c| c.day == day && c.in_week(1)).cloned().collect()
-            };
-            let mut today_data = sleepy_app::widgets::models::WidgetData::new(
-                today, day_courses(today.weekday().number_from_monday() as i32), tj.clone(), table.is_some(),
+            let enabled = sleepy_app::widgets::instance_data::nearest_busy_enabled_for_family(
+                self.repo.prefs(), family,
             );
-            today_data.is_dark = dark;
-            use chrono::Datelike as _;
-            let week_start = today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64);
-            let days: Vec<sleepy_app::widgets::models::DayData> = (0..7i64).map(|offset| {
-                let date = week_start + chrono::Duration::days(offset);
-                sleepy_app::widgets::models::DayData::new(
-                    date, date.weekday().number_from_monday() as i32,
-                    day_courses(offset as i32 + 1), tj.clone(),
+            let (today_data, two_day, week, resolved_today) = match table.as_ref() {
+                Some(t) => {
+                    let transfers = self.repo.prefs_mut().get_holiday_transfers(t.id);
+                    let period_table = t.period_table_id.and_then(|id| self.repo.get_period(id));
+                    let trigger = if self.repo.prefs().is_nearest_busy_day_empty_day_trigger() {
+                        sleepy_app::widgets::week_display::NearestBusyDayTrigger::EmptyDay
+                    } else {
+                        sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses
+                    };
+                    let display = sleepy_app::widgets::week_display::resolve(
+                        &t.start_date, t.max_week, now_dt, &courses, &t.time_json,
+                        enabled, &transfers, trigger,
+                    );
+                    let source = sleepy_app::widgets::instance_data::WidgetWeekSource {
+                        table: t.clone(),
+                        courses: courses.clone(),
+                        display,
+                        transfers,
+                        period_table,
+                    };
+                    let resolved = source.resolved_today(today);
+                    let mut forms = sleepy_app::widgets::instance_data::assemble_widget_forms(
+                        &source, now_dt,
+                    );
+                    forms.today.is_dark = dark;
+                    forms.week.is_dark = dark;
+                    forms.week.compact_window = forms.week.days.clone();
+                    forms.two_day.is_dark = dark;
+                    (forms.today, forms.two_day, forms.week, resolved)
+                }
+                None => {
+                    let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
+                    let mut today_data = sleepy_app::widgets::models::WidgetData::new(
+                        today, Vec::new(), tj, false,
+                    );
+                    today_data.is_dark = dark;
+                    let mut week = sleepy_app::widgets::models::WeekData::new(Vec::new(), false);
+                    week.is_dark = dark;
+                    let mut two_day = sleepy_app::widgets::models::TwoDayData::new(Vec::new(), false);
+                    two_day.is_dark = dark;
+                    (today_data, two_day, week, today)
+                }
+            };
+            // 取色: AppPrefs.isCourseColorless + CourseHueStore 持久 hue(基线
+            // TodayWidget :78-83), groupRows 与 LessonRow 同族。
+            let colorless = self.repo.prefs().is_course_colorless();
+            let hue_map: HashMap<String, f32> = {
+                let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
+                sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
+                    &mut dao,
+                    sleepy_core::model::CourseColor::GLOBAL_TABLE_KEY,
                 )
-            }).collect();
-            let mut week = sleepy_app::widgets::models::WeekData::new(days.clone(), table.is_some());
-            week.is_dark = dark;
-            week.compact_window = week.days.clone();
-            let mut two_day = sleepy_app::widgets::models::TwoDayData::new(days[..2].to_vec(), table.is_some());
-            two_day.is_dark = dark;
+                .into_iter()
+                .collect()
+            };
+            let mut group_rows: HashMap<String, Vec<sleepy_core::model::Course>> = HashMap::new();
+            for course in &courses {
+                group_rows.entry(course.group_id.clone()).or_default().push(course.clone());
+            }
             let mut colors: HashMap<i64, u32> = HashMap::new();
             for course in &courses {
-                let color = pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
+                let rows = group_rows.get(&course.group_id).map(|v| v.as_slice()).unwrap_or(&[]);
+                let hue = hue_map.get(&course.group_id).copied();
+                let color = sleepy_app::theme::course_color::pick_course_color_int_with_group_rows(
+                    course, rows, dark, neutral, colorless, hue, &mut self.color_cache,
+                );
                 colors.insert(course.id, color);
             }
             let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(id);
@@ -5153,7 +5198,7 @@ impl ShellApp {
                         let size = vui.available_size();
                         sleepy_app::host::float_runtime::paint_widget_form(
                             vui, &scheme_copy, family, &today_data, &two_day, &week,
-                            today, now_min, size.x, size.y,
+                            resolved_today, now_min, size.x, size.y,
                             |c| colors.get(&c.id).copied().unwrap_or(neutral),
                         );
                     });

@@ -33,7 +33,7 @@ use crate::theme::course_color::{CourseColorDao, CourseHueStore};
 use crate::widgets::cores::binding;
 use crate::widgets::forms::WidgetFamily;
 use crate::widgets::geometry::{visible_dates, WeekGridWideMode};
-use crate::widgets::models::{DayData, WeekData, WeekDisplayStatus, WidgetData};
+use crate::widgets::models::{DayData, TwoDayData, WeekData, WeekDisplayStatus, WidgetData};
 use crate::widgets::today_nav::{NavStore, PrefValue};
 use crate::desktop::reminder::{course_date_for_date, semester_status, SemesterStatus};
 use crate::widgets::week_display::{
@@ -155,6 +155,27 @@ impl WidgetWeekSource {
             .collect();
         out.sort_by_key(|c| c.start_node);
         out
+    }
+
+    /// dateFor(:49-54): 学期前且 NORMAL → 第 1 周同星期日期(预习);
+    /// 否则以 targetDate 为参照取该星期几的真实日期。
+    pub fn date_for(&self, day_of_week: i32) -> NaiveDate {
+        if self.display.semester_status == SemesterStatus::BeforeStart
+            && self.display.status == WeekDisplayStatus::Normal
+        {
+            sleepy_core::date_utils::date_of_week(&self.table.start_date, 1, day_of_week)
+        } else {
+            sleepy_core::date_utils::date_of_week_day(self.display.target_date, day_of_week)
+        }
+    }
+
+    /// resolvedToday(:60-66): NEAREST_BUSY_DAY 档返回 targetDate, 否则真实今天。
+    pub fn resolved_today(&self, now: NaiveDate) -> NaiveDate {
+        if self.display.status == WeekDisplayStatus::NearestBusyDay {
+            self.display.target_date
+        } else {
+            now
+        }
     }
 }
 
@@ -378,4 +399,151 @@ pub fn boundary_families() -> Vec<WidgetFamily> {
 /// 安卓以 AlarmManager 实现, 桌面以定时器实现, 决策函数在此单点。
 pub fn period_boundary_armed(family: WidgetFamily) -> bool {
     family == WidgetFamily::WeekGridVertical
+}
+
+// ===== P1-3(修复轮1): 小窗实例数据装配五项 — 生产装配单点 =====
+// 基线: TodayWidget.loadDataSync(:524-592) / TwoDayWidget.loadDataSync(:216-262) /
+// WeekListWidget.loadDataSync(:163-213) / WeekViewWidget(:194-234) /
+// WeekGridWidgetProvider.loadWeekData(:1034-1084) / WidgetWeekDataLoader(:45-62)。
+// 生产 paint_float_widgets 曾手搓 `in_week(1)` + 原表 timeJson + 真实今天 + 固定
+// colorless=false/hue=None; 本单点把五处偏差收口到 WeekDisplayResolver 已锁语义。
+
+/// 各族「最近有课日」开关(基线 isNearestBusyDayEnabledForWidget* 三族闸):
+/// Today 族 = enabled_for_widget_today; TwoDay 族 = *_two_day;
+/// WeekList/WeekView = *_week_list; WeekGrid 族 = *_week_grid。
+pub fn nearest_busy_enabled_for_family(prefs: &AppPrefs<JsonFilePrefs>, family: WidgetFamily) -> bool {
+    match family {
+        WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide => {
+            prefs.is_nearest_busy_day_enabled_for_widget_today()
+        }
+        WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide => {
+            prefs.is_nearest_busy_day_enabled_for_widget_two_day()
+        }
+        WidgetFamily::WeekList | WidgetFamily::WeekListSmall | WidgetFamily::WeekListWide
+        | WidgetFamily::WeekView | WidgetFamily::WeekViewSmall => {
+            prefs.is_nearest_busy_day_enabled_for_widget_week_list()
+        }
+        WidgetFamily::WeekGrid | WidgetFamily::WeekGridSmall
+        | WidgetFamily::WeekGridVertical | WidgetFamily::WeekGridHorizontal => {
+            prefs.is_nearest_busy_day_enabled_for_widget_week_grid()
+        }
+    }
+}
+
+/// 小窗三形态模型装配结果(宿主 paint_float_widgets 消费)。
+pub struct WidgetFormModels {
+    pub today: WidgetData,
+    pub two_day: TwoDayData,
+    pub week: WeekData,
+}
+
+/// 装配单点: 一次 source 解析 → 三模型。五项对位:
+/// 1) 周族逐日 dateFor + coursesFor(targetWeek) 语义(coursesOn 时间域投影);
+/// 2) 调休投影走 HolidayTransferOps.coursesForDate(source.courses_on);
+/// 3) 作息水合走 tableFor(date) = hydratedWith(periodTable, date);
+/// 4) NEAREST_BUSY_DAY 档锚 targetDate(resolved_today);
+/// 5) 取色不在此层(宿主按 prefs colorless + hueMap 消费 color_of)。
+/// is_grey 由调用方(带 prefs/节假日缓存的宿主)后置覆写(HolidayManager.shouldGrey 面);
+/// 本层保持 DayData::new 默认 false, 与基线未接节假日缓存的降级语义一致。
+pub fn assemble_widget_forms(
+    source: &WidgetWeekSource,
+    now: NaiveDateTime,
+) -> WidgetFormModels {
+    let today = now.date();
+    let resolved_today = source.resolved_today(today);
+    let status = source.display.status;
+    let dark = false;
+
+    // Today 族(loadDataSync: target = nav target, 无导航时 = resolvedToday)。
+    let today_table = source.table_for(resolved_today);
+    let today_courses = source.courses_on(resolved_today, false);
+    let mut today_data = WidgetData::new(
+        resolved_today,
+        today_courses,
+        today_table.time_json.clone(),
+        true,
+    );
+    today_data.is_dark = dark;
+    today_data.is_today = resolved_today == today;
+    today_data.semester_status = semester_status(
+        &today_table.start_date,
+        today_table.max_week,
+        course_date_for_date(resolved_today, &source.transfers).unwrap_or(resolved_today),
+    );
+    today_data.week_display_status = status_for_selected_date(&source.display, resolved_today);
+    today_data.nearest_busy_target_date = (status == WeekDisplayStatus::NearestBusyDay)
+        .then_some(source.display.target_date);
+
+    // TwoDay 族(:216-262): NORMAL → today/tomorrow; NEAREST_BUSY_DAY → 最近两个有课日,
+    // 不足两个回落 targetDate/targetDate+1。
+    let two_dates: Vec<NaiveDate> = if status == WeekDisplayStatus::NearestBusyDay {
+        let nearest = find_nearest_for_source(source, today, 2);
+        if nearest.len() >= 2 {
+            nearest.into_iter().take(2).collect()
+        } else {
+            vec![source.display.target_date, source.display.target_date + chrono::Duration::days(1)]
+        }
+    } else {
+        vec![today, today + chrono::Duration::days(1)]
+    };
+    let two_days: Vec<DayData> = two_dates
+        .iter()
+        .map(|date| {
+            DayData::new(
+                *date,
+                date.weekday().number_from_monday() as i32,
+                source.courses_on(*date, false),
+                source.table_for(*date).time_json,
+            )
+        })
+        .collect();
+    let mut two_day = TwoDayData::new(two_days, true);
+    two_day.is_dark = dark;
+    two_day.semester_status = if two_day.days.iter().any(|d| !d.courses.is_empty()) {
+        SemesterStatus::InRange
+    } else {
+        semester_status(&source.table.start_date, source.table.max_week, two_dates[0])
+    };
+    two_day.week_display_status = status;
+
+    // 周族(WeekList/WeekView/WeekGrid): week = display.targetWeek;
+    // 逐日 dateFor + coursesOn(previewBeforeStart=true) + tableFor(date).timeJson。
+    let week_days: Vec<DayData> = (1..=7)
+        .map(|dow| {
+            let date = source.date_for(dow);
+            DayData::new(
+                date,
+                dow,
+                source.courses_on(date, true),
+                source.table_for(date).time_json,
+            )
+        })
+        .collect();
+    let mut week = WeekData::new(week_days, true);
+    week.is_dark = dark;
+    week.semester_status = if week.days.iter().any(|d| !d.courses.is_empty())
+        && source.display.semester_status == SemesterStatus::AfterEnd
+    {
+        SemesterStatus::InRange
+    } else {
+        source.display.semester_status
+    };
+    week.week_display_status = status;
+    week.nearest_busy_target_date = (status == WeekDisplayStatus::NearestBusyDay)
+        .then_some(source.display.target_date);
+
+    WidgetFormModels { today: today_data, two_day, week }
+}
+
+/// findNearestBusyDays 包装(source 内 courses/transfers 快照)。
+fn find_nearest_for_source(source: &WidgetWeekSource, today: NaiveDate, count: usize) -> Vec<NaiveDate> {
+    crate::widgets::week_display::find_nearest_busy_days(
+        &source.table.start_date,
+        source.display.actual_week,
+        source.table.max_week,
+        today,
+        &source.courses,
+        count,
+        &source.transfers,
+    )
 }
