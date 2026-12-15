@@ -85,3 +85,41 @@ impl DiagDumpProgress {
             .replace("%%", "%")
     }
 }
+
+/// P2-4 (c) 宣布-再执行的跨帧折算(控制器裁决 c)。基线 entering(ZipAssembly)
+/// 在主线程置 dumpProgress, zip 组装落 IO 协程(JwImportActivity.kt:385-418),
+/// 组装期间卡片持续上屏; 桌面组装为同步调用, 与宣布同帧执行则卡片一帧不可见
+/// (「同步装配一帧即清」)。等价折算: 宣布帧上屏 → 下一帧执行装配 → 终态帧清
+/// (终态与执行同帧落地, 执行期间屏上停留的是宣布帧画面)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DumpFramePhase {
+    /// 无在途作业。
+    #[default]
+    Idle,
+    /// 已宣布(进度卡已置当前段), 尚未经历帧首推进。
+    Announced,
+    /// 宣布帧已上屏, 下一次帧首推进执行装配。
+    OnScreen,
+}
+
+impl DumpFramePhase {
+    /// 帧首推进一步(每帧一次), 返回本帧是否执行装配; 执行后回 Idle。
+    pub fn advance(&mut self) -> bool {
+        match *self {
+            DumpFramePhase::Idle => false,
+            DumpFramePhase::Announced => {
+                *self = DumpFramePhase::OnScreen;
+                false
+            }
+            DumpFramePhase::OnScreen => {
+                *self = DumpFramePhase::Idle;
+                true
+            }
+        }
+    }
+
+    /// 作业在途(宿主据此持续请求重绘, 无输入也推进)。
+    pub fn pending(self) -> bool {
+        self != DumpFramePhase::Idle
+    }
+}

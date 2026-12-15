@@ -4,7 +4,7 @@
 //! 阶段文案三语(values:701-709 / values-en:825-833 / values-zh-rCN:738-746,
 //! zh "≤30秒/≤16秒" 与默认 "≤30s/≤16s" 差异入册)。
 
-use sleepy_app::screens::import::diag_progress::{DiagDumpProgress, DumpStage};
+use sleepy_app::screens::import::diag_progress::{DiagDumpProgress, DumpFramePhase, DumpStage};
 
 #[test]
 fn nine_stages_in_baseline_collection_order() {
@@ -90,4 +90,23 @@ fn percent_text_formats_template_with_literal_percent() {
     assert_eq!(p(4).percent_text("zh-CN"), "44%");
     assert_eq!(p(9).percent_text("en"), "100%");
     assert_eq!(p(99).percent_text("en"), "100%", "钳位后再格式化");
+}
+
+// P2-4 (c): 「同步装配一帧即清」桌面等价折算为跨帧可见 — 宣布帧上屏 →
+// 下一帧执行装配 → 终态帧清。帧首推进一步, 返回本帧是否执行装配。
+#[test]
+fn dump_frame_phase_announce_show_then_execute() {
+    let mut phase = DumpFramePhase::default();
+    assert_eq!(phase, DumpFramePhase::Idle);
+    assert!(!phase.pending());
+    assert!(!phase.advance(), "空闲帧不执行");
+    phase = DumpFramePhase::Announced;
+    assert!(phase.pending());
+    assert!(!phase.advance(), "宣布后首个帧首: 卡片上屏, 不执行");
+    assert_eq!(phase, DumpFramePhase::OnScreen);
+    assert!(phase.pending());
+    assert!(phase.advance(), "再下一帧执行装配");
+    assert_eq!(phase, DumpFramePhase::Idle);
+    assert!(!phase.pending());
+    assert!(!phase.advance(), "终态后不重复执行");
 }

@@ -244,6 +244,15 @@ enum Subpage {
     CourseEdit,
 }
 
+/// P2-4 (c): 宣布后待执行的排查包组装作业。snapshot/school 于宣布时捕获
+/// (对位 exportDiagnosticDump 闭包捕获 :371 snapshot 与 school 入参),
+/// 帧相位走 DumpFramePhase 单点(宣布帧上屏 → 下一帧执行 → 终态帧清)。
+struct PendingDiagDump {
+    phase: sleepy_app::screens::import::diag_progress::DumpFramePhase,
+    snapshot: sleepy_app::screens::import::diag_dump::DiagnosticSnapshot,
+    school: Option<sleepy_jw::catalog::School>,
+}
+
 struct ShellApp {
     /// host-runtime 义务 11: repo 持 prefs 单所有权(写穿即全壳可见),
     /// 读点一律 self.repo.prefs()/prefs_mut()。
@@ -341,8 +350,11 @@ struct ShellApp {
     /// DiagDumpProgress 九段模型待 WebView 现抓路接真时一并落)。
     diag_dump_busy: bool,
     /// B2 单元 13: DiagDumpProgress 进度快照(宣布-再执行, 卡片显示正在跑的段;
-    /// 桌面快照路同步装配, 进度态进出与忙旗同窗; 活体七段归 WebView 面接真)。
+    /// 活体七段归 WebView 面接真)。P2-4: 卡片宿主 = Activity 级错误弹窗
+    /// (show_jw_error_dialog), 进度态按 (c) 跨帧可见(pending_diag_dump)。
     diag_dump_progress: Option<sleepy_app::screens::import::diag_progress::DiagDumpProgress>,
+    /// P2-4 (c): 在途组装作业(宣布帧与执行帧分离)。
+    pending_diag_dump: Option<PendingDiagDump>,
     /// JwDiagnosticSession 单例对位(进程级)。resetSession 挂
     /// JwWebViewLoginScreen.kt:1063(WebView 登录起点), 桌面 WebView 面
     /// 未接真前仅在构造时定戳, 壳重建不重置(单例语义)。
@@ -612,6 +624,7 @@ impl ShellApp {
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
             diag_dump_progress: None,
+            pending_diag_dump: None,
             diag_session: sleepy_app::screens::import::diag_dump::DiagSession::new(
                 sleepy_app::screens::import::diag_dump::session_stamp(
                     ProductionClock::new().now_local(),
@@ -745,6 +758,8 @@ impl ShellApp {
         self.last_diagnostic_snapshot = None;
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
+        // P2-4 (c): 在途作业随 Activity 重建取消(协程随 scope 取消)。
+        self.pending_diag_dump = None;
         self.import_school = None;
         // P1-4: 普通导入壳 = ImportSheet 路, 预览无诊断钩子(:719/:1394)。
         self.import_from_jw_activity = false;
@@ -1019,6 +1034,8 @@ impl ShellApp {
         self.last_diagnostic_snapshot = None;
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
+        // P2-4 (c): 在途作业随 Activity 重建取消。
+        self.pending_diag_dump = None;
         self.import_school = Some(req.school.clone());
         // P1-4: 教务更新路 = JwImportActivity 面, 预览诊断钩子恒挂(:825)。
         self.import_from_jw_activity = true;
@@ -5314,6 +5331,11 @@ impl ShellApp {
     }
 
     fn paint_import_entry(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        // P2-4 (c): 帧首推进排查包作业; 多 pass 帧只在首 pass 推进, 防同帧
+        // 连跳两相导致宣布帧不上屏。
+        if ui.ctx().current_pass_index() == 0 {
+            self.pump_diag_dump();
+        }
         let adding = self.import_adding_courses;
         if self.import_state.is_none() {
             self.import_state = Some(ImportEntryState::new(EntryContext {
@@ -5374,6 +5396,14 @@ impl ShellApp {
         // 在各弹窗之后(:1476 位于报告弹窗之后), 仅教务 Activity 路挂载。
         if self.import_from_jw_activity {
             self.paint_jw_error_dialog(ui, scheme);
+        }
+        // P2-4 (c): 作业在途时持续请求重绘, 宣布帧与执行帧无输入也会到来。
+        if self
+            .pending_diag_dump
+            .as_ref()
+            .is_some_and(|job| job.phase.pending())
+        {
+            ui.ctx().request_repaint();
         }
     }
 
@@ -5818,11 +5848,10 @@ impl ShellApp {
     /// - 落盘: pending_diag_zip 暂存(zipName, bytes), 文件对话框/MediaStore
     ///   对位归平台批(writeZip :614-664); share(ACTION_SEND :667-678)同批,
     ///   chooser 文案键 jw_diag_export_chooser 已入 strings.rs。
+    /// - P2-4 (c): 本函数只做宣布(:385 entering + 闭包捕获), 组装与终态由
+    ///   pump_diag_dump 在宣布帧上屏后的下一帧执行(run_diag_assembly)。
     fn export_diagnostic_dump(&mut self) {
-        use sleepy_app::screens::import::diag_dump::{
-            build_zip, diag_export_failed_text, diag_export_saved_text, dump_zip_name,
-            DiagnosticSnapshot, DumpContext, EnvInfo,
-        };
+        use sleepy_app::screens::import::diag_dump::{diag_export_failed_text, DiagnosticSnapshot};
         use sleepy_app::screens::import::preview_ui::{
             export_diagnostics_decision, ExportDumpDecision,
         };
@@ -5838,7 +5867,7 @@ impl ShellApp {
                 ));
             }
             ExportDumpDecision::Proceed => {
-                // :385 entering(ZipAssembly) — 同步装配, 忙旗进出对位闸窗口。
+                // :385 entering(ZipAssembly) — 忙旗进出对位闸窗口。
                 // B2 单元 13: 进度卡宣布-再执行(entering 置当前段, stepsDone=0)。
                 self.diag_dump_busy = true;
                 self.diag_dump_progress = Some(
@@ -5864,40 +5893,74 @@ impl ShellApp {
                         )
                     })
                     .or_else(|| self.import_school.clone());
-                let locale = self.repo.prefs().get_language();
-                let dump_result: Result<String, String> = match school {
-                    None => Err("未选择学校".to_owned()),
-                    Some(school) => {
-                        let stamp = self.diag_session.current_session_id().to_owned();
-                        let env = EnvInfo::no_context();
-                        let ctx = DumpContext {
-                            stamp: &stamp,
-                            now: self.data_now(),
-                            env: &env,
-                        };
-                        let bytes = build_zip(
-                            &ctx,
-                            &school,
-                            &snapshot.result,
-                            &snapshot,
-                            &self.diag_session,
-                        );
-                        let zip_name = dump_zip_name(&self.diag_session);
-                        self.pending_diag_zip = Some((zip_name.clone(), bytes));
-                        Ok(zip_name)
-                    }
-                };
-                // :405-416 leaveStage + Ok(SaveShare → dumpProgress=null, saved+share)
-                // / Fail(dumpProgress=null, failed(reason))。
-                // 桌面同步装配一帧内完成: 进度卡窗口 = 装配帧, 终态即清(基线同)。
-                self.diag_dump_busy = false;
-                self.diag_dump_progress = None;
-                self.import_toast = Some(match dump_result {
-                    Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
-                    Err(reason) => diag_export_failed_text(&reason, &locale),
+                // P2-4 (c): 基线组装落 IO 协程(:387-418), 卡片在组装期间持续
+                // 上屏; 桌面同步组装按跨帧折算 — 本帧只宣布, 宣布帧上屏后的
+                // 下一帧由 pump_diag_dump 执行组装, 终态同帧清卡。
+                self.pending_diag_dump = Some(PendingDiagDump {
+                    phase: sleepy_app::screens::import::diag_progress::DumpFramePhase::Announced,
+                    snapshot,
+                    school,
                 });
             }
         }
+    }
+
+    /// P2-4 (c): 帧首推进排查包作业(宿主每帧一次)。宣布后首个帧首 = 宣布帧
+    /// 上屏(不执行); 再下一帧执行组装, 终态同帧清卡。
+    fn pump_diag_dump(&mut self) {
+        let execute = self
+            .pending_diag_dump
+            .as_mut()
+            .is_some_and(|job| job.phase.advance());
+        if !execute {
+            return;
+        }
+        if let Some(job) = self.pending_diag_dump.take() {
+            self.run_diag_assembly(job.snapshot, job.school);
+        }
+    }
+
+    /// 快照路组装(:388-416): exportDump → leaveStage → Ok(entering(SaveShare)
+    /// 随即 dumpProgress=null, saved + share) / Fail(dumpProgress=null,
+    /// failed(reason))。SaveShare 段与置空同一主线程块, 基线即不可见, 桌面同。
+    fn run_diag_assembly(
+        &mut self,
+        snapshot: sleepy_app::screens::import::diag_dump::DiagnosticSnapshot,
+        school: Option<sleepy_jw::catalog::School>,
+    ) {
+        use sleepy_app::screens::import::diag_dump::{
+            build_zip, diag_export_failed_text, diag_export_saved_text, dump_zip_name, DumpContext,
+            EnvInfo,
+        };
+        let locale = self.repo.prefs().get_language();
+        let dump_result: Result<String, String> = match school {
+            None => Err("未选择学校".to_owned()),
+            Some(school) => {
+                let stamp = self.diag_session.current_session_id().to_owned();
+                let env = EnvInfo::no_context();
+                let ctx = DumpContext {
+                    stamp: &stamp,
+                    now: self.data_now(),
+                    env: &env,
+                };
+                let bytes = build_zip(
+                    &ctx,
+                    &school,
+                    &snapshot.result,
+                    &snapshot,
+                    &self.diag_session,
+                );
+                let zip_name = dump_zip_name(&self.diag_session);
+                self.pending_diag_zip = Some((zip_name.clone(), bytes));
+                Ok(zip_name)
+            }
+        };
+        self.diag_dump_busy = false;
+        self.diag_dump_progress = None;
+        self.import_toast = Some(match dump_result {
+            Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
+            Err(reason) => diag_export_failed_text(&reason, &locale),
+        });
     }
 
     /// 义务 4: lastCaptureResult 宿主注入缝(:1133/:1170/:1192/:1270 四落点)。
@@ -13432,17 +13495,22 @@ mod app_closeout_diag_host {
     }
 
     // 记录路: school 缺席 → Fail("未选择学校")(:389-390), 忙旗回落。
+    // P2-4 (c): 基线 null 判定在 IO 协程内(:388-391), 终态随装配帧落地。
     #[test]
     fn android_export_record_without_school_fails_verbatim() {
         let (mut app, _id) = diag_app();
         app.note_capture_result(frame_result(), None);
         app.export_diagnostic_dump();
+        assert!(app.import_toast.is_none(), "宣布帧无终态");
+        app.pump_diag_dump();
+        app.pump_diag_dump();
         assert_eq!(
             Some("排查包生成失败：未选择学校".to_owned()),
             app.import_toast
         );
         assert!(app.pending_diag_zip.is_none());
         assert!(!app.diag_dump_busy, ":414 dumpProgress=null");
+        assert!(app.diag_dump_progress.is_none());
     }
 
     // 记录路全链: 名称 sleepy-jw-dump-{stamp}.zip + saved 文案 + 暂存槽。
@@ -13458,6 +13526,9 @@ mod app_closeout_diag_host {
             .clone();
         app.import_school = Some(school);
         app.export_diagnostic_dump();
+        // P2-4 (c): 宣布帧上屏 → 下一帧执行装配。
+        app.pump_diag_dump();
+        app.pump_diag_dump();
         let (zip_name, bytes) = app.pending_diag_zip.clone().expect("落盘暂存槽");
         assert!(zip_name.starts_with("sleepy-jw-dump-"), "ZIP_BASE(:43)");
         assert!(zip_name.ends_with(".zip"));
@@ -13720,5 +13791,132 @@ mod app_closeout_diag_host {
             app.import_toast
         );
         assert!(app.import_state.as_ref().unwrap().error_message().is_some());
+    }
+
+    // P2-4 (c): 宣布帧只宣布 — entering(ZipAssembly)(:385)置卡 + 忙旗, 组装
+    // (:387-418 IO 协程)不在宣布帧内执行, 卡片因此至少跨帧可见。
+    #[test]
+    fn android_export_announce_frame_defers_assembly() {
+        let (mut app, _id) = jw_route_app();
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        assert_eq!(
+            Some(
+                sleepy_app::screens::import::diag_progress::DiagDumpProgress {
+                    stage: sleepy_app::screens::import::diag_progress::DumpStage::ZipAssembly,
+                    steps_done: 0,
+                }
+            ),
+            app.diag_dump_progress,
+            "宣布: 卡片显示正在跑的段(:380-382)"
+        );
+        assert!(app.diag_dump_busy, "忙闸窗口(:370)");
+        assert!(app.pending_diag_zip.is_none(), "宣布帧不装配");
+        assert!(app.import_toast.is_none(), "终态文案未到");
+    }
+
+    // P2-4 (c): 帧首推进两步 — 首步 = 宣布帧上屏(卡仍在, 不装配); 次步 =
+    // 执行装配(:388-404), 终态(:405-412 Ok → dumpProgress=null + saved)同帧清卡。
+    #[test]
+    fn android_export_assembles_on_frame_after_announce_frame() {
+        let (mut app, _id) = jw_route_app();
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        app.pump_diag_dump();
+        assert!(app.diag_dump_progress.is_some(), "宣布帧上屏");
+        assert!(app.diag_dump_busy);
+        assert!(app.pending_diag_zip.is_none());
+        app.pump_diag_dump();
+        assert!(app.diag_dump_progress.is_none(), "终态帧清");
+        assert!(!app.diag_dump_busy);
+        let (zip_name, _) = app.pending_diag_zip.clone().expect("装配落地");
+        assert_eq!(
+            Some(format!("排查包已存到 Download/Sleepy/教务日志/{zip_name}")),
+            app.import_toast
+        );
+        app.pump_diag_dump();
+        assert_eq!(
+            Some(zip_name),
+            app.pending_diag_zip.map(|z| z.0),
+            "终态后不重复装配"
+        );
+    }
+
+    // P2-4 (c) 帧探针全链: 错误弹窗内导出 → 下一帧弹窗内进度卡上屏
+    // (步骤 1 / 9, 打包排查全量包…, 0%) → 再下一帧装配落地、卡清。
+    #[test]
+    fn android_error_dialog_progress_card_visible_across_frames() {
+        let (mut app, _id) = jw_route_app();
+        app.note_capture_result(frame_result(), None);
+        app.import_state
+            .as_mut()
+            .unwrap()
+            .report_raw_error("解析失败：x");
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let frame = |app: &mut ShellApp| -> Vec<String> {
+            let mut out = ctx.run_ui(input(), |ui| app.paint_import_entry(ui, &scheme));
+            out.textures_delta.clear();
+            out.shapes
+                .iter()
+                .filter_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card = ["步骤 1 / 9", "打包排查全量包…", "0%"];
+        let before = frame(&mut app);
+        assert!(!before.iter().any(|t| card.contains(&t.as_str())));
+        // 帧 N: 弹窗「导出排查全量包」(:1485) — 宣布。
+        app.apply_jw_error_action(
+            sleepy_app::render::import::JwErrorDialogAction::ExportDiagnostics,
+        );
+        // 帧 N+1: 宣布帧上屏, 卡在错误弹窗内, 尚未装配。
+        let shown = frame(&mut app);
+        for label in card {
+            assert!(
+                shown.iter().any(|t| t == label),
+                "缺 {label}; 实得 {shown:?}"
+            );
+        }
+        assert!(app.pending_diag_zip.is_none(), "宣布帧上屏期间未装配");
+        // 帧 N+2: 执行装配, 终态清卡。
+        let done = frame(&mut app);
+        assert!(app.pending_diag_zip.is_some(), "下一帧执行装配");
+        assert!(
+            !done.iter().any(|t| card.contains(&t.as_str())),
+            "终态帧清卡; 实得 {done:?}"
+        );
+        assert!(app.diag_dump_progress.is_none());
+    }
+
+    // P2-4 (c) 重置点: 在途作业随导入壳重建取消(remember :211 随 Activity 重建,
+    // 协程随 scope 取消), 取消后推进不再装配。
+    #[test]
+    fn android_reset_points_cancel_pending_dump() {
+        let (mut app, id) = jw_route_app();
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        assert!(app.pending_diag_dump.is_some());
+        app.start_jw_update(id);
+        assert!(app.pending_diag_dump.is_none(), "start_jw_update 取消");
+        assert!(app.diag_dump_progress.is_none());
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        assert!(app.pending_diag_dump.is_some());
+        app.open_import_shell(false);
+        assert!(app.pending_diag_dump.is_none(), "open_import_shell 取消");
+        app.pump_diag_dump();
+        app.pump_diag_dump();
+        assert!(app.pending_diag_zip.is_none(), "取消后不装配");
     }
 }
