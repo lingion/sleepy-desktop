@@ -24,7 +24,7 @@ fn known_midpoint_of_page_easing() {
     // x(t)=0.3*t*(1-t)^2+t^3 = fraction; fraction=0.5 → t≈0.78804018
     // y(t)=0.3*t*(1-t)^2+3*t^2*(1-t)+t^3 → y≈0.89488580
     let y = evaluate_bezier(&FLOAT_PAGE_EASING, 0.5);
-    assert!((y - 0.89488580).abs() < 1e-5, "y={y}");
+    assert!((y - 0.894_885_8).abs() < 1e-5, "y={y}");
 }
 
 #[test]
