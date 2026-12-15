@@ -99,6 +99,9 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: fmt
+        # fmt 输出平台无关, 收敛到 Linux 轨单跑; Windows runner 长路径会触发
+        # rustfmt "filename or extension too long (os error 206)" 环境病灶。
+        if: matrix.container != ''
         run: cargo fmt --all -- --check
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
