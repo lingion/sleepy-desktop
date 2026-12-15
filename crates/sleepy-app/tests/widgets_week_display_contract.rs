@@ -51,7 +51,8 @@ fn transfer(src: NaiveDate, dst: NaiveDate) -> HolidayTransferEntry {
 
 #[test]
 fn nearest_busy_day_is_opt_in_by_default() {
-    assert!(!DEFAULT_NEAREST_BUSY_DAY);
+    // 默认值是常量, 放进 const 块在编译期断言; 默认值翻转时直接编译失败。
+    const { assert!(!DEFAULT_NEAREST_BUSY_DAY) };
 }
 
 #[test]
