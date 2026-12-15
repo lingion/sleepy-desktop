@@ -1478,9 +1478,21 @@ impl ShellApp {
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
                                         for row in &view.rows {
-                                            styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
-                                            styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
-                                            if ui.add_enabled(row.enabled, egui::Button::new(row.file_name.clone())).clicked() {
+                                            // 修复轮 P3-2: 单 TextButton 内
+                                            // Column(文件名+明细)(:385-407),
+                                            // 文件名只渲染一次, 整行可点。
+                                            ui.spacing_mut().item_spacing.y = 4.0;
+                                            let inner = ui.vertical(|ui| {
+                                                ui.spacing_mut().item_spacing.y = 4.0;
+                                                styled_label(ui, &row.file_name, TypeToken::BodyMedium, scheme.on_surface);
+                                                styled_label(ui, &row.detail, TypeToken::BodySmall, scheme.on_surface_variant);
+                                            });
+                                            let response = ui.interact(
+                                                inner.response.rect,
+                                                ui.id().with(("webdav_remote_row", &row.file_name)),
+                                                egui::Sense::click(),
+                                            );
+                                            if row.enabled && response.clicked() {
                                                 picked = Some(row.file_name.clone());
                                             }
                                         }
@@ -6504,8 +6516,8 @@ mod host_backup_wiring {
             texts.iter().any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
             ":398-405 明细 {texts:?}"
         );
-        // 行按钮文本 = 文件名(第 1 处; 第 0 处为明细标题文本)。
-        click_backup_text(&c, &mut app, "a.sleepybackup", 1);
+        // P3-2 后单 TextButton 行, 文件名恰一处, 整行可点。
+        click_backup_text(&c, &mut app, "a.sleepybackup", 0);
         assert!(!app.webdav.as_ref().unwrap().show_remote, ":283 下载前关弹窗");
         assert!(app.backup_chain.show_import_dialog(), ":290 进导入弹窗");
         assert_eq!(Some(b"PK\x03\x04remote".as_slice()), app.backup_chain.pending_import_bytes());
@@ -6602,6 +6614,43 @@ mod host_backup_wiring {
             max_y - min_y <= 520.0,
             "内容列可见跨度须封 520dp(:214 heightIn+verticalScroll), 实得 {}",
             max_y - min_y
+        );
+    }
+
+    /// 修复轮 P3-2: 远端行是单个 TextButton 内 Column(文件名+明细)
+    /// (WebDavBackupControls.kt:385-407), 文件名恰渲染一次; 桌面旧实现
+    /// 标签+明细+文件名按钮三件套把文件名画两遍, 计数 >1 即红。
+    #[test]
+    fn android_webdav_remote_row_filename_single_render() {
+        let listing = "<D:multistatus xmlns:D=\"DAV:\">\
+             <D:response><D:href>/dav/Sleepy/</D:href><D:propstat><D:prop>\
+             <D:resourcetype><D:collection/></D:resourcetype></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>\
+             <D:response><D:href>/dav/Sleepy/a.sleepybackup</D:href><D:propstat><D:prop>\
+             <D:resourcetype/><D:getlastmodified>Mon, 21 Sep 2026 10:00:00 GMT</D:getlastmodified>\
+             <D:getcontentlength>2048</D:getcontentlength></D:prop>\
+             <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>";
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![
+            webdav_collection_207(),
+            (207, listing.as_bytes().to_vec()),
+        ]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
+        {
+            let host = app.webdav.as_mut().unwrap();
+            host.dialog.server_url = "https://example.test/dav/".into();
+        }
+        click_backup_text(&c, &mut app, "测试连接并保存", 0);
+        click_backup_text(&c, &mut app, "从服务器选择备份恢复", 0);
+        let out = paint_backup_route(&c, &mut app);
+        let texts = backup_texts(&out);
+        let count = texts.iter().filter(|t| *t == "a.sleepybackup").count();
+        assert_eq!(1, count, "文件名只许渲染一次(:385-407 单 TextButton), 实得 {count}: {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == "修改时间：Mon, 21 Sep 2026 10:00:00 GMT · 大小：2.0 KB"),
+            "明细行仍在: {texts:?}"
         );
     }
 
