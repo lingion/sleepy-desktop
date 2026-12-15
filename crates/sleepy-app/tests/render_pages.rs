@@ -383,6 +383,35 @@ mod week_view_page_fix {
     }
 
     #[test]
+    fn two_column_panels_use_outer_12_and_column_10_padding() {
+        // 基线 CourseTableView.kt: 两栏外层 Row .padding(sd(12f))(:2193) +
+        // DayColumn .padding(sd(10f))(:2276); 单栏面板 .padding(sd(12f))(:2225)。
+        // 旧消费线把单栏 12 喂给两栏栏内, 且缺外层 12 边距。
+        let c = ctx();
+        let scheme = light_scheme();
+        let courses = [course(1, 1)];
+        let mut two = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1, 2], Some(TJ), &[], 1.0, 1.0, true, "days", false, false, |_| 0xFFE57373);
+        });
+        two.textures_delta.clear();
+        let x_two = two.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
+            _ => None,
+        }).expect("两栏日头");
+        assert!((x_two - 22.0).abs() < 0.5, "两栏日头 x = 外层12+栏内10: {x_two}");
+
+        let mut one = c.run_ui(base_input(), |ui| {
+            show_week_page(ui, &scheme, &courses, &[1], Some(TJ), &[], 1.0, 1.0, false, "days", false, false, |_| 0xFFE57373);
+        });
+        one.textures_delta.clear();
+        let x_one = one.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text == "周一" => Some(t.pos.x),
+            _ => None,
+        }).expect("单栏日头");
+        assert!((x_one - 12.0).abs() < 0.5, "单栏日头 x = 12: {x_one}");
+    }
+
+    #[test]
     fn view_switcher_paints_two_labels_and_emits_switch() {
         let c = ctx();
         let mut first = c.run_ui(base_input(), |ui| { show_view_switcher(ui, ViewMode::Cards, false); });

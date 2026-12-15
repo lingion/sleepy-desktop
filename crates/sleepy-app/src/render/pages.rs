@@ -1026,6 +1026,15 @@ pub fn show_week_page(
             Some((l, r)) => if r.is_empty() { vec![l] } else { vec![l, r] },
             None => vec![days.clone()],
         };
+        // 基线 DetailPanel: 两栏 = 外层 Row .padding(sd(12f))(:2193) + 每栏
+        // DayColumn .padding(sd(10f))(:2276); 单栏 = 面板自身 .padding(sd(12f))
+        // (:2225) 无外层。P2-1: 栏内 10 走 week_column_padding_dp 单点(f1d71e9)。
+        let two = columns.len() == 2;
+        let outer_pad = if two { pad } else { 0.0 };
+        let col_pad = if two { wk::week_column_padding_dp(scale) } else { pad };
+        egui::Frame::new()
+            .inner_margin(egui::Margin::same(outer_pad as i8))
+            .show(ui, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let col_w = (ui.available_width() - gap * (columns.len().saturating_sub(1)) as f32)
@@ -1038,7 +1047,7 @@ pub fn show_week_page(
                         egui::Frame::new()
                             .fill(scheme.surface_container_high)
                             .corner_radius(corner)
-                            .inner_margin(egui::Margin::same(pad as i8))
+                            .inner_margin(egui::Margin::same(col_pad as i8))
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = gap;
                                 for day in column {
@@ -1095,6 +1104,7 @@ pub fn show_week_page(
                 );
             }
         });
+            });
     });
     clicked
 }
