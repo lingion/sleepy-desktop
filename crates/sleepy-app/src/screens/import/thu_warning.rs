@@ -29,7 +29,7 @@ pub fn thu_skipped_count(effective_type: Option<&str>, attempts: &[(&str, Parser
                 .find(|f| f.starts_with("thu:skipped-unsupported="))
         })
         .and_then(|f| f.split_once('=').map(|(_, v)| v))
-        .and_then(|v| sleepy_core::format::kotlin_to_int(v))
+        .and_then(sleepy_core::format::kotlin_to_int)
         .unwrap_or(0)
 }
 
