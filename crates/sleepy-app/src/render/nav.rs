@@ -124,7 +124,14 @@ pub fn tab_icon(tab: Tab) -> &'static crate::render::icons::Icon {
 }
 
 fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
-    let width = ui.available_width().min(96.0).max(56.0);
+    // 等价改写原式 available_width().min(96.0).max(56.0): 非 NaN 输入与 clamp(56.0, 96.0)
+    // 逐值相同; NaN 输入时原式得 96.0 而 clamp 返回 NaN, 故单列 NaN 分支保持原结果。
+    let available = ui.available_width();
+    let width = if available.is_nan() {
+        96.0
+    } else {
+        available.clamp(56.0, 96.0)
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
     let color = if selected {
         style.scheme.on_secondary_container
