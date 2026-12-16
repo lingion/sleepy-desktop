@@ -214,6 +214,8 @@ fn compact_header_colors_appearance_overrides_four_slots_but_not_today_and_resol
 struct Recorded {
     rects: Vec<(egui::Rect, egui::Color32, u8)>,
     texts: Vec<(String, egui::Color32)>,
+    // 与 texts 逐条对应的文字左上角位置, 只供按区域收窄选择器, 原有两列不动。
+    text_pos: Vec<egui::Pos2>,
 }
 
 fn record(data: &WeekData) -> Recorded {
@@ -254,6 +256,7 @@ fn record(data: &WeekData) -> Recorded {
     let mut rec = Recorded {
         rects: Vec::new(),
         texts: Vec::new(),
+        text_pos: Vec::new(),
     };
     for clipped in &output.shapes {
         match &clipped.shape {
@@ -263,6 +266,7 @@ fn record(data: &WeekData) -> Recorded {
                     t.galley.job.text.clone(),
                     t.galley.job.sections[0].format.color,
                 ));
+                rec.text_pos.push(t.pos);
             }
             _ => {}
         }
@@ -284,10 +288,15 @@ fn compact_paint_injects_appearance_colors_into_header_cells_and_texts() {
     );
     let rec = record(&data);
     let bg = argb_to_color32(resolved.bg);
+    // 表头格只取时间列右侧: 安卓 WeekGridWidgetProvider.kt:348-351 在时间列上方另画
+    // 角落格, 同为 bgSurface、圆角 14dp, 不是表头格。时间列右缘 =
+    // outerPad 6dp + timeW 40dp(:340-341、:348-351); 实现的 dp() 是 rounded_dp, 只按
+    // density 对齐像素格, 坐标单位仍是 dp, 录制窗口原点在 (0, 0), 所以是 46。
+    let time_col_right = 6.0 + 40.0;
     let header_cells: Vec<_> = rec
         .rects
         .iter()
-        .filter(|(_, _, corner)| *corner == 14)
+        .filter(|(r, _, corner)| *corner == 14 && r.left() >= time_col_right)
         .collect();
     assert_eq!(header_cells.len(), 2, "两列表头格");
     let today_fill = scheme.primary_container;
@@ -328,10 +337,16 @@ fn compact_paint_injects_appearance_colors_into_header_cells_and_texts() {
         "非今日天名 fgOnSurface 覆写"
     );
     let sub_color = argb_to_color32(resolved.on_surface_variant);
+    // 只数时间列右侧的字: 安卓 :232 只有一个 fgOnSurfaceVar, 表头第二行(:387)与时间列
+    // 各节的短横三段时间(:642-669 里的 :653)同用它, 有外观时一起覆写; 时间列的字不是
+    // 「两列第二行」。阈值同上面的 time_col_right, 按文字左上角横坐标比。
     let subs: Vec<_> = rec
         .texts
         .iter()
-        .filter(|(t, c)| *c == sub_color && t != "周一" && t != "周二")
+        .zip(&rec.text_pos)
+        .filter(|((t, c), p)| {
+            *c == sub_color && t != "周一" && t != "周二" && p.x >= time_col_right
+        })
         .collect();
     assert_eq!(subs.len(), 2, "两列第二行 fgOnSurfaceVar 覆写");
 }
@@ -341,10 +356,15 @@ fn compact_paint_without_appearance_keeps_locked_baseline_colors() {
     let data = sample_week("default", None);
     let scheme = light_scheme();
     let rec = record(&data);
+    // 表头格只取时间列右侧, 理由同上一条: 安卓 :348-351 的时间列角落格也是 surface、
+    // 圆角 14dp; 时间列右缘 = outerPad 6dp + timeW 40dp = 46(:340-341、:348-351)。
+    let time_col_right = 6.0 + 40.0;
     let surface_cells: Vec<_> = rec
         .rects
         .iter()
-        .filter(|(_, f, corner)| *f == scheme.surface && *corner == 14)
+        .filter(|(r, f, corner)| {
+            *f == scheme.surface && *corner == 14 && r.left() >= time_col_right
+        })
         .collect();
     assert_eq!(surface_cells.len(), 1, "无外观时非今日格仍 surface");
     let today_name = rec.texts.iter().find(|(t, _)| t == "周一").unwrap();

@@ -223,15 +223,20 @@ mod compact_header_fix {
         let rec = record(&sample());
         let today_fill = scheme.primary_container;
         let surface_fill = scheme.surface;
+        // 表头格只取时间列右侧: 安卓 WeekGridWidgetProvider.kt:348-351 在时间列上方另画
+        // 角落格, 同为 bgSurface、圆角 14dp、高 headH, 不是表头格。时间列右缘 =
+        // outerPad 6dp + timeW 40dp(:340-341、:348-351); 实现的 dp() 是 rounded_dp, 只按
+        // density 对齐像素格, 坐标单位仍是 dp, 录制窗口原点在 (0, 0), 所以是 46。
+        let time_col_right = 6.0 + 40.0;
         let today_cells: Vec<_> = rec
             .rects
             .iter()
-            .filter(|(_, f, _)| *f == today_fill)
+            .filter(|(r, f, _)| *f == today_fill && r.left() >= time_col_right)
             .collect();
         let surface_cells: Vec<_> = rec
             .rects
             .iter()
-            .filter(|(_, f, _)| *f == surface_fill)
+            .filter(|(r, f, _)| *f == surface_fill && r.left() >= time_col_right)
             .collect();
         assert_eq!(
             1,
