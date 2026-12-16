@@ -4,6 +4,7 @@
 //! - JwImportActivity.kt:659-662 恢复失败 → import_drafts_empty 文案;
 //! - strings.xml:1098-1102 草稿箱文案五串;
 //! - jw-1 已落 draft codec/restore_draft_config/退出三键 reducer, 本层只消费。
+//!
 //! ImportFieldIntegrity 用例 1 全链: eams5 generate → draft codec → to_course_entities。
 
 use sleepy_app::screens::import::draft_box::{

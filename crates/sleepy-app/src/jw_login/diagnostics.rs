@@ -1,8 +1,8 @@
 //! host-runtime 义务 6b: JwParseDiagnostics.classify 宿主移植。
 //! 基线 b356e2349 JwParseDiagnostics.kt:83-237:
-//! 优先级 SessionExpired(:90-123) > EmptySemester(:126-143, 先于容器缺失)
-//! > NoContainer(:146-168) > HeaderNoNode(:171-183, 纯 JSON 协议免检)
-//! > ImageOrEmptyCells(:186-196) > WrongProtocol(:200-225) > UnknownEmpty(:228-236)。
+//! 优先级 SessionExpired(:90-123) > EmptySemester(:126-143, 先于容器缺失) >
+//! NoContainer(:146-168) > HeaderNoNode(:171-183, 纯 JSON 协议免检) >
+//! ImageOrEmptyCells(:186-196) > WrongProtocol(:200-225) > UnknownEmpty(:228-236)。
 //! loginMarkers/emptySemesterMarkers/containerMarkers 正则与顺序逐字;
 //! logout-redirect 硬指纹复用 detect::logout_redirect_regex(同基线 LOGOUT_REDIRECT)。
 //! 分类枚举消费 sleepy_jw::draft::DiagCategory(jw 批已锁单点, 禁复制)。

@@ -11,6 +11,7 @@
 //! - JwDiagnosticSession.kt:69 sessionId = SimpleDateFormat("yyyyMMdd-HHmmss",
 //!   Locale.US).format(Date()); JwCaptureDump.kt:84-85 zipName =
 //!   "sleepy-jw-dump-{sessionId}.zip"。
+//!
 //! zip 条目逐字金像锁在 diag_dump.rs 单元测试(容器解析需 flate2,
 //! 集成测试不可见 crate 私有依赖, 先例 u11t PNG 同文件锁)。
 
