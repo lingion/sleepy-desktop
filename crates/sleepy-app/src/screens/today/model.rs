@@ -25,6 +25,7 @@ use sleepy_core::wakeup::compat::grammar::{java_parse_int, kotlin_trim};
 use crate::desktop::reminder::{
     course_date_for_date, current_week, semester_status, Clock, SemesterStatus,
 };
+use crate::render::strings::resolve_string;
 use crate::screens::schedule::conflict::{week_lane_rows, WeekLaneRow};
 use crate::widgets::models::WeekDisplayStatus;
 use crate::widgets::week_display::{courses_for_date, NearestBusyDayTrigger, WeekDisplayContext};
@@ -389,13 +390,17 @@ pub fn today_header(model: &TodayViewModel) -> TodayHeader {
     }
 }
 
-/// SectionHead 标题(:150): 最近有课日 / 今日课程 · 大(strings.xml:8)。
-pub fn section_title(model: &TodayViewModel) -> &'static str {
-    if model.showing_nearest_busy_day {
-        NEAREST_BUSY_DAY
+/// SectionHead 标题(TodayScreen.kt:149-150, 双栏右栏 CompactTodayPane :298-299):
+/// stringResource(if (showingNearestBusyDay) R.string.schedule_nearest_busy_day
+/// else R.string.widget_today_label)。经 render::strings 单点按 zh-CN 解析
+/// (values-zh-rCN/strings.xml:3 今日课程, :52 最近有课的一天), 不取 values 默认目录的回退文案。
+pub fn section_title(model: &TodayViewModel) -> String {
+    let key = if model.showing_nearest_busy_day {
+        "schedule_nearest_busy_day"
     } else {
-        "今日课程 · 大"
-    }
+        "widget_today_label"
+    };
+    resolve_string(key)
 }
 
 /// SectionHead action(:151): strings.xml:263 n_periods。

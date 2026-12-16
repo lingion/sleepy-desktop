@@ -481,7 +481,8 @@ fn header_texts_match_strings_xml_byte_for_byte() {
     assert_eq!("第 1 周", header.week_chip);
     assert_eq!("1 节课程", header.count_chip);
     assert_eq!("1 节课", section_action(model.courses.len()));
-    assert_eq!("今日课程 · 大", section_title(&model));
+    // SectionHead 标题(TodayScreen.kt:150)按 zh-CN 取 values-zh-rCN/strings.xml:3(2b)。
+    assert_eq!("今日课程", section_title(&model));
 }
 
 #[test]

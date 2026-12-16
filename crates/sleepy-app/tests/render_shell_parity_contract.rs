@@ -405,13 +405,16 @@ mod manage_page {
     }
 }
 
-// ==================== 2a 今日页课程卡宽度 ====================
+// ==================== 2a 今日页课程卡宽度与 2b 分段标题 ====================
 
 mod today_page {
     use super::*;
     use chrono::NaiveDate;
     use sleepy_app::render::pages::{show_today_page, TodayContainer};
-    use sleepy_app::screens::today::model::{build_today_view_model, TodayInput, TodayViewModel};
+    use sleepy_app::render::strings::resolve_string;
+    use sleepy_app::screens::today::model::{
+        build_today_view_model, section_title, TodayInput, TodayViewModel,
+    };
     use sleepy_app::theme::palette::light_scheme;
     use sleepy_core::model::{Course, TimeTable};
 
@@ -453,17 +456,28 @@ mod today_page {
         })
     }
 
-    /// 07:00 渲染, 早于第一节, 没有进行中描边; 返回全部课程卡矩形。
-    fn render_cards(pane: Rect, container: TodayContainer, m: &TodayViewModel) -> Vec<Rect> {
+    /// 07:00 渲染, 早于第一节, 没有进行中描边; 返回整页输出形状。
+    fn render_shapes(
+        pane: Rect,
+        container: TodayContainer,
+        m: &TodayViewModel,
+    ) -> Vec<ClippedShape> {
         let scheme = light_scheme();
         let now = NaiveDate::from_ymd_opt(2026, 12, 7)
             .unwrap()
             .and_hms_opt(7, 0, 0)
             .unwrap();
-        let shapes = run_in_pane(pane, |ui| {
+        run_in_pane(pane, |ui| {
             show_today_page(ui, &scheme, m, now, false, container, |_| COURSE_ARGB);
-        });
-        filled_rects(&shapes, egui::Color32::from_rgb(0x30, 0x3F, 0x9F))
+        })
+    }
+
+    /// 全部课程卡矩形(按固定课色底色取出)。
+    fn render_cards(pane: Rect, container: TodayContainer, m: &TodayViewModel) -> Vec<Rect> {
+        filled_rects(
+            &render_shapes(pane, container, m),
+            egui::Color32::from_rgb(0x30, 0x3F, 0x9F),
+        )
     }
 
     /// 单栏今日页(金像视口 412 宽)与双栏右栏(562 宽)两种容器。
@@ -532,6 +546,64 @@ mod today_page {
                 "两栏卡宽应相等且等于栏宽: 容器 {pane:?} {container:?} 卡 {cards:?}"
             );
         }
+    }
+
+    // ---------- 2b 今日页分段标题 ----------
+
+    /// 2b: TodayScreen.kt:149-151(双栏右栏 CompactTodayPane :298-301 同构)SectionHead 的标题是
+    /// stringResource(if (showingNearestBusyDay) R.string.schedule_nearest_busy_day
+    /// else R.string.widget_today_label)(:150, 右栏 :299)。金像夹具语言 zh-CN(targets.rs:733),
+    /// 解析到 values-zh-rCN: strings.xml:3 widget_today_label 为「今日课程」, :52
+    /// schedule_nearest_busy_day 为「最近有课的一天」。带尺寸后缀的那条只在 values 默认目录
+    /// (values/strings.xml:8), 是设备语言没有对应资源目录时的回退。
+    /// 不变量: 分段标题永远由这两个资源键经 render::strings 单点解析, 只随「最近有课日」状态
+    /// 变化, 永远不带「 · 」尺寸后缀。修复前不在最近有课日时返回默认目录的回退文案。
+    #[test]
+    fn today_section_title_resolves_zh_cn_resource_keys() {
+        let mut m = model(vec![course(1, 1, SHORT_NAME)]);
+        assert!(!m.showing_nearest_busy_day, "夹具应是今天");
+        let today = section_title(&m);
+        assert_eq!(today, resolve_string("widget_today_label"));
+        assert_eq!(today, "今日课程");
+        assert!(!today.contains(" · "), "标题不应带尺寸后缀: {today}");
+        m.showing_nearest_busy_day = true;
+        let nearest = section_title(&m);
+        assert_eq!(nearest, resolve_string("schedule_nearest_busy_day"));
+        assert_eq!(nearest, "最近有课的一天");
+    }
+
+    /// 2b 画面: 单栏与双栏右栏都把分段标题画成资源表文案, 右侧仍是 n_periods(:151)「2 节课」。
+    /// 不变量: 两种容器画出的标题永远相同, 都等于 widget_today_label 的 zh-CN 文案;
+    /// 修复前两种容器画的都是默认目录的回退文案。
+    #[test]
+    fn today_page_draws_resource_section_title_in_both_panes() {
+        let m = model(vec![course(1, 1, SHORT_NAME), course(2, 3, LONG_NAME)]);
+        let title = resolve_string("widget_today_label");
+        for (pane, container) in panes() {
+            let shapes = render_shapes(pane, container, &m);
+            assert!(
+                text_rect(&shapes, &title).is_some(),
+                "{container:?} 应画出分段标题「{title}」"
+            );
+            assert!(
+                text_rect(&shapes, "今日课程 · 大").is_none(),
+                "{container:?} 不应画出 values 默认目录的回退文案"
+            );
+            assert!(
+                text_rect(&shapes, "2 节课").is_some(),
+                "{container:?} 分段标题右侧应是「2 节课」"
+            );
+        }
+    }
+
+    /// 2b 源码扫描: 今日页模型不再内联 values 默认目录的回退文案(values/strings.xml:8)。
+    #[test]
+    fn today_model_source_does_not_inline_fallback_directory_label() {
+        let src = include_str!("../src/screens/today/model.rs");
+        assert!(
+            !src.contains("今日课程 · 大"),
+            "screens/today/model.rs 不应内联 values 默认目录的回退文案"
+        );
     }
 }
 

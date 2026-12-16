@@ -269,7 +269,7 @@ pub fn show_today_page(
                     }
                     // SectionHead(:150-152)。
                     ui.horizontal(|ui| {
-                        label(ui, section_title(model), 16.0, scheme.on_surface);
+                        label(ui, &section_title(model), 16.0, scheme.on_surface);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             label(
                                 ui,
