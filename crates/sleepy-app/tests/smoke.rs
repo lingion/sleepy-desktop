@@ -25,9 +25,21 @@ use std::sync::Arc;
 // 保证任何进程内至多一个 EventLoop (Linux gtk_coexist 同理受益)。
 const CHILD_ENV: &str = "SLEEPY_SMOKE_SCENE_CHILD";
 
+/// 数据目录修复: 冒烟子进程的数据根目录。每次 spawn 一个临时目录 (按进程号与序号
+/// 区分, 名字保持短, 照顾 unix socket 路径长度上限), 经 SLEEPY_DATA_DIR 注入, 不落
+/// 用户真实数据目录, 也不落工作目录; 子进程退出后清理。
+fn smoke_data_dir() -> std::path::PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("sleepy-smoke-data-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create smoke data dir");
+    dir
+}
+
 /// 父测试侧: spawn 自身 test 二进制执行单场景, 断言退出码与完成标记。
 fn run_scene_subprocess(scene_test: &str, marker: &str) {
     let exe = std::env::current_exe().expect("current_exe (test binary)");
+    let data_dir = smoke_data_dir();
     let out = std::process::Command::new(exe)
         .args([
             scene_test,
@@ -37,8 +49,13 @@ fn run_scene_subprocess(scene_test: &str, marker: &str) {
             "--test-threads=1",
         ])
         .env(CHILD_ENV, scene_test)
+        .env(
+            sleepy_app::desktop::platform::data_dir::DATA_DIR_ENV,
+            &data_dir,
+        )
         .output()
         .expect("spawn smoke scene child");
+    let _ = std::fs::remove_dir_all(&data_dir);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     println!("[smoke-child stdout]\n{stdout}");
