@@ -135,4 +135,18 @@ impl DataPaths {
     pub fn ensure_root(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.root)
     }
+
+    /// 启动装配用: 解析并建出根目录。解析不到, 或根目录能解析而建目录失败, 都为空;
+    /// 调用方据此让库、主偏好、WebDAV 文档与备份链偏好整体回落内存, 不崩启动
+    /// (建目录失败时偏好与库走同一条内存路, 两者状态一致)。
+    pub fn prepare(inputs: &DataDirInputs) -> Option<Self> {
+        let paths = Self::resolve(inputs)?;
+        paths.ensure_root().ok()?;
+        Some(paths)
+    }
+
+    /// 生产入口的 prepare: 按真实进程环境解析并建目录。只由 main() 调用。
+    pub fn prepare_from_process() -> Option<Self> {
+        Self::prepare(&DataDirInputs::from_process())
+    }
 }

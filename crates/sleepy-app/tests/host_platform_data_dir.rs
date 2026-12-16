@@ -2,7 +2,7 @@
 //!
 //! 解析是纯函数: 覆盖变量、每用户本地数据目录与可执行文件路径全部注入, 不读也不改
 //! 进程环境。夹具路径一律由 std::env::temp_dir 派生, 在 Windows、Linux、macOS 上都是
-//! 绝对路径; 只有 ensure_root 两条用例在临时目录下真实建目录, 结束即清理。
+//! 绝对路径; 只有 ensure_root 与 prepare 的用例在临时目录下真实建目录, 结束即清理。
 //! 各平台的每用户目录约定由 dirs::data_local_dir 提供, 按平台各锁一条,
 //! 只读进程环境, 在对应平台上运行 (本机 macOS, CI 的 Linux 与 Windows)。
 
@@ -218,6 +218,50 @@ fn ensure_root_reports_failure_so_callers_can_fall_back_to_memory() {
         paths.ensure_root().is_err(),
         "父路径是普通文件时建目录必须返回错误, 由调用方回落内存"
     );
+}
+
+#[test]
+fn prepare_creates_the_root_and_returns_its_paths() {
+    let scratch = Scratch::new("prepare");
+    let root = scratch.0.join("nested").join(APP_DIR_NAME);
+    let inputs = DataDirInputs {
+        override_dir: Some(root.clone().into_os_string()),
+        user_data_dir: None,
+        exe_path: None,
+    };
+    let paths = DataPaths::prepare(&inputs).expect("根目录能解析且能建出时不为空");
+    assert_eq!(paths.root(), root.as_path());
+    assert!(root.is_dir(), "prepare 之后根目录必须已经建出");
+}
+
+/// 根目录能解析而建目录失败时, 偏好与库走同一条内存路。
+#[test]
+fn prepare_is_none_when_the_root_resolves_but_cannot_be_created() {
+    let scratch = Scratch::new("prepare-blocked");
+    std::fs::create_dir_all(&scratch.0).expect("临时目录");
+    let blocker = scratch.0.join("plain-file");
+    std::fs::write(&blocker, b"x").expect("占位文件");
+    let inputs = DataDirInputs {
+        override_dir: Some(blocker.join("data").into_os_string()),
+        user_data_dir: None,
+        exe_path: None,
+    };
+    assert!(DataPaths::resolve(&inputs).is_some(), "前提: 根目录能解析");
+    assert_eq!(
+        DataPaths::prepare(&inputs),
+        None,
+        "建目录失败时必须为空, 由调用方整体回落内存"
+    );
+}
+
+#[test]
+fn prepare_is_none_when_nothing_resolves() {
+    let inputs = DataDirInputs {
+        override_dir: None,
+        user_data_dir: None,
+        exe_path: None,
+    };
+    assert_eq!(DataPaths::prepare(&inputs), None);
 }
 
 #[test]
