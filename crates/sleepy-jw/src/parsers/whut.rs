@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use scraper::{ElementRef, Html};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::bounds::EXPLICIT_SCHEDULE_RESOURCE_BOUND;
 use crate::course::Course;

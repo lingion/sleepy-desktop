@@ -188,10 +188,6 @@ pub(crate) fn regex(pattern: &str) -> fancy_regex::Regex {
     fancy_regex::Regex::new(&grammar::java_s(pattern)).expect("ported pattern compiles")
 }
 
-pub(crate) fn matches_entire(re: &fancy_regex::Regex, text: &str) -> bool {
-    re.is_match(text).unwrap_or(false)
-}
-
 /// Kotlin Regex.escape — quote every non-alphanumeric ASCII char.
 pub(crate) fn regex_escape(literal: &str) -> String {
     let mut out = String::new();

@@ -447,10 +447,6 @@ pub fn android_array(input: &str) -> Option<Vec<AndroidValue>> {
 /// nextCleanInternal/readEscapeCharacter 逐字节码对位, 复用既有 u/i 游标。
 /// 既有 JVM 口径方法零改动。
 impl Parser {
-    fn android_peek(&self) -> Option<u16> {
-        self.u.get(self.i).copied()
-    }
-
     /// JSONTokener.nextValue(字节码 :26-63)。
     fn android_value(&mut self) -> Option<AndroidValue> {
         let c = self.android_next_clean_internal()?;
@@ -1043,7 +1039,7 @@ fn parse_java_hex_float(s: &str) -> Option<f64> {
         }
         // 次正规: 重算 round/sticky 后右移, 指数域 = (-1023+1023)<<52 = 0。
         sticky |= round;
-        round = false;
+        // 直译时保留的 round = false; 紧接着就被下面重新赋值, 是死存储, 按 unused_assignments 删去。
         let bits_discarded: u32 = (53 - (exponent + 1075)) as u32;
         round = (significand & (1u64 << (bits_discarded - 1))) != 0;
         if bits_discarded > 1 {

@@ -3,10 +3,7 @@
 //! effectiveRowsForConfirm/suggestUniqueName/hydratedWith)。
 //! 预览与落库必须消费同一实现,预览显示的冲突 = 开关过滤的冲突。
 
-use std::sync::LazyLock;
-
 use chrono::NaiveTime;
-use fancy_regex::Regex;
 use indexmap::IndexMap;
 
 use sleepy_core::format::native_parser::ParseResult;

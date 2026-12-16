@@ -133,7 +133,7 @@ impl Dom {
     /// Jsoup Element.html(v): fragment 解析后把整棵 fragment 树并入,
     /// reparent body(或 fragment 根)的子节点到目标, 并入根保持孤儿。
     fn set_inner_html(&mut self, id: NodeId, fragment: &str) {
-        let mut frag = Html::parse_fragment(fragment);
+        let frag = Html::parse_fragment(fragment);
         {
             let mut node = self.html.tree.get_mut(id).expect("node");
             while let Some(mut child) = node.first_child() {

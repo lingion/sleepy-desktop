@@ -11,7 +11,6 @@ use super::common as c;
 
 pub fn generate(source: &str) -> Vec<Course> {
     let doc = Html::parse_document(source);
-    let root = doc.root_element();
     let table = c::select_first(&doc, "table#queryGrkb").or_else(|| c::select_first(&doc, "table"));
     let Some(table) = table else {
         return Vec::new();
