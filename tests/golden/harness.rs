@@ -59,12 +59,15 @@ fn capture_empty_frame_error_path_does_not_panic_on_unapplied_deltas() {
     // 字形纹理增量的 TexturesDelta 直接 drop, epaint debug_assert panic
     // (epaint-0.38.0 textures.rs:337 "Deltas need to be handled")。
     // 修复后 capture 全返回路径显式 clear, 本用例只应拿到 Err 不 panic。
+    // 前置目标换成宽 0 的 0x16 WeekGrid: 紧凑网格按安卓 WeekGridWidgetProvider.kt:228、
+    // :305-308 每帧先画整幅容器底, 24x16 已不是空帧(primitives=1); 宽 0 的窗口没有可见
+    // 面积, 实测 primitives 为 0、未应用的字形增量 set 为 1 条, 下面两条前置都成立。
     let target = GoldenTarget {
         id: "widget/regression_empty.png",
         family: GoldenFamily::Widget,
         theme: ThemeVariant::ClassicLight,
         widget_form: Some(targets::WidgetForm::WeekGrid),
-        width: 24,
+        width: 0,
         height: 16,
         seed: GOLDEN_SEED,
         tab: None,
