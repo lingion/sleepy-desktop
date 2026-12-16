@@ -41,10 +41,14 @@ fn weeks(mut c: Course, start_week: i32, end_week: i32, week_type: i32) -> Cours
 const DAY_NAMES: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 const TEMPLATE: &str = "%1$s 第%2$s节 %3$s 与「%4$s」冲突";
 
+/// 一条周次边界用例: (已存课程周次, 草稿课程周次, 期望的冲突周次文案, None 表示不冲突);
+/// 周次三元组依次为 (start_week, end_week, week_type)。
+type WeekRangeCase<'a> = ((i32, i32, i32), (i32, i32, i32), Option<&'a str>);
+
 // ===== week_range_boundaries_use_the_actual_conflict_reporter =====
 #[test]
 fn week_range_boundaries_use_the_actual_conflict_reporter() {
-    let cases: Vec<((i32, i32, i32), (i32, i32, i32), Option<&str>)> = vec![
+    let cases: Vec<WeekRangeCase<'_>> = vec![
         ((1, 5, 0), (6, 10, 0), None),
         ((1, 5, 0), (3, 8, 0), Some("第3-5周")),
         ((1, 5, 1), (2, 8, 2), None),

@@ -324,9 +324,12 @@ fn shell_source_wires_navigation_state_into_handler_and_rebuild() {
 
 // ══ shell.rs 生产适配器契约 (通道/定时器/capture/cookie 缺省; 零真实 WebView) ══
 
+/// 定时器登记的一项延时任务: (延时, 到期执行的闭包)。
+type DelayedTask = (Duration, Box<dyn FnOnce() + Send + 'static>);
+
 #[derive(Default)]
 struct ManualTimer {
-    tasks: Mutex<Vec<(Duration, Box<dyn FnOnce() + Send + 'static>)>>,
+    tasks: Mutex<Vec<DelayedTask>>,
 }
 
 impl ViewportTimer for ManualTimer {

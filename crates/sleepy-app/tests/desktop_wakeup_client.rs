@@ -23,13 +23,16 @@ fn five_segments() -> String {
     .to_string()
 }
 
+/// 一次 post_form 调用的记录: (url, body, headers)。
+type RecordedCall = (String, String, Vec<(String, String)>);
+
 /// 按 vendor 协议构造两段合法响应的假 transport, 记录请求序与头部。
 struct FakeTransport {
     antispam_status: u16,
     antispam_text: String,
     share_status: u16,
     share_text: String,
-    calls: std::cell::RefCell<Vec<(String, String, Vec<(String, String)>)>>,
+    calls: std::cell::RefCell<Vec<RecordedCall>>,
 }
 
 impl FakeTransport {

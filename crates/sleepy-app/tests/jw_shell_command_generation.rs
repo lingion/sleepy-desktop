@@ -22,9 +22,12 @@ use sleepy_app::jw_login::shell::{
     flush_before_rebuild, GatedChannelViewportScheduler, LoginShellCommand, ShellCommandSink,
 };
 
+/// 定时器登记的一项延时任务: (延时, 到期执行的闭包)。
+type DelayedTask = (Duration, Box<dyn FnOnce() + Send + 'static>);
+
 #[derive(Default)]
 struct ManualTimer {
-    tasks: Mutex<Vec<(Duration, Box<dyn FnOnce() + Send + 'static>)>>,
+    tasks: Mutex<Vec<DelayedTask>>,
 }
 
 impl ViewportTimer for ManualTimer {
