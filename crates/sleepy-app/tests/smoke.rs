@@ -25,21 +25,62 @@ use std::sync::Arc;
 // 保证任何进程内至多一个 EventLoop (Linux gtk_coexist 同理受益)。
 const CHILD_ENV: &str = "SLEEPY_SMOKE_SCENE_CHILD";
 
-/// 数据目录修复: 冒烟子进程的数据根目录。每次 spawn 一个临时目录 (按进程号与序号
-/// 区分, 名字保持短, 照顾 unix socket 路径长度上限), 经 SLEEPY_DATA_DIR 注入, 不落
-/// 用户真实数据目录, 也不落工作目录; 子进程退出后清理。
-fn smoke_data_dir() -> std::path::PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("sleepy-smoke-data-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create smoke data dir");
-    dir
+/// 数据目录修复: 冒烟子进程的数据根目录守卫。每次 spawn 建一个临时目录 (按进程号与
+/// 序号区分, 名字保持短, 照顾 unix socket 路径长度上限), 经 SLEEPY_DATA_DIR 注入, 不落
+/// 用户真实数据目录, 也不落工作目录。守卫离开作用域即删除目录, spawn 失败触发 panic
+/// 展开时同样清理, 不留残留。
+struct SmokeDataDir(std::path::PathBuf);
+
+impl SmokeDataDir {
+    fn create() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("sleepy-smoke-data-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create smoke data dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for SmokeDataDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 守卫正常离开作用域后目录即被删除。纯文件系统用例, 不建窗口, 不 #[ignore]。
+#[test]
+fn smoke_data_dir_guard_removes_the_directory_when_dropped() {
+    let guard = SmokeDataDir::create();
+    let dir = guard.path().to_path_buf();
+    assert!(dir.is_dir(), "守卫创建后 {dir:?} 应存在");
+    drop(guard);
+    assert!(!dir.exists(), "守卫释放后 {dir:?} 仍残留");
+}
+
+/// spawn 失败触发 panic 时, 展开过程中守卫照样删除目录。
+/// 纯文件系统用例, 不建窗口, 不 #[ignore]。
+#[test]
+fn smoke_data_dir_guard_removes_the_directory_when_the_spawn_panics() {
+    let mut created = None;
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let guard = SmokeDataDir::create();
+        created = Some(guard.path().to_path_buf());
+        panic!("模拟 spawn smoke scene child 失败");
+    }));
+    assert!(unwound.is_err(), "闭包应以 panic 结束");
+    let dir = created.expect("守卫已建出目录");
+    assert!(!dir.exists(), "panic 展开后 {dir:?} 仍残留");
 }
 
 /// 父测试侧: spawn 自身 test 二进制执行单场景, 断言退出码与完成标记。
 fn run_scene_subprocess(scene_test: &str, marker: &str) {
     let exe = std::env::current_exe().expect("current_exe (test binary)");
-    let data_dir = smoke_data_dir();
+    let data_dir = SmokeDataDir::create();
     let out = std::process::Command::new(exe)
         .args([
             scene_test,
@@ -51,11 +92,11 @@ fn run_scene_subprocess(scene_test: &str, marker: &str) {
         .env(CHILD_ENV, scene_test)
         .env(
             sleepy_app::desktop::platform::data_dir::DATA_DIR_ENV,
-            &data_dir,
+            data_dir.path(),
         )
         .output()
         .expect("spawn smoke scene child");
-    let _ = std::fs::remove_dir_all(&data_dir);
+    drop(data_dir);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     println!("[smoke-child stdout]\n{stdout}");
