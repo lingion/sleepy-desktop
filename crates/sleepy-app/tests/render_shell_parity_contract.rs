@@ -613,7 +613,7 @@ mod mine_page {
     use super::*;
     use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
     use sleepy_app::render::settings::show_mine_page;
-    use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput};
+    use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
     use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
 
@@ -814,6 +814,177 @@ mod mine_page {
                 "{} 箭头 {arrow:?} 应在前导图标右侧",
                 icon.name
             );
+        }
+    }
+
+    // ---------- 3a 统计卡 ----------
+
+    /// 统计卡三列的数值与标签。数值取互不相同的 2、10、1, 便于按文字找到每一列。
+    const STAT_VALUES: [&str; 3] = ["2", "10", "1"];
+    const STAT_LABELS: [&str; 3] = ["课表数", "课程数", "作息表数"];
+
+    /// 412 宽单栏里画整页我的页, 统计卡依次是课表 2、课程 10(去重后)、作息表 1。
+    fn render_mine_stats(scheme: &WakeUpColorScheme, style: SettingsStyle) -> Vec<ClippedShape> {
+        let view = build_mine_view_model(&MineInput {
+            liquid_glass: style.liquid_glass,
+            table_count: 2,
+            courses: (0..10)
+                .map(|i| MineCourse {
+                    course_name: format!("课程{i}"),
+                    group_id: i,
+                })
+                .collect(),
+            period_table_count: 1,
+            ..MineInput::default()
+        });
+        let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 1180.0));
+        run_in_pane(pane, |ui| {
+            let _ = show_mine_page(ui, scheme, style, &view);
+        })
+    }
+
+    /// 统计卡的两条 VerticalDivider(MineScreen.kt:272-284: height 36、width 1), 自左向右。
+    fn stat_dividers(shapes: &[ClippedShape]) -> Vec<Rect> {
+        let mut dividers: Vec<Rect> = shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Rect(r)
+                    if (r.rect.width() - 1.0).abs() < 0.01
+                        && (r.rect.height() - 36.0).abs() < 0.01 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        dividers.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        dividers
+    }
+
+    /// 统计卡: 包住第一列数值的那张 surfaceContainer 卡(MineScreen.kt:266)。
+    fn stats_card(shapes: &[ClippedShape], scheme: &WakeUpColorScheme) -> Rect {
+        let value = text_rect(shapes, STAT_VALUES[0]).expect("统计卡第一列数值");
+        filled_rects(shapes, scheme.surface_container)
+            .into_iter()
+            .find(|r| r.contains_rect(value))
+            .expect("包住数值的统计卡")
+    }
+
+    fn stat_texts(shapes: &[ClippedShape], style: SettingsStyle) -> (Vec<Rect>, Vec<Rect>) {
+        let find =
+            |t: &&str| text_rect(shapes, t).unwrap_or_else(|| panic!("{style:?} 统计卡缺文字 {t}"));
+        (
+            STAT_VALUES.iter().map(find).collect(),
+            STAT_LABELS.iter().map(find).collect(),
+        )
+    }
+
+    /// 3a 统计卡纵向: MineScreen.kt:262-270 StatsCard 是 Row(verticalAlignment =
+    /// Alignment.CenterVertically), padding(vertical = Spacing.md 16); 子项依次为 StatItem、
+    /// VerticalDivider(36 高)、StatItem、VerticalDivider、StatItem(:271-285)。StatItem(:290-310)
+    /// 是数值 headlineSmall 与标签 labelMedium 的 Column, spacedBy(Spacing.xxs 4),
+    /// padding(horizontal = Spacing.sm 12, vertical = Spacing.xxs 4)(Theme.kt:409、:411、:412)。
+    /// 不变量: 三列数值永远在同一水平线上, 三列标签也在同一水平线上; 每列(数值顶到标签底)与两条
+    /// 分隔线永远以整行的垂直中线为中心; 卡高永远是上下内边距各 16 加最高子项的高。
+    /// 修复前 ui.horizontal 边放边长, 第 2、3 列逐列下移(金像约 21 与 11 像素), 成阶梯状。
+    #[test]
+    fn mine_stats_items_and_dividers_share_row_center_line() {
+        let scheme = light_scheme();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine_stats(&scheme, style);
+            let (values, labels) = stat_texts(&shapes, style);
+            let dividers = stat_dividers(&shapes);
+            assert_eq!(
+                dividers.len(),
+                2,
+                "{style:?} 统计卡两条分隔线: {dividers:?}"
+            );
+            let center = dividers[0].center().y;
+            assert!(
+                (dividers[1].center().y - center).abs() < 0.5,
+                "{style:?} 两条分隔线应同一中线: {dividers:?}"
+            );
+            for (k, (v, l)) in values.iter().zip(&labels).enumerate() {
+                assert!(
+                    (v.center().y - values[0].center().y).abs() < 0.5,
+                    "{style:?} 第 {} 列数值 {v:?} 应与第 1 列 {:?} 在同一水平线",
+                    k + 1,
+                    values[0]
+                );
+                assert!(
+                    (l.center().y - labels[0].center().y).abs() < 0.5,
+                    "{style:?} 第 {} 列标签 {l:?} 应与第 1 列 {:?} 在同一水平线",
+                    k + 1,
+                    labels[0]
+                );
+                let block = (v.min.y + l.max.y) / 2.0;
+                assert!(
+                    (block - center).abs() < 0.5,
+                    "{style:?} 第 {} 列中线 {block} 应在整行中线 {center}",
+                    k + 1
+                );
+            }
+            let card = stats_card(&shapes, &scheme);
+            let item_h = 4.0 + values[0].height() + 4.0 + labels[0].height() + 4.0;
+            let want_h = 16.0 + item_h.max(36.0) + 16.0;
+            assert!(
+                (card.height() - want_h).abs() < 0.5,
+                "{style:?} 统计卡高 {} 应为 {want_h}: {card:?}",
+                card.height()
+            );
+        }
+    }
+
+    /// 3a 统计卡横向: StatsCard(MineScreen.kt:262-268)是 fillMaxWidth 的 Row,
+    /// padding(horizontal = Spacing.xs 8)(Theme.kt:410), horizontalArrangement =
+    /// Arrangement.SpaceEvenly; 页面 LazyColumn 的 contentPadding 左右为 SettingsLayout.pageInset 16
+    /// (:121-123)。SpaceEvenly 把行内剩余宽平均分成子项数加一份, 放在首个子项之前、相邻子项之间
+    /// 和最后一个子项之后。StatItem 宽是数值与标签中较宽者加左右 Spacing.sm 12(:298), 两段文字
+    /// 水平居中(:293)。
+    /// 不变量: 412 宽单栏里统计卡永远是 x 16 到 396; 卡内六段空白永远等宽; 每列数值与标签永远在
+    /// 同一竖直中线上。修复前列宽按可用宽除以 3 计算, 没扣两条分隔线与默认间距, 卡右缘到 430
+    /// 左右, 越出视口。
+    #[test]
+    fn mine_stats_row_spaces_items_evenly_inside_page_inset() {
+        let scheme = light_scheme();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine_stats(&scheme, style);
+            let card = stats_card(&shapes, &scheme);
+            assert!(
+                (card.min.x - 16.0).abs() < 0.01 && (card.max.x - 396.0).abs() < 0.01,
+                "{style:?} 统计卡 {card:?} 应为 x 16 到 396"
+            );
+            let (values, labels) = stat_texts(&shapes, style);
+            let dividers = stat_dividers(&shapes);
+            assert_eq!(
+                dividers.len(),
+                2,
+                "{style:?} 统计卡两条分隔线: {dividers:?}"
+            );
+            let mut edges = vec![card.min.x + 8.0];
+            for (k, (v, l)) in values.iter().zip(&labels).enumerate() {
+                assert!(
+                    (v.center().x - l.center().x).abs() < 0.5,
+                    "{style:?} 第 {} 列数值 {v:?} 与标签 {l:?} 应同一竖直中线",
+                    k + 1
+                );
+                let half = (v.width().max(l.width()) + 24.0) / 2.0;
+                edges.push(l.center().x - half);
+                edges.push(l.center().x + half);
+                if let Some(d) = dividers.get(k) {
+                    edges.push(d.min.x);
+                    edges.push(d.max.x);
+                }
+            }
+            edges.push(card.max.x - 8.0);
+            let gaps: Vec<f32> = edges.chunks(2).map(|p| p[1] - p[0]).collect();
+            assert_eq!(gaps.len(), 6, "{style:?} 五个子项应有六段空白: {edges:?}");
+            for g in &gaps {
+                assert!(
+                    *g > 0.0 && (g - gaps[0]).abs() < 0.5,
+                    "{style:?} 六段空白应等宽且为正: {gaps:?}"
+                );
+            }
         }
     }
 }

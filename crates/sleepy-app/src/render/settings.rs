@@ -26,7 +26,7 @@
 use egui::Color32;
 
 use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
-use crate::screens::mine::model::{MineIcon, MineRoute, MineViewModel};
+use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
     section_top_pad, SettingsStyle, CARD_GAP_DP, SECTION_GAP_DP,
@@ -132,6 +132,31 @@ pub fn stat_divider_height() -> f32 {
     36.0
 }
 
+/// StatsCard 竖分隔线宽(MineScreen.kt:275、:282): 1dp。
+const STAT_DIVIDER_WIDTH_DP: f32 = 1.0;
+/// StatItem 内边距(MineScreen.kt:298): 水平 Spacing.sm 12, 垂直 Spacing.xxs 4(Theme.kt:411、:409)。
+const STAT_ITEM_PADDING_H_DP: f32 = 12.0;
+const STAT_ITEM_PADDING_V_DP: f32 = 4.0;
+/// StatItem 数值与标签的间距 spacedBy(Spacing.xxs 4)(MineScreen.kt:294)。
+const STAT_ITEM_GAP_DP: f32 = 4.0;
+
+/// Arrangement.SpaceEvenly(StatsCard, MineScreen.kt:268): 把行内剩余宽平均分成子项数加一份,
+/// 放在首个子项之前、相邻子项之间和最后一个子项之后; 返回各子项左缘相对行左缘的偏移。
+/// 子项总宽超过行宽时间隙取 0, 子项从行左缘起依次排开。
+fn space_evenly_offsets(total: f32, widths: &[f32]) -> Vec<f32> {
+    let used: f32 = widths.iter().sum();
+    let gap = ((total - used) / (widths.len() as f32 + 1.0)).max(0.0);
+    let mut x = gap;
+    widths
+        .iter()
+        .map(|w| {
+            let at = x;
+            x += w + gap;
+            at
+        })
+        .collect()
+}
+
 /// separatorColor(:120-124): glasmio = LocalGlassColors.separator
 /// (Glasmio v0.1.4 GlassTokens.kt:186 真值, light 0xFFE6E6E6 / dark 0x2BFFFFFF;
 /// SettingsGlassColors.kt:147 保留 Glasmio 原值), classic = outlineVariant@hairline。
@@ -163,6 +188,108 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
     let text = crate::render::strings::resolve_string(text);
     let job = egui::text::LayoutJob::single_section(text, format);
     ui.add(egui::Label::new(job));
+}
+
+/// styled_label 的量测版: 同样经 resolve_string 单点解析, 排成不换行的 galley,
+/// 供要先量尺寸、再按位置摆放的统计卡使用。
+fn styled_galley(
+    ui: &egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut format = text_format(token);
+    format.color = color;
+    let text = crate::render::strings::resolve_string(text);
+    ui.painter()
+        .layout_job(egui::text::LayoutJob::single_section(text, format))
+}
+
+/// StatsCard 的 Row 内容(MineScreen.kt:262-286): StatItem、VerticalDivider、StatItem、
+/// VerticalDivider、StatItem。先量出每个子项, 再一次占下整行(宽为卡内宽, 高为最高子项的高),
+/// 按 SpaceEvenly 横向摆放, 按 CenterVertically 在整行高度内居中; 不用 ui.horizontal 边放边长。
+fn show_mine_stats_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    stats: &[MineStat],
+) -> Option<SettingsAction> {
+    // StatItem(:290-310): 数值 headlineSmall primary, 标签 labelMedium onSurfaceVariant,
+    // spacedBy(xxs 4), padding(horizontal = sm 12, vertical = xxs 4), 两段文字水平居中(:293)。
+    let items: Vec<_> = stats
+        .iter()
+        .map(|stat| {
+            let value = styled_galley(
+                ui,
+                &stat.value,
+                TypeToken::HeadlineSmall,
+                stat_item_value_color(scheme),
+            );
+            let label = styled_galley(
+                ui,
+                &stat.label,
+                TypeToken::LabelMedium,
+                scheme.on_surface_variant,
+            );
+            let size = egui::vec2(
+                value.size().x.max(label.size().x) + 2.0 * STAT_ITEM_PADDING_H_DP,
+                value.size().y + STAT_ITEM_GAP_DP + label.size().y + 2.0 * STAT_ITEM_PADDING_V_DP,
+            );
+            (value, label, size)
+        })
+        .collect();
+    // 子项依次为 StatItem 与 VerticalDivider 交替(:271-285): 第 k 个 StatItem 在第 2k 格,
+    // 它前面的分隔线在第 2k-1 格。
+    let divider = egui::vec2(STAT_DIVIDER_WIDTH_DP, stat_divider_height());
+    let mut sizes = Vec::with_capacity(items.len() * 2);
+    for (index, (_, _, size)) in items.iter().enumerate() {
+        if index > 0 {
+            sizes.push(divider);
+        }
+        sizes.push(*size);
+    }
+    let row_height = sizes.iter().map(|s| s.y).fold(0.0, f32::max);
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_height),
+        egui::Sense::hover(),
+    );
+    let widths: Vec<f32> = sizes.iter().map(|s| s.x).collect();
+    let offsets = space_evenly_offsets(row.width(), &widths);
+    // CenterVertically(:269): 每个子项在整行高度内居中。
+    let slot = |index: usize| {
+        let size = sizes[index];
+        egui::Rect::from_min_size(
+            egui::pos2(row.left() + offsets[index], row.center().y - size.y / 2.0),
+            size,
+        )
+    };
+    let separator = mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode);
+    let mut action = None;
+    for (index, (value, label, _)) in items.into_iter().enumerate() {
+        if index > 0 {
+            ui.painter()
+                .rect_filled(slot(2 * index - 1), 0.0, separator);
+        }
+        let item = slot(2 * index);
+        let value_top = item.top() + STAT_ITEM_PADDING_V_DP;
+        let label_top = value_top + value.size().y + STAT_ITEM_GAP_DP;
+        let value_pos = egui::pos2(item.center().x - value.size().x / 2.0, value_top);
+        let label_pos = egui::pos2(item.center().x - label.size().x / 2.0, label_top);
+        ui.painter().galley(value_pos, value, Color32::TRANSPARENT);
+        ui.painter().galley(label_pos, label, Color32::TRANSPARENT);
+        // StatItem 整块可点(:296-297 clip + noRippleClickable 在 padding 之外)。
+        if ui
+            .interact(
+                item,
+                ui.scope_id().with(("mine_stat", index)),
+                egui::Sense::click(),
+            )
+            .clicked()
+        {
+            action = Some(stats[index].route);
+        }
+    }
+    action
 }
 
 /// mine 入口行帧动作: 路由目标。
@@ -336,63 +463,16 @@ pub fn show_mine_page(
                     scheme.on_surface_variant,
                 );
             });
-            // StatsCard(:272-296): groupShape 圆角, vertical 16 / horizontal 8。
+            // StatsCard(:251-287): groupShape 圆角 surfaceContainer, fillMaxWidth,
+            // padding(vertical = md 16, horizontal = xs 8); 行内排布见 show_mine_stats_row。
             egui::Frame::new()
                 .fill(scheme.surface_container)
                 .corner_radius(group_corner_dp(style))
                 .inner_margin(egui::Margin::symmetric(8, 16))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let cell_width = ui.available_width() / 3.0;
-                        for (index, stat) in view.stats.iter().enumerate() {
-                            if index > 0 {
-                                let (rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(1.0, stat_divider_height()),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().rect_filled(
-                                    rect,
-                                    0.0,
-                                    mine_separator_color(
-                                        scheme,
-                                        style,
-                                        ui.ctx().global_style().visuals.dark_mode,
-                                    ),
-                                );
-                            }
-                            let response = ui
-                                .allocate_ui_with_layout(
-                                    egui::vec2(cell_width, 0.0),
-                                    egui::Layout::top_down(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.y = 4.0;
-                                        styled_label(
-                                            ui,
-                                            &stat.value,
-                                            TypeToken::HeadlineSmall,
-                                            stat_item_value_color(scheme),
-                                        );
-                                        styled_label(
-                                            ui,
-                                            &stat.label,
-                                            TypeToken::LabelMedium,
-                                            scheme.on_surface_variant,
-                                        );
-                                    },
-                                )
-                                .response;
-                            if ui
-                                .interact(
-                                    response.rect,
-                                    ui.scope_id().with(("mine_stat", index)),
-                                    egui::Sense::click(),
-                                )
-                                .clicked()
-                            {
-                                action = Some(stat.route);
-                            }
-                        }
-                    });
+                    if let Some(route) = show_mine_stats_row(ui, scheme, style, &view.stats) {
+                        action = Some(route);
+                    }
                 });
             // 分组卡(:159-227): classic headerGap 8 / glasmio 无间距(:364-382)。
             for (index, section) in view.sections.iter().enumerate() {
