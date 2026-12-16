@@ -296,13 +296,26 @@ pub fn show_today_page(
                             }
                         } else {
                             ui.horizontal(|ui| {
+                                // 2a 冲突分栏: Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(
+                                // laneGap = 6.dp))(TodayScreen.kt:169-172, 双栏右栏 :314-320),
+                                // 第二栏起先放 0.5dp 细竖线(:175-185), 每栏 Modifier.weight(1f)
+                                // (:187-188)。egui 横排默认项距是 8, 这里按 laneGap 设成 6, 并把
+                                // 每条竖线两侧的两个间距和竖线宽一起扣掉: 各栏等宽, 合起来正好
+                                // 占满列宽, 卡片撑满栏宽后不越出右内边距。
+                                const LANE_GAP: f32 = 6.0;
+                                const LANE_DIVIDER_WIDTH: f32 = 0.5;
+                                ui.spacing_mut().item_spacing.x = LANE_GAP;
+                                let dividers = row.lane_count as f32 - 1.0;
                                 let lane_width = (ui.available_width()
-                                    - 6.0 * (row.lane_count as f32 - 1.0))
+                                    - dividers * (2.0 * LANE_GAP + LANE_DIVIDER_WIDTH))
                                     / row.lane_count as f32;
                                 for lane in 0..row.lane_count {
                                     if lane > 0 {
                                         let (rect, _) = ui.allocate_exact_size(
-                                            Vec2::new(0.5, ui.available_height().max(1.0)),
+                                            Vec2::new(
+                                                LANE_DIVIDER_WIDTH,
+                                                ui.available_height().max(1.0),
+                                            ),
                                             Sense::hover(),
                                         );
                                         ui.painter().rect_filled(
@@ -395,6 +408,10 @@ fn today_card(
         .corner_radius(corner)
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
+            // 2a: 根 Row 是 Modifier.fillMaxWidth()(TodayScreen.kt:583-585), 卡宽永远
+            // 等于所在列宽(单栏、双栏右栏与冲突分栏的栏), 不随课名长短收缩;
+            // egui Frame 默认按内容收缩, 这里把内容最小宽设为可用宽。
+            ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.allocate_ui_with_layout(

@@ -405,6 +405,136 @@ mod manage_page {
     }
 }
 
+// ==================== 2a 今日页课程卡宽度 ====================
+
+mod today_page {
+    use super::*;
+    use chrono::NaiveDate;
+    use sleepy_app::render::pages::{show_today_page, TodayContainer};
+    use sleepy_app::screens::today::model::{build_today_view_model, TodayInput, TodayViewModel};
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::{Course, TimeTable};
+
+    /// 课色固定, 卡片按这一底色从形状里取出。
+    const COURSE_ARGB: u32 = 0xFF30_3F9F;
+    const SHORT_NAME: &str = "数学";
+    const LONG_NAME: &str = "海洋科学导论与海洋技术综合实验实践";
+
+    fn course(id: i64, start_node: i32, name: &str) -> Course {
+        Course {
+            id,
+            day: 1,
+            start_node,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            course_name: name.to_owned(),
+            teacher: "张三".to_owned(),
+            room: "A101".to_owned(),
+            ..Course::default()
+        }
+    }
+
+    /// 2026-12-07 是周一, 学期第 14 周(与 render_today_name_wrap.rs 同一夹具)。
+    fn model(courses: Vec<Course>) -> TodayViewModel {
+        build_today_view_model(&TodayInput {
+            today: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            current_table: Some(TimeTable {
+                id: 1,
+                name: "大三上".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            }),
+            current_week: 14,
+            courses,
+            time_json: Some(sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned()),
+            ..TodayInput::default()
+        })
+    }
+
+    /// 07:00 渲染, 早于第一节, 没有进行中描边; 返回全部课程卡矩形。
+    fn render_cards(pane: Rect, container: TodayContainer, m: &TodayViewModel) -> Vec<Rect> {
+        let scheme = light_scheme();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(7, 0, 0)
+            .unwrap();
+        let shapes = run_in_pane(pane, |ui| {
+            show_today_page(ui, &scheme, m, now, false, container, |_| COURSE_ARGB);
+        });
+        filled_rects(&shapes, egui::Color32::from_rgb(0x30, 0x3F, 0x9F))
+    }
+
+    /// 单栏今日页(金像视口 412 宽)与双栏右栏(562 宽)两种容器。
+    fn panes() -> [(Rect, TodayContainer); 2] {
+        [
+            (single_pane(), TodayContainer::FullPage { nav_extra: 0.0 }),
+            (dual_right_pane(), TodayContainer::Compact),
+        ]
+    }
+
+    /// 2a: TodayScreen.kt:583-589 TodayCourseCard 根 Row 用 Modifier.fillMaxWidth(),
+    /// :614 课名列 Column(Modifier.weight(1f)); 单栏外层 :115-122 LazyColumn
+    /// contentPadding 16, 双栏右栏 CompactTodayPane :271-276 水平 16, 同一个卡片组件。
+    /// 不变量: 每张卡左缘永远是容器左缘加 16, 右缘永远是容器右缘减 16,
+    /// 卡宽每次都不随课名长短变化。
+    #[test]
+    fn today_cards_fill_container_width_minus_32_regardless_of_name() {
+        for (pane, container) in panes() {
+            let m = model(vec![course(1, 1, SHORT_NAME), course(2, 3, LONG_NAME)]);
+            assert!(
+                m.rows.iter().all(|r| r.lane_count <= 1),
+                "夹具应没有冲突分栏"
+            );
+            let cards = render_cards(pane, container, &m);
+            assert_eq!(cards.len(), 2, "两门课应画两张卡: {cards:?}");
+            for card in cards {
+                assert!(
+                    (card.left() - (pane.left() + 16.0)).abs() < 0.5
+                        && (card.right() - (pane.right() - 16.0)).abs() < 0.5,
+                    "卡应占满列宽: 容器 {pane:?} {container:?} 卡 {card:?}"
+                );
+            }
+        }
+    }
+
+    /// 2a 冲突分栏: TodayScreen.kt:169-172(双栏右栏 :314-320 同构)是
+    /// Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(laneGap = 6.dp)),
+    /// 第二栏起先放一条 0.5dp 细竖线(:175-185, 右栏 :326-327), 每栏是
+    /// Column(Modifier.weight(1f))(:187-188, 右栏 :335), 栏内仍是 fillMaxWidth 的
+    /// TodayCourseCard。
+    /// 不变量: 冲突行里每张卡宽永远等于所在栏宽, 同一行各栏等宽; 第一栏卡左缘永远是
+    /// 容器左缘加 16, 最后一栏卡右缘永远是容器右缘减 16; 相邻两栏卡的间距永远是
+    /// 6 + 0.5 + 6; 卡宽不随课名长短变化。
+    #[test]
+    fn today_conflict_lane_cards_fill_lane_width_regardless_of_name() {
+        for (pane, container) in panes() {
+            let m = model(vec![course(1, 1, SHORT_NAME), course(2, 1, LONG_NAME)]);
+            assert!(m.rows.iter().any(|r| r.lane_count == 2), "夹具应是两栏冲突");
+            let mut cards = render_cards(pane, container, &m);
+            cards.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            assert_eq!(cards.len(), 2, "两栏应画两张卡: {cards:?}");
+            assert!(
+                (cards[0].left() - (pane.left() + 16.0)).abs() < 0.5,
+                "第一栏卡左缘应为容器左缘加 16: 容器 {pane:?} 卡 {cards:?}"
+            );
+            assert!(
+                (cards[1].right() - (pane.right() - 16.0)).abs() < 0.5,
+                "最后一栏卡右缘应为容器右缘减 16: 容器 {pane:?} {container:?} 卡 {cards:?}"
+            );
+            assert!(
+                (cards[1].left() - cards[0].right() - 12.5).abs() < 0.5,
+                "相邻两栏卡间距应为 6 + 0.5 + 6: 容器 {pane:?} {container:?} 卡 {cards:?}"
+            );
+            assert!(
+                (cards[0].width() - cards[1].width()).abs() < 0.5,
+                "两栏卡宽应相等且等于栏宽: 容器 {pane:?} {container:?} 卡 {cards:?}"
+            );
+        }
+    }
+}
+
 // ==================== 3b 我的页入口图标 ====================
 
 mod mine_page {
