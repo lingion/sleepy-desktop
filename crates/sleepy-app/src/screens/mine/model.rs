@@ -12,7 +12,8 @@
 //!
 //! 上游单点: Kotlin isBlank/trim 一律走 sleepy_core::format (wakeup::compat::grammar)。
 //! 文案真源: values-zh-rCN/strings.xml + settings_core.xml + schedule_settings_strings.xml。
-//! 移植边界: Compose 渲染/图标绘制/导航栈不移植; 入口以 route 枚举+has_icon/show_disclosure 表达。
+//! 移植边界: Compose 渲染/导航栈不移植; 入口以 route 枚举+has_icon/icon/show_disclosure 表达,
+//! icon 是 :167-238 各入口声明的 Material 符号(MineIcon), 渲染层按主题取 Filled 或 Outlined 图形。
 //! 缺陷保留: start_view 未知值回落网格、language 未知值回落简体中文均按基线 else 分支保留。
 
 use std::collections::HashSet;
@@ -35,6 +36,52 @@ pub enum MineRoute {
     About,
 }
 
+/// 入口图标符号 (MineScreen.kt:167-238 每个 SettingsItem 的 icon)。
+/// 身份不随主题变化; 变体按 isLiquidGlass 取 Icons.Filled, 否则 Icons.Outlined。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MineIcon {
+    /// :167 外观与主题。
+    Palette,
+    /// :174 课表设置。
+    ViewWeek,
+    /// :191 提醒。
+    Notifications,
+    /// :198 节假日与调休。
+    DateRange,
+    /// :203 小组件。
+    Widgets,
+    /// :219 通用。
+    Tune,
+    /// :226 备份与恢复。
+    SaveAlt,
+    /// :238 关于。
+    Info,
+}
+
+impl MineIcon {
+    /// assets/icons/icons_data.rs 的常量名: 液态玻璃取 *_FILLED, 否则 *_OUTLINED。
+    pub const fn asset_name(self, liquid_glass: bool) -> &'static str {
+        match (self, liquid_glass) {
+            (Self::Palette, true) => "PALETTE_FILLED",
+            (Self::Palette, false) => "PALETTE_OUTLINED",
+            (Self::ViewWeek, true) => "VIEW_WEEK_FILLED",
+            (Self::ViewWeek, false) => "VIEW_WEEK_OUTLINED",
+            (Self::Notifications, true) => "NOTIFICATIONS_FILLED",
+            (Self::Notifications, false) => "NOTIFICATIONS_OUTLINED",
+            (Self::DateRange, true) => "DATE_RANGE_FILLED",
+            (Self::DateRange, false) => "DATE_RANGE_OUTLINED",
+            (Self::Widgets, true) => "WIDGETS_FILLED",
+            (Self::Widgets, false) => "WIDGETS_OUTLINED",
+            (Self::Tune, true) => "TUNE_FILLED",
+            (Self::Tune, false) => "TUNE_OUTLINED",
+            (Self::SaveAlt, true) => "SAVE_ALT_FILLED",
+            (Self::SaveAlt, false) => "SAVE_ALT_OUTLINED",
+            (Self::Info, true) => "INFO_FILLED",
+            (Self::Info, false) => "INFO_OUTLINED",
+        }
+    }
+}
+
 /// 速览卡单列。
 #[derive(Debug, Clone, PartialEq)]
 pub struct MineStat {
@@ -53,6 +100,8 @@ pub struct MineEntry {
     pub show_top_separator: bool,
     /// MineScreen.kt:317-345: 行恒带前置图标 (mine-entry-icon)。
     pub has_icon: bool,
+    /// 前置图标符号 (MineScreen.kt:167-238)。
+    pub icon: MineIcon,
     /// 入口行恒 disclosure (settings-disclosure)。
     pub show_disclosure: bool,
 }
@@ -73,6 +122,8 @@ pub struct MineAboutCard {
     pub highlighted: bool,
     pub show_top_separator: bool,
     pub has_icon: bool,
+    /// :238 Info。
+    pub icon: MineIcon,
     pub show_disclosure: bool,
 }
 
@@ -123,7 +174,13 @@ pub struct MineViewModel {
     pub about: MineAboutCard,
 }
 
-fn entry(label: &str, detail: Option<String>, route: MineRoute, first: bool) -> MineEntry {
+fn entry(
+    label: &str,
+    detail: Option<String>,
+    route: MineRoute,
+    icon: MineIcon,
+    first: bool,
+) -> MineEntry {
     MineEntry {
         label: label.to_string(),
         detail,
@@ -131,6 +188,7 @@ fn entry(label: &str, detail: Option<String>, route: MineRoute, first: bool) -> 
         highlighted: false,
         show_top_separator: !first,
         has_icon: true,
+        icon,
         show_disclosure: true,
     }
 }
@@ -209,12 +267,14 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
                     "外观与主题",
                     Some(style_summary(input.liquid_glass).to_string()),
                     MineRoute::Appearance,
+                    MineIcon::Palette,
                     true,
                 ),
                 entry(
                     "课表设置",
                     Some(start_view_summary(&input.start_view).to_string()),
                     MineRoute::ScheduleDisplay,
+                    MineIcon::ViewWeek,
                     false,
                 ),
             ],
@@ -233,10 +293,17 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
                         .to_string(),
                     ),
                     MineRoute::Reminder,
+                    MineIcon::Notifications,
                     true,
                 ),
-                entry("节假日与调休", None, MineRoute::Holiday, false),
-                entry("小组件", None, MineRoute::Widget, false),
+                entry(
+                    "节假日与调休",
+                    None,
+                    MineRoute::Holiday,
+                    MineIcon::DateRange,
+                    false,
+                ),
+                entry("小组件", None, MineRoute::Widget, MineIcon::Widgets, false),
             ],
         },
         MineSection {
@@ -246,9 +313,16 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
                     "通用",
                     Some(language_summary(&input.language).to_string()),
                     MineRoute::General,
+                    MineIcon::Tune,
                     true,
                 ),
-                entry("备份与恢复", None, MineRoute::Backup, false),
+                entry(
+                    "备份与恢复",
+                    None,
+                    MineRoute::Backup,
+                    MineIcon::SaveAlt,
+                    false,
+                ),
             ],
         },
     ];
@@ -263,6 +337,7 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
         highlighted: input.update_notice_visible,
         show_top_separator: false,
         has_icon: true,
+        icon: MineIcon::Info,
         show_disclosure: true,
     };
     MineViewModel {

@@ -25,7 +25,8 @@
 
 use egui::Color32;
 
-use crate::screens::mine::model::{MineRoute, MineViewModel};
+use crate::render::icons::{material_icons, paint_icon, Icon};
+use crate::screens::mine::model::{MineIcon, MineRoute, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
     section_top_pad, SettingsStyle, CARD_GAP_DP, SECTION_GAP_DP,
@@ -79,6 +80,18 @@ pub fn mine_leading_box(style: SettingsStyle) -> LeadingBox {
     }
 }
 
+/// 我的页入口图标图形 (MineScreen.kt:167-238): 符号来自模型 MineIcon, 变体按 isLiquidGlass
+/// (SettingsStyle.liquid_glass) 取 Filled 或 Outlined, 图形取 icons_data.rs 同名常量。
+/// 注意盒装与裸图标按 isGlasmioSettings 分(:327-350), 与变体判据不同。
+pub fn mine_entry_icon(icon: MineIcon, style: SettingsStyle) -> &'static Icon {
+    let name = icon.asset_name(style.liquid_glass);
+    material_icons()
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, glyph)| *glyph)
+        .unwrap_or_else(|| panic!("icons_data.rs 缺少 {name}"))
+}
+
 /// StatItem value 色(:301): primary。
 pub fn stat_item_value_color(scheme: &WakeUpColorScheme) -> Color32 {
     scheme.primary
@@ -125,8 +138,9 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
 /// mine 入口行帧动作: 路由目标。
 pub type SettingsAction = MineRoute;
 
-/// 通用设置行(SettingsListRow 消费面): 标题/描述/leading/开关/单选/箭头。
-/// enabled=false 时整行 alpha 走 disabled_alpha 单点。
+/// 通用设置行(SettingsListRow 消费面), 不带前导图标。
+/// leading 布尔入参只为宿主 main.rs 与各设置页的既有调用点保留, 它们都传 false;
+/// 带前导图标的行走 show_settings_icon_row。
 pub fn show_settings_row(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -137,6 +151,34 @@ pub fn show_settings_row(
     highlighted: bool,
     show_top_separator: bool,
     leading: bool,
+) -> bool {
+    debug_assert!(!leading, "带前导图标的行改走 show_settings_icon_row");
+    show_settings_icon_row(
+        ui,
+        scheme,
+        style,
+        title,
+        description,
+        enabled,
+        highlighted,
+        show_top_separator,
+        None,
+    )
+}
+
+/// 通用设置行(SettingsListRow 消费面): 标题/描述/leading/开关/单选/箭头。
+/// enabled=false 时整行 alpha 走 disabled_alpha 单点。
+/// leading 是前导图标图形(MineScreen.kt:327-350 的 mine-entry-icon), None 时不画前导。
+pub fn show_settings_icon_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    description: Option<&str>,
+    enabled: bool,
+    highlighted: bool,
+    show_top_separator: bool,
+    leading: Option<&Icon>,
 ) -> bool {
     let has_desc = crate::screens::mine::settings::layout::shows_description(description);
     if show_top_separator {
@@ -161,7 +203,7 @@ pub fn show_settings_row(
             ui.set_min_height(min_h);
             ui.add_space(pad);
             ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
-            if leading {
+            if let Some(icon) = leading {
                 match mine_leading_box(style) {
                     LeadingBox::Boxed {
                         box_size,
@@ -176,26 +218,20 @@ pub fn show_settings_row(
                             corner_radius(ShapeToken::Medium),
                             scheme.primary_container,
                         );
+                        // MineScreen.kt:343-348: 盒内居中 20dp onPrimaryContainer 图标。
                         let inner = egui::Rect::from_center_size(
                             box_rect.center(),
                             egui::vec2(icon_size, icon_size),
                         );
-                        ui.painter().rect_filled(
-                            inner,
-                            icon_size / 4.0,
-                            scheme.on_primary_container,
-                        );
+                        paint_icon(ui.painter(), icon, inner, scheme.on_primary_container);
                     }
                     LeadingBox::BareIcon { icon_size } => {
                         let (icon_rect, _) = ui.allocate_exact_size(
                             egui::vec2(icon_size, icon_size),
                             egui::Sense::hover(),
                         );
-                        ui.painter().circle_filled(
-                            icon_rect.center(),
-                            icon_size / 2.0,
-                            scheme.primary,
-                        );
+                        // :329-334: 22dp primary 裸图标。
+                        paint_icon(ui.painter(), icon, icon_rect, scheme.primary);
                     }
                 }
             }
@@ -351,7 +387,7 @@ pub fn show_mine_page(
                         .corner_radius(group_corner_dp(style))
                         .show(ui, |ui| {
                             for entry in &section.entries {
-                                if show_settings_row(
+                                if show_settings_icon_row(
                                     ui,
                                     scheme,
                                     style,
@@ -360,7 +396,7 @@ pub fn show_mine_page(
                                     true,
                                     entry.highlighted,
                                     entry.show_top_separator,
-                                    entry.has_icon,
+                                    entry.has_icon.then(|| mine_entry_icon(entry.icon, style)),
                                 ) {
                                     action = Some(entry.route);
                                 }
@@ -374,7 +410,7 @@ pub fn show_mine_page(
                 .fill(scheme.surface_container)
                 .corner_radius(group_corner_dp(style))
                 .show(ui, |ui| {
-                    if show_settings_row(
+                    if show_settings_icon_row(
                         ui,
                         scheme,
                         style,
@@ -383,7 +419,9 @@ pub fn show_mine_page(
                         true,
                         view.about.highlighted,
                         view.about.show_top_separator,
-                        view.about.has_icon,
+                        view.about
+                            .has_icon
+                            .then(|| mine_entry_icon(view.about.icon, style)),
                     ) {
                         action = Some(view.about.route);
                     }

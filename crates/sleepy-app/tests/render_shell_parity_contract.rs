@@ -404,3 +404,129 @@ mod manage_page {
         }
     }
 }
+
+// ==================== 3b 我的页入口图标 ====================
+
+mod mine_page {
+    use super::*;
+    use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
+    use sleepy_app::render::settings::show_mine_page;
+    use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput};
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
+
+    const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
+    const GLASS_NO_HOST: SettingsStyle = SettingsStyle::resolve(true, false);
+    const GLASMIO: SettingsStyle = SettingsStyle::resolve(true, true);
+
+    /// MineScreen.kt 各入口声明的图标, 页面自上而下: :167 外观与主题 Palette、:174 课表设置
+    /// ViewWeek、:191 提醒 Notifications、:198 节假日与调休 DateRange、:203 小组件 Widgets、
+    /// :219 通用 Tune、:226 备份与恢复 SaveAlt、:238 关于 Info; isLiquidGlass 取 Filled, 否则 Outlined。
+    fn android_entry_icons(liquid_glass: bool) -> [&'static Icon; 8] {
+        if liquid_glass {
+            [
+                &ic::PALETTE_FILLED,
+                &ic::VIEW_WEEK_FILLED,
+                &ic::NOTIFICATIONS_FILLED,
+                &ic::DATE_RANGE_FILLED,
+                &ic::WIDGETS_FILLED,
+                &ic::TUNE_FILLED,
+                &ic::SAVE_ALT_FILLED,
+                &ic::INFO_FILLED,
+            ]
+        } else {
+            [
+                &ic::PALETTE_OUTLINED,
+                &ic::VIEW_WEEK_OUTLINED,
+                &ic::NOTIFICATIONS_OUTLINED,
+                &ic::DATE_RANGE_OUTLINED,
+                &ic::WIDGETS_OUTLINED,
+                &ic::TUNE_OUTLINED,
+                &ic::SAVE_ALT_OUTLINED,
+                &ic::INFO_OUTLINED,
+            ]
+        }
+    }
+
+    /// 412 宽单栏里画整页我的页(高度放足, 八个入口都在容器内)。
+    fn render_mine(scheme: &WakeUpColorScheme, style: SettingsStyle) -> Vec<ClippedShape> {
+        let view = build_mine_view_model(&MineInput {
+            liquid_glass: style.liquid_glass,
+            ..MineInput::default()
+        });
+        let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 1180.0));
+        run_in_pane(pane, |ui| {
+            let _ = show_mine_page(ui, scheme, style, &view);
+        })
+    }
+
+    /// icon 画在 size 见方格子里的全部位置(返回格子中心): 顶点数、首顶点颜色与包围盒尺寸
+    /// 都和参照网格一致才算, 与位置无关。
+    fn icon_centers(
+        shapes: &[ClippedShape],
+        icon: &Icon,
+        size: f32,
+        tint: egui::Color32,
+    ) -> Vec<egui::Pos2> {
+        let cell = Rect::from_min_size(pos2(0.0, 0.0), vec2(size, size));
+        let probe = icon_mesh(icon, cell, tint);
+        let want = probe.calc_bounds();
+        shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Mesh(m)
+                    if m.vertices.len() == probe.vertices.len()
+                        && m.vertices.first().map(|v| v.color)
+                            == probe.vertices.first().map(|v| v.color) =>
+                {
+                    let got = m.calc_bounds();
+                    ((got.size() - want.size()).length() < 0.01)
+                        .then(|| got.min - want.min.to_vec2() + cell.center().to_vec2())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// 3b 盒装前导: MineScreen.kt:336-349 非 isGlasmioSettings 时前导是 36dp、shapes.medium 的
+    /// primaryContainer 盒, 盒内 20dp onPrimaryContainer 图标; 图标变体按 isLiquidGlass
+    /// (:167-238), 所以液态玻璃而没有玻璃宿主时是盒装 Filled。
+    /// 不变量: 八个入口自上而下, 每个盒中心永远画着该入口声明的图标; 修复前盒内是实心圆角方块。
+    #[test]
+    fn boxed_mine_entries_draw_declared_icon_centered_in_leading_box() {
+        let scheme = light_scheme();
+        for style in [CLASSIC, GLASS_NO_HOST] {
+            let shapes = render_mine(&scheme, style);
+            let mut boxes: Vec<Rect> = filled_rects(&shapes, scheme.primary_container)
+                .into_iter()
+                .filter(|r| (r.width() - 36.0).abs() < 0.01 && (r.height() - 36.0).abs() < 0.01)
+                .collect();
+            boxes.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            assert_eq!(boxes.len(), 8, "{style:?} 八个入口各一个前导盒: {boxes:?}");
+            for (b, icon) in boxes.iter().zip(android_entry_icons(style.liquid_glass)) {
+                let centers = icon_centers(&shapes, icon, 20.0, scheme.on_primary_container);
+                assert!(
+                    centers.iter().any(|c| (*c - b.center()).length() < 0.01),
+                    "{style:?} {} 应画在盒 {b:?} 中心, 实际 {centers:?}",
+                    icon.name
+                );
+            }
+        }
+    }
+
+    /// 3b 裸图标前导: MineScreen.kt:328-334 isGlasmioSettings 时前导是 22dp primary 图标,
+    /// 变体 Filled。不变量: 八个入口的图标各画一次, 自上而下顺序与安卓声明一致;
+    /// 修复前是 primary 实心圆点。
+    #[test]
+    fn glasmio_mine_entries_draw_declared_filled_icon_bare() {
+        let scheme = light_scheme();
+        let shapes = render_mine(&scheme, GLASMIO);
+        let mut last_y = f32::NEG_INFINITY;
+        for icon in android_entry_icons(true) {
+            let centers = icon_centers(&shapes, icon, 22.0, scheme.primary);
+            assert_eq!(centers.len(), 1, "{} 应恰好画一次: {centers:?}", icon.name);
+            assert!(centers[0].y > last_y, "{} 应在上一项之下", icon.name);
+            last_y = centers[0].y;
+        }
+    }
+}
