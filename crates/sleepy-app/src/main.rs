@@ -22,14 +22,13 @@ use sleepy_app::host::wiring::{decide_shell_frame, handle_esc, EscOutcome, Shell
 use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::import::{show_draft_box, show_import_entry};
 use sleepy_app::render::manage::{
-    show_all_tables, show_course_list, show_edit_table_form, show_period_tables, TablesPageAction,
+    show_all_tables, show_course_list, show_period_tables, TablesPageAction,
 };
 use sleepy_app::render::nav::{
     report_dock_measurement, show_bottom_nav, show_rail, NavStyle, ATTACHED_BAR_FALLBACK_DP,
 };
 use sleepy_app::render::pages::{
-    show_manage_tab, show_schedule_page, show_today_page, ManageTabAction, SchedulePageEnv,
-    TodayPageAction,
+    show_manage_tab, show_schedule_page, show_today_page, ManageTabAction, TodayPageAction,
 };
 use sleepy_app::render::settings::{
     show_about_page, show_appearance_sections, show_backup_page, show_general_page, show_mine_page,
@@ -50,7 +49,10 @@ use sleepy_app::screens::mine::settings::display::{
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot;
 use sleepy_app::screens::schedule::float_drag::CourseFloatState;
-use sleepy_app::screens::today::detail::{course_detail, detail_time_string, CourseDetailSheet};
+// course_detail 只在 cfg(test) 模块经 use super::* 使用, 同条件门控。
+#[cfg(test)]
+use sleepy_app::screens::today::detail::course_detail;
+use sleepy_app::screens::today::detail::{detail_time_string, CourseDetailSheet};
 use sleepy_app::screens::today::model::build_today_view_model;
 use sleepy_app::screens::widgets::gallery::{build_gallery_rows, GalleryInteraction};
 use sleepy_app::screens::widgets::ui::{show_gallery, show_management_page};
@@ -80,6 +82,7 @@ const DB_FILE: &str = "sleepy.db";
 /// app-closeout 义务 1: WebDAV 端点信封文档路径(基线
 /// WebDavCredentialStore PREFERENCES="sleepy_webdav" 独立
 /// SharedPreferences 文件对位; 数据目录统一配方同 PREFS_FILE 记档)。
+#[cfg(not(test))]
 const WEBDAV_PREFS_FILE: &str = "sleepy_webdav.json";
 
 /// app-closeout 义务 1: 宿主 WebDAV 状态机类型(生产传输/凭据后端)。
@@ -389,8 +392,8 @@ struct ShellApp {
     backup_toast: Option<String>,
     /// app-closeout 义务 1: WebDAV 宿主状态机(BackupScreen.kt:86-93 六 remember
     /// + 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
-    /// (真实网络/Keychain 平台面归 CI/用户机); 测试构建换 mock 传输 +
-    /// 内存凭据库类型别名, 经 install_webdav_mock 注入。
+    ///   (真实网络/Keychain 平台面归 CI/用户机); 测试构建换 mock 传输 +
+    ///   内存凭据库类型别名, 经 install_webdav_mock 注入。
     webdav: Option<ShellWebDavHost>,
     /// WebDAV 端点信封文档(WebDavCredentialStore PREFERENCES="sleepy_webdav",
     /// 桌面台账裁决: 端点独立 prefs 文件, 与迁移链 PrefsFiles 同型)。
@@ -527,7 +530,7 @@ impl ShellApp {
         // 生产入口: db 打开失败回纯内存(不崩启动, 与 prefs 同语义)。
         let conn = sleepy_core::db::open(std::path::Path::new(DB_FILE))
             .unwrap_or_else(|_| sleepy_core::db::open_memory().expect("memory db"));
-        let mut app = Self::with_repo(
+        let app = Self::with_repo(
             sleepy_app::host::repo::Repo::new(conn, prefs, repo_now_ms),
             glass_tier,
         );
@@ -536,6 +539,9 @@ impl ShellApp {
         // reqwest 构造失败 → None 降级(import_transport 先例); keyring
         // 构造无 IO, load 失败在 WebDavHost::new 内折算 None 配置。
         // 测试构建整体缺席(类型别名换 mock, 零 Keychain 触碰)。
+        // 可变绑定同条件门控: 只有下方生产装配块写 app。
+        #[cfg(not(test))]
+        let mut app = app;
         #[cfg(not(test))]
         {
             app.webdav_prefs = JsonFilePrefs::open(std::path::Path::new(WEBDAV_PREFS_FILE))
@@ -920,6 +926,8 @@ impl ShellApp {
     /// 无拉伸直接收层; 有拉伸走 FloatOccurrenceHandler.move(SpanResize, 同周同列,
     /// 仅改跨度), saved → dismiss / 否决 → revert_span(D 契约)。
     /// 拉伸把手输入面归渲染批(拉伸不可达前本方法由宿主返回键/空白点击分支调用)。
+    // 生产构建暂无调用点(拉伸把手落地后由浮卡宿主接线), 与现有调用方(都在 cfg(test) 模块)同条件门控。
+    #[cfg(test)]
     fn submit_pending_resize(&mut self) {
         use sleepy_app::screens::schedule::float_drag::PendingResizeOutcome;
         match self.float_state.pending_resize_outcome() {
@@ -1087,7 +1095,7 @@ impl ShellApp {
         );
         let mut confirm = false;
         let mut dismiss = false;
-        egui::Area::new(egui::Id::new("table_copy_dialog"))
+        egui::Area::new(egui::Id::unique("table_copy_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -1179,7 +1187,7 @@ impl ShellApp {
         }
         let layout = import_dialog_buttons(settings_style.is_glasmio());
         let mut picked: Option<ImportAction> = None;
-        egui::Area::new(egui::Id::new("backup_import_dialog"))
+        egui::Area::new(egui::Id::unique("backup_import_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -1406,7 +1414,7 @@ impl ShellApp {
             ForgetDismiss,
         }
         let mut picked = Picked::None;
-        egui::Area::new(egui::Id::new("webdav_settings_dialog"))
+        egui::Area::new(egui::Id::unique("webdav_settings_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -1534,8 +1542,8 @@ impl ShellApp {
                                         );
                                     }
                                     // :310-314 移除入口 iff initial != null, enabled=!busy。
-                                    if controls.forget_visible {
-                                        if ui
+                                    if controls.forget_visible
+                                        && ui
                                             .add_enabled(
                                                 controls.forget_enabled,
                                                 egui::Button::new(resolve_string(
@@ -1543,9 +1551,8 @@ impl ShellApp {
                                                 )),
                                             )
                                             .clicked()
-                                        {
-                                            picked = Picked::Forget;
-                                        }
+                                    {
+                                        picked = Picked::Forget;
                                     }
                                 });
                             ui.horizontal(|ui| {
@@ -1653,7 +1660,7 @@ impl ShellApp {
             return;
         };
         let mut picked: Option<bool> = None;
-        egui::Area::new(egui::Id::new("webdav_upload_confirm"))
+        egui::Area::new(egui::Id::unique("webdav_upload_confirm"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -1730,7 +1737,7 @@ impl ShellApp {
         let busy = self.backup_chain.webdav_busy();
         let mut picked: Option<String> = None;
         let mut dismiss = false;
-        egui::Area::new(egui::Id::new("webdav_remote_dialog"))
+        egui::Area::new(egui::Id::unique("webdav_remote_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -1784,7 +1791,8 @@ impl ShellApp {
                                             });
                                             let response = ui.interact(
                                                 inner.response.rect,
-                                                ui.id().with(("webdav_remote_row", &row.file_name)),
+                                                ui.scope_id()
+                                                    .with(("webdav_remote_row", &row.file_name)),
                                                 egui::Sense::click(),
                                             );
                                             if row.enabled && response.clicked() {
@@ -2195,7 +2203,7 @@ impl ShellApp {
             return;
         }
         let mut picked = None;
-        egui::Area::new(egui::Id::new("schedule_share_sheet"))
+        egui::Area::new(egui::Id::unique("schedule_share_sheet"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 let top = sheet_top_corner(ui_style) as u8;
@@ -2600,7 +2608,7 @@ impl ShellApp {
         ];
         let mut picked: Option<Option<SchedulePolicy>> = None;
         let top = sheet_top_corner(self.repo.prefs().get_ui_style()) as u8;
-        egui::Area::new(egui::Id::new("schedule_conflict_sheet"))
+        egui::Area::new(egui::Id::unique("schedule_conflict_sheet"))
             .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -2660,7 +2668,7 @@ impl ShellApp {
         }
         let mut confirm = false;
         let mut dismiss = false;
-        egui::Area::new(egui::Id::new("period_rebind_dialog"))
+        egui::Area::new(egui::Id::unique("period_rebind_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -2962,12 +2970,12 @@ impl eframe::App for ShellApp {
                 .clone()
                 .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
             self.occurrence_editor = Some(editor);
-            if let Some(a) = dialog_action {
-                if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = a {
-                    self.handle_occurrence_edit_action(
-                        sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(index),
-                    );
-                }
+            if let Some(sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index)) =
+                dialog_action
+            {
+                self.handle_occurrence_edit_action(
+                    sleepy_app::render::edit_paint::OccurrenceEditAction::Answer(index),
+                );
             }
             if actions.is_empty() {
                 // 无动作: 保持弹窗。
@@ -3388,7 +3396,9 @@ impl ShellApp {
             return;
         };
         let origin = snapshot.origin;
-        let samples: Vec<(egui::Pos2, bool, Option<(i32, i32)>)> = ui.input(|i| {
+        // quick-add 指针事件采样: (本地坐标, pressed, 按下命中格)。
+        type QuickAddSample = (egui::Pos2, bool, Option<(i32, i32)>);
+        let samples: Vec<QuickAddSample> = ui.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
@@ -3491,7 +3501,7 @@ impl ShellApp {
         self.quick_add_capsule = Some(rect);
         let response = ui.interact(
             rect,
-            ui.id().with("quick_add_capsule"),
+            ui.scope_id().with("quick_add_capsule"),
             egui::Sense::click(),
         );
         // app-closeout 义务 8d: contentDescription=label(QuickAddCourse.kt
@@ -3576,9 +3586,9 @@ impl ShellApp {
     /// - WeekNavButton :867-914 三分支(经典 48dp 座 32dp 圆 20dp 图标;
     ///   liquid+host 36dp glassControl 座; glasmio 36dp 玻璃桥面记档)
     /// - UndoRedoCapsule :947-1030(32dp 两半+1x14dp 中缝, 禁用 α0.38)
-    /// 桌面缺口记档: scaleUncommitted 行缩放会话态无对位(恒 false);
-    /// historyVisibility 过渡动画折算为瞬时挂载/卸载(无动画平台面)。
-    /// app-closeout 义务 8d contentDescription 逐点对位(ScheduleScreen.kt):
+    ///   桌面缺口记档: scaleUncommitted 行缩放会话态无对位(恒 false);
+    ///   historyVisibility 过渡动画折算为瞬时挂载/卸载(无动画平台面)。
+    ///   app-closeout 义务 8d contentDescription 逐点对位(ScheduleScreen.kt):
     /// - :721 切表 schedule_switch_table → week_nav Some(label)
     ///   (paint_schedule_topbar 内 switch_center 调用已接);
     /// - :740 scale_keep 随 scaleUncommitted 缺口一并无对位(恒 false 不可达,
@@ -3639,7 +3649,7 @@ impl ShellApp {
         let week_description = tb::week_description(status, week, status_label.as_deref());
         self.schedule_week_content_description = Some(week_description.clone());
         let ui_style = self.repo.prefs().get_ui_style();
-        let style = self.settings_style(ui_style);
+        let _style = self.settings_style(ui_style);
         // P1-5: WeekNavButton 门径三分支单点(ScheduleScreen.kt:875-914,
         // 控制器裁决 6): 非 controls → 经典 32dp; glasmio(仅 UiStyle) → 36dp 实体;
         // 其余 → 36dp glassControl。tier=None/TintOnly 时落经典有底, 不落无底分支。
@@ -3706,12 +3716,8 @@ impl ShellApp {
         };
         let mut undo_clicked = false;
         let mut redo_clicked = false;
-        let mut switch_clicked = false;
-        let mut add_clicked = false;
-        let mut share_clicked = false;
-        let mut prev_clicked = false;
-        let mut next_clicked = false;
-        let mut label_clicked = false;
+        let prev_clicked: bool;
+        let label_clicked: bool;
         let mut scale_keep_clicked = false;
         // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底;
         // G10: glasmio 分支 36dp glassControl 圆形玻璃座接真(:903-914),
@@ -3720,17 +3726,17 @@ impl ShellApp {
         let dark = ui.ctx().global_style().visuals.dark_mode;
         let seat_tier = self.glass_tier;
         let scheme_copy = *scheme;
-        let mut week_nav = |painter: &egui::Painter,
-                            ui: &mut egui::Ui,
-                            center: egui::Pos2,
-                            icon: &sleepy_app::render::icons::Icon,
-                            tag: &str,
-                            desc: Option<&str>,
-                            seat_scale: f32|
+        let week_nav = |painter: &egui::Painter,
+                        ui: &mut egui::Ui,
+                        center: egui::Pos2,
+                        icon: &sleepy_app::render::icons::Icon,
+                        tag: &str,
+                        desc: Option<&str>,
+                        seat_scale: f32|
          -> bool {
             let seat = action * seat_scale;
             let seat_rect = egui::Rect::from_center_size(center, egui::vec2(seat, seat));
-            let id = ui.id().with(tag);
+            let id = ui.scope_id().with(tag);
             let response = ui.interact(seat_rect, id, egui::Sense::click());
             if let Some(desc) = desc {
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, desc));
@@ -3797,7 +3803,7 @@ impl ShellApp {
             + bar_rect.min.x;
         let mut x = start_x;
         let switch_center = egui::pos2(x + action * scale / 2.0, cy);
-        switch_clicked = week_nav(
+        let switch_clicked = week_nav(
             &painter,
             ui,
             switch_center,
@@ -3822,7 +3828,7 @@ impl ShellApp {
             let undo_rect = egui::Rect::from_center_size(undo_center, egui::vec2(half, half));
             let undo_response = ui.interact(
                 undo_rect,
-                ui.id().with("schedule_undo"),
+                ui.scope_id().with("schedule_undo"),
                 egui::Sense::click(),
             );
             undo_response.widget_info(|| {
@@ -3861,7 +3867,7 @@ impl ShellApp {
             let redo_rect = egui::Rect::from_center_size(redo_center, egui::vec2(half, half));
             let redo_response = ui.interact(
                 redo_rect,
-                ui.id().with("schedule_redo"),
+                ui.scope_id().with("schedule_redo"),
                 egui::Sense::click(),
             );
             redo_response.widget_info(|| {
@@ -3925,14 +3931,14 @@ impl ShellApp {
         let visible_label = tb::week_visible_label(decision.mode, week);
         let _ = visible_label;
         let mut cx = center_x;
-        if grouped {
+        let next_clicked = if grouped {
             // GroupedWeekArrow(:917-931): 32dp 座 20dp 图标无底 + 1x14dp 分隔。
             let arrow = 32.0 * cscale;
             let prev_center = egui::pos2(cx + arrow / 2.0, cy);
             let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
             let prev_response = ui.interact(
                 prev_rect,
-                ui.id().with("schedule_prev_week_grouped"),
+                ui.scope_id().with("schedule_prev_week_grouped"),
                 egui::Sense::click(),
             );
             sleepy_app::render::icons::paint_icon(
@@ -3964,7 +3970,7 @@ impl ShellApp {
             );
             let label_response = ui.interact(
                 label_rect,
-                ui.id().with("schedule_week_label"),
+                ui.scope_id().with("schedule_week_label"),
                 egui::Sense::click(),
             );
             label_response.widget_info(|| {
@@ -3990,7 +3996,7 @@ impl ShellApp {
             let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
             let next_response = ui.interact(
                 next_rect,
-                ui.id().with("schedule_next_week_grouped"),
+                ui.scope_id().with("schedule_next_week_grouped"),
                 egui::Sense::click(),
             );
             sleepy_app::render::icons::paint_icon(
@@ -3999,7 +4005,7 @@ impl ShellApp {
                 egui::Rect::from_center_size(next_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
                 scheme.on_surface_variant,
             );
-            next_clicked = next_response.clicked();
+            next_response.clicked()
         } else {
             let gap = 8.0 * cscale;
             let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
@@ -4038,7 +4044,7 @@ impl ShellApp {
             );
             let label_response = ui.interact(
                 label_rect,
-                ui.id().with("schedule_week_label"),
+                ui.scope_id().with("schedule_week_label"),
                 egui::Sense::click(),
             );
             label_response.widget_info(|| {
@@ -4052,7 +4058,7 @@ impl ShellApp {
             label_clicked = label_response.clicked();
             cx += label_w + gap;
             let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
-            next_clicked = week_nav(
+            week_nav(
                 &painter,
                 ui,
                 next_center,
@@ -4060,13 +4066,13 @@ impl ShellApp {
                 "schedule_next_week",
                 None,
                 cscale,
-            );
-        }
+            )
+        };
         // end 槽(:838-852): 加课 + gap + 分享, 右缘锚放(:95-104 LTR)。
         let end_x = tb::toolbar_action_x(width, decision.inset, right_w, fit_scale, false, true)
             + bar_rect.min.x;
         let add_center = egui::pos2(end_x + action * scale / 2.0, cy);
-        add_clicked = week_nav(
+        let add_clicked = week_nav(
             &painter,
             ui,
             add_center,
@@ -4077,7 +4083,7 @@ impl ShellApp {
         );
         let gap = decision.side.gap * decision.side.scale * fit_scale;
         let share_center = egui::pos2(end_x + action * scale + gap + action * scale / 2.0, cy);
-        share_clicked = week_nav(
+        let share_clicked = week_nav(
             &painter,
             ui,
             share_center,
@@ -4138,7 +4144,7 @@ impl ShellApp {
         let current = self.pipeline.selected_week();
         let mut select: Option<i32> = None;
         let mut dismiss = false;
-        egui::Area::new(egui::Id::new("schedule_week_dialog"))
+        egui::Area::new(egui::Id::unique("schedule_week_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -4246,7 +4252,7 @@ impl ShellApp {
         let tables = self.pipeline.tables().to_vec();
         let selected_id = self.pipeline.selected_table_id();
         let mut select: Option<i64> = None;
-        egui::Area::new(egui::Id::new("schedule_table_dialog"))
+        egui::Area::new(egui::Id::unique("schedule_table_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -4725,7 +4731,7 @@ impl ShellApp {
                     .replace("%2$d", &node.to_string());
                 let response = ui.interact(
                     rect,
-                    ui.id().with(("add_course_cell", *day, *node)),
+                    ui.scope_id().with(("add_course_cell", *day, *node)),
                     egui::Sense::hover(),
                 );
                 response.widget_info(|| {
@@ -5052,10 +5058,10 @@ impl ShellApp {
         let Some(q) = handler.dialogs.question.clone() else {
             return;
         };
-        if let Some(action) = sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q) {
-            if let sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index) = action {
-                self.answer_float_dialog(index);
-            }
+        if let Some(sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index)) =
+            sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
+        {
+            self.answer_float_dialog(index);
         }
     }
 
@@ -5522,7 +5528,7 @@ impl ShellApp {
             .as_ref()
             .map(|s| s.dismiss_allowed())
             .unwrap_or(true);
-        egui::Area::new(egui::Id::new("import_pure_period_dialog"))
+        egui::Area::new(egui::Id::unique("import_pure_period_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -5603,7 +5609,7 @@ impl ShellApp {
             .map(|s| !s.apply_allowed())
             .unwrap_or(false);
         let periods = self.repo.get_all_period_tables();
-        egui::Area::new(egui::Id::new("import_confirm_dialog"))
+        egui::Area::new(egui::Id::unique("import_confirm_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -5782,7 +5788,7 @@ impl ShellApp {
             &self.repo.prefs().get_language(),
         );
         let mut action = None;
-        egui::Area::new(egui::Id::new("import_preview_dialog"))
+        egui::Area::new(egui::Id::unique("import_preview_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -5985,7 +5991,7 @@ impl ShellApp {
         let total = self.selection_groups.len();
         let selected_count = self.selection_selected.len();
         let all_selected = selected_count == total;
-        egui::Area::new(egui::Id::new("import_selection_sheet"))
+        egui::Area::new(egui::Id::unique("import_selection_sheet"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
@@ -9281,10 +9287,9 @@ mod host_detail_wiring {
             "会话级同帧换层"
         );
         assert!(
-            app.schedule_override_session
+            !app.schedule_override_session
                 .rotation_steps
-                .get(&key)
-                .is_none(),
+                .contains_key(&key),
             "同簇轮换让位(评审 #4)"
         );
         assert_eq!(
@@ -9297,11 +9302,10 @@ mod host_detail_wiring {
             cluster_key: key.clone(),
             rep_id: None,
         });
-        assert!(app
+        assert!(!app
             .schedule_override_session
             .top_overrides
-            .get(&key)
-            .is_none());
+            .contains_key(&key));
         assert!(app
             .repo
             .prefs()
@@ -9988,7 +9992,7 @@ mod host_detail_wiring {
 
     #[test]
     fn delete_table_message_consumes_tables_single_point() {
-        let (mut app, a, _b) = detail_app();
+        let (app, a, _b) = detail_app();
         let tid = a.table_id;
         let table = app.repo.get_table(tid).unwrap();
         let count = app.repo.get_courses(tid).len() as i64;
@@ -11688,7 +11692,7 @@ mod host_thu_warning_wiring {
         (app, id)
     }
 
-    fn preview_for(app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
+    fn preview_for(_app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
         let parsed = sleepy_core::format::schedule_parser::parse(
             r#"{"name":"T","courses":[{"name":"C","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":2,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"}],"nodesPerDay":1}}"#,
             table_id,
@@ -11804,7 +11808,7 @@ mod host_widget_refresh_wiring {
     use super::*;
     use sleepy_app::desktop::wakeup_client::{PostReply, WakeUpTransport};
     use sleepy_core::migration::database::{CourseDao, SqliteDaos};
-    use sleepy_core::model::{Course, PeriodTable, TimeTable};
+    use sleepy_core::model::{Course, TimeTable};
 
     struct NoNet;
     impl WakeUpTransport for NoNet {
@@ -12454,7 +12458,6 @@ mod app_closeout_pending_new {
         // prevDefault 而不是 default(:711-712 fallback 优先级)。
         let now = app.data_now();
         app.pipeline.select_table(&mut app.repo, b, now);
-        let _a = _a;
         app.repo.set_default(_a).unwrap();
         app.reload_data();
         app.create_table_and_edit();
@@ -13247,14 +13250,14 @@ mod app_closeout_a11y {
             .replace("%1$s", "周三")
             .replace("%2$d", "5");
         assert!(
-            labels.iter().any(|l| *l == expect),
+            labels.contains(&expect),
             "空格加课格语义节点必须逐格登记, 期望 {expect}, 实际: {labels:?}",
         );
         // 占格(day1 node1)语义节点同样登记(基线 Spacer 层在卡下层仍挂 semantics)。
         let occupied = resolve_string("occurrence_add_cell")
             .replace("%1$s", "周一")
             .replace("%2$d", "1");
-        assert!(labels.iter().any(|l| *l == occupied), "占格语义节点不缺席");
+        assert!(labels.contains(&occupied), "占格语义节点不缺席");
     }
 
     #[test]
@@ -13285,7 +13288,7 @@ mod app_closeout_a11y {
             .replace("%1$d", "5")
             .replace("%2$d", "5");
         assert!(
-            labels.iter().any(|l| *l == expect),
+            labels.contains(&expect),
             "胶囊 contentDescription=occurrence_quick_add(QuickAddCourse.kt:79/:90), 期望 {expect}",
         );
     }
@@ -13335,7 +13338,7 @@ mod app_closeout_diag_host {
         (app, id)
     }
 
-    fn preview_for(app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
+    fn preview_for(_app: &ShellApp, table_id: i64) -> sleepy_jw::pipeline::preview::ImportPreview {
         let parsed = sleepy_core::format::schedule_parser::parse(
             r#"{"name":"T","courses":[{"name":"C","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":2,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"}],"nodesPerDay":1}}"#,
             table_id,
