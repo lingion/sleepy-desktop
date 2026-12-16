@@ -196,6 +196,7 @@ pub fn paint_widget_form(
                 &prefs,
                 week,
                 family,
+                today,
                 h,
                 0.0,
                 16.0,

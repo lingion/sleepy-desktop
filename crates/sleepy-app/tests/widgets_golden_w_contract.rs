@@ -5,7 +5,9 @@
 
 use egui::{Context, CornerRadius, RawInput, Rect, Shape};
 use sleepy_app::host::float_runtime::paint_widget_form;
-use sleepy_app::render::widgets_paint::{show_week_grid_compact_widget, week_grid_max_node};
+use sleepy_app::render::widgets_paint::{
+    show_week_grid_compact_widget, week_family_column_rects, week_grid_max_node,
+};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_app::widgets::appearance::{resolve_today_scheme, TodayWidgetAppearance};
@@ -543,6 +545,12 @@ fn bitmap_forms_paint_window_sized_backdrop_first_in_every_tier() {
                 bg.fill, scheme.surface,
                 "{family:?} {w}x{h}: 无外观时整幅底取 surface"
             );
+            // REGULAR 周族在 110 宽时七列每列约 10.6dp, 安卓同样让 12sp 标题越出列宽(基线原样,
+            // REGULAR 不降档), 所以周族只在 standard 与 wide 断言内容内缩。
+            let week_family = matches!(family, WidgetFamily::WeekList | WidgetFamily::WeekView);
+            if week_family && w < 150.0 {
+                continue;
+            }
             let inner = window(w, h).shrink(pad);
             for s in &visible[1..] {
                 let r = s.visual_bounding_rect();
@@ -594,6 +602,155 @@ fn bitmap_forms_backdrop_follows_appearance_bg() {
         assert_eq!(
             bg.fill, expected,
             "{family:?}: 有外观时整幅底取外观决议后的 bg"
+        );
+    }
+}
+
+/// 周列表与周视图共用的列几何: outerPad 6dp, colGap 4dp, colW = (W - 12dp - 4dp × (n - 1)) / n,
+/// 第 i 列 x = 6 + i × (colW + 4); 列卡从列顶画到 H - 6; 学期外列顶下移 16dp。只随窗口与列数变化。
+/// 安卓 WidgetBitmapRenderers.kt:927-929、:940-942、:944-968 与 :1251-1253、:1264-1292。
+#[test]
+fn week_family_column_rects_follow_equal_width_formula() {
+    for (w, h, n) in [
+        (300.0_f32, 250.0_f32, 7_usize),
+        (300.0, 160.0, 7),
+        (110.0, 110.0, 3),
+        (300.0, 250.0, 5),
+    ] {
+        let col_w = (w - 12.0 - 4.0 * (n as f32 - 1.0)) / n as f32;
+        for (out_of_range, top) in [(false, 6.0_f32), (true, 22.0)] {
+            let cols = week_family_column_rects(window(w, h), n, 1.0, out_of_range);
+            assert_eq!(cols.len(), n, "{w}x{h}: 列数等于显示天数");
+            for (i, c) in cols.iter().enumerate() {
+                let x = 6.0 + i as f32 * (col_w + 4.0);
+                assert!(
+                    (c.left() - x).abs() < 0.01,
+                    "{w}x{h} n={n}: 第 {i} 列左边应为 {x}, 实际 {c:?}"
+                );
+                assert!(
+                    (c.width() - col_w).abs() < 0.01,
+                    "{w}x{h} n={n}: 第 {i} 列宽应为 {col_w}, 实际 {c:?}"
+                );
+                assert!(
+                    (c.top() - top).abs() < 0.01,
+                    "{w}x{h} n={n}: 列顶应为 {top}, 实际 {c:?}"
+                );
+                assert!(
+                    (c.bottom() - (h - 6.0)).abs() < 0.01,
+                    "{w}x{h} n={n}: 列卡底边应为 H - 6, 实际 {c:?}"
+                );
+            }
+            assert!(
+                (cols[n - 1].right() - (w - 6.0)).abs() < 0.01,
+                "{w}x{h} n={n}: 末列右边应为 W - 6"
+            );
+        }
+    }
+}
+
+/// 不变量: 周视图在 standard 与 wide 都画七张等宽满高列卡(圆角 14dp, 今天 primaryContainer,
+/// 其余 surfaceContainer), 矩形等于列几何; 每列标题(安卓 dayLabels 英文缩写, :82)在列卡之后画,
+/// 水平居中于列, 基线 = 列顶 + 12dp; 有课列的「N 门」胶囊顶 = 列顶 + 26dp、高 14dp、宽 (字数 × 6 + 12)dp,
+/// 首门课名左对齐于列左 + 4dp, 顶 = 胶囊底 + 4dp。安卓 :1283-1345。
+#[test]
+fn week_view_columns_are_equal_width_full_height_cards_in_standard_and_wide() {
+    let week = standard_week();
+    let scheme = light_scheme();
+    let labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    for (w, h) in [(300.0_f32, 250.0_f32), (300.0, 160.0)] {
+        let shapes = form_frame(WidgetFamily::WeekView, &week, w, h);
+        let expected = week_family_column_rects(window(w, h), 7, 1.0, false);
+        let cards: Vec<(usize, &egui::epaint::RectShape)> = shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, s)| match s {
+                Shape::Rect(r) if r.corner_radius == CornerRadius::same(14) => Some((idx, r)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            cards.len(),
+            7,
+            "{w}x{h}: 应有七张列卡, 实际 {:?}",
+            cards.iter().map(|(_, r)| r.rect).collect::<Vec<_>>()
+        );
+        for (i, (idx, card)) in cards.iter().enumerate() {
+            let col = expected[i];
+            assert!(
+                (card.rect.min - col.min).length() < 0.01
+                    && (card.rect.max - col.max).length() < 0.01,
+                "{w}x{h}: 第 {i} 张列卡应为 {col:?}, 实际 {:?}",
+                card.rect
+            );
+            let fill = if i == 0 {
+                scheme.primary_container
+            } else {
+                scheme.surface_container
+            };
+            assert_eq!(card.fill, fill, "{w}x{h}: 第 {i} 张列卡底色(今天为周一)");
+            let title = shapes.iter().enumerate().find_map(|(t_idx, s)| match s {
+                Shape::Text(t) if t.galley.job.text == labels[i] => Some((t_idx, t)),
+                _ => None,
+            });
+            let Some((t_idx, title)) = title else {
+                panic!("{w}x{h}: 第 {i} 列应有标题 {}", labels[i]);
+            };
+            let (baseline, cx) = text_baseline_and_center(title);
+            assert!(t_idx > *idx, "{w}x{h}: 第 {i} 列标题应画在列卡之后");
+            assert!(
+                (cx - col.center().x).abs() < TEXT_POS_TOL,
+                "{w}x{h}: 第 {i} 列标题应水平居中, 实际中心 {cx}"
+            );
+            assert!(
+                (baseline - (col.top() + 12.0)).abs() < TEXT_POS_TOL,
+                "{w}x{h}: 第 {i} 列标题基线应为列顶 + 12, 实际 {baseline}"
+            );
+        }
+        // 周一有一门课: 「1 门」胶囊与首门课名。
+        let col = expected[0];
+        let chip_w = ("1 门".chars().count() as f32) * 6.0 + 12.0;
+        let chip = shapes.iter().find_map(|s| match s {
+            Shape::Rect(r)
+                if (r.rect.height() - 14.0).abs() < 0.01
+                    && (r.rect.width() - chip_w).abs() < 0.01
+                    && col.contains_rect(r.rect) =>
+            {
+                Some(r)
+            }
+            _ => None,
+        });
+        let Some(chip) = chip else {
+            panic!("{w}x{h}: 周一列应有宽 {chip_w}、高 14 的「1 门」胶囊");
+        };
+        assert!(
+            (chip.rect.top() - (col.top() + 26.0)).abs() < 0.01,
+            "{w}x{h}: 胶囊顶应为列顶 + 26, 实际 {:?}",
+            chip.rect
+        );
+        assert!(
+            (chip.rect.center().x - col.center().x).abs() < 0.01,
+            "{w}x{h}: 胶囊应水平居中"
+        );
+        assert_eq!(
+            chip.fill, scheme.surface_variant,
+            "{w}x{h}: 胶囊底色 surfaceVariant"
+        );
+        let name = shapes.iter().find_map(|s| match s {
+            Shape::Text(t) if t.galley.job.text.starts_with("课程1") => Some(t),
+            _ => None,
+        });
+        let Some(name) = name else {
+            panic!("{w}x{h}: 周一列应画出首门课名");
+        };
+        assert!(
+            (name.pos.x - (col.left() + 4.0)).abs() < TEXT_POS_TOL,
+            "{w}x{h}: 课名应左对齐于列左 + 4, 实际 {:?}",
+            name.pos
+        );
+        assert!(
+            (name.pos.y - (chip.rect.bottom() + 4.0)).abs() < TEXT_POS_TOL,
+            "{w}x{h}: 课名顶应为胶囊底 + 4, 实际 {:?}",
+            name.pos
         );
     }
 }

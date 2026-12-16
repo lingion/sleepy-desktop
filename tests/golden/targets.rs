@@ -993,6 +993,7 @@ fn paint_widget_frame(
                 &prefs,
                 &week,
                 WidgetFamily::WeekView,
+                today,
                 h,
                 0.0,
                 16.0,
