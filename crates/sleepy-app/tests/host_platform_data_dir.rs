@@ -254,21 +254,32 @@ fn production_resolution_uses_the_user_data_dir_not_the_crate_or_working_directo
         "{:?} 不是绝对路径",
         paths.root()
     );
-    if std::env::var_os(DATA_DIR_ENV).is_none() {
-        assert!(
-            paths.root().ends_with(APP_DIR_NAME),
-            "未设覆盖变量时生产默认走每用户目录分支: {:?}",
-            paths.root()
+    // 覆盖变量只有是绝对路径时才生效; 空串与相对路径按规则被忽略, 生产解析仍走
+    // 默认分支, 下面三项断言照常执行。只有覆盖真正生效时, 才改为核对根目录就是覆盖值本身。
+    let effective_override = std::env::var_os(DATA_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute());
+    if let Some(dir) = effective_override {
+        assert_eq!(
+            paths.root(),
+            dir.as_path(),
+            "覆盖变量生效时直接作根目录, 不加子目录"
         );
-        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(
-            !paths.root().starts_with(crate_dir),
-            "{:?} 落进了 crate 目录",
-            paths.root()
-        );
-        let cwd = std::env::current_dir().expect("工作目录");
-        assert_ne!(paths.root(), cwd.as_path(), "数据根目录不得是工作目录");
+        return;
     }
+    assert!(
+        paths.root().ends_with(APP_DIR_NAME),
+        "覆盖变量未生效时生产默认走每用户目录分支: {:?}",
+        paths.root()
+    );
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !paths.root().starts_with(crate_dir),
+        "{:?} 落进了 crate 目录",
+        paths.root()
+    );
+    let cwd = std::env::current_dir().expect("工作目录");
+    assert_ne!(paths.root(), cwd.as_path(), "数据根目录不得是工作目录");
 }
 
 /// macOS 的每用户本地数据目录: ~/Library/Application Support。
