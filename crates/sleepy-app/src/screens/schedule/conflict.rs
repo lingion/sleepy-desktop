@@ -30,6 +30,11 @@ pub struct LaidOutCourse {
 }
 
 /// CourseDrawItem(ConflictCard.kt:101-104)。
+// clippy::large_enum_variant: Card 载荷 LaidOutCourse 带整条 Course(至少 328 字节),
+// Mark 只有 9 字节。CourseDrawItem 与 LaidOutCourse 都是 pub 类型, 变体载荷类型属于
+// 公开 API(tests/screens_schedule_conflict_layout.rs 与 _card.rs 直接按变体解构);
+// 改成 Box<LaidOutCourse> 会改公开类型定义, 按不改公开 API 的约束保留原定义。
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum CourseDrawItem {
     Card(LaidOutCourse),
