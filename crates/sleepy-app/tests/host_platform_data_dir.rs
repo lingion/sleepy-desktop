@@ -5,12 +5,15 @@
 //! 绝对路径; 只有 ensure_root 与 prepare 的用例在临时目录下真实建目录, 结束即清理。
 //! 各平台的每用户目录约定由 dirs::data_local_dir 提供, 按平台各锁一条,
 //! 只读进程环境, 在对应平台上运行 (本机 macOS, CI 的 Linux 与 Windows)。
+//! 单实例基准路径按平台取: unix 跟数据根目录走, 没有根目录
+//! 时为空; Windows 保持固定名。
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use sleepy_app::desktop::platform::data_dir::{
-    resolve_data_root, DataDirInputs, DataPaths, APP_DIR_NAME, DATA_DIR_ENV,
+    instance_base_path, resolve_data_root, DataDirInputs, DataPaths, APP_DIR_NAME, DATA_DIR_ENV,
+    INSTANCE_SOCK_FILE,
 };
 
 /// 夹具: 临时目录下的绝对路径 (只拼路径, 不建目录)。
@@ -262,6 +265,37 @@ fn prepare_is_none_when_nothing_resolves() {
         exe_path: None,
     };
     assert_eq!(DataPaths::prepare(&inputs), None);
+}
+
+/// unix: 锁文件与唤起 socket 是真实落盘的文件, 基准路径跟数据
+/// 根目录走, 就在根目录正下方, 是绝对路径。
+#[cfg(unix)]
+#[test]
+fn instance_base_path_follows_the_data_root_on_unix() {
+    let root = fixture("root");
+    let paths = DataPaths::at(root.clone()).expect("绝对路径可以作根目录");
+    let base = instance_base_path(Some(&paths)).expect("有数据根目录时必有基准路径");
+    assert_eq!(base, root.join(INSTANCE_SOCK_FILE));
+    assert!(base.is_absolute(), "{base:?} 不是绝对路径");
+}
+
+/// unix: 没有数据根目录时为空, 调用方不做单实例、走降级直启,
+/// 绝不退到相对工作目录的固定名。
+#[cfg(unix)]
+#[test]
+fn instance_base_path_is_none_without_a_data_root_on_unix() {
+    assert_eq!(instance_base_path(None), None);
+}
+
+/// Windows: 互斥体与命名管道不落盘, 名字由固定的相对字符串
+/// 派生, 与工作目录和数据根目录都无关, 保持原样。
+#[cfg(windows)]
+#[test]
+fn instance_base_path_keeps_the_fixed_name_on_windows() {
+    let paths = DataPaths::at(fixture("root")).expect("绝对路径可以作根目录");
+    let fixed = Some(PathBuf::from(INSTANCE_SOCK_FILE));
+    assert_eq!(instance_base_path(Some(&paths)), fixed);
+    assert_eq!(instance_base_path(None), fixed);
 }
 
 #[test]

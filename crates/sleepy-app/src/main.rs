@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use sleepy_app::desktop::platform::clock::ProductionClock;
-use sleepy_app::desktop::platform::data_dir::DataPaths;
+use sleepy_app::desktop::platform::data_dir::{instance_base_path, DataPaths};
 use sleepy_app::desktop::reminder::Clock;
 use sleepy_app::glass_host::availability::{glass_pipeline_available, glass_settings_style};
 use sleepy_app::glass_host::pipeline::GlassHostState;
@@ -132,19 +132,18 @@ fn repo_now_ms() -> i64 {
 const RAIL_WIDTH_DP: f32 = 80.0;
 
 fn main() -> eframe::Result {
+    // 数据目录修复: 先解析并建出每用户数据根目录。库、主偏好、WebDAV 文档、备份链偏好
+    // 与单实例锁都从它派生, 永不用工作目录; 解析不到或建目录失败时为空, 数据整体回落
+    // 内存, 单实例按下面的降级直启处理 (都不崩启动)。
+    let data = DataPaths::prepare_from_process();
     // host-runtime 义务 2: 单实例判定(DESIGN.md:141)。首实例拿锁成
     // Primary 并起通道等待线程; 二次启动 → 文件参数走载荷通道/无参数
     // 纯唤起, 送达后本进程退出(ShowMainWindowThenExit)。
-    // 锁路径与 prefs 同目录约定(app 数据目录统一配方归平台壳批记档)。
-    let backend = std::sync::Arc::new(
-        sleepy_app::desktop::platform::instance::LocalInstanceBackend::new(
-            std::path::PathBuf::from("sleepy_instance.sock"),
-        ),
-    );
+    // 锁与唤起通道的基准路径见 launch_single_instance。
+    let instance = launch_single_instance(data.as_ref());
     let (channel_tx, channel_rx) = std::sync::mpsc::channel();
-    let launch = sleepy_app::desktop::single_instance::launch_instance(backend.as_ref());
-    match launch {
-        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Secondary) => {
+    let primary = match instance {
+        Some((backend, sleepy_app::desktop::single_instance::InstanceLaunch::Secondary)) => {
             // argv[1] 文件打开: 读内容 → 载荷帧送 Primary(file_assoc
             // 路由/空白判定由 Primary 消费端 receive_channel_frame 承担)。
             if let Some(path) = std::env::args().nth(1) {
@@ -164,21 +163,15 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
-        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary) => {}
-        Err(_) => {
-            // 锁与通道都不可用: 降级单进程直启(不崩启动)。
+        Some((backend, sleepy_app::desktop::single_instance::InstanceLaunch::Primary)) => {
+            let stop = sleepy_app::desktop::single_instance::spawn_instance_waiter(
+                backend.clone(),
+                channel_tx,
+            );
+            Some((backend, stop))
         }
-    }
-    let waiter_stop = if matches!(
-        launch,
-        Ok(sleepy_app::desktop::single_instance::InstanceLaunch::Primary)
-    ) {
-        Some(sleepy_app::desktop::single_instance::spawn_instance_waiter(
-            backend.clone(),
-            channel_tx,
-        ))
-    } else {
-        None
+        // 没有数据根目录, 或锁与通道都不可用: 降级单进程直启(不崩启动)。
+        None => None,
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -189,11 +182,8 @@ fn main() -> eframe::Result {
     let result = eframe::run_native(
         "Sleepy",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
-            // 数据目录修复: 库、主偏好、WebDAV 文档与备份链偏好统一落每用户数据根目录,
-            // 永不用工作目录; 解析不到或建目录失败时整体回落内存 (不崩启动)。
-            let data = DataPaths::prepare_from_process();
             // 启动快照: typed getter 崩溃语义单点; 打开失败回纯内存默认 (不崩启动)。
             let store = data
                 .as_ref()
@@ -223,11 +213,29 @@ fn main() -> eframe::Result {
     );
     // Primary 退出: 停等待线程 + 释放锁与 socket(InstanceLaunch::release;
     // 降级直启无锁可放, 禁误删他人 socket)。
-    if let Some(stop) = waiter_stop {
+    if let Some((backend, stop)) = primary {
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         sleepy_app::desktop::single_instance::InstanceLaunch::Primary.release(backend.as_ref());
     }
     result
+}
+
+/// 单实例启动判定(host-runtime 义务 2)。锁与唤起通道的基准路径由
+/// data_dir::instance_base_path 给出, 按平台区分: unix 锁文件与 socket 落数据
+/// 根目录, 没有根目录时不做单实例; Windows 互斥体与命名管道名不落盘, 保持原样。
+/// 为空表示降级单进程直启: 没有基准路径, 或锁与通道都不可用(不崩启动)。
+fn launch_single_instance(
+    data: Option<&DataPaths>,
+) -> Option<(
+    std::sync::Arc<sleepy_app::desktop::platform::instance::LocalInstanceBackend>,
+    sleepy_app::desktop::single_instance::InstanceLaunch,
+)> {
+    let sock = instance_base_path(data)?;
+    let backend = std::sync::Arc::new(
+        sleepy_app::desktop::platform::instance::LocalInstanceBackend::new(sock),
+    );
+    let launch = sleepy_app::desktop::single_instance::launch_instance(backend.as_ref()).ok()?;
+    Some((backend, launch))
 }
 
 /// 子页身份栈 (本地持有): TabSessionState 只有 Subpage 路由标志,
@@ -7026,6 +7034,9 @@ mod data_dir_wiring {
     //! 库与主偏好只出现在注入的数据根目录; crate 目录与当前工作目录里的
     //! sleepy.db、sleepy_prefs.json、sleepy_webdav.json 不被新建、不被改动。
     //! crate 目录里可能留有旧版本建出的库文件, 所以按新建或改动判定, 不按是否存在判定。
+    //! 单实例: 经生产入口 launch_single_instance 拿锁之后, unix
+    //! 锁文件与唤起 socket 只出现在数据根目录; 没有根目录时不做单实例; 两种情形下 crate
+    //! 目录与当前工作目录里的同名文件都不被新建或改动。
 
     use super::*;
     use sleepy_app::desktop::platform::data_dir::{DB_FILE, PREFS_FILE, WEBDAV_PREFS_FILE};
@@ -7073,6 +7084,73 @@ mod data_dir_wiring {
             (stamp(crate_dir), stamp(&cwd)),
             before,
             "crate 目录与工作目录里的数据文件不得被新建或改动"
+        );
+    }
+
+    /// 单实例的锁文件与唤起 socket 在目录下各自的大小与修改时间, 不存在记为空
+    /// (unix 锁文件为基准路径同名换 .lock, 见 platform/instance.rs)。
+    #[cfg(unix)]
+    fn instance_stamp(dir: &std::path::Path) -> Stamp {
+        ["sleepy_instance.lock", "sleepy_instance.sock"]
+            .into_iter()
+            .map(|name| {
+                let meta = std::fs::symlink_metadata(dir.join(name)).ok();
+                (
+                    name,
+                    meta.and_then(|m| m.modified().ok().map(|t| (m.len(), t))),
+                )
+            })
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn is_socket(path: &std::path::Path) -> bool {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_lock_and_socket_live_only_under_the_data_root() {
+        use sleepy_app::desktop::single_instance::InstanceLaunch;
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (instance_stamp(crate_dir), instance_stamp(&cwd));
+        let data = TestDataDir::new();
+        let lock = data.paths().root().join("sleepy_instance.lock");
+        let sock = data.paths().root().join("sleepy_instance.sock");
+        let (primary, launch) =
+            launch_single_instance(Some(data.paths())).expect("有数据根目录时做单实例");
+        assert_eq!(launch, InstanceLaunch::Primary, "首次启动拿锁成为首实例");
+        assert!(lock.is_file(), "锁文件必须在数据根目录 {lock:?}");
+        assert!(is_socket(&sock), "唤起 socket 必须在数据根目录 {sock:?}");
+        let (_secondary, again) =
+            launch_single_instance(Some(data.paths())).expect("锁被占时经同一 socket 通知首实例");
+        assert_eq!(again, InstanceLaunch::Secondary, "二次启动成为 Secondary");
+        InstanceLaunch::Primary.release(primary.as_ref());
+        assert!(!lock.exists(), "首实例释放后锁文件被摘除");
+        assert!(!is_socket(&sock), "首实例释放后 socket 被摘除");
+        assert_eq!(
+            (instance_stamp(crate_dir), instance_stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的单实例文件不得被新建或改动"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_is_skipped_without_a_data_root() {
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (instance_stamp(crate_dir), instance_stamp(&cwd));
+        assert!(
+            launch_single_instance(None).is_none(),
+            "没有数据根目录时不做单实例, 走降级直启"
+        );
+        assert_eq!(
+            (instance_stamp(crate_dir), instance_stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的单实例文件不得被新建或改动"
         );
     }
 }

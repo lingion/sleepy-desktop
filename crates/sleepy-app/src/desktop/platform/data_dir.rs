@@ -33,7 +33,8 @@ pub const PREFS_FILE: &str = "sleepy_prefs.json";
 pub const WEBDAV_PREFS_FILE: &str = "sleepy_webdav.json";
 
 /// 单实例锁与唤起通道的基准路径: unix 锁文件取同名 .lock 并在此 bind socket,
-/// Windows 互斥体与命名管道名由它派生 (platform/instance.rs)。
+/// Windows 互斥体与命名管道名由它派生 (platform/instance.rs)。按平台的取法见
+/// [`instance_base_path`]。
 pub const INSTANCE_SOCK_FILE: &str = "sleepy_instance.sock";
 
 /// 解析输入, 全部由调用方注入; 解析本身不读进程环境。
@@ -148,5 +149,17 @@ impl DataPaths {
     /// 生产入口的 prepare: 按真实进程环境解析并建目录。只由 main() 调用。
     pub fn prepare_from_process() -> Option<Self> {
         Self::prepare(&DataDirInputs::from_process())
+    }
+}
+
+/// 单实例锁与唤起通道的基准路径, 按平台区分。unix 的锁文件与 socket 是
+/// 真实落盘的文件, 跟数据根目录走: 有根目录时取 [`DataPaths::instance_sock`], 没有时为空,
+/// 调用方据此不做单实例、走降级直启, 绝不退到当前工作目录。Windows 的互斥体与命名管道
+/// 不落盘, 名字由固定的相对字符串派生, 与工作目录和数据根目录都无关, 保持原样。
+pub fn instance_base_path(data: Option<&DataPaths>) -> Option<PathBuf> {
+    if cfg!(windows) {
+        Some(PathBuf::from(INSTANCE_SOCK_FILE))
+    } else {
+        data.map(DataPaths::instance_sock)
     }
 }

@@ -1,9 +1,9 @@
 //! 单实例锁与二次启动唤起 (桌面新增能力, DESIGN.md:141)。
 //! 语义: 首实例拿锁成为 Primary 常驻; 二次启动拿锁失败 → Secondary,
 //! 经 IPC 通知 Primary 唤起主窗后自身退出。
-//! TODO(平台壳/CI): InstanceBackend 真实实现 = Windows 命名互斥体/本地 socket,
-//! Linux abstract unix socket + flock; 锁路径放 app 数据目录。归 shell-3 接线,
-//! 本机测试用内存替身, 不建真实 socket。
+//! 真实实现在 platform/instance.rs: Windows 为命名互斥体加命名管道; unix (macOS 与
+//! Linux) 为 flock 锁文件加文件系统 unix socket, 两者都落数据根目录 (见
+//! data_dir::instance_base_path)。本模块的测试用内存替身, 不建真实 socket。
 
 /// 平台锁/IPC 接缝。
 pub trait InstanceBackend {
