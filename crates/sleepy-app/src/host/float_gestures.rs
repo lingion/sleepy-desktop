@@ -67,7 +67,9 @@ enum Phase {
         down: egui::Pos2,
         down_ms: f64,
         last: egui::Pos2,
-        hit: GridCardHit,
+        // 装箱: 该变体内联时至少 384 字节(GridCardHit 带整条 Course), 其余变体最多
+        // 32 字节, Phase 的每个值都要按最大变体占位; 装箱只改存放位置, 取值不变。
+        hit: Box<GridCardHit>,
     },
     /// 浮起死区段: 已认领, 累计越 2×slop 入拖拽并补齐位移。
     LiftDeadzone {
@@ -262,7 +264,7 @@ impl FloatGestureHost {
                 down: sample.pos,
                 down_ms: sample.time_ms,
                 last: sample.pos,
-                hit,
+                hit: Box::new(hit),
             };
         }
     }

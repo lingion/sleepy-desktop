@@ -59,7 +59,9 @@ enum Phase {
     AwaitDestinations(Box<MoveCtx>),
     AwaitConflicts {
         ctx: Box<MoveCtx>,
-        replacement: Course,
+        // 装箱: 内联的 Course 让该变体至少 328 字节, 其余变体最多 8 字节;
+        // 与同枚举里已装箱的 MoveCtx 同做法, 只改存放位置, 取值不变。
+        replacement: Box<Course>,
     },
     AwaitDelete(Box<MoveCtx>),
     Done(Outcome),
@@ -325,7 +327,10 @@ impl FloatOccurrenceHandler {
             &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);
-        self.phase = Phase::AwaitConflicts { ctx, replacement };
+        self.phase = Phase::AwaitConflicts {
+            ctx,
+            replacement: Box::new(replacement),
+        };
     }
 
     /// 连续推进: 目的地完成 → 冲突询问; 冲突通过 → 一次落库。
@@ -361,7 +366,7 @@ impl FloatOccurrenceHandler {
                     Some(true) => {
                         let saved = repo.save_occurrence(
                             &ctx.occurrence,
-                            Some(replacement),
+                            Some(*replacement),
                             &ctx.snapshot,
                             &ctx.expected_table,
                             &ctx.transfers,
