@@ -444,14 +444,6 @@ fn opt_arr<'a>(value: &'a AndroidValue, key: &str) -> Option<&'a AndroidValue> {
     }
 }
 
-/// JSONArray.optJSONObject(i)。
-fn arr_obj_at(items: &[AndroidValue], i: usize) -> Option<&AndroidValue> {
-    match items.get(i) {
-        Some(v @ AndroidValue::Object(_)) => Some(v),
-        _ => None,
-    }
-}
-
 /// JSONArray.length (非数组 = 0, 对位 optJSONArray ?: JSONArray())。
 fn arr_items(value: Option<&AndroidValue>) -> &[AndroidValue] {
     match value {
@@ -842,11 +834,11 @@ pub fn build_zip<F: Fn() -> i64>(
     let mut zip = ZipStream::new();
     let mut manifest: Vec<(String, String)> = Vec::new();
     let (dos_time, dos_date) = dos_stamp(ctx.now);
-    let mut write_text = |zip: &mut ZipStream,
-                          manifest: &mut Vec<(String, String)>,
-                          name: &str,
-                          content: &str,
-                          desc: &str| {
+    let write_text = |zip: &mut ZipStream,
+                      manifest: &mut Vec<(String, String)>,
+                      name: &str,
+                      content: &str,
+                      desc: &str| {
         zip.put_entry(name, content.as_bytes(), dos_time, dos_date);
         manifest.push((name.to_owned(), desc.to_owned()));
     };
@@ -1161,11 +1153,11 @@ fn write_network_live<F: Fn() -> i64>(
     dos_time: u16,
     dos_date: u16,
 ) {
-    let mut write_text = |zip: &mut ZipStream,
-                          manifest: &mut Vec<(String, String)>,
-                          name: &str,
-                          content: &str,
-                          desc: &str| {
+    let write_text = |zip: &mut ZipStream,
+                      manifest: &mut Vec<(String, String)>,
+                      name: &str,
+                      content: &str,
+                      desc: &str| {
         zip.put_entry(name, content.as_bytes(), dos_time, dos_date);
         manifest.push((name.to_owned(), desc.to_owned()));
     };
@@ -1280,10 +1272,7 @@ fn write_network_live<F: Fn() -> i64>(
     }
     let count_bodies = rows
         .iter()
-        .filter_map(|r| match r {
-            AndroidValue::Object(_) => Some(r),
-            _ => None,
-        })
+        .filter(|r| matches!(r, AndroidValue::Object(_)))
         .filter(|r| !sleepy_core::format::kotlin_is_blank(&opt_str_default(r, "responseBody", "")))
         .count();
     let collection_summary = jobj(vec![
