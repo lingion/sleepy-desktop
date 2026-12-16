@@ -37,6 +37,11 @@ reqwest.workspace = true
 # course-edit 修复轮 1 P1: perform_save 新建课组 id 每次保存 UUID
 # (基线 AddCourseScreen.kt:525 UUID.randomUUID), 复用 workspace 既有依赖。
 uuid.workspace = true
+# 数据目录修复: 每用户本地数据目录 dirs::data_local_dir (Windows %LOCALAPPDATA%,
+# Linux $XDG_DATA_HOME 缺省 ~/.local/share, macOS ~/Library/Application Support)。
+# 版本对位 Cargo.lock 已锁 7.0.0 (tray-icon 0.28 与 wry 0.58 同一实例, 与 6.0.0
+# 共用 dirs-sys 0.5.0, data_local_dir 两版实现相同), 只多一条依赖边, 零新增包。
+dirs = "7.0.0"
 
 # shell-3: Linux CLOCK_BOOTTIME (交付 2) 与 unix flock 单实例锁 (交付 7③)。
 # 版本对位 Cargo.lock 已锁 0.2.191。

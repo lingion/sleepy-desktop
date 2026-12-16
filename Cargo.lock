@@ -5196,6 +5196,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crc32fast",
+ "dirs 7.0.0",
  "eframe",
  "egui",
  "egui-wgpu",
