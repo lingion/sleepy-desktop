@@ -254,7 +254,7 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
                     );
                     let want = collapsed_display_name(group, &full);
                     assert!(
-                        texts.iter().any(|t| *t == want),
+                        texts.contains(&want),
                         "折叠卡应消费已锁 collapsed_display_name({want}): {texts:?}"
                     );
                 }
@@ -265,7 +265,7 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
                 );
                 let base = expanded_display_name(group, &full);
                 assert!(
-                    texts.iter().any(|t| *t == base),
+                    texts.contains(&base),
                     "展开组头应为纯基名({base}): {texts:?}"
                 );
                 assert!(
