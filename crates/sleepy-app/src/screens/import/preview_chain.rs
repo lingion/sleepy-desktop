@@ -19,6 +19,11 @@ const DEFAULT_COLOR: &str = "#FF6750A4";
 
 /// buildImportPreview 出口: 解析成功产物 / 统一错误弹窗入参。
 /// ParseResult 无 PartialEq(core 只读), Rejected 分支断言用 rejected()。
+// clippy::large_enum_variant: Parsed 载荷是 sleepy-core 的 ParseResult(至少 296 字节),
+// Rejected 只有 25 字节。PreviewOutcome 是 pub 类型, 变体载荷类型属于公开 API
+// (src/main.rs 与 tests/screens_import_preview_chain.rs 直接按变体解构);
+// 改成 Box<ParseResult> 会改公开类型定义, 按不改公开 API 的约束保留原定义。
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum PreviewOutcome {
     Parsed(ParseResult),
