@@ -18,7 +18,7 @@
 mod targets;
 
 use targets::{capture_target_to_png, compose_target_frame, golden_targets};
-use targets::{GoldenFamily, GoldenTab, GoldenTarget, ThemeVariant, GOLDEN_SEED};
+use targets::{GoldenFamily, GoldenTarget, ThemeVariant, GOLDEN_SEED};
 
 fn repo_root() -> std::path::PathBuf {
     // CARGO_MANIFEST_DIR = crates/sleepy-app
