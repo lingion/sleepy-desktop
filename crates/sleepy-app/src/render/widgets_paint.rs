@@ -541,6 +541,21 @@ pub fn show_week_view_widget(
     });
 }
 
+/// 紧凑网格节次总数: 课程最大结束节(start_node + step - 1); 无课时取首日作息表的节次数;
+/// 至少为 1。安卓 WeekGridWidgetProvider.kt:250-254。宿主分发与金像夹具都经它取值。
+pub fn week_grid_max_node(data: &WeekData) -> i32 {
+    data.days
+        .iter()
+        .flat_map(|d| d.courses.iter())
+        .map(|c| c.start_node + c.step - 1)
+        .max()
+        .unwrap_or_else(|| {
+            let time_json = data.days.first().map_or("", |d| d.time_json.as_str());
+            sleepy_core::time_table::time_slots_for(time_json).len() as i32
+        })
+        .max(1)
+}
+
 /// WeekGrid 紧凑档绘制(WeekGrid/WeekGridSmall): 恒静止, 无滚动。
 /// 列宽/表头公式 = WeekGridWidgetProvider.kt:277-295 逐行折算;
 /// 槽位几何 = sleepy_glass week_grid_* 单点; 整卡 = render/grid_card_paint。

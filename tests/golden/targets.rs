@@ -413,7 +413,7 @@ use sleepy_app::render::pages::{
 use sleepy_app::render::settings::show_mine_page;
 use sleepy_app::render::widgets_paint::{
     show_today_widget, show_two_day_widget, show_week_grid_compact_widget, show_week_list_widget,
-    show_week_view_widget,
+    show_week_view_widget, week_grid_max_node,
 };
 use sleepy_app::screens::today::model::{build_today_view_model, TodayInput};
 use sleepy_app::shell::layout::{
@@ -1005,7 +1005,7 @@ fn paint_widget_frame(
                 h,
                 1.0,
                 1.0,
-                12,
+                week_grid_max_node(&week),
                 false,
                 true,
                 false,

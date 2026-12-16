@@ -214,7 +214,7 @@ pub fn paint_widget_form(
                 h,
                 1.0,
                 1.0,
-                12,
+                week_grid_max_node(week),
                 false,
                 true,
                 false,
