@@ -316,7 +316,7 @@ fn switches_are_pinned_outside_scroll_and_only_for_existing_target() {
         .switches
         .is_empty());
     // 布局常量: 正文滚动区与动作区分离 (L1657-1659 注释语义)。
-    assert!(LAYOUT.actions_outside_body);
+    const { assert!(LAYOUT.actions_outside_body) };
     assert_eq!(LAYOUT.body_spacing_dp, 14.0);
     assert_eq!(LAYOUT.title_spacing_dp, 6.0);
     assert_eq!(LAYOUT.metric_row_gap_dp, 8.0);
@@ -369,7 +369,7 @@ fn diagnostics_toggle_only_when_export_hook_supplied() {
     state.toggle_diagnostics();
     let expanded = state.diagnostics_row(true).unwrap();
     assert_eq!(expanded.toggle_label, "点击收起");
-    assert_eq!(expanded.export_label.as_deref(), Some("导出排查全量包"));
+    assert_eq!(expanded.export_label, Some("导出排查全量包"));
     assert!(expanded.export_enabled);
     let _ = p;
 }
@@ -381,7 +381,7 @@ fn diagnostics_export_disabled_while_applying() {
     state.toggle_diagnostics();
     state.set_applying(true);
     let row = state.diagnostics_row(true).unwrap();
-    assert_eq!(row.export_label.as_deref(), Some("导出排查全量包"));
+    assert_eq!(row.export_label, Some("导出排查全量包"));
     assert!(!row.export_enabled);
     state.set_applying(false);
     assert!(state.diagnostics_row(true).unwrap().export_enabled);
