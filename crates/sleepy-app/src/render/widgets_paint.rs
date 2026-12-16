@@ -119,6 +119,22 @@ fn paint_widget_baseline_text(
     family: FontFamily,
     color: Color32,
 ) {
+    let (galley, ascent) = widget_text_galley(painter, text, size, family, color);
+    painter.galley(
+        egui::pos2(center_x - galley.size().x / 2.0, baseline_y - ascent),
+        galley,
+        color,
+    );
+}
+
+/// 单行不换行的 galley 与首字 ascent(基线换算用)。
+fn widget_text_galley(
+    painter: &Painter,
+    text: &str,
+    size: f32,
+    family: FontFamily,
+    color: Color32,
+) -> (std::sync::Arc<egui::Galley>, f32) {
     let mut format = egui::TextFormat {
         font_id: egui::FontId::new(size, family),
         color,
@@ -134,9 +150,43 @@ fn paint_widget_baseline_text(
         .and_then(|r| r.row.glyphs.first())
         .map(|g| g.pos.y)
         .unwrap_or(0.0);
+    (galley, ascent)
+}
+
+/// legacy 节次表头的 dash 对齐三段时间(WeekGridWidgetProvider.kt:657-664): 开始时间右缘贴短横左缘,
+/// 短横居中于 center_x, 结束时间从短横右缘起, 三段同一基线、同一常规字体。
+fn paint_widget_dash_time_text(
+    painter: &Painter,
+    start: &str,
+    end: &str,
+    center_x: f32,
+    baseline_y: f32,
+    size: f32,
+    color: Color32,
+) {
+    let (dash, dash_ascent) =
+        widget_text_galley(painter, "-", size, FontFamily::Proportional, color);
+    let (start_galley, start_ascent) =
+        widget_text_galley(painter, start, size, FontFamily::Proportional, color);
+    let (end_galley, end_ascent) =
+        widget_text_galley(painter, end, size, FontFamily::Proportional, color);
+    let dash_half = dash.size().x / 2.0;
     painter.galley(
-        egui::pos2(center_x - galley.size().x / 2.0, baseline_y - ascent),
-        galley,
+        egui::pos2(
+            center_x - dash_half - start_galley.size().x,
+            baseline_y - start_ascent,
+        ),
+        start_galley,
+        color,
+    );
+    painter.galley(
+        egui::pos2(center_x - dash_half, baseline_y - dash_ascent),
+        dash,
+        color,
+    );
+    painter.galley(
+        egui::pos2(center_x + dash_half, baseline_y - end_ascent),
+        end_galley,
         color,
     );
 }
@@ -646,7 +696,8 @@ fn paint_week_grid_compact(
     );
     let total_gap_w = gap_w * (day_count + 1.0);
     let day_w = ((body_w - time_w - total_gap_w) / day_count).max(dp(20.0));
-    let body_top = rect.top() + head_h;
+    // 正文顶 = 外边距 + 表头高(WeekGridWidgetProvider.kt:340-341 x = y = outerPad, :393 bodyTop)。
+    let body_top = rect.top() + outer_pad + head_h;
     let band_px = meal_break_band_px(density, font_scale);
     let band_mode = week_grid_color_band(slot_h, density);
 
@@ -659,6 +710,25 @@ fn paint_week_grid_compact(
     let head_size = (head_h * 0.24).min(dp(13.0)).max(dp(9.0));
     let sub_size = (head_h * 0.18).min(dp(10.0)).max(dp(7.0));
     let head_y = body_top - head_h;
+    // 整幅容器底(:228、:305-308): 第一个图元, 等于窗口矩形, 圆角 18dp。
+    // bgContainer = appearanceScheme?.bg ?: scheme.surfaceContainer; 有外观时与 bgSurface
+    // 同为 appearanceScheme.bg, 所以直接复用表头决议出的 bg_surface。
+    let bg_container = if data.appearance.is_some() {
+        crate::widgets::scheme_host::argb_to_color32(header_colors.bg_surface)
+    } else {
+        scheme.surface_container
+    };
+    painter.rect_filled(rect, dp(18.0), bg_container);
+    // 时间列角落格(:348-351): 左上角 (outerPad, outerPad), 宽 timeW、高 headH, 圆角 14dp,
+    // 取 bgSurface, 画在七个表头格之前。
+    painter.rect_filled(
+        egui::Rect::from_min_size(
+            egui::pos2(rect.left() + outer_pad, head_y),
+            egui::vec2(time_w, head_h),
+        ),
+        dp(14.0),
+        crate::widgets::scheme_host::argb_to_color32(header_colors.bg_surface),
+    );
     for (idx, day) in days.iter().enumerate() {
         let col_x = rect.left() + outer_pad + time_w + gap_w + idx as f32 * (day_w + gap_w);
         let day_data = data.days.iter().find(|d| d.day_of_week == day.day_of_week);
@@ -708,6 +778,47 @@ fn paint_week_grid_compact(
             FontFamily::Proportional,
             crate::widgets::scheme_host::argb_to_color32(header_colors.fg_on_surface_var),
         );
+    }
+
+    // 时间列节次标签(WeekGridWidgetProvider.kt:538-542、:642-669): 逐节 1..=maxNode, 中线
+    // x + timeW / 2, 行顶与课卡同用 week_grid_row_top_px, 行高 slotH(:400)。桌面宿主与夹具不读
+    // 节次表头偏好, 只用默认值(legacy 布局、dash 对齐, prefs/store.rs:1133-1204), 所以这里只译
+    // legacy 分支: 节次数字加 dash 三段时间; three_line 布局与 center 对齐未接, 记在报告已知事项。
+    let slots = sleepy_core::time_table::time_slots_for(
+        data.days.first().map_or("", |d| d.time_json.as_str()),
+    );
+    let label_x = rect.left() + outer_pad + time_w / 2.0;
+    let node_color = crate::widgets::scheme_host::argb_to_color32(header_colors.fg_on_surface);
+    let time_color = crate::widgets::scheme_host::argb_to_color32(header_colors.fg_on_surface_var);
+    for node in 1..=max_node {
+        let row_y =
+            week_grid_row_top_px(body_top, gap_h, slot_h, node - 1, break_after_rows, band_px);
+        let node_size = (slot_h * 0.40).min(dp(13.0)).max(dp(8.0));
+        let cy = row_y + slot_h / 2.0 + node_size * 0.35;
+        paint_widget_baseline_text(
+            painter,
+            &node.to_string(),
+            label_x,
+            cy,
+            node_size,
+            crate::theme::fonts::bold_family(),
+            node_color,
+        );
+        let Some(slot) = slots.get((node - 1) as usize) else {
+            continue;
+        };
+        if slot_h > dp(18.0) && !hide_time {
+            let time_size = (slot_h * 0.20).min(dp(7.0)).max(dp(4.0));
+            paint_widget_dash_time_text(
+                painter,
+                &slot.display_start,
+                &slot.display_end,
+                label_x,
+                cy + time_size * 1.6,
+                time_size,
+                time_color,
+            );
+        }
     }
 
     // 统一字号: 全表最小理想字号(:682-710), 输入卡清单走 grid_card 单点。

@@ -3,13 +3,60 @@
 //! 安卓基线 v1.1.0(b356e2349)只读参考, 行号见各测试注释。
 //! 纯 CPU: 无头 egui Context 跑一帧, 只断言图元的先后顺序与矩形几何, 不锁像素快照。
 
-use sleepy_app::render::widgets_paint::week_grid_max_node;
-use sleepy_app::widgets::models::{DayData, WeekData};
+use egui::{Context, CornerRadius, RawInput, Rect, Shape};
+use sleepy_app::host::float_runtime::paint_widget_form;
+use sleepy_app::render::widgets_paint::{show_week_grid_compact_widget, week_grid_max_node};
+use sleepy_app::theme::fonts::install_fonts;
+use sleepy_app::theme::palette::light_scheme;
+use sleepy_app::widgets::appearance::{resolve_today_scheme, TodayWidgetAppearance};
+use sleepy_app::widgets::forms::WidgetFamily;
+use sleepy_app::widgets::grid_card::week_grid_body_geom_px;
+use sleepy_app::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
+use sleepy_app::widgets::scheme_host::{
+    argb_to_color32, resolve_widget_color_scheme, scheme_for_appearance,
+};
 use sleepy_core::model::Course;
+use sleepy_core::prefs::store::JsonFilePrefs;
 use sleepy_core::time_table::{time_slots_for, DEFAULT_TIME_JSON};
+
+/// 金像 widget_tiers 的三档视口: standard、wide、small。
+const TIERS: [(f32, f32); 3] = [(300.0, 250.0), (300.0, 160.0), (110.0, 110.0)];
 
 fn d(s: &str) -> chrono::NaiveDate {
     chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn window(w: f32, h: f32) -> Rect {
+    Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, h))
+}
+
+fn flatten(shape: Shape, out: &mut Vec<Shape>) {
+    match shape {
+        Shape::Vec(list) => list.into_iter().for_each(|s| flatten(s, out)),
+        other => out.push(other),
+    }
+}
+
+fn shapes_of(mut output: egui::FullOutput) -> Vec<Shape> {
+    // 无头帧不上传纹理, 按仓库已有布局测试的写法丢弃字体图集增量。
+    output.textures_delta.clear();
+    let mut out = Vec::new();
+    for clipped in output.shapes {
+        flatten(clipped.shape, &mut out);
+    }
+    out
+}
+
+/// 失败信息用的简述: 图元种类与外接矩形, 不打印字形数据。
+fn describe(shape: &Shape) -> String {
+    match shape {
+        Shape::Rect(r) => format!(
+            "Rect {:?} 圆角 {:?} 填充 {:?}",
+            r.rect, r.corner_radius, r.fill
+        ),
+        Shape::Text(t) => format!("Text {:?}", t.visual_bounding_rect()),
+        other => format!("{:?}", other.visual_bounding_rect()),
+    }
 }
 
 fn course(id: i64, day: i32, start_node: i32, step: i32) -> Course {
@@ -54,6 +101,231 @@ fn standard_week() -> WeekData {
     grid_week(&[(1, vec![course(1, 1, 1, 2)]), (3, vec![course(2, 3, 3, 2)])])
 }
 
+/// 直接调紧凑网格绘制函数跑一帧(宿主与夹具都在点空间作画, density 恒为 1)。
+fn grid_frame(week: &WeekData, w: f32, h: f32, max_node: i32) -> Vec<Shape> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let input = RawInput {
+        screen_rect: Some(window(w, h)),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        show_week_grid_compact_widget(
+            ui,
+            week,
+            d("2026-12-07"),
+            w,
+            h,
+            1.0,
+            1.0,
+            max_node,
+            false,
+            true,
+            false,
+            "dot",
+            &Default::default(),
+            0,
+            &scheme,
+            &prefs,
+            |_| 0xFFE5_7373,
+        );
+    });
+    shapes_of(output)
+}
+
+/// 走生产分发 paint_widget_form 跑一帧(真实悬浮窗与金像夹具共用的入口)。
+fn form_frame(family: WidgetFamily, week: &WeekData, w: f32, h: f32) -> Vec<Shape> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let today = d("2026-12-07");
+    let today_data = WidgetData::new(today, Vec::new(), DEFAULT_TIME_JSON.to_string(), true);
+    let two_day = TwoDayData::new(week.days[..2].to_vec(), true);
+    let input = RawInput {
+        screen_rect: Some(window(w, h)),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        paint_widget_form(
+            ui,
+            &scheme,
+            family,
+            &today_data,
+            &two_day,
+            week,
+            today,
+            Some(600),
+            w,
+            h,
+            |_| 0xFFE5_7373,
+        );
+    });
+    shapes_of(output)
+}
+
+fn first_visible(shapes: &[Shape]) -> Option<&Shape> {
+    shapes.iter().find(|s| {
+        matches!(
+            s,
+            Shape::Rect(_) | Shape::Text(_) | Shape::Mesh(_) | Shape::Path(_)
+        )
+    })
+}
+
+/// 不变量: 紧凑网格每次绘制的第一个图元都是整幅容器底, 矩形永远等于窗口矩形,
+/// 圆角 18dp, 无外观时取 surfaceContainer; 表头与课卡都画在它之后。
+/// 安卓 WeekGridWidgetProvider.kt:228 bgContainer、:305-308 drawRoundRect(0, 0, wPx, hPx, 18dp)。
+#[test]
+fn week_grid_container_is_first_shape_and_equals_window_in_every_tier() {
+    let week = standard_week();
+    let scheme = light_scheme();
+    for (w, h) in TIERS {
+        let shapes = grid_frame(&week, w, h, 4);
+        let first = first_visible(&shapes);
+        let Some(Shape::Rect(bg)) = first else {
+            panic!(
+                "{w}x{h}: 第一个图元应为容器底矩形, 实际 {:?}",
+                first.map(describe)
+            );
+        };
+        assert_eq!(bg.rect, window(w, h), "{w}x{h}: 容器底矩形必须等于窗口矩形");
+        assert_eq!(
+            bg.corner_radius,
+            CornerRadius::same(18),
+            "{w}x{h}: 容器底圆角 18dp"
+        );
+        assert_eq!(
+            bg.fill, scheme.surface_container,
+            "{w}x{h}: 无外观时容器底取 surfaceContainer"
+        );
+    }
+}
+
+/// 不变量: 有外观时容器底随外观取 appearanceScheme.bg(安卓 :223-228)。
+#[test]
+fn week_grid_container_follows_appearance_bg() {
+    let mut week = standard_week();
+    week.appearance = Some(TodayWidgetAppearance {
+        opacity: 100,
+        background_color_hex: Some("#262A30".to_string()),
+        ..TodayWidgetAppearance::default()
+    });
+    let prefs = JsonFilePrefs::in_memory();
+    let base = resolve_widget_color_scheme(&prefs, &week.theme_key, week.is_dark);
+    let expected = argb_to_color32(
+        resolve_today_scheme(
+            &scheme_for_appearance(&base, week.is_dark),
+            week.appearance.as_ref(),
+        )
+        .bg,
+    );
+    let shapes = grid_frame(&week, 300.0, 250.0, 4);
+    let first = first_visible(&shapes);
+    let Some(Shape::Rect(bg)) = first else {
+        panic!("第一个图元应为容器底矩形, 实际 {:?}", first.map(describe));
+    };
+    assert_eq!(bg.rect, window(300.0, 250.0));
+    assert_eq!(bg.fill, expected, "有外观时容器底取 appearanceScheme.bg");
+}
+
+/// 不变量: 表头格(圆角 14dp、高 56dp)的顶边每次都等于外边距 6dp, 不随窗口尺寸变化。
+/// 安卓 :340-341 x = y = outerPad, :372 drawRoundRect(cellX, y, cellX + dayW, y + headH, 14dp)。
+#[test]
+fn week_grid_header_cells_top_edge_is_outer_pad_in_every_tier() {
+    let week = standard_week();
+    for (w, h) in TIERS {
+        let shapes = grid_frame(&week, w, h, 4);
+        let cells: Vec<Rect> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r)
+                    if r.corner_radius == CornerRadius::same(14)
+                        && (r.rect.height() - 56.0).abs() < 0.01 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            cells.len() >= 7,
+            "{w}x{h}: 七个表头格都应画出, 实际 {}",
+            cells.len()
+        );
+        for cell in &cells {
+            assert!(
+                (cell.top() - 6.0).abs() < 0.01,
+                "{w}x{h}: 表头格顶边应为 6, 实际 {cell:?}"
+            );
+        }
+    }
+}
+
+/// 不变量: 时间列角落格紧跟容器底画出(第二个可见图元), 矩形 (6, 6)-(46, 62),
+/// 即 x = y = outerPad、宽 timeW 40dp、高 headH 56dp, 圆角 14dp, 无外观时取 surface;
+/// 七个表头格都画在它之后且在它右侧。安卓 :340-341、:348-351、:364-365。
+#[test]
+fn week_grid_time_corner_cell_follows_container_in_every_tier() {
+    let week = standard_week();
+    let scheme = light_scheme();
+    let corner = Rect::from_min_size(egui::pos2(6.0, 6.0), egui::vec2(40.0, 56.0));
+    for (w, h) in TIERS {
+        let shapes = grid_frame(&week, w, h, 4);
+        let visible: Vec<&Shape> = shapes
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    Shape::Rect(_) | Shape::Text(_) | Shape::Mesh(_) | Shape::Path(_)
+                )
+            })
+            .collect();
+        let second = visible.get(1).copied();
+        let Some(Shape::Rect(cell)) = second else {
+            panic!(
+                "{w}x{h}: 第二个可见图元应为时间列角落格, 实际 {:?}",
+                second.map(describe)
+            );
+        };
+        assert_eq!(
+            cell.rect, corner,
+            "{w}x{h}: 角落格应为 x = y = 6、宽 40、高 56"
+        );
+        assert_eq!(
+            cell.corner_radius,
+            CornerRadius::same(14),
+            "{w}x{h}: 角落格圆角 14dp"
+        );
+        assert_eq!(
+            cell.fill, scheme.surface,
+            "{w}x{h}: 无外观时角落格取 surface"
+        );
+        let header_cells: Vec<Rect> = visible[2..]
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r)
+                    if r.corner_radius == CornerRadius::same(14)
+                        && (r.rect.height() - 56.0).abs() < 0.01 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            header_cells.len(),
+            7,
+            "{w}x{h}: 角落格之后应有七个表头格, 实际 {header_cells:?}"
+        );
+        assert!(
+            header_cells.iter().all(|r| r.left() >= corner.right()),
+            "{w}x{h}: 表头格都应在角落格右侧, 实际 {header_cells:?}"
+        );
+    }
+}
+
 /// 5a 不变量: 节次总数永远等于课程最大结束节, 无课时取作息表节次数, 至少为 1;
 /// 随课程数据变化, 不随写死常量变化。安卓 :250-254。
 #[test]
@@ -69,4 +341,153 @@ fn week_grid_max_node_follows_course_max_end_node() {
         "无课取作息表节次数"
     );
     assert!(week_grid_max_node(&WeekData::new(Vec::new(), true)) >= 1);
+}
+
+/// 不变量: 生产分发里节次行高随课程最大结束节与窗口高度变化。正文顶 = 6dp 外边距 + 56dp 表头;
+/// 行 r 的顶 = 正文顶 + gapH + r × (slotH + gapH); 跨两节的卡高 = 2 × slotH + gapH。
+/// 安卓 :168-176 weekGridBodyGeomPx、:183-189 weekGridRowTopPx、:393-405。
+#[test]
+fn week_grid_rows_follow_max_end_node_in_production_dispatch() {
+    let week = standard_week();
+    let gap_h = 1.5_f32.round();
+    let body_top = 6.0 + 56.0;
+    for h in [250.0_f32, 160.0] {
+        let shapes = form_frame(WidgetFamily::WeekGrid, &week, 300.0, h);
+        let (_, slot_h) = week_grid_body_geom_px(h as i32, 1.0, 4, 0, 1.0);
+        let card_h = 2.0 * slot_h + gap_h;
+        for (row, label) in [(0.0_f32, "周一 1-2 节"), (2.0, "周三 3-4 节")] {
+            let top = body_top + gap_h + row * (slot_h + gap_h);
+            let found = shapes.iter().any(|s| {
+                matches!(s, Shape::Rect(r)
+                    if (r.rect.top() - top).abs() < 0.01 && (r.rect.height() - card_h).abs() < 0.01)
+            });
+            assert!(
+                found,
+                "300x{h}: {label} 卡应顶于 {top}、高 {card_h}; 实际矩形 {:?}",
+                shapes
+                    .iter()
+                    .filter(|s| matches!(s, Shape::Rect(_)))
+                    .map(describe)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+/// 文字图元位置的容差: egui 可能把文字左上角对齐到像素, 单点误差至多半个像素。
+const TEXT_POS_TOL: f32 = 0.51;
+
+/// 文字图元的基线(左上角加首字 ascent)与水平中心。
+fn text_baseline_and_center(t: &egui::epaint::TextShape) -> (f32, f32) {
+    let ascent = t
+        .galley
+        .rows
+        .first()
+        .and_then(|r| r.row.glyphs.first())
+        .map(|g| g.pos.y)
+        .unwrap_or(0.0);
+    (t.pos.y + ascent, t.pos.x + t.galley.size().x / 2.0)
+}
+
+/// 不变量: 时间列节次标签(默认 legacy 布局、dash 对齐)逐节画在时间列中线上, 位置只随节次行几何变化。
+/// 节次数字粗体, 字号 rowH × 0.40 封顶 13 保底 8, 基线 rowY + rowH / 2 + 字号 × 0.35;
+/// rowH 大于 18 时再画时间, 字号 rowH × 0.20 封顶 7 保底 4, 基线再下移字号 × 1.6,
+/// 开始时间右缘贴短横左缘、短横居中、结束时间接在短横右缘。标签画在七个表头格之后、课卡之前。
+/// 安卓 WeekGridWidgetProvider.kt:538-542、:642-669; 桌面默认偏好见 prefs/store.rs:1133-1204。
+#[test]
+fn week_grid_time_column_labels_follow_row_geometry_in_every_tier() {
+    let week = standard_week();
+    let slots = time_slots_for(DEFAULT_TIME_JSON);
+    let center_x = 6.0 + 40.0 / 2.0;
+    let gap_h = 1.5_f32.round();
+    let body_top = 6.0 + 56.0;
+    let in_time_column = |t: &egui::epaint::TextShape| {
+        let (_, cx) = text_baseline_and_center(t);
+        (6.0..=46.0).contains(&cx)
+    };
+    for (w, h) in TIERS {
+        let shapes = grid_frame(&week, w, h, 4);
+        let (_, slot_h) = week_grid_body_geom_px(h as i32, 1.0, 4, 0, 1.0);
+        let last_header = shapes
+            .iter()
+            .rposition(|s| {
+                matches!(s, Shape::Rect(r)
+                    if r.corner_radius == CornerRadius::same(14) && (r.rect.height() - 56.0).abs() < 0.01)
+            })
+            .expect("应有表头格");
+        let first_card = shapes
+            .iter()
+            .position(|s| {
+                matches!(s, Shape::Rect(r)
+                    if r.rect.top() >= body_top + gap_h - 0.01 && r.rect.left() >= 49.0 - 0.01)
+            })
+            .unwrap_or(shapes.len());
+        for node in 1..=4_i32 {
+            let row_top = body_top + gap_h + (node - 1) as f32 * (slot_h + gap_h);
+            let size = (slot_h * 0.40).clamp(8.0, 13.0);
+            let baseline = row_top + slot_h / 2.0 + size * 0.35;
+            let found = shapes.iter().enumerate().find_map(|(idx, s)| match s {
+                Shape::Text(t) if t.galley.job.text == node.to_string() && in_time_column(t) => {
+                    Some((idx, t))
+                }
+                _ => None,
+            });
+            let Some((idx, label)) = found else {
+                panic!("{w}x{h}: 第 {node} 节应有节次数字标签, 中心 x {center_x}, 基线 {baseline}");
+            };
+            let (b, cx) = text_baseline_and_center(label);
+            assert!(
+                (cx - center_x).abs() < TEXT_POS_TOL,
+                "{w}x{h}: 第 {node} 节标签中心应为 {center_x}, 实际 {cx}"
+            );
+            assert!(
+                (b - baseline).abs() < TEXT_POS_TOL,
+                "{w}x{h}: 第 {node} 节标签基线应为 {baseline}, 实际 {b}"
+            );
+            assert!(
+                idx > last_header && idx < first_card,
+                "{w}x{h}: 第 {node} 节标签应画在表头格之后、课卡之前(序号 {idx}, 末表头格 {last_header}, 首课卡 {first_card})"
+            );
+            if slot_h <= 18.0 {
+                continue;
+            }
+            let time_size = (slot_h * 0.20).clamp(4.0, 7.0);
+            let time_baseline = baseline + time_size * 1.6;
+            let slot = &slots[(node - 1) as usize];
+            let pick = |text: &str| {
+                shapes.iter().find_map(|s| match s {
+                    Shape::Text(t)
+                        if t.galley.job.text == text
+                            && in_time_column(t)
+                            && (text_baseline_and_center(t).0 - time_baseline).abs()
+                                < TEXT_POS_TOL =>
+                    {
+                        Some(t)
+                    }
+                    _ => None,
+                })
+            };
+            let (Some(start), Some(dash), Some(end)) = (
+                pick(&slot.display_start),
+                pick("-"),
+                pick(&slot.display_end),
+            ) else {
+                panic!(
+                    "{w}x{h}: 第 {node} 节应有开始时间、短横、结束时间三段, 基线 {time_baseline}"
+                );
+            };
+            assert!(
+                (start.pos.x + start.galley.size().x - dash.pos.x).abs() < 2.0 * TEXT_POS_TOL,
+                "{w}x{h}: 第 {node} 节开始时间右缘应贴短横左缘"
+            );
+            assert!(
+                (dash.pos.x + dash.galley.size().x / 2.0 - center_x).abs() < TEXT_POS_TOL,
+                "{w}x{h}: 第 {node} 节短横应居中于时间列"
+            );
+            assert!(
+                (end.pos.x - (dash.pos.x + dash.galley.size().x)).abs() < 2.0 * TEXT_POS_TOL,
+                "{w}x{h}: 第 {node} 节结束时间应接在短横右缘"
+            );
+        }
+    }
 }
