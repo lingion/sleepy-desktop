@@ -417,7 +417,7 @@ impl ScriptSource {
                     }
                     result.push_str(&value);
                     self.spaces();
-                    if self.expression[self.index..].chars().next() != Some('+') {
+                    if !self.expression[self.index..].starts_with('+') {
                         return Some(result);
                     }
                     self.index += 1;

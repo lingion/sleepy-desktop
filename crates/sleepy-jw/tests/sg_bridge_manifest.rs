@@ -52,13 +52,13 @@ fn saved_entry_is_revalidated_and_obsolete_ids_never_select_a_replacement() {
         adapter_name: "研究生".into(),
         ..entry("two", "研究生")
     };
-    assert_eq!(Some(&one), restore_choice(&[one.clone()], ""));
+    assert_eq!(Some(&one), restore_choice(std::slice::from_ref(&one), ""));
     assert_eq!(None, restore_choice(&[one.clone(), two.clone()], ""));
     assert_eq!(
         Some(&two),
         restore_choice(&[one.clone(), two.clone()], "two")
     );
-    assert_eq!(None, restore_choice(&[one.clone()], "obsolete"));
+    assert_eq!(None, restore_choice(std::slice::from_ref(&one), "obsolete"));
     assert_eq!(None, restore_choice(&[one.clone(), one.clone()], "one"));
 }
 

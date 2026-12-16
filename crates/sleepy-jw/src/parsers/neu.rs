@@ -234,8 +234,7 @@ fn parse_weeks(s: &str) -> Vec<(i32, i32)> {
         &s.replace('周', "")
             .replace("单周", "")
             .replace("双周", "")
-            .replace('单', "")
-            .replace('双', ""),
+            .replace(['单', '双'], ""),
     )
     .to_string();
     if c::is_blank(&clean) {

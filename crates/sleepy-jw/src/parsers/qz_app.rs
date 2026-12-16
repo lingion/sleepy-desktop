@@ -112,7 +112,7 @@ pub fn parse_class_time(v: &str) -> Vec<(i32, i32, i32)> {
         return Vec::new();
     }
     let rest = &v[1..];
-    if rest.len() % 2 != 0 || rest.is_empty() {
+    if !rest.len().is_multiple_of(2) || rest.is_empty() {
         return Vec::new();
     }
     let mut specs = Vec::new();

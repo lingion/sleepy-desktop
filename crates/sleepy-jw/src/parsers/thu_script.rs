@@ -498,11 +498,7 @@ fn emit(
     }
     let weeks = known_weeks(&week_text, semester.weeks)?;
     let (start_time, end_time) = if !c::is_blank(&p.time) {
-        let time = p
-            .time
-            .replace('：', ":")
-            .replace('～', "-")
-            .replace('~', "-");
+        let time = p.time.replace('：', ":").replace(['～', '~'], "-");
         let time = grammar::kotlin_trim(&time);
         let parts: Vec<&str> = time.split('-').collect();
         if parts.len() != 2 {

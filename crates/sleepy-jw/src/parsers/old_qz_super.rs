@@ -66,9 +66,8 @@ fn bounds(text: &str, max: i32) -> Option<(i32, i32)> {
 
 /// weeks(text): 剥包装/周/空格 → 逗号分段 → 尾单双; 任一段非法整体空。
 fn weeks(text: &str) -> Vec<(i32, i32, i32)> {
-    let clean = trim_chars(c::trim(text), &['(', ')', '[', ']', '（', '）'])
-        .replace('周', "")
-        .replace(' ', "");
+    let clean =
+        trim_chars(c::trim(text), &['(', ')', '[', ']', '（', '）']).replace(['周', ' '], "");
     let mut result = Vec::new();
     for token in clean.split([',', '，']) {
         let ty = if token.ends_with('单') {
@@ -152,7 +151,7 @@ fn add(
 
 /// jlictWeeks: 尾单双限定整个逗号列表; 不命中原样返回。
 fn jlict_weeks(text: &str) -> String {
-    let clean = text.replace('周', "").replace(' ', "");
+    let clean = text.replace(['周', ' '], "");
     let Some(global) = c::match_entire(r"([0-9,，~\-]+)(单|双)", &clean) else {
         return text.to_string();
     };

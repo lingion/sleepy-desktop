@@ -76,7 +76,7 @@ pub fn generate(source: &str) -> Vec<Course> {
             let day_char = m[1].replace('天', "日");
             let day = "一二三四五六日"
                 .chars()
-                .position(|ch| day_char.chars().next() == Some(ch))
+                .position(|ch| day_char.starts_with(ch))
                 .map(|i| i as i32 + 1)
                 .unwrap_or(0);
             let Some(first_node) = c::to_int(&m[2]) else {

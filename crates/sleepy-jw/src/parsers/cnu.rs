@@ -54,7 +54,7 @@ pub fn generate(source: &str) -> Vec<Course> {
                     }
                     let span_text = c::elements_text(&ch::element_select(item, "span"));
                     let name =
-                        c::trim(span_text.splitn(2, " 查看更多").next().unwrap_or("")).to_string();
+                        c::trim(span_text.split(" 查看更多").next().unwrap_or("")).to_string();
                     if name.is_empty() {
                         continue;
                     }

@@ -64,10 +64,7 @@ fn parse_table(root: ElementRef<'_>) -> Vec<Course> {
                 } else {
                     defaults.clone()
                 };
-                let weeks = school_week_ranges(
-                    &ch::text(time[0]).replace(';', ",").replace('；', ","),
-                    false,
-                );
+                let weeks = school_week_ranges(&ch::text(time[0]).replace([';', '；'], ","), false);
                 let room_text = ch::text(fields[3]);
                 let room_trimmed = c::trim(&room_text);
                 let room = match c::regex_find_java_dollar(r"\([^()]*\)$", room_trimmed) {

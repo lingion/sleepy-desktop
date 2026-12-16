@@ -175,10 +175,7 @@ fn super_large_valid_array_remains_parseable() {
     let item = r#"{"kcm":"Big","cxjc":1,"id":{"skxq":1,"skjc":1,"skzc":"1"}}"#;
     let payload = format!(
         "[{}]",
-        std::iter::repeat(item)
-            .take(300)
-            .collect::<Vec<_>>()
-            .join(",")
+        std::iter::repeat_n(item, 300).collect::<Vec<_>>().join(",")
     );
     assert_eq!(300, super_generate(&payload).len());
 }

@@ -108,7 +108,7 @@ fn parse_shsmu(root: &Map<String, Value>) -> Vec<Course> {
             continue;
         }
         let days = (start.date() - reference_date).num_days();
-        if days < 0 || days >= 366 * 7 {
+        if !(0..366 * 7).contains(&days) {
             continue;
         }
         let week = (days / 7) as i32 + 1;

@@ -74,18 +74,13 @@ pub fn generate(source: &str) -> Vec<Course> {
             if c::is_blank(&cell) {
                 continue;
             }
-            let fields: Vec<&str> = cell
-                .splitn(2, ';')
-                .next()
-                .unwrap_or("")
-                .split(',')
-                .collect();
+            let fields: Vec<&str> = cell.split(';').next().unwrap_or("").split(',').collect();
             let name = c::trim(fields.first().copied().unwrap_or("")).to_string();
             if c::is_blank(&name) {
                 continue;
             }
             let room = c::trim(fields.get(1).copied().unwrap_or("")).to_string();
-            let teacher = c::trim(cell.splitn(2, ';').nth(1).unwrap_or("")).to_string();
+            let teacher = c::trim(cell.split_once(';').map(|x| x.1).unwrap_or("")).to_string();
             let key = Course::new(&name, &room, &teacher, day, 0, 0, week, week);
             let previous_index = last_by_key
                 .iter()

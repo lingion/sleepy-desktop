@@ -362,7 +362,7 @@ fn stu(source: &str) -> Vec<Course> {
             };
             for column in 6..row_cells.len() {
                 let raw = c::trim(&ch::text(row_cells[column])).to_string();
-                let nodes_text = raw.replace('单', "").replace('双', "");
+                let nodes_text = raw.replace(['单', '双'], "");
                 if nodes_text.is_empty() || (raw.contains('单') && raw.contains('双')) {
                     continue;
                 }

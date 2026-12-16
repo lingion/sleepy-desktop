@@ -327,7 +327,7 @@ fn nuist(doc: &Html) -> Vec<Course> {
                     } else {
                         0
                     };
-                    let week_ranges = weeks(&raw_weeks.replace('单', "").replace('双', ""));
+                    let week_ranges = weeks(&raw_weeks.replace(['单', '双'], ""));
                     for (first, last, _) in week_ranges {
                         output.push(course_typed(
                             &name, &room, &teacher, day, nodes.0, nodes.1, first, last, parity,

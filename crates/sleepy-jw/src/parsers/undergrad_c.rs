@@ -77,10 +77,8 @@ fn week_ranges(raw: &str) -> Vec<(i32, i32, i32)> {
     let mut text = c::trim(raw)
         .replace('（', "(")
         .replace('）', ")")
-        .replace('、', ",")
-        .replace('\\', ",")
-        .replace('~', "-")
-        .replace('～', "-");
+        .replace(['、', '\\'], ",")
+        .replace(['~', '～'], "-");
     if let Some(stepped) = c::match_entire(r"^(.*?)隔([①-⑳])周?$", &text) {
         let base_raw = stepped[1].trim();
         let base_raw = base_raw.strip_suffix('周').unwrap_or(base_raw);
@@ -247,7 +245,7 @@ fn xhtd(doc: &Html) -> Vec<Course> {
         if fields.len() % 5 == 1 && fields.last().is_some_and(|f| c::is_blank(f)) {
             fields.pop();
         }
-        if fields.len() % 5 != 0 {
+        if !fields.len().is_multiple_of(5) {
             continue;
         }
         let day = c::to_int(&coordinate[2]).unwrap_or(0);

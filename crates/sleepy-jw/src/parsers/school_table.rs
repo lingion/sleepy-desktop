@@ -204,9 +204,9 @@ fn hbut(source: &str) -> Vec<Course> {
             let nodes_text = cell_text(3);
             let nodes_text = nodes_text.strip_prefix('第').unwrap_or(&nodes_text);
             let nodes_text = nodes_text.strip_suffix('节').unwrap_or(nodes_text);
-            let nodes_text = nodes_text.replace('~', "-").replace('～', "-");
+            let nodes_text = nodes_text.replace(['~', '～'], "-");
             let nodes = school_node_ranges(&nodes_text);
-            let weeks_text = cell_text(1).replace('~', "-").replace('～', "-");
+            let weeks_text = cell_text(1).replace(['~', '～'], "-");
             let weeks = school_week_ranges(&weeks_text, true);
             let name = c::trim(before_last(&ch::text(cells[0]), ',')).to_string();
             let room = c::trim(after(&ch::text(cells[4]), "地点:", "")).to_string();

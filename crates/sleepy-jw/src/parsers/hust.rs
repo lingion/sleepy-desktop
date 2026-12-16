@@ -50,7 +50,7 @@ pub fn generate(source: &str) -> Vec<Course> {
                     if !text.starts_with(&format!("{label}:")) {
                         return None;
                     }
-                    Some(c::trim(text.splitn(2, ':').nth(1).unwrap_or("")).to_string())
+                    Some(c::trim(text.split_once(':').map(|x| x.1).unwrap_or("")).to_string())
                 };
                 let Some(time) = field(0, "时间") else {
                     continue;

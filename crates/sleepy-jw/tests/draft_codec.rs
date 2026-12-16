@@ -271,7 +271,7 @@ fn source_snapshot_preserves_school_identity_and_protocol_entry() {
     let s = source_school();
     let decoded = JwImportDraftCodec::school_from_source_json(
         &JwImportDraftCodec::to_school_source_json(&s),
-        &[s.clone()],
+        std::slice::from_ref(&s),
         true,
     )
     .unwrap();
@@ -319,7 +319,8 @@ fn source_url_is_taken_from_the_catalog_instead_of_an_imported_snapshot() {
         ..s.clone()
     });
     let resolved =
-        JwImportDraftCodec::school_from_source_json(&forged, &[s.clone()], true).unwrap();
+        JwImportDraftCodec::school_from_source_json(&forged, std::slice::from_ref(&s), true)
+            .unwrap();
     assert_eq!(resolved.url, "https://jw.example.edu.cn/");
     assert_eq!(resolved.catalog_id, "example-university-undergraduate");
 }

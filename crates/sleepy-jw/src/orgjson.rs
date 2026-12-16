@@ -770,7 +770,7 @@ fn java_digit(c: u16, radix: u32) -> Option<u32> {
             let mut value = 0u32;
             while value < 9
                 && c.checked_sub(value as u16 + 1)
-                    .map_or(false, crate::script::grammar::char_is_java_digit)
+                    .is_some_and(crate::script::grammar::char_is_java_digit)
             {
                 value += 1;
             }

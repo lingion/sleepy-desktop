@@ -323,9 +323,12 @@ fn actual_time_courses_do_not_require_nominal_nodes() {
         end_time: "19:30".into(),
         ..coverage_course(31, 2)
     };
-    assert_eq!(first_missing_course_node(&[actual.clone()], &[]), None);
     assert_eq!(
-        first_missing_course_node(&[actual.clone()], &rows_of(&[1])),
+        first_missing_course_node(std::slice::from_ref(&actual), &[]),
+        None
+    );
+    assert_eq!(
+        first_missing_course_node(std::slice::from_ref(&actual), &rows_of(&[1])),
         None
     );
     assert_eq!(

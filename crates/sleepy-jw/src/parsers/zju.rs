@@ -97,7 +97,7 @@ pub fn generate(source: &str) -> Vec<Course> {
             continue;
         }
         let raw_kcb = str_of(obj, "kcb");
-        let head = raw_kcb.splitn(2, "zwf").next().unwrap_or("");
+        let head = raw_kcb.split("zwf").next().unwrap_or("");
         let kcb: Vec<String> = br
             .split(head)
             .filter_map(Result::ok)

@@ -93,7 +93,7 @@ pub fn generate_result(source: &str) -> Result<Vec<Course>, String> {
                 continue;
             }
             let xqj_raw = c::opt_string(row, "xqj");
-            let xqj = c::trim(&xqj_raw).replace('七', "日").replace('天', "日");
+            let xqj = c::trim(&xqj_raw).replace(['七', '天'], "日");
             // Kotlin String.indexOf(String): UTF-16 索引; 全 BMP 汉字按 char 计同值。
             let day = "一二三四五六日"
                 .find(&xqj)

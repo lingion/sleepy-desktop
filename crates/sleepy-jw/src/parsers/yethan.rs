@@ -39,10 +39,10 @@ pub fn week_runs(week_list: &str) -> Vec<(i32, i32)> {
             continue;
         }
         if p.contains('-') {
-            let Some(s) = c::to_int(c::trim(p.splitn(2, '-').next().unwrap_or(""))) else {
+            let Some(s) = c::to_int(c::trim(p.split('-').next().unwrap_or(""))) else {
                 continue;
             };
-            let Some(e) = c::to_int(c::trim(p.splitn(2, '-').nth(1).unwrap_or(""))) else {
+            let Some(e) = c::to_int(c::trim(p.split_once('-').map(|x| x.1).unwrap_or(""))) else {
                 continue;
             };
             if (1..=30).contains(&s) && (s..=30).contains(&e) {
@@ -146,7 +146,7 @@ pub fn generate(source: &str) -> Vec<Course> {
             };
             let node_str = &m[3];
             let start_node = if node_str.contains('-') {
-                match c::to_int(c::trim(node_str.splitn(2, '-').next().unwrap_or(""))) {
+                match c::to_int(c::trim(node_str.split('-').next().unwrap_or(""))) {
                     Some(v) => v,
                     None => continue,
                 }
@@ -157,7 +157,7 @@ pub fn generate(source: &str) -> Vec<Course> {
                 }
             };
             let end_node = if node_str.contains('-') {
-                match c::to_int(c::trim(node_str.splitn(2, '-').nth(1).unwrap_or(""))) {
+                match c::to_int(c::trim(node_str.split_once('-').map(|x| x.1).unwrap_or(""))) {
                     Some(v) => v,
                     None => continue,
                 }

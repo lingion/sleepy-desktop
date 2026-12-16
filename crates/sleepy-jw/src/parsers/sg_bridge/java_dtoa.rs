@@ -368,7 +368,7 @@ impl BinaryToAsciiBuffer {
                     self.digits[ndigit] = (b'0' + q as u8) as char;
                     ndigit += 1;
                 }
-                if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+                if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                     high = false;
                     low = false;
                 }
@@ -406,7 +406,7 @@ impl BinaryToAsciiBuffer {
                     self.digits[ndigit] = (b'0' + q as u8) as char;
                     ndigit += 1;
                 }
-                if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+                if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                     high = false;
                     low = false;
                 }
@@ -444,7 +444,7 @@ impl BinaryToAsciiBuffer {
                 self.digits[ndigit] = (b'0' + q as u8) as char;
                 ndigit += 1;
             }
-            if !is_compatible_format || dec_exp < -3 || dec_exp >= 8 {
+            if !is_compatible_format || !(-3..8).contains(&dec_exp) {
                 high = false;
                 low = false;
             }

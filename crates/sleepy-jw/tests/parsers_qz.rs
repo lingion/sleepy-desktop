@@ -123,7 +123,7 @@ fn qz_parses_teacher_attribute_fallback_case() {
 #[test]
 fn qz_basic_mock_still_parses() {
     let courses = gen(Variant::Base, MOCK_QZ_HTML);
-    assert!(courses.len() >= 1);
+    assert!(!courses.is_empty());
     assert_eq!("张三", courses[0].teacher);
 }
 

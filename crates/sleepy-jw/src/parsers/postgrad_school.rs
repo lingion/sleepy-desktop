@@ -161,11 +161,8 @@ fn after_label(value: &str) -> String {
 /// weeks(:606-607): 标点归一后 schoolWeekRanges(raw, true)。
 fn weeks(raw: &str) -> Vec<(i32, i32, i32)> {
     school_week_ranges(
-        &raw.replace('、', ",")
-            .replace(';', ",")
-            .replace('；', ",")
-            .replace('~', "-")
-            .replace('～', "-"),
+        &raw.replace(['、', ';', '；'], ",")
+            .replace(['~', '～'], "-"),
         true,
     )
 }
@@ -174,8 +171,7 @@ fn weeks(raw: &str) -> Vec<(i32, i32, i32)> {
 fn nodes(raw: &str) -> Vec<(i32, i32)> {
     let normalized = raw
         .replace('、', ",")
-        .replace('~', "-")
-        .replace('～', "-")
+        .replace(['~', '～'], "-")
         .replace("至", "-")
         .replace("到", "-");
     let stripped = normalized.strip_prefix('第').unwrap_or(&normalized);

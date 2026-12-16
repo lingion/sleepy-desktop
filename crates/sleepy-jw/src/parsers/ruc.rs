@@ -97,12 +97,12 @@ pub fn generate(source: &str) -> Vec<Course> {
         let complete_clock = (first..=last).all(|node| clock_at(node).is_some())
             && Course::is_valid_time_range(&start, &end);
         let place = c::opt_string(row, "place");
-        let room = c::trim(place.splitn(2, "地点：").nth(1).unwrap_or(&place)).to_string();
+        let room = c::trim(place.split_once("地点：").map(|x| x.1).unwrap_or(&place)).to_string();
         let teacher_raw = c::opt_string(row, "teacher");
         let teacher = c::trim(
             teacher_raw
-                .splitn(2, "教师：")
-                .nth(1)
+                .split_once("教师：")
+                .map(|x| x.1)
                 .unwrap_or(&teacher_raw),
         )
         .to_string();

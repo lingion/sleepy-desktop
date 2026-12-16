@@ -194,7 +194,7 @@ pub(crate) fn parse_section_ranges(s0: &str) -> Vec<(i32, i32)> {
             continue;
         }
         let dlen = digits.encode_utf16().count();
-        if dlen >= 2 && dlen % 2 == 0 && digits.starts_with('0') {
+        if dlen >= 2 && dlen.is_multiple_of(2) && digits.starts_with('0') {
             let du: Vec<u16> = digits.encode_utf16().collect();
             let mut i = 0;
             let mut ok = true;
