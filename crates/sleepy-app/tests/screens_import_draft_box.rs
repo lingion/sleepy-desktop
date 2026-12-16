@@ -156,7 +156,7 @@ fn import_field_integrity_case1_survives_draft_and_entity_mapping() {
         vec![2, 6]
     );
     for c in &entities {
-        assert_eq!(c.credit as f32, 2.5f32);
+        assert_eq!(c.credit, 2.5f32);
         assert_eq!(c.note, "LAB01分组教学");
         assert_eq!(c.teacher, "甲/乙");
         assert_eq!(c.room, "A101");
