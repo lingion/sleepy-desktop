@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use sleepy_app::desktop::platform::clock::ProductionClock;
+use sleepy_app::desktop::platform::data_dir::DataPaths;
 use sleepy_app::desktop::reminder::Clock;
 use sleepy_app::glass_host::availability::{glass_pipeline_available, glass_settings_style};
 use sleepy_app::glass_host::pipeline::GlassHostState;
@@ -71,19 +72,9 @@ use sleepy_app::widgets::gallery::build_groups;
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, UiStyle};
 use sleepy_glass::pipeline::decide::PipelineTier;
 
-/// prefs 落盘路径由 app 层注入 (core 不定路径)。TODO(桌面平台壳批):
-/// 换 app 数据目录统一配方; 当前工作目录 sleepy_prefs.json。
-const PREFS_FILE: &str = "sleepy_prefs.json";
-
-/// 义务 11: db 路径(基线 AppDatabase.kt:38 DB_NAME="sleepy.db";
-/// app 数据目录统一配方同 PREFS_FILE 归平台壳批记档)。
-const DB_FILE: &str = "sleepy.db";
-
-/// app-closeout 义务 1: WebDAV 端点信封文档路径(基线
-/// WebDavCredentialStore PREFERENCES="sleepy_webdav" 独立
-/// SharedPreferences 文件对位; 数据目录统一配方同 PREFS_FILE 记档)。
-#[cfg(not(test))]
-const WEBDAV_PREFS_FILE: &str = "sleepy_webdav.json";
+// 数据目录修复: 数据文件名与数据根目录统一由 desktop::platform::data_dir 给出。
+// 库 sleepy.db(基线 AppDatabase.kt:38 DB_NAME)、主偏好 sleepy_prefs.json、WebDAV
+// 端点信封文档 sleepy_webdav.json(基线 WebDavCredentialStore PREFERENCES="sleepy_webdav")。
 
 /// app-closeout 义务 1: 宿主 WebDAV 状态机类型(生产传输/凭据后端)。
 #[cfg(not(test))]
@@ -200,9 +191,14 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
+            // 数据目录修复: 库、主偏好、WebDAV 文档与备份链偏好统一落每用户数据根目录,
+            // 永不用工作目录; 解析不到或建目录失败时整体回落内存 (不崩启动)。
+            let data = DataPaths::prepare_from_process();
             // 启动快照: typed getter 崩溃语义单点; 打开失败回纯内存默认 (不崩启动)。
-            let store =
-                JsonFilePrefs::open(PREFS_FILE).unwrap_or_else(|_| JsonFilePrefs::in_memory());
+            let store = data
+                .as_ref()
+                .and_then(|d| JsonFilePrefs::open(d.prefs()).ok())
+                .unwrap_or_else(JsonFilePrefs::in_memory);
             let prefs = AppPrefs::new(store);
             // 玻璃管线初始化 (render-1 义务2): wgpu 渲染状态存在时创建
             // GlassHostState 并注入 callback_resources (glass-3 契约);
@@ -215,7 +211,7 @@ fn main() -> eframe::Result {
                 rs.renderer.write().callback_resources.insert(state);
                 tier
             });
-            let mut app = ShellApp::new(prefs, tier);
+            let mut app = ShellApp::new(prefs, tier, data.as_ref());
             // 义务 11: 启动装载链(基线 ScheduleViewModel init loadDataSync)。
             app.reload_data();
             // D6: maybeCheckOnStart 对位 — 关闭检查不发请求; 真实外呼只在
@@ -526,14 +522,21 @@ impl ShellApp {
         self.glass_available
     }
 
-    fn new(prefs: AppPrefs<JsonFilePrefs>, glass_tier: Option<PipelineTier>) -> Self {
-        // 生产入口: db 打开失败回纯内存(不崩启动, 与 prefs 同语义)。
-        let conn = sleepy_core::db::open(std::path::Path::new(DB_FILE))
-            .unwrap_or_else(|_| sleepy_core::db::open_memory().expect("memory db"));
+    fn new(
+        prefs: AppPrefs<JsonFilePrefs>,
+        glass_tier: Option<PipelineTier>,
+        data: Option<&DataPaths>,
+    ) -> Self {
+        // 生产入口: 库落数据根目录(数据目录修复); 没有数据根目录或打开失败都回纯内存
+        // (不崩启动, 与 prefs 同语义)。
+        let conn = data
+            .and_then(|d| sleepy_core::db::open(&d.db()).ok())
+            .unwrap_or_else(|| sleepy_core::db::open_memory().expect("memory db"));
         let app = Self::with_repo(
             sleepy_app::host::repo::Repo::new(conn, prefs, repo_now_ms),
             glass_tier,
-        );
+        )
+        .with_prefs_files(data);
         // app-closeout 义务 1: 生产 WebDAV 装配(BackupScreen.kt:86-87
         // remember { WebDavClient() } + WebDavCredentialStore.load(context))。
         // reqwest 构造失败 → None 降级(import_transport 先例); keyring
@@ -544,8 +547,9 @@ impl ShellApp {
         let mut app = app;
         #[cfg(not(test))]
         {
-            app.webdav_prefs = JsonFilePrefs::open(std::path::Path::new(WEBDAV_PREFS_FILE))
-                .unwrap_or_else(|_| JsonFilePrefs::in_memory());
+            app.webdav_prefs = data
+                .and_then(|d| JsonFilePrefs::open(d.webdav_prefs()).ok())
+                .unwrap_or_else(JsonFilePrefs::in_memory);
             if let Ok(transport) = sleepy_core::backup::webdav::ReqwestTransport::new() {
                 app.webdav = Some(sleepy_app::screens::mine::backup_host::WebDavHost::new(
                     sleepy_core::backup::webdav::WebDavClient::new(transport),
@@ -558,6 +562,16 @@ impl ShellApp {
             }
         }
         app
+    }
+
+    /// 数据目录修复: 备份恢复链的其余偏好文档与主偏好同在数据根目录; 没有数据根目录时
+    /// 保持 with_repo 给的内存版, 不再指向工作目录。
+    fn with_prefs_files(mut self, data: Option<&DataPaths>) -> Self {
+        if let Some(d) = data {
+            self.prefs_files =
+                sleepy_app::host::backup_chain::PrefsFiles::open(d.root().to_path_buf(), d.prefs());
+        }
+        self
     }
 
     /// 义务 11: 可注入 repo 构造(契约测试内存 db + 固定时钟)。
@@ -649,10 +663,9 @@ impl ShellApp {
             channel_rx: None,
             pending_backup_bytes: None,
             backup_chain: sleepy_app::host::backup_chain::BackupChain::default(),
-            prefs_files: sleepy_app::host::backup_chain::PrefsFiles::open(
-                std::path::PathBuf::from("."),
-                std::path::PathBuf::from(PREFS_FILE),
-            ),
+            // 数据目录修复: 测试构造与没有数据根目录时留内存; 生产 new() 经
+            // with_prefs_files 换成数据根目录下的文件版。
+            prefs_files: sleepy_app::host::backup_chain::PrefsFiles::in_memory(),
             pending_export_filename: None,
             backup_toast: None,
             // app-closeout 义务 1: Option 槽 — with_repo(测试)恒 None 零平台
@@ -6976,6 +6989,94 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Co
         format,
     ));
 }
+
+/// 数据目录修复: 经生产入口 ShellApp::new 构造的测试各用一个临时数据根目录
+/// (按进程号与序号区分), 离开作用域即删除, 不在 crate 目录或工作目录建库。
+/// 持有者要先于 app 声明, 让 app 先释放、库先关闭, 再删目录。
+#[cfg(test)]
+struct TestDataDir(DataPaths);
+
+#[cfg(test)]
+impl TestDataDir {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("sleepy-app-test-data-{}-{n}", std::process::id()));
+        let paths = DataPaths::at(root).expect("临时目录是绝对路径");
+        paths.ensure_root().expect("建临时数据根目录");
+        Self(paths)
+    }
+
+    fn paths(&self) -> &DataPaths {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDataDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.root());
+    }
+}
+
+#[cfg(test)]
+mod data_dir_wiring {
+    //! 数据目录修复契约: 经生产入口 ShellApp::new 构造并落盘一次之后,
+    //! 库与主偏好只出现在注入的数据根目录; crate 目录与当前工作目录里的
+    //! sleepy.db、sleepy_prefs.json、sleepy_webdav.json 不被新建、不被改动。
+    //! crate 目录里可能留有旧版本建出的库文件, 所以按新建或改动判定, 不按是否存在判定。
+
+    use super::*;
+    use sleepy_app::desktop::platform::data_dir::{DB_FILE, PREFS_FILE, WEBDAV_PREFS_FILE};
+
+    type Stamp = Vec<(&'static str, Option<(u64, std::time::SystemTime)>)>;
+
+    /// 目录下三个数据文件各自的大小与修改时间, 不存在记为空。
+    fn stamp(dir: &std::path::Path) -> Stamp {
+        [DB_FILE, PREFS_FILE, WEBDAV_PREFS_FILE]
+            .into_iter()
+            .map(|name| {
+                let meta = std::fs::metadata(dir.join(name)).ok();
+                (
+                    name,
+                    meta.and_then(|m| m.modified().ok().map(|t| (m.len(), t))),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn production_constructor_writes_data_files_only_under_the_data_root() {
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (stamp(crate_dir), stamp(&cwd));
+        let data = TestDataDir::new();
+        {
+            let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+            let mut prefs = AppPrefs::new(store);
+            prefs.set_grid_sub_info("none");
+            let app = ShellApp::new(prefs, None, Some(data.paths()));
+            app.repo.prefs().store().persist().expect("主偏好落盘");
+        }
+        assert!(
+            data.paths().db().is_file(),
+            "库必须建在数据根目录 {:?}",
+            data.paths().db()
+        );
+        assert!(
+            data.paths().prefs().is_file(),
+            "主偏好必须落在数据根目录 {:?}",
+            data.paths().prefs()
+        );
+        assert_eq!(
+            (stamp(crate_dir), stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的数据文件不得被新建或改动"
+        );
+    }
+}
+
 #[cfg(test)]
 mod shell_capability_tests {
     //! 修复轮 P1-2: 壳层玻璃消费点必须走能力单点, 不是 tier.is_some()。
@@ -6985,13 +7086,18 @@ mod shell_capability_tests {
 
     use super::*;
 
-    fn app(tier: Option<PipelineTier>) -> ShellApp {
-        ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), tier)
+    fn app(tier: Option<PipelineTier>, data: &TestDataDir) -> ShellApp {
+        ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            tier,
+            Some(data.paths()),
+        )
     }
 
     #[test]
     fn settings_style_tint_only_falls_back_to_classic_host() {
-        let app = app(Some(PipelineTier::TintOnly));
+        let data = TestDataDir::new();
+        let app = app(Some(PipelineTier::TintOnly), &data);
         let style = app.settings_style(UiStyle::LiquidGlass);
         assert!(style.liquid_glass, "样式输入仍随 prefs");
         assert!(
@@ -7003,22 +7109,24 @@ mod shell_capability_tests {
 
     #[test]
     fn settings_style_full_and_blur_keep_glass_host() {
+        let data = TestDataDir::new();
         for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
-            let app = app(Some(tier));
+            let app = app(Some(tier), &data);
             assert!(app.settings_style(UiStyle::LiquidGlass).is_glasmio());
         }
-        let none = app(None);
+        let none = app(None, &data);
         assert!(!none.settings_style(UiStyle::LiquidGlass).glass_host_present);
     }
 
     #[test]
     fn detail_sheet_tint_only_header_is_not_glass() {
-        let app = app(Some(PipelineTier::TintOnly));
+        let data = TestDataDir::new();
+        let app = app(Some(PipelineTier::TintOnly), &data);
         assert!(
             !app.sheet_glass_present(),
             "TintOnly 弹层头底色应走 surfaceContainer 而非透明"
         );
-        let full = self::app(Some(PipelineTier::Full));
+        let full = self::app(Some(PipelineTier::Full), &data);
         assert!(full.sheet_glass_present());
     }
 }
@@ -7053,7 +7161,12 @@ mod segmented_fix {
 
     #[test]
     fn segmented_first_frame_defaults_to_first_option_selected() {
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         let ctx = app_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
@@ -7095,7 +7208,12 @@ mod segmented_fix {
 
     #[test]
     fn segmented_click_writes_back_and_next_frame_shows_selection() {
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         let ctx = app_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
@@ -7186,7 +7304,8 @@ mod segmented_fix {
         // (基线 remember mutableStateOf(getGridSubInfo) :294)。
         let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
         prefs.set_grid_sub_info("none");
-        let mut app = ShellApp::new(prefs, None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(prefs, None, Some(data.paths()));
         let ctx = app_ctx();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
@@ -7245,7 +7364,12 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         let style = app.settings_style(UiStyle::Classic);
         let mut first = ctx.run_ui(base.clone(), |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
@@ -7333,7 +7457,12 @@ mod sheet_corner_fix {
     fn outer_corner(style: UiStyle) -> egui::CornerRadius {
         let ctx = Context::default();
         install_fonts(&ctx);
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         let course = sleepy_core::model::Course {
             course_name: "高等数学".to_owned(),
             ..Default::default()
@@ -7425,8 +7554,12 @@ mod import_parse_wiring {
         }
     }
 
-    fn app_with_text(text: &str) -> ShellApp {
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+    fn app_with_text(text: &str, data: &TestDataDir) -> ShellApp {
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         app.push_import_entry(false);
         app.import_text = text.to_string();
         app
@@ -7434,7 +7567,8 @@ mod import_parse_wiring {
 
     #[test]
     fn blank_text_sets_content_empty_and_clears_loading() {
-        let mut app = app_with_text("   ");
+        let data = TestDataDir::new();
+        let mut app = app_with_text("   ", &data);
         app.run_import_parse(&DownTransport);
         let state = app.import_state.as_ref().unwrap();
         assert_eq!(Some("内容为空"), state.error_message());
@@ -7444,7 +7578,8 @@ mod import_parse_wiring {
 
     #[test]
     fn share_code_network_failure_sets_import_failed_vendor_detail() {
-        let mut app = app_with_text("abcdefgh12345678");
+        let data = TestDataDir::new();
+        let mut app = app_with_text("abcdefgh12345678", &data);
         app.run_import_parse(&DownTransport);
         let state = app.import_state.as_ref().unwrap();
         assert_eq!(
@@ -7460,7 +7595,12 @@ mod import_parse_wiring {
         // 义务 2 宿主消费: receiver 槽 → 切 Manage + 打开导入页 +
         // 同一 buildImportPreview 链; take 即清, 二次消费无副作用。
         use sleepy_app::desktop::file_assoc::AssocRoute;
-        let mut app = ShellApp::new(AppPrefs::new(JsonFilePrefs::in_memory()), None);
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        );
         let text = r#"{"name":"外部表","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
         app.instance_wiring
             .receiver
@@ -7484,7 +7624,8 @@ mod import_parse_wiring {
     #[test]
     fn offline_wakeup_json_routes_new_table_confirm_and_stashes_parsed() {
         let text = r#"{"name":"离线表","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#;
-        let mut app = app_with_text(text);
+        let data = TestDataDir::new();
+        let mut app = app_with_text(text, &data);
         app.run_import_parse(&DownTransport);
         let state = app.import_state.as_ref().unwrap();
         assert!(state.has_preview(), "新建模式非空课程 → 确认框路由");
