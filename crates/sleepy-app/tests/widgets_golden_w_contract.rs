@@ -141,8 +141,15 @@ fn form_frame(family: WidgetFamily, week: &WeekData, w: f32, h: f32) -> Vec<Shap
     install_fonts(&ctx);
     let scheme = light_scheme();
     let today = d("2026-12-07");
-    let today_data = WidgetData::new(today, Vec::new(), DEFAULT_TIME_JSON.to_string(), true);
-    let two_day = TwoDayData::new(week.days[..2].to_vec(), true);
+    // 今日与两天数据随周数据带上外观、主题键与明暗, 与宿主按实例装配同口径。
+    let mut today_data = WidgetData::new(today, Vec::new(), DEFAULT_TIME_JSON.to_string(), true);
+    today_data.appearance = week.appearance.clone();
+    today_data.theme_key = week.theme_key.clone();
+    today_data.is_dark = week.is_dark;
+    let mut two_day = TwoDayData::new(week.days[..2].to_vec(), true);
+    two_day.appearance = week.appearance.clone();
+    two_day.theme_key = week.theme_key.clone();
+    two_day.is_dark = week.is_dark;
     let input = RawInput {
         screen_rect: Some(window(w, h)),
         ..Default::default()
@@ -489,5 +496,104 @@ fn week_grid_time_column_labels_follow_row_geometry_in_every_tier() {
                 "{w}x{h}: 第 {node} 节结束时间应接在短横右缘"
             );
         }
+    }
+}
+
+fn is_visible(s: &Shape) -> bool {
+    matches!(
+        s,
+        Shape::Rect(_) | Shape::Text(_) | Shape::Mesh(_) | Shape::Path(_)
+    )
+}
+
+/// 不变量: 今日、两天、周列表、周视图的第一个图元都是整幅底,
+/// 矩形等于窗口, 圆角 20dp, 无外观时取 surface; 其余图元都从按安卓 pad 内缩的区域左上角之内开始。
+/// 安卓 WidgetBitmapRenderers.kt:411-414 与 :418(今日 pad 10dp)、:1422-1425 与 :1430(两天 pad 12dp)、
+/// :922-927 与 :1246-1251(周列表、周视图 outerPad 6dp); s.bg = surface 见 WidgetContent.kt:138。
+#[test]
+fn bitmap_forms_paint_window_sized_backdrop_first_in_every_tier() {
+    let week = standard_week();
+    let scheme = light_scheme();
+    for (family, pad) in [
+        (WidgetFamily::Today, 10.0_f32),
+        (WidgetFamily::TwoDay, 12.0),
+        (WidgetFamily::WeekList, 6.0),
+        (WidgetFamily::WeekView, 6.0),
+    ] {
+        for (w, h) in TIERS {
+            let shapes = form_frame(family, &week, w, h);
+            let visible: Vec<&Shape> = shapes.iter().filter(|s| is_visible(s)).collect();
+            let Some(Shape::Rect(bg)) = visible.first().copied() else {
+                panic!(
+                    "{family:?} {w}x{h}: 第一个图元应为整幅底, 实际 {:?}",
+                    visible.first().map(|s| describe(s))
+                );
+            };
+            assert_eq!(
+                bg.rect,
+                window(w, h),
+                "{family:?} {w}x{h}: 整幅底必须等于窗口矩形"
+            );
+            assert_eq!(
+                bg.corner_radius,
+                CornerRadius::same(20),
+                "{family:?} {w}x{h}: 整幅底圆角 20dp"
+            );
+            assert_eq!(
+                bg.fill, scheme.surface,
+                "{family:?} {w}x{h}: 无外观时整幅底取 surface"
+            );
+            let inner = window(w, h).shrink(pad);
+            for s in &visible[1..] {
+                let r = s.visual_bounding_rect();
+                assert!(
+                    r.left() >= inner.left() - TEXT_POS_TOL
+                        && r.top() >= inner.top() - TEXT_POS_TOL,
+                    "{family:?} {w}x{h}: 内容应从 pad {pad} 内缩区内开始, 实际 {}",
+                    describe(s)
+                );
+            }
+        }
+    }
+}
+
+/// 不变量: 有外观时四个形态的整幅底都取外观决议后的 bg(安卓 todayScheme 与 weekScheme 同式,
+/// WidgetBitmapRenderers.kt:134-145)。
+#[test]
+fn bitmap_forms_backdrop_follows_appearance_bg() {
+    let mut week = standard_week();
+    week.appearance = Some(TodayWidgetAppearance {
+        opacity: 100,
+        background_color_hex: Some("#262A30".to_string()),
+        ..TodayWidgetAppearance::default()
+    });
+    let prefs = JsonFilePrefs::in_memory();
+    let base = resolve_widget_color_scheme(&prefs, &week.theme_key, week.is_dark);
+    let expected = argb_to_color32(
+        resolve_today_scheme(
+            &scheme_for_appearance(&base, week.is_dark),
+            week.appearance.as_ref(),
+        )
+        .bg,
+    );
+    for family in [
+        WidgetFamily::Today,
+        WidgetFamily::TwoDay,
+        WidgetFamily::WeekList,
+        WidgetFamily::WeekView,
+    ] {
+        let shapes = form_frame(family, &week, 300.0, 250.0);
+        let first = first_visible(&shapes);
+        let Some(Shape::Rect(bg)) = first else {
+            panic!(
+                "{family:?}: 第一个图元应为整幅底, 实际 {:?}",
+                first.map(describe)
+            );
+        };
+        assert_eq!(bg.rect, window(300.0, 250.0), "{family:?}: 整幅底等于窗口");
+        assert_eq!(
+            bg.fill, expected,
+            "{family:?}: 有外观时整幅底取外观决议后的 bg"
+        );
     }
 }

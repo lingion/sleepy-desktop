@@ -936,11 +936,14 @@ fn paint_widget_frame(
             .size()
             .x
     };
+    // 与宿主 paint_widget_form 同口径: 外观基底与网格偏好按内存默认值决议。
+    let prefs = JsonFilePrefs::in_memory();
     match form {
         WidgetForm::Today => {
             show_today_widget(
                 ui,
                 scheme,
+                &prefs,
                 &today_data,
                 WidgetFamily::Today,
                 h,
@@ -957,6 +960,7 @@ fn paint_widget_frame(
             show_two_day_widget(
                 ui,
                 scheme,
+                &prefs,
                 &two_day,
                 WidgetFamily::TwoDay,
                 h,
@@ -972,6 +976,7 @@ fn paint_widget_frame(
             show_week_list_widget(
                 ui,
                 scheme,
+                &prefs,
                 &week,
                 WidgetFamily::WeekList,
                 h,
@@ -985,6 +990,7 @@ fn paint_widget_frame(
             show_week_view_widget(
                 ui,
                 scheme,
+                &prefs,
                 &week,
                 WidgetFamily::WeekView,
                 h,
@@ -996,7 +1002,6 @@ fn paint_widget_frame(
             );
         }
         WidgetForm::WeekGrid => {
-            let prefs = JsonFilePrefs::in_memory();
             show_week_grid_compact_widget(
                 ui,
                 &week,

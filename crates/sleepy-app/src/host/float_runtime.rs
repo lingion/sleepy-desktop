@@ -128,6 +128,8 @@ pub fn paint_widget_form(
 ) {
     use crate::render::widgets_paint::*;
     use crate::widgets::forms::WidgetScrollPolicy;
+    // 本层不读存储: 外观基底与网格偏好都按内存默认值决议, 宿主与夹具同一口径。
+    let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
     let painter = ui.painter().clone();
     let measure = move |text: &str| -> f32 {
         painter
@@ -144,6 +146,7 @@ pub fn paint_widget_form(
             show_today_widget(
                 ui,
                 scheme,
+                &prefs,
                 today_data,
                 family,
                 h,
@@ -160,6 +163,7 @@ pub fn paint_widget_form(
             show_two_day_widget(
                 ui,
                 scheme,
+                &prefs,
                 two_day,
                 family,
                 h,
@@ -175,6 +179,7 @@ pub fn paint_widget_form(
             show_week_list_widget(
                 ui,
                 scheme,
+                &prefs,
                 week,
                 family,
                 h,
@@ -188,6 +193,7 @@ pub fn paint_widget_form(
             show_week_view_widget(
                 ui,
                 scheme,
+                &prefs,
                 week,
                 family,
                 h,
@@ -205,7 +211,6 @@ pub fn paint_widget_form(
             // 网格族恒静止; 与金像目标同款紧凑网格单点(宽档 wide 渲染器
             // 的 WideShellEnv 主题参数装配归后续外观批, 记档不发明)。
             let _ = w;
-            let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
             show_week_grid_compact_widget(
                 ui,
                 week,

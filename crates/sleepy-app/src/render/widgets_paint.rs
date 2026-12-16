@@ -200,13 +200,40 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
     )));
 }
 
-/// 卡片壳: 底色 surfaceContainer, 圆角 16dp(与 grid_card 档位一致), 内 12dp。
-pub fn widget_card(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
-        .fill(scheme.surface_container)
-        .corner_radius(16.0f32)
-        .inner_margin(egui::Margin::same(12))
-        .show(ui, add);
+/// 今日、两天、周列表、周视图共用的整卡外壳(WidgetBitmapRenderers.kt:411-414、:1422-1425、
+/// :922-925、:1246-1249): 先在调用方给的整幅可用矩形上画圆角 20dp 底, 再把内容放进按安卓
+/// pad 内缩的子区。底与窗口同大, 不随内容收缩。
+pub fn widget_card(ui: &mut egui::Ui, bg: Color32, pad: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, 20.0, bg);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(pad)), add);
+    ui.advance_cursor_after_rect(rect);
+}
+
+/// 今日、两天、周列表、周视图的整幅底色 s.bg(WidgetBitmapRenderers.kt:134-145, todayScheme 与
+/// weekScheme 同式): 有外观时按小组件自身 theme_key 决议基底, 经 resolve_today_scheme 取 bg;
+/// 无外观时取传入 scheme 的 surface(WidgetContent.kt:138)。与 compact_header_colors 同口径。
+fn widget_backdrop_color(
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+    scheme: &WakeUpColorScheme,
+    theme_key: &str,
+    is_dark: bool,
+    appearance: Option<&crate::widgets::appearance::TodayWidgetAppearance>,
+) -> Color32 {
+    match appearance {
+        Some(appearance) => {
+            let base =
+                crate::widgets::scheme_host::resolve_widget_color_scheme(prefs, theme_key, is_dark);
+            crate::widgets::scheme_host::argb_to_color32(
+                crate::widgets::appearance::resolve_today_scheme(
+                    &crate::widgets::scheme_host::scheme_for_appearance(&base, is_dark),
+                    Some(appearance),
+                )
+                .bg,
+            )
+        }
+        None => scheme.surface,
+    }
 }
 
 fn entry_time_text(entry: &WindowEntry) -> String {
@@ -275,6 +302,7 @@ pub enum TodayPaintAction {
 pub fn show_today_widget(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &WidgetData,
     family: WidgetFamily,
     height_dp: f32,
@@ -299,7 +327,15 @@ pub fn show_today_widget(
     let content_h = today_content_height_dp(data, header_space);
     let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
     let mut action = None;
-    widget_card(ui, scheme, |ui| {
+    let bg = widget_backdrop_color(
+        prefs,
+        scheme,
+        &data.theme_key,
+        data.is_dark,
+        data.appearance.as_ref(),
+    );
+    // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
+    widget_card(ui, bg, 10.0, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             if header_space {
@@ -357,6 +393,7 @@ pub fn show_today_widget(
 pub fn show_two_day_widget(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &TwoDayData,
     family: WidgetFamily,
     height_dp: f32,
@@ -371,7 +408,15 @@ pub fn show_two_day_widget(
     let content_h = two_day_content_height_dp(data);
     let fits = windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
-    widget_card(ui, scheme, |ui| {
+    let bg = widget_backdrop_color(
+        prefs,
+        scheme,
+        &data.theme_key,
+        data.is_dark,
+        data.appearance.as_ref(),
+    );
+    // 两天 pad 12dp(WidgetBitmapRenderers.kt:1430)。
+    widget_card(ui, bg, 12.0, |ui| {
         ui.vertical(|ui| {
             ui.add_space(10.0);
             let body = |ui: &mut egui::Ui| {
@@ -421,6 +466,7 @@ pub fn show_two_day_widget(
 pub fn show_week_list_widget(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &WeekData,
     family: WidgetFamily,
     height_dp: f32,
@@ -443,7 +489,15 @@ pub fn show_week_list_widget(
     let content_h = week_list_content_height_dp(data, &data.visible_days);
     let fits = windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
-    widget_card(ui, scheme, |ui| {
+    let bg = widget_backdrop_color(
+        prefs,
+        scheme,
+        &data.theme_key,
+        data.is_dark,
+        data.appearance.as_ref(),
+    );
+    // 周列表 outerPad 6dp(WidgetBitmapRenderers.kt:927)。
+    widget_card(ui, bg, 6.0, |ui| {
         let body = |ui: &mut egui::Ui| {
             for (day, result) in shown.iter().zip(windows.iter()) {
                 styled_label(
@@ -500,6 +554,7 @@ fn break_chars(measure: &dyn Fn(&str) -> f32, text: &str, max_w: f32) -> usize {
 pub fn show_week_view_widget(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &WeekData,
     family: WidgetFamily,
     height_dp: f32,
@@ -536,7 +591,15 @@ pub fn show_week_view_widget(
         .map(|w| w.visible.len() as f32 * line_h)
         .sum();
     let mode = form_body_mode(family, policy, content_total, height_dp, fits);
-    widget_card(ui, scheme, |ui| {
+    let bg = widget_backdrop_color(
+        prefs,
+        scheme,
+        &data.theme_key,
+        data.is_dark,
+        data.appearance.as_ref(),
+    );
+    // 周视图 outerPad 6dp(WidgetBitmapRenderers.kt:1251)。
+    widget_card(ui, bg, 6.0, |ui| {
         let body = |ui: &mut egui::Ui| {
             let col_w = ui.available_width() / shown.len().max(1) as f32;
             ui.horizontal(|ui| {
