@@ -44,10 +44,7 @@ fn step_text_counts_from_one_of_nine() {
 }
 
 #[test]
-// non_snake_case: 测试名里的 zh_rCN 照抄基线资源目录 values-zh-rCN 的限定符写法, 便于和基线对照;
-// 照 dce7826(tests/screens_today_share.rs)的先例, 只在这个测试上放行。
-#[allow(non_snake_case)]
-fn stage_labels_match_baseline_zh_rCN_and_en_verbatim() {
+fn stage_labels_match_baseline_zh_rcn_and_en_verbatim() {
     // zh 口径 = values-zh-rCN(738-746): 差异键 network_replay/resource_replay
     // 用 "≤30秒/≤16秒"(默认 values 为 "≤30s/≤16s", 差异入册)。
     assert_eq!(
