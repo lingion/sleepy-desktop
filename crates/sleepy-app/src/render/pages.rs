@@ -1123,7 +1123,7 @@ pub fn show_view_switcher(
                 );
                 let response = ui.interact(
                     seg_rect,
-                    ui.id().with(("view_segment", index)),
+                    ui.scope_id().with(("view_segment", index)),
                     Sense::click(),
                 );
                 if response.clicked() && index != selected_index {
@@ -1446,12 +1446,12 @@ fn paint_lesson_row(
             Color32::TRANSPARENT,
         );
     }
-    let id = ui.id().with(("week_lesson_row", course_id));
+    let id = ui.scope_id().with(("week_lesson_row", course_id));
     let response = ui.interact(rect, id, Sense::click());
     // 长按判型(桌面缝): press_start_time 计时 + 8dp slop(与
     // screens/schedule/mod.rs QuickAddPressTracker 同口径: 400ms/8dp),
     // 按满 400ms 发射 EditOccurrence 一次; 已发射后的早松不得再落轻点。
-    let fired_key = ui.id().with(("week_lesson_long_fired", course_id));
+    let fired_key = ui.scope_id().with(("week_lesson_long_fired", course_id));
     let was_fired = ui.data(|d| d.get_temp::<bool>(fired_key) == Some(true));
     if response.is_pointer_button_down_on() {
         let now = ui.input(|i| i.time);
@@ -1656,7 +1656,11 @@ fn paint_day_summary_cell(
             Vec2::new(inner_w, g.size().y),
         );
         ui.painter().galley(mr.min, g.clone(), Color32::TRANSPARENT);
-        let resp = ui.interact(mr, ui.id().with(("week_strip_mini", cid)), Sense::click());
+        let resp = ui.interact(
+            mr,
+            ui.scope_id().with(("week_strip_mini", cid)),
+            Sense::click(),
+        );
         if resp.clicked() {
             *action = Some(WeekPageAction::OpenDetail(*cid));
         }
