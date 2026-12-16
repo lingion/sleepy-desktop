@@ -25,7 +25,7 @@
 
 use egui::Color32;
 
-use crate::render::icons::{material_icons, paint_icon, Icon};
+use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
 use crate::screens::mine::model::{MineIcon, MineRoute, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
@@ -90,6 +90,36 @@ pub fn mine_entry_icon(icon: MineIcon, style: SettingsStyle) -> &'static Icon {
         .find(|(n, _)| *n == name)
         .map(|(_, glyph)| *glyph)
         .unwrap_or_else(|| panic!("icons_data.rs 缺少 {name}"))
+}
+
+/// disclosure 箭头的占位外框与图形边长。
+/// 经典(SettingsLayout.kt:437-444): Icon 20dp, 外框就是图形。
+/// glasmio(:368-381): Box(width 8.dp, heightIn(min = 22.dp)) 居中放 requiredSize 22dp 的
+/// SF chevron.forward, 字形左右溢出外框。桌面没有 SF 字形, icons_data.rs 也没有这个符号
+/// (该文件不在本路所有权内), 所以两支都画 KEYBOARD_ARROW_RIGHT_ROUNDED,
+/// 即经典分支用的 Icons.AutoMirrored.Rounded.KeyboardArrowRight。
+pub fn disclosure_frame(style: SettingsStyle) -> (egui::Vec2, f32) {
+    if style.is_glasmio() {
+        (egui::vec2(8.0, 22.0), 22.0)
+    } else {
+        (egui::vec2(20.0, 20.0), 20.0)
+    }
+}
+
+/// glasmio 设置分组内 tertiaryContent 的 alpha(SettingsLayout.kt:148 SettingsGlassColors)。
+const SETTINGS_GLASS_TERTIARY_ALPHA: f32 = 0.72;
+
+/// disclosure 箭头着色。经典: secondaryContentColor()(:127, onSurfaceVariant)
+/// .copy(alpha = Alpha.inactive)(:441)。glasmio: LocalGlassColors.tertiaryContent(:377),
+/// 设置分组由 SettingsGroupedList(:167-168) 换成 SettingsGlassColors,
+/// 即 onSurfaceVariant.copy(alpha = .72f)(:148)。
+pub fn disclosure_tint(scheme: &WakeUpColorScheme, style: SettingsStyle) -> Color32 {
+    let a = if style.is_glasmio() {
+        SETTINGS_GLASS_TERTIARY_ALPHA
+    } else {
+        alpha::INACTIVE
+    };
+    crate::render::theme::with_alpha(scheme.on_surface_variant, a)
 }
 
 /// StatItem value 色(:301): primary。
@@ -257,11 +287,14 @@ pub fn show_settings_icon_row(
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // disclosure 箭头资源缺位, 折算右缘小三角(assets 批)。
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 22.0), egui::Sense::hover());
-                ui.painter().line_segment(
-                    [rect.center_top(), rect.center_bottom()],
-                    egui::Stroke::new(1.0, scheme.on_surface_variant),
+                // disclosure 箭头(SettingsLayout.kt:437-444 经典, :368-381 glasmio)。
+                let (frame, glyph) = disclosure_frame(style);
+                let (rect, _) = ui.allocate_exact_size(frame, egui::Sense::hover());
+                paint_icon(
+                    ui.painter(),
+                    &KEYBOARD_ARROW_RIGHT_ROUNDED,
+                    egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph)),
+                    disclosure_tint(scheme, style),
                 );
             });
             ui.add_space(pad);

@@ -529,4 +529,89 @@ mod mine_page {
             last_y = centers[0].y;
         }
     }
+
+    // ---------- 我的页 disclosure 箭头(与 3b 同一个行绘制函数) ----------
+
+    /// 箭头着色。经典: SettingsLayout.kt:441 secondaryContentColor().copy(alpha = Alpha.inactive),
+    /// secondaryContentColor 是 onSurfaceVariant(:127), Alpha.inactive 是 0.6(Theme.kt:395)。
+    /// glasmio: :377 LocalGlassColors.tertiaryContent; 我的页各行都在 SettingsGroupedList 里,
+    /// glasmio 时它提供 SettingsGlassColors(:167-168), 其中 tertiaryContent 为
+    /// onSurfaceVariant.copy(alpha = .72f)(:148)。
+    fn android_disclosure_tint(scheme: &WakeUpColorScheme, style: SettingsStyle) -> egui::Color32 {
+        let alpha: f32 = if style.is_glasmio() { 0.72 } else { 0.6 };
+        let c = scheme.on_surface_variant;
+        egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (alpha * 255.0).round() as u8)
+    }
+
+    /// 箭头经典分支(非 isGlasmioSettings, 含液态玻璃而没有玻璃宿主): SettingsLayout.kt:437-444
+    /// 画 Icons.AutoMirrored.Rounded.KeyboardArrowRight, 20dp; 行纵向居中(:408)。
+    /// 不变量: 八个入口每行永远恰有一个 20dp 圆角箭头, 与该行前导盒在同一水平中线上, 且在
+    /// 前导盒右侧; 修复前每行是一条 1px 竖线, 一个箭头图形都没有。
+    /// 箭头的横向落点不在这里锁: 现在八个箭头逐行右移(经典 x 从 420 到 588), 落在 412 宽
+    /// 视口之外, 属于和 3a 同类的横向溢出, 由 3a 修复并锁定。
+    #[test]
+    fn boxed_mine_entries_draw_rounded_keyboard_arrow_disclosure() {
+        let scheme = light_scheme();
+        for style in [CLASSIC, GLASS_NO_HOST] {
+            let shapes = render_mine(&scheme, style);
+            let mut boxes: Vec<Rect> = filled_rects(&shapes, scheme.primary_container)
+                .into_iter()
+                .filter(|r| (r.width() - 36.0).abs() < 0.01 && (r.height() - 36.0).abs() < 0.01)
+                .collect();
+            boxes.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            let mut arrows = icon_centers(
+                &shapes,
+                &ic::KEYBOARD_ARROW_RIGHT_ROUNDED,
+                20.0,
+                android_disclosure_tint(&scheme, style),
+            );
+            arrows.sort_by(|a, b| a.y.total_cmp(&b.y));
+            assert_eq!(arrows.len(), 8, "{style:?} 八个入口各一个箭头: {arrows:?}");
+            assert_eq!(boxes.len(), 8, "{style:?} 前导盒: {boxes:?}");
+            for (arrow, b) in arrows.iter().zip(&boxes) {
+                assert!(
+                    (arrow.y - b.center().y).abs() < 0.01,
+                    "{style:?} 箭头 {arrow:?} 应与前导盒 {b:?} 同一中线"
+                );
+                assert!(
+                    arrow.x > b.max.x,
+                    "{style:?} 箭头 {arrow:?} 应在前导盒 {b:?} 右侧"
+                );
+            }
+        }
+    }
+
+    /// 箭头 glasmio 分支: SettingsLayout.kt:368-381 在宽 8、最小高 22 的外框中心画 requiredSize
+    /// 22 的 SF chevron.forward(17sp、字重 590)。桌面没有 SF 字形, 用同形的圆角
+    /// KeyboardArrowRight 图形画满 22 见方代替, 尺寸与着色照安卓。
+    /// 不变量: 八个入口每行永远恰有一个 22 见方箭头, 与该行裸图标在同一水平中线上, 且在裸图标
+    /// 右侧; 修复前每行是一条 1px 竖线。横向落点同上, 由 3a 锁定。
+    #[test]
+    fn glasmio_mine_entries_draw_chevron_disclosure_in_tertiary_content() {
+        let scheme = light_scheme();
+        let shapes = render_mine(&scheme, GLASMIO);
+        let mut arrows = icon_centers(
+            &shapes,
+            &ic::KEYBOARD_ARROW_RIGHT_ROUNDED,
+            22.0,
+            android_disclosure_tint(&scheme, GLASMIO),
+        );
+        arrows.sort_by(|a, b| a.y.total_cmp(&b.y));
+        assert_eq!(arrows.len(), 8, "八个入口各一个箭头: {arrows:?}");
+        for (arrow, icon) in arrows.iter().zip(android_entry_icons(true)) {
+            let lead = icon_centers(&shapes, icon, 22.0, scheme.primary);
+            assert_eq!(lead.len(), 1, "{} 前导图标: {lead:?}", icon.name);
+            assert!(
+                (arrow.y - lead[0].y).abs() < 0.01,
+                "{} 箭头 {arrow:?} 应与前导图标 {:?} 同一中线",
+                icon.name,
+                lead[0]
+            );
+            assert!(
+                arrow.x > lead[0].x,
+                "{} 箭头 {arrow:?} 应在前导图标右侧",
+                icon.name
+            );
+        }
+    }
 }
