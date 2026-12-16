@@ -928,7 +928,62 @@ pub fn paint_course_card_contents(
 
 // ==================== 管理 tab ====================
 
-/// 管理 tab 整页(ManagementPage.kt:53-180): 标题 → 当前课表卡 → 四张操作卡。
+/// ManagementPage.kt:79-81 LazyColumn contentPadding 四边 16。底部另加的 navExtra
+/// 由宿主布局层 dock_bottom_inset 预留, 与今日页 main.rs 传 nav_extra 0 同一折算。
+const MANAGE_CONTENT_PADDING: i8 = 16;
+/// ManagementPage.kt:82 LazyColumn verticalArrangement spacedBy(16)。
+const MANAGE_ITEM_GAP: f32 = 16.0;
+/// ManagementPage.kt:147 四张操作卡 Column(spacedBy(SleepyTheme.Spacing.sm)),
+/// Theme.kt:411 Spacing.sm = 12。
+const MANAGE_ACTION_GAP: f32 = 12.0;
+/// 查看全部的按钮本体: GlassTextButton 非玻璃分支走 MaterialTextButton
+/// (GlassButtons.kt:324-336), 内边距 ButtonDefaults.contentPaddingFor(MinHeight)
+/// 即 Material3 小号按钮水平 16, 最小宽 ButtonDefaults.MinWidth 58。参照树不含
+/// Material3 1.5.0-rc01 库源码, 这两个值取自该库的小号按钮规格。
+const TEXT_BUTTON_H_PADDING: f32 = 16.0;
+const TEXT_BUTTON_MIN_WIDTH: f32 = 58.0;
+/// ManagementPage.kt:132 经典分支 padding(top 4, end 8).heightIn(min 48)。
+const VIEW_ALL_TOP_PAD: f32 = 4.0;
+const VIEW_ALL_END_PAD: f32 = 8.0;
+const VIEW_ALL_MIN_HEIGHT: f32 = 48.0;
+
+/// 字阶 token 文本格式(颜色已填)。semibold 为真时落 NotoSansSC-Medium 族:
+/// 桌面只嵌 Regular、Medium、Bold 三档, 基线 FontWeight.SemiBold 一律走 Medium
+/// (先例: 本文件 today_card 课名 titleMedium SemiBold)。
+fn token_format(
+    token: crate::theme::type_scale::TypeToken,
+    color: Color32,
+    semibold: bool,
+) -> egui::TextFormat {
+    let mut format = crate::theme::type_scale::text_format(token);
+    format.color = color;
+    if semibold {
+        format.font_id.family = crate::theme::fonts::medium_family();
+    }
+    format
+}
+
+/// 按给定格式加一个可换行的文本 Label。
+fn format_label(ui: &mut Ui, text: &str, format: egui::TextFormat) {
+    ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        format,
+    )));
+}
+
+/// 按给定格式与换行宽度排出 galley, 供先测量后放置的行内布局使用。
+fn wrapped_galley(
+    ui: &Ui,
+    text: &str,
+    format: egui::TextFormat,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = max_width;
+    ui.painter().layout_job(job)
+}
+
+/// 管理 tab 整页(ManagementPage.kt:52-176): 标题, 当前课表卡(含查看全部), 四张操作卡。
 pub fn show_manage_tab(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
@@ -936,95 +991,252 @@ pub fn show_manage_tab(
     current_week: i32,
     course_count: usize,
 ) -> Option<ManageTabAction> {
+    use crate::render::icons::{
+        ADD_OUTLINED, FILE_UPLOAD_OUTLINED, SCHEDULE_OUTLINED, SHARE_OUTLINED,
+    };
+    use crate::theme::type_scale::TypeToken;
     let mut action = None;
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 16.0;
-        label(ui, MANAGE_TITLE, 24.0, scheme.on_background);
-        let (title, detail) = manage_table_summary(table, current_week, course_count);
-        let response = egui::Frame::new()
-            .fill(scheme.surface_container)
-            .corner_radius(16.0)
-            .inner_margin(egui::Margin::same(16))
-            .show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    label(ui, MANAGE_CURRENT_TABLE, 12.0, scheme.primary);
-                    label(ui, &title, 20.0, scheme.on_surface);
-                    label(ui, &detail, 11.0, scheme.on_surface_variant);
+    // :77-83 LazyColumn(fillMaxSize): 滚动容器加四边 contentPadding 16, 条目 spacedBy 16。
+    egui::ScrollArea::vertical()
+        .id_salt("manage_tab")
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(MANAGE_CONTENT_PADDING))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = MANAGE_ITEM_GAP;
+                    // :85-91 页首大标题 headlineMedium Bold, onBackground。
+                    token_label(
+                        ui,
+                        MANAGE_TITLE,
+                        TypeToken::HeadlineMedium,
+                        scheme.on_background,
+                        true,
+                    );
+                    if let Some(hit) =
+                        manage_current_table_card(ui, scheme, table, current_week, course_count)
+                    {
+                        action = Some(hit);
+                    }
+                    // :146-173 四张操作卡, 经典主题取 Outlined 图标。
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = MANAGE_ACTION_GAP;
+                        for (icon, title, sub, item) in [
+                            (
+                                &FILE_UPLOAD_OUTLINED,
+                                MANAGE_ADD_TABLE,
+                                MANAGE_ADD_TABLE_SUB,
+                                ManageTabAction::AddTable,
+                            ),
+                            (
+                                &ADD_OUTLINED,
+                                MANAGE_MANUAL_ADD,
+                                MANAGE_MANUAL_ADD_SUB,
+                                ManageTabAction::ManualAdd,
+                            ),
+                            (
+                                &SCHEDULE_OUTLINED,
+                                MANAGE_PERIOD_TABLES,
+                                MANAGE_PERIOD_TABLES_SUB,
+                                ManageTabAction::PeriodTables,
+                            ),
+                            (
+                                &SHARE_OUTLINED,
+                                MANAGE_EXPORT,
+                                MANAGE_EXPORT_SUB,
+                                ManageTabAction::Export,
+                            ),
+                        ] {
+                            if manage_card(ui, scheme, icon, title, sub) {
+                                action = Some(item);
+                            }
+                        }
+                    });
                 });
-            })
-            .response;
-        if table.is_some()
-            && ui
-                .interact(
-                    response.rect,
-                    ui.scope_id().with("current_table"),
-                    Sense::click(),
-                )
-                .clicked()
-        {
-            action = Some(ManageTabAction::EditCurrentTable);
-        }
-        let mut view_all = false;
-        egui::Frame::new()
-            .fill(scheme.surface_container)
-            .corner_radius(16.0)
-            .inner_margin(egui::Margin::symmetric(16, 8))
-            .show(ui, |ui| {
-                view_all = ui
-                    .add(egui::Button::new(MANAGE_VIEW_ALL).frame(false))
-                    .clicked();
-            });
-        if view_all {
-            action = Some(ManageTabAction::AllTables);
-        }
-        for (label_text, sub, item) in [
-            (
-                MANAGE_ADD_TABLE,
-                MANAGE_ADD_TABLE_SUB,
-                ManageTabAction::AddTable,
-            ),
-            (
-                MANAGE_MANUAL_ADD,
-                MANAGE_MANUAL_ADD_SUB,
-                ManageTabAction::ManualAdd,
-            ),
-            (
-                MANAGE_PERIOD_TABLES,
-                MANAGE_PERIOD_TABLES_SUB,
-                ManageTabAction::PeriodTables,
-            ),
-            (MANAGE_EXPORT, MANAGE_EXPORT_SUB, ManageTabAction::Export),
-        ] {
-            if manage_card(ui, scheme, label_text, sub) {
-                action = Some(item);
-            }
-        }
-    });
+        });
     action
 }
 
+/// 当前课表卡(ManagementPage.kt:92-143): fillMaxWidth 的 Row(verticalAlignment Top),
+/// 左侧 weight(1f) 文字列(padding 16, spacedBy 8, 有表时可点), 右侧同一行是查看全部
+/// TextButton(经典分支 padding top 4、end 8, heightIn min 48)。
+fn manage_current_table_card(
+    ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    table: Option<&TimeTable>,
+    current_week: i32,
+    course_count: usize,
+) -> Option<ManageTabAction> {
+    use crate::theme::shape::{corner_radius, ShapeToken};
+    use crate::theme::type_scale::TypeToken;
+    let (title, detail) = manage_table_summary(table, current_week, course_count);
+    let row_width = ui.available_width();
+    // :136-140 查看全部 labelMedium onSurfaceVariant; 按钮宽取最小宽与文字加两侧内边距的较大者。
+    let view_all = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            MANAGE_VIEW_ALL.to_owned(),
+            token_format(TypeToken::LabelMedium, scheme.on_surface_variant, false),
+        ));
+    let button_size = egui::vec2(
+        (view_all.size().x + 2.0 * TEXT_BUTTON_H_PADDING).max(TEXT_BUTTON_MIN_WIDTH),
+        VIEW_ALL_MIN_HEIGHT,
+    );
+    let column_width = (row_width - button_size.x - VIEW_ALL_END_PAD).max(0.0);
+    let mut action = None;
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(corner_radius(ShapeToken::Large))
+        .show(ui, |ui| {
+            ui.set_min_width(row_width);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let column = ui
+                    .allocate_ui_with_layout(
+                        egui::vec2(column_width, 0.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            egui::Frame::new()
+                                .inner_margin(egui::Margin::same(16))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.spacing_mut().item_spacing.y = 8.0;
+                                    // :107-125 titleSmall SemiBold primary, titleLarge SemiBold
+                                    // onSurface, bodySmall onSurfaceVariant。
+                                    format_label(
+                                        ui,
+                                        MANAGE_CURRENT_TABLE,
+                                        token_format(TypeToken::TitleSmall, scheme.primary, true),
+                                    );
+                                    format_label(
+                                        ui,
+                                        &title,
+                                        token_format(
+                                            TypeToken::TitleLarge,
+                                            scheme.on_surface,
+                                            true,
+                                        ),
+                                    );
+                                    format_label(
+                                        ui,
+                                        &detail,
+                                        token_format(
+                                            TypeToken::BodySmall,
+                                            scheme.on_surface_variant,
+                                            false,
+                                        ),
+                                    );
+                                });
+                        },
+                    )
+                    .response;
+                if table.is_some()
+                    && ui
+                        .interact(
+                            column.rect,
+                            ui.scope_id().with("current_table"),
+                            Sense::click(),
+                        )
+                        .clicked()
+                {
+                    action = Some(ManageTabAction::EditCurrentTable);
+                }
+                let (slot, _) = ui.allocate_exact_size(
+                    egui::vec2(
+                        button_size.x + VIEW_ALL_END_PAD,
+                        button_size.y + VIEW_ALL_TOP_PAD,
+                    ),
+                    Sense::hover(),
+                );
+                let button = Rect::from_min_size(
+                    egui::pos2(slot.left(), slot.top() + VIEW_ALL_TOP_PAD),
+                    button_size,
+                );
+                if ui
+                    .interact(button, ui.scope_id().with("view_all"), Sense::click())
+                    .clicked()
+                {
+                    action = Some(ManageTabAction::AllTables);
+                }
+                ui.painter().galley(
+                    button.center() - view_all.size() / 2.0,
+                    view_all,
+                    scheme.on_surface_variant,
+                );
+            });
+        });
+    action
+}
+
+/// 操作卡(ManagementPage.kt:178-231)经典分支: fillMaxWidth 的 Row(padding 水平 16
+/// 垂直 16, CenterVertically); 前导 44dp shapes.medium primaryContainer 盒内放 22dp
+/// onPrimaryContainer 图标; 文字列 weight(1f).padding(start 14), titleSmall SemiBold,
+/// Spacer 2, bodySmall。前导盒与文字块按测量后的行高统一垂直居中(Compose Row 语义)。
 fn manage_card(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
+    icon: &crate::render::icons::Icon,
     title: &str,
     subtitle: &str,
 ) -> bool {
+    use crate::theme::shape::{corner_radius, ShapeToken};
+    use crate::theme::type_scale::TypeToken;
+    const LEADING: f32 = 44.0;
+    const ICON: f32 = 22.0;
+    const TEXT_START: f32 = 14.0;
+    const TITLE_GAP: f32 = 2.0;
     let response = egui::Frame::new()
         .fill(scheme.surface_container)
-        .corner_radius(16.0)
-        .inner_margin(egui::Margin {
-            left: 16,
-            right: 16,
-            top: 16,
-            bottom: 16,
-        })
+        .corner_radius(corner_radius(ShapeToken::Large))
+        .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                label(ui, title, 15.0, scheme.on_surface);
-                label(ui, subtitle, 11.0, scheme.on_surface_variant);
-            });
+            ui.set_min_width(ui.available_width());
+            let width = ui.available_width();
+            let text_width = (width - LEADING - TEXT_START).max(0.0);
+            let title_galley = wrapped_galley(
+                ui,
+                title,
+                token_format(TypeToken::TitleSmall, scheme.on_surface, true),
+                text_width,
+            );
+            let sub_galley = wrapped_galley(
+                ui,
+                subtitle,
+                token_format(TypeToken::BodySmall, scheme.on_surface_variant, false),
+                text_width,
+            );
+            let title_height = title_galley.size().y;
+            let text_height = title_height + TITLE_GAP + sub_galley.size().y;
+            let (row, _) =
+                ui.allocate_exact_size(egui::vec2(width, text_height.max(LEADING)), Sense::hover());
+            let leading = Rect::from_min_size(
+                egui::pos2(row.left(), row.center().y - LEADING / 2.0),
+                egui::vec2(LEADING, LEADING),
+            );
+            let painter = ui.painter();
+            painter.rect_filled(
+                leading,
+                corner_radius(ShapeToken::Medium),
+                scheme.primary_container,
+            );
+            crate::render::icons::paint_icon(
+                painter,
+                icon,
+                Rect::from_center_size(leading.center(), egui::vec2(ICON, ICON)),
+                scheme.on_primary_container,
+            );
+            let text_left = leading.right() + TEXT_START;
+            let text_top = row.center().y - text_height / 2.0;
+            painter.galley(
+                egui::pos2(text_left, text_top),
+                title_galley,
+                scheme.on_surface,
+            );
+            painter.galley(
+                egui::pos2(text_left, text_top + title_height + TITLE_GAP),
+                sub_galley,
+                scheme.on_surface_variant,
+            );
         })
         .response;
     ui.interact(

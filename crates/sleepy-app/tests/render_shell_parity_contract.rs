@@ -1,0 +1,406 @@
+//! 金像移植偏差修复 S 路(shell 范围)契约: 管理页、今日页、我的页。
+//! 依据 task-golden-triage-shell-report.md 子问题 1a 到 3c, 安卓基线 v1.1.0。
+//! 全部为纯 CPU 无头 egui Context 单帧, 断言输出形状几何, 不出图、不碰 GPU。
+
+use egui::epaint::ClippedShape;
+use egui::{pos2, vec2, Context, RawInput, Rect, Shape};
+use sleepy_app::theme::fonts::install_fonts;
+
+/// 与宿主 paint_pane 同构: 给定容器 rect 设 max_rect 与裁剪后调用页面。
+fn run_in_pane(pane: Rect, mut page: impl FnMut(&mut egui::Ui)) -> Vec<ClippedShape> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 1200.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
+            ui.set_clip_rect(pane);
+            page(ui);
+        });
+    });
+    output.textures_delta.clear();
+    output.shapes
+}
+
+/// 文本形状的可视矩形(galley 矩形平移到绘制位置)。
+fn text_rect(shapes: &[ClippedShape], text: &str) -> Option<Rect> {
+    shapes.iter().find_map(|c| match &c.shape {
+        Shape::Text(t) if t.galley.job.text == text => {
+            Some(t.galley.rect.translate(t.pos.to_vec2()))
+        }
+        _ => None,
+    })
+}
+
+/// 文本形状的首段格式(字号、字族、行高)。
+fn text_format_of(shapes: &[ClippedShape], text: &str) -> Option<egui::TextFormat> {
+    shapes.iter().find_map(|c| match &c.shape {
+        Shape::Text(t) if t.galley.job.text == text => {
+            t.galley.job.sections.first().map(|s| s.format.clone())
+        }
+        _ => None,
+    })
+}
+
+/// 指定底色的全部填充矩形形状(含圆角)。
+fn rect_shapes(shapes: &[ClippedShape], fill: egui::Color32) -> Vec<egui::epaint::RectShape> {
+    shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Rect(r) if r.fill == fill => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 指定底色的全部填充矩形(卡片)。
+fn filled_rects(shapes: &[ClippedShape], fill: egui::Color32) -> Vec<Rect> {
+    rect_shapes(shapes, fill)
+        .into_iter()
+        .map(|r| r.rect)
+        .collect()
+}
+
+/// 是否画了与参照网格同一图标(顶点数、包围盒与颜色一致)。
+fn has_mesh_like(shapes: &[ClippedShape], expected: &egui::epaint::Mesh) -> bool {
+    let want = expected.calc_bounds();
+    shapes.iter().any(|c| match &c.shape {
+        Shape::Mesh(m) => {
+            let got = m.calc_bounds();
+            m.vertices.len() == expected.vertices.len()
+                && (got.min - want.min).length() < 0.01
+                && (got.max - want.max).length() < 0.01
+                && m.vertices.first().map(|v| v.color) == expected.vertices.first().map(|v| v.color)
+        }
+        _ => false,
+    })
+}
+
+/// 手机单栏容器(金像视口 412 宽)。
+fn single_pane() -> Rect {
+    Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 800.0))
+}
+
+/// 平板双栏右栏, 与宿主 paint_split 同算法: Rail 80(main.rs RAIL_WIDTH_DP)
+/// 加 split_geometry 外层 16/12、沟槽 12、间距 16; 1280 乘 800 下为 x 702 宽 562。
+fn dual_right_pane() -> Rect {
+    use sleepy_app::shell::layout::{
+        split_geometry, GUTTER_WIDTH, HALF_SPACING, OUTER_PADDING_HORIZONTAL,
+        OUTER_PADDING_VERTICAL,
+    };
+    let rail = 80.0;
+    let g = split_geometry(1280.0 - rail, 800.0);
+    let left_x = rail + OUTER_PADDING_HORIZONTAL;
+    let right_x = left_x + g.half_width + HALF_SPACING + GUTTER_WIDTH + HALF_SPACING;
+    Rect::from_min_size(
+        pos2(right_x, OUTER_PADDING_VERTICAL),
+        vec2(g.half_width, g.content_height),
+    )
+}
+
+// ==================== 1a、1b、1c 管理页 ====================
+
+mod manage_page {
+    use super::*;
+    use sleepy_app::render::pages::show_manage_tab;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::TimeTable;
+
+    fn table(name: &str) -> TimeTable {
+        TimeTable {
+            id: 1,
+            name: name.to_owned(),
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            ..TimeTable::default()
+        }
+    }
+
+    fn render(pane: Rect, table_name: &str) -> Vec<ClippedShape> {
+        let scheme = light_scheme();
+        let t = table(table_name);
+        run_in_pane(pane, |ui| {
+            show_manage_tab(ui, &scheme, Some(&t), 15, 10);
+        })
+    }
+
+    /// 1a、1c: ManagementPage.kt:77-82 LazyColumn contentPadding 四边 16。
+    /// 不变量: 标题左缘永远等于容器左缘加 16, 顶缘等于容器顶加 16;
+    /// 单栏与双栏右栏每次用同一组边距。
+    #[test]
+    fn manage_title_is_inset_16_from_container_in_both_panes() {
+        for pane in [single_pane(), dual_right_pane()] {
+            let shapes = render(pane, "金像课表");
+            let title = text_rect(&shapes, "课表管理").expect("管理页标题");
+            assert!(
+                (title.left() - (pane.left() + 16.0)).abs() < 0.5,
+                "标题左缘应为容器左缘加 16: 容器 {:?} 标题 {:?}",
+                pane,
+                title
+            );
+            assert!(
+                (title.top() - (pane.top() + 16.0)).abs() < 0.5,
+                "标题顶缘应为容器顶加 16: 容器 {:?} 标题 {:?}",
+                pane,
+                title
+            );
+        }
+    }
+
+    /// 1b、1c: ManagementPage.kt:93-97 与 :188-196 每张卡 fillMaxWidth。
+    /// 不变量: 每张卡左缘永远是容器左缘加 16, 右缘是容器右缘减 16,
+    /// 宽度不随表名长短变化, 容器变宽时同步变宽。
+    #[test]
+    fn manage_cards_fill_container_width_minus_32_regardless_of_text() {
+        let scheme = light_scheme();
+        for pane in [single_pane(), dual_right_pane()] {
+            for name in ["表", "一个名字非常非常长的金像测试课表用来拉开文字宽度"]
+            {
+                let shapes = render(pane, name);
+                let cards = filled_rects(&shapes, scheme.surface_container);
+                assert!(cards.len() >= 5, "至少五张卡: {}", cards.len());
+                for card in cards {
+                    assert!(
+                        (card.left() - (pane.left() + 16.0)).abs() < 0.5
+                            && (card.right() - (pane.right() - 16.0)).abs() < 0.5,
+                        "卡应占满容器内容宽: 容器 {:?} 卡 {:?} 表名 {}",
+                        pane,
+                        card,
+                        name
+                    );
+                }
+            }
+        }
+    }
+
+    /// 1c 宿主级: 1280 乘 800 双栏右栏内标题左缘为 718(702 加 16)。
+    #[test]
+    fn manage_title_in_dual_right_pane_starts_at_718() {
+        let pane = dual_right_pane();
+        assert!((pane.left() - 702.0).abs() < 0.01, "右栏左缘 {:?}", pane);
+        let shapes = render(pane, "金像课表");
+        let title = text_rect(&shapes, "课表管理").expect("管理页标题");
+        assert!((title.left() - 718.0).abs() < 0.5, "标题 {:?}", title);
+    }
+
+    // ---- 附带发现(控制器裁决随 1a、1b 入修), 依据安卓 ManagementPage.kt 经典分支 ----
+
+    use sleepy_app::render::pages::{
+        MANAGE_ADD_TABLE, MANAGE_ADD_TABLE_SUB, MANAGE_EXPORT, MANAGE_EXPORT_SUB,
+        MANAGE_MANUAL_ADD, MANAGE_MANUAL_ADD_SUB, MANAGE_PERIOD_TABLES, MANAGE_PERIOD_TABLES_SUB,
+    };
+
+    const ACTION_TITLES: [&str; 4] = [
+        MANAGE_ADD_TABLE,
+        MANAGE_MANUAL_ADD,
+        MANAGE_PERIOD_TABLES,
+        MANAGE_EXPORT,
+    ];
+
+    /// 包含给定文本的那张卡。
+    fn card_of(shapes: &[ClippedShape], text: &str) -> Rect {
+        let scheme = light_scheme();
+        let inner = text_rect(shapes, text).unwrap_or_else(|| panic!("缺文本 {text}"));
+        filled_rects(shapes, scheme.surface_container)
+            .into_iter()
+            .find(|c| c.contains_rect(inner))
+            .unwrap_or_else(|| panic!("{text} 不在任何卡内"))
+    }
+
+    /// 字阶: ManagementPage.kt:88 标题 headlineMedium Bold; :109 当前课表 titleSmall
+    /// SemiBold; :114 表名 titleLarge SemiBold; :123 表信息 bodySmall; :138 查看全部
+    /// labelMedium; :217 操作卡标题 titleSmall SemiBold; :219 副标题 bodySmall。
+    /// SemiBold 落 Medium 族(桌面只嵌三档字重, 先例 pages.rs today_card 课名)。
+    /// 不变量: 每段文本的字号、行高、字族永远取对应字阶, 不随容器宽度变化。
+    #[test]
+    fn manage_texts_follow_android_type_tokens() {
+        use egui::FontFamily;
+        use sleepy_app::render::pages::manage_table_summary;
+        use sleepy_app::theme::fonts::{bold_family, medium_family};
+        let (_, detail) = manage_table_summary(Some(&table("金像课表")), 15, 10);
+        let expected: Vec<(&str, f32, f32, FontFamily)> = vec![
+            ("课表管理", 28.0, 36.0, bold_family()),
+            ("当前课表", 14.0, 20.0, medium_family()),
+            ("金像课表", 22.0, 28.0, medium_family()),
+            (detail.as_str(), 12.0, 16.0, FontFamily::Proportional),
+            ("查看全部", 12.0, 16.0, medium_family()),
+            (MANAGE_ADD_TABLE, 14.0, 20.0, medium_family()),
+            (MANAGE_ADD_TABLE_SUB, 12.0, 16.0, FontFamily::Proportional),
+            (MANAGE_MANUAL_ADD, 14.0, 20.0, medium_family()),
+            (MANAGE_MANUAL_ADD_SUB, 12.0, 16.0, FontFamily::Proportional),
+            (MANAGE_PERIOD_TABLES, 14.0, 20.0, medium_family()),
+            (
+                MANAGE_PERIOD_TABLES_SUB,
+                12.0,
+                16.0,
+                FontFamily::Proportional,
+            ),
+            (MANAGE_EXPORT, 14.0, 20.0, medium_family()),
+            (MANAGE_EXPORT_SUB, 12.0, 16.0, FontFamily::Proportional),
+        ];
+        for pane in [single_pane(), dual_right_pane()] {
+            let shapes = render(pane, "金像课表");
+            for (text, size, line, family) in &expected {
+                let format =
+                    text_format_of(&shapes, text).unwrap_or_else(|| panic!("缺文本 {text}"));
+                assert_eq!(format.font_id.size, *size, "{text} 字号");
+                assert_eq!(format.font_id.family, *family, "{text} 字族");
+                assert_eq!(format.line_height, Some(*line), "{text} 行高");
+            }
+        }
+    }
+
+    /// 查看全部: ManagementPage.kt:92-143 与当前课表文字列同处一个 Row(verticalAlignment
+    /// Top); 经典分支 TextButton padding(top 4, end 8)、heightIn(min 48); 按钮本体是
+    /// GlassButtons.kt:324-336 的 MaterialTextButton(contentPaddingFor(MinHeight) 水平 16,
+    /// 最小宽 58)。文字列 :100-105 weight(1f)、padding 16、spacedBy 8。
+    /// 不变量: 管理页永远只有 5 张卡; 查看全部永远在当前课表卡内, 按钮右缘永远是卡右缘减 8、
+    /// 顶缘是卡顶加 4、高 48, 文字在按钮内居中; 当前课表标签永远在卡左上各内缩 16,
+    /// 三行文字每次间隔 8。
+    #[test]
+    fn manage_view_all_is_inline_text_button_of_current_card() {
+        let scheme = light_scheme();
+        for pane in [single_pane(), dual_right_pane()] {
+            let shapes = render(pane, "金像课表");
+            assert_eq!(
+                filled_rects(&shapes, scheme.surface_container).len(),
+                5,
+                "查看全部不应单独成卡"
+            );
+            let current = card_of(&shapes, "当前课表");
+            let view_all = text_rect(&shapes, "查看全部").expect("查看全部");
+            assert!(
+                current.contains_rect(view_all),
+                "查看全部应在当前课表卡内: 卡 {current:?} 文字 {view_all:?}"
+            );
+            let button_w = (view_all.width() + 32.0).max(58.0);
+            let button_center_x = current.right() - 8.0 - button_w / 2.0;
+            assert!(
+                (view_all.center().x - button_center_x).abs() < 0.5,
+                "查看全部水平位置: 文字 {view_all:?} 期望中心 {button_center_x}"
+            );
+            assert!(
+                (view_all.center().y - (current.top() + 4.0 + 24.0)).abs() < 0.5,
+                "查看全部垂直位置: 卡 {current:?} 文字 {view_all:?}"
+            );
+            let label = text_rect(&shapes, "当前课表").expect("当前课表");
+            assert!(
+                (label.left() - (current.left() + 16.0)).abs() < 0.5
+                    && (label.top() - (current.top() + 16.0)).abs() < 0.5,
+                "当前课表标签内缩: 卡 {current:?} 标签 {label:?}"
+            );
+            let name = text_rect(&shapes, "金像课表").expect("表名");
+            assert!(
+                (name.top() - label.bottom() - 8.0).abs() < 0.5,
+                "文字列间隔 8: {label:?} {name:?}"
+            );
+        }
+    }
+
+    /// 操作卡间距: ManagementPage.kt:147 Column(spacedBy(SleepyTheme.Spacing.sm)),
+    /// Theme.kt:411 sm = 12。
+    /// 不变量: 相邻两张操作卡的竖向间距永远是 12; 当前课表卡到第一张操作卡永远是外层 16。
+    #[test]
+    fn manage_action_cards_are_spaced_by_spacing_sm() {
+        for pane in [single_pane(), dual_right_pane()] {
+            let shapes = render(pane, "金像课表");
+            let actions: Vec<Rect> = ACTION_TITLES.iter().map(|t| card_of(&shapes, t)).collect();
+            for pair in actions.windows(2) {
+                assert!(
+                    (pair[1].top() - pair[0].bottom() - 12.0).abs() < 0.5,
+                    "操作卡间距应为 12: {:?} {:?}",
+                    pair[0],
+                    pair[1]
+                );
+            }
+            let current = card_of(&shapes, "当前课表");
+            assert!(
+                (actions[0].top() - current.bottom() - 16.0).abs() < 0.5,
+                "当前课表卡到第一张操作卡应为 16: {current:?} {:?}",
+                actions[0]
+            );
+        }
+    }
+
+    /// 操作卡经典分支: ManagementPage.kt:188-220 Row(fillMaxWidth, padding 水平 16 垂直 16,
+    /// CenterVertically); 前导 44dp 的 shapes.medium(Theme.kt:343 为 12)primaryContainer 盒,
+    /// 盒内 22dp onPrimaryContainer 图标, 图标取 :149、:155、:161、:167 的 Outlined
+    /// FileUpload、Add、Schedule、Share; 文字列 weight(1f).padding(start 14), 标题与副标题
+    /// 之间 Spacer 2。
+    /// 不变量: 每张操作卡的前导盒永远 44 见方、左缘是卡左缘加 16、与卡垂直居中; 盒内图标永远
+    /// 是该卡在安卓声明的 Outlined 图标并 22 见方居中; 文字列左缘永远是盒右缘加 14, 标题与
+    /// 副标题间距永远 2, 文字块与盒垂直居中。
+    #[test]
+    fn manage_action_cards_have_classic_leading_icon_box() {
+        use sleepy_app::render::icons::{
+            icon_mesh, ADD_OUTLINED, FILE_UPLOAD_OUTLINED, SCHEDULE_OUTLINED, SHARE_OUTLINED,
+        };
+        let scheme = light_scheme();
+        let cases = [
+            (
+                MANAGE_ADD_TABLE,
+                MANAGE_ADD_TABLE_SUB,
+                &FILE_UPLOAD_OUTLINED,
+            ),
+            (MANAGE_MANUAL_ADD, MANAGE_MANUAL_ADD_SUB, &ADD_OUTLINED),
+            (
+                MANAGE_PERIOD_TABLES,
+                MANAGE_PERIOD_TABLES_SUB,
+                &SCHEDULE_OUTLINED,
+            ),
+            (MANAGE_EXPORT, MANAGE_EXPORT_SUB, &SHARE_OUTLINED),
+        ];
+        for pane in [single_pane(), dual_right_pane()] {
+            let shapes = render(pane, "金像课表");
+            let boxes = rect_shapes(&shapes, scheme.primary_container);
+            for (title, sub, icon) in cases {
+                let card = card_of(&shapes, title);
+                let leading = boxes
+                    .iter()
+                    .find(|b| card.contains_rect(b.rect))
+                    .unwrap_or_else(|| panic!("{title} 缺前导盒"));
+                let b = leading.rect;
+                assert!(
+                    (b.width() - 44.0).abs() < 0.01 && (b.height() - 44.0).abs() < 0.01,
+                    "{title} 前导盒应 44 见方: {b:?}"
+                );
+                assert!(
+                    (b.left() - (card.left() + 16.0)).abs() < 0.5,
+                    "{title} 盒左缘"
+                );
+                assert!(
+                    (b.center().y - card.center().y).abs() < 0.5,
+                    "{title} 盒垂直居中"
+                );
+                assert_eq!(
+                    leading.corner_radius,
+                    egui::CornerRadius::same(12),
+                    "{title} 盒圆角"
+                );
+                let expected = icon_mesh(
+                    icon,
+                    Rect::from_center_size(b.center(), vec2(22.0, 22.0)),
+                    scheme.on_primary_container,
+                );
+                assert!(has_mesh_like(&shapes, &expected), "{title} 前导图标不符");
+                let title_rect = text_rect(&shapes, title).expect("标题");
+                let sub_rect = text_rect(&shapes, sub).expect("副标题");
+                assert!(
+                    (title_rect.left() - (b.right() + 14.0)).abs() < 0.5,
+                    "{title} 文字列左缘: 盒 {b:?} 标题 {title_rect:?}"
+                );
+                assert!(
+                    (sub_rect.top() - title_rect.bottom() - 2.0).abs() < 0.5,
+                    "{title} 标题与副标题间距 2"
+                );
+                let block_center = (title_rect.top() + sub_rect.bottom()) / 2.0;
+                assert!(
+                    (block_center - b.center().y).abs() < 0.5,
+                    "{title} 文字块应与盒垂直居中"
+                );
+            }
+        }
+    }
+}
