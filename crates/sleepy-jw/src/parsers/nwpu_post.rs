@@ -171,7 +171,7 @@ pub fn generate(source: &str) -> Vec<Course> {
         .join(" ");
         let lines: Vec<&str> = time_room_raw
             .split('\n')
-            .map(|it| c::trim(it))
+            .map(c::trim)
             .filter(|it| !it.is_empty())
             .collect();
         for line in lines {

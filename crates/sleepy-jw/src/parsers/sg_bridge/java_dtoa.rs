@@ -617,7 +617,7 @@ impl FdBigInteger {
                 let mut carry = (v0 as u64) * pow5;
                 v0 = carry as u32;
                 carry >>= 32;
-                carry = (v1 as u64) * pow5 + carry;
+                carry += (v1 as u64) * pow5;
                 v1 = carry as u32;
                 let v2 = (carry >> 32) as u32;
                 if bitcount == 0 {

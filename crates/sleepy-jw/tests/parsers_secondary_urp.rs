@@ -329,9 +329,7 @@ fn occurrence_invalid_coordinates_never_default() {
             Some("2147483647"),
             Some("1.5"),
         ] {
-            let base = format!(
-                r#"{{"courseName":"实验","attendClassTeacher":"张/李","timeAndPlaceList":[{{"classDay":2,"classSessions":3,"continuingSession":2,"classWeek":"10101"}}]}}"#
-            );
+            let base = r#"{"courseName":"实验","attendClassTeacher":"张/李","timeAndPlaceList":[{"classDay":2,"classSessions":3,"continuingSession":2,"classWeek":"10101"}]}"#.to_string();
             let mut v: serde_json::Value = serde_json::from_str(&base).unwrap();
             let time = &mut v["timeAndPlaceList"][0];
             match value {

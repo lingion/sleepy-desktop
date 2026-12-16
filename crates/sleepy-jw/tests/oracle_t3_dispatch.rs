@@ -59,7 +59,7 @@ fn dispatch_hnust() {
 // 基线: dispatch_未知协议仍抛暂不支持(IllegalArgumentException → Err)。
 #[test]
 fn dispatch_unknown_protocol_throws_unsupported() {
-    let err = parser_for("nope", "<html/>").err().expect("应 Err");
+    let err = parser_for("nope", "<html/>").expect_err("应 Err");
     assert!(err.contains("暂不支持"), "message={err}");
 }
 

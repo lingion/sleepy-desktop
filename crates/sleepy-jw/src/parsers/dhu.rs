@@ -54,9 +54,7 @@ pub(crate) fn legacy_dhu_ecjtu_rows<'a>(
                 }
                 let attr = ch::attr(element, name);
                 let text = c::trim(&attr);
-                if c::match_entire(r"[0-9]+", text).is_none() {
-                    return None;
-                }
+                c::match_entire(r"[0-9]+", text)?;
                 c::to_int(text).filter(|v| (1..=limit).contains(v))
             };
             let width = span("colspan", 8)?;

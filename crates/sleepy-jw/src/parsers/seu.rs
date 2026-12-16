@@ -82,7 +82,7 @@ pub fn parse_week_ranges(zcmc: &str) -> Vec<(i32, i32, i32)> {
     let clean = zcmc.replace('周', "").replace('（', "(").replace('）', ")");
     for seg in clean
         .split([',', '，'])
-        .map(|it| c::trim(it))
+        .map(c::trim)
         .filter(|it| !it.is_empty())
     {
         let type_int = if seg.contains('单') {
@@ -94,7 +94,7 @@ pub fn parse_week_ranges(zcmc: &str) -> Vec<(i32, i32, i32)> {
         };
         let bare = seg.replace("(单)", "").replace("(双)", "");
         if bare.contains('-') {
-            let mut parts = bare.splitn(2, '-').map(|p| c::trim(p));
+            let mut parts = bare.splitn(2, '-').map(c::trim);
             let Some(a) = parts.next().and_then(c::to_int) else {
                 continue;
             };

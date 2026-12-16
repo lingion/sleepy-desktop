@@ -49,7 +49,7 @@ fn extract_teacher(s: &str) -> String {
     if c::is_blank(s) {
         return String::new();
     }
-    let parts: Vec<&str> = s.split('/').map(|it| c::trim(it)).collect();
+    let parts: Vec<&str> = s.split('/').map(c::trim).collect();
     let last = parts.last().copied().unwrap_or("");
     c::trim(&last.replace("[主讲]", "").replace("[主讲 ", "")).to_string()
 }
@@ -141,7 +141,7 @@ fn extract_weeks_and_rooms(
     let fallback_weeks = weeks_and_teachers
         .split('/')
         .next()
-        .map(|it| c::trim(it))
+        .map(c::trim)
         .unwrap_or("");
     if !fallback_weeks.is_empty() {
         return vec![(fallback_weeks.to_string(), String::new())];

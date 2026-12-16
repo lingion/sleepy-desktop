@@ -30,8 +30,8 @@ fn res(rel: &str) -> String {
 /// 基线 factory(source).generateCourseList(); Err 对位基线 throw。
 fn generate(factory: &str, source: &str) -> Result<Vec<Course>, String> {
     Ok(match factory {
-        "JwOldZfParser" => old_zf::generate_result(source, 0).map_err(|e| e)?,
-        "JwOldZfParser(type=1)" => old_zf::generate_result(source, 1).map_err(|e| e)?,
+        "JwOldZfParser" => old_zf::generate_result(source, 0)?,
+        "JwOldZfParser(type=1)" => old_zf::generate_result(source, 1)?,
         "JwNewZfParser" => zf_new::generate(source),
         "JwQzCrazyParser" => {
             qz::generate(qz::Variant::Crazy, source).map_err(|e| format!("{e:?}"))?

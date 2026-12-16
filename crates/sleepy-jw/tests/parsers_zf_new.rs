@@ -510,7 +510,8 @@ fn grid_keeps_three_digit_explicit_start() {
 
 #[test]
 fn extra_minus_cannot_create_negative_end() {
-    for nodes in ["1--2"] {
+    {
+        let nodes = "1--2";
         assert!(generate(&grid_page(nodes)).is_empty());
         assert!(generate(&list_page(nodes)).is_empty());
     }

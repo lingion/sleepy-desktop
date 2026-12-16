@@ -21,9 +21,7 @@ fn positive_span(cell: ElementRef<'_>, attribute: &str) -> Option<i32> {
     }
     let raw = ch::attr(cell, attribute);
     let text = c::trim(&raw);
-    if c::match_entire(r"[0-9]+", text).is_none() {
-        return None;
-    }
+    c::match_entire(r"[0-9]+", text)?;
     c::to_int(text).filter(|v| (1..=84).contains(v))
 }
 

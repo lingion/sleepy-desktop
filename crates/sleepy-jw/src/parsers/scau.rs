@@ -507,7 +507,7 @@ fn parse_indexed_fallback_strategy(source: &str) -> Vec<Course> {
                 let fields: Vec<String> = c::java_regex(BR_VARIANT_RE)
                     .split(&ch::inner_html(cell))
                     .filter_map(|it| it.ok())
-                    .map(|it| fragment_text_trim(it))
+                    .map(fragment_text_trim)
                     .collect();
                 if fields.len() < 3 {
                     continue;

@@ -156,10 +156,7 @@ fn parse2017(source: &str) -> Vec<Course> {
                         c::regex_find(r"^([0-9,，、 -]+)节", &time)
                     {
                         let _ = whole;
-                        (
-                            room,
-                            format!("{}[{}节]", time[end..].to_string(), groups[1]),
-                        )
+                        (room, format!("{}[{}节]", &time[end..], groups[1]))
                     } else {
                         (room, format!("{time}[{start}-{end} 节]"))
                     }

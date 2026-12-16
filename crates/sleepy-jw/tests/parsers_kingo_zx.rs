@@ -413,7 +413,7 @@ fn middle_grid_marker_remains_local_to_its_week_fragment() {
 
 #[test]
 fn positive_selection_report_retains_explicit_high_periods() {
-    let cells = vec!["<td></td>"; 11];
+    let cells = ["<td></td>"; 11];
     let mut cells = cells.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     cells[1] = "<td>[C01]实验课</td>".to_string();
     cells[2] = "<td>2.5</td>".to_string();

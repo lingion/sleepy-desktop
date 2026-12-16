@@ -64,7 +64,7 @@ where
     let candidates: Vec<Vec<Course>> = ch::element_select(document, "table")
         .into_iter()
         .filter(|t| !preferred_ids.contains(&t.id()))
-        .map(|t| parse(t))
+        .map(parse)
         .filter(|out| !out.is_empty())
         .collect();
     let Some(first) = candidates.first() else {

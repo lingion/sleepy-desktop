@@ -35,28 +35,22 @@ pub fn generate(source: &str) -> Vec<Course> {
         if c::is_blank(&name) {
             continue;
         }
-        let teacher = clean_null(
-            &c::trim(&{
-                let raw = attr("data-teacher");
-                if c::is_blank(&raw) {
-                    cells.get(1).cloned().unwrap_or_default()
-                } else {
-                    raw
-                }
-            })
-            .to_string(),
-        );
-        let room = clean_null(
-            &c::trim(&{
-                let raw = attr("data-room");
-                if c::is_blank(&raw) {
-                    cells.get(2).cloned().unwrap_or_default()
-                } else {
-                    raw
-                }
-            })
-            .to_string(),
-        );
+        let teacher = clean_null(c::trim(&{
+            let raw = attr("data-teacher");
+            if c::is_blank(&raw) {
+                cells.get(1).cloned().unwrap_or_default()
+            } else {
+                raw
+            }
+        }));
+        let room = clean_null(c::trim(&{
+            let raw = attr("data-room");
+            if c::is_blank(&raw) {
+                cells.get(2).cloned().unwrap_or_default()
+            } else {
+                raw
+            }
+        }));
         let weeks_raw = {
             let raw = attr("data-weeks");
             if c::is_blank(&raw) {
