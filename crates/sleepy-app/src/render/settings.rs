@@ -414,6 +414,11 @@ pub fn show_settings_icon_row(
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // 行尾留白放在这个 right_to_left 子区里, 先留白再放箭头。子区占满了行内剩余宽,
+                // 若在子区之后再 add_space, 光标会越过行的右缘, add_space 把本行的 min_rect 与
+                // max_rect 扩到光标处(egui-0.38.0 src/layout.rs:674-679、:59-63), 整行就比卡片
+                // 宽; 卡片内容区随之扩大(:52-55), 后面各行跟着逐个变宽。
+                ui.add_space(pad);
                 // disclosure 箭头(SettingsLayout.kt:437-444 经典, :368-381 glasmio)。
                 let (frame, glyph) = disclosure_frame(style);
                 let (rect, _) = ui.allocate_exact_size(frame, egui::Sense::hover());
@@ -424,7 +429,6 @@ pub fn show_settings_icon_row(
                     disclosure_tint(scheme, style),
                 );
             });
-            ui.add_space(pad);
         })
         .response;
     let interact = ui.interact(

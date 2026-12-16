@@ -747,10 +747,10 @@ mod mine_page {
 
     /// 箭头经典分支(非 isGlasmioSettings, 含液态玻璃而没有玻璃宿主): SettingsLayout.kt:437-444
     /// 画 Icons.AutoMirrored.Rounded.KeyboardArrowRight, 20dp; 行纵向居中(:408)。
-    /// 不变量: 八个入口每行永远恰有一个 20dp 圆角箭头, 与该行前导盒在同一水平中线上, 且在
-    /// 前导盒右侧; 修复前每行是一条 1px 竖线, 一个箭头图形都没有。
-    /// 箭头的横向落点不在这里锁: 现在八个箭头逐行右移(经典 x 从 420 到 588), 落在 412 宽
-    /// 视口之外, 属于和 3a 同类的横向溢出, 由 3a 修复并锁定。
+    /// 不变量: 八个入口每行永远恰有一个 20dp 圆角箭头, 与该行前导盒在同一水平中线上, 八个箭头
+    /// 右对齐在同一列, 且在前导盒右侧、卡片右缘(412 宽单栏为 396)之内; 修复前每行是一条 1px
+    /// 竖线, 一个箭头图形都没有。同列断言 3b 时因箭头逐行右移(经典 x 从 420 到 588)暂时删掉,
+    /// 3a 修完补回。箭头到卡片右缘的距离这里不锁: 行的水平内边距与安卓不一致, 已报 main。
     #[test]
     fn boxed_mine_entries_draw_rounded_keyboard_arrow_disclosure() {
         let scheme = light_scheme();
@@ -779,6 +779,14 @@ mod mine_page {
                     arrow.x > b.max.x,
                     "{style:?} 箭头 {arrow:?} 应在前导盒 {b:?} 右侧"
                 );
+                assert!(
+                    (arrow.x - arrows[0].x).abs() < 0.01,
+                    "{style:?} 箭头应右对齐同一列: {arrows:?}"
+                );
+                assert!(
+                    arrow.x + 10.0 <= 396.0,
+                    "{style:?} 箭头 {arrow:?} 应在卡片右缘 396 之内"
+                );
             }
         }
     }
@@ -787,7 +795,10 @@ mod mine_page {
     /// 22 的 SF chevron.forward(17sp、字重 590)。桌面没有 SF 字形, 用同形的圆角
     /// KeyboardArrowRight 图形画满 22 见方代替, 尺寸与着色照安卓。
     /// 不变量: 八个入口每行永远恰有一个 22 见方箭头, 与该行裸图标在同一水平中线上, 且在裸图标
-    /// 右侧; 修复前每行是一条 1px 竖线。横向落点同上, 由 3a 锁定。
+    /// 右侧, 字形在卡片右缘(396)之内; 修复前每行是一条 1px 竖线。
+    /// 同列断言这一支暂不补回: 桌面行尾留白取 preference_row_vertical_padding(有描述 12, 无描述 8),
+    /// 箭头因此分在 x 380 与 384 两列; 安卓 SettingsPreferenceEntry 外层水平内边距恒为 16
+    /// (SettingsLayout.kt:482), 不随描述变化。已报 main, 随行内边距一起修时补回。
     #[test]
     fn glasmio_mine_entries_draw_chevron_disclosure_in_tertiary_content() {
         let scheme = light_scheme();
@@ -814,6 +825,40 @@ mod mine_page {
                 "{} 箭头 {arrow:?} 应在前导图标右侧",
                 icon.name
             );
+            assert!(
+                arrow.x + 11.0 <= 396.0,
+                "{} 箭头 {arrow:?} 应在卡片右缘 396 之内",
+                icon.name
+            );
+        }
+    }
+
+    // ---------- 3a 设置行不越出卡片 ----------
+
+    /// 3a 卡片左右边距: 页面 LazyColumn 的 contentPadding 左右为 SettingsLayout.pageInset 16
+    /// (MineScreen.kt:121-123); 统计卡是 fillMaxWidth 的 Row(:262-264), 分组卡与关于卡里的
+    /// SettingsListRow 也是 fillMaxWidth(SettingsLayout.kt:391、:398-400)。
+    /// 不变量: 412 宽单栏里统计卡、三个分组卡和关于卡永远都是 x 16 到 396, 不随行数和风格变化;
+    /// 设置行永远不比所在卡片宽。修复前 show_settings_icon_row 在占满剩余宽的 right_to_left
+    /// 子区之后再留白, 每行比卡片宽 24, 卡片和后面各行逐个变宽。
+    #[test]
+    fn mine_cards_keep_page_inset_on_both_sides() {
+        let scheme = light_scheme();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine(&scheme, style);
+            let mut cards = filled_rects(&shapes, scheme.surface_container);
+            cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            assert_eq!(
+                cards.len(),
+                5,
+                "{style:?} 统计卡、三个分组卡与关于卡: {cards:?}"
+            );
+            for card in &cards {
+                assert!(
+                    (card.min.x - 16.0).abs() < 0.01 && (card.max.x - 396.0).abs() < 0.01,
+                    "{style:?} 卡片 {card:?} 应为 x 16 到 396: {cards:?}"
+                );
+            }
         }
     }
 
