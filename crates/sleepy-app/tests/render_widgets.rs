@@ -6,7 +6,8 @@
 
 use sleepy_app::render::widgets_paint::{
     course_block_ink, course_block_strikes, footer_label, form_body_mode, form_scrolls,
-    today_capsule_label, today_capsule_rect, two_day_pill_rect, BodyMode,
+    today_capsule_label, today_capsule_rect, two_day_column_date, two_day_column_title,
+    two_day_pill_rect, BodyMode,
 };
 use sleepy_app::widgets::fixed_window::{Status, WindowResult};
 use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
@@ -450,4 +451,20 @@ fn course_block_strikes_only_for_grey_day_with_strikethrough_style() {
     assert!(course_block_strikes(true, "strikethrough"));
     assert!(!course_block_strikes(true, "dim"));
     assert!(!course_block_strikes(false, "strikethrough"));
+}
+
+#[test]
+fn two_day_column_title_is_today_tomorrow_or_weekday_and_date_follows_show_date() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+    let tomorrow = chrono::NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+    let later = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    assert_eq!(two_day_column_title(today, 5, today), "今天");
+    assert_eq!(two_day_column_title(tomorrow, 6, today), "明天");
+    assert_eq!(two_day_column_title(later, 1, today), "周一");
+    // 安卓 dayLabel = MM-dd(带前导零), showDate=false 时不画。
+    assert_eq!(
+        two_day_column_date(tomorrow, true).as_deref(),
+        Some("12-19")
+    );
+    assert_eq!(two_day_column_date(tomorrow, false), None);
 }

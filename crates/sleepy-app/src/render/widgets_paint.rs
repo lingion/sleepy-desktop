@@ -21,7 +21,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use egui::{Color32, FontFamily, Painter};
 
 use sleepy_core::model::Course;
-use sleepy_core::prefs::keys::KEY_HOLIDAY_STYLE;
+use sleepy_core::prefs::keys::{KEY_HOLIDAY_STYLE, KEY_SHOW_DATE};
 use sleepy_glass::vertical::fit::{
     day_avail_width, unified_char_size, CardBudget, Measure, NameBudget,
 };
@@ -98,6 +98,22 @@ pub fn footer_label(result: &WindowResult) -> Option<String> {
         Status::None if result.footer => Some(format!("+{}", result.hidden_ahead_courses)),
         Status::None | Status::AllDone => None,
     }
+}
+
+/// 两天列标题(WidgetBitmapRenderers.kt:1378-1382): 今天「今天」, 明天「明天」, 其余取星期名。
+pub fn two_day_column_title(date: NaiveDate, day_of_week: i32, today: NaiveDate) -> String {
+    if date == today {
+        "今天".to_string()
+    } else if today.succ_opt() == Some(date) {
+        "明天".to_string()
+    } else {
+        localized_day(day_of_week, &DAY_NAMES)
+    }
+}
+
+/// 两天列标题旁的日期(MM-dd, 带前导零); 显示日期开关关闭时不画(WidgetBitmapRenderers.kt:1388-1393)。
+pub fn two_day_column_date(date: NaiveDate, show_date: bool) -> Option<String> {
+    show_date.then(|| format!("{:02}-{:02}", date.month(), date.day()))
 }
 
 /// 今日底部条胶囊文案: 有隐藏课取「+N」, 否则「+0」(TodayWidget.configureTodayBar)。
@@ -508,6 +524,7 @@ pub fn show_two_day_widget(
     color_of: &dyn Fn(&Course) -> u32,
 ) {
     let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
+    let show_date = prefs.get_bool(KEY_SHOW_DATE, true);
     let windows = compute_two_day_windows(data, height_dp, now_min, footer_h, today);
     let content_h = two_day_content_height_dp(data);
     let fits = windows.iter().all(window_fits);
@@ -533,15 +550,23 @@ pub fn show_two_day_widget(
                                 ui.horizontal(|ui| {
                                     styled_label(
                                         ui,
-                                        &format!(
-                                            "{}/{} · {}",
-                                            day.date.month(),
-                                            day.date.day(),
-                                            localized_day(day.day_of_week, &DAY_NAMES)
-                                        ),
-                                        TypeToken::LabelSmall,
-                                        ink.on_surface_variant,
+                                        &two_day_column_title(day.date, day.day_of_week, today),
+                                        TypeToken::LabelMedium,
+                                        ink.primary,
                                     );
+                                    if let Some(date_text) =
+                                        two_day_column_date(day.date, show_date)
+                                    {
+                                        ui.add_space(6.0);
+                                        let mut format = text_format(TypeToken::BodySmall);
+                                        format.font_id.size = 10.0;
+                                        format.color = ink.on_surface_variant;
+                                        ui.add(egui::Label::new(
+                                            egui::text::LayoutJob::single_section(
+                                                date_text, format,
+                                            ),
+                                        ));
+                                    }
                                 });
                                 let block = CourseBlockCtx {
                                     color_of,
