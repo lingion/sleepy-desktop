@@ -783,6 +783,67 @@ pub fn show_mine_page(
     action
 }
 
+/// Material3 Switch 轨道宽(安卓 SwitchDefaults 52 x 32)。
+pub const SWITCH_TRACK_W_DP: f32 = 52.0;
+/// Material3 Switch 轨道高。
+pub const SWITCH_TRACK_H_DP: f32 = 32.0;
+/// 选中拇指直径 24 的半径。
+const SWITCH_THUMB_CHECKED_R_DP: f32 = 12.0;
+/// 未选中拇指直径 16 的半径。
+const SWITCH_THUMB_UNCHECKED_R_DP: f32 = 8.0;
+/// 拇指圆心到所在一侧轨道边的距离(选中 4 + 12, 未选中 8 + 8, 两态一致)。
+const SWITCH_THUMB_CENTER_INSET_DP: f32 = 16.0;
+/// 未选中轨道描边宽。
+const SWITCH_UNCHECKED_OUTLINE_DP: f32 = 2.0;
+
+/// Material3 Switch: 选中轨道 primary + 拇指 onPrimary(24), 未选中轨道 surfaceContainerHighest
+/// 加 2dp outline 描边 + 拇指 outline(16)。状态切换按同一进度插值颜色、拇指位置与大小。
+pub fn material_switch(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    value: &mut bool,
+) -> egui::Response {
+    let (rect, mut response) = ui.allocate_exact_size(
+        egui::vec2(SWITCH_TRACK_W_DP, SWITCH_TRACK_H_DP),
+        egui::Sense::click(),
+    );
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    let checked = *value;
+    let enabled = ui.is_enabled();
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::CheckBox, enabled, checked, "")
+    });
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool_responsive(response.id, checked);
+        let track_fill = scheme
+            .surface_container_highest
+            .lerp_to_gamma(scheme.primary, t);
+        let outline = egui::Stroke::new(SWITCH_UNCHECKED_OUTLINE_DP * (1.0 - t), scheme.outline);
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            egui::CornerRadius::same((SWITCH_TRACK_H_DP / 2.0) as u8),
+            track_fill,
+            outline,
+            egui::StrokeKind::Inside,
+        );
+        let left = rect.min.x + SWITCH_THUMB_CENTER_INSET_DP;
+        let right = rect.max.x - SWITCH_THUMB_CENTER_INSET_DP;
+        let center = egui::pos2(left + (right - left) * t, rect.center().y);
+        let radius = SWITCH_THUMB_UNCHECKED_R_DP
+            + (SWITCH_THUMB_CHECKED_R_DP - SWITCH_THUMB_UNCHECKED_R_DP) * t;
+        painter.circle_filled(
+            center,
+            radius,
+            scheme.outline.lerp_to_gamma(scheme.on_primary, t),
+        );
+    }
+    response
+}
+
 /// 通用设置页(GeneralSettingsScreen 消费面): 行序走 general_page_rows 单点。
 /// 语言五段/撤回三段的选择回传由宿主按 key 路由, 本层只画行与开关。
 pub fn show_general_page(
@@ -820,7 +881,7 @@ pub fn show_general_page(
                     ui.set_min_height(list_row_min_height(style, false));
                     styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(high_refresh, "");
+                        material_switch(ui, scheme, high_refresh);
                     });
                 });
             }
@@ -880,7 +941,7 @@ pub fn show_widget_page(
                     ui.set_min_height(list_row_min_height(style, false));
                     styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(value, "");
+                        material_switch(ui, scheme, value);
                     });
                 });
             }
@@ -912,7 +973,7 @@ pub fn show_reminder_page(
                     ui.set_min_height(list_row_min_height(style, false));
                     styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(master, "");
+                        material_switch(ui, scheme, master);
                     });
                 });
             }
@@ -1076,7 +1137,7 @@ pub fn show_about_page(
                 // 是行里最后一项, 右缘就是行右缘。桌面分两段, 写法同 show_settings_list_row: 文字列按
                 // 行宽减去给开关让出的 40dp 定宽折行(vertical 的 max_rect 恒占满可用宽, 只
                 // set_max_width 不会让出右端, checkbox 会分到 0 宽不上屏); 开关放进其后的
-                // right_to_left 子区, 子区占满行内剩余宽, 复选框右缘贴行右缘。
+                // right_to_left 子区, 子区占满行内剩余宽, 开关右缘贴行右缘。
                 let row_w = ui.available_width();
                 let switch_reserve = 40.0;
                 let text_w = (row_w - switch_reserve).max(0.0);
@@ -1101,11 +1162,9 @@ pub fn show_about_page(
                 // Row(verticalAlignment = CenterVertically)(:413-416)不设 heightIn, 行高是文字列
                 // (Column spacedBy(descriptionGap), :417)与 Switch 里较高的那个, 两者都在行内纵向
                 // 居中。egui 横排按放入那一刻的行高居中, 所以先量出两段文字定下行高再放入, 做法同
-                // show_settings_list_row。开关是 egui 复选框, 高取 interact_size.y 与 icon_width
-                // 里较大者(egui-0.38.0 src/theme/default_style.rs:180、:190,
-                // src/widgets/checkbox.rs:83-87)。
+                // show_settings_list_row。开关高固定为 Material3 Switch 轨道高 32dp。
                 let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
-                let switch_h = ui.spacing().interact_size.y.max(ui.spacing().icon_width);
+                let switch_h = SWITCH_TRACK_H_DP;
                 let row_h = text_h.max(switch_h);
                 ui.set_min_height(row_h);
                 ui.allocate_ui_with_layout(
@@ -1121,9 +1180,9 @@ pub fn show_about_page(
                 // 前进, 不按申请的宽(egui-0.38.0 src/ui.rs:1593、:2473-2475, src/layout.rs:753)。
                 // 文字短于列宽时, 接在文字列后的定宽开关列会跟着左移; 文字接近列宽时又越出行右缘。
                 // right_to_left 子区从光标排到行右缘, 纵向范围是前面 set_min_height 撑开的整行高(同
-                // show_settings_list_row 的行尾子区), 复选框仍在行内纵向居中。
+                // show_settings_list_row 的行尾子区), 开关仍在行内纵向居中。
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.checkbox(&mut update.update_check_enabled, "").changed() {
+                    if material_switch(ui, scheme, &mut update.update_check_enabled).changed() {
                         action = Some(AboutPageAction::UpdateCheckChanged(
                             update.update_check_enabled,
                         ));
