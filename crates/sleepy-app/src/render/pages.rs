@@ -654,13 +654,12 @@ pub fn show_schedule_page(
     // 时间列 + 分隔线 + 课程卡。
     let cols_left = body_left + time_w + gap_w;
     let body_y0 = body_top + head_h + gap_h;
-    let mut row_y = body_y0;
     for (row_index, slot) in visible.slots.iter().enumerate() {
-        let y_next =
-            row_y + row_h * weights[row_index] + geometry.gap_after_row(row_index, gap_h, band)
-                - gap_h;
+        // 标签行顶取课程卡同一套行坐标(基线 CourseTableView.kt:1099 offset(y = yOfRows(i))):
+        // 不另设游标逐行累加, 否则每行比卡片网格多走 gapH, 越往下偏得越多。
+        let row_top = body_y0 + geometry.y_of_rows(row_index as f32, row_h, band);
         painter.text(
-            egui::pos2(body_left, row_y + 2.0),
+            egui::pos2(body_left, row_top + 2.0),
             Align2::LEFT_TOP,
             &slot.display_start,
             FontId::proportional(11.0 * env.scale),
@@ -668,7 +667,6 @@ pub fn show_schedule_page(
         );
         // 长课间带不画任何东西(基线 CourseTableView.kt:1057 起只在 showSeparators 打开时给竖线
         // 断段、画带上缘横线, 没有对带区的填充; 桌面没有分隔线), 带里露出网格底色。
-        row_y = y_next + gap_h;
     }
 
     // 义务 13 接缝: 逐卡命中矩形(本地域, 供宿主长按浮起入口)。

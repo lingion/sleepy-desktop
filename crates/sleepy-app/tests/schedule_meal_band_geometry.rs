@@ -65,6 +65,8 @@ struct Frame {
     snapshot: ScheduleGridSnapshot,
     /// 所有填色不透明度大于 0 的矩形。
     fills: Vec<Rect>,
+    /// 所有文字形状: 文本与实际包围盒(galley.rect 平移 pos)。
+    texts: Vec<(String, Rect)>,
 }
 
 /// 无头跑一帧, 在单栏窗格里画周一到周日的课表网格。
@@ -110,10 +112,62 @@ fn paint_schedule(env: &SchedulePageEnv) -> Frame {
             _ => None,
         })
         .collect();
+    let texts = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Text(t) => Some((
+                t.galley.job.text.clone(),
+                t.galley.rect.translate(t.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect();
     Frame {
         snapshot: snapshot.expect("课表应画出网格"),
         fills,
+        texts,
     }
+}
+
+/// 第 i 个可见行的纵向区间(绝对坐标): [行顶, 行顶 + 行高 - gapH], 行权重都是 1
+/// (安卓 :1095-1099 时间栏 Row 高 rowHeightAt(i) - gapH, offset(y = yOfRows(i)))。
+fn row_span(snap: &ScheduleGridSnapshot, i: usize) -> (f32, f32) {
+    let top = snap.origin.y
+        + snap.body_y0
+        + snap
+            .geometry
+            .y_of_rows(i as f32, snap.row_h, snap.meal_gap_extra);
+    (top, top + snap.row_h - snap.gap_h)
+}
+
+/// 带区间(绝对坐标, 安卓 :1061-1065): 锚行 r 不是最后一个可见行时为
+/// [yOfRows(r + 1) - gapAfterRow(r), yOfRows(r + 1)]。锚行由跨带计数在 r 与 r + 1 之间加一认出。
+fn band_spans(snap: &ScheduleGridSnapshot) -> Vec<(f32, f32)> {
+    let g = &snap.geometry;
+    let rows = snap.visible_nodes.len();
+    (0..rows.saturating_sub(1))
+        .filter(|&r| g.crossed_breaks((r + 1) as f32) > g.crossed_breaks(r as f32))
+        .map(|r| {
+            let bottom = snap.origin.y
+                + snap.body_y0
+                + g.y_of_rows((r + 1) as f32, snap.row_h, snap.meal_gap_extra);
+            (
+                bottom - g.gap_after_row(r, snap.gap_h, snap.meal_gap_extra),
+                bottom,
+            )
+        })
+        .collect()
+}
+
+/// 时间标签的文本形如 08:00。
+fn is_clock(text: &str) -> bool {
+    let b = text.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 2 || c.is_ascii_digit())
 }
 
 /// 不变量一(:1057 只在 showSeparators 打开时画线, 带区不填充): 出厂环境与留白打开时, 除整页
@@ -153,6 +207,55 @@ fn meal_bands_are_not_filled() {
     assert!(
         failures.is_empty(),
         "带区不应填色:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// 不变量二(:1094-1099 时间栏每行 offset(y = yOfRows(i)), 与课程卡同一套行坐标): 每个时间标签
+/// 相对自己那一行行顶的偏移都相同(容差 0.5), 不随行号累积; 标签整个落在自己那一行
+/// [行顶, 行顶 + 行高 - gapH] 之内, 不与任何带区间相交。标签游标每行比卡片网格多走 gapH 即变红。
+#[test]
+fn time_labels_share_card_grid_rows() {
+    let mut failures = Vec::new();
+    for (label, env) in [("出厂", factory_env()), ("留白打开", spacing_on_env())] {
+        let frame = paint_schedule(&env);
+        let snap = &frame.snapshot;
+        let rows = snap.visible_nodes.len();
+        let mut clocks: Vec<&(String, Rect)> =
+            frame.texts.iter().filter(|(t, _)| is_clock(t)).collect();
+        clocks.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        // 前提: 每个可见行一个时间标签; 留白打开时末行之前只有午休一条带。
+        assert_eq!(clocks.len(), rows, "{label}: 时间标签 {clocks:?}");
+        let bands = band_spans(snap);
+        if env.long_break_spacing {
+            assert_eq!(bands.len(), 1, "{label}: 带区间 {bands:?}");
+        }
+        let first_offset = clocks[0].1.top() - row_span(snap, 0).0;
+        for (i, (text, bounds)) in clocks.iter().map(|c| (&c.0, c.1)).enumerate() {
+            let (top, bottom) = row_span(snap, i);
+            let offset = bounds.top() - top;
+            if (offset - first_offset).abs() > 0.5 {
+                failures.push(format!(
+                    "{label}: 第 {i} 行「{text}」离行顶 {offset:.1}, 首行 {first_offset:.1}"
+                ));
+            }
+            if bounds.top() < top - 0.5 || bounds.bottom() > bottom + 0.5 {
+                failures.push(format!(
+                    "{label}: 第 {i} 行「{text}」{bounds:.1?} 越出本行 [{top:.1}, {bottom:.1}]"
+                ));
+            }
+            for (b0, b1) in &bands {
+                if bounds.top() < *b1 && bounds.bottom() > *b0 {
+                    failures.push(format!(
+                        "{label}: 第 {i} 行「{text}」{bounds:.1?} 与带 [{b0:.1}, {b1:.1}] 相交"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "时间标签应与卡片网格同一套行坐标:\n{}",
         failures.join("\n")
     );
 }
