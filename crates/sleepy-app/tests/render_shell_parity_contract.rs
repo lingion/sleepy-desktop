@@ -612,7 +612,9 @@ mod today_page {
 mod mine_page {
     use super::*;
     use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
-    use sleepy_app::render::settings::{show_mine_page, show_settings_icon_row, show_settings_row};
+    use sleepy_app::render::settings::{
+        show_mine_page, show_settings_icon_row, show_settings_list_row, show_settings_row,
+    };
     use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
     use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
@@ -1446,6 +1448,76 @@ mod mine_page {
         assert!(
             misses.is_empty(),
             "设置行内边距应与安卓一致:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    // ---------- 文字列宽扣去行尾(main 09:42 第 2 条, 即 84d6468 第 5 条观察) ----------
+
+    /// 设置行的文字列宽。经典 SettingsListRow 的 Row 是 spacedBy(controlGap 12)
+    /// (SettingsLayout.kt:409), 标题列是 Column(weight 1f)(:412-415), 其后是 detail(:429-435)与
+    /// 20 见方的箭头(:437-443); glasmio 内层 Row 里标题列同样是 Column(weight 1f)(:497-500), 其后是
+    /// Spacer 12 与 trailing Row(spacedBy 16, 先 detail 后宽 8 的箭头外框)(:515-518、:358-369)。
+    /// weight 1f 的列只拿其余子项量完后剩下的宽, 所以标题列右缘永远是「摘要左缘(没有摘要时为
+    /// 箭头外框左缘)减 12」。
+    /// 不变量: 412 宽单栏里三种风格下, 有无前导、有无摘要的四种行, 长标题都在标题列里折行: 标题
+    /// 右缘不越过这条线, 第一行排到离这条线不足一个字宽处(列宽不比安卓窄), 且折成不止一行。
+    /// 修复前标题列宽是前导之后到行右缘的全部剩余宽, 不扣行尾, 长标题压住摘要与箭头。
+    #[test]
+    fn long_titles_wrap_inside_text_column_before_detail_and_disclosure() {
+        const LONG_TITLE: &str =
+            "这是一个用来检查标题列宽度的很长很长的设置项标题它不应该压到行尾的摘要和箭头";
+        const DETAIL: &str = "已关闭";
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let frame_half = if style.is_glasmio() { 4.0 } else { 10.0 };
+            let draw = |title: &str, detail: Option<&str>, leading: Option<&Icon>| {
+                run_in_pane(single_pane(), |ui| {
+                    let _ = show_settings_list_row(
+                        ui, &scheme, style, title, None, detail, true, false, false, leading,
+                    );
+                })
+            };
+            // 一个字的宽与单行高: 同一个行函数只画一个字的标题。
+            let glyph = text_rect(&draw("长", None, None), "长").expect("单字标题");
+            for (detail, leading) in [
+                (None, None),
+                (Some(DETAIL), None),
+                (None, Some(&ic::INFO_OUTLINED)),
+                (Some(DETAIL), Some(&ic::INFO_OUTLINED)),
+            ] {
+                let shapes = draw(LONG_TITLE, detail, leading);
+                let arrows = disclosure_centers(&shapes, &scheme, style);
+                assert_eq!(arrows.len(), 1, "{style:?} 一个箭头: {arrows:?}");
+                let head =
+                    text_rect(&shapes, LONG_TITLE).unwrap_or_else(|| panic!("{style:?} 缺长标题"));
+                let trailing_left = match detail {
+                    Some(d) => {
+                        text_rect(&shapes, d)
+                            .unwrap_or_else(|| panic!("{style:?} 缺摘要 {d}"))
+                            .min
+                            .x
+                    }
+                    None => arrows[0].x - frame_half,
+                };
+                let column_right = trailing_left - 12.0;
+                if head.max.x > column_right + 0.5
+                    || head.max.x <= column_right - glyph.width() - 0.5
+                    || head.height() < 1.5 * glyph.height()
+                {
+                    misses.push(format!(
+                        "{style:?} 摘要 {detail:?} 有前导 {}: 标题 {head:?}, 标题列右缘应为 \
+                         {column_right}(行尾左缘 {trailing_left} 减 12), 一字宽 {}",
+                        leading.is_some(),
+                        glyph.width()
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "长标题应在标题列里折行, 不压摘要与箭头:\n{}",
             misses.join("\n")
         );
     }
