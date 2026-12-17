@@ -831,6 +831,8 @@ fn zh_table(key: &str) -> &str {
         "jw_diag_export_btn" => "导出排查全量包",
         "settings_table_reminder_scope" => "需要提醒的课表",
         "settings_vert_punct_sub" => "小组件课名竖排时，将（）《》等横排符号替换为竖排形态",
+        "settings_migration_export_sub" => "生成 .sleepybackup 备份文件",
+        "settings_migration_import_sub" => "选择 .sleepybackup 文件恢复",
         "settings_undo_depth" => "撤回保留步数",
         "settings_undo_depth_label" => "撤回保留步数输入框",
         "settings_undo_experiment" => "实验功能。历史仅保存在内存中，应用进程结束后清空。",

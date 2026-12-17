@@ -1162,11 +1162,24 @@ pub fn show_backup_page(
                 );
             }
             BackupRowKind::LocalCreate | BackupRowKind::LocalRestore => {
-                let key = match row {
-                    BackupRowKind::LocalCreate => "backup_local_create",
-                    _ => "backup_local_restore",
+                let (key, subtitle_key) = match row {
+                    BackupRowKind::LocalCreate => {
+                        ("backup_local_create", "settings_migration_export_sub")
+                    }
+                    _ => ("backup_local_restore", "settings_migration_import_sub"),
                 };
-                if show_settings_row(ui, scheme, style, key, None, enabled, false, false, false) {
+                let subtitle = crate::render::strings::resolve_string(subtitle_key);
+                if show_settings_row(
+                    ui,
+                    scheme,
+                    style,
+                    key,
+                    Some(subtitle.as_ref()),
+                    enabled,
+                    false,
+                    false,
+                    false,
+                ) {
                     clicked_key = Some(key);
                 }
             }
