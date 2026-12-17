@@ -612,7 +612,7 @@ mod today_page {
 mod mine_page {
     use super::*;
     use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
-    use sleepy_app::render::settings::show_mine_page;
+    use sleepy_app::render::settings::{show_mine_page, show_settings_icon_row, show_settings_row};
     use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
     use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
@@ -1031,5 +1031,168 @@ mod mine_page {
                 );
             }
         }
+    }
+
+    // ---------- 3c 设置行纵向居中 ----------
+
+    /// 前导图形中心: 盒装风格是盒中心的 20dp onPrimaryContainer 图标(MineScreen.kt:343-348),
+    /// glasmio 是 22dp primary 裸图标(:328-334)。icon 在页面上只画一次, 用它认出所在行。
+    fn leading_center(
+        shapes: &[ClippedShape],
+        scheme: &WakeUpColorScheme,
+        style: SettingsStyle,
+        icon: &Icon,
+    ) -> egui::Pos2 {
+        let centers = if style.is_glasmio() {
+            icon_centers(shapes, icon, 22.0, scheme.primary)
+        } else {
+            icon_centers(shapes, icon, 20.0, scheme.on_primary_container)
+        };
+        assert_eq!(
+            centers.len(),
+            1,
+            "{style:?} {} 前导应恰好画一次: {centers:?}",
+            icon.name
+        );
+        centers[0]
+    }
+
+    /// 各行 disclosure 箭头中心, 自上而下(经典 20 见方, glasmio 22 见方, 着色见
+    /// android_disclosure_tint)。
+    fn disclosure_centers(
+        shapes: &[ClippedShape],
+        scheme: &WakeUpColorScheme,
+        style: SettingsStyle,
+    ) -> Vec<egui::Pos2> {
+        let glyph = if style.is_glasmio() { 22.0 } else { 20.0 };
+        let mut arrows = icon_centers(
+            shapes,
+            &ic::KEYBOARD_ARROW_RIGHT_ROUNDED,
+            glyph,
+            android_disclosure_tint(scheme, style),
+        );
+        arrows.sort_by(|a, b| a.y.total_cmp(&b.y));
+        arrows
+    }
+
+    /// 3c 我的页没有摘要的入口。经典 SettingsListRow 是 Row(verticalAlignment =
+    /// Alignment.CenterVertically)(SettingsLayout.kt:398-410), 标题在 Column(weight 1f)里
+    /// (:412-428); glasmio 委托 SettingsPreferenceEntry(:349-389), 外层 Row 与内层 Row 都是
+    /// CenterVertically(:470-471、:488-496)。两支都是子项量完后整行统一纵向居中。
+    /// 不变量: 节假日与调休、小组件、备份与恢复三行(MineScreen.kt:197-206、:225-229, 都不传
+    /// detail)在三种风格下, 标题的纵向中线永远与该行前导图形、箭头的中线重合。修复前文字列是
+    /// ui.vertical 子区, 从行顶往下排, 标题中线比前导高约 16(金像量到 15)。
+    #[test]
+    fn mine_entries_without_detail_center_title_on_leading_and_disclosure() {
+        let scheme = light_scheme();
+        // 页面自上而下第 4、5、7 个入口。
+        let rows = [(3, "节假日与调休"), (4, "小组件"), (6, "备份与恢复")];
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine(&scheme, style);
+            let icons = android_entry_icons(style.liquid_glass);
+            let arrows = disclosure_centers(&shapes, &scheme, style);
+            assert_eq!(arrows.len(), 8, "{style:?} 八个入口各一个箭头: {arrows:?}");
+            for (index, title) in rows {
+                let lead = leading_center(&shapes, &scheme, style, icons[index]);
+                let text =
+                    text_rect(&shapes, title).unwrap_or_else(|| panic!("{style:?} 缺标题 {title}"));
+                let title_mid = text.center().y;
+                let arrow_mid = arrows[index].y;
+                if (title_mid - lead.y).abs() >= 0.5 || (arrow_mid - lead.y).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{style:?} {title}: 标题中线 {title_mid}, 前导中线 {}, 箭头中线 {arrow_mid}",
+                        lead.y
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "标题、前导与箭头应同一纵向中线:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    /// 3c 设置行各种形态。依据同上: 经典 SettingsLayout.kt:398-428, glasmio :466-514。
+    /// 不变量: 无前导无描述、无前导有描述、有前导三行描述、有前导无描述四种行, 三种风格下文字列
+    /// (标题顶到描述底)、前导图形、箭头的纵向中线永远两两重合; 三行描述让文字列高过最小行高,
+    /// 行被文字撑高时三者仍在同一中线。修复前无描述行的标题比箭头高约 16; 三行描述行的前导按
+    /// 放入时的最小行高居中, 比文字列与箭头高约 10。
+    #[test]
+    fn settings_rows_center_text_leading_and_disclosure_at_any_height() {
+        let scheme = light_scheme();
+        let tall = "第一行说明\n第二行说明\n第三行说明";
+        // (标题, 描述, 前导): 前两行走不带前导的 show_settings_row, 后两行带前导。
+        let rows: [(&str, Option<&str>, Option<&Icon>); 4] = [
+            ("只有标题的行", None, None),
+            ("带一行说明的行", Some("一行说明"), None),
+            (
+                "带前导与三行说明的行",
+                Some(tall),
+                Some(&ic::PALETTE_OUTLINED),
+            ),
+            ("带前导没有说明的行", None, Some(&ic::INFO_OUTLINED)),
+        ];
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = run_in_pane(single_pane(), |ui| {
+                for (title, description, leading) in rows {
+                    let _ = match leading {
+                        None => show_settings_row(
+                            ui,
+                            &scheme,
+                            style,
+                            title,
+                            description,
+                            true,
+                            false,
+                            false,
+                            false,
+                        ),
+                        Some(_) => show_settings_icon_row(
+                            ui,
+                            &scheme,
+                            style,
+                            title,
+                            description,
+                            true,
+                            false,
+                            false,
+                            leading,
+                        ),
+                    };
+                }
+            });
+            let arrows = disclosure_centers(&shapes, &scheme, style);
+            assert_eq!(arrows.len(), 4, "{style:?} 四行各一个箭头: {arrows:?}");
+            for ((title, description, leading), arrow) in rows.iter().zip(&arrows) {
+                let head =
+                    text_rect(&shapes, title).unwrap_or_else(|| panic!("{style:?} 缺标题 {title}"));
+                let bottom = match description {
+                    Some(d) => {
+                        text_rect(&shapes, d)
+                            .unwrap_or_else(|| panic!("{style:?} 缺说明 {d}"))
+                            .max
+                            .y
+                    }
+                    None => head.max.y,
+                };
+                let mut mids = vec![("文字列", (head.min.y + bottom) / 2.0), ("箭头", arrow.y)];
+                if let Some(icon) = leading {
+                    mids.push(("前导", leading_center(&shapes, &scheme, style, icon).y));
+                }
+                let top = mids.iter().map(|m| m.1).fold(f32::INFINITY, f32::min);
+                let low = mids.iter().map(|m| m.1).fold(f32::NEG_INFINITY, f32::max);
+                if low - top >= 0.5 {
+                    misses.push(format!("{style:?} {title}: {mids:?}"));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "文字列、前导与箭头应同一纵向中线:\n{}",
+            misses.join("\n")
+        );
     }
 }

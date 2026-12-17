@@ -205,6 +205,25 @@ fn styled_galley(
         .layout_job(egui::text::LayoutJob::single_section(text, format))
 }
 
+/// styled_galley 的折行版: 按 max_width 以 TextWrapMode::Wrap 折行, 与 egui Label 在纵向子区里
+/// 用可用宽覆盖 job.wrap 的结果一致(egui-0.38.0 src/widget_text.rs:882-885), 供要先量文字列
+/// 高度、再按整行高居中摆放的设置行使用。
+fn styled_wrapped_galley(
+    ui: &egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut format = text_format(token);
+    format.color = color;
+    let text = crate::render::strings::resolve_string(text);
+    let mut job = egui::text::LayoutJob::single_section(text, format);
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, max_width);
+    ui.painter().layout_job(job)
+}
+
 /// StatsCard 的 Row 内容(MineScreen.kt:262-286): StatItem、VerticalDivider、StatItem、
 /// VerticalDivider、StatItem。先量出每个子项, 再一次占下整行(宽为卡内宽, 高为最高子项的高),
 /// 按 SpaceEvenly 横向摆放, 按 CenterVertically 在整行高度内居中; 不用 ui.horizontal 边放边长。
@@ -355,9 +374,52 @@ pub fn show_settings_icon_row(
     } else {
         scheme.on_surface
     };
+    let title_rgba = title_color.to_srgba_unmultiplied();
+    let dimmed_title = Color32::from_rgba_unmultiplied(
+        title_rgba[0],
+        title_rgba[1],
+        title_rgba[2],
+        (title_rgba[3] as f32 * dim) as u8,
+    );
     let response = ui
         .horizontal(|ui| {
-            ui.set_min_height(min_h);
+            // 3c: 安卓 Row(verticalAlignment = CenterVertically) 是子项量完后整行统一纵向居中
+            // (SettingsLayout.kt:398-410; glasmio :470-471、:488-496)。egui 横排按放入那一刻的
+            // 行高居中, ui.vertical 子区又从行顶往下排(egui-0.38.0 src/ui.rs:2667-2672), 所以先量出
+            // 前导、文字列与箭头, 定下整行高再逐个放入: 前导与箭头在定高的行里居中, 文字列用
+            // allocate_ui_with_layout 给定宽高, 在行内居中(layout.rs:604-614、:639-653)。
+            let leading_side = leading.map(|_| match mine_leading_box(style) {
+                LeadingBox::Boxed { box_size, .. } => box_size,
+                LeadingBox::BareIcon { icon_size } => icon_size,
+            });
+            let (frame, glyph) = disclosure_frame(style);
+            // 文字列宽与原来的 ui.vertical 子区相同: 左侧留白与前导(连间距)之后的全部剩余宽。
+            // Label 在纵向子区里按可用宽折行(widget_text.rs:882-885), 量的时候照同样的宽折。
+            let text_w = (ui.available_width()
+                - pad
+                - leading_side.map_or(0.0, |side| side + CONTROL_GAP_DP))
+            .max(0.0);
+            // itemStyle bodyMedium(:75-107)。P2-4: 标题键单点解析。
+            let title_galley =
+                styled_wrapped_galley(ui, title, TypeToken::BodyMedium, dimmed_title, text_w);
+            let description_galley = has_desc.then(|| {
+                styled_wrapped_galley(
+                    ui,
+                    description.unwrap_or(""),
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                    text_w,
+                )
+            });
+            let text_h = title_galley.size().y
+                + description_galley
+                    .as_ref()
+                    .map_or(0.0, |galley| DESCRIPTION_GAP_DP + galley.size().y);
+            let row_h = min_h
+                .max(text_h)
+                .max(leading_side.unwrap_or(0.0))
+                .max(frame.y);
+            ui.set_min_height(row_h);
             ui.add_space(pad);
             ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
             if let Some(icon) = leading {
@@ -392,27 +454,17 @@ pub fn show_settings_icon_row(
                     }
                 }
             }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
-                let title_rgba = title_color.to_srgba_unmultiplied();
-                let dimmed_title = Color32::from_rgba_unmultiplied(
-                    title_rgba[0],
-                    title_rgba[1],
-                    title_rgba[2],
-                    (title_rgba[3] as f32 * dim) as u8,
-                );
-                // itemStyle bodyMedium(:75-107)。P2-4: 标题键单点解析。
-                let title_text = crate::render::strings::resolve_string(title);
-                styled_label(ui, &title_text, TypeToken::BodyMedium, dimmed_title);
-                if has_desc {
-                    styled_label(
-                        ui,
-                        description.unwrap_or(""),
-                        TypeToken::BodySmall,
-                        scheme.on_surface_variant,
-                    );
-                }
-            });
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), text_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                    ui.add(egui::Label::new(title_galley));
+                    if let Some(galley) = description_galley {
+                        ui.add(egui::Label::new(galley));
+                    }
+                },
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // 行尾留白放在这个 right_to_left 子区里, 先留白再放箭头。子区占满了行内剩余宽,
                 // 若在子区之后再 add_space, 光标会越过行的右缘, add_space 把本行的 min_rect 与
@@ -420,7 +472,6 @@ pub fn show_settings_icon_row(
                 // 宽; 卡片内容区随之扩大(:52-55), 后面各行跟着逐个变宽。
                 ui.add_space(pad);
                 // disclosure 箭头(SettingsLayout.kt:437-444 经典, :368-381 glasmio)。
-                let (frame, glyph) = disclosure_frame(style);
                 let (rect, _) = ui.allocate_exact_size(frame, egui::Sense::hover());
                 paint_icon(
                     ui.painter(),
