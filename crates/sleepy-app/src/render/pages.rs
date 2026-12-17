@@ -682,7 +682,11 @@ pub fn show_schedule_page(
             let start_idx = (lane.course.start_node - 1).max(0) as f32;
             let end_idx = start_idx + lane.course.step.max(1) as f32;
             let y0 = body_y0 + geometry.y_of_rows(start_idx, row_h, band);
-            let y1 = body_y0 + geometry.y_of_rows(end_idx, row_h, band) - gap_h;
+            // 卡高走自然跨度(基线 CourseTableView.kt:1217-1219 contentSpanDpOf = naturalSpan 之差,
+            // ConflictCard.kt:306-309 卡高 = 跨度 - gapH): 跨过的长课间空隙不算进卡高, 空白落在卡后。
+            let y1 = y0
+                + row_h * (geometry.natural_span(end_idx) - geometry.natural_span(start_idx))
+                - gap_h;
             let x0 = col_x + lane.lane_start_fraction * day_w;
             // 修复轮 P2-2: 外 padding sd(2f) + 卡高由节次几何决定(基线 :1760-1768,
             // y0+8 魔数删除)。

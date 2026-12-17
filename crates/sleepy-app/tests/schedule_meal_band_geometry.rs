@@ -259,3 +259,50 @@ fn time_labels_share_card_grid_rows() {
         failures.join("\n")
     );
 }
+
+/// 不变量三(:1217-1219 卡高走 contentSpanDpOf, 即 :504-505 naturalSpan 之差, 空隙落在卡后):
+/// 每张课程卡的高度都等于 行高 x 节数 - gapH - 2 x 外边距(2 x scale), 不随跨过的带数变化; 卡顶
+/// 等于起始行行顶加外边距; 卡片不与任何带区间相交。卡底取含带的边界坐标即变红。
+#[test]
+fn course_cards_span_natural_rows_without_bands() {
+    let mut failures = Vec::new();
+    for (label, env) in [("出厂", factory_env()), ("留白打开", spacing_on_env())] {
+        let frame = paint_schedule(&env);
+        let snap = &frame.snapshot;
+        let outer = 2.0 * env.scale;
+        let bands = band_spans(snap);
+        // 前提: 每门课一张卡(四门课互不冲突)。
+        assert_eq!(snap.cards.len(), courses().len(), "{label}: 课程卡数不对");
+        for (course, local) in &snap.cards {
+            let card = local.translate(snap.origin.to_vec2());
+            let id = course.id;
+            let (row_top, _) = row_span(snap, (course.start_node - 1) as usize);
+            let expected_h = snap.row_h * course.step as f32 - snap.gap_h - 2.0 * outer;
+            if (card.height() - expected_h).abs() > 0.5 {
+                failures.push(format!(
+                    "{label}: 课{id} 卡高 {:.1}, 应为 {expected_h:.1}",
+                    card.height()
+                ));
+            }
+            if (card.top() - (row_top + outer)).abs() > 0.5 {
+                failures.push(format!(
+                    "{label}: 课{id} 卡顶 {:.1}, 应为 {:.1}",
+                    card.top(),
+                    row_top + outer
+                ));
+            }
+            for (b0, b1) in &bands {
+                if card.top() < *b1 && card.bottom() > *b0 {
+                    failures.push(format!(
+                        "{label}: 课{id} 卡片 {card:.1?} 与带 [{b0:.1}, {b1:.1}] 相交"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "课程卡应按自然跨度定高:\n{}",
+        failures.join("\n")
+    );
+}
