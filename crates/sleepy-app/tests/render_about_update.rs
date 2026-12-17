@@ -184,15 +184,20 @@ fn about_update_check_toggle_off_emits_disabled() {
         texts.iter().any(|t| t.starts_with("启动时自动检查")),
         "开关 detail: {texts:?}"
     );
-    // checkbox 命中: egui checkbox = 右端小填充矩形(探针实测 14px 框)。
-    // 行是标题+detail 两行, checkbox 垂直居中整行, 不按标题 y 定位。
-    // egui checkbox = 最右侧小填充矩形(探针实测 14px 框, fill 非透明);
+    // 开关命中: Material3 Switch 轨道 = 最右侧 52x32 的填充矩形(fill 非透明)。
+    // 行是标题+detail 两行, 开关垂直居中整行, 不按标题 y 定位;
     // 行右侧位置随 ctx 可用宽浮动, 不按固定 x 阈定位。
     let cb = first
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            Shape::Rect(r) if r.rect.width() < 20.0 && r.fill.a() > 0 => Some(r.rect.center()),
+            Shape::Rect(r)
+                if (r.rect.width() - 52.0).abs() < 0.6
+                    && (r.rect.height() - 32.0).abs() < 0.6
+                    && r.fill.a() > 0 =>
+            {
+                Some(r.rect.center())
+            }
             _ => None,
         })
         .max_by(|a, b| a.x.total_cmp(&b.x))
