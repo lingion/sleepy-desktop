@@ -9,7 +9,7 @@
 //! 玻璃 Dock 光学 callback 由 glass_host 帧规划承载; TintOnly 纯 CPU
 //! 色块走 plan::DockFallbackPaint 常量, 不复制导航决策。
 
-use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2};
 use sleepy_glass::pipeline::decide::PipelineTier;
 
 use crate::glass_host::availability::glass_pipeline_available;
@@ -111,6 +111,49 @@ impl NavStyle {
     }
 }
 
+/// 经典悬浮 dock 常量(NavDockSpec: horizontalMargin/itemSeat/itemGap/innerPad)。
+pub const DOCK_HORIZONTAL_MARGIN: f32 = 16.0;
+pub const DOCK_ITEM_SEAT: f32 = 56.0;
+pub const DOCK_ITEM_GAP: f32 = 4.0;
+pub const DOCK_INNER_PAD: f32 = 8.0;
+
+/// 经典悬浮 dock 胶囊矩形: 定宽 = 座位×n + 间距×(n-1) + 内边距×2, 在宿主 bar
+/// 内水平居中, 高 DOCK_CAPSULE_HEIGHT, 底边悬于 bar 底之上 DOCK_BOTTOM_FLOAT。
+/// 可用宽度不足时按左右各 horizontalMargin 收窄, 不越出 bar。
+pub fn pill_dock_capsule(bar: Rect, count: usize) -> Rect {
+    let n = count.max(1) as f32;
+    let total = DOCK_ITEM_SEAT * n + DOCK_ITEM_GAP * (n - 1.0) + DOCK_INNER_PAD * 2.0;
+    let available = (bar.width() - DOCK_HORIZONTAL_MARGIN * 2.0).max(0.0);
+    let width = total.min(available);
+    let bottom = bar.bottom() - DOCK_BOTTOM_FLOAT;
+    Rect::from_min_max(
+        Pos2::new(bar.center().x - width / 2.0, bottom - DOCK_CAPSULE_HEIGHT),
+        Pos2::new(bar.center().x + width / 2.0, bottom),
+    )
+}
+
+/// 胶囊底色: surfaceContainer.copy(alpha = 0.86)。
+pub fn pill_dock_fill(surface_container: Color32) -> Color32 {
+    let alpha = (0.86_f32 * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(
+        surface_container.r(),
+        surface_container.g(),
+        surface_container.b(),
+        alpha,
+    )
+}
+
+/// 胶囊投影: shadow(elevation = 12.dp, ambient/spot 均为黑色)的近似,
+/// 模糊半径取 12, 向下偏 4。
+pub fn pill_dock_shadow() -> Shadow {
+    Shadow {
+        offset: [0, 4],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(72),
+    }
+}
+
 /// tab 图标真源 MainActivity.kt:238-241(Outlined.CalendarMonth/Today/
 /// Settings/Person; AutoMirrored 归并无涉)。桌面 LTR 直用原形。
 /// 课表取 NavIconParts.kt 的静止部件几何(日期格带圆角), 见 CALENDAR_MONTH_TAB。
@@ -204,14 +247,13 @@ pub fn show_bottom_nav(
             }
         }
         NavForm::PillNavigationBar => {
-            // PillNavigationBar dock=true: 水平 16 + bottomFloat 12 内缩胶囊
-            // (GlasmioChromeBridge.kt:206-208 同型)。
-            ui.painter().rect_filled(
-                rect.shrink2(Vec2::new(16.0, 0.0))
-                    .translate(Vec2::new(0.0, -DOCK_BOTTOM_FLOAT)),
-                DOCK_CAPSULE_HEIGHT / 2.0,
-                surface,
-            );
+            // DockNavigationBar: 定宽居中胶囊, 阴影 → 圆角裁剪 → 0.86 透明底色。
+            let capsule = pill_dock_capsule(rect, ordered_tabs(today_first).len());
+            let radius = DOCK_CAPSULE_HEIGHT / 2.0;
+            ui.painter()
+                .add(pill_dock_shadow().as_shape(capsule, radius));
+            ui.painter()
+                .rect_filled(capsule, radius, pill_dock_fill(surface));
         }
         NavForm::NavigationBar | NavForm::Rail => {
             ui.painter().rect_filled(rect, 0.0, surface);
@@ -231,14 +273,19 @@ pub fn show_bottom_nav(
             style,
         );
     } else {
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        let item_rect = if form == NavForm::PillNavigationBar {
+            pill_dock_capsule(rect, tabs.len())
+        } else {
+            rect
+        };
+        ui.scope_builder(egui::UiBuilder::new().max_rect(item_rect), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let n = tabs.len() as f32;
                 for tab in tabs {
-                    let w = rect.width() / n;
+                    let w = item_rect.width() / n;
                     ui.allocate_ui_with_layout(
-                        Vec2::new(w, rect.height()),
+                        Vec2::new(w, item_rect.height()),
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| {
                             if nav_item(

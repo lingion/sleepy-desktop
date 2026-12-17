@@ -6,7 +6,8 @@
 use egui::{Pos2, Rect};
 use sleepy_app::host::dock_inset::DockOverlaySeam;
 use sleepy_app::render::nav::{
-    dock_glass_plan, floating_dock_estimate, measures_overlay, report_dock_measurement, tab_label,
+    dock_glass_plan, floating_dock_estimate, measures_overlay, pill_dock_capsule, pill_dock_fill,
+    pill_dock_shadow, report_dock_measurement, tab_label,
 };
 use sleepy_app::shell::nav::NavForm;
 use sleepy_app::shell::tabs::Tab;
@@ -322,4 +323,55 @@ mod rail_combined_fix {
             "红点贴下半 Box 顶缘"
         );
     }
+}
+
+fn dock_bar(width: f32) -> Rect {
+    // 宿主 bar rect: 胶囊高 64 + bottomFloat 12。
+    Rect::from_min_size(Pos2::new(10.0, 500.0), egui::vec2(width, 76.0))
+}
+
+#[test]
+fn pill_dock_capsule_is_fixed_width_centered_capsule() {
+    let bar = dock_bar(1280.0);
+    let capsule = pill_dock_capsule(bar, 4);
+    // 56×4 座位 + 4×3 间距 + 8×2 内边距。
+    assert_eq!(capsule.width(), 252.0);
+    assert_eq!(capsule.height(), 64.0);
+    assert_eq!(capsule.center().x, bar.center().x);
+    // 胶囊底边悬于 bar 底之上 bottomFloat=12。
+    assert_eq!(capsule.bottom(), bar.bottom() - 12.0);
+}
+
+#[test]
+fn pill_dock_capsule_width_follows_tab_count() {
+    let bar = dock_bar(1280.0);
+    assert_eq!(
+        pill_dock_capsule(bar, 3).width(),
+        56.0 * 3.0 + 4.0 * 2.0 + 16.0
+    );
+    assert_eq!(pill_dock_capsule(bar, 1).width(), 56.0 + 16.0);
+}
+
+#[test]
+fn pill_dock_capsule_never_exceeds_bar_width() {
+    let bar = dock_bar(200.0);
+    let capsule = pill_dock_capsule(bar, 4);
+    assert!(capsule.width() <= bar.width());
+    assert_eq!(capsule.center().x, bar.center().x);
+}
+
+#[test]
+fn pill_dock_fill_is_translucent_surface_container() {
+    let fill = pill_dock_fill(egui::Color32::from_rgb(230, 224, 233));
+    assert_eq!(fill.a(), 219); // alpha 0.86
+}
+
+#[test]
+fn pill_dock_shadow_is_elevation_12_black() {
+    let shadow = pill_dock_shadow();
+    assert_eq!(shadow.blur, 12);
+    assert_eq!(shadow.color.r(), 0);
+    assert_eq!(shadow.color.g(), 0);
+    assert_eq!(shadow.color.b(), 0);
+    assert!(shadow.color.a() > 0);
 }
