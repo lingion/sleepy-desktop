@@ -31,7 +31,7 @@ fn course(id: i64, day: i32, start_node: i32, step: i32) -> Course {
 
 /// 无头跑一帧课表页, 返回 (课程卡矩形集, 日头矩形集)。
 /// 卡 = fill 精确等于 COURSE_ARGB 的 RGB(主课表卡全不透明, 基线 background(effectiveBg));
-/// 日头 = fill 等于 surface_container(与背景 surface/餐带色不同)。
+/// 日头 = fill 等于 surface_container(与网格底色 surface_container_high 不同)。
 fn paint_and_collect(courses: &[Course], visible_days: &[i32]) -> (Vec<Rect>, Vec<Rect>) {
     let ctx = Context::default();
     install_fonts(&ctx);
@@ -402,6 +402,8 @@ mod card_paint_fix {
         );
         let expected_alpha = (255.0f32 * 0.6).round() as u8;
         assert_eq!(f.color.a(), expected_alpha, "灰日文字 alpha inactive 0.6");
+        // 网格底色 surface_container_high(基线 CourseTableView.kt:406)整块铺在课程卡之前,
+        // 与日头的 surface_container 一样不是卡底, 先排除。
         let card = output
             .shapes
             .iter()
@@ -409,6 +411,7 @@ mod card_paint_fix {
                 Shape::Rect(r)
                     if r.fill != scheme.surface
                         && r.fill != scheme.surface_container
+                        && r.fill != scheme.surface_container_high
                         && r.fill.a() > 0 =>
                 {
                     Some(r.fill)

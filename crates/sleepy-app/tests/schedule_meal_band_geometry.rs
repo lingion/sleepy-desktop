@@ -6,6 +6,9 @@
 //! :1057 起只在 showSeparators 打开时给竖线断段、画带上缘横线, 文件里没有对带区的填充, 带里
 //! 露出的是网格底色。
 //!
+//! 网格底色: :406 外层 Box 与 :1019 内层 Column 都是 background(surfaceContainerHigh), 没有课程卡
+//! 与日头的地方(包括带区)露出的都是这个颜色。
+//!
 //! 取形: 无头 egui Context 跑一帧 show_schedule_page(DEFAULT_TIME_JSON, 7 天, 单栏窗格), 从
 //! ClippedShape 收集填充矩形, 行坐标取返回的 ScheduleGridSnapshot。
 
@@ -83,6 +86,8 @@ struct Frame {
     snapshot: ScheduleGridSnapshot,
     /// 所有填色不透明度大于 0 的矩形。
     fills: Vec<Rect>,
+    /// 同 fills, 带上填色, 按绘制先后排列(后画的盖住先画的)。
+    fill_colors: Vec<(Rect, egui::Color32)>,
     /// 所有文字形状: 文本与实际包围盒(galley.rect 平移 pos)。
     texts: Vec<(String, Rect)>,
 }
@@ -135,6 +140,14 @@ fn paint_schedule_with(env: &SchedulePageEnv, time_json: &str) -> Frame {
             _ => None,
         })
         .collect();
+    let fill_colors = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(r) if r.fill.a() > 0 => Some((r.rect, r.fill)),
+            _ => None,
+        })
+        .collect();
     let texts = output
         .shapes
         .iter()
@@ -149,6 +162,7 @@ fn paint_schedule_with(env: &SchedulePageEnv, time_json: &str) -> Frame {
     Frame {
         snapshot: snapshot.expect("课表应画出网格"),
         fills,
+        fill_colors,
         texts,
     }
 }
@@ -393,6 +407,64 @@ fn meal_band_follows_node_not_array_index() {
     assert!(
         failures.is_empty(),
         "长课间空隙应落在第 4、5 节之间:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// 不变量六(:406 外层 Box background(surfaceContainerHigh, gridBgShape), :1019 内层 Column
+/// background(surfaceContainerHigh)): 网格里没有课程卡与日头的地方露出 surface_container_high。
+/// 取周日那一列(无课)第 1 行的中点; 留白打开时再取第一个带区在周一列中线上的中点。按绘制先后,
+/// 最后一块盖住该点的填充矩形就是露出的颜色。底色画成 surface 即变红。
+#[test]
+fn grid_background_is_surface_container_high() {
+    let scheme = light_scheme();
+    let mut failures = Vec::new();
+    for (label, env) in [("出厂", factory_env()), ("留白打开", spacing_on_env())] {
+        let frame = paint_schedule(&env);
+        let snap = &frame.snapshot;
+        let column_center = |index: usize| {
+            snap.origin.x
+                + snap.time_w
+                + snap.gap_w
+                + (snap.col_w + snap.gap_w) * index as f32
+                + snap.col_w / 2.0
+        };
+        let (row_top, row_bottom) = row_span(snap, 0);
+        let mut probes = vec![(
+            "周日第 1 行",
+            Pos2::new(column_center(6), (row_top + row_bottom) / 2.0),
+        )];
+        if env.long_break_spacing {
+            let bands = band_spans(snap);
+            // 前提: 留白打开时至少有一个带区, 带厚大于 0。
+            assert!(
+                !bands.is_empty() && snap.meal_gap_extra > 0.0,
+                "{label}: 带区 {bands:?}"
+            );
+            let (band_top, band_bottom) = bands[0];
+            probes.push((
+                "第一个带区",
+                Pos2::new(column_center(0), (band_top + band_bottom) / 2.0),
+            ));
+        }
+        for (place, point) in probes {
+            let shown = frame
+                .fill_colors
+                .iter()
+                .rev()
+                .find(|(r, _)| r.contains(point))
+                .map(|(_, c)| *c);
+            if shown != Some(scheme.surface_container_high) {
+                failures.push(format!(
+                    "{label} {place} {point:?}: 露出 {shown:?}, 应为 surface_container_high {:?}",
+                    scheme.surface_container_high
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "网格底色不对:\n{}",
         failures.join("\n")
     );
 }

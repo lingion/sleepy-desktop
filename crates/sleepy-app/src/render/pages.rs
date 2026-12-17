@@ -640,7 +640,10 @@ pub fn show_schedule_page(
     );
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, scheme.surface);
+    // 网格底色(基线 CourseTableView.kt:406 外层 Box、:1019 内层 Column 都是
+    // background(surfaceContainerHigh)): 没有卡片与日头的地方, 包括长课间带, 露出这个颜色。
+    // 圆角仍为 0, 安卓 :395 gridBgShape(shapes.large)的圆角没有跟进。
+    painter.rect_filled(rect, 0.0, scheme.surface_container_high);
     let body_left = rect.left() + pad;
     let body_top = rect.top() + pad;
 
