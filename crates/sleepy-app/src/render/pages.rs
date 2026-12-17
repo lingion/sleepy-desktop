@@ -896,7 +896,9 @@ pub fn paint_course_card_contents(
                 }
                 let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
                 job.wrap.max_width = f32::INFINITY;
-                job.halign = egui::Align::Center;
+                // 居中只做一次(基线 textAlign = Center, CourseTableView.kt:1793-1819):
+                // 行保持左对齐排版(galley 原点在行左缘), 落笔点减半个行宽。
+                // 再设 halign Center 会让 epaint 把行摆成以原点为中心, 叠加后左移半个行宽。
                 let galley = painter.layout_job(job);
                 painter.galley(
                     egui::pos2(center.x - galley.size().x / 2.0, y),
