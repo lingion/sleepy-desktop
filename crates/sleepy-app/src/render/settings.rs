@@ -943,14 +943,43 @@ pub fn show_widget_page(
                     });
                 });
             }
-            WidgetRowKind::Navigation | WidgetRowKind::RefreshButton => {
+            WidgetRowKind::Navigation => {
                 if show_settings_row(ui, scheme, style, row.key, None, true, false, false, false) {
+                    clicked_key = Some(row.key);
+                }
+            }
+            WidgetRowKind::RefreshButton => {
+                if tonal_action_button(ui, scheme, row.key) {
                     clicked_key = Some(row.key);
                 }
             }
         }
     }
     clicked_key
+}
+
+/// Material3 FilledTonalButton 的桌面落点: 整宽、最小高 40、大圆角(16)、
+/// secondaryContainer 底、onSecondaryContainer 居中标签; 被点返回 true。
+fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str) -> bool {
+    const BUTTON_MIN_HEIGHT: f32 = 40.0;
+    const BUTTON_RADIUS: u8 = 16;
+    let size = egui::vec2(ui.available_width(), BUTTON_MIN_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(BUTTON_RADIUS),
+        scheme.secondary_container,
+    );
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.color = scheme.on_secondary_container;
+    let text = crate::render::strings::resolve_string(key);
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(text, format));
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter()
+        .galley(pos, galley, scheme.on_secondary_container);
+    response.clicked()
 }
 
 /// 提醒页行序消费(reminder_page_rows 单点): 卡片标题按 key 画, 开关状态回传宿主。
