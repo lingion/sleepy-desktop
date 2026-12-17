@@ -610,6 +610,7 @@ fn zh_table(key: &str) -> &str {
     match key {
         "about_author" => "作者",
         "about_feedback" => "反馈与建议",
+        "about_feedback_detail" => "提交 Bug 或新想法到 GitHub Issue，或通过邮件联系作者",
         "about_license_title" => "开源声明",
         "about_privacy" => "隐私政策",
         "about_qq_title" => "QQ 交流群",

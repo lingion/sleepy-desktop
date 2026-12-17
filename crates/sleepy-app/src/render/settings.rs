@@ -1157,6 +1157,144 @@ pub enum AboutPageAction {
     Card(&'static str),
 }
 
+/// 更新 banner 前导 / 尾部图标尺寸与图文间距(AboutScreen.kt:815-833)。
+const BANNER_LEADING_ICON_DP: f32 = 20.0;
+const BANNER_TRAILING_ICON_DP: f32 = 18.0;
+const BANNER_ICON_GAP_DP: f32 = 10.0;
+/// InfoCard 内边距(AboutScreen.kt:638-664: 经典 padding 20; glasmio 横 20 纵 16)。
+const INFO_CARD_PADDING_DP: i8 = 20;
+const INFO_CARD_GLASMIO_VERTICAL_DP: i8 = 16;
+/// 卡片之间的 Spacer(12)(AboutScreen.kt:419、:431)。
+const INFO_CARD_GAP_DP: f32 = 12.0;
+/// 版本卡 / 反馈卡的前导图标 24dp, 与文字之间 Spacer(12)(AboutScreen.kt:358-366、:458-466)。
+const INFO_CARD_ICON_DP: f32 = 24.0;
+const INFO_CARD_TRAILING_ICON_DP: f32 = 20.0;
+
+/// 占一个 size x size 的方格并在其中画图标, 返回占位矩形。
+fn paint_icon_slot(ui: &mut egui::Ui, icon: &Icon, size: f32, tint: Color32) -> egui::Rect {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    paint_icon(ui.painter(), icon, rect, tint);
+    rect
+}
+
+/// AboutScreen 的 InfoCard: surfaceContainer 底、大圆角、整宽, 内边距 20(glasmio 纵向 16)。
+/// 返回卡片外框矩形, 供调用方在内容之后叠加整卡点击。
+fn info_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let vertical = if style.is_glasmio() {
+        INFO_CARD_GLASMIO_VERTICAL_DP
+    } else {
+        INFO_CARD_PADDING_DP
+    };
+    let outer_w = ui.available_width();
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style))
+        .inner_margin(egui::Margin {
+            left: INFO_CARD_PADDING_DP,
+            right: INFO_CARD_PADDING_DP,
+            top: vertical,
+            bottom: vertical,
+        })
+        .show(ui, |ui| {
+            ui.set_width(outer_w - 2.0 * f32::from(INFO_CARD_PADDING_DP));
+            add_contents(ui);
+        })
+        .response
+        .rect
+}
+
+/// 版本卡(NewReleases, 单行 descriptionStyle 文案)与反馈卡(BugReport, 标题加说明, 行尾
+/// OpenInNew)。整卡可点, 被点返回 true。
+fn about_icon_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &'static str,
+    version_detail: &str,
+) -> bool {
+    let feedback = key == "about_feedback";
+    let icon = if feedback {
+        &crate::render::icons::BUG_REPORT_OUTLINED
+    } else {
+        &crate::render::icons::NEW_RELEASES_OUTLINED
+    };
+    let rect = info_card(ui, scheme, style, |ui| {
+        let trailing_w = if feedback {
+            CONTROL_GAP_DP + INFO_CARD_TRAILING_ICON_DP
+        } else {
+            0.0
+        };
+        let text_w =
+            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - trailing_w).max(0.0);
+        let title_token = if style.is_glasmio() {
+            TypeToken::LabelLarge
+        } else {
+            TypeToken::TitleSmall
+        };
+        let (first, second) = if feedback {
+            (
+                styled_wrapped_galley(ui, key, title_token, scheme.on_surface, text_w),
+                Some(styled_wrapped_galley(
+                    ui,
+                    "about_feedback_detail",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                    text_w,
+                )),
+            )
+        } else {
+            (
+                styled_wrapped_galley(
+                    ui,
+                    version_detail,
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                    text_w,
+                ),
+                None,
+            )
+        };
+        let text_h = first.size().y
+            + second
+                .as_ref()
+                .map_or(0.0, |g| DESCRIPTION_GAP_DP + g.size().y);
+        ui.set_min_height(text_h.max(INFO_CARD_ICON_DP));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            paint_icon_slot(ui, icon, INFO_CARD_ICON_DP, scheme.primary);
+            ui.add_space(CONTROL_GAP_DP);
+            ui.allocate_ui_with_layout(
+                egui::vec2(text_w, text_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                    ui.add(egui::Label::new(first));
+                    if let Some(detail) = second {
+                        ui.add(egui::Label::new(detail));
+                    }
+                },
+            );
+            if feedback {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    paint_icon_slot(
+                        ui,
+                        &crate::render::icons::OPEN_IN_NEW_OUTLINED,
+                        INFO_CARD_TRAILING_ICON_DP,
+                        scheme.primary,
+                    );
+                });
+            }
+        });
+    });
+    let id = ui.make_persistent_id(("about_icon_card", key));
+    ui.interact(rect, id, egui::Sense::click()).clicked()
+}
+
 /// 关于页卡片序消费(about_page_cards 单点) + 更新 banner/自动检查开关
 /// (基线 AboutScreen.kt:303-317 UpdateBanner(:785-847) + :420-445 Switch)。
 pub fn show_about_page(
@@ -1184,6 +1322,15 @@ pub fn show_about_page(
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    // 前导 NewReleases 20dp, 之后 Spacer(10)(AboutScreen.kt:815-826)。
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    paint_icon_slot(
+                        ui,
+                        &crate::render::icons::NEW_RELEASES_OUTLINED,
+                        BANNER_LEADING_ICON_DP,
+                        scheme.primary,
+                    );
+                    ui.add_space(BANNER_ICON_GAP_DP);
                     let text = crate::render::strings::resolve_string("about_update_available")
                         .replacen("%1$s", &format!("v{version}"), 1);
                     let mut format = crate::theme::type_scale::text_format(TypeToken::BodyMedium);
@@ -1212,6 +1359,13 @@ pub fn show_about_page(
                         if close.clicked() {
                             action = Some(AboutPageAction::DismissUpdate);
                         }
+                        // 尾部 OpenInNew 18dp, 位于文字之后、叉号之前(AboutScreen.kt:828-833)。
+                        paint_icon_slot(
+                            ui,
+                            &crate::render::icons::OPEN_IN_NEW_OUTLINED,
+                            BANNER_TRAILING_ICON_DP,
+                            scheme.primary,
+                        );
                     });
                 });
             });
@@ -1221,72 +1375,79 @@ pub fn show_about_page(
     for card in crate::screens::mine::about::about_page_cards() {
         // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
         if card.key == "about_update_check" {
-            ui.horizontal(|ui| {
-                // 基线 Row: Column(weight 1f) + Switch, 不设 spacedBy(AboutScreen.kt:413-443), Switch
-                // 是行里最后一项, 右缘就是行右缘。桌面分两段, 写法同 show_settings_list_row: 文字列按
-                // 行宽减去给开关让出的 40dp 定宽折行(vertical 的 max_rect 恒占满可用宽, 只
-                // set_max_width 不会让出右端, checkbox 会分到 0 宽不上屏); 开关放进其后的
-                // right_to_left 子区, 子区占满行内剩余宽, 开关右缘贴行右缘。
-                let row_w = ui.available_width();
-                let switch_reserve = 40.0;
-                let text_w = (row_w - switch_reserve).max(0.0);
-                // 标题 style 是 SettingsLayout.headingStyle(AboutScreen.kt:420): glasmio labelLarge
-                // Medium, 否则 titleSmall SemiBold(SettingsLayout.kt:79-86)。桌面字族没有 SemiBold,
-                // 两支都落 Medium 字族(同 sheets.rs 置顶区标题的近似)。颜色是 :421 显式给的 onSurface。
-                let title_token = if style.is_glasmio() {
-                    TypeToken::LabelLarge
-                } else {
-                    TypeToken::TitleSmall
-                };
-                let title =
-                    styled_wrapped_galley(ui, card.key, title_token, scheme.on_surface, text_w);
-                // 说明 bodySmall、onSurfaceVariant(:423-427), 按列宽折行。
-                let detail = styled_wrapped_galley(
-                    ui,
-                    "about_update_check_detail",
-                    TypeToken::BodySmall,
-                    scheme.on_surface_variant,
-                    text_w,
-                );
-                // Row(verticalAlignment = CenterVertically)(:413-416)不设 heightIn, 行高是文字列
-                // (Column spacedBy(descriptionGap), :417)与 Switch 里较高的那个, 两者都在行内纵向
-                // 居中。egui 横排按放入那一刻的行高居中, 所以先量出两段文字定下行高再放入, 做法同
-                // show_settings_list_row。开关高固定为 Material3 Switch 轨道高 32dp。
-                let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
-                let switch_h = SWITCH_TRACK_H_DP;
-                let row_h = text_h.max(switch_h);
-                ui.set_min_height(row_h);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(text_w, text_h),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
-                        ui.add(egui::Label::new(title));
-                        ui.add(egui::Label::new(detail));
-                    },
-                );
-                // 开关列不能定宽: 横排里子区占的是它实际的 min_rect, 光标紧跟其右缘再加 item_spacing
-                // 前进, 不按申请的宽(egui-0.38.0 src/ui.rs:1593、:2473-2475, src/layout.rs:753)。
-                // 文字短于列宽时, 接在文字列后的定宽开关列会跟着左移; 文字接近列宽时又越出行右缘。
-                // right_to_left 子区从光标排到行右缘, 纵向范围是前面 set_min_height 撑开的整行高(同
-                // show_settings_list_row 的行尾子区), 开关仍在行内纵向居中。
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if material_switch(ui, scheme, &mut update.update_check_enabled).changed() {
-                        action = Some(AboutPageAction::UpdateCheckChanged(
-                            update.update_check_enabled,
-                        ));
-                    }
+            info_card(ui, scheme, style, |ui| {
+                ui.horizontal(|ui| {
+                    // 基线 Row: Column(weight 1f) + Switch, 不设 spacedBy(AboutScreen.kt:413-443), Switch
+                    // 是行里最后一项, 右缘就是行右缘。桌面分两段, 写法同 show_settings_list_row: 文字列按
+                    // 行宽减去给开关让出的 40dp 定宽折行(vertical 的 max_rect 恒占满可用宽, 只
+                    // set_max_width 不会让出右端, checkbox 会分到 0 宽不上屏); 开关放进其后的
+                    // right_to_left 子区, 子区占满行内剩余宽, 开关右缘贴行右缘。
+                    let row_w = ui.available_width();
+                    let switch_reserve = 40.0;
+                    let text_w = (row_w - switch_reserve).max(0.0);
+                    // 标题 style 是 SettingsLayout.headingStyle(AboutScreen.kt:420): glasmio labelLarge
+                    // Medium, 否则 titleSmall SemiBold(SettingsLayout.kt:79-86)。桌面字族没有 SemiBold,
+                    // 两支都落 Medium 字族(同 sheets.rs 置顶区标题的近似)。颜色是 :421 显式给的 onSurface。
+                    let title_token = if style.is_glasmio() {
+                        TypeToken::LabelLarge
+                    } else {
+                        TypeToken::TitleSmall
+                    };
+                    let title =
+                        styled_wrapped_galley(ui, card.key, title_token, scheme.on_surface, text_w);
+                    // 说明 bodySmall、onSurfaceVariant(:423-427), 按列宽折行。
+                    let detail = styled_wrapped_galley(
+                        ui,
+                        "about_update_check_detail",
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                        text_w,
+                    );
+                    // Row(verticalAlignment = CenterVertically)(:413-416)不设 heightIn, 行高是文字列
+                    // (Column spacedBy(descriptionGap), :417)与 Switch 里较高的那个, 两者都在行内纵向
+                    // 居中。egui 横排按放入那一刻的行高居中, 所以先量出两段文字定下行高再放入, 做法同
+                    // show_settings_list_row。开关高固定为 Material3 Switch 轨道高 32dp。
+                    let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
+                    let switch_h = SWITCH_TRACK_H_DP;
+                    let row_h = text_h.max(switch_h);
+                    ui.set_min_height(row_h);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(text_w, text_h),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                            ui.add(egui::Label::new(title));
+                            ui.add(egui::Label::new(detail));
+                        },
+                    );
+                    // 开关列不能定宽: 横排里子区占的是它实际的 min_rect, 光标紧跟其右缘再加 item_spacing
+                    // 前进, 不按申请的宽(egui-0.38.0 src/ui.rs:1593、:2473-2475, src/layout.rs:753)。
+                    // 文字短于列宽时, 接在文字列后的定宽开关列会跟着左移; 文字接近列宽时又越出行右缘。
+                    // right_to_left 子区从光标排到行右缘, 纵向范围是前面 set_min_height 撑开的整行高(同
+                    // show_settings_list_row 的行尾子区), 开关仍在行内纵向居中。
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if material_switch(ui, scheme, &mut update.update_check_enabled).changed() {
+                            action = Some(AboutPageAction::UpdateCheckChanged(
+                                update.update_check_enabled,
+                            ));
+                        }
+                    });
                 });
             });
+            ui.add_space(INFO_CARD_GAP_DP);
             continue;
         }
-        // P2-4: 基线版本卡(AboutScreen.kt:355)只画填充后的模板单行,
-        // 无独立标题键; 其余卡标题经单点解析。
-        let title = if card.key == "about_version_detail" {
-            version_detail.to_string()
-        } else {
-            crate::render::strings::resolve_string(card.key)
-        };
+        // 版本卡(AboutScreen.kt:344-369)与反馈卡(:458-470)是 InfoCard: 24dp 前导图标、
+        // Spacer(12)、文字列, 没有右箭头; 版本卡只画填充后的模板单行, 无独立标题键。
+        if card.key == "about_version_detail" || card.key == "about_feedback" {
+            let clicked = about_icon_card(ui, scheme, style, card.key, version_detail);
+            ui.add_space(INFO_CARD_GAP_DP);
+            if clicked {
+                action = Some(AboutPageAction::Card(card.key));
+            }
+            continue;
+        }
+        let title = crate::render::strings::resolve_string(card.key);
         if show_settings_row(ui, scheme, style, &title, None, true, false, false, false) {
             action = Some(AboutPageAction::Card(card.key));
         }
