@@ -29,7 +29,7 @@ use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGH
 use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
-    section_top_pad, SettingsStyle, CARD_GAP_DP, SECTION_GAP_DP,
+    section_top_pad, SettingsStyle, SECTION_GAP_DP,
 };
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
@@ -689,8 +689,9 @@ pub fn show_mine_page(
                     }
                 });
             // 分组卡(:159-227): classic headerGap 8 / glasmio 无间距(:364-382)。
-            for (index, section) in view.sections.iter().enumerate() {
-                ui.add_space(section_top_pad(index == 0));
+            // 页面是 spacedBy(sectionGap) 的 LazyColumn(MineScreen.kt:127), 块间距已由上面的
+            // item_spacing 给出; SettingsSection 的 sectionGap - cardGap 补差只属于设置子页。
+            for section in &view.sections {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = if style.is_glasmio() {
                         0.0
@@ -757,7 +758,6 @@ pub fn show_mine_page(
                 });
             }
             // 关于卡(:229-241): 无分组标题。
-            ui.add_space(CARD_GAP_DP);
             egui::Frame::new()
                 .fill(scheme.surface_container)
                 .corner_radius(group_corner_dp(style))
