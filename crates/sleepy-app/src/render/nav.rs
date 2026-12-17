@@ -154,6 +154,87 @@ pub fn pill_dock_shadow() -> Shadow {
     }
 }
 
+/// 胶囊内各 tab 座位(56 x 胶囊高, 间距 4, 整排在胶囊内水平居中, 顶与胶囊顶对齐)。
+pub fn pill_dock_seat_rects(capsule: Rect, count: usize) -> Vec<Rect> {
+    let n = count as f32;
+    let row = DOCK_ITEM_SEAT * n + DOCK_ITEM_GAP * (n - 1.0).max(0.0);
+    let left = capsule.center().x - row / 2.0;
+    (0..count)
+        .map(|i| {
+            let x = left + (DOCK_ITEM_SEAT + DOCK_ITEM_GAP) * i as f32;
+            Rect::from_min_size(
+                Pos2::new(x, capsule.top()),
+                Vec2::new(DOCK_ITEM_SEAT, DOCK_CAPSULE_HEIGHT),
+            )
+        })
+        .collect()
+}
+
+/// 选中 thumb: 与座位同宽 56、高 52, 自座位顶下 6 起, 完整罩住图标与文字。
+pub fn pill_dock_thumb_rect(seat: Rect) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(seat.left(), seat.top() + 6.0),
+        Vec2::new(DOCK_ITEM_SEAT, 52.0),
+    )
+}
+
+/// 座位内容几何: 24dp 图标 + 2dp 间距 + 约 14dp 高的标签, 整列在座位内垂直居中
+/// (内容顶距座位顶 12)。返回 (图标矩形, 标签中心点)。
+pub fn pill_dock_item_geometry(seat: Rect) -> (Rect, Pos2) {
+    let icon = Rect::from_min_size(
+        Pos2::new(seat.center().x - 12.0, seat.top() + 12.0),
+        Vec2::splat(24.0),
+    );
+    let label = Pos2::new(seat.center().x, icon.bottom() + 2.0 + 7.0);
+    (icon, label)
+}
+
+/// 经典悬浮 dock 的单个座位: 选中时先画 thumb(secondaryContainer, 全圆角),
+/// 再画图标与 labelSmall 标签, 选中 onSecondaryContainer / 未选中 onSurfaceVariant;
+/// 更新红点贴 24dp 图标右上角, primary 色。
+fn pill_dock_item(
+    ui: &mut Ui,
+    seat: Rect,
+    tab: Tab,
+    selected: bool,
+    update_dot: bool,
+    style: &NavStyle,
+) -> bool {
+    let response = ui.interact(seat, ui.id().with(tab_label(tab)), Sense::click());
+    let color = if selected {
+        style.scheme.on_secondary_container
+    } else {
+        style.scheme.on_surface_variant
+    };
+    if selected {
+        let thumb = pill_dock_thumb_rect(seat);
+        ui.painter().rect_filled(
+            thumb,
+            thumb.width().min(thumb.height()) / 2.0,
+            style.scheme.secondary_container,
+        );
+    }
+    let (icon_rect, label_pos) = pill_dock_item_geometry(seat);
+    crate::render::icons::paint_icon(ui.painter(), tab_icon(tab), icon_rect, color);
+    let mut format = text_format(TypeToken::LabelSmall);
+    format.color = color;
+    ui.painter().text(
+        label_pos,
+        Align2::CENTER_CENTER,
+        tab_label(tab),
+        format.font_id,
+        color,
+    );
+    if update_dot {
+        ui.painter().circle_filled(
+            Pos2::new(icon_rect.right() - 3.5, icon_rect.top() + 3.5),
+            3.5,
+            style.scheme.primary,
+        );
+    }
+    response.clicked()
+}
+
 /// tab 图标真源 MainActivity.kt:238-241(Outlined.CalendarMonth/Today/
 /// Settings/Person; AutoMirrored 归并无涉)。桌面 LTR 直用原形。
 /// 课表取 NavIconParts.kt 的静止部件几何(日期格带圆角), 见 CALENDAR_MONTH_TAB。
@@ -272,12 +353,23 @@ pub fn show_bottom_nav(
             update_notice_visible,
             style,
         );
+    } else if form == NavForm::PillNavigationBar {
+        let capsule = pill_dock_capsule(rect, tabs.len());
+        let seats = pill_dock_seat_rects(capsule, tabs.len());
+        for (tab, seat) in tabs.into_iter().zip(seats) {
+            if pill_dock_item(
+                ui,
+                seat,
+                tab,
+                selected == tab,
+                update_notice_visible && tab == Tab::Mine,
+                style,
+            ) {
+                clicked = Some(tab);
+            }
+        }
     } else {
-        let item_rect = if form == NavForm::PillNavigationBar {
-            pill_dock_capsule(rect, tabs.len())
-        } else {
-            rect
-        };
+        let item_rect = rect;
         ui.scope_builder(egui::UiBuilder::new().max_rect(item_rect), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;

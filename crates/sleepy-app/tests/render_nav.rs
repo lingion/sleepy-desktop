@@ -375,3 +375,48 @@ fn pill_dock_shadow_is_elevation_12_black() {
     assert_eq!(shadow.color.b(), 0);
     assert!(shadow.color.a() > 0);
 }
+
+fn dock_capsule_for(count: usize) -> Rect {
+    let bar = Rect::from_min_size(Pos2::new(0.0, 0.0), egui::Vec2::new(400.0, 100.0));
+    sleepy_app::render::nav::pill_dock_capsule(bar, count)
+}
+
+#[test]
+fn pill_dock_seats_are_56_by_64_spaced_4_inside_inner_pad() {
+    let capsule = dock_capsule_for(4);
+    let seats = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4);
+    assert_eq!(seats.len(), 4);
+    for seat in &seats {
+        assert_eq!(seat.width(), 56.0);
+        assert_eq!(seat.height(), 64.0);
+        assert_eq!(seat.top(), capsule.top());
+    }
+    for pair in seats.windows(2) {
+        assert_eq!(pair[1].left() - pair[0].right(), 4.0);
+    }
+    assert_eq!(seats[0].left(), capsule.left() + 8.0);
+    assert_eq!(seats[3].right(), capsule.right() - 8.0);
+}
+
+#[test]
+fn pill_dock_thumb_is_56_by_52_starting_6_below_seat_top() {
+    let capsule = dock_capsule_for(4);
+    let seat = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4)[2];
+    let thumb = sleepy_app::render::nav::pill_dock_thumb_rect(seat);
+    assert_eq!(thumb.width(), 56.0);
+    assert_eq!(thumb.height(), 52.0);
+    assert_eq!(thumb.left(), seat.left());
+    assert_eq!(thumb.top(), seat.top() + 6.0);
+}
+
+#[test]
+fn pill_dock_item_stacks_24_icon_2_gap_label_centered_in_seat() {
+    let capsule = dock_capsule_for(4);
+    let seat = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4)[1];
+    let (icon, label) = sleepy_app::render::nav::pill_dock_item_geometry(seat);
+    assert_eq!(icon.size(), egui::Vec2::splat(24.0));
+    assert_eq!(icon.center().x, seat.center().x);
+    assert_eq!(icon.top(), seat.top() + 12.0);
+    assert_eq!(label.x, seat.center().x);
+    assert_eq!(label.y, icon.bottom() + 2.0 + 7.0);
+}
