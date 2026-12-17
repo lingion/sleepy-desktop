@@ -731,7 +731,7 @@ pub fn apply_pure_period_import<S: ScheduleImportStore>(
     parsed: &ParsedPeriodTable,
 ) -> Result<i64, String> {
     store.begin_undo_batch();
-    let result = (|| {
+    let result = {
         let table_names: Vec<String> = store
             .get_all_tables()
             .iter()
@@ -746,7 +746,7 @@ pub fn apply_pure_period_import<S: ScheduleImportStore>(
         let mut period = parsed_period_table(parsed);
         period.name = unique;
         store.insert_period_table(period)
-    })();
+    };
     store.end_undo_batch();
     result
 }
