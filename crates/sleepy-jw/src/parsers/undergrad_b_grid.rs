@@ -488,13 +488,10 @@ fn sysu(doc: &Html) -> Vec<Course> {
             if class == "td2-1" {
                 continue;
             }
-            loop {
-                let Some(previous) = occupied
-                    .iter()
-                    .find(|o| offset >= o.first && offset < o.last)
-                else {
-                    break;
-                };
+            while let Some(previous) = occupied
+                .iter()
+                .find(|o| offset >= o.first && offset < o.last)
+            {
                 offset = previous.last;
             }
             let raw = ch::attr(cell, "colspan");
