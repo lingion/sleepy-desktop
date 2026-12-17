@@ -97,7 +97,7 @@ impl GoldenTarget {
 
 /// 目标外观元数据(义务6, 台账 Ruling 509 消费面): harness 与 compare.py
 /// 对表的可测量真源, 全部取自 render::golden_meta 单点, 本文件不重写色值。
-#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_targets_contract 用")]
+#[allow(dead_code, reason = "#[path] 引入方中只有 golden_targets_contract 用")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetMeta {
     /// 小窗 pane 轮廓(16dp 四角); 主壳/Dock 轮廓由形状批供给, 此处 None。
@@ -108,7 +108,7 @@ pub struct TargetMeta {
     pub growth_direction: Option<i32>,
 }
 
-#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_targets_contract 用")]
+#[allow(dead_code, reason = "#[path] 引入方中只有 golden_targets_contract 用")]
 pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
     let pane_outline = match target.family {
         GoldenFamily::Widget => Some(widget_pane_outline(
@@ -769,6 +769,18 @@ fn paint_mine_pane(
     });
 }
 
+/// 课表夹具环境: 空偏好经 prefs_bridge 装配, 即安卓出厂默认(v1.1.0 AppPrefs.kt:123
+/// 午休加宽关, :1040-1041 网格别名关, :751-752 与 :929-930 缩放、圆角比 1.0);
+/// 密度与字体缩放取 1.0。不用 SchedulePageEnv::default(): 那里两个开关都开。
+pub fn schedule_fixture_env() -> SchedulePageEnv {
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    sleepy_app::host::prefs_bridge::schedule_page_env(
+        &AppPrefs::new(JsonFilePrefs::in_memory()),
+        1.0,
+        1.0,
+    )
+}
+
 /// 课表 pane: 固定种子课程 + 第 15 周投影 (全课 1-20 周恒在周)。
 fn paint_schedule_pane(
     ui: &mut egui::Ui,
@@ -779,7 +791,7 @@ fn paint_schedule_pane(
 ) {
     let courses = golden_courses();
     let colors = course_colors(&courses, dark, neutral);
-    let env = SchedulePageEnv::default();
+    let env = schedule_fixture_env();
     let style = ScheduleCardStyle {
         sub_info: "room".to_string(),
         holiday_style: "grey".to_string(),
@@ -1056,7 +1068,7 @@ pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
 /// 真实离屏截屏 (CI only 执行路径): headless wgpu → egui 帧 →
 /// egui_wgpu Renderer 录进 gamma RT (Rgba8Unorm, mip=1) → readback → PNG。
 /// 本机 Hackintosh 禁调用本函数 (harness #[ignore] 闸门)。
-#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_harness 用")]
+#[allow(dead_code, reason = "#[path] 引入方中只有 golden_harness 用")]
 pub fn capture_target_to_png(
     target: &GoldenTarget,
     out_path: &std::path::Path,
@@ -1245,7 +1257,7 @@ pub fn capture_target_to_png(
 }
 
 /// request_device 的无 pollster 阻塞等待 (adapter future 同款手动轮询)。
-#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_harness 用")]
+#[allow(dead_code, reason = "#[path] 引入方中只有 golden_harness 用")]
 fn block_on_device_request(
     instance: &wgpu::Instance,
     adapter: &wgpu::Adapter,
