@@ -2,7 +2,7 @@
 //! 生产接线。基线 AboutScreen.kt:303-317 UpdateBanner(:785-847) + :429-435
 //! Switch onCheckedChange(!v → UpdateNotifier.clearCache)。
 
-use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+use egui::{pos2, Context, Event, Modifiers, PointerButton, RawInput, Shape};
 use sleepy_app::render::settings::{show_about_page, AboutUpdateUi};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::fonts::install_fonts;
@@ -87,11 +87,16 @@ fn about_banner_visible_only_with_update_and_dismiss_emits() {
     );
 
     // 点叉号 → Dismissed 出口(宿主 UpdateNotifier.dismiss + prefs 写回)。
+    // 叉号现在是 48dp 的 Close 图标按钮, 位于横幅右端(右内边距 4): 取横幅容器右缘内 28dp 处。
     let pos = on
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text == "✕" => Some(t.pos + t.galley.size() / 2.0),
+            Shape::Rect(r)
+                if r.rect.width() > 300.0 && r.rect.height() < 80.0 && r.fill.a() > 0 =>
+            {
+                Some(pos2(r.rect.max.x - 28.0, r.rect.center().y))
+            }
             _ => None,
         })
         .expect("dismiss 叉号");

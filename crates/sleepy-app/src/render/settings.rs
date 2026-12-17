@@ -1161,6 +1161,11 @@ pub enum AboutPageAction {
 const BANNER_LEADING_ICON_DP: f32 = 20.0;
 const BANNER_TRAILING_ICON_DP: f32 = 18.0;
 const BANNER_ICON_GAP_DP: f32 = 10.0;
+/// 叉号 IconButton 触控目标 48dp, 内部 Close 图标 24dp(AboutScreen.kt:835-850)。
+const BANNER_CLOSE_TARGET_DP: f32 = 48.0;
+const BANNER_CLOSE_ICON_DP: f32 = 24.0;
+/// 页面顶部无条件的 Spacer(24)(AboutScreen.kt:319)。
+const ABOUT_TOP_SPACER_DP: f32 = 24.0;
 /// InfoCard 内边距(AboutScreen.kt:638-664: 经典 padding 20; glasmio 横 20 纵 16)。
 const INFO_CARD_PADDING_DP: i8 = 20;
 const INFO_CARD_GLASMIO_VERTICAL_DP: i8 = 16;
@@ -1311,6 +1316,7 @@ pub fn show_about_page(
     if let Some(version) = update.update_version.clone() {
         ui.add_space(12.0);
         let corner = if style.liquid_glass { 26.0 } else { 16.0 };
+        let mut close_slot: Option<egui::Rect> = None;
         let banner = egui::Frame::new()
             .fill(crate::render::theme::with_alpha(scheme.primary, 0.12))
             .corner_radius(corner)
@@ -1336,18 +1342,26 @@ pub fn show_about_page(
                     let mut format = crate::theme::type_scale::text_format(TypeToken::BodyMedium);
                     format.font_id.family = crate::theme::fonts::bold_family();
                     format.color = scheme.primary;
-                    let label = ui.add(
-                        egui::Label::new(egui::text::LayoutJob::single_section(text, format))
-                            .sense(egui::Sense::click()),
-                    );
-                    if label.clicked() {
-                        action = Some(AboutPageAction::OpenUpdatePage);
-                    }
+                    ui.set_min_height(BANNER_CLOSE_TARGET_DP);
+                    ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+                        text, format,
+                    )));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let close = ui.add(
-                            egui::Button::new(egui::RichText::new("✕").color(scheme.primary))
-                                .fill(egui::Color32::TRANSPARENT)
-                                .stroke(egui::Stroke::NONE),
+                        // 叉号是 Close 图标按钮, 触控目标 48dp(AboutScreen.kt:835-850)。
+                        let (close_rect, close) = ui.allocate_exact_size(
+                            egui::vec2(BANNER_CLOSE_TARGET_DP, BANNER_CLOSE_TARGET_DP),
+                            egui::Sense::click(),
+                        );
+                        close_slot = Some(close_rect);
+                        let icon_rect = egui::Rect::from_center_size(
+                            close_rect.center(),
+                            egui::vec2(BANNER_CLOSE_ICON_DP, BANNER_CLOSE_ICON_DP),
+                        );
+                        paint_icon(
+                            ui.painter(),
+                            &crate::render::icons::CLOSE_OUTLINED,
+                            icon_rect,
+                            scheme.primary,
                         );
                         close.widget_info(|| {
                             egui::WidgetInfo::labeled(
@@ -1369,9 +1383,21 @@ pub fn show_about_page(
                     });
                 });
             });
-        let _ = banner;
+        // 整条主体(除叉号区)可点, 跳 Releases 页(AboutScreen.kt:808-812)。
+        let mut body = banner.response.rect;
+        if let Some(close_rect) = close_slot {
+            body.max.x = close_rect.min.x;
+        }
+        let body_id = ui.make_persistent_id("about_update_banner_body");
+        if ui.interact(body, body_id, egui::Sense::click()).clicked() {
+            action = Some(AboutPageAction::OpenUpdatePage);
+        }
         ui.add_space(8.0);
     }
+    // 页面顶部无条件 Spacer(24)(AboutScreen.kt:319), 横幅有无都在。
+    ui.add_space(ABOUT_TOP_SPACER_DP);
+    // 版本卡之前的 Spacer(8)(AboutScreen.kt:321)。
+    ui.add_space(8.0);
     for card in crate::screens::mine::about::about_page_cards() {
         // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
         if card.key == "about_update_check" {
