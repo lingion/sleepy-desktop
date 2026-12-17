@@ -613,8 +613,10 @@ mod mine_page {
     use super::*;
     use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
     use sleepy_app::render::settings::{
-        show_mine_page, show_settings_icon_row, show_settings_list_row, show_settings_row,
+        mine_separator_color, show_mine_page, show_settings_icon_row, show_settings_list_row,
+        show_settings_row,
     };
+    use sleepy_app::render::strings::resolve_string;
     use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
     use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
@@ -1518,6 +1520,109 @@ mod mine_page {
         assert!(
             misses.is_empty(),
             "长标题应在标题列里折行, 不压摘要与箭头:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    // ---------- 3c 发现: 经典分组卡相邻两行多出 16 ----------
+
+    /// 我的页分组卡的行间距与分组标题到卡的间距。安卓经典 SettingsGroupedList 是不带
+    /// verticalArrangement 的 Column(SettingsLayout.kt:180-187), 行与行之间没有间距; 经典
+    /// SettingsListRow 是 Column { HorizontalDivider; Row }(:391-398), 分隔线画在下一行的行顶。
+    /// 液态玻璃没有玻璃宿主时 isGlasmioSettings 为假, 同走这两支。分组标题到卡: 经典
+    /// MineSettingsSection 是 Column(spacedBy(headerGap 8))(MineScreen.kt:375-381); 液态玻璃是
+    /// 不带间距的 Column(:369-373), 由 SettingsSectionTitle 的非 glasmio 分支自带
+    /// padding(bottom = headerGap)(SettingsLayout.kt:280-283), 两支都是 8。
+    /// 不变量: 经典与液态玻璃无宿主下, 三张分组卡里相邻两行之间永远只有分隔线的厚度(上一行底边
+    /// 就是分隔线顶边, 分隔线底边就是下一行顶边), 末行底边就是卡底; 分组标题底边到卡顶永远是 8。
+    /// 行的上下边由前导盒推出: 每张卡首行上方没有分隔线(MineScreen.kt:171、:195、:223), 行顶就是
+    /// 卡顶; 盒在行内纵向居中, 每行盒上下的留白都等于首行盒顶到卡顶的距离。修复前卡内 Ui 继承
+    /// 分组 ui.vertical 的 item_spacing.y = HEADER_GAP 8, 分隔线上下各多 8, 相邻两行多出 16。
+    #[test]
+    fn mine_section_cards_stack_rows_with_only_separator_between() {
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST] {
+            let view = build_mine_view_model(&MineInput {
+                liquid_glass: style.liquid_glass,
+                ..MineInput::default()
+            });
+            let shapes = render_mine(&scheme, style);
+            let mut cards = filled_rects(&shapes, scheme.surface_container);
+            cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            assert_eq!(
+                cards.len(),
+                5,
+                "{style:?} 统计卡、三个分组卡与关于卡: {cards:?}"
+            );
+            let mut boxes: Vec<Rect> = filled_rects(&shapes, scheme.primary_container)
+                .into_iter()
+                .filter(|r| (r.width() - 36.0).abs() < 0.01 && (r.height() - 36.0).abs() < 0.01)
+                .collect();
+            boxes.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            // 非 glasmio 的分隔线色与深浅模式无关; 统计卡里的竖分隔线同色, 只取横线。
+            let sep_color = mine_separator_color(&scheme, style, false);
+            let mut lines: Vec<Rect> = filled_rects(&shapes, sep_color)
+                .into_iter()
+                .filter(|r| r.width() > r.height())
+                .collect();
+            lines.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            for (section, card) in view.sections.iter().zip(&cards[1..4]) {
+                let title = resolve_string(&section.title);
+                let rows: Vec<Rect> = boxes
+                    .iter()
+                    .copied()
+                    .filter(|b| card.contains(b.center()))
+                    .collect();
+                let seps: Vec<Rect> = lines
+                    .iter()
+                    .copied()
+                    .filter(|l| card.contains(l.center()))
+                    .collect();
+                assert_eq!(
+                    rows.len(),
+                    section.entries.len(),
+                    "{style:?} {title} 每行一个前导盒: {rows:?}"
+                );
+                assert_eq!(
+                    seps.len(),
+                    section.entries.len() - 1,
+                    "{style:?} {title} 首行之外每行一条分隔线: {seps:?}"
+                );
+                let slack = rows[0].min.y - card.min.y;
+                for (i, sep) in seps.iter().enumerate() {
+                    let above = rows[i].max.y + slack;
+                    let below = rows[i + 1].min.y - slack;
+                    if (sep.min.y - above).abs() >= 0.01 || (below - sep.max.y).abs() >= 0.01 {
+                        misses.push(format!(
+                            "{style:?} {title} 第 {} 行之后: 行底 {above}, 分隔线 {} 到 {}, \
+                             下一行行顶 {below}",
+                            i + 1,
+                            sep.min.y,
+                            sep.max.y
+                        ));
+                    }
+                }
+                let last = rows[rows.len() - 1].max.y + slack;
+                if (card.max.y - last).abs() >= 0.01 {
+                    misses.push(format!(
+                        "{style:?} {title}: 末行行底 {last}, 卡底 {}",
+                        card.max.y
+                    ));
+                }
+                let head = text_rect(&shapes, &title)
+                    .unwrap_or_else(|| panic!("{style:?} 缺分组标题 {title}"));
+                if (card.min.y - head.max.y - 8.0).abs() >= 0.01 {
+                    misses.push(format!(
+                        "{style:?} {title}: 标题底边 {}, 卡顶 {}, 应相距 8",
+                        head.max.y, card.min.y
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "分组卡相邻两行之间应只有分隔线, 分组标题到卡应为 8:\n{}",
             misses.join("\n")
         );
     }

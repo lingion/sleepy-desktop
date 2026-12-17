@@ -668,6 +668,12 @@ pub fn show_mine_page(
                         .fill(scheme.surface_container)
                         .corner_radius(group_corner_dp(style))
                         .show(ui, |ui| {
+                            // 3c 发现: 安卓经典 SettingsGroupedList 是不带 verticalArrangement 的
+                            // Column(SettingsLayout.kt:180-187), 行与行之间没有间距, 分隔线画在下一行
+                            // 行顶(SettingsListRow 是 Column { HorizontalDivider; Row }, :391-398)。
+                            // 卡内 Ui 原来继承分组 ui.vertical 的 HEADER_GAP 8, 分隔线上下各多 8;
+                            // glasmio 的分组本来就是 0, 不受影响。
+                            ui.spacing_mut().item_spacing.y = 0.0;
                             for entry in &section.entries {
                                 // SettingsItem 把摘要传给 SettingsListRow 的 detail, 不传 subtitle
                                 // (MineScreen.kt:324-326)。
