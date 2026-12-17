@@ -1,9 +1,10 @@
-//! 4a: 课程块内文字水平居中, 高度放不下时按整行截断, 不越出卡片。
+//! 课程块内文字水平居中, 高度放不下时按整行截断, 不越出卡片。
 //!
 //! 安卓 v1.1.0 CourseTableView.kt:1759-1821 CourseCard: Box(padding sd(2f),
-//! :1764 clip(shape), background, :1767 padding sd(4f)) 内 Column(CenterHorizontally);
-//! 课名 Text(textAlign = Center, maxLines = 6, Ellipsis)(:1793-1806), 副信息
-//! Text(9sp, maxLines = 2, Ellipsis, Center)(:1808-1819)。每一行都在卡片内容区
+//! :1764 clip(shape), background, :1767 padding sd(4f)) 内, 无副信息时课名
+//! Text(textAlign = Center, maxLines = 6, Ellipsis)(:1771-1784)居中放置; 有副信息时
+//! Column(CenterHorizontally) 里课名 Text(同上, :1794-1806)在 weight(1f) 区, 副信息
+//! Text(9sp, maxLines = 2, Ellipsis, Center)(:1808-1819)在其下。每一行都在卡片内容区
 //! (卡片矩形向内缩 4 x scale)里居中。
 //!
 //! 不变量: 每一行课名与副信息, 水平中心永远等于卡片内容区的水平中心(误差 0.5 内),
@@ -33,7 +34,10 @@ const CARD_ARGB_RGB: (u8, u8, u8) = (0xE5, 0x73, 0x73);
 /// 无头一帧的屏幕尺寸, 调用方默认裁剪即整屏。
 const SCREEN: Vec2 = Vec2::new(600.0, 800.0);
 
-/// 卡宽: 手机单栏 40.3、平板双栏 61.7、宽卡 120(分诊第 120 行)。
+/// 卡宽: 金像两种布局里整列课程卡的宽度(7 天, 缩放与密度 1.0)。show_schedule_page 的列宽 =
+/// (窗格宽 - 2 x 网格内边距 8 - 时间列 46 - 8 x 列隙 5) / 7, 卡宽 = 列宽 - 2 x 外边距 2:
+/// 单栏窗格 412 宽得 40.29, 双栏左半 562 宽(1280 减导轨 80 后经 split_geometry 分半)得
+/// 61.71, 与该函数实际画出的卡宽一致; 120 是比两者都宽、常规课名一行放得下的宽卡。
 const CARD_WIDTHS: [f32; 3] = [40.3, 61.7, 120.0];
 const SCALES: [f32; 2] = [1.0, 1.5];
 const CARD_HEIGHT: f32 = 100.0;

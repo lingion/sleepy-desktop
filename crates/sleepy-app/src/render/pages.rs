@@ -901,7 +901,8 @@ pub fn paint_course_card_contents(
                 }
                 let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
                 job.wrap.max_width = f32::INFINITY;
-                // 居中只做一次(基线 textAlign = Center, CourseTableView.kt:1793-1819):
+                // 居中只做一次(基线 textAlign = Center: 无副信息课名 CourseTableView.kt:1780,
+                // 有副信息课名 :1803 与副信息 :1818; 三处都经这个 paint_lines):
                 // 行保持左对齐排版(galley 原点在行左缘), 落笔点减半个行宽。
                 // 再设 halign Center 会让 epaint 把行摆成以原点为中心, 叠加后左移半个行宽。
                 let galley = painter.layout_job(job);
