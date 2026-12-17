@@ -46,6 +46,16 @@ pub const DESCRIPTION_GAP_DP: f32 = 4.0;
 pub const CONTROL_GAP_DP: f32 = 12.0;
 /// glasmio 行尾 trailing Row 的 spacedBy(16.dp)(SettingsLayout.kt:361): 摘要与箭头外框的间距。
 const GLASMIO_TRAILING_GAP_DP: f32 = 16.0;
+/// 设置行左右内边距 16: 经典 SettingsListRow 是 padding(horizontal = cardInset)
+/// (SettingsLayout.kt:407; cardInset = Spacing.md, :66、Theme.kt:412); glasmio
+/// SettingsPreferenceEntry 外层 Row 是 padding(horizontal = 16.dp)(:482)。安卓只在
+/// SettingsGroupedContent 里把它置 0(:326), 改由容器自己让出左右内边距(:316、:322);
+/// 桌面没有这种容器。
+const LIST_ROW_HORIZONTAL_PADDING_DP: f32 = 16.0;
+/// glasmio 前导外包 Box 的 padding(horizontal = 4.dp)(SettingsLayout.kt:485)。
+const GLASMIO_LEADING_PADDING_DP: f32 = 4.0;
+/// glasmio 前导之后的 Spacer(Modifier.width(12.dp))(SettingsLayout.kt:486)。
+const GLASMIO_LEADING_SPACER_DP: f32 = 12.0;
 /// 分隔线内缩 dividerInset。
 pub const DIVIDER_INSET_DP: f32 = 16.0;
 
@@ -54,7 +64,7 @@ pub fn list_row_min_height(style: SettingsStyle, has_description: bool) -> f32 {
     preference_row_height(has_description, false, style.is_glasmio())
 }
 
-/// classic vertical pad 恒 12(:404); glasmio rich?12:8(:490)。
+/// 设置行纵向内边距: classic 恒 12(SettingsLayout.kt:407); glasmio 有描述或有内容 12, 否则 8(:494)。
 pub fn list_row_vertical_padding(style: SettingsStyle, has_description: bool) -> f32 {
     if style.is_glasmio() {
         preference_row_vertical_padding(has_description, false)
@@ -398,7 +408,13 @@ pub fn show_settings_list_row(
         );
     }
     let min_h = list_row_min_height(style, has_desc);
-    let pad = list_row_vertical_padding(style, has_desc);
+    // 07:00 第 2 件: 左右内边距与纵向内边距分开取。原来把纵向内边距(经典 12, glasmio 12 或 8)
+    // 当左右留白, 纵向反而没加。安卓经典 Row 先 heightIn(min = 52) 再 padding(horizontal =
+    // cardInset 16, vertical = 12)(SettingsLayout.kt:405-407), 内边距算在最小行高之内; glasmio
+    // 外层 Row 左右 16(:482), 前导在外层、只有左右 4(:484-487), 内层 Row 先 heightIn(min) 再
+    // padding(vertical = 有描述 12 否则 8)(:491、:494)。
+    let h_pad = LIST_ROW_HORIZONTAL_PADDING_DP;
+    let v_pad = list_row_vertical_padding(style, has_desc);
     let dim = if enabled { 1.0 } else { disabled_alpha(style) };
     let title_color = if highlighted {
         scheme.primary // glasmio accent 未移植, primary 兜底记档
@@ -426,10 +442,17 @@ pub fn show_settings_list_row(
             let (frame, glyph) = disclosure_frame(style);
             // 文字列宽与原来的 ui.vertical 子区相同: 左侧留白与前导(连间距)之后的全部剩余宽。
             // Label 在纵向子区里按可用宽折行(widget_text.rs:882-885), 量的时候照同样的宽折。
-            let text_w = (ui.available_width()
-                - pad
-                - leading_side.map_or(0.0, |side| side + CONTROL_GAP_DP))
-            .max(0.0);
+            let leading_extent = leading_side.map_or(0.0, |side| {
+                if style.is_glasmio() {
+                    GLASMIO_LEADING_PADDING_DP
+                        + side
+                        + GLASMIO_LEADING_PADDING_DP
+                        + GLASMIO_LEADING_SPACER_DP
+                } else {
+                    side + CONTROL_GAP_DP
+                }
+            });
+            let text_w = (ui.available_width() - h_pad - leading_extent).max(0.0);
             // itemStyle bodyMedium(:75-107)。P2-4: 标题键单点解析。
             let title_galley =
                 styled_wrapped_galley(ui, title, TypeToken::BodyMedium, dimmed_title, text_w);
@@ -458,15 +481,33 @@ pub fn show_settings_list_row(
                     };
                     styled_galley(ui, detail.unwrap_or(""), token, scheme.on_surface_variant)
                 });
-            let row_h = min_h
-                .max(text_h)
-                .max(leading_side.unwrap_or(0.0))
-                .max(frame.y)
+            let trailing_h = frame
+                .y
                 .max(detail_galley.as_ref().map_or(0.0, |galley| galley.size().y));
+            let leading_h = leading_side.unwrap_or(0.0);
+            // 纵向内边距算在最小行高之内(heightIn 在 padding 之前)。经典前导、文字列、行尾同在
+            // 一个 Row 里, 一起加上下 12(:405-411); glasmio 前导在外层 Row, 没有纵向内边距,
+            // 只和内层 Row 的高取大(:484-494)。
+            let row_h = if style.is_glasmio() {
+                min_h
+                    .max(text_h.max(trailing_h) + 2.0 * v_pad)
+                    .max(leading_h)
+            } else {
+                min_h.max(text_h.max(trailing_h).max(leading_h) + 2.0 * v_pad)
+            };
             ui.set_min_height(row_h);
-            ui.add_space(pad);
-            ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
+            ui.add_space(h_pad);
+            // 前导与文字列的间距: 经典 Row spacedBy(controlGap 12)(:409); glasmio 是前导 Box
+            // 左右各 4 之后再 Spacer 12(:485-486)。
+            ui.spacing_mut().item_spacing.x = if style.is_glasmio() {
+                GLASMIO_LEADING_SPACER_DP
+            } else {
+                CONTROL_GAP_DP
+            };
             if let Some(icon) = leading {
+                if style.is_glasmio() {
+                    ui.add_space(GLASMIO_LEADING_PADDING_DP);
+                }
                 match mine_leading_box(style) {
                     LeadingBox::Boxed {
                         box_size,
@@ -497,6 +538,9 @@ pub fn show_settings_list_row(
                         paint_icon(ui.painter(), icon, icon_rect, scheme.primary);
                     }
                 }
+                if style.is_glasmio() {
+                    ui.add_space(GLASMIO_LEADING_PADDING_DP);
+                }
             }
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), text_h),
@@ -514,7 +558,7 @@ pub fn show_settings_list_row(
                 // 若在子区之后再 add_space, 光标会越过行的右缘, add_space 把本行的 min_rect 与
                 // max_rect 扩到光标处(egui-0.38.0 src/layout.rs:674-679、:59-63), 整行就比卡片
                 // 宽; 卡片内容区随之扩大(:52-55), 后面各行跟着逐个变宽。
-                ui.add_space(pad);
+                ui.add_space(h_pad);
                 // 箭头与左侧摘要的间距: 经典 Row spacedBy(controlGap 12)(:409),
                 // glasmio trailing Row spacedBy 16(:361)。
                 ui.spacing_mut().item_spacing.x = if style.is_glasmio() {

@@ -750,7 +750,7 @@ mod mine_page {
     /// 不变量: 八个入口每行永远恰有一个 20dp 圆角箭头, 与该行前导盒在同一水平中线上, 八个箭头
     /// 右对齐在同一列, 且在前导盒右侧、卡片右缘(412 宽单栏为 396)之内; 修复前每行是一条 1px
     /// 竖线, 一个箭头图形都没有。同列断言 3b 时因箭头逐行右移(经典 x 从 420 到 588)暂时删掉,
-    /// 3a 修完补回。箭头到卡片右缘的距离这里不锁: 行的水平内边距与安卓不一致, 已报 main。
+    /// 3a 修完补回。箭头到卡片右缘的距离由 mine_entry_rows_pad_like_android_settings_rows 锁。
     #[test]
     fn boxed_mine_entries_draw_rounded_keyboard_arrow_disclosure() {
         let scheme = light_scheme();
@@ -795,10 +795,9 @@ mod mine_page {
     /// 22 的 SF chevron.forward(17sp、字重 590)。桌面没有 SF 字形, 用同形的圆角
     /// KeyboardArrowRight 图形画满 22 见方代替, 尺寸与着色照安卓。
     /// 不变量: 八个入口每行永远恰有一个 22 见方箭头, 与该行裸图标在同一水平中线上, 且在裸图标
-    /// 右侧, 字形在卡片右缘(396)之内; 修复前每行是一条 1px 竖线。
-    /// 同列断言这一支暂不补回: 桌面行尾留白取 preference_row_vertical_padding(有描述 12, 无描述 8),
-    /// 箭头因此分在 x 380 与 384 两列; 安卓 SettingsPreferenceEntry 外层水平内边距恒为 16
-    /// (SettingsLayout.kt:482), 不随描述变化。已报 main, 随行内边距一起修时补回。
+    /// 右侧, 八个箭头在同一列, 字形在卡片右缘(396)之内; 修复前每行是一条 1px 竖线。
+    /// 同列断言 3a 时没有补回: 当时行尾留白随描述变化(有描述 12、无描述 8)。摘要改传 detail、
+    /// 行尾留白改为安卓外层水平内边距 16(SettingsLayout.kt:482)之后补回。
     #[test]
     fn glasmio_mine_entries_draw_chevron_disclosure_in_tertiary_content() {
         let scheme = light_scheme();
@@ -823,6 +822,11 @@ mod mine_page {
             assert!(
                 arrow.x > lead[0].x,
                 "{} 箭头 {arrow:?} 应在前导图标右侧",
+                icon.name
+            );
+            assert!(
+                (arrow.x - arrows[0].x).abs() < 0.01,
+                "{} 箭头应同一列: {arrows:?}",
                 icon.name
             );
             assert!(
@@ -1282,6 +1286,166 @@ mod mine_page {
         assert!(
             misses.is_empty(),
             "我的页摘要应在行尾、箭头之前:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    // ---------- 设置行内边距(07:00 报 main 第 2 件) ----------
+
+    /// 我的页八个入口的标题, 页面自上而下。
+    fn mine_entry_labels(style: SettingsStyle) -> Vec<String> {
+        let view = build_mine_view_model(&MineInput {
+            liquid_glass: style.liquid_glass,
+            ..MineInput::default()
+        });
+        view.sections
+            .iter()
+            .flat_map(|s| s.entries.iter().map(|e| e.label.clone()))
+            .chain(std::iter::once(view.about.label.clone()))
+            .collect()
+    }
+
+    /// 我的页入口行的内边距。经典 SettingsListRow 是 Row(heightIn(min = 52), padding(horizontal =
+    /// cardInset 16, vertical = 12))(SettingsLayout.kt:405-407、:66、:72), 内边距在最小行高之内,
+    /// 子项 spacedBy(controlGap 12)(:409)。glasmio SettingsPreferenceEntry 外层 Row 左右 16
+    /// (:482; SettingsGroupedList 不提供 LocalSettingsRowsAlreadyInset, :59、:159-189), 前导 Box 再
+    /// 左右 4、隔 Spacer 12(:485-486), 内层 Row heightIn(min = 52)、上下 8(:469、:491-494), 前导在
+    /// 内层之外。我的页每张分组卡与关于卡的第一行(外观与主题、提醒、通用、关于)上方没有分隔线,
+    /// 行顶就是卡顶。
+    /// 不变量: 412 宽单栏里经典与液态玻璃无宿主的入口行永远高 60(36 盒加上下 12), 盒左缘距卡左缘
+    /// 16, 标题左缘距盒右缘 12, 箭头右缘距卡右缘 16; glasmio 入口行永远高 52, 图标左缘距卡左缘 20,
+    /// 标题左缘距图标右缘 16, 箭头外框右缘距卡右缘 16。修复前左右留白取纵向内边距的值(经典 12、
+    /// glasmio 8), 上下不留内边距, 经典入口行高 52。
+    #[test]
+    fn mine_entry_rows_pad_like_android_settings_rows() {
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine(&scheme, style);
+            let mut cards = filled_rects(&shapes, scheme.surface_container);
+            cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+            assert_eq!(
+                cards.len(),
+                5,
+                "{style:?} 统计卡、三个分组卡与关于卡: {cards:?}"
+            );
+            let arrows = disclosure_centers(&shapes, &scheme, style);
+            assert_eq!(arrows.len(), 8, "{style:?} 八个入口各一个箭头: {arrows:?}");
+            let icons = android_entry_icons(style.liquid_glass);
+            // (行高, 前导左缘距卡左缘, 前导宽, 标题距前导, 箭头外框半宽)
+            let (row_h, lead_inset, lead_w, title_gap, frame_half) = if style.is_glasmio() {
+                (52.0, 20.0, 22.0, 16.0, 4.0)
+            } else {
+                (60.0, 16.0, 36.0, 12.0, 10.0)
+            };
+            for (card_index, entry_index) in [(1, 0), (2, 2), (3, 5), (4, 7)] {
+                let lead = leading_center(&shapes, &scheme, style, icons[entry_index]);
+                let half = lead.y - cards[card_index].min.y;
+                if (half - row_h / 2.0).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{style:?} 第 {} 个入口: 前导中线距卡顶 {half}, 应为行高 {row_h} 的一半",
+                        entry_index + 1
+                    ));
+                }
+            }
+            let card = cards[1];
+            for (index, label) in mine_entry_labels(style).iter().enumerate() {
+                let lead = leading_center(&shapes, &scheme, style, icons[index]);
+                let lead_left = lead.x - lead_w / 2.0;
+                let title =
+                    text_rect(&shapes, label).unwrap_or_else(|| panic!("{style:?} 缺标题 {label}"));
+                let frame_right = arrows[index].x + frame_half;
+                let want_lead = card.min.x + lead_inset;
+                let want_title = want_lead + lead_w + title_gap;
+                let want_right = card.max.x - 16.0;
+                if (lead_left - want_lead).abs() >= 0.5
+                    || (title.min.x - want_title).abs() >= 0.5
+                    || (frame_right - want_right).abs() >= 0.5
+                {
+                    misses.push(format!(
+                        "{style:?} {label}: 前导左缘 {lead_left}(应为 {want_lead}), 标题左缘 {}\
+                         (应为 {want_title}), 箭头外框右缘 {frame_right}(应为 {want_right})",
+                        title.min.x
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "我的页入口行内边距应与安卓一致:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    /// 通用设置行的内边距, 依据同上(经典 SettingsLayout.kt:405-409; glasmio :469、:482-494)。
+    /// 每次只画一行, 行顶就是 412 宽容器的顶(y 0)。
+    /// 不变量: 经典无前导无描述行高 52、有一行描述 64(标题 20 加间距 4 加描述 16, 再加上下 12)、
+    /// 有前导无描述 60; glasmio 分别为 52、68、52。标题左缘: 无前导时经典与 glasmio 都是 16; 有前导
+    /// 时经典 16 加 36 加 12 为 64, glasmio 16 加 4 加 22 加 4 加 12 为 58。箭头外框右缘永远是 396
+    /// (容器右缘减 16), 箭头中线永远在行高一半处。修复前左右留白取纵向内边距(经典 12, glasmio
+    /// 无描述 8、有描述 12), 经典上下没有内边距, 三种行都是 52 高。
+    #[test]
+    fn settings_rows_pad_like_android_settings_rows() {
+        // (标题, 描述, 前导, 行高, 标题左缘)
+        type RowCase<'a> = (&'a str, Option<&'a str>, Option<&'a Icon>, f32, f32);
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let glasmio = style.is_glasmio();
+            let cases: [RowCase<'_>; 3] = [
+                ("只有标题的行", None, None, 52.0, 16.0),
+                (
+                    "带一行说明的行",
+                    Some("一行说明"),
+                    None,
+                    if glasmio { 68.0 } else { 64.0 },
+                    16.0,
+                ),
+                (
+                    "带前导的行",
+                    None,
+                    Some(&ic::INFO_OUTLINED),
+                    if glasmio { 52.0 } else { 60.0 },
+                    if glasmio { 58.0 } else { 64.0 },
+                ),
+            ];
+            let frame_half = if glasmio { 4.0 } else { 10.0 };
+            for (title, description, leading, row_h, title_left) in cases {
+                let shapes = run_in_pane(single_pane(), |ui| {
+                    let _ = show_settings_icon_row(
+                        ui,
+                        &scheme,
+                        style,
+                        title,
+                        description,
+                        true,
+                        false,
+                        false,
+                        leading,
+                    );
+                });
+                let arrows = disclosure_centers(&shapes, &scheme, style);
+                assert_eq!(arrows.len(), 1, "{style:?} {title} 一个箭头: {arrows:?}");
+                let head =
+                    text_rect(&shapes, title).unwrap_or_else(|| panic!("{style:?} 缺标题 {title}"));
+                let frame_right = arrows[0].x + frame_half;
+                if (arrows[0].y - row_h / 2.0).abs() >= 0.5
+                    || (head.min.x - title_left).abs() >= 0.5
+                    || (frame_right - 396.0).abs() >= 0.5
+                {
+                    misses.push(format!(
+                        "{style:?} {title}: 箭头中线 {}(应为 {}), 标题左缘 {}(应为 {title_left}), \
+                         箭头外框右缘 {frame_right}(应为 396)",
+                        arrows[0].y,
+                        row_h / 2.0,
+                        head.min.x
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "设置行内边距应与安卓一致:\n{}",
             misses.join("\n")
         );
     }
