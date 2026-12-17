@@ -6,13 +6,13 @@
 use egui::{Context, CornerRadius, RawInput, Rect, Shape};
 use sleepy_app::host::float_runtime::paint_widget_form;
 use sleepy_app::render::widgets_paint::{
-    show_week_grid_compact_widget, week_family_column_rects, week_grid_max_node,
+    show_today_widget, show_week_grid_compact_widget, week_family_column_rects, week_grid_max_node,
 };
 use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{by_key, light_scheme, CUSTOM_KEY_PREFIX};
 use sleepy_app::widgets::appearance::{resolve_today_scheme, TodayWidgetAppearance};
-use sleepy_app::widgets::forms::WidgetFamily;
+use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
 use sleepy_app::widgets::grid_card::week_grid_body_geom_px;
 use sleepy_app::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
 use sleepy_app::widgets::scheme_host::{
@@ -686,6 +686,167 @@ fn bitmap_forms_without_appearance_follow_widget_theme_key_not_app_scheme() {
             assert_eq!(
                 card.fill, widget.surface_container,
                 "{theme_key} is_dark={is_dark}: 第 {i} 张列卡取小组件主题的 surfaceContainer"
+            );
+        }
+    }
+}
+
+/// 帧里每个文字图元的整段文字与各段实际字色: 有 override 取 override, 段色是占位色时取 fallback。
+fn text_colors(shapes: &[Shape]) -> Vec<(String, egui::Color32)> {
+    let mut out = Vec::new();
+    for shape in shapes {
+        let Shape::Text(t) = shape else {
+            continue;
+        };
+        for section in &t.galley.job.sections {
+            let mut color = t.override_text_color.unwrap_or(section.format.color);
+            if color == egui::Color32::PLACEHOLDER {
+                color = t.fallback_color;
+            }
+            out.push((t.galley.job.text.clone(), color));
+        }
+    }
+    out
+}
+
+/// 课只排在周三: 今日(周一)与两天(周一、周二)都不画课块, 周列表的课名直接画在整幅底上。
+fn wednesday_only_week() -> WeekData {
+    grid_week(&[(3, vec![course(2, 3, 3, 2)])])
+}
+
+/// 小组件自身决议出的三种文字色, 依次是 on_surface、on_surface_variant、primary: 无外观时直接查
+/// 预设表, 有外观时由预设经 resolve_today_scheme 派生(安卓 WidgetBitmapRenderers.kt:87-133)。
+fn widget_ink(week: &WeekData) -> [egui::Color32; 3] {
+    match week.appearance.as_ref() {
+        None => {
+            let preset = by_key(Some(week.theme_key.as_str()));
+            let s = if week.is_dark {
+                preset.dark
+            } else {
+                preset.light
+            };
+            [s.on_surface, s.on_surface_variant, s.primary]
+        }
+        Some(appearance) => {
+            let prefs = JsonFilePrefs::in_memory();
+            let base = resolve_widget_color_scheme(&prefs, &week.theme_key, week.is_dark);
+            let s = resolve_today_scheme(
+                &scheme_for_appearance(&base, week.is_dark),
+                Some(appearance),
+            );
+            [
+                argb_to_color32(s.on_surface),
+                argb_to_color32(s.on_surface_variant),
+                argb_to_color32(s.primary),
+            ]
+        }
+    }
+}
+
+/// 今日导航态: 数据不是今天且开右槽「回到今天」, 直接调 show_today_widget 跑一帧(生产分发
+/// paint_widget_form 现在不开这个右槽)。应用配色固定传 light_scheme。
+fn today_nav_frame(week: &WeekData) -> Vec<Shape> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let app = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let mut data = WidgetData::new(
+        d("2026-12-07"),
+        Vec::new(),
+        DEFAULT_TIME_JSON.to_string(),
+        true,
+    );
+    data.is_today = false;
+    data.theme_key = week.theme_key.clone();
+    data.is_dark = week.is_dark;
+    data.appearance = week.appearance.clone();
+    let input = RawInput {
+        screen_rect: Some(window(300.0, 250.0)),
+        ..Default::default()
+    };
+    let measure = |text: &str| text.chars().count() as f32 * 11.0;
+    let output = ctx.run_ui(input, |ui| {
+        show_today_widget(
+            ui,
+            &app,
+            &prefs,
+            &data,
+            WidgetFamily::Today,
+            250.0,
+            Some(600),
+            true,
+            true,
+            true,
+            WidgetScrollPolicy::Fixed,
+            true,
+            &measure,
+        );
+    });
+    shapes_of(output)
+}
+
+/// 不变量: 今日、两天、周列表画在整幅底上的文字色与强调色, 与整幅底同取小组件自身决议出的配色,
+/// 不取宿主传入的应用配色。安卓 WidgetBitmapRenderers.kt:134-145 的 todayScheme 与 weekScheme 只按
+/// 小组件的主题键、深浅与外观决议; 今日 :397 的 s 供 :437 到 :493 的标题、右槽与状态文字, 两天 :1409
+/// 的 s 供 :1436 到 :1497, 周列表 :906 的 s 供 :932 到 :1043。桌面各处取哪个字段不变, 只换配色来源。
+/// 夹具的小组件主题或深浅与应用配色不同, 无外观两组、有外观一组, 并先断言三种文字色都与应用配色
+/// 不同, 保证本测试有区分力。
+#[test]
+fn bitmap_forms_text_and_accent_follow_widget_scheme_not_app_scheme() {
+    let app = light_scheme();
+    let custom_dark_bg = TodayWidgetAppearance {
+        opacity: 100,
+        background_color_hex: Some("#262A30".to_string()),
+        ..TodayWidgetAppearance::default()
+    };
+    for (theme_key, is_dark, appearance) in [
+        ("ocean", true, None),
+        ("default", true, None),
+        ("ocean", false, Some(custom_dark_bg)),
+    ] {
+        let mut week = wednesday_only_week();
+        week.theme_key = theme_key.to_string();
+        week.is_dark = is_dark;
+        week.appearance = appearance;
+        let label = format!(
+            "{theme_key} is_dark={is_dark} 有外观={}",
+            week.appearance.is_some()
+        );
+        let ink = widget_ink(&week);
+        for (widget_color, app_color, name) in [
+            (ink[0], app.on_surface, "on_surface"),
+            (ink[1], app.on_surface_variant, "on_surface_variant"),
+            (ink[2], app.primary, "primary"),
+        ] {
+            assert_ne!(
+                widget_color, app_color,
+                "前置: {label} 的 {name} 必须与应用配色不同"
+            );
+        }
+        for family in [
+            WidgetFamily::Today,
+            WidgetFamily::TwoDay,
+            WidgetFamily::WeekList,
+        ] {
+            let colors = text_colors(&form_frame(family, &week, 300.0, 250.0));
+            assert!(!colors.is_empty(), "{label} {family:?}: 应画出文字");
+            for (text, color) in &colors {
+                assert!(
+                    ink.contains(color),
+                    "{label} {family:?}: 文字「{text}」取 {color:?}, 应为小组件配色 {ink:?} 之一"
+                );
+            }
+        }
+        let nav = text_colors(&today_nav_frame(&week));
+        assert!(
+            nav.iter().any(|(_, color)| *color == ink[2]),
+            "{label}: 今日导航态「回到今天」应取小组件配色的 primary {:?}, 实际 {nav:?}",
+            ink[2]
+        );
+        for (text, color) in &nav {
+            assert!(
+                ink.contains(color),
+                "{label} 今日导航态: 文字「{text}」取 {color:?}, 应为小组件配色 {ink:?} 之一"
             );
         }
     }

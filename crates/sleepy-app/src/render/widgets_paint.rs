@@ -210,26 +210,6 @@ pub fn widget_card(ui: &mut egui::Ui, bg: Color32, pad: f32, add: impl FnOnce(&m
     ui.advance_cursor_after_rect(rect);
 }
 
-/// 今日、两天、周列表、周视图的整幅底色 s.bg(WidgetBitmapRenderers.kt:134-145, todayScheme 与
-/// weekScheme 同式): 基底一律按小组件自身 theme_key 与 is_dark 决议(:59-77, bg 取 surface), 再经
-/// resolve_today_scheme 取 bg; 无外观时 resolve_today_scheme 原样返回基底(:87-88), 不取宿主传入的
-/// 应用配色。
-fn widget_backdrop_color(
-    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
-    theme_key: &str,
-    is_dark: bool,
-    appearance: Option<&crate::widgets::appearance::TodayWidgetAppearance>,
-) -> Color32 {
-    let base = crate::widgets::scheme_host::resolve_widget_color_scheme(prefs, theme_key, is_dark);
-    crate::widgets::scheme_host::argb_to_color32(
-        crate::widgets::appearance::resolve_today_scheme(
-            &crate::widgets::scheme_host::scheme_for_appearance(&base, is_dark),
-            appearance,
-        )
-        .bg,
-    )
-}
-
 fn entry_time_text(entry: &WindowEntry) -> String {
     format!(
         "{}:{:02}-{}:{:02}",
@@ -291,7 +271,8 @@ pub enum TodayPaintAction {
 }
 
 /// Today 族绘制(Today/TodaySmall/TodayWide 共用):
-/// 表头 → 固定窗行 → 胶囊/状态页脚。窗口切分与内容高走 geometry 单点。
+/// 表头 → 固定窗行 → 胶囊/状态页脚。窗口切分与内容高走 geometry 单点。整幅底与表头、右槽、页脚文字取
+/// WidgetInk(小组件自身配色); scheme 只供窗行块内的块底与块内文字。
 #[allow(clippy::too_many_arguments)]
 pub fn show_today_widget(
     ui: &mut egui::Ui,
@@ -321,26 +302,26 @@ pub fn show_today_widget(
     let content_h = today_content_height_dp(data, header_space);
     let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
     let mut action = None;
-    let bg = widget_backdrop_color(
+    let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
     );
     // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
-    widget_card(ui, bg, 10.0, |ui| {
+    widget_card(ui, ink.bg, 10.0, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             if header_space {
                 ui.add_space((content_top_dp(true) - 4.0).max(0.0));
             }
             ui.horizontal(|ui| {
-                styled_label(ui, &parts.title, TypeToken::BodyMedium, scheme.on_surface);
+                styled_label(ui, &parts.title, TypeToken::BodyMedium, ink.on_surface);
                 if let Some(right) = &parts.right_text {
                     let color = if parts.right_is_action {
-                        scheme.primary
+                        ink.primary
                     } else {
-                        scheme.on_surface_variant
+                        ink.on_surface_variant
                     };
                     let resp = ui.add(
                         egui::Label::new(egui::text::LayoutJob::single_section(right.clone(), {
@@ -374,14 +355,15 @@ pub fn show_today_widget(
                 }
             }
             if let Some(label) = footer_label(&window) {
-                styled_label(ui, &label, TypeToken::LabelSmall, scheme.on_surface_variant);
+                styled_label(ui, &label, TypeToken::LabelSmall, ink.on_surface_variant);
             }
         });
     });
     action
 }
 
-/// TwoDay 族绘制: 注入日期决定今日列 TIME_WINDOW, 明天列 HEAD。
+/// TwoDay 族绘制: 注入日期决定今日列 TIME_WINDOW, 明天列 HEAD。整幅底与列标题、页脚文字取
+/// WidgetInk(小组件自身配色); scheme 只供窗行块内的块底与块内文字。
 #[allow(clippy::too_many_arguments)]
 pub fn show_two_day_widget(
     ui: &mut egui::Ui,
@@ -401,14 +383,14 @@ pub fn show_two_day_widget(
     let content_h = two_day_content_height_dp(data);
     let fits = windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
-    let bg = widget_backdrop_color(
+    let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
     );
     // 两天 pad 12dp(WidgetBitmapRenderers.kt:1430)。
-    widget_card(ui, bg, 12.0, |ui| {
+    widget_card(ui, ink.bg, 12.0, |ui| {
         ui.vertical(|ui| {
             ui.add_space(10.0);
             let body = |ui: &mut egui::Ui| {
@@ -427,7 +409,7 @@ pub fn show_two_day_widget(
                                             localized_day(day.day_of_week, &DAY_NAMES)
                                         ),
                                         TypeToken::LabelSmall,
-                                        scheme.on_surface_variant,
+                                        ink.on_surface_variant,
                                     );
                                 });
                                 paint_window_rows(ui, scheme, result, col_w, use_alias, measure);
@@ -436,7 +418,7 @@ pub fn show_two_day_widget(
                                         ui,
                                         &label,
                                         TypeToken::LabelSmall,
-                                        scheme.on_surface_variant,
+                                        ink.on_surface_variant,
                                     );
                                 }
                             });
@@ -454,10 +436,11 @@ pub fn show_two_day_widget(
     });
 }
 
-/// WeekList 族绘制: 每课一行 19dp, 页脚 +N。
+/// WeekList 族绘制: 每课一行 19dp, 页脚 +N。整幅底与画在底上的文字都取 WidgetInk(小组件自身配色),
+/// 宿主传入的应用配色不参与, 参数只为与其余形态同签名而保留。
 pub fn show_week_list_widget(
     ui: &mut egui::Ui,
-    scheme: &WakeUpColorScheme,
+    _scheme: &WakeUpColorScheme,
     prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &WeekData,
     family: WidgetFamily,
@@ -481,14 +464,14 @@ pub fn show_week_list_widget(
     let content_h = week_list_content_height_dp(data, &data.visible_days);
     let fits = windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
-    let bg = widget_backdrop_color(
+    let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
     );
     // 周列表 outerPad 6dp(WidgetBitmapRenderers.kt:927)。
-    widget_card(ui, bg, 6.0, |ui| {
+    widget_card(ui, ink.bg, 6.0, |ui| {
         let body = |ui: &mut egui::Ui| {
             for (day, result) in shown.iter().zip(windows.iter()) {
                 styled_label(
@@ -500,7 +483,7 @@ pub fn show_week_list_widget(
                         localized_day(day.day_of_week, &DAY_NAMES)
                     ),
                     TypeToken::LabelSmall,
-                    scheme.on_surface_variant,
+                    ink.on_surface_variant,
                 );
                 let width = ui.available_width();
                 for entry in &result.visible {
@@ -508,14 +491,14 @@ pub fn show_week_list_widget(
                         let name = display_name(course, use_alias);
                         let text = ellipsize_by(measure, &name, width);
                         let mut f = text_format(TypeToken::BodySmall);
-                        f.color = scheme.on_surface;
+                        f.color = ink.on_surface;
                         ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
                             text, f,
                         )));
                     }
                 }
                 if let Some(label) = footer_label(result) {
-                    styled_label(ui, &label, TypeToken::LabelSmall, scheme.on_surface_variant);
+                    styled_label(ui, &label, TypeToken::LabelSmall, ink.on_surface_variant);
                 }
             }
         };
@@ -609,21 +592,48 @@ fn paint_widget_top_text(
     line_h
 }
 
-/// 周族配色 s(WidgetBitmapRenderers.kt:134-145 weekScheme): 基底一律按小组件 theme_key 与 is_dark
-/// 决议, 再经 resolve_today_scheme; 无外观时原样返回基底(:87-88)。与 widget_backdrop_color 同口径。
+/// 今日、两天、周列表、周视图的小组件配色 s(WidgetBitmapRenderers.kt:134-145, todayScheme 与
+/// weekScheme 同式): 基底一律按小组件自身 theme_key 与 is_dark 决议(:59-77), 再经
+/// resolve_today_scheme; 无外观时原样返回基底(:87-88)。整幅底取 s.bg, 画在整幅底上的文字与强调色
+/// 取 s 的 on_surface、on_surface_variant、primary, 都不取宿主传入的应用配色。
 fn widget_bitmap_scheme(
     prefs: &dyn sleepy_core::prefs::store::PrefsStore,
-    data: &WeekData,
+    theme_key: &str,
+    is_dark: bool,
+    appearance: Option<&crate::widgets::appearance::TodayWidgetAppearance>,
 ) -> crate::widgets::appearance::WidgetScheme {
-    let base = crate::widgets::scheme_host::resolve_widget_color_scheme(
-        prefs,
-        &data.theme_key,
-        data.is_dark,
-    );
+    let base = crate::widgets::scheme_host::resolve_widget_color_scheme(prefs, theme_key, is_dark);
     crate::widgets::appearance::resolve_today_scheme(
-        &crate::widgets::scheme_host::scheme_for_appearance(&base, data.is_dark),
-        data.appearance.as_ref(),
+        &crate::widgets::scheme_host::scheme_for_appearance(&base, is_dark),
+        appearance,
     )
+}
+
+/// 小组件配色 s 里画在整幅底上的四个槽位(整幅底、主文字、次文字、强调色)转成 Color32。
+/// 今日、两天、周列表的表头、状态与页脚文字都取这里, 与整幅底同源。
+struct WidgetInk {
+    bg: Color32,
+    on_surface: Color32,
+    on_surface_variant: Color32,
+    primary: Color32,
+}
+
+impl WidgetInk {
+    fn new(
+        prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+        theme_key: &str,
+        is_dark: bool,
+        appearance: Option<&crate::widgets::appearance::TodayWidgetAppearance>,
+    ) -> Self {
+        use crate::widgets::scheme_host::argb_to_color32;
+        let s = widget_bitmap_scheme(prefs, theme_key, is_dark, appearance);
+        Self {
+            bg: argb_to_color32(s.bg),
+            on_surface: argb_to_color32(s.on_surface),
+            on_surface_variant: argb_to_color32(s.on_surface_variant),
+            primary: argb_to_color32(s.primary),
+        }
+    }
 }
 
 /// 周列表与周视图共用的列框(WidgetBitmapRenderers.kt:931-997 与 :1255-1321 逐行相同, 只有胶囊之后的
@@ -921,7 +931,12 @@ pub fn show_week_view_widget(
         .map(|w| w.visible.len() as f32 * line_h)
         .sum();
     let mode = form_body_mode(family, policy, content_total, height_dp, fits);
-    let s = widget_bitmap_scheme(prefs, data);
+    let s = widget_bitmap_scheme(
+        prefs,
+        &data.theme_key,
+        data.is_dark,
+        data.appearance.as_ref(),
+    );
     match mode {
         BodyMode::Clipped => {
             paint_week_view_face(
