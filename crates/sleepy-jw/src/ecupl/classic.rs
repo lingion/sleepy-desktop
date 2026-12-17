@@ -358,6 +358,9 @@ fn resolve_teachers(
     // 调 names, names 里调 orgjson::android_array、AndroidValue 的 object_get/get_string
     // 和 grammar::kotlin_trim, 换写法前要先证明它对每个元素都没有副作用也不会 panic,
     // 这里没做这个证明, 所以保留 last()。
+    // 基线 JwClassicEamsParser.kt 同处写法: script.assignments.asSequence().filter { it.start < before }
+    // .mapNotNull { names(it.expression, true) }.lastOrNull().orEmpty()。Kotlin 的 Sequence
+    // 对每个元素从头到尾都求值 mapNotNull 闭包, 这里的 last() 与它逐元素求值一致。
     #[allow(clippy::double_ended_iterator_last)]
     assignments
         .iter()

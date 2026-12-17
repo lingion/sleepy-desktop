@@ -1635,6 +1635,9 @@ fn shuwei_old(source: &str) -> Vec<Course> {
         // filter_map 闭包, next_back() 只从尾部往前调用到第一个返回 Some 为止。这里的闭包
         // 调 orgjson::strict_array 和 c::trim, 换写法前要先证明它对每个元素都没有副作用
         // 也不会 panic, 这里没做这个证明, 所以保留 last()。
+        // 基线 JwPostgradSchoolParser.kt 同处写法: script.assignments.asSequence()
+        // .filter { it.start < task.range.first }.mapNotNull { ... }.lastOrNull().orEmpty()。
+        // Kotlin 的 Sequence 对每个元素从头到尾都求值 mapNotNull 闭包, 这里的 last() 与它逐元素求值一致。
         #[allow(clippy::double_ended_iterator_last)]
         let teacher = assignments
             .iter()
