@@ -1195,4 +1195,94 @@ mod mine_page {
             misses.join("\n")
         );
     }
+
+    // ---------- 我的页入口摘要画在行尾(07:00 报 main 第 1 件) ----------
+
+    /// 摘要位置。MineScreen.kt:313-361 的 SettingsItem 把 detail 传给 SettingsListRow 的
+    /// detail(:326), 不传 subtitle。经典分支 detail 是 Row 里标题列(weight 1f)之后的一项, 用
+    /// descriptionStyle(bodySmall 12sp)与 secondaryContentColor(onSurfaceVariant)
+    /// (SettingsLayout.kt:429-435、:96-100、:127), 与箭头隔 spacedBy(controlGap 12)(:409);
+    /// glasmio 分支 detail 进 trailing Row(spacedBy 16)(:358-366), 用 itemStyle(14sp)(:89-93),
+    /// 在宽 8 的箭头外框之前(:369); 没有 description, 最小行高取 52(:469)。
+    /// 不变量: 外观与主题、课表设置、提醒、通用、关于五行, 三种风格下摘要永远与标题、前导在同一
+    /// 纵向中线上, 在标题右侧, 右缘到箭头外框左缘经典 12、glasmio 16, 字号经典 12、glasmio 14,
+    /// 着色 onSurfaceVariant; glasmio 有摘要的提醒行与没有摘要的节假日与调休行同高。修复前摘要
+    /// 当作描述画在标题下面一行; glasmio 有摘要的行按「有描述」取最小行高 68。
+    #[test]
+    fn mine_entry_detail_sits_at_row_end_before_disclosure() {
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let view = build_mine_view_model(&MineInput {
+                liquid_glass: style.liquid_glass,
+                ..MineInput::default()
+            });
+            let entries: Vec<(String, Option<String>)> = view
+                .sections
+                .iter()
+                .flat_map(|s| {
+                    s.entries
+                        .iter()
+                        .map(|e| (e.label.clone(), e.detail.clone()))
+                })
+                .chain(std::iter::once((
+                    view.about.label.clone(),
+                    view.about.detail.clone(),
+                )))
+                .collect();
+            assert_eq!(entries.len(), 8, "{style:?} 八个入口: {entries:?}");
+            let shapes = render_mine(&scheme, style);
+            let icons = android_entry_icons(style.liquid_glass);
+            let arrows = disclosure_centers(&shapes, &scheme, style);
+            assert_eq!(arrows.len(), 8, "{style:?} 八个入口各一个箭头: {arrows:?}");
+            // 箭头外框半宽(经典 20 见方, glasmio 宽 8)、摘要到外框的间距、摘要字号。
+            let (frame_half, gap, size) = if style.is_glasmio() {
+                (4.0, 16.0, 14.0)
+            } else {
+                (10.0, 12.0, 12.0)
+            };
+            let mut lead_mids = Vec::new();
+            for (index, (label, detail)) in entries.iter().enumerate() {
+                let lead = leading_center(&shapes, &scheme, style, icons[index]);
+                lead_mids.push(lead.y);
+                let Some(detail) = detail.as_deref().filter(|d| !d.trim().is_empty()) else {
+                    continue;
+                };
+                let title =
+                    text_rect(&shapes, label).unwrap_or_else(|| panic!("{style:?} 缺标题 {label}"));
+                let text = text_rect(&shapes, detail)
+                    .unwrap_or_else(|| panic!("{style:?} 缺摘要 {detail}"));
+                let format = text_format_of(&shapes, detail).expect("摘要格式");
+                let arrow_left = arrows[index].x - frame_half;
+                let ok = (title.center().y - lead.y).abs() < 0.5
+                    && (text.center().y - lead.y).abs() < 0.5
+                    && text.min.x > title.max.x
+                    && (arrow_left - text.max.x - gap).abs() < 0.5
+                    && (format.font_id.size - size).abs() < 0.01
+                    && format.color == scheme.on_surface_variant;
+                if !ok {
+                    misses.push(format!(
+                        "{style:?} {label} / {detail}: 标题 {title:?}, 摘要 {text:?}, 前导中线 {}, \
+                         箭头外框左缘 {arrow_left}, 字号 {}, 颜色 {:?}",
+                        lead.y, format.font_id.size, format.color
+                    ));
+                }
+            }
+            if style.is_glasmio() {
+                // 提醒(有摘要)、节假日与调休、小组件三行相邻前导中线的间距应相等, 即三行同高。
+                let with_detail = lead_mids[3] - lead_mids[2];
+                let without = lead_mids[4] - lead_mids[3];
+                if (with_detail - without).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{style:?} 提醒到节假日与调休中线距 {with_detail}, 节假日与调休到小组件 {without}"
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "我的页摘要应在行尾、箭头之前:\n{}",
+            misses.join("\n")
+        );
+    }
 }

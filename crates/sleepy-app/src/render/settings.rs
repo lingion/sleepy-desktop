@@ -44,6 +44,8 @@ pub const HEADER_GAP_DP: f32 = 8.0;
 pub const DESCRIPTION_GAP_DP: f32 = 4.0;
 /// 行内水平间距 controlGap。
 pub const CONTROL_GAP_DP: f32 = 12.0;
+/// glasmio 行尾 trailing Row 的 spacedBy(16.dp)(SettingsLayout.kt:361): 摘要与箭头外框的间距。
+const GLASMIO_TRAILING_GAP_DP: f32 = 16.0;
 /// 分隔线内缩 dividerInset。
 pub const DIVIDER_INSET_DP: f32 = 16.0;
 
@@ -342,8 +344,7 @@ pub fn show_settings_row(
     )
 }
 
-/// 通用设置行(SettingsListRow 消费面): 标题/描述/leading/开关/单选/箭头。
-/// enabled=false 时整行 alpha 走 disabled_alpha 单点。
+/// 带前导图标、不带行尾摘要的设置行, 委托 show_settings_list_row(detail 传 None)。
 /// leading 是前导图标图形(MineScreen.kt:327-350 的 mine-entry-icon), None 时不画前导。
 pub fn show_settings_icon_row(
     ui: &mut egui::Ui,
@@ -351,6 +352,36 @@ pub fn show_settings_icon_row(
     style: SettingsStyle,
     title: &str,
     description: Option<&str>,
+    enabled: bool,
+    highlighted: bool,
+    show_top_separator: bool,
+    leading: Option<&Icon>,
+) -> bool {
+    show_settings_list_row(
+        ui,
+        scheme,
+        style,
+        title,
+        description,
+        None,
+        enabled,
+        highlighted,
+        show_top_separator,
+        leading,
+    )
+}
+
+/// 通用设置行(SettingsListRow 消费面, SettingsLayout.kt:334-448): 标题/描述/行尾摘要/leading/箭头。
+/// description 对应 subtitle, 画在标题下面(:421-427); detail 对应 detail, 画在标题列之后、
+/// 箭头之前(:429-435)。enabled=false 时整行 alpha 走 disabled_alpha 单点。
+/// leading 是前导图标图形(MineScreen.kt:327-350 的 mine-entry-icon), None 时不画前导。
+pub fn show_settings_list_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    description: Option<&str>,
+    detail: Option<&str>,
     enabled: bool,
     highlighted: bool,
     show_top_separator: bool,
@@ -415,10 +446,23 @@ pub fn show_settings_icon_row(
                 + description_galley
                     .as_ref()
                     .map_or(0.0, |galley| DESCRIPTION_GAP_DP + galley.size().y);
+            // 行尾摘要(SettingsListRow 的 detail): 经典 descriptionStyle bodySmall(:429-435、:96-100);
+            // glasmio 进 trailing Row, 用 itemStyle 14sp(:358-366、:89-93); 着色 secondaryContentColor,
+            // 即 onSurfaceVariant(:127)。
+            let detail_galley = crate::screens::mine::settings::layout::shows_description(detail)
+                .then(|| {
+                    let token = if style.is_glasmio() {
+                        TypeToken::BodyMedium
+                    } else {
+                        TypeToken::BodySmall
+                    };
+                    styled_galley(ui, detail.unwrap_or(""), token, scheme.on_surface_variant)
+                });
             let row_h = min_h
                 .max(text_h)
                 .max(leading_side.unwrap_or(0.0))
-                .max(frame.y);
+                .max(frame.y)
+                .max(detail_galley.as_ref().map_or(0.0, |galley| galley.size().y));
             ui.set_min_height(row_h);
             ui.add_space(pad);
             ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
@@ -471,6 +515,13 @@ pub fn show_settings_icon_row(
                 // max_rect 扩到光标处(egui-0.38.0 src/layout.rs:674-679、:59-63), 整行就比卡片
                 // 宽; 卡片内容区随之扩大(:52-55), 后面各行跟着逐个变宽。
                 ui.add_space(pad);
+                // 箭头与左侧摘要的间距: 经典 Row spacedBy(controlGap 12)(:409),
+                // glasmio trailing Row spacedBy 16(:361)。
+                ui.spacing_mut().item_spacing.x = if style.is_glasmio() {
+                    GLASMIO_TRAILING_GAP_DP
+                } else {
+                    CONTROL_GAP_DP
+                };
                 // disclosure 箭头(SettingsLayout.kt:437-444 经典, :368-381 glasmio)。
                 let (rect, _) = ui.allocate_exact_size(frame, egui::Sense::hover());
                 paint_icon(
@@ -479,6 +530,11 @@ pub fn show_settings_icon_row(
                     egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph)),
                     disclosure_tint(scheme, style),
                 );
+                // 右到左布局里箭头之后放摘要, 摘要就落在箭头左侧、标题列之后(:429-444 经典,
+                // :364-368 glasmio), 与整行同一纵向中线。
+                if let Some(galley) = detail_galley {
+                    ui.add(egui::Label::new(galley));
+                }
             });
         })
         .response;
@@ -555,11 +611,14 @@ pub fn show_mine_page(
                         .corner_radius(group_corner_dp(style))
                         .show(ui, |ui| {
                             for entry in &section.entries {
-                                if show_settings_icon_row(
+                                // SettingsItem 把摘要传给 SettingsListRow 的 detail, 不传 subtitle
+                                // (MineScreen.kt:324-326)。
+                                if show_settings_list_row(
                                     ui,
                                     scheme,
                                     style,
                                     &entry.label,
+                                    None,
                                     entry.detail.as_deref(),
                                     true,
                                     entry.highlighted,
@@ -578,11 +637,12 @@ pub fn show_mine_page(
                 .fill(scheme.surface_container)
                 .corner_radius(group_corner_dp(style))
                 .show(ui, |ui| {
-                    if show_settings_icon_row(
+                    if show_settings_list_row(
                         ui,
                         scheme,
                         style,
                         &view.about.label,
+                        None,
                         view.about.detail.as_deref(),
                         true,
                         view.about.highlighted,
