@@ -666,22 +666,8 @@ pub fn show_schedule_page(
             FontId::proportional(11.0 * env.scale),
             scheme.on_surface_variant,
         );
-        if break_rows.contains(&row_index) {
-            let band_rect = Rect::from_min_max(
-                egui::pos2(cols_left, y_next + gap_h),
-                egui::pos2(
-                    cols_left
-                        + day_w * visible_days.len() as f32
-                        + gap_w * (visible_days.len() as f32 - 1.0),
-                    y_next + gap_h + band,
-                ),
-            );
-            painter.rect_filled(
-                band_rect,
-                0.0,
-                crate::render::theme::with_alpha(scheme.surface_container_high, 0.6),
-            );
-        }
+        // 长课间带不画任何东西(基线 CourseTableView.kt:1057 起只在 showSeparators 打开时给竖线
+        // 断段、画带上缘横线, 没有对带区的填充; 桌面没有分隔线), 带里露出网格底色。
         row_y = y_next + gap_h;
     }
 
