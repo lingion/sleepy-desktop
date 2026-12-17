@@ -1626,4 +1626,57 @@ mod mine_page {
             misses.join("\n")
         );
     }
+
+    // ---------- 07:00 第 3 件: 我的页标题与统计卡数值 Bold ----------
+
+    /// 我的页标题与统计卡数值的字重。安卓标题「我的」是 headlineMedium.copy(fontWeight =
+    /// FontWeight.Bold)、onBackground(MineScreen.kt:132-136), 副标题 bodyMedium(:137-141);
+    /// StatItem 的数值是 headlineSmall.copy(fontWeight = FontWeight.Bold)、primary(:300-304), 标签
+    /// labelMedium(:305-309)。两处都不分风格。桌面 Bold 落 bold_family(先例: 管理页标题, 见
+    /// manage_texts_follow_android_type_tokens), labelMedium 落 Medium 族(type_scale.rs:50)。
+    /// 不变量: 三种风格下, 标题永远是 28/36 的 bold_family, 三个统计数值永远是 24/32 的
+    /// bold_family; 副标题(14/20 Proportional)与统计标签(12/16 Medium 族)的字阶不跟着变。
+    #[test]
+    fn mine_header_title_and_stat_values_are_bold() {
+        use egui::FontFamily;
+        use sleepy_app::theme::fonts::{bold_family, medium_family};
+        let view = build_mine_view_model(&MineInput::default());
+        let title = resolve_string(&view.header_title);
+        let subtitle = resolve_string(&view.header_subtitle);
+        let mut expected: Vec<(&str, f32, f32, FontFamily)> = vec![
+            (title.as_str(), 28.0, 36.0, bold_family()),
+            (subtitle.as_str(), 14.0, 20.0, FontFamily::Proportional),
+        ];
+        expected.extend(STAT_VALUES.iter().map(|v| (*v, 24.0, 32.0, bold_family())));
+        expected.extend(
+            STAT_LABELS
+                .iter()
+                .map(|l| (*l, 12.0, 16.0, medium_family())),
+        );
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let shapes = render_mine_stats(&scheme, style);
+            for (text, size, line, family) in &expected {
+                let format = text_format_of(&shapes, text)
+                    .unwrap_or_else(|| panic!("{style:?} 缺文本 {text}"));
+                let got = (
+                    format.font_id.size,
+                    format.line_height,
+                    &format.font_id.family,
+                );
+                if got != (*size, Some(*line), family) {
+                    misses.push(format!(
+                        "{style:?} {text}: 字号 {} 行高 {:?} 字族 {:?}, 应为 {size} {line} {family:?}",
+                        format.font_id.size, format.line_height, format.font_id.family
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "我的页标题与统计数值应为 Bold, 副标题与统计标签字阶不变:\n{}",
+            misses.join("\n")
+        );
+    }
 }

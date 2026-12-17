@@ -195,7 +195,24 @@ pub fn mine_separator_color(
 }
 
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+    formatted_label(ui, text, text_format(token), color);
+}
+
+/// 安卓 `.copy(fontWeight = FontWeight.Bold)` 的桌面落点(我的页标题 MineScreen.kt:134、
+/// 统计数值 :302): 字号、行高与字距照字阶, 字族换成 bold_family(桌面只嵌三档字重,
+/// 先例 pages.rs 管理页标题)。
+fn bold_text_format(token: TypeToken) -> egui::TextFormat {
     let mut format = text_format(token);
+    format.font_id.family = crate::theme::fonts::bold_family();
+    format
+}
+
+/// styled_label 的 Bold 版, 字阶见 bold_text_format。
+fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+    formatted_label(ui, text, bold_text_format(token), color);
+}
+
+fn formatted_label(ui: &mut egui::Ui, text: &str, mut format: egui::TextFormat, color: Color32) {
     format.color = color;
     // P2-4: 资源键经单点解析出中文; 数据面文本原样透传。
     let text = crate::render::strings::resolve_string(text);
@@ -211,7 +228,25 @@ fn styled_galley(
     token: TypeToken,
     color: Color32,
 ) -> std::sync::Arc<egui::Galley> {
-    let mut format = text_format(token);
+    formatted_galley(ui, text, text_format(token), color)
+}
+
+/// styled_galley 的 Bold 版, 字阶见 bold_text_format。
+fn styled_bold_galley(
+    ui: &egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    formatted_galley(ui, text, bold_text_format(token), color)
+}
+
+fn formatted_galley(
+    ui: &egui::Ui,
+    text: &str,
+    mut format: egui::TextFormat,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
     format.color = color;
     let text = crate::render::strings::resolve_string(text);
     ui.painter()
@@ -246,12 +281,13 @@ fn show_mine_stats_row(
     style: SettingsStyle,
     stats: &[MineStat],
 ) -> Option<SettingsAction> {
-    // StatItem(:290-310): 数值 headlineSmall primary, 标签 labelMedium onSurfaceVariant,
-    // spacedBy(xxs 4), padding(horizontal = sm 12, vertical = xxs 4), 两段文字水平居中(:293)。
+    // StatItem(:290-310): 数值 headlineSmall Bold primary(:300-304), 标签 labelMedium
+    // onSurfaceVariant, spacedBy(xxs 4), padding(horizontal = sm 12, vertical = xxs 4), 两段文字
+    // 水平居中(:293)。
     let items: Vec<_> = stats
         .iter()
         .map(|stat| {
-            let value = styled_galley(
+            let value = styled_bold_galley(
                 ui,
                 &stat.value,
                 TypeToken::HeadlineSmall,
@@ -616,10 +652,10 @@ pub fn show_mine_page(
         .inner_margin(egui::Margin::same(PAGE_INSET_DP as i8))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = SECTION_GAP_DP;
-            // Header(:129-142): headlineMedium Bold + bodyMedium, xxs 4。
+            // Header(:129-142): headlineMedium Bold(:134) + bodyMedium, xxs 4。
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                styled_label(
+                styled_bold_label(
                     ui,
                     &view.header_title,
                     TypeToken::HeadlineMedium,
