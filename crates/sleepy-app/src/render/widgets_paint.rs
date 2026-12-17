@@ -8,7 +8,7 @@
 //! - widgets/geometry.rs: compute_today_window / compute_two_day_windows /
 //!   compute_week_list_windows / compute_week_view_windows 给出固定窗切分;
 //!   行高/内边距全部走 geometry 与 fixed_window 单点。
-//! - 页脚文案: ALL_DONE -> strings.xml widget_status_all_done(今日课程已结束);
+//! - 页脚文案: ALL_DONE 不画任何长状态行(安卓只留底部条「+0」胶囊);
 //!   溢出 -> widget_footer_more_short(+%1$d)。今日族胶囊计数同源(+N)。
 //! - WeekGrid 紧凑档列宽/表头公式 = WeekGridWidgetProvider.kt:277-295
 //!   (outerPad 6 / headH 56 / timeW 40 或 36 / gapH 1.5 / gapW 2.5 /
@@ -53,9 +53,6 @@ use crate::widgets::text::{
 };
 use crate::widgets::wide_layout::{layout_with, WideLayoutSettings};
 
-/// ALL_DONE 状态行文案(strings.xml widget_status_all_done)。
-pub const ALL_DONE_TEXT: &str = "今日课程已结束";
-
 /// 绘制体滚动归属: 网格族恒 Clipped, 其余族按 scroll_decision 单点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyMode {
@@ -93,13 +90,77 @@ pub fn window_fits(result: &WindowResult) -> bool {
     result.hidden_ahead_courses == 0 && !result.footer
 }
 
-/// 页脚文案: ALL_DONE 状态行优先; 溢出为「+N」; 否则无页脚。
+/// 溢出页脚文案「+N」; ALL_DONE 与无溢出都没有页脚(安卓不画长状态行)。
 pub fn footer_label(result: &WindowResult) -> Option<String> {
     match result.status {
-        Status::AllDone => Some(ALL_DONE_TEXT.to_string()),
         Status::None if result.footer => Some(format!("+{}", result.hidden_ahead_courses)),
-        Status::None => None,
+        Status::None | Status::AllDone => None,
     }
+}
+
+/// 今日底部条胶囊文案: 有隐藏课取「+N」, 否则「+0」(TodayWidget.configureTodayBar)。
+pub fn today_capsule_label(result: &WindowResult) -> String {
+    format!("+{}", result.hidden_ahead_courses)
+}
+
+/// 今日底部条: 高 28dp 贴卡底, 左内边距 10dp; 胶囊位图高 20dp、宽 max(30, 文本宽 + 16)dp,
+/// 视图按 16dp 高等比缩放并在条内垂直居中(widget_today_nav_static.xml)。
+const TODAY_BAR_H: f32 = 28.0;
+const TODAY_BAR_PAD_LEFT: f32 = 10.0;
+const NAV_CAPSULE_VIEW_H: f32 = 16.0;
+const NAV_CAPSULE_BITMAP_H: f32 = 20.0;
+const NAV_CAPSULE_MIN_W: f32 = 30.0;
+const PILL_H: f32 = 18.0;
+
+pub fn today_capsule_rect(card: egui::Rect, text_w: f32) -> egui::Rect {
+    let scale = NAV_CAPSULE_VIEW_H / NAV_CAPSULE_BITMAP_H;
+    let w = NAV_CAPSULE_MIN_W.max(text_w + 16.0) * scale;
+    let bar_top = card.bottom() - TODAY_BAR_H;
+    let top = bar_top + (TODAY_BAR_H - NAV_CAPSULE_VIEW_H) / 2.0;
+    egui::Rect::from_min_size(
+        egui::pos2(card.left() + TODAY_BAR_PAD_LEFT, top),
+        egui::vec2(w, NAV_CAPSULE_VIEW_H),
+    )
+}
+
+/// 两天形态每列「+N」药丸: 宽 min(文本宽 + 16, 列宽), 高 18dp, 贴 h - pad - 18,
+/// 水平居中于列并夹在 [pad, w - pad - 宽](WidgetBitmapRenderers.kt:1463-1478)。
+pub fn two_day_pill_rect(
+    card: egui::Rect,
+    pad: f32,
+    col_center_x: f32,
+    col_w: f32,
+    text_w: f32,
+) -> egui::Rect {
+    let w = (text_w + 16.0).min(col_w);
+    let max_left = (card.width() - pad - w).max(pad);
+    let left = (col_center_x - w / 2.0).clamp(pad, max_left);
+    let top = card.bottom() - pad - PILL_H;
+    egui::Rect::from_min_size(egui::pos2(card.left() + left, top), egui::vec2(w, PILL_H))
+}
+
+/// 全圆角底 + 居中 11dp 粗体字的「+N」胶囊(与三角按钮同配色: surfaceVariant 底、onSurfaceVariant 字)。
+fn paint_count_pill(painter: &Painter, rect: egui::Rect, text: &str, ink: &WidgetInk) {
+    painter.rect_filled(rect, rect.height() / 2.0, ink.surface_variant);
+    let galley = painter.layout_no_wrap(
+        text.to_string(),
+        egui::FontId::new(11.0, crate::theme::fonts::bold_family()),
+        ink.on_surface_variant,
+    );
+    let pos = rect.center() - galley.size() / 2.0;
+    painter.galley(pos, galley, ink.on_surface_variant);
+}
+
+/// 「+N」文本在 11dp 粗体下的宽度(药丸/胶囊宽度的输入)。
+fn count_pill_text_w(painter: &Painter, text: &str) -> f32 {
+    painter
+        .layout_no_wrap(
+            text.to_string(),
+            egui::FontId::new(11.0, crate::theme::fonts::bold_family()),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x
 }
 
 /// 资源键解析(widgets 文案族): 与 strings.xml zh-rCN 逐字一致。
@@ -309,6 +370,7 @@ pub fn show_today_widget(
         data.appearance.as_ref(),
     );
     // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
+    let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 10.0, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -354,11 +416,17 @@ pub fn show_today_widget(
                     });
                 }
             }
-            if let Some(label) = footer_label(&window) {
-                styled_label(ui, &label, TypeToken::LabelSmall, ink.on_surface_variant);
-            }
         });
     });
+    // 底部条胶囊恒画: 有隐藏课「+N」, 否则「+0」; 长状态行安卓已移除。
+    let capsule = today_capsule_label(&window);
+    let capsule_w = count_pill_text_w(ui.painter(), &capsule);
+    paint_count_pill(
+        ui.painter(),
+        today_capsule_rect(card_rect, capsule_w),
+        &capsule,
+        &ink,
+    );
     action
 }
 
@@ -390,6 +458,7 @@ pub fn show_two_day_widget(
         data.appearance.as_ref(),
     );
     // 两天 pad 12dp(WidgetBitmapRenderers.kt:1430)。
+    let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 12.0, |ui| {
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -399,6 +468,7 @@ pub fn show_two_day_widget(
                     for (day, result) in data.days.iter().zip(windows.iter()) {
                         ui.allocate_ui(egui::vec2(col_w, ui.available_height()), |ui| {
                             ui.vertical(|ui| {
+                                let col_center_x = ui.max_rect().center().x;
                                 ui.horizontal(|ui| {
                                     styled_label(
                                         ui,
@@ -414,12 +484,16 @@ pub fn show_two_day_widget(
                                 });
                                 paint_window_rows(ui, scheme, result, col_w, use_alias, measure);
                                 if let Some(label) = footer_label(result) {
-                                    styled_label(
-                                        ui,
-                                        &label,
-                                        TypeToken::LabelSmall,
-                                        ink.on_surface_variant,
+                                    // 每列独立「+N」药丸贴卡底, 不占列内文字流。
+                                    let text_w = count_pill_text_w(ui.painter(), &label);
+                                    let rect = two_day_pill_rect(
+                                        card_rect,
+                                        12.0,
+                                        col_center_x - card_rect.left(),
+                                        col_w,
+                                        text_w,
                                     );
+                                    paint_count_pill(ui.painter(), rect, &label, &ink);
                                 }
                             });
                         });
@@ -615,6 +689,7 @@ struct WidgetInk {
     bg: Color32,
     on_surface: Color32,
     on_surface_variant: Color32,
+    surface_variant: Color32,
     primary: Color32,
 }
 
@@ -631,6 +706,7 @@ impl WidgetInk {
             bg: argb_to_color32(s.bg),
             on_surface: argb_to_color32(s.on_surface),
             on_surface_variant: argb_to_color32(s.on_surface_variant),
+            surface_variant: argb_to_color32(s.surface_variant),
             primary: argb_to_color32(s.primary),
         }
     }

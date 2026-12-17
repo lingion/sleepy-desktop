@@ -4,13 +4,16 @@
 //! 只锁绘制层对滚动闸的消费: 网格族恒静止, 其余族仅显式开滚动且
 //! 内容超出窗高且 FIXED 窗排不下才滚。
 
-use sleepy_app::render::widgets_paint::{footer_label, form_body_mode, form_scrolls, BodyMode};
+use sleepy_app::render::widgets_paint::{
+    footer_label, form_body_mode, form_scrolls, today_capsule_label, today_capsule_rect,
+    two_day_pill_rect, BodyMode,
+};
 use sleepy_app::widgets::fixed_window::{Status, WindowResult};
 use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
 
 #[test]
-fn footer_label_is_more_short_count_and_all_done_text() {
-    // items: FixedWindowCore ALL_DONE 公共闸 → 状态行;
+fn footer_label_is_overflow_count_only_and_all_done_draws_no_text() {
+    // 安卓不画长状态行: ALL_DONE 不产生任何页脚文案;
     // 溢出页脚 = strings.xml widget_footer_more_short(+%d)。
     let all_done = WindowResult {
         visible: Vec::new(),
@@ -18,7 +21,7 @@ fn footer_label_is_more_short_count_and_all_done_text() {
         hidden_ahead_courses: 0,
         status: Status::AllDone,
     };
-    assert_eq!(footer_label(&all_done).as_deref(), Some("今日课程已结束"));
+    assert_eq!(footer_label(&all_done), None);
     let more = WindowResult {
         visible: Vec::new(),
         footer: true,
@@ -33,6 +36,62 @@ fn footer_label_is_more_short_count_and_all_done_text() {
         status: Status::None,
     };
     assert_eq!(footer_label(&plain), None);
+}
+
+#[test]
+fn today_capsule_label_is_hidden_count_or_plus_zero() {
+    // 安卓 TodayWidget.configureTodayBar: 有隐藏课取「+N」, 否则「+0」;
+    // ALL_DONE 的唯一结束标记就是「+0」胶囊。
+    let all_done = WindowResult {
+        visible: Vec::new(),
+        footer: false,
+        hidden_ahead_courses: 0,
+        status: Status::AllDone,
+    };
+    assert_eq!(today_capsule_label(&all_done), "+0");
+    let more = WindowResult {
+        visible: Vec::new(),
+        footer: true,
+        hidden_ahead_courses: 3,
+        status: Status::None,
+    };
+    assert_eq!(today_capsule_label(&more), "+3");
+}
+
+#[test]
+fn today_capsule_sits_in_bottom_bar_left_at_sixteen_dp() {
+    // 底部条 28dp 贴卡底, 左内边距 10dp, 胶囊视图高 16dp 垂直居中;
+    // 位图宽 = max(30, 文本宽 + 16) dp, 高 20dp, 按 16/20 缩到视图高。
+    let card = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 150.0));
+    let r = today_capsule_rect(card, 50.0);
+    assert_eq!(r.left(), 10.0);
+    assert_eq!(r.top(), 128.0);
+    assert_eq!(r.height(), 16.0);
+    assert!((r.width() - 52.8).abs() < 1e-3, "width {}", r.width());
+    // 文本很窄时宽度取下限 30dp 再缩放。
+    let narrow = today_capsule_rect(card, 10.0);
+    assert!(
+        (narrow.width() - 24.0).abs() < 1e-3,
+        "width {}",
+        narrow.width()
+    );
+}
+
+#[test]
+fn two_day_pill_is_centered_in_column_and_clamped_to_card_pad() {
+    // 宽 = min(文本宽 + 16, 列宽), 高 18, 贴 h - pad - 18; 左缘夹在 [pad, w - pad - 宽]。
+    let card = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 150.0));
+    let r = two_day_pill_rect(card, 12.0, 75.0, 130.0, 20.0);
+    assert_eq!(r.height(), 18.0);
+    assert_eq!(r.top(), 150.0 - 12.0 - 18.0);
+    assert_eq!(r.width(), 36.0);
+    assert_eq!(r.center().x, 75.0);
+    // 列中心太靠左时被夹回左内边距。
+    let left = two_day_pill_rect(card, 12.0, 14.0, 130.0, 20.0);
+    assert_eq!(left.left(), 12.0);
+    // 文本比列宽还宽时宽度取列宽。
+    let wide = two_day_pill_rect(card, 12.0, 75.0, 30.0, 80.0);
+    assert_eq!(wide.width(), 30.0);
 }
 
 #[test]
