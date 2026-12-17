@@ -295,7 +295,7 @@ pub fn show_today_page(
                                 }
                             }
                         } else {
-                            // 2a 冲突分栏: Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            // Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                             // Arrangement.spacedBy(laneGap = 6.dp))(TodayScreen.kt:169-173, 双栏右栏
                             // :314-321), 第二栏起先放 0.5dp 细竖线(:175-185, 右栏 :323-332), 每栏
                             // Modifier.weight(1f)(:187-188)。Row 没写 verticalAlignment, 取默认

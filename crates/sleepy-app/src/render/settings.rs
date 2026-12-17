@@ -449,7 +449,7 @@ pub fn show_settings_list_row(
         );
     }
     let min_h = list_row_min_height(style, has_desc);
-    // 07:00 第 2 件: 左右内边距与纵向内边距分开取。原来把纵向内边距(经典 12, glasmio 12 或 8)
+    // 左右内边距与纵向内边距分开取。原来把纵向内边距(经典 12, glasmio 12 或 8)
     // 当左右留白, 纵向反而没加。安卓经典 Row 先 heightIn(min = 52) 再 padding(horizontal =
     // cardInset 16, vertical = 12)(SettingsLayout.kt:405-407), 内边距算在最小行高之内; glasmio
     // 外层 Row 左右 16(:482), 前导在外层、只有左右 4(:484-487), 内层 Row 先 heightIn(min) 再
@@ -471,7 +471,7 @@ pub fn show_settings_list_row(
     );
     let response = ui
         .horizontal(|ui| {
-            // 3c: 安卓 Row(verticalAlignment = CenterVertically) 是子项量完后整行统一纵向居中
+            // 安卓 Row(verticalAlignment = CenterVertically) 是子项量完后整行统一纵向居中
             // (SettingsLayout.kt:398-410; glasmio :470-471、:488-496)。egui 横排按放入那一刻的
             // 行高居中, ui.vertical 子区又从行顶往下排(egui-0.38.0 src/ui.rs:2667-2672), 所以先量出
             // 前导、文字列与箭头, 定下整行高再逐个放入: 前导与箭头在定高的行里居中, 文字列用
@@ -521,7 +521,7 @@ pub fn show_settings_list_row(
                     .map_or(0.0, |galley| galley.size().x + trailing_gap)
                 + frame.x
                 + h_pad;
-            // 文字列宽(main 09:42 第 2 条): 安卓标题列是 Column(weight 1f)(经典 :412-415, glasmio
+            // 文字列宽: 安卓标题列是 Column(weight 1f)(经典 :412-415, glasmio
             // :497-500), 只拿其余子项量完后剩下的宽, 即行宽减左右内边距、前导(连间距)与行尾。原来
             // 只扣到前导为止, 长标题折到行右缘, 压住摘要与箭头。先按这个宽折行量出 galley, 下面再
             // 给文字列同样的宽。
@@ -724,7 +724,7 @@ pub fn show_mine_page(
                         .fill(scheme.surface_container)
                         .corner_radius(group_corner_dp(style))
                         .show(ui, |ui| {
-                            // 3c 发现: 安卓经典 SettingsGroupedList 是不带 verticalArrangement 的
+                            // 安卓经典 SettingsGroupedList 是不带 verticalArrangement 的
                             // Column(SettingsLayout.kt:180-187), 行与行之间没有间距, 分隔线画在下一行
                             // 行顶(SettingsListRow 是 Column { HorizontalDivider; Row }, :391-398)。
                             // 卡内 Ui 原来继承分组 ui.vertical 的 HEADER_GAP 8, 分隔线上下各多 8;

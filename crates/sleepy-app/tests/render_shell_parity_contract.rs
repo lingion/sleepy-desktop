@@ -684,7 +684,7 @@ mod today_page {
         }
     }
 
-    /// 2a 补笔, 冲突分栏的纵向: TodayScreen.kt:170-173(双栏右栏 :318-321)的
+    /// 冲突分栏的纵向: TodayScreen.kt:170-173(双栏右栏 :318-321)的
     /// Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), spacedBy(laneGap)) 没写
     /// verticalAlignment, 取默认 Alignment.Top, 各栏 Column 顶对齐行顶; 行高取
     /// IntrinsicSize.Min, 即最高那栏的高; 栏间 0.5dp 竖线 fillMaxHeight(:177-184, 右栏
@@ -1409,7 +1409,7 @@ mod mine_page {
         );
     }
 
-    // ---------- 我的页入口摘要画在行尾(07:00 报 main 第 1 件) ----------
+    // ---------- 我的页入口摘要画在行尾 ----------
 
     /// 摘要位置。MineScreen.kt:313-361 的 SettingsItem 把 detail 传给 SettingsListRow 的
     /// detail(:326), 不传 subtitle。经典分支 detail 是 Row 里标题列(weight 1f)之后的一项, 用
@@ -1499,7 +1499,7 @@ mod mine_page {
         );
     }
 
-    // ---------- 设置行内边距(07:00 报 main 第 2 件) ----------
+    // ---------- 设置行内边距 ----------
 
     /// 我的页八个入口的标题, 页面自上而下。
     fn mine_entry_labels(style: SettingsStyle) -> Vec<String> {
@@ -1659,7 +1659,7 @@ mod mine_page {
         );
     }
 
-    // ---------- 文字列宽扣去行尾(main 09:42 第 2 条, 即 84d6468 第 5 条观察) ----------
+    // ---------- 文字列宽扣去行尾 ----------
 
     /// 设置行的文字列宽。经典 SettingsListRow 的 Row 是 spacedBy(controlGap 12)
     /// (SettingsLayout.kt:409), 标题列是 Column(weight 1f)(:412-415), 其后是 detail(:429-435)与
@@ -1729,7 +1729,7 @@ mod mine_page {
         );
     }
 
-    // ---------- 3c 发现: 经典分组卡相邻两行多出 16 ----------
+    // ---------- 经典分组卡相邻两行多出 16 ----------
 
     /// 我的页分组卡的行间距与分组标题到卡的间距。安卓经典 SettingsGroupedList 是不带
     /// verticalArrangement 的 Column(SettingsLayout.kt:180-187), 行与行之间没有间距; 经典
@@ -1832,7 +1832,7 @@ mod mine_page {
         );
     }
 
-    // ---------- 07:00 第 3 件: 我的页标题与统计卡数值 Bold ----------
+    // ---------- 我的页标题与统计卡数值 Bold ----------
 
     /// 我的页标题与统计卡数值的字重。安卓标题「我的」是 headlineMedium.copy(fontWeight =
     /// FontWeight.Bold)、onBackground(MineScreen.kt:132-136), 副标题 bodyMedium(:137-141);
