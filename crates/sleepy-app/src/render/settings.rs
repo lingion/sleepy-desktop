@@ -917,7 +917,9 @@ pub fn show_widget_page(
     separator: &mut bool,
     vert_punct: &mut bool,
 ) -> Option<&'static str> {
-    use crate::screens::mine::settings::widget::{widget_page_rows, WidgetRowKind};
+    use crate::screens::mine::settings::widget::{
+        widget_page_rows, widget_row_subtitle, WidgetRowKind,
+    };
     let mut clicked_key = None;
     for row in widget_page_rows(items_non_empty) {
         match row.kind {
@@ -936,16 +938,24 @@ pub fn show_widget_page(
                         &mut *vert_punct
                     }
                 };
-                ui.horizontal(|ui| {
-                    ui.set_min_height(list_row_min_height(style, false));
-                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        material_switch(ui, scheme, value);
-                    });
-                });
+                let subtitle =
+                    widget_row_subtitle(row.key).map(crate::render::strings::resolve_string);
+                settings_toggle_row(ui, scheme, style, row.key, subtitle.as_deref(), value);
             }
             WidgetRowKind::Navigation => {
-                if show_settings_row(ui, scheme, style, row.key, None, true, false, false, false) {
+                let subtitle =
+                    widget_row_subtitle(row.key).map(crate::render::strings::resolve_string);
+                if show_settings_row(
+                    ui,
+                    scheme,
+                    style,
+                    row.key,
+                    subtitle.as_deref(),
+                    true,
+                    false,
+                    false,
+                    false,
+                ) {
                     clicked_key = Some(row.key);
                 }
             }
@@ -957,6 +967,39 @@ pub fn show_widget_page(
         }
     }
     clicked_key
+}
+
+/// 带可选副标题的开关行(SettingToggleRow, SettingsCards.kt:375-419): 左侧标题列(标题 bodyMedium、
+/// 副标题 bodySmall 次要色, 间距 4), 右侧 Material3 Switch; 标题列宽为行宽扣去开关与间距,
+/// 副标题可折行。行高取最小行高与内容高的较大者。
+fn settings_toggle_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+) {
+    let has_sub = subtitle.is_some();
+    ui.horizontal(|ui| {
+        ui.set_min_height(list_row_min_height(style, has_sub));
+        let text_w = (ui.available_width() - SWITCH_TRACK_W_DP - CONTROL_GAP_DP).max(0.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(text_w, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(text_w);
+                ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                styled_label(ui, title, TypeToken::BodyMedium, scheme.on_surface);
+                if let Some(sub) = subtitle {
+                    styled_label(ui, sub, TypeToken::BodySmall, scheme.on_surface_variant);
+                }
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            material_switch(ui, scheme, value);
+        });
+    });
 }
 
 /// Material3 FilledTonalButton 的桌面落点: 整宽、最小高 40、大圆角(16)、

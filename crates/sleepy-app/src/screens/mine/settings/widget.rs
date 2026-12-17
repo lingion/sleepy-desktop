@@ -88,6 +88,17 @@ pub fn widget_page_rows(items_non_empty: bool) -> Vec<WidgetRow> {
     rows
 }
 
+/// 行副标题键(WidgetSettingsScreen.kt:176/187/201/212); 无副标题的行返回 None。
+pub fn widget_row_subtitle(key: &str) -> Option<&'static str> {
+    match key {
+        "settings_widget_colorless" => Some("settings_widget_colorless_sub"),
+        "settings_widget_separator" => Some("settings_widget_separator_sub"),
+        "settings_widget_shared_display" => Some("settings_widget_shared_display_sub"),
+        "settings_widget_vert_punct_experimental" => Some("settings_vert_punct_sub"),
+        _ => None,
+    }
+}
+
 /// 刷新按钮存在条件 (:213)。
 pub fn refresh_button_visible(items_non_empty: bool) -> bool {
     items_non_empty
