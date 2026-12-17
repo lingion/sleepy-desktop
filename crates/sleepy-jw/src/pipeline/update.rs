@@ -44,9 +44,9 @@ pub fn diff_imported_courses(existing: &[Course], incoming: &[Course]) -> Course
     }
     // 未匹配 incoming 按 (name, day) 分组; 仅双向唯一允许回退。
     let mut unmatched: IndexMap<(String, i32), Vec<usize>> = IndexMap::new();
-    for index in 0..incoming.len() {
+    for (index, fresh) in incoming.iter().enumerate() {
         if !matches.contains_key(&index) {
-            let key = (name_key(&incoming[index]), incoming[index].day);
+            let key = (name_key(fresh), fresh.day);
             unmatched.entry(key).or_default().push(index);
         }
     }

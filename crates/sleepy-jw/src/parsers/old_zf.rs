@@ -573,9 +573,8 @@ fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5
 
 fn import_list_to_courses(mut beans: Vec<ImportBean>, source: &str) -> Result<Vec<Course>, String> {
     let mut out = Vec::new();
-    for i in 0..beans.len() {
-        let time_info = beans[i].time_info.clone();
-        let bean = &mut beans[i];
+    for bean in &mut beans {
+        let time_info = bean.time_info.clone();
         let time = parse_time(bean, &time_info, source)?;
         let head = utf16_head(&time_info, 2);
         let day = if utf16_len(&time_info) >= 2 && get_week_from_chinese(&head) > 0 {

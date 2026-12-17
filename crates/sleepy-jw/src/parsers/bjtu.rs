@@ -346,9 +346,14 @@ fn parse_table(html: &str) -> Option<Vec<Course>> {
             continue;
         };
         let end = (day_start_col as usize + 7).min(cells.len());
-        for col in day_start_col as usize..end {
+        for (col, &cell) in cells
+            .iter()
+            .enumerate()
+            .take(end)
+            .skip(day_start_col as usize)
+        {
             let day = (col as i32) - day_start_col + 1;
-            for block in cell_blocks(cells[col]) {
+            for block in cell_blocks(cell) {
                 let name = course_name_of(block);
                 if c::is_blank(&name) {
                     continue;
