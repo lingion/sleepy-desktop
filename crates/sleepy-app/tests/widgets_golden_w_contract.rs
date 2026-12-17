@@ -780,6 +780,7 @@ fn today_nav_frame(week: &WeekData) -> Vec<Shape> {
             WidgetScrollPolicy::Fixed,
             true,
             &measure,
+            &|_| 0xFF33_6699,
         );
     });
     shapes_of(output)

@@ -21,6 +21,7 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use egui::{Color32, FontFamily, Painter};
 
 use sleepy_core::model::Course;
+use sleepy_core::prefs::keys::KEY_HOLIDAY_STYLE;
 use sleepy_glass::vertical::fit::{
     day_avail_width, unified_char_size, CardBudget, Measure, NameBudget,
 };
@@ -37,6 +38,7 @@ use crate::render::grid_card_paint::{
 use crate::render::units::rounded_dp;
 use crate::render::wide_shell::{paint_wide_shell, WideCardPaint, WideShellEnv};
 use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::theme::course_color::text_color_on_color;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 use crate::widgets::fixed_window::{Status, WindowEntry, WindowResult};
@@ -281,6 +283,41 @@ fn entry_time_text(entry: &WindowEntry) -> String {
     )
 }
 
+/// 课块底色与文字色(drawCourse: 底 = 课程色, 字 = textColorOn(底, isDark, onSurface),
+/// 灰日底与字统一 alpha 0x99)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CourseBlockInk {
+    pub fill: Color32,
+    pub text: Color32,
+}
+
+pub fn course_block_ink(
+    bg_argb: u32,
+    is_dark: bool,
+    on_surface: Color32,
+    is_grey: bool,
+) -> CourseBlockInk {
+    let alpha = if is_grey { 0x99 } else { 0xFF };
+    let text = text_color_on_color(argb_with_alpha(bg_argb, 0xFF), is_dark, on_surface);
+    CourseBlockInk {
+        fill: argb_with_alpha(bg_argb, alpha),
+        text: Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), alpha),
+    }
+}
+
+/// 灰日且节假日样式为删除线时, 课名与时间地点都画删除线(drawCourse 的 STRIKE_THRU_TEXT_FLAG)。
+pub fn course_block_strikes(is_grey: bool, holiday_style: &str) -> bool {
+    is_grey && holiday_style == "strikethrough"
+}
+
+/// 窗行课块的取色与灰日参数。
+struct CourseBlockCtx<'a> {
+    color_of: &'a dyn Fn(&Course) -> u32,
+    is_dark: bool,
+    is_grey: bool,
+    strike: bool,
+}
+
 /// 固定窗行体: 每行按 lane 分宽, 课名 + 时间地点半宽行。
 fn paint_window_rows(
     ui: &mut egui::Ui,
@@ -289,6 +326,7 @@ fn paint_window_rows(
     max_width: f32,
     use_alias: bool,
     measure: &dyn Fn(&str) -> f32,
+    block: &CourseBlockCtx,
 ) {
     for entry in &result.visible {
         let lanes = entry.row.lane_count.max(1) as f32;
@@ -297,8 +335,19 @@ fn paint_window_rows(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for course in &entry.row.courses {
+                let ink = course_block_ink(
+                    (block.color_of)(course),
+                    block.is_dark,
+                    scheme.on_surface,
+                    block.is_grey,
+                );
+                let strike = |f: &mut egui::TextFormat| {
+                    if block.strike {
+                        f.strikethrough = egui::Stroke::new(1.0, ink.text);
+                    }
+                };
                 egui::Frame::new()
-                    .fill(scheme.surface_container_high)
+                    .fill(ink.fill)
                     .corner_radius(10.0f32)
                     .inner_margin(egui::Margin::symmetric(5, 2))
                     .show(ui, |ui| {
@@ -306,7 +355,8 @@ fn paint_window_rows(
                         ui.set_min_height((row_h - 4.0).max(1.0));
                         let name = display_name(course, use_alias);
                         let mut f = text_format(TypeToken::BodySmall);
-                        f.color = scheme.on_surface;
+                        f.color = ink.text;
+                        strike(&mut f);
                         ui.add(
                             egui::Label::new(egui::text::LayoutJob::single_section(name, f))
                                 .truncate(),
@@ -314,7 +364,8 @@ fn paint_window_rows(
                         let time = entry_time_text(entry);
                         for line in course_meta_lines(measure, lane_w - 10.0, &time, &course.room) {
                             let mut f = text_format(TypeToken::LabelSmall);
-                            f.color = scheme.on_surface_variant;
+                            f.color = ink.text;
+                            strike(&mut f);
                             ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
                                 line, f,
                             )));
@@ -349,6 +400,7 @@ pub fn show_today_widget(
     policy: WidgetScrollPolicy,
     use_alias: bool,
     measure: &dyn Fn(&str) -> f32,
+    color_of: &dyn Fn(&Course) -> u32,
 ) -> Option<TodayPaintAction> {
     let day_name = localized_day(data.date.weekday().number_from_monday() as i32, &DAY_NAMES);
     let parts = today_header_parts(
@@ -363,6 +415,12 @@ pub fn show_today_widget(
     let content_h = today_content_height_dp(data, header_space);
     let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
     let mut action = None;
+    let block = CourseBlockCtx {
+        color_of,
+        is_dark: data.is_dark,
+        is_grey: data.is_grey,
+        strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
+    };
     let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
@@ -401,7 +459,7 @@ pub fn show_today_widget(
             let width = ui.available_width();
             match mode {
                 BodyMode::Clipped => {
-                    paint_window_rows(ui, scheme, &window, width, use_alias, measure)
+                    paint_window_rows(ui, scheme, &window, width, use_alias, measure, &block)
                 }
                 BodyMode::Scrolled => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -412,6 +470,7 @@ pub fn show_today_widget(
                             ui.available_width(),
                             use_alias,
                             measure,
+                            &block,
                         )
                     });
                 }
@@ -446,7 +505,9 @@ pub fn show_two_day_widget(
     policy: WidgetScrollPolicy,
     use_alias: bool,
     measure: &dyn Fn(&str) -> f32,
+    color_of: &dyn Fn(&Course) -> u32,
 ) {
+    let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
     let windows = compute_two_day_windows(data, height_dp, now_min, footer_h, today);
     let content_h = two_day_content_height_dp(data);
     let fits = windows.iter().all(window_fits);
@@ -482,7 +543,15 @@ pub fn show_two_day_widget(
                                         ink.on_surface_variant,
                                     );
                                 });
-                                paint_window_rows(ui, scheme, result, col_w, use_alias, measure);
+                                let block = CourseBlockCtx {
+                                    color_of,
+                                    is_dark: data.is_dark,
+                                    is_grey: day.is_grey,
+                                    strike: course_block_strikes(day.is_grey, &holiday_style),
+                                };
+                                paint_window_rows(
+                                    ui, scheme, result, col_w, use_alias, measure, &block,
+                                );
                                 if let Some(label) = footer_label(result) {
                                     // 每列独立「+N」药丸贴卡底, 不占列内文字流。
                                     let text_w = count_pill_text_w(ui.painter(), &label);

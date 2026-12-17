@@ -5,8 +5,8 @@
 //! 内容超出窗高且 FIXED 窗排不下才滚。
 
 use sleepy_app::render::widgets_paint::{
-    footer_label, form_body_mode, form_scrolls, today_capsule_label, today_capsule_rect,
-    two_day_pill_rect, BodyMode,
+    course_block_ink, course_block_strikes, footer_label, form_body_mode, form_scrolls,
+    today_capsule_label, today_capsule_rect, two_day_pill_rect, BodyMode,
 };
 use sleepy_app::widgets::fixed_window::{Status, WindowResult};
 use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
@@ -421,4 +421,33 @@ mod compact_header_fix {
         );
         assert!(rec.texts.iter().any(|(t, ..)| t == "12-08"));
     }
+}
+
+#[test]
+fn course_block_ink_follows_course_color_with_adaptive_text_and_grey_alpha() {
+    // 安卓 drawCourse: 底 = 课程色; 字色 = textColorOn(底, isDark, onSurface);
+    // 灰日底与字统一 alpha 0x99。
+    let on_surface = egui::Color32::from_rgb(0x1D, 0x1B, 0x20);
+    let dark_bg = course_block_ink(0xFF20_3040, false, on_surface, false);
+    assert_eq!(dark_bg.fill, egui::Color32::from_rgb(0x20, 0x30, 0x40));
+    assert_eq!(dark_bg.text, egui::Color32::WHITE);
+    let light_bg = course_block_ink(0xFFE0_E8F0, false, on_surface, false);
+    assert_eq!(light_bg.fill, egui::Color32::from_rgb(0xE0, 0xE8, 0xF0));
+    assert_eq!(light_bg.text, on_surface);
+    let light_bg_dark_theme = course_block_ink(0xFFE0_E8F0, true, on_surface, false);
+    assert_eq!(light_bg_dark_theme.text, egui::Color32::BLACK);
+    let grey = course_block_ink(0xFF20_3040, false, on_surface, true);
+    assert_eq!(grey.fill.a(), 0x99);
+    assert_eq!(grey.text.a(), 0x99);
+    assert_eq!(
+        grey.fill,
+        egui::Color32::from_rgba_unmultiplied(0x20, 0x30, 0x40, 0x99)
+    );
+}
+
+#[test]
+fn course_block_strikes_only_for_grey_day_with_strikethrough_style() {
+    assert!(course_block_strikes(true, "strikethrough"));
+    assert!(!course_block_strikes(true, "dim"));
+    assert!(!course_block_strikes(false, "strikethrough"));
 }

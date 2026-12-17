@@ -158,6 +158,7 @@ pub fn paint_widget_form(
                 WidgetScrollPolicy::Fixed,
                 true,
                 &measure,
+                &color_of,
             );
         }
         WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide => {
@@ -174,6 +175,7 @@ pub fn paint_widget_form(
                 WidgetScrollPolicy::Fixed,
                 true,
                 &measure,
+                &color_of,
             );
         }
         WidgetFamily::WeekList | WidgetFamily::WeekListSmall | WidgetFamily::WeekListWide => {
