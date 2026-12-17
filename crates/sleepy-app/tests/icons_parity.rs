@@ -99,7 +99,7 @@ const ANDROID_ICON_NAMES: &[(&str, &Icon)] = &[
     ("Icons.Outlined.Palette", &ic::PALETTE_OUTLINED),
     ("Icons.Outlined.Person", &ic::PERSON_OUTLINED),
     ("Icons.Outlined.PhoneAndroid", &ic::PHONE_ANDROID_OUTLINED),
-    ("Icons.Outlined.QrCode", &ic::QR_CODE_OUTLINED),
+    ("Icons.Outlined.QrCode2", &ic::QR_CODE_2_OUTLINED),
     ("Icons.Outlined.Refresh", &ic::REFRESH_OUTLINED),
     (
         "Icons.Outlined.RemoveCircleOutline",
@@ -143,7 +143,7 @@ const ANDROID_ICON_NAMES: &[(&str, &Icon)] = &[
         &ic::KEYBOARD_ARROW_UP_ROUNDED,
     ),
     ("Icons.Rounded.PhoneAndroid", &ic::PHONE_ANDROID_ROUNDED),
-    ("Icons.Rounded.QrCode", &ic::QR_CODE_ROUNDED),
+    ("Icons.Rounded.QrCode2", &ic::QR_CODE_2_ROUNDED),
     ("Icons.Rounded.Refresh", &ic::REFRESH_ROUNDED),
     ("Icons.Rounded.Schedule", &ic::SCHEDULE_ROUNDED),
     ("Icons.Rounded.School", &ic::SCHOOL_ROUNDED),
@@ -1214,4 +1214,22 @@ fn android_schedule_tab_icon_uses_rounded_date_cells() {
     }
     // 共享的 Material 原图标不受影响, 其余消费点继续使用它。
     assert_ne!(icon, &ic::CALENDAR_MONTH_OUTLINED);
+}
+
+/// 导入页的二维码入口基线用 QrCode2 (ImportSheet.kt:416 Rounded/Outlined,
+/// :868 Rounded), 不是 QrCode: 两者图形不同, 路径须与 Material 真源 qr_code_2 一致。
+#[test]
+fn android_qr_code_2_matches_material_source_pathdata() {
+    const OUTLINED: &str = "M15,21h-2v-2h2V21z M13,14h-2v5h2V14z M21,12h-2v4h2V12z M19,10h-2v2h2V10z M7,12H5v2h2V12z M5,10H3v2h2V10z M12,5h2V3h-2V5 z M4.5,4.5v3h3v-3H4.5z M9,9H3V3h6V9z M4.5,16.5v3h3v-3H4.5z M9,21H3v-6h6V21z M16.5,4.5v3h3v-3H16.5z M21,9h-6V3h6V9z M19,19v-3 l-4,0v2h2v3h4v-2H19z M17,12l-4,0v2h4V12z M13,10H7v2h2v2h2v-2h2V10z M14,9V7h-2V5h-2v4L14,9z M6.75,5.25h-1.5v1.5h1.5V5.25z M6.75,17.25h-1.5v1.5h1.5V17.25z M18.75,5.25h-1.5v1.5h1.5V5.25z";
+    const ROUNDED: &str = "M15,21h-2v-2h2V21z M13,14h-2v5h2V14z M21,12h-2v4h2V12z M19,10h-2v2h2V10z M7,12H5v2h2V12z M5,10H3v2h2V10z M12,5h2V3h-2V5 z M4.5,4.5v3h3v-3H4.5z M8,9H4C3.45,9,3,8.55,3,8V4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C9,8.55,8.55,9,8,9z M4.5,16.5v3h3v-3 H4.5z M8,21H4c-0.55,0-1-0.45-1-1v-4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C9,20.55,8.55,21,8,21z M16.5,4.5v3h3v-3H16.5z M20,9 h-4c-0.55,0-1-0.45-1-1V4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C21,8.55,20.55,9,20,9z M19,19v-3l-4,0v2h2v3h4v-2H19z M17,12 l-4,0v2h4V12z M13,10H7v2h2v2h2v-2h2V10z M14,9V7h-2V5h-2v4L14,9z M6.75,5.25h-1.5v1.5h1.5V5.25z M6.75,17.25h-1.5v1.5h1.5V17.25z M18.75,5.25h-1.5v1.5h1.5V5.25z";
+    for (name, icon, want) in [
+        ("QR_CODE_2_OUTLINED", &ic::QR_CODE_2_OUTLINED, OUTLINED),
+        ("QR_CODE_2_ROUNDED", &ic::QR_CODE_2_ROUNDED, ROUNDED),
+    ] {
+        assert_eq!(icon.name, name);
+        assert_eq!((icon.viewport_width, icon.viewport_height), (24.0, 24.0));
+        assert_eq!(icon.paths.len(), 1, "{name} 单路径");
+        assert_eq!(icon.paths[0].d, want, "{name} 路径数据");
+        assert!(!parse_path(icon.paths[0].d).is_empty(), "{name}");
+    }
 }

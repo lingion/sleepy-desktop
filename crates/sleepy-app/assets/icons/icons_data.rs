@@ -490,23 +490,13 @@ pub const PHONE_ANDROID_OUTLINED: Icon = Icon {
     ],
 };
 
-// src/communication/qr_code/materialiconsoutlined/24px.svg (blob c0c158359be3)
-pub const QR_CODE_OUTLINED: Icon = Icon {
-    name: "QR_CODE_OUTLINED",
+// src/communication/qr_code_2/materialiconsoutlined/24px.svg (blob 6018e8ddb20b)
+pub const QR_CODE_2_OUTLINED: Icon = Icon {
+    name: "QR_CODE_2_OUTLINED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
-        p("M3,11h8V3H3V11z M5,5h4v4H5V5z"),
-        p("M3,21h8v-8H3V21z M5,15h4v4H5V15z"),
-        p("M13,3v8h8V3H13z M19,9h-4V5h4V9z"),
-        p("M19,19H21V21H19Z"),
-        p("M13,13H15V15H13Z"),
-        p("M15,15H17V17H15Z"),
-        p("M13,17H15V19H13Z"),
-        p("M15,19H17V21H15Z"),
-        p("M17,17H19V19H17Z"),
-        p("M17,13H19V15H17Z"),
-        p("M19,15H21V17H19Z"),
+        p("M15,21h-2v-2h2V21z M13,14h-2v5h2V14z M21,12h-2v4h2V12z M19,10h-2v2h2V10z M7,12H5v2h2V12z M5,10H3v2h2V10z M12,5h2V3h-2V5 z M4.5,4.5v3h3v-3H4.5z M9,9H3V3h6V9z M4.5,16.5v3h3v-3H4.5z M9,21H3v-6h6V21z M16.5,4.5v3h3v-3H16.5z M21,9h-6V3h6V9z M19,19v-3 l-4,0v2h2v3h4v-2H19z M17,12l-4,0v2h4V12z M13,10H7v2h2v2h2v-2h2V10z M14,9V7h-2V5h-2v4L14,9z M6.75,5.25h-1.5v1.5h1.5V5.25z M6.75,17.25h-1.5v1.5h1.5V17.25z M18.75,5.25h-1.5v1.5h1.5V5.25z"),
     ],
 };
 
@@ -900,23 +890,13 @@ pub const PHONE_ANDROID_ROUNDED: Icon = Icon {
     ],
 };
 
-// src/communication/qr_code/materialiconsround/24px.svg (blob b21b3ad094cb)
-pub const QR_CODE_ROUNDED: Icon = Icon {
-    name: "QR_CODE_ROUNDED",
+// src/communication/qr_code_2/materialiconsround/24px.svg (blob 5bbb0f4b3db3)
+pub const QR_CODE_2_ROUNDED: Icon = Icon {
+    name: "QR_CODE_2_ROUNDED",
     viewport_width: 24.0, viewport_height: 24.0,
     transform: None,
     paths: &[
-        p("M5,11h4c1.1,0,2-0.9,2-2V5c0-1.1-0.9-2-2-2H5C3.9,3,3,3.9,3,5v4C3,10.1,3.9,11,5,11z M5,5h4v4H5V5z"),
-        p("M5,21h4c1.1,0,2-0.9,2-2v-4c0-1.1-0.9-2-2-2H5c-1.1,0-2,0.9-2,2v4C3,20.1,3.9,21,5,21z M5,15h4v4H5V15z"),
-        p("M13,5v4c0,1.1,0.9,2,2,2h4c1.1,0,2-0.9,2-2V5c0-1.1-0.9-2-2-2h-4C13.9,3,13,3.9,13,5z M19,9h-4V5h4V9z"),
-        p("M21,20.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1c-0.28,0-0.5,0.22-0.5,0.5v1c0,0.28,0.22,0.5,0.5,0.5h1C20.78,21,21,20.78,21,20.5 z"),
-        p("M13,13.5v1c0,0.28,0.22,0.5,0.5,0.5h1c0.28,0,0.5-0.22,0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1C13.22,13,13,13.22,13,13.5z"),
-        p("M16.5,15h-1c-0.28,0-0.5,0.22-0.5,0.5v1c0,0.28,0.22,0.5,0.5,0.5h1c0.28,0,0.5-0.22,0.5-0.5v-1C17,15.22,16.78,15,16.5,15 z"),
-        p("M13,17.5v1c0,0.28,0.22,0.5,0.5,0.5h1c0.28,0,0.5-0.22,0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1C13.22,17,13,17.22,13,17.5z"),
-        p("M15.5,21h1c0.28,0,0.5-0.22,0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1c-0.28,0-0.5,0.22-0.5,0.5v1C15,20.78,15.22,21,15.5,21 z"),
-        p("M17.5,19h1c0.28,0,0.5-0.22,0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1c-0.28,0-0.5,0.22-0.5,0.5v1C17,18.78,17.22,19,17.5,19 z"),
-        p("M18.5,13h-1c-0.28,0-0.5,0.22-0.5,0.5v1c0,0.28,0.22,0.5,0.5,0.5h1c0.28,0,0.5-0.22,0.5-0.5v-1C19,13.22,18.78,13,18.5,13 z"),
-        p("M19.5,17h1c0.28,0,0.5-0.22,0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-1c-0.28,0-0.5,0.22-0.5,0.5v1C19,16.78,19.22,17,19.5,17 z"),
+        p("M15,21h-2v-2h2V21z M13,14h-2v5h2V14z M21,12h-2v4h2V12z M19,10h-2v2h2V10z M7,12H5v2h2V12z M5,10H3v2h2V10z M12,5h2V3h-2V5 z M4.5,4.5v3h3v-3H4.5z M8,9H4C3.45,9,3,8.55,3,8V4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C9,8.55,8.55,9,8,9z M4.5,16.5v3h3v-3 H4.5z M8,21H4c-0.55,0-1-0.45-1-1v-4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C9,20.55,8.55,21,8,21z M16.5,4.5v3h3v-3H16.5z M20,9 h-4c-0.55,0-1-0.45-1-1V4c0-0.55,0.45-1,1-1h4c0.55,0,1,0.45,1,1v4C21,8.55,20.55,9,20,9z M19,19v-3l-4,0v2h2v3h4v-2H19z M17,12 l-4,0v2h4V12z M13,10H7v2h2v2h2v-2h2V10z M14,9V7h-2V5h-2v4L14,9z M6.75,5.25h-1.5v1.5h1.5V5.25z M6.75,17.25h-1.5v1.5h1.5V17.25z M18.75,5.25h-1.5v1.5h1.5V5.25z"),
     ],
 };
 
@@ -1257,7 +1237,7 @@ pub static MATERIAL_ICON_TABLE: &[(&str, &Icon)] = &[
     ("PALETTE_OUTLINED", &PALETTE_OUTLINED),
     ("PERSON_OUTLINED", &PERSON_OUTLINED),
     ("PHONE_ANDROID_OUTLINED", &PHONE_ANDROID_OUTLINED),
-    ("QR_CODE_OUTLINED", &QR_CODE_OUTLINED),
+    ("QR_CODE_2_OUTLINED", &QR_CODE_2_OUTLINED),
     ("REDO_OUTLINED", &REDO_OUTLINED),
     ("REFRESH_OUTLINED", &REFRESH_OUTLINED),
     ("REMOVE_CIRCLE_OUTLINE_OUTLINED", &REMOVE_CIRCLE_OUTLINE_OUTLINED),
@@ -1297,7 +1277,7 @@ pub static MATERIAL_ICON_TABLE: &[(&str, &Icon)] = &[
     ("KEYBOARD_ARROW_UP_ROUNDED", &KEYBOARD_ARROW_UP_ROUNDED),
     ("OPEN_IN_NEW_ROUNDED", &OPEN_IN_NEW_ROUNDED),
     ("PHONE_ANDROID_ROUNDED", &PHONE_ANDROID_ROUNDED),
-    ("QR_CODE_ROUNDED", &QR_CODE_ROUNDED),
+    ("QR_CODE_2_ROUNDED", &QR_CODE_2_ROUNDED),
     ("REFRESH_ROUNDED", &REFRESH_ROUNDED),
     ("SCHEDULE_ROUNDED", &SCHEDULE_ROUNDED),
     ("SCHOOL_ROUNDED", &SCHOOL_ROUNDED),
