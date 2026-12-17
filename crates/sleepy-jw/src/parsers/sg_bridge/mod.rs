@@ -155,11 +155,13 @@ pub const MANIFEST_ASSET: &str = "third_party/shiguang/manifest.json";
 /// 基线 :97-294 SG_ASSET_SHIM_JS 逐字节原文(shim_js.rs)。
 pub const SG_ASSET_SHIM_JS: &str = shim_js::SG_ASSET_SHIM_JS;
 
+/// manifest_cache 的类型: dataDir 键 → parse_manifest 结果。
+type ManifestCache = Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>>;
+
 /// 基线 :33 manifestCache(ConcurrentHashMap<String, Map<...>>),
 /// 键 = context.applicationInfo.dataDir ?: "app"。
-fn manifest_cache() -> &'static Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, IndexMap<String, Vec<SchoolEntry>>>>> =
-        OnceLock::new();
+fn manifest_cache() -> &'static ManifestCache {
+    static CACHE: OnceLock<ManifestCache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 

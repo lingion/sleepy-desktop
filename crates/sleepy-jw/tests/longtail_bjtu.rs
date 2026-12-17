@@ -75,7 +75,8 @@ fn routes(source: &str) -> Vec<Course> {
 // 基线: week grammar table。
 #[test]
 fn bjtu_week_grammar_table() {
-    let cases: Vec<(&str, Vec<(i32, i32, i32)>)> = vec![
+    type WeekRuns = Vec<(i32, i32, i32)>;
+    let cases: Vec<(&str, WeekRuns)> = vec![
         ("第01-16周", vec![(1, 16, 0)]),
         ("第1-16周(单)", vec![(1, 15, 1)]),
         ("第1-16周（双）", vec![(2, 16, 2)]),

@@ -118,16 +118,17 @@ fn week_runs(weeks: &[i32]) -> Vec<(i32, i32, i32)> {
     runs.into_iter().map(|(a, b)| (a, b, 0)).collect()
 }
 
+/// generate 分组用的键 (name, day, room, teacher)。
+type GroupKey = (String, i32, String, String);
+
 /// generateCourseList(:92-169)。
 pub fn generate(source: &str) -> Vec<Course> {
     let Some(rows) = extract_rows(source) else {
         return Vec::new();
     };
     // (name, day, room, teacher) → node → 周次集合(LinkedHashMap 保序)。
-    let mut grouped: IndexMap<
-        (String, i32, String, String),
-        IndexMap<i32, std::collections::BTreeSet<i32>>,
-    > = IndexMap::new();
+    let mut grouped: IndexMap<GroupKey, IndexMap<i32, std::collections::BTreeSet<i32>>> =
+        IndexMap::new();
     for el in &rows {
         let Some(o) = el.as_object() else { continue };
         if o.get("suspension").and_then(content).as_deref() == Some("true") {

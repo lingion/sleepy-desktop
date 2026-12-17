@@ -384,14 +384,15 @@ pub mod thu {
         semester_data(root).is_some()
     }
 
+    /// semester_data 的一条调课: ((week, day), (targetWeek, targetDay))。
+    type SemesterMove = ((i32, i32), (i32, i32));
+
     /// JwThuScriptParser.semester()(:208-234) 的结构化对位: 校验语义与
     /// valid_semester_data 单点共享, 返回 (weekCount, moves);
     /// moves 元素 ((week, day), (targetWeek, targetDay)), distinct 保序,
     /// 同坐标异目标整体失败, 同坐标同目标重复通过。
     /// jw-5 长尾 THU 批消费(parsers::thu_script)。
-    pub(crate) fn semester_data(
-        root: &Map<String, Value>,
-    ) -> Option<(i32, Vec<((i32, i32), (i32, i32))>)> {
+    pub(crate) fn semester_data(root: &Map<String, Value>) -> Option<(i32, Vec<SemesterMove>)> {
         fn integer(value: &Value) -> Option<i32> {
             let number = match value {
                 Value::Number(n) => n.as_f64()?,

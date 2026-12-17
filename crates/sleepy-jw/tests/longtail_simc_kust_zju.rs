@@ -135,7 +135,8 @@ fn simc_offset_repeated_bitmap_and_remapped_sections_preserve_each_occurrence() 
 // 基线: four extended session types preserve actual times and lunch boundary。
 #[test]
 fn simc_four_extended_session_types_preserve_actual_times_and_lunch_boundary() {
-    let cases: [(i32, Vec<(i32, i32)>, (&str, &str)); 4] = [
+    type NodeRanges = Vec<(i32, i32)>;
+    let cases: [(i32, NodeRanges, (&str, &str)); 4] = [
         (9, vec![(1, 4), (5, 5)], ("07:00", "13:30")),
         (10, vec![(6, 10)], ("14:00", "20:30")),
         (11, vec![(1, 4), (5, 8)], ("08:15", "15:30")),

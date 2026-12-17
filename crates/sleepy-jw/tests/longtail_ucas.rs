@@ -344,7 +344,8 @@ fn ucas_extract_detail_urls() {
 // 基线: splitWeekRuns covers parity gaps and mixed steps。
 #[test]
 fn ucas_split_week_runs_table() {
-    let cases: Vec<(Vec<i32>, Vec<(i32, i32, i32)>)> = vec![
+    type WeekRuns = Vec<(i32, i32, i32)>;
+    let cases: Vec<(Vec<i32>, WeekRuns)> = vec![
         (
             vec![2, 3, 4, 5, 7, 8, 9, 10, 11, 12],
             vec![(2, 5, 0), (7, 12, 0)],

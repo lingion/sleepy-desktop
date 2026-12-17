@@ -31,8 +31,11 @@ fn number(map: &Map<String, Value>, key: &str) -> Option<i32> {
     c::to_int(&raw)
 }
 
+/// pages 的一页: (行数组, 周次); 无 weeks 键时只有一页, 周次为 None。
+type Page = (Vec<Value>, Option<i32>);
+
 /// pages(:27-44): 无 weeks 键 → 单页 wdkb; 有 → 逐周信封全量校验。
-fn pages(root: &Map<String, Value>) -> Result<Vec<(Vec<Value>, Option<i32>)>, String> {
+fn pages(root: &Map<String, Value>) -> Result<Vec<Page>, String> {
     if !root.contains_key("weeks") {
         return Ok(match c::opt_array(root, "wdkb") {
             Some(rows) => vec![(rows.clone(), None)],
@@ -54,7 +57,7 @@ fn pages(root: &Map<String, Value>) -> Result<Vec<(Vec<Value>, Option<i32>)>, St
         return Err(err("IllegalArgumentException", "逐周课表不完整"));
     }
     let mut seen: Vec<i32> = Vec::new();
-    let mut out: Vec<(Vec<Value>, Option<i32>)> = Vec::new();
+    let mut out: Vec<Page> = Vec::new();
     for page in pages {
         let page = page
             .as_object()

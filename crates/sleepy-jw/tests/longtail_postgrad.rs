@@ -839,8 +839,9 @@ fn semantic_course_layout_survives_presentation_changes() {
 
 #[test]
 fn unrelated_surrounding_tables_cannot_shadow_the_complete_layout() {
+    type Wrapper = Box<dyn Fn(&str) -> String>;
     for (ty, source, expected) in resilience_cases() {
-        let wrappers: [Box<dyn Fn(&str) -> String>; 3] = [
+        let wrappers: [Wrapper; 3] = [
             Box::new(|it: &str| format!("{NOISE}{it}")),
             Box::new(|it: &str| format!("{it}{NOISE}")),
             Box::new(|it: &str| format!("<section>{NOISE}{}{NOISE}</section>", rename_layout(it))),
