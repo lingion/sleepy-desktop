@@ -230,6 +230,11 @@ impl BinaryToAsciiBuffer {
     /// 用 double 位运算估计 decExp, 是旧算法的精确起点, 必须逐位复刻。
     fn estimate_dec_exp(fract_bits: u64, bin_exp: i32) -> i32 {
         let d2 = f64::from_bits(EXP_ONE | (fract_bits & SIGNIF_BIT_MASK));
+        // 0.301029995663981 是真源 FloatingDecimal.java:819-835 estimateDecExp 原样写的
+        // 截断 log10(2)。它和 std::f64::consts::LOG10_2 不是同一个 f64: 前者位模式
+        // 0x3fd34413509f79fb, 后者 0x3fd34413509f79ff, 差 4 个 ulp。换成常量会改掉 d 的
+        // 位模式, 违反上面的逐位复刻要求, 所以保留原字面量。
+        #[allow(clippy::approx_constant)]
         let d = (d2 - 1.5) * 0.289529654 + 0.176091259 + (bin_exp as f64) * 0.301029995663981;
         let d_bits = d.to_bits();
         let exponent = (((d_bits & EXP_BIT_MASK) >> EXP_SHIFT) as i32) - EXP_BIAS;
