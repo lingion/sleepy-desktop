@@ -157,9 +157,7 @@ pub fn confidence(source: &str) -> i32 {
         96
     } else if source.contains("cxxskcb.do") {
         95
-    } else if source.contains("cxxskcb") {
-        90
-    } else if source.contains("xskcb.do") {
+    } else if source.contains("cxxskcb") || source.contains("xskcb.do") {
         90
     } else if source.contains("datas.xskcb") {
         80

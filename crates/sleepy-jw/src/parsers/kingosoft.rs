@@ -166,9 +166,7 @@ pub fn week_int_list_to_week_bean_list(input: &[i32]) -> Vec<(i32, i32, i32)> {
                         reset = 1;
                     }
                 }
-            } else if ty == 0 && gap == 1 {
-                end = a[i + 1];
-            } else if (ty == 1 || ty == 2) && gap == 2 {
+            } else if (ty == 0 && gap == 1) || ((ty == 1 || ty == 2) && gap == 2) {
                 end = a[i + 1];
             } else {
                 reset = 1;

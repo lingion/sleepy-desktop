@@ -269,9 +269,9 @@ pub fn generate(source: &str) -> Vec<Course> {
 pub fn confidence(source: &str) -> i32 {
     let doc = Html::parse_document(source);
     let table1 = ch::select_first(&doc, "#table1").is_some();
-    if ch::select_first(&doc, "#schedule div[ng-repeat=\"c in s.info\"]").is_some() {
-        100
-    } else if table1 && source.contains("</span>") {
+    if ch::select_first(&doc, "#schedule div[ng-repeat=\"c in s.info\"]").is_some()
+        || (table1 && source.contains("</span>"))
+    {
         100
     } else if source.contains("es.bnuz") {
         90
