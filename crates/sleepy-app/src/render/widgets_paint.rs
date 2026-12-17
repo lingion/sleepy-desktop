@@ -211,29 +211,23 @@ pub fn widget_card(ui: &mut egui::Ui, bg: Color32, pad: f32, add: impl FnOnce(&m
 }
 
 /// 今日、两天、周列表、周视图的整幅底色 s.bg(WidgetBitmapRenderers.kt:134-145, todayScheme 与
-/// weekScheme 同式): 有外观时按小组件自身 theme_key 决议基底, 经 resolve_today_scheme 取 bg;
-/// 无外观时取传入 scheme 的 surface(WidgetContent.kt:138)。与 compact_header_colors 同口径。
+/// weekScheme 同式): 基底一律按小组件自身 theme_key 与 is_dark 决议(:59-77, bg 取 surface), 再经
+/// resolve_today_scheme 取 bg; 无外观时 resolve_today_scheme 原样返回基底(:87-88), 不取宿主传入的
+/// 应用配色。
 fn widget_backdrop_color(
     prefs: &dyn sleepy_core::prefs::store::PrefsStore,
-    scheme: &WakeUpColorScheme,
     theme_key: &str,
     is_dark: bool,
     appearance: Option<&crate::widgets::appearance::TodayWidgetAppearance>,
 ) -> Color32 {
-    match appearance {
-        Some(appearance) => {
-            let base =
-                crate::widgets::scheme_host::resolve_widget_color_scheme(prefs, theme_key, is_dark);
-            crate::widgets::scheme_host::argb_to_color32(
-                crate::widgets::appearance::resolve_today_scheme(
-                    &crate::widgets::scheme_host::scheme_for_appearance(&base, is_dark),
-                    Some(appearance),
-                )
-                .bg,
-            )
-        }
-        None => scheme.surface,
-    }
+    let base = crate::widgets::scheme_host::resolve_widget_color_scheme(prefs, theme_key, is_dark);
+    crate::widgets::scheme_host::argb_to_color32(
+        crate::widgets::appearance::resolve_today_scheme(
+            &crate::widgets::scheme_host::scheme_for_appearance(&base, is_dark),
+            appearance,
+        )
+        .bg,
+    )
 }
 
 fn entry_time_text(entry: &WindowEntry) -> String {
@@ -329,7 +323,6 @@ pub fn show_today_widget(
     let mut action = None;
     let bg = widget_backdrop_color(
         prefs,
-        scheme,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
@@ -410,7 +403,6 @@ pub fn show_two_day_widget(
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
     let bg = widget_backdrop_color(
         prefs,
-        scheme,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
@@ -491,7 +483,6 @@ pub fn show_week_list_widget(
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
     let bg = widget_backdrop_color(
         prefs,
-        scheme,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
@@ -618,27 +609,21 @@ fn paint_widget_top_text(
     line_h
 }
 
-/// 周族配色 s(WidgetBitmapRenderers.kt:134-145 weekScheme): 有外观时按小组件 theme_key 决议基底
-/// 再经 resolve_today_scheme; 无外观时取传入 scheme 的各槽。与 widget_backdrop_color 同口径。
+/// 周族配色 s(WidgetBitmapRenderers.kt:134-145 weekScheme): 基底一律按小组件 theme_key 与 is_dark
+/// 决议, 再经 resolve_today_scheme; 无外观时原样返回基底(:87-88)。与 widget_backdrop_color 同口径。
 fn widget_bitmap_scheme(
     prefs: &dyn sleepy_core::prefs::store::PrefsStore,
-    scheme: &WakeUpColorScheme,
     data: &WeekData,
 ) -> crate::widgets::appearance::WidgetScheme {
-    match data.appearance.as_ref() {
-        Some(appearance) => {
-            let base = crate::widgets::scheme_host::resolve_widget_color_scheme(
-                prefs,
-                &data.theme_key,
-                data.is_dark,
-            );
-            crate::widgets::appearance::resolve_today_scheme(
-                &crate::widgets::scheme_host::scheme_for_appearance(&base, data.is_dark),
-                Some(appearance),
-            )
-        }
-        None => crate::widgets::scheme_host::scheme_for_appearance(scheme, data.is_dark),
-    }
+    let base = crate::widgets::scheme_host::resolve_widget_color_scheme(
+        prefs,
+        &data.theme_key,
+        data.is_dark,
+    );
+    crate::widgets::appearance::resolve_today_scheme(
+        &crate::widgets::scheme_host::scheme_for_appearance(&base, data.is_dark),
+        data.appearance.as_ref(),
+    )
 }
 
 /// 周列表与周视图共用的列框(WidgetBitmapRenderers.kt:931-997 与 :1255-1321 逐行相同, 只有胶囊之后的
@@ -855,11 +840,13 @@ fn paint_week_view_face(
 }
 
 /// WeekView 族绘制: 按安卓 renderWeekViewRegular 用 painter 直接画, 列宽与列卡高只随
-/// 窗口与显示天数变化; 可见课与「+N」走 compute_week_view_windows 固定窗单点。
+/// 窗口与显示天数变化; 可见课与「+N」走 compute_week_view_windows 固定窗单点。各槽配色一律取
+/// widget_bitmap_scheme(安卓 weekScheme, 按小组件自身 theme_key 决议), 宿主传入的应用配色不参与,
+/// 参数只为与其余三种形态同签名而保留。
 #[allow(clippy::too_many_arguments)]
 pub fn show_week_view_widget(
     ui: &mut egui::Ui,
-    scheme: &WakeUpColorScheme,
+    _scheme: &WakeUpColorScheme,
     prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     data: &WeekData,
     family: WidgetFamily,
@@ -902,7 +889,7 @@ pub fn show_week_view_widget(
         .map(|w| w.visible.len() as f32 * line_h)
         .sum();
     let mode = form_body_mode(family, policy, content_total, height_dp, fits);
-    let s = widget_bitmap_scheme(prefs, scheme, data);
+    let s = widget_bitmap_scheme(prefs, data);
     match mode {
         BodyMode::Clipped => {
             paint_week_view_face(

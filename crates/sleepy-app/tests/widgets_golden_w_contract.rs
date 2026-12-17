@@ -9,7 +9,7 @@ use sleepy_app::render::widgets_paint::{
     show_week_grid_compact_widget, week_family_column_rects, week_grid_max_node,
 };
 use sleepy_app::theme::fonts::install_fonts;
-use sleepy_app::theme::palette::light_scheme;
+use sleepy_app::theme::palette::{by_key, light_scheme};
 use sleepy_app::widgets::appearance::{resolve_today_scheme, TodayWidgetAppearance};
 use sleepy_app::widgets::forms::WidgetFamily;
 use sleepy_app::widgets::grid_card::week_grid_body_geom_px;
@@ -603,6 +603,76 @@ fn bitmap_forms_backdrop_follows_appearance_bg() {
             bg.fill, expected,
             "{family:?}: 有外观时整幅底取外观决议后的 bg"
         );
+    }
+}
+
+/// 不变量: 无外观时, 整幅底与周族配色按小组件自身的 theme_key 与 is_dark 决议, 不取宿主
+/// 传入的应用配色。安卓 WidgetBitmapRenderers.kt:134-145 的 todayScheme 与 weekScheme 都是
+/// resolveTodayScheme(schemeForAppearance(themeKey, isDark), appearance); :87-88 appearance 为空时直接
+/// 返回基底; :59-77 基底 bg 取 surface。期望值直接查预设表, 不复用实现里的决议公式, 并先断言预设色与
+/// 应用配色不同, 保证本测试有区分力。
+#[test]
+fn bitmap_forms_without_appearance_follow_widget_theme_key_not_app_scheme() {
+    let app = light_scheme();
+    for (theme_key, is_dark) in [("ocean", false), ("ocean", true), ("default", true)] {
+        let preset = by_key(Some(theme_key));
+        let widget = if is_dark { preset.dark } else { preset.light };
+        assert_ne!(
+            widget.surface, app.surface,
+            "前置: {theme_key} is_dark={is_dark} 的 surface 必须与应用配色不同"
+        );
+        assert_ne!(
+            widget.surface_container, app.surface_container,
+            "前置: {theme_key} is_dark={is_dark} 的 surfaceContainer 必须与应用配色不同"
+        );
+        let mut week = standard_week();
+        week.theme_key = theme_key.to_string();
+        week.is_dark = is_dark;
+        for family in [
+            WidgetFamily::Today,
+            WidgetFamily::TwoDay,
+            WidgetFamily::WeekList,
+            WidgetFamily::WeekView,
+        ] {
+            for (w, h) in TIERS {
+                let shapes = form_frame(family, &week, w, h);
+                let first = first_visible(&shapes);
+                let Some(Shape::Rect(bg)) = first else {
+                    panic!(
+                        "{theme_key} {family:?} {w}x{h}: 第一个图元应为整幅底, 实际 {:?}",
+                        first.map(describe)
+                    );
+                };
+                assert_eq!(
+                    bg.fill, widget.surface,
+                    "{theme_key} is_dark={is_dark} {family:?} {w}x{h}: 无外观时整幅底取小组件主题的 surface"
+                );
+            }
+        }
+        // 周视图列卡(安卓 :1287-1291): 今天(周一)取 primaryContainer, 其余取 surfaceContainer。
+        let shapes = form_frame(WidgetFamily::WeekView, &week, 300.0, 250.0);
+        let cards: Vec<&egui::epaint::RectShape> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect(r) if r.corner_radius == CornerRadius::same(14) => Some(r),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            cards.len(),
+            7,
+            "{theme_key} is_dark={is_dark}: 周视图应有七张列卡"
+        );
+        assert_eq!(
+            cards[0].fill, widget.primary_container,
+            "{theme_key} is_dark={is_dark}: 今天列卡取小组件主题的 primaryContainer"
+        );
+        for (i, card) in cards.iter().enumerate().skip(1) {
+            assert_eq!(
+                card.fill, widget.surface_container,
+                "{theme_key} is_dark={is_dark}: 第 {i} 张列卡取小组件主题的 surfaceContainer"
+            );
+        }
     }
 }
 
