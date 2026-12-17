@@ -6,7 +6,8 @@
 //! 各平台的每用户目录约定由 dirs::data_local_dir 提供, 按平台各锁一条,
 //! 只读进程环境, 在对应平台上运行 (本机 macOS, CI 的 Linux 与 Windows)。
 //! 单实例基准路径按平台取: unix 跟数据根目录走, 没有根目录
-//! 时为空; Windows 保持固定名。
+//! 时为空; Windows 保持固定名。unix 的 socket 路径超过上限时改用临时目录下的短路径,
+//! 锁文件仍在数据根目录; 这几条用例的路径长短都与 TMPDIR 的长度无关。
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,10 @@ use std::path::{Path, PathBuf};
 use sleepy_app::desktop::platform::data_dir::{
     instance_base_path, resolve_data_root, DataDirInputs, DataPaths, PrepareError, APP_DIR_NAME,
     DATA_DIR_ENV, INSTANCE_SOCK_FILE,
+};
+#[cfg(unix)]
+use sleepy_app::desktop::platform::data_dir::{
+    socket_owner_ok, unix_instance_paths, SocketDirInputs, SOCKET_PATH_MAX,
 };
 
 /// 夹具: 临时目录下的绝对路径 (只拼路径, 不建目录)。
@@ -357,6 +362,194 @@ fn instance_base_path_follows_the_data_root_on_unix() {
 #[test]
 fn instance_base_path_is_none_without_a_data_root_on_unix() {
     assert_eq!(instance_base_path(None), None);
+}
+
+/// unix: 基准路径不超过上限时原样用, 锁文件取同名 .lock, 都在数据根目录, 不写提示。
+/// 根目录取 /tmp 下的短路径, 不随 TMPDIR 的长度变; 这一支只拼路径, 不碰文件系统。
+#[cfg(unix)]
+#[test]
+fn instance_paths_keep_a_short_base_in_the_data_root_on_unix() {
+    let root = Path::new("/tmp/sleepy-data-dir-short");
+    let base = root.join(INSTANCE_SOCK_FILE);
+    let env = SocketDirInputs {
+        private_dir: Some(PathBuf::from("/run/user/1000")),
+        uid: 1000,
+    };
+    let paths = unix_instance_paths(&base, &env).expect("短基准路径必有结果");
+    assert_eq!(paths.sock, base);
+    assert_eq!(paths.lock, root.join("sleepy_instance.lock"));
+    assert_eq!(paths.notice, None, "不改用短路径时不写提示");
+}
+
+/// 超长数据根目录: 在本用例的临时目录下建一层 120 字节的目录名, 不论 TMPDIR 多长,
+/// 基准路径都超过上限。
+#[cfg(unix)]
+fn overlong_root(scratch: &Scratch, fill: char) -> PathBuf {
+    let root = scratch.0.join(fill.to_string().repeat(120));
+    std::fs::create_dir_all(&root).expect("建超长数据根目录");
+    root
+}
+
+/// unix: 基准路径超过上限时, socket 改用每用户私有临时目录下的短路径, 不超上限, 两次解析
+/// 结果一致; 文件名是 sleepy- 加 16 位十六进制哈希, 私有目录下不带 uid; 锁文件仍在数据
+/// 根目录; 提示含原因、默认路径与实际路径。
+#[cfg(unix)]
+#[test]
+fn instance_paths_shorten_an_overlong_socket_path_on_unix() {
+    let scratch = Scratch::new("long-root");
+    let root = overlong_root(&scratch, 'd');
+    let base = root.join(INSTANCE_SOCK_FILE);
+    assert!(
+        base.as_os_str().len() > SOCKET_PATH_MAX,
+        "前提: 基准路径超过上限"
+    );
+    let env = SocketDirInputs {
+        private_dir: Some(PathBuf::from("/run/user/1000")),
+        uid: 1000,
+    };
+    let first = unix_instance_paths(&base, &env).expect("超长时必有短路径");
+    let second = unix_instance_paths(&base, &env).expect("超长时必有短路径");
+    assert_eq!(first, second, "两次解析必须一致");
+    assert!(
+        first.sock.as_os_str().len() <= SOCKET_PATH_MAX,
+        "socket 路径不超上限: {:?}",
+        first.sock
+    );
+    assert_eq!(
+        first.sock.parent(),
+        Some(Path::new("/run/user/1000")),
+        "先用每用户私有临时目录"
+    );
+    let name = first
+        .sock
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("文件名是 utf-8");
+    let hash = name
+        .strip_prefix("sleepy-")
+        .and_then(|rest| rest.strip_suffix(".sock"))
+        .expect("文件名形如 sleepy-<哈希>.sock");
+    assert!(
+        hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()),
+        "私有目录下文件名只含 16 位十六进制哈希: {name}"
+    );
+    assert_eq!(
+        first.lock,
+        root.join("sleepy_instance.lock"),
+        "锁文件仍在数据根目录"
+    );
+    let notice = first.notice.as_deref().expect("改用短路径时必有提示");
+    assert!(
+        notice.contains(&base.display().to_string()),
+        "提示含默认路径: {notice}"
+    );
+    assert!(
+        notice.contains(&first.sock.display().to_string()),
+        "提示含实际路径: {notice}"
+    );
+    assert!(
+        notice.contains(&SOCKET_PATH_MAX.to_string()),
+        "提示含原因 (路径上限): {notice}"
+    );
+}
+
+/// unix: 没有私有临时目录, 它不是绝对路径, 或它本身长到放不下时, 只能落到共享的 /tmp,
+/// 文件名带 uid。
+#[cfg(unix)]
+#[test]
+fn instance_paths_fall_back_to_shared_tmp_with_the_uid_on_unix() {
+    let scratch = Scratch::new("long-root-shared");
+    let root = overlong_root(&scratch, 'd');
+    let base = root.join(INSTANCE_SOCK_FILE);
+    let too_long = Path::new("/tmp").join("p".repeat(110));
+    for private_dir in [
+        None,
+        Some(PathBuf::from("relative-runtime")),
+        Some(too_long),
+    ] {
+        let env = SocketDirInputs {
+            private_dir: private_dir.clone(),
+            uid: 4242,
+        };
+        let paths = unix_instance_paths(&base, &env).expect("共享 /tmp 总放得下");
+        assert_eq!(
+            paths.sock.parent(),
+            Some(Path::new("/tmp")),
+            "私有目录 {private_dir:?} 不可用时落 /tmp"
+        );
+        let name = paths
+            .sock
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("文件名是 utf-8");
+        assert!(
+            name.starts_with("sleepy-4242-") && name.ends_with(".sock"),
+            "共享目录下文件名带 uid: {name}"
+        );
+        assert!(paths.sock.as_os_str().len() <= SOCKET_PATH_MAX);
+        assert_eq!(paths.lock, root.join("sleepy_instance.lock"));
+    }
+}
+
+/// unix: 文件名取数据根目录规范路径的哈希。经符号链接指到同一个根目录时算出同一个名字,
+/// 主、次实例换个写法也对得上; 不同的根目录算出不同的名字。
+#[cfg(unix)]
+#[test]
+fn instance_paths_hash_the_canonical_data_root_on_unix() {
+    let scratch = Scratch::new("long-root-canonical");
+    let root = overlong_root(&scratch, 'd');
+    let other = overlong_root(&scratch, 'e');
+    let link = scratch.0.join("l".repeat(120));
+    std::os::unix::fs::symlink(&root, &link).expect("建指向根目录的符号链接");
+    let env = SocketDirInputs {
+        private_dir: Some(PathBuf::from("/run/user/1000")),
+        uid: 1000,
+    };
+    let sock = |dir: &Path| {
+        unix_instance_paths(&dir.join(INSTANCE_SOCK_FILE), &env)
+            .expect("超长时必有短路径")
+            .sock
+    };
+    assert_eq!(sock(&link), sock(&root), "同一个根目录换个写法, 名字不变");
+    assert_ne!(sock(&other), sock(&root), "不同的根目录, 名字不同");
+}
+
+/// unix: 连接前核对 socket 属主: 不存在时可用 (首实例稍后自己建), 属主是当前用户时可用,
+/// 对不上时不可用。
+#[cfg(unix)]
+#[test]
+fn socket_owner_check_accepts_only_missing_or_own_files_on_unix() {
+    use std::os::unix::fs::MetadataExt;
+    let scratch = Scratch::new("socket-owner");
+    std::fs::create_dir_all(&scratch.0).expect("临时目录");
+    let uid = std::fs::metadata(&scratch.0).expect("临时目录元数据").uid();
+    let path = scratch.0.join("sleepy-owner.sock");
+    assert!(socket_owner_ok(&path, uid), "不存在时可用");
+    std::fs::write(&path, b"").expect("占位文件");
+    assert!(socket_owner_ok(&path, uid), "属主是当前用户时可用");
+    assert!(
+        !socket_owner_ok(&path, uid.wrapping_add(1)),
+        "属主对不上时不可用"
+    );
+}
+
+/// unix: 采集进程环境时 uid 取当前用户; 私有临时目录 macOS 取 TMPDIR, 其他 unix 取
+/// XDG_RUNTIME_DIR。只读进程环境。
+#[cfg(unix)]
+#[test]
+fn socket_dir_inputs_from_process_read_the_current_user_on_unix() {
+    use std::os::unix::fs::MetadataExt;
+    let scratch = Scratch::new("socket-env");
+    std::fs::create_dir_all(&scratch.0).expect("临时目录");
+    let uid = std::fs::metadata(&scratch.0).expect("临时目录元数据").uid();
+    let var = if cfg!(target_os = "macos") {
+        "TMPDIR"
+    } else {
+        "XDG_RUNTIME_DIR"
+    };
+    let inputs = SocketDirInputs::from_process();
+    assert_eq!(inputs.uid, uid, "uid 取当前用户");
+    assert_eq!(inputs.private_dir, std::env::var_os(var).map(PathBuf::from));
 }
 
 /// Windows: 互斥体与命名管道不落盘, 名字由固定的相对字符串

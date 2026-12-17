@@ -2,8 +2,9 @@
 //! 语义: 首实例拿锁成为 Primary 常驻; 二次启动拿锁失败 → Secondary,
 //! 经 IPC 通知 Primary 唤起主窗后自身退出。
 //! 真实实现在 platform/instance.rs: Windows 为命名互斥体加命名管道; unix (macOS 与
-//! Linux) 为 flock 锁文件加文件系统 unix socket, 两者都落数据根目录 (见
-//! data_dir::instance_base_path)。本模块的测试用内存替身, 不建真实 socket。
+//! Linux) 为 flock 锁文件加文件系统 unix socket。锁文件落数据根目录, socket 默认也在
+//! 那里, 路径超过上限时改用临时目录下的短路径 (见 data_dir::instance_base_path 与
+//! data_dir::unix_instance_paths)。本模块的测试用内存替身, 不建真实 socket。
 
 /// 平台锁/IPC 接缝。
 pub trait InstanceBackend {

@@ -209,12 +209,127 @@ impl std::error::Error for PrepareError {
 
 /// 单实例锁与唤起通道的基准路径, 按平台区分。unix 的锁文件与 socket 是
 /// 真实落盘的文件, 跟数据根目录走: 有根目录时取 [`DataPaths::instance_sock`], 没有时为空,
-/// 调用方据此不做单实例、走降级直启, 绝不退到当前工作目录。Windows 的互斥体与命名管道
-/// 不落盘, 名字由固定的相对字符串派生, 与工作目录和数据根目录都无关, 保持原样。
+/// 调用方据此不做单实例、走降级直启, 绝不退到当前工作目录; 基准路径放不下 socket 时的
+/// 短路径见 unix_instance_paths。Windows 的互斥体与命名管道不落盘, 名字由固定的相对
+/// 字符串派生, 与工作目录和数据根目录都无关, 保持原样。
 pub fn instance_base_path(data: Option<&DataPaths>) -> Option<PathBuf> {
     if cfg!(windows) {
         Some(PathBuf::from(INSTANCE_SOCK_FILE))
     } else {
         data.map(DataPaths::instance_sock)
+    }
+}
+
+/// unix 域 socket 路径的字节上限: sun_path 在 macOS 为 104 字节、Linux 为 108 字节, 都含
+/// 结尾的零字节。取较小的 103, 两个平台用同一条判断。
+#[cfg(unix)]
+pub const SOCKET_PATH_MAX: usize = 103;
+
+/// unix 单实例实际落盘的两个路径。
+#[cfg(unix)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstancePaths {
+    /// 锁文件, 恒为基准路径同名换 .lock, 在数据根目录。
+    pub lock: PathBuf,
+    /// 唤起 socket: 基准路径放得下时就是它; 放不下时为临时目录下的短路径。
+    pub sock: PathBuf,
+    /// 改用短路径时往 stderr 写的一行, 含原因与实际路径; 不改用时为空。
+    pub notice: Option<String>,
+}
+
+/// 选 socket 短路径时用到的进程环境, 由调用方注入; 选路径本身不读进程环境。
+#[cfg(unix)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SocketDirInputs {
+    /// 每用户私有的临时目录: macOS 取 TMPDIR (本身按用户隔离), 其他 unix 取
+    /// XDG_RUNTIME_DIR。
+    pub private_dir: Option<PathBuf>,
+    /// 当前用户的 uid: 只能落到共享的 /tmp 时写进文件名, 连接前也用它核对 socket 属主。
+    pub uid: u32,
+}
+
+#[cfg(unix)]
+impl SocketDirInputs {
+    /// 采集真实进程环境。只读。
+    pub fn from_process() -> Self {
+        let var = if cfg!(target_os = "macos") {
+            "TMPDIR"
+        } else {
+            "XDG_RUNTIME_DIR"
+        };
+        Self {
+            private_dir: std::env::var_os(var).map(PathBuf::from),
+            // SAFETY: getuid 只读本进程的实际用户 id, 总是成功, 没有内存安全前提。
+            uid: unsafe { libc::getuid() },
+        }
+    }
+}
+
+/// unix: 由单实例基准路径定出锁文件与 socket 的实际路径。基准路径不超过
+/// [`SOCKET_PATH_MAX`] 时原样用, 锁文件与 socket 都在数据根目录。超过时 socket 依次试每用户
+/// 私有临时目录与共享的 /tmp, 取第一个放得下的; 文件名取数据根目录规范路径的哈希, 主、次
+/// 实例对同一个根目录算出同一个名字; 落到 /tmp 时文件名带 uid。锁文件仍在数据根目录。
+/// 没有候选放得下时为空, 调用方不做单实例。
+#[cfg(unix)]
+pub fn unix_instance_paths(base: &Path, env: &SocketDirInputs) -> Option<InstancePaths> {
+    use std::os::unix::ffi::OsStrExt;
+    let lock = base.with_extension("lock");
+    if fits_socket(base) {
+        return Some(InstancePaths {
+            lock,
+            sock: base.to_path_buf(),
+            notice: None,
+        });
+    }
+    let root = base.parent()?;
+    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let hash = fnv1a64(canonical.as_os_str().as_bytes());
+    let private = env
+        .private_dir
+        .as_deref()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(format!("sleepy-{hash:016x}.sock")));
+    let shared = Path::new("/tmp").join(format!("sleepy-{}-{hash:016x}.sock", env.uid));
+    let sock = private
+        .into_iter()
+        .chain([shared])
+        .find(|path| fits_socket(path))?;
+    let notice = format!(
+        "sleepy: 单实例 socket 默认路径 {} 有 {} 字节, 超过 unix socket 路径上限 \
+         {SOCKET_PATH_MAX} 字节, 改用 {}",
+        base.display(),
+        base.as_os_str().as_bytes().len(),
+        sock.display()
+    );
+    Some(InstancePaths {
+        lock,
+        sock,
+        notice: Some(notice),
+    })
+}
+
+#[cfg(unix)]
+fn fits_socket(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().len() <= SOCKET_PATH_MAX
+}
+
+/// 64 位 FNV-1a。同一个规范路径在主、次实例里算出同一个值, 跨构建与版本也稳定; 标准库的
+/// DefaultHasher 不保证跨版本一致。
+#[cfg(unix)]
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// unix: 连接前核对 socket 的属主。还不存在 (首实例稍后自己建) 或属主是当前用户时可用;
+/// 别的用户在共享目录里放了同名文件时不可用, 调用方不做单实例。
+#[cfg(unix)]
+pub fn socket_owner_ok(path: &Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.uid() == uid,
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
     }
 }

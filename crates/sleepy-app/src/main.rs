@@ -222,20 +222,56 @@ fn main() -> eframe::Result {
 
 /// 单实例启动判定(host-runtime 义务 2)。锁与唤起通道的基准路径由
 /// data_dir::instance_base_path 给出, 按平台区分: unix 锁文件与 socket 落数据
-/// 根目录, 没有根目录时不做单实例; Windows 互斥体与命名管道名不落盘, 保持原样。
-/// 为空表示降级单进程直启: 没有基准路径, 或锁与通道都不可用(不崩启动)。
+/// 根目录, 没有根目录时不做单实例, socket 路径超过上限时改用短路径(见
+/// instance_backend); Windows 互斥体与命名管道名不落盘, 保持原样。
+/// 为空表示降级单进程直启: 没有基准路径, socket 属主对不上, 或锁与通道都不可用(不崩启动)。
 fn launch_single_instance(
     data: Option<&DataPaths>,
 ) -> Option<(
     std::sync::Arc<sleepy_app::desktop::platform::instance::LocalInstanceBackend>,
     sleepy_app::desktop::single_instance::InstanceLaunch,
 )> {
-    let sock = instance_base_path(data)?;
-    let backend = std::sync::Arc::new(
-        sleepy_app::desktop::platform::instance::LocalInstanceBackend::new(sock),
-    );
+    let base = instance_base_path(data)?;
+    let backend = std::sync::Arc::new(instance_backend(base)?);
     let launch = sleepy_app::desktop::single_instance::launch_instance(backend.as_ref()).ok()?;
     Some((backend, launch))
+}
+
+/// unix: 由基准路径定出锁文件与 socket 的实际路径(data_dir::unix_instance_paths)。socket
+/// 改用短路径时往 stderr 写一行原因与实际路径; 连接前核对 socket 属主, 不是当前用户时
+/// 不做单实例, 同样写一行。锁文件始终在数据根目录。
+#[cfg(unix)]
+fn instance_backend(
+    base: std::path::PathBuf,
+) -> Option<sleepy_app::desktop::platform::instance::LocalInstanceBackend> {
+    use sleepy_app::desktop::platform::data_dir::{
+        socket_owner_ok, unix_instance_paths, SocketDirInputs,
+    };
+    let env = SocketDirInputs::from_process();
+    let paths = unix_instance_paths(&base, &env)?;
+    if let Some(notice) = &paths.notice {
+        eprintln!("{notice}");
+    }
+    if !socket_owner_ok(&paths.sock, env.uid) {
+        eprintln!(
+            "sleepy: 单实例 socket {} 的属主不是当前用户, 不做单实例, 降级单进程直启",
+            paths.sock.display()
+        );
+        return None;
+    }
+    Some(
+        sleepy_app::desktop::platform::instance::LocalInstanceBackend::with_paths(
+            paths.lock, paths.sock,
+        ),
+    )
+}
+
+/// Windows: 互斥体与命名管道名由基准路径派生, 不落盘, 没有路径长度问题。
+#[cfg(windows)]
+fn instance_backend(
+    base: std::path::PathBuf,
+) -> Option<sleepy_app::desktop::platform::instance::LocalInstanceBackend> {
+    Some(sleepy_app::desktop::platform::instance::LocalInstanceBackend::new(base))
 }
 
 /// 子页身份栈 (本地持有): TabSessionState 只有 Subpage 路由标志,
@@ -7007,10 +7043,15 @@ struct TestDataDir(DataPaths);
 #[cfg(test)]
 impl TestDataDir {
     fn new() -> Self {
+        Self::under(&std::env::temp_dir())
+    }
+
+    /// 在指定的绝对目录下建临时数据根目录。单实例用例放在 /tmp 下, socket 路径远低于
+    /// 上限, 不随 TMPDIR 的长度变。
+    fn under(base: &std::path::Path) -> Self {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let root =
-            std::env::temp_dir().join(format!("sleepy-app-test-data-{}-{n}", std::process::id()));
+        let root = base.join(format!("sleepy-app-test-data-{}-{n}", std::process::id()));
         let paths = DataPaths::at(root).expect("临时目录是绝对路径");
         paths.ensure_root().expect("建临时数据根目录");
         Self(paths)
@@ -7035,7 +7076,8 @@ mod data_dir_wiring {
     //! sleepy.db、sleepy_prefs.json、sleepy_webdav.json 不被新建、不被改动。
     //! crate 目录里可能留有旧版本建出的库文件, 所以按新建或改动判定, 不按是否存在判定。
     //! 单实例: 经生产入口 launch_single_instance 拿锁之后, unix
-    //! 锁文件与唤起 socket 只出现在数据根目录; 没有根目录时不做单实例; 两种情形下 crate
+    //! 锁文件与唤起 socket 只出现在数据根目录; 数据根目录太长、socket 放不下时 socket 改用
+    //! 短路径, 锁文件仍在根目录; 没有根目录时不做单实例; 这些情形下 crate
     //! 目录与当前工作目录里的同名文件都不被新建或改动。
 
     use super::*;
@@ -7112,13 +7154,19 @@ mod data_dir_wiring {
     #[cfg(unix)]
     #[test]
     fn single_instance_lock_and_socket_live_only_under_the_data_root() {
+        use sleepy_app::desktop::platform::data_dir::SOCKET_PATH_MAX;
         use sleepy_app::desktop::single_instance::InstanceLaunch;
         let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let cwd = std::env::current_dir().expect("当前工作目录");
         let before = (instance_stamp(crate_dir), instance_stamp(&cwd));
-        let data = TestDataDir::new();
+        // 根目录放在 /tmp 下, socket 路径远低于上限, 用例不随 TMPDIR 的长度变。
+        let data = TestDataDir::under(std::path::Path::new("/tmp"));
         let lock = data.paths().root().join("sleepy_instance.lock");
         let sock = data.paths().root().join("sleepy_instance.sock");
+        assert!(
+            sock.as_os_str().len() <= SOCKET_PATH_MAX,
+            "前提: 默认 socket 路径在上限以内 {sock:?}"
+        );
         let (primary, launch) =
             launch_single_instance(Some(data.paths())).expect("有数据根目录时做单实例");
         assert_eq!(launch, InstanceLaunch::Primary, "首次启动拿锁成为首实例");
@@ -7146,6 +7194,61 @@ mod data_dir_wiring {
         assert!(
             launch_single_instance(None).is_none(),
             "没有数据根目录时不做单实例, 走降级直启"
+        );
+        assert_eq!(
+            (instance_stamp(crate_dir), instance_stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的单实例文件不得被新建或改动"
+        );
+    }
+
+    /// 数据根目录太长、socket 放不下时: 锁文件仍在数据根目录, socket 改用不超上限的短路径,
+    /// 首实例与二次启动算出同一个短路径, 默认位置不建 socket, 释放后两者都被摘除。
+    #[cfg(unix)]
+    #[test]
+    fn single_instance_uses_a_short_socket_path_when_the_data_root_is_too_long() {
+        use sleepy_app::desktop::platform::data_dir::{
+            unix_instance_paths, SocketDirInputs, SOCKET_PATH_MAX,
+        };
+        use sleepy_app::desktop::single_instance::InstanceLaunch;
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (instance_stamp(crate_dir), instance_stamp(&cwd));
+        let holder = TestDataDir::new();
+        let long = DataPaths::at(holder.paths().root().join("d".repeat(120))).expect("绝对路径");
+        long.ensure_root().expect("建超长数据根目录");
+        let base = instance_base_path(Some(&long)).expect("有数据根目录时必有基准路径");
+        assert!(
+            base.as_os_str().len() > SOCKET_PATH_MAX,
+            "前提: 默认 socket 路径超过上限 {base:?}"
+        );
+        let expected =
+            unix_instance_paths(&base, &SocketDirInputs::from_process()).expect("必有短路径");
+        assert!(
+            expected.sock.as_os_str().len() <= SOCKET_PATH_MAX,
+            "socket 改用的短路径不超上限 {:?}",
+            expected.sock
+        );
+        let lock = long.root().join("sleepy_instance.lock");
+        let launched = launch_single_instance(Some(&long));
+        assert!(launched.is_some(), "socket 改用短路径后仍做单实例");
+        let (primary, launch) = launched.expect("上一条已断言不为空");
+        assert_eq!(launch, InstanceLaunch::Primary, "首次启动拿锁成为首实例");
+        assert!(lock.is_file(), "锁文件仍在数据根目录 {lock:?}");
+        assert!(
+            is_socket(&expected.sock),
+            "唤起 socket 在短路径 {:?}",
+            expected.sock
+        );
+        assert!(!is_socket(&base), "默认位置不建 socket {base:?}");
+        let (_secondary, again) =
+            launch_single_instance(Some(&long)).expect("二次启动经同一个短路径通知首实例");
+        assert_eq!(again, InstanceLaunch::Secondary, "二次启动成为 Secondary");
+        InstanceLaunch::Primary.release(primary.as_ref());
+        assert!(!lock.exists(), "首实例释放后锁文件被摘除");
+        assert!(
+            !is_socket(&expected.sock),
+            "首实例释放后短路径 socket 被摘除"
         );
         assert_eq!(
             (instance_stamp(crate_dir), instance_stamp(&cwd)),

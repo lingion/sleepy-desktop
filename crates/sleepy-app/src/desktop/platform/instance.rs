@@ -15,7 +15,8 @@ mod unix_impl {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    /// 锁 + 唤起通道。锁文件 flock LOCK_EX|LOCK_NB; socket 路径 = 锁路径。
+    /// 锁 + 唤起通道。锁文件 flock LOCK_EX|LOCK_NB; new 让锁文件取 socket 同名换 .lock,
+    /// with_paths 把两者分开指定。
     pub struct LocalInstanceBackend {
         lock_path: PathBuf,
         sock_path: PathBuf,
@@ -27,6 +28,12 @@ mod unix_impl {
     impl LocalInstanceBackend {
         pub fn new(sock_path: PathBuf) -> Self {
             let lock_path = sock_path.with_extension("lock");
+            Self::with_paths(lock_path, sock_path)
+        }
+
+        /// 锁文件与 socket 分开指定: socket 路径超过 unix 上限时宿主改用短路径, 锁文件仍留在
+        /// 数据根目录 (见 data_dir::unix_instance_paths)。
+        pub fn with_paths(lock_path: PathBuf, sock_path: PathBuf) -> Self {
             Self {
                 lock_path,
                 sock_path,
