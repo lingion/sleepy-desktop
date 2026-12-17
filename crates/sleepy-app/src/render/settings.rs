@@ -982,6 +982,71 @@ fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str)
     response.clicked()
 }
 
+/// 提醒页卡片之间的间距(SettingsLayout.cardGap = Spacing.sm = 12)。
+const REMINDER_CARD_GAP_DP: f32 = 12.0;
+/// ReminderCard 内边距与圆角(ReminderScreen.kt:1476-1481: SleepyTheme.shapes.large = 16, padding 16)。
+const REMINDER_CARD_PADDING_DP: i8 = 16;
+const REMINDER_CARD_RADIUS_DP: u8 = 16;
+/// IconBox: 36dp 方盒(shapes.small = 8)内 20dp 图标(ReminderScreen.kt:1494-1506)。
+const REMINDER_ICON_BOX_DP: f32 = 36.0;
+const REMINDER_ICON_DP: f32 = 20.0;
+const REMINDER_ICON_BOX_RADIUS_DP: u8 = 8;
+
+/// 提醒总开关卡片(ReminderScreen.kt:592-627): ReminderCard 容器内一行, 前导 IconBox(通知图标),
+/// 中间标题(titleSmall SemiBold)加副标题(bodySmall onSurfaceVariant, 间隔 descriptionGap 4),
+/// 行尾 Switch; 行上下各 4dp。
+fn reminder_master_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    title: &str,
+    master: &mut bool,
+) {
+    let outer_w = ui.available_width();
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(egui::CornerRadius::same(REMINDER_CARD_RADIUS_DP))
+        .inner_margin(egui::Margin::same(REMINDER_CARD_PADDING_DP))
+        .show(ui, |ui| {
+            ui.set_width(outer_w - 2.0 * f32::from(REMINDER_CARD_PADDING_DP));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let (box_rect, _) = ui.allocate_exact_size(
+                    egui::vec2(REMINDER_ICON_BOX_DP, REMINDER_ICON_BOX_DP),
+                    egui::Sense::hover(),
+                );
+                ui.painter().rect_filled(
+                    box_rect,
+                    egui::CornerRadius::same(REMINDER_ICON_BOX_RADIUS_DP),
+                    scheme.primary_container,
+                );
+                paint_icon(
+                    ui.painter(),
+                    &crate::render::icons::NOTIFICATIONS_OUTLINED,
+                    egui::Rect::from_center_size(
+                        box_rect.center(),
+                        egui::vec2(REMINDER_ICON_DP, REMINDER_ICON_DP),
+                    ),
+                    scheme.on_primary_container,
+                );
+                ui.add_space(CONTROL_GAP_DP);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                    styled_bold_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
+                    styled_label(
+                        ui,
+                        "reminder_master_sub",
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    material_switch(ui, scheme, master);
+                });
+            });
+            ui.add_space(4.0);
+        });
+}
+
 /// 提醒页行序消费(reminder_page_rows 单点): 卡片标题按 key 画, 开关状态回传宿主。
 pub fn show_reminder_page(
     ui: &mut egui::Ui,
@@ -996,16 +1061,13 @@ pub fn show_reminder_page(
     for row in reminder_page_rows(gates, attention) {
         match row.kind {
             ReminderPageRowKind::MasterCard => {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(list_row_min_height(style, false));
-                    styled_label(ui, row.key, TypeToken::BodyMedium, scheme.on_surface);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        material_switch(ui, scheme, master);
-                    });
-                });
+                reminder_master_card(ui, scheme, row.key, master);
+                ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::AttentionBanner => {
-                styled_label(ui, row.key, TypeToken::BodySmall, scheme.error);
+                // 安卓点击滚动到页底(ReminderScreen.kt:633-641), 桌面页没有该滚动目标, 不上报点击。
+                tonal_action_button(ui, scheme, row.key);
+                ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
                 if show_settings_row(

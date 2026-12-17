@@ -721,6 +721,7 @@ fn zh_table(key: &str) -> &str {
         "reminder_date_rules_transfer_holiday" => "调休放假日提醒",
         "reminder_fluid_fields" => "胶囊主显示内容",
         "reminder_fluid_test_button" => "流体云测试",
+        "reminder_master_sub" => "允许 Sleepy 发送课程通知",
         "reminder_master_title" => "开启提醒",
         "reminder_mode_label" => "提醒形态",
         "reminder_tomorrow_preview" => "示例：明日 16 号 您有 3 节课 第一节课 高等数学 于 08:00 在 教学楼A101 上课",
