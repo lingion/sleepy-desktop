@@ -419,7 +419,7 @@ fn today_card(
         .corner_radius(corner)
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
-            // 2a: 根 Row 是 Modifier.fillMaxWidth()(TodayScreen.kt:583-585), 卡宽永远
+            // 根 Row 是 Modifier.fillMaxWidth()(TodayScreen.kt:583-585), 卡宽永远
             // 等于所在列宽(单栏、双栏右栏与冲突分栏的栏), 不随课名长短收缩;
             // egui Frame 默认按内容收缩, 这里把内容最小宽设为可用宽。
             ui.set_min_width(ui.available_width());

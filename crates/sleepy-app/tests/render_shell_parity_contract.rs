@@ -1,5 +1,5 @@
 //! 金像移植偏差修复 S 路(shell 范围)契约: 管理页、今日页、我的页。
-//! 依据 task-golden-triage-shell-report.md 子问题 1a 到 3c, 安卓基线 v1.1.0。
+//! 依据安卓基线 v1.1.0。
 //! 全部为纯 CPU 无头 egui Context 单帧, 断言输出形状几何, 不出图、不碰 GPU。
 
 use egui::epaint::ClippedShape;
@@ -100,7 +100,7 @@ fn dual_right_pane() -> Rect {
     )
 }
 
-// ==================== 1a、1b、1c 管理页 ====================
+// ==================== 管理页 ====================
 
 mod manage_page {
     use super::*;
@@ -127,7 +127,7 @@ mod manage_page {
         })
     }
 
-    /// 1a、1c: ManagementPage.kt:77-82 LazyColumn contentPadding 四边 16。
+    /// ManagementPage.kt:77-82 LazyColumn contentPadding 四边 16。
     /// 不变量: 标题左缘永远等于容器左缘加 16, 顶缘等于容器顶加 16;
     /// 单栏与双栏右栏每次用同一组边距。
     #[test]
@@ -150,7 +150,7 @@ mod manage_page {
         }
     }
 
-    /// 1b、1c: ManagementPage.kt:93-97 与 :188-196 每张卡 fillMaxWidth。
+    /// ManagementPage.kt:93-97 与 :188-196 每张卡 fillMaxWidth。
     /// 不变量: 每张卡左缘永远是容器左缘加 16, 右缘是容器右缘减 16,
     /// 宽度不随表名长短变化, 容器变宽时同步变宽。
     #[test]
@@ -176,7 +176,7 @@ mod manage_page {
         }
     }
 
-    /// 1c 宿主级: 1280 乘 800 双栏右栏内标题左缘为 718(702 加 16)。
+    /// 宿主级: 1280 乘 800 双栏右栏内标题左缘为 718(702 加 16)。
     #[test]
     fn manage_title_in_dual_right_pane_starts_at_718() {
         let pane = dual_right_pane();
@@ -186,7 +186,7 @@ mod manage_page {
         assert!((title.left() - 718.0).abs() < 0.5, "标题 {:?}", title);
     }
 
-    // ---- 附带发现(控制器裁决随 1a、1b 入修), 依据安卓 ManagementPage.kt 经典分支 ----
+    // ---- 其余细节, 依据安卓 ManagementPage.kt 经典分支 ----
 
     use sleepy_app::render::pages::{
         MANAGE_ADD_TABLE, MANAGE_ADD_TABLE_SUB, MANAGE_EXPORT, MANAGE_EXPORT_SUB,
@@ -539,7 +539,7 @@ mod manage_page {
     }
 }
 
-// ==================== 2a 今日页课程卡宽度与 2b 分段标题 ====================
+// ==================== 今日页课程卡宽度与分段标题 ====================
 
 mod today_page {
     use super::*;
@@ -624,7 +624,7 @@ mod today_page {
         ]
     }
 
-    /// 2a: TodayScreen.kt:583-589 TodayCourseCard 根 Row 用 Modifier.fillMaxWidth(),
+    /// TodayScreen.kt:583-589 TodayCourseCard 根 Row 用 Modifier.fillMaxWidth(),
     /// :614 课名列 Column(Modifier.weight(1f)); 单栏外层 :115-122 LazyColumn
     /// contentPadding 16, 双栏右栏 CompactTodayPane :271-276 水平 16, 同一个卡片组件。
     /// 不变量: 每张卡左缘永远是容器左缘加 16, 右缘永远是容器右缘减 16,
@@ -649,7 +649,7 @@ mod today_page {
         }
     }
 
-    /// 2a 冲突分栏: TodayScreen.kt:169-172(双栏右栏 :314-320 同构)是
+    /// 冲突分栏: TodayScreen.kt:169-172(双栏右栏 :314-320 同构)是
     /// Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(laneGap = 6.dp)),
     /// 第二栏起先放一条 0.5dp 细竖线(:175-185, 右栏 :326-327), 每栏是
     /// Column(Modifier.weight(1f))(:187-188, 右栏 :335), 栏内仍是 fillMaxWidth 的
@@ -752,9 +752,9 @@ mod today_page {
         );
     }
 
-    // ---------- 2b 今日页分段标题 ----------
+    // ---------- 今日页分段标题 ----------
 
-    /// 2b: TodayScreen.kt:149-151(双栏右栏 CompactTodayPane :298-301 同构)SectionHead 的标题是
+    /// TodayScreen.kt:149-151(双栏右栏 CompactTodayPane :298-301 同构)SectionHead 的标题是
     /// stringResource(if (showingNearestBusyDay) R.string.schedule_nearest_busy_day
     /// else R.string.widget_today_label)(:150, 右栏 :299)。金像夹具语言 zh-CN(targets.rs:733),
     /// 解析到 values-zh-rCN: strings.xml:3 widget_today_label 为「今日课程」, :52
@@ -776,7 +776,7 @@ mod today_page {
         assert_eq!(nearest, "最近有课的一天");
     }
 
-    /// 2b 画面: 单栏与双栏右栏都把分段标题画成资源表文案, 右侧仍是 n_periods(:151)「2 节课」。
+    /// 画面: 单栏与双栏右栏都把分段标题画成资源表文案, 右侧仍是 n_periods(:151)「2 节课」。
     /// 不变量: 两种容器画出的标题永远相同, 都等于 widget_today_label 的 zh-CN 文案;
     /// 修复前两种容器画的都是默认目录的回退文案。
     #[test]
@@ -800,7 +800,7 @@ mod today_page {
         }
     }
 
-    /// 2b 源码扫描: 今日页模型不再内联 values 默认目录的回退文案(values/strings.xml:8)。
+    /// 源码扫描: 今日页模型不再内联 values 默认目录的回退文案(values/strings.xml:8)。
     #[test]
     fn today_model_source_does_not_inline_fallback_directory_label() {
         let src = include_str!("../src/screens/today/model.rs");
@@ -811,7 +811,7 @@ mod today_page {
     }
 }
 
-// ==================== 3b 我的页入口图标 ====================
+// ==================== 我的页入口图标 ====================
 
 mod mine_page {
     use super::*;
@@ -899,7 +899,7 @@ mod mine_page {
             .collect()
     }
 
-    /// 3b 盒装前导: MineScreen.kt:336-349 非 isGlasmioSettings 时前导是 36dp、shapes.medium 的
+    /// 盒装前导: MineScreen.kt:336-349 非 isGlasmioSettings 时前导是 36dp、shapes.medium 的
     /// primaryContainer 盒, 盒内 20dp onPrimaryContainer 图标; 图标变体按 isLiquidGlass
     /// (:167-238), 所以液态玻璃而没有玻璃宿主时是盒装 Filled。
     /// 不变量: 八个入口自上而下, 每个盒中心永远画着该入口声明的图标; 修复前盒内是实心圆角方块。
@@ -925,7 +925,7 @@ mod mine_page {
         }
     }
 
-    /// 3b 裸图标前导: MineScreen.kt:328-334 isGlasmioSettings 时前导是 22dp primary 图标,
+    /// 裸图标前导: MineScreen.kt:328-334 isGlasmioSettings 时前导是 22dp primary 图标,
     /// 变体 Filled。不变量: 八个入口的图标各画一次, 自上而下顺序与安卓声明一致;
     /// 修复前是 primary 实心圆点。
     #[test]
@@ -941,7 +941,7 @@ mod mine_page {
         }
     }
 
-    // ---------- 我的页 disclosure 箭头(与 3b 同一个行绘制函数) ----------
+    // ---------- 我的页 disclosure 箭头(与入口图标同一个行绘制函数) ----------
 
     /// 箭头着色。经典: SettingsLayout.kt:441 secondaryContentColor().copy(alpha = Alpha.inactive),
     /// secondaryContentColor 是 onSurfaceVariant(:127), Alpha.inactive 是 0.6(Theme.kt:395)。
@@ -958,8 +958,8 @@ mod mine_page {
     /// 画 Icons.AutoMirrored.Rounded.KeyboardArrowRight, 20dp; 行纵向居中(:408)。
     /// 不变量: 八个入口每行永远恰有一个 20dp 圆角箭头, 与该行前导盒在同一水平中线上, 八个箭头
     /// 右对齐在同一列, 且在前导盒右侧、卡片右缘(412 宽单栏为 396)之内; 修复前每行是一条 1px
-    /// 竖线, 一个箭头图形都没有。同列断言 3b 时因箭头逐行右移(经典 x 从 420 到 588)暂时删掉,
-    /// 3a 修完补回。箭头到卡片右缘的距离由 mine_entry_rows_pad_like_android_settings_rows 锁。
+    /// 竖线, 一个箭头图形都没有。同列断言防的是箭头逐行右移(曾实测经典 x 从 420 到 588)。
+    /// 箭头到卡片右缘的距离由 mine_entry_rows_pad_like_android_settings_rows 锁。
     #[test]
     fn boxed_mine_entries_draw_rounded_keyboard_arrow_disclosure() {
         let scheme = light_scheme();
@@ -1005,8 +1005,8 @@ mod mine_page {
     /// KeyboardArrowRight 图形画满 22 见方代替, 尺寸与着色照安卓。
     /// 不变量: 八个入口每行永远恰有一个 22 见方箭头, 与该行裸图标在同一水平中线上, 且在裸图标
     /// 右侧, 八个箭头在同一列, 字形在卡片右缘(396)之内; 修复前每行是一条 1px 竖线。
-    /// 同列断言 3a 时没有补回: 当时行尾留白随描述变化(有描述 12、无描述 8)。摘要改传 detail、
-    /// 行尾留白改为安卓外层水平内边距 16(SettingsLayout.kt:482)之后补回。
+    /// 同列的前提: 摘要传 detail, 行尾留白一律是安卓外层水平内边距 16(SettingsLayout.kt:482);
+    /// 留白随描述变化(有描述 12、无描述 8)时箭头就不在同一列。
     #[test]
     fn glasmio_mine_entries_draw_chevron_disclosure_in_tertiary_content() {
         let scheme = light_scheme();
@@ -1046,9 +1046,9 @@ mod mine_page {
         }
     }
 
-    // ---------- 3a 设置行不越出卡片 ----------
+    // ---------- 设置行不越出卡片 ----------
 
-    /// 3a 卡片左右边距: 页面 LazyColumn 的 contentPadding 左右为 SettingsLayout.pageInset 16
+    /// 卡片左右边距: 页面 LazyColumn 的 contentPadding 左右为 SettingsLayout.pageInset 16
     /// (MineScreen.kt:121-123); 统计卡是 fillMaxWidth 的 Row(:262-264), 分组卡与关于卡里的
     /// SettingsListRow 也是 fillMaxWidth(SettingsLayout.kt:391、:398-400)。
     /// 不变量: 412 宽单栏里统计卡、三个分组卡和关于卡永远都是 x 16 到 396, 不随行数和风格变化;
@@ -1075,7 +1075,7 @@ mod mine_page {
         }
     }
 
-    // ---------- 3a 统计卡 ----------
+    // ---------- 统计卡 ----------
 
     /// 统计卡三列的数值与标签。数值取互不相同的 2、10、1, 便于按文字找到每一列。
     const STAT_VALUES: [&str; 3] = ["2", "10", "1"];
@@ -1137,7 +1137,7 @@ mod mine_page {
         )
     }
 
-    /// 3a 统计卡纵向: MineScreen.kt:262-270 StatsCard 是 Row(verticalAlignment =
+    /// 统计卡纵向: MineScreen.kt:262-270 StatsCard 是 Row(verticalAlignment =
     /// Alignment.CenterVertically), padding(vertical = Spacing.md 16); 子项依次为 StatItem、
     /// VerticalDivider(36 高)、StatItem、VerticalDivider、StatItem(:271-285)。StatItem(:290-310)
     /// 是数值 headlineSmall 与标签 labelMedium 的 Column, spacedBy(Spacing.xxs 4),
@@ -1193,7 +1193,7 @@ mod mine_page {
         }
     }
 
-    /// 3a 统计卡横向: StatsCard(MineScreen.kt:262-268)是 fillMaxWidth 的 Row,
+    /// 统计卡横向: StatsCard(MineScreen.kt:262-268)是 fillMaxWidth 的 Row,
     /// padding(horizontal = Spacing.xs 8)(Theme.kt:410), horizontalArrangement =
     /// Arrangement.SpaceEvenly; 页面 LazyColumn 的 contentPadding 左右为 SettingsLayout.pageInset 16
     /// (:121-123)。SpaceEvenly 把行内剩余宽平均分成子项数加一份, 放在首个子项之前、相邻子项之间
@@ -1246,7 +1246,7 @@ mod mine_page {
         }
     }
 
-    // ---------- 3c 设置行纵向居中 ----------
+    // ---------- 设置行纵向居中 ----------
 
     /// 前导图形中心: 盒装风格是盒中心的 20dp onPrimaryContainer 图标(MineScreen.kt:343-348),
     /// glasmio 是 22dp primary 裸图标(:328-334)。icon 在页面上只画一次, 用它认出所在行。
@@ -1288,7 +1288,7 @@ mod mine_page {
         arrows
     }
 
-    /// 3c 我的页没有摘要的入口。经典 SettingsListRow 是 Row(verticalAlignment =
+    /// 我的页没有摘要的入口。经典 SettingsListRow 是 Row(verticalAlignment =
     /// Alignment.CenterVertically)(SettingsLayout.kt:398-410), 标题在 Column(weight 1f)里
     /// (:412-428); glasmio 委托 SettingsPreferenceEntry(:349-389), 外层 Row 与内层 Row 都是
     /// CenterVertically(:470-471、:488-496)。两支都是子项量完后整行统一纵向居中。
@@ -1327,7 +1327,7 @@ mod mine_page {
         );
     }
 
-    /// 3c 设置行各种形态。依据同上: 经典 SettingsLayout.kt:398-428, glasmio :466-514。
+    /// 设置行各种形态。依据同上: 经典 SettingsLayout.kt:398-428, glasmio :466-514。
     /// 不变量: 无前导无描述、无前导有描述、有前导三行描述、有前导无描述四种行, 三种风格下文字列
     /// (标题顶到描述底)、前导图形、箭头的纵向中线永远两两重合; 三行描述让文字列高过最小行高,
     /// 行被文字撑高时三者仍在同一中线。修复前无描述行的标题比箭头高约 16; 三行描述行的前导按
