@@ -297,6 +297,12 @@ pub fn conflicts(a: &Course, b: &Course, time_json: &str) -> bool {
     }
     match (interval(a, time_json), interval(b, time_json)) {
         (Some((as_, ae)), Some((bs, be))) => as_ < be && bs < ae,
+        // 基线 CourseImportPolicy.kt:35 原样是这个式子。clippy 建议把 x <= y + s - 1
+        // 改成 x < y + s, 两种写法只在 y + s 恰为 i32::MIN 时结果不同: 原式再减 1 会溢出,
+        // dev 构建开着溢出检查, 会在这里 panic; release 构建不开溢出检查, 回绕成 i32::MAX,
+        // 判断为真, 和 Kotlin 回绕的结果一致; 改后的式子判断为假。start_node、step 来自各家
+        // 解析器和数据库, 证明不了碰不到这个边界, 所以保留原式。
+        #[allow(clippy::int_plus_one)]
         _ => a.start_node <= b.start_node + b.step - 1 && b.start_node <= a.start_node + a.step - 1,
     }
 }
