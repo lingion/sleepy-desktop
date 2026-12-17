@@ -701,10 +701,10 @@ mod week_view_page_fix {
             }),
             "今日胶囊 primaryContainer"
         );
-        // 日卡头部带今天后缀(:2331)。
+        // 日卡头部带今天后缀(:2331); 后缀按 aapt2 处理后取值, 无前导空格。
         assert!(
             out.shapes.iter().any(|s| match &s.shape {
-                Shape::Text(t) => t.galley.job.text == "周一 · 今天",
+                Shape::Text(t) => t.galley.job.text == "周一· 今天",
                 _ => false,
             }),
             "日头今天后缀"

@@ -44,10 +44,13 @@ fn four_desktop_keys_zh_unchanged_single_point() {
 fn en_absent_key_falls_back_to_zh_single_point_no_bare_keys() {
     // 英文表未覆盖的基线键回落中文单点, 禁裸键上屏。
     assert_eq!(
-        resolve_string_locale("settings_language", "en"),
-        "语言 / Language"
+        resolve_string_locale("edit_policy_none", "en"),
+        "不更改作息表"
     );
-    assert_eq!(resolve_string_locale("today_today", "en"), "今天");
+    assert_eq!(
+        resolve_string_locale("about_external_links", "en"),
+        "外部链接"
+    );
 }
 
 #[test]
@@ -65,7 +68,7 @@ fn en_locale_variants_and_aliases_share_canonical_layer() {
     );
     assert_eq!(
         resolve_string_locale("widget_edit_wide_grid", "en"),
-        resolve_string("widget_wide_grid_preview")
+        resolve_string_locale("widget_wide_grid_preview", "en")
     );
 }
 #[test]
@@ -96,10 +99,7 @@ fn week_card_strings_zh_rcn_and_en_verbatim() {
         "%1$d courses"
     );
     assert_eq!(resolve_string_locale("today_suffix", "en"), "· Today");
-    assert_eq!(
-        resolve_string_locale("no_course_today", "en"),
-        "· No class"
-    );
+    assert_eq!(resolve_string_locale("no_course_today", "en"), "· No class");
 }
 
 #[test]
