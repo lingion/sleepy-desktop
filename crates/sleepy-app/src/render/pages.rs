@@ -614,7 +614,13 @@ pub fn show_schedule_page(
     let width = ui.available_width() - 2.0 * pad;
     let height = ui.available_height() - 2.0 * pad;
     let day_w = column_width_dp(width, time_w, gap_w, visible_days.len());
-    let band_total = band * break_rows.len() as f32;
+    // 拟合行高只扣行间的带(基线 CourseTableView.kt:415-416 mealBandCount 只数
+    // it + 1 < renderSlots.size 的锚): 锚在最后一个可见行之后时不放带, 也不占高度。
+    let band_rows = break_rows
+        .iter()
+        .filter(|&&row| row + 1 < visible.slots.len())
+        .count();
+    let band_total = band * band_rows as f32;
     let avail = crate::screens::schedule::grid::available_grid_height_dp(
         height,
         head_h + gap_h,

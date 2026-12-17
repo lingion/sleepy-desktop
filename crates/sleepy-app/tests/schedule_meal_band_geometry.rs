@@ -306,3 +306,35 @@ fn course_cards_span_natural_rows_without_bands() {
         failures.join("\n")
     );
 }
+
+/// 不变量四(:415-417 拟合行高只扣行间的带): 拟合行高不触钳时, 最后一个可见行的行底在出厂与
+/// 留白打开两种环境下相同(容差 0.5): 行间的带由各行分摊, 最后一个可见行之后的锚不放带、不占
+/// 高度。末行之后的锚也计入带总厚即变红(留白打开时网格底部空出一个带厚)。
+#[test]
+fn fitted_grid_bottom_ignores_anchor_after_last_row() {
+    let factory = paint_schedule(&factory_env());
+    let spacing_on = paint_schedule(&spacing_on_env());
+    let rows = spacing_on.snapshot.visible_nodes.len();
+    // 前提: 两帧拟合行高都不触 36 到 56 的钳; 最后一个可见行(第 8 节)之后确有晚饭锚。
+    for (label, snap) in [
+        ("出厂", &factory.snapshot),
+        ("留白打开", &spacing_on.snapshot),
+    ] {
+        assert!(
+            snap.row_h > 36.5 && snap.row_h < 55.5,
+            "{label}: 拟合行高 {} 触钳",
+            snap.row_h
+        );
+    }
+    let g = &spacing_on.snapshot.geometry;
+    assert!(
+        g.crossed_breaks(rows as f32) > g.crossed_breaks((rows - 1) as f32),
+        "最后一个可见行之后应有晚饭锚"
+    );
+    let factory_bottom = row_span(&factory.snapshot, rows - 1).1;
+    let spacing_on_bottom = row_span(&spacing_on.snapshot, rows - 1).1;
+    assert!(
+        (spacing_on_bottom - factory_bottom).abs() < 0.5,
+        "末行行底应相同: 出厂 {factory_bottom:.1}, 留白打开 {spacing_on_bottom:.1}"
+    );
+}
