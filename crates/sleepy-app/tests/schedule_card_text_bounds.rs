@@ -10,10 +10,13 @@
 //! 横向范围永远落在内容区以内; 高度放不下时按整行截断, 每块文字至少 1 行, 显示不全的
 //! 末行以省略号结尾(:1781-1782、:1804-1805、:1816-1817 maxLines 加 Ellipsis); 每行
 //! 实际可见的部分(包围盒与裁剪区的交集)永远在卡片矩形以内(:1764 clip(shape), 截断后
-//! 仍放不下的那 1 行只在卡内可见); 不随行宽、卡宽、缩放、有无副信息变化。
+//! 仍放不下的那 1 行只在卡内可见), 裁剪区永远含于调用方原裁剪区与卡片矩形的交集(卡片
+//! 裁剪只在调用方裁剪之内再收窄); 不随行宽、卡宽、缩放、有无副信息变化。
 //!
 //! 取形: 无头 egui Context 跑一帧(纯 CPU, 不开窗口不建渲染上下文), 一帧只画一张卡,
 //! 收集 TextShape, 每行实际包围盒 = galley.rect 平移 pos, 裁剪区 = ClippedShape.clip_rect。
+//! 调用方裁剪默认是整屏; card_text_clip_stays_inside_caller_clip_and_card_rect 先把它收窄
+//! 到只露出半张卡的视口。
 
 use egui::{Color32, Context, Pos2, RawInput, Rect, Shape, Vec2};
 use sleepy_app::render::pages::{paint_course_card_contents, ScheduleCardStyle, SchedulePageEnv};
@@ -27,6 +30,8 @@ const NAME_REGULAR: &str = "高等数学A";
 const NAME_LONG: &str = "马克思主义基本原理概论与中国特色社会主义理论体系专题研究";
 const ROOM: &str = "教一101";
 const CARD_ARGB_RGB: (u8, u8, u8) = (0xE5, 0x73, 0x73);
+/// 无头一帧的屏幕尺寸, 调用方默认裁剪即整屏。
+const SCREEN: Vec2 = Vec2::new(600.0, 800.0);
 
 /// 卡宽: 手机单栏 40.3、平板双栏 61.7、宽卡 120(分诊第 120 行)。
 const CARD_WIDTHS: [f32; 3] = [40.3, 61.7, 120.0];
@@ -102,17 +107,27 @@ struct PaintedLine {
     clip: Rect,
 }
 
+/// 卡片矩形, 左上角固定在 (100, 100)。
+fn card_rect_for(case: Case) -> Rect {
+    Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(case.card_w, case.card_h))
+}
+
 /// 无头跑一帧, 只画一张卡, 返回卡片矩形与每个 TextShape 的实际包围盒和裁剪区。
 fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
+    paint_card_in_viewport(case, None)
+}
+
+/// 同 paint_card; 给出 viewport 时, 调用方先把 painter 的裁剪收窄到它(调用方的可见区只
+/// 盖住卡片一部分), 再交给 paint_course_card_contents。
+fn paint_card_in_viewport(case: Case, viewport: Option<Rect>) -> (Rect, Vec<PaintedLine>) {
     let ctx = Context::default();
     install_fonts(&ctx);
     let scheme = light_scheme();
     let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 800.0))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
         ..Default::default()
     };
-    let card_rect =
-        Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(case.card_w, case.card_h));
+    let card_rect = card_rect_for(case);
     let env = SchedulePageEnv {
         scale: case.scale,
         use_alias: false,
@@ -125,8 +140,12 @@ fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
     let course = course(case.name);
     let (r, g, b) = CARD_ARGB_RGB;
     let mut output = ctx.run_ui(input, |ui| {
+        let painter = match viewport {
+            Some(viewport) => ui.painter().with_clip_rect(viewport),
+            None => ui.painter().clone(),
+        };
         paint_course_card_contents(
-            ui.painter(),
+            &painter,
             &scheme,
             card_rect,
             &course,
@@ -307,6 +326,57 @@ fn card_text_truncates_to_whole_lines_that_fit_height() {
     assert!(
         failures.is_empty(),
         "{} 处不合:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// 调用方裁剪只盖住卡片一部分的两种视口: 上沿切过卡片水平中线(只露出下半张), 右沿切过
+/// 卡片竖直中线(只露出左半张)。
+fn partial_viewports(card_rect: Rect) -> [Rect; 2] {
+    let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
+    [
+        Rect::from_min_max(Pos2::new(screen.left(), card_rect.center().y), screen.max),
+        Rect::from_min_max(screen.min, Pos2::new(card_rect.center().x, screen.bottom())),
+    ]
+}
+
+/// 不变量五(基线 CourseTableView.kt:1764 clip(shape), 在父级裁剪之内再裁): 调用方已把
+/// painter 裁剪收窄到只盖住卡片一部分的视口时, 卡内每行文字的裁剪区永远含于视口与卡片
+/// 矩形的交集(容差 0.5)。卡片裁剪若直接设成卡片矩形、丢掉调用方原裁剪, 视口外那半张卡
+/// 上的字会画到视口以外, 即变红; 调用方裁剪是整屏时, 不变量三测不出这一点。
+#[test]
+fn card_text_clip_stays_inside_caller_clip_and_card_rect() {
+    let mut checked = 0usize;
+    let mut failures = Vec::new();
+    for case in all_cases() {
+        let card_rect = card_rect_for(case);
+        for viewport in partial_viewports(card_rect) {
+            // 前提: 视口只盖住卡片一部分, 交集严格小于卡片矩形。
+            assert!(
+                viewport.intersects(card_rect) && !viewport.contains_rect(card_rect),
+                "视口 {viewport:?} 没有只盖住卡片 {card_rect:?} 的一部分"
+            );
+            let allowed = viewport.intersect(card_rect);
+            let (_, lines) = paint_card_in_viewport(case, Some(viewport));
+            assert!(
+                !lines.is_empty(),
+                "{case:?} 视口 {viewport:?} 下没有画出文字"
+            );
+            for line in &lines {
+                checked += 1;
+                if !allowed.expand(0.5).contains_rect(line.clip) {
+                    failures.push(format!(
+                        "{case:?} 行「{}」裁剪区 {:.2?} 不在视口与卡片的交集 {allowed:.2?} 内",
+                        line.text, line.clip
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} / {checked} 行裁剪区越出视口与卡片的交集:\n{}",
         failures.len(),
         failures.join("\n")
     );
