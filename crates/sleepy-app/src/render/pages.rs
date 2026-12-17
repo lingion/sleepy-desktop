@@ -295,13 +295,18 @@ pub fn show_today_page(
                                 }
                             }
                         } else {
-                            ui.horizontal(|ui| {
-                                // 2a 冲突分栏: Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(
-                                // laneGap = 6.dp))(TodayScreen.kt:169-172, 双栏右栏 :314-320),
-                                // 第二栏起先放 0.5dp 细竖线(:175-185), 每栏 Modifier.weight(1f)
-                                // (:187-188)。egui 横排默认项距是 8, 这里按 laneGap 设成 6, 并把
-                                // 每条竖线两侧的两个间距和竖线宽一起扣掉: 各栏等宽, 合起来正好
-                                // 占满列宽, 卡片撑满栏宽后不越出右内边距。
+                            // 2a 冲突分栏: Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            // Arrangement.spacedBy(laneGap = 6.dp))(TodayScreen.kt:169-173, 双栏右栏
+                            // :314-321), 第二栏起先放 0.5dp 细竖线(:175-185, 右栏 :323-332), 每栏
+                            // Modifier.weight(1f)(:187-188)。Row 没写 verticalAlignment, 取默认
+                            // Alignment.Top, 各栏顶对齐行顶; 行高是 IntrinsicSize.Min, 即最高那栏的高,
+                            // 竖线 fillMaxHeight 撑满整行。egui 的 horizontal 按放入那一刻的行高竖直
+                            // 居中, 所以改用顶对齐的 horizontal_top; 竖线先只占 0.5 宽、0 高的位置,
+                            // 等各栏排完、量出整行高再画。
+                            ui.horizontal_top(|ui| {
+                                // egui 横排默认项距是 8, 这里按 laneGap 设成 6, 并把每条竖线两侧的
+                                // 两个间距和竖线宽一起扣掉: 各栏等宽, 合起来正好占满列宽, 卡片撑满
+                                // 栏宽后不越出右内边距。
                                 const LANE_GAP: f32 = 6.0;
                                 const LANE_DIVIDER_WIDTH: f32 = 0.5;
                                 ui.spacing_mut().item_spacing.x = LANE_GAP;
@@ -309,23 +314,14 @@ pub fn show_today_page(
                                 let lane_width = (ui.available_width()
                                     - dividers * (2.0 * LANE_GAP + LANE_DIVIDER_WIDTH))
                                     / row.lane_count as f32;
+                                let mut divider_slots = Vec::new();
                                 for lane in 0..row.lane_count {
                                     if lane > 0 {
-                                        let (rect, _) = ui.allocate_exact_size(
-                                            Vec2::new(
-                                                LANE_DIVIDER_WIDTH,
-                                                ui.available_height().max(1.0),
-                                            ),
+                                        let (slot, _) = ui.allocate_exact_size(
+                                            Vec2::new(LANE_DIVIDER_WIDTH, 0.0),
                                             Sense::hover(),
                                         );
-                                        ui.painter().rect_filled(
-                                            rect,
-                                            0.0,
-                                            crate::render::theme::with_alpha(
-                                                scheme.on_surface,
-                                                crate::theme::mode::alpha::HAIRLINE,
-                                            ),
-                                        );
+                                        divider_slots.push(slot);
                                     }
                                     let courses: Vec<&Course> = row
                                         .courses
@@ -351,6 +347,21 @@ pub fn show_today_page(
                                                 }
                                             }
                                         },
+                                    );
+                                }
+                                // 各栏排完, 这一行的 min_rect 从行顶到最高那栏的底, 竖线照这个高画。
+                                let row_rect = ui.min_rect();
+                                for slot in divider_slots {
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_max(
+                                            egui::pos2(slot.left(), row_rect.top()),
+                                            egui::pos2(slot.right(), row_rect.bottom()),
+                                        ),
+                                        0.0,
+                                        crate::render::theme::with_alpha(
+                                            scheme.on_surface,
+                                            crate::theme::mode::alpha::HAIRLINE,
+                                        ),
                                     );
                                 }
                             });

@@ -412,9 +412,11 @@ mod today_page {
     use chrono::NaiveDate;
     use sleepy_app::render::pages::{show_today_page, TodayContainer};
     use sleepy_app::render::strings::resolve_string;
+    use sleepy_app::render::theme::with_alpha;
     use sleepy_app::screens::today::model::{
         build_today_view_model, section_title, TodayInput, TodayViewModel,
     };
+    use sleepy_app::theme::mode::alpha::HAIRLINE;
     use sleepy_app::theme::palette::light_scheme;
     use sleepy_core::model::{Course, TimeTable};
 
@@ -546,6 +548,74 @@ mod today_page {
                 "两栏卡宽应相等且等于栏宽: 容器 {pane:?} {container:?} 卡 {cards:?}"
             );
         }
+    }
+
+    /// 2a 补笔, 冲突分栏的纵向: TodayScreen.kt:170-173(双栏右栏 :318-321)的
+    /// Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), spacedBy(laneGap)) 没写
+    /// verticalAlignment, 取默认 Alignment.Top, 各栏 Column 顶对齐行顶; 行高取
+    /// IntrinsicSize.Min, 即最高那栏的高; 栏间 0.5dp 竖线 fillMaxHeight(:177-184, 右栏
+    /// :324-331)撑满整行。
+    /// 不变量(单栏与双栏右栏): 冲突行里每栏首卡的顶边永远等于行顶, 也就是同一位置不冲突卡的
+    /// 顶边(对照夹具只留第一门课, 它独占这一行); 栏间竖线的顶边永远等于行顶, 高永远等于整行
+    /// 高(最高那栏的底边减行顶)。夹具两栏一短一长, 长课名折行, 第二栏更高。
+    #[test]
+    fn today_conflict_lanes_align_top_and_divider_spans_row() {
+        let scheme = light_scheme();
+        let divider_color = with_alpha(scheme.on_surface, HAIRLINE);
+        let card_color = egui::Color32::from_rgb(0x30, 0x3F, 0x9F);
+        let mut misses = Vec::new();
+        for (pane, container) in panes() {
+            let conflict = model(vec![course(1, 1, SHORT_NAME), course(2, 1, LONG_NAME)]);
+            assert!(
+                conflict.rows.iter().any(|r| r.lane_count == 2),
+                "夹具应是两栏冲突"
+            );
+            let alone = model(vec![course(1, 1, SHORT_NAME)]);
+            assert!(
+                alone.rows.iter().all(|r| r.lane_count <= 1),
+                "对照夹具应没有冲突分栏"
+            );
+            let reference = render_cards(pane, container, &alone);
+            assert_eq!(reference.len(), 1, "对照夹具画一张卡: {reference:?}");
+            let row_top = reference[0].top();
+
+            let shapes = render_shapes(pane, container, &conflict);
+            let mut cards = filled_rects(&shapes, card_color);
+            cards.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            assert_eq!(cards.len(), 2, "两栏应画两张卡: {cards:?}");
+            for (lane, card) in cards.iter().enumerate() {
+                if (card.top() - row_top).abs() >= 0.01 {
+                    misses.push(format!(
+                        "{container:?} 第 {} 栏首卡顶 {}, 应为行顶 {row_top}(同位置不冲突卡的顶)",
+                        lane + 1,
+                        card.top()
+                    ));
+                }
+            }
+            let row_bottom = cards.iter().map(|c| c.bottom()).fold(f32::MIN, f32::max);
+            let dividers: Vec<Rect> = filled_rects(&shapes, divider_color)
+                .into_iter()
+                .filter(|r| (r.width() - 0.5).abs() < 0.01)
+                .collect();
+            assert_eq!(
+                dividers.len(),
+                1,
+                "{container:?} 两栏之间一条竖线: {dividers:?}"
+            );
+            let divider = dividers[0];
+            if (divider.top() - row_top).abs() >= 0.01
+                || (divider.bottom() - row_bottom).abs() >= 0.01
+            {
+                misses.push(format!(
+                    "{container:?} 竖线 {divider:?}, 应从行顶 {row_top} 画到最高那栏底 {row_bottom}"
+                ));
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "冲突分栏应顶对齐行顶, 竖线撑满整行:\n{}",
+            misses.join("\n")
+        );
     }
 
     // ---------- 2b 今日页分段标题 ----------
