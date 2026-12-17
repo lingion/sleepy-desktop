@@ -689,19 +689,21 @@ pub fn apply_new_table_import<S: ScheduleImportStore>(
             .max()
             .unwrap_or(20),
     );
-    let mut table = TimeTable::default();
-    table.name = table_name;
-    table.start_date = confirmed_start_date;
-    table.max_week = max_week;
-    table.nodes_per_day = nodes;
-    table.time_json = request.confirmed_time_json.clone();
-    table.smart_config_json = request.confirmed_smart_config_json.clone();
-    table.created_at = store.now_millis();
-    table.import_source_json = parse_result.import_source_json.clone();
-    table.jw_school_source_json = parse_result.jw_school_source_json.clone();
-    table.jw_school_source_verified =
-        request.from_confirmed_jw_import && !parse_result.jw_school_source_json.trim().is_empty();
-    table.period_table_id = request.bind_period_table_id;
+    let table = TimeTable {
+        name: table_name,
+        start_date: confirmed_start_date,
+        max_week,
+        nodes_per_day: nodes,
+        time_json: request.confirmed_time_json.clone(),
+        smart_config_json: request.confirmed_smart_config_json.clone(),
+        created_at: store.now_millis(),
+        import_source_json: parse_result.import_source_json.clone(),
+        jw_school_source_json: parse_result.jw_school_source_json.clone(),
+        jw_school_source_verified: request.from_confirmed_jw_import
+            && !parse_result.jw_school_source_json.trim().is_empty(),
+        period_table_id: request.bind_period_table_id,
+        ..TimeTable::default()
+    };
     import_new_table(
         store,
         table,
