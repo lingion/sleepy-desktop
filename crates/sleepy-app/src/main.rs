@@ -6744,6 +6744,7 @@ impl ShellApp {
                             sleepy_app::host::float_runtime::paint_widget_form(
                                 vui,
                                 &scheme_copy,
+                                self.repo.prefs().store(),
                                 family,
                                 &today_data,
                                 &two_day,

@@ -936,7 +936,7 @@ fn paint_widget_frame(
             .size()
             .x
     };
-    // 与宿主 paint_widget_form 同口径: 外观基底与网格偏好按内存默认值决议。
+    // 夹具用内存空偏好(固定数据, 不含自定义主题); 宿主 paint_widget_form 的偏好由调用方传入。
     let prefs = JsonFilePrefs::in_memory();
     match form {
         WidgetForm::Today => {

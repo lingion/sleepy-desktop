@@ -8,8 +8,9 @@ use sleepy_app::host::float_runtime::paint_widget_form;
 use sleepy_app::render::widgets_paint::{
     show_week_grid_compact_widget, week_family_column_rects, week_grid_max_node,
 };
+use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
-use sleepy_app::theme::palette::{by_key, light_scheme};
+use sleepy_app::theme::palette::{by_key, light_scheme, CUSTOM_KEY_PREFIX};
 use sleepy_app::widgets::appearance::{resolve_today_scheme, TodayWidgetAppearance};
 use sleepy_app::widgets::forms::WidgetFamily;
 use sleepy_app::widgets::grid_card::week_grid_body_geom_px;
@@ -137,8 +138,19 @@ fn grid_frame(week: &WeekData, w: f32, h: f32, max_node: i32) -> Vec<Shape> {
     shapes_of(output)
 }
 
-/// 走生产分发 paint_widget_form 跑一帧(真实悬浮窗与金像夹具共用的入口)。
+/// 走生产分发 paint_widget_form 跑一帧(真实悬浮窗与金像夹具共用的入口), 偏好用内存空实例。
 fn form_frame(family: WidgetFamily, week: &WeekData, w: f32, h: f32) -> Vec<Shape> {
+    form_frame_with_prefs(family, week, w, h, &JsonFilePrefs::in_memory())
+}
+
+/// 同 form_frame, 偏好由调用方给, 对应宿主传进来的应用真实偏好。
+fn form_frame_with_prefs(
+    family: WidgetFamily,
+    week: &WeekData,
+    w: f32,
+    h: f32,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+) -> Vec<Shape> {
     let ctx = Context::default();
     install_fonts(&ctx);
     let scheme = light_scheme();
@@ -160,6 +172,7 @@ fn form_frame(family: WidgetFamily, week: &WeekData, w: f32, h: f32) -> Vec<Shap
         paint_widget_form(
             ui,
             &scheme,
+            prefs,
             family,
             &today_data,
             &two_day,
@@ -675,6 +688,89 @@ fn bitmap_forms_without_appearance_follow_widget_theme_key_not_app_scheme() {
                 "{theme_key} is_dark={is_dark}: 第 {i} 张列卡取小组件主题的 surfaceContainer"
             );
         }
+    }
+}
+
+/// 宿主 paint_widget_form 必须用调用方传进来的偏好决议 custom: 主题键(安卓 WidgetContent.kt:101-136
+/// resolveSchemePublic 的 custom 分支从 CustomThemeStore 取主题, 取不到才退回默认预设), 不能在本层另起
+/// 内存空偏好。偏好里存一套自定义主题, 小组件主题键指向它: 四种形态无外观时时
+/// 整幅底取这套主题派生配色的 surface, 周视图今天列卡取它的 primaryContainer; 网格有外观且没有自定义
+/// 底色时容器底取同一个 surface(appearance.rs:232-242, opacity 100 时 alpha 为 255)。期望值由
+/// CustomSchemeDeriver 直接派生, 并先断言它与默认预设不同, 退回默认预设时本测试就红。
+#[test]
+fn host_form_resolves_custom_theme_key_from_passed_prefs() {
+    let theme = CustomTheme {
+        id: "contract-custom".to_string(),
+        name: "契约自定义".to_string(),
+        primary: "#B3261E".to_string(),
+        secondary: "#7D5260".to_string(),
+        tertiary: "#006A6A".to_string(),
+        surface_hue: 30.0,
+        surface_chroma: 40.0,
+        created_at: 1,
+    };
+    let mut prefs = JsonFilePrefs::in_memory();
+    CustomThemeStore::save(&mut prefs, theme.clone());
+    for is_dark in [false, true] {
+        let custom = CustomSchemeDeriver::derive(&theme, is_dark);
+        let preset = by_key(None);
+        let fallback = if is_dark { preset.dark } else { preset.light };
+        assert_ne!(
+            custom.surface, fallback.surface,
+            "前置: 自定义主题 is_dark={is_dark} 的 surface 必须与默认预设不同"
+        );
+        assert_ne!(
+            custom.primary_container, fallback.primary_container,
+            "前置: 自定义主题 is_dark={is_dark} 的 primaryContainer 必须与默认预设不同"
+        );
+        let mut week = standard_week();
+        week.theme_key = format!("{CUSTOM_KEY_PREFIX}{}", theme.id);
+        week.is_dark = is_dark;
+        for family in [
+            WidgetFamily::Today,
+            WidgetFamily::TwoDay,
+            WidgetFamily::WeekList,
+            WidgetFamily::WeekView,
+        ] {
+            let shapes = form_frame_with_prefs(family, &week, 300.0, 250.0, &prefs);
+            let first = first_visible(&shapes);
+            let Some(Shape::Rect(bg)) = first else {
+                panic!(
+                    "is_dark={is_dark} {family:?}: 第一个图元应为整幅底, 实际 {:?}",
+                    first.map(describe)
+                );
+            };
+            assert_eq!(
+                bg.fill, custom.surface,
+                "is_dark={is_dark} {family:?}: 自定义主题键要从传入的偏好取主题, 整幅底取它的 surface"
+            );
+        }
+        let shapes = form_frame_with_prefs(WidgetFamily::WeekView, &week, 300.0, 250.0, &prefs);
+        let today_card = shapes.iter().find_map(|s| match s {
+            Shape::Rect(r) if r.corner_radius == CornerRadius::same(14) => Some(r.fill),
+            _ => None,
+        });
+        assert_eq!(
+            today_card,
+            Some(custom.primary_container),
+            "is_dark={is_dark}: 周视图今天列卡取自定义主题的 primaryContainer"
+        );
+        week.appearance = Some(TodayWidgetAppearance {
+            opacity: 100,
+            ..TodayWidgetAppearance::default()
+        });
+        let shapes = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+        let first = first_visible(&shapes);
+        let Some(Shape::Rect(container)) = first else {
+            panic!(
+                "is_dark={is_dark} 网格: 第一个图元应为容器底, 实际 {:?}",
+                first.map(describe)
+            );
+        };
+        assert_eq!(
+            container.fill, custom.surface,
+            "is_dark={is_dark} 网格: 有外观、没有自定义底色时容器底取自定义主题的 surface"
+        );
     }
 }
 

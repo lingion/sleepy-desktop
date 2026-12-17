@@ -603,6 +603,7 @@ fn smoke_scene_float_widget_viewport() {
                         sleepy_app::host::float_runtime::paint_widget_form(
                             vui,
                             &scheme,
+                            &sleepy_core::prefs::store::JsonFilePrefs::in_memory(),
                             sleepy_app::widgets::forms::WidgetFamily::Today,
                             &today_data,
                             &two_day,

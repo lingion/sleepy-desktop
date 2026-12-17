@@ -147,6 +147,7 @@ fn five_form_frames_paint_nonempty_shapes() {
             paint_widget_form(
                 ui,
                 &scheme,
+                &sleepy_core::prefs::store::JsonFilePrefs::in_memory(),
                 family,
                 &today_data,
                 &two_day,

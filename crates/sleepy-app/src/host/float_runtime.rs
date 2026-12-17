@@ -111,11 +111,14 @@ pub fn family_for_receiver(receiver: &str) -> Option<WidgetFamily> {
 }
 
 /// 五形态绘制分发(widgets_paint 生产消费单点): 按 family 选绘制入口。
-/// 数据由宿主按实例装配后传入(与金像目标同签名), 本层不读存储。
+/// 数据由宿主按实例装配后传入, 本层不读存储。偏好也由调用方传入, 宿主传应用真实偏好: custom: 主题键
+/// 要从偏好里的 CustomThemeStore 取主题, 取不到才退回默认预设(安卓 WidgetContent.kt:101-136), 本层若
+/// 另起内存空偏好, 自定义主题就一律退回默认预设。测试传内存空偏好。
 #[allow(clippy::too_many_arguments)]
 pub fn paint_widget_form(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
     family: WidgetFamily,
     today_data: &WidgetData,
     two_day: &TwoDayData,
@@ -128,8 +131,6 @@ pub fn paint_widget_form(
 ) {
     use crate::render::widgets_paint::*;
     use crate::widgets::forms::WidgetScrollPolicy;
-    // 本层不读存储: 外观基底与网格偏好都按内存默认值决议, 宿主与夹具同一口径。
-    let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
     let painter = ui.painter().clone();
     let measure = move |text: &str| -> f32 {
         painter
@@ -146,7 +147,7 @@ pub fn paint_widget_form(
             show_today_widget(
                 ui,
                 scheme,
-                &prefs,
+                prefs,
                 today_data,
                 family,
                 h,
@@ -163,7 +164,7 @@ pub fn paint_widget_form(
             show_two_day_widget(
                 ui,
                 scheme,
-                &prefs,
+                prefs,
                 two_day,
                 family,
                 h,
@@ -179,7 +180,7 @@ pub fn paint_widget_form(
             show_week_list_widget(
                 ui,
                 scheme,
-                &prefs,
+                prefs,
                 week,
                 family,
                 h,
@@ -193,7 +194,7 @@ pub fn paint_widget_form(
             show_week_view_widget(
                 ui,
                 scheme,
-                &prefs,
+                prefs,
                 week,
                 family,
                 today,
@@ -225,7 +226,7 @@ pub fn paint_widget_form(
                 &Default::default(),
                 0,
                 scheme,
-                &prefs,
+                prefs,
                 color_of,
             );
         }
