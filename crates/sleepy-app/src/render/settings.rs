@@ -813,9 +813,7 @@ pub fn material_switch(
     }
     let checked = *value;
     let enabled = ui.is_enabled();
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::CheckBox, enabled, checked, "")
-    });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, ""));
     if ui.is_rect_visible(rect) {
         let t = ui.ctx().animate_bool_responsive(response.id, checked);
         let track_fill = scheme
