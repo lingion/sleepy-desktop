@@ -13,9 +13,9 @@ use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::time_table::time_slots_for;
 
 use crate::screens::schedule::grid::{
-    col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp, detect_meal_breaks,
-    fit_row_height_dp, grid_padding_dp, meal_gap_extra_dp, min_time_width_dp, row_gap_scaled_dp,
-    select_visible_slots, GridGeometry,
+    col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp,
+    detect_display_row_indexes, fit_row_height_dp, grid_padding_dp, meal_gap_extra_dp,
+    min_time_width_dp, row_gap_scaled_dp, select_visible_slots, GridGeometry,
 };
 use crate::screens::today::model::{
     course_card, empty_state, ongoing_course_ids, section_action, section_title,
@@ -606,9 +606,11 @@ pub fn show_schedule_page(
     let time_w = min_time_width_dp(env.scale);
     let head_h = day_head_height_dp(env.scale, false);
     let band = meal_gap_extra_dp(env.long_break_spacing, env.scale, env.font_scale);
-    let meal_breaks = detect_meal_breaks(json, courses);
-    let break_rows: std::collections::HashSet<usize> =
-        meal_breaks.iter().map(|b| b.after_row_index).collect();
+    // 锚行按显示行映射(基线 CourseTableView.kt:382-393 renderSlots.indexOfLast
+    // { it.nodeEnd == leftNode }): 检测按节次数组序给出配置行号, 显示行按节次号排序,
+    // 数组乱序时两者对不上, 按锚节次在显示行里找。
+    let displayed_node_ends: Vec<i32> = visible.slots.iter().map(|s| s.node_end).collect();
+    let break_rows = detect_display_row_indexes(json, courses, &displayed_node_ends);
     let weights = vec![1.0_f32; visible.slots.len()];
     let geometry = GridGeometry::new(&weights, &break_rows);
     let width = ui.available_width() - 2.0 * pad;

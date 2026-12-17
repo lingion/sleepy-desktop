@@ -24,6 +24,24 @@ use sleepy_core::time_table::DEFAULT_TIME_JSON;
 /// 出厂与留白打开都不触钳, 网格正好填满可用高度。
 const PANE: Vec2 = Vec2::new(412.0, 480.0);
 
+/// 默认作息的 12 节, 只把第 12 节挪到数组最前。显示行按节次号排序(time_slots_for), 仍是第 1 到
+/// 第 8 节可见; 长课间检测按数组序(detect_meal_breaks): 午休锚是数组下标 4 的第 4 节, 晚饭锚是
+/// 下标 8 的第 8 节, 与显示行号(3 与 7)差一。
+const REORDERED_TIME_JSON: &str = r#"[
+    {"node":12,"start":"21:45","end":"22:30"},
+    {"node":1,"start":"08:00","end":"08:45"},
+    {"node":2,"start":"08:55","end":"09:40"},
+    {"node":3,"start":"10:00","end":"10:45"},
+    {"node":4,"start":"10:55","end":"11:40"},
+    {"node":5,"start":"14:00","end":"14:45"},
+    {"node":6,"start":"14:55","end":"15:40"},
+    {"node":7,"start":"16:00","end":"16:45"},
+    {"node":8,"start":"16:55","end":"17:40"},
+    {"node":9,"start":"19:00","end":"19:45"},
+    {"node":10,"start":"19:55","end":"20:40"},
+    {"node":11,"start":"20:50","end":"21:35"}
+]"#;
+
 fn course(id: i64, day: i32, start_node: i32, step: i32) -> Course {
     Course {
         id,
@@ -69,8 +87,13 @@ struct Frame {
     texts: Vec<(String, Rect)>,
 }
 
-/// 无头跑一帧, 在单栏窗格里画周一到周日的课表网格。
+/// 无头跑一帧, 在单栏窗格里按默认作息画周一到周日的课表网格。
 fn paint_schedule(env: &SchedulePageEnv) -> Frame {
+    paint_schedule_with(env, DEFAULT_TIME_JSON)
+}
+
+/// 同 paint_schedule, 作息取 time_json。
+fn paint_schedule_with(env: &SchedulePageEnv, time_json: &str) -> Frame {
     let ctx = Context::default();
     install_fonts(&ctx);
     let scheme = light_scheme();
@@ -92,7 +115,7 @@ fn paint_schedule(env: &SchedulePageEnv) -> Frame {
                 ui,
                 &scheme,
                 &courses,
-                Some(DEFAULT_TIME_JSON),
+                Some(time_json),
                 &[1, 2, 3, 4, 5, 6, 7],
                 env,
                 &style,
@@ -336,5 +359,40 @@ fn fitted_grid_bottom_ignores_anchor_after_last_row() {
     assert!(
         (spacing_on_bottom - factory_bottom).abs() < 0.5,
         "末行行底应相同: 出厂 {factory_bottom:.1}, 留白打开 {spacing_on_bottom:.1}"
+    );
+}
+
+/// 不变量五(:382-393 锚行按显示行映射, renderSlots.indexOfLast { it.nodeEnd == leftNode }): 节次
+/// 数组乱序时, 长课间空隙仍落在午休前后的第 4 节与第 5 节之间: 留白打开时相邻两个时间标签的纵向
+/// 步长只在 10:55 到 14:00 之间多出一个带厚, 其余都等于行高。锚行直接取检测给出的数组下标即变红
+/// (空隙落到第 5、6 节之间)。
+#[test]
+fn meal_band_follows_node_not_array_index() {
+    let frame = paint_schedule_with(&spacing_on_env(), REORDERED_TIME_JSON);
+    let snap = &frame.snapshot;
+    // 前提: 可见行仍是第 1 到第 8 节, 带厚大于 0, 每行一个时间标签。
+    assert_eq!(snap.visible_nodes, (1..=8).collect::<Vec<i32>>());
+    assert!(snap.meal_gap_extra > 0.0, "留白打开时带厚应大于 0");
+    let mut clocks: Vec<&(String, Rect)> =
+        frame.texts.iter().filter(|(t, _)| is_clock(t)).collect();
+    clocks.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    assert_eq!(clocks.len(), 8, "时间标签 {clocks:?}");
+    let mut failures = Vec::new();
+    for pair in clocks.windows(2) {
+        let (from, to) = (&pair[0].0, &pair[1].0);
+        let step = pair[1].1.top() - pair[0].1.top();
+        let expected = if from == "10:55" {
+            snap.row_h + snap.meal_gap_extra
+        } else {
+            snap.row_h
+        };
+        if (step - expected).abs() > 0.5 {
+            failures.push(format!("{from} 到 {to} 步长 {step:.1}, 应为 {expected:.1}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "长课间空隙应落在第 4、5 节之间:\n{}",
+        failures.join("\n")
     );
 }
