@@ -1838,6 +1838,125 @@ mod mine_page {
         );
     }
 
+    // ---------- 设置行禁用态 ----------
+
+    /// 形状的不透明度: 填充矩形取填充色, 网格(图标)取首个顶点色, 文本取字形网格的首个顶点色。
+    /// 画笔的不透明度系数在每次加入形状时乘在它的颜色上(egui-0.38.0 src/painter.rs:201-208、
+    /// :563-569), 文本乘的是字形网格的顶点色(epaint-0.38.0 src/shape_transform.rs:88-112),
+    /// 排版格式里的颜色不变。
+    fn shape_alpha(shape: &Shape) -> Option<u8> {
+        match shape {
+            Shape::Rect(r) => Some(r.fill.a()),
+            Shape::Mesh(m) => m.vertices.first().map(|v| v.color.a()),
+            Shape::Text(t) => t
+                .galley
+                .rows
+                .iter()
+                .flat_map(|placed| placed.row.visuals.mesh.vertices.iter())
+                .next()
+                .map(|v| v.color.a()),
+            _ => None,
+        }
+    }
+
+    /// 设置行的禁用态。经典 SettingsListRow 的 Row 带 .alpha(if (enabled) 1f else 0.38f)
+    /// (SettingsLayout.kt:406), 前导(:411)、标题与副标题(:412-428)、摘要(:429-435)、箭头
+    /// (:437-444)都在这个 Row 里, 一起变淡; 行顶 HorizontalDivider(:392-397)在 Row 之外。液态玻璃
+    /// 没有玻璃宿主时 isGlasmioSettings 为假(:74-75), 同走经典这支。glasmio 委托 SettingsPreferenceEntry
+    /// (:349-389): 前导 Box 自带 .alpha(if (enabled) 1f else .5f)(:485), 内层 Row 同样带
+    /// .alpha(:493), 包着标题、描述与 trailing(摘要与箭头, :358-384); 分隔线修饰
+    /// glasmioGroupedListSeparator 排在 alpha 之前(:492), 不跟着变淡。
+    /// 不变量: 三种风格下, 带前导、描述、摘要与箭头的同一行, 禁用时画出的形状个数与各形状位置永远
+    /// 与启用时相同; 行顶分隔线之外的每个形状, 不透明度永远等于启用时乘以禁用透明度(经典与液态玻璃
+    /// 无宿主 0.38, glasmio 0.5); 分隔线的不透明度不变。修复前只有标题变淡。
+    #[test]
+    fn disabled_settings_row_fades_every_part_except_top_separator() {
+        const TITLE: &str = "本地创建备份";
+        const DESCRIPTION: &str = "保存到本机文件";
+        const DETAIL: &str = "已关闭";
+        let scheme = light_scheme();
+        let mut misses = Vec::new();
+        for style in [CLASSIC, GLASS_NO_HOST, GLASMIO] {
+            let dim = if style.is_glasmio() { 0.5 } else { 0.38 };
+            let draw = |enabled: bool| {
+                run_in_pane(single_pane(), |ui| {
+                    let _ = show_settings_list_row(
+                        ui,
+                        &scheme,
+                        style,
+                        TITLE,
+                        Some(DESCRIPTION),
+                        Some(DETAIL),
+                        enabled,
+                        false,
+                        true,
+                        Some(&ic::INFO_OUTLINED),
+                    );
+                })
+            };
+            let on = draw(true);
+            let off = draw(false);
+            for text in [TITLE, DESCRIPTION, DETAIL] {
+                assert!(
+                    text_rect(&on, text).is_some(),
+                    "{style:?} 启用的行应画出「{text}」"
+                );
+            }
+            assert_eq!(on.len(), off.len(), "{style:?} 禁用时形状个数应不变");
+            let mut separators = 0;
+            let mut faded = 0;
+            for (index, (a, b)) in on.iter().zip(&off).enumerate() {
+                let rect = a.shape.visual_bounding_rect();
+                let rect_off = b.shape.visual_bounding_rect();
+                assert!(
+                    (rect.min - rect_off.min).length() < 0.01
+                        && (rect.max - rect_off.max).length() < 0.01,
+                    "{style:?} 第 {index} 个形状禁用时位置应不变: {rect:?} 与 {rect_off:?}"
+                );
+                let (Some(alpha_on), Some(alpha_off)) =
+                    (shape_alpha(&a.shape), shape_alpha(&b.shape))
+                else {
+                    continue;
+                };
+                if alpha_on == 0 {
+                    continue;
+                }
+                let is_separator = matches!(
+                    &a.shape,
+                    Shape::Rect(r) if r.rect.height() <= 1.01 && r.rect.width() > 200.0
+                );
+                let expected = if is_separator {
+                    separators += 1;
+                    f32::from(alpha_on)
+                } else {
+                    faded += 1;
+                    f32::from(alpha_on) * dim
+                };
+                if (f32::from(alpha_off) - expected).abs() > 1.5 {
+                    let kind = match &a.shape {
+                        Shape::Text(t) => format!("文本「{}」", t.galley.job.text),
+                        Shape::Mesh(_) => "图标".to_owned(),
+                        _ if is_separator => "行顶分隔线".to_owned(),
+                        _ => "填充矩形".to_owned(),
+                    };
+                    misses.push(format!(
+                        "{style:?} {kind} {rect:?}: 启用不透明度 {alpha_on}, 禁用 {alpha_off}, 应为 {expected:.1}"
+                    ));
+                }
+            }
+            assert_eq!(separators, 1, "{style:?} 行顶应有一条分隔线");
+            assert!(
+                faded >= 5,
+                "{style:?} 应比对到前导、标题、描述、摘要与箭头, 只比对到 {faded} 个形状"
+            );
+        }
+        assert!(
+            misses.is_empty(),
+            "禁用的设置行应整行变淡, 只有行顶分隔线不变:\n{}",
+            misses.join("\n")
+        );
+    }
+
     // ---------- 经典分组卡相邻两行多出 16 ----------
 
     /// 我的页分组卡的行间距与分组标题到卡的间距。安卓经典 SettingsGroupedList 是不带

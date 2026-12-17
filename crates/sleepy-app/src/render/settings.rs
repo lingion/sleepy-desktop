@@ -424,7 +424,8 @@ pub fn show_settings_icon_row(
 
 /// 通用设置行(SettingsListRow 消费面, SettingsLayout.kt:334-448): 标题/描述/行尾摘要/leading/箭头。
 /// description 对应 subtitle, 画在标题下面(:421-427); detail 对应 detail, 画在标题列之后、
-/// 箭头之前(:429-435)。enabled=false 时整行 alpha 走 disabled_alpha 单点。
+/// 箭头之前(:429-435)。enabled=false 时行顶分隔线之外的整行按 disabled_alpha 变淡, 经典 0.38
+/// (:406), glasmio 0.5(:485、:493)。
 /// leading 是前导图标图形(MineScreen.kt:327-350 的 mine-entry-icon), None 时不画前导。
 pub fn show_settings_list_row(
     ui: &mut egui::Ui,
@@ -456,21 +457,25 @@ pub fn show_settings_list_row(
     // padding(vertical = 有描述 12 否则 8)(:491、:494)。
     let h_pad = LIST_ROW_HORIZONTAL_PADDING_DP;
     let v_pad = list_row_vertical_padding(style, has_desc);
-    let dim = if enabled { 1.0 } else { disabled_alpha(style) };
     let title_color = if highlighted {
         scheme.primary // glasmio accent 未移植, primary 兜底记档
     } else {
         scheme.on_surface
     };
-    let title_rgba = title_color.to_srgba_unmultiplied();
-    let dimmed_title = Color32::from_rgba_unmultiplied(
-        title_rgba[0],
-        title_rgba[1],
-        title_rgba[2],
-        (title_rgba[3] as f32 * dim) as u8,
-    );
     let response = ui
         .horizontal(|ui| {
+            // 禁用态: 安卓经典 Row 带 .alpha(if (enabled) 1f else 0.38f)(SettingsLayout.kt:406),
+            // 前导、标题列、摘要与箭头都在这个 Row 里(:411-444); glasmio 前导 Box 与内层 Row 各带
+            // .alpha(if (enabled) 1f else .5f)(:485、:493), 内层 Row 包着标题列与 trailing。两支都是
+            // 行顶分隔线之外的内容一起变淡, 分隔线不变(经典 :392-397 在 Row 之外, glasmio :492 的
+            // 分隔线修饰排在 alpha 之前); 这里的分隔线在上面另占一行先画, 不在这个横排里。原来只有
+            // 标题色乘了透明度, 前导、描述、摘要与箭头照常不透明。现在给横排的画笔乘上禁用透明度:
+            // 画笔每次加入形状时把系数乘在颜色上(egui-0.38.0 src/painter.rs:201-208、:563-569),
+            // 子区复制父级画笔(src/ui.rs:241), 文字列与行尾子区一并变淡。egui 逐个形状相乘, 不像
+            // Compose 的 alpha 先整层合成再变淡, 前导底盒与盒内图标重叠处会透出底盒颜色。
+            if !enabled {
+                ui.multiply_opacity(disabled_alpha(style));
+            }
             // 安卓 Row(verticalAlignment = CenterVertically) 是子项量完后整行统一纵向居中
             // (SettingsLayout.kt:398-410; glasmio :470-471、:488-496)。egui 横排按放入那一刻的
             // 行高居中, ui.vertical 子区又从行顶往下排(egui-0.38.0 src/ui.rs:2667-2672), 所以先量出
@@ -528,7 +533,7 @@ pub fn show_settings_list_row(
             let text_w = (ui.available_width() - h_pad - leading_extent - trailing_extent).max(0.0);
             // itemStyle bodyMedium(:75-107)。P2-4: 标题键单点解析。
             let title_galley =
-                styled_wrapped_galley(ui, title, TypeToken::BodyMedium, dimmed_title, text_w);
+                styled_wrapped_galley(ui, title, TypeToken::BodyMedium, title_color, text_w);
             let description_galley = has_desc.then(|| {
                 styled_wrapped_galley(
                     ui,
