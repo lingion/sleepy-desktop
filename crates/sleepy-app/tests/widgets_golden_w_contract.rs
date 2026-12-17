@@ -824,3 +824,63 @@ fn week_view_columns_are_equal_width_full_height_cards_in_standard_and_wide() {
         );
     }
 }
+
+/// 只显示周一的周数据, 周一 12 门课, 课名都是「课程N」短名, 单列足够宽, 不会换行。
+fn crowded_monday_week() -> WeekData {
+    let courses: Vec<Course> = (1..=12_i64).map(|id| course(id, 1, id as i32, 1)).collect();
+    let mut week = grid_week(&[(1, courses)]);
+    week.visible_days = vec![1];
+    week
+}
+
+/// 一帧里画出的课名条数(以「课程」开头的文字)与「+N」页脚文案。
+fn week_view_names_and_footer(shapes: &[Shape]) -> (usize, Option<String>) {
+    let names = shapes
+        .iter()
+        .filter(|s| matches!(s, Shape::Text(t) if t.galley.job.text.starts_with("课程")))
+        .count();
+    let footer = shapes.iter().find_map(|s| match s {
+        Shape::Text(t) if t.galley.job.text.starts_with('+') => Some(t.galley.job.text.clone()),
+        _ => None,
+    });
+    (names, footer)
+}
+
+/// 不变量: 周视图固定窗口与绘制同源, 按 9pt 的行高和量宽估每门课的高度。
+/// 安卓 WeekViewWidget.kt:72-88 用 9 号画笔的行高和量宽估高, :164-184 可用高 = h - 56 - statusH,
+/// 页脚高 = 行高 + 3。桌面绘制每行课名的行高是 9pt galley 高(widget_text_galley 设为字号乘 1.2,
+/// 即 10.8, 按像素取整后不超过 11)。算例: h=200, 学期内且周显示 NORMAL, 可用高 144; 每门课高
+/// 10.8 + 3 到 11 + 3, 12 门装不下, 扣掉页脚后预算 130 到 130.2, 可见 9 门, 页脚「+3」。
+/// 按 16 的行高估则只见 6 门, 页脚「+6」。
+#[test]
+fn week_view_window_uses_9pt_line_height_of_its_own_painting() {
+    let week = crowded_monday_week();
+    let shapes = form_frame(WidgetFamily::WeekView, &week, 300.0, 200.0);
+    let (names, footer) = week_view_names_and_footer(&shapes);
+    assert_eq!(names, 9, "h=200 学期内: 应画出 9 门课名");
+    assert_eq!(footer.as_deref(), Some("+3"), "h=200 学期内: 页脚应为 +3");
+}
+
+/// 不变量: statusH 照安卓 WeekViewWidget.kt:67-68, 学期外或周显示不是
+/// NORMAL 时取 16(安卓渲染只在学期外画状态行, 最近有课日只留高不画字, 照搬)。
+/// 算例: h=200 时可用高 128, 扣掉页脚后预算 114 到 114.2, 可见 8 门, 页脚「+4」。
+#[test]
+fn week_view_window_reserves_status_height_out_of_range_or_not_normal() {
+    use sleepy_app::widgets::models::{SemesterStatus, WeekDisplayStatus};
+    let mut before = crowded_monday_week();
+    before.semester_status = SemesterStatus::BeforeStart;
+    let mut after = crowded_monday_week();
+    after.semester_status = SemesterStatus::AfterEnd;
+    let mut nearest = crowded_monday_week();
+    nearest.week_display_status = WeekDisplayStatus::NearestBusyDay;
+    for (label, week) in [
+        ("学期未开始", before),
+        ("学期已结束", after),
+        ("周显示为最近有课日", nearest),
+    ] {
+        let shapes = form_frame(WidgetFamily::WeekView, &week, 300.0, 200.0);
+        let (names, footer) = week_view_names_and_footer(&shapes);
+        assert_eq!(names, 8, "{label}: 应画出 8 门课名");
+        assert_eq!(footer.as_deref(), Some("+4"), "{label}: 页脚应为 +4");
+    }
+}

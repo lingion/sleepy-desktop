@@ -198,11 +198,8 @@ pub fn paint_widget_form(
                 family,
                 today,
                 h,
-                0.0,
-                16.0,
                 WidgetScrollPolicy::Fixed,
                 true,
-                &measure,
             );
         }
         WidgetFamily::WeekGrid

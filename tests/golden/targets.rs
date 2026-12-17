@@ -995,11 +995,8 @@ fn paint_widget_frame(
                 WidgetFamily::WeekView,
                 today,
                 h,
-                0.0,
-                16.0,
                 WidgetScrollPolicy::Fixed,
                 true,
-                &measure,
             );
         }
         WidgetForm::WeekGrid => {

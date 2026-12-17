@@ -736,6 +736,35 @@ fn paint_week_family_columns(
     Some(out)
 }
 
+/// 周视图课名字号: 安卓 WeekViewWidget.kt:72-79 估窗与 renderWeekViewRegular 画课名用同一支 9 号画笔。
+const WEEK_VIEW_NAME_PT: f32 = 9.0;
+
+/// 周视图课名量宽, 估窗(show_week_view_widget)与绘制(paint_week_view_face)共用这一处。
+fn week_view_name_width(painter: &Painter, text: &str) -> f32 {
+    painter
+        .layout_no_wrap(
+            text.to_string(),
+            egui::FontId::new(WEEK_VIEW_NAME_PT, FontFamily::Proportional),
+            Color32::WHITE,
+        )
+        .size()
+        .x
+}
+
+/// 周视图课名一行的行高, 与 paint_widget_top_text 画课名时返回的 galley 高同源。
+fn week_view_name_line_h(painter: &Painter) -> f32 {
+    widget_text_galley(
+        painter,
+        "课",
+        WEEK_VIEW_NAME_PT,
+        FontFamily::Proportional,
+        Color32::WHITE,
+    )
+    .0
+    .size()
+    .y
+}
+
 /// 周视图一帧(renderWeekViewRegular, WidgetBitmapRenderers.kt:1220-1379): 整幅底 → 列框 →
 /// 有课列的至多两行课名(9dp, textPad 4dp, 今天 onPrimaryContainer 透明度 0xD1, 否则
 /// onSurfaceVariant)、课间分隔线、列底「+N」。可见课与「+N」取固定窗结果(对应 visibleByCol 与
@@ -763,16 +792,7 @@ fn paint_week_view_face(
     let show_separator = true;
     let text_pad = dp(4.0);
     let course_gap = dp(3.0);
-    let measure9 = |t: &str| -> f32 {
-        painter
-            .layout_no_wrap(
-                t.to_string(),
-                egui::FontId::new(dp(9.0), FontFamily::Proportional),
-                Color32::WHITE,
-            )
-            .size()
-            .x
-    };
+    let measure9 = |t: &str| -> f32 { week_view_name_width(painter, t) };
     for ((day, result), (col, mut cy)) in shown.iter().zip(windows.iter()).zip(columns) {
         if day.courses.is_empty() {
             continue;
@@ -802,7 +822,7 @@ fn paint_week_view_face(
                     &line,
                     col.left() + text_pad,
                     cy,
-                    dp(9.0),
+                    dp(WEEK_VIEW_NAME_PT),
                     FontFamily::Proportional,
                     color,
                 );
@@ -843,6 +863,8 @@ fn paint_week_view_face(
 /// 窗口与显示天数变化; 可见课与「+N」走 compute_week_view_windows 固定窗单点。各槽配色一律取
 /// widget_bitmap_scheme(安卓 weekScheme, 按小组件自身 theme_key 决议), 宿主传入的应用配色不参与,
 /// 参数只为与其余三种形态同签名而保留。
+/// 估窗的行高、量宽与 statusH 在本函数内按安卓 WeekViewWidget.kt:67-88 求, 与 paint_week_view_face
+/// 画课名同源, 不由调用方传入; 由调用方另传一套行高与量宽时, 估出的窗口会和画出来的对不上。
 #[allow(clippy::too_many_arguments)]
 pub fn show_week_view_widget(
     ui: &mut egui::Ui,
@@ -852,12 +874,10 @@ pub fn show_week_view_widget(
     family: WidgetFamily,
     today: NaiveDate,
     height_dp: f32,
-    status_h: f32,
-    line_h: f32,
     policy: WidgetScrollPolicy,
     use_alias: bool,
-    measure: &dyn Fn(&str) -> f32,
 ) {
+    use crate::widgets::models::{SemesterStatus, WeekDisplayStatus};
     let shown: Vec<DayData> = {
         let mut d = data
             .days
@@ -872,11 +892,23 @@ pub fn show_week_view_widget(
     let col_w = week_family_column_rects(rect, shown.len(), 1.0, false)
         .first()
         .map_or(rect.width(), |c| c.width());
+    // 安卓 WeekViewWidget.kt:67-88: 估窗用画课名的同一支 9 号画笔量宽、取行高;
+    // 学期外或周显示不是 NORMAL 时 statusH 取 16, 否则取 0。
+    let painter = ui.painter().clone();
+    let measure9 = |t: &str| week_view_name_width(&painter, t);
+    let line_h = week_view_name_line_h(&painter);
+    let status_h = if data.semester_status != SemesterStatus::InRange
+        || data.week_display_status != WeekDisplayStatus::Normal
+    {
+        16.0
+    } else {
+        0.0
+    };
     let windows = compute_week_view_windows(&shown, height_dp, status_h, line_h, |c: &Course| {
         wrap_max_2_lines(
             &display_name(c, use_alias),
-            |t, w| break_chars(measure, t, w),
-            measure,
+            |t, w| break_chars(&measure9, t, w),
+            measure9,
             (col_w - 8.0).max(1.0),
         )
         .len() as f32
