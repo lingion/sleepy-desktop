@@ -104,9 +104,10 @@ fn dual_right_pane() -> Rect {
 
 mod manage_page {
     use super::*;
-    use sleepy_app::render::pages::show_manage_tab;
+    use sleepy_app::render::pages::{show_manage_tab, show_manage_tab_styled};
     use sleepy_app::theme::palette::light_scheme;
     use sleepy_core::model::TimeTable;
+    use sleepy_core::prefs::store::UiStyle;
 
     fn table(name: &str) -> TimeTable {
         TimeTable {
@@ -402,6 +403,139 @@ mod manage_page {
                 );
             }
         }
+    }
+
+    // ---- 液态玻璃分支, 依据安卓 ManagementPage.kt 的 isLiquidGlass 分支 ----
+
+    fn render_styled(pane: Rect, table_name: &str, ui_style: UiStyle) -> Vec<ClippedShape> {
+        let scheme = light_scheme();
+        let t = table(table_name);
+        run_in_pane(pane, |ui| {
+            show_manage_tab_styled(ui, &scheme, Some(&t), 15, 10, ui_style);
+        })
+    }
+
+    /// 液态玻璃分支: ManagementPage.kt:66-67 isLiquidGlass = LocalUiStyle.current ==
+    /// UiStyle.LiquidGlass, 卡形取 FlClashGlassShape(26f), 桌面按圆角 26 画(同课程卡);
+    /// :129-130 查看全部 padding(top = 8, end = 8)、heightIn(min = 44); :149、:155、:161、:167
+    /// 四张操作卡的图标取 Rounded。ManageCard(:186-229): heightIn(min = 68)、padding(水平 16,
+    /// 垂直 14)、CenterVertically; 前导是 24dp、着色 primary 的裸图标, 没有底盒; 文字列
+    /// weight(1f).padding(start = 14); 其后 Spacer 8 加 20dp 的
+    /// AutoMirrored.Filled.KeyboardArrowRight, 着色 onSurfaceVariant 透明度 0.55。
+    ///
+    /// 不变量(单栏与双栏右栏): 五张卡的圆角液态玻璃永远是 26, 经典永远是 16; 液态玻璃下没有
+    /// primaryContainer 底盒; 查看全部的文字中心永远在卡顶加 8 再加 22 处, 水平位置同经典; 每张
+    /// 操作卡的前导永远是该卡的 Rounded 图标, 24 见方, 左缘是卡左缘加 16, 与卡垂直居中, 着色
+    /// primary; 行尾箭头永远 20 见方, 右缘是卡右缘减 16, 与卡垂直居中; 文字列左缘永远是卡左缘
+    /// 加 54(16 + 24 + 14); 卡高永远是 68 与文字块高加 28 里较大的那个, 文字块与卡垂直居中。
+    #[test]
+    fn liquid_glass_manage_page_follows_glass_branch() {
+        use sleepy_app::render::icons::{
+            icon_mesh, ADD_ROUNDED, FILE_UPLOAD_ROUNDED, KEYBOARD_ARROW_RIGHT_FILLED,
+            SCHEDULE_ROUNDED, SHARE_ROUNDED,
+        };
+        use sleepy_app::render::theme::with_alpha;
+        let scheme = light_scheme();
+        let cases = [
+            (MANAGE_ADD_TABLE, MANAGE_ADD_TABLE_SUB, &FILE_UPLOAD_ROUNDED),
+            (MANAGE_MANUAL_ADD, MANAGE_MANUAL_ADD_SUB, &ADD_ROUNDED),
+            (
+                MANAGE_PERIOD_TABLES,
+                MANAGE_PERIOD_TABLES_SUB,
+                &SCHEDULE_ROUNDED,
+            ),
+            (MANAGE_EXPORT, MANAGE_EXPORT_SUB, &SHARE_ROUNDED),
+        ];
+        let arrow_tint = with_alpha(scheme.on_surface_variant, 0.55);
+        let mut misses = Vec::new();
+        for (pane_name, pane) in [("单栏", single_pane()), ("双栏右栏", dual_right_pane())] {
+            for (ui_style, corner) in [(UiStyle::Classic, 16), (UiStyle::LiquidGlass, 26)] {
+                let shapes = render_styled(pane, "金像课表", ui_style);
+                let cards = rect_shapes(&shapes, scheme.surface_container);
+                assert_eq!(cards.len(), 5, "{pane_name} {ui_style:?} 应有五张卡");
+                for card in &cards {
+                    if card.corner_radius != egui::CornerRadius::same(corner) {
+                        misses.push(format!(
+                            "{pane_name} {ui_style:?} 卡 {:?} 圆角 {:?}, 应为 {corner}",
+                            card.rect, card.corner_radius
+                        ));
+                    }
+                }
+            }
+            let shapes = render_styled(pane, "金像课表", UiStyle::LiquidGlass);
+            let boxes = rect_shapes(&shapes, scheme.primary_container);
+            if !boxes.is_empty() {
+                misses.push(format!(
+                    "{pane_name} 液态玻璃不应画 primaryContainer 底盒, 画了 {} 个",
+                    boxes.len()
+                ));
+            }
+            let current = card_of(&shapes, "当前课表");
+            let view_all = text_rect(&shapes, "查看全部").expect("查看全部");
+            let button_w = (view_all.width() + 32.0).max(58.0);
+            let want = pos2(
+                current.right() - 8.0 - button_w / 2.0,
+                current.top() + 8.0 + 22.0,
+            );
+            if (view_all.center() - want).length() >= 0.5 {
+                misses.push(format!(
+                    "{pane_name} 查看全部文字中心 {:?}, 应为 {want:?}",
+                    view_all.center()
+                ));
+            }
+            for (title, sub, icon) in cases {
+                let card = card_of(&shapes, title);
+                let title_rect = text_rect(&shapes, title).expect("标题");
+                let sub_rect = text_rect(&shapes, sub).expect("副标题");
+                let want_h = (sub_rect.bottom() - title_rect.top() + 28.0).max(68.0);
+                if (card.height() - want_h).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{pane_name} {title} 卡高 {}, 应为 {want_h}",
+                        card.height()
+                    ));
+                }
+                let block_center = (title_rect.top() + sub_rect.bottom()) / 2.0;
+                if (block_center - card.center().y).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{pane_name} {title} 文字块中线 {block_center}, 应为卡中线 {}",
+                        card.center().y
+                    ));
+                }
+                if (title_rect.left() - (card.left() + 54.0)).abs() >= 0.5 {
+                    misses.push(format!(
+                        "{pane_name} {title} 文字列左缘 {}, 应为卡左缘加 54 即 {}",
+                        title_rect.left(),
+                        card.left() + 54.0
+                    ));
+                }
+                let leading = Rect::from_min_size(
+                    pos2(card.left() + 16.0, card.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                if !has_mesh_like(&shapes, &icon_mesh(icon, leading, scheme.primary)) {
+                    misses.push(format!(
+                        "{pane_name} {title} 前导应是 Rounded 图标, 画在 {leading:?}, 着色 primary"
+                    ));
+                }
+                let arrow = Rect::from_min_size(
+                    pos2(card.right() - 16.0 - 20.0, card.center().y - 10.0),
+                    vec2(20.0, 20.0),
+                );
+                if !has_mesh_like(
+                    &shapes,
+                    &icon_mesh(&KEYBOARD_ARROW_RIGHT_FILLED, arrow, arrow_tint),
+                ) {
+                    misses.push(format!(
+                        "{pane_name} {title} 行尾应有右箭头, 画在 {arrow:?}, 着色 onSurfaceVariant 透明度 0.55"
+                    ));
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "管理页液态玻璃分支:\n{}",
+            misses.join("\n")
+        );
     }
 }
 

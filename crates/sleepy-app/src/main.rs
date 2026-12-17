@@ -29,7 +29,7 @@ use sleepy_app::render::nav::{
     report_dock_measurement, show_bottom_nav, show_rail, NavStyle, ATTACHED_BAR_FALLBACK_DP,
 };
 use sleepy_app::render::pages::{
-    show_manage_tab, show_schedule_page, show_today_page, ManageTabAction, TodayPageAction,
+    show_manage_tab_styled, show_schedule_page, show_today_page, ManageTabAction, TodayPageAction,
 };
 use sleepy_app::render::settings::{
     show_about_page, show_appearance_sections, show_backup_page, show_general_page, show_mine_page,
@@ -3232,7 +3232,7 @@ impl ShellApp {
                     };
                     self.paint_today(ui, scheme, dark, neutral, container)
                 }
-                Tab::Manage => self.paint_manage(ui, scheme),
+                Tab::Manage => self.paint_manage(ui, scheme, ui_style),
                 Tab::Mine => self.paint_mine(ui, scheme, settings_style, ui_style),
             }
         });
@@ -4861,13 +4861,20 @@ impl ShellApp {
         }
     }
 
-    fn paint_manage(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    fn paint_manage(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, ui_style: UiStyle) {
         // 义务 11: ManagementPage.kt:119 table_info = currentWeek +
         // state.courses.size(当前表课程条数, 非 distinct)。
         let table = self.pipeline.current_table().cloned();
         let current_week = self.pipeline.current_week();
         let course_count = self.pipeline.courses().len();
-        match show_manage_tab(ui, scheme, table.as_ref(), current_week, course_count) {
+        match show_manage_tab_styled(
+            ui,
+            scheme,
+            table.as_ref(),
+            current_week,
+            course_count,
+            ui_style,
+        ) {
             Some(ManageTabAction::AddTable) => self.push_import_entry(false),
             Some(ManageTabAction::ManualAdd) => self.push_import_entry(true),
             Some(ManageTabAction::PeriodTables) => {
@@ -4877,7 +4884,7 @@ impl ShellApp {
             Some(ManageTabAction::AllTables) => {
                 self.push_subpage(Subpage::Mine(MineRoute::AllTables))
             }
-            // 无表时 show_manage_tab 不产 EditCurrentTable; 分支保留为完整消费。
+            // 无表时 show_manage_tab_styled 不产 EditCurrentTable; 分支保留为完整消费。
             Some(ManageTabAction::EditCurrentTable) => self.push_subpage(Subpage::EditTable),
             None => {}
         }
@@ -8006,7 +8013,7 @@ mod host_data_wiring {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            app.paint_manage(ui, &scheme);
+            app.paint_manage(ui, &scheme, UiStyle::Classic);
         });
         output.textures_delta.clear();
         let texts: Vec<String> = output
@@ -8027,6 +8034,54 @@ mod host_data_wiring {
                 .any(|t| t.contains("第3周") && t.contains("1个上课安排")),
             "table_info = currentWeek + courses.size (ManagementPage.kt:119)"
         );
+    }
+
+    /// 管理 tab 分派接线: paint_pane 把当帧的 ui_style 交给管理页。依据 ManagementPage.kt:66-67
+    /// isLiquidGlass = LocalUiStyle.current == UiStyle.LiquidGlass, cardShape 液态玻璃取
+    /// FlClashGlassShape(26f)、经典取 SleepyTheme.shapes.large; :186-187 ManageCard 同一判定。
+    /// 不变量: 经典下五张卡(当前课表卡加四张操作卡)的圆角永远是 16, 液态玻璃下永远是 26。
+    #[test]
+    fn manage_tab_pane_passes_frame_ui_style_to_manage_page() {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 900.0));
+        for (ui_style, corner) in [(UiStyle::Classic, 16), (UiStyle::LiquidGlass, 26)] {
+            let mut app = wired_app();
+            let settings_style = app.settings_style(ui_style);
+            let ctx = app_ctx();
+            let input = egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                app.paint_pane(
+                    ui,
+                    rect,
+                    Tab::Manage,
+                    &scheme,
+                    settings_style,
+                    ui_style,
+                    false,
+                    0,
+                    false,
+                );
+            });
+            output.textures_delta.clear();
+            let corners: Vec<egui::CornerRadius> = output
+                .shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Rect(r) if r.fill == scheme.surface_container => {
+                        Some(r.corner_radius)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                corners,
+                vec![egui::CornerRadius::same(corner); 5],
+                "{ui_style:?} 下管理 tab 五张卡的圆角应为 {corner}"
+            );
+        }
     }
 
     #[test]

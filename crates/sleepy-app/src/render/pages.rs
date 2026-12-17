@@ -974,6 +974,12 @@ const TEXT_BUTTON_MIN_WIDTH: f32 = 58.0;
 const VIEW_ALL_TOP_PAD: f32 = 4.0;
 const VIEW_ALL_END_PAD: f32 = 8.0;
 const VIEW_ALL_MIN_HEIGHT: f32 = 48.0;
+/// ManagementPage.kt:129-130 液态玻璃分支 padding(top 8, end 8).heightIn(min 44), end 同经典;
+/// :134 的按钮形状只管按下态, 桌面两种风格都不画按下态。这是无玻璃宿主时的样子: 查看全部是
+/// GlassTextButton(:32 以别名 TextButton 引入), GlassButtons.kt:50 的 hasGlass() 要求液态玻璃
+/// 且 LocalGlassHost 在场, 在场时走 :347-352 的 StandaloneGlassButton, 不走 MaterialTextButton。
+const GLASS_VIEW_ALL_TOP_PAD: f32 = 8.0;
+const GLASS_VIEW_ALL_MIN_HEIGHT: f32 = 44.0;
 
 /// 字阶 token 文本格式(颜色已填)。semibold 为真时落 NotoSansSC-Medium 族:
 /// 桌面只嵌 Regular、Medium、Bold 三档, 基线 FontWeight.SemiBold 一律走 Medium
@@ -1011,7 +1017,7 @@ fn wrapped_galley(
     ui.painter().layout_job(job)
 }
 
-/// 管理 tab 整页(ManagementPage.kt:52-176): 标题, 当前课表卡(含查看全部), 四张操作卡。
+/// 管理 tab 整页, 经典风格。保留这五个参数的签名, 只画经典的调用方照旧调它。
 pub fn show_manage_tab(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
@@ -1019,10 +1025,33 @@ pub fn show_manage_tab(
     current_week: i32,
     course_count: usize,
 ) -> Option<ManageTabAction> {
+    show_manage_tab_styled(
+        ui,
+        scheme,
+        table,
+        current_week,
+        course_count,
+        sleepy_core::prefs::store::UiStyle::Classic,
+    )
+}
+
+/// 管理 tab 整页(ManagementPage.kt:52-176): 标题, 当前课表卡(含查看全部), 四张操作卡。
+/// :66 isLiquidGlass 只看 LocalUiStyle 是否 LiquidGlass, 不看玻璃宿主; 五张卡的形状、
+/// 查看全部的留白、操作卡的图标与分支都跟着它走。
+pub fn show_manage_tab_styled(
+    ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    table: Option<&TimeTable>,
+    current_week: i32,
+    course_count: usize,
+    ui_style: sleepy_core::prefs::store::UiStyle,
+) -> Option<ManageTabAction> {
     use crate::render::icons::{
-        ADD_OUTLINED, FILE_UPLOAD_OUTLINED, SCHEDULE_OUTLINED, SHARE_OUTLINED,
+        ADD_OUTLINED, ADD_ROUNDED, FILE_UPLOAD_OUTLINED, FILE_UPLOAD_ROUNDED, SCHEDULE_OUTLINED,
+        SCHEDULE_ROUNDED, SHARE_OUTLINED, SHARE_ROUNDED,
     };
     use crate::theme::type_scale::TypeToken;
+    let glass = ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass;
     let mut action = None;
     // :77-83 LazyColumn(fillMaxSize): 滚动容器加四边 contentPadding 16, 条目 spacedBy 16。
     egui::ScrollArea::vertical()
@@ -1041,41 +1070,52 @@ pub fn show_manage_tab(
                         scheme.on_background,
                         true,
                     );
-                    if let Some(hit) =
-                        manage_current_table_card(ui, scheme, table, current_week, course_count)
-                    {
+                    if let Some(hit) = manage_current_table_card(
+                        ui,
+                        scheme,
+                        table,
+                        current_week,
+                        course_count,
+                        ui_style,
+                    ) {
                         action = Some(hit);
                     }
-                    // :146-173 四张操作卡, 经典主题取 Outlined 图标。
+                    // :146-173 四张操作卡; :149、:155、:161、:167 液态玻璃取 Rounded 图标,
+                    // 经典取 Outlined。
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = MANAGE_ACTION_GAP;
-                        for (icon, title, sub, item) in [
+                        for (outlined, rounded, title, sub, item) in [
                             (
                                 &FILE_UPLOAD_OUTLINED,
+                                &FILE_UPLOAD_ROUNDED,
                                 MANAGE_ADD_TABLE,
                                 MANAGE_ADD_TABLE_SUB,
                                 ManageTabAction::AddTable,
                             ),
                             (
                                 &ADD_OUTLINED,
+                                &ADD_ROUNDED,
                                 MANAGE_MANUAL_ADD,
                                 MANAGE_MANUAL_ADD_SUB,
                                 ManageTabAction::ManualAdd,
                             ),
                             (
                                 &SCHEDULE_OUTLINED,
+                                &SCHEDULE_ROUNDED,
                                 MANAGE_PERIOD_TABLES,
                                 MANAGE_PERIOD_TABLES_SUB,
                                 ManageTabAction::PeriodTables,
                             ),
                             (
                                 &SHARE_OUTLINED,
+                                &SHARE_ROUNDED,
                                 MANAGE_EXPORT,
                                 MANAGE_EXPORT_SUB,
                                 ManageTabAction::Export,
                             ),
                         ] {
-                            if manage_card(ui, scheme, icon, title, sub) {
+                            let icon = if glass { rounded } else { outlined };
+                            if manage_card(ui, scheme, icon, title, sub, ui_style) {
                                 action = Some(item);
                             }
                         }
@@ -1087,18 +1127,24 @@ pub fn show_manage_tab(
 
 /// 当前课表卡(ManagementPage.kt:92-143): fillMaxWidth 的 Row(verticalAlignment Top),
 /// 左侧 weight(1f) 文字列(padding 16, spacedBy 8, 有表时可点), 右侧同一行是查看全部
-/// TextButton(经典分支 padding top 4、end 8, heightIn min 48)。
+/// TextButton(:129-133 液态玻璃 padding top 8、end 8, heightIn min 44; 经典 top 4、end 8,
+/// heightIn min 48)。:96 卡形 cardShape 与课程卡同一取值(render::manage::course_card_corner)。
 fn manage_current_table_card(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
     table: Option<&TimeTable>,
     current_week: i32,
     course_count: usize,
+    ui_style: sleepy_core::prefs::store::UiStyle,
 ) -> Option<ManageTabAction> {
-    use crate::theme::shape::{corner_radius, ShapeToken};
     use crate::theme::type_scale::TypeToken;
     let (title, detail) = manage_table_summary(table, current_week, course_count);
     let row_width = ui.available_width();
+    let (top_pad, min_height) = if ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass {
+        (GLASS_VIEW_ALL_TOP_PAD, GLASS_VIEW_ALL_MIN_HEIGHT)
+    } else {
+        (VIEW_ALL_TOP_PAD, VIEW_ALL_MIN_HEIGHT)
+    };
     // :136-140 查看全部 labelMedium onSurfaceVariant; 按钮宽取最小宽与文字加两侧内边距的较大者。
     let view_all = ui
         .painter()
@@ -1108,13 +1154,13 @@ fn manage_current_table_card(
         ));
     let button_size = egui::vec2(
         (view_all.size().x + 2.0 * TEXT_BUTTON_H_PADDING).max(TEXT_BUTTON_MIN_WIDTH),
-        VIEW_ALL_MIN_HEIGHT,
+        min_height,
     );
     let column_width = (row_width - button_size.x - VIEW_ALL_END_PAD).max(0.0);
     let mut action = None;
     egui::Frame::new()
         .fill(scheme.surface_container)
-        .corner_radius(corner_radius(ShapeToken::Large))
+        .corner_radius(crate::render::manage::course_card_corner(ui_style))
         .show(ui, |ui| {
             ui.set_min_width(row_width);
             ui.horizontal_top(|ui| {
@@ -1170,16 +1216,11 @@ fn manage_current_table_card(
                     action = Some(ManageTabAction::EditCurrentTable);
                 }
                 let (slot, _) = ui.allocate_exact_size(
-                    egui::vec2(
-                        button_size.x + VIEW_ALL_END_PAD,
-                        button_size.y + VIEW_ALL_TOP_PAD,
-                    ),
+                    egui::vec2(button_size.x + VIEW_ALL_END_PAD, button_size.y + top_pad),
                     Sense::hover(),
                 );
-                let button = Rect::from_min_size(
-                    egui::pos2(slot.left(), slot.top() + VIEW_ALL_TOP_PAD),
-                    button_size,
-                );
+                let button =
+                    Rect::from_min_size(egui::pos2(slot.left(), slot.top() + top_pad), button_size);
                 if ui
                     .interact(button, ui.scope_id().with("view_all"), Sense::click())
                     .clicked()
@@ -1196,31 +1237,48 @@ fn manage_current_table_card(
     action
 }
 
-/// 操作卡(ManagementPage.kt:178-231)经典分支: fillMaxWidth 的 Row(padding 水平 16
+/// 操作卡(ManagementPage.kt:178-231)。经典分支: fillMaxWidth 的 Row(padding 水平 16
 /// 垂直 16, CenterVertically); 前导 44dp shapes.medium primaryContainer 盒内放 22dp
 /// onPrimaryContainer 图标; 文字列 weight(1f).padding(start 14), titleSmall SemiBold,
 /// Spacer 2, bodySmall。前导盒与文字块按测量后的行高统一垂直居中(Compose Row 语义)。
+/// 液态玻璃分支: :191 heightIn(min 68) 排在 padding 之前, 管的是整卡高; :195 垂直 padding
+/// 改为 14; :198-204 前导是 24dp、着色 primary 的裸图标, 没有底盒; 文字列同经典;
+/// :221-228 文字列之后 Spacer 8 加 20dp 的 AutoMirrored.Filled.KeyboardArrowRight, 着色
+/// onSurfaceVariant 透明度 0.55。前导、文字块、箭头同样按行高垂直居中。卡形见 :187。
 fn manage_card(
     ui: &mut Ui,
     scheme: &crate::theme::palette::WakeUpColorScheme,
     icon: &crate::render::icons::Icon,
     title: &str,
     subtitle: &str,
+    ui_style: sleepy_core::prefs::store::UiStyle,
 ) -> bool {
+    use crate::render::icons::{paint_icon, KEYBOARD_ARROW_RIGHT_FILLED};
     use crate::theme::shape::{corner_radius, ShapeToken};
     use crate::theme::type_scale::TypeToken;
     const LEADING: f32 = 44.0;
     const ICON: f32 = 22.0;
+    const GLASS_ICON: f32 = 24.0;
+    const GLASS_MIN_HEIGHT: f32 = 68.0;
+    const ARROW_GAP: f32 = 8.0;
+    const ARROW: f32 = 20.0;
     const TEXT_START: f32 = 14.0;
     const TITLE_GAP: f32 = 2.0;
+    let glass = ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass;
+    let v_pad: i8 = if glass { 14 } else { 16 };
+    let (leading_size, trailing_width) = if glass {
+        (GLASS_ICON, ARROW_GAP + ARROW)
+    } else {
+        (LEADING, 0.0)
+    };
     let response = egui::Frame::new()
         .fill(scheme.surface_container)
-        .corner_radius(corner_radius(ShapeToken::Large))
-        .inner_margin(egui::Margin::same(16))
+        .corner_radius(crate::render::manage::course_card_corner(ui_style))
+        .inner_margin(egui::Margin::symmetric(16, v_pad))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             let width = ui.available_width();
-            let text_width = (width - LEADING - TEXT_START).max(0.0);
+            let text_width = (width - leading_size - TEXT_START - trailing_width).max(0.0);
             let title_galley = wrapped_galley(
                 ui,
                 title,
@@ -1235,24 +1293,44 @@ fn manage_card(
             );
             let title_height = title_galley.size().y;
             let text_height = title_height + TITLE_GAP + sub_galley.size().y;
-            let (row, _) =
-                ui.allocate_exact_size(egui::vec2(width, text_height.max(LEADING)), Sense::hover());
+            // 行高取子项最高者; 液态玻璃的 68 是整卡下限, 扣掉上下 padding 才是行高下限。
+            let min_row = if glass {
+                GLASS_MIN_HEIGHT - 2.0 * f32::from(v_pad)
+            } else {
+                0.0
+            };
+            let row_height = text_height.max(leading_size).max(min_row);
+            let (row, _) = ui.allocate_exact_size(egui::vec2(width, row_height), Sense::hover());
             let leading = Rect::from_min_size(
-                egui::pos2(row.left(), row.center().y - LEADING / 2.0),
-                egui::vec2(LEADING, LEADING),
+                egui::pos2(row.left(), row.center().y - leading_size / 2.0),
+                egui::vec2(leading_size, leading_size),
             );
             let painter = ui.painter();
-            painter.rect_filled(
-                leading,
-                corner_radius(ShapeToken::Medium),
-                scheme.primary_container,
-            );
-            crate::render::icons::paint_icon(
-                painter,
-                icon,
-                Rect::from_center_size(leading.center(), egui::vec2(ICON, ICON)),
-                scheme.on_primary_container,
-            );
+            if glass {
+                paint_icon(painter, icon, leading, scheme.primary);
+                let arrow = Rect::from_min_size(
+                    egui::pos2(row.right() - ARROW, row.center().y - ARROW / 2.0),
+                    egui::vec2(ARROW, ARROW),
+                );
+                paint_icon(
+                    painter,
+                    &KEYBOARD_ARROW_RIGHT_FILLED,
+                    arrow,
+                    crate::render::theme::with_alpha(scheme.on_surface_variant, 0.55),
+                );
+            } else {
+                painter.rect_filled(
+                    leading,
+                    corner_radius(ShapeToken::Medium),
+                    scheme.primary_container,
+                );
+                paint_icon(
+                    painter,
+                    icon,
+                    Rect::from_center_size(leading.center(), egui::vec2(ICON, ICON)),
+                    scheme.on_primary_container,
+                );
+            }
             let text_left = leading.right() + TEXT_START;
             let text_top = row.center().y - text_height / 2.0;
             painter.galley(
