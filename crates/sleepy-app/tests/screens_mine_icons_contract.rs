@@ -1,5 +1,5 @@
-//! 金像移植偏差修复 S 路 3b 契约(纯模型): 我的页入口携带图标标识。
-//! 依据 task-golden-triage-shell-report.md 子问题 3b, 安卓基线 v1.1.0 MineScreen.kt:167-238。
+//! 我的页图标契约(纯模型): 入口携带图标标识。
+//! 依据安卓基线 v1.1.0 MineScreen.kt:167-238。
 
 use std::collections::HashSet;
 
