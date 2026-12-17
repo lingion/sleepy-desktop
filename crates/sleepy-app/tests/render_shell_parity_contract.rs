@@ -1942,16 +1942,17 @@ mod mine_page {
         );
     }
 
-    // ---------- 关于页自动检查更新行: 行内纵向居中、标题 headingStyle、不设最小行高 ----------
+    // ---------- 关于页自动检查更新行: 行内纵向居中、标题 headingStyle、不设最小行高、开关贴行右缘 ----------
 
-    /// 在给定容器里画整页关于页(无更新横幅, 自动检查开启), 一并取出父级的纵向间距。
+    /// 在给定容器里画整页关于页(无更新横幅, 自动检查开启), 一并取出父级的纵向间距与整页内容的右缘。
     fn render_about(
         scheme: &WakeUpColorScheme,
         style: SettingsStyle,
         pane: Rect,
         version: &str,
-    ) -> (Vec<ClippedShape>, f32) {
+    ) -> (Vec<ClippedShape>, f32, f32) {
         let mut parent_gap = f32::NAN;
+        let mut content_right = f32::NAN;
         let shapes = run_in_pane(pane, |ui| {
             parent_gap = ui.spacing().item_spacing.y;
             let _ = show_about_page(
@@ -1964,8 +1965,51 @@ mod mine_page {
                     update_check_enabled: true,
                 },
             );
+            content_right = ui.min_rect().max.x;
         });
-        (shapes, parent_gap)
+        (shapes, parent_gap, content_right)
+    }
+
+    /// 复选框的勾形: egui 复选框选中时画的三点开放折线(egui-0.38.0 src/widgets/checkbox.rs:142-151),
+    /// 取三点的包围盒。
+    fn check_mark_rects(shapes: &[ClippedShape]) -> Vec<Rect> {
+        shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                Shape::Path(p) if p.points.len() == 3 && !p.closed => {
+                    Some(Rect::from_points(&p.points))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// egui 空标签复选框在横排里的右侧留白: 控件右缘到勾形右缘的距离。单独放一个选中的复选框量出,
+    /// 不依赖复选框内部的尺寸算法。
+    fn checkbox_check_right_inset() -> f32 {
+        let mut widget = Rect::NOTHING;
+        let shapes = run_in_pane(
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0)),
+            |ui| {
+                ui.horizontal(|ui| {
+                    let mut checked = true;
+                    widget = ui.checkbox(&mut checked, "").rect;
+                });
+            },
+        );
+        let checks = check_mark_rects(&shapes);
+        assert_eq!(
+            checks.len(),
+            1,
+            "标定: 选中的复选框恰好画一个勾形: {checks:?}"
+        );
+        let inset = widget.max.x - checks[0].max.x;
+        assert!(
+            inset > 0.0,
+            "标定: 勾形应在控件右缘以内, 控件 {widget:?}, 勾形 {:?}",
+            checks[0]
+        );
+        inset
     }
 
     /// 关于页自动检查更新行。安卓 AboutScreen.kt:412-445 在 InfoCard 里放
@@ -1984,9 +2028,15 @@ mod mine_page {
     ///   行的上下沿由前后两行推出: 前一行 about_update 与后一行 about_feedback 都是单行标题的通用
     ///   设置行, 标题在行内居中, 所以文字列顶到前一行标题底、说明底到后一行标题顶这两段距离应相等,
     ///   两段之和应等于两条通用设置行之间的标题距离(版本行到 about_update 行)再加一个父级纵向间距。
+    /// - 开关贴行右缘: Row 里 Column(weight 1f) 之后接 Switch, 没有 spacedBy(:413-443), Switch 的右缘
+    ///   就是行右缘。桌面开关是 egui 复选框: 勾形右缘不越过行右缘, 且离行右缘的距离等于复选框自身的
+    ///   右侧留白(单独放一个复选框量出的控件右缘到勾形右缘); 整页内容的右缘也不越过容器右缘。关于页在
+    ///   容器里直接排, 行右缘就是容器右缘。
     ///
     /// 两种宽度都跑: 单栏下说明折成两行, 双栏右栏下只有一行; 文字列矮于最小行高时才露得出最小行高。
     /// 修复前文字列从行顶排、标题是 bodyMedium、行高取 list_row_min_height(经典 52, glasmio 68)。
+    /// 开关列修复前定宽 40, 接在文字列实际占的宽之后(横排光标按子区的 min_rect 前进): 单栏说明折两行,
+    /// 复选框右缘越出行右缘 3; 双栏右栏说明只有一行, 勾形离行右缘 130.4。
     #[test]
     fn about_update_check_row_centers_heading_text_without_min_height() {
         let scheme = light_scheme();
@@ -1999,6 +2049,7 @@ mod mine_page {
         // (egui-0.38.0 src/theme/default_style.rs:180、:190, src/widgets/checkbox.rs:83-87)。
         let spacing = egui::Style::default().spacing;
         let switch_h = spacing.interact_size.y.max(spacing.icon_width);
+        let check_inset = checkbox_check_right_inset();
         let panes = [
             (
                 "单栏 412",
@@ -2012,7 +2063,7 @@ mod mine_page {
         let mut misses = Vec::new();
         for (pane_name, pane, style) in cases {
             let case = format!("{pane_name} {style:?}");
-            let (shapes, parent_gap) = render_about(&scheme, style, pane, version);
+            let (shapes, parent_gap, content_right) = render_about(&scheme, style, pane, version);
             let rect_of = |text: &str| {
                 text_rect(&shapes, text).unwrap_or_else(|| panic!("{case} 缺文本 {text}"))
             };
@@ -2055,15 +2106,7 @@ mod mine_page {
                 detail.max.y - title.min.y > switch_h,
                 "{case} 前提: 文字列 {title:?} 到 {detail:?} 应比开关高 {switch_h}"
             );
-            let checks: Vec<Rect> = shapes
-                .iter()
-                .filter_map(|c| match &c.shape {
-                    Shape::Path(p) if p.points.len() == 3 && !p.closed => {
-                        Some(Rect::from_points(&p.points))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let checks = check_mark_rects(&shapes);
             assert_eq!(
                 checks.len(),
                 1,
@@ -2074,6 +2117,20 @@ mod mine_page {
             if (column_mid - check_mid).abs() >= 0.01 {
                 misses.push(format!(
                     "{case} 开关中线 {check_mid}, 文字列中线 {column_mid}, 应重合"
+                ));
+            }
+
+            let row_right = pane.max.x;
+            let check_right = checks[0].max.x;
+            let right_gap = row_right - check_right;
+            if check_right > row_right || (right_gap - check_inset).abs() >= 0.01 {
+                misses.push(format!(
+                    "{case} 勾形右缘 {check_right}, 行右缘 {row_right}, 相距 {right_gap}, 应不越过行右缘且相距复选框右侧留白 {check_inset}"
+                ));
+            }
+            if content_right > row_right + 0.01 {
+                misses.push(format!(
+                    "{case} 整页内容右缘 {content_right}, 越过容器右缘 {row_right}"
                 ));
             }
 
@@ -2094,7 +2151,7 @@ mod mine_page {
         }
         assert!(
             misses.is_empty(),
-            "关于页自动检查更新行应纵向居中、标题走 headingStyle、不设最小行高:\n{}",
+            "关于页自动检查更新行应纵向居中、标题走 headingStyle、不设最小行高、开关贴行右缘:\n{}",
             misses.join("\n")
         );
     }

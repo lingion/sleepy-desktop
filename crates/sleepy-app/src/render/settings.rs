@@ -1067,12 +1067,14 @@ pub fn show_about_page(
         // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
         if card.key == "about_update_check" {
             ui.horizontal(|ui| {
-                // 基线 Row: Column(weight 1f) + Switch。桌面用两段定宽分配:
-                // vertical 的 max_rect 恒占满可用宽, 只 set_max_width 不会让出
-                // 右端 → checkbox 分到 0 宽不上屏; 显式给开关列 40dp。
+                // 基线 Row: Column(weight 1f) + Switch, 不设 spacedBy(AboutScreen.kt:413-443), Switch
+                // 是行里最后一项, 右缘就是行右缘。桌面分两段, 写法同 show_settings_list_row: 文字列按
+                // 行宽减去给开关让出的 40dp 定宽折行(vertical 的 max_rect 恒占满可用宽, 只
+                // set_max_width 不会让出右端, checkbox 会分到 0 宽不上屏); 开关放进其后的
+                // right_to_left 子区, 子区占满行内剩余宽, 复选框右缘贴行右缘。
                 let row_w = ui.available_width();
-                let switch_w = 40.0;
-                let text_w = (row_w - switch_w).max(0.0);
+                let switch_reserve = 40.0;
+                let text_w = (row_w - switch_reserve).max(0.0);
                 // 标题 style 是 SettingsLayout.headingStyle(AboutScreen.kt:420): glasmio labelLarge
                 // Medium, 否则 titleSmall SemiBold(SettingsLayout.kt:79-86)。桌面字族没有 SemiBold,
                 // 两支都落 Medium 字族(同 sheets.rs 置顶区标题的近似)。颜色是 :421 显式给的 onSurface。
@@ -1110,17 +1112,18 @@ pub fn show_about_page(
                         ui.add(egui::Label::new(detail));
                     },
                 );
-                ui.allocate_ui_with_layout(
-                    egui::vec2(switch_w, row_h),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if ui.checkbox(&mut update.update_check_enabled, "").changed() {
-                            action = Some(AboutPageAction::UpdateCheckChanged(
-                                update.update_check_enabled,
-                            ));
-                        }
-                    },
-                );
+                // 开关列不能定宽: 横排里子区占的是它实际的 min_rect, 光标紧跟其右缘再加 item_spacing
+                // 前进, 不按申请的宽(egui-0.38.0 src/ui.rs:1593、:2473-2475, src/layout.rs:753)。
+                // 文字短于列宽时, 接在文字列后的定宽开关列会跟着左移; 文字接近列宽时又越出行右缘。
+                // right_to_left 子区从光标排到行右缘, 纵向范围是前面 set_min_height 撑开的整行高(同
+                // show_settings_list_row 的行尾子区), 复选框仍在行内纵向居中。
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.checkbox(&mut update.update_check_enabled, "").changed() {
+                        action = Some(AboutPageAction::UpdateCheckChanged(
+                            update.update_check_enabled,
+                        ));
+                    }
+                });
             });
             continue;
         }
