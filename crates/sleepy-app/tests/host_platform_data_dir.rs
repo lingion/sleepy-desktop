@@ -12,8 +12,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use sleepy_app::desktop::platform::data_dir::{
-    instance_base_path, resolve_data_root, DataDirInputs, DataPaths, APP_DIR_NAME, DATA_DIR_ENV,
-    INSTANCE_SOCK_FILE,
+    instance_base_path, resolve_data_root, DataDirInputs, DataPaths, PrepareError, APP_DIR_NAME,
+    DATA_DIR_ENV, INSTANCE_SOCK_FILE,
 };
 
 /// 夹具: 临时目录下的绝对路径 (只拼路径, 不建目录)。
@@ -237,34 +237,106 @@ fn prepare_creates_the_root_and_returns_its_paths() {
     assert!(root.is_dir(), "prepare 之后根目录必须已经建出");
 }
 
-/// 根目录能解析而建目录失败时, 偏好与库走同一条内存路。
+/// 根目录能解析而建目录失败时, 偏好与库走同一条内存路; 错误带着建不出的根目录路径与
+/// 原始的 io 错误往上传, 不在 prepare 里被吞掉。
 #[test]
-fn prepare_is_none_when_the_root_resolves_but_cannot_be_created() {
+fn prepare_reports_the_root_and_error_when_the_root_cannot_be_created() {
     let scratch = Scratch::new("prepare-blocked");
     std::fs::create_dir_all(&scratch.0).expect("临时目录");
     let blocker = scratch.0.join("plain-file");
     std::fs::write(&blocker, b"x").expect("占位文件");
+    let root = blocker.join("data");
+    let expected_kind = std::fs::create_dir_all(&root)
+        .expect_err("前提: 父路径是普通文件时建目录失败")
+        .kind();
     let inputs = DataDirInputs {
-        override_dir: Some(blocker.join("data").into_os_string()),
+        override_dir: Some(root.clone().into_os_string()),
         user_data_dir: None,
         exe_path: None,
     };
     assert!(DataPaths::resolve(&inputs).is_some(), "前提: 根目录能解析");
-    assert_eq!(
-        DataPaths::prepare(&inputs),
-        None,
-        "建目录失败时必须为空, 由调用方整体回落内存"
+    let err =
+        DataPaths::prepare(&inputs).expect_err("建目录失败时必须返回错误, 由调用方整体回落内存");
+    assert!(
+        matches!(&err, PrepareError::CreateRoot { root: r, error } if r == &root && error.kind() == expected_kind),
+        "错误必须带上建不出的根目录 {root:?} 与原始 io 错误 ({expected_kind:?}), 实得 {err:?}"
     );
 }
 
 #[test]
-fn prepare_is_none_when_nothing_resolves() {
+fn prepare_reports_unresolved_when_nothing_resolves() {
+    let err =
+        DataPaths::prepare(&DataDirInputs::default()).expect_err("三路都不可用时必须返回错误");
+    assert!(matches!(err, PrepareError::Unresolved), "实得 {err:?}");
+}
+
+/// 降级为只在内存时写一行原因: 建目录失败时含数据根路径与 io 错误原文。这里把输出接到
+/// 缓冲区上检查内容; 生产入口 prepare_from_process 接的是 stderr。
+#[test]
+fn prepare_reporting_writes_the_root_and_error_when_falling_back_to_memory() {
+    let scratch = Scratch::new("report-blocked");
+    std::fs::create_dir_all(&scratch.0).expect("临时目录");
+    let blocker = scratch.0.join("plain-file");
+    std::fs::write(&blocker, b"x").expect("占位文件");
+    let root = blocker.join("data");
+    let expected_error = std::fs::create_dir_all(&root)
+        .expect_err("前提: 父路径是普通文件时建目录失败")
+        .to_string();
     let inputs = DataDirInputs {
-        override_dir: None,
+        override_dir: Some(root.clone().into_os_string()),
         user_data_dir: None,
         exe_path: None,
     };
-    assert_eq!(DataPaths::prepare(&inputs), None);
+    let mut out = Vec::new();
+    assert_eq!(
+        DataPaths::prepare_reporting(&inputs, &mut out),
+        None,
+        "建目录失败时为空, 数据整体回落内存"
+    );
+    let text = String::from_utf8(out).expect("提示是 utf-8 文本");
+    assert_eq!(text.lines().count(), 1, "降级时只写一行: {text:?}");
+    assert!(
+        text.contains(&root.display().to_string()),
+        "必须写出数据根路径 {root:?}: {text:?}"
+    );
+    assert!(
+        text.contains(&expected_error),
+        "必须写出 io 错误原文 {expected_error:?}: {text:?}"
+    );
+}
+
+#[test]
+fn prepare_reporting_says_why_when_nothing_resolves() {
+    let mut out = Vec::new();
+    assert_eq!(
+        DataPaths::prepare_reporting(&DataDirInputs::default(), &mut out),
+        None
+    );
+    let text = String::from_utf8(out).expect("提示是 utf-8 文本");
+    assert_eq!(text.lines().count(), 1, "降级时只写一行: {text:?}");
+    assert!(
+        text.contains(&PrepareError::Unresolved.to_string()),
+        "必须写出解析不到的原因: {text:?}"
+    );
+}
+
+#[test]
+fn prepare_reporting_is_silent_when_the_root_is_ready() {
+    let scratch = Scratch::new("report-ready");
+    let root = scratch.0.join(APP_DIR_NAME);
+    let inputs = DataDirInputs {
+        override_dir: Some(root.clone().into_os_string()),
+        user_data_dir: None,
+        exe_path: None,
+    };
+    let mut out = Vec::new();
+    let paths = DataPaths::prepare_reporting(&inputs, &mut out).expect("根目录能建出时不为空");
+    assert_eq!(paths.root(), root.as_path());
+    assert!(
+        out.is_empty(),
+        "正常启动不写提示: {:?}",
+        String::from_utf8_lossy(&out)
+    );
 }
 
 /// unix: 锁文件与唤起 socket 是真实落盘的文件, 基准路径跟数据

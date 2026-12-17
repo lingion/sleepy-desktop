@@ -137,18 +137,73 @@ impl DataPaths {
         std::fs::create_dir_all(&self.root)
     }
 
-    /// 启动装配用: 解析并建出根目录。解析不到, 或根目录能解析而建目录失败, 都为空;
-    /// 调用方据此让库、主偏好、WebDAV 文档与备份链偏好整体回落内存, 不崩启动
-    /// (建目录失败时偏好与库走同一条内存路, 两者状态一致)。
-    pub fn prepare(inputs: &DataDirInputs) -> Option<Self> {
-        let paths = Self::resolve(inputs)?;
-        paths.ensure_root().ok()?;
-        Some(paths)
+    /// 启动装配用: 解析并建出根目录。解析不到, 或根目录能解析而建目录失败, 都返回错误,
+    /// 建目录失败时带着根目录路径与原始的 io 错误往上传; 调用方据此让库、主偏好、
+    /// WebDAV 文档与备份链偏好整体回落内存, 不崩启动 (建目录失败时偏好与库走同一条
+    /// 内存路, 两者状态一致)。
+    pub fn prepare(inputs: &DataDirInputs) -> Result<Self, PrepareError> {
+        let paths = Self::resolve(inputs).ok_or(PrepareError::Unresolved)?;
+        paths
+            .ensure_root()
+            .map_err(|error| PrepareError::CreateRoot {
+                root: paths.root.clone(),
+                error,
+            })?;
+        Ok(paths)
     }
 
-    /// 生产入口的 prepare: 按真实进程环境解析并建目录。只由 main() 调用。
+    /// 启动装配并报告降级: 拿不到根目录时往 out 写一行原因 (建目录失败时含根目录路径
+    /// 与 io 错误), 返回空, 本次数据只在内存。
+    pub fn prepare_reporting(inputs: &DataDirInputs, out: &mut dyn std::io::Write) -> Option<Self> {
+        match Self::prepare(inputs) {
+            Ok(paths) => Some(paths),
+            Err(err) => {
+                // 提示写不出去也照样降级启动, 不因 stderr 不可用而崩。
+                let _ = writeln!(out, "sleepy: {err}; 本次数据只在内存, 退出后不保存");
+                None
+            }
+        }
+    }
+
+    /// 生产入口的 prepare: 按真实进程环境解析并建目录, 降级时把原因写到 stderr。只由
+    /// main() 调用。
     pub fn prepare_from_process() -> Option<Self> {
-        Self::prepare(&DataDirInputs::from_process())
+        Self::prepare_reporting(&DataDirInputs::from_process(), &mut std::io::stderr())
+    }
+}
+
+/// 启动装配拿不到可写数据根目录的原因, 由 [`DataPaths::prepare`] 往上传。调用方据此
+/// 降级为只在内存, 并把原因写到 stderr。
+#[derive(Debug)]
+pub enum PrepareError {
+    /// 覆盖变量、每用户目录与可执行文件所在目录都给不出绝对路径。
+    Unresolved,
+    /// 根目录能解析, 但建目录失败。
+    CreateRoot {
+        root: PathBuf,
+        error: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for PrepareError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unresolved => {
+                f.write_str("解析不到数据根目录: 覆盖变量、每用户目录与可执行文件所在目录都不可用")
+            }
+            Self::CreateRoot { root, error } => {
+                write!(f, "建数据根目录 {} 失败: {error}", root.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for PrepareError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unresolved => None,
+            Self::CreateRoot { error, .. } => Some(error),
+        }
     }
 }
 
