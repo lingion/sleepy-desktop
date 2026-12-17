@@ -40,6 +40,10 @@ use crate::theme::type_scale::{text_format, TypeToken};
 pub const PAGE_INSET_DP: f32 = 16.0;
 /// 分组标题与卡间距 headerGap。
 pub const HEADER_GAP_DP: f32 = 8.0;
+/// 液态玻璃无玻璃宿主时分组标题左右各内缩 cardInset 16: SettingsSectionTitle 的非 glasmio 分支是
+/// Box(Modifier.padding(horizontal = cardInset).padding(bottom = headerGap)) { SectionHeader(title) }
+/// (SettingsLayout.kt:280-283; cardInset = Spacing.md, :66、Theme.kt:412)。
+const GLASS_SECTION_TITLE_INSET_DP: f32 = 16.0;
 /// 描述行距 descriptionGap。
 pub const DESCRIPTION_GAP_DP: f32 = 4.0;
 /// 行内水平间距 controlGap。
@@ -699,7 +703,23 @@ pub fn show_mine_page(
                     } else {
                         scheme.on_surface
                     };
-                    styled_label(ui, &section.title, title_token, title_color);
+                    // 液态玻璃的 MineSettingsSection 是不带间距的 Column { SettingsSectionTitle; content }
+                    // (MineScreen.kt:369-373)。无玻璃宿主时 SettingsSectionTitle 走非 glasmio 分支,
+                    // 标题左右各让出 cardInset, 底边留 headerGap 8; 这 8 和经典 spacedBy(headerGap)
+                    // (MineScreen.kt:375-381)给的标题到卡顶距离相同, 所以这里只加左右内缩,
+                    // 标题到卡的 8 仍由上面的 HEADER_GAP_DP 给。
+                    if style.liquid_glass && !style.is_glasmio() {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(
+                                GLASS_SECTION_TITLE_INSET_DP as i8,
+                                0,
+                            ))
+                            .show(ui, |ui| {
+                                styled_label(ui, &section.title, title_token, title_color);
+                            });
+                    } else {
+                        styled_label(ui, &section.title, title_token, title_color);
+                    }
                     egui::Frame::new()
                         .fill(scheme.surface_container)
                         .corner_radius(group_corner_dp(style))

@@ -1679,4 +1679,61 @@ mod mine_page {
             misses.join("\n")
         );
     }
+
+    // ---------- 液态玻璃无宿主: 分组标题左右内缩 cardInset ----------
+
+    /// 我的页分组标题的水平位置。安卓 MineSettingsSection 在 isLiquidGlass 时是不带间距的
+    /// Column { SettingsSectionTitle(title); content() }(MineScreen.kt:369-373), 否则是
+    /// Column(spacedBy(headerGap)) { SectionHeader(title); content() }(:375-381)。液态玻璃
+    /// 没有玻璃宿主时 isGlasmioSettings 为假(SettingsLayout.kt:75-76), SettingsSectionTitle
+    /// 走非 glasmio 分支, 把同一个 SectionHeader 包在
+    /// padding(horizontal = cardInset).padding(bottom = headerGap) 里(:280-283); cardInset
+    /// 是 Spacing.md 16(:66), headerGap 是 Spacing.xs 8(:69)。两支只差标题左右各 16 的内缩,
+    /// 标题底边到卡顶都是 8(由上面的分组卡行距测试锁)。
+    /// 不变量: 三个分组标题在液态玻璃无宿主下的文字框, 永远等于经典下的文字框右移 16(上下边
+    /// 与宽度不变); 两种风格的五张卡(统计卡、三张分组卡、关于卡)位置相同。修复前两种风格的
+    /// 分组标题都画在页边距处, 右移 0。
+    #[test]
+    fn glass_no_host_section_titles_inset_card_inset_beyond_classic() {
+        let scheme = light_scheme();
+        let classic = render_mine(&scheme, CLASSIC);
+        let glass = render_mine(&scheme, GLASS_NO_HOST);
+        let view = build_mine_view_model(&MineInput {
+            liquid_glass: true,
+            ..MineInput::default()
+        });
+        let mut misses = Vec::new();
+        for section in &view.sections {
+            let title = resolve_string(&section.title);
+            let want = text_rect(&classic, &title)
+                .unwrap_or_else(|| panic!("经典缺分组标题 {title}"))
+                .translate(vec2(16.0, 0.0));
+            let got = text_rect(&glass, &title)
+                .unwrap_or_else(|| panic!("液态玻璃无宿主缺分组标题 {title}"));
+            if (got.min - want.min).length() >= 0.01 || (got.max - want.max).length() >= 0.01 {
+                misses.push(format!(
+                    "{title}: 液态玻璃无宿主 {got:?}, 应为经典右移 16 即 {want:?}"
+                ));
+            }
+        }
+        let mut classic_cards = filled_rects(&classic, scheme.surface_container);
+        let mut glass_cards = filled_rects(&glass, scheme.surface_container);
+        classic_cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+        glass_cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+        assert_eq!(
+            classic_cards.len(),
+            5,
+            "统计卡、三张分组卡与关于卡: {classic_cards:?}"
+        );
+        if classic_cards != glass_cards {
+            misses.push(format!(
+                "五张卡应相同: 经典 {classic_cards:?}, 液态玻璃无宿主 {glass_cards:?}"
+            ));
+        }
+        assert!(
+            misses.is_empty(),
+            "液态玻璃无宿主的分组标题应比经典右移 cardInset 16, 卡不动:\n{}",
+            misses.join("\n")
+        );
+    }
 }
