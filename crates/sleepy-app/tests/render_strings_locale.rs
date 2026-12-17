@@ -86,19 +86,19 @@ fn week_card_strings_zh_rcn_and_en_verbatim() {
         resolve_string_locale("course_count_format", "zh-CN"),
         "%1$d 门"
     );
-    assert_eq!(resolve_string_locale("today_suffix", "zh-CN"), " · 今天");
+    assert_eq!(resolve_string_locale("today_suffix", "zh-CN"), "· 今天");
     assert_eq!(
         resolve_string_locale("no_course_today", "zh-CN"),
-        " · 无课程"
+        "· 无课程"
     );
     assert_eq!(
         resolve_string_locale("course_count_format", "en"),
         "%1$d courses"
     );
-    assert_eq!(resolve_string_locale("today_suffix", "en"), " · Today");
+    assert_eq!(resolve_string_locale("today_suffix", "en"), "· Today");
     assert_eq!(
         resolve_string_locale("no_course_today", "en"),
-        " · No class"
+        "· No class"
     );
 }
 
@@ -158,4 +158,16 @@ fn diag_error_dialog_and_percent_keys_verbatim() {
         resolve_string_locale("jw_diag_export_btn", "en"),
         "Export Diagnostic Package"
     );
+}
+
+#[test]
+fn occurrence_change_confirm_message_matches_compiled_android_resource() {
+    // 安卓 occurrence_strings.xml 里该文案跨行书写,aapt2 会把换行折叠成单个空格。
+    for locale in ["zh-CN", "en"] {
+        assert_eq!(
+            resolve_string_locale("occurrence_change_confirm_message", locale),
+            "%1$s %2$s → %3$s",
+            "{locale}"
+        );
+    }
 }

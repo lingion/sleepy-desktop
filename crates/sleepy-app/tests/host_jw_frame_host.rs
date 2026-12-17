@@ -331,6 +331,6 @@ fn hint_strings_match_baseline_zh_and_en_verbatim() {
     );
     assert_eq!(
         resolve_string_locale("jw_err_ucas_sep_portal", "en"),
-        "You are still on the UCAS SEP portal page. After signing in, open \"Course Selection System\" from the app list, then import on the timetable page"
+        "You are still on the UCAS SEP portal page. After signing in, open Course Selection System from the app list, then import on the timetable page"
     );
 }

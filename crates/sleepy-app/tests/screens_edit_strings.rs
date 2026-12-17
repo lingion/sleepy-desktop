@@ -198,7 +198,7 @@ const EDIT_EN: &[(&str, &str)] = &[
     ("conflict_detail_go_back", "Go back"),
     (
         "conflict_detail_line",
-        "Conflicts with \"%4$s\" — %1$s, period %2$s, %3$s",
+        "Conflicts with %4$s — %1$s, period %2$s, %3$s",
     ),
     ("create_course_btn", "Create"),
     ("delete", "Delete"),
