@@ -7129,6 +7129,34 @@ mod data_dir_wiring {
         );
     }
 
+    /// 备份恢复链的其余偏好文档经生产入口落在数据根目录: ShellApp::new 构造之后, 往备份链的
+    /// sleepy_webdav 文档写一个键并落盘, 文件必须出现在根目录; crate 目录与工作目录里的同名
+    /// 文件不被新建或改动。ShellApp::new 不接 with_prefs_files 时备份链停在内存, 这条变红。
+    #[test]
+    fn production_constructor_puts_backup_chain_prefs_under_the_data_root() {
+        use sleepy_core::migration::executor::MigrationPrefsStore;
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (stamp(crate_dir), stamp(&cwd));
+        let data = TestDataDir::new();
+        let doc = data.paths().webdav_prefs();
+        {
+            let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+            let mut app = ShellApp::new(prefs, None, Some(data.paths()));
+            app.prefs_files.entries_mut("sleepy_webdav").insert(
+                "backup_chain_probe".to_owned(),
+                sleepy_core::prefs::codec::PrefValue::bool(true),
+            );
+            app.prefs_files.persist_all().expect("备份链偏好落盘");
+        }
+        assert!(doc.is_file(), "备份链偏好文档必须落在数据根目录 {doc:?}");
+        assert_eq!(
+            (stamp(crate_dir), stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的数据文件不得被新建或改动"
+        );
+    }
+
     /// 单实例的锁文件与唤起 socket 在目录下各自的大小与修改时间, 不存在记为空
     /// (unix 锁文件为基准路径同名换 .lock, 见 platform/instance.rs)。
     #[cfg(unix)]
