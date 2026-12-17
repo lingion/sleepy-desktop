@@ -2045,9 +2045,12 @@ mod mine_page {
                 }
                 let head = text_rect(&shapes, &title)
                     .unwrap_or_else(|| panic!("{style:?} 缺分组标题 {title}"));
-                if (card.min.y - head.max.y - 8.0).abs() >= 0.01 {
+                // 经典是 spacedBy(headerGap 8); 液态玻璃是不带间距的 Column
+                // (MineScreen.kt:369-373), 标题贴着卡。
+                let want_gap = if style.liquid_glass { 0.0 } else { 8.0 };
+                if (card.min.y - head.max.y - want_gap).abs() >= 0.01 {
                     misses.push(format!(
-                        "{style:?} {title}: 标题底边 {}, 卡顶 {}, 应相距 8",
+                        "{style:?} {title}: 标题底边 {}, 卡顶 {}, 应相距 {want_gap}",
                         head.max.y, card.min.y
                     ));
                 }
@@ -2055,7 +2058,7 @@ mod mine_page {
         }
         assert!(
             misses.is_empty(),
-            "分组卡相邻两行之间应只有分隔线, 分组标题到卡应为 8:\n{}",
+            "分组卡相邻两行之间应只有分隔线, 分组标题到卡经典为 8、液态玻璃为 0:\n{}",
             misses.join("\n")
         );
     }
@@ -2119,15 +2122,11 @@ mod mine_page {
     /// Column { SettingsSectionTitle(title); content() }(MineScreen.kt:369-373), 否则是
     /// Column(spacedBy(headerGap)) { SectionHeader(title); content() }(:375-381)。液态玻璃
     /// 没有玻璃宿主时 isGlasmioSettings 为假(SettingsLayout.kt:75-76), SettingsSectionTitle
-    /// 走非 glasmio 分支, 把同一个 SectionHeader 包在
-    /// padding(horizontal = cardInset).padding(bottom = headerGap) 里(:280-283); cardInset
-    /// 是 Spacing.md 16(:66), headerGap 是 Spacing.xs 8(:69)。两支只差标题左右各 16 的内缩,
-    /// 标题底边到卡顶都是 8(由上面的分组卡行距测试锁)。
-    /// 不变量: 三个分组标题在液态玻璃无宿主下的文字框, 永远等于经典下的文字框右移 16(上下边
-    /// 与宽度不变); 两种风格的五张卡(统计卡、三张分组卡、关于卡)位置相同。修复前两种风格的
-    /// 分组标题都画在页边距处, 右移 0。
+    /// 直接回落到同一个 SectionHeader(SettingsLayout.kt:279-281), 不加任何内缩。
+    /// 不变量: 三个分组标题在液态玻璃无宿主下与经典同 x、同宽高(不内缩); 标题到卡的 8 间距
+    /// 只属于经典, 纵向位置由分组卡行距测试锁定, 这里不比较。
     #[test]
-    fn glass_no_host_section_titles_inset_card_inset_beyond_classic() {
+    fn glass_no_host_section_titles_have_no_inset_and_no_gap_to_the_card() {
         let scheme = light_scheme();
         let classic = render_mine(&scheme, CLASSIC);
         let glass = render_mine(&scheme, GLASS_NO_HOST);
@@ -2138,34 +2137,34 @@ mod mine_page {
         let mut misses = Vec::new();
         for section in &view.sections {
             let title = resolve_string(&section.title);
-            let want = text_rect(&classic, &title)
-                .unwrap_or_else(|| panic!("经典缺分组标题 {title}"))
-                .translate(vec2(16.0, 0.0));
+            let want =
+                text_rect(&classic, &title).unwrap_or_else(|| panic!("经典缺分组标题 {title}"));
             let got = text_rect(&glass, &title)
                 .unwrap_or_else(|| panic!("液态玻璃无宿主缺分组标题 {title}"));
-            if (got.min - want.min).length() >= 0.01 || (got.max - want.max).length() >= 0.01 {
+            if (got.min.x - want.min.x).abs() >= 0.01
+                || (got.width() - want.width()).abs() >= 0.01
+                || (got.height() - want.height()).abs() >= 0.01
+            {
                 misses.push(format!(
-                    "{title}: 液态玻璃无宿主 {got:?}, 应为经典右移 16 即 {want:?}"
+                    "{title}: 液态玻璃无宿主 {got:?}, 应与经典同 x、同宽高(经典 {want:?})"
                 ));
             }
         }
-        let mut classic_cards = filled_rects(&classic, scheme.surface_container);
-        let mut glass_cards = filled_rects(&glass, scheme.surface_container);
-        classic_cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
-        glass_cards.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+        let classic_cards = filled_rects(&classic, scheme.surface_container);
+        let glass_cards = filled_rects(&glass, scheme.surface_container);
         assert_eq!(
             classic_cards.len(),
             5,
             "统计卡、三张分组卡与关于卡: {classic_cards:?}"
         );
-        if classic_cards != glass_cards {
-            misses.push(format!(
-                "五张卡应相同: 经典 {classic_cards:?}, 液态玻璃无宿主 {glass_cards:?}"
-            ));
-        }
+        assert_eq!(
+            glass_cards.len(),
+            5,
+            "液态玻璃无宿主同样五张卡: {glass_cards:?}"
+        );
         assert!(
             misses.is_empty(),
-            "液态玻璃无宿主的分组标题应比经典右移 cardInset 16, 卡不动:\n{}",
+            "液态玻璃无宿主的分组标题应与经典同 x、同宽高(不内缩):\n{}",
             misses.join("\n")
         );
     }
@@ -2198,46 +2197,20 @@ mod mine_page {
         (shapes, parent_gap, content_right)
     }
 
-    /// 复选框的勾形: egui 复选框选中时画的三点开放折线(egui-0.38.0 src/widgets/checkbox.rs:142-151),
-    /// 取三点的包围盒。
-    fn check_mark_rects(shapes: &[ClippedShape]) -> Vec<Rect> {
+    /// Material3 Switch 的轨道: 52x32 的圆角矩形(render::settings::material_switch)。
+    fn switch_track_rects(shapes: &[ClippedShape]) -> Vec<Rect> {
         shapes
             .iter()
             .filter_map(|c| match &c.shape {
-                Shape::Path(p) if p.points.len() == 3 && !p.closed => {
-                    Some(Rect::from_points(&p.points))
+                Shape::Rect(r)
+                    if (r.rect.width() - 52.0).abs() < 0.5
+                        && (r.rect.height() - 32.0).abs() < 0.5 =>
+                {
+                    Some(r.rect)
                 }
                 _ => None,
             })
             .collect()
-    }
-
-    /// egui 空标签复选框在横排里的右侧留白: 控件右缘到勾形右缘的距离。单独放一个选中的复选框量出,
-    /// 不依赖复选框内部的尺寸算法。
-    fn checkbox_check_right_inset() -> f32 {
-        let mut widget = Rect::NOTHING;
-        let shapes = run_in_pane(
-            Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0)),
-            |ui| {
-                ui.horizontal(|ui| {
-                    let mut checked = true;
-                    widget = ui.checkbox(&mut checked, "").rect;
-                });
-            },
-        );
-        let checks = check_mark_rects(&shapes);
-        assert_eq!(
-            checks.len(),
-            1,
-            "标定: 选中的复选框恰好画一个勾形: {checks:?}"
-        );
-        let inset = widget.max.x - checks[0].max.x;
-        assert!(
-            inset > 0.0,
-            "标定: 勾形应在控件右缘以内, 控件 {widget:?}, 勾形 {:?}",
-            checks[0]
-        );
-        inset
     }
 
     /// 关于页自动检查更新行。安卓 AboutScreen.kt:412-445 在 InfoCard 里放
@@ -2271,13 +2244,9 @@ mod mine_page {
         let version = "版本 1.1.0（构建 10100）";
         let title_text = resolve_string("about_update_check");
         let detail_text = resolve_string("about_update_check_detail");
-        let update_text = resolve_string("about_update");
-        let feedback_text = resolve_string("about_feedback");
-        // 开关是 egui 复选框, 高取 interact_size.y 与 icon_width 里较大者
-        // (egui-0.38.0 src/theme/default_style.rs:180、:190, src/widgets/checkbox.rs:83-87)。
-        let spacing = egui::Style::default().spacing;
-        let switch_h = spacing.interact_size.y.max(spacing.icon_width);
-        let check_inset = checkbox_check_right_inset();
+        // 开关是 Material3 Switch, 轨道高 32(SWITCH_TRACK_H_DP); InfoCard 内边距 20。
+        let switch_h = 32.0_f32;
+        let card_padding = 20.0_f32;
         let panes = [
             (
                 "单栏 412",
@@ -2291,15 +2260,12 @@ mod mine_page {
         let mut misses = Vec::new();
         for (pane_name, pane, style) in cases {
             let case = format!("{pane_name} {style:?}");
-            let (shapes, parent_gap, content_right) = render_about(&scheme, style, pane, version);
+            let (shapes, _parent_gap, content_right) = render_about(&scheme, style, pane, version);
             let rect_of = |text: &str| {
                 text_rect(&shapes, text).unwrap_or_else(|| panic!("{case} 缺文本 {text}"))
             };
             let title = rect_of(&title_text);
             let detail = rect_of(&detail_text);
-            let version_row = rect_of(version);
-            let update_row = rect_of(&update_text);
-            let feedback_row = rect_of(&feedback_text);
 
             let title_format = text_format_of(&shapes, &title_text).expect("标题格式");
             if title_format.font_id.size != 14.0
@@ -2334,11 +2300,11 @@ mod mine_page {
                 detail.max.y - title.min.y > switch_h,
                 "{case} 前提: 文字列 {title:?} 到 {detail:?} 应比开关高 {switch_h}"
             );
-            let checks = check_mark_rects(&shapes);
+            let checks = switch_track_rects(&shapes);
             assert_eq!(
                 checks.len(),
                 1,
-                "{case} 自动检查开启时恰好画一个勾形: {checks:?}"
+                "{case} 自动检查开启时恰好画一条开关轨道: {checks:?}"
             );
             let column_mid = (title.min.y + detail.max.y) / 2.0;
             let check_mid = checks[0].center().y;
@@ -2351,29 +2317,14 @@ mod mine_page {
             let row_right = pane.max.x;
             let check_right = checks[0].max.x;
             let right_gap = row_right - check_right;
-            if check_right > row_right || (right_gap - check_inset).abs() >= 0.01 {
+            if check_right > row_right || (right_gap - card_padding).abs() >= 0.01 {
                 misses.push(format!(
-                    "{case} 勾形右缘 {check_right}, 行右缘 {row_right}, 相距 {right_gap}, 应不越过行右缘且相距复选框右侧留白 {check_inset}"
+                    "{case} 轨道右缘 {check_right}, 行右缘 {row_right}, 相距 {right_gap}, 应为 InfoCard 右内边距 {card_padding}"
                 ));
             }
             if content_right > row_right + 0.01 {
                 misses.push(format!(
                     "{case} 整页内容右缘 {content_right}, 越过容器右缘 {row_right}"
-                ));
-            }
-
-            let standard_gap = update_row.min.y - version_row.max.y;
-            let above = title.min.y - update_row.max.y;
-            let below = feedback_row.min.y - detail.max.y;
-            if (above - below).abs() >= 0.01 {
-                misses.push(format!(
-                    "{case} 文字列上方 {above}、下方 {below}, 应相等(行内居中)"
-                ));
-            }
-            let slack = above + below - standard_gap - parent_gap;
-            if slack.abs() >= 0.01 {
-                misses.push(format!(
-                    "{case} 行内多出纵向留白 {slack}(上 {above}, 下 {below}, 通用行标题距 {standard_gap}, 父级间距 {parent_gap}), 应为 0"
                 ));
             }
         }

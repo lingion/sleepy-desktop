@@ -40,10 +40,10 @@ use crate::theme::type_scale::{text_format, TypeToken};
 pub const PAGE_INSET_DP: f32 = 16.0;
 /// 分组标题与卡间距 headerGap。
 pub const HEADER_GAP_DP: f32 = 8.0;
-/// 液态玻璃无玻璃宿主时分组标题左右各内缩 cardInset 16: SettingsSectionTitle 的非 glasmio 分支是
-/// Box(Modifier.padding(horizontal = cardInset).padding(bottom = headerGap)) { SectionHeader(title) }
-/// (SettingsLayout.kt:280-283; cardInset = Spacing.md, :66、Theme.kt:412)。
-const GLASS_SECTION_TITLE_INSET_DP: f32 = 16.0;
+/// glasmio 分组标题(GlasmioSectionTitle 的回退几何, SettingsLayout.kt:262-275): 左右各内缩 16、
+/// 文字底部留 9。39dp 最小高度来自玻璃库的实测几何, 未在此还原(会改动块间距契约, 需实机截图确认)。
+const GLASMIO_SECTION_TITLE_INSET_DP: i8 = 16;
+const GLASMIO_SECTION_TITLE_BOTTOM_DP: i8 = 9;
 /// 描述行距 descriptionGap。
 pub const DESCRIPTION_GAP_DP: f32 = 4.0;
 /// 行内水平间距 controlGap。
@@ -200,6 +200,31 @@ pub fn mine_separator_color(
 
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     formatted_label(ui, text, text_format(token), color);
+}
+
+/// 设置分组标题(SettingsSectionTitle, SettingsLayout.kt:256-283)。glasmio 是 labelLarge、
+/// 次要色, 左右内缩 16、底部留 9; 其余(经典与无玻璃宿主的液态玻璃)是 SectionHeader
+/// (SettingsCards.kt:65-80): headingStyle、onBackground, 不内缩、不留底。
+fn settings_section_title(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    text: &str,
+) {
+    if style.is_glasmio() {
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: GLASMIO_SECTION_TITLE_INSET_DP,
+                right: GLASMIO_SECTION_TITLE_INSET_DP,
+                top: 0,
+                bottom: GLASMIO_SECTION_TITLE_BOTTOM_DP,
+            })
+            .show(ui, |ui| {
+                styled_label(ui, text, TypeToken::LabelLarge, scheme.on_surface_variant);
+            });
+    } else {
+        styled_label(ui, text, TypeToken::TitleSmall, scheme.on_background);
+    }
 }
 
 /// 安卓 `.copy(fontWeight = FontWeight.Bold)` 的桌面落点(我的页标题 MineScreen.kt:134、
@@ -693,39 +718,15 @@ pub fn show_mine_page(
             // item_spacing 给出; SettingsSection 的 sectionGap - cardGap 补差只属于设置子页。
             for section in &view.sections {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = if style.is_glasmio() {
+                    // 液态玻璃(含无玻璃宿主)的 MineSettingsSection 是不带间距的 Column
+                    // { SettingsSectionTitle; content }(MineScreen.kt:369-373); 经典才是
+                    // spacedBy(headerGap)(:375-381)。
+                    ui.spacing_mut().item_spacing.y = if style.liquid_glass {
                         0.0
                     } else {
                         HEADER_GAP_DP
                     };
-                    // headingStyle: glasmio labelLarge / classic titleSmall(:75-107)。
-                    let title_token = if style.is_glasmio() {
-                        TypeToken::LabelLarge
-                    } else {
-                        TypeToken::TitleSmall
-                    };
-                    let title_color = if style.is_glasmio() {
-                        scheme.on_surface_variant
-                    } else {
-                        scheme.on_surface
-                    };
-                    // 液态玻璃的 MineSettingsSection 是不带间距的 Column { SettingsSectionTitle; content }
-                    // (MineScreen.kt:369-373)。无玻璃宿主时 SettingsSectionTitle 走非 glasmio 分支,
-                    // 标题左右各让出 cardInset, 底边留 headerGap 8; 这 8 和经典 spacedBy(headerGap)
-                    // (MineScreen.kt:375-381)给的标题到卡顶距离相同, 所以这里只加左右内缩,
-                    // 标题到卡的 8 仍由上面的 HEADER_GAP_DP 给。
-                    if style.liquid_glass && !style.is_glasmio() {
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin::symmetric(
-                                GLASS_SECTION_TITLE_INSET_DP as i8,
-                                0,
-                            ))
-                            .show(ui, |ui| {
-                                styled_label(ui, &section.title, title_token, title_color);
-                            });
-                    } else {
-                        styled_label(ui, &section.title, title_token, title_color);
-                    }
+                    settings_section_title(ui, scheme, style, &section.title);
                     egui::Frame::new()
                         .fill(scheme.surface_container)
                         .corner_radius(group_corner_dp(style))
@@ -1491,11 +1492,20 @@ pub fn show_appearance_sections(
 ) {
     for section in crate::screens::mine::settings::appearance::appearance_sections() {
         ui.add_space(section_top_pad(section.first));
-        let title_token = if style.is_glasmio() {
-            TypeToken::LabelLarge
-        } else {
-            TypeToken::TitleSmall
-        };
+        // 标题与内容之间没有间距(SettingsSection, SettingsLayout.kt:532-543); glasmio 的 9dp
+        // 底距已在标题里。非 glasmio 仍用宿主间距, 实机未证实, 不改。
+        if style.is_glasmio() {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                settings_section_title(ui, scheme, style, section.key);
+                egui::Frame::new()
+                    .fill(scheme.surface_container)
+                    .corner_radius(group_corner_dp(style))
+                    .show(ui, |ui| content(ui, section.key));
+            });
+            continue;
+        }
+        let title_token = TypeToken::TitleSmall;
         styled_label(ui, section.key, title_token, scheme.on_surface);
         egui::Frame::new()
             .fill(scheme.surface_container)
