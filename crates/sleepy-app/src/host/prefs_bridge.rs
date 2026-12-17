@@ -84,8 +84,10 @@ pub fn write_segmented<S: PrefsStore>(prefs: &mut AppPrefs<S>, row_key: &str, va
 
 /// host-runtime 义务 15: 课表页/浮卡环境实值装配。
 /// 基线读取点(CourseTableView.kt): :323 getGridScale, :324
-/// getGridCornerRatio, :248 isGridLongBreakSpacing, :1743 isGridUseAlias;
-/// 钳位语义在 core typed getter 单点。density/font_scale 为平台注入
+/// getGridCornerRatio, :248 isGridLongBreakSpacing, :1743 isGridUseAlias,
+/// :329-337 节次表头对齐方式以外的五项(对齐方式在 PeriodHeaderCellContent.kt:395 读取;
+/// 六项键与出厂值见 AppPrefs.kt:153-158);
+/// 钳位与归一语义在 core typed getter 单点。density/font_scale 为平台注入
 /// (LocalDensity.density / LocalConfiguration.fontScale 对位:
 /// ctx.pixels_per_point / ctx.zoom_factor), 本层只透传。
 pub fn schedule_page_env<S: PrefsStore>(
@@ -93,6 +95,7 @@ pub fn schedule_page_env<S: PrefsStore>(
     density: f32,
     font_scale: f32,
 ) -> crate::render::pages::SchedulePageEnv {
+    use crate::screens::schedule::header::{normalize_header_layout, normalize_time_alignment};
     crate::render::pages::SchedulePageEnv {
         scale: prefs.get_grid_scale(),
         density,
@@ -102,5 +105,20 @@ pub fn schedule_page_env<S: PrefsStore>(
         use_alias: prefs.is_grid_use_alias(),
         // G8: 会话缩放在宿主 paint_schedule 注入(RowScaleSession), 桥面默认 1.0。
         row_height_scale: 1.0,
+        header_layout: normalize_header_layout(&prefs.get_period_header_layout()),
+        // getPeriodHeaderStyle(AppPrefs.kt:954-955)不归一: 五种以外的原值记为空串,
+        // 与安卓一样按非 arabic 格式化。
+        header_style: match prefs.get_period_header_style().as_str() {
+            "arabic" => "arabic",
+            "chinese" => "chinese",
+            "financial" => "financial",
+            "circled" => "circled",
+            "roman" => "roman",
+            _ => "",
+        },
+        header_hanging: prefs.get_period_header_hanging(),
+        header_show_x: prefs.is_period_header_show_x(),
+        header_hide_time: prefs.is_period_header_hide_time(),
+        header_time_alignment: normalize_time_alignment(&prefs.get_period_header_time_alignment()),
     }
 }

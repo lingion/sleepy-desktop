@@ -501,6 +501,22 @@ pub struct SchedulePageEnv {
     pub use_alias: bool,
     /// G8: 行高会话缩放(ScheduleScreen.kt:163 rowHeightScale), 1.0 = 无捏合改动。
     pub row_height_scale: f32,
+    /// 节次表头六项偏好: 键与出厂值见基线 AppPrefs.kt:153-158, 归一见同文件 getter(行号标在
+    /// 各字段); 对齐方式以外的五项在 CourseTableView.kt:329-337 读取, 对齐方式在
+    /// PeriodHeaderCellContent.kt:395 读取。
+    /// 布局: "legacy" 或 "three_line"(AppPrefs.kt:941-946 归一)。
+    pub header_layout: &'static str,
+    /// 节次号样式: arabic、chinese、financial、circled、roman(AppPrefs.kt:954-955 不归一)。其余
+    /// 原值记为 "", 与安卓一样按非 arabic 格式化: 节号写数字, 区间不加「节」。
+    pub header_style: &'static str,
+    /// 三行式悬挂量, 单位为时间宽, 钳在 [-1, 1](AppPrefs.kt:963-964)。
+    pub header_hanging: f32,
+    /// 单节写成「第X节」(AppPrefs.kt:971-972)。
+    pub header_show_x: bool,
+    /// 老式表头隐藏时间行(AppPrefs.kt:979-980)。
+    pub header_hide_time: bool,
+    /// 时间串对齐: "dash" 或 "center"(AppPrefs.kt:987-991 归一)。
+    pub header_time_alignment: &'static str,
 }
 
 impl Default for SchedulePageEnv {
@@ -513,6 +529,13 @@ impl Default for SchedulePageEnv {
             long_break_spacing: true,
             use_alias: true,
             row_height_scale: 1.0,
+            // 节次表头六项取安卓出厂值(AppPrefs.kt:153-158)。
+            header_layout: "legacy",
+            header_style: "arabic",
+            header_hanging: 0.0,
+            header_show_x: false,
+            header_hide_time: false,
+            header_time_alignment: "dash",
         }
     }
 }
@@ -554,6 +577,80 @@ pub struct ScheduleGridSnapshot {
     /// 快照携带灰日集合供浮起 lift 逐卡判灰。
     pub grey_days: Vec<i32>,
     pub cards: Vec<(Course, Rect)>,
+}
+
+/// 时间列宽(基线 CourseTableView.kt:343-374 timeW): three_line 走 threeLineWidthDp(全部行,
+/// 悬挂量), 其余走 legacyTimeWidthDp(不传 centerTime, 对齐方式不改列宽; 隐藏时间时取全部行的
+/// 最长标签, 否则取非占位行的 dash 轴列宽), 都不小于 46 x scale。行取网格实际画出的行(安卓
+/// renderSlots)。墨迹宽按基准字号实测(PeriodHeaderCellContent.kt:31-40: 时间 11 x scale, 标签
+/// 12 x scale SemiBold, 桌面对应 medium_family); 安卓 measure().size 是整数 px, 这里同样换成
+/// 设备像素后向上取整。字号与课程块文字一样按点取, 不另乘 font_scale。
+fn period_header_time_width_dp(
+    painter: &egui::Painter,
+    slots: &[sleepy_core::time_table::TimeSlot],
+    env: &SchedulePageEnv,
+) -> f32 {
+    use crate::render::measure::{PainterMeasurer, TextMeasurer};
+    use crate::screens::schedule::header::{
+        header_label_text, legacy_time_width_dp, three_line_width_dp, LegacyDashRowInk,
+        PeriodHeaderMetrics, BASE_LABEL_SP, BASE_TIME_SP, MAX_LABEL_SP,
+    };
+    let time_m = PainterMeasurer::new(painter, egui::FontFamily::Proportional);
+    let label_m = PainterMeasurer::new(painter, crate::theme::fonts::medium_family());
+    let time_size = BASE_TIME_SP * env.scale;
+    let label_size = BASE_LABEL_SP * env.scale;
+    let time_px = |text: &str| (time_m.text_width(text, time_size) * env.density).ceil();
+    let label_px = |slot: &sleepy_core::time_table::TimeSlot| {
+        let text = header_label_text(
+            slot.node_start,
+            slot.node_end,
+            env.header_style,
+            env.header_show_x,
+        );
+        (label_m.text_width(&text, label_size) * env.density).ceil()
+    };
+    let width = if env.header_layout == "three_line" {
+        let rows: Vec<PeriodHeaderMetrics> = slots
+            .iter()
+            .map(|slot| PeriodHeaderMetrics {
+                start_width: time_px(&slot.display_start),
+                end_width: time_px(&slot.display_end),
+                label_width: label_px(slot),
+                show_x: env.header_show_x && slot.node_start == slot.node_end,
+            })
+            .collect();
+        // threeLineWidthDp 的 targetLabelSp 默认 16, 即自适应标签字号上限。
+        three_line_width_dp(
+            &rows,
+            env.header_hanging,
+            MAX_LABEL_SP,
+            env.scale,
+            env.density,
+        )
+    } else {
+        let rows: Vec<LegacyDashRowInk> = slots
+            .iter()
+            .filter(|slot| !slot.is_placeholder())
+            .map(|slot| LegacyDashRowInk {
+                label_px: label_px(slot),
+                time_left_px: time_px(&slot.display_start),
+                dash_px: time_px("-"),
+                time_right_px: time_px(&slot.display_end),
+                label_height_px: 0.0,
+                time_height_px: 0.0,
+            })
+            .collect();
+        let label_widths: Vec<f32> = slots.iter().map(label_px).collect();
+        legacy_time_width_dp(
+            &label_widths,
+            &rows,
+            env.scale,
+            env.density,
+            env.header_hide_time,
+            false,
+        )
+    };
+    width.max(min_time_width_dp(env.scale))
 }
 
 /// 周网格页(基线 CourseTableView 几何消费): 表头日名 + 时间列 + 课程卡。
@@ -603,7 +700,7 @@ pub fn show_schedule_page(
     let pad = grid_padding_dp(env.scale, env.density);
     let gap_h = row_gap_scaled_dp(env.scale);
     let gap_w = col_gap_scaled_dp(env.scale);
-    let time_w = min_time_width_dp(env.scale);
+    let time_w = period_header_time_width_dp(ui.painter(), &visible.slots, env);
     let head_h = day_head_height_dp(env.scale, false);
     let band = meal_gap_extra_dp(env.long_break_spacing, env.scale, env.font_scale);
     // 锚行按显示行映射(基线 CourseTableView.kt:382-393 renderSlots.indexOfLast
