@@ -239,7 +239,7 @@ mod rail_combined_fix {
         // 上=课表 CalendarMonth, 下=从 tab(Tab::Mine → Person): 与库直算
         // Mesh 全等(顶点数+包围盒)锁图标实体与 22dp 槽位。
         let expected_top = sleepy_app::render::icons::icon_mesh(
-            &sleepy_app::render::icons::CALENDAR_MONTH_OUTLINED,
+            &sleepy_app::render::icons::CALENDAR_MONTH_TAB,
             top_slot,
             tint,
         );

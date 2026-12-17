@@ -862,8 +862,8 @@ fn android_renderer_arc_bezier_deviation_bounded() {
 fn android_nav_tab_icons_match_baseline_enum() {
     use sleepy_app::render::nav::tab_icon;
     use sleepy_app::shell::tabs::Tab;
-    // MainActivity.kt:238-241。
-    assert_eq!(tab_icon(Tab::Schedule), &ic::CALENDAR_MONTH_OUTLINED);
+    // MainActivity.kt:238-241; 课表几何见 android_schedule_tab_icon_*。
+    assert_eq!(tab_icon(Tab::Schedule), &ic::CALENDAR_MONTH_TAB);
     assert_eq!(tab_icon(Tab::Today), &ic::TODAY_OUTLINED);
     assert_eq!(tab_icon(Tab::Manage), &ic::SETTINGS_OUTLINED);
     assert_eq!(tab_icon(Tab::Mine), &ic::PERSON_OUTLINED);
@@ -1183,4 +1183,35 @@ fn android_period_row_icons_follow_style_branch_and_size() {
             "{style:?} 复制变体 {size}dp"
         );
     }
+}
+
+/// 课表 tab 的静止几何: 框体与两个孔同 Material, 中间六个日期格带 0.35 单位
+/// 圆角(NavIconParts.kt calFrameAndHoles + calDot1..6)。
+#[test]
+fn android_schedule_tab_icon_uses_rounded_date_cells() {
+    use sleepy_app::render::nav::tab_icon;
+    use sleepy_app::shell::tabs::Tab;
+    const FRAME: &str = "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4 3.01,4.9 3.01,6L3,20c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V6C21,4.9 20.1,4 19,4zM19,20H5V10h14V20zM19,8H5V6h14V8z";
+    const DOTS: [&str; 6] = [
+        "M7.35,12h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+        "M11.35,12h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+        "M15.35,12h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+        "M7.35,16h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+        "M11.35,16h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+        "M15.35,16h1.3c.19,0 .35,.16 .35,.35v1.3c0,.19-.16,.35-.35,.35h-1.3c-.19,0-.35-.16-.35-.35v-1.3c0-.19,.16-.35,.35-.35z",
+    ];
+    let icon = tab_icon(Tab::Schedule);
+    assert_eq!((icon.viewport_width, icon.viewport_height), (24.0, 24.0));
+    assert_eq!(icon.transform, None);
+    let got: Vec<&str> = icon.paths.iter().map(|p| p.d).collect();
+    let mut want = vec![FRAME];
+    want.extend(DOTS);
+    assert_eq!(got, want);
+    for path in icon.paths {
+        assert_eq!(path.fill_rule, "nonzero");
+        assert_eq!(path.alpha, 1.0);
+        assert!(!parse_path(path.d).is_empty(), "{}", path.d);
+    }
+    // 共享的 Material 原图标不受影响, 其余消费点继续使用它。
+    assert_ne!(icon, &ic::CALENDAR_MONTH_OUTLINED);
 }

@@ -113,10 +113,11 @@ impl NavStyle {
 
 /// tab 图标真源 MainActivity.kt:238-241(Outlined.CalendarMonth/Today/
 /// Settings/Person; AutoMirrored 归并无涉)。桌面 LTR 直用原形。
+/// 课表取 NavIconParts.kt 的静止部件几何(日期格带圆角), 见 CALENDAR_MONTH_TAB。
 pub fn tab_icon(tab: Tab) -> &'static crate::render::icons::Icon {
     use crate::render::icons as ic;
     match tab {
-        Tab::Schedule => &ic::CALENDAR_MONTH_OUTLINED,
+        Tab::Schedule => &ic::CALENDAR_MONTH_TAB,
         Tab::Today => &ic::TODAY_OUTLINED,
         Tab::Manage => &ic::SETTINGS_OUTLINED,
         Tab::Mine => &ic::PERSON_OUTLINED,
