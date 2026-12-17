@@ -1554,6 +1554,11 @@ fn shuwei_old(source: &str) -> Vec<Course> {
             .get(index + 1)
             .map(|t| t.range.start)
             .unwrap_or(script.text_len());
+        // clippy 建议把 last() 换成 next_back()。last() 会对每个元素都调用 filter 闭包,
+        // next_back() 只从尾部往前调用到第一个命中为止。这里的闭包调 task_pattern.is_match
+        // (由 c::java_regex 构造), 换写法前要先证明它对每个元素都没有副作用也不会 panic,
+        // 这里没做这个证明, 所以保留 last()。
+        #[allow(clippy::double_ended_iterator_last)]
         let receiver = assignments
             .iter()
             .filter(|a| {
@@ -1632,6 +1637,11 @@ fn shuwei_old(source: &str) -> Vec<Course> {
         let Some(room) = value(&args[3]) else {
             continue;
         };
+        // clippy 建议把 last() 换成 next_back()。last() 会对 filter 留下的每个元素都调用
+        // filter_map 闭包, next_back() 只从尾部往前调用到第一个返回 Some 为止。这里的闭包
+        // 调 orgjson::strict_array 和 c::trim, 换写法前要先证明它对每个元素都没有副作用
+        // 也不会 panic, 这里没做这个证明, 所以保留 last()。
+        #[allow(clippy::double_ended_iterator_last)]
         let teacher = assignments
             .iter()
             .filter(|a| a.start < task.range.start)

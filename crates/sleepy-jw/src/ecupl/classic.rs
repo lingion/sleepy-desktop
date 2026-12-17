@@ -335,8 +335,7 @@ fn resolve_teachers(
         let record_binding = script
             .matches_regex(&push)
             .into_iter()
-            .filter(|m| (reset..before).contains(&m.range.start))
-            .last()
+            .rfind(|m| (reset..before).contains(&m.range.start))
             .map(|m| m.group(1).to_string());
         if let Some(record_binding) = record_binding {
             return value(&record_binding)
@@ -354,6 +353,12 @@ fn resolve_teachers(
             .and_then(|v| names(&v, true))
             .unwrap_or_default();
     }
+    // clippy 建议把 last() 换成 next_back()。last() 会对 filter 留下的每个元素都调用
+    // filter_map 闭包, next_back() 只从尾部往前调用到第一个返回 Some 为止。这里的闭包
+    // 调 names, names 里调 orgjson::android_array、AndroidValue 的 object_get/get_string
+    // 和 grammar::kotlin_trim, 换写法前要先证明它对每个元素都没有副作用也不会 panic,
+    // 这里没做这个证明, 所以保留 last()。
+    #[allow(clippy::double_ended_iterator_last)]
     assignments
         .iter()
         .filter(|a| a.start < before)
