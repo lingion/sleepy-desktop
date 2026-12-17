@@ -46,45 +46,6 @@ impl ThemeVariant {
             ThemeVariant::CustomDark => "custom_dark",
         }
     }
-    /// 基线默认自定义主题 (CustomThemeEditorScreen.kt:102-111 逐字), 只有
-    /// custom_* 档用该夹具派生色板; 其余档走 light/dark_scheme。
-    pub fn is_custom(self) -> bool {
-        matches!(self, ThemeVariant::CustomLight | ThemeVariant::CustomDark)
-    }
-    pub fn dark(self) -> bool {
-        matches!(
-            self,
-            ThemeVariant::ClassicDark | ThemeVariant::GlassDark | ThemeVariant::CustomDark
-        )
-    }
-    pub fn is_glass(self) -> bool {
-        matches!(self, ThemeVariant::GlassLight | ThemeVariant::GlassDark)
-    }
-}
-
-/// 小窗三档声明尺寸 (单点消费 widgets/forms.rs 常量, 与 res/xml 对应)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WidgetTier {
-    Standard,
-    Wide,
-    Small,
-}
-
-impl WidgetTier {
-    pub fn w(self) -> u32 {
-        match self {
-            WidgetTier::Standard => sleepy_app::widgets::forms::L_W as u32,
-            WidgetTier::Wide => sleepy_app::widgets::forms::M_W as u32,
-            WidgetTier::Small => sleepy_app::widgets::forms::S_W as u32,
-        }
-    }
-    pub fn h(self) -> u32 {
-        match self {
-            WidgetTier::Standard => sleepy_app::widgets::forms::L_H as u32,
-            WidgetTier::Wide => sleepy_app::widgets::forms::M_H as u32,
-            WidgetTier::Small => sleepy_app::widgets::forms::S_H as u32,
-        }
-    }
 }
 
 /// 五形态族 (widgets::forms::WidgetFamily 的族级投影, 档位变体不逐个截)。
@@ -136,6 +97,7 @@ impl GoldenTarget {
 
 /// 目标外观元数据(义务6, 台账 Ruling 509 消费面): harness 与 compare.py
 /// 对表的可测量真源, 全部取自 render::golden_meta 单点, 本文件不重写色值。
+#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_targets_contract 用")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetMeta {
     /// 小窗 pane 轮廓(16dp 四角); 主壳/Dock 轮廓由形状批供给, 此处 None。
@@ -146,6 +108,7 @@ pub struct TargetMeta {
     pub growth_direction: Option<i32>,
 }
 
+#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_targets_contract 用")]
 pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
     let pane_outline = match target.family {
         GoldenFamily::Widget => Some(widget_pane_outline(
@@ -1093,11 +1056,12 @@ pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
 /// 真实离屏截屏 (CI only 执行路径): headless wgpu → egui 帧 →
 /// egui_wgpu Renderer 录进 gamma RT (Rgba8Unorm, mip=1) → readback → PNG。
 /// 本机 Hackintosh 禁调用本函数 (harness #[ignore] 闸门)。
+#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_harness 用")]
 pub fn capture_target_to_png(
     target: &GoldenTarget,
     out_path: &std::path::Path,
 ) -> Result<(), String> {
-    let mut frame = compose_target_frame(target);
+    let frame = compose_target_frame(target);
     // CI 首跑红根因 (run 49547577116): epaint TexturesDelta 带未应用 delta 被
     // drop 触发 debug_assert panic (epaint-0.38.0 textures.rs:337)。
     // 成功路径 delta 已被 renderer.update_texture / free_texture 消费,
@@ -1281,6 +1245,7 @@ pub fn capture_target_to_png(
 }
 
 /// request_device 的无 pollster 阻塞等待 (adapter future 同款手动轮询)。
+#[allow(dead_code, reason = "#[path] 双引入, 只有 golden_harness 用")]
 fn block_on_device_request(
     instance: &wgpu::Instance,
     adapter: &wgpu::Adapter,
