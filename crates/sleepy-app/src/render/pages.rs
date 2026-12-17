@@ -309,6 +309,8 @@ pub fn show_today_page(
                                 // 栏宽后不越出右内边距。
                                 const LANE_GAP: f32 = 6.0;
                                 const LANE_DIVIDER_WIDTH: f32 = 0.5;
+                                // 栏内相邻两张卡的竖向间距, 用在下面每栏的子区里。
+                                const LANE_CARD_GAP: f32 = 6.0;
                                 ui.spacing_mut().item_spacing.x = LANE_GAP;
                                 let dividers = row.lane_count as f32 - 1.0;
                                 let lane_width = (ui.available_width()
@@ -332,6 +334,11 @@ pub fn show_today_page(
                                         Vec2::new(lane_width, 0.0),
                                         egui::Layout::top_down(egui::Align::Min),
                                         |ui| {
+                                            // 每栏 Column(verticalArrangement = spacedBy(6.dp))
+                                            // (:187-190, 双栏右栏 :334-337): 同一栏相邻两张卡
+                                            // 隔 6。只改这一栏子区的项距, 冲突行与上下条目之间
+                                            // 仍是外层的条间距。
+                                            ui.spacing_mut().item_spacing.y = LANE_CARD_GAP;
                                             for course in courses {
                                                 if let Some(clicked) = today_card(
                                                     ui,

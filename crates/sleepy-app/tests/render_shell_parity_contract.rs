@@ -752,6 +752,115 @@ mod today_page {
         );
     }
 
+    /// 冲突分栏的栏内: TodayScreen.kt:187-190(双栏右栏 :334-337)每栏是
+    /// Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)),
+    /// 同一栏的 TodayCourseCard 从上往下排, 相邻两张之间隔 6dp。冲突行整体是外层的一个
+    /// 条目: 单栏是 LazyColumn 的 item(:168), 外层 spacedBy(16.dp)(:122); 双栏右栏是
+    /// CompactTodayPane 外层 Column 的子项, 外层 spacedBy(12.dp)(:276)。
+    /// 不变量(单栏与双栏右栏): 同一栏相邻两张卡, 下一张的顶边永远等于上一张的底边加 6;
+    /// 冲突行之后那张不冲突卡的顶边永远等于冲突行底边(最高那栏的底)加外层条间距,
+    /// 单栏 16, 双栏右栏 12, 不随栏内卡距变化。
+    /// 夹具: 第一门课占 1 到 4 节, 第二、三门各占 1 到 2 节与 3 到 4 节, 与第一门都重叠、
+    /// 彼此首尾相接不重叠, 于是分成两栏, 其中一栏放两张卡; 第四门占 5 到 6 节, 不与前三门
+    /// 重叠, 独占冲突行下面那一行。
+    #[test]
+    fn today_conflict_lane_cards_stack_6_apart_and_row_keeps_outer_gap() {
+        let card_color = egui::Color32::from_rgb(0x30, 0x3F, 0x9F);
+        let mut misses = Vec::new();
+        for (pane, container) in panes() {
+            let outer_gap = match container {
+                TodayContainer::FullPage { .. } => 16.0,
+                TodayContainer::Compact => 12.0,
+            };
+            let m = model(vec![
+                Course {
+                    step: 4,
+                    ..course(1, 1, SHORT_NAME)
+                },
+                course(2, 1, SHORT_NAME),
+                course(3, 3, SHORT_NAME),
+                course(4, 5, SHORT_NAME),
+            ]);
+            let conflict = m
+                .rows
+                .iter()
+                .find(|r| r.lane_count == 2)
+                .expect("夹具应有一行两栏冲突");
+            let mut per_lane = [0usize; 2];
+            for lane in conflict.lane_of.values() {
+                per_lane[*lane as usize] += 1;
+            }
+            per_lane.sort_unstable();
+            assert_eq!(
+                per_lane,
+                [1, 2],
+                "夹具应是一栏一张卡、一栏两张卡: {:?}",
+                conflict.lane_of
+            );
+            assert!(
+                m.rows
+                    .iter()
+                    .any(|r| r.lane_count <= 1 && r.courses.iter().any(|c| c.id == 4)),
+                "第四门课应独占冲突行下面那一行"
+            );
+
+            let cards = filled_rects(&render_shapes(pane, container, &m), card_color);
+            assert_eq!(cards.len(), 4, "{container:?} 四门课应画四张卡: {cards:?}");
+            let full_width = pane.width() - 32.0;
+            let (lane_cards, alone): (Vec<Rect>, Vec<Rect>) = cards
+                .into_iter()
+                .partition(|c| c.width() < full_width - 0.5);
+            assert_eq!(
+                lane_cards.len(),
+                3,
+                "{container:?} 冲突行应有三张卡: {lane_cards:?}"
+            );
+            assert_eq!(
+                alone.len(),
+                1,
+                "{container:?} 不冲突的那张卡应占满列宽: {alone:?}"
+            );
+            let first_left = lane_cards.iter().map(|c| c.left()).fold(f32::MAX, f32::min);
+            let (first_lane, second_lane): (Vec<Rect>, Vec<Rect>) = lane_cards
+                .iter()
+                .copied()
+                .partition(|c| (c.left() - first_left).abs() < 0.5);
+            let mut stacked = if first_lane.len() == 2 {
+                first_lane
+            } else {
+                second_lane
+            };
+            assert_eq!(
+                stacked.len(),
+                2,
+                "{container:?} 应有一栏放两张卡: {lane_cards:?}"
+            );
+            stacked.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            let lane_gap = stacked[1].top() - stacked[0].bottom();
+            if (lane_gap - 6.0).abs() >= 0.01 {
+                misses.push(format!(
+                    "{container:?} 同一栏相邻两卡间距 {lane_gap}, 应为 6: {stacked:?}"
+                ));
+            }
+            let row_bottom = lane_cards
+                .iter()
+                .map(|c| c.bottom())
+                .fold(f32::MIN, f32::max);
+            let next_gap = alone[0].top() - row_bottom;
+            if (next_gap - outer_gap).abs() >= 0.01 {
+                misses.push(format!(
+                    "{container:?} 冲突行底 {row_bottom} 到下一张卡顶 {} 的间距 {next_gap}, 应为外层条间距 {outer_gap}",
+                    alone[0].top()
+                ));
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "同一栏相邻两卡应隔 6, 冲突行外的条间距应不变:\n{}",
+            misses.join("\n")
+        );
+    }
+
     // ---------- 今日页分段标题 ----------
 
     /// TodayScreen.kt:149-151(双栏右栏 CompactTodayPane :298-301 同构)SectionHead 的标题是
