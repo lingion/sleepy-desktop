@@ -34,7 +34,7 @@ fn run_in_pane(page: impl FnMut(&mut egui::Ui)) -> Vec<ClippedShape> {
 }
 
 /// 轨道: 52x32 的矩形形状。
-fn track_rects<'a>(shapes: &'a [ClippedShape]) -> Vec<&'a egui::epaint::RectShape> {
+fn track_rects(shapes: &[ClippedShape]) -> Vec<&egui::epaint::RectShape> {
     shapes
         .iter()
         .filter_map(|c| match &c.shape {

@@ -52,10 +52,7 @@ fn new_ctx() -> Context {
     ctx
 }
 
-fn rects_with_fill<'a>(
-    shapes: &'a [ClippedShape],
-    fill: egui::Color32,
-) -> Vec<&'a egui::epaint::RectShape> {
+fn rects_with_fill(shapes: &[ClippedShape], fill: egui::Color32) -> Vec<&egui::epaint::RectShape> {
     shapes
         .iter()
         .filter_map(|c| match &c.shape {
