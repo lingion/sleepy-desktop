@@ -591,9 +591,7 @@ impl ShellApp {
         let mut app = app;
         #[cfg(not(test))]
         {
-            app.webdav_prefs = data
-                .and_then(|d| JsonFilePrefs::open(d.webdav_prefs()).ok())
-                .unwrap_or_else(JsonFilePrefs::in_memory);
+            app.webdav_prefs = Self::webdav_prefs_store(data);
             if let Ok(transport) = sleepy_core::backup::webdav::ReqwestTransport::new() {
                 app.webdav = Some(sleepy_app::screens::mine::backup_host::WebDavHost::new(
                     sleepy_core::backup::webdav::WebDavClient::new(transport),
@@ -616,6 +614,14 @@ impl ShellApp {
                 sleepy_app::host::backup_chain::PrefsFiles::open(d.root().to_path_buf(), d.prefs());
         }
         self
+    }
+
+    /// 数据目录修复: WebDAV 端点信封文档。有数据根目录时打开根目录下的 sleepy_webdav.json;
+    /// 没有根目录或打开失败时回落内存, 不崩启动, 与主偏好同语义。生产 WebDAV 装配块含网络与
+    /// 钥匙串, 只在非测试构建编译; 依赖数据根目录的这一步抽成函数, 测试构建也能锁住落点。
+    fn webdav_prefs_store(data: Option<&DataPaths>) -> JsonFilePrefs {
+        data.and_then(|d| JsonFilePrefs::open(d.webdav_prefs()).ok())
+            .unwrap_or_else(JsonFilePrefs::in_memory)
     }
 
     /// 义务 11: 可注入 repo 构造(契约测试内存 db + 固定时钟)。
@@ -7150,6 +7156,52 @@ mod data_dir_wiring {
             app.prefs_files.persist_all().expect("备份链偏好落盘");
         }
         assert!(doc.is_file(), "备份链偏好文档必须落在数据根目录 {doc:?}");
+        assert_eq!(
+            (stamp(crate_dir), stamp(&cwd)),
+            before,
+            "crate 目录与工作目录里的数据文件不得被新建或改动"
+        );
+    }
+
+    /// WebDAV 端点信封文档的落点: 有数据根目录时在根目录下的 sleepy_webdav.json, 写一个键
+    /// 落盘后文件出现在那里; 打开失败或没有根目录时回落内存, 落盘不建任何文件, crate 目录与
+    /// 工作目录不受影响。生产装配块含网络与钥匙串, 只在非测试构建编译; 这里只锁依赖数据根
+    /// 目录的这一步, 不起网络。
+    #[test]
+    fn webdav_prefs_store_lives_under_the_data_root() {
+        use sleepy_core::prefs::codec::PrefValue;
+        use sleepy_core::prefs::store::PrefsStore;
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let cwd = std::env::current_dir().expect("当前工作目录");
+        let before = (stamp(crate_dir), stamp(&cwd));
+        let data = TestDataDir::new();
+        let mut store = ShellApp::webdav_prefs_store(Some(data.paths()));
+        store
+            .entries_mut()
+            .insert("webdav_probe".to_owned(), PrefValue::bool(true));
+        store.persist().expect("WebDAV 文档落盘");
+        assert!(
+            data.paths().webdav_prefs().is_file(),
+            "有数据根目录时 WebDAV 文档落在根目录 {:?}",
+            data.paths().webdav_prefs()
+        );
+        // 文档位置被同名目录占住时打开失败, 回落内存, 不崩。
+        let blocked = TestDataDir::new();
+        std::fs::create_dir(blocked.paths().webdav_prefs()).expect("同名目录占位");
+        let mut fallback = ShellApp::webdav_prefs_store(Some(blocked.paths()));
+        fallback
+            .entries_mut()
+            .insert("webdav_probe".to_owned(), PrefValue::bool(true));
+        fallback.persist().expect("回落内存时落盘是空操作");
+        assert!(
+            blocked.paths().webdav_prefs().is_dir(),
+            "回落内存时不改动占位目录"
+        );
+        let mut memory = ShellApp::webdav_prefs_store(None);
+        memory
+            .entries_mut()
+            .insert("webdav_probe".to_owned(), PrefValue::bool(true));
+        memory.persist().expect("没有根目录时落盘是空操作");
         assert_eq!(
             (stamp(crate_dir), stamp(&cwd)),
             before,
