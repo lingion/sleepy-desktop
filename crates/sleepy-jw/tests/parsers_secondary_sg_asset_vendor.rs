@@ -88,8 +88,8 @@ fn manifest_is_internally_consistent_with_vendored_files() {
 #[test]
 fn every_catalog_sg_asset_entry_has_a_manifest_adapter() {
     let text = std::fs::read_to_string(format!(
-        "{}/schools.json",
-        format!("{}/assets", env!("CARGO_MANIFEST_DIR"))
+        "{}/assets/schools.json",
+        env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
     let schools = parse_schools_json(&text).unwrap();
