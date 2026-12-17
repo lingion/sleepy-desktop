@@ -1,4 +1,4 @@
-//! 4a: 课程块内文字水平居中, 不越出卡片。
+//! 4a: 课程块内文字水平居中, 高度放不下时按整行截断, 不越出卡片。
 //!
 //! 安卓 v1.1.0 CourseTableView.kt:1759-1821 CourseCard: Box(padding sd(2f),
 //! :1764 clip(shape), background, :1767 padding sd(4f)) 内 Column(CenterHorizontally);
@@ -7,9 +7,10 @@
 //! (卡片矩形向内缩 4 x scale)里居中。
 //!
 //! 不变量: 每一行课名与副信息, 水平中心永远等于卡片内容区的水平中心(误差 0.5 内),
-//! 横向范围永远落在内容区以内; 每行实际可见的部分(包围盒与裁剪区的交集)永远在卡片
-//! 矩形以内(:1764 clip(shape), 窄卡大缩放下放不下的行只在卡内可见); 不随行宽、卡宽、
-//! 缩放、有无副信息变化。
+//! 横向范围永远落在内容区以内; 高度放不下时按整行截断, 每块文字至少 1 行, 显示不全的
+//! 末行以省略号结尾(:1781-1782、:1804-1805、:1816-1817 maxLines 加 Ellipsis); 每行
+//! 实际可见的部分(包围盒与裁剪区的交集)永远在卡片矩形以内(:1764 clip(shape), 截断后
+//! 仍放不下的那 1 行只在卡内可见); 不随行宽、卡宽、缩放、有无副信息变化。
 //!
 //! 取形: 无头 egui Context 跑一帧(纯 CPU, 不开窗口不建渲染上下文), 一帧只画一张卡,
 //! 收集 TextShape, 每行实际包围盒 = galley.rect 平移 pos, 裁剪区 = ClippedShape.clip_rect。
@@ -31,23 +32,28 @@ const CARD_ARGB_RGB: (u8, u8, u8) = (0xE5, 0x73, 0x73);
 const CARD_WIDTHS: [f32; 3] = [40.3, 61.7, 120.0];
 const SCALES: [f32; 2] = [1.0, 1.5];
 const CARD_HEIGHT: f32 = 100.0;
+/// 矮卡(卡高, 缩放): 内容区放不下排满的文字, 只能整行截断。(25, 1.0) 与 (36, 1.5) 的
+/// 内容区只容一行副信息; (16, 1.5) 内容区高 4, 一行都放不下, 至少留的那 1 行越出卡片。
+const SQUEEZED: [(f32, f32); 3] = [(25.0, 1.0), (36.0, 1.5), (16.0, 1.5)];
 
 #[derive(Debug, Clone, Copy)]
 struct Case {
     card_w: f32,
+    card_h: f32,
     scale: f32,
     name: &'static str,
     sub_info: &'static str,
 }
 
-fn all_cases() -> Vec<Case> {
+fn cases_for(card_h: f32, scales: &[f32]) -> Vec<Case> {
     let mut cases = Vec::new();
     for card_w in CARD_WIDTHS {
-        for scale in SCALES {
+        for &scale in scales {
             for name in [NAME_REGULAR, NAME_LONG] {
                 for sub_info in ["room", ""] {
                     cases.push(Case {
                         card_w,
+                        card_h,
                         scale,
                         name,
                         sub_info,
@@ -57,6 +63,18 @@ fn all_cases() -> Vec<Case> {
         }
     }
     cases
+}
+
+fn all_cases() -> Vec<Case> {
+    cases_for(CARD_HEIGHT, &SCALES)
+}
+
+/// 矮卡组合, 见 SQUEEZED。
+fn squeezed_cases() -> Vec<Case> {
+    SQUEEZED
+        .iter()
+        .flat_map(|&(card_h, scale)| cases_for(card_h, &[scale]))
+        .collect()
 }
 
 fn course(name: &str) -> Course {
@@ -77,6 +95,8 @@ fn course(name: &str) -> Course {
 #[derive(Debug, Clone)]
 struct PaintedLine {
     text: String,
+    /// 字号: 课名 10 x scale, 副信息 9 x scale。
+    size: f32,
     bounds: Rect,
     /// 该形状的裁剪区(ClippedShape.clip_rect)。
     clip: Rect,
@@ -92,7 +112,7 @@ fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
         ..Default::default()
     };
     let card_rect =
-        Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(case.card_w, CARD_HEIGHT));
+        Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(case.card_w, case.card_h));
     let env = SchedulePageEnv {
         scale: case.scale,
         use_alias: false,
@@ -125,6 +145,7 @@ fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
         .filter_map(|clipped| match &clipped.shape {
             Shape::Text(t) => Some(PaintedLine {
                 text: t.galley.job.text.clone(),
+                size: font_size(&t.galley.job),
                 bounds: t.galley.rect.translate(t.pos.to_vec2()),
                 clip: clipped.clip_rect,
             }),
@@ -132,6 +153,10 @@ fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
         })
         .collect();
     (card_rect, lines)
+}
+
+fn font_size(job: &egui::text::LayoutJob) -> f32 {
+    job.sections.first().map_or(0.0, |s| s.format.font_id.size)
 }
 
 fn content_rect(card_rect: Rect, scale: f32) -> Rect {
@@ -200,14 +225,14 @@ fn card_text_lines_stay_within_card_content_width() {
 }
 
 /// 不变量三(基线 CourseTableView.kt:1764 clip(shape)): 每行实际可见的部分, 即包围盒与
-/// 裁剪区的交集, 都在卡片矩形以内(容差 0.5)。窄卡大缩放下的超长课名放不下, 纵向越出
-/// 卡片; 不按卡片裁剪时这些行画进上下相邻的格子, 即变红。
+/// 裁剪区的交集, 都在卡片矩形以内(容差 0.5)。矮卡(16 高、缩放 1.5)内容区一行都放不下,
+/// 整行截断后至少留的 1 行纵向越出卡片; 不按卡片裁剪时这行画进上下相邻的格子, 即变红。
 #[test]
 fn card_text_is_visible_only_inside_card_rect() {
     let mut checked = 0usize;
     let mut overflowing = 0usize;
     let mut failures = Vec::new();
-    for case in all_cases() {
+    for case in all_cases().into_iter().chain(squeezed_cases()) {
         let (card_rect, lines) = paint_card(case);
         for line in &lines {
             checked += 1;
@@ -231,6 +256,57 @@ fn card_text_is_visible_only_inside_card_rect() {
     assert!(
         failures.is_empty(),
         "{} / {checked} 行在卡片外可见:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// 不变量四(安卓 v1.1.0 CourseTableView.kt 课名 :1781-1782、:1804-1805 maxLines = 6,
+/// 副信息 :1816-1817 maxLines = 2, 都是 Ellipsis; Compose 在高度放不下时按整行截断):
+/// 每块文字的行数永远在 1 到 max(1, min(上限, 可用高度 / 行高 向下取整)) 之间。可用高度:
+/// 无副信息时课名取内容区高; 有副信息时副信息取内容区高, 课名取内容区高减副信息行高
+/// (weight(1f) 区)。显示不全的文字末行以「…」结尾。不按高度截断即变红: 窄卡大缩放下
+/// 排满 6 行的课名越出可用高度, 矮卡里两行副信息也放不下。
+#[test]
+fn card_text_truncates_to_whole_lines_that_fit_height() {
+    let mut truncated = 0usize;
+    let mut failures = Vec::new();
+    for case in all_cases().into_iter().chain(squeezed_cases()) {
+        let (card_rect, lines) = paint_card(case);
+        let content = content_rect(card_rect, case.scale);
+        let (name, sub): (Vec<&PaintedLine>, Vec<&PaintedLine>) = lines
+            .iter()
+            .partition(|l| (l.size - 10.0 * case.scale).abs() < 0.01);
+        let sub_line_h = 11.0 * case.scale;
+        let name_avail = (content.height() - sub_line_h * sub.len() as f32).max(0.0);
+        let mut blocks = vec![("课名", case.name, name, 6, 13.0 * case.scale, name_avail)];
+        if !case.sub_info.is_empty() {
+            blocks.push(("副信息", ROOM, sub, 2, sub_line_h, content.height()));
+        }
+        for (kind, full, block, cap, line_h, avail) in blocks {
+            let fit = ((avail + 0.01) / line_h).floor() as usize;
+            let allowed = fit.min(cap).max(1);
+            if block.is_empty() || block.len() > allowed {
+                failures.push(format!(
+                    "{case:?} {kind} {} 行, 可用高 {avail:.2} 只容 {allowed} 行",
+                    block.len()
+                ));
+            }
+            let shown: String = block.iter().map(|l| l.text.as_str()).collect();
+            if shown != full {
+                truncated += 1;
+                if !shown.ends_with('…') {
+                    failures.push(format!(
+                        "{case:?} {kind} 显示不全却没有以省略号结尾: {shown}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(truncated > 0, "组合里没有显示不全的文字, 锁不住截断");
+    assert!(
+        failures.is_empty(),
+        "{} 处不合:\n{}",
         failures.len(),
         failures.join("\n")
     );

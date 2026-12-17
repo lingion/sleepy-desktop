@@ -832,8 +832,9 @@ pub fn paint_course_card_contents(
         return;
     }
     // 卡内文字按卡片矩形裁剪(基线 CourseTableView.kt:1764 .clip(shape)): 放不下的行
-    // (窄卡大缩放下的多行课名)只在卡内可见, 不画进相邻格子。with_clip_rect 与调用方
-    // 原裁剪区取交集; 圆角按矩形近似, 不做圆角遮罩。
+    // (下面按高度整行截断后, 只在可用高度连一行都放不下、仍至少留 1 行时出现)只在卡内
+    // 可见, 不画进相邻格子。with_clip_rect 与调用方原裁剪区取交集; 圆角按矩形近似, 不做
+    // 圆角遮罩。
     let painter = &painter.with_clip_rect(card_rect);
     let name = crate::widgets::text::display_name(course, env.use_alias);
     let sub_text = match style.sub_info.as_str() {
@@ -913,8 +914,17 @@ pub fn paint_course_card_contents(
             }
         };
 
+    // 高度放不下时整行截断: 基线 CourseTableView.kt:1781-1782、:1804-1805 课名 maxLines = 6,
+    // :1816-1817 副信息 maxLines = 2, 都配 TextOverflow.Ellipsis; Compose 首排高度超过可用
+    // 高度时, 改按行底不超过可用高度的整行数重排, 至少 1 行, 末行省略号。行高恒定, 先算出
+    // 放得下的行数再与 maxLines 取小, 一次断行即得同一结果; 课名与副信息同一口径。
+    fn lines_fitting_height(line_h: f32, max_h: f32) -> usize {
+        // 第 i 行行底 = (i + 1) x line_h; 容差 0.01, 恰好放满时不因浮点误差少算一行。
+        (((max_h + 0.01) / line_h).floor() as usize).max(1)
+    }
     if sub_text.is_empty() {
-        let lines = wrap_lines(&name, content.width(), 6);
+        let max_lines = lines_fitting_height(name_line_h, content.height()).min(6);
+        let lines = wrap_lines(&name, content.width(), max_lines);
         paint_lines(&lines, &name_font, fg, name_line_h, content.center());
     } else {
         // 副信息贴卡底 maxLines2, 课名在剩余上半区居中(基线 Column SpaceBetween)。
@@ -928,10 +938,11 @@ pub fn paint_course_card_contents(
                 .size()
                 .x
         };
+        let sub_max = lines_fitting_height(sub_line_h, content.height()).min(2);
         let sub_lines: Vec<String> = {
             let mut lines = Vec::new();
             let mut rest = sub_text.as_str();
-            while !rest.is_empty() && lines.len() < 2 {
+            while !rest.is_empty() && lines.len() < sub_max {
                 let mut fit = 0usize;
                 for (i, ch) in rest.char_indices() {
                     if sub_measure(&rest[..i + ch.len_utf8()]) > content.width() {
@@ -939,7 +950,7 @@ pub fn paint_course_card_contents(
                     }
                     fit = i + ch.len_utf8();
                 }
-                if fit == 0 || (fit < rest.len() && lines.len() + 1 == 2) {
+                if fit == 0 || (fit < rest.len() && lines.len() + 1 == sub_max) {
                     lines.push(crate::widgets::text::ellipsize_by(
                         sub_measure,
                         rest,
@@ -960,7 +971,8 @@ pub fn paint_course_card_contents(
                 (content.bottom() - sub_h).max(content.top()),
             ),
         );
-        let lines = wrap_lines(&name, name_area.width(), 6);
+        let max_lines = lines_fitting_height(name_line_h, name_area.height()).min(6);
+        let lines = wrap_lines(&name, name_area.width(), max_lines);
         paint_lines(&lines, &name_font, fg, name_line_h, name_area.center());
         let sub_center = egui::pos2(content.center().x, content.bottom() - sub_h / 2.0);
         paint_lines(&sub_lines, &sub_font, sub_color, sub_line_h, sub_center);
