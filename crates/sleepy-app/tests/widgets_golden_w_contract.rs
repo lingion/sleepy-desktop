@@ -545,10 +545,12 @@ fn bitmap_forms_paint_window_sized_backdrop_first_in_every_tier() {
                 bg.fill, scheme.surface,
                 "{family:?} {w}x{h}: 无外观时整幅底取 surface"
             );
-            // REGULAR 周族在 110 宽时七列每列约 10.6dp, 安卓同样让 12sp 标题越出列宽(基线原样,
-            // REGULAR 不降档), 所以周族只在 standard 与 wide 断言内容内缩。
-            let week_family = matches!(family, WidgetFamily::WeekList | WidgetFamily::WeekView);
-            if week_family && w < 150.0 {
+            // 临时豁免, 只限周视图宽小于 150: 安卓 WidgetBitmapRenderers.kt:1194-1196 在 SMALL 变体
+            // 且宽小于 150 时走 renderWeekViewCompact(:1206-1215, 按 compactShownDays 少画列), 真实
+            // 应用对小档传 WeekViewSmall; 桌面 show_week_view_widget 还没有 compact 分支, 110 宽仍画
+            // 七列, 列标题越出内缩区, 这是移植偏差, 不是安卓原样。桌面补上这个 compact 分支后
+            // 删掉这段豁免。周列表三档照常断言。
+            if matches!(family, WidgetFamily::WeekView) && w < 150.0 {
                 continue;
             }
             let inner = window(w, h).shrink(pad);
