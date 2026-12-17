@@ -341,8 +341,9 @@ fn parse_form(doc: &Html, form: Form) -> Vec<Course> {
                         let mut previous_name = String::new();
                         for i in 0..f.len() {
                             let m = c::match_entire(r"(.+?)周\[([0-9]+(?:[-~][0-9]+)?)节]", &f[i]);
-                            if form == Form::Base && m.is_some() && i >= 2 && i + 1 < f.len() {
-                                let m = m.expect("checked");
+                            if let (true, Some(m), true) =
+                                (form == Form::Base, m.as_ref(), i >= 2 && i + 1 < f.len())
+                            {
                                 let raw = &m[2];
                                 let nodes = if raw.chars().count() == 4
                                     && raw.chars().all(|ch| ch.is_ascii_digit())
