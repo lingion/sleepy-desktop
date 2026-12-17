@@ -613,12 +613,13 @@ mod mine_page {
     use super::*;
     use sleepy_app::render::icons::{self as ic, icon_mesh, Icon};
     use sleepy_app::render::settings::{
-        mine_separator_color, show_mine_page, show_settings_icon_row, show_settings_list_row,
-        show_settings_row,
+        mine_separator_color, show_about_page, show_mine_page, show_settings_icon_row,
+        show_settings_list_row, show_settings_row, AboutUpdateUi,
     };
     use sleepy_app::render::strings::resolve_string;
     use sleepy_app::screens::mine::model::{build_mine_view_model, MineCourse, MineInput};
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    use sleepy_app::theme::fonts::medium_family;
     use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
 
     const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
@@ -1733,6 +1734,163 @@ mod mine_page {
         assert!(
             misses.is_empty(),
             "液态玻璃无宿主的分组标题应比经典右移 cardInset 16, 卡不动:\n{}",
+            misses.join("\n")
+        );
+    }
+
+    // ---------- 关于页自动检查更新行: 行内纵向居中、标题 headingStyle、不设最小行高 ----------
+
+    /// 在给定容器里画整页关于页(无更新横幅, 自动检查开启), 一并取出父级的纵向间距。
+    fn render_about(
+        scheme: &WakeUpColorScheme,
+        style: SettingsStyle,
+        pane: Rect,
+        version: &str,
+    ) -> (Vec<ClippedShape>, f32) {
+        let mut parent_gap = f32::NAN;
+        let shapes = run_in_pane(pane, |ui| {
+            parent_gap = ui.spacing().item_spacing.y;
+            let _ = show_about_page(
+                ui,
+                scheme,
+                style,
+                version,
+                &mut AboutUpdateUi {
+                    update_version: None,
+                    update_check_enabled: true,
+                },
+            );
+        });
+        (shapes, parent_gap)
+    }
+
+    /// 关于页自动检查更新行。安卓 AboutScreen.kt:412-445 在 InfoCard 里放
+    /// Row(verticalAlignment = CenterVertically, fillMaxWidth)(:413-416), 其中
+    /// Column(weight 1f, spacedBy(descriptionGap)) 放标题与说明(:417-428), 后接 Switch(:429-443);
+    /// 没有 heightIn, 行高就是文字列与开关里较高的那个。标题 style 是 SettingsLayout.headingStyle,
+    /// color 显式取 onSurface(:420-421); headingStyle 在 glasmio 是 labelLarge Medium, 否则是
+    /// titleSmall SemiBold(SettingsLayout.kt:79-86), 桌面没有 SemiBold 字重, 两支都落 14/20 的
+    /// Medium 字族。说明是 bodySmall、onSurfaceVariant(AboutScreen.kt:423-427), 与标题隔
+    /// descriptionGap(SettingsLayout.kt:70, Spacing.xxs 4)。
+    /// 不变量(412 宽单栏与平板双栏右栏两种宽度, 经典、液态玻璃无宿主、glasmio 三种风格):
+    /// - 标题是 14/20 的 medium_family、onSurface, 说明是 12/16 的 Proportional、onSurfaceVariant,
+    ///   说明顶到标题底是 4;
+    /// - 开关勾形的纵向中线与文字列(标题顶到说明底)的中线重合;
+    /// - 文字列在行内上下留白相等, 且行内没有多出的纵向留白: 文字列比开关高, 行高就是文字列高。
+    ///   行的上下沿由前后两行推出: 前一行 about_update 与后一行 about_feedback 都是单行标题的通用
+    ///   设置行, 标题在行内居中, 所以文字列顶到前一行标题底、说明底到后一行标题顶这两段距离应相等,
+    ///   两段之和应等于两条通用设置行之间的标题距离(版本行到 about_update 行)再加一个父级纵向间距。
+    ///
+    /// 两种宽度都跑: 单栏下说明折成两行, 双栏右栏下只有一行; 文字列矮于最小行高时才露得出最小行高。
+    /// 修复前文字列从行顶排、标题是 bodyMedium、行高取 list_row_min_height(经典 52, glasmio 68)。
+    #[test]
+    fn about_update_check_row_centers_heading_text_without_min_height() {
+        let scheme = light_scheme();
+        let version = "版本 1.1.0（构建 10100）";
+        let title_text = resolve_string("about_update_check");
+        let detail_text = resolve_string("about_update_check_detail");
+        let update_text = resolve_string("about_update");
+        let feedback_text = resolve_string("about_feedback");
+        // 开关是 egui 复选框, 高取 interact_size.y 与 icon_width 里较大者
+        // (egui-0.38.0 src/theme/default_style.rs:180、:190, src/widgets/checkbox.rs:83-87)。
+        let spacing = egui::Style::default().spacing;
+        let switch_h = spacing.interact_size.y.max(spacing.icon_width);
+        let panes = [
+            (
+                "单栏 412",
+                Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 1180.0)),
+            ),
+            ("双栏右栏 562", dual_right_pane()),
+        ];
+        let cases = panes.into_iter().flat_map(|(pane_name, pane)| {
+            [CLASSIC, GLASS_NO_HOST, GLASMIO].map(move |style| (pane_name, pane, style))
+        });
+        let mut misses = Vec::new();
+        for (pane_name, pane, style) in cases {
+            let case = format!("{pane_name} {style:?}");
+            let (shapes, parent_gap) = render_about(&scheme, style, pane, version);
+            let rect_of = |text: &str| {
+                text_rect(&shapes, text).unwrap_or_else(|| panic!("{case} 缺文本 {text}"))
+            };
+            let title = rect_of(&title_text);
+            let detail = rect_of(&detail_text);
+            let version_row = rect_of(version);
+            let update_row = rect_of(&update_text);
+            let feedback_row = rect_of(&feedback_text);
+
+            let title_format = text_format_of(&shapes, &title_text).expect("标题格式");
+            if title_format.font_id.size != 14.0
+                || title_format.line_height != Some(20.0)
+                || title_format.font_id.family != medium_family()
+                || title_format.color != scheme.on_surface
+            {
+                misses.push(format!(
+                    "{case} 标题 {:?} 行高 {:?} 色 {:?}, 应为 14 号 medium_family、行高 20、onSurface",
+                    title_format.font_id, title_format.line_height, title_format.color
+                ));
+            }
+            let detail_format = text_format_of(&shapes, &detail_text).expect("说明格式");
+            if detail_format.font_id.size != 12.0
+                || detail_format.line_height != Some(16.0)
+                || detail_format.font_id.family != egui::FontFamily::Proportional
+                || detail_format.color != scheme.on_surface_variant
+            {
+                misses.push(format!(
+                    "{case} 说明 {:?} 行高 {:?} 色 {:?}, 应为 12 号 Proportional、行高 16、onSurfaceVariant",
+                    detail_format.font_id, detail_format.line_height, detail_format.color
+                ));
+            }
+            let description_gap = detail.min.y - title.max.y;
+            if (description_gap - 4.0).abs() >= 0.01 {
+                misses.push(format!(
+                    "{case} 说明顶到标题底 {description_gap}, 应为 descriptionGap 4"
+                ));
+            }
+
+            assert!(
+                detail.max.y - title.min.y > switch_h,
+                "{case} 前提: 文字列 {title:?} 到 {detail:?} 应比开关高 {switch_h}"
+            );
+            let checks: Vec<Rect> = shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    Shape::Path(p) if p.points.len() == 3 && !p.closed => {
+                        Some(Rect::from_points(&p.points))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                checks.len(),
+                1,
+                "{case} 自动检查开启时恰好画一个勾形: {checks:?}"
+            );
+            let column_mid = (title.min.y + detail.max.y) / 2.0;
+            let check_mid = checks[0].center().y;
+            if (column_mid - check_mid).abs() >= 0.01 {
+                misses.push(format!(
+                    "{case} 开关中线 {check_mid}, 文字列中线 {column_mid}, 应重合"
+                ));
+            }
+
+            let standard_gap = update_row.min.y - version_row.max.y;
+            let above = title.min.y - update_row.max.y;
+            let below = feedback_row.min.y - detail.max.y;
+            if (above - below).abs() >= 0.01 {
+                misses.push(format!(
+                    "{case} 文字列上方 {above}、下方 {below}, 应相等(行内居中)"
+                ));
+            }
+            let slack = above + below - standard_gap - parent_gap;
+            if slack.abs() >= 0.01 {
+                misses.push(format!(
+                    "{case} 行内多出纵向留白 {slack}(上 {above}, 下 {below}, 通用行标题距 {standard_gap}, 父级间距 {parent_gap}), 应为 0"
+                ));
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "关于页自动检查更新行应纵向居中、标题走 headingStyle、不设最小行高:\n{}",
             misses.join("\n")
         );
     }

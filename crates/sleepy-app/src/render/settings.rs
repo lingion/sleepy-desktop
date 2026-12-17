@@ -1067,33 +1067,47 @@ pub fn show_about_page(
         // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
         if card.key == "about_update_check" {
             ui.horizontal(|ui| {
-                let row_h = list_row_min_height(style, true);
-                ui.set_min_height(row_h);
                 // 基线 Row: Column(weight 1f) + Switch。桌面用两段定宽分配:
                 // vertical 的 max_rect 恒占满可用宽, 只 set_max_width 不会让出
                 // 右端 → checkbox 分到 0 宽不上屏; 显式给开关列 40dp。
                 let row_w = ui.available_width();
                 let switch_w = 40.0;
                 let text_w = (row_w - switch_w).max(0.0);
+                // 标题 style 是 SettingsLayout.headingStyle(AboutScreen.kt:420): glasmio labelLarge
+                // Medium, 否则 titleSmall SemiBold(SettingsLayout.kt:79-86)。桌面字族没有 SemiBold,
+                // 两支都落 Medium 字族(同 sheets.rs 置顶区标题的近似)。颜色是 :421 显式给的 onSurface。
+                let title_token = if style.is_glasmio() {
+                    TypeToken::LabelLarge
+                } else {
+                    TypeToken::TitleSmall
+                };
+                let title =
+                    styled_wrapped_galley(ui, card.key, title_token, scheme.on_surface, text_w);
+                // 说明 bodySmall、onSurfaceVariant(:423-427), 按列宽折行。
+                let detail = styled_wrapped_galley(
+                    ui,
+                    "about_update_check_detail",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                    text_w,
+                );
+                // Row(verticalAlignment = CenterVertically)(:413-416)不设 heightIn, 行高是文字列
+                // (Column spacedBy(descriptionGap), :417)与 Switch 里较高的那个, 两者都在行内纵向
+                // 居中。egui 横排按放入那一刻的行高居中, 所以先量出两段文字定下行高再放入, 做法同
+                // show_settings_list_row。开关是 egui 复选框, 高取 interact_size.y 与 icon_width
+                // 里较大者(egui-0.38.0 src/theme/default_style.rs:180、:190,
+                // src/widgets/checkbox.rs:83-87)。
+                let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
+                let switch_h = ui.spacing().interact_size.y.max(ui.spacing().icon_width);
+                let row_h = text_h.max(switch_h);
+                ui.set_min_height(row_h);
                 ui.allocate_ui_with_layout(
-                    egui::vec2(text_w, row_h),
+                    egui::vec2(text_w, text_h),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        styled_label(ui, card.key, TypeToken::BodyMedium, scheme.on_surface);
-                        // detail 显式按列宽换行(LayoutJob 默认 max_width 无穷,
-                        // 长文案会吃满行)。
-                        let mut format =
-                            crate::theme::type_scale::text_format(TypeToken::BodySmall);
-                        format.color = scheme.on_surface_variant;
-                        let mut job = egui::text::LayoutJob::single_section(
-                            crate::render::strings::resolve_string("about_update_check_detail"),
-                            format,
-                        );
-                        job.wrap = egui::text::TextWrapping {
-                            max_width: text_w,
-                            ..Default::default()
-                        };
-                        ui.add(egui::Label::new(job));
+                        ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                        ui.add(egui::Label::new(title));
+                        ui.add(egui::Label::new(detail));
                     },
                 );
                 ui.allocate_ui_with_layout(
