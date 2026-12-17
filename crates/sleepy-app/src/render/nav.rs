@@ -31,7 +31,7 @@ pub fn tab_label(tab: Tab) -> &'static str {
     match tab {
         Tab::Schedule => "课表",
         Tab::Today => "今日",
-        Tab::Manage => "管理",
+        Tab::Manage => "课表管理",
         Tab::Mine => "我的",
     }
 }

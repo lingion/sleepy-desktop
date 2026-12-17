@@ -16,8 +16,21 @@ use sleepy_glass::pipeline::decide::PipelineTier;
 fn tab_labels_match_strings_source_order() {
     assert_eq!(tab_label(Tab::Schedule), "课表");
     assert_eq!(tab_label(Tab::Today), "今日");
-    assert_eq!(tab_label(Tab::Manage), "管理");
+    assert_eq!(tab_label(Tab::Manage), "课表管理");
     assert_eq!(tab_label(Tab::Mine), "我的");
+}
+
+#[test]
+fn tab_labels_come_from_the_string_table() {
+    use sleepy_app::render::strings::resolve_string;
+    for (tab, key) in [
+        (Tab::Schedule, "tab_schedule"),
+        (Tab::Today, "tab_today"),
+        (Tab::Manage, "tab_manage"),
+        (Tab::Mine, "tab_mine"),
+    ] {
+        assert_eq!(tab_label(tab), resolve_string(key), "{key}");
+    }
 }
 
 #[test]
@@ -164,7 +177,7 @@ mod rail_combined_fix {
         );
         // 无 label: 合成项不画 tab 文字(普通两项仍有)。
         assert!(
-            !rec.texts.iter().any(|t| t == "管理"),
+            !rec.texts.iter().any(|t| t == "课表管理"),
             "合成项无 label, 不应画从 tab 文字"
         );
         assert!(rec.texts.iter().any(|t| t == "今日"), "普通项保留标签");
