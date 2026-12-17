@@ -7,10 +7,12 @@
 //! (卡片矩形向内缩 4 x scale)里居中。
 //!
 //! 不变量: 每一行课名与副信息, 水平中心永远等于卡片内容区的水平中心(误差 0.5 内),
-//! 横向范围永远落在内容区以内; 不随行宽、卡宽、缩放、有无副信息变化。
+//! 横向范围永远落在内容区以内; 每行实际可见的部分(包围盒与裁剪区的交集)永远在卡片
+//! 矩形以内(:1764 clip(shape), 窄卡大缩放下放不下的行只在卡内可见); 不随行宽、卡宽、
+//! 缩放、有无副信息变化。
 //!
 //! 取形: 无头 egui Context 跑一帧(纯 CPU, 不开窗口不建渲染上下文), 一帧只画一张卡,
-//! 收集 TextShape, 每行实际包围盒 = galley.rect 平移 pos。
+//! 收集 TextShape, 每行实际包围盒 = galley.rect 平移 pos, 裁剪区 = ClippedShape.clip_rect。
 
 use egui::{Color32, Context, Pos2, RawInput, Rect, Shape, Vec2};
 use sleepy_app::render::pages::{paint_course_card_contents, ScheduleCardStyle, SchedulePageEnv};
@@ -76,9 +78,11 @@ fn course(name: &str) -> Course {
 struct PaintedLine {
     text: String,
     bounds: Rect,
+    /// 该形状的裁剪区(ClippedShape.clip_rect)。
+    clip: Rect,
 }
 
-/// 无头跑一帧, 只画一张卡, 返回卡片矩形与每个 TextShape 的实际包围盒。
+/// 无头跑一帧, 只画一张卡, 返回卡片矩形与每个 TextShape 的实际包围盒和裁剪区。
 fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
     let ctx = Context::default();
     install_fonts(&ctx);
@@ -122,6 +126,7 @@ fn paint_card(case: Case) -> (Rect, Vec<PaintedLine>) {
             Shape::Text(t) => Some(PaintedLine {
                 text: t.galley.job.text.clone(),
                 bounds: t.galley.rect.translate(t.pos.to_vec2()),
+                clip: clipped.clip_rect,
             }),
             _ => None,
         })
@@ -189,6 +194,43 @@ fn card_text_lines_stay_within_card_content_width() {
     assert!(
         failures.is_empty(),
         "{} / {checked} 行越出内容区:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// 不变量三(基线 CourseTableView.kt:1764 clip(shape)): 每行实际可见的部分, 即包围盒与
+/// 裁剪区的交集, 都在卡片矩形以内(容差 0.5)。窄卡大缩放下的超长课名放不下, 纵向越出
+/// 卡片; 不按卡片裁剪时这些行画进上下相邻的格子, 即变红。
+#[test]
+fn card_text_is_visible_only_inside_card_rect() {
+    let mut checked = 0usize;
+    let mut overflowing = 0usize;
+    let mut failures = Vec::new();
+    for case in all_cases() {
+        let (card_rect, lines) = paint_card(case);
+        for line in &lines {
+            checked += 1;
+            if !card_rect.contains_rect(line.bounds) {
+                overflowing += 1;
+            }
+            let visible = line.bounds.intersect(line.clip);
+            if visible.is_positive() && !card_rect.expand(0.5).contains_rect(visible) {
+                failures.push(format!(
+                    "{case:?} 行「{}」可见区 {visible:.2?} 越出卡片 {card_rect:.2?}",
+                    line.text
+                ));
+            }
+        }
+    }
+    // 组合里必须真有越出卡片的行, 否则这条不变量锁不住裁剪。
+    assert!(
+        overflowing > 0,
+        "{checked} 行里没有越出卡片的行, 用例覆盖不到裁剪"
+    );
+    assert!(
+        failures.is_empty(),
+        "{} / {checked} 行在卡片外可见:\n{}",
         failures.len(),
         failures.join("\n")
     );

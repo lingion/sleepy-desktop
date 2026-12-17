@@ -831,6 +831,10 @@ pub fn paint_course_card_contents(
     if content.width() <= 0.0 || content.height() <= 0.0 {
         return;
     }
+    // 卡内文字按卡片矩形裁剪(基线 CourseTableView.kt:1764 .clip(shape)): 放不下的行
+    // (窄卡大缩放下的多行课名)只在卡内可见, 不画进相邻格子。with_clip_rect 与调用方
+    // 原裁剪区取交集; 圆角按矩形近似, 不做圆角遮罩。
+    let painter = &painter.with_clip_rect(card_rect);
     let name = crate::widgets::text::display_name(course, env.use_alias);
     let sub_text = match style.sub_info.as_str() {
         "room" => course.room.trim().to_string(),
