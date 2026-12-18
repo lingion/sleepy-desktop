@@ -69,16 +69,47 @@ pub fn resolve_string(key: &str) -> String {
 
 /// host-runtime 义务 7: 带 locale 的单点解析。en 前缀走英文表
 /// (widgets-2 §7 desktop_new 四键), 表缺席键回落中文单点(禁裸键上屏);
-/// 其余 locale 一律中文(基线运行时只有 zh-CN/en 两档)。
+/// es / ja / zh-TW 走 strings_locales 里逐字取自基线的三张表(语言选择器同样提供这三项),
+/// 其余 locale 与表缺席键一律回落中文。
 /// 别名层共用 canonical, 文案仍只存一份。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
     let key = canonical(key);
-    if locale.starts_with("en") {
-        if let Some(en) = en_table(key) {
-            return en.to_string();
-        }
+    let found = if locale.starts_with("en") {
+        en_table(key)
+    } else if locale.starts_with("es") {
+        super::strings_locales::es_table(key)
+    } else if locale.starts_with("ja") {
+        super::strings_locales::ja_table(key)
+    } else if is_traditional_chinese(locale) {
+        super::strings_locales::zh_tw_table(key)
+    } else {
+        None
+    };
+    match found {
+        Some(text) => text.to_string(),
+        None => zh_table(key).to_string(),
     }
-    zh_table(key).to_string()
+}
+
+/// 偏好语言 → 规范标签(zh / en / es / ja / zh-TW); 其余一律 zh, 与 resolve_string_locale 分发同口径。
+pub fn ui_locale_tag(locale: &str) -> &'static str {
+    if locale.starts_with("en") {
+        "en"
+    } else if locale.starts_with("es") {
+        "es"
+    } else if locale.starts_with("ja") {
+        "ja"
+    } else if is_traditional_chinese(locale) {
+        "zh-TW"
+    } else {
+        "zh"
+    }
+}
+
+/// zh-TW / zh_TW / zh-Hant(-*) 都落到繁体表; zh-CN 与裸 zh 仍是简体。
+fn is_traditional_chinese(locale: &str) -> bool {
+    let l = locale.replace('_', "-").to_ascii_lowercase();
+    l.starts_with("zh-tw") || l.starts_with("zh-hk") || l.starts_with("zh-hant")
 }
 
 /// 英文表: 小组件设置四键沿用既定英文; 其余键逐字取自基线 values-en
@@ -426,6 +457,24 @@ fn en_table(key: &str) -> Option<&'static str> {
         "no_course_today" => Some("· No class"),
         // B2 修复轮1 P2-4/P3-1: Activity 级错误弹窗面(values-en:816-818/520 + :824 逐字)。
         "jw_diag_progress_percent" => Some("%1$d%%"),
+        "about_feedback_detail" => Some("Report bugs or share ideas via GitHub Issue, or contact the author by email"),
+        "reminder_master_sub" => Some("Allow Sleepy to send course notifications"),
+        "settings_migration_export_sub" => Some("Create a .sleepybackup file"),
+        "settings_migration_import_sub" => Some("Pick a .sleepybackup file to restore"),
+        "settings_vert_punct_sub" => Some("When course names render vertically in widgets, swap ( ) 《 》 for vertical forms"),
+        "settings_widget_colorless_sub" => Some("Neutralize only widget course colors; in-app and custom colors are not affected"),
+        "settings_widget_separator_sub" => Some("Show dividers between course names in the week-list widget"),
+        "tab_manage" => Some("Manage"),
+        "tab_mine" => Some("Me"),
+        "tab_schedule" => Some("Schedule"),
+        "tab_today" => Some("Today"),
+        "widget_manage_entry" => Some("Add or Manage Widgets"),
+        "loading" => Some("Loading…"),
+        "no_course" => Some("Free"),
+        "today_no_course" => Some("No classes today"),
+        "update_downloading" => Some("Downloading %1$d%%"),
+        "update_found_title" => Some("New version v%1$s available"),
+        "update_installing" => Some("Download complete, opening installer"),
         "jw_error_dialog_title" => Some("Import Problem"),
         "jw_err_dismiss" => Some("Dismiss"),
         "jw_diag_export_btn" => Some("Export Diagnostic Package"),
@@ -826,6 +875,12 @@ fn zh_table(key: &str) -> &str {
         "no_course_today" => "· 无课程",
         // B2 修复轮1 P2-4/P3-1: Activity 级错误弹窗面(values-zh-rCN:729-731/632 + :737 逐字)。
         "jw_diag_progress_percent" => "%1$d%%",
+        "loading" => "加载中…",
+        "no_course" => "无课",
+        "today_no_course" => "今日无课程",
+        "update_downloading" => "下载中 %1$d%%",
+        "update_found_title" => "发现新版本 v%1$s",
+        "update_installing" => "下载完成，正在打开安装器",
         "jw_error_dialog_title" => "导入遇到问题",
         "jw_err_dismiss" => "知道了",
         "jw_diag_export_btn" => "导出排查全量包",

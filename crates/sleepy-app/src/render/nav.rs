@@ -36,6 +36,17 @@ pub fn tab_label(tab: Tab) -> &'static str {
     }
 }
 
+/// 按语言取 tab 标签: 基线 stringResource(tab.labelRes) 随 values-<locale> 变化。
+pub fn tab_label_localized(tab: Tab, locale: &str) -> String {
+    let key = match tab {
+        Tab::Schedule => "tab_schedule",
+        Tab::Today => "tab_today",
+        Tab::Manage => "tab_manage",
+        Tab::Mine => "tab_mine",
+    };
+    crate::render::strings::resolve_string_locale(key, locale)
+}
+
 /// 悬浮 Dock 首帧估算: 胶囊本体 + bottomFloat。玻璃 Dock 用自身 BAR_HEIGHT
 /// (62), 禁与经典 Pill 64 合并(shell-1 坑位5, 两控件常量)。
 pub fn floating_dock_estimate(nav_form: NavForm) -> f32 {
@@ -100,6 +111,8 @@ pub fn report_dock_measurement(seam: &mut DockOverlaySeam, nav_form: NavForm, re
 pub struct NavStyle {
     pub scheme: WakeUpColorScheme,
     pub tier: Option<PipelineTier>,
+    /// tab 文案语言的规范标签(zh / en / es / ja / zh-TW), 见 `ui_locale_tag`。
+    pub locale: &'static str,
 }
 
 impl NavStyle {
@@ -107,7 +120,14 @@ impl NavStyle {
         Self {
             scheme: theme.scheme,
             tier,
+            locale: "zh",
         }
+    }
+
+    /// 按偏好语言(AppPrefs.language 原值)取 tab 文案, 未知语言回落中文。
+    pub fn with_locale(mut self, locale: &str) -> Self {
+        self.locale = crate::render::strings::ui_locale_tag(locale);
+        self
     }
 }
 
@@ -221,7 +241,7 @@ fn pill_dock_item(
     ui.painter().text(
         label_pos,
         Align2::CENTER_CENTER,
-        tab_label(tab),
+        tab_label_localized(tab, style.locale),
         format.font_id,
         color,
     );
@@ -284,7 +304,7 @@ fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &Nav
     ui.painter().text(
         Pos2::new(rect.center().x, rect.center().y + 16.0),
         Align2::CENTER_CENTER,
-        tab_label(tab),
+        tab_label_localized(tab, style.locale),
         format.font_id,
         color,
     );
@@ -522,7 +542,7 @@ fn glass_dock_item(
     let font = egui::FontId::proportional(dock::LABEL_SIZE);
     let galley = ui
         .painter()
-        .layout_no_wrap(tab_label(tab).to_owned(), font, tint);
+        .layout_no_wrap(tab_label_localized(tab, style.locale), font, tint);
     // Column 垂直居中(:1001): 24dp 图标 + Spacer LABEL_GAP + 10sp 标签。
     let column_h = 24.0 + dock::LABEL_GAP + galley.size().y;
     let icon_top = rect.center().y - column_h / 2.0;
