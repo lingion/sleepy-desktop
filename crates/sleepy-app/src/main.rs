@@ -2924,7 +2924,8 @@ impl eframe::App for ShellApp {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, scheme.background);
         let settings_style = self.settings_style(theme.ui_style);
-        let nav_style = NavStyle::from_theme(&theme, self.glass_tier);
+        let nav_style = NavStyle::from_theme(&theme, self.glass_tier)
+            .with_locale(&self.repo.prefs().get_language());
         let ui_style = theme.ui_style;
         let dark = theme.dark;
 

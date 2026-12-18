@@ -118,6 +118,7 @@ mod rail_combined_fix {
         let style = NavStyle {
             scheme: light_scheme(),
             tier: None,
+            locale: "zh",
         };
         let input = RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -419,4 +420,50 @@ fn pill_dock_item_stacks_24_icon_2_gap_label_centered_in_seat() {
     assert_eq!(icon.top(), seat.top() + 12.0);
     assert_eq!(label.x, seat.center().x);
     assert_eq!(label.y, icon.bottom() + 2.0 + 7.0);
+}
+
+/// 基线 tab 文案走 stringResource(tab.labelRes), 随语言变化;
+/// 桌面导航同样按偏好语言取 values-en / es / ja / zh-rTW 的原文。
+#[test]
+fn tab_labels_follow_the_selected_locale() {
+    use sleepy_app::render::nav::tab_label_localized;
+    let want: [(&str, [&str; 4]); 5] = [
+        ("zh-CN", ["课表", "今日", "课表管理", "我的"]),
+        ("en", ["Schedule", "Today", "Manage", "Me"]),
+        ("es", ["Horario", "Hoy", "Gestionar", "Ajustes"]),
+        ("ja", ["時間割", "今日", "管理", "マイ"]),
+        ("zh-TW", ["課表", "今日", "課表管理", "我的"]),
+    ];
+    for (locale, labels) in want {
+        for (tab, label) in [Tab::Schedule, Tab::Today, Tab::Manage, Tab::Mine]
+            .into_iter()
+            .zip(labels)
+        {
+            assert_eq!(tab_label_localized(tab, locale), label, "{locale} {tab:?}");
+        }
+    }
+}
+
+#[test]
+fn nav_style_locale_tag_is_canonical() {
+    use sleepy_app::render::nav::NavStyle;
+    use sleepy_app::theme::palette::light_scheme;
+    let base = NavStyle {
+        scheme: light_scheme(),
+        tier: None,
+        locale: "zh",
+    };
+    for (input, tag) in [
+        ("en", "en"),
+        ("en-US", "en"),
+        ("es-MX", "es"),
+        ("ja-JP", "ja"),
+        ("zh_TW", "zh-TW"),
+        ("zh-Hant", "zh-TW"),
+        ("zh-CN", "zh"),
+        ("", "zh"),
+        ("fr", "zh"),
+    ] {
+        assert_eq!(base.with_locale(input).locale, tag, "{input}");
+    }
 }

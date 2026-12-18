@@ -620,6 +620,7 @@ fn paint_shell_frame(
     let nav_style = NavStyle {
         scheme: *scheme,
         tier,
+        locale: "zh",
     };
     let neutral = neutral_argb(scheme);
     let ShellFrameDecision::Main {

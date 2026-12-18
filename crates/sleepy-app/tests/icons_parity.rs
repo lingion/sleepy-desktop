@@ -938,7 +938,11 @@ fn android_nav_item_paints_24dp_icon_and_dot_top_end() {
     let ctx = Context::default();
     install_fonts(&ctx);
     let scheme = light_scheme();
-    let style = NavStyle { scheme, tier: None };
+    let style = NavStyle {
+        scheme,
+        tier: None,
+        locale: "zh",
+    };
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 100.0))),
         ..Default::default()
