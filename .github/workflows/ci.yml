@@ -14,6 +14,16 @@ env:
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
 # CI 直连 crates.io: 项目 .cargo/config.toml 的 rsproxy 镜像只服务本机开发,
 # 每个 cargo job 在 checkout 后删除该文件 (只动 runner 检出, 不碰本机配置)。
+#
+# 2026-12-18 首跑四条 run 全部 failure 复盘 (sleepy-desktop-ci-first-run-diagnosis-20261218):
+# fmt-clippy-test 在 ubuntu 容器与 windows 均死在 `cargo test --workspace` 链接阶段
+# (ubuntu: "No space left on device" + collect2 Bus error; windows: link.exe exit 1140
+# ERROR_NOT_ENOUGH_SERVER_MEMORY)。本机 target/ 全量 debug 产物达 16G, 远超 runner 可用
+# 磁盘/链接内存余量, 根因是 wgpu/boa_engine/egui/tauri 全量依赖树在默认 dev profile
+# (debug=true, 全量调试符号) 下的体量, 不是代码逻辑问题。下调 dev/test profile 的调试
+# 信息级别仅作用于 CI, 不改本机 Cargo.toml, 不影响本机开发时的完整 debug 体验。
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
   commit-lint:
@@ -90,6 +100,10 @@ jobs:
             curl ca-certificates build-essential pkg-config \
             libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
             libayatana-appindicator3-dev git
+          # 容器内磁盘余量紧张 (2026-12-18 首跑死于 test 链接阶段 "No space left
+          # on device"); apt 缓存与列表在编译前清掉, 省出的量虽不大但不留白费。
+          apt-get clean
+          rm -rf /var/lib/apt/lists/*
       - uses: actions/checkout@v4
       - name: drop local mirror config (CI 直连 crates.io)
         shell: bash
