@@ -169,3 +169,32 @@ fn hue_ghost_is_double_stroke_bar_only_when_dragged_off_baseline() {
     dragged.set_hue(180.0);
     assert_eq!(bars(&mut dragged), 2, "拖离基线应出现黑描边条 + 白芯条");
 }
+
+#[test]
+fn hex_text_uses_label_large_style() {
+    // 预览行 hex 文本: MaterialTheme.typography.labelLarge, onSurfaceVariant(:136-140)。
+    use sleepy_app::theme::type_scale::{text_format, TypeToken};
+    let expected = text_format(TypeToken::LabelLarge);
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    let out = record_picker(&mut picker);
+    let format = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == "#FF6750A4" => {
+                Some(t.galley.job.sections[0].format.clone())
+            }
+            _ => None,
+        })
+        .expect("hex 文本应被绘制");
+    assert_eq!(
+        format.font_id, expected.font_id,
+        "hex 文本字体应为 labelLarge"
+    );
+    assert!(
+        (format.extra_letter_spacing - expected.extra_letter_spacing).abs() < 0.001,
+        "hex 文本字距应为 labelLarge 的 {}, 实际 {}",
+        expected.extra_letter_spacing,
+        format.extra_letter_spacing
+    );
+}

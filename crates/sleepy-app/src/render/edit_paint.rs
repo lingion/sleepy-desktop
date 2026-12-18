@@ -900,7 +900,15 @@ pub fn show_color_picker(
                     ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
                 ui.painter()
                     .circle_filled(preview.center(), 20.0, picker.current_color());
-                ui.colored_label(scheme.on_surface_variant, picker.current_hex());
+                // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
+                let mut hex_format = crate::theme::type_scale::text_format(
+                    crate::theme::type_scale::TypeToken::LabelLarge,
+                );
+                hex_format.color = scheme.on_surface_variant;
+                ui.label(egui::text::LayoutJob::single_section(
+                    picker.current_hex(),
+                    hex_format,
+                ));
             });
             ui.horizontal(|ui| {
                 if ui
