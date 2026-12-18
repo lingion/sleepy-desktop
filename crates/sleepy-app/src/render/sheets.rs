@@ -214,7 +214,8 @@ fn paint_default_top(
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let min_h = DEFAULT_TOP_ROW_MIN_HEIGHT_DP;
                     ui.set_min_height(min_h);
-                    ui.add_space(8.0);
+                    // :209-226 行只有 padding(vertical = 8.dp), 无水平内边距;
+                    // 单选环与文字间距由 spacedBy(8.dp) 提供(item_spacing.x)。
                     let radio_color = if row.selected {
                         scheme.primary
                     } else {
@@ -222,7 +223,6 @@ fn paint_default_top(
                     };
                     paint_radio(ui, row.selected, radio_color);
                     truncate_label(ui, &row.label, TypeToken::BodyMedium, scheme.on_surface);
-                    ui.add_space(8.0);
                 })
                 .response;
             let interact = ui.interact(

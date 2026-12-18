@@ -10,7 +10,7 @@ use sleepy_app::render::sheets::{
     header_background, share_divider_color, share_divider_count, sheet_top_corner,
     show_course_detail_sheet, time_chip_corner,
 };
-use sleepy_app::screens::today::detail::CourseDetailSheet;
+use sleepy_app::screens::today::detail::{CourseDetailSheet, DefaultTopRow, DefaultTopSection};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_core::prefs::store::UiStyle;
@@ -115,4 +115,32 @@ fn sheet_header_title_clamps_to_three_lines_with_ellipsis() {
         })
         .expect("头部标题应被绘制");
     assert_eq!(rows, 3, "标题最多 3 行, 实际 {rows}");
+}
+
+#[test]
+fn default_top_row_radio_sits_flush_with_body_padding() {
+    // CourseDetailSheet.kt:209-226 行只有 padding(vertical = 8.dp), 无水平内边距:
+    // RadioButton 左缘 = Body 水平 pad 20, 20dp 方框中心 x = 30。
+    let mut sheet = base_sheet("课程");
+    sheet.default_top = Some(DefaultTopSection {
+        cluster_key: "k".to_string(),
+        rows: vec![DefaultTopRow {
+            rep_id: 1,
+            label: "高等数学".to_string(),
+            selected: false,
+        }],
+    });
+    let out = record_detail(&sheet);
+    let center_x = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Circle(circle) if (circle.radius - 9.0).abs() < 0.01 => Some(circle.center.x),
+            _ => None,
+        })
+        .expect("单选环应被绘制");
+    assert!(
+        (center_x - 30.0).abs() < 0.01,
+        "单选环中心 x 应为 30, 实际 {center_x}"
+    );
 }
