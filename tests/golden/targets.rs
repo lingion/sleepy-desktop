@@ -929,6 +929,7 @@ fn paint_widget_frame(
                 WidgetScrollPolicy::Fixed,
                 true,
                 &measure,
+                &|c: &Course| colors.get(&c.id).copied().unwrap_or(neutral),
             );
         }
         WidgetForm::TwoDay => {
@@ -945,6 +946,7 @@ fn paint_widget_frame(
                 WidgetScrollPolicy::Fixed,
                 true,
                 &measure,
+                &|c: &Course| colors.get(&c.id).copied().unwrap_or(neutral),
             );
         }
         WidgetForm::WeekList => {
