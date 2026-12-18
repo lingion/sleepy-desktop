@@ -17,19 +17,36 @@ for m in re.finditer(r'^\s*((?:"[a-z0-9_]+"\s*\|?\s*)+)=>', zh, re.M):
 
 
 def unescape(raw):
-    s = (raw.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-         .replace("&quot;", '"').replace("&apos;", "'"))
-    o, i = [], 0
+    """aapt2 StringBuilder 口径: 先解 XML 实体; 未转义的 " 切换引号态且不输出;
+    引号外空白合并为单个空格并去首尾; \\n \\t \\uXXXX 与其余 \\x 还原为字面字符。"""
+    s = (raw.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+         .replace("&apos;", "'").replace("&amp;", "&"))
+    out, quoted, i = [], False, 0
     while i < len(s):
         c = s[i]
         if c == "\\" and i + 1 < len(s):
             n = s[i + 1]
-            o.append({"n": "\n", "t": "\t"}.get(n, n))
+            if n == "u" and i + 5 < len(s) + 0:
+                try:
+                    out.append(chr(int(s[i + 2:i + 6], 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    pass
+            out.append({"n": "\n", "t": "\t"}.get(n, n))
             i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif c.isspace() and not quoted:
+            if out and out[-1] != " ":
+                out.append(" ")
         else:
-            o.append(c)
-            i += 1
-    return "".join(o)
+            out.append(c)
+        i += 1
+    if not quoted and out and out[-1] == " ":
+        out.pop()
+    return "".join(out)
 
 
 def rust(s):

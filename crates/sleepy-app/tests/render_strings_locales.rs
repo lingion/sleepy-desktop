@@ -93,31 +93,48 @@ fn parse_strings(xml: &str) -> Vec<(String, String)> {
     out
 }
 
+/// aapt2 StringBuilder 口径: 先解 XML 实体; 未转义的 `"` 切换引号态且不输出;
+/// 引号外空白合并为单个空格并去首尾; `\\n` `\\t` `\\uXXXX` 与其余 `\\x` 还原为字面字符。
 fn unescape(raw: &str) -> String {
     let s = raw
-        .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
-        .replace("&apos;", "'");
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
     let mut out = String::with_capacity(s.len());
-    let mut it = s.chars();
+    let mut quoted = false;
+    let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
+        match c {
+            '\\' => match it.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('u') => {
+                    let hex: String = (0..4).filter_map(|_| it.next()).collect();
+                    if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                        out.push(ch);
+                    }
+                }
+                Some(x) => out.push(x),
+                None => out.push('\\'),
+            },
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !out.is_empty() && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            c => out.push(c),
         }
-        match it.next() {
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some(x) => out.push(x),
-            None => out.push('\\'),
-        }
+    }
+    if !quoted && out.ends_with(' ') {
+        out.pop();
     }
     out
 }
 
-/// 桌面中文表已有的键, 在每个随包语言里有译文时必须逐字等于基线译文。
+/// 桌面中文表已有的键, 在每个随包语言(含 en)里有译文时必须逐字等于基线译文。
 #[test]
 fn every_known_key_matches_android_locale_files() {
     let Some(res) = android_res_dir() else {
@@ -125,6 +142,7 @@ fn every_known_key_matches_android_locale_files() {
         return;
     };
     for (locale, dir) in [
+        ("en", "values-en"),
         ("es", "values-es"),
         ("ja", "values-ja"),
         ("zh-TW", "values-zh-rTW"),

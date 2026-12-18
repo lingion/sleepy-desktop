@@ -91,6 +91,21 @@ pub fn resolve_string_locale(key: &str, locale: &str) -> String {
     }
 }
 
+/// 偏好语言 → 规范标签(zh / en / es / ja / zh-TW); 其余一律 zh, 与 resolve_string_locale 分发同口径。
+pub fn ui_locale_tag(locale: &str) -> &'static str {
+    if locale.starts_with("en") {
+        "en"
+    } else if locale.starts_with("es") {
+        "es"
+    } else if locale.starts_with("ja") {
+        "ja"
+    } else if is_traditional_chinese(locale) {
+        "zh-TW"
+    } else {
+        "zh"
+    }
+}
+
 /// zh-TW / zh_TW / zh-Hant(-*) 都落到繁体表; zh-CN 与裸 zh 仍是简体。
 fn is_traditional_chinese(locale: &str) -> bool {
     let l = locale.replace('_', "-").to_ascii_lowercase();
@@ -442,6 +457,18 @@ fn en_table(key: &str) -> Option<&'static str> {
         "no_course_today" => Some("· No class"),
         // B2 修复轮1 P2-4/P3-1: Activity 级错误弹窗面(values-en:816-818/520 + :824 逐字)。
         "jw_diag_progress_percent" => Some("%1$d%%"),
+        "about_feedback_detail" => Some("Report bugs or share ideas via GitHub Issue, or contact the author by email"),
+        "reminder_master_sub" => Some("Allow Sleepy to send course notifications"),
+        "settings_migration_export_sub" => Some("Create a .sleepybackup file"),
+        "settings_migration_import_sub" => Some("Pick a .sleepybackup file to restore"),
+        "settings_vert_punct_sub" => Some("When course names render vertically in widgets, swap ( ) 《 》 for vertical forms"),
+        "settings_widget_colorless_sub" => Some("Neutralize only widget course colors; in-app and custom colors are not affected"),
+        "settings_widget_separator_sub" => Some("Show dividers between course names in the week-list widget"),
+        "tab_manage" => Some("Manage"),
+        "tab_mine" => Some("Me"),
+        "tab_schedule" => Some("Schedule"),
+        "tab_today" => Some("Today"),
+        "widget_manage_entry" => Some("Add or Manage Widgets"),
         "loading" => Some("Loading…"),
         "no_course" => Some("Free"),
         "today_no_course" => Some("No classes today"),
