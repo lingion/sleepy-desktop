@@ -163,12 +163,16 @@ pub fn paint_edge_peek(
     } else {
         scheme.primary
     };
-    let week_font = egui::FontId::new(11.0 * scale, crate::theme::fonts::medium_family());
-    let week_galley = painter.layout_no_wrap(
+    // EdgePeek.kt:118-121 labelMedium.copy(fontSize = 11*scale): copy 只改字号,
+    // letterSpacing 0.5 与 lineHeight 16 沿用 labelMedium 且不随 scale 缩放。
+    let mut week_format =
+        crate::theme::type_scale::text_format(crate::theme::type_scale::TypeToken::LabelMedium);
+    week_format.font_id.size = 11.0 * scale;
+    week_format.color = crate::render::theme::with_alpha(week_color, alpha);
+    let week_galley = painter.layout_job(egui::text::LayoutJob::single_section(
         week_label(c.target_week),
-        week_font,
-        crate::render::theme::with_alpha(week_color, alpha),
-    );
+        week_format,
+    ));
     let sil_h = 4.0 * scale;
     let sil_widths = [0.9_f32, 0.6, 0.75].map(|f| 30.0 * scale * f);
     let content_w = week_galley.size().x.max(sil_widths[0]);
