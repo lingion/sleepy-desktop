@@ -265,7 +265,12 @@ pub fn show_course_detail_sheet(
             bottom: 12,
         })
         .show(ui, |ui| {
-            styled_label(ui, &sheet.title, TypeToken::TitleLarge, scheme.on_surface);
+            // titleLarge maxLines = 3 + Ellipsis(:266-269): 超出第 3 行以 … 收尾。
+            let mut format = text_format(TypeToken::TitleLarge);
+            format.color = scheme.on_surface;
+            let mut job = egui::text::LayoutJob::single_section(sheet.title.clone(), format);
+            job.wrap.max_rows = 3;
+            ui.add(egui::Label::new(job));
         });
     // Body(:113-117): horizontal 20 / vertical 12, spacedBy 12。
     egui::Frame::new()

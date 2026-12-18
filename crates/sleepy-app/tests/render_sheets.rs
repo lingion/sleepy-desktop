@@ -5,9 +5,13 @@
 //! UiStyle 只有 Classic/LiquidGlass 两值(core 已锁), 基线 Glasmio 语义
 //! = LiquidGlass && glass_host 在场, 由 header_background 的 host 入参表达。
 
+use egui::Shape;
 use sleepy_app::render::sheets::{
-    header_background, share_divider_color, share_divider_count, sheet_top_corner, time_chip_corner,
+    header_background, share_divider_color, share_divider_count, sheet_top_corner,
+    show_course_detail_sheet, time_chip_corner,
 };
+use sleepy_app::screens::today::detail::CourseDetailSheet;
+use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_core::prefs::store::UiStyle;
 
@@ -64,4 +68,51 @@ fn share_divider_is_outline_variant_at_hairline_alpha() {
     assert!((rgba[1] as i16 - base[1] as i16).abs() <= 1);
     assert!((rgba[2] as i16 - base[2] as i16).abs() <= 1);
     assert_eq!(rgba[3], (0.3f32 * 255.0).round() as u8);
+}
+
+fn record_detail(sheet: &CourseDetailSheet) -> egui::FullOutput {
+    let c = egui::Context::default();
+    install_fonts(&c);
+    let scheme = light_scheme();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(900.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let mut out = c.run_ui(input, |ui| {
+        show_course_detail_sheet(ui, &scheme, UiStyle::Classic, false, sheet);
+    });
+    out.textures_delta.clear();
+    out
+}
+
+fn base_sheet(title: &str) -> CourseDetailSheet {
+    CourseDetailSheet {
+        visible: true,
+        title: title.to_string(),
+        time_chip: None,
+        rows: vec![],
+        default_top: None,
+        edit_action: None,
+    }
+}
+
+#[test]
+fn sheet_header_title_clamps_to_three_lines_with_ellipsis() {
+    // CourseDetailSheet.kt:266-269 titleLarge maxLines = 3, overflow = Ellipsis。
+    let long_title = "高等数学".repeat(200);
+    let out = record_detail(&base_sheet(&long_title));
+    let rows = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text.starts_with("高等数学") => {
+                Some(t.galley.rows.len())
+            }
+            _ => None,
+        })
+        .expect("头部标题应被绘制");
+    assert_eq!(rows, 3, "标题最多 3 行, 实际 {rows}");
 }
