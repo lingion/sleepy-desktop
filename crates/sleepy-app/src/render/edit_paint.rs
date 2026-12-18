@@ -787,8 +787,10 @@ pub fn show_color_picker(
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ui.ctx(), |ui| {
-            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相)。
-            let (w, h) = (260.0, 160.0);
+            // 内容列 spacedBy(12.dp)(:95)。
+            ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
+            let (w, h) = (260.0, 200.0);
             let (resp, painter) =
                 ui.allocate_painter(egui::vec2(w, h), egui::Sense::click_and_drag());
             let rect = resp.rect;
@@ -824,9 +826,9 @@ pub fn show_color_picker(
                     );
                 }
             }
-            // 色相滑条(48dp 高)。
+            // 色相滑条 height(48.dp)(:120)。
             let (slider, painter) =
-                ui.allocate_painter(egui::vec2(w, 24.0), egui::Sense::click_and_drag());
+                ui.allocate_painter(egui::vec2(w, 48.0), egui::Sense::click_and_drag());
             let r = slider.rect;
             for i in 0..64 {
                 painter.rect_filled(
@@ -849,10 +851,11 @@ pub fn show_color_picker(
             }
             // 预览 + hex + 幽灵基线标记。
             ui.horizontal(|ui| {
+                // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
                 let (preview, _) =
-                    ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
                 ui.painter()
-                    .circle_filled(preview.center(), 16.0, picker.current_color());
+                    .circle_filled(preview.center(), 20.0, picker.current_color());
                 ui.colored_label(scheme.on_surface_variant, picker.current_hex());
                 if picker.ghost_visible() {
                     ui.colored_label(scheme.on_surface_variant, "◌ 原色相");
