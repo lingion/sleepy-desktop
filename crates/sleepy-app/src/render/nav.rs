@@ -200,7 +200,7 @@ fn pill_dock_item(
     update_dot: bool,
     style: &NavStyle,
 ) -> bool {
-    let response = ui.interact(seat, ui.id().with(tab_label(tab)), Sense::click());
+    let response = ui.interact(seat, ui.scope_id().with(tab_label(tab)), Sense::click());
     let color = if selected {
         style.scheme.on_secondary_container
     } else {
