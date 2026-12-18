@@ -1,0 +1,33 @@
+# 本仓库对少数"资产实物"文件要求跨平台字节级一致:
+#   - crates/sleepy-app/src/screens/mine/assets/{ATTRIBUTIONS.json,
+#     PARSERS_NOTICE.json,release-notes-v1.1.0.md} 被 sha256 verbatim 锁测试
+#     (asset_bytes_match_reference_tree_sha256 等) 逐字节比对, 且 release notes
+#     还依赖 (?m)^# Sleepy vX.Y.Z$ 正则, 残留 \r 会让 $ 锚点匹配不到版本号。
+#   - packaging/linux/icons/.../sleepy-desktop.png 的图标 sha256 实物锁同理
+#     (此文件已标记 binary, 本就不受换行转换影响)。
+#
+# windows-latest 等 runner 的 git core.autocrlf 默认行为会在检出时把这些文本
+# 资产的 LF 转成 CRLF, 导致上述测试在 windows CI 上失败 (ubuntu/macOS 本机默认
+# 检出 LF, 一直是绿的掩盖了这个问题)。这里只对这几个具体文件强制 LF 检出,
+# 不对整个仓库做 `* text=auto`, 因为 tests/fixtures 下有大量刻意保留原始换行符
+# (含 CRLF, 如 .ics 日历样本 — RFC 5545 本就要求 CRLF) 的"verbatim 抓取"测试
+# fixture, 对它们做任何换行归一化都会悄悄改变被测字节, 伪造出一份看似通过、
+# 实则不是原始数据的 fixture。
+
+crates/sleepy-app/src/screens/mine/assets/ATTRIBUTIONS.json text eol=lf
+crates/sleepy-app/src/screens/mine/assets/PARSERS_NOTICE.json text eol=lf
+crates/sleepy-app/src/screens/mine/assets/release-notes-v1.1.0.md text eol=lf
+
+# 显式保护: 以下目录是跨平台字节级 verbatim fixture, 任何 git 换行符改写都可能
+# 悄悄破坏测试数据, 一律按二进制对待 (不参与 text 属性探测/转换/diff)。
+tests/fixtures/** -text
+crates/*/tests/fixtures/** -text
+crates/*/src/**/fixtures/** -text
+
+# 二进制资产禁止换行转换/diff。
+*.png binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.jpg binary
+*.jpeg binary
