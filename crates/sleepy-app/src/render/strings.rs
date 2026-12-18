@@ -69,16 +69,32 @@ pub fn resolve_string(key: &str) -> String {
 
 /// host-runtime 义务 7: 带 locale 的单点解析。en 前缀走英文表
 /// (widgets-2 §7 desktop_new 四键), 表缺席键回落中文单点(禁裸键上屏);
-/// 其余 locale 一律中文(基线运行时只有 zh-CN/en 两档)。
+/// es / ja / zh-TW 走 strings_locales 里逐字取自基线的三张表(语言选择器同样提供这三项),
+/// 其余 locale 与表缺席键一律回落中文。
 /// 别名层共用 canonical, 文案仍只存一份。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
     let key = canonical(key);
-    if locale.starts_with("en") {
-        if let Some(en) = en_table(key) {
-            return en.to_string();
-        }
+    let found = if locale.starts_with("en") {
+        en_table(key)
+    } else if locale.starts_with("es") {
+        super::strings_locales::es_table(key)
+    } else if locale.starts_with("ja") {
+        super::strings_locales::ja_table(key)
+    } else if is_traditional_chinese(locale) {
+        super::strings_locales::zh_tw_table(key)
+    } else {
+        None
+    };
+    match found {
+        Some(text) => text.to_string(),
+        None => zh_table(key).to_string(),
     }
-    zh_table(key).to_string()
+}
+
+/// zh-TW / zh_TW / zh-Hant(-*) 都落到繁体表; zh-CN 与裸 zh 仍是简体。
+fn is_traditional_chinese(locale: &str) -> bool {
+    let l = locale.replace('_', "-").to_ascii_lowercase();
+    l.starts_with("zh-tw") || l.starts_with("zh-hk") || l.starts_with("zh-hant")
 }
 
 /// 英文表: 小组件设置四键沿用既定英文; 其余键逐字取自基线 values-en
