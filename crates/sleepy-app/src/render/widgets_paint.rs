@@ -508,7 +508,9 @@ pub fn layout_row_blocks(
     }
 }
 
-/// 固定窗行体: 每行按 lane 分宽, 课名 + 时间地点半宽行。
+/// 固定窗行体: 按 `layout_row_blocks` 的课块矩形逐块绘制(单栏整宽/堆叠, 冲突行分栏 + 栏间细线),
+/// 块内文字按 `block_text_tops` 垂直居中, 对齐 WidgetBitmapRenderers.drawCourse。
+/// 行与行之间不再额外留白: 行高取排布高, 窗口切分给的行高(含行距)多出的部分补成空白。
 fn paint_window_rows(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -517,53 +519,79 @@ fn paint_window_rows(
     use_alias: bool,
     measure: &dyn Fn(&str) -> f32,
     block: &CourseBlockCtx,
+    style: RowBlockStyle,
 ) {
-    for entry in &result.visible {
-        let lanes = entry.row.lane_count.max(1) as f32;
-        let lane_w = (max_width / lanes).max(1.0);
-        let row_h = entry.height_dp.max(1.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for course in &entry.row.courses {
+    // 栏间细线: onSurface 30% 不透明度(sepColor = onSurface & 0xFFFFFF | 0x4D000000)。
+    let [sr, sg, sb, _] = scheme.on_surface.to_array();
+    let sep_color = egui::Color32::from_rgba_unmultiplied(sr, sg, sb, 0x4D);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for entry in &result.visible {
+            let layout = layout_row_blocks(&entry.row, max_width, style);
+            let (row_rect, _) =
+                ui.allocate_exact_size(egui::vec2(max_width, layout.height), egui::Sense::hover());
+            let painter = ui.painter().clone();
+            let origin = row_rect.min.to_vec2();
+            for sep in &layout.separators {
+                painter.rect_filled(sep.translate(origin), 0.0, sep_color);
+            }
+            let time = entry_time_text(entry);
+            for rb in &layout.blocks {
+                let Some(course) = entry.row.courses.get(rb.course_index) else {
+                    continue;
+                };
+                let rect = rb.rect.translate(origin);
                 let ink = course_block_ink(
                     (block.color_of)(course),
                     block.is_dark,
                     scheme.on_surface,
                     block.is_grey,
                 );
-                let strike = |f: &mut egui::TextFormat| {
+                painter.rect_filled(rect, BLOCK_RADIUS_DP, ink.fill);
+                let inner_w = (rect.width() - BLOCK_PAD_DP * 2.0).max(1.0);
+                let text_galley = |text: String, token: TypeToken, size: f32| {
+                    let mut f = text_format(token);
+                    f.font_id.size = size;
+                    f.color = ink.text;
                     if block.strike {
                         f.strikethrough = egui::Stroke::new(1.0, ink.text);
                     }
+                    let mut job = egui::text::LayoutJob::single_section(text, f);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(inner_w);
+                    painter.layout_job(job)
                 };
-                egui::Frame::new()
-                    .fill(ink.fill)
-                    .corner_radius(10.0f32)
-                    .inner_margin(egui::Margin::symmetric(5, 2))
-                    .show(ui, |ui| {
-                        ui.set_width((lane_w - 10.0).max(1.0));
-                        ui.set_min_height((row_h - 4.0).max(1.0));
-                        let name = display_name(course, use_alias);
-                        let mut f = text_format(TypeToken::BodySmall);
-                        f.color = ink.text;
-                        strike(&mut f);
-                        ui.add(
-                            egui::Label::new(egui::text::LayoutJob::single_section(name, f))
-                                .truncate(),
-                        );
-                        let time = entry_time_text(entry);
-                        for line in course_meta_lines(measure, lane_w - 10.0, &time, &course.room) {
-                            let mut f = text_format(TypeToken::LabelSmall);
-                            f.color = ink.text;
-                            strike(&mut f);
-                            ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-                                line, f,
-                            )));
-                        }
-                    });
+                let name = text_galley(
+                    display_name(course, use_alias),
+                    TypeToken::BodySmall,
+                    rb.font,
+                );
+                // meta 字号 = 课名字号 - 2sp(drawCourse: metaSize = fontSizeSp - 2)。
+                let metas: Vec<_> = course_meta_lines(measure, inner_w, &time, &course.room)
+                    .into_iter()
+                    .map(|line| text_galley(line, TypeToken::LabelSmall, (rb.font - 2.0).max(1.0)))
+                    .collect();
+                let meta_h = metas.first().map(|g| g.size().y).unwrap_or(0.0);
+                let (name_top, meta_tops) =
+                    block_text_tops(rect.height(), name.size().y, meta_h, metas.len());
+                painter.galley(
+                    egui::pos2(rect.left() + BLOCK_PAD_DP, rect.top() + name_top),
+                    name,
+                    ink.text,
+                );
+                for (galley, top) in metas.into_iter().zip(meta_tops) {
+                    painter.galley(
+                        egui::pos2(rect.left() + BLOCK_PAD_DP, rect.top() + top),
+                        galley,
+                        ink.text,
+                    );
+                }
             }
-        });
-    }
+            let gap = entry.height_dp - layout.height;
+            if gap > 0.0 {
+                ui.add_space(gap);
+            }
+        }
+    });
 }
 
 /// 今日族帧动作。
@@ -648,9 +676,16 @@ pub fn show_today_widget(
             });
             let width = ui.available_width();
             match mode {
-                BodyMode::Clipped => {
-                    paint_window_rows(ui, scheme, &window, width, use_alias, measure, &block)
-                }
+                BodyMode::Clipped => paint_window_rows(
+                    ui,
+                    scheme,
+                    &window,
+                    width,
+                    use_alias,
+                    measure,
+                    &block,
+                    TODAY_ROW_STYLE,
+                ),
                 BodyMode::Scrolled => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         paint_window_rows(
@@ -661,6 +696,7 @@ pub fn show_today_widget(
                             use_alias,
                             measure,
                             &block,
+                            TODAY_ROW_STYLE,
                         )
                     });
                 }
@@ -749,7 +785,14 @@ pub fn show_two_day_widget(
                                     strike: course_block_strikes(day.is_grey, &holiday_style),
                                 };
                                 paint_window_rows(
-                                    ui, scheme, result, col_w, use_alias, measure, &block,
+                                    ui,
+                                    scheme,
+                                    result,
+                                    col_w,
+                                    use_alias,
+                                    measure,
+                                    &block,
+                                    TWO_DAY_ROW_STYLE,
                                 );
                                 if let Some(label) = footer_label(result) {
                                     // 每列独立「+N」药丸贴卡底, 不占列内文字流。
