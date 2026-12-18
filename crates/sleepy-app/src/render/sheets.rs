@@ -214,7 +214,8 @@ fn paint_default_top(
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let min_h = DEFAULT_TOP_ROW_MIN_HEIGHT_DP;
                     ui.set_min_height(min_h);
-                    ui.add_space(8.0);
+                    // :209-226 行只有 padding(vertical = 8.dp), 无水平内边距;
+                    // 单选环与文字间距由 spacedBy(8.dp) 提供(item_spacing.x)。
                     let radio_color = if row.selected {
                         scheme.primary
                     } else {
@@ -222,7 +223,6 @@ fn paint_default_top(
                     };
                     paint_radio(ui, row.selected, radio_color);
                     truncate_label(ui, &row.label, TypeToken::BodyMedium, scheme.on_surface);
-                    ui.add_space(8.0);
                 })
                 .response;
             let interact = ui.interact(
@@ -265,7 +265,12 @@ pub fn show_course_detail_sheet(
             bottom: 12,
         })
         .show(ui, |ui| {
-            styled_label(ui, &sheet.title, TypeToken::TitleLarge, scheme.on_surface);
+            // titleLarge maxLines = 3 + Ellipsis(:266-269): 超出第 3 行以 … 收尾。
+            let mut format = text_format(TypeToken::TitleLarge);
+            format.color = scheme.on_surface;
+            let mut job = egui::text::LayoutJob::single_section(sheet.title.clone(), format);
+            job.wrap.max_rows = 3;
+            ui.add(egui::Label::new(job));
         });
     // Body(:113-117): horizontal 20 / vertical 12, spacedBy 12。
     egui::Frame::new()

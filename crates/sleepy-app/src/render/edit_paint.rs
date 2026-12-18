@@ -787,8 +787,10 @@ pub fn show_color_picker(
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ui.ctx(), |ui| {
-            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相)。
-            let (w, h) = (260.0, 160.0);
+            // 内容列 spacedBy(12.dp)(:95)。
+            ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
+            let (w, h) = (260.0, 200.0);
             let (resp, painter) =
                 ui.allocate_painter(egui::vec2(w, h), egui::Sense::click_and_drag());
             let rect = resp.rect;
@@ -816,6 +818,22 @@ pub fn show_color_picker(
                 }
             }
             let _ = base;
+            // 指示器(:195-202): 白圆 r10 + 黑 hairline 描边 r10 / 2。
+            let indicator = egui::pos2(
+                rect.left() + picker.saturation * rect.width(),
+                rect.top() + (1.0 - picker.value) * rect.height(),
+            );
+            painter.circle_filled(indicator, 10.0, egui::Color32::WHITE);
+            painter.circle_stroke(
+                indicator,
+                10.0,
+                egui::Stroke::new(
+                    2.0,
+                    egui::Color32::from_black_alpha(
+                        (crate::theme::mode::alpha::HAIRLINE * 255.0).round() as u8,
+                    ),
+                ),
+            );
             if resp.dragged() {
                 if let Some(p) = resp.interact_pointer_pos() {
                     picker.set_sv(
@@ -824,9 +842,9 @@ pub fn show_color_picker(
                     );
                 }
             }
-            // 色相滑条(48dp 高)。
+            // 色相滑条 height(48.dp)(:120)。
             let (slider, painter) =
-                ui.allocate_painter(egui::vec2(w, 24.0), egui::Sense::click_and_drag());
+                ui.allocate_painter(egui::vec2(w, 48.0), egui::Sense::click_and_drag());
             let r = slider.rect;
             for i in 0..64 {
                 painter.rect_filled(
@@ -842,6 +860,34 @@ pub fn show_color_picker(
                     ),
                 );
             }
+            // 指示器(:262-270): 白圆 r10 + 当前色相圆 r8, cy = height/2。
+            let thumb = egui::pos2(r.left() + picker.hue / 360.0 * r.width(), r.center().y);
+            painter.circle_filled(thumb, 10.0, egui::Color32::WHITE);
+            painter.circle_filled(
+                thumb,
+                8.0,
+                crate::theme::custom::CustomSchemeDeriver::hsv_to_color(picker.hue, 1.0, 1.0),
+            );
+            // 幽灵(:272-293): 基线刻度处满高双描条 — 黑 0.85 描边(宽 2+2*1) + 白 0.95 芯(宽 2)。
+            if picker.ghost_visible() {
+                let gx = r.left() + picker.hue_baseline.clamp(0.0, 360.0) / 360.0 * r.width();
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(gx - 2.0, r.top()),
+                        egui::pos2(gx + 2.0, r.bottom()),
+                    ),
+                    0.0,
+                    egui::Color32::from_black_alpha(217),
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(gx - 1.0, r.top()),
+                        egui::pos2(gx + 1.0, r.bottom()),
+                    ),
+                    0.0,
+                    egui::Color32::from_white_alpha(242),
+                );
+            }
             if slider.dragged() || slider.clicked() {
                 if let Some(p) = slider.interact_pointer_pos() {
                     picker.set_hue(360.0 * ((p.x - r.left()) / r.width()).clamp(0.0, 1.0));
@@ -849,14 +895,20 @@ pub fn show_color_picker(
             }
             // 预览 + hex + 幽灵基线标记。
             ui.horizontal(|ui| {
+                // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
                 let (preview, _) =
-                    ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
                 ui.painter()
-                    .circle_filled(preview.center(), 16.0, picker.current_color());
-                ui.colored_label(scheme.on_surface_variant, picker.current_hex());
-                if picker.ghost_visible() {
-                    ui.colored_label(scheme.on_surface_variant, "◌ 原色相");
-                }
+                    .circle_filled(preview.center(), 20.0, picker.current_color());
+                // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
+                let mut hex_format = crate::theme::type_scale::text_format(
+                    crate::theme::type_scale::TypeToken::LabelLarge,
+                );
+                hex_format.color = scheme.on_surface_variant;
+                ui.label(egui::text::LayoutJob::single_section(
+                    picker.current_hex(),
+                    hex_format,
+                ));
             });
             ui.horizontal(|ui| {
                 if ui

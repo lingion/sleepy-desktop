@@ -302,6 +302,39 @@ fn peek_week_text_and_three_silhouettes_left_aligned() {
 }
 
 #[test]
+fn peek_week_text_inherits_label_medium_tracking_and_fixed_line_height() {
+    // 基线 EdgePeek.kt:118-121: labelMedium.copy(SemiBold, fontSize=11*scale),
+    // copy 只改字号字重, 保留 letterSpacing 0.5 与 lineHeight 16(不随 scale 缩放)。
+    for scale in [1.0_f32, 2.0] {
+        let out = record_peek(-1, 1.0, 3, false, scale);
+        let text = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == "第 3 周" => Some(t.clone()),
+                _ => None,
+            })
+            .expect("周文案应被绘制");
+        let format = &text.galley.job.sections[0].format;
+        assert_eq!(format.font_id.size, 11.0 * scale, "字号 11*scale");
+        assert_eq!(
+            format.extra_letter_spacing, 0.5,
+            "labelMedium letterSpacing"
+        );
+        assert_eq!(
+            format.line_height,
+            Some(16.0),
+            "labelMedium lineHeight 不缩放"
+        );
+        assert!(
+            (text.galley.size().y - 16.0).abs() < 0.01,
+            "文本盒高 = lineHeight 16, 实际 {}",
+            text.galley.size().y
+        );
+    }
+}
+
+#[test]
 fn peek_blocked_fixed_low_alpha_no_growth_and_variant_week_color() {
     let a = record_peek(-1, 0.2, 1, true, 1.0);
     let b = record_peek(-1, 0.9, 1, true, 1.0);
