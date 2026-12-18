@@ -5,6 +5,10 @@
 //! 内容超出窗高且 FIXED 窗排不下才滚。
 
 use sleepy_app::render::widgets_paint::{
+    block_text_tops, layout_row_blocks, BLOCK_PAD_DP, BLOCK_RADIUS_DP, TODAY_ROW_STYLE,
+    TWO_DAY_ROW_STYLE,
+};
+use sleepy_app::render::widgets_paint::{
     course_block_ink, course_block_strikes, footer_label, form_body_mode, form_scrolls,
     today_capsule_label, today_capsule_rect, two_day_column_date, two_day_column_title,
     two_day_pill_rect, BodyMode,
@@ -467,4 +471,90 @@ fn two_day_column_title_is_today_tomorrow_or_weekday_and_date_follows_show_date(
         Some("12-19")
     );
     assert_eq!(two_day_column_date(tomorrow, false), None);
+}
+
+fn row_course(id: i64) -> sleepy_core::model::Course {
+    sleepy_core::model::Course {
+        id,
+        day: 1,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 20,
+        course_name: format!("课程{id}"),
+        ..sleepy_core::model::Course::default()
+    }
+}
+
+fn lane_row(ids: &[(i64, i32)], lane_count: i32) -> sleepy_app::widgets::lanes::WeekLaneRow {
+    sleepy_app::widgets::lanes::WeekLaneRow {
+        courses: ids.iter().map(|(id, _)| row_course(*id)).collect(),
+        lane_of: ids.iter().copied().collect(),
+        lane_count,
+    }
+}
+
+#[test]
+fn today_single_lane_row_stacks_fixed_height_blocks_with_stack_gap() {
+    let row = lane_row(&[(1, 0), (2, 0)], 1);
+    let layout = layout_row_blocks(&row, 300.0, TODAY_ROW_STYLE);
+    assert_eq!(layout.blocks.len(), 2);
+    assert_eq!(layout.height, 63.0);
+    assert_eq!(
+        layout.blocks[0].rect,
+        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 30.0))
+    );
+    assert_eq!(
+        layout.blocks[1].rect,
+        egui::Rect::from_min_size(egui::pos2(0.0, 33.0), egui::vec2(300.0, 30.0))
+    );
+    assert_eq!(layout.blocks[0].font, 11.0);
+    assert!(layout.separators.is_empty());
+}
+
+#[test]
+fn two_day_single_lane_row_draws_only_first_course_at_thirty_six() {
+    let row = lane_row(&[(1, 0), (2, 0)], 1);
+    let layout = layout_row_blocks(&row, 120.0, TWO_DAY_ROW_STYLE);
+    assert_eq!(layout.blocks.len(), 1);
+    assert_eq!(layout.height, 36.0);
+    assert_eq!(layout.blocks[0].rect.height(), 36.0);
+    assert_eq!(layout.blocks[0].font, 10.0);
+}
+
+#[test]
+fn conflict_row_splits_lanes_with_five_dp_gap_separator_and_smaller_font() {
+    let row = lane_row(&[(1, 0), (2, 1), (3, 1)], 2);
+    let today = layout_row_blocks(&row, 305.0, TODAY_ROW_STYLE);
+    assert_eq!(today.blocks.len(), 3);
+    assert_eq!(today.height, 63.0);
+    let lane_w = 150.0;
+    assert_eq!(today.blocks[0].rect.min.x, 0.0);
+    assert_eq!(today.blocks[0].rect.width(), lane_w);
+    assert_eq!(today.blocks[1].rect.min.x, 155.0);
+    assert_eq!(today.blocks[2].rect.min.y, 33.0);
+    assert_eq!(today.blocks[1].font, 10.0);
+    assert_eq!(today.separators.len(), 1);
+    assert_eq!(today.separators[0].center().x, 152.5);
+    assert_eq!(today.separators[0].width(), 1.0);
+    assert_eq!(today.separators[0].height(), 63.0);
+    let two_day = layout_row_blocks(&row, 305.0, TWO_DAY_ROW_STYLE);
+    assert_eq!(two_day.height, 36.0 * 2.0 + 3.0);
+    assert_eq!(two_day.blocks[1].font, 9.0);
+}
+
+#[test]
+fn course_block_text_is_vertically_centered_with_two_dp_line_gap() {
+    // drawCourse: totalH = nameH + (meta ? 2dp + 元信息块 : 0), blockTop = y + (h - totalH) / 2。
+    assert_eq!(BLOCK_PAD_DP, 3.0);
+    assert_eq!(BLOCK_RADIUS_DP, 8.0);
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 0);
+    assert_eq!(name_top, 8.5);
+    assert!(meta_tops.is_empty());
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 1);
+    assert_eq!(name_top, 2.0);
+    assert_eq!(meta_tops, vec![17.0]);
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 2);
+    assert_eq!(name_top, -4.5);
+    assert_eq!(meta_tops, vec![10.5, 23.5]);
 }
