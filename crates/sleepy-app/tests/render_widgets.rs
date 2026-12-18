@@ -5,11 +5,14 @@
 //! 内容超出窗高且 FIXED 窗排不下才滚。
 
 use sleepy_app::render::widgets_paint::{
+    block_text_tops, layout_row_blocks, BLOCK_PAD_DP, BLOCK_RADIUS_DP, TODAY_ROW_STYLE,
+    TWO_DAY_ROW_STYLE,
+};
+use sleepy_app::render::widgets_paint::{
     course_block_ink, course_block_strikes, footer_label, form_body_mode, form_scrolls,
     today_capsule_label, today_capsule_rect, two_day_column_date, two_day_column_title,
     two_day_pill_rect, BodyMode,
 };
-use sleepy_app::render::widgets_paint::{layout_row_blocks, TODAY_ROW_STYLE, TWO_DAY_ROW_STYLE};
 use sleepy_app::widgets::fixed_window::{Status, WindowResult};
 use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
 
@@ -538,4 +541,20 @@ fn conflict_row_splits_lanes_with_five_dp_gap_separator_and_smaller_font() {
     let two_day = layout_row_blocks(&row, 305.0, TWO_DAY_ROW_STYLE);
     assert_eq!(two_day.height, 36.0 * 2.0 + 3.0);
     assert_eq!(two_day.blocks[1].font, 9.0);
+}
+
+#[test]
+fn course_block_text_is_vertically_centered_with_two_dp_line_gap() {
+    // drawCourse: totalH = nameH + (meta ? 2dp + 元信息块 : 0), blockTop = y + (h - totalH) / 2。
+    assert_eq!(BLOCK_PAD_DP, 3.0);
+    assert_eq!(BLOCK_RADIUS_DP, 8.0);
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 0);
+    assert_eq!(name_top, 8.5);
+    assert!(meta_tops.is_empty());
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 1);
+    assert_eq!(name_top, 2.0);
+    assert_eq!(meta_tops, vec![17.0]);
+    let (name_top, meta_tops) = block_text_tops(30.0, 13.0, 11.0, 2);
+    assert_eq!(name_top, -4.5);
+    assert_eq!(meta_tops, vec![10.5, 23.5]);
 }

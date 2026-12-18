@@ -387,6 +387,41 @@ pub struct RowLayout {
     pub height: f32,
 }
 
+/// 课块内边距(WidgetBitmapRenderers.drawCourse 的 pad = 3dp)。
+pub const BLOCK_PAD_DP: f32 = 3.0;
+/// 课块圆角半径(drawRoundRect 8dp)。
+pub const BLOCK_RADIUS_DP: f32 = 8.0;
+/// 课名与 meta 行、meta 行之间的行距(lineGap = 2dp)。
+pub const BLOCK_LINE_GAP_DP: f32 = 2.0;
+
+/// 课块内文字垂直居中: 返回课名顶与各 meta 行顶(相对课块顶, dp)。
+/// 对齐 drawCourse: totalH = nameH + (有 meta ? lineGap + metaBlockH : 0),
+/// blockTop = (h - totalH) / 2, metaBlockH = (n - 1) * (metaH + lineGap) + metaH。
+pub fn block_text_tops(
+    block_h: f32,
+    name_h: f32,
+    meta_h: f32,
+    meta_lines: usize,
+) -> (f32, Vec<f32>) {
+    let meta_block_h = if meta_lines > 0 {
+        (meta_lines as f32 - 1.0) * (meta_h + BLOCK_LINE_GAP_DP) + meta_h
+    } else {
+        0.0
+    };
+    let total_h = name_h
+        + if meta_lines > 0 {
+            BLOCK_LINE_GAP_DP + meta_block_h
+        } else {
+            0.0
+        };
+    let name_top = (block_h - total_h) / 2.0;
+    let first_meta = name_top + name_h + BLOCK_LINE_GAP_DP;
+    let metas = (0..meta_lines)
+        .map(|i| first_meta + i as f32 * (meta_h + BLOCK_LINE_GAP_DP))
+        .collect();
+    (name_top, metas)
+}
+
 /// 单行课块排布: 无冲突行整宽(Today 堆叠全部课, 双日只画首课);
 /// 冲突行按栏等分(减栏间距), 同栏自上而下堆叠, 栏间画 1dp 细线, 行高取最高栏堆叠高
 /// (WidgetBitmapRenderers.renderTodayRegular / renderTwoDay 与 TodayRowGeometry.rowHeightDp 同公式)。
