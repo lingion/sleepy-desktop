@@ -43,6 +43,17 @@ fn rects(out: &egui::FullOutput) -> Vec<egui::Rect> {
         .collect()
 }
 
+/// (center, radius) 按绘制顺序。
+fn circles(out: &egui::FullOutput) -> Vec<(egui::Pos2, f32)> {
+    out.shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Circle(circle) => Some((circle.center, circle.radius)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn hue_slider_is_48dp_tall() {
     // HueSlider modifier .height(48.dp) (:120)。色相条由 64 段等宽矩形组成。
@@ -78,16 +89,83 @@ fn sv_panel_is_200dp_tall() {
 #[test]
 fn preview_circle_is_40dp() {
     // 预览 Box .size(40.dp).clip(CircleShape) (:131-132) → 半径 20。
-    // 窗口淡入会给填充色乘透明度, 故按形状而非颜色取圆(窗口内只有预览一个圆)。
+    // 窗口淡入会给填充色乘透明度, 故按半径而非颜色取圆(指示器半径 ≤ 10)。
     let mut picker = ColorPickerState::new("#FF6750A4");
     let out = record_picker(&mut picker);
-    let radius = out
-        .shapes
-        .iter()
-        .find_map(|c| match &c.shape {
-            Shape::Circle(circle) => Some(circle.radius),
-            _ => None,
-        })
-        .expect("预览圆应被绘制");
+    let radii: Vec<f32> = circles(&out)
+        .into_iter()
+        .map(|c| c.1)
+        .filter(|r| *r > 11.0)
+        .collect();
+    assert_eq!(radii.len(), 1, "大于指示器的圆只应有预览圆, 实际 {radii:?}");
+    let radius = radii[0];
     assert!((radius - 20.0).abs() < 0.01, "预览圆半径 20, 实际 {radius}");
+}
+
+#[test]
+fn sv_panel_draws_indicator_at_saturation_value() {
+    // SVPanel 指示器: cx = s*width, cy = (1-v)*height, 白圆 r10 + 黑 hairline 描边 r10(:195-202)。
+    let mut a = ColorPickerState::new("#FF6750A4");
+    a.set_sv(0.0, 1.0);
+    let mut b = ColorPickerState::new("#FF6750A4");
+    b.set_sv(1.0, 0.0);
+    let pa = circles(&record_picker(&mut a))
+        .into_iter()
+        .filter(|c| (c.1 - 10.0).abs() < 0.01)
+        .collect::<Vec<_>>();
+    let pb = circles(&record_picker(&mut b))
+        .into_iter()
+        .filter(|c| (c.1 - 10.0).abs() < 0.01)
+        .collect::<Vec<_>>();
+    assert!(
+        pa.len() >= 2 && pb.len() >= 2,
+        "SV 指示器应有白圆与描边两个 r10 圆"
+    );
+    assert!(
+        (pb[0].0.x - pa[0].0.x - 260.0).abs() < 0.01
+            && (pb[0].0.y - pa[0].0.y - 200.0).abs() < 0.01,
+        "s:0→1 / v:1→0 指示器应位移 (260, 200), 实际 {:?}",
+        pb[0].0 - pa[0].0
+    );
+}
+
+#[test]
+fn hue_slider_draws_thumb_at_hue_fraction() {
+    // HueSlider 指示器: cx = hue/360*width, cy = height/2, 白圆 r10 + 色相圆 r8(:262-270)。
+    let mut a = ColorPickerState::new("#FFFF0000");
+    a.set_hue(0.0);
+    let mut b = ColorPickerState::new("#FFFF0000");
+    b.set_hue(180.0);
+    let find = |picker: &mut ColorPickerState| {
+        circles(&record_picker(picker))
+            .into_iter()
+            .find(|c| (c.1 - 8.0).abs() < 0.01)
+    };
+    let ca = find(&mut a).expect("色相指示器内圆 r8 应被绘制");
+    let cb = find(&mut b).expect("色相指示器内圆 r8 应被绘制");
+    assert!(
+        (cb.0.x - ca.0.x - 130.0).abs() < 0.01 && (cb.0.y - ca.0.y).abs() < 0.01,
+        "hue 0→180 指示器应右移 130, 实际 {:?}",
+        cb.0 - ca.0
+    );
+}
+
+#[test]
+fn hue_ghost_is_double_stroke_bar_only_when_dragged_off_baseline() {
+    // 幽灵: 黑 0.85 描边条(宽 2+2*1=4) + 白 0.95 芯条(宽 2), 满高 48(:276-293);
+    // 拖回基线消失。
+    let bars = |picker: &mut ColorPickerState| {
+        rects(&record_picker(picker))
+            .into_iter()
+            .filter(|r| {
+                (r.height() - 48.0).abs() < 0.01 && (r.width() - 4.0).abs() < 0.01
+                    || (r.height() - 48.0).abs() < 0.01 && (r.width() - 2.0).abs() < 0.01
+            })
+            .count()
+    };
+    let mut at_baseline = ColorPickerState::new("#FFFF0000");
+    assert_eq!(bars(&mut at_baseline), 0, "基线处不应出现幽灵条");
+    let mut dragged = ColorPickerState::new("#FFFF0000");
+    dragged.set_hue(180.0);
+    assert_eq!(bars(&mut dragged), 2, "拖离基线应出现黑描边条 + 白芯条");
 }
