@@ -334,6 +334,145 @@ struct CourseBlockCtx<'a> {
     strike: bool,
 }
 
+/// 窗行课块几何风格(TodayRowGeometry.kt 与 renderTwoDay 的行常量, 单位 dp)。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowBlockStyle {
+    /// 单个课块高。
+    pub row_h: f32,
+    /// 同栏堆叠课块间距。
+    pub stack_gap: f32,
+    /// 冲突行栏间距(栏间细线画在间距正中)。
+    pub lane_gap: f32,
+    /// 无冲突行课名字号。
+    pub single_font: f32,
+    /// 冲突行(分栏)课名字号。
+    pub lane_font: f32,
+    /// 无冲突行是否把行内全部课堆叠绘制(Today = 是, 双日 = 只画首课)。
+    pub stack_single_lane: bool,
+}
+
+/// Today 行: 30dp 块, 堆叠 3dp, 栏间 5dp, 单栏 11sp / 分栏 10sp。
+pub const TODAY_ROW_STYLE: RowBlockStyle = RowBlockStyle {
+    row_h: 30.0,
+    stack_gap: 3.0,
+    lane_gap: 5.0,
+    single_font: 11.0,
+    lane_font: 10.0,
+    stack_single_lane: true,
+};
+
+/// 双日行: 36dp 块, 堆叠 3dp, 栏间 5dp, 单栏 10sp / 分栏 9sp, 单栏行只画首课。
+pub const TWO_DAY_ROW_STYLE: RowBlockStyle = RowBlockStyle {
+    row_h: 36.0,
+    stack_gap: 3.0,
+    lane_gap: 5.0,
+    single_font: 10.0,
+    lane_font: 9.0,
+    stack_single_lane: false,
+};
+
+/// 行内一个课块: `course_index` 指向 `WeekLaneRow.courses`, `rect` 以行左上角为原点。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowBlock {
+    pub course_index: usize,
+    pub rect: egui::Rect,
+    pub font: f32,
+}
+
+/// 一行的课块排布: 课块、栏间细线(同样以行左上角为原点)与行总高。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowLayout {
+    pub blocks: Vec<RowBlock>,
+    pub separators: Vec<egui::Rect>,
+    pub height: f32,
+}
+
+/// 单行课块排布: 无冲突行整宽(Today 堆叠全部课, 双日只画首课);
+/// 冲突行按栏等分(减栏间距), 同栏自上而下堆叠, 栏间画 1dp 细线, 行高取最高栏堆叠高
+/// (WidgetBitmapRenderers.renderTodayRegular / renderTwoDay 与 TodayRowGeometry.rowHeightDp 同公式)。
+pub fn layout_row_blocks(
+    row: &crate::widgets::lanes::WeekLaneRow,
+    width: f32,
+    style: RowBlockStyle,
+) -> RowLayout {
+    let stack_h = |n: usize| {
+        let n = n.max(1) as f32;
+        n * style.row_h + (n - 1.0) * style.stack_gap
+    };
+    let lane_count = row.lane_count.max(1) as usize;
+    if lane_count == 1 {
+        let shown = if style.stack_single_lane {
+            row.courses.len()
+        } else {
+            row.courses.len().min(1)
+        };
+        let blocks = (0..shown)
+            .map(|i| {
+                let top = i as f32 * (style.row_h + style.stack_gap);
+                RowBlock {
+                    course_index: i,
+                    rect: egui::Rect::from_min_size(
+                        egui::pos2(0.0, top),
+                        egui::vec2(width, style.row_h),
+                    ),
+                    font: style.single_font,
+                }
+            })
+            .collect();
+        let height = if style.stack_single_lane {
+            stack_h(row.courses.len())
+        } else {
+            style.row_h
+        };
+        return RowLayout {
+            blocks,
+            separators: Vec::new(),
+            height,
+        };
+    }
+    let lane_of = |i: usize| row.lane_of.get(&row.courses[i].id).copied();
+    let max_stack = (0..lane_count)
+        .map(|li| {
+            (0..row.courses.len())
+                .filter(|&i| lane_of(i) == Some(li as i32))
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    let height = stack_h(max_stack);
+    let lane_w = (width - style.lane_gap * (lane_count as f32 - 1.0)) / lane_count as f32;
+    let mut blocks = Vec::new();
+    let mut separators = Vec::new();
+    for li in 0..lane_count {
+        let lane_x = li as f32 * (lane_w + style.lane_gap);
+        if li > 0 {
+            let sep_x = lane_x - style.lane_gap / 2.0;
+            separators.push(egui::Rect::from_min_max(
+                egui::pos2(sep_x - 0.5, 0.0),
+                egui::pos2(sep_x + 0.5, height),
+            ));
+        }
+        for (stack, i) in (0..row.courses.len())
+            .filter(|&i| lane_of(i) == Some(li as i32))
+            .enumerate()
+        {
+            blocks.push(RowBlock {
+                course_index: i,
+                rect: egui::Rect::from_min_size(
+                    egui::pos2(lane_x, stack as f32 * (style.row_h + style.stack_gap)),
+                    egui::vec2(lane_w, style.row_h),
+                ),
+                font: style.lane_font,
+            });
+        }
+    }
+    RowLayout {
+        blocks,
+        separators,
+        height,
+    }
+}
+
 /// 固定窗行体: 每行按 lane 分宽, 课名 + 时间地点半宽行。
 fn paint_window_rows(
     ui: &mut egui::Ui,
