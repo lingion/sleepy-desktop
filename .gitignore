@@ -5,3 +5,6 @@ Cargo.lock.orig
 /dist
 /out
 *.log
+.superpowers/
+# 本机联调运行时生成的 SQLite 数据文件, 非制品
+crates/sleepy-app/sleepy.db

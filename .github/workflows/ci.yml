@@ -1,0 +1,287 @@
+# desktop-2 CI 矩阵 (brief 交付 1 + docs/recon/rust-stack.md §4)。
+# runner 直连 crates.io: 项目级 .cargo/config.toml 的 rsproxy 镜像只服务
+# 本机开发, CI 内显式禁用 (sleepy 主仓镜像 502 教训)。
+# 首跑等 verify-3 收口后用户批准; 本文件落库不触发任何 push。
+name: ci
+
+on:
+  push:
+    branches: [main, feat/desktop-port]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+# CI 直连 crates.io: 项目 .cargo/config.toml 的 rsproxy 镜像只服务本机开发,
+# 每个 cargo job 在 checkout 后删除该文件 (只动 runner 检出, 不碰本机配置)。
+#
+# 2026-12-18 首跑四条 run 全部 failure 复盘 (sleepy-desktop-ci-first-run-diagnosis-20261218):
+# fmt-clippy-test 在 ubuntu 容器与 windows 均死在 `cargo test --workspace` 链接阶段
+# (ubuntu: "No space left on device" + collect2 Bus error; windows: link.exe exit 1140
+# ERROR_NOT_ENOUGH_SERVER_MEMORY)。本机 target/ 全量 debug 产物达 16G, 远超 runner 可用
+# 磁盘/链接内存余量, 根因是 wgpu/boa_engine/egui/tauri 全量依赖树在默认 dev profile
+# (debug=true, 全量调试符号) 下的体量, 不是代码逻辑问题。下调 dev/test profile 的调试
+# 信息级别仅作用于 CI, 不改本机 Cargo.toml, 不影响本机开发时的完整 debug 体验。
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  commit-lint:
+    # 对位本机提交规范 (commit-sop): 作者邮箱/禁 trailer/禁自动关闭关键词。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: commit message lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+            # PR 事件: base/head 不可解析或 rev-list 失败一律显式失败。
+            # 禁静默回退 (回退会跳过待检提交, 造成 commit-lint 假绿)。
+            if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
+               || ! git rev-parse --verify --quiet "${head}^{commit}" >/dev/null; then
+              echo "FAIL commit-lint: PR base/head 不可解析, 待检范围未知"; exit 2
+            fi
+            if ! shas=$(git rev-list "${base}..${head}"); then
+              echo "FAIL commit-lint: git rev-list ${base}..${head} 失败"; exit 2
+            fi
+          else
+            # push 事件独有语义: 首推/强推 before 全零或不可解析时退化为
+            # 最近 50 条 (该回退只在 push 事件允许, 并在日志中显式声明)。
+            if git rev-parse --verify --quiet "${{ github.event.before }}^{commit}" >/dev/null; then
+              range="${{ github.event.before }}..${{ github.sha }}"
+            else
+              echo "NOTE commit-lint: push before 不可解析, 退化为 HEAD~50..HEAD"
+              range="HEAD~50..HEAD"
+            fi
+            if ! shas=$(git rev-list "$range"); then
+              echo "FAIL commit-lint: git rev-list $range 失败"; exit 2
+            fi
+          fi
+          fail=0
+          while read -r sha; do
+            [ -n "$sha" ] || continue
+            author=$(git log -1 --format='%ae' "$sha")
+            if [ "$author" != "lingion@hrbeu.edu.cn" ]; then
+              echo "FAIL $sha author email: $author"; fail=1
+            fi
+            body=$(git log -1 --format='%B' "$sha")
+            if echo "$body" | grep -qiE '^Co-Authored-By:.*(Claude|Anthropic)'; then
+              echo "FAIL $sha banned Co-Authored-By trailer"; fail=1
+            fi
+            if echo "$body" | grep -qEi '(Fixes|Closes|Resolves):?[[:space:]]+#[0-9]+'; then
+              echo "FAIL $sha auto-close keyword"; fail=1
+            fi
+          done <<< "$shas"
+          exit "$fail"
+
+  fmt-clippy-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            container: ""
+          - os: ubuntu-latest
+            container: ubuntu:22.04
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container || '' }}
+    steps:
+      - name: install base deps (jammy container)
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            curl ca-certificates build-essential pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
+            libayatana-appindicator3-dev git
+          # 容器内磁盘余量紧张 (2026-12-18 首跑死于 test 链接阶段 "No space left
+          # on device"); apt 缓存与列表在编译前清掉, 省出的量虽不大但不留白费。
+          apt-get clean
+          rm -rf /var/lib/apt/lists/*
+      - uses: actions/checkout@v4
+      - name: drop local mirror config (CI 直连 crates.io)
+        shell: bash
+        run: rm -f .cargo/config.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        # fmt 输出平台无关, 收敛到 Linux 轨单跑; Windows runner 长路径会触发
+        # rustfmt "filename or extension too long (os error 206)" 环境病灶。
+        if: matrix.container != ''
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: test (workspace 全量, 渲染用例 #[ignore] 不跑)
+        run: cargo test --workspace
+
+  build-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            container: ""
+            artifact: windows-portable
+          - os: ubuntu-latest
+            container: ubuntu:22.04
+            artifact: linux-deb-appimage
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container || '' }}
+    steps:
+      - name: install base deps (jammy container)
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            curl ca-certificates build-essential pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
+            libayatana-appindicator3-dev git file
+      - uses: actions/checkout@v4
+      - name: drop local mirror config (CI 直连 crates.io)
+        shell: bash
+        run: rm -f .cargo/config.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build release
+        run: cargo build --release -p sleepy-app
+      - name: package windows portable zip
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          ./packaging/windows/build_zip.ps1 -Exe target/release/sleepy-app.exe -OutDir dist
+      - name: package linux deb + AppImage
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packaging/linux/build_deb.sh target/release/sleepy-app dist
+          # appimagetool 钉 1.9.1 (continuous 滚动无版本可复现), sha256 取
+          # 官方 release digest, 不匹配即失败 (sha256sum -c 非零退出)。
+          APPIMAGETOOL_VERSION=1.9.1
+          APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          curl -fsSL -o /tmp/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c -
+          chmod +x /tmp/appimagetool
+          # AppImage 自身需 FUSE; 容器内用 --appimage-extract-and-run。
+          APPIMAGE_EXTRACT_AND_RUN=1 PATH="/tmp:$PATH" \
+            bash packaging/linux/build_appimage.sh target/release/sleepy-app dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+
+  gui-smoke:
+    # xvfb + llvmpipe 软件渲染冒烟 (本机 GUI 禁跑的补偿轨)。
+    # 观察项清单 (shell-3/desktop-1 移交) 在 smoke.rs 内记日志。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            container: ""
+          - os: ubuntu-latest
+            container: ubuntu:22.04
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container || '' }}
+    steps:
+      - name: install gui deps (jammy container)
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            curl ca-certificates build-essential pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
+            libayatana-appindicator3-dev git \
+            xvfb mesa-utils libgl1-mesa-dri libegl-mesa0 \
+            dbus-x11 at-spi2-core \
+            libxkbcommon-x11-0 libxkbcommon0
+      - uses: actions/checkout@v4
+      - name: drop local mirror config (CI 直连 crates.io)
+        shell: bash
+        run: rm -f .cargo/config.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: smoke (linux xvfb+llvmpipe)
+        if: matrix.container != ''
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          WGPU_BACKEND: gl
+          # wry/WebKitGTK 在容器内的沙箱与合成器兜底。
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            dbus-run-session -- \
+            cargo test -p sleepy-app --test smoke -- --ignored --nocapture --test-threads=1
+      - name: smoke gtk coexist (linux xvfb, G12)
+        if: matrix.container != ''
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          WGPU_BACKEND: gl
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: bash packaging/smoke/smoke_gtk_coexist.sh
+      - name: smoke (windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          cargo test -p sleepy-app --test smoke -- --ignored --nocapture --test-threads=1
+
+  golden:
+    # 金像轨: 离屏截屏 (xvfb+llvmpipe) → compare.py 区域容差比对。
+    # 渲染入口已收口 (targets.rs compose_target_frame + capture_target_to_png),
+    # 截屏失败或比对超差一律判红, 交付版禁吞红。
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: install gui deps
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            curl ca-certificates build-essential pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
+            libayatana-appindicator3-dev git python3 \
+            xvfb mesa-utils libgl1-mesa-dri libegl-mesa0 dbus-x11
+      - uses: actions/checkout@v4
+      - name: drop local mirror config (CI 直连 crates.io)
+        shell: bash
+        run: rm -f .cargo/config.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: compare.py self-test (纯函数, 无渲染)
+        run: python3 tests/golden/test_compare.py
+      - name: capture golden screenshots (CI only)
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          WGPU_BACKEND: gl
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            cargo test -p sleepy-app --test golden_harness -- --ignored --nocapture
+      - name: compare against baselines
+        run: python3 tests/golden/compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: golden-report
+          path: |
+            tests/golden/golden_report.json
+            tests/golden/diff/**
+            tests/golden/actual/**

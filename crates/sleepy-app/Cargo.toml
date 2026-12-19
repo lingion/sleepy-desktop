@@ -16,3 +16,46 @@ egui-wgpu = "0.38.0"
 wgpu = "30"
 serde.workspace = true
 serde_json.workspace = true
+# host-runtime 义务 11: repo 宿主装配直连 SQLite(core SqliteDaos 同一连接),
+# indexmap 供 conflict_default_top 保序回写。均为 workspace 既有依赖复用, 零新增。
+rusqlite.workspace = true
+indexmap.workspace = true
+# host-runtime 义务 11 (u11t): 金像截屏 PNG 手写编码 (IHDR/IDAT/IEND),
+# zlib 压缩与 CRC32 复用 workspace 既有依赖 (sleepy-core 同款), 零新增。
+flate2.workspace = true
+crc32fast.workspace = true
+chrono.workspace = true
+fancy-regex.workspace = true
+wry.workspace = true
+scraper.workspace = true
+notify-rust.workspace = true
+tray-icon.workspace = true
+auto-launch.workspace = true
+base64.workspace = true
+# shell-4: cookie jar 真实回写 (jw-2 派单已声明 reqwest cookies 已开; 控制器预置)。
+reqwest.workspace = true
+# course-edit 修复轮 1 P1: perform_save 新建课组 id 每次保存 UUID
+# (基线 AddCourseScreen.kt:525 UUID.randomUUID), 复用 workspace 既有依赖。
+uuid.workspace = true
+# 数据目录修复: 每用户本地数据目录 dirs::data_local_dir (Windows %LOCALAPPDATA%,
+# Linux $XDG_DATA_HOME 缺省 ~/.local/share, macOS ~/Library/Application Support)。
+# 版本对位 Cargo.lock 已锁 7.0.0 (tray-icon 0.28 与 wry 0.58 同一实例, 与 6.0.0
+# 共用 dirs-sys 0.5.0, data_local_dir 两版实现相同), 只多一条依赖边, 零新增包。
+dirs = "7.0.0"
+
+# shell-3: Linux CLOCK_BOOTTIME (交付 2) 与 unix flock 单实例锁 (交付 7③)。
+# 版本对位 Cargo.lock 已锁 0.2.191。
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+# desktop-2: GTK 共存冒烟(wry 0.58 build_gtk 实物核验用 gtk 0.19, 不 re-export)。
+# CI only, 本机禁执行; 控制器批准接线(NEEDS_CONTEXT 答复)。
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gtk = "0.19"
+
+# CI 修复批 U1: Windows 冒烟子进程隔离里 NativeOptions.event_loop_builder
+# 钩子调 winit EventLoopBuilderExtWindows::with_any_thread(true)
+# (libtest 每测试一线程, winit Windows 默认要求主线程建 EventLoop)。
+# 版本对位 Cargo.lock 已锁 0.30.13 (eframe 同源, feature unification 同实例)。
+[target.'cfg(any(windows, target_os = "linux"))'.dev-dependencies]
+winit = { version = "0.30", default-features = false }

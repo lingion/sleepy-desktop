@@ -1,0 +1,469 @@
+//! render-1 义务2/8: 壳层导航绘制接线的纯逻辑面。
+//! 真源: shell-1 nav.rs 已锁 NavForm 分派; 基线 SleepyNavHost.kt:853-855 /
+//! GlasmioChromeBridge.kt:180-184 Dock 实测遮挡语义; glass-3 plan.rs
+//! 捕获先行/pane 深度。本测试只锁接线映射, 不测像素。
+
+use egui::{Pos2, Rect};
+use sleepy_app::host::dock_inset::DockOverlaySeam;
+use sleepy_app::render::nav::{
+    dock_glass_plan, floating_dock_estimate, measures_overlay, pill_dock_capsule, pill_dock_fill,
+    pill_dock_shadow, report_dock_measurement, tab_label,
+};
+use sleepy_app::shell::nav::NavForm;
+use sleepy_app::shell::tabs::Tab;
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+#[test]
+fn tab_labels_match_strings_source_order() {
+    assert_eq!(tab_label(Tab::Schedule), "课表");
+    assert_eq!(tab_label(Tab::Today), "今日");
+    assert_eq!(tab_label(Tab::Manage), "课表管理");
+    assert_eq!(tab_label(Tab::Mine), "我的");
+}
+
+#[test]
+fn tab_labels_come_from_the_string_table() {
+    use sleepy_app::render::strings::resolve_string;
+    for (tab, key) in [
+        (Tab::Schedule, "tab_schedule"),
+        (Tab::Today, "tab_today"),
+        (Tab::Manage, "tab_manage"),
+        (Tab::Mine, "tab_mine"),
+    ] {
+        assert_eq!(tab_label(tab), resolve_string(key), "{key}");
+    }
+}
+
+#[test]
+fn floating_estimates_use_each_control_own_height() {
+    // 经典 Pill: capsuleHeight 64 + bottomFloat 12 = 76(shell-1 已锁公式同值)。
+    assert_eq!(floating_dock_estimate(NavForm::PillNavigationBar), 76.0);
+    // 玻璃 Dock: BAR_HEIGHT 62 + bottomFloat 12 = 74(两控件常量禁合并)。
+    assert_eq!(floating_dock_estimate(NavForm::GlassDock), 74.0);
+}
+
+#[test]
+fn only_overlay_forms_report_measurement() {
+    assert!(measures_overlay(NavForm::GlassDock));
+    assert!(measures_overlay(NavForm::PillNavigationBar));
+    assert!(measures_overlay(NavForm::GlassAttachedNavigationBar));
+    assert!(!measures_overlay(NavForm::NavigationBar));
+    assert!(!measures_overlay(NavForm::Rail));
+}
+
+#[test]
+fn measured_overlay_flows_into_seam_and_zero_restores_estimate() {
+    let mut seam = DockOverlaySeam::new();
+    let rect = Rect::from_min_max(Pos2::new(0.0, 726.0), Pos2::new(420.0, 800.0));
+    report_dock_measurement(&mut seam, NavForm::GlassDock, rect);
+    assert_eq!(seam.measured_overlay(), 74.0);
+    assert_eq!(seam.bottom_inset(), 74.0);
+    // Rail/经典贴底不遮挡: 上报 0, 回落到已锁估算 76。
+    report_dock_measurement(&mut seam, NavForm::Rail, rect);
+    assert_eq!(seam.measured_overlay(), 0.0);
+    assert_eq!(seam.bottom_inset(), 76.0);
+}
+
+#[test]
+fn glass_plan_only_for_glass_forms_with_pipeline() {
+    // Full/BlurVibrancy 玻璃形态: 捕获先行 + pane 深度 0 请求。
+    let (capture, pane) = dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::Full)).unwrap();
+    assert_eq!(capture.id, pane.source);
+    assert_eq!(pane.depth, 0.0);
+    assert!(dock_glass_plan(
+        NavForm::GlassAttachedNavigationBar,
+        Some(PipelineTier::BlurVibrancy)
+    )
+    .is_some());
+    // TintOnly 纯 CPU 档/缺渲染器/经典形态: 无 pane 请求。
+    assert!(dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::TintOnly)).is_none());
+    assert!(dock_glass_plan(NavForm::GlassDock, None).is_none());
+    assert!(dock_glass_plan(NavForm::PillNavigationBar, Some(PipelineTier::Full)).is_none());
+    assert!(dock_glass_plan(NavForm::Rail, Some(PipelineTier::Full)).is_none());
+}
+
+#[test]
+fn glass_plan_passes_plan_frame_validation() {
+    use sleepy_app::glass_host::plan::plan_frame;
+    let (capture, pane) = dock_glass_plan(NavForm::GlassDock, Some(PipelineTier::Full)).unwrap();
+    let steps = plan_frame(&[capture], &[pane]).expect("捕获先行 + 深度序必须通过 plan_frame");
+    assert_eq!(steps.len(), 2);
+} // ==================== 修复轮 P2-6: Rail 合成项竖跑道胶囊 ====================
+
+mod rail_combined_fix {
+    //! 基线 SleepyNavHost.kt:1055-1121 CombinedRailItem:
+    //! 外 padding(h8,v4); 内 Column width56 clip RoundedCornerShape(percent=50)
+    //! bg selected?primaryContainer:Transparent padding(vertical4);
+    //! 上下 Box28 Icon22; HorizontalDivider padding(h10) thickness0.5
+    //! onSurfaceVariant@hairline; 图标色 selected?onPrimaryContainer:onSurfaceVariant;
+    //! 下半 Box TopEnd 7dp primary 圆点; 无 label。图标资源缺位画占位,
+    //! 资源批进报告第四节记档。
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::render::nav::{show_rail, NavStyle};
+    use sleepy_app::shell::tabs::Tab;
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    struct Rec {
+        rects: Vec<(egui::Rect, egui::Color32, u8)>,
+        lines: Vec<([egui::Pos2; 2], egui::Stroke)>,
+        circles: Vec<(egui::Pos2, f32, egui::Color32)>,
+        texts: Vec<String>,
+        meshes: Vec<std::sync::Arc<egui::epaint::Mesh>>,
+    }
+
+    fn record(current: Tab, update_dot: bool) -> Rec {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let style = NavStyle {
+            scheme: light_scheme(),
+            tier: None,
+            locale: "zh",
+        };
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(96.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(96.0, 800.0));
+        let mut output = ctx.run_ui(input, |ui| {
+            show_rail(ui, rect, current, update_dot, &style);
+        });
+        output.textures_delta.clear();
+        let mut rec = Rec {
+            rects: Vec::new(),
+            lines: Vec::new(),
+            circles: Vec::new(),
+            texts: Vec::new(),
+            meshes: Vec::new(),
+        };
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                Shape::Rect(r) => rec.rects.push((r.rect, r.fill, r.corner_radius.nw)),
+                Shape::LineSegment { points, stroke } => rec.lines.push((*points, *stroke)),
+                Shape::Circle(c) => rec.circles.push((c.center, c.radius, c.fill)),
+                Shape::Text(t) => rec.texts.push(t.galley.job.text.clone()),
+                Shape::Mesh(m) => rec.meshes.push(m.clone()),
+                _ => {}
+            }
+        }
+        rec
+    }
+
+    #[test]
+    fn combined_item_is_56_wide_half_round_capsule_with_primary_container() {
+        let scheme = light_scheme();
+        let rec = record(Tab::Manage, false);
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
+            .expect("合成项选中整组 primaryContainer 胶囊");
+        assert!(
+            (capsule.0.width() - 56.0).abs() < 0.5,
+            "内胶囊宽 56dp, 实际 {}",
+            capsule.0.width()
+        );
+        // percent=50 圆角 = 短边一半(竖胶囊 → 宽/2=28)。
+        assert_eq!(
+            28, capsule.2,
+            "RoundedCornerShape(percent=50) 圆角应为短边一半"
+        );
+        // 高 = v4 + Box28 + divider0.5 + Box28 + v4 = 64.5。
+        assert!(
+            (capsule.0.height() - 64.5).abs() < 0.6,
+            "胶囊高 4+28+0.5+28+4=64.5, 实际 {}",
+            capsule.0.height()
+        );
+        // 无 label: 合成项不画 tab 文字(普通两项仍有)。
+        assert!(
+            !rec.texts.iter().any(|t| t == "课表管理"),
+            "合成项无 label, 不应画从 tab 文字"
+        );
+        assert!(rec.texts.iter().any(|t| t == "今日"), "普通项保留标签");
+        assert!(rec.texts.iter().any(|t| t == "我的"), "普通项保留标签");
+    }
+
+    #[test]
+    fn combined_item_divider_is_hairline_05_inset_10() {
+        let scheme = light_scheme();
+        let rec = record(Tab::Manage, false);
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
+            .unwrap()
+            .0;
+        let expected_color = sleepy_app::render::theme::with_alpha(scheme.on_surface_variant, 0.3);
+        let divider = rec
+            .lines
+            .iter()
+            .find(|(_, s)| s.color == expected_color)
+            .expect("中线分隔 onSurfaceVariant@hairline");
+        assert!(
+            (divider.1.width - 0.5).abs() < 0.01,
+            "divider thickness 0.5dp"
+        );
+        let [a, b] = divider.0;
+        assert!((a.y - b.y).abs() < 0.01, "水平分隔线");
+        assert!(
+            (a.x - (capsule.left() + 10.0)).abs() < 0.5,
+            "divider 左缩进 10dp"
+        );
+        assert!(
+            (b.x - (capsule.right() - 10.0)).abs() < 0.5,
+            "divider 右缩进 10dp"
+        );
+        // 中线在胶囊竖直中点(上下两半各 28+v4 对称)。
+        assert!(
+            (a.y - capsule.center().y).abs() < 0.5,
+            "divider 位于胶囊竖直中线"
+        );
+    }
+
+    #[test]
+    fn combined_item_icon_slots_28_and_update_dot_7_at_bottom_slot_top_end() {
+        let scheme = light_scheme();
+        let rec = record(Tab::Mine, true);
+        let capsule = rec
+            .rects
+            .iter()
+            .find(|(_, f, _)| *f == scheme.primary_container)
+            .unwrap()
+            .0;
+        // 资源批断言重写: 占位方框换真图标 Mesh(基线 :1099 scheduleIcon /
+        // :1110 tabIcon 各 22dp, MainActivity.kt:238-241 实体,
+        // tint selected=onPrimaryContainer :1071-1075)。
+        let meshes: Vec<_> = rec
+            .meshes
+            .iter()
+            .filter(|m| capsule.expand(1.0).contains_rect(m.calc_bounds()))
+            .collect();
+        assert_eq!(2, meshes.len(), "上下两个 22dp 真图标 Mesh");
+        let tint = scheme.on_primary_container;
+        let top_slot = egui::Rect::from_center_size(
+            egui::pos2(capsule.center().x, capsule.top() + 18.0),
+            egui::vec2(22.0, 22.0),
+        );
+        let bottom_slot = egui::Rect::from_center_size(
+            egui::pos2(capsule.center().x, capsule.bottom() - 18.0),
+            egui::vec2(22.0, 22.0),
+        );
+        // 上=课表 CalendarMonth, 下=从 tab(Tab::Mine → Person): 与库直算
+        // Mesh 全等(顶点数+包围盒)锁图标实体与 22dp 槽位。
+        let expected_top = sleepy_app::render::icons::icon_mesh(
+            &sleepy_app::render::icons::CALENDAR_MONTH_TAB,
+            top_slot,
+            tint,
+        );
+        let expected_bottom = sleepy_app::render::icons::icon_mesh(
+            &sleepy_app::render::icons::PERSON_OUTLINED,
+            bottom_slot,
+            tint,
+        );
+        for (mesh, expected, slot) in [
+            (meshes[0], &expected_top, top_slot),
+            (meshes[1], &expected_bottom, bottom_slot),
+        ] {
+            assert_eq!(
+                mesh.vertices.len(),
+                expected.vertices.len(),
+                "图标实体顶点数对位库直算"
+            );
+            assert_eq!(
+                mesh.indices.len(),
+                expected.indices.len(),
+                "图标实体三角形数对位库直算"
+            );
+            let b = mesh.calc_bounds();
+            let eb = expected.calc_bounds();
+            assert!(
+                (b.center().x - eb.center().x).abs() < 0.01
+                    && (b.center().y - eb.center().y).abs() < 0.01,
+                "图标包围盒中心对位"
+            );
+            // P1-1 修复: 尺寸硬锁(与 main.rs click_copy_icon 同口径 0.5dp)。
+            // 顶点数/中心均缩放不变, 缺此两条则槽位 22→20/28dp 回归测不出。
+            assert!(
+                (b.width() - eb.width()).abs() <= 0.5,
+                "图标墨迹宽对位 22dp 槽期望宽 {}",
+                eb.width()
+            );
+            assert!(
+                (b.height() - eb.height()).abs() <= 0.5,
+                "图标墨迹高对位 22dp 槽期望高 {}",
+                eb.height()
+            );
+            assert!(slot.expand(0.01).contains_rect(b), "图标落在 22dp 槽内");
+            assert!(
+                mesh.vertices.iter().all(|v| v.color == tint),
+                "tint onPrimaryContainer 单色"
+            );
+        }
+        // P3-1 修复: 原"top_slot 中心 vs 自建同表达式"恒真行删除; 槽位
+        // 竖直位置由上方 meshes[0] 包围盒中心对 expected_top(以胶囊顶+18
+        // 构造)的比较锁住, 是对生产输出的断言。
+        // 更新红点: 7dp 直径 → 半径 3.5, primary, 下半 Box28 TopEnd。
+        let dot = rec
+            .circles
+            .iter()
+            .find(|(_, r, f)| (*r - 3.5).abs() < 0.01 && *f == scheme.primary)
+            .expect("7dp primary 更新圆点");
+        let bottom_box = egui::Rect::from_center_size(
+            egui::pos2(capsule.center().x, capsule.bottom() - 4.0 - 14.0),
+            egui::vec2(28.0, 28.0),
+        );
+        assert!(
+            (dot.0.x - (bottom_box.right() - 3.5)).abs() < 0.6,
+            "红点贴下半 Box 右缘"
+        );
+        assert!(
+            (dot.0.y - (bottom_box.top() + 3.5)).abs() < 0.6,
+            "红点贴下半 Box 顶缘"
+        );
+    }
+}
+
+fn dock_bar(width: f32) -> Rect {
+    // 宿主 bar rect: 胶囊高 64 + bottomFloat 12。
+    Rect::from_min_size(Pos2::new(10.0, 500.0), egui::vec2(width, 76.0))
+}
+
+#[test]
+fn pill_dock_capsule_is_fixed_width_centered_capsule() {
+    let bar = dock_bar(1280.0);
+    let capsule = pill_dock_capsule(bar, 4);
+    // 56×4 座位 + 4×3 间距 + 8×2 内边距。
+    assert_eq!(capsule.width(), 252.0);
+    assert_eq!(capsule.height(), 64.0);
+    assert_eq!(capsule.center().x, bar.center().x);
+    // 胶囊底边悬于 bar 底之上 bottomFloat=12。
+    assert_eq!(capsule.bottom(), bar.bottom() - 12.0);
+}
+
+#[test]
+fn pill_dock_capsule_width_follows_tab_count() {
+    let bar = dock_bar(1280.0);
+    assert_eq!(
+        pill_dock_capsule(bar, 3).width(),
+        56.0 * 3.0 + 4.0 * 2.0 + 16.0
+    );
+    assert_eq!(pill_dock_capsule(bar, 1).width(), 56.0 + 16.0);
+}
+
+#[test]
+fn pill_dock_capsule_never_exceeds_bar_width() {
+    let bar = dock_bar(200.0);
+    let capsule = pill_dock_capsule(bar, 4);
+    assert!(capsule.width() <= bar.width());
+    assert_eq!(capsule.center().x, bar.center().x);
+}
+
+#[test]
+fn pill_dock_fill_is_translucent_surface_container() {
+    let fill = pill_dock_fill(egui::Color32::from_rgb(230, 224, 233));
+    assert_eq!(fill.a(), 219); // alpha 0.86
+}
+
+#[test]
+fn pill_dock_shadow_is_elevation_12_black() {
+    let shadow = pill_dock_shadow();
+    assert_eq!(shadow.blur, 12);
+    assert_eq!(shadow.color.r(), 0);
+    assert_eq!(shadow.color.g(), 0);
+    assert_eq!(shadow.color.b(), 0);
+    assert!(shadow.color.a() > 0);
+}
+
+fn dock_capsule_for(count: usize) -> Rect {
+    let bar = Rect::from_min_size(Pos2::new(0.0, 0.0), egui::Vec2::new(400.0, 100.0));
+    sleepy_app::render::nav::pill_dock_capsule(bar, count)
+}
+
+#[test]
+fn pill_dock_seats_are_56_by_64_spaced_4_inside_inner_pad() {
+    let capsule = dock_capsule_for(4);
+    let seats = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4);
+    assert_eq!(seats.len(), 4);
+    for seat in &seats {
+        assert_eq!(seat.width(), 56.0);
+        assert_eq!(seat.height(), 64.0);
+        assert_eq!(seat.top(), capsule.top());
+    }
+    for pair in seats.windows(2) {
+        assert_eq!(pair[1].left() - pair[0].right(), 4.0);
+    }
+    assert_eq!(seats[0].left(), capsule.left() + 8.0);
+    assert_eq!(seats[3].right(), capsule.right() - 8.0);
+}
+
+#[test]
+fn pill_dock_thumb_is_56_by_52_starting_6_below_seat_top() {
+    let capsule = dock_capsule_for(4);
+    let seat = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4)[2];
+    let thumb = sleepy_app::render::nav::pill_dock_thumb_rect(seat);
+    assert_eq!(thumb.width(), 56.0);
+    assert_eq!(thumb.height(), 52.0);
+    assert_eq!(thumb.left(), seat.left());
+    assert_eq!(thumb.top(), seat.top() + 6.0);
+}
+
+#[test]
+fn pill_dock_item_stacks_24_icon_2_gap_label_centered_in_seat() {
+    let capsule = dock_capsule_for(4);
+    let seat = sleepy_app::render::nav::pill_dock_seat_rects(capsule, 4)[1];
+    let (icon, label) = sleepy_app::render::nav::pill_dock_item_geometry(seat);
+    assert_eq!(icon.size(), egui::Vec2::splat(24.0));
+    assert_eq!(icon.center().x, seat.center().x);
+    assert_eq!(icon.top(), seat.top() + 12.0);
+    assert_eq!(label.x, seat.center().x);
+    assert_eq!(label.y, icon.bottom() + 2.0 + 7.0);
+}
+
+/// 基线 tab 文案走 stringResource(tab.labelRes), 随语言变化;
+/// 桌面导航同样按偏好语言取 values-en / es / ja / zh-rTW 的原文。
+#[test]
+fn tab_labels_follow_the_selected_locale() {
+    use sleepy_app::render::nav::tab_label_localized;
+    let want: [(&str, [&str; 4]); 5] = [
+        ("zh-CN", ["课表", "今日", "课表管理", "我的"]),
+        ("en", ["Schedule", "Today", "Manage", "Me"]),
+        ("es", ["Horario", "Hoy", "Gestionar", "Ajustes"]),
+        ("ja", ["時間割", "今日", "管理", "マイ"]),
+        ("zh-TW", ["課表", "今日", "課表管理", "我的"]),
+    ];
+    for (locale, labels) in want {
+        for (tab, label) in [Tab::Schedule, Tab::Today, Tab::Manage, Tab::Mine]
+            .into_iter()
+            .zip(labels)
+        {
+            assert_eq!(tab_label_localized(tab, locale), label, "{locale} {tab:?}");
+        }
+    }
+}
+
+#[test]
+fn nav_style_locale_tag_is_canonical() {
+    use sleepy_app::render::nav::NavStyle;
+    use sleepy_app::theme::palette::light_scheme;
+    let base = NavStyle {
+        scheme: light_scheme(),
+        tier: None,
+        locale: "zh",
+    };
+    for (input, tag) in [
+        ("en", "en"),
+        ("en-US", "en"),
+        ("es-MX", "es"),
+        ("ja-JP", "ja"),
+        ("zh_TW", "zh-TW"),
+        ("zh-Hant", "zh-TW"),
+        ("zh-CN", "zh"),
+        ("", "zh"),
+        ("fr", "zh"),
+    ] {
+        assert_eq!(base.with_locale(input).locale, tag, "{input}");
+    }
+}

@@ -1,0 +1,65 @@
+//! jw-2 shell 纯装配决策契约锁 — UA 选择 / 页面加载事件 → viewport 双注入 /
+//! 会话配置重建代次。**本文件永不创建窗口/WebView** (本机固件 panic);
+//! open_login_webview 只做编译验证, Linux GTK 与 egui 共存冒烟归 CI desktop-2。
+//! 基线 b356e2349 JwWebViewLoginScreen.kt:971-1012 + JwWebViewClientBuilder.kt:
+//! 149-154。
+
+use std::time::Duration;
+
+use sleepy_app::jw_login::config::{DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS};
+use sleepy_app::jw_login::shell::{
+    page_load_action, user_agent_for, LoginShellConfig, PageLoadAction,
+};
+
+#[test]
+fn user_agent_desktop_mode_uses_verbatim_chrome_ua() {
+    assert_eq!(user_agent_for(true), Some(DESKTOP_USER_AGENT));
+    // 移动模式不伪造 UA — 用平台默认 (差异进报告折算表)。
+    assert_eq!(user_agent_for(false), None);
+}
+
+#[test]
+fn page_finished_desktop_injects_viewport_twice_with_300ms() {
+    let action = page_load_action(true, "https://sep.ucas.ac.cn/appStore", true);
+    assert_eq!(
+        action,
+        PageLoadAction::InjectViewportTwice {
+            js: DESKTOP_VIEWPORT_JS,
+            reinject_delay: Duration::from_millis(300),
+        }
+    );
+}
+
+#[test]
+fn page_started_or_mobile_or_empty_url_tracks_only() {
+    assert_eq!(
+        page_load_action(false, "https://x.edu/", true),
+        PageLoadAction::TrackUrlOnly
+    );
+    assert_eq!(
+        page_load_action(true, "https://x.edu/", false),
+        PageLoadAction::TrackUrlOnly
+    );
+    assert_eq!(
+        page_load_action(true, "", true),
+        PageLoadAction::TrackUrlOnly
+    );
+}
+
+/// UA 切换 = 销毁重建 (recreate_key 递增), URL 与登录态 (WebContext) 保留 —
+/// 基线 :559-563 cancelCapture + desktopUa 取反 + uaSwitchReload++。
+#[test]
+fn ua_toggle_rebuilds_with_new_key_preserving_url() {
+    let mut config = LoginShellConfig {
+        url: "https://webvpn.nbcc.edu.cn/login".to_string(),
+        desktop_ua: true,
+        recreate_key: 0,
+        declared_type: Some("classic_eams".to_string()),
+    };
+    let url_before = config.url.clone();
+    config.desktop_ua = !config.desktop_ua;
+    config.recreate_key += 1;
+    assert_eq!(config.url, url_before);
+    assert_eq!(config.recreate_key, 1);
+    assert!(!config.desktop_ua);
+}

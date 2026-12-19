@@ -1,0 +1,12 @@
+hex_fixed_rows.txt / hex_sweep_corpus.txt 生成与双源核验 (修复轮 1, P1):
+- 探针 HexOracle.java (32 固定输入, 含裁决书 12 分歧输入 + 双后缀/前导零指数/
+  零尾数巨指数/负号饱和/次正规边界等额外边) 与 HexSweep.java
+  (java.util.Random(20261214L), 600 随机十六进制浮点字面量: 随机符号/0x|0X/
+  整数段 0-19 位/小数段 0-29 位/p|P/指数三档含 2147483648 与 -999999999999
+  饱和档/随机 fFdD 后缀)。
+- 双源: Temurin JDK 17.0.18 Double.valueOf 与 Robolectric
+  android-all-instrumented-15-robolectric-13954326-i7 (API35) 同探针运行,
+  diff 逐行相同 (fixed 32 行 / sweep 600 行, 0 NFE in sweep, 1 NFE in fixed)。
+- 行格式: 字面量 TAB Double.doubleToLongBits 十进制 (NFE = NumberFormatException)。
+- 探针与原始输出: /tmp/sg_bridge_fix1_hex/{HexOracle,HexSweep}.java,
+  hex_jdk17.txt, hex_a35.txt, sweep_jdk17.txt, sweep_a35.txt。

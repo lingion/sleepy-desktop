@@ -29,9 +29,21 @@ sha2 = "0.10"
 base64 = "0.22"
 zip = "9.9"
 chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking", "cookies"] }
+keyring = "3"
+rand = "0.9"
+naga = { version = "30", features = ["wgsl-in"] }
+notify-rust = "4.19"
+tray-icon = "0.28"
+auto-launch = "0.6.1"
+wry = "0.58.2"
+# sg_asset JS 桥脚本执行等价物 (控制器裁决 2026-12-13: boa 纯 Rust, 对位安卓 evaluateJavascript; quickjs 系带 C 工具链排除)。
+boa_engine = "0.22"
+# sg_asset 桥 NFKC 对位 java.text.Normalizer (基线 JwSgAssetBridge.kt:40, 控制器裁决 2026-12-13: Unicode 官方表纯 Rust)。
+unicode-normalization = "0.1.26"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"

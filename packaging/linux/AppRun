@@ -1,0 +1,6 @@
+#!/bin/sh
+# desktop-2 AppImage 入口。portable 语义: 不写系统 MIME/desktop 数据库,
+# 文件关联跳过注册 (DESIGN.md:141); 双击 .sleepy 走「打开方式」仍可达
+# (file_assoc.rs 对注册面外扩展名同样路由)。
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/sleepy-desktop" "$@"
