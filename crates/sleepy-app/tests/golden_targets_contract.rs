@@ -381,7 +381,7 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     }
     let total = golden_targets().len();
     assert_eq!(
-        total, 373,
+        total, 413,
         "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体)"
     );
     let p09 = golden_targets()
@@ -389,6 +389,11 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
         .filter(|target| target.id.contains("/p09_"))
         .count();
     assert_eq!(p09, 84, "P09 twenty-one states in four themes");
+    let p05 = golden_targets()
+        .into_iter()
+        .filter(|target| target.id.contains("/p05_"))
+        .count();
+    assert_eq!(p05, 40, "P05 ten states in four themes");
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {
         assert!(
@@ -397,6 +402,57 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
             t.id
         );
         assert!(!t.id.starts_with("import/"), "导入预览 P1 未接线: {}", t.id);
+    }
+}
+
+#[test]
+fn p05_import_scenes_compose_real_frames_in_all_four_themes() {
+    let all = golden_targets();
+    for slug in [
+        "pure_period",
+        "file_confirm",
+        "jw_confirm",
+        "conflict_preview",
+        "conflict_busy",
+        "selection",
+        "selection_partial",
+        "entry_create",
+        "entry_add",
+        "error_progress",
+    ] {
+        let scenes: Vec<_> = all
+            .iter()
+            .filter(|target| target.id.contains(&format!("/p05_{slug}/")))
+            .collect();
+        let themes: BTreeSet<_> = scenes.iter().map(|target| target.theme).collect();
+        assert_eq!(
+            themes,
+            BTreeSet::from([
+                ThemeVariant::ClassicLight,
+                ThemeVariant::ClassicDark,
+                ThemeVariant::GlassLight,
+                ThemeVariant::GlassDark,
+            ]),
+            "{slug}"
+        );
+        assert_eq!(scenes.len(), 4, "{slug}");
+        for target in scenes {
+            let mut frame = targets::compose_target_frame(target);
+            assert!(!frame.primitives.is_empty(), "{}", target.id);
+            assert!(
+                !frame.textures_delta.set.is_empty(),
+                "{} must retain the warmup atlas",
+                target.id
+            );
+            for updates in frame.textures_delta.set.values() {
+                assert!(
+                    updates.first().is_some_and(|delta| delta.pos.is_none()),
+                    "{} must allocate before applying partial updates",
+                    target.id
+                );
+            }
+            frame.textures_delta.clear();
+        }
     }
 }
 

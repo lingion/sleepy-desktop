@@ -14,6 +14,10 @@
 use sleepy_app::render::golden_meta::{glass_border_rgb8, widget_pane_outline, PaneOutline};
 use sleepy_app::render::sdf_direction::border_growth_direction;
 
+#[path = "p05.rs"]
+mod p05;
+use p05::ImportScene;
+
 #[path = "p09.rs"]
 mod p09;
 use p09::DialogScene;
@@ -100,6 +104,7 @@ impl ComponentForm {
 /// B03 组件场景组件族(可展开分组卡 / 子页通用外壳)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComponentFamily {
+    P05(ImportScene),
     P09(DialogScene),
     ExpandableCard,
     SubpageShell,
@@ -153,6 +158,7 @@ pub enum ComponentFamily {
 impl ComponentFamily {
     pub fn slug(self) -> &'static str {
         match self {
+            ComponentFamily::P05(scene) => scene.slug(),
             ComponentFamily::P09(scene) => scene.slug(),
             ComponentFamily::ExpandableCard => "expandable_card",
             ComponentFamily::SubpageShell => "subpage_shell",
@@ -1030,6 +1036,9 @@ fn picker_component_from_id(id: &str) -> PickerComponent {
 
 /// scenes.json 组件 id → ComponentFamily。
 fn component_family_from_id(id: &str) -> ComponentFamily {
+    if let Some(scene) = ImportScene::from_slug(id) {
+        return ComponentFamily::P05(scene);
+    }
     if let Some(scene) = DialogScene::from_slug(id) {
         return ComponentFamily::P09(scene);
     }
@@ -1339,7 +1348,17 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     };
     let mut final_input = make_input();
     let mut warmup_textures_delta = None;
-    if let Some(ComponentFamily::P09(scene)) = target.component_family {
+    if let Some(ComponentFamily::P05(_)) = target.component_family {
+        let mut textures = egui::TexturesDelta::default();
+        for frame in 0..3 {
+            let mut input = make_input();
+            input.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(input, paint);
+            textures = merge_frame_textures(textures, std::mem::take(&mut output.textures_delta));
+        }
+        final_input.time = Some(0.3);
+        warmup_textures_delta = Some(textures);
+    } else if let Some(ComponentFamily::P09(scene)) = target.component_family {
         let mut textures = egui::TexturesDelta::default();
         let mut stable = None;
         // Size, title wrapping, scroll bounds and chrome feedback must settle.
@@ -1839,6 +1858,7 @@ fn paint_component_frame(
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
         match component {
+            ComponentFamily::P05(scene) => p05::paint(ui, scheme, ui_style, scene),
             ComponentFamily::P09(scene) => p09::paint(ui, scheme, ui_style, scene),
             ComponentFamily::ExpandableCard => {
                 // 夹具: 展开态, 标题「通用」(安卓 SettingsCard 的分组标题键)。
