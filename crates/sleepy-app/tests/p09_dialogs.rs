@@ -190,8 +190,7 @@ fn g046_table_delete_and_course_save_error_use_scoped_glass_shell() {
 fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
     use sleepy_app::render::dialog_shell::DialogTheme;
     use sleepy_app::render::period_edit::{
-        show_glass_period_copy_dialog, show_glass_period_delete_dialog,
-        show_glass_period_preview_dialog,
+        show_period_copy_dialog, show_period_delete_dialog, show_period_preview_dialog,
     };
     let source = sleepy_core::model::PeriodTable {
         id: 1,
@@ -220,7 +219,7 @@ fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
                 };
                 let id = egui::Id::unique("p09_period");
                 let action = match mode {
-                    0 => show_glass_period_preview_dialog(
+                    0 => show_period_preview_dialog(
                         ui.ctx(),
                         &light_scheme(),
                         theme,
@@ -228,7 +227,7 @@ fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
                         1,
                         &preview,
                     ),
-                    1 => show_glass_period_delete_dialog(
+                    1 => show_period_delete_dialog(
                         ui.ctx(),
                         &light_scheme(),
                         theme,
@@ -237,7 +236,7 @@ fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
                         &[],
                         false,
                     ),
-                    _ => show_glass_period_copy_dialog(
+                    _ => show_period_copy_dialog(
                         ui.ctx(),
                         &light_scheme(),
                         theme,
@@ -253,6 +252,199 @@ fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
         }
         assert!(output.unwrap().shapes.iter().any(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.corner_radius.nw == 34 && (rect.rect.width() - 320.0).abs() < 0.5)));
         assert_eq!(name, "copy");
+    }
+}
+
+fn classic_period_frame(
+    ctx: &Context,
+    raw: RawInput,
+    mode: usize,
+    name: &mut String,
+) -> (
+    egui::FullOutput,
+    Option<sleepy_app::render::period_edit::PeriodEditAction>,
+) {
+    use sleepy_app::render::dialog_shell::DialogTheme;
+    use sleepy_app::render::period_edit::{
+        show_period_copy_dialog, show_period_delete_dialog, show_period_preview_dialog,
+    };
+    let source = sleepy_core::model::PeriodTable {
+        id: 1,
+        name: "source".into(),
+        nodes_per_day: 12,
+        time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.into(),
+        smart_config_json: String::new(),
+        combo_schedule_json: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    let preview = sleepy_core::time_table::PeriodTablePreview {
+        changed_courses: vec![],
+        unchanged_count: 2,
+    };
+    let mut action = None;
+    let output = run(ctx, raw, |ui| {
+        let theme = DialogTheme {
+            style: UiStyle::Classic,
+            dark: false,
+            tier: None,
+        };
+        let id = egui::Id::unique("p09_classic_period");
+        action = match mode {
+            0 => show_period_preview_dialog(ui.ctx(), &light_scheme(), theme, id, 1, &preview),
+            1 => {
+                show_period_delete_dialog(ui.ctx(), &light_scheme(), theme, id, &source, &[], false)
+            }
+            _ => show_period_copy_dialog(
+                ui.ctx(),
+                &light_scheme(),
+                theme,
+                id,
+                name,
+                &source,
+                &[],
+                std::slice::from_ref(&source),
+            ),
+        };
+    });
+    (output, action)
+}
+
+fn period_text<'a>(output: &'a egui::FullOutput, label: &str) -> &'a egui::epaint::TextShape {
+    output
+        .shapes
+        .iter()
+        .find_map(|entry| match &entry.shape {
+            Shape::Text(text) if text.galley.job.text == label => Some(text),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing period dialog text: {label}"))
+}
+
+fn assert_classic_period_title_and_actions(mode: usize, title_key: &str, confirm_key: &str) {
+    use sleepy_app::render::strings::resolve_string;
+    let ctx = context();
+    let mut name = "copy".to_string();
+    for frame in 0..6 {
+        let (output, action) = classic_period_frame(&ctx, input(f64::from(frame)), mode, &mut name);
+        assert!(action.is_none());
+        if frame != 5 {
+            continue;
+        }
+        let scheme = light_scheme();
+        let title = period_text(&output, &resolve_string(title_key));
+        assert_eq!(title.galley.job.sections[0].format.color, scheme.on_surface);
+        let cancel = period_text(&output, &resolve_string("cancel"));
+        let confirm = period_text(&output, &resolve_string(confirm_key));
+        assert!(cancel.pos.x + cancel.galley.size().x < confirm.pos.x);
+        assert!((cancel.pos.y - confirm.pos.y).abs() < 0.5);
+        let body_top = if mode == 2 {
+            output
+                .shapes
+                .iter()
+                .find_map(|entry| match &entry.shape {
+                    Shape::Rect(rect) if rect.fill == scheme.surface_container_highest => {
+                        Some(rect.rect.top())
+                    }
+                    _ => None,
+                })
+                .expect("copy name field")
+        } else {
+            let body = output
+                .shapes
+                .iter()
+                .find_map(|entry| match &entry.shape {
+                    Shape::Text(text)
+                        if text.galley.job.sections[0].format.color
+                            == scheme.on_surface_variant =>
+                    {
+                        Some(text)
+                    }
+                    _ => None,
+                })
+                .expect("period body uses on_surface_variant");
+            body.pos.y
+        };
+        let expected_gap = if mode == 2 { 20.0 } else { 8.0 };
+        assert!((body_top - title.pos.y - title.galley.size().y - expected_gap).abs() < 0.5);
+        if mode == 1 {
+            assert_eq!(
+                confirm.galley.job.sections[0].format.color,
+                scheme.on_error_container
+            );
+            assert!(output
+                .shapes
+                .iter()
+                .any(|entry| matches!(&entry.shape, Shape::Rect(rect)
+                if rect.fill == scheme.error_container && rect.rect.contains(confirm.pos))));
+        }
+    }
+}
+
+#[test]
+fn classic_period_preview_has_title_and_cancel_before_confirm() {
+    assert_classic_period_title_and_actions(
+        0,
+        "period_table_save_preview_title",
+        "period_table_preview_confirm",
+    );
+}
+
+#[test]
+fn classic_period_delete_has_title_and_cancel_before_destructive_confirm() {
+    assert_classic_period_title_and_actions(1, "period_table_delete_confirm", "delete");
+}
+
+#[test]
+fn classic_period_copy_has_title_and_cancel_before_confirm() {
+    assert_classic_period_title_and_actions(2, "period_table_copy_dialog_title", "ok");
+}
+
+#[test]
+fn classic_period_copy_disables_blank_and_duplicate_names() {
+    use sleepy_app::render::period_edit::PeriodEditAction;
+    use sleepy_app::render::strings::resolve_string;
+    for draft in ["   ", "source", "copy"] {
+        let ctx = context();
+        let mut name = draft.to_string();
+        let mut position = Pos2::ZERO;
+        for frame in 0..6 {
+            let (output, action) =
+                classic_period_frame(&ctx, input(f64::from(frame)), 2, &mut name);
+            assert!(action.is_none());
+            if frame == 5 {
+                let confirm = period_text(&output, &resolve_string("ok"));
+                position = confirm.pos + confirm.galley.size() / 2.0;
+                if draft != "copy" {
+                    let scheme = light_scheme();
+                    assert_eq!(
+                        confirm.galley.job.sections[0].format.color,
+                        scheme.on_surface.gamma_multiply(0.38)
+                    );
+                    assert_eq!(confirm.opacity_factor, 1.0);
+                    assert!(output.shapes.iter().any(|entry| matches!(&entry.shape, Shape::Rect(rect)
+                        if rect.fill == scheme.on_surface.gamma_multiply(0.12) && rect.rect.contains(position))));
+                }
+            }
+        }
+        for (step, pressed) in [None, Some(true), None, Some(false)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut raw = input(6.0 + step as f64);
+            raw.events.push(egui::Event::PointerMoved(position));
+            if let Some(pressed) = pressed {
+                raw.events.push(egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::default(),
+                });
+            }
+            let (_, action) = classic_period_frame(&ctx, raw, 2, &mut name);
+            let expected = (step == 3 && draft == "copy").then_some(PeriodEditAction::ConfirmCopy);
+            assert_eq!(action, expected, "draft={draft:?}, step={step}");
+        }
     }
 }
 

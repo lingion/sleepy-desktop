@@ -5,10 +5,9 @@
 //! 本文件不用再单独处理 RowsChanged)、保存前预览弹窗、删除确认弹窗。
 //! 第 4 步新增: 右上角复制图标(与分享图标同行, PeriodTableEditScreen.kt
 //! 顶栏 actions 对位) + 复制命名弹窗。三个弹窗(保存预览/删除确认/复制命名)
-//! 都用 `egui::Modal` 包裹(遮罩/居中/宽度 ≤560, 公共小工具挪到
-//! `route_seam::dialog_shell`, 复制命名框与列表页
+//! 都由完整主题入口提供遮罩、居中与动作组，复制命名框与列表页
 //! `route_seam::mine_period_tables` 共用同一个绘制函数
-//! `render::period_edit::draw_period_copy_dialog`), 挡板点击与 Esc 等价取消
+//! `render::period_edit::show_period_copy_dialog`，挡板点击与 Esc 等价取消
 //! (Esc 优先级已在 main.rs::dismiss_period_edit_dialog_on_back 排在
 //! handle_subpage_esc 之前, 不会连带退出整页)。
 //! 第 5 步新增: 分享图标改为页内两项面板(PeriodTableShareSheet.kt 对位),
@@ -21,9 +20,10 @@
 //! 保存/删除/复制三弹窗同一优先级, 只关面板不退出整页
 //! (`main.rs::dismiss_period_edit_dialog_on_back`)。
 use crate::ShellApp;
+use sleepy_app::render::dialog_shell::{current_dialog_theme, with_dialog_theme, DialogTheme};
 use sleepy_app::render::period_edit::{
-    draw_period_copy_dialog, draw_period_delete_dialog, draw_period_edit_page,
-    draw_period_preview_dialog, PendingShareExport, PeriodEditAction,
+    draw_period_edit_page, show_period_copy_dialog, show_period_delete_dialog,
+    show_period_preview_dialog, PendingShareExport, PeriodEditAction,
 };
 use sleepy_app::render::sheet_shell;
 use sleepy_app::render::strings::{resolve_string, resolve_string_locale};
@@ -31,8 +31,6 @@ use sleepy_app::render::theme::EguiOsTheme;
 use sleepy_app::theme::mode::resolve_theme;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_core::prefs::store::UiStyle;
-
-use super::dialog_shell::{content_width, frame};
 
 pub(crate) fn paint(
     app: &mut ShellApp,
@@ -87,9 +85,21 @@ pub(crate) fn paint(
     if request_copy {
         app.period_edit_request_copy();
     }
-    paint_save_preview_modal(app, ui, scheme);
-    paint_delete_confirm_modal(app, ui, scheme);
-    paint_copy_dialog_modal(app, ui, scheme);
+    let ctx = ui.ctx().clone();
+    let theme = current_dialog_theme(&ctx).unwrap_or_else(|| DialogTheme {
+        style: if ui_style == UiStyle::LiquidGlass {
+            sleepy_app::shell::nav::UiStyle::LiquidGlass
+        } else {
+            sleepy_app::shell::nav::UiStyle::Classic
+        },
+        dark: resolve_theme(app.repo.prefs(), &EguiOsTheme(ctx.system_theme())),
+        tier: app.glass_tier,
+    });
+    with_dialog_theme(&ctx, theme, || {
+        paint_save_preview_modal(app, ui, scheme, theme);
+        paint_delete_confirm_modal(app, ui, scheme, theme);
+        paint_copy_dialog_modal(app, ui, scheme, theme);
+    });
     paint_share_sheet_modal(app, ui, scheme);
 }
 
@@ -144,8 +154,13 @@ fn icon_button(
 
 /// 保存前预览弹窗(:366-436)。`pending` 双槽都非空才显示, 确认/取消通过
 /// main.rs 的 `period_edit_confirm_save`/`period_edit_cancel_save` 落库或清槽;
-/// 挡板点击与 Esc 未命中按钮时一律按 `should_close()` 归为取消。
-fn paint_save_preview_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+/// 完整入口将挡板点击与 Esc 归为取消。
+fn paint_save_preview_modal(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+) {
     let Some(state) = app.period_edit.as_ref() else {
         return;
     };
@@ -159,28 +174,30 @@ fn paint_save_preview_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &Wake
         .iter()
         .filter(|t| t.period_table_id == Some(period_id))
         .count();
-    let width = content_width(ui);
-    let modal = egui::Modal::new(egui::Id::unique("period_edit_save_preview"))
-        .frame(frame(scheme))
-        .show(ui.ctx(), |ui| {
-            ui.set_width(width);
-            draw_period_preview_dialog(ui, scheme, bound_count, &preview)
-        });
-    match modal.inner {
+    let action = show_period_preview_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        egui::Id::unique("period_edit_save_preview"),
+        bound_count,
+        &preview,
+    );
+    match action {
         Some(PeriodEditAction::ConfirmSave) => app.period_edit_confirm_save(),
         Some(PeriodEditAction::CancelSave) => app.period_edit_cancel_save(),
-        _ => {
-            if modal.should_close() {
-                app.period_edit_cancel_save();
-            }
-        }
+        _ => {}
     }
 }
 
 /// 删除确认弹窗(:439-478)。`show_delete_confirm` 为真才显示; 确认走
 /// `period_edit_confirm_delete`(带绑定删除, 共享作息先冻结进各绑定课表),
 /// 取消/挡板/Esc 走 `period_edit_cancel_delete`。
-fn paint_delete_confirm_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+fn paint_delete_confirm_modal(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+) {
     let Some(state) = app.period_edit.as_ref() else {
         return;
     };
@@ -190,21 +207,19 @@ fn paint_delete_confirm_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &Wa
     let table = state.table.clone();
     let unsaved_new = state.unsaved_new;
     let tables = app.repo.get_all_tables();
-    let width = content_width(ui);
-    let modal = egui::Modal::new(egui::Id::unique("period_edit_delete_confirm"))
-        .frame(frame(scheme))
-        .show(ui.ctx(), |ui| {
-            ui.set_width(width);
-            draw_period_delete_dialog(ui, &table, &tables, unsaved_new)
-        });
-    match modal.inner {
+    let action = show_period_delete_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        egui::Id::unique("period_edit_delete_confirm"),
+        &table,
+        &tables,
+        unsaved_new,
+    );
+    match action {
         Some(PeriodEditAction::ConfirmDelete) => app.period_edit_confirm_delete(),
         Some(PeriodEditAction::CancelDelete) => app.period_edit_cancel_delete(),
-        _ => {
-            if modal.should_close() {
-                app.period_edit_cancel_delete();
-            }
-        }
+        _ => {}
     }
 }
 
@@ -212,7 +227,12 @@ fn paint_delete_confirm_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &Wa
 /// 为真才显示; 名字编辑直接在弹窗闭包内写 `state.copy_name`(避免再绕一圈
 /// action), 确认/取消走 main.rs 的 `period_edit_confirm_copy`/
 /// `period_edit_cancel_copy`。
-fn paint_copy_dialog_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+fn paint_copy_dialog_modal(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+) {
     let Some(state) = app.period_edit.as_ref() else {
         return;
     };
@@ -223,24 +243,23 @@ fn paint_copy_dialog_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeU
     let mut name = state.copy_name.clone();
     let tables = app.repo.get_all_tables();
     let periods = app.repo.get_all_period_tables();
-    let width = content_width(ui);
-    let modal = egui::Modal::new(egui::Id::unique("period_edit_copy_dialog"))
-        .frame(frame(scheme))
-        .show(ui.ctx(), |ui| {
-            ui.set_width(width);
-            draw_period_copy_dialog(ui, scheme, &mut name, &source, &tables, &periods)
-        });
+    let action = show_period_copy_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        egui::Id::unique("period_edit_copy_dialog"),
+        &mut name,
+        &source,
+        &tables,
+        &periods,
+    );
     if let Some(state) = app.period_edit.as_mut() {
         state.copy_name = name;
     }
-    match modal.inner {
+    match action {
         Some(PeriodEditAction::ConfirmCopy) => app.period_edit_confirm_copy(),
         Some(PeriodEditAction::CancelCopy) => app.period_edit_cancel_copy(),
-        _ => {
-            if modal.should_close() {
-                app.period_edit_cancel_copy();
-            }
-        }
+        _ => {}
     }
 }
 

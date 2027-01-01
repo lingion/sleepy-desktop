@@ -54,8 +54,18 @@ const GLASS_BUTTON_PAD: i8 = 16;
 #[derive(Clone, Copy)]
 enum GlassShellKind {
     Alert,
+    AlertWithTitleGap(f32),
     /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
     Picker,
+}
+
+impl GlassShellKind {
+    fn title_gap(self, default: f32) -> f32 {
+        match self {
+            Self::AlertWithTitleGap(gap) => gap,
+            Self::Alert | Self::Picker => default,
+        }
+    }
 }
 
 /// `GlassOverlays.kt:19-20` `NativeLightModalDimAmount`/`NativeDarkModalDimAmount`。
@@ -148,6 +158,29 @@ pub fn themed_dialog<B, R>(
         body,
         buttons,
         GlassShellKind::Alert,
+    )
+}
+
+/// 作息弹窗的标题间距由调用方指定，其余外壳和材质沿用默认入口。
+pub fn themed_dialog_with_title_gap<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    title_gap: f32,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::AlertWithTitleGap(title_gap),
     )
 }
 
@@ -439,6 +472,7 @@ fn classic_shell(
     scheme: &WakeUpColorScheme,
     dialog_id: &str,
     title: &str,
+    title_gap: f32,
     body: impl FnOnce(&mut egui::Ui, f32),
     buttons: impl FnOnce(&mut egui::Ui, f32),
 ) -> egui::Response {
@@ -465,7 +499,7 @@ fn classic_shell(
                     let mut title_format = text_format(TypeToken::HeadlineSmall);
                     title_format.color = scheme.on_surface;
                     styled_label(ui, title, title_format);
-                    ui.add_space(CLASSIC_TITLE_BOTTOM_DP);
+                    ui.add_space(title_gap);
                     let scroll_out = ScrollArea::vertical()
                         .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
                         .auto_shrink([false, true])
@@ -593,7 +627,7 @@ fn glass_shell(
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
     let (maximum, content_margin) = match kind {
-        GlassShellKind::Alert => (
+        GlassShellKind::Alert | GlassShellKind::AlertWithTitleGap(_) => (
             GLASS_MAX_WIDTH_DP,
             Margin {
                 left: GLASS_CONTENT_PAD_LEFT_RIGHT,
@@ -660,9 +694,9 @@ fn glass_shell(
                     Frame::new().inner_margin(content_margin).show(ui, |ui| {
                         ui.set_width(content_width);
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        if matches!(kind, GlassShellKind::Alert) {
+                        if !matches!(kind, GlassShellKind::Picker) {
                             glass_title_label(ui, title, scheme.on_surface);
-                            ui.add_space(GLASS_TITLE_BODY_GAP_DP);
+                            ui.add_space(kind.title_gap(GLASS_TITLE_BODY_GAP_DP));
                         }
                         let scroll_out = ScrollArea::vertical()
                             .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
@@ -796,7 +830,15 @@ fn dialog_shell_geometry(
             scrim_layer,
             kind,
         ),
-        UiStyle::Classic => classic_shell(ctx, scheme, dialog_id, title, body, buttons),
+        UiStyle::Classic => classic_shell(
+            ctx,
+            scheme,
+            dialog_id,
+            title,
+            kind.title_gap(CLASSIC_TITLE_BOTTOM_DP),
+            body,
+            buttons,
+        ),
     };
     // egui 在 Area 被按下/拖拽时会把它提到同 `Order` 内的最上层
     // (egui-0.38.1 `containers/area.rs:611-615`)——挡板和面板是两个同为
