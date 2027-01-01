@@ -70,12 +70,33 @@ fn painted_texts(shapes: &[ClippedShape]) -> Vec<String> {
 }
 
 fn text_rect(shapes: &[ClippedShape], text: &str) -> Option<Rect> {
-    shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.job.text == text => {
-            Some(t.galley.rect.translate(t.pos.to_vec2()))
+    let pieces: Vec<(String, Rect)> = shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Text(t) => Some((
+                t.galley.job.text.clone(),
+                t.galley.rect.translate(t.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect();
+    for start in 0..pieces.len() {
+        let mut joined = String::new();
+        let mut bounds: Option<Rect> = None;
+        for (piece, rect) in &pieces[start..] {
+            joined.push_str(piece);
+            if !text.starts_with(&joined) {
+                break;
+            }
+            if !piece.is_empty() {
+                bounds = Some(bounds.map_or(*rect, |b| b.union(*rect)));
+            }
+            if joined == text {
+                return bounds;
+            }
         }
-        _ => None,
-    })
+    }
+    None
 }
 
 #[test]
@@ -100,7 +121,7 @@ fn mode_nav_and_material_labels_are_painted_in_both_styles() {
         expected.extend(dock_theme_options().iter().map(|o| resolve_string(o.label)));
         for text in expected {
             assert!(
-                painted.contains(&text),
+                text_rect(&shapes, &text).is_some(),
                 "liquid_glass={} 缺少 {text}: {painted:?}",
                 style.liquid_glass
             );
