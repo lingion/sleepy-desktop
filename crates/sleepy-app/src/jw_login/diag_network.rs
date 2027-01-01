@@ -33,7 +33,10 @@ pub const DIAG_NETWORK_INSTALL_JS: &str = r#"(function(){
   var MAX_ROWS = 500, MAX_BODY = 512 * 1024;
   function trim(v){ v = v == null ? '' : String(v); return v.length > MAX_BODY ? v.slice(0, MAX_BODY) + '\n[truncated]' : v; }
   function headers(h){ var o={}; try { h && h.forEach(function(v,k){o[k]=v;}); } catch(e) {} return o; }
-  function push(x){ x.ts = Date.now(); rows.push(x); if(rows.length > MAX_ROWS) rows.shift(); }
+  var documentId=String(Date.now())+'-'+String(Math.random()), sequence=0;
+  function post(value){try{window.ipc.postMessage(JSON.stringify({sleepyNetwork:value}));}catch(e){}}
+  post({kind:'open',document:documentId});
+  function push(x){ x.ts = Date.now(); rows.push(x); if(rows.length > MAX_ROWS) rows.shift(); post({kind:'request',document:documentId,sequence:++sequence,record:x}); }
   function instrument(win){
     try {
       if (!win || win.__sleepyDiagNetworkFramed) return;
@@ -85,5 +88,123 @@ mod tests {
     fn instruments_both_fetch_and_xhr() {
         assert!(DIAG_NETWORK_INSTALL_JS.contains("win.fetch = function"));
         assert!(DIAG_NETWORK_INSTALL_JS.contains("NX.prototype.send = function"));
+    }
+}
+
+/// wry 没有 shouldInterceptRequest；这里只记录页面真实 fetch/XHR 的观察结果。
+/// 不提供 Mock 或逐请求拦截能力，不把注入监听冒充原生拦截器。
+#[derive(Clone)]
+pub enum NetworkEvent {
+    Open {
+        document: String,
+    },
+    Request {
+        document: String,
+        sequence: u64,
+        record: serde_json::Value,
+    },
+}
+
+pub fn parse_network_ipc(raw: &str) -> Option<NetworkEvent> {
+    let root = super::live_diagnostics::callback_json(raw)?;
+    let value = root.get("sleepyNetwork")?;
+    let document = value.get("document")?.as_str()?.to_owned();
+    if document.is_empty() || document.len() > 200 {
+        return None;
+    }
+    match value.get("kind")?.as_str()? {
+        "open" => Some(NetworkEvent::Open { document }),
+        "request" => Some(NetworkEvent::Request {
+            document,
+            sequence: value.get("sequence")?.as_u64()?,
+            record: value.get("record")?.clone(),
+        }),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct PassiveNetwork {
+    document: Option<String>,
+    sequence: u64,
+    records: std::collections::VecDeque<serde_json::Value>,
+}
+
+impl PassiveNetwork {
+    pub fn accept(&mut self, event: NetworkEvent) {
+        match event {
+            NetworkEvent::Open { document } => {
+                self.document = Some(document);
+                self.sequence = 0;
+            }
+            NetworkEvent::Request {
+                document,
+                sequence,
+                record,
+            } if self.document.as_deref() == Some(&document) && sequence > self.sequence => {
+                self.sequence = sequence;
+                self.records.push_back(record);
+                while self.records.len() > 500 {
+                    self.records.pop_front();
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn record_navigation(&mut self, url: &str) {
+        self.records.push_back(
+            serde_json::json!({"method":"OTHER","url":url,"status":-1,"isMainFrame":true}),
+        );
+        while self.records.len() > 500 {
+            self.records.pop_front();
+        }
+    }
+    pub fn navigate(&mut self) {
+        self.document = None;
+        self.sequence = 0;
+    }
+    pub fn drain_to<F: Fn() -> i64>(
+        &mut self,
+        session: &mut crate::screens::import::diag_dump::DiagSession<F>,
+    ) {
+        use crate::screens::import::diag_dump::{redact_json_secrets, RequestRecord};
+        for record in self.records.drain(..) {
+            let method = record
+                .get("method")
+                .and_then(|v| v.as_str())
+                .unwrap_or("GET");
+            let method = match method {
+                "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS" | "PATCH" => method,
+                _ => "OTHER",
+            };
+            // 请求日志只留 origin；查询、路径、请求头和正文只允许出现在脱敏后的主动导出数据里。
+            let origin = record
+                .get("url")
+                .and_then(|v| v.as_str())
+                .and_then(|u| reqwest::Url::parse(u).ok())
+                .map(|u| u.origin().ascii_serialization())
+                .unwrap_or_else(|| "(unknown origin)".into());
+            session.record_request(RequestRecord {
+                method: Some(method.into()),
+                url: origin,
+                status: record
+                    .get("status")
+                    .and_then(|v| v.as_i64())
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(-1),
+                mime: None,
+                request_headers: None,
+                response_headers: None,
+                is_redirect: record
+                    .get("redirected")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                is_main_frame: record
+                    .get("isMainFrame")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            });
+            session.record_js_network(&redact_json_secrets(&record.to_string()));
+        }
     }
 }

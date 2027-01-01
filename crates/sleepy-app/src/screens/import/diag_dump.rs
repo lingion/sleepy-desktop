@@ -696,6 +696,10 @@ pub fn redact_json_secrets(json: &str) -> String {
     } else if let Some(entries) = android_object(trimmed) {
         return redact_object_entries(&entries).java_to_string();
     }
+    // 畸形 JSON 不能再次走回 redactJsonSecrets，避免页面记录触发无限递归。
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return REDACTED_VALUE.to_owned();
+    }
     redact_embedded_text(json)
 }
 

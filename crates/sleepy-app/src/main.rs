@@ -4149,6 +4149,7 @@ impl eframe::App for ShellApp {
             }
             host.pump();
             host.drain_download_diagnostics(&mut self.diag_session);
+            host.drain_network_diagnostics(&mut self.diag_session);
             live_diagnostic_snapshot = host.take_diagnostic_snapshot();
             if host.diagnostic_pending() {
                 ui.ctx()

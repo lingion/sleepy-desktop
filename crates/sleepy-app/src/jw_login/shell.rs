@@ -322,6 +322,7 @@ impl CaptureControl for LoginCaptureState {
 pub enum LoginShellEvent {
     DiagnosticSnapshot(u64, String),
     DiagnosticReplay(super::live_diagnostics::ReplayResult),
+    PassiveNetwork(super::diag_network::NetworkEvent),
     /// 导航 URL 变化 (doUpdateVisitedHistory / onPageFinished 对位)。
     UrlChanged(String),
     /// 页面开始加载 (onPageStarted 对位, 基线 JwWebViewLoginScreen.kt
@@ -484,8 +485,19 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
         .with_initialization_script(DIAG_NETWORK_INSTALL_JS)
         .with_ipc_handler({
             let events = events.clone();
+            let generation = generation.clone();
+            let created_generation = generation.load(Ordering::SeqCst);
             move |request: wry::http::Request<String>| {
+                if generation.load(Ordering::SeqCst) != created_generation {
+                    return;
+                }
                 let raw = request.into_body();
+                if let Some(network) = super::diag_network::parse_network_ipc(&raw) {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::PassiveNetwork(network));
+                    }
+                    return;
+                }
                 if let Some(replay) = super::live_diagnostics::parse_replay_ipc(&raw) {
                     if let Ok(mut sink) = events.lock() {
                         sink.push(LoginShellEvent::DiagnosticReplay(replay));

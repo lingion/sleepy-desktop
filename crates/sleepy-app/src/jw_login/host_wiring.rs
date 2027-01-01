@@ -152,6 +152,7 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
     diagnostic_session_id: String,
     live_diagnostics: super::live_diagnostics::LiveDiagnostics,
+    passive_network: super::diag_network::PassiveNetwork,
     native_downloads: super::cookies::NativeDownloadQueue,
     native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
     download_stages: VecDeque<&'static str>,
@@ -323,6 +324,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 uuid::Uuid::new_v4()
             ),
             live_diagnostics: super::live_diagnostics::LiveDiagnostics::default(),
+            passive_network: super::diag_network::PassiveNetwork::default(),
             native_downloads: super::cookies::NativeDownloadQueue::default(),
             native_download_capture: VecDeque::new(),
             download_stages: VecDeque::new(),
@@ -578,6 +580,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         };
         let mut scripts = Vec::new();
         for event in &drained {
+            if let LoginShellEvent::PassiveNetwork(network) = event {
+                self.passive_network.accept(network.clone());
+            }
             if let LoginShellEvent::DownloadStarted(url, _) = event {
                 self.start_native_download(url);
             }
@@ -603,8 +608,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     self.session.runtime_mut().set_current_url(url);
                 }
             }
-            if let LoginShellEvent::PageStarted(_) = event {
+            if let LoginShellEvent::PageStarted(url) = event {
                 self.handle_page_started();
+                self.passive_network.record_navigation(url);
             }
             if let LoginShellEvent::FrameSnapshot(raw, generation) = event {
                 self.handle_frame_snapshot(raw, *generation);
@@ -798,6 +804,13 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 后续诊断包接线的有界内存出口；不自动保存文件或输出正文。
     pub fn take_download_capture(&mut self) -> Option<super::cookies::NativeDownloadCapture> {
         self.native_download_capture.pop_front()
+    }
+
+    pub fn drain_network_diagnostics<G: Fn() -> i64>(
+        &mut self,
+        session: &mut crate::screens::import::diag_dump::DiagSession<G>,
+    ) {
+        self.passive_network.drain_to(session);
     }
 
     pub fn drain_download_diagnostics<G: Fn() -> i64>(
@@ -1038,6 +1051,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 选择框打开时收到 `PageStarted` 仍保持打开), 也不碰 `frame_host`
     /// 整帧抓取重试状态机——安卓 `cancelCapture` 本就不涉及它。
     fn handle_page_started(&mut self) {
+        self.passive_network.navigate();
         self.cancel_diagnostics();
         self.session.runtime_mut().cancel_capture();
         self.sg_document_used = false;
