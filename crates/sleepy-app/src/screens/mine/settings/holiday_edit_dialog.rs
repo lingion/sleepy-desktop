@@ -41,6 +41,7 @@
 use chrono::NaiveDate;
 use egui::Color32;
 
+use crate::host::prefs_bridge::to_core_ui_style;
 use crate::render::date_time_pickers::{
     paint_date_dialog, paint_date_field, DatePickerOutcome, DatePickerState,
 };
@@ -581,7 +582,7 @@ pub fn paint_holiday_edit_dialog(
                     ui,
                     scheme,
                     &mut p.picker,
-                    ui_style,
+                    to_core_ui_style(ui_style),
                     settings_style.glass_host_present,
                     &|_| true,
                 );
