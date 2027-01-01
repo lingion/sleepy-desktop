@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn g096_action_scope_excludes_body_and_restores_parent_theme() {
         let ctx = app_ctx();
-        let _ = ctx.run_ui(base_input(900.0, 700.0), |ui| {
+        let mut output = ctx.run_ui(base_input(900.0, 700.0), |ui| {
             assert!(!glass_actions_active(ui));
             dialog_shell(
                 ui.ctx(),
@@ -805,6 +805,7 @@ mod tests {
             );
             assert!(current_dialog_theme(ui.ctx()).is_none());
         });
+        output.textures_delta.clear();
     }
 
     fn scheme() -> WakeUpColorScheme {

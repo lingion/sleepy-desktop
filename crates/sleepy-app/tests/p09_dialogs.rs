@@ -4,6 +4,14 @@ use sleepy_app::render::dialog_shell::dialog_shell;
 use sleepy_app::shell::nav::UiStyle;
 use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
 
+// Shape-only assertions intentionally discard texture work; screenshot scenes
+// keep and merge every delta in the golden harness instead.
+fn run(ctx: &Context, raw: RawInput, draw: impl FnMut(&mut egui::Ui)) -> egui::FullOutput {
+    let mut output = ctx.run_ui(raw, draw);
+    output.textures_delta.clear();
+    output
+}
+
 fn context() -> Context {
     let ctx = Context::default();
     install_fonts(&ctx);
@@ -21,7 +29,7 @@ fn input(time: f64) -> RawInput {
 
 fn paint(ctx: &Context, raw: RawInput, style: UiStyle, confirm: &str) -> egui::FullOutput {
     let scheme = light_scheme();
-    ctx.run_ui(raw, |ui| {
+    run(&ctx, raw, |ui| {
         dialog_shell(
             ui.ctx(),
             &scheme,
@@ -91,7 +99,7 @@ fn g114_date_overlay_uses_360_pane_34_corners_and_keeps_window_margins() {
         for frame in 0..5 {
             let mut raw = input(f64::from(frame));
             raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 800.0)));
-            let out = ctx.run_ui(raw, |ui| {
+            let out = run(&ctx, raw, |ui| {
                 show_glass_date_picker(
                     ui.ctx(),
                     &light_scheme(),
@@ -137,7 +145,7 @@ fn g046_table_delete_and_course_save_error_use_scoped_glass_shell() {
         let ctx = context();
         let mut out = None;
         for frame in 0..4 {
-            out = Some(ctx.run_ui(input(f64::from(frame)), |ui| {
+            out = Some(run(&ctx, input(f64::from(frame)), |ui| {
                 with_dialog_theme(
                     &ui.ctx().clone(),
                     DialogTheme {
@@ -209,7 +217,7 @@ fn g102_course_save_uses_shared_glass_geometry_and_classic_keeps_its_shell() {
             destructive: false,
         };
         let draw = |time| {
-            ctx.run_ui(input(time), |ui| {
+            run(&ctx, input(time), |ui| {
                 let dialog_ctx = ui.ctx().clone();
                 with_dialog_theme(
                     &dialog_ctx,
@@ -377,7 +385,7 @@ fn editor_frame(
     editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
 ) -> egui::FullOutput {
     use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
-    ctx.run_ui(input(time), |ui| {
+    run(&ctx, input(time), |ui| {
         let dialog_ctx = ui.ctx().clone();
         with_dialog_theme(
             &dialog_ctx,
@@ -500,7 +508,7 @@ fn g106_time_field_uses_glass_scrim_and_cancel_keeps_original_value() {
     let ctx = context();
     let mut value = "08:30".to_string();
     let draw = |raw: RawInput, value: &mut String, open: bool| {
-        ctx.run_ui(raw, |ui| {
+        run(&ctx, raw, |ui| {
             let dialog_ctx = ui.ctx().clone();
             with_dialog_theme(
                 &dialog_ctx,
