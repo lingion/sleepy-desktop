@@ -1294,40 +1294,25 @@ fn format_card_compact_not_regular_combo_is_same_line_with_gap_4() {
             let desc = resolve_string_locale(format.desc_key(), locale);
             let (mut b, mut n, mut w, mut d) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
             let mut out = ctx.run_ui(measure_input(), |ui| {
-                let mut name_font = text_format(TypeToken::BodySmall).font_id;
-                name_font.family = medium_family();
-                b = ui
-                    .painter()
-                    .layout_no_wrap(
-                        "\u{2022}".to_string(),
-                        text_format(TypeToken::BodySmall).font_id,
-                        Color32::WHITE,
-                    )
-                    .size()
-                    .x;
-                n = ui
-                    .painter()
-                    .layout_no_wrap(name.clone(), name_font.clone(), Color32::WHITE)
-                    .size()
-                    .x;
+                let mut name_format = text_format(TypeToken::BodySmall);
+                name_format.font_id.family = medium_family();
+                let desc_format = text_format(TypeToken::BodySmall);
+                let measure = |text: &str, format: &egui::TextFormat| {
+                    ui.painter()
+                        .layout_job(egui::text::LayoutJob::single_section(
+                            text.to_owned(),
+                            format.clone(),
+                        ))
+                        .size()
+                        .x
+                };
+                b = measure("\u{2022}", &desc_format);
+                n = measure(&name, &name_format);
                 w = name
                     .split(' ')
-                    .map(|word| {
-                        ui.painter()
-                            .layout_no_wrap(word.to_string(), name_font.clone(), Color32::WHITE)
-                            .size()
-                            .x
-                    })
+                    .map(|word| measure(word, &name_format))
                     .fold(0.0_f32, f32::max);
-                let desc_no_wrap = ui
-                    .painter()
-                    .layout_no_wrap(
-                        desc.clone(),
-                        text_format(TypeToken::BodySmall).font_id,
-                        Color32::WHITE,
-                    )
-                    .size()
-                    .x;
+                let desc_no_wrap = measure(&desc, &desc_format);
                 let body_small_size = text_format(TypeToken::BodySmall).font_id.size;
                 d = desc_no_wrap.min(body_small_size * 4.0);
             });
@@ -1427,6 +1412,12 @@ fn format_card_compact_not_regular_combo_is_same_line_with_gap_4() {
         })
         .1;
     let same_line = name_rect.top() < desc_rect.bottom() && desc_rect.top() < name_rect.bottom();
+    let name_rows = text_shapes(&shapes)
+        .into_iter()
+        .find(|(text, ..)| *text == name)
+        .expect("compact 名称应有绘字记录")
+        .3;
+    assert_eq!(name_rows, 1, "compact 名称列应能放下带字距的完整名称");
     assert!(
         same_line,
         "组合 width={width} format={:?} locale={locale} 应同行, 实际 name={name_rect:?} desc={desc_rect:?}",

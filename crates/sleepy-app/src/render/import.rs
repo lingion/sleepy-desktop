@@ -1198,27 +1198,32 @@ fn paint_format_row(
 ) -> Option<crate::screens::import::format_card::ImportFormat> {
     let name = crate::render::strings::resolve_string(format.name_key());
     let desc = crate::render::strings::resolve_string(format.desc_key());
-    let bullet_w = measure_text_no_wrap(ui, "\u{2022}", TypeToken::BodySmall);
     let width = ui.available_width();
 
-    let mut name_font = text_format(TypeToken::BodySmall).font_id;
-    name_font.family = medium_family();
-    let name_w = ui
-        .painter()
-        .layout_no_wrap(name.clone(), name_font.clone(), Color32::WHITE)
-        .size()
-        .x;
+    let mut name_format = text_format(TypeToken::BodySmall);
+    name_format.font_id.family = medium_family();
+    name_format.color = scheme.on_surface;
+    let mut desc_format = text_format(TypeToken::BodySmall);
+    desc_format.color = scheme.on_surface_variant;
+    // Android 用同一 TextStyle 测量和绘字。这里只传 FontId 会丢掉字距,
+    // compact 名称列因而比实际文字窄, 名称被迫换行并留下额外空白。
+    let measure = |text: &str, format: &egui::TextFormat| {
+        ui.painter()
+            .layout_job(egui::text::LayoutJob::single_section(
+                text.to_owned(),
+                format.clone(),
+            ))
+            .size()
+            .x
+    };
+    let bullet_w = measure("\u{2022}", &desc_format);
+    let name_w = measure(&name, &name_format);
     let longest_word_w = name
         .split(' ')
-        .map(|w| {
-            ui.painter()
-                .layout_no_wrap(w.to_string(), name_font.clone(), Color32::WHITE)
-                .size()
-                .x
-        })
+        .map(|word| measure(word, &name_format))
         .fold(0.0_f32, f32::max);
-    let desc_no_wrap_w = measure_text_no_wrap(ui, &desc, TypeToken::BodySmall);
-    let body_small_size = text_format(TypeToken::BodySmall).font_id.size;
+    let desc_no_wrap_w = measure(&desc, &desc_format);
+    let body_small_size = desc_format.font_id.size;
     let desc_w = desc_no_wrap_w.min(body_small_size * 4.0);
 
     let regular_name_w =
@@ -1234,12 +1239,6 @@ fn paint_format_row(
             egui::vec2(FORMAT_ROW_BUTTON, FORMAT_ROW_BUTTON),
         )
     };
-
-    let mut name_format = text_format(TypeToken::BodySmall);
-    name_format.font_id.family = medium_family();
-    name_format.color = scheme.on_surface;
-    let mut desc_format = text_format(TypeToken::BodySmall);
-    desc_format.color = scheme.on_surface_variant;
 
     // 先用一个零尺寸探针算行高(galley 排版不依赖 allocate 的矩形坐标,
     // 只依赖 wrap.max_width), 再按行高分配矩形并画面。
