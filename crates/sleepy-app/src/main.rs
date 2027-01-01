@@ -858,7 +858,6 @@ struct ShellApp {
     /// keys 等价); 每帧比较, 不同才重算, 今日页来源不读它。
     detail_schedule_inputs: Option<route_seam::schedule_page::ScheduleDetailInputs>,
     color_cache: CourseColorCache,
-    display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
     // P3-3 + host-runtime 义务 14: Segmented 行选中态(key→选项key)。
     // 初值从 prefs 播种(read_segmented, 基线 remember getGridSubInfo/
@@ -1383,7 +1382,6 @@ impl ShellApp {
             detail_from_today: false,
             detail_schedule_inputs: None,
             color_cache: CourseColorCache::new(),
-            display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
             display_segments: HashMap::new(),
             general_high_refresh,
@@ -8844,6 +8842,45 @@ impl ShellApp {
         }
     }
 
+    fn paint_prefs_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        row_key: &str,
+        show_top_separator: bool,
+    ) {
+        use sleepy_app::screens::mine::settings::display::{
+            toggle_refreshes_widgets, toggle_subtitle,
+        };
+        let Some(mut on) = sleepy_app::host::prefs_bridge::read_toggle(self.repo.prefs(), row_key)
+        else {
+            return;
+        };
+        let subtitle = toggle_subtitle(row_key).map(resolve_string);
+        if !sleepy_app::render::settings::show_setting_switch_row(
+            ui,
+            scheme,
+            settings_style,
+            &resolve_string(row_key),
+            subtitle.as_deref(),
+            show_top_separator,
+            &mut on,
+        ) {
+            return;
+        }
+        if sleepy_app::host::prefs_bridge::write_toggle(self.repo.prefs_mut(), row_key, on) {
+            self.repo
+                .prefs()
+                .store()
+                .persist()
+                .expect("prefs persist failed");
+            if toggle_refreshes_widgets(row_key) {
+                self.pipeline.request_widgets_refresh();
+            }
+        }
+    }
+
     fn paint_display_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -8853,33 +8890,13 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
-                if row.key == "settings_week_two_column" {
-                    let mut on = self.repo.prefs().is_week_two_column();
-                    if ui.checkbox(&mut on, resolve_string(row.key)).changed() {
-                        self.repo.prefs_mut().set_week_two_column(on);
-                        self.repo
-                            .prefs()
-                            .store()
-                            .persist()
-                            .expect("prefs persist failed");
-                    }
-                    return;
-                }
-                let on = self
-                    .display_toggles
-                    .entry(row.key.to_owned())
-                    .or_insert(false);
-                ui.horizontal(|ui| {
-                    styled_label(
-                        ui,
-                        &resolve_string(row.key),
-                        TypeToken::BodyMedium,
-                        scheme.on_surface,
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(on, "");
-                    });
-                });
+                self.paint_prefs_toggle(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                    row.show_top_separator,
+                );
             }
             DisplayRowKind::Segmented { options } => {
                 // host-runtime 义务 14: 初值从 prefs 播种(基线
@@ -9004,21 +9021,13 @@ impl ShellApp {
         for row in rows {
             match row.kind {
                 CommonRowKind::Toggle => {
-                    let on = self
-                        .display_toggles
-                        .entry(row.key.to_owned())
-                        .or_insert(false);
-                    ui.horizontal(|ui| {
-                        styled_label(
-                            ui,
-                            &resolve_string(row.key),
-                            TypeToken::BodyMedium,
-                            scheme.on_surface,
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(on, "");
-                        });
-                    });
+                    self.paint_prefs_toggle(
+                        ui,
+                        scheme,
+                        settings_style,
+                        row.key,
+                        row.show_top_separator,
+                    );
                 }
                 _ => {
                     show_settings_row(
@@ -10012,6 +10021,129 @@ mod segmented_fix {
             }),
             "重启后选中态必须由 prefs 恢复"
         );
+    }
+
+    fn paint_display_toggle(
+        app: &mut ShellApp,
+        ui: &mut egui::Ui,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+        key: &'static str,
+    ) {
+        let row = sleepy_app::screens::mine::settings::display::DisplayRow {
+            key,
+            kind: sleepy_app::screens::mine::settings::display::DisplayRowKind::Toggle,
+            show_top_separator: false,
+        };
+        app.paint_display_row(ui, scheme, style, &row);
+    }
+
+    fn paint_common_toggle(
+        app: &mut ShellApp,
+        ui: &mut egui::Ui,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+        key: &'static str,
+    ) {
+        let rows = [sleepy_app::screens::mine::settings::display::CommonRow {
+            key,
+            kind: sleepy_app::screens::mine::settings::display::CommonRowKind::Toggle,
+            show_top_separator: false,
+        }];
+        app.paint_common_rows(ui, scheme, style, &rows);
+    }
+
+    #[test]
+    fn toggle_click_writes_through_to_prefs_and_survives_restart() {
+        // 玻璃下整行可点: 点标题文字即切换, 写穿 typed setter + 显式落盘;
+        // 新 ShellApp(同 prefs)首帧仍见新值; 刷新小组件请求按 refreshWidgets 名单计数。
+        use sleepy_app::host::prefs_bridge::read_toggle;
+        type PaintToggle = fn(
+            &mut ShellApp,
+            &mut egui::Ui,
+            &sleepy_app::theme::palette::WakeUpColorScheme,
+            sleepy_app::screens::mine::settings::layout::SettingsStyle,
+            &'static str,
+        );
+        let cases: [(&'static str, PaintToggle, usize); 3] = [
+            ("settings_week_hide_empty", paint_display_toggle, 0),
+            ("settings_grid_show_separators", paint_display_toggle, 1),
+            ("settings_appearance_header_date", paint_common_toggle, 1),
+        ];
+        for (key, paint, refresh_delta) in cases {
+            let ctx = app_ctx();
+            let scheme = sleepy_app::theme::palette::light_scheme();
+            let base = RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(600.0, 400.0),
+                )),
+                ..Default::default()
+            };
+            let data = TestDataDir::new();
+            let mut app = ShellApp::new(
+                AppPrefs::new(JsonFilePrefs::in_memory()),
+                Some(PipelineTier::Full),
+                Some(data.paths()),
+            )
+            .unwrap();
+            let style = app.settings_style(UiStyle::LiquidGlass);
+            let before = read_toggle(app.repo.prefs(), key).expect("开关键必须可读");
+            let title = resolve_string(key);
+            let mut first = ctx.run_ui(base.clone(), |ui| paint(&mut app, ui, &scheme, style, key));
+            first.textures_delta.clear();
+            let center = first
+                .shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    Shape::Text(t) if t.galley.job.text == title => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .expect("开关标题");
+            let click = RawInput {
+                events: vec![
+                    egui::Event::PointerMoved(center),
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::default(),
+                    },
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::default(),
+                    },
+                ],
+                ..base.clone()
+            };
+            let requests_before = app.pipeline.refresh_widgets_requests();
+            let mut second = ctx.run_ui(click, |ui| paint(&mut app, ui, &scheme, style, key));
+            second.textures_delta.clear();
+            assert_eq!(
+                read_toggle(app.repo.prefs(), key),
+                Some(!before),
+                "{key} 点击必须写穿 prefs"
+            );
+            assert_eq!(
+                app.pipeline.refresh_widgets_requests() - requests_before,
+                refresh_delta,
+                "{key} 刷新小组件请求增量"
+            );
+            let conn = sleepy_core::db::open_memory().unwrap();
+            let restarted = ShellApp::with_repo(
+                sleepy_app::host::repo::Repo::new(conn, app.repo.into_prefs(), repo_now_ms),
+                None,
+            );
+            assert_eq!(
+                read_toggle(restarted.repo.prefs(), key),
+                Some(!before),
+                "{key} 重启后必须由 prefs 恢复"
+            );
+        }
     }
 }
 

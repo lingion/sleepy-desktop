@@ -1,6 +1,8 @@
 //! Display settings controls consume the frozen Android models and typed preferences.
 use crate::ShellApp;
-use sleepy_app::screens::mine::settings::display::{common_rows, grid_rows, week_rows};
+use sleepy_app::screens::mine::settings::display::{
+    common_rows, grid_rows, week_rows, CommonRowKind,
+};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 
@@ -38,6 +40,10 @@ pub(crate) fn paint(
                     .expect("prefs persist failed");
             }
             ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
+        } else if matches!(row.kind, CommonRowKind::Toggle) {
+            sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
+                app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
+            });
         } else {
             app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
         }
@@ -111,9 +117,6 @@ pub(crate) fn paint(
         use sleepy_app::screens::mine::settings::display::holiday_rows;
         let weekend = app.repo.prefs().is_holiday_grey_weekend();
         for row in holiday_rows(weekend) {
-            if row.key == "settings_appearance_workday_visible" {
-                show_settings_footer(ui, scheme, settings_style, "settings_holiday_workday_sub");
-            }
             if row.key == "settings_holiday_style" {
                 show_settings_footer(ui, scheme, settings_style, row.key);
             }
