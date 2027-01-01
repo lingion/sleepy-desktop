@@ -518,3 +518,592 @@ fn attached_nav_backing_blur_vibrancy_tier_reuses_same_shape() {
     assert_eq!(backing.rect_dp.height(), 80.0);
     assert_eq!(backing.fallback.corners, [36.0, 36.0, 0.0, 0.0]);
 }
+
+mod lens_motion {
+    use super::*;
+    use egui::{Color32, Context, Event, PointerButton, RawInput, Shape, ViewportId};
+    use sleepy_app::glass_host::dock_frame::dock_lens_shadow;
+    use sleepy_app::render::nav::motion::LensMotion;
+    use sleepy_app::render::nav::{assemble_dock_frame, show_bottom_nav, DockFrameInput, NavStyle};
+    use sleepy_app::theme::{
+        fonts::install_fonts,
+        palette::{dark_scheme, light_scheme},
+    };
+    use sleepy_glass::material::LiquidGlassGlow;
+    use std::time::Duration;
+
+    #[test]
+    fn lift_uses_android_250ms_spring_and_release_gate_then_stops() {
+        let mut motion = LensMotion::new(0.0);
+        assert!(!motion.needs_frame());
+        motion.advance(0.0, Some(0.0), 30.0, true);
+        assert_eq!(motion.lift(), 0.0, "按下帧不能预支旧帧时间");
+        motion.advance(0.0, Some(0.0), 0.05, true);
+        // 临界阻尼解析值：1 - (1 + omega*t) * exp(-omega*t)。
+        assert!((motion.lift() - 0.357_74).abs() < 0.000_01);
+        motion.advance(0.0, None, 0.0, true);
+        let released = motion.lift();
+        motion.advance(0.0, None, 0.05, true);
+        assert!(motion.lift() > released, "松手后须先升到 LIFT_SNAP");
+        for _ in 0..200 {
+            motion.advance(0.0, None, 0.05, true);
+        }
+        assert_eq!(motion.lift(), 0.0);
+        assert_eq!(motion.position(), 0.0);
+        assert!(!motion.needs_frame());
+    }
+
+    #[test]
+    fn lift_clamps_frame_gaps_and_disabled_animation_finishes_immediately() {
+        let mut a = LensMotion::new(0.0);
+        a.advance(0.0, Some(1.0), 0.0, true);
+        let mut b = a.clone();
+        a.advance(0.0, Some(1.0), 30.0, true);
+        b.advance(0.0, Some(1.0), 0.05, true);
+        assert_eq!(a.lift(), b.lift());
+        assert_eq!(a.position(), b.position());
+        a.advance(1.0, Some(1.0), 0.0, false);
+        assert_eq!(a.lift(), 1.0);
+        assert_eq!(a.position(), 1.0);
+        assert!(!a.needs_frame());
+        a.advance(1.0, None, 0.0, false);
+        assert_eq!(a.lift(), 0.0);
+        assert!(!a.needs_frame());
+    }
+
+    #[test]
+    fn lens_shadow_has_android_alpha_offset_and_independent_blur() {
+        let mut input = DockFrameInput {
+            carrier_rect: Rect::from_min_size(egui::pos2(20.0, 500.0), egui::vec2(378.0, 86.0)),
+            density: 2.0,
+            count: 4,
+            position: 1.0,
+            lift: 0.5,
+            jelly: 0.0,
+            stretch_y: None,
+            glow: LiquidGlassGlow::NONE,
+            scheme: light_scheme(),
+            dark: false,
+            tier: PipelineTier::Full,
+        };
+        for (dark, alpha) in [(false, 22), (true, 44)] {
+            input.dark = dark;
+            let frame = assemble_dock_frame(&input);
+            let shadow = dock_lens_shadow(&input, &frame).unwrap();
+            let origin = sleepy_app::render::nav::lens_carrier_origin_px(
+                &input,
+                frame.layout,
+                frame.lens_rect,
+            );
+            assert_eq!(shadow.fill, Color32::from_black_alpha(alpha));
+            assert_eq!(shadow.blur_width, 8.0);
+            assert_eq!(
+                shadow.rect.top(),
+                input.carrier_rect.top() + origin[1] / 2.0 + 4.0
+            );
+            assert_eq!(shadow.rect.width(), frame.lens_rect.width());
+        }
+        input.lift = 0.0;
+        assert!(dock_lens_shadow(&input, &assemble_dock_frame(&input)).is_none());
+    }
+
+    fn draw(ctx: &Context, frame: usize, events: Vec<Event>) -> egui::FullOutput {
+        draw_themed(ctx, frame, events, false, 1.0)
+    }
+
+    fn draw_themed(
+        ctx: &Context,
+        frame: usize,
+        events: Vec<Event>,
+        dark: bool,
+        opacity: f32,
+    ) -> egui::FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(frame as f64 * 0.05),
+            predicted_dt: 0.05,
+            events,
+            ..Default::default()
+        };
+        let style = NavStyle {
+            scheme: if dark { dark_scheme() } else { light_scheme() },
+            tier: Some(PipelineTier::Full),
+            locale: "zh",
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            // main.rs 通过 ui.set_style 注入主题，不能依赖 Context 的默认深色。
+            ui.visuals_mut().dark_mode = dark;
+            ui.set_opacity(opacity);
+            show_bottom_nav(
+                ui,
+                Rect::from_min_size(egui::pos2(0.0, 500.0), egui::vec2(420.0, 74.0)),
+                NavForm::GlassDock,
+                Tab::Schedule,
+                false,
+                false,
+                &style,
+            );
+        });
+        output.textures_delta.clear();
+        output
+    }
+
+    fn dock_shadow(output: &egui::FullOutput) -> Option<&egui::epaint::RectShape> {
+        let mut shadows = output.shapes.windows(3).filter_map(|shapes| {
+            match (&shapes[0].shape, &shapes[1].shape, &shapes[2].shape) {
+                (Shape::Callback(platter), Shape::Rect(shadow), Shape::Callback(lens))
+                    if platter.rect == lens.rect && shadow.blur_width == 8.0 =>
+                {
+                    Some(shadow)
+                }
+                _ => None,
+            }
+        });
+        let shadow = shadows.next();
+        assert!(
+            shadows.next().is_none(),
+            "镜片两段 callback 之间只能有一份投影"
+        );
+        shadow
+    }
+
+    fn button(pressed: bool) -> Vec<Event> {
+        let pos = egui::pos2(60.0, 542.0);
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    #[test]
+    fn glass_dock_production_press_draws_shadow_between_passes_and_settles() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let _ = draw(&ctx, 0, vec![]);
+        let _ = draw(&ctx, 1, button(true));
+        let middle = draw(&ctx, 2, vec![]);
+        let end = &middle.shapes[middle.shapes.len() - 3..];
+        assert!(matches!(end[0].shape, Shape::Callback(_)));
+        let Shape::Rect(shadow) = &end[1].shape else {
+            panic!("缺少独立镜片阴影")
+        };
+        assert_eq!(shadow.fill, Color32::from_black_alpha(16));
+        assert_eq!(shadow.blur_width, 8.0);
+        assert!(matches!(end[2].shape, Shape::Callback(_)));
+        assert_eq!(dock_shadow(&middle), Some(shadow));
+        let _ = draw(&ctx, 3, button(false));
+        let mut final_frame = draw(&ctx, 4, vec![]);
+        for frame in 5..200 {
+            final_frame = draw(&ctx, frame, vec![]);
+        }
+        assert_eq!(
+            final_frame
+                .shapes
+                .iter()
+                .filter(|s| matches!(s.shape, Shape::Callback(_)))
+                .count(),
+            1
+        );
+        assert!(final_frame.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+    }
+
+    #[test]
+    fn glass_dock_disabled_animation_jumps_to_shadow_terminal_and_stops_repainting() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let _ = draw(&ctx, 0, vec![]);
+        let pressed = draw(&ctx, 1, button(true));
+        let shadow = dock_shadow(&pressed).expect("按下帧缺少镜片独立阴影");
+        assert_eq!(shadow.blur_width, 8.0);
+        assert_eq!(shadow.fill, Color32::from_black_alpha(45));
+        let _ = draw(&ctx, 2, button(false));
+        let mut settled = draw(&ctx, 3, vec![]);
+        for frame in 4..10 {
+            settled = draw(&ctx, frame, vec![]);
+        }
+        assert!(!settled
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Rect(r) if r.blur_width == 8.0)));
+        assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+    }
+
+    #[test]
+    fn glass_dock_shadow_uses_local_theme_and_painter_opacity() {
+        for (dark, terminal_alpha, faded_alpha) in [(false, 45, 23), (true, 89, 45)] {
+            for (opacity, alpha) in [(1.0, terminal_alpha), (0.5, faded_alpha)] {
+                let ctx = Context::default();
+                install_fonts(&ctx);
+                ctx.set_theme(egui::Theme::from_dark_mode(!dark));
+                ctx.all_styles_mut(|style| style.animation_time = 0.0);
+                assert_ne!(ctx.global_style().visuals.dark_mode, dark);
+                let _ = draw_themed(&ctx, 0, vec![], dark, opacity);
+                let pressed = draw_themed(&ctx, 1, button(true), dark, opacity);
+                let shadow = dock_shadow(&pressed).expect("零时长按压必须绘制镜片投影");
+                assert_eq!(shadow.fill, Color32::from_black_alpha(alpha));
+                assert_eq!(shadow.blur_width, 8.0);
+                // 420dp 载体：span=412、pitch=101、lens=109；lift=1 后为 125×70。
+                // 左边为 4+4-12，顶部为 500+12+4-8，再加 8dp 阴影偏移。
+                assert_eq!(
+                    shadow.rect,
+                    Rect::from_min_max(egui::pos2(-4.0, 516.0), egui::pos2(121.0, 586.0))
+                );
+                let released = draw_themed(&ctx, 2, button(false), dark, opacity);
+                assert!(dock_shadow(&released).is_none());
+            }
+        }
+    }
+}
+
+mod icon_motion {
+    use super::*;
+    use egui::{Context, RawInput, Shape, ViewportId};
+    use sleepy_app::render::nav::motion::{
+        animated_icon_shape, fast_out_slow_in, part_transform, IconMotion, IconPhase, PartTransform,
+    };
+    use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
+    use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+    use std::time::Duration;
+
+    #[test]
+    fn icon_keyframes_have_numeric_midpoints_and_exact_150ms_terminals() {
+        assert!((fast_out_slow_in(0.5) - 0.775_561_3).abs() < 0.000_01);
+        let mut page = IconMotion::new(Tab::Today);
+        page.advance(Tab::Schedule, 0.0, true);
+        assert_eq!(page.phase(Tab::Schedule).pulse, 0.0);
+        page.advance(Tab::Schedule, 0.025, true);
+        assert!((page.phase(Tab::Schedule).pulse - 0.5).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.025, true);
+        assert!((page.phase(Tab::Schedule).pulse - 1.0).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.05, true);
+        assert!((page.phase(Tab::Schedule).pulse - 0.224_438_7).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.05, true);
+        assert_eq!(page.phase(Tab::Schedule), IconPhase::default());
+        assert!(!page.needs_frame());
+        for tab in [Tab::Today, Tab::Mine, Tab::Manage] {
+            let mut motion = IconMotion::new(Tab::Schedule);
+            motion.advance(tab, 0.0, true);
+            for _ in 0..3 {
+                motion.advance(tab, 0.025, true);
+            }
+            let middle = motion.phase(tab);
+            if tab == Tab::Manage {
+                assert!(
+                    (middle.spin_rad - std::f32::consts::FRAC_PI_2 * 0.775_561_3).abs() < 0.000_01
+                );
+            } else {
+                assert!((middle.pulse - 0.224_438_7).abs() < 0.000_01);
+            }
+            for _ in 0..3 {
+                motion.advance(tab, 0.025, true);
+            }
+            assert_eq!(motion.phase(tab).pulse, 0.0);
+            assert_eq!(
+                motion.phase(tab).spin_rad,
+                if tab == Tab::Manage {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    0.0
+                }
+            );
+            assert!(!motion.needs_frame());
+        }
+    }
+
+    #[test]
+    fn icon_parts_follow_android_stagger_pop_and_head_pivots() {
+        let half = IconPhase {
+            pulse: 0.5,
+            spin_rad: 0.0,
+        };
+        assert_eq!(
+            part_transform(Tab::Schedule, 0, half),
+            PartTransform::default()
+        );
+        assert!((part_transform(Tab::Schedule, 1, half).scale[0] - 0.68).abs() < 0.000_01);
+        let last = part_transform(Tab::Schedule, 6, half);
+        assert!((last.scale[0] - 0.256_666_7).abs() < 0.000_01);
+        assert!((last.alpha - 0.416_666_7).abs() < 0.000_01);
+        assert!((part_transform(Tab::Today, 1, half).scale[0] - 0.85).abs() < 0.000_01);
+        let head = part_transform(
+            Tab::Mine,
+            0,
+            IconPhase {
+                pulse: 0.875,
+                spin_rad: 0.0,
+            },
+        );
+        assert!((head.rotation_rad.to_degrees() - 15.75).abs() < 0.000_01);
+        assert!((head.translation[0] - 1.05).abs() < 0.000_01);
+        assert_eq!(part_transform(Tab::Mine, 1, half), PartTransform::default());
+        assert!((part_transform(Tab::Manage, 1, half).scale[0] - 1.12).abs() < 0.000_01);
+    }
+
+    #[test]
+    fn icon_mesh_moves_the_head_about_android_pivot_and_keeps_body_stable() {
+        let rect = Rect::from_min_size(egui::pos2(40.0, 80.0), egui::vec2(24.0, 24.0));
+        for density in [1.0, 2.0] {
+            let shape = |pulse| {
+                let Shape::Vec(parts) = animated_icon_shape(
+                    Tab::Mine,
+                    rect,
+                    egui::Color32::BLACK,
+                    IconPhase {
+                        pulse,
+                        spin_rad: 0.0,
+                    },
+                    density,
+                )
+                .unwrap() else {
+                    panic!("缺少人头和身体部件")
+                };
+                parts
+            };
+            let rest = shape(1.0);
+            let moving = shape(0.875);
+            assert_eq!(rest[1], moving[1], "身体不得跟随人头摇摆");
+            let (Shape::Mesh(before), Shape::Mesh(after)) = (&rest[0], &moving[0]) else {
+                panic!("缺少人头网格")
+            };
+            assert!(!before.vertices.is_empty());
+            assert_eq!(before.vertices.len(), after.vertices.len());
+            // NavIconParts.kt:118-120、174：pivot=(12,10)，此相位转 15.75°、右移 1.05。
+            let pivot = egui::pos2(52.0, 90.0);
+            let (sin, cos) = 15.75_f32.to_radians().sin_cos();
+            for (a, b) in before.vertices.iter().zip(&after.vertices) {
+                let v = a.pos - pivot;
+                let expected =
+                    pivot + egui::vec2(v.x * cos - v.y * sin + 1.05, v.x * sin + v.y * cos);
+                assert!((b.pos - expected).length() < 0.000_02);
+            }
+        }
+    }
+
+    #[test]
+    fn icon_cold_start_coalescing_frame_clamp_and_zero_duration_are_stable() {
+        let mut motion = IconMotion::new(Tab::Schedule);
+        motion.advance(Tab::Schedule, 0.05, true);
+        assert!(!motion.needs_frame());
+        motion.advance(Tab::Today, 0.0, true);
+        motion.advance(Tab::Today, 0.025, true);
+        let phase = motion.phase(Tab::Today);
+        motion.advance(Tab::Mine, 0.0, true);
+        motion.advance(Tab::Today, 0.0, true);
+        assert_eq!(motion.phase(Tab::Today), phase, "重选不能重置在飞脉冲");
+        let mut capped = motion.clone();
+        motion.advance(Tab::Today, 30.0, true);
+        capped.advance(Tab::Today, 0.05, true);
+        assert_eq!(motion.phase(Tab::Today), capped.phase(Tab::Today));
+        motion.advance(Tab::Manage, 0.0, false);
+        assert_eq!(
+            motion.phase(Tab::Manage).spin_rad,
+            std::f32::consts::FRAC_PI_2
+        );
+        for tab in [Tab::Schedule, Tab::Today, Tab::Mine] {
+            assert_eq!(motion.phase(tab), IconPhase::default());
+            assert!(animated_icon_shape(
+                tab,
+                Rect::from_min_size(Pos2::ZERO, egui::vec2(24.0, 24.0)),
+                egui::Color32::BLACK,
+                motion.phase(tab),
+                1.0,
+            )
+            .is_none());
+        }
+        assert!(!motion.needs_frame());
+    }
+
+    #[test]
+    fn gear_hold_uses_critical_spring_and_release_freezes_without_repaint() {
+        let mut motion = IconMotion::new(Tab::Schedule);
+        motion.set_pressed(Tab::Manage, true);
+        motion.advance(Tab::Schedule, 0.05, true);
+        let omega_t = 50.0_f64.sqrt() * 0.05;
+        let expected = std::f64::consts::FRAC_PI_6 * (1.0 - (1.0 + omega_t) * (-omega_t).exp());
+        assert!((f64::from(motion.phase(Tab::Manage).spin_rad) - expected).abs() < 0.000_001);
+        assert!(motion.needs_frame());
+        motion.set_pressed(Tab::Manage, false);
+        let stopped = motion.phase(Tab::Manage);
+        for _ in 0..20 {
+            motion.advance(Tab::Schedule, 0.05, true);
+        }
+        assert_eq!(motion.phase(Tab::Manage), stopped);
+        assert!(!motion.needs_frame());
+        motion.set_pressed(Tab::Manage, true);
+        motion.advance(Tab::Schedule, 0.0, false);
+        assert_eq!(
+            motion.phase(Tab::Manage).spin_rad,
+            stopped.spin_rad + std::f32::consts::FRAC_PI_6
+        );
+        assert!(!motion.needs_frame());
+    }
+
+    fn draw(ctx: &Context, form: NavForm, tab: Tab, frame: usize) -> egui::FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(frame as f64 * 0.025),
+            predicted_dt: 0.025,
+            ..Default::default()
+        };
+        let style = NavStyle {
+            scheme: light_scheme(),
+            tier: Some(PipelineTier::Full),
+            locale: "zh",
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.visuals_mut().dark_mode = false;
+            if form == NavForm::Rail {
+                show_rail(
+                    ui,
+                    Rect::from_min_size(Pos2::ZERO, egui::vec2(96.0, 800.0)),
+                    tab,
+                    false,
+                    &style,
+                );
+            } else {
+                show_bottom_nav(
+                    ui,
+                    Rect::from_min_size(egui::pos2(0.0, 600.0), egui::vec2(420.0, 80.0)),
+                    form,
+                    tab,
+                    false,
+                    false,
+                    &style,
+                );
+            }
+        });
+        output.textures_delta.clear();
+        output
+    }
+
+    fn parts(output: &egui::FullOutput) -> usize {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Vec(parts) => Some(parts.len()),
+                _ => None,
+            })
+            .sum()
+    }
+
+    fn visual_shapes(output: &egui::FullOutput) -> Vec<&Shape> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| (!matches!(s.shape, Shape::Callback(_))).then_some(&s.shape))
+            .collect()
+    }
+
+    #[test]
+    fn all_nav_forms_paint_actual_icon_motion_and_stop_requesting_frames() {
+        for form in [
+            NavForm::NavigationBar,
+            NavForm::GlassAttachedNavigationBar,
+            NavForm::PillNavigationBar,
+            NavForm::GlassDock,
+            NavForm::Rail,
+        ] {
+            for target in [Tab::Schedule, Tab::Today, Tab::Manage, Tab::Mine] {
+                let ctx = Context::default();
+                install_fonts(&ctx);
+                let initial = if target == Tab::Schedule {
+                    Tab::Today
+                } else {
+                    Tab::Schedule
+                };
+                assert_eq!(
+                    parts(&draw(&ctx, form, initial, 0)),
+                    0,
+                    "冷启动静置图标不变"
+                );
+                let _ = draw(&ctx, form, target, 1);
+                let middle = draw(&ctx, form, target, 2);
+                let expected = if form == NavForm::Rail && target == Tab::Schedule {
+                    0
+                } else if target == Tab::Schedule {
+                    7
+                } else {
+                    2
+                };
+                assert_eq!(
+                    parts(&middle),
+                    expected,
+                    "{form:?}/{target:?} 必须消费真实部件动效"
+                );
+                let mut settled = draw(&ctx, form, target, 3);
+                let mut settled_frame = 3;
+                let mut trace = Vec::new();
+                // 图标在 150ms 结束，GlassDock 另有 400ms/bounce=.15 的 travel
+                // 弹簧；它按位移和速度收敛，不能以 475ms 的固定截图当作终态。
+                // 其余形态保留原来的第 19 帧期限，Dock 最多等到 1s。
+                let last_frame = if form == NavForm::GlassDock { 40 } else { 19 };
+                for frame in 4..=last_frame {
+                    settled = draw(&ctx, form, target, frame);
+                    settled_frame = frame;
+                    let repaint_delay = settled.viewport_output[&ViewportId::ROOT].repaint_delay;
+                    trace.push((
+                        frame,
+                        frame as f64 * 0.025,
+                        parts(&settled),
+                        repaint_delay,
+                        ctx.repaint_causes(),
+                    ));
+                    if frame >= 19 && repaint_delay > Duration::ZERO {
+                        break;
+                    }
+                }
+                assert_eq!(parts(&settled), if target == Tab::Manage { 2 } else { 0 });
+                assert!(
+                    settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO,
+                    "{form:?}/{target:?} 结束后不得请求重绘：{trace:#?}"
+                );
+                let next = draw(&ctx, form, target, settled_frame + 1);
+                assert!(
+                    next.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO,
+                    "{form:?}/{target:?} 终态下一帧不得重新请求重绘：{trace:#?}"
+                );
+                assert_eq!(
+                    visual_shapes(&settled),
+                    visual_shapes(&next),
+                    "{form:?}/{target:?} 终态不得漂移"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_nav_forms_with_zero_animation_reach_terminal_in_the_selection_frame() {
+        for form in [
+            NavForm::NavigationBar,
+            NavForm::GlassAttachedNavigationBar,
+            NavForm::PillNavigationBar,
+            NavForm::GlassDock,
+            NavForm::Rail,
+        ] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            let _ = draw(&ctx, form, Tab::Schedule, 0);
+            for (frame, tab) in [Tab::Today, Tab::Mine, Tab::Schedule]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(parts(&draw(&ctx, form, tab, frame + 1)), 0);
+            }
+            let terminal = draw(&ctx, form, Tab::Manage, 4);
+            assert_eq!(parts(&terminal), 2, "零时长仍须提交齿轮 90 度终值");
+            let mut settled = draw(&ctx, form, Tab::Manage, 5);
+            for frame in 6..10 {
+                settled = draw(&ctx, form, Tab::Manage, frame);
+            }
+            assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+        }
+    }
+}

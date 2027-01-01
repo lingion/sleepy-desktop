@@ -2,8 +2,8 @@
 //! 表格链 Table1 → kbgrid_table → table1 → table.blacktab → 含"星期一"首个 table;
 //! 行头"第N节"首段解析(G6), (N-M节) 写回 startNode(G1), result[1]=step(G12),
 //! hasTypeFlag 每课复位(G3) 与末尾 token 边界守卫(G4) 按基线保留。
-//! Kotlin 未捕获异常点按基线保留(fix1 F6): 属性分支 size==3 越界读 split[4]
-//! (=IndexOutOfBoundsException)与 "节/" 位于串首 substring(-1,0)
+//! Kotlin 未捕获异常点按基线保留: 属性分支 size==3 越界读 split[4]
+//! (=IndexOutOfBoundsException)、单字周 substring(0,2) 与 "节/" 串首 substring(-1,0)
 //! (=StringIndexOutOfBoundsException)均映射 Err, 由 registry exception 字段
 //! 输出; 整次解析异常终止, 已积累部分课程一并丢弃, 不产残缺课表。
 //! fix1 F7: 长度/下标全部按 Kotlin UTF-16 单元口径(encode_utf16, 循 zf_new
@@ -472,6 +472,14 @@ fn parse_import_bean1(c_day: i32, source: &str, node: i32) -> Vec<ImportBean> {
 fn parse_time(bean: &mut ImportBean, time: &str, source: &str) -> Result<[i32; 5], String> {
     let mut result = [0i32; 5];
     if time.starts_with('周') {
+        // JwOldZfParser.kt:233-234 的 substring(0, 2) 不是安全截短。
+        // 映射为 Err, 由 registry 仅清空当前候选并记录异常。
+        let length = utf16_len(time);
+        if length < 2 {
+            return Err(format!(
+                "StringIndexOutOfBoundsException: begin 0, end 2, length {length}"
+            ));
+        }
         let head = utf16_head(time, 2);
         let idx = get_week_from_chinese(&head);
         if idx > 0 {
@@ -628,7 +636,7 @@ pub fn generate(source: &str, ty: i32) -> Vec<Course> {
     generate_result(source, ty).unwrap_or_default()
 }
 
-/// 正式入口: 两个基线异常点映射 Err, registry zf 臂输出 exception 字段,
+/// 正式入口: 基线异常点映射 Err, registry zf 臂输出 exception 字段,
 /// 整次解析终止, 已积累部分课程丢弃(cf_new 先例)。
 pub fn generate_result(source: &str, ty: i32) -> Result<Vec<Course>, String> {
     if ty == 0 {

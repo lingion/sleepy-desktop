@@ -195,6 +195,22 @@ fn entry(id: i64) -> DailyTableCourses {
     entry_with(id, id, "08:00", "09:00", "A", "101")
 }
 
+#[test]
+fn agenda_rows_preserve_seconds_and_match_local_time_fraction_widths() {
+    for (start, end, expected) in [
+        ("08:00:30", "09:00:45", "08:00:30–09:00:45"),
+        ("08:00:00", "09:00:00", "08:00–09:00"),
+        ("08:00:00.1", "09:00", "08:00:00.100–09:00"),
+        ("08:00:30.000001", "09:00", "08:00:30.000001–09:00"),
+        ("08:00:30.000000001", "09:00", "08:00:30.000000001–09:00"),
+    ] {
+        let a = agenda(&[entry_with(1, 1, start, end, "A", "101")]);
+        assert_eq!(a.items[0].time_text("unknown"), expected);
+        let row = sleepy_app::screens::today::model::agenda_item_row(&a.items[0]);
+        assert_eq!(row.time_text, expected);
+    }
+}
+
 fn agenda(tables: &[DailyTableCourses]) -> sleepy_app::desktop::agenda::DailyAgenda {
     let summary = build_daily_schedule_summary(tables);
     let sources: Vec<TimeTable> = tables.iter().map(|t| t.table.clone()).collect();

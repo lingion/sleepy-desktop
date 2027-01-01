@@ -9,6 +9,79 @@ use std::collections::BTreeSet;
 use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 
 #[test]
+fn about_update_dialog_frames_include_visible_text() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.component_family,
+                Some(targets::ComponentFamily::AboutUpdateDialogAvailable)
+                    | Some(targets::ComponentFamily::AboutUpdateDialogFailed)
+            )
+        })
+        .collect();
+    assert_eq!(targets.len(), 6, "两种更新弹窗各保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        // 仅有背景矩形也会产出非空图元，必须确认弹窗文字已经可见。
+        let has_visible_text = frame.primitives.iter().any(|primitive| {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                mesh.vertices.iter().any(|v| {
+                    v.uv != egui::epaint::WHITE_UV
+                        && v.color.a() > 0
+                        && primitive.clip_rect.contains(v.pos)
+                })
+            } else {
+                false
+            }
+        });
+        frame.textures_delta.clear();
+        assert!(has_visible_text, "{}: 不得采集弹窗测量帧", target.id);
+    }
+}
+
+#[test]
+fn conflict_picker_frames_initialize_every_mesh_texture() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            t.family == GoldenFamily::ConflictSchedule && t.header_variant == "picker_three_open"
+        })
+        .collect();
+    assert_eq!(targets.len(), 3, "冲突选课弹窗保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        let mesh_textures: BTreeSet<_> = frame
+            .primitives
+            .iter()
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect();
+        let missing: Vec<_> = mesh_textures
+            .iter()
+            .filter(|id| {
+                !frame
+                    .textures_delta
+                    .set
+                    .get(*id)
+                    .and_then(|deltas| deltas.first())
+                    .is_some_and(|delta| delta.pos.is_none())
+            })
+            .copied()
+            .collect();
+        frame.textures_delta.clear();
+        assert!(!mesh_textures.is_empty(), "{}: 必须有网格图元", target.id);
+        assert!(
+            missing.is_empty(),
+            "{}: 新渲染器需要先收到完整纹理，缺少 {missing:?}",
+            target.id
+        );
+    }
+}
+
+#[test]
 fn lifted_float_card_targets_include_a_real_blur_callback() {
     let targets: Vec<_> = golden_targets()
         .into_iter()
@@ -91,10 +164,65 @@ fn p07_screenshot_targets_preserve_all_page_shell_states_and_themes() {
         .map(|t| t.id.to_owned())
         .collect();
     assert_eq!(actual, expected);
+    let inventory = targets::scenes_doc();
     assert_eq!(
         targets.len(),
-        289 + expected.len(),
-        "retain the original 289 targets"
+        inventory["target_inventory"]["total"].as_u64().unwrap() as usize,
+        "merged scene inventory must match its declared total"
+    );
+    assert_eq!(expected.len(), 179);
+}
+
+#[test]
+fn merged_target_ids_preserve_port_baselines_and_p07_additions() {
+    fn baseline_ids(root: &std::path::Path, dir: &std::path::Path, ids: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                baseline_ids(root, &path, ids);
+            } else if path.extension().is_some_and(|ext| ext == "png") {
+                ids.insert(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/baselines");
+    let mut expected = BTreeSet::new();
+    baseline_ids(&root, &root, &mut expected);
+    let inventory = targets::scenes_doc();
+    assert_eq!(
+        expected.len(),
+        inventory["target_inventory"]["port_baselines"]
+            .as_u64()
+            .unwrap() as usize
+    );
+    let targets = golden_targets();
+    let new: BTreeSet<_> = targets
+        .iter()
+        .filter(|t| t.header_variant.starts_with("p07_"))
+        .map(|t| t.id.to_owned())
+        .collect();
+    assert!(
+        expected.is_disjoint(&new),
+        "P07 must not replace port baselines"
+    );
+    assert_eq!(
+        new.len(),
+        inventory["target_inventory"]["p07_without_baselines"]
+            .as_u64()
+            .unwrap() as usize
+    );
+    expected.extend(new);
+    let actual: BTreeSet<_> = targets.iter().map(|t| t.id.to_owned()).collect();
+    assert_eq!(
+        actual, expected,
+        "retain the complete inventory from both branches"
     );
 }
 
