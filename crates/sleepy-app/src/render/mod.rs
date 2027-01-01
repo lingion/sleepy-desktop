@@ -52,6 +52,7 @@ pub mod strings_arrays;
 mod strings_locales;
 pub mod subpage_shell;
 pub mod theme;
+pub mod theme_motion;
 pub mod time_picker;
 pub mod time_picker_field;
 pub mod units;
