@@ -3,8 +3,10 @@ use crate::{ShellApp, Subpage};
 use sleepy_app::render::dialog_actions::{
     show_dialog_actions, DialogActionChoice, DialogActionSpec,
 };
-use sleepy_app::render::dialog_shell::{dialog_body_label, dismiss_requested, themed_dialog};
-use sleepy_app::render::edit_paint::{show_color_picker_content, CourseEditAction};
+use sleepy_app::render::dialog_shell::{
+    dialog_body_label, dismiss_requested, themed_dialog, with_dialog_theme,
+};
+use sleepy_app::render::edit_paint::{show_color_picker_with_id, CourseEditAction};
 use sleepy_app::render::settings::custom_theme::{self, EditorAction, GridAction};
 use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
@@ -180,20 +182,22 @@ fn paint_dialog(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorSchem
     };
     if let Some((role, picker)) = state.picker.as_mut() {
         let picker_id = state.session_id.with(("custom-theme-picker", *role));
-        let width = super::dialog_shell::content_width(ui);
-        let modal = egui::Modal::new(picker_id)
-            .frame(super::dialog_shell::frame(scheme))
-            .show(ui.ctx(), |ui| {
-                ui.set_width(width);
-                show_color_picker_content(ui, scheme, picker, picker_id)
-            });
-        match modal.inner {
+        let ctx = ui.ctx().clone();
+        let action = with_dialog_theme(&ctx, theme, || {
+            show_color_picker_with_id(
+                ui,
+                scheme,
+                picker,
+                &resolve_string("course_color"),
+                picker_id,
+            )
+        });
+        match action {
             Some(CourseEditAction::PickerConfirm) => {
                 state.draft = apply_picker_confirm(&state.draft, role, &picker.current_hex());
                 state.picker = None;
             }
             Some(CourseEditAction::PickerCancel) => state.picker = None,
-            _ if modal.should_close() => state.picker = None,
             _ => {}
         }
     } else if state.delete_confirm {
@@ -624,15 +628,16 @@ pub(crate) mod tests {
         }
     }
 
+    fn callbacks(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Vec(children) => children.iter().map(callbacks).sum(),
+            egui::Shape::Callback(_) => 1,
+            _ => 0,
+        }
+    }
+
     #[test]
     fn delete_confirm_uses_glass_panel_in_glass_style() {
-        fn callbacks(shape: &egui::Shape) -> usize {
-            match shape {
-                egui::Shape::Vec(children) => children.iter().map(callbacks).sum(),
-                egui::Shape::Callback(_) => 1,
-                _ => 0,
-            }
-        }
         let mut h = Harness::new(
             JsonFilePrefs::in_memory(),
             SettingsStyle::resolve(false, false),
@@ -668,5 +673,47 @@ pub(crate) mod tests {
             .sum();
         assert!(after > before);
         assert!(h.contains(&resolve_string("theme_editor_delete_confirm_body")));
+    }
+
+    #[test]
+    fn color_picker_uses_glass_panel_in_glass_style() {
+        let mut h = Harness::new(
+            JsonFilePrefs::in_memory(),
+            SettingsStyle::resolve(false, false),
+            MineRoute::Appearance,
+        );
+        h.click_id(egui::Id::unique("custom-theme-new"));
+        h.click_key("save");
+        let saved = CustomThemeStore::get_all(h.app.repo.prefs().store())
+            .pop()
+            .unwrap();
+        h.click_id(egui::Id::unique(("theme-card", "ocean")));
+        h.click_id(egui::Id::unique((
+            "custom-theme-edit",
+            editor_saved_key(&saved.id).as_str(),
+        )));
+        h.app.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
+        h.app.glass_available = true;
+        h.app.glass_tier = Some(PipelineTier::Full);
+        h.settle();
+        let before: usize = h
+            .output
+            .shapes
+            .iter()
+            .map(|shape| callbacks(&shape.shape))
+            .sum();
+        h.app.custom_theme_editor.as_mut().unwrap().picker =
+            Some((ROLE_PRIMARY, ColorPickerState::new("#3366CC")));
+        h.settle();
+        let after: usize = h
+            .output
+            .shapes
+            .iter()
+            .map(|shape| callbacks(&shape.shape))
+            .sum();
+        assert!(after > before);
+        assert!(h.contains(&resolve_string("course_color")));
+        h.click_key("cancel");
+        assert!(h.app.custom_theme_editor.as_ref().unwrap().picker.is_none());
     }
 }
