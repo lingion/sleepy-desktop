@@ -46,6 +46,36 @@ pub(crate) fn paint(
     if open_header {
         super::header_settings::open(app);
     }
+    sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
+        use sleepy_app::render::segmented::{show_segmented, SegmentOption};
+        use sleepy_app::screens::mine::settings::display::{
+            display_content_sliders, DisplaySection, CONFLICT_STYLE_OPTIONS,
+        };
+        let selected = app.repo.prefs().get_conflict_style();
+        let options: Vec<_> = CONFLICT_STYLE_OPTIONS
+            .iter()
+            .map(|(value, label)| SegmentOption::new((*value).to_owned(), *label))
+            .collect();
+        if let Some(value) = show_segmented(
+            ui,
+            scheme,
+            settings_style.is_glasmio(),
+            "display_conflict_style",
+            &options,
+            &selected,
+        ) {
+            app.repo.prefs_mut().set_conflict_style(&value);
+            app.repo
+                .prefs()
+                .store()
+                .persist()
+                .expect("prefs persist failed");
+        }
+        let selected = app.repo.prefs().get_conflict_style();
+        for config in display_content_sliders(DisplaySection::Conflict, &selected) {
+            paint_slider(app, ui, scheme, settings_style, config.key);
+        }
+    });
 }
 
 #[derive(Clone)]
@@ -125,6 +155,8 @@ pub(crate) fn paint_slider(
             .persist()
             .expect("prefs persist failed");
     }
+    app.display_sliders
+        .insert(config.key.to_owned(), state.value);
     ui.ctx()
         .data_mut(|d| d.insert_temp(slider_session_id(), session));
 }
