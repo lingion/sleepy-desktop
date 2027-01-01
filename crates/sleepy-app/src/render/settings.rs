@@ -141,7 +141,18 @@ pub fn settings_backdrop(ui: &egui::Ui) -> Vec<egui::epaint::ClippedShape> {
     if !layers.contains(&ui.layer_id()) {
         layers.push(ui.layer_id());
     }
-    crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO)
+    let mut scene =
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
+    fn contains_callback(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Callback(_) => true,
+            egui::Shape::Vec(shapes) => shapes.iter().any(contains_callback),
+            _ => false,
+        }
+    }
+    // Full material may contain a callback and front rim inside Shape::Vec.
+    scene.retain(|entry| !contains_callback(&entry.shape));
+    scene
 }
 
 /// All P10 carriers share PR 175's GPU/CPU decision and component material.
@@ -1632,7 +1643,7 @@ pub fn show_widget_page(
                 }
             }
             WidgetRowKind::RefreshButton => {
-                if tonal_action_button(ui, scheme, row.key) {
+                if tonal_action_button_styled(ui, scheme, style, row.key) {
                     clicked_key = Some(row.key);
                 }
             }
@@ -1688,26 +1699,127 @@ fn settings_toggle_row(
 
 /// Material3 FilledTonalButton 的桌面落点: 整宽、最小高 40、大圆角(16)、
 /// secondaryContainer 底、onSecondaryContainer 居中标签; 被点返回 true。
-fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str) -> bool {
-    const BUTTON_MIN_HEIGHT: f32 = 40.0;
-    const BUTTON_RADIUS: u8 = 16;
-    let size = egui::vec2(ui.available_width(), BUTTON_MIN_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    ui.painter().rect_filled(
-        rect,
-        egui::CornerRadius::same(BUTTON_RADIUS),
-        scheme.secondary_container,
+pub fn show_settings_action_button(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+    tonal: bool,
+    enabled: bool,
+    icon: Option<&Icon>,
+) -> egui::Response {
+    let glass = style.is_glasmio();
+    let scene = glass.then(|| settings_backdrop(ui));
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 40.0),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
     );
+    let content = if tonal {
+        scheme.on_secondary_container
+    } else {
+        scheme.on_primary
+    };
+    let content = if glass && tonal {
+        scheme.on_surface
+    } else {
+        content
+    };
+    let content = if enabled {
+        content
+    } else {
+        crate::render::theme::with_alpha(content, 0.38)
+    };
+    if let Some(scene) = scene {
+        let shape = settings_material_shape(
+            ui,
+            scheme,
+            rect,
+            [20.0; 4],
+            GlassControl {
+                enabled,
+                selected: !tonal,
+                ..Default::default()
+            },
+            scene,
+        );
+        ui.painter().add(shape);
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            ui.painter().rect_filled(
+                rect,
+                20,
+                crate::render::theme::with_alpha(scheme.on_surface, 0.08),
+            );
+        }
+    } else {
+        let fill = if tonal {
+            scheme.secondary_container
+        } else {
+            scheme.primary
+        };
+        let fill = if enabled {
+            fill
+        } else {
+            crate::render::theme::with_alpha(fill, 0.38)
+        };
+        ui.painter().rect_filled(rect, 16, fill);
+    }
     let mut format = text_format(TypeToken::LabelLarge);
-    format.color = scheme.on_secondary_container;
+    format.color = content;
     let text = crate::render::strings::resolve_string(key);
     let galley = ui
         .painter()
         .layout_job(egui::text::LayoutJob::single_section(text, format));
-    let pos = rect.center() - galley.size() / 2.0;
+    let icon_width = if icon.is_some() { 26.0 } else { 0.0 };
+    let origin = rect.center() - egui::vec2(galley.size().x + icon_width, galley.size().y) / 2.0;
+    if let Some(icon) = icon {
+        paint_icon(
+            ui.painter(),
+            icon,
+            egui::Rect::from_center_size(
+                egui::pos2(origin.x + 9.0, rect.center().y),
+                egui::vec2(18.0, 18.0),
+            ),
+            content,
+        );
+    }
     ui.painter()
-        .galley(pos, galley, scheme.on_secondary_container);
-    response.clicked()
+        .galley(origin + egui::vec2(icon_width, 0.0), galley, content);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            enabled,
+            crate::render::strings::resolve_string(key),
+        )
+    });
+    response
+}
+
+const ACTION_STYLE_TAG: &str = "sleepy_settings_action_style";
+
+fn tonal_action_button_styled(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+) -> bool {
+    show_settings_action_button(ui, scheme, style, key, true, true, None).clicked()
+}
+
+fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str) -> bool {
+    let style = ui
+        .stack()
+        .iter()
+        .find_map(|node| {
+            node.tags()
+                .get_downcast::<SettingsStyle>(ACTION_STYLE_TAG)
+                .copied()
+        })
+        .unwrap_or(SettingsStyle::resolve(false, false));
+    tonal_action_button_styled(ui, scheme, style, key)
 }
 
 /// 提醒页卡片之间的间距(SettingsLayout.cardGap = Spacing.sm = 12)。
@@ -1931,7 +2043,7 @@ fn reminder_date_rules_card(
                     ),
                     "reminder_date_rules_advanced_button" => {
                         ui.add_space(4.0);
-                        advanced_clicked = tonal_action_button(ui, scheme, row.key);
+                        advanced_clicked = tonal_action_button_styled(ui, scheme, style, row.key);
                     }
                     _ => {}
                 }
@@ -2385,7 +2497,7 @@ pub fn show_reminder_page_with_table_card(
             }
             ReminderPageRowKind::AttentionBanner => {
                 // 安卓点击滚动到页底(ReminderScreen.kt:633-641), 桌面页没有该滚动目标, 不上报点击。
-                tonal_action_button(ui, scheme, row.key);
+                tonal_action_button_styled(ui, scheme, style, row.key);
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
@@ -2393,7 +2505,15 @@ pub fn show_reminder_page_with_table_card(
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::BeforeClassCard => {
-                if before_class::show(ui, scheme, style, gates, before) {
+                if ui
+                    .scope_builder(
+                        egui::UiBuilder::new().ui_stack_info(
+                            egui::UiStackInfo::default().with_tag_value(ACTION_STYLE_TAG, style),
+                        ),
+                        |ui| before_class::show(ui, scheme, style, gates, before),
+                    )
+                    .inner
+                {
                     clicked_key = Some("reminder_fluid_test_button");
                 }
                 ui.add_space(REMINDER_CARD_GAP_DP);
@@ -3000,8 +3120,22 @@ fn about_license_card(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: Sett
 fn about_update_action_button(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
     checking: bool,
 ) -> bool {
+    if style.is_glasmio() {
+        return show_settings_action_button(
+            ui,
+            scheme,
+            style,
+            crate::screens::mine::about::about_update_button_text_key(checking),
+            false,
+            !checking,
+            Some(&crate::render::icons::DOWNLOAD_OUTLINED),
+        )
+        .clicked()
+            && !checking;
+    }
     const BUTTON_MIN_HEIGHT: f32 = 40.0;
     const BUTTON_RADIUS: u8 = 16;
     const BUTTON_ICON_DP: f32 = 18.0;
@@ -3194,7 +3328,7 @@ pub fn show_about_page(
                     });
                     // G10-004: 真实检查态由宿主(ShellApp::about_update_state)
                     // 跨帧持有, 经 AboutUpdateUi::checking 透传。
-                    if about_update_action_button(ui, scheme, update.checking) {
+                    if about_update_action_button(ui, scheme, style, update.checking) {
                         action = Some(AboutPageAction::Card("about_update"));
                     }
                 });
