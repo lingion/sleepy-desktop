@@ -28,7 +28,8 @@
 //! (FIX_PLAN B03: "新增测试: 组件单测; 不碰 golden")。接入由后续批次(C07f/C09b 等)完成。
 
 use crate::render::icons::{
-    paint_icon, EXPAND_MORE_OUTLINED, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
+    icon_mesh_scaled, paint_icon, EXPAND_MORE_OUTLINED, KEYBOARD_ARROW_DOWN_ROUNDED,
+    KEYBOARD_ARROW_UP_ROUNDED,
 };
 use crate::screens::mine::settings::layout::{
     SettingsStyle, GLASMIO_MEDIUM_CORNER_DP, LIQUID_GLASS_CARD_CORNER_DP, MIN_ROW_HEIGHT_DP,
@@ -180,6 +181,31 @@ pub fn chevron_rotation_deg(expanded: bool) -> f32 {
     }
 }
 
+/// 经典 chevron 绘制(AccordionChevron 旋转进度): 同一张 id 跨帧取展开态的动画值
+/// (收起=0, 展开=1), 网格按真实 pixels_per_point 生成后绕 rect 中心旋转 0↔180°。
+pub(crate) fn paint_rotating_chevron(
+    ui: &egui::Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    expanded: bool,
+    tint: egui::Color32,
+) {
+    let progress = ui.ctx().animate_bool(id, expanded);
+    let rotation = progress * std::f32::consts::PI;
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let mut mesh = icon_mesh_scaled(&EXPAND_MORE_OUTLINED, rect, tint, pixels_per_point);
+    if rotation != 0.0 {
+        let center = rect.center();
+        let cos = rotation.cos();
+        let sin = rotation.sin();
+        for vertex in &mut mesh.vertices {
+            let v = vertex.pos - center;
+            vertex.pos = center + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        }
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
 /// 效果动效时长(ms)。判据是 `LocalUiStyle.current == UiStyle.LiquidGlass`
 /// (AccordionControls.kt:70), 与 host 无关; LiquidGlass 与 Glasmio 都 tween(180)。
 /// classic 走 MaterialTheme.motionScheme.fastEffectsSpec() 默认档, 未钉死具体数值, 记 None。
@@ -323,7 +349,7 @@ pub fn paint_expandable_card_with_content<R>(
             let text_y = header_rect.center().y - galley.size().y * 0.5;
             ui.painter()
                 .galley(egui::pos2(text_x, text_y), galley, title_color);
-            // 尾部展开指示控件: 几何按 toggle_affordance; 只画图形, 不画旋转动画。
+            // 尾部展开指示控件: 几何按 toggle_affordance; 经典形态按展开态做 0↔180 旋转, 液态玻璃/Glasmio 换符号不旋转。
             let (box_dp, icon_dp) = match toggle_affordance(style) {
                 ToggleAffordance::RotatingChevron { button_dp, icon_dp } => (button_dp, icon_dp),
                 ToggleAffordance::SwappedGlyph { box_dp, icon_dp } => (box_dp, icon_dp),
@@ -337,21 +363,21 @@ pub fn paint_expandable_card_with_content<R>(
             );
             let icon_rect =
                 egui::Rect::from_center_size(box_rect.center(), egui::vec2(icon_dp, icon_dp));
-            let icon: &'static crate::render::icons::Icon = match style {
+            let tint = scheme.on_surface_variant;
+            match style {
                 CardStyle::Classic => {
-                    // AccordionChevron: Icons.Outlined.ExpandMore, rotate 0↔180。
-                    &EXPAND_MORE_OUTLINED
+                    let id = ui.make_persistent_id(("expandable_card_chevron", title));
+                    paint_rotating_chevron(ui, id, icon_rect, state.expanded(), tint);
                 }
                 CardStyle::LiquidGlass | CardStyle::Glasmio => {
-                    if state.expanded() {
+                    let icon: &'static crate::render::icons::Icon = if state.expanded() {
                         &KEYBOARD_ARROW_UP_ROUNDED
                     } else {
                         &KEYBOARD_ARROW_DOWN_ROUNDED
-                    }
+                    };
+                    paint_icon(ui.painter(), icon, icon_rect, tint);
                 }
-            };
-            let tint = scheme.on_surface_variant;
-            paint_icon(ui.painter(), icon, icon_rect, tint);
+            }
             if state.expanded() {
                 result = Some(
                     egui::Frame::new()
@@ -487,5 +513,61 @@ mod tests {
     #[test]
     fn default_state_is_collapsed() {
         assert!(!ExpandableCardState::default().expanded());
+    }
+
+    #[test]
+    fn classic_chevron_flips_vertically_when_expanded() {
+        fn last_chevron_vertices(expanded: bool) -> Vec<egui::Pos2> {
+            let scheme = crate::theme::palette::light_scheme();
+            let ctx = egui::Context::default();
+            let mut state = ExpandableCardState::new(expanded);
+            let mut vertices = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(600.0, 1000.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    paint_expandable_card_with_content(
+                        ui,
+                        &scheme,
+                        CardStyle::Classic,
+                        "expandable_card_test",
+                        &mut state,
+                        |_ui| {},
+                    );
+                });
+                output.textures_delta.clear();
+                vertices = output
+                    .shapes
+                    .iter()
+                    .rev()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Mesh(mesh) => {
+                            Some(mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+            }
+            vertices
+        }
+
+        let collapsed = last_chevron_vertices(false);
+        let expanded = last_chevron_vertices(true);
+        assert!(!collapsed.is_empty());
+        assert_eq!(collapsed.len(), expanded.len());
+        let center_y = (collapsed[0].y + expanded[0].y) / 2.0;
+        for (before, after) in collapsed.iter().zip(&expanded) {
+            let flipped = after.y - center_y;
+            let original = before.y - center_y;
+            assert!(
+                (flipped + original).abs() < 0.01,
+                "chevron vertex not mirrored: collapsed {before:?}, expanded {after:?}"
+            );
+        }
     }
 }

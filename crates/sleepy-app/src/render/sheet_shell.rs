@@ -4,8 +4,11 @@
 
 use egui::{Color32, Context, Id, Ui};
 use sleepy_core::prefs::store::UiStyle;
+use sleepy_glass::control::{Component, GlassControl, GlassMaterialRole};
+use sleepy_glass::pipeline::decide::PipelineTier;
 
 use crate::render::sheets::{sheet_bottom_corner, sheet_top_corner};
+use crate::theme::mode::ThemeResolution;
 use crate::theme::palette::WakeUpColorScheme;
 
 /// 玻璃主题底边距(GlassOverlays.kt 弹层离视口底 8dp 悬空);经典贴底 0。
@@ -90,7 +93,8 @@ fn write_drag_offset(ctx: &Context, id: Id, offset: f32) {
 }
 
 /// 底部弹层通用外壳: egui::Modal 承遮罩与点外/Esc 关闭, 本函数只补
-/// 玻璃/经典外形四角、把手与宽度折算; 玻璃材质另接, 此步用实色底。
+/// 玻璃/经典外形四角、把手与宽度折算。旧宿主没有传入管线能力，保留实色
+/// 回退；有能力信息的宿主使用 `show_bottom_sheet_with_material`。
 /// 拖把手下拉超过阈值或快速下甩收弹, 否则回弹; 内容过高时在把手下方
 /// 独立滚动(把手始终可见、不随内容滚走)。
 pub fn show_bottom_sheet<T>(
@@ -101,6 +105,41 @@ pub fn show_bottom_sheet<T>(
     id: Id,
     content: impl FnOnce(&mut Ui) -> T,
 ) -> SheetShellResponse<T> {
+    show_bottom_sheet_with_material(ctx, scheme, style, dark, None, id, content)
+}
+
+/// 复用公共 Sheet 角色和位置采样。遮罩、几何、拖动及内容滚动与兼容入口共用。
+pub fn show_bottom_sheet_with_material<T>(
+    ctx: &Context,
+    scheme: &WakeUpColorScheme,
+    style: UiStyle,
+    dark: bool,
+    tier: Option<PipelineTier>,
+    id: Id,
+    content: impl FnOnce(&mut Ui) -> T,
+) -> SheetShellResponse<T> {
+    let theme = ThemeResolution {
+        scheme: *scheme,
+        dark,
+        ui_style: style,
+    };
+    let optical = style == UiStyle::LiquidGlass
+        && crate::glass_host::availability::glass_pipeline_available(tier);
+    // Modal 在面板同层先画全屏遮罩。必须在 show 之前冻结下层场景，
+    // 排除本面板，避免把遮罩、把手、正文再次采进材质。
+    let scene = if optical {
+        let background = egui::LayerId::background();
+        let panel = egui::LayerId::new(egui::Order::Foreground, id);
+        let mut layers = vec![background];
+        ctx.memory(|memory| {
+            layers.extend(memory.layer_ids().filter(|layer| {
+                *layer != background && *layer != panel && layer.order <= egui::Order::Foreground
+            }));
+        });
+        crate::glass_host::dock_frame::scene_capture_shapes(ctx, &layers, egui::Pos2::ZERO)
+    } else {
+        Vec::new()
+    };
     let offset = read_drag_offset(ctx, id);
     let mut area = egui::Modal::default_area(id).anchor(
         egui::Align2::CENTER_BOTTOM,
@@ -118,7 +157,11 @@ pub fn show_bottom_sheet<T>(
         se: sheet_bottom_corner(style) as u8,
     };
     let frame = egui::Frame::new()
-        .fill(scheme.surface_container_low)
+        .fill(if optical {
+            Color32::TRANSPARENT
+        } else {
+            scheme.surface_container_low
+        })
         .corner_radius(corner)
         .inner_margin(egui::Margin::ZERO);
     let modal = egui::Modal::new(id)
@@ -130,11 +173,12 @@ pub fn show_bottom_sheet<T>(
         (ctx.content_rect().height() - bottom_margin(style) - GRABBER_ROW_HEIGHT).max(0.0);
     let mut grabber_response = None;
     let response = modal.show(ctx, |ui| {
+        let material_index = ui.painter().add(egui::Shape::Noop);
         ui.set_width(width);
         let saved_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing.y = 0.0;
         grabber_response = Some(paint_grabber(ui, scheme));
-        egui::ScrollArea::vertical()
+        let inner = egui::ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .max_height(scroll_max_height)
             .min_scrolled_height(scroll_max_height)
@@ -143,7 +187,15 @@ pub fn show_bottom_sheet<T>(
                 ui.spacing_mut().item_spacing = saved_spacing;
                 content(ui)
             })
-            .inner
+            .inner;
+        if optical {
+            // min_rect 已包含把手和正文，且随 Area 的拖动偏移移动。
+            // 采样原点用本帧真实位置，不能用未拖动时的底部锚点。
+            if let Some(material) = sheet_material(ctx, &theme, tier, ui.min_rect(), &scene) {
+                ui.painter().set(material_index, material.into_shape());
+            }
+        }
+        inner
     });
     let mut dismissed = response.should_close();
 
@@ -176,6 +228,40 @@ pub fn show_bottom_sheet<T>(
         inner: response.inner,
         dismissed,
     }
+}
+
+fn sheet_material(
+    ctx: &Context,
+    theme: &ThemeResolution,
+    tier: Option<PipelineTier>,
+    rect: egui::Rect,
+    scene: &[egui::epaint::ClippedShape],
+) -> Option<crate::glass_host::seat_frame::SeatFrameExecutor> {
+    let mut local_scene = scene.to_vec();
+    for shape in &mut local_scene {
+        shape.shape.translate(-rect.min.to_vec2());
+        shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+    }
+    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+        ctx.clone(),
+        rect,
+        theme,
+        tier,
+        crate::glass_host::component::Backdrop::Host,
+        Component::Control(GlassControl {
+            role: GlassMaterialRole::Sheet,
+            enabled: false,
+            ..Default::default()
+        }),
+        [
+            sheet_top_corner(theme.ui_style),
+            sheet_top_corner(theme.ui_style),
+            sheet_bottom_corner(theme.ui_style),
+            sheet_bottom_corner(theme.ui_style),
+        ],
+        false,
+        local_scene,
+    )
 }
 
 #[cfg(test)]
@@ -694,6 +780,198 @@ mod tests {
             "把手横条应始终在视口内, 实际 {:?}",
             grabber_bar
         );
+    }
+
+    fn material_frame(
+        ctx: &Context,
+        style: UiStyle,
+        dark: bool,
+        tier: Option<PipelineTier>,
+        id: Id,
+        time: f64,
+    ) -> egui::FullOutput {
+        let scheme = if dark {
+            crate::theme::palette::dark_scheme()
+        } else {
+            scheme()
+        };
+        ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                ..base_input(600.0, 900.0)
+            },
+            |ui| {
+                ui.painter().rect_filled(ui.max_rect(), 0, Color32::BLUE);
+                let _ = show_bottom_sheet_with_material(
+                    ui.ctx(),
+                    &scheme,
+                    style,
+                    dark,
+                    tier,
+                    id,
+                    |ui| {
+                        ui.label(crate::render::strings::resolve_string("occurrence_adjust"));
+                    },
+                );
+            },
+        )
+    }
+
+    fn settled_material_sheet(
+        ctx: &Context,
+        style: UiStyle,
+        dark: bool,
+        tier: Option<PipelineTier>,
+        id: Id,
+    ) -> egui::FullOutput {
+        let mut output = egui::FullOutput::default();
+        for time in [0.0, 1.0, 2.0] {
+            output.append(material_frame(ctx, style, dark, tier, id, time));
+        }
+        output
+    }
+
+    fn flat_shapes(output: &egui::FullOutput) -> Vec<&egui::Shape> {
+        fn append<'a>(shape: &'a egui::Shape, out: &mut Vec<&'a egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        append(shape, out);
+                    }
+                }
+                shape => out.push(shape),
+            }
+        }
+        let mut shapes = Vec::new();
+        for clipped in &output.shapes {
+            append(&clipped.shape, &mut shapes);
+        }
+        shapes
+    }
+
+    fn material_rect(output: &egui::FullOutput) -> egui::Rect {
+        let callbacks: Vec<_> = flat_shapes(output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Callback(callback) => Some(callback.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(callbacks.len(), 1, "整板只安装一个公共材质回调");
+        callbacks[0]
+    }
+
+    #[test]
+    fn glass_sheet_material_preserves_scrim_geometry_and_paint_order() {
+        for dark in [false, true] {
+            for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
+                let ctx = app_ctx();
+                let mut output = settled_material_sheet(
+                    &ctx,
+                    UiStyle::LiquidGlass,
+                    dark,
+                    Some(tier),
+                    Id::unique("sheet_material"),
+                );
+                let rect = material_rect(&output);
+                assert!((rect.width() - 584.0).abs() < 0.5);
+                assert!((rect.bottom() - 892.0).abs() < 0.5);
+                assert!((rect.left() - 8.0).abs() < 0.5);
+                let shapes = flat_shapes(&output);
+                let scrim = shapes.iter().position(|shape| matches!(shape, egui::Shape::Rect(r) if r.rect == ctx.content_rect() && r.fill == backdrop_color(UiStyle::LiquidGlass, dark))).expect("保留原主题遮罩");
+                let material = shapes
+                    .iter()
+                    .position(|shape| matches!(shape, egui::Shape::Callback(_)))
+                    .unwrap();
+                let grabber = shapes.iter().position(|shape| matches!(shape, egui::Shape::Rect(r) if r.rect.size() == GRABBER_SIZE)).expect("把手仍在整板材质上方");
+                let label = shapes.iter().position(|shape| matches!(shape, egui::Shape::Text(t) if t.galley.job.text == crate::render::strings::resolve_string("occurrence_adjust"))).expect("测量帧之后应有可见正文");
+                assert!(scrim < material && material < grabber && material < label);
+                assert!(!shapes.iter().any(|shape| matches!(shape, egui::Shape::Rect(r) if r.fill == scheme().surface_container_low && r.rect == rect)));
+                assert!(
+                    output
+                        .textures_delta
+                        .set
+                        .values()
+                        .flatten()
+                        .any(|delta| delta.pos.is_none()),
+                    "首帧字形纹理必须保留"
+                );
+                output.textures_delta.clear();
+            }
+        }
+    }
+
+    #[test]
+    fn classic_and_unavailable_sheet_keep_existing_fill() {
+        for (style, tier) in [
+            (UiStyle::Classic, Some(PipelineTier::Full)),
+            (UiStyle::LiquidGlass, None),
+            (UiStyle::LiquidGlass, Some(PipelineTier::TintOnly)),
+        ] {
+            let ctx = app_ctx();
+            let mut output =
+                settled_material_sheet(&ctx, style, false, tier, Id::unique("sheet_fallback"));
+            let shapes = flat_shapes(&output);
+            assert!(!shapes
+                .iter()
+                .any(|shape| matches!(shape, egui::Shape::Callback(_))));
+            assert!(outer_rect_of(&output, &scheme()).is_some());
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn sheet_sampling_uses_current_carrier_position() {
+        let ctx = app_ctx();
+        let theme = ThemeResolution {
+            scheme: scheme(),
+            dark: false,
+            ui_style: UiStyle::LiquidGlass,
+        };
+        let source = egui::Rect::from_min_size(egui::pos2(50.0, 300.0), egui::vec2(20.0, 40.0));
+        let clip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 900.0));
+        let scene = vec![egui::epaint::ClippedShape::new(
+            clip,
+            egui::epaint::RectShape::filled(source, 0, Color32::RED),
+        )];
+        for y in [200.0, 256.0] {
+            let carrier = egui::Rect::from_min_size(egui::pos2(8.0, y), egui::vec2(584.0, 300.0));
+            let material = sheet_material(&ctx, &theme, Some(PipelineTier::Full), carrier, &scene)
+                .expect("公共 Sheet 材质");
+            assert_eq!(material.rect_dp, carrier);
+            assert_eq!(material.scene.len(), 1, "只平移事先冻结的场景");
+            assert_eq!(
+                material.scene[0].shape.visual_bounding_rect().min,
+                source.min - carrier.min.to_vec2()
+            );
+            assert_eq!(
+                material.scene[0].clip_rect,
+                clip.translate(-carrier.min.to_vec2())
+            );
+        }
+    }
+
+    #[test]
+    fn glass_sheet_callback_follows_drag_offset() {
+        let ctx = app_ctx();
+        let id = Id::unique("sheet_material_drag");
+        let tier = Some(PipelineTier::Full);
+        let mut output = settled_material_sheet(&ctx, UiStyle::LiquidGlass, false, tier, id);
+        let rest = material_rect(&output);
+        write_drag_offset(&ctx, id, 28.0);
+        output.append(material_frame(
+            &ctx,
+            UiStyle::LiquidGlass,
+            false,
+            tier,
+            id,
+            3.0,
+        ));
+        let moved = material_rect(&output);
+        assert!((moved.top() - rest.top() - 28.0).abs() < 0.5);
+        assert_eq!(moved.size(), rest.size());
+        assert!(read_drag_offset(&ctx, id) < 28.0, "原有松手回弹继续推进");
+        output.textures_delta.clear();
     }
 
     #[test]

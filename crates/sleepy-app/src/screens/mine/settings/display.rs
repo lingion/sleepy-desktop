@@ -133,6 +133,45 @@ pub fn display_content_sliders(
     sliders
 }
 
+pub fn slider_config(row_key: &str) -> Option<DisplaySliderConfig> {
+    let key = row_key.strip_suffix("_slider").unwrap_or(row_key);
+    ["stack", "fold", "rail"]
+        .into_iter()
+        .flat_map(|style| display_content_sliders(DisplaySection::All, style))
+        .find(|config| config.key == key)
+}
+
+pub fn read_slider<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    key: &str,
+) -> Option<f32> {
+    Some(match key {
+        "grid_scale" => prefs.get_grid_scale(),
+        "week_scale" => prefs.get_week_scale(),
+        "corner_ratio" => prefs.get_grid_corner_ratio(),
+        "conflict_stack_inset" => prefs.get_conflict_stack_inset(),
+        "conflict_rail_inset" => prefs.get_conflict_rail_inset(),
+        "conflict_fold_size" => prefs.get_conflict_fold_size(),
+        _ => return None,
+    })
+}
+
+pub fn write_slider<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    key: &str,
+    value: f32,
+) {
+    match key {
+        "grid_scale" => prefs.set_grid_scale(value),
+        "week_scale" => prefs.set_week_scale(value),
+        "corner_ratio" => prefs.set_grid_corner_ratio(value),
+        "conflict_stack_inset" => prefs.set_conflict_stack_inset(value),
+        "conflict_rail_inset" => prefs.set_conflict_rail_inset(value),
+        "conflict_fold_size" => prefs.set_conflict_fold_size(value),
+        _ => {}
+    }
+}
+
 /// 缩放读数 "${(v*100).toInt()}%" (向零截断)。
 pub fn scale_value_text(value: f32) -> String {
     format!("{}%", (value * 100.0) as i32)
@@ -225,6 +264,26 @@ pub fn selected_start_view(start_view: &str) -> usize {
 /// twoColumnMode == "days" 选中判定 (:262)。
 pub fn selected_two_column_mode_days(mode: &str) -> bool {
     mode == "days"
+}
+
+/// ScheduleDisplayGroups.kt:265-277: only these two rows write the week mode.
+pub fn week_mode_value(row_key: &str) -> Option<&'static str> {
+    match row_key {
+        "settings_week_two_column_days" => Some("days"),
+        "settings_week_two_column_balance" => Some("balance"),
+        _ => None,
+    }
+}
+
+pub fn select_week_mode<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    row_key: &str,
+) -> bool {
+    let Some(value) = week_mode_value(row_key) else {
+        return false;
+    };
+    prefs.set_week_two_column_mode(value);
+    true
 }
 
 /// 共同/周/网格/节假日行种类。
