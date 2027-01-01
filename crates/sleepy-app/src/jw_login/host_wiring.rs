@@ -126,7 +126,7 @@ pub fn system_now_millis() -> i64 {
 
 /// 结果查询槽位 (对位安卓 `onHtmlCaptured` 之后"已取得结果"这一步——断点
 /// E 落库尾段未接线前, 调用方从这里读结果, 回复里写明差哪一环)。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum LoginHostResult {
     /// 会话仍在进行 (未登录完成/未超时/未关闭)。
     Pending,
@@ -150,6 +150,20 @@ pub enum LoginHostResult {
     },
     /// 用户关闭登录窗口 (断点 F 用户返回对位), 且会话尚未产出任何终态结果。
     Closed,
+}
+
+impl std::fmt::Debug for LoginHostResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Pending => "LoginHostResult::Pending",
+            Self::Parsed(_) => "LoginHostResult::Parsed",
+            Self::FetchError(_) => "LoginHostResult::FetchError",
+            Self::ParseError(_) => "LoginHostResult::ParseError",
+            Self::EmptyCourses => "LoginHostResult::EmptyCourses",
+            Self::NeedsStartDate { .. } => "LoginHostResult::NeedsStartDate",
+            Self::Closed => "LoginHostResult::Closed",
+        })
+    }
 }
 
 /// fix/jw-login-webview 纯函数: 离开登录页(用户返回/切到别的底部页面/

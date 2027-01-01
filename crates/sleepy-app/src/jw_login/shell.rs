@@ -47,7 +47,7 @@ use crate::jw_login::runtime::{
 use crate::jw_login::sep_protocol::{attach_sep_protocol, sep_initial_url, ReqwestSepTransport};
 
 /// 登录壳会话配置 (纯数据, 可测)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LoginShellConfig {
     /// 初始 URL — 必须已过 config::normalize_submitted_url 校验。
     pub url: String,
@@ -57,6 +57,15 @@ pub struct LoginShellConfig {
     pub recreate_key: u32,
     /// 声明协议型 (抓取 JS 的 THU 特例路由)。
     pub declared_type: Option<String>,
+}
+
+impl std::fmt::Debug for LoginShellConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginShellConfig")
+            .field("desktop_ua", &self.desktop_ua)
+            .field("recreate_key", &self.recreate_key)
+            .finish_non_exhaustive()
+    }
 }
 
 /// WebViewBuilder 的纯装配决策: UA 选择 (基线 :1006-1011: 桌面模式换
@@ -108,12 +117,21 @@ pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoad
 /// WebView 动作经本通道排队, 宿主主循环 drain 后在真实 WebView 上执行。
 /// 立即注入路 = handler 内同步入队 (队首), 300ms 回投路 = 定时器线程到点入队;
 /// 通道 FIFO + 300ms 延迟保证双路次序 (契约测试锁)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum LoginShellCommand {
     /// 在 WebView 上 evaluate 一段 JS (viewport 注入 / sg 会话取消)。
     EvaluateScript(String),
     /// 把一条 Set-Cookie 回写进 WebView cookie store (SEP 代理逐跳回写)。
     SetCookie { url: String, value: String },
+}
+
+impl std::fmt::Debug for LoginShellCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::EvaluateScript(_) => "LoginShellCommand::EvaluateScript",
+            Self::SetCookie { .. } => "LoginShellCommand::SetCookie",
+        })
+    }
 }
 
 /// 排队版 WebView 句柄: handler 内的"立即 evaluate"= 同步入队,

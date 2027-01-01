@@ -120,7 +120,7 @@ pub fn status_enum_name(status: FrameCaptureStatus) -> &'static str {
 
 /// RequestLog(:30-42) 的注入面: ts 由会话钟计算, 其余字段宿主回调传入。
 /// method None = Kotlin request.method null(:85 ?: "GET")。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RequestRecord {
     pub method: Option<String>,
     pub url: String,
@@ -132,7 +132,17 @@ pub struct RequestRecord {
     pub is_main_frame: bool,
 }
 
-#[derive(Debug, Clone)]
+impl std::fmt::Debug for RequestRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestRecord")
+            .field("status", &self.status)
+            .field("is_redirect", &self.is_redirect)
+            .field("is_main_frame", &self.is_main_frame)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
 struct RequestLog {
     ts: i64,
     method: String,
@@ -145,7 +155,7 @@ struct RequestLog {
     is_main_frame: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct ConsoleLog {
     ts: i64,
     level: String,
@@ -153,7 +163,7 @@ struct ConsoleLog {
     source_id: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct DownloadLog {
     ts: i64,
     url: String,
