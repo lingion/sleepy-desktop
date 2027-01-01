@@ -180,3 +180,77 @@ fn g06_01b_fullscreen_toggle_confirm_and_back_work_in_four_themes() {
         }
     }
 }
+
+#[test]
+fn g06_01c_group_metadata_and_checkbox_keep_android_layout_and_hit_behavior() {
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let theme = DialogTheme {
+            style,
+            dark: false,
+            tier: None,
+        };
+        let groups = groups();
+        let mut selected: Vec<_> = groups.iter().map(|group| group.id.clone()).collect();
+        let output = warm(&ctx, theme, &groups, &mut selected);
+        let painted = texts(&output);
+        let get = |label: &str| {
+            painted
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("missing {label}"))
+                .1
+        };
+        let alpha = get("Alpha");
+        let first_room = get("A101");
+        let second_room = get("B202");
+        let arrangements =
+            get(&resolve_string("course_list_arrangements").replacen("%1$d", "2", 1));
+        assert!(alpha.bottom() < first_room.top());
+        assert!(first_room.bottom() < second_room.top());
+        assert!(second_room.bottom() < arrangements.top());
+        assert_eq!(first_room.left(), second_room.left());
+        assert!(
+            (first_room.left() - alpha.left() - 20.0).abs() < 0.5,
+            "14 icon plus 6 gap"
+        );
+        assert!(!painted
+            .iter()
+            .any(|(text, _)| sleepy_core::format::kotlin_is_blank(text)));
+        assert_eq!(
+            painted.iter().filter(|(text, _)| text == "Teacher").count(),
+            1
+        );
+        fn cards(shape: &Shape, fill: egui::Color32, result: &mut Vec<Rect>) {
+            match shape {
+                Shape::Rect(rect) if rect.fill == fill => result.push(rect.rect),
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| cards(shape, fill, result)),
+                _ => {}
+            }
+        }
+        let mut rects = Vec::new();
+        for shape in &output.shapes {
+            cards(&shape.shape, light_scheme().surface_container, &mut rects);
+        }
+        rects.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        assert_eq!(rects.len(), 2);
+        let card = rects[0];
+        assert!((card.left() - 16.0).abs() < 0.5);
+        assert!((card.right() - 584.0).abs() < 0.5);
+        assert!((alpha.left() - card.left() - 4.0 - 48.0).abs() < 0.5);
+        assert!((alpha.top() - card.top() - 12.0).abs() < 0.5);
+        assert!((rects[1].top() - card.bottom() - 12.0).abs() < 0.5);
+        let before = selected.clone();
+        click(&ctx, theme, &groups, &mut selected, alpha.center());
+        assert_eq!(selected, before, "metadata is not a second checkbox");
+        click(
+            &ctx,
+            theme,
+            &groups,
+            &mut selected,
+            egui::pos2(card.left() + 4.0 + 24.0, card.center().y),
+        );
+        assert_eq!(selected.len(), before.len() - 1);
+        assert!(!selected.contains(&groups[0].id));
+    }
+}
