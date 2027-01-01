@@ -1,5 +1,7 @@
-//! 外观页整页绘制(库内单点): 深浅三段、主题网格、导航位置、应用材质三段。
-//! 课程配色段本批不画, 下一批补。宿主与截图夹具都调用 show_appearance_page。
+//! 外观页整页绘制(库内单点): 深浅三段、主题网格、导航位置、应用材质三段、课程配色段。
+//! 课程配色段由 course_color_section 绘制, 动作回传给宿主, 宿主分派在后续提交接入。
+//! 宿主与截图夹具都调用 show_appearance_page。
+use super::course_color_section::{show_course_color_section, CourseColorAction, CourseColorState};
 use super::custom_theme::{show_grid, show_system_theme_card, GridAction};
 use super::header::choice_card;
 use super::{show_appearance_sections, show_settings_check_row};
@@ -20,14 +22,16 @@ pub struct AppearancePageState<'a> {
     pub themes: &'a [CustomTheme],
     pub nav_dock: bool,
     pub dock_theme: &'a str,
+    pub course_color: CourseColorState<'a>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AppearancePageAction {
     ThemeMode(&'static str),
     Grid(GridAction),
     NavDock(bool),
     DockTheme(&'static str),
+    CourseColor(CourseColorAction),
 }
 
 pub fn show_appearance_page(
@@ -151,7 +155,10 @@ pub fn show_appearance_page(
             }
         }
         "appearance_section_course_color" => {
-            // 课程配色段本批不画任何内容, 下一批补。
+            if let Some(course) = show_course_color_section(ui, scheme, style, &state.course_color)
+            {
+                action = Some(AppearancePageAction::CourseColor(course));
+            }
         }
         _ => {}
     });

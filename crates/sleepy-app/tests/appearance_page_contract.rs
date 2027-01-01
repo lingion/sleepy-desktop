@@ -6,25 +6,29 @@ use egui::{pos2, vec2, Context, Event, Modifiers, PointerButton, RawInput, Rect,
 use sleepy_app::render::settings::appearance_page::{
     show_appearance_page, AppearancePageAction, AppearancePageState,
 };
+use sleepy_app::render::settings::course_color_section::{CourseColorAction, CourseColorState};
 use sleepy_app::render::settings::custom_theme::GridAction;
 use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::settings::appearance::{
     dock_theme_options, DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS,
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::theme::course_color::{hsl_to_color, is_palette_dark, GoldenAngleColor};
 use sleepy_app::theme::fonts::install_fonts;
-use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme, KEY_DEFAULT, KEY_SYSTEM};
+use sleepy_app::theme::palette::{
+    light_course_palette_primary, light_scheme, WakeUpColorScheme, KEY_DEFAULT, KEY_SYSTEM,
+};
 
 const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
 const GLASMIO: SettingsStyle = SettingsStyle::resolve(true, true);
 
 fn pane() -> Rect {
-    Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 1400.0))
+    Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 2400.0))
 }
 
 fn raw_input(time: f64) -> RawInput {
     RawInput {
-        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 1600.0))),
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 2400.0))),
         time: Some(time),
         ..Default::default()
     }
@@ -37,6 +41,13 @@ fn state<'a>(theme_mode: &'a str, dock_theme: &'a str) -> AppearancePageState<'a
         themes: &[],
         nav_dock: false,
         dock_theme,
+        course_color: CourseColorState {
+            colorless: false,
+            mode: 0,
+            seed: -1.0,
+            preview_groups: &[],
+            persisted_hues: &[],
+        },
     }
 }
 
@@ -335,4 +346,150 @@ fn preset_swatches_use_the_opposite_brightness_like_android() {
         _ => false,
     });
     assert!(found, "浅色界面的预设色样应画深色主色 {opposite:?}");
+}
+
+fn count_text(shapes: &[ClippedShape], text: &str) -> usize {
+    shapes
+        .iter()
+        .filter(|c| matches!(&c.shape, Shape::Text(t) if t.galley.job.text == text))
+        .count()
+}
+
+fn fill_behind(shapes: &[ClippedShape], text: Rect, fill: egui::Color32) -> bool {
+    shapes.iter().any(
+        |c| matches!(&c.shape, Shape::Rect(r) if r.fill == fill && r.rect.contains(text.center())),
+    )
+}
+
+#[test]
+fn course_color_section_is_painted_in_both_styles() {
+    let scheme = light_scheme();
+    for style in [CLASSIC, GLASMIO] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let page = state("system", DOCK_THEME_CLASSIC);
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        for key in [
+            "course_color_uniform",
+            "course_color_classic",
+            "course_color_follow_theme",
+            "course_color_custom_seed",
+            "course_color_preview",
+            "course_color_recalc",
+        ] {
+            assert!(
+                text_rect(&shapes, &resolve_string(key)).is_some(),
+                "liquid_glass={} 缺少 {key}",
+                style.liquid_glass
+            );
+        }
+        let placeholder = resolve_string("format_help_example");
+        assert_eq!(
+            count_text(&shapes, &placeholder),
+            5,
+            "liquid_glass={} 占位预览应出现 5 次",
+            style.liquid_glass
+        );
+        assert!(
+            text_rect(&shapes, &resolve_string("course_color_seed_label")).is_none(),
+            "liquid_glass={} 默认状态不应画基准色相行",
+            style.liquid_glass
+        );
+    }
+}
+
+#[test]
+fn course_color_seed_row_needs_custom_mode_and_colored_groups() {
+    let scheme = light_scheme();
+    for style in [CLASSIC, GLASMIO] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut page = state("system", DOCK_THEME_CLASSIC);
+        page.course_color.mode = 2;
+        page.course_color.seed = 200.0;
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        assert!(
+            text_rect(&shapes, &resolve_string("course_color_seed_label")).is_some(),
+            "liquid_glass={} 自定义档应画基准色相行",
+            style.liquid_glass
+        );
+        assert!(
+            text_rect(&shapes, "200°").is_some(),
+            "liquid_glass={} 应读出 200°",
+            style.liquid_glass
+        );
+
+        page.course_color.colorless = true;
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        assert!(
+            text_rect(&shapes, &resolve_string("course_color_seed_label")).is_none(),
+            "liquid_glass={} 无色档不应画基准色相行",
+            style.liquid_glass
+        );
+        assert!(
+            text_rect(&shapes, &resolve_string("course_color_recalc")).is_none(),
+            "liquid_glass={} 无色档不应画重新编排按钮",
+            style.liquid_glass
+        );
+    }
+}
+
+#[test]
+fn course_color_preview_capsules_use_persisted_hue_and_colorless_fill() {
+    let scheme = light_scheme();
+    let groups = [
+        ("g1".to_owned(), "高等数学".to_owned()),
+        ("g2".to_owned(), "大学物理".to_owned()),
+    ];
+    let persisted = [("g1".to_owned(), 120.0_f32)];
+    let palette_dark = is_palette_dark(light_course_palette_primary());
+    let (s, l) = GoldenAngleColor::hsl(120.0, palette_dark);
+    let expected = hsl_to_color(120.0, s, l);
+    for style in [CLASSIC, GLASMIO] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut page = state("system", DOCK_THEME_CLASSIC);
+        page.course_color.mode = 1;
+        page.course_color.preview_groups = &groups[..];
+        page.course_color.persisted_hues = &persisted[..];
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        let math = text_rect(&shapes, "高等数学").expect("高等数学胶囊文字");
+        assert!(
+            fill_behind(&shapes, math, expected),
+            "liquid_glass={} 高等数学胶囊应使用持久化色相 120",
+            style.liquid_glass
+        );
+
+        page.course_color.colorless = true;
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        for name in ["高等数学", "大学物理"] {
+            let rect = text_rect(&shapes, name).expect("胶囊文字");
+            assert!(
+                fill_behind(&shapes, rect, scheme.secondary_container),
+                "liquid_glass={} 无色档胶囊 {name} 应为次级容器色",
+                style.liquid_glass
+            );
+        }
+    }
+}
+
+#[test]
+fn course_color_recalc_click_returns_recalc_action() {
+    let scheme = light_scheme();
+    for style in [CLASSIC, GLASMIO] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let page = state("system", DOCK_THEME_CLASSIC);
+        let picked = click_at(&ctx, &scheme, style, &page, |shapes| {
+            text_rect(shapes, &resolve_string("course_color_recalc"))
+                .expect("重新编排按钮文字")
+                .center()
+        });
+        assert_eq!(
+            picked,
+            Some(AppearancePageAction::CourseColor(CourseColorAction::Recalc)),
+            "liquid_glass={} 点击重新编排应返回 Recalc",
+            style.liquid_glass
+        );
+    }
 }

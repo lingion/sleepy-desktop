@@ -6,6 +6,7 @@ use crate::ShellApp;
 use sleepy_app::render::settings::appearance_page::{
     show_appearance_page, AppearancePageAction, AppearancePageState,
 };
+use sleepy_app::render::settings::course_color_section::CourseColorState;
 use sleepy_app::screens::mine::settings::appearance::theme_mode_change_effect;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::custom::CustomThemeStore;
@@ -21,6 +22,9 @@ pub(crate) fn paint(
     let theme_key = app.repo.prefs().get_theme_key();
     let dock_theme = app.repo.prefs().get_dock_theme();
     let nav_dock = app.repo.prefs().is_nav_dock();
+    let course_colorless = app.repo.prefs().is_course_colorless();
+    let course_mode = app.repo.prefs().get_course_color_mode();
+    let course_seed = app.repo.prefs().get_course_color_seed_hue();
     let themes = CustomThemeStore::get_all(app.repo.prefs().store());
     let state = AppearancePageState {
         theme_mode: &theme_mode,
@@ -28,6 +32,13 @@ pub(crate) fn paint(
         themes: &themes,
         nav_dock,
         dock_theme: &dock_theme,
+        course_color: CourseColorState {
+            colorless: course_colorless,
+            mode: course_mode,
+            seed: course_seed,
+            preview_groups: &[],
+            persisted_hues: &[],
+        },
     };
     let action = show_appearance_page(ui, scheme, settings_style, &state);
     match action {
@@ -50,6 +61,8 @@ pub(crate) fn paint(
         }
         Some(AppearancePageAction::NavDock(on)) => app.repo.prefs_mut().set_nav_dock(on),
         Some(AppearancePageAction::DockTheme(key)) => app.repo.prefs_mut().set_dock_theme(key),
+        // 课程配色动作的宿主分派在后续提交接入, 本提交只画出段落。
+        Some(AppearancePageAction::CourseColor(_)) => {}
         None => {}
     }
 }

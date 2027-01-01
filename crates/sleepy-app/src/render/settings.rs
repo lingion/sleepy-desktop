@@ -26,6 +26,7 @@
 use egui::Color32;
 
 pub mod appearance_page;
+pub mod course_color_section;
 pub mod custom_theme;
 pub mod header;
 pub mod table_reminder;
