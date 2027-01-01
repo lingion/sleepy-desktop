@@ -139,6 +139,66 @@ pub fn format_string_locale(key: &str, locale: &str, args: &[&str]) -> String {
 /// 解析顺序: 别名层 canonical → 对应 locale 表 → 表缺席回落中文单点(禁裸键上屏)。
 /// 未知键在任意 locale 原样返回(数据面课程名/表名不误伤)。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
+    let file_text = match (key, ui_locale_tag(locale)) {
+        ("desktop_export_file_exists", "en") => {
+            Some("The file already exists. Choose another file name.")
+        }
+        ("desktop_export_file_exists", "es") => {
+            Some("El archivo ya existe. Elige otro nombre de archivo.")
+        }
+        ("desktop_export_file_exists", "ja") => {
+            Some("ファイルは既に存在します。別のファイル名を選んでください。")
+        }
+        ("desktop_export_file_exists", "zh-TW") => Some("檔案已存在，請選擇其他檔案名稱。"),
+        ("desktop_export_file_exists", _) => Some("文件已存在，请选择其他文件名。"),
+        ("desktop_export_absolute_path", "en") => Some("Enter a complete file path."),
+        ("desktop_export_absolute_path", "es") => Some("Introduce una ruta de archivo completa."),
+        ("desktop_export_absolute_path", "ja") => Some("完全なファイルパスを入力してください。"),
+        ("desktop_export_absolute_path", "zh-TW") => Some("請輸入完整檔案路徑。"),
+        ("desktop_export_absolute_path", _) => Some("请输入完整文件路径。"),
+        ("desktop_save_to_file", "en") => Some("Save to file"),
+        ("desktop_save_to_file", "es") => Some("Guardar en archivo"),
+        ("desktop_save_to_file", "ja") => Some("ファイルに保存"),
+        ("desktop_save_to_file", "zh-TW") => Some("儲存到檔案"),
+        ("desktop_save_to_file", _) => Some("保存到文件"),
+        ("desktop_diagnostic_file_filter", "en") => Some("Diagnostic package (ZIP)"),
+        ("desktop_diagnostic_file_filter", "es") => Some("Paquete de diagnóstico (ZIP)"),
+        ("desktop_diagnostic_file_filter", "ja") => Some("診断パッケージ（ZIP）"),
+        ("desktop_diagnostic_file_filter", "zh-TW") => Some("排查包（ZIP）"),
+        ("desktop_diagnostic_file_filter", _) => Some("排查包（ZIP）"),
+        ("desktop_file_reveal", "en") => Some("Show in file manager"),
+        ("desktop_file_reveal", "es") => Some("Mostrar en el gestor de archivos"),
+        ("desktop_file_reveal", "ja") => Some("ファイルマネージャーで表示"),
+        ("desktop_file_reveal", "zh-TW") => Some("在檔案管理員中顯示"),
+        ("desktop_file_reveal", _) => Some("在文件管理器中显示"),
+        ("desktop_file_reveal_failed", "en") => {
+            Some("The file was saved, but its folder could not be opened. Open: %1$s")
+        }
+        ("desktop_file_reveal_failed", "es") => {
+            Some("El archivo se guardó, pero no se pudo abrir su carpeta. Abre: %1$s")
+        }
+        ("desktop_file_reveal_failed", "ja") => {
+            Some("ファイルは保存されましたが、フォルダーを開けませんでした。保存先：%1$s")
+        }
+        ("desktop_file_reveal_failed", "zh-TW") => {
+            Some("檔案已儲存，但無法開啟所在資料夾。請開啟：%1$s")
+        }
+        ("desktop_file_reveal_failed", _) => Some("文件已保存，但无法打开所在文件夹。请打开：%1$s"),
+        _ => None,
+    };
+    if let Some(text) = file_text {
+        return text.to_owned();
+    }
+    if key == "desktop_backup_file_filter" {
+        return match ui_locale_tag(locale) {
+            "en" => "Sleepy backup",
+            "es" => "Copia de seguridad de Sleepy",
+            "ja" => "Sleepy バックアップ",
+            "zh-TW" => "Sleepy 備份檔案",
+            _ => "Sleepy 备份文件",
+        }
+        .to_owned();
+    }
     // 桌面文件导出和日历分享共用的路径字段没有安卓资源键。
     if key == "desktop_save_path" {
         return match ui_locale_tag(locale) {
