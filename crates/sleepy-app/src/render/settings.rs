@@ -1811,9 +1811,7 @@ fn settings_widget_appearance_card(
         header_min_height_dp, header_vertical_padding_dp, toggle_affordance, CardStyle,
         ToggleAffordance,
     };
-    use crate::render::icons::{
-        self, EXPAND_MORE_OUTLINED, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
-    };
+    use crate::render::icons::{self, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED};
     use crate::screens::mine::settings::widget::toggle_global_card;
 
     const CHEVRON_DP: f32 = 24.0;
@@ -1890,10 +1888,7 @@ fn settings_widget_appearance_card(
                 } else {
                     // AccordionChevron 旋转进度: 同一张 id 跨帧取展开态的动画值
                     // (collapsed=0, expanded=1), 用标题文案区分不同卡片实例的 id。
-                    let chevron_progress = ui.ctx().animate_bool(
-                        ui.make_persistent_id(("widget_appearance_chevron", title)),
-                        card_state.expanded,
-                    );
+                    let chevron_id = ui.make_persistent_id(("widget_appearance_chevron", title));
                     let chevron_rect = egui::Rect::from_center_size(
                         egui::pos2(
                             header_rect.max.x - pad_x - CHEVRON_DP * 0.5,
@@ -1901,25 +1896,13 @@ fn settings_widget_appearance_card(
                         ),
                         egui::vec2(CHEVRON_DP, CHEVRON_DP),
                     );
-                    let rotation = chevron_progress * std::f32::consts::PI;
-                    let pixels_per_point = ui.ctx().pixels_per_point();
-                    let mut mesh = icons::icon_mesh_scaled(
-                        &EXPAND_MORE_OUTLINED,
+                    super::expandable_card::paint_rotating_chevron(
+                        ui,
+                        chevron_id,
                         chevron_rect,
+                        card_state.expanded,
                         scheme.on_surface_variant,
-                        pixels_per_point,
                     );
-                    if rotation != 0.0 {
-                        let center = chevron_rect.center();
-                        let cos = rotation.cos();
-                        let sin = rotation.sin();
-                        for vertex in &mut mesh.vertices {
-                            let v = vertex.pos - center;
-                            vertex.pos =
-                                center + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
-                        }
-                    }
-                    ui.painter().add(egui::Shape::mesh(mesh));
                 }
             }
             if card_state.expanded {
