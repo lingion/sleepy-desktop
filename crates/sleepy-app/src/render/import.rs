@@ -823,6 +823,114 @@ pub enum EntryPaintAction {
     FormatDetail(crate::screens::import::format_card::ImportFormat),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportEntryPageAction {
+    Back,
+    Entry(EntryPaintAction),
+}
+
+/// ImportSheet.kt:310-347。完整入口页只画一个标题；正文继续消费已有20侧边距。
+pub fn show_import_entry_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    state: &mut ImportEntryState,
+    input_text: &mut String,
+    adding_courses: bool,
+    inline_error: bool,
+) -> Option<ImportEntryPageAction> {
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let mut action = None;
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, scheme.background);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (bar, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
+        let target = if glass { 44.0 } else { 48.0 };
+        let back = egui::Rect::from_center_size(
+            egui::pos2(bar.left() + 4.0 + target * 0.5, bar.center().y),
+            egui::Vec2::splat(target),
+        );
+        if glass {
+            crate::render::import_selection::paint_import_chrome(ui, scheme, theme, back);
+        }
+        let icon = if glass {
+            &crate::render::icons::ARROW_BACK_ROUNDED
+        } else {
+            &crate::render::icons::ARROW_BACK_OUTLINED
+        };
+        crate::render::icons::paint_icon(
+            ui.painter(),
+            icon,
+            egui::Rect::from_center_size(
+                back.center(),
+                egui::Vec2::splat(if glass { 20.0 } else { 24.0 }),
+            ),
+            if glass {
+                scheme.on_surface_variant
+            } else {
+                scheme.on_background
+            },
+        );
+        let response = ui.interact(
+            back,
+            ui.scope_id().with("import_page_back"),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::render::strings::resolve_string("back"),
+            )
+        });
+        if response.clicked() {
+            action = Some(ImportEntryPageAction::Back);
+        }
+        let title_rect = egui::Rect::from_min_max(
+            egui::pos2(back.right() + 16.0, bar.top()),
+            bar.right_bottom(),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(title_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                let title = crate::render::strings::resolve_string(if adding_courses {
+                    "add_course_title"
+                } else {
+                    "create_table_title"
+                });
+                let mut format = text_format(TypeToken::TitleLarge);
+                format.color = scheme.on_background;
+                ui.add(
+                    egui::Label::new(egui::text::LayoutJob::single_section(title, format))
+                        .truncate(),
+                );
+            },
+        );
+        let core_style = if glass {
+            sleepy_core::prefs::store::UiStyle::LiquidGlass
+        } else {
+            sleepy_core::prefs::store::UiStyle::Classic
+        };
+        let entry = show_import_entry(
+            ui,
+            scheme,
+            state,
+            input_text,
+            adding_courses,
+            inline_error,
+            core_style,
+        );
+        if action.is_none() {
+            action = entry.map(ImportEntryPageAction::Entry);
+        }
+    });
+    action
+}
+
 /// 入口行视觉常量(ImportMethodRow/ImportMethodIcon, ImportSheet.kt:1003-1064)。
 const ENTRY_ROW_ICON_BOX: f32 = 40.0;
 const ENTRY_ROW_ICON_SIZE: f32 = 20.0;

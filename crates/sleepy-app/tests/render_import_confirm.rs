@@ -560,3 +560,85 @@ fn g05_122_busy_frame_precedes_single_apply_and_locks_decision_until_finished() 
         assert_eq!(state.dismiss(), Some(()));
     }
 }
+
+#[test]
+fn p05_38_entry_page_has_one_title_twenty_side_insets_and_routes_back_and_rows() {
+    use sleepy_app::render::import::{
+        show_import_entry_page, EntryPaintAction, ImportEntryPageAction,
+    };
+    use sleepy_app::screens::import::entry::{EntryContext, EntryKind, ImportEntryState};
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        for adding in [false, true] {
+            let ctx = context();
+            let scheme = light_scheme();
+            let mut state = ImportEntryState::new(EntryContext {
+                adding_courses: adding,
+                target_table_id: 1,
+                has_target_table: true,
+            });
+            let mut input = String::new();
+            let mut paint = |ui: &mut egui::Ui| {
+                show_import_entry_page(
+                    ui,
+                    &scheme,
+                    theme(style),
+                    &mut state,
+                    &mut input,
+                    adding,
+                    true,
+                )
+            };
+            let output = warm(&ctx, &mut paint);
+            let painted = texts(&output);
+            let title = resolve_string(if adding {
+                "add_course_title"
+            } else {
+                "create_table_title"
+            });
+            assert_eq!(painted.iter().filter(|(text, _)| text == &title).count(), 1);
+            let jw = painted
+                .iter()
+                .find(|(text, _)| text == &resolve_string("import_jw"))
+                .unwrap()
+                .1;
+            let expected_x = if style == UiStyle::LiquidGlass {
+                20.0 + 12.0 + 4.0 + 40.0 + 14.0
+            } else {
+                20.0 + 4.0 + 40.0 + 14.0
+            };
+            assert!((jw.left() - expected_x).abs() < 0.5);
+            let (_, action) = click(&ctx, &output, &resolve_string("import_jw"), &mut paint);
+            assert_eq!(
+                action,
+                Some(ImportEntryPageAction::Entry(EntryPaintAction::Row(
+                    EntryKind::JwDirect
+                )))
+            );
+            let pos = egui::pos2(26.0, 32.0);
+            frame(
+                &ctx,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+                &mut paint,
+            );
+            let (_, action) = frame(
+                &ctx,
+                vec![Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                }],
+                paint,
+            );
+            assert_eq!(action, Some(ImportEntryPageAction::Back));
+        }
+    }
+}
