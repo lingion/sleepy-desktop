@@ -372,3 +372,146 @@ fn android_layout_narrow_number_fields_keep_their_editable_identity() {
         "整串替换 50 必须写进 periodMinutes(可编辑身份不丢)"
     );
 }
+
+/// 时间框背景: 填充 surface_container_highest、框高 56 的矩形(filled_text_field 绘制)。
+fn time_field_rects(out: &egui::FullOutput) -> Vec<egui::Rect> {
+    let fill = light_scheme().surface_container_highest;
+    out.shapes
+        .iter()
+        .filter_map(|cl| match &cl.shape {
+            Shape::Rect(r) if r.fill == fill && (r.rect.height() - 56.0).abs() < 0.5 => {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 删除图标网格的中心点(与 paint_counts 同一判据)。
+fn delete_icon_centers(out: &egui::FullOutput) -> Vec<egui::Pos2> {
+    let side = DELETE_ICON_BOUNDS_DP - AA_OPAQUE_INSET;
+    out.shapes
+        .iter()
+        .filter_map(|cl| match &cl.shape {
+            Shape::Mesh(m) => {
+                let bounds = opaque_bounds(m);
+                ((bounds.width() - side).abs() <= 0.5 && (bounds.height() - side).abs() <= 0.5)
+                    .then(|| bounds.center())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 指定屏宽渲染手动编辑器两帧, 返回第二帧并记下滚动区内的实际可用宽度。
+fn manual_output(
+    c: &Context,
+    screen_width: f32,
+    f: &mut EditTableForm,
+    editor: &mut TimeSlotEditorUiState,
+    available: &mut f32,
+) -> egui::FullOutput {
+    let scheme = light_scheme();
+    let mut paint = |ui: &mut egui::Ui| {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                *available = ui.available_width();
+                show_time_slot_editor(ui, &scheme, f, editor, &[], None);
+            });
+    };
+    let mut out = None;
+    for _ in 0..2 {
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(screen_width, 1200.0),
+            )),
+            ..Default::default()
+        };
+        out = Some(c.run_ui(input, &mut paint));
+    }
+    let mut out = out.expect("两帧必须渲染");
+    out.textures_delta.clear();
+    out
+}
+
+#[test]
+fn android_layout_two_rows_split_the_row_width_evenly_between_time_fields() {
+    let c = ctx();
+    let mut f = form(vec![row(1, "08:00", "09:40"), row(2, "10:00", "11:40")]);
+    let mut editor = TimeSlotEditorUiState::default();
+    let mut available = 0.0;
+    let out = manual_output(&c, 412.0, &mut f, &mut editor, &mut available);
+    // 行宽 = 可用宽 - 外框内边距 20 - 行内边距 20; 时间框 = (行宽 - 标签 44 - 删除 48 - 3 个间距 24) / 2。
+    let expected = (available - 20.0 - 20.0 - 44.0 - 48.0 - 24.0) / 2.0;
+    let fields = time_field_rects(&out);
+    assert_eq!(4, fields.len(), "两行各两个时间框");
+    for field in fields {
+        assert!(
+            (field.width() - expected).abs() <= 0.5,
+            "时间框宽 {} 应为 {expected}",
+            field.width()
+        );
+    }
+}
+
+#[test]
+fn android_layout_time_fields_and_delete_icon_share_the_row_centre() {
+    let c = ctx();
+    let mut f = form(vec![row(1, "08:00", "09:40"), row(2, "10:00", "11:40")]);
+    let mut editor = TimeSlotEditorUiState::default();
+    let mut available = 0.0;
+    let out = manual_output(&c, 412.0, &mut f, &mut editor, &mut available);
+    let fields = time_field_rects(&out);
+    let deletes = delete_icon_centers(&out);
+    assert_eq!(2, deletes.len(), "两行时删除钮各就各位");
+    assert!(fields.len() >= 2, "首行时间框必须画出");
+    assert!(
+        (fields[0].center().y - deletes[0].y).abs() <= 0.5,
+        "同一行的时间框与删除图标中线必须对齐"
+    );
+}
+
+#[test]
+fn android_layout_narrow_editor_keeps_time_fields_inside_the_width_and_paints_both_rows() {
+    let c = ctx();
+    let mut f = form(vec![row(1, "08:00", "09:40"), row(2, "10:00", "11:40")]);
+    let mut editor = TimeSlotEditorUiState::default();
+    let mut available = 0.0;
+    let out = manual_output(&c, 260.0, &mut f, &mut editor, &mut available);
+    let fields = time_field_rects(&out);
+    assert_eq!(4, fields.len(), "两行各两个时间框");
+    for field in &fields {
+        assert!(
+            field.right() <= 260.0 + 0.5,
+            "时间框右缘 {} 不得越过 260",
+            field.right()
+        );
+    }
+    let painted = texts(&out);
+    for time in ["08:00", "09:40", "10:00", "11:40"] {
+        assert!(
+            painted.iter().any(|text| text.as_str() == time),
+            "时间文字 {time} 必须画出"
+        );
+    }
+}
+
+#[test]
+fn android_layout_narrow_editor_labels_rows_with_the_bare_number() {
+    let c = ctx();
+    let mut f = form(vec![row(1, "08:00", "09:40")]);
+    let mut editor = TimeSlotEditorUiState::default();
+    let mut available = 0.0;
+    let out = manual_output(&c, 216.0, &mut f, &mut editor, &mut available);
+    let painted = texts(&out);
+    assert!(
+        painted.iter().any(|text| text.as_str() == "1"),
+        "窄宽节次标签只画数字"
+    );
+    assert!(
+        !painted.iter().any(|text| text.as_str() == "第1节"),
+        "窄宽下不写整句节次"
+    );
+}

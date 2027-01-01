@@ -862,9 +862,15 @@ fn smart_error_key(error: SmartPeriodValidationError) -> &'static str {
 
 /// 添加一节按钮(TimeSlotEditor.kt:404-421): 小号色块 Button +
 /// Icons.Outlined.Add(18dp) + add_period 文案; secondaryContainer 底。
-fn add_period_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> egui::Response {
+/// 内边距窄容器为 8、否则 24; 宽度按 LabelMedium 实测排版宽度计算。
+fn add_period_button(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    narrow: bool,
+) -> egui::Response {
     let label = s("add_period");
-    let width = 18.0 + 4.0 + label.chars().count() as f32 * 14.0 + 48.0;
+    let padding = if narrow { 8.0 } else { 24.0 };
+    let width = add_period_button_width(ui, scheme, narrow);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::click());
     let fill = if response.hovered() {
         scheme.secondary
@@ -874,7 +880,7 @@ fn add_period_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> egui::Res
     ui.painter()
         .rect_filled(rect, corner_radius(ShapeToken::Medium), fill);
     let icon_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.left() + 24.0, rect.center().y - 9.0),
+        egui::pos2(rect.left() + padding, rect.center().y - 9.0),
         egui::vec2(18.0, 18.0),
     );
     crate::render::icons::paint_icon(
@@ -891,6 +897,26 @@ fn add_period_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> egui::Res
         scheme.on_secondary_container,
     );
     response
+}
+
+fn add_period_button_width(ui: &egui::Ui, scheme: &WakeUpColorScheme, narrow: bool) -> f32 {
+    let padding = if narrow { 8.0 } else { 24.0 };
+    let text_width = ui
+        .painter()
+        .layout_no_wrap(
+            s("add_period"),
+            text_format(TypeToken::LabelMedium).font_id,
+            scheme.on_secondary_container,
+        )
+        .size()
+        .x;
+    2.0 * padding + 18.0 + 4.0 + text_width
+}
+
+fn cell_builder(rect: egui::Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::left_to_right(egui::Align::Center))
 }
 
 /// SmartPeriodEditor NumberField 消费(:579-637): 缓冲走 remember(value) 单点,
@@ -1473,6 +1499,8 @@ pub fn show_time_slot_editor(
     match editor.mode {
         TimeSlotEditorMode::Manual => {
             // ManualTimeSlotEditor(:355-604): displayRows 同步 + 增删行 + 钟面编辑。
+            let full = ui.available_width();
+            let narrow = full < 240.0;
             let editor_rows = editor.sync_editor_rows(&form.rows);
             let plain: Vec<TimeSlotRow> = editor_rows.iter().map(|r| r.row.clone()).collect();
             let can_delete = editor_rows.len() > 1;
@@ -1483,102 +1511,202 @@ pub fn show_time_slot_editor(
                 Time(i32, Option<String>, Option<String>),
             }
             let mut change: Option<RowChange> = None;
-            ui.horizontal(|ui| {
-                styled_label(
-                    ui,
-                    &s("n_periods").replacen("%1$d", &form.rows.len().to_string(), 1),
-                    TypeToken::BodySmall,
-                    scheme.on_surface_variant,
-                );
-                if add_period_button(ui, scheme).clicked() {
+            let title_inset = if narrow { 4.0 } else { 12.0 };
+            let (title_rect, _) =
+                ui.allocate_exact_size(egui::vec2(full, 36.0), egui::Sense::hover());
+            ui.painter().text(
+                egui::pos2(title_rect.left() + title_inset, title_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                s("n_periods").replacen("%1$d", &form.rows.len().to_string(), 1),
+                text_format(TypeToken::BodySmall).font_id,
+                scheme.on_surface_variant,
+            );
+            let button_width = add_period_button_width(ui, scheme, narrow);
+            let button_rect = egui::Rect::from_min_size(
+                egui::pos2(
+                    title_rect.right() - title_inset - button_width,
+                    title_rect.top(),
+                ),
+                egui::vec2(button_width, 36.0),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(button_rect), |ui| {
+                if add_period_button(ui, scheme, narrow).clicked() {
                     change = Some(RowChange::Append);
                 }
             });
-            for row in &editor_rows {
-                ui.horizontal(|ui| {
-                    // 节次列基线只读标签(TimeSlotRowItem nodeLabel)。
-                    ui.label(s("course_node_format").replacen(
-                        "%1$s",
-                        &row.row.node.to_string(),
-                        1,
-                    ));
-                    let mut start = row.row.start.clone();
-                    let start_label = s("start_label");
-                    let start_salt = format!("row_start_{}", row.row.node);
-                    if crate::render::filled_text_field::filled_text_field(
-                        ui,
-                        scheme,
-                        &mut start,
-                        crate::render::filled_text_field::FilledTextFieldOptions {
-                            label: Some(&start_label),
-                            width: Some(96.0),
-                            id_salt: Some(&start_salt),
-                            ..Default::default()
-                        },
-                    )
-                    .text
-                    .changed()
-                    {
-                        change = Some(RowChange::Time(row.row.node, Some(start.clone()), None));
-                    }
-                    let mut end = row.row.end.clone();
-                    let end_label = s("end_label");
-                    let end_salt = format!("row_end_{}", row.row.node);
-                    if crate::render::filled_text_field::filled_text_field(
-                        ui,
-                        scheme,
-                        &mut end,
-                        crate::render::filled_text_field::FilledTextFieldOptions {
-                            label: Some(&end_label),
-                            width: Some(96.0),
-                            id_salt: Some(&end_salt),
-                            ..Default::default()
-                        },
-                    )
-                    .text
-                    .changed()
-                    {
-                        change = Some(RowChange::Time(row.row.node, None, Some(end.clone())));
-                    }
-                    if can_delete {
-                        // contentDescription=delete_period(:719) 平台面记档:
-                        // 图标实体 REMOVE_CIRCLE_OUTLINE_OUTLINED 承载语义身份。
-                        if icon_action_button(
-                            ui,
-                            &crate::render::icons::REMOVE_CIRCLE_OUTLINE_OUTLINED,
-                            scheme.error,
-                        )
-                        .clicked()
-                        {
-                            change = Some(RowChange::Delete(row.row.node));
+            ui.allocate_rect(title_rect, egui::Sense::hover());
+            ui.add_space(6.0);
+            let list_inset = if narrow { 4 } else { 10 };
+            let row_pad = if narrow { 4.0 } else { 10.0 };
+            let gap = if narrow { 4.0 } else { 8.0 };
+            let label_width = if narrow { 20.0 } else { 44.0 };
+            egui::Frame::new()
+                .fill(scheme.surface_container_low)
+                .corner_radius(corner_radius(ShapeToken::Large))
+                .inner_margin(egui::Margin::same(list_inset))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (index, row) in editor_rows.iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(10.0);
                         }
-                    } else {
-                        // 单行禁删守卫(:727 Spacer touchTarget): 占位无入口。
-                        ui.allocate_exact_size(
-                            egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
-                            egui::Sense::hover(),
-                        );
+                        ui.push_id(row.row.node, |ui| {
+                            let row_width = ui.available_width();
+                            let (row_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(row_width, 56.0 + 16.0),
+                                egui::Sense::hover(),
+                            );
+                            let field_width = ((row_width
+                                - 2.0 * row_pad
+                                - label_width
+                                - ACTION_TOUCH_TARGET_DP
+                                - 3.0 * gap)
+                                / 2.0)
+                                .max(1.0);
+                            let column = |left: f32, width: f32| {
+                                egui::Rect::from_min_max(
+                                    egui::pos2(left, row_rect.top()),
+                                    egui::pos2(left + width, row_rect.bottom()),
+                                )
+                            };
+                            let label_left = row_rect.left() + row_pad;
+                            let start_left = label_left + label_width + gap;
+                            let end_left = start_left + field_width + gap;
+                            let delete_left = end_left + field_width + gap;
+                            ui.scope_builder(cell_builder(column(label_left, label_width)), |ui| {
+                                // 节次列基线只读标签(TimeSlotRowItem nodeLabel)。
+                                let node_text = if narrow {
+                                    row.row.node.to_string()
+                                } else {
+                                    s("course_node_format").replacen(
+                                        "%1$s",
+                                        &row.row.node.to_string(),
+                                        1,
+                                    )
+                                };
+                                let mut format = text_format(if narrow {
+                                    TypeToken::LabelSmall
+                                } else {
+                                    TypeToken::BodyMedium
+                                });
+                                format.color = scheme.on_surface;
+                                ui.add(
+                                    egui::Label::new(egui::text::LayoutJob::single_section(
+                                        node_text, format,
+                                    ))
+                                    .extend(),
+                                );
+                            });
+                            ui.scope_builder(cell_builder(column(start_left, field_width)), |ui| {
+                                let mut start = row.row.start.clone();
+                                let start_label = s("start_label");
+                                let start_salt = format!("row_start_{}", row.row.node);
+                                if crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut start,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&start_label),
+                                        width: Some(field_width),
+                                        id_salt: Some(&start_salt),
+                                        compact: true,
+                                        ..Default::default()
+                                    },
+                                )
+                                .text
+                                .changed()
+                                {
+                                    change = Some(RowChange::Time(
+                                        row.row.node,
+                                        Some(start.clone()),
+                                        None,
+                                    ));
+                                }
+                            });
+                            ui.scope_builder(cell_builder(column(end_left, field_width)), |ui| {
+                                let mut end = row.row.end.clone();
+                                let end_label = s("end_label");
+                                let end_salt = format!("row_end_{}", row.row.node);
+                                if crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut end,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&end_label),
+                                        width: Some(field_width),
+                                        id_salt: Some(&end_salt),
+                                        compact: true,
+                                        ..Default::default()
+                                    },
+                                )
+                                .text
+                                .changed()
+                                {
+                                    change = Some(RowChange::Time(
+                                        row.row.node,
+                                        None,
+                                        Some(end.clone()),
+                                    ));
+                                }
+                            });
+                            ui.scope_builder(
+                                cell_builder(column(delete_left, ACTION_TOUCH_TARGET_DP)),
+                                |ui| {
+                                    if can_delete {
+                                        // contentDescription=delete_period(:719) 平台面记档:
+                                        // 图标实体 REMOVE_CIRCLE_OUTLINE_OUTLINED 承载语义身份。
+                                        if icon_action_button(
+                                            ui,
+                                            &crate::render::icons::REMOVE_CIRCLE_OUTLINE_OUTLINED,
+                                            scheme.error,
+                                        )
+                                        .clicked()
+                                        {
+                                            change = Some(RowChange::Delete(row.row.node));
+                                        }
+                                    } else {
+                                        // 单行禁删守卫(:727 Spacer touchTarget): 占位无入口。
+                                        ui.allocate_exact_size(
+                                            egui::vec2(
+                                                ACTION_TOUCH_TARGET_DP,
+                                                ACTION_TOUCH_TARGET_DP,
+                                            ),
+                                            egui::Sense::hover(),
+                                        );
+                                    }
+                                },
+                            );
+                            ui.allocate_rect(row_rect, egui::Sense::hover());
+                            if sleepy_core::format::kotlin_is_blank(&row.row.start)
+                                && sleepy_core::format::kotlin_is_blank(&row.row.end)
+                            {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    styled_label(
+                                        ui,
+                                        &s("timeslot_row_blank_hint"),
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                });
+                                ui.add_space(4.0);
+                            }
+                            if let Some(conflict) = find_conflict_for_slot(&plain, row.row.node) {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    styled_label(
+                                        ui,
+                                        &conflict.error_message(),
+                                        TypeToken::BodySmall,
+                                        scheme.error,
+                                    );
+                                });
+                                ui.add_space(4.0);
+                            }
+                        });
                     }
                 });
-                if sleepy_core::format::kotlin_is_blank(&row.row.start)
-                    && sleepy_core::format::kotlin_is_blank(&row.row.end)
-                {
-                    styled_label(
-                        ui,
-                        &s("timeslot_row_blank_hint"),
-                        TypeToken::BodySmall,
-                        scheme.on_surface_variant,
-                    );
-                }
-                if let Some(conflict) = find_conflict_for_slot(&plain, row.row.node) {
-                    styled_label(
-                        ui,
-                        &conflict.error_message(),
-                        TypeToken::BodySmall,
-                        scheme.error,
-                    );
-                }
-            }
             if let Some(change) = change {
                 let new_rows: Vec<ManualEditorRow> = match change {
                     RowChange::Append => append_empty_row(&editor_rows),
