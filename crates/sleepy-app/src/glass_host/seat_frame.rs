@@ -32,6 +32,16 @@ pub fn seat_capture_size_px(rect_dp: egui::Rect, density: f32) -> [f32; 2] {
     [rect_dp.width() * density, rect_dp.height() * density]
 }
 
+/// 片元坐标为屏幕像素: 返回把屏幕像素映射到本地 dp 的 frame 原点与缩放。
+fn screen_frame(rect_dp: egui::Rect, density: f32) -> [f32; 4] {
+    [
+        -rect_dp.left(),
+        -rect_dp.top(),
+        1.0 / density,
+        1.0 / density,
+    ]
+}
+
 /// 单座光学执行器。prepare: RT 就绪 → 场景捕获 → 座 pane 的 uniform 上传;
 /// paint: 按 tier 画 Full/BlurVibrancy pane(TintOnly 走纯 CPU 色块, 不进本回调)。
 pub struct SeatFrameExecutor {
@@ -210,12 +220,7 @@ impl SeatFrameExecutor {
     ) -> crate::render::nav::GlassControlSeat {
         // Fragment positions remain in screen pixels after set_viewport.
         // The captured scene and sampling fields are pane-local.
-        let frame = [
-            -self.rect_dp.left(),
-            -self.rect_dp.top(),
-            1.0 / self.density,
-            1.0 / self.density,
-        ];
+        let frame = screen_frame(self.rect_dp, self.density);
         pane.uniforms.u_frame = frame;
         pane.fallback.frame = frame;
         pane
@@ -388,10 +393,14 @@ impl AttachedNavBackingExecutor {
         rect_dp: egui::Rect,
         density: f32,
         tier: PipelineTier,
-        uniforms: GlassUniforms,
-        fallback: FallbackUniform,
+        mut uniforms: GlassUniforms,
+        mut fallback: FallbackUniform,
         scene: Vec<egui::epaint::ClippedShape>,
     ) -> Self {
+        // 装配函数按局部坐标给原点; 片元坐标是屏幕像素, 这里换成屏幕原点。
+        let frame = screen_frame(rect_dp, density);
+        uniforms.u_frame = frame;
+        fallback.frame = frame;
         Self {
             ctx,
             rect_dp,
@@ -651,6 +660,30 @@ mod fallback_tests {
                 let expected = [-10.0, -20.0, 1.0 / density, 1.0 / density];
                 assert_eq!(pane.uniforms.u_frame, expected);
                 assert_eq!(pane.fallback.frame, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn attached_nav_maps_screen_pixels_to_local_dp() {
+        let bar = egui::Rect::from_min_size(egui::pos2(0.0, 700.0), egui::vec2(400.0, 80.0));
+        for density in [1.0, 2.75] {
+            for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
+                let backing =
+                    crate::render::nav::glass_attached_nav_backing(bar, true, density, tier);
+                let executor = AttachedNavBackingExecutor::new(
+                    egui::Context::default(),
+                    backing.rect_dp,
+                    density,
+                    tier,
+                    backing.uniforms,
+                    backing.fallback,
+                    Vec::new(),
+                );
+                assert_eq!(executor.rect_dp.min, egui::pos2(8.0, 700.0));
+                let expected = [-8.0, -700.0, 1.0 / density, 1.0 / density];
+                assert_eq!(executor.uniforms.u_frame, expected);
+                assert_eq!(executor.fallback.frame, expected);
             }
         }
     }
