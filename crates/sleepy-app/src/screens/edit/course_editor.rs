@@ -30,16 +30,56 @@ use crate::theme::course_color::{group_source_color_hex, has_custom_color_hex};
 
 /// AddCourseScreen.kt:1922-1959: 最后编辑起止时间时重新派生分钟数。
 pub fn sync_irregular_duration(block: &mut MeetingBlockDraft) {
-    block.duration_text =
-        crate::screens::edit::validation::minutes_between(&block.start_time, &block.end_time)
-            .map(|minutes| minutes.to_string())
-            .unwrap_or_default();
+    block.duration_text = irregular_minutes_between(&block.start_time, &block.end_time)
+        .map(|minutes| minutes.to_string())
+        .unwrap_or_default();
+}
+
+/// LocalTime.parse(trim), including optional seconds and 0..9 fractional digits.
+/// Parse fields explicitly: chrono's general parser also accepts single digits
+/// and leap seconds, which ISO_LOCAL_TIME with STRICT resolution rejects.
+fn parse_irregular_time(value: &str) -> Option<chrono::NaiveTime> {
+    let bytes = sleepy_core::format::kotlin_trim(value).as_bytes();
+    if bytes.get(2) != Some(&b':') {
+        return None;
+    }
+    let pair = |offset| {
+        let a = *bytes.get(offset)?;
+        let b = *bytes.get(offset + 1)?;
+        (a.is_ascii_digit() && b.is_ascii_digit())
+            .then(|| u32::from(a - b'0') * 10 + u32::from(b - b'0'))
+    };
+    let (second, nano) = match bytes.len() {
+        5 => (0, 0),
+        8..=18 if bytes[5] == b':' => {
+            let nano = if bytes.len() == 8 {
+                0
+            } else {
+                if bytes[8] != b'.' || !bytes[9..].iter().all(u8::is_ascii_digit) {
+                    return None;
+                }
+                let fraction = bytes[9..]
+                    .iter()
+                    .fold(0_u32, |value, digit| value * 10 + u32::from(digit - b'0'));
+                fraction * 10_u32.pow((18 - bytes.len()) as u32)
+            };
+            (pair(6)?, nano)
+        }
+        _ => return None,
+    };
+    chrono::NaiveTime::from_hms_nano_opt(pair(0)?, pair(3)?, second, nano)
+}
+
+fn irregular_minutes_between(start: &str, end: &str) -> Option<i32> {
+    use chrono::Timelike;
+    let start = parse_irregular_time(start)?;
+    let end = parse_irregular_time(end)?;
+    Some((end.hour() * 60 + end.minute()) as i32 - (start.hour() * 60 + start.minute()) as i32)
 }
 
 /// NumberField(:2468-2483) 的回调语义。输入中的原文由控件保存，非法
 /// 整数不改模型，空输入回调最小值。跨午夜清空两项，保留保存前校验。
 pub fn set_irregular_duration(block: &mut MeetingBlockDraft, input: &str) {
-    use crate::screens::edit::validation::{minutes_between, parse_hm};
     use chrono::{Duration, Timelike};
 
     let minutes = if input.is_empty() {
@@ -50,16 +90,18 @@ pub fn set_irregular_duration(block: &mut MeetingBlockDraft, input: &str) {
         return;
     };
     block.duration_text = minutes.to_string();
-    if let Some(start) = parse_hm(&block.start_time) {
+    if let Some(start) = parse_irregular_time(&block.start_time) {
         let end = start + Duration::minutes(i64::from(minutes));
         // LocalTime.toString() 省略零秒，非零秒则保留。
-        block.end_time = if end.second() == 0 {
+        block.end_time = if end.second() == 0 && end.nanosecond() == 0 {
             end.format("%H:%M").to_string()
         } else {
-            end.format("%H:%M:%S").to_string()
+            end.to_string()
         };
     }
-    if minutes_between(&block.start_time, &block.end_time).is_some_and(|diff| diff != minutes) {
+    if irregular_minutes_between(&block.start_time, &block.end_time)
+        .is_some_and(|diff| diff != minutes)
+    {
         block.end_time.clear();
         block.duration_text.clear();
     }

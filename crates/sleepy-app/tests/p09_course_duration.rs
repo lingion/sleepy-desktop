@@ -67,3 +67,40 @@ fn m199_kotlin_integer_digits_and_local_time_seconds_are_preserved() {
     set_irregular_duration(&mut b, "９０");
     assert_eq!((&*b.end_time, &*b.duration_text), ("09:30:30", "90"));
 }
+
+#[test]
+fn m199_local_time_fraction_is_retained_and_diff_uses_only_hour_and_minute() {
+    for (start, expected) in [
+        ("08:00:00.1", "08:45:00.100"),
+        ("08:00:30.123456", "08:45:30.123456"),
+        ("08:00:30.123456789", "08:45:30.123456789"),
+        ("08:00:30.", "08:45:30"),
+    ] {
+        let mut b = block(start, "09:00");
+        assert_eq!(b.duration_text, "60");
+        set_irregular_duration(&mut b, "45");
+        assert_eq!(b.end_time, expected);
+        assert_eq!(b.duration_text, "45");
+    }
+    let mut b = block("23:59:59.999999999", "23:59:59.999999999");
+    set_irregular_duration(&mut b, "1");
+    assert!(b.end_time.is_empty());
+    assert!(b.duration_text.is_empty());
+}
+
+#[test]
+fn m199_duration_rejects_non_iso_time_and_leap_seconds() {
+    for start in [
+        "8:00",
+        "08:0",
+        "08:00:60",
+        "08:00:30.1234567890",
+        "08:00:30,1",
+    ] {
+        let mut b = block(start, "09:00");
+        assert!(b.duration_text.is_empty());
+        set_irregular_duration(&mut b, "45");
+        assert_eq!(b.end_time, "09:00");
+        assert_eq!(b.duration_text, "45");
+    }
+}
