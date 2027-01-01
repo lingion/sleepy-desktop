@@ -21,7 +21,8 @@ pub struct NotificationPayload {
     pub resident: bool,
     /// Absolute instant of the next local day, not now + 24 hours.
     pub expires_at_epoch_ms: Option<i64>,
-    pub timeout_ms: Option<i32>,
+    /// notify-rust takes u32, but serializes it to the signed D-Bus timeout.
+    pub timeout_ms: Option<u32>,
     pub agenda_action: Option<AgendaNotificationAction>,
 }
 
@@ -39,8 +40,12 @@ pub fn notification_payload_at(
         let tomorrow = clock.now_local().date().succ_opt().expect("date overflow");
         clock.epoch_ms_of(tomorrow.and_hms_opt(0, 0, 0).unwrap())
     });
-    let timeout_ms = expires_at_epoch_ms
-        .map(|end| (end - clock.now_epoch_ms()).clamp(1, i64::from(i32::MAX)) as i32);
+    let timeout_ms = expires_at_epoch_ms.map(|end| {
+        // Timeout::Milliseconds casts directly to i32 on the wire. Both zero
+        // (never expire) and -1 (server default) have special meanings.
+        end.saturating_sub(clock.now_epoch_ms())
+            .clamp(1, i64::from(i32::MAX)) as u32
+    });
     let agenda_action =
         notification
             .agenda_date

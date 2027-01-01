@@ -76,7 +76,7 @@ fn daily_timeout_uses_zoned_midnight_on_short_and_long_dst_days() {
         }
     }
     for (month, day, before_hours, after_hours, expected_hours) in
-        [(3, 8, -5, -4, 23), (11, 1, -4, -5, 25)]
+        [(3, 8, -5, -4, 23_u32), (11, 1, -4, -5, 25)]
     {
         let local = NaiveDate::from_ymd_opt(2026, month, day)
             .unwrap()
@@ -148,6 +148,68 @@ fn daily_timeout_uses_zoned_midnight_on_short_and_long_dst_days() {
             Some(1)
         );
     }
+}
+
+#[test]
+fn daily_timeout_stays_positive_in_the_signed_dbus_range() {
+    use chrono::{NaiveDate, NaiveDateTime};
+    use sleepy_app::desktop::platform::notify::notification_payload_at;
+    use sleepy_app::desktop::reminder::{Clock, CHANNEL_DAILY};
+
+    struct BoundaryClock {
+        now: i64,
+        end: i64,
+    }
+    impl Clock for BoundaryClock {
+        fn now_epoch_ms(&self) -> i64 {
+            self.now
+        }
+        fn today(&self) -> NaiveDate {
+            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
+        }
+        fn now_local(&self) -> NaiveDateTime {
+            self.today().and_hms_opt(0, 0, 0).unwrap()
+        }
+        fn epoch_ms_of(&self, _: NaiveDateTime) -> i64 {
+            self.end
+        }
+    }
+    let mut daily = sample(1, false);
+    daily.channel = CHANNEL_DAILY;
+    for (now, end, expected) in [
+        (0, 1, 1_u32),
+        (1, 1, 1),
+        (2, 1, 1),
+        (0, i64::from(i32::MAX), i32::MAX as u32),
+        (0, i64::from(u32::MAX), i32::MAX as u32),
+        (i64::MIN, i64::MAX, i32::MAX as u32),
+        (i64::MAX, i64::MIN, 1),
+    ] {
+        let clock = BoundaryClock { now, end };
+        let timeout_ms: u32 = notification_payload_at(&daily, &clock).timeout_ms.unwrap();
+        assert_eq!(timeout_ms, expected);
+        let wire: i32 = notify_rust::Timeout::Milliseconds(timeout_ms).into();
+        assert_eq!(wire, i32::try_from(expected).unwrap());
+        assert!(
+            wire > 0,
+            "D-Bus zero and negative timeout values are reserved"
+        );
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn linux_notification_handle_and_async_interfaces_match_the_enabled_backend() {
+    fn assert_send<T: Send + 'static>() {}
+    fn assert_unit_future(_: impl std::future::Future<Output = ()>) {}
+    fn check(handle: notify_rust::NotificationHandle) {
+        assert_unit_future(
+            handle.wait_for_action_async(|_: &notify_rust::NotificationResponse| {}),
+        );
+        assert_unit_future(handle.close_async());
+    }
+    assert_send::<notify_rust::NotificationHandle>();
+    let _: fn(notify_rust::NotificationHandle) = check;
 }
 
 #[test]

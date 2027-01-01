@@ -82,8 +82,10 @@ mod delivery {
             {
                 previous.store(true, Ordering::Release);
             }
-            let lifetime = (action.expires_at_epoch_ms - chrono::Local::now().timestamp_millis())
-                .max(0) as u64;
+            let lifetime = action
+                .expires_at_epoch_ms
+                .saturating_sub(chrono::Local::now().timestamp_millis())
+                .clamp(0, i64::from(i32::MAX)) as u64;
             Self {
                 action,
                 cancelled,
@@ -130,6 +132,8 @@ pub(super) fn show_windows_agenda(
         .title(&payload.summary)
         .text2(&payload.body)
         .duration(winrt_notification::Duration::Short)
+        // Toast::new defaults to Sound::Default; notify-rust used sound(None).
+        .sound(None)
         .add_button(&payload.summary, &action.key())
         .on_activated(move |key| {
             delivery.publish(key.as_deref());

@@ -16,6 +16,25 @@
 
 本机缓存为 `notify-rust 4.19.0` 和 `tauri-winrt-notification 0.8.1`。
 
+### 平台接口核对
+
+以下结论来自对应版本源码，尚未由本轮线上编译验证。
+
+| 接口与源码位置 | 类型、特性与所有权 | 本分支使用方式 |
+| --- | --- | --- |
+| `notify-rust/src/timeout.rs:25,65-71` | `Milliseconds(u32)`；转换为 D-Bus 参数时直接 `as i32`，默认和永不过期分别为负一和零 | `timeout_ms` 使用 `u32`，饱和相减后限制在一至 `i32::MAX`，覆盖倒序时间及整数边界 |
+| `src/xdg/zbus_rs.rs:41`、`src/xdg/dbus_rs.rs:37` | 两个后端最终都发送 `i32` | 不能把毫秒上限放宽到 `u32::MAX` |
+| `src/xdg/mod.rs:183-196` | `wait_for_action_async(&self, F)` 返回 `Future<Output = ()>`；`F: FnOnce(&NotificationResponse)`；要求 `zbus`，dbus 后端不支持 | 工作区保留默认特性 `z`，它启用 `zbus`、`serde`、`async`，锁文件没有 dbus 后端；只在 Linux/XDG 配置下调用 |
+| `src/xdg/mod.rs:229-240` | `close_async(&self)` 返回 `Future<Output = ()>`，同样要求 `zbus`；关闭错误由库内部忽略 | 等待 future 结束或取消、释放借用后，再借用同一 handle 关闭；关闭有两秒等待上限，不能把完成解释成守护进程已确认删除 |
+| `src/xdg/mod.rs:71`、`src/xdg/zbus_rs/handle.rs:14-18` | handle 持有连接和通知副本；连接是 `zbus 6.6.0` 的可跨线程连接 | handle 按值移入等待线程，在线程内创建、轮询并销毁两个 future；future 本身不跨线程；接口测试约束 handle 的 `Send + 'static` 和两个 future 的返回值 |
+| `tauri-winrt-notification/src/lib.rs:469-475` | `add_button(self, &str, &str) -> Toast`，复制文字和动作字符串 | 日期 URI 临时字符串在调用内复制，没有借用逃逸 |
+| `src/lib.rs:485-493` | `on_activated(self, F) -> Self`，`F: Fn(Option<String>) -> Result<()> + Send + 'static`，Result 为库自己的别名 | `move` 捕获拥有数据的 Delivery，回调仅借用它并返回 `Ok(())`，没有 FnOnce 消耗或 UI 可变借用 |
+| `src/lib.rs:751-783` | `show(&self) -> Result<()>`，注册的原生事件持有回调；Windows 依赖没有需要额外开启的可选 feature | 保持 builder 存活到同步 show 返回，错误转换为字符串；show 在既有通知发送线程执行 |
+| `src/lib.rs:338-350,460` | `Toast::new` 默认开启系统声音，`sound(None)` 才静音 | 每日通知显式 `sound(None)`，保持 notify-rust 原来的声音行为 |
+
+新增平台导入与调用分别由 `cfg(windows)` 和 Linux/XDG 的 cfg 限定，
+不跨平台引用对方类型。未添加 lint allow。
+
 Linux 的 `notify-rust/src/notification.rs:355-391` 接受毫秒超时，
 `src/xdg/zbus_rs.rs:41` 将其交给桌面通知守护进程。只有每日渠道带此超时，
 普通课前通知继续使用默认值。守护进程可以忽略请求或保留自己的历史副本，
