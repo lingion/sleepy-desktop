@@ -433,7 +433,11 @@ fn paint_schedule_week_content(
 ) {
     if app.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
         app.float_grid_effects.reset();
-        paint_full_week_at(app, ui, scheme, dark, neutral, week);
+        if interactive {
+            app.paint_full_week_page(ui, scheme, dark, neutral);
+        } else {
+            paint_full_week_at(app, ui, scheme, dark, neutral, week);
+        }
         return;
     }
     let courses = app.pipeline.week_courses(&mut app.repo, week);
