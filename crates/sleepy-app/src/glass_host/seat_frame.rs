@@ -108,7 +108,18 @@ impl SeatFrameExecutor {
     fn pane(&self) -> crate::render::nav::GlassControlSeat {
         if let Some((selected, corners, circular)) = &self.component {
             let size = [self.rect_dp.width(), self.rect_dp.height()];
-            return component_pane(selected, size, *corners, *circular, self.density, self.tier);
+            let mut pane =
+                component_pane(selected, size, *corners, *circular, self.density, self.tier);
+            if let Some(rim) = &selected.rim {
+                let radius = if *circular {
+                    size[0].min(size[1]) * 0.5
+                } else {
+                    corners[0]
+                };
+                pane.fallback =
+                    sleepy_glass::fallback::with_hairline_gradient(pane.fallback, rim, radius);
+            }
+            return pane;
         }
         let side = 36.0 * self.seat_scale;
         let selected = material(
@@ -409,3 +420,39 @@ impl CallbackTrait for AttachedNavBackingExecutor {
 #[cfg(test)]
 #[path = "material_scenes.rs"]
 mod material_scenes;
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+    use sleepy_core::prefs::store::UiStyle;
+    use sleepy_glass::control::GlassMaterialRole;
+
+    #[test]
+    fn component_menu_keeps_side_corner_and_flat_rim_in_fallback_payload() {
+        let theme = ThemeResolution {
+            scheme: crate::theme::palette::light_scheme(),
+            dark: false,
+            ui_style: UiStyle::LiquidGlass,
+        };
+        for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
+            let executor = SeatFrameExecutor::for_component(
+                egui::Context::default(),
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(160.0, 80.0)),
+                &theme,
+                Some(tier),
+                Backdrop::Host,
+                Component::Control(GlassControl {
+                    role: GlassMaterialRole::Menu,
+                    ..Default::default()
+                }),
+                [24.0; 4],
+                false,
+                Vec::new(),
+            )
+            .unwrap();
+            let f = executor.pane().fallback;
+            assert_eq!(f.border, [0.0, 0.25, 0.15, 0.09]);
+            assert_eq!(&f.params[2..], &[0.15, 1.0]);
+        }
+    }
+}

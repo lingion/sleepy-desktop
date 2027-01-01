@@ -850,6 +850,62 @@ pub fn tint_only_pane_shape(
     )
 }
 
+/// CPU material fill and centered rim. Legacy constant borders keep their
+/// RectShape representation; gradient borders use epaint's native UV stroke.
+pub fn tint_only_pane_shapes(rect: egui::Rect, f: &FallbackUniform, density: f32) -> egui::Shape {
+    let solid = tint_only_pane_shape(rect, f, density);
+    if f.params[3] <= 0.5 {
+        return solid.into();
+    }
+    let corners = egui::epaint::CornerRadiusF32 {
+        nw: f.corners[0],
+        ne: f.corners[1],
+        se: f.corners[2],
+        sw: f.corners[3],
+    };
+    let mut outline = Vec::new();
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut outline,
+        egui::epaint::RoundedRect::new(rect, corners),
+    );
+    let across = f.params[2];
+    let stops = [
+        0.0,
+        across / 4.0,
+        across,
+        1.0 - across,
+        1.0 - across / 4.0,
+        1.0,
+    ];
+    // UV colors are evaluated only at tessellation vertices. Split long edges
+    // at each stop so the flat center never becomes a corner-to-corner ramp.
+    let mut points = Vec::new();
+    for (a, b) in outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .take(outline.len())
+    {
+        points.push(*a);
+        if a.x == b.x {
+            continue;
+        }
+        let mut cuts: Vec<f32> = stops
+            .iter()
+            .map(|stop| (rect.left() + stop * rect.width() - a.x) / (b.x - a.x))
+            .filter(|t| *t > 0.0 && *t < 1.0)
+            .collect();
+        cuts.sort_by(f32::total_cmp);
+        cuts.dedup();
+        points.extend(cuts.into_iter().map(|t| a.lerp(*b, t)));
+    }
+    let payload = *f;
+    let stroke = egui::epaint::PathStroke::new_uv(f.params[1] / density, move |_, pos| {
+        let alpha = sleepy_glass::fallback::fallback_border_at(&payload, pos.x - rect.left())[3];
+        egui::Color32::from_black_alpha((alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+    });
+    egui::epaint::PathShape::convex_polygon(points, solid.fill, stroke).into()
+}
+
 /// 把 pane callback 装进 epaint::PaintCallback(pane 矩形 dp)。
 pub fn pane_paint_callback(rect: egui::Rect, cb: GlassPaneCallback) -> egui::epaint::PaintCallback {
     Callback::new_paint_callback(rect, cb)

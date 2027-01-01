@@ -179,3 +179,58 @@ fn tint_only_tier_never_selects_gpu_pipeline() {
     // dock 背板同档退色块(plan.rs 直通),同样无管线。
     assert!(dock_fallback_paint(tier).is_some());
 }
+
+#[test]
+fn tint_only_gradient_uses_pane_coordinates_and_splits_at_each_stop() {
+    use sleepy_app::glass_host::pipeline::tint_only_pane_shapes;
+    use sleepy_glass::fallback::with_hairline_gradient;
+    use sleepy_glass::material::LiquidGlassRim;
+    use sleepy_glass::pipeline::wire::{fallback_uniform, FallbackInput};
+
+    let input = FallbackInput {
+        origin_px: [0.0; 2],
+        density: 2.0,
+        sampling: [0.0; 8],
+        atlas_size_px: [320.0, 160.0],
+        pane_size_dp: [160.0, 80.0],
+        tint: [1.0, 1.0, 1.0, 0.5],
+        corners_dp: [24.0; 4],
+        border: [0.0, 0.0, 0.0, 0.09],
+    };
+    let f = with_hairline_gradient(
+        fallback_uniform(&input, PipelineTier::TintOnly),
+        &LiquidGlassRim::menu(false),
+        24.0,
+    );
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(160.0, 80.0));
+    let egui::Shape::Path(path) = tint_only_pane_shapes(rect, &f, 2.0) else {
+        panic!("gradient pane must remain a CPU path");
+    };
+    assert!(path.closed);
+    assert_eq!(path.fill.a(), 128);
+    assert_eq!(path.stroke.width, 0.5);
+    assert_eq!(path.stroke.kind, egui::epaint::StrokeKind::Middle);
+    let egui::epaint::ColorMode::UV(color_at) = &path.stroke.color else {
+        panic!("rim must retain the horizontal gradient");
+    };
+    for (x, alpha) in [
+        (10.0, 64),
+        (16.0, 38),
+        (34.0, 23),
+        (146.0, 23),
+        (164.0, 38),
+        (170.0, 64),
+    ] {
+        // UV bounds include antialiasing; the gradient must retain pane bounds.
+        assert_eq!(color_at(rect.expand(5.0), egui::pos2(x, 20.0)).a(), alpha);
+        assert!(
+            path.points.iter().any(|p| (p.x - x).abs() < 1e-4),
+            "missing stop at {x}"
+        );
+    }
+    let legacy = fallback_uniform(&input, PipelineTier::TintOnly);
+    assert!(matches!(
+        tint_only_pane_shapes(rect, &legacy, 2.0),
+        egui::Shape::Rect(_)
+    ));
+}

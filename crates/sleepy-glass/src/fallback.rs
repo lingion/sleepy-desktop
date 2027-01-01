@@ -123,6 +123,46 @@ pub fn hairline_gradient_stops(radius_px: f32, width_px: f32) -> [f32; 6] {
     ]
 }
 
+/// Attach the GlassControlModifier.kt:248-272 black horizontal rim to the
+/// existing 128-byte fallback payload. All eight vec4 offsets stay unchanged:
+/// border=(0, side, corner, flat), params.z=across, params.w=1 selects the
+/// gradient. A zero mode retains the original straight RGBA border, including
+/// colored borders supplied by older callers. Blur/tint lanes are untouched.
+pub fn with_hairline_gradient(
+    mut f: crate::pipeline::wire::FallbackUniform,
+    rim: &crate::material::LiquidGlassRim,
+    radius_dp: f32,
+) -> crate::pipeline::wire::FallbackUniform {
+    let [width, height] = [f.size_shape[2], f.size_shape[3]];
+    assert!(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0);
+    let radius = radius_dp.clamp(0.0, width.min(height) * 0.5);
+    f.border = [0.0, rim.side as f32, rim.corner as f32, rim.flat as f32];
+    f.params[2] = hairline_gradient_stops(radius, width)[2];
+    f.params[3] = 1.0;
+    f
+}
+
+/// Straight RGBA at a pane-local dp position. This mirrors fallback.wgsl's
+/// gradient calculation; the tessellator's expanded bounds must not stretch it.
+pub fn fallback_border_at(f: &crate::pipeline::wire::FallbackUniform, x_dp: f32) -> [f32; 4] {
+    if f.params[3] <= 0.5 {
+        return f.border;
+    }
+    let x = (x_dp / f.size_shape[2]).clamp(0.0, 1.0);
+    let distance = x.min(1.0 - x);
+    let across = f.params[2];
+    let quarter = across * 0.25;
+    let [_, side, corner, flat] = f.border;
+    let alpha = if across <= 0.0 || distance >= across {
+        flat
+    } else if distance < quarter {
+        side + (corner - side) * (distance / quarter)
+    } else {
+        corner + (flat - corner) * ((distance - quarter) / (across - quarter))
+    };
+    [0.0, 0.0, 0.0, alpha]
+}
+
 /// LiquidGlassNavigationBar.kt:562 Dock 底座 α。
 pub fn dock_backing_alpha(dark: bool) -> f32 {
     if dark {
