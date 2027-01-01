@@ -319,6 +319,9 @@ pub fn show_management_rows(
     management_rows(ui, scheme, style, &build_management_page(items))
 }
 
+/// 空态说明文字左右内边距。
+const MANAGEMENT_EMPTY_PADDING_DP: f32 = 24.0;
+
 /// 空态按钮内边距/最小高/圆角(Material3 FilledTonalButton 默认 ButtonDefaults:
 /// ContentPadding horizontal=24, minHeight=40; 圆角同 render/settings.rs
 /// tonal_action_button 的 16dp)。这里按内容宽度, 不占满整行(与
@@ -357,9 +360,9 @@ fn show_management_empty_state(
         let mut text_fmt = text_format(TypeToken::BodyLarge);
         text_fmt.color = scheme.on_surface_variant;
         let message = crate::render::strings::resolve_string(message_res);
-        let text_galley = ui
-            .painter()
-            .layout_job(egui::text::LayoutJob::single_section(message, text_fmt));
+        let mut text_job = egui::text::LayoutJob::single_section(message, text_fmt);
+        text_job.wrap.max_width = (avail_w - 2.0 * MANAGEMENT_EMPTY_PADDING_DP).max(1.0);
+        let text_galley = ui.painter().layout_job(text_job);
 
         let mut btn_fmt = text_format(TypeToken::LabelLarge);
         btn_fmt.color = scheme.on_secondary_container;
