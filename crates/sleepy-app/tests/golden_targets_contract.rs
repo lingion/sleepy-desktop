@@ -9,6 +9,201 @@ use std::collections::BTreeSet;
 use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 
 #[test]
+fn school_select_scenes_cover_city_list_and_search_in_three_themes() {
+    use targets::ComponentFamily::{SchoolSelectCityList, SchoolSelectSearchResults};
+    let actual: BTreeSet<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.component_family,
+                Some(SchoolSelectCityList | SchoolSelectSearchResults)
+            )
+        })
+        .map(|t| (t.id.to_owned(), t.width, t.height))
+        .collect();
+    let mut expected = BTreeSet::new();
+    for component in [SchoolSelectCityList, SchoolSelectSearchResults] {
+        for theme in [
+            ThemeVariant::ClassicLight,
+            ThemeVariant::GlassDark,
+            ThemeVariant::CustomLight,
+        ] {
+            expected.insert((
+                format!("component/{}/{}.png", component.slug(), theme.slug()),
+                412,
+                915,
+            ));
+        }
+    }
+    assert_eq!(actual, expected, "选校两态必须各有既有三主题组合");
+}
+
+#[test]
+fn overlay_material_scenes_cover_capsule_orientations_and_sheet_in_four_themes() {
+    use targets::ComponentFamily::{BottomSheetMaterial, FloatActionsRow, FloatActionsStacked};
+    let actual: BTreeSet<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.component_family,
+                Some(FloatActionsRow | FloatActionsStacked | BottomSheetMaterial)
+            )
+        })
+        .map(|t| (t.id.to_owned(), t.width, t.height))
+        .collect();
+    let mut expected = BTreeSet::new();
+    for component in [FloatActionsRow, FloatActionsStacked, BottomSheetMaterial] {
+        for theme in [
+            ThemeVariant::ClassicLight,
+            ThemeVariant::GlassLight,
+            ThemeVariant::GlassDark,
+            ThemeVariant::CustomLight,
+        ] {
+            expected.insert((
+                format!("component/{}/{}.png", component.slug(), theme.slug()),
+                480,
+                560,
+            ));
+        }
+    }
+    assert_eq!(actual, expected, "两种浮卡胶囊及整板需有玻璃明暗与实色对照");
+}
+
+#[test]
+fn school_select_fixture_is_offline_and_exercises_both_states() {
+    use sleepy_app::screens::import::school_select::{
+        filtered_schools, recommended_schools, SchoolSelectStage,
+    };
+    let (city, schools) = targets::school_select_fixture(false);
+    let (search, search_schools) = targets::school_select_fixture(true);
+    assert_eq!(schools, search_schools, "两态共享固定目录");
+    assert_eq!(
+        schools,
+        targets::school_select_fixture(false).1,
+        "夹具必须确定"
+    );
+    assert_eq!(schools.len(), 6);
+    assert_eq!(city.stage, SchoolSelectStage::Ready);
+    assert!(city.query.is_empty());
+    assert_eq!(city.selected_city.as_deref(), Some("哈尔滨"));
+    assert!(city.recommendations_expanded);
+    assert_eq!(search.query, "工程");
+    assert_eq!(city.selected_city, search.selected_city);
+    let recommended = recommended_schools(city.selected_city.as_deref(), &schools);
+    assert_eq!(recommended.len(), 3, "列表态必须有城市推荐，不能退成空态");
+    let matches = filtered_schools(&search.query, &search_schools);
+    assert_eq!(matches.len(), 2, "搜索态必须缩小为两个匹配结果");
+    assert!(matches
+        .iter()
+        .any(|s| s.status == sleepy_jw::catalog::STATUS_PENDING));
+    assert!(schools
+        .iter()
+        .all(|s| s.url.starts_with("https://") && s.url.ends_with(".example.invalid/")));
+    let ids: BTreeSet<_> = schools.iter().map(|s| s.stable_key()).collect();
+    assert_eq!(ids.len(), schools.len(), "夹具学校标识不得重复");
+}
+
+fn material_scene_evidence(
+    target: &targets::GoldenTarget,
+) -> (Vec<(egui::Pos2, egui::Pos2, egui::Color32)>, usize) {
+    let mut frame = targets::compose_target_frame(target);
+    let mut visible_text = Vec::new();
+    let mut mesh_textures = BTreeSet::new();
+    let mut callbacks = 0;
+    for primitive in &frame.primitives {
+        match &primitive.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => {
+                mesh_textures.insert(mesh.texture_id);
+                visible_text.extend(mesh.vertices.iter().filter_map(|v| {
+                    (v.uv != egui::epaint::WHITE_UV
+                        && v.color.a() > 0
+                        && primitive.clip_rect.contains(v.pos))
+                    .then_some((v.pos, v.uv, v.color))
+                }));
+            }
+            egui::epaint::Primitive::Callback(_) => callbacks += 1,
+        }
+    }
+    let missing: Vec<_> = mesh_textures
+        .iter()
+        .filter(|id| {
+            !frame
+                .textures_delta
+                .set
+                .get(*id)
+                .and_then(|deltas| deltas.first())
+                .is_some_and(|delta| delta.pos.is_none())
+        })
+        .copied()
+        .collect();
+    frame.textures_delta.clear();
+    assert!(
+        !visible_text.is_empty(),
+        "{}: 预热后必须能看到正文，不能只有背景",
+        target.id
+    );
+    assert!(
+        missing.is_empty(),
+        "{}: 多帧字体纹理必须保留完整初始化，缺少 {missing:?}",
+        target.id
+    );
+    (visible_text, callbacks)
+}
+
+#[test]
+fn school_select_frames_show_distinct_list_and_search_content() {
+    use targets::ComponentFamily::{SchoolSelectCityList, SchoolSelectSearchResults};
+    let all = golden_targets();
+    for theme in [
+        ThemeVariant::ClassicLight,
+        ThemeVariant::GlassDark,
+        ThemeVariant::CustomLight,
+    ] {
+        let target = |component| {
+            all.iter()
+                .find(|t| t.component_family == Some(component) && t.theme == theme)
+                .unwrap()
+        };
+        let (list_text, _) = material_scene_evidence(target(SchoolSelectCityList));
+        let (search_text, _) = material_scene_evidence(target(SchoolSelectSearchResults));
+        assert_ne!(
+            list_text, search_text,
+            "{theme:?}: 两态必须显示不同的学校内容"
+        );
+    }
+}
+
+#[test]
+fn overlay_material_frames_preserve_warmup_textures_and_optical_callbacks() {
+    use targets::ComponentFamily::{BottomSheetMaterial, FloatActionsRow, FloatActionsStacked};
+    for target in golden_targets().into_iter().filter(|t| {
+        matches!(
+            t.component_family,
+            Some(FloatActionsRow | FloatActionsStacked | BottomSheetMaterial)
+        )
+    }) {
+        let (_, callbacks) = material_scene_evidence(&target);
+        if matches!(
+            target.theme,
+            ThemeVariant::GlassLight | ThemeVariant::GlassDark
+        ) {
+            let expected = if target.component_family == Some(FloatActionsStacked) {
+                2
+            } else {
+                1
+            };
+            assert!(
+                callbacks >= expected,
+                "{}: 每枚玻璃载体必须发出公共材质回调",
+                target.id
+            );
+        } else {
+            assert_eq!(callbacks, 0, "{}: 实色对照不应触发光学回调", target.id);
+        }
+    }
+}
+
+#[test]
 fn about_update_dialog_frames_include_visible_text() {
     let targets: Vec<_> = golden_targets()
         .into_iter()
@@ -461,8 +656,8 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     }
     let total = golden_targets().len();
     assert_eq!(
-        total, 301,
-        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体) + 小组件画廊/管理子页整页12(画廊折叠/展开+管理页空态/三行四场景×三主题, 与 settings 组同一套主题)"
+        total, 319,
+        "目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头4 + 下拉8 + 选择器8 + 小组件编辑2 + 教务脚本弹窗6 + 更新弹窗6 + 通用组件24 + 玻璃提示条2 + 编辑课表12 + 浮卡模糊3 + 课表头4 + 课表头无日期8 + 分段切换器4 + 设置21(含提醒底部3) + 作息表18 + 选校6 + 浮卡胶囊与整板材质12 + 小组件画廊与管理12 + 周视图8 + 冲突叠层15"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {

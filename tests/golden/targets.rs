@@ -149,6 +149,13 @@ pub enum ComponentFamily {
     EditTableError,
     /// 同上, 新建态(pendingNew 会话态存在, 无删除键)。
     EditTableNew,
+    /// 选校页：已选择热门城市的列表态，以及固定查询的搜索结果态。
+    SchoolSelectCityList,
+    SchoolSelectSearchResults,
+    /// 浮卡操作横排、末列独立胶囊和整板玻璃，均有对比色底图。
+    FloatActionsRow,
+    FloatActionsStacked,
+    BottomSheetMaterial,
 }
 
 impl ComponentFamily {
@@ -171,6 +178,11 @@ impl ComponentFamily {
             ComponentFamily::EditTableSlotsExpanded => "edit_table_slots_expanded",
             ComponentFamily::EditTableError => "edit_table_error",
             ComponentFamily::EditTableNew => "edit_table_new",
+            ComponentFamily::SchoolSelectCityList => "school_select_city_list",
+            ComponentFamily::SchoolSelectSearchResults => "school_select_search_results",
+            ComponentFamily::FloatActionsRow => "float_actions_row",
+            ComponentFamily::FloatActionsStacked => "float_actions_stacked",
+            ComponentFamily::BottomSheetMaterial => "bottom_sheet_material",
         }
     }
 }
@@ -1097,6 +1109,11 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "edit_table_slots_expanded" => ComponentFamily::EditTableSlotsExpanded,
         "edit_table_error" => ComponentFamily::EditTableError,
         "edit_table_new" => ComponentFamily::EditTableNew,
+        "school_select_city_list" => ComponentFamily::SchoolSelectCityList,
+        "school_select_search_results" => ComponentFamily::SchoolSelectSearchResults,
+        "float_actions_row" => ComponentFamily::FloatActionsRow,
+        "float_actions_stacked" => ComponentFamily::FloatActionsStacked,
+        "bottom_sheet_material" => ComponentFamily::BottomSheetMaterial,
         other => panic!("scenes.json 未知 component: {other}"),
     }
 }
@@ -1394,6 +1411,27 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     // `egui::Modal`, 第一帧只是量尺寸帧、不可见, 同一条热身处理
     // (C09g 第 8 步)。
     if matches!(
+        target.component_family,
+        Some(
+            ComponentFamily::SchoolSelectCityList
+                | ComponentFamily::SchoolSelectSearchResults
+                | ComponentFamily::FloatActionsRow
+                | ComponentFamily::FloatActionsStacked
+                | ComponentFamily::BottomSheetMaterial
+        )
+    ) {
+        // 新 Area 先测量，再让几何和淡入稳定；三帧字形增量按顺序合并。
+        let mut warmup_input = make_input();
+        warmup_input.time = Some(0.0);
+        let warm = ctx.run_ui(warmup_input, paint).textures_delta;
+        let mut settled_input = make_input();
+        settled_input.time = Some(1.0);
+        warmup_textures_delta = Some(merge_frame_textures(
+            warm,
+            ctx.run_ui(settled_input, paint).textures_delta,
+        ));
+        final_input.time = Some(2.0);
+    } else if matches!(
         target.component_family,
         Some(ComponentFamily::JwImportCaptureBarCapturing)
             | Some(ComponentFamily::JwSgAlertDialog)
@@ -1808,6 +1846,39 @@ fn paint_component_frame(
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
         match component {
+            ComponentFamily::SchoolSelectCityList | ComponentFamily::SchoolSelectSearchResults => {
+                let _ = sleepy_app::render::subpage_shell::show_subpage_header(
+                    ui,
+                    scheme,
+                    style,
+                    &sleepy_app::render::strings::resolve_string("select_school"),
+                );
+                let (mut state, schools) = school_select_fixture(
+                    component == ComponentFamily::SchoolSelectSearchResults,
+                );
+                let material = sleepy_app::render::school_select::SchoolSelectGlass {
+                    theme: sleepy_app::theme::mode::ThemeResolution {
+                        scheme: *scheme,
+                        dark,
+                        ui_style,
+                    },
+                    tier: Some(PipelineTier::Full),
+                };
+                let _ = sleepy_app::render::school_select::show_school_select_with_glass(
+                    ui,
+                    scheme,
+                    style,
+                    &mut state,
+                    &schools,
+                    &[],
+                    Some(&material),
+                );
+            }
+            ComponentFamily::FloatActionsRow
+            | ComponentFamily::FloatActionsStacked
+            | ComponentFamily::BottomSheetMaterial => {
+                paint_overlay_material_frame(ui, scheme, dark, ui_style, component, w, h);
+            }
             ComponentFamily::ExpandableCard => {
                 // 夹具: 展开态, 标题「通用」(安卓 SettingsCard 的分组标题键)。
                 let mut state = sleepy_app::render::expandable_card::ExpandableCardState::new(true);
@@ -2116,6 +2187,153 @@ fn paint_component_frame(
             }
         }
     });
+}
+
+/// 固定学校目录、城市和查询由 scenes.json 提供，渲染过程只读夹具。
+/// 不启动目录下载、城市定位、URL 访问或学校登录。
+pub fn school_select_fixture(
+    search: bool,
+) -> (
+    sleepy_app::screens::import::school_select::SchoolSelectState,
+    Vec<sleepy_jw::catalog::School>,
+) {
+    use sleepy_app::screens::import::school_select::SchoolSelectState;
+    let doc = scenes_doc();
+    let fixture = &doc["school_select_fixture"];
+    let schools = fixture["schools"]
+        .as_array()
+        .expect("school fixture")
+        .iter()
+        .map(|school| {
+            let text = |key: &str| {
+                school[key]
+                    .as_str()
+                    .expect("school fixture field")
+                    .to_owned()
+            };
+            sleepy_jw::catalog::School {
+                catalog_id: text("id"),
+                name: text("name"),
+                sort_key: text("sort_key"),
+                sort_key_full: text("sort_key"),
+                url: text("url"),
+                ty: Some(text("type")),
+                status: text("status"),
+                cities: school["cities"]
+                    .as_array()
+                    .expect("fixture cities")
+                    .iter()
+                    .map(|city| city.as_str().expect("city").to_owned())
+                    .collect(),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let state = SchoolSelectState {
+        selected_city: Some(fixture["city"].as_str().expect("fixture city").to_owned()),
+        recommendations_expanded: true,
+        query: if search {
+            fixture["query"].as_str().expect("fixture query").to_owned()
+        } else {
+            String::new()
+        },
+        ..Default::default()
+    };
+    (state, schools)
+}
+
+fn paint_overlay_material_frame(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    ui_style: UiStyle,
+    component: ComponentFamily,
+    w: f32,
+    h: f32,
+) {
+    // 穿过整个载体的条纹和横线让背景采样、模糊和折射有可见参照，
+    // 经典与自定义主题使用同一底图，便于比较实色回退。
+    let fills = [scheme.primary, scheme.tertiary, scheme.secondary_container];
+    for stripe in 0..((w / 24.0).ceil() as usize) {
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(egui::pos2(stripe as f32 * 24.0, 0.0), egui::vec2(24.0, h)),
+            0,
+            fills[stripe % fills.len()],
+        );
+    }
+    for row in 0..((h / 48.0).ceil() as usize) {
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(egui::pos2(0.0, row as f32 * 48.0), egui::vec2(w, 4.0)),
+            0,
+            scheme.on_surface,
+        );
+    }
+    if component == ComponentFamily::BottomSheetMaterial {
+        let _ = sleepy_app::render::sheet_shell::show_bottom_sheet_with_material(
+            ui.ctx(),
+            scheme,
+            ui_style,
+            dark,
+            Some(PipelineTier::Full),
+            egui::Id::unique("golden_sheet_material"),
+            |ui| {
+                let _ = sleepy_app::render::sheets::show_share_sheet(
+                    ui,
+                    scheme,
+                    ui_style,
+                    ui_style == UiStyle::LiquidGlass,
+                );
+            },
+        );
+    } else {
+        use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
+        let stacked = component == ComponentFamily::FloatActionsStacked;
+        let day = if stacked { 7 } else { 3 };
+        let course = golden_courses()
+            .into_iter()
+            .find(|course| course.day == day)
+            .expect("fixture course for day");
+        let mut state = CourseFloatState::default();
+        state.lift(
+            course,
+            FloatLift {
+                day,
+                week: 15,
+                start_node: 1,
+                end_node: 2,
+                x: if stacked { w - 120.0 } else { (w - 96.0) / 2.0 },
+                y: 150.0,
+                width: 96.0,
+                height: 144.0,
+                is_grey: false,
+            },
+        );
+        sleepy_app::render::float_host::paint_float_card(
+            ui,
+            &state,
+            &SchedulePageEnv::default(),
+            scheme,
+            &ScheduleCardStyle::default(),
+            dark,
+            |_| 0xFF546E7A,
+        );
+        let appearance = sleepy_app::render::float_host::FloatActionAppearance {
+            theme: sleepy_app::theme::mode::ThemeResolution {
+                scheme: *scheme,
+                dark,
+                ui_style,
+            },
+            tier: Some(PipelineTier::Full),
+            scale: 1.0,
+        };
+        let _ = sleepy_app::render::float_host::show_float_actions_with_material(
+            ui,
+            &mut state,
+            egui::Pos2::ZERO,
+            stacked,
+            &appearance,
+        );
+    }
 }
 
 /// B06: 设置子页整页场景 — 只接已有独立绘制入口(不经 &SleepyApp)的子页。
