@@ -926,8 +926,8 @@ pub const CAPTURE_FRAMES_JS_TEMPLATE: &str = r#"
 })
 "#;
 
-/// THU 学期快照 JS (JwThuSemesterCapture.kt:13-30, 逐字; 替换模板中
-/// win.document.documentElement.outerHTML 表达式, win 是 snap 的参数名)。
+/// THU 学期快照 JS (JwThuSemesterCapture.kt:13-30)。额外把 select 的实时值
+/// 写到克隆节点的 value，供 Rust 学期读取器使用；不修改活体 DOM。
 pub const THU_LIVE_HTML_JS: &str = r#"
 (function() {
   var doc = win.document;
@@ -936,6 +936,7 @@ pub const THU_LIVE_HTML_JS: &str = r#"
   var saved = root.querySelectorAll('[name=p_xnxq]');
   for (var i = 0; i < live.length; i++) {
     if (!saved[i]) throw new Error('semester snapshot mismatch');
+    saved[i].setAttribute('value', String(live[i].value || ''));
     if (String(live[i].tagName).toLowerCase() === 'select') {
       for (var j = 0; j < live[i].options.length; j++) {
         if (live[i].options[j].selected) saved[i].options[j].setAttribute('selected', 'selected');

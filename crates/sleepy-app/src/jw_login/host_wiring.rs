@@ -48,9 +48,14 @@ use super::capture_bridge::bridge_capture;
 #[path = "capture_feedback_tests.rs"]
 mod capture_feedback_tests;
 
+#[cfg(test)]
+#[path = "thu_semester_host_tests.rs"]
+mod thu_semester_host_tests;
+
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebContext, WebView};
 
+use super::thu_semester::{ThuCaptureError, ThuCaptureGuard, ThuPageIdentity};
 use crate::host::jw_capture_dispatch;
 use crate::host::jw_fetch_runtime::JwFetchRuntime;
 use crate::host::jw_fetch_session::{JwFetchSession, JwFetchSessionAction};
@@ -73,6 +78,16 @@ use crate::render::strings::{resolve_string, resolve_string_locale};
 use sleepy_jw::catalog::School;
 use sleepy_jw::parsers::sg_bridge;
 use sleepy_jw::parsers::sg_bridge::interaction::{InteractionRequest, Kind as SgInteractionKind};
+
+struct ThuCaptureJob {
+    guard: ThuCaptureGuard,
+    capture: WiseduCapture,
+    calendar: Option<Receiver<Result<String, ThuCaptureError>>>,
+    payload: Option<String>,
+    capture_generation: u32,
+    window_generation: u32,
+    deadline_ms: i64,
+}
 
 /// sg_bridge::manifest 的缓存键(对位安卓 `context.applicationInfo.dataDir
 /// ?: "app"`): 桌面内嵌资源不随用户数据目录变化, 用固定字符串即可, 仅
@@ -160,6 +175,7 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     download_stages: VecDeque<&'static str>,
     capture_record: Option<FrameCaptureResult>,
     capture_parse_rx: Option<Receiver<CaptureDelivery>>,
+    thu_capture: Option<ThuCaptureJob>,
     ucas_transport: Arc<dyn super::sep_protocol::SepTransport + Send + Sync>,
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands_tx: Sender<LoginShellCommand>,
@@ -334,6 +350,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             download_stages: VecDeque::new(),
             capture_record: None,
             capture_parse_rx: None,
+            thu_capture: None,
             ucas_transport: Arc::new(super::ucas_details::ReqwestUcasDetailTransport),
             events,
             capture: LoginCaptureState::new(commands_tx.clone()),
@@ -528,6 +545,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         });
         if navigating {
             self.cancel_diagnostics();
+            if self.thu_capture.is_some() {
+                self.fail_thu_capture(ThuCaptureError::PageChanged);
+                self.start_terminal_diagnostics();
+            }
         }
         let was_pending = self.live_diagnostics.is_pending();
         self.live_diagnostics.tick((self.now)());
@@ -631,6 +652,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     continue;
                 }
             }
+            if let LoginShellEvent::ThuVerification(raw, capture, window) = event {
+                self.handle_thu_verification(raw, *capture, *window);
+            }
             let effect = self.session.on_shell_event(event);
             scripts.extend(effect.scripts);
             self.apply_action(effect.action);
@@ -649,6 +673,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         if let Some(webview) = &self.webview {
             let _ = drain_login_shell_commands(&self.commands_rx, webview);
         }
+        self.pump_thu_capture();
         self.start_terminal_diagnostics();
     }
 
@@ -1072,6 +1097,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 选择框打开时收到 `PageStarted` 仍保持打开), 也不碰 `frame_host`
     /// 整帧抓取重试状态机——安卓 `cancelCapture` 本就不涉及它。
     fn handle_page_started(&mut self) {
+        if self.thu_capture.is_some() {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+        }
         self.passive_network.navigate();
         self.cancel_diagnostics();
         self.session.runtime_mut().cancel_capture();
@@ -1106,6 +1134,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// host` 重新在场也不会被旧代次号误认。
     pub fn cancel_capture(&mut self) {
         self.cancel_diagnostics();
+        self.thu_capture = None;
         self.capture_parse_rx = None;
         self.session.runtime_mut().cancel_capture();
         self.frame_host = None;
@@ -1344,6 +1373,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 capture: Box::new(capture),
                 current_url,
             };
+        } else if capture.school.ty.as_deref() == Some("thu") && self.webview.is_some() {
+            self.start_thu_capture(capture);
         } else if protocol.as_deref() == Some("ucas") {
             // Android JwImportActivity.kt:1135-1139：先请求详情，再解析。
             // 保留抓取原文用于反馈；阻塞 HTTP 不在 egui 帧线程运行。
@@ -1388,6 +1419,160 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.result = delivery.result;
     }
 
+    fn thu_page_identity(&self) -> Option<ThuPageIdentity> {
+        Some(ThuPageIdentity {
+            window_generation: self.generation.load(std::sync::atomic::Ordering::SeqCst),
+            capture_generation: self.frame_generation,
+            url: self.webview.as_ref()?.url().ok()?,
+        })
+    }
+
+    fn start_thu_capture(&mut self, capture: WiseduCapture) {
+        let Some(identity) = self.thu_page_identity() else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let guard = ThuCaptureGuard::new(
+            identity.clone(),
+            capture.data.clone(),
+            self.capture_record
+                .as_ref()
+                .and_then(|record| record.selected_frame_path.clone()),
+        );
+        let (tx, rx) = channel();
+        let html = capture.data.clone();
+        let spawned = std::thread::Builder::new()
+            .name("thu-public-calendar".into())
+            .spawn(move || {
+                let _ = tx.send(super::thu_semester::capture(&html));
+            });
+        if spawned.is_err() {
+            self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+            return;
+        }
+        self.thu_capture = Some(ThuCaptureJob {
+            guard,
+            capture,
+            calendar: Some(rx),
+            payload: None,
+            capture_generation: identity.capture_generation,
+            window_generation: identity.window_generation,
+            deadline_ms: (self.now)().saturating_add(super::thu_semester::CALENDAR_TASK_TIMEOUT_MS),
+        });
+    }
+
+    fn pump_thu_capture(&mut self) {
+        let Some(mut job) = self.thu_capture.take() else {
+            return;
+        };
+        if !self
+            .thu_page_identity()
+            .is_some_and(|current| job.guard.matches_page(&current))
+        {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        }
+        if (self.now)() >= job.deadline_ms {
+            self.fail_thu_capture(ThuCaptureError::Timeout);
+            return;
+        }
+        let Some(receiver) = job.calendar.as_ref() else {
+            self.thu_capture = Some(job);
+            return;
+        };
+        let payload = match receiver.try_recv() {
+            Ok(Ok(payload)) => payload,
+            Err(TryRecvError::Empty) => {
+                self.thu_capture = Some(job);
+                return;
+            }
+            Ok(Err(error)) => {
+                self.fail_thu_capture(error);
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+                return;
+            }
+        };
+        job.calendar = None;
+        job.payload = Some(payload);
+        job.deadline_ms = (self.now)().saturating_add(super::thu_semester::VERIFICATION_TIMEOUT_MS);
+        let capture_generation = job.capture_generation;
+        let window_generation = job.window_generation;
+        self.thu_capture = Some(job);
+        let events = self.events.clone();
+        let script = super::frames::capture_script(Some("thu"));
+        let requested = self.webview.as_ref().is_some_and(|webview| {
+            webview
+                .evaluate_script_with_callback(&script, move |raw| {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::ThuVerification(
+                            raw,
+                            capture_generation,
+                            window_generation,
+                        ));
+                    }
+                })
+                .is_ok()
+        });
+        if !requested {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+        }
+    }
+
+    fn handle_thu_verification(&mut self, raw: &str, capture: u32, window: u32) {
+        let Some(job) = self.thu_capture.as_ref() else {
+            return;
+        };
+        if capture != job.capture_generation || window != job.window_generation {
+            return;
+        }
+        let job = self
+            .thu_capture
+            .take()
+            .expect("checked pending THU capture");
+        let Some(identity) = self.thu_page_identity() else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let Some(snapshot) = super::frames::unwrap_capture_response(Some(raw)) else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let current = super::frames::select_best_frame(
+            &snapshot,
+            super::frames::CAPTURE_MAX_DEPTH,
+            Some("thu"),
+            &RegistryFrameParsers::new(),
+        );
+        if (self.now)() >= job.deadline_ms {
+            self.fail_thu_capture(ThuCaptureError::Timeout);
+            return;
+        }
+        if !job.guard.verify(&identity, &snapshot.url, &current) {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        }
+        let Some(payload) = job.payload else {
+            self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+            return;
+        };
+        let delivery = parse_capture(&job.capture, Some(&payload), &identity.url, &self.locale);
+        self.apply_capture_delivery(delivery);
+    }
+
+    fn fail_thu_capture(&mut self, error: ThuCaptureError) {
+        self.thu_capture = None;
+        let message = resolve_string_locale(error.resource_key(), &self.locale);
+        if let Some(record) = self.capture_record.as_mut() {
+            record.status = super::frames::FrameCaptureStatus::Unknown;
+            record.course_count = 0;
+            record.diagnostic_hint = message.clone();
+        }
+        self.result = LoginHostResult::FetchError(message);
+    }
+
     fn pump_capture_parse(&mut self) {
         let Some(rx) = self.capture_parse_rx.as_ref() else {
             return;
@@ -1405,7 +1590,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
 
     /// 与安卓 lastCaptureResult/lastDiagnosticSnapshot 一样，仅供内存与主动导出。
     pub fn take_capture_record(&mut self) -> Option<FrameCaptureResult> {
-        if self.capture_parse_rx.is_some() || self.live_diagnostics.is_pending() {
+        if self.capture_parse_rx.is_some()
+            || self.thu_capture.is_some()
+            || self.live_diagnostics.is_pending()
+        {
             return None;
         }
         self.capture_record.take()
@@ -1490,6 +1678,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 悬空导致按钮永久置灰(基线无此并发点, 属桌面侧防卡死
     /// 的专门处理, 在回复里说明)。
     pub fn request_capture(&mut self, capture_id: &str, locale: &str) -> wry::Result<()> {
+        self.thu_capture = None;
         self.capture_parse_rx = None;
         self.capture_record = None;
         self.locale = locale.to_string();
@@ -1622,6 +1811,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
+        self.thu_capture = None;
         self.cancel_diagnostics();
         self.native_downloads.cancel();
         self.capture_parse_rx = None;
@@ -1669,6 +1859,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.session.runtime().budget().capture_id().is_some()
             || self.frame_host.is_some()
             || self.capture_parse_rx.is_some()
+            || self.thu_capture.is_some()
     }
 
     /// jw-capture-behavior 批: 对位 JwWebViewLoginScreen.kt:464-470 第二行

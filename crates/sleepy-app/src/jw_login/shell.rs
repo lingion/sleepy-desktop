@@ -342,6 +342,8 @@ pub enum LoginShellEvent {
     /// 被宿主识别并丢弃, 不能被当成当前代的结果——`request_frame_capture`
     /// 调用方在每次全新"导入此页"点击时递增代次, 组内重试沿用同一代次)。
     FrameSnapshot(String, u32),
+    /// 公共日历完成后的二次采样；两代次与原采集窗口一起核对。
+    ThuVerification(String, u32, u32),
     /// `__sleepyBridge.onWiseduResult(json)` 常驻桥回传 (M-071 批次 A;
     /// 对位安卓 `WiseduBridge.onWiseduResult`, 任意时刻可达, 宿主状态机消费
     /// 留给批次 C/D)。
