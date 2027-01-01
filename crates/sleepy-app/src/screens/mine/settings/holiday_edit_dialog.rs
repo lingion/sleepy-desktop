@@ -958,7 +958,10 @@ mod tests {
             // 新模态也有自己的不可见测量帧, 等稳定后从真实 Area 矩形
             // 取内部点, 并确认命中的是日期层, 而不是挡板或编辑面板。
             settled_frame(&ctx, settings_style, ui_style, &target);
-            let inside_popup = ctx.memory(|m| m.area_rect(popup_id())).unwrap().center();
+            let inside_popup = ctx
+                .memory(|m| m.area_rect(popup_panel_layer(ui_style).id))
+                .expect("日期弹窗面板 Area 应存在")
+                .center();
             assert_eq!(
                 ctx.layer_id_at(inside_popup),
                 Some(popup_panel_layer(ui_style))
