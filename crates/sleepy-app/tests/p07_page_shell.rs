@@ -150,6 +150,21 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_topbar_fade_has_android_three_vertical_stops() {
+    let rect = Rect::from_min_size(egui::pos2(16.0, 24.0), egui::vec2(300.0, 100.0));
+    let color = egui::Color32::from_rgba_unmultiplied(80, 100, 120, 200);
+    let mesh = sleepy_app::render::subpage_shell::topbar_fade_mesh(rect, color);
+    assert_eq!(mesh.vertices.len(), 6);
+    assert_eq!(mesh.indices.len(), 12);
+    assert_eq!(mesh.vertices[0].pos.y, 24.0);
+    assert_eq!(mesh.vertices[2].pos.y, 96.0);
+    assert_eq!(mesh.vertices[4].pos.y, 124.0);
+    assert_eq!(mesh.vertices[0].color.a(), 200);
+    assert_eq!(mesh.vertices[2].color.a(), 156);
+    assert_eq!(mesh.vertices[4].color.a(), 0);
+}
+
+#[test]
 fn p07_scroll_overlap_selects_real_container_roles_for_both_themes() {
     use sleepy_app::render::subpage_shell::topbar_backing_target;
     let scheme = light_scheme();
