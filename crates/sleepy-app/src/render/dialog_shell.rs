@@ -55,6 +55,8 @@ const GLASS_BUTTON_PAD: i8 = 16;
 enum GlassShellKind {
     Alert,
     AlertWithTitleGap(f32),
+    /// GlassOverlayContent.kt: 没有按钮节点时按钮区高度为 0, 也没有内边距。
+    AlertWithoutActions,
     /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
     Picker,
 }
@@ -63,7 +65,7 @@ impl GlassShellKind {
     fn title_gap(self, default: f32) -> f32 {
         match self {
             Self::AlertWithTitleGap(gap) => gap,
-            Self::Alert | Self::Picker => default,
+            Self::Alert | Self::AlertWithoutActions | Self::Picker => default,
         }
     }
 }
@@ -158,6 +160,27 @@ pub fn themed_dialog<B, R>(
         body,
         buttons,
         GlassShellKind::Alert,
+    )
+}
+
+/// 没有按钮的弹窗。玻璃外壳不留按钮区, 正文下边距即面板底边。
+pub fn themed_dialog_without_actions<B>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+) -> (egui::Response, B) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        |_, _, value| value,
+        GlassShellKind::AlertWithoutActions,
     )
 }
 
@@ -687,7 +710,9 @@ fn glass_shell(
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
     let (maximum, content_margin) = match kind {
-        GlassShellKind::Alert | GlassShellKind::AlertWithTitleGap(_) => (
+        GlassShellKind::Alert
+        | GlassShellKind::AlertWithTitleGap(_)
+        | GlassShellKind::AlertWithoutActions => (
             GLASS_MAX_WIDTH_DP,
             Margin {
                 left: GLASS_CONTENT_PAD_LEFT_RIGHT,
@@ -769,21 +794,25 @@ fn glass_shell(
                             });
                         body_shown_height = scroll_out.inner_rect.height();
                     });
-                    Frame::new()
-                        .inner_margin(Margin::same(GLASS_BUTTON_PAD))
-                        .show(ui, |ui| {
-                            ui.set_width(button_width);
-                            let actions_max_height =
-                                (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
-                            ScrollArea::vertical()
-                                .id_salt(panel_id.with("actions_scroll"))
-                                .max_height(actions_max_height)
-                                .min_scrolled_height(actions_max_height)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    with_glass_actions(ui, |ui| buttons(ui, button_width))
-                                });
-                        });
+                    if matches!(kind, GlassShellKind::AlertWithoutActions) {
+                        buttons(ui, button_width);
+                    } else {
+                        Frame::new()
+                            .inner_margin(Margin::same(GLASS_BUTTON_PAD))
+                            .show(ui, |ui| {
+                                ui.set_width(button_width);
+                                let actions_max_height =
+                                    (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
+                                ScrollArea::vertical()
+                                    .id_salt(panel_id.with("actions_scroll"))
+                                    .max_height(actions_max_height)
+                                    .min_scrolled_height(actions_max_height)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        with_glass_actions(ui, |ui| buttons(ui, button_width))
+                                    });
+                            });
+                    }
                 });
             panel_height = panel_response.response.rect.height();
             let outer_rect = panel_response.response.rect;
@@ -987,6 +1016,38 @@ mod tests {
             assert_eq!(frame(0.80, Some(true), true), Some((false, false)));
             assert_eq!(frame(0.85, Some(false), true), Some((true, true)));
         }
+    }
+
+    #[test]
+    fn glass_dialog_without_actions_has_no_button_area() {
+        let height = |with_actions: bool| {
+            let ctx = app_ctx();
+            let theme = DialogTheme {
+                style: UiStyle::LiquidGlass,
+                dark: false,
+                tier: None,
+            };
+            let mut height = 0.0;
+            for _ in 0..4 {
+                let mut output = ctx.run_ui(base_input(600.0, 960.0), |ui| {
+                    let body = |ui: &mut egui::Ui, _: f32| {
+                        ui.label("body");
+                    };
+                    let id = Id::unique("without_actions_contract");
+                    let response = if with_actions {
+                        themed_dialog(ui.ctx(), &scheme(), theme, id, "title", body, |_, _, ()| {})
+                            .0
+                    } else {
+                        themed_dialog_without_actions(ui.ctx(), &scheme(), theme, id, "title", body)
+                            .0
+                    };
+                    height = response.rect.height();
+                });
+                output.textures_delta.clear();
+            }
+            height
+        };
+        assert!(height(true) - height(false) >= 31.5);
     }
 
     #[test]

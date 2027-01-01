@@ -305,3 +305,67 @@ fn release_of_the_opening_press_keeps_picker_open() {
         ConflictPickerAction::Dismissed
     );
 }
+
+#[test]
+fn glass_picker_returns_the_clicked_course() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    let courses = vec![course(1, 1, 1, 1), course(2, 1, 1, 1)];
+    let layer_rep_of: std::collections::HashMap<i64, i64> = [(1, 1), (2, 2)].into_iter().collect();
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let theme = DialogTheme {
+        style: sleepy_app::shell::nav::UiStyle::LiquidGlass,
+        dark: false,
+        tier: None,
+    };
+    let frame = |time: f64, events: Vec<Event>| {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(480.0, 900.0))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut action = ConflictPickerAction::None;
+        let mut output = ctx.run_ui(input, |ui| {
+            action = with_dialog_theme(ui.ctx(), theme, || {
+                show_conflict_course_picker(
+                    ui.ctx(),
+                    &scheme,
+                    &courses,
+                    &layer_rep_of,
+                    1,
+                    true,
+                    "zh",
+                )
+            });
+        });
+        output.textures_delta.clear();
+        let mut flat = Vec::new();
+        for clipped in &output.shapes {
+            flatten(&clipped.shape, &mut flat);
+        }
+        (action, painted_texts(&flat))
+    };
+    for index in 0..3 {
+        frame(0.05 * f64::from(index), Vec::new());
+    }
+    let (action, texts) = frame(0.20, Vec::new());
+    assert_eq!(action, ConflictPickerAction::None);
+    let target = texts
+        .iter()
+        .find(|(text, ..)| text == "课程2")
+        .map(|(_, _, _, pos)| *pos + egui::vec2(4.0, 4.0))
+        .expect("玻璃弹窗应画出第二门课");
+    let button = |pressed| Event::PointerButton {
+        pos: target,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(0.25, vec![Event::PointerMoved(target), button(true)]);
+    assert_eq!(
+        frame(0.30, vec![button(false)]).0,
+        ConflictPickerAction::Picked(2)
+    );
+}
