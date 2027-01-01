@@ -3,6 +3,7 @@
 
 use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
 use sleepy_app::render::period_edit::{draw_period_edit_page, PeriodEditAction, PeriodEditState};
+use sleepy_app::render::strings::resolve_string;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_core::model::PeriodTable;
@@ -43,6 +44,33 @@ fn frame(
     (out, actions)
 }
 
+fn time_slots_card_fill_rect(
+    out: &egui::FullOutput,
+    scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+) -> egui::Rect {
+    let title = resolve_string("edit_table_time_slots");
+    let title_center = out
+        .shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.text() == title => Some(t.pos + t.galley.size() * 0.5),
+            _ => None,
+        })
+        .expect("应画出节次折叠卡标题");
+    // 名称卡先绘制, 且与节次卡同为 surface_container; 仅按颜色取首项会点错卡。
+    out.shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Rect(r)
+                if r.fill == scheme.surface_container && r.rect.contains(title_center) =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .expect("应画出包含节次标题的折叠卡填充矩形")
+}
+
 /// 收起时折叠卡填充矩形宽应等于可用宽(整宽卡片, 不随内容收缩)。
 #[test]
 fn collapsed_time_slots_card_fill_rect_spans_available_width() {
@@ -61,20 +89,11 @@ fn collapsed_time_slots_card_fill_rect_spans_available_width() {
 
     let (out, _) = frame(&ctx, base_input(), &scheme, UiStyle::Classic, &mut state);
     let available_width = 600.0 - 2.0 * 16.0; // 页边距 16 + 16。
-    let fill_rects: Vec<egui::Rect> = out
-        .shapes
-        .iter()
-        .filter_map(|cl| match &cl.shape {
-            Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
-            _ => None,
-        })
-        .collect();
+    let fill_rect = time_slots_card_fill_rect(&out, &scheme);
     assert!(
-        fill_rects
-            .iter()
-            .any(|r| (r.width() - available_width).abs() < 0.5),
-        "收起时折叠卡填充矩形应整宽, 实际宽度: {:?}",
-        fill_rects.iter().map(|r| r.width()).collect::<Vec<_>>()
+        (fill_rect.width() - available_width).abs() < 0.5,
+        "收起时折叠卡填充矩形应整宽, 实际宽度: {}",
+        fill_rect.width()
     );
 }
 
@@ -96,14 +115,11 @@ fn clicking_header_far_right_toggles_time_slots() {
     state.time_slots_expanded = false;
 
     let (warmup, _) = frame(&ctx, base_input(), &scheme, UiStyle::Classic, &mut state);
-    let fill_rect = warmup
-        .shapes
-        .iter()
-        .find_map(|cl| match &cl.shape {
-            Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
-            _ => None,
-        })
-        .expect("应画出折叠卡填充矩形");
+    let fill_rect = time_slots_card_fill_rect(&warmup, &scheme);
+    assert!(
+        ctx.interactive_rects_last_pass().contains(&fill_rect),
+        "收起时节次头的可点矩形应覆盖整张折叠卡: {fill_rect:?}"
+    );
     // 最右侧偏内 2dp, 避开圆角边缘, 仍落在箭头右侧的整行命中区内。
     let far_right = egui::pos2(fill_rect.max.x - 2.0, fill_rect.center().y);
 
