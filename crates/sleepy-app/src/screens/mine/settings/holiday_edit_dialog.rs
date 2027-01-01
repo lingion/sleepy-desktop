@@ -129,6 +129,27 @@ fn popup_id() -> egui::Id {
     egui::Id::unique("holiday_edit_dialog_date_popup")
 }
 
+fn cancel_request_id() -> egui::Id {
+    egui::Id::unique("holiday_edit_dialog_cancel_request")
+}
+
+/// 返回键: 日期弹层开着时只关日期弹层; 否则请求取消编辑弹窗, 由下一次绘制
+/// 走 `DialogAction::Cancel`。两者都没开时返回 false, 交给页面返回。
+pub fn dismiss_holiday_edit_on_back(ctx: &egui::Context) -> bool {
+    if ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some() {
+        ctx.data_mut(|d| d.remove_temp::<DatePopup>(popup_id()));
+        return true;
+    }
+    if ctx
+        .data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
+        .is_none()
+    {
+        return false;
+    }
+    ctx.data_mut(|d| d.insert_temp(cancel_request_id(), true));
+    true
+}
+
 /// 本批新增: 单选整行可点(:988-997 `selectable(... role = Role.RadioButton,
 /// onClick = ...)`), 整宽、最小高 48dp, 圆点与文字间隔 12dp, 点文字右侧
 /// 空白(行内其余区域)同样能选中——`allocate_exact_size` 分配整行矩形并取
@@ -539,6 +560,13 @@ pub fn paint_holiday_edit_dialog(
         && !popup_already_open
         && clicked_outside(&panel_response)
     {
+        action = Some(DialogAction::Cancel);
+    }
+
+    let cancel_requested = ctx
+        .data_mut(|d| d.remove_temp::<bool>(cancel_request_id()))
+        .unwrap_or(false);
+    if action.is_none() && cancel_requested {
         action = Some(DialogAction::Cancel);
     }
 
@@ -1289,6 +1317,68 @@ mod tests {
                 action, None,
                 "{ui_style:?}: 打开弹窗的同一次点击不应取消弹窗"
             );
+        }
+    }
+
+    #[test]
+    fn back_closes_date_popup_then_edit_dialog() {
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = existing_target("seg-back");
+            assert!(
+                !dismiss_holiday_edit_on_back(&ctx),
+                "{ui_style:?}: 未画过弹窗时返回键应交给页面"
+            );
+
+            let output = settled_frame(&ctx, settings_style, ui_style, &target);
+            let field_pos = start_calendar_center(&ctx, &output);
+            let (open_action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(field_pos),
+            );
+            assert_eq!(open_action, None);
+            assert!(
+                ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some(),
+                "{ui_style:?}: 点日历按钮应打开日期弹层"
+            );
+
+            assert!(dismiss_holiday_edit_on_back(&ctx));
+            assert!(
+                ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_none(),
+                "{ui_style:?}: 返回键应先关日期弹层"
+            );
+            assert!(
+                ctx.data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
+                    .is_some(),
+                "{ui_style:?}: 关日期弹层必须保留编辑草稿"
+            );
+
+            let (action, _) = run_frame_styled(&ctx, settings_style, ui_style, &target, Vec::new());
+            assert_eq!(
+                action, None,
+                "{ui_style:?}: 关日期弹层后的一帧不应取消编辑弹窗"
+            );
+
+            assert!(dismiss_holiday_edit_on_back(&ctx));
+            let (action, _) = run_frame_styled(&ctx, settings_style, ui_style, &target, Vec::new());
+            assert_eq!(
+                action,
+                Some(DialogAction::Cancel),
+                "{ui_style:?}: 返回键应取消编辑弹窗"
+            );
+            assert!(
+                ctx.data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
+                    .is_none(),
+                "{ui_style:?}: 取消编辑弹窗后应清空草稿"
+            );
+
+            assert!(!dismiss_holiday_edit_on_back(&ctx));
         }
     }
 }

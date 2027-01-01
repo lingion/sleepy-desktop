@@ -4434,6 +4434,8 @@ impl eframe::App for ShellApp {
                 // handle_period_edit_back)。
             } else if self.dismiss_period_copy_dialog_on_back() {
                 // C09g 第 4 步: 列表页复制命名弹窗同一优先级。
+            } else if self.dismiss_holiday_edit_on_back(ui.ctx()) {
+                // 节假日编辑弹窗与日期弹层先于子页返回。
             } else if self.dismiss_course_edit_dialog_on_back() {
                 // 课程编辑页的弹窗先于子页返回。
             } else if self.dismiss_edit_table_dialog_on_back() {
@@ -6562,6 +6564,16 @@ impl ShellApp {
             state.clear_error();
         }
         true
+    }
+
+    /// 节假日页的编辑弹窗或日期弹层开着时, 返回只关最上层, 不弹子页。
+    fn dismiss_holiday_edit_on_back(&mut self, ctx: &egui::Context) -> bool {
+        matches!(
+            self.subpages.last(),
+            Some(Subpage::Holiday | Subpage::TableHoliday(_) | Subpage::Mine(MineRoute::Holiday))
+        ) && sleepy_app::screens::mine::settings::holiday_edit_dialog::dismiss_holiday_edit_on_back(
+            ctx,
+        )
     }
 
     /// 课程编辑页的弹窗开着时, 返回只取消最上层弹窗, 不弹子页。
