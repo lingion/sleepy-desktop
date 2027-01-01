@@ -9615,6 +9615,73 @@ mod shell_capability_tests {
 }
 
 #[cfg(test)]
+mod course_color_dispatch {
+    use super::*;
+    use crate::route_seam::mine_appearance::dispatch_course_color;
+    use sleepy_app::render::settings::course_color_section::CourseColorAction;
+    use sleepy_app::theme::course_color::hue_of_color;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::prefs::keys::COURSE_COLOR_MODE_CUSTOM;
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+
+    fn new_app(data: &TestDataDir) -> ShellApp {
+        ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn uniform_then_current_mode_restores_colored_groups() {
+        let data = TestDataDir::new();
+        let mut app = new_app(&data);
+        let primary = light_scheme().primary;
+        let mode = app.repo.prefs().get_course_color_mode();
+        let seed = app.repo.prefs().get_course_color_seed_hue();
+        dispatch_course_color(&mut app, primary, CourseColorAction::Uniform);
+        assert!(app.repo.prefs().is_course_colorless());
+        assert_eq!(app.repo.prefs().get_course_color_mode(), mode);
+        dispatch_course_color(&mut app, primary, CourseColorAction::Mode(mode));
+        assert!(!app.repo.prefs().is_course_colorless());
+        assert_eq!(app.repo.prefs().get_course_color_mode(), mode);
+        assert_eq!(app.repo.prefs().get_course_color_seed_hue(), seed);
+    }
+
+    #[test]
+    fn custom_mode_seeds_from_primary_then_commit_stores_the_dragged_hue() {
+        let data = TestDataDir::new();
+        let mut app = new_app(&data);
+        let primary = light_scheme().primary;
+        dispatch_course_color(
+            &mut app,
+            primary,
+            CourseColorAction::Mode(COURSE_COLOR_MODE_CUSTOM),
+        );
+        assert_eq!(
+            app.repo.prefs().get_course_color_mode(),
+            COURSE_COLOR_MODE_CUSTOM
+        );
+        let seeded = app.repo.prefs().get_course_color_seed_hue();
+        assert!(
+            (seeded - hue_of_color(primary)).abs() < 1e-3,
+            "未设置种子时切到自定义应以主色相播种, 实际 {seeded}"
+        );
+        dispatch_course_color(&mut app, primary, CourseColorAction::SeedCommit(200.0));
+        assert_eq!(app.repo.prefs().get_course_color_seed_hue(), 200.0);
+    }
+
+    #[test]
+    fn recalc_reports_the_count_in_a_toast() {
+        let data = TestDataDir::new();
+        let mut app = new_app(&data);
+        dispatch_course_color(&mut app, light_scheme().primary, CourseColorAction::Recalc);
+        assert!(app.about_toast.is_some());
+    }
+}
+
+#[cfg(test)]
 mod segmented_fix {
     //! 修复轮 P3-3: Segmented 行必须持本地选中态并回传点击,
     //! 不再恒 selectable_label(false)。首帧默认首项选中,
