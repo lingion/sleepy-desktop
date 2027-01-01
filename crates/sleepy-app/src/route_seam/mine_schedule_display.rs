@@ -14,8 +14,13 @@ pub(crate) fn paint(
 ) {
     prepare_sliders(app, ui);
     use sleepy_app::render::settings::show_settings_footer;
-    let rows = common_rows(false);
-    for row in &rows {
+    let rows = common_rows(app.repo.prefs().is_nearest_busy_day());
+    let nearest_start = rows
+        .iter()
+        .position(|row| row.key == "settings_nearest_busy_day")
+        .expect("settings_nearest_busy_day 行必然存在");
+    let (head, nearest_rows) = rows.split_at(nearest_start);
+    for row in head {
         if row.key == "settings_visible_days" {
             let id = ui.scope_id().with("display_days_expanded");
             let mut expanded = ui
@@ -38,6 +43,7 @@ pub(crate) fn paint(
                     .store()
                     .persist()
                     .expect("prefs persist failed");
+                app.pipeline.request_widgets_refresh();
             }
             ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
         } else if matches!(row.kind, CommonRowKind::Toggle) {
@@ -48,6 +54,15 @@ pub(crate) fn paint(
             app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
         }
     }
+    sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
+        for row in nearest_rows {
+            if matches!(row.kind, CommonRowKind::TriggerSegmented) {
+                paint_nearest_trigger(app, ui, scheme, settings_style);
+            } else {
+                app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
+            }
+        }
+    });
     show_settings_footer(ui, scheme, settings_style, "settings_display_shared_footer");
     sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
         for row in week_rows(app.repo.prefs().is_week_two_column()) {
@@ -123,6 +138,71 @@ pub(crate) fn paint(
             app.paint_display_row(ui, scheme, settings_style, &row);
         }
     });
+}
+
+fn paint_group_divider(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 0.0, scheme.outline_variant.gamma_multiply(0.5));
+}
+
+fn paint_nearest_trigger(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+) {
+    use sleepy_app::render::segmented::{show_segmented, SegmentOption};
+    use sleepy_app::render::strings::resolve_string;
+    use sleepy_app::screens::mine::settings::display::normalized_nearest_trigger;
+    use sleepy_app::theme::type_scale::TypeToken;
+    paint_group_divider(ui, scheme);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        crate::styled_label(
+            ui,
+            &resolve_string("settings_nearest_busy_day_trigger"),
+            TypeToken::BodyMedium,
+            scheme.on_surface,
+        );
+        let options: Vec<SegmentOption<String>> = vec![
+            SegmentOption::new(
+                "after_classes".to_owned(),
+                resolve_string("settings_nearest_busy_day_trigger_after_classes"),
+            ),
+            SegmentOption::new(
+                "empty_day".to_owned(),
+                resolve_string("settings_nearest_busy_day_trigger_empty_day"),
+            ),
+        ];
+        let selected =
+            normalized_nearest_trigger(&app.repo.prefs().get_nearest_busy_day_trigger_raw())
+                .to_owned();
+        if let Some(value) = show_segmented(
+            ui,
+            scheme,
+            settings_style.is_glasmio(),
+            "display_nearest_trigger",
+            &options,
+            &selected,
+        ) {
+            app.repo.prefs_mut().set_nearest_busy_day_trigger(&value);
+            app.repo
+                .prefs()
+                .store()
+                .persist()
+                .expect("prefs persist failed");
+            app.pipeline.request_widgets_refresh();
+        }
+        crate::styled_label(
+            ui,
+            &resolve_string("settings_nearest_busy_day_trigger_sub"),
+            TypeToken::BodySmall,
+            scheme.on_surface_variant,
+        );
+    });
+    paint_group_divider(ui, scheme);
 }
 
 #[derive(Clone)]

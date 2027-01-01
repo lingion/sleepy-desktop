@@ -10145,6 +10145,70 @@ mod segmented_fix {
             );
         }
     }
+
+    fn nearest_page_texts(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        base: &RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    ) -> Vec<String> {
+        fn collect_texts(shape: &Shape, out: &mut Vec<String>) {
+            match shape {
+                Shape::Text(t) => out.push(t.galley.job.text.clone()),
+                Shape::Vec(items) => items.iter().for_each(|s| collect_texts(s, out)),
+                _ => {}
+            }
+        }
+        let mut output = ctx.run_ui(base.clone(), |ui| {
+            crate::route_seam::mine_schedule_display::paint(app, ui, scheme, style);
+        });
+        output.textures_delta.clear();
+        let mut out = Vec::new();
+        output
+            .shapes
+            .iter()
+            .for_each(|c| collect_texts(&c.shape, &mut out));
+        out
+    }
+
+    #[test]
+    fn nearest_group_appears_only_when_enabled() {
+        // 最近有课日: 主开关关闭时不出现触发条件与作用范围; 开启后同一卡内出现。
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 5000.0),
+            )),
+            ..Default::default()
+        };
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            Some(PipelineTier::Full),
+            Some(data.paths()),
+        )
+        .unwrap();
+        let style = app.settings_style(UiStyle::LiquidGlass);
+        let trigger_sub = resolve_string("settings_nearest_busy_day_trigger_sub");
+        let scope_today = resolve_string("settings_nearest_busy_day_scope_today");
+        let closed = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(
+            !closed.contains(&trigger_sub),
+            "主开关关闭时不应出现触发条件说明"
+        );
+        assert!(
+            !closed.contains(&scope_today),
+            "主开关关闭时不应出现作用范围开关"
+        );
+        app.repo.prefs_mut().set_nearest_busy_day(true);
+        let _ = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        let opened = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(opened.contains(&trigger_sub), "开启后应出现触发条件说明");
+        assert!(opened.contains(&scope_today), "开启后应出现作用范围开关");
+    }
 }
 
 #[cfg(test)]
