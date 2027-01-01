@@ -55,9 +55,48 @@ fn texts(output: &FullOutput) -> Vec<(String, Rect)> {
     }
     let mut out = Vec::new();
     for shape in &output.shapes {
-        walk(&shape.shape, &mut out);
+        let mut items = Vec::new();
+        walk(&shape.shape, &mut items);
+        out.extend(
+            items
+                .into_iter()
+                .filter(|(_, rect)| shape.clip_rect.contains(rect.center())),
+        );
     }
     out
+}
+
+fn reveal<T>(
+    ctx: &Context,
+    mut output: FullOutput,
+    prefix: &str,
+    body_pos: Pos2,
+    mut paint: impl FnMut(&mut egui::Ui) -> T,
+) -> FullOutput {
+    for _ in 0..12 {
+        if texts(&output)
+            .iter()
+            .any(|(text, _)| text.starts_with(prefix))
+        {
+            return output;
+        }
+        let _ = frame(
+            ctx,
+            vec![
+                Event::PointerMoved(body_pos),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -80.0),
+                    modifiers: Default::default(),
+                    source: egui::MouseWheelSource::Unknown,
+                    phase: egui::TouchPhase::Move,
+                },
+            ],
+            &mut paint,
+        );
+        output = warm(ctx, &mut paint);
+    }
+    panic!("scrolling did not reveal {prefix}");
 }
 
 fn warm<T>(ctx: &Context, mut paint: impl FnMut(&mut egui::Ui) -> T) -> FullOutput {
@@ -230,6 +269,12 @@ fn g05_028_confirmation_uses_live_editor_and_rejects_incomplete_added_row() {
             )
         });
         assert_eq!(state.form.rows.len(), 1);
+        let body_pos = texts(&output)
+            .into_iter()
+            .find(|(text, _)| text == &resolve_string("import_week_start"))
+            .unwrap()
+            .1
+            .center();
         assert!(
             !output.shapes.iter().any(|shape| match &shape.shape {
                 Shape::Mesh(mesh) => mesh
@@ -240,6 +285,16 @@ fn g05_028_confirmation_uses_live_editor_and_rejects_incomplete_added_row() {
             }),
             "a single row has no delete control"
         );
+        let output = reveal(&ctx, output, &resolve_string("mode_auto"), body_pos, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
         click(&ctx, &output, &resolve_string("mode_auto"), |ui| {
             show_new_table_confirm_dialog(
                 ui.ctx(),
@@ -285,6 +340,22 @@ fn g05_028_confirmation_uses_live_editor_and_rejects_incomplete_added_row() {
                 false,
             )
         });
+        let output = reveal(
+            &ctx,
+            output,
+            &resolve_string("add_period"),
+            body_pos,
+            |ui| {
+                show_new_table_confirm_dialog(
+                    ui.ctx(),
+                    &scheme,
+                    theme(style),
+                    &content,
+                    &mut state,
+                    false,
+                )
+            },
+        );
         click(&ctx, &output, &resolve_string("add_period"), |ui| {
             show_new_table_confirm_dialog(
                 ui.ctx(),
@@ -368,6 +439,12 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
         assert!(texts(&output)
             .iter()
             .any(|(text, _)| text.starts_with("Renamed")));
+        let body_pos = texts(&output)
+            .into_iter()
+            .find(|(text, _)| text == &resolve_string("import_week_start"))
+            .unwrap()
+            .1
+            .center();
         let (confirmed, request) = state.confirmed_import(&content).unwrap();
         assert_eq!(confirmed.parse_result.max_week, 20);
         assert_eq!(request.bind_period_table_id, Some(-1));
@@ -377,6 +454,22 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
         assert_eq!(
             parse_time_slot_rows(&request.confirmed_time_json),
             config.derive()
+        );
+        let output = reveal(
+            &ctx,
+            output,
+            &resolve_string("period_table_unbound"),
+            body_pos,
+            |ui| {
+                show_new_table_confirm_dialog(
+                    ui.ctx(),
+                    &scheme,
+                    theme(style),
+                    &content,
+                    &mut state,
+                    false,
+                )
+            },
         );
         click(
             &ctx,
@@ -402,6 +495,16 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
             None
         );
         let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        let output = reveal(&ctx, output, "Bound", body_pos, |ui| {
             show_new_table_confirm_dialog(
                 ui.ctx(),
                 &scheme,
