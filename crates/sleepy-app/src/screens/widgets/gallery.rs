@@ -10,7 +10,7 @@
 //!   「添加到桌面」pin 语义对位「创建悬浮小窗」, 创建请求模型在 create.rs。
 //!   分组/行缩放单点 = widgets-1 widgets::gallery, 本层只消费。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::widgets::gallery::WidgetGalleryGroup;
 
@@ -97,11 +97,17 @@ pub fn build_gallery_rows(
     rows
 }
 
-/// 折叠卡标题(:375-379): 基础名 + 多尺寸组追加「（多尺寸）」后缀。
-pub fn collapsed_display_name(group: &WidgetGalleryGroup, full_label: &str) -> String {
+/// 折叠卡标题(:375-379): 基础名 + 多尺寸组按资源格式串 widget_multi_size_suffix
+/// (`%1$s` 占位基名)追加后缀; 单尺寸组只出基名。格式串由调用方传入(本函数
+/// 不碰 render::strings, 保持本文件纯逻辑层, 不消费资源单点)。
+pub fn collapsed_display_name(
+    group: &WidgetGalleryGroup,
+    full_label: &str,
+    suffix_format: &str,
+) -> String {
     let base = extract_base_name(full_label);
     if group.is_multi_size {
-        format!("{base}（多尺寸）")
+        suffix_format.replace("%1$s", &base)
     } else {
         base
     }
@@ -138,6 +144,10 @@ pub struct GalleryInteraction {
     pub active_pressed_card: Option<String>,
     pub saw_window_unfocused: bool,
     pub saw_lifecycle_paused: bool,
+    /// receiverClass 全名 → 冷却到期时刻(ms, 口径同 egui
+    /// `ui.input(|i| i.time) * 1000.0`), 由壳层驱动 expire_cooldowns 逐帧
+    /// 到期判定与重绘请求, 不在本结构内部自行计时。
+    pub cooling_until_ms: HashMap<String, u64>,
 }
 
 /// 卡可点 = 不在冷却(:317/:338/:479 enabled)。
@@ -169,6 +179,34 @@ pub fn pin_begin(ui: &mut GalleryInteraction, receiver_name: &str) {
     ui.cooling.insert(receiver_name.to_string());
 }
 
+/// pin_begin 的带时刻版本: 额外记下到期时刻(now_ms + PIN_COOLDOWN_MS),
+/// 供 expire_cooldowns 逐帧判定到期, 不改既有 pin_begin 签名(既有测试在用)。
+pub fn pin_begin_at(ui: &mut GalleryInteraction, receiver_name: &str, now_ms: u64) {
+    pin_begin(ui, receiver_name);
+    ui.cooling_until_ms
+        .insert(receiver_name.to_string(), now_ms + PIN_COOLDOWN_MS);
+}
+
+/// 逐帧冷却到期判定: 到期(now_ms >= 到期时刻)的调 pin_cooldown_expired
+/// 并从表里移除; 返回剩余未到期里最近一个的剩余毫秒数(供壳层
+/// request_repaint_after 唤醒下一帧判定), 都到期或表为空则 None。
+pub fn expire_cooldowns(ui: &mut GalleryInteraction, now_ms: u64) -> Option<u64> {
+    let expired: Vec<String> = ui
+        .cooling_until_ms
+        .iter()
+        .filter(|(_, &until)| now_ms >= until)
+        .map(|(name, _)| name.clone())
+        .collect();
+    for name in expired {
+        ui.cooling_until_ms.remove(&name);
+        pin_cooldown_expired(ui, &name);
+    }
+    ui.cooling_until_ms
+        .values()
+        .map(|&until| until.saturating_sub(now_ms))
+        .min()
+}
+
 /// delay(2000) 到期(:235-238): 移出冷却集。
 pub fn pin_cooldown_expired(ui: &mut GalleryInteraction, receiver_name: &str) {
     ui.cooling.remove(receiver_name);
@@ -186,6 +224,7 @@ pub fn on_focus_gained(ui: &mut GalleryInteraction) {
         ui.saw_window_unfocused = false;
         ui.active_pressed_card = None;
         ui.cooling.clear();
+        ui.cooling_until_ms.clear();
     }
 }
 
@@ -201,6 +240,7 @@ pub fn on_resume(ui: &mut GalleryInteraction) {
     if ui.saw_lifecycle_paused {
         ui.saw_lifecycle_paused = false;
         ui.cooling.clear();
+        ui.cooling_until_ms.clear();
     }
 }
 

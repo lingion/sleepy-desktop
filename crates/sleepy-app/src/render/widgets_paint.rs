@@ -24,7 +24,7 @@ use sleepy_core::model::Course;
 use sleepy_core::prefs::keys::{
     KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HANGING, KEY_PERIOD_HEADER_LAYOUT,
     KEY_PERIOD_HEADER_SHOW_X, KEY_PERIOD_HEADER_STYLE, KEY_PERIOD_HEADER_TIME_ALIGNMENT,
-    KEY_SHOW_DATE, KEY_WIDGET_SEPARATOR,
+    KEY_SHOW_DATE, KEY_VERT_PUNCT_REPLACE, KEY_WIDGET_COLORLESS, KEY_WIDGET_SEPARATOR,
 };
 use sleepy_glass::vertical::fit::{
     day_avail_width, unified_char_size, CardBudget, Measure, NameBudget,
@@ -442,6 +442,29 @@ pub fn course_block_ink(
     }
 }
 
+/// 统一底色仍经课程取色单点保留自定义色。colorless 分支不使用组序或 hue，
+/// 因而只需当前行；关闭时保留宿主已按完整组序和持久 hue 算出的颜色。
+fn widget_course_color(
+    course: &Course,
+    colorless: bool,
+    is_dark: bool,
+    neutral: u32,
+    fallback: u32,
+) -> u32 {
+    if !colorless {
+        return fallback;
+    }
+    crate::theme::course_color::pick_course_color_int_with_group_rows(
+        course,
+        std::slice::from_ref(course),
+        is_dark,
+        neutral,
+        true,
+        None,
+        &mut crate::theme::course_color::CourseColorCache::new(),
+    )
+}
+
 /// 灰日且节假日样式为删除线时, 课名与时间地点都画删除线(drawCourse 的 STRIKE_THRU_TEXT_FLAG)。
 pub fn course_block_strikes(is_grey: bool, holiday_style: &str) -> bool {
     is_grey && holiday_style == "strikethrough"
@@ -754,18 +777,28 @@ pub fn show_today_widget(
     let content_h = today_content_height_dp(data, header_space);
     let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
     let mut action = None;
-    let block = CourseBlockCtx {
-        color_of,
-        is_dark: data.is_dark,
-        is_grey: data.is_grey,
-        strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
-    };
     let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
     );
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            ink.secondary_container,
+            color_of(course),
+        )
+    };
+    let block = CourseBlockCtx {
+        color_of: &color_of,
+        is_dark: data.is_dark,
+        is_grey: data.is_grey,
+        strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
+    };
     // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
     let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 10.0, |ui| {
@@ -867,6 +900,16 @@ pub fn show_two_day_widget(
         data.appearance.as_ref(),
     );
     // 两天 pad 12dp(WidgetBitmapRenderers.kt:1430)。
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            ink.secondary_container,
+            color_of(course),
+        )
+    };
     let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 12.0, |ui| {
         ui.vertical(|ui| {
@@ -900,7 +943,7 @@ pub fn show_two_day_widget(
                                     }
                                 });
                                 let block = CourseBlockCtx {
-                                    color_of,
+                                    color_of: &color_of,
                                     is_dark: data.is_dark,
                                     is_grey: day.is_grey,
                                     strike: course_block_strikes(day.is_grey, &holiday_style),
@@ -1124,7 +1167,7 @@ pub fn show_week_list_widget(
         data.is_dark,
         data.appearance.as_ref(),
     );
-    let colorless = prefs.get_bool(sleepy_core::prefs::keys::KEY_WIDGET_COLORLESS, false);
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
     let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
     match mode {
         BodyMode::Clipped => {
@@ -1265,6 +1308,7 @@ fn widget_bitmap_scheme(
 /// 今日、两天、周列表的表头、状态与页脚文字都取这里, 与整幅底同源。
 struct WidgetInk {
     bg: Color32,
+    secondary_container: u32,
     on_surface: Color32,
     on_surface_variant: Color32,
     surface_variant: Color32,
@@ -1282,6 +1326,7 @@ impl WidgetInk {
         let s = widget_bitmap_scheme(prefs, theme_key, is_dark, appearance);
         Self {
             bg: argb_to_color32(s.bg),
+            secondary_container: s.secondary_container,
             on_surface: argb_to_color32(s.on_surface),
             on_surface_variant: argb_to_color32(s.on_surface_variant),
             surface_variant: argb_to_color32(s.surface_variant),
@@ -1718,6 +1763,23 @@ fn paint_week_grid_compact(
     // 义务 16: appearanceScheme 覆写决议(WeekGridWidgetProvider.kt:219-236),
     // 基底按小组件自身 theme_key 决议, bgToday 恒取 app scheme。
     let header_colors = crate::widgets::scheme_host::compact_header_colors(prefs, data, scheme);
+    // 安卓 :241 / :673：全局统一底色与竖排标点均在绘制时读取。
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, colorless);
+    let use_vert_forms = prefs.get_bool(KEY_VERT_PUNCT_REPLACE, false);
+    let widget_scheme = crate::widgets::scheme_host::resolve_widget_color_scheme(
+        prefs,
+        &data.theme_key,
+        data.is_dark,
+    );
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            crate::theme::palette::to_argb(widget_scheme.secondary_container),
+            color_of(course),
+        )
+    };
     let measure = EguiMeasure::new(painter, FontFamily::Proportional);
     let days = compact_shown_days(
         data,
@@ -1923,7 +1985,7 @@ fn paint_week_grid_compact(
             name_ceil,
         },
         &cards,
-        false,
+        use_vert_forms,
         &measure,
     );
     let env = CardBitmapEnv {
@@ -1932,7 +1994,7 @@ fn paint_week_grid_compact(
         char_size,
         colorless,
         use_alias,
-        use_vert_forms: false,
+        use_vert_forms,
         holiday_style,
         dp5: dp(5.0),
         dp8: dp(8.0),

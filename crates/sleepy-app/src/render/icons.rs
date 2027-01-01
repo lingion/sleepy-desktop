@@ -957,6 +957,13 @@ pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
     icon_mesh_impl(icon, rect, tint, 1.0)
 }
 
+/// 图标 → 单色 Mesh(带调用方实际 pixels_per_point 的入口): 与 icon_mesh 同样
+/// 不经 painter 直绘, 但按真实像素密度生成网格(高分屏不发糊), 供需要先拿到
+/// Mesh 再自行变换顶点(例如旋转)的调用点使用; icon_mesh 本身不变。
+pub fn icon_mesh_scaled(icon: &Icon, rect: Rect, tint: Color32, pixels_per_point: f32) -> Mesh {
+    icon_mesh_impl(icon, rect, tint, pixels_per_point)
+}
+
 /// 图标 → egui Shape(绘制面消费入口)。
 pub fn icon_shape(icon: &Icon, rect: Rect, tint: Color32) -> Shape {
     Shape::mesh(Arc::new(icon_mesh(icon, rect, tint)))
