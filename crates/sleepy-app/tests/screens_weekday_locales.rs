@@ -75,8 +75,14 @@ fn array_and_short_weekdays_follow_current_language() {
     let en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     assert_painted_roundtrip(&zh, &en, &["day_names", "day_short_"], |ui| {
         let names = current_day_names();
+        let short = if current_ui_locale() == "en" {
+            ["M", "T", "W", "T", "F", "S", "S"]
+        } else {
+            ["一", "二", "三", "四", "五", "六", "日"]
+        };
         for day in 1..=7 {
             assert_eq!(current_day_name(day), names[(day - 1) as usize]);
+            assert_eq!(current_short_day_name(day), short[(day - 1) as usize]);
             ui.label(current_day_name(day));
             ui.label(current_short_day_name(day));
         }
@@ -388,4 +394,64 @@ fn holiday_mapping_card_repaints_source_and_target_weekdays() {
     }
     assert_eq!(card.rows[0].date, source);
     assert_eq!(card.rows[0].target_date, Some(target));
+}
+
+#[test]
+fn segmented_labels_and_badges_resolve_before_measurement_and_paint() {
+    use sleepy_app::render::segmented::{show_segmented_at, SegmentOption};
+    use sleepy_app::screens::mine::settings::appearance::dock_theme_options;
+    // 第二批留下的模型在切语言前创建；标签与 badge 都直接传资源键。
+    let options: Vec<_> = dock_theme_options()
+        .into_iter()
+        .map(|option| match option.badge {
+            Some(badge) => SegmentOption::with_badge(option.key, option.label, badge),
+            None => SegmentOption::new(option.key, option.label),
+        })
+        .collect();
+    for glass in [false, true] {
+        assert_painted_roundtrip(
+            &[
+                "Material Design",
+                "液态玻璃",
+                "实验",
+                "User_label",
+                "User_badge",
+            ],
+            &[
+                "Material Design",
+                "Liquid Glass",
+                "Experimental",
+                "User_label",
+                "User_badge",
+            ],
+            &["dock_theme_"],
+            |ui| {
+                let _ = show_segmented_at(
+                    ui,
+                    &light_scheme(),
+                    glass,
+                    "dock",
+                    &options,
+                    &"classic",
+                    900.0,
+                    None,
+                    None,
+                );
+                let literal = [SegmentOption::with_badge(0, "User_label", "User_badge")];
+                let _ = show_segmented_at(
+                    ui,
+                    &light_scheme(),
+                    glass,
+                    "literal",
+                    &literal,
+                    &0,
+                    900.0,
+                    None,
+                    None,
+                );
+            },
+        );
+    }
+    assert_eq!(options[1].label, "dock_theme_liquid_glass");
+    assert_eq!(options[1].badge.as_deref(), Some("dock_theme_experimental"));
 }
