@@ -25,6 +25,7 @@
 
 use egui::Color32;
 
+pub mod appearance_page;
 pub mod custom_theme;
 pub mod header;
 pub mod table_reminder;
@@ -770,6 +771,58 @@ pub fn show_settings_list_row(
         egui::Sense::click(),
     );
     enabled && interact.clicked()
+}
+
+/// 选项行(无箭头, 选中时右侧画勾)。行顶分隔线与 show_settings_list_row 同法; 整行可点, 返回这一帧是否被点击。
+pub fn show_settings_check_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    selected: bool,
+    show_top_separator: bool,
+) -> bool {
+    if show_top_separator {
+        settings_row_top_separator(ui, scheme, style);
+    }
+    let min_h = list_row_min_height(style, false);
+    let h_pad = LIST_ROW_HORIZONTAL_PADDING_DP;
+    let title_color = if selected {
+        scheme.primary
+    } else {
+        scheme.on_surface
+    };
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), min_h),
+        egui::Sense::click(),
+    );
+    let mut format = crate::theme::type_scale::text_format(TypeToken::BodyMedium);
+    format.color = title_color;
+    let title_galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            title.to_owned(),
+            format,
+        ));
+    let title_pos = egui::pos2(
+        rect.min.x + h_pad,
+        rect.center().y - title_galley.size().y / 2.0,
+    );
+    ui.painter().galley(title_pos, title_galley, title_color);
+    if selected {
+        let icon_side = 17.0;
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.max.x - h_pad - icon_side / 2.0, rect.center().y),
+            egui::vec2(icon_side, icon_side),
+        );
+        paint_icon(
+            ui.painter(),
+            &crate::render::icons::CHECK_OUTLINED,
+            icon_rect,
+            scheme.primary,
+        );
+    }
+    response.clicked()
 }
 
 /// 我的页整页(MineScreen 消费面): header → stats → 分组卡 → 关于卡。
@@ -3510,6 +3563,29 @@ pub fn show_about_page(
     action
 }
 
+/// 分区是否套 surfaceContainer 底: 课程配色段, 以及玻璃态下的应用材质段套底; 其余分区直接画内容。
+fn appearance_section_has_card(key: &str, style: SettingsStyle) -> bool {
+    key == "appearance_section_course_color"
+        || (key == "appearance_section_dock_theme" && style.is_glasmio())
+}
+
+fn appearance_section_body(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+    content: &mut impl FnMut(&mut egui::Ui, &str),
+) {
+    if appearance_section_has_card(key, style) {
+        egui::Frame::new()
+            .fill(scheme.surface_container)
+            .corner_radius(group_corner_dp(style))
+            .show(ui, |ui| content(ui, key));
+    } else {
+        content(ui, key);
+    }
+}
+
 /// 外观页分区序消费(appearance_sections 单点): 分区标题 + 选项行由宿主注入内容。
 /// section_first 决定 section_top_pad(0 / sectionGap-cardGap)。
 pub fn show_appearance_sections(
@@ -3526,19 +3602,13 @@ pub fn show_appearance_sections(
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 settings_section_title(ui, scheme, style, section.key);
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(group_corner_dp(style))
-                    .show(ui, |ui| content(ui, section.key));
+                appearance_section_body(ui, scheme, style, section.key, &mut content);
             });
             continue;
         }
         let title_token = TypeToken::TitleSmall;
         styled_label(ui, section.key, title_token, scheme.on_surface);
-        egui::Frame::new()
-            .fill(scheme.surface_container)
-            .corner_radius(group_corner_dp(style))
-            .show(ui, |ui| content(ui, section.key));
+        appearance_section_body(ui, scheme, style, section.key, &mut content);
     }
 }
 

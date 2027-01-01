@@ -130,9 +130,10 @@ fn glasmio_appearance_title_is_inset_16_with_no_extra_gap_to_the_card() {
         });
     });
     let first = sleepy_app::screens::mine::settings::appearance::appearance_sections()
-        .first()
+        .into_iter()
         .map(|s| s.key)
-        .expect("a section");
+        .find(|key| *key == "appearance_section_dock_theme")
+        .expect("dock theme section");
     let title = text_rect(&shapes, &sleepy_app::render::strings::resolve_string(first))
         .expect("appearance title");
     let card = card_below(&shapes, &scheme, title.min.y);

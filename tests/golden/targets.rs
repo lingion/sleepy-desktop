@@ -2348,13 +2348,15 @@ fn paint_settings_page_frame(
                 );
             }
             SettingsRoute::Appearance => {
-                sleepy_app::render::settings::show_appearance_sections(
-                    ui,
-                    scheme,
-                    style,
-                    |ui, key| {
-                        ui.label(sleepy_app::render::strings::resolve_string(key));
-                    },
+                let state = sleepy_app::render::settings::appearance_page::AppearancePageState {
+                    theme_mode: "system",
+                    theme_key: sleepy_app::theme::palette::all()[0].key,
+                    themes: &[],
+                    nav_dock: false,
+                    dock_theme: sleepy_app::screens::mine::settings::appearance::DOCK_THEME_CLASSIC,
+                };
+                let _ = sleepy_app::render::settings::appearance_page::show_appearance_page(
+                    ui, scheme, style, &state,
                 );
             }
             SettingsRoute::Reminder => {

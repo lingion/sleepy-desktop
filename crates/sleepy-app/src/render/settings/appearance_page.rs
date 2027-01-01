@@ -1,0 +1,146 @@
+//! 外观页整页绘制(库内单点): 深浅三段、主题网格、导航位置、应用材质三段。
+//! 课程配色段本批不画, 下一批补。宿主与截图夹具都调用 show_appearance_page。
+use super::custom_theme::{show_grid, GridAction};
+use super::header::choice_card;
+use super::{show_appearance_sections, show_settings_check_row};
+use crate::render::segmented::{show_segmented, SegmentOption};
+use crate::render::strings::resolve_string;
+use crate::screens::mine::settings::appearance::{
+    dock_theme_options, glasmio_dock_rows, select_dock_theme, select_theme_mode,
+    theme_mode_options, DOCK_THEME_CLASSIC,
+};
+use crate::screens::mine::settings::layout::SettingsStyle;
+use crate::theme::custom::CustomTheme;
+use crate::theme::palette::WakeUpColorScheme;
+
+pub struct AppearancePageState<'a> {
+    pub theme_mode: &'a str,
+    pub theme_key: &'a str,
+    pub themes: &'a [CustomTheme],
+    pub nav_dock: bool,
+    pub dock_theme: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppearancePageAction {
+    ThemeMode(&'static str),
+    Grid(GridAction),
+    NavDock(bool),
+    DockTheme(&'static str),
+}
+
+pub fn show_appearance_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &AppearancePageState,
+) -> Option<AppearancePageAction> {
+    let mut action = None;
+    show_appearance_sections(ui, scheme, style, |ui, key| match key {
+        "theme_appearance" => {
+            let options: Vec<SegmentOption<&'static str>> = theme_mode_options()
+                .into_iter()
+                .map(|(value, label)| SegmentOption::new(value, label))
+                .collect();
+            let selected: &'static str = theme_mode_options()
+                .iter()
+                .map(|(value, _)| *value)
+                .find(|value| *value == state.theme_mode)
+                .unwrap_or("system");
+            let picked = show_segmented(
+                ui,
+                scheme,
+                style.liquid_glass,
+                "appearance_theme_mode",
+                &options,
+                &selected,
+            );
+            if let Some(mode) = picked.and_then(|v| select_theme_mode(v, state.theme_mode)) {
+                action = Some(AppearancePageAction::ThemeMode(mode));
+            }
+        }
+        "appearance_section_theme" => {
+            let dark = scheme.background.r() < 128;
+            if let Some(grid) = show_grid(ui, scheme, style, state.themes, state.theme_key, dark) {
+                action = Some(AppearancePageAction::Grid(grid));
+            }
+        }
+        "settings_appearance_navigation" => {
+            let selected = if state.nav_dock { "floating" } else { "docked" };
+            let picked = choice_card(
+                ui,
+                scheme,
+                style,
+                "settings_nav_style",
+                &[
+                    ("docked", "settings_nav_style_docked"),
+                    ("floating", "settings_nav_style_floating"),
+                ],
+                selected,
+            );
+            if let Some(on) = picked.map(|v| v == "floating") {
+                if on != state.nav_dock {
+                    action = Some(AppearancePageAction::NavDock(on));
+                }
+            }
+        }
+        "appearance_section_dock_theme" => {
+            if style.is_glasmio() {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for row in glasmio_dock_rows(state.dock_theme) {
+                    let title = dock_theme_options()
+                        .into_iter()
+                        .find(|option| option.key == row.key)
+                        .map(|option| resolve_string(option.label))
+                        .unwrap_or_default();
+                    if show_settings_check_row(
+                        ui,
+                        scheme,
+                        style,
+                        &title,
+                        row.selected,
+                        row.show_top_separator,
+                    ) {
+                        if let Some(next) = select_dock_theme(state.dock_theme, row.key) {
+                            action = Some(AppearancePageAction::DockTheme(next));
+                        }
+                    }
+                }
+            } else {
+                let options: Vec<SegmentOption<&'static str>> = dock_theme_options()
+                    .into_iter()
+                    .map(|option| {
+                        let label = resolve_string(option.label);
+                        match option.badge {
+                            Some(badge) => {
+                                SegmentOption::with_badge(option.key, label, resolve_string(badge))
+                            }
+                            None => SegmentOption::new(option.key, label),
+                        }
+                    })
+                    .collect();
+                let selected: &'static str = dock_theme_options()
+                    .into_iter()
+                    .map(|option| option.key)
+                    .find(|key| *key == state.dock_theme)
+                    .unwrap_or(DOCK_THEME_CLASSIC);
+                let picked = show_segmented(
+                    ui,
+                    scheme,
+                    style.liquid_glass,
+                    "appearance_dock_theme",
+                    &options,
+                    &selected,
+                );
+                if let Some(next) = picked.and_then(|v| select_dock_theme(state.dock_theme, v)) {
+                    action = Some(AppearancePageAction::DockTheme(next));
+                }
+            }
+        }
+        "appearance_section_course_color" => {
+            // 课程配色段本批不画任何内容, 下一批补。
+        }
+        _ => {}
+    });
+    action
+}

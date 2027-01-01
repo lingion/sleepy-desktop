@@ -327,7 +327,7 @@ fn toggle(
     before != *value
 }
 
-fn choice_card(
+pub fn choice_card(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
