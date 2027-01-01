@@ -739,7 +739,7 @@ pub fn paint_jw_glass_capture_bar(
     capture_button_offset: GlassOffset,
     density: f32,
 ) -> (JwGlassCaptureBarAction, JwGlassCaptureBarRects) {
-    let id = ui.id().with("jw_glass_capture_compat");
+    let id = ui.scope_id().with("jw_glass_capture_compat");
     let mut chrome = ui.ctx().data_mut(|data| {
         data.get_temp::<crate::render::jw_login_glass_toolbar::JwGlassChromeState>(id)
             .unwrap_or_default()

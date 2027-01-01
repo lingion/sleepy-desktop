@@ -188,7 +188,7 @@ impl JwGlassChromeState {
         }
     }
 
-    pub fn control_ui(&self, ui: &egui::Ui, id: JwGlassControlId, rect: Rect) -> egui::Ui {
+    pub fn control_ui(&self, ui: &mut egui::Ui, id: JwGlassControlId, rect: Rect) -> egui::Ui {
         let layer = egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::unique(("jw_glass_control", id)),
@@ -329,7 +329,7 @@ pub fn paint_jw_login_glass_toolbar(
     effective_collapsed: bool,
     state: &mut JwLoginToolbarState<'_>,
 ) -> JwLoginToolbarAction {
-    let id = ui.id().with("jw_glass_chrome_state");
+    let id = ui.scope_id().with("jw_glass_chrome_state");
     let mut chrome = ui
         .ctx()
         .data_mut(|d| d.get_temp::<JwGlassChromeState>(id).unwrap_or_default());
@@ -407,7 +407,7 @@ pub fn paint_jw_login_glass_toolbar_interactive(
     // 这里手工旋转网格)。`enabled=false` 时只感知悬停、不感知点击
     // (对位 `controlsInteractive`/`enabled` 合并后的禁用态), 图标颜色
     // 跟着变暗。
-    let paint_icon_button = |ui: &egui::Ui,
+    let paint_icon_button = |ui: &mut egui::Ui,
                              id: JwGlassControlId,
                              outer_rect: Rect,
                              icon: &Icon,
