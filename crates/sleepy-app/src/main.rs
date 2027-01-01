@@ -5683,6 +5683,11 @@ impl ShellApp {
             self.import_preview = None;
             // jw-shsmu-rebase 批: 取消导入清快照, 避免影响下一次导入。
             self.jw_dated_rebase_state = None;
+            // JwImportActivity.kt:1081 requestExit：新教务会话直接结束。
+            // 普通文件入口只关闭确认框，继续留在 AddTableScreen。
+            if self.import_from_jw_activity {
+                self.close_subpage();
+            }
         }
     }
 

@@ -22,7 +22,7 @@ ImportSheet.kt 的 AddTableScreen、SchoolSelectScreen.kt 和 SleepyNavHost.kt
 - [JwImportActivity.kt:253](https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/ui/screen/imports/JwImportActivity.kt#L253)
   的快照仅含学校、课程、节次、开始日期、周数及原始编辑文本、来源元数据、组合作息、适配器 ID、课表名称、智能作息配置和阶段。没有密码、Cookie、令牌或网页存储。
 - 第 277 行的 checkpointDraft 只更新已经存在的 draftId，新导入不会自动创建草稿。
-  第 624 行的保留草稿分支才会保存或更新；第 644 行删除指定草稿；第 291 行导入成功后删除当前草稿。
+  第 624 行的保留草稿分支才会保存或更新；第 640 行删除指定草稿；第 291 行导入成功后删除当前草稿。
 - [ImportDraftRepository.kt:17](https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/data/repository/ImportDraftRepository.kt#L17)
   将载荷解码失败作为不存在处理；第 20 行以 UUID 和创建、更新时间保存；第 36 行更新时保留来源和创建时间。
 - [ImportDraftDao.kt:29](https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/data/dao/ImportDraftDao.kt#L29)
