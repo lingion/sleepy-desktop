@@ -70,6 +70,68 @@ fn assert_no_chinese(texts: &[String], user_values: &[&str]) {
     }
 }
 
+fn assert_locale_roundtrip(
+    user_values: &[&str],
+    chinese: &[&str],
+    mut paint: impl FnMut(&mut egui::Ui),
+) {
+    let mut original = None;
+    for locale in ["zh-CN", "en", "zh-CN"] {
+        with_locale(locale, || {
+            let texts = painted_text(&mut paint);
+            assert!(!texts.is_empty());
+            if locale == "en" {
+                assert_no_chinese(&texts, user_values);
+            } else {
+                for expected in chinese {
+                    assert!(
+                        texts.iter().any(|text| text == expected),
+                        "missing {expected}: {texts:?}"
+                    );
+                }
+                if let Some(original) = &original {
+                    assert_eq!(&texts, original);
+                } else {
+                    original = Some(texts);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn mine_page_keeps_resource_keys_until_paint() {
+    use sleepy_app::render::settings::show_mine_page;
+    use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput};
+    let view = build_mine_view_model(&MineInput {
+        liquid_glass: true,
+        start_view: "full".into(),
+        language: "en".into(),
+        reminder_enabled: true,
+        update_notice_visible: true,
+        ..MineInput::default()
+    });
+    assert_locale_roundtrip(
+        &[],
+        &[
+            "我的",
+            "管理你的课表与设置",
+            "液态玻璃",
+            "周视图",
+            "已开启",
+            "有新版本",
+        ],
+        |ui| {
+            let _ = show_mine_page(
+                ui,
+                &light_scheme(),
+                SettingsStyle::resolve(false, false),
+                &view,
+            );
+        },
+    );
+}
+
 #[test]
 fn display_models_resolve_at_paint_after_switching_locale() {
     use sleepy_app::screens::mine::settings::display::{

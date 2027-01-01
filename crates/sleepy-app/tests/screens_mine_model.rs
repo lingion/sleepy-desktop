@@ -32,9 +32,16 @@ fn base_input() -> MineInput {
 fn three_section_titles_then_about_card_in_baseline_order() {
     let view = build_mine_view_model(&base_input());
     let titles: Vec<&str> = view.sections.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles, vec!["外观与显示", "提醒与日程", "通用与数据"]);
+    assert_eq!(
+        titles,
+        vec![
+            "settings_group_appearance_display",
+            "settings_group_schedule_reminders",
+            "settings_group_general_data"
+        ]
+    );
     // 第四卡 = 关于(无分组标题), 恒在三标题分组之后。
-    assert_eq!(view.about.label, "关于");
+    assert_eq!(view.about.label, "about_title");
 }
 
 #[test]
@@ -49,14 +56,14 @@ fn eight_entries_follow_approved_order_across_cards() {
     assert_eq!(
         labels,
         vec![
-            "外观与主题",
-            "课表设置",
-            "提醒",
-            "节假日与调休",
-            "小组件",
-            "通用",
-            "备份与恢复",
-            "关于"
+            "mine_appearance",
+            "mine_schedule_settings",
+            "reminder_title",
+            "settings_holidays",
+            "mine_widget",
+            "mine_general",
+            "settings_backup",
+            "about_title"
         ]
     );
     let mut routes: Vec<MineRoute> = view
@@ -83,10 +90,17 @@ fn eight_entries_follow_approved_order_across_cards() {
 #[test]
 fn header_and_stats_three_columns_in_fixed_order() {
     let view = build_mine_view_model(&base_input());
-    assert_eq!(view.header_title, "我的");
-    assert_eq!(view.header_subtitle, "管理你的课表与设置");
+    assert_eq!(view.header_title, "tab_mine");
+    assert_eq!(view.header_subtitle, "mine_subtitle");
     let labels: Vec<&str> = view.stats.iter().map(|s| s.label.as_str()).collect();
-    assert_eq!(labels, vec!["课表数", "课程数", "作息表数"]);
+    assert_eq!(
+        labels,
+        vec![
+            "mine_stat_tables",
+            "mine_stat_courses",
+            "mine_stat_period_tables"
+        ]
+    );
     let routes: Vec<MineRoute> = view.stats.iter().map(|s| s.route).collect();
     assert_eq!(
         routes,
@@ -132,23 +146,23 @@ fn style_summary_follows_ui_style() {
     let classic = build_mine_view_model(&input);
     assert_eq!(
         classic.sections[0].entries[0].detail.as_deref(),
-        Some("Material Design")
+        Some("dock_theme_classic")
     );
     input.liquid_glass = true;
     let glass = build_mine_view_model(&input);
     assert_eq!(
         glass.sections[0].entries[0].detail.as_deref(),
-        Some("液态玻璃")
+        Some("dock_theme_liquid_glass")
     );
 }
 
 #[test]
 fn start_view_summary_maps_full_today_else_cards() {
     for (raw, expected) in [
-        ("full", "周视图"),
-        ("today", "今日"),
-        ("cards", "网格"),
-        ("unknown", "网格"),
+        ("full", "settings_start_view_full"),
+        ("today", "tab_today"),
+        ("cards", "settings_start_view_cards"),
+        ("unknown", "settings_start_view_cards"),
     ] {
         let mut input = base_input();
         input.start_view = raw.to_string();
@@ -165,10 +179,16 @@ fn start_view_summary_maps_full_today_else_cards() {
 fn reminder_summary_on_off() {
     let mut input = base_input();
     let off = build_mine_view_model(&input);
-    assert_eq!(off.sections[1].entries[0].detail.as_deref(), Some("已关闭"));
+    assert_eq!(
+        off.sections[1].entries[0].detail.as_deref(),
+        Some("settings_state_off")
+    );
     input.reminder_enabled = true;
     let on = build_mine_view_model(&input);
-    assert_eq!(on.sections[1].entries[0].detail.as_deref(), Some("已开启"));
+    assert_eq!(
+        on.sections[1].entries[0].detail.as_deref(),
+        Some("settings_state_on")
+    );
 }
 
 #[test]
@@ -208,7 +228,10 @@ fn about_detail_and_highlight_follow_update_notice() {
     assert!(!quiet.about.highlighted);
     input.update_notice_visible = true;
     let noticed = build_mine_view_model(&input);
-    assert_eq!(noticed.about.detail.as_deref(), Some("有新版本"));
+    assert_eq!(
+        noticed.about.detail.as_deref(),
+        Some("settings_update_available_short")
+    );
     assert!(noticed.about.highlighted);
 }
 
@@ -244,7 +267,14 @@ fn stats_order_is_invariant_not_count_dependent() {
     input.period_table_count = 9;
     let view = build_mine_view_model(&input);
     let labels: Vec<&str> = view.stats.iter().map(|s| s.label.as_str()).collect();
-    assert_eq!(labels, vec!["课表数", "课程数", "作息表数"]);
+    assert_eq!(
+        labels,
+        vec![
+            "mine_stat_tables",
+            "mine_stat_courses",
+            "mine_stat_period_tables"
+        ]
+    );
     let values: Vec<&str> = view.stats.iter().map(|s| s.value.as_str()).collect();
     assert_eq!(values, vec!["0", "0", "9"]);
 }
