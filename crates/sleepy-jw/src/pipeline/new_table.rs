@@ -21,7 +21,8 @@ pub trait NewTableImportStore {
         Self: Sized;
     fn period_exists(&mut self, id: i64) -> bool;
     fn capture_undo(&mut self);
-    fn insert_period(&mut self, period: PeriodTable) -> Result<i64, String>;
+    /// 原始课表名对位 ScheduleRepository 匿名 Store 捕获的 table.name。
+    fn insert_period(&mut self, period: PeriodTable, table_name: &str) -> Result<i64, String>;
     fn insert_table(&mut self, table: TimeTable) -> Result<i64, String>;
     fn insert_courses(&mut self, courses: Vec<Course>) -> Result<(), String>;
     fn set_default(&mut self, id: i64) -> Result<(), String>;
@@ -56,7 +57,7 @@ pub fn import_new_table_atomically<S: NewTableImportStore>(
             None => match period {
                 Some(mut p) => {
                     p.id = 0;
-                    Some(s.insert_period(p)?)
+                    Some(s.insert_period(p, &table.name)?)
                 }
                 None => None,
             },
