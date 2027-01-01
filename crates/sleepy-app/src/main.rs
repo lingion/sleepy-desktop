@@ -6324,13 +6324,15 @@ impl ShellApp {
             return;
         };
         let nav_hint_key = host.capture_nav_hint_key();
-        let action = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar(
-            ui,
-            scheme,
-            &locale,
-            nav_hint_key,
-            glass,
-        );
+        let action =
+            sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar_interactive(
+                ui,
+                scheme,
+                &locale,
+                nav_hint_key,
+                glass,
+                &mut self.jw_glass_chrome,
+            );
         use sleepy_app::render::jw_import_capture_bar::JwImportCaptureBarAction;
         if action == JwImportCaptureBarAction::Capture {
             let should_announce = host.should_announce_fetching();

@@ -49,6 +49,44 @@ pub enum JwImportCaptureBarAction {
     Capture,
 }
 
+/// 生产登录页入口：玻璃主题复用可拖的三行提示卡，经典主题保留原捕获条。
+pub fn paint_jw_import_capture_bar_interactive(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    nav_hint_key: &str,
+    glass: bool,
+    chrome: &mut crate::render::jw_login_glass_toolbar::JwGlassChromeState,
+) -> JwImportCaptureBarAction {
+    if !glass {
+        return paint_jw_import_capture_bar(ui, scheme, locale, nav_hint_key, false);
+    }
+    use crate::render::jw_glass_paint::{
+        jw_glass_capture_bar_height, paint_jw_glass_capture_bar_interactive,
+        JwGlassCaptureBarAction,
+    };
+    let navigation_hint = resolve_string_locale(nav_hint_key, locale);
+    let height = jw_glass_capture_bar_height(ui, scheme, locale, Some(&navigation_hint));
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let (action, _) = paint_jw_glass_capture_bar_interactive(
+        ui,
+        scheme,
+        locale,
+        true,
+        Some(&navigation_hint),
+        rect,
+        1.0,
+        chrome,
+    );
+    match action {
+        JwGlassCaptureBarAction::Capture => JwImportCaptureBarAction::Capture,
+        JwGlassCaptureBarAction::None => JwImportCaptureBarAction::None,
+    }
+}
+
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     let mut format = text_format(token);
     format.color = color;
@@ -393,6 +431,41 @@ mod tests {
                     .any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.job.text == expected)),
                 "键 {key} 应画出「{expected}」"
             );
+        }
+    }
+
+    #[test]
+    fn production_glass_capture_resolves_all_three_lines_in_every_existing_locale() {
+        for locale in ["zh-CN", "en", "es", "ja", "zh-TW"] {
+            for hint in ["jw_nav_hint", "jw_nav_hint_thu", "jw_nav_hint_kingo_new"] {
+                let ctx = app_ctx();
+                let mut chrome = Default::default();
+                let output = ctx.run_ui(base_input(), |ui| {
+                    let _ = paint_jw_import_capture_bar_interactive(
+                        ui,
+                        &scheme(),
+                        locale,
+                        hint,
+                        true,
+                        &mut chrome,
+                    );
+                });
+                for key in [
+                    "jw_after_login",
+                    hint,
+                    "jw_glass_drag_hint",
+                    "jw_import_page",
+                ] {
+                    let text = resolve_string_locale(key, locale);
+                    assert_ne!(text, key, "{locale} {key}");
+                    assert!(
+                        output.shapes.iter().any(|shape| {
+                            matches!(&shape.shape, Shape::Text(t) if t.galley.job.text == text)
+                        }),
+                        "{locale} {key}"
+                    );
+                }
+            }
         }
     }
 

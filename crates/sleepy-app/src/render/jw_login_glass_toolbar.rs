@@ -124,6 +124,7 @@ impl JwGlassChromeState {
         if !focused || !ui.is_enabled() || ui.ctx().memory(|m| m.top_modal_layer().is_some()) {
             input.pointer_pos = None;
             self.interaction.process_frame(&input);
+            self.advance_lift(ui.ctx(), dt);
             return;
         }
         let final_down = input.pointer_down;
@@ -167,10 +168,13 @@ impl JwGlassChromeState {
                 self.clicked = Some(id);
             }
         }
+        self.advance_lift(ui.ctx(), dt);
+    }
+
+    fn advance_lift(&mut self, ctx: &egui::Context, dt: f64) {
         self.interaction.advance_lift_motions(dt);
         if self.interaction.needs_repaint() {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(16));
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
 
@@ -536,14 +540,18 @@ pub fn paint_jw_login_glass_toolbar_interactive(
         .push((JwGlassControlId::SchoolName, school_outer));
     let school_outer = chrome.control_rect(JwGlassControlId::SchoolName, school_outer);
     let mut school_ui = chrome.control_ui(ui, JwGlassControlId::SchoolName, school_outer);
+    let school_lift = chrome.interaction.lift_value(JwGlassControlId::SchoolName);
+    let mut school_format = text_format(TypeToken::TitleSmall);
+    school_format.font_id.size *= school_lift;
+    school_format.line_height = school_format.line_height.map(|height| height * school_lift);
     paint_pill_text(
         &mut school_ui,
         school_outer,
-        PILL_MIN_HEIGHT_DP,
-        SCHOOL_PAD_H_DP,
-        SCHOOL_PAD_V_DP,
+        PILL_MIN_HEIGHT_DP * school_lift,
+        SCHOOL_PAD_H_DP * school_lift,
+        SCHOOL_PAD_V_DP * school_lift,
         state.school_name,
-        text_format(TypeToken::TitleSmall),
+        school_format,
         scheme.on_surface,
         chip_fill,
         chrome.material.as_ref(),
@@ -825,23 +833,16 @@ fn paint_pill_text(
         return;
     }
     format.color = text_color;
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(content_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            ui.set_clip_rect(content_rect);
-            ui.set_width(content_rect.width());
-            ui.add(
-                egui::Label::new(egui::text::LayoutJob::single_section(
-                    text.to_string(),
-                    format,
-                ))
-                .truncate()
-                .selectable(false),
-            );
-        },
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = content_rect.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let pos = egui::pos2(
+        content_rect.left(),
+        pill_rect.center().y - galley.size().y / 2.0,
     );
+    crate::render::jw_glass_paint::paint_floating_galley(ui.painter(), pos, galley, text_color);
 }
 
 /// 地址胶囊: 非编辑态是单行省略号截断文字 + 整块可点(等于点编辑);

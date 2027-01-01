@@ -123,6 +123,7 @@ pub enum ComponentFamily {
     JwGlassToolbarExpanded,
     JwGlassToolbarProductionRest,
     JwGlassToolbarProductionLifted,
+    JwGlassCaptureProduction,
     /// G06-11 批六: 教务登录页玻璃底部提示条与导入按钮
     /// (`paint_jw_glass_capture_bar`, 只画 Glasmio 分支)。经典主题下
     /// 安卓并不调用这个组件(`JwImportGlassCaptureBar`只在液态玻璃主题下
@@ -162,6 +163,7 @@ impl ComponentFamily {
             ComponentFamily::JwGlassToolbarExpanded => "jw_glass_toolbar_expanded",
             ComponentFamily::JwGlassToolbarProductionRest => "jw_glass_toolbar_production_rest",
             ComponentFamily::JwGlassToolbarProductionLifted => "jw_glass_toolbar_production_lifted",
+            ComponentFamily::JwGlassCaptureProduction => "jw_glass_capture_production",
             ComponentFamily::JwGlassCaptureBar => "jw_glass_capture_bar",
             ComponentFamily::AboutUpdateDialogAvailable => "about_update_dialog_available",
             ComponentFamily::AboutUpdateDialogFailed => "about_update_dialog_failed",
@@ -1041,6 +1043,7 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "jw_glass_toolbar_expanded" => ComponentFamily::JwGlassToolbarExpanded,
         "jw_glass_toolbar_production_rest" => ComponentFamily::JwGlassToolbarProductionRest,
         "jw_glass_toolbar_production_lifted" => ComponentFamily::JwGlassToolbarProductionLifted,
+        "jw_glass_capture_production" => ComponentFamily::JwGlassCaptureProduction,
         "jw_glass_capture_bar" => ComponentFamily::JwGlassCaptureBar,
         "about_update_dialog_available" => ComponentFamily::AboutUpdateDialogAvailable,
         "about_update_dialog_failed" => ComponentFamily::AboutUpdateDialogFailed,
@@ -1341,9 +1344,11 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         Some(
             ComponentFamily::JwGlassToolbarProductionRest
                 | ComponentFamily::JwGlassToolbarProductionLifted
+                | ComponentFamily::JwGlassCaptureProduction
         )
     ) {
-        // 真实长按经过等待、触发和抬起积分；字体全量纹理与每帧增量依次合并。
+        // 长按经过等待、触发和抬起积分；提示卡预热字体与模糊纹理。
+        // 首帧字体全量纹理与后续每帧增量依次合并。
         let lifted =
             target.component_family == Some(ComponentFamily::JwGlassToolbarProductionLifted);
         let mut textures = egui::TexturesDelta::default();
@@ -1939,6 +1944,26 @@ fn paint_component_frame(
                 let rect = egui::Rect::from_min_size(area.min, egui::vec2(w, toolbar_height(0.0)));
                 let _ = paint_jw_login_glass_toolbar_interactive(ui, scheme, "zh-CN", rect, 0.0, true, &mut toolbar, &mut chrome);
                 ui.ctx().data_mut(|d| d.insert_temp(state_id, chrome));
+            }
+            ComponentFamily::JwGlassCaptureProduction => {
+                use sleepy_app::render::jw_login_glass_toolbar::JwGlassChromeState;
+                let state_id = ui.id().with("jw_glass_capture_production_fixture");
+                let mut chrome = ui.ctx().data_mut(|data| data.get_temp::<JwGlassChromeState>(state_id).unwrap_or_default());
+                chrome.viewport = area;
+                chrome.material = Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
+                    theme: sleepy_app::theme::mode::ThemeResolution {
+                        scheme: *scheme, dark: ui.visuals().dark_mode,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                });
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area)
+                    .layout(egui::Layout::bottom_up(egui::Align::Min)), |ui| {
+                    let _ = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar_interactive(
+                        ui, scheme, "zh-CN", "jw_nav_hint", true, &mut chrome,
+                    );
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, chrome));
             }
             ComponentFamily::JwGlassCaptureBar => {
                 // 只画 Glasmio 分支(批六已删经典分支), 四主题同一调用,
