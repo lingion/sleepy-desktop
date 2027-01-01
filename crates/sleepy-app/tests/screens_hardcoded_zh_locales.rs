@@ -2,11 +2,15 @@
 
 use egui::{Context, RawInput, Rect, Shape};
 use sleepy_app::render::settings::show_appearance_sections;
+use sleepy_app::render::sheets::show_course_detail_sheet;
 use sleepy_app::render::strings::{current_ui_locale, set_ui_locale};
 use sleepy_app::screens::mine::settings::appearance::theme_mode_options;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::today::detail::course_detail;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
+use sleepy_core::model::Course;
+use sleepy_core::prefs::store::UiStyle;
 
 struct RestoreLocale(String);
 
@@ -83,6 +87,54 @@ fn appearance_theme_modes_paint_english_and_original_chinese() {
                 );
                 assert!(
                     !texts.iter().any(|text| text == other),
+                    "{locale}: {texts:?}"
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn course_detail_fields_paint_english_and_original_chinese() {
+    let cases = [
+        ("课程详情", "Course Details"),
+        ("课程", "Course"),
+        ("老师", "Teacher"),
+        ("地点", "Room"),
+        ("时间", "Time"),
+        ("备注", "Note"),
+    ];
+    let course = Course {
+        teacher: "张老师".into(),
+        room: "A101".into(),
+        note: "带书".into(),
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 16,
+        ..Course::default()
+    };
+    for locale in ["zh-CN", "en", "zh-CN"] {
+        with_locale(locale, || {
+            let sheet = course_detail(&course, None, &[], None, false);
+            let scheme = light_scheme();
+            let texts = painted_text(|ui| {
+                let _ = show_course_detail_sheet(ui, &scheme, UiStyle::Classic, false, &sheet);
+            });
+            for (zh, en) in cases {
+                let (expected, other) = if locale == "en" { (en, zh) } else { (zh, en) };
+                assert!(
+                    texts.iter().any(|text| text == expected),
+                    "{locale}: {texts:?}"
+                );
+                assert!(
+                    !texts.iter().any(|text| text == other),
+                    "{locale}: {texts:?}"
+                );
+            }
+            for user_value in ["张老师", "A101", "带书"] {
+                assert!(
+                    texts.iter().any(|text| text == user_value),
                     "{locale}: {texts:?}"
                 );
             }
