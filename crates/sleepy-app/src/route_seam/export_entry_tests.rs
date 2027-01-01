@@ -106,6 +106,89 @@ fn enter_export(ctx: &egui::Context, app: &mut ShellApp) {
     assert_eq!(app.host.session().selected(), Tab::Manage);
 }
 
+fn add_table(app: &mut ShellApp, name: &str) -> i64 {
+    app.repo
+        .insert_table(TimeTable {
+            name: name.to_owned(),
+            start_date: "2026-09-07".to_owned(),
+            max_week: 1,
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..TimeTable::default()
+        })
+        .unwrap()
+}
+
+fn add_monday_course(app: &mut ShellApp, table_id: i64, name: &str) {
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    CourseDao::insert(
+        &mut SqliteDaos::new(app.repo.connection()),
+        Course {
+            table_id,
+            course_name: name.to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 1,
+            start_week: 1,
+            end_week: 1,
+            group_id: name.to_owned(),
+            ..Course::default()
+        },
+    );
+}
+
+fn select_target(ctx: &egui::Context, app: &mut ShellApp, id: i64) {
+    let name = app.repo.get_table(id).unwrap().name;
+    click(ctx, app, "⌄");
+    click(ctx, app, &name);
+    assert_eq!(load_state(ctx).export_table_id, Some(id));
+}
+
+#[test]
+fn ics_from_manage_uses_selected_targets_transfers_and_courses() {
+    use sleepy_core::prefs::holiday::HolidayTransferEntry;
+    let mut app = app();
+    let current = add_table(&mut app, "主页课表");
+    let target = add_table(&mut app, "导出目标");
+    add_monday_course(&mut app, current, "主页课程");
+    add_monday_course(&mut app, target, "目标课程");
+    let date = |day| chrono::NaiveDate::from_ymd_opt(2026, 9, day).unwrap();
+    let transfer = |day| HolidayTransferEntry {
+        source_date: date(7),
+        target_date: date(day),
+        segment_id: format!("transfer-{day}"),
+    };
+    app.repo.prefs_mut().set_current_table_id(current);
+    app.repo
+        .prefs_mut()
+        .set_holiday_transfers(current, vec![transfer(12)]);
+    app.repo
+        .prefs_mut()
+        .set_holiday_transfers(target, vec![transfer(13)]);
+    app.reload_data();
+    assert_eq!(app.pipeline.transfers(), [transfer(12)]);
+
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    select_target(&ctx, &mut app, target);
+    click(&ctx, &mut app, &ScheduleExportEntry::Ics.text().title);
+    let Some(PendingExport::File { file_name, content }) = load_state(&ctx).pending else {
+        panic!("ICS 入口应生成待保存文件");
+    };
+    assert!(file_name.ends_with(".ics"));
+    assert!(file_name.contains("导出目标"));
+    assert!(content.contains("SUMMARY:目标课程"));
+    assert!(
+        content.contains("20260913T"),
+        "目标调休应在 13 日上课: {content}"
+    );
+    assert!(!content.contains("20260912T"), "不能套用主页的 12 日调休");
+    assert!(!content.contains("20260907T"), "目标源日的课程应移走");
+    assert!(!content.contains("主页课程"));
+    assert_eq!(app.pipeline.selected_table_id(), Some(current));
+    assert_eq!(app.pipeline.transfers(), [transfer(12)]);
+}
+
 #[test]
 fn manage_export_card_opens_export_and_back_returns_to_manage_without_writes() {
     let mut app = app();

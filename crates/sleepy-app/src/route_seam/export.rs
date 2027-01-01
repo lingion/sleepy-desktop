@@ -443,7 +443,7 @@ fn paint_period_table_group(
 fn paint_schedule_groups(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
-    app: &ShellApp,
+    app: &mut ShellApp,
     state: &mut ExportPageState,
     table: &TimeTable,
     courses: &[Course],
@@ -451,7 +451,6 @@ fn paint_schedule_groups(
 ) {
     let now_local = app.data_now();
     let now_utc = chrono::Utc::now();
-    let transfers = app.pipeline.transfers().to_vec();
     let bound_period = table
         .period_table_id
         .and_then(|id| period_tables.iter().find(|p| p.id == id));
@@ -560,6 +559,8 @@ fn paint_schedule_groups(
                     Some("系统日历导入未迁移，请改用下方「ICS 日历」导出后手动导入。".to_string());
             }
             ScheduleExportEntry::Ics => {
+                // ExportScreen.kt:430：导出目标独立于主页当前课表。
+                let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
                 match share_payload(
                     ShareFormat::Ics,
                     table,
