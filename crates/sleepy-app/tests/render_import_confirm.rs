@@ -30,7 +30,8 @@ fn frame<T>(
     let mut output = ctx.run_ui(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 960.0))),
-            time: Some(ctx.cumulative_frame_nr() as f64),
+            // 按每秒 60 帧推进时间，按下到松开必须短于 egui 的 0.8 秒点击上限。
+            time: Some(ctx.cumulative_frame_nr() as f64 / 60.0),
             events,
             ..Default::default()
         },
