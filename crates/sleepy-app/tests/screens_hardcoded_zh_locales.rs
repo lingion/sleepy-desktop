@@ -200,6 +200,45 @@ fn backup_page_errors_and_remote_metadata_follow_locale() {
 }
 
 #[test]
+fn table_creation_and_delete_messages_follow_android_locale() {
+    use chrono::NaiveDate;
+    use sleepy_app::screens::manage::tables::{new_table_draft, table_delete_message};
+    use sleepy_core::model::TimeTable;
+    assert_locale_roundtrip(
+        &[],
+        &[
+            "默认1",
+            "默认2",
+            "确定要删除课表「Term A」吗？此操作不可撤销。",
+            "确定要删除课表「Term A」吗？共 2 门课程将一并删除，此操作不可撤销。",
+        ],
+        |ui| {
+            let date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+            let first = new_table_draft(&[], date);
+            ui.label(&first.name);
+            let existing = TimeTable {
+                name: first.name,
+                ..TimeTable::default()
+            };
+            ui.label(new_table_draft(&[existing], date).name);
+            let table = TimeTable {
+                name: "Term A".into(),
+                ..TimeTable::default()
+            };
+            ui.label(table_delete_message(&table, 0));
+            ui.label(table_delete_message(&table, 2));
+        },
+    );
+    // 名称只在创建时取资源；已经保存的名称属于用户数据。
+    with_locale("en", || {
+        let draft = new_table_draft(&[], NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        with_locale("zh-CN", || {
+            assert_eq!(draft.name, "Default 1");
+        });
+    });
+}
+
+#[test]
 fn display_models_resolve_at_paint_after_switching_locale() {
     use sleepy_app::screens::mine::settings::display::{
         display_content_sliders, grid_rows, holiday_rows, DisplayRowKind, DisplaySection,
