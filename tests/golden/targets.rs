@@ -1423,6 +1423,15 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             ctx.run_ui(make_input(), paint).textures_delta,
         ));
     }
+    if target.header_variant == "p07_switch_middle" {
+        let mut input = make_input();
+        input.time = Some(0.01);
+        let delta = ctx.run_ui(input, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
+    }
     if matches!(
         target.header_variant,
         "p07_tab_start"

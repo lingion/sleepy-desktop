@@ -1920,10 +1920,12 @@ pub fn show_view_switcher_material(
     } else {
         segment::sleepy_thumb_spring()
     };
+    // Advance the old target before retargeting. The new spring starts exactly
+    // at this frame's timestamp, not one previous frame delta earlier.
+    motion.thumb.tick_delta(dt);
     if motion.thumb.target != selected_index as f32 {
         motion.thumb.spring_to(selected_index as f32, spring);
     }
-    motion.thumb.tick_delta(dt);
     let mut picked = None;
     egui::Frame::new()
         .inner_margin(egui::Margin {

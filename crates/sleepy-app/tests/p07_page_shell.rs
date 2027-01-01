@@ -871,7 +871,9 @@ fn p07_segment_fixed_clock_moves_lens_between_resting_seats() {
     let ctx = Context::default();
     install_fonts(&ctx);
     let (_, _, start) = switch_frame(&ctx, 0.0, vec![], Full);
-    let (_, _, middle) = switch_frame(&ctx, 0.04, vec![], Cards);
+    let (_, _, request) = switch_frame(&ctx, 0.01, vec![], Cards);
+    assert_eq!(request, start);
+    let (_, _, middle) = switch_frame(&ctx, 0.05, vec![], Cards);
     let (_, rects, end) = switch_frame(&ctx, 1.0, vec![], Cards);
     assert!(start < middle && middle < end);
     assert!((end - rects[1].center().x).abs() < 0.01);
