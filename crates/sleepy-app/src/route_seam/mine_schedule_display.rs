@@ -52,6 +52,10 @@ pub(crate) fn paint(
             sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
                 app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
             });
+        } else if matches!(row.kind, CommonRowKind::StartViewCard) {
+            paint_start_view_card(app, ui, scheme, settings_style);
+        } else if matches!(row.kind, CommonRowKind::DisplayModeCard) {
+            paint_display_mode_card(app, ui, scheme, settings_style);
         } else {
             app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
         }
@@ -153,6 +157,76 @@ pub(crate) fn paint(
             app.paint_display_row(ui, scheme, settings_style, &row);
         }
     });
+}
+
+const START_VIEW_OPTIONS: [(&str, &str); 3] = [
+    ("full", "settings_start_view_full"),
+    ("cards", "settings_start_view_cards"),
+    ("today", "tab_today"),
+];
+const DISPLAY_MODE_OPTIONS: [(&str, &str); 2] = [
+    ("node", "settings_display_node"),
+    ("time", "settings_display_time"),
+];
+
+pub(crate) fn paint_start_view_card(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+) {
+    use sleepy_app::render::settings::header::choice_card_with_subtitle;
+    use sleepy_app::screens::mine::settings::display::selected_start_view;
+    let index = selected_start_view(&app.repo.prefs().get_start_view());
+    let picked = choice_card_with_subtitle(
+        ui,
+        scheme,
+        settings_style,
+        "settings_appearance_default_view",
+        Some("settings_appearance_default_view_sub"),
+        &START_VIEW_OPTIONS,
+        START_VIEW_OPTIONS[index].0,
+    );
+    if let Some(value) = picked {
+        app.repo.prefs_mut().set_start_view(value);
+        app.repo
+            .prefs()
+            .store()
+            .persist()
+            .expect("prefs persist failed");
+    }
+}
+
+pub(crate) fn paint_display_mode_card(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+) {
+    use sleepy_app::render::settings::header::choice_card_with_subtitle;
+    let selected = if app.repo.prefs().get_display_mode() == "node" {
+        "node"
+    } else {
+        "time"
+    };
+    let picked = choice_card_with_subtitle(
+        ui,
+        scheme,
+        settings_style,
+        "settings_display_mode",
+        Some("settings_appearance_time_scope"),
+        &DISPLAY_MODE_OPTIONS,
+        selected,
+    );
+    if let Some(value) = picked {
+        app.repo.prefs_mut().set_display_mode(value);
+        app.repo
+            .prefs()
+            .store()
+            .persist()
+            .expect("prefs persist failed");
+        app.pipeline.request_widgets_refresh();
+    }
 }
 
 fn paint_group_divider(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
