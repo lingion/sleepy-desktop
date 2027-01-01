@@ -306,7 +306,7 @@ pub fn filled_text_field(
             text_edit = text_edit.password(true);
         }
         if options.compact {
-            text_edit = text_edit.horizontal_align(egui::Align::Center);
+            text_edit = text_edit.align(egui::Align2::CENTER_CENTER);
         }
 
         // 光标颜色只在本组件局部样式里设置(聚焦 primary、出错 error),
