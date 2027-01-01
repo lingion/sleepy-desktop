@@ -320,3 +320,129 @@ fn g05_028_confirmation_uses_live_editor_and_rejects_incomplete_added_row() {
         assert!(state.error.is_some());
     }
 }
+
+#[test]
+fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() {
+    use sleepy_app::render::import_confirm::{
+        show_new_table_confirm_dialog, ImportConfirmationContent, ImportConfirmationState,
+    };
+    use sleepy_app::screens::manage::edit_table::TimeSlotEditorMode;
+    use sleepy_core::time_table::{build_time_json_from_rows, parse_time_slot_rows};
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let scheme = light_scheme();
+        let preview = preview_fixture();
+        let mut state = ImportConfirmationState::from_preview(&preview, true);
+        assert_eq!(state.selected_bind, Some(-1));
+        state.form.name = "Renamed".into();
+        state.form.max_week_text = "20".into();
+        state.form.stored_config.as_mut().unwrap().period_minutes = 50;
+        state.form.rows = state.form.stored_config.as_ref().unwrap().derive();
+        let mut bound_rows = state.form.rows.clone();
+        bound_rows[0].start = "10:00".into();
+        bound_rows[0].end = "10:45".into();
+        let periods = [sleepy_core::model::PeriodTable {
+            id: 7,
+            name: "Bound".into(),
+            nodes_per_day: 1,
+            time_json: build_time_json_from_rows(&bound_rows),
+            ..Default::default()
+        }];
+        let content = ImportConfirmationContent {
+            preview: &preview,
+            period_tables: &periods,
+            parser_warning: None,
+            dated_calendar: false,
+        };
+        state.editor.mode = TimeSlotEditorMode::PeriodTable;
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        assert!(texts(&output)
+            .iter()
+            .any(|(text, _)| text.starts_with("Renamed")));
+        let (confirmed, request) = state.confirmed_import(&content).unwrap();
+        assert_eq!(confirmed.parse_result.max_week, 20);
+        assert_eq!(request.bind_period_table_id, Some(-1));
+        let config: sleepy_jw::pipeline::smart_config::SmartPeriodConfig =
+            serde_json::from_str(&request.confirmed_smart_config_json).unwrap();
+        assert_eq!(config.period_minutes, 50);
+        assert_eq!(
+            parse_time_slot_rows(&request.confirmed_time_json),
+            config.derive()
+        );
+        click(
+            &ctx,
+            &output,
+            &resolve_string("period_table_unbound"),
+            |ui| {
+                show_new_table_confirm_dialog(
+                    ui.ctx(),
+                    &scheme,
+                    theme(style),
+                    &content,
+                    &mut state,
+                    false,
+                )
+            },
+        );
+        assert_eq!(
+            state
+                .confirmed_import(&content)
+                .unwrap()
+                .1
+                .bind_period_table_id,
+            None
+        );
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        let bound_label = texts(&output)
+            .into_iter()
+            .find(|(text, _)| text.starts_with("Bound"))
+            .unwrap()
+            .0;
+        click(&ctx, &output, &bound_label, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        let request = state.confirmed_import(&content).unwrap().1;
+        assert_eq!(request.bind_period_table_id, Some(7));
+        assert_eq!(
+            parse_time_slot_rows(&request.confirmed_time_json),
+            bound_rows
+        );
+        let mut file = ImportConfirmationState::from_preview(&preview, false);
+        assert_eq!(file.selected_bind, None);
+        assert!(!file
+            .period_options(&periods)
+            .iter()
+            .any(|(id, _, _)| *id == -1));
+        assert!(file
+            .confirmed_import(&content)
+            .unwrap()
+            .1
+            .confirmed_smart_config_json
+            .is_empty());
+    }
+}

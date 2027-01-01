@@ -13,7 +13,9 @@ use crate::shell::nav::UiStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 use sleepy_core::model::PeriodTable;
-use sleepy_core::time_table::{effective_rows_for_confirm, parse_time_slot_rows};
+use sleepy_core::time_table::{
+    build_time_json_from_rows, effective_rows_for_confirm, parse_time_slot_rows,
+};
 use sleepy_jw::pipeline::preview::ImportPreview;
 use sleepy_jw::pipeline::smart_config::{resolve_auto_period_config, SmartPeriodConfig};
 
@@ -197,6 +199,8 @@ pub struct ImportConfirmationState {
     pub selected_bind: Option<i64>,
     pub error: Option<String>,
     pub from_jw: bool,
+    /// 教务解析时的默认名字；用户清空名称后合成选项仍保留可读名字。
+    pub default_table_name: String,
 }
 
 impl ImportConfirmationState {
@@ -226,10 +230,64 @@ impl ImportConfirmationState {
                 baseline_config_json: String::new(),
             },
             editor: TimeSlotEditorUiState::default(),
-            selected_bind: None,
+            selected_bind: from_jw.then_some(-1),
             error: None,
             from_jw,
+            default_table_name: parsed.table_name.clone(),
         }
+    }
+
+    pub fn period_options(&self, periods: &[PeriodTable]) -> Vec<(i64, String, i32)> {
+        let mut options = Vec::new();
+        if self.from_jw && !self.form.rows.is_empty() {
+            let name = if sleepy_core::format::kotlin_is_blank(&self.form.name) {
+                &self.default_table_name
+            } else {
+                &self.form.name
+            };
+            options.push((-1, name.clone(), self.form.rows.len() as i32));
+        }
+        options.extend(
+            periods
+                .iter()
+                .map(|p| (p.id, p.name.clone(), p.nodes_per_day)),
+        );
+        options
+    }
+
+    /// 确认后取出供现有落库管线消费的完整快照。日期课程须先由宿主重算到 content.preview。
+    pub fn confirmed_import(
+        &mut self,
+        content: &ImportConfirmationContent<'_>,
+    ) -> Option<(
+        ImportPreview,
+        sleepy_jw::pipeline::preview::NewTableImportRequest,
+    )> {
+        if !self.validate(content) {
+            return None;
+        }
+        let mut preview = content.preview.clone();
+        if self.from_jw {
+            preview.parse_result.max_week = self.form.max_week_text.parse().ok()?;
+        }
+        let request = sleepy_jw::pipeline::preview::NewTableImportRequest {
+            confirmed_start_date_raw: self.form.start_date.clone(),
+            confirmed_table_name: self.form.name.clone(),
+            confirmed_time_json: build_time_json_from_rows(&self.form.rows),
+            bind_period_table_id: self.selected_bind,
+            confirmed_smart_config_json: if self.from_jw {
+                self.form
+                    .stored_config
+                    .as_ref()
+                    .and_then(|config| serde_json::to_string(config).ok())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            },
+            confirmed_combo_schedule_json: preview.parse_result.combo_schedule_json.clone(),
+            from_confirmed_jw_import: self.from_jw,
+        };
+        Some((preview, request))
     }
 
     fn validate(&mut self, content: &ImportConfirmationContent<'_>) -> bool {
@@ -433,11 +491,7 @@ pub fn show_new_table_confirm_dialog(
                         if let Some(error) = &state.error {
                             label(ui, error, scheme.error);
                         }
-                        let options: Vec<_> = content
-                            .period_tables
-                            .iter()
-                            .map(|p| (p.id, p.name.clone(), p.nodes_per_day))
-                            .collect();
+                        let options = state.period_options(content.period_tables);
                         let mut slots = |ui: &mut egui::Ui| {
                             // 玻璃正文仅 260pt，公共手动编辑器保留可横向滚动的完整字段。
                             egui::ScrollArea::horizontal()
