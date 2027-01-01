@@ -97,6 +97,21 @@ impl JwGlassToolbarMotion {
         self.spring.spring_to(target, toolbar_spring_description());
         self.spring.tick_delta(dt)
     }
+
+    /// feat/jw-login-glass-animation: 系统或测试关闭动画
+    /// (`egui::Style::animation_time == 0.0`)时, 直接跳到目标终值,
+    /// 不留一段残余弹簧运动——安卓源码本身没有对应这个开关的分支
+    /// (`animateFloatAsState` 不感知桌面这个全局设置), 这是桌面侧为
+    /// 适配 `animation_time` 这一既有约定补的等效收口(`render/
+    /// date_time_pickers.rs`/`sg_interaction_dialog.rs` 等处已有同款
+    /// "animation_time=0 时直接呈现终态"的先例), 效果上与 `advance`
+    /// 收敛后的终值完全一致, 只是跳过弹簧积分过程。调用方应在检测到
+    /// `animation_time == 0.0` 时改调这个方法而不是 `advance`, 不要
+    /// 两个都调(重复调用会把速度也清零两次, 虽然无害但没有必要)。
+    pub fn jump_to(&mut self, effective_collapsed: bool) {
+        let target = if effective_collapsed { 0.0 } else { 1.0 };
+        self.spring.jump_to(target);
+    }
 }
 
 impl Default for JwGlassToolbarMotion {
@@ -211,5 +226,26 @@ mod tests {
             prev = cur;
         }
         let _ = prev;
+    }
+
+    /// feat/jw-login-glass-animation: `jump_to` 必须立即跳到终值且
+    /// 停住(速度清零), 不像 `advance` 那样逐帧逼近。
+    #[test]
+    fn toolbar_motion_jump_to_snaps_without_leaving_residual_motion() {
+        let mut m = JwGlassToolbarMotion::new();
+        // 先推进几帧让弹簧处于运动中途, 验证 jump_to 打断的是一个
+        // 真的"还在动"的状态, 不是巧合地已经静止。
+        for _ in 0..3 {
+            m.advance(false, 1.0 / 60.0);
+        }
+        assert!(m.value() > 0.0 && m.value() < 1.0);
+        m.jump_to(false);
+        assert_eq!(m.value(), 1.0);
+        assert!(
+            !m.advance(false, 1.0 / 60.0),
+            "跳到终值后已经静止, 目标不变时再推进不应该还有值变化"
+        );
+        m.jump_to(true);
+        assert_eq!(m.value(), 0.0);
     }
 }

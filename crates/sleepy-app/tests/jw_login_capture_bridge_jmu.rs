@@ -90,7 +90,7 @@ fn request_capture_selects_the_jmu_treewise_script_without_window() {
     // (与既有 `host_wiring.rs::request_capture_neu_queues_script_without_
     // window` 同类断言, 不碰生产代码、不新增 host_wiring.rs 任何一行)。
     let mut host = LoginHost::new_without_window(fake_school(), || 0);
-    host.request_capture("cap-jmu-1")
+    host.request_capture("cap-jmu-1", "zh-CN")
         .expect("no real webview involved");
     assert_eq!(
         *host.result(),

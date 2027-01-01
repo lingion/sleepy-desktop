@@ -158,6 +158,7 @@ fn paint_card_in_viewport(case: Case, viewport: Option<Rect>) -> (Rect, Vec<Pain
             &style,
             false,
             false,
+            false,
         );
     });
     // 纯内存录制: 字形纹理增量不交给任何 GPU 纹理, 显式清空。

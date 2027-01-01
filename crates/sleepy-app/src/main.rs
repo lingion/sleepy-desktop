@@ -24,10 +24,10 @@ use sleepy_app::render::choice_menu::ChoiceSession;
 use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::nav::NavStyle;
 use sleepy_app::render::settings::show_settings_row;
-use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
-use sleepy_app::render::strings::resolve_string;
+use sleepy_app::render::sheet_shell;
+use sleepy_app::render::sheets::{show_course_detail_sheet, DetailSheetAction};
+use sleepy_app::render::strings::{resolve_string, resolve_string_locale, set_ui_locale};
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
-use sleepy_app::screens::import::draft_box::DraftBox;
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
 use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
 use sleepy_app::screens::mine::model::{build_mine_view_model, MineRoute};
@@ -37,6 +37,12 @@ use sleepy_app::screens::mine::settings::display::{
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 // course_detail 只在 cfg(test) 模块经 use super::* 使用, 同条件门控。
+use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
+use sleepy_app::desktop::platform::notify::NotifyRustSink;
+use sleepy_app::desktop::reminder_runtime::alarm_port::ProductionBeforeClassEnv;
+use sleepy_app::desktop::reminder_runtime::courses_source::ProductionCoursesSource;
+use sleepy_app::desktop::reminder_runtime::facade::ReminderRuntime;
+use sleepy_app::desktop::reminder_runtime::host::{HostAction, ReminderHost};
 #[cfg(test)]
 use sleepy_app::screens::today::detail::course_detail;
 use sleepy_app::screens::today::detail::{detail_time_string, CourseDetailSheet};
@@ -48,8 +54,9 @@ use sleepy_app::theme::course_color::{pick_course_color_int, to_argb_color, Cour
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::mode::{resolve_theme, resolve_theme_scheme};
 use sleepy_app::theme::palette::WakeUpColorScheme;
+use sleepy_app::theme::shape::{corner_radius, ShapeToken};
 use sleepy_app::theme::type_scale::{text_format, TypeToken};
-use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, UiStyle};
+use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore, UiStyle};
 use sleepy_glass::pipeline::decide::PipelineTier;
 
 mod route_seam;
@@ -113,6 +120,377 @@ fn repo_now_ms() -> i64 {
 /// 入参 = 去掉 Rail 后的剩余宽 (基线 Row{Rail, weight(1f) Row})。
 const RAIL_WIDTH_DP: f32 = 80.0;
 
+/// 批次 8 接线: `NotifyRustSink::show` 可能阻塞 (dbus/系统通知 IPC 往返),
+/// 不能直接在 UI 线程里调——每次 `show`/`show_muted` 另起一次性线程发送,
+/// 失败只记日志 (`eprintln`), 不回传给调用方 (`SchedulerLoop` 的幂等判断
+/// 本就不依赖发送是否真正成功, 见 `scheduler_loop.rs` 模块文档), 调用方
+/// 恒收到 `Ok(())`。
+struct ThreadedNotifySink;
+
+impl NotificationSink for ThreadedNotifySink {
+    fn show(&mut self, notification: &DesktopNotification) -> Result<(), String> {
+        let notification = notification.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = NotifyRustSink.show(&notification) {
+                eprintln!("sleepy: 系统通知发送失败: {e}");
+            }
+        });
+        Ok(())
+    }
+
+    fn show_muted(&mut self, notification: &DesktopNotification) -> Result<(), String> {
+        let notification = notification.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = NotifyRustSink.show_muted(&notification) {
+                eprintln!("sleepy: 系统通知发送失败(静音): {e}");
+            }
+        });
+        Ok(())
+    }
+}
+
+/// 数据库一侧版本探针: 每次 `poll` 现读 `total_changes()` + `PRAGMA
+/// data_version`, 不持有连接 (`Repo::connection()` 只借出 `&Connection`)。
+struct RepoDbProbe<'a> {
+    conn: &'a rusqlite::Connection,
+}
+
+impl sleepy_app::desktop::reminder_runtime::host::DbVersionProbe for RepoDbProbe<'_> {
+    fn db_version(&self) -> sleepy_app::desktop::reminder_runtime::host::DbVersion {
+        let data_version: i64 = self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap_or(0);
+        sleepy_app::desktop::reminder_runtime::host::DbVersion {
+            total_changes: self.conn.total_changes() as i64,
+            data_version,
+        }
+    }
+}
+
+/// 偏好一侧版本探针: 对提醒/免打扰/节假日相关设置取值拍一份快照。
+struct RepoPrefsProbe<'a> {
+    prefs: &'a AppPrefs<JsonFilePrefs>,
+    /// 当前选中课表 (界面状态, 不是偏好项; 批次 8 整改点 2: 两侧探针原先
+    /// 都没覆盖它的变化, 这里一并纳入, 复用同一条 300ms 合并路径)。
+    current_table_id: Option<i64>,
+}
+
+/// 调休记录 (`holiday_transfer_<table_id>`) 与节假日年度缓存
+/// (`holiday_entries_<year>`) 的原始快照 (批次 8 整改点 2): 两者都是按
+/// 课表/年份分键的动态键, 数量不定, `RepoPrefsProbe` 固定字段集合覆盖
+/// 不到, 直接从 `PrefsStore::all()` 按键前缀过滤、排序、逐项 Debug
+/// 格式化成字符串比较 (`PrefValue` 含 `f32` 不是 `Eq`, 转 `String` 绕开)。
+fn holiday_dynamic_snapshot(p: &AppPrefs<JsonFilePrefs>) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = p
+        .store()
+        .all()
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("holiday_transfer_") || k.starts_with("holiday_entries_"))
+        .map(|(k, v)| (k, format!("{v:?}")))
+        .collect();
+    entries.sort();
+    entries
+}
+
+impl sleepy_app::desktop::reminder_runtime::host::PrefsVersionProbe for RepoPrefsProbe<'_> {
+    fn prefs_version(&self) -> sleepy_app::desktop::reminder_runtime::host::PrefsSnapshot {
+        let p = self.prefs;
+        sleepy_app::desktop::reminder_runtime::host::PrefsSnapshot {
+            reminder_enabled: p.is_reminder_enabled(),
+            daily_reminder_enabled: p.is_daily_reminder_enabled(),
+            daily_reminder_time: p.get_daily_reminder_time(),
+            today_reminder_enabled: p.is_today_reminder_enabled(),
+            tomorrow_reminder_enabled: p.is_tomorrow_reminder_enabled(),
+            tomorrow_reminder_time: p.get_tomorrow_reminder_time(),
+            before_class_enabled: p.is_before_class_enabled(),
+            before_class_minutes: p.get_before_class_minutes(),
+            class_dnd_enabled: p.is_class_dnd_enabled(),
+            holiday_grey_holiday: p.is_holiday_grey_holiday(),
+            holiday_grey_weekend: p.is_holiday_grey_weekend(),
+            holiday_ignore_workday: p.is_holiday_ignore_workday(),
+            holiday_reminder_rules_enabled: p.is_holiday_reminder_rules_enabled(),
+            holiday_reminder_public_holiday_enabled: p.is_holiday_reminder_public_holiday_enabled(),
+            holiday_reminder_transfer_holiday_enabled: p
+                .is_holiday_reminder_transfer_holiday_enabled(),
+            holiday_reminder_makeup_workday_enabled: p.is_holiday_reminder_makeup_workday_enabled(),
+            holiday_reminder_ordinary_weekend_enabled: p
+                .is_holiday_reminder_ordinary_weekend_enabled(),
+            holiday_dynamic_entries: holiday_dynamic_snapshot(p),
+            current_table_id: self.current_table_id,
+        }
+    }
+}
+
+type ReminderRuntimeProd = ReminderRuntime<
+    ProductionClock,
+    JsonFilePrefs,
+    ProductionBeforeClassEnv<JsonFilePrefs>,
+    ProductionCoursesSource<
+        sleepy_app::host::holiday_network::ReqwestHolidayHttp,
+        sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner,
+        JsonFilePrefs,
+    >,
+    ThreadedNotifySink,
+>;
+
+/// 批次 8 接线: 提醒宿主 (ShellApp 字段 `reminder` 的具体类型)。持有
+/// [`ReminderHost`] (变更检测 + 300ms 合并) 与真正做排程/发通知的
+/// [`ReminderRuntime`], 外加重建课程来源/课前环境所需的落盘路径。
+struct ReminderWiring {
+    host: ReminderHost,
+    runtime: ReminderRuntimeProd,
+    ledger_path: Option<std::path::PathBuf>,
+    /// 批次 9②: 上一次同步时, 提醒侧克隆偏好里 `holiday_entries_` 各键
+    /// 的取值快照 (不是正式偏好里的值)。`sync_holiday_disk_cache` 只拿
+    /// 这份基线与"这一帧的提醒侧克隆偏好"比较, 判定"提醒侧自己是不是
+    /// 真的拉到了新数据"; 绝不拿正式偏好当基线——正式偏好可能被设置页
+    /// 手动刷新写入了更新的值, 若拿它当基线来比较, 提醒侧下一帧会把
+    /// 自己这份更旧的克隆值错误地判定为"变了"而覆盖回去, 吞掉设置页
+    /// 写入的新数据。构造/重建时与新克隆偏好的当前值一起重置, 之后每次
+    /// 真正写入正式偏好后原地更新为已写的值。
+    holiday_disk_cache_baseline: HashMap<String, sleepy_core::prefs::codec::PrefValue>,
+}
+
+impl ReminderWiring {
+    /// 宿主每帧调用 [`ReminderRuntime::tick`] 允许的节流间隔 (任务书点名
+    /// "宿主应以节流计时器(例如每 30-60 秒)反复调用", 取 30 秒; 与
+    /// [`ReminderHost`] 自身的变更检测节流 (250ms)/合并窗口 (300ms) 是两条
+    /// 独立的节流, 互不替代: 这一个决定"多久真正检查一次到点该不该发通知",
+    /// 那一个决定"数据/设置变了多久后才重建快照")。
+    const MIN_TICK_INTERVAL_MS: i64 = 30_000;
+
+    /// 从真实偏好复制一份独立快照 (批次 8 整改点 1): 原先从磁盘重新打开
+    /// 文件 (`JsonFilePrefs::open`), 但设置改动先落到内存里的
+    /// `repo.prefs()`, 磁盘上那份在下一次显式落盘前可能还是旧值, 导致
+    /// 重建用的课前环境/课程来源读到过期设置。改为直接从
+    /// `repo.prefs().store().all()` 把当前内存态整份拷进一个
+    /// `JsonFilePrefs::in_memory()`, 不碰磁盘; 这份副本只 `entries_mut()`
+    /// 写入一次、随后不再被写回主偏好文件 (`persist()` 对 `path = None`
+    /// 的纯内存实例是空操作), 保证它既读的是最新内存值、也永远不会污染
+    /// 主偏好文件。
+    fn clone_prefs(source: &AppPrefs<JsonFilePrefs>) -> AppPrefs<JsonFilePrefs> {
+        let mut store = JsonFilePrefs::in_memory();
+        for (key, value) in source.store().all() {
+            store.entries_mut().insert(key, value);
+        }
+        AppPrefs::new(store)
+    }
+
+    /// 批次 9②: 把某个 [`ProductionCoursesSource`] 当前
+    /// [`ProductionCoursesSource::holiday_disk_cache_entries`] 的结果拍平
+    /// 成 `HashMap`, 供设为/比对 [`Self::holiday_disk_cache_baseline`] 用。
+    fn snapshot_holiday_disk_cache<H, Sp>(
+        source: &ProductionCoursesSource<H, Sp, JsonFilePrefs>,
+    ) -> HashMap<String, sleepy_core::prefs::codec::PrefValue>
+    where
+        H: sleepy_app::host::holiday_network::HolidayHttp + Clone,
+        Sp: sleepy_app::host::holiday_fetch_pipeline::FetchSpawner<H>,
+    {
+        source.holiday_disk_cache_entries().into_iter().collect()
+    }
+
+    fn new_production(
+        repo: &sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+        data: Option<&DataPaths>,
+        current_table_id: Option<i64>,
+        class_dnd_enabled: bool,
+    ) -> Self {
+        let ledger_path = data.map(|d| d.alarm_ledger());
+        let clock = ProductionClock::new();
+        let today = clock.today();
+        let tables = repo.get_all_tables();
+        let mut courses = Vec::new();
+        for table in &tables {
+            courses.extend(repo.get_courses(table.id));
+        }
+        let period_tables = repo.get_all_period_tables();
+        let source = ProductionCoursesSource::new(
+            tables,
+            courses,
+            period_tables,
+            current_table_id,
+            today,
+            sleepy_app::host::holiday_fetch_pipeline::HolidayFetchPipeline::new(
+                sleepy_app::host::holiday_network::ReqwestHolidayHttp,
+                sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner,
+            ),
+            Self::clone_prefs(repo.prefs()),
+        );
+        let holiday_disk_cache_baseline = Self::snapshot_holiday_disk_cache(&source);
+        let env_prefs = Self::clone_prefs(repo.prefs());
+        let env = match &ledger_path {
+            Some(path) => ProductionBeforeClassEnv::with_ledger_path(env_prefs, path.clone()),
+            None => ProductionBeforeClassEnv::new(env_prefs),
+        };
+        let (runtime, _first_report) = ReminderRuntime::new(
+            clock,
+            env,
+            source,
+            ThreadedNotifySink,
+            current_table_id,
+            class_dnd_enabled,
+            Self::MIN_TICK_INTERVAL_MS,
+        );
+        Self {
+            host: ReminderHost::new(),
+            runtime,
+            ledger_path,
+            holiday_disk_cache_baseline,
+        }
+    }
+
+    /// 每帧调用: 先带节流转发一次 `tick` (到点真正发通知), 再喂数据库/
+    /// 偏好版本探针给 [`ReminderHost::poll`]; 决定重建时重新从仓库取课表/
+    /// 课程/作息表快照 + 重开一份 `AppPrefs`, 换入 `source_mut`/`env_mut`
+    /// 后调一次 `request_recalc`。
+    fn poll(
+        &mut self,
+        repo: &mut sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+        current_table_id: Option<i64>,
+        class_dnd_enabled: bool,
+    ) {
+        self.runtime.tick(current_table_id, class_dnd_enabled);
+        // 批次 9: 把这一次 `tick` (若恰好到点, 内部会经
+        // `CoursesSource::allows_reminder` → `HolidayFetchPipeline::
+        // get_year_data` 调用 `drain_results` 落槽) 新落进内部克隆偏好的
+        // 节假日年度磁盘缓存同步回正式偏好, 必须排在读探针快照之前:
+        // 这样如果这帧确有新值写入, `RepoPrefsProbe` 读到的就是已经同步
+        // 过的最新状态, 按"数据真的变了"走一次正常的 300ms 合并重建,
+        // 而不是下一帧才发现、又隔一帧才同步, 徒增一轮延迟。
+        self.sync_holiday_disk_cache(repo);
+        let clock = ProductionClock::new();
+        let db_probe = RepoDbProbe {
+            conn: repo.connection(),
+        };
+        let prefs_probe = RepoPrefsProbe {
+            prefs: repo.prefs(),
+            current_table_id,
+        };
+        if self.host.poll(&clock, &db_probe, &prefs_probe) == HostAction::Rebuild {
+            self.rebuild(repo, current_table_id);
+        }
+    }
+
+    /// 批次 9: 见 [`ProductionCoursesSource::holiday_disk_cache_entries`]
+    /// 文档——那份克隆偏好里的节假日磁盘缓存永远不会自己落到正式偏好
+    /// 文件, 这里按键逐个比较、值不同才写, 只碰
+    /// `holiday_entries_<year>`/`_loaded` 这一个前缀, 不影响其它任何
+    /// 偏好项, 也不触碰设置页自己独立的 `ShellApp::holiday_pipeline`。
+    /// 批次 9②整改: 比较对象是 [`Self::holiday_disk_cache_baseline`]
+    /// (提醒侧自己上一次同步后的取值), 不是正式偏好当前的值——正式偏好
+    /// 可能已经被设置页手动刷新写入了更新的数据, 若拿它当比较基准,
+    /// 这里会把提醒侧这份更旧的克隆值错误地判定为"变了"而覆盖回去,
+    /// 吞掉设置页刚写入的新数据; 设置页写入的更新本方法一律不碰、不读。
+    /// 另外, 判定阶段只用只读的 [`ProductionCoursesSource::
+    /// holiday_disk_cache_entries`] 与内存里的 `holiday_disk_cache_baseline`
+    /// 比较, 确认确有要写的键才取一次 `entries_mut()`; 没有变化的帧完全
+    /// 不碰可变接口, 避免 PR 127 的自动保存误把"什么都没变的帧"标记成
+    /// "有改动"而每帧整份序列化落盘。
+    fn sync_holiday_disk_cache(
+        &mut self,
+        repo: &mut sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+    ) {
+        let fresh = self.runtime.source().holiday_disk_cache_entries();
+        if fresh.is_empty() {
+            return;
+        }
+        let changed = Self::diff_holiday_disk_cache(&self.holiday_disk_cache_baseline, fresh);
+        if changed.is_empty() {
+            return;
+        }
+        let dest = repo.prefs_mut().store_mut().entries_mut();
+        for (key, value) in changed {
+            dest.insert(key.clone(), value.clone());
+            self.holiday_disk_cache_baseline.insert(key, value);
+        }
+    }
+
+    /// 批次 9②: 从 [`Self::sync_holiday_disk_cache`] 抽出的纯比较逻辑,
+    /// 便于直接单测——只比较"这一帧提醒侧克隆偏好的取值"与"基线",
+    /// 不接触正式偏好, 也不分配/借用任何可变状态, 返回判定为"变了"
+    /// (因而要写入正式偏好并更新基线) 的键值对。
+    fn diff_holiday_disk_cache(
+        baseline: &HashMap<String, sleepy_core::prefs::codec::PrefValue>,
+        fresh: Vec<(String, sleepy_core::prefs::codec::PrefValue)>,
+    ) -> Vec<(String, sleepy_core::prefs::codec::PrefValue)> {
+        fresh
+            .into_iter()
+            .filter(|(key, value)| baseline.get(key) != Some(value))
+            .collect()
+    }
+
+    fn rebuild(
+        &mut self,
+        repo: &mut sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+        current_table_id: Option<i64>,
+    ) {
+        let today = ProductionClock::new().today();
+        let tables = repo.get_all_tables();
+        let mut courses = Vec::new();
+        for table in &tables {
+            courses.extend(repo.get_courses(table.id));
+        }
+        let period_tables = repo.get_all_period_tables();
+        // 批次 8 整改点 3: 不新建 `HolidayFetchPipeline` (那会把内存/磁盘
+        // 缓存和 `is_year_fetch_failed` 失败标记一起清零, 等价于每次重建
+        // 都重新联网、失败后也无条件立刻重试); 这里给新快照先塞一个临时
+        // 占位管线 (构造本身不发起任何网络调用, 纯粹是满足构造函数签名),
+        // 换入 `source_mut` 后立刻把旧快照那份真正用过的管线原样移交
+        // 过来, 占位管线随旧快照一起被丢弃。
+        let placeholder_pipeline =
+            sleepy_app::host::holiday_fetch_pipeline::HolidayFetchPipeline::new(
+                sleepy_app::host::holiday_network::ReqwestHolidayHttp,
+                sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner,
+            );
+        let new_source = ProductionCoursesSource::new(
+            tables,
+            courses,
+            period_tables,
+            current_table_id,
+            today,
+            placeholder_pipeline,
+            Self::clone_prefs(repo.prefs()),
+        );
+        // 批次 9②: 新快照的提醒侧克隆偏好是这一刻 `repo.prefs()` 的整份
+        // 拷贝 (可能已经含有之前同步过的节假日磁盘缓存), 重建时必须把
+        // `holiday_disk_cache_baseline` 重置成这份新克隆的当前取值,
+        // 否则重建后第一帧会拿旧快照留下的基线跟新克隆比, 把"只是因为
+        // 重建换了一份新克隆"误判为"数据变了"而多写一次。
+        let holiday_disk_cache_baseline = Self::snapshot_holiday_disk_cache(&new_source);
+        let old_source = std::mem::replace(self.runtime.source_mut(), new_source);
+        let real_pipeline = old_source.into_holiday_pipeline();
+        self.runtime
+            .source_mut()
+            .set_holiday_pipeline(real_pipeline);
+        self.holiday_disk_cache_baseline = holiday_disk_cache_baseline;
+        let env_prefs = Self::clone_prefs(repo.prefs());
+        *self.runtime.env_mut() = match &self.ledger_path {
+            Some(path) => ProductionBeforeClassEnv::with_ledger_path(env_prefs, path.clone()),
+            None => ProductionBeforeClassEnv::new(env_prefs),
+        };
+        self.runtime.request_recalc();
+    }
+
+    /// 批次 8 整改点 5: 空闲时的唤醒时刻不再无条件"每 250ms 醒一次"。
+    /// 优先级: 本帧探测被节流跳过 (或仍有在等待中的 300ms 合并) 时听
+    /// `ReminderHost` 的意见 (必须按时醒来继续探测/判定是否重建); 否则
+    /// 取"下一次到点" (课前闹钟/每日/明日/00:05 重同步四者最早的一个)
+    /// 与"30 秒后"两者中较早的时刻 (对位 `MIN_TICK_INTERVAL_MS` 节流本身
+    /// 的粒度, 没有任何到点目标时至少 30 秒后也该醒来再看一眼)。
+    fn next_wake_epoch_ms(&self) -> Option<i64> {
+        if let Some(host_wake) = self.host.next_wake_epoch_ms() {
+            return Some(host_wake);
+        }
+        let now = ProductionClock::new().now_epoch_ms();
+        let throttle_fallback = now + Self::MIN_TICK_INTERVAL_MS;
+        Some(match self.runtime.next_due_epoch_ms() {
+            Some(due) => due.min(throttle_fallback),
+            None => throttle_fallback,
+        })
+    }
+}
+
 fn main() -> eframe::Result {
     // 数据目录修复: 先解析并建出每用户数据根目录。库、主偏好、WebDAV 文档、备份链偏好
     // 与单实例锁都从它派生, 永不用工作目录; 解析不到或建目录失败时为空并往 stderr 写一行
@@ -155,12 +533,35 @@ fn main() -> eframe::Result {
         // 没有数据根目录, 或锁与通道都不可用: 降级单进程直启(不崩启动)。
         None => None,
     };
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([420.0, 800.0])
             .with_title("Sleepy"),
         ..Default::default()
     };
+    // fix/jw-login-linux: 教务登录网页是 wry webkitgtk 后端, 其 new_x11
+    // 路径只接受 Xlib 窗口句柄, 且经 gdk::Display::default() 取 X11
+    // display; winit 默认在 Wayland 桌面优先选 Wayland 后端, GDK 也会
+    // 自行挑后端, 两边都可能选不中 X11, 登录窗就打不开。只在存在 X11
+    // display 时(DISPLAY 非空; 纯 Wayland 桌面经 XWayland 同样会有这个
+    // 变量)才强制 winit 和 GDK 走 X11, DISPLAY 为空(无 XWayland 或无
+    // 图形环境)时保持原样不动, 不影响不登录的用户正常启动。
+    #[cfg(target_os = "linux")]
+    {
+        let has_x11_display = std::env::var_os("DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        if has_x11_display {
+            // 在 gtk::init (main.rs 打开登录网页前那次) 之前让 GDK 也走
+            // X11, 不改环境变量。
+            gtk::gdk::set_allowed_backends("x11");
+            options.event_loop_builder = Some(Box::new(|builder| {
+                use winit::platform::x11::EventLoopBuilderExtX11;
+                builder.with_x11();
+            }));
+        }
+    }
     let result = eframe::run_native(
         "Sleepy",
         options,
@@ -178,7 +579,7 @@ fn main() -> eframe::Result {
             // 降级阶梯裁决 (TintOnly 纯 CPU 永不 panic, Ruling 255)。
             // 无 wgpu 状态 (非 wgpu 后端) → tier=None, 玻璃分支落经典形态。
             let tier = cc.wgpu_render_state.as_ref().map(|rs| {
-                let state = GlassHostState::new(&rs.device);
+                let state = GlassHostState::new_for_target(&rs.device, rs.target_format);
                 let tier = state.pipeline.tier;
                 rs.renderer.write().callback_resources.insert(state);
                 tier
@@ -192,6 +593,17 @@ fn main() -> eframe::Result {
             // 批次D: 后台预取节假日数据对位 SleepyApp.kt:83-85, 仅生产
             // main() 路径真实外呼, 测试构造零网络。
             app.start_holiday_preload();
+            // 批次 8 接线: 提醒宿主只在生产 main() 路径注入 (test_now/测试/
+            // 截图构造路径的 with_repo 恒 None), 避免真的弹系统通知; 用
+            // reload_data 之后的真实选中课表/免打扰开关播种首次全量排程。
+            let current_table_id = app.pipeline.selected_table_id();
+            let class_dnd_enabled = app.repo.prefs().is_class_dnd_enabled();
+            app.reminder = Some(ReminderWiring::new_production(
+                &app.repo,
+                data.as_ref(),
+                current_table_id,
+                class_dnd_enabled,
+            ));
             app.channel_rx = Some(channel_rx);
             Ok(Box::new(app))
         }),
@@ -287,8 +699,7 @@ enum Subpage {
     /// B00 预埋位: 自定义主题编辑器整页, 真实实现与接线归 C09e, 当前无入口可达。
     #[allow(dead_code)]
     CustomThemeEditor,
-    /// B00 预埋位: 作息表编辑整页, 真实实现与接线归 C09g, 当前无入口可达。
-    #[allow(dead_code)]
+    /// 作息表编辑整页(C09g 接线完): 入口见「我的→作息表」列表编辑/新建按钮。
     PeriodEdit,
     /// B00 预埋位: 节次表头设置整页, 真实实现与接线归 C09h, 当前无入口可达。
     #[allow(dead_code)]
@@ -332,6 +743,17 @@ struct JwCatalogNotice {
     school: sleepy_jw::catalog::School,
 }
 
+/// jw-shsmu-start-date 批: `LoginHostResult::NeedsStartDate` 落地后的
+/// 待确认态(对位安卓 `shsmuStartReply` 挂起点 :1134-1141 + 弹框文本态
+/// `firstWeekDate`/`calendarError` :1289-1290), 只在用户确认/取消之前
+/// 存在, 本批不跨会话持久化。
+struct JwShsmuStartDatePending {
+    capture: Box<sleepy_app::host::jw_wisedu::WiseduCapture>,
+    current_url: String,
+    text: String,
+    is_error: bool,
+}
+
 /// P2-4 (c): 宣布后待执行的排查包组装作业。snapshot/school 于宣布时捕获
 /// (对位 exportDiagnosticDump 闭包捕获 :371 snapshot 与 school 入参),
 /// 帧相位走 DumpFramePhase 单点(宣布帧上屏 → 下一帧执行 → 终态帧清)。
@@ -339,6 +761,48 @@ struct PendingDiagDump {
     phase: sleepy_app::screens::import::diag_progress::DumpFramePhase,
     snapshot: sleepy_app::screens::import::diag_dump::DiagnosticSnapshot,
     school: Option<sleepy_jw::catalog::School>,
+}
+
+/// 节假日取数后台执行器别名: 非测试构建用生产的
+/// `ThreadFetchSpawner`(单发线程真联网)。测试构建改用下方
+/// `NoopFetchSpawner`——节假日页绘制(`mine_holiday` 路由)会调用
+/// `holiday_pipeline` 取年度数据, 若测试仍用生产执行器就会真的联网
+/// 拉取当年假期, 数据回来快慢不定导致下拉候选多出额外日期, 测试据此
+/// 时好时坏。只换执行器, `ReqwestHolidayHttp` 传输层与生产构建完全
+/// 不变。
+#[cfg(not(test))]
+type HolidaySpawner = sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner;
+
+#[cfg(test)]
+type HolidaySpawner = NoopFetchSpawner;
+
+/// 测试专用空执行器: `spawn` 直接丢弃请求, 不新开线程、不发网络请求、
+/// 不回调 `on_done`, 年份保持"取数中"状态(与首帧未命中缓存时一致),
+/// 配合 `ReqwestHolidayHttp`(测试构建里从不会被真正调用)双重隔离。
+#[cfg(test)]
+#[derive(Debug, Default, Clone, Copy)]
+struct NoopFetchSpawner;
+
+#[cfg(test)]
+impl<H> sleepy_app::host::holiday_fetch_pipeline::FetchSpawner<H> for NoopFetchSpawner
+where
+    H: sleepy_app::host::holiday_network::HolidayHttp,
+{
+    fn spawn(
+        &self,
+        _http: H,
+        _year: i32,
+        _on_done: Box<
+            dyn FnOnce(
+                    Result<
+                        Vec<sleepy_core::prefs::holiday::HolidayEntry>,
+                        sleepy_app::host::holiday_network::FetchFailed,
+                    >,
+                ) + Send,
+        >,
+    ) {
+        // 测试构建: 直接丢弃请求, 不联网也不回调。
+    }
 }
 
 struct ShellApp {
@@ -351,11 +815,14 @@ struct ShellApp {
     /// `HolidayManager` 的 `getYearEntries`/`getYearData`/
     /// `refreshYearEntries`/`preload`。帧泵 `drain_holiday_pipeline` 每帧
     /// 非阻塞取走后台线程结果(见 `ui()`); 真实外呼(HTTP/preload 首发)
-    /// 只在生产 `main()` 路径发生(`start_holiday_preload`), 测试构造
-    /// (`with_repo`)只装配实例不触发——与 D6 `start_update_check` 同口径。
+    /// 由 `start_holiday_preload` 触发, 但页面绘制(`mine_holiday` 路由)
+    /// 也会调用 `holiday_pipeline` 取年度数据, 因此测试构造(`with_repo`)
+    /// 虽不主动调用 preload, 一旦测试绘制了节假日页仍会经由
+    /// `HolidaySpawner` 落到真实执行器——测试构建改用下方空执行器隔离,
+    /// 非测试构建仍是 `ThreadFetchSpawner`, 生产行为不变。
     holiday_pipeline: sleepy_app::host::holiday_fetch_pipeline::HolidayFetchPipeline<
         sleepy_app::host::holiday_network::ReqwestHolidayHttp,
-        sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner,
+        HolidaySpawner,
     >,
     /// 契约测试固定 now 注入点(生产 None → production_clock.now_local)。
     #[cfg(test)]
@@ -382,6 +849,9 @@ struct ShellApp {
     /// onDefaultTopChanged, radio 纯持久化); false = 课表页(:565-572
     /// 回调非空, 会话双写)。开弹点登记, 分发点消费。
     detail_from_today: bool,
+    /// 课表页来源详情弹层的输入快照(ScheduleScreen.kt:534-552 remember
+    /// keys 等价); 每帧比较, 不同才重算, 今日页来源不读它。
+    detail_schedule_inputs: Option<route_seam::schedule_page::ScheduleDetailInputs>,
     color_cache: CourseColorCache,
     display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
@@ -390,17 +860,20 @@ struct ShellApp {
     // getHolidayStyle 对位), 无对位键回退首项; 点击写穿 typed setter 并落盘。
     display_segments: HashMap<String, String>,
     general_high_refresh: bool,
-    general_undo_depth: String,
+    general_undo_state: sleepy_app::screens::mine::settings::general::UndoState,
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
     general_language_menu: ChoiceSession,
+    table_reminder: route_seam::table_reminder::PageState,
     widget_colorless: bool,
     widget_separator: bool,
     widget_vert_punct: bool,
-    reminder_master: bool,
     appearance_mode: String,
     import_state: Option<ImportEntryState>,
     import_text: String,
     import_adding_courses: bool,
+    /// u13-draft: 支持格式卡行尾信息按钮(FormatRow onDetail)点选的格式;
+    /// 本步不画详情弹窗, 只存一下; 离开导入页时清空。
+    import_format_detail: Option<sleepy_app::screens::import::format_card::ImportFormat>,
     // host-runtime 义务 1: buildImportPreview 成功产物暂存(预览对话框
     // 渲染面消费; 冲突装配归义务 11 数据管线)。
     import_parsed: Option<sleepy_core::format::native_parser::ParseResult>,
@@ -408,6 +881,18 @@ struct ShellApp {
     import_target_table_id: i64,
     /// commitPreview(:190-201) 产物: 预览弹窗真源。
     import_preview: Option<sleepy_jw::pipeline::preview::ImportPreview>,
+    /// 教务更新会话(`jw_update_target` 大于 0)解析成功后的确认态
+    /// (对位 `JwImportActivity.kt:722-790` 更新模式分支)——不经过课程
+    /// 勾选/新建课表确认页, 直接按 `diff_imported_courses` 结果弹
+    /// `jw_update_confirm` 弹窗; `None` = 本次解析不是更新会话, 或已经
+    /// 确认/取消/完成(见 `finish_import_success`/`begin_import_session`)。
+    pending_jw_update_confirm: Option<PendingJwUpdateConfirm>,
+    /// jw-shsmu-rebase 批: 对位 `JwImportActivity.kt:894-896`/`:969-979`
+    /// ——按日期采集(shsmu)且已绑定第一周的抓取, 原始 jw 课程 + 绑定起点
+    /// 快照, 供确认页「改开学日期即平移」消费; `None` = 非按日期排课或
+    /// 已清空(见 `begin_import_session`/`finish_import_success`/本对话框
+    /// 取消分支)。
+    jw_dated_rebase_state: Option<sleepy_app::screens::import::dated_rebase::JwDatedRebaseState>,
     /// ImportPreviewDialog rememberSaveable(targetTableId) 三态。
     preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState,
     /// 修复轮 1 F1 (义务 3): parseHtml 后 effectiveType 语境
@@ -419,6 +904,11 @@ struct ShellApp {
     import_parse_attempts: Vec<(String, sleepy_jw::registry::ParserOutput)>,
     /// confirmedStartDate(:159): ifBlank 补今天。
     confirmed_start_date: String,
+    /// configTermWeekText(JwImportActivity.kt:897-907): 教务来源弹窗的
+    /// 总周数输入框回显, 预填 max(parsed.max_week, 课程 end_week 最大值)
+    /// 的字符串(:1222-1225); 仅教务来源(import_from_jw_activity)弹窗使用
+    /// 和校验, 文件导入弹窗不展示此字段。
+    confirmed_weeks_text: String,
     /// confirmedTableName(:158): ifBlank 补 default_table_name。
     confirmed_table_name: String,
     /// confirmedTimeJson(:160): mergeMostComplete("", parse, required)。
@@ -442,6 +932,10 @@ struct ShellApp {
     /// 同折算此槽(LaunchedEffect(statusMsg) Snackbar :1559-1564)。
     import_toast: Option<String>,
     import_toast_until: Option<f64>,
+    /// app-closeout 义务 8c(续二): ExistingTables 弹窗(ImportSheet.kt:766)
+    /// showExistingTables remember 对位; 仅加课模式可点, 新建模式本行不画
+    /// (manual_entry_label/ImportEntryState::rows 已排除)。
+    import_existing_tables_open: bool,
     /// app-closeout 义务 4: lastCaptureResult remember(JwImportActivity.kt:207)。
     /// 宿主注入缝 = note_capture_result(WebView 面接真时一行接上)。
     last_capture_result: Option<sleepy_app::jw_login::frames::FrameCaptureResult>,
@@ -455,10 +949,45 @@ struct ShellApp {
     /// C05a 续批: 选校未通过准入 (`!canImport || isUnverified`) 时的
     /// catalogNotice 提示弹窗态, 对位安卓同名文案、不跳转。
     jw_catalog_notice: Option<JwCatalogNotice>,
+    /// jw-shsmu-start-date 批: 对位安卓 `shsmuStartReply`(:1134-1141 挂起
+    /// 点 + :1288 弹框)——`LoginHostResult::NeedsStartDate` 落地后挂进本
+    /// 字段等用户确认/取消, 不跨帧外的其它用途。
+    jw_shsmu_start_date: Option<JwShsmuStartDatePending>,
     /// C05a 续批: 登录窗口创建失败 (wry 建窗错误, 安卓同一入口不会出现
     /// 这个失败态, 是桌面平台特有分支) 的用户可见反馈, 复用
-    /// `show_jw_error_dialog` 骨架渲染。
+    /// `show_jw_error_dialog` 骨架渲染。jw-login-retry 批次订正后同一个
+    /// 槽位也承接 `LoginHost::take_retryable_error` 取走的抓取失败/解析
+    /// 失败/零门课文案——这三类结局不关闭登录窗, 弹窗关闭后按钮即恢复
+    /// 可点, 允许原地重试。
     jw_login_open_error: Option<String>,
+    /// jw-login-toolbar 批新增: 登录页顶部工具条的地址编辑态(对位安卓
+    /// `editingUrl`/`urlDraft` 两个 `remember`)。离开登录页/登录窗重建
+    /// 时由 `close_jw_login_host_if_left_page`/`consume_pending_login_
+    /// open` 一并重置, 不随 `jw_login_host` 本身存续。
+    jw_login_editing_url: bool,
+    jw_login_url_draft: String,
+    /// feat/jw-login-glass-collapse: 玻璃主题工具条的折叠态(对位安卓
+    /// `JwImportGlassChrome.kt:409 var collapsed by rememberSaveable`)。
+    /// 实际显隐判据是 `effective_collapsed = collapsed && !editing_url`
+    /// (`jw_glass_toolbar_motion::effective_collapsed`), 本字段只存
+    /// `collapsed` 本身; 普通主题不读这个字段(工具条固定一行, 没有
+    /// 折叠概念)。打开新登录页时重置为 `true`(对位安卓初值),
+    /// 与 `jw_login_editing_url` 在同一处重置。
+    jw_login_toolbar_collapsed: bool,
+    /// feat/jw-login-glass-animation: 展开/折叠弹簧状态机(对位安卓
+    /// `JwImportGlassChrome.kt:414-418 expandProgress`), 每帧
+    /// `advance(effective_collapsed, dt)` 推进一次、`value()` 取当前
+    /// `progress`。只在玻璃主题下驱动(普通主题没有这段动画), 但字段
+    /// 本身恒在——与 `jw_login_toolbar_collapsed` 同一处(打开新登录页
+    /// 时)重置为初始折叠态, 避免上一次登录会话残留的弹簧速度/位移
+    /// 带进下一次会话。
+    jw_glass_toolbar_motion: sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion,
+    /// jw-login-toolbar 批新增: "切换电脑版/手机版网页"按钮点击后排队的
+    /// 重建请求——`LoginHost::toggle_desktop_ua` 需要窗口句柄(`frame`),
+    /// 而工具条绘制点(`paint_subpage`)拿不到 `frame`, 与 `pending_login_
+    /// open`/`consume_pending_login_open` 同一惯例, 下一帧 `ui()` 里有
+    /// `frame` 的地方(`consume_pending_toggle_ua`)再真正消费。
+    jw_login_pending_toggle_ua: bool,
     /// lastDiagnosticSnapshot remember(:208); 错误路置 null(:1271)。
     last_diagnostic_snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
     /// dumpProgress remember(:211) 非空判定折算忙旗(阶段卡片 UI 归渲染批,
@@ -490,12 +1019,19 @@ struct ShellApp {
     /// ImportSheet 路(:719 不传, :1394 默认 null, diagnostics_row 恒 None)。
     import_from_jw_activity: bool,
     /// 排查包落盘暂存槽(writeZip MediaStore/FileProvider JwCaptureDump.kt:614-664
-    /// + share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
+    /// share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
     pending_diag_zip: Option<(String, Vec<u8>)>,
     /// u11s: 课表顶栏撤回失败 Toast(ScheduleScreen.kt:280-294,
     /// schedule_undo_none/schedule_redo_none; 真实 Toast 平台面 CI)。
     schedule_toast: Option<String>,
     import_transport: Option<sleepy_app::desktop::wakeup_client::ReqwestTransport>,
+    /// File 行(ImportSheet.kt:262-283/:512-520)选择窗口接缝: 生产走 rfd,
+    /// 测试注入假现(不弹真窗口)。Arc 供后台线程 clone。
+    import_file_picker: std::sync::Arc<dyn sleepy_app::desktop::file_picker::ImportFilePicker>,
+    /// 选择窗口后台线程 → mpsc 回帧泵(`None` 之外的收件 = 取消或未选中,
+    /// 对位 :263-264 `uri?.let`); `Some` 期间入口页各行走既有
+    /// `is_loading` 判据不可点(:267 `isLoading = true`)。
+    import_file_pick_rx: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
     // host-runtime 义务 2: 单实例通道宿主接线(等待线程 → mpsc → 帧 drain)。
     instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring,
     channel_rx:
@@ -511,13 +1047,17 @@ struct ShellApp {
     /// Toast 上屏槽(安卓 Toast 平台面折算为底部短条, desktop_new 记档)。
     backup_toast: Option<String>,
     /// app-closeout 义务 1: WebDAV 宿主状态机(BackupScreen.kt:86-93 六 remember
-    /// + 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
+    /// 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
     ///   (真实网络/Keychain 平台面归 CI/用户机); 测试构建换 mock 传输 +
     ///   内存凭据库类型别名, 经 install_webdav_mock 注入。
     webdav: Option<ShellWebDavHost>,
     /// WebDAV 端点信封文档(WebDavCredentialStore PREFERENCES="sleepy_webdav",
     /// 桌面台账裁决: 端点独立 prefs 文件, 与迁移链 PrefsFiles 同型)。
     webdav_prefs: JsonFilePrefs,
+    /// 批次 8 接线: 提醒宿主 (变更检测 + 300ms 合并 + `ReminderRuntime`)。
+    /// `None` = 测试/截图构造路径 (`with_repo` 等) 不启用, 避免线上检查/
+    /// 本机测试真的弹系统通知; 生产 `main()` 完成 `reload_data` 后注入。
+    reminder: Option<ReminderWiring>,
     /// 义务 11: 分享弹层展开态(ScheduleScreen.kt:309 showShareSheet)。
     show_share_sheet: bool,
     /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
@@ -551,6 +1091,13 @@ struct ShellApp {
     edit_prev_default: Option<i64>,
     /// pendingBind(:139-141): 初值=现绑定; 第三 Tab 改选时更新。
     edit_pending_bind: Option<i64>,
+    /// C09g: 作息表编辑页会话态(remember(periodTable.id) 对位), 进页重建;
+    /// None = 当前不在 PeriodEdit 子页或数据异常(表找不到)。
+    period_edit: Option<sleepy_app::render::period_edit::PeriodEditState>,
+    /// C09g 第 4 步: 列表页复制命名弹窗会话态(PeriodTablesScreen.kt:228-250
+    /// `copyTarget`/`copyName` 对位); 编辑页同款弹窗复用
+    /// `PeriodEditState.show_copy_dialog`/`copy_name`, 不需要这个字段。
+    period_copy_dialog: Option<sleepy_app::screens::manage::periods::PeriodCopyDialog>,
     /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
     /// displayRows 存储位/拒收态, 进入编辑页重建。
     edit_editor_state: sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState,
@@ -565,9 +1112,33 @@ struct ShellApp {
     quick_add_state: sleepy_app::screens::schedule::QuickAddState,
     /// remember 键登记(键变重建选区态)。
     quick_add_key: Option<(Option<i64>, i32)>,
+    /// 浮卡会话态以课表 id 为 key(ScheduleScreen.kt:185
+    /// remember(selectedTableId))登记; None = 尚未绘制过首帧,
+    /// paint_schedule 统一判断, 换课表入口不逐个补。
+    schedule_float_table_key: Option<Option<i64>>,
+    /// ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246 进页+回前台
+    /// 重算周显示的边沿登记(上一帧窗口是否在前台); 初值 true, 避免首帧
+    /// (已由 reload_data 装载)重复触发一次。
+    window_was_foreground: bool,
+    /// 同上, 记上一帧选中 Tab 是否已在课表/今日(进页触发边沿)。
+    was_on_week_display_tab: bool,
     /// 空格子长按判型(FloatOccurrence 同判型; 桌面 floatAware 恒真,
     /// B 契约轻点无动作、长按才起选区)。
     quick_add_press: sleepy_app::screens::schedule::QuickAddPressTracker,
+    /// 第 2 步: 冲突标记长按判型(卡 noRippleCombinedClickable 同口径,
+    /// 轻点=切换/长按=选具体课次), 与 quick_add_press 同结构独立计时。
+    conflict_mark_press: sleepy_app::screens::schedule::ConflictMarkPressTracker,
+    /// 第 2 步: 本帧按下命中的后层卡/标记(轻点目标), Tap 效果触发时消费
+    /// (Some = 切换该簇, None = 走原详情打开路径)。
+    pending_conflict_tap: Option<sleepy_app::screens::schedule::ConflictTapTarget>,
+    /// 第 3 步: 选课弹窗开合态(卡 showPicker, 点徽标开, 点遮罩/Esc/选中
+    /// 一行关; 纯会话态不落盘, 与 schedule_override_session 同生命周期)。
+    conflict_picker: Option<sleepy_app::render::conflict_paint::ConflictBadgeData>,
+    /// 本次选课弹窗是不是「选课次」入口(长按标记/折角打开): 真则
+    /// 选中一行后走 chooseOccurrence(resolve_long_press_occurrence + 打开
+    /// 单次课编辑), 不切图层; 假(普通点徽标)仍是切换图层那条老路径。
+    /// 弹窗关闭(含取消)时清回假。
+    conflict_picker_for_occurrence: bool,
     /// 胶囊矩形逐帧登记(窗口逻辑坐标; outside_press 消费判定用,
     /// QuickAddCourse.kt:86 capsuleBounds 对位)。
     quick_add_capsule: Option<egui::Rect>,
@@ -579,7 +1150,6 @@ struct ShellApp {
     show_conflict_sheet: bool,
     /// 换绑确认暂存(:142-150): (目标 id, 元数据, 目标作息内容)。
     pending_rebind: Option<sleepy_app::screens::manage::edit_table::PendingRebind>,
-    draft_box: DraftBox,
     gallery_expanded: Option<String>,
     /// D5: 悬浮小窗实例集(生产运行面)。画廊创建 → register →
     /// show_viewport_immediate 逐帧五形态绘制; 关闭 → float_shell 清理单点。
@@ -593,6 +1163,7 @@ struct ShellApp {
     // sync/凭据取消/贝塞尔插值/admits 写回/complete 全链。
     float_state: CourseFloatState,
     float_return: FloatReturnHost,
+    float_grid_effects: sleepy_app::glass_host::neutral_blur::FloatGridEffects,
     last_frame_time: Option<f64>,
     // 义务 12: 边缘预览条挂点 — 课表外壳矩形(paint_schedule 逐帧登记,
     // 基线触发线锚可视表格外壳缘) + 当前周/最大周(数据管线接真值前的
@@ -618,11 +1189,30 @@ struct ShellApp {
     /// (KEY_START_VIEW 注释: 手动切换课表顶部视图不写入)。
     schedule_view_mode: sleepy_app::screens::schedule::topbar::ViewMode,
     /// G8: 双指行高缩放会话态(ScheduleScreen.kt:163-166 remember(selectedTableId))
-    /// + 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
+    /// 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
     row_scale_session: sleepy_app::screens::schedule::row_scale::RowScaleSession,
     row_pinch: sleepy_app::screens::schedule::row_scale::PinchGesture,
     /// app-closeout 义务 6: 周文案 contentDescription 逐帧登记(:797 semantics)。
     schedule_week_content_description: Option<String>,
+    /// feat/about-actions: 关于页更新 banner/外链卡/作者卡消费的外链打开器,
+    /// 生产默认 `host::external_open::open_external`(用系统默认程序打开 URL),
+    /// 测试换成记录闭包断言目标串, 不真的拉起浏览器。
+    external_opener: sleepy_app::host::external_open::ExternalOpener,
+    /// C06b: 反馈邮件无邮箱 / QQ 拉起失败与成功的提示文案独立槽
+    /// (与 import_toast/edit_toast 同口径, 绘制复用
+    /// `sleepy_app::render::import::show_import_message`)。
+    about_toast: Option<String>,
+    about_toast_until: Option<f64>,
+    /// G10-004: 关于页「获取更新」按钮真实检查状态机(基线
+    /// AboutScreen.kt:203-222/256-262), 与启动静默检查
+    /// (update_notice/update_check_rx)各自独立、互不影响。
+    about_update_state: sleepy_app::screens::mine::about::UpdateUiState,
+    /// 拉取器可替换: 生产默认真实网络, 测试换成 fixture 闭包, 零外呼。
+    about_update_fetcher: sleepy_app::host::update_notice::UpdateFetcher,
+    /// 后台线程检查结果管道(帧泵 drain; 发送端在线程内附带
+    /// `ctx.request_repaint()`, 保证结果到达后尽快重绘)。
+    about_update_rx:
+        Option<std::sync::mpsc::Receiver<Option<sleepy_app::screens::mine::update::UpdateInfo>>>,
 }
 
 /// 教务更新请求(SleepyNavHost onUpdateFromJw → JwImportActivity
@@ -631,6 +1221,19 @@ struct ShellApp {
 struct JwUpdateRequest {
     table_id: i64,
     school: sleepy_jw::catalog::School,
+}
+
+/// 教务更新会话解析成功后待确认态(`dispatch_preview_outcome` 产出,
+/// `paint_jw_update_confirm_dialog` 消费): `diff` 来自
+/// `sleepy_jw::pipeline::update::diff_imported_courses`, `time_json` 是
+/// 本次解析出的作息, 确认时与 `diff.merged` 一起交给
+/// `sleepy_jw::pipeline::preview::update_imported_courses`。
+#[derive(Clone)]
+struct PendingJwUpdateConfirm {
+    table_id: i64,
+    diff: sleepy_jw::pipeline::update::CourseUpdateDiff,
+    time_json: String,
+    is_applying: bool,
 }
 
 /// schools.json 内嵌单点(基线 assets 同源文件, 禁手抄)。
@@ -718,12 +1321,26 @@ impl ShellApp {
         let schedule_view_mode =
             sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
+        // P2-General(撤回卡片接线): 高刷新开关与撤回深度的初值都来自已落盘偏好
+        // (GeneralSettingsScreen.kt:46/:49 `remember { AppPrefs.get... }`); 桌面
+        // 无 Activity recreate, 本值在应用生命周期内随开关/输入即时同步偏好,
+        // 等效安卓每次进入该 Composable 都重新取值。
+        let general_high_refresh = repo.prefs().is_high_refresh();
+        let general_undo_state = sleepy_app::screens::mine::settings::general::UndoState::initial(
+            repo.prefs().get_undo_depth(),
+        );
         Self {
             repo,
             pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline::new(),
+            // 测试构建(cfg(test))用 NoopFetchSpawner: 节假日页绘制会调用
+            // holiday_pipeline 取年度数据, 若仍装配 ThreadFetchSpawner 会
+            // 真的联网(见 `HolidaySpawner` 处注释), 导致
+            // `holiday_route_wiring` 等测试线上时好时坏——这里不是
+            // "测试构造不触发外呼", 而是"测试构造的执行器本身不联网"。
+            // 非测试构建仍是 ThreadFetchSpawner, 生产行为一字不变。
             holiday_pipeline: sleepy_app::host::holiday_fetch_pipeline::HolidayFetchPipeline::new(
                 sleepy_app::host::holiday_network::ReqwestHolidayHttp,
-                sleepy_app::host::holiday_fetch_pipeline::ThreadFetchSpawner,
+                HolidaySpawner::default(),
             ),
             #[cfg(test)]
             test_now: None,
@@ -740,30 +1357,35 @@ impl ShellApp {
             today_override: false,
             detail_sheet: None,
             detail_from_today: false,
+            detail_schedule_inputs: None,
             color_cache: CourseColorCache::new(),
             display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
             display_segments: HashMap::new(),
-            general_high_refresh: false,
-            general_undo_depth: String::new(),
+            general_high_refresh,
+            general_undo_state,
             general_language_menu: ChoiceSession::idle(),
+            table_reminder: Default::default(),
             widget_colorless: false,
             widget_separator: false,
             widget_vert_punct: false,
-            reminder_master: false,
             appearance_mode,
             import_state: None,
             import_text: String::new(),
             import_adding_courses: false,
+            import_format_detail: None,
             import_parsed: None,
             import_target_table_id: 0,
             import_preview: None,
+            pending_jw_update_confirm: None,
+            jw_dated_rebase_state: None,
             preview_dialog_state: sleepy_app::screens::import::preview_ui::PreviewDialogState::new(
                 0,
             ),
             import_effective_type: None,
             import_parse_attempts: Vec::new(),
             confirmed_start_date: String::new(),
+            confirmed_weeks_text: String::new(),
             confirmed_table_name: String::new(),
             confirmed_time_json: String::new(),
             confirmed_bind_period_id: None,
@@ -775,13 +1397,21 @@ impl ShellApp {
             selection_selected: Vec::new(),
             import_toast: None,
             import_toast_until: None,
+            import_existing_tables_open: false,
             // app-closeout 义务 4: remember :207-211 初值 null; 会话单例
             // 构造定戳(JwDiagnosticSession.kt:69 Date() 本地钟)。
             last_capture_result: None,
             jw_login_host: None,
             pending_login_open: None,
             jw_catalog_notice: None,
+            jw_shsmu_start_date: None,
             jw_login_open_error: None,
+            jw_login_editing_url: false,
+            jw_login_url_draft: String::new(),
+            jw_login_toolbar_collapsed: true,
+            jw_glass_toolbar_motion:
+                sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new(),
+            jw_login_pending_toggle_ua: false,
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
             diag_dump_progress: None,
@@ -803,6 +1433,10 @@ impl ShellApp {
             // 基线 Android HttpURLConnection 构造无对位失败分支; None 时
             // ParseText 走 ReadFailed 报"网络客户端初始化失败"(桌面新增面)。
             import_transport: sleepy_app::desktop::wakeup_client::ReqwestTransport::new().ok(),
+            import_file_picker: std::sync::Arc::new(
+                sleepy_app::desktop::file_picker::RfdFilePicker,
+            ),
+            import_file_pick_rx: None,
             instance_wiring: sleepy_app::host::instance_wiring::InstanceWiring::new(),
             channel_rx: None,
             pending_backup_bytes: None,
@@ -818,6 +1452,7 @@ impl ShellApp {
             // 降级面, 与 import_transport None 先例同型, 报告记档)。
             webdav: None,
             webdav_prefs: JsonFilePrefs::in_memory(),
+            reminder: None,
             show_share_sheet: false,
             calendar_save: None,
             last_share_payload: None,
@@ -842,18 +1477,26 @@ impl ShellApp {
             edit_pending_new: None,
             edit_prev_default: None,
             edit_pending_bind: None,
+            period_edit: None,
+            period_copy_dialog: None,
             edit_editor_state: Default::default(),
             edit_toast: None,
             schedule_override_session: Default::default(),
             quick_add_state: Default::default(),
             quick_add_key: None,
+            schedule_float_table_key: None,
+            window_was_foreground: true,
+            was_on_week_display_tab: true,
             quick_add_press: Default::default(),
+            conflict_mark_press: Default::default(),
+            pending_conflict_tap: None,
+            conflict_picker: None,
+            conflict_picker_for_occurrence: false,
             quick_add_capsule: None,
             schedule_session_active: true,
             edit_error: None,
             show_conflict_sheet: false,
             pending_rebind: None,
-            draft_box: DraftBox::new(),
             gallery_expanded: None,
             float_widgets: sleepy_app::host::float_runtime::FloatWidgetRuntime::new(),
             float_widget_settings: HashMap::new(),
@@ -861,6 +1504,7 @@ impl ShellApp {
             gallery_interaction: GalleryInteraction::default(),
             float_state: CourseFloatState::default(),
             float_return: FloatReturnHost::new(),
+            float_grid_effects: Default::default(),
             last_frame_time: None,
             schedule_grid_rect: None,
             schedule_week: 1,
@@ -876,11 +1520,26 @@ impl ShellApp {
             schedule_view_mode,
             row_pinch: Default::default(),
             schedule_week_content_description: None,
+            external_opener: Box::new(sleepy_app::host::external_open::open_external),
+            about_toast: None,
+            about_toast_until: None,
+            about_update_state: sleepy_app::screens::mine::about::UpdateUiState::Idle,
+            about_update_fetcher: std::sync::Arc::new(
+                sleepy_app::host::update_notice::fetch_update_info,
+            ),
+            about_update_rx: None,
         }
     }
 
     /// 打开子页: 本地栈 + 路由标志 (全屏覆盖语义由 decide_shell_frame 消费)。
     fn push_subpage(&mut self, page: Subpage) {
+        if page == Subpage::CreatePeriodTable {
+            self.create_period_table_and_edit();
+            return;
+        }
+        if page == Subpage::Mine(MineRoute::Reminder) {
+            self.table_reminder = Default::default();
+        }
         if page == Subpage::ImportEntry {
             let adding = matches!(
                 self.subpages.last(),
@@ -911,12 +1570,16 @@ impl ShellApp {
 
     fn begin_import_session(&mut self, adding_courses: bool, target: i64) {
         self.import_text.clear();
+        self.import_format_detail = None;
         self.confirmed_start_date.clear();
+        self.confirmed_weeks_text.clear();
         self.confirmed_table_name.clear();
         self.confirmed_time_json.clear();
         self.confirmed_bind_period_id = None;
         self.confirm_rows.clear();
         self.pure_period_name.clear();
+        self.import_existing_tables_open = false;
+        self.import_file_pick_rx = None;
         let has_target = target > 0 && self.repo.get_table(target).is_some();
         self.import_adding_courses = adding_courses;
         self.import_target_table_id = target;
@@ -927,6 +1590,9 @@ impl ShellApp {
         }));
         self.import_parsed = None;
         self.import_preview = None;
+        // jw-shsmu-rebase 批: 壳重建(义务 4 同口径) = 下一次导入, 原始
+        // 快照随之清空, 避免跨导入残留。
+        self.jw_dated_rebase_state = None;
         // 义务 4: 壳重建 = Activity 重建, remember :207-208/:211 回初值
         // (控制器裁决对位点); statusMsg(:205) 同清。会话单例不重置
         // (resetSession 唯一挂点 JwWebViewLoginScreen.kt:1063, WebView 面待接)。
@@ -956,6 +1622,9 @@ impl ShellApp {
 
     /// 关闭一层子页: 栈空时同步路由标志回 Main。
     fn close_subpage(&mut self) {
+        if matches!(self.subpages.last(), Some(Subpage::ImportEntry)) {
+            self.import_format_detail = None;
+        }
         self.subpages.pop();
         if self.subpages.is_empty() {
             self.host.session_mut().pop_subpage();
@@ -979,6 +1648,26 @@ impl ShellApp {
         self.pipeline.load_courses(&mut self.repo, now);
         self.schedule_week = self.pipeline.selected_week();
         self.schedule_max_week = self.pipeline.display_max_week();
+    }
+
+    /// ScheduleViewModel.kt:726-767 recalculateWeekDisplay 等价: 进课表
+    /// 页/今日页、窗口回前台时按当前时间重算周显示(不重查课程、不发
+    /// widget 刷新), 再像 reload_data 一样同步会话周字段。
+    fn refresh_week_display(&mut self) {
+        let now = self.data_now();
+        self.pipeline.refresh_week_display(&self.repo, now);
+        self.schedule_week = self.pipeline.selected_week();
+        self.schedule_max_week = self.pipeline.display_max_week();
+    }
+
+    /// 主偏好帧末/退出落盘单点(安卓 edit().apply() 每改必写语义的桌面对位)。
+    /// JsonFilePrefs::persist_if_changed 内部先查 dirty 哨兵, 没有待写改动时
+    /// 零序列化直接返回; 真有改动时才比较内容、原子写入。失败只记日志,
+    /// dirty 标记留在"待写"状态, 下一帧/下次退出再试, 不丢修改也不崩溃。
+    fn persist_prefs_frame_end(&self) {
+        if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+            eprintln!("主偏好帧末落盘失败, 下次重试: {e}");
+        }
     }
 
     /// 周翻页落定(ScheduleScreen.kt:361 onWeekSettled=changeWeek):
@@ -1034,7 +1723,30 @@ impl ShellApp {
         self.pump_float_handler();
     }
 
-    /// 修复轮 1: 浮卡「调整本次/删除本次」入口(基线浮框菜单 OccurrenceEditor)。
+    /// ScheduleScreen.kt:497-500: 删除起拖周那一次; 菜单先收浮卡再确认。
+    fn handle_float_delete(&mut self) {
+        if self.float_handler.is_some() {
+            return;
+        }
+        let Some(projected) = self.float_state.course.clone() else {
+            return;
+        };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else {
+            return;
+        };
+        let source_week = self.float_state.origin_week;
+        self.float_state.dismiss();
+        let mut handler =
+            sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+        handler.start_delete(&mut self.repo, &projected, source_week);
+        if handler.outcome().is_some() {
+            self.schedule_toast = Some(resolve_string("occurrence_stale"));
+        }
+        self.float_span_mode = false;
+        self.float_handler = handler.busy().then_some(handler);
+    }
+
+    /// 修复轮 1: 浮卡「调整本次」入口(基线浮框菜单 OccurrenceEditor)。
     /// 悬停/点击浮卡即开菜单态; startInEdit=true 直接表单态。
     fn open_occurrence_editor_from_float(&mut self, start_in_edit: bool) {
         let Some(course) = self.float_state.course.clone() else {
@@ -1180,6 +1892,19 @@ impl ShellApp {
     /// 浮卡落库对话框回答(确认/返回修改/第三键)。
     fn answer_float_dialog(&mut self, index: Option<usize>) {
         if let Some(mut handler) = self.float_handler.take() {
+            if handler.deleting() {
+                handler.resume_delete(&mut self.repo, index);
+                use sleepy_app::screens::edit::float_occurrence::Outcome;
+                match handler.outcome() {
+                    Some(Outcome::Saved) => self.reload_data(),
+                    Some(Outcome::Stale | Outcome::NotFound) => {
+                        self.schedule_toast = Some(resolve_string("occurrence_stale"));
+                    }
+                    Some(Outcome::Canceled) | None => {}
+                }
+                // 删除菜单已收层; 取消或过期均不恢复浮卡、不执行移动弹回。
+                return;
+            }
             handler.resume(&mut self.repo, index);
             self.float_handler = Some(handler);
             if self.float_span_mode {
@@ -1265,16 +1990,19 @@ impl ShellApp {
                                 TypeToken::TitleMedium,
                                 scheme.on_surface,
                             );
-                            ui.label(resolve_string("edit_table_name"));
-                            ui.add(egui::TextEdit::singleline(&mut dialog.name));
-                            if taken {
-                                styled_label(
-                                    ui,
-                                    &resolve_string("period_table_name_taken"),
-                                    TypeToken::BodySmall,
-                                    scheme.error,
-                                );
-                            }
+                            let outlined_label = resolve_string("edit_table_name");
+                            let taken_text = resolve_string("period_table_name_taken");
+                            sleepy_app::render::filled_text_field::filled_text_field(
+                                ui,
+                                scheme,
+                                &mut dialog.name,
+                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                    label: Some(&outlined_label),
+                                    error: taken,
+                                    supporting_text: if taken { Some(&taken_text) } else { None },
+                                    ..Default::default()
+                                },
+                            );
                             ui.horizontal(|ui| {
                                 // confirmEnabled = name 非空白 && !nameTaken(:43)。
                                 let enabled =
@@ -1314,6 +2042,14 @@ impl ShellApp {
             second: now.second(),
             millis: now.and_utc().timestamp_subsec_millis(),
         };
+        // 导出读的是 prefs_files 那份独立文档(entries() 命中缓存就不重读盘);
+        // 先把 self.repo.prefs() 当前内存态落盘, 再丢弃 prefs_files 可能
+        // 已缓存的旧 "sleepy_prefs" 文档, 保证导出拿到的是最新设置而不是
+        // 恢复链/迁移链上一次缓存下来的陈旧快照。
+        if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+            eprintln!("导出前落盘主偏好失败: {e}");
+        }
+        self.prefs_files.reload_main();
         let bytes = self.backup_chain.on_export_click(
             &self.repo,
             &self.prefs_files,
@@ -1410,6 +2146,15 @@ impl ShellApp {
             .confirm_import(mode, &mut self.repo, &mut self.prefs_files);
         if result.is_some() {
             let _ = self.prefs_files.persist_all();
+            // 恢复链写的是 prefs_files 里那份独立 JsonFilePrefs 实例, 不经过
+            // self.repo.prefs() 的 put_*, 所以它的 dirty 哨兵不会被点亮——
+            // 这正是我们想要的: 帧末/退出落盘不会拿内存里的旧值把刚恢复的
+            // 内容覆盖回去。但 self.repo.prefs() 的内存态这时仍是恢复前的
+            // 旧值, 重读主文件追上磁盘, 否则这次恢复在 UI 和后续任何一次
+            // 真实改动都不可见/有被覆盖风险。
+            if let Err(e) = self.repo.prefs_mut().store_mut().reload() {
+                eprintln!("备份恢复后重读主偏好失败: {e}");
+            }
             self.reload_data();
         }
     }
@@ -1587,83 +2332,113 @@ impl ShellApp {
                             // 修复轮 P3-1: 内容列 heightIn(max=520.dp)+verticalScroll
                             // (:214), 标题/按钮行在滚动域外(AlertDialog 槽位)。
                             // :214 heightIn(max=520.dp) 对位: 上限 520dp;
-                            // Area 内 available 无界, 不另做视口折算(弹窗
-                            // 平台窗自适配面归窗口层)。
+                            // Area 首帧 available 被 Spacing::default_area_size
+                            // 限到 400(egui 0.38.0 containers/area.rs:524-529),
+                            // ScrollArea::max_height 只做 at_most 上限裁剪
+                            // (scroll_area.rs:845 outer_size =
+                            // available_outer.size().at_most(max_size)), 不会把
+                            // 400 撑到 520, 导致内容被裁。min_scrolled_height
+                            // 会在 inner_size[d].max(min_scrolled_size[d])
+                            // (scroll_area.rs:850-856) 处强制抬高到上限; 高度
+                            // 本身是否滚动交给 auto_shrink[1]=true 按内容收缩
+                            // (scroll_area.rs:1291 一带)。上限取安卓值与屏幕
+                            // 可用高度中较小者, 避免小窗口按钮出屏: 用户可缩小
+                            // 窗口, 窗口变矮后若仍强撑到 520, 下方 取消/确认
+                            // 按钮行会被挤出窗口点不到, 故改用
+                            // scroll_limit::scroll_area_height_limit 折算,
+                            // 预留高度 = Frame inner_margin 上下 20+20=40
+                            // + 标题 TitleMedium 行高 24(type_scale.rs:48)
+                            // + 标题与滚动区、滚动区与按钮行两条
+                            // item_spacing.y=12 的间距共 24
+                            // + 底部 取消/测试并保存 按钮行高度, 按钮未自定义
+                            // interact_size, 取 egui 0.38.0 默认
+                            // Spacing::interact_size.y=20(style/spacing.rs:122),
+                            // 合计 40+24+24+20=108。
+                            let scroll_limit = sleepy_app::render::scroll_limit::scroll_area_height_limit(
+                                520.0,
+                                ui.ctx().content_rect().height(),
+                                108.0,
+                            );
                             egui::ScrollArea::vertical()
                                 .id_salt("webdav_settings_content")
-                                .max_height(520.0)
-                                .auto_shrink([false, false])
+                                .max_height(scroll_limit)
+                                .min_scrolled_height(scroll_limit)
+                                .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 12.0;
                                     // :216-224 serverUrl 单行。
-                                    styled_label(
+                                    let outlined_label = resolve_string("webdav_server_url");
+                                    sleepy_app::render::filled_text_field::filled_text_field(
                                         ui,
-                                        &resolve_string("webdav_server_url"),
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                    ui.add_enabled(
-                                        !busy,
-                                        egui::TextEdit::singleline(&mut host.dialog.server_url),
+                                        scheme,
+                                        &mut host.dialog.server_url,
+                                        sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                            label: Some(&outlined_label),
+                                            enabled: !busy,
+                                            ..Default::default()
+                                        },
                                     );
                                     // :226-235 directory + supportingText。
-                                    styled_label(
+                                    let outlined_label = resolve_string("webdav_directory");
+                                    let directory_hint = resolve_string("webdav_directory_hint");
+                                    sleepy_app::render::filled_text_field::filled_text_field(
                                         ui,
-                                        &resolve_string("webdav_directory"),
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                    ui.add_enabled(
-                                        !busy,
-                                        egui::TextEdit::singleline(&mut host.dialog.directory),
-                                    );
-                                    styled_label(
-                                        ui,
-                                        &resolve_string("webdav_directory_hint"),
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
+                                        scheme,
+                                        &mut host.dialog.directory,
+                                        sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                            label: Some(&outlined_label),
+                                            enabled: !busy,
+                                            supporting_text: Some(&directory_hint),
+                                            ..Default::default()
+                                        },
                                     );
                                     // :236-245 username。
-                                    styled_label(
+                                    let outlined_label = resolve_string("webdav_username");
+                                    sleepy_app::render::filled_text_field::filled_text_field(
                                         ui,
-                                        &resolve_string("webdav_username"),
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
+                                        scheme,
+                                        &mut host.dialog.username,
+                                        sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                            label: Some(&outlined_label),
+                                            enabled: !busy,
+                                            ..Default::default()
+                                        },
                                     );
-                                    ui.add_enabled(
-                                        !busy,
-                                        egui::TextEdit::singleline(&mut host.dialog.username),
-                                    );
-                                    // :246-285 password + supportingText + 可见切换。
-                                    styled_label(
+                                    // :246-285 password + supportingText + 可见切换(trailingIcon
+                                    // 内置于组件,对照 Icons.Outlined.Visibility/VisibilityOff,
+                                    // contentDescription webdav_password_show/hide)。
+                                    let outlined_label = resolve_string("webdav_password");
+                                    let toggle_label = if host.dialog.password_visible {
+                                        resolve_string("webdav_password_hide")
+                                    } else {
+                                        resolve_string("webdav_password_show")
+                                    };
+                                    let visibility_icon = if host.dialog.password_visible {
+                                        &sleepy_app::render::icons::VISIBILITY_OFF_OUTLINED
+                                    } else {
+                                        &sleepy_app::render::icons::VISIBILITY_OUTLINED
+                                    };
+                                    let password_field = sleepy_app::render::filled_text_field::filled_text_field(
                                         ui,
-                                        &resolve_string("webdav_password"),
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
+                                        scheme,
+                                        &mut host.dialog.password,
+                                        sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                            label: Some(&outlined_label),
+                                            enabled: !busy,
+                                            password: !host.dialog.password_visible,
+                                            supporting_text: Some(&hint),
+                                            trailing_icon: Some(
+                                                sleepy_app::render::filled_text_field::TrailingIcon {
+                                                    icon: visibility_icon,
+                                                    description: Some(&toggle_label),
+                                                },
+                                            ),
+                                            ..Default::default()
+                                        },
                                     );
-                                    ui.horizontal(|ui| {
-                                        ui.add_enabled(
-                                            !busy,
-                                            egui::TextEdit::singleline(&mut host.dialog.password)
-                                                .password(!host.dialog.password_visible),
-                                        );
-                                        // :264-284 trailingIcon: 可见性切换(contentDescription
-                                        // webdav_password_show/hide, 桌面按钮文本承载)。
-                                        let toggle_label = if host.dialog.password_visible {
-                                            resolve_string("webdav_password_hide")
-                                        } else {
-                                            resolve_string("webdav_password_show")
-                                        };
-                                        if ui.button(toggle_label).clicked() {
-                                            picked = Picked::ToggleVisibility;
-                                        }
-                                    });
-                                    styled_label(
-                                        ui,
-                                        &hint,
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
-                                    );
+                                    if password_field.trailing_icon_clicked {
+                                        picked = Picked::ToggleVisibility;
+                                    }
                                     // :286-295 隐私/建目录告示。
                                     styled_label(
                                         ui,
@@ -1918,10 +2693,22 @@ impl ShellApp {
                             // 修复轮 P3-1: 远端列表 heightIn(max=400.dp)
                             // (:383 LazyColumn), 空态文案在滚动域外。
                             if !view.rows.is_empty() {
+                                // 预留高度口径同 webdav_settings_dialog:
+                                // Frame inner_margin 上下 40 + 标题
+                                // TitleMedium 行高 24 + 标题/列表、列表/取消
+                                // 按钮两条 item_spacing.y=12 共 24 + 取消按钮
+                                // 默认 interact_size.y=20, 合计 108。
+                                let scroll_limit =
+                                    sleepy_app::render::scroll_limit::scroll_area_height_limit(
+                                        400.0,
+                                        ui.ctx().content_rect().height(),
+                                        108.0,
+                                    );
                                 egui::ScrollArea::vertical()
                                     .id_salt("webdav_remote_list")
-                                    .max_height(400.0)
-                                    .auto_shrink([false, false])
+                                    .max_height(scroll_limit)
+                                    .min_scrolled_height(scroll_limit)
+                                    .auto_shrink([false, true])
                                     .show(ui, |ui| {
                                         for row in &view.rows {
                                             // 修复轮 P3-2: 单 TextButton 内
@@ -1984,30 +2771,11 @@ impl ShellApp {
     /// (2026-09-10 报障: 与网格同一时间域); saved = conflictDefaultTop
     /// 快照注入(:184-186 flow collectAsState 对位)。
     fn open_course_detail(&mut self, course: &sleepy_core::model::Course) {
-        let Some(table) = self.pipeline.current_table().cloned() else {
+        let Some(inputs) = route_seam::schedule_page::capture_schedule_detail_inputs(self) else {
             return;
         };
-        let all = self.pipeline.courses().to_vec();
-        let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
-        let mut detail_courses: Vec<sleepy_core::model::Course> = Vec::new();
-        for day in 1..=7 {
-            let date =
-                sleepy_core::date_utils::date_of_week(&table.start_date, self.schedule_week, day);
-            for mut c in sleepy_core::prefs::holiday::courses_for_date(
-                date,
-                &table.start_date,
-                table.max_week,
-                &all,
-                &transfers,
-            ) {
-                c.day = day;
-                detail_courses.push(c);
-            }
-        }
-        let time_json = self
-            .pipeline
-            .effective_current_table()
-            .map(|t| t.time_json.clone());
+        let detail_courses = route_seam::schedule_page::schedule_detail_courses(&inputs);
+        let time_json = inputs.time_json.clone();
         let saved: HashMap<String, i64> = self
             .repo
             .prefs()
@@ -2029,6 +2797,9 @@ impl ShellApp {
                 Some(&saved),
             ),
         );
+        // 义务 11 续: 开弹登记输入快照(ScheduleScreen.kt:534-552), 供
+        // 每帧重算比较(refresh_schedule_detail_if_stale)。
+        self.detail_schedule_inputs = Some(inputs);
     }
 
     /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:565-572):
@@ -2094,6 +2865,7 @@ impl ShellApp {
         if decision.dismiss {
             self.detail_sheet = None;
             self.detail_course = None;
+            self.detail_schedule_inputs = None;
         }
         if let Some(id) = decision.route_course_id {
             // 基线 :563-564 state.courses.firstOrNull { it.id } ?: course。
@@ -2149,6 +2921,11 @@ impl ShellApp {
             self.pending_edit_course = None;
             self.reload_data();
             self.close_subpage();
+            // SleepyNavHost.kt:286-298 onSaved 续: 再切回首页 tab(今日页
+            // 优先开则今日页, 否则课表页); 只按返回键(A::Back)不切。
+            // 基线删除课程(AddCourseScreen.kt:962-971)也走 onSaved, 同样切。
+            let home = self.host.session().home();
+            self.host.session_mut().select(home);
         }
     }
 
@@ -2417,38 +3194,37 @@ impl ShellApp {
         ui: &mut egui::Ui,
         scheme: &WakeUpColorScheme,
         ui_style: UiStyle,
+        dark: bool,
     ) {
         if !self.show_share_sheet {
             return;
         }
         if let Some(request) = &mut self.calendar_save {
-            if let Some(save) = request.show(ui.ctx()) {
+            if let Some(save) = request.show(ui.ctx(), scheme) {
                 self.finish_calendar_save(save);
             }
             return;
         }
         let mut picked = None;
-        egui::Area::new(egui::Id::unique("schedule_share_sheet"))
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
-                let top = sheet_top_corner(ui_style) as u8;
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius {
-                        nw: top,
-                        ne: top,
-                        sw: 0,
-                        se: 0,
-                    })
-                    .show(ui, |ui| {
-                        picked = sleepy_app::render::sheets::show_share_sheet(
-                            ui,
-                            scheme,
-                            ui_style,
-                            self.sheet_glass_present(),
-                        );
-                    });
-            });
+        let glass_present = self.sheet_glass_present();
+        let shell = sheet_shell::show_bottom_sheet(
+            ui.ctx(),
+            scheme,
+            ui_style,
+            dark,
+            egui::Id::unique("schedule_share_sheet"),
+            |ui| {
+                picked = sleepy_app::render::sheets::show_share_sheet(
+                    ui,
+                    scheme,
+                    ui_style,
+                    glass_present,
+                );
+            },
+        );
+        if shell.dismissed {
+            self.show_share_sheet = false;
+        }
         if let Some(format) = picked {
             self.run_share(format);
         }
@@ -2557,6 +3333,8 @@ impl ShellApp {
         }
         if self.subpages.last() == Some(&Subpage::EditTable) {
             self.handle_edit_table_back();
+        } else if self.subpages.last() == Some(&Subpage::PeriodEdit) {
+            self.handle_period_edit_back();
         } else {
             self.subpages.pop();
             if self.subpages.is_empty() {
@@ -2597,6 +3375,332 @@ impl ShellApp {
             self.pipeline.select_table(&mut self.repo, target, now);
             self.schedule_week = self.pipeline.selected_week();
             self.schedule_max_week = self.pipeline.display_max_week();
+        }
+    }
+
+    /// C09g 入口 1(PeriodTablesScreen.kt 编辑图标 → `PeriodTableEditScreen`
+    /// `periodTableId` 参数): 表不存在时不进页, 交列表自身保持原状(管理页
+    /// 保证按钮只对已存在行可点, 这里再兜底一次不崩溃)。
+    fn open_period_edit(&mut self, id: i64) {
+        let Some(table) = self.repo.get_period(id) else {
+            return;
+        };
+        let rows = sleepy_core::time_table::parse_time_slot_rows(&table.time_json);
+        self.period_edit = Some(sleepy_app::render::period_edit::PeriodEditState::new(
+            table, rows, false,
+        ));
+        self.push_subpage(Subpage::PeriodEdit);
+    }
+
+    /// C09g 入口 2(PeriodTablesScreen.kt 新建按钮 → `newPeriodEditorCreation`
+    /// 落库后直接进编辑页, isNewUnsaved=true): 名字按
+    /// `insert_period_table_with_unique_name` 全局唯一顺延, 草稿内容取自
+    /// `new_period_editor_draft`。
+    fn create_period_table_and_edit(&mut self) {
+        // SleepyNavigator.kt:80-83：重复的新建请求沿用当前未保存草稿。
+        if self.subpages.last() == Some(&Subpage::PeriodEdit)
+            && self
+                .period_edit
+                .as_ref()
+                .is_some_and(|state| state.unsaved_new)
+        {
+            return;
+        }
+        let draft = sleepy_app::screens::manage::periods::new_period_editor_draft();
+        let name = resolve_string_locale("period_table_new", &self.repo.prefs().get_language());
+        let new_id = self.repo.insert_period_table_with_unique_name(
+            &name,
+            &name,
+            &draft.time_json,
+            draft.nodes_per_day,
+            &draft.smart_config_json,
+        );
+        self.reload_data();
+        let Some(table) = self.repo.get_period(new_id) else {
+            return;
+        };
+        let rows = sleepy_core::time_table::parse_time_slot_rows(&table.time_json);
+        self.period_edit = Some(sleepy_app::render::period_edit::PeriodEditState::new(
+            table, rows, true,
+        ));
+        self.push_subpage(Subpage::PeriodEdit);
+    }
+
+    /// handlePeriodBack(PeriodTableEditScreen.kt:156-165) 对位: saving 中不
+    /// 动作; 本批未接 onDiscardPending(没有独立于子页栈的会话清理回调), 走
+    /// `period_back_decision(unsaved_new, false)` 简化分支 —— 未保存新表先
+    /// `only_if_unbound=true` 删, 已保存表直接出栈。
+    fn handle_period_edit_back(&mut self) {
+        let Some(state) = self.period_edit.as_ref() else {
+            self.close_subpage();
+            return;
+        };
+        if state.saving {
+            return;
+        }
+        let id = state.table.id;
+        let unsaved_new = state.unsaved_new;
+        let decision =
+            sleepy_app::screens::manage::periods::period_back_decision(unsaved_new, false);
+        if decision.discard_unsaved {
+            let today = self.data_now().date();
+            let _ = self
+                .repo
+                .delete_period_table(id, decision.only_if_unbound, today);
+        }
+        self.period_edit = None;
+        self.close_subpage();
+        self.reload_data();
+    }
+
+    /// C09g 第 3 步 1/6: 保存按钮(PeriodTableEditScreen.kt:299-328)。校验
+    /// 失败只回填错误文案(apply_request_save 内部已处理); 通过则按
+    /// `preview_scope_course_ids` 在全库课程里按绑定表过滤(禁止只用当前
+    /// 选中表课程, 会漏掉其他绑定表), 再用 `preview_period_table_change`
+    /// 算变化, 存进 pending 槽等待确认弹窗。
+    fn period_edit_request_save(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        if state.saving {
+            return;
+        }
+        let Some(updated) = sleepy_app::render::period_edit::apply_request_save(state) else {
+            return;
+        };
+        let period_id = state.table.id;
+        let old_time_json = state.table.time_json.clone();
+        let new_time_json = updated.time_json.clone();
+        let tables = self.repo.get_all_tables();
+        let all_courses = self.repo.get_all_courses();
+        let scope_ids = sleepy_app::screens::manage::periods::preview_scope_course_ids(
+            period_id,
+            &tables,
+            &all_courses,
+        );
+        let scoped_courses: Vec<sleepy_core::model::Course> = all_courses
+            .into_iter()
+            .filter(|c| scope_ids.contains(&c.id))
+            .collect();
+        let preview = sleepy_core::time_table::preview_period_table_change(
+            &old_time_json,
+            &new_time_json,
+            &scoped_courses,
+        );
+        if let Some(state) = self.period_edit.as_mut() {
+            state.pending.table = Some(updated);
+            state.pending.preview = Some(preview);
+        }
+    }
+
+    /// C09g 第 3 步 2/6: 预览弹窗确认(:378-387)——取出待存行写库
+    /// (`repo.update_period_table_content`, 事务内含边缘课保身份迁移),
+    /// unsavedNew 解除、刷新数据、出栈回列表。取消(3/6)只清双槽, 零写库
+    /// 零撤销记录。
+    fn period_edit_confirm_save(&mut self) {
+        let Some(table) = self.period_edit.as_mut().and_then(|s| s.pending.confirm()) else {
+            return;
+        };
+        self.repo.update_period_table_content(&table);
+        self.period_edit = None;
+        self.reload_data();
+        self.close_subpage();
+    }
+
+    /// C09g 第 3 步 3/6: 预览弹窗取消/挡板/Esc(:436 onDismissRequest) ——
+    /// 双槽清空, 不写库不留撤销记录, 留在编辑页。
+    fn period_edit_cancel_save(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.pending.cancel();
+        }
+    }
+
+    /// C09g 第 3 步 4/6: 删除按钮(:343 showDeleteConfirm=true); 绘制层已按
+    /// `!unsaved_new` 门控按钮可见性, 这里不重复判断。
+    fn period_edit_request_delete(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_delete_confirm = true;
+        }
+    }
+
+    /// C09g 第 3 步 5/6: 删除确认(:438-450) —— 明确删除不带
+    /// onlyIfUnbound(与"放弃未保存新表"的 only_if_unbound=true 语义不同),
+    /// 仓库事务内把绑定课表的生效作息先冻结进各表, 课表本身保留原作息。
+    fn period_edit_confirm_delete(&mut self) {
+        let Some(id) = self.period_edit.as_ref().map(|s| s.table.id) else {
+            return;
+        };
+        let today = self.data_now().date();
+        let _ = self.repo.delete_period_table(id, false, today);
+        self.period_edit = None;
+        self.reload_data();
+        self.close_subpage();
+    }
+
+    /// C09g 第 3 步 6/6: 删除确认弹窗取消/挡板/Esc —— 只收起弹窗。
+    fn period_edit_cancel_delete(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_delete_confirm = false;
+        }
+    }
+
+    /// C09g: 保存预览/删除确认两个 Modal 弹窗打开时, Esc 应只关弹窗
+    /// (egui::Modal 的 should_close 语义), 不能顺带触发
+    /// `handle_period_edit_back` 把整页一起退出 —— 本方法在全局 Esc
+    /// 处理链里排在 `handle_subpage_esc` 之前(与 `dismiss_jw_error_dialog_on_back`
+    /// 同一优先级), 命中即消费, 不再往下传。
+    fn dismiss_period_edit_dialog_on_back(&mut self) -> bool {
+        let Some(state) = self.period_edit.as_mut() else {
+            return false;
+        };
+        if state.pending.table.is_some() || state.pending.preview.is_some() {
+            state.pending.cancel();
+            return true;
+        }
+        if state.show_delete_confirm {
+            state.show_delete_confirm = false;
+            return true;
+        }
+        // C09g 第 4 步: 复制命名弹窗同一优先级, 开着时 Esc 也只关弹窗。
+        if state.show_copy_dialog {
+            state.show_copy_dialog = false;
+            return true;
+        }
+        // C09g 第 5 步: 分享面板同一优先级, 开着时 Esc/返回只关面板,
+        // 不退出整个编辑页(PeriodTableShareSheet 对位: 面板是页内弹出,
+        // 不是子页)。
+        if state.show_share_sheet {
+            state.show_share_sheet = false;
+            return true;
+        }
+        false
+    }
+
+    /// C09g 第 5 步: 分享图标点击(PeriodTableEditScreen.kt 顶栏
+    /// `handleShare`): 页内弹出面板(PeriodTableShareSheet 对位), 不再跳
+    /// `Subpage::Export` 整页。重新打开时清空上一轮的待导出态/路径/提示
+    /// (与安卓每次重新 remember 等价, 避免残留上一张表的导出结果)。
+    fn period_edit_request_share(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        state.show_share_sheet = true;
+        state.share_pending = None;
+        state.share_pending_path.clear();
+        state.share_pending_path_auto.clear();
+        state.share_status = None;
+    }
+
+    /// C09g 第 4 步 1/3: 复制图标按钮(PeriodTableEditScreen.kt 顶栏
+    /// handleCopy): 预填名用既有 `suggest_period_copy_name`(全局唯一顺延,
+    /// 源名参与), 取不到(源已不在库里, 异常兜底)就不开弹窗。
+    fn period_edit_request_copy(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        let tables = self.repo.get_all_tables();
+        let periods = self.repo.get_all_period_tables();
+        let Some(name) = sleepy_app::screens::manage::periods::suggest_period_copy_name(
+            &state.table,
+            &tables,
+            &periods,
+        ) else {
+            return;
+        };
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        state.copy_name = name;
+        state.show_copy_dialog = true;
+    }
+
+    /// C09g 第 4 步 2/3: 复制确认(:604-613 `copyPeriodTableAs`)——复制的是
+    /// 库里 id 对应的内容, 不是本次未保存的编辑草稿(安卓同口径: 按 id 取源
+    /// 表, 不读当前编辑态)。成功(newId>0)才按 `period_copy_navigation` 收尾:
+    /// 未保存的新表复制后清掉源草稿(`delete_period_table` 带
+    /// `only_if_unbound=true`)再出栈; 已保存的旧表复制后直接出栈。失败
+    /// (落库前复查又撞名)留在弹窗内, 不崩溃不报错文案(与安卓同口径,
+    /// 静默留在原弹窗由用户改名重试)。
+    fn period_edit_confirm_copy(&mut self) {
+        let Some(state) = self.period_edit.as_ref() else {
+            return;
+        };
+        let source_id = state.table.id;
+        let unsaved_new = state.unsaved_new;
+        let name = state.copy_name.clone();
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut self.repo,
+            source_id,
+            &name,
+        );
+        let new_id = result.unwrap_or(None);
+        if !new_id.is_some_and(|id| id > 0) {
+            return;
+        }
+        for step in sleepy_app::screens::manage::periods::period_copy_navigation(unsaved_new) {
+            match step {
+                sleepy_app::screens::manage::periods::PeriodCopyStep::Copy => {}
+                sleepy_app::screens::manage::periods::PeriodCopyStep::DiscardSourceUnboundOnly => {
+                    let today = self.data_now().date();
+                    let _ = self.repo.delete_period_table(source_id, true, today);
+                }
+                sleepy_app::screens::manage::periods::PeriodCopyStep::Back => {
+                    self.period_edit = None;
+                    self.reload_data();
+                    self.close_subpage();
+                }
+            }
+        }
+    }
+
+    /// C09g 第 4 步 3/3: 复制取消/挡板/Esc —— 只收起弹窗, 不动库。
+    fn period_edit_cancel_copy(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_copy_dialog = false;
+        }
+    }
+
+    /// C09g 第 4 步: 列表页复制图标(PeriodTablesScreen.kt:228-233)——预填名
+    /// 同上, 取不到源(并发删除等异常)就不开弹窗。
+    fn open_period_copy_dialog_from_list(&mut self, source_id: i64) {
+        let tables = self.repo.get_all_tables();
+        let periods = self.repo.get_all_period_tables();
+        self.period_copy_dialog = sleepy_app::screens::manage::periods::open_period_copy_dialog(
+            &tables, &periods, source_id,
+        );
+    }
+
+    /// C09g 第 4 步: 列表页复制确认(:240-250)——留在列表页, 成功后刷新。
+    fn confirm_period_copy_from_list(&mut self) {
+        let Some(dialog) = self.period_copy_dialog.clone() else {
+            return;
+        };
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut self.repo,
+            dialog.source_id,
+            &dialog.name,
+        );
+        let new_id = result.unwrap_or(None);
+        if new_id.is_some_and(|id| id > 0) {
+            self.period_copy_dialog = None;
+            self.reload_data();
+        }
+    }
+
+    /// C09g 第 4 步: 列表页复制取消/挡板/Esc —— 只收起弹窗。
+    fn cancel_period_copy_from_list(&mut self) {
+        self.period_copy_dialog = None;
+    }
+
+    /// C09g 第 4 步: 列表页复制弹窗同款 Esc 优先级守卫(与
+    /// `dismiss_period_edit_dialog_on_back` 同口径, 列表页没有独立的编辑
+    /// 会话态可挂, 单独一个方法)。
+    fn dismiss_period_copy_dialog_on_back(&mut self) -> bool {
+        if self.period_copy_dialog.is_some() {
+            self.period_copy_dialog = None;
+            true
+        } else {
+            false
         }
     }
 
@@ -2828,53 +3932,61 @@ impl ShellApp {
             ),
         ];
         let mut picked: Option<Option<SchedulePolicy>> = None;
-        let top = sheet_top_corner(self.repo.prefs().get_ui_style()) as u8;
-        egui::Area::new(egui::Id::unique("schedule_conflict_sheet"))
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
+        let style = self.repo.prefs().get_ui_style();
+        // 本面板宿主(edit_table 子页)未把逐帧 dark 往下传, 按 ui() 入口同口径
+        // 现取 OS 深浅(sheet_glass_present 同类单点先例)。
+        let dark = resolve_theme(self.repo.prefs(), &EguiOsTheme(ui.ctx().system_theme()));
+        let shell = sheet_shell::show_bottom_sheet(
+            ui.ctx(),
+            scheme,
+            style,
+            dark,
+            egui::Id::unique("schedule_conflict_sheet"),
+            |ui| {
                 egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius {
-                        nw: top,
-                        ne: top,
-                        sw: 0,
-                        se: 0,
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 0,
+                        bottom: 32,
                     })
-                    .inner_margin(egui::Margin::symmetric(16, 20))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 8.0;
-                            styled_label(
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            styled_bold_label(
                                 ui,
                                 &resolve_string("schedule_conflict_dialog_title"),
                                 TypeToken::TitleMedium,
                                 scheme.on_surface,
                             );
+                            ui.add_space(8.0);
                             styled_label(
                                 ui,
                                 &summary,
                                 TypeToken::BodyMedium,
                                 scheme.on_surface_variant,
                             );
-                            ui.add_space(12.0);
-                            for (policy, title, subtitle) in &options {
-                                if ui.button(title).clicked() {
+                            ui.add_space(20.0);
+                            for (index, (policy, title, subtitle)) in options.iter().enumerate() {
+                                if paint_conflict_option(ui, scheme, style, index, title, subtitle)
+                                {
                                     picked = Some(Some(*policy));
                                 }
-                                styled_label(
-                                    ui,
-                                    subtitle,
-                                    TypeToken::BodySmall,
-                                    scheme.on_surface_variant,
-                                );
+                                if index < options.len() - 1 {
+                                    ui.add_space(8.0);
+                                }
                             }
-                            ui.add_space(12.0);
-                            if ui.button(resolve_string("cancel")).clicked() {
+                            ui.add_space(20.0);
+                            if paint_conflict_cancel(ui, scheme, style) {
                                 picked = Some(None);
                             }
                         });
                     });
-            });
+            },
+        );
+        if shell.dismissed && picked.is_none() {
+            picked = Some(None);
+        }
         match picked {
             Some(Some(policy)) => self.handle_conflict_select(policy),
             Some(None) => self.handle_conflict_cancel(),
@@ -3007,8 +4119,54 @@ impl ShellApp {
 }
 
 impl eframe::App for ShellApp {
+    // 批次 8 整改点 6: eframe 0.38 窗口隐藏(最小化)时只调 `App::logic`,
+    // 不调 `App::ui` (epi.rs:168-184 "While the window is hidden, eframe
+    // runs no egui pass at all...calls this via egui::Context::run_logic
+    // instead")。提醒轮询原先挂在 `ui` 里, 窗口一旦最小化就彻底停摆、
+    // 到点也不会发通知; 挪到 `logic` 里, 窗口最小化时仍会被定期调用
+    // (eframe 靠 `request_repaint_after`/`request_repaint` 驱动, 不依赖
+    // 可见的 egui pass)。重绘请求改用本方法传入的 `ctx`, 不用
+    // `ui.ctx()` (`ui` 这里压根拿不到)。测试/截图构造路径 (`self.reminder
+    // == None`) 不受影响, 仍然什么都不做。
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // fix/ui-locale: 窗口隐藏也会走这个入口, 必须在最前面同步界面语言,
+        // 否则最小化期间 resolve_string 仍停在上一次画面可见时的语言。
+        set_ui_locale(&self.repo.prefs().get_language());
+        if let Some(reminder) = self.reminder.as_mut() {
+            let current_table_id = self.pipeline.selected_table_id();
+            let class_dnd_enabled = self.repo.prefs().is_class_dnd_enabled();
+            reminder.poll(&mut self.repo, current_table_id, class_dnd_enabled);
+            if let Some(wake_epoch_ms) = reminder.next_wake_epoch_ms() {
+                let now_epoch_ms = ProductionClock::new().now_epoch_ms();
+                let delay_secs = ((wake_epoch_ms - now_epoch_ms).max(0) as f64) / 1000.0;
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(delay_secs));
+            }
+        }
+    }
+
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let blur_limit = frame.wgpu_render_state().and_then(|rs| {
+            let renderer = rs.renderer.read();
+            let state = renderer.callback_resources.get::<GlassHostState>()?;
+            state
+                .pipeline
+                .neutral_available()
+                .then_some(rs.device.limits().max_texture_dimension_2d)
+        });
+        self.float_grid_effects.set_gpu_limit(blur_limit);
+        // ScheduleScreen.kt:170-179/TodayScreen.kt:69-82 onResume 等价:
+        // 每帧开头比较上一帧与本帧的窗口前台状态, 从否变是才重算周显示
+        // (不加定时器, 不在拖浮卡时触碰 float_state)。
+        let is_foreground = ui.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
+        if week_display_refresh_edge(self.window_was_foreground, is_foreground) {
+            self.refresh_week_display();
+        }
+        self.window_was_foreground = is_foreground;
+        // fix/ui-locale: 每帧绘制最开头同步界面语言, 保证本帧内全部
+        // resolve_string 调用(约 330 处)都跟随设置页当前语言, 而不是
+        // 固定简体中文。语言未变时 set_ui_locale 内部不重复分配。
+        set_ui_locale(&self.repo.prefs().get_language());
         // 主题注入 (义务8): prefs + OS 深浅 → ThemeResolution → egui Style,
         // 逐帧重解 (设置页改动下一帧生效), 无跨帧缓存。
         let os = EguiOsTheme(ui.ctx().system_theme());
@@ -3043,6 +4201,9 @@ impl eframe::App for ShellApp {
         // 判定驱动同一 CourseFloatState; 落库回调 = course-edit 批 Dropped 分支。
         if !quick_add_consumed {
             self.feed_float_gestures(ui, now);
+            // 第 2 步: 冲突标记独立判型, 与浮起状态机互斥(on_mark 闸),
+            // 顺序对结果无影响, 紧跟浮起喂入保持两套手势入口相邻好读。
+            self.feed_conflict_mark_gestures(ui, now);
             self.feed_quick_add_gestures(ui, now);
         }
 
@@ -3053,14 +4214,40 @@ impl eframe::App for ShellApp {
         // pump 之前取走并消费——与安卓 onSchoolSelected 后立刻进
         // WebViewLogin 同一拍, 不跨帧滞留。
         self.consume_pending_login_open(frame);
+        self.close_jw_login_host_if_left_page();
+        self.consume_pending_toggle_ua(frame);
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
             host.pump();
+            // jw-sg-asset 第 3 步: 脚本弹窗(alert/prompt/singleSelection)
+            // 接线, pump 之后立刻画一帧, 让回答在同一帧内随 pump 产出的
+            // 脚本尽快回灌网页(对位安卓弹窗与 WebView 同 Activity 窗口
+            // 同步, 不跨帧滞留)。
+            host.paint_sg_interaction_dialog(
+                ui.ctx(),
+                &theme.scheme,
+                &self.repo.prefs().get_language(),
+            );
+            // jw-sg-asset 第 4 步: 多候选适配器选择框, 与脚本交互弹窗
+            // 同一拍画(互斥显示, 见 `paint_sg_adapter_dialog` 文档)。
+            host.paint_sg_adapter_dialog(
+                ui.ctx(),
+                &theme.scheme,
+                &self.repo.prefs().get_language(),
+            );
         }
         // 断点 E: pump 之后立刻取走终态结果——与安卓 onHtmlCaptured 协程里
-        // parseHtml 成功/失败同一拍进下一 Stage 同序, 不跨帧滞留。本批只接
-        // Parsed 分支; FetchError/ParseError/Closed 的反馈与「仍要尝试」
-        // 二次确认不在本批范围(窗口已随 host 整体丢弃关闭)。
+        // parseHtml 成功/失败同一拍进下一 Stage 同序, 不跨帧滞留。
+        // jw-login-retry 批次订正: FetchError/ParseError/EmptyCourses 三个
+        // 可重试结局不再整体丢弃 host——先经 `take_retryable_error` 只取走
+        // 错误文案并把内部结果重置回 Pending(登录网页与会话原样保留,
+        // 对位安卓 :291-295 catch/:1150 空学期分支原地给用户重试的行为),
+        // 只有 Parsed、NeedsStartDate 和 Closed 才整体 into_result 收口。
+        if let Some(host) = self.jw_login_host.as_mut() {
+            if let Some(message) = host.take_retryable_error() {
+                self.jw_login_open_error = Some(message);
+            }
+        }
         let jw_login_done = self
             .jw_login_host
             .as_ref()
@@ -3104,8 +4291,27 @@ impl eframe::App for ShellApp {
                 self.quick_add_state.dismiss();
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
+                self.detail_schedule_inputs = None;
+            } else if self.dismiss_format_help_dialog_on_back() {
+                // u13-draft 续: 格式详情弹窗 onDismissRequest(:1385) 先于
+                // 教务错误弹窗与子页返回(两弹窗互斥, 格式详情只在入口页画)。
             } else if self.dismiss_jw_error_dialog_on_back() {
                 // P2-4 (a): 错误弹窗 onDismissRequest(:1490) 先于子页返回。
+            } else if self.dismiss_period_edit_dialog_on_back() {
+                // C09g: 作息表编辑页的保存预览/删除确认/复制命名弹窗同样
+                // 先于子页返回(弹窗开着时 Esc 只关弹窗, 不能连带
+                // handle_period_edit_back)。
+            } else if self.dismiss_period_copy_dialog_on_back() {
+                // C09g 第 4 步: 列表页复制命名弹窗同一优先级。
+            } else if self.dismiss_jw_login_open_error_on_back() {
+                // 审查条目 10: 登录页自己的弹窗同样先于子页返回/网页
+                // 历史, 与上面 ImportEntry 的弹窗各自独立判定。
+            } else if self.exit_jw_login_url_edit_on_back() {
+                // 审查条目 10: 退出网址编辑态, 不弹子页、不碰网页历史
+                // (对位安卓系统返回与工具条返回共用的同一行为)。
+            } else if self.go_back_in_jw_login_web_history_on_esc() {
+                // 审查条目 10: 系统返回优先网页历史(对位安卓 :508-511),
+                // 工具条返回没有这一步, 见 `JwLoginToolbarAction::Back`。
             } else if !self.handle_subpage_esc() {
                 // P1-2: 子页层已在 handle_subpage_esc 内消费(EditTable 走
                 // handle_edit_table_back 同链); 主页层交 back 状态机。
@@ -3142,7 +4348,14 @@ impl eframe::App for ShellApp {
                 // 义务 3: 子页全屏覆盖 = 课表页离开组合作用域, 会话态重置。
                 self.sync_schedule_session_lifecycle(false);
                 if let Some(page) = self.subpages.last().copied() {
-                    self.paint_subpage(ui, page, scheme, settings_style);
+                    self.paint_subpage(
+                        ui,
+                        page,
+                        scheme,
+                        settings_style,
+                        sleepy_app::host::prefs_bridge::to_shell_ui_style(ui_style),
+                        dark,
+                    );
                 }
             }
             ShellFrameDecision::Main {
@@ -3171,11 +4384,21 @@ impl eframe::App for ShellApp {
             }
         }
 
+        // ScheduleScreen.kt:170-179/TodayScreen.kt:233-246 进页等价: 本帧
+        // 结束时主页面落在课表/今日且上一帧不是, 重算一次周显示。放在
+        // 点击切 tab 的绘制之后, 这样 select() 已在本帧生效。
+        let on_week_display_tab = tab_wants_week_display_refresh(self.host.session().selected());
+        if week_display_refresh_edge(self.was_on_week_display_tab, on_week_display_tab) {
+            self.refresh_week_display();
+        }
+        self.was_on_week_display_tab = on_week_display_tab;
+
         // P2-8: 浮卡覆盖层(基线 CourseTableView 浮起卡 overlay 语义),
         // 画在内容层之上; 位置真源 = 归位循环写回的 float_state。
         // N4: 卡体 = CourseOverlayCard(course_card_corner_dp + pick 课色),
         // scale/cornerRatio 与课表页同源 env(prefs 管线归 host-runtime,
         // 当前默认 1.0 与 paint_schedule 同口径)。
+        self.float_state.clear_popup_bounds();
         if let Some(course) = self.float_state.course.as_ref() {
             // 义务 15: prefs 实值装配(scale/cornerRatio/长课间/别名),
             // density=ctx.pixels_per_point, font_scale=ctx.zoom_factor。
@@ -3208,34 +4431,42 @@ impl eframe::App for ShellApp {
                 dark,
                 |_| argb,
             );
-            // 修复轮 1: 浮卡「调整本次」可达入口(基线浮框 edit 菜单项;
-            // 浮框 popup 像素面归渲染批, 本批以卡下按钮落可达性)。
-            // 拖拽/落库挂起期间不出入口(基线浮框随拖拽隐藏)。
+            // CourseTableView.kt:1486-1517: 调整、删除菜单; 拖拽/落库时隐藏。
             if !self.float_state.dragging
                 && self.float_handler.is_none()
                 && self.occurrence_editor.is_none()
             {
-                let mut open_adjust = false;
-                egui::Area::new(egui::Id::unique("float_adjust_entry"))
-                    .fixed_pos(egui::pos2(
-                        paint_state.x,
-                        paint_state.y + paint_state.height + 4.0,
-                    ))
-                    .show(ui.ctx(), |ui| {
-                        if ui.button(resolve_string("occurrence_adjust")).clicked() {
-                            open_adjust = true;
-                        }
-                    });
-                if open_adjust {
-                    self.open_occurrence_editor_from_float(true);
+                let origin = self
+                    .schedule_snapshot
+                    .as_ref()
+                    .map_or(egui::Pos2::ZERO, |s| s.origin);
+                let stacked = self
+                    .schedule_snapshot
+                    .as_ref()
+                    .and_then(|s| s.sorted_days.last())
+                    == Some(&course.day);
+                use sleepy_app::render::float_host::FloatAction;
+                match sleepy_app::render::float_host::show_float_actions(
+                    ui,
+                    &mut self.float_state,
+                    origin,
+                    stacked,
+                ) {
+                    Some(FloatAction::Adjust) => self.open_occurrence_editor_from_float(true),
+                    Some(FloatAction::Delete) => self.handle_float_delete(),
+                    None => {}
                 }
             }
         }
         // 编辑弹窗(OccurrenceEditor)绘制与动作回灌。
         if self.occurrence_editor.is_some() {
             let mut editor = self.occurrence_editor.take().unwrap();
-            let mut actions =
-                sleepy_app::render::edit_paint::show_occurrence_editor(ui, scheme, &mut editor);
+            let mut actions = sleepy_app::render::edit_paint::show_occurrence_editor(
+                ui,
+                scheme,
+                &mut editor,
+                ui_style == UiStyle::LiquidGlass,
+            );
             let dialog_action = editor
                 .dialogs
                 .question
@@ -3277,6 +4508,16 @@ impl eframe::App for ShellApp {
             }
         }
         self.paint_import_message(ui, scheme);
+        self.paint_about_toast(ui, scheme);
+        // 帧末落盘(安卓 edit().apply() 对位): JsonFilePrefs 内部 dirty 哨兵
+        // 挡在序列化之前, 本帧没有任何 set_xxx 时这里是零 IO 的空操作。
+        self.persist_prefs_frame_end();
+    }
+
+    /// eframe 0.38 (wgpu, 无 glow 特性) 契约: 关闭前再兜底落一次盘,
+    /// 覆盖帧末调用被跳过的收尾场景(例如最后一帧未再进 ui())。
+    fn on_exit(&mut self) {
+        self.persist_prefs_frame_end();
     }
 }
 
@@ -3385,7 +4626,7 @@ impl ShellApp {
             gap_h: snapshot.gap_h,
         };
         let grey_days = snapshot.grey_days.clone();
-        let samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
+        let mut samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
@@ -3397,9 +4638,27 @@ impl ShellApp {
                     } => {
                         let local = *pos - origin.to_vec2();
                         // 命中判定只在按下拍: 逐卡矩形与 lift 几何同本地域。
-                        let hit = if *pressed {
-                            snapshot.cards.iter().find(|(_, r)| r.contains(local)).map(
-                                |(course, r)| sleepy_app::host::float_gestures::GridCardHit {
+                        // 第 2 步(义务 13 命中序「标记优先于被盖住的卡」): 落在
+                        // 标记区的按下整条交给 feed_conflict_mark_gestures 专判
+                        // (标记非真卡, 无浮起几何), 本状态机不接管。
+                        // 第 3 步: 徽标命中优先级同标记(非真卡, 点击开选课
+                        // 弹窗, 无浮起几何), 一并排除出本状态机。
+                        let on_mark_or_badge = snapshot.conflict_hits.iter().any(|h| {
+                            matches!(
+                                h.kind,
+                                sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                                    | sleepy_app::render::conflict_paint::ConflictHitKind::Badge
+                            ) && h.rect.contains(local)
+                        });
+                        let hit = if *pressed && !on_mark_or_badge {
+                            sleepy_app::render::conflict_paint::rev_find_hit(
+                                &snapshot.cards,
+                                local,
+                                |(_, r)| *r,
+                                |_| true,
+                            )
+                            .map(|(course, r)| {
+                                sleepy_app::host::float_gestures::GridCardHit {
                                     course: course.clone(),
                                     lift: sleepy_app::screens::schedule::float_drag::FloatLift {
                                         day: course.day,
@@ -3412,8 +4671,8 @@ impl ShellApp {
                                         height: r.height(),
                                         is_grey: grey_days.contains(&course.day),
                                     },
-                                },
-                            )
+                                }
+                            })
                         } else {
                             None
                         };
@@ -3436,6 +4695,12 @@ impl ShellApp {
                 })
                 .collect()
         });
+        if samples.is_empty() {
+            if let Some(sample) = ui.input(|input| self.float_gestures.frame_sample(input, origin))
+            {
+                samples.push(sample);
+            }
+        }
         for sample in samples {
             let effects = self.float_gestures.on_pointer(
                 &mut self.float_state,
@@ -3446,9 +4711,15 @@ impl ShellApp {
             for effect in effects {
                 match effect {
                     sleepy_app::host::float_gestures::GestureEffect::Tap => {
-                        // onTap = 课程详情弹层(基线 onCourseClick →
-                        // :553-560 全表聚簇/时间域/置顶偏好注入)。
-                        if let Some(hit) = self.last_tapped_course.take() {
+                        // 第 2 步(卡 :757-770 switchTap/onPickTop): 后层卡轻点
+                        // 不开详情, 改切换该簇(层数>=3 轮换一步, 否则该层置顶)。
+                        if let Some(target) = self.pending_conflict_tap.take() {
+                            self.last_tapped_course = None;
+                            self.apply_conflict_tap(&target);
+                            ui.ctx().request_repaint();
+                        } else if let Some(hit) = self.last_tapped_course.take() {
+                            // onTap = 课程详情弹层(基线 onCourseClick →
+                            // :553-560 全表聚簇/时间域/置顶偏好注入)。
                             self.open_course_detail(&hit);
                         }
                     }
@@ -3474,16 +4745,230 @@ impl ShellApp {
                 }
             }
         }
-        // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。
+        if let Some(delay) = self
+            .float_gestures
+            .repaint_after(&self.float_state, now * 1000.0)
+        {
+            ui.ctx().request_repaint_after(delay);
+        }
+        // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。第 2 步: 后层卡
+        // 命中额外记切换目标(义务 13 命中序取最后画的那个), 前层卡/普通
+        // 单卡清空切换目标, 保证 Tap 效果走详情路径(卡 :704-717 顶卡
+        // onClick=onCourseClick, 不经 switchTap)。
         if self.float_state.course.is_none() {
             if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                 if ui.input(|i| i.pointer.primary_pressed()) {
                     let local = pos - origin.to_vec2();
-                    if let Some((course, _)) =
-                        snapshot.cards.iter().find(|(_, r)| r.contains(local))
+                    // 义务 13 命中序: 两张卡矩形大面积重叠时, 命中的是画在
+                    // 最上面那张(前层卡在后画, 覆盖区点击应打开详情, 不是
+                    // 切换); 只有命中区落在后层卡独有的露出部分才算切换。
+                    let topmost_card = sleepy_app::render::conflict_paint::rev_find_hit(
+                        &snapshot.conflict_hits,
+                        local,
+                        |h| h.rect,
+                        |h| {
+                            matches!(
+                                h.kind,
+                                sleepy_app::render::conflict_paint::ConflictHitKind::FrontCard
+                                    | sleepy_app::render::conflict_paint::ConflictHitKind::BackCard
+                            )
+                        },
+                    );
+                    if let Some(h) = topmost_card {
+                        match h.kind {
+                            sleepy_app::render::conflict_paint::ConflictHitKind::BackCard => {
+                                self.last_tapped_course = Some(h.course.clone());
+                                self.pending_conflict_tap =
+                                    Some(sleepy_app::screens::schedule::ConflictTapTarget {
+                                        cluster_key: h.cluster_key.clone(),
+                                        course_id: h.course_id,
+                                        course: h.course.clone(),
+                                        layer_count: h.layer_count,
+                                        layer_rep_id: h.layer_rep_id,
+                                    });
+                            }
+                            _ => {
+                                // FrontCard(顶卡): 轻点开详情, 不切换图层
+                                // (rev_find_hit 的 keep 已排除其余 kind)。
+                                self.last_tapped_course = Some(h.course.clone());
+                                self.pending_conflict_tap = None;
+                            }
+                        }
+                    } else if let Some((course, _)) =
+                        sleepy_app::render::conflict_paint::rev_find_hit(
+                            &snapshot.cards,
+                            local,
+                            |(_, r)| *r,
+                            |_| true,
+                        )
                     {
                         self.last_tapped_course = Some(course.clone());
+                        self.pending_conflict_tap = None;
                     }
+                }
+            }
+        }
+    }
+
+    /// 第 2 步切换出口(卡 :757-770 switchTap/onPickTop 直译): 层数>=3 轮换
+    /// 一步(步数在当前值上加 1), 否则该层整层置顶; 两者都只改会话态,
+    /// 不写偏好(持久化默认置顶另有 radio 入口, 本步不碰)。
+    fn apply_conflict_tap(&mut self, target: &sleepy_app::screens::schedule::ConflictTapTarget) {
+        if target.layer_count >= 3 {
+            let step = self
+                .schedule_override_session
+                .rotation_steps
+                .get(&target.cluster_key)
+                .copied()
+                .unwrap_or(0);
+            self.schedule_override_session
+                .on_rotation_step(&target.cluster_key, step + 1);
+        } else {
+            self.schedule_override_session
+                .set_top_override(&target.cluster_key, Some(target.layer_rep_id));
+        }
+    }
+
+    /// 第 2 步: 冲突标记独立判型(卡 noRippleCombinedClickable 同口径) —
+    /// 轻点=switchTap/onPickTop(与后层卡同规则), 长按=chooseOccurrence
+    /// (选中该课具体课次)。标记非真卡, 不进 CourseFloatState, 独立计时
+    /// 不占用浮起状态机(与 feed_float_gestures 命中互斥, 见 on_mark 闸)。
+    fn feed_conflict_mark_gestures(&mut self, ui: &egui::Ui, now: f64) {
+        if self.float_state.course.is_some() {
+            return;
+        }
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            return;
+        };
+        let origin = snapshot.origin;
+        type MarkSample = (
+            egui::Pos2,
+            bool,
+            Option<sleepy_app::screens::schedule::ConflictTapTarget>,
+            Option<sleepy_app::render::conflict_paint::ConflictBadgeData>,
+        );
+        let samples: Vec<MarkSample> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        ..
+                    } => {
+                        let local = *pos - origin.to_vec2();
+                        // 第 3 步(义务 13 命中序): 徽标优先于标记, 徽标命中时
+                        // 整条按下不喂长按判型(点击=立即开弹窗, 无长按变体)。
+                        let badge = if *pressed {
+                            snapshot
+                                .conflict_hits
+                                .iter()
+                                .rev()
+                                .find(|h| {
+                                    matches!(
+                                        h.kind,
+                                        sleepy_app::render::conflict_paint::ConflictHitKind::Badge
+                                    ) && h.rect.contains(local)
+                                })
+                                .and_then(|h| h.badge.clone())
+                        } else {
+                            None
+                        };
+                        let target = if *pressed && badge.is_none() {
+                            snapshot
+                                .conflict_hits
+                                .iter()
+                                .rev()
+                                .find(|h| {
+                                    matches!(
+                                        h.kind,
+                                        sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                                    ) && h.rect.contains(local)
+                                })
+                                .map(|h| sleepy_app::screens::schedule::ConflictTapTarget {
+                                    cluster_key: h.cluster_key.clone(),
+                                    course_id: h.course_id,
+                                    course: h.course.clone(),
+                                    layer_count: h.layer_count,
+                                    layer_rep_id: h.layer_rep_id,
+                                })
+                        } else {
+                            None
+                        };
+                        Some((local, *pressed, target, badge))
+                    }
+                    egui::Event::PointerMoved(pos) => {
+                        Some((*pos - origin.to_vec2(), true, None, None))
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        for (pos, pressed, target, badge) in samples {
+            if let Some(badge) = badge {
+                self.conflict_picker = Some(badge);
+                self.conflict_picker_for_occurrence = false;
+                ui.ctx().request_repaint();
+                continue;
+            }
+            if let Some((outcome, target)) =
+                self.conflict_mark_press
+                    .on_sample((pos.x, pos.y), now * 1000.0, pressed, target)
+            {
+                self.apply_conflict_mark_outcome(outcome, &target, ui);
+            }
+        }
+        // 长按等待期逐帧续喂(帧粒度计时, 与 quick_add_press 同口径):
+        // 静止不动也要推进超时判定。
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            if ui.input(|i| i.pointer.primary_down()) {
+                let local = pos - origin.to_vec2();
+                if let Some((outcome, target)) =
+                    self.conflict_mark_press
+                        .on_sample((local.x, local.y), now * 1000.0, true, None)
+                {
+                    self.apply_conflict_mark_outcome(outcome, &target, ui);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// 轻点 = switchTap/onPickTop(复用 apply_conflict_tap), 长按不再直接
+    /// resolve_long_press_occurrence — 改成先开同一个选课弹窗(带
+    /// conflict_picker_for_occurrence=true 标记「这次是选课次」), 用户在
+    /// 弹窗里选中某门课后才走 chooseOccurrence(resolve_long_press_occurrence
+    /// + 打开单次课编辑), 对象是选中那门课, 不切换图层; 取消就什么都不做。
+    fn apply_conflict_mark_outcome(
+        &mut self,
+        outcome: sleepy_app::screens::schedule::ConflictPressOutcome,
+        target: &sleepy_app::screens::schedule::ConflictTapTarget,
+        ui: &egui::Ui,
+    ) {
+        use sleepy_app::screens::schedule::ConflictPressOutcome;
+        match outcome {
+            ConflictPressOutcome::Tap => {
+                self.apply_conflict_tap(target);
+                ui.ctx().request_repaint();
+            }
+            ConflictPressOutcome::LongPress => {
+                // Mark 命中(标记/折角/长按入口)现在都带 badge(与徽标用同
+                // 一份选课弹窗数据), 从当前快照里按簇键+课程号反查出来。
+                let Some(snapshot) = self.schedule_snapshot.clone() else {
+                    return;
+                };
+                let badge = snapshot.conflict_hits.iter().find(|h| {
+                    matches!(
+                        h.kind,
+                        sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                    ) && h.cluster_key == target.cluster_key
+                        && h.course_id == target.course_id
+                });
+                if let Some(badge) = badge.and_then(|h| h.badge.clone()) {
+                    self.conflict_picker = Some(badge);
+                    self.conflict_picker_for_occurrence = true;
+                    ui.ctx().request_repaint();
                 }
             }
         }
@@ -3578,6 +5063,82 @@ impl ShellApp {
     /// onSelect → selectTable + 关弹(:325-328)。360dp 滚动域折算 ScrollArea。
     fn paint_schedule_table_switcher(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
         route_seam::schedule_page::paint_schedule_table_switcher(self, ui, scheme)
+    }
+
+    /// 第 3 步: 冲突徽标选课弹窗(卡 ConflictCoursePickerDialog :1197-1256)。
+    /// 选中: conflict_picker_for_occurrence 为真(长按标记/折角入口, 本次是
+    /// 「选课次」)时走 chooseOccurrence(resolve_long_press_occurrence + 打开
+    /// 单次课编辑), 不切图层; 为假(普通点徽标)时按老逻辑切图层 — 层数>=3
+    /// 走轮换(步数=该层在基准序中的位置, 0=还原基准, 卡 :1012-1014 同口径),
+    /// 否则置顶该层代表。两条路径选中后都关弹窗, 取消也关弹窗但什么都不做。
+    fn paint_conflict_picker(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(badge) = self.conflict_picker.clone() else {
+            return;
+        };
+        let use_alias = self.repo.prefs().is_grid_use_alias();
+        let locale = self.repo.prefs().get_language();
+        let action = sleepy_app::render::conflict_picker::show_conflict_course_picker(
+            ui.ctx(),
+            scheme,
+            &badge.courses,
+            &badge.layer_rep_of,
+            badge.top_rep_id,
+            use_alias,
+            &locale,
+        );
+        match action {
+            sleepy_app::render::conflict_picker::ConflictPickerAction::None => {}
+            sleepy_app::render::conflict_picker::ConflictPickerAction::Dismissed => {
+                self.conflict_picker = None;
+                self.conflict_picker_for_occurrence = false;
+            }
+            sleepy_app::render::conflict_picker::ConflictPickerAction::Picked(course_id) => {
+                if self.conflict_picker_for_occurrence {
+                    // 长按标记/折角打开的弹窗: 选中的就是具体课次, 走
+                    // chooseOccurrence, 不碰图层会话态。
+                    let Some(picked) = badge.courses.iter().find(|c| c.id == course_id).cloned()
+                    else {
+                        self.conflict_picker = None;
+                        self.conflict_picker_for_occurrence = false;
+                        return;
+                    };
+                    let week = self.schedule_week;
+                    if let Some(table) = self.pipeline.effective_current_table().cloned() {
+                        if let Some(occ) = route_seam::schedule_page::resolve_long_press_occurrence(
+                            self, week, &table, &picked,
+                        ) {
+                            self.occurrence_editor = Some(
+                                sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(
+                                    occ, table, false,
+                                ),
+                            );
+                        }
+                    }
+                } else {
+                    let rep_id = badge
+                        .layer_rep_of
+                        .get(&course_id)
+                        .copied()
+                        .unwrap_or(course_id);
+                    if badge.layer_count >= 3 {
+                        let baseline =
+                            sleepy_app::screens::schedule::conflict::default_layer_id_order(
+                                &badge.courses,
+                            );
+                        if let Some(target) = baseline.iter().position(|&id| id == rep_id) {
+                            self.schedule_override_session
+                                .on_rotation_step(&badge.cluster_key, target as i32);
+                        }
+                    } else {
+                        self.schedule_override_session
+                            .set_top_override(&badge.cluster_key, Some(rep_id));
+                    }
+                }
+                self.conflict_picker = None;
+                self.conflict_picker_for_occurrence = false;
+                ui.ctx().request_repaint();
+            }
+        }
     }
 
     /// G8 捏合手势帧泵: 仅 settings_grid_pinch_zoom 开启且两指起点落在网格内时挂手势,
@@ -3675,12 +5236,44 @@ impl ShellApp {
         page: Subpage,
         scheme: &WakeUpColorScheme,
         settings_style: SettingsStyle,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
     ) {
+        // school-select-look 批: 选校页列表自带独立竖向滚动区(搜索框/计数行
+        // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
+        // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
+        // 偏移失去统一的滚动坐标系。其余子页仍走外层整页滚动, 行为不变。
+        if page == Subpage::SchoolSelect {
+            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+            return;
+        }
         let scroll = match page {
             Subpage::WidgetEdit(id) => egui::ScrollArea::vertical().id_salt(("widget_edit", id)),
             _ => egui::ScrollArea::vertical(),
         };
         scroll.show(ui, |ui| {
+            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+        });
+    }
+
+    /// `paint_subpage` 的实际绘制体(返回键/标题行 + 按子页分发): 抽出来是
+    /// 为了让 `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、其余子页
+    /// 继续套用的同时, 两条路径共用同一份绘制逻辑、不重复。
+    fn paint_subpage_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: Subpage,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        // jw-login-toolbar-only 批: 登录网页宿主存在时登录页自己的
+        // 工具条已经顶在最上面(含返回键), 不再画通用返回键标题行,
+        // 纯函数判据见 `should_paint_generic_subpage_header`。
+        let paint_generic_header =
+            should_paint_generic_subpage_header(page, self.jw_login_host.is_some());
+        if paint_generic_header {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 // app-closeout 义务 8d: 子页返回键 contentDescription=back
@@ -3692,18 +5285,48 @@ impl ShellApp {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
                 });
                 if back.clicked() {
-                    // app-closeout 义务 8c: 编辑页返回 = handleBack
-                    // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
-                    if page == Subpage::EditTable {
+                    // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
+                    // (与 Esc 同口径), 不连带退出整页。
+                    if self.dismiss_period_edit_dialog_on_back()
+                        || self.dismiss_period_copy_dialog_on_back()
+                    {
+                        // 已消费, 不再往下走子页返回逻辑。
+                    } else if page == Subpage::EditTable {
+                        // app-closeout 义务 8c: 编辑页返回 = handleBack
+                        // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
                         self.handle_edit_table_back();
+                    } else if page == Subpage::PeriodEdit {
+                        self.handle_period_edit_back();
                     } else {
                         self.close_subpage();
                     }
                 }
+                // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
+                // :167), 其余子页仍走静态 subpage_title。
+                let title_key = if page == Subpage::PeriodEdit {
+                    match self.period_edit.as_ref() {
+                        Some(state) if state.unsaved_new => "period_tables_title",
+                        _ => "period_table_edit_title",
+                    }
+                } else if page == Subpage::ImportEntry {
+                    import_entry_subpage_title_key(self.import_adding_courses)
+                } else if page == Subpage::CourseEdit {
+                    // course-edit 批: 子页标题按编辑态在页内决定(render/edit_paint.rs
+                    // 不再自画标题, 避免与外壳标题重复)。简版表单(非全量编辑)取
+                    // occurrence_add_title, 有 editing_course 取 edit_course, 其余
+                    // (新建)取 create_course; 非 CourseEdit 子页不变。
+                    match self.course_editor.as_ref() {
+                        Some(editor) if !editor.show_full_editor => "occurrence_add_title",
+                        Some(editor) if editor.editing_course.is_some() => "edit_course",
+                        _ => "create_course",
+                    }
+                } else {
+                    subpage_title(page)
+                };
                 styled_label(
                     ui,
                     &sleepy_app::render::strings::resolve_string_locale(
-                        subpage_title(page),
+                        title_key,
                         &self.repo.prefs().get_language(),
                     ),
                     TypeToken::TitleLarge,
@@ -3713,64 +5336,195 @@ impl ShellApp {
                     let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
                     route_seam::widget_management::dispatch(self, action);
                 }
+                if page == Subpage::PeriodEdit && self.period_edit.is_some() {
+                    // C09g 第 4 步: 右上角复制/分享两个图标按钮, 与
+                    // WidgetManagement 的新增键同一拍画在标题行里(表找不到
+                    // 兜底文案时不画, 避免空壳页也带两个按钮)。
+                    route_seam::period_edit::paint_header_actions(self, ui, scheme);
+                }
             });
             if !matches!(page, Subpage::WidgetEdit(_)) {
                 ui.add_space(8.0);
             }
-            match page {
-                Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
-                Subpage::ImportEntry => self.paint_import_entry(ui, scheme),
-                Subpage::EditTable => route_seam::edit_table::paint(self, ui, scheme),
-                Subpage::WidgetManagement => route_seam::widget_management::paint(self, ui, scheme),
-                Subpage::WidgetEdit(id) => route_seam::widget_edit::paint(self, ui, scheme, id),
-                Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
-                Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
-                Subpage::SchoolSelect => {
-                    route_seam::school_select::paint(self, ui, scheme, settings_style)
-                }
-                Subpage::Export => route_seam::export::paint(self, ui, scheme),
-                Subpage::TableReminder => route_seam::table_reminder::paint(self, ui, scheme),
-                Subpage::Holiday => {
-                    route_seam::holiday_page::paint(self, ui, scheme, settings_style)
-                }
-                Subpage::CustomThemeEditor => {
-                    route_seam::custom_theme_editor::paint(self, ui, scheme)
-                }
-                Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme),
-                Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
-                Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
-                Subpage::TableHoliday(table_id) => {
-                    route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
-                }
-                Subpage::CreatePeriodTable => {
-                    route_seam::create_period_table::paint(self, ui, scheme)
-                }
-                // M-071 批次 3: 登录窗是 wry 子窗口, 不在 egui 里绘制内容;
-                // 本子页只给用户一个"登录窗已打开"的占位提示, 真实窗口
-                // 生命周期由 jw_login_host 字段持有, 每帧 pump 一次
-                // (见 eframe::App::ui 里的调用)。
-                Subpage::JwWebViewLogin => {
-                    styled_label(
-                        ui,
-                        "登录网页窗口已打开，请在弹出的窗口里完成登录。",
-                        TypeToken::BodyMedium,
-                        scheme.on_surface,
+        }
+        let core_ui_style = self.repo.prefs().get_ui_style();
+        match page {
+            Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
+            Subpage::ImportEntry => self.paint_import_entry(ui, scheme, ui_style, dark),
+            Subpage::EditTable => route_seam::edit_table::paint(self, ui, scheme),
+            Subpage::WidgetManagement => route_seam::widget_management::paint(self, ui, scheme),
+            Subpage::WidgetEdit(id) => route_seam::widget_edit::paint(self, ui, scheme, id),
+            Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
+            Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
+            Subpage::SchoolSelect => {
+                route_seam::school_select::paint(self, ui, scheme, settings_style, ui_style, dark)
+            }
+            Subpage::Export => route_seam::export::paint(self, ui, scheme),
+            Subpage::TableReminder => {
+                route_seam::table_reminder::paint(self, ui, scheme, settings_style)
+            }
+            Subpage::Holiday => route_seam::holiday_page::paint(self, ui, scheme, settings_style),
+            Subpage::CustomThemeEditor => route_seam::custom_theme_editor::paint(self, ui, scheme),
+            Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme, core_ui_style),
+            Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
+            Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
+            Subpage::TableHoliday(table_id) => {
+                route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
+            }
+            Subpage::CreatePeriodTable => {
+                route_seam::create_period_table::paint(self, ui, scheme, core_ui_style)
+            }
+            // fix/jw-login-webview + jw-login-toolbar: 登录窗是 wry
+            // 子窗口, 不在 egui 里绘制内容; 本子页负责给它留出三段
+            // 布局——顶部 64 点高的工具条(jw-login-toolbar 批起接上
+            // 返回/编辑网址/切换入口/切换UA/刷新五个动作)、底部既有
+            // 的抓取条、中间剩下的全部区域原样换算成物理像素每帧下发
+            // 给 `LoginHost::set_web_area`, 窗口缩放或显示比例变化时
+            // 网页区域自然跟着变。真实窗口生命周期由 `jw_login_host`
+            // 字段持有, 每帧 pump 一次(见 `eframe::App::ui` 里的
+            // 调用)。
+            Subpage::JwWebViewLogin => {
+                let full_rect = ui.available_rect_before_wrap();
+                // feat/jw-login-glass-collapse: 普通主题工具条固定
+                // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
+                // 两行布局, 高度按 `jw_login_glass_toolbar::
+                // toolbar_height` 随折叠/展开状态变化(折叠 64、
+                // 展开 120), `web_rect` 由工具条底边推出, 自然跟着
+                // 变, 这里只要算对高度即可, 不需要另外调整下面的
+                // 布局代码。登录网页是原生子窗口, 永远盖在界面之上,
+                // 工具条任何部分都不能画到 `toolbar_rect` 之外,
+                // 因此这里仍然对 `full_rect.height()` 取 `min`。
+                // feat/jw-login-glass-animation: 弹簧每帧只能推进
+                // 一次(`advance` 会消耗 `dt`, 调用两次等于让这一帧
+                // 走两倍时间), 这里统一算好 `glass_progress`(与
+                // `effective_collapsed` 一起)供本帧稍后画工具条时
+                // 直接复用, 不在 `paint_jw_login_toolbar` 里重新
+                // 推进一次。帧间隔取 `stable_dt`(上一帧实际耗时),
+                // 按要求限幅 0.05 秒, 避免切后台回来后一次性塞入
+                // 一段很长的 `dt` 把弹簧甩出去。系统或测试把
+                // `animation_time` 设为 0(既有惯例, 见
+                // `render/date_time_pickers.rs`/
+                // `sg_interaction_dialog.rs` 同款开关)时跳过弹簧
+                // 积分, 直接定到终值, 不留动画。
+                let effective_collapsed =
+                    sleepy_app::render::jw_glass_toolbar_motion::effective_collapsed(
+                        self.jw_login_toolbar_collapsed,
+                        self.jw_login_editing_url,
                     );
-                    ui.add_space(8.0);
-                    // M-071 批次 0: 「导入此页」真实可点入口——对位安卓
-                    // `CaptureBar`/`onCapturePage`, 画在主窗口(登录网页是
-                    // 独立 wry 子窗口, 不在 egui 树里, 这一处布局与安卓
-                    // 不同, 在回复里单独记档)。
-                    self.paint_jw_import_capture_bar(ui, scheme, settings_style.liquid_glass);
+                let glass_progress = if settings_style.liquid_glass {
+                    if ui.style().animation_time == 0.0 {
+                        self.jw_glass_toolbar_motion.jump_to(effective_collapsed);
+                    } else {
+                        let dt = (ui.input(|i| i.stable_dt) as f64).min(0.05);
+                        if self
+                            .jw_glass_toolbar_motion
+                            .advance(effective_collapsed, dt)
+                        {
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                    self.jw_glass_toolbar_motion.value()
+                } else {
+                    0.0
+                };
+                let raw_toolbar_height = if settings_style.liquid_glass {
+                    sleepy_app::render::jw_login_glass_toolbar::toolbar_height(glass_progress)
+                } else {
+                    64.0
+                };
+                let toolbar_height = raw_toolbar_height.min(full_rect.height());
+                let toolbar_rect = egui::Rect::from_min_size(
+                    full_rect.min,
+                    egui::vec2(full_rect.width(), toolbar_height),
+                );
+                ui.allocate_rect(toolbar_rect, egui::Sense::hover());
+                self.paint_jw_login_toolbar(
+                    ui,
+                    scheme,
+                    toolbar_rect,
+                    settings_style.liquid_glass,
+                    glass_progress,
+                    effective_collapsed,
+                );
+                let below_toolbar = egui::Rect::from_min_max(
+                    egui::pos2(full_rect.left(), toolbar_rect.bottom()),
+                    full_rect.max,
+                );
+                // M-071 批次 0: 「导入此页」真实可点入口——对位安卓
+                // `CaptureBar`/`onCapturePage`, 画在主窗口(登录网页是
+                // 独立 wry 子窗口, 不在 egui 树里, 这一处布局与安卓
+                // 不同, 在回复里单独记档)。固定贴在底部, 用它实际
+                // 占用的高度反推中间给网页的区域, 条本身高度变化时
+                // (语言切换折行等)网页区域跟着重算, 不写死常量。
+                let capture_bar_rect = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(below_toolbar)
+                            .layout(egui::Layout::bottom_up(egui::Align::Min)),
+                        |ui| {
+                            self.paint_jw_import_capture_bar(
+                                ui,
+                                scheme,
+                                settings_style.liquid_glass,
+                            );
+                        },
+                    )
+                    .response
+                    .rect;
+                let web_rect = egui::Rect::from_min_max(
+                    below_toolbar.min,
+                    egui::pos2(below_toolbar.right(), capture_bar_rect.top()),
+                );
+                let pixels_per_point = ui.ctx().pixels_per_point();
+                let login_error_present = self.jw_login_open_error.is_some();
+                if let Some(host) = self.jw_login_host.as_mut() {
+                    host.set_web_area(web_rect, pixels_per_point);
+                    host.sync_webview_visibility(login_error_present);
+                    // fix/jw-login-linux: webkitgtk 后端有自己的 GTK
+                    // 主循环, 不随 winit/egui 的事件循环自动推进, 不泵
+                    // 它网页就不刷新(甚至不显示)。登录页存在期间每帧
+                    // 非阻塞泵一轮(单帧设上限避免某一帧堆积事件把这一帧
+                    // 拖久), 并请求约 16ms 后重绘以持续驱动; 离开登录页
+                    // 后(本分支不再执行)不再请求, 自然停止泵循环。
+                    // 功能错误#1: 这段必须收在"宿主存在"分支里——
+                    // `jw_login_host` 只有在 `consume_pending_login_open`
+                    // 里 `gtk::init()` 成功之后才会被创建(见该函数),
+                    // 宿主存在因此等价于"GTK 已在当前主线程初始化成功"。
+                    // GTK 初始化失败或还没打开过登录窗时宿主是
+                    // `None`, 这里不应再调用任何 `gtk::*` 函数——否则
+                    // 未初始化的 GTK 会在 `gtk::events_pending()` 里
+                    // panic(gtk 0.19.0 auto/functions.rs:244-246、
+                    // rt.rs:20-27、132-145), 无宿主绘制测试
+                    // (`jw_login_page_without_host_keeps_generic_back_
+                    // button`)在未初始化的 Linux 线程上就会触发。
+                    #[cfg(target_os = "linux")]
+                    {
+                        const MAX_GTK_ITERATIONS_PER_FRAME: u32 = 64;
+                        for _ in 0..MAX_GTK_ITERATIONS_PER_FRAME {
+                            if !gtk::events_pending() {
+                                break;
+                            }
+                            gtk::main_iteration_do(false);
+                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(16));
+                    }
                 }
             }
-            // C05a 续批: 打开失败(wry 建窗错误)的用户可见反馈, 复用教务
-            // 错误弹窗骨架。jw-outcomes 批把这一行搬出 `JwWebViewLogin`
-            // 专属分支: `FetchError`/`ParseError` 结局退回选校页之后,
-            // 同一条消息要能在 `SchoolSelect` 子页继续显示, 不该只在登录
-            // 窗子页才画得出来。
-            self.paint_jw_login_open_error(ui, scheme);
-        });
+        }
+        // C05a 续批: 打开失败(wry 建窗错误)的用户可见反馈, 复用教务
+        // 错误弹窗骨架。jw-login-retry 批次订正后同一个槽位也用来
+        // 承接 `FetchError`/`ParseError`/`EmptyCourses` 的可重试错误
+        // 文案——这三类结局不再退回选校页, 登录窗子页原地保留, 画在
+        // `match` 外层使弹窗与 `JwWebViewLogin` 子页同帧共存(对位安卓
+        // 停在 `WebViewLogin` 弹 `errorMsg` 原地重试的行为)。
+        self.paint_jw_login_open_error(ui, scheme);
+        // jw-shsmu-start-date 批: 对位安卓 `shsmuStartReply?.let` 弹框
+        // 落在 `when(stage)` 之外, 与上面一行同一个"不挑子页"道理——
+        // `NeedsStartDate` 落地时仍停在 `JwWebViewLogin` 子页(窗口已随
+        // host 一起丢弃, 本行只管弹框), 取消后才会跳回选校页, 跳转后
+        // 本字段已清空不会再画。
+        self.paint_jw_shsmu_start_date(ui, scheme, ui_style, dark);
     }
 
     /// course-edit 批: AddCourseScreen 绘制消费(决策全部走 screens/edit 模型)。
@@ -3824,6 +5578,8 @@ impl ShellApp {
     /// 按 prefs/default 自动解析。回退选表(fallback ?: default ?: first)只属
     /// pendingNew 丢弃路径 discardNewTableAndAwait(:707-717), 由 tables::
     /// fallback_table_after_discard 供该入口消费(入口归 app-closeout 批)。
+    /// 删除成功后末步(基线 EditTableScreen onDeleted 回首页): 切首页 tab
+    /// (今日优先开则今日, 否则课表), 只在删除成功走此分支, 保存/返回零改动。
     fn confirm_delete_table(&mut self, tid: i64) {
         self.repo.delete_table(tid);
         self.pipeline.reset_manual_selection();
@@ -3833,6 +5589,8 @@ impl ShellApp {
         self.edit_prev_default = None;
         self.reload_data();
         self.close_subpage();
+        let home = self.host.session().home();
+        self.host.session_mut().select(home);
     }
 
     fn paint_mine_route(
@@ -3875,9 +5633,13 @@ impl ShellApp {
     /// (AppPrefs.setUpdateNoticeDismissedVersion) + :434 关检查 → clearCache。
     fn handle_about_page_action(
         &mut self,
+        ctx: &egui::Context,
         action: Option<sleepy_app::render::settings::AboutPageAction>,
     ) {
         use sleepy_app::render::settings::AboutPageAction;
+        if let Some(action) = &action {
+            route_seam::mine_about::dispatch(self, ctx, action);
+        }
         match action {
             Some(AboutPageAction::DismissUpdate) => {
                 if let Some(version) = self.update_notice.dismiss() {
@@ -3894,14 +5656,21 @@ impl ShellApp {
             }
             Some(AboutPageAction::OpenUpdatePage) => {
                 // 基线 :307-311 浏览器开主站 releases tag 页(镜像只代理下载);
-                // 真实浏览器唤起平台面归 CI(与外链卡同口径记档)。
+                // 用系统打开链接已在上面 route_seam::mine_about::dispatch 消费
+                // (C06a), 这里不再重复处理。
             }
             Some(AboutPageAction::Card(_)) | None => {}
         }
     }
 
-    fn paint_import_entry(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        route_seam::import_entry::paint_import_entry(self, ui, scheme)
+    fn paint_import_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        route_seam::import_entry::paint_import_entry(self, ui, scheme, ui_style, dark)
     }
 
     /// C05a 续批(断点 A/B): 选校页排队的登录窗口打开请求消费点——装配
@@ -3913,6 +5682,22 @@ impl ShellApp {
         let Some(pending) = self.pending_login_open.take() else {
             return;
         };
+        // fix/jw-login-linux: wry webkitgtk 后端(new_x11)建窗前依赖 GTK
+        // 已初始化(否则 gdk::Display::default() 判 X11DisplayNotFound);
+        // 正式程序此前没有任何 gtk::init 调用点, 只在登录窗真正要打开时
+        // 才调用一次, 不登录的用户不受影响。已经初始化过时 gtk::init
+        // 本身是幂等的(内部用 GTK_INITED 标记短路), 这里不额外去重。
+        // 失败(例如缺 X11 display)走既有的打开失败提示, 不 panic。
+        #[cfg(target_os = "linux")]
+        if let Err(err) = gtk::init() {
+            let wry_err: wry::Error = err.into();
+            self.jw_login_open_error =
+                Some(sleepy_app::jw_login::open_request::open_failure_message(
+                    &wry_err,
+                    &self.repo.prefs().get_language(),
+                ));
+            return;
+        }
         let context = wry::WebContext::new(None);
         let timer: std::sync::Arc<dyn sleepy_app::jw_login::runtime::ViewportTimer + Send + Sync> =
             std::sync::Arc::new(sleepy_app::jw_login::runtime::ThreadViewportTimer);
@@ -3936,17 +5721,70 @@ impl ShellApp {
             Ok(host) => {
                 self.jw_login_host = Some(host);
                 self.jw_login_open_error = None;
+                self.jw_login_editing_url = false;
+                self.jw_login_toolbar_collapsed = true;
+                self.jw_glass_toolbar_motion =
+                    sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new();
+                self.jw_login_url_draft.clear();
+                self.jw_login_pending_toggle_ua = false;
             }
             Err(err) => {
-                self.jw_login_open_error = Some(
-                    sleepy_app::jw_login::open_request::open_failure_message(&err),
-                );
+                self.jw_login_open_error =
+                    Some(sleepy_app::jw_login::open_request::open_failure_message(
+                        &err,
+                        &self.repo.prefs().get_language(),
+                    ));
             }
         }
     }
 
-    /// 断点 E/F 终态分发(main.rs 每帧 pump 之后取走调用): `Parsed` 走既有
-    /// 落库尾段; `FetchError`/`ParseError`/`Closed` 三类结局经
+    /// fix/jw-login-webview: 子页栈里不再有 `JwWebViewLogin`(用户点返回、
+    /// 切到别的底部页面等)时关闭并释放登录宿主——网页随 `webview` 句柄
+    /// drop 一并消失, 正在进行的抓取经 `LoginHost::close` 内部取消。
+    /// 这里只处理"离开已经发生"的收尾, 不在此触发任何额外导航: 已经
+    /// 拿到解析成功结果(`Parsed`)时仍要经 `consume_jw_login_result`
+    /// 走既有落库预览流程; 其余(`Closed` 等)只释放, 不再调用
+    /// `apply_jw_login_outcome_action` 的退回选校页动作, 避免对已经
+    /// 发生过的页面切换(`close_subpage`/`push_subpage`)再叠加一次、
+    /// 多弹一次页面(`consume_jw_login_result` 对 `Closed` 分支的既有
+    /// 处理是退回选校页, 本方法据此只对 `Parsed` 放行)。
+    /// 审查条目 9: 原先只判定"栈里完全不含登录页"才收口, 导致外部导入
+    /// (`begin_import_session` 把 `ImportEntry` 压在登录页上面, 不先
+    /// 弹出登录页, 对位 :1438)等流程把别的子页压在登录页上面时——登录
+    /// 页还留在栈里、只是不再是栈顶——这里误判成"登录页仍在使用"而不
+    /// 收口: 真实网页窗口(`host.webview`)原样悬在新页面上方
+    /// (`paint_subpage` 只画栈顶, 不会再调用 `sync_webview_visibility`
+    /// 把它藏起来), 旧抓取也继续经每帧的 `host.pump()` 推进, 一旦解析
+    /// 出 `Parsed` 就会被下面"终态收口"那段代码整体消费, 把新导入流程
+    /// 正在使用的 `import_preview`/`import_parsed` 等字段意外清空/覆盖
+    /// (`consume_jw_login_result`/`ingest_jw_login_parsed`)。改成按
+    /// "登录页是否正是当前栈顶"判断(对位安卓离开登录组合即释放视图,
+    /// JwWebViewLoginScreen.kt:977-982/JwImportActivity.kt:1109-1118),
+    /// 不是栈顶就该收口, 并把埋在栈里的残留登录页条目一并清掉——不留
+    /// 一个没有宿主、回退时只会退化成通用返回键页面的死条目。
+    fn close_jw_login_host_if_left_page(&mut self) {
+        if self.subpages.last() == Some(&Subpage::JwWebViewLogin) {
+            return;
+        }
+        self.subpages
+            .retain(|page| *page != Subpage::JwWebViewLogin);
+        let Some(mut host) = self.jw_login_host.take() else {
+            return;
+        };
+        host.close();
+        self.jw_login_editing_url = false;
+        self.jw_login_url_draft.clear();
+        let result = host.into_result();
+        if sleepy_app::jw_login::host_wiring::should_consume_result_on_leaving_page(&result) {
+            self.consume_jw_login_result(result);
+        }
+    }
+
+    /// 断点 E/F 终态分发(main.rs 每帧 pump 之后取走调用, 且在
+    /// `take_retryable_error` 拦截掉可重试三态之后才会被调用): `Parsed`
+    /// 走既有落库尾段，NeedsStartDate 先绑定日期，其余终态只有 `Closed`(`Pending`/
+    /// `FetchError`/`ParseError`/`EmptyCourses` 均已在上一步被拦截重置
+    /// 回 `Pending`, 不会整体取走 host), 经
     /// `jw_login::outcome::decide_jw_login_outcome_action` 纯函数映射后,
     /// 由 `apply_jw_login_outcome_action` 执行最薄的界面动作分派(jw-outcomes
     /// 批收口断点 F)。
@@ -3957,6 +5795,41 @@ impl ShellApp {
         use sleepy_app::jw_login::host_wiring::LoginHostResult;
         match result {
             LoginHostResult::Parsed(capture) => self.ingest_jw_login_parsed(*capture),
+            LoginHostResult::NeedsStartDate {
+                capture,
+                current_url,
+            } => {
+                // jw-shsmu-date-basis 批: 对位安卓 `JwImportActivity.kt:1138-1158`
+                // ——`targetTableId > 0`(更新已有课表)时不弹确认框, 直接取该
+                // 课表的 `startDate` 以 `Basis::ExistingTable` 绑定; 取不到该
+                // 课表就报错(安卓同款 `Target timetable was not found`, 走与
+                // 下方「确定」按钮同一条 `bind` 失败路径)。只有新建
+                // (`targetTableId == 0`)才弹框走 `Basis::UserConfirmed`。
+                if self.import_target_table_id > 0 {
+                    let target = self.import_target_table_id;
+                    match self.repo.get_table(target) {
+                        Some(table) => self.bind_shsmu_capture_and_continue(
+                            *capture,
+                            current_url,
+                            table.start_date,
+                            sleepy_jw::calendar::shsmu::Basis::ExistingTable,
+                        ),
+                        None => self.fail_shsmu_capture_bind(
+                            sleepy_app::jw_login::capture_bridge::CaptureBridgeError {
+                                message: "Target timetable was not found".to_string(),
+                                attempts: Vec::new(),
+                            },
+                        ),
+                    }
+                } else {
+                    self.jw_shsmu_start_date = Some(JwShsmuStartDatePending {
+                        capture,
+                        current_url,
+                        text: String::new(),
+                        is_error: false,
+                    });
+                }
+            }
             other => {
                 if let Some(action) =
                     sleepy_app::jw_login::outcome::decide_jw_login_outcome_action(&other)
@@ -3967,19 +5840,109 @@ impl ShellApp {
         }
     }
 
-    /// jw-outcomes 批: 结局动作 → 界面状态变更。两个分支都要退回选校页
-    /// (对位安卓 :1275 `onBack = { stage = Stage.SelectSchool }` 同一个
-    /// 落点), 区别只在于是否顺带弹错误提示。
+    /// jw-shsmu-start-date 批: 弹框绘制 + 动作消费(对位安卓 :1288-1315)。
+    /// 确认: 校验通过才 `bind` → 换 `capture.data` → 走与 `Captured` 分支
+    /// 同一个 `bridge_capture`, 成功进 `ingest_jw_login_parsed`, 失败走与
+    /// `ParseError` 相同的提示路径(`retryable_error_message`)。
+    /// 取消: 清掉待确认字段, 按登录窗静默返回选校页处理(同
+    /// `JwLoginOutcomeAction::ReturnToSchoolSelectSilently`, 对位安卓
+    /// `reply(null)` 分支——没有 errorMsg, 不该凭空造一条提示)。
+    fn paint_jw_shsmu_start_date(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        let Some(pending) = self.jw_shsmu_start_date.as_mut() else {
+            return;
+        };
+        let locale = self.repo.prefs().get_language();
+        let action = sleepy_app::render::jw_shsmu_start_date::show_jw_shsmu_start_date(
+            ui.ctx(),
+            scheme,
+            ui_style,
+            dark,
+            self.glass_tier,
+            &mut pending.text,
+            &mut pending.is_error,
+            &locale,
+        );
+        use sleepy_app::render::jw_shsmu_start_date::JwShsmuStartDateAction;
+        match action {
+            JwShsmuStartDateAction::None => {}
+            JwShsmuStartDateAction::Cancelled => {
+                self.jw_shsmu_start_date = None;
+                self.apply_jw_login_outcome_action(
+                    sleepy_app::jw_login::outcome::JwLoginOutcomeAction::ReturnToSchoolSelectSilently,
+                );
+            }
+            JwShsmuStartDateAction::Confirmed(first_week_date) => {
+                let Some(pending) = self.jw_shsmu_start_date.take() else {
+                    return;
+                };
+                self.bind_shsmu_capture_and_continue(
+                    *pending.capture,
+                    pending.current_url,
+                    first_week_date,
+                    sleepy_jw::calendar::shsmu::Basis::UserConfirmed,
+                );
+            }
+        }
+    }
+
+    /// 共用尾段: `bind` 成功 → `bridge_capture` → 成功进
+    /// `ingest_jw_login_parsed`, `bridge_capture` 失败走与 `bind` 失败
+    /// 同一条 `ParseError` 提示路径(`jw-shsmu-start-date`弹框「确定」与
+    /// 更新已有课表直绑两条入口共用, 不重复两份)。
+    fn bind_shsmu_capture_and_continue(
+        &mut self,
+        mut capture: sleepy_app::host::jw_wisedu::WiseduCapture,
+        current_url: String,
+        first_week_date: String,
+        basis: sleepy_jw::calendar::shsmu::Basis,
+    ) {
+        match sleepy_jw::calendar::shsmu::bind(&capture.data, &first_week_date, basis) {
+            Ok(bound) => {
+                capture.data = bound;
+                match sleepy_app::jw_login::capture_bridge::bridge_capture(&capture, &current_url) {
+                    Ok(parsed) => self.ingest_jw_login_parsed(parsed),
+                    Err(err) => self.fail_shsmu_capture_bind(err),
+                }
+            }
+            Err(message) => self.fail_shsmu_capture_bind(
+                sleepy_app::jw_login::capture_bridge::CaptureBridgeError {
+                    message,
+                    attempts: Vec::new(),
+                },
+            ),
+        }
+    }
+
+    /// `bind`/`bridge_capture` 失败均走原有的解析出错提示(对位安卓同一
+    /// 异常分支的 `catch`): 包成 `ParseError`, 复用 `jw_parse_failed`
+    /// 两段拼接文案, 不另造一条。
+    fn fail_shsmu_capture_bind(
+        &mut self,
+        err: sleepy_app::jw_login::capture_bridge::CaptureBridgeError,
+    ) {
+        // 日期确认前已取走登录窗口，绑定失败时回到选校页显示解析错误。
+        self.return_to_school_select();
+        self.jw_login_open_error = sleepy_app::jw_login::outcome::retryable_error_message(
+            &sleepy_app::jw_login::host_wiring::LoginHostResult::ParseError(err),
+        );
+    }
+
+    /// jw-outcomes 批(jw-login-retry 批次订正后只剩 `Closed` 一条实际
+    /// 到达路径): 结局动作 → 界面状态变更, 退回选校页(对位安卓 :1275
+    /// `onBack = { stage = Stage.SelectSchool }`), 不弹错误提示(安卓同
+    /// 路径没有产出任何 `errorMsg`)。
     fn apply_jw_login_outcome_action(
         &mut self,
         action: sleepy_app::jw_login::outcome::JwLoginOutcomeAction,
     ) {
         use sleepy_app::jw_login::outcome::JwLoginOutcomeAction;
         match action {
-            JwLoginOutcomeAction::ShowErrorAndReturnToSchoolSelect { message } => {
-                self.jw_login_open_error = Some(message);
-                self.return_to_school_select();
-            }
             JwLoginOutcomeAction::ReturnToSchoolSelectSilently => {
                 self.return_to_school_select();
             }
@@ -4008,8 +5971,27 @@ impl ShellApp {
         use sleepy_app::screens::import::preview_chain::build_import_preview_from_capture;
         self.subpages.clear();
         self.host.session_mut().select(Tab::Manage);
-        self.push_import_entry(false);
+        // 更新已有课表修复: `push_import_entry`(经 `open_import_shell`)
+        // 恒把目标表清 0 并把 `import_from_jw_activity` 复位 false——这对
+        // 手动粘贴新建导入是对的, 但 `start_jw_update` 注入的目标表编号
+        // 和来源标记在这条教务直连登录路径上要原样带过壳重建, 否则
+        // "更新已有课表"落回新建(对位安卓 `JwImportActivity`
+        // `targetTableId` 大于 0 直接进预览更新, 否则进确认页新建)。
+        let jw_update_target = self.import_target_table_id;
+        let was_from_jw_activity = self.import_from_jw_activity;
+        self.begin_import_session(false, jw_update_target);
+        self.import_from_jw_activity = was_from_jw_activity;
         self.import_school = Some(capture.school.clone());
+        // jw-shsmu-rebase 批: 对位 :894-896/:969-979——落在 `begin_import_session`
+        // 清空快照之后, 才按本次抓取写入, 否则会被同一调用里的壳重建清掉。
+        // 只有 shsmu 按日期排课且已绑定第一周的抓取才有 `dated_origin`,
+        // 其余协议/未绑定恒 `None`。
+        self.jw_dated_rebase_state = capture.dated_origin.clone().map(|origin| {
+            sleepy_app::screens::import::dated_rebase::JwDatedRebaseState {
+                origin,
+                courses: capture.courses.clone(),
+            }
+        });
         let target = self.import_target_table_id;
         let outcome = build_import_preview_from_capture(capture);
         self.dispatch_preview_outcome(outcome, target);
@@ -4021,7 +6003,13 @@ impl ShellApp {
     /// 落点相同)。「仍要尝试」(:1334-1340, 仅 may_try 时可能产生)=
     /// 复用 `login_shell_config_for` 直接装配登录窗口配置, 走与准入通过
     /// 相同的开窗请求, 不经 `decide_school_select_outcome` 重新判定。
-    fn paint_jw_catalog_notice(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    fn paint_jw_catalog_notice(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
         let Some(notice) = self.jw_catalog_notice.as_ref() else {
             return;
         };
@@ -4032,6 +6020,9 @@ impl ShellApp {
         let action = sleepy_app::render::jw_catalog_notice::show_jw_catalog_notice(
             ui.ctx(),
             scheme,
+            ui_style,
+            dark,
+            self.glass_tier,
             &school_name,
             message_key,
             may_try,
@@ -4084,13 +6075,175 @@ impl ShellApp {
         }
     }
 
-    /// M-071 批次 0: 登录子页「导入此页」入口(对位安卓 `CaptureBar`/
-    /// `onCapturePage`)唯一生产调用点——点击时生成一个新的 `capture_id`
-    /// (对位安卓 `UUID.randomUUID()`, 每次点击都是新编号), 调
-    /// `LoginHost::request_capture` 一次; 抓取进行中(`host.is_capturing()`)
-    /// 不重复触发, 按钮在绘制层已置灰, 这里再加一道同口径判断防止测试之外
-    /// 的意外重入。窗口已随 `host.into_result()` 关闭(`jw_login_host` 为
-    /// `None`)时本方法是 no-op, 不会在选校页等其他子页画出这个入口。
+    /// M-071 批次 0 + jw-capture-behavior 批: 登录子页「导入此页」入口
+    /// (对位安卓 `CaptureBar`/`onCapturePage`)唯一生产调用点——点击时
+    /// 生成一个新的 `capture_id`(对位安卓 `UUID.randomUUID()`, 每次点击
+    /// 都是新编号), 调 `LoginHost::request_capture` 一次。对齐安卓
+    /// :848: 不再因"抓取进行中"而跳过, 每次点击都真的发起一次新抓取
+    /// (旧一代由 `JwFetchBudget`/`JwFetchSession` 自然失效, 不在这里拦)。
+    /// 第二行导航提示按 `LoginHost::capture_nav_hint_key` 取键; 点击时按
+    /// `LoginHost::should_announce_fetching`(对位 :601-620, 分享链接分支
+    /// 不弹)决定是否把 `jw_fetching` 推进既有提示条通道
+    /// (`show_import_message`)。窗口已随 `host.into_result()` 关闭
+    /// (`jw_login_host` 为 `None`)时本方法是 no-op, 不会在选校页等其他
+    /// 子页画出这个入口。
+    /// jw-login-toolbar 批新增: 登录页顶部工具条绘制 + 动作消费唯一入口
+    /// (对位安卓 `JwImportGlassToolbar`/非玻璃 `TopAppBar` 五个回调
+    /// `onBack`/`onEditOrSubmit`+`onSubmit`/`onChooseAdapter`/`onToggleUa`/
+    /// `onRefresh`)。窗口已关闭(`jw_login_host` 为 `None`)时是 no-op。
+    fn paint_jw_login_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        rect: egui::Rect,
+        glass: bool,
+        glass_progress: f32,
+        effective_collapsed: bool,
+    ) {
+        let locale = self.repo.prefs().get_language();
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return;
+        };
+        let current_url = host.current_url().to_string();
+        let school_name = host.school_name().to_string();
+        let show_adapter = host.has_multiple_sg_adapters();
+        let desktop_ua = host.desktop_ua();
+        let mut state = sleepy_app::render::jw_login_toolbar::JwLoginToolbarState {
+            current_url: &current_url,
+            school_name: &school_name,
+            url_draft: &mut self.jw_login_url_draft,
+            editing_url: self.jw_login_editing_url,
+            show_adapter,
+            desktop_ua,
+        };
+        // feat/jw-login-glass-collapse: 玻璃主题改走新文件的可折叠
+        // 两行布局(`jw_login_glass_toolbar`), 普通主题沿用既有一行
+        // 布局(`jw_login_toolbar`)原样不动——两者返回同一个
+        // `JwLoginToolbarAction`, 下面的 `match` 统一消费。
+        let action = if glass {
+            // feat/jw-login-glass-animation: `glass_progress`/
+            // `effective_collapsed` 由调用方(`Subpage::JwWebViewLogin`
+            // 绘制点)算好传入, 本方法不再自己重新推进弹簧或重算——弹簧
+            // 每帧只能 `advance` 一次, 这里如果重算就等于用同一个
+            // `dt` 把弹簧又走了一遍。
+            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar(
+                ui,
+                scheme,
+                &locale,
+                rect,
+                glass_progress,
+                effective_collapsed,
+                &mut state,
+            )
+        } else {
+            sleepy_app::render::jw_login_toolbar::paint_jw_login_toolbar(
+                ui, scheme, &locale, rect, glass, &mut state,
+            )
+        };
+        use sleepy_app::render::jw_login_toolbar::JwLoginToolbarAction;
+        match action {
+            JwLoginToolbarAction::None => {}
+            // 对位 :511/:455-458: 编辑态只退出编辑, 非编辑态才取消抓取
+            // 并关闭登录页(复用既有的"离开登录页"收口路径, 与用户点
+            // 子页返回键同一处理, 不在这里重复 `host.close()`)。
+            // 审查条目 10: 对位安卓 :1489-1497 弹窗 onDismissRequest
+            // (只关弹窗不退出页面)先于 :511 工具条返回键自身的两级
+            // (`editingUrl`/`onBack`)——桌面的登录错误弹窗
+            // (`jw_login_open_error`)画在普通 `egui::Area` 里, 不像
+            // 安卓原生 Dialog 那样自动吞掉背后工具条的点击, 必须显式
+            // 判一次, 否则会直接弹栈退出登录、把弹窗甩在半空(审查条目
+            // 10 原始缺陷)。
+            JwLoginToolbarAction::Back => {
+                if self.jw_login_open_error.is_some() {
+                    self.jw_login_open_error = None;
+                } else if self.jw_login_editing_url {
+                    self.jw_login_editing_url = false;
+                    host.set_editing_url(false);
+                } else {
+                    host.cancel_capture();
+                    self.close_subpage();
+                }
+            }
+            // 对位 :526-529: 草稿初值 = 当前网页地址, 置编辑态真。
+            JwLoginToolbarAction::StartEditingUrl => {
+                self.jw_login_url_draft = current_url;
+                self.jw_login_editing_url = true;
+                host.set_editing_url(true);
+            }
+            // 对位 :434-451 `submitUrl`: 校验走既有纯函数
+            // `config::normalize_submitted_url`, 失败按安卓同款提示
+            // (`jw_url_invalid`)留在编辑态里重试; 成功先退出编辑态再
+            // 导航(次序与安卓一致, :449-451)。
+            JwLoginToolbarAction::SubmitUrl => {
+                use sleepy_app::jw_login::config::{normalize_submitted_url, UrlSubmission};
+                match normalize_submitted_url(&self.jw_login_url_draft) {
+                    UrlSubmission::Empty => {}
+                    UrlSubmission::Invalid => {
+                        self.show_import_message(
+                            sleepy_app::render::strings::resolve_string_locale(
+                                "jw_url_invalid",
+                                &locale,
+                            ),
+                        );
+                    }
+                    UrlSubmission::Navigate(normalized) => {
+                        self.jw_login_editing_url = false;
+                        host.set_editing_url(false);
+                        host.submit_url(&normalized);
+                    }
+                }
+            }
+            JwLoginToolbarAction::ChooseAdapter => {
+                host.open_adapter_dialog();
+            }
+            // 需要窗口句柄(`frame`)才能重建, 这里只排队, 真正的重建在
+            // `consume_pending_toggle_ua`(下一帧 `ui()` 里有 `frame`
+            // 的地方)完成。
+            JwLoginToolbarAction::ToggleUa => {
+                self.jw_login_pending_toggle_ua = true;
+            }
+            JwLoginToolbarAction::Refresh => {
+                host.refresh();
+            }
+            // feat/jw-login-glass-collapse: 对位安卓 :558 `onClick = {
+            // collapsed = !effectiveCollapsed }`——只有玻璃主题会产出
+            // 这个动作(普通主题没有折叠按钮, `paint_jw_login_toolbar`
+            // 恒不返回它), 用同一个纯函数 `toggle_collapsed` 更新字段,
+            // 编辑网址时 `effective_collapsed` 恒为 `false`, 点击会把
+            // `jw_login_toolbar_collapsed` 设为 `true`(对位同一注释的
+            // "并非对 collapsed 自身取反"行为)。
+            JwLoginToolbarAction::ToggleCollapsed => {
+                self.jw_login_toolbar_collapsed =
+                    sleepy_app::render::jw_glass_toolbar_motion::toggle_collapsed(
+                        self.jw_login_toolbar_collapsed,
+                        self.jw_login_editing_url,
+                    );
+            }
+        }
+    }
+
+    /// `JwLoginToolbarAction::ToggleUa` 排队请求的消费点——与
+    /// `consume_pending_login_open` 同一惯例, 在 `ui()` 里紧随其后调用,
+    /// 此处才有 `frame`(窗口句柄)可用。失败(重建期间 wry 报错)落既有
+    /// `jw_login_open_error` 提示槽位, 不 panic, 登录页原地保留(网页
+    /// 可能暂时缺失, 用户可以再次点返回/重试)。
+    fn consume_pending_toggle_ua(&mut self, frame: &mut eframe::Frame) {
+        if !self.jw_login_pending_toggle_ua {
+            return;
+        }
+        self.jw_login_pending_toggle_ua = false;
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return;
+        };
+        if let Err(err) = host.toggle_desktop_ua(&*frame) {
+            self.jw_login_open_error =
+                Some(sleepy_app::jw_login::open_request::open_failure_message(
+                    &err,
+                    &self.repo.prefs().get_language(),
+                ));
+        }
+    }
+
     fn paint_jw_import_capture_bar(
         &mut self,
         ui: &mut egui::Ui,
@@ -4101,14 +6254,34 @@ impl ShellApp {
         let Some(host) = self.jw_login_host.as_mut() else {
             return;
         };
-        let capturing = host.is_capturing();
+        let nav_hint_key = host.capture_nav_hint_key();
         let action = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar(
-            ui, scheme, &locale, capturing, glass,
+            ui,
+            scheme,
+            &locale,
+            nav_hint_key,
+            glass,
         );
         use sleepy_app::render::jw_import_capture_bar::JwImportCaptureBarAction;
-        if action == JwImportCaptureBarAction::Capture && !capturing {
+        if action == JwImportCaptureBarAction::Capture {
+            let should_announce = host.should_announce_fetching();
             let capture_id = uuid::Uuid::new_v4().to_string();
-            let _ = host.request_capture(&capture_id);
+            let _ = host.request_capture(&capture_id, &locale);
+            // jw-sg-asset 第 5 步: 同一页面重复点导入时, `request_capture`
+            // 内部(`request_sg_asset_capture`)会落一条重新加载提示到
+            // `take_notice` 一次性槽位——在"正在获取"提示之后取用并覆盖,
+            // 确保最终可见的是重新加载提示, 不被"正在获取"盖掉(对位
+            // 基线 :595-625 两条提示各自入队、后入队的最终可见)。
+            let notice = host.take_notice();
+            if should_announce {
+                self.show_import_message(sleepy_app::render::strings::resolve_string_locale(
+                    "jw_fetching",
+                    &locale,
+                ));
+            }
+            if let Some(notice) = notice {
+                self.show_import_message(notice);
+            }
         }
     }
 
@@ -4176,10 +6349,112 @@ impl ShellApp {
         true
     }
 
+    /// 审查条目 10: 登录页自己的 `jw_login_open_error` 弹窗 Esc 优先级
+    /// (对位安卓 :1489-1497 同款 onDismissRequest 语义, 但服务另一个
+    /// 弹窗——教务 Activity 内还有一条独立的 ImportEntry 入口错误弹窗,
+    /// 由上面的 `dismiss_jw_error_dialog_on_back` 另行处理, 两条弹窗
+    /// 互不干扰)。登录错误在场时只清空消息, 不弹子页; 返回 `false`
+    /// 交下一优先级(退出网址编辑)。
+    fn dismiss_jw_login_open_error_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin)
+            || self.jw_login_open_error.is_none()
+        {
+            return false;
+        }
+        self.jw_login_open_error = None;
+        true
+    }
+
+    /// 审查条目 10: 登录页"退出网址编辑"的 Esc 优先级(对位安卓系统
+    /// 返回 BackHandler :454-457 与工具条返回键 :511 共用的同一行为:
+    /// `editingUrl = false` 后立即停住, 不再往下走取消抓取/网页历史/
+    /// 退出登录任何一步)。在场时只退出编辑态, 不弹子页; 返回 `false`
+    /// 交下一优先级。
+    fn exit_jw_login_url_edit_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin) || !self.jw_login_editing_url {
+            return false;
+        }
+        self.jw_login_editing_url = false;
+        if let Some(host) = self.jw_login_host.as_mut() {
+            host.set_editing_url(false);
+        }
+        true
+    }
+
+    /// 审查条目 10: 登录页系统返回键专属的网页历史回退一级(对位安卓
+    /// :504-513 `BackHandler` 在不编辑、没有弹窗时的分支: `cancelCapture()`
+    /// 之后 `webViewRef?.let { wv -> if (wv.canGoBack()) wv.goBack() else
+    /// onBack() } ?: onBack()`)。工具条返回键没有这一级(对位 :511 一行
+    /// 只有 `editingUrl`/`onBack` 两级, 见 `JwLoginToolbarAction::Back`
+    /// 的处理, 不调用本方法), 因此只在 Esc 优先级链里调用。退回成功
+    /// (页面仍停在登录页)返回 `true`; 没有历史可退或宿主不存在时返回
+    /// `false`, 交最后一级(`handle_subpage_esc` 弹栈退出登录回选校页,
+    /// `cancelCapture()` 已经在本方法里做过, 不会漏掉)。
+    fn go_back_in_jw_login_web_history_on_esc(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin) {
+            return false;
+        }
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return false;
+        };
+        host.cancel_capture();
+        host.go_back_in_web_history()
+    }
+
+    /// u13-draft 续: 格式详情弹窗绘制 + 动作消费(ShellApp.import_format_detail
+    /// 有值时画, Close = 清槽, 不影响导入页/子页栈)。
+    fn paint_format_help_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(format) = self.import_format_detail else {
+            return;
+        };
+        let locale = self.repo.prefs().get_language();
+        let ui_style = self.repo.prefs().get_ui_style();
+        let glass = ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass;
+        let action = sleepy_app::render::import::show_format_help_dialog(
+            ui.ctx(),
+            scheme,
+            format,
+            glass,
+            &locale,
+        );
+        if action.is_some() {
+            self.import_format_detail = None;
+        }
+    }
+
+    /// 格式详情弹窗返回键在场判定: 导入入口子页在顶 + 弹窗槽非空。
+    fn format_help_dialog_visible(&self) -> bool {
+        self.subpages.last() == Some(&Subpage::ImportEntry) && self.import_format_detail.is_some()
+    }
+
+    /// FormatDetailDialog 返回键(:1385 onDismissRequest): 弹窗在场时 Esc
+    /// 只清槽关弹窗, 不下穿到子页返回链; 返回 false 交由后续分支处理。
+    fn dismiss_format_help_dialog_on_back(&mut self) -> bool {
+        if !self.format_help_dialog_visible() {
+            return false;
+        }
+        self.import_format_detail = None;
+        true
+    }
+
     /// u11r 弹窗分发(:598-764): 纯作息命名框 → 新建确认框 → 加课冲突框;
     /// pendingSelection 勾选界面独立于 preview。桌面经典形态 Area+Frame,
     /// 玻璃光学分支归 CI(与复制弹窗同款折算)。
-    fn paint_import_dialogs(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    fn paint_import_dialogs(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        if self.import_existing_tables_open {
+            self.paint_existing_tables_dialog(ui.ctx());
+            return;
+        }
+        if self.pending_jw_update_confirm.is_some() {
+            self.paint_jw_update_confirm_dialog(ui, scheme, ui_style, dark);
+            return;
+        }
         if self.pending_selection_preview.is_some() {
             self.paint_selection_sheet(ui, scheme);
             return;
@@ -4196,6 +6471,263 @@ impl ShellApp {
         } else {
             self.paint_conflict_preview(ui, scheme, &preview);
         }
+    }
+
+    /// 教务更新确认弹窗(对位 `JwImportActivity.kt:760-790`): 画
+    /// `render::jw_update_confirm::show_jw_update_confirm`, 确认/取消/
+    /// 点外部分别落到 `handle_jw_update_confirm`/`handle_jw_update_cancel`。
+    fn paint_jw_update_confirm_dialog(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        let Some(pending) = self.pending_jw_update_confirm.as_ref() else {
+            return;
+        };
+        let diff = pending.diff.clone();
+        let is_applying = pending.is_applying;
+        let locale = self.repo.prefs().get_language();
+        let action = sleepy_app::render::jw_update_confirm::show_jw_update_confirm(
+            ui.ctx(),
+            scheme,
+            ui_style,
+            dark,
+            self.glass_tier,
+            &diff,
+            is_applying,
+            &locale,
+        );
+        use sleepy_app::render::jw_update_confirm::JwUpdateConfirmAction;
+        match action {
+            JwUpdateConfirmAction::None => {}
+            JwUpdateConfirmAction::Confirmed => self.handle_jw_update_confirm(),
+            JwUpdateConfirmAction::Cancelled => self.handle_jw_update_cancel(),
+        }
+    }
+
+    /// 确认更新(对位 :789-790 `onConfirm` → `updateImportedCourses`):
+    /// 落库成功清会话并走既有导入成功收尾; 失败保留原数据和
+    /// `pending_jw_update_confirm`, 把 `is_applying` 复位为 `false`
+    /// 让确认弹窗继续显示, 可以再次点击确认重试或点击取消(对位
+    /// `JwImportActivity.kt:778-781` 失败分支, 不收弹窗), 同时弹
+    /// `jw_parse_failed`(与 `fail_shsmu_capture_bind` 同一条既有错误
+    /// 提示路径, 不另造一条)。
+    fn handle_jw_update_confirm(&mut self) {
+        let Some(pending) = self.pending_jw_update_confirm.clone() else {
+            return;
+        };
+        let has_changes = !pending.diff.added.is_empty()
+            || !pending.diff.changed.is_empty()
+            || !pending.diff.removed.is_empty();
+        if pending.is_applying || !has_changes {
+            return;
+        }
+        if let Some(p) = self.pending_jw_update_confirm.as_mut() {
+            p.is_applying = true;
+        }
+        let today = self.data_now().date();
+        match sleepy_jw::pipeline::preview::update_imported_courses(
+            &mut self.repo,
+            pending.table_id,
+            &pending.diff.merged,
+            &pending.time_json,
+            today,
+        ) {
+            Ok(()) => {
+                self.pending_jw_update_confirm = None;
+                self.clear_jw_update_session();
+                self.repo.notify_data_changed();
+                self.finish_import_success();
+            }
+            Err(msg) => {
+                if let Some(p) = self.pending_jw_update_confirm.as_mut() {
+                    p.is_applying = false;
+                }
+                self.jw_login_open_error =
+                    Some(resolve_string("jw_parse_failed").replace("%1$s", &msg));
+            }
+        }
+    }
+
+    /// 取消更新(对位 `dismissButton`/`onDismissRequest`): 清会话态,
+    /// 不写库, 原课表数据不变。
+    fn handle_jw_update_cancel(&mut self) {
+        self.pending_jw_update_confirm = None;
+        self.clear_jw_update_session();
+    }
+
+    /// ExistingTables 入口行点击(ImportSheet.kt:400-406 onClick): 打开弹窗。
+    pub(crate) fn open_existing_tables_dialog(&mut self) {
+        self.import_existing_tables_open = true;
+    }
+
+    /// File 入口行点击(ImportSheet.kt:512-520 onClick): 后台线程打开选择
+    /// 窗口(真实弹窗/测试假现由 `import_file_picker` 决定), 结果走 mpsc
+    /// 回帧泵; 重复点击(已有未完成选择)直接忽略, 不重开第二个窗口。
+    /// 线程发完结果后调用 `ctx.request_repaint()`
+    /// 唤醒界面(否则 egui 在无输入事件时不会主动再画下一帧, 选择完成后
+    /// 会停在加载态直到用户移动鼠标)。
+    pub(crate) fn open_import_file_picker(&mut self, ctx: &egui::Context) {
+        if self.import_file_pick_rx.is_some() {
+            return;
+        }
+        let picker = self.import_file_picker.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(picker.pick_file());
+            ctx.request_repaint();
+        });
+        self.import_file_pick_rx = Some(rx);
+        if let Some(state) = self.import_state.as_mut() {
+            state.set_loading(true);
+        }
+    }
+
+    /// 帧泵: 选择窗口后台结果到达即消费并清管道(对位 `drain_update_check`
+    /// 同款折算)。取消/未选中(`Ok(None)`)与线程异常断开都原状恢复、不报错
+    /// (:263-264 `uri?.let` 对 null 直接跳过)。
+    pub(crate) fn pump_import_file_pick(&mut self) {
+        let Some(rx) = &self.import_file_pick_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Some(path)) => {
+                self.import_file_pick_rx = None;
+                self.handle_import_file_picked(path);
+            }
+            Ok(None) => {
+                self.import_file_pick_rx = None;
+                if let Some(state) = self.import_state.as_mut() {
+                    state.set_loading(false);
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.import_file_pick_rx = None;
+                if let Some(state) = self.import_state.as_mut() {
+                    state.set_loading(false);
+                }
+            }
+        }
+    }
+
+    /// 选中文件(:264-278): UTF-8 读取(坏字节替换而非失败, 对位
+    /// `bufferedReader` 默认 UTF-8 宽容解码), 交同一
+    /// `buildImportPreview`/`acceptPreview` 入口(:276, 与粘贴解析复用
+    /// `run_import_parse` 单点)。读取失败按 read_failed 文案报错, 保持
+    /// 页面不收(:279-282 catch 不关对话, 预览弹窗仅在有 preview 态时出现)。
+    fn handle_import_file_picked(&mut self, path: std::path::PathBuf) {
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                self.import_text = String::from_utf8_lossy(&bytes).into_owned();
+                if let Some(transport) = self.import_transport.clone() {
+                    self.run_import_parse(&transport);
+                } else if let Some(state) = self.import_state.as_mut() {
+                    state.set_loading(false);
+                    // desktop_new (修复轮 1 F4) 同一报错面: reqwest client
+                    // 构造失败, 与 ParseText 分支复用同一条文案, 不新造一条。
+                    state.report_error(
+                        sleepy_app::screens::import::entry::ImportError::ReadFailed,
+                        "网络客户端初始化失败",
+                    );
+                }
+            }
+            Err(e) => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.set_loading(false);
+                    state.report_error(
+                        sleepy_app::screens::import::entry::ImportError::ReadFailed,
+                        &e.to_string(),
+                    );
+                }
+            }
+        }
+    }
+
+    /// ExistingTables 弹窗绘制与动作分发(:766-826)。
+    fn paint_existing_tables_dialog(&mut self, ctx: &egui::Context) {
+        let target = self.import_target_table_id;
+        let sources: Vec<(i64, String)> = self
+            .repo
+            .get_all_tables()
+            .into_iter()
+            .filter(|t| t.id != target)
+            .map(|t| (t.id, t.name))
+            .collect();
+        use sleepy_app::render::import::ExistingTablesDialogAction;
+        match sleepy_app::render::import::show_existing_tables_dialog(ctx, &sources) {
+            ExistingTablesDialogAction::None => {}
+            ExistingTablesDialogAction::Cancel => {
+                self.import_existing_tables_open = false;
+            }
+            ExistingTablesDialogAction::Selected(source_id) => {
+                self.handle_existing_table_selected(source_id);
+            }
+        }
+    }
+
+    /// 选中某张现有课表(:784-821): 读表+生效作息(hydratedWith)+全部课程;
+    /// 空课程报 import_content_empty 且弹窗不关; 非空走与粘贴解析相同的
+    /// buildImportPreview/acceptPreview 入口(groupIdsAuthoritative=true,
+    /// 分组编号按原样保留); 读表失败按 read_failed 文案报错, 弹窗同样不关
+    /// (对位 :816-817 catch 分支不收 showExistingTables)。
+    fn handle_existing_table_selected(&mut self, source_id: i64) {
+        let target = self.import_target_table_id;
+        let Some(table) = self.repo.get_table(source_id) else {
+            if let Some(state) = self.import_state.as_mut() {
+                state.report_error(
+                    sleepy_app::screens::import::entry::ImportError::ReadFailed,
+                    &resolve_string("manage_no_table"),
+                );
+            }
+            return;
+        };
+        let bound = sleepy_jw::pipeline::preview::effective_period_table(&mut self.repo, source_id);
+        let today = self.data_now().date();
+        let effective =
+            sleepy_jw::pipeline::import_policy::hydrated_with(&table, bound.as_ref(), today);
+        let courses = self.repo.get_courses(source_id);
+        if courses.is_empty() {
+            if let Some(state) = self.import_state.as_mut() {
+                state.report_error(
+                    sleepy_app::screens::import::entry::ImportError::ContentEmpty,
+                    "",
+                );
+            }
+            return;
+        }
+        let parsed = sleepy_core::format::native_parser::ParseResult {
+            table_name: effective.name,
+            start_date: effective.start_date,
+            courses,
+            time_json: effective.time_json,
+            nodes_per_day: effective.nodes_per_day,
+            dropped_lines: Vec::new(),
+            warnings: Vec::new(),
+            max_week: effective.max_week,
+            group_ids_authoritative: true,
+            period_table: None,
+            import_source_json: String::new(),
+            combo_schedule_json: String::new(),
+            jw_school_source_json: String::new(),
+        };
+        self.dispatch_preview_outcome(
+            sleepy_app::screens::import::preview_chain::PreviewOutcome::Parsed(parsed),
+            target,
+        );
+        self.import_existing_tables_open = false;
+    }
+
+    /// 教务更新会话结束(确认成功或取消)的公共清理: 恢复
+    /// `import_target_table_id`/`import_from_jw_activity` 到非更新态,
+    /// 避免残留影响下一次导入分流(`dispatch_preview_outcome` 判据)。
+    fn clear_jw_update_session(&mut self) {
+        self.import_target_table_id = 0;
+        self.import_from_jw_activity = false;
+        self.import_parsed = None;
     }
 
     /// 纯作息命名框(:599-676): 标题/说明/名输入/撞名红字/确认(唯一名闸)。
@@ -4249,16 +6781,19 @@ impl ShellApp {
                                 TypeToken::BodyMedium,
                                 scheme.on_surface_variant,
                             );
-                            ui.label(resolve_string("period_table_name_label"));
-                            ui.add(egui::TextEdit::singleline(&mut self.pure_period_name));
-                            if taken {
-                                styled_label(
-                                    ui,
-                                    &resolve_string("period_table_name_taken"),
-                                    TypeToken::BodySmall,
-                                    scheme.error,
-                                );
-                            }
+                            let outlined_label = resolve_string("period_table_name_label");
+                            let taken_text = resolve_string("period_table_name_taken");
+                            sleepy_app::render::filled_text_field::filled_text_field(
+                                ui,
+                                scheme,
+                                &mut self.pure_period_name,
+                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                    label: Some(&outlined_label),
+                                    error: taken,
+                                    supporting_text: if taken { Some(&taken_text) } else { None },
+                                    ..Default::default()
+                                },
+                            );
                             ui.horizontal(|ui| {
                                 if ui
                                     .add_enabled(
@@ -4308,6 +6843,25 @@ impl ShellApp {
             .map(|s| !s.apply_allowed())
             .unwrap_or(false);
         let periods = self.repo.get_all_period_tables();
+        // JwImportActivity.kt:877-883: thuSkippedCount>0 时画在字段最上方
+        // 的 onErrorContainer/errorContainer 通栏; 本确认弹窗与冲突预览弹窗
+        // (paint_conflict_preview)共用同一条 thu_parser_warning 真源, 教务
+        // 来源(import_from_jw_activity)才取用, 文件导入不出现此通栏。
+        let is_jw_source = self.import_from_jw_activity;
+        let thu_banner = if is_jw_source {
+            let attempts: Vec<(&str, sleepy_jw::registry::ParserOutput)> = self
+                .import_parse_attempts
+                .iter()
+                .map(|(ty, out)| (ty.as_str(), out.clone()))
+                .collect();
+            sleepy_app::screens::import::thu_warning::thu_parser_warning(
+                self.import_effective_type.as_deref(),
+                &attempts,
+                &self.repo.prefs().get_language(),
+            )
+        } else {
+            None
+        };
         egui::Area::new(egui::Id::unique("import_confirm_dialog"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
@@ -4349,13 +6903,35 @@ impl ShellApp {
                                     );
                                 }
                             }
-                            for warning in &preview.parse_result.warnings {
-                                styled_label(
-                                    ui,
-                                    warning,
-                                    TypeToken::BodySmall,
-                                    scheme.on_surface_variant,
-                                );
+                            // :877-883 对位: 教务来源时通栏样式(error_container
+                            // 底、on_error_container 文字、四周 12 内边距、占满
+                            // 宽度); 文件导入保持原普通小字样式不变。
+                            if is_jw_source {
+                                if let Some(hint) = &thu_banner {
+                                    egui::Frame::new()
+                                        .fill(scheme.error_container)
+                                        .inner_margin(egui::Margin::same(12))
+                                        .show(ui, |ui| {
+                                            ui.colored_label(scheme.on_error_container, hint);
+                                        });
+                                }
+                                for warning in &preview.parse_result.warnings {
+                                    egui::Frame::new()
+                                        .fill(scheme.error_container)
+                                        .inner_margin(egui::Margin::same(12))
+                                        .show(ui, |ui| {
+                                            ui.colored_label(scheme.on_error_container, warning);
+                                        });
+                                }
+                            } else {
+                                for warning in &preview.parse_result.warnings {
+                                    styled_label(
+                                        ui,
+                                        warning,
+                                        TypeToken::BodySmall,
+                                        scheme.on_surface_variant,
+                                    );
+                                }
                             }
                             styled_label(
                                 ui,
@@ -4363,15 +6939,58 @@ impl ShellApp {
                                 TypeToken::BodyMedium,
                                 scheme.on_surface_variant,
                             );
-                            ui.label(resolve_string("import_table_name"));
-                            ui.add(egui::TextEdit::singleline(&mut self.confirmed_table_name));
-                            ui.label(resolve_string("import_week_start"));
-                            ui.add(egui::TextEdit::singleline(&mut self.confirmed_start_date));
+                            // JwImportActivity.kt:897-907 教务导入依次显示开始日期、总周数和课表名。
+                            // 文件导入先显示课表名，再显示开始日期。
+                            use sleepy_app::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
+                            let field = |ui: &mut egui::Ui, key: &str, value: &mut String| {
+                                filled_text_field(
+                                    ui,
+                                    scheme,
+                                    value,
+                                    FilledTextFieldOptions {
+                                        label: Some(&resolve_string(key)),
+                                        ..Default::default()
+                                    },
+                                );
+                            };
+                            if !is_jw_source {
+                                field(ui, "import_table_name", &mut self.confirmed_table_name);
+                            }
+                            field(ui, "import_week_start", &mut self.confirmed_start_date);
+                            if self.jw_dated_rebase_state.is_some() {
+                                // jw-shsmu-rebase 批: 对位 :894-896——有
+                                // `datedCourseOrigin` 时起始日期输入框下方的
+                                // 平移提示, 小号正文。
+                                styled_label(
+                                    ui,
+                                    &resolve_string("jw_dated_calendar_rebase_hint"),
+                                    TypeToken::BodySmall,
+                                    scheme.on_surface_variant,
+                                );
+                            }
+                            if is_jw_source {
+                                field(ui, "edit_table_max_week", &mut self.confirmed_weeks_text);
+                                field(ui, "import_table_name", &mut self.confirmed_table_name);
+                            }
                             if let Some(err) = &self.confirm_error {
                                 styled_label(ui, err, TypeToken::BodySmall, scheme.error);
                             }
+                            // 预留高度口径同 webdav_settings_dialog(标题在
+                            // 滚动区上方更远处, 但 item_spacing.y=12 的间距
+                            // 值不因中间插了表名/日期等输入而改变): Frame
+                            // inner_margin 上下 40 + 标题 TitleMedium 行高
+                            // 24 + 两条 item_spacing.y=12 共 24 + 底部
+                            // 确认/取消 按钮行默认 interact_size.y=20,
+                            // 合计 108。
+                            let scroll_limit = sleepy_app::render::scroll_limit::scroll_area_height_limit(
+                                320.0,
+                                ui.ctx().content_rect().height(),
+                                108.0,
+                            );
                             egui::ScrollArea::vertical()
-                                .max_height(320.0)
+                                .max_height(scroll_limit)
+                                .min_scrolled_height(scroll_limit)
+                                .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     ui.label(resolve_string("time_slot_rows"));
                                     for (index, row) in self.confirm_rows.iter_mut().enumerate() {
@@ -4383,8 +7002,28 @@ impl ShellApp {
                                                     1,
                                                 ),
                                             );
-                                            ui.add(egui::TextEdit::singleline(&mut row.start));
-                                            ui.add(egui::TextEdit::singleline(&mut row.end));
+                                            let start_label = resolve_string("start_label");
+                                            sleepy_app::render::filled_text_field::filled_text_field(
+                                                ui,
+                                                scheme,
+                                                &mut row.start,
+                                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                                    label: Some(&start_label),
+                                                    width: Some(96.0),
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            let end_label = resolve_string("end_label");
+                                            sleepy_app::render::filled_text_field::filled_text_field(
+                                                ui,
+                                                scheme,
+                                                &mut row.end,
+                                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
+                                                    label: Some(&end_label),
+                                                    width: Some(96.0),
+                                                    ..Default::default()
+                                                },
+                                            );
                                         });
                                     }
                                     // 第三 Tab 作息表选项(:1817-1823): null=未绑定。
@@ -4450,6 +7089,8 @@ impl ShellApp {
             self.handle_new_table_confirm();
         } else if dismiss {
             self.import_preview = None;
+            // jw-shsmu-rebase 批: 取消导入清快照, 避免影响下一次导入。
+            self.jw_dated_rebase_state = None;
         }
     }
 
@@ -4487,28 +7128,39 @@ impl ShellApp {
             &self.repo.prefs().get_language(),
         );
         let mut action = None;
-        egui::Area::new(egui::Id::unique("import_preview_dialog"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        // u13-draft 续: 裸 Area+Frame 换 egui::Modal(与
+        // show_format_help_dialog/jw_update_confirm 同款), 挡板点击/Esc
+        // 经 should_close() 归并到既有 Cancel 分支, 正在导入时
+        // preview_dialog_state.dismiss() 吞掉、弹窗保留, 行为不变。
+        let window_width = ui.ctx().content_rect().width();
+        let dialog_width = (window_width - 48.0).clamp(280.0, 560.0);
+        let content_width = (dialog_width - 48.0).max(0.0);
+        let frame = egui::Frame::new()
+            .fill(scheme.surface_container_high)
+            .corner_radius(sleepy_app::theme::shape::corner_radius(
+                sleepy_app::theme::shape::ShapeToken::ExtraLarge,
+            ))
+            .inner_margin(egui::Margin::same(24));
+        let modal_response = egui::Modal::new(egui::Id::unique("import_preview_dialog"))
+            .frame(frame)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        action = sleepy_app::render::import::show_import_preview(
-                            ui,
-                            scheme,
-                            preview,
-                            &mut self.preview_dialog_state,
-                            &target_name,
-                            parser_warning.as_deref(),
-                            // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
-                            // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
-                            // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
-                            self.import_from_jw_activity,
-                        );
-                    });
+                ui.set_width(content_width);
+                action = sleepy_app::render::import::show_import_preview(
+                    ui,
+                    scheme,
+                    preview,
+                    &mut self.preview_dialog_state,
+                    &target_name,
+                    parser_warning.as_deref(),
+                    // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
+                    // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
+                    // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
+                    self.import_from_jw_activity,
+                );
             });
+        if action.is_none() && modal_response.should_close() {
+            action = Some(sleepy_app::render::import::PreviewPaintAction::Cancel);
+        }
         match action {
             Some(PreviewPaintAction::Apply {
                 backup_original,
@@ -4719,130 +7371,477 @@ impl ShellApp {
         self.import_parse_attempts = attempts;
     }
 
-    /// CourseSelectionSheet(:92-260): 全屏勾选界面 — 标题/计数/全选开关/
-    /// 确认(非空才可点)/逐组复选卡。默认全选; 组序 CASE_INSENSITIVE 单点。
+    /// CourseSelectionSheet(:92-250): 全屏模态勾选界面(Dialog
+    /// usePlatformDefaultWidth=false + Scaffold.fillMaxSize)。顶栏 64dp 固定
+    /// (返回键 48dp 热区 + 标题/计数列 + 全选开关/确认两个文字按钮); 列表区
+    /// 占满顶栏以下全部高度, 逐组勾选卡(48dp 勾选热区 + 课程名/教师/教室/
+    /// 课节数文字列)。
     fn paint_selection_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        const TOPBAR_HEIGHT: f32 = 64.0;
+        const BACK_BTN_SIZE: f32 = 48.0;
+        const BACK_ICON_SIZE: f32 = 24.0;
+        // 返回键左侧留白, 与 render/subpage_shell.rs 的 NAV_ICON_LEADING_PAD_DP 同值。
+        const NAV_ICON_LEADING_PAD: f32 = 4.0;
+        const NAV_TITLE_GAP: f32 = 16.0;
+        const TITLE_ACTIONS_GAP: f32 = 8.0;
+        const ACTION_BTN_HEIGHT: f32 = 40.0;
+        const ACTION_BTN_HPAD: f32 = 12.0;
+        // 安卓 actions 行两个文字按钮之间没有间距(:118-157)。
+        const ACTION_BTN_GAP: f32 = 0.0;
+        const BAR_TRAILING_PAD: f32 = 4.0;
+        const CHECKBOX_HIT: f32 = 48.0;
+        const CHECKBOX_BOX: f32 = 18.0;
+        const CARD_INNER_LEFT: i8 = 4;
+        const CARD_INNER_RIGHT: i8 = 16;
+        const CARD_INNER_V: i8 = 12;
+        const LIST_SIDE_PAD: f32 = 16.0;
+        const LIST_TOP_PAD: f32 = 8.0;
+        const LIST_BOTTOM_PAD: f32 = 24.0;
+        const CARD_GAP: f32 = 12.0;
+        // 卡片内文字列的纵向行距(课程名/教师/教室/课节数各行之间)。
+        const TEXT_ROW_SPACING: f32 = 4.0;
+
         let mut confirm = false;
         let mut dismiss = false;
         let mut toggle_all = false;
         let total = self.selection_groups.len();
         let selected_count = self.selection_selected.len();
-        let all_selected = selected_count == total;
-        egui::Area::new(egui::Id::unique("import_selection_sheet"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        let all_selected = total > 0 && selected_count == total;
+        let glass = self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+        let card_corner = if glass { 26.0 } else { 16.0 };
+
+        let content_size = ui.ctx().content_rect().size();
+        let modal_frame = egui::Frame::new()
+            .fill(scheme.background)
+            .corner_radius(0.0)
+            .inner_margin(egui::Margin::ZERO);
+        let modal = egui::Modal::new(egui::Id::unique("import_selection_sheet"))
+            .frame(modal_frame)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.background)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
+                ui.set_min_size(content_size);
+                ui.set_max_size(content_size);
+
+                // 顶栏: 固定 64dp, 不随列表滚动, 底色 background(:103-166)。
+                let origin = ui.cursor().min;
+                let bar_rect =
+                    egui::Rect::from_min_size(origin, egui::vec2(content_size.x, TOPBAR_HEIGHT));
+                ui.painter()
+                    .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
+
+                // 返回键: 48dp 见方整块可点, 左侧留白 4, 经典 OUTLINED / 玻璃 ROUNDED。
+                let back_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        bar_rect.min.x + NAV_ICON_LEADING_PAD,
+                        bar_rect.center().y - BACK_BTN_SIZE * 0.5,
+                    ),
+                    egui::vec2(BACK_BTN_SIZE, BACK_BTN_SIZE),
+                );
+                let back_response =
+                    ui.interact(back_rect, egui::Id::unique("selection_back"), egui::Sense::click());
+                back_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
+                });
+                if back_response.clicked() {
+                    dismiss = true;
+                }
+                let back_icon: &sleepy_app::render::icons::Icon = if glass {
+                    &sleepy_app::render::icons::ARROW_BACK_ROUNDED
+                } else {
+                    &sleepy_app::render::icons::ARROW_BACK_OUTLINED
+                };
+                let back_icon_rect =
+                    egui::Rect::from_center_size(back_rect.center(), egui::vec2(BACK_ICON_SIZE, BACK_ICON_SIZE));
+                sleepy_app::render::icons::paint_icon(
+                    ui.painter(),
+                    back_icon,
+                    back_icon_rect,
+                    scheme.on_background,
+                );
+
+                // 右侧两个文字按钮: 先全选/取消全选, 再确认导入; 先量宽度,
+                // 余下宽度才给标题列(:118-157)。
+                let confirm_label = resolve_string("import_confirm");
+                let toggle_label = if all_selected {
+                    resolve_string("select_courses_none")
+                } else {
+                    resolve_string("select_courses_all")
+                };
+                let measure = |ui: &egui::Ui, text: &str| -> f32 {
+                    let format = text_format(TypeToken::LabelLarge);
+                    ui.painter()
+                        .layout_job(egui::text::LayoutJob::single_section(
+                            text.to_owned(),
+                            format,
+                        ))
+                        .size()
+                        .x
+                };
+                let confirm_w = measure(ui, &confirm_label) + 2.0 * ACTION_BTN_HPAD;
+                let toggle_w = measure(ui, &toggle_label) + 2.0 * ACTION_BTN_HPAD;
+                let confirm_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        bar_rect.max.x - BAR_TRAILING_PAD - confirm_w,
+                        bar_rect.center().y - ACTION_BTN_HEIGHT * 0.5,
+                    ),
+                    egui::vec2(confirm_w, ACTION_BTN_HEIGHT),
+                );
+                let toggle_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        confirm_rect.min.x - ACTION_BTN_GAP - toggle_w,
+                        bar_rect.center().y - ACTION_BTN_HEIGHT * 0.5,
+                    ),
+                    egui::vec2(toggle_w, ACTION_BTN_HEIGHT),
+                );
+
+                let confirm_enabled = selected_count > 0;
+                let confirm_response = ui.interact(
+                    confirm_rect,
+                    egui::Id::unique("selection_confirm"),
+                    if confirm_enabled {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                confirm_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, confirm_enabled, &confirm_label)
+                });
+                if confirm_response.clicked() {
+                    confirm = true;
+                }
+                let confirm_color = if confirm_enabled {
+                    scheme.primary
+                } else {
+                    sleepy_app::render::theme::with_alpha(scheme.on_surface, 0.38)
+                };
+                paint_action_button_label(ui, &confirm_label, confirm_rect, confirm_color);
+
+                let toggle_response =
+                    ui.interact(toggle_rect, egui::Id::unique("selection_toggle_all"), egui::Sense::click());
+                toggle_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, &toggle_label)
+                });
+                if toggle_response.clicked() {
+                    toggle_all = true;
+                }
+                paint_action_button_label(ui, &toggle_label, toggle_rect, scheme.primary);
+
+                // 标题列: 占满返回键与两个按钮之间的余下宽度, 过窄则截断; 两行
+                // 合起来的总高用 line_height(TypeToken) 现算, 在 64dp 顶栏里
+                // 垂直居中, 不再贴顶边、不用固定数字。
+                let title_left = back_rect.max.x + NAV_TITLE_GAP;
+                let title_right = toggle_rect.min.x - TITLE_ACTIONS_GAP;
+                let title_line_h = sleepy_app::theme::type_scale::line_height(TypeToken::TitleLarge);
+                let count_line_h = sleepy_app::theme::type_scale::line_height(TypeToken::LabelSmall);
+                let title_block_h = title_line_h + count_line_h;
+                let title_top = bar_rect.center().y - title_block_h * 0.5;
+                let title_rect = egui::Rect::from_min_size(
+                    egui::pos2(bar_rect.min.x.max(title_left), title_top),
+                    egui::vec2((title_right - title_left).max(0.0), title_block_h),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(title_rect), |ui| {
+                    ui.set_width(title_rect.width());
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut title_fmt = text_format(TypeToken::TitleLarge);
+                        title_fmt.color = scheme.on_background;
+                        ui.add(
+                            egui::Label::new(egui::text::LayoutJob::single_section(
+                                resolve_string("select_courses_title"),
+                                title_fmt,
+                            ))
+                            .truncate(),
+                        );
+                        let mut count_fmt = text_format(TypeToken::LabelSmall);
+                        count_fmt.color = scheme.on_surface_variant;
+                        ui.add(
+                            egui::Label::new(egui::text::LayoutJob::single_section(
+                                resolve_string("select_courses_count")
+                                    .replacen("%1$d", &selected_count.to_string(), 1)
+                                    .replacen("%2$d", &total.to_string(), 1),
+                                count_fmt,
+                            ))
+                            .truncate(),
+                        );
+                    });
+                });
+
+                // 列表区: 占满顶栏以下全部高度, 不再设 420 上限(:160-245)。
+                let list_rect = egui::Rect::from_min_size(
+                    egui::pos2(bar_rect.min.x, bar_rect.max.y),
+                    egui::vec2(content_size.x, (content_size.y - bar_rect.height()).max(0.0)),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // 滚动区顶层纵向间距清零, 卡片之间的 12 由内层
+                            // vertical 自己的 item_spacing 负责, 不叠加两层。
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.add_space(LIST_TOP_PAD);
                             ui.horizontal(|ui| {
-                                if ui.button(resolve_string("back")).clicked() {
-                                    dismiss = true;
-                                }
+                                // fix(import): 默认横向 item_spacing(8) 让内容总宽变成
+                                // content_size.x + 8, Modal 居中后整页左移 4, 清零避免叠加。
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                ui.add_space(LIST_SIDE_PAD);
                                 ui.vertical(|ui| {
-                                    styled_label(
-                                        ui,
-                                        &resolve_string("select_courses_title"),
-                                        TypeToken::TitleMedium,
-                                        scheme.on_surface,
+                                    ui.set_width(
+                                        (content_size.x - 2.0 * LIST_SIDE_PAD).max(0.0),
                                     );
-                                    styled_label(
-                                        ui,
-                                        &resolve_string("select_courses_count")
-                                            .replacen("%1$d", &selected_count.to_string(), 1)
-                                            .replacen("%2$d", &total.to_string(), 1),
-                                        TypeToken::LabelSmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui
-                                            .add_enabled(
-                                                selected_count > 0,
-                                                egui::Button::new(resolve_string("import_confirm")),
-                                            )
-                                            .clicked()
-                                        {
-                                            confirm = true;
-                                        }
-                                        let toggle_label = if all_selected {
-                                            resolve_string("select_courses_none")
-                                        } else {
-                                            resolve_string("select_courses_all")
-                                        };
-                                        if ui.button(toggle_label).clicked() {
-                                            toggle_all = true;
-                                        }
-                                    },
-                                );
-                            });
-                            egui::ScrollArea::vertical()
-                                .max_height(420.0)
-                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = CARD_GAP;
                                     for group in &self.selection_groups {
-                                        let mut checked =
-                                            self.selection_selected.contains(&group.id);
+                                        let checked = self.selection_selected.contains(&group.id);
+                                        let label = if sleepy_core::format::kotlin_is_blank(
+                                            &group.course_name,
+                                        ) {
+                                            resolve_string("course_detail_title")
+                                        } else {
+                                            group.course_name.clone()
+                                        };
                                         egui::Frame::new()
                                             .fill(scheme.surface_container)
-                                            .corner_radius(16.0)
-                                            .inner_margin(egui::Margin::same(12))
+                                            .corner_radius(card_corner)
+                                            .inner_margin(egui::Margin {
+                                                left: CARD_INNER_LEFT,
+                                                right: CARD_INNER_RIGHT,
+                                                top: CARD_INNER_V,
+                                                bottom: CARD_INNER_V,
+                                            })
                                             .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    if ui.checkbox(&mut checked, "").changed() {
-                                                        if checked {
-                                                            self.selection_selected
-                                                                .push(group.id.clone());
-                                                        } else {
-                                                            self.selection_selected
-                                                                .retain(|id| id != &group.id);
-                                                        }
-                                                    }
-                                                    ui.vertical(|ui| {
-                                                        let label =
-                                                            if sleepy_core::format::kotlin_is_blank(
-                                                                &group.course_name,
-                                                            ) {
-                                                                resolve_string(
-                                                                    "course_detail_title",
-                                                                )
-                                                            } else {
-                                                                group.course_name.clone()
-                                                            };
-                                                        styled_label(
-                                                            ui,
-                                                            &label,
-                                                            TypeToken::BodyMedium,
-                                                            scheme.on_surface,
+                                                // 卡片必须撑满列表宽度, 否则宽度随文字变化
+                                                // (egui::Frame 默认收缩到内容尺寸)。
+                                                let card_width = ui.available_width();
+                                                ui.set_width(card_width);
+
+                                                let text_left = CHECKBOX_HIT;
+                                                let text_width =
+                                                    (card_width - text_left).max(0.0);
+
+                                                // 预量各行高度(只排版不绘制), 用于算整行高度
+                                                // 与勾选框/文字的垂直居中偏移, 课程名/教师/
+                                                // 教室/课节数过长时各自换行。
+                                                let title_h = {
+                                                    let mut format =
+                                                        text_format(TypeToken::TitleMedium);
+                                                    format.font_id.family =
+                                                        sleepy_app::theme::fonts::bold_family();
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            label.clone(),
+                                                            format,
                                                         );
-                                                        if !group.teacher.is_empty() {
-                                                            styled_label(
-                                                                ui,
-                                                                &group.teacher,
-                                                                TypeToken::BodySmall,
-                                                                scheme.on_surface_variant,
-                                                            );
-                                                        }
-                                                        if !group.rooms.is_empty() {
-                                                            styled_label(
-                                                                ui,
-                                                                &group.rooms.join(" / "),
-                                                                TypeToken::BodySmall,
-                                                                scheme.on_surface_variant,
-                                                            );
-                                                        }
-                                                    });
+                                                    job.wrap.max_width = text_width;
+                                                    ui.painter().layout_job(job).size().y
+                                                };
+                                                let has_teacher =
+                                                    !sleepy_core::format::kotlin_is_blank(
+                                                        &group.teacher,
+                                                    );
+                                                let teacher_h = if has_teacher {
+                                                    Some(measure_selection_meta_line_height(
+                                                        ui,
+                                                        &group.teacher,
+                                                        text_width,
+                                                    ))
+                                                } else {
+                                                    None
+                                                };
+                                                let room_heights: Vec<f32> = group
+                                                    .rooms
+                                                    .iter()
+                                                    .map(|room| {
+                                                        measure_selection_meta_line_height(
+                                                            ui, room, text_width,
+                                                        )
+                                                    })
+                                                    .collect();
+                                                // course_list_arrangements(:221-223): 课节数文案。
+                                                let arrangements_text =
+                                                    resolve_string("course_list_arrangements")
+                                                        .replacen(
+                                                            "%1$d",
+                                                            &group.rows.len().to_string(),
+                                                            1,
+                                                        );
+                                                let arrangements_h = {
+                                                    let format =
+                                                        text_format(TypeToken::LabelSmall);
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            arrangements_text.clone(),
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    ui.painter().layout_job(job).size().y
+                                                };
+
+                                                let mut text_total = title_h;
+                                                if let Some(h) = teacher_h {
+                                                    text_total += TEXT_ROW_SPACING + h;
+                                                }
+                                                for h in &room_heights {
+                                                    text_total += TEXT_ROW_SPACING + h;
+                                                }
+                                                text_total += TEXT_ROW_SPACING + arrangements_h;
+
+                                                let row_height = text_total.max(CHECKBOX_HIT);
+                                                let top_pad =
+                                                    ((row_height - text_total) * 0.5).max(0.0);
+
+                                                let (row_rect, _) = ui.allocate_exact_size(
+                                                    egui::vec2(card_width, row_height),
+                                                    egui::Sense::hover(),
+                                                );
+
+                                                // 勾选热区: 48dp 见方, 垂直居中于整行(文字高于
+                                                // 48 时随文字列一起居中, 不再固定贴顶)。
+                                                let checkbox_rect = egui::Rect::from_center_size(
+                                                    egui::pos2(
+                                                        row_rect.min.x + CHECKBOX_HIT * 0.5,
+                                                        row_rect.center().y,
+                                                    ),
+                                                    egui::vec2(CHECKBOX_HIT, CHECKBOX_HIT),
+                                                );
+                                                let checkbox_response = ui.interact(
+                                                    checkbox_rect,
+                                                    egui::Id::unique((
+                                                        "selection_checkbox",
+                                                        &group.id,
+                                                    )),
+                                                    egui::Sense::click(),
+                                                );
+                                                checkbox_response.widget_info(|| {
+                                                    egui::WidgetInfo::selected(
+                                                        egui::Role::CheckBox,
+                                                        true,
+                                                        checked,
+                                                        &label,
+                                                    )
                                                 });
+                                                if checkbox_response.clicked() {
+                                                    if checked {
+                                                        self.selection_selected
+                                                            .retain(|id| id != &group.id);
+                                                    } else {
+                                                        self.selection_selected
+                                                            .push(group.id.clone());
+                                                    }
+                                                }
+                                                let box_rect = egui::Rect::from_center_size(
+                                                    checkbox_rect.center(),
+                                                    egui::vec2(CHECKBOX_BOX, CHECKBOX_BOX),
+                                                );
+                                                let box_corner = egui::CornerRadius::same(2);
+                                                if checked {
+                                                    ui.painter().rect(
+                                                        box_rect,
+                                                        box_corner,
+                                                        scheme.primary,
+                                                        egui::Stroke::NONE,
+                                                        egui::StrokeKind::Inside,
+                                                    );
+                                                    let check_icon: &sleepy_app::render::icons::Icon =
+                                                        if glass {
+                                                            &sleepy_app::render::icons::CHECK_ROUNDED
+                                                        } else {
+                                                            &sleepy_app::render::icons::CHECK_OUTLINED
+                                                        };
+                                                    sleepy_app::render::icons::paint_icon(
+                                                        ui.painter(),
+                                                        check_icon,
+                                                        box_rect,
+                                                        scheme.on_primary,
+                                                    );
+                                                } else {
+                                                    ui.painter().rect(
+                                                        box_rect,
+                                                        box_corner,
+                                                        egui::Color32::TRANSPARENT,
+                                                        egui::Stroke::new(2.0, scheme.on_surface_variant),
+                                                        egui::StrokeKind::Inside,
+                                                    );
+                                                }
+
+                                                // 文字列: 左起 48, 顶部按 top_pad 整体居中。
+                                                let text_x = row_rect.min.x + text_left;
+                                                let mut cursor_y = row_rect.min.y + top_pad;
+                                                {
+                                                    let mut format =
+                                                        text_format(TypeToken::TitleMedium);
+                                                    format.font_id.family =
+                                                        sleepy_app::theme::fonts::bold_family();
+                                                    format.color = scheme.on_surface;
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            label.clone(),
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    let galley = ui.painter().layout_job(job);
+                                                    ui.painter().galley(
+                                                        egui::pos2(text_x, cursor_y),
+                                                        galley,
+                                                        scheme.on_surface,
+                                                    );
+                                                }
+                                                cursor_y += title_h;
+                                                // CourseSelectionSheet.kt:217: group.rooms.forEach
+                                                // { room -> MetaLine(...) } —— 每个教室单独一行,
+                                                // 不再用 " / " 合并成一行。
+                                                if has_teacher {
+                                                    cursor_y += TEXT_ROW_SPACING;
+                                                    let h = paint_selection_meta_line(
+                                                        ui,
+                                                        scheme,
+                                                        &sleepy_app::render::icons::PERSON_OUTLINED,
+                                                        &group.teacher,
+                                                        egui::pos2(text_x, cursor_y),
+                                                        text_width,
+                                                    );
+                                                    cursor_y += h;
+                                                }
+                                                for room in &group.rooms {
+                                                    cursor_y += TEXT_ROW_SPACING;
+                                                    let h = paint_selection_meta_line(
+                                                        ui,
+                                                        scheme,
+                                                        &sleepy_app::render::icons::LOCATION_ON_OUTLINED,
+                                                        room,
+                                                        egui::pos2(text_x, cursor_y),
+                                                        text_width,
+                                                    );
+                                                    cursor_y += h;
+                                                }
+                                                cursor_y += TEXT_ROW_SPACING;
+                                                {
+                                                    let mut format =
+                                                        text_format(TypeToken::LabelSmall);
+                                                    format.color = scheme.on_surface_variant;
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            arrangements_text,
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    let galley = ui.painter().layout_job(job);
+                                                    ui.painter().galley(
+                                                        egui::pos2(text_x, cursor_y),
+                                                        galley,
+                                                        scheme.on_surface_variant,
+                                                    );
+                                                }
                                             });
                                     }
                                 });
+                                ui.add_space(LIST_SIDE_PAD);
+                            });
+                            ui.add_space(LIST_BOTTOM_PAD);
                         });
-                    });
+                });
             });
+        if modal.should_close() {
+            dismiss = true;
+        }
         if confirm {
             self.handle_selection_confirm();
         } else if dismiss {
@@ -4918,6 +7917,39 @@ impl ShellApp {
         };
         match outcome {
             PreviewOutcome::Parsed(parsed) => {
+                // 教务更新会话(`start_jw_update` 注入, `import_from_jw_activity`
+                // 恒为其唯一标记)且本次解析出非空课程: 不进课程勾选/新建
+                // 课表确认页, 直接按 diff 弹 `jw_update_confirm`(对位
+                // `JwImportActivity.kt:722-790` targetTableId>0 分支)。空
+                // 课程仍落下面未改动的既有分流(新建/纯作息/空课表处理)。
+                if self.import_from_jw_activity && target > 0 && !parsed.courses.is_empty() {
+                    // 对位安卓 JwImportActivity.kt 比较前的 toCourseEntities(parsedCourses,
+                    // targetId, ...): build_import_preview_from_capture 产出的 parsed.courses
+                    // table_id 恒为 0, 已有课程 table_id 是目标课表编号, 不改先把 parsed.courses
+                    // 每门课的 table_id 设成 target 再比较, 否则整行比较永远不等、每门课都误判
+                    // 为变化。不改 diff_imported_courses 本身, 只在这里改调用方传入的数据;
+                    // import_parsed 存入的也是改过 table_id 之后的版本, 与确认后落库路径
+                    // (update_imported_courses 用 pending.diff.merged, 不再读 import_parsed)
+                    // 不冲突。
+                    let mut parsed = parsed;
+                    for course in parsed.courses.iter_mut() {
+                        course.table_id = target;
+                    }
+                    let existing = self.repo.get_courses(target);
+                    let diff = sleepy_jw::pipeline::update::diff_imported_courses(
+                        &existing,
+                        &parsed.courses,
+                    );
+                    let time_json = parsed.time_json.clone();
+                    self.import_parsed = Some(parsed);
+                    self.pending_jw_update_confirm = Some(PendingJwUpdateConfirm {
+                        table_id: target,
+                        diff,
+                        time_json,
+                        is_applying: false,
+                    });
+                    return;
+                }
                 let count = parsed.courses.len();
                 let has_period = parsed.period_table.is_some();
                 let route = state.accept_preview(count, has_period);
@@ -4974,6 +8006,11 @@ impl ShellApp {
         } else {
             parsed.table_name.clone()
         };
+        // JwImportActivity.kt:1222-1225 configTermWeekCount: resolveWeekCount
+        // 与课程最大 endWeek 取较大者; 本函数两条确认路径(新解析/选课
+        // 重装预览)共用同一条, 对位安卓同一赋值。
+        let weeks_minimum = parsed.courses.iter().map(|c| c.end_week).max().unwrap_or(0);
+        self.confirmed_weeks_text = parsed.max_week.max(weeks_minimum).to_string();
         self.confirmed_time_json = sleepy_core::time_table::merge_most_complete(
             "",
             &parsed.time_json,
@@ -5133,6 +8170,31 @@ impl ShellApp {
         let Some(preview) = self.import_preview.clone() else {
             return;
         };
+        // JwImportActivity.kt:958-964: 教务来源最先校验总周数, 早于开始
+        // 日期校验(confirmButton onClick 内两段 if 的先后次序对位)。
+        // minimumWeeks = parsedCourses.maxOf { it.endWeek }; toIntOrNull
+        // 对位 str::parse::<i32>(不去空白, 允许正负号, 空串为无效)。
+        let mut confirmed_weeks: Option<i32> = None;
+        if self.import_from_jw_activity {
+            let minimum = preview
+                .parse_result
+                .courses
+                .iter()
+                .map(|c| c.end_week)
+                .max()
+                .unwrap_or(0);
+            let weeks = self.confirmed_weeks_text.parse::<i32>().ok();
+            let in_range = weeks.is_some_and(|w| w >= minimum && w <= 366);
+            if !in_range {
+                self.confirm_error = Some(resolve_string("jw_invalid_semester_weeks").replacen(
+                    "%1$d",
+                    &minimum.to_string(),
+                    1,
+                ));
+                return;
+            }
+            confirmed_weeks = weeks;
+        }
         let start = self.confirmed_start_date.clone();
         if sleepy_core::format::kotlin_is_blank(&start) {
             self.confirm_error = Some(resolve_string("import_start_date_required"));
@@ -5150,6 +8212,33 @@ impl ShellApp {
             self.confirm_error = Some(resolve_string("start_date_format"));
             return;
         }
+        // jw-shsmu-rebase 批: 对位 :969-979——有原始(未平移)快照时先
+        // `rebase`, 出错写 `confirm_error` 不导入、课程不变; 成功则克隆
+        // 出一份带平移后课程的 `preview` 供下面校验与落库消费, 不改
+        // `self.import_preview`(否则改日期再点一次确认会在已经平移过
+        // 的课程上再平移一次)。恒从快照里的原始课程重算, 不从上一次
+        // 平移结果累加。
+        let mut preview = if let Some(state) = self.jw_dated_rebase_state.as_ref() {
+            match sleepy_app::screens::import::dated_rebase::rebase_dated_courses(
+                &state.courses,
+                &state.origin,
+                &start,
+                preview.target_table_id,
+                sleepy_app::screens::import::preview_chain::DEFAULT_COLOR,
+            ) {
+                Ok(courses) => {
+                    let mut rebased = preview.clone();
+                    rebased.parse_result.courses = courses;
+                    rebased
+                }
+                Err(err) => {
+                    self.confirm_error = Some(err);
+                    return;
+                }
+            }
+        } else {
+            preview
+        };
         let periods = self.repo.get_all_period_tables();
         let tables: Vec<(i64, String)> = periods
             .iter()
@@ -5170,11 +8259,22 @@ impl ShellApp {
         self.confirm_error = None;
         self.confirmed_time_json =
             sleepy_core::time_table::build_time_json_from_rows(&effective_rows);
+        // JwImportActivity.kt:1031 对位: 校验通过的总周数写回 parse_result
+        // 副本再交给落库(apply_new_table_import 内 max_week.max(课程
+        // endWeek 最大值), 确认值已 >= minimum, max() 为恒等)。文件导入
+        // 不改 max_week, 行为不变。
+        if let Some(weeks) = confirmed_weeks {
+            preview.parse_result.max_week = weeks;
+        }
+        let confirmed_time_json = self.confirmed_time_json.clone();
+        let combo_schedule_json = preview.parse_result.combo_schedule_json.clone();
         let request = sleepy_jw::pipeline::preview::NewTableImportRequest {
             confirmed_start_date_raw: start,
             confirmed_table_name: self.confirmed_table_name.clone(),
-            confirmed_time_json: self.confirmed_time_json.clone(),
+            confirmed_time_json: confirmed_time_json.clone(),
             bind_period_table_id: self.confirmed_bind_period_id,
+            from_confirmed_jw_import: self.import_from_jw_activity,
+            confirmed_combo_schedule_json: combo_schedule_json.clone(),
             ..sleepy_jw::pipeline::preview::NewTableImportRequest::default()
         };
         match sleepy_jw::pipeline::preview::apply_new_table_import(
@@ -5186,7 +8286,30 @@ impl ShellApp {
                 // 修复轮 1 F5: importNewTable(:306) onDataChanged, 编排在
                 // jw 单点(禁触碰), 请求在宿主消费点产出。
                 self.repo.notify_data_changed();
+                // JwImportActivity.kt:1057-1065: 组合作息非空但
+                // usableComboScheduleJson 判定不可用(格式无法识别)时,
+                // 课表仍正常导入, 只提示跳过分季节作息; 仅教务来源弹窗
+                // 判定, 文件导入不出现此提示。import_toast 单槽通道
+                // (show_import_message)一次只能显示一条, 这里把导入
+                // 成功与跳过提示合并成一条文案依次显示, 不单独再弹一次。
+                let combo_skipped = self.import_from_jw_activity
+                    && !sleepy_core::format::kotlin_is_blank(&combo_schedule_json)
+                    && sleepy_core::format::kotlin_is_blank(
+                        &sleepy_jw::pipeline::periods::usable_combo_schedule_json(
+                            &confirmed_time_json,
+                            &combo_schedule_json,
+                        ),
+                    );
                 self.finish_import_success();
+                if combo_skipped {
+                    let locale = self.repo.prefs().get_language();
+                    let hint = sleepy_app::render::strings::resolve_string_locale(
+                        "jw_combo_schedule_skipped",
+                        &locale,
+                    );
+                    let success = resolve_string("import_success");
+                    self.show_import_message(format!("{success}\n{hint}"));
+                }
             }
             Err(msg) => {
                 // :703-705 catch → readFailedFormat(e.message)。
@@ -5258,12 +8381,14 @@ impl ShellApp {
         self.import_preview = None;
         self.import_parsed = None;
         self.pending_selection_preview = None;
+        // jw-shsmu-rebase 批: 导入完成清快照, 避免影响下一次导入。
+        self.jw_dated_rebase_state = None;
         self.show_import_message(resolve_string("import_success"));
         self.reload_data();
         self.close_subpage();
     }
 
-    fn show_import_message(&mut self, message: String) {
+    pub(crate) fn show_import_message(&mut self, message: String) {
         self.import_toast = Some(message);
         self.import_toast_until = None;
     }
@@ -5278,6 +8403,30 @@ impl ShellApp {
         if now >= until {
             self.import_toast = None;
             self.import_toast_until = None;
+            return;
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(until - now));
+        sleepy_app::render::import::show_import_message(ui.ctx(), scheme, message);
+    }
+
+    /// C06b: 反馈邮件无邮箱 / QQ 拉起成功失败的短提示, 绘制复用
+    /// `show_import_message`(与 import_toast 同款 4 秒超时口径), 独立槽
+    /// 避免与导入提示互相覆盖。
+    fn show_about_toast(&mut self, message: String) {
+        self.about_toast = Some(message);
+        self.about_toast_until = None;
+    }
+
+    fn paint_about_toast(&mut self, ui: &egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(message) = self.about_toast.as_deref() else {
+            return;
+        };
+        let now = ui.input(|input| input.time);
+        let until = *self.about_toast_until.get_or_insert(now + 4.0);
+        if now >= until {
+            self.about_toast = None;
+            self.about_toast_until = None;
             return;
         }
         ui.ctx()
@@ -5497,47 +8646,41 @@ impl ShellApp {
         route_seam::widget_gallery::paint_widget_gallery(self, ui, scheme)
     }
 
-    /// 详情弹层: 底部浮层, Esc 关闭 (栈序在子页之前)。
+    /// 详情弹层: sheet_shell 外壳(遮罩/点外关闭/把手/玻璃外形,
+    /// 对齐 GlassOverlays.kt ModalBottomSheet), Esc 与点遮罩同走 dismissed。
     fn paint_detail_sheet(
         &mut self,
         ui: &mut egui::Ui,
         scheme: &WakeUpColorScheme,
         ui_style: UiStyle,
+        dark: bool,
     ) {
         let Some(sheet) = self.detail_sheet.clone() else {
             return;
         };
+        let glass_present = self.sheet_glass_present();
         let mut action = None;
-        egui::Area::new(egui::Id::unique("course_detail_sheet"))
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
-                // P2-5: 顶角消费 sheet_top_corner 单点(Classic 28/LiquidGlass 0),
-                // 底部浮层底角恒 0(基线 RoundedCornerShape(topStart/topEnd))。
-                let top = sheet_top_corner(ui_style) as u8;
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(egui::CornerRadius {
-                        nw: top,
-                        ne: top,
-                        sw: 0,
-                        se: 0,
-                    })
-                    .show(ui, |ui| {
-                        action = show_course_detail_sheet(
-                            ui,
-                            scheme,
-                            ui_style,
-                            self.sheet_glass_present(),
-                            &sheet,
-                        );
-                    });
-            });
+        let shell = sheet_shell::show_bottom_sheet(
+            ui.ctx(),
+            scheme,
+            ui_style,
+            dark,
+            egui::Id::unique("course_detail_sheet"),
+            |ui| {
+                action = show_course_detail_sheet(ui, scheme, ui_style, glass_present, &sheet);
+            },
+        );
         match action {
             // 义务 11: 先收弹再路由(AddCourseScreen 全页归课程编辑批)。
             Some(DetailSheetAction::Edit) => self.handle_detail_edit(),
             // 义务 11: putConflictDefaultTop 持久化 + 弹层重建。
             Some(DetailSheetAction::DefaultTop(change)) => self.apply_default_top(change),
-            None => {}
+            None => {
+                if shell.dismissed {
+                    self.detail_sheet = None;
+                    self.detail_schedule_inputs = None;
+                }
+            }
         }
     }
 
@@ -5675,6 +8818,19 @@ impl ShellApp {
     }
 }
 
+/// 边沿检测(由「否」变「是」才算一次): 窗口从失焦/最小化回到前台、以及
+/// 主页面切到课表/今日这两处触发条件同一判定形状
+/// (ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246), 共用这一纯
+/// 函数; 持续为真不重复触发, 从未为真(由真变真)也不触发。
+fn week_display_refresh_edge(was_active: bool, is_active: bool) -> bool {
+    !was_active && is_active
+}
+
+/// 主页面是否课表或今日(进页需要重算周显示的目标页)。
+fn tab_wants_week_display_refresh(tab: Tab) -> bool {
+    matches!(tab, Tab::Schedule | Tab::Today)
+}
+
 /// 课卡中性底色单点 (host-runtime 义务 17)。基线 CourseTableView.kt:1733
 /// (CourseOverlayCard)/:2471(周视图卡)、TodayScreen.kt:571、ConflictCard.kt
 /// :556/:1077 全部 neutralColor = colors.secondaryContainer;
@@ -5683,21 +8839,32 @@ fn course_neutral_argb(scheme: &WakeUpColorScheme) -> u32 {
     to_argb_color(scheme.secondary_container)
 }
 
+/// ImportEntry 子页标题键: 加课模式(ImportSheet.kt:315 addingCourses=true)用
+/// add_course_title, 建表模式用 create_table_title; 对位 Android
+/// `if (addingCourses) R.string.add_course_title else R.string.create_table_title`。
+fn import_entry_subpage_title_key(adding_courses: bool) -> &'static str {
+    if adding_courses {
+        "add_course_title"
+    } else {
+        "create_table_title"
+    }
+}
+
 /// 子页标题 (strings.xml zh 真源)。
 fn subpage_title(page: Subpage) -> &'static str {
     match page {
         Subpage::Mine(MineRoute::AllTables) => "所有课表",
         Subpage::Mine(MineRoute::CourseList) => "课程清单",
-        Subpage::Mine(MineRoute::PeriodTables) => "作息表",
+        Subpage::Mine(MineRoute::PeriodTables) => "period_tables_title",
         Subpage::Mine(MineRoute::Appearance) => "外观",
         Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
-        Subpage::Mine(MineRoute::Reminder) => "提醒",
+        Subpage::Mine(MineRoute::Reminder) => "reminder_title",
         Subpage::Mine(MineRoute::Holiday) => "节假日与调休",
         Subpage::Mine(MineRoute::Widget) => "小组件",
         Subpage::Mine(MineRoute::General) => "通用",
         Subpage::Mine(MineRoute::Backup) => "备份与恢复",
         Subpage::Mine(MineRoute::About) => "关于",
-        Subpage::ImportEntry => "导入课表/作息表",
+        Subpage::ImportEntry => "create_table_title",
         Subpage::EditTable => "编辑课表",
         Subpage::WidgetManagement => "widget_manage_title",
         Subpage::WidgetEdit(_) => "widget_edit_title",
@@ -5707,15 +8874,66 @@ fn subpage_title(page: Subpage) -> &'static str {
         // B00 预埋位: 以下七个标题无入口可达, 仅为满足 match 穷举性, 真实文案归各自负责批次。
         Subpage::SchoolSelect => "学校选择",
         Subpage::Export => "导出",
-        Subpage::TableReminder => "作息表提醒",
+        Subpage::TableReminder => "settings_table_reminder_scope",
         Subpage::Holiday => "节假日与调休",
         Subpage::CustomThemeEditor => "自定义主题",
-        Subpage::PeriodEdit => "作息表编辑",
+        Subpage::PeriodEdit => "period_table_edit_title",
         Subpage::HeaderSettings => "节次表头设置",
         Subpage::WidgetSettings => "小组件设置",
         Subpage::TableHoliday(_) => "节假日与调休",
-        Subpage::CreatePeriodTable => "作息表",
-        Subpage::JwWebViewLogin => "教务登录",
+        Subpage::CreatePeriodTable => "period_tables_title",
+        // 审查条目 14: 原先直接写死中文字面量, 调用处(约第 4290 行)把
+        // `subpage_title` 的返回值当 key 传给 `resolve_string_locale`,
+        // 但字面量本身不是任何表里的真实 key, 任意语言下都落回
+        // `zh_table` 的未知键原样返回分支, 永远显示中文。换成真实资源
+        // 键 `jw_login_title`(五语已补齐, 见 strings_locales.rs), 对位
+        // `WidgetManagement`/`WidgetEdit` 两个已经这样做的既有条目,
+        // 不是本函数里唯一的特例写法。
+        Subpage::JwWebViewLogin => "jw_login_title",
+    }
+}
+
+/// 教务登录页工具条批: 通用子页返回键+标题行是否要画。登录网页宿主
+/// (`LoginHost`) 存在时, 登录页自己的工具条(含返回键)已经顶在页面
+/// 最上面, 对位安卓 `JwWebViewLoginScreen` 只有一条工具条, 这时不再
+/// 画通用返回键标题行(及其前后留白), 避免两个"返回"入口。宿主还不
+/// 存在时(打开中或打开失败, 没有工具条)仍画通用返回键, 否则会退不
+/// 出去。其他子页不受影响, 恒为真。
+fn should_paint_generic_subpage_header(page: Subpage, has_login_host: bool) -> bool {
+    !(page == Subpage::JwWebViewLogin && has_login_host)
+}
+
+#[cfg(test)]
+mod generic_subpage_header_gating {
+    //! jw-login-toolbar-only 批: 三种情况各自的判据锁。
+    use super::*;
+
+    #[test]
+    fn jw_login_page_with_host_skips_generic_header() {
+        assert!(!should_paint_generic_subpage_header(
+            Subpage::JwWebViewLogin,
+            true
+        ));
+    }
+
+    #[test]
+    fn jw_login_page_without_host_keeps_generic_header() {
+        assert!(should_paint_generic_subpage_header(
+            Subpage::JwWebViewLogin,
+            false
+        ));
+    }
+
+    #[test]
+    fn other_subpage_keeps_generic_header_regardless_of_host() {
+        assert!(should_paint_generic_subpage_header(
+            Subpage::EditTable,
+            true
+        ));
+        assert!(should_paint_generic_subpage_header(
+            Subpage::EditTable,
+            false
+        ));
     }
 }
 
@@ -5727,6 +8945,161 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Co
         text.to_owned(),
         format,
     ));
+}
+
+/// styled_label 的 Bold 版(字族换 bold_family, render/settings.rs 同型先例),
+/// 供冲突面板标题使用。
+fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: egui::Color32) {
+    let mut format = text_format(token);
+    format.font_id.family = sleepy_app::theme::fonts::bold_family();
+    format.color = color;
+    ui.label(egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        format,
+    ));
+}
+
+/// 冲突面板选项卡片(ScheduleConflictBottomSheet.kt 三选项): 整块可点,
+/// 底色 surfaceContainer, 圆角经典 Large / 玻璃 26, 内边距左右 16 上下 14;
+/// 标题 BodyLarge + 间距 2 + 副标题 BodySmall, 两行限宽可换行。
+fn paint_conflict_option(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: UiStyle,
+    index: usize,
+    title: &str,
+    subtitle: &str,
+) -> bool {
+    let corner = match style {
+        UiStyle::Classic => corner_radius(ShapeToken::Large),
+        UiStyle::LiquidGlass => 26.0,
+    };
+    let response = egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(corner)
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 14,
+            bottom: 14,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                styled_label(ui, title, TypeToken::BodyLarge, scheme.on_surface);
+                styled_label(
+                    ui,
+                    subtitle,
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
+            });
+        })
+        .response;
+    ui.interact(
+        response.rect,
+        egui::Id::unique(("conflict_option", index)),
+        egui::Sense::click(),
+    )
+    .clicked()
+}
+
+/// 冲突面板取消按钮: 整块可点, 底色 secondaryContainer, 圆角同选项卡片,
+/// 文字 LabelLarge + medium_family, 高度按文字高 + 28 定死(不随面板剩余高度撑满)。
+fn paint_conflict_cancel(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: UiStyle) -> bool {
+    let corner = match style {
+        UiStyle::Classic => corner_radius(ShapeToken::Large),
+        UiStyle::LiquidGlass => 26.0,
+    };
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.font_id.family = sleepy_app::theme::fonts::medium_family();
+    format.color = scheme.on_secondary_container;
+    let color = format.color;
+    let job = egui::text::LayoutJob::single_section(resolve_string("cancel"), format);
+    let galley = ui.painter().layout_job(job);
+    let width = ui.available_width();
+    let height = galley.size().y + 28.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    ui.painter()
+        .rect_filled(rect, corner, scheme.secondary_container);
+    let text_pos = egui::pos2(
+        rect.center().x - galley.size().x / 2.0,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(text_pos, galley, color);
+    response.clicked()
+}
+
+/// 选课弹窗 MetaLine(CourseSelectionSheet.kt:208-224) 文字块高度的纯测量版
+/// (不绘制): icon 14dp + padding-start 6dp + 限宽 bodySmall 文字, 取两者
+/// 较大值。供调用方先算整行高度与垂直居中偏移, 再决定是否真的绘制。
+fn measure_selection_meta_line_height(ui: &egui::Ui, text: &str, text_width: f32) -> f32 {
+    const ICON_SIZE: f32 = 14.0;
+    const ICON_GAP: f32 = 6.0;
+    let avail = (text_width - ICON_SIZE - ICON_GAP).max(0.0);
+    let format = text_format(TypeToken::BodySmall);
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = avail;
+    let text_h = ui.painter().layout_job(job).size().y;
+    text_h.max(ICON_SIZE)
+}
+
+/// 选课弹窗 MetaLine(CourseSelectionSheet.kt:208-224): Icon 14dp
+/// onSurfaceVariant + padding-start 6dp + bodySmall onSurfaceVariant, 文字
+/// 限宽换行, 图标与文字块垂直居中。教师/教室各一行(教室一行一个, 非合并),
+/// 末尾另补课节数行。画在调用方给定的绝对位置 pos、限宽 text_width 的区域里
+/// (不再用 ui.horizontal, 否则横排文字不会换行), 返回本行实际占用的高度。
+fn paint_selection_meta_line(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    icon: &sleepy_app::render::icons::Icon,
+    text: &str,
+    pos: egui::Pos2,
+    text_width: f32,
+) -> f32 {
+    const ICON_SIZE: f32 = 14.0;
+    const ICON_GAP: f32 = 6.0;
+    let avail = (text_width - ICON_SIZE - ICON_GAP).max(0.0);
+    let mut format = text_format(TypeToken::BodySmall);
+    format.color = scheme.on_surface_variant;
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = avail;
+    let galley = ui.painter().layout_job(job);
+    let text_h = galley.size().y;
+    let row_h = text_h.max(ICON_SIZE);
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(pos.x + ICON_SIZE * 0.5, pos.y + row_h * 0.5),
+        egui::vec2(ICON_SIZE, ICON_SIZE),
+    );
+    sleepy_app::render::icons::paint_icon(ui.painter(), icon, icon_rect, scheme.on_surface_variant);
+    let text_pos = egui::pos2(pos.x + ICON_SIZE + ICON_GAP, pos.y + (row_h - text_h) * 0.5);
+    ui.painter()
+        .galley(text_pos, galley, scheme.on_surface_variant);
+    row_h
+}
+
+/// 选课页顶栏文字按钮标签: 居中画在量好宽度的矩形里, 本身无底色无描边
+/// (CourseSelectionSheet.kt TextButton)。调用方已分别处理点击与启用态颜色。
+fn paint_action_button_label(
+    ui: &mut egui::Ui,
+    text: &str,
+    rect: egui::Rect,
+    color: egui::Color32,
+) {
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.color = color;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            format,
+        ));
+    let pos = egui::pos2(
+        rect.center().x - galley.size().x * 0.5,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    ui.painter().galley(pos, galley, color);
 }
 
 /// 数据目录修复: 经生产入口 ShellApp::new 构造的测试各用一个临时数据根目录
@@ -6118,16 +9491,17 @@ mod segmented_fix {
     use egui::{Context, RawInput, Shape};
 
     fn seg_row() -> DisplayRow {
-        DisplayRow {
-            key: "settings_grid_sub_info",
-            kind: DisplayRowKind::Segmented {
-                options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")],
-            },
-            show_top_separator: false,
-        }
+        let mut row = sleepy_app::screens::mine::settings::display::grid_rows(false)
+            .into_iter()
+            .find(|row| row.key == "settings_grid_sub_info")
+            .expect("真实网格副信息选项");
+        // 这里只隔离分段行，仍使用生产模型的标签键及顺序。
+        row.show_top_separator = false;
+        row
     }
 
     fn app_ctx() -> Context {
+        sleepy_app::render::strings::set_ui_locale("zh-CN");
         let ctx = Context::default();
         install_fonts(&ctx);
         ctx
@@ -6423,14 +9797,15 @@ mod segmented_fix {
 
 #[cfg(test)]
 mod sheet_corner_fix {
-    //! 修复轮 P2-5: 详情弹层外框角必须消费 sheet_top_corner 单点:
-    //! Classic 顶角 28 底角 0, LiquidGlass 全 0, 而不是四角同 16。
+    //! 修复轮 P2-5/P3-1: 详情弹层外框角必须消费 sheet_top_corner/
+    //! sheet_bottom_corner 单点: Classic 顶角 28 底角 0, LiquidGlass 上 36
+    //! 下 20(sheet_shell 玻璃外形), 而不是四角同 16 或全 0。
     //! 无头 ctx.run_ui 录制 RectShape, 不开窗口不建渲染上下文。
 
     use super::*;
     use egui::{Context, RawInput, Shape};
 
-    /// 无头画一帧详情弹层, 返回外框(面积最大的 surfaceContainer 矩形)的四角。
+    /// 无头画一帧详情弹层, 返回外框(面积最大的 surfaceContainerLow 矩形)的四角。
     fn outer_corner(style: UiStyle) -> egui::CornerRadius {
         let ctx = Context::default();
         install_fonts(&ctx);
@@ -6463,7 +9838,7 @@ mod sheet_corner_fix {
         // Area 首帧是 sizing pass(不可见), 第二帧才落形;
         // 第二帧时间推进越过 fade-in, 否则整层 alpha 会乘进 fill。
         let mut warm = ctx.run_ui(input.clone(), |ui| {
-            app.paint_detail_sheet(ui, &scheme, style);
+            app.paint_detail_sheet(ui, &scheme, style, false);
         });
         warm.textures_delta.clear();
         let settled = egui::RawInput {
@@ -6471,14 +9846,14 @@ mod sheet_corner_fix {
             ..input
         };
         let mut output = ctx.run_ui(settled, |ui| {
-            app.paint_detail_sheet(ui, &scheme, style);
+            app.paint_detail_sheet(ui, &scheme, style, false);
         });
         output.textures_delta.clear();
         output
             .shapes
             .iter()
             .filter_map(|c| match &c.shape {
-                Shape::Rect(r) if r.fill == scheme.surface_container => {
+                Shape::Rect(r) if r.fill == scheme.surface_container_low => {
                     Some((r.rect.area(), r.corner_radius))
                 }
                 _ => None,
@@ -6498,12 +9873,15 @@ mod sheet_corner_fix {
     }
 
     #[test]
-    fn liquid_glass_sheet_all_corners_zero() {
+    fn liquid_glass_sheet_top_36_bottom_20() {
         let corner = outer_corner(UiStyle::LiquidGlass);
-        assert_eq!(0, corner.nw, "LiquidGlass 顶角 0");
-        assert_eq!(0, corner.ne);
-        assert_eq!(0, corner.sw);
-        assert_eq!(0, corner.se);
+        assert_eq!(
+            36, corner.nw,
+            "LiquidGlass 顶角应为 36(sheet_shell 玻璃外形)"
+        );
+        assert_eq!(36, corner.ne);
+        assert_eq!(20, corner.sw, "LiquidGlass 底角应为 20");
+        assert_eq!(20, corner.se);
     }
 }
 
@@ -6567,6 +9945,14 @@ mod import_parse_wiring {
         );
         assert!(state.dismiss_allowed());
         assert!(app.import_parsed.is_none());
+    }
+
+    #[test]
+    fn import_entry_subpage_title_matches_adding_courses_mode() {
+        // ImportSheet.kt:315 addingCourses 分支对位: 加课模式用
+        // add_course_title, 建表模式用 create_table_title。
+        assert_eq!("add_course_title", import_entry_subpage_title_key(true));
+        assert_eq!("create_table_title", import_entry_subpage_title_key(false));
     }
 
     #[test]
@@ -6801,6 +10187,7 @@ mod host_data_wiring {
         // UpdateNotifier.dismiss(version)(AppPrefs.setUpdateNoticeDismissedVersion)
         // + :434 关检查 → clearCache。桌面宿主 match AboutPageAction 消费。
         let mut app = wired_app();
+        let ctx = app_ctx();
         let info = sleepy_app::screens::mine::update::UpdateInfo {
             version: "9.9.9".into(),
             changelog: String::new(),
@@ -6810,9 +10197,10 @@ mod host_data_wiring {
         app.update_notice.apply_result(info);
         assert!(app.update_notice.visible());
         // 真实生产路径: 渲染发 DismissUpdate → 宿主 handler 消费。
-        app.handle_about_page_action(Some(
-            sleepy_app::render::settings::AboutPageAction::DismissUpdate,
-        ));
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::DismissUpdate),
+        );
         assert_eq!(
             app.repo.prefs().get_update_notice_dismissed_version(),
             "9.9.9",
@@ -6831,17 +10219,377 @@ mod host_data_wiring {
             });
         assert!(app.update_notice.visible());
         // 真实生产路径: 渲染发 UpdateCheckChanged(false) → 宿主 handler 消费。
-        app.handle_about_page_action(Some(
-            sleepy_app::render::settings::AboutPageAction::UpdateCheckChanged(false),
-        ));
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::UpdateCheckChanged(false)),
+        );
         assert!(!app.update_notice.visible(), "关检查立即消失");
         assert!(!app.repo.prefs().is_update_check_enabled());
     }
 
     #[test]
+    fn about_open_update_page_opens_releases_tag_url_for_available_version() {
+        // 基线 AboutScreen.kt:307-311: banner 主体点击浏览器开主站
+        // releases tag 页, 地址用 "v${updateAvailable.version}"。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.update_notice
+            .apply_result(sleepy_app::screens::mine::update::UpdateInfo {
+                version: "9.9.9".into(),
+                changelog: String::new(),
+                download_url: String::new(),
+                is_update_available: true,
+            });
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::OpenUpdatePage),
+        );
+        assert_eq!(
+            opened.borrow().as_slice(),
+            ["https://github.com/lingion/sleepy/releases/tag/v9.9.9"]
+        );
+    }
+
+    #[test]
+    fn about_open_update_page_is_noop_without_available_update() {
+        // 没有可用更新时, 横幅本不会画出, 点击动作也不应打开任何链接。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::OpenUpdatePage),
+        );
+        assert!(opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn about_card_actions_open_matching_external_destinations() {
+        // 作者卡(:589 固定字面量)与三条外链(:670-712 source/privacy/license,
+        // 与 `about_external_links` 同名 key 的 destination 对齐)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        for key in [
+            "about_author_link",
+            "about_source",
+            "about_privacy",
+            "about_license_title",
+        ] {
+            app.handle_about_page_action(&ctx, Some(AboutPageAction::Card(key)));
+        }
+        assert_eq!(
+            opened.borrow().as_slice(),
+            [
+                sleepy_app::screens::mine::about::ABOUT_AUTHOR_GITHUB_URL,
+                sleepy_app::screens::mine::about::ABOUT_SOURCE_URL,
+                sleepy_app::screens::mine::about::ABOUT_PRIVACY_URL,
+                sleepy_app::screens::mine::about::ABOUT_LICENSE_URL,
+            ]
+        );
+    }
+
+    #[test]
+    fn about_card_actions_with_unknown_key_open_nothing() {
+        // 版本卡/反馈卡/QQ 卡等非外链 Card(key) 不应触发任何打开调用
+        // (纯本地状态动作, 不在 route_seam::mine_about::open_action_target 命中)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_version_detail")));
+        assert!(opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn about_feedback_github_card_opens_issue_url_with_desktop_diagnostics() {
+        // AboutScreen.kt:134-152, diagnostic() 桌面口径(desktop_diagnostic)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut warm = ctx.run_ui(input, |_ui| {});
+        warm.textures_delta.clear();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_feedback_github")));
+        let diag = sleepy_app::screens::mine::about::Diagnostic {
+            version_name: sleepy_app::screens::mine::about::VERSION_NAME.to_owned(),
+            version_code: sleepy_app::screens::mine::about::VERSION_CODE,
+            android_version: std::env::consts::OS.to_owned(),
+            brand: std::env::consts::OS.to_owned(),
+            model: std::env::consts::ARCH.to_owned(),
+            resolution: "900x1400".to_owned(),
+            locale: sleepy_app::render::strings::current_ui_locale(),
+            is_debug: cfg!(debug_assertions),
+        };
+        let expected = sleepy_app::screens::mine::about::github_issue_url(
+            "[Sleepy] ",
+            "请描述你遇到的问题或建议：",
+            &diag,
+            Some("bug_report.yml"),
+        );
+        assert_eq!(opened.borrow().as_slice(), [expected]);
+    }
+
+    #[test]
+    fn about_feedback_email_card_opens_mailto_and_toasts_when_no_mail_app() {
+        // AboutScreen.kt:154-165: resolveActivity 失败(桌面无默认邮件程序关联
+        // mailto) → snackbar `about_feedback_no_mail_app`。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Err("no mailto handler".to_owned())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_feedback_email")));
+        assert!(
+            opened.borrow()[0].starts_with("mailto:lingion@hrbeu.edu.cn?subject="),
+            "应打开 mailto URI: {:?}",
+            opened.borrow()
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_feedback_no_mail_app"
+            ))
+        );
+    }
+
+    #[test]
+    fn about_qq_cards_copy_group_number_and_toast_on_success_and_failure() {
+        // AboutScreen.kt:167-201: joinQqGroup 先复制群号再拉起降级链,
+        // 桌面降级链末端 = qq_web_fallback_uri; 成功提示 about_qq_copied,
+        // 失败提示 about_qq_no_qq。Card("about_qq_group")/Card("about_qq_copy")
+        // 动作相同。
+        use sleepy_app::render::settings::AboutPageAction;
+        let group_number = sleepy_app::render::strings::resolve_string("about_qq_group_number");
+        let expected_target = sleepy_app::screens::mine::about::qq_web_fallback_uri(&group_number);
+
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_qq_group")));
+        assert_eq!(
+            opened.borrow().as_slice(),
+            std::slice::from_ref(&expected_target)
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_qq_copied"
+            ))
+        );
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |_ui| {});
+        output.textures_delta.clear();
+        assert!(
+            output.platform_output.commands.iter().any(
+                |cmd| matches!(cmd, egui::OutputCommand::CopyText(text) if *text == group_number)
+            ),
+            "点 QQ 卡后 platform_output 应有复制群号命令"
+        );
+
+        app.about_toast = None;
+        app.external_opener = Box::new(|_target| Err("qq open failed".to_owned()));
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_qq_copy")));
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_qq_no_qq"
+            ))
+        );
+    }
+
+    /// G10-004 测试共用: 轮询 drain 直至后台拉取线程落结果或超时, 不真的
+    /// 联网(fetcher 由调用方注入 fixture 闭包, 线程体只跑 fixture)。
+    fn wait_for_about_update_drain(app: &mut ShellApp) {
+        for _ in 0..200 {
+            crate::route_seam::mine_about::drain_about_update_check(app);
+            if app.about_update_rx.is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("about_update_rx 迟迟未落结果, 测试 fixture 未在预期时间内完成");
+    }
+
+    #[test]
+    fn about_update_button_checking_guard_blocks_reentrant_click() {
+        // AboutScreen.kt:207-209 checkUpdate() 重入直接 return。
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_state = sleepy_app::screens::mine::about::UpdateUiState::Checking;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        assert!(
+            app.about_update_rx.is_none(),
+            "Checking 态重复点击不应新起后台线程"
+        );
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Checking
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_fetches_new_version_and_sets_update_available() {
+        use sleepy_app::render::settings::AboutPageAction;
+        use sleepy_app::screens::mine::update::UpdateInfo;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            Some(UpdateInfo {
+                version: "9.9.9".into(),
+                changelog: "新版说明".into(),
+                download_url: "https://example.invalid/app.apk".into(),
+                is_update_available: true,
+            })
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Checking
+        );
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::UpdateAvailable {
+                version: "9.9.9".into(),
+                changelog: "新版说明".into(),
+                url: "https://example.invalid/app.apk".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_no_update_toasts_latest_and_returns_to_idle() {
+        // AboutScreen.kt:256-262: 已是最新 → 弹 about_update_latest(填版本号)
+        // 后立即回到 Idle。
+        use sleepy_app::render::settings::AboutPageAction;
+        use sleepy_app::screens::mine::update::UpdateInfo;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            Some(UpdateInfo {
+                version: "1.1.0".into(),
+                changelog: String::new(),
+                download_url: String::new(),
+                is_update_available: false,
+            })
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Idle
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(
+                sleepy_app::render::strings::resolve_string("about_update_latest")
+                    .replacen("%1$s", "1.1.0", 1)
+            )
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_fetch_failure_sets_failed_check_state() {
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| None);
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Failed {
+                message: sleepy_app::render::strings::resolve_string("error_unknown"),
+                version: String::new(),
+                changelog: String::new(),
+                url: String::new(),
+                is_check_failure: true,
+            }
+        );
+    }
+
+    #[test]
+    fn about_update_button_fetcher_panic_disconnect_sets_failed_check_state() {
+        // 线程断开(fixture panic 导致 tx 未发送即析构)也按失败处理,
+        // 同 fetch 返回 None 的提示口径。
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            panic!("fixture: 模拟后台线程异常断开, 不联网");
+        });
+        let prev_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        std::panic::set_hook(prev_hook);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Failed {
+                message: sleepy_app::render::strings::resolve_string("error_unknown"),
+                version: String::new(),
+                changelog: String::new(),
+                url: String::new(),
+                is_check_failure: true,
+            }
+        );
+    }
+
+    #[test]
     fn mine_update_notice_flows_into_about_card_and_dismiss_hides() {
         // D6: UpdateNotifier.noticeVisible → MineInput.update_notice_visible →
-        // MineAboutCard highlighted/detail("有新版本")。fixture 注入, 零外呼。
+        // MineAboutCard 保留更新提示资源键，绘制时才解析。fixture 注入, 零外呼。
         let mut app = wired_app();
         let info = sleepy_app::screens::mine::update::UpdateInfo {
             version: "9.9.9".into(),
@@ -6852,7 +10600,17 @@ mod host_data_wiring {
         app.update_notice.apply_result(info);
         let view = app.mine_model(UiStyle::Classic);
         assert!(view.about.highlighted, "有更新时关于卡高亮");
-        assert_eq!(view.about.detail.as_deref(), Some("有新版本"));
+        assert_eq!(
+            view.about.detail.as_deref(),
+            Some("settings_update_available_short")
+        );
+        assert_eq!(
+            sleepy_app::render::strings::resolve_string_locale(
+                view.about.detail.as_deref().expect("更新提示键"),
+                "zh-CN",
+            ),
+            "有新版本"
+        );
         // dismiss 按版本记忆 → 立即隐藏, 且返回待持久化版本。
         assert_eq!(app.update_notice.dismiss().as_deref(), Some("9.9.9"));
         let view = app.mine_model(UiStyle::Classic);
@@ -6916,7 +10674,7 @@ mod host_tables_wiring {
     use super::*;
     use chrono::{NaiveDate, NaiveDateTime};
     use sleepy_core::migration::database::{CourseDao, SqliteDaos};
-    use sleepy_core::model::{Course, TimeTable};
+    use sleepy_core::model::{Course, PeriodTable, TimeTable};
 
     fn now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, 21)
@@ -7096,7 +10854,19 @@ mod host_tables_wiring {
                     {
                         return false;
                     }
-                    m.vertices.iter().all(|v| v.color == tint)
+                    // 羽化边新增的透明顶点颜色 alpha=0, 不是真实填充色,
+                    // 认色只看不透明顶点, 且至少要有一个(排除整网格全透明
+                    // 的误判)。
+                    let mut has_opaque = false;
+                    let all_opaque_match = m.vertices.iter().all(|v| {
+                        if v.color.a() == 0 {
+                            true
+                        } else {
+                            has_opaque = true;
+                            v.color == tint
+                        }
+                    });
+                    has_opaque && all_opaque_match
                 })
             })
             .map(|m| m.calc_bounds().center())
@@ -7234,6 +11004,472 @@ mod host_tables_wiring {
         assert!(app.jw_update_request(_b).is_none());
     }
 
+    /// 本轮修复回归: `start_jw_update` 注入的目标表编号/来源标记在
+    /// `ingest_jw_login_parsed` 的壳重建里不应被清掉(此前经
+    /// `push_import_entry(false)` → `open_import_shell(false)` →
+    /// `begin_import_session(false, 0)` 置零, 导致更新路教务直连登录
+    /// 成功后错当成新建课表走)。只断言登录抓取落地入口看到的目标编号
+    /// 与来源标记原样保留, 并且解析成功落的是 `pending_jw_update_confirm`
+    /// 待确认 diff(`pipeline::update::diff_imported_courses`), 不是新建
+    /// 课表确认预览(`jw-update-apply` 批接线)。
+    #[test]
+    fn jw_update_login_capture_preserves_target_and_activity_flag_through_ingest() {
+        let (mut app, a, _b) = two_table_app();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        let mut t = app.repo.get_table(a).unwrap();
+        t.jw_school_source_json =
+            sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+        t.jw_school_source_verified = true;
+        app.repo.update_table_row_for_test(&t);
+        app.reload_data();
+        app.start_jw_update(a);
+        assert_eq!(
+            app.import_target_table_id, a,
+            "更新路打开导入壳时已持有目标"
+        );
+        assert!(app.import_from_jw_activity, "更新路标记已置位");
+
+        let capture = sleepy_app::jw_login::capture_bridge::ParsedCapture {
+            courses: vec![sleepy_jw::course::Course::new(
+                "高数", "A101", "张", 1, 1, 2, 1, 16,
+            )],
+            attempts: Vec::new(),
+            school,
+            start_date: "2026-09-07".to_owned(),
+            snackbars: Vec::new(),
+            protocol_type: "zf_new".to_owned(),
+            raw_source: String::new(),
+            captured_periods: Vec::new(),
+            dated_origin: None,
+        };
+        app.ingest_jw_login_parsed(capture);
+        assert_eq!(
+            app.import_target_table_id, a,
+            "ingest 不应把壳重建期间的目标表清回 0"
+        );
+        assert!(
+            app.import_from_jw_activity,
+            "ingest 不应把教务直连登录标记复位 false"
+        );
+        assert!(app.import_preview.is_none(), "更新路不经新建课表确认页");
+        let pending = app
+            .pending_jw_update_confirm
+            .as_ref()
+            .expect("教务更新解析成功应落待确认 diff, 不落新建预览");
+        assert_eq!(pending.table_id, a, "待确认态原样携带目标编号");
+        assert_eq!(
+            pending.diff.changed.len(),
+            1,
+            "同名同日课程端点不同应判定为变更, 不是新增+删除"
+        );
+        assert!(pending.diff.added.is_empty());
+        assert!(pending.diff.removed.is_empty());
+    }
+
+    /// jw-update-apply 批: 建一个帮助函数把表 `a` 挂成已验证 wisedu 源并
+    /// 打开更新壳(多条测试共用, 不重复四行样板)。
+    fn start_verified_jw_update(app: &mut ShellApp, table_id: i64) {
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        let mut t = app.repo.get_table(table_id).unwrap();
+        t.jw_school_source_json =
+            sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+        t.jw_school_source_verified = true;
+        app.repo.update_table_row_for_test(&t);
+        app.reload_data();
+        app.start_jw_update(table_id);
+    }
+
+    /// jw-update-fixture 批: 把表 `table_id` 里的"高数"课程改成教室 A101、
+    /// 教师张(安卓侧规则下教室/教师不同即算变更, `two_table_app` 原始高数
+    /// 无教室教师, 与这批教务更新测试传入的捕获课程不对齐, 不改
+    /// `two_table_app` 本身——其它测试在用——只在这里用既有的
+    /// `save_course_draft` 改这一门)。
+    fn set_gaoshu_room_teacher(app: &mut ShellApp, table_id: i64, room: &str, teacher: &str) {
+        let table = app.repo.get_table(table_id).unwrap();
+        let expected_courses = app.repo.get_courses(table_id);
+        let gaoshu = expected_courses
+            .iter()
+            .find(|c| c.course_name == "高数")
+            .expect("夹具已有一门高数")
+            .clone();
+        let group_id = gaoshu.group_id.clone();
+        let draft = Course {
+            room: room.to_owned(),
+            teacher: teacher.to_owned(),
+            ..gaoshu
+        };
+        let saved = app.repo.save_course_draft(
+            &[draft],
+            Some(&group_id),
+            &expected_courses,
+            &table,
+            &table.time_json.clone(),
+            &[],
+        );
+        assert!(saved, "夹具高数教室/教师改写应落库成功");
+        app.reload_data();
+    }
+
+    fn jw_update_capture(
+        school: sleepy_jw::catalog::School,
+        courses: Vec<sleepy_jw::course::Course>,
+    ) -> sleepy_app::jw_login::capture_bridge::ParsedCapture {
+        sleepy_app::jw_login::capture_bridge::ParsedCapture {
+            courses,
+            attempts: Vec::new(),
+            school,
+            start_date: "2026-09-07".to_owned(),
+            snackbars: Vec::new(),
+            protocol_type: "zf_new".to_owned(),
+            raw_source: String::new(),
+            captured_periods: Vec::new(),
+            dated_origin: None,
+        }
+    }
+
+    /// 做法 2/4 验收: 确认更新只重写目标表课程(没变的那门保留原编号,
+    /// 新课按 `diff.added` 落新行), 不新建课表, 另一张课表课程不受影响。
+    #[test]
+    fn jw_update_confirm_rewrites_only_target_table_and_keeps_unchanged_id() {
+        let (mut app, a, b) = two_table_app();
+        CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            Course {
+                table_id: b,
+                course_name: "英语".to_owned(),
+                day: 2,
+                start_node: 3,
+                step: 1,
+                start_week: 1,
+                end_week: 16,
+                group_id: "g-b".to_owned(),
+                ..Course::default()
+            },
+        );
+        app.reload_data();
+        set_gaoshu_room_teacher(&mut app, a, "A101", "张");
+        start_verified_jw_update(&mut app, a);
+        let unchanged_id = app
+            .repo
+            .get_courses(a)
+            .into_iter()
+            .find(|c| c.course_name == "高数")
+            .expect("夹具已有一门高数")
+            .id;
+        let school = app.import_school.clone().expect("更新路已注入学校");
+        let capture = jw_update_capture(
+            school,
+            vec![
+                // 与既有课程端点/周次完全一致 → identityKey 命中, 原样保留。
+                sleepy_jw::course::Course::new("高数", "A101", "张", 1, 1, 2, 1, 20),
+                // 全新课程 → added。
+                sleepy_jw::course::Course::new("物理", "B202", "李", 3, 5, 6, 1, 16),
+            ],
+        );
+        app.ingest_jw_login_parsed(capture);
+        let pending = app
+            .pending_jw_update_confirm
+            .clone()
+            .expect("解析成功应落待确认态");
+        assert_eq!(pending.diff.added.len(), 1, "物理应判定为新增");
+        assert!(
+            pending.diff.changed.is_empty(),
+            "高数端点未变不应判定为变更"
+        );
+        assert!(pending.diff.removed.is_empty());
+        app.handle_jw_update_confirm();
+        assert!(app.pending_jw_update_confirm.is_none(), "确认后应清弹窗态");
+        assert_eq!(
+            app.repo.get_all_tables().len(),
+            2,
+            "更新已有课表不应新建课表"
+        );
+        let a_courses = app.repo.get_courses(a);
+        assert_eq!(a_courses.len(), 2, "原课表应有保留的高数+新增的物理两门");
+        assert!(
+            a_courses
+                .iter()
+                .any(|c| c.id == unchanged_id && c.course_name == "高数"),
+            "没变的那门课编号保留"
+        );
+        let b_courses = app.repo.get_courses(b);
+        assert_eq!(b_courses.len(), 1, "另一张课表课程数不受影响");
+        assert_eq!(b_courses[0].course_name, "英语");
+    }
+
+    /// 做法 2 验收: 没有任何变化时点确认键是空操作, 不落库(对位安卓
+    /// `enabled = !isApplying && hasChanges`, 禁用态按钮本就不产生
+    /// `onConfirm`, 这里在落库尾段再加一道保险)。
+    #[test]
+    fn jw_update_confirm_without_changes_does_not_write() {
+        let (mut app, a, _b) = two_table_app();
+        set_gaoshu_room_teacher(&mut app, a, "A101", "张");
+        start_verified_jw_update(&mut app, a);
+        let before = app.repo.get_courses(a);
+        let school = app.import_school.clone().expect("更新路已注入学校");
+        let capture = jw_update_capture(
+            school,
+            vec![sleepy_jw::course::Course::new(
+                "高数", "A101", "张", 1, 1, 2, 1, 20,
+            )],
+        );
+        app.ingest_jw_login_parsed(capture);
+        let pending = app
+            .pending_jw_update_confirm
+            .clone()
+            .expect("解析成功应落待确认态");
+        assert!(
+            pending.diff.added.is_empty()
+                && pending.diff.changed.is_empty()
+                && pending.diff.removed.is_empty(),
+            "课程完全一致不应有任何变化"
+        );
+        app.handle_jw_update_confirm();
+        assert!(
+            app.pending_jw_update_confirm.is_some(),
+            "没有变化时点确认应是空操作, 弹窗不收起"
+        );
+        assert_eq!(app.repo.get_courses(a), before, "没有变化不应改库");
+    }
+
+    /// 做法 2 验收(回归): 课程其他都相同、只有教室变了时应判定为一条
+    /// `changed`, 不误判为新增+删除。
+    #[test]
+    fn jw_update_confirm_detects_room_only_change_as_single_changed() {
+        let (mut app, a, _b) = two_table_app();
+        set_gaoshu_room_teacher(&mut app, a, "A101", "张");
+        start_verified_jw_update(&mut app, a);
+        let school = app.import_school.clone().expect("更新路已注入学校");
+        let capture = jw_update_capture(
+            school,
+            vec![sleepy_jw::course::Course::new(
+                "高数", "A102", "张", 1, 1, 2, 1, 20,
+            )],
+        );
+        app.ingest_jw_login_parsed(capture);
+        let pending = app
+            .pending_jw_update_confirm
+            .clone()
+            .expect("解析成功应落待确认态");
+        assert_eq!(
+            pending.diff.changed.len(),
+            1,
+            "只有教室不同应判定为一条变更"
+        );
+        assert!(pending.diff.added.is_empty(), "教室变化不应判定为新增");
+        assert!(pending.diff.removed.is_empty(), "教室变化不应判定为删除");
+    }
+
+    /// 做法 3 验收: 取消更新清会话态, 不写库, 原课表数据不变。
+    #[test]
+    fn jw_update_cancel_clears_session_without_writing() {
+        let (mut app, a, _b) = two_table_app();
+        start_verified_jw_update(&mut app, a);
+        let before = app.repo.get_courses(a);
+        let school = app.import_school.clone().expect("更新路已注入学校");
+        let capture = jw_update_capture(
+            school,
+            vec![sleepy_jw::course::Course::new(
+                "物理", "B202", "李", 3, 5, 6, 1, 16,
+            )],
+        );
+        app.ingest_jw_login_parsed(capture);
+        assert!(
+            app.pending_jw_update_confirm.is_some(),
+            "解析成功应落待确认态"
+        );
+        app.handle_jw_update_cancel();
+        assert!(app.pending_jw_update_confirm.is_none(), "取消应清弹窗态");
+        assert_eq!(app.import_target_table_id, 0, "取消应清更新目标");
+        assert!(!app.import_from_jw_activity, "取消应清教务直连来源标记");
+        assert_eq!(app.repo.get_courses(a), before, "取消不应改库");
+    }
+
+    /// 做法 4 验收(对位 `JwImportActivity.kt:778-781` 失败分支): 待确认
+    /// 状态的目标表在确认前已不存在(落库返回 `MSG_TARGET_GONE`), 确认
+    /// 弹窗不应收起——`pending_jw_update_confirm` 保留、`is_applying`
+    /// 复位为 `false` 可重试或取消, 同时弹出错误提示; 之后取消仍能正常
+    /// 清空待确认态。
+    #[test]
+    fn jw_update_confirm_write_failure_keeps_pending_and_resets_is_applying() {
+        let (mut app, a, _b) = two_table_app();
+        start_verified_jw_update(&mut app, a);
+        let school = app.import_school.clone().expect("更新路已注入学校");
+        let capture = jw_update_capture(
+            school,
+            vec![sleepy_jw::course::Course::new(
+                "物理", "B202", "李", 3, 5, 6, 1, 16,
+            )],
+        );
+        app.ingest_jw_login_parsed(capture);
+        assert!(
+            app.pending_jw_update_confirm.is_some(),
+            "解析成功应落待确认态"
+        );
+        // 模拟确认前目标表已不存在(并发删除等), 让 update_imported_courses
+        // 落库失败, 不去真的改 pending.table_id(那样才贴近真实失败路径)。
+        app.repo.delete_table(a);
+        app.handle_jw_update_confirm();
+        let pending = app
+            .pending_jw_update_confirm
+            .as_ref()
+            .expect("写库失败不应收起确认弹窗, 需保留可重试/取消");
+        assert!(!pending.is_applying, "失败后应把 is_applying 复位为 false");
+        assert!(app.jw_login_open_error.is_some(), "写库失败应弹出错误提示");
+        app.handle_jw_update_cancel();
+        assert!(
+            app.pending_jw_update_confirm.is_none(),
+            "取消应仍能正常清空待确认态"
+        );
+    }
+
+    /// 做法 1 验收(回归): 普通新建导入(非教务更新会话, target=0)不受
+    /// 本批改动影响, 仍按原分流落新建课表确认页。
+    #[test]
+    fn ordinary_new_table_import_is_unaffected_by_jw_update_routing() {
+        let (mut app, _a, _b) = two_table_app();
+        app.open_import_shell(false);
+        assert_eq!(app.import_target_table_id, 0, "新建入口目标表恒 0");
+        assert!(!app.import_from_jw_activity, "新建入口不是教务直连更新路");
+        let tables_before = app.repo.get_all_tables().len();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        let capture = jw_update_capture(
+            school,
+            vec![sleepy_jw::course::Course::new(
+                "高数", "A101", "张", 1, 1, 2, 1, 16,
+            )],
+        );
+        app.ingest_jw_login_parsed(capture);
+        assert!(
+            app.pending_jw_update_confirm.is_none(),
+            "新建入口不应落更新确认态"
+        );
+        let preview = app
+            .import_preview
+            .as_ref()
+            .expect("新建入口仍应落新建课表确认预览");
+        assert_eq!(preview.target_table_id, 0);
+        app.handle_new_table_confirm();
+        assert_eq!(
+            app.repo.get_all_tables().len(),
+            tables_before + 1,
+            "普通新建导入仍会新建一张课表"
+        );
+    }
+
+    /// jw-shsmu-date-basis 批夹具: 对位 `longtail_undergrad_clock.rs`/
+    /// `host_wiring.rs` 既有核实过的 shsmu 按日期排课样本, 本文件不新编
+    /// 课表字段语义。单课 2026-10-13(周二), 采集区间
+    /// 2026-10-12~2026-10-18。
+    const SHSMU_DATED_CAPTURE_FOR_BASIS: &str = r#"{"sleepyShsmuCapture":true,"rangeStart":"2026-10-12","rangeEnd":"2026-10-18","list":[{"Curriculum":"解剖学","Start":"2026-10-13T08:00:00","End":"2026-10-13T09:30:00","Teacher":"张老师","ClassroomAcademy":"实验室"}]}"#;
+
+    fn shsmu_dated_capture() -> sleepy_app::host::jw_wisedu::WiseduCapture {
+        sleepy_app::host::jw_wisedu::WiseduCapture {
+            data: SHSMU_DATED_CAPTURE_FOR_BASIS.to_owned(),
+            school: sleepy_jw::catalog::School {
+                ty: Some("shsmu".to_owned()),
+                ..sleepy_jw::catalog::School::default()
+            },
+            periods: Vec::new(),
+            start_date: String::new(),
+            snackbars: Vec::new(),
+        }
+    }
+
+    /// 对位安卓 `JwImportActivity.kt:1138-1158`——`targetTableId == 0`
+    /// (新建)才该弹出第一周日期确认框, 走 `Basis::UserConfirmed`。
+    #[test]
+    fn shsmu_dated_capture_new_table_shows_start_date_dialog() {
+        let (mut app, _a, _b) = two_table_app();
+        assert_eq!(app.import_target_table_id, 0, "新建入口目标表恒 0");
+        app.consume_jw_login_result(
+            sleepy_app::jw_login::host_wiring::LoginHostResult::NeedsStartDate {
+                capture: Box::new(shsmu_dated_capture()),
+                current_url: String::new(),
+            },
+        );
+        assert!(
+            app.jw_shsmu_start_date.is_some(),
+            "新建课表应弹第一周日期确认框, 不应直接绑定"
+        );
+        assert!(app.import_preview.is_none(), "未确认日期前不落预览");
+    }
+
+    /// 对位安卓 `JwImportActivity.kt:1138-1158`——`targetTableId > 0`
+    /// 且该课表存在时, 不弹框, 直接取其 `startDate` 以
+    /// `Basis::ExistingTable` 绑定并落入既有确认链(`ingest_jw_login_parsed`
+    /// 同一条, 对位安卓 `targetTableId>0` 直接进预览更新)。
+    #[test]
+    fn shsmu_dated_capture_existing_table_binds_without_dialog() {
+        let (mut app, a, _b) = two_table_app();
+        let existing_start_date = app.repo.get_table(a).unwrap().start_date;
+        assert_eq!(existing_start_date, "2026-09-07", "夹具课表起始日期");
+        app.import_target_table_id = a;
+        app.consume_jw_login_result(
+            sleepy_app::jw_login::host_wiring::LoginHostResult::NeedsStartDate {
+                capture: Box::new(shsmu_dated_capture()),
+                current_url: String::new(),
+            },
+        );
+        assert!(
+            app.jw_shsmu_start_date.is_none(),
+            "更新已有课表不应弹第一周日期确认框"
+        );
+        let preview = app
+            .import_preview
+            .as_ref()
+            .expect("直接绑定后应落入既有确认链, 非冲突落单新建确认框");
+        assert_eq!(preview.target_table_id, a, "原样携带目标表编号");
+    }
+
+    /// 对位安卓同一分支"目标课表取不到"的报错(`Target timetable was not
+    /// found`)——桌面同一条文案, 不另造一条, 走与 `bind` 失败同一个
+    /// `ParseError` 提示路径(退回选校页 + 弹错误提示)。
+    #[test]
+    fn shsmu_dated_capture_missing_target_table_reports_not_found_error() {
+        let (mut app, a, _b) = two_table_app();
+        let missing_target = a + 1000;
+        assert!(
+            app.repo.get_table(missing_target).is_none(),
+            "夹具里不应存在这个编号"
+        );
+        app.import_target_table_id = missing_target;
+        app.consume_jw_login_result(
+            sleepy_app::jw_login::host_wiring::LoginHostResult::NeedsStartDate {
+                capture: Box::new(shsmu_dated_capture()),
+                current_url: String::new(),
+            },
+        );
+        assert!(
+            app.jw_shsmu_start_date.is_none(),
+            "取不到目标课表不应弹第一周日期确认框"
+        );
+        assert!(app.import_preview.is_none(), "取不到目标课表不应落预览");
+        let message = app
+            .jw_login_open_error
+            .as_ref()
+            .expect("取不到目标课表应弹错误提示");
+        assert!(
+            message.contains("Target timetable was not found"),
+            "应复用安卓同一条错误文案, 实际: {message}"
+        );
+    }
+
     #[test]
     fn edit_action_seeds_form_from_real_table() {
         let (mut app, a, _b) = two_table_app();
@@ -7243,6 +11479,635 @@ mod host_tables_wiring {
         assert_eq!(app.edit_form.max_week_text, "20");
         assert!(!app.edit_form.rows.is_empty(), "作息行从 timeJson 播种");
         assert_eq!(app.subpages.last().copied(), Some(Subpage::EditTable));
+    }
+
+    /// C09g: PeriodsPageAction::Edit(id) → open_period_edit 读出正确的表
+    /// (同等入口: paint_subpage 的 PeriodEdit 分支与列表按钮最终都调这个
+    /// 方法, 直接调用等价于点编辑按钮)。
+    #[test]
+    fn period_edit_open_loads_correct_table() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "乙作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+
+        app.open_period_edit(period_id);
+
+        let state = app.period_edit.as_ref().expect("应进入编辑态");
+        assert_eq!(state.table.id, period_id);
+        assert_eq!(state.form.name, "乙作息");
+        assert!(!state.unsaved_new);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// C09g: 表不存在时 open_period_edit 不崩溃、不入栈(PeriodTableEditScreen
+    /// .kt:87-112 同口径, 桌面在管理页按钮侧已保证只对存在行可点, 这里兜底)。
+    #[test]
+    fn period_edit_open_missing_table_does_not_push_subpage() {
+        let (mut app, _a, _b) = two_table_app();
+        let missing_id = 999_999;
+        assert!(app.repo.get_period(missing_id).is_none());
+
+        app.open_period_edit(missing_id);
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: CreateNew 落一行(repo 真实新增), 未保存返回(按钮路径)后该行消失。
+    #[test]
+    fn period_edit_create_new_inserts_row_and_back_removes_it() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+
+        app.create_period_table_and_edit();
+        let state = app.period_edit.as_ref().expect("新建应直接进编辑页");
+        assert!(state.unsaved_new);
+        let new_id = state.table.id;
+        assert_eq!(app.repo.get_all_period_tables().len(), before + 1);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+
+        app.handle_period_edit_back();
+
+        assert!(app.period_edit.is_none());
+        assert!(
+            app.repo.get_period(new_id).is_none(),
+            "未保存新表返回应被丢弃"
+        );
+        assert_eq!(app.repo.get_all_period_tables().len(), before);
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: 编辑既有表返回(未改动)不应触发删除。
+    #[test]
+    fn period_edit_back_on_existing_table_does_not_delete() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丙作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+
+        app.handle_period_edit_back();
+
+        assert!(app.period_edit.is_none());
+        assert!(
+            app.repo.get_period(period_id).is_some(),
+            "已保存表返回不应被删"
+        );
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: Esc(handle_subpage_esc)与返回按钮(handle_period_edit_back)走同一
+    /// 决策函数, 对未保存新表的处理结果应一致 —— 都丢弃该行并出栈。
+    #[test]
+    fn period_edit_esc_matches_back_button_result() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+        app.create_period_table_and_edit();
+        let new_id = app.period_edit.as_ref().unwrap().table.id;
+
+        let consumed = app.handle_subpage_esc();
+
+        assert!(consumed, "PeriodEdit 子页应由 handle_subpage_esc 消费");
+        assert!(app.period_edit.is_none());
+        assert!(app.repo.get_period(new_id).is_none());
+        assert_eq!(app.repo.get_all_period_tables().len(), before);
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g 第 3 步: 改一节时间后保存并确认, 库里 time_json 真的变了。
+    #[test]
+    fn period_edit_save_confirm_changes_time_json_in_repo() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丁作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let old_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+
+        app.period_edit_request_save();
+        assert!(
+            app.period_edit.as_ref().unwrap().pending.preview.is_some(),
+            "校验通过应产出预览"
+        );
+
+        app.period_edit_confirm_save();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        let saved = app.repo.get_period(period_id).expect("表应仍存在");
+        assert_ne!(
+            saved.time_json, old_time_json,
+            "确认保存后 time_json 应已变化"
+        );
+        assert!(saved.time_json.contains("08:46"));
+    }
+
+    /// C09g 第 3 步: 取消预览弹窗不写库、不留撤销记录, 停留在编辑页。
+    #[test]
+    fn period_edit_save_cancel_leaves_repo_unchanged() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "戊作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let old_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+        app.period_edit_request_save();
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_some());
+
+        app.period_edit_cancel_save();
+
+        assert!(app.period_edit.is_some(), "取消应停留在编辑页");
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_none());
+        assert!(app.period_edit.as_ref().unwrap().pending.table.is_none());
+        let unchanged = app.repo.get_period(period_id).expect("表应仍存在");
+        assert_eq!(unchanged.time_json, old_time_json, "取消不应写库");
+    }
+
+    /// C09g 第 3 步: 非法时间(空行)显示错误且不弹预览。
+    #[test]
+    fn period_edit_save_with_invalid_rows_shows_error_without_preview() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "己作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows.clear();
+        }
+
+        app.period_edit_request_save();
+
+        let state = app.period_edit.as_ref().unwrap();
+        assert!(state.error.is_some(), "非法行应显示错误");
+        assert!(state.pending.preview.is_none(), "非法行不应弹预览");
+        assert!(state.pending.table.is_none());
+    }
+
+    /// C09g 第 3 步: 删除已绑定的表后, 课表仍保留原作息(冻结生效内容,
+    /// 不是回退到课表自身旧兼容列)。
+    #[test]
+    fn period_edit_delete_bound_table_preserves_effective_schedule_on_table() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "庚作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let period_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        app.period_edit_request_delete();
+        assert!(app.period_edit.as_ref().unwrap().show_delete_confirm);
+
+        app.period_edit_confirm_delete();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        assert!(app.repo.get_period(period_id).is_none(), "表应已删除");
+        let table = app.repo.get_table(a).expect("课表仍应存在");
+        assert_eq!(table.period_table_id, None, "绑定应清除");
+        assert_eq!(
+            table.time_json, period_time_json,
+            "课表应保留删除前生效的作息内容"
+        );
+        assert_eq!(table.nodes_per_day, 8);
+    }
+
+    /// C09g 第 3 步: 弹窗打开时 Esc(dismiss_period_edit_dialog_on_back,
+    /// 真实 Esc 处理链上同一优先级)只关弹窗, 不退出编辑页。
+    #[test]
+    fn period_edit_esc_with_open_dialog_only_closes_dialog() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "辛作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+        app.period_edit_request_save();
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_some());
+
+        let consumed = app.dismiss_period_edit_dialog_on_back();
+
+        assert!(consumed, "弹窗打开时应被消费");
+        assert!(app.period_edit.is_some(), "整页不应退出");
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_none());
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// C09g 第 5 步: 分享图标点击只开页内面板, 不跳 `Subpage::Export`
+    /// 整页, 子页栈不变(PeriodTableShareSheet 对位)。
+    #[test]
+    fn period_edit_request_share_opens_sheet_without_leaving_page() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "子作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        let subpages_before = app.subpages.clone();
+
+        app.period_edit_request_share();
+
+        assert!(app.period_edit.as_ref().unwrap().show_share_sheet);
+        assert!(app.period_edit.as_ref().unwrap().share_pending.is_none());
+        assert_eq!(app.subpages, subpages_before, "不应跳到导出整页");
+    }
+
+    /// C09g 第 5 步: 面板开着时 Esc 只关面板(与保存预览/删除确认/复制命名
+    /// 同一优先级), 不退出编辑页。
+    #[test]
+    fn period_edit_esc_with_open_share_sheet_only_closes_sheet() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丑作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        app.period_edit_request_share();
+
+        let consumed = app.dismiss_period_edit_dialog_on_back();
+
+        assert!(consumed, "面板打开时应被消费");
+        assert!(app.period_edit.is_some(), "整页不应退出");
+        assert!(!app.period_edit.as_ref().unwrap().show_share_sheet);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    fn paint_period_edit(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::PeriodEdit,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 点击探针(编辑页子页承载, 与 host_share_wiring::click_at 同口径):
+    /// 按下+抬起两个事件各走一帧。
+    fn click_at_period_edit(c: &egui::Context, app: &mut ShellApp, pos: egui::Pos2) {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::PeriodEdit,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::PeriodEdit,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+    }
+
+    /// sheet_shell 外壳用 Rect(fill=surfaceContainerLow) 回标弹层外框,
+    /// 与 host_share_wiring::share_sheet_outer_rect 同口径。
+    fn period_share_sheet_outer_rect(out: &egui::FullOutput) -> egui::Rect {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let shapes = host_topbar_icon_wiring::topbar_shapes(out);
+        let text_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Sleepy 原生格式" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("找不到「Sleepy 原生格式」文字");
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.surface_container_low && r.rect.contains(text_center) =>
+                {
+                    Some((r.rect.area(), r.rect))
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, rect)| rect)
+            .expect("分享面板外框矩形")
+    }
+
+    /// C09g 第 5 步后续(底部面板外壳): 点遮罩(面板以外的点)关闭面板,
+    /// 编辑页仍在(sheet_shell 的 dismissed, 与 Esc/返回键同一结果)。
+    #[test]
+    fn period_edit_share_sheet_click_outside_closes_sheet_but_keeps_page() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "寅作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        app.period_edit_request_share();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        // Modal 的 Area 默认带淡入, 动画期间填色乘了透明度不等于
+        // surface_container_low, 按颜色找外框会落空; 关掉动画, 与
+        // sheet_shell.rs 自身测试(ctx.all_styles_mut 同款调用)同口径。
+        c.all_styles_mut(|style| style.animation_time = 0.0);
+        // 点击前先空画三帧, 等外壳(egui::Modal)落形。
+        paint_period_edit(&c, &mut app);
+        paint_period_edit(&c, &mut app);
+        let warm = paint_period_edit(&c, &mut app);
+        let outer = period_share_sheet_outer_rect(&warm);
+        let outside = egui::pos2((outer.min.x - 20.0).max(1.0), (outer.min.y - 20.0).max(1.0));
+        click_at_period_edit(&c, &mut app, outside);
+        assert!(
+            !app.period_edit.as_ref().unwrap().show_share_sheet,
+            "点遮罩应关闭分享面板"
+        );
+        assert!(app.period_edit.is_some(), "编辑页仍在, 不退出");
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// 点条目行最右侧空白处(整行可点, 面板内容左边缘到右边缘, 与课表
+    /// 分享面板同口径)应能生成待导出内容。
+    #[test]
+    fn period_edit_share_sheet_click_entry_rightmost_generates_pending_export() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "卯作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        app.period_edit_request_share();
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.all_styles_mut(|style| style.animation_time = 0.0);
+        paint_period_edit(&c, &mut app);
+        paint_period_edit(&c, &mut app);
+        let warm = paint_period_edit(&c, &mut app);
+        let outer = period_share_sheet_outer_rect(&warm);
+        let text_pos = host_topbar_icon_wiring::topbar_shapes(&warm)
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Sleepy 原生格式" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("找不到「Sleepy 原生格式」文字");
+        let blank = egui::pos2(outer.max.x - 4.0, text_pos.y);
+        assert!(outer.contains(blank), "点击目标应落在分享面板外框内");
+        click_at_period_edit(&c, &mut app, blank);
+        assert!(
+            app.period_edit.as_ref().unwrap().share_pending.is_some(),
+            "点条目最右侧空白处应生成待导出内容"
+        );
+    }
+
+    /// C09g 第 4 步: 列表入口复制成功——留在列表页, 新行落库且内容与源表
+    /// 一致(名字换新)。
+    #[test]
+    fn period_copy_from_list_succeeds_and_stays_on_list() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "壬作息".to_owned(),
+            nodes_per_day: 10,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let before = app.repo.get_all_period_tables().len();
+
+        app.open_period_copy_dialog_from_list(source_id);
+        let dialog = app.period_copy_dialog.as_ref().expect("应开弹窗");
+        assert_ne!(dialog.name, "壬作息", "预填名应已顺延避让源名");
+
+        app.confirm_period_copy_from_list();
+
+        assert!(app.period_copy_dialog.is_none(), "确认后应收起弹窗");
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1, "应新增一行副本");
+        let source = app.repo.get_period(source_id).expect("源表应仍在");
+        let copy = periods
+            .iter()
+            .find(|p| p.id != source_id)
+            .expect("应能找到新副本");
+        assert_eq!(copy.nodes_per_day, source.nodes_per_day);
+        assert_eq!(copy.time_json, source.time_json);
+        assert_ne!(copy.name, source.name);
+    }
+
+    /// C09g 第 4 步: 编辑页入口复制成功(已保存的旧表)——复制后直接返回
+    /// 列表, 源表不受影响。
+    #[test]
+    fn period_copy_from_edit_page_on_existing_table_succeeds_and_goes_back() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "癸作息".to_owned(),
+            nodes_per_day: 10,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let before = app.repo.get_all_period_tables().len();
+
+        app.open_period_edit(source_id);
+        app.period_edit_request_copy();
+        assert!(app.period_edit.as_ref().unwrap().show_copy_dialog);
+
+        app.period_edit_confirm_copy();
+
+        assert!(app.period_edit.is_none(), "已保存表复制后应直接返回列表");
+        assert!(app.subpages.is_empty());
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1);
+        assert!(app.repo.get_period(source_id).is_some(), "源表应原样保留");
+    }
+
+    /// C09g 第 4 步: 名字撞名时两处入口确认按钮都不可点——用纯函数直接验证
+    /// 门槛判定(绘制层按钮的 enabled 就是这个值), 不额外需要像素级点击。
+    #[test]
+    fn period_copy_name_taken_disables_confirm() {
+        let (mut app, _a, _b) = two_table_app();
+        let existing_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "子作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let _other_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "撞名作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let tables = app.repo.get_all_tables();
+        let periods = app.repo.get_all_period_tables();
+        let source = app.repo.get_period(existing_id).unwrap();
+
+        let taken = matches!(
+            sleepy_app::screens::manage::periods::check_period_copy_name(
+                "撞名作息",
+                &tables,
+                &periods,
+                &source,
+            ),
+            sleepy_app::screens::manage::periods::PeriodCopyCheck::NameTaken
+        );
+        assert!(taken, "撞名应判定不可点");
+
+        // 落库前再查一次撞名: confirm_period_copy 对撞名候选返回 Ok(None),
+        // 不新增行。
+        let before = app.repo.get_all_period_tables().len();
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut app.repo,
+            existing_id,
+            "撞名作息",
+        );
+        assert_eq!(result.unwrap(), None, "撞名候选落库应返回 None");
+        assert_eq!(app.repo.get_all_period_tables().len(), before, "不应新增行");
+    }
+
+    /// C09g 第 4 步: 空白名(去首尾空白后为空)两处入口确认按钮都不可点——
+    /// 本页门槛比安卓更严格(用户拍板), 不止撞名。
+    #[test]
+    fn period_copy_blank_name_is_disabled() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丑作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let tables = app.repo.get_all_tables();
+        let periods = app.repo.get_all_period_tables();
+        let source = app.repo.get_period(source_id).unwrap();
+
+        let candidate = sleepy_core::format::kotlin_trim("   ").to_string();
+        let blank = sleepy_core::format::kotlin_is_blank(&candidate);
+        assert!(blank, "全空白去首尾后应判定为空");
+        // 空白候选在 check_period_copy_name 里会被 Ready(源名) 接住
+        // (基线回退语义), 门槛判定额外看 blank 本身, 不能只看这一步。
+        let ready = matches!(
+            sleepy_app::screens::manage::periods::check_period_copy_name(
+                "   ", &tables, &periods, &source,
+            ),
+            sleepy_app::screens::manage::periods::PeriodCopyCheck::Ready(_)
+        );
+        assert!(ready, "空白候选本身不会被判定撞名");
+        // 绘制层确认按钮门槛 = !blank && !taken, 空白候选应禁用。
+        let confirm_enabled = !blank;
+        assert!(!confirm_enabled, "全空白名应不可点确认");
+    }
+
+    /// C09g 第 4 步: 未保存新表复制后源草稿消失(delete_period_table 带
+    /// only_if_unbound=true), 副本仍在。
+    #[test]
+    fn period_copy_from_unsaved_new_table_discards_source_draft() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+
+        app.create_period_table_and_edit();
+        let draft_id = app.period_edit.as_ref().unwrap().table.id;
+        assert!(app.repo.get_period(draft_id).is_some(), "草稿应已落库");
+
+        app.period_edit_request_copy();
+        app.period_edit_confirm_copy();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        assert!(
+            app.repo.get_period(draft_id).is_none(),
+            "未保存新表的源草稿应在复制后被丢弃"
+        );
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1, "副本应保留(净增一行)");
+        assert!(
+            periods.iter().any(|p| p.id != draft_id),
+            "副本应是一个不同于源草稿 id 的新行"
+        );
     }
 }
 
@@ -7517,6 +12382,102 @@ mod host_backup_wiring {
             app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
         });
         out.textures_delta.clear();
+    }
+
+    /// 对尾部图标按钮(filled_text_field 的 trailing_icon, 无文字锚)做真实
+    /// 鼠标点击:表意标签已无单独文字(图标按钮替换,:268-269), 用同一字段
+    /// 的 `label` 文字(如 "密码(可选)")定位所在行, 再用字段背景色块
+    /// (surface_container_highest, filled_text_field.rs:142
+    /// `painter.rect_filled`)求出该字段矩形, 图标触区宽 48
+    /// (filled_text_field.rs:43 TRAILING_TOUCH_TARGET, 位于框右端,
+    /// filled_text_field.rs:267-269 touch_rect), 中心即为图标点击坐标。
+    /// AccessKit 节点树默认未开(egui 0.38.0 context.rs:458
+    /// `is_accesskit_enabled` 缺省 false, 需显式 `enable_accesskit()`),
+    /// 单测未启用该集成, 故不走无障碍树查找, 改用几何推算定位。
+    /// 返回抬起帧的 `FullOutput`, 调用方可读其 `platform_output.events` 里的
+    /// `OutputEvent::Clicked(WidgetInfo{label,..})` 核对节点名称
+    /// (`Response::output_event` 在 egui 0.38.0 response.rs:1001-1009 里
+    /// 无条件 `ctx.output_mut(|o| o.events.push(event))`, 不依赖
+    /// AccessKit 是否启用)。
+    fn click_backup_trailing_icon(
+        c: &egui::Context,
+        app: &mut ShellApp,
+        field_label_text: &str,
+    ) -> egui::FullOutput {
+        const TRAILING_TOUCH_TARGET: f32 = 48.0;
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let first = paint_backup_route(c, app);
+        let label_pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == field_label_text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("找不到字段标签文本 {field_label_text}"));
+        let field_rect = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.surface_container_highest
+                        && (r.rect.height()
+                            - sleepy_app::render::filled_text_field::MIN_HEIGHT)
+                            .abs()
+                            < 0.5
+                        && r.rect.y_range().contains(label_pos.y) =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("找不到字段 {field_label_text} 所在的输入框矩形"));
+        let pos = egui::Pos2::new(
+            field_rect.right() - TRAILING_TOUCH_TARGET / 2.0,
+            field_rect.center().y,
+        );
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
     }
 
     fn backup_texts(out: &egui::FullOutput) -> Vec<String> {
@@ -7846,21 +12807,98 @@ mod host_backup_wiring {
         install_webdav_mock(&mut app, vec![]);
         let c = egui::Context::default();
         install_fonts(&c);
+        // Area 弹窗打开时有 fade-in(alpha 动画, egui 0.38.0
+        // containers/area.rs:703-711 multiply_opacity), 前几帧矩形填充色
+        // 被乘了透明度, 不等于 surface_container_highest,
+        // click_backup_trailing_icon 按填充色匹配会找不到矩形。写法同
+        // topbar_frame(main.rs:10423-10427): 取稳态样式, animation_time
+        // 设 0, 对 Light/Dark 都设, 禁用动画取稳态色值。
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let mut style = sleepy_app::render::theme::scheme_to_style(&scheme, false);
+        style.animation_time = 0.0;
+        c.set_style_of(egui::Theme::Light, style.clone());
+        c.set_style_of(egui::Theme::Dark, style);
         click_backup_text(&c, &mut app, "WebDAV 备份", 0);
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
-        click_backup_text(&c, &mut app, "显示密码", 0);
+        // Area 首帧是量尺寸帧、不可见(同 android_webdav_settings_dialog_
+        // content_scroll_capped_520 的两帧热身写法), 弹窗刚打开后先空画
+        // 一帧取稳态, 再做真实点击定位。
+        let mut warm = paint_backup_route(&c, &mut app);
+        warm.textures_delta.clear();
+        // 密码可见切换现在是尾部图标按钮(filled_text_field trailing_icon),
+        // 不再有可点文字, 改用 click_backup_trailing_icon 按字段标签
+        // "密码(可选)"定位该行输入框, 对图标触区做真实鼠标点击。
+        let out = click_backup_trailing_icon(&c, &mut app, "密码（可选）");
         assert!(
             app.webdav.as_ref().unwrap().dialog.password_visible,
             ":271 取反"
         );
-        let out = paint_backup_route(&c, &mut app);
-        let texts = backup_texts(&out);
         assert!(
-            texts.iter().any(|t| t == "隐藏密码"),
-            ":268-269 可见态换隐藏文案"
+            out.platform_output.events.iter().any(|e| matches!(
+                e,
+                egui::output::OutputEvent::Clicked(info)
+                    if info.label.as_deref() == Some("显示密码")
+            )),
+            ":268-269 点击帧上报的是点击当时(隐藏态)的按钮名称, 状态在点击后才翻转, events={:?}",
+            out.platform_output.events
         );
-        click_backup_text(&c, &mut app, "隐藏密码", 0);
+        let out = click_backup_trailing_icon(&c, &mut app, "密码（可选）");
         assert!(!app.webdav.as_ref().unwrap().dialog.password_visible);
+        assert!(
+            out.platform_output.events.iter().any(|e| matches!(
+                e,
+                egui::output::OutputEvent::Clicked(info)
+                    if info.label.as_deref() == Some("隐藏密码")
+            )),
+            "点击帧上报的是点击当时(可见态)的按钮名称, 状态在点击后才翻转, events={:?}",
+            out.platform_output.events
+        );
+    }
+
+    /// 本轮修复: 窗口被用户缩小到 420×480 时, scroll_limit 把滚动区上限随
+    /// 窗口收缩, 底部"测试连接并保存"按钮仍须留在窗口范围内可点
+    /// (旧实现把 min_scrolled_height 钉死在 520, 矮窗口下会把按钮挤出屏外,
+    /// 对位安卓 heightIn(max=…) 随可用高度变小的行为)。
+    #[test]
+    fn android_webdav_settings_dialog_confirm_button_stays_within_short_window() {
+        let mut app = backup_app();
+        install_webdav_mock(&mut app, vec![]);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        click_backup_text(&c, &mut app, "WebDAV 备份", 0);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let window_rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(420.0, 480.0));
+        let input = egui::RawInput {
+            screen_rect: Some(window_rect),
+            ..Default::default()
+        };
+        // Area 首帧 sizing pass, 两帧热身取稳态(同
+        // android_webdav_settings_dialog_content_scroll_capped_520)。
+        let mut out = c.run_ui(input.clone(), |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_mine_route(ui, MineRoute::Backup, &scheme, style);
+        });
+        out.textures_delta.clear();
+        let confirm_text = resolve_string("webdav_test_and_save");
+        let confirm_pos = out
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == confirm_text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("找不到确认按钮文案 {confirm_text}"));
+        assert!(
+            window_rect.contains(confirm_pos),
+            "矮窗口(420×480)下确认按钮应留在窗口内, 实际位置 {confirm_pos:?}, 窗口 {window_rect:?}"
+        );
     }
 
     /// 修复轮 P3-1: 设置弹窗内容列 heightIn(max=520.dp)+verticalScroll
@@ -8055,6 +13093,105 @@ mod host_backup_wiring {
 }
 
 #[cfg(test)]
+mod prefs_frame_persist_fix {
+    //! 本轮修复: 设置改完重启就丢。帧末/退出落盘单点 + 备份恢复链重读,
+    //! 经生产入口 ShellApp::new 真实文件路径验证(对齐 production_constructor_*
+    //! 系列: TestDataDir 给真实数据根目录, 不是 PrefsFiles::in_memory)。
+
+    use super::*;
+
+    /// 改一个开关(更新检查提醒) + 走一次帧末落盘(persist_prefs_frame_end,
+    /// 不经 egui::Ui/eframe::Frame 的无头调用点, 与 ui() 末尾调用同一函数),
+    /// 重开同一路径的主偏好文件应读到新值; 没有改动时再调一次不应改动磁盘内容。
+    #[test]
+    fn frame_end_persist_writes_changed_setting_and_is_noop_when_unchanged() {
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        assert!(
+            app.repo.prefs().is_update_check_enabled(),
+            "默认开启(基线默认值)"
+        );
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+
+        let reopened = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let reread = AppPrefs::new(reopened);
+        assert!(
+            !reread.is_update_check_enabled(),
+            "帧末落盘后重开应读到关闭"
+        );
+
+        let mtime_before = std::fs::metadata(data.paths().prefs())
+            .unwrap()
+            .modified()
+            .unwrap();
+        app.persist_prefs_frame_end();
+        let mtime_after = std::fs::metadata(data.paths().prefs())
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(
+            mtime_before, mtime_after,
+            "没有新改动, 再调一次不应重写磁盘"
+        );
+    }
+
+    /// 恢复备份后再走一次帧末落盘: 恢复进来的值不应被 self.repo.prefs() 里
+    /// 恢复前、尚未落盘的脏内存值覆盖回去。构造的正是用户报告里那条链路:
+    /// 改了一个开关但这一帧还没来得及落盘(dirty 还留着旧值), 这时走一次
+    /// 备份恢复, 磁盘与 prefs_files 都已经是恢复后的内容——如果 repo.prefs()
+    /// 的内存态不重读磁盘, 接下来的帧末落盘会拿着那笔没落盘的旧改动把恢复
+    /// 的内容写掉; 重读之后这次落盘该是空操作, 磁盘保持恢复后的值。
+    #[test]
+    fn frame_end_persist_after_restore_keeps_restored_value() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        // 关闭更新检查, 导出一份"已关闭"的备份。
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+
+        // 又把开关打开, 但这一帧故意不调 persist_prefs_frame_end:
+        // 内存="打开"且 dirty=true, 磁盘仍是导出时的"关闭"。
+        app.repo.prefs_mut().set_update_check_enabled(true);
+
+        // 这时执行一次备份恢复(导入刚才那份"关闭"备份, Overwrite)。
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Overwrite);
+        assert!(
+            !app.repo.prefs().is_update_check_enabled(),
+            "恢复后内存态应等于恢复内容(reload 已追上磁盘), 不是恢复前残留的\"打开\""
+        );
+
+        // 帧末落盘: 没有新改动(reload 清过 dirty), 必须是空操作;
+        // 旧实现会在这里把恢复前那笔没落盘的"打开"写回磁盘, 覆盖掉恢复内容。
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        assert!(
+            !AppPrefs::new(on_disk).is_update_check_enabled(),
+            "帧末落盘不得用恢复前那笔没落盘的旧改动把恢复的内容覆盖掉"
+        );
+
+        // 恢复之后接着做一次真实改动, 帧末落盘要能把新值写穿, 证明恢复后
+        // repo.prefs() 的内存态与磁盘仍是同一条真相源。
+        app.repo.prefs_mut().set_update_check_enabled(true);
+        app.persist_prefs_frame_end();
+        let after_real_change = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        assert!(
+            AppPrefs::new(after_real_change).is_update_check_enabled(),
+            "恢复后的真实改动必须能正常落盘"
+        );
+    }
+}
+
+#[cfg(test)]
 mod host_share_wiring {
     //! host-runtime 义务 11 (分享弹层壳层触发点): ScheduleScreen.kt
     //! :309 onShare → showShareSheet, :313-319 currentTable?.let 才弹;
@@ -8222,6 +13359,8 @@ mod host_share_wiring {
             let ctx = egui::Context::default();
             install_fonts(&ctx);
             app.open_share_sheet();
+            // 外壳换 Modal 后多一层落形延迟, 点击前多空画两帧。
+            paint_schedule(&ctx, &mut app);
             paint_schedule(&ctx, &mut app);
             click_text(&ctx, &mut app, "Sleepy 原生格式");
             assert!(app.last_share_payload.is_some());
@@ -8247,6 +13386,9 @@ mod host_share_wiring {
         .expect("IosShare 图标上屏");
         click_at(&c, &mut app, share_pos);
         assert!(app.show_share_sheet, "顶栏分享触发点打开弹层");
+        // 外壳换 Modal 后多一层落形延迟, 点击前多空画两帧。
+        paint_schedule(&c, &mut app);
+        paint_schedule(&c, &mut app);
         click_text(&c, &mut app, "Sleepy 原生格式");
         let payload = app.last_share_payload.as_ref().expect("选中即分享产载荷");
         match payload {
@@ -8273,6 +13415,8 @@ mod host_share_wiring {
         let c = egui::Context::default();
         install_fonts(&c);
         // Area 首帧尺寸未知, 先跑一帧布局再取文本坐标。
+        paint_schedule(&c, &mut app);
+        // 外壳换 Modal 后多一层落形延迟, 点击前多空画两帧。
         paint_schedule(&c, &mut app);
         click_text(&c, &mut app, "分享网页预览链接");
         match app.last_share_payload.as_ref().expect("网页链接载荷") {
@@ -8303,6 +13447,8 @@ mod host_share_wiring {
         app.show_share_sheet = true;
         let c = egui::Context::default();
         install_fonts(&c);
+        paint_schedule(&c, &mut app);
+        // 外壳换 Modal 后多一层落形延迟, 点击前多空画两帧。
         paint_schedule(&c, &mut app);
         click_text(&c, &mut app, "ICS 日历");
         match app
@@ -8379,6 +13525,115 @@ mod host_share_wiring {
         assert!(
             !app.show_share_sheet,
             "currentTable null → let 不弹 (:313-319)"
+        );
+    }
+
+    /// sheet_shell 外壳用 Rect(fill=surfaceContainerLow) 回标弹层外框,
+    /// 与 sheet_shell.rs 测试同口径。
+    fn share_sheet_outer_rect(out: &egui::FullOutput) -> egui::Rect {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let shapes = host_topbar_icon_wiring::topbar_shapes(out);
+        let text_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Sleepy 原生格式" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("找不到「Sleepy 原生格式」文字");
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.surface_container_low && r.rect.contains(text_center) =>
+                {
+                    Some((r.rect.area(), r.rect))
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, rect)| rect)
+            .expect("分享面板外框矩形")
+    }
+
+    #[test]
+    fn share_sheet_click_entry_rightmost_blank_selects_and_stays_open() {
+        let mut app = share_app();
+        app.show_share_sheet = true;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.all_styles_mut(|style| style.animation_time = 0.0);
+        // 外壳换 Modal 后多一层落形延迟, 取坐标前多空画两帧。
+        paint_schedule(&c, &mut app);
+        let warm = paint_schedule(&c, &mut app);
+        let outer = share_sheet_outer_rect(&warm);
+        // "Sleepy 原生格式" 一行的文字只占左侧图标+文字那段, 行最右侧(面板
+        // 内边缘附近)留白, 点这里核验整行可点而非只有文字处可点。
+        let text_pos = host_topbar_icon_wiring::topbar_shapes(&warm)
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.job.text == "Sleepy 原生格式" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("找不到「Sleepy 原生格式」文字");
+        let blank = egui::pos2(outer.max.x - 4.0, text_pos.y);
+        assert!(outer.contains(blank), "点击目标应落在分享面板外框内");
+        click_at(&c, &mut app, blank);
+        assert!(
+            app.last_share_payload.is_some(),
+            "点整行最右侧空白处也应选中该条目"
+        );
+        assert!(
+            app.show_share_sheet,
+            "选中后弹层保持展开(sheet_dismiss_on_select=false)"
+        );
+    }
+
+    #[test]
+    fn share_sheet_click_outside_closes() {
+        let mut app = share_app();
+        app.show_share_sheet = true;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.all_styles_mut(|style| style.animation_time = 0.0);
+        paint_schedule(&c, &mut app);
+        let warm = paint_schedule(&c, &mut app);
+        let outer = share_sheet_outer_rect(&warm);
+        let outside = egui::pos2((outer.min.x - 20.0).max(1.0), (outer.min.y - 20.0).max(1.0));
+        click_at(&c, &mut app, outside);
+        assert!(!app.show_share_sheet, "点遮罩应关闭分享面板");
+    }
+
+    #[test]
+    fn share_sheet_english_locale_shows_translated_title_and_native_entry() {
+        let mut app = share_app();
+        let original_language = app.repo.prefs().get_language();
+        app.repo.prefs_mut().set_language("en");
+        sleepy_app::render::strings::set_ui_locale("en");
+        app.show_share_sheet = true;
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_schedule(&c, &mut app);
+        let warm = paint_schedule(&c, &mut app);
+        let texts: Vec<String> = host_topbar_icon_wiring::topbar_shapes(&warm)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        app.repo.prefs_mut().set_language(&original_language);
+        sleepy_app::render::strings::set_ui_locale("zh-CN");
+        assert!(
+            texts.iter().any(|t| t == "Share Schedule"),
+            "英文下标题应为 Share Schedule, 实际 {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Sleepy Native"),
+            "英文下原生入口应为 Sleepy Native, 实际 {texts:?}"
         );
     }
 }
@@ -8797,6 +14052,81 @@ mod host_detail_wiring {
             .all(|c| c.alias == "高数别名"));
     }
 
+    /// 冷启动 start_view 决定首页 tab(ShellHostState::new, 与生产同构):
+    /// 只用于本组"保存课程回首页标签"测试, 不涉及冲突审批。
+    fn new_course_app(start_view: &str) -> ShellApp {
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_start_view(start_view);
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(
+                sleepy_core::db::open_memory().unwrap(),
+                prefs,
+                || 1_700_000_000_000,
+            ),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app
+    }
+
+    // SleepyNavHost.kt:286-298 onSaved 续: 今日优先开时首页 tab 是今日页,
+    // 保存课程成功后应切回它(不是停在打开编辑页之前的那个 tab)。
+    #[test]
+    fn saving_course_switches_to_today_tab_when_today_first() {
+        let mut app = new_course_app("today");
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "今日优先冷启动即今日页"
+        );
+        app.host.session_mut().select(Tab::Manage);
+        app.open_course_edit(None, None);
+        app.course_editor.as_mut().unwrap().course_name = "物理".to_owned();
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+        assert!(app.course_editor.is_none(), "新建课无冲突应直接收会话");
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "保存成功应切回首页 tab(今日优先 → 今日页)"
+        );
+    }
+
+    // 同上, 今日优先关时首页 tab 是课表页。
+    #[test]
+    fn saving_course_switches_to_schedule_tab_when_not_today_first() {
+        let mut app = new_course_app("cards");
+        assert_eq!(app.host.session().selected(), Tab::Schedule);
+        app.host.session_mut().select(Tab::Mine);
+        app.open_course_edit(None, None);
+        app.course_editor.as_mut().unwrap().course_name = "化学".to_owned();
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+        assert!(app.course_editor.is_none());
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Schedule,
+            "保存成功应切回首页 tab(非今日优先 → 课表页)"
+        );
+    }
+
+    // onBack 不触发 setCurrentTab(homeTab); 只有 onSaved(saved=true)才切。
+    #[test]
+    fn pressing_back_in_course_editor_does_not_switch_tab() {
+        let mut app = new_course_app("today");
+        app.host.session_mut().select(Tab::Manage);
+        app.open_course_edit(None, None);
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Back);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Manage,
+            "按返回不应切标签"
+        );
+    }
+
     #[test]
     fn two_new_courses_get_distinct_groups_and_deleting_one_keeps_the_other() {
         // 修复轮 1 P1: 每次保存新组 UUID(基线 :525), 常量 "new-group" 会让
@@ -9117,6 +14447,189 @@ mod host_detail_wiring {
     }
 
     #[test]
+    fn float_stationary_frames_page_through_production_input_without_writing_data() {
+        let (mut app, a, _b) = detail_app();
+        app.apply_week_bump(1);
+        app.repo.undo_mut().clear();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let input = |time, events| egui::RawInput {
+            time: Some(time),
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let mut warm = ctx.run_ui(input(0.0, vec![]), |ui| {
+            app.paint_schedule(ui, &scheme, false, course_neutral_argb(&scheme));
+        });
+        warm.textures_delta.clear();
+        let snapshot = app.schedule_snapshot.as_ref().unwrap();
+        let down = snapshot.cards.last().unwrap().1.center() + snapshot.origin.to_vec2();
+        let edge = egui::pos2(snapshot.origin.x + snapshot.max_width + 20.0, down.y);
+        let frame = |app: &mut ShellApp, time, events| {
+            let mut output = ctx.run_ui(input(time, events), |ui| {
+                app.feed_float_gestures(ui, ui.input(|input| input.time));
+            });
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            output.textures_delta.clear();
+            delay
+        };
+        frame(
+            &mut app,
+            1.0,
+            vec![
+                egui::Event::PointerMoved(down),
+                egui::Event::PointerButton {
+                    pos: down,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        frame(&mut app, 1.41, vec![]);
+        assert!(app.float_state.active(), "静止长按通过帧样本浮起");
+        frame(&mut app, 1.5, vec![egui::Event::PointerMoved(edge)]);
+        assert!(app.float_state.dragging);
+        let delay = frame(&mut app, 1.96, vec![]);
+        assert_eq!(app.pipeline.selected_week(), 1);
+        assert!(app.float_state.peek_progress > 0.0);
+        assert!(delay <= std::time::Duration::from_millis(50));
+        frame(&mut app, 2.0, vec![]);
+        assert_eq!(app.float_state.week, 2);
+        assert_eq!(app.pipeline.selected_week(), 2);
+        assert_eq!(app.schedule_week, 2);
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+        assert!(!app.repo.undo().has_snapshot());
+    }
+
+    #[test]
+    fn float_delete_uses_origin_week_and_round_trips_undo_redo() {
+        let (mut app, a, b) = detail_app();
+        app.repo.undo_mut().clear();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        app.float_state.course = Some(a.clone());
+        app.float_state.origin_week = 3;
+        app.float_state.week = 5;
+        app.handle_float_delete();
+        assert!(app.float_state.course.is_none(), "菜单动作先收浮卡");
+        let question = app
+            .float_handler
+            .as_ref()
+            .unwrap()
+            .dialogs
+            .question
+            .as_ref()
+            .unwrap();
+        assert_eq!(question.title, "删除本次课程");
+        assert_eq!(question.message, "高数\n2026-09-21 · 第1-2节");
+        assert_eq!(question.choices, vec![resolve_string("occurrence_delete")]);
+        assert!(question.destructive);
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        app.answer_float_dialog(Some(0));
+        assert!(app.float_handler.is_none());
+        let deleted = app.repo.get_courses(a.table_id);
+        for week in 1..=20 {
+            assert_eq!(
+                deleted
+                    .iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(week))
+                    .count(),
+                usize::from(week != 3),
+                "仅删除起拖周, 第 {week} 周的次数"
+            );
+        }
+        assert!(deleted.contains(&b), "其他课程不变");
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications + 1);
+        app.answer_float_dialog(Some(0));
+        assert_eq!(app.repo.get_courses(a.table_id), deleted, "重复回答不重删");
+        for _ in 0..2 {
+            assert!(app.repo.restore_last_snapshot());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+            assert!(app.repo.redo_last_undo());
+            assert_eq!(app.repo.get_courses(a.table_id), deleted);
+        }
+    }
+
+    #[test]
+    fn float_delete_cancel_or_interruption_can_retry_without_losing_courses() {
+        for interrupt in [false, true] {
+            let (mut app, a, _b) = detail_app();
+            app.repo.undo_mut().clear();
+            let before = app.repo.get_courses(a.table_id);
+            let notifications = app.repo.refresh_widgets_requests();
+            app.float_state.course = Some(a.clone());
+            app.float_state.origin_week = 3;
+            app.float_state.week = 5;
+            app.handle_float_delete();
+            if interrupt {
+                app.float_handler = None;
+            } else {
+                app.answer_float_dialog(None);
+            }
+            assert!(app.float_state.course.is_none());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+            assert!(!app.repo.undo().has_snapshot());
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+            // 重新浮起后发起一次全新的删除, 不复用中断的预览快照。
+            app.float_state.course = Some(a.clone());
+            app.float_state.origin_week = 3;
+            app.float_state.week = 5;
+            app.handle_float_delete();
+            app.answer_float_dialog(Some(0));
+            let rows = app.repo.get_courses(a.table_id);
+            assert_eq!(
+                rows.iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(3))
+                    .count(),
+                0
+            );
+            assert_eq!(
+                rows.iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(5))
+                    .count(),
+                1
+            );
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications + 1);
+            assert!(app.repo.restore_last_snapshot());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+        }
+    }
+
+    #[test]
+    fn float_delete_stale_confirmation_preserves_concurrent_change() {
+        let (mut app, a, _b) = detail_app();
+        app.repo.undo_mut().clear();
+        app.float_state.course = Some(a.clone());
+        app.float_state.origin_week = 3;
+        app.float_state.week = 5;
+        app.handle_float_delete();
+        let changed = Course {
+            room: "C303".into(),
+            ..a
+        };
+        CourseDao::insert_keep_id(&mut SqliteDaos::new(app.repo.connection()), changed);
+        let before = app.repo.get_courses(1);
+        let notifications = app.repo.refresh_widgets_requests();
+        app.answer_float_dialog(Some(0));
+        assert!(app.float_handler.is_none());
+        assert!(app.float_state.course.is_none());
+        assert_eq!(app.repo.get_courses(1), before);
+        assert!(!app.repo.undo().has_snapshot());
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+        assert_eq!(app.schedule_toast, Some(resolve_string("occurrence_stale")));
+    }
+
+    #[test]
     fn float_dropped_submit_lands_once_and_dismisses() {
         use sleepy_app::screens::schedule::float_drag::FloatCommitDecision;
         let (mut app, a, _b) = detail_app();
@@ -9262,6 +14775,56 @@ mod host_detail_wiring {
         );
         assert_eq!(app.repo.get_default_table().map(|t| t.id), default_before);
         let _ = current;
+    }
+
+    /// 删除课表末步(基线 EditTableScreen onDeleted finish 回首页): 今日
+    /// 优先关 → 回课表 tab; 删除前先切到其他 tab, 验证确为删除动作所致。
+    #[test]
+    fn delete_table_switches_to_schedule_tab_when_today_first_off() {
+        let (mut app, a, _b) = detail_app();
+        let tid = a.table_id;
+        assert_eq!(
+            app.host.session().home(),
+            Tab::Schedule,
+            "出厂默认今日优先关"
+        );
+        app.host.session_mut().select(Tab::Mine);
+        app.confirm_delete_table(tid);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Schedule,
+            "今日优先关 → 删除成功后回课表 tab"
+        );
+    }
+
+    /// 同上, 今日优先开 → 回今日 tab。
+    #[test]
+    fn delete_table_switches_to_today_tab_when_today_first_on() {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_start_view("today");
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        let tid = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        app.reload_data();
+        assert_eq!(app.host.session().home(), Tab::Today, "今日优先开");
+        app.host.session_mut().select(Tab::Mine);
+        app.confirm_delete_table(tid);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "今日优先开 → 删除成功后回今日 tab"
+        );
     }
 
     #[test]
@@ -9624,7 +15187,14 @@ mod host_edit_save_wiring {
                 ..Default::default()
             };
             let mut out = c.run_ui(input, |ui| {
-                app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+                app.paint_subpage(
+                    ui,
+                    Subpage::EditTable,
+                    &scheme,
+                    style,
+                    sleepy_app::shell::nav::UiStyle::Classic,
+                    false,
+                );
             });
             out.textures_delta.clear();
         };
@@ -9707,6 +15277,225 @@ mod host_edit_save_wiring {
         assert!(app.subpages.is_empty());
         let _ = EditTableSave::NoOp;
         let _ = EditTableWrite::UnboundRemap { updated: after };
+    }
+
+    /// 无头跑两帧 paint_conflict_sheet, 返回落形后的 FullOutput(首帧是 Modal
+    /// sizing pass, 不可见)。
+    fn warm_conflict_sheet(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut warm = ctx.run_ui(input.clone(), |ui| {
+            app.paint_conflict_sheet(ui, scheme);
+        });
+        warm.textures_delta.clear();
+        let settled = egui::RawInput {
+            time: Some(10.0),
+            ..input
+        };
+        let mut output = ctx.run_ui(settled, |ui| {
+            app.paint_conflict_sheet(ui, scheme);
+        });
+        output.textures_delta.clear();
+        output
+    }
+
+    fn conflict_click_at(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+        pos: egui::Pos2,
+    ) {
+        let press = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            time: Some(10.0),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_sheet(ui, scheme);
+        });
+        out.textures_delta.clear();
+    }
+
+    fn open_conflict_sheet(app: &mut ShellApp, id: i64) {
+        let pid = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "共享".to_owned(),
+                time_json: tj(&[
+                    (1, "08:00", "08:45"),
+                    (2, "08:55", "09:40"),
+                    (3, "10:00", "10:45"),
+                ]),
+                nodes_per_day: 3,
+                ..PeriodTable::default()
+            },
+        );
+        app.repo.bind_period_table(id, Some(pid));
+        app.open_edit_table(id);
+        app.edit_form.rows = sleepy_core::time_table::parse_time_slot_rows(&tj(&[
+            (1, "08:10", "08:55"),
+            (2, "09:05", "09:50"),
+            (3, "10:10", "10:55"),
+        ]));
+        app.handle_edit_table_save();
+        assert!(app.show_conflict_sheet, "改作息+无策略 → 弹三选项");
+    }
+
+    #[test]
+    fn conflict_sheet_click_outside_dismisses_and_clears_pending() {
+        let (mut app, id) = edit_app();
+        open_conflict_sheet(&mut app, id);
+        // pending 先登记一个非 None 策略, 核验点遮罩收弹后真清掉(而不只是关弹层)。
+        app.edit_policy
+            .as_mut()
+            .unwrap()
+            .select_policy(SchedulePolicy::Sync);
+        assert_eq!(
+            SchedulePolicy::Sync,
+            app.edit_policy.as_ref().unwrap().pending_policy()
+        );
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let warm = warm_conflict_sheet(&ctx, &mut app, &scheme);
+        let outer = warm
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container_low => {
+                    Some((r.rect.area(), r.rect))
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, rect)| rect)
+            .expect("冲突面板外框矩形");
+        let outside = egui::pos2((outer.min.x - 20.0).max(1.0), (outer.min.y - 20.0).max(1.0));
+        conflict_click_at(&ctx, &mut app, &scheme, outside);
+        assert!(!app.show_conflict_sheet, "点遮罩应等同取消");
+        assert_eq!(
+            SchedulePolicy::None,
+            app.edit_policy.as_ref().unwrap().pending_policy(),
+            "点遮罩收弹须清掉已登记的 pending 策略"
+        );
+    }
+
+    #[test]
+    fn conflict_sheet_click_option_card_padding_selects() {
+        let (mut app, id) = edit_app();
+        open_conflict_sheet(&mut app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let warm = warm_conflict_sheet(&ctx, &mut app, &scheme);
+        // 三张选项卡都是 surfaceContainer 底色, 取最靠上的一张(顺序首项
+        // DetachCopy), 点内边距角落(不是文字落点)。
+        let card = warm
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .min_by(|a, b| a.min.y.total_cmp(&b.min.y))
+            .expect("冲突选项卡片矩形");
+        let padding_spot = egui::pos2(card.min.x + 4.0, card.min.y + 4.0);
+        conflict_click_at(&ctx, &mut app, &scheme, padding_spot);
+        assert!(!app.show_conflict_sheet, "选中选项应收弹");
+        assert_eq!(
+            SchedulePolicy::DetachCopy,
+            app.edit_policy.as_ref().unwrap().pending_policy(),
+            "点内边距(非文字处)也应选中首项 DetachCopy"
+        );
+    }
+
+    /// 取消按钮底色矩形(secondaryContainer): 高度按 文字高+28 定死,
+    /// 不应撑满面板剩余高度(选项卡/取消按钮之间还有若干空间); 宽度与
+    /// 选项卡片同口径(面板内容宽)。多画几帧高度不变(非逐帧递增的 bug)。
+    #[test]
+    fn conflict_sheet_cancel_button_height_is_fixed_not_stretched() {
+        let (mut app, id) = edit_app();
+        open_conflict_sheet(&mut app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let warm = warm_conflict_sheet(&ctx, &mut app, &scheme);
+        let card = warm
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .min_by(|a, b| a.min.y.total_cmp(&b.min.y))
+            .expect("冲突选项卡片矩形");
+        let cancel = warm
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.secondary_container => Some(r.rect),
+                _ => None,
+            })
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("取消按钮底色矩形");
+        assert!(
+            (40.0..=60.0).contains(&cancel.height()),
+            "取消按钮高度应在 40~60 之间, 实际 {}",
+            cancel.height()
+        );
+        assert!(
+            (cancel.width() - card.width()).abs() < 1.0,
+            "取消按钮宽度应等于面板内容宽, 取消 {} 卡片 {}",
+            cancel.width(),
+            card.width()
+        );
+        let height_once = cancel.height();
+        for _ in 0..10 {
+            let _ = warm_conflict_sheet(&ctx, &mut app, &scheme);
+        }
+        let after = warm_conflict_sheet(&ctx, &mut app, &scheme);
+        let cancel_after = after
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.secondary_container => Some(r.rect),
+                _ => None,
+            })
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("取消按钮底色矩形(多帧后)");
+        assert!(
+            (cancel_after.height() - height_once).abs() < 1.0,
+            "多画 10 帧后取消按钮高度不应变化, 之前 {} 之后 {}",
+            height_once,
+            cancel_after.height()
+        );
     }
 }
 
@@ -9803,7 +15592,9 @@ mod host_import_preview_wiring {
                 events,
                 ..Default::default()
             };
-            let mut out = ctx.run_ui(input, |ui| app.paint_import_entry(ui, &scheme));
+            let mut out = ctx.run_ui(input, |ui| {
+                app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+            });
             out.textures_delta.clear();
             out
         };
@@ -9857,6 +15648,322 @@ mod host_import_preview_wiring {
             .as_ref()
             .unwrap()
             .parse_enabled_for(&app.import_text));
+    }
+
+    #[test]
+    fn ai_prompt_row_copies_prompt_and_shows_toast() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let frame = |app: &mut ShellApp, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 1200.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+            });
+            out.textures_delta.clear();
+            out
+        };
+        let button = |out: &egui::FullOutput, key| {
+            let label = resolve_string(key);
+            out.shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect("AI 提示词入口行已绘制")
+        };
+        let click = |app: &mut ShellApp, pos| -> egui::FullOutput {
+            let mut last = None;
+            for pressed in [true, false] {
+                last = Some(frame(
+                    app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ],
+                ));
+            }
+            last.unwrap()
+        };
+        // 首次点击前空跑两帧, 排除帧首状态初始化对点击结果的影响。
+        let _ = frame(&mut app, vec![]);
+        let initial = frame(&mut app, vec![]);
+        let ai_row = button(&initial, "import_ai_title");
+        let out = click(&mut app, ai_row);
+        let copied = out
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            });
+        assert_eq!(
+            Some(resolve_string("ai_prompt_text")),
+            copied,
+            "点击 AiPrompt 行应把转换提示词写入剪贴板"
+        );
+        assert_eq!(
+            Some(resolve_string("import_ai_copied")),
+            app.import_toast,
+            "点击 AiPrompt 行应显示复制提示"
+        );
+    }
+
+    #[test]
+    fn existing_tables_dialog_excludes_target_table() {
+        let mut app = import_app();
+        let target = seed_table(&mut app, "甲");
+        seed_table(&mut app, "乙");
+        app.push_import_entry(true);
+        assert_eq!(
+            Some(target),
+            app.pipeline.selected_table_id(),
+            "加课目标=甲"
+        );
+        app.open_existing_tables_dialog();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 1200.0),
+            )),
+            ..Default::default()
+        };
+        // egui::Window 首帧是量尺寸帧, 内容不可见; 先空画两帧(每帧都清
+        // textures_delta, 否则 FullOutput 析构时未处理纹理增量会 panic),
+        // 第三帧才落形可查文字。
+        let mut warm = ctx.run_ui(input.clone(), |ui| {
+            app.paint_existing_tables_dialog(ui.ctx())
+        });
+        warm.textures_delta.clear();
+        let mut warm2 = ctx.run_ui(input.clone(), |ui| {
+            app.paint_existing_tables_dialog(ui.ctx())
+        });
+        warm2.textures_delta.clear();
+        let mut out = ctx.run_ui(input, |ui| app.paint_existing_tables_dialog(ui.ctx()));
+        out.textures_delta.clear();
+        let has_text = |label: &str| {
+            out.shapes.iter().any(
+                |shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.job.text == label),
+            )
+        };
+        assert!(!has_text("甲"), "目标课表不应出现在候选列表中");
+        assert!(has_text("乙"), "非目标课表应出现在候选列表中");
+    }
+
+    #[test]
+    fn existing_tables_empty_source_reports_content_empty_and_keeps_dialog_open() {
+        let mut app = import_app();
+        seed_table(&mut app, "甲");
+        let empty_source = seed_table(&mut app, "乙");
+        app.push_import_entry(true);
+        app.open_existing_tables_dialog();
+        app.handle_existing_table_selected(empty_source);
+        assert_eq!(
+            Some("内容为空"),
+            app.import_state.as_ref().unwrap().error_message(),
+            "空课表应报 import_content_empty"
+        );
+        assert!(app.import_existing_tables_open, "空课表报错后弹窗不应关闭");
+        assert!(app.pending_selection_preview.is_none());
+    }
+
+    #[test]
+    fn existing_tables_with_courses_enters_selection_preview_with_course_count() {
+        let mut app = import_app();
+        seed_table(&mut app, "甲");
+        let source = seed_table(&mut app, "乙");
+        seed_course(&mut app, source, "高数", 1);
+        seed_course(&mut app, source, "大学英语", 2);
+        app.push_import_entry(true);
+        app.open_existing_tables_dialog();
+        app.handle_existing_table_selected(source);
+        assert!(!app.import_existing_tables_open, "成功进入预览应关闭弹窗");
+        let staged = app
+            .pending_selection_preview
+            .as_ref()
+            .expect("非空课表应进入勾选预览");
+        assert_eq!(2, staged.parse_result.courses.len(), "课程数应与源课表一致");
+        assert_eq!(app.import_target_table_id, staged.target_table_id);
+    }
+
+    /// File 行测试用假选择窗口: 固定返回一个配置好的路径/`None`(取消),
+    /// 不弹真窗口(:1-4 条纪律, 本机/CI 零 GUI)。
+    struct FakeFilePicker(std::sync::Mutex<Option<std::path::PathBuf>>);
+
+    impl sleepy_app::desktop::file_picker::ImportFilePicker for FakeFilePicker {
+        fn pick_file(&self) -> Option<std::path::PathBuf> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    /// 后台线程 + mpsc 的测试助手: 轮询帧泵直到管道清空(选中/取消/失败任一
+    /// 收尾), 超时视为测试失败(不无限等待)。
+    fn drain_file_pick_until_done(app: &mut ShellApp) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            app.pump_import_file_pick();
+            if app.import_file_pick_rx.is_none() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "选择窗口后台结果超时未到达"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// 等待后台线程把重绘回调标志置真；5 秒截止，每次 sleep 1 毫秒，
+    /// 超时才断言失败。失败文案由调用方传入。
+    fn wait_for_repaint_flag(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>, msg: &str) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "{}", msg);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn file_row_valid_selection_enters_preview() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        let path = std::env::temp_dir().join(format!(
+            "sleepy_import_test_valid_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::write(&path, NEW_TABLE_JSON).unwrap();
+        app.import_file_picker =
+            std::sync::Arc::new(FakeFilePicker(std::sync::Mutex::new(Some(path.clone()))));
+        app.open_import_file_picker(&egui::Context::default());
+        assert!(
+            app.import_state
+                .as_ref()
+                .unwrap()
+                .rows()
+                .iter()
+                .all(|r| !r.enabled),
+            "选择窗口等待期间各行应不可点"
+        );
+        drain_file_pick_until_done(&mut app);
+        assert!(app.import_preview.is_some(), "有效文件应进入预览");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn file_row_cancel_then_reclick_opens_new_picker() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_file_picker = std::sync::Arc::new(FakeFilePicker(std::sync::Mutex::new(None)));
+        app.open_import_file_picker(&egui::Context::default());
+        drain_file_pick_until_done(&mut app);
+        assert!(app.import_file_pick_rx.is_none());
+        assert!(
+            app.import_state
+                .as_ref()
+                .unwrap()
+                .rows()
+                .iter()
+                .all(|r| r.enabled),
+            "取消选择应恢复原状, 新建模式各行恒可点"
+        );
+        assert!(app.import_preview.is_none(), "取消不产生预览, 也不报错");
+        assert!(app.import_state.as_ref().unwrap().error_message().is_none());
+        app.open_import_file_picker(&egui::Context::default());
+        assert!(
+            app.import_file_pick_rx.is_some(),
+            "取消后应能再次点击打开选择窗口"
+        );
+    }
+
+    #[test]
+    fn file_row_missing_file_reports_read_failed() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        let missing = std::env::temp_dir().join(format!(
+            "sleepy_import_test_missing_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_file(&missing);
+        app.import_file_picker =
+            std::sync::Arc::new(FakeFilePicker(std::sync::Mutex::new(Some(missing))));
+        app.open_import_file_picker(&egui::Context::default());
+        drain_file_pick_until_done(&mut app);
+        let err = app
+            .import_state
+            .as_ref()
+            .unwrap()
+            .error_message()
+            .expect("读取失败应报错");
+        assert!(
+            err.starts_with("读取失败: "),
+            "应走 read_failed 文案: {err}"
+        );
+        assert!(app.import_preview.is_none());
+    }
+
+    /// 选择窗口后台线程发完结果后应调用 `ctx.request_repaint()`
+    /// 唤醒界面(否则 egui 在无输入事件时不会主动再画下一帧, 选择完成后
+    /// 会停在加载态直到用户移动鼠标)。选中/取消两种收尾都应触发。
+    #[test]
+    fn file_row_pick_result_requests_repaint() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        let path = std::env::temp_dir().join(format!(
+            "sleepy_import_test_repaint_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::write(&path, NEW_TABLE_JSON).unwrap();
+        app.import_file_picker =
+            std::sync::Arc::new(FakeFilePicker(std::sync::Mutex::new(Some(path.clone()))));
+        let ctx = egui::Context::default();
+        let repainted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = repainted.clone();
+        ctx.set_request_repaint_callback(move |_info| {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        app.open_import_file_picker(&ctx);
+        drain_file_pick_until_done(&mut app);
+        wait_for_repaint_flag(&repainted, "选中文件后应请求重绘");
+        let _ = std::fs::remove_file(&path);
+
+        app.push_import_entry(false);
+        app.import_file_picker = std::sync::Arc::new(FakeFilePicker(std::sync::Mutex::new(None)));
+        let ctx2 = egui::Context::default();
+        let repainted2 = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag2 = repainted2.clone();
+        ctx2.set_request_repaint_callback(move |_info| {
+            flag2.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        app.open_import_file_picker(&ctx2);
+        drain_file_pick_until_done(&mut app);
+        wait_for_repaint_flag(&repainted2, "取消选择后也应请求重绘");
     }
 
     #[test]
@@ -9949,6 +16056,232 @@ mod host_import_preview_wiring {
         assert!(app.import_preview.is_none(), "preview = null");
         assert_eq!(Some("导入成功".to_owned()), app.import_toast);
         assert!(app.subpages.is_empty(), "onImported = navigator.pop");
+    }
+
+    /// JwImportActivity.kt:1044-1056: 教务来源确认后入库
+    /// jw_school_source_verified = true(NewTableImportRequest.
+    /// from_confirmed_jw_import 透传 import_from_jw_activity)。
+    #[test]
+    fn new_table_confirm_from_jw_activity_marks_school_source_verified() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        app.import_preview
+            .as_mut()
+            .expect("教务解析须已装配预览")
+            .parse_result
+            .jw_school_source_json =
+            sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_table_name = "教务表".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert!(tables[0].jw_school_source_verified, "教务确认须标记已验证");
+    }
+
+    /// ImportSheet.kt:2165 对位: fromConfirmedJwImport 为真但
+    /// jwSchoolSourceJson 为空(ParseResult 默认值, preview.rs:702-703 判定)
+    /// 时不标记已验证, 不满足"来源非空"这一半条件。
+    #[test]
+    fn new_table_confirm_from_jw_activity_with_blank_school_source_leaves_unverified() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(
+            app.import_preview
+                .as_ref()
+                .unwrap()
+                .parse_result
+                .jw_school_source_json
+                .is_empty(),
+            "文件文本解析出的预览本就无学校来源"
+        );
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_table_name = "教务表".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert!(
+            !tables[0].jw_school_source_verified,
+            "来源为空时即使教务来源标志为真也不得标记已验证"
+        );
+    }
+
+    /// 文件导入路径(import_from_jw_activity = false 默认): 落库不得标
+    /// jw_school_source_verified。
+    #[test]
+    fn new_table_confirm_from_file_leaves_school_source_unverified() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_table_name = "文件表".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert!(
+            !tables[0].jw_school_source_verified,
+            "文件导入不得标教务来源已确认"
+        );
+    }
+
+    /// JwImportActivity.kt:1222-1225 对位: 教务来源确认弹窗预填
+    /// max(parsed.max_week, 课程 endWeek 最大值)。NEW_TABLE_JSON 未带
+    /// maxWeek, endWeek=16, 预填应为 "16"。
+    #[test]
+    fn new_table_confirm_prefills_weeks_text_for_jw_activity() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        assert_eq!("16", app.confirmed_weeks_text);
+    }
+
+    /// JwImportActivity.kt:958-964: 周数等于 minimum(课程 endWeek 最大值)
+    /// 通过校验, 写入表的 max_week。
+    #[test]
+    fn new_table_confirm_weeks_equal_minimum_passes_and_writes_max_week() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert_eq!(16, tables[0].max_week);
+    }
+
+    /// 上界 366 同样通过并写入(:958-964 区间闭合两端)。
+    #[test]
+    fn new_table_confirm_weeks_equal_366_passes_and_writes_max_week() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "366".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert_eq!(366, tables[0].max_week);
+    }
+
+    /// 低于 minimum、367(上界外)、空串、非数字四种均报错且零落库
+    /// (:958-964 confirmError = jw_invalid_semester_weeks(minimumWeeks))。
+    #[test]
+    fn new_table_confirm_weeks_invalid_reports_error_and_skips_import() {
+        let minimum_msg = resolve_string("jw_invalid_semester_weeks").replacen("%1$d", "16", 1);
+        for bad in ["15", "367", "", "abc", " 20", "+", "-5"] {
+            let mut app = import_app();
+            app.push_import_entry(false);
+            app.import_from_jw_activity = true;
+            app.import_text = NEW_TABLE_JSON.to_owned();
+            app.run_import_parse(&NoNet);
+            app.confirmed_start_date = "2026-09-21".to_owned();
+            app.confirmed_weeks_text = bad.to_owned();
+            app.handle_new_table_confirm();
+            assert_eq!(
+                Some(minimum_msg.clone()),
+                app.confirm_error,
+                "bad weeks text = {bad:?}"
+            );
+            assert!(
+                app.repo.get_all_tables().is_empty(),
+                "bad weeks text = {bad:?} 应零落库"
+            );
+        }
+    }
+
+    /// 文件导入路径(import_from_jw_activity = false)不校验周数: 即便
+    /// confirmed_weeks_text 是垃圾值也照常落库, 且 max_week 走原逻辑
+    /// (课程 endWeek 最大值), 不读 confirmed_weeks_text。
+    #[test]
+    fn new_table_confirm_file_import_skips_weeks_validation() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "not-a-number".to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert_eq!(16, tables[0].max_week, "文件导入 max_week 不受周数字段影响");
+    }
+
+    /// JwImportActivity.kt:1057-1065: 教务来源、组合作息非空但格式无法
+    /// 识别(usableComboScheduleJson 判定不可用)时, 课表仍正常导入,
+    /// 只追加 jw_combo_schedule_skipped 提示(与导入成功合并成一条文案,
+    /// 单槽通道不盖掉)。
+    #[test]
+    fn new_table_confirm_jw_combo_schedule_invalid_shows_skip_toast() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        app.import_preview
+            .as_mut()
+            .expect("教务解析须已装配预览")
+            .parse_result
+            .combo_schedule_json = r#"{"not":"valid-combo"}"#.to_owned();
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        assert_eq!(1, app.repo.get_all_tables().len(), "格式无法识别仍正常落库");
+        let toast = app.import_toast.clone().expect("应有合并提示文案");
+        assert!(toast.contains(&resolve_string("import_success")));
+        assert!(toast.contains(&resolve_string("jw_combo_schedule_skipped")));
+    }
+
+    /// 组合作息为空串(默认无组合作息)时不出现跳过提示, 只有普通的
+    /// 导入成功文案。
+    #[test]
+    fn new_table_confirm_jw_combo_schedule_blank_shows_no_skip_toast() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        assert!(
+            app.import_preview
+                .as_ref()
+                .unwrap()
+                .parse_result
+                .combo_schedule_json
+                .is_empty(),
+            "手动粘贴的 NEW_TABLE_JSON 本就无组合作息"
+        );
+        app.handle_new_table_confirm();
+        assert_eq!(None, app.confirm_error);
+        assert_eq!(1, app.repo.get_all_tables().len());
+        assert_eq!(Some(resolve_string("import_success")), app.import_toast);
     }
 
     #[test]
@@ -10867,12 +17200,21 @@ mod host_undo_topbar_wiring {
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
-        let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(900.0, 1400.0),
-            )),
-            ..Default::default()
+        // 历史胶囊新增 0.22s AnimatedVisibility 淡入淡出(render/pages.rs
+        // animate_bool_with_time), 固定时钟每帧递增 0.05s, 让动画按确定
+        // 时间推进, 而不是单帧(t 未知)就断言目标态颜色/尺寸。
+        let clock = std::cell::Cell::new(0.0_f64);
+        let input = || {
+            let t = clock.get();
+            clock.set(t + 0.05);
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(900.0, 1400.0),
+                )),
+                time: Some(t),
+                ..Default::default()
+            }
         };
         let frame = |app: &mut ShellApp| -> egui::FullOutput {
             let mut out = ctx.run_ui(input(), |ui| {
@@ -10919,7 +17261,24 @@ mod host_undo_topbar_wiring {
             "无快照历史区不挂载"
         );
         rename_via_checked_update(&mut app, id, "乙");
-        let with_undo = frame(&mut app);
+        // 改名后立即画的头几帧仍在 0.22s 淡入途中, 图标还不应以完全不
+        // 透明 α1.0、20 尺寸出现, 用来证明淡入确实在发生而不是瞬间挂载。
+        let mut with_undo = frame(&mut app);
+        let fading_in = frame(&mut app);
+        assert!(
+            host_topbar_icon_wiring::find_icon_center(
+                &fading_in,
+                &sleepy_app::render::icons::UNDO_OUTLINED,
+                20.0,
+                enabled
+            )
+            .is_none(),
+            "淡入动画进行中(0.22s 未走完)不应已呈现目标态完全不透明的撤回图标"
+        );
+        // 固定画满 10 帧(10*0.05s=0.5s > 0.22s 动画时长), 动画走完后再取最后一帧断言。
+        for _ in 0..8 {
+            with_undo = frame(&mut app);
+        }
         assert!(
             host_topbar_icon_wiring::find_icon_center(
                 &with_undo,
@@ -11260,6 +17619,119 @@ mod host_thu_warning_wiring {
         );
         let _ = table_id;
     }
+
+    /// 新建表确认弹窗(paint_new_table_confirm)帧探针: 次帧文本+字色,
+    /// 对位 painted_texts(冲突预览弹窗)同款两帧暖字体写法。
+    fn painted_confirm_texts_with_colors(
+        app: &mut ShellApp,
+        preview: &sleepy_jw::pipeline::preview::ImportPreview,
+    ) -> Vec<(String, egui::Color32)> {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut warm = ctx.run_ui(input(), |ui| {
+            app.paint_new_table_confirm(ui, &scheme, preview);
+        });
+        warm.textures_delta.clear();
+        let mut out = ctx.run_ui(input(), |ui| {
+            app.paint_new_table_confirm(ui, &scheme, preview);
+        });
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.job.text.clone(),
+                    t.galley.job.sections[0].format.color,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// JwImportActivity.kt:877-883: 教务来源且有清华跳过提示时, 通栏用
+    /// on_error_container 文字色绘制(error_container 底不经文本探针断言,
+    /// 由实现review 覆盖); :897-907 字段顺序开始日期→总周数→课表名。
+    #[test]
+    fn new_table_confirm_paints_thu_banner_and_jw_field_order() {
+        let (mut app, id) = thu_app();
+        app.import_from_jw_activity = true;
+        app.import_effective_type = Some("thu".to_owned());
+        app.import_parse_attempts = thu_attempts_with_skip(1);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        app.confirmed_table_name = "教务表".to_owned();
+        let preview = preview_for(&app, id);
+        let texts = painted_confirm_texts_with_colors(&mut app, &preview);
+        let expected_hint = sleepy_app::screens::import::thu_warning::thu_parser_warning(
+            Some("thu"),
+            &[("thu", thu_attempts_with_skip(1).pop().unwrap().1)],
+            "zh-CN",
+        )
+        .unwrap();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        assert!(
+            texts
+                .iter()
+                .any(|(t, c)| t == &expected_hint && *c == scheme.on_error_container),
+            "教务来源通栏须用 on_error_container 文字色绘制"
+        );
+        let start_label = resolve_string("import_week_start");
+        let weeks_label = resolve_string("edit_table_max_week");
+        let name_label = resolve_string("import_table_name");
+        let pos = |label: &str| {
+            texts
+                .iter()
+                .position(|(t, _)| t == label)
+                .unwrap_or_else(|| panic!("缺少字段标签 {label}"))
+        };
+        let start_pos = pos(&start_label);
+        let weeks_pos = pos(&weeks_label);
+        let name_pos = pos(&name_label);
+        assert!(
+            start_pos < weeks_pos && weeks_pos < name_pos,
+            "教务来源字段顺序须为 开始日期→总周数→课表名"
+        );
+    }
+
+    /// 文件导入(import_from_jw_activity=false)不画通栏, 不展示总周数
+    /// 字段, 字段顺序保持原样(课表名→开始日期)。
+    #[test]
+    fn new_table_confirm_file_import_keeps_original_field_order_and_no_banner() {
+        let (mut app, id) = thu_app();
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_table_name = "文件表".to_owned();
+        let preview = preview_for(&app, id);
+        let texts = painted_confirm_texts_with_colors(&mut app, &preview);
+        assert!(
+            !texts.iter().any(|(t, _)| t.contains("清华课程安排")),
+            "文件导入不画教务通栏"
+        );
+        let start_label = resolve_string("import_week_start");
+        let name_label = resolve_string("import_table_name");
+        let weeks_label = resolve_string("edit_table_max_week");
+        assert!(
+            !texts.iter().any(|(t, _)| t == &weeks_label),
+            "文件导入弹窗不展示总周数字段"
+        );
+        let pos = |label: &str| {
+            texts
+                .iter()
+                .position(|(t, _)| t == label)
+                .unwrap_or_else(|| panic!("缺少字段标签 {label}"))
+        };
+        assert!(
+            pos(&name_label) < pos(&start_label),
+            "文件导入字段顺序不变: 课表名→开始日期"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -11567,12 +18039,22 @@ mod app_closeout_delete_entry {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(600.0, 1400.0),
+                // 填充式输入框 MIN_HEIGHT=56 比旧版更高, 编辑页测试屏高从
+                // 1400 改为 2600, 容纳"删除课表"按钮不被裁到屏外
+                // (:521-526); 真实界面本身可滚动到, 这里只改测试视口。
+                egui::vec2(600.0, 2600.0),
             )),
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out
@@ -11598,7 +18080,7 @@ mod app_closeout_delete_entry {
         let base = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(600.0, 1400.0),
+                egui::vec2(600.0, 2600.0),
             )),
             ..Default::default()
         };
@@ -11615,7 +18097,14 @@ mod app_closeout_delete_entry {
             ..base.clone()
         };
         let mut mid = c.run_ui(press, |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
@@ -11628,7 +18117,14 @@ mod app_closeout_delete_entry {
             ..base
         };
         let mut out = c.run_ui(release, |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
     }
@@ -11662,6 +18158,67 @@ mod app_closeout_delete_entry {
             "点击删除键 = showDeleteConfirm(:526), 不直接删"
         );
         assert!(app.repo.get_table(id).is_some(), "确认前零写库");
+    }
+
+    /// 编辑页打开后课表被别处删除(非本页确认链): 只画「课表数据未找到」,
+    /// 不再画表单(EditTableScreen.kt :102-116 table==null 分支, 保存按钮
+    /// 必须缺席)。
+    #[test]
+    fn android_edit_page_shows_not_found_placeholder_when_table_vanishes() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        // 模拟别处删除: 直接写库, 不经本页确认链(close_subpage 不触发)。
+        app.repo.delete_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let out = paint_edit(&c, &mut app);
+        let not_found = resolve_string("edit_table_not_found");
+        assert!(
+            out.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == not_found)
+            ),
+            "课表已不存在必须画占位文字",
+        );
+        let save_text = resolve_string("edit_table_save");
+        assert!(
+            !out.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == save_text)
+            ),
+            "占位态不得再画保存按钮",
+        );
+    }
+
+    /// 占位文字必须按可见高度居中(外层是竖向滚动区, available_height 无穷大
+    /// 会把 add_space 撑飞); 画两帧, 断言文字矩形落在视口裁剪矩形内。
+    #[test]
+    fn android_edit_page_not_found_placeholder_stays_within_viewport() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        app.repo.delete_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_edit(&c, &mut app);
+        let out = paint_edit(&c, &mut app);
+        let not_found = resolve_string("edit_table_not_found");
+        let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 2600.0));
+        let rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == not_found => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("占位文字应上屏");
+        assert!(
+            rect.min.x.is_finite() && rect.min.y.is_finite(),
+            "占位文字坐标必须有限, 实得 {rect:?}",
+        );
+        assert!(
+            screen.contains_rect(rect),
+            "占位文字必须落在视口内, 实得 {rect:?}, 视口 {screen:?}",
+        );
     }
 }
 
@@ -11719,7 +18276,14 @@ mod app_closeout_edit_toast {
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out
@@ -11733,6 +18297,9 @@ mod app_closeout_edit_toast {
         app.open_edit_table(id);
         app.edit_editor_state.mode =
             sleepy_app::screens::manage::edit_table::TimeSlotEditorMode::Auto;
+        // 节次卡默认收起, 本例要点字段必须先展开才能上屏(EditTableScreen.kt
+        // 节次卡 timeSlotsExpanded, 与折叠态无关的拒收 Toast 行为本身)。
+        app.edit_editor_state.slots_expanded = true;
         let c = egui::Context::default();
         install_fonts(&c);
         paint_edit(&c, &mut app, Vec::new());
@@ -12106,7 +18673,14 @@ mod app_closeout_pending_new {
             ..Default::default()
         };
         let mut out = c.run_ui(input, |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         let text = resolve_string("edit_table_delete");
@@ -12712,7 +19286,14 @@ mod app_closeout_a11y {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let mut out = c.run_ui(a11y_input(), |ui| {
-            app.paint_subpage(ui, Subpage::EditTable, &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::EditTable,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         clear_textures(&mut out);
         let labels = node_labels(&out);
@@ -12723,6 +19304,224 @@ mod app_closeout_a11y {
         assert!(
             !labels.iter().any(|l| l == "←"),
             "语义标签必须是 back 文案而非箭头字符(视觉字形不承载读屏)",
+        );
+    }
+
+    /// jw-login-toolbar-only 批: 登录网页宿主还不存在时(打开中或打开
+    /// 失败, `paint_jw_login_toolbar` 对 `jw_login_host` 为 `None` 是
+    /// no-op, 不画工具条)通用返回键必须保留, 否则用户退不出去。
+    #[test]
+    fn jw_login_page_without_host_keeps_generic_back_button() {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        assert!(app.jw_login_host.is_none());
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let mut out = c.run_ui(a11y_input(), |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::JwWebViewLogin,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        clear_textures(&mut out);
+        let labels = node_labels(&out);
+        assert!(
+            labels.iter().any(|l| *l == resolve_string("back")),
+            "宿主不存在时登录页仍须有通用返回键, 实际: {labels:?}",
+        );
+    }
+
+    /// 功能错误#1: `jw_login_host` 为 `None` 时(GTK 从未初始化成功,
+    /// 或登录窗已关闭)绝不能再调用任何 `gtk::*` 函数——未初始化的 GTK
+    /// 会在 `gtk::events_pending()` 里 panic(gtk 0.19.0
+    /// auto/functions.rs:244-246、rt.rs:20-27、132-145)。本测试与上一条
+    /// 一样在无宿主、未初始化 GTK 的线程上绘制登录子页, 多画几帧
+    /// (`sync_webview_visibility` 等调用点都会反复触发), 只要不 panic
+    /// 就说明 GTK 推进/定时重绘已经正确收在"宿主存在"分支里。
+    #[test]
+    fn jw_login_page_without_host_never_touches_gtk() {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        assert!(app.jw_login_host.is_none());
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        for _ in 0..3 {
+            let mut out = c.run_ui(a11y_input(), |ui| {
+                app.paint_subpage(
+                    ui,
+                    Subpage::JwWebViewLogin,
+                    &scheme,
+                    style,
+                    sleepy_app::shell::nav::UiStyle::Classic,
+                    false,
+                );
+            });
+            clear_textures(&mut out);
+        }
+    }
+
+    /// 审查条目 10 测试夹具: 登录子页顶 + 无窗口宿主(复用既有
+    /// `LoginHost::new_without_window`), 供下面三条返回优先级测试共用,
+    /// 不需要真实网页窗口。
+    fn jw_login_app_with_host() -> ShellApp {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        let school = sleepy_jw::catalog::School {
+            url: "https://jw.example.edu.cn/".to_string(),
+            ty: Some("neu".to_string()),
+            ..sleepy_jw::catalog::School::default()
+        };
+        let host = sleepy_app::jw_login::host_wiring::LoginHost::new_without_window(
+            school,
+            sleepy_app::jw_login::host_wiring::system_now_millis as fn() -> i64,
+        );
+        app.jw_login_host = Some(host);
+        app
+    }
+
+    /// 审查条目 9: 外部导入(或任何会把别的子页压在登录页上面而不先
+    /// 弹出登录页的流程, 对位 `begin_import_session` 原样 `self.
+    /// subpages.push(Subpage::ImportEntry)`, 不先 `close_subpage()`)
+    /// 覆盖登录页后, 下一次 `close_jw_login_host_if_left_page` 必须
+    /// 把旧宿主收口、把埋在栈里的登录页条目一并清掉, 不能因为"栈里还
+    /// 含登录页"就当成仍在使用——否则真实网页窗口悬在新页面上方,
+    /// 旧抓取继续推进, 解析出 `Parsed` 还会把新流程的字段冲掉。
+    #[test]
+    fn login_host_closes_when_another_subpage_covers_it() {
+        let mut app = jw_login_app_with_host();
+        assert!(app.jw_login_host.is_some());
+        // 对位 begin_import_session(main.rs:1438)的原始手法: 不先弹出
+        // 登录页, 直接把新子页压在它上面。
+        app.subpages.push(Subpage::ImportEntry);
+
+        app.close_jw_login_host_if_left_page();
+
+        assert!(
+            app.jw_login_host.is_none(),
+            "登录页被别的子页压在下面时, 旧宿主必须收口, 不能继续悬着"
+        );
+        assert!(
+            !app.subpages.contains(&Subpage::JwWebViewLogin),
+            "埋在栈里的登录页条目必须一并清掉, 不留死条目"
+        );
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::ImportEntry),
+            "新子页本身不应受影响, 仍留在栈顶"
+        );
+    }
+
+    /// 审查条目 9 回归锁: 登录页仍是当前栈顶(正常使用中)时,
+    /// `close_jw_login_host_if_left_page` 不应该收口——这是修复前就有
+    /// 的既有行为, 改判据后必须继续成立。
+    #[test]
+    fn login_host_stays_open_while_it_is_the_top_subpage() {
+        let mut app = jw_login_app_with_host();
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+
+        app.close_jw_login_host_if_left_page();
+
+        assert!(
+            app.jw_login_host.is_some(),
+            "登录页仍是栈顶时不应该收口宿主"
+        );
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+    }
+
+    /// 审查条目 14: `subpage_title` 的返回值在唯一调用点(main.rs 里的
+    /// 子页标题行)被当成 `resolve_string_locale` 的 key 用——必须真的
+    /// 是一个资源键, 不能是写死的中文字面量(未知键会在任意语言下
+    /// 落回中文, 显示恒为"教务登录")。
+    #[test]
+    fn jw_login_subpage_title_resolves_through_locale_not_fixed_chinese() {
+        use sleepy_app::render::strings::resolve_string_locale;
+        let key = crate::subpage_title(Subpage::JwWebViewLogin);
+        let zh = resolve_string_locale(key, "zh-CN");
+        let en = resolve_string_locale(key, "en");
+        assert_eq!(zh, "教务登录");
+        assert_ne!(
+            zh, en,
+            "登录页标题必须随语言切换, 不能在英文等语言下仍显示中文"
+        );
+    }
+
+    /// 审查条目 10: 登录页自己的弹窗(`jw_login_open_error`)在场时,
+    /// Esc 优先级应先关弹窗、不弹子页, 不影响另一条 ImportEntry 弹窗的
+    /// 判定(对位安卓 :1489-1497 同款 onDismissRequest, 两条弹窗各自
+    /// 独立)。
+    #[test]
+    fn jw_login_open_error_takes_priority_on_back() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_open_error = Some("打开失败".to_string());
+        assert!(
+            app.dismiss_jw_login_open_error_on_back(),
+            "登录错误弹窗在场时 Esc 应先关弹窗"
+        );
+        assert_eq!(app.jw_login_open_error, None);
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::JwWebViewLogin),
+            "关弹窗不应弹子页, 登录页仍保留"
+        );
+        assert!(
+            !app.dismiss_jw_login_open_error_on_back(),
+            "没有弹窗时应交下一优先级, 不重复消费"
+        );
+    }
+
+    /// 审查条目 10: 正在编辑网址草稿时, Esc 优先级应先退出编辑态,
+    /// 不往下走取消抓取/网页历史/退出登录任何一步(对位安卓系统返回
+    /// BackHandler :454-457 与工具条返回键 :511 共用的同一行为)。
+    #[test]
+    fn jw_login_editing_url_exits_edit_on_back_without_leaving_page() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_editing_url = true;
+        assert!(
+            app.exit_jw_login_url_edit_on_back(),
+            "编辑态在场时 Esc 应先退出编辑"
+        );
+        assert!(!app.jw_login_editing_url);
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::JwWebViewLogin),
+            "退出编辑不应弹子页, 登录页仍保留"
+        );
+        assert!(
+            !app.exit_jw_login_url_edit_on_back(),
+            "已经退出编辑后应交下一优先级, 不重复消费"
+        );
+    }
+
+    /// 审查条目 10: 不在编辑态、没有弹窗时, Esc 应先 `cancelCapture()`
+    /// 再尝试网页历史回退(对位安卓 :508-511)——无真实窗口场景下
+    /// `go_back_in_web_history` 恒为 `false`(没有历史可退), 本方法因此
+    /// 返回 `false` 交最后一级(弹栈退出登录), 但取消抓取这一步必须已经
+    /// 发生, 不能被这条"没有历史可退"的分支漏掉。
+    #[test]
+    fn jw_login_web_history_back_cancels_capture_even_when_no_history() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_host
+            .as_mut()
+            .unwrap()
+            .request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        assert!(app.jw_login_host.as_ref().unwrap().is_capturing());
+        assert!(
+            !app.go_back_in_jw_login_web_history_on_esc(),
+            "无真实窗口场景没有网页历史可退, 应交最后一级"
+        );
+        assert!(
+            !app.jw_login_host.as_ref().unwrap().is_capturing(),
+            "即使没有网页历史可退, cancelCapture 也必须已经执行"
         );
     }
 
@@ -12971,6 +19770,69 @@ mod app_closeout_diag_host {
         assert!(
             texts.iter().any(|t| t == "导出排查全量包"),
             "Activity 路恒挂(:825) → 展开态导出按钮上屏; 实得 {texts:?}",
+        );
+    }
+
+    // fix(import): 导入预览正文高度改按窗口计算——连画多帧, 高度不得逐帧
+    // 收窄到把诊断行/导出按钮裁掉(此前 .max_height(ui.available_height()
+    // - 140.0) 读的是 egui::Area 上一帧的实际高度, 越画越矮)。
+    #[test]
+    fn android_preview_export_button_stable_across_many_frames() {
+        let (mut app, id) = diag_app();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        {
+            let mut t = app.repo.get_table(id).unwrap();
+            t.jw_school_source_json =
+                sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_verified = true;
+            app.repo.update_table_row_for_test(&t);
+        }
+        app.reload_data();
+        app.start_jw_update(id);
+        let preview = preview_for(&app, id);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        app.preview_dialog_state.toggle_diagnostics();
+        let export_y = |out: &egui::FullOutput| -> Option<f32> {
+            out.shapes.iter().find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "导出排查全量包" => {
+                    Some(t.pos.y)
+                }
+                _ => None,
+            })
+        };
+        let mut frame3_y = None;
+        let mut frame8_y = None;
+        for frame in 1..=8 {
+            let mut out = ctx.run_ui(input(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+            if frame == 3 {
+                frame3_y = export_y(&out);
+            }
+            if frame == 8 {
+                frame8_y = export_y(&out);
+            }
+        }
+        let frame3_y = frame3_y.expect("第 3 帧应画出「导出排查全量包」");
+        let frame8_y = frame8_y.expect("第 8 帧应画出「导出排查全量包」");
+        assert!(
+            (frame3_y - frame8_y).abs() <= 1.0,
+            "正文高度不应逐帧收缩: 第 3 帧 y={frame3_y}, 第 8 帧 y={frame8_y}",
         );
     }
 
@@ -13223,7 +20085,7 @@ mod app_closeout_diag_host {
         });
         assert!(texts.iter().all(|(text, _)| !text.contains(char::from(1))));
         for row in sleepy_app::screens::import::preview_ui::preview_info_rows(&preview) {
-            for expected in [row.label, row.value.as_str()] {
+            for expected in [row.label.as_str(), row.value.as_str()] {
                 assert_eq!(
                     texts.iter().filter(|(text, _)| text == expected).count(),
                     1,
@@ -13265,6 +20127,176 @@ mod app_closeout_diag_host {
         );
     }
 
+    // u13-draft 续: 裸 Area+Frame 换 egui::Modal, 点弹窗外的挡板应等同
+    // 取消, 走 PreviewPaintAction::Cancel → dismiss() → import_preview 清空
+    // (与 format_help_dialog_modal_blocks_background_click 同款先例: 点击
+    // 拆移动/按下/抬起三帧, 断言前先清零 animation_time 并空画几帧)。
+    #[test]
+    fn android_preview_backdrop_click_dismisses_dialog() {
+        let (mut app, id) = diag_app();
+        app.import_preview = Some(preview_for(&app, id));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let preview = app.import_preview.clone().unwrap();
+            let mut out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        // 弹窗居中(900 宽时限宽 560), 左上角空白处点一次应命中挡板。
+        let outside = egui::pos2(5.0, 5.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(outside),
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        assert!(app.import_preview.is_none(), "点挡板应等同取消, 预览应清空");
+    }
+
+    // 正在导入时点挡板不应关闭: PreviewDialogState::dismiss() 在
+    // is_applying 时返回 None, 弹窗保留(:1388 ImportPreviewDialog 无
+    // onDismissRequest 在应用中生效的分支)。
+    #[test]
+    fn android_preview_backdrop_click_does_not_dismiss_while_applying() {
+        let (mut app, id) = diag_app();
+        app.import_preview = Some(preview_for(&app, id));
+        app.preview_dialog_state.set_applying(true);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let preview = app.import_preview.clone().unwrap();
+            let mut out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        let outside = egui::pos2(5.0, 5.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(outside),
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        assert!(app.import_preview.is_some(), "正在导入时点挡板不应清空预览");
+    }
+
+    // 取消/确认两块等宽, 确认在右(:1722 Row 取消先/确认后, 间距 8, 高 40)。
+    // 确认键有底色(primary)可直接量出矩形; 取消键无底色, 按「紧邻确认键
+    // 左侧、间距 8、宽度与确认键相同」反推期望区间, 核对取消文字落在其中。
+    #[test]
+    fn android_preview_cancel_and_confirm_buttons_equal_width_confirm_on_right() {
+        let (mut app, id) = diag_app();
+        let preview = preview_for(&app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = egui::FullOutput::default();
+        for _ in 0..3 {
+            out = ctx.run_ui(input(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        let confirm_rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary && (r.rect.height() - 40.0).abs() < 1.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 40)应上屏"));
+        let cancel_label = sleepy_app::render::strings::resolve_string("cancel");
+        let confirm_label = sleepy_app::render::strings::resolve_string("import_confirm");
+        let find_text_center = |label: &str| -> egui::Pos2 {
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{label} 文字应上屏"))
+        };
+        let cancel_center = find_text_center(&cancel_label);
+        let confirm_center = find_text_center(&confirm_label);
+        assert!(
+            confirm_center.x > cancel_center.x,
+            "确认按钮应落在取消右侧: 取消中心={cancel_center:?} 确认中心={confirm_center:?}"
+        );
+        // 取消键紧邻确认键左侧、间距 8、宽度与确认键相同(同一 button_width
+        // 变量), 期望取消键矩形左右边界如下, 文字中心应落在其中。
+        const GAP: f32 = 8.0;
+        let expected_cancel_right = confirm_rect.left() - GAP;
+        let expected_cancel_left = expected_cancel_right - confirm_rect.width();
+        assert!(
+            cancel_center.x >= expected_cancel_left - 1.0 && cancel_center.x <= expected_cancel_right + 1.0,
+            "取消键应与确认键等宽且紧邻左侧: 期望区间=[{expected_cancel_left}, {expected_cancel_right}] 取消中心={cancel_center:?}"
+        );
+    }
+
     // P2-4 (a): 教务 Activity 路错误归 Activity 级 AlertDialog
     // (JwImportActivity.kt:1476-1557), 入口页不再内联 BodySmall 红字。
     #[test]
@@ -13275,7 +20307,9 @@ mod app_closeout_diag_host {
             .as_mut()
             .unwrap()
             .report_raw_error("解析失败：未找到课表");
-        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        let texts = frame_texts(|ui| {
+            app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+        });
         let hits: Vec<&(String, egui::Color32)> = texts
             .iter()
             .filter(|t| t.0 == "解析失败：未找到课表")
@@ -13304,7 +20338,9 @@ mod app_closeout_diag_host {
             .as_mut()
             .unwrap()
             .report_raw_error("坏数据");
-        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        let texts = frame_texts(|ui| {
+            app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+        });
         assert!(
             texts.iter().any(|t| t.0 == "坏数据" && t.1 == scheme.error),
             "入口内联红字; 实得 {texts:?}"
@@ -13330,7 +20366,9 @@ mod app_closeout_diag_host {
                 steps_done: 0,
             },
         );
-        let texts = frame_texts(|ui| app.paint_import_entry(ui, &scheme));
+        let texts = frame_texts(|ui| {
+            app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+        });
         for label in ["步骤 1 / 9", "打包排查全量包…", "0%"] {
             assert!(
                 texts.iter().any(|t| t.0 == label),
@@ -13459,7 +20497,9 @@ mod app_closeout_diag_host {
             ..Default::default()
         };
         let frame = |app: &mut ShellApp| -> Vec<String> {
-            let mut out = ctx.run_ui(input(), |ui| app.paint_import_entry(ui, &scheme));
+            let mut out = ctx.run_ui(input(), |ui| {
+                app.paint_import_entry(ui, &scheme, sleepy_app::shell::nav::UiStyle::Classic, false)
+            });
             out.textures_delta.clear();
             out.shapes
                 .iter()
@@ -13515,8 +20555,981 @@ mod app_closeout_diag_host {
         app.pump_diag_dump();
         assert!(app.pending_diag_zip.is_none(), "取消后不装配");
     }
+
+    // u13-draft 续: 选课弹窗信息行逐条显示(CourseSelectionSheet.kt:104-245
+    // MetaLine, 版本 b356e2349f2faa35fb760a9d76a66e573ba207dc)。
+    #[test]
+    fn selection_sheet_shows_one_room_line_each_and_arrangement_count() {
+        let (mut app, _id) = diag_app();
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: "张三".to_owned(),
+            rooms: vec!["A101".to_owned(), "A102".to_owned()],
+            rows: vec![sleepy_core::model::Course::default(); 3],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let texts = frame_texts(|ui| app.paint_selection_sheet(ui, &scheme));
+        assert_eq!(
+            texts.iter().filter(|(t, _)| t == "A101").count(),
+            1,
+            "A101 应单独一行: {texts:?}"
+        );
+        assert_eq!(
+            texts.iter().filter(|(t, _)| t == "A102").count(),
+            1,
+            "A102 应单独一行: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|(t, _)| t == "A101 / A102"),
+            "教室不应再用「/」合并成一行: {texts:?}"
+        );
+        let arrangements = resolve_string("course_list_arrangements").replacen("%1$d", "3", 1);
+        assert!(
+            texts.iter().any(|(t, _)| t == &arrangements),
+            "应画出课节数文案 {arrangements:?}: {texts:?}"
+        );
+    }
+
+    fn selection_fixture_groups() -> Vec<sleepy_jw::pipeline::selection::ImportCourseGroup> {
+        vec![
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g1".to_owned(),
+                course_name: "高等数学".to_owned(),
+                teacher: "张三".to_owned(),
+                rooms: vec!["A101".to_owned()],
+                rows: vec![sleepy_core::model::Course::default(); 2],
+            },
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g2".to_owned(),
+                course_name: "大学物理".to_owned(),
+                teacher: "李四".to_owned(),
+                rooms: vec!["B202".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+        ]
+    }
+
+    /// Modal 首帧不可交互(area.show 首帧只登记位置), 点击前先空画两三帧
+    /// (与 format_help_dialog_modal_blocks_background_click 同款先例)。
+    fn warm_selection_sheet(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+        width: f32,
+        height: f32,
+        frames: usize,
+    ) {
+        // egui::Modal 默认有淡入动画, 淡入期间图形颜色会乘透明度, 按
+        // scheme.surface_container 等精确颜色找矩形会找不到——关掉动画时长。
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, height),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..frames {
+            let mut out = ctx.run_ui(input(), |ui| app.paint_selection_sheet(ui, scheme));
+            out.textures_delta.clear();
+        }
+    }
+
+    fn click_selection_sheet_at(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+        width: f32,
+        height: f32,
+        pos: egui::Pos2,
+    ) {
+        let press = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, height),
+            )),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(press, |ui| app.paint_selection_sheet(ui, scheme));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn selection_sheet_action_buttons_fit_narrow_window() {
+        // 窗口 400 宽时顶栏两个文字按钮(与返回键)都应完整落在窗口内。
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 400.0, 900.0, 3);
+        for id in [
+            egui::Id::unique("selection_back"),
+            egui::Id::unique("selection_toggle_all"),
+            egui::Id::unique("selection_confirm"),
+        ] {
+            let response = ctx
+                .read_response(id)
+                .unwrap_or_else(|| panic!("找不到按钮 {id:?}"));
+            assert!(
+                response.rect.min.x >= 0.0 && response.rect.max.x <= 400.0,
+                "按钮 {id:?} 应完全落在 400 宽窗口内: {:?}",
+                response.rect
+            );
+        }
+    }
+
+    #[test]
+    fn selection_sheet_back_clears_pending_preview() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let back_rect = ctx
+            .read_response(egui::Id::unique("selection_back"))
+            .unwrap_or_else(|| panic!("找不到返回键"))
+            .rect;
+        click_selection_sheet_at(&ctx, &mut app, &scheme, 900.0, 1400.0, back_rect.center());
+        assert!(
+            app.pending_selection_preview.is_none(),
+            "点返回应关闭勾选弹窗(pending_selection_preview 应清空)"
+        );
+    }
+
+    #[test]
+    fn selection_sheet_confirm_disabled_when_nothing_selected() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = Vec::new();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let confirm_rect = ctx
+            .read_response(egui::Id::unique("selection_confirm"))
+            .unwrap_or_else(|| panic!("找不到确认按钮"))
+            .rect;
+        click_selection_sheet_at(
+            &ctx,
+            &mut app,
+            &scheme,
+            900.0,
+            1400.0,
+            confirm_rect.center(),
+        );
+        assert!(
+            app.pending_selection_preview.is_some(),
+            "未选中任何课程时点确认不应生效(pending_selection_preview 不应被消费)"
+        );
+    }
+
+    #[test]
+    fn selection_sheet_checkbox_toggles_but_course_name_does_not() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+
+        // 点课程名文字: 不应切换选中态。
+        let name_pos = {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(900.0, 1400.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+            out.textures_delta.clear();
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == "高等数学" => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("找不到课程名文字「高等数学」"))
+        };
+        click_selection_sheet_at(&ctx, &mut app, &scheme, 900.0, 1400.0, name_pos);
+        assert_eq!(
+            vec!["g1".to_owned(), "g2".to_owned()],
+            app.selection_selected,
+            "点课程名不应切换选中态"
+        );
+
+        // 点勾选框: 应切换选中态。
+        let checkbox_id = egui::Id::unique(("selection_checkbox", "g1".to_owned()));
+        let checkbox_rect = ctx
+            .read_response(checkbox_id)
+            .unwrap_or_else(|| panic!("找不到 g1 勾选框"))
+            .rect;
+        click_selection_sheet_at(
+            &ctx,
+            &mut app,
+            &scheme,
+            900.0,
+            1400.0,
+            checkbox_rect.center(),
+        );
+        assert_eq!(
+            vec!["g2".to_owned()],
+            app.selection_selected,
+            "点勾选框应切换该课程组选中态"
+        );
+    }
+
+    // fix(import): 修正选课页对齐与换行并换掉弃用接口——标题列两行合起来的
+    // 中线应对齐 64dp 顶栏自身的中线 32, 不再贴顶边。
+    #[test]
+    fn selection_sheet_title_block_centered_in_topbar() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let title_text = resolve_string("select_courses_title");
+        let count_text = resolve_string("select_courses_count")
+            .replacen("%1$d", "2", 1)
+            .replacen("%2$d", "2", 1);
+        let find = |text: &str| -> (f32, f32) {
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == text => {
+                        Some((t.pos.y, t.galley.size().y))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("找不到文字 {text:?}"))
+        };
+        let (title_top, title_h) = find(&title_text);
+        let (count_top, count_h) = find(&count_text);
+        let top = title_top.min(count_top);
+        let bottom = (title_top + title_h).max(count_top + count_h);
+        let midline = (top + bottom) * 0.5;
+        assert!(
+            (midline - 32.0).abs() <= 1.0,
+            "标题列两行合起来的中线应对齐顶栏中线 32: {midline}"
+        );
+    }
+
+    // 卡片必须撑满列表宽度, 不随课程名长短伸缩(egui::Frame 默认收缩到内容)。
+    #[test]
+    fn selection_sheet_cards_stretch_full_width_regardless_of_text_length() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = vec![
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g1".to_owned(),
+                course_name: "数".to_owned(),
+                teacher: "张三".to_owned(),
+                rooms: vec!["A101".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g2".to_owned(),
+                course_name: "一门名字很长很长很长很长很长很长很长的课程".to_owned(),
+                teacher: "李四".to_owned(),
+                rooms: vec!["B202".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+        ];
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let mut card_rects: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(card_rects.len(), 2, "应画出两张课程卡: {card_rects:?}");
+        card_rects.sort_by(|a, b| a.min.y.partial_cmp(&b.min.y).unwrap());
+        for rect in &card_rects {
+            assert!(
+                (rect.min.x - 16.0).abs() <= 1.0,
+                "卡片左边应为 16: {rect:?}"
+            );
+            assert!(
+                (rect.max.x - (900.0 - 16.0)).abs() <= 1.0,
+                "卡片右边应为窗口宽减 16: {rect:?}"
+            );
+        }
+        assert!(
+            (card_rects[0].width() - card_rects[1].width()).abs() <= 1.0,
+            "课程名长短不同时卡片宽度应一致: {card_rects:?}"
+        );
+    }
+
+    // 教师姓名很长时应换行而不是撑爆卡片: 文字右边不超过卡片右边减 16, 且
+    // 文字块高于一行。
+    #[test]
+    fn selection_sheet_long_teacher_wraps_within_card() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        let long_teacher = "一位教师姓名非常非常非常非常非常非常非常非常长用于测试换行".to_owned();
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: long_teacher.clone(),
+            rooms: vec!["A101".to_owned()],
+            rows: vec![sleepy_core::model::Course::default()],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        // 900 宽时长教师姓名的一行还放得下, 测不出换行, 收窄到 360。
+        warm_selection_sheet(&ctx, &mut app, &scheme, 360.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(360.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let teacher_shape = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == long_teacher => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到教师文字"));
+        assert!(
+            teacher_shape.galley.rows.len() > 1,
+            "很长的教师姓名应换行, 文字块应高于一行: {}",
+            teacher_shape.galley.rows.len()
+        );
+        let right_edge = teacher_shape.pos.x + teacher_shape.galley.size().x;
+        assert!(
+            right_edge <= 360.0 - 16.0 + 1.0,
+            "教师文字右边不应超出卡片右边减 16: {right_edge}"
+        );
+    }
+
+    // 多间教室让文字列高于 48 时, 勾选框应随文字列一起垂直居中到卡片中线,
+    // 不再固定贴卡片顶边。
+    #[test]
+    fn selection_sheet_checkbox_centers_with_tall_text_column() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: "张三".to_owned(),
+            rooms: vec![
+                "A101".to_owned(),
+                "A102".to_owned(),
+                "A103".to_owned(),
+                "A104".to_owned(),
+                "A105".to_owned(),
+            ],
+            rows: vec![sleepy_core::model::Course::default(); 5],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let card_rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到课程卡"));
+        assert!(
+            card_rect.height() > 48.0,
+            "五间教室的文字列应高于 48dp 勾选热区: {card_rect:?}"
+        );
+        let checkbox_id = egui::Id::unique(("selection_checkbox", "g1".to_owned()));
+        let checkbox_rect = ctx
+            .read_response(checkbox_id)
+            .unwrap_or_else(|| panic!("找不到 g1 勾选框"))
+            .rect;
+        assert!(
+            (checkbox_rect.center().y - card_rect.center().y).abs() <= 1.0,
+            "勾选框中线应等于卡片中线: 勾选框 {checkbox_rect:?}, 卡片 {card_rect:?}"
+        );
+    }
+
+    // 弹窗背后铺满一个可点击区域(对位导入页等背景内容), 点列表空白处应命中
+    // Modal 遮罩, 不下穿到背景(与 format_help_dialog_modal_blocks_background_click
+    // 同款先例)。
+    #[test]
+    fn selection_sheet_modal_blocks_background_click_on_blank_list_area() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut bg_clicked = false;
+        let paint = |ui: &mut egui::Ui, app: &mut ShellApp, bg_clicked: &mut bool| {
+            let bg_rect = ui.max_rect();
+            let bg_response = ui.interact(
+                bg_rect,
+                egui::Id::unique("selection_bg_probe"),
+                egui::Sense::click(),
+            );
+            if bg_response.clicked() {
+                *bg_clicked = true;
+            }
+            app.paint_selection_sheet(ui, &scheme);
+        };
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(base(), |ui| paint(ui, &mut app, &mut bg_clicked));
+            out.textures_delta.clear();
+        }
+        // 列表底部留白处(两张课程卡之下、LIST_BOTTOM_PAD 范围内): 空白处点击。
+        let blank = egui::pos2(450.0, 1390.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(blank),
+            egui::Event::PointerButton {
+                pos: blank,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+            egui::Event::PointerButton {
+                pos: blank,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            },
+        ];
+        let mut out = ctx.run_ui(press, |ui| paint(ui, &mut app, &mut bg_clicked));
+        out.textures_delta.clear();
+        assert!(
+            !bg_clicked,
+            "点列表空白处应命中 Modal 遮罩, 不应下穿到背景探针"
+        );
+    }
 }
 
+/// 批次 8 接线: main.rs 真正使用的生产 `ProductionBeforeClassEnv` (含
+/// `AppPrefs`/账本适配) 接进 `ReminderRuntime` 后, 从构造推进到到点应该
+/// 照常发出一条课前提醒, 文案 (标题=课名, 正文 "HH:mm 开始 · 教室" 紧凑行,
+/// 对位 `CourseNotificationScheduler.kt` :792-794) 与安卓一致。通知出口/
+/// 课程来源用假的 (`RecordingSink`/`FakeCoursesSource`, 不碰真实平台通知/
+/// 仓库/节假日网络), 只有 `BeforeClassEnv` 这一侧是本批接的真实生产类型
+/// (`ReminderRuntime::sink`/`clock` 等字段在库 crate 内私有, 本文件是单独
+/// 的二进制 crate 拿不到, 因此用 `Rc<RefCell<_>>` 包一层可从外部观察的
+/// sink句柄, 时钟同理用内部可变性从外部推进, 而不是直接读字段)。
+#[cfg(test)]
+mod reminder_wiring_tests {
+    use super::*;
+    use sleepy_app::desktop::reminder::{
+        Clock as ReminderClock, CoursesSource, CHANNEL_BEFORE_CLASS,
+    };
+    use sleepy_core::model::{Course, TimeTable};
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+    use std::rc::Rc;
+
+    /// 可从测试外部推进的时钟 (`ReminderRuntime::new` 按值吃掉时钟, 测试侧
+    /// 留一份 `Rc<Cell<i64>>` 共享句柄才能在构造后继续拨动)。
+    #[derive(Clone)]
+    struct SharedClock(Rc<Cell<i64>>);
+
+    impl SharedClock {
+        fn new(epoch_ms: i64) -> Self {
+            Self(Rc::new(Cell::new(epoch_ms)))
+        }
+        fn set(&self, epoch_ms: i64) {
+            self.0.set(epoch_ms);
+        }
+    }
+
+    impl ReminderClock for SharedClock {
+        fn now_epoch_ms(&self) -> i64 {
+            self.0.get()
+        }
+        fn today(&self) -> chrono::NaiveDate {
+            self.now_local().date()
+        }
+    }
+
+    /// 可从测试外部读取的通知出口 (`ReminderRuntime::sink` 私有, 库/
+    /// 二进制跨 crate 拿不到, 用共享句柄旁路)。
+    #[derive(Clone, Default)]
+    struct RecordingSink {
+        shown: Rc<RefCell<Vec<DesktopNotification>>>,
+    }
+
+    impl NotificationSink for RecordingSink {
+        fn show(&mut self, notification: &DesktopNotification) -> Result<(), String> {
+            self.shown.borrow_mut().push(notification.clone());
+            Ok(())
+        }
+    }
+
+    fn rw8_today() -> chrono::NaiveDate {
+        // 星期三, 与 facade.rs/scheduler_loop.rs 现有测试同一固定基准日。
+        chrono::NaiveDate::from_ymd_opt(2026, 10, 7).unwrap()
+    }
+
+    fn rw8_epoch(date: chrono::NaiveDate, h: u32, m: u32) -> i64 {
+        use chrono::TimeZone;
+        chrono::Utc
+            .from_utc_datetime(&date.and_hms_opt(h, m, 0).unwrap())
+            .timestamp_millis()
+    }
+
+    fn rw8_table(id: i64, start_date: chrono::NaiveDate, max_week: i32) -> TimeTable {
+        TimeTable {
+            id,
+            name: "t".into(),
+            start_date: start_date.format("%Y-%m-%d").to_string(),
+            max_week,
+            reminder_enabled: true,
+            ..TimeTable::default()
+        }
+    }
+
+    fn rw8_course(id: i64, day: i32, start_node: i32) -> Course {
+        Course {
+            id,
+            group_id: format!("g{id}"),
+            table_id: 1,
+            course_name: format!("课{id}"),
+            teacher: "师".into(),
+            room: "101".into(),
+            day,
+            start_node,
+            step: 1,
+            start_week: 1,
+            end_week: 20,
+            week_type: 0,
+            ..Course::default()
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeCoursesSource {
+        tables: Vec<TimeTable>,
+        by_day: BTreeMap<i32, Vec<Course>>,
+    }
+
+    impl CoursesSource for FakeCoursesSource {
+        fn reminder_tables(&self) -> Vec<TimeTable> {
+            self.tables.clone()
+        }
+        fn courses_for_day(&self, _table_id: i64, day_of_week: i32) -> Vec<Course> {
+            self.by_day.get(&day_of_week).cloned().unwrap_or_default()
+        }
+        fn all_course_ids(&self) -> Vec<i64> {
+            self.by_day.values().flatten().map(|c| c.id).collect()
+        }
+        fn course_date_for_date(
+            &self,
+            _table_id: i64,
+            date: chrono::NaiveDate,
+        ) -> Option<chrono::NaiveDate> {
+            Some(date)
+        }
+        fn allows_reminder(&self, _table_id: i64, _date: chrono::NaiveDate) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn due_time_fires_once_with_android_matching_text() {
+        use chrono::Datelike;
+
+        let day = rw8_today().weekday().number_from_monday() as i32;
+        let mut prefs_store = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs_store.set_reminder_enabled(true);
+        prefs_store.set_daily_reminder_enabled(false);
+        prefs_store.set_before_class_enabled(true);
+        prefs_store.set_before_class_minutes(10);
+        // 批次 8 接的生产类型: 账本用内存降级路径 (等价于 `with_ledger_path`
+        // 落真实文件的行为, 只是不碰磁盘, 避免测试间共享/残留状态)。
+        let env = ProductionBeforeClassEnv::new(prefs_store);
+
+        let source = FakeCoursesSource {
+            tables: vec![rw8_table(1, rw8_today() - chrono::Duration::days(7), 20)],
+            by_day: BTreeMap::from([(day, vec![rw8_course(7, day, 1)])]),
+        };
+        let clock = SharedClock::new(rw8_epoch(rw8_today(), 0, 6));
+        let clock_handle = clock.clone();
+        let sink = RecordingSink::default();
+        let shown = sink.shown.clone();
+        let (mut runtime, first) = ReminderRuntime::new(clock, env, source, sink, None, false, 0);
+        assert!(first.resynced, "构造时首次全量排程应该做一次重同步");
+        assert_eq!(
+            runtime.pending_before_class_alarms(),
+            1,
+            "首次排程应该武装恰好一个课前闹钟"
+        );
+
+        // 第一节课到点前尚早, 不应该提前发出。
+        clock_handle.set(rw8_epoch(rw8_today(), 7, 0));
+        let early = runtime
+            .tick(None, false)
+            .expect("节流间隔为 0, 应该真正执行");
+        assert!(early.before_class_sent.is_empty(), "未到课前窗口不该提前发");
+        assert!(shown.borrow().is_empty());
+
+        // 推进到当天较晚时刻 (覆盖默认节次表下第一节课的课前提醒窗口); 只
+        // 断言"到点确实发了、文案是安卓那一套紧凑行格式", 不断言具体分钟数,
+        // 避免和默认节次表耦合。
+        clock_handle.set(rw8_epoch(rw8_today(), 23, 0));
+        let due = runtime
+            .tick(None, false)
+            .expect("节流间隔为 0, 应该真正执行");
+        assert_eq!(due.before_class_sent.len(), 1, "到点应该恰好发一条课前提醒");
+        assert_eq!(shown.borrow().len(), 1);
+        let notification = shown.borrow()[0].clone();
+        assert_eq!(
+            notification.channel, CHANNEL_BEFORE_CLASS,
+            "非流体云横幅渠道"
+        );
+        assert_eq!(
+            notification.title, "课7",
+            "标题=课名, 对位安卓 extras.courseName"
+        );
+        assert!(
+            notification.body.contains("开始") && notification.body.contains("101"),
+            "正文应为安卓同款紧凑行 \"HH:mm 开始 · 教室\", 实得 {:?}",
+            notification.body
+        );
+        assert!(!notification.ongoing, "非流体云形态不是常驻通知");
+
+        // 同一时刻再 tick 一次: 已消费的闹钟不应重复触发 (SchedulerLoop 幂等)。
+        let r2 = runtime
+            .tick(None, false)
+            .expect("节流间隔为 0, 应该真正执行");
+        assert!(
+            r2.before_class_sent.is_empty(),
+            "已触发过的闹钟不应重复发送"
+        );
+        assert_eq!(shown.borrow().len(), 1);
+    }
+}
+
+/// 批次 8 整改点 2: 偏好版本探针 (`RepoPrefsProbe`) 应该把调休记录/节假日
+/// 年度缓存动态键、以及界面侧的"当前选中课表"一并纳入比较, 两者原先都
+/// 不在固定开关字段集合里, 漏判会导致调休改动/切课表后提醒宿主永远不
+/// 重建。本模块只验证探针这一步的快照比较, 不跑完整的 `ReminderHost`
+/// 300ms 合并 (那部分在 `host.rs` 自己的单测里已覆盖)。
+#[cfg(test)]
+mod reminder_prefs_probe_tests {
+    use super::*;
+    use sleepy_app::desktop::reminder_runtime::host::PrefsVersionProbe;
+    use sleepy_core::prefs::holiday::HolidayTransferEntry;
+
+    fn base_prefs() -> AppPrefs<JsonFilePrefs> {
+        AppPrefs::new(JsonFilePrefs::in_memory())
+    }
+
+    #[test]
+    fn holiday_transfer_change_is_visible_in_snapshot() {
+        let mut p = base_prefs();
+        let before = RepoPrefsProbe {
+            prefs: &p,
+            current_table_id: Some(1),
+        }
+        .prefs_version();
+
+        p.set_holiday_transfers(
+            1,
+            vec![HolidayTransferEntry {
+                source_date: "2026-10-01".parse().unwrap(),
+                target_date: "2026-10-05".parse().unwrap(),
+                segment_id: "s1".into(),
+            }],
+        );
+        let after = RepoPrefsProbe {
+            prefs: &p,
+            current_table_id: Some(1),
+        }
+        .prefs_version();
+
+        assert_ne!(before, after, "新增调休记录后, 偏好版本快照应该随之变化");
+    }
+
+    #[test]
+    fn current_table_id_change_is_visible_in_snapshot() {
+        let p = base_prefs();
+        let before = RepoPrefsProbe {
+            prefs: &p,
+            current_table_id: Some(1),
+        }
+        .prefs_version();
+        let after = RepoPrefsProbe {
+            prefs: &p,
+            current_table_id: Some(2),
+        }
+        .prefs_version();
+
+        assert_ne!(
+            before, after,
+            "切换当前选中课表后, 偏好版本快照应该随之变化(即便偏好本身没变)"
+        );
+    }
+}
+
+#[cfg(test)]
+mod reminder_holiday_disk_cache_sync_tests {
+    //! 批次 9②复审: `ReminderWiring::sync_holiday_disk_cache` 两处整改的
+    //! 单测——(1) 判定基准改成 `holiday_disk_cache_baseline` (提醒侧自己
+    //! 上一次同步后的取值) 而不是正式偏好当前值, 设置页手动刷新写入的
+    //! 新数据不会被提醒侧这份更旧的克隆覆盖回去; (2) 没有变化的帧不触碰
+    //! 可变接口。不接触真实网络: 节假日取数管线类型与 `ReminderWiring`
+    //! 生产接线保持一致 (`ReqwestHolidayHttp`/`ThreadFetchSpawner`), 但
+    //! 本模块所有用例都不调用会触发取数的方法 (`allows_reminder`/
+    //! `tick` 的到点分支), 只直接构造/替换
+    //! [`ProductionCoursesSource`] 的内存偏好快照来模拟"提醒侧已经有
+    //! 某份数据", 不发起任何请求。
+
+    use super::*;
+    use sleepy_app::desktop::reminder_runtime::courses_source::ProductionCoursesSource;
+    use sleepy_app::host::holiday_fetch_pipeline::{HolidayFetchPipeline, ThreadFetchSpawner};
+    use sleepy_app::host::holiday_network::ReqwestHolidayHttp;
+    use sleepy_core::prefs::codec::PrefValue;
+
+    const YEAR_KEY: &str = "holiday_entries_2026";
+
+    fn today() -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 9, 7).unwrap()
+    }
+
+    fn pipeline() -> HolidayFetchPipeline<ReqwestHolidayHttp, ThreadFetchSpawner> {
+        HolidayFetchPipeline::new(ReqwestHolidayHttp, ThreadFetchSpawner)
+    }
+
+    /// 造一份只装了 `YEAR_KEY` (有值则塞, 否则留空) 的提醒侧课程来源,
+    /// 表格/课程/作息表都留空, 保证构造与后续不触发任何提醒判定/网络
+    /// 调用。
+    fn source_with_cache(
+        value: Option<&str>,
+    ) -> ProductionCoursesSource<ReqwestHolidayHttp, ThreadFetchSpawner, JsonFilePrefs> {
+        let mut store = JsonFilePrefs::in_memory();
+        if let Some(v) = value {
+            store
+                .entries_mut()
+                .insert(YEAR_KEY.to_owned(), PrefValue::string(v));
+        }
+        ProductionCoursesSource::new(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            None,
+            today(),
+            pipeline(),
+            AppPrefs::new(store),
+        )
+    }
+
+    fn repo_with_cache(
+        value: Option<&str>,
+    ) -> sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64> {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut store = JsonFilePrefs::in_memory();
+        if let Some(v) = value {
+            store
+                .entries_mut()
+                .insert(YEAR_KEY.to_owned(), PrefValue::string(v));
+        }
+        sleepy_app::host::repo::Repo::new(conn, AppPrefs::new(store), || 1_700_000_000_000)
+    }
+
+    /// 造一个最小 `ReminderWiring`: 课前环境留空偏好, `baseline` 由调用方
+    /// 显式给定 (对应构造/重建那一刻真正取的快照), 表格为空保证
+    /// `ReminderRuntime::new` 内部那次首次 `tick` 不会命中任何到点分支、
+    /// 不发通知、不碰节假日管线。
+    fn wiring_with(
+        source: ProductionCoursesSource<ReqwestHolidayHttp, ThreadFetchSpawner, JsonFilePrefs>,
+        baseline: HashMap<String, PrefValue>,
+    ) -> ReminderWiring {
+        let env = ProductionBeforeClassEnv::new(AppPrefs::new(JsonFilePrefs::in_memory()));
+        let (runtime, _first_report) = ReminderRuntime::new(
+            ProductionClock::new(),
+            env,
+            source,
+            ThreadedNotifySink,
+            None,
+            false,
+            ReminderWiring::MIN_TICK_INTERVAL_MS,
+        );
+        ReminderWiring {
+            host: ReminderHost::new(),
+            runtime,
+            ledger_path: None,
+            holiday_disk_cache_baseline: baseline,
+        }
+    }
+
+    fn year_value(
+        repo: &sleepy_app::host::repo::Repo<JsonFilePrefs, fn() -> i64>,
+    ) -> Option<String> {
+        repo.prefs().store().get_string_opt(YEAR_KEY)
+    }
+
+    /// 整改点 1: 设置页手动刷新把正式偏好写成新值之后, 提醒侧这份更旧的
+    /// 内部克隆 (基线与克隆取值一致, 说明提醒侧自己没有拉到任何新东西)
+    /// 连续跑三帧 `sync_holiday_disk_cache`, 正式偏好必须保持设置页写入
+    /// 的新值, 不被提醒侧的旧值覆盖回去——对位整改要求"设置页写入的更新
+    /// 一律不碰"。
+    #[test]
+    fn settings_page_update_survives_reminder_side_stale_clone() {
+        let old_value = "old-from-before-settings-refresh";
+        let settings_new_value = "new-from-settings-page-manual-refresh";
+
+        let source = source_with_cache(Some(old_value));
+        let baseline = HashMap::from([(YEAR_KEY.to_owned(), PrefValue::string(old_value))]);
+        let mut wiring = wiring_with(source, baseline);
+
+        // 这一步模拟"设置页独立管线手动刷新成功, 直接写正式偏好"——
+        // 不经过 ReminderWiring, 与提醒侧的克隆完全无关。
+        let mut repo = repo_with_cache(Some(old_value));
+        repo.prefs_mut()
+            .store_mut()
+            .entries_mut()
+            .insert(YEAR_KEY.to_owned(), PrefValue::string(settings_new_value));
+
+        for _ in 0..3 {
+            wiring.sync_holiday_disk_cache(&mut repo);
+            assert_eq!(
+                year_value(&repo).as_deref(),
+                Some(settings_new_value),
+                "提醒侧没有新数据时, 正式偏好必须保持设置页写入的新值"
+            );
+        }
+    }
+
+    /// 整改点 1 的另一面: 提醒侧自己真的拉到了新数据 (用直接替换内部
+    /// 课程来源模拟一次成功取数, 不发真实网络请求) 之后, 必须能正确写
+    /// 进正式偏好, 且基线随之更新为已写的值。
+    #[test]
+    fn reminder_side_new_fetch_is_written_into_official_prefs() {
+        let fetched_value = "fetched-by-reminder-side";
+
+        let source = source_with_cache(None);
+        let mut wiring = wiring_with(source, HashMap::new());
+        let mut repo = repo_with_cache(None);
+
+        // 没有任何变化的一帧: 不应该写入。
+        wiring.sync_holiday_disk_cache(&mut repo);
+        assert_eq!(year_value(&repo), None, "提醒侧还没有数据时不该凭空写入");
+
+        // 模拟提醒侧这条管线独立取数成功落进内部克隆偏好 (对位真实流程里
+        // `allows_reminder` 到点触发取数之后的状态), 不替换 baseline。
+        *wiring.runtime.source_mut() = source_with_cache(Some(fetched_value));
+
+        wiring.sync_holiday_disk_cache(&mut repo);
+        assert_eq!(
+            year_value(&repo).as_deref(),
+            Some(fetched_value),
+            "提醒侧真的拉到新数据后应该写进正式偏好"
+        );
+        assert_eq!(
+            wiring.holiday_disk_cache_baseline.get(YEAR_KEY),
+            Some(&PrefValue::string(fetched_value)),
+            "写入后基线应该更新为已写的值, 否则下一帧会被判定为又变了一次"
+        );
+
+        // 再跑一帧, 数据没有继续变化, 不应该再次判定为变化 (幂等)。
+        wiring.sync_holiday_disk_cache(&mut repo);
+        assert_eq!(year_value(&repo).as_deref(), Some(fetched_value));
+    }
+
+    /// 整改点 2: 没有变化时, 判定阶段只读, 不应该产生任何"要写入"的键——
+    /// 这正是 `sync_holiday_disk_cache` 在拿到空 `changed` 列表后提前
+    /// `return`、从不调用 `entries_mut()` 的前提条件。直接单测抽出来的
+    /// 纯函数 [`ReminderWiring::diff_holiday_disk_cache`], 不依赖
+    /// `Repo`/网络层, 断言"基线与新鲜值完全一致时, 没有任何键被判定为
+    /// 变化"。
+    #[test]
+    fn diff_is_empty_when_fresh_matches_baseline_so_no_mutable_access_is_needed() {
+        let baseline = HashMap::from([(YEAR_KEY.to_owned(), PrefValue::string("same"))]);
+        let fresh = vec![(YEAR_KEY.to_owned(), PrefValue::string("same"))];
+
+        let changed = ReminderWiring::diff_holiday_disk_cache(&baseline, fresh);
+
+        assert!(
+            changed.is_empty(),
+            "基线与新鲜值一致时不应判定任何键变化, 调用方据此跳过 entries_mut()"
+        );
+    }
+}
 #[cfg(test)]
 mod holiday_route_wiring {
     //! parity100 批次 I 测试: `Subpage::Holiday`/`Subpage::TableHoliday` 分派到
@@ -13609,7 +21622,14 @@ mod holiday_route_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let mut out = ctx.run_ui(subpage_input(), |ui| {
-            app.paint_subpage(ui, page, &scheme, style);
+            app.paint_subpage(
+                ui,
+                page,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out.shapes
@@ -13634,7 +21654,14 @@ mod holiday_route_wiring {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let mut layout = ctx.run_ui(subpage_input(), |ui| {
-            app.paint_subpage(ui, page, &scheme, style);
+            app.paint_subpage(
+                ui,
+                page,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         layout.textures_delta.clear();
         let pos = layout
@@ -13661,7 +21688,14 @@ mod holiday_route_wiring {
             ..subpage_input()
         };
         let mut mid = ctx.run_ui(press, |ui| {
-            app.paint_subpage(ui, page, &scheme, style);
+            app.paint_subpage(
+                ui,
+                page,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
@@ -13674,7 +21708,14 @@ mod holiday_route_wiring {
             ..subpage_input()
         };
         let mut out = ctx.run_ui(release, |ui| {
-            app.paint_subpage(ui, page, &scheme, style);
+            app.paint_subpage(
+                ui,
+                page,
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
     }
@@ -13705,6 +21746,41 @@ mod holiday_route_wiring {
             table_holiday_texts.iter().any(|t| t == "国庆节"),
             "TableHoliday 须画出调休映射卡标题; 实得 {table_holiday_texts:?}"
         );
+    }
+
+    /// fix/ui-locale: 设置页切到英文后, 画一帧「关于」子页, 断言不依赖
+    /// 显式 `resolve_string_locale` 调用的普通 `resolve_string("about_update")`
+    /// 也跟着变成英文(验证 330 处普通调用点共享同一当前界面语言)。
+    /// 用 `about_update`(「获取更新」/"Check for Updates") 而不是
+    /// `about_feedback_email`, 因为后者只是图标按钮的悬停说明, 不会画成
+    /// 文字节点。界面语言的恢复放在 `catch_unwind` 里, 断言失败时也会
+    /// 执行, 避免污染同线程后续测试。
+    #[test]
+    fn switching_ui_locale_to_en_changes_plain_resolve_string_calls() {
+        let (mut app, _a, _b) = two_tables_app();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+
+        app.repo.prefs_mut().set_language("en");
+        sleepy_app::render::strings::set_ui_locale(&app.repo.prefs().get_language());
+        let en_label = sleepy_app::render::strings::resolve_string_locale("about_update", "en");
+        let zh_label = sleepy_app::render::strings::resolve_string_locale("about_update", "zh-CN");
+        assert_eq!(en_label, "Check for Updates");
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let about_texts = subpage_texts(&ctx, &mut app, Subpage::Mine(MineRoute::About));
+            assert!(
+                about_texts.iter().any(|t| t == &en_label),
+                "切到英文后「关于」页普通 resolve_string 调用也应出英文; 实得 {about_texts:?}"
+            );
+            assert!(
+                !about_texts.iter().any(|t| t == &zh_label),
+                "切到英文后不应再画出简体中文文案; 实得 {about_texts:?}"
+            );
+        }));
+
+        sleepy_app::render::strings::set_ui_locale("zh-CN");
+        result.unwrap();
     }
 
     /// 步骤 4 之二: 在非当前课表(乙=b)上打开 `TableHoliday`, 展开调休映射卡
@@ -13743,5 +21819,287 @@ mod holiday_route_wiring {
             app.repo.prefs_mut().get_holiday_transfers(a).is_empty(),
             "当前选中课表(a)不得被 TableHoliday(b) 的编辑影响"
         );
+    }
+
+    /// 步骤 4 之三(对位修法项 3): `holiday_pipeline` 在测试构建改用
+    /// `NoopFetchSpawner`(main.rs `HolidaySpawner` 别名)后, 连续多帧绘制
+    /// `TableHoliday` 页不得触发任何真实网络拉取——用可观察的副作用断言:
+    /// 下拉候选只来自夹具里种的补班日(2026-10-11), 不含任何本机联网才
+    /// 会拉到的 2026 年其他法定节假日(以 "1/4" 为代表, 元旦调休常见候选)。
+    /// 若回归为真实执行器, 后台线程在某一帧结束前完成拉取, 候选列表就会
+    /// 混入额外日期, 本断言随即失败。
+    #[test]
+    fn table_holiday_dropdown_candidates_stay_isolated_from_network() {
+        let (mut app, _a, b) = two_tables_app();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let page = Subpage::TableHoliday(b);
+
+        // 连续绘制多帧(非交互), 让 drain_holiday_pipeline 有机会把任何
+        // 后台线程结果落槽——若用的是生产执行器, 真实网络大概率在这几帧
+        // 内已经回来。
+        for _ in 0..5 {
+            subpage_texts(&ctx, &mut app, page);
+        }
+
+        // 展开调休映射卡, 打开行内下拉。
+        click_subpage_text(&ctx, &mut app, page, "国庆节", 0);
+        let dropdown_texts = {
+            click_subpage_text(&ctx, &mut app, page, "—", 0);
+            subpage_texts(&ctx, &mut app, page)
+        };
+
+        let workday = chrono::NaiveDate::from_ymd_opt(2026, 10, 11).unwrap();
+        let expected_label =
+            sleepy_app::screens::mine::settings::holiday::dropdown_candidates(&[workday])[0]
+                .label
+                .clone();
+        assert!(
+            dropdown_texts.iter().any(|t| t == &expected_label),
+            "下拉候选须包含夹具种的补班日 10/11; 实得 {dropdown_texts:?}"
+        );
+        assert!(
+            !dropdown_texts.iter().any(|t| t.starts_with("1/4")),
+            "下拉候选不得混入真实联网才会拉到的 1/4 等日期(说明测试构建仍在联网); 实得 {dropdown_texts:?}"
+        );
+    }
+
+    /// 页面内落一次调休(国庆节 10/1 → 10/11): 展开卡 → 开下拉 → 选候选,
+    /// 与 `table_holiday_edit_writes_only_into_its_own_table` 同一三帧
+    /// 点击写法, 但走 `Subpage::Holiday`(initial_table_id=None), 命中
+    /// `active_table_id` = 全局选中课表, 落到 `refresh_week_display`
+    /// 真正读取的那张表上。
+    fn save_transfer_via_holiday_page(ctx: &egui::Context, app: &mut ShellApp) {
+        let page = Subpage::Holiday;
+        click_subpage_text(ctx, app, page, "国庆节", 0);
+        click_subpage_text(ctx, app, page, "—", 0);
+        let target = chrono::NaiveDate::from_ymd_opt(2026, 10, 11).unwrap();
+        let option_label =
+            sleepy_app::screens::mine::settings::holiday::dropdown_candidates(&[target])[0]
+                .label
+                .clone();
+        click_subpage_text(ctx, app, page, &option_label, 0);
+    }
+
+    // ScheduleViewModel.refreshTransfer 改完调休后重算本周与显示周: 保存
+    // 调休这一帧之前时间已跨到下一周, 未手动选周时显示周应跟着变到今天
+    // 真实所在的周, 不停在打开页面那一刻的旧周。
+    #[test]
+    fn saving_transfer_refreshes_week_display_to_current_time() {
+        let (mut app, a, _b) = two_tables_app();
+        assert_eq!(app.pipeline.selected_table_id(), Some(a));
+        assert_eq!(app.schedule_week, 3, "2026-09-21 是第 3 周");
+        assert!(!app.pipeline.week_selection_manual());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        // 保存调休前, 时间已跨到第 5 周(2026-10-05)。
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 10, 5)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        save_transfer_via_holiday_page(&ctx, &mut app);
+        assert_eq!(
+            app.pipeline.current_week(),
+            5,
+            "真实周应跟上保存那一刻的当前时间"
+        );
+        assert_eq!(
+            app.schedule_week, 5,
+            "未手动选周时, 保存调休后显示周应随之更新到第 5 周"
+        );
+    }
+
+    // 手动选过周时, 保存调休不应把 selected_week 改回当前真实周。
+    #[test]
+    fn saving_transfer_keeps_manually_selected_week() {
+        let (mut app, a, _b) = two_tables_app();
+        assert_eq!(app.pipeline.selected_table_id(), Some(a));
+        assert!(app.pipeline.change_week(2), "手动切到第 2 周应被接受");
+        assert!(app.pipeline.week_selection_manual());
+        app.schedule_week = app.pipeline.selected_week();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 10, 5)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        save_transfer_via_holiday_page(&ctx, &mut app);
+        assert_eq!(app.pipeline.current_week(), 5, "真实周仍应跟真实时间走");
+        assert_eq!(
+            app.schedule_week, 2,
+            "手动选过周时, 保存调休不应把 selected_week 改回当前真实周"
+        );
+    }
+
+    fn app_with_high_refresh(initial: bool) -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_high_refresh(initial);
+        ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        )
+    }
+
+    /// GeneralSettingsScreen.kt:95 `remember { AppPrefs.isHighRefresh(context) }`:
+    /// 初值须读已落盘偏好, 不是硬编码常量(改前 `general_high_refresh` 恒 false)。
+    #[test]
+    fn general_high_refresh_initial_value_is_read_from_prefs() {
+        let app_off = app_with_high_refresh(false);
+        assert!(!app_off.general_high_refresh);
+        let app_on = app_with_high_refresh(true);
+        assert!(app_on.general_high_refresh);
+    }
+
+    /// GeneralSettingsScreen.kt:101-103 SettingToggleRow.onCheckedChange 双写
+    /// (AppPrefs.setHighRefresh; 桌面无 Activity 刷新率接口, 只落盘偏好)。
+    #[test]
+    fn toggling_high_refresh_switch_persists_to_prefs() {
+        let mut app = app_with_high_refresh(true);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base_input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let paint = |app: &mut ShellApp, input: egui::RawInput| {
+            let mut out = ctx.run_ui(input, |ui| {
+                app.paint_mine_route(ui, MineRoute::General, &scheme, style);
+            });
+            out.textures_delta.clear();
+            out
+        };
+        // 两帧占位: egui 的命中测试与开关动画吃上一帧的部件位置。
+        paint(&mut app, base_input());
+        let settled = paint(&mut app, base_input());
+        let track = settled
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary
+                        && (r.rect.width() - sleepy_app::render::settings::SWITCH_TRACK_W_DP)
+                            .abs()
+                            < 2.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("高刷新开关轨道(选中态 primary 底色)");
+        let pos = track.center();
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base_input()
+        };
+        paint(&mut app, press);
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base_input()
+        };
+        paint(&mut app, release);
+        assert!(!app.general_high_refresh, "点击后内存态应翻转为关闭");
+        assert!(!app.repo.prefs().is_high_refresh(), "点击后须写穿偏好");
+    }
+}
+
+#[cfg(test)]
+mod week_display_refresh_edge_tests {
+    //! ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246 进页+回前台
+    //! 重算周显示边沿判定, 以及 ShellApp::refresh_week_display 接线。
+
+    use super::*;
+
+    // 从「否」变「是」才算一次; 持续为「是」不重复触发; 从未为真(含真变假)
+    // 也不触发, 留给下一次真正的回前台边沿。
+    #[test]
+    fn week_display_refresh_edge_only_fires_on_false_to_true_transition() {
+        assert!(
+            week_display_refresh_edge(false, true),
+            "失焦/切走→获焦/切入应触发一次"
+        );
+        assert!(
+            !week_display_refresh_edge(true, true),
+            "持续在前台/目标页不应再触发"
+        );
+        assert!(
+            !week_display_refresh_edge(false, false),
+            "持续不在前台/非目标页不应触发"
+        );
+        assert!(
+            !week_display_refresh_edge(true, false),
+            "获焦→失焦本身不触发, 等下一次由否变是的边沿"
+        );
+    }
+
+    #[test]
+    fn tab_wants_week_display_refresh_only_matches_schedule_and_today() {
+        assert!(tab_wants_week_display_refresh(Tab::Schedule));
+        assert!(tab_wants_week_display_refresh(Tab::Today));
+        assert!(!tab_wants_week_display_refresh(Tab::Manage));
+        assert!(!tab_wants_week_display_refresh(Tab::Mine));
+    }
+
+    fn week_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .unwrap();
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.reload_data();
+        app
+    }
+
+    // ShellApp::refresh_week_display 接线: 用 data_now() 重算后像
+    // reload_data 一样同步 schedule_week/schedule_max_week。
+    #[test]
+    fn shell_refresh_week_display_syncs_schedule_week_field() {
+        let mut app = week_app();
+        assert_eq!(app.schedule_week, 3, "2026-09-21 是 2026-09-07 的第 3 周");
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 28)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.refresh_week_display();
+        assert_eq!(app.schedule_week, 4, "跨到下一周未手动选周时应跟着变");
     }
 }

@@ -6,5 +6,7 @@ pub mod alarm_port;
 pub mod courses_source;
 pub mod dispatch;
 pub mod dnd_runtime;
+pub mod facade;
+pub mod host;
 pub mod persistence;
 pub mod scheduler_loop;

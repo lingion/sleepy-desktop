@@ -70,6 +70,48 @@ pub fn restore_choice<'a>(entries: &'a [SchoolEntry], saved_id: &str) -> Option<
     }
 }
 
+/// jw-sg-asset 第 4 步(桌面): 候选适配器初始决策(纯函数, 不依赖 UI/
+/// WebView/宿主会话态)。对位 `JwWebViewLoginScreen.kt`:
+/// - :178-179 `sgAdapterChoice` 初值 = `restoreChoice(sgAdapters,
+///   initialSgAdapterId)`(桌面无已存偏好, `saved_id` 恒空, 同
+///   `initialSgAdapterId=""` 初态);
+/// - :862-864 `JwWebView` 的 `url` 计算: 候选为空走 `school.url`;
+///   候选非空时取 `sgAdapterChoice?.importUrl ?: "about:blank"`;
+/// - :882-884 `onWebViewCreated`: 候选非空且未选中 → 立即弹
+///   `chooseSgAdapter`(候选数恰为 1 时 `restore_choice` 必已选中, 不会
+///   触发; 候选数 > 1 才会落到这一分支; 候选数为 0 自然也不会 —— 三者
+///   由同一个 `selected.is_none()` 判定统一收口, 不单独分案)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SgAdapterDecision {
+    /// 初始已选适配器(候选恰一个时自动选中, 否则 `None`)。
+    pub selected: Option<SchoolEntry>,
+    /// 登录视图应打开的初始网址。
+    pub initial_url: String,
+    /// 是否应在视图就绪时立即弹出选择框。
+    pub open_dialog: bool,
+}
+
+pub fn decide_sg_adapter(candidates: &[SchoolEntry], school_url: &str) -> SgAdapterDecision {
+    if candidates.is_empty() {
+        return SgAdapterDecision {
+            selected: None,
+            initial_url: school_url.to_owned(),
+            open_dialog: false,
+        };
+    }
+    let selected = restore_choice(candidates, "").cloned();
+    let open_dialog = selected.is_none();
+    let initial_url = selected
+        .as_ref()
+        .map(|entry| entry.import_url.clone())
+        .unwrap_or_else(|| "about:blank".to_owned());
+    SgAdapterDecision {
+        selected,
+        initial_url,
+        open_dialog,
+    }
+}
+
 /// 基线 :43-62 parseManifest: JSONObject(text).getJSONArray("schools"),
 /// 每校 getString("sgName") + optJSONArray("adapters"); 每个 adapter
 /// optString("jsPath") isBlank 跳过; 键 = nfk(sgName), 同键追加;
@@ -253,4 +295,50 @@ pub fn has_asset(
     read_asset: &dyn Fn(&str) -> Option<String>,
 ) -> bool {
     !entries(data_dir, school_name, read_asset).is_empty()
+}
+
+#[cfg(test)]
+mod decide_sg_adapter_tests {
+    use super::*;
+
+    fn entry(adapter_id: &str, import_url: &str) -> SchoolEntry {
+        SchoolEntry {
+            sg_name: "测试大学".to_string(),
+            js_asset_path: format!("{adapter_id}.js"),
+            import_url: import_url.to_string(),
+            adapter_id: adapter_id.to_string(),
+            adapter_name: format!("适配器{adapter_id}"),
+            category: String::new(),
+            school_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn no_candidates_keeps_school_url_and_no_dialog() {
+        let decision = decide_sg_adapter(&[], "https://school.example/login");
+        assert_eq!(decision.selected, None);
+        assert_eq!(decision.initial_url, "https://school.example/login");
+        assert!(!decision.open_dialog);
+    }
+
+    #[test]
+    fn single_candidate_is_auto_selected_and_opens_its_url() {
+        let candidates = vec![entry("a1", "https://a1.example/import")];
+        let decision = decide_sg_adapter(&candidates, "https://school.example/login");
+        assert_eq!(decision.selected, Some(candidates[0].clone()));
+        assert_eq!(decision.initial_url, "https://a1.example/import");
+        assert!(!decision.open_dialog);
+    }
+
+    #[test]
+    fn multiple_candidates_open_dialog_on_about_blank() {
+        let candidates = vec![
+            entry("a1", "https://a1.example/import"),
+            entry("a2", "https://a2.example/import"),
+        ];
+        let decision = decide_sg_adapter(&candidates, "https://school.example/login");
+        assert_eq!(decision.selected, None);
+        assert_eq!(decision.initial_url, "about:blank");
+        assert!(decision.open_dialog);
+    }
 }

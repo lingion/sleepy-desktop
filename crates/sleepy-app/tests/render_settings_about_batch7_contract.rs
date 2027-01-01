@@ -15,6 +15,8 @@ use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
 
 const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
 const PANE_W: f32 = 412.0;
+/// 图标网格外框上限 = 标称尺寸 + 1.0(两侧各半像素羽化) + 0.5(原有余量)。
+const ICON_BBOX_MAX_24: f32 = 25.5;
 
 fn base_input() -> RawInput {
     RawInput {
@@ -44,6 +46,7 @@ fn run_with_update_check(
     let mut ui_state = AboutUpdateUi {
         update_version: None,
         update_check_enabled,
+        checking: false,
     };
     let mut output = ctx.run_ui(input, |ui| {
         ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
@@ -248,7 +251,7 @@ fn qq_card_has_leading_icon_title_detail_and_trailing_copy_icon() {
         .iter()
         .find(|r| card.rect.contains_rect(**r) && r.max.x <= title.min.x)
         .expect("leading Groups icon");
-    assert!(leading.width() <= 24.5 && leading.width() >= 16.0);
+    assert!(leading.width() <= ICON_BBOX_MAX_24 && leading.width() >= 16.0);
     let trailing: Vec<&Rect> = primary_icons
         .iter()
         .filter(|r| card.rect.contains_rect(**r) && r.min.x >= title.max.x - 0.5)

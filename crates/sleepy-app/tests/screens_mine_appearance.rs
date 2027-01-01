@@ -11,6 +11,8 @@
 //! persisted 覆盖优先; colorless 隐藏重排按钮), :380-408 (编辑器保存切主题键,
 //! 删除当前主题回落 default)。
 
+use sleepy_app::render::strings::resolve_string;
+
 use sleepy_app::screens::mine::settings::appearance::{
     appearance_sections, course_color_options, course_color_selected, dock_theme_options,
     dock_theme_row, editor_deleted_key, editor_saved_key, hue_commit, hue_drag, merge_preview_hues,
@@ -49,7 +51,7 @@ fn theme_mode_options_order_and_same_value_no_write() {
     let opts = theme_mode_options();
     let values: Vec<&str> = opts.iter().map(|o| o.0).collect();
     assert_eq!(values, vec!["system", "light", "dark"]);
-    let labels: Vec<&str> = opts.iter().map(|o| o.1).collect();
+    let labels: Vec<&str> = opts.iter().map(|o| o.1.as_str()).collect();
     assert_eq!(labels, vec!["深浅色跟随系统", "浅色", "深色"]);
     // :194 if (mode != selectedMode) 才写/回调/刷组件。
     assert!(
@@ -135,7 +137,7 @@ fn dock_theme_options_classic_then_liquid_glass_with_experimental_badge() {
     let keys: Vec<&str> = opts.iter().map(|o| o.key).collect();
     assert_eq!(keys, vec!["classic", "liquid_glass"]);
     assert_eq!(opts[0].badge, None);
-    assert_eq!(opts[1].badge, Some("实验"));
+    assert_eq!(opts[1].badge.map(resolve_string), Some("实验".into()));
     // 选中才写 (:289/:316)。
     assert_eq!(
         select_dock_theme("classic", "liquid_glass"),
@@ -171,7 +173,7 @@ fn course_color_quartet_colorless_null_then_classic_follow_custom() {
             Some(COURSE_COLOR_MODE_CUSTOM),
         ]
     );
-    let labels: Vec<&str> = opts.iter().map(|o| o.1).collect();
+    let labels: Vec<String> = opts.iter().map(|o| resolve_string(o.1)).collect();
     assert_eq!(labels, vec!["统一底色", "不跟随主题", "跟随主题", "自定义"]);
     // selected = if (colorless) null else mode (:667)。
     assert_eq!(course_color_selected(true, COURSE_COLOR_MODE_CUSTOM), None);
@@ -302,12 +304,12 @@ fn color_mode_snapshot_exposes_three_plus_colorless() {
     // 键序锁定; 枚举与 core prefs 常量一一对应; 界面风格行锁标签与实验徽标。
     let options = course_color_options();
     assert_eq!(
-        options.map(|(mode, label)| (mode, label)),
+        options.map(|(mode, label)| (mode, resolve_string(label))),
         [
-            (None, "统一底色"),
-            (Some(COURSE_COLOR_MODE_CLASSIC), "不跟随主题"),
-            (Some(COURSE_COLOR_MODE_FOLLOW_THEME), "跟随主题"),
-            (Some(COURSE_COLOR_MODE_CUSTOM), "自定义"),
+            (None, "统一底色".to_string()),
+            (Some(COURSE_COLOR_MODE_CLASSIC), "不跟随主题".to_string()),
+            (Some(COURSE_COLOR_MODE_FOLLOW_THEME), "跟随主题".to_string()),
+            (Some(COURSE_COLOR_MODE_CUSTOM), "自定义".to_string()),
         ]
     );
     assert_eq!(ColorMode::Classic as i32, COURSE_COLOR_MODE_CLASSIC);
@@ -317,10 +319,10 @@ fn color_mode_snapshot_exposes_three_plus_colorless() {
     );
     assert_eq!(ColorMode::Custom as i32, COURSE_COLOR_MODE_CUSTOM);
     let classic = dock_theme_row(DOCK_THEME_CLASSIC).expect("classic 行");
-    assert_eq!(classic.label, "Material Design");
+    assert_eq!(resolve_string(classic.label), "Material Design");
     assert_eq!(classic.badge, None);
     let glass = dock_theme_row(DOCK_THEME_LIQUID_GLASS).expect("liquid_glass 行");
-    assert_eq!(glass.label, "液态玻璃");
-    assert_eq!(glass.badge, Some("实验"));
+    assert_eq!(resolve_string(glass.label), "液态玻璃");
+    assert_eq!(glass.badge.map(resolve_string), Some("实验".into()));
     assert!(dock_theme_row("unknown").is_none());
 }

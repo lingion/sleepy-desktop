@@ -22,6 +22,76 @@ pub struct DiagFullResult {
     pub user_message: String,
 }
 
+/// JwImportActivity.kt:1166-1187 的空课分流, 文案由宿主按界面语言映射。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureParseOutcome {
+    ContinueImport,
+    ThuUnsupported,
+    ClassifiedEmpty,
+    EmptySemester,
+}
+
+/// 一次抓取解析后的判定数据, 不写入课程、草稿或备份。
+#[derive(Debug, Clone)]
+pub struct CaptureParseFeedback {
+    pub outcome: CaptureParseOutcome,
+    /// 非空课程仍携带跳过计数, 供确认页显示非阻断警告。
+    pub thu_skipped_count: i32,
+    /// 空课时保留原始页面诊断, THU 专用提示优先也不丢弃证据。
+    pub diagnostic: Option<DiagFullResult>,
+}
+
+/// 对位 Android b356e2349 JwImportActivity.kt:1161-1185。
+/// `raw_html` 必须是抓取原文, 与 UCAS 补全或 SHSMU 日期绑定后的解析输入区分。
+/// 只读第一个 THU attempt 的第一个跳过计数特征, 不跨失败值回退或累加。
+pub fn capture_parse_feedback(
+    raw_html: &str,
+    url: &str,
+    school: Option<&School>,
+    effective_type: Option<&str>,
+    course_count: usize,
+    attempts: &[ParserAttempt],
+) -> CaptureParseFeedback {
+    let thu_skipped_count = if effective_type == Some("thu") {
+        attempts
+            .iter()
+            .find(|attempt| attempt.ty.as_deref() == Some("thu"))
+            .and_then(|attempt| {
+                attempt
+                    .matched_features
+                    .iter()
+                    .find(|feature| feature.starts_with("thu:skipped-unsupported="))
+            })
+            .and_then(|feature| feature.strip_prefix("thu:skipped-unsupported="))
+            .and_then(crate::draft::kotlin_to_int_or_null)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    if course_count > 0 {
+        return CaptureParseFeedback {
+            outcome: CaptureParseOutcome::ContinueImport,
+            thu_skipped_count,
+            diagnostic: None,
+        };
+    }
+
+    // 安卓 classify 的 require 拒绝空白, 外层 catch 后走普通空学期后备。
+    let diagnostic = (!c::is_blank(raw_html)).then(|| classify(raw_html, url, school, attempts));
+    let outcome = if thu_skipped_count > 0 {
+        CaptureParseOutcome::ThuUnsupported
+    } else if diagnostic.is_some() {
+        CaptureParseOutcome::ClassifiedEmpty
+    } else {
+        CaptureParseOutcome::EmptySemester
+    };
+    CaptureParseFeedback {
+        outcome,
+        thu_skipped_count,
+        diagnostic,
+    }
+}
+
 /// 老正方通用"登录态失效"硬指纹(:75-77) — 整段 script 只含
 /// (window.)(parent|top).location(.href)?='logout.aspx' 一条即判。
 pub const LOGOUT_REDIRECT_PATTERN: &str = r#"(?is)<script[^>]*>\s*(?:window\.)?(?:parent|top)\.location(?:\.href)?\s*=\s*['"]logout\.aspx['"]\s*;?\s*</script>"#;

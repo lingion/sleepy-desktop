@@ -209,10 +209,7 @@ fn fluid_and_banner_are_mutually_exclusive() {
     .unwrap();
     assert!(fluid_sent);
     assert_eq!(fluid_sink.shown[0].channel, CHANNEL_FLUID);
-    assert!(
-        fluid_sink.shown[0].ongoing,
-        "流体云对位常驻通知 ongoing=true"
-    );
+    assert!(!fluid_sink.shown[0].ongoing, "桌面流体云使用普通通知");
 
     // 横幅开启 (非流体) 且流体 fields 开关被显式关掉也不影响横幅路径:
     // 两种形态二选一, 不会同时产出两条通知。

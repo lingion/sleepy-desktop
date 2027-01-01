@@ -73,13 +73,28 @@ fn courses_of(env: &InstanceDataEnv, table_id: i64) -> Vec<Course> {
 
 /// resolveCurrentTable(WidgetTableResolver.kt:20-48)。
 pub fn resolve_current_table(env: &InstanceDataEnv) -> Option<TimeTable> {
-    let current_selected_id = env.prefs.get_current_table_id();
+    let chosen = select_current_table(&env.tables, &env.courses, env.prefs.get_current_table_id())?;
+    Some(chosen.hydrated_with(
+        period_table_by_id(env, chosen.period_table_id),
+        env.now.date(),
+    ))
+}
+
+/// 小组件和提醒预览共用选表顺序。课程数相同时保留排在前面的表。
+pub fn select_current_table<'a>(
+    tables: &'a [TimeTable],
+    courses: &[Course],
+    current_selected_id: Option<i64>,
+) -> Option<&'a TimeTable> {
     let mut selected_hit: Option<&TimeTable> = None;
     let mut default_hit: Option<&TimeTable> = None;
     let mut best: Option<&TimeTable> = None;
     let mut best_count: i64 = -1;
-    for table in &env.tables {
-        let count = courses_of(env, table.id).len() as i64;
+    for table in tables {
+        let count = courses
+            .iter()
+            .filter(|course| course.table_id == table.id)
+            .count() as i64;
         if current_selected_id == Some(table.id) {
             selected_hit = Some(table);
         }
@@ -91,13 +106,9 @@ pub fn resolve_current_table(env: &InstanceDataEnv) -> Option<TimeTable> {
             best_count = count;
         }
     }
-    let chosen = selected_hit
+    selected_hit
         .or(default_hit)
-        .or_else(|| best.filter(|_| best_count > 0))?;
-    Some(chosen.hydrated_with(
-        period_table_by_id(env, chosen.period_table_id),
-        env.now.date(),
-    ))
+        .or_else(|| best.filter(|_| best_count > 0))
 }
 
 /// resolveBoundTable(WidgetTableResolver.kt:60-79): 懒失效, 不改写绑定。

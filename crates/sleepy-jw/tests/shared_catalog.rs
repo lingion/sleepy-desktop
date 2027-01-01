@@ -74,6 +74,31 @@ fn blank_url_means_not_clickable() {
     assert!(s.is_supported(), "但 status 仍是 supported");
 }
 
+/// `java.net.URI` 端口写法判定(JwSchoolInfo.hasUrl 依赖的
+/// `java.net.URI` 解析规则): 冒号后为空合法; 全是数字且不超过
+/// `i32::MAX` 合法(可以大于 65535, 也可以带前导 `[::1]` 的 IPv6 主
+/// 机); 含非数字字符或数值超出范围整体非法。
+#[test]
+fn has_url_follows_java_net_uri_port_rules() {
+    for url in [
+        "https://jw.example.edu.cn:/",
+        "https://jw.example.edu.cn:70000/",
+        "http://[::1]:/",
+    ] {
+        let s = school(STATUS_SUPPORTED, url);
+        assert!(s.has_url(), "{url} 的端口写法应合法");
+    }
+
+    for url in [
+        "https://jw.example.edu.cn:abc/",
+        "https://jw.example.edu.cn:+80/",
+        "https://jw.example.edu.cn:99999999999/",
+    ] {
+        let s = school(STATUS_SUPPORTED, url);
+        assert!(!s.has_url(), "{url} 的端口写法应非法");
+    }
+}
+
 #[test]
 fn status_constants_match_lifecycle_vocabulary() {
     let mut actual = vec![

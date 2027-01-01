@@ -5,9 +5,37 @@
 use crate::{styled_label, ShellApp, Subpage};
 use sleepy_app::screens::manage::edit_table::SchedulePolicy;
 use sleepy_app::theme::palette::WakeUpColorScheme;
-use sleepy_app::theme::type_scale::TypeToken;
+use sleepy_app::theme::type_scale::{text_format, TypeToken};
+use sleepy_core::prefs::store::UiStyle;
 
 pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    // 课表已不存在(被别处删除)且非新建待确认态: 只画占位文字, 表单/弹窗全不画
+    // (EditTableScreen.kt :102-116 table==null 分支; 安卓异步加载还有
+    // EditorInitializingPage 占位, 桌面同步读库不需要)。
+    let table_missing = app
+        .edit_table_id
+        .map(|id| app.repo.get_table(id).is_none())
+        .unwrap_or(false);
+    if table_missing && app.edit_pending_new.is_none() {
+        egui::Frame::new()
+            .inner_margin(egui::Margin::same(24))
+            .show(ui, |ui| {
+                let text = sleepy_app::render::strings::resolve_string("edit_table_not_found");
+                let galley = ui
+                    .painter()
+                    .layout_job(egui::text::LayoutJob::single_section(
+                        text.clone(),
+                        text_format(TypeToken::BodyLarge),
+                    ));
+                // available_height 在竖向滚动区(main.rs paint_subpage)内是
+                // 无穷大, 改用视口裁剪矩形算剩余可见高, 非有限值退回 0。
+                let avail_h = ui.clip_rect().bottom() - ui.cursor().top();
+                let avail_h = if avail_h.is_finite() { avail_h } else { 0.0 };
+                ui.add_space(((avail_h - galley.size().y) * 0.5).max(0.0));
+                styled_label(ui, &text, TypeToken::BodyLarge, scheme.on_background);
+            });
+        return;
+    }
     // 修复轮 P3-6: 节次/自动配置变化即草稿变化(EditTableScreen
     // .kt:327/:339 onRowsChange/onSmartConfigChange →
     // editState.updateDraft), 旧策略当场失效, radio 本帧回
@@ -57,19 +85,20 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
     let delete_visible = sleepy_app::screens::manage::tables::table_delete_entry_visible(
         app.edit_pending_new.is_some(),
     );
+    let today = app.data_now().date();
     let action = sleepy_app::render::manage::show_edit_table_form_with_editor(
         ui,
         scheme,
         &mut app.edit_form,
         policy,
         delete_visible,
+        app.glass_available && app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass,
+        app.edit_error.as_deref(),
         &mut app.edit_editor_state,
         &period_options,
         app.edit_pending_bind,
+        today,
     );
-    if let Some(err) = app.edit_error.clone() {
-        styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
-    }
     // P2-2: SmartPeriodEditor 拒收 Toast(SmartPeriodEditor.kt:93
     // updateConfig 拒收即 Toast, 编辑页当场可见)— 独立
     // edit_toast 槽, 本页短条上屏; 不借道 schedule_toast
@@ -83,10 +112,10 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
     }
     match action {
         Some(sleepy_app::render::manage::EditTableAction::Save) => app.handle_edit_table_save(),
-        Some(sleepy_app::render::manage::EditTableAction::PolicySelected(p)) => {
-            if let Some(state) = app.edit_policy.as_mut() {
-                state.select_policy(p);
-            }
+        // 待执行提示条「修改」(PendingPolicyBanner.kt onClick): 重开三选项
+        // 面板, 已选策略/草稿不清。
+        Some(sleepy_app::render::manage::EditTableAction::ModifyPolicy) => {
+            app.show_conflict_sheet = true;
         }
         // pendingBind 改选(EditTableScreen.kt:351-353): 只登记,
         // 保存时由 plan 单点分流(换绑确认/解绑/双写)。

@@ -123,5 +123,7 @@ pub fn schedule_page_env<S: PrefsStore>(
         // KEY_SHOW_DATE(AppPrefs.kt, 出厂值 true), 与课表 Full 视图 WeekPageContext.show_date
         // 同一个 prefs 键(main.rs 装配处亦用 prefs.is_show_date())。
         show_date: prefs.is_show_date(),
+        // 拖拽置灰目标由宿主 paint_schedule 逐帧按会话态注入(同 row_height_scale)。
+        drag_dim: None,
     }
 }

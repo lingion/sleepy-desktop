@@ -32,6 +32,7 @@ fn gates_all_on() -> ReminderGatesSnapshot {
         fluid_enabled: true,
         daily_enabled: true,
         date_rules_enabled: true,
+        class_dnd_enabled: true,
     }
 }
 
@@ -217,14 +218,32 @@ fn fluid_field_options_order_name_time_room_countdown_and_label_fallback() {
     // :799-804 下拉序 name/time/room/countdown; fluidPrimaryLabel else → room。
     let keys: Vec<&str> = FLUID_FIELD_OPTIONS.iter().map(|o| o.0).collect();
     assert_eq!(keys, vec!["name", "time", "room", "countdown"]);
-    let labels: Vec<&str> = FLUID_FIELD_OPTIONS.iter().map(|o| o.1).collect();
+    let labels: Vec<String> = FLUID_FIELD_OPTIONS
+        .iter()
+        .map(|o| sleepy_app::render::strings::resolve_string(o.1))
+        .collect();
     assert_eq!(labels, vec!["课程名称", "上课时间", "上课地点", "倒计时"]);
     use sleepy_app::screens::mine::settings::reminder::fluid_primary_label;
-    assert_eq!(fluid_primary_label("name"), "课程名称");
-    assert_eq!(fluid_primary_label("time"), "上课时间");
-    assert_eq!(fluid_primary_label("countdown"), "倒计时");
-    assert_eq!(fluid_primary_label("room"), "上课地点");
-    assert_eq!(fluid_primary_label("garbage"), "上课地点");
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("name")),
+        "课程名称"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("time")),
+        "上课时间"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("countdown")),
+        "倒计时"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("room")),
+        "上课地点"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("garbage")),
+        "上课地点"
+    );
 }
 
 #[test]
@@ -498,7 +517,7 @@ fn daily_preview_text_uses_ifblank_fallbacks_and_trimmed_teacher() {
         start_time: String::new(),
     };
     let day = day_preview(date, vec![course], &nodes);
-    let text = build_daily_preview_text(&day, "今日");
+    let text = build_daily_preview_text(&day, "reminder_preview_today_date");
     assert_eq!(
         text,
         "示例：今日 9/1（周二），您有 1 节课。第一节课是「高等数学」，于 08:00 在 A101 上课，老师：张三"
@@ -513,7 +532,7 @@ fn daily_preview_text_uses_ifblank_fallbacks_and_trimmed_teacher() {
         start_time: String::new(),
     };
     let day = day_preview(date, vec![blank], &nodes);
-    let text = build_daily_preview_text(&day, "明日");
+    let text = build_daily_preview_text(&day, "reminder_preview_tomorrow_date");
     assert_eq!(
         text,
         "示例：明日 9/1（周二），您有 1 节课。第一节课是「课程」，于 08:00 在 未知教室 上课"
@@ -521,8 +540,59 @@ fn daily_preview_text_uses_ifblank_fallbacks_and_trimmed_teacher() {
     // 无课 → no_course 文案。
     let empty = day_preview(date, vec![], &nodes);
     assert_eq!(
-        build_daily_preview_text(&empty, "今日"),
+        build_daily_preview_text(&empty, "reminder_preview_today_date"),
         "示例：今日 9/1（周二），暂无课程。"
+    );
+}
+
+#[test]
+fn daily_preview_text_english_locale_uses_english_templates() {
+    // 英文下: 今日/明日/无课程三种文案都应是英文, 课前见下一测试。
+    use sleepy_app::screens::mine::settings::reminder::build_daily_preview_text_locale;
+    let nodes = vec![NodeTime {
+        node: 1,
+        start: NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+        end: NaiveTime::from_hms_opt(8, 45, 0).unwrap(),
+    }];
+    let date = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(); // Tuesday
+    let course = ReminderCourseInput {
+        course_name: "Calculus".into(),
+        room: "A101".into(),
+        teacher: "  John  ".into(),
+        start_node: 1,
+        own_time: false,
+        start_time: String::new(),
+    };
+    let day = day_preview(date, vec![course], &nodes);
+    let text = build_daily_preview_text_locale(&day, "reminder_preview_today_date", "en");
+    assert_eq!(
+        text,
+        "Example: Today, 9/1 (Tue) — 1 classes. First class: Calculus at 08:00 in A101, Teacher: John"
+    );
+    let tomorrow_text =
+        build_daily_preview_text_locale(&day, "reminder_preview_tomorrow_date", "en");
+    assert_eq!(
+        tomorrow_text,
+        "Example: Tomorrow, 9/1 (Tue) — 1 classes. First class: Calculus at 08:00 in A101, Teacher: John"
+    );
+    let empty = day_preview(date, vec![], &nodes);
+    let no_course = build_daily_preview_text_locale(&empty, "reminder_preview_today_date", "en");
+    assert_eq!(no_course, "Example: Today, 9/1 (Tue) — no classes.");
+    // 课程名恰好是 "%1$s" 字样时原样显示, 不被当占位符二次替换。
+    let literal_percent = ReminderCourseInput {
+        course_name: "%1$s".into(),
+        room: "A101".into(),
+        teacher: String::new(),
+        start_node: 1,
+        own_time: false,
+        start_time: String::new(),
+    };
+    let day_literal = day_preview(date, vec![literal_percent], &nodes);
+    let literal_text =
+        build_daily_preview_text_locale(&day_literal, "reminder_preview_today_date", "en");
+    assert_eq!(
+        literal_text,
+        "Example: Today, 9/1 (Tue) — 1 classes. First class: %1$s at 08:00 in A101"
     );
 }
 
@@ -560,6 +630,43 @@ fn before_class_preview_uses_next_class_or_no_course_text() {
     assert_eq!(
         build_before_class_preview_text(&none),
         "示例：未来没有可提醒的课程。"
+    );
+}
+
+#[test]
+fn before_class_preview_english_locale_uses_english_templates() {
+    use sleepy_app::screens::mine::settings::reminder::{
+        build_before_class_preview_text_locale, ReminderCoursePreview, ReminderSchedulePreview,
+    };
+    let date = NaiveDate::from_ymd_opt(2026, 9, 2).unwrap(); // Wednesday
+    let course = ReminderCourseInput {
+        course_name: "Linear Algebra".into(),
+        room: "B202".into(),
+        teacher: String::new(),
+        start_node: 1,
+        own_time: true,
+        start_time: "10:00".into(),
+    };
+    let preview = ReminderSchedulePreview {
+        today: day_preview(date, vec![], &[]),
+        tomorrow: day_preview(date, vec![], &[]),
+        next_class: Some(ReminderCoursePreview {
+            date,
+            course,
+            start_time: "10:00".into(),
+        }),
+    };
+    assert_eq!(
+        build_before_class_preview_text_locale(&preview, "en"),
+        "Example: 9/2 (Wed) — next class: Linear Algebra at 10:00 in B202"
+    );
+    let none = ReminderSchedulePreview {
+        next_class: None,
+        ..preview
+    };
+    assert_eq!(
+        build_before_class_preview_text_locale(&none, "en"),
+        "Example: No upcoming classes to remind you about."
     );
 }
 

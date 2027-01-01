@@ -14,9 +14,13 @@ const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
 const PANE_W: f32 = 412.0;
 const CARD_RADIUS: u8 = 16;
 const CARD_PADDING: f32 = 20.0;
+/// 图标网格外框上限 = 标称尺寸 + 1.0(两侧各半像素羽化) + 0.5(原有余量)。
+const ICON_BBOX_MAX_20: f32 = 21.5;
+const ICON_BBOX_MAX_18: f32 = 19.5;
+const ICON_BBOX_MAX_24: f32 = 25.5;
 
-fn frame(ctx: &Context, update: Option<&str>) -> Vec<ClippedShape> {
-    let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(PANE_W, 1400.0));
+fn frame_w(ctx: &Context, update: Option<&str>, pane_w: f32) -> Vec<ClippedShape> {
+    let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(pane_w, 1400.0));
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 1600.0))),
         ..Default::default()
@@ -24,6 +28,7 @@ fn frame(ctx: &Context, update: Option<&str>) -> Vec<ClippedShape> {
     let mut ui_state = AboutUpdateUi {
         update_version: update.map(str::to_string),
         update_check_enabled: true,
+        checking: false,
     };
     let scheme = light_scheme();
     let mut output = ctx.run_ui(input, |ui| {
@@ -40,6 +45,10 @@ fn frame(ctx: &Context, update: Option<&str>) -> Vec<ClippedShape> {
     });
     output.textures_delta.clear();
     output.shapes
+}
+
+fn frame(ctx: &Context, update: Option<&str>) -> Vec<ClippedShape> {
+    frame_w(ctx, update, PANE_W)
 }
 
 fn new_ctx() -> Context {
@@ -103,7 +112,7 @@ fn update_banner_has_leading_and_trailing_icons() {
         .find(|r| r.max.x <= label.min.x + 0.5)
         .expect("leading NewReleases icon left of the label");
     assert!(
-        leading.width() <= 20.5 && leading.width() >= 14.0,
+        leading.width() <= ICON_BBOX_MAX_20 && leading.width() >= 14.0,
         "leading icon {:?}",
         leading.size()
     );
@@ -116,7 +125,7 @@ fn update_banner_has_leading_and_trailing_icons() {
         .find(|r| r.min.x >= label.max.x - 0.5)
         .expect("trailing OpenInNew icon right of the label");
     assert!(
-        trailing.width() <= 18.5 && trailing.width() >= 12.0,
+        trailing.width() <= ICON_BBOX_MAX_18 && trailing.width() >= 12.0,
         "trailing icon {:?}",
         trailing.size()
     );
@@ -151,7 +160,7 @@ fn version_card_is_an_info_card_with_a_24dp_icon_and_no_chevron() {
         1,
         "exactly one icon, no trailing chevron: {inside:?}"
     );
-    assert!(inside[0].width() <= 24.5 && inside[0].width() >= 16.0);
+    assert!(inside[0].width() <= ICON_BBOX_MAX_24 && inside[0].width() >= 16.0);
 }
 
 #[test]
@@ -181,6 +190,40 @@ fn auto_check_switch_sits_inside_an_info_card_with_padding_20() {
     });
     let track = track.expect("switch track");
     assert!(card.rect.contains_rect(track), "switch inside card");
+    assert!(
+        (card.rect.max.x - track.max.x - CARD_PADDING).abs() < 1.0,
+        "right padding {}",
+        card.rect.max.x - track.max.x
+    );
+}
+
+#[test]
+fn auto_check_detail_text_does_not_overlap_switch_at_narrow_width_360() {
+    let scheme = light_scheme();
+    let ctx = new_ctx();
+    let shapes = frame_w(&ctx, None, 360.0);
+    let title = text_rect(&shapes, "自动检查更新").expect("auto check title");
+    let detail = text_rect(&shapes, "启动时自动检查").expect("auto check detail");
+    let all = cards(&shapes, &scheme);
+    let card = all
+        .iter()
+        .find(|c| c.rect.contains_rect(title))
+        .expect("auto check card container");
+    let track = shapes.iter().find_map(|c| match &c.shape {
+        Shape::Rect(r)
+            if (r.rect.width() - 52.0).abs() < 0.6 && (r.rect.height() - 32.0).abs() < 0.6 =>
+        {
+            Some(r.rect)
+        }
+        _ => None,
+    });
+    let track = track.expect("switch track");
+    assert!(
+        detail.max.x <= track.min.x + 0.5,
+        "detail text right edge {} overlaps switch left edge {}",
+        detail.max.x,
+        track.min.x
+    );
     assert!(
         (card.rect.max.x - track.max.x - CARD_PADDING).abs() < 1.0,
         "right padding {}",

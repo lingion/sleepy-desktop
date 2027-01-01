@@ -1,14 +1,24 @@
-//! M-071 批次 0: 登录子页「导入此页」入口绘制 (对位安卓
-//! `JwWebViewLoginScreen.kt:1089-1127` 的 `CaptureBar`/`onCapturePage`
-//! 按钮, 字符串键沿用既有 `jw_after_login`/`jw_nav_hint`/`jw_fetching`/
-//! `jw_import_page`, 不新增翻译键)。
+//! M-071 批次 0 + jw-capture-behavior 批: 登录子页「导入此页」入口绘制
+//! (对位安卓 `JwWebViewLoginScreen.kt:1089-1127` 的 `CaptureBar`/
+//! `onCapturePage` 按钮)。
 //!
 //! 与安卓的唯一差异(登录网页是独立 wry 子窗口, 不在 egui 树里, 所以这个
 //! 入口画在**主窗口**的登录子页上, 不是像安卓那样悬浮在 WebView 内容之上
 //! 的底栏——回复里会单独写明这一处布局差异)不影响本函数的纯绘制契约:
-//! 调用方传入“是否正在抓取”, 本函数只负责画面 + 点击判定, 不持有任何
-//! 会话状态、不生成 `capture_id`(由调用方在点击后生成并转交
-//! `LoginHost::request_capture`, 同一次点击只应触发一次抓取)。
+//! 本函数只负责画面 + 点击判定, 不持有任何会话状态、不生成 `capture_id`
+//! (由调用方在点击后生成并转交 `LoginHost::request_capture`)。
+//!
+//! jw-capture-behavior 批次改动(对齐安卓 :848/:620/:464 三处, 回复里逐条
+//! 列出行号): 按钮 `enabled = webViewRef != null`(:848), 不随抓取中状态
+//! 置灰——安卓侧同一会话里再次点击只是重建 `fetchBudget`(旧 captureId
+//! 自然失效, 见 `host::jw_fetch::JwFetchBudget` 文档), 不是靠按钮置灰去
+//! 重; 桌面曾经加的"抓取中置灰吞点击"一道闸已按本批移除。第二行文案不再
+//! 随抓取态切到 `jw_fetching`(安卓 :620 `jw_fetching` 只是一条
+//! snackbar 提示, 不是底栏常驻文案的替换), 改由调用方把这条提示推进桌面
+//! 已有的提示条通道(`ShellApp::show_import_message`), 本函数不再感知
+//! "是否正在抓取"这件事, 签名也相应去掉该参数。第二行具体取哪个导航提示
+//! 键由调用方按 :464-470 同款判据(`school.type` 声明类型, 非识别出的
+//! 协议类型)算好后以 `nav_hint_key` 传入, 本函数只负责 resolve + 画。
 
 use egui::Color32;
 
@@ -17,6 +27,18 @@ use crate::screens::mine::settings::layout::LIQUID_GLASS_CARD_CORNER_DP;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
+
+/// JwWebViewLoginScreen.kt:464-470 直译: 清华→`jw_nav_hint_thu`, 新版青果
+/// (`kingo_new`)→`jw_nav_hint_kingo_new`, 其余→`jw_nav_hint`。安卓按
+/// `school.type`(声明类型)判定, 不是识别出的协议类型, 入参同样是声明类型
+/// (桌面 `School.ty`)。
+pub fn capture_nav_hint_key(school_type: Option<&str>) -> &'static str {
+    match school_type {
+        Some("thu") => "jw_nav_hint_thu",
+        Some("kingo_new") => "jw_nav_hint_kingo_new",
+        _ => "jw_nav_hint",
+    }
+}
 
 /// 本帧的点击结果。`Capture` 时调用方应生成一个新的 `capture_id` 并调用
 /// 一次 `LoginHost::request_capture`(每次点击都是新编号, 对位安卓
@@ -36,13 +58,13 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
     ));
 }
 
-/// 绘制「完成登录后 / 导航提示(或抓取中提示) / 导入此页」一行, 返回本帧
-/// 点击动作。`capturing` 为真时按钮置灰(`ui.add_enabled`), 提示文案换成
-/// `jw_fetching`("正在抓取课表…"), 防止同一次抓取未结束前重复触发——
-/// 安卓侧 `onCapturePage` 本身没有这一道闸(每次点击都重建 `fetchBudget`),
-/// 这里加这道闸是桌面独有的轻量去重, 不影响抓取协议本身, 不算"比安卓多
-/// 的行为"的范畴(安卓也不会在同一会话里真的允许两次抓取互相覆盖产生
-/// 用户可感知的额外结果, 这里只是把同一诉求做得更明确)。
+/// 绘制「完成登录后 / 导航提示 / 导入此页」一行, 返回本帧点击动作。按钮
+/// 恒为可点(对位安卓 `enabled = webViewRef != null`, :848), 不随抓取中
+/// 状态置灰; 第二行文案恒为 `nav_hint_key` 解析结果, 不随抓取态切换
+/// (`jw_fetching` 改由调用方走提示条通道, 不在本函数绘制范围)。同一次
+/// 点击是否应真的发起新一代抓取(旧一代失效)由调用方经
+/// `LoginHost::request_capture`/`JwFetchBudget` 处理, 本函数只产出点击
+/// 信号本身。
 ///
 /// `glass` 决定容器的内边距、圆角与底色: 经典贴安卓 `CaptureBar`
 /// (JwWebViewLoginScreen.kt:1094-1100) 无圆角、底色 `surface`、四周内边距
@@ -60,7 +82,7 @@ pub fn paint_jw_import_capture_bar(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     locale: &str,
-    capturing: bool,
+    nav_hint_key: &str,
     glass: bool,
 ) -> JwImportCaptureBarAction {
     // 经典: JwWebViewLoginScreen.kt:1094-1127 CaptureBar — Row fillMaxWidth,
@@ -98,7 +120,6 @@ pub fn paint_jw_import_capture_bar(
     let button_radius = corner_radius(ShapeToken::ExtraLarge);
 
     let mut action = JwImportCaptureBarAction::None;
-    let enabled = !capturing;
 
     let corner = if glass {
         LIQUID_GLASS_CARD_CORNER_DP
@@ -156,14 +177,9 @@ pub fn paint_jw_import_capture_bar(
                             TypeToken::BodySmall,
                             scheme.on_surface_variant,
                         );
-                        let hint_key = if capturing {
-                            "jw_fetching"
-                        } else {
-                            "jw_nav_hint"
-                        };
                         styled_label(
                             ui,
-                            &resolve_string_locale(hint_key, locale),
+                            &resolve_string_locale(nav_hint_key, locale),
                             TypeToken::BodyMedium,
                             scheme.on_surface,
                         );
@@ -172,17 +188,9 @@ pub fn paint_jw_import_capture_bar(
 
                 let (rect, response) =
                     ui.allocate_exact_size(egui::vec2(button_w, button_h), egui::Sense::click());
-                // Material3 禁用态(ButtonDefaults.disabledContainerColor /
-                // disabledContentColor): onSurface 叠 12% alpha 容器色,
-                // onSurface 叠 38% alpha 内容色。
-                let (container, content) = if enabled {
-                    (scheme.primary, scheme.on_primary)
-                } else {
-                    (
-                        with_alpha(scheme.on_surface, 0.12),
-                        with_alpha(scheme.on_surface, 0.38),
-                    )
-                };
+                // 按钮恒为可点(本批已去掉禁用态, 见模块头注记), 填充色恒为
+                // Material3 Button 默认值 primary/onPrimary。
+                let (container, content) = (scheme.primary, scheme.on_primary);
                 ui.painter().rect_filled(
                     rect,
                     egui::CornerRadius::same(button_radius as u8),
@@ -214,20 +222,13 @@ pub fn paint_jw_import_capture_bar(
                 );
                 ui.painter().galley(text_pos, galley, content);
 
-                if enabled && response.clicked() {
+                if response.clicked() {
                     action = JwImportCaptureBarAction::Capture;
                 }
             });
         });
 
     action
-}
-
-/// 对位 Compose `Color.copy(alpha = ...)`: 把颜色的不透明度按比例缩放,
-/// RGB 不变。
-fn with_alpha(color: Color32, alpha: f32) -> Color32 {
-    let a = (color.a() as f32 * alpha).round().clamp(0.0, 255.0) as u8;
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
 #[cfg(test)]
@@ -292,7 +293,7 @@ mod tests {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut out = ctx.run_ui(base_input(), |ui| {
-            let action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
             assert_eq!(action, JwImportCaptureBarAction::None);
         });
         out.textures_delta.clear();
@@ -303,51 +304,96 @@ mod tests {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut primed = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         primed.textures_delta.clear();
 
         let mut frame1 = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         frame1.textures_delta.clear();
         let center = label_center(&frame1, "导入此页");
 
         let mut action = JwImportCaptureBarAction::None;
         let mut frame2 = ctx.run_ui(click_at(center), |ui| {
-            action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwImportCaptureBarAction::Capture);
     }
 
-    /// 抓取中: 按钮置灰, 文案显示 `jw_fetching`, 点击不应再产出 `Capture`
-    /// (去重闸——见函数文档)。
+    /// 对齐安卓 :848: 按钮不随"抓取中"置灰, 再次点击仍应正常产出
+    /// `Capture`(旧一代由调用方经 `JwFetchBudget` 失效, 不是靠这里吞点击)。
     #[test]
-    fn capturing_state_disables_button_and_swallows_click() {
+    fn repeated_click_while_capturing_still_dispatches_new_capture() {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut primed = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", true, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         primed.textures_delta.clear();
 
         let mut frame1 = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", true, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         frame1.textures_delta.clear();
+        // 第二行文字恒为导航提示, 不应出现 `jw_fetching`("正在抓取课表…")
+        // 这个旧的常驻态文案——该提示已改走调用方的提示条通道。
         assert!(frame1
             .shapes
             .iter()
-            .any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.job.text == "正在抓取课表…")));
+            .all(|c| !matches!(&c.shape, Shape::Text(t) if t.galley.job.text == "正在抓取课表…")));
         let center = label_center(&frame1, "导入此页");
 
         let mut action = JwImportCaptureBarAction::None;
         let mut frame2 = ctx.run_ui(click_at(center), |ui| {
-            action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", true, false);
+            action = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         frame2.textures_delta.clear();
-        assert_eq!(action, JwImportCaptureBarAction::None);
+        assert_eq!(action, JwImportCaptureBarAction::Capture);
+    }
+
+    /// JwWebViewLoginScreen.kt:464-470 三支判据直译核验(清华/新版青果/
+    /// 其余), 入参是声明类型, 不是识别出的协议类型。
+    #[test]
+    fn nav_hint_key_selects_thu_and_kingo_new_variants() {
+        assert_eq!(capture_nav_hint_key(Some("thu")), "jw_nav_hint_thu");
+        assert_eq!(
+            capture_nav_hint_key(Some("kingo_new")),
+            "jw_nav_hint_kingo_new"
+        );
+        assert_eq!(capture_nav_hint_key(Some("qz")), "jw_nav_hint");
+        assert_eq!(capture_nav_hint_key(None), "jw_nav_hint");
+    }
+
+    /// 三条引导文字各自应选对(逐字核验 resolve 结果与 strings_locales
+    /// 的中文取值一致, 不只断言键名)。
+    #[test]
+    fn each_nav_hint_key_paints_its_own_resolved_text() {
+        let ctx = app_ctx();
+        let scheme = scheme();
+        for (key, expected) in [
+            ("jw_nav_hint", "导航到「个人课表」页，再点右侧按钮"),
+            (
+                "jw_nav_hint_thu",
+                "导航到选课系统「整体课表」页，选好学期后点「导入此页」",
+            ),
+            (
+                "jw_nav_hint_kingo_new",
+                "选择「主控」中的「教学安排」，或「班级课表」中的「格式二」，点击检索后导入。",
+            ),
+        ] {
+            let mut out = ctx.run_ui(base_input(), |ui| {
+                let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", key, false);
+            });
+            out.textures_delta.clear();
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.job.text == expected)),
+                "键 {key} 应画出「{expected}」"
+            );
+        }
     }
 
     fn button_rect(output: &egui::FullOutput) -> egui::Rect {
@@ -368,7 +414,7 @@ mod tests {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut out = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         out.textures_delta.clear();
         let pos = out
@@ -392,7 +438,7 @@ mod tests {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut out = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         out.textures_delta.clear();
         let rect = button_rect(&out);
@@ -415,7 +461,7 @@ mod tests {
         let ctx = app_ctx();
         let scheme = scheme();
         let mut out = ctx.run_ui(base_input(), |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         out.textures_delta.clear();
         let rect_shape = out
@@ -442,7 +488,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = ctx.run_ui(narrow, |ui| {
-            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", false, false);
+            let _ = paint_jw_import_capture_bar(ui, &scheme, "zh-CN", "jw_nav_hint", false);
         });
         out.textures_delta.clear();
         let rect = button_rect(&out);

@@ -5,8 +5,8 @@
 
 use sleepy_app::screens::edit::meeting_block::{
     apply_group_color_draft, apply_saved_group_color_to_uncolored_rows, build_course_entity,
-    find_same_name_course, group_slots_for_edit, irregular_options_summary, toggle_week,
-    week_bounds_for_save, week_span_of, weeks_from_range, MeetingBlockDraft,
+    find_same_name_course, group_slots_for_edit, irregular_options_summary, meeting_block_summary,
+    toggle_week, week_bounds_for_save, week_span_of, weeks_from_range, MeetingBlockDraft,
 };
 use sleepy_core::model::{course_color_mode, Course};
 
@@ -549,4 +549,59 @@ fn color_picker_ghost_baseline_is_open_moment_hue() {
     // 重开随 initialHex 重算(新实例)。
     let q = ColorPickerState::new(&p.current_hex());
     assert!(!q.ghost_visible());
+}
+
+// ---- MeetingBlockSummary(:1679-1760): 卡头两行摘要 ----
+
+#[test]
+fn meeting_block_summary_standard_card_joins_calendar_and_period() {
+    let block = MeetingBlockDraft::builder(1, vec![1, 3], 2, 2, "", "")
+        .start_week(3)
+        .end_week(3)
+        .week_type(0)
+        .build();
+    let (calendar, detail) = meeting_block_summary(&block, None);
+    assert_eq!(calendar, "周一 / 周三 · 第 3 周 · 每周");
+    assert_eq!(detail, "第 2–3 节（共 2 节）");
+}
+
+#[test]
+fn meeting_block_summary_empty_days_shows_select_prompt() {
+    let block = MeetingBlockDraft::builder(1, vec![], 1, 1, "", "").build();
+    let (calendar, _detail) = meeting_block_summary(&block, None);
+    assert!(
+        calendar.starts_with("至少选一天"),
+        "空星期回落提示: {calendar}"
+    );
+}
+
+#[test]
+fn meeting_block_summary_irregular_time_uses_placeholder_when_blank() {
+    let block = MeetingBlockDraft::builder(1, vec![1], 1, 1, "", "")
+        .is_irregular_time(true)
+        .build();
+    let (_calendar, detail) = meeting_block_summary(&block, None);
+    assert_eq!(detail, "--:--–--:--");
+}
+
+#[test]
+fn meeting_block_summary_irregular_node_appends_effective_range_when_present() {
+    let block = MeetingBlockDraft::builder(1, vec![1], 1, 1, "", "")
+        .is_irregular_node(true)
+        .selected_edge_node(0)
+        .build();
+    let (_calendar, without_range) = meeting_block_summary(&block, None);
+    assert_eq!(without_range, "第 0 节");
+    let (_calendar, with_range) = meeting_block_summary(&block, Some(("07:30", "08:15")));
+    assert_eq!(with_range, "第 0 节 · 07:30–08:15");
+}
+
+#[test]
+fn meeting_block_summary_appends_teacher_and_room_when_present() {
+    let block = MeetingBlockDraft::builder(1, vec![1], 1, 1, "", "")
+        .teacher("张老师")
+        .room("A101")
+        .build();
+    let (_calendar, detail) = meeting_block_summary(&block, None);
+    assert_eq!(detail, "第 1 节 · 老师：张老师 · 地点：A101");
 }

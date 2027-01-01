@@ -77,7 +77,7 @@ impl NewTableImportStore for SqlStore {
     fn capture_undo(&mut self) {
         self.captured = true;
     }
-    fn insert_period(&mut self, period: PeriodTable) -> Result<i64, String> {
+    fn insert_period(&mut self, period: PeriodTable, _table_name: &str) -> Result<i64, String> {
         assert!(self.captured, "Undo must precede the first period write");
         self.conn
             .execute("INSERT INTO periods(time) VALUES(?1)", [&period.time_json])

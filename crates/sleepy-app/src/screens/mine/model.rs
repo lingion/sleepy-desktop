@@ -196,18 +196,18 @@ fn entry(
 /// MineScreen.kt:88-90。
 pub fn style_summary(liquid_glass: bool) -> &'static str {
     if liquid_glass {
-        "液态玻璃"
+        "dock_theme_liquid_glass"
     } else {
-        "Material Design"
+        "dock_theme_classic"
     }
 }
 
 /// MineScreen.kt:91-95。
 pub fn start_view_summary(start_view: &str) -> &'static str {
     match start_view {
-        "full" => "周视图",
-        "today" => "今日",
-        _ => "网格",
+        "full" => "settings_start_view_full",
+        "today" => "tab_today",
+        _ => "settings_start_view_cards",
     }
 }
 
@@ -245,33 +245,33 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
     let stats = vec![
         MineStat {
             value: input.table_count.to_string(),
-            label: "课表数".to_string(),
+            label: "mine_stat_tables".to_string(),
             route: MineRoute::AllTables,
         },
         MineStat {
             value: distinct_course_count(&input.courses).to_string(),
-            label: "课程数".to_string(),
+            label: "mine_stat_courses".to_string(),
             route: MineRoute::CourseList,
         },
         MineStat {
             value: input.period_table_count.to_string(),
-            label: "作息表数".to_string(),
+            label: "mine_stat_period_tables".to_string(),
             route: MineRoute::PeriodTables,
         },
     ];
     let sections = vec![
         MineSection {
-            title: "外观与显示".to_string(),
+            title: "settings_group_appearance_display".to_string(),
             entries: vec![
                 entry(
-                    "外观与主题",
+                    "mine_appearance",
                     Some(style_summary(input.liquid_glass).to_string()),
                     MineRoute::Appearance,
                     MineIcon::Palette,
                     true,
                 ),
                 entry(
-                    "课表设置",
+                    "mine_schedule_settings",
                     Some(start_view_summary(&input.start_view).to_string()),
                     MineRoute::ScheduleDisplay,
                     MineIcon::ViewWeek,
@@ -280,15 +280,15 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
             ],
         },
         MineSection {
-            title: "提醒与日程".to_string(),
+            title: "settings_group_schedule_reminders".to_string(),
             entries: vec![
                 entry(
-                    "提醒",
+                    "reminder_title",
                     Some(
                         if input.reminder_enabled {
-                            "已开启"
+                            "settings_state_on"
                         } else {
-                            "已关闭"
+                            "settings_state_off"
                         }
                         .to_string(),
                     ),
@@ -297,27 +297,33 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
                     true,
                 ),
                 entry(
-                    "节假日与调休",
+                    "settings_holidays",
                     None,
                     MineRoute::Holiday,
                     MineIcon::DateRange,
                     false,
                 ),
-                entry("小组件", None, MineRoute::Widget, MineIcon::Widgets, false),
+                entry(
+                    "mine_widget",
+                    None,
+                    MineRoute::Widget,
+                    MineIcon::Widgets,
+                    false,
+                ),
             ],
         },
         MineSection {
-            title: "通用与数据".to_string(),
+            title: "settings_group_general_data".to_string(),
             entries: vec![
                 entry(
-                    "通用",
+                    "mine_general",
                     Some(language_summary(&input.language).to_string()),
                     MineRoute::General,
                     MineIcon::Tune,
                     true,
                 ),
                 entry(
-                    "备份与恢复",
+                    "settings_backup",
                     None,
                     MineRoute::Backup,
                     MineIcon::SaveAlt,
@@ -327,9 +333,9 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
         },
     ];
     let about = MineAboutCard {
-        label: "关于".to_string(),
+        label: "about_title".to_string(),
         detail: Some(if input.update_notice_visible {
-            "有新版本".to_string()
+            "settings_update_available_short".to_string()
         } else {
             format!("v{}", input.version_name)
         }),
@@ -341,8 +347,8 @@ pub fn build_mine_view_model(input: &MineInput) -> MineViewModel {
         show_disclosure: true,
     };
     MineViewModel {
-        header_title: "我的".to_string(),
-        header_subtitle: "管理你的课表与设置".to_string(),
+        header_title: "tab_mine".to_string(),
+        header_subtitle: "mine_subtitle".to_string(),
         stats,
         sections,
         about,

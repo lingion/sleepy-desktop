@@ -64,7 +64,7 @@ fn capture() -> WiseduCapture {
 #[test]
 fn request_capture_selects_the_fdu_fetch_script_without_window() {
     let mut host = LoginHost::new_without_window(fake_school(), || 0);
-    host.request_capture("cap-fdu-1")
+    host.request_capture("cap-fdu-1", "zh-CN")
         .expect("no real webview involved");
     assert_eq!(
         *host.result(),

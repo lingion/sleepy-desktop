@@ -342,11 +342,22 @@ impl SepTransport for ReqwestSepTransport {
 /// wry 装配辅助: SEP 门命中时给 WebViewBuilder 挂异步自定义协议。
 /// handler 在 wry 工作线程执行 (Send+Sync), jar 加锁串行化逐跳回写;
 /// Set-Cookie 双路镜像由传入的 MirroredCookieJar 保证 (WebView 侧经宿主通道)。
+///
+/// 功能错误#4: Linux WebKitGTK 后端的自定义协议是注册在 `WebContext`
+/// 上的, 不是注册在某一个 `WebView` 上——同一个 `context` 第二次调用
+/// `with_asynchronous_custom_protocol(SEP_CUSTOM_SCHEME, ...)` 会返回
+/// `DuplicateCustomProtocol`(wry 0.58.2 webkitgtk/web_context.rs:130-134、
+/// lib.rs:1152-1157)。调用方(`open_login_webview`)因此只能在"这个
+/// context 还没注册过"时调用本函数一次, 此后每次重建(切换标识、UA
+/// 切换)都复用已经注册好的处理器, 不再重新调用——处理器于是不能再把
+/// `webview_user_agent` 当成注册时就固定下来的值, 要从 `current_
+/// identifier` 这个共享单元格里现读, 调用方每次重建(不论要不要重新
+/// 注册)都把它更新成当前 UA, 处理器才能跟上后续的标识变化。
 pub fn attach_sep_protocol(
     builder: wry::WebViewBuilder<'_>,
     jar: Arc<Mutex<dyn CookieJar + Send>>,
     transport: Arc<dyn SepTransport + Send + Sync>,
-    webview_user_agent: Option<String>,
+    current_identifier: Arc<Mutex<Option<String>>>,
 ) -> wry::WebViewBuilder<'_> {
     builder.with_asynchronous_custom_protocol(
         SEP_CUSTOM_SCHEME.to_string(),
@@ -365,6 +376,17 @@ pub fn attach_sep_protocol(
                         .map(|v| (k.as_str().to_string(), v.to_string()))
                 })
                 .collect();
+            // 功能错误#4: 从共享单元格现读当前标识, 不吃注册时捕获的
+            // 固定值——UA 会随 `toggle_desktop_ua` 变化, 这里必须跟得上
+            // 最新值。Linux 上协议处理器随 `WebContext` 存续、可能跨越
+            // 好几次重建都不重新注册, 更需要这个共享单元格; Windows 上
+            // 虽然每次重建都重新注册(处理器闭包本身就是新的, 天然能
+            // 捕获当时的 UA), 但统一经共享单元格现读, 不必按平台分叉
+            // 两套闭包写法。
+            let webview_user_agent = current_identifier
+                .lock()
+                .ok()
+                .and_then(|guard| guard.clone());
             let response = match jar.lock() {
                 Ok(mut jar) => handle_sep_request(
                     &url,

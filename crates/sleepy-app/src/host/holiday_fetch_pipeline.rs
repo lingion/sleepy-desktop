@@ -533,6 +533,33 @@ mod tests {
         assert_eq!(pipeline.peek_year_entries(2033), None);
     }
 
+    /// 批次 9①: 失败态不阻止下一次调用重新联网(`get_year_entries` 本身
+    /// 不查 `is_year_fetch_failed`, 只有 `pending`/`refreshing` 去重"在途
+    /// 请求", 失败完成后两者都已被 `drain_results` 清空)——与安卓源码
+    /// `HolidayManager.getYearEntries`(:200-213) 逐行对照同样没有失败退避,
+    /// 这是上游(调用方多久调一次)决定实际联网频度, 不是本管线该加的
+    /// 限制。用 `CountingSpawner` 实测: 同一年份连续三次调用、每次之间都
+    /// 等前一次失败结果落槽, 应该发起三次独立网络请求, 不是只发一次。
+    #[test]
+    fn get_year_entries_retries_network_on_every_call_after_failure() {
+        let http = FakeHttp::new();
+        http.set(2044, Ok((404, String::new())));
+        let spawner = CountingSpawner::new();
+        let mut pipeline = HolidayFetchPipeline::new(http, spawner.clone());
+        let mut prefs = prefs();
+
+        let _ = pipeline.get_year_entries(&mut prefs, 2044);
+        let _ = pipeline.get_year_entries(&mut prefs, 2044);
+        let _ = pipeline.get_year_entries(&mut prefs, 2044);
+
+        assert_eq!(
+            spawner.count(),
+            3,
+            "失败态持续存在不该拦住任何一次新调用重新发起网络请求, 与安卓同款行为一致"
+        );
+        assert!(pipeline.is_year_fetch_failed(2044));
+    }
+
     /// 去重(:仅桌面特有, 对位"不做比安卓多的行为"): 同一年份在后台拉取
     /// 完成(被 drain)前被多次调用, 只应起一次后台拉取。
     #[test]

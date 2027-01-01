@@ -72,7 +72,7 @@ fn request_capture_selects_the_cqu_fetch_script_without_window() {
     // `jw_login_capture_bridge_jmu.rs::request_capture_selects_the_jmu_
     // treewise_script_without_window` 同类断言, 不碰生产代码)。
     let mut host = LoginHost::new_without_window(fake_school(), || 0);
-    host.request_capture("cap-cqu-1")
+    host.request_capture("cap-cqu-1", "zh-CN")
         .expect("no real webview involved");
     assert_eq!(
         *host.result(),

@@ -351,63 +351,65 @@ pub fn paint_date_panel(
 ) {
     let panel_w = ui.available_width().max(PANEL_MIN_W_DP);
     // 头部（`:198-222`）：最小高 120dp，标题 labelLarge + 标题 headlineLarge + 模式切换。
-    ui.allocate_ui(egui::vec2(panel_w, HEADER_MIN_DP), |ui| {
-        let header = Rect::from_min_size(ui.cursor().min, egui::vec2(panel_w, HEADER_MIN_DP));
-        let painter = ui.painter();
-        let title_galley = painter.layout_no_wrap(
-            resolve_string("select_date"),
-            text_format(TypeToken::LabelLarge).font_id,
-            scheme.on_surface_variant,
+    // `allocate_exact_size` 先申报占用的矩形再在其中绘制：闭包只用 painter 画而不
+    // 申报空间会让光标几乎不动，后面的导航行/月网格会从头部同一起点画起，
+    // 造成标题、headline、星期行层层重叠（原 `allocate_ui` 写法的问题）。
+    let (header, _header_response) =
+        ui.allocate_exact_size(egui::vec2(panel_w, HEADER_MIN_DP), egui::Sense::hover());
+    let painter = ui.painter();
+    let title_galley = painter.layout_no_wrap(
+        resolve_string("select_date"),
+        text_format(TypeToken::LabelLarge).font_id,
+        scheme.on_surface_variant,
+    );
+    painter.galley(
+        Pos2::new(header.left() + 24.0, header.top() + 16.0),
+        title_galley,
+        scheme.on_surface_variant,
+    );
+    let headline = state
+        .selected
+        .map(|d| format!("{}年{}月{}日", d.year(), d.month(), d.day()))
+        .unwrap_or_else(|| "选择日期".to_string());
+    let headline_galley = painter.layout_no_wrap(
+        headline,
+        text_format(TypeToken::HeadlineLarge).font_id,
+        scheme.on_surface_variant,
+    );
+    painter.galley(
+        Pos2::new(
+            header.left() + 24.0,
+            header.bottom() - 12.0 - headline_galley.size().y,
+        ),
+        headline_galley,
+        scheme.on_surface_variant,
+    );
+    if show_mode_toggle {
+        let toggle_box = Rect::from_center_size(
+            Pos2::new(header.right() - 12.0 - 24.0, header.bottom() - 12.0 - 24.0),
+            egui::vec2(24.0, 24.0),
         );
-        painter.galley(
-            Pos2::new(header.left() + 24.0, header.top() + 16.0),
-            title_galley,
-            scheme.on_surface_variant,
+        let icon = if state.mode == DatePickerMode::Calendar {
+            &icons::EDIT_FILLED
+        } else {
+            &icons::DATE_RANGE_FILLED
+        };
+        icons::paint_icon(ui.painter(), icon, toggle_box, scheme.on_surface_variant);
+        let response = ui.interact(
+            Rect::from_center_size(toggle_box.center(), egui::vec2(48.0, 48.0)),
+            ui.scope_id().with("date_mode_toggle"),
+            egui::Sense::click(),
         );
-        let headline = state
-            .selected
-            .map(|d| format!("{}年{}月{}日", d.year(), d.month(), d.day()))
-            .unwrap_or_else(|| "选择日期".to_string());
-        let headline_galley = painter.layout_no_wrap(
-            headline,
-            text_format(TypeToken::HeadlineLarge).font_id,
-            scheme.on_surface_variant,
-        );
-        painter.galley(
-            Pos2::new(
-                header.left() + 24.0,
-                header.bottom() - 12.0 - headline_galley.size().y,
-            ),
-            headline_galley,
-            scheme.on_surface_variant,
-        );
-        if show_mode_toggle {
-            let toggle_box = Rect::from_center_size(
-                Pos2::new(header.right() - 12.0 - 24.0, header.bottom() - 12.0 - 24.0),
-                egui::vec2(24.0, 24.0),
-            );
-            let icon = if state.mode == DatePickerMode::Calendar {
-                &icons::EDIT_FILLED
-            } else {
-                &icons::DATE_RANGE_FILLED
-            };
-            icons::paint_icon(ui.painter(), icon, toggle_box, scheme.on_surface_variant);
-            let response = ui.interact(
-                Rect::from_center_size(toggle_box.center(), egui::vec2(48.0, 48.0)),
-                ui.scope_id().with("date_mode_toggle"),
-                egui::Sense::click(),
-            );
-            if response.clicked() {
-                state.toggle_mode();
-            }
+        if response.clicked() {
+            state.toggle_mode();
         }
-        let divider = Rect::from_min_size(
-            Pos2::new(header.left(), header.bottom() - 0.5),
-            egui::vec2(panel_w, 0.5),
-        );
-        ui.painter()
-            .rect_filled(divider, 0.0, scheme.outline_variant);
-    });
+    }
+    let divider = Rect::from_min_size(
+        Pos2::new(header.left(), header.bottom() - 0.5),
+        egui::vec2(panel_w, 0.5),
+    );
+    ui.painter()
+        .rect_filled(divider, 0.0, scheme.outline_variant);
 
     if state.mode == DatePickerMode::Input {
         // 输入模式：本批只绘制只读提示，输入解析归后续接入批。
@@ -548,10 +550,11 @@ fn paint_month_grid(
         egui::Sense::hover(),
     );
     for row in 0..DAY_ROWS {
+        // 行位置统一按 top + 星期行高 + 行号 * 行高 计算，不与下面 `ui.cursor()`
+        // 混用：之前绘制用光标、申报用 top 起算的公式，两者不一致时会错位重叠。
+        let row_top = top + WEEKDAY_ROW_DP + DAY_ROW_DP * row as f32;
+        let row_rect = Rect::from_min_size(Pos2::new(left, row_top), egui::vec2(width, DAY_ROW_DP));
         for column in 0..7 {
-            let row_top = ui.cursor().min.y;
-            let row_rect =
-                Rect::from_min_size(Pos2::new(left, row_top), egui::vec2(width, DAY_ROW_DP));
             let cell_center = Pos2::new(
                 row_rect.left() + col_w * (column as f32 + 0.5),
                 row_rect.center().y,
@@ -595,13 +598,7 @@ fn paint_month_grid(
                 }
             }
         }
-        ui.allocate_rect(
-            Rect::from_min_size(
-                Pos2::new(left, top + WEEKDAY_ROW_DP + DAY_ROW_DP * row as f32),
-                egui::vec2(width, DAY_ROW_DP),
-            ),
-            egui::Sense::hover(),
-        );
+        ui.allocate_rect(row_rect, egui::Sense::hover());
     }
 }
 
@@ -739,8 +736,15 @@ pub fn paint_date_dialog(
         .inner_margin(egui::Margin::same(24))
         .show(ui, |ui| {
             ui.set_min_width(PANEL_MIN_W_DP);
+            // 面板内部（头部/导航行/月网格）相邻矩形之间不应再叠加 item_spacing：
+            // 安卓主体区固定 336dp = 星期行 48 + 6 行 × 48，行间没有额外缝隙。用
+            // `ui.scope` 把 item_spacing.y 清零的范围限制在面板内部，面板与下方
+            // 确认/取消按钮行之间的间距仍按原来的 8.0 不变。
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                paint_date_panel(ui, scheme, state, true, selectable);
+            });
             ui.spacing_mut().item_spacing.y = 8.0;
-            paint_date_panel(ui, scheme, state, true, selectable);
             let (confirmed, cancelled) =
                 paint_dialog_actions(ui, scheme, style, glass_host_present);
             if confirmed {
@@ -931,5 +935,79 @@ mod tests {
     #[test]
     fn dialog_corner_is_extra_large_28() {
         assert_eq!(dialog_corner(), 28.0);
+    }
+
+    /// 递归从 `ctx.run_ui` 输出的图形树里收集所有文字图元，记录绘制文本与
+    /// 其外接矩形（`Shape::Text` 的 `pos` + `galley.rect.size()`）。
+    fn collect_text_rects(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for inner in shapes {
+                    collect_text_rects(inner, out);
+                }
+            }
+            egui::Shape::Text(text_shape) => {
+                let rect = Rect::from_min_size(text_shape.pos, text_shape.galley.rect.size());
+                out.push((text_shape.galley.job.text.clone(), rect));
+            }
+            _ => {}
+        }
+    }
+
+    fn find_rect<'a>(texts: &'a [(String, Rect)], label: &str) -> &'a Rect {
+        texts
+            .iter()
+            .find(|(text, _)| text.as_str() == label)
+            .map(|(_, rect)| rect)
+            .unwrap_or_else(|| panic!("未在绘制输出中找到文字 {label:?}"))
+    }
+
+    /// 真实跑一帧 `paint_date_dialog`，从输出图形里取文字位置核对头部/导航行/
+    /// 月网格互不重叠，行距与安卓 48dp 一致（覆盖本批修复的三处重叠）。
+    #[test]
+    fn date_dialog_layout_has_no_overlaps() {
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let scheme = crate::theme::palette::light_scheme();
+        let mut state = DatePickerState::new(d(2026, 12, 7));
+        // 2026-12-01 偏移 1（周二），第 0 行第 1 列为 1 号，第 1 行第 1 列为 8 号，
+        // 同列相邻两行用于核对行高 48dp。
+        // `run_ui` 直接给一个 `&mut egui::Ui`，不需要再套 `CentralPanel`；
+        // `screen_rect` 要给够大（600x900），否则按钮和日期格会被裁掉。
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut full_output = ctx.run_ui(input, |ui| {
+            paint_date_dialog(ui, &scheme, &mut state, UiStyle::Classic, false, &|_| true);
+        });
+        full_output.textures_delta.clear();
+
+        let mut texts = Vec::new();
+        for clipped in &full_output.shapes {
+            collect_text_rects(&clipped.shape, &mut texts);
+        }
+
+        let title_rect = *find_rect(&texts, &resolve_string("select_date"));
+        let headline_rect = *find_rect(&texts, "2026年12月7日");
+        let month_rect = *find_rect(&texts, &month_label(&state));
+        let weekday_rect = *find_rect(&texts, "一");
+        let day1_rect = *find_rect(&texts, "1");
+        let day8_rect = *find_rect(&texts, "8");
+
+        // 标题与大号日期都在月份行上方，互不相交。
+        assert!(title_rect.max.y <= month_rect.min.y);
+        assert!(headline_rect.max.y <= month_rect.min.y);
+        assert!(!title_rect.intersects(headline_rect));
+        // 月份行在星期行上方。
+        assert!(month_rect.max.y <= weekday_rect.min.y);
+        // 星期行在第一行日期上方。
+        assert!(weekday_rect.max.y <= day1_rect.min.y);
+        // 相邻两行日期（同列，1 号与 8 号）中心相距 48dp（DAY_ROW_DP）。
+        assert!((day8_rect.center().y - day1_rect.center().y - DAY_ROW_DP).abs() < 0.01);
     }
 }

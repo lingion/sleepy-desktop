@@ -214,6 +214,20 @@ pub fn grouped_label_width(number_text_width: f32) -> f32 {
     32.0f32.max(number_text_width + 8.0)
 }
 
+/// ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0dp)。
+/// 非分组形态的周文案盒按此上限截断, 保证右侧次周箭头不被文案挤出可用宽度。
+pub fn week_label_max_width(center_slot_width: f32, action_size: f32, gap: f32) -> f32 {
+    (center_slot_width - 2.0 * action_size - 2.0 * gap).max(0.0)
+}
+
+/// ScheduleScreen.kt:724-735: AnimatedVisibility(visibleState = historyVisibility) 的内容
+/// 在退场过程中(target=false 但 currentState 还没落定)不应继续响应撤销/重做点击;
+/// 进场过程中(target=true)内容已挂载, 立即可点。入参即撤销/重做胶囊的目标可见态
+/// (hasUndo||hasRedo), 与渲染层的淡入淡出进度(fraction)分离, 单独可测。
+pub fn history_capsule_interactive(history_target_present: bool) -> bool {
+    history_target_present
+}
+
 /// 顶栏宽度预算(ScheduleScreen.kt:703-716)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolbarWidthBudget {
@@ -236,8 +250,12 @@ pub fn toolbar_width_budget(
 ) -> ToolbarWidthBudget {
     let a = action_size;
     ToolbarWidthBudget {
-        center_full: 2.0 * a + 16.0 + 28.0 + full_text_width,
-        center_grouped: 64.0 + 2.0 + grouped_label_width(number_text_width),
+        // ScheduleScreen.kt:704-709: centerWidths 的两档都是「各常量项/文字实测宽
+        // 先各自 roundToPx() 取整, 取整后再相加」, 不是先加后一次性取整。常量项
+        // (action/8dp/14dp/32dp/1dp)本身是整数, 取整不变; 只有文字实测宽
+        // (fullTextWidth/groupedLabelWidth 内含的 numberTextWidth)取整会真正生效。
+        center_full: 2.0 * a + 16.0 + 28.0 + full_text_width.round(),
+        center_grouped: 64.0 + 2.0 + grouped_label_width(number_text_width).round(),
         start: ToolbarSideWidths {
             normal: a
                 + if history_present { 73.0 } else { 0.0 }
@@ -253,9 +271,12 @@ pub fn toolbar_width_budget(
     }
 }
 
-/// ScheduleScreen.kt:678: weekLabel = "第 {week} 周"。
+/// ScheduleScreen.kt:678-679/R.string.schedule_current_week: weekLabel 走资源文案,
+/// 随界面语言变化(与安卓 stringResource(R.string.schedule_current_week, currentWeek)
+/// 对齐), 不再写死中文；文案表单点见 render::strings::resolve_string。
 pub fn week_full_label(week: i32) -> String {
-    format!("第 {week} 周")
+    crate::render::strings::resolve_string("schedule_current_week")
+        .replace("%1$d", &week.to_string())
 }
 
 /// ScheduleScreen.kt:679: numberLabel = week.toString()。

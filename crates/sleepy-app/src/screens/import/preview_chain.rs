@@ -17,7 +17,9 @@ use crate::jw_login::capture_bridge::ParsedCapture;
 use crate::screens::import::entry::ImportError;
 
 /// ScheduleParser.parse 默认课色(ScheduleParser.kt:100 默认参数逐字)。
-const DEFAULT_COLOR: &str = "#FF6750A4";
+/// jw-shsmu-rebase 批: 原为私有, 改 `pub` 供 `main.rs` 的确认页平移接线
+/// (`dated_rebase::rebase_dated_courses`)复用同一常量, 不重复字面量。
+pub const DEFAULT_COLOR: &str = "#FF6750A4";
 
 /// buildImportPreview 出口: 解析成功产物 / 统一错误弹窗入参。
 /// ParseResult 无 PartialEq(core 只读), Rejected 分支断言用 rejected()。
@@ -39,6 +41,22 @@ impl PreviewOutcome {
             Self::Rejected { error, detail } => Some((*error, detail.as_str())),
             Self::Parsed(_) => None,
         }
+    }
+}
+
+/// configComboScheduleJson(JwImportActivity.kt:1228-1230): sg_asset 协议
+/// 把 raw_source 当 JSON 对象取 comboSchedule 子对象原样转回字符串;
+/// 非 sg_asset、非 JSON、缺键或该键非对象均回空串(runCatching 兜底对位)。
+fn resolve_combo_schedule_json(raw_source: &str, protocol_type: &str) -> String {
+    if protocol_type != "sg_asset" {
+        return String::new();
+    }
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(raw_source) else {
+        return String::new();
+    };
+    match root.get("comboSchedule") {
+        Some(value) if value.is_object() => value.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -188,7 +206,10 @@ pub fn build_import_preview_from_capture(capture: ParsedCapture) -> PreviewOutco
         group_ids_authoritative: true,
         period_table: None,
         import_source_json: String::new(),
-        combo_schedule_json: String::new(),
+        combo_schedule_json: resolve_combo_schedule_json(
+            &capture.raw_source,
+            capture.protocol_type.as_str(),
+        ),
         jw_school_source_json,
     })
 }
@@ -221,6 +242,7 @@ mod jw_capture_tests {
             protocol_type: "wisedu".to_string(),
             raw_source: String::new(),
             captured_periods: Vec::new(),
+            dated_origin: None,
         }
     }
 
@@ -309,6 +331,60 @@ mod jw_capture_tests {
             panic!("期望 Parsed, 实得 Rejected");
         };
         assert_eq!(parsed.table_name, "武船船舶1班课表");
+    }
+
+    /// JwImportActivity.kt:1228-1230 有值条: `sg_asset` 协议带 comboSchedule
+    /// 对象 → 原样取出转字符串回填 combo_schedule_json。
+    #[test]
+    fn build_import_preview_from_capture_extracts_combo_schedule_for_sg_asset() {
+        let mut capture = fake_capture();
+        capture.protocol_type = "sg_asset".to_string();
+        capture.raw_source =
+            r#"{"comboSchedule":{"schemaVersion":1,"config":{}},"other":1}"#.to_string();
+        let outcome = build_import_preview_from_capture(capture);
+        let PreviewOutcome::Parsed(parsed) = outcome else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        let combo: serde_json::Value = serde_json::from_str(&parsed.combo_schedule_json)
+            .expect("combo_schedule_json 须为合法 JSON");
+        assert_eq!(combo["schemaVersion"], 1);
+    }
+
+    /// 回退条: 非 `sg_asset` 协议、非 JSON 源、或 `comboSchedule`
+    /// 缺失/非对象, combo_schedule_json 均须为空串。
+    #[test]
+    fn build_import_preview_from_capture_combo_schedule_blank_outside_sg_asset() {
+        let mut non_sg_asset = fake_capture();
+        non_sg_asset.protocol_type = "wisedu".to_string();
+        non_sg_asset.raw_source = r#"{"comboSchedule":{"schemaVersion":1}}"#.to_string();
+        let PreviewOutcome::Parsed(parsed) = build_import_preview_from_capture(non_sg_asset) else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        assert_eq!(parsed.combo_schedule_json, "", "非 sg_asset 协议不取值");
+
+        let mut not_json = fake_capture();
+        not_json.protocol_type = "sg_asset".to_string();
+        not_json.raw_source = "not json".to_string();
+        let PreviewOutcome::Parsed(parsed) = build_import_preview_from_capture(not_json) else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        assert_eq!(parsed.combo_schedule_json, "", "非 JSON 源回空串");
+
+        let mut missing_key = fake_capture();
+        missing_key.protocol_type = "sg_asset".to_string();
+        missing_key.raw_source = r#"{"other":1}"#.to_string();
+        let PreviewOutcome::Parsed(parsed) = build_import_preview_from_capture(missing_key) else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        assert_eq!(parsed.combo_schedule_json, "", "缺 comboSchedule 键回空串");
+
+        let mut non_object = fake_capture();
+        non_object.protocol_type = "sg_asset".to_string();
+        non_object.raw_source = r#"{"comboSchedule":"not-an-object"}"#.to_string();
+        let PreviewOutcome::Parsed(parsed) = build_import_preview_from_capture(non_object) else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        assert_eq!(parsed.combo_schedule_json, "", "comboSchedule 非对象回空串");
     }
 
     #[test]

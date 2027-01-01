@@ -90,9 +90,13 @@ fn no_response_retries_three_times_then_gives_up_iframe_nav_pending() {
         FrameHostOutcome::Error { result, hint } => {
             assert_eq!(result.status, FrameCaptureStatus::IframeNavPending);
             assert_eq!(result.retry_count, 3);
+            // 基线 onCaptureError(:1259) 对 IFRAME_NAV_PENDING 用固定文案
+            // jw_err_iframe_nav_pending, 不透传重试次数/原始 diagnosticHint
+            // (那条带"(重试 N 次)"的文案只是 FrameCaptureResult 内部产物,
+            // 从未在基线 UI 上出现过)。
             assert_eq!(
                 hint,
-                "课表框架尚未开始加载(重试 3 次), 请等页面完全显示课表后再点导入"
+                resolve_string_locale("jw_err_iframe_nav_pending", "zh-CN")
             );
         }
         other => panic!("重试耗尽应走 onCaptureError, 实际 {other:?}"),
@@ -293,9 +297,13 @@ fn empty_semester_routes_to_deliver_and_session_expired_to_error() {
     r.diagnostic_hint = "检测到登录页/会话过期特征".to_owned();
     match route_capture_result(r, Some("thu"), "https://zhjw.example.edu/", "zh-CN") {
         FrameHostOutcome::Error { hint, .. } => {
+            // 基线 onCaptureError(:1264) 对 SESSION_EXPIRED 恒用
+            // jw_err_session_expired, 不透传原始 diagnosticHint, 也不受
+            // THU/UCAS 覆盖影响(那两条覆盖只对 WRONG_PAGE 生效)。
             assert_eq!(
-                hint, "检测到登录页/会话过期特征",
-                "非 WRONG_PAGE 不做 THU 覆盖"
+                hint,
+                resolve_string_locale("jw_err_session_expired", "zh-CN"),
+                "SESSION_EXPIRED 恒用固定文案, 非 WRONG_PAGE 也不做 THU 覆盖"
             );
         }
         other => panic!("SESSION_EXPIRED 应错误路由, 实际 {other:?}"),
@@ -333,4 +341,89 @@ fn hint_strings_match_baseline_zh_and_en_verbatim() {
         resolve_string_locale("jw_err_ucas_sep_portal", "en"),
         "You are still on the UCAS SEP portal page. After signing in, open Course Selection System from the app list, then import on the timetable page"
     );
+}
+
+#[test]
+fn cross_domain_iframe_blocked_maps_to_err_template_with_hint_substitution() {
+    // 基线 onCaptureError(:1258): CROSS_DOMAIN_IFRAME_BLOCKED →
+    // jw_err_cross_domain_iframe(hint), %1$s 取原始 diagnosticHint。
+    let r = FrameCaptureResult {
+        selected_frame_path: None,
+        html: String::new(),
+        matched_anchors: Vec::new(),
+        course_count: 0,
+        status: FrameCaptureStatus::CrossDomainIframeBlocked,
+        blocked_frames: vec!["(top)>0".to_owned()],
+        retry_count: 0,
+        max_depth_reached: 0,
+        skipped_frames: Vec::new(),
+        diagnostic_hint: "跨域帧: https://other.example.edu/".to_owned(),
+        all_frames: Vec::new(),
+    };
+    match route_capture_result(r, None, "https://jw.example.edu/", "zh-CN") {
+        FrameHostOutcome::Error { hint, .. } => {
+            let expected = resolve_string_locale("jw_err_cross_domain_iframe", "zh-CN").replacen(
+                "%1$s",
+                "跨域帧: https://other.example.edu/",
+                1,
+            );
+            assert_eq!(hint, expected);
+            assert!(hint.contains("跨域帧: https://other.example.edu/"));
+        }
+        other => panic!("CROSS_DOMAIN_IFRAME_BLOCKED 应错误路由, 实际 {other:?}"),
+    }
+}
+
+#[test]
+fn container_empty_after_delay_uses_fixed_template_not_raw_hint() {
+    // 基线 onCaptureError(:1259): CONTAINER_EMPTY_AFTER_DELAY → 固定
+    // jw_err_container_empty_after_delay, 不透传重试次数文案。
+    let r = FrameCaptureResult {
+        selected_frame_path: Some(vec!["(top)".to_owned()]),
+        html: "<html><body><div>容器壳</div></body></html>".to_owned(),
+        matched_anchors: Vec::new(),
+        course_count: 0,
+        status: FrameCaptureStatus::ContainerEmptyAfterDelay,
+        blocked_frames: Vec::new(),
+        retry_count: 3,
+        max_depth_reached: 0,
+        skipped_frames: Vec::new(),
+        diagnostic_hint: "课表容器存在但内容未填充(重试 3 次), 请等待页面完全加载后再点导入"
+            .to_owned(),
+        all_frames: Vec::new(),
+    };
+    match route_capture_result(r, None, "https://jw.example.edu/", "zh-CN") {
+        FrameHostOutcome::Error { hint, .. } => {
+            assert_eq!(
+                hint,
+                resolve_string_locale("jw_err_container_empty_after_delay", "zh-CN")
+            );
+        }
+        other => panic!("CONTAINER_EMPTY_AFTER_DELAY 应错误路由, 实际 {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_status_falls_back_to_jw_parse_empty() {
+    // 基线 onCaptureError(:1265) else 分支 → jw_parse_empty(解析异常/
+    // WebView 无响应等兜底状态, 对位 captureOnce 解析异常/无回调两条)。
+    let r = FrameCaptureResult {
+        selected_frame_path: None,
+        html: String::new(),
+        matched_anchors: Vec::new(),
+        course_count: 0,
+        status: FrameCaptureStatus::Unknown,
+        blocked_frames: Vec::new(),
+        retry_count: 0,
+        max_depth_reached: 0,
+        skipped_frames: Vec::new(),
+        diagnostic_hint: "WebView 未返回响应".to_owned(),
+        all_frames: Vec::new(),
+    };
+    match route_capture_result(r, None, "https://jw.example.edu/", "zh-CN") {
+        FrameHostOutcome::Error { hint, .. } => {
+            assert_eq!(hint, resolve_string_locale("jw_parse_empty", "zh-CN"));
+        }
+        other => panic!("Unknown 应错误路由, 实际 {other:?}"),
+    }
 }

@@ -57,6 +57,30 @@ fn row(node: i32, start: &str, end: &str) -> TimeSlotRow {
     }
 }
 
+/// 删除图标(REMOVE_CIRCLE_OUTLINE_OUTLINED)20dp 槽内 glyph 墨迹包围盒基线
+/// (viewport 24 中 20 见方, 20*20/24, 羽化前的真实轮廓尺寸)。
+const DELETE_ICON_BOUNDS_DP: f32 = 16.67;
+
+/// 图标羽化(icons.rs ICON_AA_FEATHER)在默认 pixels_per_point=1 下, 不透明
+/// 填充边界相对真实轮廓整体内缩的量: 每侧内缩半物理像素, 两侧合计 1 个
+/// 单位; 认不透明边界时需要按这个量折算基线, 不能直接拿羽化前的基线比。
+const AA_OPAQUE_INSET: f32 = 1.0;
+
+/// 只用不透明顶点(alpha>0)求包围盒: 羽化后网格外沿多出的半物理像素透明
+/// 渐变顶点会把 calc_bounds() 的尺寸撑大约 1 个单位, 不能再用来认图标真实
+/// 尺寸; 不透明顶点(填充三角化 + 羽化条带内缘)边界则相对真实轮廓整体内
+/// 缩了同样的量, 按 AA_OPAQUE_INSET 折算后就是与羽化前基线等价、不受
+/// AA 影响的判据。
+fn opaque_bounds(m: &egui::epaint::Mesh) -> egui::Rect {
+    let mut bounds = egui::Rect::NOTHING;
+    for v in &m.vertices {
+        if v.color.a() > 0 {
+            bounds.extend_with(v.pos);
+        }
+    }
+    bounds
+}
+
 /// 帧内绘制实体统计: (行标签数, 删除图标网格数)。
 fn paint_counts(out: &egui::FullOutput) -> (usize, usize) {
     let mut rows = 0;
@@ -74,11 +98,15 @@ fn paint_counts(out: &egui::FullOutput) -> (usize, usize) {
                 }
             }
             Shape::Mesh(m) => {
-                let bounds = m.calc_bounds();
+                let bounds = opaque_bounds(m);
                 // REMOVE_CIRCLE_OUTLINE_OUTLINED: 20dp 图标矩形内 glyph 墨迹
                 // 包围盒 16.67dp(viewport 24 中 20 见方, 20*20/24), 实测
                 // 两行帧唯一 16.67 见方网格即删除钮(RadioButton 圆点 10.5)。
-                if (bounds.width() - 16.67).abs() <= 0.5 && (bounds.height() - 16.67).abs() <= 0.5 {
+                // 认的是羽化后不透明边界, 按 AA_OPAQUE_INSET 内缩量折算回
+                // 同一基线比较, 容差仍为 0.5。
+                if (bounds.width() - (DELETE_ICON_BOUNDS_DP - AA_OPAQUE_INSET)).abs() <= 0.5
+                    && (bounds.height() - (DELETE_ICON_BOUNDS_DP - AA_OPAQUE_INSET)).abs() <= 0.5
+                {
                     deletes += 1;
                 }
             }
@@ -172,8 +200,10 @@ fn click_first_delete(c: &Context, form: &mut EditTableForm, editor: &mut TimeSl
         .iter()
         .find_map(|cl| match &cl.shape {
             Shape::Mesh(m) => {
-                let b = m.calc_bounds();
-                if (b.width() - 16.67).abs() <= 0.5 && (b.height() - 16.67).abs() <= 0.5 {
+                let b = opaque_bounds(m);
+                if (b.width() - (DELETE_ICON_BOUNDS_DP - AA_OPAQUE_INSET)).abs() <= 0.5
+                    && (b.height() - (DELETE_ICON_BOUNDS_DP - AA_OPAQUE_INSET)).abs() <= 0.5
+                {
                     Some(b.center())
                 } else {
                     None

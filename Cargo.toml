@@ -41,6 +41,10 @@ wry = "0.58.2"
 boa_engine = "0.22"
 # sg_asset 桥 NFKC 对位 java.text.Normalizer (基线 JwSgAssetBridge.kt:40, 控制器裁决 2026-12-13: Unicode 官方表纯 Rust)。
 unicode-normalization = "0.1.26"
+# File 行(ImportSheet.kt:262-283/512-520)系统选择文件窗口: Windows 原生 /
+# Linux 默认桌面门户 xdg-desktop-portal, 不开 gtk3 特性(控制器裁决同批次:
+# raw-window-handle 0.6.2/winit 0.30 已锁, 对位 rfd 0.15 系列零冲突)。
+rfd = "0.15"
 
 [profile.release]
 lto = "fat"

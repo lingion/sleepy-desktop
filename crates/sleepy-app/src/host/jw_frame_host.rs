@@ -38,7 +38,17 @@ pub enum FrameHostOutcome {
     RetryScheduled(u64),
 }
 
-/// 基线 :816-841 回调路由, 纯函数可单测。
+/// 基线 :816-841 回调路由 + `JwImportActivity.kt:1256-1269` `onCaptureError`
+/// 文案映射, 纯函数可单测。`FrameHostOutcome::Error::hint` 现在就是最终
+/// 展示文案(非原始 `diagnostic_hint`): 先按 :821-830 做 THU/UCAS 的
+/// WRONG_PAGE 覆盖(覆盖后的值即"已算好的 hint"), 再按 :1258-1268 六态
+/// 映射——CROSS_DOMAIN_IFRAME_BLOCKED 套 `jw_err_cross_domain_iframe`
+/// (`%1$s` = hint)、CONTAINER_EMPTY_AFTER_DELAY/IFRAME_NAV_PENDING/
+/// SESSION_EXPIRED 各自固定文案(不透传 retry_count/原 hint, 与基线
+/// 逐态常量一致)、WRONG_PAGE 为 `hint.ifBlank{ jw_err_wrong_page }`、
+/// 其余(Unknown)落 `jw_parse_empty`。此前版本把原始 `diagnostic_hint`
+/// 原样透传给调用方, 未经这六态映射, 与基线不一致, 本批订正(jw-login-retry
+/// 批次续作任务 4)。
 pub fn route_capture_result(
     result: FrameCaptureResult,
     declared_type: Option<&str>,
@@ -59,7 +69,41 @@ pub fn route_capture_result(
         FrameCaptureStatus::Ok | FrameCaptureStatus::EmptySemester => FrameHostOutcome::Deliver {
             html: result.html.clone(),
         },
-        _ => FrameHostOutcome::Error { result, hint },
+        FrameCaptureStatus::CrossDomainIframeBlocked => {
+            let message = resolve_string_locale("jw_err_cross_domain_iframe", locale)
+                .replacen("%1$s", &hint, 1);
+            FrameHostOutcome::Error {
+                result,
+                hint: message,
+            }
+        }
+        FrameCaptureStatus::ContainerEmptyAfterDelay => FrameHostOutcome::Error {
+            result,
+            hint: resolve_string_locale("jw_err_container_empty_after_delay", locale),
+        },
+        FrameCaptureStatus::IframeNavPending => FrameHostOutcome::Error {
+            result,
+            hint: resolve_string_locale("jw_err_iframe_nav_pending", locale),
+        },
+        FrameCaptureStatus::WrongPage => {
+            let message = if hint.trim().is_empty() {
+                resolve_string_locale("jw_err_wrong_page", locale)
+            } else {
+                hint
+            };
+            FrameHostOutcome::Error {
+                result,
+                hint: message,
+            }
+        }
+        FrameCaptureStatus::SessionExpired => FrameHostOutcome::Error {
+            result,
+            hint: resolve_string_locale("jw_err_session_expired", locale),
+        },
+        FrameCaptureStatus::Unknown => FrameHostOutcome::Error {
+            result,
+            hint: resolve_string_locale("jw_parse_empty", locale),
+        },
     }
 }
 

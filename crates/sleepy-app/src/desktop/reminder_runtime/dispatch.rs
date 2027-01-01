@@ -42,8 +42,8 @@ use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
 
 use super::super::agenda::DailyAgenda;
 use super::super::notify::{
-    agenda_suppressed, before_class_notification, daily_fire_allowed, daily_summary_notification,
-    DesktopNotification, NotificationSink,
+    agenda_suppressed, before_class_notification, daily_fire_allowed,
+    daily_summary_notification_locale, DesktopNotification, NotificationSink,
 };
 use super::super::reminder::AlarmExtras;
 
@@ -102,7 +102,13 @@ pub fn decide_content<S: PrefsStore>(
             }
             // DailyAgendaLoader.kt:24 抑制语义。
             let suppressed = agenda_suppressed(*enabled_table_count, *active_table_count);
-            daily_summary_notification(agenda, suppressed, *is_tomorrow, *notification_date)
+            daily_summary_notification_locale(
+                agenda,
+                suppressed,
+                *is_tomorrow,
+                *notification_date,
+                &prefs.get_language(),
+            )
         }
         DispatchTrigger::BeforeClass {
             extras,

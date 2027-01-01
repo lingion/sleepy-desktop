@@ -270,6 +270,36 @@
       "fixture": "golden"
     },
     {
+      "id": "sg_interaction_dialog",
+      "batch": "jw-sg-asset",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": [
+        "sg_interaction_dialog_alert",
+        "sg_interaction_dialog_prompt",
+        "sg_interaction_dialog_selection"
+      ],
+      "width": 480,
+      "height": 560,
+      "fixture": "golden"
+    },
+    {
+      "id": "about_update_dialog",
+      "batch": "G10-004",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": [
+        "about_update_dialog_available",
+        "about_update_dialog_failed"
+      ],
+      "width": 480,
+      "height": 640,
+      "fixture": "golden",
+      "note": "G10-004 步骤4: 关于页更新弹窗(render::update_dialog), 有新版/检查失败两态, 三主题取样(classic_light/glass_dark/custom_light, 同 settings 组口径); 不提交基线图(baselines/ 下无对应 PNG, 待后续批次真跑渲染生成)。"
+    },
+    {
       "id": "components",
       "batch": "B03",
       "enabled": true,
@@ -302,6 +332,34 @@
       "width": 480,
       "height": 320,
       "fixture": "golden"
+    },
+    {
+      "id": "edit_table_look_scenes",
+      "batch": "feat/edit-table-look",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": [
+        "edit_table_normal",
+        "edit_table_slots_expanded",
+        "edit_table_error",
+        "edit_table_new"
+      ],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "编辑课表页「待执行提示条」批次新增: 普通/节次卡展开/日期错误/新建(无删除键)四态, 直接调用 show_edit_table_form_with_editor 整页绘制入口, 台账三主题(classic_light/glass_dark/custom_light, 对位 settings 组口径)。"
+    },
+    {
+      "id": "schedule_float_card",
+      "batch": "feat/float-card-rest",
+      "enabled": true,
+      "kind": "schedule_float_variant",
+      "layouts": ["single_pane"],
+      "themes": ["classic_light", "classic_dark", "glass_dark"],
+      "variants": ["float_lifted"],
+      "fixture": "golden",
+      "note": "真实网格捕获与中性高斯；清晰浮卡、菜单、顶栏和导航。"
     },
     {
       "id": "schedule_header_variants",
@@ -418,6 +476,26 @@
       "note": "G13H/B06 接线审计: all_tables/course_list/period_tables/schedule_display 原列此组但属 Manage 页签绘制单点(render::manage), 非 Mine>Settings 子页, 移出此组范围; holiday 子页只有 route_seam::holiday_page::paint(&SleepyApp,...) 这一绘制入口, 需要完整 App 状态, 本批金像 harness 不构造 App (bin-only), 未接入, 留作后续修复批。本组 routes 现仅保留 show_general_page/show_appearance_sections/show_reminder_page/show_widget_page/show_about_page/show_backup_page 六个已有的独立绘制入口(crates/sleepy-app/src/render/settings.rs), 画布复用单栏壳尺寸(layouts 字段对此组不再适用, 由 targets.rs settings 分支固定取 single_pane 尺寸)。"
     },
     {
+      "id": "period_page",
+      "batch": "C09g",
+      "enabled": true,
+      "kind": "period_page",
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "period_tables_list",
+        "period_edit",
+        "period_edit_save_preview",
+        "period_edit_delete_confirm",
+        "period_edit_name_dialog",
+        "period_edit_share_sheet"
+      ],
+      "note": "作息表页六个场景: 列表整页(两张作息表, 其中一张正在使用/已绑定课表)、编辑整页(12 节, 含上午/下午/晚上)、保存预览弹窗、删除确认弹窗、复制命名弹窗、分享面板。全部复用已有的独立绘制入口(render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,draw_period_preview_dialog,draw_period_delete_dialog,draw_period_copy_dialog,draw_period_share_sheet}), 画布复用单栏壳尺寸。固定种子夹具在 targets.rs 的 paint_period_page_frame 构造, 不取当前时间。"
+    },
+    {
       "id": "settings_editors",
       "batch": "P1",
       "enabled": false,
@@ -531,6 +609,29 @@
         }
       ],
       "fixture": "golden"
+    },
+    {
+      "id": "conflict_layers",
+      "batch": "G13-conflict",
+      "enabled": true,
+      "kind": "conflict_schedule_variant",
+      "layouts": [
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "variants": [
+        "stack_two",
+        "rail_two",
+        "fold_two",
+        "stack_three_badge",
+        "picker_three_open"
+      ],
+      "fixture": "golden",
+      "note": "冲突叠层第 1-3 步画面固化: 两课叠层(stack/rail/fold) + 三课簇徽标 + 徽标选课弹窗打开态, 固定课程数据, 日期/时间复用 golden_date/golden_now。"
     }
   ]
 }

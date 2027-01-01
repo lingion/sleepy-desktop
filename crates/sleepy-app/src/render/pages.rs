@@ -8,7 +8,7 @@
 
 use crate::render::strings::resolve_string;
 use chrono::{Datelike, NaiveDateTime};
-use egui::{Align2, Color32, FontId, Rect, Sense, Ui, Vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::time_table::time_slots_for;
 
@@ -540,6 +540,11 @@ pub struct SchedulePageEnv {
     /// :87-88), 并把日头高度从 52 改 56(:1835)。isToday 高亮不受本开关限制, 只要
     /// ScheduleDateContext::start_date 非空就生效(:1836-1842 runCatching isDateToday)。
     pub show_date: bool,
+    /// 拖拽置灰目标(CourseTableView.kt:1310-1318/1763): 命中身份的那张
+    /// 网格卡底色/文字一起乘 FLOAT_DRAG_DIM_ALPHA; 冲突簇已在宿主侧排除
+    /// (route_seam/schedule_page.rs)。默认 None = 不置灰 —
+    /// 小组件/截图目标/周视图等入口不设置本字段, 画面与现状逐像素相同。
+    pub drag_dim: Option<crate::screens::schedule::float_drag::DragDimTarget>,
 }
 
 impl Default for SchedulePageEnv {
@@ -560,6 +565,7 @@ impl Default for SchedulePageEnv {
             header_hide_time: false,
             header_time_alignment: "dash",
             show_date: false,
+            drag_dim: None,
         }
     }
 }
@@ -601,6 +607,9 @@ pub struct ScheduleGridSnapshot {
     /// 快照携带灰日集合供浮起 lift 逐卡判灰。
     pub grey_days: Vec<i32>,
     pub cards: Vec<(Course, Rect)>,
+    /// 冲突叠层命中矩形(义务 13 接缝预留, 第 1 步只落数据不接手势; 旧入口
+    /// (conflict=None)恒空, 不改变旧快照消费方行为)。
+    pub conflict_hits: Vec<crate::render::conflict_paint::ConflictHit>,
 }
 
 /// 时间列宽(基线 CourseTableView.kt:343-374 timeW): three_line 走 threeLineWidthDp(全部行,
@@ -704,6 +713,7 @@ pub fn show_schedule_page(
         grey_days,
         dark,
         None,
+        None,
         color_of,
     )
 }
@@ -732,6 +742,7 @@ pub fn show_schedule_page_dated(
     grey_days: &[i32],
     dark: bool,
     date_ctx: Option<&ScheduleDateContext>,
+    conflict: Option<&crate::render::conflict_paint::ConflictPaintConfig>,
     color_of: impl Fn(&Course) -> u32,
 ) -> Option<ScheduleGridSnapshot> {
     if visible_days.is_empty() {
@@ -1127,12 +1138,65 @@ pub fn show_schedule_page_dated(
 
     // 义务 13 接缝: 逐卡命中矩形(本地域, 供宿主长按浮起入口)。
     let mut card_hits: Vec<(Course, Rect)> = Vec::new();
+    let mut conflict_hits: Vec<crate::render::conflict_paint::ConflictHit> = Vec::new();
     for (index, dow) in visible_days.iter().enumerate() {
         let col_x = cols_left + (day_w + gap_w) * index as f32;
         // 修复轮 P1-1: grid_day_lanes 是单日语义(merge_overlapping 不看 day),
         // 每列必须先过滤当日课程再调, 否则跨天同节次课被并簇错成半宽
         // (基线 CourseTableView.kt:2365-2394 按列冲突簇消费)。
         let day_courses: Vec<Course> = courses.iter().filter(|c| c.day == *dow).cloned().collect();
+        if let Some(cfg) = conflict {
+            // 第 1 步: 冲突课改叠层绘制, 不冲突课仍走普通单卡(占满列宽)。
+            let ctx = crate::render::conflict_paint::ConflictColumnCtx {
+                painter,
+                scheme,
+                env,
+                card_style,
+                geometry: &geometry,
+                body_y0,
+                row_h,
+                gap_h,
+                meal_gap_extra: band,
+                col_x,
+                col_w: day_w,
+                palette_dark,
+                is_grey: grey_set.contains(dow),
+                slots: &visible.slots,
+            };
+            let paint = crate::render::conflict_paint::paint_day_conflicts(
+                &ctx,
+                &day_courses,
+                json,
+                cfg,
+                &color_of,
+            );
+            // 修复轮: 不冲突的普通单卡矩形(不论是否退化)都登记进
+            // snapshot.cards, 与旧 grid_day_lanes 分支同口径, 否则普通课
+            // 全点不开也不能长按浮起。
+            for (course, r) in paint.plain_cards {
+                card_hits.push((course, r.translate(-rect.left_top().to_vec2())));
+            }
+            // 第 2 步: 手势层(main.rs feed_float_gestures)对前层/后层卡与普通
+            // 单卡走同一套 snapshot.cards 长按浮起判型(安卓同一 onLongClick 回调);
+            // 标记(Mark)不是真卡, 不进 cards, 只进 conflict_hits 供点击/长按分流。
+            for hit in &paint.conflict_hits {
+                if matches!(
+                    hit.kind,
+                    crate::render::conflict_paint::ConflictHitKind::FrontCard
+                        | crate::render::conflict_paint::ConflictHitKind::BackCard
+                ) {
+                    card_hits.push((
+                        hit.course.clone(),
+                        hit.rect.translate(-rect.left_top().to_vec2()),
+                    ));
+                }
+            }
+            conflict_hits.extend(paint.conflict_hits.into_iter().map(|mut h| {
+                h.rect = h.rect.translate(-rect.left_top().to_vec2());
+                h
+            }));
+            continue;
+        }
         let lanes = crate::screens::schedule::conflict::grid_day_lanes(&day_courses, Some(json));
         for lane in lanes {
             let start_idx = (lane.course.start_node - 1).max(0) as f32;
@@ -1161,6 +1225,7 @@ pub fn show_schedule_page_dated(
                 card_style,
                 grey_set.contains(&lane.course.day),
                 palette_dark,
+                None,
             );
             card_hits.push((
                 lane.course.clone(),
@@ -1191,6 +1256,7 @@ pub fn show_schedule_page_dated(
         gap_h,
         grey_days: grey_days.to_vec(),
         cards: card_hits,
+        conflict_hits,
     })
 }
 
@@ -1201,7 +1267,8 @@ pub fn show_schedule_page_dated(
 /// 有副信息: 课名上半区居中 + 副信息贴底 9×scale maxLines2 fg@highContent;
 /// 灰日 holidayStyle=="strikethrough" → 删除线。
 #[allow(clippy::too_many_arguments)]
-fn paint_course_card(
+/// conflict_paint(簇内课卡复用底色/置灰/拖拽置灰决议)可见性放宽为 crate 内公开。
+pub(crate) fn paint_course_card(
     painter: &egui::Painter,
     scheme: &crate::theme::palette::WakeUpColorScheme,
     card_rect: Rect,
@@ -1211,8 +1278,13 @@ fn paint_course_card(
     style: &ScheduleCardStyle,
     is_grey: bool,
     palette_dark: bool,
+    fold_cut: Option<f32>,
 ) {
-    let bg = Color32::from_rgb(
+    // CourseTableView.kt:1738/1752-1753/2474-2476: fg 必须按原始不透明
+    // 底色判亮度选字色, 灰日/拖拽置灰只降 fill(填充色)的透明度, 不然浅色
+    // 课卡变淡后会被误判成深底而翻成白字。base_bg 永不降透明度, 只用于
+    // 传给 paint_course_card_contents 算 fg; fill 才是 rect_filled 的填色。
+    let base_bg = Color32::from_rgb(
         ((base_argb >> 16) & 0xFF) as u8,
         ((base_argb >> 8) & 0xFF) as u8,
         (base_argb & 0xFF) as u8,
@@ -1220,29 +1292,199 @@ fn paint_course_card(
     // 灰日卡底 alpha inactive(基线 CourseTableView background(effectiveBg),
     // effectiveBg = bg.copy(alpha=inactive)); render-1 只降了文字 alpha,
     // 卡底漏降 — 义务 11 灰日接缝对齐补齐。
-    let bg = if is_grey {
-        crate::render::theme::with_alpha(bg, crate::theme::mode::alpha::INACTIVE)
+    let fill = if is_grey {
+        crate::render::theme::with_alpha(base_bg, crate::theme::mode::alpha::INACTIVE)
     } else {
-        bg
+        base_bg
+    };
+    // 拖拽置灰(CourseTableView.kt:1310-1318/1763): 命中身份的原占位卡
+    // 底色乘 FLOAT_DRAG_DIM_ALPHA; 浮卡自身(float_host::paint_float_card)
+    // 不走这条路径, 恒全亮。
+    let dimmed = env
+        .drag_dim
+        .as_ref()
+        .is_some_and(|target| target.matches(course));
+    let fill = if dimmed {
+        crate::render::theme::multiply_alpha(
+            fill,
+            crate::screens::schedule::float_drag::FLOAT_DRAG_DIM_ALPHA,
+        )
+    } else {
+        fill
     };
     let corner = crate::screens::schedule::grid::course_card_corner_dp(env.scale, env.corner_ratio);
-    painter.rect_filled(card_rect, corner, bg);
+    // 折角裁角(卡折角样式顶卡/拼条成员): 右上角沿折痕 (w-f,0)-(w,f) 真切掉,
+    // 底色改用同一多边形填, 缺角处不再被卡底色覆盖(此前只叠一层翻片装饰色,
+    // 缺角仍是卡色)。描边(叠层卡专属, 本函数从不描边)由调用方按同一多边形
+    // 自行补, 单一真源见 fold_cut_polygon。无 fold_cut 时与此前完全一致。
+    match fold_cut.filter(|f| *f > 0.0) {
+        Some(cut) => {
+            let poly = fold_cut_polygon(card_rect, corner, cut);
+            painter.add(egui::Shape::convex_polygon(poly, fill, Stroke::NONE));
+        }
+        None => {
+            painter.rect_filled(card_rect, corner, fill);
+        }
+    }
     paint_course_card_contents(
         painter,
         scheme,
         card_rect,
         course,
-        bg,
+        base_bg,
         env,
         style,
         is_grey,
         palette_dark,
+        dimmed,
     );
+}
+
+/// 圆心 center、半径 radius 的一段圆弧折线近似(角度制, 0 度指向 +x,
+/// 顺时针为正, 与屏幕 y 向下的坐标系天然吻合)。每段圆弧至少 6 段折线
+/// (折角/虚线圆角的公用取形精度下限), 供 fold_cut_polygon 与
+/// render::conflict_paint 的虚线圆角轮廓共用。
+pub(crate) fn arc_polyline(center: Pos2, radius: f32, from_deg: f32, to_deg: f32) -> Vec<Pos2> {
+    const SEGMENTS: usize = 6;
+    (0..=SEGMENTS)
+        .map(|i| {
+            let t = i as f32 / SEGMENTS as f32;
+            let deg = from_deg + (to_deg - from_deg) * t;
+            let rad = deg.to_radians();
+            center + egui::vec2(radius * rad.cos(), radius * rad.sin())
+        })
+        .collect()
+}
+
+/// 二次贝塞尔折线近似(起点 p0、控制点 ctrl、终点 p1), 至少 6 段折线,
+/// 供折角翻片内凹角(卡 :900-926)复用。
+pub(crate) fn quad_bezier_polyline(p0: Pos2, ctrl: Pos2, p1: Pos2) -> Vec<Pos2> {
+    const SEGMENTS: usize = 6;
+    (0..=SEGMENTS)
+        .map(|i| {
+            let t = i as f32 / SEGMENTS as f32;
+            let u = 1.0 - t;
+            let x = u * u * p0.x + 2.0 * u * t * ctrl.x + t * t * p1.x;
+            let y = u * u * p0.y + 2.0 * u * t * ctrl.y + t * t * p1.y;
+            Pos2::new(x, y)
+        })
+        .collect()
+}
+
+/// 去掉相邻重复点(圆角半径为 0 时 `arc_polyline` 会在同一点上重复落子,
+/// 或裁剪恰落在原有顶点上时产生贴脸重合点), 容差 1e-3。
+fn dedup_adjacent_points(points: Vec<Pos2>) -> Vec<Pos2> {
+    let mut out: Vec<Pos2> = Vec::with_capacity(points.len());
+    for p in points {
+        let too_close = out
+            .last()
+            .map(|last| (*last - p).length() <= 1e-3)
+            .unwrap_or(false);
+        if !too_close {
+            out.push(p);
+        }
+    }
+    // 首尾重合时也去重(闭合多边形不需要重复的首尾点)。
+    if out.len() > 1 && (out[0] - out[out.len() - 1]).length() <= 1e-3 {
+        out.pop();
+    }
+    out
+}
+
+/// 半平面有向距离: `score <= 0` 一侧保留。用于 Sutherland-Hodgman 凸裁剪
+/// 单条边: 折痕所在直线 (right-f,top)-(right,top+f) 的隐式方程
+/// `(x-(right-f)) - (y-top) = 0`, 保留该值 <=0 的一侧(主体), 裁掉右上角。
+fn fold_line_score(p: Pos2, right: f32, top: f32, f: f32) -> f32 {
+    (p.x - (right - f)) - (p.y - top)
+}
+
+/// Sutherland-Hodgman 单半平面裁剪: 保留 `score(p) <= 0` 的顶点, 跨越边界的
+/// 边按线性插值求交点补上, 多边形须已闭合(首尾隐式相连, 不要求重复首尾点)。
+fn clip_polygon_halfplane(points: &[Pos2], score: impl Fn(Pos2) -> f32) -> Vec<Pos2> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let n = points.len();
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..n {
+        let curr = points[i];
+        let prev = points[(i + n - 1) % n];
+        let s_curr = score(curr);
+        let s_prev = score(prev);
+        let curr_in = s_curr <= 0.0;
+        let prev_in = s_prev <= 0.0;
+        if curr_in != prev_in {
+            // 边跨越边界, 按两端有向距离线性插值求交点。
+            let t = s_prev / (s_prev - s_curr);
+            out.push(prev + (curr - prev) * t);
+        }
+        if curr_in {
+            out.push(curr);
+        }
+    }
+    out
+}
+
+/// 右上角真裁角的圆角矩形多边形(折角样式顶卡/拼条成员底色与描边单一
+/// 几何真源, 对位安卓 FoldCutShape——ConflictCard.kt:154-178, 圆角矩形减去
+/// 右上三角): 先按 `arc_polyline` 画出四角都带圆弧的完整圆角矩形(顺序
+/// 左上→右上→右下→左下), 再用半平面(折痕直线 (right-f,top)-(right,top+f),
+/// 保留主体一侧)做一次 Sutherland-Hodgman 凸裁剪, 跨界边补插值交点;
+/// 不再是"圆角矩形 + 直切折线"的拼接近似——圆角大于裁角、或两者之和超过
+/// 矩形宽度时也不会反折。corner 已限制到不超过矩形短边一半, cut 已限制到
+/// 不超过矩形宽高, f 为 0 时裁剪是恒等变换, 直接返回完整圆角矩形。
+pub(crate) fn fold_cut_polygon(rect: Rect, corner: f32, cut: f32) -> Vec<Pos2> {
+    let r = corner
+        .max(0.0)
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0);
+    let f = cut.max(0.0).min(rect.width()).min(rect.height());
+    let mut points = Vec::new();
+    // 左上角弧: 从左边切点(180°)转到顶边切点(270°)。
+    points.extend(arc_polyline(
+        Pos2::new(rect.left() + r, rect.top() + r),
+        r,
+        180.0,
+        270.0,
+    ));
+    // 右上角弧: 从顶边切点(270°)转到右边切点(360°)。
+    points.extend(arc_polyline(
+        Pos2::new(rect.right() - r, rect.top() + r),
+        r,
+        270.0,
+        360.0,
+    ));
+    // 右下角弧: 从右边切点(0°)转到底边切点(90°)。
+    points.extend(arc_polyline(
+        Pos2::new(rect.right() - r, rect.bottom() - r),
+        r,
+        0.0,
+        90.0,
+    ));
+    // 左下角弧: 从底边切点(90°)转到左边切点(180°)。
+    points.extend(arc_polyline(
+        Pos2::new(rect.left() + r, rect.bottom() - r),
+        r,
+        90.0,
+        180.0,
+    ));
+    let points = dedup_adjacent_points(points);
+    if f <= 0.0 {
+        return points;
+    }
+    let right = rect.right();
+    let top = rect.top();
+    let clipped = clip_polygon_halfplane(&points, |p| fold_line_score(p, right, top, f));
+    dedup_adjacent_points(clipped)
 }
 
 /// 卡内文字管线(CourseOverlayCard 文字段): 浮卡(FloatingOccurrenceCard
 /// 复用 CourseOverlayCard)与网格卡共用单点。底色由调用方落形后传入
 /// (浮卡灰日只降底 alpha, 文字基线走 effectiveFg 同网格 — 保持一致)。
+/// dimmed 由调用方显式传入(不在本函数内按 env+course 重新判定): 浮卡
+/// (float_host::paint_float_card)与网格卡共用本函数, 若在此处按身份重判,
+/// 正在被拖拽的浮卡会与它自身的原占位身份同日同节次而被误置灰 —
+/// 浮卡必须恒全亮(基线注释 "浮卡跟手恒全亮"), 故只能由网格调用方显式给值。
 #[allow(clippy::too_many_arguments)]
 pub fn paint_course_card_contents(
     painter: &egui::Painter,
@@ -1254,6 +1496,7 @@ pub fn paint_course_card_contents(
     style: &ScheduleCardStyle,
     is_grey: bool,
     palette_dark: bool,
+    dimmed: bool,
 ) {
     use crate::render::theme::with_alpha;
     use crate::theme::course_color::text_color_on_color;
@@ -1262,6 +1505,15 @@ pub fn paint_course_card_contents(
     let fg = text_color_on_color(bg, palette_dark, scheme.on_surface);
     let fg = if is_grey {
         with_alpha(fg, alpha::INACTIVE)
+    } else {
+        fg
+    };
+    // 拖拽置灰文字(:1763 graphicsLayer alpha 对整卡生效, 文字随底色同乘)。
+    let fg = if dimmed {
+        crate::render::theme::multiply_alpha(
+            fg,
+            crate::screens::schedule::float_drag::FLOAT_DRAG_DIM_ALPHA,
+        )
     } else {
         fg
     };
@@ -2910,9 +3162,27 @@ pub fn render_schedule_topbar(
     let week_label = week_label.to_string();
     let number_label = number_label.to_string();
     let week_description = week_description.to_string();
-    // 控制器 Ruling(progress.md 1215): 基线 historyVisibility.currentState||targetState
-    // 是过渡 latch; 桌面无 Compose 过渡动画, 瞬时挂载/卸载即等效折算, 不改。
-    let history = has_undo || has_redo;
+    // 控制器 Ruling(progress.md 1215 修订): 基线 historyVisibility.currentState||targetState
+    // 是过渡 latch, AnimatedVisibility(enter=sleepyPopupEnter, exit=sleepyPopupExit,
+    // SleepyMotion.kt:49-64) 在挂起/卸载间走 缩放0.8↔1 + 淡入淡出。桌面用
+    // animate_bool_with_time 折算同一条淡入淡出进度(fraction), history_present 用
+    // fraction>0 latch 宽度预算(退场动画期间仍占位), 点击响应则按 tb::history_capsule_interactive
+    // 只看目标态, 退场途中(target=false 但 fraction 未归零)不响应。
+    let history_target = has_undo || has_redo;
+    let history_anim_id = ui.scope_id().with("schedule_history_visibility");
+    let history_fraction = ui
+        .ctx()
+        .animate_bool_with_time(history_anim_id, history_target, 0.22);
+    if history_fraction > 0.0 && history_fraction < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let history = history_fraction > 0.0;
+    let history_interactive = tb::history_capsule_interactive(history_target);
+    // SleepyMotion.kt:49-64 sleepyPopupEnter/Exit: scaleIn/scaleOut 0.8↔1, alpha 跟同一进度。
+    const HISTORY_POPUP_SCALE_START: f32 = 0.8;
+    let history_visual_scale =
+        HISTORY_POPUP_SCALE_START + (1.0 - HISTORY_POPUP_SCALE_START) * history_fraction;
+    let history_alpha = history_fraction;
     let is_on_actual = week == actual_week;
     let _style = crate::glass_host::availability::glass_settings_style(
         ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass,
@@ -3082,18 +3352,31 @@ pub fn render_schedule_topbar(
         x += gap;
         // UndoRedoCapsule(:947-1030): 32dp 两半 + 1x14dp 中缝 α0.6,
         // 整胶囊 controlFill 圆底; 各半按自身快照启用, 禁用图标 α0.38。
-        let half = 32.0 * scale;
+        // sleepyPopupEnter/Exit(SleepyMotion.kt:49-64): 进退场期间整组按 history_visual_scale
+        // 缩放(0.8↔1)、按 history_alpha 淡入淡出; 中心点不变, 只缩尺寸。
+        let half = 32.0 * scale * history_visual_scale;
         let capsule = egui::Rect::from_min_size(
             egui::pos2(x, cy - half / 2.0),
             egui::vec2(half * 2.0 + 1.0 * scale, half),
         );
-        painter.rect_filled(capsule, half / 2.0, control_fill);
+        painter.rect_filled(
+            capsule,
+            half / 2.0,
+            crate::render::theme::with_alpha(
+                control_fill,
+                control_fill.a() as f32 / 255.0 * history_alpha,
+            ),
+        );
         let undo_center = egui::pos2(x + half / 2.0, cy);
         let undo_rect = egui::Rect::from_center_size(undo_center, egui::vec2(half, half));
         let undo_response = ui.interact(
             undo_rect,
             ui.scope_id().with("schedule_undo"),
-            egui::Sense::click(),
+            if history_interactive {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
         );
         undo_response.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -3104,7 +3387,7 @@ pub fn render_schedule_topbar(
         });
         let undo_tint = crate::render::theme::with_alpha(
             scheme.on_surface_variant,
-            if has_undo { 1.0 } else { 0.38 },
+            (if has_undo { 1.0 } else { 0.38 }) * history_alpha,
         );
         crate::render::icons::paint_icon(
             &painter,
@@ -3112,12 +3395,12 @@ pub fn render_schedule_topbar(
             egui::Rect::from_center_size(undo_center, egui::vec2(20.0 * scale, 20.0 * scale)),
             undo_tint,
         );
-        if has_undo && undo_response.clicked() {
+        if history_interactive && has_undo && undo_response.clicked() {
             undo_clicked = true;
         }
         let divider = crate::render::theme::with_alpha(
             scheme.on_surface_variant,
-            crate::theme::mode::alpha::INACTIVE,
+            crate::theme::mode::alpha::INACTIVE * history_alpha,
         );
         painter.rect_filled(
             egui::Rect::from_min_size(
@@ -3132,7 +3415,11 @@ pub fn render_schedule_topbar(
         let redo_response = ui.interact(
             redo_rect,
             ui.scope_id().with("schedule_redo"),
-            egui::Sense::click(),
+            if history_interactive {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
         );
         redo_response.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -3143,7 +3430,7 @@ pub fn render_schedule_topbar(
         });
         let redo_tint = crate::render::theme::with_alpha(
             scheme.on_surface_variant,
-            if has_redo { 1.0 } else { 0.38 },
+            (if has_redo { 1.0 } else { 0.38 }) * history_alpha,
         );
         crate::render::icons::paint_icon(
             &painter,
@@ -3151,7 +3438,7 @@ pub fn render_schedule_topbar(
             egui::Rect::from_center_size(redo_center, egui::vec2(20.0 * scale, 20.0 * scale)),
             redo_tint,
         );
-        if has_redo && redo_response.clicked() {
+        if history_interactive && has_redo && redo_response.clicked() {
             redo_clicked = true;
         }
     }
@@ -3285,7 +3572,13 @@ pub fn render_schedule_topbar(
         cx += action * cscale + gap;
         // Full 标签(:791-799): shapes.medium 12dp 圆角,
         // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
-        let label_w = label_text_w + 28.0 * cscale;
+        // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0),
+        // maxWidth = 中心槽实占宽度 middle*cscale; 按同一上限截断, 保证右侧次周箭头
+        // 始终留在可用宽度内, 不被超长周文案挤出。
+        let label_w_natural = label_text_w + 28.0 * cscale;
+        let center_slot_w = middle * cscale;
+        let label_max_w = tb::week_label_max_width(center_slot_w, action * cscale, gap);
+        let label_w = label_w_natural.min(label_max_w);
         let label_h = label_galley.size().y + 8.0 * cscale;
         let label_rect = egui::Rect::from_min_size(
             egui::pos2(cx, cy - label_h / 2.0),
@@ -3385,5 +3678,230 @@ mod chip_overflow_tests {
     fn exceeds_available_width_overflows() {
         assert!(chip_overflows(60.51, 60.0));
         assert!(chip_overflows(120.0, 60.0));
+    }
+}
+
+#[cfg(test)]
+mod course_card_fg_tests {
+    use super::*;
+    use crate::screens::schedule::float_drag::DragDimTarget;
+    use egui::{Pos2, Shape};
+
+    const LIGHT_YELLOW_ARGB: u32 = 0xFFFF_F59D;
+
+    fn light_course(id: i64) -> Course {
+        Course {
+            id,
+            table_id: 1,
+            course_name: "测试".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: format!("g{id}"),
+            ..Course::default()
+        }
+    }
+
+    /// 渲一张卡, 收集画出的文字 fallback_color(painter.galley 的第三参,
+    /// 对应 TextShape::fallback_color, 即我们传入的 fg/sub_color)。
+    fn painted_text_colors(course: &Course, env: &SchedulePageEnv, is_grey: bool) -> Vec<Color32> {
+        let scheme = crate::theme::palette::light_scheme();
+        let style = ScheduleCardStyle::default();
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 200.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let card_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 60.0));
+            paint_course_card(
+                ui.painter(),
+                &scheme,
+                card_rect,
+                course,
+                LIGHT_YELLOW_ARGB,
+                env,
+                &style,
+                is_grey,
+                false,
+                None,
+            );
+        });
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.fallback_color),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // CourseTableView.kt:1738/1752-1753: 灰日只降底透明度, fg 仍按原始
+    // 不透明底色判亮度 — 浅色课卡(0xFFFFF59D)灰日下文字仍应是深色, 不是白字。
+    #[test]
+    fn grey_day_keeps_dark_text_for_light_course_color() {
+        let course = light_course(1);
+        let env = SchedulePageEnv::default();
+        let colors = painted_text_colors(&course, &env, true);
+        assert!(!colors.is_empty(), "应画出文字");
+        assert!(
+            colors.iter().all(|c| *c != Color32::WHITE),
+            "浅色课卡灰日不应翻成白字: {colors:?}"
+        );
+    }
+
+    // CourseTableView.kt:2474-2476: 拖拽置灰同理, fg 按原始不透明底色判亮度。
+    #[test]
+    fn drag_dimmed_keeps_dark_text_for_light_course_color() {
+        let course = light_course(1);
+        let env = SchedulePageEnv {
+            drag_dim: Some(DragDimTarget {
+                course_id: course.id,
+                day: course.day,
+                start_node: course.start_node,
+                end_node: course.start_node + course.step.max(1) - 1,
+            }),
+            ..SchedulePageEnv::default()
+        };
+        let colors = painted_text_colors(&course, &env, false);
+        assert!(!colors.is_empty(), "应画出文字");
+        assert!(
+            colors.iter().all(|c| *c != Color32::WHITE),
+            "浅色课卡拖拽置灰不应翻成白字: {colors:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod multiply_alpha_tests {
+    use egui::Color32;
+
+    // multiply_alpha 必须等价 Color32::gamma_multiply, 不能先取 r()/g()/b()
+    // (已预乘透明度的字节)再套 from_rgba_unmultiplied 重复相乘。
+    #[test]
+    fn multiply_alpha_matches_gamma_multiply_for_translucent_input() {
+        let translucent = Color32::from_rgba_unmultiplied(0xFF, 0xF5, 0x9D, 0x60);
+        let factor = 0.38_f32;
+        assert_eq!(
+            crate::render::theme::multiply_alpha(translucent, factor),
+            translucent.gamma_multiply(factor)
+        );
+    }
+}
+
+#[cfg(test)]
+mod fold_cut_polygon_tests {
+    use super::fold_cut_polygon;
+    use egui::{Pos2, Rect};
+
+    fn rect() -> Rect {
+        Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(120.0, 80.0))
+    }
+
+    fn has_point_near(points: &[Pos2], target: Pos2, eps: f32) -> bool {
+        points.iter().any(|p| (*p - target).length() <= eps)
+    }
+
+    /// 凸性断言: 相邻边叉积应同号(容许 1e-3 判零), 供多条测试复用。
+    fn assert_convex(points: &[Pos2]) {
+        let n = points.len();
+        assert!(n >= 3, "多边形应至少有三个顶点, 实际点集: {points:?}");
+        let mut sign = 0.0_f32;
+        for i in 0..n {
+            let a = points[i];
+            let b = points[(i + 1) % n];
+            let c = points[(i + 2) % n];
+            let ab = b - a;
+            let bc = c - b;
+            let cross = ab.x * bc.y - ab.y * bc.x;
+            if cross.abs() <= 1e-3 {
+                continue;
+            }
+            if sign == 0.0 {
+                sign = cross.signum();
+            } else {
+                assert!(
+                    cross.signum() == sign,
+                    "顶点 {i} 处叉积符号应与其余顶点一致, 多边形应保持凸, 实际点集: {points:?}"
+                );
+            }
+        }
+    }
+
+    /// 圆角小于裁角时, 折痕两端点 (right-f,top) 与 (right,top+f) 都应是
+    /// 多边形上的真实顶点(来自跨界边的插值交点), 误差 0.01。
+    #[test]
+    fn fold_endpoints_are_on_polygon_when_corner_less_than_cut() {
+        let rect = rect();
+        let corner = 6.0;
+        let cut = 20.0;
+        let poly = fold_cut_polygon(rect, corner, cut);
+        let p1 = Pos2::new(rect.right() - cut, rect.top());
+        let p2 = Pos2::new(rect.right(), rect.top() + cut);
+        assert!(
+            has_point_near(&poly, p1, 0.01),
+            "折痕起点 {p1:?} 应在多边形上, 实际点集: {poly:?}"
+        );
+        assert!(
+            has_point_near(&poly, p2, 0.01),
+            "折痕终点 {p2:?} 应在多边形上, 实际点集: {poly:?}"
+        );
+        assert_convex(&poly);
+    }
+
+    /// corner < cut 但数值更大的一组参数(修复前在此组参数下会反折, 不是
+    /// 凸多边形; 修复后保持凸): 补这一条是因为 corner=6/cut=20 与
+    /// corner=24/cut=6 这两组在修复前的旧算法下本就是凸的, 测不出提交
+    /// 4357f49 修的问题。
+    #[test]
+    fn polygon_stays_convex_for_corner40_cut44() {
+        let rect = rect();
+        let corner = 40.0;
+        let cut = 44.0;
+        assert!(corner + cut <= rect.width());
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert_convex(&poly);
+    }
+
+    /// 圆角大于裁角时, 所有顶点都应满足折痕半平面(不反折), 且都落在原矩形内
+    /// (裁剪只会削去角, 不会越出矩形边界)。
+    #[test]
+    fn all_points_satisfy_halfplane_and_stay_inside_rect_when_corner_exceeds_cut() {
+        let rect = rect();
+        let corner = 24.0;
+        let cut = 6.0;
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert!(poly.len() > 4, "裁角多边形顶点数应远超矩形四角");
+        let right = rect.right();
+        let top = rect.top();
+        for p in &poly {
+            let score = (p.x - (right - cut)) - (p.y - top);
+            assert!(
+                score <= 1e-3,
+                "顶点 {p:?} 应满足折痕半平面(score={score}), 不应反折"
+            );
+            assert!(
+                rect.expand(0.01).contains(*p),
+                "顶点 {p:?} 应落在原矩形内(容差 0.01)"
+            );
+        }
+        assert_convex(&poly);
+    }
+
+    /// 圆角与裁角之和超过矩形宽度时, 多边形仍应保持凸(相邻边叉积同号,
+    /// 容许 1e-3)。
+    #[test]
+    fn polygon_stays_convex_when_corner_plus_cut_exceeds_width() {
+        let rect = rect();
+        let corner = 70.0;
+        let cut = 70.0;
+        assert!(corner + cut > rect.width());
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert!(poly.len() >= 3, "退化输入也应产出至少三点的多边形");
+        assert_convex(&poly);
     }
 }

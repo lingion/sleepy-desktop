@@ -9,8 +9,8 @@ use sleepy_core::format::native_parser::ParseResult;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_jw::pipeline::preview::{
     append_imported_courses, apply_course_import, apply_new_table_import, build_import_preview,
-    create_import_preview, duplicate_table, ImportDecision, NewTableImportRequest,
-    ScheduleImportStore,
+    create_import_preview, duplicate_table, import_new_table, ImportDecision,
+    NewTableImportRequest, ScheduleImportStore,
 };
 
 fn course(name: &str, node: i32, week: i32) -> Course {
@@ -137,6 +137,8 @@ struct MemStore {
     periods: Vec<PeriodTable>,
     next_id: i64,
     undo_captured: usize,
+    in_atomic: bool,
+    require_atomic_name_reads: bool,
 }
 
 impl MemStore {
@@ -163,7 +165,10 @@ impl ScheduleImportStore for MemStore {
             self.periods.clone(),
             self.next_id,
         );
+        let was_in_atomic = self.in_atomic;
+        self.in_atomic = true;
         let result = block(self);
+        self.in_atomic = was_in_atomic;
         if result.is_err() {
             self.tables = snapshot.0;
             self.courses = snapshot.1;
@@ -189,9 +194,11 @@ impl ScheduleImportStore for MemStore {
         self.courses.clone()
     }
     fn get_all_tables(&mut self) -> Vec<TimeTable> {
+        assert!(!self.require_atomic_name_reads || self.in_atomic);
         self.tables.clone()
     }
     fn get_all_period_tables(&mut self) -> Vec<PeriodTable> {
+        assert!(!self.require_atomic_name_reads || self.in_atomic);
         self.periods.clone()
     }
     fn get_period(&mut self, id: i64) -> Option<PeriodTable> {
@@ -263,6 +270,104 @@ fn verified_table(id: i64) -> TimeTable {
         jw_school_source_verified: true,
         ..TimeTable::default()
     }
+}
+
+#[test]
+fn new_import_names_period_before_table_using_current_transaction_names() {
+    // Android b356e2349 ScheduleRepository.kt:282-294 + NewTableImport.kt:27-32:
+    // 作息先写并预留原始 A, 课表再看到新作息。TimeTableUtils.kt:1219-1231
+    // 同时跳过 A2/A(2) 两种历史占用。期望值按该调用顺序推导。
+    for (table_names, period_names, expected_period, expected_table) in [
+        (vec![], vec![], "A2", "A"),
+        (vec!["A"], vec![], "A2", "A3"),
+        (vec![], vec!["A"], "A2", "A3"),
+        (vec!["A"], vec!["A(2)"], "A3", "A4"),
+    ] {
+        let mut store = MemStore::new();
+        store.require_atomic_name_reads = true;
+        store.tables = table_names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| TimeTable {
+                id: i as i64 + 1,
+                name: name.into(),
+                ..TimeTable::default()
+            })
+            .collect();
+        store.periods = period_names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| PeriodTable {
+                id: i as i64 + 1,
+                name: name.into(),
+                ..PeriodTable::default()
+            })
+            .collect();
+        let old_tables = store.tables.clone();
+        let old_periods = store.periods.clone();
+        let id = import_new_table(
+            &mut store,
+            TimeTable {
+                name: "A".into(),
+                ..TimeTable::default()
+            },
+            vec![course("New", 1, 1)],
+            Some(PeriodTable {
+                name: "A".into(),
+                ..PeriodTable::default()
+            }),
+            None,
+            false,
+        )
+        .unwrap();
+        let table = store.get_table(id).unwrap();
+        assert_eq!(table.name, expected_table);
+        let period = store.get_period(table.period_table_id.unwrap()).unwrap();
+        assert_eq!(period.name, expected_period);
+        for old in old_tables {
+            assert_eq!(store.get_table(old.id), Some(old));
+        }
+        for old in old_periods {
+            assert_eq!(store.get_period(old.id), Some(old));
+        }
+    }
+}
+
+#[test]
+fn new_import_with_binding_names_only_the_inserted_table() {
+    // Android NewTableImport.kt:31 在 bindingId 非空时不调用 insertPeriod。
+    let mut store = MemStore::new();
+    store.require_atomic_name_reads = true;
+    store.tables.push(TimeTable {
+        id: 1,
+        name: "A".into(),
+        ..TimeTable::default()
+    });
+    store.periods.push(PeriodTable {
+        id: 7,
+        name: "A2".into(),
+        ..PeriodTable::default()
+    });
+    let original_period = store.periods[0].clone();
+    let id = import_new_table(
+        &mut store,
+        TimeTable {
+            name: "A".into(),
+            ..TimeTable::default()
+        },
+        vec![course("New", 1, 1)],
+        Some(PeriodTable {
+            name: "A3".into(),
+            ..PeriodTable::default()
+        }),
+        Some(7),
+        false,
+    )
+    .unwrap();
+    let table = store.get_table(id).unwrap();
+    assert_eq!(table.name, "A3");
+    assert_eq!(table.period_table_id, Some(7));
+    assert_eq!(store.periods, vec![original_period]);
 }
 
 // ---- verified 清零点一: 备份副本(ScheduleRepository.kt:167) ----

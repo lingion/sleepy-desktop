@@ -181,6 +181,14 @@ impl PollingAlarmPort {
     pub fn pending_len(&self) -> usize {
         self.slots.len()
     }
+
+    /// 所有在途课前精确闹钟槽位里最早的到点 epoch (供
+    /// [`SchedulerLoop::next_due_epoch_ms`] 汇总四条链路最早的一个,
+    /// 批次 8 整改点 4: 提醒最多晚 30 秒的节流不该挡住一个本该立即
+    /// 触发的精确到点)。没有任何在途闹钟时返回 `None`。
+    pub fn earliest_epoch_ms(&self) -> Option<i64> {
+        self.slots.values().map(|(epoch, _)| *epoch).min()
+    }
 }
 
 impl AlarmPort for PollingAlarmPort {
@@ -227,6 +235,23 @@ impl SchedulerLoop {
 
     pub fn pending_before_class_alarms(&self) -> usize {
         self.alarm.pending_len()
+    }
+
+    /// 四条链路 (课前精确闹钟最早一个、每日摘要、明日摘要、00:05 重同步)
+    /// 里最早的下一次到点 epoch, 取四者最小值 (批次 8 整改点 4: 门面
+    /// `tick` 节流不应拖延一个本该立即执行的到点; `recalc_due_targets`
+    /// 从未调用过时三条循环闹钟均为 `None`, 尚未排过课前闹钟时该项也是
+    /// `None`, 全部缺失时本方法返回 `None`, 调用方应退回纯 30 秒节流)。
+    pub fn next_due_epoch_ms(&self) -> Option<i64> {
+        [
+            self.resync_due_epoch_ms,
+            self.daily_due_epoch_ms,
+            self.tomorrow_due_epoch_ms,
+            self.alarm.earliest_epoch_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// 重新武装三条循环闹钟各自的下一触发 epoch (模块文档"重要实现约束"一节)。
@@ -323,7 +348,11 @@ impl SchedulerLoop {
             let reminder_date = NaiveDate::parse_from_str(&extras.reminder_date, "%Y-%m-%d")
                 .unwrap_or(fallback_date);
             let allow_reminder = source.allows_reminder(extras.table_id, reminder_date);
-            let source_labels = notification_source_labels(&reminder_tables, UNKNOWN_TABLE);
+            let unknown_table = crate::render::strings::resolve_string_locale(
+                UNKNOWN_TABLE,
+                &env.prefs().get_language(),
+            );
+            let source_labels = notification_source_labels(&reminder_tables, &unknown_table);
             let source_label = source_labels.get(&extras.table_id).map(|s| s.as_str());
             let trigger = DispatchTrigger::BeforeClass {
                 extras: &extras,

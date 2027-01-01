@@ -42,6 +42,7 @@ fn about_banner_visible_only_with_update_and_dismiss_emits() {
             &mut AboutUpdateUi {
                 update_version: None,
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -69,6 +70,7 @@ fn about_banner_visible_only_with_update_and_dismiss_emits() {
             &mut AboutUpdateUi {
                 update_version: Some("9.9.9".into()),
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -121,6 +123,7 @@ fn about_banner_visible_only_with_update_and_dismiss_emits() {
             &mut AboutUpdateUi {
                 update_version: Some("9.9.9".into()),
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -144,6 +147,7 @@ fn about_banner_visible_only_with_update_and_dismiss_emits() {
             &mut AboutUpdateUi {
                 update_version: Some("9.9.9".into()),
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -168,6 +172,7 @@ fn about_update_check_toggle_off_emits_disabled() {
             &mut AboutUpdateUi {
                 update_version: None,
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -228,6 +233,7 @@ fn about_update_check_toggle_off_emits_disabled() {
             &mut AboutUpdateUi {
                 update_version: None,
                 update_check_enabled: true,
+                checking: false,
             },
         );
     });
@@ -245,6 +251,7 @@ fn about_update_check_toggle_off_emits_disabled() {
     let mut state = AboutUpdateUi {
         update_version: None,
         update_check_enabled: true,
+        checking: false,
     };
     let mut out = c.run_ui(release, |ui| {
         action = show_about_page(ui, &scheme, style(), "版本 1.1.0（构建 10100）", &mut state);

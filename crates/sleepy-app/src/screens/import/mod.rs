@@ -3,10 +3,12 @@
 
 pub mod ai_prompt;
 // app-closeout 义务 4: JwCaptureDump.buildZip + JwDiagnosticSession 逐字移植。
+pub mod dated_rebase;
 pub mod diag_dump;
 pub mod diag_progress;
 pub mod draft_box;
 pub mod entry;
+pub mod format_card;
 pub mod preview_chain;
 pub mod preview_ui;
 pub mod receiver;

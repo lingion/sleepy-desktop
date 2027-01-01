@@ -4,6 +4,7 @@
 pub mod backup_chain;
 pub mod boot_clock;
 pub mod dock_inset;
+pub mod external_open;
 pub mod float_gestures;
 pub mod float_runtime;
 pub mod float_shell;

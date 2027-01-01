@@ -73,6 +73,49 @@ fn grouping_aggregates_every_arrangement_of_one_course_group() {
 }
 
 #[test]
+fn rooms_follow_android_utf16_natural_order_after_trim_and_distinct() {
+    // Android b356e2349 CourseSelectionSheet.kt:85 为 trim/filter/distinct/sorted。
+    // Java String.compareTo 比较 UTF-16 码元: 𠮷 的 D842 小于全角 Ａ 的 FF21;
+    // 同时 A < B < a, A10 < A2, 不能套用组名忽略大小写或数字感知排序。
+    for (rooms, expected) in [
+        (vec!["Ａ101", "𠮷101"], vec!["𠮷101", "Ａ101"]),
+        (vec!["楼Ａ", "楼𠮷"], vec!["楼𠮷", "楼Ａ"]),
+        (
+            vec![" a101 ", "B101", "A101", "a101", "B101", " "],
+            vec!["A101", "B101", "a101"],
+        ),
+        (vec!["B2", "A2", "A10"], vec!["A10", "A2", "B2"]),
+    ] {
+        let courses: Vec<Course> = rooms
+            .iter()
+            .map(|room| course("g1", "Math", "A", room, 1, 1))
+            .collect();
+        let groups = group_courses_for_import_selection(&courses);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].rows.len(), rooms.len());
+        let expected: Vec<String> = expected.into_iter().map(str::to_string).collect();
+        assert_eq!(groups[0].rooms, expected);
+    }
+}
+
+#[test]
+fn group_names_keep_android_case_insensitive_stable_order() {
+    // 同文件 :88 只对组名使用 CASE_INSENSITIVE_ORDER, 等键保留首现顺序。
+    let groups = group_courses_for_import_selection(&[
+        course("g1", "beta", "", "", 1, 1),
+        course("g2", "Alpha", "", "", 1, 1),
+        course("g3", "alpha", "", "", 1, 1),
+    ]);
+    assert_eq!(
+        groups
+            .iter()
+            .map(|g| g.course_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Alpha", "alpha", "beta"]
+    );
+}
+
+#[test]
 fn filter_by_selected_keys_keeps_whole_groups_only() {
     let courses = vec![
         course("g1", "英语", "", "", 1, 1),

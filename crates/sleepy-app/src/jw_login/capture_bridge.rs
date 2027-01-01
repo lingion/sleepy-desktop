@@ -39,6 +39,12 @@ pub struct ParsedCapture {
     /// 已认证抓取到的作息(`WiseduCapture.periods` 透传); 对位安卓
     /// `JwSourcePeriods.resolve` 的 `captured` 参数, 非空时优先于来源声明值。
     pub captured_periods: Vec<(i32, String, String)>,
+    /// jw-shsmu-start-date 批: 仅上海交大医学院"按日期排课"且已通过
+    /// `calendar::shsmu::bind` 绑定第一周日期的抓取才有值(该绑定后的
+    /// JSON 经 `calendar::shsmu::resolve` 算出的开学日期, 已对齐到周一,
+    /// `yyyy-MM-dd`), 普通(未按日期排课)抓取与其余协议一律 `None`——
+    /// 本字段只供下一步(确认页周次平移)消费, 本批不读取。
+    pub dated_origin: Option<String>,
 }
 
 /// 协议判定失败, 或判定出协议后解析失败, 统一用本错误上报 (调用方据此
@@ -95,6 +101,18 @@ pub fn bridge_capture(
         });
     };
     let (courses, attempts) = parse_html_static(&capture.data, &ty)?;
+    // jw-shsmu-start-date 批: 只有 shsmu 且本次抓取已经走过
+    // `calendar::shsmu::bind`(标记仍是 `sleepyShsmuCapture`, 但已带
+    // `semesterStartDate`/`semesterStartBasis`)才算出 dated_origin;
+    // 未按日期排课的普通 shsmu 抓取 `is_dated_capture` 为假, 直接 `None`,
+    // 不借 `resolve` 的参考日兜底(那是解析器自己的职责, 见
+    // `undergrad_clock.rs`, 本字段不复刻)。
+    let dated_origin = (ty == "shsmu"
+        && sleepy_jw::calendar::shsmu::is_dated_capture(&capture.data))
+    .then(|| sleepy_jw::orgjson::strict_object(&capture.data))
+    .flatten()
+    .and_then(|root| sleepy_jw::calendar::shsmu::resolve(&root))
+    .map(|d| d.to_string());
     Ok(ParsedCapture {
         courses,
         attempts,
@@ -104,6 +122,7 @@ pub fn bridge_capture(
         protocol_type: ty,
         raw_source: capture.data.clone(),
         captured_periods: capture.periods.clone(),
+        dated_origin,
     })
 }
 

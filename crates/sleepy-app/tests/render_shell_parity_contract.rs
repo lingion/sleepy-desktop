@@ -1543,13 +1543,16 @@ mod mine_page {
                 .sections
                 .iter()
                 .flat_map(|s| {
-                    s.entries
-                        .iter()
-                        .map(|e| (e.label.clone(), e.detail.clone()))
+                    s.entries.iter().map(|e| {
+                        (
+                            resolve_string(&e.label),
+                            e.detail.as_deref().map(resolve_string),
+                        )
+                    })
                 })
                 .chain(std::iter::once((
-                    view.about.label.clone(),
-                    view.about.detail.clone(),
+                    resolve_string(&view.about.label),
+                    view.about.detail.as_deref().map(resolve_string),
                 )))
                 .collect();
             assert_eq!(entries.len(), 8, "{style:?} 八个入口: {entries:?}");
@@ -1618,8 +1621,8 @@ mod mine_page {
         });
         view.sections
             .iter()
-            .flat_map(|s| s.entries.iter().map(|e| e.label.clone()))
-            .chain(std::iter::once(view.about.label.clone()))
+            .flat_map(|s| s.entries.iter().map(|e| resolve_string(&e.label)))
+            .chain(std::iter::once(resolve_string(&view.about.label)))
             .collect()
     }
 
@@ -1791,7 +1794,7 @@ mod mine_page {
             let draw = |title: &str, detail: Option<&str>, leading: Option<&Icon>| {
                 run_in_pane(single_pane(), |ui| {
                     let _ = show_settings_list_row(
-                        ui, &scheme, style, title, None, detail, true, false, false, leading,
+                        ui, &scheme, style, title, None, detail, true, false, false, leading, None,
                     );
                 })
             };
@@ -1891,6 +1894,7 @@ mod mine_page {
                         false,
                         true,
                         Some(&ic::INFO_OUTLINED),
+                        None,
                     );
                 })
             };
@@ -2190,6 +2194,7 @@ mod mine_page {
                 &mut AboutUpdateUi {
                     update_version: None,
                     update_check_enabled: true,
+                    checking: false,
                 },
             );
             content_right = ui.min_rect().max.x;

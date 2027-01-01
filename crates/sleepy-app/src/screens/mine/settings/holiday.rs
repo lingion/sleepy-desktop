@@ -33,8 +33,9 @@ use sleepy_core::prefs::holiday::{
     TYPE_TRANSFER_WORKDAY,
 };
 
+use crate::render::strings::resolve_string;
 use crate::screens::mine::settings::reminder::short_date_slash;
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::current_day_name;
 
 pub const MIN_YEAR: i32 = 2005;
 pub const MAX_YEAR: i32 = 2049;
@@ -237,17 +238,17 @@ pub fn dropdown_candidates(workday_dates: &[NaiveDate]) -> Vec<DropdownOption> {
             label: format!(
                 "{} ({})",
                 short_date_slash(d),
-                localized_day(d.weekday().number_from_monday() as i32, &DAY_NAMES)
+                current_day_name(d.weekday().number_from_monday() as i32)
             ),
         })
         .collect();
     options.push(DropdownOption {
         id: "none".into(),
-        label: "无".into(),
+        label: resolve_string("holiday_makeup_unset"),
     });
     options.push(DropdownOption {
         id: "other".into(),
-        label: "其他日期…".into(),
+        label: resolve_string("holiday_transfer_pick_other"),
     });
     options
 }
@@ -297,10 +298,7 @@ pub fn build_orphan_rows(orphans: &[HolidayTransferEntry]) -> Vec<OrphanRow> {
                 "{} → {} ({})",
                 short_date_slash(entry.source_date),
                 short_date_slash(entry.target_date),
-                localized_day(
-                    entry.target_date.weekday().number_from_monday() as i32,
-                    &DAY_NAMES
-                )
+                current_day_name(entry.target_date.weekday().number_from_monday() as i32)
             ),
         })
         .collect()

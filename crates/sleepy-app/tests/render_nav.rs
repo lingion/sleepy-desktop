@@ -298,7 +298,18 @@ mod rail_combined_fix {
             );
             assert!(slot.expand(0.01).contains_rect(b), "图标落在 22dp 槽内");
             assert!(
-                mesh.vertices.iter().all(|v| v.color == tint),
+                {
+                    let mut has_opaque = false;
+                    let ok = mesh.vertices.iter().all(|v| {
+                        if v.color.a() == 0 {
+                            true
+                        } else {
+                            has_opaque = true;
+                            v.color == tint
+                        }
+                    });
+                    has_opaque && ok
+                },
                 "tint onPrimaryContainer 单色"
             );
         }

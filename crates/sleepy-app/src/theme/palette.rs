@@ -569,6 +569,7 @@ pub const CUSTOM_KEY_PREFIX: &str = "custom:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemePreset {
     pub key: &'static str,
+    /// 显示名资源键；绘制时解析，主题实例不缓存已翻译文字。
     pub name: &'static str,
     pub light: WakeUpColorScheme,
     pub dark: WakeUpColorScheme,
@@ -577,7 +578,7 @@ pub struct ThemePreset {
 pub fn default_preset() -> ThemePreset {
     ThemePreset {
         key: KEY_DEFAULT,
-        name: "淡紫",
+        name: "theme_name_default",
         light: light_scheme(),
         dark: dark_scheme(),
     }
@@ -586,7 +587,7 @@ pub fn default_preset() -> ThemePreset {
 pub fn spring_preset() -> ThemePreset {
     ThemePreset {
         key: KEY_SPRING,
-        name: "春绿",
+        name: "theme_name_spring",
         light: spring_light(),
         dark: spring_dark(),
     }
@@ -595,7 +596,7 @@ pub fn spring_preset() -> ThemePreset {
 pub fn ocean_preset() -> ThemePreset {
     ThemePreset {
         key: KEY_OCEAN,
-        name: "海蓝",
+        name: "theme_name_ocean",
         light: ocean_light(),
         dark: ocean_dark(),
     }
@@ -604,7 +605,7 @@ pub fn ocean_preset() -> ThemePreset {
 pub fn peach_preset() -> ThemePreset {
     ThemePreset {
         key: KEY_PEACH,
-        name: "蜜桃粉",
+        name: "theme_name_peach",
         light: peach_light(),
         dark: peach_dark(),
     }
@@ -613,7 +614,7 @@ pub fn peach_preset() -> ThemePreset {
 pub fn slate_preset() -> ThemePreset {
     ThemePreset {
         key: KEY_SLATE,
-        name: "石板灰",
+        name: "theme_name_slate",
         light: slate_light(),
         dark: slate_dark(),
     }

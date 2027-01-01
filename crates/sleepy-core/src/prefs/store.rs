@@ -13,6 +13,7 @@ use super::keys::*;
 use chrono::NaiveDate;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -62,6 +63,15 @@ struct FileDoc {
 pub struct JsonFilePrefs {
     entries: IndexMap<String, PrefValue>,
     path: Option<PathBuf>,
+    /// 自上次成功写入(或打开)以来是否发生过可能改动内容的操作。
+    /// put_*/remove/clear/entries_mut 置位; persist/persist_if_changed 成功后清位。
+    /// 只是挡在序列化之前的便宜哨兵, 真正"是否改变"由 persist_if_changed 内的
+    /// 内容比较兜底, 两者都不做校验会把 mutable borrow 误判为改动——可接受,
+    /// 因为 entries_mut 的调用点本就意味着调用方打算写。
+    dirty: Cell<bool>,
+    /// 上次成功写入磁盘(或打开时读到)的序列化文本, 用于 persist_if_changed
+    /// 的内容比较; None 表示文件当时不存在或还从未写过。
+    last_text: RefCell<Option<String>>,
 }
 
 impl JsonFilePrefs {
@@ -70,6 +80,8 @@ impl JsonFilePrefs {
         Self {
             entries: IndexMap::new(),
             path: None,
+            dirty: Cell::new(false),
+            last_text: RefCell::new(None),
         }
     }
 
@@ -78,28 +90,103 @@ impl JsonFilePrefs {
     /// 坏 JSON→空同哲学); 仅真实 IO 错误 (权限等) 返回 Err。
     pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        let entries = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str::<FileDoc>(&text)
-                .map(|doc| doc.entries)
-                .unwrap_or_default(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexMap::new(),
+        let (entries, last_text) = match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let entries = serde_json::from_str::<FileDoc>(&text)
+                    .map(|doc| doc.entries)
+                    .unwrap_or_default();
+                (entries, Some(text))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (IndexMap::new(), None),
             Err(e) => return Err(e),
         };
         Ok(Self {
             entries,
             path: Some(path),
+            dirty: Cell::new(false),
+            last_text: RefCell::new(last_text),
         })
     }
 
-    /// 显式落盘 (对齐 SharedPreferences apply/commit 的持久化点; 纯内存实例为空操作)。
-    pub fn persist(&self) -> std::io::Result<()> {
-        if let Some(path) = &self.path {
-            let doc = FileDoc {
-                entries: self.entries.clone(),
-            };
-            let text = serde_json::to_string(&doc).map_err(std::io::Error::other)?;
-            std::fs::write(path, text)?;
+    /// 重读磁盘内容, 丢弃内存态、dirty 标记与内容基线
+    /// (备份恢复链在同一主文件路径外部改写后的对齐点: 外部写已经落盘,
+    /// 这里只是让本实例追上去, 避免随后一次"无改动"的 persist_if_changed
+    /// 误把陈旧内存态判成"没变"而放过, 也避免后续一次真实改动的落盘
+    /// 从陈旧基线算起把刚恢复的内容覆盖掉)。纯内存实例为空操作。
+    pub fn reload(&mut self) -> std::io::Result<()> {
+        let Some(path) = self.path.clone() else {
+            return Ok(());
+        };
+        let reopened = Self::open(path)?;
+        self.entries = reopened.entries;
+        self.dirty.set(false);
+        *self.last_text.borrow_mut() = reopened.last_text.into_inner();
+        Ok(())
+    }
+
+    /// 是否存在尚未写盘的改动 (帧末调用前的便宜哨兵, 零序列化)。
+    pub fn has_pending_changes(&self) -> bool {
+        self.dirty.get()
+    }
+
+    fn serialize(&self) -> std::io::Result<String> {
+        let doc = FileDoc {
+            entries: self.entries.clone(),
+        };
+        serde_json::to_string(&doc).map_err(std::io::Error::other)
+    }
+
+    /// 先写同目录临时文件再原子改名替换, 中途崩溃不留半个文件。
+    fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
         }
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("prefs.json");
+        let tmp_path = dir.join(format!(".{file_name}.tmp-{}", std::process::id()));
+        std::fs::write(&tmp_path, text)?;
+        std::fs::rename(&tmp_path, path)?;
+        Ok(())
+    }
+
+    /// 显式落盘 (对齐 SharedPreferences apply/commit 的持久化点; 纯内存实例为空操作)。
+    /// 无条件写 (走 write_atomic 同一条路径), 成功后清 dirty 并刷新内容基线;
+    /// 写失败保留 dirty, 下次 persist/persist_if_changed 仍会重试。
+    pub fn persist(&self) -> std::io::Result<()> {
+        let Some(path) = self.path.as_ref() else {
+            return Ok(());
+        };
+        let text = self.serialize()?;
+        Self::write_atomic(path, &text)?;
+        self.dirty.set(false);
+        *self.last_text.borrow_mut() = Some(text);
+        Ok(())
+    }
+
+    /// 有改动才写: dirty 为假时零序列化直接返回; dirty 为真时序列化后再与
+    /// 上次写入/打开时的内容比较, 字节相同同样不动磁盘(只清 dirty)。
+    /// 写失败保留 dirty 与旧内容基线, 下次再试。
+    pub fn persist_if_changed(&self) -> std::io::Result<()> {
+        let Some(path) = self.path.as_ref() else {
+            return Ok(());
+        };
+        if !self.dirty.get() {
+            return Ok(());
+        }
+        let text = self.serialize()?;
+        if self.last_text.borrow().as_deref() == Some(text.as_str()) {
+            self.dirty.set(false);
+            return Ok(());
+        }
+        Self::write_atomic(path, &text)?;
+        self.dirty.set(false);
+        *self.last_text.borrow_mut() = Some(text);
         Ok(())
     }
 
@@ -130,6 +217,10 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn entries_mut(&mut self) -> &mut IndexMap<String, PrefValue> {
+        // 直接拿裸 map 可变借用的调用点本就是为了改内容(迁移/恢复链等),
+        // 保守置脏: 多一次 persist_if_changed 的内容比较代价很小,
+        // 但漏置脏会让改动悄悄不落盘。
+        self.dirty.set(true);
         &mut self.entries
     }
 
@@ -179,28 +270,34 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn put_bool(&mut self, key: &str, value: bool) {
+        self.dirty.set(true);
         self.entries.insert(key.to_string(), PrefValue::bool(value));
     }
 
     fn put_int(&mut self, key: &str, value: i32) {
+        self.dirty.set(true);
         self.entries.insert(key.to_string(), PrefValue::int(value));
     }
 
     fn put_long(&mut self, key: &str, value: i64) {
+        self.dirty.set(true);
         self.entries.insert(key.to_string(), PrefValue::long(value));
     }
 
     fn put_float(&mut self, key: &str, value: f32) {
+        self.dirty.set(true);
         self.entries
             .insert(key.to_string(), PrefValue::float(value));
     }
 
     fn put_string(&mut self, key: &str, value: &str) {
+        self.dirty.set(true);
         self.entries
             .insert(key.to_string(), PrefValue::string(value));
     }
 
     fn put_string_set(&mut self, key: &str, values: &[&str]) {
+        self.dirty.set(true);
         self.entries.insert(
             key.to_string(),
             PrefValue::string_set(values.iter().copied()),
@@ -208,10 +305,12 @@ impl PrefsStore for JsonFilePrefs {
     }
 
     fn remove(&mut self, key: &str) {
+        self.dirty.set(true);
         self.entries.shift_remove(key);
     }
 
     fn clear(&mut self) {
+        self.dirty.set(true);
         self.entries.clear();
     }
 }

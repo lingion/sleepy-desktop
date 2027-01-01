@@ -601,15 +601,22 @@ pub fn triangulate(polys: &[Vec<Pos2>], evenodd: bool) -> Vec<[Pos2; 3]> {
     tris
 }
 
-/// 路径级三角化缓存(视口坐标, 与绘制尺寸/tint 无关)。键 = path d 指针
-/// ('static 字面量地址稳定) + 填充规则; 资源库路径总数有限(约 250 条)。
-type TriCache = std::collections::HashMap<(usize, bool), Arc<Vec<[Pos2; 3]>>>;
-static TRI_CACHE: std::sync::OnceLock<std::sync::Mutex<TriCache>> = std::sync::OnceLock::new();
+/// 路径几何缓存(视口坐标, 与绘制尺寸/tint 无关): 三角化结果 + 清洗后的
+/// 子路径多边形环(供抗锯齿羽化边缘复用, 避免每帧重新解析/清洗)。
+/// 键 = path d 指针('static 字面量地址稳定) + 填充规则;
+/// 资源库路径总数有限(约 250 条)。
+/// 路径几何缓存(视口坐标, 与绘制尺寸/pixels_per_point 无关): 仅做一次
+/// parse_path + 清洗, 供下面按缩放量缓存的三角化/羽化几何复用, 避免每帧
+/// 重新解析路径字符串。
+struct BasePaths {
+    polys: Vec<Vec<Pos2>>,
+}
+type BaseCache = std::collections::HashMap<usize, Arc<BasePaths>>;
+static BASE_CACHE: std::sync::OnceLock<std::sync::Mutex<BaseCache>> = std::sync::OnceLock::new();
 
-fn path_triangles(path: &IconPath) -> Arc<Vec<[Pos2; 3]>> {
-    let evenodd = path.fill_rule == "evenodd";
-    let key = (path.d.as_ptr() as usize, evenodd);
-    let cache = TRI_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+fn base_paths(path: &IconPath) -> Arc<BasePaths> {
+    let key = path.d.as_ptr() as usize;
+    let cache = BASE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(hit) = guard.get(&key) {
         return hit.clone();
@@ -618,7 +625,6 @@ fn path_triangles(path: &IconPath) -> Arc<Vec<[Pos2; 3]>> {
     let polys: Vec<Vec<Pos2>> = subs
         .iter()
         .map(|s| {
-            // 去重复尾点与相邻重复点, 过短段丢弃。
             let mut pts = s.points.clone();
             pts.dedup_by(|a, b| (*a - *b).length() < 1e-6);
             while pts.len() > 1 && (pts[0] - *pts.last().unwrap()).length() < 1e-6 {
@@ -628,15 +634,283 @@ fn path_triangles(path: &IconPath) -> Arc<Vec<[Pos2; 3]>> {
         })
         .filter(|p| p.len() >= 3 && signed_area(p).abs() > 1e-9)
         .collect();
-    let tris = Arc::new(triangulate(&polys, evenodd));
-    guard.insert(key, tris.clone());
-    tris
+    let base = Arc::new(BasePaths { polys });
+    guard.insert(key, base.clone());
+    base
 }
 
-/// 图标 → 单色 Mesh。viewport → rect 等比缩放(短边适配, 居中),
-/// fill-rule 按路径属性, alpha 按路径不透明度乘 tint。
-pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
+// ==================== 抗锯齿羽化边缘 ====================
+//
+// 手工网格(Shape::Mesh)绕过 epaint tessellate_shape 的 feathering, 边缘因此
+// 没有半透明渐变, 放大后呈锯齿多边形(资源批证据: 线上截图像素只有前景/底
+// 色两种)。本节在每条子路径轮廓(含孔洞轮廓)沿法线做"内缩半物理像素 +
+// 外扩半物理像素"的羽化条带, 做法借鉴 epaint 0.38 tessellator.rs 的
+// fill_closed_path, 但改为显式内外缘双顶点(而非单侧 UV 渐变), 以配合扫描
+// 线三角化(nonzero/evenodd, 可嵌套孔洞)的填充规则。
+//
+// 条带内侧顶点(= 填充边界, 不透明)相对真实几何轮廓内缩 ICON_AA_FEATHER/2
+// 个物理像素, 外侧顶点(= 透明)外扩同样距离, 使真实轮廓正好落在渐变带中
+// 线上, 与 epaint/安卓矢量渲染的抗锯齿基线一致(不会让图标整体变粗)。
+// 内缩量以"物理像素"为单位折算进视口坐标(除以 绘制缩放 × pixels_per_point
+// 的乘积), 因此三角化/羽化几何按该乘积量化缓存, 见下方 ScaledGeometry。
+//
+// 外扩方向(哪一侧透明)不能只按环绕向一次性假定: 孔洞轮廓的几何绕向在
+// "材质侧"与"空洞侧"的对应关系与外轮廓相反, 且某些轮廓整条都被另一条子
+// 路径盖住(埋在图形内部), 根本不该画渐变带(否则半透明 tint 会在埋没区
+// 内部产生双重叠加变深)。因此改为: 取环上最长的一条边, 在其两个端点的
+// 羽化法线均值方向上, 从边中点向两侧各探测半个物理像素, 按填充测试结果
+// 定符号; 两侧结果相同(都在填充区内或都不在, 含轮廓被其他子路径整体
+// 遮盖的情形)时判定该轮廓方向不确定, 跳过内缩与羽化, 只用原始轮廓参与
+// 三角化。
+
+const ICON_AA_FEATHER: f32 = 1.0;
+const ICON_AA_MAX_MITER: f32 = 2.0;
+
+fn safe_normalize(v: Vec2) -> Vec2 {
+    let len = v.length();
+    if len > 1e-9 {
+        v / len
+    } else {
+        Vec2::ZERO
+    }
+}
+
+/// 环上每个顶点的斜接法线(与 epaint add_line_loop 等价, 限幅防尖角爆
+/// 长)。方向未经孔洞/遮盖校正, 由 `ring_orientation` 统一定符号。
+fn feather_normals(poly: &[Pos2]) -> Vec<Vec2> {
+    let n = poly.len();
+    if n < 3 {
+        return vec![Vec2::ZERO; n];
+    }
+    let cw = signed_area(poly) >= 0.0;
+    let pts: Vec<Pos2> = if cw {
+        poly.to_vec()
+    } else {
+        poly.iter().rev().copied().collect()
+    };
+    let mut n0 = safe_normalize((pts[0] - pts[n - 1]).rot90());
+    let mut normals = vec![Vec2::ZERO; n];
+    for i in 0..n {
+        let next_i = (i + 1) % n;
+        let mut n1 = safe_normalize((pts[next_i] - pts[i]).rot90());
+        if n0 == Vec2::ZERO {
+            n0 = n1;
+        } else if n1 == Vec2::ZERO {
+            n1 = n0;
+        }
+        let normal = (n0 + n1) * 0.5;
+        let length_sq = normal.length_sq();
+        let miter = if length_sq > 1e-6 {
+            normal / length_sq
+        } else {
+            n1
+        };
+        let miter_len = miter.length();
+        let miter = if miter_len > ICON_AA_MAX_MITER {
+            miter * (ICON_AA_MAX_MITER / miter_len)
+        } else {
+            miter
+        };
+        normals[i] = miter;
+        n0 = n1;
+    }
+    if cw {
+        normals
+    } else {
+        normals.into_iter().rev().collect()
+    }
+}
+
+/// 射线法绕数测试(与 triangulate 的填充规则口径一致), 判断一点是否落在
+/// 给定多边形组的填充区域内。
+fn point_in_polys(pt: Pos2, polys: &[Vec<Pos2>], evenodd: bool) -> bool {
+    let mut winding = 0i32;
+    let mut parity = false;
+    for poly in polys {
+        let n = poly.len();
+        if n < 3 {
+            continue;
+        }
+        for i in 0..n {
+            let p = poly[i];
+            let q = poly[(i + 1) % n];
+            if (p.y > pt.y) != (q.y > pt.y) {
+                let x_at = p.x + (q.x - p.x) * (pt.y - p.y) / (q.y - p.y);
+                if x_at > pt.x {
+                    if evenodd {
+                        parity = !parity;
+                    } else {
+                        winding += if q.y > p.y { 1 } else { -1 };
+                    }
+                }
+            }
+        }
+    }
+    if evenodd {
+        parity
+    } else {
+        winding != 0
+    }
+}
+
+/// 在环上最长的一条边的中点, 沿该边两端点羽化法线均值(未定符号)方向
+/// 两侧各探测 `probe_dist` 距离, 用填充测试确定该环的外扩方向。
+/// 返回 Some(1.0)/Some(-1.0) 为确定符号(乘到 `normals` 上即得"指向透明
+/// 侧"的法线); 两侧探测结果相同(都在填充区内或都不在, 含轮廓被其他子
+/// 路径整体遮盖的情形)时返回 None, 调用方应放弃该环的内缩与羽化。
+fn ring_orientation(
+    poly: &[Pos2],
+    normals: &[Vec2],
+    all_polys: &[Vec<Pos2>],
+    evenodd: bool,
+    probe_dist: f32,
+) -> Option<f32> {
+    let n = poly.len();
+    if n < 3 || normals.len() != n || probe_dist <= 0.0 {
+        return None;
+    }
+    let mut best_i = 0usize;
+    let mut best_len_sq = -1.0f32;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let len_sq = (poly[j] - poly[i]).length_sq();
+        if len_sq > best_len_sq {
+            best_len_sq = len_sq;
+            best_i = i;
+        }
+    }
+    let j = (best_i + 1) % n;
+    let normal = safe_normalize(normals[best_i] + normals[j]);
+    if normal == Vec2::ZERO {
+        return None;
+    }
+    let mid = Pos2::new(
+        (poly[best_i].x + poly[j].x) * 0.5,
+        (poly[best_i].y + poly[j].y) * 0.5,
+    );
+    let plus_in = point_in_polys(mid + normal * probe_dist, all_polys, evenodd);
+    let minus_in = point_in_polys(mid - normal * probe_dist, all_polys, evenodd);
+    match (plus_in, minus_in) {
+        (false, true) => Some(1.0),
+        (true, false) => Some(-1.0),
+        _ => None,
+    }
+}
+
+/// 单条子路径在某个缩放量下算出的最终几何: 参与三角化的多边形(方向确定
+/// 的环已内缩半个物理像素, 方向不确定的环原样保留), 以及(若方向确定)
+/// 该环的羽化条带外缘顶点(内缘 = `fill_poly` 本身)。
+struct RingGeometry {
+    fill_poly: Vec<Pos2>,
+    outer: Option<Vec<Pos2>>,
+}
+
+/// 某个量化缩放量下的完整路径几何: 三角化结果 + 各环的羽化条带。
+struct ScaledGeometry {
+    tris: Vec<[Pos2; 3]>,
+    rings: Vec<RingGeometry>,
+}
+type ScaledCache = std::collections::HashMap<(usize, bool, i32), Arc<ScaledGeometry>>;
+static SCALED_CACHE: std::sync::OnceLock<std::sync::Mutex<ScaledCache>> =
+    std::sync::OnceLock::new();
+/// 资源库路径总数有限(约 250 条), 但内缩量随绘制尺寸/pixels_per_point
+/// 连续变化, 按量化缩放值做键仍可能产生远多于路径数的条目(同一图标在
+/// 不同分辨率/缩放下重复绘制); 设上限防止无界增长, 超限时整体清空重建
+/// (简单驱逐策略, 换取命中率与实现复杂度的折中)。
+const SCALED_CACHE_CAP: usize = 4096;
+
+/// 量化"绘制缩放 × pixels_per_point"的乘积(即 1 个视口单位对应多少物理
+/// 像素), 作为缓存键的一部分; 1/256 精度足以让同一视觉尺寸复用缓存。
+fn quantize_scale(effective_scale: f32) -> i32 {
+    (effective_scale.max(1e-6) * 256.0).round() as i32
+}
+
+fn scaled_geometry(path: &IconPath, effective_scale: f32) -> Arc<ScaledGeometry> {
+    let evenodd = path.fill_rule == "evenodd";
+    let key = (
+        path.d.as_ptr() as usize,
+        evenodd,
+        quantize_scale(effective_scale),
+    );
+    let cache =
+        SCALED_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = guard.get(&key) {
+        return hit.clone();
+    }
+    if guard.len() >= SCALED_CACHE_CAP {
+        guard.clear();
+    }
+
+    let base = base_paths(path);
+    // ICON_AA_FEATHER 个物理像素的一半, 折算进视口坐标。
+    let viewport_half = (ICON_AA_FEATHER * 0.5) / effective_scale.max(1e-6);
+
+    let mut fill_polys: Vec<Vec<Pos2>> = Vec::with_capacity(base.polys.len());
+    let mut rings: Vec<RingGeometry> = Vec::with_capacity(base.polys.len());
+    for poly in &base.polys {
+        let normals = feather_normals(poly);
+        match ring_orientation(poly, &normals, &base.polys, evenodd, viewport_half) {
+            Some(sign) => {
+                let inset: Vec<Pos2> = poly
+                    .iter()
+                    .zip(normals.iter())
+                    .map(|(p, nrm)| *p - *nrm * (sign * viewport_half))
+                    .collect();
+                let outset: Vec<Pos2> = poly
+                    .iter()
+                    .zip(normals.iter())
+                    .map(|(p, nrm)| *p + *nrm * (sign * viewport_half))
+                    .collect();
+                fill_polys.push(inset.clone());
+                rings.push(RingGeometry {
+                    fill_poly: inset,
+                    outer: Some(outset),
+                });
+            }
+            None => {
+                fill_polys.push(poly.clone());
+                rings.push(RingGeometry {
+                    fill_poly: poly.clone(),
+                    outer: None,
+                });
+            }
+        }
+    }
+
+    let tris = triangulate(&fill_polys, evenodd);
+    let geometry = Arc::new(ScaledGeometry { tris, rings });
+    guard.insert(key, geometry.clone());
+    geometry
+}
+
+fn append_ring_mesh(mesh: &mut Mesh, inner: &[Pos2], outer: &[Pos2], color: Color32) {
+    let n = inner.len();
+    if n < 3 || outer.len() != n {
+        return;
+    }
+    let base = mesh.vertices.len() as u32;
+    for i in 0..n {
+        mesh.colored_vertex(inner[i], color);
+        mesh.colored_vertex(outer[i], Color32::TRANSPARENT);
+    }
+    for i1 in 0..n {
+        let i0 = if i1 == 0 { n - 1 } else { i1 - 1 };
+        let inner0 = base + (i0 as u32) * 2;
+        let outer0 = inner0 + 1;
+        let inner1 = base + (i1 as u32) * 2;
+        let outer1 = inner1 + 1;
+        mesh.add_triangle(inner1, inner0, outer0);
+        mesh.add_triangle(outer0, outer1, inner1);
+    }
+}
+
+/// 图标 → 单色 Mesh(内部实现, 携带实际 pixels_per_point)。viewport → rect
+/// 等比缩放(短边适配, 居中), fill-rule 按路径属性, alpha 按路径不透明度
+/// 乘 tint。羽化宽度以物理像素折算(见上方常量/函数说明)。
+fn icon_mesh_impl(icon: &Icon, rect: Rect, tint: Color32, pixels_per_point: f32) -> Mesh {
     let scale = (rect.width() / icon.viewport_width).min(rect.height() / icon.viewport_height);
+    let effective_scale = scale * pixels_per_point.max(1e-6);
     let offset =
         rect.center() - Vec2::new(icon.viewport_width, icon.viewport_height) * (scale / 2.0);
     // group 变换(VectorDrawable <group> scale/pivot): 先绕 pivot 缩放再映射。
@@ -649,7 +923,7 @@ pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
     };
     let mut mesh = Mesh::default();
     for path in icon.paths {
-        let tris = path_triangles(path);
+        let geometry = scaled_geometry(path, effective_scale);
         let rgba = tint.to_srgba_unmultiplied();
         let color = Color32::from_rgba_unmultiplied(
             rgba[0],
@@ -658,16 +932,29 @@ pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
             (rgba[3] as f32 * path.alpha).round() as u8,
         );
         let base = mesh.vertices.len() as u32;
-        for tri in tris.iter() {
+        for tri in geometry.tris.iter() {
             for p in tri {
                 mesh.colored_vertex(map(*p), color);
             }
         }
-        for k in 0..tris.len() as u32 {
+        for k in 0..geometry.tris.len() as u32 {
             mesh.add_triangle(base + k * 3, base + k * 3 + 1, base + k * 3 + 2);
+        }
+        for ring in &geometry.rings {
+            if let Some(outer) = &ring.outer {
+                let inner_mapped: Vec<Pos2> = ring.fill_poly.iter().map(|p| map(*p)).collect();
+                let outer_mapped: Vec<Pos2> = outer.iter().map(|p| map(*p)).collect();
+                append_ring_mesh(&mut mesh, &inner_mapped, &outer_mapped, color);
+            }
         }
     }
     mesh
+}
+
+/// 图标 → 单色 Mesh(无 painter 上下文的入口, 测试/非交互调用点使用,
+/// 等效 pixels_per_point = 1)。
+pub fn icon_mesh(icon: &Icon, rect: Rect, tint: Color32) -> Mesh {
+    icon_mesh_impl(icon, rect, tint, 1.0)
 }
 
 /// 图标 → egui Shape(绘制面消费入口)。
@@ -675,9 +962,12 @@ pub fn icon_shape(icon: &Icon, rect: Rect, tint: Color32) -> Shape {
     Shape::mesh(Arc::new(icon_mesh(icon, rect, tint)))
 }
 
-/// painter 直绘。
+/// painter 直绘: 羽化宽度按 painter 所属上下文的实际 pixels_per_point
+/// 折算为真实物理像素(高分屏不发糊), 调用方接口/图标位置尺寸不变。
 pub fn paint_icon(painter: &egui::Painter, icon: &Icon, rect: Rect, tint: Color32) {
-    painter.add(icon_shape(icon, rect, tint));
+    let pixels_per_point = painter.ctx().pixels_per_point();
+    let mesh = icon_mesh_impl(icon, rect, tint, pixels_per_point);
+    painter.add(Shape::mesh(Arc::new(mesh)));
 }
 
 /// 纯几何验证入口: 走 epaint Tessellator::tessellate_mesh 真实路径,
@@ -694,4 +984,195 @@ pub fn tessellate_geometry(icon: &Icon, rect: Rect, tint: Color32) -> (usize, Re
     tess.tessellate_mesh(&mesh, &mut out);
     let bounds = out.calc_bounds();
     (out.indices.len() / 3, bounds)
+}
+
+#[cfg(test)]
+mod aa_tests {
+    use super::*;
+
+    fn alpha_zero_vertex_count(mesh: &Mesh) -> usize {
+        mesh.vertices.iter().filter(|v| v.color.a() == 0).count()
+    }
+
+    fn regular_polygon(center: Pos2, radius: f32, n: usize) -> Vec<Pos2> {
+        (0..n)
+            .map(|i| {
+                let t = (i as f32) / (n as f32) * std::f32::consts::TAU;
+                Pos2::new(center.x + radius * t.cos(), center.y + radius * t.sin())
+            })
+            .collect()
+    }
+
+    /// CHECK_CIRCLE_OUTLINED = 外圆环(外圆减内圆, 真实 nonzero 孔洞) + 对勾,
+    /// 至少 3 条清洗后子路径, 覆盖"外轮廓"与"内孔轮廓"两类场景。
+    #[test]
+    fn feather_ring_marks_outer_and_hole_edges_transparent() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(64.0, 64.0));
+        let icon = &CHECK_CIRCLE_OUTLINED;
+        let mesh = icon_mesh(icon, rect, Color32::BLACK);
+        let scale = (rect.width() / icon.viewport_width).min(rect.height() / icon.viewport_height);
+        let geometry = scaled_geometry(&icon.paths[0], scale);
+        assert!(
+            geometry.rings.len() >= 3,
+            "环形图标至少应有外圆/内圆/对勾三条子路径, 实得 {}",
+            geometry.rings.len()
+        );
+        let expected_transparent: usize = geometry
+            .rings
+            .iter()
+            .filter_map(|r| r.outer.as_ref().map(|o| o.len()))
+            .sum();
+        let actual_transparent = alpha_zero_vertex_count(&mesh);
+        assert_eq!(
+            actual_transparent, expected_transparent,
+            "每条方向确定的子路径轮廓(含内孔)都应各自产生一圈透明度为零的外缘顶点"
+        );
+        assert!(
+            actual_transparent > 0,
+            "至少应存在透明外缘顶点, 否则羽化未生效"
+        );
+    }
+
+    /// 外缘(相对未内缩的纯三角化基线)扩出量不得超过约定的半个物理像素
+    /// (ICON_AA_FEATHER/2): 填充边界已内缩半个像素, 只有渐变带外缘才会
+    /// 超出原始几何轮廓, 且不超过半个像素。
+    #[test]
+    fn outer_expansion_does_not_exceed_half_physical_pixel() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(64.0, 64.0));
+        let icon = &CHECK_CIRCLE_OUTLINED;
+        let base = base_paths(&icon.paths[0]);
+        let evenodd = icon.paths[0].fill_rule == "evenodd";
+        let plain_tris = triangulate(&base.polys, evenodd);
+        let scale = (rect.width() / icon.viewport_width).min(rect.height() / icon.viewport_height);
+        let offset =
+            rect.center() - Vec2::new(icon.viewport_width, icon.viewport_height) * (scale / 2.0);
+        let map = |p: Pos2| Pos2::new(offset.x + p.x * scale, offset.y + p.y * scale);
+
+        let mut plain_min = Pos2::new(f32::INFINITY, f32::INFINITY);
+        let mut plain_max = Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for tri in plain_tris.iter() {
+            for p in tri {
+                let m = map(*p);
+                plain_min.x = plain_min.x.min(m.x);
+                plain_min.y = plain_min.y.min(m.y);
+                plain_max.x = plain_max.x.max(m.x);
+                plain_max.y = plain_max.y.max(m.y);
+            }
+        }
+
+        let mesh = icon_mesh(icon, rect, Color32::BLACK);
+        let mut full_min = Pos2::new(f32::INFINITY, f32::INFINITY);
+        let mut full_max = Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for v in &mesh.vertices {
+            full_min.x = full_min.x.min(v.pos.x);
+            full_min.y = full_min.y.min(v.pos.y);
+            full_max.x = full_max.x.max(v.pos.x);
+            full_max.y = full_max.y.max(v.pos.y);
+        }
+
+        const TOLERANCE: f32 = 1e-3;
+        let half = ICON_AA_FEATHER * 0.5;
+        assert!(full_min.x >= plain_min.x - half - TOLERANCE);
+        assert!(full_min.y >= plain_min.y - half - TOLERANCE);
+        assert!(full_max.x <= plain_max.x + half + TOLERANCE);
+        assert!(full_max.y <= plain_max.y + half + TOLERANCE);
+    }
+
+    /// 网格非空且索引合法(基础健全性, 覆盖所有物料图标/自绘图标常规路径)。
+    #[test]
+    fn mesh_is_non_empty_with_valid_indices() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(32.0, 32.0));
+        let mesh = icon_mesh(&CHECK_CIRCLE_OUTLINED, rect, Color32::WHITE);
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        let vcount = mesh.vertices.len() as u32;
+        assert!(mesh.indices.iter().all(|&i| i < vcount));
+    }
+
+    /// 实心圆在大尺寸下, 渐变带透明度为一半处(内外缘半径均值)的等效半径
+    /// 与真实半径相差不超过 0.1 个物理像素。
+    #[test]
+    fn solid_circle_half_alpha_radius_matches_true_radius_within_tenth_pixel() {
+        let radius = 100.0_f32;
+        let poly = regular_polygon(Pos2::new(0.0, 0.0), radius, 256);
+        let effective_scale = 4.0_f32;
+        let viewport_half = (ICON_AA_FEATHER * 0.5) / effective_scale;
+        let all_polys = vec![poly.clone()];
+        let normals = feather_normals(&poly);
+        let sign = ring_orientation(&poly, &normals, &all_polys, false, viewport_half)
+            .expect("规则圆的方向探测应该是确定的");
+        let center = Pos2::new(0.0, 0.0);
+        let mut max_diff = 0.0_f32;
+        for (p, nrm) in poly.iter().zip(normals.iter()) {
+            let inner = *p - *nrm * (sign * viewport_half);
+            let outer = *p + *nrm * (sign * viewport_half);
+            let inner_r = (inner - center).length();
+            let outer_r = (outer - center).length();
+            let half_alpha_r = (inner_r + outer_r) * 0.5;
+            max_diff = max_diff.max((half_alpha_r - radius).abs());
+        }
+        let max_diff_physical = max_diff * effective_scale;
+        assert!(
+            max_diff_physical <= 0.1,
+            "半透明等效半径与真实半径相差 {max_diff_physical} 个物理像素, 超过 0.1"
+        );
+    }
+
+    /// pixels_per_point 为 2 时, 渐变带宽(内外缘间距, 折算回逻辑单位)
+    /// 应为 0.5 个逻辑单位(= 1 个物理像素 / 2)。
+    #[test]
+    fn feather_band_width_is_half_logical_unit_at_two_pixels_per_point() {
+        let poly = regular_polygon(Pos2::new(0.0, 0.0), 50.0, 128);
+        let pixels_per_point = 2.0_f32;
+        let draw_scale = 1.0_f32;
+        let effective_scale = draw_scale * pixels_per_point;
+        let viewport_half = (ICON_AA_FEATHER * 0.5) / effective_scale;
+        let all_polys = vec![poly.clone()];
+        let normals = feather_normals(&poly);
+        let sign = ring_orientation(&poly, &normals, &all_polys, false, viewport_half)
+            .expect("规则圆的方向探测应该是确定的");
+        for (p, nrm) in poly.iter().zip(normals.iter()) {
+            let inner = *p - *nrm * (sign * viewport_half);
+            let outer = *p + *nrm * (sign * viewport_half);
+            let band_logical = (outer - inner).length() * draw_scale;
+            assert!(
+                (band_logical - 0.5).abs() < 1e-2,
+                "pixels_per_point=2 时渐变带宽应为 0.5 个逻辑单位, 实得 {band_logical}"
+            );
+        }
+    }
+
+    /// 两个互相重叠的子路径(nonzero, 同向绕行, 小圆完全埋在大圆内部):
+    /// 埋没轮廓(重叠区内部)方向不确定, 不应产生羽化条带(透明顶点);
+    /// 外层自身边界方向确定, 仍正常羽化。
+    #[test]
+    fn overlapping_subpaths_have_no_transparent_vertices_in_covered_region() {
+        let big = regular_polygon(Pos2::new(0.0, 0.0), 50.0, 128);
+        let small = regular_polygon(Pos2::new(0.0, 0.0), 20.0, 128);
+        let all_polys = vec![big.clone(), small.clone()];
+        let probe_dist = 1.0_f32;
+        let big_normals = feather_normals(&big);
+        let small_normals = feather_normals(&small);
+        assert!(
+            ring_orientation(&small, &small_normals, &all_polys, false, probe_dist).is_none(),
+            "完全埋在另一子路径内部的轮廓应判定方向不确定, 不画渐变带"
+        );
+        assert!(
+            ring_orientation(&big, &big_normals, &all_polys, false, probe_dist).is_some(),
+            "外层子路径自身边界方向应是确定的"
+        );
+    }
+
+    /// 很小的图标(12 单位)内缩后网格仍不为空。
+    #[test]
+    fn small_12_unit_icon_mesh_is_non_empty_after_inset() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(12.0, 12.0));
+        let mesh = icon_mesh(&CHECK_CIRCLE_OUTLINED, rect, Color32::WHITE);
+        assert!(!mesh.vertices.is_empty(), "极小尺寸图标内缩后网格不应为空");
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        let vcount = mesh.vertices.len() as u32;
+        assert!(mesh.indices.iter().all(|&i| i < vcount));
+    }
 }

@@ -386,6 +386,14 @@ impl SgInteraction {
         self.active.as_ref().map(|active| active.request.kind)
     }
 
+    /// 桌面弹窗接线点: 当前待答请求的完整字段(标题/正文/items 等),
+    /// 安卓侧弹窗直接持有 `Active.request`, 桌面没有常驻弹窗控件,
+    /// 每帧据此现画(`render::sg_interaction_dialog::show_sg_interaction_
+    /// dialog`)。
+    pub fn active_request(&self) -> Option<&InteractionRequest> {
+        self.active.as_ref().map(|active| &active.request)
+    }
+
     pub fn checked_item(&self) -> i32 {
         self.active
             .as_ref()

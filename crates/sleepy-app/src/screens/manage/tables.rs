@@ -2,6 +2,8 @@
 //! 冻结基线 b356e2349。复制本体与撞名判定消费 jw-1 单点
 //! (pipeline::preview::duplicate_table / import_policy), 本层零第二份实现。
 
+use crate::render::strings::format_string;
+
 use chrono::{Duration, NaiveDate};
 use sleepy_core::date_utils::monday_of;
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
@@ -79,10 +81,10 @@ pub struct NewTableDraft {
 
 pub fn new_table_draft(existing: &[TimeTable], today: NaiveDate) -> NewTableDraft {
     let mut index = existing.len() as i64 + 1;
-    let mut name = format!("默认{index}");
+    let mut name = format_string("default_table_with_num", &[&index.to_string()]);
     while existing.iter().any(|t| t.name == name) {
         index += 1;
-        name = format!("默认{index}");
+        name = format_string("default_table_with_num", &[&index.to_string()]);
     }
     let last_week_monday = monday_of(today) - Duration::weeks(1);
     NewTableDraft {
@@ -147,12 +149,12 @@ pub fn table_delete_entry_visible(pending_new: bool) -> bool {
 /// :568-574 — 课程数 > 0 用带数量文案, 否则短文案(zh-rCN strings.xml)。
 pub fn table_delete_message(table: &TimeTable, course_count: i64) -> String {
     if course_count > 0 {
-        format!(
-            "确定要删除课表「{}」吗？共 {} 门课程将一并删除，此操作不可撤销。",
-            table.name, course_count
+        format_string(
+            "edit_table_delete_msg_count",
+            &[&table.name, &course_count.to_string()],
         )
     } else {
-        format!("确定要删除课表「{}」吗？此操作不可撤销。", table.name)
+        format_string("edit_table_delete_msg", &[&table.name])
     }
 }
 

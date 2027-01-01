@@ -211,7 +211,9 @@ fn hfu_schedule_keeps_actual_clock_times_through_draft_and_entity_mapping() {
     assert_eq!("08:15", entity.start_time);
     assert_eq!("09:50", entity.end_time);
     assert!(entity.own_time);
-    assert!(entity.is_irregular_node);
+    // Android JwActualTimeImportTest.kt:31-32 检查的是非常规时间, 不是边缘节次。
+    assert!(entity.is_irregular_time());
+    assert!(!entity.is_irregular_node);
 }
 
 // 基线 JwActualTimeImportTest: invalid actual clock values are rejected

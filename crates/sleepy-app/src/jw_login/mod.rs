@@ -16,6 +16,7 @@ pub mod cookies;
 pub mod detect;
 pub mod diag_network;
 pub mod diagnostics;
+pub mod domain_match;
 pub mod frames;
 pub mod host_wiring;
 pub mod open_request;

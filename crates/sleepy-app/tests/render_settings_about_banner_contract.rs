@@ -30,6 +30,7 @@ fn run(
     let mut ui_state = AboutUpdateUi {
         update_version: update.map(str::to_string),
         update_check_enabled: true,
+        checking: false,
     };
     let mut output = ctx.run_ui(input, |ui| {
         ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {

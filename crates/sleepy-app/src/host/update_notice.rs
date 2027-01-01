@@ -191,6 +191,11 @@ pub fn fetch_update_info(current_version: &str) -> Option<UpdateInfo> {
     fetch_update_info_with(current_version, |url| http_get_text(url, &spec), head_ok)
 }
 
+/// G10-004: 关于页「获取更新」按钮可替换拉取器——生产默认绑定
+/// `fetch_update_info`, 测试换成 fixture 闭包, 零外呼。`Arc` 便于
+/// `std::thread::spawn` 克隆后台线程持有同一拉取器。
+pub type UpdateFetcher = std::sync::Arc<dyn Fn(&str) -> Option<UpdateInfo> + Send + Sync>;
+
 /// 拉取链主干(供测试注入 fixture 传输, 生产由 fetch_update_info 绑定真实网络)。
 ///
 /// 基线 runCatching 整链(:51-54): readText + parseReleaseJson 任一抛异常即回退镜像;

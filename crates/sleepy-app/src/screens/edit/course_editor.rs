@@ -162,6 +162,10 @@ pub struct CourseEditor {
     pub pending_edge_edits: Vec<EdgeSlotEdit>,
     pub auto_expanded_block_id: Option<i32>,
     pub backfills: i32,
+    /// 打开编辑页落地时待滚动到的卡 id(安卓 :472-486
+    /// `animateScrollToItem`); 渲染层画到这张卡且 id 匹配时滚一次就清空,
+    /// 同一张卡只滚一次, 用户手动收起后新增时段不再滚。
+    pub pending_scroll_block_id: Option<i32>,
     /// onSaved 终态信号。
     pub saved: bool,
     pub delete_confirm: bool,
@@ -256,6 +260,7 @@ impl CourseEditor {
             pending_edge_edits: Vec::new(),
             auto_expanded_block_id: None,
             backfills: 0,
+            pending_scroll_block_id: None,
             saved: false,
             delete_confirm: false,
             group_picker: None,
@@ -368,6 +373,9 @@ impl CourseEditor {
     }
 
     /// 落地守卫(:472-484): 命中卡展开一次, 同卡不重复; 用户收起后新增时段不再撑开。
+    /// land(:472-486): 算出落地卡下标, 命中新卡(用 id 守卫对象身份, 同安卓
+    /// `autoExpandedBlock !== meetingBlocks[targetIdx]`)才展开并登记待滚动;
+    /// 下标<0(新建课程, 无草稿/回填命中)不登记, 对齐安卓只在 targetIdx>=0 时滚。
     pub fn land(&mut self) {
         let idx = landing_block_index(
             &self.blocks,
@@ -379,6 +387,7 @@ impl CourseEditor {
             if self.auto_expanded_block_id != Some(target.id) {
                 self.auto_expanded_block_id = Some(target.id);
                 target.expanded = true;
+                self.pending_scroll_block_id = Some(target.id);
             }
         }
     }

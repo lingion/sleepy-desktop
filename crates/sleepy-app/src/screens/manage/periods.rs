@@ -5,6 +5,8 @@
 //!   (core::period_deletion::delete_period_table_atomically, 本层零第二份事务)。
 //!   预览算法/唯一名/撞名消费 core::time_table 与 jw import_policy 单点。
 
+use crate::render::strings::{format_string, resolve_string};
+
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::time_table::{
@@ -12,6 +14,7 @@ use sleepy_core::time_table::{
     TimeSlotRow, DEFAULT_TIME_JSON,
 };
 use sleepy_jw::pipeline::import_policy::{is_table_name_taken, suggest_unique_name};
+use sleepy_jw::pipeline::preview::ScheduleImportStore;
 use sleepy_jw::pipeline::smart_config::SmartPeriodConfig;
 
 use crate::screens::manage::edit_table::encode_matching_smart_period_config;
@@ -26,7 +29,10 @@ pub fn period_bound_count(period_id: i64, tables: &[TimeTable]) -> usize {
 
 /// period_table_bound_count(zh-rCN strings.xml)。
 pub fn period_bound_subtitle(period_id: i64, tables: &[TimeTable]) -> String {
-    format!("已绑定 {} 张课表", period_bound_count(period_id, tables))
+    format_string(
+        "period_table_bound_count",
+        &[&period_bound_count(period_id, tables).to_string()],
+    )
 }
 
 /// suggestPeriodTableCopyName(ScheduleViewModel:591-598): 源名参与全局唯一顺延。
@@ -87,6 +93,59 @@ pub fn confirmed_period_copy_name(raw: &str, source: &PeriodTable) -> String {
     }
 }
 
+/// 复制命名弹窗会话态(PeriodTablesScreen.kt:228-250 `copyTarget`/`copyName`
+/// 对位; 编辑页同款弹窗复用 `PeriodEditState.show_copy_dialog`/`copy_name`
+/// 字段, 不需要本结构体)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodCopyDialog {
+    pub source_id: i64,
+    pub name: String,
+}
+
+/// 列表页点复制图标开弹窗(:228-233): 预填名用既有
+/// `suggest_period_copy_name`(源名参与全局唯一顺延); 源不存在时不开弹窗。
+pub fn open_period_copy_dialog(
+    tables: &[TimeTable],
+    periods: &[PeriodTable],
+    source_id: i64,
+) -> Option<PeriodCopyDialog> {
+    let source = periods.iter().find(|p| p.id == source_id)?;
+    let name = suggest_period_copy_name(source, tables, periods)?;
+    Some(PeriodCopyDialog { source_id, name })
+}
+
+/// copyPeriodTableAs(ScheduleViewModel:604-613) 对位。落库前用仓库当下
+/// 最新列表再查一次撞名(kt 原注: "the repository rechecks names if lists
+/// changed while the form was open"), 不信任弹窗打开时的旧快照。内容与源表
+/// 相同(nodes_per_day/time_json/smart_config_json/combo_schedule_json 原样
+/// 带过去), 只有 name/id/created_at/updated_at 换新。
+/// Ok(None) = 源不存在或撞名(安卓 -1/-2 失败码)。
+pub fn confirm_period_copy<S: ScheduleImportStore>(
+    store: &mut S,
+    source_id: i64,
+    raw_name: &str,
+) -> Result<Option<i64>, String> {
+    let Some(source) = store.get_period(source_id) else {
+        return Ok(None);
+    };
+    let tables = store.get_all_tables();
+    let periods = store.get_all_period_tables();
+    let final_name = match check_period_copy_name(raw_name, &tables, &periods, &source) {
+        PeriodCopyCheck::NameTaken => return Ok(None),
+        PeriodCopyCheck::Ready(name) => name,
+    };
+    let now = store.now_millis();
+    let copied = PeriodTable {
+        id: 0,
+        name: final_name,
+        created_at: now,
+        updated_at: now,
+        ..source
+    };
+    let new_id = store.insert_period_table(copied)?;
+    Ok(Some(new_id))
+}
+
 /// 保存预览范围(PeriodTableEditScreen:319-326): 全库课程按绑定表过滤,
 /// 禁止用当前选中表课程(会漏其他绑定表)。
 pub fn preview_scope_course_ids(
@@ -118,11 +177,13 @@ pub fn period_preview_display(
     bound_count: usize,
     preview: &PeriodTablePreview,
 ) -> PeriodPreviewDisplay {
-    let summary = format!(
-        "将影响 {} 张课表：{} 门课时间变化，{} 门不变",
-        bound_count,
-        preview.changed_courses.len(),
-        preview.unchanged_count
+    let summary = format_string(
+        "period_table_preview_summary",
+        &[
+            &bound_count.to_string(),
+            &preview.changed_courses.len().to_string(),
+            &preview.unchanged_count.to_string(),
+        ],
     );
     let rows = preview
         .changed_courses
@@ -132,7 +193,10 @@ pub fn period_preview_display(
             let old = change.old_time.as_deref().unwrap_or("?");
             let new = change.new_time.as_deref().unwrap_or("?");
             let nodes_tag = if change.changed_nodes.len() == 1 {
-                format!("第{}节", change.changed_nodes[0])
+                format_string(
+                    "course_node_format",
+                    &[&change.changed_nodes[0].to_string()],
+                )
             } else {
                 format!(
                     "{}-{}",
@@ -144,9 +208,9 @@ pub fn period_preview_display(
         })
         .collect();
     let more = if preview.changed_courses.len() > 8 {
-        Some(format!(
-            "…和其他 {} 门课",
-            preview.changed_courses.len() - 8
+        Some(format_string(
+            "period_table_preview_more",
+            &[&(preview.changed_courses.len() - 8).to_string()],
         ))
     } else {
         None
@@ -204,11 +268,11 @@ pub fn period_delete_dialog(
     let count = period_bound_count(source.id, tables);
     Some(PeriodDeleteDialog {
         visible: true,
-        body: format!("确定要删除作息表「{}」吗？", source.name),
+        body: format_string("period_table_delete_msg_body", &[&source.name]),
         bound_hint: if count > 0 {
-            Some(format!(
-                "该作息表仍被 {} 张课表绑定，删除后课表将使用相同的内置作息表",
-                count
+            Some(format_string(
+                "period_table_delete_bound_hint",
+                &[&count.to_string()],
             ))
         } else {
             None
@@ -273,7 +337,7 @@ pub fn period_copy_navigation(unsaved_new: bool) -> Vec<PeriodCopyStep> {
 /// newPeriodEditorCreation(ScheduleViewModel:174-186): 真实默认 JSON 的新建行草稿。
 pub fn new_period_editor_draft() -> PeriodTable {
     PeriodTable {
-        name: "新建作息表".into(),
+        name: resolve_string("period_table_new"),
         nodes_per_day: 12,
         time_json: DEFAULT_TIME_JSON.into(),
         ..PeriodTable::default()

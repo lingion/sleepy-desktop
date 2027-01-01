@@ -14,12 +14,16 @@
 //! (新青果 NTSS, 逐周按页面 `#zc` 下拉动态取周并行请求, 非固定 1..22 周)、
 //! `parsers::seu_capture::FETCH_JS`(东南大学, WISEDU_FETCH_JS 两处替换,
 //! 单独走下方 `CaptureRoute::Seu` 分支, 不在本表里)。
-//! 其余协议分支(nuit/kust/yethan/whut/boya_pp/qz_app/bjtu
-//! 等)桌面尚无脚本模板。sg_asset 分支安卓侧另依赖候选适配器/
-//! 已选适配器/文档是否已用过三项会话态(jw_capture_router.rs 模块头已记
-//! 的已知缺口, 拾光适配器的
-//! 二次选择与刷新提示不在本批), 同样不得编造脚本。以上分支一律按安卓
-//! "该分支不可用"同等地落到既有 Frame 抓取路径, 不产生比安卓多的行为。
+//! nuit/kust/yethan/whut/boya_pp/qz_app/bjtu 七个单类型固定脚本分支
+//! 已在本批(jw-tail-scripts 第二、三步)接上, 见下方对应段落。
+//! `CaptureRoute::SchoolApi`(sues/ccibe/cppu/jlu_post)与 `ZfNew`(T5 新版
+//! 正方兜底)桌面也已分别接上脚本模板(SchoolApi 见下方 `dispatch_capture`
+//! 里的单独分支, sues 独立脚本/ccibe、cppu、jlu_post 共享模板按类型替换;
+//! zf_new 见 `script_template_for_route` 表), 不再落回 Frame。sg_asset
+//! 分支安卓侧另依赖候选适配器/已选适配器/文档是否已用过三项会话态
+//! (jw_capture_router.rs 模块头已记的已知缺口, 拾光适配器的二次选择与
+//! 刷新提示不在本批), 仍不得编造脚本, 同样按安卓"该分支不可用"同等地
+//! 落到既有 Frame 抓取路径, 不产生比安卓多的行为。
 //!
 //! `CaptureRoute::TreewiseJson` 对应安卓 `JwTreewiseJsonCapture`,
 //! 命中 shuwei_new/jmu/nwpu/cumtb/ahnu/hfu 六个类型共用同一模板按
@@ -34,6 +38,45 @@
 //! fstvc/gdbh 两校共用同一模板按 `__SCHOOL_TYPE__` 替换, 脚本来自
 //! `parsers::paged_school_capture::script_for`。以上三支为总台账第五批
 //! H(jw-scripts-h)落地, 命中时不再落回 Frame。
+//!
+//! `CaptureRoute::JsonSchool` 对应安卓 `JwJsonSchoolCapture`, 命中
+//! sustech/shsmu/ygu/zju_post 四校共用同一模板按 `__SCHOOL_TYPE__` 替换,
+//! 脚本来自 `parsers::json_school_capture::script_for`, 与 `Paged` 同一
+//! 做法(非编译期 `'static` 常量, `Box::leak` 提升)。`CaptureRoute::Ustc`
+//! 对应安卓 `JwUstcCapture`, ustc 单类型固定脚本, 脚本来自
+//! `parsers::ustc_capture::script_for`(本身已是 `'static`, 与
+//! `Buaa`/`Fdu`/`Cqu` 同一做法)。本批(jw-tail-scripts)落地, 命中时不再
+//! 落回 Frame。shsmu 分支回传数据缺 `semesterStartDate`/
+//! `semesterStartBasis` 的已知缺口见 `parsers::json_school_capture`
+//! 模块头, 不在本接线范围内补齐。
+//!
+//! `CaptureRoute::Nuit`/`Kust`/`Yethan`/`Whut` 各自单类型固定脚本(对应
+//! 安卓 `JwWebViewLoginScreen.kt` 内 `NUIT_FETCH_JS`/`KUST_FETCH_JS`/
+//! `YETHAN_FETCH_JS`/`WHUT_FETCH_JS`), 脚本来自 `parsers::nuit_capture`/
+//! `parsers::kust_capture`/`parsers::yethan_capture`/`parsers::whut_capture`
+//! 的 `script_for`, 均已是 `'static` 常量, 直接进 `script_template_for_route`
+//! 的表(与 `ChaoxingShare`/`Neu` 等六个路由同一做法)。本批
+//! (jw-tail-scripts 第二步)落地, 命中时不再落回 Frame。四校脚本回传的
+//! `data` 均可直接喂给既有解析器, 无需宿主另外补数据(yethan 的
+//! `ytoken` 在 WebView JS 上下文内读 `document.cookie`/`localStorage`,
+//! whut 的 `sleepyWhutSectionMap` 就地写进同一个回传对象, 均不涉及额外
+//! 桥接方法)。
+//!
+//! `CaptureRoute::BoyaPp`/`QzApp`/`Bjtu` 各自单类型固定脚本(对应安卓
+//! `JwWebViewLoginScreen.kt` 内 `BOYA_PP_FETCH_JS`/`QZ_APP_FETCH_JS`/
+//! `BJTU_FETCH_JS`), 脚本来自 `parsers::boya_pp_capture`/
+//! `parsers::qz_app_capture`/`parsers::bjtu_capture` 的 `script_for`,
+//! 均已是 `'static` 常量, 与 `Nuit`/`Kust`/`Yethan`/`Whut` 一样直接进
+//! `script_template_for_route` 的表。本批(jw-tail-scripts 第三步)落地,
+//! 命中时不再落回 Frame。三校脚本回传的 `data` 均可直接喂给既有解析
+//! 器, 无需宿主另外补数据(boya_pp/qz_app 的令牌分别在 `document.cookie`/
+//! `sessionStorage`/`sessionStorage` 内读取, bjtu 的组合源标记
+//! `<!--sleepy-bjtu-doc:...-->` 由脚本自身拼接, 均不涉及额外桥接方法)。
+//!
+//! 至此 `JwWebViewLoginScreen.kt` 判定链里按类型固定/模板的分支已全部
+//! 接完(sg_asset 仍按已知缺口落回 Frame, 见模块顶部说明); zf_new/其余
+//! `jw_capture_router.rs` 未命名的兜底分支本身即落 `Frame`(T7 DFS),
+//! 不是"缺脚本", 是安卓同款行为, 不在本模块范围内补。
 
 use sleepy_jw::jw_capture_router::CaptureRoute;
 
@@ -48,6 +91,14 @@ pub fn script_template_for_route(route: CaptureRoute) -> Option<&'static str> {
         CaptureRoute::ClassicEams => Some(sleepy_jw::parsers::classic_eams::FETCH_JS),
         CaptureRoute::Wisedu => Some(sleepy_jw::parsers::wisedu::FETCH_JS),
         CaptureRoute::CfNew => Some(sleepy_jw::parsers::cf_new::FETCH_JS),
+        CaptureRoute::Ustc => sleepy_jw::parsers::ustc_capture::script_for(Some("ustc")),
+        CaptureRoute::Nuit => sleepy_jw::parsers::nuit_capture::script_for(Some("nuit")),
+        CaptureRoute::Kust => sleepy_jw::parsers::kust_capture::script_for(Some("kust")),
+        CaptureRoute::Yethan => sleepy_jw::parsers::yethan_capture::script_for(Some("yethan")),
+        CaptureRoute::Whut => sleepy_jw::parsers::whut_capture::script_for(Some("whut")),
+        CaptureRoute::BoyaPp => sleepy_jw::parsers::boya_pp_capture::script_for(Some("boya_pp")),
+        CaptureRoute::QzApp => sleepy_jw::parsers::qz_app_capture::script_for(Some("qz_app")),
+        CaptureRoute::Bjtu => sleepy_jw::parsers::bjtu_capture::script_for(Some("bjtu")),
         CaptureRoute::ZfNew => Some(sleepy_jw::parsers::zf_new::FETCH_JS),
         _ => None,
     }
@@ -148,6 +199,18 @@ pub fn dispatch_capture(
     // (与 eams5 分支同一做法, 不改公开类型签名)。
     if decision.route == sleepy_jw::jw_capture_router::CaptureRoute::Paged {
         return match sleepy_jw::parsers::paged_school_capture::script_for(school_type) {
+            Some(js) => CaptureDispatch::Script {
+                js: Box::leak(js.into_boxed_str()),
+                timeout_ms: decision.timeout_ms,
+            },
+            None => CaptureDispatch::Frame,
+        };
+    }
+    // JsonSchool(sustech/shsmu/ygu/zju_post): 四校共用同一模板按
+    // __SCHOOL_TYPE__ 替换字面量(parsers::json_school_capture::script_for),
+    // 与 Paged 一样单独处理, 结果非编译期 'static 常量, 用 Box::leak 提升。
+    if decision.route == sleepy_jw::jw_capture_router::CaptureRoute::JsonSchool {
+        return match sleepy_jw::parsers::json_school_capture::script_for(school_type) {
             Some(js) => CaptureDispatch::Script {
                 js: Box::leak(js.into_boxed_str()),
                 timeout_ms: decision.timeout_ms,
@@ -259,13 +322,15 @@ mod tests {
     }
 
     #[test]
-    fn protocols_without_desktop_script_fall_back_to_frame() {
-        for ty in [
-            "sustech", "ustc", "nuit", "kust", "yethan", "whut", "boya_pp", "qz_app", "bjtu",
-        ] {
-            let d = dispatch_capture(Some(ty), "https://x.example", false, "");
-            assert_eq!(d, CaptureDispatch::Frame, "type={ty}");
-        }
+    fn boya_pp_dispatches_script() {
+        let d = dispatch_capture(Some("boya_pp"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::boya_pp_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
     }
 
     #[test]
@@ -278,6 +343,102 @@ mod tests {
                 timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
             }
         );
+    }
+
+    #[test]
+    fn qz_app_dispatches_script() {
+        let d = dispatch_capture(Some("qz_app"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::qz_app_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn bjtu_dispatches_script() {
+        let d = dispatch_capture(Some("bjtu"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::bjtu_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn nuit_dispatches_script() {
+        let d = dispatch_capture(Some("nuit"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::nuit_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn kust_dispatches_script() {
+        let d = dispatch_capture(Some("kust"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::kust_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn yethan_dispatches_script() {
+        let d = dispatch_capture(Some("yethan"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::yethan_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn whut_dispatches_script() {
+        let d = dispatch_capture(Some("whut"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::whut_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
+    }
+
+    #[test]
+    fn json_school_types_dispatch_type_substituted_script() {
+        for ty in ["sustech", "shsmu", "ygu", "zju_post"] {
+            let d = dispatch_capture(Some(ty), "https://x.example", false, "");
+            match d {
+                CaptureDispatch::Script { js, timeout_ms } => {
+                    assert!(!js.contains("__SCHOOL_TYPE__"), "type={ty}");
+                    assert!(js.contains(&format!("var type = '{ty}'")), "type={ty}");
+                    assert_eq!(
+                        js,
+                        sleepy_jw::parsers::json_school_capture::script_for(Some(ty)).unwrap(),
+                        "type={ty}"
+                    );
+                    assert_eq!(
+                        timeout_ms,
+                        sleepy_jw::jw_capture_router::PAGED_OR_JSON_TIMEOUT_MS,
+                        "type={ty}"
+                    );
+                }
+                other => panic!("{ty} 应走 Script 分支, 实际 {other:?}"),
+            }
+        }
     }
 
     #[test]
@@ -302,6 +463,18 @@ mod tests {
                 other => panic!("{ty} 应走 Script 分支, 实际 {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn ustc_dispatches_script() {
+        let d = dispatch_capture(Some("ustc"), "https://x.example", false, "");
+        assert_eq!(
+            d,
+            CaptureDispatch::Script {
+                js: sleepy_jw::parsers::ustc_capture::FETCH_JS,
+                timeout_ms: sleepy_jw::jw_capture_router::DEFAULT_TIMEOUT_MS,
+            }
+        );
     }
 
     #[test]

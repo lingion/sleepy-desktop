@@ -2,12 +2,186 @@
 use crate::{styled_label, ShellApp};
 use sleepy_app::render::pages::{show_schedule_page_dated, ScheduleDateContext};
 use sleepy_app::render::strings::resolve_string;
+use sleepy_app::screens::schedule::float_drag::CourseFloatState;
+use sleepy_app::screens::schedule::float_drag::DragDimTarget;
+use sleepy_app::screens::today::detail::{course_detail_with_saved, detail_time_string};
 use sleepy_app::theme::course_color::pick_course_color_int;
 use sleepy_app::theme::metrics::CTA_BUTTON_HEIGHT_DP;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::{text_format, TypeToken};
+use sleepy_core::model::Course;
+use sleepy_core::model::TimeTable;
+use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use sleepy_core::prefs::store::UiStyle;
 use std::collections::HashMap;
+
+/// 浮卡会话态以课表 id 为 key(ScheduleScreen.kt:185
+/// remember(selectedTableId))登记等价: 首帧(key=None)不算改变,
+/// 之后课表 id 变化即收层。换课表入口不止一处(顶栏切换、全部课表页、
+/// main.rs 教务更新流程等), 故在 paint_schedule 绘制入口统一判断,
+/// 不逐个入口补收层调用; 空课表页与 Full 周视图同样要登记本次课表 id。
+pub(crate) fn sync_float_table_session(
+    float_state: &mut CourseFloatState,
+    key: &mut Option<Option<i64>>,
+    table_id: Option<i64>,
+) {
+    if let Some(prev) = *key {
+        if prev != table_id {
+            float_state.dismiss();
+        }
+    }
+    *key = Some(table_id);
+}
+
+/// ScheduleScreen.kt:180/186 LaunchedEffect(viewMode): 两方向切换
+/// (卡片↔周视图)都收掉快加选区与浮卡; 点当前已选中的模式值不变不收。
+pub(crate) fn apply_view_mode_change(
+    app: &mut ShellApp,
+    mode: sleepy_app::screens::schedule::topbar::ViewMode,
+) {
+    if mode != app.schedule_view_mode {
+        app.schedule_view_mode = mode;
+        app.quick_add_state.dismiss();
+        app.float_state.dismiss();
+    }
+}
+
+/// 义务 11 续: 详情弹层(课表页来源)输入快照(ScheduleScreen.kt:534-552
+/// detailCourses remember keys 等价): 周次/课表 id 与起止日期和最大周数/
+/// 课程列表/调休设置/当前有效时间表 JSON 任一项不同即视为需要重算。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ScheduleDetailInputs {
+    pub(crate) week: i32,
+    pub(crate) table_id: i64,
+    pub(crate) start_date: String,
+    pub(crate) max_week: i32,
+    pub(crate) courses: Vec<Course>,
+    pub(crate) transfers: Vec<HolidayTransferEntry>,
+    pub(crate) time_json: Option<String>,
+}
+
+/// 课表页来源详情弹层的当前输入快照; 当前课表取不到时返回 None, 调用方
+/// 原样保留弹层不崩溃不清层。
+pub(crate) fn capture_schedule_detail_inputs(app: &mut ShellApp) -> Option<ScheduleDetailInputs> {
+    let table = app.pipeline.current_table()?.clone();
+    let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
+    let time_json = app
+        .pipeline
+        .effective_current_table()
+        .map(|t| t.time_json.clone());
+    Some(ScheduleDetailInputs {
+        week: app.schedule_week,
+        table_id: table.id,
+        start_date: table.start_date.clone(),
+        max_week: table.max_week,
+        courses: app.pipeline.courses().to_vec(),
+        transfers,
+        time_json,
+    })
+}
+
+/// detailCourses 逐日投影重算(ScheduleScreen.kt:541-550 等价): 调休按
+/// inputs.transfers, 周按 inputs.week, 课程池按 inputs.courses。
+pub(crate) fn schedule_detail_courses(inputs: &ScheduleDetailInputs) -> Vec<Course> {
+    let mut detail_courses = Vec::new();
+    for day in 1..=7 {
+        let date = sleepy_core::date_utils::date_of_week(&inputs.start_date, inputs.week, day);
+        for mut c in sleepy_core::prefs::holiday::courses_for_date(
+            date,
+            &inputs.start_date,
+            inputs.max_week,
+            &inputs.courses,
+            &inputs.transfers,
+        ) {
+            c.day = day;
+            detail_courses.push(c);
+        }
+    }
+    detail_courses
+}
+
+/// 义务 11 续: 详情弹层打开期间随数据变化重算(ScheduleScreen.kt:534-552);
+/// 安卓切表不自动关闭详情弹层, 桌面同样不加。今日页来源
+/// (detail_from_today)、弹层未打开、输入未变均不重算; 当前课表取不到时
+/// 保持原样。重算只换弹层里的课程集合与由它得出的内容, 所选课程不变。
+pub(crate) fn refresh_schedule_detail_if_stale(app: &mut ShellApp) {
+    if app.detail_sheet.is_none() || app.detail_from_today {
+        return;
+    }
+    let Some(course) = app.detail_course.clone() else {
+        return;
+    };
+    let Some(inputs) = capture_schedule_detail_inputs(app) else {
+        return;
+    };
+    if app.detail_schedule_inputs.as_ref() == Some(&inputs) {
+        return;
+    }
+    let detail_courses = schedule_detail_courses(&inputs);
+    let saved: HashMap<String, i64> = app
+        .repo
+        .prefs()
+        .get_conflict_default_top()
+        .iter()
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+    let time = detail_time_string(&course);
+    app.detail_sheet = Some(course_detail_with_saved(
+        &course,
+        Some(time),
+        &detail_courses,
+        inputs.time_json.as_deref(),
+        true,
+        Some(&saved),
+    ));
+    app.detail_schedule_inputs = Some(inputs);
+}
+
+/// 拖拽置灰目标(CourseTableView.kt:1310-1318): 命中身份 + 当前周 = 起拖
+/// 周; 冲突簇里的卡不变暗, 优先用 sleepy_core::conflict::find_clusters
+/// 的结果(不另写算法)。courses 须与绘制同源(调用方传入 week_courses)。
+pub(crate) fn schedule_drag_dim_target(
+    float_state: &CourseFloatState,
+    week: i32,
+    courses: &[Course],
+    time_json: Option<&str>,
+) -> Option<DragDimTarget> {
+    let target = DragDimTarget::from_float_state(float_state, week)?;
+    let day_courses: Vec<Course> = courses
+        .iter()
+        .filter(|c| c.day == target.day)
+        .cloned()
+        .collect();
+    let in_cluster = sleepy_core::conflict::find_clusters(&day_courses, time_json)
+        .iter()
+        .any(|cluster| cluster.courses.iter().any(|c| c.id == target.course_id));
+    if in_cluster {
+        None
+    } else {
+        Some(target)
+    }
+}
+
+/// ScheduleScreen.kt:413-422: 长按拿到的是投影后的课(projected, day=显示
+/// 星期); 用它的 id 去全部原始课程(pipeline.courses(), 非周投影)里找
+/// original, 显示日期用 projected.day 算; 找不到原始课程返回 None。
+pub(crate) fn resolve_long_press_occurrence(
+    app: &mut ShellApp,
+    week: i32,
+    table: &TimeTable,
+    projected: &Course,
+) -> Option<sleepy_app::screens::edit::course_occurrence::CourseOccurrence> {
+    let original = app
+        .pipeline
+        .courses()
+        .iter()
+        .find(|c| c.id == projected.id)?
+        .clone();
+    let display_date =
+        sleepy_core::date_utils::date_of_week(&table.start_date, week, projected.day);
+    let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
+    sleepy_app::screens::edit::course_occurrence::resolve(&original, display_date, &transfers)
+}
 
 pub(crate) fn paint_schedule(
     app: &mut ShellApp,
@@ -16,8 +190,16 @@ pub(crate) fn paint_schedule(
     dark: bool,
     neutral: u32,
 ) {
+    // ScheduleScreen.kt:185-186 floatState remember(selectedTableId) +
+    // LaunchedEffect(viewMode) 等价之一: 换课表收浮卡, 覆盖空态/两种视图。
+    sync_float_table_session(
+        &mut app.float_state,
+        &mut app.schedule_float_table_key,
+        app.pipeline.selected_table_id(),
+    );
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
+        app.float_grid_effects.reset();
         app.schedule_snapshot = None;
         app.schedule_grid_rect = None;
         app.quick_add_state.dismiss();
@@ -26,7 +208,7 @@ pub(crate) fn paint_schedule(
         paint_populated_schedule(app, ui, scheme, dark, neutral);
     }
     let ui_style = app.repo.prefs().get_ui_style();
-    app.paint_share_sheet(ui, scheme, ui_style);
+    app.paint_share_sheet(ui, scheme, ui_style, dark);
 }
 
 // ScheduleScreen.kt:1031–1156。无表卡片居中，有表无课卡片靠上。
@@ -138,6 +320,13 @@ fn paint_populated_schedule(
 ) {
     let week = app.pipeline.selected_week();
     let courses = app.pipeline.week_courses(&mut app.repo, week);
+    // G8: remember(selectedTableId) 会话态同步(切表两值重建为偏好值)须在
+    // 顶栏绘制前建立(ScheduleScreen.kt:163-165), 否则换表第一帧顶栏仍用
+    // 旧表比例; 周视图分支提前 return, 故不能留在它之后。
+    app.row_scale_session.sync_table(
+        app.pipeline.selected_table_id(),
+        app.repo.prefs().get_grid_row_scale(),
+    );
     app.paint_schedule_topbar(ui, scheme);
     // u11s: 失败 Toast 短条上屏(真实 Toast 平台面 CI, 与 backup_toast
     // 同款折算); 下一次成功操作不清除, 与安卓 Toast 自然超时语义记档。
@@ -155,10 +344,11 @@ fn paint_populated_schedule(
             app.schedule_view_mode,
             optical,
         ) {
-            app.schedule_view_mode = mode;
+            apply_view_mode_change(app, mode);
         }
     }
     if app.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
+        app.float_grid_effects.reset();
         // Full 周视图(FullWeekView/DetailPanel): week.rs 决策层消费。
         app.paint_full_week_page(ui, scheme, dark, neutral);
         return;
@@ -177,12 +367,8 @@ fn paint_populated_schedule(
         .week_grey_days(&mut app.repo, &mut app.holiday_pipeline, week)
         .into_iter()
         .collect();
-    // G8: remember(selectedTableId) 会话态同步(切表两值重建为偏好值),
-    // 捏合手势帧泵(设置开关关闭则手势不挂), 会话缩放注入 env 供行高消费。
-    app.row_scale_session.sync_table(
-        app.pipeline.selected_table_id(),
-        app.repo.prefs().get_grid_row_scale(),
-    );
+    // G8: 捏合手势帧泵(设置开关关闭则手势不挂); 会话缩放同步已提前到
+    // paint_schedule_topbar 之前(周视图分支提前 return 也要同步)。
     app.pump_schedule_pinch(ui);
     // 义务 15: 课表页与浮卡同源 prefs 实值 env。
     let mut env = sleepy_app::host::prefs_bridge::schedule_page_env(
@@ -191,6 +377,9 @@ fn paint_populated_schedule(
         ui.ctx().zoom_factor(),
     );
     env.row_height_scale = app.row_scale_session.scale;
+    // 拖拽置灰目标(CourseTableView.kt:1310-1318): 与网格同源的 courses/
+    // time_json, 其他入口(小组件/截图/周视图)不设置本字段, 保持不变暗。
+    env.drag_dim = schedule_drag_dim_target(&app.float_state, week, &courses, time_json.as_deref());
     // 取色预算表: 持久化 hue 单表读取(CourseColorDao.getHueMap 对位),
     // colorless prefs 消费; Fn 闭包不可携带 &mut cache, 先算后查。
     let hue_map: HashMap<String, f32> = {
@@ -211,6 +400,23 @@ fn paint_populated_schedule(
         colors.insert(course.id, color);
     }
     let card_style = sleepy_app::host::schedule_pipeline::schedule_card_style(app.repo.prefs_mut());
+    // 第 1 步接线: 冲突叠层配置(偏好决议 + 会话态), 每帧现装不缓存
+    // (AppPrefs/ScheduleOverrideSession 均廉价克隆, 与 card_style 同频率重算)。
+    let conflict_default_top: HashMap<String, i64> = app
+        .repo
+        .prefs()
+        .get_conflict_default_top()
+        .iter()
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+    let conflict_cfg = sleepy_app::render::conflict_paint::ConflictPaintConfig {
+        style: app.repo.prefs().get_conflict_style(),
+        stack_inset: app.repo.prefs_mut().get_conflict_stack_inset(),
+        rail_inset: app.repo.prefs_mut().get_conflict_rail_inset(),
+        fold_size: app.repo.prefs().get_conflict_fold_size(),
+        session: app.schedule_override_session.clone(),
+        default_top: conflict_default_top,
+    };
     // 日头日期/isToday 锚日上下文(CourseTableView.kt:1031-1035、:1836-1842):
     // 与 FullWeekView 装配处(:4109-4112)同一来源 current_table().start_date。
     let date_ctx = {
@@ -226,6 +432,13 @@ fn paint_populated_schedule(
         }
     };
     // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
+    let grid_effects = app.float_grid_effects.frame(
+        &app.float_state,
+        app.pipeline.selected_table_id(),
+        week,
+        ui.input(|input| input.time),
+    );
+    let grid_capture = sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui);
     app.schedule_snapshot = show_schedule_page_dated(
         ui,
         scheme,
@@ -237,6 +450,7 @@ fn paint_populated_schedule(
         &grey_days,
         dark,
         Some(&date_ctx),
+        Some(&conflict_cfg),
         |course| colors.get(&course.id).copied().unwrap_or(neutral),
     );
     if app.schedule_snapshot.is_none() {
@@ -256,6 +470,11 @@ fn paint_populated_schedule(
     }
     app.register_quick_add_cell_semantics(ui);
     app.paint_quick_add_capsule(ui, scheme);
+    if app.schedule_snapshot.is_some() {
+        grid_capture.paint(ui, grid_effects, scheme);
+    } else {
+        app.float_grid_effects.reset();
+    }
 }
 
 //  B00 路由接缝预埋: `paint_full_week_page` 原样搬迁到本文件, 行为零变化。
@@ -378,18 +597,11 @@ pub(crate) fn paint_full_week_page(
         // 长按 → 单次课编辑(ScheduleScreen.kt:413-423 selectedOccurrence,
         // occurrenceEditDirect=false), 与浮卡入口同装配。
         Some(sleepy_app::render::pages::WeekPageAction::EditOccurrence(id)) => {
-            if let (Some(course), Some(table)) = (
+            if let (Some(projected), Some(table)) = (
                 courses.iter().find(|c| c.id == id).cloned(),
                 app.pipeline.effective_current_table().cloned(),
             ) {
-                let display_date =
-                    sleepy_core::date_utils::date_of_week(&table.start_date, week, course.day);
-                let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
-                if let Some(occ) = sleepy_app::screens::edit::course_occurrence::resolve(
-                    &course,
-                    display_date,
-                    &transfers,
-                ) {
+                if let Some(occ) = resolve_long_press_occurrence(app, week, &table, &projected) {
                     app.occurrence_editor = Some(
                         sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(
                             occ, table, false,
@@ -526,9 +738,11 @@ pub(crate) fn paint_schedule_topbar(
             tb::WeekLabelClick::JumpToActual => app.apply_week_bump(actual_week),
         }
     }
-    // 弹窗(:845-860): 周选择器/课表切换。
+    // 弹窗(:845-860): 周选择器/课表切换。第 3 步追加冲突徽标选课弹窗
+    // (卡 showPicker, 与前两个弹窗同帧同批次, 画在网格之上)。
     app.paint_schedule_week_picker(ui, scheme);
     app.paint_schedule_table_switcher(ui, scheme);
+    app.paint_conflict_picker(ui, scheme);
 }
 
 //  B00 路由接缝预埋: `paint_schedule_week_picker` 原样搬迁到本文件, 行为零变化。
@@ -1143,6 +1357,7 @@ pub(crate) fn register_quick_add_cell_semantics(app: &mut ShellApp, ui: &mut egu
 /// 不经过此边沿, 会话态存活。切表不清(键域裁定 :551-555)。
 pub(crate) fn sync_schedule_session_lifecycle(app: &mut ShellApp, active: bool) {
     if app.schedule_session_active && !active {
+        app.float_grid_effects.reset();
         app.schedule_override_session.reset();
         // app-closeout 义务 8b: 离开课表页 remember 作用域销毁,
         // 选区态一并重置(ScheduleScreen.kt:168 remember 生命周期)。
@@ -1253,5 +1468,553 @@ mod empty_schedule_golden {
                 .expect(scene);
             assert_eq!(primary_button.height(), CTA_BUTTON_HEIGHT_DP, "{scene}");
         }
+    }
+}
+
+#[cfg(test)]
+mod schedule_session_state_tests {
+    use super::*;
+    use sleepy_app::screens::schedule::topbar::ViewMode;
+    use sleepy_app::screens::schedule::QuickAddRange;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::{Course, TimeTable};
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+
+    fn minimal_app() -> ShellApp {
+        let repo = sleepy_app::host::repo::Repo::new(
+            sleepy_core::db::open_memory().unwrap(),
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            (|| 1_700_000_000_000) as fn() -> i64,
+        );
+        ShellApp::with_repo(repo, None)
+    }
+
+    fn sample_course() -> sleepy_core::model::Course {
+        sleepy_core::model::Course::default()
+    }
+
+    // 两张各有一节课的课表, 供行高比例换表同步测试复用(detail_app 同款最小夹具)。
+    fn two_table_app() -> (ShellApp, i64, i64) {
+        let repo = sleepy_app::host::repo::Repo::new(
+            sleepy_core::db::open_memory().unwrap(),
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            (|| 1_700_000_000_000) as fn() -> i64,
+        );
+        let mut app = ShellApp::with_repo(repo, None);
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        let a_id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        let course_a = Course {
+            table_id: a_id,
+            course_name: "高数".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-a".to_owned(),
+            ..Course::default()
+        };
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), course_a);
+        let b_id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "乙".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                ..TimeTable::default()
+            })
+            .unwrap();
+        let course_b = Course {
+            table_id: b_id,
+            course_name: "大物".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-b".to_owned(),
+            ..Course::default()
+        };
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), course_b);
+        app.reload_data();
+        (app, a_id, b_id)
+    }
+
+    fn paint_once(app: &mut ShellApp, view_mode: ViewMode) {
+        app.schedule_view_mode = view_mode;
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.paint_schedule(ui, &scheme, false, crate::course_neutral_argb(&scheme));
+        });
+        out.textures_delta.clear();
+    }
+
+    // ScheduleScreen.kt:163-165: rowHeightScale/savedRowScale 以课表 id 为
+    // key, 须在顶栏绘制前建立 — 换表第一帧结束时就要属于新课表(卡片视图)。
+    #[test]
+    fn row_scale_syncs_to_new_table_on_first_frame_cards_view() {
+        let (mut app, a_id, b_id) = two_table_app();
+        paint_once(&mut app, ViewMode::Cards);
+        assert_eq!(app.row_scale_session.table_id, Some(a_id));
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b_id, now);
+        paint_once(&mut app, ViewMode::Cards);
+        assert_eq!(app.row_scale_session.table_id, Some(b_id));
+    }
+
+    // 周视图分支提前 return, 换表同步仍须在第一帧内完成。
+    #[test]
+    fn row_scale_syncs_to_new_table_on_first_frame_full_view() {
+        let (mut app, a_id, b_id) = two_table_app();
+        paint_once(&mut app, ViewMode::Full);
+        assert_eq!(app.row_scale_session.table_id, Some(a_id));
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b_id, now);
+        paint_once(&mut app, ViewMode::Full);
+        assert_eq!(app.row_scale_session.table_id, Some(b_id));
+    }
+
+    // ScheduleScreen.kt:185 remember(selectedTableId): 首帧(key=None)无旧值
+    // 可比, 不算改变, 不应收掉浮卡。
+    #[test]
+    fn float_table_session_first_paint_is_not_a_change() {
+        let mut float_state = CourseFloatState {
+            course: Some(sample_course()),
+            ..Default::default()
+        };
+        let mut key: Option<Option<i64>> = None;
+        sync_float_table_session(&mut float_state, &mut key, Some(1));
+        assert!(float_state.course.is_some());
+        assert_eq!(key, Some(Some(1)));
+    }
+
+    // 同一课表内换周(跨周拖动)不应收掉浮卡 — 浮卡 key 只认课表 id。
+    #[test]
+    fn float_table_session_same_table_across_weeks_keeps_float() {
+        let mut float_state = CourseFloatState {
+            course: Some(sample_course()),
+            ..Default::default()
+        };
+        let mut key = Some(Some(1));
+        sync_float_table_session(&mut float_state, &mut key, Some(1));
+        assert!(float_state.course.is_some());
+    }
+
+    // 换课表(顶栏切换/全部课表页/main.rs 教务更新流程等任一入口殊途同归到
+    // paint_schedule 绘制入口)应收掉浮卡。
+    #[test]
+    fn float_table_session_table_switch_dismisses_float() {
+        let mut float_state = CourseFloatState {
+            course: Some(sample_course()),
+            ..Default::default()
+        };
+        let mut key = Some(Some(1));
+        sync_float_table_session(&mut float_state, &mut key, Some(2));
+        assert!(float_state.course.is_none());
+        assert_eq!(key, Some(Some(2)));
+    }
+
+    // ScheduleScreen.kt:180/186 LaunchedEffect(viewMode): 卡片→周视图、
+    // 周视图→卡片两个方向都要收掉快加选区与浮卡。
+    #[test]
+    fn view_mode_change_dismisses_both_in_either_direction() {
+        for (from, to) in [
+            (ViewMode::Cards, ViewMode::Full),
+            (ViewMode::Full, ViewMode::Cards),
+        ] {
+            let (mut app, table_id, other_id) = two_table_app();
+            app.repo.undo_mut().clear();
+            let rows_before = app.repo.get_courses(table_id);
+            let other_before = app.repo.get_courses(other_id);
+            let table_before = app.repo.get_table(table_id);
+            let notifications = app.repo.refresh_widgets_requests();
+            app.schedule_view_mode = from;
+            app.quick_add_state.select(QuickAddRange {
+                day: 1,
+                start_node: 0,
+                end_node: 0,
+            });
+            app.float_state.course = Some(rows_before[0].clone());
+            app.float_state.dragging = true;
+            app.float_state.week = 3;
+            app.float_state.origin_week = 3;
+            app.float_state.origin_start_node = 1;
+            app.float_state.origin_end_node = 2;
+            app.float_state.start_node = 1;
+            app.float_state.end_node = 4;
+            apply_view_mode_change(&mut app, to);
+            paint_once(&mut app, to);
+            assert_eq!(app.schedule_view_mode, to, "{from:?}->{to:?}");
+            assert!(
+                app.quick_add_state.selection.is_none(),
+                "{from:?}->{to:?} 应收掉快加选区"
+            );
+            assert!(
+                app.float_state.course.is_none(),
+                "{from:?}->{to:?} 应收掉浮卡"
+            );
+            assert!(!app.float_state.dragging);
+            assert!(app.float_handler.is_none(), "切模式不得提交 pending 拉伸");
+            assert_eq!(app.repo.get_courses(table_id), rows_before);
+            assert_eq!(app.repo.get_courses(other_id), other_before);
+            assert_eq!(app.repo.get_table(table_id), table_before);
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+            assert!(!app.repo.undo().has_snapshot());
+            assert!(!app.repo.undo().has_redo_snapshot());
+        }
+    }
+
+    // 点当前已选中的模式(新值等于旧值)不应清空任何会话态。
+    #[test]
+    fn view_mode_tap_on_current_mode_does_not_dismiss() {
+        let mut app = minimal_app();
+        app.schedule_view_mode = ViewMode::Cards;
+        app.quick_add_state.select(QuickAddRange {
+            day: 1,
+            start_node: 0,
+            end_node: 0,
+        });
+        app.float_state.course = Some(sample_course());
+        apply_view_mode_change(&mut app, ViewMode::Cards);
+        assert!(app.quick_add_state.selection.is_some());
+        assert!(app.float_state.course.is_some());
+    }
+
+    fn week_only_course(id: i64, group: &str, start_week: i32, end_week: i32) -> Course {
+        Course {
+            id,
+            table_id: 1,
+            course_name: "高数".to_owned(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week,
+            end_week,
+            group_id: group.to_owned(),
+            ..Course::default()
+        }
+    }
+
+    // ScheduleScreen.kt:541-550 投影语义: 课程只在生效周区间命中, 换周应
+    // 让重算结果随之变化(此前周为空, 命中周非空)。
+    #[test]
+    fn schedule_detail_courses_changes_with_week() {
+        let course = week_only_course(1, "g-a", 2, 2);
+        let base = ScheduleDetailInputs {
+            week: 1,
+            table_id: 1,
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            courses: vec![course],
+            transfers: Vec::new(),
+            time_json: None,
+        };
+        assert!(
+            schedule_detail_courses(&base).is_empty(),
+            "第 1 周课程未生效, 应为空"
+        );
+        let mut week2 = base.clone();
+        week2.week = 2;
+        assert!(
+            !schedule_detail_courses(&week2).is_empty(),
+            "换到生效的第 2 周, 重算结果应变化"
+        );
+    }
+
+    // 课程列表变化(多一门同周课)应让重算结果的条目数随之变化。
+    #[test]
+    fn schedule_detail_courses_changes_with_course_list() {
+        let base = ScheduleDetailInputs {
+            week: 1,
+            table_id: 1,
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            courses: vec![week_only_course(1, "g-a", 1, 20)],
+            transfers: Vec::new(),
+            time_json: None,
+        };
+        let baseline_len = schedule_detail_courses(&base).len();
+        let mut with_extra = base.clone();
+        with_extra.courses.push(week_only_course(2, "g-b", 1, 20));
+        assert!(
+            schedule_detail_courses(&with_extra).len() > baseline_len,
+            "课程列表变化应让重算结果随之变化"
+        );
+    }
+
+    // 调休设置参与快照相等性判定: 仅调休不同即视为输入变化, 刷新逻辑才会
+    // 据此触发重算(courses_for_date 本身的调休投影细节不在本步范围)。
+    #[test]
+    fn schedule_detail_inputs_equality_is_sensitive_to_transfers() {
+        let courses = vec![week_only_course(1, "g-a", 1, 20)];
+        let base = ScheduleDetailInputs {
+            week: 1,
+            table_id: 1,
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            courses,
+            transfers: Vec::new(),
+            time_json: None,
+        };
+        let mut with_transfer = base.clone();
+        with_transfer.transfers = vec![HolidayTransferEntry {
+            source_date: sleepy_core::date_utils::date_of_week(&base.start_date, base.week, 6),
+            target_date: sleepy_core::date_utils::date_of_week(&base.start_date, base.week, 1),
+            segment_id: "seg".to_owned(),
+        }];
+        assert_ne!(base, with_transfer, "调休设置变化应让输入快照判定为不同");
+    }
+
+    // 弹层打开期间输入未变时不重算: 直接在弹层内容上做标记, 原样输入下
+    // 调用刷新, 标记应保留(未被重建覆盖)。
+    #[test]
+    fn refresh_schedule_detail_is_noop_when_inputs_unchanged() {
+        let (mut app, a_id, _b_id) = two_table_app();
+        let course_a = app
+            .pipeline
+            .courses()
+            .iter()
+            .find(|c| c.table_id == a_id)
+            .cloned()
+            .unwrap();
+        app.open_course_detail(&course_a);
+        let marker = "不应被覆盖的标记";
+        app.detail_sheet.as_mut().unwrap().rows[0].value = marker.to_owned();
+        refresh_schedule_detail_if_stale(&mut app);
+        assert_eq!(
+            app.detail_sheet.as_ref().unwrap().rows[0].value,
+            marker,
+            "输入未变不应重算, 标记应保留"
+        );
+    }
+
+    // 课程列表变化(换表/加课等入口殊途同归到 pipeline.courses())时, 弹层
+    // 内容应随之重算; 所选课程仍是原来点开的那一门。
+    #[test]
+    fn refresh_schedule_detail_rebuilds_when_course_list_changes() {
+        let (mut app, a_id, _b_id) = two_table_app();
+        let course_a = app
+            .pipeline
+            .courses()
+            .iter()
+            .find(|c| c.table_id == a_id)
+            .cloned()
+            .unwrap();
+        app.open_course_detail(&course_a);
+        assert!(
+            app.detail_sheet.as_ref().unwrap().default_top.is_none(),
+            "单课无冲突, 起始不应有置顶区"
+        );
+        let marker = "不应被覆盖的标记";
+        app.detail_sheet.as_mut().unwrap().rows[0].value = marker.to_owned();
+        let conflicting = sleepy_core::model::Course {
+            table_id: a_id,
+            course_name: "英语".to_owned(),
+            day: course_a.day,
+            start_node: course_a.start_node,
+            step: course_a.step,
+            start_week: course_a.start_week,
+            end_week: course_a.end_week,
+            group_id: "g-conflict".to_owned(),
+            ..sleepy_core::model::Course::default()
+        };
+        CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), conflicting);
+        app.reload_data();
+        refresh_schedule_detail_if_stale(&mut app);
+        assert_ne!(
+            app.detail_sheet.as_ref().unwrap().rows[0].value,
+            marker,
+            "课程列表变化应触发重算"
+        );
+        assert!(
+            app.detail_sheet.as_ref().unwrap().default_top.is_some(),
+            "新增同槽课程后应出现置顶区, 证明重算用了新课程列表"
+        );
+        assert_eq!(
+            app.detail_course.as_ref().map(|c| c.id),
+            Some(course_a.id),
+            "重算不应改变所选课程"
+        );
+    }
+
+    // 今日页来源的详情弹层不受本步重算逻辑影响。
+    #[test]
+    fn refresh_schedule_detail_skips_today_sourced_sheet() {
+        let (mut app, a_id, _b_id) = two_table_app();
+        let course_a = app
+            .pipeline
+            .courses()
+            .iter()
+            .find(|c| c.table_id == a_id)
+            .cloned()
+            .unwrap();
+        app.detail_course = Some(course_a.clone());
+        app.detail_from_today = true;
+        app.detail_sheet = Some(sleepy_app::screens::today::detail::course_detail(
+            &course_a,
+            None,
+            std::slice::from_ref(&course_a),
+            None,
+            true,
+        ));
+        let marker = "今日页标记不应被动";
+        app.detail_sheet.as_mut().unwrap().rows[0].value = marker.to_owned();
+        refresh_schedule_detail_if_stale(&mut app);
+        assert_eq!(
+            app.detail_sheet.as_ref().unwrap().rows[0].value,
+            marker,
+            "今日页来源不应被课表页重算逻辑改动"
+        );
+        assert!(
+            app.detail_schedule_inputs.is_none(),
+            "今日页来源不应登记课表页输入快照"
+        );
+    }
+
+    fn dragging_float_state(course: Course, week: i32) -> CourseFloatState {
+        let mut state = CourseFloatState::default();
+        state.lift(
+            course,
+            sleepy_app::screens::schedule::float_drag::FloatLift {
+                day: 1,
+                week,
+                start_node: 1,
+                end_node: 2,
+                x: 0.0,
+                y: 0.0,
+                width: 40.0,
+                height: 80.0,
+                is_grey: false,
+            },
+        );
+        state.dragging = true;
+        state
+    }
+
+    // CourseTableView.kt:1310-1318: 拖动中且当前周等于起拖周时, 才有置灰
+    // 目标, 且只认那一张原占位卡的身份。
+    #[test]
+    fn schedule_drag_dim_target_marks_the_dragged_card_in_origin_week() {
+        let course = week_only_course(1, "g-a", 1, 20);
+        let state = dragging_float_state(course.clone(), 1);
+        let target = schedule_drag_dim_target(&state, 1, std::slice::from_ref(&course), None)
+            .expect("拖拽中+起拖周应有置灰目标");
+        assert!(target.matches(&course));
+        assert!(!target.matches(&week_only_course(2, "g-b", 1, 20)));
+    }
+
+    // 没有拖动: 不置灰。
+    #[test]
+    fn schedule_drag_dim_target_none_when_not_dragging() {
+        let course = week_only_course(1, "g-a", 1, 20);
+        let mut state = dragging_float_state(course.clone(), 1);
+        state.dragging = false;
+        assert!(schedule_drag_dim_target(&state, 1, std::slice::from_ref(&course), None).is_none());
+    }
+
+    // 换到别的周(非起拖周): 不置灰。
+    #[test]
+    fn schedule_drag_dim_target_none_on_other_week() {
+        let course = week_only_course(1, "g-a", 1, 20);
+        let state = dragging_float_state(course.clone(), 1);
+        assert!(schedule_drag_dim_target(&state, 2, std::slice::from_ref(&course), None).is_none());
+    }
+
+    // 冲突簇里的课不变暗(优先用 sleepy_core::conflict::find_clusters 的
+    // 结果): 同日同时段两门课互相重叠, 即便正在拖的是其中一门也不置灰。
+    #[test]
+    fn schedule_drag_dim_target_none_when_course_in_conflict_cluster() {
+        let course = week_only_course(1, "g-a", 1, 20);
+        let overlapping = week_only_course(2, "g-b", 1, 20);
+        let state = dragging_float_state(course.clone(), 1);
+        let courses = vec![course, overlapping];
+        assert!(schedule_drag_dim_target(&state, 1, &courses, None).is_none());
+    }
+
+    // ScheduleScreen.kt:413-422: 调休把周四(day=4)的课挪到周日后, 在周日
+    // 那张卡(投影 day=7)上长按, 编辑器拿到的是原始课程(day=4)与投影后的
+    // 显示日期(周日那天)。
+    #[test]
+    fn resolve_long_press_occurrence_uses_original_course_and_projected_date() {
+        let repo = sleepy_app::host::repo::Repo::new(
+            sleepy_core::db::open_memory().unwrap(),
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            (|| 1_700_000_000_000) as fn() -> i64,
+        );
+        let mut app = ShellApp::with_repo(repo, None);
+        let table_id = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        let original = Course {
+            table_id,
+            course_name: "高数".to_owned(),
+            day: 4,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 20,
+            group_id: "g-a".to_owned(),
+            ..Course::default()
+        };
+        let original_id = CourseDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            original.clone(),
+        );
+        app.reload_data();
+        let thursday = chrono::NaiveDate::from_ymd_opt(2026, 9, 24).unwrap();
+        let sunday = chrono::NaiveDate::from_ymd_opt(2026, 9, 27).unwrap();
+        app.repo.prefs_mut().set_holiday_transfers(
+            table_id,
+            vec![sleepy_core::prefs::holiday::HolidayTransferEntry {
+                source_date: thursday,
+                target_date: sunday,
+                segment_id: "seg".to_owned(),
+            }],
+        );
+        let table = app.pipeline.effective_current_table().cloned().unwrap();
+        let projected = Course {
+            day: 7,
+            id: original_id,
+            ..original.clone()
+        };
+        let occ = resolve_long_press_occurrence(&mut app, 3, &table, &projected)
+            .expect("调休目标日有源课程, 应解析出 occurrence");
+        assert_eq!(
+            occ.course.day, 4,
+            "编辑器里的原始课程星期应是 4, 不是投影后的 7"
+        );
+        assert_eq!(occ.display_date, sunday, "显示日期应是投影后的周日那天");
     }
 }

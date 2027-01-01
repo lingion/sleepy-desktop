@@ -141,7 +141,7 @@ fn fluid_body_joins_selected_fields_in_fixed_order() {
     let tbl = owner(true);
     let n = fire(&p, &extras(), Some(&tbl), Some(1), true, None).unwrap();
     assert_eq!(CHANNEL_FLUID, n.channel);
-    assert!(n.ongoing);
+    assert!(!n.ongoing);
     // 默认字段集 name,time,room,teacher; 顺序恒 name→time→room→teacher (:782-787)。
     assert_eq!("高等数学  ·  08:00  ·  101  ·  张三", n.body);
     p.store_mut()
