@@ -840,21 +840,25 @@ pub fn show_color_picker(
     title: &str,
 ) -> Option<CourseEditAction> {
     let mut action = None;
+    let picker_id = ui.make_persistent_id(("color-picker", title));
     egui::Window::new(title)
+        .id(picker_id)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ui.ctx(), |ui| {
-            action = show_color_picker_content(ui, scheme, picker);
+            action = show_color_picker_content(ui, scheme, picker, picker_id);
         });
     action
 }
 
 /// Existing picker controls, also hosted by the settings modal shell.
+/// Each window or modal supplies its own persistent root so concurrent pickers stay independent.
 pub fn show_color_picker_content(
     ui: &mut Ui,
     scheme: &WakeUpColorScheme,
     picker: &mut crate::screens::edit::color_picker::ColorPickerState,
+    picker_id: egui::Id,
 ) -> Option<CourseEditAction> {
     let mut action = None;
     // 内容列 spacedBy(12.dp)(:95)。
@@ -864,7 +868,7 @@ pub fn show_color_picker_content(
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
     let resp = ui.interact(
         rect,
-        egui::Id::new("color-picker-sv"),
+        picker_id.with("color-picker-sv"),
         egui::Sense::click_and_drag(),
     );
     let painter = ui.painter_at(rect);
@@ -920,7 +924,7 @@ pub fn show_color_picker_content(
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 48.0), egui::Sense::hover());
     let slider = ui.interact(
         rect,
-        egui::Id::new("color-picker-hue"),
+        picker_id.with("color-picker-hue"),
         egui::Sense::click_and_drag(),
     );
     let painter = ui.painter_at(rect);

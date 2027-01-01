@@ -316,7 +316,7 @@ fn toggle(
     let row = ui.scope(|ui| settings_toggle_row(ui, scheme, style, key, subtitle, value));
     let response = ui.interact(
         row.response.rect,
-        egui::Id::new(("header-toggle", key)),
+        egui::Id::unique(("header-toggle", key)),
         egui::Sense::click(),
     );
     response
@@ -481,7 +481,7 @@ fn previews(
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 let response = ui.interact(
                     rect,
-                    egui::Id::new(("header-style", key)),
+                    egui::Id::unique(("header-style", key)),
                     egui::Sense::click(),
                 );
                 response.widget_info(|| {

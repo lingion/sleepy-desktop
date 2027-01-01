@@ -43,7 +43,7 @@ fn open(app: &mut ShellApp, editing: Option<CustomTheme>) {
         draft
     });
     app.custom_theme_editor = Some(PageState {
-        session_id: egui::Id::new(uuid::Uuid::new_v4()),
+        session_id: egui::Id::unique(uuid::Uuid::new_v4()),
         draft,
         editing: is_editing,
         manual: false,
@@ -157,9 +157,12 @@ fn paint_dialog(
         return;
     };
     if let Some((role, picker)) = state.picker.as_mut() {
-        let modal = egui::Modal::new(egui::Id::new("custom-theme-picker"))
+        let picker_id = state.session_id.with(("custom-theme-picker", *role));
+        let modal = egui::Modal::new(picker_id)
             .frame(super::dialog_shell::frame(scheme))
-            .show(ui.ctx(), |ui| show_color_picker_content(ui, scheme, picker));
+            .show(ui.ctx(), |ui| {
+                show_color_picker_content(ui, scheme, picker, picker_id)
+            });
         match modal.inner {
             Some(CourseEditAction::PickerConfirm) => {
                 state.draft = apply_picker_confirm(&state.draft, role, &picker.current_hex());
@@ -173,7 +176,7 @@ fn paint_dialog(
         let mut deleted = false;
         let mut cancelled = false;
         let width = super::dialog_shell::content_width(ui);
-        let modal = egui::Modal::new(egui::Id::new("custom-theme-delete"))
+        let modal = egui::Modal::new(state.session_id.with("custom-theme-delete"))
             .frame(super::dialog_shell::frame(scheme))
             .show(ui.ctx(), |ui| {
                 ui.set_width(width);
@@ -253,6 +256,7 @@ pub(crate) mod tests {
         pub(crate) ctx: egui::Context,
         pub(crate) style: SettingsStyle,
         pub(crate) output: egui::FullOutput,
+        pub(crate) page_scope_id: egui::Id,
         time: f64,
     }
 
@@ -273,6 +277,7 @@ pub(crate) mod tests {
                 ctx,
                 style,
                 output: Default::default(),
+                page_scope_id: egui::Id::NULL,
                 time: 0.0,
             };
             harness.settle();
@@ -294,6 +299,7 @@ pub(crate) mod tests {
                 |ui| {
                     ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
                         ui.set_clip_rect(pane);
+                        self.page_scope_id = ui.scope_id();
                         self.app.paint_subpage(ui, page, &colors, self.style);
                     });
                 },
@@ -390,7 +396,10 @@ pub(crate) mod tests {
         }
 
         fn picker_confirm(&mut self) {
-            let hue = self.control(egui::Id::new("color-picker-hue"));
+            let state = self.app.custom_theme_editor.as_ref().unwrap();
+            let role = state.picker.as_ref().unwrap().0;
+            let picker_id = state.session_id.with(("custom-theme-picker", role));
+            let hue = self.control(picker_id.with("color-picker-hue"));
             self.click(egui::pos2(hue.left() + hue.width() * 0.35, hue.center().y));
             self.click_key("ok");
             assert!(self
@@ -422,7 +431,7 @@ pub(crate) mod tests {
                 );
                 h.app.repo.prefs_mut().set_language(locale);
                 let original_scheme = resolve_theme_scheme(h.app.repo.prefs(), false).scheme;
-                h.click_id(egui::Id::new("custom-theme-new"));
+                h.click_id(egui::Id::unique("custom-theme-new"));
                 assert_eq!(h.app.subpages.last(), Some(&Subpage::CustomThemeEditor));
                 assert!(h.contains(&resolve_string("theme_new")));
                 h.rename("theme_new"); // User data that happens to match a resource key stays literal.
@@ -473,7 +482,7 @@ pub(crate) mod tests {
                     resolve_theme_scheme(restarted.app.repo.prefs(), false).scheme,
                     expected_scheme
                 );
-                let edit_id = egui::Id::new(("custom-theme-edit", key.as_str()));
+                let edit_id = egui::Id::unique(("custom-theme-edit", key.as_str()));
                 restarted.click_id(edit_id);
                 assert_eq!(
                     restarted.app.custom_theme_editor.as_ref().unwrap().draft,
@@ -481,7 +490,11 @@ pub(crate) mod tests {
                 );
                 restarted.rename("Discard this");
                 restarted.click_key("theme_editor_random");
-                restarted.click_id(egui::Id::new("settings-subpage-back"));
+                restarted.click_id(
+                    restarted
+                        .page_scope_id
+                        .with(("settings-subpage-back", "theme_custom_edit")),
+                );
                 assert_eq!(
                     CustomThemeStore::get_by_id(restarted.app.repo.prefs().store(), &saved.id),
                     Some(saved.clone())
@@ -546,18 +559,18 @@ pub(crate) mod tests {
             SettingsStyle::resolve(false, false),
             MineRoute::Appearance,
         );
-        h.click_id(egui::Id::new("custom-theme-new"));
+        h.click_id(egui::Id::unique("custom-theme-new"));
         h.click_key("theme_editor_random");
         assert!(h.app.handle_subpage_esc());
         h.settle();
         assert!(CustomThemeStore::get_all(h.app.repo.prefs().store()).is_empty());
-        h.click_id(egui::Id::new("custom-theme-new"));
+        h.click_id(egui::Id::unique("custom-theme-new"));
         h.click_key("save");
         let saved = CustomThemeStore::get_all(h.app.repo.prefs().store())
             .pop()
             .unwrap();
-        h.click_id(egui::Id::new(("theme-card", "ocean")));
-        h.click_id(egui::Id::new((
+        h.click_id(egui::Id::unique(("theme-card", "ocean")));
+        h.click_id(egui::Id::unique((
             "custom-theme-edit",
             editor_saved_key(&saved.id).as_str(),
         )));

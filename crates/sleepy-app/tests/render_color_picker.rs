@@ -33,6 +33,44 @@ fn record_picker(picker: &mut ColorPickerState) -> egui::FullOutput {
     out
 }
 
+#[test]
+fn sibling_picker_windows_keep_distinct_controls() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let mut pickers = [
+        ColorPickerState::new("#FFFF0000"),
+        ColorPickerState::new("#FF00FF00"),
+    ];
+    let mut roots = [egui::Id::NULL; 2];
+    for _ in 0..4 {
+        let mut output = ctx.run_ui(input(), |ui| {
+            for (index, picker) in pickers.iter_mut().enumerate() {
+                ui.push_id(("picker-test", index), |ui| {
+                    roots[index] = ui.make_persistent_id(("color-picker", "same title"));
+                    show_color_picker(ui, &scheme, picker, "same title");
+                });
+            }
+        });
+        output.textures_delta.clear();
+    }
+    assert_ne!(roots[0], roots[1]);
+    let mut controls = std::collections::HashSet::new();
+    let mut layers = Vec::new();
+    for root in roots {
+        for salt in ["color-picker-sv", "color-picker-hue"] {
+            let id = root.with(salt);
+            let response = ctx.read_response(id).expect("painted picker control");
+            assert_eq!(response.id, id);
+            assert!(controls.insert(id), "picker controls must not share an ID");
+            if salt == "color-picker-hue" {
+                layers.push(response.layer_id);
+            }
+        }
+    }
+    assert_ne!(layers[0], layers[1]);
+}
+
 fn rects(out: &egui::FullOutput) -> Vec<egui::Rect> {
     out.shapes
         .iter()

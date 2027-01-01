@@ -206,7 +206,7 @@ mod tests {
                     .is_none());
                 let rects: Vec<_> = HEADER_STYLES
                     .iter()
-                    .map(|(key, _)| h.control(egui::Id::new(("header-style", key))))
+                    .map(|(key, _)| h.control(egui::Id::unique(("header-style", key))))
                     .collect();
                 for pair in rects.windows(2) {
                     assert!(pair[1].top() >= pair[0].top());
@@ -216,16 +216,19 @@ mod tests {
                 }
                 for (key, caption) in HEADER_STYLES {
                     assert!(h.contains(caption));
-                    h.click_id(egui::Id::new(("header-style", key)));
+                    h.click_id(egui::Id::unique(("header-style", key)));
                     assert_eq!(h.app.repo.prefs().get_period_header_style(), key);
-                    let selected = h.control(egui::Id::new(("header-style", key)));
+                    let selected = h.control(egui::Id::unique(("header-style", key)));
                     assert!(h.output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == selected && rect.fill == light_scheme().primary_container)));
                     assert!(has(
                         &grid_output(&mut h),
                         &header_label_text(1, 1, key, false)
                     ));
                 }
-                h.click_id(egui::Id::new(("header-toggle", "appearance_header_show_x")));
+                h.click_id(egui::Id::unique((
+                    "header-toggle",
+                    "appearance_header_show_x",
+                )));
                 assert!(h.app.repo.prefs().is_period_header_show_x());
                 assert!(has(
                     &grid_output(&mut h),
@@ -254,7 +257,7 @@ mod tests {
                         .abs()
                         < 1.5
                 );
-                h.click_id(egui::Id::new((
+                h.click_id(egui::Id::unique((
                     "header-toggle",
                     "appearance_header_hide_time",
                 )));
@@ -307,7 +310,10 @@ mod tests {
                 };
                 assert!(h.output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if (rect.rect.width() - ghost_width).abs() < 0.1 && (rect.rect.center().x - slider.center().x).abs() < 1.0 && rect.fill == ghost_color)));
                 let before = schedule_page_env(h.app.repo.prefs(), 1.0, 1.0);
-                h.click_id(egui::Id::new("settings-subpage-back"));
+                h.click_id(
+                    h.page_scope_id
+                        .with(("settings-subpage-back", "appearance_period_header")),
+                );
                 assert_eq!(
                     h.app.subpages,
                     vec![Subpage::Mine(MineRoute::ScheduleDisplay)]
@@ -343,7 +349,7 @@ mod tests {
                 );
                 assert!(restarted.contains(&resolve_string("appearance_header_hide_time")));
                 assert!(!restarted.contains(&resolve_string("appearance_header_time_alignment")));
-                restarted.click_id(egui::Id::new((
+                restarted.click_id(egui::Id::unique((
                     "header-toggle",
                     "appearance_header_hide_time",
                 )));

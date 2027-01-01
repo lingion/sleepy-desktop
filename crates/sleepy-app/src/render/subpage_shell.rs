@@ -177,7 +177,7 @@ pub fn show_subpage_header(
     );
     let response = ui.interact(
         egui::Rect::from_center_size(back_center, egui::Vec2::splat(chrome_dp)),
-        egui::Id::new("settings-subpage-back"),
+        ui.make_persistent_id(("settings-subpage-back", title)),
         egui::Sense::click(),
     );
     response.widget_info(|| {

@@ -56,7 +56,7 @@ pub fn show_grid(
                     ThemeGridCell::NewTheme => {
                         let response = ui.interact(
                             rect,
-                            egui::Id::new("custom-theme-new"),
+                            egui::Id::unique("custom-theme-new"),
                             egui::Sense::click(),
                         );
                         response.widget_info(|| {
@@ -177,7 +177,7 @@ fn theme_card(
     } = card;
     let response = ui.interact(
         rect,
-        egui::Id::new(("theme-card", key)),
+        egui::Id::unique(("theme-card", key)),
         egui::Sense::click(),
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
@@ -211,7 +211,7 @@ fn theme_card(
         );
         let edit = ui.interact(
             target,
-            egui::Id::new(("custom-theme-edit", key)),
+            egui::Id::unique(("custom-theme-edit", key)),
             egui::Sense::click(),
         );
         edit.widget_info(|| {
@@ -559,7 +559,7 @@ fn entry(
     );
     let response = ui.interact(
         rect,
-        egui::Id::new(("theme-entry", key)),
+        egui::Id::unique(("theme-entry", key)),
         egui::Sense::click(),
     );
     response
