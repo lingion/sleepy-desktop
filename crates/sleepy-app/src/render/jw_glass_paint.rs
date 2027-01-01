@@ -1,19 +1,8 @@
-//! 批五: 教务登录页液态玻璃抓取条 — 工具条零动画端点静态绘制 (render-1)。
-//! 对位 `JwImportGlassChrome.kt:400-564`(`JwImportGlassToolbar`, 经典玻璃分支
-//! `glasmioChromeEnabled()==false`)与 `:712-769`(`JwImportGlassIconButton`
-//! 经典分支: 外框 48dp / 内圆 44dp / 图标 22dp)。
-//!
-//! 本批范围边界(报告记录):
-//! - 只画 `expandProgress ∈ {0, 1}` 两个静态端点(对应折叠/展开, 取自批四
-//!   弹簧目标值, 不做插值中间帧), 不接鼠标事件、不画底部提示条(批六)、
-//!   不接页面入口(批八)。
-//! - 行高/行距/容器内距/图标按钮尺寸均取源码经典分支字面值, 颜色角色
-//!   对照 `colors.onSurface`/`onSurfaceVariant` 落到既有
-//!   `WakeUpColorScheme` 字段, 不新增色板字段。
-//! - 展开态动作簇(地址栏/编辑/适配器/切换UA/刷新五个控件)在本批先整体
-//!   画成一个占位容器矩形(`action_cluster`), 具体各控件的内部几何留给
-//!   后续批次按需细化(当前台账只要求"零动画基准截图"与关键控件矩形
-//!   数值快照, 未要求本批把动作簇内部逐控件拆开)。
+//! 教务登录玻璃控件的公共材质、三行提示卡与浮字绘制。
+//! 真源为 Android b356e2349 的 `JwImportGlassChrome.kt`。生产工具条位于
+//! `jw_login_glass_toolbar`，与提示卡共用跨帧拖动、抬起和层级状态。
+//! 本文件保留旧工具条端点场景的几何入口；其中动作簇仍是静态占位，
+//! 不代表生产工具条的绘制路径。
 
 use egui::{Color32, CornerRadius, Pos2, Rect, Vec2};
 
@@ -21,12 +10,100 @@ use crate::render::jw_glass::{GlassOffset, JwGlassControlId};
 use crate::render::jw_glass_interaction::JwGlassInteractionState;
 use crate::render::jw_glass_toolbar_motion::{
     action_cluster_mounted, cluster_alpha, cluster_scale_x, cluster_scale_y, row_pitch_dp,
-    toggle_icon_rotation_degrees, total_height,
+    school_name_start_padding_dp, toggle_icon_rotation_degrees, total_height,
 };
 use crate::render::strings::resolve_string_locale;
 use crate::theme::fonts::medium_family;
+use crate::theme::mode::ThemeResolution;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_glass::control::{Component, GlassControl, GlassMaterialRole};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+/// 登录浮层只传递材质配置，形状选择始终交给公共执行器。
+#[derive(Debug, Clone, Copy)]
+pub struct JwGlassMaterial {
+    pub theme: ThemeResolution,
+    pub tier: Option<PipelineTier>,
+}
+
+pub fn jw_glass_backdrop(ui: &egui::Ui) -> Vec<egui::epaint::ClippedShape> {
+    let background = egui::LayerId::background();
+    let mut layers = vec![background];
+    ui.ctx().memory(|memory| {
+        layers.extend(
+            memory
+                .layer_ids()
+                .filter(|layer| *layer != background && layer.order <= ui.layer_id().order),
+        );
+    });
+    crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, Pos2::ZERO)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn jw_glass_control_shape(
+    ctx: &egui::Context,
+    rect: Rect,
+    radius: f32,
+    fallback: Color32,
+    role: GlassMaterialRole,
+    enabled: bool,
+    material: Option<&JwGlassMaterial>,
+    backdrop: &[egui::epaint::ClippedShape],
+) -> egui::Shape {
+    jw_glass_tinted_control_shape(
+        ctx, rect, radius, fallback, role, enabled, None, material, backdrop,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn jw_glass_tinted_control_shape(
+    ctx: &egui::Context,
+    rect: Rect,
+    radius: f32,
+    fallback: Color32,
+    role: GlassMaterialRole,
+    enabled: bool,
+    tint: Option<Color32>,
+    material: Option<&JwGlassMaterial>,
+    backdrop: &[egui::epaint::ClippedShape],
+) -> egui::Shape {
+    use crate::glass_host::{component::Backdrop, seat_frame::SeatFrameExecutor};
+    let Some(material) = material else {
+        return egui::epaint::RectShape::filled(rect, radius, fallback).into();
+    };
+    let mut scene = backdrop.to_vec();
+    for shape in &mut scene {
+        shape.shape.translate(-rect.min.to_vec2());
+        shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+    }
+    SeatFrameExecutor::for_component(
+        ctx.clone(),
+        rect,
+        &material.theme,
+        material.tier,
+        Backdrop::Host,
+        Component::Control(GlassControl {
+            role,
+            enabled,
+            tint: tint.map(|color| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                sleepy_glass::material::Color {
+                    r: f32::from(r) / 255.0,
+                    g: f32::from(g) / 255.0,
+                    b: f32::from(b) / 255.0,
+                    a: f32::from(a) / 255.0,
+                }
+            }),
+            ..Default::default()
+        }),
+        [radius; 4],
+        true,
+        scene,
+    )
+    .map(SeatFrameExecutor::into_shape)
+    .unwrap_or_else(|| egui::epaint::RectShape::filled(rect, radius, fallback).into())
+}
 
 /// `JwImportGlassChrome.kt:421` `rowHeight = 48.dp`。
 pub const ROW_HEIGHT_DP: f32 = 48.0;
@@ -37,12 +114,12 @@ pub const ITEM_GAP_DP: f32 = 8.0;
 /// `JwImportGlassChrome.kt:432` `.padding(horizontal = 16.dp, vertical = 8.dp)`。
 pub const CONTAINER_PAD_H_DP: f32 = 16.0;
 pub const CONTAINER_PAD_V_DP: f32 = 8.0;
-/// `JwImportGlassChrome.kt:742` 经典分支 `Box(...).size(48.dp)`。
-pub const ICON_BUTTON_OUTER_DP: f32 = 48.0;
-/// `JwImportGlassChrome.kt:753` 经典分支内圆 `Modifier.size(44.dp)`。
+/// `JwImportGlassChrome.kt:727-733` `GlasmioIsolatedIconButton` 分支控件与热区为 44dp。
+pub const ICON_BUTTON_OUTER_DP: f32 = 44.0;
+/// 同分支玻璃圆体 `size = 44.dp`。
 pub const ICON_BUTTON_INNER_DP: f32 = 44.0;
-/// `JwImportGlassChrome.kt:764` `Icon(...).size(22.dp)`。
-pub const ICON_SIZE_DP: f32 = 22.0;
+/// 同分支 `JwImportGlassChrome.kt:734` `iconSize = 20.dp`。
+pub const ICON_SIZE_DP: f32 = 20.0;
 
 /// 工具条零动画端点(对位批四弹簧目标值 0f/1f, 本批不画中间插值帧)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +242,8 @@ pub fn paint_jw_glass_toolbar_progress(
     let outer = ICON_BUTTON_OUTER_DP * density;
     let inner = ICON_BUTTON_INNER_DP * density;
     let icon = ICON_SIZE_DP * density;
+    let row_height = ROW_HEIGHT_DP * density;
+    let button_y_offset = (row_height - outer) / 2.0;
     let item_gap = ITEM_GAP_DP * density;
     let row_pitch = row_pitch_dp() * density;
 
@@ -183,10 +262,10 @@ pub fn paint_jw_glass_toolbar_progress(
     // `clusterScaleX`/`clusterScaleY` 围绕矩形自身中心缩放(与安卓
     // `graphicsLayer` 默认 pivot 为元素中心一致)。
     let action_cluster = if action_cluster_mounted(expand_progress) {
-        let start_x = container.min.x + outer + item_gap;
+        let start_x = container.min.x + row_height + item_gap;
         let base = Rect::from_min_size(
             Pos2::new(start_x, container.min.y),
-            Vec2::new((container.max.x - start_x).max(0.0), outer),
+            Vec2::new((container.max.x - start_x).max(0.0), row_height),
         );
         let scale = Vec2::new(
             cluster_scale_x(expand_progress),
@@ -202,7 +281,7 @@ pub fn paint_jw_glass_toolbar_progress(
 
     // `:552-558` 切换按钮贴行尾, 叠加其拖拽位移与抬起放大。
     let toggle_base = Rect::from_min_size(
-        Pos2::new(container.max.x - outer, row2_y),
+        Pos2::new(container.max.x - outer, row2_y + button_y_offset),
         Vec2::splat(outer),
     );
     let toggle_button = apply_drag_and_lift(
@@ -217,11 +296,12 @@ pub fn paint_jw_glass_toolbar_progress(
     // `itemGap`(基于未叠加拖拽/抬起的 `toggle_base`, 对位安卓布局阶段
     // 先算几何再统一应用 `graphicsLayer`, 两控件各自的拖拽位移不会
     // 互相影响对方的布局宽度), 叠加其自身的拖拽位移与抬起放大。
+    let school_min_x = container.min.x + school_name_start_padding_dp(expand_progress) * density;
     let school_base = Rect::from_min_size(
-        Pos2::new(container.min.x, row2_y),
+        Pos2::new(school_min_x, row2_y),
         Vec2::new(
-            (toggle_base.min.x - item_gap - container.min.x).max(0.0),
-            outer,
+            (toggle_base.min.x - item_gap - school_min_x).max(0.0),
+            row_height,
         ),
     );
     let school_chip = apply_drag_and_lift(
@@ -262,7 +342,7 @@ pub fn paint_jw_glass_toolbar_progress(
     }
     painter.rect_filled(
         school_chip,
-        CornerRadius::same((outer / 2.0).round() as u8),
+        CornerRadius::same((row_height / 2.0).round() as u8),
         chip_fill,
     );
     painter.rect_filled(
@@ -306,14 +386,8 @@ pub fn paint_jw_glass_toolbar_progress(
     }
 }
 
-/// `JwImportGlassChrome.kt:864-867` `floatingTextShadow`: 浮层文字在
-/// 不同背景亮度下维持可读性的小光晕(egui 没有模糊阴影原语, 这里用
-/// 单层纯色阴影近似, 差异在回复里写明)。
-///
-/// 返回 `(shadow_color, offset)`, `offset` 单位 dp(对位 Compose
-/// `Offset(0f, .5f)`, 未乘 density), `blur_radius` 固定 3dp 仅作为
-/// 文档记录(`egui::FontId`/`Painter::text` 不支持模糊半径, 调用方画法见
-/// `paint_jw_glass_capture_bar`)。
+/// `JwImportGlassChrome.kt:864-869` 的浮字阴影偏移与模糊半径。
+/// egui 没有文字模糊原语，`paint_floating_galley` 从字形蒙版生成模糊纹理。
 pub const FLOATING_TEXT_SHADOW_OFFSET_DP: f32 = 0.5;
 pub const FLOATING_TEXT_SHADOW_BLUR_DP: f32 = 3.0;
 
@@ -329,67 +403,206 @@ pub fn floating_text_shadow(text_color: Color32) -> (Color32, Vec2) {
     (shadow_color, Vec2::new(0.0, FLOATING_TEXT_SHADOW_OFFSET_DP))
 }
 
-/// Rec. 601 亮度近似(与 Compose `Color.luminance()` 的 sRGB 相对亮度不是
-/// 同一公式, 但两者在本函数实际喂入的纯色输入——`onSurface`/
-/// `onSurfaceVariant` 两档, 浅色主题下均为深色文字、深色主题下均为浅色
-/// 文字——的判别结果一致, 未发现会因公式差异而翻转分支的既有取值;
-/// 若后续新增色板字段落在判别边界附近, 需要重新核对)。
+/// Compose `Color.luminance()` 的 sRGB 相对亮度。
 fn color32_luminance(c: Color32) -> f32 {
-    let r = c.r() as f32 / 255.0;
-    let g = c.g() as f32 / 255.0;
-    let b = c.b() as f32 / 255.0;
-    0.299 * r + 0.587 * g + 0.114 * b
+    // Compose Color.luminance：sRGB 先线性化，再取相对亮度。
+    let linear = |channel: u8| {
+        let channel = f32::from(channel) / 255.0;
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
 }
 
-fn shadowed_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32, medium: bool) {
-    let mut format = text_format(token);
-    if medium {
-        format.font_id.family = medium_family();
+#[derive(Clone)]
+struct FloatingShadowTexture {
+    key: egui::Id,
+    texture: egui::TextureHandle,
+    offset: Vec2,
+    size: Vec2,
+}
+
+#[derive(Clone, Default)]
+struct FloatingShadowCache(std::collections::VecDeque<FloatingShadowTexture>);
+
+/// 对实际字形 alpha 蒙版作可分离高斯卷积。半径来自 Android 的 3 点参数，
+/// sigma 转换复用已有 HWUI 换算。截断在三倍 sigma；没有以多份硬边文字充数。
+fn blur_glyph_mask(mask: &[f32], width: usize, height: usize, sigma: f32) -> Vec<f32> {
+    let radius = (sigma * 3.0).ceil() as isize;
+    let mut kernel: Vec<_> = (-radius..=radius)
+        .map(|x| (-(x * x) as f32 / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f32 = kernel.iter().sum();
+    for weight in &mut kernel {
+        *weight /= total;
     }
-    format.color = color;
-    let (shadow_color, offset) = floating_text_shadow(color);
-    let galley = ui.fonts_mut(|f| {
-        f.layout_job(egui::text::LayoutJob::single_section(
-            text.to_owned(),
-            format.clone(),
-        ))
-    });
-    let size = galley.size();
-    let (rect, _response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let painter = ui.painter();
-    let mut shadow_format = format;
-    shadow_format.color = shadow_color;
-    let shadow_galley = ui.fonts_mut(|f| {
-        f.layout_job(egui::text::LayoutJob::single_section(
-            text.to_owned(),
-            shadow_format,
-        ))
-    });
-    painter.galley(rect.min + offset, shadow_galley, shadow_color);
-    painter.galley(rect.min, galley, color);
+    let mut horizontal = vec![0.0; mask.len()];
+    let mut blurred = vec![0.0; mask.len()];
+    for y in 0..height {
+        for x in 0..width {
+            for (index, weight) in kernel.iter().enumerate() {
+                let sx = x as isize + index as isize - radius;
+                if (0..width as isize).contains(&sx) {
+                    horizontal[y * width + x] += mask[y * width + sx as usize] * weight;
+                }
+            }
+        }
+    }
+    for y in 0..height {
+        for x in 0..width {
+            for (index, weight) in kernel.iter().enumerate() {
+                let sy = y as isize + index as isize - radius;
+                if (0..height as isize).contains(&sy) {
+                    blurred[y * width + x] += horizontal[sy as usize * width + x] * weight;
+                }
+            }
+        }
+    }
+    blurred
 }
 
-/// `JwImportGlassChrome.kt:767-862` `JwImportGlassCaptureBar` 的经典玻璃
-/// 分支(`glasmioChromeEnabled() == false`, 对位依据见下)。
-///
-/// `glasmioChromeEnabled()`(`GlasmioChromeBridge.kt:92-94`)取
-/// `Build.VERSION.SDK_INT >= S && LocalUiStyle.current == LiquidGlass`,
-/// 本身不是编译期常量, 取决于运行时系统版本与用户选择的 UI 风格;
-/// 桌面当前没有对应的 Glasmio 材质渲染管线移植(台账第四节已注明"两套
-/// 内距数值均已列出, 留给玻璃材质系统自身的台账条目处理"), 因此本函数
-/// 按经典分支(`GlassButton`, 内距 `horizontal=16dp, vertical=10dp`,
-/// `:858`)落地几何, 与批五 `paint_jw_glass_toolbar` 的既有取舍一致;
-/// `GlasmioProminentActionButton` 分支的默认内距留给玻璃材质管线落地时
-/// 一并处理, 不在本批臆造。
-///
-/// `enabled` 为假时不产出点击(`:841 enabled = enabled` 门控整个
-/// `onClick`), 禁用态颜色取经典分支 `GlassButton` 自身的禁用态着色
-/// (由调用方底板渲染决定, 本函数在 `enabled=false` 时把按钮文案/图标
-/// 换成 `on_surface_variant` 的降饱和近似, 几何不变)。安卓侧
-/// `enabled` 只看网页视图是否存在(`:769`), 本函数不新增额外的置灰
-/// 条件, 调用方需保持这一语义。
-///
-/// 返回点击结果与三个关键矩形, 供测试断言几何与单测场景复用。
+fn make_floating_shadow(
+    ctx: &egui::Context,
+    galley: &egui::Galley,
+    color: Color32,
+) -> FloatingShadowTexture {
+    let density = galley.pixels_per_point;
+    let sigma = sleepy_glass::fallback::android_blur_radius_to_sigma(
+        FLOATING_TEXT_SHADOW_BLUR_DP * density,
+    );
+    let pad = (3.0 * sigma).ceil();
+    let bounds = galley.mesh_bounds;
+    let origin_px = (bounds.min.to_vec2() * density).floor() - Vec2::splat(pad);
+    let size_px = (bounds.max.to_vec2() * density).ceil() + Vec2::splat(pad) - origin_px;
+    let width = (size_px.x as usize).max(1);
+    let height = (size_px.y as usize).max(1);
+    let mut mask = vec![0.0_f32; width * height];
+    let atlas = ctx.fonts(|fonts| fonts.image());
+    let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
+    for row in &galley.rows {
+        let visuals = &row.visuals;
+        for triangle in visuals.mesh.indices.as_chunks::<3>().0 {
+            if !triangle
+                .iter()
+                .all(|index| visuals.glyph_vertex_range.contains(&(*index as usize)))
+            {
+                continue;
+            }
+            let vertices = [triangle[0], triangle[1], triangle[2]]
+                .map(|index| visuals.mesh.vertices[index as usize]);
+            let positions = vertices
+                .map(|vertex| (vertex.pos.to_vec2() + row.pos.to_vec2()) * density - origin_px);
+            let a = positions[0];
+            let ab = positions[1] - a;
+            let ac = positions[2] - a;
+            let denominator = cross(ab, ac);
+            if denominator.abs() < 0.0001 {
+                continue;
+            }
+            let min = positions[0]
+                .min(positions[1])
+                .min(positions[2])
+                .floor()
+                .max(Vec2::ZERO);
+            let max = positions[0]
+                .max(positions[1])
+                .max(positions[2])
+                .ceil()
+                .min(egui::vec2(width as f32, height as f32));
+            for y in min.y as usize..max.y as usize {
+                for x in min.x as usize..max.x as usize {
+                    let point = egui::vec2(x as f32 + 0.5, y as f32 + 0.5) - a;
+                    let u = cross(point, ac) / denominator;
+                    let v = cross(ab, point) / denominator;
+                    if u < -0.0001 || v < -0.0001 || u + v > 1.0001 {
+                        continue;
+                    }
+                    let uv = vertices[0].uv
+                        + (vertices[1].uv - vertices[0].uv) * u
+                        + (vertices[2].uv - vertices[0].uv) * v;
+                    let tx = (uv.x.floor().max(0.0) as usize).min(atlas.width() - 1);
+                    let ty = (uv.y.floor().max(0.0) as usize).min(atlas.height() - 1);
+                    mask[y * width + x] =
+                        mask[y * width + x].max(f32::from(atlas[(tx, ty)].a()) / 255.0);
+                }
+            }
+        }
+    }
+    let blurred = blur_glyph_mask(&mask, width, height, sigma);
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    let pixels = blurred
+        .into_iter()
+        .map(|coverage| {
+            Color32::from_rgba_unmultiplied(r, g, b, (coverage * f32::from(a)).round() as u8)
+        })
+        .collect();
+    let texture = ctx.load_texture(
+        "jw_floating_shadow",
+        egui::ColorImage::new([width, height], pixels),
+        egui::TextureOptions::LINEAR,
+    );
+    FloatingShadowTexture {
+        key: floating_shadow_key(galley, color),
+        texture,
+        offset: origin_px / density + egui::vec2(0.0, FLOATING_TEXT_SHADOW_OFFSET_DP),
+        size: egui::vec2(width as f32, height as f32) / density,
+    }
+}
+
+fn floating_shadow_key(galley: &egui::Galley, color: Color32) -> egui::Id {
+    let bounds = galley.mesh_bounds;
+    egui::Id::unique((
+        galley.job.as_ref(),
+        galley.pixels_per_point.to_bits(),
+        color,
+        [
+            bounds.min.x.to_bits(),
+            bounds.min.y.to_bits(),
+            bounds.max.x.to_bits(),
+            bounds.max.y.to_bits(),
+        ],
+    ))
+}
+
+pub fn paint_floating_galley(
+    painter: &egui::Painter,
+    pos: Pos2,
+    galley: std::sync::Arc<egui::Galley>,
+    color: Color32,
+) {
+    if galley.mesh_bounds.is_positive() {
+        let (shadow_color, _) = floating_text_shadow(color);
+        let key = floating_shadow_key(&galley, shadow_color);
+        let cache_id = egui::Id::unique("jw_floating_shadow_cache");
+        let ctx = painter.ctx();
+        let cached = ctx
+            .data(|data| data.get_temp::<FloatingShadowCache>(cache_id))
+            .and_then(|cache| cache.0.into_iter().find(|entry| entry.key == key));
+        let shadow = cached.unwrap_or_else(|| {
+            let shadow = make_floating_shadow(ctx, &galley, shadow_color);
+            ctx.data_mut(|data| {
+                let cache = data.get_temp_mut_or_default::<FloatingShadowCache>(cache_id);
+                cache.0.push_back(shadow.clone());
+                while cache.0.len() > 16 {
+                    cache.0.pop_front();
+                }
+            });
+            shadow
+        });
+        painter.image(
+            shadow.texture.id(),
+            Rect::from_min_size(pos + shadow.offset, shadow.size),
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    painter.galley(pos, galley, color);
+}
+
+/// 三行提示卡与主操作按钮的实际绘制矩形。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JwGlassCaptureBarRects {
     pub hint_card: Rect,
@@ -404,19 +617,118 @@ pub enum JwGlassCaptureBarAction {
     Capture,
 }
 
-/// `hint_card_offset`/`capture_button_offset` 对位 `jwDraggableGlassControl`
-/// 施加的拖拽偏移(`JwGlassControlId::HintCard`/`Capture`, 批一已有
-/// `GlassOffset`), 本批仍只画静态端点, 偏移在绘制前平移矩形即可,
-/// 不在本函数内接鼠标(批七范围)。
-///
-/// 只画 Glasmio 分支(`JwImportGlassChrome.kt:818-825`/`:836-845`), 不保留
-/// 经典 `glassControl`/`GlassButton`分支(`:826-834`/`:846-857`): 判据
-/// `glasmioChromeEnabled()`(`GlasmioChromeBridge.kt:93-94`)= API>=31 &&
-/// `LocalUiStyle.current==LiquidGlass`。桌面没有安卓 API 等级概念, 本函数
-/// 只在调用方已选定液态玻璃主题时才会被调用(批八接线落地前尚无调用方,
-/// 比照 `subpage_shell.rs:51` 的既有做法, "API>=31"半句按桌面恒真处理,
-/// 只保留"主题是否为液态玻璃"这半句), 因此此函数内部不再分支, 经典分支
-/// 数值已随之删除。
+struct CaptureContent {
+    hints: [std::sync::Arc<egui::Galley>; 3],
+    button: std::sync::Arc<egui::Galley>,
+    hint_width: f32,
+    hint_height: f32,
+    button_width: f32,
+    row_height: f32,
+}
+
+// Glasmio Large 的 50 高、20 水平内距、17/18 文字样式沿用既有对照。
+// 图标与文字的距离须同时包含库 Row 的 4 点间距和调用处 :845 的 6 点 padding。
+const CAPTURE_BUTTON_HEIGHT_DP: f32 = 50.0;
+const CAPTURE_BUTTON_PAD_H_DP: f32 = 20.0;
+const CAPTURE_ICON_DP: f32 = 20.0;
+const CAPTURE_ICON_TEXT_GAP_DP: f32 = 4.0 + 6.0;
+
+fn capture_content(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    enabled: bool,
+    navigation_hint: Option<&str>,
+    width: f32,
+    density: f32,
+) -> CaptureContent {
+    let button_text = resolve_string_locale("jw_import_page", locale);
+    let button = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            button_text,
+            egui::TextFormat {
+                font_id: egui::FontId::new(17.0 * density, medium_family()),
+                line_height: Some(18.0 * density),
+                color: prominent_button_content_color(scheme, enabled),
+                ..Default::default()
+            },
+        ));
+    let button_width =
+        ((CAPTURE_BUTTON_PAD_H_DP * 2.0 + CAPTURE_ICON_DP + CAPTURE_ICON_TEXT_GAP_DP) * density
+            + button.size().x)
+            .min((width - 32.0 * density).max(0.0));
+    let hint_width = (width - 32.0 * density - button_width - 12.0 * density).max(0.0);
+    let text_width = (hint_width - 28.0 * density).max(1.0);
+    let texts = [
+        resolve_string_locale("jw_after_login", locale),
+        navigation_hint
+            .map(str::to_owned)
+            .unwrap_or_else(|| resolve_string_locale("jw_nav_hint", locale)),
+        resolve_string_locale("jw_glass_drag_hint", locale),
+    ];
+    let hints: [std::sync::Arc<egui::Galley>; 3] = std::array::from_fn(|index| {
+        let mut format = text_format(if index == 1 {
+            TypeToken::BodyMedium
+        } else {
+            TypeToken::BodySmall
+        });
+        if index == 1 {
+            format.font_id.family = medium_family();
+        }
+        format.font_id.size *= density;
+        format.line_height = format.line_height.map(|height| height * density);
+        format.color = if index == 1 {
+            scheme.on_surface
+        } else {
+            scheme.on_surface_variant
+        };
+        let mut job = egui::text::LayoutJob::single_section(texts[index].clone(), format);
+        job.wrap.max_width = text_width;
+        ui.painter().layout_job(job)
+    });
+    let hint_height =
+        20.0 * density + hints.iter().map(|galley| galley.size().y).sum::<f32>() + 4.0 * density;
+    CaptureContent {
+        hints,
+        button,
+        hint_width,
+        hint_height,
+        button_width,
+        row_height: hint_height.max(CAPTURE_BUTTON_HEIGHT_DP * density),
+    }
+}
+
+pub fn jw_glass_capture_bar_height(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    navigation_hint: Option<&str>,
+) -> f32 {
+    capture_content(
+        ui,
+        scheme,
+        locale,
+        true,
+        navigation_hint,
+        ui.available_width(),
+        1.0,
+    )
+    .row_height
+        + 16.0
+}
+
+fn lifted_galley(galley: std::sync::Arc<egui::Galley>, lift: f32) -> std::sync::Arc<egui::Galley> {
+    if lift == 1.0 {
+        return galley;
+    }
+    let mut text = egui::epaint::TextShape::new(Pos2::ZERO, galley, Color32::WHITE);
+    text.transform(egui::emath::TSTransform::from_scaling(lift));
+    text.galley
+}
+
+/// 兼容既有截图与几何契约；生产调用显式保存的共享 chrome 状态。
+#[allow(clippy::too_many_arguments)]
 pub fn paint_jw_glass_capture_bar(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -427,219 +739,176 @@ pub fn paint_jw_glass_capture_bar(
     capture_button_offset: GlassOffset,
     density: f32,
 ) -> (JwGlassCaptureBarAction, JwGlassCaptureBarRects) {
-    let mut action = JwGlassCaptureBarAction::None;
-
-    // `:832 .padding(horizontal = 16.dp, vertical = 8.dp)`,
-    // `Arrangement.spacedBy(12.dp)`。
-    let pad_h = 16.0 * density;
-    let pad_v = 8.0 * density;
-    let item_gap = 12.0 * density;
-    let avail = ui.max_rect().shrink2(Vec2::new(pad_h, pad_v));
-
-    // Glasmio `GlasmioProminentActionButton`(`GlasmioChromeBridge.kt:403-416`)
-    // 默认 `size=GlasmioButtonSize.Large`, 高度取
-    // `GlasmioButtonDefaults.LargeHeight`(glasmio-ui 0.1.4 `GlassButtons.kt:100`)
-    // = 50dp, 固定高, 不随文字/图标内容撑高。水平内距取同文件 :141 Large
-    // 档 20dp(`GlasmioButton`的 `horizontalPadding`)。图标仍是调用处字面量
-    // `JwImportGlassChrome.kt:841`/`:852`的 20dp(两分支一致, 不随按钮档位
-    // 变化, 未变)。图标与文案间距取库内 `Row`
-    // `Arrangement.spacedBy(4.dp)`(`GlassButtons.kt:174`); 批六初稿误用了
-    // 经典 `GlassButton`分支的 6dp, 本次改正为 4dp。形状固定胶囊
-    // (`GlassButtons.kt:163` `shape = Capsule()`), 桌面用
-    // `CornerRadius::same(button_height/2)`近似。
-    let button_pad_h = 20.0 * density;
-    let button_height = 50.0 * density;
-    let icon_size = 20.0 * density;
-    let icon_text_gap = 4.0 * density;
-    let button_text = resolve_string_locale("jw_import_page", locale);
-    let button_text_color = prominent_button_content_color(scheme, enabled);
-    // 字号/行高/字重取库内 Large 档显式样式(`GlassButtons.kt:144-151`):
-    // 17sp/18sp/510, 不是 `MaterialTheme.typography.labelLarge`的默认值
-    // (桌面 `TypeToken::LabelLarge`现为 14sp, 与此处不同源, 不可复用)。
-    // egui 字体没有数值字重轴, 510 取现有最接近的 `medium_family()`
-    // (与本文件其余"字重 Medium"文案一致的近似, 并非精确对位 510)。
-    const BUTTON_FONT_SIZE_DP: f32 = 17.0;
-    let button_font = egui::FontId::new(BUTTON_FONT_SIZE_DP * density, medium_family());
-    let button_galley = ui.fonts_mut(|f| {
-        f.layout_job(egui::text::LayoutJob::single_section(
-            button_text.clone(),
-            egui::TextFormat {
-                font_id: button_font.clone(),
-                color: button_text_color,
-                ..Default::default()
-            },
-        ))
+    let id = ui.scope_id().with("jw_glass_capture_compat");
+    let mut chrome = ui.ctx().data_mut(|data| {
+        data.get_temp::<crate::render::jw_login_glass_toolbar::JwGlassChromeState>(id)
+            .unwrap_or_default()
     });
-    let button_text_size = button_galley.size();
-    let button_width = button_pad_h * 2.0 + icon_size + icon_text_gap + button_text_size.x;
-
-    let capture_button = Rect::from_min_size(
-        Pos2::new(
-            avail.max.x - button_width,
-            avail.min.y + (avail.height() - button_height).max(0.0) / 2.0,
-        ),
-        Vec2::new(button_width, button_height),
-    )
-    .translate(Vec2::new(capture_button_offset.x, capture_button_offset.y) * density);
-
-    let inner_pad_h = 14.0 * density;
-    let inner_pad_v = 10.0 * density;
-    let line_gap = 2.0 * density;
-    // 提示卡高度 = 内容高度(三行文字 + 行距 + 上下各 10dp 内距), 不是
-    // `ui.max_rect()`的可用高度(`JwImportGlassChrome.kt:773-850`: Row
-    // 是 `CenterVertically`, 卡片与按钮都按各自内容/档位定高, 卡片不会
-    // 被拉到整条底栏那么高; 之前把 `avail.height()`整条当卡片高度是
-    // 批六初稿的错误)。字体行高按既有 `text_format`取值与绘制时实际
-    // 换行所用的字号保持同一来源, 不重复维护一份数字。
-    let small_line_height = text_format(TypeToken::BodySmall)
-        .line_height
-        .unwrap_or(16.0)
-        * density;
-    let medium_line_height = text_format(TypeToken::BodyMedium)
-        .line_height
-        .unwrap_or(20.0)
-        * density;
-    let hint_content_height = inner_pad_v * 2.0
-        + small_line_height
-        + line_gap
-        + medium_line_height
-        + line_gap
-        + small_line_height;
-    // 卡片与按钮在同一行内垂直居中(`Row`的 `Alignment.CenterVertically`,
-    // `JwImportGlassChrome.kt:830`), 取整条可用区域的竖直中点, 卡片高度
-    // 超过可用区域时退化为占满(理论上不会发生, 只做越界保护)。
-    let row_center_y = avail.min.y + avail.height() / 2.0;
-    let hint_card_height = hint_content_height.min(avail.height()).max(0.0);
-    let hint_card = Rect::from_min_size(
-        Pos2::new(avail.min.x, row_center_y - hint_card_height / 2.0),
-        Vec2::new(
-            (capture_button.min.x - item_gap - avail.min.x).max(0.0),
-            hint_card_height,
-        ),
-    )
-    .translate(Vec2::new(hint_card_offset.x, hint_card_offset.y) * density);
-
-    // 提示卡底板: `:794-800` 经典分支 `glassControl(shape=RoundedCornerShape(20.dp), role=Menu)`。
-    let fill = scheme.surface_container_high.gamma_multiply(0.92);
-    ui.painter()
-        .rect_filled(hint_card, CornerRadius::same(20), fill);
-
-    let hint_text_rect = hint_card.shrink2(Vec2::new(inner_pad_h, inner_pad_v));
-    let mut cursor_y = hint_text_rect.min.y;
-
-    {
-        let mut hint_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    Pos2::new(hint_text_rect.min.x, cursor_y),
-                    Vec2::new(hint_text_rect.width(), 1.0),
-                ))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        shadowed_label(
-            &mut hint_ui,
-            &resolve_string_locale("jw_after_login", locale),
-            TypeToken::BodySmall,
-            scheme.on_surface_variant,
-            false,
-        );
-    }
-    cursor_y += small_line_height + line_gap;
-
-    let nav_hint_text = navigation_hint
-        .map(|s| s.to_owned())
-        .unwrap_or_else(|| resolve_string_locale("jw_nav_hint", locale));
-    {
-        let mut hint_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    Pos2::new(hint_text_rect.min.x, cursor_y),
-                    Vec2::new(hint_text_rect.width(), 1.0),
-                ))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        shadowed_label(
-            &mut hint_ui,
-            &nav_hint_text,
-            TypeToken::BodyMedium,
-            scheme.on_surface,
-            true,
-        );
-    }
-    cursor_y += medium_line_height + line_gap;
-
-    {
-        let mut hint_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    Pos2::new(hint_text_rect.min.x, cursor_y),
-                    Vec2::new(hint_text_rect.width(), 1.0),
-                ))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        shadowed_label(
-            &mut hint_ui,
-            &resolve_string_locale("jw_glass_drag_hint", locale),
-            TypeToken::BodySmall,
-            scheme.on_surface_variant,
-            false,
-        );
-    }
-
-    // 按钮底板: 只贴色值, 不做真正的玻璃材质(缺折射与模糊, 仓库尚未移植
-    // Glasmio 材质渲染管线, 计划第四节已注明); 色值见
-    // `prominent_button_fill`。
-    let button_fill = prominent_button_fill(scheme, enabled);
-    let button_corner_radius =
-        CornerRadius::same((button_height / 2.0).round().clamp(0.0, 255.0) as u8);
-    ui.painter()
-        .rect_filled(capture_button, button_corner_radius, button_fill);
-
-    let capture_button_icon = Rect::from_min_size(
-        Pos2::new(
-            capture_button.min.x + button_pad_h,
-            capture_button.center().y - icon_size / 2.0,
-        ),
-        Vec2::splat(icon_size),
+    chrome.interaction.drag_host.set_offset(
+        JwGlassControlId::HintCard,
+        GlassOffset::new(hint_card_offset.x * density, hint_card_offset.y * density),
     );
-    // `JwImportGlassChrome.kt:841`/`:852` 用的是
-    // `Icons.Rounded.CheckCircle`(实心圆镂空一个勾), 不是单纯的实心圆点
-    // (批六初稿画错了)。仓库已有同形状矢量图标资源
-    // (`assets/icons/icons_data.rs::CHECK_CIRCLE_ROUNDED`, 对应
-    // `materialiconsround/24px.svg`)与绘制入口
-    // `render::icons::paint_icon`(`manage.rs:381-387`
-    // `paint_table_marker`已有先例, 按钮底色透出镂空的勾正是这个图标的
-    // 画法, 直接复用, 不再手画圆点近似)。
+    chrome.interaction.drag_host.set_offset(
+        JwGlassControlId::Capture,
+        GlassOffset::new(
+            capture_button_offset.x * density,
+            capture_button_offset.y * density,
+        ),
+    );
+    let rect = ui.max_rect();
+    let result = paint_jw_glass_capture_bar_interactive(
+        ui,
+        scheme,
+        locale,
+        enabled,
+        navigation_hint,
+        rect,
+        density,
+        &mut chrome,
+    );
+    ui.ctx().data_mut(|data| data.insert_temp(id, chrome));
+    result
+}
+
+/// 三段文字共享 14/10 内距、2 点行距和 20 点圆角；两个控件的位移互不改布局。
+#[allow(clippy::too_many_arguments)]
+pub fn paint_jw_glass_capture_bar_interactive(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    enabled: bool,
+    navigation_hint: Option<&str>,
+    rect: Rect,
+    density: f32,
+    chrome: &mut crate::render::jw_login_glass_toolbar::JwGlassChromeState,
+) -> (JwGlassCaptureBarAction, JwGlassCaptureBarRects) {
+    let content = capture_content(
+        ui,
+        scheme,
+        locale,
+        enabled,
+        navigation_hint,
+        rect.width(),
+        density,
+    );
+    let center_y = rect.center().y;
+    let hint_base = Rect::from_min_size(
+        egui::pos2(
+            rect.left() + 16.0 * density,
+            center_y - content.hint_height / 2.0,
+        ),
+        egui::vec2(content.hint_width, content.hint_height),
+    );
+    let button_base = Rect::from_min_size(
+        egui::pos2(
+            rect.right() - 16.0 * density - content.button_width,
+            center_y - CAPTURE_BUTTON_HEIGHT_DP * density / 2.0,
+        ),
+        egui::vec2(content.button_width, CAPTURE_BUTTON_HEIGHT_DP * density),
+    );
+    chrome.register_controls(
+        &crate::render::jw_glass::CAPTURE_BAR_CONTROL_IDS,
+        &[
+            (JwGlassControlId::HintCard, hint_base),
+            (JwGlassControlId::Capture, button_base),
+        ],
+    );
+    chrome.process_input(ui);
+    let hint_card = chrome.control_rect(JwGlassControlId::HintCard, hint_base);
+    let capture_button = chrome.control_rect(JwGlassControlId::Capture, button_base);
+    let backdrop = jw_glass_backdrop(ui);
+    let hint_ui = chrome.control_ui(ui, JwGlassControlId::HintCard, hint_card);
+    let hint_lift = chrome.interaction.lift_value(JwGlassControlId::HintCard);
+    hint_ui.painter().add(jw_glass_control_shape(
+        ui.ctx(),
+        hint_card,
+        20.0 * density * hint_lift,
+        scheme.surface_container_high.gamma_multiply(0.92),
+        GlassMaterialRole::Menu,
+        true,
+        chrome.material.as_ref(),
+        &backdrop,
+    ));
+    let hint_painter = hint_ui.painter().with_clip_rect(hint_card);
+    let mut cursor = hint_card.min + egui::vec2(14.0, 10.0) * density * hint_lift;
+    for (index, galley) in content.hints.iter().enumerate() {
+        let color = if index == 1 {
+            scheme.on_surface
+        } else {
+            scheme.on_surface_variant
+        };
+        paint_floating_galley(
+            &hint_painter,
+            cursor,
+            lifted_galley(galley.clone(), hint_lift),
+            color,
+        );
+        cursor.y += (galley.size().y + 2.0 * density) * hint_lift;
+    }
+    let button_ui = chrome.control_ui(ui, JwGlassControlId::Capture, capture_button);
+    let button_lift = chrome.interaction.lift_value(JwGlassControlId::Capture);
+    let fill = prominent_button_fill(scheme, enabled);
+    button_ui.painter().add(jw_glass_tinted_control_shape(
+        ui.ctx(),
+        capture_button,
+        capture_button.height() / 2.0,
+        fill,
+        GlassMaterialRole::Regular,
+        enabled,
+        Some(fill),
+        chrome.material.as_ref(),
+        &backdrop,
+    ));
+    let capture_button_icon = Rect::from_min_size(
+        egui::pos2(
+            capture_button.left() + CAPTURE_BUTTON_PAD_H_DP * density * button_lift,
+            capture_button.center().y - CAPTURE_ICON_DP * density * button_lift / 2.0,
+        ),
+        Vec2::splat(CAPTURE_ICON_DP * density * button_lift),
+    );
     crate::render::icons::paint_icon(
-        ui.painter(),
+        button_ui.painter(),
         &crate::render::icons::CHECK_CIRCLE_ROUNDED,
         capture_button_icon,
-        button_text_color,
+        prominent_button_content_color(scheme, enabled),
     );
-    ui.painter().text(
-        Pos2::new(
-            capture_button_icon.max.x + icon_text_gap,
-            capture_button.center().y,
+    let button_galley = lifted_galley(content.button, button_lift);
+    button_ui.painter().with_clip_rect(capture_button).galley(
+        egui::pos2(
+            capture_button_icon.right() + CAPTURE_ICON_TEXT_GAP_DP * density * button_lift,
+            capture_button.center().y - button_galley.size().y / 2.0,
         ),
-        egui::Align2::LEFT_CENTER,
-        &button_text,
-        button_font.clone(),
-        button_text_color,
+        button_galley,
+        prominent_button_content_color(scheme, enabled),
     );
-
-    if enabled {
-        let response = ui.interact(
-            capture_button,
-            ui.scope_id().with("jw_glass_capture_bar_button"),
-            egui::Sense::click(),
-        );
-        if response.clicked() {
-            action = JwGlassCaptureBarAction::Capture;
-        }
-    }
-
+    let response = button_ui.interact(
+        capture_button,
+        egui::Id::unique("jw_glass_capture_button"),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            enabled,
+            resolve_string_locale("jw_import_page", locale),
+        )
+    });
+    let keyboard = response.has_focus()
+        && ui.input(|input| {
+            input.key_pressed(egui::Key::Space) || input.key_pressed(egui::Key::Enter)
+        });
+    let clicked = chrome.take_click(JwGlassControlId::Capture);
+    chrome.order_layers(ui.ctx());
     (
-        action,
+        if enabled && (clicked || keyboard) {
+            JwGlassCaptureBarAction::Capture
+        } else {
+            JwGlassCaptureBarAction::None
+        },
         JwGlassCaptureBarRects {
             hint_card,
             capture_button,
@@ -660,8 +929,7 @@ pub fn paint_jw_glass_capture_bar(
 /// `0xFFF8F8FA`@alpha 0.64、深色主题 `0xFF1C1C1E`@alpha 0.54 ——这是固定
 /// 中性色, 与主色无关, 不随 accent 变化。
 ///
-/// 这里只做一次 `Color32` alpha 混合贴近 Compose 的纯色结果, 没有折射、
-/// 模糊等真正的玻璃材质(仓库尚未移植 Glasmio 材质渲染管线)。`is_dark`
+/// 填色同时用于公共材质入口的 tint 和无渲染器时的实体底板。`is_dark`
 /// 判据同 `prominent_button_content_color`, 用 `scheme.surface`亮度替代
 /// 安卓的显式 `isDark`。
 fn prominent_button_fill(scheme: &WakeUpColorScheme, enabled: bool) -> Color32 {
@@ -715,9 +983,8 @@ fn prominent_button_content_color(scheme: &WakeUpColorScheme, enabled: bool) -> 
 }
 
 /// `NavigationMaterialRenderer.kt:286` 的 BT.709(ITU-R BT.709)相对亮度
-/// 权重, 与本文件既有 `color32_luminance`(Rec.601 权重, 服务于
-/// `floating_text_shadow`的亮/暗二分)不是同一公式、不是同一用途, 不能
-/// 合并复用。
+/// 权重；这里按 Glasmio 对编码后的 RGB 直接求亮度，浮字阴影先做 sRGB
+/// 线性化，两处用途与判据不同。
 fn bt709_luminance(c: Color32) -> f32 {
     let r = c.r() as f32 / 255.0;
     let g = c.g() as f32 / 255.0;
@@ -728,6 +995,72 @@ fn bt709_luminance(c: Color32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn contains_callback(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Callback(_) => true,
+            egui::Shape::Vec(shapes) => shapes.iter().any(contains_callback),
+            _ => false,
+        }
+    }
+
+    fn contains_visible_fill(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Rect(rect) => rect.rect.is_positive() && rect.fill.a() > 0,
+            egui::Shape::Path(path) => path.closed && path.fill.a() > 0,
+            egui::Shape::Vec(shapes) => shapes.iter().any(contains_visible_fill),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn login_chrome_material_shapes_use_gpu_or_cpu_for_each_tier() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(44.0, 44.0));
+        for dark in [false, true] {
+            let scheme = if dark {
+                crate::theme::palette::dark_scheme()
+            } else {
+                crate::theme::palette::light_scheme()
+            };
+            for tier in [
+                Some(PipelineTier::Full),
+                Some(PipelineTier::BlurVibrancy),
+                Some(PipelineTier::TintOnly),
+                None,
+            ] {
+                let material = JwGlassMaterial {
+                    theme: ThemeResolution {
+                        scheme,
+                        dark,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier,
+                };
+                let shape = jw_glass_control_shape(
+                    &ctx,
+                    rect,
+                    22.0,
+                    scheme.surface_container_high,
+                    GlassMaterialRole::Regular,
+                    true,
+                    Some(&material),
+                    &[],
+                );
+                assert_eq!(
+                    contains_callback(&shape),
+                    matches!(tier, Some(PipelineTier::Full | PipelineTier::BlurVibrancy)),
+                    "{tier:?}"
+                );
+                if tier.is_none() {
+                    assert!(matches!(shape, egui::Shape::Rect(ref r) if r.fill.a() > 0));
+                }
+                if tier == Some(PipelineTier::TintOnly) {
+                    assert!(!matches!(shape, egui::Shape::Noop));
+                }
+            }
+        }
+    }
 
     fn scheme() -> WakeUpColorScheme {
         crate::theme::palette::light_scheme()
@@ -853,10 +1186,12 @@ mod tests {
         assert!(rects.action_cluster.is_none());
         assert_eq!(rects.container.height(), 48.0);
         assert_eq!(rects.back_button.min, rects.container.min);
-        assert_eq!(rects.back_button.width(), 48.0);
-        // Row2(校名/切换按钮)未下移: y == container.min.y。
+        assert_eq!(rects.back_button.width(), 44.0);
+        // Row2 未下移, 校名行高保持 48dp, 切换按钮在行内居中。
         assert_eq!(rects.school_chip.min.y, rects.container.min.y);
-        assert_eq!(rects.toggle_button.min.y, rects.container.min.y);
+        assert_eq!(rects.school_chip.min.x, rects.container.min.x + 56.0);
+        assert_eq!(rects.school_chip.height(), 48.0);
+        assert_eq!(rects.toggle_button.min.y, rects.container.min.y + 2.0);
     }
 
     #[test]
@@ -869,7 +1204,7 @@ mod tests {
         // row_pitch = (48+8)dp = 56dp, progress=1 → row2 下移 56px。
         let expected_row2_y = rects.container.min.y + 56.0;
         assert_eq!(rects.school_chip.min.y, expected_row2_y);
-        assert_eq!(rects.toggle_button.min.y, expected_row2_y);
+        assert_eq!(rects.toggle_button.min.y, expected_row2_y + 2.0);
         // 切换按钮贴右边, 校名 Chip 填满剩余宽度并留 8dp 间隔。
         assert_eq!(rects.toggle_button.max.x, rects.container.max.x);
         assert_eq!(rects.school_chip.max.x, rects.toggle_button.min.x - 8.0);
@@ -916,6 +1251,316 @@ mod tests {
             Color32::from_white_alpha((0.65_f32 * 255.0).round() as u8)
         );
         assert_eq!(offset, Vec2::new(0.0, 0.5));
+    }
+
+    #[test]
+    fn floating_shadow_blurs_real_coverage_and_preserves_alpha_energy() {
+        let mut mask = vec![0.0; 31 * 31];
+        mask[15 * 31 + 15] = 1.0;
+        let sigma =
+            sleepy_glass::fallback::android_blur_radius_to_sigma(FLOATING_TEXT_SHADOW_BLUR_DP);
+        let blurred = blur_glyph_mask(&mask, 31, 31, sigma);
+        assert!(blurred[15 * 31 + 15] > 0.0);
+        assert!(blurred[15 * 31 + 15] < 1.0);
+        assert!(blurred[15 * 31 + 16] > 0.0);
+        assert!(blurred[15 * 31 + 18] > 0.0);
+        assert!((blurred.iter().sum::<f32>() - 1.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn floating_shadow_uses_linear_srgb_and_distinguishes_lifted_geometry() {
+        assert_eq!(
+            floating_text_shadow(Color32::from_gray(160)).0,
+            Color32::from_white_alpha((0.65_f32 * 255.0).round() as u8),
+        );
+        let ctx = app_ctx();
+        let mut out = ctx.run_ui(base_input(), |ui| {
+            let galley = ui.painter().layout_no_wrap(
+                "Shadow".into(),
+                egui::FontId::proportional(14.0),
+                Color32::BLACK,
+            );
+            let lifted = lifted_galley(galley.clone(), 1.08);
+            assert_ne!(
+                floating_shadow_key(&galley, Color32::WHITE),
+                floating_shadow_key(&lifted, Color32::WHITE),
+            );
+        });
+        out.textures_delta.clear();
+    }
+
+    fn capture_frame(
+        ctx: &egui::Context,
+        chrome: &mut crate::render::jw_login_glass_toolbar::JwGlassChromeState,
+        time: f64,
+        events: Vec<egui::Event>,
+        enabled: bool,
+    ) -> (
+        egui::FullOutput,
+        JwGlassCaptureBarAction,
+        JwGlassCaptureBarRects,
+    ) {
+        let mut result = None;
+        let scheme = chrome
+            .material
+            .map(|material| material.theme.scheme)
+            .unwrap_or_else(scheme);
+        let input = egui::RawInput {
+            time: Some(time),
+            events,
+            ..base_input()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            chrome.viewport = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 240.0));
+            result = Some(paint_jw_glass_capture_bar_interactive(
+                ui,
+                &scheme,
+                "en",
+                enabled,
+                None,
+                Rect::from_min_size(egui::pos2(0.0, 80.0), egui::vec2(600.0, 160.0)),
+                1.0,
+                chrome,
+            ));
+        });
+        output.textures_delta.clear();
+        let (action, rects) = result.unwrap();
+        (output, action, rects)
+    }
+
+    fn pointer_button(pos: Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            },
+        ]
+    }
+
+    #[test]
+    fn capture_production_paints_three_resource_labels_and_three_blurred_textures() {
+        let ctx = app_ctx();
+        let mut chrome = Default::default();
+        let (output, _, _) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+        for key in ["jw_after_login", "jw_nav_hint", "jw_glass_drag_hint"] {
+            let text = resolve_string_locale(key, "en");
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(t) if t.galley.job.text == text)
+                }),
+                "{key}"
+            );
+        }
+        let cache = ctx
+            .data(|data| {
+                data.get_temp::<FloatingShadowCache>(egui::Id::unique("jw_floating_shadow_cache"))
+            })
+            .unwrap();
+        assert_eq!(cache.0.len(), 3);
+        for shadow in cache.0 {
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == shadow.texture.id())
+            }));
+        }
+    }
+
+    #[test]
+    fn capture_production_long_press_drags_each_control_clamps_and_releases_without_capture() {
+        for id in [JwGlassControlId::HintCard, JwGlassControlId::Capture] {
+            let ctx = app_ctx();
+            let mut chrome = Default::default();
+            let (_, _, rects) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+            let base = if id == JwGlassControlId::HintCard {
+                rects.hint_card
+            } else {
+                rects.capture_button
+            };
+            let pos = base.center();
+            let _ = capture_frame(&ctx, &mut chrome, 0.01, pointer_button(pos, true), true);
+            let _ = capture_frame(&ctx, &mut chrome, 0.52, vec![], true);
+            assert!(chrome.interaction.is_dragging(id));
+            let _ = capture_frame(
+                &ctx,
+                &mut chrome,
+                0.55,
+                vec![egui::Event::PointerMoved(egui::pos2(-1000.0, -1000.0))],
+                true,
+            );
+            let offset = chrome.interaction.drag_host.offset_of(id);
+            assert!((base.min.x + offset.x).abs() < 0.01);
+            assert!((base.min.y + offset.y).abs() < 0.01);
+            let (_, action, _) = capture_frame(
+                &ctx,
+                &mut chrome,
+                0.56,
+                pointer_button(egui::pos2(-1000.0, -1000.0), false),
+                true,
+            );
+            assert_eq!(action, JwGlassCaptureBarAction::None);
+            assert!(!chrome.interaction.is_dragging(id));
+        }
+    }
+
+    #[test]
+    fn capture_production_early_motion_and_pointer_cancel_do_not_capture() {
+        for cancel in [false, true] {
+            let ctx = app_ctx();
+            let mut chrome = Default::default();
+            let (_, _, rects) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+            let pos = rects.capture_button.center();
+            let _ = capture_frame(&ctx, &mut chrome, 0.01, pointer_button(pos, true), true);
+            let event = if cancel {
+                egui::Event::PointerGone
+            } else {
+                egui::Event::PointerMoved(pos + egui::vec2(12.0, 0.0))
+            };
+            let _ = capture_frame(&ctx, &mut chrome, 0.1, vec![event], true);
+            let _ = capture_frame(&ctx, &mut chrome, 0.6, vec![], true);
+            let (_, action, _) =
+                capture_frame(&ctx, &mut chrome, 0.7, pointer_button(pos, false), true);
+            assert_eq!(action, JwGlassCaptureBarAction::None);
+            assert!(!chrome.interaction.is_dragging(JwGlassControlId::Capture));
+        }
+    }
+
+    #[test]
+    fn capture_production_parked_button_clicks_at_new_position_only() {
+        let ctx = app_ctx();
+        let mut chrome = Default::default();
+        let (_, _, initial) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+        let old = initial.capture_button.center();
+        let _ = capture_frame(&ctx, &mut chrome, 0.01, pointer_button(old, true), true);
+        let _ = capture_frame(&ctx, &mut chrome, 0.52, vec![], true);
+        let _ = capture_frame(
+            &ctx,
+            &mut chrome,
+            0.55,
+            vec![egui::Event::PointerMoved(egui::pos2(-1000.0, -1000.0))],
+            true,
+        );
+        let _ = capture_frame(
+            &ctx,
+            &mut chrome,
+            0.56,
+            pointer_button(egui::pos2(-1000.0, -1000.0), false),
+            true,
+        );
+        let _ = capture_frame(&ctx, &mut chrome, 0.7, pointer_button(old, true), true);
+        let (_, old_action, parked) =
+            capture_frame(&ctx, &mut chrome, 0.8, pointer_button(old, false), true);
+        assert_eq!(old_action, JwGlassCaptureBarAction::None);
+        let new = parked.capture_button.center();
+        assert_ne!(old, new);
+        let _ = capture_frame(&ctx, &mut chrome, 0.9, pointer_button(new, true), true);
+        let (_, action, _) =
+            capture_frame(&ctx, &mut chrome, 1.0, pointer_button(new, false), true);
+        assert_eq!(action, JwGlassCaptureBarAction::Capture);
+    }
+
+    #[test]
+    fn capture_production_material_tiers_choose_shapes_and_keep_release_hit_clickable() {
+        for dark in [false, true] {
+            for tier in [
+                Some(PipelineTier::Full),
+                Some(PipelineTier::BlurVibrancy),
+                Some(PipelineTier::TintOnly),
+                None,
+            ] {
+                let ctx = app_ctx();
+                let mut chrome =
+                    crate::render::jw_login_glass_toolbar::JwGlassChromeState::default();
+                chrome.material = Some(JwGlassMaterial {
+                    theme: ThemeResolution {
+                        scheme: if dark {
+                            crate::theme::palette::dark_scheme()
+                        } else {
+                            scheme()
+                        },
+                        dark,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier,
+                });
+                let (output, _, rects) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+                let callbacks = output
+                    .shapes
+                    .iter()
+                    .filter(|shape| contains_callback(&shape.shape))
+                    .count();
+                assert_eq!(
+                    callbacks,
+                    if matches!(tier, Some(PipelineTier::Full | PipelineTier::BlurVibrancy)) {
+                        2
+                    } else {
+                        0
+                    }
+                );
+                if callbacks == 0 {
+                    assert!(
+                        output
+                            .shapes
+                            .iter()
+                            .filter(|shape| contains_visible_fill(&shape.shape))
+                            .count()
+                            >= 2
+                    );
+                }
+                let pos = rects.capture_button.center();
+                let _ = capture_frame(&ctx, &mut chrome, 0.01, pointer_button(pos, true), true);
+                let (_, action, _) =
+                    capture_frame(&ctx, &mut chrome, 0.1, pointer_button(pos, false), true);
+                assert_eq!(action, JwGlassCaptureBarAction::Capture, "{dark} {tier:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn capture_long_navigation_wraps_inside_hint_card_and_keeps_button_layout_independent() {
+        let ctx = app_ctx();
+        let scheme = scheme();
+        let navigation =
+            "Navigate to the timetable and select the current semester before importing. "
+                .repeat(5);
+        let mut out = ctx.run_ui(base_input(), |ui| {
+            let content = capture_content(ui, &scheme, "en", true, Some(&navigation), 600.0, 1.0);
+            assert!(content.hints[1].rows.len() > 1);
+            let rect =
+                Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, content.row_height + 16.0));
+            let mut chrome = crate::render::jw_login_glass_toolbar::JwGlassChromeState::default();
+            let (_, base) = paint_jw_glass_capture_bar_interactive(
+                ui,
+                &scheme,
+                "en",
+                true,
+                Some(&navigation),
+                rect,
+                1.0,
+                &mut chrome,
+            );
+            chrome
+                .interaction
+                .drag_host
+                .set_offset(JwGlassControlId::Capture, GlassOffset::new(-30.0, -40.0));
+            let (_, moved) = paint_jw_glass_capture_bar_interactive(
+                ui,
+                &scheme,
+                "en",
+                true,
+                Some(&navigation),
+                rect,
+                1.0,
+                &mut chrome,
+            );
+            assert_eq!(base.hint_card, moved.hint_card);
+            assert!(base.hint_card.right() + 12.0 <= base.capture_button.left() + 0.001);
+            assert!((base.hint_card.height() - content.hint_height).abs() < 0.001);
+            let text_height: f32 = content.hints.iter().map(|galley| galley.size().y).sum();
+            assert!((base.hint_card.height() - text_height - 24.0).abs() < 0.001);
+        });
+        out.textures_delta.clear();
     }
 
     #[test]
@@ -986,11 +1631,25 @@ mod tests {
             rects.capture_button_icon.min.x,
             rects.capture_button.min.x + 20.0
         );
-        // 图标与文案间距 4dp(GlassButtons.kt:174 `spacedBy(4.dp)`):
-        // 按钮宽度 = 左右内距各 20dp + 图标 20dp + 间距 4dp + 文案宽度,
-        // 反推文案宽度应为正值(说明确实按 4dp 而非旧的 6dp 量的尺寸)。
+        // 保留原有宽度下限断言，再锁定库内 4dp 与调用处 6dp 的合成间距。
         let text_width = rects.capture_button.width() - 20.0 * 2.0 - 20.0 - 4.0;
         assert!(text_width > 0.0);
+        let ctx = app_ctx();
+        let mut chrome = Default::default();
+        let (output, _, rects) = capture_frame(&ctx, &mut chrome, 0.0, vec![], true);
+        let label = resolve_string_locale("jw_import_page", "en");
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert!((text.pos.x - rects.capture_button_icon.right() - 10.0).abs() < 0.001);
+        assert!(
+            (rects.capture_button.right() - text.pos.x - text.galley.size().x - 20.0).abs() < 0.001
+        );
     }
 
     #[test]

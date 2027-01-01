@@ -25,45 +25,289 @@ pub enum FloatAction {
     Delete,
 }
 
-/// 菜单命中范围写回网格本地域, 防止下一帧按下被判作空白收层。
+/// 浮卡操作胶囊的主题、真实管线能力和课表缩放。旧入口缺这些宿主参数，
+/// 保留经典回退；有能力信息的宿主应调用 `show_float_actions_with_material`。
+#[derive(Debug, Clone, Copy)]
+pub struct FloatActionAppearance {
+    pub theme: crate::theme::mode::ThemeResolution,
+    pub tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    pub scale: f32,
+}
+
+/// 兼容现有调整、删除分派。颜色取当前 egui 视觉态，不猜测玻璃能力。
 pub fn show_float_actions(
     ui: &mut egui::Ui,
     state: &mut CourseFloatState,
     origin: egui::Pos2,
     stacked: bool,
 ) -> Option<FloatAction> {
-    use crate::render::strings::resolve_string;
-    use crate::screens::schedule::float_drag::FloatRect;
-    let mut action = None;
-    let layout = if stacked {
-        egui::Layout::top_down(egui::Align::Center)
+    let visuals = ui.visuals();
+    let mut scheme = if visuals.dark_mode {
+        crate::theme::palette::dark_scheme()
     } else {
-        egui::Layout::left_to_right(egui::Align::Center)
+        crate::theme::palette::light_scheme()
     };
-    let response = egui::Area::new(egui::Id::unique("float_adjust_entry"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(egui::pos2(
-            state.x + origin.x,
-            state.y + origin.y + state.height + 4.0,
+    scheme.primary = visuals.hyperlink_color;
+    scheme.error = visuals.error_fg_color;
+    scheme.surface_container_high = visuals.window_fill;
+    scheme.outline_variant = visuals.window_stroke.color;
+    let appearance = FloatActionAppearance {
+        theme: crate::theme::mode::ThemeResolution {
+            scheme,
+            dark: visuals.dark_mode,
+            ui_style: sleepy_core::prefs::store::UiStyle::Classic,
+        },
+        tier: None,
+        scale: 1.0,
+    };
+    show_float_actions_with_material(ui, state, origin, stacked, &appearance)
+}
+
+fn popup_label(
+    ui: &egui::Ui,
+    key: &str,
+    color: egui::Color32,
+    scale: f32,
+) -> std::sync::Arc<egui::Galley> {
+    // FloatOccurrence.kt:554-557: labelLarge 的 20sp 行高、0.1sp 字距，
+    // 字号覆盖为 12*scale。现有字体只有 Regular/Medium/Bold，
+    // SemiBold 沿用 dialog_shell 的 Bold 折算，不添加第二套字体。
+    let mut format =
+        crate::theme::type_scale::text_format(crate::theme::type_scale::TypeToken::LabelLarge);
+    format.font_id = egui::FontId::new(12.0 * scale, crate::theme::fonts::bold_family());
+    format.color = color;
+    ui.painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            crate::render::strings::resolve_string(key),
+            format,
         ))
-        .show(ui.ctx(), |ui| {
-            ui.with_layout(layout, |ui| {
-                if ui.button(resolve_string("occurrence_adjust")).clicked() {
-                    action = Some(FloatAction::Adjust);
-                }
-                if ui.button(resolve_string("occurrence_delete")).clicked() {
-                    action = Some(FloatAction::Delete);
-                }
-            });
-        });
-    let rect = response.response.rect.translate(-origin.to_vec2());
-    state.popup_row_bounds = Some(FloatRect::new(
+}
+
+fn popup_local_rect(
+    rect: egui::Rect,
+    origin: egui::Pos2,
+) -> crate::screens::schedule::float_drag::FloatRect {
+    let rect = rect.translate(-origin.to_vec2());
+    crate::screens::schedule::float_drag::FloatRect::new(
         rect.left(),
         rect.top(),
         rect.right(),
         rect.bottom(),
-    ));
+    )
+}
+
+/// FloatActionPopup(:538-619)：横排共用一枚胶囊，末列上下各一枚。
+/// 点击矩形包含 14*scale/8*scale 内边距，写回手势层使用的网格本地域。
+pub fn show_float_actions_with_material(
+    ui: &mut egui::Ui,
+    state: &mut CourseFloatState,
+    origin: egui::Pos2,
+    stacked: bool,
+    appearance: &FloatActionAppearance,
+) -> Option<FloatAction> {
+    state.clear_popup_bounds();
+    if state.course.is_none() || state.dragging {
+        return None;
+    }
+    let scale = if appearance.scale.is_finite() && appearance.scale > 0.0 {
+        appearance.scale
+    } else {
+        1.0
+    };
+    let scheme = &appearance.theme.scheme;
+    let labels = [
+        popup_label(ui, "occurrence_adjust", scheme.primary, scale),
+        popup_label(ui, "occurrence_delete", scheme.error, scale),
+    ];
+    let sizes = labels
+        .each_ref()
+        .map(|label| label.size() + egui::vec2(28.0 * scale, 16.0 * scale));
+    let popup_id = egui::Id::unique("float_adjust_entry");
+    // 在胶囊及其文字入场前冻结底图，不能捕获自己或上一枚胶囊的内容。
+    let background = egui::LayerId::background();
+    let mut layers = vec![background];
+    ui.ctx().memory(|memory| {
+        layers.extend(memory.layer_ids().filter(|layer| {
+            *layer != background
+                && layer.order <= ui.layer_id().order
+                && ![popup_id, popup_id.with(0_usize), popup_id.with(1_usize)].contains(&layer.id)
+        }));
+    });
+    let scene =
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
+    let center_x = origin.x + state.x + state.width / 2.0;
+    let top = origin.y + state.y;
+    let enabled = ui.is_enabled();
+    let mut action = None;
+    if stacked {
+        for (index, size) in sizes.iter().enumerate() {
+            let pos = egui::pos2(
+                center_x - size.x / 2.0,
+                if index == 0 {
+                    top - size.y - 4.0 * scale
+                } else {
+                    top + state.height + 4.0 * scale
+                },
+            );
+            let (clicked, rect) = popup_capsule(
+                ui.ctx(),
+                popup_id.with(index),
+                pos,
+                &labels[index..=index],
+                *size,
+                appearance,
+                &scene,
+                enabled,
+            );
+            if enabled {
+                let bounds = Some(popup_local_rect(rect, origin));
+                if index == 0 {
+                    state.popup_edit_bounds = bounds;
+                } else {
+                    state.popup_delete_bounds = bounds;
+                }
+            }
+            if clicked.is_some() {
+                action = Some(if index == 0 {
+                    FloatAction::Adjust
+                } else {
+                    FloatAction::Delete
+                });
+            }
+        }
+    } else {
+        let size = egui::vec2(
+            sizes[0].x + 1.0 + sizes[1].x,
+            sizes[0].y.max(sizes[1].y).max(20.0),
+        );
+        let pos = egui::pos2(center_x - size.x / 2.0, top - size.y - 4.0 * scale);
+        let (clicked, rect) = popup_capsule(
+            ui.ctx(),
+            popup_id,
+            pos,
+            &labels,
+            size,
+            appearance,
+            &scene,
+            enabled,
+        );
+        if enabled {
+            state.popup_row_bounds = Some(popup_local_rect(rect, origin));
+        }
+        action = clicked.map(|index| {
+            if index == 0 {
+                FloatAction::Adjust
+            } else {
+                FloatAction::Delete
+            }
+        });
+    }
     action
+}
+
+fn popup_capsule(
+    ctx: &egui::Context,
+    id: egui::Id,
+    pos: egui::Pos2,
+    labels: &[std::sync::Arc<egui::Galley>],
+    size: egui::Vec2,
+    appearance: &FloatActionAppearance,
+    scene: &[egui::epaint::ClippedShape],
+    enabled: bool,
+) -> (Option<usize>, egui::Rect) {
+    let scale = if appearance.scale.is_finite() && appearance.scale > 0.0 {
+        appearance.scale
+    } else {
+        1.0
+    };
+    let scheme = &appearance.theme.scheme;
+    egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .default_size(size)
+        .movable(false)
+        .sense(egui::Sense::hover())
+        .enabled(enabled)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let corner = 10.0 * scale;
+            ui.painter().add(
+                egui::epaint::Shadow {
+                    offset: [0, 0],
+                    blur: (4.0 * scale).round().clamp(0.0, 255.0) as u8,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(77),
+                }
+                .as_shape(rect, corner),
+            );
+            let mut local_scene = scene.to_vec();
+            for shape in &mut local_scene {
+                shape.shape.translate(-rect.min.to_vec2());
+                shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+            }
+            let material = crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+                ctx.clone(),
+                rect,
+                &appearance.theme,
+                appearance.tier,
+                crate::glass_host::component::Backdrop::Host,
+                sleepy_glass::control::Component::Control(
+                    sleepy_glass::control::GlassControl::default(),
+                ),
+                [corner; 4],
+                false,
+                local_scene,
+            );
+            if let Some(material) = material {
+                ui.painter().add(material.into_shape());
+            } else {
+                ui.painter()
+                    .rect_filled(rect, corner, scheme.surface_container_high);
+            }
+            ui.painter().rect_stroke(
+                rect,
+                corner,
+                egui::Stroke::new(1.0, scheme.outline_variant),
+                egui::StrokeKind::Inside,
+            );
+            let mut clicked = None;
+            let mut left = rect.left();
+            for (index, label) in labels.iter().enumerate() {
+                let width = label.size().x + 28.0 * scale;
+                let hit = egui::Rect::from_min_size(
+                    egui::pos2(left, rect.top()),
+                    egui::vec2(width, size.y),
+                );
+                let response = ui.interact(hit, id.with(index), egui::Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label.job.text)
+                });
+                if response.clicked() {
+                    clicked = Some(index);
+                }
+                ui.painter()
+                    .with_clip_rect(rect.intersect(ui.clip_rect()))
+                    .galley(
+                        hit.center() - label.size() / 2.0,
+                        label.clone(),
+                        label.job.sections[0].format.color,
+                    );
+                left += width;
+                if index + 1 < labels.len() {
+                    ui.painter().rect_filled(
+                        egui::Rect::from_center_size(
+                            egui::pos2(left + 0.5, rect.center().y),
+                            egui::vec2(1.0, 20.0),
+                        ),
+                        0,
+                        scheme.outline_variant,
+                    );
+                    left += 1.0;
+                }
+            }
+            (clicked, rect)
+        })
+        .inner
 }
 
 /// 在途动画: 凭据 + 起点快照 + 已播秒数。

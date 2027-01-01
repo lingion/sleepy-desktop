@@ -271,11 +271,12 @@ fn paint_share_sheet_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeU
     // 现取 OS 深浅。
     let dark = resolve_theme(app.repo.prefs(), &EguiOsTheme(ui.ctx().system_theme()));
     let mut action = None;
-    let shell = sheet_shell::show_bottom_sheet(
+    let shell = sheet_shell::show_bottom_sheet_with_material(
         ui.ctx(),
         scheme,
         style,
         dark,
+        app.glass_tier,
         egui::Id::unique("period_edit_share_sheet"),
         |ui| {
             action = sleepy_app::render::period_edit::draw_period_share_sheet(

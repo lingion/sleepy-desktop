@@ -47,7 +47,11 @@ pub(crate) fn paint(
             persisted_hues: persisted.as_slice(),
         },
     };
-    let action = show_appearance_page(ui, scheme, settings_style, &state);
+    let action = sleepy_app::render::settings::with_settings_page_insets(
+        ui,
+        sleepy_app::render::settings::APPEARANCE_PAGE_MARGIN,
+        |ui| show_appearance_page(ui, scheme, settings_style, &state),
+    );
     match action {
         Some(AppearancePageAction::ThemeMode(mode)) => {
             let current = app.appearance_mode.clone();

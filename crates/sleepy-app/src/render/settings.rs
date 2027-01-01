@@ -30,6 +30,8 @@ pub mod course_color_section;
 pub mod custom_theme;
 pub mod header;
 pub mod table_reminder;
+#[path = "display_value_slider.rs"]
+pub mod value_slider;
 
 use crate::render::icons::{
     material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED, REFRESH_OUTLINED,
@@ -47,9 +49,195 @@ use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_glass::control::{Component, GlassControl};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+#[derive(Clone, Copy, Default)]
+struct SettingsMaterialTier {
+    tier: Option<PipelineTier>,
+    requested_frame: Option<u64>,
+}
+
+fn material_tier_id() -> egui::Id {
+    egui::Id::unique("sleepy_settings_material_tier")
+}
+
+/// Offscreen renderers may seed the same tier they install in callback resources.
+/// Production learns it from those resources, without widening every page API.
+pub fn set_settings_material_tier(ctx: &egui::Context, tier: Option<PipelineTier>) {
+    let changed = ctx.data_mut(|data| {
+        let mut snapshot = data
+            .get_temp::<SettingsMaterialTier>(material_tier_id())
+            .unwrap_or_default();
+        let changed = snapshot.tier != tier;
+        snapshot.tier = tier;
+        data.insert_temp(material_tier_id(), snapshot);
+        changed
+    });
+    if changed {
+        ctx.request_repaint();
+    }
+}
+
+/// A capability report only: this callback never paints a material or samples.
+struct SettingsTierReporter(egui::Context);
+
+impl egui_wgpu::CallbackTrait for SettingsTierReporter {
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        _encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let tier = resources
+            .get::<crate::glass_host::pipeline::GlassHostState>()
+            .map(|host| host.pipeline.tier);
+        set_settings_material_tier(&self.0, tier);
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::epaint::PaintCallbackInfo,
+        _pass: &mut wgpu::RenderPass<'static>,
+        _resources: &egui_wgpu::CallbackResources,
+    ) {
+    }
+}
+
+fn settings_material_tier(ui: &egui::Ui) -> PipelineTier {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let (tier, report) = ui.ctx().data_mut(|data| {
+        let mut snapshot = data
+            .get_temp::<SettingsMaterialTier>(material_tier_id())
+            .unwrap_or_default();
+        let report = snapshot.requested_frame != Some(frame);
+        snapshot.requested_frame = Some(frame);
+        data.insert_temp(material_tier_id(), snapshot);
+        (snapshot.tier, report)
+    });
+    if report {
+        ui.painter().add(egui::Shape::Callback(
+            egui_wgpu::Callback::new_paint_callback(
+                ui.ctx().viewport_rect(),
+                SettingsTierReporter(ui.ctx().clone()),
+            ),
+        ));
+    }
+    // Until the first renderer prepare, use the explicit CPU material. Never
+    // guess Full from SettingsStyle's capability boolean.
+    tier.unwrap_or(PipelineTier::TintOnly)
+}
+
+/// Capture before adding the carrier or any of its foreground content.
+pub fn settings_backdrop(ui: &egui::Ui) -> Vec<egui::epaint::ClippedShape> {
+    let background = egui::LayerId::background();
+    let mut layers = vec![background];
+    for layer in ui
+        .ctx()
+        .memory(|memory| memory.layer_ids().collect::<Vec<_>>())
+    {
+        if layer != background && layer.order <= ui.layer_id().order {
+            layers.push(layer);
+        }
+    }
+    if !layers.contains(&ui.layer_id()) {
+        layers.push(ui.layer_id());
+    }
+    let mut scene =
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
+    fn contains_callback(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Callback(_) => true,
+            egui::Shape::Vec(shapes) => shapes.iter().any(contains_callback),
+            _ => false,
+        }
+    }
+    // Full material may contain a callback and front rim inside Shape::Vec.
+    scene.retain(|entry| !contains_callback(&entry.shape));
+    scene
+}
+
+/// All P10 carriers share PR 175's GPU/CPU decision and component material.
+pub fn settings_material_shape(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    rect: egui::Rect,
+    corners: [f32; 4],
+    control: GlassControl,
+    mut scene: Vec<egui::epaint::ClippedShape>,
+) -> egui::Shape {
+    let reported_tier = settings_material_tier(ui);
+    // egui transforms callback viewports but cannot fade a custom shader's
+    // output. The shared CPU material supports the popup's transient opacity;
+    // settled carriers use the reported optical tier.
+    let tier = if ui.opacity() < 1.0 {
+        PipelineTier::TintOnly
+    } else {
+        reported_tier
+    };
+    for entry in &mut scene {
+        entry.clip_rect = entry.clip_rect.translate(-rect.min.to_vec2());
+        entry.shape.translate(-rect.min.to_vec2());
+    }
+    let theme = crate::theme::mode::ThemeResolution {
+        scheme: *scheme,
+        dark: scheme.surface.r() < 128,
+        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+    };
+    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+        ui.ctx().clone(),
+        rect,
+        &theme,
+        Some(tier),
+        crate::glass_host::component::Backdrop::Host,
+        Component::Control(control),
+        corners,
+        false,
+        scene,
+    )
+    .map_or(egui::Shape::Noop, |executor| executor.into_shape())
+}
 
 /// 页面内边距 SettingsLayout.pageInset。
 pub const PAGE_INSET_DP: f32 = 16.0;
+/// The generic subpage shell already supplies 8dp after its title.
+pub const SUBPAGE_BODY_GAP_DP: i8 = 8;
+pub const REMINDER_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: 16 - SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
+pub const HOLIDAY_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: 16 - SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
+pub const APPEARANCE_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: 16 - SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
+/// About already paints its own 24 + 8 top gap and final 32 spacer.
+pub const ABOUT_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: -SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
+
+pub fn with_settings_page_insets<R>(
+    ui: &mut egui::Ui,
+    margin: egui::Margin,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::new().inner_margin(margin).show(ui, body).inner
+}
 /// 分组标题与卡间距 headerGap。
 pub const HEADER_GAP_DP: f32 = 8.0;
 /// glasmio 分组标题(GlasmioSectionTitle 的回退几何, SettingsLayout.kt:262-275): 左右各内缩 16、
@@ -75,6 +263,185 @@ const GLASMIO_LEADING_PADDING_DP: f32 = 4.0;
 const GLASMIO_LEADING_SPACER_DP: f32 = 12.0;
 /// 分隔线内缩 dividerInset。
 pub const DIVIDER_INSET_DP: f32 = 16.0;
+
+const INSET_ROWS_TAG: &str = "sleepy_settings_inset_rows";
+
+pub fn option_row_inset(ui: &egui::Ui) -> f32 {
+    if ui
+        .stack()
+        .iter()
+        .any(|node| node.tags().contains(INSET_ROWS_TAG))
+    {
+        0.0
+    } else {
+        LIST_ROW_HORIZONTAL_PADDING_DP
+    }
+}
+
+/// SettingsLayout.kt:289-310: text is outside the card unless its parent owns the inset.
+pub fn show_settings_footer(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+) {
+    let inset = if style.is_glasmio() {
+        option_row_inset(ui) as i8
+    } else {
+        16
+    };
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: inset,
+            right: inset,
+            top: 8,
+            bottom: if style.is_glasmio() { 6 } else { 8 },
+        })
+        .show(ui, |ui| {
+            styled_label(ui, key, TypeToken::BodySmall, scheme.on_surface_variant);
+        });
+}
+
+/// ScheduleDisplayGroups.kt:123-145: the help belongs to the expanded day card.
+pub fn show_display_days_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut super::expandable_card::ExpandableCardState,
+    days: &mut std::collections::BTreeSet<i32>,
+) -> bool {
+    let before = days.clone();
+    super::expandable_card::paint_expandable_card_with_content(
+        ui,
+        scheme,
+        super::expandable_card::CardStyle::resolve(style),
+        "settings_visible_days",
+        state,
+        |ui| {
+            if style.is_glasmio() {
+                show_settings_footer(ui, scheme, style, "settings_visible_days_sub");
+            } else {
+                styled_label(
+                    ui,
+                    "settings_visible_days_sub",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
+            }
+            if style.is_glasmio() {
+                ui.spacing_mut().item_spacing.y = 0.0;
+            }
+            for day in 1..=7 {
+                let mut selected = days.contains(&day);
+                if show_setting_switch_row(
+                    ui,
+                    scheme,
+                    style,
+                    &crate::screens::today::model::current_day_name(day),
+                    None,
+                    day > 1,
+                    &mut selected,
+                ) {
+                    if selected {
+                        days.insert(day);
+                    } else if days.len() > 1 {
+                        days.remove(&day);
+                    }
+                }
+            }
+        },
+    );
+    *days != before
+}
+
+/// SettingsLayout.kt:315-327 and ScheduleDisplayGroups.kt:49-74.
+pub fn show_display_group<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let horizontal = if style.is_glasmio() { 20 } else { 16 };
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style) as u8)
+        .inner_margin(egui::Margin::symmetric(horizontal, 16))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = CARD_GAP_DP;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .ui_stack_info(egui::UiStackInfo::default().with_tag(INSET_ROWS_TAG)),
+                body,
+            )
+            .inner
+        })
+        .inner
+}
+
+/// SettingsCards.kt:318-369: a selected radio row has accent text and a check.
+pub fn show_display_mode_option(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    row: &crate::screens::mine::settings::display::DisplayRow,
+    selected: bool,
+) -> egui::Response {
+    let inset = option_row_inset(ui);
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), list_row_min_height(style, false)),
+        egui::Sense::click(),
+    );
+    let response = ui.interact(rect, ui.scope_id().with(row.key), response.sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::RadioButton,
+            ui.is_enabled(),
+            selected,
+            crate::render::strings::resolve_string(row.key),
+        )
+    });
+    if row.show_top_separator {
+        ui.painter().hline(
+            rect.min.x + inset..=rect.max.x,
+            rect.top(),
+            egui::Stroke::new(
+                1.0 / ui.ctx().pixels_per_point(),
+                crate::render::theme::with_alpha(scheme.outline_variant, 0.3),
+            ),
+        );
+    }
+    let color = if selected {
+        scheme.primary
+    } else {
+        scheme.on_surface
+    };
+    let mut format = text_format(TypeToken::BodyMedium);
+    format.color = color;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            crate::render::strings::resolve_string(row.key),
+            format,
+        ));
+    ui.painter().galley(
+        egui::pos2(rect.left() + inset, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+    if selected {
+        let check = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - inset - 8.5, rect.center().y),
+            egui::vec2(17.0, 17.0),
+        );
+        paint_icon(
+            ui.painter(),
+            &crate::render::icons::CHECK_ROUNDED,
+            check,
+            scheme.primary,
+        );
+    }
+    response
+}
 
 /// classic SettingsListRow 最小行高(:72); glasmio 走 preference 单点(:469)。
 pub fn list_row_min_height(style: SettingsStyle, has_description: bool) -> f32 {
@@ -1012,21 +1379,72 @@ fn settings_dropdown(
     use crate::render::choice_menu::{self, ChoiceViewport};
     let screen = ui.ctx().viewport_rect();
     let viewport = ChoiceViewport::new(screen.width(), screen.height());
-    let was_open = session.is_open();
+    let was_open = session.is_open() || session.is_closing();
+    let glass = style.is_glasmio();
+    let overlay_id = ui.scope_id().with(overlay);
+    let motion_id = overlay_id.with("motion");
+    let glass_motion = if glass && was_open {
+        let mut motion = ui
+            .ctx()
+            .data(|d| d.get_temp::<choice_menu::ChoiceMotion>(motion_id))
+            .unwrap_or_default();
+        if session.is_closing() {
+            motion.close();
+        }
+        motion.tick(ui.input(|i| i.stable_dt) as f64);
+        Some(motion)
+    } else {
+        None
+    };
     // 字段本身恒常画在原行序位置(两态都用), 展开态下方各行跟着
     // 照常绘制, 不再停帧吞没下方内容。
     let (field_rect, field_response) = if style.is_glasmio() {
-        choice_menu::paint_glass_field(ui, scheme, title_text, label, true, was_open)
+        let alpha = glass_motion
+            .as_ref()
+            .map_or(1.0, choice_menu::ChoiceMotion::anchor_content_alpha);
+        choice_menu::paint_glass_field_with_alpha(
+            ui, scheme, title_text, label, true, was_open, alpha,
+        )
     } else {
         choice_menu::paint_material_field(ui, scheme, title_text, label, true, was_open)
     };
     let mut picked = None;
     if was_open {
-        let overlay_id = ui.scope_id().with(overlay);
-        let item_ids: Vec<egui::Id> = options
-            .iter()
-            .map(|option| overlay_id.with(("item", option.id.as_str())))
-            .collect();
+        let mut motion = glass_motion.unwrap_or_else(|| {
+            let mut motion = ui
+                .ctx()
+                .data(|d| d.get_temp::<choice_menu::ChoiceMotion>(motion_id))
+                .unwrap_or_default();
+            if session.is_closing() {
+                motion.close();
+            }
+            motion
+        });
+        if glass && motion.popup_can_remove() {
+            session.finish();
+            ui.ctx()
+                .data_mut(|d| d.remove::<choice_menu::ChoiceMotion>(motion_id));
+            return None;
+        }
+        if glass && motion.is_running() {
+            ui.ctx().request_repaint();
+        }
+        let menu_rect = if glass {
+            let height = choice_menu::glass_menu_estimated_height(options.len())
+                .min(choice_menu::glass_menu_max_height(viewport));
+            choice_menu::glass_menu_rect(field_rect, height, viewport)
+        } else {
+            choice_menu::place_material_menu(
+                field_rect,
+                egui::vec2(
+                    choice_menu::material_menu_width(field_rect.width()),
+                    choice_menu::material_menu_estimated_height(options.len()),
+                ),
+                viewport,
+            )
+            .rect
+        };
+        let accepts_input = session.is_open() && (!glass || motion.alpha() >= 254.0 / 255.0);
         egui::Area::new(overlay_id)
             .order(egui::Order::Foreground)
             .fixed_pos(egui::Pos2::ZERO)
@@ -1041,48 +1459,64 @@ fn settings_dropdown(
                     overlay_id.with("outside_catcher"),
                     egui::Sense::click(),
                 );
-                let item_rects: Vec<egui::Rect> = if style.is_glasmio() {
-                    let menu_height = choice_menu::glass_menu_estimated_height(options.len())
-                        .min(choice_menu::glass_menu_max_height(viewport));
-                    let menu_rect = choice_menu::glass_menu_rect(field_rect, menu_height, viewport);
-                    choice_menu::paint_glass_menu_with_alpha(
-                        area_ui, scheme, menu_rect, options, current, None, 1.0,
-                    )
-                } else {
-                    let width = choice_menu::material_menu_width(field_rect.width());
-                    let height = choice_menu::material_menu_estimated_height(options.len());
-                    let placement = choice_menu::place_material_menu(
-                        field_rect,
-                        egui::vec2(width, height),
-                        viewport,
-                    );
-                    choice_menu::paint_material_menu(
+                let output = if glass {
+                    choice_menu::show_animated_glass_menu(
                         area_ui,
                         scheme,
-                        placement.rect,
+                        overlay_id,
+                        field_rect,
+                        menu_rect,
                         options,
-                        current,
-                        true,
+                        session.highlight_id(current),
+                        motion.progress.value,
+                        accepts_input,
+                    )
+                } else {
+                    choice_menu::show_scrollable_menu(
+                        area_ui,
+                        scheme,
+                        overlay_id,
+                        menu_rect,
+                        options,
+                        session.highlight_id(current),
+                        false,
+                        accepts_input,
                     )
                 };
-                for ((rect, option), item_id) in
-                    item_rects.iter().zip(options.iter()).zip(item_ids.iter())
-                {
-                    let resp = area_ui.interact(*rect, *item_id, egui::Sense::click());
-                    if resp.clicked() {
-                        if let Some(chosen) = session.pick(&option.id, true, options) {
-                            session.finish();
-                            picked = Some(chosen);
-                        }
+                if let Some(id) = output.picked {
+                    picked = session.pick(&id, accepts_input, options);
+                    if !glass {
+                        session.finish();
                     }
                 }
-                if picked.is_none() && catcher.clicked() {
+                let outside = area_ui
+                    .input(|i| i.pointer.interact_pos())
+                    .is_none_or(|p| !menu_rect.contains(p));
+                let escape =
+                    area_ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                if picked.is_none()
+                    && session.is_open()
+                    && ((catcher.clicked() && outside) || escape)
+                {
                     session.close(None);
-                    session.finish();
+                    if !glass {
+                        session.finish();
+                    }
                 }
             });
-    } else if field_response.clicked() {
-        session.open(true, options.len());
+        if glass {
+            if session.is_closing() {
+                motion.close();
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(motion_id, motion));
+            if session.is_closing() {
+                ui.ctx().request_repaint();
+            }
+        }
+    } else if field_response.clicked() && session.open(true, options.len()) {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(motion_id, choice_menu::ChoiceMotion::new()));
+        ui.ctx().request_repaint();
     }
     picked
 }
@@ -1346,6 +1780,36 @@ fn widget_toggle_row(
         });
 }
 
+/// SettingToggleRow(SettingsCards.kt:379-419): 玻璃左右各 16、整行可点、可带行顶分隔线;
+/// 经典左右内边距由外层卡片给, 只有开关可点, 不画分隔线。返回本帧值是否变化。
+pub fn show_setting_switch_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    show_top_separator: bool,
+    value: &mut bool,
+) -> bool {
+    let before = *value;
+    let glass = style.is_glasmio();
+    let h_pad = if glass { DIVIDER_INSET_DP } else { 0.0 };
+    let row = ui.scope(|ui| widget_toggle_row(ui, scheme, style, h_pad, title, subtitle, value));
+    if glass && show_top_separator {
+        let line = egui::Rect::from_min_size(
+            row.response.rect.left_top(),
+            egui::vec2(row.response.rect.width(), 1.0),
+        )
+        .shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0));
+        ui.painter().rect_filled(
+            line,
+            0.0,
+            mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
+        );
+    }
+    *value != before
+}
+
 /// 甲/丙/丁块共用的分组卡壳(SettingsGroupedList 桌面落点): surfaceContainer 底,
 /// 群组圆角(group_corner_dp 单点); 内容各行自带左右内边距(show_settings_list_row
 /// 固定 16、widget_toggle_row 按调用方传入 16), 卡壳本身不再重复加内边距, 行与行
@@ -1401,9 +1865,7 @@ fn settings_widget_appearance_card(
         header_min_height_dp, header_vertical_padding_dp, toggle_affordance, CardStyle,
         ToggleAffordance,
     };
-    use crate::render::icons::{
-        self, EXPAND_MORE_OUTLINED, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
-    };
+    use crate::render::icons::{self, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED};
     use crate::screens::mine::settings::widget::toggle_global_card;
 
     const CHEVRON_DP: f32 = 24.0;
@@ -1480,10 +1942,7 @@ fn settings_widget_appearance_card(
                 } else {
                     // AccordionChevron 旋转进度: 同一张 id 跨帧取展开态的动画值
                     // (collapsed=0, expanded=1), 用标题文案区分不同卡片实例的 id。
-                    let chevron_progress = ui.ctx().animate_bool(
-                        ui.make_persistent_id(("widget_appearance_chevron", title)),
-                        card_state.expanded,
-                    );
+                    let chevron_id = ui.make_persistent_id(("widget_appearance_chevron", title));
                     let chevron_rect = egui::Rect::from_center_size(
                         egui::pos2(
                             header_rect.max.x - pad_x - CHEVRON_DP * 0.5,
@@ -1491,25 +1950,13 @@ fn settings_widget_appearance_card(
                         ),
                         egui::vec2(CHEVRON_DP, CHEVRON_DP),
                     );
-                    let rotation = chevron_progress * std::f32::consts::PI;
-                    let pixels_per_point = ui.ctx().pixels_per_point();
-                    let mut mesh = icons::icon_mesh_scaled(
-                        &EXPAND_MORE_OUTLINED,
+                    super::expandable_card::paint_rotating_chevron(
+                        ui,
+                        chevron_id,
                         chevron_rect,
+                        card_state.expanded,
                         scheme.on_surface_variant,
-                        pixels_per_point,
                     );
-                    if rotation != 0.0 {
-                        let center = chevron_rect.center();
-                        let cos = rotation.cos();
-                        let sin = rotation.sin();
-                        for vertex in &mut mesh.vertices {
-                            let v = vertex.pos - center;
-                            vertex.pos =
-                                center + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
-                        }
-                    }
-                    ui.painter().add(egui::Shape::mesh(mesh));
                 }
             }
             if card_state.expanded {
@@ -1698,7 +2145,18 @@ pub fn show_widget_page(
                 } else {
                     &REFRESH_OUTLINED
                 };
-                if tonal_action_button_with_icon(ui, scheme, row.key, icon) {
+                if show_settings_action_button_sized(
+                    ui,
+                    scheme,
+                    style,
+                    row.key,
+                    true,
+                    true,
+                    Some(icon),
+                    24.0,
+                )
+                .clicked()
+                {
                     clicked_key = Some(row.key);
                 }
             }
@@ -1792,69 +2250,140 @@ fn settings_toggle_row_with_padding(
 
 /// Material3 FilledTonalButton 的桌面落点: 整宽、最小高 40、大圆角(16)、
 /// secondaryContainer 底、onSecondaryContainer 居中标签; 被点返回 true。
-fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str) -> bool {
-    const BUTTON_MIN_HEIGHT: f32 = 40.0;
-    const BUTTON_RADIUS: u8 = 16;
-    let size = egui::vec2(ui.available_width(), BUTTON_MIN_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    ui.painter().rect_filled(
-        rect,
-        egui::CornerRadius::same(BUTTON_RADIUS),
-        scheme.secondary_container,
-    );
-    let mut format = text_format(TypeToken::LabelLarge);
-    format.color = scheme.on_secondary_container;
-    let text = crate::render::strings::resolve_string(key);
-    let galley = ui
-        .painter()
-        .layout_job(egui::text::LayoutJob::single_section(text, format));
-    let pos = rect.center() - galley.size() / 2.0;
-    ui.painter()
-        .galley(pos, galley, scheme.on_secondary_container);
-    response.clicked()
-}
-
-/// `tonal_action_button` 的带图标变体: 刷新按钮专用(WidgetSettingsScreen.kt
-/// :212-231 Icon + Spacer(8dp) + Text, glasmioChromeEnabled() 取 Rounded,
-/// 否则 Outlined, 24dp 方形), 图标+间距+文字整体在按钮内居中。不改
-/// `tonal_action_button` 签名, 它还有旁的调用方不带图标。
-fn tonal_action_button_with_icon(
+pub fn show_settings_action_button(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
     key: &str,
-    icon: &Icon,
-) -> bool {
-    const BUTTON_MIN_HEIGHT: f32 = 40.0;
-    const BUTTON_RADIUS: u8 = 16;
-    const ICON_DP: f32 = 24.0;
-    const ICON_TEXT_GAP_DP: f32 = 8.0;
-    let size = egui::vec2(ui.available_width(), BUTTON_MIN_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    ui.painter().rect_filled(
-        rect,
-        egui::CornerRadius::same(BUTTON_RADIUS),
-        scheme.secondary_container,
+    tonal: bool,
+    enabled: bool,
+    icon: Option<&Icon>,
+) -> egui::Response {
+    show_settings_action_button_sized(ui, scheme, style, key, tonal, enabled, icon, 18.0)
+}
+
+fn show_settings_action_button_sized(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+    tonal: bool,
+    enabled: bool,
+    icon: Option<&Icon>,
+    icon_dp: f32,
+) -> egui::Response {
+    let glass = style.is_glasmio();
+    let scene = glass.then(|| settings_backdrop(ui));
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 40.0),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
     );
+    let content = if tonal {
+        scheme.on_secondary_container
+    } else {
+        scheme.on_primary
+    };
+    let content = if glass && tonal {
+        scheme.on_surface
+    } else {
+        content
+    };
+    let content = if enabled {
+        content
+    } else {
+        crate::render::theme::with_alpha(content, 0.38)
+    };
+    if let Some(scene) = scene {
+        let shape = settings_material_shape(
+            ui,
+            scheme,
+            rect,
+            [20.0; 4],
+            GlassControl {
+                enabled,
+                selected: !tonal,
+                ..Default::default()
+            },
+            scene,
+        );
+        ui.painter().add(shape);
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            ui.painter().rect_filled(
+                rect,
+                20,
+                crate::render::theme::with_alpha(scheme.on_surface, 0.08),
+            );
+        }
+    } else {
+        let fill = if tonal {
+            scheme.secondary_container
+        } else {
+            scheme.primary
+        };
+        let fill = if enabled {
+            fill
+        } else {
+            crate::render::theme::with_alpha(fill, 0.38)
+        };
+        ui.painter().rect_filled(rect, 16, fill);
+    }
     let mut format = text_format(TypeToken::LabelLarge);
-    format.color = scheme.on_secondary_container;
+    format.color = content;
     let text = crate::render::strings::resolve_string(key);
     let galley = ui
         .painter()
         .layout_job(egui::text::LayoutJob::single_section(text, format));
-    let content_w = ICON_DP + ICON_TEXT_GAP_DP + galley.size().x;
-    let start_x = rect.center().x - content_w * 0.5;
-    let icon_rect = egui::Rect::from_min_size(
-        egui::pos2(start_x, rect.center().y - ICON_DP * 0.5),
-        egui::vec2(ICON_DP, ICON_DP),
-    );
-    paint_icon(ui.painter(), icon, icon_rect, scheme.on_secondary_container);
-    let text_pos = egui::pos2(
-        icon_rect.max.x + ICON_TEXT_GAP_DP,
-        rect.center().y - galley.size().y * 0.5,
-    );
+    let icon_width = if icon.is_some() { icon_dp + 8.0 } else { 0.0 };
+    let origin = rect.center() - egui::vec2(galley.size().x + icon_width, galley.size().y) / 2.0;
+    if let Some(icon) = icon {
+        paint_icon(
+            ui.painter(),
+            icon,
+            egui::Rect::from_center_size(
+                egui::pos2(origin.x + icon_dp / 2.0, rect.center().y),
+                egui::vec2(icon_dp, icon_dp),
+            ),
+            content,
+        );
+    }
     ui.painter()
-        .galley(text_pos, galley, scheme.on_secondary_container);
-    response.clicked()
+        .galley(origin + egui::vec2(icon_width, 0.0), galley, content);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            enabled,
+            crate::render::strings::resolve_string(key),
+        )
+    });
+    response
+}
+
+const ACTION_STYLE_TAG: &str = "sleepy_settings_action_style";
+
+fn tonal_action_button_styled(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+) -> bool {
+    show_settings_action_button(ui, scheme, style, key, true, true, None).clicked()
+}
+
+fn tonal_action_button(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, key: &str) -> bool {
+    let style = ui
+        .stack()
+        .iter()
+        .find_map(|node| {
+            node.tags()
+                .get_downcast::<SettingsStyle>(ACTION_STYLE_TAG)
+                .copied()
+        })
+        .unwrap_or(SettingsStyle::resolve(false, false));
+    tonal_action_button_styled(ui, scheme, style, key)
 }
 
 /// 提醒页卡片之间的间距(SettingsLayout.cardGap = Spacing.sm = 12)。
@@ -2082,7 +2611,7 @@ fn reminder_date_rules_card(
                     ),
                     "reminder_date_rules_advanced_button" => {
                         ui.add_space(4.0);
-                        advanced_clicked = tonal_action_button(ui, scheme, row.key);
+                        advanced_clicked = tonal_action_button_styled(ui, scheme, style, row.key);
                     }
                     _ => {}
                 }
@@ -2536,7 +3065,7 @@ pub fn show_reminder_page_with_table_card(
             }
             ReminderPageRowKind::AttentionBanner => {
                 // 安卓点击滚动到页底(ReminderScreen.kt:633-641), 桌面页没有该滚动目标, 不上报点击。
-                tonal_action_button(ui, scheme, row.key);
+                tonal_action_button_styled(ui, scheme, style, row.key);
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
@@ -2544,7 +3073,15 @@ pub fn show_reminder_page_with_table_card(
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::BeforeClassCard => {
-                if before_class::show(ui, scheme, style, gates, before) {
+                if ui
+                    .scope_builder(
+                        egui::UiBuilder::new().ui_stack_info(
+                            egui::UiStackInfo::default().with_tag_value(ACTION_STYLE_TAG, style),
+                        ),
+                        |ui| before_class::show(ui, scheme, style, gates, before),
+                    )
+                    .inner
+                {
                     clicked_key = Some("reminder_fluid_test_button");
                 }
                 ui.add_space(REMINDER_CARD_GAP_DP);
@@ -3151,8 +3688,22 @@ fn about_license_card(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: Sett
 fn about_update_action_button(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
     checking: bool,
 ) -> bool {
+    if style.is_glasmio() {
+        return show_settings_action_button(
+            ui,
+            scheme,
+            style,
+            crate::screens::mine::about::about_update_button_text_key(checking),
+            false,
+            !checking,
+            Some(&crate::render::icons::DOWNLOAD_OUTLINED),
+        )
+        .clicked()
+            && !checking;
+    }
     const BUTTON_MIN_HEIGHT: f32 = 40.0;
     const BUTTON_RADIUS: u8 = 16;
     const BUTTON_ICON_DP: f32 = 18.0;
@@ -3345,7 +3896,7 @@ pub fn show_about_page(
                     });
                     // G10-004: 真实检查态由宿主(ShellApp::about_update_state)
                     // 跨帧持有, 经 AboutUpdateUi::checking 透传。
-                    if about_update_action_button(ui, scheme, update.checking) {
+                    if about_update_action_button(ui, scheme, style, update.checking) {
                         action = Some(AboutPageAction::Card("about_update"));
                     }
                 });
