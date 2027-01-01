@@ -1038,6 +1038,10 @@ struct ShellApp {
     /// 排查包落盘暂存槽(writeZip MediaStore/FileProvider JwCaptureDump.kt:614-664
     /// share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
     pending_diag_zip: Option<(String, Vec<u8>)>,
+    /// 排查包后台保存任务(route_seam::diag_save): 保存窗口或写盘未结束前为 Some。
+    diag_save: Option<route_seam::diag_save::DiagSaveTask>,
+    /// 排查包保存的注入缝(保存窗口/定位器); 生产用 rfd 与系统定位, 测试换假实现。
+    diag_save_io: route_seam::diag_save::DiagSaveIo,
     /// u11s: 课表顶栏撤回失败 Toast(ScheduleScreen.kt:280-294,
     /// schedule_undo_none/schedule_redo_none; 真实 Toast 平台面 CI)。
     schedule_toast: Option<String>,
@@ -1458,6 +1462,8 @@ impl ShellApp {
             school_select_state: None,
             import_from_jw_activity: false,
             pending_diag_zip: None,
+            diag_save: None,
+            diag_save_io: Default::default(),
             schedule_toast: None,
             // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败,
             // 基线 Android HttpURLConnection 构造无对位失败分支; None 时
@@ -1632,6 +1638,7 @@ impl ShellApp {
         self.last_diagnostic_snapshot = None;
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
+        self.diag_save = None;
         // P2-4 (c): 在途作业随 Activity 重建取消(协程随 scope 取消)。
         self.pending_diag_dump = None;
         self.import_school = None;
@@ -4284,6 +4291,7 @@ impl eframe::App for ShellApp {
         self.consume_pending_login_open(frame);
         self.close_jw_login_host_if_left_page();
         self.consume_pending_toggle_ua(frame);
+        route_seam::diag_save::poll(self, Some(ui.ctx()));
         let mut live_diagnostic_snapshot = None;
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
@@ -4292,6 +4300,7 @@ impl eframe::App for ShellApp {
                 self.last_diagnostic_snapshot = None;
                 self.pending_diag_dump = None;
                 self.pending_diag_zip = None;
+                self.diag_save = None;
                 self.diag_dump_busy = false;
                 self.diag_dump_progress = None;
             }
@@ -7393,6 +7402,7 @@ impl ShellApp {
     /// P2-4 (c): 帧首推进排查包作业(宿主每帧一次)。宣布后首个帧首 = 宣布帧
     /// 上屏(不执行); 再下一帧执行组装, 终态同帧清卡。
     fn pump_diag_dump(&mut self) {
+        route_seam::diag_save::poll(self, None);
         if self
             .jw_login_host
             .as_ref()
@@ -7421,12 +7431,11 @@ impl ShellApp {
         school: Option<sleepy_jw::catalog::School>,
     ) {
         use sleepy_app::screens::import::diag_dump::{
-            build_zip, diag_export_failed_text, diag_export_saved_text, dump_zip_name,
-            save_dump_to, DumpContext, EnvInfo, RELATIVE_DIR,
+            build_zip, diag_export_failed_text, dump_zip_name, DumpContext, EnvInfo,
         };
         let locale = self.repo.prefs().get_language();
-        let dump_result: Result<String, String> = match school {
-            None => Err("未选择学校".to_owned()),
+        let reason = match school {
+            None => "未选择学校".to_owned(),
             Some(school) => {
                 let stamp = self.diag_session.current_session_id().to_owned();
                 let env = EnvInfo::no_context();
@@ -7443,9 +7452,9 @@ impl ShellApp {
                     &self.diag_session,
                 );
                 let zip_name = dump_zip_name(&self.diag_session);
-                // G05-044: JwCaptureDump.kt:93-95 Ok(uri)/Fail("存储失败") —
-                // 真正落盘, 只有写入成功才报 saved, 失败把原因带出去,
-                // 不再无条件暂存后提示成功(writeZip :614-664 对位)。
+                // G05-044: JwCaptureDump.kt:93-95 Ok(uri)/Fail("存储失败")。
+                // 落盘交后台线程(route_seam::diag_save): 重名走原生保存窗口而不覆盖,
+                // 成功/取消/失败由 poll 回帧收尾。
                 #[cfg(test)]
                 let base = self
                     .test_diag_download_dir
@@ -7454,26 +7463,26 @@ impl ShellApp {
                 #[cfg(not(test))]
                 let base = dirs::download_dir();
                 match base.filter(|path| path.is_dir()) {
-                    None => Err("存储失败".to_owned()),
-                    Some(base) => match save_dump_to(&base, &zip_name, &bytes) {
-                        Ok(_path) => {
-                            self.pending_diag_zip = Some((zip_name.clone(), bytes));
-                            Ok(zip_name)
+                    None => "存储失败".to_owned(),
+                    Some(base) => match route_seam::diag_save::start(
+                        &self.diag_save_io,
+                        base,
+                        zip_name,
+                        bytes,
+                        locale.clone(),
+                    ) {
+                        Ok(task) => {
+                            self.diag_save = Some(task);
+                            return;
                         }
-                        Err(error) => Err(error.to_string()),
+                        Err(error) => error.to_string(),
                     },
                 }
             }
         };
         self.diag_dump_busy = false;
         self.diag_dump_progress = None;
-        self.show_import_message(match dump_result {
-            Ok(zip_name) => diag_export_saved_text(&zip_name, &locale),
-            Err(reason) => diag_export_failed_text(&reason, &locale),
-        });
-        // RELATIVE_DIR 仅经 save_dump_to 使用, 这里引名字避免未使用告警
-        // (两条 cfg 分支各自已消费 RELATIVE_DIR 的间接引用, 显式占位留痕)。
-        let _ = RELATIVE_DIR;
+        self.show_import_message(diag_export_failed_text(&reason, &locale));
     }
 
     /// 义务 4: lastCaptureResult 宿主注入缝(:1133/:1170/:1192/:1270 四落点)。
@@ -21180,6 +21189,45 @@ mod app_closeout_diag_host {
     use sleepy_core::migration::database::{SqliteDaos, TimeTableDao};
     use sleepy_core::model::TimeTable;
 
+    struct CancelledSave;
+
+    impl sleepy_app::desktop::file_picker::SaveFilePicker for CancelledSave {
+        fn save_file(
+            &self,
+            _request: &sleepy_app::desktop::file_picker::SaveFileRequest,
+        ) -> Option<std::path::PathBuf> {
+            None
+        }
+    }
+
+    struct OkReveal;
+
+    impl sleepy_app::desktop::file_picker::FileRevealer for OkReveal {
+        fn reveal_file(&self, _path: &std::path::Path) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct FailingReveal;
+
+    impl sleepy_app::desktop::file_picker::FileRevealer for FailingReveal {
+        fn reveal_file(&self, _path: &std::path::Path) -> std::io::Result<()> {
+            Err(std::io::Error::other("模拟定位失败"))
+        }
+    }
+
+    // 后台保存收尾: 每次轮询一次结果, 最多等约 5 秒。
+    fn finish_diag_save(app: &mut ShellApp) {
+        for _ in 0..500 {
+            crate::route_seam::diag_save::poll(app, None);
+            if app.diag_save.is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("排查包保存没有结束");
+    }
+
     fn diag_app() -> (ShellApp, i64) {
         let conn = sleepy_core::db::open_memory().unwrap();
         let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
@@ -21201,6 +21249,10 @@ mod app_closeout_diag_host {
             std::env::temp_dir().join(format!("sleepy-diag-dl-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dl_dir).expect("建临时下载目录");
         app.test_diag_download_dir = Some(dl_dir);
+        app.diag_save_io = crate::route_seam::diag_save::DiagSaveIo {
+            picker: std::sync::Arc::new(CancelledSave),
+            revealer: std::sync::Arc::new(OkReveal),
+        };
         let id = TimeTableDao::insert(
             &mut SqliteDaos::new(app.repo.connection()),
             TimeTable {
@@ -21474,14 +21526,22 @@ mod app_closeout_diag_host {
         // P2-4 (c): 宣布帧上屏 → 下一帧执行装配。
         app.pump_diag_dump();
         app.pump_diag_dump();
+        finish_diag_save(&mut app);
         let (zip_name, bytes) = app.pending_diag_zip.clone().expect("落盘暂存槽");
         assert!(zip_name.starts_with("sleepy-jw-dump-"), "ZIP_BASE(:43)");
         assert!(zip_name.ends_with(".zip"));
         let stamp = &zip_name["sleepy-jw-dump-".len()..zip_name.len() - 4];
         assert_eq!(15, stamp.len(), "yyyyMMdd-HHmmss(:69)");
         assert_eq!(b'-', stamp.as_bytes()[8]);
+        let saved = app
+            .test_diag_download_dir
+            .clone()
+            .expect("测试下载目录")
+            .join(sleepy_app::screens::import::diag_dump::RELATIVE_DIR)
+            .join(&zip_name);
+        assert!(saved.is_file(), "排查包应已落盘");
         assert_eq!(
-            Some(format!("排查包已存到 Download/Sleepy/教务日志/{zip_name}")),
+            Some(format!("已保存到 {}", saved.display())),
             app.import_toast,
         );
         assert!(!app.diag_dump_busy);
@@ -22042,11 +22102,22 @@ mod app_closeout_diag_host {
         assert!(app.diag_dump_busy);
         assert!(app.pending_diag_zip.is_none());
         app.pump_diag_dump();
+        assert!(
+            app.diag_save.is_some() && app.diag_dump_busy,
+            "装配已交给后台保存"
+        );
+        finish_diag_save(&mut app);
         assert!(app.diag_dump_progress.is_none(), "终态帧清");
         assert!(!app.diag_dump_busy);
         let (zip_name, _) = app.pending_diag_zip.clone().expect("装配落地");
+        let saved = app
+            .test_diag_download_dir
+            .clone()
+            .expect("测试下载目录")
+            .join(sleepy_app::screens::import::diag_dump::RELATIVE_DIR)
+            .join(&zip_name);
         assert_eq!(
-            Some(format!("排查包已存到 Download/Sleepy/教务日志/{zip_name}")),
+            Some(format!("已保存到 {}", saved.display())),
             app.import_toast
         );
         app.pump_diag_dump();
@@ -22107,6 +22178,8 @@ mod app_closeout_diag_host {
         }
         assert!(app.pending_diag_zip.is_none(), "宣布帧上屏期间未装配");
         // 帧 N+2: 执行装配, 终态清卡。
+        let _ = frame(&mut app);
+        finish_diag_save(&mut app);
         let done = frame(&mut app);
         assert!(app.pending_diag_zip.is_some(), "下一帧执行装配");
         assert!(
@@ -22135,6 +22208,70 @@ mod app_closeout_diag_host {
         app.pump_diag_dump();
         app.pump_diag_dump();
         assert!(app.pending_diag_zip.is_none(), "取消后不装配");
+    }
+
+    // 重名且取消: 保存窗口取消 → 旧文件原样保留, 不提示、不暂存, 忙闸解除。
+    #[test]
+    fn android_export_name_clash_cancelled_keeps_existing_file() {
+        let (mut app, _id) = diag_app();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        app.import_school = Some(school);
+        let zip_name = sleepy_app::screens::import::diag_dump::dump_zip_name(&app.diag_session);
+        let dir = app
+            .test_diag_download_dir
+            .clone()
+            .expect("测试下载目录")
+            .join(sleepy_app::screens::import::diag_dump::RELATIVE_DIR);
+        std::fs::create_dir_all(&dir).expect("建同名目录");
+        let existing = dir.join(&zip_name);
+        std::fs::write(&existing, b"old").expect("写旧文件");
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        app.pump_diag_dump();
+        app.pump_diag_dump();
+        finish_diag_save(&mut app);
+        assert_eq!(b"old".to_vec(), std::fs::read(&existing).expect("读旧文件"));
+        assert!(app.import_toast.is_none(), "取消不提示");
+        assert!(!app.diag_dump_busy);
+        assert!(app.pending_diag_zip.is_none());
+    }
+
+    // 定位失败: 文件已保存, 提示改为定位失败文案(带完整路径), 暂存槽照常落地。
+    #[test]
+    fn android_export_reveal_failure_reports_full_saved_path() {
+        let (mut app, _id) = diag_app();
+        app.diag_save_io.revealer = std::sync::Arc::new(FailingReveal);
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        app.import_school = Some(school);
+        app.note_capture_result(frame_result(), None);
+        app.export_diagnostic_dump();
+        app.pump_diag_dump();
+        app.pump_diag_dump();
+        finish_diag_save(&mut app);
+        let (zip_name, _) = app.pending_diag_zip.clone().expect("保存成功即暂存");
+        let saved = app
+            .test_diag_download_dir
+            .clone()
+            .expect("测试下载目录")
+            .join(sleepy_app::screens::import::diag_dump::RELATIVE_DIR)
+            .join(&zip_name);
+        assert!(saved.is_file(), "文件应已落盘");
+        assert_eq!(
+            Some(sleepy_app::desktop::file_picker::reveal_failed_message(
+                &saved, "zh-CN"
+            )),
+            app.import_toast,
+        );
     }
 
     // u13-draft 续: 选课弹窗信息行逐条显示(CourseSelectionSheet.kt:104-245
