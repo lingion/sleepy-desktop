@@ -16,6 +16,7 @@ pub enum DialogScene {
     Candidate,
     NewSlot,
     EditSlot,
+    SlotTime,
     Date,
     Time,
     ActionsPressed,
@@ -33,13 +34,14 @@ pub enum DialogScene {
 }
 
 impl DialogScene {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Save,
         Self::SaveError,
         Self::DeleteCourse,
         Self::Candidate,
         Self::NewSlot,
         Self::EditSlot,
+        Self::SlotTime,
         Self::Date,
         Self::Time,
         Self::ActionsPressed,
@@ -63,6 +65,7 @@ impl DialogScene {
             Self::Candidate => "p09_candidate",
             Self::NewSlot => "p09_new_slot",
             Self::EditSlot => "p09_edit_slot",
+            Self::SlotTime => "p09_slot_time",
             Self::Date => "p09_date",
             Self::Time => "p09_time",
             Self::ActionsPressed => "p09_actions_pressed",
@@ -85,7 +88,7 @@ impl DialogScene {
     pub fn has_pointer(self) -> bool {
         matches!(
             self,
-            Self::ActionsPressed | Self::ActionsReleased | Self::RangeHeld
+            Self::ActionsPressed | Self::ActionsReleased | Self::RangeHeld | Self::SlotTime
         )
     }
 }
@@ -107,7 +110,11 @@ pub fn pointer_position(output: &egui::FullOutput, scene: DialogScene, glass: bo
             })
             .expect("range fixture has a resting thumb");
     }
-    let label = resolve_string("ok");
+    let label = if scene == DialogScene::SlotTime {
+        "07:00".to_string()
+    } else {
+        resolve_string("ok")
+    };
     output
         .shapes
         .iter()
@@ -324,7 +331,8 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                 };
                 sleepy_app::render::update_dialog::paint_update_dialog(&ctx, scheme, &state);
             }
-            DeleteCourse | Candidate | NewSlot | EditSlot | GroupColor | Duration | RangeHeld => {
+            DeleteCourse | Candidate | NewSlot | EditSlot | SlotTime | GroupColor | Duration
+            | RangeHeld => {
                 let mut editor = sleepy_app::screens::edit::course_editor::CourseEditor::new(
                     None, None, None, 12,
                 );
@@ -340,7 +348,9 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                         .expect("new edge fixture");
                         editor.new_slot_target = Some((editor.blocks[0].id, edge));
                     }
-                    EditSlot => editor.slot_edit_target = Some((0, "07:00".into(), "07:45".into())),
+                    EditSlot | SlotTime => {
+                        editor.slot_edit_target = Some((0, "07:00".into(), "07:45".into()))
+                    }
                     GroupColor => editor.pending_group_color_hex = Some("#336699".into()),
                     Duration => {
                         editor.show_full_editor = true;

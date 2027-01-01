@@ -1367,7 +1367,20 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             down.time = Some(1.0);
             down.events = vec![egui::Event::PointerMoved(pos), button(true)];
             textures = merge_frame_textures(textures, ctx.run_ui(down, paint).textures_delta);
-            if scene == DialogScene::ActionsReleased {
+            if scene == DialogScene::SlotTime {
+                let mut up = make_input();
+                up.time = Some(1.1);
+                up.events = vec![button(false)];
+                textures = merge_frame_textures(textures, ctx.run_ui(up, paint).textures_delta);
+                // The click opens a second modal. Let its size and atlas settle.
+                for frame in 0..6 {
+                    let mut warmup = make_input();
+                    warmup.time = Some(1.2 + f64::from(frame) * 0.1);
+                    textures =
+                        merge_frame_textures(textures, ctx.run_ui(warmup, paint).textures_delta);
+                }
+                final_input.time = Some(2.0);
+            } else if scene == DialogScene::ActionsReleased {
                 let mut held = make_input();
                 held.time = Some(1.2);
                 textures = merge_frame_textures(textures, ctx.run_ui(held, paint).textures_delta);

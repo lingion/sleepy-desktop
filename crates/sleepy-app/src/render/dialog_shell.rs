@@ -523,6 +523,35 @@ fn glass_backdrop_layers(
     layers
 }
 
+/// The callback owns its uniforms, so egui's layer transform cannot update
+/// them. Build it in the final screen rectangle and only undo the transform
+/// on its outer shape before inserting it into the transformed panel layer.
+fn glass_material_executor(
+    ctx: &egui::Context,
+    theme: &ThemeResolution,
+    tier: Option<PipelineTier>,
+    rect: egui::Rect,
+    transform: egui::emath::TSTransform,
+    mut scene: Vec<egui::epaint::ClippedShape>,
+) -> Option<SeatFrameExecutor> {
+    let visual_rect = transform * rect;
+    for entry in &mut scene {
+        entry.clip_rect = entry.clip_rect.translate(-visual_rect.min.to_vec2());
+        entry.shape.translate(-visual_rect.min.to_vec2());
+    }
+    SeatFrameExecutor::for_component(
+        ctx.clone(),
+        visual_rect,
+        theme,
+        tier,
+        Backdrop::Host,
+        glass_alert_component(),
+        [GLASS_CORNER_RADIUS_DP * transform.scaling; 4],
+        false,
+        scene,
+    )
+}
+
 fn glass_shell(
     ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
@@ -569,6 +598,15 @@ fn glass_shell(
         ui_style: CoreUiStyle::LiquidGlass,
     };
     let material = resolve_component(&theme, glass_tier, Backdrop::Host, glass_alert_component());
+    // Snapshot before body/footer: a nested picker may paint other foreground
+    // layers while the body is evaluated. They are above this pane.
+    let scene = if material.is_some() {
+        let layers = glass_backdrop_layers(ctx, scrim_layer, panel_layer);
+        scene_capture_shapes(ctx, &layers, egui::Pos2::ZERO)
+    } else {
+        Vec::new()
+    };
+    let mut material_slot = None;
     let fill = if material.is_some() {
         Color32::TRANSPARENT
     } else {
@@ -625,36 +663,7 @@ fn glass_shell(
                 });
             panel_height = panel_response.response.rect.height();
             let outer_rect = panel_response.response.rect;
-            if material.is_some() {
-                let rect_ok =
-                    outer_rect.is_finite() && outer_rect.width() > 0.0 && outer_rect.height() > 0.0;
-                // 第一帧(尺寸测量帧, 外框宽/高为 0 或不是有限值)不加回调。
-                if rect_ok {
-                    match glass_tier {
-                        Some(tier @ (PipelineTier::Full | PipelineTier::BlurVibrancy)) => {
-                            let capture_layers =
-                                glass_backdrop_layers(ui.ctx(), scrim_layer, panel_layer);
-                            let scene =
-                                scene_capture_shapes(ui.ctx(), &capture_layers, outer_rect.min);
-                            let executor = SeatFrameExecutor::for_component(
-                                ui.ctx().clone(),
-                                outer_rect,
-                                &theme,
-                                Some(tier),
-                                Backdrop::Host,
-                                glass_alert_component(),
-                                [GLASS_CORNER_RADIUS_DP; 4],
-                                false,
-                                scene,
-                            );
-                            if let Some(executor) = executor {
-                                ui.painter().set(material_idx, executor.into_shape());
-                            }
-                        }
-                        Some(PipelineTier::TintOnly) | None => {}
-                    }
-                }
-            }
+            material_slot = Some((ui.painter().clone(), material_idx, outer_rect));
             panel_response.response
         })
         .response;
@@ -669,10 +678,24 @@ fn glass_shell(
         .unwrap_or(false);
     let scale = motion.advance(now, pressed);
     ctx.data_mut(|data| data.insert_temp(motion_id, motion));
-    ctx.set_transform_layer(
-        panel_layer,
-        egui::emath::TSTransform::new(response.rect.center().to_vec2() * (1.0 - scale), scale),
-    );
+    let transform =
+        egui::emath::TSTransform::new(response.rect.center().to_vec2() * (1.0 - scale), scale);
+    let material_shape = material_slot.and_then(|(painter, slot, rect)| {
+        let executor = glass_material_executor(
+            ctx,
+            &theme,
+            glass_tier.filter(|_| material.is_some()),
+            rect,
+            transform,
+            scene,
+        )?;
+        Some((painter, slot, executor.into_shape()))
+    });
+    if let Some((painter, slot, mut shape)) = material_shape {
+        shape.transform(transform.inverse());
+        painter.set(slot, shape);
+    }
+    ctx.set_transform_layer(panel_layer, transform);
     if (scale - motion.target).abs() > 0.00001 || motion.sample(now).1.abs() > 0.00001 {
         ctx.request_repaint();
     }
@@ -761,6 +784,49 @@ fn dialog_shell_geometry(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn g113_material_uses_scaled_screen_rect_and_stationary_backdrop() {
+        let ctx = app_ctx();
+        let theme = ThemeResolution {
+            scheme: scheme(),
+            dark: false,
+            ui_style: CoreUiStyle::LiquidGlass,
+        };
+        let rect = egui::Rect::from_min_size(egui::pos2(80.0, 100.0), egui::vec2(320.0, 260.0));
+        let marker = egui::Rect::from_min_size(egui::pos2(160.0, 160.0), egui::vec2(20.0, 20.0));
+        for scale in [1.0, 1.008, 1.0125] {
+            let transform =
+                egui::emath::TSTransform::new(rect.center().to_vec2() * (1.0 - scale), scale);
+            let visual = transform * rect;
+            let executor = glass_material_executor(
+                &ctx,
+                &theme,
+                Some(PipelineTier::BlurVibrancy),
+                rect,
+                transform,
+                vec![egui::epaint::ClippedShape::new(
+                    egui::Rect::EVERYTHING,
+                    Shape::rect_filled(marker, 0.0, Color32::RED),
+                )],
+            )
+            .unwrap();
+            assert_eq!(executor.rect_dp, visual);
+            let Shape::Rect(backdrop) = &executor.scene[0].shape else {
+                panic!("backdrop marker must be retained");
+            };
+            assert_eq!(backdrop.rect, marker.translate(-visual.min.to_vec2()));
+            let mut shape = executor.into_shape();
+            shape.transform(transform.inverse());
+            // end_pass applies the panel layer transform after UI painting.
+            shape.transform(transform);
+            let Shape::Callback(callback) = shape else {
+                panic!("BlurVibrancy must use the shared GPU entry");
+            };
+            assert!((callback.rect.min - visual.min).length() < 0.001);
+            assert!((callback.rect.max - visual.max).length() < 0.001);
+        }
+    }
 
     #[test]
     fn g096_action_scope_excludes_body_and_restores_parent_theme() {
