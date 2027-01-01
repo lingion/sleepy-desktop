@@ -7996,6 +7996,25 @@ impl ShellApp {
             self.confirm_error = Some(err);
             return;
         }
+        // JwImportActivity.kt 确认校验: 组合作息不能与已有作息绑定并用,
+        // 且必须能在确认后的基础作息上通过校验。
+        let combo = &preview.parse_result.combo_schedule_json;
+        if self.import_from_jw_activity && !sleepy_core::format::kotlin_is_blank(combo) {
+            if self.confirmed_bind_period_id.is_some_and(|id| id > 0) {
+                self.confirm_error = Some(resolve_string("jw_combo_schedule_bind_conflict"));
+                return;
+            }
+            let base = sleepy_core::time_table::build_time_json_from_rows(&effective_rows);
+            if let Err(msg) = sleepy_core::effective_period::validate(&base, combo) {
+                let detail = if msg.is_empty() {
+                    "请重新导入"
+                } else {
+                    msg.as_str()
+                };
+                self.confirm_error = Some(format!("组合作息无效：{detail}"));
+                return;
+            }
+        }
         self.confirm_error = None;
         self.confirmed_time_json =
             sleepy_core::time_table::build_time_json_from_rows(&effective_rows);
@@ -8007,6 +8026,18 @@ impl ShellApp {
             preview.parse_result.max_week = weeks;
         }
         let confirmed_time_json = self.confirmed_time_json.clone();
+        if self.import_from_jw_activity {
+            // -1 = 按确认页的作息新建; 其余情况不带来源作息。
+            preview.parse_result.period_table =
+                (self.confirmed_bind_period_id == Some(-1)).then(|| {
+                    sleepy_core::format::native_parser::ParsedPeriodTable {
+                        source_id: 0,
+                        name: self.confirmed_table_name.clone(),
+                        nodes_per_day: effective_rows.iter().map(|row| row.node).max().unwrap_or(1),
+                        time_json: confirmed_time_json.clone(),
+                    }
+                });
+        }
         let combo_schedule_json = preview.parse_result.combo_schedule_json.clone();
         let request = sleepy_jw::pipeline::preview::NewTableImportRequest {
             confirmed_start_date_raw: start,
@@ -8019,10 +8050,11 @@ impl ShellApp {
             } else {
                 String::new()
             },
-            bind_period_table_id: self.confirmed_bind_period_id,
+            bind_period_table_id: self.confirmed_bind_period_id.filter(|id| *id > 0),
             from_confirmed_jw_import: self.import_from_jw_activity,
             confirmed_combo_schedule_json: combo_schedule_json.clone(),
         };
+        let from_jw = self.import_from_jw_activity;
         match sleepy_jw::pipeline::preview::apply_new_table_import(
             &mut self.repo,
             &preview,
@@ -8060,7 +8092,13 @@ impl ShellApp {
             Err(msg) => {
                 // :703-705 catch → readFailedFormat(e.message)。
                 if let Some(state) = self.import_state.as_mut() {
-                    state.report_error(ImportError::ReadFailed, &msg);
+                    if from_jw {
+                        state.report_raw_error(
+                            &resolve_string("jw_parse_failed").replace("%1$s", &msg),
+                        );
+                    } else {
+                        state.report_error(ImportError::ReadFailed, &msg);
+                    }
                 }
             }
         }
@@ -16616,12 +16654,10 @@ mod host_import_preview_wiring {
         assert_eq!(16, tables[0].max_week, "文件导入 max_week 不受周数字段影响");
     }
 
-    /// JwImportActivity.kt:1057-1065: 教务来源、组合作息非空但格式无法
-    /// 识别(usableComboScheduleJson 判定不可用)时, 课表仍正常导入,
-    /// 只追加 jw_combo_schedule_skipped 提示(与导入成功合并成一条文案,
-    /// 单槽通道不盖掉)。
+    /// JwImportActivity.kt 确认校验: 教务来源组合作息无效(无法通过基础作息
+    /// 校验)时, 确认被拦下, 不导入课表, 确认框提示组合作息无效。
     #[test]
-    fn new_table_confirm_jw_combo_schedule_invalid_shows_skip_toast() {
+    fn new_table_confirm_jw_combo_schedule_invalid_blocks_import() {
         let mut app = import_app();
         app.push_import_entry(false);
         app.import_from_jw_activity = true;
@@ -16635,11 +16671,66 @@ mod host_import_preview_wiring {
             .parse_result
             .combo_schedule_json = r#"{"not":"valid-combo"}"#.to_owned();
         app.handle_new_table_confirm();
+        assert!(
+            app.confirm_error
+                .as_deref()
+                .is_some_and(|err| err.starts_with("组合作息无效：")),
+            "组合作息无效应拦下确认, 实际 {:?}",
+            app.confirm_error
+        );
+        assert!(app.repo.get_all_tables().is_empty(), "组合作息无效时不落库");
+    }
+
+    /// 教务来源组合作息不能与已有作息表绑定并用(确认校验, 对位
+    /// ImportConfirmDialog 绑定冲突提示)。
+    #[test]
+    fn new_table_confirm_jw_combo_schedule_rejects_existing_binding() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        app.import_preview
+            .as_mut()
+            .expect("教务解析须已装配预览")
+            .parse_result
+            .combo_schedule_json = r#"{"publicSchedules":[]}"#.to_owned();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "共享作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.confirmed_bind_period_id = Some(period_id);
+        app.handle_new_table_confirm();
+        assert_eq!(
+            Some(resolve_string("jw_combo_schedule_bind_conflict")),
+            app.confirm_error
+        );
+        assert!(app.repo.get_all_tables().is_empty(), "绑定冲突时不落库");
+    }
+
+    /// 教务来源选"新建作息表"(-1): 按确认页作息落库一张作息表, 课表绑定其编号。
+    #[test]
+    fn new_table_confirm_jw_new_period_option_creates_period_table() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        app.confirmed_start_date = "2026-09-21".to_owned();
+        app.confirmed_weeks_text = "16".to_owned();
+        app.confirmed_bind_period_id = Some(-1);
+        app.handle_new_table_confirm();
         assert_eq!(None, app.confirm_error);
-        assert_eq!(1, app.repo.get_all_tables().len(), "格式无法识别仍正常落库");
-        let toast = app.import_toast.clone().expect("应有合并提示文案");
-        assert!(toast.contains(&resolve_string("import_success")));
-        assert!(toast.contains(&resolve_string("jw_combo_schedule_skipped")));
+        let tables = app.repo.get_all_tables();
+        assert_eq!(1, tables.len());
+        assert!(
+            tables[0].period_table_id.is_some_and(|id| id > 0),
+            "课表应绑定新建的作息表编号"
+        );
     }
 
     /// 组合作息为空串(默认无组合作息)时不出现跳过提示, 只有普通的
