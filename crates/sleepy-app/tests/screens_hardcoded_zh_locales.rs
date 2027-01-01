@@ -734,3 +734,40 @@ fn holiday_transfer_dropdown_and_orphans_use_localized_weekdays() {
         },
     );
 }
+
+#[test]
+fn two_day_widget_titles_repaint_in_current_language() {
+    use sleepy_app::render::widgets_paint::{show_two_day_widget, two_day_column_title};
+    use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
+    use sleepy_app::widgets::models::{DayData, TwoDayData};
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+    let tomorrow = today.succ_opt().unwrap();
+    let data = TwoDayData::new(
+        vec![
+            DayData::new(today, 1, vec![], String::new()),
+            DayData::new(tomorrow, 2, vec![], String::new()),
+        ],
+        true,
+    );
+    let prefs = sleepy_core::prefs::store::JsonFilePrefs::in_memory();
+    assert_locale_roundtrip(&[], &["今天", "明天", "周三"], |ui| {
+        ui.allocate_ui(egui::vec2(500.0, 200.0), |ui| {
+            show_two_day_widget(
+                ui,
+                &light_scheme(),
+                &prefs,
+                &data,
+                WidgetFamily::TwoDay,
+                200.0,
+                None,
+                today,
+                24.0,
+                WidgetScrollPolicy::Fixed,
+                false,
+                &|text| text.len() as f32 * 7.0,
+                &|_| 0xff7c4dff,
+            );
+        });
+        ui.label(two_day_column_title(tomorrow.succ_opt().unwrap(), 3, today));
+    });
+}

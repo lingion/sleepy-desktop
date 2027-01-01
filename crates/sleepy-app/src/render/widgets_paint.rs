@@ -41,7 +41,7 @@ use crate::render::grid_card_paint::{
 };
 use crate::render::units::rounded_dp;
 use crate::render::wide_shell::{paint_wide_shell, WideCardPaint, WideShellEnv};
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::{current_day_name, localized_day, DAY_NAMES};
 use crate::theme::course_color::text_color_on_color;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
@@ -107,11 +107,11 @@ pub fn footer_label(result: &WindowResult) -> Option<String> {
 /// 两天列标题(WidgetBitmapRenderers.kt:1378-1382): 今天「今天」, 明天「明天」, 其余取星期名。
 pub fn two_day_column_title(date: NaiveDate, day_of_week: i32, today: NaiveDate) -> String {
     if date == today {
-        "今天".to_string()
+        crate::render::strings::resolve_string("today_today")
     } else if today.succ_opt() == Some(date) {
-        "明天".to_string()
+        crate::render::strings::resolve_string("tomorrow")
     } else {
-        localized_day(day_of_week, &DAY_NAMES)
+        current_day_name(day_of_week)
     }
 }
 
