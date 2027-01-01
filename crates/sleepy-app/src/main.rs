@@ -8853,6 +8853,18 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
+                if row.key == "settings_week_two_column" {
+                    let mut on = self.repo.prefs().is_week_two_column();
+                    if ui.checkbox(&mut on, resolve_string(row.key)).changed() {
+                        self.repo.prefs_mut().set_week_two_column(on);
+                        self.repo
+                            .prefs()
+                            .store()
+                            .persist()
+                            .expect("prefs persist failed");
+                    }
+                    return;
+                }
                 let on = self
                     .display_toggles
                     .entry(row.key.to_owned())
@@ -8885,16 +8897,31 @@ impl ShellApp {
                 }
                 let selected = self.display_segments[row.key].clone();
                 let mut picked = None;
-                ui.horizontal(|ui| {
-                    for (key, label) in options {
-                        if ui
-                            .selectable_label(selected == *key, resolve_string(label))
-                            .clicked()
-                        {
-                            picked = Some((*key).to_owned());
+                if settings_style.is_glasmio() {
+                    let choices: Vec<_> = options
+                        .iter()
+                        .map(|(key, label)| {
+                            sleepy_app::render::segmented::SegmentOption::new(
+                                (*key).to_owned(),
+                                *label,
+                            )
+                        })
+                        .collect();
+                    picked = sleepy_app::render::segmented::show_segmented(
+                        ui, scheme, true, row.key, &choices, &selected,
+                    );
+                } else {
+                    ui.horizontal(|ui| {
+                        for (key, label) in options {
+                            if ui
+                                .selectable_label(selected == *key, resolve_string(label))
+                                .clicked()
+                            {
+                                picked = Some((*key).to_owned());
+                            }
                         }
-                    }
-                });
+                    });
+                }
                 if let Some(key) = picked {
                     if sleepy_app::host::prefs_bridge::write_segmented(
                         self.repo.prefs_mut(),
@@ -8911,12 +8938,45 @@ impl ShellApp {
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
             }
+            DisplayRowKind::ModeOption => {
+                use sleepy_app::screens::mine::settings::display::{
+                    select_week_mode, week_mode_value,
+                };
+                let selected = week_mode_value(row.key)
+                    .is_some_and(|value| self.repo.prefs().get_week_two_column_mode() == value);
+                if sleepy_app::render::settings::show_display_mode_option(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row,
+                    selected,
+                )
+                .clicked()
+                    && select_week_mode(self.repo.prefs_mut(), row.key)
+                {
+                    self.repo
+                        .prefs()
+                        .store()
+                        .persist()
+                        .expect("prefs persist failed");
+                }
+            }
+            DisplayRowKind::Subheading => {
+                sleepy_app::render::settings::show_settings_footer(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
+            }
             DisplayRowKind::Slider => {
-                let value = self
-                    .display_sliders
-                    .entry(row.key.to_owned())
-                    .or_insert(1.0);
-                ui.add(egui::Slider::new(value, 0.5..=2.0).text(resolve_string(row.key)));
+                route_seam::mine_schedule_display::paint_slider(
+                    self,
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
             }
             _ => {
                 show_settings_row(

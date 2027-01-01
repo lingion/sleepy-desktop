@@ -102,6 +102,20 @@ impl ComponentForm {
 /// B03 组件场景组件族(可展开分组卡 / 子页通用外壳)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComponentFamily {
+    P10DisplayModes,
+    P10SliderDragged,
+    P10SegmentedHeld,
+    P10MenuHeld,
+    P10MenuScrolled,
+    P10MenuOpening,
+    P10MenuClosing,
+    P10ActionHeld,
+    P10ActionsDisabled,
+    P10PeriodHeld,
+    P10DaysExpanded,
+    P10AboutPage,
+    P10AppearancePage,
+    P10ReminderPage,
     ExpandableCard,
     SubpageShell,
     WidgetEdit,
@@ -171,6 +185,20 @@ pub enum ComponentFamily {
 impl ComponentFamily {
     pub fn slug(self) -> &'static str {
         match self {
+            ComponentFamily::P10DisplayModes => "p10_display_modes",
+            ComponentFamily::P10SliderDragged => "p10_slider_dragged",
+            ComponentFamily::P10SegmentedHeld => "p10_segmented_held",
+            ComponentFamily::P10MenuHeld => "p10_menu_held",
+            ComponentFamily::P10MenuScrolled => "p10_menu_scrolled",
+            ComponentFamily::P10MenuOpening => "p10_menu_opening",
+            ComponentFamily::P10MenuClosing => "p10_menu_closing",
+            ComponentFamily::P10ActionHeld => "p10_action_held",
+            ComponentFamily::P10ActionsDisabled => "p10_actions_disabled",
+            ComponentFamily::P10PeriodHeld => "p10_period_held",
+            ComponentFamily::P10DaysExpanded => "p10_days_expanded",
+            ComponentFamily::P10AboutPage => "p10_about_page",
+            ComponentFamily::P10AppearancePage => "p10_appearance_page",
+            ComponentFamily::P10ReminderPage => "p10_reminder_page",
             ComponentFamily::ExpandableCard => "expandable_card",
             ComponentFamily::SubpageShell => "subpage_shell",
             ComponentFamily::WidgetEdit => "widget_edit",
@@ -1118,6 +1146,20 @@ fn picker_component_from_id(id: &str) -> PickerComponent {
 /// scenes.json 组件 id → ComponentFamily。
 fn component_family_from_id(id: &str) -> ComponentFamily {
     match id {
+        "p10_display_modes" => ComponentFamily::P10DisplayModes,
+        "p10_slider_dragged" => ComponentFamily::P10SliderDragged,
+        "p10_segmented_held" => ComponentFamily::P10SegmentedHeld,
+        "p10_menu_held" => ComponentFamily::P10MenuHeld,
+        "p10_menu_scrolled" => ComponentFamily::P10MenuScrolled,
+        "p10_menu_opening" => ComponentFamily::P10MenuOpening,
+        "p10_menu_closing" => ComponentFamily::P10MenuClosing,
+        "p10_action_held" => ComponentFamily::P10ActionHeld,
+        "p10_actions_disabled" => ComponentFamily::P10ActionsDisabled,
+        "p10_period_held" => ComponentFamily::P10PeriodHeld,
+        "p10_days_expanded" => ComponentFamily::P10DaysExpanded,
+        "p10_about_page" => ComponentFamily::P10AboutPage,
+        "p10_appearance_page" => ComponentFamily::P10AppearancePage,
+        "p10_reminder_page" => ComponentFamily::P10ReminderPage,
         "expandable_card" => ComponentFamily::ExpandableCard,
         "subpage_shell" => ComponentFamily::SubpageShell,
         "widget_edit" => ComponentFamily::WidgetEdit,
@@ -1344,6 +1386,11 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     let ctx = egui::Context::default();
     install_fonts(&ctx);
     ctx.set_pixels_per_point(1.0);
+    // scenes.json declares Full for the offscreen glass fixtures. Production
+    // obtains its tier from callback resources through the report callback.
+    if ui_style == UiStyle::LiquidGlass {
+        sleepy_app::render::settings::set_settings_material_tier(&ctx, Some(PipelineTier::Full));
+    }
     // 主题视觉态与 scheme 同源 (玻璃 Dock 装配读 global_style dark_mode,
     // 必须与目标主题一致, 否则暗色目标拿到浅色 Dock 参数)。
     ctx.set_visuals(if dark {
@@ -1506,6 +1553,60 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             ctx.run_ui(settled_input, paint).textures_delta,
         ));
         final_input.time = Some(2.0);
+    } else if matches!(
+        target.component_family,
+        Some(
+            ComponentFamily::P10SliderDragged
+                | ComponentFamily::P10SegmentedHeld
+                | ComponentFamily::P10MenuHeld
+                | ComponentFamily::P10MenuScrolled
+                | ComponentFamily::P10ActionHeld
+                | ComponentFamily::P10PeriodHeld
+        )
+    ) {
+        let mut warm = ctx.run_ui(make_input(), paint).textures_delta;
+        let pos = ctx
+            .data(|data| data.get_temp::<egui::Pos2>(p10_pointer_id()))
+            .expect("P10 production widget target");
+        if target.component_family == Some(ComponentFamily::P10MenuScrolled) {
+            let mut wheel = make_input();
+            wheel.events = vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -900.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            warm = merge_frame_textures(warm, ctx.run_ui(wheel, paint).textures_delta);
+            // ScrollArea consumes wheel input after painting the content. Let
+            // its real smooth scroll finish before capturing the visible rows.
+            for _ in 0..45 {
+                warm = merge_frame_textures(warm, ctx.run_ui(make_input(), paint).textures_delta);
+            }
+            final_input.events = vec![egui::Event::PointerMoved(pos)];
+        } else {
+            let events = vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            if target.component_family == Some(ComponentFamily::P10SliderDragged) {
+                let mut press = make_input();
+                press.events = events;
+                warm = merge_frame_textures(warm, ctx.run_ui(press, paint).textures_delta);
+                final_input.events = vec![egui::Event::PointerMoved(pos + egui::vec2(60.0, 0.0))];
+            } else {
+                final_input.events = events;
+            }
+        }
+        warmup_textures_delta = Some(warm);
     } else if matches!(
         target.component_family,
         Some(ComponentFamily::JwImportCaptureBarCapturing)
@@ -1954,6 +2055,20 @@ fn paint_component_frame(
             | ComponentFamily::BottomSheetMaterial => {
                 paint_overlay_material_frame(ui, scheme, dark, ui_style, component, w, h);
             }
+            ComponentFamily::P10DisplayModes
+            | ComponentFamily::P10SliderDragged
+            | ComponentFamily::P10SegmentedHeld
+            | ComponentFamily::P10MenuHeld
+            | ComponentFamily::P10MenuScrolled
+            | ComponentFamily::P10MenuOpening
+            | ComponentFamily::P10MenuClosing
+            | ComponentFamily::P10ActionHeld
+            | ComponentFamily::P10ActionsDisabled
+            | ComponentFamily::P10PeriodHeld
+            | ComponentFamily::P10DaysExpanded
+            | ComponentFamily::P10AboutPage
+            | ComponentFamily::P10AppearancePage
+            | ComponentFamily::P10ReminderPage => paint_p10_controls(ui, scheme, ui_style, component),
             ComponentFamily::WidgetEditPreviewTodaySample
             | ComponentFamily::WidgetEditPreviewTodayNearest
             | ComponentFamily::WidgetEditPreviewWeekGridSmall
@@ -2460,6 +2575,207 @@ fn paint_overlay_material_frame(
     }
 }
 
+fn p10_pointer_id() -> egui::Id {
+    egui::Id::unique("golden_p10_pointer")
+}
+
+/// Fixtures call production controls; held and drag states come from RawInput.
+fn paint_p10_controls(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+    component: ComponentFamily,
+) {
+    use sleepy_app::render::{choice_menu, segmented, settings};
+    use sleepy_app::screens::mine::settings::{display, layout::SettingsStyle};
+    let glass = ui_style == UiStyle::LiquidGlass;
+    let style = SettingsStyle::resolve(glass, glass);
+    let page = match component {
+        ComponentFamily::P10AboutPage => Some(SettingsRoute::About),
+        ComponentFamily::P10AppearancePage => Some(SettingsRoute::Appearance),
+        ComponentFamily::P10ReminderPage => Some(SettingsRoute::Reminder),
+        _ => None,
+    };
+    if let Some(route) = page {
+        let width = ui.available_width();
+        let height = ui.available_height();
+        paint_settings_page_frame(ui, scheme, ui_style, route, width, height, "default");
+        return;
+    }
+    egui::Frame::new().inner_margin(16).show(ui, |ui| {
+        let mut pointer = None;
+        match component {
+            ComponentFamily::P10DisplayModes => {
+                for row in display::week_rows(true)
+                    .iter()
+                    .filter(|row| row.kind == display::DisplayRowKind::ModeOption)
+                {
+                    settings::show_display_mode_option(
+                        ui,
+                        scheme,
+                        style,
+                        row,
+                        row.key.ends_with("days"),
+                    );
+                }
+                settings::show_display_group(ui, scheme, style, |ui| {
+                    for row in display::week_rows(true)
+                        .iter()
+                        .filter(|row| row.kind == display::DisplayRowKind::ModeOption)
+                    {
+                        settings::show_display_mode_option(
+                            ui,
+                            scheme,
+                            style,
+                            row,
+                            row.key.ends_with("balance"),
+                        );
+                    }
+                });
+            }
+            ComponentFamily::P10SliderDragged => {
+                let id = egui::Id::unique("golden_p10_slider");
+                let mut state = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<display::DisplaySliderState>(id))
+                    .unwrap_or_else(|| {
+                        display::DisplaySliderState::enter(
+                            1.0,
+                            display::slider_config("week_scale").unwrap(),
+                        )
+                    });
+                let result = settings::value_slider::show(ui, scheme, &mut state, glass);
+                pointer = Some(result.response.rect.center() + egui::vec2(20.0, 0.0));
+                ui.ctx().data_mut(|data| data.insert_temp(id, state));
+            }
+            ComponentFamily::P10SegmentedHeld => {
+                let top = ui.next_widget_position();
+                let options: Vec<_> = display::CONFLICT_STYLE_OPTIONS
+                    .iter()
+                    .map(|(value, label)| segmented::SegmentOption::new(*value, *label))
+                    .collect();
+                segmented::show_segmented(ui, scheme, glass, "p10_segmented", &options, &"stack");
+                pointer = Some(top + egui::vec2(ui.available_width() * 0.5, 20.0));
+            }
+            ComponentFamily::P10MenuHeld
+            | ComponentFamily::P10MenuScrolled
+            | ComponentFamily::P10MenuOpening
+            | ComponentFamily::P10MenuClosing => {
+                let count = if component == ComponentFamily::P10MenuScrolled {
+                    40
+                } else {
+                    4
+                };
+                let options: Vec<_> = (0..count)
+                    .map(|index| {
+                        choice_menu::ChoiceOption::new(
+                            index.to_string(),
+                            format!(
+                                "{} {}",
+                                sleepy_app::render::strings::resolve_string(
+                                    "settings_holiday_style"
+                                ),
+                                index + 1
+                            ),
+                        )
+                    })
+                    .collect();
+                let rect =
+                    egui::Rect::from_min_size(ui.next_widget_position(), egui::vec2(250.0, 240.0));
+                let animated = matches!(
+                    component,
+                    ComponentFamily::P10MenuOpening | ComponentFamily::P10MenuClosing
+                );
+                let result = if glass && animated {
+                    let mut motion = if component == ComponentFamily::P10MenuClosing {
+                        let mut motion = choice_menu::ChoiceMotion::settled(true);
+                        motion.close();
+                        motion
+                    } else {
+                        choice_menu::ChoiceMotion::new()
+                    };
+                    motion.tick(0.06);
+                    let anchor = egui::Rect::from_min_size(
+                        rect.min - egui::vec2(0.0, 56.0),
+                        egui::vec2(180.0, 48.0),
+                    );
+                    choice_menu::show_animated_glass_menu(
+                        ui,
+                        scheme,
+                        egui::Id::unique("golden_p10_menu"),
+                        anchor,
+                        rect,
+                        &options,
+                        "0",
+                        motion.progress.value,
+                        !motion.closing,
+                    )
+                } else {
+                    choice_menu::show_scrollable_menu(
+                        ui,
+                        scheme,
+                        egui::Id::unique("golden_p10_menu"),
+                        rect,
+                        &options,
+                        "0",
+                        glass,
+                        true,
+                    )
+                };
+                pointer = Some(if component == ComponentFamily::P10MenuScrolled {
+                    rect.center()
+                } else {
+                    result.rows[1].center()
+                });
+            }
+            ComponentFamily::P10ActionHeld | ComponentFamily::P10ActionsDisabled => {
+                let enabled = component != ComponentFamily::P10ActionsDisabled;
+                let response = settings::show_settings_action_button(
+                    ui,
+                    scheme,
+                    style,
+                    "mine_refresh_widgets",
+                    true,
+                    enabled,
+                    None,
+                );
+                pointer = Some(response.rect.center());
+                settings::show_settings_action_button(
+                    ui,
+                    scheme,
+                    style,
+                    "period_table_new",
+                    false,
+                    enabled,
+                    Some(&sleepy_app::render::icons::ADD_ROUNDED),
+                );
+            }
+            ComponentFamily::P10PeriodHeld => {
+                pointer = Some(ui.next_widget_position() + egui::vec2(60.0, 40.0));
+                let fixture = period_page_fixture();
+                sleepy_app::render::manage::show_period_tables(
+                    ui,
+                    scheme,
+                    ui_style,
+                    &fixture.periods,
+                    &fixture.tables,
+                );
+            }
+            ComponentFamily::P10DaysExpanded => {
+                let mut state = sleepy_app::render::expandable_card::ExpandableCardState::new(true);
+                let mut days = (1..=5).collect();
+                settings::show_display_days_card(ui, scheme, style, &mut state, &mut days);
+                settings::show_settings_footer(ui, scheme, style, "settings_display_shared_footer");
+            }
+            _ => unreachable!("P10 component dispatch"),
+        }
+        if let Some(pointer) = pointer {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(p10_pointer_id(), pointer));
+        }
+    });
+}
+
 /// P13 截图直接消费生产预览数据适配及编辑页绘制入口。样例与真实最近忙日分别取数。
 fn paint_widget_edit_preview_frame(
     ui: &mut egui::Ui,
@@ -2634,140 +2950,166 @@ fn paint_settings_page_frame(
             Some(offset) => scroll.vertical_scroll_offset(offset),
             None => scroll,
         };
-        let scroll_output = scroll.show(ui, |ui| match route {
-            SettingsRoute::General => {
-                use sleepy_app::render::choice_menu::ChoiceSession;
-                let mut session = ChoiceSession::idle();
-                let mut high_refresh = false;
-                let mut undo_state =
-                    sleepy_app::screens::mine::settings::general::UndoState::initial(0);
-                let _ = sleepy_app::render::settings::show_general_page(
-                    ui,
-                    scheme,
-                    style,
-                    "zh-CN",
-                    &mut session,
-                    &mut high_refresh,
-                    &mut undo_state,
-                );
+        let scroll_output = scroll.show(ui, |ui| {
+            use sleepy_app::render::settings::{
+                with_settings_page_insets, ABOUT_PAGE_MARGIN, APPEARANCE_PAGE_MARGIN,
+                REMINDER_PAGE_MARGIN, SUBPAGE_BODY_GAP_DP,
+            };
+            let margin = match route {
+                SettingsRoute::About => ABOUT_PAGE_MARGIN,
+                SettingsRoute::Appearance => APPEARANCE_PAGE_MARGIN,
+                SettingsRoute::Reminder => REMINDER_PAGE_MARGIN,
+                _ => egui::Margin::ZERO,
+            };
+            if matches!(
+                route,
+                SettingsRoute::About | SettingsRoute::Appearance | SettingsRoute::Reminder
+            ) {
+                ui.add_space(SUBPAGE_BODY_GAP_DP as f32);
             }
-            SettingsRoute::Appearance => {
-                sleepy_app::render::settings::show_appearance_sections(
-                    ui,
-                    scheme,
-                    style,
-                    |ui, key| {
-                        ui.label(sleepy_app::render::strings::resolve_string(key));
-                    },
-                );
-            }
-            SettingsRoute::Reminder => {
-                let mut gates =
-                    sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot {
-                        master_enabled: true,
-                        before_class_enabled: true,
-                        fluid_enabled: true,
-                        daily_enabled: true,
-                        date_rules_enabled: true,
-                        class_dnd_enabled: true,
-                    };
-                let mut before = sleepy_app::render::settings::BeforeClassState::new(
-                    10,
-                    "room".into(),
-                    "reminder_before_class_preview".into(),
-                );
-                let mut choices = sleepy_app::screens::mine::settings::reminder::DateRuleChoices {
-                    public_holiday: true,
-                    transfer_holiday: true,
-                    makeup_workday: true,
-                    ordinary_weekend: true,
-                };
-                // 时间与安卓默认值一致 (AppPrefs.kt: KEY_DAILY_TIME 默认 "07:00",
-                // KEY_TOMORROW_REMINDER_TIME 默认 "22:00")。预览文字不手写, 用生产
-                // 拼装函数 build_daily_preview_text 对固定种子日期(与 scenes.json
-                // clock.date 一致, 2026-12-07/12-08)生成"暂无课程"态文案。
-                let mut daily_choices =
-                    sleepy_app::screens::mine::settings::reminder::DailyReminderChoices {
-                        today_enabled: true,
-                        tomorrow_enabled: true,
-                        today_time: "07:00".into(),
-                        tomorrow_time: "22:00".into(),
-                    };
-                let today_date = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).expect("valid date");
-                let tomorrow_date = today_date.succ_opt().expect("valid date");
-                let today_day = sleepy_app::screens::mine::settings::reminder::ReminderDayPreview {
-                    date: today_date,
-                    courses: Vec::new(),
-                    first_course: None,
-                };
-                let tomorrow_day =
-                    sleepy_app::screens::mine::settings::reminder::ReminderDayPreview {
-                        date: tomorrow_date,
-                        courses: Vec::new(),
-                        first_course: None,
-                    };
-                let today_preview =
-                    sleepy_app::screens::mine::settings::reminder::build_daily_preview_text(
-                        &today_day, "今日",
+            with_settings_page_insets(ui, margin, |ui| match route {
+                SettingsRoute::General => {
+                    use sleepy_app::render::choice_menu::ChoiceSession;
+                    let mut session = ChoiceSession::idle();
+                    let mut high_refresh = false;
+                    let mut undo_state =
+                        sleepy_app::screens::mine::settings::general::UndoState::initial(0);
+                    let _ = sleepy_app::render::settings::show_general_page(
+                        ui,
+                        scheme,
+                        style,
+                        "zh-CN",
+                        &mut session,
+                        &mut high_refresh,
+                        &mut undo_state,
                     );
-                let tomorrow_preview =
-                    sleepy_app::screens::mine::settings::reminder::build_daily_preview_text(
-                        &tomorrow_day,
-                        "明日",
+                }
+                SettingsRoute::Appearance => {
+                    sleepy_app::render::settings::show_appearance_sections(
+                        ui,
+                        scheme,
+                        style,
+                        |ui, key| {
+                            ui.label(sleepy_app::render::strings::resolve_string(key));
+                        },
                     );
-                // 权限快照: 桌面生产代码当前给出的那组状态(通知未知,
-                // 精确闹钟/电池优化/小组件绑定三项结构性不适用), 不自造字段值。
-                let reliability =
-                    sleepy_app::screens::mine::settings::reminder::desktop_reliability_snapshot();
-                let _ = sleepy_app::render::settings::show_reminder_page(
-                    ui,
-                    scheme,
-                    style,
-                    &mut gates,
-                    false,
-                    &mut choices,
-                    &mut before,
-                    &mut daily_choices,
-                    &today_preview,
-                    &tomorrow_preview,
-                    &reliability,
-                );
-            }
-            SettingsRoute::Widget => {
-                let mut colorless = false;
-                let mut separator = true;
-                let mut vert_punct = false;
-                let mut card_state =
-                    sleepy_app::screens::mine::settings::widget::GlobalCardState::default();
-                let _ = sleepy_app::render::settings::show_widget_page(
-                    ui,
-                    scheme,
-                    style,
-                    true,
-                    &mut card_state,
-                    &mut colorless,
-                    &mut separator,
-                    &mut vert_punct,
-                );
-            }
-            SettingsRoute::About => {
-                let mut update = sleepy_app::render::settings::AboutUpdateUi {
-                    update_version: None,
-                    update_check_enabled: true,
-                    checking: false,
-                };
-                let _ = sleepy_app::render::settings::show_about_page(
-                    ui,
-                    scheme,
-                    style,
-                    "1.1.0",
-                    &mut update,
-                );
-            }
-            SettingsRoute::Backup => {
-                let _ =
-                    sleepy_app::render::settings::show_backup_page(ui, scheme, style, false, false);
-            }
+                }
+                SettingsRoute::Reminder => {
+                    let mut gates =
+                        sleepy_app::screens::mine::settings::reminder::ReminderGatesSnapshot {
+                            master_enabled: true,
+                            before_class_enabled: true,
+                            fluid_enabled: true,
+                            daily_enabled: true,
+                            date_rules_enabled: true,
+                            class_dnd_enabled: true,
+                        };
+                    let mut before = sleepy_app::render::settings::BeforeClassState::new(
+                        10,
+                        "room".into(),
+                        "reminder_before_class_preview".into(),
+                    );
+                    let mut choices =
+                        sleepy_app::screens::mine::settings::reminder::DateRuleChoices {
+                            public_holiday: true,
+                            transfer_holiday: true,
+                            makeup_workday: true,
+                            ordinary_weekend: true,
+                        };
+                    // 时间与安卓默认值一致 (AppPrefs.kt: KEY_DAILY_TIME 默认 "07:00",
+                    // KEY_TOMORROW_REMINDER_TIME 默认 "22:00")。预览文字不手写, 用生产
+                    // 拼装函数 build_daily_preview_text 对固定种子日期(与 scenes.json
+                    // clock.date 一致, 2026-12-07/12-08)生成"暂无课程"态文案。
+                    let mut daily_choices =
+                        sleepy_app::screens::mine::settings::reminder::DailyReminderChoices {
+                            today_enabled: true,
+                            tomorrow_enabled: true,
+                            today_time: "07:00".into(),
+                            tomorrow_time: "22:00".into(),
+                        };
+                    let today_date =
+                        chrono::NaiveDate::from_ymd_opt(2026, 12, 7).expect("valid date");
+                    let tomorrow_date = today_date.succ_opt().expect("valid date");
+                    let today_day =
+                        sleepy_app::screens::mine::settings::reminder::ReminderDayPreview {
+                            date: today_date,
+                            courses: Vec::new(),
+                            first_course: None,
+                        };
+                    let tomorrow_day =
+                        sleepy_app::screens::mine::settings::reminder::ReminderDayPreview {
+                            date: tomorrow_date,
+                            courses: Vec::new(),
+                            first_course: None,
+                        };
+                    let today_preview =
+                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text_locale(
+                            &today_day,
+                            "reminder_preview_today_date",
+                            &sleepy_app::render::strings::current_ui_locale(),
+                        );
+                    let tomorrow_preview =
+                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text_locale(
+                            &tomorrow_day,
+                            "reminder_preview_tomorrow_date",
+                            &sleepy_app::render::strings::current_ui_locale(),
+                        );
+                    // 权限快照: 桌面生产代码当前给出的那组状态(通知未知,
+                    // 精确闹钟/电池优化/小组件绑定三项结构性不适用), 不自造字段值。
+                    let reliability =
+                        sleepy_app::screens::mine::settings::reminder::desktop_reliability_snapshot(
+                        );
+                    let _ = sleepy_app::render::settings::show_reminder_page(
+                        ui,
+                        scheme,
+                        style,
+                        &mut gates,
+                        false,
+                        &mut choices,
+                        &mut before,
+                        &mut daily_choices,
+                        &today_preview,
+                        &tomorrow_preview,
+                        &reliability,
+                    );
+                }
+                SettingsRoute::Widget => {
+                    let mut colorless = false;
+                    let mut separator = true;
+                    let mut vert_punct = false;
+                    let mut card_state =
+                        sleepy_app::screens::mine::settings::widget::GlobalCardState::default();
+                    let _ = sleepy_app::render::settings::show_widget_page(
+                        ui,
+                        scheme,
+                        style,
+                        true,
+                        &mut card_state,
+                        &mut colorless,
+                        &mut separator,
+                        &mut vert_punct,
+                    );
+                }
+                SettingsRoute::About => {
+                    let mut update = sleepy_app::render::settings::AboutUpdateUi {
+                        update_version: None,
+                        update_check_enabled: true,
+                        checking: false,
+                    };
+                    let _ = sleepy_app::render::settings::show_about_page(
+                        ui,
+                        scheme,
+                        style,
+                        "1.1.0",
+                        &mut update,
+                    );
+                }
+                SettingsRoute::Backup => {
+                    let _ = sleepy_app::render::settings::show_backup_page(
+                        ui, scheme, style, false, false,
+                    );
+                }
+            });
         });
         if header_variant == "scroll_bottom" {
             let offset =

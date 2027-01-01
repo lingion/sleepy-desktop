@@ -176,6 +176,35 @@ fn school_select_frames_show_distinct_list_and_search_content() {
 }
 
 #[test]
+fn p10_scenes_cover_live_controls_and_page_insets_in_four_themes() {
+    let scenes: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|target| target.id.starts_with("component/p10_"))
+        .collect();
+    assert_eq!(scenes.len(), 56);
+    for target in scenes {
+        let mut frame = targets::compose_target_frame(&target);
+        let has_visible_text = frame.primitives.iter().any(|primitive| {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                mesh.vertices.iter().any(|vertex| {
+                    vertex.uv != egui::epaint::WHITE_UV
+                        && vertex.color.a() > 0
+                        && primitive.clip_rect.contains(vertex.pos)
+                })
+            } else {
+                false
+            }
+        });
+        frame.textures_delta.clear();
+        assert!(
+            has_visible_text,
+            "{} must paint visible production text",
+            target.id
+        );
+    }
+}
+
+#[test]
 fn overlay_material_frames_preserve_warmup_textures_and_optical_callbacks() {
     use targets::ComponentFamily::{BottomSheetMaterial, FloatActionsRow, FloatActionsStacked};
     for target in golden_targets().into_iter().filter(|t| {
@@ -696,8 +725,8 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     );
     let total = all.len();
     assert_eq!(
-        total, 342,
-        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体) + 小组件画廊/管理子页整页12(画廊折叠/展开+管理页空态/三行四场景×三主题, 与 settings 组同一套主题) + P13外观预览14(今日2态+小号周网格2态+两日3态, 各经典明暗两主题) + 教务玻璃生产入口6(工具条静置/抬升与抓取条三场景×glass_light/glass_dark) + 选校6 + 浮卡胶囊与整板材质15"
+        total, 398,
+        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体) + 小组件画廊/管理子页整页12(画廊折叠/展开+管理页空态/三行四场景×三主题, 与 settings 组同一套主题) + P13外观预览14(今日2态+小号周网格2态+两日3态, 各经典明暗两主题) + 教务玻璃生产入口6(工具条静置/抬升与抓取条三场景×glass_light/glass_dark) + 选校6 + 浮卡胶囊与整板材质15 + P10设置控件56"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {

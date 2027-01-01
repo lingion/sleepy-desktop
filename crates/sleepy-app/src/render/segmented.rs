@@ -586,6 +586,10 @@ pub fn show_segmented_at<T: Clone + PartialEq>(
     let id = Id::unique(("sleepy_segmented", id_salt.hash_u64()));
     let (seat, _bg_response) =
         ui.allocate_exact_size(Vec2::new(width, metrics.height), Sense::hover());
+    if glass {
+        // GlassGestureOwnership.kt:113-125: own the whole seat, including its insets.
+        ui.interact(seat, id.with("gesture_owner"), Sense::drag());
+    }
 
     // 跨帧弹簧: 首帧(Id 第一次出现)直接落到选中段, 不做首次动画
     // (对位安卓 `remember { Animatable(selectedIndex) }` 的首值即选中段)。
@@ -630,7 +634,11 @@ pub fn show_segmented_at<T: Clone + PartialEq>(
         let response: Response = ui.interact(
             seg_rect,
             segment_response_id(&id_salt, index),
-            Sense::click(),
+            if glass {
+                Sense::click_and_drag()
+            } else {
+                Sense::click()
+            },
         );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::RadioButton, true, &option.label)

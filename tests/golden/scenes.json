@@ -635,6 +635,18 @@
       "note": "浮卡横排胶囊、末列上下胶囊与底部整板调用正式材质入口，后方条纹横线用于观察公共玻璃的位置采样、模糊与折射；实色主题使用同一背景。"
     },
     {
+      "id": "p10_settings_controls",
+      "batch": "P10",
+      "enabled": true,
+      "kind": "component",
+      "width": 412,
+      "height": 800,
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p10_display_modes", "p10_slider_dragged", "p10_segmented_held", "p10_menu_held", "p10_menu_scrolled", "p10_menu_opening", "p10_menu_closing", "p10_action_held", "p10_actions_disabled", "p10_period_held", "p10_days_expanded", "p10_about_page", "p10_appearance_page", "p10_reminder_page"],
+      "fixture": "golden",
+      "note": "P10 production renderers. Pointer press, movement and wheel events create live states. No baseline images are modified."
+    },
+    {
       "id": "widget_screens",
       "batch": "P1",
       "enabled": true,
