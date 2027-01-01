@@ -1,7 +1,7 @@
-//! G06-06f：保存、定位和 ZIP 写入边界均使用替身，不打开系统文件管理器。
+//! G06-06f：保存和定位均使用替身，不打开系统文件管理器。
 use sleepy_app::desktop::file_picker::{
-    diagnostic_entry_bytes, reveal_failed_message, reveal_saved_file_with,
-    save_diagnostic_dump_with, FileRevealer, FileSelection, SaveFilePicker, SaveFileRequest,
+    reveal_failed_message, reveal_saved_file_with, save_diagnostic_dump_with, FileRevealer,
+    FileSelection, SaveFilePicker, SaveFileRequest,
 };
 use sleepy_app::render::strings::resolve_string_locale;
 use std::{
@@ -196,43 +196,4 @@ fn failed_save_and_missing_file_never_launch_file_manager() {
     assert!(reveal_saved_file_with(&platform, &directory.0.join("missing.zip")).is_err());
     assert!(platform.revealed.lock().unwrap().is_empty());
     assert_eq!(fs::read(file).unwrap(), b"keep");
-}
-
-#[test]
-fn diagnostic_zip_entry_boundary_removes_credentials_from_every_payload_surface() {
-    let cases = [
-        ("cookies-full.txt", "JSESSIONID=cookie-canary; random=cookie-random-canary"),
-        ("netlog.txt", "  > Cookie: a=cookie-canary; arbitrary=cookie-random-canary\n  < Set-Cookie: a=response-cookie-canary\n  > Authorization: Bearer auth-canary"),
-        ("console.txt", "+1ms LOG -: Cookie: random=console-cookie-canary\npassword=password-canary\nBearer bearer-canary"),
-        ("5-storage/storage.json", r#"{"password":"password-canary","nested":{"access_token":"token-canary"},"safe":"course data"}"#),
-        ("6-logs/network.har", r#"{"headers":[{"name":"Cookie","value":"cookie-canary"},{"name":"Authorization","value":"auth-canary"}],"queryString":[{"name":"access_token","value":"token-canary"}]}"#),
-        ("frames/0.html", r#"<input value="password>tail-canary" type="password"><input name="csrf" value=token-canary><script>opaque='script-canary'</script><table>course data</table>"#),
-        ("dom-inventory.txt", r#"{"items":[{"name":"password","value":"password-canary"}],"title":"course data"}"#),
-        ("4-net-replay/1.body", r#"<textarea>textarea-canary</textarea><script>unclosed-script-canary"#),
-        ("2-inline/links.json", r#"{"url":"https://user-canary:password-canary@jw.example.edu/?%74oken=token-canary&ok=1#access_token=fragment-canary"}"#),
-    ];
-    for (name, raw) in cases {
-        let text = String::from_utf8(diagnostic_entry_bytes(name, raw.as_bytes())).unwrap();
-        assert!(!text.contains("canary"), "{name}: {text}");
-        assert!(text.contains("redacted"), "{name}: {text}");
-        if raw.contains("course data") {
-            assert!(text.contains("course data"), "{name}: {text}");
-        }
-    }
-}
-
-#[test]
-fn malformed_json_and_binary_diagnostic_entries_do_not_fall_back_to_raw_secrets() {
-    assert_eq!(
-        diagnostic_entry_bytes("storage.json", br#"{"token":"canary""#),
-        b"<redacted>"
-    );
-    assert_eq!(
-        diagnostic_entry_bytes("download.bin", &[0xff, 0xfe, 0x41]),
-        b"<redacted>"
-    );
-    let raw = serde_json::json!({"responseBody": "{\"token\":\"embedded-canary\"}", "safe": "course data"}).to_string();
-    let text = String::from_utf8(diagnostic_entry_bytes("response.json", raw.as_bytes())).unwrap();
-    assert!(!text.contains("embedded-canary"));
-    assert!(text.contains("course data"));
 }

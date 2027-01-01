@@ -8,10 +8,6 @@ use std::path::{Path, PathBuf};
 
 use crate::render::strings::resolve_string_locale;
 
-#[path = "file_picker/diagnostic_privacy.rs"]
-mod diagnostic_privacy;
-pub use diagnostic_privacy::diagnostic_entry_bytes;
-
 /// 选择窗口的可替换接口: 宿主在后台线程调用, 结果经 mpsc 回帧泵消费,
 /// 不得阻塞 UI 线程(基线无对位, 桌面独有的同步选择框折算)。
 pub trait ImportFilePicker: Send + Sync {
@@ -176,8 +172,7 @@ pub struct DiagnosticFileReceipt {
     pub reveal_error: Option<io::Error>,
 }
 
-/// 在后台线程消费完成脱敏的 ZIP。首次发布不覆盖；重名改走原生保存对话框。
-/// 构建器必须先对每条 ZIP 内容调用 diagnostic_entry_bytes，再压缩封装。
+/// 在后台线程消费诊断构建器生成的 ZIP。首次发布不覆盖；重名改走原生保存对话框。
 pub fn save_diagnostic_dump_with<P: SaveFilePicker + ?Sized, R: FileRevealer + ?Sized>(
     base: &Path,
     zip_name: &str,

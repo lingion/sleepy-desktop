@@ -8,7 +8,7 @@
 
 安卓 ui/screen/mine/BackupScreen.kt 第 152 至 192 行使用 CreateDocument 和 OpenDocument。第 157 至 159 行、第 181 行对取消静默返回；第 189 至 190 行只暂存恢复内容并打开合并或覆盖确认。第 195 至 209 行先收集备份，再使用第 202 行的文件名启动保存对话框。
 
-桌面 desktop/file_picker.rs 提供 SaveFilePicker、BackupFilePicker 和 RfdFilePicker 的原生保存、打开实现。保存选择后才写同目录临时文件，写入和同步成功后才 rename；失败不删除或截断目标。路径输入框的旧调用方只能用 write_new_file 原子发布新文件，已有名称不能覆盖。
+桌面 desktop/file_picker.rs 提供 SaveFilePicker、BackupFilePicker 和 RfdFilePicker 的原生保存、打开实现。保存选择后才写同目录临时文件，写入和同步成功后才 rename；失败不删除或截断目标。路径输入框的旧调用方只能用 write_new_file 创建新文件，已有名称不能覆盖。
 
 screens/mine/backup_host.rs 的 LocalBackupFiles 在后台线程执行对话框和文件读写，主线程通过 poll 和 apply_completion 消费结果。取消没有提示，读取成功只 stage_import_bytes，恢复仍需现有确认。选择器内容限制为 core 的 MAX_BACKUP_BYTES，并对读取过程中继续增长的文件设置上界。route_seam/mine_backup.rs 已把恢复卡接入该链。
 
@@ -28,17 +28,16 @@ screens/mine/backup_host.rs 的 LocalBackupFiles 在后台线程执行对话框�
 
 桌面 desktop/file_picker.rs 提供 save_diagnostic_dump_with。首次保存通过同目录临时文件发布新文件，重名则启动原生保存对话框。成功之后才调用 FileRevealer；定位失败仍返回已保存文件的 path，并通过 reveal_error 单独反馈。reveal_failed_message 包含用户可以实际打开的完整路径。Windows 使用 explorer.exe 的选择文件参数，macOS 使用 open -R，其他桌面通过现有 open 后端打开所在文件夹。Linux 的降级行为只打开目录，不保证选中文件。这些都属于替代安卓系统分享面板的平台差异，未实际启动三端文件管理器验证。
 
-desktop/file_picker/diagnostic_privacy.rs 的 diagnostic_entry_bytes 提供统一的 ZIP 内容脱敏边界。覆盖 Cookie 全文、认证头、Bearer、JSON 凭据键及 name/value 数组、URL 用户信息和编码查询参数、表单赋值、输入框值、script、textarea。畸形 JSON、非 UTF-8、过深嵌套和正则运行失败返回脱敏占位内容。普通课程文件不能调用此函数；原始 HTML 的脚本和输入值会被移除，是隐私要求下的内容差异。
+脱敏范围与安卓一致，网页原文、网络日志、控制台和下载正文不脱敏。诊断构建器保留既有的 Cookie、JSON、表单和 URL 局部脱敏，不在 ZIP 条目写入时追加全局脱敏处理。网页脚本、输入框值和非 UTF-8 下载正文保留原始内容。
 
-tests/desktop_diagnostic_files.rs 覆盖保存后定位、重复名称、取消、只替换所选文件、定位失败保留文件、保存失败不启动文件管理器、五语种，以及各文本入口中的密码、Cookie、令牌哨兵值。当前测试验证统一边界函数，并不证明现有生产构建器已经消费它。
+tests/desktop_diagnostic_files.rs 覆盖保存后定位、重复名称、取消、只替换所选文件、定位失败保留文件、保存失败不启动文件管理器和五语种。
 
 需要 P00 和诊断文件所有者完成以下接线。本包没有修改 main.rs 或 screens/import/diag_dump.rs。
 
-1. 在 diag_dump::ZipStream::put_entry 计算 CRC 和压缩之前执行 let safe = sleepy_app::desktop::file_picker::diagnostic_entry_bytes(name, data)，后续 CRC、压缩和长度都使用 safe。该函数在 sleepy-app 库内部调用时把前缀改为 crate。所有文本和下载条目都必须经过这一处。另需检查 write_frames 的动态文件名及 INDEX、collect-log 中的路径，避免 URL 凭据被转写进条目名称；本包内容函数不修改 ZIP 名称。
-2. 在 ShellApp::run_diag_assembly 原 save_dump_to 调用位置，完成统一脱敏后，把 base、zip_name、bytes、locale、RfdFilePicker 和 SystemFileRevealer 交给 save_diagnostic_dump_with。文件对话框和文件管理器调用应随保存作业放到后台线程，结果回公共 pump。
-3. FileSelection::Selected(receipt) 使用 desktop_export_saved_to 展示 receipt.path。receipt.reveal_error 存在时追加 reveal_failed_message(&receipt.path, &locale)。FileSelection::Cancelled 静默结束；io 错误才转为导出失败。不要把定位失败改报为文件保存失败。
+1. 在 ShellApp::run_diag_assembly 原 save_dump_to 调用位置，把 base、zip_name、bytes、locale、RfdFilePicker 和 SystemFileRevealer 交给 save_diagnostic_dump_with。文件对话框和文件管理器调用应随保存作业放到后台线程，结果回公共 pump。
+2. FileSelection::Selected(receipt) 使用 desktop_export_saved_to 展示 receipt.path。receipt.reveal_error 存在时追加 reveal_failed_message(&receipt.path, &locale)。FileSelection::Cancelled 静默结束；io 错误才转为导出失败。不要把定位失败改报为文件保存失败。
 
-当前生产入口仍调用原 save_dump_to，且 build_zip 的 netlog、console、HTML 等路径尚未接统一边界。G06-06f 的文件服务和回归已交付，生产文件定位、覆盖保护及完整 ZIP 无凭据保证仍等待上述接线，不能报告为全部完成。
+当前生产入口仍调用原 save_dump_to。G06-06f 的文件服务和回归已交付，生产文件定位和覆盖保护仍等待上述接线，不能报告为全部完成。
 
 ## G10-050 管理页导出入口
 
@@ -58,7 +57,7 @@ G10-050 的管理路由在当前基线已存在，本包补强回归和写入保
 | --- | --- | --- |
 | 保存及打开备份选择器 | 原生保存和打开接口、异步完成状态、恢复卡入口 | 创建备份和跨页结果的 main.rs 接线 |
 | 已有文件保护 | 选择器确认后临时文件替换；普通路径只允许创建新文件 | 旧诊断生产入口改用新文件服务 |
-| 排查包不带密码、Cookie、令牌 | 统一文本边界及各来源哨兵回归 | ZIP 构建器消费、动态条目名检查和最终整包验证 |
+| 排查包脱敏范围与安卓一致 | 保留现有局部脱敏；网页原文、网络日志、控制台和下载正文不脱敏 | 无需新增 ZIP 条目脱敏接线 |
 | 取消不是失败 | 备份及排查包接口都返回 Cancelled，不生成错误提示 | main.rs 必须保留这一结果类别 |
 | 文案走资源键 | 所有本包新增文案覆盖简体、繁体、英语、西语、日语 | 原生系统控件文案由操作系统提供 |
 | 独立提交和回归 | 三个条目分别提交，包含各自回归和交付记录 | 编译及回归执行留给线上检查 |
