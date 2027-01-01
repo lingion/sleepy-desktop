@@ -431,7 +431,8 @@ fn classic_period_copy_disables_blank_and_duplicate_names() {
             .into_iter()
             .enumerate()
         {
-            let mut raw = input(6.0 + step as f64);
+            // egui's click duration cap (max_click_duration) is 0.8 seconds; step spacing must stay well under it so press and release count as a click.
+            let mut raw = input(6.0 + step as f64 * 0.05);
             raw.events.push(egui::Event::PointerMoved(position));
             if let Some(pressed) = pressed {
                 raw.events.push(egui::Event::PointerButton {
