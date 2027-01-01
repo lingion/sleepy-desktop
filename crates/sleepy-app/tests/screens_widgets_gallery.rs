@@ -22,6 +22,9 @@ use sleepy_app::screens::widgets::gallery::{
 };
 use sleepy_app::widgets::gallery::build_groups;
 
+#[path = "support/widget_gallery.rs"]
+mod widget_gallery_fixture;
+
 fn groups() -> Vec<sleepy_app::widgets::gallery::WidgetGalleryGroup> {
     build_groups()
 }
@@ -147,13 +150,15 @@ fn collapsed_title_appends_multi_size_suffix_only_for_multi_size_groups() {
     let gs = groups();
     let weekgrid = gs.iter().find(|g| g.key == "WeekGrid").unwrap();
     assert_eq!(
-        collapsed_display_name(weekgrid, "本周课表（网格）"),
+        collapsed_display_name(weekgrid, "本周课表（网格）", "%1$s（多尺寸）"),
         "本周课表（网格）（多尺寸）"
     );
     // 单尺寸组: 只显示基础名, 无后缀(:377)。
-    let mut single = weekgrid.clone();
-    single.is_multi_size = false;
-    assert_eq!(collapsed_display_name(&single, "今日课程"), "今日课程");
+    let single = widget_gallery_fixture::single_size_group(weekgrid.clone());
+    assert_eq!(
+        collapsed_display_name(&single, "今日课程", "%1$s（多尺寸）"),
+        "今日课程"
+    );
 }
 
 #[test]
@@ -178,8 +183,7 @@ fn collapsed_multi_size_card_click_expands_its_group() {
 #[test]
 fn collapsed_single_size_card_click_creates_primary_variant_directly() {
     let gs = groups();
-    let mut single = gs[1].clone();
-    single.is_multi_size = false;
+    let single = widget_gallery_fixture::single_size_group(gs[1].clone());
     let outcome = gallery_click(&single);
     assert_eq!(
         outcome,

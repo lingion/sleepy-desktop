@@ -261,6 +261,7 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
             | GoldenFamily::Picker
             | GoldenFamily::Component
             | GoldenFamily::SettingsPage
+            | GoldenFamily::WidgetScreen
             | GoldenFamily::PeriodPage
             | GoldenFamily::WeekPage
             | GoldenFamily::ConflictSchedule => assert!(meta.pane_outline.is_none(), "{}", t.id),
@@ -341,6 +342,12 @@ fn glass_frames_differ_from_classic_frames() {
         // 组台账固定, 同 SettingsPage 先例), 无 classic_dark 变体,
         // 同 id 经典对位不存在, 跳过本锁; 不放宽其他场景。
         if glass.family == GoldenFamily::ConflictSchedule {
+            continue;
+        }
+        // 小组件画廊/管理子页整页场景同样只接 classic_light/glass_dark/
+        // custom_light 三主题 (scenes.json widget_screens 组), 无
+        // classic_dark 对位, 与 SettingsPage 同口径跳过。
+        if glass.family == GoldenFamily::WidgetScreen {
             continue;
         }
         // 周视图整页 (week_page) 只画 WeekStrip+DetailPanel 内容区, 不过
@@ -452,10 +459,35 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
             );
         }
     }
-    let total = golden_targets().len();
+    let all = golden_targets();
+    // P13 只新增这七种预览的经典明暗两态，逐个锁定14个目标。
+    let preview_ids: BTreeSet<String> = all
+        .iter()
+        .filter(|target| target.id.starts_with("component/widget_edit_preview_"))
+        .map(|target| target.id.to_owned())
+        .collect();
+    let mut expected_previews = BTreeSet::new();
+    for component in [
+        "widget_edit_preview_today_sample",
+        "widget_edit_preview_today_nearest",
+        "widget_edit_preview_week_grid_small",
+        "widget_edit_preview_week_grid_small_empty",
+        "widget_edit_preview_two_day_sample",
+        "widget_edit_preview_two_day_nearest",
+        "widget_edit_preview_two_day_normal",
+    ] {
+        for theme in ["classic_light", "classic_dark"] {
+            expected_previews.insert(format!("component/{component}/{theme}.png"));
+        }
+    }
     assert_eq!(
-        total, 373,
-        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + P09 弹窗84(21状态×四主题) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体)"
+        preview_ids, expected_previews,
+        "P13预览必须恰好覆盖14个目标"
+    );
+    let total = all.len();
+    assert_eq!(
+        total, 399,
+        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体) + 小组件画廊/管理子页整页12(画廊折叠/展开+管理页空态/三行四场景×三主题, 与 settings 组同一套主题) + P13外观预览14(今日2态+小号周网格2态+两日3态, 各经典明暗两主题) + P09弹窗84"
     );
     let p09 = golden_targets()
         .into_iter()
@@ -785,6 +817,69 @@ fn component_scenes_cover_accordion_and_shell_in_four_themes() {
     for t in &all {
         if t.family != GoldenFamily::Component {
             assert!(t.component_family.is_none(), "{}", t.id);
+        }
+    }
+}
+
+#[test]
+fn widget_edit_today_preview_has_sample_and_real_nearest_scenes() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewTodaySample,
+        targets::ComponentFamily::WidgetEditPreviewTodayNearest,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            assert_eq!((scene.width, scene.height), (412, 760));
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            // 纯CPU契约不上传字体图集；检查后显式丢弃，截图入口仍负责真实消费。
+            frame.textures_delta.clear();
+        }
+    }
+}
+
+#[test]
+fn widget_edit_small_grid_scenes_cover_real_and_empty_week_data() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewWeekGridSmall,
+        targets::ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
+        }
+    }
+}
+
+#[test]
+fn widget_edit_two_day_scenes_cover_normal_nearest_retry_and_sample_fallback() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewTwoDayNormal,
+        targets::ComponentFamily::WidgetEditPreviewTwoDayNearest,
+        targets::ComponentFamily::WidgetEditPreviewTwoDaySample,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
         }
     }
 }

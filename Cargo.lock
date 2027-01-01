@@ -5392,6 +5392,7 @@ dependencies = [
  "libc",
  "notify-rust",
  "open",
+ "png",
  "reqwest",
  "rfd",
  "rusqlite",
