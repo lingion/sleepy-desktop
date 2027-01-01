@@ -231,14 +231,36 @@ pub fn show_subpage_header(
     style: SettingsStyle,
     title: &str,
 ) -> egui::Response {
+    show_subpage_header_material(
+        ui,
+        scheme,
+        style,
+        title,
+        style
+            .is_glasmio()
+            .then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    )
+}
+
+pub fn show_subpage_header_material(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+) -> egui::Response {
     let bar_h = TOP_APP_BAR_HEIGHT_DP;
     let (bar_rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), bar_h),
         egui::Sense::hover(),
     );
     // 顶部栏容器色 background(:95)。
-    ui.painter()
-        .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
+    if style.is_glasmio() && tier.is_some() {
+        paint_chrome_material(ui, bar_rect, scheme, tier, [0.0; 4]);
+    } else {
+        ui.painter()
+            .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
+    }
     let chrome = resolve_back_button_chrome(style);
     let chrome_dp = chrome.touch_target_dp();
     let back_center = egui::pos2(

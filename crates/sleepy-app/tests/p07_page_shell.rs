@@ -150,6 +150,39 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
+    use sleepy_app::render::subpage_shell::show_subpage_header_material;
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    for glass in [false, true] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            show_subpage_header_material(
+                ui,
+                &light_scheme(),
+                SettingsStyle::resolve(glass, glass),
+                "create_course",
+                glass.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+            );
+        });
+        let callback = out
+            .shapes
+            .iter()
+            .position(|s| matches!(&s.shape, egui::Shape::Callback(_)));
+        assert_eq!(callback.is_some(), glass);
+        if let Some(material) = callback {
+            let text = out
+                .shapes
+                .iter()
+                .position(|s| matches!(&s.shape, egui::Shape::Text(_)))
+                .unwrap();
+            assert!(material < text);
+        }
+        out.textures_delta.clear();
+    }
+}
+
+#[test]
 fn p07_manage_view_all_shows_state_layer_only_while_pressed_and_keeps_action() {
     use sleepy_app::render::pages::{show_manage_tab_styled, ManageTabAction};
     let ctx = Context::default();

@@ -3308,6 +3308,11 @@ pub fn render_schedule_topbar(
     let bar_rect = ui.available_rect_before_wrap();
     let bar_rect = egui::Rect::from_min_size(bar_rect.min, egui::vec2(width, bar_h));
     ui.allocate_rect(bar_rect, egui::Sense::hover());
+    if optical {
+        crate::render::subpage_shell::paint_chrome_material(
+            ui, bar_rect, scheme, glass_tier, [0.0; 4],
+        );
+    }
     let painter = ui.painter().clone();
     let cy = bar_rect.center().y;
     // controlFill(GlassControlModifier.kt:294): LiquidGlass+host → 透明。
