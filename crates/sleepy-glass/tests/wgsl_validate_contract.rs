@@ -39,7 +39,7 @@ fn rounded_rectangle_masks_premultiplied_output_with_signed_inset() {
         .split_once("  let lens =")
         .expect("geometry precedes shading");
     let (other_contours, rounded_rectangle) = geometry
-        .split_once("  } else {")
+        .rsplit_once("\n  } else {")
         .expect("rounded rectangle is the final geometry branch");
     assert!(other_contours.contains("var mask: f32 = 1.0;"));
     assert!(!other_contours.contains("mask ="));
