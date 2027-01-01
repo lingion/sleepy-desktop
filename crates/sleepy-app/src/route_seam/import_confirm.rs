@@ -2,10 +2,7 @@
 //! 安卓 b356e2349 JwImportActivity.kt:924-931、1050、1236-1247；
 //! ImportSheet.kt:1833-1847、1936-1951。
 
-use sleepy_app::render::manage::{show_time_slot_editor, EditTableAction};
-use sleepy_app::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
-use sleepy_app::theme::palette::WakeUpColorScheme;
-use sleepy_core::model::PeriodTable;
+use sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState;
 use sleepy_core::time_table::TimeSlotRow;
 use sleepy_jw::pipeline::smart_config::{resolve_auto_period_config, SmartPeriodConfig};
 
@@ -32,42 +29,23 @@ impl ImportSlotEditor {
         }
     }
 
-    pub(crate) fn paint(
+    /// 交出配置与编辑器状态给公共确认弹窗, 画完后用 restore 放回。
+    pub(crate) fn take_parts(&mut self) -> (SmartPeriodConfig, TimeSlotEditorUiState) {
+        (
+            std::mem::take(&mut self.config),
+            std::mem::take(&mut self.editor),
+        )
+    }
+
+    pub(crate) fn restore(
         &mut self,
-        ui: &mut egui::Ui,
-        scheme: &WakeUpColorScheme,
-        rows: &mut Vec<TimeSlotRow>,
-        periods: &[PeriodTable],
-        selected_bind: &mut Option<i64>,
+        config: Option<SmartPeriodConfig>,
+        editor: TimeSlotEditorUiState,
     ) {
-        // 共用编辑器消费 rows/stored_config；其余课表元数据仍由导入页持有。
-        let mut form = EditTableForm {
-            name: String::new(),
-            start_date: String::new(),
-            max_week_text: String::new(),
-            rows: std::mem::take(rows),
-            stored_config: Some(self.config.clone()),
-            baseline_time_json: String::new(),
-            baseline_config_json: String::new(),
-        };
-        let options: Vec<_> = periods
-            .iter()
-            .map(|period| (period.id, period.name.clone(), period.nodes_per_day))
-            .collect();
-        if let Some(EditTableAction::SelectPeriodBind(id)) = show_time_slot_editor(
-            ui,
-            scheme,
-            &mut form,
-            &mut self.editor,
-            &options,
-            *selected_bind,
-        ) {
-            *selected_bind = id;
-        }
-        *rows = form.rows;
-        if let Some(config) = form.stored_config {
+        if let Some(config) = config {
             self.config = config;
         }
+        self.editor = editor;
     }
 
     pub(crate) fn smart_config_json(&self) -> String {
@@ -83,6 +61,7 @@ mod tests {
     use sleepy_app::jw_login::capture_bridge::ParsedCapture;
     use sleepy_app::render::strings::resolve_string;
     use sleepy_app::screens::manage::edit_table::TimeSlotEditorMode;
+    use sleepy_core::model::PeriodTable;
     use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
     struct NoNetwork;
@@ -531,7 +510,8 @@ mod tests {
                     frame_at_size(&ctx, &mut app, Vec::new(), size);
                 }
                 let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-                let dialog_id = egui::Id::unique("import_confirm_dialog");
+                let dialog_id = egui::Id::unique("dialog_shell_panel")
+                    .with(format!("{:?}", egui::Id::unique("p05_import_confirm")));
                 let initial_rect = egui::AreaState::load(&ctx, dialog_id).unwrap().rect();
                 let mut cancel_pos = None;
                 // 旧代码每 pass 继续增长 56/112dp；多帧必须保持同一矩形。
