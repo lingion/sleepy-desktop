@@ -23,7 +23,7 @@
 //! `onSurface`；中间冒号区 24dp 宽、`onSurface`。点时块/分块切换表盘编辑字段，
 //! 不改时间值。色块到表盘间距 36dp，表盘到动作行间距 24dp。
 
-use egui::{Color32, Pos2, Rect, Stroke};
+use egui::{Pos2, Rect, Stroke};
 
 use crate::render::strings::resolve_string;
 use crate::theme::palette::WakeUpColorScheme;
@@ -674,6 +674,7 @@ pub fn paint_time_dialog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Color32;
 
     #[test]
     fn parse_initial_falls_back_to_8_00() {

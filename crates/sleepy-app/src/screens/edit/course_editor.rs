@@ -43,7 +43,7 @@ fn parse_irregular_time(value: &str) -> Option<chrono::NaiveTime> {
     if bytes.get(2) != Some(&b':') {
         return None;
     }
-    let pair = |offset| {
+    let pair = |offset: usize| {
         let a = *bytes.get(offset)?;
         let b = *bytes.get(offset + 1)?;
         (a.is_ascii_digit() && b.is_ascii_digit())
