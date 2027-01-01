@@ -173,6 +173,7 @@ pub struct DiagSession<F: Fn() -> i64> {
     clock: F,
     start_ms: i64,
     session_id: String,
+    owner_id: Option<String>,
     requests: VecDeque<RequestLog>,
     consoles: VecDeque<ConsoleLog>,
     downloads: VecDeque<DownloadLog>,
@@ -186,6 +187,7 @@ impl<F: Fn() -> i64> DiagSession<F> {
             clock,
             start_ms,
             session_id,
+            owner_id: None,
             requests: VecDeque::new(),
             consoles: VecDeque::new(),
             downloads: VecDeque::new(),
@@ -200,6 +202,17 @@ impl<F: Fn() -> i64> DiagSession<F> {
         self.consoles.clear();
         self.downloads.clear();
         self.session_id = new_session_id;
+        self.owner_id = None;
+    }
+
+    /// 同一个登录宿主保留记录；换学校或重开窗口必须清空所有诊断通道。
+    pub fn attach_owner(&mut self, owner_id: &str) -> bool {
+        if self.owner_id.as_deref() == Some(owner_id) {
+            return false;
+        }
+        self.reset_session(owner_id.to_owned());
+        self.owner_id = Some(owner_id.to_owned());
+        true
     }
 
     /// currentSessionId(:79)。

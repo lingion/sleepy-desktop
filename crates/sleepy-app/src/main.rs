@@ -4138,6 +4138,14 @@ impl eframe::App for ShellApp {
         self.consume_pending_toggle_ua(frame);
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
+            if self.diag_session.attach_owner(host.diagnostic_session_id()) {
+                self.last_capture_result = None;
+                self.last_diagnostic_snapshot = None;
+                self.pending_diag_dump = None;
+                self.pending_diag_zip = None;
+                self.diag_dump_busy = false;
+                self.diag_dump_progress = None;
+            }
             host.pump();
             // 终态可能带最后一条提示，必须在 take/into_result 销毁宿主前取尽。
             while let Some(notice) = host.take_notice() {
@@ -7118,6 +7126,15 @@ impl ShellApp {
         result: sleepy_app::jw_login::frames::FrameCaptureResult,
         snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
     ) {
+        self.diag_session.record_console(
+            "INFO",
+            &format!(
+                "capture status={} courses={}",
+                sleepy_app::screens::import::diag_dump::status_enum_name(result.status),
+                result.course_count
+            ),
+            None,
+        );
         self.last_capture_result = Some(result);
         self.last_diagnostic_snapshot = snapshot;
     }

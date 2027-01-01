@@ -150,6 +150,7 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 /// `system_now_millis`(函数指针, 使 `LoginHost<fn() -> i64>` 可作为
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
+    diagnostic_session_id: String,
     native_downloads: super::cookies::NativeDownloadQueue,
     native_download_capture: Option<super::cookies::NativeDownloadCapture>,
     capture_record: Option<FrameCaptureResult>,
@@ -314,6 +315,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         let mut runtime = JwFetchRuntime::new(now.clone(), school);
         runtime.set_sg_adapter_choice(decision.selected);
         Self {
+            diagnostic_session_id: format!(
+                "{}-{}",
+                chrono::Local::now().format("%Y%m%d-%H%M%S"),
+                uuid::Uuid::new_v4()
+            ),
             native_downloads: super::cookies::NativeDownloadQueue::default(),
             native_download_capture: None,
             capture_record: None,
@@ -573,6 +579,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         if let Some(webview) = &self.webview {
             let _ = drain_login_shell_commands(&self.commands_rx, webview);
         }
+    }
+
+    pub fn diagnostic_session_id(&self) -> &str {
+        &self.diagnostic_session_id
     }
 
     fn start_native_download(&mut self, url: &str) {
