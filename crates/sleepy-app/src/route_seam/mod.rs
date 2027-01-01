@@ -30,6 +30,7 @@ pub(crate) mod widget_management;
 pub(crate) mod widget_settings;
 
 pub(crate) mod course_edit;
+pub(crate) mod import_confirm;
 pub(crate) mod import_entry;
 pub(crate) mod manage_page;
 pub(crate) mod mine_page;

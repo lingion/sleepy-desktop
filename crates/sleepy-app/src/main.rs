@@ -889,6 +889,7 @@ struct ShellApp {
     confirmed_bind_period_id: Option<i64>,
     /// ImportConfirmDialog rows remember(timeJson)(:1832-1834)。
     confirm_rows: Vec<sleepy_core::time_table::TimeSlotRow>,
+    confirm_slot_editor: route_seam::import_confirm::ImportSlotEditor,
     /// ImportConfirmDialog errorMsg remember(:1846)。
     confirm_error: Option<String>,
     /// purePeriodName(:165): LaunchedEffect 唯一名预填(:606-611)。
@@ -1273,6 +1274,7 @@ impl ShellApp {
             confirmed_time_json: String::new(),
             confirmed_bind_period_id: None,
             confirm_rows: Vec::new(),
+            confirm_slot_editor: Default::default(),
             confirm_error: None,
             pure_period_name: String::new(),
             pending_selection_preview: None,
@@ -1429,6 +1431,7 @@ impl ShellApp {
         self.confirmed_time_json.clear();
         self.confirmed_bind_period_id = None;
         self.confirm_rows.clear();
+        self.confirm_slot_editor = Default::default();
         self.pure_period_name.clear();
         self.import_existing_tables_open = false;
         self.import_file_pick_rx = None;
@@ -4803,9 +4806,9 @@ impl ShellApp {
         // "更新已有课表"落回新建(对位安卓 `JwImportActivity`
         // `targetTableId` 大于 0 直接进预览更新, 否则进确认页新建)。
         let jw_update_target = self.import_target_table_id;
-        let was_from_jw_activity = self.import_from_jw_activity;
         self.begin_import_session(false, jw_update_target);
-        self.import_from_jw_activity = was_from_jw_activity;
+        // 所有登录抓取都来自教务 Activity，包含没有更新目标的新建入口。
+        self.import_from_jw_activity = true;
         self.import_school = Some(capture.school.clone());
         // jw-shsmu-rebase 批: 对位 :894-896/:969-979——落在 `begin_import_session`
         // 清空快照之后, 才按本次抓取写入, 否则会被同一调用里的壳重建清掉。
@@ -5419,8 +5422,8 @@ impl ShellApp {
     }
 
     /// ImportConfirmDialog(:1805-1960): 课程数/丢行/警告/说明/表名/日期/
-    /// 节次行编辑/绑定选项/错误红字/确认+取消。TimeSlotEditor 手动行编辑
-    /// 折算为逐行 start/end 输入(智能配置/拖拽排序归渲染批记档)。
+    /// 节次行编辑/绑定选项/错误红字/确认+取消。三模式作息编辑器及其
+    /// 智能配置由导入会话持有，复用管理页的 TimeSlotEditor 控件。
     fn paint_new_table_confirm(
         &mut self,
         ui: &mut egui::Ui,
@@ -5533,7 +5536,9 @@ impl ShellApp {
                             );
                             // JwImportActivity.kt:897-907 教务导入依次显示开始日期、总周数和课表名。
                             // 文件导入先显示课表名，再显示开始日期。
-                            use sleepy_app::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
+                            use sleepy_app::render::filled_text_field::{
+                                filled_text_field, FilledTextFieldOptions,
+                            };
                             let field = |ui: &mut egui::Ui, key: &str, value: &mut String| {
                                 filled_text_field(
                                     ui,
@@ -5574,81 +5579,25 @@ impl ShellApp {
                             // 24 + 两条 item_spacing.y=12 共 24 + 底部
                             // 确认/取消 按钮行默认 interact_size.y=20,
                             // 合计 108。
-                            let scroll_limit = sleepy_app::render::scroll_limit::scroll_area_height_limit(
-                                320.0,
-                                ui.ctx().content_rect().height(),
-                                108.0,
-                            );
+                            let scroll_limit =
+                                sleepy_app::render::scroll_limit::scroll_area_height_limit(
+                                    320.0,
+                                    ui.ctx().content_rect().height(),
+                                    108.0,
+                                );
                             egui::ScrollArea::vertical()
                                 .max_height(scroll_limit)
                                 .min_scrolled_height(scroll_limit)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     ui.label(resolve_string("time_slot_rows"));
-                                    for (index, row) in self.confirm_rows.iter_mut().enumerate() {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                resolve_string("course_node_format").replacen(
-                                                    "%1$s",
-                                                    &(index + 1).to_string(),
-                                                    1,
-                                                ),
-                                            );
-                                            let start_label = resolve_string("start_label");
-                                            sleepy_app::render::filled_text_field::filled_text_field(
-                                                ui,
-                                                scheme,
-                                                &mut row.start,
-                                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
-                                                    label: Some(&start_label),
-                                                    width: Some(96.0),
-                                                    ..Default::default()
-                                                },
-                                            );
-                                            let end_label = resolve_string("end_label");
-                                            sleepy_app::render::filled_text_field::filled_text_field(
-                                                ui,
-                                                scheme,
-                                                &mut row.end,
-                                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
-                                                    label: Some(&end_label),
-                                                    width: Some(96.0),
-                                                    ..Default::default()
-                                                },
-                                            );
-                                        });
-                                    }
-                                    // 第三 Tab 作息表选项(:1817-1823): null=未绑定。
-                                    ui.label(resolve_string("period_tables_tab"));
-                                    if ui
-                                        .add(egui::RadioButton::new(
-                                            self.confirmed_bind_period_id.is_none(),
-                                            resolve_string("period_table_unbound"),
-                                        ))
-                                        .clicked()
-                                    {
-                                        self.confirmed_bind_period_id = None;
-                                    }
-                                    for p in &periods {
-                                        let label = format!(
-                                            "{} · {}",
-                                            p.name,
-                                            resolve_string("period_table_nodes_count").replacen(
-                                                "%1$d",
-                                                &p.nodes_per_day.to_string(),
-                                                1
-                                            ),
-                                        );
-                                        if ui
-                                            .add(egui::RadioButton::new(
-                                                self.confirmed_bind_period_id == Some(p.id),
-                                                label,
-                                            ))
-                                            .clicked()
-                                        {
-                                            self.confirmed_bind_period_id = Some(p.id);
-                                        }
-                                    }
+                                    self.confirm_slot_editor.paint(
+                                        ui,
+                                        scheme,
+                                        &mut self.confirm_rows,
+                                        &periods,
+                                        &mut self.confirmed_bind_period_id,
+                                    );
                                 });
                             ui.horizontal(|ui| {
                                 if ui
@@ -6616,6 +6565,8 @@ impl ShellApp {
         self.confirmed_bind_period_id = None;
         self.confirm_rows =
             sleepy_core::time_table::parse_time_slot_rows(&self.confirmed_time_json);
+        self.confirm_slot_editor =
+            route_seam::import_confirm::ImportSlotEditor::from_rows(&self.confirm_rows);
         self.confirm_error = None;
         self.preview_dialog_state =
             sleepy_app::screens::import::preview_ui::PreviewDialogState::new(
@@ -6869,10 +6820,16 @@ impl ShellApp {
             confirmed_start_date_raw: start,
             confirmed_table_name: self.confirmed_table_name.clone(),
             confirmed_time_json: confirmed_time_json.clone(),
+            // JwImportActivity.kt:1050 传用户确认的完整配置；普通文件入口
+            // ImportSheet.kt:700-708 没有传此参数，保持其默认空值。
+            confirmed_smart_config_json: if self.import_from_jw_activity {
+                self.confirm_slot_editor.smart_config_json()
+            } else {
+                String::new()
+            },
             bind_period_table_id: self.confirmed_bind_period_id,
             from_confirmed_jw_import: self.import_from_jw_activity,
             confirmed_combo_schedule_json: combo_schedule_json.clone(),
-            ..sleepy_jw::pipeline::preview::NewTableImportRequest::default()
         };
         match sleepy_jw::pipeline::preview::apply_new_table_import(
             &mut self.repo,
