@@ -649,16 +649,24 @@ mod lens_motion {
     }
 
     fn dock_shadow(output: &egui::FullOutput) -> Option<&egui::epaint::RectShape> {
-        let mut shadows = output.shapes.windows(3).filter_map(|shapes| {
-            match (&shapes[0].shape, &shapes[1].shape, &shapes[2].shape) {
-                (Shape::Callback(platter), Shape::Rect(shadow), Shape::Callback(lens))
-                    if platter.rect == lens.rect && shadow.blur_width == 8.0 =>
+        let mut shadows = output
+            .shapes
+            .windows(2)
+            .enumerate()
+            .filter_map(|(index, pair)| match (&pair[0].shape, &pair[1].shape) {
+                (Shape::Rect(shadow), Shape::Callback(lens))
+                    if shadow.blur_width == 8.0
+                        && output.shapes[..index].iter().any(|clipped| {
+                            matches!(
+                                &clipped.shape,
+                                Shape::Callback(platter) if platter.rect == lens.rect
+                            )
+                        }) =>
                 {
                     Some(shadow)
                 }
                 _ => None,
-            }
-        });
+            });
         let shadow = shadows.next();
         assert!(
             shadows.next().is_none(),
@@ -680,6 +688,14 @@ mod lens_motion {
         ]
     }
 
+    fn contains_text(shape: &Shape) -> bool {
+        match shape {
+            Shape::Text(_) => true,
+            Shape::Vec(shapes) => shapes.iter().any(contains_text),
+            _ => false,
+        }
+    }
+
     #[test]
     fn glass_dock_production_press_draws_shadow_between_passes_and_settles() {
         let ctx = Context::default();
@@ -687,15 +703,25 @@ mod lens_motion {
         let _ = draw(&ctx, 0, vec![]);
         let _ = draw(&ctx, 1, button(true));
         let middle = draw(&ctx, 2, vec![]);
-        let end = &middle.shapes[middle.shapes.len() - 3..];
-        assert!(matches!(end[0].shape, Shape::Callback(_)));
-        let Shape::Rect(shadow) = &end[1].shape else {
+        let end = &middle.shapes[middle.shapes.len() - 2..];
+        let Shape::Rect(shadow) = &end[0].shape else {
             panic!("缺少独立镜片阴影")
         };
         assert_eq!(shadow.fill, Color32::from_black_alpha(16));
         assert_eq!(shadow.blur_width, 8.0);
-        assert!(matches!(end[2].shape, Shape::Callback(_)));
+        assert!(matches!(end[1].shape, Shape::Callback(_)));
         assert_eq!(dock_shadow(&middle), Some(shadow));
+        let first_callback = middle
+            .shapes
+            .iter()
+            .position(|s| matches!(s.shape, Shape::Callback(_)))
+            .expect("缺少底盘 callback");
+        let first_text = middle
+            .shapes
+            .iter()
+            .position(|s| contains_text(&s.shape))
+            .expect("缺少标签文字");
+        assert!(first_callback < first_text);
         let _ = draw(&ctx, 3, button(false));
         let mut final_frame = draw(&ctx, 4, vec![]);
         for frame in 5..200 {
@@ -707,7 +733,7 @@ mod lens_motion {
                 .iter()
                 .filter(|s| matches!(s.shape, Shape::Callback(_)))
                 .count(),
-            1
+            2
         );
         assert!(final_frame.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
     }
