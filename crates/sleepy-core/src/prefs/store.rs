@@ -409,14 +409,28 @@ pub struct AppPrefs<S: PrefsStore> {
     bus: ChangeBus,
 }
 
+impl AppPrefs<JsonFilePrefs> {
+    /// 重读磁盘并刷新六个缓存与冲突默认层，不广播变更。
+    pub fn reload_from_disk(&mut self) -> std::io::Result<()> {
+        self.store.reload()?;
+        self.caches = MemoryCaches::default();
+        self.prime_conflict_default_top();
+        Ok(())
+    }
+}
+
 impl<S: PrefsStore> AppPrefs<S> {
     pub fn new(store: S) -> Self {
-        Self {
+        let mut prefs = Self {
             store,
             caches: MemoryCaches::default(),
             conflict_default_top: IndexMap::new(),
             bus: ChangeBus::default(),
-        }
+        };
+        // 与安卓 conflictDefaultTopFlow 一样，先装载磁盘快照再交给详情与网格。
+        // prime 只读，不广播变更，也不把缺失或损坏的内容写回原文件。
+        prefs.prime_conflict_default_top();
+        prefs
     }
 
     pub fn store(&self) -> &S {
@@ -867,8 +881,15 @@ impl<S: PrefsStore> AppPrefs<S> {
     /// 否则逐键 `optLong(k, Long.MIN_VALUE)`, 非整数项 (Bool/Null/容器/不可转 String)
     /// 或恰为 Long.MIN_VALUE 的项跳过该键, 数值字符串经 Double.parseDouble 强转保留。
     pub fn prime_conflict_default_top(&mut self) {
-        let text = self.store.get_string(KEY_CONFLICT_DEFAULT_TOP, "{}");
-        let disk = decode_conflict_default_top(&text);
+        // 恢复缓存时也容忍损坏的类型信封，避免启动时强类型 getter 抛出异常。
+        // 只读原值，不改变 PrefsStore 强类型 getter 的既有契约。
+        let disk = self
+            .store
+            .all()
+            .get(KEY_CONFLICT_DEFAULT_TOP)
+            .filter(|value| value.kind == PrefType::STRING)
+            .map(|value| decode_conflict_default_top(&value.string))
+            .unwrap_or_default();
         if self.conflict_default_top != disk {
             self.conflict_default_top = disk;
         }
@@ -1669,4 +1690,38 @@ fn decode_conflict_default_top(text: &str) -> IndexMap<String, i64> {
         out.insert(k.clone(), n);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reload_from_disk_refreshes_cached_values_and_conflict_default_top_without_notifications() {
+        let path = std::env::temp_dir().join(format!(
+            "sleepy-app-prefs-reload-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut store = JsonFilePrefs::open(&path).unwrap();
+        store.put_string(KEY_VISIBLE_DAYS, "1,2");
+        store.put_string(KEY_CONFLICT_DEFAULT_TOP, r#"{"1:1:1":11}"#);
+        store.persist().unwrap();
+        let mut prefs = AppPrefs::new(store);
+        assert_eq!(prefs.get_visible_days(), BTreeSet::from([1, 2]));
+        assert_eq!(prefs.get_conflict_default_top().get("1:1:1"), Some(&11));
+        let changes = prefs.subscribe_changes();
+
+        let mut external = JsonFilePrefs::open(&path).unwrap();
+        external.put_string(KEY_VISIBLE_DAYS, "3,5");
+        external.put_string(KEY_CONFLICT_DEFAULT_TOP, r#"{"1:1:1":22}"#);
+        external.persist().unwrap();
+        assert_eq!(prefs.get_visible_days(), BTreeSet::from([1, 2]));
+        assert_eq!(prefs.get_conflict_default_top().get("1:1:1"), Some(&11));
+
+        prefs.reload_from_disk().unwrap();
+        assert_eq!(prefs.get_visible_days(), BTreeSet::from([3, 5]));
+        assert_eq!(prefs.get_conflict_default_top().get("1:1:1"), Some(&22));
+        assert_eq!(changes.try_recv(), Err(mpsc::TryRecvError::Empty));
+        std::fs::remove_file(path).unwrap();
+    }
 }

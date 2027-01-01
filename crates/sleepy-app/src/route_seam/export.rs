@@ -22,12 +22,7 @@
 //! 入口文案保留但点击只提示改走 ICS)、G10-054(小爱课程表深链, 入口保留,
 //! 点击提示待实现)。
 //!
-//! main.rs/jw_login/school_select.rs/sleepy-jw 本批禁止触碰: `Subpage::Export`
-//! 分发点与 `paint_mine_route`→ 本页的入口已由既有代码接好(main.rs:3610),
-//! 但 `MineRoute` 尚无 `Export` 变体、我的页菜单也没有对应入口项
-//! (model.rs/main.rs 菜单渲染均不在本批范围), 因此本页当前只能被测试或
-//! 其它已持有 `Subpage` 入栈能力的调用方直接 push 到达, 还缺“我的页菜单
-//! 入口”这一处接线。
+//! 入口与安卓一致：管理页“备份与导出”卡片打开 Subpage::Export，返回管理页。
 
 use crate::{styled_label, ShellApp};
 use sleepy_app::render::icons::{
@@ -41,13 +36,16 @@ use sleepy_app::render::icons::{
 use sleepy_app::render::period_edit::{paint_item_row, EntryText, PeriodTableExportEntry};
 use sleepy_app::render::strings::{format_string, resolve_string};
 use sleepy_app::screens::today::share::{
-    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, ShareLinkEncoder,
-    SharePayload,
+    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, SharePayload,
 };
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::TypeToken;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::prefs::store::UiStyle;
+
+#[cfg(test)]
+#[path = "export_entry_tests.rs"]
+mod entry_tests;
 
 /// strings.xml:348。
 const EXPORT_TITLE: &str = "export_title";
@@ -268,16 +266,6 @@ fn store_state(ctx: &egui::Context, state: ExportPageState) {
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
-/// core::share::encode_link 注入接缝实现(main.rs::run_share 同款单点,
-/// 本页独立持有一份避免跨文件依赖 main.rs 私有项)。
-struct CoreLinkEncoder;
-impl ShareLinkEncoder for CoreLinkEncoder {
-    fn encode_link(&self, raw_body: &str) -> Result<String, String> {
-        sleepy_core::share::encode_link(raw_body, sleepy_core::share::SHARE_LINK_BASE_URL)
-            .map_err(|e| e.to_string())
-    }
-}
-
 pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
     let mut state = load_state(ui.ctx());
 
@@ -449,7 +437,7 @@ fn paint_period_table_group(
 fn paint_schedule_groups(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
-    app: &ShellApp,
+    app: &mut ShellApp,
     state: &mut ExportPageState,
     table: &TimeTable,
     courses: &[Course],
@@ -457,7 +445,6 @@ fn paint_schedule_groups(
 ) {
     let now_local = app.data_now();
     let now_utc = chrono::Utc::now();
-    let transfers = app.pipeline.transfers().to_vec();
     let bound_period = table
         .period_table_id
         .and_then(|id| period_tables.iter().find(|p| p.id == id));
@@ -481,21 +468,32 @@ fn paint_schedule_groups(
         }
         match entry {
             ScheduleExportEntry::WebLink => {
-                match share_payload(
-                    ShareFormat::WebLink,
-                    table,
+                // ExportScreen.kt:295-314：整页带目标绑定作息，快捷面板不传。
+                let target = table.hydrated_with(bound_period, now_local.date());
+                let period =
+                    bound_period.map(
+                        |p| sleepy_core::format::native_exporter::PeriodTableExport {
+                            id: p.id,
+                            name: p.name.clone(),
+                            nodes_per_day: p.nodes_per_day,
+                            time_json: p.time_json.clone(),
+                        },
+                    );
+                match sleepy_core::share::encode_schedule_link(
+                    &target.name,
+                    &target.start_date,
+                    target.max_week,
+                    target.nodes_per_day,
+                    &target.time_json,
                     courses,
-                    &[],
-                    now_local,
-                    now_utc,
-                    Some(&CoreLinkEncoder),
+                    period.as_ref(),
+                    sleepy_core::share::SHARE_LINK_BASE_URL,
                 ) {
-                    Ok(SharePayload::Text { content, .. }) => {
+                    Ok(content) => {
                         state.pending = Some(PendingExport::Text { content });
                         state.status = None;
                     }
-                    Ok(SharePayload::File { .. }) => {}
-                    Err(err) => state.status = Some(format_share_error(&err)),
+                    Err(err) => state.status = Some(err.to_string()),
                 }
             }
             ScheduleExportEntry::NativeFile => {
@@ -571,6 +569,8 @@ fn paint_schedule_groups(
                     Some("系统日历导入未迁移，请改用下方「ICS 日历」导出后手动导入。".to_string());
             }
             ScheduleExportEntry::Ics => {
+                // ExportScreen.kt:430：导出目标独立于主页当前课表。
+                let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
                 match share_payload(
                     ShareFormat::Ics,
                     table,
@@ -591,7 +591,8 @@ fn paint_schedule_groups(
                 }
             }
             ScheduleExportEntry::Xiaoai => {
-                // G10-054: 小爱课程表深链待实现(不在本批范围)。
+                // Android 的 voiceassist 接收宿主在桌面尚无等价接入；
+                // 协议、现有外链接口的边界及未核实部分见 docs/export-entry.md。
                 state.status = Some("小爱课程表导入尚未实现(G10-054, 待后续批次)。".to_string());
             }
         }

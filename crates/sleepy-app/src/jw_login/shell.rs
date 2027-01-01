@@ -47,7 +47,7 @@ use crate::jw_login::runtime::{
 use crate::jw_login::sep_protocol::{attach_sep_protocol, sep_initial_url, ReqwestSepTransport};
 
 /// 登录壳会话配置 (纯数据, 可测)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LoginShellConfig {
     /// 初始 URL — 必须已过 config::normalize_submitted_url 校验。
     pub url: String,
@@ -57,6 +57,15 @@ pub struct LoginShellConfig {
     pub recreate_key: u32,
     /// 声明协议型 (抓取 JS 的 THU 特例路由)。
     pub declared_type: Option<String>,
+}
+
+impl std::fmt::Debug for LoginShellConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginShellConfig")
+            .field("desktop_ua", &self.desktop_ua)
+            .field("recreate_key", &self.recreate_key)
+            .finish_non_exhaustive()
+    }
 }
 
 /// WebViewBuilder 的纯装配决策: UA 选择 (基线 :1006-1011: 桌面模式换
@@ -79,7 +88,7 @@ pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
     }
 }
 
-/// 页面加载事件处理决策 (纯函数, 可测): Finished 且 URL 非空 →
+/// 页面加载事件处理决策 (纯函数, 可测): Finished 的非 null URL（含空串）→
 /// 立即注入 viewport JS (桌面模式) + 300ms 重注入; Started → 无注入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageLoadAction {
@@ -93,8 +102,7 @@ pub enum PageLoadAction {
 }
 
 pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoadAction {
-    let url_opt = if url.is_empty() { None } else { Some(url) };
-    if finished && should_inject_viewport(desktop_ua, url_opt) {
+    if finished && should_inject_viewport(desktop_ua, Some(url)) {
         PageLoadAction::InjectViewportTwice {
             js: DESKTOP_VIEWPORT_JS,
             reinject_delay: Duration::from_millis(VIEWPORT_REINJECT_DELAY_MS),
@@ -109,12 +117,21 @@ pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoad
 /// WebView 动作经本通道排队, 宿主主循环 drain 后在真实 WebView 上执行。
 /// 立即注入路 = handler 内同步入队 (队首), 300ms 回投路 = 定时器线程到点入队;
 /// 通道 FIFO + 300ms 延迟保证双路次序 (契约测试锁)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum LoginShellCommand {
     /// 在 WebView 上 evaluate 一段 JS (viewport 注入 / sg 会话取消)。
     EvaluateScript(String),
     /// 把一条 Set-Cookie 回写进 WebView cookie store (SEP 代理逐跳回写)。
     SetCookie { url: String, value: String },
+}
+
+impl std::fmt::Debug for LoginShellCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::EvaluateScript(_) => "LoginShellCommand::EvaluateScript",
+            Self::SetCookie { .. } => "LoginShellCommand::SetCookie",
+        })
+    }
 }
 
 /// 排队版 WebView 句柄: handler 内的"立即 evaluate"= 同步入队,
@@ -319,8 +336,11 @@ impl CaptureControl for LoginCaptureState {
 }
 
 /// 登录壳事件出口 (宿主 egui 侧消费; 全部 Send, 不触 GUI)。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum LoginShellEvent {
+    DiagnosticSnapshot(u64, String),
+    DiagnosticReplay(super::live_diagnostics::ReplayResult),
+    PassiveNetwork(super::diag_network::NetworkEvent),
     /// 导航 URL 变化 (doUpdateVisitedHistory / onPageFinished 对位)。
     UrlChanged(String),
     /// 页面开始加载 (onPageStarted 对位, 基线 JwWebViewLoginScreen.kt
@@ -331,6 +351,8 @@ pub enum LoginShellEvent {
     PageFinished(String),
     /// 下载开始 (url, 建议保存路径)。
     DownloadStarted(String, PathBuf),
+    /// 已取得下载页 UA 的原生计划；Debug 不展开 Cookie 或 URL。
+    NativeDownloadReady(super::cookies::DownloadFetchPlan),
     /// 下载完成 (url, 实际路径, 是否成功)。
     DownloadCompleted(String, Option<PathBuf>, bool),
     /// 多帧捕获 JSON 回传 (evaluate_script_with_callback 原文) + 发起时的
@@ -338,6 +360,8 @@ pub enum LoginShellEvent {
     /// 被宿主识别并丢弃, 不能被当成当前代的结果——`request_frame_capture`
     /// 调用方在每次全新"导入此页"点击时递增代次, 组内重试沿用同一代次)。
     FrameSnapshot(String, u32),
+    /// 公共日历完成后的二次采样；两代次与原采集窗口一起核对。
+    ThuVerification(String, u32, u32),
     /// `__sleepyBridge.onWiseduResult(json)` 常驻桥回传 (M-071 批次 A;
     /// 对位安卓 `WiseduBridge.onWiseduResult`, 任意时刻可达, 宿主状态机消费
     /// 留给批次 C/D)。
@@ -348,6 +372,14 @@ pub enum LoginShellEvent {
     /// `__sleepyBridge.onSgInteractionAcknowledged(json)` 常驻桥回传 (对位安卓
     /// `WiseduBridge.onSgInteractionAcknowledged`)。
     SgInteractionAcknowledged(String),
+}
+
+impl std::fmt::Debug for LoginShellEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LoginShellEvent")
+            .field(&std::mem::discriminant(self))
+            .finish()
+    }
 }
 
 /// clippy 参数数量上限收口: `open_login_webview`/`rebuild_login_webview`
@@ -455,15 +487,9 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
                 if let Ok(mut sink) = events.lock() {
                     sink.push(LoginShellEvent::DownloadStarted(url, path.clone()));
                 }
-                true
-            }
-        })
-        .with_download_completed_handler({
-            let events = events.clone();
-            move |url, path, success| {
-                if let Ok(mut sink) = events.lock() {
-                    sink.push(LoginShellEvent::DownloadCompleted(url, path, success));
-                }
+                // 由 LoginHost 提取目标 URL 的 WebView Cookie，交原生预算执行。
+                // 取消内核默认保存，避免绕过预算及写入建议路径。
+                false
             }
         })
         // M-071 批次 A: __sleepyBridge 常驻桥 — 安卓 addJavascriptInterface 的对位。
@@ -479,8 +505,25 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
         .with_initialization_script(DIAG_NETWORK_INSTALL_JS)
         .with_ipc_handler({
             let events = events.clone();
+            let generation = generation.clone();
+            let created_generation = generation.load(Ordering::SeqCst);
             move |request: wry::http::Request<String>| {
+                if generation.load(Ordering::SeqCst) != created_generation {
+                    return;
+                }
                 let raw = request.into_body();
+                if let Some(network) = super::diag_network::parse_network_ipc(&raw) {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::PassiveNetwork(network));
+                    }
+                    return;
+                }
+                if let Some(replay) = super::live_diagnostics::parse_replay_ipc(&raw) {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::DiagnosticReplay(replay));
+                    }
+                    return;
+                }
                 if let Some(message) = parse_bridge_ipc_message(&raw) {
                     if let Ok(mut sink) = events.lock() {
                         let event = match message {

@@ -52,6 +52,39 @@ use crate::render::strings::resolve_string_locale;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 
+/// 网页真实加载态的公共细条，两种主题均由宿主 pump 调用。只在原生网页
+/// 上方的三点范围绘制，避免被子 WebView 遮住；运动位置不表示完成百分比。
+pub fn paint_page_load_indicator(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    rect: Rect,
+) {
+    let painter = ui
+        .ctx()
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("jw_page_load_indicator"),
+        ))
+        .with_clip_rect(rect);
+    painter.rect_filled(rect, 0.0, scheme.primary.gamma_multiply(0.15));
+    let phase = (ui.input(|input| input.time) * 0.8).fract() as f32;
+    let segment = Rect::from_min_size(
+        egui::pos2(rect.left() + (phase * 1.3 - 0.3) * rect.width(), rect.top()),
+        egui::vec2(rect.width() * 0.3, rect.height()),
+    )
+    .intersect(rect);
+    painter.rect_filled(segment, 0.0, scheme.primary);
+    ui.interact(
+        rect,
+        egui::Id::unique("jw_page_load_status"),
+        Sense::hover(),
+    )
+    .on_hover_text(resolve_string_locale("loading", locale));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(16));
+}
+
 /// 学校名/地址胶囊的最小高度(对位 `JwImportSchoolNameChip`
 /// `heightIn(min = 40.dp)`、`JwImportGlassAddressField` 内层
 /// `GlassSurface` 同款 `heightIn(min = 40.dp)`)。本批两个胶囊都按固定

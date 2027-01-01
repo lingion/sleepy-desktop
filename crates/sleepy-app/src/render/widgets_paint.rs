@@ -24,7 +24,7 @@ use sleepy_core::model::Course;
 use sleepy_core::prefs::keys::{
     KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HANGING, KEY_PERIOD_HEADER_LAYOUT,
     KEY_PERIOD_HEADER_SHOW_X, KEY_PERIOD_HEADER_STYLE, KEY_PERIOD_HEADER_TIME_ALIGNMENT,
-    KEY_SHOW_DATE, KEY_WIDGET_SEPARATOR,
+    KEY_SHOW_DATE, KEY_VERT_PUNCT_REPLACE, KEY_WIDGET_COLORLESS, KEY_WIDGET_SEPARATOR,
 };
 use sleepy_glass::vertical::fit::{
     day_avail_width, unified_char_size, CardBudget, Measure, NameBudget,
@@ -442,6 +442,29 @@ pub fn course_block_ink(
     }
 }
 
+/// 统一底色仍经课程取色单点保留自定义色。colorless 分支不使用组序或 hue，
+/// 因而只需当前行；关闭时保留宿主已按完整组序和持久 hue 算出的颜色。
+fn widget_course_color(
+    course: &Course,
+    colorless: bool,
+    is_dark: bool,
+    neutral: u32,
+    fallback: u32,
+) -> u32 {
+    if !colorless {
+        return fallback;
+    }
+    crate::theme::course_color::pick_course_color_int_with_group_rows(
+        course,
+        std::slice::from_ref(course),
+        is_dark,
+        neutral,
+        true,
+        None,
+        &mut crate::theme::course_color::CourseColorCache::new(),
+    )
+}
+
 /// 灰日且节假日样式为删除线时, 课名与时间地点都画删除线(drawCourse 的 STRIKE_THRU_TEXT_FLAG)。
 pub fn course_block_strikes(is_grey: bool, holiday_style: &str) -> bool {
     is_grey && holiday_style == "strikethrough"
@@ -721,6 +744,30 @@ pub enum TodayPaintAction {
     BackToToday,
 }
 
+fn today_header_title_galley(
+    ui: &egui::Ui,
+    title: &str,
+    right_text: Option<&str>,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let right_w = right_text.map_or(0.0, |right| {
+        ui.painter()
+            .layout_job(egui::text::LayoutJob::single_section(
+                right.to_owned(),
+                text_format(TypeToken::LabelSmall),
+            ))
+            .size()
+            .x
+            + ui.spacing().item_spacing.x
+    });
+    let available_width = (ui.available_width() - 4.0 - right_w).max(40.0);
+    let mut format = text_format(TypeToken::BodyMedium);
+    format.color = color;
+    let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(available_width);
+    ui.painter().layout_job(job)
+}
+
 /// Today 族绘制(Today/TodaySmall/TodayWide 共用):
 /// 表头 → 固定窗行 → 胶囊/状态页脚。窗口切分与内容高走 geometry 单点。整幅底与表头、右槽、页脚文字取
 /// WidgetInk(小组件自身配色); scheme 只供窗行块内的块底与块内文字。
@@ -754,18 +801,28 @@ pub fn show_today_widget(
     let content_h = today_content_height_dp(data, header_space);
     let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
     let mut action = None;
-    let block = CourseBlockCtx {
-        color_of,
-        is_dark: data.is_dark,
-        is_grey: data.is_grey,
-        strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
-    };
     let ink = WidgetInk::new(
         prefs,
         &data.theme_key,
         data.is_dark,
         data.appearance.as_ref(),
     );
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            ink.secondary_container,
+            color_of(course),
+        )
+    };
+    let block = CourseBlockCtx {
+        color_of: &color_of,
+        is_dark: data.is_dark,
+        is_grey: data.is_grey,
+        strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
+    };
     // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
     let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 10.0, |ui| {
@@ -775,7 +832,13 @@ pub fn show_today_widget(
                 ui.add_space((content_top_dp(true) - 4.0).max(0.0));
             }
             ui.horizontal(|ui| {
-                styled_label(ui, &parts.title, TypeToken::BodyMedium, ink.on_surface);
+                let title = today_header_title_galley(
+                    ui,
+                    &parts.title,
+                    parts.right_text.as_deref(),
+                    ink.on_surface,
+                );
+                ui.add(egui::Label::new(title));
                 if let Some(right) = &parts.right_text {
                     let color = if parts.right_is_action {
                         ink.primary
@@ -867,6 +930,16 @@ pub fn show_two_day_widget(
         data.appearance.as_ref(),
     );
     // 两天 pad 12dp(WidgetBitmapRenderers.kt:1430)。
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            ink.secondary_container,
+            color_of(course),
+        )
+    };
     let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 12.0, |ui| {
         ui.vertical(|ui| {
@@ -900,7 +973,7 @@ pub fn show_two_day_widget(
                                     }
                                 });
                                 let block = CourseBlockCtx {
-                                    color_of,
+                                    color_of: &color_of,
                                     is_dark: data.is_dark,
                                     is_grey: day.is_grey,
                                     strike: course_block_strikes(day.is_grey, &holiday_style),
@@ -1124,7 +1197,7 @@ pub fn show_week_list_widget(
         data.is_dark,
         data.appearance.as_ref(),
     );
-    let colorless = prefs.get_bool(sleepy_core::prefs::keys::KEY_WIDGET_COLORLESS, false);
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, false);
     let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
     match mode {
         BodyMode::Clipped => {
@@ -1265,6 +1338,7 @@ fn widget_bitmap_scheme(
 /// 今日、两天、周列表的表头、状态与页脚文字都取这里, 与整幅底同源。
 struct WidgetInk {
     bg: Color32,
+    secondary_container: u32,
     on_surface: Color32,
     on_surface_variant: Color32,
     surface_variant: Color32,
@@ -1282,6 +1356,7 @@ impl WidgetInk {
         let s = widget_bitmap_scheme(prefs, theme_key, is_dark, appearance);
         Self {
             bg: argb_to_color32(s.bg),
+            secondary_container: s.secondary_container,
             on_surface: argb_to_color32(s.on_surface),
             on_surface_variant: argb_to_color32(s.on_surface_variant),
             surface_variant: argb_to_color32(s.surface_variant),
@@ -1718,6 +1793,23 @@ fn paint_week_grid_compact(
     // 义务 16: appearanceScheme 覆写决议(WeekGridWidgetProvider.kt:219-236),
     // 基底按小组件自身 theme_key 决议, bgToday 恒取 app scheme。
     let header_colors = crate::widgets::scheme_host::compact_header_colors(prefs, data, scheme);
+    // 安卓 :241 / :673：全局统一底色与竖排标点均在绘制时读取。
+    let colorless = prefs.get_bool(KEY_WIDGET_COLORLESS, colorless);
+    let use_vert_forms = prefs.get_bool(KEY_VERT_PUNCT_REPLACE, false);
+    let widget_scheme = crate::widgets::scheme_host::resolve_widget_color_scheme(
+        prefs,
+        &data.theme_key,
+        data.is_dark,
+    );
+    let color_of = |course: &Course| {
+        widget_course_color(
+            course,
+            colorless,
+            data.is_dark,
+            crate::theme::palette::to_argb(widget_scheme.secondary_container),
+            color_of(course),
+        )
+    };
     let measure = EguiMeasure::new(painter, FontFamily::Proportional);
     let days = compact_shown_days(
         data,
@@ -1923,7 +2015,7 @@ fn paint_week_grid_compact(
             name_ceil,
         },
         &cards,
-        false,
+        use_vert_forms,
         &measure,
     );
     let env = CardBitmapEnv {
@@ -1932,7 +2024,7 @@ fn paint_week_grid_compact(
         char_size,
         colorless,
         use_alias,
-        use_vert_forms: false,
+        use_vert_forms,
         holiday_style,
         dp5: dp(5.0),
         dp8: dp(8.0),
@@ -2048,4 +2140,62 @@ pub fn show_week_grid_wide_widget(
         |size| crate::render::wide_shell::measured_font_metrics(&painter, size),
         empty_hint,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn today_header_title_ellipsizes_only_when_width_is_limited() {
+        let title = "本学期很长的课表名称与今日课程安排".repeat(3);
+        for (header_width, expected_elided) in [(160.0, true), (1200.0, false)] {
+            for right_text in [None, Some("返回今天")] {
+                let ctx = egui::Context::default();
+                crate::theme::fonts::install_fonts(&ctx);
+                let mut title_galley = None;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(header_width, 100.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            let galley =
+                                today_header_title_galley(ui, &title, right_text, Color32::WHITE);
+                            title_galley = Some(galley.clone());
+                            ui.add(egui::Label::new(galley));
+                        });
+                    },
+                );
+                output.textures_delta.clear();
+                let galley = title_galley.expect("应排出今日标题");
+                assert_eq!(
+                    galley.elided, expected_elided,
+                    "标题只在宽度不足时省略: 宽度 {header_width}, 右侧文字 {right_text:?}"
+                );
+                assert!(
+                    galley.size().x <= galley.job.wrap.max_width,
+                    "标题宽度不能超过可用宽度: {} > {}",
+                    galley.size().x,
+                    galley.job.wrap.max_width
+                );
+                let painted = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.job.text == title => {
+                            Some(&text.galley)
+                        }
+                        _ => None,
+                    })
+                    .expect("Label 应画出预排的标题 galley");
+                assert_eq!(painted.elided, expected_elided, "Label 应保留预排省略结果");
+                assert!(painted.size().x <= galley.job.wrap.max_width);
+            }
+        }
+    }
 }

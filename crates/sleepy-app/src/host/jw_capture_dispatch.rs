@@ -768,3 +768,156 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod context_identity_tests {
+    use super::*;
+    use sleepy_jw::parsers::sg_bridge::eval::{BridgeEvent, SgBridgeSession};
+
+    // DOM、网络和 URL 只提供本用例所需的平台边界；被执行的采集算法来自真实分派。
+    const ENVIRONMENT: &str = r#"
+var location = {href:'https://jw.example.edu.cn/kb',origin:'https://jw.example.edu.cn',pathname:'/kb'};
+function URL(raw, base) {
+  var href = /^[a-z]+:/i.test(raw) ? raw : location.origin + raw;
+  var match = href.match(/^([a-z]+:\/\/[^/?#]+)([^?#]*)(?:\?([^#]*))?/i);
+  this.href = href; this.origin = match ? match[1] : 'null';
+  this.pathname = match ? match[2] : href;
+  this.searchParams = {get:function(key) {
+    var found = href.match(new RegExp('[?&]' + key + '=([^&#]*)'));
+    return found ? decodeURIComponent(found[1]) : null;
+  }};
+}
+function makeDocument(student, campus, term) {
+  var fields = {'#xhid':{value:student},'#xqdm':{value:campus},'#xnxq1':{value:term,options:[]}};
+  return {fields:fields,body:{innerHTML:'<div>timetable</div>'},
+    querySelector:function(key){return this.fields[key] || null;},
+    querySelectorAll:function(){return testFrames;}};
+}
+function makeFrame(doc, url) {
+  return {contentDocument:doc,contentWindow:{location:{href:url || location.href}}};
+}
+var document = makeDocument('student','north','term1');
+var testFrames = [makeFrame(makeDocument('student','north','term1')),
+                  makeFrame(makeDocument('student','north','term1'))];
+var sample = __COURSE_SAMPLE__;
+var fetchCount = 0, mutationStage = '', mutate = function(){};
+function setTimeout(){return 1;}
+function clearTimeout(){}
+function fetch(url) {
+  fetchCount++;
+  var stage = url.indexOf('getMenuList') >= 0 ? 'menu' :
+    url.indexOf('getZclistByXnxq') >= 0 ? 'clock' : 'rows';
+  var data = stage === 'menu' ? {jsxq:{dataXnxq:'term1',xqid:'north'}} :
+    stage === 'clock' ? {data:{dqzc:1,jcsjszList:sample.periods.map(function(slot){
+      return {jc:slot.node,kssj:slot.start,jssj:slot.end};
+    })}} : {rows:sample.rows};
+  return Promise.resolve({status:200,ok:true,url:url,text:function(){
+    if (stage === mutationStage) mutate();
+    return Promise.resolve(JSON.stringify(data));
+  }});
+}
+"#;
+
+    fn capture(before: &str, mutation: &str, stage: &str) -> (serde_json::Value, usize) {
+        let mut vm = SgBridgeSession::start("context-test", "");
+        vm.drain_events();
+        let fixture =
+            include_str!("../../../../tests/fixtures/android/jw/fixtures/chaoxing/jlbtc-grdb.json");
+        vm.eval_statement(&ENVIRONMENT.replace("__COURSE_SAMPLE__", fixture))
+            .unwrap();
+        vm.eval_statement(before).unwrap();
+        vm.eval_statement(&format!(
+            "mutationStage={};mutate=function(){{{mutation}}};",
+            serde_json::json!(stage)
+        ))
+        .unwrap();
+        let CaptureDispatch::Script { js, .. } = dispatch_capture(
+            Some("chaoxing"),
+            "https://jw.example.edu.cn/kb",
+            false,
+            "https://jw.example.edu.cn/",
+        ) else {
+            panic!("chaoxing must use its production script");
+        };
+        vm.eval_statement(js).unwrap();
+        vm.run_until_idle();
+        let results: Vec<_> = vm
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                BridgeEvent::WiseduResult(value) => Some(
+                    serde_json::from_str::<serde_json::Value>(&String::from_utf16_lossy(&value))
+                        .unwrap(),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            results.len(),
+            1,
+            "capture must have exactly one terminal result"
+        );
+        let requests = vm.eval_global("fetchCount").unwrap().parse().unwrap();
+        (results.into_iter().next().unwrap(), requests)
+    }
+
+    #[test]
+    fn chaoxing_stable_top_iframe_and_inherited_blank_contexts_succeed() {
+        for before in [
+            "",
+            "document=makeDocument('','','');testFrames[0].contentWindow.location.href='about:blank';",
+            "testFrames.push(Object.defineProperty({},'contentDocument',{get:function(){throw Error('cross origin');}}));",
+        ] {
+            let (result, requests) = capture(before, "", "");
+            assert_eq!(result["ok"], true);
+            assert_eq!(requests, 3);
+            let data: serde_json::Value = serde_json::from_str(result["data"].as_str().unwrap()).unwrap();
+            assert_eq!(data["xnxq"], "term1");
+            assert!(!data["rows"].as_array().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn chaoxing_response_reads_resample_frame_document_url_and_all_identity_fields() {
+        for stage in ["rows", "clock"] {
+            for mutation in [
+                "document.fields['#xhid'].value='other';",
+                "document.fields['#xqdm'].value='south';",
+                "document.fields['#xnxq1'].value='term2';",
+                "testFrames[0].contentDocument.fields['#xhid'].value='other';",
+                "testFrames[0].contentDocument.fields['#xqdm'].value='south';",
+                "testFrames[0].contentDocument.fields['#xnxq1'].value='term2';",
+                "testFrames.forEach(function(f){f.contentDocument.fields['#xnxq1'].value='term2';});document.fields['#xnxq1'].value='term2';",
+                "location.href+='?changed=1';",
+                "document=makeDocument('student','north','term1');",
+                "testFrames[0]=makeFrame(testFrames[0].contentDocument);",
+                "testFrames[0].contentDocument=makeDocument('student','north','term1');",
+                "testFrames[0].contentWindow.location.href+='?changed=1';",
+                "testFrames[0].contentDocument.body.innerHTML='<input type=password>';",
+                "Object.defineProperty(testFrames[0],'contentDocument',{get:function(){throw Error('cross origin');}});",
+                "testFrames.pop();",
+                "testFrames.push(makeFrame(makeDocument('student','north','term1')));",
+                "testFrames.reverse();",
+            ] {
+                let (result, _) = capture("", mutation, stage);
+                assert_eq!(result["ok"], false, "identity mutation must reject stale success");
+                assert!(result.get("data").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn chaoxing_conflicting_or_expired_accessible_frame_rejects_before_fetch() {
+        for before in [
+            "testFrames[0].contentDocument.fields['#xhid'].value='other';",
+            "testFrames[0].contentDocument.fields['#xqdm'].value='south';",
+            "testFrames[0].contentDocument.fields['#xnxq1'].value='term2';",
+            "testFrames[0].contentDocument.body.innerHTML='<input type=password>';",
+        ] {
+            let (result, requests) = capture(before, "", "");
+            assert_eq!(requests, 0);
+            assert_eq!(result["ok"], false);
+            assert!(result.get("data").is_none());
+        }
+    }
+}

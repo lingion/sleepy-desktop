@@ -6,6 +6,7 @@ use egui::{pos2, vec2, Context, RawInput, Rect, Shape};
 use sleepy_app::render::settings::show_widget_page;
 use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::widget::GlobalCardState;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 
@@ -34,6 +35,7 @@ fn render_page() -> Vec<ClippedShape> {
         ..Default::default()
     };
     let (mut colorless, mut separator, mut vert) = (false, true, false);
+    let mut card_state = GlobalCardState::default();
     let mut output = ctx.run_ui(input, |ui| {
         ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
             ui.set_clip_rect(pane);
@@ -42,6 +44,7 @@ fn render_page() -> Vec<ClippedShape> {
                 &scheme,
                 CLASSIC,
                 false,
+                &mut card_state,
                 &mut colorless,
                 &mut separator,
                 &mut vert,

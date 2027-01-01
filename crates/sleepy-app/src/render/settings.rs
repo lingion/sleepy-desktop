@@ -28,10 +28,13 @@ use egui::Color32;
 pub mod custom_theme;
 pub mod header;
 pub mod table_reminder;
-#[path = "value_slider.rs"]
+#[path = "display_value_slider.rs"]
 pub mod value_slider;
 
-use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
+use crate::render::icons::{
+    material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED, REFRESH_OUTLINED,
+    REFRESH_ROUNDED,
+};
 use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
@@ -447,6 +450,15 @@ pub fn list_row_vertical_padding(style: SettingsStyle, has_description: bool) ->
     }
 }
 
+/// SettingToggleRow 上下内边距: 玻璃主题有副标题 12、否则 8, 经典主题恒 8。
+pub fn toggle_row_vertical_padding(style: SettingsStyle, has_subtitle: bool) -> f32 {
+    if style.is_glasmio() && has_subtitle {
+        12.0
+    } else {
+        8.0
+    }
+}
+
 /// MineScreen leading 形态(:317-345)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LeadingBox {
@@ -574,7 +586,7 @@ fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32)
 /// 设置分组标题(SettingsSectionTitle, SettingsLayout.kt:256-283)。glasmio 是 labelLarge、
 /// 次要色, 左右内缩 16、底部留 9; 其余(经典与无玻璃宿主的液态玻璃)是 SectionHeader
 /// (SettingsCards.kt:65-80): headingStyle、onBackground, 不内缩、不留底。
-fn settings_section_title(
+pub(crate) fn settings_section_title(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
@@ -873,6 +885,17 @@ pub fn show_settings_icon_row(
     )
 }
 
+/// 设置行行顶分隔线, 独占 1dp 高度, 左右各内缩 dividerInset。
+fn settings_row_top_separator(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: SettingsStyle) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(
+        rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
+        0.0,
+        mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
+    );
+}
+
 /// 通用设置行(SettingsListRow 消费面, SettingsLayout.kt:334-448): 标题/描述/行尾摘要/leading/箭头。
 /// description 对应 subtitle, 画在标题下面(:421-427); detail 对应 detail, 画在标题列之后、
 /// 箭头之前(:429-435)。enabled=false 时行顶分隔线之外的整行按 disabled_alpha 变淡, 经典 0.38
@@ -909,13 +932,7 @@ pub fn show_settings_list_row(
         }
     };
     if show_top_separator {
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-        ui.painter().rect_filled(
-            rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
-            0.0,
-            mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
-        );
+        settings_row_top_separator(ui, scheme, style);
     }
     let min_h = list_row_min_height(style, has_desc);
     // 左右内边距与纵向内边距分开取。原来把纵向内边距(经典 12, glasmio 12 或 8)
@@ -1668,60 +1685,406 @@ pub fn show_general_page(
     }
 }
 
+/// 小组件设置页块间距(WidgetSettingsScreen.kt:142 LazyColumn spacedBy(12.dp))。
+const WIDGET_BLOCK_GAP_DP: f32 = 12.0;
+/// 高级标题上方额外留白(settingsSection 的 sectionGap-cardGap 补差在本页按单点
+/// 块间距 12 之外再加 12, 两段相加凑足安卓 Section 的 24 顶距; WidgetSettingsScreen.kt
+/// 没有显式再放一段 settingsSection 之外的间距, 这 12 是本页独有的“高级”分组加厚)。
+const WIDGET_ADVANCED_TITLE_EXTRA_TOP_DP: f32 = 12.0;
+
+/// 小组件页开关行的内边距/点击包装: h_pad 由调用方给(分组卡内 16、经典折叠卡内容区内 0、
+/// 玻璃折叠卡内容区内 16); 玻璃主题整行可点复用 reminder_choice_row 先例(settings.rs 同文件),
+/// 用 `row.response.interact(..) && !row.inner.clicked()` 避免开关自身点击被再记一次。
+fn widget_toggle_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    h_pad: f32,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+) {
+    let glass = style.is_glasmio();
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(h_pad as i8, 0))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let row = ui
+                .scope(|ui| padded_settings_toggle_row(ui, scheme, style, title, subtitle, value));
+            if glass {
+                let switch_clicked = row.inner.clicked();
+                let row_resp = row.response.interact(egui::Sense::click());
+                if row_resp.clicked() && !switch_clicked {
+                    *value = !*value;
+                }
+            }
+        });
+}
+
+/// 甲/丙/丁块共用的分组卡壳(SettingsGroupedList 桌面落点): surfaceContainer 底,
+/// 群组圆角(group_corner_dp 单点); 内容各行自带左右内边距(show_settings_list_row
+/// 固定 16、widget_toggle_row 按调用方传入 16), 卡壳本身不再重复加内边距, 行与行
+/// 之间不留间距(分隔线自己画在下一行行顶)。
+fn settings_widget_group_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            content(ui);
+        });
+}
+
+/// 全局外观折叠卡(WidgetSettingsScreen.kt:156-184 SettingsCard): 标题行整行可点
+/// (复用 GlobalCardState/toggle_global_card), 折叠不画内容、不留命中区。卡形与内
+/// 边距几何复用 render/expandable_card.rs 的 CardStyle 单点。两支画法分叉
+/// (ui/component/SettingsCards.kt 的 SettingsCard):
+/// - 经典(!is_glasmio): 旋转箭头, 同一个 EXPAND_MORE_OUTLINED 图标按
+///   ui.ctx().animate_bool 取得的展开进度从 0 旋转到 180°(WidgetSettingsScreen.kt:
+///   405-413 AccordionChevron), 网格按真实 pixels_per_point 生成
+///   (icons::icon_mesh_scaled)再绕图标矩形中心转顶点, 高分屏不发糊; 标题
+///   titleSmall SemiBold onSurface。
+/// - is_glasmio: 委托 SettingsPreferenceEntry 分支, 不旋转, 按 card_state.expanded
+///   在 KEYBOARD_ARROW_UP_ROUNDED/KEYBOARD_ARROW_DOWN_ROUNDED 间二选一静态画出;
+///   外框/图标尺寸取自 expandable_card::toggle_affordance(CardStyle::Glasmio)
+///   返回的 SwappedGlyph(22/17), 外框右边缘贴 header_rect.max.x - pad_x
+///   (SettingsCards.kt:102-109 trailing SfIcon.size(22dp)靠行尾, 不像经典按钮
+///   那样整框居中预留半宽); 着色用 disclosure_tint(scheme, style)
+///   (tertiaryContent, :148 SettingsGlassColors); 标题走 itemStyle(正文字号、
+///   不加粗、onSurface), 即 text_format(TypeToken::BodyMedium)。
+fn settings_widget_appearance_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    card_state: &mut crate::screens::mine::settings::widget::GlobalCardState,
+    title: &str,
+    colorless_key: &str,
+    colorless_subtitle: Option<&str>,
+    colorless: &mut bool,
+    separator_key: &str,
+    separator_subtitle: Option<&str>,
+    separator: &mut bool,
+) {
+    use crate::render::expandable_card::{
+        card_content_padding_dp, card_corner_dp, header_horizontal_padding_dp,
+        header_min_height_dp, header_vertical_padding_dp, toggle_affordance, CardStyle,
+        ToggleAffordance,
+    };
+    use crate::render::icons::{
+        self, EXPAND_MORE_OUTLINED, KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
+    };
+    use crate::screens::mine::settings::widget::toggle_global_card;
+
+    const CHEVRON_DP: f32 = 24.0;
+    let glass = style.is_glasmio();
+    let card_style = CardStyle::resolve(style);
+    let corner = card_corner_dp(card_style);
+    let header_min = header_min_height_dp(card_style);
+    let pad_x = header_horizontal_padding_dp();
+    let pad_y = header_vertical_padding_dp();
+    let content_pad = card_content_padding_dp(card_style);
+    let (glass_box_dp, glass_icon_dp) = match toggle_affordance(card_style) {
+        ToggleAffordance::SwappedGlyph { box_dp, icon_dp } => (box_dp, icon_dp),
+        ToggleAffordance::RotatingChevron { button_dp, icon_dp } => (button_dp, icon_dp),
+    };
+    let disclosure_box_dp = if glass { glass_box_dp } else { CHEVRON_DP };
+
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(egui::CornerRadius::same(corner as u8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let title_text = crate::render::strings::resolve_string(title);
+            let mut fmt = if glass {
+                text_format(TypeToken::BodyMedium)
+            } else {
+                bold_text_format(TypeToken::TitleSmall)
+            };
+            fmt.color = scheme.on_surface;
+            let galley = ui
+                .painter()
+                .layout_job(egui::text::LayoutJob::single_section(title_text, fmt));
+            let row_h = galley
+                .size()
+                .y
+                .max(disclosure_box_dp)
+                .max(header_min - 2.0 * pad_y);
+            let header_h = row_h + 2.0 * pad_y;
+            let (header_rect, resp) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), header_h),
+                egui::Sense::click(),
+            );
+            if resp.clicked() {
+                toggle_global_card(card_state);
+            }
+            if ui.is_rect_visible(header_rect) {
+                let text_pos = egui::pos2(
+                    header_rect.min.x + pad_x,
+                    header_rect.center().y - galley.size().y * 0.5,
+                );
+                ui.painter().galley(text_pos, galley, scheme.on_surface);
+                if glass {
+                    let box_rect = egui::Rect::from_min_size(
+                        egui::pos2(
+                            header_rect.max.x - pad_x - glass_box_dp,
+                            header_rect.center().y - glass_box_dp * 0.5,
+                        ),
+                        egui::vec2(glass_box_dp, glass_box_dp),
+                    );
+                    let icon_rect = egui::Rect::from_center_size(
+                        box_rect.center(),
+                        egui::vec2(glass_icon_dp, glass_icon_dp),
+                    );
+                    let icon: &'static icons::Icon = if card_state.expanded {
+                        &KEYBOARD_ARROW_UP_ROUNDED
+                    } else {
+                        &KEYBOARD_ARROW_DOWN_ROUNDED
+                    };
+                    icons::paint_icon(
+                        ui.painter(),
+                        icon,
+                        icon_rect,
+                        disclosure_tint(scheme, style),
+                    );
+                } else {
+                    // AccordionChevron 旋转进度: 同一张 id 跨帧取展开态的动画值
+                    // (collapsed=0, expanded=1), 用标题文案区分不同卡片实例的 id。
+                    let chevron_progress = ui.ctx().animate_bool(
+                        ui.make_persistent_id(("widget_appearance_chevron", title)),
+                        card_state.expanded,
+                    );
+                    let chevron_rect = egui::Rect::from_center_size(
+                        egui::pos2(
+                            header_rect.max.x - pad_x - CHEVRON_DP * 0.5,
+                            header_rect.center().y,
+                        ),
+                        egui::vec2(CHEVRON_DP, CHEVRON_DP),
+                    );
+                    let rotation = chevron_progress * std::f32::consts::PI;
+                    let pixels_per_point = ui.ctx().pixels_per_point();
+                    let mut mesh = icons::icon_mesh_scaled(
+                        &EXPAND_MORE_OUTLINED,
+                        chevron_rect,
+                        scheme.on_surface_variant,
+                        pixels_per_point,
+                    );
+                    if rotation != 0.0 {
+                        let center = chevron_rect.center();
+                        let cos = rotation.cos();
+                        let sin = rotation.sin();
+                        for vertex in &mut mesh.vertices {
+                            let v = vertex.pos - center;
+                            vertex.pos =
+                                center + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+                        }
+                    }
+                    ui.painter().add(egui::Shape::mesh(mesh));
+                }
+            }
+            if card_state.expanded {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: content_pad.left as i8,
+                        right: content_pad.right as i8,
+                        top: content_pad.top as i8,
+                        bottom: content_pad.bottom as i8,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        let h_pad = if glass {
+                            LIST_ROW_HORIZONTAL_PADDING_DP
+                        } else {
+                            0.0
+                        };
+                        if glass {
+                            settings_row_top_separator(ui, scheme, style);
+                        }
+                        widget_toggle_row(
+                            ui,
+                            scheme,
+                            style,
+                            h_pad,
+                            colorless_key,
+                            colorless_subtitle,
+                            colorless,
+                        );
+                        if !style.is_glasmio() {
+                            reminder_sub_divider(ui, scheme, style);
+                        }
+                        if glass {
+                            settings_row_top_separator(ui, scheme, style);
+                        }
+                        widget_toggle_row(
+                            ui,
+                            scheme,
+                            style,
+                            h_pad,
+                            separator_key,
+                            separator_subtitle,
+                            separator,
+                        );
+                    });
+            }
+        });
+}
+
 /// 小组件设置页行序消费(widget_page_rows 单点): 回传被点行 key 或被拨开关。
+/// 五块(甲管理入口/乙外观折叠卡/丙共享显示入口/丁高级/戊刷新按钮)按块排布,
+/// 块间距 WIDGET_BLOCK_GAP_DP(WidgetSettingsScreen.kt:142); 折叠态存在调用方
+/// 传入的 GlobalCardState 里, 跨帧保留。
 pub fn show_widget_page(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
     items_non_empty: bool,
+    card_state: &mut crate::screens::mine::settings::widget::GlobalCardState,
     colorless: &mut bool,
     separator: &mut bool,
     vert_punct: &mut bool,
 ) -> Option<&'static str> {
     use crate::screens::mine::settings::widget::{
-        widget_page_rows, widget_row_subtitle, WidgetRowKind,
+        widget_page_rows, widget_row_subtitle, WidgetRowKind, WidgetToggle,
     };
+    let rows = widget_page_rows(items_non_empty);
     let mut clicked_key = None;
-    for row in widget_page_rows(items_non_empty) {
+    let mut iter = rows.iter().peekable();
+    let mut first_block = true;
+    while let Some(row) = iter.next() {
+        if !first_block {
+            ui.add_space(WIDGET_BLOCK_GAP_DP);
+        }
+        first_block = false;
         match row.kind {
-            WidgetRowKind::CardTitle | WidgetRowKind::SectionTitle => {
-                styled_label(ui, row.key, TypeToken::TitleSmall, scheme.on_surface);
-            }
-            WidgetRowKind::Toggle(kind) => {
-                let value: &mut bool = match kind {
-                    crate::screens::mine::settings::widget::WidgetToggle::Colorless => {
-                        &mut *colorless
-                    }
-                    crate::screens::mine::settings::widget::WidgetToggle::Separator => {
-                        &mut *separator
-                    }
-                    crate::screens::mine::settings::widget::WidgetToggle::VertPunct => {
-                        &mut *vert_punct
-                    }
-                };
-                let subtitle =
-                    widget_row_subtitle(row.key).map(crate::render::strings::resolve_string);
-                settings_toggle_row(ui, scheme, style, row.key, subtitle.as_deref(), value);
-            }
             WidgetRowKind::Navigation => {
                 let subtitle =
                     widget_row_subtitle(row.key).map(crate::render::strings::resolve_string);
-                if show_settings_row(
+                settings_widget_group_card(ui, scheme, style, |ui| {
+                    if show_settings_list_row(
+                        ui,
+                        scheme,
+                        style,
+                        row.key,
+                        subtitle.as_deref(),
+                        None,
+                        true,
+                        false,
+                        false,
+                        None,
+                        None,
+                    ) {
+                        clicked_key = Some(row.key);
+                    }
+                });
+            }
+            WidgetRowKind::CardTitle => {
+                // 乙块标题后紧跟 colorless/separator 两个开关行, 消费掉紧随的
+                // Toggle 行, 不再单独经由下面的 WidgetRowKind::Toggle 分支重画。
+                let mut toggles = Vec::new();
+                while let Some(next) = iter.peek() {
+                    if let WidgetRowKind::Toggle(kind) = next.kind {
+                        toggles.push((next.key, kind));
+                        iter.next();
+                    } else {
+                        break;
+                    }
+                }
+                let mut colorless_spec: (&'static str, Option<String>, &mut bool) =
+                    ("settings_widget_colorless", None, &mut *colorless);
+                let mut separator_spec: (&'static str, Option<String>, &mut bool) =
+                    ("settings_widget_separator", None, &mut *separator);
+                for (key, kind) in &toggles {
+                    let subtitle =
+                        widget_row_subtitle(key).map(crate::render::strings::resolve_string);
+                    match kind {
+                        WidgetToggle::Colorless => {
+                            colorless_spec.0 = key;
+                            colorless_spec.1 = subtitle;
+                        }
+                        WidgetToggle::Separator => {
+                            separator_spec.0 = key;
+                            separator_spec.1 = subtitle;
+                        }
+                        WidgetToggle::VertPunct => {}
+                    }
+                }
+                settings_widget_appearance_card(
+                    ui,
+                    scheme,
+                    style,
+                    card_state,
+                    row.key,
+                    colorless_spec.0,
+                    colorless_spec.1.as_deref(),
+                    colorless_spec.2,
+                    separator_spec.0,
+                    separator_spec.1.as_deref(),
+                    separator_spec.2,
+                );
+            }
+            WidgetRowKind::SectionTitle => {
+                ui.add_space(WIDGET_ADVANCED_TITLE_EXTRA_TOP_DP);
+                settings_section_title(ui, scheme, style, row.key);
+                ui.add_space(HEADER_GAP_DP);
+                let mut toggles = Vec::new();
+                while let Some(next) = iter.peek() {
+                    if let WidgetRowKind::Toggle(kind) = next.kind {
+                        toggles.push((next.key, kind));
+                        iter.next();
+                    } else {
+                        break;
+                    }
+                }
+                settings_widget_group_card(ui, scheme, style, |ui| {
+                    for (i, (key, kind)) in toggles.iter().enumerate() {
+                        if i > 0 && !style.is_glasmio() {
+                            reminder_sub_divider(ui, scheme, style);
+                        }
+                        let value: &mut bool = match kind {
+                            WidgetToggle::Colorless => &mut *colorless,
+                            WidgetToggle::Separator => &mut *separator,
+                            WidgetToggle::VertPunct => &mut *vert_punct,
+                        };
+                        let subtitle =
+                            widget_row_subtitle(key).map(crate::render::strings::resolve_string);
+                        widget_toggle_row(
+                            ui,
+                            scheme,
+                            style,
+                            LIST_ROW_HORIZONTAL_PADDING_DP,
+                            key,
+                            subtitle.as_deref(),
+                            value,
+                        );
+                    }
+                });
+            }
+            // 标准序列里 Toggle 行总是紧跟在 CardTitle(乙)或 SectionTitle(丁)之后,
+            // 已经被上面两个分支的 peek 循环消费; 独立出现时忽略, 不重复画。
+            WidgetRowKind::Toggle(_) => {}
+            WidgetRowKind::RefreshButton => {
+                let icon = if style.is_glasmio() {
+                    &REFRESH_ROUNDED
+                } else {
+                    &REFRESH_OUTLINED
+                };
+                if show_settings_action_button_sized(
                     ui,
                     scheme,
                     style,
                     row.key,
-                    subtitle.as_deref(),
                     true,
-                    false,
-                    false,
-                    false,
-                ) {
-                    clicked_key = Some(row.key);
-                }
-            }
-            WidgetRowKind::RefreshButton => {
-                if tonal_action_button_styled(ui, scheme, style, row.key) {
+                    true,
+                    Some(icon),
+                    24.0,
+                )
+                .clicked()
+                {
                     clicked_key = Some(row.key);
                 }
             }
@@ -1733,14 +2096,46 @@ pub fn show_widget_page(
 /// 带可选副标题的开关行(SettingToggleRow, SettingsCards.kt:375-419): 左侧标题列(标题 bodyMedium、
 /// 副标题 bodySmall 次要色, 间距 4), 右侧 Material3 Switch; 标题列宽为行宽扣去开关与间距,
 /// 副标题可折行。行高取最小行高与内容高的较大者。
-fn settings_toggle_row(
+pub(crate) fn settings_toggle_row(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
     title: &str,
     subtitle: Option<&str>,
     value: &mut bool,
-) {
+) -> egui::Response {
+    settings_toggle_row_with_padding(ui, scheme, style, title, subtitle, value, 0.0)
+}
+
+/// 内边距包含在最小行高内的 SettingToggleRow, 用于没有外层纵向留白的调用点。
+pub(crate) fn padded_settings_toggle_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+) -> egui::Response {
+    settings_toggle_row_with_padding(
+        ui,
+        scheme,
+        style,
+        title,
+        subtitle,
+        value,
+        toggle_row_vertical_padding(style, subtitle.is_some()),
+    )
+}
+
+fn settings_toggle_row_with_padding(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+    v_pad: f32,
+) -> egui::Response {
     let has_sub = subtitle.is_some();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
@@ -1756,10 +2151,16 @@ fn settings_toggle_row(
                 text_w,
             )
         });
+        let text_h = title_galley.size().y
+            + subtitle_galley
+                .as_ref()
+                .map_or(0.0, |galley| DESCRIPTION_GAP_DP + galley.size().y);
+        let min_height =
+            list_row_min_height(style, has_sub).max(text_h.max(SWITCH_TRACK_H_DP) + 2.0 * v_pad);
         let row_rect = centered_toggle_text_row(
             ui,
             text_w,
-            list_row_min_height(style, has_sub),
+            min_height,
             title_galley,
             scheme.on_surface,
             subtitle_galley,
@@ -1768,11 +2169,11 @@ fn settings_toggle_row(
         ui.allocate_ui_with_layout(
             egui::vec2(SWITCH_TRACK_W_DP, row_rect.height()),
             egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                material_switch(ui, scheme, value);
-            },
-        );
-    });
+            |ui| material_switch(ui, scheme, value),
+        )
+        .inner
+    })
+    .inner
 }
 
 /// Material3 FilledTonalButton 的桌面落点: 整宽、最小高 40、大圆角(16)、
@@ -1785,6 +2186,19 @@ pub fn show_settings_action_button(
     tonal: bool,
     enabled: bool,
     icon: Option<&Icon>,
+) -> egui::Response {
+    show_settings_action_button_sized(ui, scheme, style, key, tonal, enabled, icon, 18.0)
+}
+
+fn show_settings_action_button_sized(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+    tonal: bool,
+    enabled: bool,
+    icon: Option<&Icon>,
+    icon_dp: f32,
 ) -> egui::Response {
     let glass = style.is_glasmio();
     let scene = glass.then(|| settings_backdrop(ui));
@@ -1851,15 +2265,15 @@ pub fn show_settings_action_button(
     let galley = ui
         .painter()
         .layout_job(egui::text::LayoutJob::single_section(text, format));
-    let icon_width = if icon.is_some() { 26.0 } else { 0.0 };
+    let icon_width = if icon.is_some() { icon_dp + 8.0 } else { 0.0 };
     let origin = rect.center() - egui::vec2(galley.size().x + icon_width, galley.size().y) / 2.0;
     if let Some(icon) = icon {
         paint_icon(
             ui.painter(),
             icon,
             egui::Rect::from_center_size(
-                egui::pos2(origin.x + 9.0, rect.center().y),
-                egui::vec2(18.0, 18.0),
+                egui::pos2(origin.x + icon_dp / 2.0, rect.center().y),
+                egui::vec2(icon_dp, icon_dp),
             ),
             content,
         );
@@ -1967,7 +2381,11 @@ fn reminder_master_card(
 
 /// 按日期设置提醒卡内分隔线(ReminderScreen.kt SubDivider :1500-1506): classic 用
 /// outline@hairline 整宽横线, glasmio 直接不画(:1502 早退)。
-fn reminder_sub_divider(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: SettingsStyle) {
+pub(crate) fn reminder_sub_divider(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+) {
     if style.is_glasmio() {
         return;
     }
@@ -2262,7 +2680,7 @@ fn reminder_daily_card(
                     "reminder_daily_today_toggle" => {
                         reminder_sub_divider(ui, scheme, style);
                         ui.add_space(8.0);
-                        settings_toggle_row(
+                        let _ = settings_toggle_row(
                             ui,
                             scheme,
                             style,
@@ -2309,7 +2727,7 @@ fn reminder_daily_card(
                     "reminder_tomorrow_toggle" => {
                         reminder_sub_divider(ui, scheme, style);
                         ui.add_space(8.0);
-                        settings_toggle_row(
+                        let _ = settings_toggle_row(
                             ui,
                             scheme,
                             style,
@@ -2380,7 +2798,7 @@ fn reminder_class_dnd_card(
         .inner_margin(egui::Margin::same(REMINDER_CARD_PADDING_DP))
         .show(ui, |ui| {
             ui.set_width(outer_w - 2.0 * f32::from(REMINDER_CARD_PADDING_DP));
-            settings_toggle_row(
+            let _ = settings_toggle_row(
                 ui,
                 scheme,
                 style,
