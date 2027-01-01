@@ -238,6 +238,7 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     /// 错误文案), 键身份按当前待答请求的 `id` 换新(`paint_sg_interaction_
     /// dialog` 内部据 `active_request_id` 判定, 本字段只存值不存键)。
     sg_dialog_state: Option<SgDialogEditState>,
+    sg_dialog_request: Option<(String, i64)>,
     /// jw-sg-asset 第 4 步: 当前学校的候选适配器清单(`open`/`new_without_
     /// window` 时算一次, 内嵌资源编译期固定, 不随帧变化, 候选判断与
     /// 弹窗渲染都读这份缓存而非每次重新解析 manifest)。
@@ -334,6 +335,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             sep_jar: None,
             timer: None,
             sg_dialog_state: None,
+            sg_dialog_request: None,
             sg_adapter_dialog_open: decision.open_dialog,
             sg_adapter_candidates,
             sg_adapter_dialog_state: None,
@@ -592,14 +594,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         scheme: &crate::theme::palette::WakeUpColorScheme,
         locale: &str,
     ) {
-        let Some(request) = self
-            .session
-            .runtime()
-            .sg_interaction()
-            .active_request()
-            .cloned()
-        else {
-            self.sg_dialog_state = None;
+        let Some(request) = self.sync_sg_dialog_state(locale) else {
             return;
         };
         let mut state = self
@@ -626,6 +621,34 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             SgDialogAction::None => {}
         }
         self.sg_dialog_state = Some(state);
+    }
+
+    /// 在绘制之前同步状态机，拒绝回执才会在同一个请求上显示错误。
+    /// sessionId 和 requestId 共同隔离下一请求，避免复用旧输入和旧错误。
+    fn sync_sg_dialog_state(&mut self, locale: &str) -> Option<InteractionRequest> {
+        let runtime = self.session.runtime();
+        let interaction = runtime.sg_interaction();
+        let Some(request) = interaction.active_request().cloned() else {
+            self.sg_dialog_request = None;
+            self.sg_dialog_state = None;
+            return None;
+        };
+        let key = (request.session_id.clone(), request.id);
+        if self.sg_dialog_request.as_ref() != Some(&key) {
+            self.sg_dialog_state = Some(SgDialogEditState::initial(&request));
+            self.sg_dialog_request = Some(key);
+        }
+        let state = self.sg_dialog_state.as_mut()?;
+        if let Some(input) = interaction.input_text() {
+            state.input_text = input;
+        }
+        state.selected_index =
+            (interaction.checked_item() >= 0).then(|| interaction.checked_item());
+        state.error_text = runtime.sg_interaction_error_text_for_locale(locale);
+        state.error_visible = interaction.error_visible();
+        state.submitting = !interaction.positive_enabled()
+            && (request.kind != SgInteractionKind::Selection || state.selected_index.is_some());
+        Some(request)
     }
 
     /// jw-sg-asset 第 4 步: 适配器选择框(基线 `showJwSgAdapterChooser` +
@@ -2787,6 +2810,63 @@ mod tests {
             interaction.positive_enabled(),
             "校验失败回执后应解除 submitting, 确认键恢复可点"
         );
+        host.sync_sg_dialog_state("en");
+        let visible = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(visible.error_text, "学号格式不正确");
+        assert!(visible.error_visible);
+        assert!(!visible.submitting);
+        assert_eq!(visible.input_text, "202012345");
+    }
+
+    #[test]
+    fn sg_rejected_ack_localizes_fallback_and_syncs_retry_state() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.session
+            .runtime_mut()
+            .evaluate_fetch_with_timeout("js", 120_000, "session", true);
+        host.push_event_for_test(LoginShellEvent::SgInteraction(
+            r#"{"sessionId":"session","requestId":1,"kind":"prompt","defaultText":"first"}"#.into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        host.session
+            .runtime_mut()
+            .sg_interaction_mut()
+            .click_positive();
+        host.sync_sg_dialog_state("en");
+        assert!(host.sg_dialog_state.as_ref().unwrap().submitting);
+        host.push_event_for_test(LoginShellEvent::SgInteractionAcknowledged(
+            r#"{"sessionId":"session","requestId":1,"attemptId":1,"accepted":false,"error":" "}"#
+                .into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        let state = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(
+            state.error_text,
+            resolve_string_locale("jw_fetch_format_error", "en")
+        );
+        assert!(state.error_visible);
+        assert!(!state.submitting);
+        assert_eq!(state.input_text, "first");
+
+        host.session
+            .runtime_mut()
+            .sg_interaction_mut()
+            .click_positive();
+        host.push_event_for_test(LoginShellEvent::SgInteraction(
+            r#"{"sessionId":"session","requestId":2,"kind":"prompt","defaultText":"second"}"#
+                .into(),
+        ));
+        host.push_event_for_test(LoginShellEvent::SgInteractionAcknowledged(
+            r#"{"sessionId":"session","requestId":1,"attemptId":2,"accepted":true}"#.into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        let state = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(state.input_text, "second");
+        assert!(!state.error_visible);
+        assert!(state.error_text.is_empty());
     }
 
     /// 取消: 用户点取消按钮(对位 `BTN_NEGATIVE`/返回键
