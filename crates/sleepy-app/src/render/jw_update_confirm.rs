@@ -24,7 +24,7 @@
 
 use egui::{Color32, Sense};
 
-use crate::render::dialog_shell::{dialog_body_label, dialog_shell};
+use crate::render::dialog_shell::{clicked_outside, dialog_body_label, dialog_shell};
 use crate::render::strings::resolve_string_locale;
 use crate::render::theme::with_alpha;
 use crate::shell::nav::UiStyle;
@@ -224,7 +224,7 @@ pub fn show_jw_update_confirm(
             );
         },
     );
-    if action == JwUpdateConfirmAction::None && panel_response.clicked_elsewhere() {
+    if action == JwUpdateConfirmAction::None && clicked_outside(&panel_response) {
         action = JwUpdateConfirmAction::Cancelled;
     }
     action
@@ -463,6 +463,43 @@ mod tests {
         let _ = primed_frames(&ctx, &diff, false);
 
         let mut action = JwUpdateConfirmAction::None;
+        let mut frame2 = ctx.run_ui(click_at(egui::pos2(5.0, 5.0)), |ui| {
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
+        });
+        frame2.textures_delta.clear();
+        assert_eq!(action, JwUpdateConfirmAction::Cancelled);
+    }
+
+    #[test]
+    fn opening_click_does_not_cancel() {
+        let ctx = app_ctx();
+        let diff = diff_with_changes();
+
+        let mut action = JwUpdateConfirmAction::None;
+        let mut frame1 = ctx.run_ui(click_at(egui::pos2(5.0, 5.0)), |ui| {
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
+        });
+        frame1.textures_delta.clear();
+        assert_eq!(action, JwUpdateConfirmAction::None);
+
         let mut frame2 = ctx.run_ui(click_at(egui::pos2(5.0, 5.0)), |ui| {
             action = show_jw_update_confirm(
                 ui.ctx(),

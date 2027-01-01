@@ -20,7 +20,7 @@
 //! 的 `confirmButton = { TextButton(...) { Text(...jw_pending_close) } }`),
 //! 与两键布局里的确认键是同一个槽位, 按钮样式应与之一致。
 
-use crate::render::dialog_shell::{dialog_body_label, dialog_shell};
+use crate::render::dialog_shell::{clicked_outside, dialog_body_label, dialog_shell};
 use crate::render::import::{dialog_action_buttons, DialogButton};
 use crate::render::strings::resolve_string_locale;
 use crate::shell::nav::UiStyle;
@@ -113,7 +113,7 @@ pub fn show_jw_catalog_notice(
     // 对位安卓 :1328 `onDismissRequest = { catalogNotice = null }`——点击
     // 弹窗外部与「关闭」同一落点, 写法与 `jw_shsmu_start_date.rs`/
     // `jw_update_confirm.rs` 一致。
-    if action == JwCatalogNoticeAction::None && panel_response.clicked_elsewhere() {
+    if action == JwCatalogNoticeAction::None && clicked_outside(&panel_response) {
         action = JwCatalogNoticeAction::Dismissed;
     }
     action

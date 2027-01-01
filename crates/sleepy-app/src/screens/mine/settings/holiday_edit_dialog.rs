@@ -43,7 +43,7 @@ use egui::Color32;
 use crate::render::date_time_pickers::{
     paint_date_field, show_date_picker_modal, DatePickerOutcome, DatePickerState,
 };
-use crate::render::dialog_shell::{dialog_shell, DialogTheme};
+use crate::render::dialog_shell::{clicked_outside, dialog_shell, DialogTheme};
 use crate::screens::mine::settings::holiday::{dialog_save, editing_dialog_state, EditingTarget};
 use crate::screens::mine::settings::layout::SettingsStyle;
 use crate::shell::nav::UiStyle;
@@ -537,7 +537,7 @@ pub fn paint_holiday_edit_dialog(
     if action.is_none()
         && s.open_popup.is_none()
         && !popup_already_open
-        && panel_response.clicked_elsewhere()
+        && clicked_outside(&panel_response)
     {
         action = Some(DialogAction::Cancel);
     }
@@ -1266,6 +1266,28 @@ mod tests {
                 ctx.data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
                     .is_some(),
                 "{ui_style:?}: 取消日期弹窗必须保留编辑草稿"
+            );
+        }
+    }
+
+    #[test]
+    fn opening_click_does_not_cancel() {
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = new_editing_target(2026, "new-opening".to_string());
+            let (action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(pos2(2.0, 2.0)),
+            );
+            assert_eq!(
+                action, None,
+                "{ui_style:?}: 打开弹窗的同一次点击不应取消弹窗"
             );
         }
     }
