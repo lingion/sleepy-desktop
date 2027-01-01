@@ -96,6 +96,101 @@ fn empty_state_content_center_matches_available_area_center() {
     );
 }
 
+/// 窄内容区按 24dp 内边距折行, 宽内容区保持中文单行; 文字块与按钮整体居中。
+#[test]
+fn empty_state_description_wraps_at_360_and_stays_centered_at_1200() {
+    sleepy_app::render::strings::set_ui_locale("zh-CN");
+    let message = sleepy_app::render::strings::resolve_string("widget_manage_empty_v2");
+
+    for content_width in [360.0, 1200.0] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let scheme = light_scheme();
+        let content_rect =
+            egui::Rect::from_min_size(egui::pos2(40.0, 32.0), egui::vec2(content_width, 600.0));
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(content_width + 80.0, 664.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(content_rect), |ui| {
+                assert!(
+                    (ui.available_width() - content_width).abs() < 0.01,
+                    "夹具必须使用指定的内容宽度 {content_width}"
+                );
+                show_management_rows(ui, &scheme, Vec::new(), style());
+            });
+        });
+        out.textures_delta.clear();
+
+        let text = out
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == message => Some(text),
+                _ => None,
+            })
+            .expect("空态应画出中文说明文字");
+        let button_rect = out
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Rect(rect)
+                    if rect.corner_radius == egui::CornerRadius::same(16)
+                        && rect.fill == scheme.secondary_container =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("空态应画出按钮");
+
+        if content_width == 360.0 {
+            assert!(text.galley.rows.len() > 1, "360dp 内容宽度时说明应折行");
+        } else {
+            assert_eq!(
+                text.galley.rows.len(),
+                1,
+                "1200dp 内容宽度时中文说明应为单行"
+            );
+        }
+        assert_eq!(
+            text.galley.job.halign,
+            egui::Align::LEFT,
+            "折行后各行应左对齐"
+        );
+        assert_eq!(text.galley.job.wrap.max_rows, usize::MAX, "说明不限行数");
+        assert!(!text.galley.elided, "说明应完整显示");
+
+        // 检查实际绘制边界, 不用裁剪矩形掩盖 galley 越界。
+        let painted_bounds = text.visual_bounding_rect();
+        let padded_rect = content_rect.shrink2(egui::vec2(24.0, 0.0));
+        assert!(
+            painted_bounds.left() >= padded_rect.left()
+                && painted_bounds.right() <= padded_rect.right(),
+            "{content_width}dp 内容宽度时说明绘制范围应在左右 24dp 内边距内: {painted_bounds:?}, 边界 {padded_rect:?}"
+        );
+
+        let text_bounds = text.galley.rect.translate(text.pos.to_vec2());
+        assert!(
+            (text_bounds.center().x - content_rect.center().x).abs() < 0.01,
+            "{content_width}dp 内容宽度时文字块应按自身宽度水平居中"
+        );
+        assert!(
+            (button_rect.top() - text_bounds.bottom() - 16.0).abs() < 0.01,
+            "{content_width}dp 内容宽度时按钮顶边与文字底边应相距 16dp"
+        );
+        let block_bounds = text_bounds.union(button_rect);
+        assert!(
+            (block_bounds.center().y - content_rect.center().y).abs() < 0.01,
+            "{content_width}dp 内容宽度时文字与按钮整体应垂直居中"
+        );
+    }
+}
+
 /// 点行应传回打开编辑页的动作(该行对应的 widgetId)。
 #[test]
 fn placed_row_click_returns_open_edit_action() {

@@ -120,7 +120,9 @@ fn export_import_roundtrip_overwrite_restores_db_and_prefs() {
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(bytes);
     assert!(chain.show_import_dialog());
-    let toast = chain.run_import(ImportMode::Overwrite, &mut dst, &mut dst_files);
+    let toast = chain
+        .run_import(ImportMode::Overwrite, &mut dst, &mut dst_files)
+        .map(|outcome| outcome.message);
     assert_eq!(
         toast,
         Some(
@@ -183,7 +185,9 @@ fn run_import_without_pending_is_noop() {
     let mut files = PrefsFiles::in_memory();
     let mut chain = BackupChain::default();
     assert_eq!(
-        chain.run_import(ImportMode::Overwrite, &mut dst, &mut files),
+        chain
+            .run_import(ImportMode::Overwrite, &mut dst, &mut files)
+            .map(|outcome| outcome.message),
         None
     );
     assert!(!chain.migration_busy());
@@ -201,7 +205,9 @@ fn run_import_blocked_by_webdav_busy_keeps_pending() {
     chain.stage_import_bytes(bytes);
     chain.set_webdav_busy(true);
     assert_eq!(
-        chain.run_import(ImportMode::Overwrite, &mut dst, &mut files),
+        chain
+            .run_import(ImportMode::Overwrite, &mut dst, &mut files)
+            .map(|outcome| outcome.message),
         None
     );
     assert!(
@@ -219,7 +225,9 @@ fn corrupt_package_reports_fail_toast_and_clears_pending() {
     let mut files = PrefsFiles::in_memory();
     let mut chain = BackupChain::default();
     chain.stage_import_bytes(b"not a backup package".to_vec());
-    let toast = chain.run_import(ImportMode::Overwrite, &mut dst, &mut files);
+    let toast = chain
+        .run_import(ImportMode::Overwrite, &mut dst, &mut files)
+        .map(|outcome| outcome.message);
     assert_eq!(
         toast,
         Some(resolve_string("settings_migration_import_fail"))

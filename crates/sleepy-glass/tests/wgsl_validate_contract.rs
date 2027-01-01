@@ -29,6 +29,41 @@ fn wgsl_parses_and_validates_without_errors() {
 }
 
 #[test]
+fn rounded_rectangle_masks_premultiplied_output_with_signed_inset() {
+    let (_module, _info) = parse_and_validate();
+    let fs_main = LIQUID_GLASS_WGSL
+        .split_once("fn fs_main(")
+        .expect("fragment entry present")
+        .1;
+    let (geometry, shading) = fs_main
+        .split_once("  let lens =")
+        .expect("geometry precedes shading");
+    let (other_contours, rounded_rectangle) = geometry
+        .rsplit_once("\n  } else {")
+        .expect("rounded rectangle is the final geometry branch");
+    assert!(other_contours.contains("var mask: f32 = 1.0;"));
+    assert_eq!(
+        other_contours
+            .matches("mask = clamp(0.5 + inset / max(u.uTexels.x, 1e-4), 0.0, 1.0);")
+            .count(),
+        3
+    );
+    let rounded_rectangle = rounded_rectangle
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(rounded_rectangle.contains(
+        "if (u.uCircularCorners >= 0.5) { \
+         signed = -roundedBoxDistance(centered, halfSize, radius); \
+         } else { signed = cornerInset(centered, halfSize); }"
+    ));
+    assert!(rounded_rectangle
+        .contains("mask = clamp(0.5 + signed / max(u.uTexels.x, 1e-4), 0.0, 1.0);"));
+    assert!(!shading.contains("mask ="));
+    assert!(shading.contains("return vec4f(min(glass, vec3f(coverage)) * mask, coverage * mask);"));
+}
+
+#[test]
 fn uniform_struct_size_is_16_aligned_and_matches_rust_layout() {
     let (module, _) = parse_and_validate();
     let (_, ty) = module
