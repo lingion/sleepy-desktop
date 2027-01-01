@@ -42,7 +42,12 @@ fn rounded_rectangle_masks_premultiplied_output_with_signed_inset() {
         .rsplit_once("\n  } else {")
         .expect("rounded rectangle is the final geometry branch");
     assert!(other_contours.contains("var mask: f32 = 1.0;"));
-    assert!(!other_contours.contains("mask ="));
+    assert_eq!(
+        other_contours
+            .matches("mask = clamp(0.5 + inset / max(u.uTexels.x, 1e-4), 0.0, 1.0);")
+            .count(),
+        3
+    );
     let rounded_rectangle = rounded_rectangle
         .split_whitespace()
         .collect::<Vec<_>>()

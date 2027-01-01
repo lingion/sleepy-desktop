@@ -348,7 +348,7 @@ fn outlineGeometry(p: vec2f, inset: ptr<function, f32>, normal: ptr<function, ve
   let slope = sum.y * kTurns / kTau / reach;
   let gradient = radial - slope * vec2f(-radial.y, radial.x);
   let stretch = max(length(gradient), 1e-3);
-  *inset = max((reach - len) / stretch, 0.0);
+  *inset = (reach - len) / stretch;
   *normal = gradient / stretch;
 }
 
@@ -389,7 +389,7 @@ fn dualOutlineGeometry(point: vec2f, inset: ptr<function, f32>, normal: ptr<func
   signedProfileGeometry(point - u.uProfileCenters.xy, false, &firstInset, &firstNormal);
   signedProfileGeometry(point - u.uProfileCenters.zw, true, &secondInset, &secondNormal);
   let first = firstInset >= secondInset;
-  *inset = max(select(secondInset, firstInset, first), 0.0);
+  *inset = select(secondInset, firstInset, first);
   *normal = select(secondNormal, firstNormal, first);
 }
 
@@ -514,7 +514,7 @@ fn exactOutlineGeometry(point: vec2f, dual: bool,
     signedProfileGeometry(point - u.uProfileCenters.xy, false, &firstInset, &firstNormal);
   }
   if (!dual) {
-    *inset = max(firstInset, 0.0);
+    *inset = firstInset;
     *normal = firstNormal;
     return firstFound;
   }
@@ -525,7 +525,7 @@ fn exactOutlineGeometry(point: vec2f, dual: bool,
     signedProfileGeometry(point - u.uProfileCenters.zw, true, &secondInset, &secondNormal);
   }
   let first = firstInset >= secondInset;
-  *inset = max(select(secondInset, firstInset, first), 0.0);
+  *inset = select(secondInset, firstInset, first);
   *normal = select(secondNormal, firstNormal, first);
   return firstFound && secondFound;
 }
@@ -708,14 +708,20 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     select(0.0, u.uShineEnds[2].w, u.uShineLit[0].x > 0.0));        // agsl:882-885
   if (u.uOutlined > 3.5) {                                 // agsl:886
     let _exactFound = exactOutlineGeometry(point, u.uOutlined > 4.5, &inset, &normal);
+    mask = clamp(0.5 + inset / max(u.uTexels.x, 1e-4), 0.0, 1.0);
+    inset = max(inset, 0.0);
     edge = inset;
   } else if (u.uOutlined > 2.5) {                          // agsl:889
     dualOutlineGeometry(point, &inset, &normal);
+    mask = clamp(0.5 + inset / max(u.uTexels.x, 1e-4), 0.0, 1.0);
+    inset = max(inset, 0.0);
     edge = inset;
   } else if (u.uOutlined > 1.5) {                          // agsl:892
     gooGeometry(point, traced, &inset, &normal, &edge);
   } else if (u.uOutlined > 0.5) {                          // agsl:894
     outlineGeometry(centered, &inset, &normal);
+    mask = clamp(0.5 + inset / max(u.uTexels.x, 1e-4), 0.0, 1.0);
+    inset = max(inset, 0.0);
     edge = inset;
   } else {                                                 // agsl:897-913
     let side = step(vec2f(0.0), centered);

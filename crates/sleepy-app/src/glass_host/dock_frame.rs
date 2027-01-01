@@ -286,6 +286,27 @@ pub fn resolve_glass_pass_pane(
         })
 }
 
+/// 主屏 pass 的片元坐标是整屏像素，捕获 pass 是 RT 局部像素；主屏要再减去载体左上角。
+pub fn pane_for_target(
+    spec: &DockPaneSpec,
+    target: DrawTarget,
+    carrier_min: egui::Pos2,
+) -> DockPaneSpec {
+    let mut spec = *spec;
+    if target == DrawTarget::Screen {
+        let (uniforms, fallback) = match &mut spec {
+            DockPaneSpec::Platter { uniforms, fallback }
+            | DockPaneSpec::Lens { uniforms, fallback }
+            | DockPaneSpec::LensContent { uniforms, fallback } => (uniforms, fallback),
+        };
+        for frame in [&mut uniforms.u_frame, &mut fallback.frame] {
+            frame[0] -= carrier_min.x;
+            frame[1] -= carrier_min.y;
+        }
+    }
+    spec
+}
+
 /// RT kind 按捕获角色分派(rt_spec 对 kind 只差 label 语义, mip/sample 同)。
 fn rt_kind_for(role: CaptureRole, id: u32) -> RtKind {
     match role {
@@ -338,10 +359,11 @@ pub fn dock_lens_shadow(
     )
 }
 
-/// 抬升时把 egui 投影夹在底盘和镜片之间；两段共享一次 prepare 和字形捕获。
-/// 静置时保留原有单 callback 路径。
+/// 底盘 callback 写入 platter_slot(图标之前), 镜片 callback 追加在末尾(图标之后)；
+/// 抬升时两者之间夹镜片投影；两段共享一次 prepare 和字形捕获。
 pub fn paint_dock_frame(
     painter: &egui::Painter,
+    platter_slot: egui::layers::ShapeIdx,
     input: DockFrameInput,
     frame: DockFrame,
     scene: Vec<ClippedShape>,
@@ -349,27 +371,33 @@ pub fn paint_dock_frame(
 ) {
     let carrier = input.carrier_rect;
     let shadow = dock_lens_shadow(&input, &frame);
-    let executor = DockFrameExecutor::new(painter.ctx().clone(), input, frame, scene, glyphs);
-    if let Some(shadow) = shadow {
-        let executor = Arc::new(executor);
-        painter.add(egui_wgpu::Callback::new_paint_callback(
+    let executor = Arc::new(DockFrameExecutor::new(
+        painter.ctx().clone(),
+        input,
+        frame,
+        scene,
+        glyphs,
+    ));
+    painter.set(
+        platter_slot,
+        egui_wgpu::Callback::new_paint_callback(
             carrier,
             DockPaintPart {
                 executor: executor.clone(),
                 lens: false,
             },
-        ));
+        ),
+    );
+    if let Some(shadow) = shadow {
         painter.add(shadow);
-        painter.add(egui_wgpu::Callback::new_paint_callback(
-            carrier,
-            DockPaintPart {
-                executor,
-                lens: true,
-            },
-        ));
-    } else {
-        painter.add(egui_wgpu::Callback::new_paint_callback(carrier, executor));
     }
+    painter.add(egui_wgpu::Callback::new_paint_callback(
+        carrier,
+        DockPaintPart {
+            executor,
+            lens: true,
+        },
+    ));
 }
 
 struct DockPaintPart {
@@ -738,8 +766,12 @@ impl CallbackTrait for DockFrameExecutor {
                     // 映射按 source 回退到 platter Capture pane(P1-1)。
                     let pane_index = resolve_glass_pass_pane(&self.frame.panes, source, target)
                         .expect("glass pass belongs to a planned pane");
-                    let spec = &self.frame.specs[pane_index];
-                    let bg = self.pane_bind_group(device, queue, state, spec, source);
+                    let spec = pane_for_target(
+                        &self.frame.specs[pane_index],
+                        target,
+                        self.input.carrier_rect.min,
+                    );
+                    let bg = self.pane_bind_group(device, queue, state, &spec, source);
                     match target {
                         DrawTarget::Capture(id) => {
                             let pipeline = match state.pipeline.tier {
@@ -793,7 +825,7 @@ impl CallbackTrait for DockFrameExecutor {
                                 viewport_px,
                                 scissor_px,
                                 lens: matches!(
-                                    spec,
+                                    &spec,
                                     DockPaneSpec::Lens { .. } | DockPaneSpec::LensContent { .. }
                                 ),
                             });
