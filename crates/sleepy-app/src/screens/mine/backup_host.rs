@@ -12,6 +12,143 @@ use sleepy_core::backup::webdav::{WebDavError, WebDavFailureKind as CoreKind};
 
 use super::backup_form::{webdav_error_message, WebDavFailureKind};
 
+use std::io;
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc, Mutex};
+
+use crate::desktop::file_picker::{
+    open_backup_with_picker, save_file_with_picker, BackupFilePicker, FileSelection, RfdFilePicker,
+    SaveFileRequest,
+};
+
+/// Native file work is independent of WebDAV and never owns a database handle.
+/// P00 can pump this same context state on every frame, including after Back.
+pub struct LocalBackupFiles {
+    picker: Arc<dyn BackupFilePicker>,
+    pending: Option<(BackupFileKind, mpsc::Receiver<BackupFileCompletion>)>,
+}
+
+#[derive(Clone, Copy)]
+enum BackupFileKind {
+    Export,
+    Restore,
+}
+
+#[derive(Debug)]
+pub enum BackupFileCompletion {
+    Export(io::Result<FileSelection<PathBuf>>),
+    Restore(io::Result<FileSelection<Vec<u8>>>),
+}
+
+impl Default for LocalBackupFiles {
+    fn default() -> Self {
+        Self::new(Arc::new(RfdFilePicker))
+    }
+}
+
+impl LocalBackupFiles {
+    pub fn new(picker: Arc<dyn BackupFilePicker>) -> Self {
+        Self {
+            picker,
+            pending: None,
+        }
+    }
+
+    pub fn in_context(ctx: &egui::Context) -> Arc<Mutex<Self>> {
+        ctx.data_mut(|data| {
+            data.get_temp_mut_or_default::<Arc<Mutex<Self>>>(egui::Id::new("local_backup_files"))
+                .clone()
+        })
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The supplied bytes are the one export already collected by BackupChain.
+    pub fn start_export(
+        &mut self,
+        ctx: &egui::Context,
+        request: SaveFileRequest,
+        bytes: Vec<u8>,
+    ) -> bool {
+        self.start(ctx, BackupFileKind::Export, move |picker| {
+            BackupFileCompletion::Export(save_file_with_picker(picker, &request, &bytes))
+        })
+    }
+
+    pub fn start_restore(&mut self, ctx: &egui::Context, locale: String) -> bool {
+        self.start(ctx, BackupFileKind::Restore, move |picker| {
+            BackupFileCompletion::Restore(open_backup_with_picker(picker, &locale))
+        })
+    }
+
+    fn start(
+        &mut self,
+        ctx: &egui::Context,
+        kind: BackupFileKind,
+        work: impl FnOnce(&dyn BackupFilePicker) -> BackupFileCompletion + Send + 'static,
+    ) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        let (tx, rx) = mpsc::channel();
+        let picker = self.picker.clone();
+        let ctx = ctx.clone();
+        self.pending = Some((kind, rx));
+        // Dropping tx after a spawn failure is observed as Disconnected below.
+        let _ = std::thread::Builder::new()
+            .name("sleepy-backup-file".into())
+            .spawn(move || {
+                let completion = work(picker.as_ref());
+                let _ = tx.send(completion);
+                ctx.request_repaint();
+            });
+        true
+    }
+
+    /// None means still working (or idle), not cancellation. Completion is taken once.
+    pub fn poll(&mut self) -> Option<BackupFileCompletion> {
+        let (kind, receiver) = self.pending.as_ref()?;
+        let kind = *kind;
+        match receiver.try_recv() {
+            Ok(completion) => {
+                self.pending = None;
+                Some(completion)
+            }
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending = None;
+                let error = io::Error::other("backup file worker disconnected");
+                Some(match kind {
+                    BackupFileKind::Export => BackupFileCompletion::Export(Err(error)),
+                    BackupFileKind::Restore => BackupFileCompletion::Restore(Err(error)),
+                })
+            }
+        }
+    }
+
+    /// Only the UI thread applies state transitions or produces resource-key toasts.
+    pub fn apply_completion(chain: &mut BackupChain, completion: BackupFileCompletion) {
+        match completion {
+            BackupFileCompletion::Export(Ok(FileSelection::Cancelled)) => {
+                chain.export_launcher_result(false, false);
+            }
+            BackupFileCompletion::Export(Ok(FileSelection::Selected(_))) => {
+                chain.export_launcher_result(true, true);
+            }
+            BackupFileCompletion::Export(Err(_)) => {
+                chain.export_launcher_result(true, false);
+            }
+            BackupFileCompletion::Restore(Ok(FileSelection::Selected(bytes))) => {
+                chain.stage_import_bytes(bytes);
+            }
+            BackupFileCompletion::Restore(Ok(FileSelection::Cancelled)) => {}
+            BackupFileCompletion::Restore(Err(_)) => chain.import_read_failed(),
+        }
+    }
+}
+
 /// core kind → screens-4 已锁 UI 镜像(变体一一对应)。
 fn app_kind(kind: CoreKind) -> WebDavFailureKind {
     match kind {

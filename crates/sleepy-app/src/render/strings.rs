@@ -139,6 +139,16 @@ pub fn format_string_locale(key: &str, locale: &str, args: &[&str]) -> String {
 /// 解析顺序: 别名层 canonical → 对应 locale 表 → 表缺席回落中文单点(禁裸键上屏)。
 /// 未知键在任意 locale 原样返回(数据面课程名/表名不误伤)。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
+    if key == "desktop_backup_file_filter" {
+        return match ui_locale_tag(locale) {
+            "en" => "Sleepy backup",
+            "es" => "Copia de seguridad de Sleepy",
+            "ja" => "Sleepy バックアップ",
+            "zh-TW" => "Sleepy 備份檔案",
+            _ => "Sleepy 备份文件",
+        }
+        .to_owned();
+    }
     // 桌面文件导出和日历分享共用的路径字段没有安卓资源键。
     if key == "desktop_save_path" {
         return match ui_locale_tag(locale) {
