@@ -230,6 +230,8 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
             Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -100.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: Default::default(),
             },
         ],
@@ -537,6 +539,8 @@ fn p07_pinned_back_hit_target_survives_scroll_and_title_is_one_line() {
             Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -180.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: Default::default(),
             },
         ],
@@ -651,6 +655,8 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
                 Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -180.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
                     modifiers: Default::default(),
                 },
             ],

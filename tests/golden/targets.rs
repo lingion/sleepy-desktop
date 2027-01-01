@@ -1509,6 +1509,8 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -180.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: Default::default(),
             },
         ];
