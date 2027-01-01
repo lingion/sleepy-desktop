@@ -436,6 +436,20 @@ fn m208_delete_course_uses_shared_glass_shell() {
 }
 
 #[test]
+fn group_color_confirmation_uses_glass_shell_without_changing_picker_state() {
+    let mut editor =
+        sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);
+    editor.pending_group_color_hex = Some("#336699".into());
+    assert_glass_editor_panel(
+        &context(),
+        &mut editor,
+        &sleepy_app::render::strings::resolve_string("group_color_confirm_title"),
+    );
+    assert_eq!(editor.pending_group_color_hex.as_deref(), Some("#336699"));
+    assert!(editor.group_picker.is_none());
+}
+
+#[test]
 fn m200_candidate_picker_uses_shared_glass_shell() {
     let mut editor =
         sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);

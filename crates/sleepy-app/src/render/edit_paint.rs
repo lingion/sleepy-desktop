@@ -1254,67 +1254,125 @@ pub fn show_course_editor(
     }
     // 改组色确认弹窗。
     if let Some(hex) = editor.pending_group_color_hex.clone() {
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_group_color_confirm"),
-            &resolve_string("group_color_confirm_title"),
-            |ui, content_width| {
-                let has_custom = crate::theme::course_color::has_custom_color_hex(&hex);
-                let swatch_color = if has_custom {
-                    android_parse_color(&hex)
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            let answer = glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_group_color_confirm"),
+                &resolve_string("group_color_confirm_title"),
+                |ui, _| {
+                    let custom = crate::theme::course_color::has_custom_color_hex(&hex);
+                    let color = android_parse_color(&hex)
                         .map(color_from_argb)
-                        .unwrap_or(scheme.surface_variant)
-                } else {
-                    scheme.surface_variant
-                };
-                ui.horizontal(|ui| {
-                    color_swatch(ui, 20.0, swatch_color);
+                        .unwrap_or(scheme.surface_variant);
+                    ui.horizontal(|ui| {
+                        color_swatch(ui, 20.0, color);
+                        ui.add_space(8.0);
+                        styled_label(
+                            ui,
+                            &if custom {
+                                hex.clone()
+                            } else {
+                                resolve_string("color_group_auto")
+                            },
+                            TypeToken::BodySmall,
+                            scheme.on_surface_variant,
+                        );
+                    });
                     ui.add_space(8.0);
-                    styled_label(
+                    crate::render::dialog_shell::glass_body_label(
                         ui,
-                        &if has_custom {
-                            hex.clone()
-                        } else {
-                            resolve_string("color_group_auto")
-                        },
-                        TypeToken::BodySmall,
+                        &resolve_string("group_color_confirm_msg"),
                         scheme.on_surface_variant,
                     );
-                });
-                ui.add_space(8.0);
-                styled_label(
-                    ui,
-                    &resolve_string("group_color_confirm_msg"),
-                    TypeToken::BodySmall,
-                    scheme.on_surface_variant,
-                );
-                ui.add_space(28.0);
-                let confirm_label = resolve_string("action_confirm");
-                let dismiss_label = resolve_string("cancel");
-                let spec = DialogActionSpec {
-                    dismiss: Some(dismiss_label.as_str()),
-                    third: None,
-                    confirm: &confirm_label,
-                    destructive: false,
-                    third_destructive: false,
-                };
-                if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-                    answer = Some(match choice {
+                },
+                |ui, width, ()| {
+                    show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&resolve_string("cancel")),
+                            third: None,
+                            confirm: &resolve_string("action_confirm"),
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .map(|choice| match choice {
                         DialogActionChoice::Confirm => CourseEditAction::ConfirmGroupColor,
                         DialogActionChoice::Dismiss | DialogActionChoice::Third => {
                             CourseEditAction::CancelGroupColor
                         }
+                    })
+                },
+                CourseEditAction::CancelGroupColor,
+            );
+            actions.extend(answer);
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_group_color_confirm"),
+                &resolve_string("group_color_confirm_title"),
+                |ui, content_width| {
+                    let has_custom = crate::theme::course_color::has_custom_color_hex(&hex);
+                    let swatch_color = if has_custom {
+                        android_parse_color(&hex)
+                            .map(color_from_argb)
+                            .unwrap_or(scheme.surface_variant)
+                    } else {
+                        scheme.surface_variant
+                    };
+                    ui.horizontal(|ui| {
+                        color_swatch(ui, 20.0, swatch_color);
+                        ui.add_space(8.0);
+                        styled_label(
+                            ui,
+                            &if has_custom {
+                                hex.clone()
+                            } else {
+                                resolve_string("color_group_auto")
+                            },
+                            TypeToken::BodySmall,
+                            scheme.on_surface_variant,
+                        );
                     });
-                }
-                ui.add_space(24.0);
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelGroupColor);
+                    ui.add_space(8.0);
+                    styled_label(
+                        ui,
+                        &resolve_string("group_color_confirm_msg"),
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
+                    ui.add_space(28.0);
+                    let confirm_label = resolve_string("action_confirm");
+                    let dismiss_label = resolve_string("cancel");
+                    let spec = DialogActionSpec {
+                        dismiss: Some(dismiss_label.as_str()),
+                        third: None,
+                        confirm: &confirm_label,
+                        destructive: false,
+                        third_destructive: false,
+                    };
+                    if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
+                        answer = Some(match choice {
+                            DialogActionChoice::Confirm => CourseEditAction::ConfirmGroupColor,
+                            DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+                                CourseEditAction::CancelGroupColor
+                            }
+                        });
+                    }
+                    ui.add_space(24.0);
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelGroupColor);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // ---- 修复轮 1 接线: 调色盘(ColorPickerDialog)/候选弹层/新建槽位/槽位编辑 ----
     if let Some(picker) = editor.group_picker.as_mut() {
