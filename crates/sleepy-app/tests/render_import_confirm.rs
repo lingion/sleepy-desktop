@@ -447,7 +447,12 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
             .center();
         let (confirmed, request) = state.confirmed_import(&content).unwrap();
         assert_eq!(confirmed.parse_result.max_week, 20);
-        assert_eq!(request.bind_period_table_id, Some(-1));
+        assert_eq!(state.selected_bind, Some(-1));
+        assert_eq!(request.bind_period_table_id, None);
+        let period = confirmed.parse_result.period_table.as_ref().unwrap();
+        assert_eq!(period.source_id, 0);
+        assert_eq!(period.name, "Renamed");
+        assert_eq!(period.time_json, request.confirmed_time_json);
         let config: sleepy_jw::pipeline::smart_config::SmartPeriodConfig =
             serde_json::from_str(&request.confirmed_smart_config_json).unwrap();
         assert_eq!(config.period_minutes, 50);
@@ -486,14 +491,9 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
                 )
             },
         );
-        assert_eq!(
-            state
-                .confirmed_import(&content)
-                .unwrap()
-                .1
-                .bind_period_table_id,
-            None
-        );
+        let (confirmed, request) = state.confirmed_import(&content).unwrap();
+        assert_eq!(request.bind_period_table_id, None);
+        assert!(confirmed.parse_result.period_table.is_none());
         let output = warm(&ctx, |ui| {
             show_new_table_confirm_dialog(
                 ui.ctx(),
@@ -529,8 +529,9 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
                 false,
             )
         });
-        let request = state.confirmed_import(&content).unwrap().1;
+        let (confirmed, request) = state.confirmed_import(&content).unwrap();
         assert_eq!(request.bind_period_table_id, Some(7));
+        assert!(confirmed.parse_result.period_table.is_none());
         assert_eq!(
             parse_time_slot_rows(&request.confirmed_time_json),
             bound_rows
@@ -547,6 +548,105 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
             .1
             .confirmed_smart_config_json
             .is_empty());
+    }
+}
+
+#[test]
+fn g05_052_jw_combo_schedule_validates_before_committing_rows() {
+    use sleepy_app::render::import_confirm::{ImportConfirmationContent, ImportConfirmationState};
+    use sleepy_core::format::native_parser::ParsedPeriodTable;
+    use sleepy_core::time_table::{build_time_json_from_rows, parse_time_slot_rows};
+
+    let mut preview = preview_fixture();
+    // 与 sleepy-core 的 effective_period_resolver_tests 使用相同的规则格式。
+    preview.parse_result.combo_schedule_json = serde_json::json!({
+        "publicSchedules": [{
+            "name": "source rule",
+            "startDate": "2026-05-01",
+            "endDate": "2026-10-07",
+            "timeSlots": [{
+                "number": 1,
+                "startTime": "08:10",
+                "endTime": "08:55"
+            }]
+        }]
+    })
+    .to_string();
+    preview.parse_result.period_table = Some(ParsedPeriodTable {
+        source_id: 23,
+        name: "Source".into(),
+        nodes_per_day: 1,
+        time_json: preview.parse_result.time_json.clone(),
+    });
+    let mut bound_rows = parse_time_slot_rows(&preview.parse_result.time_json);
+    bound_rows[0].start = "10:00".into();
+    bound_rows[0].end = "10:45".into();
+    let periods = [sleepy_core::model::PeriodTable {
+        id: 7,
+        name: "Bound".into(),
+        nodes_per_day: 1,
+        time_json: build_time_json_from_rows(&bound_rows),
+        ..Default::default()
+    }];
+    let content = ImportConfirmationContent {
+        preview: &preview,
+        period_tables: &periods,
+        parser_warning: None,
+        dated_calendar: false,
+    };
+    let mut state = ImportConfirmationState::from_preview(&preview, true);
+    assert_eq!(state.selected_bind, Some(-1));
+    let (confirmed, request) = state.confirmed_import(&content).unwrap();
+    assert_eq!(request.bind_period_table_id, None);
+    assert_eq!(
+        request.confirmed_combo_schedule_json,
+        preview.parse_result.combo_schedule_json
+    );
+    assert_eq!(
+        confirmed.parse_result.period_table.unwrap().name,
+        state.form.name
+    );
+
+    state.selected_bind = Some(7);
+    let original_rows = state.form.rows.clone();
+    assert_ne!(original_rows, bound_rows);
+    assert!(state.confirmed_import(&content).is_none());
+    assert_eq!(
+        state.error,
+        Some(resolve_string("jw_combo_schedule_bind_conflict"))
+    );
+    assert_eq!(state.form.rows, original_rows);
+
+    let mut broken_preview = preview.clone();
+    broken_preview.parse_result.combo_schedule_json = "{".into();
+    let broken_content = ImportConfirmationContent {
+        preview: &broken_preview,
+        period_tables: &periods,
+        parser_warning: None,
+        dated_calendar: false,
+    };
+    assert!(state.confirmed_import(&broken_content).is_none());
+    assert_eq!(
+        state.error,
+        Some(resolve_string("jw_combo_schedule_bind_conflict"))
+    );
+    assert_eq!(state.form.rows, original_rows);
+    state.selected_bind = Some(-1);
+    assert!(state.confirmed_import(&broken_content).is_none());
+    assert!(state.error.as_ref().unwrap().starts_with("组合作息无效："));
+    assert_eq!(state.form.rows, original_rows);
+
+    for content in [&content, &broken_content] {
+        let mut file = ImportConfirmationState::from_preview(content.preview, false);
+        file.selected_bind = Some(7);
+        let (confirmed, request) = file.confirmed_import(content).unwrap();
+        assert!(file.error.is_none());
+        assert_eq!(request.bind_period_table_id, Some(7));
+        assert_eq!(file.form.rows, bound_rows);
+        assert_eq!(
+            confirmed.parse_result.period_table,
+            content.preview.parse_result.period_table
+        );
     }
 }
 

@@ -12,6 +12,7 @@ use crate::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
 use crate::shell::nav::UiStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_core::format::native_parser::ParsedPeriodTable;
 use sleepy_core::model::PeriodTable;
 use sleepy_core::time_table::{
     build_time_json_from_rows, effective_rows_for_confirm, parse_time_slot_rows,
@@ -256,9 +257,8 @@ impl ImportConfirmationState {
     }
 
     /// 确认后取出完整快照。日期课程须先由宿主重算到 content.preview。
-    /// 绑定保留界面语义：None 为内置、-1 为新建、正数为已有作息。
-    /// 接线须等待 P01 数据入口支持这三态；当前 apply_new_table_import 将
-    /// 所有 Some 都按已有绑定处理，不能直接把 -1 交给该旧入口。
+    /// 界面保留 None 为内置、-1 为新建、正数为已有作息的三态。
+    /// 请求已归一为仅传正数绑定；教务新建作息通过解析快照传递。
     pub fn confirmed_import(
         &mut self,
         content: &ImportConfirmationContent<'_>,
@@ -270,14 +270,22 @@ impl ImportConfirmationState {
             return None;
         }
         let mut preview = content.preview.clone();
+        let confirmed_time_json = build_time_json_from_rows(&self.form.rows);
         if self.from_jw {
             preview.parse_result.max_week = self.form.max_week_text.parse().ok()?;
+            preview.parse_result.period_table =
+                (self.selected_bind == Some(-1)).then(|| ParsedPeriodTable {
+                    source_id: 0,
+                    name: self.form.name.clone(),
+                    nodes_per_day: self.form.rows.iter().map(|row| row.node).max().unwrap_or(1),
+                    time_json: confirmed_time_json.clone(),
+                });
         }
         let request = sleepy_jw::pipeline::preview::NewTableImportRequest {
             confirmed_start_date_raw: self.form.start_date.clone(),
             confirmed_table_name: self.form.name.clone(),
-            confirmed_time_json: build_time_json_from_rows(&self.form.rows),
-            bind_period_table_id: self.selected_bind,
+            confirmed_time_json,
+            bind_period_table_id: self.selected_bind.filter(|id| *id > 0),
             confirmed_smart_config_json: if self.from_jw {
                 self.form
                     .stored_config
@@ -343,6 +351,23 @@ impl ImportConfirmationState {
                 &rows,
             ) {
                 return Err(error);
+            }
+            let combo_schedule_json = &content.preview.parse_result.combo_schedule_json;
+            if self.from_jw && !sleepy_core::format::kotlin_is_blank(combo_schedule_json) {
+                if self.selected_bind.is_some_and(|id| id > 0) {
+                    return Err(resolve_string("jw_combo_schedule_bind_conflict"));
+                }
+                if let Err(e) = sleepy_core::effective_period::validate(
+                    &build_time_json_from_rows(&rows),
+                    combo_schedule_json,
+                ) {
+                    let e = if sleepy_core::format::kotlin_is_blank(&e) {
+                        "请重新导入"
+                    } else {
+                        &e
+                    };
+                    return Err(format!("组合作息无效：{e}"));
+                }
             }
             self.form.rows = rows;
             Ok(())
