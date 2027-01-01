@@ -34,7 +34,9 @@ fn frame(
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 960.0))),
-            time: Some(ctx.cumulative_frame_nr() as f64),
+            // 每帧 0.05 秒: 按下与松开必须相隔短于 egui 的 max_click_duration (0.8 秒), 否则 clicked() 为假。
+            time: Some(ctx.cumulative_frame_nr() as f64 * 0.05),
+            predicted_dt: 0.05,
             events,
             ..Default::default()
         },
