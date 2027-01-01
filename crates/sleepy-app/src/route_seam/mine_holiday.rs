@@ -346,23 +346,33 @@ fn paint_content(
         let workday_dates = compute_workday_dates(&merged.active);
         let transfers = app.pipeline.transfers().to_vec();
         let mut pick: Option<(String, chrono::NaiveDate, Option<chrono::NaiveDate>)> = None;
+        let dialog_theme = sleepy_app::render::dialog_shell::DialogTheme {
+            style: sleepy_app::host::prefs_bridge::to_shell_ui_style(
+                app.repo.prefs().get_ui_style(),
+            ),
+            dark: ui.ctx().global_style().visuals.dark_mode,
+            tier: app.glass_tier,
+        };
+        let dialog_ctx = ui.ctx().clone();
         for seg in &holiday_segments {
             let group_key = transfer_group_key(seg, &user_range_ids);
             let card = build_transfer_card(seg, &transfers);
             ui.add_space(CARD_GAP_DP);
-            paint_transfer_card(
-                ui,
-                scheme,
-                settings_style,
-                &string,
-                &mut expansion,
-                &group_key,
-                &card,
-                &workday_dates,
-                |source_date, target_date| {
-                    pick = Some((seg.id.clone(), source_date, target_date));
-                },
-            );
+            sleepy_app::render::dialog_shell::with_dialog_theme(&dialog_ctx, dialog_theme, || {
+                paint_transfer_card(
+                    ui,
+                    scheme,
+                    settings_style,
+                    &string,
+                    &mut expansion,
+                    &group_key,
+                    &card,
+                    &workday_dates,
+                    |source_date, target_date| {
+                        pick = Some((seg.id.clone(), source_date, target_date));
+                    },
+                );
+            });
         }
         if let (Some(table_id), Some((segment_id, source_date, target_date))) =
             (active_table_id, pick)

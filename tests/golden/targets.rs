@@ -14,6 +14,10 @@
 use sleepy_app::render::golden_meta::{glass_border_rgb8, widget_pane_outline, PaneOutline};
 use sleepy_app::render::sdf_direction::border_growth_direction;
 
+#[path = "p09.rs"]
+mod p09;
+use p09::DialogScene;
+
 /// 固定种子 (全部目标同一份种子数据, 数据构造归渲染批消费)。
 pub const GOLDEN_SEED: u64 = 1_735_654_321;
 
@@ -37,7 +41,7 @@ pub enum GoldenFamily {
     WeekPage,
     /// 作息表页整页/弹窗场景 (C09g 第 8 步): 复用已有独立绘制入口
     /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-    /// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
+    /// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
     /// draw_period_share_sheet}), 画面为整页或弹窗内容, 复用 "component/" 基线前缀归类
     /// (与 SettingsPage 同一归类口径, 非完整壳)。
     PeriodPage,
@@ -102,6 +106,7 @@ impl ComponentForm {
 /// B03 组件场景组件族(可展开分组卡 / 子页通用外壳)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComponentFamily {
+    P09(DialogScene),
     P10DisplayModes,
     P10SliderDragged,
     P10SegmentedHeld,
@@ -185,6 +190,7 @@ pub enum ComponentFamily {
 impl ComponentFamily {
     pub fn slug(self) -> &'static str {
         match self {
+            ComponentFamily::P09(scene) => scene.slug(),
             ComponentFamily::P10DisplayModes => "p10_display_modes",
             ComponentFamily::P10SliderDragged => "p10_slider_dragged",
             ComponentFamily::P10SegmentedHeld => "p10_segmented_held",
@@ -291,7 +297,7 @@ fn settings_route_from_id(id: &str) -> SettingsRoute {
 
 /// C09g 第 8 步: 作息表页场景(PeriodPage 族)路由 —— 只收已有独立绘制入口
 /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-/// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
+/// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
 /// draw_period_share_sheet}), 与 SettingsPage 同一接入口径(对未接线路由
 /// period_route_from_id panic, 防止静默漏判)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -300,11 +306,11 @@ pub enum PeriodPageRoute {
     TablesList,
     /// 作息表编辑页整页(render::period_edit::draw_period_edit_page)。
     Edit,
-    /// 保存预览弹窗(render::period_edit::draw_period_preview_dialog)。
+    /// 保存预览弹窗(render::period_edit::show_period_preview_dialog)。
     SavePreview,
-    /// 删除确认弹窗(render::period_edit::draw_period_delete_dialog)。
+    /// 删除确认弹窗(render::period_edit::show_period_delete_dialog)。
     DeleteConfirm,
-    /// 复制命名弹窗(render::period_edit::draw_period_copy_dialog, 与列表页
+    /// 复制命名弹窗(render::period_edit::show_period_copy_dialog, 与列表页
     /// `route_seam::mine_period_tables` 共用同一绘制函数)。
     NameDialog,
     /// 分享面板(render::period_edit::draw_period_share_sheet)。
@@ -1145,6 +1151,9 @@ fn picker_component_from_id(id: &str) -> PickerComponent {
 
 /// scenes.json 组件 id → ComponentFamily。
 fn component_family_from_id(id: &str) -> ComponentFamily {
+    if let Some(scene) = DialogScene::from_slug(id) {
+        return ComponentFamily::P09(scene);
+    }
     match id {
         "p10_display_modes" => ComponentFamily::P10DisplayModes,
         "p10_slider_dragged" => ComponentFamily::P10SliderDragged,
@@ -1491,7 +1500,80 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     };
     let mut final_input = make_input();
     let mut warmup_textures_delta = None;
-    if matches!(
+    if let Some(ComponentFamily::P09(scene)) = target.component_family {
+        let mut textures = egui::TexturesDelta::default();
+        let mut stable = None;
+        // Size, title wrapping, scroll bounds and chrome feedback must settle.
+        // Preserve every atlas allocation and partial update in frame order.
+        for frame in 0..6 {
+            let mut input = make_input();
+            input.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(input, paint);
+            textures = merge_frame_textures(textures, std::mem::take(&mut output.textures_delta));
+            stable = Some(output);
+        }
+        if scene.has_pointer() {
+            let pos = p09::pointer_position(
+                stable.as_ref().unwrap(),
+                scene,
+                ui_style == UiStyle::LiquidGlass,
+            );
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            let mut down = make_input();
+            down.time = Some(1.0);
+            down.events = vec![egui::Event::PointerMoved(pos), button(true)];
+            textures = merge_frame_textures(textures, ctx.run_ui(down, paint).textures_delta);
+            if scene == DialogScene::SlotTime {
+                let mut up = make_input();
+                up.time = Some(1.1);
+                up.events = vec![button(false)];
+                textures = merge_frame_textures(textures, ctx.run_ui(up, paint).textures_delta);
+                // The click opens a second modal. Let its size and atlas settle.
+                for frame in 0..6 {
+                    let mut warmup = make_input();
+                    warmup.time = Some(1.2 + f64::from(frame) * 0.1);
+                    textures =
+                        merge_frame_textures(textures, ctx.run_ui(warmup, paint).textures_delta);
+                }
+                final_input.time = Some(2.0);
+            } else if scene == DialogScene::ActionsReleased {
+                let mut held = make_input();
+                held.time = Some(1.2);
+                textures = merge_frame_textures(textures, ctx.run_ui(held, paint).textures_delta);
+                let mut up = make_input();
+                up.time = Some(1.3);
+                up.events = vec![button(false)];
+                textures = merge_frame_textures(textures, ctx.run_ui(up, paint).textures_delta);
+                final_input.time = Some(3.3);
+            } else {
+                final_input.time = Some(1.12);
+                final_input.events = vec![egui::Event::PointerMoved(pos + egui::vec2(2.0, 0.0))];
+            }
+        } else {
+            final_input.time = Some(1.0);
+        }
+        warmup_textures_delta = Some(textures);
+    } else if matches!(
+        target.period_route,
+        Some(PeriodPageRoute::SavePreview)
+            | Some(PeriodPageRoute::DeleteConfirm)
+            | Some(PeriodPageRoute::NameDialog)
+    ) {
+        // 完整作息外壳需要收敛正文滚动高度和面板尺寸，保留每次纹理增量。
+        let mut textures = egui::TexturesDelta::default();
+        for frame in 0..6 {
+            let mut warmup = make_input();
+            warmup.time = Some(f64::from(frame) * 0.1);
+            textures = merge_frame_textures(textures, ctx.run_ui(warmup, paint).textures_delta);
+        }
+        final_input.time = Some(1.0);
+        warmup_textures_delta = Some(textures);
+    } else if matches!(
         target.component_family,
         Some(
             ComponentFamily::JwGlassToolbarProductionRest
@@ -1528,10 +1610,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         warmup_textures_delta = Some(textures);
         final_input.time = Some(0.8);
     }
-    // 教务提示条和弹窗先让 Area 记住尺寸，再跳过淡入动画。作息表页四个
-    // 弹窗/面板场景(保存预览/删除确认/复制命名/分享面板)同样套了
-    // `egui::Modal`, 第一帧只是量尺寸帧、不可见, 同一条热身处理
-    // (C09g 第 8 步)。
+    // 教务提示条、弹窗和既有分享夹具先让 Area 记住尺寸，再跳过淡入。
     else if matches!(
         target.component_family,
         Some(
@@ -1615,13 +1694,8 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(ComponentFamily::JwSgSelectionDialog)
             | Some(ComponentFamily::AboutUpdateDialogAvailable)
             | Some(ComponentFamily::AboutUpdateDialogFailed)
-    ) || matches!(
-        target.period_route,
-        Some(PeriodPageRoute::SavePreview)
-            | Some(PeriodPageRoute::DeleteConfirm)
-            | Some(PeriodPageRoute::NameDialog)
-            | Some(PeriodPageRoute::ShareSheet)
-    ) || target.header_variant == "float_lifted"
+    ) || target.period_route == Some(PeriodPageRoute::ShareSheet)
+        || target.header_variant == "float_lifted"
     {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1694,6 +1768,32 @@ fn same_texture_keeps_warmup_before_frame_updates() {
     assert_eq!(updates[1].pos, Some([1, 0]));
     assert!(freed.contains(&TextureId::Managed(1)));
     assert!(freed.contains(&TextureId::Managed(2)));
+}
+
+#[test]
+fn p09_six_warmups_keep_atlas_allocation_and_every_partial_update() {
+    use egui::{epaint::ImageDelta, Color32, ColorImage, TextureId, TextureOptions};
+    let id = TextureId::Managed(0);
+    let mut merged = egui::TexturesDelta::default();
+    for index in 0..7 {
+        let mut frame = egui::TexturesDelta::default();
+        let image = ColorImage::filled(if index == 0 { [8, 1] } else { [1, 1] }, Color32::WHITE);
+        frame.push(
+            id,
+            if index == 0 {
+                ImageDelta::full(image, TextureOptions::LINEAR)
+            } else {
+                ImageDelta::partial([index, 0], image, TextureOptions::LINEAR)
+            },
+        );
+        merged = merge_frame_textures(merged, frame);
+    }
+    let updates = merged.set.remove(&id).unwrap();
+    assert_eq!(updates.len(), 7);
+    assert_eq!(updates[0].pos, None);
+    for (index, update) in updates.iter().enumerate().skip(1) {
+        assert_eq!(update.pos, Some([index, 0]));
+    }
 }
 
 /// 主壳静态首帧: decide_shell_frame 决策 → Rail/底栏 + 按 tab 的页面。
@@ -2078,6 +2178,7 @@ fn paint_component_frame(
             | ComponentFamily::WidgetEditPreviewTwoDayNormal => {
                 paint_widget_edit_preview_frame(ui, scheme, dark, style, component);
             }
+            ComponentFamily::P09(scene) => p09::paint(ui, scheme, ui_style, scene),
             ComponentFamily::ExpandableCard => {
                 // 夹具: 展开态, 标题「通用」(安卓 SettingsCard 的分组标题键)。
                 let mut state = sleepy_app::render::expandable_card::ExpandableCardState::new(true);
@@ -3217,12 +3318,9 @@ fn period_page_fixture() -> PeriodPageFixture {
 
 /// C09g 第 8 步: 作息表页六场景分派 —— 全部复用已有的独立绘制入口
 /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-/// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
-/// draw_period_share_sheet}), 不另画一份假的。弹窗四态(SavePreview/
-/// DeleteConfirm/NameDialog/ShareSheet)套同一个 `egui::Modal`, 与
-/// `route_seam::period_edit` 的真实包裹方式一致; 宽度 ≤560 对齐
-/// `route_seam::dialog_shell::content_width` 的既有上限(该函数 bin-only,
-/// 这里按同一上限就地取值, 不跨 crate 调用)。
+/// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
+/// draw_period_share_sheet}), 不另画一份假的。三个确认弹窗直接走完整主题入口，
+/// 分享内容保留既有夹具承载。
 fn paint_period_page_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -3238,6 +3336,16 @@ fn paint_period_page_frame(
         ui.set_clip_rect(area);
         let fixture = period_page_fixture();
         let modal_width = (w - 64.0).clamp(280.0, 560.0);
+        let theme = sleepy_app::render::dialog_shell::DialogTheme {
+            style: if ui_style == UiStyle::LiquidGlass {
+                sleepy_app::shell::nav::UiStyle::LiquidGlass
+            } else {
+                sleepy_app::shell::nav::UiStyle::Classic
+            },
+            dark: ui.visuals().dark_mode,
+            tier: (ui_style == UiStyle::LiquidGlass)
+                .then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+        };
         match route {
             PeriodPageRoute::TablesList => {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -3276,48 +3384,37 @@ fn paint_period_page_frame(
                     .iter()
                     .filter(|t| t.period_table_id == Some(fixture.periods[1].id))
                     .count();
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_save_preview")).show(
+                let _ = sleepy_app::render::period_edit::show_period_preview_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_preview_dialog(
-                            ui,
-                            scheme,
-                            bound_count,
-                            &preview,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_save_preview"),
+                    bound_count,
+                    &preview,
                 );
             }
             PeriodPageRoute::DeleteConfirm => {
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_delete_confirm")).show(
+                let _ = sleepy_app::render::period_edit::show_period_delete_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_delete_dialog(
-                            ui,
-                            &fixture.periods[1],
-                            &fixture.tables,
-                            false,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_delete_confirm"),
+                    &fixture.periods[1],
+                    &fixture.tables,
+                    false,
                 );
             }
             PeriodPageRoute::NameDialog => {
                 let mut name = format!("{} 副本", fixture.periods[1].name);
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_name_dialog")).show(
+                let _ = sleepy_app::render::period_edit::show_period_copy_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_copy_dialog(
-                            ui,
-                            scheme,
-                            &mut name,
-                            &fixture.periods[1],
-                            &fixture.tables,
-                            &fixture.periods,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_name_dialog"),
+                    &mut name,
+                    &fixture.periods[1],
+                    &fixture.tables,
+                    &fixture.periods,
                 );
             }
             PeriodPageRoute::ShareSheet => {

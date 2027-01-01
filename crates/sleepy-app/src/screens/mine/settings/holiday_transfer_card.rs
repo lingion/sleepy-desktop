@@ -19,7 +19,10 @@
 
 use chrono::{Datelike, NaiveDate};
 
-use crate::render::date_time_pickers::{paint_date_dialog, DatePickerOutcome, DatePickerState};
+use crate::render::date_time_pickers::{
+    show_date_picker_modal, DatePickerOutcome, DatePickerState,
+};
+use crate::render::dialog_shell::{current_dialog_theme, DialogTheme};
 use crate::screens::mine::settings::holiday::{
     dropdown_candidates, dropdown_select, DropdownOption, ExpansionState, TransferCard,
     TransferCardRow,
@@ -28,7 +31,6 @@ use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::screens::mine::settings::reminder::short_date_slash;
 use crate::screens::today::model::current_day_name;
 use crate::theme::palette::WakeUpColorScheme;
-use sleepy_core::prefs::store::UiStyle;
 
 /// 左侧/下拉候选项共用的 "date (周X)" 文案(与 `holiday::dropdown_candidates`
 /// 候选项标签同一构造口径, 对位 Android `dayNames[date.dayOfWeek.value - 1]`)。
@@ -244,37 +246,29 @@ pub fn paint_transfer_card(
     let mut state = ui.ctx().data(|d| d.get_temp::<OtherPickerState>(popup_id));
     if let Some(mut s) = state.take() {
         let mut keep_open = true;
-        egui::Window::new(string("holiday_transfer_pick_other"))
-            .id(popup_id)
-            .resizable(false)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
-                let ui_style = if settings_style.liquid_glass {
-                    UiStyle::LiquidGlass
-                } else {
-                    UiStyle::Classic
-                };
-                let outcome = paint_date_dialog(
-                    ui,
-                    scheme,
-                    &mut s.picker,
-                    ui_style,
-                    settings_style.glass_host_present,
-                    &|_| true,
-                );
-                match outcome {
-                    DatePickerOutcome::Confirm(text) => {
-                        if let Ok(picked) = NaiveDate::parse_from_str(&text, "%Y-%m-%d") {
-                            on_pick(s.source_date, Some(picked));
-                        }
-                        keep_open = false;
-                    }
-                    DatePickerOutcome::Cancel => {
-                        keep_open = false;
-                    }
-                    DatePickerOutcome::None => {}
+        let theme = current_dialog_theme(ui.ctx()).unwrap_or(DialogTheme {
+            style: if settings_style.liquid_glass {
+                crate::shell::nav::UiStyle::LiquidGlass
+            } else {
+                crate::shell::nav::UiStyle::Classic
+            },
+            dark: ui.ctx().global_style().visuals.dark_mode,
+            tier: None,
+        });
+        let outcome =
+            show_date_picker_modal(ui.ctx(), scheme, &mut s.picker, theme, popup_id, &|_| true);
+        match outcome {
+            DatePickerOutcome::Confirm(text) => {
+                if let Ok(picked) = NaiveDate::parse_from_str(&text, "%Y-%m-%d") {
+                    on_pick(s.source_date, Some(picked));
                 }
-            });
+                keep_open = false;
+            }
+            DatePickerOutcome::Cancel => {
+                keep_open = false;
+            }
+            DatePickerOutcome::None => {}
+        }
         if keep_open {
             ui.ctx().data_mut(|d| d.insert_temp(popup_id, s));
         } else {

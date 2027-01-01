@@ -22,7 +22,7 @@ use egui::{Color32, Pos2, Rect};
 
 use crate::render::icons;
 use crate::render::strings::resolve_string;
-use crate::render::time_picker::paint_dialog_actions;
+use crate::render::time_picker::{block_button, paint_dialog_actions};
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
@@ -259,13 +259,90 @@ fn disabled(color: Color32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
-/// 月份标题文本：`yyyy年M月`（zh-CN 日期格式化）。
+/// 月份标题文本，随界面语种显示。
 pub fn month_label(state: &DatePickerState) -> String {
-    format!("{}年{}月", state.displayed_year, state.displayed_month)
+    month_year_text(
+        state.displayed_year,
+        state.displayed_month,
+        &crate::render::strings::current_ui_locale(),
+    )
 }
 
-/// 星期表头（周一..周日，`TextStyle.NARROW_STANDALONE`，`:355`）。
-pub const WEEKDAY_HEADERS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+const ENGLISH_MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+const ENGLISH_MONTH_ABBRS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const SPANISH_MONTH_NAMES: [&str; 12] = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+];
+
+const SPANISH_MONTH_ABBRS: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+];
+
+fn month_year_text(year: i32, month: u32, locale: &str) -> String {
+    let index = month as usize - 1;
+    match locale {
+        "zh-CN" | "zh-TW" | "ja" => format!("{year}年{month}月"),
+        "es" => format!("{} de {year}", SPANISH_MONTH_NAMES[index]),
+        _ => format!("{} {year}", ENGLISH_MONTH_NAMES[index]),
+    }
+}
+
+fn headline_date_text(date: NaiveDate, locale: &str) -> String {
+    let index = date.month() as usize - 1;
+    match locale {
+        "zh-CN" | "zh-TW" | "ja" => format!("{}年{}月{}日", date.year(), date.month(), date.day()),
+        "es" => format!(
+            "{} {} {}",
+            date.day(),
+            SPANISH_MONTH_ABBRS[index],
+            date.year()
+        ),
+        _ => format!(
+            "{} {}, {}",
+            ENGLISH_MONTH_ABBRS[index],
+            date.day(),
+            date.year()
+        ),
+    }
+}
+
+/// 星期表头（周一..周日，窄体），随界面语种显示。
+fn narrow_weekday_headers(locale: &str) -> [&'static str; 7] {
+    match locale {
+        "zh-CN" | "zh-TW" => ["一", "二", "三", "四", "五", "六", "日"],
+        "ja" => ["月", "火", "水", "木", "金", "土", "日"],
+        "es" => ["L", "M", "X", "J", "V", "S", "D"],
+        _ => ["M", "T", "W", "T", "F", "S", "S"],
+    }
+}
 
 /// 弹窗容器圆角：经典 `extraLarge` 28dp，玻璃态 `FlClashGlassShape(34)` 折算 28dp 连续曲率。
 pub fn dialog_corner() -> f32 {
@@ -349,7 +426,22 @@ pub fn paint_date_panel(
     show_mode_toggle: bool,
     selectable: &dyn Fn(NaiveDate) -> bool,
 ) {
-    let panel_w = ui.available_width().max(PANEL_MIN_W_DP);
+    paint_date_panel_impl(ui, scheme, state, show_mode_toggle, selectable, false);
+}
+
+fn paint_date_panel_impl(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    show_mode_toggle: bool,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+    glass: bool,
+) {
+    let panel_w = if glass {
+        ui.available_width()
+    } else {
+        ui.available_width().max(PANEL_MIN_W_DP)
+    };
     // 头部（`:198-222`）：最小高 120dp，标题 labelLarge + 标题 headlineLarge + 模式切换。
     // `allocate_exact_size` 先申报占用的矩形再在其中绘制：闭包只用 painter 画而不
     // 申报空间会让光标几乎不动，后面的导航行/月网格会从头部同一起点画起，
@@ -367,10 +459,11 @@ pub fn paint_date_panel(
         title_galley,
         scheme.on_surface_variant,
     );
+    let locale = crate::render::strings::current_ui_locale();
     let headline = state
         .selected
-        .map(|d| format!("{}年{}月{}日", d.year(), d.month(), d.day()))
-        .unwrap_or_else(|| "选择日期".to_string());
+        .map(|d| headline_date_text(d, &locale))
+        .unwrap_or_else(|| resolve_string("select_date"));
     let headline_galley = painter.layout_no_wrap(
         headline,
         text_format(TypeToken::HeadlineLarge).font_id,
@@ -529,7 +622,8 @@ fn paint_month_grid(
     let col_w = width / 7.0;
     let top = ui.cursor().min.y;
     // 星期行 48dp（`:352-364`）。
-    for (i, label) in WEEKDAY_HEADERS.iter().enumerate() {
+    let weekday_headers = narrow_weekday_headers(&crate::render::strings::current_ui_locale());
+    for (i, label) in weekday_headers.iter().enumerate() {
         let cell = Rect::from_min_size(
             Pos2::new(left + col_w * i as f32, top),
             egui::vec2(col_w, WEEKDAY_ROW_DP),
@@ -720,6 +814,88 @@ pub enum DatePickerOutcome {
     None,
 }
 
+/// Full glass date overlay. The host must replace its old Modal/Window wrapper
+/// with this entry, supplying the resolved theme and material tier.
+pub fn show_glass_date_picker(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+) -> DatePickerOutcome {
+    use crate::render::dialog_actions::{
+        show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+    };
+    use crate::render::dialog_shell::{dismiss_requested, glass_picker_dialog};
+    let cancel = resolve_string("cancel");
+    let confirm = resolve_string("ok");
+    let (response, mut outcome) = glass_picker_dialog(
+        ctx,
+        scheme,
+        theme,
+        id,
+        |ui, _| {
+            paint_date_panel_impl(ui, scheme, state, true, selectable, true);
+            state
+                .selected
+                .filter(|date| selectable(*date))
+                .and_then(|_| state.confirm_text())
+        },
+        |ui, width, value| match show_glass_dialog_actions(
+            ui,
+            scheme,
+            &DialogActionSpec {
+                dismiss: Some(&cancel),
+                third: None,
+                confirm: &confirm,
+                destructive: false,
+                third_destructive: false,
+            },
+            width,
+            value.is_some(),
+        ) {
+            Some(DialogActionChoice::Confirm) => {
+                value.map_or(DatePickerOutcome::None, DatePickerOutcome::Confirm)
+            }
+            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
+                DatePickerOutcome::Cancel
+            }
+            None => DatePickerOutcome::None,
+        },
+    );
+    if outcome == DatePickerOutcome::None && dismiss_requested(&response) {
+        outcome = DatePickerOutcome::Cancel;
+    }
+    outcome
+}
+
+/// 统一的模态日期选择入口：玻璃风格走 `show_glass_date_picker`，经典风格走
+/// `egui::Modal`（点挡板或按 Esc 等于取消）。
+pub fn show_date_picker_modal(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+) -> DatePickerOutcome {
+    if theme.style == crate::shell::nav::UiStyle::LiquidGlass {
+        return show_glass_date_picker(ctx, scheme, state, theme, id, selectable);
+    }
+    let modal = egui::Modal::new(id)
+        .frame(egui::Frame::NONE)
+        .show(ctx, |ui| {
+            ui.set_width(PANEL_MIN_W_DP);
+            paint_date_dialog(ui, scheme, state, UiStyle::Classic, false, selectable)
+        });
+    let should_close = modal.should_close();
+    match modal.inner {
+        DatePickerOutcome::None if should_close => DatePickerOutcome::Cancel,
+        outcome => outcome,
+    }
+}
+
 /// 画完整日期选择对话框内容（容器 + 面板 + 动作行）。
 pub fn paint_date_dialog(
     ui: &mut egui::Ui,
@@ -733,9 +909,8 @@ pub fn paint_date_dialog(
     egui::Frame::new()
         .fill(dialog_container_color(scheme, style, glass_host_present))
         .corner_radius(dialog_corner())
-        .inner_margin(egui::Margin::same(24))
         .show(ui, |ui| {
-            ui.set_min_width(PANEL_MIN_W_DP);
+            ui.set_width(PANEL_MIN_W_DP);
             // 面板内部（头部/导航行/月网格）相邻矩形之间不应再叠加 item_spacing：
             // 安卓主体区固定 336dp = 星期行 48 + 6 行 × 48，行间没有额外缝隙。用
             // `ui.scope` 把 item_spacing.y 清零的范围限制在面板内部，面板与下方
@@ -745,8 +920,11 @@ pub fn paint_date_dialog(
                 paint_date_panel(ui, scheme, state, true, selectable);
             });
             ui.spacing_mut().item_spacing.y = 8.0;
-            let (confirmed, cancelled) =
-                paint_dialog_actions(ui, scheme, style, glass_host_present);
+            let (confirmed, cancelled) = if style == UiStyle::LiquidGlass && glass_host_present {
+                paint_dialog_actions(ui, scheme, style, glass_host_present)
+            } else {
+                paint_classic_date_actions(ui, scheme)
+            };
             if confirmed {
                 if let Some(text) = state.confirm_text() {
                     outcome = DatePickerOutcome::Confirm(text);
@@ -758,6 +936,42 @@ pub fn paint_date_dialog(
             }
         });
     outcome
+}
+
+fn paint_classic_date_actions(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> (bool, bool) {
+    let ok = resolve_string("ok");
+    let cancel = resolve_string("cancel");
+    let mut confirmed = false;
+    let mut cancelled = false;
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 6,
+            top: 0,
+            bottom: 8,
+        })
+        .show(ui, |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 48.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let ok_width = action_text_width(ui, scheme, &ok) + 48.0;
+                    let cancel_width = action_text_width(ui, scheme, &cancel) + 48.0;
+                    confirmed = block_button(ui, scheme, &ok, ok_width, true);
+                    cancelled = block_button(ui, scheme, &cancel, cancel_width, false);
+                },
+            );
+        });
+    (confirmed, cancelled)
+}
+
+fn action_text_width(ui: &egui::Ui, scheme: &WakeUpColorScheme, text: &str) -> f32 {
+    let font_id = text_format(TypeToken::LabelLarge).font_id;
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font_id, scheme.on_primary)
+        .size()
+        .x
 }
 
 #[cfg(test)]
@@ -1009,5 +1223,89 @@ mod tests {
         assert!(weekday_rect.max.y <= day1_rect.min.y);
         // 相邻两行日期（同列，1 号与 8 号）中心相距 48dp（DAY_ROW_DP）。
         assert!((day8_rect.center().y - day1_rect.center().y - DAY_ROW_DP).abs() < 0.01);
+    }
+
+    /// 经典日期弹窗：面板固定 360 宽、四周无额外 24 边距；确定在右、取消在左，
+    /// 两者文字同一水平线；标题左边距为 24。
+    #[test]
+    fn classic_date_dialog_actions_sit_right_in_360_panel() {
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let scheme = crate::theme::palette::light_scheme();
+        let mut state = DatePickerState::new(d(2026, 12, 7));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut origin = egui::Pos2::ZERO;
+        let mut full_output = ctx.run_ui(input, |ui| {
+            origin = ui.cursor().min;
+            paint_date_dialog(ui, &scheme, &mut state, UiStyle::Classic, false, &|_| true);
+        });
+        full_output.textures_delta.clear();
+
+        let mut texts = Vec::new();
+        for clipped in &full_output.shapes {
+            collect_text_rects(&clipped.shape, &mut texts);
+        }
+        let title_rect = *find_rect(&texts, &resolve_string("select_date"));
+        let ok_rect = *find_rect(&texts, &resolve_string("ok"));
+        let cancel_rect = *find_rect(&texts, &resolve_string("cancel"));
+
+        assert!(ok_rect.max.x <= origin.x + 360.0);
+        assert!(cancel_rect.max.x <= ok_rect.min.x);
+        assert!((cancel_rect.center().y - ok_rect.center().y).abs() < 0.5);
+        assert!((title_rect.min.x - (origin.x + 24.0)).abs() < 0.5);
+    }
+
+    #[test]
+    fn headline_and_month_text_follow_ui_locale() {
+        let date = d(2026, 12, 7);
+        assert_eq!(headline_date_text(date, "zh-CN"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "zh-TW"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "ja"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "en"), "Dec 7, 2026");
+        assert_eq!(headline_date_text(date, "es"), "7 dic 2026");
+        assert_eq!(month_year_text(2026, 12, "zh-CN"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "zh-TW"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "ja"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "en"), "December 2026");
+        assert_eq!(month_year_text(2026, 12, "es"), "diciembre de 2026");
+    }
+
+    #[test]
+    fn narrow_weekday_headers_follow_ui_locale() {
+        assert_eq!(
+            narrow_weekday_headers("zh-CN"),
+            ["一", "二", "三", "四", "五", "六", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("zh-TW"),
+            ["一", "二", "三", "四", "五", "六", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("ja"),
+            ["月", "火", "水", "木", "金", "土", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("en"),
+            ["M", "T", "W", "T", "F", "S", "S"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("es"),
+            ["L", "M", "X", "J", "V", "S", "D"]
+        );
+    }
+
+    #[test]
+    fn unknown_locale_falls_back_to_english() {
+        let date = d(2026, 12, 7);
+        assert_eq!(headline_date_text(date, "fr"), "Dec 7, 2026");
+        assert_eq!(month_year_text(2026, 12, "fr"), "December 2026");
+        assert_eq!(narrow_weekday_headers("fr"), narrow_weekday_headers("en"));
     }
 }

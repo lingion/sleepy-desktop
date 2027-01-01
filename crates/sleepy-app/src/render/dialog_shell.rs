@@ -12,9 +12,8 @@
 //!   `NativeGlassAlertContent` 两条分支, 本文件对位拆成
 //!   `classic_shell`/`glass_shell`)。
 //!
-//! 本批只拆外壳几何/配色, 不接玻璃材质采样——两种主题的底色都仍画
-//! `surface_container_high`(不是半透明纯色冒充玻璃, 材质接背景采样是
-//! 下一步的事)。挡板自身吃掉点击, 不会穿透到下面的内容; 点挡板是否
+//! 材质统一经 SeatFrameExecutor::into_shape() 绘制，缺宿主时保留
+//! surface_container_high 后备底。挡板自身吃掉点击，不穿透；点挡板是否
 //! 等同"点外部"由调用方用面板 `Response` 的 `clicked_elsewhere()` 判定
 //! (对位安卓各自的 `onDismissRequest`), 本函数不替调用方决定关闭动作。
 
@@ -40,9 +39,6 @@ use crate::theme::mode::ThemeResolution;
 
 /// `NativeGlassAlertContent.kt:177` `widthIn(max = 320.dp).fillMaxWidth()`。
 const GLASS_MAX_WIDTH_DP: f32 = 320.0;
-/// 窗口比 320+32 更窄时左右各留的呼吸边距; 安卓手机屏幕没有这个夹紧场景,
-/// 桌面窗口可比移动端窄, 这里是本批补的经验值, 未在安卓侧找到对应数值。
-const GLASS_SIDE_MARGIN_DP: f32 = 16.0;
 /// `GlassOverlays.kt:109` `FlClashGlassShape(34f)`。
 const GLASS_CORNER_RADIUS_DP: f32 = 34.0;
 /// `NativeGlassAlertContent.kt:179` `padding(start = 30.dp, end = 30.dp, top = 22.dp, bottom = 4.dp)`。
@@ -54,6 +50,23 @@ const GLASS_TITLE_BODY_GAP_DP: f32 = 7.0;
 /// 按钮区(`NativeGlassAlertActionGroup`)四周内边距, 与内容区的 30/22/4
 /// 分开计(安卓按钮组是独立 slot, 不共享内容区内边距)。
 const GLASS_BUTTON_PAD: i8 = 16;
+
+#[derive(Clone, Copy)]
+enum GlassShellKind {
+    Alert,
+    AlertWithTitleGap(f32),
+    /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
+    Picker,
+}
+
+impl GlassShellKind {
+    fn title_gap(self, default: f32) -> f32 {
+        match self {
+            Self::AlertWithTitleGap(gap) => gap,
+            Self::Alert | Self::Picker => default,
+        }
+    }
+}
 
 /// `GlassOverlays.kt:19-20` `NativeLightModalDimAmount`/`NativeDarkModalDimAmount`。
 const GLASS_LIGHT_SCRIM_ALPHA: f32 = 0.2;
@@ -69,7 +82,7 @@ const CLASSIC_BODY_BUTTON_GAP_DP: f32 = 24.0;
 /// 桌面窗口可比移动端窄, 两种外壳的面板都不应顶到窗口边缘——经典外壳
 /// 的宽度夹紧和两种外壳的正文高度上限都要留出上下左右的呼吸边距;
 /// 安卓侧没有这个夹紧场景, 数值是本批补的经验值, 未在安卓侧找到对应
-/// 数值。玻璃外壳左右已经有同值的 `GLASS_SIDE_MARGIN_DP`, 这里共用它。
+/// 数值。玻璃外壳还会按安卓包络规则预留额外绘制空间。
 const WINDOW_EDGE_MARGIN_DP: f32 = 16.0;
 /// 经典主题挡板: 仓库既有 `egui::Modal` 默认值(`egui-0.38.0`
 /// `containers/modal.rs::Modal::new` 的 `backdrop_color`)。安卓经典走
@@ -83,6 +96,277 @@ const BODY_MAX_HEIGHT_MIN_DP: f32 = 48.0;
 /// 上一帧"非正文部分高度"写回 `ctx.data` 时的最小变化量, 小于这个差值
 /// 不写回也不 `request_repaint`, 避免每帧因为浮点抖动一直重绘。
 const CHROME_HEIGHT_EPSILON_DP: f32 = 0.5;
+
+/// GlassOverlayContent.kt:133: 双边 2% 包络并加 1dp 抗锯齿余量，
+/// 大于弹簧峰值。先扣视口预算，再按真实面板边界扩展绘制空间。
+pub fn glass_drawing_halo(size: f32) -> f32 {
+    (size.max(0.0) * 0.01 + 1.0).ceil()
+}
+
+pub fn glass_safe_width(viewport: f32, maximum: f32) -> f32 {
+    (viewport - 2.0 * WINDOW_EDGE_MARGIN_DP - 2.0 * glass_drawing_halo(viewport))
+        .clamp(0.0, maximum)
+}
+
+/// 页面接缝提供的主题快照，作用域结束后恢复，避免污染其它页面。
+#[derive(Debug, Clone, Copy)]
+pub struct DialogTheme {
+    pub style: UiStyle,
+    pub dark: bool,
+    pub tier: Option<PipelineTier>,
+}
+
+pub fn current_dialog_theme(ctx: &egui::Context) -> Option<DialogTheme> {
+    ctx.data_mut(|data| data.get_temp(Id::unique("dialog_theme_scope")))
+}
+
+pub fn with_dialog_theme<R>(
+    ctx: &egui::Context,
+    theme: DialogTheme,
+    draw: impl FnOnce() -> R,
+) -> R {
+    let id = Id::unique("dialog_theme_scope");
+    let previous = current_dialog_theme(ctx);
+    ctx.data_mut(|data| data.insert_temp(id, theme));
+    let result = draw();
+    ctx.data_mut(|data| {
+        if let Some(previous) = previous {
+            data.insert_temp(id, previous);
+        } else {
+            data.remove::<DialogTheme>(id);
+        }
+    });
+    result
+}
+
+/// 正文完成编辑后把本帧数据交给动作槽，避免重复借用同一草稿。
+pub fn themed_dialog<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::Alert,
+    )
+}
+
+/// 作息弹窗的标题间距由调用方指定，其余外壳和材质沿用默认入口。
+pub fn themed_dialog_with_title_gap<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    title_gap: f32,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::AlertWithTitleGap(title_gap),
+    )
+}
+
+/// Complete picker overlay. Call instead of wrapping picker content in a Modal/Window.
+/// The calendar supplies its own header; material, scrim, footer and press motion
+/// remain the same as alerts.
+pub fn glass_picker_dialog<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "",
+        body,
+        buttons,
+        GlassShellKind::Picker,
+    )
+}
+
+fn themed_dialog_geometry<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+    kind: GlassShellKind,
+) -> (egui::Response, R) {
+    let value = std::cell::RefCell::new(None);
+    let result = std::cell::RefCell::new(None);
+    let response = dialog_shell_geometry(
+        ctx,
+        scheme,
+        theme.style,
+        theme.dark,
+        theme.tier,
+        &format!("{id:?}"),
+        title,
+        |ui, width| {
+            *value.borrow_mut() = Some(body(ui, width));
+        },
+        |ui, width| {
+            let body = value
+                .borrow_mut()
+                .take()
+                .expect("dialog body precedes actions");
+            *result.borrow_mut() = Some(buttons(ui, width, body));
+        },
+        kind,
+    );
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let id = seen_id(response.layer_id);
+        let first = match data.get_temp::<(u64, u64)>(id) {
+            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame));
+    });
+    (
+        response,
+        result.into_inner().expect("dialog actions rendered"),
+    )
+}
+
+fn seen_id(layer_id: LayerId) -> Id {
+    Id::unique("dialog_shell_seen").with(layer_id)
+}
+
+pub fn dismiss_requested(response: &egui::Response) -> bool {
+    let top = response.ctx.memory(|memory| memory.top_modal_layer());
+    let first_frame = response
+        .ctx
+        .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
+        .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
+    (top.is_none() || top == Some(response.layer_id))
+        && ((!first_frame && response.clicked_elsewhere())
+            || response
+                .ctx
+                .input(|input| input.key_pressed(egui::Key::Escape)))
+}
+
+/// 只在玻璃外壳的动作槽开启；正文内的其它按钮不会使用弹窗动作样式。
+pub fn glass_actions_active(ui: &egui::Ui) -> bool {
+    ui.ctx()
+        .data_mut(|data| data.get_temp::<LayerId>(Id::unique("glass_alert_action_scope")))
+        == Some(ui.layer_id())
+}
+
+fn press_id(layer: LayerId) -> Id {
+    layer.id.with("glass_alert_pressed")
+}
+
+/// 每个启用动作单独参与本帧汇总，拖出后松手也会结束按压。
+pub fn register_action_press(ui: &egui::Ui, response: &egui::Response) {
+    if ui.is_enabled() && response.is_pointer_button_down_on() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(press_id(ui.layer_id()), true));
+    }
+}
+
+/// GlassOverlays.kt 的零延迟弹簧：dampingRatio=.565、stiffness=256。
+/// 使用解析解与绝对时间，帧率变化和中途反向均保持速度连续。
+#[derive(Debug, Clone, Copy)]
+pub struct PanePressMotion {
+    start: f64,
+    position: f32,
+    velocity: f32,
+    target: f32,
+}
+
+impl Default for PanePressMotion {
+    fn default() -> Self {
+        Self {
+            start: 0.0,
+            position: 1.0,
+            velocity: 0.0,
+            target: 1.0,
+        }
+    }
+}
+
+impl PanePressMotion {
+    fn sample(&self, now: f64) -> (f32, f32) {
+        let elapsed = (now - self.start).max(0.0) as f32;
+        let decay = 0.565 * 16.0;
+        let frequency = 16.0 * (1.0_f32 - 0.565_f32.powi(2)).sqrt();
+        let a = self.position - self.target;
+        let b = (self.velocity + decay * a) / frequency;
+        let (sin, cos) = (frequency * elapsed).sin_cos();
+        let envelope = (-decay * elapsed).exp();
+        let displacement = a * cos + b * sin;
+        (
+            self.target + envelope * displacement,
+            envelope * (-decay * displacement + frequency * (-a * sin + b * cos)),
+        )
+    }
+
+    pub fn advance(&mut self, now: f64, pressed: bool) -> f32 {
+        let target = if pressed { 1.0125 } else { 1.0 };
+        if self.target != target {
+            let (position, velocity) = self.sample(now);
+            *self = Self {
+                start: now,
+                position,
+                velocity,
+                target,
+            };
+        }
+        let (position, velocity) = self.sample(now);
+        if (position - self.target).abs() < 0.00001 && velocity.abs() < 0.00001 {
+            self.position = self.target;
+            self.velocity = 0.0;
+            self.start = now;
+            self.target
+        } else {
+            position
+        }
+    }
+}
+
+fn with_glass_actions<R>(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let id = Id::unique("glass_alert_action_scope");
+    let previous = ui.ctx().data_mut(|data| data.get_temp::<LayerId>(id));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(press_id(ui.layer_id()), false));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(id, ui.layer_id()));
+    let result = draw(ui);
+    ui.ctx().data_mut(|data| {
+        if let Some(previous) = previous {
+            data.insert_temp(id, previous);
+        } else {
+            data.remove::<LayerId>(id);
+        }
+    });
+    result
+}
 
 fn chrome_height_id(dialog_id: &str) -> Id {
     Id::unique("dialog_shell_chrome_height").with(dialog_id)
@@ -205,6 +489,7 @@ fn classic_shell(
     scheme: &WakeUpColorScheme,
     dialog_id: &str,
     title: &str,
+    title_gap: f32,
     body: impl FnOnce(&mut egui::Ui, f32),
     buttons: impl FnOnce(&mut egui::Ui, f32),
 ) -> egui::Response {
@@ -231,7 +516,7 @@ fn classic_shell(
                     let mut title_format = text_format(TypeToken::HeadlineSmall);
                     title_format.color = scheme.on_surface;
                     styled_label(ui, title, title_format);
-                    ui.add_space(CLASSIC_TITLE_BOTTOM_DP);
+                    ui.add_space(title_gap);
                     let scroll_out = ScrollArea::vertical()
                         .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
                         .auto_shrink([false, true])
@@ -289,6 +574,62 @@ fn glass_backdrop_layers(
     layers
 }
 
+/// The common capture skips direct callbacks. The unified material entry can
+/// return Vec(callback, rim), so recursively remove callbacks before capturing
+/// a dialog or slider over another glass control. Keep its ordinary rim/content.
+pub(crate) fn glass_backdrop_shapes(
+    ctx: &egui::Context,
+    layers: &[LayerId],
+    origin: egui::Pos2,
+) -> Vec<egui::epaint::ClippedShape> {
+    fn content(shape: egui::Shape) -> Option<egui::Shape> {
+        match shape {
+            egui::Shape::Callback(_) | egui::Shape::Noop => None,
+            egui::Shape::Vec(shapes) => {
+                let children: Vec<_> = shapes.into_iter().filter_map(content).collect();
+                (!children.is_empty()).then_some(egui::Shape::Vec(children))
+            }
+            shape => Some(shape),
+        }
+    }
+    scene_capture_shapes(ctx, layers, origin)
+        .into_iter()
+        .filter_map(|mut entry| {
+            entry.shape = content(entry.shape)?;
+            Some(entry)
+        })
+        .collect()
+}
+
+/// The callback owns its uniforms, so egui's layer transform cannot update
+/// them. Build it in the final screen rectangle and only undo the transform
+/// on its outer shape before inserting it into the transformed panel layer.
+fn glass_material_executor(
+    ctx: &egui::Context,
+    theme: &ThemeResolution,
+    tier: Option<PipelineTier>,
+    rect: egui::Rect,
+    transform: egui::emath::TSTransform,
+    mut scene: Vec<egui::epaint::ClippedShape>,
+) -> Option<SeatFrameExecutor> {
+    let visual_rect = transform * rect;
+    for entry in &mut scene {
+        entry.clip_rect = entry.clip_rect.translate(-visual_rect.min.to_vec2());
+        entry.shape.translate(-visual_rect.min.to_vec2());
+    }
+    SeatFrameExecutor::for_component(
+        ctx.clone(),
+        visual_rect,
+        theme,
+        tier,
+        Backdrop::Host,
+        glass_alert_component(),
+        [GLASS_CORNER_RADIUS_DP * transform.scaling; 4],
+        false,
+        scene,
+    )
+}
+
 fn glass_shell(
     ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
@@ -299,16 +640,33 @@ fn glass_shell(
     dark: bool,
     glass_tier: Option<PipelineTier>,
     scrim_layer: LayerId,
+    kind: GlassShellKind,
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
-    let outer_width = (viewport_width - 2.0 * GLASS_SIDE_MARGIN_DP).clamp(0.0, GLASS_MAX_WIDTH_DP);
-    let content_width = (outer_width - 2.0 * GLASS_CONTENT_PAD_LEFT_RIGHT as f32).max(0.0);
+    let (maximum, content_margin) = match kind {
+        GlassShellKind::Alert | GlassShellKind::AlertWithTitleGap(_) => (
+            GLASS_MAX_WIDTH_DP,
+            Margin {
+                left: GLASS_CONTENT_PAD_LEFT_RIGHT,
+                right: GLASS_CONTENT_PAD_LEFT_RIGHT,
+                top: GLASS_CONTENT_PAD_TOP,
+                bottom: GLASS_CONTENT_PAD_BOTTOM,
+            },
+        ),
+        GlassShellKind::Picker => (360.0, Margin::ZERO),
+    };
+    let outer_width = glass_safe_width(viewport_width, maximum);
+    let content_width =
+        (outer_width - f32::from(content_margin.left + content_margin.right)).max(0.0);
     let button_width = (outer_width - 2.0 * GLASS_BUTTON_PAD as f32).max(0.0);
-    let body_max_height = body_max_height(ctx, dialog_id);
+    let body_max_height = (body_max_height(ctx, dialog_id)
+        - 2.0 * glass_drawing_halo(ctx.viewport_rect().height()))
+    .max(0.0);
     let mut body_shown_height = 0.0_f32;
     let mut panel_height = 0.0_f32;
     let panel_id = Id::unique("dialog_shell_panel").with(dialog_id);
     let panel_layer = LayerId::new(Order::Foreground, panel_id);
+    ctx.memory_mut(|memory| memory.set_modal_layer(panel_layer));
     // Theme.kt:576-599 对位供给(本函数只服务玻璃主题, ui_style 恒为
     // LiquidGlass); glass_tier=None 或材质档不可用时 resolve_component
     // 回 None, 面板保持 surface_container_high 不透明底, 外观不变。
@@ -318,6 +676,15 @@ fn glass_shell(
         ui_style: CoreUiStyle::LiquidGlass,
     };
     let material = resolve_component(&theme, glass_tier, Backdrop::Host, glass_alert_component());
+    // Snapshot before body/footer: a nested picker may paint other foreground
+    // layers while the body is evaluated. They are above this pane.
+    let scene = if material.is_some() {
+        let layers = glass_backdrop_layers(ctx, scrim_layer, panel_layer);
+        glass_backdrop_shapes(ctx, &layers, egui::Pos2::ZERO)
+    } else {
+        Vec::new()
+    };
+    let mut material_slot = None;
     let fill = if material.is_some() {
         Color32::TRANSPARENT
     } else {
@@ -329,6 +696,11 @@ fn glass_shell(
         .show(ctx, |ui| {
             // 占位先录, 面板外框矩形确定后再 `set` 填入, 保证材质画在
             // 正文/按钮(之后录的图形)下面。
+            let halo = egui::vec2(
+                glass_drawing_halo(outer_width),
+                glass_drawing_halo(ctx.viewport_rect().height()),
+            );
+            ui.set_clip_rect(ui.clip_rect().expand2(halo).intersect(ctx.viewport_rect()));
             let material_idx = ui.painter().add(egui::Shape::Noop);
             let panel_response = Frame::new()
                 .fill(fill)
@@ -336,77 +708,78 @@ fn glass_shell(
                 .show(ui, |ui| {
                     ui.set_width(outer_width);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    Frame::new()
-                        .inner_margin(Margin {
-                            left: GLASS_CONTENT_PAD_LEFT_RIGHT,
-                            right: GLASS_CONTENT_PAD_LEFT_RIGHT,
-                            top: GLASS_CONTENT_PAD_TOP,
-                            bottom: GLASS_CONTENT_PAD_BOTTOM,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(content_width);
-                            ui.spacing_mut().item_spacing.y = 0.0;
+                    Frame::new().inner_margin(content_margin).show(ui, |ui| {
+                        ui.set_width(content_width);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if !matches!(kind, GlassShellKind::Picker) {
                             glass_title_label(ui, title, scheme.on_surface);
-                            ui.add_space(GLASS_TITLE_BODY_GAP_DP);
-                            let scroll_out = ScrollArea::vertical()
-                                .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
-                                .auto_shrink([false, true])
-                                .max_height(body_max_height)
-                                .min_scrolled_height(body_max_height)
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    body(ui, content_width);
-                                });
-                            body_shown_height = scroll_out.inner_rect.height();
-                        });
+                            ui.add_space(kind.title_gap(GLASS_TITLE_BODY_GAP_DP));
+                        }
+                        let scroll_out = ScrollArea::vertical()
+                            .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
+                            .auto_shrink([false, true])
+                            .max_height(body_max_height)
+                            .min_scrolled_height(body_max_height)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                body(ui, content_width);
+                            });
+                        body_shown_height = scroll_out.inner_rect.height();
+                    });
                     Frame::new()
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
                             ui.set_width(button_width);
-                            buttons(ui, button_width);
+                            let actions_max_height =
+                                (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
+                            ScrollArea::vertical()
+                                .id_salt(panel_id.with("actions_scroll"))
+                                .max_height(actions_max_height)
+                                .min_scrolled_height(actions_max_height)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    with_glass_actions(ui, |ui| buttons(ui, button_width))
+                                });
                         });
                 });
             panel_height = panel_response.response.rect.height();
             let outer_rect = panel_response.response.rect;
-            if material.is_some() {
-                let rect_ok =
-                    outer_rect.is_finite() && outer_rect.width() > 0.0 && outer_rect.height() > 0.0;
-                // 第一帧(尺寸测量帧, 外框宽/高为 0 或不是有限值)不加回调。
-                if rect_ok {
-                    match glass_tier {
-                        Some(tier @ (PipelineTier::Full | PipelineTier::BlurVibrancy)) => {
-                            let capture_layers =
-                                glass_backdrop_layers(ui.ctx(), scrim_layer, panel_layer);
-                            let scene =
-                                scene_capture_shapes(ui.ctx(), &capture_layers, outer_rect.min);
-                            let executor = SeatFrameExecutor::for_component(
-                                ui.ctx().clone(),
-                                outer_rect,
-                                &theme,
-                                Some(tier),
-                                Backdrop::Host,
-                                glass_alert_component(),
-                                [GLASS_CORNER_RADIUS_DP; 4],
-                                false,
-                                scene,
-                            );
-                            if let Some(executor) = executor {
-                                ui.painter().set(
-                                    material_idx,
-                                    egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(
-                                        outer_rect, executor,
-                                    )),
-                                );
-                            }
-                        }
-                        Some(PipelineTier::TintOnly) | None => {}
-                    }
-                }
-            }
+            material_slot = Some((ui.painter().clone(), material_idx, outer_rect));
             panel_response.response
         })
         .response;
     store_chrome_height(ctx, dialog_id, panel_height, body_shown_height);
+    let now = ctx.input(|input| input.time);
+    let motion_id = panel_id.with("press_motion");
+    let mut motion = ctx
+        .data_mut(|data| data.get_temp::<PanePressMotion>(motion_id))
+        .unwrap_or_default();
+    let pressed = ctx
+        .data_mut(|data| data.get_temp::<bool>(press_id(panel_layer)))
+        .unwrap_or(false);
+    let scale = motion.advance(now, pressed);
+    ctx.data_mut(|data| data.insert_temp(motion_id, motion));
+    let transform =
+        egui::emath::TSTransform::new(response.rect.center().to_vec2() * (1.0 - scale), scale);
+    let material_shape = material_slot.and_then(|(painter, slot, rect)| {
+        let executor = glass_material_executor(
+            ctx,
+            &theme,
+            glass_tier.filter(|_| material.is_some()),
+            rect,
+            transform,
+            scene,
+        )?;
+        Some((painter, slot, executor.into_shape()))
+    });
+    if let Some((painter, slot, mut shape)) = material_shape {
+        shape.transform(transform.inverse());
+        painter.set(slot, shape);
+    }
+    ctx.set_transform_layer(panel_layer, transform);
+    if (scale - motion.target).abs() > 0.00001 || motion.sample(now).1.abs() > 0.00001 {
+        ctx.request_repaint();
+    }
     response
 }
 
@@ -425,6 +798,32 @@ pub fn dialog_shell(
     title: &str,
     body: impl FnOnce(&mut egui::Ui, f32),
     buttons: impl FnOnce(&mut egui::Ui, f32),
+) -> egui::Response {
+    dialog_shell_geometry(
+        ctx,
+        scheme,
+        ui_style,
+        dark,
+        glass_tier,
+        dialog_id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::Alert,
+    )
+}
+
+fn dialog_shell_geometry(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+    dark: bool,
+    glass_tier: Option<PipelineTier>,
+    dialog_id: &str,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32),
+    buttons: impl FnOnce(&mut egui::Ui, f32),
+    kind: GlassShellKind,
 ) -> egui::Response {
     let viewport = ctx.viewport_rect();
     let scrim_id = Id::unique("dialog_shell_scrim").with(dialog_id);
@@ -449,8 +848,17 @@ pub fn dialog_shell(
             dark,
             glass_tier,
             scrim_layer,
+            kind,
         ),
-        UiStyle::Classic => classic_shell(ctx, scheme, dialog_id, title, body, buttons),
+        UiStyle::Classic => classic_shell(
+            ctx,
+            scheme,
+            dialog_id,
+            title,
+            kind.title_gap(CLASSIC_TITLE_BOTTOM_DP),
+            body,
+            buttons,
+        ),
     };
     // egui 在 Area 被按下/拖拽时会把它提到同 `Order` 内的最上层
     // (egui-0.38.1 `containers/area.rs:611-615`)——挡板和面板是两个同为
@@ -465,6 +873,199 @@ pub fn dialog_shell(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn opening_release_is_ignored_but_later_outside_click_dismisses_and_reopen_resets() {
+        for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+            let ctx = app_ctx();
+            let outside = egui::pos2(2.0, 2.0);
+            let frame = |time: f64, pressed: Option<bool>, visible: bool| {
+                let mut raw = base_input(600.0, 960.0);
+                raw.time = Some(time);
+                if let Some(pressed) = pressed {
+                    raw.events = vec![
+                        Event::PointerMoved(outside),
+                        Event::PointerButton {
+                            pos: outside,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::default(),
+                        },
+                    ];
+                }
+                let mut dismissal = None;
+                let mut output = ctx.run_ui(raw, |ui| {
+                    if !visible {
+                        return;
+                    }
+                    let (response, ()) = themed_dialog(
+                        ui.ctx(),
+                        &scheme(),
+                        DialogTheme {
+                            style,
+                            dark: false,
+                            tier: None,
+                        },
+                        Id::unique("opening_release_contract"),
+                        "title",
+                        |ui, _| {
+                            ui.label("body");
+                        },
+                        |ui, _, ()| {
+                            let _ = ui.button("confirm");
+                        },
+                    );
+                    let dismiss = dismiss_requested(&response);
+                    // 查询关闭状态不消费首帧记录，同帧多次查询结果一致。
+                    assert_eq!(dismiss_requested(&response), dismiss);
+                    dismissal = Some((response.clicked_elsewhere(), dismiss));
+                });
+                output.textures_delta.clear();
+                dismissal
+            };
+
+            assert_eq!(frame(0.05, Some(true), false), None);
+            assert_eq!(frame(0.10, Some(false), true), Some((true, false)));
+            assert_eq!(frame(0.15, None, true), Some((false, false)));
+            assert_eq!(frame(0.20, None, true), Some((false, false)));
+            assert_eq!(frame(0.25, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.30, Some(false), true), Some((true, true)));
+            assert_eq!(frame(0.35, None, false), None);
+            assert_eq!(frame(0.40, Some(true), false), None);
+            assert_eq!(frame(0.45, Some(false), true), Some((true, false)));
+        }
+    }
+
+    #[test]
+    fn g113_nested_material_callbacks_are_excluded_but_front_rims_remain() {
+        let ctx = app_ctx();
+        let mut output = ctx.run_ui(base_input(900.0, 700.0), |ui| {
+            let painter = ui.ctx().layer_painter(LayerId::background());
+            let rect = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(30.0, 30.0));
+            let callback = Shape::Callback(egui::PaintCallback {
+                rect,
+                callback: std::sync::Arc::new(()),
+            });
+            painter.add(Shape::Vec(vec![
+                Shape::Vec(vec![callback]),
+                Shape::rect_filled(rect, 0.0, Color32::RED),
+            ]));
+            let snapshot =
+                glass_backdrop_shapes(ui.ctx(), &[LayerId::background()], egui::Pos2::ZERO);
+            // A child overlay painted later must not enter the retained snapshot.
+            painter.rect_filled(rect, 0.0, Color32::BLUE);
+            fn inspect(shape: &Shape, red: &mut usize) {
+                match shape {
+                    Shape::Callback(_) => panic!("recursive callback entered the backdrop"),
+                    Shape::Vec(children) => {
+                        for child in children {
+                            inspect(child, red);
+                        }
+                    }
+                    Shape::Rect(rect) if rect.fill == Color32::RED => *red += 1,
+                    Shape::Rect(rect) if rect.fill == Color32::BLUE => {
+                        panic!("later child entered the snapshot");
+                    }
+                    _ => {}
+                }
+            }
+            let mut red = 0;
+            for entry in &snapshot {
+                inspect(&entry.shape, &mut red);
+            }
+            assert_eq!(red, 1);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn g113_material_uses_scaled_screen_rect_and_stationary_backdrop() {
+        let ctx = app_ctx();
+        let theme = ThemeResolution {
+            scheme: scheme(),
+            dark: false,
+            ui_style: CoreUiStyle::LiquidGlass,
+        };
+        let rect = egui::Rect::from_min_size(egui::pos2(80.0, 100.0), egui::vec2(320.0, 260.0));
+        let marker = egui::Rect::from_min_size(egui::pos2(160.0, 160.0), egui::vec2(20.0, 20.0));
+        for scale in [1.0, 1.008, 1.0125] {
+            let transform =
+                egui::emath::TSTransform::new(rect.center().to_vec2() * (1.0 - scale), scale);
+            let visual = transform * rect;
+            let executor = glass_material_executor(
+                &ctx,
+                &theme,
+                Some(PipelineTier::BlurVibrancy),
+                rect,
+                transform,
+                vec![egui::epaint::ClippedShape::new(
+                    egui::Rect::EVERYTHING,
+                    Shape::rect_filled(marker, 0.0, Color32::RED),
+                )],
+            )
+            .unwrap();
+            assert_eq!(executor.rect_dp, visual);
+            let Shape::Rect(backdrop) = &executor.scene[0].shape else {
+                panic!("backdrop marker must be retained");
+            };
+            assert_eq!(backdrop.rect, marker.translate(-visual.min.to_vec2()));
+            let mut shape = executor.into_shape();
+            shape.transform(transform.inverse());
+            // end_pass applies the panel layer transform after UI painting.
+            shape.transform(transform);
+            let Shape::Callback(callback) = shape else {
+                panic!("BlurVibrancy must use the shared GPU entry");
+            };
+            assert!((callback.rect.min - visual.min).length() < 0.001);
+            assert!((callback.rect.max - visual.max).length() < 0.001);
+        }
+    }
+
+    #[test]
+    fn g096_action_scope_excludes_body_and_restores_parent_theme() {
+        let ctx = app_ctx();
+        let mut output = ctx.run_ui(base_input(900.0, 700.0), |ui| {
+            assert!(!glass_actions_active(ui));
+            dialog_shell(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::LiquidGlass,
+                false,
+                None,
+                "action_scope_contract",
+                "title",
+                |ui, _| assert!(!glass_actions_active(ui)),
+                |ui, _| assert!(glass_actions_active(ui)),
+            );
+            assert!(!glass_actions_active(ui));
+            assert!(current_dialog_theme(ui.ctx()).is_none());
+            with_dialog_theme(
+                ui.ctx(),
+                DialogTheme {
+                    style: UiStyle::LiquidGlass,
+                    dark: true,
+                    tier: None,
+                },
+                || {
+                    assert!(current_dialog_theme(ui.ctx()).unwrap().dark);
+                    with_dialog_theme(
+                        ui.ctx(),
+                        DialogTheme {
+                            style: UiStyle::Classic,
+                            dark: false,
+                            tier: None,
+                        },
+                        || {
+                            assert!(!current_dialog_theme(ui.ctx()).unwrap().dark);
+                        },
+                    );
+                    assert!(current_dialog_theme(ui.ctx()).unwrap().dark);
+                },
+            );
+            assert!(current_dialog_theme(ui.ctx()).is_none());
+        });
+        output.textures_delta.clear();
+    }
 
     fn scheme() -> WakeUpColorScheme {
         crate::theme::palette::light_scheme()
@@ -902,6 +1503,51 @@ mod tests {
         panel_and_button_stay_within_viewport(UiStyle::LiquidGlass);
     }
 
+    #[test]
+    fn glass_tall_actions_are_fully_visible_after_layout_settles() {
+        let ctx = app_ctx();
+        let mut panel = None;
+        let mut action_block = None;
+        for frame in 0..4 {
+            let mut raw = base_input(600.0, 960.0);
+            raw.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(raw, |ui| {
+                let (response, ()) = themed_dialog(
+                    ui.ctx(),
+                    &scheme(),
+                    DialogTheme {
+                        style: UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    Id::unique("tall_actions_contract"),
+                    "title",
+                    |ui, width| {
+                        let _ = ui.allocate_exact_size(egui::vec2(width, 400.0), Sense::hover());
+                    },
+                    |ui, width, ()| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(width, 220.0), Sense::hover());
+                        action_block = Some((rect, ui.clip_rect()));
+                    },
+                );
+                panel = Some(response.rect);
+            });
+            output.textures_delta.clear();
+        }
+        let (rect, clip) = action_block.expect("actions must be laid out");
+        assert_eq!(rect.height(), 220.0);
+        assert!(
+            clip.contains_rect(rect),
+            "the complete action block {rect:?} must fit inside its clip {clip:?}"
+        );
+        let panel = panel.expect("panel must be laid out");
+        assert!(
+            panel.bottom() <= 960.0,
+            "the panel {panel:?} must stay above the viewport bottom"
+        );
+    }
+
     /// 正文只有一行时, 面板高度不应被 `max_height`/`min_scrolled_height`
     /// 撑到上限——矮内容要包裹内容, 不是总顶到上限。
     #[test]
@@ -1074,6 +1720,31 @@ mod tests {
             ));
         });
         out.textures_delta.clear();
+        // 公共材质入口返回包含光学回调和前缘的组合，展开后继续核对
+        // 原有的回调数量、次序和矩形，保留所有既有断言。
+        fn flatten(
+            shape: Shape,
+            clip_rect: egui::Rect,
+            shapes: &mut Vec<egui::epaint::ClippedShape>,
+        ) {
+            match shape {
+                Shape::Vec(children) => {
+                    for child in children {
+                        flatten(child, clip_rect, shapes);
+                    }
+                }
+                shape => shapes.push(egui::epaint::ClippedShape {
+                    clip_rect,
+                    shape,
+                    transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+                }),
+            }
+        }
+        let mut shapes = Vec::new();
+        for clipped in std::mem::take(&mut out.shapes) {
+            flatten(clipped.shape, clipped.clip_rect, &mut shapes);
+        }
+        out.shapes = shapes;
         (out, response.expect("应返回 Response"))
     }
 

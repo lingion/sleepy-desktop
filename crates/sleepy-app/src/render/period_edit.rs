@@ -11,15 +11,15 @@
 //! C09g 第 3 步接线完: 节次编辑(手动/自动两 Tab)、保存前预览
 //! (`screens::manage::periods::{preview_scope_course_ids}` +
 //! `sleepy_core::time_table::preview_period_table_change`)、删除三处的纯
-//! 绘制/状态面在本文件; 仓库写入与弹窗 Modal 包裹留给 `route_seam::period_edit`
+//! 绘制/状态面与完整弹窗外壳在本文件; 仓库写入留给 `route_seam::period_edit`
 //! (main.rs 新增的 period_edit_* 方法持有 repo 访问权)。
 //!
 //! 分享(`PeriodTableShareSheet`, v1.0.56 T11)依赖平台级分享能力, 桌面尚无对应
 //! 通道, 本批只保留 [`PeriodEditAction::Share`] 动作出口, 不绘制底部弹窗内容。
 //!
 //! C09g 第 4 步接线完: 复制(列表 `Copy(id)` 图标 + 本页复制图标共用本文件的
-//! [`draw_period_copy_dialog`], 两处弹窗各自的 egui::Modal 包裹在
-//! route_seam 侧); 命名撞名判定复用既有 [`check_period_copy_name`], 但本页
+//! [`show_period_copy_dialog`], 两处复用同一套主题外壳); 命名撞名判定
+//! 复用既有 [`check_period_copy_name`], 但本页
 //! 门槛比安卓更严格(用户拍板): 去首尾空白后为空也不可点确认, 不止撞名。
 
 use egui::Color32;
@@ -38,8 +38,7 @@ use crate::render::strings::resolve_string;
 use crate::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
 use crate::screens::manage::periods::{
     check_period_copy_name, period_back_decision, period_delete_dialog, period_preview_display,
-    prepare_period_save, PeriodBackDecision, PeriodCopyCheck, PeriodDeleteDialog,
-    PeriodPreviewDisplay, PeriodPreviewPending,
+    prepare_period_save, PeriodBackDecision, PeriodCopyCheck, PeriodPreviewPending,
 };
 use crate::screens::mine::settings::layout::SettingsStyle;
 use crate::theme::fonts::bold_family;
@@ -530,128 +529,182 @@ pub fn draw_period_edit_page(
     actions
 }
 
-/// 保存预览弹窗绘制(:366-436); 展示面沿用既有 [`period_preview_display`]。
-/// 调用方(route_seam::period_edit)负责套 `egui::Modal` 遮罩/居中/宽度限制,
-/// 本函数只画弹窗内容与确认/取消两个按钮, 不关心外层承载。
-pub fn draw_period_preview_dialog(
-    ui: &mut egui::Ui,
+/// 返回决策绘制前置消费(:156-165); 纯函数沿用既有 [`period_back_decision`],
+/// 本函数只是把动作面接到 [`PeriodEditAction::Back`]。
+pub fn period_back_action(unsaved_new: bool, has_discard_pending: bool) -> PeriodBackDecision {
+    period_back_decision(unsaved_new, has_discard_pending)
+}
+
+/// 两种主题共用的完整作息弹窗，包含遮罩、标题、正文和动作槽。
+fn period_alert(
+    ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    title_key: &str,
+    title_gap: f32,
+    body: impl FnOnce(&mut egui::Ui) -> bool,
+    confirm_key: &str,
+    destructive: bool,
+    confirm: PeriodEditAction,
+    cancel: PeriodEditAction,
+) -> Option<PeriodEditAction> {
+    use crate::render::dialog_actions::{
+        show_dialog_actions_enabled, DialogActionChoice, DialogActionSpec,
+    };
+    let (response, action) = crate::render::dialog_shell::themed_dialog_with_title_gap(
+        ctx,
+        scheme,
+        theme,
+        id,
+        &resolve_string(title_key),
+        title_gap,
+        |ui, _| body(ui),
+        |ui, width, enabled| {
+            show_dialog_actions_enabled(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&resolve_string("cancel")),
+                    third: None,
+                    confirm: &resolve_string(confirm_key),
+                    destructive,
+                    third_destructive: false,
+                },
+                width,
+                enabled,
+            )
+            .map(|choice| match choice {
+                DialogActionChoice::Confirm => confirm,
+                DialogActionChoice::Dismiss | DialogActionChoice::Third => cancel.clone(),
+            })
+        },
+    );
+    action.or_else(|| crate::render::dialog_shell::dismiss_requested(&response).then_some(cancel))
+}
+
+pub fn show_period_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
     bound_count: usize,
     preview: &PeriodTablePreview,
 ) -> Option<PeriodEditAction> {
-    let display: PeriodPreviewDisplay = period_preview_display(bound_count, preview);
-    let mut action = None;
-    egui::Frame::new().show(ui, |ui| {
-        show_period_preview(ui, scheme, &display);
-        ui.horizontal(|ui| {
-            if ui
-                .button(resolve_string("period_table_preview_confirm"))
-                .clicked()
-            {
-                action = Some(PeriodEditAction::ConfirmSave);
-            }
-            if ui.button(resolve_string("cancel")).clicked() {
-                action = Some(PeriodEditAction::CancelSave);
-            }
-        });
-    });
-    action
+    let display = period_preview_display(bound_count, preview);
+    period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_save_preview_title",
+        8.0,
+        |ui| {
+            let body_scheme = WakeUpColorScheme {
+                on_surface: scheme.on_surface_variant,
+                ..*scheme
+            };
+            show_period_preview(ui, &body_scheme, &display);
+            true
+        },
+        "period_table_preview_confirm",
+        false,
+        PeriodEditAction::ConfirmSave,
+        PeriodEditAction::CancelSave,
+    )
 }
 
-/// 删除确认弹窗绘制(:439-478); 展示面沿用既有 [`period_delete_dialog`]。
-/// 承载同上, 调用方负责 Modal 包裹。
-pub fn draw_period_delete_dialog(
-    ui: &mut egui::Ui,
+pub fn show_period_delete_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
     source: &PeriodTable,
-    tables: &[sleepy_core::model::TimeTable],
+    tables: &[TimeTable],
     unsaved_new: bool,
 ) -> Option<PeriodEditAction> {
-    let dialog: Option<PeriodDeleteDialog> = period_delete_dialog(source, tables, unsaved_new);
-    let dialog = dialog?;
-    let mut action = None;
-    egui::Frame::new().show(ui, |ui| {
-        ui.label(&dialog.body);
-        if let Some(hint) = &dialog.bound_hint {
-            ui.label(hint);
-        }
-        ui.horizontal(|ui| {
-            if ui.button(resolve_string("delete")).clicked() {
-                action = Some(PeriodEditAction::ConfirmDelete);
+    let dialog = period_delete_dialog(source, tables, unsaved_new)?;
+    period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_delete_confirm",
+        8.0,
+        |ui| {
+            crate::render::dialog_shell::dialog_body_label(
+                ui,
+                theme.style,
+                &dialog.body,
+                scheme.on_surface_variant,
+            );
+            if let Some(hint) = &dialog.bound_hint {
+                ui.add_space(8.0);
+                crate::render::dialog_shell::dialog_body_label(
+                    ui,
+                    theme.style,
+                    hint,
+                    scheme.on_surface_variant,
+                );
             }
-            if ui.button(resolve_string("cancel")).clicked() {
-                action = Some(PeriodEditAction::CancelDelete);
-            }
-        });
-    });
-    action
+            true
+        },
+        "delete",
+        true,
+        PeriodEditAction::ConfirmDelete,
+        PeriodEditAction::CancelDelete,
+    )
 }
 
-/// 复制命名弹窗绘制(CopyNameDialog 对位, 编辑页 :488-513 / 列表页
-/// PeriodTablesScreen.kt:228-250, 两处共用本函数, 调用方负责套
-/// `egui::Modal` 遮罩/居中/宽度限制)。撞名校验复用既有
-/// [`check_period_copy_name`]; 本页门槛比安卓更严格(用户拍板):
-/// 去首尾空白后为空也不可点确认, 不止撞名——撞名才显示提示文案,
-/// 空白不额外提示(静默禁用)。落库前的"再查一次"在
-/// `screens::manage::periods::confirm_period_copy` 里, 不在绘制层重复。
-pub fn draw_period_copy_dialog(
-    ui: &mut egui::Ui,
+pub fn show_period_copy_dialog(
+    ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
     name: &mut String,
     source: &PeriodTable,
     tables: &[TimeTable],
     periods: &[PeriodTable],
 ) -> Option<PeriodEditAction> {
-    let mut action = None;
-    egui::Frame::new().show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 12.0;
-            styled_label(
-                ui,
-                &resolve_string("period_table_copy_dialog_title"),
-                TypeToken::TitleMedium,
-                scheme.on_surface,
-            );
+    period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_copy_dialog_title",
+        20.0,
+        |ui| {
             let candidate = sleepy_core::format::kotlin_trim(name).to_string();
-            let blank = sleepy_core::format::kotlin_is_blank(&candidate);
-            let taken = !blank
+            let taken = !sleepy_core::format::kotlin_is_blank(&candidate)
                 && matches!(
                     check_period_copy_name(&candidate, tables, periods, source),
                     PeriodCopyCheck::NameTaken
                 );
-            let name_label = resolve_string("period_table_name_label");
-            let taken_text = resolve_string("period_table_name_taken");
+            let label = resolve_string("period_table_name_label");
+            let error = resolve_string("period_table_name_taken");
             filled_text_field(
                 ui,
                 scheme,
                 name,
                 FilledTextFieldOptions {
-                    label: Some(&name_label),
+                    label: Some(&label),
                     error: taken,
-                    supporting_text: if taken { Some(&taken_text) } else { None },
+                    supporting_text: taken.then_some(error.as_str()),
                     ..Default::default()
                 },
             );
-            ui.horizontal(|ui| {
-                let enabled = !blank && !taken;
-                if ui
-                    .add_enabled(enabled, egui::Button::new(resolve_string("ok")))
-                    .clicked()
-                {
-                    action = Some(PeriodEditAction::ConfirmCopy);
-                }
-                if ui.button(resolve_string("cancel")).clicked() {
-                    action = Some(PeriodEditAction::CancelCopy);
-                }
-            });
-        });
-    });
-    action
-}
-
-/// 返回决策绘制前置消费(:156-165); 纯函数沿用既有 [`period_back_decision`],
-/// 本函数只是把动作面接到 [`PeriodEditAction::Back`]。
-pub fn period_back_action(unsaved_new: bool, has_discard_pending: bool) -> PeriodBackDecision {
-    period_back_decision(unsaved_new, has_discard_pending)
+            let candidate = sleepy_core::format::kotlin_trim(name);
+            !sleepy_core::format::kotlin_is_blank(candidate)
+                && !matches!(
+                    check_period_copy_name(candidate, tables, periods, source),
+                    PeriodCopyCheck::NameTaken
+                )
+        },
+        "ok",
+        false,
+        PeriodEditAction::ConfirmCopy,
+        PeriodEditAction::CancelCopy,
+    )
 }
 
 /// 保存按钮点击的前半段(:299-317): 校验失败只回填错误文案; 通过则产出待存行

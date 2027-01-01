@@ -13,7 +13,6 @@ use crate::screens::edit::course_editor::CourseEditor;
 use crate::screens::edit::meeting_block::MeetingBlockDraft;
 use crate::screens::edit::save_dialogs::Question;
 use crate::theme::course_color::android_parse_color;
-use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::palette::color_from_argb;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
@@ -88,6 +87,49 @@ pub fn show_save_dialog(
     scheme: &WakeUpColorScheme,
     q: &Question,
 ) -> Option<CourseEditAction> {
+    if let Some(theme) = crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+    {
+        let (response, answer) = crate::render::dialog_shell::themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique("course_edit_save_dialog"),
+            &q.title,
+            |ui, _| {
+                crate::render::dialog_shell::glass_body_label(
+                    ui,
+                    &q.message,
+                    scheme.on_surface_variant,
+                );
+            },
+            |ui, width, ()| {
+                let dismiss = resolve_string("conflict_detail_go_back");
+                let confirm = q.choices.first().map(String::as_str).unwrap_or_default();
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&dismiss),
+                        third: q.choices.get(1).map(String::as_str),
+                        confirm,
+                        destructive: q.destructive,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+                .map(|choice| match choice {
+                    DialogActionChoice::Dismiss => CourseEditAction::DialogAnswer(None),
+                    DialogActionChoice::Third => CourseEditAction::DialogAnswer(Some(1)),
+                    DialogActionChoice::Confirm => CourseEditAction::DialogAnswer(Some(0)),
+                })
+            },
+        );
+        return answer.or_else(|| {
+            crate::render::dialog_shell::dismiss_requested(&response)
+                .then_some(CourseEditAction::DialogAnswer(None))
+        });
+    }
     let mut answer = None;
     let should_close = course_edit_modal(
         ui,
@@ -125,7 +167,6 @@ pub fn show_save_dialog(
                     DialogActionChoice::Confirm => CourseEditAction::DialogAnswer(Some(0)),
                 });
             }
-            ui.add_space(24.0);
         },
     );
     if should_close && answer.is_none() {
@@ -138,6 +179,38 @@ pub fn show_save_dialog(
 /// `occurrence_save_error_title`, 正文是错误文字, 只有一个确定键, 点外部
 /// 或确定都清空错误(由调用点据返回值清空 `editor.save_error`)。
 pub fn show_save_error_dialog(ui: &mut Ui, scheme: &WakeUpColorScheme, message: &str) -> bool {
+    if let Some(theme) = editor_glass_theme(ui, false) {
+        let (response, confirmed) = crate::render::dialog_shell::themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique("course_edit_save_error_dialog"),
+            &resolve_string("occurrence_save_error_title"),
+            |ui, _| {
+                crate::render::dialog_shell::glass_body_label(
+                    ui,
+                    message,
+                    scheme.on_surface_variant,
+                )
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: None,
+                        third: None,
+                        confirm: &resolve_string("ok"),
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+                .is_some()
+            },
+        );
+        return confirmed || crate::render::dialog_shell::dismiss_requested(&response);
+    }
     let mut confirmed = false;
     let should_close = course_edit_modal(
         ui,
@@ -169,7 +242,6 @@ pub fn show_save_error_dialog(ui: &mut Ui, scheme: &WakeUpColorScheme, message: 
             if show_dialog_actions(ui, scheme, &spec, content_width).is_some() {
                 confirmed = true;
             }
-            ui.add_space(24.0);
         },
     );
     should_close || confirmed
@@ -182,58 +254,55 @@ pub enum DeleteTableAnswer {
     None,
 }
 
-/// DialogActionButtons 色块按钮(本文件内复用, block_button.kt 对照):
-/// 固定高 regularHeight(48)、圆角 Large, 文字色随 content 传入。
-fn dialog_action_button(
-    ui: &mut Ui,
-    label: &str,
-    container: egui::Color32,
-    content: egui::Color32,
-) -> bool {
-    ui.add(
-        egui::Button::new(egui::RichText::new(label).color(content))
-            .fill(container)
-            .corner_radius(corner_radius(ShapeToken::Large))
-            .min_size(egui::vec2(0.0, REGULAR_BUTTON_HEIGHT_DP)),
-    )
-    .clicked()
-}
-
 pub fn show_delete_table_confirm(
     ui: &mut Ui,
     scheme: &WakeUpColorScheme,
     message: &str,
 ) -> DeleteTableAnswer {
-    let mut answer = DeleteTableAnswer::None;
-    egui::Window::new(resolve_string("edit_table_delete_confirm"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .show(ui.ctx(), |ui| {
-            ui.colored_label(scheme.on_surface_variant, message);
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                // DialogActionButtons 横排顺序: dismiss(取消)在前, confirm 在后;
-                // destructive=true → confirm 键 errorContainer/on_error_container。
-                if dialog_action_button(
-                    ui,
-                    &resolve_string("cancel"),
-                    scheme.secondary_container,
-                    scheme.on_secondary_container,
-                ) {
-                    answer = DeleteTableAnswer::Cancel;
-                }
-                if dialog_action_button(
-                    ui,
-                    &resolve_string("delete"),
-                    scheme.error_container,
-                    scheme.on_error_container,
-                ) {
-                    answer = DeleteTableAnswer::Confirm;
-                }
-            });
-        });
-    answer
+    let theme = crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
+        crate::render::dialog_shell::DialogTheme {
+            style: crate::shell::nav::UiStyle::Classic,
+            dark: ui.visuals().dark_mode,
+            tier: None,
+        },
+    );
+    let (response, answer) = crate::render::dialog_shell::themed_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        egui::Id::unique("delete_table_confirm"),
+        &resolve_string("edit_table_delete_confirm"),
+        |ui, _| {
+            crate::render::dialog_shell::dialog_body_label(
+                ui,
+                theme.style,
+                message,
+                scheme.on_surface_variant,
+            )
+        },
+        |ui, width, ()| {
+            show_dialog_actions(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&resolve_string("cancel")),
+                    third: None,
+                    confirm: &resolve_string("delete"),
+                    destructive: true,
+                    third_destructive: false,
+                },
+                width,
+            )
+        },
+    );
+    match answer {
+        Some(DialogActionChoice::Confirm) => DeleteTableAnswer::Confirm,
+        Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => DeleteTableAnswer::Cancel,
+        None if crate::render::dialog_shell::dismiss_requested(&response) => {
+            DeleteTableAnswer::Cancel
+        }
+        None => DeleteTableAnswer::None,
+    }
 }
 
 /// 课程编辑页(完整编辑/简版表单二态由 editor.show_full_editor 决定)。
@@ -815,7 +884,7 @@ pub fn show_course_editor(
                             if block.is_irregular_time {
                                 ui.horizontal(|ui| {
                                     // B04/G07-011 接线: 起止时间改走 TimePickerField(弹 24h 表盘)。
-                                    crate::render::time_picker_field::time_field_with_dialog(
+                                    let start_changed = crate::render::time_picker_field::time_field_with_dialog(
                                         ui,
                                         scheme,
                                         egui::Id::unique(("block_start_time", id)),
@@ -824,7 +893,7 @@ pub fn show_course_editor(
                                         60.0,
                                         false,
                                     );
-                                    crate::render::time_picker_field::time_field_with_dialog(
+                                    let end_changed = crate::render::time_picker_field::time_field_with_dialog(
                                         ui,
                                         scheme,
                                         egui::Id::unique(("block_end_time", id)),
@@ -833,14 +902,31 @@ pub fn show_course_editor(
                                         60.0,
                                         false,
                                     );
+                                    if start_changed || end_changed {
+                                        crate::screens::edit::course_editor::sync_irregular_duration(block);
+                                    }
                                 });
+                                // NumberField 的输入原文独立于最后一次合法模型值。
+                                let input_id = ui.scope_id().with(("irregular_duration_input", id));
+                                let model = sleepy_core::format::kotlin_to_int(&block.duration_text).unwrap_or(0);
+                                let (last_model, mut input) = ui.ctx().data_mut(|data| {
+                                    data.get_temp::<(i32, String)>(input_id)
+                                }).unwrap_or_else(|| (model, model.to_string()));
+                                if model != last_model && !input.is_empty() {
+                                    input = model.to_string();
+                                }
+                                let previous = input.clone();
                                 field(
                                     ui,
                                     scheme,
                                     "irregular_duration_label",
-                                    &mut block.duration_text,
+                                    &mut input,
                                     true,
                                 );
+                                if input != previous {
+                                    crate::screens::edit::course_editor::set_irregular_duration(block, &input);
+                                }
+                                ui.ctx().data_mut(|data| data.insert_temp(input_id, (model, input)));
                             }
                         }
                         // ---- 每卡周次(:1566-1584): 按周次(3)时隐藏滑杆改多选 ----
@@ -1030,113 +1116,215 @@ pub fn show_course_editor(
     }
     // 删除课程确认弹窗。
     if editor.delete_confirm {
-        let name = editor
-            .editing_course
-            .as_ref()
-            .map(|c| c.course_name.clone())
-            .unwrap_or_default();
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_delete_confirm"),
-            &resolve_string("confirm_delete"),
-            |ui, content_width| {
-                styled_label(
-                    ui,
-                    &fill("delete_course_confirm", &[&name]),
-                    TypeToken::BodyMedium,
-                    scheme.on_surface_variant,
-                );
-                ui.add_space(28.0);
-                let confirm_label = resolve_string("delete");
-                let dismiss_label = resolve_string("cancel");
-                let spec = DialogActionSpec {
-                    dismiss: Some(dismiss_label.as_str()),
-                    third: None,
-                    confirm: &confirm_label,
-                    destructive: true,
-                    third_destructive: false,
-                };
-                if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-                    answer = Some(match choice {
-                        DialogActionChoice::Confirm => CourseEditAction::ConfirmDeleteCourse,
-                        DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            let name = editor
+                .editing_course
+                .as_ref()
+                .map(|course| course.course_name.as_str())
+                .unwrap_or_default();
+            actions.extend(glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_delete_confirm"),
+                &resolve_string("confirm_delete"),
+                |ui, _| {
+                    crate::render::dialog_shell::glass_body_label(
+                        ui,
+                        &fill("delete_course_confirm", &[name]),
+                        scheme.on_surface_variant,
+                    )
+                },
+                |ui, width, ()| {
+                    let dismiss = resolve_string("cancel");
+                    let confirm = resolve_string("delete");
+                    show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&dismiss),
+                            third: None,
+                            confirm: &confirm,
+                            destructive: true,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .map(|choice| {
+                        if choice == DialogActionChoice::Confirm {
+                            CourseEditAction::ConfirmDeleteCourse
+                        } else {
                             CourseEditAction::CancelDeleteCourse
                         }
-                    });
-                }
-                ui.add_space(24.0);
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelDeleteCourse);
+                    })
+                },
+                CourseEditAction::CancelDeleteCourse,
+            ));
+        } else {
+            let name = editor
+                .editing_course
+                .as_ref()
+                .map(|c| c.course_name.clone())
+                .unwrap_or_default();
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_delete_confirm"),
+                &resolve_string("confirm_delete"),
+                |ui, content_width| {
+                    styled_label(
+                        ui,
+                        &fill("delete_course_confirm", &[&name]),
+                        TypeToken::BodyMedium,
+                        scheme.on_surface_variant,
+                    );
+                    ui.add_space(28.0);
+                    let confirm_label = resolve_string("delete");
+                    let dismiss_label = resolve_string("cancel");
+                    let spec = DialogActionSpec {
+                        dismiss: Some(dismiss_label.as_str()),
+                        third: None,
+                        confirm: &confirm_label,
+                        destructive: true,
+                        third_destructive: false,
+                    };
+                    if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
+                        answer = Some(match choice {
+                            DialogActionChoice::Confirm => CourseEditAction::ConfirmDeleteCourse,
+                            DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+                                CourseEditAction::CancelDeleteCourse
+                            }
+                        });
+                    }
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelDeleteCourse);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 改组色确认弹窗。
     if let Some(hex) = editor.pending_group_color_hex.clone() {
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_group_color_confirm"),
-            &resolve_string("group_color_confirm_title"),
-            |ui, content_width| {
-                let has_custom = crate::theme::course_color::has_custom_color_hex(&hex);
-                let swatch_color = if has_custom {
-                    android_parse_color(&hex)
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            let answer = glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_group_color_confirm"),
+                &resolve_string("group_color_confirm_title"),
+                |ui, _| {
+                    let custom = crate::theme::course_color::has_custom_color_hex(&hex);
+                    let color = android_parse_color(&hex)
                         .map(color_from_argb)
-                        .unwrap_or(scheme.surface_variant)
-                } else {
-                    scheme.surface_variant
-                };
-                ui.horizontal(|ui| {
-                    color_swatch(ui, 20.0, swatch_color);
+                        .unwrap_or(scheme.surface_variant);
+                    ui.horizontal(|ui| {
+                        color_swatch(ui, 20.0, color);
+                        ui.add_space(8.0);
+                        styled_label(
+                            ui,
+                            &if custom {
+                                hex.clone()
+                            } else {
+                                resolve_string("color_group_auto")
+                            },
+                            TypeToken::BodySmall,
+                            scheme.on_surface_variant,
+                        );
+                    });
                     ui.add_space(8.0);
-                    styled_label(
+                    crate::render::dialog_shell::glass_body_label(
                         ui,
-                        &if has_custom {
-                            hex.clone()
-                        } else {
-                            resolve_string("color_group_auto")
-                        },
-                        TypeToken::BodySmall,
+                        &resolve_string("group_color_confirm_msg"),
                         scheme.on_surface_variant,
                     );
-                });
-                ui.add_space(8.0);
-                styled_label(
-                    ui,
-                    &resolve_string("group_color_confirm_msg"),
-                    TypeToken::BodySmall,
-                    scheme.on_surface_variant,
-                );
-                ui.add_space(28.0);
-                let confirm_label = resolve_string("action_confirm");
-                let dismiss_label = resolve_string("cancel");
-                let spec = DialogActionSpec {
-                    dismiss: Some(dismiss_label.as_str()),
-                    third: None,
-                    confirm: &confirm_label,
-                    destructive: false,
-                    third_destructive: false,
-                };
-                if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-                    answer = Some(match choice {
+                },
+                |ui, width, ()| {
+                    show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&resolve_string("cancel")),
+                            third: None,
+                            confirm: &resolve_string("action_confirm"),
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .map(|choice| match choice {
                         DialogActionChoice::Confirm => CourseEditAction::ConfirmGroupColor,
                         DialogActionChoice::Dismiss | DialogActionChoice::Third => {
                             CourseEditAction::CancelGroupColor
                         }
+                    })
+                },
+                CourseEditAction::CancelGroupColor,
+            );
+            actions.extend(answer);
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_group_color_confirm"),
+                &resolve_string("group_color_confirm_title"),
+                |ui, content_width| {
+                    let has_custom = crate::theme::course_color::has_custom_color_hex(&hex);
+                    let swatch_color = if has_custom {
+                        android_parse_color(&hex)
+                            .map(color_from_argb)
+                            .unwrap_or(scheme.surface_variant)
+                    } else {
+                        scheme.surface_variant
+                    };
+                    ui.horizontal(|ui| {
+                        color_swatch(ui, 20.0, swatch_color);
+                        ui.add_space(8.0);
+                        styled_label(
+                            ui,
+                            &if has_custom {
+                                hex.clone()
+                            } else {
+                                resolve_string("color_group_auto")
+                            },
+                            TypeToken::BodySmall,
+                            scheme.on_surface_variant,
+                        );
                     });
-                }
-                ui.add_space(24.0);
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelGroupColor);
+                    ui.add_space(8.0);
+                    styled_label(
+                        ui,
+                        &resolve_string("group_color_confirm_msg"),
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
+                    ui.add_space(28.0);
+                    let confirm_label = resolve_string("action_confirm");
+                    let dismiss_label = resolve_string("cancel");
+                    let spec = DialogActionSpec {
+                        dismiss: Some(dismiss_label.as_str()),
+                        third: None,
+                        confirm: &confirm_label,
+                        destructive: false,
+                        third_destructive: false,
+                    };
+                    if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
+                        answer = Some(match choice {
+                            DialogActionChoice::Confirm => CourseEditAction::ConfirmGroupColor,
+                            DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+                                CourseEditAction::CancelGroupColor
+                            }
+                        });
+                    }
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelGroupColor);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // ---- 修复轮 1 接线: 调色盘(ColorPickerDialog)/候选弹层/新建槽位/槽位编辑 ----
     if let Some(picker) = editor.group_picker.as_mut() {
@@ -1165,54 +1353,111 @@ pub fn show_course_editor(
     // 已有槽位显示默认时间, 新建候选点击进 NewEdgeSlotDialog。三弹窗共用
     // `course_edit_modal` 外壳(带遮罩, 点遮罩/Esc 取消)。
     if let Some(block_id) = editor.edge_pick_target {
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_edge_pick").with(block_id),
-            &resolve_string("irregular_node_pick"),
-            |ui, content_width| {
-                // 预留高度推导见 `EDGE_PICK_SCROLL_RESERVED_DP` 注释。
-                let scroll_limit = crate::render::scroll_limit::scroll_area_height_limit(
-                    360.0,
-                    ui.ctx().content_rect().height(),
-                    EDGE_PICK_SCROLL_RESERVED_DP,
-                );
-                egui::ScrollArea::vertical()
-                    .max_height(scroll_limit)
-                    .min_scrolled_height(scroll_limit)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        for c in &candidates {
-                            let label = if c.exists {
-                                fill("edge_node_range", &[&c.node.to_string(), &c.start, &c.end])
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_edge_pick").with(block_id),
+                &resolve_string("irregular_node_pick"),
+                |ui, _| {
+                    let mut answer = None;
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    for candidate in &candidates {
+                        let label = if candidate.exists {
+                            fill(
+                                "edge_node_range",
+                                &[
+                                    &candidate.node.to_string(),
+                                    &candidate.start,
+                                    &candidate.end,
+                                ],
+                            )
+                        } else {
+                            fill("irregular_node_new", &[&candidate.node.to_string()])
+                        };
+                        if edge_candidate_row(ui, scheme, &label, candidate.exists).clicked() {
+                            answer = Some(if candidate.exists {
+                                CourseEditAction::PickExistingEdge(candidate.node)
                             } else {
-                                fill("irregular_node_new", &[&c.node.to_string()])
-                            };
-                            if edge_candidate_row(ui, scheme, &label, c.exists).clicked() {
-                                answer = Some(if c.exists {
-                                    CourseEditAction::PickExistingEdge(c.node)
+                                CourseEditAction::OpenNewSlot(block_id, candidate.node)
+                            });
+                        }
+                    }
+                    answer
+                },
+                |ui, width, answer| {
+                    let cancel = resolve_string("cancel");
+                    let cancelled = show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: None,
+                            third: None,
+                            confirm: &cancel,
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .is_some();
+                    answer.or_else(|| cancelled.then_some(CourseEditAction::CancelEdgePick))
+                },
+                CourseEditAction::CancelEdgePick,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_edge_pick").with(block_id),
+                &resolve_string("irregular_node_pick"),
+                |ui, content_width| {
+                    // 预留高度推导见 `EDGE_PICK_SCROLL_RESERVED_DP` 注释。
+                    let scroll_limit = crate::render::scroll_limit::scroll_area_height_limit(
+                        360.0,
+                        ui.ctx().content_rect().height(),
+                        EDGE_PICK_SCROLL_RESERVED_DP,
+                    );
+                    egui::ScrollArea::vertical()
+                        .max_height(scroll_limit)
+                        .min_scrolled_height(scroll_limit)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            for c in &candidates {
+                                let label = if c.exists {
+                                    fill(
+                                        "edge_node_range",
+                                        &[&c.node.to_string(), &c.start, &c.end],
+                                    )
                                 } else {
-                                    CourseEditAction::OpenNewSlot(block_id, c.node)
-                                });
+                                    fill("irregular_node_new", &[&c.node.to_string()])
+                                };
+                                if edge_candidate_row(ui, scheme, &label, c.exists).clicked() {
+                                    answer = Some(if c.exists {
+                                        CourseEditAction::PickExistingEdge(c.node)
+                                    } else {
+                                        CourseEditAction::OpenNewSlot(block_id, c.node)
+                                    });
+                                }
                             }
+                        });
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelEdgePick);
                         }
                     });
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelEdgePick);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelEdgePick);
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelEdgePick);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 新建槽位对话框(NewEdgeSlotDialog :2038-2083): 起止时间两输入 + 添加。
     // 直接在 `candidate.start`/`candidate.end`(来自 `editor.new_slot_target`
@@ -1220,119 +1465,256 @@ pub fn show_course_editor(
     // 写回, 用户输入到下一帧就丢失, 这里一并修掉。
     if let Some((_, candidate)) = editor.new_slot_target.as_mut() {
         let node = candidate.node;
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_new_slot").with(node),
-            &fill("irregular_node_new_title", &[&node.to_string()]),
-            |ui, content_width| {
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_new_slot_start").with(node),
-                    &mut candidate.start,
-                    &resolve_string("edge_insert_start_label"),
-                    content_width,
-                    false,
-                );
-                ui.add_space(12.0);
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_new_slot_end").with(node),
-                    &mut candidate.end,
-                    &resolve_string("edge_insert_end_label"),
-                    content_width,
-                    false,
-                );
-                let valid = parse_ok(&candidate.start) && parse_ok(&candidate.end);
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add_enabled(
-                            valid,
-                            primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
-                        )
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::ConfirmNewSlot(
-                            candidate.start.clone(),
-                            candidate.end.clone(),
-                        ));
-                    }
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelNewSlot);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelNewSlot);
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(show_glass_slot_dialog(
+                ui,
+                scheme,
+                theme,
+                node,
+                &mut candidate.start,
+                &mut candidate.end,
+                true,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_new_slot").with(node),
+                &fill("irregular_node_new_title", &[&node.to_string()]),
+                |ui, content_width| {
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_new_slot_start").with(node),
+                        &mut candidate.start,
+                        &resolve_string("edge_insert_start_label"),
+                        content_width,
+                        false,
+                    );
+                    ui.add_space(12.0);
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_new_slot_end").with(node),
+                        &mut candidate.end,
+                        &resolve_string("edge_insert_end_label"),
+                        content_width,
+                        false,
+                    );
+                    let valid = parse_ok(&candidate.start) && parse_ok(&candidate.end);
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add_enabled(
+                                valid,
+                                primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
+                            )
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::ConfirmNewSlot(
+                                candidate.start.clone(),
+                                candidate.end.clone(),
+                            ));
+                        }
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelNewSlot);
+                        }
+                    });
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelNewSlot);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 槽位默认时间编辑对话框(SlotEditDialog :2087-2134)。
     if let Some((node, start, end)) = editor.slot_edit_target.as_mut() {
         let node_val = *node;
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_slot_edit").with(node_val),
-            &resolve_string("irregular_slot_edit_title").replace("%1$d", &node_val.to_string()),
-            |ui, content_width| {
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_slot_edit_start").with(node_val),
-                    start,
-                    &resolve_string("edge_insert_start_label"),
-                    content_width,
-                    false,
-                );
-                ui.add_space(12.0);
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_slot_edit_end").with(node_val),
-                    end,
-                    &resolve_string("edge_insert_end_label"),
-                    content_width,
-                    false,
-                );
-                let valid = parse_ok(start) && parse_ok(end);
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add_enabled(
-                            valid,
-                            primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
-                        )
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::ConfirmSlotEdit(
-                            node_val,
-                            start.clone(),
-                            end.clone(),
-                        ));
-                    }
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelSlotEdit);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelSlotEdit);
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(show_glass_slot_dialog(
+                ui, scheme, theme, node_val, start, end, false,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_slot_edit").with(node_val),
+                &resolve_string("irregular_slot_edit_title").replace("%1$d", &node_val.to_string()),
+                |ui, content_width| {
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_slot_edit_start").with(node_val),
+                        start,
+                        &resolve_string("edge_insert_start_label"),
+                        content_width,
+                        false,
+                    );
+                    ui.add_space(12.0);
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_slot_edit_end").with(node_val),
+                        end,
+                        &resolve_string("edge_insert_end_label"),
+                        content_width,
+                        false,
+                    );
+                    let valid = parse_ok(start) && parse_ok(end);
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add_enabled(
+                                valid,
+                                primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
+                            )
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::ConfirmSlotEdit(
+                                node_val,
+                                start.clone(),
+                                end.clone(),
+                            ));
+                        }
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelSlotEdit);
+                        }
+                    });
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelSlotEdit);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     actions
+}
+
+fn editor_glass_theme(ui: &Ui, glass: bool) -> Option<crate::render::dialog_shell::DialogTheme> {
+    crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+        .or_else(|| {
+            glass.then_some(crate::render::dialog_shell::DialogTheme {
+                style: crate::shell::nav::UiStyle::LiquidGlass,
+                dark: ui.visuals().dark_mode,
+                tier: None,
+            })
+        })
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+}
+
+fn show_glass_slot_dialog(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    node: i32,
+    start: &mut String,
+    end: &mut String,
+    new_slot: bool,
+) -> Option<CourseEditAction> {
+    let id = egui::Id::unique(if new_slot {
+        "course_edit_new_slot"
+    } else {
+        "course_edit_slot_edit"
+    })
+    .with(node);
+    let title = fill(
+        if new_slot {
+            "irregular_node_new_title"
+        } else {
+            "irregular_slot_edit_title"
+        },
+        &[&node.to_string()],
+    );
+    let cancel = if new_slot {
+        CourseEditAction::CancelNewSlot
+    } else {
+        CourseEditAction::CancelSlotEdit
+    };
+    glass_editor_dialog(
+        ui,
+        scheme,
+        theme,
+        id,
+        &title,
+        |ui, width| {
+            time_field_with_dialog(
+                ui,
+                scheme,
+                id.with("start"),
+                start,
+                &resolve_string("edge_insert_start_label"),
+                width,
+                false,
+            );
+            ui.add_space(12.0);
+            time_field_with_dialog(
+                ui,
+                scheme,
+                id.with("end"),
+                end,
+                &resolve_string("edge_insert_end_label"),
+                width,
+                false,
+            );
+            (parse_ok(start) && parse_ok(end), start.clone(), end.clone())
+        },
+        |ui, width, (valid, start, end)| {
+            let dismiss = resolve_string("cancel");
+            let confirm = resolve_string("edge_insert_ok");
+            crate::render::dialog_actions::show_glass_dialog_actions(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&dismiss),
+                    third: None,
+                    confirm: &confirm,
+                    destructive: false,
+                    third_destructive: false,
+                },
+                width,
+                valid,
+            )
+            .map(|choice| match choice {
+                DialogActionChoice::Confirm if new_slot => {
+                    CourseEditAction::ConfirmNewSlot(start, end)
+                }
+                DialogActionChoice::Confirm => CourseEditAction::ConfirmSlotEdit(node, start, end),
+                _ if new_slot => CourseEditAction::CancelNewSlot,
+                _ => CourseEditAction::CancelSlotEdit,
+            })
+        },
+        cancel,
+    )
+}
+
+fn glass_editor_dialog<B>(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    title: &str,
+    body: impl FnOnce(&mut Ui, f32) -> B,
+    buttons: impl FnOnce(&mut Ui, f32, B) -> Option<CourseEditAction>,
+    cancel: CourseEditAction,
+) -> Option<CourseEditAction> {
+    let (response, action) = crate::render::dialog_shell::themed_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+    );
+    action.or_else(|| crate::render::dialog_shell::dismiss_requested(&response).then_some(cancel))
 }
 
 fn parse_ok(v: &str) -> bool {
@@ -1925,6 +2307,22 @@ fn int_range_slider(
     let start_x = thumb_x(start);
     let end_x = thumb_x(end);
     let thumb_key = resp.id.with("active_thumb");
+    if glass
+        && resp.is_pointer_button_down_on()
+        && ui
+            .ctx()
+            .data(|d| d.get_temp::<ActiveThumb>(thumb_key))
+            .is_none()
+    {
+        if let Some(position) = ui.input(|input| input.pointer.press_origin()) {
+            let thumb = if (position.x - start_x).abs() <= (position.x - end_x).abs() {
+                ActiveThumb::Start
+            } else {
+                ActiveThumb::End
+            };
+            ui.ctx().data_mut(|d| d.insert_temp(thumb_key, thumb));
+        }
+    }
 
     if glass {
         paint_glass_slider(
@@ -2086,7 +2484,7 @@ fn int_range_slider(
             }
         }
     }
-    if resp.drag_stopped() {
+    if resp.drag_stopped() || (glass && !resp.is_pointer_button_down_on() && !resp.dragged()) {
         ui.ctx().data_mut(|d| d.remove::<ActiveThumb>(thumb_key));
     }
 }
@@ -2097,7 +2495,8 @@ fn int_range_slider(
 /// 18%, 不避让拇指)→原值幽灵(两端之间 primary 25% 横条 + 两端静止尺寸胶囊,
 /// 白 40% 填充 + 1pt primary 30% 内描边)→拇指(白胶囊+淡阴影, 按住那只按
 /// `ctx.animate_bool_with_time` 平滑放大到 1.55 倍)。控件禁用时整体透明度
-/// 乘 0.38。真正的背景折射不做。参数共 12 个, 未超限(`&dyn Fn` 复用同一
+/// 乘 0.38。抬升拇指经 SeatFrameExecutor 的 RangeSlider 材质采样当前轨道
+/// 与其下场景；快照在绘制两只拇指前录制，避免自身进入采样图。参数共 12 个(`&dyn Fn` 复用同一
 /// 坐标闭包, 不额外拆分出需要更多参数的小函数)。
 fn paint_glass_slider(
     ui: &mut Ui,
@@ -2208,14 +2607,40 @@ fn paint_glass_slider(
     // `ui.style().animation_time` 这个已有的 egui 动画常量, 不新开一个)。
     let active_thumb = ui.ctx().data(|d| d.get_temp::<ActiveThumb>(thumb_key));
     let anim_secs = ui.style().animation_time;
-    let dark = ui.visuals().dark_mode;
+    let theme = editor_glass_theme(ui, true).unwrap_or(crate::render::dialog_shell::DialogTheme {
+        style: crate::shell::nav::UiStyle::LiquidGlass,
+        dark: ui.visuals().dark_mode,
+        tier: None,
+    });
+    let resolution = crate::theme::mode::ThemeResolution {
+        scheme: *scheme,
+        dark: theme.dark,
+        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+    };
+    let mut layers = vec![egui::LayerId::background()];
+    for layer in ui
+        .ctx()
+        .memory(|memory| memory.layer_ids().collect::<Vec<_>>())
+    {
+        if !layers.contains(&layer)
+            && !matches!(layer.order, egui::Order::Tooltip | egui::Order::Debug)
+        {
+            layers.push(layer);
+        }
+    }
+    if !layers.contains(&ui.layer_id()) {
+        layers.push(ui.layer_id());
+    }
+    let scene =
+        crate::render::dialog_shell::glass_backdrop_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
     for (x, is_start) in [(start_x, true), (end_x, false)] {
         let this_thumb = if is_start {
             ActiveThumb::Start
         } else {
             ActiveThumb::End
         };
-        let pressed = resp.dragged() && active_thumb == Some(this_thumb);
+        let pressed =
+            is_enabled && resp.is_pointer_button_down_on() && active_thumb == Some(this_thumb);
         let lift_id = thumb_key.with(if is_start {
             "glass_lift_start"
         } else {
@@ -2237,22 +2662,34 @@ fn paint_glass_slider(
             mul(Color32::BLACK.gamma_multiply(0.12)),
         );
         let thumb_rect = egui::Rect::from_center_size(center, size);
+        let local_scene = scene
+            .iter()
+            .cloned()
+            .map(|mut entry| {
+                entry.shape.translate(-thumb_rect.min.to_vec2());
+                entry.clip_rect = entry.clip_rect.translate(-thumb_rect.min.to_vec2());
+                entry
+            })
+            .collect();
+        let material = crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+            ui.ctx().clone(),
+            thumb_rect,
+            &resolution,
+            theme.tier,
+            crate::glass_host::component::Backdrop::Host,
+            sleepy_glass::control::Component::RangeSlider { lift },
+            [size.y / 2.0; 4],
+            true,
+            local_scene,
+        );
+        let has_material = material.is_some();
+        if let Some(material) = material {
+            painter.add(material.into_shape());
+        }
         painter.rect_filled(
             thumb_rect,
             radius,
-            mul(Color32::WHITE.gamma_multiply(1.0 - lift)),
-        );
-        painter.rect_filled(
-            thumb_rect,
-            radius,
-            mul(Color32::from_rgb(197, 197, 195).gamma_multiply(0.13 * lift)),
-        );
-        let border_alpha = (if dark { 0.3 } else { 0.6 }) * lift;
-        painter.rect_stroke(
-            thumb_rect,
-            radius,
-            egui::Stroke::new(1.1, mul(Color32::WHITE.gamma_multiply(border_alpha))),
-            egui::StrokeKind::Inside,
+            mul(Color32::WHITE.gamma_multiply(if has_material { 1.0 - lift } else { 1.0 })),
         );
     }
 }
@@ -3373,6 +3810,90 @@ mod range_thumb_x_tests {
 #[cfg(test)]
 mod glass_slider_geometry_tests {
     use super::*;
+
+    #[test]
+    fn m198_range_thumb_material_follows_real_press_drag_release_and_fixed_time() {
+        use crate::render::dialog_shell::{with_dialog_theme, DialogTheme};
+        use egui::{Event, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let scheme = crate::theme::palette::light_scheme();
+        let mut value = (2, 8);
+        let mut frame = |time, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 240.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    with_dialog_theme(
+                        &ui.ctx().clone(),
+                        DialogTheme {
+                            style: crate::shell::nav::UiStyle::LiquidGlass,
+                            dark: false,
+                            tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                        },
+                        || {
+                            int_range_slider(
+                                ui,
+                                &scheme,
+                                "range",
+                                value,
+                                (1, 10),
+                                None,
+                                true,
+                                |start, end| value = (start, end),
+                            );
+                        },
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let rest = frame(0.0, vec![]);
+        let thumb = rest
+            .shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                egui::Shape::Rect(rect) if rect.fill == Color32::WHITE => Some(rect.rect),
+                _ => None,
+            })
+            .unwrap();
+        let pos = thumb.center();
+        let count = |output: &egui::FullOutput| {
+            output
+                .shapes
+                .iter()
+                .filter(|entry| matches!(entry.shape, egui::Shape::Callback(_)))
+                .count()
+        };
+        assert_eq!(count(&rest), 0);
+        let button = |pressed, pos| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        let _ = frame(0.1, vec![Event::PointerMoved(pos), button(true, pos)]);
+        let moved = pos + egui::vec2(25.0, 0.0);
+        let middle = frame(0.2, vec![Event::PointerMoved(moved)]);
+        assert_eq!(count(&middle), 1);
+        let held = frame(0.4, vec![]);
+        assert_eq!(count(&held), 1);
+        let release = frame(0.5, vec![button(false, moved)]);
+        assert_eq!(count(&release), 1);
+        let end = frame(0.9, vec![]);
+        assert_eq!(count(&end), 0);
+        assert!(value.0 > 2);
+        assert_eq!(value.1, 8);
+    }
 
     /// 两端档位分别落在 左边+inset 和 右边-inset(右边 = 左边 + width)。
     #[test]

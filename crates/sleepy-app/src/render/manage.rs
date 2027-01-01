@@ -1800,17 +1800,11 @@ struct StartDatePickerMemory {
     state: Option<crate::render::date_time_pickers::DatePickerState>,
 }
 
-/// 弹窗宽度 clamp(同 render/time_picker_field.rs 算法, 下限改用
-/// `date_time_pickers::PANEL_MIN_W_DP`, paint_date_dialog 自身容器最窄即此值)。
-const START_DATE_DIALOG_MAX_WIDTH_DP: f32 = 560.0;
-
 /// 开始日期字段 + 弹窗接线(DateTimePickers.kt `DatePickerField` 对照):
 /// `open_now` 为真时用当前 `form.start_date` 定位弹窗展示月份, 但不预选
 /// 日期(安卓语义: 刚打开直接点确定只关弹窗不写值, `DatePickerState.selected`
 /// 可表达未选态, 故不必借当前输入值兜底初选); 确认写回 yyyy-MM-dd,
-/// 取消/点遮罩/Esc 均不改值。弹窗外壳 = egui::Modal(带遮罩、
-/// Order::Foreground, 同 time_dialog_for_field 先例), paint_date_dialog
-/// 自己画容器(底色/圆角/内边距), 本层 Frame 不重复画, 只负责限宽。
+/// 取消/点遮罩/Esc 均不改值。外壳统一走 `show_date_picker_modal`。
 fn paint_start_date_picker_dialog(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -1820,7 +1814,7 @@ fn paint_start_date_picker_dialog(
     open_now: bool,
 ) {
     use crate::render::date_time_pickers::{
-        paint_date_dialog, DatePickerOutcome, DatePickerState, PANEL_MIN_W_DP,
+        show_date_picker_modal, DatePickerOutcome, DatePickerState,
     };
     let id = ui.make_persistent_id("edit_table_start_date_dialog");
     let mut memory: StartDatePickerMemory = ui.memory(|m| m.data.get_temp(id)).unwrap_or_default();
@@ -1838,23 +1832,26 @@ fn paint_start_date_picker_dialog(
             .clone()
             .unwrap_or_else(|| DatePickerState::from_value(&form.start_date, today));
         let mut keep_open = true;
-        let style = if glass {
-            UiStyle::LiquidGlass
-        } else {
-            UiStyle::Classic
-        };
-        let modal = egui::Modal::new(id.with("modal"))
-            .frame(egui::Frame::NONE)
-            .show(ui.ctx(), |ui| {
-                let dialog_width = ui
-                    .ctx()
-                    .viewport_rect()
-                    .width()
-                    .clamp(PANEL_MIN_W_DP, START_DATE_DIALOG_MAX_WIDTH_DP);
-                ui.set_width(dialog_width);
-                paint_date_dialog(ui, scheme, &mut state, style, false, &|_| true)
-            });
-        match modal.inner {
+        let theme = crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
+            crate::render::dialog_shell::DialogTheme {
+                style: if glass {
+                    crate::shell::nav::UiStyle::LiquidGlass
+                } else {
+                    crate::shell::nav::UiStyle::Classic
+                },
+                dark: ui.visuals().dark_mode,
+                tier: None,
+            },
+        );
+        let outcome = show_date_picker_modal(
+            ui.ctx(),
+            scheme,
+            &mut state,
+            theme,
+            id.with("modal"),
+            &|_| true,
+        );
+        match outcome {
             DatePickerOutcome::Confirm(text) => {
                 form.start_date = text;
                 keep_open = false;
@@ -1862,11 +1859,7 @@ fn paint_start_date_picker_dialog(
             DatePickerOutcome::Cancel => {
                 keep_open = false;
             }
-            DatePickerOutcome::None => {
-                if modal.should_close() {
-                    keep_open = false;
-                }
-            }
+            DatePickerOutcome::None => {}
         }
         memory.open = keep_open;
         memory.state = if keep_open { Some(state) } else { None };
