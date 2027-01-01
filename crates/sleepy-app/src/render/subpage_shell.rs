@@ -522,12 +522,8 @@ pub fn paint_topbar_backing(
     rect: egui::Rect,
     scheme: &WakeUpColorScheme,
     glass: bool,
-    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
     offset: f32,
 ) {
-    if glass {
-        paint_chrome_material(ui, rect, scheme, tier, [0.0; 4]);
-    }
     let target = topbar_backing_target(scheme, glass, ui.visuals().dark_mode, offset);
     let id = ui.scope_id().with("topbar-backing-color");
     let now = ui.input(|i| i.time);
@@ -809,7 +805,6 @@ pub fn show_subpage_header_scrolled(
         bar_rect,
         scheme,
         style.is_glasmio() && tier.is_some(),
-        tier,
         scroll_offset,
     );
     let chrome = resolve_back_button_chrome(style);
@@ -818,7 +813,11 @@ pub fn show_subpage_header_scrolled(
         bar_rect.min.x + NAV_ICON_LEADING_PAD_DP + chrome_dp * 0.5,
         bar_rect.center().y,
     );
-    let back_icon_dp = 24.0;
+    let back_icon_dp = if style.is_glasmio() && tier.is_some() {
+        20.0
+    } else {
+        24.0
+    };
     let back_rect =
         egui::Rect::from_center_size(back_center, egui::vec2(back_icon_dp, back_icon_dp));
     let response = ui.interact(
@@ -827,10 +826,10 @@ pub fn show_subpage_header_scrolled(
         egui::Sense::click(),
     );
     let back_tint = if style.is_glasmio() && tier.is_some() {
-        let seat = egui::Rect::from_center_size(back_center, egui::Vec2::splat(36.0));
-        paint_chrome_material(ui, seat, scheme, tier, [18.0; 4]);
+        let seat = egui::Rect::from_center_size(back_center, egui::Vec2::splat(44.0));
+        paint_chrome_material(ui, seat, scheme, tier, [22.0; 4]);
         crate::render::theme::with_alpha(
-            scheme.on_background,
+            scheme.on_surface_variant,
             glass_control_content_alpha(0.5, control_press_lift(ui, &response)),
         )
     } else {

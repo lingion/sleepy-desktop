@@ -667,7 +667,7 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
 }
 
 #[test]
-fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
+fn p07_subpage_topbar_has_glass_only_on_back_button() {
     use sleepy_app::render::subpage_shell::show_subpage_header_material;
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
     for glass in [false, true] {
@@ -683,20 +683,75 @@ fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
             );
         });
         out.textures_delta.clear();
-        let callback = out
-            .shapes
-            .iter()
-            .position(|s| matches!(&s.shape, egui::Shape::Callback(_)));
-        assert_eq!(callback.is_some(), glass);
-        if let Some(material) = callback {
-            let text = out
-                .shapes
+        let shapes = flatten_shapes(out.shapes.iter().map(|s| &s.shape));
+        let rects = callback_rects(&shapes);
+        if glass {
+            assert_eq!(rects.len(), 1, "玻璃顶栏只允许返回键一处玻璃");
+            let rect = rects[0];
+            assert!((rect.width() - 44.0).abs() < 0.1, "{rect:?}");
+            assert!((rect.height() - 44.0).abs() < 0.1, "{rect:?}");
+            let callback = shapes
                 .iter()
-                .position(|s| matches!(&s.shape, egui::Shape::Text(_)))
+                .position(|s| matches!(s, egui::Shape::Callback(_)))
                 .unwrap();
-            assert!(material < text);
+            let text = shapes
+                .iter()
+                .position(|s| matches!(s, egui::Shape::Text(_)))
+                .unwrap();
+            assert!(callback < text);
+        } else {
+            assert!(rects.is_empty());
         }
     }
+}
+
+#[test]
+fn p07_scrolled_glass_topbar_adds_no_glass_slab() {
+    use sleepy_app::render::subpage_shell::show_subpage_header_scrolled;
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut out = ctx.run_ui(RawInput::default(), |ui| {
+        show_subpage_header_scrolled(
+            ui,
+            &light_scheme(),
+            SettingsStyle::resolve(true, true),
+            "create_course",
+            Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+            40.0,
+        );
+    });
+    out.textures_delta.clear();
+    let shapes = flatten_shapes(out.shapes.iter().map(|s| &s.shape));
+    let rects = callback_rects(&shapes);
+    assert_eq!(rects.len(), 1, "滚动后的玻璃顶栏不得额外画整条玻璃底");
+    assert!(rects[0].width() <= 44.1, "{:?}", rects[0]);
+}
+
+fn flatten_shapes<'a>(shapes: impl Iterator<Item = &'a egui::Shape>) -> Vec<&'a egui::Shape> {
+    fn walk<'a>(shape: &'a egui::Shape, out: &mut Vec<&'a egui::Shape>) {
+        out.push(shape);
+        if let egui::Shape::Vec(children) = shape {
+            for child in children {
+                walk(child, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for shape in shapes {
+        walk(shape, &mut out);
+    }
+    out
+}
+
+fn callback_rects(shapes: &[&egui::Shape]) -> Vec<egui::Rect> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Callback(callback) => Some(callback.rect),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
