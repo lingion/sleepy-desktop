@@ -18,6 +18,10 @@ open = "5"
 # 系统剪贴板须返回写入结果；egui 的命令接口不提供失败回执。
 # 仅启用文本后端，保留 X11 与 Wayland 的支持。
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+# widget-gallery-cards: 画廊卡片真实预览图 PNG 解码(安卓 v1.1.0
+# res/drawable-nodpi 同名图转入 assets/widget_previews/), 版本对位
+# Cargo.lock 已锁 0.18.1(既有传递依赖同实例), 只改直接依赖边, 零升级。
+png = "0.18.1"
 egui-wgpu = "0.38.0"
 wgpu = "30"
 serde.workspace = true

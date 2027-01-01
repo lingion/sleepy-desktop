@@ -13,7 +13,6 @@ use crate::screens::edit::course_editor::CourseEditor;
 use crate::screens::edit::meeting_block::MeetingBlockDraft;
 use crate::screens::edit::save_dialogs::Question;
 use crate::theme::course_color::android_parse_color;
-use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::palette::color_from_argb;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
@@ -257,98 +256,55 @@ pub enum DeleteTableAnswer {
     None,
 }
 
-/// DialogActionButtons 色块按钮(本文件内复用, block_button.kt 对照):
-/// 固定高 regularHeight(48)、圆角 Large, 文字色随 content 传入。
-fn dialog_action_button(
-    ui: &mut Ui,
-    label: &str,
-    container: egui::Color32,
-    content: egui::Color32,
-) -> bool {
-    ui.add(
-        egui::Button::new(egui::RichText::new(label).color(content))
-            .fill(container)
-            .corner_radius(corner_radius(ShapeToken::Large))
-            .min_size(egui::vec2(0.0, REGULAR_BUTTON_HEIGHT_DP)),
-    )
-    .clicked()
-}
-
 pub fn show_delete_table_confirm(
     ui: &mut Ui,
     scheme: &WakeUpColorScheme,
     message: &str,
 ) -> DeleteTableAnswer {
-    if let Some(theme) = editor_glass_theme(ui, false) {
-        let (response, answer) = crate::render::dialog_shell::themed_dialog(
-            ui.ctx(),
-            scheme,
-            theme,
-            egui::Id::unique("delete_table_confirm"),
-            &resolve_string("edit_table_delete_confirm"),
-            |ui, _| {
-                crate::render::dialog_shell::glass_body_label(
-                    ui,
-                    message,
-                    scheme.on_surface_variant,
-                )
-            },
-            |ui, width, ()| {
-                show_dialog_actions(
-                    ui,
-                    scheme,
-                    &DialogActionSpec {
-                        dismiss: Some(&resolve_string("cancel")),
-                        third: None,
-                        confirm: &resolve_string("delete"),
-                        destructive: true,
-                        third_destructive: false,
-                    },
-                    width,
-                )
-            },
-        );
-        return match answer {
-            Some(DialogActionChoice::Confirm) => DeleteTableAnswer::Confirm,
-            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
-                DeleteTableAnswer::Cancel
-            }
-            None if crate::render::dialog_shell::dismiss_requested(&response) => {
-                DeleteTableAnswer::Cancel
-            }
-            None => DeleteTableAnswer::None,
-        };
+    let theme = crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
+        crate::render::dialog_shell::DialogTheme {
+            style: crate::shell::nav::UiStyle::Classic,
+            dark: ui.visuals().dark_mode,
+            tier: None,
+        },
+    );
+    let (response, answer) = crate::render::dialog_shell::themed_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        egui::Id::unique("delete_table_confirm"),
+        &resolve_string("edit_table_delete_confirm"),
+        |ui, _| {
+            crate::render::dialog_shell::dialog_body_label(
+                ui,
+                theme.style,
+                message,
+                scheme.on_surface_variant,
+            )
+        },
+        |ui, width, ()| {
+            show_dialog_actions(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&resolve_string("cancel")),
+                    third: None,
+                    confirm: &resolve_string("delete"),
+                    destructive: true,
+                    third_destructive: false,
+                },
+                width,
+            )
+        },
+    );
+    match answer {
+        Some(DialogActionChoice::Confirm) => DeleteTableAnswer::Confirm,
+        Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => DeleteTableAnswer::Cancel,
+        None if crate::render::dialog_shell::dismiss_requested(&response) => {
+            DeleteTableAnswer::Cancel
+        }
+        None => DeleteTableAnswer::None,
     }
-    let mut answer = DeleteTableAnswer::None;
-    egui::Window::new(resolve_string("edit_table_delete_confirm"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .show(ui.ctx(), |ui| {
-            ui.colored_label(scheme.on_surface_variant, message);
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                // DialogActionButtons 横排顺序: dismiss(取消)在前, confirm 在后;
-                // destructive=true → confirm 键 errorContainer/on_error_container。
-                if dialog_action_button(
-                    ui,
-                    &resolve_string("cancel"),
-                    scheme.secondary_container,
-                    scheme.on_secondary_container,
-                ) {
-                    answer = DeleteTableAnswer::Cancel;
-                }
-                if dialog_action_button(
-                    ui,
-                    &resolve_string("delete"),
-                    scheme.error_container,
-                    scheme.on_error_container,
-                ) {
-                    answer = DeleteTableAnswer::Confirm;
-                }
-            });
-        });
-    answer
 }
 
 /// 课程编辑页(完整编辑/简版表单二态由 editor.show_full_editor 决定)。

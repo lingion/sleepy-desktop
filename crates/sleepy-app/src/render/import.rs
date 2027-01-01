@@ -2252,7 +2252,7 @@ pub fn show_jw_error_dialog_themed(
 // jw-outcomes 批: 跨弹窗复用(jw_catalog_notice 的「仍要尝试/关闭」两键布局
 // 同款 DialogActionButtons 折算), 放宽到 pub(crate)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DialogButton {
+pub enum DialogButton {
     Third,
     Confirm,
 }
@@ -2273,7 +2273,7 @@ fn dialog_button_required_width(label: &str) -> f32 {
 /// 无 dismiss 键, 标签 [third, confirm]。fit → 横排按必需宽比分权重
 /// (normalizedWeights), 第三键 secondaryContainer 在左、确认 primary 在右;
 /// 放不下 → 整组竖排全宽(third → confirm), 任何情况不截断文字。
-pub(crate) fn dialog_action_buttons(
+pub fn dialog_action_buttons(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     third: &str,

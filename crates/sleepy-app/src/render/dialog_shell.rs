@@ -54,8 +54,18 @@ const GLASS_BUTTON_PAD: i8 = 16;
 #[derive(Clone, Copy)]
 enum GlassShellKind {
     Alert,
+    AlertWithTitleGap(f32),
     /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
     Picker,
+}
+
+impl GlassShellKind {
+    fn title_gap(self, default: f32) -> f32 {
+        match self {
+            Self::AlertWithTitleGap(gap) => gap,
+            Self::Alert | Self::Picker => default,
+        }
+    }
 }
 
 /// `GlassOverlays.kt:19-20` `NativeLightModalDimAmount`/`NativeDarkModalDimAmount`。
@@ -151,6 +161,29 @@ pub fn themed_dialog<B, R>(
     )
 }
 
+/// 作息弹窗的标题间距由调用方指定，其余外壳和材质沿用默认入口。
+pub fn themed_dialog_with_title_gap<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    title_gap: f32,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::AlertWithTitleGap(title_gap),
+    )
+}
+
 /// Complete picker overlay. Call instead of wrapping picker content in a Modal/Window.
 /// The calendar supplies its own header; material, scrim, footer and press motion
 /// remain the same as alerts.
@@ -206,16 +239,33 @@ fn themed_dialog_geometry<B, R>(
         },
         kind,
     );
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let id = seen_id(response.layer_id);
+        let first = match data.get_temp::<(u64, u64)>(id) {
+            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame));
+    });
     (
         response,
         result.into_inner().expect("dialog actions rendered"),
     )
 }
 
+fn seen_id(layer_id: LayerId) -> Id {
+    Id::unique("dialog_shell_seen").with(layer_id)
+}
+
 pub fn dismiss_requested(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
+    let first_frame = response
+        .ctx
+        .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
+        .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
     (top.is_none() || top == Some(response.layer_id))
-        && (response.clicked_elsewhere()
+        && ((!first_frame && response.clicked_elsewhere())
             || response
                 .ctx
                 .input(|input| input.key_pressed(egui::Key::Escape)))
@@ -439,6 +489,7 @@ fn classic_shell(
     scheme: &WakeUpColorScheme,
     dialog_id: &str,
     title: &str,
+    title_gap: f32,
     body: impl FnOnce(&mut egui::Ui, f32),
     buttons: impl FnOnce(&mut egui::Ui, f32),
 ) -> egui::Response {
@@ -465,7 +516,7 @@ fn classic_shell(
                     let mut title_format = text_format(TypeToken::HeadlineSmall);
                     title_format.color = scheme.on_surface;
                     styled_label(ui, title, title_format);
-                    ui.add_space(CLASSIC_TITLE_BOTTOM_DP);
+                    ui.add_space(title_gap);
                     let scroll_out = ScrollArea::vertical()
                         .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
                         .auto_shrink([false, true])
@@ -593,7 +644,7 @@ fn glass_shell(
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
     let (maximum, content_margin) = match kind {
-        GlassShellKind::Alert => (
+        GlassShellKind::Alert | GlassShellKind::AlertWithTitleGap(_) => (
             GLASS_MAX_WIDTH_DP,
             Margin {
                 left: GLASS_CONTENT_PAD_LEFT_RIGHT,
@@ -660,9 +711,9 @@ fn glass_shell(
                     Frame::new().inner_margin(content_margin).show(ui, |ui| {
                         ui.set_width(content_width);
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        if matches!(kind, GlassShellKind::Alert) {
+                        if !matches!(kind, GlassShellKind::Picker) {
                             glass_title_label(ui, title, scheme.on_surface);
-                            ui.add_space(GLASS_TITLE_BODY_GAP_DP);
+                            ui.add_space(kind.title_gap(GLASS_TITLE_BODY_GAP_DP));
                         }
                         let scroll_out = ScrollArea::vertical()
                             .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
@@ -679,9 +730,12 @@ fn glass_shell(
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
                             ui.set_width(button_width);
+                            let actions_max_height =
+                                (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
                             ScrollArea::vertical()
                                 .id_salt(panel_id.with("actions_scroll"))
-                                .max_height((ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0))
+                                .max_height(actions_max_height)
+                                .min_scrolled_height(actions_max_height)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     with_glass_actions(ui, |ui| buttons(ui, button_width))
@@ -796,7 +850,15 @@ fn dialog_shell_geometry(
             scrim_layer,
             kind,
         ),
-        UiStyle::Classic => classic_shell(ctx, scheme, dialog_id, title, body, buttons),
+        UiStyle::Classic => classic_shell(
+            ctx,
+            scheme,
+            dialog_id,
+            title,
+            kind.title_gap(CLASSIC_TITLE_BOTTOM_DP),
+            body,
+            buttons,
+        ),
     };
     // egui 在 Area 被按下/拖拽时会把它提到同 `Order` 内的最上层
     // (egui-0.38.1 `containers/area.rs:611-615`)——挡板和面板是两个同为
@@ -811,6 +873,68 @@ fn dialog_shell_geometry(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn opening_release_is_ignored_but_later_outside_click_dismisses_and_reopen_resets() {
+        for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+            let ctx = app_ctx();
+            let outside = egui::pos2(2.0, 2.0);
+            let frame = |time: f64, pressed: Option<bool>, visible: bool| {
+                let mut raw = base_input(600.0, 960.0);
+                raw.time = Some(time);
+                if let Some(pressed) = pressed {
+                    raw.events = vec![
+                        Event::PointerMoved(outside),
+                        Event::PointerButton {
+                            pos: outside,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::default(),
+                        },
+                    ];
+                }
+                let mut dismissal = None;
+                let mut output = ctx.run_ui(raw, |ui| {
+                    if !visible {
+                        return;
+                    }
+                    let (response, ()) = themed_dialog(
+                        ui.ctx(),
+                        &scheme(),
+                        DialogTheme {
+                            style,
+                            dark: false,
+                            tier: None,
+                        },
+                        Id::unique("opening_release_contract"),
+                        "title",
+                        |ui, _| {
+                            ui.label("body");
+                        },
+                        |ui, _, ()| {
+                            let _ = ui.button("confirm");
+                        },
+                    );
+                    let dismiss = dismiss_requested(&response);
+                    // 查询关闭状态不消费首帧记录，同帧多次查询结果一致。
+                    assert_eq!(dismiss_requested(&response), dismiss);
+                    dismissal = Some((response.clicked_elsewhere(), dismiss));
+                });
+                output.textures_delta.clear();
+                dismissal
+            };
+
+            assert_eq!(frame(0.05, Some(true), false), None);
+            assert_eq!(frame(0.10, Some(false), true), Some((true, false)));
+            assert_eq!(frame(0.15, None, true), Some((false, false)));
+            assert_eq!(frame(0.20, None, true), Some((false, false)));
+            assert_eq!(frame(0.25, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.30, Some(false), true), Some((true, true)));
+            assert_eq!(frame(0.35, None, false), None);
+            assert_eq!(frame(0.40, Some(true), false), None);
+            assert_eq!(frame(0.45, Some(false), true), Some((true, false)));
+        }
+    }
 
     #[test]
     fn g113_nested_material_callbacks_are_excluded_but_front_rims_remain() {
@@ -1377,6 +1501,51 @@ mod tests {
     #[test]
     fn glass_many_lines_panel_and_button_stay_within_viewport() {
         panel_and_button_stay_within_viewport(UiStyle::LiquidGlass);
+    }
+
+    #[test]
+    fn glass_tall_actions_are_fully_visible_after_layout_settles() {
+        let ctx = app_ctx();
+        let mut panel = None;
+        let mut action_block = None;
+        for frame in 0..4 {
+            let mut raw = base_input(600.0, 960.0);
+            raw.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(raw, |ui| {
+                let (response, ()) = themed_dialog(
+                    ui.ctx(),
+                    &scheme(),
+                    DialogTheme {
+                        style: UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    Id::unique("tall_actions_contract"),
+                    "title",
+                    |ui, width| {
+                        let _ = ui.allocate_exact_size(egui::vec2(width, 400.0), Sense::hover());
+                    },
+                    |ui, width, ()| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(width, 220.0), Sense::hover());
+                        action_block = Some((rect, ui.clip_rect()));
+                    },
+                );
+                panel = Some(response.rect);
+            });
+            output.textures_delta.clear();
+        }
+        let (rect, clip) = action_block.expect("actions must be laid out");
+        assert_eq!(rect.height(), 220.0);
+        assert!(
+            clip.contains_rect(rect),
+            "the complete action block {rect:?} must fit inside its clip {clip:?}"
+        );
+        let panel = panel.expect("panel must be laid out");
+        assert!(
+            panel.bottom() <= 960.0,
+            "the panel {panel:?} must stay above the viewport bottom"
+        );
     }
 
     /// 正文只有一行时, 面板高度不应被 `max_height`/`min_scrolled_height`

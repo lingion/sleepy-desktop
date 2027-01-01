@@ -177,9 +177,21 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                         &|_| true,
                     );
                 } else {
-                    egui::Modal::new(Id::unique("p09_date")).show(&ctx, |ui| {
-                        date::paint_date_dialog(ui, scheme, &mut state, style, false, &|_| true);
-                    });
+                    // render/manage.rs 的开始日期弹窗由日期组件自己画容器。
+                    const START_DATE_DIALOG_MAX_WIDTH_DP: f32 = 560.0;
+                    egui::Modal::new(Id::unique("p09_date"))
+                        .frame(egui::Frame::NONE)
+                        .show(&ctx, |ui| {
+                            let dialog_width = ui
+                                .ctx()
+                                .viewport_rect()
+                                .width()
+                                .clamp(date::PANEL_MIN_W_DP, START_DATE_DIALOG_MAX_WIDTH_DP);
+                            ui.set_width(dialog_width);
+                            date::paint_date_dialog(ui, scheme, &mut state, style, false, &|_| {
+                                true
+                            });
+                        });
                 }
             }
             Time => {
@@ -193,10 +205,14 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                         Id::unique("p09_time"),
                     );
                 } else {
-                    egui::Modal::new(Id::unique("p09_time")).show(&ctx, |ui| {
-                        ui.set_width(280.0);
-                        time::paint_time_dialog(ui, scheme, &mut state, style, false);
-                    });
+                    let mut value = state.confirm_text();
+                    sleepy_app::render::time_picker_field::time_dialog_for_field(
+                        ui,
+                        scheme,
+                        Id::unique("p09_time"),
+                        &mut value,
+                        true,
+                    );
                 }
             }
             ActionsPressed | ActionsReleased | ActionsLong => {
@@ -247,69 +263,40 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                     &fixture.courses,
                 );
                 let mut name = "copy".to_string();
-                if glass {
-                    match scene {
-                        PeriodPreview => {
-                            period::show_glass_period_preview_dialog(
-                                &ctx,
-                                scheme,
-                                theme,
-                                Id::unique("p09_period"),
-                                1,
-                                &preview,
-                            );
-                        }
-                        PeriodDelete => {
-                            period::show_glass_period_delete_dialog(
-                                &ctx,
-                                scheme,
-                                theme,
-                                Id::unique("p09_period"),
-                                source,
-                                &fixture.tables,
-                                false,
-                            );
-                        }
-                        _ => {
-                            period::show_glass_period_copy_dialog(
-                                &ctx,
-                                scheme,
-                                theme,
-                                Id::unique("p09_period"),
-                                &mut name,
-                                source,
-                                &fixture.tables,
-                                &fixture.periods,
-                            );
-                        }
+                match scene {
+                    PeriodPreview => {
+                        period::show_period_preview_dialog(
+                            &ctx,
+                            scheme,
+                            theme,
+                            Id::unique("p09_period"),
+                            1,
+                            &preview,
+                        );
                     }
-                } else {
-                    egui::Modal::new(Id::unique("p09_period")).show(&ctx, |ui| {
-                        ui.set_width(320.0);
-                        match scene {
-                            PeriodPreview => {
-                                period::draw_period_preview_dialog(ui, scheme, 1, &preview);
-                            }
-                            PeriodDelete => {
-                                period::draw_period_delete_dialog(
-                                    ui,
-                                    source,
-                                    &fixture.tables,
-                                    false,
-                                );
-                            }
-                            _ => {
-                                period::draw_period_copy_dialog(
-                                    ui,
-                                    scheme,
-                                    &mut name,
-                                    source,
-                                    &fixture.tables,
-                                    &fixture.periods,
-                                );
-                            }
-                        }
-                    });
+                    PeriodDelete => {
+                        period::show_period_delete_dialog(
+                            &ctx,
+                            scheme,
+                            theme,
+                            Id::unique("p09_period"),
+                            source,
+                            &fixture.tables,
+                            false,
+                        );
+                    }
+                    _ => {
+                        period::show_period_copy_dialog(
+                            &ctx,
+                            scheme,
+                            theme,
+                            Id::unique("p09_period"),
+                            &mut name,
+                            source,
+                            &fixture.tables,
+                            &fixture.periods,
+                        );
+                    }
                 }
             }
             UpdateNarrow | UpdateDownloadFailed => {

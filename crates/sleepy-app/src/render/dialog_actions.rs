@@ -65,8 +65,19 @@ pub fn show_dialog_actions(
     spec: &DialogActionSpec,
     available: f32,
 ) -> Option<DialogActionChoice> {
+    show_dialog_actions_enabled(ui, scheme, spec, available, true)
+}
+
+/// 与普通动作组共用顺序和几何，只控制确认键是否可用。
+pub fn show_dialog_actions_enabled(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    spec: &DialogActionSpec,
+    available: f32,
+    confirm_enabled: bool,
+) -> Option<DialogActionChoice> {
     if crate::render::dialog_shell::glass_actions_active(ui) {
-        return show_glass_dialog_actions(ui, scheme, spec, available, true);
+        return show_glass_dialog_actions(ui, scheme, spec, available, confirm_enabled);
     }
     let mut entries: Vec<(DialogActionChoice, &str, Color32, Color32)> = Vec::new();
     if let Some(label) = spec.dismiss {
@@ -86,7 +97,12 @@ pub fn show_dialog_actions(
         entries.push((DialogActionChoice::Third, label, bg, fg));
     }
     {
-        let (bg, fg) = if spec.destructive {
+        let (bg, fg) = if !confirm_enabled {
+            (
+                scheme.on_surface.gamma_multiply(0.12),
+                scheme.on_surface.gamma_multiply(0.38),
+            )
+        } else if spec.destructive {
             (scheme.error_container, scheme.on_error_container)
         } else {
             (scheme.primary, scheme.on_primary)
@@ -111,10 +127,19 @@ pub fn show_dialog_actions(
             .stroke(egui::Stroke::NONE)
             .corner_radius(corner_radius(ShapeToken::Large))
             .min_size(egui::vec2(width, DIALOG_ACTION_HEIGHT_DP));
-        if ui
-            .add_sized([width, DIALOG_ACTION_HEIGHT_DP], button)
-            .clicked()
-        {
+        let enabled = choice != DialogActionChoice::Confirm || confirm_enabled;
+        let response = if enabled {
+            ui.add_sized([width, DIALOG_ACTION_HEIGHT_DP], button)
+        } else {
+            let opacity = ui.opacity();
+            ui.add_enabled_ui(false, |ui| {
+                // 禁用色已按 12%/38% 指定，避免 egui 再乘禁用透明度。
+                ui.set_opacity(opacity);
+                ui.add_sized([width, DIALOG_ACTION_HEIGHT_DP], button)
+            })
+            .inner
+        };
+        if response.clicked() {
             clicked = Some(choice);
         }
     };

@@ -45,7 +45,7 @@ pub enum GoldenFamily {
     WeekPage,
     /// 作息表页整页/弹窗场景 (C09g 第 8 步): 复用已有独立绘制入口
     /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-    /// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
+    /// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
     /// draw_period_share_sheet}), 画面为整页或弹窗内容, 复用 "component/" 基线前缀归类
     /// (与 SettingsPage 同一归类口径, 非完整壳)。
     PeriodPage,
@@ -53,6 +53,12 @@ pub enum GoldenFamily {
     /// 三课徽标 + 徽标选课弹窗打开态), 画面为课表网格单页, 复用 "shell/"
     /// 基线前缀归类(同 schedule_header_variant 先例)。
     ConflictSchedule,
+    /// 小组件画廊/管理子页整页场景: 与 SettingsPage 同类处理(走正式界面
+    /// show_gallery/show_management_rows 这两个生产绘制入口, 画面为整页),
+    /// 复用 "component/" 基线前缀归类; 具体场景(折叠/展开/空态/三行)由
+    /// header_variant 携带的场景 id 区分, 不另开新字段(沿用 scroll_bottom
+    /// 场景已有的 header_variant 复用先例)。
+    WidgetScreen,
 }
 
 /// B05 组件场景组件族。
@@ -109,6 +115,13 @@ pub enum ComponentFamily {
     ExpandableCard,
     SubpageShell,
     WidgetEdit,
+    WidgetEditPreviewTodaySample,
+    WidgetEditPreviewTodayNearest,
+    WidgetEditPreviewWeekGridSmall,
+    WidgetEditPreviewWeekGridSmallEmpty,
+    WidgetEditPreviewTwoDaySample,
+    WidgetEditPreviewTwoDayNearest,
+    WidgetEditPreviewTwoDayNormal,
     /// M-071 批次 0: 登录子页「导入此页」入口, 空闲态(按钮可点)。
     JwImportCaptureBarIdle,
     /// M-071 批次 0: 登录子页「导入此页」入口, 抓取进行中态(按钮置灰,
@@ -163,6 +176,19 @@ impl ComponentFamily {
             ComponentFamily::ExpandableCard => "expandable_card",
             ComponentFamily::SubpageShell => "subpage_shell",
             ComponentFamily::WidgetEdit => "widget_edit",
+            ComponentFamily::WidgetEditPreviewTodaySample => "widget_edit_preview_today_sample",
+            ComponentFamily::WidgetEditPreviewTodayNearest => "widget_edit_preview_today_nearest",
+            ComponentFamily::WidgetEditPreviewWeekGridSmall => {
+                "widget_edit_preview_week_grid_small"
+            }
+            ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty => {
+                "widget_edit_preview_week_grid_small_empty"
+            }
+            ComponentFamily::WidgetEditPreviewTwoDaySample => "widget_edit_preview_two_day_sample",
+            ComponentFamily::WidgetEditPreviewTwoDayNearest => {
+                "widget_edit_preview_two_day_nearest"
+            }
+            ComponentFamily::WidgetEditPreviewTwoDayNormal => "widget_edit_preview_two_day_normal",
             ComponentFamily::JwImportCaptureBarIdle => "jw_import_capture_bar_idle",
             ComponentFamily::JwImportCaptureBarCapturing => "jw_import_capture_bar_capturing",
             ComponentFamily::JwSgAlertDialog => "sg_interaction_dialog_alert",
@@ -231,7 +257,7 @@ fn settings_route_from_id(id: &str) -> SettingsRoute {
 
 /// C09g 第 8 步: 作息表页场景(PeriodPage 族)路由 —— 只收已有独立绘制入口
 /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-/// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
+/// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
 /// draw_period_share_sheet}), 与 SettingsPage 同一接入口径(对未接线路由
 /// period_route_from_id panic, 防止静默漏判)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -240,11 +266,11 @@ pub enum PeriodPageRoute {
     TablesList,
     /// 作息表编辑页整页(render::period_edit::draw_period_edit_page)。
     Edit,
-    /// 保存预览弹窗(render::period_edit::draw_period_preview_dialog)。
+    /// 保存预览弹窗(render::period_edit::show_period_preview_dialog)。
     SavePreview,
-    /// 删除确认弹窗(render::period_edit::draw_period_delete_dialog)。
+    /// 删除确认弹窗(render::period_edit::show_period_delete_dialog)。
     DeleteConfirm,
-    /// 复制命名弹窗(render::period_edit::draw_period_copy_dialog, 与列表页
+    /// 复制命名弹窗(render::period_edit::show_period_copy_dialog, 与列表页
     /// `route_seam::mine_period_tables` 共用同一绘制函数)。
     NameDialog,
     /// 分享面板(render::period_edit::draw_period_share_sheet)。
@@ -275,6 +301,19 @@ fn period_route_from_id(id: &str) -> PeriodPageRoute {
         other => panic!(
             "scenes.json period_page 组路由 {other} 未接独立绘制入口 (以实际存在的绘制入口为准)"
         ),
+    }
+}
+
+/// scenes.json widget_screens 组场景 id 校验 + 转 'static(header_variant 要
+/// 存一个 'static 字符串, doc 里借出来的 &str 生命周期跟着局部 Value 走,
+/// 不能直接塞; 和其余 *_from_id 一样, 未知 id 直接 panic, 不静默放行)。
+fn widget_screen_scenario_slug(id: &str) -> &'static str {
+    match id {
+        "widget_gallery_collapsed" => "widget_gallery_collapsed",
+        "widget_gallery_expanded" => "widget_gallery_expanded",
+        "widget_management_empty" => "widget_management_empty",
+        "widget_management_rows" => "widget_management_rows",
+        other => panic!("scenes.json 未知 widget screen scenario: {other}"),
     }
 }
 
@@ -391,6 +430,7 @@ pub fn target_meta(target: &GoldenTarget) -> TargetMeta {
         | GoldenFamily::Picker
         | GoldenFamily::Component
         | GoldenFamily::SettingsPage
+        | GoldenFamily::WidgetScreen
         | GoldenFamily::PeriodPage
         | GoldenFamily::WeekPage
         | GoldenFamily::ConflictSchedule => None,
@@ -1009,6 +1049,41 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
                     }
                 }
             }
+            "widget_screens" => {
+                // 小组件画廊/管理子页整页场景: 复用 settings 组同款单栏壳尺寸
+                // (这两页在生产里也是单栏壳内的子页, 不是独立窗口)。场景列表
+                // 由 scenes.json 的 scenarios 字段给出, 场景 id 直接存进
+                // header_variant, paint_widget_screen_frame 按字面值分叉,
+                // 不必再建一套场景枚举/from_id(settings 组 route 需要强类型是
+                // 因为要转手给生产 SettingsRoute 参数, 这里四个场景各自内联
+                // 拼装生产函数的入参, 没有对应的生产枚举可转)。
+                let (width, height) = layout_size(&doc, "single_pane");
+                for scenario in g["scenarios"].as_array().expect("scenarios") {
+                    let scenario = scenario.as_str().expect("scenario id");
+                    let scenario = widget_screen_scenario_slug(scenario);
+                    for theme in &themes {
+                        out.push(GoldenTarget {
+                            id: leak_id(format!("component/{scenario}/{}.png", theme.slug())),
+                            family: GoldenFamily::WidgetScreen,
+                            theme: *theme,
+                            widget_form: None,
+                            width,
+                            height,
+                            seed: GOLDEN_SEED,
+                            tab: None,
+                            nav_dock: false,
+                            long_names: false,
+                            header_variant: scenario,
+                            dropdown_component: None,
+                            picker_component: None,
+                            component_family: None,
+                            component_form: None,
+                            settings_route: None,
+                            period_route: None,
+                        });
+                    }
+                }
+            }
             other => panic!("scenes.json 未知 kind: {other} (P1 组应 enabled=false)"),
         }
     }
@@ -1046,6 +1121,15 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "expandable_card" => ComponentFamily::ExpandableCard,
         "subpage_shell" => ComponentFamily::SubpageShell,
         "widget_edit" => ComponentFamily::WidgetEdit,
+        "widget_edit_preview_today_sample" => ComponentFamily::WidgetEditPreviewTodaySample,
+        "widget_edit_preview_today_nearest" => ComponentFamily::WidgetEditPreviewTodayNearest,
+        "widget_edit_preview_week_grid_small" => ComponentFamily::WidgetEditPreviewWeekGridSmall,
+        "widget_edit_preview_week_grid_small_empty" => {
+            ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+        }
+        "widget_edit_preview_two_day_sample" => ComponentFamily::WidgetEditPreviewTwoDaySample,
+        "widget_edit_preview_two_day_nearest" => ComponentFamily::WidgetEditPreviewTwoDayNearest,
+        "widget_edit_preview_two_day_normal" => ComponentFamily::WidgetEditPreviewTwoDayNormal,
         "jw_import_capture_bar_idle" => ComponentFamily::JwImportCaptureBarIdle,
         "jw_import_capture_bar_capturing" => ComponentFamily::JwImportCaptureBarCapturing,
         "sg_interaction_dialog_alert" => ComponentFamily::JwSgAlertDialog,
@@ -1311,6 +1395,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         GoldenFamily::Component if target.component_family.is_some() => paint_component_frame(
             ui,
             &scheme2,
+            dark,
             ui_style,
             target.component_family.expect("component family"),
             w,
@@ -1344,6 +1429,9 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         GoldenFamily::WeekPage => paint_week_page_frame(ui, &scheme2, dark, w, h),
         GoldenFamily::ConflictSchedule => {
             paint_conflict_schedule_frame(ui, &scheme2, dark, w, h, target.header_variant)
+        }
+        GoldenFamily::WidgetScreen => {
+            paint_widget_screen_frame(ui, &scheme2, ui_style, target.header_variant, w, h)
         }
     };
     let mut final_input = make_input();
@@ -1416,11 +1504,23 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             final_input.time = Some(1.0);
         }
         warmup_textures_delta = Some(textures);
+    } else if matches!(
+        target.period_route,
+        Some(PeriodPageRoute::SavePreview)
+            | Some(PeriodPageRoute::DeleteConfirm)
+            | Some(PeriodPageRoute::NameDialog)
+    ) {
+        // 完整作息外壳需要收敛正文滚动高度和面板尺寸，保留每次纹理增量。
+        let mut textures = egui::TexturesDelta::default();
+        for frame in 0..6 {
+            let mut warmup = make_input();
+            warmup.time = Some(f64::from(frame) * 0.1);
+            textures = merge_frame_textures(textures, ctx.run_ui(warmup, paint).textures_delta);
+        }
+        final_input.time = Some(1.0);
+        warmup_textures_delta = Some(textures);
     }
-    // 教务提示条和弹窗先让 Area 记住尺寸，再跳过淡入动画。作息表页四个
-    // 弹窗/面板场景(保存预览/删除确认/复制命名/分享面板)同样套了
-    // `egui::Modal`, 第一帧只是量尺寸帧、不可见, 同一条热身处理
-    // (C09g 第 8 步)。
+    // 教务提示条、弹窗和既有分享夹具先让 Area 记住尺寸，再跳过淡入。
     else if matches!(
         target.component_family,
         Some(ComponentFamily::JwImportCaptureBarCapturing)
@@ -1429,13 +1529,8 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(ComponentFamily::JwSgSelectionDialog)
             | Some(ComponentFamily::AboutUpdateDialogAvailable)
             | Some(ComponentFamily::AboutUpdateDialogFailed)
-    ) || matches!(
-        target.period_route,
-        Some(PeriodPageRoute::SavePreview)
-            | Some(PeriodPageRoute::DeleteConfirm)
-            | Some(PeriodPageRoute::NameDialog)
-            | Some(PeriodPageRoute::ShareSheet)
-    ) || target.header_variant == "float_lifted"
+    ) || target.period_route == Some(PeriodPageRoute::ShareSheet)
+        || target.header_variant == "float_lifted"
     {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1848,6 +1943,7 @@ fn sg_dialog_selection_request() -> sleepy_jw::parsers::sg_bridge::interaction::
 fn paint_component_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    dark: bool,
     ui_style: UiStyle,
     component: ComponentFamily,
     w: f32,
@@ -1861,6 +1957,15 @@ fn paint_component_frame(
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
         match component {
+            ComponentFamily::WidgetEditPreviewTodaySample
+            | ComponentFamily::WidgetEditPreviewTodayNearest
+            | ComponentFamily::WidgetEditPreviewWeekGridSmall
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+            | ComponentFamily::WidgetEditPreviewTwoDaySample
+            | ComponentFamily::WidgetEditPreviewTwoDayNearest
+            | ComponentFamily::WidgetEditPreviewTwoDayNormal => {
+                paint_widget_edit_preview_frame(ui, scheme, dark, style, component);
+            }
             ComponentFamily::P05(scene) => p05::paint(ui, scheme, ui_style, scene),
             ComponentFamily::P09(scene) => p09::paint(ui, scheme, ui_style, scene),
             ComponentFamily::ExpandableCard => {
@@ -1876,7 +1981,7 @@ fn paint_component_frame(
             }
             ComponentFamily::WidgetEdit => {
                 use sleepy_app::screens::widgets::edit::{
-                    build_edit_sections, build_edit_state, EditReloadInputs,
+                    build_edit_sections, build_edit_state, EditAppearancePreview, EditReloadInputs,
                 };
                 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
                 let state = build_edit_state(&EditReloadInputs {
@@ -1904,7 +2009,81 @@ fn paint_component_frame(
                         format,
                     ));
                 });
-                sleepy_app::screens::widgets::ui::show_edit_page(ui, scheme, &state, &sections);
+                // 外观区预览夹具(截图要拍到预览图, 不留空): WeekListSmall 族 +
+                // golden 固定课表数据, 与其余族级截图同一批 golden_courses/
+                // course_colors 单点, 不另造第二份种子数据。
+                let preview_today = golden_date();
+                let preview_now = golden_now();
+                let preview_courses = golden_courses();
+                let preview_tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_string();
+                let preview_days: Vec<DayData> = (0..7i64)
+                    .map(|offset| {
+                        use chrono::Datelike as _;
+                        let date = preview_today + chrono::Duration::days(offset);
+                        DayData::new(
+                            date,
+                            date.weekday().number_from_monday() as i32,
+                            preview_courses
+                                .iter()
+                                .filter(|c| c.day == offset as i32 + 1)
+                                .cloned()
+                                .collect(),
+                            preview_tj.clone(),
+                        )
+                    })
+                    .collect();
+                // 与生产入口一致, 预览数据和课程配色使用当前截图目标的深浅色。
+                let mut preview_week_data = WeekData::new(preview_days.clone(), true);
+                preview_week_data.is_dark = dark;
+                preview_week_data.compact_window = preview_week_data.days.clone();
+                let mut preview_today_data = WidgetData::new(
+                    preview_today,
+                    preview_courses
+                        .iter()
+                        .filter(|c| c.day == 1)
+                        .cloned()
+                        .collect(),
+                    preview_tj.clone(),
+                    true,
+                );
+                preview_today_data.is_dark = dark;
+                let mut preview_two_day_data = TwoDayData::new(preview_days[..2].to_vec(), true);
+                preview_two_day_data.is_dark = dark;
+                let preview_neutral = neutral_argb(scheme);
+                let preview_colors = course_colors(&preview_courses, dark, preview_neutral);
+                let preview_prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+                let preview_now_min = preview_now
+                    .time()
+                    .format("%H")
+                    .to_string()
+                    .parse::<i32>()
+                    .unwrap_or(0)
+                    * 60
+                    + preview_now
+                        .time()
+                        .format("%M")
+                        .to_string()
+                        .parse::<i32>()
+                        .unwrap_or(0);
+                let preview = EditAppearancePreview {
+                    prefs: preview_prefs.store(),
+                    family: WidgetFamily::WeekListSmall,
+                    today: preview_today_data,
+                    two_day: preview_two_day_data,
+                    week: preview_week_data,
+                    resolved_today: preview_today,
+                    now_min: Some(preview_now_min),
+                    colors: preview_colors,
+                    neutral: preview_neutral,
+                };
+                sleepy_app::screens::widgets::ui::show_edit_page(
+                    ui,
+                    scheme,
+                    style,
+                    &state,
+                    &sections,
+                    Some(&preview),
+                );
             }
             ComponentFamily::SubpageShell => {
                 sleepy_app::render::subpage_shell::paint_subpage_shell(
@@ -2099,6 +2278,138 @@ fn paint_component_frame(
     });
 }
 
+/// P13 截图直接消费生产预览数据适配及编辑页绘制入口。样例与真实最近忙日分别取数。
+fn paint_widget_edit_preview_frame(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    component: ComponentFamily,
+) {
+    use sleepy_app::host::float_runtime::edit_preview_forms;
+    use sleepy_app::screens::widgets::edit::{
+        build_edit_sections, build_edit_state, EditAppearancePreview, EditReloadInputs,
+    };
+    use sleepy_app::widgets::instance_data::WidgetWeekSource;
+    use sleepy_app::widgets::week_display::{resolve, NearestBusyDayTrigger};
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+    prefs.set_nearest_busy_day(false);
+    let small_grid = matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewWeekGridSmall
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+    );
+    let family = if small_grid {
+        WidgetFamily::WeekGridSmall
+    } else if matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewTwoDaySample
+            | ComponentFamily::WidgetEditPreviewTwoDayNearest
+            | ComponentFamily::WidgetEditPreviewTwoDayNormal
+    ) {
+        WidgetFamily::TwoDay
+    } else {
+        WidgetFamily::Today
+    };
+    let source = if matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewTodaySample
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+            | ComponentFamily::WidgetEditPreviewTwoDaySample
+    ) {
+        None
+    } else {
+        let table = golden_table();
+        let courses: Vec<_> = golden_courses()
+            .into_iter()
+            .filter(|c| {
+                if component == ComponentFamily::WidgetEditPreviewTwoDayNormal {
+                    c.day <= 3
+                } else if component == ComponentFamily::WidgetEditPreviewTwoDayNearest {
+                    c.day == 3 || c.day == 5
+                } else {
+                    c.day == 3
+                }
+            })
+            .collect();
+        Some(WidgetWeekSource {
+            display: resolve(
+                &table.start_date,
+                table.max_week,
+                golden_now(),
+                &courses,
+                &table.time_json,
+                small_grid,
+                &[],
+                NearestBusyDayTrigger::AfterClasses,
+            ),
+            table,
+            courses,
+            transfers: Vec::new(),
+            period_table: None,
+        })
+    };
+    let forms = edit_preview_forms(source.as_ref(), family, golden_now(), &prefs, dark);
+    let courses: Vec<_> = forms
+        .today
+        .courses
+        .iter()
+        .chain(forms.two_day.days.iter().flat_map(|day| day.courses.iter()))
+        .cloned()
+        .collect();
+    let neutral = neutral_argb(scheme);
+    let mut colors = course_colors(&courses, dark, neutral);
+    for course in courses.iter().filter(|c| c.table_id == -1) {
+        colors.insert(
+            course.id,
+            u32::from_str_radix(course.color.trim_start_matches('#'), 16).unwrap(),
+        );
+    }
+    let state = build_edit_state(&EditReloadInputs {
+        widget_id: 13,
+        tables: Vec::new(),
+        course_counts: Default::default(),
+        raw_binding: None,
+        prefs: AppPrefs::new(prefs.store().clone()),
+        scroll_raw: Default::default(),
+        compact_raw: Default::default(),
+        wide_raw: Default::default(),
+        appearance_raw: Default::default(),
+        receiver_class_name: Some(
+            if small_grid {
+                "WeekGridSmallWidgetProvider"
+            } else if family == WidgetFamily::TwoDay {
+                "TwoDayWidgetReceiver"
+            } else {
+                "TodayWidgetReceiver"
+            }
+            .to_owned(),
+        ),
+        configure_class_name: None,
+    });
+    let preview = EditAppearancePreview {
+        prefs: prefs.store(),
+        family,
+        today: forms.today,
+        two_day: forms.two_day,
+        week: forms.week,
+        resolved_today: golden_date(),
+        now_min: Some(600),
+        colors,
+        neutral,
+    };
+    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+    let _ = sleepy_app::screens::widgets::ui::show_edit_page(
+        ui,
+        scheme,
+        style,
+        &state,
+        &sections,
+        Some(&preview),
+    );
+}
+
 /// B06: 设置子页整页场景 — 只接已有独立绘制入口(不经 &SleepyApp)的子页。
 /// 画布底色 = 主题 background, 顶部留一行返回按钮占位(主壳子页统一外观),
 /// 下方整页滚动区按该路由的既有绘制单点消费。夹具状态为最小占位态,
@@ -2244,11 +2555,14 @@ fn paint_settings_page_frame(
                 let mut colorless = false;
                 let mut separator = true;
                 let mut vert_punct = false;
+                let mut card_state =
+                    sleepy_app::screens::mine::settings::widget::GlobalCardState::default();
                 let _ = sleepy_app::render::settings::show_widget_page(
                     ui,
                     scheme,
                     style,
                     true,
+                    &mut card_state,
                     &mut colorless,
                     &mut separator,
                     &mut vert_punct,
@@ -2379,12 +2693,9 @@ fn period_page_fixture() -> PeriodPageFixture {
 
 /// C09g 第 8 步: 作息表页六场景分派 —— 全部复用已有的独立绘制入口
 /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
-/// draw_period_preview_dialog, draw_period_delete_dialog, draw_period_copy_dialog,
-/// draw_period_share_sheet}), 不另画一份假的。弹窗四态(SavePreview/
-/// DeleteConfirm/NameDialog/ShareSheet)套同一个 `egui::Modal`, 与
-/// `route_seam::period_edit` 的真实包裹方式一致; 宽度 ≤560 对齐
-/// `route_seam::dialog_shell::content_width` 的既有上限(该函数 bin-only,
-/// 这里按同一上限就地取值, 不跨 crate 调用)。
+/// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
+/// draw_period_share_sheet}), 不另画一份假的。三个确认弹窗直接走完整主题入口，
+/// 分享内容保留既有夹具承载。
 fn paint_period_page_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -2400,6 +2711,16 @@ fn paint_period_page_frame(
         ui.set_clip_rect(area);
         let fixture = period_page_fixture();
         let modal_width = (w - 64.0).clamp(280.0, 560.0);
+        let theme = sleepy_app::render::dialog_shell::DialogTheme {
+            style: if ui_style == UiStyle::LiquidGlass {
+                sleepy_app::shell::nav::UiStyle::LiquidGlass
+            } else {
+                sleepy_app::shell::nav::UiStyle::Classic
+            },
+            dark: ui.visuals().dark_mode,
+            tier: (ui_style == UiStyle::LiquidGlass)
+                .then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+        };
         match route {
             PeriodPageRoute::TablesList => {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -2438,48 +2759,37 @@ fn paint_period_page_frame(
                     .iter()
                     .filter(|t| t.period_table_id == Some(fixture.periods[1].id))
                     .count();
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_save_preview")).show(
+                let _ = sleepy_app::render::period_edit::show_period_preview_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_preview_dialog(
-                            ui,
-                            scheme,
-                            bound_count,
-                            &preview,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_save_preview"),
+                    bound_count,
+                    &preview,
                 );
             }
             PeriodPageRoute::DeleteConfirm => {
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_delete_confirm")).show(
+                let _ = sleepy_app::render::period_edit::show_period_delete_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_delete_dialog(
-                            ui,
-                            &fixture.periods[1],
-                            &fixture.tables,
-                            false,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_delete_confirm"),
+                    &fixture.periods[1],
+                    &fixture.tables,
+                    false,
                 );
             }
             PeriodPageRoute::NameDialog => {
                 let mut name = format!("{} 副本", fixture.periods[1].name);
-                let _ = egui::Modal::new(egui::Id::unique("golden_period_name_dialog")).show(
+                let _ = sleepy_app::render::period_edit::show_period_copy_dialog(
                     ui.ctx(),
-                    |ui| {
-                        ui.set_width(modal_width);
-                        let _ = sleepy_app::render::period_edit::draw_period_copy_dialog(
-                            ui,
-                            scheme,
-                            &mut name,
-                            &fixture.periods[1],
-                            &fixture.tables,
-                            &fixture.periods,
-                        );
-                    },
+                    scheme,
+                    theme,
+                    egui::Id::unique("golden_period_name_dialog"),
+                    &mut name,
+                    &fixture.periods[1],
+                    &fixture.tables,
+                    &fixture.periods,
                 );
             }
             PeriodPageRoute::ShareSheet => {
@@ -2503,6 +2813,107 @@ fn paint_period_page_frame(
                 );
             }
         }
+    });
+}
+
+/// 小组件画廊/管理子页整页场景: 画布尺寸复用单栏壳尺寸(与 SettingsPage 族
+/// 同口径, 这两页在生产里也是单栏壳内的子页); 场景由 header_variant 携带的
+/// scenes.json 场景 id 区分, 四选一直接走生产绘制入口, 本函数不另画任何
+/// 像素:
+/// - widget_gallery_collapsed/widget_gallery_expanded:
+///   screens::widgets::ui::show_gallery, 消费 widgets::gallery::build_groups +
+///   screens::widgets::gallery::build_gallery_rows; expanded 场景取
+///   build_groups() 原始序里第一个 is_multi_size 的组 key 当展开态
+///   (WidgetGalleryScreen.kt:418-495 展开组语义)。
+/// - widget_management_empty/widget_management_rows:
+///   screens::widgets::ui::show_management_rows, 消费 widgets::management::
+///   PlacedWidgetItem; rows 场景固定三个实例, 第一个绑定课表名(复用本文件
+///   golden_table() 的夹具名「金像课表」, 不另造字符串), 其余两个走默认标签
+///   (WidgetManagementScreen.kt:107-138)。
+///
+/// 预览图纹理(render::widget_preview_images::preview_texture)在
+/// show_gallery 内部 ctx.load_texture 一次性完成, 这是每个目标独立全新
+/// Context 的唯一一帧, delta 随这一帧的 ctx.run_ui 输出原样带出, 不需要
+/// compose_target_frame 的热身+合并通道(该通道只在需要两帧才能拿到最终
+/// 画面时才用, 如 scroll_bottom 先测高度、jw 弹窗先定尺寸, 本场景单帧即
+/// 完整, 不触发)。
+fn paint_widget_screen_frame(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+    scenario: &'static str,
+    w: f32,
+    h: f32,
+) {
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, scheme.background);
+    let glass = ui_style == UiStyle::LiquidGlass;
+    let style = SettingsStyle::resolve(glass, glass);
+    let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, h));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+        ui.set_clip_rect(area);
+        egui::ScrollArea::vertical().show(ui, |ui| match scenario {
+            "widget_gallery_collapsed" | "widget_gallery_expanded" => {
+                use sleepy_app::screens::widgets::gallery::{
+                    build_gallery_rows, GalleryInteraction,
+                };
+                use sleepy_app::widgets::gallery::build_groups;
+                let groups = build_groups();
+                let expanded_key = if scenario == "widget_gallery_expanded" {
+                    groups
+                        .iter()
+                        .find(|g| g.is_multi_size)
+                        .map(|g| g.key.clone())
+                } else {
+                    None
+                };
+                let rows = build_gallery_rows(&groups, expanded_key.as_deref());
+                let interaction = GalleryInteraction::default();
+                let _ = sleepy_app::screens::widgets::ui::show_gallery(
+                    ui,
+                    scheme,
+                    &groups,
+                    &rows,
+                    &interaction,
+                    style,
+                );
+            }
+            "widget_management_empty" => {
+                let _ = sleepy_app::screens::widgets::ui::show_management_rows(
+                    ui,
+                    scheme,
+                    Vec::new(),
+                    style,
+                );
+            }
+            "widget_management_rows" => {
+                use sleepy_app::widgets::forms::all_widget_variants;
+                use sleepy_app::widgets::management::PlacedWidgetItem;
+                let variants = all_widget_variants();
+                let items = vec![
+                    PlacedWidgetItem {
+                        widget_id: 1,
+                        variant: variants[0],
+                        table_name: Some(golden_table().name),
+                    },
+                    PlacedWidgetItem {
+                        widget_id: 2,
+                        variant: variants[1],
+                        table_name: None,
+                    },
+                    PlacedWidgetItem {
+                        widget_id: 3,
+                        variant: variants[2],
+                        table_name: None,
+                    },
+                ];
+                let _ = sleepy_app::screens::widgets::ui::show_management_rows(
+                    ui, scheme, items, style,
+                );
+            }
+            other => panic!("未知小组件画廊/管理页场景: {other}"),
+        });
     });
 }
 
