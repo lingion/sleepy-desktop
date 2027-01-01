@@ -13,7 +13,7 @@ use sleepy_core::time_table::{
 };
 
 use crate::host::repo::Repo;
-use crate::render::strings::resolve_string;
+use crate::render::strings::{format_string, resolve_string};
 use crate::screens::edit::color_picker::ColorPickerState;
 use crate::screens::edit::course_occurrence::conflict_details;
 use crate::screens::edit::meeting_block::{
@@ -25,7 +25,7 @@ use crate::screens::edit::save_dialogs::OccurrenceSaveDialogs;
 use crate::screens::edit::validation::{
     effective_time_json, validate_course_draft, EdgeSlotEdit, PendingEdgeInsert, ValidationIssue,
 };
-use crate::screens::today::model::DAY_NAMES;
+use crate::screens::today::model::{current_day_name, current_day_names};
 use crate::theme::course_color::{group_source_color_hex, has_custom_color_hex};
 
 /// InitialCourseSlot(:237): 从空格子点进来的单次课入口。
@@ -518,11 +518,11 @@ impl CourseEditor {
         } else {
             format!("{}-{}", block.start_node, block.start_node + block.step - 1)
         };
-        let node_label = resolve_string("course_node_format").replace("%1$s", &nodes);
+        let node_label = format_string("course_node_format", &[&nodes]);
         format!(
             "{} · {} · {}",
             date.format("%Y-%m-%d"),
-            crate::screens::today::model::localized_day(day, &DAY_NAMES),
+            current_day_name(day),
             node_label
         )
     }
@@ -922,12 +922,14 @@ impl CourseEditor {
             .filter(|c| Some(&c.group_id) != pending.editing_group.as_ref())
             .cloned()
             .collect();
+        let day_names = current_day_names();
+        let day_refs: Vec<&str> = day_names.iter().map(String::as_str).collect();
         let details = conflict_details(
             &pending.drafts,
             &existing,
             &pending.table,
             &pending.transfers,
-            &DAY_NAMES,
+            &day_refs,
             &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);

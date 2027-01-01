@@ -42,6 +42,7 @@ use crate::render::icons::{
     KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_RIGHT_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
 };
 use crate::render::measure::TextMeasurer as _;
+use crate::render::strings::format_string;
 use crate::screens::manage::courses::CourseGroup;
 use crate::screens::manage::edit_table::{
     assignment_cards_per_row, auto_derive_sync, break_display_label, duration_display_label,
@@ -51,7 +52,7 @@ use crate::screens::manage::edit_table::{
 };
 use crate::screens::manage::periods::period_bound_subtitle;
 use crate::screens::manage::tables::jw_update_entry_visible;
-use crate::screens::today::model::{short_node_string, DAY_NAMES};
+use crate::screens::today::model::{current_short_day_name, short_node_string};
 use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
@@ -97,17 +98,17 @@ pub fn period_row_corner(style: UiStyle) -> f32 {
 /// dayLabel · course_week_range(CourseListScreen.kt:169-186)。
 /// day 越界回退 day_short_1(基线 else 分支), week range 走 strings.xml:765。
 pub fn arrangement_label(course: &Course) -> String {
-    let index = if (1..=7).contains(&course.day) {
-        (course.day - 1) as usize
-    } else {
-        0
-    };
     format!(
-        "{} · {} ({}-{}周)",
-        DAY_NAMES[index],
-        short_node_string(course),
-        course.start_week,
-        course.end_week
+        "{} · {}",
+        current_short_day_name(course.day),
+        format_string(
+            "course_week_range",
+            &[
+                &short_node_string(course),
+                &course.start_week.to_string(),
+                &course.end_week.to_string(),
+            ],
+        )
     )
 }
 
@@ -902,6 +903,7 @@ fn smart_number_field(
     key: &str,
     label: &str,
     unit: &str,
+    width: Option<f32>,
     value: i32,
     make_candidate: impl Fn(i32) -> SmartPeriodConfig,
     new_config: &mut Option<SmartPeriodConfig>,
@@ -921,6 +923,7 @@ fn smart_number_field(
                 crate::render::filled_text_field::FilledTextFieldOptions {
                     suffix: if unit.is_empty() { None } else { Some(unit) },
                     id_salt: Some(key),
+                    width,
                     ..Default::default()
                 },
             )
@@ -935,6 +938,7 @@ fn smart_number_field(
                 label: if label.is_empty() { None } else { Some(label) },
                 suffix: if unit.is_empty() { None } else { Some(unit) },
                 id_salt: Some(key),
+                width,
                 ..Default::default()
             },
         )
@@ -981,6 +985,7 @@ fn show_smart_period_editor(
         "smart_duration",
         &s("edit_period_duration_label"),
         &s("unit_minutes"),
+        None,
         config.period_minutes,
         |n| SmartPeriodConfig {
             period_minutes: n,
@@ -995,6 +1000,7 @@ fn show_smart_period_editor(
         "smart_total",
         &s("edit_period_total_label"),
         &s("unit_periods"),
+        None,
         config.total_periods,
         |n| SmartPeriodConfig {
             total_periods: n,
@@ -1087,6 +1093,14 @@ fn show_smart_period_editor(
                             TypeToken::BodyMedium,
                             scheme.on_surface,
                         );
+                        // SmartPeriodEditor.kt:421-430: 数字框宽 110，尾部另留删除钮。
+                        // 若取尽 available_width，后面的 48dp + 间距会逐帧撑宽 Area。
+                        let field_width = 110.0_f32.min(
+                            (ui.available_width()
+                                - ACTION_TOUCH_TARGET_DP
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0),
+                        );
                         smart_number_field(
                             ui,
                             scheme,
@@ -1094,6 +1108,7 @@ fn show_smart_period_editor(
                             &format!("dur#{group_idx}_min"),
                             "",
                             &s("unit_minutes"),
+                            Some(field_width),
                             dur.minutes,
                             |n| {
                                 let mut durations = config.durations.clone();
@@ -1197,6 +1212,12 @@ fn show_smart_period_editor(
                             TypeToken::BodyMedium,
                             scheme.on_surface,
                         );
+                        let field_width = 110.0_f32.min(
+                            (ui.available_width()
+                                - ACTION_TOUCH_TARGET_DP
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0),
+                        );
                         smart_number_field(
                             ui,
                             scheme,
@@ -1204,6 +1225,7 @@ fn show_smart_period_editor(
                             &format!("break#{group_idx}_min"),
                             "",
                             &s("unit_minutes"),
+                            Some(field_width),
                             br.minutes,
                             |n| {
                                 let mut breaks = config.breaks.clone();

@@ -36,9 +36,16 @@
 //!   依赖 Activity 是否关闭。
 
 use std::sync::atomic::AtomicU32;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(test)]
+use super::capture_bridge::bridge_capture;
+
+#[cfg(test)]
+#[path = "capture_feedback_tests.rs"]
+mod capture_feedback_tests;
 
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebContext, WebView};
@@ -48,9 +55,9 @@ use crate::host::jw_fetch_runtime::JwFetchRuntime;
 use crate::host::jw_fetch_session::{JwFetchSession, JwFetchSessionAction};
 use crate::host::jw_frame_host::{FrameHostOutcome, JwFrameHost};
 use crate::host::jw_wisedu::WiseduCapture;
-use crate::jw_login::capture_bridge::{
-    bridge_capture, resolve_protocol_type, CaptureBridgeError, ParsedCapture,
-};
+use crate::jw_login::capture_bridge::{resolve_protocol_type, CaptureBridgeError, ParsedCapture};
+use crate::jw_login::capture_feedback::{parse_capture, CaptureDelivery};
+use crate::jw_login::frames::FrameCaptureResult;
 use crate::jw_login::outcome::retryable_error_message;
 use crate::jw_login::parsers_wiring::RegistryFrameParsers;
 use crate::jw_login::runtime::{NavigationUrlState, ViewportTimer};
@@ -62,11 +69,9 @@ use crate::render::sg_interaction_dialog::{
     show_sg_interaction_dialog, SgDialogAction, SgDialogEditState,
 };
 use crate::render::strings::{resolve_string, resolve_string_locale};
-use crate::screens::import::thu_warning::thu_parser_warning;
 use sleepy_jw::catalog::School;
 use sleepy_jw::parsers::sg_bridge;
 use sleepy_jw::parsers::sg_bridge::interaction::{InteractionRequest, Kind as SgInteractionKind};
-use sleepy_jw::registry::ParserOutput;
 
 /// sg_bridge::manifest 的缓存键(对位安卓 `context.applicationInfo.dataDir
 /// ?: "app"`): 桌面内嵌资源不随用户数据目录变化, 用固定字符串即可, 仅
@@ -112,10 +117,7 @@ pub enum LoginHostResult {
     FetchError(String),
     /// 抓取成功但协议判定或解析失败 (同上 `catch` 分支, 解析子因)。
     ParseError(CaptureBridgeError),
-    /// 解析成功但课程数为零 (对位安卓 :1150 `courses.isEmpty()` 分支,
-    /// `errorMsg` 取 `jw_err_empty_semester`; 本变体不携带安卓侧 T9
-    /// 诊断分类/THU 跳过计数两条更细文案, 统一落最简兜底文案, 不做比
-    /// 安卓多的行为, 差异记在模块文档与批次回复里)。
+    /// 通用空课后备；实际抓取由 capture_feedback 返回本地化的细分提示。
     EmptyCourses,
     /// 上海交大医学院(shsmu)按日期排课、尚无可确认开学日期的抓取(对位
     /// 安卓 :1288 `isDatedCapture` 为真分支的弹框前置): 调用方(main.rs)
@@ -147,6 +149,9 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 /// `system_now_millis`(函数指针, 使 `LoginHost<fn() -> i64>` 可作为
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
+    capture_record: Option<FrameCaptureResult>,
+    capture_parse_rx: Option<Receiver<CaptureDelivery>>,
+    ucas_transport: Arc<dyn super::sep_protocol::SepTransport + Send + Sync>,
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands_tx: Sender<LoginShellCommand>,
     commands_rx: Receiver<LoginShellCommand>,
@@ -305,6 +310,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         let mut runtime = JwFetchRuntime::new(now.clone(), school);
         runtime.set_sg_adapter_choice(decision.selected);
         Self {
+            capture_record: None,
+            capture_parse_rx: None,
+            ucas_transport: Arc::new(super::ucas_details::ReqwestUcasDetailTransport),
             events,
             capture: LoginCaptureState::new(commands_tx.clone()),
             commands_tx,
@@ -489,6 +497,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// (`tick_frame_retry`, 对位基线 `wv.postDelayed`)——两者只在
     /// `frame_host` 在场时才做事, 与 Script 分支互不干扰。
     pub fn pump(&mut self) {
+        if !matches!(self.result, LoginHostResult::Pending) {
+            return;
+        }
+        self.pump_capture_parse();
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
@@ -778,6 +790,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 重试; 额外自增代次是按审查建议再加一层防线, 即使日后 `frame_
     /// host` 重新在场也不会被旧代次号误认。
     pub fn cancel_capture(&mut self) {
+        self.capture_parse_rx = None;
         self.session.runtime_mut().cancel_capture();
         self.frame_host = None;
         self.frame_generation = self.frame_generation.wrapping_add(1);
@@ -957,29 +970,25 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         };
         let parsers = RegistryFrameParsers::new();
         let outcome = frame_host.on_frame_snapshot(Some(raw), &parsers);
+        let capture_record = frame_host.take_capture_result();
         match outcome {
             FrameHostOutcome::RetryScheduled(_ms) => {
                 // 仍在等 1500ms 到期重试, frame_host 保留在场, 不收口。
             }
             FrameHostOutcome::Deliver { html } => {
                 self.frame_host = None;
+                self.capture_record = capture_record;
                 self.finalize_frame_delivery(html);
             }
-            FrameHostOutcome::Error { hint, .. } => {
+            FrameHostOutcome::Error { result, hint } => {
                 self.frame_host = None;
+                self.capture_record = Some(result);
                 self.result = LoginHostResult::FetchError(hint);
             }
         }
     }
 
-    /// 基线 `deliverPageCapture` 非 THU 直通段(:246-248 `onHtmlCaptured`)
-    /// 与 :1150-1163 空学期分支对位: 整帧抓取交付的 html 走与 Script 分支
-    /// 相同的协议判定/解析管线(`bridge_capture`), periods/startDate 同
-    /// 基线传空(THU 学期采集另一条异步分支不在本批, 已在模块文档记档)。
-    /// 零课程时先查 THU 跳过计数(`thu_parser_warning`, 桌面已有实现,
-    /// 对位基线 :1161-1164), 非 THU 或计数为零则落通用兜底文案
-    /// (`jw_err_empty_semester`, 对位 :1163)。基线 T9 诊断分类/`DiagMapper`
-    /// 在桌面尚无消息映射落地, 不在本批新写整套分类, 差异记在回复里。
+    /// 整帧和脚本交付共用同一份空课反馈、日期前置与 UCAS 补全逻辑。
     fn finalize_frame_delivery(&mut self, html: String) {
         let school = self.session.runtime().school().clone();
         let capture = WiseduCapture {
@@ -989,44 +998,99 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             start_date: String::new(),
             snackbars: Vec::new(),
         };
-        let current_url = self
-            .navigation
+        let current_url = self.capture_url();
+        self.finalize_capture(capture, current_url);
+    }
+
+    fn capture_url(&self) -> String {
+        self.navigation
             .lock()
-            .map(|n| n.last_url().to_string())
-            .unwrap_or_default();
-        self.result = match bridge_capture(&capture, &current_url) {
-            Ok(parsed) if parsed.courses.is_empty() => {
-                let owned_attempts: Vec<(String, ParserOutput)> = parsed
-                    .attempts
-                    .iter()
-                    .map(|a| {
-                        (
-                            a.ty.clone().unwrap_or_default(),
-                            ParserOutput {
-                                courses: Vec::new(),
-                                confidence: a.confidence,
-                                matched_features: a.matched_features.clone(),
-                                exception: a.exception.clone(),
-                            },
-                        )
-                    })
-                    .collect();
-                let attempts_ref: Vec<(&str, ParserOutput)> = owned_attempts
-                    .iter()
-                    .map(|(ty, out)| (ty.as_str(), out.clone()))
-                    .collect();
-                match thu_parser_warning(
-                    Some(parsed.protocol_type.as_str()),
-                    &attempts_ref,
-                    &self.locale,
-                ) {
-                    Some(message) => LoginHostResult::FetchError(message),
-                    None => LoginHostResult::EmptyCourses,
+            .map(|navigation| navigation.last_url().to_string())
+            .unwrap_or_default()
+    }
+
+    fn finalize_capture(&mut self, capture: WiseduCapture, current_url: String) {
+        // Android :1133-1134：先记原始抓取，补全请求或解析失败也可主动导出。
+        if self.capture_record.is_none() {
+            self.capture_record = Some(super::capture_feedback::capture_record(
+                &capture.data,
+                0,
+                super::frames::FrameCaptureStatus::Ok,
+            ));
+        }
+        let protocol = resolve_protocol_type(&capture, &current_url);
+        if protocol.as_deref() == Some("shsmu")
+            && sleepy_jw::calendar::shsmu::is_dated_capture(&capture.data)
+        {
+            self.result = LoginHostResult::NeedsStartDate {
+                capture: Box::new(capture),
+                current_url,
+            };
+        } else if protocol.as_deref() == Some("ucas") {
+            // Android JwImportActivity.kt:1135-1139：先请求详情，再解析。
+            // 保留抓取原文用于反馈；阻塞 HTTP 不在 egui 帧线程运行。
+            let (tx, rx) = channel();
+            let transport = self.ucas_transport.clone();
+            let locale = self.locale.clone();
+            match std::thread::Builder::new()
+                .name("ucas-capture-details".to_string())
+                .spawn(move || {
+                    let delivery = match super::ucas_details::enrich_with_transport(
+                        &capture.data,
+                        transport.as_ref(),
+                    ) {
+                        Ok(enriched) => {
+                            parse_capture(&capture, Some(&enriched), &current_url, &locale)
+                        }
+                        Err(message) => CaptureDelivery::parse_error(message),
+                    };
+                    // 取消或新一轮抓取已丢弃接收端时，不交付旧结果。
+                    let _ = tx.send(delivery);
+                }) {
+                Ok(_) => self.capture_parse_rx = Some(rx),
+                Err(error) => {
+                    self.apply_capture_delivery(CaptureDelivery::parse_error(error.to_string()))
                 }
             }
-            Ok(parsed) => LoginHostResult::Parsed(Box::new(parsed)),
-            Err(err) => LoginHostResult::ParseError(err),
+        } else {
+            let delivery = parse_capture(&capture, None, &current_url, &self.locale);
+            self.apply_capture_delivery(delivery);
+        }
+    }
+
+    fn apply_capture_delivery(&mut self, delivery: CaptureDelivery) {
+        if let Some(record) = delivery.record {
+            if let Some(captured_frame) = self.capture_record.as_mut() {
+                captured_frame.status = record.status;
+                captured_frame.course_count = record.course_count;
+            } else {
+                self.capture_record = Some(record);
+            }
+        }
+        self.result = delivery.result;
+    }
+
+    fn pump_capture_parse(&mut self) {
+        let Some(rx) = self.capture_parse_rx.as_ref() else {
+            return;
         };
+        let delivery = match rx.try_recv() {
+            Ok(delivery) => delivery,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                CaptureDelivery::parse_error("UCAS detail task ended without a result".to_string())
+            }
+        };
+        self.capture_parse_rx = None;
+        self.apply_capture_delivery(delivery);
+    }
+
+    /// 与安卓 lastCaptureResult/lastDiagnosticSnapshot 一样，仅供内存与主动导出。
+    pub fn take_capture_record(&mut self) -> Option<FrameCaptureResult> {
+        if self.capture_parse_rx.is_some() {
+            return None;
+        }
+        self.capture_record.take()
     }
 
     /// 基线 `captureWithRetry` 的 `wv.postDelayed(1500ms)` 对位: 到期把
@@ -1056,31 +1120,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         match action {
             JwFetchSessionAction::None => {}
             JwFetchSessionAction::Captured(capture) => {
-                let current_url = self
-                    .navigation
-                    .lock()
-                    .map(|n| n.last_url().to_string())
-                    .unwrap_or_default();
-                // jw-shsmu-start-date 批: 对位安卓 :1288-1291——协议判定
-                // 出 shsmu 且 `isDatedCapture` 为真时, 先弹框拿第一周日期,
-                // 不直接调 `bridge_capture`(安卓同一分支下 `parseHtml` 同样
-                // 要等 `bind` 之后才跑)。协议判定复用 `bridge_capture` 内部
-                // 同一个 `resolve_protocol_type`, 不重写一份判定逻辑。
-                let is_shsmu_dated = resolve_protocol_type(&capture, &current_url).as_deref()
-                    == Some("shsmu")
-                    && sleepy_jw::calendar::shsmu::is_dated_capture(&capture.data);
-                if is_shsmu_dated {
-                    self.result = LoginHostResult::NeedsStartDate {
-                        capture: Box::new(capture),
-                        current_url,
-                    };
-                } else {
-                    self.result = match bridge_capture(&capture, &current_url) {
-                        Ok(parsed) if parsed.courses.is_empty() => LoginHostResult::EmptyCourses,
-                        Ok(parsed) => LoginHostResult::Parsed(Box::new(parsed)),
-                        Err(err) => LoginHostResult::ParseError(err),
-                    };
-                }
+                let current_url = self.capture_url();
+                self.finalize_capture(capture, current_url);
             }
             JwFetchSessionAction::Error(err) => {
                 self.result = LoginHostResult::FetchError(err.hint.clone());
@@ -1121,6 +1162,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 悬空导致按钮永久置灰(基线无此并发点, 属桌面侧防卡死
     /// 的专门处理, 在回复里说明)。
     pub fn request_capture(&mut self, capture_id: &str, locale: &str) -> wry::Result<()> {
+        self.capture_parse_rx = None;
+        self.capture_record = None;
         self.locale = locale.to_string();
         let school = self.session.runtime().school().clone();
         // sg_asset(JwWebViewLoginScreen.kt :649-682)在安卓侧先于通用路由判定,
@@ -1233,6 +1276,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
+        self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
             self.result = LoginHostResult::Closed;
         }
@@ -1268,7 +1312,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 结果”), 取自 `JwFetchRuntime::budget().capture_id()`, 不新增状态,
     /// 只是把已有字段暴露成布尔查询给绘制层用。
     pub fn is_capturing(&self) -> bool {
-        self.session.runtime().budget().capture_id().is_some() || self.frame_host.is_some()
+        self.session.runtime().budget().capture_id().is_some()
+            || self.frame_host.is_some()
+            || self.capture_parse_rx.is_some()
     }
 
     /// jw-capture-behavior 批: 对位 JwWebViewLoginScreen.kt:464-470 第二行
@@ -2194,10 +2240,7 @@ mod tests {
         assert_eq!(*host.result(), LoginHostResult::Pending);
     }
 
-    /// jw-login-retry 批次(要做二): 解析成功但课程数为零, 对位安卓 :1150
-    /// `courses.isEmpty()` 分支——落 `EmptyCourses`, 同样可经
-    /// `take_retryable_error` 取走 `jw_err_empty_semester` 兜底文案并重试,
-    /// 不像订正前那样被当成 `Parsed` 直接送进确认页。
+    /// Android :1166-1187：零课程显示分类诊断，停在登录页且仍能重试。
     #[test]
     fn empty_courses_is_detected_and_retryable() {
         let mut school = fake_school();
@@ -2215,11 +2258,13 @@ mod tests {
         .to_string();
         host.push_event_for_test(LoginShellEvent::WiseduResult(wisedu_json));
         host.pump();
-        assert_eq!(*host.result(), LoginHostResult::EmptyCourses);
+        // Android DiagMapper + values-zh-rCN:1066：有原文且无容器应给诊断。
+        let expected = " 页面未找到课表容器,可能仍在加载或教务系统已升级";
         assert_eq!(
-            host.take_retryable_error(),
-            Some(resolve_string("jw_err_empty_semester"))
+            *host.result(),
+            LoginHostResult::FetchError(expected.to_string())
         );
+        assert_eq!(host.take_retryable_error(), Some(expected.to_string()));
         assert_eq!(*host.result(), LoginHostResult::Pending);
     }
 
@@ -2444,13 +2489,7 @@ mod tests {
         );
     }
 
-    /// jw-login-retry 批次续作任务 3: `finalize_frame_delivery` 零课程
-    /// 分支消费的就是这同一个 `thu_parser_warning`(桌面已有实现, 对位
-    /// 基线 :1161-1164 的 THU 跳过计数前置判据)——锁定它在非零跳过计数
-    /// 时产出覆盖文案、零计数/非 THU 时交回 `None`(调用方落通用
-    /// `jw_err_empty_semester` 兜底)这一契约, 不新写任何 T9 诊断分类
-    /// (`JwParseDiagnostics`/`DiagMapper` 桌面尚无消息映射落地, 差异记
-    /// 在批次回复里)。
+    /// Android :1161-1164/:1179-1181：THU 正跳过计数的提示优先于空课后备。
     #[test]
     fn thu_skipped_count_precedes_generic_empty_semester_fallback() {
         let attempts = vec![(
@@ -3193,9 +3232,7 @@ mod tests {
     /// 同形(样本取仓库既有 `jw_fixtures` 空学期回归夹具
     /// `zf_new_empty_kblist_canonical.json`), 对位安卓 `JwImportActivity
     /// .kt` :1166 `courses.isEmpty()` 分支——设置错误文案并 `return`,
-    /// 停在登录页不进确认页; 桌面 `apply_action` 的 `EmptyCourses` 分支
-    /// 与此一致, 落 `EmptyCourses` 而非 `Parsed`, 可经
-    /// `take_retryable_error` 取走空学期兜底文案并重试。
+    /// 停在登录页不进确认页；原文由诊断分类，提示可取走并重试。
     #[test]
     fn zf_new_empty_semester_reports_empty_courses_and_stays_retryable() {
         let school = School {
@@ -3224,11 +3261,14 @@ mod tests {
         .to_string();
         host.push_event_for_test(LoginShellEvent::WiseduResult(envelope));
         host.pump();
-        assert_eq!(*host.result(), LoginHostResult::EmptyCourses);
+        // JwParseDiagnostics:kbList 容器 + 无课程声明 → UNKNOWN_EMPTY；
+        // DiagMapper:1675-1676 保留首五个安全特征，不能退回通用空学期。
+        let expected = "测试大学 解析结果为空,请重试或反馈开发者。诊断特征:kbList（kbList）";
         assert_eq!(
-            host.take_retryable_error(),
-            Some(resolve_string("jw_err_empty_semester"))
+            *host.result(),
+            LoginHostResult::FetchError(expected.to_string())
         );
+        assert_eq!(host.take_retryable_error(), Some(expected.to_string()));
         assert_eq!(*host.result(), LoginHostResult::Pending);
     }
 
