@@ -23,6 +23,79 @@ fn p10_scenes_cover_live_controls_and_page_insets_in_four_themes() {
 }
 
 #[test]
+fn about_update_dialog_frames_include_visible_text() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.component_family,
+                Some(targets::ComponentFamily::AboutUpdateDialogAvailable)
+                    | Some(targets::ComponentFamily::AboutUpdateDialogFailed)
+            )
+        })
+        .collect();
+    assert_eq!(targets.len(), 6, "两种更新弹窗各保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        // 仅有背景矩形也会产出非空图元，必须确认弹窗文字已经可见。
+        let has_visible_text = frame.primitives.iter().any(|primitive| {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                mesh.vertices.iter().any(|v| {
+                    v.uv != egui::epaint::WHITE_UV
+                        && v.color.a() > 0
+                        && primitive.clip_rect.contains(v.pos)
+                })
+            } else {
+                false
+            }
+        });
+        frame.textures_delta.clear();
+        assert!(has_visible_text, "{}: 不得采集弹窗测量帧", target.id);
+    }
+}
+
+#[test]
+fn conflict_picker_frames_initialize_every_mesh_texture() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            t.family == GoldenFamily::ConflictSchedule && t.header_variant == "picker_three_open"
+        })
+        .collect();
+    assert_eq!(targets.len(), 3, "冲突选课弹窗保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        let mesh_textures: BTreeSet<_> = frame
+            .primitives
+            .iter()
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect();
+        let missing: Vec<_> = mesh_textures
+            .iter()
+            .filter(|id| {
+                !frame
+                    .textures_delta
+                    .set
+                    .get(*id)
+                    .and_then(|deltas| deltas.first())
+                    .is_some_and(|delta| delta.pos.is_none())
+            })
+            .copied()
+            .collect();
+        frame.textures_delta.clear();
+        assert!(!mesh_textures.is_empty(), "{}: 必须有网格图元", target.id);
+        assert!(
+            missing.is_empty(),
+            "{}: 新渲染器需要先收到完整纹理，缺少 {missing:?}",
+            target.id
+        );
+    }
+}
+
+#[test]
 fn lifted_float_card_targets_include_a_real_blur_callback() {
     let targets: Vec<_> = golden_targets()
         .into_iter()

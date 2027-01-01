@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""compare.py 纯函数自测 (stdlib unittest, 本机可跑, 零渲染)。
+"""compare.py 自测 (stdlib unittest，由线上 CI 执行)。
 
 锁的不变量:
 - PNG 编解码往返逐字节一致;
 - 区域规则命中放宽、区域外仍按 default 判失败;
 - target_glob 不匹配的规则不参与;
 - gamma 系统性色偏被 global_checks 抓住 (即使像素占比达标)。
+- 整张纯色的 actual 始终判红，包括无基线与显式标定。
 """
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -19,6 +22,12 @@ import compare
 
 def solid_rows(w, h, rgba):
     return [bytearray(bytes(rgba) * w) for _ in range(h)]
+
+
+def nonuniform_rows(w, h, rgba):
+    rows = solid_rows(w, h, rgba)
+    rows[-1][-len(rgba)] ^= 1
+    return rows
 
 
 class CompareTests(unittest.TestCase):
@@ -393,6 +402,76 @@ class CompareTests(unittest.TestCase):
         finally:
             sys.argv = old
 
+    def test_single_color_png_reports_rgb_rgba_black_and_backgrounds(self):
+        for color in [(0, 0, 0), (0, 0, 0, 255), (254, 247, 255, 255),
+                      (20, 18, 24, 255), (243, 235, 255, 255), (0, 0, 0, 0)]:
+            with self.subTest(color=color):
+                path = self.root / "solid.png"
+                compare.write_png_rgba(path, 3, 2, solid_rows(3, 2, color), len(color))
+                self.assertEqual(compare.single_color_png(path), list(color))
+
+    def test_single_color_png_requires_every_channel_of_every_pixel_to_match(self):
+        for channels in (3, 4):
+            for offset in range(channels):
+                with self.subTest(channels=channels, changed_channel=offset):
+                    rows = solid_rows(3, 2, (100, 100, 100, 255)[:channels])
+                    rows[-1][-channels + offset] ^= 1
+                    path = self.root / "one_pixel_differs.png"
+                    compare.write_png_rgba(path, 3, 2, rows, channels)
+                    self.assertIsNone(compare.single_color_png(path))
+
+    def test_single_color_matching_baseline_still_fails_and_prints_filename(self):
+        target_id = "component/about_update_dialog_available/classic_light.png"
+        for directory in ("baselines", "actual"):
+            compare.write_png_rgba(self.root / directory / target_id, 4, 4,
+                                   solid_rows(4, 4, (254, 247, 255, 255)), 4)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.run_main()
+        self.assertEqual(code, 1, "与错误纯色基线完全一致也必须判红")
+        self.assertIn(target_id, stdout.getvalue())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["single_color"], [target_id])
+        self.assertEqual(report["failures"], [target_id])
+        self.assertEqual(report["results"], [{
+            "id": target_id, "status": "single_color",
+            "color": [254, 247, 255, 255],
+        }])
+
+    def test_single_color_without_baseline_keeps_both_failure_reasons(self):
+        for directory in ("baselines", "actual"):
+            compare.write_png_rgba(self.root / directory / "known.png", 4, 4,
+                                   nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        target_id = "shell/conflict_layers/picker_three_open/single_pane/glass_dark.png"
+        compare.write_png_rgba(self.root / "actual" / target_id, 4, 4,
+                               solid_rows(4, 4, (0, 0, 0, 255)), 4)
+        for args in ([], ["--calibrate"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_main(args), 1)
+                report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
+                self.assertEqual(report["single_color"], [target_id])
+                self.assertEqual(report["failures"], [target_id])
+                self.assertEqual(report["missing_baseline"], [target_id])
+                self.assertIn({
+                    "id": target_id, "status": "single_color",
+                    "color": [0, 0, 0, 255], "missing_baseline": True,
+                }, report["results"])
+
+    def test_single_color_zero_baselines_fails_including_calibration(self):
+        target_id = "component/about_update_dialog_failed/glass_dark.png"
+        compare.write_png_rgba(self.root / "actual" / target_id, 4, 4,
+                               solid_rows(4, 4, (20, 18, 24, 255)), 4)
+        for args in ([], ["--calibrate"]):
+            with self.subTest(args=args):
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    code = self.run_main(args)
+                self.assertEqual(code, 1, "标定不豁免纯色实际图片")
+                self.assertIn(target_id, stdout.getvalue())
+                report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
+                self.assertEqual(report["single_color"], [target_id])
+                self.assertEqual(report["failures"], [target_id])
+
     def test_zero_baselines_fails_without_calibrate_flag(self):
         code = self.run_main()
         self.assertEqual(code, 1, "零基线必须判红, 禁空目录恒绿")
@@ -402,7 +481,7 @@ class CompareTests(unittest.TestCase):
 
     def test_zero_baselines_calibrate_flag_allows_and_prints_inventory(self):
         actual = self.root / "actual" / "widget" / "today" / "glass_light.png"
-        compare.write_png_rgba(actual, 2, 2, solid_rows(2, 2, (1, 2, 3, 255)), 4)
+        compare.write_png_rgba(actual, 2, 2, nonuniform_rows(2, 2, (1, 2, 3, 255)), 4)
         code = self.run_main(["--calibrate"])
         self.assertEqual(code, 0, "显式标定首跑放行")
         report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
@@ -414,8 +493,8 @@ class CompareTests(unittest.TestCase):
         # 标定模式不豁免已有基线的比对: 有基线且超差仍判红。
         b = self.root / "baselines" / "x.png"
         a = self.root / "actual" / "x.png"
-        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
-        compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (200, 100, 100, 255)), 4)
+        compare.write_png_rgba(b, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a, 4, 4, nonuniform_rows(4, 4, (200, 100, 100, 255)), 4)
         code = self.run_main(["--calibrate"])
         self.assertEqual(code, 1)
         report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
@@ -431,9 +510,9 @@ class CompareTests(unittest.TestCase):
         b = self.root / "baselines" / "x.png"
         a_known = self.root / "actual" / "x.png"
         a_extra = self.root / "actual" / "widget" / "today" / "new_scene.png"
-        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
-        compare.write_png_rgba(a_known, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
-        compare.write_png_rgba(a_extra, 4, 4, solid_rows(4, 4, (0, 0, 0, 255)), 4)
+        compare.write_png_rgba(b, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a_known, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a_extra, 4, 4, nonuniform_rows(4, 4, (0, 0, 0, 255)), 4)
         code = self.run_main()
         self.assertEqual(code, 1, "actual 多出基线没有的截图必须判红")
         report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
@@ -448,8 +527,8 @@ class CompareTests(unittest.TestCase):
     def test_actual_matches_baseline_set_exactly_still_passes(self):
         b = self.root / "baselines" / "x.png"
         a = self.root / "actual" / "x.png"
-        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
-        compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(b, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
         code = self.run_main()
         self.assertEqual(code, 0, "基线齐全且一致时不应因本轮改动而误判")
         report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
@@ -459,8 +538,8 @@ class CompareTests(unittest.TestCase):
         b = self.root / "golden_base" / "x.png"
         a = self.root / "actual" / "x.png"
         diff = self.root / "diff"
-        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
-        compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (200, 100, 100, 255)), 4)
+        compare.write_png_rgba(b, 4, 4, nonuniform_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a, 4, 4, nonuniform_rows(4, 4, (200, 100, 100, 255)), 4)
         baseline_before = b.read_bytes()
         old = sys.argv
         sys.argv = ["compare.py",
