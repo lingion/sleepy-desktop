@@ -902,6 +902,7 @@ fn smart_number_field(
     key: &str,
     label: &str,
     unit: &str,
+    width: Option<f32>,
     value: i32,
     make_candidate: impl Fn(i32) -> SmartPeriodConfig,
     new_config: &mut Option<SmartPeriodConfig>,
@@ -921,6 +922,7 @@ fn smart_number_field(
                 crate::render::filled_text_field::FilledTextFieldOptions {
                     suffix: if unit.is_empty() { None } else { Some(unit) },
                     id_salt: Some(key),
+                    width,
                     ..Default::default()
                 },
             )
@@ -935,6 +937,7 @@ fn smart_number_field(
                 label: if label.is_empty() { None } else { Some(label) },
                 suffix: if unit.is_empty() { None } else { Some(unit) },
                 id_salt: Some(key),
+                width,
                 ..Default::default()
             },
         )
@@ -981,6 +984,7 @@ fn show_smart_period_editor(
         "smart_duration",
         &s("edit_period_duration_label"),
         &s("unit_minutes"),
+        None,
         config.period_minutes,
         |n| SmartPeriodConfig {
             period_minutes: n,
@@ -995,6 +999,7 @@ fn show_smart_period_editor(
         "smart_total",
         &s("edit_period_total_label"),
         &s("unit_periods"),
+        None,
         config.total_periods,
         |n| SmartPeriodConfig {
             total_periods: n,
@@ -1087,6 +1092,14 @@ fn show_smart_period_editor(
                             TypeToken::BodyMedium,
                             scheme.on_surface,
                         );
+                        // SmartPeriodEditor.kt:421-430: 数字框宽 110，尾部另留删除钮。
+                        // 若取尽 available_width，后面的 48dp + 间距会逐帧撑宽 Area。
+                        let field_width = 110.0_f32.min(
+                            (ui.available_width()
+                                - ACTION_TOUCH_TARGET_DP
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0),
+                        );
                         smart_number_field(
                             ui,
                             scheme,
@@ -1094,6 +1107,7 @@ fn show_smart_period_editor(
                             &format!("dur#{group_idx}_min"),
                             "",
                             &s("unit_minutes"),
+                            Some(field_width),
                             dur.minutes,
                             |n| {
                                 let mut durations = config.durations.clone();
@@ -1197,6 +1211,12 @@ fn show_smart_period_editor(
                             TypeToken::BodyMedium,
                             scheme.on_surface,
                         );
+                        let field_width = 110.0_f32.min(
+                            (ui.available_width()
+                                - ACTION_TOUCH_TARGET_DP
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0),
+                        );
                         smart_number_field(
                             ui,
                             scheme,
@@ -1204,6 +1224,7 @@ fn show_smart_period_editor(
                             &format!("break#{group_idx}_min"),
                             "",
                             &s("unit_minutes"),
+                            Some(field_width),
                             br.minutes,
                             |n| {
                                 let mut breaks = config.breaks.clone();

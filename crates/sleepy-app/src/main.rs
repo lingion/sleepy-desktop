@@ -6706,131 +6706,166 @@ impl ShellApp {
                                 TypeToken::TitleMedium,
                                 scheme.on_surface,
                             );
-                            ui.label(resolve_string("export_course_count").replacen(
-                                "%1$d",
-                                &preview.parse_result.courses.len().to_string(),
-                                1,
-                            ));
-                            if !preview.parse_result.dropped_lines.is_empty() {
-                                styled_label(
-                                    ui,
-                                    &resolve_string("import_dropped_title").replacen(
-                                        "%1$d",
-                                        &preview.parse_result.dropped_lines.len().to_string(),
-                                        1,
-                                    ),
-                                    TypeToken::BodySmall,
-                                    scheme.error,
-                                );
-                                for line in preview.parse_result.dropped_lines.iter().take(3) {
-                                    styled_label(
-                                        ui,
-                                        line,
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                }
-                            }
-                            // :877-883 对位: 教务来源时通栏样式(error_container
-                            // 底、on_error_container 文字、四周 12 内边距、占满
-                            // 宽度); 文件导入保持原普通小字样式不变。
-                            if is_jw_source {
-                                if let Some(hint) = &thu_banner {
-                                    egui::Frame::new()
-                                        .fill(scheme.error_container)
-                                        .inner_margin(egui::Margin::same(12))
-                                        .show(ui, |ui| {
-                                            ui.colored_label(scheme.on_error_container, hint);
-                                        });
-                                }
-                                for warning in &preview.parse_result.warnings {
-                                    egui::Frame::new()
-                                        .fill(scheme.error_container)
-                                        .inner_margin(egui::Margin::same(12))
-                                        .show(ui, |ui| {
-                                            ui.colored_label(scheme.on_error_container, warning);
-                                        });
-                                }
-                            } else {
-                                for warning in &preview.parse_result.warnings {
-                                    styled_label(
-                                        ui,
-                                        warning,
-                                        TypeToken::BodySmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                }
-                            }
-                            styled_label(
-                                ui,
-                                &resolve_string("import_confirm_body"),
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                            // JwImportActivity.kt:897-907 教务导入依次显示开始日期、总周数和课表名。
-                            // 文件导入先显示课表名，再显示开始日期。
-                            use sleepy_app::render::filled_text_field::{
-                                filled_text_field, FilledTextFieldOptions,
-                            };
-                            let field = |ui: &mut egui::Ui, key: &str, value: &mut String| {
-                                filled_text_field(
-                                    ui,
-                                    scheme,
-                                    value,
-                                    FilledTextFieldOptions {
-                                        label: Some(&resolve_string(key)),
-                                        ..Default::default()
-                                    },
-                                );
-                            };
-                            if !is_jw_source {
-                                field(ui, "import_table_name", &mut self.confirmed_table_name);
-                            }
-                            field(ui, "import_week_start", &mut self.confirmed_start_date);
-                            if self.jw_dated_rebase_state.is_some() {
-                                // jw-shsmu-rebase 批: 对位 :894-896——有
-                                // `datedCourseOrigin` 时起始日期输入框下方的
-                                // 平移提示, 小号正文。
-                                styled_label(
-                                    ui,
-                                    &resolve_string("jw_dated_calendar_rebase_hint"),
-                                    TypeToken::BodySmall,
-                                    scheme.on_surface_variant,
-                                );
-                            }
-                            if is_jw_source {
-                                field(ui, "edit_table_max_week", &mut self.confirmed_weeks_text);
-                                field(ui, "import_table_name", &mut self.confirmed_table_name);
-                            }
-                            if let Some(err) = &self.confirm_error {
-                                styled_label(ui, err, TypeToken::BodySmall, scheme.error);
-                            }
-                            // 预留高度口径同 webdav_settings_dialog(标题在
-                            // 滚动区上方更远处, 但 item_spacing.y=12 的间距
-                            // 值不因中间插了表名/日期等输入而改变): Frame
-                            // inner_margin 上下 40 + 标题 TitleMedium 行高
-                            // 24 + 两条 item_spacing.y=12 共 24 + 底部
-                            // 确认/取消 按钮行默认 interact_size.y=20,
-                            // 合计 108。
-                            let scroll_limit =
+                            // JwImportActivity.kt:869-875、954-1084: 正文可滚动，
+                            // 动作留在外面。标题/动作/间距/边距共预留 108dp，
+                            // 表名、日期、周数和警告都计入滚动正文，避免小窗口裁切动作。
+                            let body_limit =
                                 sleepy_app::render::scroll_limit::scroll_area_height_limit(
-                                    320.0,
+                                    360.0,
                                     ui.ctx().content_rect().height(),
                                     108.0,
                                 );
                             egui::ScrollArea::vertical()
-                                .max_height(scroll_limit)
-                                .min_scrolled_height(scroll_limit)
+                                .id_salt("import_confirm_body")
+                                .max_height(body_limit)
+                                .min_scrolled_height(body_limit)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
-                                    ui.label(resolve_string("time_slot_rows"));
-                                    self.confirm_slot_editor.paint(
+                                    ui.label(resolve_string("export_course_count").replacen(
+                                        "%1$d",
+                                        &preview.parse_result.courses.len().to_string(),
+                                        1,
+                                    ));
+                                    if !preview.parse_result.dropped_lines.is_empty() {
+                                        styled_label(
+                                            ui,
+                                            &resolve_string("import_dropped_title").replacen(
+                                                "%1$d",
+                                                &preview
+                                                    .parse_result
+                                                    .dropped_lines
+                                                    .len()
+                                                    .to_string(),
+                                                1,
+                                            ),
+                                            TypeToken::BodySmall,
+                                            scheme.error,
+                                        );
+                                        for line in
+                                            preview.parse_result.dropped_lines.iter().take(3)
+                                        {
+                                            styled_label(
+                                                ui,
+                                                line,
+                                                TypeToken::BodySmall,
+                                                scheme.on_surface_variant,
+                                            );
+                                        }
+                                    }
+                                    // :877-883 对位: 教务来源时通栏样式(error_container
+                                    // 底、on_error_container 文字、四周 12 内边距、占满
+                                    // 宽度); 文件导入保持原普通小字样式不变。
+                                    if is_jw_source {
+                                        if let Some(hint) = &thu_banner {
+                                            egui::Frame::new()
+                                                .fill(scheme.error_container)
+                                                .inner_margin(egui::Margin::same(12))
+                                                .show(ui, |ui| {
+                                                    ui.colored_label(
+                                                        scheme.on_error_container,
+                                                        hint,
+                                                    );
+                                                });
+                                        }
+                                        for warning in &preview.parse_result.warnings {
+                                            egui::Frame::new()
+                                                .fill(scheme.error_container)
+                                                .inner_margin(egui::Margin::same(12))
+                                                .show(ui, |ui| {
+                                                    ui.colored_label(
+                                                        scheme.on_error_container,
+                                                        warning,
+                                                    );
+                                                });
+                                        }
+                                    } else {
+                                        for warning in &preview.parse_result.warnings {
+                                            styled_label(
+                                                ui,
+                                                warning,
+                                                TypeToken::BodySmall,
+                                                scheme.on_surface_variant,
+                                            );
+                                        }
+                                    }
+                                    styled_label(
                                         ui,
-                                        scheme,
-                                        &mut self.confirm_rows,
-                                        &periods,
-                                        &mut self.confirmed_bind_period_id,
+                                        &resolve_string("import_confirm_body"),
+                                        TypeToken::BodyMedium,
+                                        scheme.on_surface_variant,
                                     );
+                                    // JwImportActivity.kt:897-907 教务导入依次显示开始日期、总周数和课表名。
+                                    // 文件导入先显示课表名，再显示开始日期。
+                                    use sleepy_app::render::filled_text_field::{
+                                        filled_text_field, FilledTextFieldOptions,
+                                    };
+                                    let field =
+                                        |ui: &mut egui::Ui, key: &str, value: &mut String| {
+                                            filled_text_field(
+                                                ui,
+                                                scheme,
+                                                value,
+                                                FilledTextFieldOptions {
+                                                    label: Some(&resolve_string(key)),
+                                                    ..Default::default()
+                                                },
+                                            );
+                                        };
+                                    if !is_jw_source {
+                                        field(
+                                            ui,
+                                            "import_table_name",
+                                            &mut self.confirmed_table_name,
+                                        );
+                                    }
+                                    field(ui, "import_week_start", &mut self.confirmed_start_date);
+                                    if self.jw_dated_rebase_state.is_some() {
+                                        // jw-shsmu-rebase 批: 对位 :894-896——有
+                                        // `datedCourseOrigin` 时起始日期输入框下方的
+                                        // 平移提示, 小号正文。
+                                        styled_label(
+                                            ui,
+                                            &resolve_string("jw_dated_calendar_rebase_hint"),
+                                            TypeToken::BodySmall,
+                                            scheme.on_surface_variant,
+                                        );
+                                    }
+                                    if is_jw_source {
+                                        field(
+                                            ui,
+                                            "edit_table_max_week",
+                                            &mut self.confirmed_weeks_text,
+                                        );
+                                        field(
+                                            ui,
+                                            "import_table_name",
+                                            &mut self.confirmed_table_name,
+                                        );
+                                    }
+                                    if let Some(err) = &self.confirm_error {
+                                        styled_label(ui, err, TypeToken::BodySmall, scheme.error);
+                                    }
+                                    let mut paint_slots = |ui: &mut egui::Ui| {
+                                        ui.label(resolve_string("time_slot_rows"));
+                                        self.confirm_slot_editor.paint(
+                                            ui,
+                                            scheme,
+                                            &mut self.confirm_rows,
+                                            &periods,
+                                            &mut self.confirmed_bind_period_id,
+                                        );
+                                    };
+                                    if is_jw_source {
+                                        paint_slots(ui);
+                                    } else {
+                                        // ImportSheet.kt:1929-1950: 文件入口的节次区
+                                        // 在正文滚动之外还有限高 320dp 的独立滚动。
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("import_confirm_slots")
+                                            .max_height(320.0)
+                                            .auto_shrink([false, true])
+                                            .show(ui, paint_slots);
+                                    }
                                 });
                             ui.horizontal(|ui| {
                                 if ui
@@ -11110,7 +11145,11 @@ mod host_tables_wiring {
     /// 同一条, 对位安卓 `targetTableId>0` 直接进预览更新)。
     #[test]
     fn shsmu_dated_capture_existing_table_binds_without_dialog() {
-        let (mut app, a, _b) = two_table_app();
+        let (mut app, a, b) = two_table_app();
+        let tables_before = app.repo.get_all_tables();
+        let target_courses_before = app.repo.get_courses(a);
+        let other_courses_before = app.repo.get_courses(b);
+        let notifications_before = app.repo.refresh_widgets_requests();
         let existing_start_date = app.repo.get_table(a).unwrap().start_date;
         assert_eq!(existing_start_date, "2026-09-07", "夹具课表起始日期");
         app.import_target_table_id = a;
@@ -11124,11 +11163,32 @@ mod host_tables_wiring {
             app.jw_shsmu_start_date.is_none(),
             "更新已有课表不应弹第一周日期确认框"
         );
-        let preview = app
-            .import_preview
+        // JwImportActivity.kt:1246: targetTableId > 0 进入更新差异确认，
+        // 不经过新建课表的 ConfigureConfirm。
+        assert!(app.import_preview.is_none(), "更新路不经新建课表确认页");
+        let pending = app
+            .pending_jw_update_confirm
             .as_ref()
-            .expect("直接绑定后应落入既有确认链, 非冲突落单新建确认框");
-        assert_eq!(preview.target_table_id, a, "原样携带目标表编号");
+            .expect("按已有起始日期绑定后应落入更新差异确认");
+        assert_eq!(pending.table_id, a, "原样携带目标表编号");
+        assert_eq!(pending.diff.added.len(), 1);
+        let course = &pending.diff.added[0];
+        assert_eq!(course.course_name, "解剖学");
+        assert_eq!(course.table_id, a);
+        assert_eq!(course.day, 2);
+        assert_eq!(
+            (course.start_week, course.end_week),
+            (6, 6),
+            "2026-10-13 应按已有课表的 2026-09-07 起点绑定到第六周"
+        );
+        assert_eq!(app.repo.get_all_tables(), tables_before, "确认前不改课表");
+        assert_eq!(app.repo.get_courses(a), target_courses_before);
+        assert_eq!(app.repo.get_courses(b), other_courses_before);
+        assert_eq!(
+            app.repo.refresh_widgets_requests(),
+            notifications_before,
+            "确认前零通知"
+        );
     }
 
     /// 对位安卓同一分支"目标课表取不到"的报错(`Target timetable was not

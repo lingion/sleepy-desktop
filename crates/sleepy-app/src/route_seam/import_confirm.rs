@@ -170,18 +170,34 @@ mod tests {
         assert!(app.repo.get_all_tables().is_empty(), "确认前不落库");
     }
 
+    fn open_file(app: &mut ShellApp) {
+        app.open_import_shell(false);
+        app.import_text = r#"{"name":"文件表","startDate":"2026-09-07","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#.into();
+        app.run_import_parse(&NoNetwork);
+        assert!(app.import_preview.is_some());
+        assert!(!app.import_from_jw_activity);
+    }
+
     fn frame(
         ctx: &egui::Context,
         app: &mut ShellApp,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
+        frame_at_size(ctx, app, events, egui::vec2(1200.0, 1800.0))
+    }
+
+    fn frame_at_size(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        events: Vec<egui::Event>,
+        size: egui::Vec2,
+    ) -> egui::FullOutput {
         let mut out = ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1200.0, 1800.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 events,
+                // 同 render_import 的滚轮探针推进模拟时间，稳定帧耗尽滚轮余量。
+                predicted_dt: 0.1,
                 ..Default::default()
             },
             |ui| app.paint_import_entry(ui, &sleepy_app::theme::palette::light_scheme()),
@@ -199,25 +215,31 @@ mod tests {
         frame(ctx, app, Vec::new())
     }
 
-    fn click_text(ctx: &egui::Context, app: &mut ShellApp, text: &str) {
-        let out = stable_frame(ctx, app);
-        let positions: Vec<_> = out
-            .shapes
+    fn visible_text_rects(out: &egui::FullOutput, text: &str) -> Vec<egui::Rect> {
+        out.shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Text(painted) if painted.galley.job.text == text => {
                     let rect = egui::Rect::from_min_size(painted.pos, painted.galley.size());
-                    shape.clip_rect.contains_rect(rect).then_some(rect.center())
+                    shape.clip_rect.contains_rect(rect).then_some(rect)
                 }
                 _ => None,
             })
-            .collect();
+            .collect()
+    }
+
+    fn click_text(ctx: &egui::Context, app: &mut ShellApp, text: &str) {
+        let out = stable_frame(ctx, app);
+        let positions = visible_text_rects(&out, text);
         assert_eq!(
             positions.len(),
             1,
             "应有一个完整可见的控件 {text}: {positions:?}"
         );
-        let pos = positions[0];
+        click_at(ctx, app, positions[0].center());
+    }
+
+    fn click_at(ctx: &egui::Context, app: &mut ShellApp, pos: egui::Pos2) {
         frame(ctx, app, vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true, false] {
             frame(
@@ -233,6 +255,65 @@ mod tests {
         }
     }
 
+    fn click_period_tab(ctx: &egui::Context, app: &mut ShellApp) {
+        let out = stable_frame(ctx, app);
+        let manual = visible_text_rects(&out, &resolve_string("mode_manual"));
+        let auto = visible_text_rects(&out, &resolve_string("mode_auto"));
+        assert_eq!(manual.len(), 1);
+        assert_eq!(auto.len(), 1);
+        let label = resolve_string("period_tables_tab");
+        // time_slot_rows 的标题也叫“作息表”；Tab 与手动/自动同行。
+        // egui 0.38 的 Shape::Text 包含标签和按钮，纯文本本身不表示可点击性。
+        let tabs: Vec<_> = visible_text_rects(&out, &label)
+            .into_iter()
+            .filter(|rect| {
+                manual[0].y_range().contains(rect.center().y)
+                    && auto[0].y_range().contains(rect.center().y)
+            })
+            .collect();
+        assert_eq!(tabs.len(), 1, "模式行应有一个完整可见的 {label}: {tabs:?}");
+        click_at(ctx, app, tabs[0].center());
+    }
+
+    fn click_editor_text(ctx: &egui::Context, app: &mut ShellApp, text: &str) {
+        let mut out = stable_frame(ctx, app);
+        if visible_text_rects(&out, text).is_empty() {
+            // 正文按安卓限高并滚动；从实际模式按钮的裁剪区取得滚轮位置。
+            let auto = resolve_string("mode_auto");
+            let scroll_rect = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(painted) if painted.galley.job.text == auto => {
+                        Some(shape.clip_rect)
+                    }
+                    _ => None,
+                })
+                .expect("编辑器应已显示模式按钮");
+            for _ in 0..20 {
+                frame(
+                    ctx,
+                    app,
+                    vec![
+                        egui::Event::PointerMoved(scroll_rect.center()),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -80.0),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Wheel,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+                out = stable_frame(ctx, app);
+                if !visible_text_rects(&out, text).is_empty() {
+                    break;
+                }
+            }
+        }
+        click_text(ctx, app, text);
+    }
+
     fn set_duration_to_fifty(ctx: &egui::Context, app: &mut ShellApp) {
         click_text(ctx, app, &resolve_string("mode_auto"));
         assert_eq!(
@@ -240,7 +321,7 @@ mod tests {
             TimeSlotEditorMode::Auto
         );
         // 点击真实 TextEdit 画出的旧值，再执行全选和粘贴。
-        click_text(ctx, app, "45");
+        click_editor_text(ctx, app, "45");
         frame(
             ctx,
             app,
@@ -361,9 +442,9 @@ mod tests {
         });
         open_capture(&mut app, mixed_periods());
         let ctx = context();
-        click_text(&ctx, &mut app, &resolve_string("period_tables_tab"));
+        click_period_tab(&ctx, &mut app);
         let subtitle = resolve_string("period_table_nodes_count").replacen("%1$d", "4", 1);
-        click_text(&ctx, &mut app, &format!("已有作息 · {subtitle}"));
+        click_editor_text(&ctx, &mut app, &format!("已有作息 · {subtitle}"));
         assert_eq!(app.confirmed_bind_period_id, Some(id));
         click_text(&ctx, &mut app, &resolve_string("import_confirm"));
         let tables = app.repo.get_all_tables();
@@ -411,11 +492,7 @@ mod tests {
     #[test]
     fn file_import_uses_live_auto_editor_and_keeps_android_default_config_column() {
         let mut app = app();
-        app.open_import_shell(false);
-        app.import_text = r#"{"name":"文件表","startDate":"2026-09-07","courses":[{"name":"高数","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"},{"node":2,"startTime":"08:55","endTime":"09:40"}],"nodesPerDay":2}}"#.into();
-        app.run_import_parse(&NoNetwork);
-        assert!(app.import_preview.is_some());
-        assert!(!app.import_from_jw_activity);
+        open_file(&mut app);
         let ctx = context();
         set_duration_to_fifty(&ctx, &mut app);
         click_text(&ctx, &mut app, &resolve_string("import_confirm"));
@@ -425,5 +502,71 @@ mod tests {
             sleepy_core::time_table::parse_time_slot_rows(&table.time_json)[0].end,
             "08:50"
         );
+    }
+
+    #[test]
+    fn grouped_auto_editor_keeps_dialog_stable_and_actions_visible_in_short_window() {
+        for from_jw in [false, true] {
+            for size in [egui::vec2(1200.0, 1800.0), egui::vec2(800.0, 600.0)] {
+                let mut app = app();
+                if from_jw {
+                    open_capture(&mut app, mixed_periods());
+                } else {
+                    open_file(&mut app);
+                }
+                let ctx = context();
+                set_duration_to_fifty(&ctx, &mut app);
+                assert!(!app.confirm_slot_editor.config.breaks.is_empty());
+                if from_jw {
+                    assert!(!app.confirm_slot_editor.config.durations.is_empty());
+                }
+                for _ in 0..4 {
+                    frame_at_size(&ctx, &mut app, Vec::new(), size);
+                }
+                let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                let dialog_id = egui::Id::unique("import_confirm_dialog");
+                let initial_rect = egui::AreaState::load(&ctx, dialog_id).unwrap().rect();
+                let mut cancel_pos = None;
+                // 旧代码每 pass 继续增长 56/112dp；多帧必须保持同一矩形。
+                for pass in 0..24 {
+                    let out = frame_at_size(&ctx, &mut app, Vec::new(), size);
+                    let rect = egui::AreaState::load(&ctx, dialog_id).unwrap().rect();
+                    assert!(viewport.contains_rect(rect),
+                        "弹窗必须留在视口内: from_jw={from_jw}, pass={pass}, {rect:?}, {viewport:?}");
+                    assert_eq!(rect, initial_rect, "自动分组不得逐帧撑大或移动弹窗");
+                    for key in ["import_confirm", "cancel"] {
+                        let label = resolve_string(key);
+                        let positions = visible_text_rects(&out, &label);
+                        assert_eq!(
+                            positions.len(),
+                            1,
+                            "动作必须完整可见: {label}, {positions:?}"
+                        );
+                        if key == "cancel" {
+                            cancel_pos = Some(positions[0].center());
+                        }
+                    }
+                }
+                let pos = cancel_pos.unwrap();
+                frame_at_size(&ctx, &mut app, vec![egui::Event::PointerMoved(pos)], size);
+                for pressed in [true, false] {
+                    frame_at_size(
+                        &ctx,
+                        &mut app,
+                        vec![egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        }],
+                        size,
+                    );
+                }
+                assert!(app.import_preview.is_none(), "可见的取消按钮必须可点击");
+                assert!(app.repo.get_all_tables().is_empty());
+                assert!(app.repo.get_all_period_tables().is_empty());
+                assert_eq!(app.subpages.is_empty(), from_jw, "保留两种来源的退出范围");
+            }
+        }
     }
 }
