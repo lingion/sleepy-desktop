@@ -44,6 +44,138 @@ use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_glass::control::{Component, GlassControl};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+#[derive(Clone, Copy, Default)]
+struct SettingsMaterialTier {
+    tier: Option<PipelineTier>,
+    requested_frame: Option<u64>,
+}
+
+fn material_tier_id() -> egui::Id {
+    egui::Id::unique("sleepy_settings_material_tier")
+}
+
+/// Offscreen renderers may seed the same tier they install in callback resources.
+/// Production learns it from those resources, without widening every page API.
+pub fn set_settings_material_tier(ctx: &egui::Context, tier: Option<PipelineTier>) {
+    let changed = ctx.data_mut(|data| {
+        let mut snapshot = data
+            .get_temp::<SettingsMaterialTier>(material_tier_id())
+            .unwrap_or_default();
+        let changed = snapshot.tier != tier;
+        snapshot.tier = tier;
+        data.insert_temp(material_tier_id(), snapshot);
+        changed
+    });
+    if changed {
+        ctx.request_repaint();
+    }
+}
+
+/// A capability report only: this callback never paints a material or samples.
+struct SettingsTierReporter(egui::Context);
+
+impl egui_wgpu::CallbackTrait for SettingsTierReporter {
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        _encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let tier = resources
+            .get::<crate::glass_host::pipeline::GlassHostState>()
+            .map(|host| host.pipeline.tier);
+        set_settings_material_tier(&self.0, tier);
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::epaint::PaintCallbackInfo,
+        _pass: &mut wgpu::RenderPass<'static>,
+        _resources: &egui_wgpu::CallbackResources,
+    ) {
+    }
+}
+
+fn settings_material_tier(ui: &egui::Ui) -> PipelineTier {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let (tier, report) = ui.ctx().data_mut(|data| {
+        let mut snapshot = data
+            .get_temp::<SettingsMaterialTier>(material_tier_id())
+            .unwrap_or_default();
+        let report = snapshot.requested_frame != Some(frame);
+        snapshot.requested_frame = Some(frame);
+        data.insert_temp(material_tier_id(), snapshot);
+        (snapshot.tier, report)
+    });
+    if report {
+        ui.painter().add(egui::Shape::Callback(
+            egui_wgpu::Callback::new_paint_callback(
+                ui.ctx().viewport_rect(),
+                SettingsTierReporter(ui.ctx().clone()),
+            ),
+        ));
+    }
+    // Until the first renderer prepare, use the explicit CPU material. Never
+    // guess Full from SettingsStyle's capability boolean.
+    tier.unwrap_or(PipelineTier::TintOnly)
+}
+
+/// Capture before adding the carrier or any of its foreground content.
+pub fn settings_backdrop(ui: &egui::Ui) -> Vec<egui::epaint::ClippedShape> {
+    let background = egui::LayerId::background();
+    let mut layers = vec![background];
+    for layer in ui
+        .ctx()
+        .memory(|memory| memory.layer_ids().collect::<Vec<_>>())
+    {
+        if layer != background && layer.order <= ui.layer_id().order {
+            layers.push(layer);
+        }
+    }
+    if !layers.contains(&ui.layer_id()) {
+        layers.push(ui.layer_id());
+    }
+    crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO)
+}
+
+/// All P10 carriers share PR 175's GPU/CPU decision and component material.
+pub fn settings_material_shape(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    rect: egui::Rect,
+    corners: [f32; 4],
+    control: GlassControl,
+    mut scene: Vec<egui::epaint::ClippedShape>,
+) -> egui::Shape {
+    let tier = settings_material_tier(ui);
+    for entry in &mut scene {
+        entry.clip_rect = entry.clip_rect.translate(-rect.min.to_vec2());
+        entry.shape.translate(-rect.min.to_vec2());
+    }
+    let theme = crate::theme::mode::ThemeResolution {
+        scheme: *scheme,
+        dark: scheme.surface.r() < 128,
+        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+    };
+    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+        ui.ctx().clone(),
+        rect,
+        &theme,
+        Some(tier),
+        crate::glass_host::component::Backdrop::Host,
+        Component::Control(control),
+        corners,
+        false,
+        scene,
+    )
+    .map_or(egui::Shape::Noop, |executor| executor.into_shape())
+}
 
 /// 页面内边距 SettingsLayout.pageInset。
 pub const PAGE_INSET_DP: f32 = 16.0;

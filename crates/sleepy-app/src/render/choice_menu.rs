@@ -1831,7 +1831,7 @@ pub fn paint_glass_menu(
     hovered: Option<usize>,
 ) -> Vec<Rect> {
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, GLASS_MENU_CORNER_DP, glass_menu_container(scheme));
+    paint_menu_carrier(ui, scheme, rect);
     let rows = glass_menu_layout(rect, options.len());
     for (index, (row, option)) in rows.iter().zip(options.iter()).enumerate() {
         if hovered == Some(index) {
@@ -2053,6 +2053,22 @@ pub struct ScrollableMenuOutput {
     pub picked: Option<String>,
     pub rows: Vec<Rect>,
     pub scroll_offset: f32,
+}
+
+fn paint_menu_carrier(ui: &egui::Ui, scheme: &WakeUpColorScheme, rect: Rect) {
+    let scene = super::settings::settings_backdrop(ui);
+    let shape = super::settings::settings_material_shape(
+        ui,
+        scheme,
+        rect,
+        [GLASS_MENU_CORNER_DP; 4],
+        sleepy_glass::control::GlassControl {
+            role: sleepy_glass::control::GlassMaterialRole::Menu,
+            ..Default::default()
+        },
+        scene,
+    );
+    ui.painter().with_clip_rect(rect).add(shape);
 }
 
 /// Shared live menu body. ScrollArea owns clipping and hit testing together.
