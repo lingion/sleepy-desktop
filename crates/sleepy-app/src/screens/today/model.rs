@@ -591,25 +591,25 @@ pub fn begin_agenda_refresh(_failed: bool) -> bool {
 }
 
 /// strings.xml:1222 agenda_title。
-pub const AGENDA_TITLE: &str = "每日议程";
+pub const AGENDA_TITLE: &str = "agenda_title";
 /// :1228 agenda_load_error。
-pub const AGENDA_LOAD_ERROR: &str = "暂时无法加载议程，请重试";
+pub const AGENDA_LOAD_ERROR: &str = "agenda_load_error";
 /// :565 holiday_data_retry。
-pub const AGENDA_RETRY: &str = "重试";
+pub const AGENDA_RETRY: &str = "holiday_data_retry";
 /// :757 loading。
-pub const AGENDA_LOADING: &str = "加载中…";
+pub const AGENDA_LOADING: &str = "loading";
 /// :1227 agenda_empty。
-pub const AGENDA_EMPTY: &str = "当天没有需要提醒的课程";
+pub const AGENDA_EMPTY: &str = "agenda_empty";
 /// :1225 agenda_time_unknown。
-pub const AGENDA_TIME_UNKNOWN: &str = "时间待定";
+pub const AGENDA_TIME_UNKNOWN: &str = "agenda_time_unknown";
 /// :1229 agenda_table_unknown。
-pub const AGENDA_TABLE_UNKNOWN: &str = "未命名课表";
+pub const AGENDA_TABLE_UNKNOWN: &str = "agenda_table_unknown";
 /// :910 notif_room_unknown。
-pub const NOTIF_ROOM_UNKNOWN: &str = "未知教室";
+pub const NOTIF_ROOM_UNKNOWN: &str = "notif_room_unknown";
 
 /// strings.xml:1226 agenda_count "%1$d 次课程 · %2$d 张课表"。
 pub fn agenda_count_text(items: usize, tables: usize) -> String {
-    format!("{items} 次课程 · {tables} 张课表")
+    format_string("agenda_count", &[&items.to_string(), &tables.to_string()])
 }
 
 /// 议程条目行(:126-140) 四字段。
@@ -625,7 +625,7 @@ pub struct AgendaItemRow {
 pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> AgendaItemRow {
     let first = item.first();
     let room_text = if kotlin_is_blank(&first.course.room) {
-        NOTIF_ROOM_UNKNOWN.to_string()
+        resolve_string(NOTIF_ROOM_UNKNOWN)
     } else {
         first.course.room.clone()
     };
@@ -634,7 +634,7 @@ pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> Agenda
         .iter()
         .map(|s| {
             if kotlin_is_blank(&s.table.name) {
-                AGENDA_TABLE_UNKNOWN.to_string()
+                resolve_string(AGENDA_TABLE_UNKNOWN)
             } else {
                 s.table.name.clone()
             }
@@ -642,7 +642,7 @@ pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> Agenda
         .collect::<Vec<_>>()
         .join(" · ");
     AgendaItemRow {
-        time_text: item.time_text(AGENDA_TIME_UNKNOWN),
+        time_text: item.time_text(&resolve_string(AGENDA_TIME_UNKNOWN)),
         course_name: first.course.course_name.clone(),
         room_text,
         source_text,

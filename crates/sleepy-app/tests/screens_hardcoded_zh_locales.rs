@@ -594,3 +594,58 @@ fn course_detail_fields_paint_english_and_original_chinese() {
         });
     }
 }
+
+#[test]
+fn daily_agenda_labels_and_fallback_rows_follow_locale() {
+    use sleepy_app::desktop::agenda::{DailyAgendaItem, DailyScheduleEntry};
+    use sleepy_app::screens::today::model::*;
+    let item = DailyAgendaItem {
+        sources: vec![DailyScheduleEntry {
+            table: sleepy_core::model::TimeTable {
+                name: " ".into(),
+                ..Default::default()
+            },
+            course: Course {
+                course_name: "用户课程".into(),
+                ..Default::default()
+            },
+            start_time: None,
+        }],
+        end_time: None,
+    };
+    assert_locale_roundtrip(
+        &["用户课程"],
+        &[
+            "每日议程",
+            "暂时无法加载议程，请重试",
+            "重试",
+            "加载中…",
+            "当天没有需要提醒的课程",
+            "时间待定",
+            "未命名课表",
+            "未知教室",
+            "1 次课程 · 1 张课表",
+        ],
+        |ui| {
+            for key in [
+                AGENDA_TITLE,
+                AGENDA_LOAD_ERROR,
+                AGENDA_RETRY,
+                AGENDA_LOADING,
+                AGENDA_EMPTY,
+            ] {
+                ui.label(resolve_string(key));
+            }
+            ui.label(agenda_count_text(1, 1));
+            let row = agenda_item_row(&item);
+            for value in [
+                row.time_text,
+                row.course_name,
+                row.room_text,
+                row.source_text,
+            ] {
+                ui.label(value);
+            }
+        },
+    );
+}
