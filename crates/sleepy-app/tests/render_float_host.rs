@@ -373,7 +373,7 @@ fn float_capsule_padding_dispatches_both_existing_actions() {
                         _ => None,
                     })
                     .expect("可见的操作文字");
-                for (time, pressed) in [(3.0, true), (4.0, false)] {
+                for (time, pressed) in [(3.0, true), (3.05, false)] {
                     let (frame, action) = action_frame(
                         &ctx,
                         &mut state,
