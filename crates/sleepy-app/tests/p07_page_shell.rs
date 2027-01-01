@@ -292,6 +292,7 @@ fn p07_subpage_snapshot_is_inert_and_rapid_pop_restores_opaque_target() {
                 );
             },
         );
+        out.textures_delta.clear();
         assert_eq!(calls, 1, "only the current page executes");
         let fills: Vec<_> = out
             .shapes
@@ -301,7 +302,6 @@ fn p07_subpage_snapshot_is_inert_and_rapid_pop_restores_opaque_target() {
                 _ => None,
             })
             .collect();
-        out.textures_delta.clear();
         fills
     };
     assert_eq!(render(0, 0.0), [egui::Color32::RED]);
@@ -477,13 +477,13 @@ fn p07_course_editor_uses_shared_chrome_and_title_keys_for_every_mode_and_locale
                     );
                     back = response.back.rect;
                 });
+                out.textures_delta.clear();
                 assert_eq!(back.width(), if glass { 44.0 } else { 48.0 });
                 assert!(out
                     .shapes
                     .iter()
                     .any(|s| matches!(&s.shape, egui::Shape::Text(t)
                     if t.galley.job.text == resolve_string_locale(key, locale))));
-                out.textures_delta.clear();
             }
         }
     }
@@ -522,13 +522,13 @@ fn p07_pinned_back_hit_target_survives_scroll_and_title_is_one_line() {
                 clicked = response.back.clicked();
             },
         );
+        out.textures_delta.clear();
         for shape in &out.shapes {
             if let egui::Shape::Text(text) = &shape.shape {
                 assert!(text.galley.rows.len() <= 1);
                 assert!(text.pos.x + text.galley.size().x <= 240.0);
             }
         }
-        out.textures_delta.clear();
         (back, clicked)
     };
     let (back, _) = frame(0.0, vec![]);
@@ -679,6 +679,7 @@ fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
                 glass.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
             );
         });
+        out.textures_delta.clear();
         let callback = out
             .shapes
             .iter()
@@ -692,7 +693,6 @@ fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
                 .unwrap();
             assert!(material < text);
         }
-        out.textures_delta.clear();
     }
 }
 
@@ -715,6 +715,7 @@ fn p07_manage_view_all_shows_state_layer_only_while_pressed_and_keeps_action() {
                 action = show_manage_tab_styled(ui, &scheme, None, 1, 0, UiStyle::Classic);
             },
         );
+        out.textures_delta.clear();
         let label = sleepy_app::render::strings::resolve_string("manage_view_all_tables");
         let pos = out
             .shapes
@@ -730,7 +731,6 @@ fn p07_manage_view_all_shows_state_layer_only_while_pressed_and_keeps_action() {
             matches!(&s.shape, egui::Shape::Rect(r)
             if r.fill == sleepy_app::render::theme::with_alpha(scheme.primary, 0.1))
         });
-        out.textures_delta.clear();
         (action, pos, held)
     };
     let (_, pos, held) = frame(0.0, vec![]);
@@ -860,6 +860,7 @@ fn switch_frame(
             }
         },
     );
+    out.textures_delta.clear();
     let x = out
         .shapes
         .iter()
@@ -868,7 +869,6 @@ fn switch_frame(
             _ => None,
         })
         .unwrap();
-    out.textures_delta.clear();
     (value, rects, x)
 }
 
