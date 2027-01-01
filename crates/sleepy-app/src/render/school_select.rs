@@ -48,14 +48,14 @@ pub struct SchoolSelectGlass {
 /// `AlphabetIndexBar` 的 `Modifier.width(32.dp)`。
 const INDEX_BAR_WIDTH: f32 = 32.0;
 
-/// 桌面目录为同步资源，加载失败后应退出并重开导入入口。
+/// 桌面目录在应用启动时同步解析；只报告不可用，不承诺重开页面会重新加载。
 pub fn catalog_load_error_text() -> &'static str {
     match crate::render::strings::ui_locale_tag(&crate::render::strings::current_ui_locale()) {
-        "en" => "Unable to load the school directory. Reopen the import page to retry.",
-        "es" => "No se pudo cargar el directorio. Vuelve a abrir la página de importación.",
-        "ja" => "学校一覧を読み込めません。インポート画面を開き直してください。",
-        "zh-TW" => "學校目錄載入失敗，請重新開啟匯入頁面後重試。",
-        _ => "学校目录加载失败，请重新打开导入页面后重试。",
+        "en" => "Unable to load the school directory.",
+        "es" => "No se pudo cargar el directorio de centros.",
+        "ja" => "学校一覧を読み込めません。",
+        "zh-TW" => "學校目錄載入失敗。",
+        _ => "学校目录加载失败。",
     }
 }
 

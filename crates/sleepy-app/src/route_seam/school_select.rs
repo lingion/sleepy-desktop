@@ -20,7 +20,7 @@ pub(crate) fn paint(
 ) {
     if app.school_select_state.is_none() {
         // ShellApp 同步装载内置目录；空结果意味着加载已经结束。
-        // 更新来源的异步校验由入口设置 CheckingUpdateSource，校验完成后才可置 Ready。
+        // 更新来源入口仍需接线：校验前设置 CheckingUpdateSource，通过后才可置 Ready。
         app.school_select_state = Some(SchoolSelectState {
             stage: if app.catalog.is_empty() {
                 SchoolSelectStage::Failed(
