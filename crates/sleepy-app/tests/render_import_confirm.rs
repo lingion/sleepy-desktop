@@ -141,3 +141,63 @@ fn g05_014_pure_period_confirms_once_and_busy_blocks_actions() {
         }
     }
 }
+
+fn preview_fixture() -> sleepy_jw::pipeline::preview::ImportPreview {
+    let parsed = sleepy_core::format::schedule_parser::parse(
+        r#"{"name":"Term","startDate":"2026-09-07","courses":[{"name":"Math","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0}],"tableInfo":{"timeList":[{"node":1,"startTime":"08:00","endTime":"08:45"}],"nodesPerDay":1}}"#,
+        1, "#FF6750A4",
+    ).unwrap();
+    sleepy_jw::pipeline::preview::create_import_preview(parsed, 1, "Term", &[], Vec::new(), "")
+}
+
+#[test]
+fn g05_023_preview_pins_options_and_dispatches_the_selected_decision() {
+    use sleepy_app::render::import::{
+        show_import_preview_dialog, ImportPreviewContent, PreviewPaintAction,
+    };
+    use sleepy_app::screens::import::preview_ui::PreviewDialogState;
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let scheme = light_scheme();
+        let preview = preview_fixture();
+        let mut state = PreviewDialogState::new(1);
+        state.set_backup_original(false);
+        state.set_append_conflicts(true);
+        let content = ImportPreviewContent {
+            preview: &preview,
+            target_table_name: "Term",
+            parser_warning: Some("Parser warning"),
+            has_export_hook: true,
+        };
+        let mut paint = |ui: &mut egui::Ui| {
+            show_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        };
+        let output = warm(&ctx, &mut paint);
+        let items = texts(&output);
+        let backup = items
+            .iter()
+            .find(|(text, _)| text == &resolve_string("import_backup_original"))
+            .unwrap()
+            .1;
+        let append = items
+            .iter()
+            .find(|(text, _)| text == &resolve_string("import_append_conflicts_option"))
+            .unwrap()
+            .1;
+        let confirm = items
+            .iter()
+            .find(|(text, _)| text == &resolve_string("import_confirm"))
+            .unwrap()
+            .1;
+        assert!(backup.top() < append.top() && append.top() < confirm.top());
+        assert!(confirm.bottom() < 960.0, "actions remain visible");
+        let (_, action) = click(&ctx, &output, &resolve_string("import_confirm"), paint);
+        assert_eq!(
+            action,
+            Some(PreviewPaintAction::Apply {
+                backup_original: false,
+                append_conflicts: true
+            })
+        );
+    }
+}

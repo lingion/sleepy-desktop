@@ -115,13 +115,74 @@ pub fn show_import_preview(
     parser_warning: Option<&str>,
     has_export_hook: bool,
 ) -> Option<PreviewPaintAction> {
+    let content = ImportPreviewContent {
+        preview,
+        target_table_name,
+        parser_warning,
+        has_export_hook,
+    };
+    let body = paint_import_preview_body(ui, scheme, &content, state, true);
+    paint_import_preview_actions(ui, scheme, preview.target_table_id, state, false).or(body)
+}
+
+/// 同一份内容供旧嵌入式入口和公共弹窗入口消费。
+pub struct ImportPreviewContent<'a> {
+    pub preview: &'a ImportPreview,
+    pub target_table_name: &'a str,
+    pub parser_warning: Option<&'a str>,
+    pub has_export_hook: bool,
+}
+
+/// ImportSheet.kt:1660-1699。玻璃动作槽的四周16内缩由公共外壳独占。
+pub fn show_import_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    content: &ImportPreviewContent<'_>,
+    state: &mut PreviewDialogState,
+) -> Option<PreviewPaintAction> {
+    use crate::render::dialog_shell::{dismiss_requested, themed_dialog};
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let (response, action) = themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        egui::Id::unique("p05_conflict_preview"),
+        &preview_title(),
+        |ui, _| paint_import_preview_body(ui, scheme, content, state, false),
+        |ui, _, body| {
+            paint_import_preview_actions(ui, scheme, content.preview.target_table_id, state, glass)
+                .or(body)
+        },
+    );
+    action.or_else(|| {
+        (state.dismiss().is_some() && dismiss_requested(&response))
+            .then_some(PreviewPaintAction::Cancel)
+    })
+}
+
+fn paint_import_preview_body(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    content: &ImportPreviewContent<'_>,
+    state: &PreviewDialogState,
+    show_title: bool,
+) -> Option<PreviewPaintAction> {
+    let ImportPreviewContent {
+        preview,
+        target_table_name,
+        parser_warning,
+        has_export_hook,
+    } = *content;
     let mut action = None;
     // 标题列(ImportSheet.kt:1388-1803 新量): preview_title + subtitle,
     // 标题字阶改 TitleLarge, 列后间距改 16。
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = LAYOUT.title_spacing_dp;
-        let title = preview_title();
-        styled_label(ui, &title, TypeToken::TitleLarge, scheme.on_surface);
+        if show_title {
+            let title = preview_title();
+            styled_label(ui, &title, TypeToken::TitleLarge, scheme.on_surface);
+        }
         let (subtitle, is_new) = preview_subtitle(preview.target_table_id, target_table_name);
         let subtitle_color = if is_new {
             scheme.primary
@@ -185,60 +246,112 @@ pub fn show_import_preview(
                 });
             }
         });
+    action
+}
+
+fn paint_import_preview_actions(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    target_table_id: i64,
+    state: &PreviewDialogState,
+    glass: bool,
+) -> Option<PreviewPaintAction> {
+    let mut action = None;
+    let pinned = state.pinned_actions(target_table_id);
     // P2-4 (b): 基线 ImportPreviewDialog(ImportSheet.kt:1388)无 dumpProgress 入参, 导出经
     // onExportDiagnostics 回到 Activity, 进度卡只在 Activity 级弹窗内
     // (JwImportActivity.kt:1426-1442/:1508-1551); 本弹窗不画进度卡。
     // 钉住动作区(L1657-1743): 恒在滚动区外, 开关组 + 取消/确认; 正文滚动区
     // 之后、动作区之前的间距改 24。
-    ui.add_space(PREVIEW_ACTIONS_TOP_DP);
+    if !glass {
+        ui.add_space(PREVIEW_ACTIONS_TOP_DP);
+    }
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = LAYOUT.action_column_gap_dp;
         for switch in &pinned.switches {
             paint_option_switch_row(ui, scheme, switch, &mut action);
         }
-        ui.horizontal(|ui| {
+        if glass {
+            use crate::render::dialog_actions::{
+                show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+            };
             use crate::render::strings::resolve_string;
-            ui.spacing_mut().item_spacing.x = DECISION_BUTTON_GAP_DP;
-            let available = ui.available_width();
-            let button_width = ((available - DECISION_BUTTON_GAP_DP) / 2.0).max(0.0);
-            for button in &pinned.buttons {
-                match button {
-                    PreviewAction::Cancel => {
-                        let label = resolve_string("cancel");
-                        if paint_decision_block_button(
-                            ui,
-                            scheme,
-                            button_width,
-                            &label,
-                            None,
-                            scheme.on_surface_variant,
-                            pinned.cancel_enabled,
-                        ) {
-                            action = Some(PreviewPaintAction::Cancel);
-                        }
+            let cancel = resolve_string("cancel");
+            let confirm = resolve_string("import_confirm");
+            let choice = ui
+                .add_enabled_ui(pinned.cancel_enabled, |ui| {
+                    show_glass_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&cancel),
+                            third: None,
+                            confirm: &confirm,
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        ui.available_width(),
+                        pinned.apply_enabled,
+                    )
+                })
+                .inner;
+            match choice {
+                Some(DialogActionChoice::Dismiss) => action = Some(PreviewPaintAction::Cancel),
+                Some(DialogActionChoice::Confirm) => {
+                    if let Some((backup_original, append_conflicts)) = state.apply() {
+                        action = Some(PreviewPaintAction::Apply {
+                            backup_original,
+                            append_conflicts,
+                        });
                     }
-                    PreviewAction::Apply => {
-                        let label = resolve_string("import_confirm");
-                        if paint_decision_block_button(
-                            ui,
-                            scheme,
-                            button_width,
-                            &label,
-                            Some(scheme.primary),
-                            scheme.on_primary,
-                            pinned.apply_enabled,
-                        ) {
-                            if let Some((backup, append)) = state.apply() {
-                                action = Some(PreviewPaintAction::Apply {
-                                    backup_original: backup,
-                                    append_conflicts: append,
-                                });
+                }
+                _ => {}
+            }
+        } else {
+            ui.horizontal(|ui| {
+                use crate::render::strings::resolve_string;
+                ui.spacing_mut().item_spacing.x = DECISION_BUTTON_GAP_DP;
+                let available = ui.available_width();
+                let button_width = ((available - DECISION_BUTTON_GAP_DP) / 2.0).max(0.0);
+                for button in &pinned.buttons {
+                    match button {
+                        PreviewAction::Cancel => {
+                            let label = resolve_string("cancel");
+                            if paint_decision_block_button(
+                                ui,
+                                scheme,
+                                button_width,
+                                &label,
+                                None,
+                                scheme.on_surface_variant,
+                                pinned.cancel_enabled,
+                            ) {
+                                action = Some(PreviewPaintAction::Cancel);
+                            }
+                        }
+                        PreviewAction::Apply => {
+                            let label = resolve_string("import_confirm");
+                            if paint_decision_block_button(
+                                ui,
+                                scheme,
+                                button_width,
+                                &label,
+                                Some(scheme.primary),
+                                scheme.on_primary,
+                                pinned.apply_enabled,
+                            ) {
+                                if let Some((backup, append)) = state.apply() {
+                                    action = Some(PreviewPaintAction::Apply {
+                                        backup_original: backup,
+                                        append_conflicts: append,
+                                    });
+                                }
                             }
                         }
                     }
                 }
-            }
-        });
+            });
+        }
     });
     action
 }
