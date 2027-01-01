@@ -47,6 +47,8 @@ fn frame(ctx: &egui::Context, app: &mut ShellApp, events: Vec<Event>) -> egui::F
                 page,
                 &scheme,
                 sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(false, false),
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
             );
         } else if app.host.session().selected() == Tab::Schedule {
             let neutral = crate::course_neutral_argb(&scheme);
@@ -284,7 +286,7 @@ fn topbar_text_formats_copy_the_actual_payload_and_report_success() {
             .into_iter()
             .find(|entry| entry.format == format)
             .unwrap();
-        click(&ctx, &mut app, entry.title);
+        click(&ctx, &mut app, &resolve_string(entry.title_key));
         let Some(SharePayload::Text { content, .. }) = &app.last_share_payload else {
             panic!("该快捷入口应交付文本");
         };
