@@ -150,6 +150,67 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_pinned_back_hit_target_survives_scroll_and_title_is_one_line() {
+    use sleepy_app::render::subpage_shell::show_pinned_subpage;
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let frame = |time, events| {
+        let mut back = Rect::NOTHING;
+        let mut clicked = false;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(240.0, 400.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let response = show_pinned_subpage(
+                    ui,
+                    &light_scheme(),
+                    SettingsStyle::resolve(false, false),
+                    "settings_reminder_permissions",
+                    None,
+                    egui::Id::unique("p07-fixed-header"),
+                    |ui| {
+                        ui.allocate_space(egui::vec2(100.0, 1600.0));
+                    },
+                );
+                back = response.back.rect;
+                clicked = response.back.clicked();
+            },
+        );
+        for shape in &out.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                assert!(text.galley.rows.len() <= 1);
+                assert!(text.pos.x + text.galley.size().x <= 240.0);
+            }
+        }
+        out.textures_delta.clear();
+        (back, clicked)
+    };
+    let (back, _) = frame(0.0, vec![]);
+    frame(
+        0.01,
+        vec![
+            Event::PointerMoved(egui::pos2(120.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -180.0),
+                modifiers: Default::default(),
+            },
+        ],
+    );
+    let (after, _) = frame(1.0, vec![]);
+    assert_eq!(back, after);
+    let pos = back.center();
+    frame(1.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    frame(1.02, vec![Event::PointerMoved(pos + egui::vec2(0.5, 0.0))]);
+    assert!(frame(1.03, vec![pointer(pos, false)]).1);
+}
+
+#[test]
 fn p07_topbar_color_fixed_time_has_start_middle_end_and_continuous_reversal() {
     use sleepy_app::render::subpage_shell::TopbarColorMotion;
     let start = egui::Color32::TRANSPARENT;

@@ -487,12 +487,20 @@ pub fn show_subpage_header_scrolled(
     paint_icon(ui.painter(), back_icon, back_rect, back_tint);
     // 标题: 单行, TitleLarge, onBackground(:65-69)。
     let title_text = subpage_title(title);
+    let title_x = back_center.x + chrome_dp * 0.5 + NAV_TITLE_GAP_DP;
+    let title_width = (bar_rect.right() - title_x - content_horizontal_inset_dp()).max(0.0);
     let title_galley = ui.painter().layout_job({
         let mut fmt = text_format(TypeToken::TitleLarge);
         fmt.color = scheme.on_background;
-        egui::text::LayoutJob::single_section(title_text, fmt)
+        let mut job = egui::text::LayoutJob::single_section(title_text, fmt);
+        job.wrap = egui::text::TextWrapping {
+            max_width: title_width,
+            max_rows: 1,
+            break_anywhere: false,
+            overflow_character: Some('…'),
+        };
+        job
     });
-    let title_x = back_center.x + chrome_dp * 0.5 + NAV_TITLE_GAP_DP;
     let title_y = bar_rect.center().y - title_galley.size().y * 0.5;
     ui.painter().galley(
         egui::pos2(title_x, title_y),
