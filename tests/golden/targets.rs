@@ -2411,11 +2411,12 @@ fn paint_component_frame(
         ui.set_clip_rect(area);
         match component {
             ComponentFamily::SchoolSelectCityList | ComponentFamily::SchoolSelectSearchResults => {
-                let _ = sleepy_app::render::subpage_shell::show_subpage_header(
+                let _ = sleepy_app::render::subpage_shell::show_subpage_header_material(
                     ui,
                     scheme,
                     style,
                     &sleepy_app::render::strings::resolve_string("select_school"),
+                    Some(PipelineTier::Full),
                 );
                 let (mut state, schools) = school_select_fixture(
                     component == ComponentFamily::SchoolSelectSearchResults,
