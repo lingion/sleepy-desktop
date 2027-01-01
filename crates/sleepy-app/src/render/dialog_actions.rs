@@ -165,7 +165,7 @@ pub fn show_dialog_actions_enabled(
     clicked
 }
 
-fn glass_action_format(color: Color32) -> egui::TextFormat {
+pub(crate) fn glass_action_format(color: Color32) -> egui::TextFormat {
     egui::TextFormat {
         font_id: egui::FontId::new(17.0, crate::theme::fonts::medium_family()),
         line_height: Some(21.0),

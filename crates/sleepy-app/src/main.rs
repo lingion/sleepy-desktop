@@ -6617,15 +6617,17 @@ impl ShellApp {
             return;
         };
         let locale = self.repo.prefs().get_language();
-        let ui_style = self.repo.prefs().get_ui_style();
-        let glass = ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass;
-        let action = sleepy_app::render::import::show_format_help_dialog(
-            ui.ctx(),
-            scheme,
-            format,
-            glass,
-            &locale,
-        );
+        let theme = self.dialog_theme(ui.ctx());
+        let glass = theme.style == sleepy_app::shell::nav::UiStyle::LiquidGlass;
+        let action = sleepy_app::render::dialog_shell::with_dialog_theme(ui.ctx(), theme, || {
+            sleepy_app::render::import::show_format_help_dialog(
+                ui.ctx(),
+                scheme,
+                format,
+                glass,
+                &locale,
+            )
+        });
         if action.is_some() {
             self.import_format_detail = None;
         }
