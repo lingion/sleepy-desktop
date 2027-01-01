@@ -12,9 +12,8 @@
 //!   `NativeGlassAlertContent` 两条分支, 本文件对位拆成
 //!   `classic_shell`/`glass_shell`)。
 //!
-//! 本批只拆外壳几何/配色, 不接玻璃材质采样——两种主题的底色都仍画
-//! `surface_container_high`(不是半透明纯色冒充玻璃, 材质接背景采样是
-//! 下一步的事)。挡板自身吃掉点击, 不会穿透到下面的内容; 点挡板是否
+//! 材质统一经 SeatFrameExecutor::into_shape() 绘制，缺宿主时保留
+//! surface_container_high 后备底。挡板自身吃掉点击，不穿透；点挡板是否
 //! 等同"点外部"由调用方用面板 `Response` 的 `clicked_elsewhere()` 判定
 //! (对位安卓各自的 `onDismissRequest`), 本函数不替调用方决定关闭动作。
 
@@ -391,12 +390,7 @@ fn glass_shell(
                                 scene,
                             );
                             if let Some(executor) = executor {
-                                ui.painter().set(
-                                    material_idx,
-                                    egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(
-                                        outer_rect, executor,
-                                    )),
-                                );
+                                ui.painter().set(material_idx, executor.into_shape());
                             }
                         }
                         Some(PipelineTier::TintOnly) | None => {}
@@ -1074,6 +1068,31 @@ mod tests {
             ));
         });
         out.textures_delta.clear();
+        // 公共材质入口返回包含光学回调和前缘的组合，展开后继续核对
+        // 原有的回调数量、次序和矩形，保留所有既有断言。
+        fn flatten(
+            shape: Shape,
+            clip_rect: egui::Rect,
+            shapes: &mut Vec<egui::epaint::ClippedShape>,
+        ) {
+            match shape {
+                Shape::Vec(children) => {
+                    for child in children {
+                        flatten(child, clip_rect, shapes);
+                    }
+                }
+                shape => shapes.push(egui::epaint::ClippedShape {
+                    clip_rect,
+                    shape,
+                    transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+                }),
+            }
+        }
+        let mut shapes = Vec::new();
+        for clipped in std::mem::take(&mut out.shapes) {
+            flatten(clipped.shape, clipped.clip_rect, &mut shapes);
+        }
+        out.shapes = shapes;
         (out, response.expect("应返回 Response"))
     }
 
