@@ -1,11 +1,13 @@
 //! 宿主回归，不创建 WebView，也不请求真实学校。
-//! 期望来自固定 Android b356e2349 JwImportActivity.kt:1161-1187，
-//! values-zh-rCN/strings.xml:633/1065/1149，values-en:521/1111/1195。
+//! 期望来自固定 Android b356e2349 JwImportActivity.kt:1161-1187/1256-1267，
+//! JwWebViewLoginScreen.kt:308-314/2973-2999 及对应中英文资源。
 
 use super::*;
 use crate::jw_login::capture_feedback::preview_attempts;
 use crate::jw_login::frames::FrameCaptureStatus;
 use crate::jw_login::sep_protocol::{SepTransport, SepTransportRequest, SepTransportResponse};
+use std::cell::Cell;
+use std::rc::Rc;
 
 const UNSUPPORTED: &str = r#"<html><script>function setInitValue() {
 strHTML = "<a class='blue_red_none' href='/x?p_id=12345678'><b><font color='blue'>实验课</font></b></a><font color='blue'>北大</font>";
@@ -53,30 +55,123 @@ fn deliver(host: &mut LoginHost<fn() -> i64>, html: &str, frame: bool) {
 fn both_host_paths_show_all_three_empty_results_in_the_current_language() {
     let login =
         "<html><body>请输入账号<input name='studentId' value='private-account'></body></html>";
+    // Android JwParseDiagnostics.kt:125-141 将页面正文的“暂无课表”判为空学期，
+    // JwImportActivity.kt:1181-1182/1628 使用诊断文案，不走空白输入的后备。
+    let empty = include_str!(
+        "../../../../tests/fixtures/android/jw_fixtures/cf-chengfang/empty_timetable.html"
+    );
     for frame in [false, true] {
         for (locale, cases) in [
-            ("zh-CN", [(UNSUPPORTED, THU_ZH),
-                (login, "测试大学 的会话已过期或未登录,请重新登录后停留到个人课表页再抓取"),
-                ("", "本学期暂无课程，请确认已选择正确学期；若课表为图片形式将无法导入")]),
-            ("en", [(UNSUPPORTED, THU_EN),
-                (login, "测试大学 session expired or is not logged in. Log in again, stay on the personal schedule page, then fetch"),
-                ("", "No courses this semester. Please confirm the correct semester is selected; image-based timetables cannot be imported")]),
+            ("zh-CN", [("thu", UNSUPPORTED, THU_ZH),
+                ("thu", login, "测试大学 的会话已过期或未登录,请重新登录后停留到个人课表页再抓取"),
+                ("cf", empty, "测试大学 页面声明本学期暂无课程,请确认所选学期")]),
+            ("en", [("thu", UNSUPPORTED, THU_EN),
+                ("thu", login, "测试大学 session expired or is not logged in. Log in again, stay on the personal schedule page, then fetch"),
+                ("cf", empty, "测试大学 reports no courses this semester. Check the selected semester")]),
         ] {
-            for (html, expected) in cases {
-                let mut host = LoginHost::new_without_window(school("thu"), (|| 0) as fn() -> i64);
+            for (ty, html, expected) in cases {
+                let context = format!("frame={frame}, locale={locale}, protocol={ty}, expected={expected}");
+                let mut host = LoginHost::new_without_window(school(ty), (|| 0) as fn() -> i64);
                 host.locale = locale.to_string();
                 deliver(&mut host, html, frame);
-                assert_eq!(host.result(), &LoginHostResult::FetchError(expected.to_string()));
-                assert_eq!(host.take_retryable_error().as_deref(), Some(expected));
-                assert_eq!(host.result(), &LoginHostResult::Pending);
-                assert!(!host.is_capturing());
-                let record = host.take_capture_record().expect("空课必须可主动导出原文");
-                assert_eq!(record.status, FrameCaptureStatus::EmptySemester);
-                assert_eq!(record.course_count, 0);
-                assert_eq!(record.html, html);
-                assert!(host.take_capture_record().is_none());
-                assert!(!expected.contains("private-account"));
+                assert_eq!(host.result(), &LoginHostResult::FetchError(expected.to_string()), "{context}");
+                assert_eq!(host.take_retryable_error().as_deref(), Some(expected), "{context}");
+                assert_eq!(host.result(), &LoginHostResult::Pending, "{context}");
+                assert!(!host.is_capturing(), "{context}");
+                let record = host.take_capture_record().unwrap_or_else(|| panic!("空课必须可主动导出原文: {context}"));
+                assert_eq!(record.status, FrameCaptureStatus::EmptySemester, "{context}");
+                assert_eq!(record.course_count, 0, "{context}");
+                assert_eq!(record.html, html, "{context}");
+                assert!(host.take_capture_record().is_none(), "{context}");
+                assert!(!expected.contains("private-account"), "{context}");
             }
+        }
+    }
+}
+
+#[test]
+fn script_blank_response_is_retryable_before_capture_parsing() {
+    use crate::render::strings::{current_ui_locale, set_ui_locale};
+
+    // Android JwWebViewLoginScreen.kt:308-314：空白 data 上报 UNKNOWN/
+    // jw_fetch_failed_no_response，不调用 onHtmlCaptured。这里锁宿主桥的 hint；
+    // Activity:1267 对 UNKNOWN 的最终映射属于后续界面出口。
+    let original_locale = current_ui_locale();
+    for (locale, expected) in [
+        ("zh-CN", "抓取失败：网页无响应（可能还在加载）"),
+        (
+            "en",
+            "Fetch failed: No response from page (may still be loading)",
+        ),
+    ] {
+        set_ui_locale(locale); // 线程局部，与现有语言测试一致，不影响并行测试。
+        for html in ["", " \t\r\n"] {
+            let context = format!("frame=false, locale={locale}, html={html:?}");
+            let mut host = LoginHost::new_without_window(school("thu"), (|| 0) as fn() -> i64);
+            host.locale = locale.to_string();
+            deliver(&mut host, html, false);
+            assert_eq!(
+                host.result(),
+                &LoginHostResult::FetchError(expected.to_string()),
+                "{context}"
+            );
+            assert_eq!(
+                host.take_retryable_error().as_deref(),
+                Some(expected),
+                "{context}"
+            );
+            assert_eq!(host.result(), &LoginHostResult::Pending, "{context}");
+            assert!(!host.is_capturing(), "{context}");
+            assert!(host.take_capture_record().is_none(), "{context}");
+        }
+    }
+    set_ui_locale(&original_locale);
+}
+
+#[test]
+fn frame_blank_response_retries_then_reports_pending_navigation() {
+    use crate::jw_login::frames::CAPTURE_RETRY_INTERVAL_MS;
+
+    // Android JwWebViewLoginScreen.kt:2952-2956/2975-2995：空帧先重试，
+    // 耗尽后 IFRAME_NAV_PENDING；Activity:1261 使用固定界面文案。
+    for (locale, expected) in [
+        ("zh-CN", "课表框架尚未开始加载，请等待页面完整显示课表后再点「导入此页」"),
+        ("en", "The timetable frame has not started loading. Wait until the timetable is fully displayed, then tap Import this page again"),
+    ] {
+        let blank_snapshot = serde_json::json!({
+            "ok": true, "url": "https://example.edu.cn/", "depth": 8,
+            "frames": [{
+                "name": "(top)", "src": "https://example.edu.cn/",
+                "depth": 0, "path": [], "html": "", "blocked": "",
+            }],
+        }).to_string();
+        for raw in [String::new(), "null".to_string(), blank_snapshot] {
+            let context = format!("frame=true, locale={locale}, raw={raw:?}");
+            let now = Rc::new(Cell::new(0_i64));
+            let clock = { let now = now.clone(); move || now.get() };
+            let mut host = LoginHost::new_without_window(school("thu"), clock);
+            host.locale = locale.to_string();
+            let generation = host.begin_frame_capture_for_test(Some("thu"), "https://example.edu.cn/");
+            for retry in 0..3 {
+                host.push_event_for_test(LoginShellEvent::FrameSnapshot(raw.clone(), generation));
+                host.pump();
+                assert_eq!(host.result(), &LoginHostResult::Pending, "{context}, retry={retry}");
+                assert!(host.is_capturing(), "{context}, retry={retry}");
+                now.set(now.get() + CAPTURE_RETRY_INTERVAL_MS as i64);
+                host.pump();
+            }
+            host.push_event_for_test(LoginShellEvent::FrameSnapshot(raw, generation));
+            host.pump();
+            assert_eq!(host.result(), &LoginHostResult::FetchError(expected.to_string()), "{context}");
+            assert_eq!(host.take_retryable_error().as_deref(), Some(expected), "{context}");
+            assert_eq!(host.result(), &LoginHostResult::Pending, "{context}");
+            assert!(!host.is_capturing(), "{context}");
+            let record = host.take_capture_record().unwrap_or_else(|| panic!("{context}"));
+            assert_eq!(record.status, FrameCaptureStatus::IframeNavPending, "{context}");
+            assert_eq!(record.retry_count, 3, "{context}");
+            assert_eq!(record.course_count, 0, "{context}");
+            assert_eq!(record.html, "", "{context}");
+            assert!(host.take_capture_record().is_none(), "{context}");
         }
     }
 }
