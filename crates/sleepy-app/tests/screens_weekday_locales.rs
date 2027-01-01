@@ -242,3 +242,102 @@ fn occurrence_editor_conflict_dialog_uses_array_weekdays() {
         },
     );
 }
+
+#[test]
+fn today_compact_grid_and_wide_grid_paint_current_weekdays() {
+    use sleepy_app::render::wide_shell::WideShellEnv;
+    use sleepy_app::render::widgets_paint::{
+        show_today_widget, show_week_grid_compact_widget, show_week_grid_wide_widget,
+    };
+    use sleepy_app::widgets::forms::{WidgetFamily, WidgetScrollPolicy};
+    use sleepy_app::widgets::geometry::{WeekGridWideMode, WeekGridWideSettings};
+    use sleepy_app::widgets::models::{DayData, WeekData, WidgetData};
+    use sleepy_core::prefs::store::JsonFilePrefs;
+    use sleepy_core::time_table::DEFAULT_TIME_JSON;
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 9, 9).unwrap();
+    let row = Course {
+        course_name: "User course".into(),
+        day: 3,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 1,
+        ..Default::default()
+    };
+    let today = WidgetData::new(date, vec![row.clone()], DEFAULT_TIME_JSON.into(), true);
+    let mut week = WeekData::new(
+        vec![DayData::new(date, 3, vec![row], DEFAULT_TIME_JSON.into())],
+        true,
+    );
+    week.visible_days = vec![3];
+    let prefs = JsonFilePrefs::in_memory();
+    for scene in 0..3 {
+        assert_painted_roundtrip(&["周三"], &["Wed"], &["day_names", "day_short_"], |ui| {
+            match scene {
+                0 => {
+                    let _ = show_today_widget(
+                        ui,
+                        &light_scheme(),
+                        &prefs,
+                        &today,
+                        WidgetFamily::Today,
+                        250.0,
+                        Some(480),
+                        true,
+                        false,
+                        true,
+                        WidgetScrollPolicy::Fixed,
+                        false,
+                        &|text| text.chars().count() as f32 * 10.0,
+                        &|_| 0xFF6750A4,
+                    );
+                }
+                1 => show_week_grid_compact_widget(
+                    ui,
+                    &week,
+                    date,
+                    700.0,
+                    500.0,
+                    1.0,
+                    1.0,
+                    2,
+                    false,
+                    false,
+                    false,
+                    "grey",
+                    &Default::default(),
+                    0,
+                    &light_scheme(),
+                    &prefs,
+                    |_| 0xFF6750A4,
+                ),
+                _ => show_week_grid_wide_widget(
+                    ui,
+                    &week,
+                    date.and_hms_opt(8, 0, 0).unwrap(),
+                    WeekGridWideSettings {
+                        mode: WeekGridWideMode::Horizontal,
+                        ..Default::default()
+                    },
+                    1.0,
+                    false,
+                    &WideShellEnv {
+                        density: 1.0,
+                        vertical: false,
+                        label_left: true,
+                        has_table: true,
+                        bg: 0xFFFFFFFF,
+                        on_surface: 0xFF000000,
+                        on_surface_variant: 0xFF333333,
+                        separator: 0xFFCCCCCC,
+                        show_separators: false,
+                        holiday_style: "grey",
+                        colorless: false,
+                    },
+                    "",
+                    |_| 0xFF6750A4,
+                ),
+            }
+        });
+    }
+}
