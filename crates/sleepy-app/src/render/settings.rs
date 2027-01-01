@@ -25,6 +25,8 @@
 
 use egui::Color32;
 
+pub mod table_reminder;
+
 use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
 use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
@@ -1960,6 +1962,55 @@ pub fn show_reminder_page(
     tomorrow_preview: &str,
     reliability: &ReliabilitySnapshot,
 ) -> Option<&'static str> {
+    use crate::render::expandable_card::ExpandableCardState;
+    use crate::screens::mine::settings::table_reminder::{table_reminder_view, TableReminderState};
+    let id = ui.scope_id().with("table_reminder_card");
+    let mut expanded = ui
+        .ctx()
+        .data(|data| data.get_temp::<ExpandableCardState>(id))
+        .unwrap_or_default();
+    let clicked = show_reminder_page_with_table_card(
+        ui,
+        scheme,
+        style,
+        gates,
+        attention,
+        choices,
+        before,
+        daily_choices,
+        today_preview,
+        tomorrow_preview,
+        reliability,
+        |ui, master| {
+            let view = table_reminder_view(
+                master,
+                None,
+                &TableReminderState::default(),
+                true,
+                style.is_glasmio(),
+            );
+            let _ = table_reminder::show_card(ui, scheme, style, &mut expanded, &view, false);
+        },
+    );
+    ui.ctx().data_mut(|data| data.insert_temp(id, expanded));
+    clicked
+}
+
+/// 真实宿主在原有卡片槽位注入数据库内容，其他提醒控件继续共用同一绘制入口。
+pub fn show_reminder_page_with_table_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    gates: &mut ReminderGatesSnapshot,
+    attention: bool,
+    choices: &mut DateRuleChoices,
+    before: &mut BeforeClassState,
+    daily_choices: &mut DailyReminderChoices,
+    today_preview: &str,
+    tomorrow_preview: &str,
+    reliability: &ReliabilitySnapshot,
+    mut table_card: impl FnMut(&mut egui::Ui, bool),
+) -> Option<&'static str> {
     use crate::screens::mine::settings::reminder::{reminder_page_rows, ReminderPageRowKind};
     let mut clicked_key = None;
     for row in reminder_page_rows(gates, attention) {
@@ -1974,19 +2025,8 @@ pub fn show_reminder_page(
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
-                if show_settings_row(
-                    ui,
-                    scheme,
-                    style,
-                    row.key,
-                    None,
-                    master_enabled,
-                    false,
-                    false,
-                    false,
-                ) {
-                    clicked_key = Some(row.key);
-                }
+                table_card(ui, master_enabled);
+                ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::BeforeClassCard => {
                 if before_class::show(ui, scheme, style, gates, before) {

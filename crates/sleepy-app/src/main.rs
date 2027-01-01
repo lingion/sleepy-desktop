@@ -861,6 +861,7 @@ struct ShellApp {
     general_undo_state: sleepy_app::screens::mine::settings::general::UndoState,
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
     general_language_menu: ChoiceSession,
+    table_reminder: route_seam::table_reminder::PageState,
     widget_colorless: bool,
     widget_separator: bool,
     widget_vert_punct: bool,
@@ -1358,6 +1359,7 @@ impl ShellApp {
             general_high_refresh,
             general_undo_state,
             general_language_menu: ChoiceSession::idle(),
+            table_reminder: Default::default(),
             widget_colorless: false,
             widget_separator: false,
             widget_vert_punct: false,
@@ -1523,6 +1525,9 @@ impl ShellApp {
 
     /// 打开子页: 本地栈 + 路由标志 (全屏覆盖语义由 decide_shell_frame 消费)。
     fn push_subpage(&mut self, page: Subpage) {
+        if page == Subpage::Mine(MineRoute::Reminder) {
+            self.table_reminder = Default::default();
+        }
         if page == Subpage::ImportEntry {
             let adding = matches!(
                 self.subpages.last(),
@@ -5208,7 +5213,9 @@ impl ShellApp {
                     route_seam::school_select::paint(self, ui, scheme, settings_style)
                 }
                 Subpage::Export => route_seam::export::paint(self, ui, scheme),
-                Subpage::TableReminder => route_seam::table_reminder::paint(self, ui, scheme),
+                Subpage::TableReminder => {
+                    route_seam::table_reminder::paint(self, ui, scheme, settings_style)
+                }
                 Subpage::Holiday => {
                     route_seam::holiday_page::paint(self, ui, scheme, settings_style)
                 }
@@ -8287,7 +8294,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Mine(MineRoute::PeriodTables) => "作息表",
         Subpage::Mine(MineRoute::Appearance) => "外观",
         Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
-        Subpage::Mine(MineRoute::Reminder) => "提醒",
+        Subpage::Mine(MineRoute::Reminder) => "reminder_title",
         Subpage::Mine(MineRoute::Holiday) => "节假日与调休",
         Subpage::Mine(MineRoute::Widget) => "小组件",
         Subpage::Mine(MineRoute::General) => "通用",
@@ -8303,7 +8310,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         // B00 预埋位: 以下七个标题无入口可达, 仅为满足 match 穷举性, 真实文案归各自负责批次。
         Subpage::SchoolSelect => "学校选择",
         Subpage::Export => "导出",
-        Subpage::TableReminder => "作息表提醒",
+        Subpage::TableReminder => "settings_table_reminder_scope",
         Subpage::Holiday => "节假日与调休",
         Subpage::CustomThemeEditor => "自定义主题",
         Subpage::PeriodEdit => "period_table_edit_title",
