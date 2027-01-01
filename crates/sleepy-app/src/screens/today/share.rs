@@ -147,7 +147,8 @@ pub fn share_payload(
     match format {
         ShareFormat::WebLink => {
             let encoder = link_encoder.ok_or(ShareError::EncoderMissing)?;
-            // :75-82 encodeScheduleLink 内部 = exportRawBody(无来源元数据, periodTable 未传)
+            // ShareScheduleSheet.kt:75-82 快捷入口不传 periodTable；
+            // ExportScreen 的整页入口另带绑定作息，不复用此分支。
             let raw = export_raw_body(
                 &table.name,
                 &table.start_date,
@@ -208,6 +209,7 @@ pub struct CalendarSave {
     pub path: String,
     pub events: usize,
     pub skipped: usize,
+    file_name: Option<String>,
 }
 
 impl CalendarSave {
@@ -222,6 +224,15 @@ impl CalendarSave {
             path: path.display().to_string(),
             events,
             skipped,
+            file_name: None,
+        }
+    }
+
+    /// 非日历文件复用同一保存窗口、路径校验和不覆盖写入流程。
+    pub fn for_file(file_name: &str) -> Self {
+        Self {
+            file_name: Some(file_name.to_owned()),
+            ..Self::new(file_name, 0, 0)
         }
     }
 
@@ -230,16 +241,31 @@ impl CalendarSave {
         ctx: &egui::Context,
         scheme: &crate::theme::palette::WakeUpColorScheme,
     ) -> Option<bool> {
+        use crate::render::strings::resolve_string;
         let mut answer = None;
-        egui::Window::new("保存日历文件")
+        let save_label = if self.file_name.is_some() {
+            resolve_string("desktop_export_write_file")
+        } else {
+            "保存".to_owned()
+        };
+        let title = if self.file_name.is_some() {
+            resolve_string("export_title")
+        } else {
+            "保存日历文件".to_owned()
+        };
+        egui::Window::new(title)
             .collapsible(false)
             .resizable(true)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "{} 个日历事件，跳过 {} 条无效记录",
-                    self.events, self.skipped
-                ));
+                if let Some(file_name) = &self.file_name {
+                    ui.label(file_name);
+                } else {
+                    ui.label(format!(
+                        "{} 个日历事件，跳过 {} 条无效记录",
+                        self.events, self.skipped
+                    ));
+                }
                 crate::render::filled_text_field::filled_text_field(
                     ui,
                     scheme,
@@ -254,14 +280,15 @@ impl CalendarSave {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
-                            self.events > 0 && !self.path.trim().is_empty(),
-                            egui::Button::new("保存"),
+                            (self.file_name.is_some() || self.events > 0)
+                                && !self.path.trim().is_empty(),
+                            egui::Button::new(&save_label),
                         )
                         .clicked()
                     {
                         answer = Some(true);
                     }
-                    if ui.button("取消").clicked() {
+                    if ui.button(resolve_string("cancel")).clicked() {
                         answer = Some(false);
                     }
                 });
