@@ -130,6 +130,55 @@ fn g114_date_overlay_uses_360_pane_34_corners_and_keeps_window_margins() {
 }
 
 #[test]
+fn g046_table_delete_and_course_save_error_use_scoped_glass_shell() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    use sleepy_app::render::edit_paint::{show_delete_table_confirm, show_save_error_dialog};
+    for save_error in [false, true] {
+        let ctx = context();
+        let mut out = None;
+        for frame in 0..4 {
+            out = Some(ctx.run_ui(input(f64::from(frame)), |ui| {
+                with_dialog_theme(
+                    &ui.ctx().clone(),
+                    DialogTheme {
+                        style: UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    || {
+                        if save_error {
+                            show_save_error_dialog(ui, &light_scheme(), "error");
+                        } else {
+                            show_delete_table_confirm(ui, &light_scheme(), "delete message");
+                        }
+                    },
+                );
+            }));
+        }
+        let out = out.unwrap();
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Rect(r) if r.corner_radius.nw == 34 && (r.rect.width() - 320.0).abs() < 0.5)));
+        if !save_error {
+            let positions: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    Shape::Text(t)
+                        if ["cancel", "delete"].iter().any(|key| {
+                            sleepy_app::render::strings::resolve_string(key) == t.galley.job.text
+                        }) =>
+                    {
+                        Some(t.pos)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(positions.len(), 2);
+            assert!(positions[0].x < positions[1].x || positions[0].y < positions[1].y);
+        }
+    }
+}
+
+#[test]
 fn g099_equal_cells_use_widest_label_and_three_actions_stack() {
     use sleepy_app::render::dialog_actions::{glass_action_layout, DialogActionLayout};
     assert_eq!(

@@ -181,6 +181,38 @@ pub fn show_save_dialog(
 /// `occurrence_save_error_title`, 正文是错误文字, 只有一个确定键, 点外部
 /// 或确定都清空错误(由调用点据返回值清空 `editor.save_error`)。
 pub fn show_save_error_dialog(ui: &mut Ui, scheme: &WakeUpColorScheme, message: &str) -> bool {
+    if let Some(theme) = editor_glass_theme(ui, false) {
+        let (response, confirmed) = crate::render::dialog_shell::themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique("course_edit_save_error_dialog"),
+            &resolve_string("occurrence_save_error_title"),
+            |ui, _| {
+                crate::render::dialog_shell::glass_body_label(
+                    ui,
+                    message,
+                    scheme.on_surface_variant,
+                )
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: None,
+                        third: None,
+                        confirm: &resolve_string("ok"),
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+                .is_some()
+            },
+        );
+        return confirmed || crate::render::dialog_shell::dismiss_requested(&response);
+    }
     let mut confirmed = false;
     let should_close = course_edit_modal(
         ui,
@@ -247,6 +279,46 @@ pub fn show_delete_table_confirm(
     scheme: &WakeUpColorScheme,
     message: &str,
 ) -> DeleteTableAnswer {
+    if let Some(theme) = editor_glass_theme(ui, false) {
+        let (response, answer) = crate::render::dialog_shell::themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique("delete_table_confirm"),
+            &resolve_string("edit_table_delete_confirm"),
+            |ui, _| {
+                crate::render::dialog_shell::glass_body_label(
+                    ui,
+                    message,
+                    scheme.on_surface_variant,
+                )
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&resolve_string("cancel")),
+                        third: None,
+                        confirm: &resolve_string("delete"),
+                        destructive: true,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+            },
+        );
+        return match answer {
+            Some(DialogActionChoice::Confirm) => DeleteTableAnswer::Confirm,
+            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
+                DeleteTableAnswer::Cancel
+            }
+            None if crate::render::dialog_shell::dismiss_requested(&response) => {
+                DeleteTableAnswer::Cancel
+            }
+            None => DeleteTableAnswer::None,
+        };
+    }
     let mut answer = DeleteTableAnswer::None;
     egui::Window::new(resolve_string("edit_table_delete_confirm"))
         .collapsible(false)
@@ -1517,15 +1589,15 @@ pub fn show_course_editor(
 }
 
 fn editor_glass_theme(ui: &Ui, glass: bool) -> Option<crate::render::dialog_shell::DialogTheme> {
-    glass.then(|| {
-        crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
-            crate::render::dialog_shell::DialogTheme {
+    crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+        .or_else(|| {
+            glass.then_some(crate::render::dialog_shell::DialogTheme {
                 style: crate::shell::nav::UiStyle::LiquidGlass,
                 dark: ui.visuals().dark_mode,
                 tier: None,
-            },
-        )
-    })
+            })
+        })
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
 }
 
 fn show_glass_slot_dialog(
