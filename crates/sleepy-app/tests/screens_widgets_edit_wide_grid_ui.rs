@@ -123,6 +123,59 @@ fn text_shapes(output: &mut egui::FullOutput) -> Vec<String> {
         .collect()
 }
 
+/// egui 0.38 widgets/label.rs:140-168 会给可选择的普通说明文字注册点击感应,
+/// 因而不能用交互矩形包含文字来识别选项行。稳定布局后完整点击文字中心,
+/// 分别返回按下、抬起帧的编辑动作, 由用例核对实际行为。
+fn click_label(
+    ctx: &Context,
+    label: &str,
+    mut paint: impl FnMut(&mut egui::Ui) -> Option<EditPaintAction>,
+) -> [Option<EditPaintAction>; 2] {
+    for _ in 0..2 {
+        let mut warm = ctx.run_ui(base_input(), |ui| {
+            assert_eq!(paint(ui), None, "预热帧不应产生编辑动作");
+        });
+        warm.textures_delta.clear();
+    }
+    let mut probe = ctx.run_ui(base_input(), |ui| {
+        assert_eq!(paint(ui), None, "取点帧不应产生编辑动作");
+    });
+    probe.textures_delta.clear();
+    let centers: Vec<_> = probe
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text == label => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(centers.len(), 1, "必须找到唯一的待点击文字: {label}");
+    let pos = centers[0];
+
+    let mut actions = [None, None];
+    for (index, pressed) in [true, false].into_iter().enumerate() {
+        let input = RawInput {
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::default(),
+                },
+            ],
+            ..base_input()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            actions[index] = paint(ui);
+        });
+        output.textures_delta.clear();
+    }
+    actions
+}
+
 #[test]
 fn vertical_wide_grid_has_no_shape_or_side_rows() {
     let c = ctx();
@@ -133,11 +186,15 @@ fn vertical_wide_grid_has_no_shape_or_side_rows() {
         let _ = show_edit_page(ui, &scheme, style(), &state, &sections, None);
     });
     let texts = text_shapes(&mut output);
+    // 安卓 WidgetEditWideGridSection.kt:108-123: 固定模式说明恒在预览卡内。
+    assert_eq!(
+        texts.iter().filter(|t| *t == "竖向七天，逐节推进").count(),
+        1,
+        "纵向预览应恰有一条固定模式说明: {texts:?}"
+    );
     assert!(
-        !texts
-            .iter()
-            .any(|t| t == "竖向七天，逐节推进" || t == "横向三天，逐日推进"),
-        "纵向不该出现竖/横形态单选行文案: {texts:?}"
+        !texts.iter().any(|t| t == "横向三天，逐日推进"),
+        "纵向不该出现横向形态行: {texts:?}"
     );
     assert!(
         !texts
@@ -145,78 +202,52 @@ fn vertical_wide_grid_has_no_shape_or_side_rows() {
             .any(|t| t == "星期标签放左侧" || t == "星期标签放右侧"),
         "纵向没有侧位行: {texts:?}"
     );
+    let actions = click_label(&c, "竖向七天，逐节推进", |ui| {
+        show_edit_page(ui, &scheme, style(), &state, &sections, None)
+    });
+    assert_eq!(
+        actions,
+        [None, None],
+        "点击纵向固定说明的按下、抬起帧都不应产生形态或侧位动作"
+    );
 }
 
 #[test]
-fn horizontal_wide_grid_click_right_emits_label_side_right() {
-    let c = ctx();
-    let scheme = light_scheme();
-    let state = edit_state(WeekGridWideMode::Horizontal, WeekGridWideLabelSide::Left);
-    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-    let prefs = JsonFilePrefs::in_memory();
-    let preview = preview_with_course(&prefs, WeekGridWideMode::Horizontal);
-
-    // 空画两帧, 让侧位行布局稳定下来再取其矩形。
-    for _ in 0..2 {
-        let mut warm = c.run_ui(base_input(), |ui| {
-            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+fn horizontal_wide_grid_click_side_emits_corresponding_label_side() {
+    // 与纵向说明复用同一点击路径, 左右侧位都必须真实回传对应动作。
+    for (initial_side, side, label) in [
+        (
+            WeekGridWideLabelSide::Left,
+            WeekGridWideLabelSide::Right,
+            "星期标签放右侧",
+        ),
+        (
+            WeekGridWideLabelSide::Right,
+            WeekGridWideLabelSide::Left,
+            "星期标签放左侧",
+        ),
+    ] {
+        let c = ctx();
+        let scheme = light_scheme();
+        let state = edit_state(WeekGridWideMode::Horizontal, initial_side);
+        let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+        let prefs = JsonFilePrefs::in_memory();
+        let preview = preview_with_course(&prefs, WeekGridWideMode::Horizontal);
+        let actions = click_label(&c, label, |ui| {
+            show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview))
         });
-        warm.textures_delta.clear();
+        assert_eq!(
+            actions,
+            [
+                None,
+                Some(EditPaintAction::WideSettings(WeekGridWideSettings {
+                    mode: WeekGridWideMode::Horizontal,
+                    label_side: side,
+                })),
+            ],
+            "点击侧位行应在抬起帧回传对应动作: {label}"
+        );
     }
-    let mut probe = c.run_ui(base_input(), |ui| {
-        let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
-    });
-    probe.textures_delta.clear();
-    let right_center = probe
-        .shapes
-        .iter()
-        .filter_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.job.text == "星期标签放右侧" => {
-                Some(egui::pos2(t.pos.x, t.pos.y + t.galley.size().y / 2.0))
-            }
-            _ => None,
-        })
-        .next()
-        .expect("应画出\"星期标签放右侧\"行");
-
-    let press = RawInput {
-        events: vec![
-            Event::PointerMoved(right_center),
-            Event::PointerButton {
-                pos: right_center,
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::default(),
-            },
-        ],
-        ..base_input()
-    };
-    let mut mid = c.run_ui(press, |ui| {
-        let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
-    });
-    mid.textures_delta.clear();
-    let release = RawInput {
-        events: vec![Event::PointerButton {
-            pos: right_center,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::default(),
-        }],
-        ..base_input()
-    };
-    let mut action = None;
-    let mut release_output = c.run_ui(release, |ui| {
-        action = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
-    });
-    release_output.textures_delta.clear();
-    assert_eq!(
-        action,
-        Some(EditPaintAction::WideSettings(WeekGridWideSettings {
-            mode: WeekGridWideMode::Horizontal,
-            label_side: WeekGridWideLabelSide::Right,
-        })),
-        "点击右侧行应回传 label_side=Right"
-    );
 }
 
 #[test]
@@ -237,22 +268,94 @@ fn no_table_shows_create_schedule_message() {
 
 #[test]
 fn ready_preview_paints_course_name() {
-    let c = ctx();
-    let scheme = light_scheme();
-    let state = edit_state(WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left);
-    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-    let prefs = JsonFilePrefs::in_memory();
-    let preview = preview_with_course(&prefs, WeekGridWideMode::Vertical);
-    let mut output = c.run_ui(base_input(), |ui| {
-        let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
-    });
-    let texts = text_shapes(&mut output);
-    assert!(
-        texts.iter().any(|t| t.contains('数') && t.contains('学')),
-        "有课时预览里应能找到课程名文字: {texts:?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t == "请先创建课表"),
-        "有真实预览帧时不该再显示无帧文案: {texts:?}"
-    );
+    // 安卓 WeekGridWidePreviewLoader.kt:90-97 以 300×160 绘制,
+    // WeekGridWideRenderer.kt:62-69/101-136 给本例两字标题留有一行宽度。
+    for (mode, side) in [
+        (WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left),
+        (WeekGridWideMode::Horizontal, WeekGridWideLabelSide::Left),
+        (WeekGridWideMode::Horizontal, WeekGridWideLabelSide::Right),
+    ] {
+        let c = ctx();
+        let scheme = light_scheme();
+        let state = edit_state(mode, side);
+        let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+        let prefs = JsonFilePrefs::in_memory();
+        let preview = preview_with_course(&prefs, mode);
+        let mut output = c.run_ui(base_input(), |ui| {
+            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+        });
+        let texts = text_shapes(&mut output);
+        assert!(
+            texts.iter().any(|t| t.contains('数') && t.contains('学')),
+            "{mode:?}/{side:?} 有课时预览里应能找到课程名文字: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t == "请先创建课表"),
+            "有真实预览帧时不该再显示无帧文案: {texts:?}"
+        );
+        // :154-162 仅横向绘制星期标签, 标签侧位来自正在编辑的设置。
+        if mode == WeekGridWideMode::Vertical {
+            assert!(!texts.iter().any(|t| t == "周一"), "纵向宽网格没有星期表头");
+        } else {
+            let text_x = |label: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        Shape::Text(text) if text.galley.job.text == label => Some(text.pos.x),
+                        _ => None,
+                    })
+                    .expect(label)
+            };
+            let header_x = text_x("周一");
+            let course_x = text_x("数学");
+            match side {
+                WeekGridWideLabelSide::Left => assert!(header_x < course_x),
+                WeekGridWideLabelSide::Right => assert!(header_x > course_x),
+            }
+        }
+    }
+}
+
+#[test]
+fn ready_preview_keeps_appearance_background_alpha() {
+    // 安卓 WeekGridWideRenderer.kt:144-149: 背景直接使用外观派生的 ARGB。
+    // TodayWidgetAppearance.kt:12: (255 * opacity + 50) / 100。
+    for (opacity, expected_alpha) in [(37, 94), (100, 255)] {
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut state = edit_state(WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left);
+        state.appearance.opacity = opacity;
+        let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+        let prefs = JsonFilePrefs::in_memory();
+        let mut preview = preview_with_course(&prefs, WeekGridWideMode::Vertical);
+        preview.week.appearance = Some(state.appearance.clone());
+        let mut output = c.run_ui(base_input(), |ui| {
+            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+        });
+        output.textures_delta.clear();
+        let backgrounds: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect)
+                    if rect.rect.width() > 300.0
+                        && (rect.rect.aspect_ratio() - 300.0 / 160.0).abs() < 0.001 =>
+                {
+                    Some(rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            backgrounds.len(),
+            1,
+            "必须画出唯一的 300:160 宽网格预览背景"
+        );
+        assert_eq!(
+            i32::from(backgrounds[0].fill.to_srgba_unmultiplied()[3]),
+            expected_alpha,
+            "宽网格预览必须保留正在编辑的背景透明度"
+        );
+    }
 }

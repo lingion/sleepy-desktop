@@ -276,8 +276,20 @@ fn refresh_button_icon_area_click_returns_key() {
     }
     let (shapes, _) = frame(&ctx, &scheme, &mut state, vec![]);
     let button_rect = refresh_button_rect(&shapes, &scheme);
-    // 图标画在按钮左侧(图标+8dp间距+文字整体居中), 按钮左内侧必落在图标区域内。
-    let icon_pos = egui::pos2(button_rect.min.x + 12.0, button_rect.center().y);
+    // 图标+8dp间距+文字整体居中, 图标并不贴按钮左内侧。
+    // 从按钮内部实际绘制的唯一图标网格取点, 确保覆盖的是图标点击。
+    let icons: Vec<_> = shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Mesh(mesh) if !mesh.vertices.is_empty() => {
+                let bounds = mesh.calc_bounds();
+                button_rect.contains_rect(bounds).then_some(bounds)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(icons.len(), 1, "刷新按钮内应恰有一个图标网格");
+    let icon_pos = icons[0].center();
     let (_, clicked) = frame(&ctx, &scheme, &mut state, click_events(icon_pos));
     assert_eq!(
         clicked,

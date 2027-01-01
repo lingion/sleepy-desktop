@@ -1170,6 +1170,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         GoldenFamily::Component if target.component_family.is_some() => paint_component_frame(
             ui,
             &scheme2,
+            dark,
             ui_style,
             target.component_family.expect("component family"),
             w,
@@ -1577,6 +1578,7 @@ fn sg_dialog_selection_request() -> sleepy_jw::parsers::sg_bridge::interaction::
 fn paint_component_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    dark: bool,
     ui_style: UiStyle,
     component: ComponentFamily,
     w: f32,
@@ -1654,11 +1656,9 @@ fn paint_component_frame(
                         )
                     })
                     .collect();
-                // 本族级夹具函数(paint_component_frame)不带 dark 参数, 预览固定走
-                // 浅色(false), 与本函数内其余分支的数据确定性惯例一致。
-                let preview_dark = false;
+                // 与生产入口一致, 预览数据和课程配色使用当前截图目标的深浅色。
                 let mut preview_week_data = WeekData::new(preview_days.clone(), true);
-                preview_week_data.is_dark = preview_dark;
+                preview_week_data.is_dark = dark;
                 preview_week_data.compact_window = preview_week_data.days.clone();
                 let mut preview_today_data = WidgetData::new(
                     preview_today,
@@ -1670,11 +1670,11 @@ fn paint_component_frame(
                     preview_tj.clone(),
                     true,
                 );
-                preview_today_data.is_dark = preview_dark;
+                preview_today_data.is_dark = dark;
                 let mut preview_two_day_data = TwoDayData::new(preview_days[..2].to_vec(), true);
-                preview_two_day_data.is_dark = preview_dark;
+                preview_two_day_data.is_dark = dark;
                 let preview_neutral = neutral_argb(scheme);
-                let preview_colors = course_colors(&preview_courses, preview_dark, preview_neutral);
+                let preview_colors = course_colors(&preview_courses, dark, preview_neutral);
                 let preview_prefs = AppPrefs::new(JsonFilePrefs::in_memory());
                 let preview_now_min = preview_now
                     .time()

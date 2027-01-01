@@ -996,8 +996,69 @@ pub fn show_edit_page(
         .inner
 }
 
+/// WeekGridWidePreviewLoader.kt:90-97 固定 300×160dp 后等比显示。宽网格必须
+/// 走专用绘制器; 紧凑网格会增加星期表头, 并把课程名改为逐字竖排。
+fn paint_wide_grid_preview(
+    ui: &mut egui::Ui,
+    state: &EditState,
+    preview: &EditAppearancePreview<'_>,
+) {
+    use crate::render::wide_shell::WideShellEnv;
+    use crate::theme::palette::to_argb;
+    use crate::widgets::appearance::resolve_today_scheme;
+    use crate::widgets::scheme_host::{resolve_widget_color_scheme, scheme_for_appearance};
+    use sleepy_core::prefs::keys::{
+        DEFAULT_GRID_SHOW_SEPARATORS, KEY_GRID_SHOW_SEPARATORS, KEY_HOLIDAY_STYLE,
+        KEY_WIDGET_COLORLESS,
+    };
+
+    let data = &preview.week;
+    let base = resolve_widget_color_scheme(preview.prefs, &data.theme_key, data.is_dark);
+    let appearance = resolve_today_scheme(
+        &scheme_for_appearance(&base, data.is_dark),
+        data.appearance.as_ref(),
+    );
+    let settings = state.wide_grid_settings;
+    let vertical = settings.mode == WeekGridWideMode::Vertical;
+    let holiday_style = preview.prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
+    let env = WideShellEnv {
+        density: ui.available_width() / 300.0,
+        vertical,
+        label_left: vertical || settings.label_side == WeekGridWideLabelSide::Left,
+        has_table: data.has_table,
+        bg: appearance.bg,
+        on_surface: appearance.on_surface,
+        on_surface_variant: appearance.on_surface_variant,
+        separator: to_argb(base.surface_variant),
+        show_separators: preview
+            .prefs
+            .get_bool(KEY_GRID_SHOW_SEPARATORS, DEFAULT_GRID_SHOW_SEPARATORS),
+        holiday_style: &holiday_style,
+        colorless: preview.prefs.get_bool(KEY_WIDGET_COLORLESS, false),
+    };
+    let now = preview.resolved_today.and_time(chrono::NaiveTime::MIN)
+        + chrono::Duration::minutes(i64::from(preview.now_min.unwrap_or(0)));
+    crate::render::widgets_paint::show_week_grid_wide_widget(
+        ui,
+        data,
+        now,
+        settings,
+        1.0,
+        state.use_alias,
+        &env,
+        "widget_create_schedule",
+        |course| {
+            preview
+                .colors
+                .get(&course.id)
+                .copied()
+                .unwrap_or(preview.neutral)
+        },
+    );
+}
+
 /// WideGrid 分区绘制(WidgetEditWideGridSection.kt:93-151): 标题 + 仅无帧时的
-/// 单行状态文案 + 整宽预览卡(真实绘制走 paint_widget_form, 无帧时同尺寸区域
+/// 单行状态文案 + 整宽预览卡(真实绘制走专用宽网格, 无帧时同尺寸区域
 /// 居中状态文案/转圈) + 仅 HORIZONTAL 时的侧位分组卡(两行单选, 行间分隔线)。
 /// 形态(纵/横)由接收器固定, 本区不提供形态切换。
 fn paint_wide_grid_section(
@@ -1054,20 +1115,7 @@ fn paint_wide_grid_section(
                     .max_rect(rect)
                     .sense(egui::Sense::hover()),
                 |ui| {
-                    crate::host::float_runtime::paint_widget_form(
-                        ui,
-                        scheme,
-                        prev.prefs,
-                        prev.family,
-                        &prev.today,
-                        &prev.two_day,
-                        &prev.week,
-                        prev.resolved_today,
-                        prev.now_min,
-                        inner_w,
-                        inner_h,
-                        |c| prev.colors.get(&c.id).copied().unwrap_or(prev.neutral),
-                    );
+                    paint_wide_grid_preview(ui, state, prev);
                 },
             );
         } else {
