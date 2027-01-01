@@ -73,6 +73,61 @@ fn long_menu_scrolls_to_last_option_and_clips_hit_testing() {
 }
 
 #[test]
+fn animated_menu_does_not_pick_while_visual_scale_differs_from_hit_testing() {
+    use sleepy_app::render::choice_menu::show_animated_glass_menu;
+
+    for (progress, expected) in [(1.05, None), (1.0, Some("one"))] {
+        let ctx = egui::Context::default();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let options = [ChoiceOption::new("one", "One")];
+        let menu = Rect::from_min_size(egui::pos2(16.0, 60.0), egui::vec2(250.0, 100.0));
+        let anchor = Rect::from_min_size(egui::pos2(16.0, 16.0), egui::vec2(250.0, 40.0));
+        let mut target = menu.center();
+        let mut picked = None;
+        for phase in 0..4 {
+            let events = match phase {
+                1 | 3 => vec![
+                    Event::PointerMoved(target),
+                    Event::PointerButton {
+                        pos: target,
+                        button: PointerButton::Primary,
+                        pressed: phase == 1,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                2 => vec![Event::PointerMoved(target + egui::vec2(1.0, 0.0))],
+                _ => vec![],
+            };
+            let _ = p10::run_ui(
+                &ctx,
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let result = show_animated_glass_menu(
+                        ui,
+                        &scheme,
+                        egui::Id::unique("scaled_menu_input"),
+                        anchor,
+                        menu,
+                        &options,
+                        "one",
+                        progress,
+                        true,
+                    );
+                    target = result.rows[0].center();
+                    if result.picked.is_some() {
+                        picked = result.picked;
+                    }
+                },
+            );
+        }
+        assert_eq!(picked.as_deref(), expected);
+    }
+}
+
+#[test]
 fn spring_exit_keeps_output_until_removal_and_reaches_idle_geometry() {
     let mut motion = ChoiceMotion::settled(true);
     motion.close();

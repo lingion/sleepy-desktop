@@ -2089,7 +2089,9 @@ pub fn show_animated_glass_menu(
             options,
             selected_id,
             true,
-            enabled && alpha >= 254.0 / 255.0,
+            // with_visual_transform changes paint positions, not hit testing.
+            // This also covers spring overshoot, where alpha is already one.
+            enabled && alpha >= 254.0 / 255.0 && (scale - 1.0).abs() <= f32::EPSILON,
         )
     })
     .inner
