@@ -133,6 +133,73 @@ fn mine_page_keeps_resource_keys_until_paint() {
 }
 
 #[test]
+fn backup_page_errors_and_remote_metadata_follow_locale() {
+    use sleepy_app::render::settings::show_backup_page;
+    use sleepy_app::screens::mine::backup_form::*;
+    assert_locale_roundtrip(
+        &[],
+        &[
+            "服务器：https://example.test",
+            "服务器返回错误（HTTP 503）。",
+            "修改时间：未知 · 大小：1.0 KB",
+            "导入完成：2 张课表、3 门课程",
+        ],
+        |ui| {
+            let _ = show_backup_page(
+                ui,
+                &light_scheme(),
+                SettingsStyle::resolve(false, false),
+                false,
+                false,
+            );
+            for kind in [
+                WebDavFailureKind::InvalidConfiguration,
+                WebDavFailureKind::HttpsRequired,
+                WebDavFailureKind::Authentication,
+                WebDavFailureKind::Forbidden,
+                WebDavFailureKind::HttpStatus,
+                WebDavFailureKind::FileTooLarge,
+                WebDavFailureKind::InvalidResponse,
+                WebDavFailureKind::Network,
+            ] {
+                ui.label(webdav_error_message(kind, Some(503)));
+            }
+            for settings in [
+                None,
+                Some(SavedWebDavSettings {
+                    server_url: "https://example.test".into(),
+                    directory: "Sleepy".into(),
+                    username: "user".into(),
+                    password: String::new(),
+                    has_stored_password: false,
+                    password_needs_reentry: false,
+                }),
+            ] {
+                for row in webdav_card_rows(settings.as_ref(), false) {
+                    if let WebDavCardRow::Title { subtitle } = row {
+                        ui.label(subtitle);
+                    }
+                }
+            }
+            ui.label(import_done_toast(2, 3));
+            ui.label(upload_confirm_target("https://example.test", "Sleepy"));
+            for row in remote_dialog_view(
+                &[RemoteBackup {
+                    file_name: "backup.sleepybackup".into(),
+                    last_modified: String::new(),
+                    size_bytes: 1024,
+                }],
+                false,
+            )
+            .rows
+            {
+                ui.label(row.detail);
+            }
+        },
+    );
+}
+
+#[test]
 fn display_models_resolve_at_paint_after_switching_locale() {
     use sleepy_app::screens::mine::settings::display::{
         display_content_sliders, grid_rows, holiday_rows, DisplayRowKind, DisplaySection,
