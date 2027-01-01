@@ -65,7 +65,18 @@ fn frame_with_style(
     state: &mut State,
     events: Vec<Event>,
 ) -> (Vec<ClippedShape>, Option<&'static str>) {
-    let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(PANE_W, 1200.0));
+    frame_with_style_and_width(ctx, scheme, style, state, events, PANE_W)
+}
+
+fn frame_with_style_and_width(
+    ctx: &Context,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut State,
+    events: Vec<Event>,
+    pane_width: f32,
+) -> (Vec<ClippedShape>, Option<&'static str>) {
+    let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(pane_width, 1200.0));
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 1400.0))),
         events,
@@ -456,4 +467,110 @@ fn classic_appearance_chevron_is_not_glasmio_sized() {
         color, scheme.on_surface_variant,
         "经典主题箭头颜色应为 on_surface_variant, 不应被改成玻璃画法的颜色"
     );
+}
+
+#[test]
+fn glasmio_appearance_toggle_rows_keep_horizontal_padding_and_top_separators() {
+    sleepy_app::render::strings::set_ui_locale("zh-CN");
+    let scheme = light_scheme();
+    let ctx = new_ctx();
+    let mut state = State::new();
+    for _ in 0..2 {
+        let _ = frame_with_style_and_width(&ctx, &scheme, GLASS, &mut state, vec![], 280.0);
+    }
+    let (shapes, _) = frame_with_style_and_width(&ctx, &scheme, GLASS, &mut state, vec![], 280.0);
+    let cards = card_rects(&shapes, &scheme);
+    let appearance_card = cards[1];
+    let tracks = track_rects(&shapes);
+    assert_eq!(tracks.len(), 3, "展开态应有三个开关");
+
+    for (key, track) in ["settings_widget_colorless", "settings_widget_separator"]
+        .into_iter()
+        .zip(&tracks)
+    {
+        let title = text_rect(&shapes, &resolve_string(key)).expect("应画出外观开关标题");
+        assert!(
+            (title.left() - appearance_card.left() - 16.0).abs() <= 0.5,
+            "{key} 标题左缘应距卡片左缘 16dp: {title:?}, 卡片 {appearance_card:?}"
+        );
+        assert!(
+            (appearance_card.right() - track.right() - 16.0).abs() <= 0.5,
+            "{key} 开关右缘应距卡片右缘 16dp: {track:?}, 卡片 {appearance_card:?}"
+        );
+    }
+
+    let separator_color = sleepy_app::render::settings::mine_separator_color(
+        &scheme,
+        GLASS,
+        ctx.global_style().visuals.dark_mode,
+    );
+    let separators: Vec<_> = shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Rect(rect)
+                if (rect.rect.height() - 1.0).abs() < 0.01
+                    && rect.fill == separator_color
+                    && appearance_card.contains_rect(rect.rect) =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(separators.len(), 2, "玻璃外观卡的两个开关行各有行顶分隔线");
+    for (key, separator) in ["settings_widget_colorless", "settings_widget_separator"]
+        .into_iter()
+        .zip(separators)
+    {
+        let title = text_rect(&shapes, &resolve_string(key)).expect("应画出外观开关标题");
+        assert!(separator.bottom() <= title.top(), "{key} 分隔线应在行顶");
+        assert!(
+            (separator.left() - appearance_card.left() - 16.0).abs() <= 0.5
+                && (appearance_card.right() - separator.right() - 16.0).abs() <= 0.5,
+            "{key} 分隔线左右应各内缩 16dp: {separator:?}, 卡片 {appearance_card:?}"
+        );
+    }
+}
+
+#[test]
+fn advanced_toggle_keeps_vertical_padding_with_wrapped_subtitle() {
+    sleepy_app::render::strings::set_ui_locale("zh-CN");
+    let scheme = light_scheme();
+    for (name, style, padding) in [("经典", CLASSIC, 8.0), ("玻璃", GLASS, 12.0)] {
+        let ctx = new_ctx();
+        let mut state = State::new();
+        for _ in 0..2 {
+            let _ = frame_with_style_and_width(&ctx, &scheme, style, &mut state, vec![], 280.0);
+        }
+        let (shapes, _) =
+            frame_with_style_and_width(&ctx, &scheme, style, &mut state, vec![], 280.0);
+        let cards = card_rects(&shapes, &scheme);
+        assert_eq!(cards.len(), 4, "{name}主题应有四张分组卡片");
+        let advanced_card = cards[3];
+        let title = text_rect(
+            &shapes,
+            &resolve_string("settings_widget_vert_punct_experimental"),
+        )
+        .expect("应画出高级选项开关标题");
+        let subtitle_text = resolve_string("settings_vert_punct_sub");
+        let subtitle = text_rect(&shapes, &subtitle_text).expect("应画出高级选项开关副标题");
+        let subtitle_rows = shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == subtitle_text => {
+                    Some(text.galley.rows.len())
+                }
+                _ => None,
+            })
+            .expect("应能取得副标题行数");
+        assert!(subtitle_rows > 1, "{name}主题窄页宽夹具必须让副标题折行");
+        assert!(
+            title.top() - advanced_card.top() >= padding - 0.5,
+            "{name}主题标题顶边距应至少为 {padding}dp: {title:?}, 卡片 {advanced_card:?}"
+        );
+        assert!(
+            advanced_card.bottom() - subtitle.bottom() >= padding - 0.5,
+            "{name}主题副标题底边距应至少为 {padding}dp: {subtitle:?}, 卡片 {advanced_card:?}"
+        );
+    }
 }

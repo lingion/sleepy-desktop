@@ -18,7 +18,7 @@
 
 use crate::render::icons;
 use crate::render::settings::{
-    mine_separator_color, reminder_sub_divider, settings_section_title, settings_toggle_row,
+    mine_separator_color, padded_settings_toggle_row, reminder_sub_divider, settings_section_title,
     DIVIDER_INSET_DP,
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
@@ -1522,7 +1522,7 @@ fn edit_sections(
                             .inner_margin(egui::Margin::symmetric(16, 0))
                             .show(ui, |ui| {
                                 let mut marker_on = state.appearance.course_color_marker;
-                                let _ = settings_toggle_row(
+                                let _ = padded_settings_toggle_row(
                                     ui,
                                     scheme,
                                     style,
@@ -1547,7 +1547,7 @@ fn edit_sections(
                             .inner_margin(egui::Margin::symmetric(16, 0))
                             .show(ui, |ui| {
                                 let mut capsule_on = state.appearance.show_remaining_course_capsule;
-                                let _ = settings_toggle_row(
+                                let _ = padded_settings_toggle_row(
                                     ui,
                                     scheme,
                                     style,
@@ -1676,7 +1676,7 @@ fn edit_sections(
                         .inner_margin(egui::Margin::symmetric(16, 0))
                         .show(ui, |ui| {
                             let mut on = state.scroll_enabled;
-                            let _ = settings_toggle_row(
+                            let _ = padded_settings_toggle_row(
                                 ui,
                                 scheme,
                                 style,

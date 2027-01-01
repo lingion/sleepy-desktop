@@ -88,6 +88,15 @@ pub fn list_row_vertical_padding(style: SettingsStyle, has_description: bool) ->
     }
 }
 
+/// SettingToggleRow 上下内边距: 玻璃主题有副标题 12、否则 8, 经典主题恒 8。
+pub fn toggle_row_vertical_padding(style: SettingsStyle, has_subtitle: bool) -> f32 {
+    if style.is_glasmio() && has_subtitle {
+        12.0
+    } else {
+        8.0
+    }
+}
+
 /// MineScreen leading 形态(:317-345)。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LeadingBox {
@@ -514,6 +523,17 @@ pub fn show_settings_icon_row(
     )
 }
 
+/// 设置行行顶分隔线, 独占 1dp 高度, 左右各内缩 dividerInset。
+fn settings_row_top_separator(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: SettingsStyle) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(
+        rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
+        0.0,
+        mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
+    );
+}
+
 /// 通用设置行(SettingsListRow 消费面, SettingsLayout.kt:334-448): 标题/描述/行尾摘要/leading/箭头。
 /// description 对应 subtitle, 画在标题下面(:421-427); detail 对应 detail, 画在标题列之后、
 /// 箭头之前(:429-435)。enabled=false 时行顶分隔线之外的整行按 disabled_alpha 变淡, 经典 0.38
@@ -550,13 +570,7 @@ pub fn show_settings_list_row(
         }
     };
     if show_top_separator {
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-        ui.painter().rect_filled(
-            rect.shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0)),
-            0.0,
-            mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
-        );
+        settings_row_top_separator(ui, scheme, style);
     }
     let min_h = list_row_min_height(style, has_desc);
     // 左右内边距与纵向内边距分开取。原来把纵向内边距(经典 12, glasmio 12 或 8)
@@ -1249,9 +1263,8 @@ const WIDGET_BLOCK_GAP_DP: f32 = 12.0;
 /// 没有显式再放一段 settingsSection 之外的间距, 这 12 是本页独有的“高级”分组加厚)。
 const WIDGET_ADVANCED_TITLE_EXTRA_TOP_DP: f32 = 12.0;
 
-/// 小组件页开关行的内边距/点击包装: h_pad 由调用方给(分组卡内 16、折叠卡内容区内 0,
-/// WidgetSettingsScreen.kt 的 SettingToggleRow 本身不带左右内边距, 内边距来自外层
-/// 容器几何); 玻璃主题整行可点复用 reminder_choice_row 先例(settings.rs 同文件),
+/// 小组件页开关行的内边距/点击包装: h_pad 由调用方给(分组卡内 16、经典折叠卡内容区内 0、
+/// 玻璃折叠卡内容区内 16); 玻璃主题整行可点复用 reminder_choice_row 先例(settings.rs 同文件),
 /// 用 `row.response.interact(..) && !row.inner.clicked()` 避免开关自身点击被再记一次。
 fn widget_toggle_row(
     ui: &mut egui::Ui,
@@ -1267,7 +1280,8 @@ fn widget_toggle_row(
         .inner_margin(egui::Margin::symmetric(h_pad as i8, 0))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let row = ui.scope(|ui| settings_toggle_row(ui, scheme, style, title, subtitle, value));
+            let row = ui
+                .scope(|ui| padded_settings_toggle_row(ui, scheme, style, title, subtitle, value));
             if glass {
                 let switch_clicked = row.inner.clicked();
                 let row_resp = row.response.interact(egui::Sense::click());
@@ -1454,11 +1468,19 @@ fn settings_widget_appearance_card(
                     })
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
+                        let h_pad = if glass {
+                            LIST_ROW_HORIZONTAL_PADDING_DP
+                        } else {
+                            0.0
+                        };
+                        if glass {
+                            settings_row_top_separator(ui, scheme, style);
+                        }
                         widget_toggle_row(
                             ui,
                             scheme,
                             style,
-                            0.0,
+                            h_pad,
                             colorless_key,
                             colorless_subtitle,
                             colorless,
@@ -1466,11 +1488,14 @@ fn settings_widget_appearance_card(
                         if !style.is_glasmio() {
                             reminder_sub_divider(ui, scheme, style);
                         }
+                        if glass {
+                            settings_row_top_separator(ui, scheme, style);
+                        }
                         widget_toggle_row(
                             ui,
                             scheme,
                             style,
-                            0.0,
+                            h_pad,
                             separator_key,
                             separator_subtitle,
                             separator,
@@ -1639,6 +1664,38 @@ pub(crate) fn settings_toggle_row(
     subtitle: Option<&str>,
     value: &mut bool,
 ) -> egui::Response {
+    settings_toggle_row_with_padding(ui, scheme, style, title, subtitle, value, 0.0)
+}
+
+/// 内边距包含在最小行高内的 SettingToggleRow, 用于没有外层纵向留白的调用点。
+pub(crate) fn padded_settings_toggle_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+) -> egui::Response {
+    settings_toggle_row_with_padding(
+        ui,
+        scheme,
+        style,
+        title,
+        subtitle,
+        value,
+        toggle_row_vertical_padding(style, subtitle.is_some()),
+    )
+}
+
+fn settings_toggle_row_with_padding(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    value: &mut bool,
+    v_pad: f32,
+) -> egui::Response {
     let has_sub = subtitle.is_some();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
@@ -1654,10 +1711,16 @@ pub(crate) fn settings_toggle_row(
                 text_w,
             )
         });
+        let text_h = title_galley.size().y
+            + subtitle_galley
+                .as_ref()
+                .map_or(0.0, |galley| DESCRIPTION_GAP_DP + galley.size().y);
+        let min_height =
+            list_row_min_height(style, has_sub).max(text_h.max(SWITCH_TRACK_H_DP) + 2.0 * v_pad);
         let row_rect = centered_toggle_text_row(
             ui,
             text_w,
-            list_row_min_height(style, has_sub),
+            min_height,
             title_galley,
             scheme.on_surface,
             subtitle_galley,
