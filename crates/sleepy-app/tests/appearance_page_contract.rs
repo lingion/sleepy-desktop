@@ -513,3 +513,36 @@ fn course_color_seed_reading_follows_the_seed_after_leaving_the_page() {
         "离开外观页后再进入应按当前种子 200 显示读数"
     );
 }
+
+#[test]
+fn classic_nav_style_row_fills_the_card_and_centers_the_title() {
+    let scheme = light_scheme();
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let page = state("system", DOCK_THEME_CLASSIC);
+    let mut shapes = Vec::new();
+    for time in [0.0, 1.0 / 60.0, 2.0 / 60.0] {
+        let (_, frame) = paint(&ctx, raw_input(time), &scheme, CLASSIC, &page);
+        shapes = frame;
+    }
+    let title =
+        whole_text_rect(&shapes, &resolve_string("settings_nav_style")).expect("导航位置标题");
+    let docked =
+        text_rect(&shapes, &resolve_string("settings_nav_style_docked")).expect("贴底选项文字");
+    let floating =
+        text_rect(&shapes, &resolve_string("settings_nav_style_floating")).expect("悬浮选项文字");
+    assert!(
+        (title.left() - 16.0).abs() < 1.5,
+        "经典选项卡标题应贴卡片左内边距 16, 实际 {}",
+        title.left()
+    );
+    assert!(
+        (title.center().y - docked.center().y).abs() < 2.0,
+        "经典选项卡标题应与分段按钮垂直居中对齐"
+    );
+    assert!(
+        floating.center().x > 320.0,
+        "经典选项卡分段按钮应靠右铺满整行, 实际 x {}",
+        floating.center().x
+    );
+}
