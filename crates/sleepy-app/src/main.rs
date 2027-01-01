@@ -4432,6 +4432,8 @@ impl eframe::App for ShellApp {
                 // 教务错误弹窗与子页返回(两弹窗互斥, 格式详情只在入口页画)。
             } else if self.dismiss_jw_error_dialog_on_back() {
                 // P2-4 (a): 错误弹窗 onDismissRequest(:1490) 先于子页返回。
+            } else if self.dismiss_import_dialog_on_back() {
+                // 导入页的选课、预览、确认等弹窗同样先于子页返回。
             } else if self.dismiss_period_edit_dialog_on_back() {
                 // C09g: 作息表编辑页的保存预览/删除确认/复制命名弹窗同样
                 // 先于子页返回(弹窗开着时 Esc 只关弹窗, 不能连带
@@ -6639,6 +6641,42 @@ impl ShellApp {
             return false;
         }
         self.import_format_detail = None;
+        true
+    }
+
+    /// 导入页弹窗(:643/:688/:721/:752/:771 onDismissRequest): Esc 先关弹窗,
+    /// 不弹子页; 正在导入时只吞掉按键。判定顺序与 paint_import_dialogs 相同。
+    /// 返回 false 交子页返回链。
+    fn dismiss_import_dialog_on_back(&mut self) -> bool {
+        if self.host.session().route() != sleepy_app::shell::tabs::ShellRoute::Subpage
+            || self.subpages.last() != Some(&Subpage::ImportEntry)
+        {
+            return false;
+        }
+        if self.import_existing_tables_open {
+            self.import_existing_tables_open = false;
+            return true;
+        }
+        if let Some(pending) = self.pending_jw_update_confirm.as_ref() {
+            if !pending.is_applying {
+                self.handle_jw_update_cancel();
+            }
+            return true;
+        }
+        if self.pending_selection_preview.is_some() {
+            self.pending_selection_preview = None;
+            return true;
+        }
+        if self.import_preview.is_none() {
+            return false;
+        }
+        let loading = self
+            .import_state
+            .as_ref()
+            .is_some_and(|s| !s.dismiss_allowed());
+        if !loading && self.preview_dialog_state.dismiss().is_some() {
+            self.import_preview = None;
+        }
         true
     }
 
@@ -16838,6 +16876,42 @@ mod host_import_preview_wiring {
         );
         assert!(app.import_preview.is_none());
         assert!(app.repo.get_all_period_tables().is_empty());
+    }
+
+    #[test]
+    fn import_dialog_escape_keeps_import_page() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        assert!(app.subpages.last() == Some(&Subpage::ImportEntry));
+        assert!(
+            !app.dismiss_import_dialog_on_back(),
+            "无弹窗时 Esc 交子页链"
+        );
+        app.open_existing_tables_dialog();
+        assert!(
+            app.dismiss_import_dialog_on_back(),
+            "现有课表弹窗在场 Esc 先关弹窗"
+        );
+        assert!(!app.import_existing_tables_open);
+        assert!(
+            app.subpages.last() == Some(&Subpage::ImportEntry),
+            "不弹子页"
+        );
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(app.import_preview.is_some());
+        app.import_state.as_mut().unwrap().set_loading(true);
+        assert!(app.dismiss_import_dialog_on_back(), "正在导入时 Esc 只吞键");
+        assert!(app.import_preview.is_some(), "导入中不关预览");
+        app.import_state.as_mut().unwrap().set_loading(false);
+        assert!(app.dismiss_import_dialog_on_back());
+        assert!(app.import_preview.is_none());
+        assert!(
+            app.subpages.last() == Some(&Subpage::ImportEntry),
+            "不弹子页"
+        );
+        assert!(!app.dismiss_import_dialog_on_back());
     }
 }
 
