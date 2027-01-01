@@ -3,7 +3,8 @@
 //! 弹簧动画与独立控件长按拖动。对位安卓
 //! `JwImportGlassChrome.kt:390-760`(`JwImportGlassToolbar`、
 //! `JwImportSchoolNameChip`、`JwImportGlassAddressField`、
-//! `JwImportGlassIconButton` 经典玻璃分支, `glasmioChromeEnabled()==false`)。
+//! `JwImportGlassIconButton` 的 `GlasmioIsolatedIconButton` 分支,
+//! `glasmioChromeEnabled()==true`)。
 //!
 //! 普通主题的工具条(`jw_login_toolbar.rs`)几何与测试一律不变, 本文件
 //! 只服务液态玻璃主题, 与普通主题共用同一个 `JwLoginToolbarAction`/
@@ -389,11 +390,12 @@ pub fn paint_jw_login_glass_toolbar_interactive(
 
     let row1_y = container.min.y;
     let row2_y = container.min.y + row_pitch_dp() * progress;
+    let button_y_offset = (ROW_HEIGHT_DP - outer) / 2.0;
 
-    // 图标按钮绘制 + 点击判定(对位 `JwImportGlassIconButton` 经典分支:
-    // 外框 48 见方、内圆 44、图标 22)。`outer_rect` 由调用方算好传入
+    // 图标按钮绘制 + 点击判定(对位 `GlasmioIsolatedIconButton` 分支:
+    // 控件与热区 44 见方、内圆 44、图标 20)。`outer_rect` 由调用方算好传入
     // (可能已经过级联位移 + 动作簇缩放, 本闭包本身不关心是谁变换的);
-    // 内圆按 `outer_rect` 自身的宽高比例收缩(44/48), 横纵缩放不同时
+    // 内圆与 `outer_rect` 尺寸相同(44/44), 横纵缩放不同时
     // 内圆跟着变成"圆角矩形"而不是严格的圆, 对应报告里记的近似。
     // `alpha` 对应 `clusterAlpha`(未参与动作簇的控件传 1.0); 图标本身
     // 不跟着缩放(只跟位置和透明度走, 见文件头/回报说明), 旋转用于
@@ -497,7 +499,7 @@ pub fn paint_jw_login_glass_toolbar_interactive(
     // 图标旋转按 `toggle_icon_rotation_degrees(progress)`(:560
     // `180f * clampedProgress`, 内部已钳 0..1)。
     let toggle_rect = Rect::from_min_size(
-        Pos2::new(container.max.x - outer, row2_y),
+        Pos2::new(container.max.x - outer, row2_y + button_y_offset),
         Vec2::splat(outer),
     );
     let toggle_label_key = if effective_collapsed {
@@ -590,14 +592,14 @@ pub fn paint_jw_login_glass_toolbar_interactive(
     // 幅度与透明度节奏保持一致。
     if action_cluster_mounted(progress) {
         let controls_interactive = !effective_collapsed;
-        let cluster_min_x = container.min.x + outer + item_gap;
+        let cluster_min_x = container.min.x + ROW_HEIGHT_DP + item_gap;
         let cluster_max_x = container.max.x;
         let scale_x = cluster_scale_x(progress);
         let scale_y = cluster_scale_y(progress);
         let alpha = cluster_alpha(progress);
         // 缩放原点: 动作簇右侧边的中点(对位 `TransformOrigin(1f, 0.5f)`:
         // x=1 是右边, y=0.5 是竖直居中, 这里竖直方向取 row1 的中点)。
-        let pivot = Pos2::new(cluster_max_x, row1_y + outer / 2.0);
+        let pivot = Pos2::new(cluster_max_x, row1_y + ROW_HEIGHT_DP / 2.0);
         let transform = |nominal: Rect, multiplier: f32| -> Rect {
             let dx = cascade_translation_x(progress, CASCADE_STEP_DP, multiplier);
             scale_rect_around(
@@ -612,8 +614,10 @@ pub fn paint_jw_login_glass_toolbar_interactive(
 
         let refresh_label = resolve_string_locale("jw_refresh", locale);
         cursor_right -= outer;
-        let refresh_nominal =
-            Rect::from_min_size(Pos2::new(cursor_right, row1_y), Vec2::splat(outer));
+        let refresh_nominal = Rect::from_min_size(
+            Pos2::new(cursor_right, row1_y + button_y_offset),
+            Vec2::splat(outer),
+        );
         let refresh_rect = transform(refresh_nominal, CASCADE_MULTIPLIER_REFRESH);
         if paint_icon_button(
             ui,
@@ -639,8 +643,10 @@ pub fn paint_jw_login_glass_toolbar_interactive(
         };
         let toggle_ua_label = resolve_string_locale(toggle_ua_label_key, locale);
         cursor_right -= outer;
-        let toggle_ua_nominal =
-            Rect::from_min_size(Pos2::new(cursor_right, row1_y), Vec2::splat(outer));
+        let toggle_ua_nominal = Rect::from_min_size(
+            Pos2::new(cursor_right, row1_y + button_y_offset),
+            Vec2::splat(outer),
+        );
         let toggle_ua_rect = transform(toggle_ua_nominal, CASCADE_MULTIPLIER_TOGGLE_UA);
         if paint_icon_button(
             ui,
@@ -662,8 +668,10 @@ pub fn paint_jw_login_glass_toolbar_interactive(
         if state.show_adapter {
             let adapter_label = resolve_string_locale("jw_select_academic_adapter", locale);
             cursor_right -= outer;
-            let adapter_nominal =
-                Rect::from_min_size(Pos2::new(cursor_right, row1_y), Vec2::splat(outer));
+            let adapter_nominal = Rect::from_min_size(
+                Pos2::new(cursor_right, row1_y + button_y_offset),
+                Vec2::splat(outer),
+            );
             let adapter_rect = transform(adapter_nominal, CASCADE_MULTIPLIER_ADAPTER);
             if paint_icon_button(
                 ui,
@@ -696,7 +704,10 @@ pub fn paint_jw_login_glass_toolbar_interactive(
         let edit_label = resolve_string_locale(edit_label_key, locale);
         cursor_right -= outer;
         let edit_min_x = cursor_right;
-        let edit_nominal = Rect::from_min_size(Pos2::new(edit_min_x, row1_y), Vec2::splat(outer));
+        let edit_nominal = Rect::from_min_size(
+            Pos2::new(edit_min_x, row1_y + button_y_offset),
+            Vec2::splat(outer),
+        );
         let edit_rect = transform(edit_nominal, CASCADE_MULTIPLIER_EDIT_URL);
         if paint_icon_button(
             ui,
@@ -722,7 +733,7 @@ pub fn paint_jw_login_glass_toolbar_interactive(
         let address_max_x = cursor_right.max(cluster_min_x);
         let address_nominal = Rect::from_min_max(
             Pos2::new(cluster_min_x, row1_y),
-            Pos2::new(address_max_x, row1_y + outer),
+            Pos2::new(address_max_x, row1_y + ROW_HEIGHT_DP),
         );
         let address_rect = transform(address_nominal, CASCADE_MULTIPLIER_ADDRESS);
         if controls_interactive && !state.editing_url {
@@ -1138,7 +1149,7 @@ mod tests {
     fn production_long_press_lifts_and_drag_clamps_then_release_does_not_click() {
         let ctx = app_ctx();
         let mut chrome = JwGlassChromeState::default();
-        let back = egui::pos2(40.0, 32.0);
+        let back = egui::pos2(38.0, 30.0);
         assert_eq!(
             production_frame(
                 &ctx,
@@ -1161,7 +1172,7 @@ mod tests {
                 .interaction
                 .drag_host
                 .offset_of(JwGlassControlId::Back),
-            GlassOffset::new(536.0, 344.0)
+            GlassOffset::new(540.0, 348.0)
         );
         assert_eq!(
             production_frame(
@@ -1183,7 +1194,7 @@ mod tests {
         ] {
             let ctx = app_ctx();
             let mut chrome = JwGlassChromeState::default();
-            let back = egui::pos2(40.0, 32.0);
+            let back = egui::pos2(38.0, 30.0);
             production_frame(
                 &ctx,
                 &mut chrome,
@@ -1221,7 +1232,7 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            let back = egui::pos2(40.0, 32.0);
+            let back = egui::pos2(38.0, 30.0);
             let action = production_frame(
                 &ctx,
                 &mut chrome,
@@ -1237,28 +1248,90 @@ mod tests {
     }
 
     // 几何推导(点布局, 600 宽, 与 `paint_jw_login_glass_toolbar` 内部
-    // 常量同口径): pad_h=16, pad_v=8, outer=48, item_gap=8,
+    // 常量同口径): pad_h=16, pad_v=8, outer=44, item_gap=8,
     // row_height=48, row_pitch=56。
-    // 折叠(progress=0): 返回键 center=(16+24,8+24)=(40,32); 展开按钮
-    // center=(600-16-24,8+24)=(560,32)。
+    // 折叠(progress=0): 返回键贴左上, center=(16+22,8+22)=(38,30);
+    // 展开按钮行内居中, center=(600-16-22,8+24)=(562,32)。
     // 展开(progress=1, 稳定态, 级联/缩放均已恒等): 返回键同折叠; 校名/
     // 展开按钮下移到 row2(y=8+56+24=88); 动作簇在 row1(y=32), 从右向左:
-    // 刷新 center=(560,32), 切换UA center=(504,32), 编辑
-    // center=(448,32)(无适配器时, 有适配器时编辑再左移到
-    // center=(392,32)、适配器本身 center=(448,32))。
-    const BACK_CENTER: egui::Pos2 = egui::pos2(40.0, 32.0);
-    const EXPAND_TOGGLE_CENTER_COLLAPSED: egui::Pos2 = egui::pos2(560.0, 32.0);
-    const COLLAPSE_TOGGLE_CENTER_EXPANDED: egui::Pos2 = egui::pos2(560.0, 88.0);
-    const REFRESH_CENTER_EXPANDED: egui::Pos2 = egui::pos2(560.0, 32.0);
-    const TOGGLE_UA_CENTER_EXPANDED: egui::Pos2 = egui::pos2(504.0, 32.0);
-    const EDIT_CENTER_EXPANDED_NO_ADAPTER: egui::Pos2 = egui::pos2(448.0, 32.0);
-    const ADAPTER_CENTER_EXPANDED: egui::Pos2 = egui::pos2(448.0, 32.0);
-    const EDIT_CENTER_EXPANDED_WITH_ADAPTER: egui::Pos2 = egui::pos2(392.0, 32.0);
+    // 刷新 center=(562,32), 切换UA center=(510,32), 编辑
+    // center=(458,32)(无适配器时, 有适配器时编辑再左移到
+    // center=(406,32)、适配器本身 center=(458,32))。
+    const BACK_CENTER: egui::Pos2 = egui::pos2(38.0, 30.0);
+    const EXPAND_TOGGLE_CENTER_COLLAPSED: egui::Pos2 = egui::pos2(562.0, 32.0);
+    const COLLAPSE_TOGGLE_CENTER_EXPANDED: egui::Pos2 = egui::pos2(562.0, 88.0);
+    const REFRESH_CENTER_EXPANDED: egui::Pos2 = egui::pos2(562.0, 32.0);
+    const TOGGLE_UA_CENTER_EXPANDED: egui::Pos2 = egui::pos2(510.0, 32.0);
+    const EDIT_CENTER_EXPANDED_NO_ADAPTER: egui::Pos2 = egui::pos2(458.0, 32.0);
+    const ADAPTER_CENTER_EXPANDED: egui::Pos2 = egui::pos2(458.0, 32.0);
+    const EDIT_CENTER_EXPANDED_WITH_ADAPTER: egui::Pos2 = egui::pos2(406.0, 32.0);
 
     #[test]
     fn toolbar_height_endpoints_are_64_and_120() {
         assert_eq!(toolbar_height(0.0), 64.0);
         assert_eq!(toolbar_height(1.0), 120.0);
+    }
+
+    #[test]
+    fn production_icon_buttons_keep_top_start_back_and_centered_rows() {
+        for (progress, effective_collapsed) in [(0.0, true), (1.0, false)] {
+            let ctx = app_ctx();
+            let rect = toolbar_rect(600.0);
+            let mut draft = String::new();
+            let mut state = idle_state(&mut draft);
+            state.show_adapter = true;
+            let mut chrome = JwGlassChromeState::default();
+            let mut out = ctx.run_ui(base_input(rect), |ui| {
+                let _ = paint_jw_login_glass_toolbar_interactive(
+                    ui,
+                    &scheme(),
+                    "zh-CN",
+                    rect,
+                    progress,
+                    effective_collapsed,
+                    &mut state,
+                    &mut chrome,
+                );
+            });
+            out.textures_delta.clear();
+            let control = |id| {
+                chrome
+                    .controls
+                    .iter()
+                    .find(|(control_id, _)| *control_id == id)
+                    .expect("控件必须已登记实际布局矩形")
+                    .1
+            };
+            let container_left = rect.min.x + CONTAINER_PAD_H_DP;
+            let row1_y = rect.min.y + CONTAINER_PAD_V_DP;
+            let row2_y = row1_y + row_pitch_dp() * progress;
+            assert_eq!(control(JwGlassControlId::Back).top(), row1_y);
+            assert_eq!(control(JwGlassControlId::Back).size(), Vec2::splat(44.0));
+            assert_eq!(
+                control(JwGlassControlId::ToggleCollapse).center().y,
+                row2_y + 24.0
+            );
+            assert_eq!(
+                control(JwGlassControlId::ToggleCollapse).size(),
+                Vec2::splat(44.0)
+            );
+            if !effective_collapsed {
+                for id in [
+                    JwGlassControlId::Refresh,
+                    JwGlassControlId::ToggleUa,
+                    JwGlassControlId::Adapter,
+                    JwGlassControlId::EditUrl,
+                ] {
+                    assert_eq!(control(id).center().y, row1_y + 24.0, "{id:?}");
+                    assert_eq!(control(id).size(), Vec2::splat(44.0), "{id:?}");
+                }
+                assert_eq!(
+                    control(JwGlassControlId::Address).left(),
+                    container_left + 56.0
+                );
+                assert_eq!(control(JwGlassControlId::Address).height(), 48.0);
+            }
+        }
     }
 
     /// 折叠时只有返回键、学校名、展开按钮; 点展开按钮得到
@@ -1370,7 +1443,7 @@ mod tests {
             rect,
             1.0,
             false,
-            click_at(rect, egui::pos2(448.0, 32.0)),
+            click_at(rect, egui::pos2(458.0, 32.0)),
             &mut state5,
         );
         assert_eq!(
@@ -1451,16 +1524,16 @@ mod tests {
             show_adapter: false,
             desktop_ua: false,
         };
-        // 地址外框在 600 宽、无适配器、展开稳定态下是 x:[72,416]、
+        // 地址外框在 600 宽、无适配器、展开稳定态下是 x:[72,428]、
         // y:[8,56](与 `EDIT_CENTER_EXPANDED_NO_ADAPTER` 同一套几何
-        // 推导), 点 x=400(贴近外框右边界, 远离 "a.cn" 这种短文字的
+        // 推导), 点 x=412(贴近外框右边界, 远离 "a.cn" 这种短文字的
         // 实际绘制范围)应该命中。
         let near_right_edge_click = run_once(
             &ctx,
             rect,
             1.0,
             false,
-            click_at(rect, egui::pos2(400.0, 32.0)),
+            click_at(rect, egui::pos2(412.0, 32.0)),
             &mut state,
         );
         assert_eq!(near_right_edge_click, JwLoginToolbarAction::StartEditingUrl);
@@ -1520,6 +1593,7 @@ mod tests {
         let width = 320.0_f32;
         let rect = toolbar_rect(width);
         let outer = ICON_BUTTON_OUTER_DP;
+        let button_y_offset = (ROW_HEIGHT_DP - outer) / 2.0;
         let pad_h = CONTAINER_PAD_H_DP;
         let item_gap = ITEM_GAP_DP;
 
@@ -1531,7 +1605,7 @@ mod tests {
 
             let back = Rect::from_min_size(egui::pos2(container_min_x, row1_y), Vec2::splat(outer));
             let toggle = Rect::from_min_size(
-                egui::pos2(container_max_x - outer, row2_y),
+                egui::pos2(container_max_x - outer, row2_y + button_y_offset),
                 Vec2::splat(outer),
             );
             assert!(rect.contains_rect(back), "返回键必须在 rect 之内");
@@ -1539,20 +1613,20 @@ mod tests {
             if progress < 0.5 {
                 assert!(!back.intersects(toggle), "折叠态返回键与展开按钮不应重叠");
             } else {
-                let cluster_min_x = container_min_x + outer + item_gap;
+                let cluster_min_x = container_min_x + ROW_HEIGHT_DP + item_gap;
                 let mut cursor_right = container_max_x;
                 let refresh = Rect::from_min_size(
-                    egui::pos2(cursor_right - outer, row1_y),
+                    egui::pos2(cursor_right - outer, row1_y + button_y_offset),
                     Vec2::splat(outer),
                 );
                 cursor_right -= outer + item_gap;
                 let toggle_ua = Rect::from_min_size(
-                    egui::pos2(cursor_right - outer, row1_y),
+                    egui::pos2(cursor_right - outer, row1_y + button_y_offset),
                     Vec2::splat(outer),
                 );
                 cursor_right -= outer + item_gap;
                 let edit = Rect::from_min_size(
-                    egui::pos2(cursor_right - outer, row1_y),
+                    egui::pos2(cursor_right - outer, row1_y + button_y_offset),
                     Vec2::splat(outer),
                 );
                 cursor_right -= outer + item_gap;

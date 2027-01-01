@@ -10,7 +10,7 @@ use crate::render::jw_glass::{GlassOffset, JwGlassControlId};
 use crate::render::jw_glass_interaction::JwGlassInteractionState;
 use crate::render::jw_glass_toolbar_motion::{
     action_cluster_mounted, cluster_alpha, cluster_scale_x, cluster_scale_y, row_pitch_dp,
-    toggle_icon_rotation_degrees, total_height,
+    school_name_start_padding_dp, toggle_icon_rotation_degrees, total_height,
 };
 use crate::render::strings::resolve_string_locale;
 use crate::theme::fonts::medium_family;
@@ -114,12 +114,12 @@ pub const ITEM_GAP_DP: f32 = 8.0;
 /// `JwImportGlassChrome.kt:432` `.padding(horizontal = 16.dp, vertical = 8.dp)`。
 pub const CONTAINER_PAD_H_DP: f32 = 16.0;
 pub const CONTAINER_PAD_V_DP: f32 = 8.0;
-/// `JwImportGlassChrome.kt:742` 经典分支 `Box(...).size(48.dp)`。
-pub const ICON_BUTTON_OUTER_DP: f32 = 48.0;
-/// `JwImportGlassChrome.kt:753` 经典分支内圆 `Modifier.size(44.dp)`。
+/// `JwImportGlassChrome.kt:727-733` `GlasmioIsolatedIconButton` 分支控件与热区为 44dp。
+pub const ICON_BUTTON_OUTER_DP: f32 = 44.0;
+/// 同分支玻璃圆体 `size = 44.dp`。
 pub const ICON_BUTTON_INNER_DP: f32 = 44.0;
-/// `JwImportGlassChrome.kt:764` `Icon(...).size(22.dp)`。
-pub const ICON_SIZE_DP: f32 = 22.0;
+/// 同分支 `JwImportGlassChrome.kt:734` `iconSize = 20.dp`。
+pub const ICON_SIZE_DP: f32 = 20.0;
 
 /// 工具条零动画端点(对位批四弹簧目标值 0f/1f, 本批不画中间插值帧)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +242,8 @@ pub fn paint_jw_glass_toolbar_progress(
     let outer = ICON_BUTTON_OUTER_DP * density;
     let inner = ICON_BUTTON_INNER_DP * density;
     let icon = ICON_SIZE_DP * density;
+    let row_height = ROW_HEIGHT_DP * density;
+    let button_y_offset = (row_height - outer) / 2.0;
     let item_gap = ITEM_GAP_DP * density;
     let row_pitch = row_pitch_dp() * density;
 
@@ -260,10 +262,10 @@ pub fn paint_jw_glass_toolbar_progress(
     // `clusterScaleX`/`clusterScaleY` 围绕矩形自身中心缩放(与安卓
     // `graphicsLayer` 默认 pivot 为元素中心一致)。
     let action_cluster = if action_cluster_mounted(expand_progress) {
-        let start_x = container.min.x + outer + item_gap;
+        let start_x = container.min.x + row_height + item_gap;
         let base = Rect::from_min_size(
             Pos2::new(start_x, container.min.y),
-            Vec2::new((container.max.x - start_x).max(0.0), outer),
+            Vec2::new((container.max.x - start_x).max(0.0), row_height),
         );
         let scale = Vec2::new(
             cluster_scale_x(expand_progress),
@@ -279,7 +281,7 @@ pub fn paint_jw_glass_toolbar_progress(
 
     // `:552-558` 切换按钮贴行尾, 叠加其拖拽位移与抬起放大。
     let toggle_base = Rect::from_min_size(
-        Pos2::new(container.max.x - outer, row2_y),
+        Pos2::new(container.max.x - outer, row2_y + button_y_offset),
         Vec2::splat(outer),
     );
     let toggle_button = apply_drag_and_lift(
@@ -294,11 +296,12 @@ pub fn paint_jw_glass_toolbar_progress(
     // `itemGap`(基于未叠加拖拽/抬起的 `toggle_base`, 对位安卓布局阶段
     // 先算几何再统一应用 `graphicsLayer`, 两控件各自的拖拽位移不会
     // 互相影响对方的布局宽度), 叠加其自身的拖拽位移与抬起放大。
+    let school_min_x = container.min.x + school_name_start_padding_dp(expand_progress) * density;
     let school_base = Rect::from_min_size(
-        Pos2::new(container.min.x, row2_y),
+        Pos2::new(school_min_x, row2_y),
         Vec2::new(
-            (toggle_base.min.x - item_gap - container.min.x).max(0.0),
-            outer,
+            (toggle_base.min.x - item_gap - school_min_x).max(0.0),
+            row_height,
         ),
     );
     let school_chip = apply_drag_and_lift(
@@ -339,7 +342,7 @@ pub fn paint_jw_glass_toolbar_progress(
     }
     painter.rect_filled(
         school_chip,
-        CornerRadius::same((outer / 2.0).round() as u8),
+        CornerRadius::same((row_height / 2.0).round() as u8),
         chip_fill,
     );
     painter.rect_filled(
@@ -1182,10 +1185,12 @@ mod tests {
         assert!(rects.action_cluster.is_none());
         assert_eq!(rects.container.height(), 48.0);
         assert_eq!(rects.back_button.min, rects.container.min);
-        assert_eq!(rects.back_button.width(), 48.0);
-        // Row2(校名/切换按钮)未下移: y == container.min.y。
+        assert_eq!(rects.back_button.width(), 44.0);
+        // Row2 未下移, 校名行高保持 48dp, 切换按钮在行内居中。
         assert_eq!(rects.school_chip.min.y, rects.container.min.y);
-        assert_eq!(rects.toggle_button.min.y, rects.container.min.y);
+        assert_eq!(rects.school_chip.min.x, rects.container.min.x + 56.0);
+        assert_eq!(rects.school_chip.height(), 48.0);
+        assert_eq!(rects.toggle_button.min.y, rects.container.min.y + 2.0);
     }
 
     #[test]
@@ -1198,7 +1203,7 @@ mod tests {
         // row_pitch = (48+8)dp = 56dp, progress=1 → row2 下移 56px。
         let expected_row2_y = rects.container.min.y + 56.0;
         assert_eq!(rects.school_chip.min.y, expected_row2_y);
-        assert_eq!(rects.toggle_button.min.y, expected_row2_y);
+        assert_eq!(rects.toggle_button.min.y, expected_row2_y + 2.0);
         // 切换按钮贴右边, 校名 Chip 填满剩余宽度并留 8dp 间隔。
         assert_eq!(rects.toggle_button.max.x, rects.container.max.x);
         assert_eq!(rects.school_chip.max.x, rects.toggle_button.min.x - 8.0);
