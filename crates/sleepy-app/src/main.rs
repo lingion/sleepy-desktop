@@ -3778,6 +3778,38 @@ impl ShellApp {
         }
     }
 
+    /// 编辑课表页的删除确认、作息冲突面板、换绑确认开着时, 返回只关弹窗。
+    fn dismiss_edit_table_dialog_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::EditTable) {
+            return false;
+        }
+        if self.delete_table_confirm.is_some() {
+            self.delete_table_confirm = None;
+        } else if self.show_conflict_sheet {
+            self.handle_conflict_cancel();
+        } else if self.pending_rebind.is_some() {
+            self.pending_rebind = None;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// 关于页更新弹窗开着时, 返回只关弹窗(UpdateChangelogDialog.kt onDismissRequest)。
+    fn dismiss_about_update_dialog_on_back(&mut self) -> bool {
+        use sleepy_app::screens::mine::about::UpdateUiState;
+        if self.subpages.last() != Some(&Subpage::Mine(MineRoute::About))
+            || !matches!(
+                self.about_update_state,
+                UpdateUiState::UpdateAvailable { .. } | UpdateUiState::Failed { .. }
+            )
+        {
+            return false;
+        }
+        self.about_update_state = UpdateUiState::Idle;
+        true
+    }
+
     /// editorBaselineConfigJson(:213-215): resolve 后配置的 JSON 编码;
     /// 不可推断走最简默认兜底(:203-207)。
     fn edit_form_baseline_config(
@@ -4074,48 +4106,10 @@ impl ShellApp {
         if self.pending_rebind.is_none() {
             return;
         }
-        let mut confirm = false;
-        let mut dismiss = false;
-        egui::Area::new(egui::Id::unique("period_rebind_dialog"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 8.0;
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_bind_preview_title"),
-                                TypeToken::TitleMedium,
-                                scheme.on_surface,
-                            );
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_bind_preview_body"),
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                            ui.horizontal(|ui| {
-                                if ui.button(resolve_string("cancel")).clicked() {
-                                    dismiss = true;
-                                }
-                                if ui
-                                    .button(resolve_string("period_table_preview_confirm"))
-                                    .clicked()
-                                {
-                                    confirm = true;
-                                }
-                            });
-                        });
-                    });
-            });
-        if confirm {
-            self.confirm_rebind();
-        } else if dismiss {
-            self.pending_rebind = None;
+        match sleepy_app::render::edit_paint::show_rebind_confirm(ui, scheme) {
+            Some(true) => self.confirm_rebind(),
+            Some(false) => self.pending_rebind = None,
+            None => {}
         }
     }
 
@@ -4440,6 +4434,10 @@ impl eframe::App for ShellApp {
                 // handle_period_edit_back)。
             } else if self.dismiss_period_copy_dialog_on_back() {
                 // C09g 第 4 步: 列表页复制命名弹窗同一优先级。
+            } else if self.dismiss_edit_table_dialog_on_back() {
+                // 编辑课表页的弹窗先于子页返回。
+            } else if self.dismiss_about_update_dialog_on_back() {
+                // 关于页更新弹窗先于子页返回。
             } else if self.dismiss_jw_login_open_error_on_back() {
                 // 审查条目 10: 登录页自己的弹窗同样先于子页返回/网页
                 // 历史, 与上面 ImportEntry 的弹窗各自独立判定。
@@ -5387,7 +5385,11 @@ impl ShellApp {
     fn handle_subpage_header_back(&mut self, page: Subpage) {
         // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
         // (与 Esc 同口径), 不连带退出整页。
-        if self.dismiss_period_edit_dialog_on_back() || self.dismiss_period_copy_dialog_on_back() {
+        if self.dismiss_period_edit_dialog_on_back()
+            || self.dismiss_period_copy_dialog_on_back()
+            || self.dismiss_edit_table_dialog_on_back()
+            || self.dismiss_about_update_dialog_on_back()
+        {
             // 已消费, 不再往下走子页返回逻辑。
         } else if page == Subpage::EditTable {
             // app-closeout 义务 8c: 编辑页返回 = handleBack
@@ -10575,6 +10577,79 @@ mod host_data_wiring {
     }
 
     #[test]
+    fn about_update_dialog_uses_glass_panel_in_glass_style() {
+        fn callbacks(shape: &egui::Shape) -> usize {
+            match shape {
+                egui::Shape::Vec(children) => children.iter().map(callbacks).sum(),
+                egui::Shape::Callback(_) => 1,
+                _ => 0,
+            }
+        }
+        let mut app = wired_app();
+        app.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
+        app.glass_available = true;
+        app.glass_tier = Some(PipelineTier::Full);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let count = |app: &mut ShellApp| {
+            let mut total = 0;
+            for _ in 0..3 {
+                let scheme = sleepy_app::theme::palette::light_scheme();
+                let style = app.settings_style(UiStyle::LiquidGlass);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(480.0, 900.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    app.paint_subpage(
+                        ui,
+                        Subpage::Mine(MineRoute::About),
+                        &scheme,
+                        style,
+                        sleepy_app::shell::nav::UiStyle::LiquidGlass,
+                        false,
+                    );
+                });
+                output.textures_delta.clear();
+                total = output.shapes.iter().map(|s| callbacks(&s.shape)).sum();
+            }
+            total
+        };
+        let idle = count(&mut app);
+        app.about_update_state = sleepy_app::screens::mine::about::UpdateUiState::UpdateAvailable {
+            version: "9.9.9".into(),
+            changelog: "说明".into(),
+            url: "https://example.invalid/app.apk".into(),
+        };
+        let open = count(&mut app);
+        assert!(
+            open > idle,
+            "玻璃风格下更新弹窗应画玻璃面板: {idle} -> {open}"
+        );
+    }
+
+    #[test]
+    fn about_update_dialog_back_closes_dialog_before_page() {
+        use sleepy_app::screens::mine::about::UpdateUiState;
+        let mut app = wired_app();
+        app.push_subpage(Subpage::Mine(MineRoute::About));
+        app.about_update_state = UpdateUiState::Checking;
+        assert!(!app.dismiss_about_update_dialog_on_back(), "检查中没有弹窗");
+        app.about_update_state = UpdateUiState::UpdateAvailable {
+            version: "9.9.9".into(),
+            changelog: String::new(),
+            url: String::new(),
+        };
+        assert!(app.dismiss_about_update_dialog_on_back());
+        assert_eq!(app.about_update_state, UpdateUiState::Idle);
+        assert!(app.subpages.last() == Some(&Subpage::Mine(MineRoute::About)));
+    }
+
+    #[test]
     fn about_update_button_checking_guard_blocks_reentrant_click() {
         // AboutScreen.kt:207-209 checkUpdate() 重入直接 return。
         use sleepy_app::render::settings::AboutPageAction;
@@ -15389,6 +15464,39 @@ mod host_edit_save_wiring {
         let after = app.repo.get_table(id).unwrap();
         assert_eq!(Some(target), after.period_table_id);
         assert!(app.subpages.is_empty(), "确认写入后收页");
+    }
+
+    #[test]
+    fn edit_table_back_closes_open_dialog_before_page() {
+        let (mut app, id) = edit_app();
+        app.open_edit_table(id);
+        assert!(!app.dismiss_edit_table_dialog_on_back(), "无弹窗时交子页链");
+        app.delete_table_confirm = Some(id);
+        assert!(app.dismiss_edit_table_dialog_on_back());
+        assert!(app.delete_table_confirm.is_none());
+        assert!(app.repo.get_table(id).is_some(), "取消不删表");
+        app.show_conflict_sheet = true;
+        assert!(app.dismiss_edit_table_dialog_on_back());
+        assert!(!app.show_conflict_sheet);
+        let target = PeriodTableDao::insert(
+            &mut SqliteDaos::new(app.repo.connection()),
+            PeriodTable {
+                name: "目标".to_owned(),
+                time_json: tj(&[(1, "09:00", "09:45")]),
+                nodes_per_day: 1,
+                ..PeriodTable::default()
+            },
+        );
+        app.edit_pending_bind = Some(target);
+        app.handle_edit_table_save();
+        assert!(app.pending_rebind.is_some());
+        assert!(app.dismiss_edit_table_dialog_on_back());
+        assert!(app.pending_rebind.is_none());
+        assert_eq!(None, app.repo.get_table(id).unwrap().period_table_id);
+        assert!(
+            app.subpages.last() == Some(&Subpage::EditTable),
+            "不退出编辑页"
+        );
     }
 
     #[test]

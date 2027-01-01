@@ -46,11 +46,15 @@ pub(crate) fn paint(
     app.handle_about_page_action(ui.ctx(), about_action);
     // G10-004 步骤4: 更新弹窗只在关于页画(本函数即关于页绘制入口),
     // 画在 show_about_page 之后, 盖在整页之上(egui::Modal 自带遮罩)。
-    let dialog_outcome = sleepy_app::render::update_dialog::paint_update_dialog(
-        ui.ctx(),
-        scheme,
-        &app.about_update_state,
-    );
+    let theme = app.dialog_theme(ui.ctx());
+    let dialog_outcome =
+        sleepy_app::render::dialog_shell::with_dialog_theme(ui.ctx(), theme, || {
+            sleepy_app::render::update_dialog::paint_update_dialog(
+                ui.ctx(),
+                scheme,
+                &app.about_update_state,
+            )
+        });
     handle_update_dialog_outcome(app, ui.ctx(), dialog_outcome);
 }
 

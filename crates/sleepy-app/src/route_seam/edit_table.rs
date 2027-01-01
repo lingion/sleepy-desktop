@@ -157,7 +157,9 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
         }
         None => {}
     }
-    app.paint_delete_table_confirm(ui, scheme);
+    with_dialog_theme(&dialog_ctx, theme, || {
+        app.paint_delete_table_confirm(ui, scheme)
+    });
     app.paint_conflict_sheet(ui, scheme);
-    app.paint_rebind_dialog(ui, scheme);
+    with_dialog_theme(&dialog_ctx, theme, || app.paint_rebind_dialog(ui, scheme));
 }
