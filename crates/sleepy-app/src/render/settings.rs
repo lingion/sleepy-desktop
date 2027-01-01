@@ -73,6 +73,44 @@ const GLASMIO_LEADING_SPACER_DP: f32 = 12.0;
 /// 分隔线内缩 dividerInset。
 pub const DIVIDER_INSET_DP: f32 = 16.0;
 
+const INSET_ROWS_TAG: &str = "sleepy_settings_inset_rows";
+
+pub fn option_row_inset(ui: &egui::Ui) -> f32 {
+    if ui
+        .stack()
+        .iter()
+        .any(|node| node.tags().contains(INSET_ROWS_TAG))
+    {
+        0.0
+    } else {
+        LIST_ROW_HORIZONTAL_PADDING_DP
+    }
+}
+
+/// SettingsLayout.kt:315-327 and ScheduleDisplayGroups.kt:49-74.
+pub fn show_display_group<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let horizontal = if style.is_glasmio() { 20 } else { 16 };
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style) as u8)
+        .inner_margin(egui::Margin::symmetric(horizontal, 16))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = CARD_GAP_DP;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .ui_stack_info(egui::UiStackInfo::default().with_tag(INSET_ROWS_TAG)),
+                body,
+            )
+            .inner
+        })
+        .inner
+}
+
 /// SettingsCards.kt:318-369: a selected radio row has accent text and a check.
 pub fn show_display_mode_option(
     ui: &mut egui::Ui,
@@ -81,6 +119,7 @@ pub fn show_display_mode_option(
     row: &crate::screens::mine::settings::display::DisplayRow,
     selected: bool,
 ) -> egui::Response {
+    let inset = option_row_inset(ui);
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), list_row_min_height(style, false)),
         egui::Sense::click(),
@@ -96,7 +135,7 @@ pub fn show_display_mode_option(
     });
     if row.show_top_separator {
         ui.painter().hline(
-            rect.min.x + LIST_ROW_HORIZONTAL_PADDING_DP..=rect.max.x,
+            rect.min.x + inset..=rect.max.x,
             rect.top(),
             egui::Stroke::new(
                 1.0 / ui.ctx().pixels_per_point(),
@@ -118,19 +157,13 @@ pub fn show_display_mode_option(
             format,
         ));
     ui.painter().galley(
-        egui::pos2(
-            rect.left() + LIST_ROW_HORIZONTAL_PADDING_DP,
-            rect.center().y - galley.size().y / 2.0,
-        ),
+        egui::pos2(rect.left() + inset, rect.center().y - galley.size().y / 2.0),
         galley,
         color,
     );
     if selected {
         let check = egui::Rect::from_center_size(
-            egui::pos2(
-                rect.right() - LIST_ROW_HORIZONTAL_PADDING_DP - 8.5,
-                rect.center().y,
-            ),
+            egui::pos2(rect.right() - inset - 8.5, rect.center().y),
             egui::vec2(17.0, 17.0),
         );
         paint_icon(
