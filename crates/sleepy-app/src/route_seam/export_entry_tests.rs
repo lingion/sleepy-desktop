@@ -388,6 +388,38 @@ fn cancelling_topbar_json_save_writes_nothing() {
 }
 
 #[test]
+fn xiaoai_from_manage_reports_unavailable_without_external_launch_or_writes() {
+    use std::{cell::RefCell, rc::Rc};
+    let mut app = app();
+    let id = add_table(&mut app, "小爱目标");
+    add_monday_course(&mut app, id, "目标课程");
+    app.repo.prefs_mut().set_current_table_id(id);
+    app.reload_data();
+    let opened = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = opened.clone();
+    app.external_opener = Box::new(move |target| {
+        sink.borrow_mut().push(target.to_owned());
+        Ok(())
+    });
+    let tables = app.repo.get_all_tables();
+    let courses = app.repo.get_courses(id);
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    click(&ctx, &mut app, &ScheduleExportEntry::Xiaoai.text().title);
+    let state = load_state(&ctx);
+    let message = "小爱课程表导入尚未实现(G10-054, 待后续批次)。";
+    assert_eq!(state.status.as_deref(), Some(message));
+    text_position(&frame(&ctx, &mut app, Vec::new()), message);
+    assert!(state.pending.is_none());
+    assert!(app.calendar_save.is_none());
+    assert!(app.last_share_payload.is_none());
+    assert!(opened.borrow().is_empty(), "不能把交给系统等同于已导入小爱");
+    assert_eq!(app.pipeline.selected_table_id(), Some(id));
+    assert_eq!(app.repo.get_all_tables(), tables);
+    assert_eq!(app.repo.get_courses(id), courses);
+}
+
+#[test]
 fn ics_from_manage_uses_selected_targets_transfers_and_courses() {
     use sleepy_core::prefs::holiday::HolidayTransferEntry;
     let mut app = app();

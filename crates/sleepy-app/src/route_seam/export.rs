@@ -581,7 +581,8 @@ fn paint_schedule_groups(
                 }
             }
             ScheduleExportEntry::Xiaoai => {
-                // G10-054: 小爱课程表深链待实现(不在本批范围)。
+                // Android 的 voiceassist 接收宿主在桌面尚无等价接入；
+                // 协议、现有外链接口的边界及未核实部分见 docs/export-entry.md。
                 state.status = Some("小爱课程表导入尚未实现(G10-054, 待后续批次)。".to_string());
             }
         }
