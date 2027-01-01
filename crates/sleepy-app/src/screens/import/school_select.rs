@@ -3,11 +3,8 @@
 //! (baseline b356e2349), 消费 PR 41 已移植的 sleepy-jw 纯逻辑
 //! (catalog/school_sections/school_search/school_recent)。
 //!
-//! 范围说明(G04-28/G04-30/G04-31 补审): 本批只移植搜索框 + 最近导入 +
-//! 字母分节 + 空结果这条主干。同城推荐卡(PossibleSchoolsCard, 依赖定位
-//! 权限)与自定义教务 URL 直连行不在本批移植范围内——它们不是 PR 41 已
-//! 落地的纯逻辑, 留给后续批次单独核对安卓行为后再移植, 避免本批"做了
-//! 比安卓源码更多的事"。
+//! 页面状态涵盖搜索、最近导入、同城推荐和字母索引。桌面通过用户选择城市
+//! 得到推荐条件，复用 school_cities 的元数据、城市归一化和筛选语义。
 //!
 //! 本层只做 UI 状态模型, 不含任何绘制; 渲染消费见
 //! `crate::render::school_select`。
@@ -20,15 +17,48 @@
 //! `section_offsets` 是渲染层(`render::school_select`)跨帧传递索引栏跳转目标
 //! 与分组标题位置的会话态, 不含任何绘制。
 
+use std::sync::Arc;
+
 use sleepy_jw::catalog::School;
+use sleepy_jw::school_cities;
 use sleepy_jw::school_recent;
 use sleepy_jw::school_search::SchoolSearchIndex;
 use sleepy_jw::school_sections::{group_by_letter, SchoolSection};
+
+/// 目录等待和更新来源校验均阻止选校；失败必须显示原因，不能推断为空目录仍在加载。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum SchoolSelectStage {
+    LoadingCatalog,
+    CheckingUpdateSource,
+    #[default]
+    Ready,
+    Failed(String),
+}
+
+/// 页面持有派生数据及内容快照，命中时只共享切片，不克隆整份目录。
+#[derive(Debug, Default, Clone)]
+pub struct SchoolSelectCatalogCache {
+    source: Option<Vec<School>>,
+    schools: Arc<[School]>,
+    city_source: Option<Vec<School>>,
+    cities: Arc<[String]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DERIVED_CATALOG_BUILDS: std::cell::Cell<(usize, usize)> =
+        const { std::cell::Cell::new((0, 0)) };
+}
 
 /// 选校页会话态 (searchValue rememberSaveable 对位)。
 #[derive(Debug, Default, Clone)]
 pub struct SchoolSelectState {
     pub query: String,
+    pub stage: SchoolSelectStage,
+    /// 桌面使用显式城市选择；不在进入页面时请求定位或猜测用户位置。
+    pub selected_city: Option<String>,
+    pub recommendations_expanded: bool,
+    pub catalog_cache: SchoolSelectCatalogCache,
     /// 按下/拖动索引栏后待消费的目标滚动偏移(内容坐标, 相对列表内容顶部)。
     /// 渲染层取走后置回 `None`, 避免同一目标每帧反复把用户后续手动滚动
     /// 弹回去(对位安卓一次性 `scope.launch { listState.scrollToItem(idx) } `)。
@@ -47,6 +77,75 @@ impl SchoolSelectState {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// 完整比较内容，覆盖原地修改、状态及网址更新，不依赖地址或条目数。
+    pub fn cached_catalog(&mut self, schools: &[School]) -> Arc<[School]> {
+        let cache = &mut self.catalog_cache;
+        if cache.source.as_deref() != Some(schools) {
+            cache.schools = catalog_with_cities(schools).into();
+            cache.source = Some(schools.to_vec());
+        }
+        Arc::clone(&cache.schools)
+    }
+
+    /// 绘制层也可直接接收已附城市的目录，沿用原输入并独立缓存城市选项。
+    pub fn cached_cities(&mut self, schools: &[School]) -> Arc<[String]> {
+        let cache = &mut self.catalog_cache;
+        if cache.city_source.as_deref() != Some(schools) {
+            cache.cities = available_cities(schools).into();
+            cache.city_source = Some(schools.to_vec());
+        }
+        Arc::clone(&cache.cities)
+    }
+
+    /// 对位 rememberSaveable(city)：同一城市保留展开状态，切换城市后收起。
+    pub fn select_city(&mut self, city: Option<String>) {
+        if self.selected_city != city {
+            self.selected_city = city;
+            self.recommendations_expanded = false;
+        }
+    }
+}
+
+/// 与 Android ViewModel 一样，在目录交给页面前附上独立城市元数据。
+pub fn catalog_with_cities(schools: &[School]) -> Vec<School> {
+    #[cfg(test)]
+    DERIVED_CATALOG_BUILDS.with(|counts| {
+        let (catalogs, cities) = counts.get();
+        counts.set((catalogs + 1, cities));
+    });
+    static CITIES: std::sync::OnceLock<std::collections::HashMap<String, Vec<String>>> =
+        std::sync::OnceLock::new();
+    let index = CITIES.get_or_init(|| {
+        school_cities::parse_school_cities(include_str!(
+            "../../../../sleepy-jw/assets/school_cities.json"
+        ))
+        .unwrap_or_default()
+    });
+    school_cities::apply_cities(schools, index)
+}
+
+/// 下拉框仅列出目录学校声明的城市；同一地级市的别名只保留一项。
+pub fn available_cities(schools: &[School]) -> Vec<String> {
+    #[cfg(test)]
+    DERIVED_CATALOG_BUILDS.with(|counts| {
+        let (catalogs, cities) = counts.get();
+        counts.set((catalogs, cities + 1));
+    });
+    let mut cities: Vec<String> = schools
+        .iter()
+        .flat_map(|school| &school.cities)
+        .map(|city| school_cities::normalize_city(city))
+        .filter(|city| !city.is_empty())
+        .collect();
+    cities.sort();
+    cities.dedup();
+    cities
+}
+
+pub fn recommended_schools(city: Option<&str>, schools: &[School]) -> Vec<School> {
+    city.map(|city| school_cities::schools_in_city(schools, city))
+        .unwrap_or_default()
 }
 
 /// `AlphabetIndexBar` 的 `pointerInput`(:1038-1040) 直译: 按 y 相对索引栏高度
@@ -111,6 +210,33 @@ pub fn recent_schools(keys: &[String], schools: &[School]) -> Vec<School> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_city_collapses_recommendations_but_repainting_does_not() {
+        let mut state = SchoolSelectState::new();
+        state.select_city(Some("北京".to_owned()));
+        state.recommendations_expanded = true;
+        state.select_city(Some("北京".to_owned()));
+        assert!(state.recommendations_expanded);
+        state.select_city(Some("上海".to_owned()));
+        assert!(!state.recommendations_expanded);
+        state.recommendations_expanded = true;
+        state.select_city(None);
+        assert!(!state.recommendations_expanded);
+    }
+
+    #[test]
+    fn bundled_city_metadata_reaches_the_picker_without_changing_login_details() {
+        let original = school("beijing", "北京大学", "https://pku.example");
+        let catalog = catalog_with_cities(std::slice::from_ref(&original));
+        assert!(available_cities(&catalog).contains(&"北京".to_owned()));
+        let matched = recommended_schools(Some("北京市"), &catalog);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].url, original.url);
+        assert_eq!(matched[0].ty, original.ty);
+        assert_eq!(matched[0].stable_key(), original.stable_key());
+        assert!(recommended_schools(None, &catalog).is_empty());
+    }
 
     fn school(sort_key: &str, name: &str, url: &str) -> School {
         let mut s = School::new(sort_key, name, url, Some("shuwei_m"));
