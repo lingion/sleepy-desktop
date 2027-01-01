@@ -22,6 +22,7 @@ pub mod host_wiring;
 pub mod live_diagnostics;
 pub mod open_request;
 pub mod outcome;
+pub mod page_load;
 pub mod parsers_wiring;
 pub mod protocol_detect;
 pub mod runtime;

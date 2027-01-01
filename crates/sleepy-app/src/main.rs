@@ -4150,6 +4150,14 @@ impl eframe::App for ShellApp {
             host.pump();
             host.drain_download_diagnostics(&mut self.diag_session);
             host.drain_network_diagnostics(&mut self.diag_session);
+            if let Some(rect) = host.page_loading_rect() {
+                sleepy_app::render::jw_login_glass_toolbar::paint_page_load_indicator(
+                    ui,
+                    &theme.scheme,
+                    &self.repo.prefs().get_language(),
+                    rect,
+                );
+            }
             live_diagnostic_snapshot = host.take_diagnostic_snapshot();
             if host.diagnostic_pending() {
                 ui.ctx()

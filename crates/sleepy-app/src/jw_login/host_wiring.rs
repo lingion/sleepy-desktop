@@ -153,6 +153,8 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     diagnostic_session_id: String,
     live_diagnostics: super::live_diagnostics::LiveDiagnostics,
     passive_network: super::diag_network::PassiveNetwork,
+    page_load: super::page_load::PageLoadState,
+    web_area_points: Option<egui::Rect>,
     native_downloads: super::cookies::NativeDownloadQueue,
     native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
     download_stages: VecDeque<&'static str>,
@@ -325,6 +327,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             ),
             live_diagnostics: super::live_diagnostics::LiveDiagnostics::default(),
             passive_network: super::diag_network::PassiveNetwork::default(),
+            page_load: super::page_load::PageLoadState::default(),
+            web_area_points: None,
             native_downloads: super::cookies::NativeDownloadQueue::default(),
             native_download_capture: VecDeque::new(),
             download_stages: VecDeque::new(),
@@ -580,6 +584,12 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         };
         let mut scripts = Vec::new();
         for event in &drained {
+            match event {
+                LoginShellEvent::PageStarted(url) => self.page_load.started(url),
+                LoginShellEvent::UrlChanged(url) => self.page_load.navigated(url),
+                LoginShellEvent::PageFinished(url) => self.page_load.finished(url),
+                _ => {}
+            }
             if let LoginShellEvent::PassiveNetwork(network) = event {
                 self.passive_network.accept(network.clone());
             }
@@ -714,6 +724,17 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         &mut self,
     ) -> Option<crate::screens::import::diag_dump::DiagnosticSnapshot> {
         self.live_diagnostics.take_ready()
+    }
+
+    pub fn page_loading_rect(&self) -> Option<egui::Rect> {
+        if !self.page_load.is_loading() {
+            return None;
+        }
+        let area = self.web_area_points?;
+        Some(egui::Rect::from_min_max(
+            egui::pos2(area.left(), area.top() - 3.0),
+            egui::pos2(area.right(), area.top()),
+        ))
     }
 
     pub fn diagnostic_session_id(&self) -> &str {
@@ -1179,6 +1200,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// (子页刚进入布局未稳定等)原样跳过, 不下发。无真实 `WebView`(测试
     /// 环境)时只更新内部记账, 不触及平台调用。
     pub fn set_web_area(&mut self, rect: egui::Rect, pixels_per_point: f32) {
+        self.web_area_points = Some(rect);
         let Some(bounds) = egui_rect_to_webview_bounds(rect, pixels_per_point) else {
             // 功能错误#11: 区域换算后无效(宽或高不足 1 物理像素, 例如
             // 窗口被缩到比工具条+导入条还矮)时, 不能留着旧 `web_bounds`
@@ -1192,6 +1214,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             // `web_bounds` 从 `None` 重新变化, 上面的"相同则跳过"判断
             // 不会再把"曾经有效"误当成"现在仍有效", 会重新下发。
             self.web_bounds = None;
+            self.web_area_points = None;
             return;
         };
         if self.web_bounds == Some(bounds) {
