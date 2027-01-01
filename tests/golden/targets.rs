@@ -1928,7 +1928,7 @@ fn paint_component_frame(
             }
             ComponentFamily::JwGlassToolbarProductionRest | ComponentFamily::JwGlassToolbarProductionLifted => {
                 use sleepy_app::render::jw_login_glass_toolbar::{paint_jw_login_glass_toolbar_interactive, JwGlassChromeState, toolbar_height};
-                let state_id = ui.id().with("jw_glass_production_fixture");
+                let state_id = ui.scope_id().with("jw_glass_production_fixture");
                 let mut chrome = ui.ctx().data_mut(|d| d.get_temp::<JwGlassChromeState>(state_id).unwrap_or_default());
                 chrome.viewport = area;
                 chrome.material = Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
@@ -1947,7 +1947,7 @@ fn paint_component_frame(
             }
             ComponentFamily::JwGlassCaptureProduction => {
                 use sleepy_app::render::jw_login_glass_toolbar::JwGlassChromeState;
-                let state_id = ui.id().with("jw_glass_capture_production_fixture");
+                let state_id = ui.scope_id().with("jw_glass_capture_production_fixture");
                 let mut chrome = ui.ctx().data_mut(|data| data.get_temp::<JwGlassChromeState>(state_id).unwrap_or_default());
                 chrome.viewport = area;
                 chrome.material = Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
