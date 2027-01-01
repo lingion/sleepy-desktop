@@ -362,27 +362,46 @@ pub fn localized_day(day_of_week: i32, day_names: &[&str]) -> String {
     }
 }
 
+/// 安卓 DateUtils.localizedDay 的数组资源；每次绘制取当前语言。
+pub fn current_day_name(day: i32) -> String {
+    let locale = crate::render::strings::current_ui_locale();
+    let names = crate::render::strings_arrays::resolve_array(
+        "day_names",
+        crate::render::strings::ui_locale_tag(&locale),
+    )
+    .unwrap_or_default();
+    names.get((day - 1) as usize).cloned().unwrap_or_default()
+}
+
 /// TodayHeader(:393-475) 文案组装, strings.xml 逐字。
 pub fn today_header(model: &TodayViewModel) -> TodayHeader {
     let d = model.display_date;
     let title = if model.showing_nearest_busy_day {
-        format!("{NEAREST_BUSY_DAY} · {}月{}日", d.month(), d.day())
+        format_string(
+            "today_nearest_busy_day_banner",
+            &[&d.month().to_string(), &d.day().to_string()],
+        )
     } else {
-        "今天".to_string() // strings.xml:611 today_today
+        resolve_string("today_today") // strings.xml:611 today_today
     };
     let week_chip = match model.semester_status {
-        SemesterStatus::InRange => format!("第 {} 周", model.actual_week), // :57 schedule_current_week
+        SemesterStatus::InRange => {
+            format_string("schedule_current_week", &[&model.actual_week.to_string()])
+        } // :57 schedule_current_week
         other => semester_status_label(other).to_string(),
     };
     let count_chip = if model.courses.is_empty() {
-        "无课".to_string() // strings.xml:631 no_course
+        resolve_string("no_course") // strings.xml:631 no_course
     } else {
-        format!("{} 节课程", model.courses.len()) // :659 n_course_periods
+        format_string("n_course_periods", &[&model.courses.len().to_string()]) // :659 n_course_periods
     };
     TodayHeader {
         title,
-        date_text: format!("{}月{}日", d.month(), d.day()), // :799 date_long_format
-        day_name: localized_day(d.weekday().number_from_monday() as i32, &DAY_NAMES),
+        date_text: format_string(
+            "date_long_format",
+            &[&d.month().to_string(), &d.day().to_string()],
+        ), // :799 date_long_format
+        day_name: current_day_name(d.weekday().number_from_monday() as i32),
         week_chip,
         count_chip,
         show_back_to_today: model.showing_nearest_busy_day,
@@ -405,12 +424,12 @@ pub fn section_title(model: &TodayViewModel) -> String {
 
 /// SectionHead action(:151): strings.xml:263 n_periods。
 pub fn section_action(count: usize) -> String {
-    format!("{count} 节课")
+    format_string("n_periods", &[&count.to_string()])
 }
 
 /// PeriodConflictBanner(:659): strings.xml:1244 period_conflict_detected_banner。
 pub fn period_conflict_banner(message: &str) -> String {
-    format!("作息表需要检查：{message}。请到作息表编辑页修正，原始时间未被自动更改。")
+    format_string("period_conflict_detected_banner", &[message])
 }
 
 // ==================== 卡片字段(TodayCourseCard :577-635) ====================

@@ -299,6 +299,67 @@ fn period_page_preview_delete_and_initial_name_follow_locale() {
 }
 
 #[test]
+fn today_page_header_and_course_formats_follow_locale() {
+    use chrono::NaiveDate;
+    use sleepy_app::render::pages::{show_today_page, TodayContainer};
+    use sleepy_app::screens::today::model::*;
+    use sleepy_core::model::TimeTable;
+    let date = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+    let input = TodayInput {
+        today: date,
+        current_table: Some(TimeTable {
+            start_date: "2026-09-07".into(),
+            max_week: 16,
+            ..TimeTable::default()
+        }),
+        courses: vec![Course {
+            course_name: "Physics".into(),
+            day: 1,
+            start_node: 1,
+            step: 2,
+            start_week: 1,
+            end_week: 16,
+            ..Course::default()
+        }],
+        ..TodayInput::default()
+    };
+    let model = build_today_view_model(&input);
+    assert_eq!(model.courses.len(), 1);
+    assert_locale_roundtrip(
+        &[],
+        &["今天", "9月7日", "周一", "第 1 周", "1 节课程", "1-2节"],
+        |ui| {
+            let _ = show_today_page(
+                ui,
+                &light_scheme(),
+                &model,
+                date.and_hms_opt(0, 0, 0).unwrap(),
+                false,
+                TodayContainer::FullPage { nav_extra: 0.0 },
+                |_| 0xff778899,
+            );
+            ui.label(section_action(1));
+            ui.label(period_conflict_banner("08:00"));
+        },
+    );
+    with_locale("en", || {
+        let mut nearest = model.clone();
+        nearest.showing_nearest_busy_day = true;
+        let header = today_header(&nearest);
+        assert_no_chinese(
+            &[
+                header.title,
+                header.date_text,
+                header.day_name,
+                header.week_chip,
+                header.count_chip,
+            ],
+            &[],
+        );
+    });
+}
+
+#[test]
 fn display_models_resolve_at_paint_after_switching_locale() {
     use sleepy_app::screens::mine::settings::display::{
         display_content_sliders, grid_rows, holiday_rows, DisplayRowKind, DisplaySection,
