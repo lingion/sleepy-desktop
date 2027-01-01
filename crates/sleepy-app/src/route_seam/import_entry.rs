@@ -40,7 +40,8 @@ pub(crate) fn paint_import_entry(
         let text = &mut app.import_text;
         // P2-4 (a): 教务 Activity 路错误归 Activity 级弹窗, 入口页不内联。
         let inline_error = !app.import_from_jw_activity;
-        action = show_import_entry(ui, scheme, state, text, adding, inline_error);
+        let ui_style = app.repo.prefs().get_ui_style();
+        action = show_import_entry(ui, scheme, state, text, adding, inline_error, ui_style);
     }
     // host-runtime 义务 1: ParseText → isLoading → buildImportPreview →
     // acceptPreview(基线 ImportSheet.kt:456-468)。同步折算: reqwest
@@ -63,6 +64,11 @@ pub(crate) fn paint_import_entry(
         if let Some(state) = app.import_state.as_mut() {
             state.toggle_paste();
         }
+    }
+    // u13-draft: 支持格式卡行尾信息按钮(FormatRow onDetail) —— 本步只存选中
+    // 格式, 不画详情弹窗(详情弹窗归后续批次)。
+    if let Some(sleepy_app::render::import::EntryPaintAction::FormatDetail(format)) = action {
+        app.import_format_detail = Some(format);
     }
     // app-closeout 义务 8c: 手动入口行(ImportSheet.kt:502-508)消费。
     // 加课模式 = 手动添加课程(SleepyNavHost.kt:263 openAddCourse);
@@ -116,9 +122,15 @@ pub(crate) fn paint_import_entry(
             sleepy_app::screens::import::entry::EntryKind::AiPrompt,
         ))
     {
-        ui.ctx().copy_text(resolve_string("ai_prompt_text"));
+        let locale = app.repo.prefs().get_language();
+        ui.ctx()
+            .copy_text(sleepy_app::render::import::ai_prompt_text(&locale));
         app.show_import_message(resolve_string("import_ai_copied"));
     }
+    // u13-draft 续: 支持格式卡信息按钮打开的格式详情弹窗(FormatDetailDialog
+    // ImportSheet.kt:1195-1385), 组合序在入口行点选之后、其余导入预览弹窗
+    // 之前(格式详情不依赖解析结果, 可随时在入口页打开/关闭)。
+    app.paint_format_help_dialog(ui, scheme);
     // u11r: 预览三路弹窗 + 勾选界面(基线 :598-764 分支序)。
     app.paint_import_dialogs(ui, scheme, ui_style, dark);
     // P2-4 (a): Activity 级错误弹窗(JwImportActivity.kt:1476-1557), 组合序

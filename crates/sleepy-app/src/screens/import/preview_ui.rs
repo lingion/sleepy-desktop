@@ -4,76 +4,126 @@
 
 use sleepy_jw::pipeline::preview::{ImportDecision, ImportPreview};
 
+use crate::render::strings::resolve_string;
 use crate::screens::today::model::{localized_day, short_node_string, DAY_NAMES};
 
-// ==================== 文案模板 (strings.xml 逐字) ====================
+// ==================== 文案模板 (按当前界面语言解析, 键 = strings.xml 资源名) ====================
+// fix(import): 原写死中文常量切换语言后仍是中文, 改走 resolve_string(key)
+// 按 render::strings::current_ui_locale() 解析; 带占位符(%1$s/%1$d)的模板
+// 自行替换, 键集确认见 render/strings_locales.rs zh_table。
 
 /// strings.xml:126 import_preview_title。
-pub const MSG_PREVIEW_TITLE: &str = "导入预览";
+pub fn msg_preview_title() -> String {
+    resolve_string("import_preview_title")
+}
 /// strings.xml:128 import_new_table_hint。
-pub const MSG_NEW_TABLE_HINT: &str = "（将作为新课表创建）";
+pub fn msg_new_table_hint() -> String {
+    resolve_string("import_new_table_hint")
+}
 /// strings.xml:129 import_courses。
-pub const LABEL_COURSES: &str = "导入课程";
+pub fn label_courses() -> String {
+    resolve_string("import_courses")
+}
 /// strings.xml:130 import_conflicts。
-pub const LABEL_CONFLICTS: &str = "冲突课程";
+pub fn label_conflicts() -> String {
+    resolve_string("import_conflicts")
+}
 /// strings.xml:131 import_appendable。
-pub const LABEL_APPENDABLE: &str = "可追加";
+pub fn label_appendable() -> String {
+    resolve_string("import_appendable")
+}
 /// strings.xml:132 import_table_name。
-pub const LABEL_TABLE_NAME: &str = "导入后课表名";
+pub fn label_table_name() -> String {
+    resolve_string("import_table_name")
+}
 /// strings.xml:133 import_start_date。
-pub const LABEL_START_DATE: &str = "学期开始日期";
+pub fn label_start_date() -> String {
+    resolve_string("import_start_date")
+}
 /// strings.xml:134 import_suggestion。
-pub const LABEL_SUGGESTION: &str = "建议";
+pub fn label_suggestion() -> String {
+    resolve_string("import_suggestion")
+}
 /// strings.xml:135 import_no_conflict。
-pub const MSG_NO_CONFLICT: &str = "没有冲突，可直接追加或覆盖";
+pub fn msg_no_conflict() -> String {
+    resolve_string("import_no_conflict")
+}
 /// strings.xml:303 import_multi_location_warning。
-pub const MSG_MULTI_LOCATION_TITLE: &str = "部分课程存在多个上课地点";
+pub fn msg_multi_location_title() -> String {
+    resolve_string("import_multi_location_warning")
+}
 /// strings.xml:246 import_dropped_hint。
-pub const MSG_DROPPED_HINT: &str = "这些行被跳过了，检查格式后可以重新导入：";
+pub fn msg_dropped_hint() -> String {
+    resolve_string("import_dropped_hint")
+}
 /// strings.xml:247 import_warnings_title。
-pub const MSG_WARNINGS_TITLE: &str = "提示";
+pub fn msg_warnings_title() -> String {
+    resolve_string("import_warnings_title")
+}
 /// strings.xml:1207 import_backup_original。
-pub const MSG_BACKUP_TITLE: &str = "备份原课表";
+pub fn msg_backup_title() -> String {
+    resolve_string("import_backup_original")
+}
 /// strings.xml:1208 import_backup_original_sub。
-pub const MSG_BACKUP_SUB: &str = "开启后先复制原课表作为备份，再添加本次课程";
+pub fn msg_backup_sub() -> String {
+    resolve_string("import_backup_original_sub")
+}
 /// strings.xml:1209 import_append_conflicts_option。
-pub const MSG_APPEND_TITLE: &str = "追加冲突课程";
+pub fn msg_append_title() -> String {
+    resolve_string("import_append_conflicts_option")
+}
 /// strings.xml:1210 import_append_conflicts_option_sub。
-pub const MSG_APPEND_SUB: &str = "关闭后放弃与现有课程冲突的课程";
-/// strings.xml:624 cancel。
-pub const MSG_CANCEL: &str = "取消";
-/// strings.xml:146 import_confirm。
-pub const MSG_CONFIRM: &str = "确认";
+pub fn msg_append_sub() -> String {
+    resolve_string("import_append_conflicts_option_sub")
+}
 /// strings.xml:693 jw_diag_success_expand。
-pub const MSG_DIAG_EXPAND: &str = "导入成功但解析有问题？";
+pub fn msg_diag_expand() -> String {
+    resolve_string("jw_diag_success_expand")
+}
 /// strings.xml:260 collapse。
-pub const MSG_COLLAPSE: &str = "点击收起";
+pub fn msg_collapse() -> String {
+    resolve_string("collapse")
+}
 /// strings.xml:692 jw_diag_export_btn。
-pub const MSG_DIAG_EXPORT: &str = "导出排查全量包";
+pub fn msg_diag_export() -> String {
+    resolve_string("jw_diag_export_btn")
+}
+
+/// 按键取模板, 替换首个 %1$s/%1$d/%s/%d 占位符; 键缺席时 resolve_string
+/// 回落中文单点(见 render/strings.rs resolve_string_locale), 不会裸键上屏。
+fn format_template(key: &str, value: &str) -> String {
+    let template = resolve_string(key);
+    for placeholder in ["%1$s", "%1$d", "%s", "%d"] {
+        if template.contains(placeholder) {
+            return template.replacen(placeholder, value, 1);
+        }
+    }
+    template
+}
 
 /// import_target_table (:127): 目标课表：%1$s。
 pub fn target_table_text(name: &str) -> String {
-    format!("目标课表：{name}")
+    format_template("import_target_table", name)
 }
 
 /// import_conflict_count (:136)。
 pub fn conflict_count_text(count: usize) -> String {
-    format!("发现 {count} 门冲突课程。建议导入为新课表，或仅追加无冲突部分。")
+    format_template("import_conflict_count", &count.to_string())
 }
 
 /// import_conflict_more (:137): 冲突/丢行/表级提示共用同一溢出文案。
 pub fn conflict_more_text(remaining: usize) -> String {
-    format!("还有 {remaining} 条冲突未展开")
+    format_template("import_conflict_more", &remaining.to_string())
 }
 
 /// more_unexpanded (:350): 多地点提示专用溢出文案。
 pub fn more_unexpanded_text(remaining: usize) -> String {
-    format!("还有 {remaining} 条未展开")
+    format_template("more_unexpanded", &remaining.to_string())
 }
 
 /// import_dropped_title (:245)。
 pub fn dropped_title_text(count: usize) -> String {
-    format!("有 {count} 行没能识别")
+    format_template("import_dropped_title", &count.to_string())
 }
 
 // ==================== 布局常量 (基线行号) ====================
@@ -146,15 +196,15 @@ pub const LAYOUT: PreviewLayout = PreviewLayout {
 
 // ==================== 标题/副标题/指标卡 ====================
 
-pub fn preview_title() -> &'static str {
-    MSG_PREVIEW_TITLE
+pub fn preview_title() -> String {
+    msg_preview_title()
 }
 
 /// L1412-1424: targetTableId==0 → 新课表提示(primary 色); 否则目标课表名。
 /// 返回 (文案, 是否新课表提示)。
 pub fn preview_subtitle(target_table_id: i64, target_table_name: &str) -> (String, bool) {
     if target_table_id == 0 {
-        (MSG_NEW_TABLE_HINT.to_string(), true)
+        (msg_new_table_hint(), true)
     } else {
         (target_table_text(target_table_name), false)
     }
@@ -172,7 +222,7 @@ pub enum PreviewBadge {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetricCard {
     pub badge: PreviewBadge,
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
     pub bg: &'static str,
     pub fg: &'static str,
@@ -200,7 +250,7 @@ pub fn preview_metrics(preview: &ImportPreview) -> Vec<MetricCard> {
     let (bg, fg) = preview_badge(preview, PreviewBadge::Incoming);
     cards.push(MetricCard {
         badge: PreviewBadge::Incoming,
-        label: LABEL_COURSES,
+        label: label_courses(),
         value: preview.incoming_count().to_string(),
         bg,
         fg,
@@ -209,7 +259,7 @@ pub fn preview_metrics(preview: &ImportPreview) -> Vec<MetricCard> {
         let (bg, fg) = preview_badge(preview, PreviewBadge::ConflictHit);
         cards.push(MetricCard {
             badge: PreviewBadge::ConflictHit,
-            label: LABEL_CONFLICTS,
+            label: label_conflicts(),
             value: preview.conflict_count().to_string(),
             bg,
             fg,
@@ -217,7 +267,7 @@ pub fn preview_metrics(preview: &ImportPreview) -> Vec<MetricCard> {
         let (bg, fg) = preview_badge(preview, PreviewBadge::Appendable);
         cards.push(MetricCard {
             badge: PreviewBadge::Appendable,
-            label: LABEL_APPENDABLE,
+            label: label_appendable(),
             value: preview.clean_count().to_string(),
             bg,
             fg,
@@ -299,7 +349,7 @@ impl PreviewSection {
 /// Info 区键值行 (L1472-1482)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InfoRow {
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
 }
 
@@ -339,7 +389,7 @@ pub fn preview_sections_with_warning(
     if !preview.multi_location_warnings.is_empty() {
         let mut section =
             PreviewSection::base(PreviewSectionKind::MultiLocation, "secondaryContainer");
-        section.title = Some(MSG_MULTI_LOCATION_TITLE.to_string());
+        section.title = Some(msg_multi_location_title());
         section.items = preview
             .multi_location_warnings
             .iter()
@@ -357,7 +407,7 @@ pub fn preview_sections_with_warning(
     // 冲突 L1517-1546: take(3) + import_conflict_more 溢出。
     if !preview.conflicts.is_empty() {
         let mut section = PreviewSection::base(PreviewSectionKind::Conflicts, "surfaceContainer");
-        section.title = Some(LABEL_CONFLICTS.to_string());
+        section.title = Some(label_conflicts());
         section.items = conflict_lines(preview);
         if preview.conflicts.len() > LAYOUT.conflict_cap {
             section.overflow = Some(conflict_more_text(
@@ -372,7 +422,7 @@ pub fn preview_sections_with_warning(
     if !dropped.is_empty() {
         let mut section = PreviewSection::base(PreviewSectionKind::Dropped, "errorContainer");
         section.title = Some(dropped_title_text(dropped.len()));
-        section.hint = Some(MSG_DROPPED_HINT.to_string());
+        section.hint = Some(msg_dropped_hint());
         section.monospace = true;
         section.items = dropped
             .iter()
@@ -389,7 +439,7 @@ pub fn preview_sections_with_warning(
     let warnings = &preview.parse_result.warnings;
     if !warnings.is_empty() {
         let mut section = PreviewSection::base(PreviewSectionKind::Warnings, "secondaryContainer");
-        section.title = Some(MSG_WARNINGS_TITLE.to_string());
+        section.title = Some(msg_warnings_title());
         section.items = warnings
             .iter()
             .take(LAYOUT.warning_cap)
@@ -408,22 +458,22 @@ pub fn preview_sections_with_warning(
 pub fn preview_info_rows(preview: &ImportPreview) -> Vec<InfoRow> {
     let mut rows = vec![
         InfoRow {
-            label: LABEL_TABLE_NAME,
+            label: label_table_name(),
             value: preview.parse_result.table_name.clone(),
         },
         InfoRow {
-            label: LABEL_START_DATE,
+            label: label_start_date(),
             value: preview.parse_result.start_date.clone(),
         },
     ];
     if preview.target_table_id != 0 {
         let value = if preview.conflict_count() == 0 {
-            MSG_NO_CONFLICT.to_string()
+            msg_no_conflict()
         } else {
             conflict_count_text(preview.conflict_count())
         };
         rows.push(InfoRow {
-            label: LABEL_SUGGESTION,
+            label: label_suggestion(),
             value,
         });
     }
@@ -443,8 +493,8 @@ pub enum PreviewAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionSwitch {
     pub id: &'static str,
-    pub title: &'static str,
-    pub subtitle: &'static str,
+    pub title: String,
+    pub subtitle: String,
     pub checked: bool,
     pub enabled: bool,
 }
@@ -473,8 +523,8 @@ pub fn decision_actions(is_applying: bool) -> PinnedActions {
 /// 诊断折叠行 (L1616-1654)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiagnosticsRow {
-    pub toggle_label: &'static str,
-    pub export_label: Option<&'static str>,
+    pub toggle_label: String,
+    pub export_label: Option<String>,
     /// L1639-1641 导出按钮 enabled = !isApplying。
     pub export_enabled: bool,
 }
@@ -546,15 +596,15 @@ impl PreviewDialogState {
             actions.switches = vec![
                 OptionSwitch {
                     id: "backup",
-                    title: MSG_BACKUP_TITLE,
-                    subtitle: MSG_BACKUP_SUB,
+                    title: msg_backup_title(),
+                    subtitle: msg_backup_sub(),
                     checked: self.backup_original,
                     enabled: !self.is_applying,
                 },
                 OptionSwitch {
                     id: "append",
-                    title: MSG_APPEND_TITLE,
-                    subtitle: MSG_APPEND_SUB,
+                    title: msg_append_title(),
+                    subtitle: msg_append_sub(),
                     checked: self.append_conflicts,
                     enabled: !self.is_applying,
                 },
@@ -591,12 +641,12 @@ impl PreviewDialogState {
         }
         Some(DiagnosticsRow {
             toggle_label: if self.diagnostics_expanded {
-                MSG_COLLAPSE
+                msg_collapse()
             } else {
-                MSG_DIAG_EXPAND
+                msg_diag_expand()
             },
             export_label: if self.diagnostics_expanded {
-                Some(MSG_DIAG_EXPORT)
+                Some(msg_diag_export())
             } else {
                 None
             },

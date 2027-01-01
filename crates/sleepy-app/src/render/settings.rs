@@ -240,7 +240,9 @@ fn bold_text_format(token: TypeToken) -> egui::TextFormat {
 }
 
 /// styled_label 的 Bold 版, 字阶见 bold_text_format。
-fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+/// main.rs 属于另一个二进制 crate, 用不到 pub(crate) 的函数(线上编译/打包
+/// 会因此报 E0603), 改为 pub。
+pub fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     formatted_label(ui, text, bold_text_format(token), color);
 }
 

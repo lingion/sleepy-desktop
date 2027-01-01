@@ -870,6 +870,9 @@ struct ShellApp {
     import_state: Option<ImportEntryState>,
     import_text: String,
     import_adding_courses: bool,
+    /// u13-draft: 支持格式卡行尾信息按钮(FormatRow onDetail)点选的格式;
+    /// 本步不画详情弹窗, 只存一下; 离开导入页时清空。
+    import_format_detail: Option<sleepy_app::screens::import::format_card::ImportFormat>,
     // host-runtime 义务 1: buildImportPreview 成功产物暂存(预览对话框
     // 渲染面消费; 冲突装配归义务 11 数据管线)。
     import_parsed: Option<sleepy_core::format::native_parser::ParseResult>,
@@ -1015,7 +1018,7 @@ struct ShellApp {
     /// ImportSheet 路(:719 不传, :1394 默认 null, diagnostics_row 恒 None)。
     import_from_jw_activity: bool,
     /// 排查包落盘暂存槽(writeZip MediaStore/FileProvider JwCaptureDump.kt:614-664
-    /// + share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
+    /// share ACTION_SEND :667-678 平台面待接; pending_export_filename 先例)。
     pending_diag_zip: Option<(String, Vec<u8>)>,
     /// u11s: 课表顶栏撤回失败 Toast(ScheduleScreen.kt:280-294,
     /// schedule_undo_none/schedule_redo_none; 真实 Toast 平台面 CI)。
@@ -1043,7 +1046,7 @@ struct ShellApp {
     /// Toast 上屏槽(安卓 Toast 平台面折算为底部短条, desktop_new 记档)。
     backup_toast: Option<String>,
     /// app-closeout 义务 1: WebDAV 宿主状态机(BackupScreen.kt:86-93 六 remember
-    /// + 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
+    /// 设置/上传确认/远端三弹窗)。生产 = reqwest 传输 + keyring 凭据库
     ///   (真实网络/Keychain 平台面归 CI/用户机); 测试构建换 mock 传输 +
     ///   内存凭据库类型别名, 经 install_webdav_mock 注入。
     webdav: Option<ShellWebDavHost>,
@@ -1184,7 +1187,7 @@ struct ShellApp {
     /// (KEY_START_VIEW 注释: 手动切换课表顶部视图不写入)。
     schedule_view_mode: sleepy_app::screens::schedule::topbar::ViewMode,
     /// G8: 双指行高缩放会话态(ScheduleScreen.kt:163-166 remember(selectedTableId))
-    /// + 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
+    /// 捏合手势宿主(CourseTableView.kt:1525-1636), prefs/grid 模型已落, 本批接真消费。
     row_scale_session: sleepy_app::screens::schedule::row_scale::RowScaleSession,
     row_pinch: sleepy_app::screens::schedule::row_scale::PinchGesture,
     /// app-closeout 义务 6: 周文案 contentDescription 逐帧登记(:797 semantics)。
@@ -1367,6 +1370,7 @@ impl ShellApp {
             import_state: None,
             import_text: String::new(),
             import_adding_courses: false,
+            import_format_detail: None,
             import_parsed: None,
             import_target_table_id: 0,
             import_preview: None,
@@ -1555,6 +1559,7 @@ impl ShellApp {
 
     fn begin_import_session(&mut self, adding_courses: bool, target: i64) {
         self.import_text.clear();
+        self.import_format_detail = None;
         self.confirmed_start_date.clear();
         self.confirmed_weeks_text.clear();
         self.confirmed_table_name.clear();
@@ -1606,6 +1611,9 @@ impl ShellApp {
 
     /// 关闭一层子页: 栈空时同步路由标志回 Main。
     fn close_subpage(&mut self) {
+        if matches!(self.subpages.last(), Some(Subpage::ImportEntry)) {
+            self.import_format_detail = None;
+        }
         self.subpages.pop();
         if self.subpages.is_empty() {
             self.host.session_mut().pop_subpage();
@@ -4218,6 +4226,9 @@ impl eframe::App for ShellApp {
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
                 self.detail_schedule_inputs = None;
+            } else if self.dismiss_format_help_dialog_on_back() {
+                // u13-draft 续: 格式详情弹窗 onDismissRequest(:1385) 先于
+                // 教务错误弹窗与子页返回(两弹窗互斥, 格式详情只在入口页画)。
             } else if self.dismiss_jw_error_dialog_on_back() {
                 // P2-4 (a): 错误弹窗 onDismissRequest(:1490) 先于子页返回。
             } else if self.dismiss_period_edit_dialog_on_back() {
@@ -5186,6 +5197,8 @@ impl ShellApp {
                             Some(state) if state.unsaved_new => "period_tables_title",
                             _ => "period_table_edit_title",
                         }
+                    } else if page == Subpage::ImportEntry {
+                        import_entry_subpage_title_key(self.import_adding_courses)
                     } else {
                         subpage_title(page)
                     };
@@ -6277,6 +6290,42 @@ impl ShellApp {
         host.go_back_in_web_history()
     }
 
+    /// u13-draft 续: 格式详情弹窗绘制 + 动作消费(ShellApp.import_format_detail
+    /// 有值时画, Close = 清槽, 不影响导入页/子页栈)。
+    fn paint_format_help_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(format) = self.import_format_detail else {
+            return;
+        };
+        let locale = self.repo.prefs().get_language();
+        let ui_style = self.repo.prefs().get_ui_style();
+        let glass = ui_style == sleepy_core::prefs::store::UiStyle::LiquidGlass;
+        let action = sleepy_app::render::import::show_format_help_dialog(
+            ui.ctx(),
+            scheme,
+            format,
+            glass,
+            &locale,
+        );
+        if action.is_some() {
+            self.import_format_detail = None;
+        }
+    }
+
+    /// 格式详情弹窗返回键在场判定: 导入入口子页在顶 + 弹窗槽非空。
+    fn format_help_dialog_visible(&self) -> bool {
+        self.subpages.last() == Some(&Subpage::ImportEntry) && self.import_format_detail.is_some()
+    }
+
+    /// FormatDetailDialog 返回键(:1385 onDismissRequest): 弹窗在场时 Esc
+    /// 只清槽关弹窗, 不下穿到子页返回链; 返回 false 交由后续分支处理。
+    fn dismiss_format_help_dialog_on_back(&mut self) -> bool {
+        if !self.format_help_dialog_visible() {
+            return false;
+        }
+        self.import_format_detail = None;
+        true
+    }
+
     /// u11r 弹窗分发(:598-764): 纯作息命名框 → 新建确认框 → 加课冲突框;
     /// pendingSelection 勾选界面独立于 preview。桌面经典形态 Area+Frame,
     /// 玻璃光学分支归 CI(与复制弹窗同款折算)。
@@ -6968,28 +7017,39 @@ impl ShellApp {
             &self.repo.prefs().get_language(),
         );
         let mut action = None;
-        egui::Area::new(egui::Id::unique("import_preview_dialog"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        // u13-draft 续: 裸 Area+Frame 换 egui::Modal(与
+        // show_format_help_dialog/jw_update_confirm 同款), 挡板点击/Esc
+        // 经 should_close() 归并到既有 Cancel 分支, 正在导入时
+        // preview_dialog_state.dismiss() 吞掉、弹窗保留, 行为不变。
+        let window_width = ui.ctx().content_rect().width();
+        let dialog_width = (window_width - 48.0).clamp(280.0, 560.0);
+        let content_width = (dialog_width - 48.0).max(0.0);
+        let frame = egui::Frame::new()
+            .fill(scheme.surface_container_high)
+            .corner_radius(sleepy_app::theme::shape::corner_radius(
+                sleepy_app::theme::shape::ShapeToken::ExtraLarge,
+            ))
+            .inner_margin(egui::Margin::same(24));
+        let modal_response = egui::Modal::new(egui::Id::unique("import_preview_dialog"))
+            .frame(frame)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        action = sleepy_app::render::import::show_import_preview(
-                            ui,
-                            scheme,
-                            preview,
-                            &mut self.preview_dialog_state,
-                            &target_name,
-                            parser_warning.as_deref(),
-                            // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
-                            // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
-                            // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
-                            self.import_from_jw_activity,
-                        );
-                    });
+                ui.set_width(content_width);
+                action = sleepy_app::render::import::show_import_preview(
+                    ui,
+                    scheme,
+                    preview,
+                    &mut self.preview_dialog_state,
+                    &target_name,
+                    parser_warning.as_deref(),
+                    // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
+                    // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
+                    // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
+                    self.import_from_jw_activity,
+                );
             });
+        if action.is_none() && modal_response.should_close() {
+            action = Some(sleepy_app::render::import::PreviewPaintAction::Cancel);
+        }
         match action {
             Some(PreviewPaintAction::Apply {
                 backup_original,
@@ -7200,146 +7260,477 @@ impl ShellApp {
         self.import_parse_attempts = attempts;
     }
 
-    /// CourseSelectionSheet(:92-260): 全屏勾选界面 — 标题/计数/全选开关/
-    /// 确认(非空才可点)/逐组复选卡。默认全选; 组序 CASE_INSENSITIVE 单点。
+    /// CourseSelectionSheet(:92-250): 全屏模态勾选界面(Dialog
+    /// usePlatformDefaultWidth=false + Scaffold.fillMaxSize)。顶栏 64dp 固定
+    /// (返回键 48dp 热区 + 标题/计数列 + 全选开关/确认两个文字按钮); 列表区
+    /// 占满顶栏以下全部高度, 逐组勾选卡(48dp 勾选热区 + 课程名/教师/教室/
+    /// 课节数文字列)。
     fn paint_selection_sheet(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        const TOPBAR_HEIGHT: f32 = 64.0;
+        const BACK_BTN_SIZE: f32 = 48.0;
+        const BACK_ICON_SIZE: f32 = 24.0;
+        // 返回键左侧留白, 与 render/subpage_shell.rs 的 NAV_ICON_LEADING_PAD_DP 同值。
+        const NAV_ICON_LEADING_PAD: f32 = 4.0;
+        const NAV_TITLE_GAP: f32 = 16.0;
+        const TITLE_ACTIONS_GAP: f32 = 8.0;
+        const ACTION_BTN_HEIGHT: f32 = 40.0;
+        const ACTION_BTN_HPAD: f32 = 12.0;
+        // 安卓 actions 行两个文字按钮之间没有间距(:118-157)。
+        const ACTION_BTN_GAP: f32 = 0.0;
+        const BAR_TRAILING_PAD: f32 = 4.0;
+        const CHECKBOX_HIT: f32 = 48.0;
+        const CHECKBOX_BOX: f32 = 18.0;
+        const CARD_INNER_LEFT: i8 = 4;
+        const CARD_INNER_RIGHT: i8 = 16;
+        const CARD_INNER_V: i8 = 12;
+        const LIST_SIDE_PAD: f32 = 16.0;
+        const LIST_TOP_PAD: f32 = 8.0;
+        const LIST_BOTTOM_PAD: f32 = 24.0;
+        const CARD_GAP: f32 = 12.0;
+        // 卡片内文字列的纵向行距(课程名/教师/教室/课节数各行之间)。
+        const TEXT_ROW_SPACING: f32 = 4.0;
+
         let mut confirm = false;
         let mut dismiss = false;
         let mut toggle_all = false;
         let total = self.selection_groups.len();
         let selected_count = self.selection_selected.len();
-        let all_selected = selected_count == total;
-        egui::Area::new(egui::Id::unique("import_selection_sheet"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        let all_selected = total > 0 && selected_count == total;
+        let glass = self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+        let card_corner = if glass { 26.0 } else { 16.0 };
+
+        let content_size = ui.ctx().content_rect().size();
+        let modal_frame = egui::Frame::new()
+            .fill(scheme.background)
+            .corner_radius(0.0)
+            .inner_margin(egui::Margin::ZERO);
+        let modal = egui::Modal::new(egui::Id::unique("import_selection_sheet"))
+            .frame(modal_frame)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.background)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
+                ui.set_min_size(content_size);
+                ui.set_max_size(content_size);
+
+                // 顶栏: 固定 64dp, 不随列表滚动, 底色 background(:103-166)。
+                let origin = ui.cursor().min;
+                let bar_rect =
+                    egui::Rect::from_min_size(origin, egui::vec2(content_size.x, TOPBAR_HEIGHT));
+                ui.painter()
+                    .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
+
+                // 返回键: 48dp 见方整块可点, 左侧留白 4, 经典 OUTLINED / 玻璃 ROUNDED。
+                let back_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        bar_rect.min.x + NAV_ICON_LEADING_PAD,
+                        bar_rect.center().y - BACK_BTN_SIZE * 0.5,
+                    ),
+                    egui::vec2(BACK_BTN_SIZE, BACK_BTN_SIZE),
+                );
+                let back_response =
+                    ui.interact(back_rect, egui::Id::unique("selection_back"), egui::Sense::click());
+                back_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
+                });
+                if back_response.clicked() {
+                    dismiss = true;
+                }
+                let back_icon: &sleepy_app::render::icons::Icon = if glass {
+                    &sleepy_app::render::icons::ARROW_BACK_ROUNDED
+                } else {
+                    &sleepy_app::render::icons::ARROW_BACK_OUTLINED
+                };
+                let back_icon_rect =
+                    egui::Rect::from_center_size(back_rect.center(), egui::vec2(BACK_ICON_SIZE, BACK_ICON_SIZE));
+                sleepy_app::render::icons::paint_icon(
+                    ui.painter(),
+                    back_icon,
+                    back_icon_rect,
+                    scheme.on_background,
+                );
+
+                // 右侧两个文字按钮: 先全选/取消全选, 再确认导入; 先量宽度,
+                // 余下宽度才给标题列(:118-157)。
+                let confirm_label = resolve_string("import_confirm");
+                let toggle_label = if all_selected {
+                    resolve_string("select_courses_none")
+                } else {
+                    resolve_string("select_courses_all")
+                };
+                let measure = |ui: &egui::Ui, text: &str| -> f32 {
+                    let format = text_format(TypeToken::LabelLarge);
+                    ui.painter()
+                        .layout_job(egui::text::LayoutJob::single_section(
+                            text.to_owned(),
+                            format,
+                        ))
+                        .size()
+                        .x
+                };
+                let confirm_w = measure(ui, &confirm_label) + 2.0 * ACTION_BTN_HPAD;
+                let toggle_w = measure(ui, &toggle_label) + 2.0 * ACTION_BTN_HPAD;
+                let confirm_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        bar_rect.max.x - BAR_TRAILING_PAD - confirm_w,
+                        bar_rect.center().y - ACTION_BTN_HEIGHT * 0.5,
+                    ),
+                    egui::vec2(confirm_w, ACTION_BTN_HEIGHT),
+                );
+                let toggle_rect = egui::Rect::from_min_size(
+                    egui::pos2(
+                        confirm_rect.min.x - ACTION_BTN_GAP - toggle_w,
+                        bar_rect.center().y - ACTION_BTN_HEIGHT * 0.5,
+                    ),
+                    egui::vec2(toggle_w, ACTION_BTN_HEIGHT),
+                );
+
+                let confirm_enabled = selected_count > 0;
+                let confirm_response = ui.interact(
+                    confirm_rect,
+                    egui::Id::unique("selection_confirm"),
+                    if confirm_enabled {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                confirm_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, confirm_enabled, &confirm_label)
+                });
+                if confirm_response.clicked() {
+                    confirm = true;
+                }
+                let confirm_color = if confirm_enabled {
+                    scheme.primary
+                } else {
+                    sleepy_app::render::theme::with_alpha(scheme.on_surface, 0.38)
+                };
+                paint_action_button_label(ui, &confirm_label, confirm_rect, confirm_color);
+
+                let toggle_response =
+                    ui.interact(toggle_rect, egui::Id::unique("selection_toggle_all"), egui::Sense::click());
+                toggle_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, &toggle_label)
+                });
+                if toggle_response.clicked() {
+                    toggle_all = true;
+                }
+                paint_action_button_label(ui, &toggle_label, toggle_rect, scheme.primary);
+
+                // 标题列: 占满返回键与两个按钮之间的余下宽度, 过窄则截断; 两行
+                // 合起来的总高用 line_height(TypeToken) 现算, 在 64dp 顶栏里
+                // 垂直居中, 不再贴顶边、不用固定数字。
+                let title_left = back_rect.max.x + NAV_TITLE_GAP;
+                let title_right = toggle_rect.min.x - TITLE_ACTIONS_GAP;
+                let title_line_h = sleepy_app::theme::type_scale::line_height(TypeToken::TitleLarge);
+                let count_line_h = sleepy_app::theme::type_scale::line_height(TypeToken::LabelSmall);
+                let title_block_h = title_line_h + count_line_h;
+                let title_top = bar_rect.center().y - title_block_h * 0.5;
+                let title_rect = egui::Rect::from_min_size(
+                    egui::pos2(bar_rect.min.x.max(title_left), title_top),
+                    egui::vec2((title_right - title_left).max(0.0), title_block_h),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(title_rect), |ui| {
+                    ui.set_width(title_rect.width());
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut title_fmt = text_format(TypeToken::TitleLarge);
+                        title_fmt.color = scheme.on_background;
+                        ui.add(
+                            egui::Label::new(egui::text::LayoutJob::single_section(
+                                resolve_string("select_courses_title"),
+                                title_fmt,
+                            ))
+                            .truncate(),
+                        );
+                        let mut count_fmt = text_format(TypeToken::LabelSmall);
+                        count_fmt.color = scheme.on_surface_variant;
+                        ui.add(
+                            egui::Label::new(egui::text::LayoutJob::single_section(
+                                resolve_string("select_courses_count")
+                                    .replacen("%1$d", &selected_count.to_string(), 1)
+                                    .replacen("%2$d", &total.to_string(), 1),
+                                count_fmt,
+                            ))
+                            .truncate(),
+                        );
+                    });
+                });
+
+                // 列表区: 占满顶栏以下全部高度, 不再设 420 上限(:160-245)。
+                let list_rect = egui::Rect::from_min_size(
+                    egui::pos2(bar_rect.min.x, bar_rect.max.y),
+                    egui::vec2(content_size.x, (content_size.y - bar_rect.height()).max(0.0)),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // 滚动区顶层纵向间距清零, 卡片之间的 12 由内层
+                            // vertical 自己的 item_spacing 负责, 不叠加两层。
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.add_space(LIST_TOP_PAD);
                             ui.horizontal(|ui| {
-                                if ui.button(resolve_string("back")).clicked() {
-                                    dismiss = true;
-                                }
+                                // fix(import): 默认横向 item_spacing(8) 让内容总宽变成
+                                // content_size.x + 8, Modal 居中后整页左移 4, 清零避免叠加。
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                ui.add_space(LIST_SIDE_PAD);
                                 ui.vertical(|ui| {
-                                    styled_label(
-                                        ui,
-                                        &resolve_string("select_courses_title"),
-                                        TypeToken::TitleMedium,
-                                        scheme.on_surface,
+                                    ui.set_width(
+                                        (content_size.x - 2.0 * LIST_SIDE_PAD).max(0.0),
                                     );
-                                    styled_label(
-                                        ui,
-                                        &resolve_string("select_courses_count")
-                                            .replacen("%1$d", &selected_count.to_string(), 1)
-                                            .replacen("%2$d", &total.to_string(), 1),
-                                        TypeToken::LabelSmall,
-                                        scheme.on_surface_variant,
-                                    );
-                                });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui
-                                            .add_enabled(
-                                                selected_count > 0,
-                                                egui::Button::new(resolve_string("import_confirm")),
-                                            )
-                                            .clicked()
-                                        {
-                                            confirm = true;
-                                        }
-                                        let toggle_label = if all_selected {
-                                            resolve_string("select_courses_none")
-                                        } else {
-                                            resolve_string("select_courses_all")
-                                        };
-                                        if ui.button(toggle_label).clicked() {
-                                            toggle_all = true;
-                                        }
-                                    },
-                                );
-                            });
-                            // 预留高度: Frame inner_margin 上下 40 + 顶部
-                            // 返回/标题+副标题/确认+全选 一行高度, 该行是
-                            // 标题 TitleMedium(24)+默认 item_spacing.y(4)+
-                            // 副标题 LabelSmall 行高(16)叠的竖排
-                            // (24+4+16=44)与按钮默认 interact_size.y(20)
-                            // 取较大者 44 + 该行与滚动区之间
-                            // item_spacing.y=12 一条, 合计 40+44+12=96;
-                            // 滚动区是该弹窗最后一个元素, 之后无按钮行。
-                            let scroll_limit =
-                                sleepy_app::render::scroll_limit::scroll_area_height_limit(
-                                    420.0,
-                                    ui.ctx().content_rect().height(),
-                                    96.0,
-                                );
-                            egui::ScrollArea::vertical()
-                                .max_height(scroll_limit)
-                                .min_scrolled_height(scroll_limit)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = CARD_GAP;
                                     for group in &self.selection_groups {
-                                        let mut checked =
-                                            self.selection_selected.contains(&group.id);
+                                        let checked = self.selection_selected.contains(&group.id);
+                                        let label = if sleepy_core::format::kotlin_is_blank(
+                                            &group.course_name,
+                                        ) {
+                                            resolve_string("course_detail_title")
+                                        } else {
+                                            group.course_name.clone()
+                                        };
                                         egui::Frame::new()
                                             .fill(scheme.surface_container)
-                                            .corner_radius(16.0)
-                                            .inner_margin(egui::Margin::same(12))
+                                            .corner_radius(card_corner)
+                                            .inner_margin(egui::Margin {
+                                                left: CARD_INNER_LEFT,
+                                                right: CARD_INNER_RIGHT,
+                                                top: CARD_INNER_V,
+                                                bottom: CARD_INNER_V,
+                                            })
                                             .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    if ui.checkbox(&mut checked, "").changed() {
-                                                        if checked {
-                                                            self.selection_selected
-                                                                .push(group.id.clone());
-                                                        } else {
-                                                            self.selection_selected
-                                                                .retain(|id| id != &group.id);
-                                                        }
-                                                    }
-                                                    ui.vertical(|ui| {
-                                                        let label =
-                                                            if sleepy_core::format::kotlin_is_blank(
-                                                                &group.course_name,
-                                                            ) {
-                                                                resolve_string(
-                                                                    "course_detail_title",
-                                                                )
-                                                            } else {
-                                                                group.course_name.clone()
-                                                            };
-                                                        styled_label(
-                                                            ui,
-                                                            &label,
-                                                            TypeToken::BodyMedium,
-                                                            scheme.on_surface,
+                                                // 卡片必须撑满列表宽度, 否则宽度随文字变化
+                                                // (egui::Frame 默认收缩到内容尺寸)。
+                                                let card_width = ui.available_width();
+                                                ui.set_width(card_width);
+
+                                                let text_left = CHECKBOX_HIT;
+                                                let text_width =
+                                                    (card_width - text_left).max(0.0);
+
+                                                // 预量各行高度(只排版不绘制), 用于算整行高度
+                                                // 与勾选框/文字的垂直居中偏移, 课程名/教师/
+                                                // 教室/课节数过长时各自换行。
+                                                let title_h = {
+                                                    let mut format =
+                                                        text_format(TypeToken::TitleMedium);
+                                                    format.font_id.family =
+                                                        sleepy_app::theme::fonts::bold_family();
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            label.clone(),
+                                                            format,
                                                         );
-                                                        if !group.teacher.is_empty() {
-                                                            styled_label(
-                                                                ui,
-                                                                &group.teacher,
-                                                                TypeToken::BodySmall,
-                                                                scheme.on_surface_variant,
-                                                            );
-                                                        }
-                                                        if !group.rooms.is_empty() {
-                                                            styled_label(
-                                                                ui,
-                                                                &group.rooms.join(" / "),
-                                                                TypeToken::BodySmall,
-                                                                scheme.on_surface_variant,
-                                                            );
-                                                        }
-                                                    });
+                                                    job.wrap.max_width = text_width;
+                                                    ui.painter().layout_job(job).size().y
+                                                };
+                                                let has_teacher =
+                                                    !sleepy_core::format::kotlin_is_blank(
+                                                        &group.teacher,
+                                                    );
+                                                let teacher_h = if has_teacher {
+                                                    Some(measure_selection_meta_line_height(
+                                                        ui,
+                                                        &group.teacher,
+                                                        text_width,
+                                                    ))
+                                                } else {
+                                                    None
+                                                };
+                                                let room_heights: Vec<f32> = group
+                                                    .rooms
+                                                    .iter()
+                                                    .map(|room| {
+                                                        measure_selection_meta_line_height(
+                                                            ui, room, text_width,
+                                                        )
+                                                    })
+                                                    .collect();
+                                                // course_list_arrangements(:221-223): 课节数文案。
+                                                let arrangements_text =
+                                                    resolve_string("course_list_arrangements")
+                                                        .replacen(
+                                                            "%1$d",
+                                                            &group.rows.len().to_string(),
+                                                            1,
+                                                        );
+                                                let arrangements_h = {
+                                                    let format =
+                                                        text_format(TypeToken::LabelSmall);
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            arrangements_text.clone(),
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    ui.painter().layout_job(job).size().y
+                                                };
+
+                                                let mut text_total = title_h;
+                                                if let Some(h) = teacher_h {
+                                                    text_total += TEXT_ROW_SPACING + h;
+                                                }
+                                                for h in &room_heights {
+                                                    text_total += TEXT_ROW_SPACING + h;
+                                                }
+                                                text_total += TEXT_ROW_SPACING + arrangements_h;
+
+                                                let row_height = text_total.max(CHECKBOX_HIT);
+                                                let top_pad =
+                                                    ((row_height - text_total) * 0.5).max(0.0);
+
+                                                let (row_rect, _) = ui.allocate_exact_size(
+                                                    egui::vec2(card_width, row_height),
+                                                    egui::Sense::hover(),
+                                                );
+
+                                                // 勾选热区: 48dp 见方, 垂直居中于整行(文字高于
+                                                // 48 时随文字列一起居中, 不再固定贴顶)。
+                                                let checkbox_rect = egui::Rect::from_center_size(
+                                                    egui::pos2(
+                                                        row_rect.min.x + CHECKBOX_HIT * 0.5,
+                                                        row_rect.center().y,
+                                                    ),
+                                                    egui::vec2(CHECKBOX_HIT, CHECKBOX_HIT),
+                                                );
+                                                let checkbox_response = ui.interact(
+                                                    checkbox_rect,
+                                                    egui::Id::unique((
+                                                        "selection_checkbox",
+                                                        &group.id,
+                                                    )),
+                                                    egui::Sense::click(),
+                                                );
+                                                checkbox_response.widget_info(|| {
+                                                    egui::WidgetInfo::selected(
+                                                        egui::Role::CheckBox,
+                                                        true,
+                                                        checked,
+                                                        &label,
+                                                    )
                                                 });
+                                                if checkbox_response.clicked() {
+                                                    if checked {
+                                                        self.selection_selected
+                                                            .retain(|id| id != &group.id);
+                                                    } else {
+                                                        self.selection_selected
+                                                            .push(group.id.clone());
+                                                    }
+                                                }
+                                                let box_rect = egui::Rect::from_center_size(
+                                                    checkbox_rect.center(),
+                                                    egui::vec2(CHECKBOX_BOX, CHECKBOX_BOX),
+                                                );
+                                                let box_corner = egui::CornerRadius::same(2);
+                                                if checked {
+                                                    ui.painter().rect(
+                                                        box_rect,
+                                                        box_corner,
+                                                        scheme.primary,
+                                                        egui::Stroke::NONE,
+                                                        egui::StrokeKind::Inside,
+                                                    );
+                                                    let check_icon: &sleepy_app::render::icons::Icon =
+                                                        if glass {
+                                                            &sleepy_app::render::icons::CHECK_ROUNDED
+                                                        } else {
+                                                            &sleepy_app::render::icons::CHECK_OUTLINED
+                                                        };
+                                                    sleepy_app::render::icons::paint_icon(
+                                                        ui.painter(),
+                                                        check_icon,
+                                                        box_rect,
+                                                        scheme.on_primary,
+                                                    );
+                                                } else {
+                                                    ui.painter().rect(
+                                                        box_rect,
+                                                        box_corner,
+                                                        egui::Color32::TRANSPARENT,
+                                                        egui::Stroke::new(2.0, scheme.on_surface_variant),
+                                                        egui::StrokeKind::Inside,
+                                                    );
+                                                }
+
+                                                // 文字列: 左起 48, 顶部按 top_pad 整体居中。
+                                                let text_x = row_rect.min.x + text_left;
+                                                let mut cursor_y = row_rect.min.y + top_pad;
+                                                {
+                                                    let mut format =
+                                                        text_format(TypeToken::TitleMedium);
+                                                    format.font_id.family =
+                                                        sleepy_app::theme::fonts::bold_family();
+                                                    format.color = scheme.on_surface;
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            label.clone(),
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    let galley = ui.painter().layout_job(job);
+                                                    ui.painter().galley(
+                                                        egui::pos2(text_x, cursor_y),
+                                                        galley,
+                                                        scheme.on_surface,
+                                                    );
+                                                }
+                                                cursor_y += title_h;
+                                                // CourseSelectionSheet.kt:217: group.rooms.forEach
+                                                // { room -> MetaLine(...) } —— 每个教室单独一行,
+                                                // 不再用 " / " 合并成一行。
+                                                if has_teacher {
+                                                    cursor_y += TEXT_ROW_SPACING;
+                                                    let h = paint_selection_meta_line(
+                                                        ui,
+                                                        scheme,
+                                                        &sleepy_app::render::icons::PERSON_OUTLINED,
+                                                        &group.teacher,
+                                                        egui::pos2(text_x, cursor_y),
+                                                        text_width,
+                                                    );
+                                                    cursor_y += h;
+                                                }
+                                                for room in &group.rooms {
+                                                    cursor_y += TEXT_ROW_SPACING;
+                                                    let h = paint_selection_meta_line(
+                                                        ui,
+                                                        scheme,
+                                                        &sleepy_app::render::icons::LOCATION_ON_OUTLINED,
+                                                        room,
+                                                        egui::pos2(text_x, cursor_y),
+                                                        text_width,
+                                                    );
+                                                    cursor_y += h;
+                                                }
+                                                cursor_y += TEXT_ROW_SPACING;
+                                                {
+                                                    let mut format =
+                                                        text_format(TypeToken::LabelSmall);
+                                                    format.color = scheme.on_surface_variant;
+                                                    let mut job =
+                                                        egui::text::LayoutJob::single_section(
+                                                            arrangements_text,
+                                                            format,
+                                                        );
+                                                    job.wrap.max_width = text_width;
+                                                    let galley = ui.painter().layout_job(job);
+                                                    ui.painter().galley(
+                                                        egui::pos2(text_x, cursor_y),
+                                                        galley,
+                                                        scheme.on_surface_variant,
+                                                    );
+                                                }
                                             });
                                     }
                                 });
+                                ui.add_space(LIST_SIDE_PAD);
+                            });
+                            ui.add_space(LIST_BOTTOM_PAD);
                         });
-                    });
+                });
             });
+        if modal.should_close() {
+            dismiss = true;
+        }
         if confirm {
             self.handle_selection_confirm();
         } else if dismiss {
@@ -8337,6 +8728,17 @@ fn course_neutral_argb(scheme: &WakeUpColorScheme) -> u32 {
     to_argb_color(scheme.secondary_container)
 }
 
+/// ImportEntry 子页标题键: 加课模式(ImportSheet.kt:315 addingCourses=true)用
+/// add_course_title, 建表模式用 create_table_title; 对位 Android
+/// `if (addingCourses) R.string.add_course_title else R.string.create_table_title`。
+fn import_entry_subpage_title_key(adding_courses: bool) -> &'static str {
+    if adding_courses {
+        "add_course_title"
+    } else {
+        "create_table_title"
+    }
+}
+
 /// 子页标题 (strings.xml zh 真源)。
 fn subpage_title(page: Subpage) -> &'static str {
     match page {
@@ -8351,7 +8753,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Mine(MineRoute::General) => "通用",
         Subpage::Mine(MineRoute::Backup) => "备份与恢复",
         Subpage::Mine(MineRoute::About) => "关于",
-        Subpage::ImportEntry => "导入课表/作息表",
+        Subpage::ImportEntry => "create_table_title",
         Subpage::EditTable => "编辑课表",
         Subpage::WidgetManagement => "widget_manage_title",
         Subpage::WidgetEdit(_) => "widget_edit_title",
@@ -8516,6 +8918,77 @@ fn paint_conflict_cancel(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: U
     );
     ui.painter().galley(text_pos, galley, color);
     response.clicked()
+}
+
+/// 选课弹窗 MetaLine(CourseSelectionSheet.kt:208-224) 文字块高度的纯测量版
+/// (不绘制): icon 14dp + padding-start 6dp + 限宽 bodySmall 文字, 取两者
+/// 较大值。供调用方先算整行高度与垂直居中偏移, 再决定是否真的绘制。
+fn measure_selection_meta_line_height(ui: &egui::Ui, text: &str, text_width: f32) -> f32 {
+    const ICON_SIZE: f32 = 14.0;
+    const ICON_GAP: f32 = 6.0;
+    let avail = (text_width - ICON_SIZE - ICON_GAP).max(0.0);
+    let format = text_format(TypeToken::BodySmall);
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = avail;
+    let text_h = ui.painter().layout_job(job).size().y;
+    text_h.max(ICON_SIZE)
+}
+
+/// 选课弹窗 MetaLine(CourseSelectionSheet.kt:208-224): Icon 14dp
+/// onSurfaceVariant + padding-start 6dp + bodySmall onSurfaceVariant, 文字
+/// 限宽换行, 图标与文字块垂直居中。教师/教室各一行(教室一行一个, 非合并),
+/// 末尾另补课节数行。画在调用方给定的绝对位置 pos、限宽 text_width 的区域里
+/// (不再用 ui.horizontal, 否则横排文字不会换行), 返回本行实际占用的高度。
+fn paint_selection_meta_line(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    icon: &sleepy_app::render::icons::Icon,
+    text: &str,
+    pos: egui::Pos2,
+    text_width: f32,
+) -> f32 {
+    const ICON_SIZE: f32 = 14.0;
+    const ICON_GAP: f32 = 6.0;
+    let avail = (text_width - ICON_SIZE - ICON_GAP).max(0.0);
+    let mut format = text_format(TypeToken::BodySmall);
+    format.color = scheme.on_surface_variant;
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = avail;
+    let galley = ui.painter().layout_job(job);
+    let text_h = galley.size().y;
+    let row_h = text_h.max(ICON_SIZE);
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(pos.x + ICON_SIZE * 0.5, pos.y + row_h * 0.5),
+        egui::vec2(ICON_SIZE, ICON_SIZE),
+    );
+    sleepy_app::render::icons::paint_icon(ui.painter(), icon, icon_rect, scheme.on_surface_variant);
+    let text_pos = egui::pos2(pos.x + ICON_SIZE + ICON_GAP, pos.y + (row_h - text_h) * 0.5);
+    ui.painter()
+        .galley(text_pos, galley, scheme.on_surface_variant);
+    row_h
+}
+
+/// 选课页顶栏文字按钮标签: 居中画在量好宽度的矩形里, 本身无底色无描边
+/// (CourseSelectionSheet.kt TextButton)。调用方已分别处理点击与启用态颜色。
+fn paint_action_button_label(
+    ui: &mut egui::Ui,
+    text: &str,
+    rect: egui::Rect,
+    color: egui::Color32,
+) {
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.color = color;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            format,
+        ));
+    let pos = egui::pos2(
+        rect.center().x - galley.size().x * 0.5,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    ui.painter().galley(pos, galley, color);
 }
 
 /// 数据目录修复: 经生产入口 ShellApp::new 构造的测试各用一个临时数据根目录
@@ -9360,6 +9833,14 @@ mod import_parse_wiring {
         );
         assert!(state.dismiss_allowed());
         assert!(app.import_parsed.is_none());
+    }
+
+    #[test]
+    fn import_entry_subpage_title_matches_adding_courses_mode() {
+        // ImportSheet.kt:315 addingCourses 分支对位: 加课模式用
+        // add_course_title, 建表模式用 create_table_title。
+        assert_eq!("add_course_title", import_entry_subpage_title_key(true));
+        assert_eq!("create_table_title", import_entry_subpage_title_key(false));
     }
 
     #[test]
@@ -18987,6 +19468,69 @@ mod app_closeout_diag_host {
         );
     }
 
+    // fix(import): 导入预览正文高度改按窗口计算——连画多帧, 高度不得逐帧
+    // 收窄到把诊断行/导出按钮裁掉(此前 .max_height(ui.available_height()
+    // - 140.0) 读的是 egui::Area 上一帧的实际高度, 越画越矮)。
+    #[test]
+    fn android_preview_export_button_stable_across_many_frames() {
+        let (mut app, id) = diag_app();
+        let school = app
+            .catalog
+            .iter()
+            .find(|s| s.name == "安徽第二医学院")
+            .expect("目录含 wisedu 校")
+            .clone();
+        {
+            let mut t = app.repo.get_table(id).unwrap();
+            t.jw_school_source_json =
+                sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&school);
+            t.jw_school_source_verified = true;
+            app.repo.update_table_row_for_test(&t);
+        }
+        app.reload_data();
+        app.start_jw_update(id);
+        let preview = preview_for(&app, id);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        app.preview_dialog_state.toggle_diagnostics();
+        let export_y = |out: &egui::FullOutput| -> Option<f32> {
+            out.shapes.iter().find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "导出排查全量包" => {
+                    Some(t.pos.y)
+                }
+                _ => None,
+            })
+        };
+        let mut frame3_y = None;
+        let mut frame8_y = None;
+        for frame in 1..=8 {
+            let mut out = ctx.run_ui(input(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+            if frame == 3 {
+                frame3_y = export_y(&out);
+            }
+            if frame == 8 {
+                frame8_y = export_y(&out);
+            }
+        }
+        let frame3_y = frame3_y.expect("第 3 帧应画出「导出排查全量包」");
+        let frame8_y = frame8_y.expect("第 8 帧应画出「导出排查全量包」");
+        assert!(
+            (frame3_y - frame8_y).abs() <= 1.0,
+            "正文高度不应逐帧收缩: 第 3 帧 y={frame3_y}, 第 8 帧 y={frame8_y}",
+        );
+    }
+
     // :372-374 无记录早退: failed("无抓取记录") 文案, 不产 zip。
     #[test]
     fn android_export_no_record_sets_failed_toast() {
@@ -19236,7 +19780,7 @@ mod app_closeout_diag_host {
         });
         assert!(texts.iter().all(|(text, _)| !text.contains(char::from(1))));
         for row in sleepy_app::screens::import::preview_ui::preview_info_rows(&preview) {
-            for expected in [row.label, row.value.as_str()] {
+            for expected in [row.label.as_str(), row.value.as_str()] {
                 assert_eq!(
                     texts.iter().filter(|(text, _)| text == expected).count(),
                     1,
@@ -19275,6 +19819,176 @@ mod app_closeout_diag_host {
                 .iter()
                 .any(|t| t == "步骤 1 / 9" || t == "打包排查全量包…"),
             "预览弹窗不画进度卡; 实得 {texts:?}",
+        );
+    }
+
+    // u13-draft 续: 裸 Area+Frame 换 egui::Modal, 点弹窗外的挡板应等同
+    // 取消, 走 PreviewPaintAction::Cancel → dismiss() → import_preview 清空
+    // (与 format_help_dialog_modal_blocks_background_click 同款先例: 点击
+    // 拆移动/按下/抬起三帧, 断言前先清零 animation_time 并空画几帧)。
+    #[test]
+    fn android_preview_backdrop_click_dismisses_dialog() {
+        let (mut app, id) = diag_app();
+        app.import_preview = Some(preview_for(&app, id));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let preview = app.import_preview.clone().unwrap();
+            let mut out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        // 弹窗居中(900 宽时限宽 560), 左上角空白处点一次应命中挡板。
+        let outside = egui::pos2(5.0, 5.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(outside),
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        assert!(app.import_preview.is_none(), "点挡板应等同取消, 预览应清空");
+    }
+
+    // 正在导入时点挡板不应关闭: PreviewDialogState::dismiss() 在
+    // is_applying 时返回 None, 弹窗保留(:1388 ImportPreviewDialog 无
+    // onDismissRequest 在应用中生效的分支)。
+    #[test]
+    fn android_preview_backdrop_click_does_not_dismiss_while_applying() {
+        let (mut app, id) = diag_app();
+        app.import_preview = Some(preview_for(&app, id));
+        app.preview_dialog_state.set_applying(true);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let preview = app.import_preview.clone().unwrap();
+            let mut out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        let outside = egui::pos2(5.0, 5.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(outside),
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        assert!(app.import_preview.is_some(), "正在导入时点挡板不应清空预览");
+    }
+
+    // 取消/确认两块等宽, 确认在右(:1722 Row 取消先/确认后, 间距 8, 高 40)。
+    // 确认键有底色(primary)可直接量出矩形; 取消键无底色, 按「紧邻确认键
+    // 左侧、间距 8、宽度与确认键相同」反推期望区间, 核对取消文字落在其中。
+    #[test]
+    fn android_preview_cancel_and_confirm_buttons_equal_width_confirm_on_right() {
+        let (mut app, id) = diag_app();
+        let preview = preview_for(&app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = egui::FullOutput::default();
+        for _ in 0..3 {
+            out = ctx.run_ui(input(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        let confirm_rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary && (r.rect.height() - 40.0).abs() < 1.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 40)应上屏"));
+        let cancel_label = sleepy_app::render::strings::resolve_string("cancel");
+        let confirm_label = sleepy_app::render::strings::resolve_string("import_confirm");
+        let find_text_center = |label: &str| -> egui::Pos2 {
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{label} 文字应上屏"))
+        };
+        let cancel_center = find_text_center(&cancel_label);
+        let confirm_center = find_text_center(&confirm_label);
+        assert!(
+            confirm_center.x > cancel_center.x,
+            "确认按钮应落在取消右侧: 取消中心={cancel_center:?} 确认中心={confirm_center:?}"
+        );
+        // 取消键紧邻确认键左侧、间距 8、宽度与确认键相同(同一 button_width
+        // 变量), 期望取消键矩形左右边界如下, 文字中心应落在其中。
+        const GAP: f32 = 8.0;
+        let expected_cancel_right = confirm_rect.left() - GAP;
+        let expected_cancel_left = expected_cancel_right - confirm_rect.width();
+        assert!(
+            cancel_center.x >= expected_cancel_left - 1.0 && cancel_center.x <= expected_cancel_right + 1.0,
+            "取消键应与确认键等宽且紧邻左侧: 期望区间=[{expected_cancel_left}, {expected_cancel_right}] 取消中心={cancel_center:?}"
         );
     }
 
@@ -19535,6 +20249,532 @@ mod app_closeout_diag_host {
         app.pump_diag_dump();
         app.pump_diag_dump();
         assert!(app.pending_diag_zip.is_none(), "取消后不装配");
+    }
+
+    // u13-draft 续: 选课弹窗信息行逐条显示(CourseSelectionSheet.kt:104-245
+    // MetaLine, 版本 b356e2349f2faa35fb760a9d76a66e573ba207dc)。
+    #[test]
+    fn selection_sheet_shows_one_room_line_each_and_arrangement_count() {
+        let (mut app, _id) = diag_app();
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: "张三".to_owned(),
+            rooms: vec!["A101".to_owned(), "A102".to_owned()],
+            rows: vec![sleepy_core::model::Course::default(); 3],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let texts = frame_texts(|ui| app.paint_selection_sheet(ui, &scheme));
+        assert_eq!(
+            texts.iter().filter(|(t, _)| t == "A101").count(),
+            1,
+            "A101 应单独一行: {texts:?}"
+        );
+        assert_eq!(
+            texts.iter().filter(|(t, _)| t == "A102").count(),
+            1,
+            "A102 应单独一行: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|(t, _)| t == "A101 / A102"),
+            "教室不应再用「/」合并成一行: {texts:?}"
+        );
+        let arrangements = resolve_string("course_list_arrangements").replacen("%1$d", "3", 1);
+        assert!(
+            texts.iter().any(|(t, _)| t == &arrangements),
+            "应画出课节数文案 {arrangements:?}: {texts:?}"
+        );
+    }
+
+    fn selection_fixture_groups() -> Vec<sleepy_jw::pipeline::selection::ImportCourseGroup> {
+        vec![
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g1".to_owned(),
+                course_name: "高等数学".to_owned(),
+                teacher: "张三".to_owned(),
+                rooms: vec!["A101".to_owned()],
+                rows: vec![sleepy_core::model::Course::default(); 2],
+            },
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g2".to_owned(),
+                course_name: "大学物理".to_owned(),
+                teacher: "李四".to_owned(),
+                rooms: vec!["B202".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+        ]
+    }
+
+    /// Modal 首帧不可交互(area.show 首帧只登记位置), 点击前先空画两三帧
+    /// (与 format_help_dialog_modal_blocks_background_click 同款先例)。
+    fn warm_selection_sheet(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+        width: f32,
+        height: f32,
+        frames: usize,
+    ) {
+        // egui::Modal 默认有淡入动画, 淡入期间图形颜色会乘透明度, 按
+        // scheme.surface_container 等精确颜色找矩形会找不到——关掉动画时长。
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, height),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..frames {
+            let mut out = ctx.run_ui(input(), |ui| app.paint_selection_sheet(ui, scheme));
+            out.textures_delta.clear();
+        }
+    }
+
+    fn click_selection_sheet_at(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        scheme: &WakeUpColorScheme,
+        width: f32,
+        height: f32,
+        pos: egui::Pos2,
+    ) {
+        let press = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, height),
+            )),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(press, |ui| app.paint_selection_sheet(ui, scheme));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn selection_sheet_action_buttons_fit_narrow_window() {
+        // 窗口 400 宽时顶栏两个文字按钮(与返回键)都应完整落在窗口内。
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 400.0, 900.0, 3);
+        for id in [
+            egui::Id::unique("selection_back"),
+            egui::Id::unique("selection_toggle_all"),
+            egui::Id::unique("selection_confirm"),
+        ] {
+            let response = ctx
+                .read_response(id)
+                .unwrap_or_else(|| panic!("找不到按钮 {id:?}"));
+            assert!(
+                response.rect.min.x >= 0.0 && response.rect.max.x <= 400.0,
+                "按钮 {id:?} 应完全落在 400 宽窗口内: {:?}",
+                response.rect
+            );
+        }
+    }
+
+    #[test]
+    fn selection_sheet_back_clears_pending_preview() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let back_rect = ctx
+            .read_response(egui::Id::unique("selection_back"))
+            .unwrap_or_else(|| panic!("找不到返回键"))
+            .rect;
+        click_selection_sheet_at(&ctx, &mut app, &scheme, 900.0, 1400.0, back_rect.center());
+        assert!(
+            app.pending_selection_preview.is_none(),
+            "点返回应关闭勾选弹窗(pending_selection_preview 应清空)"
+        );
+    }
+
+    #[test]
+    fn selection_sheet_confirm_disabled_when_nothing_selected() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = Vec::new();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let confirm_rect = ctx
+            .read_response(egui::Id::unique("selection_confirm"))
+            .unwrap_or_else(|| panic!("找不到确认按钮"))
+            .rect;
+        click_selection_sheet_at(
+            &ctx,
+            &mut app,
+            &scheme,
+            900.0,
+            1400.0,
+            confirm_rect.center(),
+        );
+        assert!(
+            app.pending_selection_preview.is_some(),
+            "未选中任何课程时点确认不应生效(pending_selection_preview 不应被消费)"
+        );
+    }
+
+    #[test]
+    fn selection_sheet_checkbox_toggles_but_course_name_does_not() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+
+        // 点课程名文字: 不应切换选中态。
+        let name_pos = {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(900.0, 1400.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+            out.textures_delta.clear();
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == "高等数学" => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("找不到课程名文字「高等数学」"))
+        };
+        click_selection_sheet_at(&ctx, &mut app, &scheme, 900.0, 1400.0, name_pos);
+        assert_eq!(
+            vec!["g1".to_owned(), "g2".to_owned()],
+            app.selection_selected,
+            "点课程名不应切换选中态"
+        );
+
+        // 点勾选框: 应切换选中态。
+        let checkbox_id = egui::Id::unique(("selection_checkbox", "g1".to_owned()));
+        let checkbox_rect = ctx
+            .read_response(checkbox_id)
+            .unwrap_or_else(|| panic!("找不到 g1 勾选框"))
+            .rect;
+        click_selection_sheet_at(
+            &ctx,
+            &mut app,
+            &scheme,
+            900.0,
+            1400.0,
+            checkbox_rect.center(),
+        );
+        assert_eq!(
+            vec!["g2".to_owned()],
+            app.selection_selected,
+            "点勾选框应切换该课程组选中态"
+        );
+    }
+
+    // fix(import): 修正选课页对齐与换行并换掉弃用接口——标题列两行合起来的
+    // 中线应对齐 64dp 顶栏自身的中线 32, 不再贴顶边。
+    #[test]
+    fn selection_sheet_title_block_centered_in_topbar() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let title_text = resolve_string("select_courses_title");
+        let count_text = resolve_string("select_courses_count")
+            .replacen("%1$d", "2", 1)
+            .replacen("%2$d", "2", 1);
+        let find = |text: &str| -> (f32, f32) {
+            out.shapes
+                .iter()
+                .find_map(|cl| match &cl.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == text => {
+                        Some((t.pos.y, t.galley.size().y))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("找不到文字 {text:?}"))
+        };
+        let (title_top, title_h) = find(&title_text);
+        let (count_top, count_h) = find(&count_text);
+        let top = title_top.min(count_top);
+        let bottom = (title_top + title_h).max(count_top + count_h);
+        let midline = (top + bottom) * 0.5;
+        assert!(
+            (midline - 32.0).abs() <= 1.0,
+            "标题列两行合起来的中线应对齐顶栏中线 32: {midline}"
+        );
+    }
+
+    // 卡片必须撑满列表宽度, 不随课程名长短伸缩(egui::Frame 默认收缩到内容)。
+    #[test]
+    fn selection_sheet_cards_stretch_full_width_regardless_of_text_length() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = vec![
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g1".to_owned(),
+                course_name: "数".to_owned(),
+                teacher: "张三".to_owned(),
+                rooms: vec!["A101".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+            sleepy_jw::pipeline::selection::ImportCourseGroup {
+                id: "g2".to_owned(),
+                course_name: "一门名字很长很长很长很长很长很长很长的课程".to_owned(),
+                teacher: "李四".to_owned(),
+                rooms: vec!["B202".to_owned()],
+                rows: vec![sleepy_core::model::Course::default()],
+            },
+        ];
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let mut card_rects: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(card_rects.len(), 2, "应画出两张课程卡: {card_rects:?}");
+        card_rects.sort_by(|a, b| a.min.y.partial_cmp(&b.min.y).unwrap());
+        for rect in &card_rects {
+            assert!(
+                (rect.min.x - 16.0).abs() <= 1.0,
+                "卡片左边应为 16: {rect:?}"
+            );
+            assert!(
+                (rect.max.x - (900.0 - 16.0)).abs() <= 1.0,
+                "卡片右边应为窗口宽减 16: {rect:?}"
+            );
+        }
+        assert!(
+            (card_rects[0].width() - card_rects[1].width()).abs() <= 1.0,
+            "课程名长短不同时卡片宽度应一致: {card_rects:?}"
+        );
+    }
+
+    // 教师姓名很长时应换行而不是撑爆卡片: 文字右边不超过卡片右边减 16, 且
+    // 文字块高于一行。
+    #[test]
+    fn selection_sheet_long_teacher_wraps_within_card() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        let long_teacher = "一位教师姓名非常非常非常非常非常非常非常非常长用于测试换行".to_owned();
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: long_teacher.clone(),
+            rooms: vec!["A101".to_owned()],
+            rows: vec![sleepy_core::model::Course::default()],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        // 900 宽时长教师姓名的一行还放得下, 测不出换行, 收窄到 360。
+        warm_selection_sheet(&ctx, &mut app, &scheme, 360.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(360.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let teacher_shape = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == long_teacher => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到教师文字"));
+        assert!(
+            teacher_shape.galley.rows.len() > 1,
+            "很长的教师姓名应换行, 文字块应高于一行: {}",
+            teacher_shape.galley.rows.len()
+        );
+        let right_edge = teacher_shape.pos.x + teacher_shape.galley.size().x;
+        assert!(
+            right_edge <= 360.0 - 16.0 + 1.0,
+            "教师文字右边不应超出卡片右边减 16: {right_edge}"
+        );
+    }
+
+    // 多间教室让文字列高于 48 时, 勾选框应随文字列一起垂直居中到卡片中线,
+    // 不再固定贴卡片顶边。
+    #[test]
+    fn selection_sheet_checkbox_centers_with_tall_text_column() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = vec![sleepy_jw::pipeline::selection::ImportCourseGroup {
+            id: "g1".to_owned(),
+            course_name: "高等数学".to_owned(),
+            teacher: "张三".to_owned(),
+            rooms: vec![
+                "A101".to_owned(),
+                "A102".to_owned(),
+                "A103".to_owned(),
+                "A104".to_owned(),
+                "A105".to_owned(),
+            ],
+            rows: vec![sleepy_core::model::Course::default(); 5],
+        }];
+        app.selection_selected = vec!["g1".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        warm_selection_sheet(&ctx, &mut app, &scheme, 900.0, 1400.0, 3);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.paint_selection_sheet(ui, &scheme));
+        out.textures_delta.clear();
+        let card_rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("找不到课程卡"));
+        assert!(
+            card_rect.height() > 48.0,
+            "五间教室的文字列应高于 48dp 勾选热区: {card_rect:?}"
+        );
+        let checkbox_id = egui::Id::unique(("selection_checkbox", "g1".to_owned()));
+        let checkbox_rect = ctx
+            .read_response(checkbox_id)
+            .unwrap_or_else(|| panic!("找不到 g1 勾选框"))
+            .rect;
+        assert!(
+            (checkbox_rect.center().y - card_rect.center().y).abs() <= 1.0,
+            "勾选框中线应等于卡片中线: 勾选框 {checkbox_rect:?}, 卡片 {card_rect:?}"
+        );
+    }
+
+    // 弹窗背后铺满一个可点击区域(对位导入页等背景内容), 点列表空白处应命中
+    // Modal 遮罩, 不下穿到背景(与 format_help_dialog_modal_blocks_background_click
+    // 同款先例)。
+    #[test]
+    fn selection_sheet_modal_blocks_background_click_on_blank_list_area() {
+        let (mut app, id) = diag_app();
+        app.pending_selection_preview = Some(preview_for(&app, id));
+        app.selection_groups = selection_fixture_groups();
+        app.selection_selected = vec!["g1".to_owned(), "g2".to_owned()];
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut bg_clicked = false;
+        let paint = |ui: &mut egui::Ui, app: &mut ShellApp, bg_clicked: &mut bool| {
+            let bg_rect = ui.max_rect();
+            let bg_response = ui.interact(
+                bg_rect,
+                egui::Id::unique("selection_bg_probe"),
+                egui::Sense::click(),
+            );
+            if bg_response.clicked() {
+                *bg_clicked = true;
+            }
+            app.paint_selection_sheet(ui, &scheme);
+        };
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(base(), |ui| paint(ui, &mut app, &mut bg_clicked));
+            out.textures_delta.clear();
+        }
+        // 列表底部留白处(两张课程卡之下、LIST_BOTTOM_PAD 范围内): 空白处点击。
+        let blank = egui::pos2(450.0, 1390.0);
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(blank),
+            egui::Event::PointerButton {
+                pos: blank,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+            egui::Event::PointerButton {
+                pos: blank,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            },
+        ];
+        let mut out = ctx.run_ui(press, |ui| paint(ui, &mut app, &mut bg_clicked));
+        out.textures_delta.clear();
+        assert!(
+            !bg_clicked,
+            "点列表空白处应命中 Modal 遮罩, 不应下穿到背景探针"
+        );
     }
 }
 

@@ -2,6 +2,7 @@
 //! 锁: 冲突徽章色决策 (:1451) / 首 3 条截断+溢出 (:1531-1543) / 开关动作区钉在滚动区外
 //! (:1657-1659 注释与结构) / 各分区容器色与条数上限。
 
+use sleepy_app::render::strings::{current_ui_locale, set_ui_locale};
 use sleepy_app::screens::import::preview_ui::{
     conflict_lines, decision_actions, preview_badge, preview_metrics, preview_sections,
     preview_sections_with_warning, preview_subtitle, preview_title, PreviewAction, PreviewBadge,
@@ -106,7 +107,7 @@ fn state_resets_when_preview_target_changes_remember_saveable_key() {
 
 #[test]
 fn title_and_subtitle_follow_target_table_id() {
-    assert_eq!(preview_title(), "导入预览");
+    assert_eq!(preview_title(), "导入预览".to_string());
     assert_eq!(
         preview_subtitle(0, "当前课表"),
         ("（将作为新课表创建）".to_string(), true)
@@ -310,6 +311,7 @@ fn switches_are_pinned_outside_scroll_and_only_for_existing_target() {
         pinned.switches[1].subtitle,
         "关闭后放弃与现有课程冲突的课程"
     );
+    // String == &str 经 PartialEq<str for String> 成立, 断言保持原字面量。
     // 新建课表 (target=0) 不渲染两个开关 (:1662/:1704)。
     assert!(PreviewDialogState::new(0)
         .pinned_actions(0)
@@ -369,7 +371,7 @@ fn diagnostics_toggle_only_when_export_hook_supplied() {
     state.toggle_diagnostics();
     let expanded = state.diagnostics_row(true).unwrap();
     assert_eq!(expanded.toggle_label, "点击收起");
-    assert_eq!(expanded.export_label, Some("导出排查全量包"));
+    assert_eq!(expanded.export_label, Some("导出排查全量包".to_string()));
     assert!(expanded.export_enabled);
     let _ = p;
 }
@@ -381,7 +383,7 @@ fn diagnostics_export_disabled_while_applying() {
     state.toggle_diagnostics();
     state.set_applying(true);
     let row = state.diagnostics_row(true).unwrap();
-    assert_eq!(row.export_label, Some("导出排查全量包"));
+    assert_eq!(row.export_label, Some("导出排查全量包".to_string()));
     assert!(!row.export_enabled);
     state.set_applying(false);
     assert!(state.diagnostics_row(true).unwrap().export_enabled);
@@ -415,4 +417,57 @@ fn parser_warning_renders_red_bar_first_only_when_supplied() {
     assert_eq!(empty[0].items, vec![String::new()]);
     // LAYOUT: 红条 padding 12.dp (:1434), 前景 token onErrorContainer。
     assert_eq!(LAYOUT.parser_warning_padding_dp, 12.0);
+}
+
+// fix(import): 文案改按当前语言解析后, 切英文时标题/指标卡标签/开关标题/
+// 确认按钮都不应再出现中文字符; 测试结束恢复原语言, 不泄漏到其它测试。
+#[test]
+fn english_locale_strips_chinese_from_title_cards_switches_and_confirm() {
+    fn has_chinese(text: &str) -> bool {
+        text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    }
+
+    let original_locale = current_ui_locale();
+    set_ui_locale("en");
+
+    assert!(
+        !has_chinese(&preview_title()),
+        "英文标题仍含中文: {}",
+        preview_title()
+    );
+
+    let conflicted = preview(
+        7,
+        vec![conflict("新课", "旧课", 2, 3)],
+        vec![],
+        vec![],
+        vec![],
+    );
+    let cards = preview_metrics(&conflicted);
+    assert_eq!(cards.len(), 3);
+    for card in &cards {
+        assert!(
+            !has_chinese(&card.label),
+            "英文指标卡标签仍含中文: {}",
+            card.label
+        );
+    }
+
+    let pinned = PreviewDialogState::new(7).pinned_actions(7);
+    assert_eq!(pinned.switches.len(), 2);
+    for switch in &pinned.switches {
+        assert!(
+            !has_chinese(&switch.title),
+            "英文开关标题仍含中文: {}",
+            switch.title
+        );
+    }
+
+    let confirm_label = sleepy_app::render::strings::resolve_string("import_confirm");
+    assert!(
+        !has_chinese(&confirm_label),
+        "英文确认按钮仍含中文: {confirm_label}"
+    );
+
+    set_ui_locale(&original_locale);
 }

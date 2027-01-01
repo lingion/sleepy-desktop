@@ -246,6 +246,11 @@ impl ImportEntryState {
         self.is_loading = loading;
     }
 
+    /// 绘制面只读态消费点(render-1: 解析中禁用粘贴框/按钮文案切换)。
+    pub fn is_loading(&self) -> bool {
+        self.is_loading
+    }
+
     /// acceptPreview (:203-214): 路由 + 状态副作用 (错误文案/勾选暂存/预览在场)。
     pub fn accept_preview(&mut self, course_count: usize, has_period_table: bool) -> PreviewRoute {
         let route = preview_route(self.ctx.adding_courses, course_count, has_period_table);
