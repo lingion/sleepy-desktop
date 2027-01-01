@@ -852,6 +852,7 @@ fn g11_128_glass_info_uses_primary_circle_and_exact_forty_four_hit_area() {
     use sleepy_app::render::import::show_supported_formats_card;
     use sleepy_app::screens::import::format_card::ImportFormat;
     let ctx = context();
+    ctx.all_styles_mut(|style| style.interaction.interact_radius = 0.0);
     let scheme = light_scheme();
     let mut paint = |ui: &mut egui::Ui| show_supported_formats_card(ui, &scheme, true);
     let output = warm(&ctx, &mut paint);
