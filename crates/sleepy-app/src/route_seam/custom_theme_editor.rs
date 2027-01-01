@@ -101,8 +101,14 @@ pub(crate) fn paint(
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
 ) {
-    if sleepy_app::render::subpage_shell::show_subpage_header(ui, scheme, style, title_key(app))
-        .clicked()
+    if sleepy_app::render::subpage_shell::show_subpage_header_material(
+        ui,
+        scheme,
+        style,
+        title_key(app),
+        app.glass_tier,
+    )
+    .clicked()
     {
         back(app);
         return;

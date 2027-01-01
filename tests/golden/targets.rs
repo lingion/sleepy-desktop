@@ -1232,7 +1232,7 @@ fn leak_id(id: String) -> &'static str {
 use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::wiring::{decide_shell_frame, ShellFrameDecision};
 use sleepy_app::render::conflict_paint::ConflictPaintConfig;
-use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
+use sleepy_app::render::nav::{cover_pane_corners, show_bottom_nav, show_rail, NavStyle};
 use sleepy_app::render::pages::{
     render_schedule_topbar, show_manage_tab_styled, show_schedule_page_dated, show_today_page,
     show_view_switcher, ScheduleCardStyle, ScheduleDateContext, SchedulePageEnv,
@@ -1714,12 +1714,69 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(ComponentFamily::AboutUpdateDialogAvailable)
             | Some(ComponentFamily::AboutUpdateDialogFailed)
     ) || target.period_route == Some(PeriodPageRoute::ShareSheet)
-        || target.header_variant == "float_lifted"
+        || matches!(
+            target.header_variant,
+            "float_lifted"
+                | "p07_history_keep"
+                | "p07_other_week"
+                | "p07_week_start"
+                | "p07_week_middle"
+                | "p07_week_end"
+                | "p07_switch_middle"
+                | "p07_week_held"
+                | "p07_action_held"
+                | "p07_manage_held"
+                | "p07_subpage_scrolled"
+                | "p07_subpage_color_middle"
+                | "p07_course_new"
+                | "p07_course_edit"
+                | "p07_course_quick"
+                | "p07_tab_start"
+                | "p07_tab_middle"
+                | "p07_tab_end"
+                | "p07_push_start"
+                | "p07_push_middle"
+                | "p07_push_end"
+                | "p07_pop_start"
+                | "p07_pop_middle"
+                | "p07_pop_end"
+        )
     {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
-        final_input.time = Some(1.0);
-        warmup_textures_delta = Some(ctx.run_ui(warmup_input, paint).textures_delta);
+        final_input.time = Some(if target.header_variant == "p07_pop_start" {
+            3.0
+        } else if target.header_variant == "p07_pop_middle" {
+            3.04
+        } else if target.header_variant == "p07_pop_end" {
+            4.0
+        } else if matches!(target.header_variant, "p07_tab_middle" | "p07_push_middle") {
+            1.04
+        } else if matches!(target.header_variant, "p07_tab_end" | "p07_push_end") {
+            2.0
+        } else if target.header_variant == "p07_switch_middle" {
+            0.04
+        } else if target.header_variant == "p07_subpage_color_middle" {
+            0.06
+        } else {
+            1.0
+        });
+        let warmup = ctx.run_ui(warmup_input, paint);
+        if target.header_variant == "p07_manage_held" {
+            let label = sleepy_app::render::strings::resolve_string("manage_view_all_tables");
+            let pos = warmup
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect("P07 manage fixture paints its actual label");
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("p07-golden-press"), pos));
+        }
+        warmup_textures_delta = Some(warmup.textures_delta);
     } else if target.header_variant == "scroll_bottom" {
         // 提醒页首帧测量实际滚动范围，正式帧读取偏移。两帧共用字体图集。
         warmup_textures_delta = Some(ctx.run_ui(make_input(), paint).textures_delta);
@@ -1738,6 +1795,97 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             ctx.run_ui(settled_input, paint).textures_delta,
         ));
         final_input.time = Some(2.0);
+    }
+    if target.header_variant == "p07_switch_middle" {
+        let mut input = make_input();
+        input.time = Some(0.01);
+        let delta = ctx.run_ui(input, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
+    }
+    if matches!(
+        target.header_variant,
+        "p07_tab_start"
+            | "p07_tab_middle"
+            | "p07_tab_end"
+            | "p07_push_start"
+            | "p07_push_middle"
+            | "p07_push_end"
+            | "p07_pop_start"
+            | "p07_pop_middle"
+            | "p07_pop_end"
+    ) {
+        // The old tab is laid out at rest before changing the target at t=1.
+        // Keep every warm-up atlas delta, including the incoming title's glyphs.
+        for time in [0.5, 1.0] {
+            let mut input = make_input();
+            input.time = Some(time);
+            let delta = ctx.run_ui(input, paint).textures_delta;
+            warmup_textures_delta = Some(merge_frame_textures(
+                warmup_textures_delta.unwrap_or_default(),
+                delta,
+            ));
+        }
+        if target.header_variant.starts_with("p07_pop_") {
+            for time in [2.0, 3.0] {
+                let mut input = make_input();
+                input.time = Some(time);
+                let delta = ctx.run_ui(input, paint).textures_delta;
+                warmup_textures_delta = Some(merge_frame_textures(
+                    warmup_textures_delta.unwrap_or_default(),
+                    delta,
+                ));
+            }
+        }
+    }
+    if matches!(
+        target.header_variant,
+        "p07_week_held" | "p07_action_held" | "p07_manage_held"
+    ) {
+        let pos = ctx
+            .data_mut(|d| d.get_temp::<egui::Pos2>(egui::Id::unique("p07-golden-press")))
+            .expect("P07 fixture must capture its live response");
+        let mut down = make_input();
+        down.time = Some(1.01);
+        down.events = vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+        ];
+        let delta = ctx.run_ui(down, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
+        final_input.time = Some(1.5);
+    }
+    if matches!(
+        target.header_variant,
+        "p07_subpage_scrolled" | "p07_subpage_color_middle"
+    ) {
+        let mut scroll = make_input();
+        scroll.time = Some(0.01);
+        scroll.events = vec![
+            egui::Event::PointerMoved(egui::pos2(w * 0.5, 240.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -180.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: Default::default(),
+            },
+        ];
+        let delta = ctx.run_ui(scroll, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -1832,6 +1980,146 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    if header_variant.starts_with("p07_push_") || header_variant.starts_with("p07_pop_") {
+        use sleepy_app::render::subpage_shell::{show_pinned_subpage, show_subpage_transition};
+        let time = ui.input(|i| i.time);
+        let target = if time < 1.0 || (header_variant.starts_with("p07_pop_") && time >= 3.0) {
+            0
+        } else {
+            1
+        };
+        let glass = ui_style == UiStyle::LiquidGlass;
+        show_subpage_transition(
+            ui,
+            egui::Id::unique("p07-route-scene"),
+            egui::Id::unique(target),
+            scheme.background,
+            |ui| {
+                show_pinned_subpage(
+                    ui,
+                    scheme,
+                    sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(
+                        glass, glass,
+                    ),
+                    if target == 0 {
+                        "create_course"
+                    } else {
+                        "edit_course"
+                    },
+                    glass.then_some(PipelineTier::Full),
+                    egui::Id::unique(("p07-route-body", target)),
+                    |ui| {
+                        for _ in 0..3 {
+                            ui.label(sleepy_app::render::strings::resolve_string(
+                                "course_field_name",
+                            ));
+                            ui.add_space(24.0);
+                            ui.label(sleepy_app::render::strings::resolve_string(
+                                "course_teacher",
+                            ));
+                            ui.add_space(24.0);
+                        }
+                    },
+                );
+            },
+        );
+        return;
+    }
+    if matches!(
+        header_variant,
+        "p07_tab_start" | "p07_tab_middle" | "p07_tab_end"
+    ) {
+        use sleepy_app::render::subpage_shell::{show_pinned_subpage, show_tab_content};
+        let glass = ui_style == UiStyle::LiquidGlass;
+        let selected = if ui.input(|i| i.time) < 1.0 { 0 } else { 1 };
+        show_tab_content(
+            ui,
+            egui::Id::unique("p07-tab-scene"),
+            egui::Id::unique(selected),
+            scheme.background,
+            |ui| {
+                show_pinned_subpage(
+                    ui,
+                    scheme,
+                    sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(
+                        glass, glass,
+                    ),
+                    if selected == 0 {
+                        "create_course"
+                    } else {
+                        "edit_course"
+                    },
+                    glass.then_some(PipelineTier::Full),
+                    egui::Id::unique(("p07-tab-body", selected)),
+                    |ui| {
+                        ui.label(sleepy_app::render::strings::resolve_string(
+                            "course_field_name",
+                        ));
+                        ui.add_space(32.0);
+                        ui.label(sleepy_app::render::strings::resolve_string(
+                            "course_teacher",
+                        ));
+                    },
+                );
+            },
+        );
+        return;
+    }
+    if matches!(
+        header_variant,
+        "p07_course_new" | "p07_course_edit" | "p07_course_quick"
+    ) {
+        let glass = ui_style == UiStyle::LiquidGlass;
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, scheme.background);
+        sleepy_app::render::subpage_shell::show_course_editor_scaffold(
+            ui,
+            scheme,
+            sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(glass, glass),
+            glass.then_some(PipelineTier::Full),
+            header_variant != "p07_course_quick",
+            header_variant == "p07_course_edit",
+            |ui| {
+                ui.label(sleepy_app::render::strings::resolve_string(
+                    "course_field_name",
+                ));
+            },
+        );
+        return;
+    }
+    if matches!(
+        header_variant,
+        "p07_subpage_scrolled" | "p07_subpage_color_middle"
+    ) {
+        use sleepy_app::render::subpage_shell::show_pinned_subpage;
+        use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+        let glass = ui_style == UiStyle::LiquidGlass;
+        let id = egui::Id::unique("p07-subpage-scene");
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, scheme.background);
+        show_pinned_subpage(
+            ui,
+            scheme,
+            SettingsStyle::resolve(glass, glass),
+            "create_course",
+            glass.then_some(PipelineTier::Full),
+            id,
+            |ui| {
+                for _ in 0..20 {
+                    ui.label(sleepy_app::render::strings::resolve_string(
+                        "course_field_name",
+                    ));
+                    ui.add_space(56.0);
+                }
+            },
+        );
+        return;
+    }
+    let tab = if header_variant == "p07_manage_held" {
+        GoldenTab::Manage
+    } else {
+        tab
+    };
     let mut session = TabSessionState::new("cards");
     session.select(tab.to_shell());
     // core UiStyle → shell 接缝枚举 (prefs_bridge::to_shell_ui_style 单点)。
@@ -1910,6 +2198,8 @@ fn paint_shell_frame(
             true,
             header_variant,
         );
+        cover_pane_corners(ui.painter(), left, scheme.background);
+        cover_pane_corners(ui.painter(), right, scheme.background);
     } else {
         let full = ui.max_rect();
         let bar_height = match nav_form {
@@ -2142,11 +2432,12 @@ fn paint_component_frame(
         ui.set_clip_rect(area);
         match component {
             ComponentFamily::SchoolSelectCityList | ComponentFamily::SchoolSelectSearchResults => {
-                let _ = sleepy_app::render::subpage_shell::show_subpage_header(
+                let _ = sleepy_app::render::subpage_shell::show_subpage_header_material(
                     ui,
                     scheme,
                     style,
                     &sleepy_app::render::strings::resolve_string("select_school"),
+                    Some(PipelineTier::Full),
                 );
                 let (mut state, schools) = school_select_fixture(
                     component == ComponentFamily::SchoolSelectSearchResults,
@@ -2322,6 +2613,7 @@ fn paint_component_frame(
                     scheme,
                     style,
                     "theme_appearance",
+                    glass.then_some(PipelineTier::Full),
                 );
             }
             ComponentFamily::JwImportCaptureBarIdle => {
@@ -3866,9 +4158,9 @@ fn paint_schedule_pane(
         let _clicks = render_schedule_topbar(
             ui,
             scheme,
-            false,
-            false,
-            false,
+            header_variant == "p07_history_keep",
+            header_variant == "p07_history_keep",
+            header_variant == "p07_history_keep",
             week,
             week,
             &week_label,
@@ -3878,95 +4170,129 @@ fn paint_schedule_pane(
             glass_tier,
         );
         let optical = ui_style == UiStyle::LiquidGlass;
-        let _ = show_view_switcher(ui, scheme, tb::ViewMode::Cards, optical);
-        // 日头日期/isToday 锚日上下文与真实应用同源(main.rs paint_schedule 装配处):
-        // 种子课表 start_date、当前周与固定墙钟 today。
-        let date_ctx = ScheduleDateContext {
-            start_date: golden_table().start_date,
-            current_week: week,
-            today: golden_date(),
-        };
-        // 固定默认配置(不走偏好/会话, 基线截图目标恒定): rail 样式 + core 出厂
-        // 收窄量(sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT), 会话态与
-        // 默认置顶表均空。
-        let conflict_cfg = ConflictPaintConfig {
-            style: "rail".to_string(),
-            stack_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
-            rail_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
-            fold_size: sleepy_core::prefs::keys::CONFLICT_FOLD_SIZE_DEFAULT,
-            session: ScheduleOverrideSession::default(),
-            default_top: std::collections::HashMap::new(),
-        };
-        let float_capture = (header_variant == "float_lifted")
-            .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
-        let grid = show_schedule_page_dated(
-            ui,
-            scheme,
-            &courses,
-            Some(sleepy_core::time_table::DEFAULT_TIME_JSON),
-            &visible_days,
-            &env,
-            &style,
-            &[],
-            dark,
-            Some(&date_ctx),
-            Some(&conflict_cfg),
-            |c| colors.get(&c.id).copied().unwrap_or(neutral),
-        );
-        if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
-            let Some((course, rect)) = snapshot.cards.first() else {
-                return;
+        if matches!(header_variant, "p07_week_held" | "p07_action_held") {
+            let tag = if header_variant == "p07_week_held" {
+                "schedule_week_label"
+            } else {
+                "schedule_add_course"
             };
-            use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
-            let mut state = CourseFloatState::default();
-            state.lift(
-                course.clone(),
-                FloatLift {
-                    day: course.day,
-                    week,
-                    start_node: course.start_node,
-                    end_node: course.start_node + course.step.max(1) - 1,
-                    x: rect.min.x,
-                    y: rect.min.y,
-                    width: rect.width(),
-                    height: rect.height(),
-                    is_grey: false,
-                },
-            );
-            let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
-            effect.set_gpu_limit(Some(8192));
-            effect.frame(&state, Some(golden_table().id), week, 0.0);
-            let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
-            capture.paint(ui, frame, scheme);
-            let mut paint_state = state.clone();
-            paint_state.x += snapshot.origin.x;
-            paint_state.y += snapshot.origin.y;
-            sleepy_app::render::float_host::paint_float_card(
+            if let Some(response) = ui.ctx().read_response(ui.scope_id().with(tag)) {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(egui::Id::unique("p07-golden-press"), response.rect.center())
+                });
+            }
+        }
+        let selected = if header_variant == "p07_switch_middle" && ui.input(|i| i.time) > 0.0 {
+            tb::ViewMode::Full
+        } else {
+            tb::ViewMode::Cards
+        };
+        let _ = show_view_switcher(ui, scheme, selected, optical);
+        let mut pager = sleepy_app::render::pages::WeekPager::new(week);
+        let elapsed = match header_variant {
+            "p07_week_start" => Some(0.0),
+            "p07_week_middle" => Some(0.15),
+            "p07_week_end" => Some(0.3),
+            _ => None,
+        };
+        if let Some(elapsed) = elapsed {
+            pager.request(week + 1, 20, ui.input(|i| i.time) - elapsed);
+        }
+        sleepy_app::render::pages::show_week_pager(ui, &mut pager, 20, false, |ui, week, _| {
+            // 日头日期/isToday 锚日上下文与真实应用同源(main.rs paint_schedule 装配处):
+            // 种子课表 start_date、当前周与固定墙钟 today。
+            let date_ctx = ScheduleDateContext {
+                start_date: golden_table().start_date,
+                current_week: week,
+                today: golden_date(),
+            };
+            // 固定默认配置(不走偏好/会话, 基线截图目标恒定): rail 样式 + core 出厂
+            // 收窄量(sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT), 会话态与
+            // 默认置顶表均空。
+            let conflict_cfg = ConflictPaintConfig {
+                style: "rail".to_string(),
+                stack_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
+                rail_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
+                fold_size: sleepy_core::prefs::keys::CONFLICT_FOLD_SIZE_DEFAULT,
+                session: ScheduleOverrideSession::default(),
+                default_top: std::collections::HashMap::new(),
+            };
+            let float_capture = matches!(header_variant, "float_lifted" | "p07_other_week")
+                .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
+            let grid = show_schedule_page_dated(
                 ui,
-                &paint_state,
-                &env,
                 scheme,
+                &courses,
+                Some(sleepy_core::time_table::DEFAULT_TIME_JSON),
+                &visible_days,
+                &env,
                 &style,
+                &[],
                 dark,
+                Some(&date_ctx),
+                Some(&conflict_cfg),
                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
             );
-            let appearance = sleepy_app::render::float_host::FloatActionAppearance {
-                theme: sleepy_app::theme::mode::ThemeResolution {
-                    scheme: *scheme,
+            if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
+                let Some((course, rect)) = snapshot.cards.first() else {
+                    return;
+                };
+                use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
+                let mut state = CourseFloatState::default();
+                state.lift(
+                    course.clone(),
+                    FloatLift {
+                        day: course.day,
+                        week,
+                        start_node: course.start_node,
+                        end_node: course.start_node + course.step.max(1) - 1,
+                        x: rect.min.x,
+                        y: rect.min.y,
+                        width: rect.width(),
+                        height: rect.height(),
+                        is_grey: false,
+                    },
+                );
+                let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
+                if header_variant == "p07_other_week" {
+                    state.sync_settled_week(week + 1, Some(week + 1));
+                    assert!(!state.active());
+                    return;
+                }
+                effect.set_gpu_limit(Some(8192));
+                effect.frame(&state, Some(golden_table().id), week, 0.0);
+                let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
+                capture.paint(ui, frame, scheme);
+                let mut paint_state = state.clone();
+                paint_state.x += snapshot.origin.x;
+                paint_state.y += snapshot.origin.y;
+                sleepy_app::render::float_host::paint_float_card(
+                    ui,
+                    &paint_state,
+                    &env,
+                    scheme,
+                    &style,
                     dark,
-                    ui_style,
-                },
-                tier: Some(PipelineTier::Full),
-                scale: 1.0,
-            };
-            let _ = sleepy_app::render::float_host::show_float_actions_with_material(
-                ui,
-                &mut state,
-                snapshot.origin,
-                false,
-                &appearance,
-            );
-        }
+                    |c| colors.get(&c.id).copied().unwrap_or(neutral),
+                );
+                let appearance = sleepy_app::render::float_host::FloatActionAppearance {
+                    theme: sleepy_app::theme::mode::ThemeResolution {
+                        scheme: *scheme,
+                        dark,
+                        ui_style,
+                    },
+                    tier: Some(PipelineTier::Full),
+                    scale: 1.0,
+                };
+                let _ = sleepy_app::render::float_host::show_float_actions_with_material(
+                    ui,
+                    &mut state,
+                    snapshot.origin,
+                    false,
+                    &appearance,
+                );
+            }
+        });
     });
 }
 

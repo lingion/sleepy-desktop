@@ -367,8 +367,8 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
-/// 按安卓 `ui.graphics.lerp(start, stop, fraction)` 同义插值(在 Oklab 空间,
-/// alpha 在预乘后的分量里线性插值), 结果取 8bit 分量。
+/// 与安卓 `animateColorAsState` 同义: 未预乘颜色转 Oklab 后, alpha 与 L/a/b 各自线性插值,
+/// 结果取 8bit 分量。从全透明(按黑色算)出发时中途会偏暗, 这是安卓原有效果。
 pub fn lerp_color(start: Color32, stop: Color32, fraction: f32) -> Color32 {
     let t = fraction.clamp(0.0, 1.0);
     if t <= 0.0 {
@@ -382,27 +382,19 @@ pub fn lerp_color(start: Color32, stop: Color32, fraction: f32) -> Color32 {
     if alpha <= 0.0 {
         return Color32::TRANSPARENT;
     }
-    // 预乘分量做 Oklab, 再按目标 alpha 还原。
-    let to_premul = |c: Color32, a: f32| -> (f32, f32, f32) {
-        (
-            srgb_to_linear(c.r() as f32 / 255.0) * a,
-            srgb_to_linear(c.g() as f32 / 255.0) * a,
-            srgb_to_linear(c.b() as f32 / 255.0) * a,
+    let to_oklab = |c: Color32| {
+        let [r, g, b, _] = c.to_srgba_unmultiplied();
+        linear_to_oklab(
+            srgb_to_linear(r as f32 / 255.0),
+            srgb_to_linear(g as f32 / 255.0),
+            srgb_to_linear(b as f32 / 255.0),
         )
     };
-    let (sr, sg, sb) = to_premul(start, sa);
-    let (er, eg, eb) = to_premul(stop, ea);
-    let (l0, a0, b0) = linear_to_oklab(sr, sg, sb);
-    let (l1, a1, b1) = linear_to_oklab(er, eg, eb);
+    let (l0, a0, b0) = to_oklab(start);
+    let (l1, a1, b1) = to_oklab(stop);
     let (r, g, b) = oklab_to_linear(l0 + (l1 - l0) * t, a0 + (a1 - a0) * t, b0 + (b1 - b0) * t);
     let to_u8 = |c: f32| (linear_to_srgb(c.clamp(0.0, 1.0)) * 255.0).round() as u8;
-    let unpremul = |c: f32| c / alpha;
-    Color32::from_rgba_unmultiplied(
-        to_u8(unpremul(r)),
-        to_u8(unpremul(g)),
-        to_u8(unpremul(b)),
-        (alpha * 255.0).round() as u8,
-    )
+    Color32::from_rgba_unmultiplied(to_u8(r), to_u8(g), to_u8(b), (alpha * 255.0).round() as u8)
 }
 
 /// 一段文字相对滑块矩形的横向重叠比例(0..1), 用于无字符矩形时的整段兜底切色。
@@ -995,6 +987,32 @@ mod tests {
             "alpha 约半, 实测 {}",
             mid.a()
         );
+    }
+
+    #[test]
+    fn lerp_color_translucent_matches_android_and_is_continuous() {
+        let stop = Color32::from_rgba_unmultiplied(243, 237, 247, 166);
+        let mid = lerp_color(Color32::TRANSPARENT, stop, 0.5);
+        let [r, g, b, a] = mid.to_srgba_unmultiplied();
+        assert!((a as i32 - 83).abs() <= 1, "alpha 约 83, 实测 {a}");
+        for (name, got, want) in [("r", r, 94), ("g", g, 92), ("b", b, 96)] {
+            assert!(
+                (got as i32 - want).abs() <= 4,
+                "{name} 约 {want}, 实测 {got}"
+            );
+        }
+        let near = lerp_color(Color32::TRANSPARENT, stop, 0.999);
+        for (name, got, want) in [
+            ("r", near.r(), stop.r()),
+            ("g", near.g(), stop.g()),
+            ("b", near.b(), stop.b()),
+            ("a", near.a(), stop.a()),
+        ] {
+            assert!(
+                (got as i32 - want as i32).abs() <= 2,
+                "接近终点 {name} 应约 {want}, 实测 {got}"
+            );
+        }
     }
 
     // ---- 逐字符覆盖率 (SegmentedSwitcher.kt:539-569) ----

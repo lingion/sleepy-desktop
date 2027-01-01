@@ -1617,7 +1617,7 @@ fn manage_current_table_card(
     let view_all = ui
         .painter()
         .layout_job(egui::text::LayoutJob::single_section(
-            MANAGE_VIEW_ALL.to_owned(),
+            resolve_string("manage_view_all_tables"),
             token_format(TypeToken::LabelMedium, scheme.on_surface_variant, false),
         ));
     let button_size = egui::vec2(
@@ -1689,10 +1689,22 @@ fn manage_current_table_card(
                 );
                 let button =
                     Rect::from_min_size(egui::pos2(slot.left(), slot.top() + top_pad), button_size);
-                if ui
-                    .interact(button, ui.scope_id().with("view_all"), Sense::click())
-                    .clicked()
-                {
+                let response = ui.interact(button, ui.scope_id().with("view_all"), Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        resolve_string("manage_view_all_tables"),
+                    )
+                });
+                if response.is_pointer_button_down_on() {
+                    ui.painter().rect_filled(
+                        button,
+                        button.height() * 0.5,
+                        crate::render::theme::with_alpha(scheme.primary, 0.1),
+                    );
+                }
+                if response.clicked() {
                     action = Some(ManageTabAction::AllTables);
                 }
                 ui.painter().galley(
@@ -1842,7 +1854,7 @@ pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::
 /// - 玻璃(glassActive = UiStyle.LiquidGlass && glassHost): 轨 surfaceContainerHigh
 ///   胶囊(50%), horizontalInset 0 / verticalInset 2, thumb 胶囊内缩 lensInset 2,
 ///   visualHeight >= 32, occupiedHeight 光学档 32(ScheduleScreen.kt:344)。
-///   玻璃 lens 折射/拖拽动效为平台面(既有玻璃档折算先例), 本结构层锁轨道/thumb/字色。
+///   玻璃滑动镜片、手势和逐字覆盖与经典弹簧共用此入口。
 ///   返回被点选的视图(宿主只改会话态)。
 pub fn show_view_switcher(
     ui: &mut Ui,
@@ -1850,7 +1862,34 @@ pub fn show_view_switcher(
     selected: crate::screens::schedule::topbar::ViewMode,
     optical: bool,
 ) -> Option<crate::screens::schedule::topbar::ViewMode> {
+    show_view_switcher_material(
+        ui,
+        scheme,
+        selected,
+        optical,
+        optical.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    )
+}
+
+#[derive(Clone)]
+struct ScheduleSegmentMotion {
+    thumb: sleepy_glass::physics::SpringState,
+    observed: usize,
+    requested: usize,
+    last_time: f64,
+}
+
+pub fn show_view_switcher_material(
+    ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    selected: crate::screens::schedule::topbar::ViewMode,
+    optical: bool,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+) -> Option<crate::screens::schedule::topbar::ViewMode> {
+    use crate::render::segmented as segment;
     use crate::screens::schedule::topbar::ViewMode;
+    let saved_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let options = [
         (ViewMode::Full, "view_full"),
         (ViewMode::Cards, "view_cards"),
@@ -1861,6 +1900,34 @@ pub fn show_view_switcher(
         .unwrap_or(0);
     let v_pad = if optical { 4.0 } else { 8.0 };
     let seat_h = if optical { 32.0 } else { 44.0 };
+    let now = ui.input(|i| i.time);
+    let motion_id = ui.scope_id().with("schedule-view-motion");
+    let mut motion = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<ScheduleSegmentMotion>(motion_id))
+        .unwrap_or_else(|| ScheduleSegmentMotion {
+            thumb: sleepy_glass::physics::SpringState::new(selected_index as f32),
+            observed: selected_index,
+            requested: selected_index,
+            last_time: now,
+        });
+    if motion.observed != selected_index {
+        motion.observed = selected_index;
+        motion.requested = selected_index;
+    }
+    let dt = (now - motion.last_time).max(0.0);
+    motion.last_time = now;
+    let spring = if optical {
+        segment::glass_thumb_spring()
+    } else {
+        segment::sleepy_thumb_spring()
+    };
+    // Advance the old target before retargeting. The new spring starts exactly
+    // at this frame's timestamp, not one previous frame delta earlier.
+    motion.thumb.tick_delta(dt);
+    if motion.thumb.target != selected_index as f32 {
+        motion.thumb.spring_to(selected_index as f32, spring);
+    }
     let mut picked = None;
     egui::Frame::new()
         .inner_margin(egui::Margin {
@@ -1888,9 +1955,34 @@ pub fn show_view_switcher(
             );
             let count = options.len() as f32;
             let pitch = inner.width() / count;
+            let track_response = ui.interact(
+                track_rect,
+                motion_id.with("schedule-view-track"),
+                if optical {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::hover()
+                },
+            );
+            if optical && (track_response.is_pointer_button_down_on() || track_response.clicked()) {
+                if let Some(pos) = track_response.interact_pointer_pos() {
+                    let index = ((pos.x - inner.left()) / pitch.max(1.0))
+                        .floor()
+                        .clamp(0.0, count - 1.0) as usize;
+                    if index != motion.requested {
+                        motion.requested = index;
+                        picked = Some(options[index].0);
+                    }
+                    if track_response.dragged() {
+                        motion.thumb.jump_to(
+                            ((pos.x - inner.left()) / pitch.max(1.0) - 0.5).clamp(0.0, count - 1.0),
+                        );
+                    }
+                }
+            }
             let lens_inset = if optical { 2.0 } else { 0.0 };
             let thumb_w = (pitch - lens_inset * 2.0).max(0.0);
-            let thumb_x = inner.min.x + selected_index as f32 * pitch + (pitch - thumb_w) / 2.0;
+            let thumb_x = inner.min.x + motion.thumb.value * pitch + (pitch - thumb_w) / 2.0;
             let thumb_rect = Rect::from_min_size(
                 egui::pos2(thumb_x, inner.min.y),
                 Vec2::new(thumb_w, inner.height()),
@@ -1900,8 +1992,39 @@ pub fn show_view_switcher(
             } else {
                 12
             };
+            let lens_scene = (optical
+                && (track_response.is_pointer_button_down_on() || motion.thumb.is_running))
+                .then(|| {
+                    crate::glass_host::dock_frame::scene_capture_shapes(
+                        ui.ctx(),
+                        &[ui.layer_id()],
+                        thumb_rect.min,
+                    )
+                });
             ui.painter()
                 .rect_filled(thumb_rect, thumb_r, scheme.secondary_container);
+            if optical && (track_response.is_pointer_button_down_on() || motion.thumb.is_running) {
+                let theme = crate::theme::mode::ThemeResolution {
+                    scheme: *scheme,
+                    dark: ui.visuals().dark_mode,
+                    ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                };
+                if let Some(executor) =
+                    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+                        ui.ctx().clone(),
+                        thumb_rect,
+                        &theme,
+                        tier,
+                        crate::glass_host::component::Backdrop::Host,
+                        sleepy_glass::control::Component::Slider { lift: 1.0 },
+                        [thumb_rect.height() / 2.0; 4],
+                        true,
+                        lens_scene.unwrap_or_default(),
+                    )
+                {
+                    ui.painter().add(executor.into_shape());
+                }
+            }
             for (index, (mode, key)) in options.iter().enumerate() {
                 let seg_rect = Rect::from_min_size(
                     egui::pos2(inner.min.x + index as f32 * pitch, inner.min.y),
@@ -1909,39 +2032,65 @@ pub fn show_view_switcher(
                 );
                 let response = ui.interact(
                     seg_rect,
-                    ui.scope_id().with(("view_segment", index)),
-                    Sense::click(),
+                    motion_id.with(("view_segment", index)),
+                    if optical {
+                        Sense::hover()
+                    } else {
+                        Sense::click()
+                    },
                 );
-                if response.clicked() && index != selected_index {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::RadioButton, true, resolve_string(key))
+                });
+                if response.clicked() && index != motion.requested {
+                    motion.requested = index;
                     picked = Some(*mode);
                 }
                 let is_selected = index == selected_index;
                 let mut format = crate::theme::type_scale::text_format(
                     crate::theme::type_scale::TypeToken::LabelLarge,
                 );
-                format.font_id.family = if is_selected {
-                    crate::theme::fonts::bold_family()
-                } else {
-                    crate::theme::fonts::medium_family()
-                };
+                // The embedded desktop font set has Medium and Bold, no 600 face.
+                format.font_id.family = crate::theme::fonts::medium_family();
                 format.color = if is_selected {
                     scheme.on_secondary_container
                 } else {
                     scheme.on_surface_variant
                 };
+                let text = resolve_string(key);
                 let galley = ui
                     .painter()
                     .layout_job(egui::text::LayoutJob::single_section(
-                        resolve_string(key),
-                        format,
+                        text.clone(),
+                        format.clone(),
                     ));
                 let text_pos = egui::pos2(
                     seg_rect.center().x - galley.size().x / 2.0,
                     seg_rect.center().y - galley.size().y / 2.0,
                 );
+                let colors = segment::segment_char_colors(
+                    &text,
+                    text_pos.x,
+                    &segment::char_rects_of(&galley),
+                    thumb_rect,
+                    is_selected,
+                    &segment::SegmentColors::from_scheme(scheme),
+                );
+                let mut job = egui::text::LayoutJob::default();
+                for (ch, color) in text.chars().zip(colors) {
+                    let mut character = format.clone();
+                    character.color = color;
+                    job.append(&ch.to_string(), 0.0, character);
+                }
+                let galley = ui.painter().layout_job(job);
                 ui.painter().galley(text_pos, galley, Color32::TRANSPARENT);
             }
         });
+    if motion.thumb.is_running {
+        ui.ctx().request_repaint();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(motion_id, motion));
+    ui.spacing_mut().item_spacing.y = saved_spacing_y;
     picked
 }
 
@@ -2882,6 +3031,188 @@ pub struct ScheduleTopbarClicks {
     pub label: bool,
 }
 
+/// ScheduleWeekPager.kt:16 uses tween(300), whose default is FastOutSlowIn.
+pub const WEEK_PAGE_SECONDS: f64 = 0.300;
+
+/// Evaluate Compose's default cubic Bézier (0.4, 0, 0.2, 1).
+pub fn week_page_fraction(fraction: f32) -> f32 {
+    let x = fraction.clamp(0.0, 1.0);
+    if x == 0.0 || x == 1.0 {
+        return x;
+    }
+    let mut lo = 0.0;
+    let mut hi = 1.0;
+    for _ in 0..24 {
+        let t = (lo + hi) * 0.5;
+        let bx = 3.0 * (1.0 - t) * (1.0 - t) * t * 0.4 + 3.0 * (1.0 - t) * t * t * 0.2 + t * t * t;
+        if bx < x {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    let t = (lo + hi) * 0.5;
+    3.0 * (1.0 - t) * t * t + t * t * t
+}
+
+/// The selected target can change repeatedly; dependent models use settled_week.
+#[derive(Debug, Clone)]
+pub struct WeekPager {
+    pub settled_week: i32,
+    pub target_week: i32,
+    pub position: f32,
+    from: f32,
+    started_at: Option<f64>,
+    drag_anchor: Option<(f32, f32)>,
+    drag_rejected: bool,
+}
+
+impl WeekPager {
+    pub fn new(week: i32) -> Self {
+        Self {
+            settled_week: week,
+            target_week: week,
+            position: week as f32,
+            from: week as f32,
+            started_at: None,
+            drag_anchor: None,
+            drag_rejected: false,
+        }
+    }
+
+    pub fn settled(&self) -> Option<i32> {
+        (self.started_at.is_none() && self.drag_anchor.is_none()).then_some(self.settled_week)
+    }
+
+    pub fn advance(&mut self, now: f64) {
+        let Some(start) = self.started_at else {
+            return;
+        };
+        let elapsed = (now - start).max(0.0);
+        if elapsed + 1e-9 >= WEEK_PAGE_SECONDS {
+            self.position = self.target_week as f32;
+            self.settled_week = self.target_week;
+            self.started_at = None;
+        } else {
+            let t = week_page_fraction((elapsed / WEEK_PAGE_SECONDS) as f32);
+            self.position = self.from + (self.target_week as f32 - self.from) * t;
+        }
+    }
+
+    pub fn request(&mut self, week: i32, max_week: i32, now: f64) -> bool {
+        if !(1..=max_week).contains(&week) {
+            return false;
+        }
+        self.advance(now);
+        if self.target_week == week && self.started_at.is_some() {
+            return false;
+        }
+        self.drag_anchor = None;
+        self.target_week = week;
+        self.from = self.position;
+        self.started_at = (self.position != week as f32).then_some(now);
+        if self.started_at.is_none() {
+            self.settled_week = week;
+        }
+        true
+    }
+
+    pub fn begin_drag(&mut self, pointer_x: f32, now: f64) {
+        self.advance(now);
+        self.started_at = None;
+        self.drag_anchor = Some((pointer_x, self.position));
+    }
+
+    pub fn drag_to(&mut self, pointer_x: f32, width: f32, max_week: i32) {
+        if let Some((anchor, page)) = self.drag_anchor {
+            self.position =
+                (page + (anchor - pointer_x) / width.max(1.0)).clamp(1.0, max_week.max(1) as f32);
+        }
+    }
+
+    pub fn end_drag(&mut self, max_week: i32, now: f64) {
+        self.drag_anchor = None;
+        self.request(self.position.round() as i32, max_week, now);
+    }
+}
+
+/// Live pages and screenshot scenes share the same moving page painter.
+/// Only a resting page accepts content input; horizontal swipes can interrupt motion.
+pub fn show_week_pager(
+    ui: &mut Ui,
+    pager: &mut WeekPager,
+    max_week: i32,
+    can_swipe: bool,
+    mut content: impl FnMut(&mut Ui, i32, bool),
+) {
+    let now = ui.input(|i| i.time);
+    pager.advance(now);
+    let viewport = ui.available_rect_before_wrap();
+    let response = ui.interact(
+        viewport,
+        ui.scope_id().with("week-pager"),
+        if can_swipe {
+            Sense::drag()
+        } else {
+            Sense::hover()
+        },
+    );
+    if can_swipe {
+        if response.dragged() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                if pager.drag_anchor.is_none() && !pager.drag_rejected {
+                    if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
+                        let delta = pos - origin;
+                        if delta.length() >= 6.0 {
+                            if delta.x.abs() > delta.y.abs() {
+                                pager.begin_drag(origin.x, now);
+                            } else {
+                                pager.drag_rejected = true;
+                            }
+                        }
+                    }
+                }
+                pager.drag_to(pos.x, viewport.width(), max_week);
+            }
+        }
+        if pager.drag_anchor.is_some()
+            && (response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()))
+        {
+            pager.end_drag(max_week, now);
+        }
+    }
+    if !can_swipe || !ui.input(|i| i.pointer.primary_down()) {
+        pager.drag_rejected = false;
+    }
+    let interactive = pager.settled().is_some();
+    if !interactive {
+        ui.ctx().request_repaint();
+    }
+    let first = (pager.position.floor() as i32).clamp(1, max_week.max(1));
+    let last = (pager.position.ceil() as i32).clamp(1, max_week.max(1));
+    for week in first..=last {
+        let offset = egui::vec2((week as f32 - pager.position) * viewport.width(), 0.0);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(("week-page", week))
+                .max_rect(viewport),
+            |ui| {
+                ui.with_visual_transform(
+                    egui::emath::TSTransform::from_translation(offset),
+                    |ui| {
+                        ui.set_clip_rect(viewport.translate(-offset));
+                        if !interactive {
+                            crate::render::subpage_shell::freeze_page_input(ui);
+                        }
+                        content(ui, week, interactive);
+                    },
+                );
+            },
+        );
+    }
+    ui.allocate_rect(viewport, Sense::hover());
+}
+
 /// 课表顶栏(ScheduleScreen.kt:269-333 三槽 TopBar)绘制与命中判定核心体,
 /// 从 ShellApp::paint_schedule_topbar 抽出的纯绘制面: 只读输入 + egui 交互,
 /// 不碰 self/repo/pipeline — 真实应用与金像截图 harness 共用同一份画法
@@ -2905,6 +3236,9 @@ pub fn render_schedule_topbar(
     glass_tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
 ) -> ScheduleTopbarClicks {
     use crate::screens::schedule::topbar as tb;
+    // 安卓此处是无间距的纵向排列，顶栏与切换条自身不追加控件间距，返回前恢复，不影响后面的内容。
+    let saved_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let week_label = week_label.to_string();
     let number_label = number_label.to_string();
     let week_description = week_description.to_string();
@@ -2991,6 +3325,9 @@ pub fn render_schedule_topbar(
     let bar_rect = ui.available_rect_before_wrap();
     let bar_rect = egui::Rect::from_min_size(bar_rect.min, egui::vec2(width, bar_h));
     ui.allocate_rect(bar_rect, egui::Sense::hover());
+    if optical {
+        ui.painter().rect_filled(bar_rect, 0.0, scheme.surface);
+    }
     let painter = ui.painter().clone();
     let cy = bar_rect.center().y;
     // controlFill(GlassControlModifier.kt:294): LiquidGlass+host → 透明。
@@ -3001,8 +3338,8 @@ pub fn render_schedule_topbar(
     };
     let mut undo_clicked = false;
     let mut redo_clicked = false;
-    let prev_clicked: bool;
-    let label_clicked: bool;
+    let mut prev_clicked = false;
+    let mut label_clicked = false;
     let mut scale_keep_clicked = false;
     // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底;
     // G10: glasmio 分支 36dp glassControl 圆形玻璃座接真(:903-914),
@@ -3011,6 +3348,7 @@ pub fn render_schedule_topbar(
     let dark = ui.ctx().global_style().visuals.dark_mode;
     let seat_tier = glass_tier;
     let scheme_copy = *scheme;
+    let toolbar_id = ui.scope_id();
     let week_nav = |painter: &egui::Painter,
                     ui: &mut egui::Ui,
                     center: egui::Pos2,
@@ -3021,7 +3359,7 @@ pub fn render_schedule_topbar(
      -> bool {
         let seat = action * seat_scale;
         let seat_rect = egui::Rect::from_center_size(center, egui::vec2(seat, seat));
-        let id = ui.scope_id().with(tag);
+        let id = toolbar_id.with(tag);
         let response = ui.interact(seat_rect, id, egui::Sense::click());
         if let Some(desc) = desc {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, desc));
@@ -3040,42 +3378,30 @@ pub fn render_schedule_topbar(
                 &[ui.layer_id()],
                 seat_rect.min,
             );
-            let seat_uniforms = crate::render::nav::glass_control_seat(
-                &scheme_copy,
-                dark,
+            let executor = crate::glass_host::seat_frame::SeatFrameExecutor::new(
+                ui.ctx().clone(),
+                seat_rect,
                 seat_scale,
+                scheme_copy,
+                dark,
                 ui.ctx().pixels_per_point(),
                 tier,
+                scene,
             );
-            match tier {
-                sleepy_glass::pipeline::decide::PipelineTier::TintOnly => {
-                    let shape = crate::glass_host::pipeline::tint_only_pane_shape(
-                        seat_rect,
-                        &seat_uniforms.fallback,
-                        ui.ctx().pixels_per_point(),
-                    );
-                    painter.add(shape);
-                }
-                _ => {
-                    let executor = crate::glass_host::seat_frame::SeatFrameExecutor::new(
-                        ui.ctx().clone(),
-                        seat_rect,
-                        seat_scale,
-                        scheme_copy,
-                        dark,
-                        ui.ctx().pixels_per_point(),
-                        tier,
-                        scene,
-                    );
-                    painter.add(egui::epaint::Shape::Callback(
-                        egui_wgpu::Callback::new_paint_callback(seat_rect, executor),
-                    ));
-                }
-            }
+            painter.add(executor.into_shape());
         }
         let icon_side = 20.0 * seat_scale;
         let icon_rect = egui::Rect::from_center_size(center, egui::vec2(icon_side, icon_side));
-        crate::render::icons::paint_icon(painter, icon, icon_rect, scheme.on_surface_variant);
+        let tint = if optical {
+            let lift = crate::render::subpage_shell::control_press_lift(ui, &response);
+            crate::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                crate::render::subpage_shell::glass_control_content_alpha(0.5, lift),
+            )
+        } else {
+            scheme.on_surface_variant
+        };
+        crate::render::icons::paint_icon(painter, icon, icon_rect, tint);
         response.clicked()
     };
     // start 槽(:721-745): 切表按钮 + gap + 历史胶囊。
@@ -3187,6 +3513,9 @@ pub fn render_schedule_topbar(
         if history_interactive && has_redo && redo_response.clicked() {
             redo_clicked = true;
         }
+        // The following Check owns the next slot, including during popup exit.
+        // Reserve the same full capsule width as the toolbar budget.
+        x += 65.0 * scale;
     }
     // scale_keep 钮(:736-744): 捏合未提交时追加在第 3 位, 图标 Check 无底。
     if scale_uncommitted {
@@ -3228,147 +3557,192 @@ pub fn render_schedule_topbar(
     let visible_label = tb::week_visible_label(decision.mode, week);
     let _ = visible_label;
     let mut cx = center_x;
-    let next_clicked = if grouped {
-        // GroupedWeekArrow(:917-931): 32dp 座 20dp 图标无底 + 1x14dp 分隔。
-        let arrow = 32.0 * cscale;
-        let prev_center = egui::pos2(cx + arrow / 2.0, cy);
-        let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
-        let prev_response = ui.interact(
-            prev_rect,
-            ui.scope_id().with("schedule_prev_week_grouped"),
-            egui::Sense::click(),
-        );
-        crate::render::icons::paint_icon(
-            &painter,
-            &crate::render::icons::CHEVRON_LEFT_OUTLINED,
-            egui::Rect::from_center_size(prev_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
-            scheme.on_surface_variant,
-        );
-        prev_clicked = prev_response.clicked();
-        cx += arrow;
-        let divider = crate::render::theme::with_alpha(
-            scheme.on_surface_variant,
-            crate::theme::mode::alpha::INACTIVE,
-        );
-        painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(cx, cy - 7.0 * cscale),
-                egui::vec2(1.0 * cscale, 14.0 * cscale),
-            ),
-            0.0,
-            divider,
-        );
-        cx += 1.0 * cscale;
-        // 数字标签(:788-790): groupedLabelWidth x 32dp 点击域。
-        let gw = tb::grouped_label_width(label_text_w) * cscale;
-        let label_rect = egui::Rect::from_min_size(
-            egui::pos2(cx, cy - 16.0 * cscale),
-            egui::vec2(gw, 32.0 * cscale),
-        );
-        let label_response = ui.interact(
-            label_rect,
-            ui.scope_id().with("schedule_week_label"),
-            egui::Sense::click(),
-        );
-        label_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+    let center_rect = Rect::from_center_size(
+        egui::pos2(center_x + middle * cscale * 0.5, cy),
+        egui::vec2(middle * cscale, 32.0 * cscale),
+    );
+    let capsule_pressed = optical
+        && grouped
+        && ui.input(|i| {
+            i.pointer.primary_down()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| center_rect.contains(p))
         });
-        painter.galley(
-            label_rect.center() - label_galley.size() / 2.0,
-            label_galley.clone(),
-            label_job_format.color,
-        );
-        label_clicked = label_response.clicked();
-        cx += gw;
-        painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(cx, cy - 7.0 * cscale),
-                egui::vec2(1.0 * cscale, 14.0 * cscale),
-            ),
-            0.0,
-            divider,
-        );
-        cx += 1.0 * cscale;
-        let next_center = egui::pos2(cx + arrow / 2.0, cy);
-        let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
-        let next_response = ui.interact(
-            next_rect,
-            ui.scope_id().with("schedule_next_week_grouped"),
-            egui::Sense::click(),
-        );
-        crate::render::icons::paint_icon(
-            &painter,
-            &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
-            egui::Rect::from_center_size(next_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
-            scheme.on_surface_variant,
-        );
-        next_response.clicked()
-    } else {
-        let gap = 8.0 * cscale;
-        let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
-        prev_clicked = week_nav(
-            &painter,
+    let capsule_scale = if optical && grouped {
+        crate::render::subpage_shell::schedule_capsule_scale(
             ui,
-            prev_center,
-            &crate::render::icons::CHEVRON_LEFT_OUTLINED,
-            "schedule_prev_week",
-            None,
-            cscale,
-        );
-        cx += action * cscale + gap;
-        // Full 标签(:791-799): shapes.medium 12dp 圆角,
-        // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
-        // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0),
-        // maxWidth = 中心槽实占宽度 middle*cscale; 按同一上限截断, 保证右侧次周箭头
-        // 始终留在可用宽度内, 不被超长周文案挤出。
-        let label_w_natural = label_text_w + 28.0 * cscale;
-        let center_slot_w = middle * cscale;
-        let label_max_w = tb::week_label_max_width(center_slot_w, action * cscale, gap);
-        let label_w = label_w_natural.min(label_max_w);
-        let label_h = label_galley.size().y + 8.0 * cscale;
-        let label_rect = egui::Rect::from_min_size(
-            egui::pos2(cx, cy - label_h / 2.0),
-            egui::vec2(label_w, label_h),
-        );
-        let label_bg = if is_on_actual {
-            scheme.primary_container
-        } else {
-            crate::render::theme::with_alpha(
-                scheme.primary_container,
-                crate::theme::mode::alpha::INACTIVE,
-            )
-        };
-        painter.rect_filled(
-            label_rect,
-            crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Medium) * cscale,
-            label_bg,
-        );
-        let label_response = ui.interact(
-            label_rect,
-            ui.scope_id().with("schedule_week_label"),
-            egui::Sense::click(),
-        );
-        label_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
-        });
-        painter.galley(
-            label_rect.center() - label_galley.size() / 2.0,
-            label_galley.clone(),
-            label_job_format.color,
-        );
-        label_clicked = label_response.clicked();
-        cx += label_w + gap;
-        let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
-        week_nav(
-            &painter,
-            ui,
-            next_center,
-            &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
-            "schedule_next_week",
-            None,
-            cscale,
+            ui.scope_id().with("week-capsule"),
+            capsule_pressed,
         )
+    } else {
+        1.0
     };
+    let transform = egui::emath::TSTransform {
+        scaling: capsule_scale,
+        translation: center_rect.center().to_vec2() * (1.0 - capsule_scale),
+    };
+    let next_clicked = ui
+        .with_visual_transform(transform, |ui| {
+            if optical && grouped {
+                crate::render::subpage_shell::paint_chrome_material(
+                    ui,
+                    center_rect,
+                    scheme,
+                    glass_tier,
+                    [center_rect.height() * 0.5; 4],
+                );
+            }
+            if grouped {
+                // GroupedWeekArrow(:917-931): 32dp 座 20dp 图标无底 + 1x14dp 分隔。
+                let arrow = 32.0 * cscale;
+                let prev_center = egui::pos2(cx + arrow / 2.0, cy);
+                let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
+                let prev_response = ui.interact(
+                    prev_rect,
+                    toolbar_id.with("schedule_prev_week_grouped"),
+                    egui::Sense::click(),
+                );
+                crate::render::icons::paint_icon(
+                    &painter,
+                    &crate::render::icons::CHEVRON_LEFT_OUTLINED,
+                    egui::Rect::from_center_size(
+                        prev_center,
+                        egui::vec2(20.0 * cscale, 20.0 * cscale),
+                    ),
+                    scheme.on_surface_variant,
+                );
+                prev_clicked = prev_response.clicked();
+                cx += arrow;
+                let divider = crate::render::theme::with_alpha(
+                    scheme.on_surface_variant,
+                    crate::theme::mode::alpha::INACTIVE,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(cx, cy - 7.0 * cscale),
+                        egui::vec2(1.0 * cscale, 14.0 * cscale),
+                    ),
+                    0.0,
+                    divider,
+                );
+                cx += 1.0 * cscale;
+                // 数字标签(:788-790): groupedLabelWidth x 32dp 点击域。
+                let gw = tb::grouped_label_width(label_text_w) * cscale;
+                let label_rect = egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - 16.0 * cscale),
+                    egui::vec2(gw, 32.0 * cscale),
+                );
+                let label_response = ui.interact(
+                    label_rect,
+                    toolbar_id.with("schedule_week_label"),
+                    egui::Sense::click(),
+                );
+                label_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+                });
+                painter.galley(
+                    label_rect.center() - label_galley.size() / 2.0,
+                    label_galley.clone(),
+                    label_job_format.color,
+                );
+                label_clicked = label_response.clicked();
+                cx += gw;
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(cx, cy - 7.0 * cscale),
+                        egui::vec2(1.0 * cscale, 14.0 * cscale),
+                    ),
+                    0.0,
+                    divider,
+                );
+                cx += 1.0 * cscale;
+                let next_center = egui::pos2(cx + arrow / 2.0, cy);
+                let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
+                let next_response = ui.interact(
+                    next_rect,
+                    toolbar_id.with("schedule_next_week_grouped"),
+                    egui::Sense::click(),
+                );
+                crate::render::icons::paint_icon(
+                    &painter,
+                    &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
+                    egui::Rect::from_center_size(
+                        next_center,
+                        egui::vec2(20.0 * cscale, 20.0 * cscale),
+                    ),
+                    scheme.on_surface_variant,
+                );
+                next_response.clicked()
+            } else {
+                let gap = 8.0 * cscale;
+                let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
+                prev_clicked = week_nav(
+                    &painter,
+                    ui,
+                    prev_center,
+                    &crate::render::icons::CHEVRON_LEFT_OUTLINED,
+                    "schedule_prev_week",
+                    None,
+                    cscale,
+                );
+                cx += action * cscale + gap;
+                // Full 标签(:791-799): shapes.medium 12dp 圆角,
+                // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
+                // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0),
+                // maxWidth = 中心槽实占宽度 middle*cscale; 按同一上限截断, 保证右侧次周箭头
+                // 始终留在可用宽度内, 不被超长周文案挤出。
+                let label_w_natural = label_text_w + 28.0 * cscale;
+                let center_slot_w = middle * cscale;
+                let label_max_w = tb::week_label_max_width(center_slot_w, action * cscale, gap);
+                let label_w = label_w_natural.min(label_max_w);
+                let label_h = label_galley.size().y + 8.0 * cscale;
+                let label_rect = egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - label_h / 2.0),
+                    egui::vec2(label_w, label_h),
+                );
+                let label_bg = if is_on_actual {
+                    scheme.primary_container
+                } else {
+                    crate::render::theme::with_alpha(
+                        scheme.primary_container,
+                        crate::theme::mode::alpha::INACTIVE,
+                    )
+                };
+                painter.rect_filled(
+                    label_rect,
+                    crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Medium)
+                        * cscale,
+                    label_bg,
+                );
+                let label_response = ui.interact(
+                    label_rect,
+                    toolbar_id.with("schedule_week_label"),
+                    egui::Sense::click(),
+                );
+                label_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+                });
+                painter.galley(
+                    label_rect.center() - label_galley.size() / 2.0,
+                    label_galley.clone(),
+                    label_job_format.color,
+                );
+                label_clicked = label_response.clicked();
+                cx += label_w + gap;
+                let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
+                week_nav(
+                    &painter,
+                    ui,
+                    next_center,
+                    &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
+                    "schedule_next_week",
+                    None,
+                    cscale,
+                )
+            }
+        })
+        .inner;
     // end 槽(:838-852): 加课 + gap + 分享, 右缘锚放(:95-104 LTR)。
     let end_x = tb::toolbar_action_x(width, decision.inset, right_w, fit_scale, false, true)
         + bar_rect.min.x;
@@ -3394,6 +3768,7 @@ pub fn render_schedule_topbar(
         scale,
     );
 
+    ui.spacing_mut().item_spacing.y = saved_spacing_y;
     ScheduleTopbarClicks {
         undo: undo_clicked,
         redo: redo_clicked,

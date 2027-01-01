@@ -311,7 +311,7 @@ fn conflict_picker_frames_initialize_every_mesh_texture() {
 fn lifted_float_card_targets_include_a_real_blur_callback() {
     let targets: Vec<_> = golden_targets()
         .into_iter()
-        .filter(|t| t.id.starts_with("shell/float_card/"))
+        .filter(|t| t.id.starts_with("shell/float_card/") && t.header_variant == "float_lifted")
         .collect();
     let ids: BTreeSet<_> = targets.iter().map(|t| t.id).collect();
     assert_eq!(
@@ -329,6 +329,7 @@ fn lifted_float_card_targets_include_a_real_blur_callback() {
             .iter()
             .filter(|p| matches!(p.primitive, egui::epaint::Primitive::Callback(_)))
             .count();
+        frame.textures_delta.clear();
         if matches!(
             target.theme,
             ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
@@ -338,7 +339,146 @@ fn lifted_float_card_targets_include_a_real_blur_callback() {
             // 玻璃贴底导航额外绘制背板 callback；数量差异不能靠 callback 地址充数。
             assert!(callbacks >= 2, "玻璃主题须同时绘制网格模糊和玻璃背板");
         }
+    }
+}
+
+#[test]
+fn p07_screenshot_targets_preserve_all_page_shell_states_and_themes() {
+    let variants = [
+        "p07_history_keep",
+        "p07_week_start",
+        "p07_week_middle",
+        "p07_week_end",
+        "p07_switch_middle",
+        "p07_week_held",
+        "p07_action_held",
+        "p07_manage_held",
+        "p07_subpage_scrolled",
+        "p07_subpage_color_middle",
+        "p07_course_new",
+        "p07_course_edit",
+        "p07_course_quick",
+        "p07_tab_start",
+        "p07_tab_middle",
+        "p07_tab_end",
+        "p07_push_start",
+        "p07_push_middle",
+        "p07_push_end",
+        "p07_pop_start",
+        "p07_pop_middle",
+        "p07_pop_end",
+    ];
+    let mut expected = BTreeSet::new();
+    for variant in variants {
+        for layout in ["single_pane", "dual_pane"] {
+            for theme in ["classic_light", "classic_dark", "glass_light", "glass_dark"] {
+                expected.insert(format!(
+                    "shell/schedule_header/{variant}/{layout}/{theme}.png"
+                ));
+            }
+        }
+    }
+    for theme in ["classic_light", "classic_dark", "glass_dark"] {
+        expected.insert(format!(
+            "shell/float_card/p07_other_week/single_pane/{theme}.png"
+        ));
+    }
+    let targets = golden_targets();
+    let actual: BTreeSet<_> = targets
+        .iter()
+        .filter(|t| t.header_variant.starts_with("p07_"))
+        .map(|t| t.id.to_owned())
+        .collect();
+    assert_eq!(actual, expected);
+    assert_eq!(expected.len(), 179);
+}
+
+#[test]
+fn every_committed_baseline_has_a_target() {
+    fn baseline_ids(root: &std::path::Path, dir: &std::path::Path, ids: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                baseline_ids(root, &path, ids);
+            } else if path.extension().is_some_and(|ext| ext == "png") {
+                ids.insert(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/baselines");
+    let mut baselines = BTreeSet::new();
+    baseline_ids(&root, &root, &mut baselines);
+    let targets: BTreeSet<_> = golden_targets().iter().map(|t| t.id.to_owned()).collect();
+    let orphans: Vec<_> = baselines.difference(&targets).collect();
+    assert!(!baselines.is_empty(), "基线目录不能为空");
+    assert!(orphans.is_empty(), "基线没有对应的截图目标: {orphans:?}");
+}
+
+#[test]
+fn p07_transition_frames_include_the_warmup_font_atlas() {
+    for variant in [
+        "p07_tab_start",
+        "p07_tab_middle",
+        "p07_tab_end",
+        "p07_push_start",
+        "p07_push_middle",
+        "p07_push_end",
+        "p07_pop_start",
+        "p07_pop_middle",
+        "p07_pop_end",
+    ] {
+        let target = golden_targets()
+            .into_iter()
+            .find(|t| {
+                t.header_variant == variant
+                    && t.width == 412
+                    && t.theme == ThemeVariant::ClassicLight
+            })
+            .unwrap();
+        let mut frame = targets::compose_target_frame(&target);
+        let has_full_atlas = frame
+            .textures_delta
+            .set
+            .get(&egui::TextureId::Managed(0))
+            .map(|deltas| deltas.iter().any(|delta| delta.pos.is_none()));
         frame.textures_delta.clear();
+        assert!(
+            !frame.primitives.is_empty(),
+            "{variant} paints its composed page"
+        );
+        assert!(
+            has_full_atlas
+                .expect("all sizing and transition atlas updates must reach the renderer"),
+            "{variant} lost its full atlas upload"
+        );
+    }
+}
+
+#[test]
+fn p07_other_week_scene_has_no_active_grid_blur() {
+    for target in golden_targets().into_iter().filter(|t| {
+        t.header_variant == "p07_other_week"
+            && matches!(
+                t.theme,
+                ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+            )
+    }) {
+        let mut frame = targets::compose_target_frame(&target);
+        frame.textures_delta.clear();
+        assert!(
+            frame
+                .primitives
+                .iter()
+                .all(|p| !matches!(p.primitive, egui::epaint::Primitive::Callback(_))),
+            "old-week float must release grid effects"
+        );
     }
 }
 
@@ -725,7 +865,7 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     );
     let total = all.len();
     assert_eq!(
-        total, 522,
+        total, 522 + 22 * 2 * 4 + 3,
         "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体) + 小组件画廊/管理子页整页12(画廊折叠/展开+管理页空态/三行四场景×三主题, 与 settings 组同一套主题) + P13外观预览14(今日2态+小号周网格2态+两日3态, 各经典明暗两主题) + 教务玻璃生产入口6(工具条静置/抬升与抓取条三场景×glass_light/glass_dark) + 选校6 + 浮卡胶囊与整板材质15 + P10设置控件56 + P09弹窗84 + P05导入确认40"
     );
     let p09 = golden_targets()

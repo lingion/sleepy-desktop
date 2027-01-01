@@ -95,13 +95,10 @@ pub fn scheme_to_style(scheme: &WakeUpColorScheme, dark: bool) -> Style {
 }
 
 /// 半透明角色叠加(alpha 档位由 theme/mode.rs alpha 单点供给)。
+/// 与安卓 Color.copy(alpha) 同义, 只替换透明度; 要在现有透明度上再乘一档用 multiply_alpha。
 pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(
-        color.r(),
-        color.g(),
-        color.b(),
-        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
-    )
+    let [r, g, b, _] = color.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// 整卡置灰(CourseTableView.kt:1763 graphicsLayer alpha 等价): 在现有
@@ -110,4 +107,28 @@ pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
 pub fn multiply_alpha(color: Color32, factor: f32) -> Color32 {
     let factor = factor.clamp(0.0, 1.0);
     color.gamma_multiply(factor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_alpha_replaces_alpha_without_darkening_translucent_color() {
+        let base = Color32::from_rgb(200, 100, 50);
+        let direct = with_alpha(base, 0.8);
+        let twice = with_alpha(with_alpha(base, 0.5), 0.8);
+        assert_eq!(twice.a(), direct.a());
+        for (name, got, want) in [
+            ("r", twice.r(), direct.r()),
+            ("g", twice.g(), direct.g()),
+            ("b", twice.b(), direct.b()),
+        ] {
+            assert!(
+                (got as i32 - want as i32).abs() <= 2,
+                "{name} 应约 {want}, 实测 {got}"
+            );
+        }
+        assert_eq!(with_alpha(base, 1.0), base);
+    }
 }

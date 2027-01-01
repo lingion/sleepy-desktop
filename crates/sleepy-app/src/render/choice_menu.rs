@@ -2049,7 +2049,7 @@ pub fn paint_glass_menu_with_alpha(
             painter.rect_filled(
                 *row,
                 row.height() / 2.0,
-                with_alpha(glass_hover_color(scheme), alpha),
+                crate::render::theme::multiply_alpha(glass_hover_color(scheme), alpha),
             );
         }
         let (check_slot, text_rect) = glass_row_slots(*row);
