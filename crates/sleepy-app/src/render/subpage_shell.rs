@@ -551,7 +551,8 @@ pub fn paint_topbar_backing(
 pub fn topbar_fade_mesh(rect: egui::Rect, color: egui::Color32) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     for (fraction, alpha) in [(0.0, 1.0), (0.72, 0.78), (1.0, 0.0)] {
-        let color = crate::render::theme::with_alpha(color, color.a() as f32 / 255.0 * alpha);
+        // 传入颜色已半透明（预乘分量），只能整体再乘，不能重新预乘。
+        let color = crate::render::theme::multiply_alpha(color, alpha);
         let y = rect.top() + rect.height() * fraction;
         for x in [rect.left(), rect.right()] {
             mesh.vertices.push(egui::epaint::Vertex {

@@ -581,6 +581,12 @@ fn p07_topbar_fade_has_android_three_vertical_stops() {
     assert_eq!(mesh.vertices[0].color.a(), 200);
     assert_eq!(mesh.vertices[2].color.a(), 156);
     assert_eq!(mesh.vertices[4].color.a(), 0);
+    assert_eq!(mesh.vertices[0].color, color);
+    assert_eq!(
+        mesh.vertices[2].color,
+        sleepy_app::render::theme::multiply_alpha(color, 0.78)
+    );
+    assert_eq!(mesh.vertices[4].color, egui::Color32::TRANSPARENT);
 }
 
 #[test]
