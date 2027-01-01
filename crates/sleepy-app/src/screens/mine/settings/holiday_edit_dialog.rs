@@ -871,6 +871,12 @@ mod tests {
                 egui::Order::Foreground,
                 egui::Id::unique("dialog_shell_scrim").with("holiday_edit_dialog"),
             );
+            let panel_rect = ctx
+                .memory(|m| m.area_rect(panel_layer().id))
+                .expect("面板 Area 应存在");
+            let scrim_rect = ctx
+                .memory(|m| m.area_rect(scrim_layer.id))
+                .expect("挡板 Area 应存在");
             let inner = viewport.shrink(1.0);
             for corner in [
                 inner.left_top(),
@@ -878,7 +884,21 @@ mod tests {
                 inner.left_bottom(),
                 inner.right_bottom(),
             ] {
-                assert_eq!(ctx.layer_id_at(corner), Some(scrim_layer));
+                assert!(
+                    !panel_rect.contains(corner),
+                    "{ui_style:?}: 面板矩形不应包含视口四角"
+                );
+                assert!(
+                    scrim_rect.contains(corner),
+                    "{ui_style:?}: 挡板矩形应包含视口四角"
+                );
+                if ui_style == UiStyle::LiquidGlass {
+                    // egui 的模态规则会将低于模态层的命中统一映射到模态层。
+                    assert_eq!(ctx.layer_id_at(corner), Some(panel_layer()));
+                    assert_eq!(ctx.memory(|m| m.top_modal_layer()), Some(panel_layer()));
+                } else {
+                    assert_eq!(ctx.layer_id_at(corner), Some(scrim_layer));
+                }
             }
             assert_eq!(ctx.layer_id_at(viewport.center()), Some(panel_layer()));
         }
@@ -886,32 +906,38 @@ mod tests {
 
     #[test]
     fn clicking_outside_panel_returns_cancel() {
-        let ctx = new_ctx();
-        let target = new_editing_target(2026, "new-outside".to_string());
-        // 先画两帧让 Area 进入可交互状态(第一帧不可交互)。
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        let outside = pos2(2.0, 2.0);
-        let press = Event::PointerButton {
-            pos: outside,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let release = Event::PointerButton {
-            pos: outside,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let (action, _) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            vec![press, release],
-        );
-        assert_eq!(action, Some(DialogAction::Cancel));
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = new_editing_target(2026, "new-outside".to_string());
+            settled_frame(&ctx, settings_style, ui_style, &target);
+            let panel_rect = ctx
+                .memory(|m| m.area_rect(panel_layer().id))
+                .expect("面板 Area 应存在");
+            let inside = pos2(panel_rect.center().x, panel_rect.top() + 8.0);
+            assert!(panel_rect.contains(inside));
+            let (action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(inside),
+            );
+            assert_eq!(action, None, "{ui_style:?}: 点标题附近空白不应关闭弹窗");
+
+            let outside = pos2(2.0, 2.0);
+            assert!(!panel_rect.contains(outside));
+            let (action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(outside),
+            );
+            assert_eq!(action, Some(DialogAction::Cancel), "{ui_style:?}");
+        }
     }
 
     #[test]
