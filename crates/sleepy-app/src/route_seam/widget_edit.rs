@@ -49,6 +49,16 @@ pub(crate) struct WidgetEdits {
 }
 
 impl WidgetEdits {
+    /// 让下一次编辑页绘制重新装配预览，不暴露缓存状态的写权限。
+    pub(super) fn mark_preview_dirty(&mut self) {
+        self.preview_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_preview_dirty(&self) -> bool {
+        self.preview_dirty
+    }
+
     pub(crate) fn binding(&self, instance: &FloatWidgetInstance) -> Option<i64> {
         self.bindings
             .get(&instance.widget_id)

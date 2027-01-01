@@ -56,7 +56,7 @@ pub(crate) fn paint(
         if before.2 != after.2 {
             prefs.set_vert_punct_replace(after.2);
         }
-        app.widget_edits.preview_dirty = true;
+        app.widget_edits.mark_preview_dirty();
         app.repo.notify_data_changed();
         ui.ctx().request_repaint();
     }

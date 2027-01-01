@@ -350,7 +350,7 @@ fn real_entry_toggles_persist_reopen_and_change_widget_drawing() {
             WidgetFamily::WeekGrid
         )));
         assert_eq!(app.repo.refresh_widgets_requests(), refreshes + 3);
-        assert!(app.widget_edits.preview_dirty);
+        assert!(app.widget_edits.is_preview_dirty());
         assert_eq!(app.widget_toast, None);
         click_text(&ctx, &mut app, style, "←");
         assert!(app.subpages.is_empty());
