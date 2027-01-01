@@ -203,6 +203,60 @@ pub fn paint_update_dialog(
     } else {
         resolve_string("update_download")
     };
+    if let Some(theme) = crate::render::dialog_shell::current_dialog_theme(ctx)
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+    {
+        use crate::render::dialog_actions::{
+            show_dialog_actions, DialogActionChoice, DialogActionSpec,
+        };
+        let (response, action) = crate::render::dialog_shell::themed_dialog(
+            ctx,
+            scheme,
+            theme,
+            egui::Id::unique("about_update_dialog"),
+            &title,
+            |ui, _| {
+                if let Some(message) = &view.fail_message {
+                    crate::render::dialog_shell::glass_body_label(
+                        ui,
+                        &resolve_string("update_download_failed").replacen("%1$s", message, 1),
+                        scheme.error,
+                    );
+                    ui.add_space(8.0);
+                }
+                paint_changelog(
+                    ui,
+                    &view.changelog,
+                    scheme.on_surface_variant,
+                    scheme.primary,
+                );
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&resolve_string("update_cancel")),
+                        third: None,
+                        confirm: &primary_label,
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+            },
+        );
+        return match action {
+            Some(DialogActionChoice::Confirm) => UpdateDialogOutcome::Primary,
+            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
+                UpdateDialogOutcome::Dismiss
+            }
+            None if crate::render::dialog_shell::dismiss_requested(&response) => {
+                UpdateDialogOutcome::Dismiss
+            }
+            None => UpdateDialogOutcome::None,
+        };
+    }
     let modal = egui::Modal::new(egui::Id::unique("about_update_dialog"))
         .frame(dialog_frame)
         .show(ctx, |ui| {
@@ -361,6 +415,33 @@ mod tests {
         assert!(update_dialog_view(&failed_state(), false)
             .version
             .is_empty());
+    }
+
+    #[test]
+    fn scoped_glass_update_uses_shared_pane() {
+        use crate::render::dialog_shell::{with_dialog_theme, DialogTheme};
+        let ctx = app_ctx();
+        for frame in 0..4 {
+            let mut input = screen_input(vec![]);
+            input.time = Some(f64::from(frame));
+            let mut output = ctx.run_ui(input, |ui| {
+                with_dialog_theme(
+                    ui.ctx(),
+                    DialogTheme {
+                        style: crate::shell::nav::UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    || {
+                        paint_update_dialog(ui.ctx(), &light_scheme(), &update_available_state());
+                    },
+                );
+            });
+            output.textures_delta.clear();
+            if frame == 3 {
+                assert!(output.shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::Rect(rect) if rect.corner_radius.nw == 34 && (rect.rect.width() - 320.0).abs() < 0.5)));
+            }
+        }
     }
 
     /// egui `Modal` 首帧只排布不可见, 空画两帧(关动画后)让弹窗与按钮尺寸
