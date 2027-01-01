@@ -30,7 +30,7 @@ pub enum EditorAction {
     Delete,
 }
 
-/// Two columns; presets, saved themes, then the unfilled new-theme cell.
+/// 系统主题卡的单段文字排版, 超宽自动换行。
 fn system_card_galley(
     ui: &egui::Ui,
     text: &str,
