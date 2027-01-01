@@ -948,6 +948,7 @@ struct ShellApp {
     /// 同折算此槽(LaunchedEffect(statusMsg) Snackbar :1559-1564)。
     import_toast: Option<String>,
     import_toast_until: Option<f64>,
+    import_notice_queue: std::collections::VecDeque<String>,
     /// app-closeout 义务 8c(续二): ExistingTables 弹窗(ImportSheet.kt:766)
     /// showExistingTables remember 对位; 仅加课模式可点, 新建模式本行不画
     /// (manual_entry_label/ImportEntryState::rows 已排除)。
@@ -1425,6 +1426,7 @@ impl ShellApp {
             selection_selected: Vec::new(),
             import_toast: None,
             import_toast_until: None,
+            import_notice_queue: std::collections::VecDeque::new(),
             import_existing_tables_open: false,
             // app-closeout 义务 4: remember :207-211 初值 null; 会话单例
             // 构造定戳(JwDiagnosticSession.kt:69 Date() 本地钟)。
@@ -2168,25 +2170,34 @@ impl ShellApp {
         }
     }
 
-    /// 义务 11: confirm_import 宿主装配 + 成功后重跑装载链与 prefs 重读
+    /// 义务 11: confirm_import 宿主装配 + 导入后重跑装载链与 prefs 重读
     /// (基线 StateFlow 自动重组的桌面显式对位)。
     fn run_backup_import(&mut self, mode: sleepy_core::migration::executor::ImportMode) {
-        let result = self
-            .backup_chain
-            .confirm_import(mode, &mut self.repo, &mut self.prefs_files);
-        if result.is_some() {
-            let _ = self.prefs_files.persist_all();
-            // 恢复链写的是 prefs_files 里那份独立 JsonFilePrefs 实例, 不经过
-            // self.repo.prefs() 的 put_*, 所以它的 dirty 哨兵不会被点亮——
-            // 这正是我们想要的: 帧末/退出落盘不会拿内存里的旧值把刚恢复的
-            // 内容覆盖回去。但 self.repo.prefs() 的内存态这时仍是恢复前的
-            // 旧值, 重读主文件追上磁盘, 否则这次恢复在 UI 和后续任何一次
-            // 真实改动都不可见/有被覆盖风险。
-            if let Err(e) = self.repo.prefs_mut().store_mut().reload() {
-                eprintln!("备份恢复后重读主偏好失败: {e}");
-            }
-            self.reload_data();
+        if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+            eprintln!("恢复备份前落盘主偏好失败: {e}");
+            self.backup_chain.dismiss_import_dialog();
+            self.backup_chain.import_read_failed();
+            return;
         }
+        self.prefs_files.discard_cached();
+        let Some(outcome) =
+            self.backup_chain
+                .confirm_import(mode, &mut self.repo, &mut self.prefs_files)
+        else {
+            return;
+        };
+        if outcome.succeeded {
+            if let Err(e) = self.prefs_files.persist_all() {
+                eprintln!("备份恢复后落盘偏好失败: {e}");
+                self.backup_chain.import_read_failed();
+            }
+        }
+        // 导入失败时数据库也可能已部分更新；丢弃文档快照并刷新内存。
+        self.prefs_files.discard_cached();
+        if let Err(e) = self.repo.prefs_mut().reload_from_disk() {
+            eprintln!("备份恢复后重读主偏好失败: {e}");
+        }
+        self.reload_data();
     }
 
     /// app-closeout 义务 1: 时间戳素材(基线 SimpleDateFormat(Date()) 对位,
@@ -2667,6 +2678,10 @@ impl ShellApp {
             Some(true) => {
                 let stamp = self.webdav_stamp_parts();
                 let now_millis = self.data_now().and_utc().timestamp_millis();
+                if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+                    eprintln!("WebDAV 上传前落盘主偏好失败: {e}");
+                }
+                self.prefs_files.discard_cached();
                 if let Some(host) = self.webdav.as_mut() {
                     host.confirm_upload(
                         &mut self.backup_chain,
@@ -4253,9 +4268,37 @@ impl eframe::App for ShellApp {
         self.consume_pending_login_open(frame);
         self.close_jw_login_host_if_left_page();
         self.consume_pending_toggle_ua(frame);
+        let mut live_diagnostic_snapshot = None;
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
+            if self.diag_session.attach_owner(host.diagnostic_session_id()) {
+                self.last_capture_result = None;
+                self.last_diagnostic_snapshot = None;
+                self.pending_diag_dump = None;
+                self.pending_diag_zip = None;
+                self.diag_dump_busy = false;
+                self.diag_dump_progress = None;
+            }
             host.pump();
+            host.drain_download_diagnostics(&mut self.diag_session);
+            host.drain_network_diagnostics(&mut self.diag_session);
+            if let Some(rect) = host.page_loading_rect() {
+                sleepy_app::render::jw_login_glass_toolbar::paint_page_load_indicator(
+                    ui,
+                    &theme.scheme,
+                    &self.repo.prefs().get_language(),
+                    rect,
+                );
+            }
+            live_diagnostic_snapshot = host.take_diagnostic_snapshot();
+            if host.needs_pump() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(25));
+            }
+            // 终态可能带最后一条提示，必须在 take/into_result 销毁宿主前取尽。
+            while let Some(notice) = host.take_notice() {
+                self.import_notice_queue.push_back(notice);
+            }
             // jw-sg-asset 第 3 步: 脚本弹窗(alert/prompt/singleSelection)
             // 接线, pump 之后立刻画一帧, 让回答在同一帧内随 pump 产出的
             // 脚本尽快回灌网页(对位安卓弹窗与 WebView 同 Activity 窗口
@@ -4302,6 +4345,12 @@ impl eframe::App for ShellApp {
             }
         }
         self.retain_login_capture_record(capture_record);
+        if let Some(snapshot) = live_diagnostic_snapshot {
+            if let Some(job) = self.pending_diag_dump.as_mut() {
+                job.snapshot = snapshot.clone();
+            }
+            self.last_diagnostic_snapshot = Some(snapshot);
+        }
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -6329,16 +6378,14 @@ impl ShellApp {
             // `take_notice` 一次性槽位——在"正在获取"提示之后取用并覆盖,
             // 确保最终可见的是重新加载提示, 不被"正在获取"盖掉(对位
             // 基线 :595-625 两条提示各自入队、后入队的最终可见)。
-            let notice = host.take_notice();
+            let notices: Vec<_> = std::iter::from_fn(|| host.take_notice()).collect();
             if should_announce {
                 self.show_import_message(sleepy_app::render::strings::resolve_string_locale(
                     "jw_fetching",
                     &locale,
                 ));
             }
-            if let Some(notice) = notice {
-                self.show_import_message(notice);
-            }
+            self.import_notice_queue.extend(notices);
         }
     }
 
@@ -7281,6 +7328,9 @@ impl ShellApp {
                         self.last_capture_result.clone().expect("has_record"),
                     )
                 });
+                if let Some(host) = self.jw_login_host.as_mut() {
+                    host.request_diagnostic_export(snapshot.result.clone());
+                }
                 // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
                 let school = self
                     .import_parsed
@@ -7308,6 +7358,13 @@ impl ShellApp {
     /// P2-4 (c): 帧首推进排查包作业(宿主每帧一次)。宣布后首个帧首 = 宣布帧
     /// 上屏(不执行); 再下一帧执行组装, 终态同帧清卡。
     fn pump_diag_dump(&mut self) {
+        if self
+            .jw_login_host
+            .as_ref()
+            .is_some_and(|host| host.diagnostic_pending())
+        {
+            return;
+        }
         let execute = self
             .pending_diag_dump
             .as_mut()
@@ -7392,6 +7449,15 @@ impl ShellApp {
         result: sleepy_app::jw_login::frames::FrameCaptureResult,
         snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
     ) {
+        self.diag_session.record_console(
+            "INFO",
+            &format!(
+                "capture status={} courses={}",
+                sleepy_app::screens::import::diag_dump::status_enum_name(result.status),
+                result.course_count
+            ),
+            None,
+        );
         self.last_capture_result = Some(result);
         self.last_diagnostic_snapshot = snapshot;
     }
@@ -8443,6 +8509,10 @@ impl ShellApp {
     }
 
     fn paint_import_message(&mut self, ui: &egui::Ui, scheme: &WakeUpColorScheme) {
+        if self.import_toast.is_none() {
+            self.import_toast = self.import_notice_queue.pop_front();
+            self.import_toast_until = None;
+        }
         let Some(message) = self.import_toast.as_deref() else {
             return;
         };
@@ -8452,6 +8522,9 @@ impl ShellApp {
         if now >= until {
             self.import_toast = None;
             self.import_toast_until = None;
+            if !self.import_notice_queue.is_empty() {
+                ui.ctx().request_repaint();
+            }
             return;
         }
         ui.ctx()
@@ -12262,7 +12335,8 @@ mod host_backup_wiring {
         let toast = app
             .backup_chain
             .confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
-            .expect("合并导入应执行");
+            .expect("合并导入应执行")
+            .message;
         assert_eq!("导入完成：1 张课表、0 门课程", toast);
         assert!(!app.backup_chain.show_import_dialog());
         assert!(app.backup_chain.pending_import_bytes().is_none());
@@ -13266,6 +13340,86 @@ mod prefs_frame_persist_fix {
             AppPrefs::new(after_real_change).is_update_check_enabled(),
             "恢复后的真实改动必须能正常落盘"
         );
+    }
+
+    #[test]
+    fn repeated_merge_restore_keeps_setting_absent_from_backup() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+        use sleepy_core::prefs::keys::KEY_SHOW_DATE;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        assert!(
+            !app.repo.prefs().store().contains(KEY_SHOW_DATE),
+            "导出前没有写过日期开关，备份不含这个键"
+        );
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+
+        app.backup_chain.stage_import_bytes(backup.clone());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 1);
+        app.repo.prefs_mut().set_show_date(false);
+        app.persist_prefs_frame_end();
+
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Merge);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 2);
+        assert!(
+            !app.repo.prefs().is_show_date(),
+            "第二次 Merge 必须保留两次恢复之间修改的本地设置"
+        );
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        assert!(
+            !AppPrefs::new(on_disk).is_show_date(),
+            "备份里没有的设置在第二次恢复及帧末落盘后仍须保留"
+        );
+    }
+
+    #[test]
+    fn corrupt_restore_keeps_disk_contents_and_unpersisted_changes() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Overwrite);
+        app.repo.prefs_mut().set_update_check_enabled(true);
+        app.persist_prefs_frame_end();
+        let before = std::fs::read(data.paths().prefs()).unwrap();
+
+        // 坏包不得把上次恢复的文档重新写盘。
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(std::fs::read(data.paths().prefs()).unwrap(), before);
+        assert!(app.repo.prefs().is_update_check_enabled());
+
+        // 恢复入口必须先保存这一帧尚未落盘的设置，失败后仍能读到。
+        app.repo.prefs_mut().set_show_date(false);
+        assert!(app.repo.prefs().store().has_pending_changes());
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Merge);
+        assert!(!app.repo.prefs().is_show_date());
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let reread = AppPrefs::new(on_disk);
+        assert!(!reread.is_show_date());
+        assert!(reread.is_update_check_enabled());
     }
 }
 

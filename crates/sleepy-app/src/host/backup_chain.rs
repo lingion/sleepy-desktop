@@ -83,6 +83,13 @@ impl PrefsFiles {
         self.docs.shift_remove("sleepy_prefs");
     }
 
+    /// 丢弃文件文档快照，下次访问时重读磁盘；纯内存实例保留数据。
+    pub fn discard_cached(&mut self) {
+        if self.dir.is_some() {
+            self.docs.clear();
+        }
+    }
+
     /// 全量落盘 (SharedPreferences apply 对位)。
     pub fn persist_all(&self) -> std::io::Result<()> {
         for doc in self.docs.values() {
@@ -109,6 +116,11 @@ impl MigrationPrefsStore for PrefsFiles {
     fn entries_mut(&mut self, file_name: &str) -> &mut IndexMap<String, PrefValue> {
         self.ensure(file_name).entries_mut()
     }
+}
+
+pub struct ImportOutcome {
+    pub message: String,
+    pub succeeded: bool,
 }
 
 /// BackupScreen 迁移状态机 (migrationBusy/pendingImportBytes/pendingExportBytes/
@@ -182,24 +194,24 @@ impl BackupChain {
         mode: ImportMode,
         repo: &mut Repo<S, F>,
         prefs: &mut PrefsFiles,
-    ) -> Option<String> {
+    ) -> Option<ImportOutcome> {
         self.show_import_dialog = false;
         self.run_import(mode, repo, prefs)
     }
 
-    /// runMigrationImport(:122-150)。返回 toast 文案(同步折算, 队列同存)。
+    /// runMigrationImport(:122-150)。返回导入结果，toast 文案仍存入队列。
     pub fn run_import<F: Fn() -> i64 + Clone, S: PrefsStore>(
         &mut self,
         mode: ImportMode,
         repo: &mut Repo<S, F>,
         prefs: &mut PrefsFiles,
-    ) -> Option<String> {
+    ) -> Option<ImportOutcome> {
         let bytes = self.pending_import_bytes.clone()?;
         if self.webdav_busy {
             return None;
         }
         self.migration_busy = true;
-        let toast = {
+        let outcome = {
             let conn = repo.connection();
             // 同一连接四实例(core SqliteDaos 注释: 分别以 &mut dyn 借用四次)。
             let mut course_dao = SqliteDaos::new(conn);
@@ -220,15 +232,21 @@ impl BackupChain {
                         .replacen("%1$d", &report.counts.time_tables.to_string(), 1)
                         .replacen("%2$d", &report.counts.courses.to_string(), 1);
                     self.refresh_widgets_requests += 1;
-                    msg
+                    ImportOutcome {
+                        message: msg,
+                        succeeded: true,
+                    }
                 }
-                Err(_) => resolve_string("settings_migration_import_fail"),
+                Err(_) => ImportOutcome {
+                    message: resolve_string("settings_migration_import_fail"),
+                    succeeded: false,
+                },
             }
         };
         self.migration_busy = false;
         self.pending_import_bytes = None;
-        self.toasts.push(toast.clone());
-        Some(toast)
+        self.toasts.push(outcome.message.clone());
+        Some(outcome)
     }
 
     /// exportCompleteBackup(:116-121): DATABASE+PREFERENCES+WIDGETS 三模块。
