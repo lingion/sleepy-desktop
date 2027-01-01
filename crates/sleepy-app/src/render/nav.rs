@@ -22,6 +22,9 @@ use crate::theme::mode::ThemeResolution;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 
+#[path = "nav_motion.rs"]
+pub mod motion;
+
 /// 官方/玻璃贴底栏首帧高(SleepyNavHost.kt:918-922 80dp + 系统导航栏 insets;
 /// 桌面无系统导航栏, insets=0)。
 pub const ATTACHED_BAR_FALLBACK_DP: f32 = 80.0;
@@ -454,9 +457,7 @@ pub fn glass_dock_carrier_rect(bar_rect: Rect) -> Rect {
     )
 }
 
-/// 玻璃 Dock 装配 + 执行器接线 + DestinationsRow 静态消费。
-/// 动力学快照: position=选中序, lift/jelly/glow 静置(:GlassDockMotion
-/// SpringState rest; 起落/果冻弹簧归动画批, 本批消费静态装配面)。
+/// 玻璃 Dock 装配；按压抬升与镜片位置由容器共享状态逐帧推进。
 fn show_glass_dock(
     ui: &mut Ui,
     bar_rect: Rect,
@@ -468,20 +469,6 @@ fn show_glass_dock(
     let tabs = ordered_tabs(today_first);
     let carrier = glass_dock_carrier_rect(bar_rect);
     let position = tabs.iter().position(|t| *t == selected).unwrap_or(0) as f32;
-    let input = DockFrameInput {
-        carrier_rect: carrier,
-        density: ui.ctx().pixels_per_point(),
-        count: tabs.len() as i32,
-        position,
-        lift: 0.0,
-        jelly: 0.0,
-        stretch_y: None,
-        glow: LiquidGlassGlow::NONE,
-        scheme: style.scheme,
-        dark: ui.ctx().global_style().visuals.dark_mode,
-        tier: style.tier.expect("glass_pipeline_available gate"),
-    };
-    let frame = assemble_dock_frame(&input);
     // 场景快照必须在 Dock 自身元素绘制前录(end_pass 清 graphics, prepare
     // 读不到本帧); 层序 = 当前层已绘内容(内容区 + 宿主背景)。
     let scene = crate::glass_host::dock_frame::scene_capture_shapes(
@@ -490,13 +477,11 @@ fn show_glass_dock(
         carrier.min,
     );
     // 沉底底盘(:594-616): lift<1 时选中指示由沉底色块承担。
-    if let Some(rest) = resting_platter_paint(&input) {
-        ui.painter().rect_filled(rest.rect, rest.radius, rest.color);
-    }
+    let resting_slot = ui.painter().add(egui::Shape::Noop);
     // DestinationsRow(:968-1060): padding(horizontal=layout.inset) + weight(1f)。
     let (_, layout) = dock_content_geometry(
-        carrier.width() * input.density,
-        input.density,
+        carrier.width() * ui.ctx().pixels_per_point(),
+        ui.ctx().pixels_per_point(),
         tabs.len() as i32,
     );
     let row = Rect::from_min_max(
@@ -510,46 +495,65 @@ fn show_glass_dock(
         ),
     );
     let mut clicked = None;
+    let mut pressed = None;
     let mut glyph_shapes: Vec<crate::glass_host::dock_frame::DockGlyph> = Vec::new();
     ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let n = tabs.len() as f32;
-            for tab in tabs {
+            for (index, tab) in tabs.into_iter().enumerate() {
                 let w = row.width() / n;
                 ui.allocate_ui_with_layout(
                     Vec2::new(w, row.height()),
                     egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                     |ui| {
-                        let hit = glass_dock_item(
+                        let response = glass_dock_item(
                             ui,
                             tab,
                             update_notice_visible && tab == Tab::Mine,
                             style,
                             &mut glyph_shapes,
                         );
-                        if hit {
+                        if response.clicked() {
                             clicked = Some(tab);
+                        }
+                        if response.is_pointer_button_down_on() {
+                            pressed = Some(index as f32);
                         }
                     },
                 );
             }
         });
     });
+    let selected_position = clicked
+        .and_then(|tab| tabs.iter().position(|item| *item == tab))
+        .map_or(position, |index| index as f32);
+    let motion = motion::lens_frame(ui, selected_position, pressed);
+    let input = DockFrameInput {
+        carrier_rect: carrier,
+        density: ui.ctx().pixels_per_point(),
+        count: tabs.len() as i32,
+        position: motion.position(),
+        lift: motion.lift(),
+        jelly: 0.0,
+        stretch_y: None,
+        glow: LiquidGlassGlow::NONE,
+        scheme: style.scheme,
+        dark: ui.ctx().global_style().visuals.dark_mode,
+        tier: style.tier.expect("glass_pipeline_available gate"),
+    };
+    let frame = assemble_dock_frame(&input);
+    if let Some(rest) = resting_platter_paint(&input) {
+        ui.painter().set(
+            resting_slot,
+            egui::epaint::RectShape::filled(rest.rect, rest.radius, rest.color),
+        );
+    }
     let glyphs = crate::glass_host::dock_frame::glyph_capture_shapes(&glyph_shapes, carrier.min);
-    let executor = crate::glass_host::dock_frame::DockFrameExecutor::new(
-        ui.ctx().clone(),
-        input,
-        frame,
-        scene,
-        glyphs,
-    );
+    crate::glass_host::dock_frame::paint_dock_frame(ui.painter(), input, frame, scene, glyphs);
     // egui-wgpu 0.38 只有 new_paint_callback 一个入口(lib.rs:33), 执行器
     // 搭载体矩形 paint callback 进场(prepare 做捕获/合成/platter pass,
     // paint 画 lens/lensContent — 排在字形之后, 层3/4 覆盖层2 同基线)。
-    ui.painter().add(egui::epaint::Shape::Callback(
-        egui_wgpu::Callback::new_paint_callback(carrier, executor),
-    ));
     clicked
 }
 
@@ -562,7 +566,7 @@ fn glass_dock_item(
     update_dot: bool,
     style: &NavStyle,
     glyphs: &mut Vec<crate::glass_host::dock_frame::DockGlyph>,
-) -> bool {
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
     let tint = style.scheme.on_surface_variant;
     let font = egui::FontId::proportional(dock::LABEL_SIZE);
@@ -601,7 +605,7 @@ fn glass_dock_item(
             clip_rect: rect,
         });
     }
-    response.clicked()
+    response
 }
 
 /// P2-6: 合成跑道胶囊(CombinedRailItem, SleepyNavHost.kt:1055-1121)。

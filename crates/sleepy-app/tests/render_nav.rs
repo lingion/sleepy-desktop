@@ -518,3 +518,184 @@ fn attached_nav_backing_blur_vibrancy_tier_reuses_same_shape() {
     assert_eq!(backing.rect_dp.height(), 80.0);
     assert_eq!(backing.fallback.corners, [36.0, 36.0, 0.0, 0.0]);
 }
+
+mod lens_motion {
+    use super::*;
+    use egui::{Color32, Context, Event, PointerButton, RawInput, Shape, ViewportId};
+    use sleepy_app::glass_host::dock_frame::dock_lens_shadow;
+    use sleepy_app::render::nav::motion::LensMotion;
+    use sleepy_app::render::nav::{assemble_dock_frame, show_bottom_nav, DockFrameInput, NavStyle};
+    use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+    use sleepy_glass::material::LiquidGlassGlow;
+    use std::time::Duration;
+
+    #[test]
+    fn lift_uses_android_250ms_spring_and_release_gate_then_stops() {
+        let mut motion = LensMotion::new(0.0);
+        assert!(!motion.needs_frame());
+        motion.advance(0.0, Some(0.0), 30.0, true);
+        assert_eq!(motion.lift(), 0.0, "按下帧不能预支旧帧时间");
+        motion.advance(0.0, Some(0.0), 0.05, true);
+        // 临界阻尼解析值：1 - (1 + omega*t) * exp(-omega*t)。
+        assert!((motion.lift() - 0.357_74).abs() < 0.000_01);
+        motion.advance(0.0, None, 0.0, true);
+        let released = motion.lift();
+        motion.advance(0.0, None, 0.05, true);
+        assert!(motion.lift() > released, "松手后须先升到 LIFT_SNAP");
+        for _ in 0..200 {
+            motion.advance(0.0, None, 0.05, true);
+        }
+        assert_eq!(motion.lift(), 0.0);
+        assert_eq!(motion.position(), 0.0);
+        assert!(!motion.needs_frame());
+    }
+
+    #[test]
+    fn lift_clamps_frame_gaps_and_disabled_animation_finishes_immediately() {
+        let mut a = LensMotion::new(0.0);
+        a.advance(0.0, Some(1.0), 0.0, true);
+        let mut b = a.clone();
+        a.advance(0.0, Some(1.0), 30.0, true);
+        b.advance(0.0, Some(1.0), 0.05, true);
+        assert_eq!(a.lift(), b.lift());
+        assert_eq!(a.position(), b.position());
+        a.advance(1.0, Some(1.0), 0.0, false);
+        assert_eq!(a.lift(), 1.0);
+        assert_eq!(a.position(), 1.0);
+        assert!(!a.needs_frame());
+        a.advance(1.0, None, 0.0, false);
+        assert_eq!(a.lift(), 0.0);
+        assert!(!a.needs_frame());
+    }
+
+    #[test]
+    fn lens_shadow_has_android_alpha_offset_and_independent_blur() {
+        let mut input = DockFrameInput {
+            carrier_rect: Rect::from_min_size(egui::pos2(20.0, 500.0), egui::vec2(378.0, 86.0)),
+            density: 2.0,
+            count: 4,
+            position: 1.0,
+            lift: 0.5,
+            jelly: 0.0,
+            stretch_y: None,
+            glow: LiquidGlassGlow::NONE,
+            scheme: light_scheme(),
+            dark: false,
+            tier: PipelineTier::Full,
+        };
+        for (dark, alpha) in [(false, 22), (true, 44)] {
+            input.dark = dark;
+            let frame = assemble_dock_frame(&input);
+            let shadow = dock_lens_shadow(&input, &frame).unwrap();
+            let origin = sleepy_app::render::nav::lens_carrier_origin_px(
+                &input,
+                frame.layout,
+                frame.lens_rect,
+            );
+            assert_eq!(shadow.fill, Color32::from_black_alpha(alpha));
+            assert_eq!(shadow.blur_width, 8.0);
+            assert_eq!(
+                shadow.rect.top(),
+                input.carrier_rect.top() + origin[1] / 2.0 + 4.0
+            );
+            assert_eq!(shadow.rect.width(), frame.lens_rect.width());
+        }
+        input.lift = 0.0;
+        assert!(dock_lens_shadow(&input, &assemble_dock_frame(&input)).is_none());
+    }
+
+    fn draw(ctx: &Context, frame: usize, events: Vec<Event>) -> egui::FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(frame as f64 * 0.05),
+            events,
+            ..Default::default()
+        };
+        let style = NavStyle {
+            scheme: light_scheme(),
+            tier: Some(PipelineTier::Full),
+            locale: "zh",
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            show_bottom_nav(
+                ui,
+                Rect::from_min_size(egui::pos2(0.0, 500.0), egui::vec2(420.0, 74.0)),
+                NavForm::GlassDock,
+                Tab::Schedule,
+                false,
+                false,
+                &style,
+            );
+        });
+        output.textures_delta.clear();
+        output
+    }
+
+    fn button(pressed: bool) -> Vec<Event> {
+        let pos = egui::pos2(60.0, 542.0);
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    #[test]
+    fn glass_dock_production_press_draws_shadow_between_passes_and_settles() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let _ = draw(&ctx, 0, vec![]);
+        let _ = draw(&ctx, 1, button(true));
+        let middle = draw(&ctx, 2, vec![]);
+        let end = &middle.shapes[middle.shapes.len() - 3..];
+        assert!(matches!(end[0].shape, Shape::Callback(_)));
+        let Shape::Rect(shadow) = &end[1].shape else {
+            panic!("缺少独立镜片阴影")
+        };
+        assert_eq!(shadow.fill, Color32::from_black_alpha(16));
+        assert_eq!(shadow.blur_width, 8.0);
+        assert!(matches!(end[2].shape, Shape::Callback(_)));
+        let _ = draw(&ctx, 3, button(false));
+        let mut final_frame = draw(&ctx, 4, vec![]);
+        for frame in 5..200 {
+            final_frame = draw(&ctx, frame, vec![]);
+        }
+        assert_eq!(
+            final_frame
+                .shapes
+                .iter()
+                .filter(|s| matches!(s.shape, Shape::Callback(_)))
+                .count(),
+            1
+        );
+        assert!(final_frame.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+    }
+
+    #[test]
+    fn glass_dock_disabled_animation_jumps_to_shadow_terminal_and_stops_repainting() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let _ = draw(&ctx, 0, vec![]);
+        let pressed = draw(&ctx, 1, button(true));
+        assert!(pressed
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Rect(r)
+            if r.blur_width == 8.0 && r.fill == Color32::from_black_alpha(45))));
+        let _ = draw(&ctx, 2, button(false));
+        let mut settled = draw(&ctx, 3, vec![]);
+        for frame in 4..10 {
+            settled = draw(&ctx, frame, vec![]);
+        }
+        assert!(!settled
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Rect(r) if r.blur_width == 8.0)));
+        assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+    }
+}
