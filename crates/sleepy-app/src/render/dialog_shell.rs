@@ -39,9 +39,6 @@ use crate::theme::mode::ThemeResolution;
 
 /// `NativeGlassAlertContent.kt:177` `widthIn(max = 320.dp).fillMaxWidth()`。
 const GLASS_MAX_WIDTH_DP: f32 = 320.0;
-/// 窗口比 320+32 更窄时左右各留的呼吸边距; 安卓手机屏幕没有这个夹紧场景,
-/// 桌面窗口可比移动端窄, 这里是本批补的经验值, 未在安卓侧找到对应数值。
-const GLASS_SIDE_MARGIN_DP: f32 = 16.0;
 /// `GlassOverlays.kt:109` `FlClashGlassShape(34f)`。
 const GLASS_CORNER_RADIUS_DP: f32 = 34.0;
 /// `NativeGlassAlertContent.kt:179` `padding(start = 30.dp, end = 30.dp, top = 22.dp, bottom = 4.dp)`。
@@ -68,7 +65,7 @@ const CLASSIC_BODY_BUTTON_GAP_DP: f32 = 24.0;
 /// 桌面窗口可比移动端窄, 两种外壳的面板都不应顶到窗口边缘——经典外壳
 /// 的宽度夹紧和两种外壳的正文高度上限都要留出上下左右的呼吸边距;
 /// 安卓侧没有这个夹紧场景, 数值是本批补的经验值, 未在安卓侧找到对应
-/// 数值。玻璃外壳左右已经有同值的 `GLASS_SIDE_MARGIN_DP`, 这里共用它。
+/// 数值。玻璃外壳还会按安卓包络规则预留额外绘制空间。
 const WINDOW_EDGE_MARGIN_DP: f32 = 16.0;
 /// 经典主题挡板: 仓库既有 `egui::Modal` 默认值(`egui-0.38.0`
 /// `containers/modal.rs::Modal::new` 的 `backdrop_color`)。安卓经典走
@@ -82,6 +79,17 @@ const BODY_MAX_HEIGHT_MIN_DP: f32 = 48.0;
 /// 上一帧"非正文部分高度"写回 `ctx.data` 时的最小变化量, 小于这个差值
 /// 不写回也不 `request_repaint`, 避免每帧因为浮点抖动一直重绘。
 const CHROME_HEIGHT_EPSILON_DP: f32 = 0.5;
+
+/// GlassOverlayContent.kt:133: 双边 2% 包络并加 1dp 抗锯齿余量，
+/// 大于弹簧峰值。先扣视口预算，再按真实面板边界扩展绘制空间。
+pub fn glass_drawing_halo(size: f32) -> f32 {
+    (size.max(0.0) * 0.01 + 1.0).ceil()
+}
+
+pub fn glass_safe_width(viewport: f32, maximum: f32) -> f32 {
+    (viewport - 2.0 * WINDOW_EDGE_MARGIN_DP - 2.0 * glass_drawing_halo(viewport))
+        .clamp(0.0, maximum)
+}
 
 /// 页面接缝提供的主题快照，作用域结束后恢复，避免污染其它页面。
 #[derive(Debug, Clone, Copy)]
@@ -474,10 +482,12 @@ fn glass_shell(
     scrim_layer: LayerId,
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
-    let outer_width = (viewport_width - 2.0 * GLASS_SIDE_MARGIN_DP).clamp(0.0, GLASS_MAX_WIDTH_DP);
+    let outer_width = glass_safe_width(viewport_width, GLASS_MAX_WIDTH_DP);
     let content_width = (outer_width - 2.0 * GLASS_CONTENT_PAD_LEFT_RIGHT as f32).max(0.0);
     let button_width = (outer_width - 2.0 * GLASS_BUTTON_PAD as f32).max(0.0);
-    let body_max_height = body_max_height(ctx, dialog_id);
+    let body_max_height = (body_max_height(ctx, dialog_id)
+        - 2.0 * glass_drawing_halo(ctx.viewport_rect().height()))
+    .max(0.0);
     let mut body_shown_height = 0.0_f32;
     let mut panel_height = 0.0_f32;
     let panel_id = Id::unique("dialog_shell_panel").with(dialog_id);
@@ -503,6 +513,11 @@ fn glass_shell(
         .show(ctx, |ui| {
             // 占位先录, 面板外框矩形确定后再 `set` 填入, 保证材质画在
             // 正文/按钮(之后录的图形)下面。
+            let halo = egui::vec2(
+                glass_drawing_halo(outer_width),
+                glass_drawing_halo(ctx.viewport_rect().height()),
+            );
+            ui.set_clip_rect(ui.clip_rect().expand2(halo).intersect(ctx.viewport_rect()));
             let material_idx = ui.painter().add(egui::Shape::Noop);
             let panel_response = Frame::new()
                 .fill(fill)
@@ -537,7 +552,13 @@ fn glass_shell(
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
                             ui.set_width(button_width);
-                            with_glass_actions(ui, |ui| buttons(ui, button_width));
+                            ScrollArea::vertical()
+                                .id_salt(panel_id.with("actions_scroll"))
+                                .max_height((ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0))
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    with_glass_actions(ui, |ui| buttons(ui, button_width))
+                                });
                         });
                 });
             panel_height = panel_response.response.rect.height();

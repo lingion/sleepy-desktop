@@ -257,3 +257,19 @@ fn g100_each_action_press_move_release_scales_the_whole_panel() {
         assert!(ctx.layer_transform_to_global(layer).is_none());
     }
 }
+
+#[test]
+fn g101_drawing_halo_reserves_scaled_edges_inside_narrow_viewport() {
+    use sleepy_app::render::dialog_shell::{glass_drawing_halo, glass_safe_width};
+    for viewport in [180.0, 280.0, 340.0, 900.0] {
+        let width = glass_safe_width(viewport, 320.0);
+        let center = egui::pos2(viewport / 2.0, 400.0);
+        let pane = Rect::from_center_size(center, egui::vec2(width, 300.0));
+        let halo = glass_drawing_halo(width);
+        let visual =
+            egui::emath::TSTransform::new(center.to_vec2() * (1.0 - 1.014), 1.014).mul_rect(pane);
+        assert!(pane.expand(halo).contains_rect(visual));
+        assert!(visual.left() >= 16.0);
+        assert!(visual.right() <= viewport - 16.0);
+    }
+}
