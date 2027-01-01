@@ -25,3 +25,4 @@ pub mod protocol_detect;
 pub mod runtime;
 pub mod sep_protocol;
 pub mod shell;
+pub mod ucas_details;
