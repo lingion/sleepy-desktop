@@ -1,6 +1,5 @@
-//! B00 路由接缝预埋: `MineRoute::Widget` 分支绘制体原样搬迁, 行为零变化。
-use crate::{ShellApp, Subpage};
-use sleepy_app::render::settings::show_widget_page;
+//! “我的”页的小组件入口复用独立 WidgetSettings 实现。
+use crate::ShellApp;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 
@@ -10,16 +9,5 @@ pub(crate) fn paint(
     scheme: &WakeUpColorScheme,
     settings_style: SettingsStyle,
 ) {
-    let clicked = show_widget_page(
-        ui,
-        scheme,
-        settings_style,
-        false,
-        &mut app.widget_colorless,
-        &mut app.widget_separator,
-        &mut app.widget_vert_punct,
-    );
-    if clicked == Some("widget_manage_entry") {
-        app.push_subpage(Subpage::WidgetManagement);
-    }
+    super::widget_settings::paint(app, ui, scheme, settings_style);
 }

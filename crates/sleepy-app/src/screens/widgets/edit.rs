@@ -175,6 +175,62 @@ pub struct EditState {
     pub wide_grid_settings: WeekGridWideSettings,
     pub appearance: TodayWidgetAppearance,
     pub custom_background_colors: Vec<String>,
+    /// 透明度滑杆原值标记基线(WidgetEditAppearanceSection.kt:250 initialValue):
+    /// 进页时从存储采样一次(opacity_ghost_baseline), 编辑过程中不更新, 换一个
+    /// 小组件时(build_edit_state 重新装配整个 EditState)才重新采样。
+    pub opacity_baseline: i32,
+}
+
+// ── 外观区预览(WidgetEditAppearanceSection.kt 预览块) ──
+
+/// 编辑页外观预览的跨帧缓存(宿主在打开编辑页/绑定课表/别名改变时装配一次,
+/// 不每帧读库; 外观字段本身不缓存在这里, 由调用方在绘制时用正在编辑的
+/// state.appearance 现织现画, 做到拖透明度/换底色立刻在预览里跟着变)。
+#[derive(Debug, Clone)]
+pub struct EditPreviewData {
+    pub family: crate::widgets::forms::WidgetFamily,
+    pub today: crate::widgets::models::WidgetData,
+    pub two_day: crate::widgets::models::TwoDayData,
+    pub week: crate::widgets::models::WeekData,
+    pub resolved_today: NaiveDate,
+    pub now_min: Option<i32>,
+    pub colors: HashMap<i64, u32>,
+    pub neutral: u32,
+}
+
+impl EditPreviewData {
+    /// 把正在编辑的外观织进三个模型的 appearance 字段, 返回供
+    /// `host::float_runtime::paint_widget_form` 直接使用的三份(今日/双日/周)数据。
+    pub fn with_appearance(
+        &self,
+        appearance: &TodayWidgetAppearance,
+    ) -> (
+        crate::widgets::models::WidgetData,
+        crate::widgets::models::TwoDayData,
+        crate::widgets::models::WeekData,
+    ) {
+        let mut today = self.today.clone();
+        today.appearance = Some(appearance.clone());
+        let mut two_day = self.two_day.clone();
+        two_day.appearance = Some(appearance.clone());
+        let mut week = self.week.clone();
+        week.appearance = Some(appearance.clone());
+        (today, two_day, week)
+    }
+}
+
+/// 单帧用的外观预览视图: 借用调用方当帧的 `prefs`, 携带已按正在编辑外观
+/// 现织好的三份数据, 直接喂给 `paint_widget_form`。
+pub struct EditAppearancePreview<'a> {
+    pub prefs: &'a dyn sleepy_core::prefs::store::PrefsStore,
+    pub family: crate::widgets::forms::WidgetFamily,
+    pub today: crate::widgets::models::WidgetData,
+    pub two_day: crate::widgets::models::TwoDayData,
+    pub week: crate::widgets::models::WeekData,
+    pub resolved_today: NaiveDate,
+    pub now_min: Option<i32>,
+    pub colors: HashMap<i64, u32>,
+    pub neutral: u32,
 }
 
 /// reload 输入(平台壳取数的注入口)。
@@ -236,6 +292,7 @@ pub fn build_edit_state(inputs: &EditReloadInputs) -> EditState {
         appearance: appearance_store::read(&inputs.appearance_raw, inputs.widget_id),
         custom_background_colors: appearance_store::read_custom_colors(&inputs.appearance_raw),
         receiver_simple_name,
+        opacity_baseline: opacity_ghost_baseline(&inputs.appearance_raw, inputs.widget_id),
     }
 }
 
@@ -492,6 +549,19 @@ pub fn marker_capsule_visible(receiver: Option<&str>) -> bool {
 }
 
 // ── 宽网格预览内容(WidgetEditWideGridSection.kt:93-151) ──
+
+/// 宽网格区状态判定(桌面侧简化: 同步装配, 不会落在 LOADING/STALE/
+/// UNAVAILABLE/ERROR 任一分支)。预览数据缺失(未绑定且无默认课表)
+/// 即 NoTable; 有预览但周数据全空即 Empty(仍画真实空网格); 否则 Ready。
+pub fn wide_preview_status_for(has_preview: bool, all_days_empty: bool) -> WidePreviewStatus {
+    if !has_preview {
+        WidePreviewStatus::NoTable
+    } else if all_days_empty {
+        WidePreviewStatus::Empty
+    } else {
+        WidePreviewStatus::Ready
+    }
+}
 
 /// 预览内容决策。
 #[derive(Debug, Clone, PartialEq)]
@@ -1022,6 +1092,7 @@ mod config_list_tests {
             wide_grid_settings: WeekGridWideSettings::default(),
             appearance: TodayWidgetAppearance::default(),
             custom_background_colors: vec![],
+            opacity_baseline: 100,
         };
         let rows = build_schedule_options(&state);
         assert_eq!(rows.len(), 3);
@@ -1068,5 +1139,59 @@ mod config_list_tests {
                 "#AABBCC".to_string(),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod preview_data_tests {
+    //! 外观区预览数据模型: with_appearance 只换 appearance 字段, 其余(课程/
+    //! 课表水合结果)原样透传, 做到拖透明度/换底色时预览立刻用上正在编辑的
+    //! 外观, 不需要重新装配 today/two_day/week 这三份(见 route_seam 的
+    //! rebuild_edit_preview + preview_dirty 单点)。
+    use super::*;
+    use crate::widgets::models::{TwoDayData, WeekData, WidgetData};
+    use std::collections::HashMap;
+
+    fn sample() -> EditPreviewData {
+        EditPreviewData {
+            family: crate::widgets::forms::WidgetFamily::Today,
+            today: WidgetData::new(
+                NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(),
+                Vec::new(),
+                sleepy_core::time_table::DEFAULT_TIME_JSON.to_string(),
+                true,
+            ),
+            two_day: TwoDayData::new(Vec::new(), false),
+            week: WeekData::new(Vec::new(), false),
+            resolved_today: NaiveDate::from_ymd_opt(2026, 12, 29).unwrap(),
+            now_min: Some(540),
+            colors: HashMap::new(),
+            neutral: 0xFF8899AA,
+        }
+    }
+
+    /// 拖透明度/换底色: with_appearance 把新外观原样写进三份模型, 其余字段
+    /// (如 today.is_today/是否今天数据)保持装配时的样子不变。
+    #[test]
+    fn with_appearance_overrides_only_appearance_field() {
+        let data = sample();
+        let before_today_is_today = data.today.is_today;
+        let appearance = TodayWidgetAppearance {
+            opacity: 42,
+            ..TodayWidgetAppearance::default()
+        };
+        let (today, two_day, week) = data.with_appearance(&appearance);
+        assert_eq!(today.appearance, Some(appearance.clone()));
+        assert_eq!(two_day.appearance, Some(appearance.clone()));
+        assert_eq!(week.appearance, Some(appearance.clone()));
+        assert_eq!(today.is_today, before_today_is_today);
+
+        // 再换一次外观(模拟再拖一下滑杆): 返回值跟着新外观走, 不残留上一次的值。
+        let next = TodayWidgetAppearance {
+            opacity: 7,
+            ..TodayWidgetAppearance::default()
+        };
+        let (today2, _, _) = data.with_appearance(&next);
+        assert_eq!(today2.appearance, Some(next));
     }
 }
