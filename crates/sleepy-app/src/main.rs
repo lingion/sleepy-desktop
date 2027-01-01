@@ -858,7 +858,6 @@ struct ShellApp {
     /// keys 等价); 每帧比较, 不同才重算, 今日页来源不读它。
     detail_schedule_inputs: Option<route_seam::schedule_page::ScheduleDetailInputs>,
     color_cache: CourseColorCache,
-    display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
     // P3-3 + host-runtime 义务 14: Segmented 行选中态(key→选项key)。
     // 初值从 prefs 播种(read_segmented, 基线 remember getGridSubInfo/
@@ -1383,7 +1382,6 @@ impl ShellApp {
             detail_from_today: false,
             detail_schedule_inputs: None,
             color_cache: CourseColorCache::new(),
-            display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
             display_segments: HashMap::new(),
             general_high_refresh,
@@ -8844,6 +8842,45 @@ impl ShellApp {
         }
     }
 
+    fn paint_prefs_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        row_key: &str,
+        show_top_separator: bool,
+    ) {
+        use sleepy_app::screens::mine::settings::display::{
+            toggle_refreshes_widgets, toggle_subtitle,
+        };
+        let Some(mut on) = sleepy_app::host::prefs_bridge::read_toggle(self.repo.prefs(), row_key)
+        else {
+            return;
+        };
+        let subtitle = toggle_subtitle(row_key).map(resolve_string);
+        if !sleepy_app::render::settings::show_setting_switch_row(
+            ui,
+            scheme,
+            settings_style,
+            &resolve_string(row_key),
+            subtitle.as_deref(),
+            show_top_separator,
+            &mut on,
+        ) {
+            return;
+        }
+        if sleepy_app::host::prefs_bridge::write_toggle(self.repo.prefs_mut(), row_key, on) {
+            self.repo
+                .prefs()
+                .store()
+                .persist()
+                .expect("prefs persist failed");
+            if toggle_refreshes_widgets(row_key) {
+                self.pipeline.request_widgets_refresh();
+            }
+        }
+    }
+
     fn paint_display_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -8853,33 +8890,13 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
-                if row.key == "settings_week_two_column" {
-                    let mut on = self.repo.prefs().is_week_two_column();
-                    if ui.checkbox(&mut on, resolve_string(row.key)).changed() {
-                        self.repo.prefs_mut().set_week_two_column(on);
-                        self.repo
-                            .prefs()
-                            .store()
-                            .persist()
-                            .expect("prefs persist failed");
-                    }
-                    return;
-                }
-                let on = self
-                    .display_toggles
-                    .entry(row.key.to_owned())
-                    .or_insert(false);
-                ui.horizontal(|ui| {
-                    styled_label(
-                        ui,
-                        &resolve_string(row.key),
-                        TypeToken::BodyMedium,
-                        scheme.on_surface,
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(on, "");
-                    });
-                });
+                self.paint_prefs_toggle(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                    row.show_top_separator,
+                );
             }
             DisplayRowKind::Segmented { options } => {
                 // host-runtime 义务 14: 初值从 prefs 播种(基线
@@ -8896,32 +8913,20 @@ impl ShellApp {
                     self.display_segments.insert(row.key.to_owned(), seeded);
                 }
                 let selected = self.display_segments[row.key].clone();
-                let mut picked = None;
-                if settings_style.is_glasmio() {
-                    let choices: Vec<_> = options
-                        .iter()
-                        .map(|(key, label)| {
-                            sleepy_app::render::segmented::SegmentOption::new(
-                                (*key).to_owned(),
-                                *label,
-                            )
-                        })
-                        .collect();
-                    picked = sleepy_app::render::segmented::show_segmented(
-                        ui, scheme, true, row.key, &choices, &selected,
-                    );
-                } else {
-                    ui.horizontal(|ui| {
-                        for (key, label) in options {
-                            if ui
-                                .selectable_label(selected == *key, resolve_string(label))
-                                .clicked()
-                            {
-                                picked = Some((*key).to_owned());
-                            }
-                        }
-                    });
-                }
+                let choices: Vec<_> = options
+                    .iter()
+                    .map(|(key, label)| {
+                        sleepy_app::render::segmented::SegmentOption::new((*key).to_owned(), *label)
+                    })
+                    .collect();
+                let picked = sleepy_app::render::segmented::show_segmented(
+                    ui,
+                    scheme,
+                    settings_style.is_glasmio(),
+                    row.key,
+                    &choices,
+                    &selected,
+                );
                 if let Some(key) = picked {
                     if sleepy_app::host::prefs_bridge::write_segmented(
                         self.repo.prefs_mut(),
@@ -8934,6 +8939,9 @@ impl ShellApp {
                             .store()
                             .persist()
                             .expect("prefs persist failed");
+                        if row.key == "settings_grid_sub_info" {
+                            self.pipeline.request_widgets_refresh();
+                        }
                     }
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
@@ -8978,6 +8986,50 @@ impl ShellApp {
                     row.key,
                 );
             }
+            DisplayRowKind::TimePicker => {
+                let mut value = self.repo.prefs().get_grid_evening_start();
+                let changed = egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(0, 8))
+                    .show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 56.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                styled_label(
+                                    ui,
+                                    &resolve_string(row.key),
+                                    TypeToken::BodyMedium,
+                                    scheme.on_surface,
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        sleepy_app::render::time_picker_field::time_field_with_dialog(
+                                            ui,
+                                            scheme,
+                                            egui::Id::unique("display_grid_evening_start"),
+                                            &mut value,
+                                            "",
+                                            150.0,
+                                            false,
+                                        )
+                                    },
+                                )
+                                .inner
+                            },
+                        )
+                        .inner
+                    })
+                    .inner;
+                if changed {
+                    self.repo.prefs_mut().set_grid_evening_start(&value);
+                    self.repo
+                        .prefs()
+                        .store()
+                        .persist()
+                        .expect("prefs persist failed");
+                }
+            }
             _ => {
                 show_settings_row(
                     ui,
@@ -9004,21 +9056,13 @@ impl ShellApp {
         for row in rows {
             match row.kind {
                 CommonRowKind::Toggle => {
-                    let on = self
-                        .display_toggles
-                        .entry(row.key.to_owned())
-                        .or_insert(false);
-                    ui.horizontal(|ui| {
-                        styled_label(
-                            ui,
-                            &resolve_string(row.key),
-                            TypeToken::BodyMedium,
-                            scheme.on_surface,
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(on, "");
-                        });
-                    });
+                    self.paint_prefs_toggle(
+                        ui,
+                        scheme,
+                        settings_style,
+                        row.key,
+                        row.show_top_separator,
+                    );
                 }
                 _ => {
                     show_settings_row(
@@ -9794,6 +9838,33 @@ mod segmented_fix {
         ctx
     }
 
+    fn segment_center(ctx: &Context, row: &DisplayRow, key: &str) -> egui::Pos2 {
+        let DisplayRowKind::Segmented { options } = &row.kind else {
+            panic!("应为分段行");
+        };
+        let index = options
+            .iter()
+            .position(|(k, _)| *k == key)
+            .expect("分段选项");
+        ctx.read_response(sleepy_app::render::segmented::segment_response_id(
+            row.key, index,
+        ))
+        .expect("分段命中区")
+        .rect
+        .center()
+    }
+
+    fn thumb_covers(
+        output: &egui::FullOutput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        pos: egui::Pos2,
+    ) -> bool {
+        output.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == scheme.secondary_container && r.rect.contains(pos),
+            _ => false,
+        })
+    }
+
     #[test]
     fn segmented_first_frame_defaults_to_first_option_selected() {
         let data = TestDataDir::new();
@@ -9814,26 +9885,17 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let room = output
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教室" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教室选项");
-        let has_selected_bg = output.shapes.iter().any(|c| match &c.shape {
-            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(room),
-            _ => false,
-        });
-        assert!(has_selected_bg, "首帧首项(教室)应默认选中, 而不是三项全灰");
+        let room = segment_center(&ctx, &row, "room");
+        let teacher = segment_center(&ctx, &row, "teacher");
+        assert!(
+            thumb_covers(&output, &scheme, room),
+            "首帧首项(教室)应默认选中, 而不是三项全灰"
+        );
+        assert!(!thumb_covers(&output, &scheme, teacher), "教师项不应选中");
         assert_eq!(
             app.display_segments
                 .get("settings_grid_sub_info")
@@ -9862,22 +9924,13 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        // 帧1: 布局并取教师项中心。
+        // 帧1: 布局并取教师项命中区中心。
         let mut first = ctx.run_ui(base.clone(), |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教师选项");
-        // 帧2: 在教师中心按下并抬起。
+        let teacher = segment_center(&ctx, &row, "teacher");
+        // 帧2: 在教师命中区中心按下并抬起。
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
@@ -9907,32 +9960,23 @@ mod segmented_fix {
             Some("teacher"),
             "点击应回传选中 key"
         );
-        // 帧3: 教师项应带选中底色, 教室项不再选中。
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
-        let mut third = ctx.run_ui(base, |ui| {
-            app.paint_display_row(ui, &scheme, style, &row);
-        });
-        third.textures_delta.clear();
-        let center_of = |text: &str| {
-            third
-                .shapes
-                .iter()
-                .find_map(|c| match &c.shape {
-                    Shape::Text(t) if t.galley.job.text == text => {
-                        Some(t.pos + t.galley.size() / 2.0)
-                    }
-                    _ => None,
-                })
-                .expect(text)
-        };
-        let bg_covers = |p: egui::Pos2| {
-            third.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-                _ => false,
-            })
-        };
-        assert!(bg_covers(center_of("教师")), "点击后教师项应显示选中态");
-        assert!(!bg_covers(center_of("教室")), "教室项应让出选中态");
+        // 帧3起: 连续跑 30 帧让滑块停稳, 保留最后一帧输出。
+        let mut third = None;
+        for _ in 0..30 {
+            let mut frame = ctx.run_ui(base.clone(), |ui| {
+                app.paint_display_row(ui, &scheme, style, &row);
+            });
+            frame.textures_delta.clear();
+            third = Some(frame);
+        }
+        let third = third.expect("至少一帧");
+        let teacher = segment_center(&ctx, &row, "teacher");
+        let room = segment_center(&ctx, &row, "room");
+        assert!(
+            thumb_covers(&third, &scheme, teacher),
+            "点击后教师项应显示选中态"
+        );
+        assert!(!thumb_covers(&third, &scheme, room), "教室项应让出选中态");
     }
 
     #[test]
@@ -9954,31 +9998,17 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let center_of = |text: &str| {
-            output
-                .shapes
-                .iter()
-                .find_map(|c| match &c.shape {
-                    Shape::Text(t) if t.galley.job.text == text => {
-                        Some(t.pos + t.galley.size() / 2.0)
-                    }
-                    _ => None,
-                })
-                .expect(text)
-        };
-        let bg_covers = |p: egui::Pos2| {
-            output.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-                _ => false,
-            })
-        };
-        assert!(bg_covers(center_of("无")), "存值 none 应首帧选中");
-        assert!(!bg_covers(center_of("教室")), "首项不得抢占存值选中态");
+        let none = segment_center(&ctx, &row, "none");
+        let room = segment_center(&ctx, &row, "room");
+        assert!(thumb_covers(&output, &scheme, none), "存值 none 应首帧选中");
+        assert!(
+            !thumb_covers(&output, &scheme, room),
+            "首项不得抢占存值选中态"
+        );
         assert_eq!(
             app.display_segments
                 .get("settings_grid_sub_info")
@@ -10013,16 +10043,7 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教师选项");
+        let teacher = segment_center(&ctx, &row, "teacher");
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
@@ -10050,34 +10071,289 @@ mod segmented_fix {
             "teacher",
             "点击必须写穿 prefs"
         );
-        // 重启对位: 新 app 用同 prefs(内存库随取), 首帧选中教师。
+        // 重启对位: 新 app 用同 prefs(内存库随取), 界面内存也是新的, 首帧选中教师。
         let conn = sleepy_core::db::open_memory().unwrap();
         let mut restarted = ShellApp::with_repo(
             sleepy_app::host::repo::Repo::new(conn, app.repo.into_prefs(), repo_now_ms),
             None,
         );
         let style2 = restarted.settings_style(UiStyle::Classic);
-        let mut third = ctx.run_ui(base, |ui| {
+        let restart_ctx = app_ctx();
+        let mut third = restart_ctx.run_ui(base, |ui| {
             restarted.paint_display_row(ui, &scheme, style2, &row);
         });
         third.textures_delta.clear();
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
-        let teacher2 = third
+        let teacher2 = segment_center(&restart_ctx, &row, "teacher");
+        assert!(
+            thumb_covers(&third, &scheme, teacher2),
+            "重启后选中态必须由 prefs 恢复"
+        );
+    }
+
+    fn paint_display_toggle(
+        app: &mut ShellApp,
+        ui: &mut egui::Ui,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+        key: &'static str,
+    ) {
+        let row = sleepy_app::screens::mine::settings::display::DisplayRow {
+            key,
+            kind: sleepy_app::screens::mine::settings::display::DisplayRowKind::Toggle,
+            show_top_separator: false,
+        };
+        app.paint_display_row(ui, scheme, style, &row);
+    }
+
+    fn paint_common_toggle(
+        app: &mut ShellApp,
+        ui: &mut egui::Ui,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+        key: &'static str,
+    ) {
+        let rows = [sleepy_app::screens::mine::settings::display::CommonRow {
+            key,
+            kind: sleepy_app::screens::mine::settings::display::CommonRowKind::Toggle,
+            show_top_separator: false,
+        }];
+        app.paint_common_rows(ui, scheme, style, &rows);
+    }
+
+    #[test]
+    fn toggle_click_writes_through_to_prefs_and_survives_restart() {
+        // 玻璃下整行可点: 点标题文字即切换, 写穿 typed setter + 显式落盘;
+        // 新 ShellApp(同 prefs)首帧仍见新值; 刷新小组件请求按 refreshWidgets 名单计数。
+        use sleepy_app::host::prefs_bridge::read_toggle;
+        type PaintToggle = fn(
+            &mut ShellApp,
+            &mut egui::Ui,
+            &sleepy_app::theme::palette::WakeUpColorScheme,
+            sleepy_app::screens::mine::settings::layout::SettingsStyle,
+            &'static str,
+        );
+        let cases: [(&'static str, PaintToggle, usize); 3] = [
+            ("settings_week_hide_empty", paint_display_toggle, 0),
+            ("settings_grid_show_separators", paint_display_toggle, 1),
+            ("settings_appearance_header_date", paint_common_toggle, 1),
+        ];
+        for (key, paint, refresh_delta) in cases {
+            let ctx = app_ctx();
+            let scheme = sleepy_app::theme::palette::light_scheme();
+            let base = RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(600.0, 400.0),
+                )),
+                ..Default::default()
+            };
+            let data = TestDataDir::new();
+            let mut app = ShellApp::new(
+                AppPrefs::new(JsonFilePrefs::in_memory()),
+                Some(PipelineTier::Full),
+                Some(data.paths()),
+            )
+            .unwrap();
+            let style = app.settings_style(UiStyle::LiquidGlass);
+            let before = read_toggle(app.repo.prefs(), key).expect("开关键必须可读");
+            let title = resolve_string(key);
+            let mut first = ctx.run_ui(base.clone(), |ui| paint(&mut app, ui, &scheme, style, key));
+            first.textures_delta.clear();
+            let center = first
+                .shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    Shape::Text(t) if t.galley.job.text == title => {
+                        Some(t.pos + t.galley.size() / 2.0)
+                    }
+                    _ => None,
+                })
+                .expect("开关标题");
+            let click = RawInput {
+                events: vec![
+                    egui::Event::PointerMoved(center),
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::default(),
+                    },
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::default(),
+                    },
+                ],
+                ..base.clone()
+            };
+            let requests_before = app.pipeline.refresh_widgets_requests();
+            let mut second = ctx.run_ui(click, |ui| paint(&mut app, ui, &scheme, style, key));
+            second.textures_delta.clear();
+            assert_eq!(
+                read_toggle(app.repo.prefs(), key),
+                Some(!before),
+                "{key} 点击必须写穿 prefs"
+            );
+            assert_eq!(
+                app.pipeline.refresh_widgets_requests() - requests_before,
+                refresh_delta,
+                "{key} 刷新小组件请求增量"
+            );
+            let conn = sleepy_core::db::open_memory().unwrap();
+            let restarted = ShellApp::with_repo(
+                sleepy_app::host::repo::Repo::new(conn, app.repo.into_prefs(), repo_now_ms),
+                None,
+            );
+            assert_eq!(
+                read_toggle(restarted.repo.prefs(), key),
+                Some(!before),
+                "{key} 重启后必须由 prefs 恢复"
+            );
+        }
+    }
+
+    fn nearest_page_shapes(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        base: &RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    ) -> Vec<Shape> {
+        fn flatten(shape: &Shape, out: &mut Vec<Shape>) {
+            match shape {
+                Shape::Vec(items) => items.iter().for_each(|s| flatten(s, out)),
+                other => out.push(other.clone()),
+            }
+        }
+        let mut output = ctx.run_ui(base.clone(), |ui| {
+            crate::route_seam::mine_schedule_display::paint(app, ui, scheme, style);
+        });
+        output.textures_delta.clear();
+        let mut out = Vec::new();
+        output
             .shapes
             .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
+            .for_each(|c| flatten(&c.shape, &mut out));
+        out
+    }
+
+    fn nearest_page_texts(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        base: &RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    ) -> Vec<String> {
+        nearest_page_shapes(ctx, app, base, scheme, style)
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn nearest_group_appears_only_when_enabled() {
+        // 最近有课日: 主开关关闭时不出现触发条件与作用范围; 开启后同一卡内出现。
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 5000.0),
+            )),
+            ..Default::default()
+        };
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            Some(PipelineTier::Full),
+            Some(data.paths()),
+        )
+        .unwrap();
+        let style = app.settings_style(UiStyle::LiquidGlass);
+        let trigger_sub = resolve_string("settings_nearest_busy_day_trigger_sub");
+        let scope_today = resolve_string("settings_nearest_busy_day_scope_today");
+        let closed = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(
+            !closed.contains(&trigger_sub),
+            "主开关关闭时不应出现触发条件说明"
+        );
+        assert!(
+            !closed.contains(&scope_today),
+            "主开关关闭时不应出现作用范围开关"
+        );
+        app.repo.prefs_mut().set_nearest_busy_day(true);
+        let _ = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        let opened = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(opened.contains(&trigger_sub), "开启后应出现触发条件说明");
+        assert!(opened.contains(&scope_today), "开启后应出现作用范围开关");
+    }
+
+    #[test]
+    fn evening_start_row_follows_auto_hide_toggle() {
+        // 自动隐藏晚间关闭时不出现晚间起点; 开启后出现标题与已设时间。
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 5000.0),
+            )),
+            ..Default::default()
+        };
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            Some(PipelineTier::Full),
+            Some(data.paths()),
+        )
+        .unwrap();
+        let style = app.settings_style(UiStyle::LiquidGlass);
+        let title = resolve_string("settings_grid_evening_start");
+        let closed = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(
+            !closed.contains(&title),
+            "自动隐藏晚间关闭时不应出现晚间起点"
+        );
+        app.repo.prefs_mut().set_grid_auto_hide_empty_evening(true);
+        app.repo.prefs_mut().set_grid_evening_start("19:30");
+        let _ = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        let opened = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(opened.contains(&title), "开启后应出现晚间起点标题");
+        assert!(
+            opened.iter().any(|text| text == "19:30"),
+            "晚间起点应显示已设时间"
+        );
+        let shapes = nearest_page_shapes(&ctx, &mut app, &base, &scheme, style);
+        let title_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text(t) if t.galley.job.text == title => {
+                    Some(t.pos + t.galley.rect.center().to_vec2())
                 }
                 _ => None,
             })
-            .expect("教师选项");
+            .expect("晚间起点标题文字");
+        let field_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect(r)
+                    if (r.rect.width() - 150.0).abs() <= 0.5
+                        && (r.rect.height() - 56.0).abs() <= 0.5 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .expect("晚间时间框矩形（宽约 150、高约 56）");
         assert!(
-            third.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(teacher2),
-                _ => false,
-            }),
-            "重启后选中态必须由 prefs 恢复"
+            (title_center.y - field_center.y).abs() <= 1.5,
+            "标题与时间框竖直中心应对齐: 标题 {} 时间框 {}",
+            title_center.y,
+            field_center.y
         );
     }
 }

@@ -435,6 +435,41 @@ pub fn normalized_nearest_trigger(raw: &str) -> &'static str {
     }
 }
 
+/// 开关行副标题资源键（ScheduleDisplayGroups.kt 各 SettingToggleRow 的 subtitle）。
+pub fn toggle_subtitle(row_key: &str) -> Option<&'static str> {
+    match row_key {
+        "settings_appearance_header_date" => Some("settings_appearance_header_date_sub"),
+        "settings_nearest_busy_day" => Some("settings_nearest_busy_day_sub"),
+        "settings_nearest_busy_day_scope_widget_weekgrid" => {
+            Some("settings_nearest_busy_day_scope_widget_weekgrid_sub")
+        }
+        "settings_grid_adaptive_height" => Some("settings_grid_adaptive_height_sub"),
+        "settings_grid_pinch_zoom" => Some("settings_grid_pinch_zoom_sub"),
+        "settings_grid_auto_hide_evening" => Some("settings_grid_auto_hide_evening_sub"),
+        "settings_grid_show_separators" => Some("settings_appearance_separator_scope"),
+        "settings_grid_long_break_spacing" => Some("settings_appearance_break_scope"),
+        "settings_holiday_holiday" => Some("settings_holiday_holiday_sub"),
+        "settings_holiday_weekend" => Some("settings_holiday_weekend_sub"),
+        "settings_appearance_workday_visible" => Some("settings_holiday_workday_sub"),
+        _ => None,
+    }
+}
+
+/// 改动后安卓会 refreshWidgets() 的开关。
+pub fn toggle_refreshes_widgets(row_key: &str) -> bool {
+    matches!(
+        row_key,
+        "settings_appearance_header_date"
+            | "settings_nearest_busy_day"
+            | "settings_nearest_busy_day_scope_widget_today"
+            | "settings_nearest_busy_day_scope_widget_twoday"
+            | "settings_nearest_busy_day_scope_widget_weekgrid"
+            | "settings_nearest_busy_day_scope_widget_weeklist"
+            | "settings_grid_show_separators"
+            | "settings_grid_long_break_spacing"
+    )
+}
+
 /// WeekDisplaySettings 行序 (:248-287)。
 pub fn week_rows(two_column: bool) -> Vec<DisplayRow> {
     let mut rows = vec![
