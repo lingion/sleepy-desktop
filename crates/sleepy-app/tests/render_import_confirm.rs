@@ -900,3 +900,32 @@ fn g11_128_glass_info_uses_primary_circle_and_exact_forty_four_hit_area() {
         assert_eq!(action, expected);
     }
 }
+
+#[test]
+fn p05_classic_confirm_actions_share_one_row() {
+    let ctx = context();
+    let scheme = light_scheme();
+    let mut name = "秋季作息".to_owned();
+    let mut paint = |ui: &mut egui::Ui| {
+        show_pure_period_dialog(
+            ui.ctx(),
+            &scheme,
+            theme(UiStyle::Classic),
+            &mut name,
+            &[],
+            false,
+        )
+    };
+    let output = warm(&ctx, &mut paint);
+    let rect_of = |label: &str| {
+        texts(&output)
+            .into_iter()
+            .find(|(text, _)| text == label)
+            .map(|(_, rect)| rect)
+            .unwrap_or_else(|| panic!("{label} is rendered"))
+    };
+    let cancel = rect_of(&resolve_string("cancel"));
+    let confirm = rect_of(&resolve_string("period_table_import_confirm"));
+    assert!((cancel.center().y - confirm.center().y).abs() < 0.5);
+    assert!(cancel.right() < confirm.left());
+}

@@ -2,8 +2,7 @@
 //! 安卓 b356e2349 ImportSheet.kt:619-675。
 
 use crate::render::dialog_actions::{
-    dialog_action_layout, dialog_action_required_width, show_dialog_actions,
-    show_glass_dialog_actions, DialogActionChoice, DialogActionLayout, DialogActionSpec,
+    show_dialog_actions_enabled, show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
 };
 use crate::render::dialog_shell::{dismiss_requested, themed_dialog, DialogTheme};
 use crate::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
@@ -39,73 +38,23 @@ fn confirm_actions(
     busy: bool,
 ) -> Option<ImportConfirmAction> {
     let cancel = resolve_string("cancel");
+    let spec = DialogActionSpec {
+        dismiss: Some(&cancel),
+        third: None,
+        confirm,
+        destructive: false,
+        third_destructive: false,
+    };
     let choice = if theme.style == UiStyle::LiquidGlass {
         ui.add_enabled_ui(!busy, |ui| {
-            show_glass_dialog_actions(
-                ui,
-                scheme,
-                &DialogActionSpec {
-                    dismiss: Some(&cancel),
-                    third: None,
-                    confirm,
-                    destructive: false,
-                    third_destructive: false,
-                },
-                width,
-                valid && !busy,
-            )
+            show_glass_dialog_actions(ui, scheme, &spec, width, valid && !busy)
         })
         .inner
     } else {
-        let required = [
-            dialog_action_required_width(&cancel),
-            dialog_action_required_width(confirm),
-        ];
-        let layout = dialog_action_layout(&required, 8.0, width);
-        let mut choice = None;
-        let mut draw = |ui: &mut egui::Ui, widths: &[f32]| {
-            for (index, label) in [cancel.as_str(), confirm].iter().enumerate() {
-                let mut colors = *scheme;
-                if index == 0 {
-                    colors.primary = scheme.secondary_container;
-                    colors.on_primary = scheme.on_secondary_container;
-                }
-                let spec = DialogActionSpec {
-                    dismiss: None,
-                    third: None,
-                    confirm: label,
-                    destructive: false,
-                    third_destructive: false,
-                };
-                let clicked = ui
-                    .add_enabled_ui(!busy && (index == 0 || valid), |ui| {
-                        show_dialog_actions(ui, &colors, &spec, widths[index])
-                    })
-                    .inner;
-                if clicked.is_some() {
-                    choice = Some(if index == 0 {
-                        DialogActionChoice::Dismiss
-                    } else {
-                        DialogActionChoice::Confirm
-                    });
-                }
-            }
-        };
-        match layout {
-            DialogActionLayout::Horizontal(widths) => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    draw(ui, &widths);
-                });
-            }
-            DialogActionLayout::Vertical(width) => {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    draw(ui, &[width, width]);
-                });
-            }
-        }
-        choice
+        ui.add_enabled_ui(!busy, |ui| {
+            show_dialog_actions_enabled(ui, scheme, &spec, width, valid)
+        })
+        .inner
     };
     match choice {
         Some(DialogActionChoice::Confirm) if valid && !busy => Some(ImportConfirmAction::Confirm),
