@@ -1591,7 +1591,7 @@ fn paint_shell_frame(
         show_subpage_transition(
             ui,
             egui::Id::unique("p07-route-scene"),
-            egui::Id::new(target),
+            egui::Id::unique(target),
             scheme.background,
             |ui| {
                 show_pinned_subpage(
@@ -1606,7 +1606,7 @@ fn paint_shell_frame(
                         "edit_course"
                     },
                     glass.then_some(PipelineTier::Full),
-                    egui::Id::new(("p07-route-body", target)),
+                    egui::Id::unique(("p07-route-body", target)),
                     |ui| {
                         for _ in 0..3 {
                             ui.label(sleepy_app::render::strings::resolve_string("course_name"));
@@ -1632,7 +1632,7 @@ fn paint_shell_frame(
         show_tab_content(
             ui,
             egui::Id::unique("p07-tab-scene"),
-            egui::Id::new(selected),
+            egui::Id::unique(selected),
             scheme.background,
             |ui| {
                 show_pinned_subpage(
@@ -1647,7 +1647,7 @@ fn paint_shell_frame(
                         "edit_course"
                     },
                     glass.then_some(PipelineTier::Full),
-                    egui::Id::new(("p07-tab-body", selected)),
+                    egui::Id::unique(("p07-tab-body", selected)),
                     |ui| {
                         ui.label(sleepy_app::render::strings::resolve_string("course_name"));
                         ui.add_space(32.0);

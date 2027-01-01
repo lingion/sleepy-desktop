@@ -19,9 +19,9 @@
 //!   ②内容滚动区无左右 16 内边距(应补齐, 对齐 SettingsLayout.pageInset)
 //!   ③标题文案未走文案表(应走 render::strings::resolve_string)。
 //!
-//! 本文件只产出 C09b 落地时 paint_subpage 要消费的纯函数(返回键几何/样式、
-//! 内容内边距、标题文案解析), 本批(B03)不接入 paint_subpage、不碰 main.rs、
-//! 不碰 golden(FIX_PLAN B03: "新增测试: 组件单测; 不碰 golden")。
+//! 固定顶栏、课程编辑外壳和页面过渡共用此入口。主标签过渡已经由
+//! route_seam/nav_shell 消费；main.rs 的子页分派与外壳接线由集成包完成。
+//! 所有材质经 SeatFrameExecutor::into_shape()，截图直接消费这些绘制函数。
 
 use crate::render::icons::{paint_icon, ARROW_BACK_OUTLINED, ARROW_BACK_ROUNDED};
 use crate::render::strings::resolve_string;

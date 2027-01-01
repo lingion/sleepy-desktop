@@ -195,7 +195,7 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
                 show_tab_content(
                     ui,
                     egui::Id::unique("p07-nested-tab"),
-                    egui::Id::new(0),
+                    egui::Id::unique(0),
                     egui::Color32::BLACK,
                     |ui| {
                         show_week_pager(ui, &mut pager, 20, true, |ui, _, _| {
@@ -275,7 +275,7 @@ fn p07_subpage_snapshot_is_inert_and_rapid_pop_restores_opaque_target() {
                 show_subpage_transition(
                     ui,
                     egui::Id::unique("p07-subpage-slot"),
-                    egui::Id::new(target),
+                    egui::Id::unique(target),
                     egui::Color32::BLACK,
                     |ui| {
                         calls += 1;
@@ -333,7 +333,7 @@ fn p07_outgoing_snapshot_retains_image_until_exit_finishes() {
                 show_subpage_transition(
                     ui,
                     egui::Id::unique("p07-image-slot"),
-                    egui::Id::new(target),
+                    egui::Id::unique(target),
                     egui::Color32::BLACK,
                     |ui| {
                         if target == 0 {
@@ -404,7 +404,7 @@ fn tab_frame(
             let response = show_tab_content(
                 ui,
                 egui::Id::unique("p07-tab-slot"),
-                egui::Id::new(*selected),
+                egui::Id::unique(*selected),
                 egui::Color32::BLACK,
                 |ui| {
                     calls += 1;

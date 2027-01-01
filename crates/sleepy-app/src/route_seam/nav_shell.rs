@@ -177,12 +177,12 @@ pub(crate) fn paint_pane(
         ui.set_clip_rect(rect);
         // Stable pane slots keep the left schedule still when the right tab changes.
         let slot = ui
-            .id()
+            .scope_id()
             .with(("tab-content", compact, compact && tab == Tab::Schedule));
         sleepy_app::render::subpage_shell::show_tab_content(
             ui,
             slot,
-            egui::Id::new(tab),
+            egui::Id::unique(tab),
             scheme.background,
             |ui| match tab {
                 Tab::Schedule => app.paint_schedule(ui, scheme, dark, neutral),
