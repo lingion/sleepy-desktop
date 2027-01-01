@@ -15,6 +15,9 @@ egui = "0.38.0"
 # feat/about-actions: 关于页外链/更新页用系统默认程序打开 URL
 # (ctx.open_url 因 eframe 关默认特性、egui-winit links 特性未开只打警告行, 不可用)。
 open = "5"
+# 系统剪贴板须返回写入结果；egui 的命令接口不提供失败回执。
+# 仅启用文本后端，保留 X11 与 Wayland 的支持。
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 egui-wgpu = "0.38.0"
 wgpu = "30"
 serde.workspace = true

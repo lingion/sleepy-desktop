@@ -254,6 +254,139 @@ fn topbar_link_keeps_android_quick_share_without_period_block() {
     );
 }
 
+fn quick_share_app() -> ShellApp {
+    let mut app = app();
+    let id = add_table(&mut app, "快捷分享");
+    add_monday_course(&mut app, id, "分享课程");
+    app.repo.prefs_mut().set_current_table_id(id);
+    app.reload_data();
+    app
+}
+
+#[test]
+fn topbar_text_formats_copy_the_actual_payload_and_report_success() {
+    use std::{cell::RefCell, rc::Rc};
+    for format in [
+        ShareFormat::WebLink,
+        ShareFormat::Native,
+        ShareFormat::ShareText,
+    ] {
+        let mut app = quick_share_app();
+        let copied = Rc::new(RefCell::new(Vec::<String>::new()));
+        let sink = copied.clone();
+        app.share_clipboard = Box::new(move |text| {
+            sink.borrow_mut().push(text.to_owned());
+            Ok(())
+        });
+        let ctx = context();
+        open_topbar_share(&ctx, &mut app);
+        let entry = sleepy_app::screens::today::share::share_entries()
+            .into_iter()
+            .find(|entry| entry.format == format)
+            .unwrap();
+        click(&ctx, &mut app, entry.title);
+        let Some(SharePayload::Text { content, .. }) = &app.last_share_payload else {
+            panic!("该快捷入口应交付文本");
+        };
+        assert_eq!(*copied.borrow(), vec![content.clone()]);
+        assert_eq!(
+            app.schedule_toast.as_deref(),
+            Some(resolve_string("copied").as_str())
+        );
+        assert!(app.calendar_save.is_none());
+        assert!(app.show_share_sheet);
+        let output = frame(&ctx, &mut app, Vec::new());
+        text_position(&output, &resolve_string("copied"));
+    }
+}
+
+#[test]
+fn topbar_copy_failure_is_visible_and_user_can_retry() {
+    let mut app = quick_share_app();
+    app.share_clipboard = Box::new(|_| Err("clipboard denied".to_owned()));
+    let ctx = context();
+    open_topbar_share(&ctx, &mut app);
+    click(&ctx, &mut app, "Sleepy 原生格式");
+    let error = app.schedule_toast.as_deref().expect("剪贴板失败须提示");
+    assert!(error.starts_with(&resolve_string("export_failed")));
+    assert!(error.contains("clipboard denied"));
+    assert_ne!(error, resolve_string("copied"));
+    let error = error.to_owned();
+    let output = frame(&ctx, &mut app, Vec::new());
+    text_position(&output, &error);
+    assert!(app.calendar_save.is_none());
+    app.share_clipboard = Box::new(|_| Ok(()));
+    click(&ctx, &mut app, "Sleepy 原生格式");
+    assert_eq!(app.schedule_toast, Some(resolve_string("copied")));
+}
+
+#[test]
+fn topbar_json_uses_existing_save_dialog_and_preserves_files_on_failure_and_cancel() {
+    let mut app = quick_share_app();
+    let dir = crate::TestDataDir::new();
+    let path = dir.paths().root().join("快捷.json");
+    std::fs::write(&path, "已有文件").unwrap();
+    let ctx = context();
+    open_topbar_share(&ctx, &mut app);
+    click(&ctx, &mut app, "WakeUp 兼容 JSON");
+    let Some(SharePayload::File {
+        file_name,
+        mime,
+        content,
+        ..
+    }) = app.last_share_payload.clone()
+    else {
+        panic!("JSON 入口应交付文件");
+    };
+    assert_eq!(mime, "application/json");
+    assert!(file_name.ends_with(".json"));
+    app.calendar_save
+        .as_mut()
+        .expect("应打开现有保存对话框")
+        .path = path.display().to_string();
+    click(&ctx, &mut app, &resolve_string("desktop_export_write_file"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "已有文件");
+    assert!(app.calendar_save.is_some(), "保存失败保留请求供重试");
+    assert!(app
+        .schedule_toast
+        .as_deref()
+        .unwrap()
+        .starts_with("保存失败"));
+    let message = app.schedule_toast.clone().unwrap();
+    let output = frame(&ctx, &mut app, Vec::new());
+    text_position(&output, &message);
+    click(&ctx, &mut app, &resolve_string("cancel"));
+    assert!(app.calendar_save.is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "已有文件");
+
+    click(&ctx, &mut app, "WakeUp 兼容 JSON");
+    let retry_path = dir.paths().root().join("重新保存.json");
+    app.calendar_save.as_mut().unwrap().path = retry_path.display().to_string();
+    click(&ctx, &mut app, &resolve_string("desktop_export_write_file"));
+    assert_eq!(std::fs::read_to_string(&retry_path).unwrap(), content);
+    assert!(app.calendar_save.is_none());
+    assert!(app
+        .schedule_toast
+        .as_deref()
+        .unwrap()
+        .contains(retry_path.to_str().unwrap()));
+}
+
+#[test]
+fn cancelling_topbar_json_save_writes_nothing() {
+    let mut app = quick_share_app();
+    let dir = crate::TestDataDir::new();
+    let path = dir.paths().root().join("取消.json");
+    let ctx = context();
+    open_topbar_share(&ctx, &mut app);
+    click(&ctx, &mut app, "WakeUp 兼容 JSON");
+    app.calendar_save.as_mut().unwrap().path = path.display().to_string();
+    click(&ctx, &mut app, &resolve_string("cancel"));
+    assert!(app.calendar_save.is_none());
+    assert!(!path.exists());
+    assert!(app.schedule_toast.is_none());
+}
+
 #[test]
 fn ics_from_manage_uses_selected_targets_transfers_and_courses() {
     use sleepy_core::prefs::holiday::HolidayTransferEntry;

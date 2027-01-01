@@ -58,6 +58,7 @@ use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore, UiStyle};
 use sleepy_glass::pipeline::decide::PipelineTier;
 
 mod route_seam;
+mod share_delivery;
 
 // 数据目录修复: 数据文件名与数据根目录统一由 desktop::platform::data_dir 给出。
 // 库 sleepy.db(基线 AppDatabase.kt:38 DB_NAME)、主偏好 sleepy_prefs.json、WebDAV
@@ -1053,9 +1054,10 @@ struct ShellApp {
     reminder: Option<ReminderWiring>,
     /// 义务 11: 分享弹层展开态(ScheduleScreen.kt:309 showShareSheet)。
     show_share_sheet: bool,
-    /// 最近分享载荷(系统分享通道/剪贴板平台面归 CI, 本机保留产物)。
+    /// 分享文件的保存请求及最近载荷。
     calendar_save: Option<sleepy_app::screens::today::share::CalendarSave>,
     last_share_payload: Option<sleepy_app::screens::today::share::SharePayload>,
+    share_clipboard: share_delivery::ClipboardWriter,
     /// 义务 11: 详情编辑路由暂存(onEditCourse 消费面; course-edit 批接
     /// CourseEdit 子页真实路由, 暂存保留为进入时刻的课程快照)。
     pending_edit_course: Option<sleepy_core::model::Course>,
@@ -1446,6 +1448,7 @@ impl ShellApp {
             show_share_sheet: false,
             calendar_save: None,
             last_share_payload: None,
+            share_clipboard: share_delivery::system_clipboard(),
             pending_edit_course: None,
             course_editor: None,
             float_handler: None,
@@ -3088,13 +3091,9 @@ impl ShellApp {
             chrono::Utc::now(),
             Some(&CoreEncoder),
         ) {
-            Ok(payload) => {
-                // 系统分享通道(shareText/exportAndShare)平台面归 CI;
-                // 载荷产物保留供通道接线与契约测试。
-                self.last_share_payload = Some(payload);
-            }
+            Ok(payload) => self.deliver_share_payload(payload),
             Err(e) => {
-                self.backup_toast = Some(e.to_string());
+                self.schedule_toast = Some(format!("{}: {e}", resolve_string("export_failed")));
             }
         }
     }
@@ -3108,18 +3107,17 @@ impl ShellApp {
             self.schedule_toast = None;
             return;
         }
-        if let Some(SharePayload::File {
-            content,
-            mime: "text/calendar",
-            ..
-        }) = &self.last_share_payload
-        {
+        if let Some(SharePayload::File { content, mime, .. }) = &self.last_share_payload {
             match request.write(content) {
                 Ok(()) => {
-                    self.schedule_toast = Some(format!(
-                        "已保存 {} 个日历事件，跳过 {} 条无效记录。{}",
-                        request.events, request.skipped, request.path
-                    ))
+                    self.schedule_toast = Some(if *mime == "text/calendar" {
+                        format!(
+                            "已保存 {} 个日历事件，跳过 {} 条无效记录。{}",
+                            request.events, request.skipped, request.path
+                        )
+                    } else {
+                        resolve_string("desktop_export_saved_to").replacen("%1$s", &request.path, 1)
+                    });
                 }
                 Err(error) => {
                     self.schedule_toast = Some(format!("保存失败，{error}"));
@@ -12265,7 +12263,7 @@ mod host_share_wiring {
     //! :309 onShare → showShareSheet, :313-319 currentTable?.let 才弹;
     //! ShareScheduleSheet.kt 选中即走系统分享, 弹窗保持展开
     //! (sheet_dismiss_on_select=false); :75-82 网页链接 encodeScheduleLink。
-    //! 系统分享通道/剪贴板平台面归 CI, 本机载荷落 last_share_payload。
+    //! 载荷保留并交付系统剪贴板或文件保存；测试注入剪贴板写入器。
 
     use super::*;
     use sleepy_core::migration::database::{CourseDao, SqliteDaos};
