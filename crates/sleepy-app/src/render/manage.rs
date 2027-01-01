@@ -1749,10 +1749,6 @@ struct StartDatePickerMemory {
     state: Option<crate::render::date_time_pickers::DatePickerState>,
 }
 
-/// 弹窗宽度 clamp(同 render/time_picker_field.rs 算法, 下限改用
-/// `date_time_pickers::PANEL_MIN_W_DP`, paint_date_dialog 自身容器最窄即此值)。
-const START_DATE_DIALOG_MAX_WIDTH_DP: f32 = 560.0;
-
 /// 开始日期字段 + 弹窗接线(DateTimePickers.kt `DatePickerField` 对照):
 /// `open_now` 为真时用当前 `form.start_date` 定位弹窗展示月份, 但不预选
 /// 日期(安卓语义: 刚打开直接点确定只关弹窗不写值, `DatePickerState.selected`
@@ -1795,12 +1791,7 @@ fn paint_start_date_picker_dialog(
         let modal = egui::Modal::new(id.with("modal"))
             .frame(egui::Frame::NONE)
             .show(ui.ctx(), |ui| {
-                let dialog_width = ui
-                    .ctx()
-                    .viewport_rect()
-                    .width()
-                    .clamp(PANEL_MIN_W_DP, START_DATE_DIALOG_MAX_WIDTH_DP);
-                ui.set_width(dialog_width);
+                ui.set_width(PANEL_MIN_W_DP);
                 paint_date_dialog(ui, scheme, &mut state, style, false, &|_| true)
             });
         match modal.inner {

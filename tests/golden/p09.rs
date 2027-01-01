@@ -178,16 +178,10 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                     );
                 } else {
                     // render/manage.rs 的开始日期弹窗由日期组件自己画容器。
-                    const START_DATE_DIALOG_MAX_WIDTH_DP: f32 = 560.0;
                     egui::Modal::new(Id::unique("p09_date"))
                         .frame(egui::Frame::NONE)
                         .show(&ctx, |ui| {
-                            let dialog_width = ui
-                                .ctx()
-                                .viewport_rect()
-                                .width()
-                                .clamp(date::PANEL_MIN_W_DP, START_DATE_DIALOG_MAX_WIDTH_DP);
-                            ui.set_width(dialog_width);
+                            ui.set_width(date::PANEL_MIN_W_DP);
                             date::paint_date_dialog(ui, scheme, &mut state, style, false, &|_| {
                                 true
                             });

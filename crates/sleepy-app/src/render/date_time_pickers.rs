@@ -22,7 +22,7 @@ use egui::{Color32, Pos2, Rect};
 
 use crate::render::icons;
 use crate::render::strings::resolve_string;
-use crate::render::time_picker::paint_dialog_actions;
+use crate::render::time_picker::{block_button, paint_dialog_actions};
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
@@ -822,9 +822,8 @@ pub fn paint_date_dialog(
     egui::Frame::new()
         .fill(dialog_container_color(scheme, style, glass_host_present))
         .corner_radius(dialog_corner())
-        .inner_margin(egui::Margin::same(24))
         .show(ui, |ui| {
-            ui.set_min_width(PANEL_MIN_W_DP);
+            ui.set_width(PANEL_MIN_W_DP);
             // 面板内部（头部/导航行/月网格）相邻矩形之间不应再叠加 item_spacing：
             // 安卓主体区固定 336dp = 星期行 48 + 6 行 × 48，行间没有额外缝隙。用
             // `ui.scope` 把 item_spacing.y 清零的范围限制在面板内部，面板与下方
@@ -834,8 +833,11 @@ pub fn paint_date_dialog(
                 paint_date_panel(ui, scheme, state, true, selectable);
             });
             ui.spacing_mut().item_spacing.y = 8.0;
-            let (confirmed, cancelled) =
-                paint_dialog_actions(ui, scheme, style, glass_host_present);
+            let (confirmed, cancelled) = if style == UiStyle::LiquidGlass && glass_host_present {
+                paint_dialog_actions(ui, scheme, style, glass_host_present)
+            } else {
+                paint_classic_date_actions(ui, scheme)
+            };
             if confirmed {
                 if let Some(text) = state.confirm_text() {
                     outcome = DatePickerOutcome::Confirm(text);
@@ -847,6 +849,42 @@ pub fn paint_date_dialog(
             }
         });
     outcome
+}
+
+fn paint_classic_date_actions(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> (bool, bool) {
+    let ok = resolve_string("ok");
+    let cancel = resolve_string("cancel");
+    let mut confirmed = false;
+    let mut cancelled = false;
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 6,
+            top: 0,
+            bottom: 8,
+        })
+        .show(ui, |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 48.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let ok_width = action_text_width(ui, scheme, &ok) + 48.0;
+                    let cancel_width = action_text_width(ui, scheme, &cancel) + 48.0;
+                    confirmed = block_button(ui, scheme, &ok, ok_width, true);
+                    cancelled = block_button(ui, scheme, &cancel, cancel_width, false);
+                },
+            );
+        });
+    (confirmed, cancelled)
+}
+
+fn action_text_width(ui: &egui::Ui, scheme: &WakeUpColorScheme, text: &str) -> f32 {
+    let font_id = text_format(TypeToken::LabelLarge).font_id;
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font_id, scheme.on_primary)
+        .size()
+        .x
 }
 
 #[cfg(test)]
@@ -1098,5 +1136,42 @@ mod tests {
         assert!(weekday_rect.max.y <= day1_rect.min.y);
         // 相邻两行日期（同列，1 号与 8 号）中心相距 48dp（DAY_ROW_DP）。
         assert!((day8_rect.center().y - day1_rect.center().y - DAY_ROW_DP).abs() < 0.01);
+    }
+
+    /// 经典日期弹窗：面板固定 360 宽、四周无额外 24 边距；确定在右、取消在左，
+    /// 两者文字同一水平线；标题左边距为 24。
+    #[test]
+    fn classic_date_dialog_actions_sit_right_in_360_panel() {
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let scheme = crate::theme::palette::light_scheme();
+        let mut state = DatePickerState::new(d(2026, 12, 7));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut origin = egui::Pos2::ZERO;
+        let mut full_output = ctx.run_ui(input, |ui| {
+            origin = ui.cursor().min;
+            paint_date_dialog(ui, &scheme, &mut state, UiStyle::Classic, false, &|_| true);
+        });
+        full_output.textures_delta.clear();
+
+        let mut texts = Vec::new();
+        for clipped in &full_output.shapes {
+            collect_text_rects(&clipped.shape, &mut texts);
+        }
+        let title_rect = *find_rect(&texts, &resolve_string("select_date"));
+        let ok_rect = *find_rect(&texts, &resolve_string("ok"));
+        let cancel_rect = *find_rect(&texts, &resolve_string("cancel"));
+
+        assert!(ok_rect.max.x <= origin.x + 360.0);
+        assert!(cancel_rect.max.x <= ok_rect.min.x);
+        assert!((cancel_rect.center().y - ok_rect.center().y).abs() < 0.5);
+        assert!((title_rect.min.x - (origin.x + 24.0)).abs() < 0.5);
     }
 }
