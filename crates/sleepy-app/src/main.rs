@@ -9771,6 +9771,33 @@ mod segmented_fix {
         ctx
     }
 
+    fn segment_center(ctx: &Context, row: &DisplayRow, key: &str) -> egui::Pos2 {
+        let DisplayRowKind::Segmented { options } = &row.kind else {
+            panic!("应为分段行");
+        };
+        let index = options
+            .iter()
+            .position(|(k, _)| *k == key)
+            .expect("分段选项");
+        ctx.read_response(sleepy_app::render::segmented::segment_response_id(
+            row.key, index,
+        ))
+        .expect("分段命中区")
+        .rect
+        .center()
+    }
+
+    fn thumb_covers(
+        output: &egui::FullOutput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        pos: egui::Pos2,
+    ) -> bool {
+        output.shapes.iter().any(|c| match &c.shape {
+            Shape::Rect(r) => r.fill == scheme.secondary_container && r.rect.contains(pos),
+            _ => false,
+        })
+    }
+
     #[test]
     fn segmented_first_frame_defaults_to_first_option_selected() {
         let data = TestDataDir::new();
@@ -9791,26 +9818,17 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let room = output
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教室" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教室选项");
-        let has_selected_bg = output.shapes.iter().any(|c| match &c.shape {
-            Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(room),
-            _ => false,
-        });
-        assert!(has_selected_bg, "首帧首项(教室)应默认选中, 而不是三项全灰");
+        let room = segment_center(&ctx, &row, "room");
+        let teacher = segment_center(&ctx, &row, "teacher");
+        assert!(
+            thumb_covers(&output, &scheme, room),
+            "首帧首项(教室)应默认选中, 而不是三项全灰"
+        );
+        assert!(!thumb_covers(&output, &scheme, teacher), "教师项不应选中");
         assert_eq!(
             app.display_segments
                 .get("settings_grid_sub_info")
@@ -9839,22 +9857,13 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        // 帧1: 布局并取教师项中心。
+        // 帧1: 布局并取教师项命中区中心。
         let mut first = ctx.run_ui(base.clone(), |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教师选项");
-        // 帧2: 在教师中心按下并抬起。
+        let teacher = segment_center(&ctx, &row, "teacher");
+        // 帧2: 在教师命中区中心按下并抬起。
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
@@ -9884,32 +9893,23 @@ mod segmented_fix {
             Some("teacher"),
             "点击应回传选中 key"
         );
-        // 帧3: 教师项应带选中底色, 教室项不再选中。
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
-        let mut third = ctx.run_ui(base, |ui| {
-            app.paint_display_row(ui, &scheme, style, &row);
-        });
-        third.textures_delta.clear();
-        let center_of = |text: &str| {
-            third
-                .shapes
-                .iter()
-                .find_map(|c| match &c.shape {
-                    Shape::Text(t) if t.galley.job.text == text => {
-                        Some(t.pos + t.galley.size() / 2.0)
-                    }
-                    _ => None,
-                })
-                .expect(text)
-        };
-        let bg_covers = |p: egui::Pos2| {
-            third.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-                _ => false,
-            })
-        };
-        assert!(bg_covers(center_of("教师")), "点击后教师项应显示选中态");
-        assert!(!bg_covers(center_of("教室")), "教室项应让出选中态");
+        // 帧3起: 连续跑 30 帧让滑块停稳, 保留最后一帧输出。
+        let mut third = None;
+        for _ in 0..30 {
+            let mut frame = ctx.run_ui(base.clone(), |ui| {
+                app.paint_display_row(ui, &scheme, style, &row);
+            });
+            frame.textures_delta.clear();
+            third = Some(frame);
+        }
+        let third = third.expect("至少一帧");
+        let teacher = segment_center(&ctx, &row, "teacher");
+        let room = segment_center(&ctx, &row, "room");
+        assert!(
+            thumb_covers(&third, &scheme, teacher),
+            "点击后教师项应显示选中态"
+        );
+        assert!(!thumb_covers(&third, &scheme, room), "教室项应让出选中态");
     }
 
     #[test]
@@ -9931,31 +9931,17 @@ mod segmented_fix {
             )),
             ..Default::default()
         };
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
         let mut output = ctx.run_ui(input, |ui| {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         output.textures_delta.clear();
-        let center_of = |text: &str| {
-            output
-                .shapes
-                .iter()
-                .find_map(|c| match &c.shape {
-                    Shape::Text(t) if t.galley.job.text == text => {
-                        Some(t.pos + t.galley.size() / 2.0)
-                    }
-                    _ => None,
-                })
-                .expect(text)
-        };
-        let bg_covers = |p: egui::Pos2| {
-            output.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(p),
-                _ => false,
-            })
-        };
-        assert!(bg_covers(center_of("无")), "存值 none 应首帧选中");
-        assert!(!bg_covers(center_of("教室")), "首项不得抢占存值选中态");
+        let none = segment_center(&ctx, &row, "none");
+        let room = segment_center(&ctx, &row, "room");
+        assert!(thumb_covers(&output, &scheme, none), "存值 none 应首帧选中");
+        assert!(
+            !thumb_covers(&output, &scheme, room),
+            "首项不得抢占存值选中态"
+        );
         assert_eq!(
             app.display_segments
                 .get("settings_grid_sub_info")
@@ -9990,16 +9976,7 @@ mod segmented_fix {
             app.paint_display_row(ui, &scheme, style, &row);
         });
         first.textures_delta.clear();
-        let teacher = first
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教师选项");
+        let teacher = segment_center(&ctx, &row, "teacher");
         let click = RawInput {
             events: vec![
                 egui::Event::PointerMoved(teacher),
@@ -10027,33 +10004,21 @@ mod segmented_fix {
             "teacher",
             "点击必须写穿 prefs"
         );
-        // 重启对位: 新 app 用同 prefs(内存库随取), 首帧选中教师。
+        // 重启对位: 新 app 用同 prefs(内存库随取), 界面内存也是新的, 首帧选中教师。
         let conn = sleepy_core::db::open_memory().unwrap();
         let mut restarted = ShellApp::with_repo(
             sleepy_app::host::repo::Repo::new(conn, app.repo.into_prefs(), repo_now_ms),
             None,
         );
         let style2 = restarted.settings_style(UiStyle::Classic);
-        let mut third = ctx.run_ui(base, |ui| {
+        let restart_ctx = app_ctx();
+        let mut third = restart_ctx.run_ui(base, |ui| {
             restarted.paint_display_row(ui, &scheme, style2, &row);
         });
         third.textures_delta.clear();
-        let selection_fill = ctx.global_style().visuals.selection.bg_fill;
-        let teacher2 = third
-            .shapes
-            .iter()
-            .find_map(|c| match &c.shape {
-                Shape::Text(t) if t.galley.job.text == "教师" => {
-                    Some(t.pos + t.galley.size() / 2.0)
-                }
-                _ => None,
-            })
-            .expect("教师选项");
+        let teacher2 = segment_center(&restart_ctx, &row, "teacher");
         assert!(
-            third.shapes.iter().any(|c| match &c.shape {
-                Shape::Rect(r) => r.fill == selection_fill && r.rect.contains(teacher2),
-                _ => false,
-            }),
+            thumb_covers(&third, &scheme, teacher2),
             "重启后选中态必须由 prefs 恢复"
         );
     }
