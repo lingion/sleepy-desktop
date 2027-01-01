@@ -5,7 +5,7 @@ use crate::Subpage;
 use sleepy_app::jw_login::open_request::{decide_school_select_outcome, SchoolSelectOutcome};
 use sleepy_app::render::school_select::{show_school_select_with_glass, SchoolSelectGlass};
 use sleepy_app::screens::import::school_select::{
-    catalog_with_cities, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
+    SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::palette::WakeUpColorScheme;
@@ -33,7 +33,6 @@ pub(crate) fn paint(
         });
     }
     let recent_keys = app.repo.prefs_mut().get_recent_jw_school_keys();
-    let catalog = catalog_with_cities(&app.catalog);
     let glass = SchoolSelectGlass {
         theme: sleepy_app::theme::mode::ThemeResolution {
             scheme: *scheme,
@@ -46,6 +45,7 @@ pub(crate) fn paint(
         let Some(state) = app.school_select_state.as_mut() else {
             return;
         };
+        let catalog = state.cached_catalog(&app.catalog);
         show_school_select_with_glass(
             ui,
             scheme,

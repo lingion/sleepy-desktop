@@ -25,9 +25,8 @@ use crate::render::settings::show_settings_list_row;
 use crate::render::strings::resolve_string;
 use crate::render::theme::with_alpha;
 use crate::screens::import::school_select::{
-    available_cities, current_letter_for_offset, filtered_schools, letter_index_from_ratio,
-    recent_schools, recommended_schools, sections_for, SchoolSelectAction, SchoolSelectStage,
-    SchoolSelectState,
+    current_letter_for_offset, filtered_schools, letter_index_from_ratio, recent_schools,
+    recommended_schools, sections_for, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::theme::fonts::{bold_family, medium_family};
@@ -530,6 +529,7 @@ fn show_possible_schools_card(
     schools: &[School],
     glass: Option<&SchoolSelectGlass>,
 ) -> Option<SchoolSelectAction> {
+    let cities = state.cached_cities(schools);
     let mut action = None;
     ui.add_space(8.0);
     // 在卡片及其子项绘制之前冻结底图，避免推荐列表被捕获到自己的磨砂材质中。
@@ -580,8 +580,8 @@ fn show_possible_schools_card(
                 .height(240.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut selected_city, None, city_picker_text());
-                    for city in available_cities(schools) {
-                        ui.selectable_value(&mut selected_city, Some(city.clone()), city);
+                    for city in cities.iter() {
+                        ui.selectable_value(&mut selected_city, Some(city.clone()), city.as_str());
                     }
                 });
             state.select_city(selected_city);
@@ -1480,6 +1480,66 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn catalog_and_city_choices_are_reused_across_frames_and_refresh_on_content_change() {
+        use crate::screens::import::school_select::DERIVED_CATALOG_BUILDS;
+
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            DERIVED_CATALOG_BUILDS.with(|counts| counts.set((0, 0)));
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let mut source = vec![school("beijing", "北京大学", "https://pku.example")];
+            let frame =
+                |state: &mut SchoolSelectState, source: &[School], events: Vec<egui::Event>| {
+                    run_frame_capture(&ctx, 480.0, 1000.0, events, |ui| {
+                        let catalog = state.cached_catalog(source);
+                        show_school_select(ui, &scheme(), style, state, &catalog, &[]);
+                    })
+                };
+
+            for _ in 0..2 {
+                frame(&mut state, &source, vec![]);
+            }
+            let output = frame(&mut state, &source, vec![]);
+            let city_picker = find_text_rect(&output.shapes, city_picker_text())
+                .expect("城市选择器应可见")
+                .center();
+            for event in [press_at(city_picker), release_at(city_picker)] {
+                frame(&mut state, &source, vec![event]);
+            }
+            for _ in 0..3 {
+                let output = frame(&mut state, &source, vec![]);
+                assert!(find_text_pos(&output.shapes, "北京").is_some());
+                assert_eq!(
+                    DERIVED_CATALOG_BUILDS.with(|counts| counts.get()),
+                    (1, 1),
+                    "菜单持续展开也只能附加一次城市并整理一次城市列表"
+                );
+            }
+
+            // 原地替换同一条目，数量和 Vec 地址均不变，仍须按内容使两个缓存失效。
+            source[0] = school("shanghai", "复旦大学", "https://fudan.example");
+            for _ in 0..3 {
+                let output = frame(&mut state, &source, vec![]);
+                assert!(find_text_pos(&output.shapes, "复旦大学").is_some());
+                assert!(find_text_pos(&output.shapes, "上海").is_some());
+                assert!(find_text_pos(&output.shapes, "北京").is_none());
+                assert_eq!(
+                    DERIVED_CATALOG_BUILDS.with(|counts| counts.get()),
+                    (2, 2),
+                    "目录内容改变后各重算一次，随后继续复用"
+                );
+            }
+            assert_eq!(
+                state.cached_catalog(&source)[0].url,
+                "https://fudan.example"
+            );
+        }
+    }
 
     #[test]
     fn recommendation_backplate_registers_one_optical_callback_only_when_available() {

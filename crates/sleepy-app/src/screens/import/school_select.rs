@@ -17,6 +17,8 @@
 //! `section_offsets` 是渲染层(`render::school_select`)跨帧传递索引栏跳转目标
 //! 与分组标题位置的会话态, 不含任何绘制。
 
+use std::sync::Arc;
+
 use sleepy_jw::catalog::School;
 use sleepy_jw::school_cities;
 use sleepy_jw::school_recent;
@@ -33,6 +35,21 @@ pub enum SchoolSelectStage {
     Failed(String),
 }
 
+/// 页面持有派生数据及内容快照，命中时只共享切片，不克隆整份目录。
+#[derive(Debug, Default, Clone)]
+pub struct SchoolSelectCatalogCache {
+    source: Option<Vec<School>>,
+    schools: Arc<[School]>,
+    city_source: Option<Vec<School>>,
+    cities: Arc<[String]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DERIVED_CATALOG_BUILDS: std::cell::Cell<(usize, usize)> =
+        const { std::cell::Cell::new((0, 0)) };
+}
+
 /// 选校页会话态 (searchValue rememberSaveable 对位)。
 #[derive(Debug, Default, Clone)]
 pub struct SchoolSelectState {
@@ -41,6 +58,7 @@ pub struct SchoolSelectState {
     /// 桌面使用显式城市选择；不在进入页面时请求定位或猜测用户位置。
     pub selected_city: Option<String>,
     pub recommendations_expanded: bool,
+    pub catalog_cache: SchoolSelectCatalogCache,
     /// 按下/拖动索引栏后待消费的目标滚动偏移(内容坐标, 相对列表内容顶部)。
     /// 渲染层取走后置回 `None`, 避免同一目标每帧反复把用户后续手动滚动
     /// 弹回去(对位安卓一次性 `scope.launch { listState.scrollToItem(idx) } `)。
@@ -60,6 +78,26 @@ impl SchoolSelectState {
         Self::default()
     }
 
+    /// 完整比较内容，覆盖原地修改、状态及网址更新，不依赖地址或条目数。
+    pub fn cached_catalog(&mut self, schools: &[School]) -> Arc<[School]> {
+        let cache = &mut self.catalog_cache;
+        if cache.source.as_deref() != Some(schools) {
+            cache.schools = catalog_with_cities(schools).into();
+            cache.source = Some(schools.to_vec());
+        }
+        Arc::clone(&cache.schools)
+    }
+
+    /// 绘制层也可直接接收已附城市的目录，沿用原输入并独立缓存城市选项。
+    pub fn cached_cities(&mut self, schools: &[School]) -> Arc<[String]> {
+        let cache = &mut self.catalog_cache;
+        if cache.city_source.as_deref() != Some(schools) {
+            cache.cities = available_cities(schools).into();
+            cache.city_source = Some(schools.to_vec());
+        }
+        Arc::clone(&cache.cities)
+    }
+
     /// 对位 rememberSaveable(city)：同一城市保留展开状态，切换城市后收起。
     pub fn select_city(&mut self, city: Option<String>) {
         if self.selected_city != city {
@@ -71,6 +109,11 @@ impl SchoolSelectState {
 
 /// 与 Android ViewModel 一样，在目录交给页面前附上独立城市元数据。
 pub fn catalog_with_cities(schools: &[School]) -> Vec<School> {
+    #[cfg(test)]
+    DERIVED_CATALOG_BUILDS.with(|counts| {
+        let (catalogs, cities) = counts.get();
+        counts.set((catalogs + 1, cities));
+    });
     static CITIES: std::sync::OnceLock<std::collections::HashMap<String, Vec<String>>> =
         std::sync::OnceLock::new();
     let index = CITIES.get_or_init(|| {
@@ -84,6 +127,11 @@ pub fn catalog_with_cities(schools: &[School]) -> Vec<School> {
 
 /// 下拉框仅列出目录学校声明的城市；同一地级市的别名只保留一项。
 pub fn available_cities(schools: &[School]) -> Vec<String> {
+    #[cfg(test)]
+    DERIVED_CATALOG_BUILDS.with(|counts| {
+        let (catalogs, cities) = counts.get();
+        counts.set((catalogs, cities + 1));
+    });
     let mut cities: Vec<String> = schools
         .iter()
         .flat_map(|school| &school.cities)
