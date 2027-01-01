@@ -154,7 +154,7 @@ mod tests {
                 ] {
                     assert!(text_rect(&editor, &resolve_string(key)).is_positive());
                 }
-                frame(&mut app, &ctx, click(text_rect(&editor, "←").center()));
+                frame(&mut app, &ctx, click(egui::pos2(28.0, 32.0)));
                 assert_eq!(app.subpages, vec![Subpage::Mine(MineRoute::PeriodTables)]);
                 assert!(app.period_edit.is_none());
                 assert!(app.repo.get_period(id).is_none());

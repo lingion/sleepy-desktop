@@ -5318,6 +5318,47 @@ impl ShellApp {
         route_seam::mine_page::paint_mine(self, ui, scheme, settings_style, ui_style)
     }
 
+    fn subpage_header_title_key(&self, page: Subpage) -> &'static str {
+        // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
+        // :167), 其余子页仍走静态 subpage_title。
+        if page == Subpage::PeriodEdit {
+            match self.period_edit.as_ref() {
+                Some(state) if state.unsaved_new => "period_tables_title",
+                _ => "period_table_edit_title",
+            }
+        } else if page == Subpage::ImportEntry {
+            import_entry_subpage_title_key(self.import_adding_courses)
+        } else if page == Subpage::CourseEdit {
+            // course-edit 批: 子页标题按编辑态在页内决定(render/edit_paint.rs
+            // 不再自画标题, 避免与外壳标题重复)。简版表单(非全量编辑)取
+            // occurrence_add_title, 有 editing_course 取 edit_course, 其余
+            // (新建)取 create_course; 非 CourseEdit 子页不变。
+            match self.course_editor.as_ref() {
+                Some(editor) if !editor.show_full_editor => "occurrence_add_title",
+                Some(editor) if editor.editing_course.is_some() => "edit_course",
+                _ => "create_course",
+            }
+        } else {
+            subpage_title(page)
+        }
+    }
+
+    fn handle_subpage_header_back(&mut self, page: Subpage) {
+        // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
+        // (与 Esc 同口径), 不连带退出整页。
+        if self.dismiss_period_edit_dialog_on_back() || self.dismiss_period_copy_dialog_on_back() {
+            // 已消费, 不再往下走子页返回逻辑。
+        } else if page == Subpage::EditTable {
+            // app-closeout 义务 8c: 编辑页返回 = handleBack
+            // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
+            self.handle_edit_table_back();
+        } else if page == Subpage::PeriodEdit {
+            self.handle_period_edit_back();
+        } else {
+            self.close_subpage();
+        }
+    }
+
     /// 子页全屏覆盖: 背景 + 返回行 + 滚动内容区。
     /// app-closeout 义务 8d contentDescription 逐点对位(编辑/全部课表域):
     /// - SleepySubpageScaffold.kt:51/:75/:83 返回键 backLabel=R.string.back
@@ -5352,29 +5393,97 @@ impl ShellApp {
         // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
         // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
         // 偏移失去统一的滚动坐标系。自绘完整外壳的设置页也在外层滚动前分派。
-        if page == Subpage::SchoolSelect {
-            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
-            return;
-        }
         if page == Subpage::CustomThemeEditor {
             return route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style);
         }
         if page == Subpage::HeaderSettings {
             return route_seam::header_settings::paint(self, ui, scheme, settings_style);
         }
-        let scroll = match page {
-            Subpage::WidgetEdit(id) => egui::ScrollArea::vertical().id_salt(("widget_edit", id)),
-            _ => egui::ScrollArea::vertical(),
+        let tier = self.glass_tier;
+        let title_key = self.subpage_header_title_key(page);
+        if matches!(page, Subpage::SchoolSelect | Subpage::JwWebViewLogin) {
+            if should_paint_generic_subpage_header(page, self.jw_login_host.is_some()) {
+                let back = sleepy_app::render::subpage_shell::show_subpage_header_material(
+                    ui,
+                    scheme,
+                    settings_style,
+                    title_key,
+                    tier,
+                );
+                if back.clicked() {
+                    self.handle_subpage_header_back(page);
+                }
+                ui.add_space(8.0);
+            }
+            if page == Subpage::SchoolSelect {
+                self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+            } else {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+                });
+            }
+            return;
+        }
+        let trailing_width = match page {
+            Subpage::WidgetManagement => 48.0,
+            Subpage::PeriodEdit if self.period_edit.is_some() => 104.0,
+            _ => 0.0,
         };
-        scroll.show(ui, |ui| {
-            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
-        });
+        let pinned = sleepy_app::render::subpage_shell::show_pinned_subpage_with(
+            ui,
+            scheme,
+            settings_style,
+            title_key,
+            tier,
+            egui::Id::unique(("subpage", format!("{page:?}"))),
+            sleepy_app::render::subpage_shell::PinnedSubpageOptions {
+                // 各页正文已经自带左右留白, 外壳不再追加内边距。
+                content_inset: 0,
+                trailing_width,
+            },
+            |ui| {
+                if !matches!(page, Subpage::WidgetEdit(_)) {
+                    ui.add_space(8.0);
+                }
+                self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+            },
+        );
+        if trailing_width > 0.0 {
+            let header = pinned.header_rect;
+            let action_rect = egui::Rect::from_min_max(
+                egui::pos2(header.right() - 4.0 - trailing_width, header.top()),
+                egui::pos2(header.right() - 4.0, header.bottom()),
+            );
+            let _ = ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt("subpage-header-actions")
+                    .max_rect(action_rect),
+                |ui| match page {
+                    Subpage::WidgetManagement => {
+                        let action = sleepy_app::screens::widgets::ui::management_add_button(
+                            ui,
+                            scheme,
+                            settings_style,
+                        );
+                        route_seam::widget_management::dispatch(self, action);
+                    }
+                    Subpage::PeriodEdit if self.period_edit.is_some() => {
+                        route_seam::period_edit::paint_header_actions(self, ui, scheme);
+                    }
+                    _ => {}
+                },
+            );
+        }
+        if pinned.back.clicked() {
+            self.handle_subpage_header_back(page);
+        }
     }
 
-    /// `paint_subpage` 的实际绘制体(返回键/标题行 + 按子页分发): 抽出来是
-    /// 为了让 `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、普通子页
-    /// 继续套用的同时, 两条路径共用同一份绘制逻辑、不重复。主题编辑和
-    /// 表头设置在 `paint_subpage` 提前分派, 不会进入本绘制体。
+    /// `paint_subpage` 的实际绘制体(只画正文, 按子页分发): 固定标题栏由
+    /// `paint_subpage` 统一绘制, 这里不再画返回键与标题行。抽出来是为了让
+    /// `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、普通子页继续套用的同时,
+    /// 两条路径共用同一份绘制逻辑、不重复。主题编辑和表头设置在 `paint_subpage`
+    /// 提前分派, 不会进入本绘制体。
     fn paint_subpage_body(
         &mut self,
         ui: &mut egui::Ui,
@@ -5384,89 +5493,6 @@ impl ShellApp {
         ui_style: sleepy_app::shell::nav::UiStyle,
         dark: bool,
     ) {
-        // jw-login-toolbar-only 批: 登录网页宿主存在时登录页自己的
-        // 工具条已经顶在最上面(含返回键), 不再画通用返回键标题行,
-        // 纯函数判据见 `should_paint_generic_subpage_header`。
-        let paint_generic_header =
-            should_paint_generic_subpage_header(page, self.jw_login_host.is_some());
-        if paint_generic_header {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                // app-closeout 义务 8d: 子页返回键 contentDescription=back
-                // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
-                // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
-                // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
-                let back = ui.button("←");
-                back.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
-                });
-                if back.clicked() {
-                    // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
-                    // (与 Esc 同口径), 不连带退出整页。
-                    if self.dismiss_period_edit_dialog_on_back()
-                        || self.dismiss_period_copy_dialog_on_back()
-                    {
-                        // 已消费, 不再往下走子页返回逻辑。
-                    } else if page == Subpage::EditTable {
-                        // app-closeout 义务 8c: 编辑页返回 = handleBack
-                        // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
-                        self.handle_edit_table_back();
-                    } else if page == Subpage::PeriodEdit {
-                        self.handle_period_edit_back();
-                    } else {
-                        self.close_subpage();
-                    }
-                }
-                // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
-                // :167), 其余子页仍走静态 subpage_title。
-                let title_key = if page == Subpage::PeriodEdit {
-                    match self.period_edit.as_ref() {
-                        Some(state) if state.unsaved_new => "period_tables_title",
-                        _ => "period_table_edit_title",
-                    }
-                } else if page == Subpage::ImportEntry {
-                    import_entry_subpage_title_key(self.import_adding_courses)
-                } else if page == Subpage::CourseEdit {
-                    // course-edit 批: 子页标题按编辑态在页内决定(render/edit_paint.rs
-                    // 不再自画标题, 避免与外壳标题重复)。简版表单(非全量编辑)取
-                    // occurrence_add_title, 有 editing_course 取 edit_course, 其余
-                    // (新建)取 create_course; 非 CourseEdit 子页不变。
-                    match self.course_editor.as_ref() {
-                        Some(editor) if !editor.show_full_editor => "occurrence_add_title",
-                        Some(editor) if editor.editing_course.is_some() => "edit_course",
-                        _ => "create_course",
-                    }
-                } else {
-                    subpage_title(page)
-                };
-                styled_label(
-                    ui,
-                    &sleepy_app::render::strings::resolve_string_locale(
-                        title_key,
-                        &self.repo.prefs().get_language(),
-                    ),
-                    TypeToken::TitleLarge,
-                    scheme.on_background,
-                );
-                if page == Subpage::WidgetManagement {
-                    let action = sleepy_app::screens::widgets::ui::management_add_button(
-                        ui,
-                        scheme,
-                        settings_style,
-                    );
-                    route_seam::widget_management::dispatch(self, action);
-                }
-                if page == Subpage::PeriodEdit && self.period_edit.is_some() {
-                    // C09g 第 4 步: 右上角复制/分享两个图标按钮, 与
-                    // WidgetManagement 的新增键同一拍画在标题行里(表找不到
-                    // 兜底文案时不画, 避免空壳页也带两个按钮)。
-                    route_seam::period_edit::paint_header_actions(self, ui, scheme);
-                }
-            });
-            if !matches!(page, Subpage::WidgetEdit(_)) {
-                ui.add_space(8.0);
-            }
-        }
         let core_ui_style = self.repo.prefs().get_ui_style();
         match page {
             Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
@@ -20757,6 +20783,102 @@ mod app_closeout_a11y {
             !labels.iter().any(|l| l == "←"),
             "语义标签必须是 back 文案而非箭头字符(视觉字形不承载读屏)",
         );
+    }
+
+    #[test]
+    fn subpage_header_stays_fixed_while_body_scrolls() {
+        fn paint_about_frame(
+            ctx: &egui::Context,
+            app: &mut ShellApp,
+            input: egui::RawInput,
+        ) -> egui::FullOutput {
+            let scheme = sleepy_app::theme::palette::light_scheme();
+            let style = app.settings_style(UiStyle::Classic);
+            ctx.run_ui(input, |ui| {
+                app.paint_subpage(
+                    ui,
+                    Subpage::Mine(MineRoute::About),
+                    &scheme,
+                    style,
+                    sleepy_app::shell::nav::UiStyle::Classic,
+                    false,
+                );
+            })
+        }
+        fn title_y(out: &egui::FullOutput, title: &str) -> Option<f32> {
+            fn walk(shape: &egui::Shape, title: &str, found: &mut Option<f32>) {
+                match shape {
+                    egui::Shape::Vec(children) => {
+                        for child in children {
+                            walk(child, title, found);
+                        }
+                    }
+                    egui::Shape::Text(text) if text.galley.job.text == title => {
+                        if found.is_none() {
+                            *found = Some(text.pos.y);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut found = None;
+            for clipped in &out.shapes {
+                walk(&clipped.shape, title, &mut found);
+            }
+            found
+        }
+        let input = |time: f64, predicted_dt: f32, events: Vec<egui::Event>| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(412.0, 500.0),
+            )),
+            time: Some(time),
+            predicted_dt,
+            events,
+            ..Default::default()
+        };
+        let mut app = a11y_app();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let title = resolve_string(app.subpage_header_title_key(Subpage::Mine(MineRoute::About)));
+        let mut time = 0.0_f64;
+        let mut before = None;
+        for _ in 0..3 {
+            time += 0.1;
+            let mut out = paint_about_frame(&ctx, &mut app, input(time, 0.1, Vec::new()));
+            before = title_y(&out, &title);
+            out.textures_delta.clear();
+        }
+        let before = before.expect("about header title is painted before scrolling");
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Default::default(),
+        };
+        time += 0.1;
+        let mut out = paint_about_frame(
+            &ctx,
+            &mut app,
+            input(
+                time,
+                0.1,
+                vec![egui::Event::PointerMoved(egui::pos2(200.0, 300.0)), wheel],
+            ),
+        );
+        out.textures_delta.clear();
+        for _ in 0..12 {
+            time += 0.1;
+            let mut out = paint_about_frame(&ctx, &mut app, input(time, 0.1, Vec::new()));
+            out.textures_delta.clear();
+        }
+        time += 0.1;
+        let mut out = paint_about_frame(&ctx, &mut app, input(time, 0.1, Vec::new()));
+        let after = title_y(&out, &title);
+        out.textures_delta.clear();
+        assert!(after.is_some(), "固定标题栏在正文滚动后仍应存在");
+        assert_eq!(after, Some(before), "固定标题栏不随正文滚动");
     }
 
     /// jw-login-toolbar-only 批: 登录网页宿主还不存在时(打开中或打开
