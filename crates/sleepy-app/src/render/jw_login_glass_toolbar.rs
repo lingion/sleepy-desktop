@@ -190,7 +190,7 @@ impl JwGlassChromeState {
     pub fn control_ui(&self, ui: &egui::Ui, id: JwGlassControlId, rect: Rect) -> egui::Ui {
         let layer = egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("jw_glass_control", id)),
+            egui::Id::unique(("jw_glass_control", id)),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -220,7 +220,7 @@ impl JwGlassChromeState {
         for (id, _) in controls {
             ctx.move_to_top(egui::LayerId::new(
                 egui::Order::Foreground,
-                egui::Id::new(("jw_glass_control", id)),
+                egui::Id::unique(("jw_glass_control", id)),
             ));
         }
     }

@@ -551,7 +551,7 @@ fn make_floating_shadow(
 
 fn floating_shadow_key(galley: &egui::Galley, color: Color32) -> egui::Id {
     let bounds = galley.mesh_bounds;
-    egui::Id::new((
+    egui::Id::unique((
         galley.job.as_ref(),
         galley.pixels_per_point.to_bits(),
         color,
@@ -573,7 +573,7 @@ pub fn paint_floating_galley(
     if galley.mesh_bounds.is_positive() {
         let (shadow_color, _) = floating_text_shadow(color);
         let key = floating_shadow_key(&galley, shadow_color);
-        let cache_id = egui::Id::new("jw_floating_shadow_cache");
+        let cache_id = egui::Id::unique("jw_floating_shadow_cache");
         let ctx = painter.ctx();
         let cached = ctx
             .data(|data| data.get_temp::<FloatingShadowCache>(cache_id))
@@ -880,7 +880,7 @@ pub fn paint_jw_glass_capture_bar_interactive(
     );
     let response = button_ui.interact(
         capture_button,
-        egui::Id::new("jw_glass_capture_button"),
+        egui::Id::unique("jw_glass_capture_button"),
         if enabled {
             egui::Sense::click()
         } else {
@@ -1348,7 +1348,7 @@ mod tests {
         }
         let cache = ctx
             .data(|data| {
-                data.get_temp::<FloatingShadowCache>(egui::Id::new("jw_floating_shadow_cache"))
+                data.get_temp::<FloatingShadowCache>(egui::Id::unique("jw_floating_shadow_cache"))
             })
             .unwrap();
         assert_eq!(cache.0.len(), 3);
