@@ -786,10 +786,10 @@ pub fn show_period_tables(
                             );
                         });
                     });
-                if row_action.is_none() {
-                    // 液态玻璃主题整行可点进入编辑(PeriodTablesScreen.kt:154 `Row`
-                    // 本身无 `clickable`, 但本页既有的"整行进入编辑"口径与
-                    // `AllTablesScreen` 的 `paint_table_row` 同款 — 行级 interact
+                if row_action.is_none() && style == UiStyle::LiquidGlass {
+                    // 仅液态玻璃主题整行可点进入编辑(PeriodTablesScreen.kt:134-158
+                    // `SettingsListRow(onClick = openEdit)` 整行可点; 经典主题的
+                    // `Row` 无 `clickable`, 只能点编辑图标) — 行级 interact
                     // 最后注册, 按钮已消费的点击不会走到这里。
                     let row = ui.interact(
                         frame_resp.response.rect,
@@ -1925,7 +1925,7 @@ fn paint_icon_rotated_progress(
 /// EXPAND_MORE_OUTLINED 按 animate_bool_with_time 连续旋转 0°→180°
 /// (AccordionChevron, AccordionControls.kt:74-90); 液态玻璃主题换符号不转
 /// (单独箭头按钮形态, 现状已对)。
-fn paint_time_slots_header(
+pub(crate) fn paint_time_slots_header(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     glass: bool,

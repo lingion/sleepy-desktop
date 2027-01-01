@@ -733,3 +733,180 @@ fn edit_table_error_highlights_only_matching_field() {
         "课表名框恒不出错"
     );
 }
+
+/// PeriodTablesScreen.kt:134-158: 玻璃主题整行(`SettingsListRow(onClick =
+/// openEdit)`)可点进入编辑, 经典主题的 `Row` 没有 `clickable`, 点行中部
+/// (非编辑/复制图标)不应产生任何动作, 只能点编辑图标。
+#[test]
+fn classic_period_row_middle_click_produces_no_action() {
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::render::manage::{show_period_tables, PeriodsPageAction};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::PeriodTable;
+    use sleepy_core::prefs::store::UiStyle;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        periods: &[PeriodTable],
+    ) -> (egui::FullOutput, Option<PeriodsPageAction>) {
+        let mut action = None;
+        let mut out = c.run_ui(input, |ui| {
+            action = show_period_tables(ui, scheme, UiStyle::Classic, periods, &[]);
+        });
+        out.textures_delta.clear();
+        (out, action)
+    }
+
+    fn name_pos(out: &egui::FullOutput, name: &str) -> egui::Pos2 {
+        out.shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                Shape::Text(t) if t.galley.job.text == name => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            })
+            .expect("应画出作息表名称")
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let periods = [PeriodTable {
+        id: 7,
+        name: "作息甲".to_owned(),
+        ..PeriodTable::default()
+    }];
+
+    // 空画两帧, 定位行中部文字。
+    let (_warmup, _) = frame(&ctx, base_input(), &scheme, &periods);
+    let (located, _) = frame(&ctx, base_input(), &scheme, &periods);
+    let row_pos = name_pos(&located, "作息甲");
+
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(row_pos),
+            Event::PointerButton {
+                pos: row_pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base_input()
+    };
+    let (_pressed_out, pressed_action) = frame(&ctx, press, &scheme, &periods);
+    assert_eq!(None, pressed_action, "经典主题按下行中部不应产生动作");
+
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos: row_pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base_input()
+    };
+    let (_released_out, released_action) = frame(&ctx, release, &scheme, &periods);
+    assert_eq!(None, released_action, "经典主题点行中部不应产生动作");
+}
+
+/// 对照用例: 玻璃主题下点同一行中部应进入编辑
+/// (PeriodTablesScreen.kt:134-158 `SettingsListRow` 整行可点)。
+#[test]
+fn liquid_glass_period_row_middle_click_produces_edit_action() {
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::render::manage::{show_period_tables, PeriodsPageAction};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    use sleepy_core::model::PeriodTable;
+    use sleepy_core::prefs::store::UiStyle;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        periods: &[PeriodTable],
+    ) -> (egui::FullOutput, Option<PeriodsPageAction>) {
+        let mut action = None;
+        let mut out = c.run_ui(input, |ui| {
+            action = show_period_tables(ui, scheme, UiStyle::LiquidGlass, periods, &[]);
+        });
+        out.textures_delta.clear();
+        (out, action)
+    }
+
+    fn name_pos(out: &egui::FullOutput, name: &str) -> egui::Pos2 {
+        out.shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                Shape::Text(t) if t.galley.job.text == name => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            })
+            .expect("应画出作息表名称")
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let periods = [PeriodTable {
+        id: 9,
+        name: "作息乙".to_owned(),
+        ..PeriodTable::default()
+    }];
+
+    let (_warmup, _) = frame(&ctx, base_input(), &scheme, &periods);
+    let (located, _) = frame(&ctx, base_input(), &scheme, &periods);
+    let row_pos = name_pos(&located, "作息乙");
+
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(row_pos),
+            Event::PointerButton {
+                pos: row_pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base_input()
+    };
+    let (_pressed_out, _) = frame(&ctx, press, &scheme, &periods);
+
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos: row_pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base_input()
+    };
+    let (_released_out, released_action) = frame(&ctx, release, &scheme, &periods);
+    assert_eq!(
+        Some(PeriodsPageAction::Edit(9)),
+        released_action,
+        "玻璃主题点行中部应进入编辑"
+    );
+}
