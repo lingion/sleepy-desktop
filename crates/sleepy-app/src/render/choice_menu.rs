@@ -1773,6 +1773,19 @@ pub fn paint_glass_field(
     enabled: bool,
     session_open: bool,
 ) -> (Rect, egui::Response) {
+    paint_glass_field_with_alpha(ui, scheme, title, label, enabled, session_open, 1.0)
+}
+
+/// 玻璃源卡片整体，透明度只影响绘制，不改变尺寸与点击响应。
+pub fn paint_glass_field_with_alpha(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    title: &str,
+    label: &str,
+    enabled: bool,
+    session_open: bool,
+    alpha: f32,
+) -> (Rect, egui::Response) {
     let width = ui.available_width().max(0.0);
     let height = glass_card_height(title.is_empty());
     let clickable = enabled && !session_open;
@@ -1782,7 +1795,7 @@ pub fn paint_glass_field(
         egui::Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
-    paint_glass_card(ui, scheme, rect, title, label, 1.0);
+    paint_glass_card(ui, scheme, rect, title, label, alpha);
     (rect, response)
 }
 
@@ -1971,7 +1984,13 @@ pub fn paint_glass_dropdown(
     let open = motion
         .map(|m| !m.closing || m.alpha() > 0.0)
         .unwrap_or(false);
-    let (card_rect, card_response) = paint_glass_field(ui, scheme, title, label, enabled, open);
+    let source_alpha = match motion {
+        Some(m) if m.alpha() <= 0.0 => 1.0,
+        Some(m) => m.anchor_content_alpha(),
+        None => 0.0,
+    };
+    let (card_rect, card_response) =
+        paint_glass_field_with_alpha(ui, scheme, title, label, enabled, open, source_alpha);
     match motion {
         Some(m) if m.alpha() <= 0.0 => GlassDropdownResult {
             card_rect,
@@ -2778,6 +2797,104 @@ mod tests {
         assert_eq!(menu_rect.width(), 250.0);
         assert_eq!(rows.len(), 3);
         assert_eq!(menu_rect.min.y, card_rect.min.y);
+    }
+
+    #[test]
+    fn glass_dropdown_open_hides_source_title_without_resizing_card() {
+        let ctx = egui::Context::default();
+        let s = scheme();
+        let opts = [ChoiceOption::new("one", "Menu row")];
+        let mut card_sizes = Vec::new();
+        for open in [false, true] {
+            let motion = ChoiceMotion::settled(open);
+            let mut card_rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(480.0, 760.0))),
+                    ..Default::default()
+                },
+                |ui| {
+                    let result = paint_glass_dropdown(
+                        ui,
+                        &s,
+                        ChoiceViewport::new(480.0, 760.0),
+                        "Source title",
+                        "Selected value",
+                        &opts,
+                        "one",
+                        true,
+                        Some(&motion),
+                    );
+                    card_rect = result.card_rect;
+                },
+            );
+            output.textures_delta.clear();
+            card_sizes.push(card_rect.size());
+            if open {
+                let title_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "Source title" => text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map(|section| section.format.color.a()),
+                    _ => None,
+                });
+                assert_eq!(title_alpha, Some(0));
+                let menu_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "Menu row" => text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map(|section| section.format.color.a()),
+                    _ => None,
+                });
+                assert!(menu_alpha.is_some_and(|alpha| alpha > 0));
+            }
+        }
+        assert_eq!(card_sizes[0], card_sizes[1]);
+    }
+
+    #[test]
+    fn glass_dropdown_closed_keeps_source_title_opaque() {
+        let ctx = egui::Context::default();
+        let s = scheme();
+        let opts = [ChoiceOption::new("one", "Menu row")];
+        let motion = ChoiceMotion::settled(false);
+        let mut menu_drawn = false;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(480.0, 760.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let result = paint_glass_dropdown(
+                    ui,
+                    &s,
+                    ChoiceViewport::new(480.0, 760.0),
+                    "Source title",
+                    "Selected value",
+                    &opts,
+                    "one",
+                    true,
+                    Some(&motion),
+                );
+                menu_drawn = result.menu.is_some();
+            },
+        );
+        output.textures_delta.clear();
+        assert!(!menu_drawn);
+        let title_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Source title" => text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color.a()),
+            _ => None,
+        });
+        assert_eq!(title_alpha, Some(255));
     }
 
     #[test]

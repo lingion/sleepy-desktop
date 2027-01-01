@@ -1305,17 +1305,9 @@ fn settings_dropdown(
     let viewport = ChoiceViewport::new(screen.width(), screen.height());
     let was_open = session.is_open() || session.is_closing();
     let glass = style.is_glasmio();
-    // 字段本身恒常画在原行序位置(两态都用), 展开态下方各行跟着
-    // 照常绘制, 不再停帧吞没下方内容。
-    let (field_rect, field_response) = if style.is_glasmio() {
-        choice_menu::paint_glass_field(ui, scheme, title_text, label, true, was_open)
-    } else {
-        choice_menu::paint_material_field(ui, scheme, title_text, label, true, was_open)
-    };
-    let mut picked = None;
     let overlay_id = ui.scope_id().with(overlay);
     let motion_id = overlay_id.with("motion");
-    if was_open {
+    let glass_motion = if glass && was_open {
         let mut motion = ui
             .ctx()
             .data(|d| d.get_temp::<choice_menu::ChoiceMotion>(motion_id))
@@ -1323,9 +1315,35 @@ fn settings_dropdown(
         if session.is_closing() {
             motion.close();
         }
-        if glass {
-            motion.tick(ui.input(|i| i.stable_dt) as f64);
-        }
+        motion.tick(ui.input(|i| i.stable_dt) as f64);
+        Some(motion)
+    } else {
+        None
+    };
+    // 字段本身恒常画在原行序位置(两态都用), 展开态下方各行跟着
+    // 照常绘制, 不再停帧吞没下方内容。
+    let (field_rect, field_response) = if style.is_glasmio() {
+        let alpha = glass_motion
+            .as_ref()
+            .map_or(1.0, choice_menu::ChoiceMotion::anchor_content_alpha);
+        choice_menu::paint_glass_field_with_alpha(
+            ui, scheme, title_text, label, true, was_open, alpha,
+        )
+    } else {
+        choice_menu::paint_material_field(ui, scheme, title_text, label, true, was_open)
+    };
+    let mut picked = None;
+    if was_open {
+        let mut motion = glass_motion.unwrap_or_else(|| {
+            let mut motion = ui
+                .ctx()
+                .data(|d| d.get_temp::<choice_menu::ChoiceMotion>(motion_id))
+                .unwrap_or_default();
+            if session.is_closing() {
+                motion.close();
+            }
+            motion
+        });
         if glass && motion.popup_can_remove() {
             session.finish();
             ui.ctx()
