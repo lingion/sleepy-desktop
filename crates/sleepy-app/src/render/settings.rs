@@ -47,6 +47,23 @@ use crate::theme::type_scale::{text_format, TypeToken};
 
 /// 页面内边距 SettingsLayout.pageInset。
 pub const PAGE_INSET_DP: f32 = 16.0;
+/// The generic subpage shell already supplies 8dp after its title.
+pub const SUBPAGE_BODY_GAP_DP: i8 = 8;
+/// About already paints its own 24 + 8 top gap and final 32 spacer.
+pub const ABOUT_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: -SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
+
+pub fn with_settings_page_insets<R>(
+    ui: &mut egui::Ui,
+    margin: egui::Margin,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::new().inner_margin(margin).show(ui, body).inner
+}
 /// 分组标题与卡间距 headerGap。
 pub const HEADER_GAP_DP: f32 = 8.0;
 /// glasmio 分组标题(GlasmioSectionTitle 的回退几何, SettingsLayout.kt:262-275): 左右各内缩 16、
