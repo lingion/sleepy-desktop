@@ -542,3 +542,189 @@ static PERSON_PARTS: [IconPath; 2] = [
         alpha: 1.0,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::nav::{show_bottom_nav, NavStyle};
+    use crate::shell::nav::NavForm;
+    use crate::theme::{fonts::install_fonts, palette::light_scheme};
+    use sleepy_glass::physics::{SpringSimulation, SpringTolerance};
+    use std::time::Duration;
+
+    #[derive(Debug)]
+    struct FrameTrace {
+        frame: usize,
+        time: f64,
+        dt: f32,
+        position: f32,
+        velocity: f32,
+        lift: f32,
+        lens_running: bool,
+        icons_running: bool,
+        repaint_delay: Duration,
+        causes: Vec<egui::RepaintCause>,
+    }
+
+    fn draw_trace(ctx: &egui::Context, selected: Tab, frame: usize) -> FrameTrace {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(420.0, 800.0),
+            )),
+            time: Some(frame as f64 * 0.025),
+            predicted_dt: 0.025,
+            ..Default::default()
+        };
+        let mut trace = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.visuals_mut().dark_mode = false;
+            show_bottom_nav(
+                ui,
+                egui::Rect::from_min_size(egui::pos2(0.0, 600.0), egui::vec2(420.0, 80.0)),
+                NavForm::GlassDock,
+                selected,
+                false,
+                false,
+                &NavStyle {
+                    scheme: light_scheme(),
+                    tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                    locale: "zh",
+                },
+            );
+            let lens = ctx
+                .data_mut(|data| data.get_temp::<LensHost>(ui.scope_id().with("dock-lens-motion")))
+                .unwrap()
+                .motion;
+            let icons = ctx
+                .data_mut(|data| {
+                    data.get_temp::<IconHost>(
+                        ui.scope_id()
+                            .with(("nav-icon-motion", NavForm::GlassDock as u8)),
+                    )
+                })
+                .unwrap()
+                .motion;
+            trace = Some(FrameTrace {
+                frame,
+                time: ui.input(|input| input.time),
+                dt: ui.input(|input| input.stable_dt),
+                position: lens.position.value,
+                velocity: lens.position.velocity,
+                lift: lens.lift(),
+                lens_running: lens.needs_frame(),
+                icons_running: icons.needs_frame(),
+                repaint_delay: Duration::MAX,
+                causes: ctx.repaint_causes(),
+            });
+        });
+        let mut trace = trace.unwrap();
+        trace.repaint_delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.textures_delta.clear();
+        trace
+    }
+
+    #[test]
+    fn dock_fixed_25ms_trace_separates_icon_completion_from_lens_travel_and_stops() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut trace = vec![draw_trace(&ctx, Tab::Today, 0)];
+        let spring = springs::travel();
+        let reference = SpringSimulation::with_tolerance(
+            spring,
+            1.0,
+            0.0,
+            0.0,
+            SpringTolerance {
+                distance: 1e-3,
+                velocity: 1e-3 * spring.stiffness.sqrt(),
+            },
+        );
+        let mut elapsed = 0.0;
+        let mut stopped = false;
+        let mut first_stopped = None;
+        let mut first_quiet = None;
+        for frame in 1..=40 {
+            let current = draw_trace(&ctx, Tab::Schedule, frame);
+            elapsed += f64::from(0.025_f32);
+            if !stopped && reference.is_done(elapsed) {
+                stopped = true;
+            }
+            let expected_position = if stopped {
+                0.0
+            } else {
+                reference.x(elapsed) as f32
+            };
+            let expected_velocity = if stopped {
+                0.0
+            } else {
+                reference.dx(elapsed) as f32
+            };
+            trace.push(current);
+            let current = trace.last().unwrap();
+            assert_eq!(current.frame, frame);
+            assert_eq!(current.time, frame as f64 * 0.025);
+            assert_eq!(current.dt, 0.025);
+            assert!(
+                (current.position - expected_position).abs() < 0.000_01,
+                "{trace:#?}"
+            );
+            assert!(
+                (current.velocity - expected_velocity).abs() < 0.000_01,
+                "{trace:#?}"
+            );
+            assert_eq!(current.lens_running, !stopped, "{trace:#?}");
+            assert_eq!(current.lift, 0.0, "外部选择只平移镜片：{trace:#?}");
+            if stopped {
+                assert_eq!(current.position, 0.0, "收敛后必须提交精确终值：{trace:#?}");
+                assert_eq!(current.velocity, 0.0, "{trace:#?}");
+            }
+            if !current.lens_running && first_stopped.is_none() {
+                first_stopped = Some(frame);
+            }
+            if current.repaint_delay > Duration::ZERO && first_quiet.is_none() {
+                first_quiet = Some(frame);
+            }
+            if frame >= 7 {
+                assert!(!current.icons_running, "150ms 图标剧本应已结束：{trace:#?}");
+            }
+            if frame == 19 {
+                assert!(current.lens_running, "475ms 时 travel 尚未收敛：{trace:#?}");
+                assert!(current.position.abs() > 0.001, "{trace:#?}");
+                assert!(
+                    f64::from(current.velocity.abs()) > reference.tolerance.velocity,
+                    "{trace:#?}"
+                );
+                assert_eq!(
+                    current.repaint_delay,
+                    Duration::ZERO,
+                    "镜片仍需下一帧：{trace:#?}"
+                );
+                assert!(
+                    current
+                        .causes
+                        .iter()
+                        .any(|cause| cause.file.ends_with("nav_motion.rs")),
+                    "重绘来源应为导航镜片，图标已在第 7 帧结束：{trace:#?}"
+                );
+            }
+            if frame >= 24 {
+                assert!(!current.lens_running, "600ms 内应收敛：{trace:#?}");
+                assert!(
+                    current.repaint_delay > Duration::ZERO,
+                    "egui 尾帧后必须停止重绘：{trace:#?}"
+                );
+                assert!(
+                    current
+                        .causes
+                        .iter()
+                        .all(|cause| !cause.file.ends_with("nav_motion.rs")),
+                    "导航不得继续请求帧：{trace:#?}"
+                );
+            }
+        }
+        // 固定 25ms 输入：575ms 达到两个 rest 阈值，egui 再保留一尾帧。
+        assert_eq!(first_stopped, Some(23), "{trace:#?}");
+        assert_eq!(first_quiet, Some(24), "{trace:#?}");
+    }
+}

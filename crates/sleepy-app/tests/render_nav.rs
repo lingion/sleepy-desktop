@@ -948,6 +948,7 @@ mod icon_motion {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
             time: Some(frame as f64 * 0.025),
+            predicted_dt: 0.025,
             ..Default::default()
         };
         let style = NavStyle {
@@ -956,6 +957,7 @@ mod icon_motion {
             locale: "zh",
         };
         let mut output = ctx.run_ui(input, |ui| {
+            ui.visuals_mut().dark_mode = false;
             if form == NavForm::Rail {
                 show_rail(
                     ui,
@@ -1036,15 +1038,37 @@ mod icon_motion {
                     "{form:?}/{target:?} 必须消费真实部件动效"
                 );
                 let mut settled = draw(&ctx, form, target, 3);
-                for frame in 4..20 {
+                let mut settled_frame = 3;
+                let mut trace = Vec::new();
+                // 图标在 150ms 结束，GlassDock 另有 400ms/bounce=.15 的 travel
+                // 弹簧；它按位移和速度收敛，不能以 475ms 的固定截图当作终态。
+                // 其余形态保留原来的第 19 帧期限，Dock 最多等到 1s。
+                let last_frame = if form == NavForm::GlassDock { 40 } else { 19 };
+                for frame in 4..=last_frame {
                     settled = draw(&ctx, form, target, frame);
+                    settled_frame = frame;
+                    let repaint_delay = settled.viewport_output[&ViewportId::ROOT].repaint_delay;
+                    trace.push((
+                        frame,
+                        frame as f64 * 0.025,
+                        parts(&settled),
+                        repaint_delay,
+                        ctx.repaint_causes(),
+                    ));
+                    if frame >= 19 && repaint_delay > Duration::ZERO {
+                        break;
+                    }
                 }
                 assert_eq!(parts(&settled), if target == Tab::Manage { 2 } else { 0 });
                 assert!(
                     settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO,
-                    "{form:?}/{target:?} 结束后不得请求重绘"
+                    "{form:?}/{target:?} 结束后不得请求重绘：{trace:#?}"
                 );
-                let next = draw(&ctx, form, target, 20);
+                let next = draw(&ctx, form, target, settled_frame + 1);
+                assert!(
+                    next.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO,
+                    "{form:?}/{target:?} 终态下一帧不得重新请求重绘：{trace:#?}"
+                );
                 assert_eq!(
                     visual_shapes(&settled),
                     visual_shapes(&next),
