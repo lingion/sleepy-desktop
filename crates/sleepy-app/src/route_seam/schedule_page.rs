@@ -15,6 +15,58 @@ use sleepy_core::prefs::holiday::HolidayTransferEntry;
 use sleepy_core::prefs::store::UiStyle;
 use std::collections::HashMap;
 
+#[derive(Clone)]
+struct WeekPagerSession {
+    key: (Option<i64>, String, i32),
+    observed_week: i32,
+    pager: sleepy_app::render::pages::WeekPager,
+}
+
+fn week_pager_session(app: &ShellApp, ctx: &egui::Context) -> WeekPagerSession {
+    let week = app.pipeline.selected_week();
+    let key = (
+        app.pipeline.selected_table_id(),
+        app.pipeline
+            .current_table()
+            .map(|t| t.start_date.clone())
+            .unwrap_or_default(),
+        app.pipeline.display_max_week(),
+    );
+    let existing =
+        ctx.data_mut(|d| d.get_temp::<WeekPagerSession>(egui::Id::unique("schedule-week-pager")));
+    existing
+        .filter(|s| s.key == key && s.observed_week == week)
+        .unwrap_or_else(|| WeekPagerSession {
+            key,
+            observed_week: week,
+            pager: sleepy_app::render::pages::WeekPager::new(week),
+        })
+}
+
+fn store_week_pager(ctx: &egui::Context, session: WeekPagerSession) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("schedule-week-pager"), session));
+}
+
+/// P00 also forwards main.rs edge-dwell WeekBumped here instead of apply_week_bump.
+/// Model mutation remains exclusively at the resting-page commit below.
+pub(crate) fn request_schedule_week(app: &ShellApp, ctx: &egui::Context, week: i32) {
+    let mut session = week_pager_session(app, ctx);
+    session
+        .pager
+        .request(week, app.pipeline.display_max_week(), ctx.input(|i| i.time));
+    store_week_pager(ctx, session);
+    ctx.request_repaint();
+}
+
+fn commit_settled_week(app: &mut ShellApp, session: &mut WeekPagerSession) {
+    if let Some(week) = session.pager.settled() {
+        if week != session.observed_week {
+            app.apply_week_bump(week);
+            session.observed_week = app.pipeline.selected_week();
+        }
+    }
+}
+
 /// 浮卡会话态以课表 id 为 key(ScheduleScreen.kt:185
 /// remember(selectedTableId))登记等价: 首帧(key=None)不算改变,
 /// 之后课表 id 变化即收层。换课表入口不止一处(顶栏切换、全部课表页、
@@ -197,9 +249,12 @@ pub(crate) fn paint_schedule(
         &mut app.schedule_float_table_key,
         app.pipeline.selected_table_id(),
     );
-    let selected_week = app.pipeline.selected_week();
+    let mut pager = week_pager_session(app, ui.ctx());
+    pager.pager.advance(ui.input(|i| i.time));
+    commit_settled_week(app, &mut pager);
     app.float_state
-        .sync_settled_week(selected_week, Some(selected_week));
+        .sync_settled_week(pager.pager.target_week, pager.pager.settled());
+    store_week_pager(ui.ctx(), pager);
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
         app.float_grid_effects.reset();
@@ -321,8 +376,6 @@ fn paint_populated_schedule(
     dark: bool,
     neutral: u32,
 ) {
-    let week = app.pipeline.selected_week();
-    let courses = app.pipeline.week_courses(&mut app.repo, week);
     // G8: remember(selectedTableId) 会话态同步(切表两值重建为偏好值)须在
     // 顶栏绘制前建立(ScheduleScreen.kt:163-165), 否则换表第一帧顶栏仍用
     // 旧表比例; 周视图分支提前 return, 故不能留在它之后。
@@ -350,12 +403,39 @@ fn paint_populated_schedule(
             apply_view_mode_change(app, mode);
         }
     }
+    let mut session = week_pager_session(app, ui.ctx());
+    sleepy_app::render::pages::show_week_pager(
+        ui,
+        &mut session.pager,
+        session.key.2,
+        !app.float_state.dragging,
+        |ui, week, interactive| {
+            paint_schedule_week_content(app, ui, scheme, dark, neutral, week, interactive);
+        },
+    );
+    commit_settled_week(app, &mut session);
+    if session.pager.settled().is_none() && !app.float_state.dragging {
+        app.schedule_snapshot = None;
+    }
+    store_week_pager(ui.ctx(), session);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_schedule_week_content(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    neutral: u32,
+    week: i32,
+    interactive: bool,
+) {
     if app.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
         app.float_grid_effects.reset();
-        // Full 周视图(FullWeekView/DetailPanel): week.rs 决策层消费。
-        app.paint_full_week_page(ui, scheme, dark, neutral);
+        paint_full_week_at(app, ui, scheme, dark, neutral, week);
         return;
     }
+    let courses = app.pipeline.week_courses(&mut app.repo, week);
     // 义务 12: 登记课表外壳矩形供边缘预览条锚定(触发线锚可视表格外壳缘)。
     app.schedule_grid_rect = Some(ui.available_rect_before_wrap());
     let time_json = app.pipeline.effective_render_time_json();
@@ -372,7 +452,9 @@ fn paint_populated_schedule(
         .collect();
     // G8: 捏合手势帧泵(设置开关关闭则手势不挂); 会话缩放同步已提前到
     // paint_schedule_topbar 之前(周视图分支提前 return 也要同步)。
-    app.pump_schedule_pinch(ui);
+    if interactive {
+        app.pump_schedule_pinch(ui);
+    }
     // 义务 15: 课表页与浮卡同源 prefs 实值 env。
     let mut env = sleepy_app::host::prefs_bridge::schedule_page_env(
         app.repo.prefs(),
@@ -462,17 +544,19 @@ fn paint_populated_schedule(
     // app-closeout 义务 8b: remember(selectedTableId, selectedWeek)
     // 键变重建选区态(ScheduleScreen.kt:168); 网格空态早退也收层
     // (CourseTableView.kt:208-210 LaunchedEffect dismiss)。
-    sleepy_app::screens::schedule::sync_quick_add_session(
-        &mut app.quick_add_state,
-        &mut app.quick_add_key,
-        app.pipeline.selected_table_id(),
-        week,
-    );
-    if app.schedule_snapshot.is_none() {
-        app.quick_add_state.dismiss();
+    if interactive {
+        sleepy_app::screens::schedule::sync_quick_add_session(
+            &mut app.quick_add_state,
+            &mut app.quick_add_key,
+            app.pipeline.selected_table_id(),
+            week,
+        );
+        if app.schedule_snapshot.is_none() {
+            app.quick_add_state.dismiss();
+        }
+        app.register_quick_add_cell_semantics(ui);
+        app.paint_quick_add_capsule(ui, scheme);
     }
-    app.register_quick_add_cell_semantics(ui);
-    app.paint_quick_add_capsule(ui, scheme);
     if app.schedule_snapshot.is_some() {
         grid_capture.paint(ui, grid_effects, scheme);
     } else {
@@ -492,6 +576,17 @@ pub(crate) fn paint_full_week_page(
     neutral: u32,
 ) {
     let week = app.schedule_week;
+    paint_full_week_at(app, ui, scheme, dark, neutral, week);
+}
+
+fn paint_full_week_at(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    neutral: u32,
+    week: i32,
+) {
     let courses = app.pipeline.week_courses(&mut app.repo, week);
     let time_json = app.pipeline.effective_render_time_json();
     let visible_days: Vec<i32> = app
@@ -651,7 +746,7 @@ pub(crate) fn paint_schedule_topbar(
     let has_undo = app.repo.undo().has_snapshot();
     let has_redo = app.repo.undo().has_redo_snapshot();
     let scale_uncommitted = app.row_scale_session.uncommitted();
-    let week = app.pipeline.selected_week();
+    let week = week_pager_session(app, ui.ctx()).pager.target_week;
     let max_week = app.pipeline.display_max_week();
     let start_date = app
         .pipeline
@@ -730,15 +825,15 @@ pub(crate) fn paint_schedule_topbar(
         app.open_share_sheet();
     }
     if clicks.prev_week {
-        app.apply_week_bump(week - 1);
+        request_schedule_week(app, ui.ctx(), week - 1);
     }
     if clicks.next_week {
-        app.apply_week_bump(week + 1);
+        request_schedule_week(app, ui.ctx(), week + 1);
     }
     if clicks.label {
         match tb::week_label_click(is_on_actual) {
             tb::WeekLabelClick::OpenPicker => app.schedule_week_picker = true,
-            tb::WeekLabelClick::JumpToActual => app.apply_week_bump(actual_week),
+            tb::WeekLabelClick::JumpToActual => request_schedule_week(app, ui.ctx(), actual_week),
         }
     }
     // 弹窗(:845-860): 周选择器/课表切换。第 3 步追加冲突徽标选课弹窗
@@ -855,7 +950,7 @@ pub(crate) fn paint_schedule_week_picker(
         });
     if let Some(week) = select {
         // onSelectWeek → changeWeek + menuOpen=false(:851-856)。
-        app.apply_week_bump(week);
+        request_schedule_week(app, ui.ctx(), week);
         app.schedule_week_picker = false;
     } else if dismiss {
         app.schedule_week_picker = false;
@@ -1558,6 +1653,29 @@ mod schedule_session_state_tests {
         CourseDao::insert(&mut SqliteDaos::new(app.repo.connection()), course_b);
         app.reload_data();
         (app, a_id, b_id)
+    }
+
+    #[test]
+    fn p07_pager_commits_models_only_at_rest_and_cancels_on_semester_switch() {
+        let (mut app, _, b_id) = two_table_app();
+        app.apply_week_bump(3);
+        let ctx = egui::Context::default();
+        request_schedule_week(&app, &ctx, 4);
+        let mut session = week_pager_session(&app, &ctx);
+        session.pager.advance(0.15);
+        commit_settled_week(&mut app, &mut session);
+        assert_eq!(app.pipeline.selected_week(), 3);
+        assert_eq!(app.schedule_week, 3);
+        session.pager.advance(0.30);
+        commit_settled_week(&mut app, &mut session);
+        assert_eq!(app.pipeline.selected_week(), 4);
+        store_week_pager(&ctx, session);
+        request_schedule_week(&app, &ctx, 5);
+        let now = app.data_now();
+        app.pipeline.select_table(&mut app.repo, b_id, now);
+        let next = week_pager_session(&app, &ctx);
+        assert_eq!(next.pager.settled(), Some(app.pipeline.selected_week()));
+        assert_eq!(next.pager.target_week, app.pipeline.selected_week());
     }
 
     fn paint_once(app: &mut ShellApp, view_mode: ViewMode) {

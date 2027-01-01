@@ -1,5 +1,6 @@
 use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 use sleepy_app::render::pages::{render_schedule_topbar, ScheduleTopbarClicks};
+use sleepy_app::render::pages::{show_week_pager, week_page_fraction, WeekPager};
 use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
 use sleepy_core::model::Course;
@@ -11,6 +12,99 @@ fn active_float(week: i32) -> CourseFloatState {
         week,
         ..Default::default()
     }
+}
+
+#[test]
+fn p07_week_tween_samples_start_middle_end_and_keeps_settled_models() {
+    let mut pager = WeekPager::new(3);
+    assert!(pager.request(4, 20, 0.0));
+    assert_eq!(pager.position, 3.0);
+    assert_eq!(pager.settled(), None);
+    pager.advance(0.150);
+    assert!((pager.position - 3.77556).abs() < 0.0001);
+    assert_eq!(pager.settled_week, 3);
+    pager.advance(0.300);
+    assert_eq!(pager.position, 4.0);
+    assert_eq!(pager.settled(), Some(4));
+    assert_eq!(week_page_fraction(0.0), 0.0);
+    assert_eq!(week_page_fraction(1.0), 1.0);
+}
+
+#[test]
+fn p07_rapid_requests_continue_from_current_position_and_last_target_wins() {
+    let mut pager = WeekPager::new(3);
+    pager.request(4, 20, 0.0);
+    pager.advance(0.1);
+    let before = pager.position;
+    pager.request(5, 20, 0.1);
+    assert_eq!(pager.position, before);
+    pager.request(2, 20, 0.2);
+    assert_eq!(pager.settled_week, 3);
+    pager.advance(0.5);
+    assert_eq!(pager.settled(), Some(2));
+    assert!(!pager.request(0, 20, 0.6));
+    assert!(!pager.request(21, 20, 0.6));
+    assert_eq!(pager.target_week, 2);
+}
+
+fn pager_frame(ctx: &Context, pager: &mut WeekPager, time: f64, events: Vec<Event>) {
+    let mut output = ctx.run_ui(
+        RawInput {
+            time: Some(time),
+            events,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 400.0))),
+            ..Default::default()
+        },
+        |ui| {
+            show_week_pager(ui, pager, 20, true, |ui, _, _| {
+                ui.painter()
+                    .rect_filled(ui.max_rect(), 0.0, egui::Color32::WHITE);
+            })
+        },
+    );
+    output.textures_delta.clear();
+}
+
+#[test]
+fn p07_pointer_drag_can_reverse_and_release_back_to_original_page() {
+    let ctx = Context::default();
+    let mut pager = WeekPager::new(3);
+    pager_frame(&ctx, &mut pager, 0.0, vec![]);
+    let down = egui::pos2(300.0, 200.0);
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.01,
+        vec![Event::PointerMoved(down), pointer(down, true)],
+    );
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.02,
+        vec![Event::PointerMoved(egui::pos2(270.0, 200.0))],
+    );
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.03,
+        vec![Event::PointerMoved(egui::pos2(70.0, 200.0))],
+    );
+    assert!(pager.position > 3.5);
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.04,
+        vec![Event::PointerMoved(egui::pos2(280.0, 200.0))],
+    );
+    assert!(pager.position < 3.5);
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.05,
+        vec![pointer(egui::pos2(280.0, 200.0), false)],
+    );
+    pager_frame(&ctx, &mut pager, 0.35, vec![]);
+    assert_eq!(pager.settled(), Some(3));
 }
 
 #[test]

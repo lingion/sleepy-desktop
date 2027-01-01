@@ -1348,7 +1348,12 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(PeriodPageRoute::ShareSheet)
     ) || matches!(
         target.header_variant,
-        "float_lifted" | "p07_history_keep" | "p07_other_week"
+        "float_lifted"
+            | "p07_history_keep"
+            | "p07_other_week"
+            | "p07_week_start"
+            | "p07_week_middle"
+            | "p07_week_end"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1362,11 +1367,12 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     {
         // 选课弹窗先让 Area 记量出稳定尺寸, 再出正式帧(不能拍到量尺寸帧,
         // 与上面教务提示条/弹窗同一闸, 多一帧让文字测量/行高收敛)。
-        // 纯内存录制: 字形纹理增量无需应用到任何 GPU 纹理, 首帧显式清空
-        // 防 Drop 哨兵(TexturesDelta 带 Drop 断言, 不可静默丢弃)。
-        let mut warm = ctx.run_ui(make_input(), paint).textures_delta;
-        warm.clear();
-        warmup_textures_delta = Some(ctx.run_ui(make_input(), paint).textures_delta);
+        // Every atlas allocation from both sizing frames must reach the renderer.
+        let warm = ctx.run_ui(make_input(), paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warm,
+            ctx.run_ui(make_input(), paint).textures_delta,
+        ));
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -2694,89 +2700,101 @@ fn paint_schedule_pane(
         );
         let optical = ui_style == UiStyle::LiquidGlass;
         let _ = show_view_switcher(ui, scheme, tb::ViewMode::Cards, optical);
-        // 日头日期/isToday 锚日上下文与真实应用同源(main.rs paint_schedule 装配处):
-        // 种子课表 start_date、当前周与固定墙钟 today。
-        let date_ctx = ScheduleDateContext {
-            start_date: golden_table().start_date,
-            current_week: week,
-            today: golden_date(),
+        let mut pager = sleepy_app::render::pages::WeekPager::new(week);
+        let elapsed = match header_variant {
+            "p07_week_start" => Some(0.0),
+            "p07_week_middle" => Some(0.15),
+            "p07_week_end" => Some(0.3),
+            _ => None,
         };
-        // 固定默认配置(不走偏好/会话, 基线截图目标恒定): rail 样式 + core 出厂
-        // 收窄量(sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT), 会话态与
-        // 默认置顶表均空。
-        let conflict_cfg = ConflictPaintConfig {
-            style: "rail".to_string(),
-            stack_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
-            rail_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
-            fold_size: sleepy_core::prefs::keys::CONFLICT_FOLD_SIZE_DEFAULT,
-            session: ScheduleOverrideSession::default(),
-            default_top: std::collections::HashMap::new(),
-        };
-        let float_capture = matches!(header_variant, "float_lifted" | "p07_other_week")
-            .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
-        let grid = show_schedule_page_dated(
-            ui,
-            scheme,
-            &courses,
-            Some(sleepy_core::time_table::DEFAULT_TIME_JSON),
-            &visible_days,
-            &env,
-            &style,
-            &[],
-            dark,
-            Some(&date_ctx),
-            Some(&conflict_cfg),
-            |c| colors.get(&c.id).copied().unwrap_or(neutral),
-        );
-        if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
-            let Some((course, rect)) = snapshot.cards.first() else {
-                return;
+        if let Some(elapsed) = elapsed {
+            pager.request(week + 1, 20, ui.input(|i| i.time) - elapsed);
+        }
+        sleepy_app::render::pages::show_week_pager(ui, &mut pager, 20, false, |ui, week, _| {
+            // 日头日期/isToday 锚日上下文与真实应用同源(main.rs paint_schedule 装配处):
+            // 种子课表 start_date、当前周与固定墙钟 today。
+            let date_ctx = ScheduleDateContext {
+                start_date: golden_table().start_date,
+                current_week: week,
+                today: golden_date(),
             };
-            use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
-            let mut state = CourseFloatState::default();
-            state.lift(
-                course.clone(),
-                FloatLift {
-                    day: course.day,
-                    week,
-                    start_node: course.start_node,
-                    end_node: course.start_node + course.step.max(1) - 1,
-                    x: rect.min.x,
-                    y: rect.min.y,
-                    width: rect.width(),
-                    height: rect.height(),
-                    is_grey: false,
-                },
-            );
-            let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
-            if header_variant == "p07_other_week" {
-                state.sync_settled_week(week + 1, Some(week + 1));
-                assert!(!state.active());
-                return;
-            }
-            effect.set_gpu_limit(Some(8192));
-            effect.frame(&state, Some(golden_table().id), week, 0.0);
-            let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
-            capture.paint(ui, frame, scheme);
-            let mut paint_state = state.clone();
-            paint_state.x += snapshot.origin.x;
-            paint_state.y += snapshot.origin.y;
-            sleepy_app::render::float_host::paint_float_card(
+            // 固定默认配置(不走偏好/会话, 基线截图目标恒定): rail 样式 + core 出厂
+            // 收窄量(sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT), 会话态与
+            // 默认置顶表均空。
+            let conflict_cfg = ConflictPaintConfig {
+                style: "rail".to_string(),
+                stack_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
+                rail_inset: sleepy_core::prefs::keys::CONFLICT_TOP_INSET_DEFAULT,
+                fold_size: sleepy_core::prefs::keys::CONFLICT_FOLD_SIZE_DEFAULT,
+                session: ScheduleOverrideSession::default(),
+                default_top: std::collections::HashMap::new(),
+            };
+            let float_capture = matches!(header_variant, "float_lifted" | "p07_other_week")
+                .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
+            let grid = show_schedule_page_dated(
                 ui,
-                &paint_state,
-                &env,
                 scheme,
+                &courses,
+                Some(sleepy_core::time_table::DEFAULT_TIME_JSON),
+                &visible_days,
+                &env,
                 &style,
+                &[],
                 dark,
+                Some(&date_ctx),
+                Some(&conflict_cfg),
                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
             );
-            let _ = sleepy_app::render::float_host::show_float_actions(
-                ui,
-                &mut state,
-                snapshot.origin,
-                false,
-            );
-        }
+            if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
+                let Some((course, rect)) = snapshot.cards.first() else {
+                    return;
+                };
+                use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
+                let mut state = CourseFloatState::default();
+                state.lift(
+                    course.clone(),
+                    FloatLift {
+                        day: course.day,
+                        week,
+                        start_node: course.start_node,
+                        end_node: course.start_node + course.step.max(1) - 1,
+                        x: rect.min.x,
+                        y: rect.min.y,
+                        width: rect.width(),
+                        height: rect.height(),
+                        is_grey: false,
+                    },
+                );
+                let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
+                if header_variant == "p07_other_week" {
+                    state.sync_settled_week(week + 1, Some(week + 1));
+                    assert!(!state.active());
+                    return;
+                }
+                effect.set_gpu_limit(Some(8192));
+                effect.frame(&state, Some(golden_table().id), week, 0.0);
+                let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
+                capture.paint(ui, frame, scheme);
+                let mut paint_state = state.clone();
+                paint_state.x += snapshot.origin.x;
+                paint_state.y += snapshot.origin.y;
+                sleepy_app::render::float_host::paint_float_card(
+                    ui,
+                    &paint_state,
+                    &env,
+                    scheme,
+                    &style,
+                    dark,
+                    |c| colors.get(&c.id).copied().unwrap_or(neutral),
+                );
+                let _ = sleepy_app::render::float_host::show_float_actions(
+                    ui,
+                    &mut state,
+                    snapshot.origin,
+                    false,
+                );
+            }
+        });
     });
 }
 

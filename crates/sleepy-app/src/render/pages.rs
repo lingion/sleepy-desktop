@@ -2882,6 +2882,179 @@ pub struct ScheduleTopbarClicks {
     pub label: bool,
 }
 
+/// ScheduleWeekPager.kt:16 uses tween(300), whose default is FastOutSlowIn.
+pub const WEEK_PAGE_SECONDS: f64 = 0.300;
+
+/// Evaluate Compose's default cubic Bézier (0.4, 0, 0.2, 1).
+pub fn week_page_fraction(fraction: f32) -> f32 {
+    let x = fraction.clamp(0.0, 1.0);
+    if x == 0.0 || x == 1.0 {
+        return x;
+    }
+    let mut lo = 0.0;
+    let mut hi = 1.0;
+    for _ in 0..24 {
+        let t = (lo + hi) * 0.5;
+        let bx = 3.0 * (1.0 - t) * (1.0 - t) * t * 0.4 + 3.0 * (1.0 - t) * t * t * 0.2 + t * t * t;
+        if bx < x {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    let t = (lo + hi) * 0.5;
+    3.0 * (1.0 - t) * t * t + t * t * t
+}
+
+/// The selected target can change repeatedly; dependent models use settled_week.
+#[derive(Debug, Clone)]
+pub struct WeekPager {
+    pub settled_week: i32,
+    pub target_week: i32,
+    pub position: f32,
+    from: f32,
+    started_at: Option<f64>,
+    drag_anchor: Option<(f32, f32)>,
+}
+
+impl WeekPager {
+    pub fn new(week: i32) -> Self {
+        Self {
+            settled_week: week,
+            target_week: week,
+            position: week as f32,
+            from: week as f32,
+            started_at: None,
+            drag_anchor: None,
+        }
+    }
+
+    pub fn settled(&self) -> Option<i32> {
+        (self.started_at.is_none() && self.drag_anchor.is_none()).then_some(self.settled_week)
+    }
+
+    pub fn advance(&mut self, now: f64) {
+        let Some(start) = self.started_at else {
+            return;
+        };
+        let elapsed = (now - start).max(0.0);
+        if elapsed + 1e-9 >= WEEK_PAGE_SECONDS {
+            self.position = self.target_week as f32;
+            self.settled_week = self.target_week;
+            self.started_at = None;
+        } else {
+            let t = week_page_fraction((elapsed / WEEK_PAGE_SECONDS) as f32);
+            self.position = self.from + (self.target_week as f32 - self.from) * t;
+        }
+    }
+
+    pub fn request(&mut self, week: i32, max_week: i32, now: f64) -> bool {
+        if !(1..=max_week).contains(&week) {
+            return false;
+        }
+        self.advance(now);
+        if self.target_week == week && self.started_at.is_some() {
+            return false;
+        }
+        self.drag_anchor = None;
+        self.target_week = week;
+        self.from = self.position;
+        self.started_at = (self.position != week as f32).then_some(now);
+        if self.started_at.is_none() {
+            self.settled_week = week;
+        }
+        true
+    }
+
+    pub fn begin_drag(&mut self, pointer_x: f32, now: f64) {
+        self.advance(now);
+        self.started_at = None;
+        self.drag_anchor = Some((pointer_x, self.position));
+    }
+
+    pub fn drag_to(&mut self, pointer_x: f32, width: f32, max_week: i32) {
+        if let Some((anchor, page)) = self.drag_anchor {
+            self.position =
+                (page + (anchor - pointer_x) / width.max(1.0)).clamp(1.0, max_week.max(1) as f32);
+        }
+    }
+
+    pub fn end_drag(&mut self, max_week: i32, now: f64) {
+        self.drag_anchor = None;
+        self.request(self.position.round() as i32, max_week, now);
+    }
+}
+
+/// Live pages and screenshot scenes share the same moving page layers.
+/// Only a resting page accepts content input; horizontal swipes can interrupt motion.
+pub fn show_week_pager(
+    ui: &mut Ui,
+    pager: &mut WeekPager,
+    max_week: i32,
+    can_swipe: bool,
+    mut content: impl FnMut(&mut Ui, i32, bool),
+) {
+    let now = ui.input(|i| i.time);
+    pager.advance(now);
+    let viewport = ui.available_rect_before_wrap();
+    let response = ui.interact(
+        viewport,
+        ui.scope_id().with("week-pager"),
+        if can_swipe {
+            Sense::drag()
+        } else {
+            Sense::hover()
+        },
+    );
+    if can_swipe {
+        if response.drag_started() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                pager.begin_drag(pos.x - response.drag_delta().x, now);
+            }
+        }
+        if response.dragged() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                pager.drag_to(pos.x, viewport.width(), max_week);
+            }
+        }
+        if response.drag_stopped()
+            || (pager.drag_anchor.is_some() && !ui.input(|i| i.pointer.primary_down()))
+        {
+            pager.end_drag(max_week, now);
+        }
+    }
+    let interactive = pager.settled().is_some();
+    if !interactive {
+        ui.ctx().request_repaint();
+    }
+    let first = (pager.position.floor() as i32).clamp(1, max_week.max(1));
+    let last = (pager.position.ceil() as i32).clamp(1, max_week.max(1));
+    for week in first..=last {
+        let offset = egui::vec2((week as f32 - pager.position) * viewport.width(), 0.0);
+        let layer = egui::LayerId::new(
+            ui.layer_id().order,
+            ui.scope_id().with(("week-layer", week)),
+        );
+        ui.ctx()
+            .set_transform_layer(layer, egui::emath::TSTransform::from_translation(offset));
+        ui.ctx().set_sublayer(ui.layer_id(), layer);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(("week-page", week))
+                .layer_id(layer)
+                .max_rect(viewport),
+            |ui| {
+                ui.set_clip_rect(viewport.translate(-offset));
+                if !interactive {
+                    ui.disable();
+                }
+                content(ui, week, interactive);
+            },
+        );
+    }
+    ui.allocate_rect(viewport, Sense::hover());
+}
+
 /// 课表顶栏(ScheduleScreen.kt:269-333 三槽 TopBar)绘制与命中判定核心体,
 /// 从 ShellApp::paint_schedule_topbar 抽出的纯绘制面: 只读输入 + egui 交互,
 /// 不碰 self/repo/pipeline — 真实应用与金像截图 harness 共用同一份画法
