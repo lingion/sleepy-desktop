@@ -25,7 +25,7 @@ use sleepy_core::wakeup::compat::grammar::{java_parse_int, kotlin_trim};
 use crate::desktop::reminder::{
     course_date_for_date, current_week, semester_status, Clock, SemesterStatus,
 };
-use crate::render::strings::resolve_string;
+use crate::render::strings::{format_string, resolve_string};
 use crate::screens::schedule::conflict::{week_lane_rows, WeekLaneRow};
 use crate::widgets::models::WeekDisplayStatus;
 use crate::widgets::week_display::{courses_for_date, NearestBusyDayTrigger, WeekDisplayContext};
@@ -423,10 +423,12 @@ pub fn short_node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!(
-            "{}-{}节",
-            course.start_node,
-            course.start_node + course.step - 1
+        format_string(
+            "course_period_range",
+            &[
+                &course.start_node.to_string(),
+                &(course.start_node + course.step - 1).to_string(),
+            ],
         ) // :661 course_period_range
     }
 }
@@ -439,10 +441,13 @@ pub fn node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!(
-            "第{}-{}节",
-            course.start_node,
-            course.start_node + course.step - 1
+        format_string(
+            "course_node_format",
+            &[&format!(
+                "{}-{}",
+                course.start_node,
+                course.start_node + course.step - 1
+            )],
         )
     }
 }

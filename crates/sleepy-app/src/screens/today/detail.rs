@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use crate::render::strings::resolve_string;
+use crate::render::strings::{format_string, resolve_string};
 use sleepy_core::conflict::{chain_groups, conflict_cluster_key, find_clusters, ConflictCluster};
 use sleepy_core::model::Course;
 use sleepy_core::wakeup::compat::grammar::kotlin_trim;
@@ -193,11 +193,13 @@ pub fn course_detail_with_saved(
     rows.push(DetailRow {
         key: resolve_string("course_field_week"),
         // strings.xml:765 course_week_range "%1$s (%2$d-%3$d周)"
-        value: format!(
-            "{} ({}-{}周)",
-            short_node_string(course),
-            course.start_week,
-            course.end_week
+        value: format_string(
+            "course_week_range",
+            &[
+                &short_node_string(course),
+                &course.start_week.to_string(),
+                &course.end_week.to_string(),
+            ],
         ),
     });
     if !kotlin_is_blank(&course.note) {

@@ -385,7 +385,15 @@ fn course_detail_fields_paint_english_and_original_chinese() {
     };
     for locale in ["zh-CN", "en", "zh-CN"] {
         with_locale(locale, || {
-            let sheet = course_detail(&course, None, &[], None, false);
+            let sheet = course_detail(
+                &course,
+                Some(sleepy_app::screens::today::detail::detail_time_string(
+                    &course,
+                )),
+                &[],
+                None,
+                false,
+            );
             let scheme = light_scheme();
             let texts = painted_text(|ui| {
                 let _ = show_course_detail_sheet(ui, &scheme, UiStyle::Classic, false, &sheet);
@@ -400,6 +408,22 @@ fn course_detail_fields_paint_english_and_original_chinese() {
                     !texts.iter().any(|text| text == other),
                     "{locale}: {texts:?}"
                 );
+            }
+            if locale == "en" {
+                assert_no_chinese(&texts, &["张老师", "A101", "带书"]);
+            }
+            let expected_week = if locale == "en" {
+                "1-2 (Week 1-16)"
+            } else {
+                "1-2节 (1-16周)"
+            };
+            let expected_nodes = if locale == "en" {
+                "Period 1-2"
+            } else {
+                "第1-2节"
+            };
+            for expected in [expected_week, expected_nodes] {
+                assert!(texts.iter().any(|text| text == expected), "{texts:?}");
             }
             for user_value in ["张老师", "A101", "带书"] {
                 assert!(
